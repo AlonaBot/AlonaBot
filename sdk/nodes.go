@@ -12,7 +12,7 @@ import (
 )
 
 // ReadNodes 沿当前 Handler 的可信父调用查询当前会话中的节点。
-func (c *Context) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
+func (c *invocation) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}

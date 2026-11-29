@@ -17,3 +17,7 @@
 
 - Send receipts retain caller-input segment indexes after Core adds reply quotes, mentions, prefixes or a forward wrapper, preserving the correct parts for partial-delivery recovery.
 - Outbound format queries use the instance's `message.reference` capability to update quote support.
+
+## Changed
+
+- **SDK source API change**: renamed `sdk/bus` and the matching Core package to `pubsub`; split `sdk.Context` by command, event, rule, service, task, subscription, hook, and continuation. Update callback parameters and use `ContinuationContext` to wait for messages; see [migration examples](../../docs/development.md#choose-context-by-callback). Wire names and delivery semantics remain unchanged.

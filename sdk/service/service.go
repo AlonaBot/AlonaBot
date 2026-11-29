@@ -51,8 +51,8 @@ func Proto[In, Out proto.Message](target string) Spec[In, Out] {
 
 // Builder 构建声明的访问规则与 Handler；Handle 结束注册。
 type Builder[In, Out any] struct {
-	builder          *registry.ServiceBuilder[*sdk.Context, sdk.Permission]
-	handler          func(*sdk.Context, In) (Out, error)
+	builder          *registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]
+	handler          func(*sdk.ServiceContext, In) (Out, error)
 	toolDescription  *string // nil 表示未声明为工具，空说明留给注册校验拒绝。
 	toolDefault      tool.Default
 	toolEffect       tool.Effect
@@ -61,24 +61,24 @@ type Builder[In, Out any] struct {
 
 // Serve 开始在插件或子插件上注册声明，运行前统一检查构建结果。
 func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder[In, Out] {
-	scope := registry.For[*sdk.Context, sdk.Permission](owner)
+	scope := registry.For(owner)
 	scope.Check()
 	_, name, _ := strings.Cut(declaration.target, "/")
-	b := &registry.ServiceBuilder[*sdk.Context, sdk.Permission]{Scope: scope, Target: declaration.target, Name: name, Encoding: declaration.encoding}
+	b := &registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]{Scope: &scope.ServiceScope, Target: declaration.target, Name: name, Encoding: declaration.encoding}
 	if strings.HasPrefix(declaration.target, "/") {
 		b.Target = ""
 	}
 	s := &Builder[In, Out]{builder: b}
-	b.Prepare = func() (registry.Service[*sdk.Context], error) {
+	b.Prepare = func() (registry.Service[*sdk.ServiceContext], error) {
 		if s.effectBeforeTool {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("Effect must be called after Tool")
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("Effect must be called after Tool")
 		}
 		if s.toolEffect < tool.Unspecified || s.toolEffect > tool.Destructive {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("unknown tool effect %d", s.toolEffect)
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("unknown tool effect %d", s.toolEffect)
 		}
 		if b.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF {
 			if s.toolDescription != nil {
-				return registry.Service[*sdk.Context]{}, fmt.Errorf("Protobuf service cannot be a tool")
+				return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("Protobuf service cannot be a tool")
 			}
 			return s.prepareProto()
 		}
@@ -88,34 +88,34 @@ func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder
 	return s
 }
 
-func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.Context], error) {
+func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.ServiceContext], error) {
 	b := s.builder
 	r := b.Scope.Services
 
 	// 1. 解析输入输出 Schema 并冻结 Handler，调用时复用校验器。
 	inputID, inputVersion, err := registry.JSONType[In]()
 	if err != nil {
-		return registry.Service[*sdk.Context]{}, err
+		return registry.Service[*sdk.ServiceContext]{}, err
 	}
 	outputID, outputVersion, err := registry.JSONType[Out]()
 	if err != nil {
-		return registry.Service[*sdk.Context]{}, err
+		return registry.Service[*sdk.ServiceContext]{}, err
 	}
 	inputID = registry.SchemaID(r.Schemas, b.Scope.Entry(), inputID)
 	outputID = registry.SchemaID(r.Schemas, b.Scope.Entry(), outputID)
 	inputSchema, err := registry.ResolveSchema(r.Schemas, inputID)
 	if err != nil {
-		return registry.Service[*sdk.Context]{}, err
+		return registry.Service[*sdk.ServiceContext]{}, err
 	}
 	outputSchema, err := registry.ResolveSchema(r.Schemas, outputID)
 	if err != nil {
-		return registry.Service[*sdk.Context]{}, err
+		return registry.Service[*sdk.ServiceContext]{}, err
 	}
 	handler := s.handler // 收集后冻结 Handler，保持 Session 注册固定。
 	if handler == nil {
-		return registry.Service[*sdk.Context]{}, fmt.Errorf("handler is nil")
+		return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("handler is nil")
 	}
-	route := b.Route(inputID, outputID, inputVersion, outputVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.Context, data []byte) ([]byte, error) {
+	route := b.Route(inputID, outputID, inputVersion, outputVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
 		if err := registry.ValidateJSON(inputSchema, data); err != nil {
 			return nil, &sdk.Error{Code: errcode.InvalidArgument, Message: "invalid service input"}
 		}
@@ -143,22 +143,22 @@ func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.Context], error)
 		case tool.DefaultConfirm:
 			policy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
 		default:
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("unknown tool default policy %d", s.toolDefault)
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("unknown tool default policy %d", s.toolDefault)
 		}
 		route.Descriptor.GetService().Tool = &pb.ToolSpec{Description: *s.toolDescription, DefaultPolicy: policy, InputSchemaJson: string(r.Schemas[inputID]), Effect: pb.ToolEffect(s.toolEffect)}
 	}
 	return route, nil
 }
 
-func (s *Builder[In, Out]) prepareProto() (registry.Service[*sdk.Context], error) {
+func (s *Builder[In, Out]) prepareProto() (registry.Service[*sdk.ServiceContext], error) {
 	b := s.builder
 
 	handler := s.handler // 收集后冻结 Handler，保持 Session 注册固定。
 	if handler == nil {
-		return registry.Service[*sdk.Context]{}, fmt.Errorf("handler is nil")
+		return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("handler is nil")
 	}
 	input, output := registry.NewMessage[In](), registry.NewMessage[Out]()
-	return b.Route(validate.SchemaID(input), validate.SchemaID(output), registry.SchemaVersion, registry.SchemaVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, func(c *sdk.Context, data []byte) ([]byte, error) {
+	return b.Route(validate.SchemaID(input), validate.SchemaID(output), registry.SchemaVersion, registry.SchemaVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
 		input := registry.NewMessage[In]()
 		if err := proto.Unmarshal(data, input); err != nil {
 			return nil, &sdk.Error{Code: errcode.InvalidArgument, Message: "decode service input: " + err.Error()}
@@ -210,13 +210,13 @@ func (s *Builder[In, Out]) Effect(e tool.Effect) *Builder[In, Out] {
 }
 
 // Handle 结束服务注册，冻结的 Handler 在 Session 内按声明类型调用。
-func (s *Builder[In, Out]) Handle(h func(*sdk.Context, In) (Out, error)) {
+func (s *Builder[In, Out]) Handle(h func(*sdk.ServiceContext, In) (Out, error)) {
 	s.builder.Scope.Check()
 	s.builder.Handles++
 	s.handler = h
 }
 
-func setAccess(b *registry.ServiceBuilder[*sdk.Context, sdk.Permission], a Access, allowlist []string) {
+func setAccess(b *registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission], a Access, allowlist []string) {
 	b.Scope.Check()
 	if b.Handles != 0 {
 		b.AfterHandle = true

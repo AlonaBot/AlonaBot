@@ -5,10 +5,10 @@
 // Run 把 log/slog 的默认 Logger 换成写 stderr 的 JSON 行，按 Core 下发的级别过滤。
 //
 // 包的组成：[Plugin] 持有登记状态，[SubPlugin] 提供一层逻辑子插件，[CommandGroup] 组织命令路径与权限；
-// 注册收集在运行前统一检查；类型化服务、事件、任务与按钮分别由 service、bus、task、button 子包声明。
-// [Context] 在一次 Rule 与 Handler 调用期间有效，提供配置、翻译、日志、发送、编辑和停止传播入口。
+// 注册收集在运行前统一检查；类型化服务、事件、任务与按钮分别由 service、pubsub、task、button 子包声明。
+// [CommandContext]、[EventContext]、[ServiceContext] 等视图按回调职责提供操作，随本次调用结束而失效。
 // 自动回复型命令返回 [message.Content]，由 Core 在显式发送完成后发送一次。
-// [Context.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
+// [CommandContext.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
 // HTTP 路由由 SDK 托管 Listener 并校验 Session 凭证；定时任务由 Core Scheduler 触发。
 // 组件生命周期、配置、迁移、路由与参数的用法见 https://alonabot.github.io/docs/tutorial/project。
 package sdk
@@ -46,8 +46,8 @@ type Error = errcode.Error
 // ErrNotImplemented 表示该入口的运行行为尚未实现。
 var ErrNotImplemented = &Error{Code: errcode.Unsupported, Message: "SDK runtime is not implemented yet"}
 
-// Context 只在一次 Handler 调用期间有效。
-type Context struct {
+// invocation 持有一次调用的私有状态，由各公开 Context 视图共享。
+type invocation struct {
 	plugin          *Plugin
 	subID           string
 	profileID       string          // Core 选择的配置文件；空串表示 default。
@@ -75,19 +75,19 @@ type Context struct {
 }
 
 // Context 返回本次调用的 context（含 deadline 与取消）。
-func (c *Context) Context() context.Context { return c.ctx }
+func (c *invocation) Context() context.Context { return c.ctx }
 
 // CommandConsumed 返回 Core 命令层是否已消费本条消息。
-func (c *Context) CommandConsumed() bool { return c.commandConsumed }
+func (c *invocation) CommandConsumed() bool { return c.commandConsumed }
 
 // Event 返回本次 Handler 接收的标准事件。
-func (c *Context) Event() *message.Event {
+func (c *invocation) Event() *message.Event {
 	c.eventOnce.Do(func() { c.publicEvent = convert.EventFromProto(c.event) })
 	return c.publicEvent
 }
 
 // User 返回本次调用触发者的用户字符串，没有 Actor 时为空。
-func (c *Context) User() string {
+func (c *invocation) User() string {
 	actor := c.actor
 	adapterID := c.defaultTarget.GetAdapterId()
 	if c.event != nil {
@@ -101,14 +101,14 @@ func (c *Context) User() string {
 }
 
 // Session 返回本次调用的默认会话，没有默认目标时为空。
-func (c *Context) Session() string {
+func (c *invocation) Session() string {
 	return convert.SessionFromProto(c.target())
 }
 
 // Instance 返回当前事件目标或继承的默认目标的实例名；没有目标时为空。
-func (c *Context) Instance() string { return c.target().GetAdapterInstanceId() }
+func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
 
-func (c *Context) target() *pb.Target {
+func (c *invocation) target() *pb.Target {
 	target := c.defaultTarget
 	if c.event != nil {
 		target = c.event.Target
@@ -117,14 +117,14 @@ func (c *Context) target() *pb.Target {
 }
 
 // Reply 将文本与后续片段作为一条消息回复到当前默认会话。
-func (c *Context) Reply(text string, more ...message.Segment) error {
+func (c *invocation) Reply(text string, more ...message.Segment) error {
 	chain := append(message.Chain{message.Text(text)}, more...)
 	_, err := c.Send(chain)
 	return err
 }
 
 // Logger 返回附带本次调用 trace_id、route_id 和 call_id 的默认 Logger。
-func (c *Context) Logger() *slog.Logger {
+func (c *invocation) Logger() *slog.Logger {
 	logger := componentLogger(c.ctx).With("trace_id", hex.EncodeToString(c.inbound.TraceID), "route_id", c.inbound.Target, "call_id", c.inbound.CallID)
 	if c.subID != "" {
 		logger = logger.With("sub_plugin", c.subID)
@@ -133,7 +133,7 @@ func (c *Context) Logger() *slog.Logger {
 }
 
 // StopPropagation 锁存停止传播标记；一经设置不能重新打开传播，并且不受业务错误影响。
-func (c *Context) StopPropagation() {
+func (c *invocation) StopPropagation() {
 	c.propagationMu.Lock()
 	defer c.propagationMu.Unlock()
 	if c.active.Load() {
@@ -160,7 +160,7 @@ func RequireOriginalSegmentIndexes() SendOption {
 }
 
 // Send 向当前事件的默认会话发送内容，保留已确认的部分结果。
-func (c *Context) Send(m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c *invocation) Send(m message.Content, opts ...SendOption) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -183,7 +183,7 @@ func (c *Context) Send(m message.Content, opts ...SendOption) (*message.SendResu
 }
 
 // SendTo 向指定会话发送内容，关联当前 Handler 的父调用并保留部分结果。
-func (c *Context) SendTo(sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c *invocation) SendTo(sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -316,7 +316,7 @@ func collect(root *Plugin) (*registration, error) {
 }
 
 // Config 返回整个插件在本次调用开始时冻结的配置文件视图。
-func (c *Context) Config() config.Values { return c.config }
+func (c *invocation) Config() config.Values { return c.config }
 
 // handlerParamNames 在收集时解析函数身份，运行时绑定只读已收集的 CommandSpec。
 func handlerParamNames(g generated.Resources, handler any) []string {

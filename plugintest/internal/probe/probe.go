@@ -39,20 +39,20 @@ func New() *sdk.Plugin {
 		}
 		return nil
 	})
-	p.Command("ping").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("ping").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("pong")), nil
 	})
-	p.Command("admin").Permission(sdk.Admin).Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("admin").Permission(sdk.Admin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("admin")), nil
 	})
-	p.Command("mod").Permission(sdk.ChatAdmin).Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("mod").Permission(sdk.ChatAdmin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("mod")), nil
 	})
 	p.Command("buttons").Handle(buttons)
-	p.Command("config").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("config").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.Config().String("value")), nil
 	})
-	p.Command("count").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("count").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		value, err := nextCount(c)
 		if err != nil {
 			return nil, err
@@ -61,7 +61,7 @@ func New() *sdk.Plugin {
 	})
 	p.Command("edit").Handle(edit)
 	p.Command("ask").Handle(ask)
-	p.Command("llmask").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("llmask").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{Role: "user", Text: "  original prompt\n"}}})
 		if err != nil {
 			return nil, err
@@ -82,7 +82,7 @@ func nextCount(ctx context.Context) (int64, error) {
 	return value, err
 }
 
-func buttons(c *sdk.Context) error {
+func buttons(c *sdk.CommandContext) error {
 	_, err := c.Send(message.Chain{
 		message.Text(c.T("buttons")),
 		message.Buttons([]message.Button{message.URLButton(c.T("button_label"), "https://example.com")}),
@@ -93,7 +93,7 @@ func buttons(c *sdk.Context) error {
 	return err
 }
 
-func edit(c *sdk.Context) error {
+func edit(c *sdk.CommandContext) error {
 	sent, err := c.Send(message.Text(c.T("before_edit")))
 	if err != nil {
 		return err
@@ -102,8 +102,8 @@ func edit(c *sdk.Context) error {
 	return err
 }
 
-func ask(c *sdk.Context) error {
-	return c.Continue(func(c *sdk.Context) error {
+func ask(c *sdk.CommandContext) error {
+	return c.Continue(func(c *sdk.ContinuationContext) error {
 		if _, err := c.Send(message.Text(c.T("question"))); err != nil {
 			return err
 		}

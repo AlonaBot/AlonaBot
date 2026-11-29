@@ -313,7 +313,7 @@ func (r *CommandGroup) collect() {
 
 func (r *CommandGroup) register(c command, options routeOptions) {
 	// 1. 从真实函数签名取得参数类型，选项仅描述名称与缺失时的行为。
-	mode, structure, params, err := checkHandler(c.Handler)
+	mode, structure, params, err := checkHandler(c.Handler, c.continuation)
 	if err != nil {
 		r.errs = append(r.errs, invalidCommand("command %q: %v", commandRouteID(c), err))
 		return
@@ -452,9 +452,12 @@ func (r *CommandGroup) add(c command) {
 
 // Handler 签名检查使用的公共入口与返回值类型。
 var (
-	contextType = reflect.TypeOf((*Context)(nil))
-	errorType   = reflect.TypeOf((*error)(nil)).Elem()
-	contentType = reflect.TypeFor[message.Content]()
+	commandContextType      = reflect.TypeFor[*CommandContext]()
+	eventContextType        = reflect.TypeFor[*EventContext]()
+	continuationContextType = reflect.TypeFor[*ContinuationContext]()
+	preEventContextType     = reflect.TypeFor[*PreEventContext]()
+	errorType               = reflect.TypeOf((*error)(nil)).Elem()
+	contentType             = reflect.TypeFor[message.Content]()
 )
 
 // httpRoute 记录一条插件 HTTP 路由；path 相对于 /plugins/{id}，端口由 SDK 托管（D-25）。
@@ -590,11 +593,11 @@ func (r *httpRegistry) add(method string, route httpRoute) {
 
 // schedule 记录一个定时任务声明；interval 与 cron 互斥，触发由 Core 负责。
 type schedule struct {
-	JobID    string               // 插件内稳定的任务 ID
-	Interval time.Duration        // 固定间隔；为零表示使用 Cron
-	Cron     string               // 五字段 cron 表达式；为空表示使用 Interval
-	Timezone string               // cron 使用的 IANA 时区，空串表示 UTC
-	Handler  func(*Context) error // 每次触发时调用的函数
+	JobID    string                   // 插件内稳定的任务 ID
+	Interval time.Duration            // 固定间隔；为零表示使用 Cron
+	Cron     string                   // 五字段 cron 表达式；为空表示使用 Interval
+	Timezone string                   // cron 使用的 IANA 时区，空串表示 UTC
+	Handler  func(*TaskContext) error // 每次触发时调用的函数
 }
 
 // ScheduleBuilder 收集固定间隔或 cron 任务；Handle 结束构建。
@@ -619,7 +622,7 @@ func (b *ScheduleBuilder) Timezone(name string) *ScheduleBuilder {
 }
 
 // Handle 结束定时任务构建。
-func (b *ScheduleBuilder) Handle(fn func(*Context) error) {
+func (b *ScheduleBuilder) Handle(fn func(*TaskContext) error) {
 	b.registry.plugin.checkRegistration()
 	b.handles++
 	b.schedule.Handler = fn

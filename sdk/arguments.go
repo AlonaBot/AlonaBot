@@ -12,13 +12,17 @@ import (
 )
 
 // checkHandler 在收集边界检查签名，运行时只按已确定的字段和类型赋值。
-func checkHandler(h any) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, error) {
+func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, error) {
+	expectedContext := commandContextType
+	if continuation {
+		expectedContext = continuationContextType
+	}
 	t := reflect.TypeOf(h)
 	if t == nil || t.Kind() != reflect.Func || reflect.ValueOf(h).IsNil() {
 		return 0, nil, nil, fmt.Errorf("handler must be a non-nil function, got %T", h)
 	}
-	if t.IsVariadic() || t.NumIn() == 0 || t.In(0) != contextType {
-		return 0, nil, nil, fmt.Errorf("handler's first parameter must be *sdk.Context and it must not be variadic: %s", t)
+	if t.IsVariadic() || t.NumIn() == 0 || t.In(0) != expectedContext {
+		return 0, nil, nil, fmt.Errorf("handler's first parameter must be %s and it must not be variadic: %s", expectedContext, t)
 	}
 	// 1. 返回值决定手动发送或自动回复，参数形式共用这一约定。
 	var mode pb.HandlerMode
@@ -30,12 +34,12 @@ func checkHandler(h any) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, erro
 	default:
 		return 0, nil, nil, fmt.Errorf("handler may only return error or (message.Content, error): %s", t)
 	}
-	// 2. 结构体独占 Context 之后的位置，其余签名保留位置参数。
+	// 2. 结构体独占 invocation 之后的位置，其余签名保留位置参数。
 	var params []*pb.CommandParam
 	for i := 1; i < t.NumIn(); i++ {
 		if t.In(i).Kind() == reflect.Struct {
 			if t.NumIn() != 2 {
-				return 0, nil, nil, fmt.Errorf("struct parameter %d must be the only parameter after *sdk.Context", i)
+				return 0, nil, nil, fmt.Errorf("struct parameter %d must be the only parameter after %s", i, expectedContext)
 			}
 			params, err := structParameters(t.In(i))
 			return mode, t.In(i), params, err

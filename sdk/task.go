@@ -11,8 +11,8 @@ import (
 
 const taskRoutePrefix = "task."
 
-type taskRegistry = registry.Tasks[*Context]
-type taskRoute = registry.Task[*Context]
+type taskRegistry = registry.Tasks[*TaskContext]
+type taskRoute = registry.Task[*TaskContext]
 
 func collectTasks(root *Plugin, reg *registration) error {
 	reg.tasks = nil

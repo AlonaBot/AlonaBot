@@ -17,3 +17,7 @@
 
 - Core 自动添加引用、提及、前缀或封装合并转发后，发送回执保留调用方原始片段下标，避免部分成功时误选补发片段。
 - 出站格式查询按实例的 `message.reference` 能力更新 quote 支持状态。
+
+## 变更
+
+- **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/development.zh-CN.md#按回调选择-context)。协议与投递语义保持原样。

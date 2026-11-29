@@ -277,8 +277,8 @@ func New()*sdk.Plugin{
   if _,err:=db.ExecContext(ctx,"UPDATE sleep_probe SET starts=starts+1");err!=nil{return err}
   slog.Info("OnReady");return nil
  })
- p.Command("ping").Handle(func(c *sdk.Context)error{if c.Config().String("marker")!="keep-original"{return fmt.Errorf("configuration changed")};return nil})
- p.Every("pulse",time.Hour).Handle(func(*sdk.Context)error{return nil})
+ p.Command("ping").Handle(func(c *sdk.CommandContext)error{if c.Config().String("marker")!="keep-original"{return fmt.Errorf("configuration changed")};return nil})
+ p.Every("pulse",time.Hour).Handle(func(*sdk.TaskContext)error{return nil})
  return p
 }
 func main(){if err:=sdk.Run(New());err!=nil{panic(err)}}

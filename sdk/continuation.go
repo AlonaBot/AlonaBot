@@ -15,7 +15,7 @@ import (
 
 type continuationFunction struct {
 	routeID string
-	fn      func(*Context) error
+	fn      func(*ContinuationContext) error
 }
 type continuationFunctions struct {
 	mu        sync.Mutex
@@ -23,7 +23,7 @@ type continuationFunctions struct {
 }
 
 // Continue 为当前 Handler 请求一次延续调用，fn 在原调用成功结束后执行。
-func (c *Context) Continue(fn func(*Context) error) error {
+func (c *invocation) Continue(fn func(*ContinuationContext) error) error {
 	c.continueMu.Lock()
 	defer c.continueMu.Unlock()
 	if !c.active.Load() || !c.inHandler || c.continuation || c.continued || c.continuations == nil {
@@ -43,7 +43,7 @@ func (c *Context) Continue(fn func(*Context) error) error {
 	return err
 }
 
-func (c *Context) discardContinuation() {
+func (c *invocation) discardContinuation() {
 	if c.continuations == nil {
 		return
 	}
@@ -52,8 +52,8 @@ func (c *Context) discardContinuation() {
 	c.continuations.mu.Unlock()
 }
 
-// Wait 等待同用户在原会话中的下一条消息；返回的 Context 与当前延续调用共同失效。
-func (c *Context) Wait(timeout time.Duration) (*Context, error) {
+// Wait 等待同用户在原会话中的下一条消息；返回的 invocation 与当前延续调用共同失效。
+func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	if !c.active.Load() || !c.continuation {
 		return nil, errcode.FailedPrecondition.New("wait requires an active continuation Handler")
 	}
@@ -65,15 +65,15 @@ func (c *Context) Wait(timeout time.Duration) (*Context, error) {
 	if err := c.callContinuation(wire.ServiceWait, &pb.WaitRequest{TimeoutMs: uint32(millis)}, result); err != nil {
 		return nil, err
 	}
-	next := &Context{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
+	next := &invocation{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
 	next.active.Store(true)
 	// 命中消息仅替换可读事件；所有子请求继续使用当前延续调用作为父请求。
 	context.AfterFunc(c.ctx, func() { next.active.Store(false) })
-	return next, nil
+	return next.continuationView(), nil
 }
 
 // Text 返回 message.created 的消息纯文本，其他事件返回空字符串。
-func (c *Context) Text() string {
+func (c *invocation) Text() string {
 	event := c.Event()
 	if event != nil && event.Type == "message.created" {
 		if payload, ok := event.Payload.(*message.CreatedPayload); ok {
@@ -83,7 +83,7 @@ func (c *Context) Text() string {
 	return ""
 }
 
-func (c *Context) callContinuation(target string, request, result proto.Message) error {
+func (c *invocation) callContinuation(target string, request, result proto.Message) error {
 	session, err := currentSession(c.ctx)
 	if err != nil {
 		return err

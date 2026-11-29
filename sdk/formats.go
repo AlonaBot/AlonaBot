@@ -22,7 +22,7 @@ func DescribeMessage(ctx context.Context, to string, opts ...SendOption) (*messa
 }
 
 // DescribeMessage 沿当前 Handler 的可信父调用查询目标实例。
-func (c *Context) DescribeMessage(to string, opts ...SendOption) (*message.OutboundDescription, error) {
+func (c *invocation) DescribeMessage(to string, opts ...SendOption) (*message.OutboundDescription, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -43,7 +43,7 @@ func CheckMessage(ctx context.Context, to string, content message.Content, opts 
 }
 
 // CheckMessage 沿当前 Handler 的可信父调用只读预检消息，保留原会话回复许可。
-func (c *Context) CheckMessage(to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
+func (c *invocation) CheckMessage(to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
 	if !c.active.Load() {
 		return message.SupportUnknown, errcode.FailedPrecondition.New("handler context has expired")
 	}

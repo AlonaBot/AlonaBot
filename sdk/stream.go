@@ -17,7 +17,7 @@ import (
 
 // Stream 将当前事件的文本增量发送为消息，按实例能力节流编辑并按文本上限换条。
 // next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
-func (c *Context) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
+func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	// 1. 在读取输入前检查调用生命周期和事件目标。
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -86,7 +86,7 @@ func (c *Context) Stream(next func(context.Context) (string, error)) ([]*message
 }
 
 type streamOutput struct {
-	context   *Context
+	context   *invocation
 	limit     *message.TextLimit
 	text      strings.Builder
 	units     uint64

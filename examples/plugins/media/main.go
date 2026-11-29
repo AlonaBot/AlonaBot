@@ -41,7 +41,7 @@ func New() *sdk.Plugin {
 		_, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS messages (button_key TEXT PRIMARY KEY, ref TEXT NOT NULL)")
 		return err
 	})
-	p.Command("media").Menu().Handle(func(c *sdk.Context) error {
+	p.Command("media").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		// 1. 通过 Upload 取得媒体引用，再用同一来源构造相邻图片。
 		ref, err := mediaapi.Upload(c, bytes.NewReader(sample), "image/png")
@@ -73,7 +73,7 @@ func New() *sdk.Plugin {
 		_, err = db.ExecContext(c, "INSERT INTO messages (button_key, ref) VALUES (?, ?)", key, string(messages[len(messages)-1]))
 		return err
 	})
-	buttonapi.On(p, edit).Handle(func(c *sdk.Context, key string) error {
+	buttonapi.On(p, edit).Handle(func(c *sdk.EventContext, key string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		db, err := sqlitedb.Open(c)
@@ -100,7 +100,7 @@ type Caption struct {
 	Text string `arg:"text,raw"`
 }
 
-func caption(c *sdk.Context, args Caption) (message.Content, error) {
+func caption(c *sdk.CommandContext, args Caption) (message.Content, error) {
 	ref, err := mediaapi.Upload(c, bytes.NewReader(sample), "image/png")
 	if err != nil {
 		return nil, err

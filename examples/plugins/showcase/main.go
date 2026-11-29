@@ -60,7 +60,7 @@ func New() *sdk.Plugin {
 	g.Command("cancel").Handle(demo.CancelReminder)
 	p.Route(http.MethodGet, "/status").HandleFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	p.Route(http.MethodGet, "/page").Page("Showcase").HandleFunc(demo.Page)
-	p.Every("tick", time.Minute).Handle(func(*sdk.Context) error { return nil })
+	p.Every("tick", time.Minute).Handle(func(*sdk.TaskContext) error { return nil })
 	return p
 }
 
@@ -189,7 +189,7 @@ const showcaseHTML = `<!DOCTYPE html>
 </html>`
 
 // CreateReminder 在当前用户与会话内创建提醒，回复用户输入的 key。
-func (p *Demo) CreateReminder(c *sdk.Context, key string, seconds int64, text string) (message.Content, error) {
+func (p *Demo) CreateReminder(c *sdk.CommandContext, key string, seconds int64, text string) (message.Content, error) {
 	internalKey, err := reminderKey(c, key)
 	if err != nil {
 		return nil, err
@@ -203,7 +203,7 @@ func (p *Demo) CreateReminder(c *sdk.Context, key string, seconds int64, text st
 }
 
 // CancelReminder 取消当前用户在当前会话的提醒，成功后回显用户输入的 key。
-func (p *Demo) CancelReminder(c *sdk.Context, key string) (message.Content, error) {
+func (p *Demo) CancelReminder(c *sdk.CommandContext, key string) (message.Content, error) {
 	internalKey, err := reminderKey(c, key)
 	if err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func (p *Demo) CancelReminder(c *sdk.Context, key string) (message.Content, erro
 	return message.Text(key), nil
 }
 
-func reminderKey(c *sdk.Context, key string) (string, error) {
+func reminderKey(c *sdk.CommandContext, key string) (string, error) {
 	user, session := c.User(), c.Session()
 	// 长度前缀保留各段边界，用户 key 中的分隔符也无法改变身份作用域。
 	internalKey := fmt.Sprintf("%d:%s/%d:%s/%s", len(user), user, len(session), session, key)
@@ -225,19 +225,19 @@ func reminderKey(c *sdk.Context, key string) (string, error) {
 }
 
 // Remind 使用参数保存的会话显式发送提醒。
-func (*Demo) Remind(c *sdk.Context, args ReminderArgs) error {
+func (*Demo) Remind(c *sdk.TaskContext, args ReminderArgs) error {
 	_, err := c.SendTo(args.Session, message.Text(args.Text))
 	return err
 }
 
 // Hello 响应 /demo hello，返回要自动回复的 Chain；成功且非空时由 Core 发送一次。
-func (p *Demo) Hello(c *sdk.Context) (message.Content, error) {
+func (p *Demo) Hello(c *sdk.CommandContext) (message.Content, error) {
 	c.StopPropagation()
 	return message.Chain{message.Text(p.plugin.Config().String("greeting"))}, nil
 }
 
 // Echo 响应 /demo echo <text> <times>，在 Handler 内主动发送 times 次 text。
-func (p *Demo) Echo(c *sdk.Context, text string, times int64) error {
+func (p *Demo) Echo(c *sdk.CommandContext, text string, times int64) error {
 	for i := int64(0); i < times; i++ {
 		if _, err := c.Send(message.Chain{message.Text(text)}); err != nil {
 			return err

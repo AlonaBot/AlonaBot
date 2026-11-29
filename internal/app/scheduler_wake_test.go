@@ -48,22 +48,22 @@ func TestSchedulerWake(t *testing.T) {
  "github.com/AlonaBot/AlonaBot/sdk/task"
  "github.com/AlonaBot/AlonaBot/sdk/message"`, 1)
 	source = strings.Replace(source, "func New()", `type ReminderArgs struct { Marker string }
-func scheduled(c *sdk.Context, kind string)error {
+func scheduled(c *sdk.TaskContext, kind string)error {
  event:=c.Event()
- if event.Actor!=nil || c.User()!="" || c.Session()!="" || event.Source!=message.SourceScheduler {return fmt.Errorf("scheduled identity changed")}
+ if event.Actor!=nil || event.Session!="" || event.Source!=message.SourceScheduler {return fmt.Errorf("scheduled identity changed")}
  payload,ok:=event.Payload.(*message.ScheduledPayload)
  if !ok || payload.RunID=="" {return fmt.Errorf("missing scheduled payload")}
  return observe(fmt.Sprintf("%s?at=%d",kind,payload.ScheduledAt.UnixMilli()))
 }
 func New()`, 1)
-	source = strings.Replace(source, " return p", ` p.Every("pulse",4*time.Second).Handle(func(c *sdk.Context)error{return scheduled(c,"static")})
- p.Every("paused",time.Hour).Handle(func(*sdk.Context)error{return fmt.Errorf("paused job executed")})
+	source = strings.Replace(source, " return p", ` p.Every("pulse",4*time.Second).Handle(func(c *sdk.TaskContext)error{return scheduled(c,"static")})
+ p.Every("paused",time.Hour).Handle(func(*sdk.TaskContext)error{return fmt.Errorf("paused job executed")})
  reminder:=task.Define[ReminderArgs]("remind")
- task.On(p,reminder).Handle(func(c *sdk.Context,args ReminderArgs)error{
+ task.On(p,reminder).Handle(func(c *sdk.TaskContext,args ReminderArgs)error{
   if args.Marker!="keep-args"{return fmt.Errorf("task arguments changed: %+v",args)}
   return scheduled(c,"dynamic")
  })
- p.Command("arm").Handle(func(c *sdk.Context)error{
+ p.Command("arm").Handle(func(c *sdk.CommandContext)error{
   if _,err:=reminder.At(c,time.Now().Add(3*time.Second),ReminderArgs{Marker:"keep-args"},task.Key("once"));err!=nil{return err}
   return observe("armed")
  })

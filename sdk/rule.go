@@ -7,8 +7,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Rule 在本次调用的 Context 中判断是否执行 Handler，错误交由调用边界处理。
-type Rule func(*Context) (bool, error)
+// Rule 在本次调用的 invocation 中判断是否执行 Handler，错误交由调用边界处理。
+type Rule func(*RuleContext) (bool, error)
 
 // Any 按顺序返回首个匹配或错误；空列表不匹配，含 nil 的组合在 Run 收集注册时报错。
 func Any(rules ...Rule) Rule {
@@ -16,7 +16,7 @@ func Any(rules ...Rule) Rule {
 		return nil
 	}
 	rules = slices.Clone(rules)
-	return func(c *Context) (bool, error) {
+	return func(c *RuleContext) (bool, error) {
 		for _, rule := range rules {
 			matched, err := rule(c)
 			if err != nil || matched {
@@ -29,7 +29,7 @@ func Any(rules ...Rule) Rule {
 
 // ToMe 匹配标准 message.created 中指向本机器人的消息。
 func ToMe() Rule {
-	return func(c *Context) (bool, error) {
+	return func(c *RuleContext) (bool, error) {
 		event := c.Event()
 		if event == nil || event.Type != MessageCreated.name {
 			return false, nil
@@ -41,7 +41,7 @@ func ToMe() Rule {
 
 // NotCommand 匹配尚未被 Core 命令层消费的消息。
 func NotCommand() Rule {
-	return func(c *Context) (bool, error) { return !c.CommandConsumed(), nil }
+	return func(c *RuleContext) (bool, error) { return !c.CommandConsumed(), nil }
 }
 
 func checkRules(rules []Rule) error {
