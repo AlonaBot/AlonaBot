@@ -18,7 +18,7 @@ func TestPluginHarness(t *testing.T) {
 	chat := plugintest.Private(user.ID)
 	t.Run("commands and permissions", func(t *testing.T) {
 		p := probe.New()
-		p.Raw().Handle(func(c *sdk.Context) error {
+		p.Raw().Handle(func(c *sdk.CommandContext) error {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})
@@ -164,13 +164,13 @@ func TestPluginHarness(t *testing.T) {
 // TestSimplifiedSDKUsage 经真实 Core、Session、SQLite 与 Adapter 验证简化注册和片段回复。
 func TestSimplifiedSDKUsage(t *testing.T) {
 	p := probe.New()
-	p.FullMatch("hello").Handle(func(c *sdk.Context) error {
+	p.FullMatch("hello").Handle(func(c *sdk.CommandContext) error {
 		if err := kv.Set(c, "greeting", []byte("saved")); err != nil {
 			return err
 		}
 		return c.Reply("hi", message.ImageURL("https://example.com/image.png"))
 	})
-	p.On(sdk.MessageCreated).Handle(func(c *sdk.Context) error {
+	p.On(sdk.MessageCreated).Handle(func(c *sdk.EventContext) error {
 		if c.Text() != "hello" {
 			return nil
 		}
@@ -183,7 +183,7 @@ func TestSimplifiedSDKUsage(t *testing.T) {
 		}
 		return nil
 	})
-	p.Command("plain").Handle(func(c *sdk.Context) error { return c.Reply("plain reply") })
+	p.Command("plain").Handle(func(c *sdk.CommandContext) error { return c.Reply("plain reply") })
 	h := plugintest.Start(t, plugintest.Plugin(p))
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)

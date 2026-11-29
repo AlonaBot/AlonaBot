@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/bus"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/pubsub"
 	"github.com/AlonaBot/AlonaBot/sdk/service"
 )
 
@@ -37,7 +37,7 @@ type NotesSnapshot struct {
 
 var (
 	notesService   = service.JSON[NotesQuery, NotesSnapshot]("echo/notes")
-	notesPublished = bus.Define[NotesSnapshot]("echo/notes_published")
+	notesPublished = pubsub.Define[NotesSnapshot]("echo/notes_published")
 )
 
 type notebook struct {
@@ -52,7 +52,7 @@ func registerCommands(p *sdk.Plugin) {
 	notes := p.Sub("notebook").Permission(sdk.User).Group("note")
 	notes.Command("add").Alias("n", "add").Args("text").RawTail().Handle(book.add)
 	notes.Command("list").Alias("n", "list").Handle(book.list)
-	notes.Command("publish").Handle(func(c *sdk.Context) error {
+	notes.Command("publish").Handle(func(c *sdk.CommandContext) error {
 		_, err := notesPublished.Publish(c, book.snapshot())
 		if err != nil {
 			return err
@@ -61,21 +61,21 @@ func registerCommands(p *sdk.Plugin) {
 	})
 	notes.Command("published").Handle(book.listPublished)
 	p.Command("calc").Menu().Handle(calculate)
-	p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.Context) error {
+	p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.CommandContext) error {
 		match := c.Match()
 		return c.Reply(c.T("echo.roll", "count", match[1], "sides", match[2]))
 	})
-	p.Keyword(keywordPhrase).IgnoreCase().Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Keyword(keywordPhrase).IgnoreCase().Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("echo.keyword")), nil
 	})
-	p.Raw().Rule(func(c *sdk.Context) (bool, error) {
+	p.Raw().Rule(func(c *sdk.RuleContext) (bool, error) {
 		return c.Text() == rawPhrase, nil
-	}).Handle(func(c *sdk.Context) error { return c.Reply(c.T("echo.raw")) })
+	}).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("echo.raw")) })
 	p.Command("ask").Menu().Permission(sdk.User).Continue().Handle(ask)
-	service.Serve(p, notesService).Access(service.AccessPublic).Handle(func(_ *sdk.Context, _ NotesQuery) (NotesSnapshot, error) {
+	service.Serve(p, notesService).Access(service.AccessPublic).Handle(func(_ *sdk.ServiceContext, _ NotesQuery) (NotesSnapshot, error) {
 		return book.snapshot(), nil
 	})
-	bus.Subscribe(p, notesPublished).Handle(func(_ *sdk.Context, snapshot NotesSnapshot) error {
+	pubsub.Subscribe(p, notesPublished).Handle(func(_ *sdk.SubscriptionContext, snapshot NotesSnapshot) error {
 		book.mu.Lock()
 		defer book.mu.Unlock()
 		book.published = slices.Clone(snapshot.Notes)
@@ -83,9 +83,9 @@ func registerCommands(p *sdk.Plugin) {
 	})
 }
 
-func echoText(c *sdk.Context, text string) error { return c.Reply(text) }
+func echoText(c *sdk.CommandContext, text string) error { return c.Reply(text) }
 
-func (b *notebook) add(c *sdk.Context, text string) error {
+func (b *notebook) add(c *sdk.CommandContext, text string) error {
 	b.mu.Lock()
 	b.notes = append(b.notes, text)
 	b.mu.Unlock()
@@ -98,30 +98,30 @@ func (b *notebook) snapshot() NotesSnapshot {
 	return NotesSnapshot{Notes: append([]string{}, b.notes...)}
 }
 
-func (b *notebook) list(c *sdk.Context) error { return replyNotes(c, b.snapshot().Notes) }
+func (b *notebook) list(c *sdk.CommandContext) error { return replyNotes(c, b.snapshot().Notes) }
 
-func (b *notebook) listPublished(c *sdk.Context) error {
+func (b *notebook) listPublished(c *sdk.CommandContext) error {
 	b.mu.Lock()
 	notes := slices.Clone(b.published)
 	b.mu.Unlock()
 	return replyNotes(c, notes)
 }
 
-func replyNotes(c *sdk.Context, notes []string) error {
+func replyNotes(c *sdk.CommandContext, notes []string) error {
 	if len(notes) == 0 {
 		return c.Reply(c.T("echo.empty"))
 	}
 	return c.Reply(strings.Join(notes, "\n"))
 }
 
-func calculate(c *sdk.Context, args Calculation) (message.Content, error) {
+func calculate(c *sdk.CommandContext, args Calculation) (message.Content, error) {
 	if args.B > 0 && args.A > math.MaxInt64-args.B || args.B < 0 && args.A < math.MinInt64-args.B {
 		return nil, errcode.InvalidArgument.New("sum overflows int64")
 	}
 	return message.Text(strconv.FormatInt(args.A+args.B, 10)), nil
 }
 
-func ask(c *sdk.Context) error {
+func ask(c *sdk.ContinuationContext) error {
 	if err := c.Reply(c.T("echo.question")); err != nil {
 		return err
 	}

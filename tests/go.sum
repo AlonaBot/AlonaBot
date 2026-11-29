@@ -8,6 +8,8 @@ github.com/AlonaBot/alonabot-adapter-telegram v0.3.0 h1:5RAM1dCpArt+jLlO4XEcxerS
 github.com/AlonaBot/alonabot-adapter-telegram v0.3.0/go.mod h1:PNlCgWrZ3BtjxlUMFp630KzYYXqR1+9NNucYULlEn/M=
 github.com/AlonaBot/alonabot-agent v0.3.0 h1:KbafKBXv1yyBWlZdGnjKj872qpPec73oGS3lwTFzMM8=
 github.com/AlonaBot/alonabot-agent v0.3.0/go.mod h1:BJUg9f2I85vdNelzPcHRK+0N9POp6x6W6OHTHdU10oU=
+github.com/AlonaBot/alonabot-agent v0.3.2-0.20261129051006-8c4040640999 h1:WDIafGbyv1dbemhTqs8QCV3ZXX32Wa7MK9usGVAh0Pg=
+github.com/AlonaBot/alonabot-agent v0.3.2-0.20261129051006-8c4040640999/go.mod h1:cNXDBDJxPYyAA6NBIVjnq91ccVmKpGMEv2FX2XmPhz8=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3 h1:qgnWTiWs1G7AqcKZegFvkJD1bmXJcaDU3uC0ELSgZ5U=
 github.com/Azure/azure-sdk-for-go/sdk/azcore v1.23.3/go.mod h1:XtxD48QPInqoj+GMlcRlXHEYsoOxFnP6w2JgIZ9rDS4=
 github.com/Azure/azure-sdk-for-go/sdk/internal v1.13.0 h1:Terj1CMW4+NY5CpWjSRkqLoxh2DkYDdv/FH2z0897Uc=

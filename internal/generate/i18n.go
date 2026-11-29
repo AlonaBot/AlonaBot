@@ -107,14 +107,15 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 				if receiver := function.Signature().Recv(); receiver == nil {
 					keyIndex++ // sdk.T 的第一个实参是 context.Context。
 				} else {
-					pointer, ok := receiver.Type().(*types.Pointer)
-					if !ok {
+					receiverType := types.Unalias(receiver.Type())
+					if pointer, ok := receiverType.(*types.Pointer); ok {
+						receiverType = types.Unalias(pointer.Elem())
+					}
+					named, ok := receiverType.(*types.Named)
+					if !ok || named.Obj().Name() != "callContext" {
 						return true
 					}
-					named, ok := pointer.Elem().(*types.Named)
-					if !ok || named.Obj().Name() != "Context" {
-						return true
-					}
+
 				}
 				s.translationCall(info, call, keyIndex, source.Messages)
 				return true

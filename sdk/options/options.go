@@ -38,32 +38,32 @@ type Option struct {
 
 // Serve 登记固定 Schema 的私有 JSON 选项来源，Run 收集注册时检查重复名称与 nil Handler。
 func Serve(r sdk.Registrar, serviceName string, fn func(ctx context.Context, q Query) (Page, error)) {
-	scope := registry.For[*sdk.Context, sdk.Permission](r)
+	scope := registry.For(r)
 	scope.Check()
-	b := &registry.ServiceBuilder[*sdk.Context, sdk.Permission]{Scope: scope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: registry.AccessPrivate, Handles: 1}
-	b.Prepare = func() (registry.Service[*sdk.Context], error) {
+	b := &registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]{Scope: &scope.ServiceScope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: registry.AccessPrivate, Handles: 1}
+	b.Prepare = func() (registry.Service[*sdk.ServiceContext], error) {
 		if fn == nil {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("options handler is nil")
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("options handler is nil")
 		}
 		// 1. 固定类型的 Schema 由 SDK 提供，无需插件生成资源。
 		input, err := jsonschema.For[Query](nil)
 		if err != nil {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("build options query schema: %w", err)
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("build options query schema: %w", err)
 		}
 		output, err := jsonschema.For[Page](nil)
 		if err != nil {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("build options page schema: %w", err)
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("build options page schema: %w", err)
 		}
 		inputSchema, err := input.Resolve(nil)
 		if err != nil {
-			return registry.Service[*sdk.Context]{}, err
+			return registry.Service[*sdk.ServiceContext]{}, err
 		}
 		outputSchema, err := output.Resolve(nil)
 		if err != nil {
-			return registry.Service[*sdk.Context]{}, err
+			return registry.Service[*sdk.ServiceContext]{}, err
 		}
 		// 2. 复用 Service 调用封装，在用户函数两端校验固定 JSON 契约。
-		route := b.Route(validate.OptionsQuerySchemaID, validate.OptionsPageSchemaID, registry.SchemaVersion, registry.SchemaVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.Context, data []byte) ([]byte, error) {
+		route := b.Route(validate.OptionsQuerySchemaID, validate.OptionsPageSchemaID, registry.SchemaVersion, registry.SchemaVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
 			if err := registry.ValidateJSON(inputSchema, data); err != nil {
 				return nil, errcode.InvalidArgument.New("invalid options query: " + err.Error())
 			}

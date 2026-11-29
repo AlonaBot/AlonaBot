@@ -28,11 +28,11 @@ const messageFilterSchema = `{
 func messageFilterPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(messageFilterSchema)})
-	p.Command("ping").Handle(func(c *sdk.Context) error { return pipelineObserve("handler", "cmd.ping", c) })
+	p.Command("ping").Handle(func(c *sdk.CommandContext) error { return pipelineObserve("handler", "cmd.ping", c) })
 	p.On(sdk.MessageCreated).ID("filtered").
 		Filter(sdk.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).
-		Rule(sdk.NotCommand()).Handle(func(c *sdk.Context) error { return pipelineObserve("handler", "filtered", c) })
-	p.On(sdk.MessageCreated).ID("plain").Handle(func(c *sdk.Context) error { return pipelineObserve("handler", "plain", c) })
+		Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "filtered", c) })
+	p.On(sdk.MessageCreated).ID("plain").Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "plain", c) })
 	return p
 }
 

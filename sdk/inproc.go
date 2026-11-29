@@ -75,7 +75,7 @@ func init() {
 	inproc.Adapter = adapterRunner{}
 	dbhook.Logger = componentLogger
 	registry.Parent = func(ctx context.Context) (*wire.Inbound, bool) {
-		c, ok := ctx.Value(serviceContextKey{}).(*Context)
+		c, ok := ctx.Value(serviceContextKey{}).(*invocation)
 		if !ok {
 			return nil, false
 		}

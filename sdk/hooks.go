@@ -71,7 +71,7 @@ func (b *PreEventBuilder) Priority(p int32) *PreEventBuilder {
 	return b
 }
 
-// Handle 设置 func(*Context, P) (P, error)，返回 nil 载荷时保留当前内容。
+// Handle 设置 func(*PreEventContext, P) (P, error)，返回 nil 载荷时保留当前内容。
 func (b *PreEventBuilder) Handle(h any) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
@@ -107,7 +107,7 @@ func (b *BeforeSendBuilder) Priority(p int32) *BeforeSendBuilder {
 }
 
 // Handle 设置改链函数；返回 nil Chain 保留当前内容，返回错误拒绝本次操作。
-func (b *BeforeSendBuilder) Handle(h func(c *Context, to string, m message.Chain) (message.Chain, error)) {
+func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m message.Chain) (message.Chain, error)) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
 	b.route.handler = h
@@ -142,7 +142,7 @@ func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 }
 
 // Handle 设置观察函数；其错误由 Core 记录，不改变原发送结果。
-func (b *AfterSendBuilder) Handle(h func(c *Context, to string, res *message.SendResult, sendErr error) error) {
+func (b *AfterSendBuilder) Handle(h func(c *AfterSendContext, to string, res *message.SendResult, sendErr error) error) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
 	b.route.handler = h
@@ -166,11 +166,11 @@ func collectHooks(root *Plugin, reg *registration) error {
 				route.id = "after_send"
 			}
 		}
-		expected := "func(*sdk.Context, string, message.Chain) (message.Chain, error)"
+		expected := "func(*sdk.BeforeSendContext, string, message.Chain) (message.Chain, error)"
 		if route.phase == pb.HookPhase_HOOK_PHASE_AFTER_SEND {
-			expected = "func(*sdk.Context, string, *message.SendResult, error) error"
+			expected = "func(*sdk.AfterSendContext, string, *message.SendResult, error) error"
 		} else if route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			expected = fmt.Sprintf("func(*sdk.Context, %s) (%s, error)", route.event.payload, route.event.payload)
+			expected = fmt.Sprintf("func(*sdk.PreEventContext, %s) (%s, error)", route.event.payload, route.event.payload)
 			if err := route.event.check(); err != nil {
 				errs = append(errs, fmt.Errorf("hook route %q: expected %s: %w", route.id, expected, err))
 				continue
@@ -179,7 +179,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 		t := reflect.TypeOf(route.handler)
 		valid := route.handles == 1 && !route.afterHandle && t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.handler).IsNil()
 		if valid && route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			valid = !t.IsVariadic() && t.NumIn() == 2 && t.In(0) == contextType && t.In(1) == route.event.payload && t.NumOut() == 2 && t.Out(0) == route.event.payload && t.Out(1) == errorType
+			valid = !t.IsVariadic() && t.NumIn() == 2 && t.In(0) == preEventContextType && t.In(1) == route.event.payload && t.NumOut() == 2 && t.Out(0) == route.event.payload && t.Out(1) == errorType
 		}
 		if !valid {
 			errs = append(errs, fmt.Errorf("hook route %q: expected exactly one Handle with %s; got %T (%d calls)", route.id, expected, route.handler, route.handles))
@@ -217,7 +217,7 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 type editingContextKey struct{}
 
 // Editing 返回出站 Hook 本次编辑的消息句柄；发送与其他 Handler 返回空串。
-func (c *Context) Editing() string {
+func (c *invocation) Editing() string {
 	ref, _ := c.ctx.Value(editingContextKey{}).(string)
 	return ref
 }
@@ -255,7 +255,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	scope, _ := ctx.Value(pluginContextKey{}).(pluginScope)
-	c := &Context{plugin: scope.plugin, subID: scope.subID, ctx: ctx, inbound: in}
+	c := &invocation{plugin: scope.plugin, subID: scope.subID, ctx: ctx, inbound: in}
 	c.freezeProfile(request.(interface{ GetContext() *pb.InvocationContext }).GetContext())
 	bindServiceContext(c)
 	c.active.Store(true)
@@ -290,7 +290,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	case *pb.BeforeSendRequest:
 		bindOutboundHook(c, request.Context, request.Operation, request.Target, request.GetEditedPlatformMessageId())
 		var chain message.Chain
-		chain, err = route.handler.(func(*Context, string, message.Chain) (message.Chain, error))(c, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
+		chain, err = route.handler.(func(*BeforeSendContext, string, message.Chain) (message.Chain, error))(&BeforeSendContext{outboundContext{callContext{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
 		out := &pb.BeforeSendResult{}
 		if err == nil && chain != nil {
 			out.Chain, err = convert.ChainToProto(chain, request.Target)
@@ -302,7 +302,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		if request.Error != nil {
 			sendErr = convert.ErrorFromProto(request.Error)
 		}
-		err = route.handler.(func(*Context, string, *message.SendResult, error) error)(c, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
+		err = route.handler.(func(*AfterSendContext, string, *message.SendResult, error) error)(&AfterSendContext{outboundContext{callContext{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
 		result = &pb.AfterSendResult{}
 	}
 	if err != nil {
@@ -320,7 +320,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
 }
 
-func bindOutboundHook(c *Context, invocation *pb.InvocationContext, op pb.SendOperation, target *pb.Target, edited string) {
+func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.SendOperation, target *pb.Target, edited string) {
 	c.actor = invocation.GetActor()
 	c.defaultTarget = invocation.GetDefaultTarget()
 	c.chatType = invocation.GetChatType()
@@ -329,7 +329,7 @@ func bindOutboundHook(c *Context, invocation *pb.InvocationContext, op pb.SendOp
 	}
 }
 
-func invokePreEvent(c *Context, route hookRoute) (*pb.EventPayload, error) {
+func invokePreEvent(c *invocation, route hookRoute) (*pb.EventPayload, error) {
 	var payload reflect.Value
 	if route.event.adapter {
 		raw, ok := c.Event().Payload.(*message.AdapterEventPayload)
@@ -346,7 +346,7 @@ func invokePreEvent(c *Context, route hookRoute) (*pb.EventPayload, error) {
 			return nil, errors.New("pre-event payload type mismatch")
 		}
 	}
-	values := reflect.ValueOf(route.handler).Call([]reflect.Value{reflect.ValueOf(c), payload})
+	values := reflect.ValueOf(route.handler).Call([]reflect.Value{reflect.ValueOf(&PreEventContext{c.eventView()}), payload})
 	if !values[1].IsNil() {
 		return nil, values[1].Interface().(error)
 	}

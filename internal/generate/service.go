@@ -232,7 +232,7 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 	for _, ident := range instances {
 		object := importer.info.Uses[ident]
 		fn, ok := object.(*types.Func)
-		if !ok || fn.Pkg() == nil || !(fn.Pkg().Path() == sdkPath+"/service" && slices.Contains([]string{"JSON", "Proto", "StreamJSON"}, fn.Name()) || fn.Pkg().Path() == sdkPath+"/bus" && fn.Name() == "Define" || fn.Pkg().Path() == sdkPath+"/task" && fn.Name() == "Define") {
+		if !ok || fn.Pkg() == nil || !(fn.Pkg().Path() == sdkPath+"/service" && slices.Contains([]string{"JSON", "Proto", "StreamJSON"}, fn.Name()) || fn.Pkg().Path() == sdkPath+"/pubsub" && fn.Name() == "Define" || fn.Pkg().Path() == sdkPath+"/task" && fn.Name() == "Define") {
 			continue
 		}
 		if !localFiles[s.files.Position(ident.Pos()).Filename] {
@@ -256,7 +256,7 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 		} // 泛型转发由消费端具体的 Spec 或 StreamSpec 生成 Schema。
 		for index := range args.Len() {
 			typ := types.Unalias(args.At(index))
-			// Protobuf 的指针参数绑定包级消息类型，service.JSON 与 bus.Define 仍要求值类型。
+			// Protobuf 的指针参数绑定包级消息类型，service.JSON 与 pubsub.Define 仍要求值类型。
 			if pointer, ok := typ.(*types.Pointer); ok && fn.Name() == "Proto" {
 				typ = types.Unalias(pointer.Elem())
 			}

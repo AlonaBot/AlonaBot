@@ -16,19 +16,20 @@ const commandRoutePrefix = "cmd."
 
 // eventRoute 保存一个手动发送事件 Handler 的静态注册。
 type eventRoute struct {
-	RouteID       string
-	EventType     EventType
-	Handler       any
-	permission    Permission
-	rules         []Rule // collect 固定的调用顺序，含按钮路由。
-	filter        *MessageFilter
-	continuation  bool
-	actionID      string
-	actionVersion uint32
-	decodeButton  func(string) (any, error)
-	handleButton  func(*Context, any) error
-	subID         string
-	Priority      int32 // 数值越小越先，缺省为 0
+	RouteID                  string
+	EventType                EventType
+	Handler                  any
+	permission               Permission
+	rules                    []Rule // collect 固定的调用顺序，含按钮路由。
+	filter                   *MessageFilter
+	continuation             bool
+	actionID                 string
+	actionVersion            uint32
+	decodeButton             func(string) (any, error)
+	handleButton             func(*EventContext, any) error
+	handleContinuationButton func(*ContinuationContext, any) error
+	subID                    string
+	Priority                 int32 // 数值越小越先，缺省为 0
 }
 
 // eventRegistry 按注册顺序收集事件路由，错误由 collect 统一返回。
@@ -227,25 +228,29 @@ func (e EventType) check() error {
 	return nil
 }
 func checkEventHandler(route eventRoute) error {
+	expectedContext := eventContextType
+	if route.continuation {
+		expectedContext = continuationContextType
+	}
 	event := route.EventType
 	if err := event.check(); err != nil {
 		return fmt.Errorf("event route %q: %w", route.RouteID, err)
 	}
 	t := reflect.TypeOf(route.Handler)
-	expected := fmt.Sprintf("func(*sdk.Context) error or func(*sdk.Context, %s) error", event.payload)
-	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == contextType && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.payload)) {
+	expected := fmt.Sprintf("func(%s) error or func(%s, %s) error", expectedContext, expectedContext, event.payload)
+	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == expectedContext && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.payload)) {
 		return nil
 	}
 	return fmt.Errorf("event route %q: expected %s; got %T", route.RouteID, expected, route.Handler)
 }
-func invokeEvent(c *Context, route eventRoute) error {
+func invokeEvent(c *invocation, route eventRoute) error {
 	handler := reflect.ValueOf(route.Handler)
 	event := route.EventType
 	payload := c.Event().Payload
 	var value reflect.Value
 	if event.adapter {
 		if handler.Type().NumIn() == 1 {
-			return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c)}))
+			return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))
 		}
 		raw, ok := payload.(*message.AdapterEventPayload)
 		if !ok {
@@ -275,12 +280,15 @@ func invokeEvent(c *Context, route eventRoute) error {
 			c.Logger().Warn("decode button value", "route_id", route.RouteID, "error", err)
 			return nil
 		}
-		return route.handleButton(c, decoded)
+		if c.continuation {
+			return route.handleContinuationButton(c.continuationView(), decoded)
+		}
+		return route.handleButton(&EventContext{handlerContext{c.eventView()}}, decoded)
 	}
 	if handler.Type().NumIn() == 1 {
-		return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c)}))
+		return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))
 	}
-	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c), value}))
+	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView()), value}))
 }
 func eventResult(values []reflect.Value) error {
 	if values[0].IsNil() {

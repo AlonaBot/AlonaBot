@@ -7,9 +7,9 @@ import (
 )
 
 // AdapterClient 绑定 Handler 的可信平台身份；动作沿用父调用的权限、取消与期限。
-// 使用 Context.Adapter 创建，身份在创建时冻结，调用有效期随 Handler 结束。
+// 通过命令、事件或服务 Context 的 Adapter 方法创建，身份在创建时冻结，调用有效期随 Handler 结束。
 type AdapterClient struct {
-	context    *Context
+	context    *invocation
 	adapterID  string
 	instanceID string
 	accountID  string
@@ -17,7 +17,7 @@ type AdapterClient struct {
 }
 
 // Adapter 取得当前可信目标或账号事件的客户端；没有平台身份时返回 NO_DEFAULT_TARGET。
-func (c *Context) Adapter() (*AdapterClient, error) {
+func (c *invocation) Adapter() (*AdapterClient, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}

@@ -24,7 +24,7 @@ import (
 func TestDebugHarness(t *testing.T) {
 	p := probe.New()
 	gate := make(chan struct{})
-	p.Command("gate").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("gate").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		select {
 		case <-gate:
 			return message.Text("released"), nil
@@ -32,9 +32,9 @@ func TestDebugHarness(t *testing.T) {
 			return nil, c.Err()
 		}
 	})
-	p.Command("echo").Args("text").Handle(func(c *sdk.Context, text string) (message.Content, error) { return message.Text(text), nil })
-	p.Command("invalidhandler").Handle(func(c *sdk.Context) error { return errcode.InvalidArgument.New("handler rejected input") })
-	p.FullMatch("media").Handle(func(c *sdk.Context) error {
+	p.Command("echo").Args("text").Handle(func(c *sdk.CommandContext, text string) (message.Content, error) { return message.Text(text), nil })
+	p.Command("invalidhandler").Handle(func(c *sdk.CommandContext) error { return errcode.InvalidArgument.New("handler rejected input") })
+	p.FullMatch("media").Handle(func(c *sdk.CommandContext) error {
 		source := c.Event().Payload.(*message.CreatedPayload).Chain[1].(message.FileSegment).Source
 		reader, err := media.Open(c, source)
 		if err != nil {

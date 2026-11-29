@@ -363,11 +363,11 @@ func New() *sdk.Plugin {
   return observe("ready")
  })
  p.OnStop(func(context.Context)error{return observe("stop")})
- p.Every("pulse",time.Hour).Handle(func(*sdk.Context)error{return fmt.Errorf("early static delivery")})
- p.Every("paused",2*time.Hour).Handle(func(*sdk.Context)error{return fmt.Errorf("paused job delivered")})
+ p.Every("pulse",time.Hour).Handle(func(*sdk.TaskContext)error{return fmt.Errorf("early static delivery")})
+ p.Every("paused",2*time.Hour).Handle(func(*sdk.TaskContext)error{return fmt.Errorf("paused job delivered")})
  reminder:=task.Define[ReminderArgs]("remind")
- task.On(p,reminder).Handle(func(*sdk.Context,ReminderArgs)error{return fmt.Errorf("early dynamic delivery")})
- p.Command("arm").Handle(func(c *sdk.Context)error{
+ task.On(p,reminder).Handle(func(*sdk.TaskContext,ReminderArgs)error{return fmt.Errorf("early dynamic delivery")})
+ p.Command("arm").Handle(func(c *sdk.CommandContext)error{
   if _,err:=reminder.At(c,time.Now().Add(time.Hour),ReminderArgs{Marker:"keep-args"},task.Key("once"));err!=nil{return err}
   return observe("armed")
  })
