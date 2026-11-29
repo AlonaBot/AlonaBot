@@ -35,7 +35,7 @@ type cliEvidenceError struct{ err error }
 func (e *cliEvidenceError) Error() string { return e.err.Error() }
 func (e *cliEvidenceError) Unwrap() error { return e.err }
 
-func startRuntime(ctx context.Context, binary, cwd, data, evidence string, bundle bool) (*runtimeHost, error) {
+func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*runtimeHost, error) {
 	h := &runtimeHost{ctx: ctx, binary: binary, cwd: cwd, data: data, evidence: evidence, done: make(chan struct{})}
 	// 环境只保留平台运行所需变量，排除调用者的 token、调参及开发注入。
 	h.command = exec.Command(binary, "run", "--data-dir", data, "--listen", "127.0.0.1:0", "--console=false", "--log-format", "json")
@@ -63,26 +63,20 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string, bundl
 		var address string
 		var readErr error
 		started, announced := false, false
-		activated := map[string]bool{}
 		for {
 			line, err := reader.ReadBytes('\n')
 			var event struct {
-				Message  string `json:"msg"`
-				Listen   string `json:"listen"`
-				PluginID string `json:"plugin_id"`
+				Message string `json:"msg"`
+				Listen  string `json:"listen"`
 			}
 			if json.Unmarshal(line, &event) == nil {
-				if event.Message == "HTTP listener started" {
+				if strings.HasPrefix(event.Message, "HTTP listener started") {
 					address = event.Listen
 				}
-				if event.Message == "Core started" {
+				if strings.HasPrefix(event.Message, "Core started") {
 					started = true
 				}
-				if event.Message == "plugin activated" {
-					activated[event.PluginID] = true
-				}
-				// 整合包的 HTTP 监听先于 WebUI 握手；Core 模式启动后即可读取快照。
-				if !announced && started && (!bundle || activated["alonabot-webui-admin"]) {
+				if !announced && started {
 					ready <- address
 					announced = true
 				}

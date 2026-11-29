@@ -121,7 +121,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}()
 	if err := r.perform("runtime/start", func() error {
 		var startErr error
-		host, startErr = startRuntime(ctx, filepath.Join(distribution, rootName, executable), cwd, data, evidence, opt.bundle)
+		host, startErr = startRuntime(ctx, filepath.Join(distribution, rootName, executable), cwd, data, evidence)
 		if host != nil {
 			r.Runtime.PID = host.command.Process.Pid
 		}
@@ -155,19 +155,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		if err != nil {
 			return err
 		}
-		if len(packages) != len(r.Components) {
-			return fmt.Errorf("preinstalled count = %d; want %d", len(packages), len(r.Components))
-		}
-		for _, expected := range r.Components {
-			item, ok := packages[expected.ID]
-			enabled := expected.ID == "alonabot-webui-admin"
-			if !ok || item.Version != expected.Version || item.Source != expected.Source || item.Uninstalled || item.Enabled != enabled {
-				return fmt.Errorf("unexpected preinstalled state: %+v", item)
-			}
-			if enabled && (item.State != "Activated" || item.Active == "") || !enabled && (item.State != "Installed" || item.Active != "") {
-				return fmt.Errorf("unexpected preinstalled activation: %+v", item)
-			}
-			r.Runtime.Packages["preinstalled/"+item.ID] = item
+		if len(packages) != 0 {
+			return fmt.Errorf("preinstalled count = %d; want 0", len(packages))
 		}
 		return nil
 	}); err != nil {

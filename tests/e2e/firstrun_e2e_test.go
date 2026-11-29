@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,26 +26,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
 
-// TestFirstRunDistribution 联验 Core 与整合发行物的凭证交付、组件清单及重启持久化。
+// TestFirstRunDistribution 验证纯 Core 发行物的凭证交付、空组件清单及重启持久化。
 func TestFirstRunDistribution(t *testing.T) {
-	for _, edition := range []struct {
-		name, directory string
-		bundle          bool
-	}{
-		{"core", os.Getenv("ALONABOT_RELEASE_DIR"), false},
-		{"bundle", os.Getenv("ALONABOT_BUNDLE_DIR"), true},
-	} {
-		t.Run(edition.name, func(t *testing.T) {
-			if edition.directory == "" {
-				t.Skip("set ALONABOT_RELEASE_DIR or ALONABOT_BUNDLE_DIR to verify prebuilt assets")
-			}
-			verifyFirstRunDistribution(t, edition.directory, edition.bundle)
-		})
+	out := os.Getenv("ALONABOT_RELEASE_DIR")
+	if out == "" {
+		t.Skip("set ALONABOT_RELEASE_DIR to verify prebuilt Core assets")
 	}
-}
-
-func verifyFirstRunDistribution(t *testing.T, out string, bundle bool) {
-	t.Helper()
 	dir := t.TempDir()
 	archives, err := filepath.Glob(filepath.Join(out, fmt.Sprintf("alonabot-*-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)))
 	if err != nil || len(archives) != 1 {
@@ -61,9 +46,6 @@ func verifyFirstRunDistribution(t *testing.T, out string, bundle bool) {
 	data := filepath.Join(dir, "data")
 	c := startRecoveryCore(t, binary, data, "")
 	c.waitFor(`"msg":"Core started with data directory `)
-	if bundle {
-		c.waitFor(`"msg":"plugin activated: `)
-	}
 	tokenFile := filepath.Join(data, adminauth.FirstTokenFile)
 	info, err := os.Stat(tokenFile)
 	if err != nil || info.Mode().Perm() != 0o600 {
@@ -130,33 +112,13 @@ func verifyFirstRunDistribution(t *testing.T, out string, bundle bool) {
 	if err := json.Unmarshal(cli("list"), &listed); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]bool{}
-	if bundle {
-		want = map[string]bool{"alonabot-webui-admin": true, "alonabot-agent-official": false}
-	}
-	if len(api) != len(want) || !reflect.DeepEqual(api, listed) {
+	if len(api) != 0 || !reflect.DeepEqual(api, listed) {
 		t.Fatalf("package states: API=%+v CLI=%+v", api, listed)
 	}
-	for _, item := range api {
-		enabled, exists := want[item.ID]
-		if !exists || item.Enabled != enabled || item.Uninstalled || item.Signed || item.AvailableUpdate != "" {
-			t.Fatalf("preinstalled: %+v", item)
-		}
-		if enabled && item.State != "Activated" || !enabled && (item.Active != "" || item.State != "Installed") {
-			t.Fatalf("activation: %+v", item)
-		}
-	}
-	if bundle {
-		if strings.Count(c.log(), `"msg":"plugin activated: `) != 1 {
-			t.Fatalf("unexpected component processes:\n%s", c.log())
-		}
-		if raw := call(http.MethodGet, "/", ""); !bytes.Contains(raw, []byte("<html")) {
-			t.Fatalf("static WebUI: %s", raw)
-		}
-	} else if strings.Contains(c.log(), `"msg":"plugin activated: `) {
+	if strings.Contains(c.log(), `"msg":"plugin activated: `) {
 		t.Fatalf("unexpected component process:\n%s", c.log())
 	}
-	// 2. 登录后保留持久凭据；卸载选择跨真实进程重启保留。
+	// 2. 登录后保留持久凭据；同一 token 跨真实进程重启仍可读取管理状态。
 	input, err := json.Marshal(map[string]string{"token": token})
 	if err != nil {
 		t.Fatal(err)
@@ -165,9 +127,6 @@ func verifyFirstRunDistribution(t *testing.T, out string, bundle bool) {
 	if _, err := os.Stat(tokenFile); err != nil {
 		t.Fatalf("token file after login: %v", err)
 	}
-	if bundle {
-		cli("uninstall", "alonabot-webui-admin")
-	}
 	stopTestCore(t, c)
 	c = startRecoveryCore(t, binary, data, "")
 	c.waitFor(`"msg":"Core started with data directory `)
@@ -175,16 +134,11 @@ func verifyFirstRunDistribution(t *testing.T, out string, bundle bool) {
 	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}
-	if len(api) != len(want) {
+	if len(api) != 0 {
 		t.Fatalf("restart packages: %+v", api)
 	}
-	for _, item := range api {
-		if item.ID == "alonabot-webui-admin" && (!item.Uninstalled || item.Enabled) {
-			t.Fatalf("uninstall choice lost: %+v", item)
-		}
-	}
 	if strings.Count(c.log(), `"msg":"plugin activated: `) != 0 {
-		t.Fatalf("uninstalled WebUI restarted:\n%s", c.log())
+		t.Fatalf("unexpected component process after restart:\n%s", c.log())
 	}
 	stopTestCore(t, c)
 }

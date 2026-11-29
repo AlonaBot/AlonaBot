@@ -193,7 +193,8 @@ Comments/errors explain current behavior/limits/reasons, without PLAN slices/goa
 
 Commit only **integration tests** and **protocol-number checks**. Other tests stay local. Committed tests impose lasting maintenance costs and should guard main paths/cross-process/component failures rather than coverage breadth.
 
-- **Integration tests** drive real collaborators through public entry points: actual plugin processes, real Session peers, SQLite/filesystems/OS locks. Repository simulators may replace external platforms (memory Adapter/local Bot API), while repository components remain real.
+- **Integration tests** drive this repository's real implementations through public entry points: Core, SDK Sessions, SQLite, filesystems and OS locks. Reuse repository examples or minimal protocol peers to verify host contracts; peers declare only the capability under test without reproducing application business logic.
+- **Dependency direction**: tests, fixtures, overlays, CI and release verification follow the [architecture map](../ARCHITECTURE.md#依赖方向). Application business tests belong in their own repositories.
 - **Protocol-number checks** are limited to contracts/wirespec_test.go, protecting field/enum numbers.
 - **SDK-bound tests stay local**: sdk/ has no committed tests; internal/core/supervisor retains only SDK-independent supervisor_test.go. Add no testdata plugins. Use *_local_test.go and record results in PR.
 - **Count**: default one main-path integration test per PR, covering required behavior/cross-process failures. Explain multiple tests in PR. Use local checks for other cases; record inputs/commands/platform/results per [development](development.md#verify-changes).
