@@ -125,6 +125,16 @@ func (c conversationContext) ReadNodes(segment message.ForwardSegment) ([]messag
 	return c.call.ReadNodes(segment)
 }
 
+// DescribeMessage 沿可信父调用查询目标实例的出站描述。
+func (c conversationContext) DescribeMessage(to string, opts ...SendOption) (*message.OutboundDescription, error) {
+	return c.call.DescribeMessage(to, opts...)
+}
+
+// CheckMessage 沿可信父调用只读预检消息，保留原会话回复许可。
+func (c conversationContext) CheckMessage(to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
+	return c.call.CheckMessage(to, content, opts...)
+}
+
 // Adapter 返回绑定可信平台身份的客户端。
 func (c conversationContext) Adapter() (*AdapterClient, error) { return c.call.Adapter() }
 

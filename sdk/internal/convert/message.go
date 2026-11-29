@@ -200,7 +200,15 @@ func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool
 		if messagecodec.ImplicitReference(v) == v.Ref && SessionFromProto(target) == SessionFromProto(enclosingTarget) && target.AdapterInstanceId == enclosingTarget.GetAdapterInstanceId() {
 			target = nil
 		}
-		out.Data = &pb.Segment_Reference{Reference: &pb.ReferenceSegment{Target: target, OriginalPlatformMessageId: id}}
+		reference := &pb.ReferenceSegment{Target: target, OriginalPlatformMessageId: id}
+		if !outbound && v.Snapshot != nil {
+			snapshot, err := forwardItemToProto(*v.Snapshot, enclosingTarget, false)
+			if err != nil {
+				return nil, err
+			}
+			reference.Snapshot = snapshot
+		}
+		out.Data = &pb.Segment_Reference{Reference: reference}
 	case message.ButtonsSegment:
 		b := &pb.ButtonsSegment{}
 		for _, row := range v.Rows {
@@ -219,13 +227,9 @@ func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool
 	case message.ForwardSegment:
 		f := &pb.ForwardSegment{PlatformForwardId: optional(v.PlatformForwardID)}
 		for _, item := range v.Items {
-			chain, err := chainToProto(item.Chain, enclosingTarget, outbound)
+			next, err := forwardItemToProto(item, enclosingTarget, outbound)
 			if err != nil {
 				return nil, err
-			}
-			next := &pb.ForwardItem{Chain: chain, PlatformMessageId: optional(item.PlatformMessageID), OccurredAtUnixMs: milliseconds(item.OccurredAt)}
-			if item.Source != nil {
-				next.Source = &pb.ForwardSource{DisplayName: optional(item.Source.DisplayName), ExternalUserId: optional(item.Source.ExternalUserID)}
 			}
 			f.Items = append(f.Items, next)
 		}
@@ -244,6 +248,19 @@ func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool
 	}
 	return out, nil
 }
+
+func forwardItemToProto(item message.ForwardItem, target *pb.Target, outbound bool) (*pb.ForwardItem, error) {
+	chain, err := chainToProto(item.Chain, target, outbound)
+	if err != nil {
+		return nil, err
+	}
+	next := &pb.ForwardItem{Chain: chain, PlatformMessageId: optional(item.PlatformMessageID), OccurredAtUnixMs: milliseconds(item.OccurredAt)}
+	if item.Source != nil {
+		next.Source = &pb.ForwardSource{DisplayName: optional(item.Source.DisplayName), ExternalUserId: optional(item.Source.ExternalUserID)}
+	}
+	return next, nil
+}
+
 func sourceToProto(s message.MediaSource) (*pb.MediaSource, error) {
 	if s.PlatformFile != "" {
 		return nil, errcode.InvalidArgument.New("platform_file is reserved for Core")
@@ -327,6 +344,9 @@ func ChainFromProto(c *pb.MessageChain, enclosingTarget *pb.Target) message.Chai
 				target = enclosingTarget
 			}
 			reference := message.ReferenceSegment{Ref: message.Ref(SessionFromProto(target), v.Reference.OriginalPlatformMessageId, target.GetAdapterInstanceId())}
+			if snapshot := v.Reference.GetSnapshot(); snapshot != nil {
+				reference.Snapshot = new(forwardItemFromProto(snapshot, target))
+			}
 			if v.Reference.Target == nil {
 				messagecodec.SetImplicitReference(&reference, reference.Ref)
 			}
@@ -346,16 +366,20 @@ func ChainFromProto(c *pb.MessageChain, enclosingTarget *pb.Target) message.Chai
 		case *pb.Segment_Forward:
 			f := message.ForwardSegment{PlatformForwardID: v.Forward.GetPlatformForwardId()}
 			for _, item := range v.Forward.Items {
-				next := message.ForwardItem{Chain: ChainFromProto(item.GetChain(), enclosingTarget), PlatformMessageID: item.GetPlatformMessageId(), OccurredAt: timestamp(item.GetOccurredAtUnixMs())}
-				if item.GetSource() != nil {
-					next.Source = &message.ForwardSource{DisplayName: item.Source.GetDisplayName(), ExternalUserID: item.Source.GetExternalUserId()}
-				}
-				f.Items = append(f.Items, next)
+				f.Items = append(f.Items, forwardItemFromProto(item, enclosingTarget))
 			}
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func forwardItemFromProto(item *pb.ForwardItem, target *pb.Target) message.ForwardItem {
+	next := message.ForwardItem{Chain: ChainFromProto(item.GetChain(), target), PlatformMessageID: item.GetPlatformMessageId(), OccurredAt: timestamp(item.GetOccurredAtUnixMs())}
+	if item.GetSource() != nil {
+		next.Source = &message.ForwardSource{DisplayName: item.Source.GetDisplayName(), ExternalUserID: item.Source.GetExternalUserId()}
+	}
+	return next
 }
 
 // MediaRefFromProto 转换上传回执与范围。
