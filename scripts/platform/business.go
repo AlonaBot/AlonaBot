@@ -208,12 +208,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	if raw, err := session.request(ctx, "showcase_page", http.MethodGet, "/plugins/showcase/page", nil, http.StatusOK, false); err != nil {
 		return err
 	} else if !bytes.Contains(raw, []byte("window.AlonaBot")) {
-		return errors.New("showcase page is missing the SDK bridge")
-	}
-	if raw, err := session.request(ctx, "showcase_bridge_script", http.MethodGet, "/plugins/showcase/kit.js", nil, http.StatusOK, false); err != nil {
-		return err
-	} else if !bytes.Contains(raw, []byte("postMessage")) {
-		return errors.New("showcase bridge script is missing postMessage")
+		return errors.New("showcase page is missing the WebUI bridge usage")
 	}
 	if err := r.lifecycle(ctx, opt, session, ids); err != nil {
 		return err

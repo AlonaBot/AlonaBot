@@ -13,7 +13,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/page"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -521,7 +520,7 @@ func (b *RouteBuilder) HandleFunc(f func(http.ResponseWriter, *http.Request)) {
 // httpRegistry 收集 HTTP 路由；默认需要 Core 授权会话。
 type httpRegistry struct {
 	create     func([]httpRoute, *componentSession) httpRuntime // Route 登记后才保留 Listener 实现。
-	collectNow func()                                           // 同步按需保留页面资源收集路径。
+	collectNow func()                                           // 登记 HTTP 路由后才保留收集实现。
 	plugin     *Plugin
 	builders   []*RouteBuilder
 	routes     []httpRoute
@@ -546,22 +545,6 @@ func (r *httpRegistry) collectRoutesNow() {
 			continue
 		}
 		r.add(b.method, b.route)
-	}
-	// 作者路由先全部收集，自动资源只补齐尚未登记的方法与路径。
-	for _, route := range slices.Clone(r.routes) {
-		if route.PageTitle == "" {
-			continue
-		}
-		directory := route.Path[:strings.LastIndexByte(route.Path, '/')+1]
-		for _, filename := range []string{"kit.css", "kit.js", "qrcode.js"} {
-			resourcePath := directory + filename
-			if slices.ContainsFunc(r.routes, func(existing httpRoute) bool {
-				return existing.Method == http.MethodGet && existing.Path == resourcePath
-			}) {
-				continue
-			}
-			r.add(http.MethodGet, httpRoute{Method: http.MethodGet, Path: resourcePath, Handler: page.Handler(), Public: true, AuthMode: AuthStatic})
-		}
 	}
 }
 
