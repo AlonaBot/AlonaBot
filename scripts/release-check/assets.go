@@ -16,17 +16,23 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/release"
+	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 )
 
+// component 描述待核对的组件包；role 为空时不核对角色。
 type component struct {
 	id, role, source string
 }
 
-// 整合清单与 scripts/dist 相同，Adapter 与 help 由各自仓库按需安装。
-var components = []component{
-	{"alonabot-agent-official", "agent", "github.com/AlonaBot/alonabot-agent"},
-	{"alonabot-webui-admin", "webui", "github.com/AlonaBot/alonabot-webui"},
-}
+// components 与 scripts/dist 读取同一份 internal/core/trust/preinstall.yaml。
+var components = func() []component {
+	ids := trust.Preinstalled()
+	list := make([]component, 0, len(ids))
+	for _, id := range ids {
+		list = append(list, component{id: id, source: trust.Source(id)})
+	}
+	return list
+}()
 
 func verifyAssets(opt options, r *report) error {
 	if err := r.perform("installer", func() error {
@@ -299,7 +305,10 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 		return nil, err
 	}
 	// dist 使用 pack 的稳定 YAML 输出；这里只核对其固定标量记录，完整语义由正式安装入口检查。
-	identityRecords := []string{"id: " + c.id, "version: " + version, "source: " + c.source, "role: " + c.role}
+	identityRecords := []string{"id: " + c.id, "version: " + version, "source: " + c.source}
+	if c.role != "" {
+		identityRecords = append(identityRecords, "role: "+c.role)
+	}
 	expected := append(slices.Clone(identityRecords), "os: "+goos, "arch: "+goarch, "entrypoint: "+entrypoint, "manifest_version: 1")
 	lines := strings.Split(string(manifest), "\n")
 	for _, record := range expected {

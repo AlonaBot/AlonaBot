@@ -10,3 +10,5 @@
   source: github.com/AlonaBot/alonabot-adapter-telegram
 - id: alonabot-adapter-onebot11
   source: github.com/AlonaBot/alonabot-adapter-onebot11
+- id: alonabot-adapter-qq
+  source: github.com/AlonaBot/alonabot-adapter-qq

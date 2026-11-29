@@ -74,11 +74,11 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 SDK 的公开 Context 按回调职责暴露方法，共享私有调用状态与有效期。任务、订阅仅提供显式目标操作；出站 Hook 提供调用信息与 Editing；Wait 属于延续。SDK 的文本匹配、Raw 与事件注册在 Plugin、SubPlugin、CommandGroup 上省略 route ID；Hook 在 Plugin 与 SubPlugin 上提供，稳定身份由 builder 的 `.ID` 指定。`CommandContext`、`EventContext`、`RuleContext`、`ServiceContext`、`TaskContext`、`SubscriptionContext`、`PreEventContext`、`BeforeSendContext`、`AfterSendContext` 和 `ContinuationContext` 均实现 `context.Context`，分类客户端可直接接收 `c`；`c.Reply(text, more...)` 将文本与片段作为一条消息发送。插件测试的 `Result.RequireReply` 检查 Handler 错误与单次发送的文本。
 
-`sdk/page` 属于 SDK：根包在收集插件 `.Page(title)` 或 `adapter.HTTPRoute.Page` 时调用 `page.Handler()`，自动补齐同目录的 GET `kit.css`、`kit.js` 和 `qrcode.js`，以公开静态资源模式 `sdk.AuthStatic` 提供；作者已登记的同方法、同路径路由优先，组件也可手动挂载 `Handler()`。`kit.js` 负责页面端的桥请求、异步翻译、主题与语言订阅和快捷键转发；沙箱、父桥与全局搜索由 WebUI 负责。`examples/plugins/showcase` 演示页面声明与套件使用。
+组件通过 `.Page(title)` 或 `adapter.HTTPRoute.Page` 声明页面，SDK 收集作者登记的 HTTP 路由。公共页面套件及资源列表归 WebUI：WebUI 经现有鉴权代理读取扩展 HTML，在业务脚本前注入自己选择的样式和有序公共脚本，再以 `srcDoc` 放入沙箱 iframe。Core 按当前 WebUI 的静态目录提供任意资源；文件名与资源数量由 WebUI 决定。WebUI 保留 `window.AlonaBot`、公共 CSS 类名、`--ab-*` 令牌及 `alonabot.plugin` 消息契约。装配时以原页面 URL 解析并保留 `<base>`，业务资源按原地址加载，页面从 `document.baseURI` 读取有效地址。沙箱、父桥与全局搜索由 WebUI 负责；扩展保留自身 HTML、业务脚本、样式与数据接口。`examples/plugins/showcase` 演示页面声明与公共 API。
 
 Adapter 账号配置页面以 `RouteDescriptor.page_purpose = "instance_config"` 声明。`host.Prepare` 在提交注册前按安装角色调用 `contracts/validate`，只接纳每个 Adapter 的一条带标题、要求管理会话的 GET 配置页面；`manage` 在组件列表发布 `purpose`。页面跟随组件 Session，账号实例停止时仍可使用。WebUI 经 `config.context` 提供当前表单上下文，接收 `config.complete` 的补丁后沿用现有保存流程（[账号配置页面](https://alonabot.github.io/docs/develop/adapter#账号配置页面)）。
 
-[Agent pages.go](https://github.com/AlonaBot/alonabot-agent/blob/main/internal/agent/pages.go) 经 `sdk/page` 与普通管理 HTTP 路由提供人格、MCP、技能、记忆、用户任务及嵌入资源，接口见 [管理 API](docs/management-api.zh-CN.md#管理-api)。人格表 `persona` 与会话目录 `conversation_record` 纳入受管库初始迁移 ID:1，记忆保留 ID:2；正文归 Core，Agent 在追加成功后记录完整会话键，目录清理与追加/reset 复用会话锁。普通与定时轮次读取当前人格提示；技能采用轮次快照；MCP gate 协调状态、重连与停止锁存，Session 结束通知按身份隔离并保留最近工具目录。动态任务通过既有 SDK List/Cancel 管理。
+[Agent pages.go](https://github.com/AlonaBot/alonabot-agent/blob/main/internal/agent/pages.go) 经 WebUI 公共页面套件与普通管理 HTTP 路由提供人格、MCP、技能、记忆、用户任务及嵌入资源，接口见 [管理 API](docs/management-api.zh-CN.md#管理-api)。人格表 `persona` 与会话目录 `conversation_record` 纳入受管库初始迁移 ID:1，记忆保留 ID:2；正文归 Core，Agent 在追加成功后记录完整会话键，目录清理与追加/reset 复用会话锁。普通与定时轮次读取当前人格提示；技能采用轮次快照；MCP gate 协调状态、重连与停止锁存，Session 结束通知按身份隔离并保留最近工具目录。动态任务通过既有 SDK List/Cancel 管理。
 
 `sdk.ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error)` 从 ctx 所属 Session 的 Plugin 读取当前有效覆盖集合并返回深拷贝，HTTP 与生命周期共用该所有者，同进程多个插件各自隔离；独立进程沿用默认 Session。数据复用 Bootstrap/通知的原子发布，Agent 将其与基础配置、`core.profile.list` 合并计算人格引用。
 
@@ -126,7 +126,7 @@ Adapter 账号配置页面以 `RouteDescriptor.page_purpose = "instance_config"`
 | `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | 开发 CLI 的构建与打包复用生成器与契约包 |
 | `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
-| `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明；其余步骤经 `os/exec` 调用 go 与 alonabot |
+| `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
 | `alonabot-webui -> sdk`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执与管理会话路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
 | `examples/devbot -> 根包`、`-> sdk/...` | 库模式示例 |
 | `plugintest -> 根包`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件经根包的 `Start` 装配 Core，经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |

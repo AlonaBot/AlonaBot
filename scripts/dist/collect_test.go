@@ -59,7 +59,7 @@ func TestCollectPublishedComponent(t *testing.T) {
 	}
 	archive = content.Bytes()
 	root, out := t.TempDir(), t.TempDir()
-	component := component{"agent", "alonabot-agent-official", source}
+	component := component{"alonabot-agent-official", source}
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	if err := collectComponent(t.Context(), component, "v0.1.0", out, []string{target}, map[string]string{target: root}); err != nil {
 		t.Fatal(err)
