@@ -39,6 +39,7 @@ import (
 	buttonapi "github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -109,13 +110,15 @@ func pipelineAudit(record pipelineRecord) error {
 	return nil
 }
 
-func pipelineObserve(stage, route string, c *sdk.Context) error {
-	record := pipelineRecord{Stage: stage, Route: route, Text: c.Text(), Session: c.Session()}
+func pipelineObserve(stage, route string, c interface{ Event() *message.Event }) error {
+	record := pipelineRecord{Stage: stage, Route: route}
 	if ev := c.Event(); ev != nil {
+		record.Session = ev.Session
 		record.Instance = ev.AdapterInstanceID
 		record.Account = ev.AccountID
 		switch payload := ev.Payload.(type) {
 		case *message.CreatedPayload:
+			record.Text = payload.Chain.Text()
 			record.MessageID = payload.PlatformMessageID
 		case *message.ButtonClickedPayload:
 			record.Action = payload.ActionID
@@ -150,11 +153,11 @@ func pipelinePlugin(mode string) *sdk.Plugin {
 		}
 		// 逆注册顺序同时检验 route_id 的排序。
 		for _, id := range []string{"z", "a"} {
-			p.On(sdk.MessageCreated).ID(id).Priority(int32(priority)).Handle(func(c *sdk.Context) error { return pipelineObserve("handler", id, c) })
+			p.On(sdk.MessageCreated).ID(id).Priority(int32(priority)).Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", id, c) })
 		}
 	case "rules":
 		for _, name := range []string{"false", "error"} {
-			rule := func(c *sdk.Context) (bool, error) {
+			rule := func(c *sdk.RuleContext) (bool, error) {
 				if err := pipelineObserve("rule", name, c); err != nil {
 					return false, err
 				}
@@ -163,13 +166,13 @@ func pipelinePlugin(mode string) *sdk.Plugin {
 				}
 				return false, nil
 			}
-			p.Command(name).Rule(rule).Handle(func(c *sdk.Context) error { return pipelineObserve("unexpected", name, c) })
-			p.Keyword(name).ID("text." + name).Rule(rule).Handle(func(c *sdk.Context) error { return pipelineObserve("unexpected", "text."+name, c) })
-			p.On(sdk.MessageCreated).ID(name).Rule(rule).Handle(func(c *sdk.Context) error { return pipelineObserve("unexpected", name, c) })
+			p.Command(name).Rule(rule).Handle(func(c *sdk.CommandContext) error { return pipelineObserve("unexpected", name, c) })
+			p.Keyword(name).ID("text." + name).Rule(rule).Handle(func(c *sdk.CommandContext) error { return pipelineObserve("unexpected", "text."+name, c) })
+			p.On(sdk.MessageCreated).ID(name).Rule(rule).Handle(func(c *sdk.EventContext) error { return pipelineObserve("unexpected", name, c) })
 		}
-		p.Raw().Handle(func(c *sdk.Context) error { return pipelineObserve("raw", "raw", c) })
-		p.On(sdk.MessageCreated).ID("observe").Rule(sdk.ToMe()).Handle(func(c *sdk.Context) error { return pipelineObserve("handler", "observe", c) })
-		p.Command("stop").Handle(func(c *sdk.Context) error {
+		p.Raw().Handle(func(c *sdk.CommandContext) error { return pipelineObserve("raw", "raw", c) })
+		p.On(sdk.MessageCreated).ID("observe").Rule(sdk.ToMe()).Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "observe", c) })
+		p.Command("stop").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
 			return pipelineObserve("stopped", "cmd.stop", c)
 		})
@@ -179,12 +182,12 @@ func pipelinePlugin(mode string) *sdk.Plugin {
 	case "wait", "control", "policy":
 		pipelineConcurrentPlugin(p, mode)
 	case "handlers":
-		p.Command("auto").Handle(func(c *sdk.Context) (message.Content, error) {
+		p.Command("auto").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 			c.StopPropagation()
 			return message.Text("automatic"), nil
 		})
 		for _, name := range []string{"explicit", "empty"} {
-			p.Command(name).Handle(func(c *sdk.Context) (message.Content, error) {
+			p.Command(name).Handle(func(c *sdk.CommandContext) (message.Content, error) {
 				c.StopPropagation()
 				if _, err := c.Send(message.Text("explicit")); err != nil {
 					return nil, err
@@ -195,16 +198,16 @@ func pipelinePlugin(mode string) *sdk.Plugin {
 				return message.Text("automatic-after-explicit"), nil
 			})
 		}
-		p.BeforeSend().ID("before").Handle(func(_ *sdk.Context, _ string, chain message.Chain) (message.Chain, error) {
+		p.BeforeSend().ID("before").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
 			return nil, pipelineAudit(pipelineRecord{Stage: "before", Text: chain.Text()})
 		})
-		p.AfterSend().ID("after").Handle(func(_ *sdk.Context, _ string, result *message.SendResult, sendErr error) error {
+		p.AfterSend().ID("after").Handle(func(_ *sdk.AfterSendContext, _ string, result *message.SendResult, sendErr error) error {
 			if sendErr != nil {
 				return sendErr
 			}
 			return pipelineAudit(pipelineRecord{Stage: "after", MessageID: result.PrimaryPlatformMessageID})
 		})
-		p.Command("manual").Handle(func(c *sdk.Context) error {
+		p.Command("manual").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
 			for _, text := range []string{"first", "second"} {
 				if _, err := c.Send(message.Text(text)); err != nil {
@@ -790,28 +793,28 @@ var pipelineAction = buttonapi.Define[pipelineButtonValue]("choose")
 
 func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 	if mode == "scheduled" {
-		p.Every("pulse", time.Second).Handle(func(c *sdk.Context) error {
+		p.Every("pulse", time.Second).Handle(func(c *sdk.TaskContext) error {
 			return pipelineObserve("tick", "pulse", c)
 		})
-		p.On(sdk.Scheduled).ID("scheduled").Handle(func(c *sdk.Context) error { return pipelineObserve("scheduled", "scheduled", c) })
+		p.On(sdk.Scheduled).ID("scheduled").Handle(func(c *sdk.EventContext) error { return pipelineObserve("scheduled", "scheduled", c) })
 		return
 	}
 	if mode == "buttons" {
-		p.Command("keyboard").Handle(func(c *sdk.Context) error {
+		p.Command("keyboard").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
 			_, err := c.Send(message.Chain{message.Text("keyboard"), message.Buttons([]message.Button{pipelineAction.Button("Choose", pipelineButtonValue{Choice: "kept"})})})
 			return err
 		})
-		buttonapi.On(p, pipelineAction).Permission(sdk.User).Handle(func(c *sdk.Context, value pipelineButtonValue) error {
+		buttonapi.On(p, pipelineAction).Permission(sdk.User).Handle(func(c *sdk.EventContext, value pipelineButtonValue) error {
 			if value.Choice != "kept" {
 				return errors.New("button binding changed")
 			}
 			return pipelineObserve("button", "button.choose", c)
 		})
-		p.Raw().Handle(func(c *sdk.Context) error { return pipelineObserve("raw", "raw", c) })
+		p.Raw().Handle(func(c *sdk.CommandContext) error { return pipelineObserve("raw", "raw", c) })
 		return
 	}
-	p.PreEvent(sdk.MessageCreated).ID("pre.message").Handle(func(c *sdk.Context, payload *message.CreatedPayload) (*message.CreatedPayload, error) {
+	p.PreEvent(sdk.MessageCreated).ID("pre.message").Handle(func(c *sdk.PreEventContext, payload *message.CreatedPayload) (*message.CreatedPayload, error) {
 		if err := pipelineObserve("pre", "pre.message", c); err != nil {
 			return nil, err
 		}
@@ -827,11 +830,11 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 		}
 		return payload, nil
 	})
-	p.On(sdk.MessageCreated).ID("observe").Handle(func(c *sdk.Context) error { return pipelineObserve("handler", "observe", c) })
+	p.On(sdk.MessageCreated).ID("observe").Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "observe", c) })
 	if mode == "trusted" {
 		return
 	}
-	p.Command("echo").Args("value").Handle(func(c *sdk.Context, value string) error {
+	p.Command("echo").Args("value").Handle(func(c *sdk.CommandContext, value string) error {
 		c.StopPropagation()
 		if err := pipelineObserve("handler", "cmd.echo", c); err != nil {
 			return err
@@ -855,16 +858,16 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 		return err
 	})
 	if mode == "hooks" {
-		p.Command("automatic").Handle(func(c *sdk.Context) (message.Content, error) {
+		p.Command("automatic").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 			c.StopPropagation()
 			return message.Text("automatic"), nil
 		})
-		p.BeforeSend().ID("before").Handle(func(c *sdk.Context, to string, chain message.Chain) (message.Chain, error) {
+		p.BeforeSend().ID("before").Handle(func(c *sdk.BeforeSendContext, to string, chain message.Chain) (message.Chain, error) {
 			if err := pipelineAudit(pipelineRecord{Stage: "before", Text: chain.Text(), Session: to}); err != nil {
 				return nil, err
 			}
 			// 出站 Hook 的递归 Send 必须由 Core 拒绝，使用同一 Session 的实际请求取证。
-			if _, err := c.Send(message.Text("recursive")); errcode.Of(err) != errcode.FailedPrecondition {
+			if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 				return nil, fmt.Errorf("recursive send error: %v", err)
 			}
 			if chain.Text() == "reject" {
@@ -872,7 +875,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 			}
 			return message.Chain{message.Text("before:" + chain.Text())}, nil
 		})
-		p.AfterSend().ID("after").Handle(func(_ *sdk.Context, to string, result *message.SendResult, sendErr error) error {
+		p.AfterSend().ID("after").Handle(func(_ *sdk.AfterSendContext, to string, result *message.SendResult, sendErr error) error {
 			record := pipelineRecord{Stage: "after", Session: to}
 			if sendErr != nil {
 				record.Code = sendErr.Error()
@@ -1040,11 +1043,11 @@ const pipelineSlowDuration = 2 * time.Second
 func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 	switch mode {
 	case "wait":
-		p.Command("wait").Handle(func(c *sdk.Context) error {
+		p.Command("wait").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
-			return c.Continue(func(c *sdk.Context) error {
+			return c.Continue(func(c *sdk.ContinuationContext) error {
 				type waited struct {
-					next *sdk.Context
+					next *sdk.ContinuationContext
 					err  error
 				}
 				results := make(chan waited, 2)
@@ -1066,9 +1069,9 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 				return pipelineObserve("wait", "cmd.wait", result.next)
 			})
 		})
-		p.Command("timeout").Handle(func(c *sdk.Context) error {
+		p.Command("timeout").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
-			return c.Continue(func(c *sdk.Context) error {
+			return c.Continue(func(c *sdk.ContinuationContext) error {
 				_, err := c.Wait(pipelineWaitTimeout)
 				if errcode.Of(err) != errcode.DeadlineExceeded {
 					return fmt.Errorf("wait timeout: %v", err)
@@ -1076,9 +1079,9 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 				return pipelineAudit(pipelineRecord{Stage: "timeout", Code: errcode.Of(err).String()})
 			})
 		})
-		p.On(sdk.MessageCreated).ID("ordinary").Handle(func(c *sdk.Context) error { return pipelineObserve("ordinary", "ordinary", c) })
+		p.On(sdk.MessageCreated).ID("ordinary").Handle(func(c *sdk.EventContext) error { return pipelineObserve("ordinary", "ordinary", c) })
 	case "control":
-		p.On(sdk.MessageCreated).ID("slow").Rule(func(c *sdk.Context) (bool, error) { return c.Text() == "slow", nil }).Handle(func(c *sdk.Context) error {
+		p.On(sdk.MessageCreated).ID("slow").Rule(func(c *sdk.RuleContext) (bool, error) { return c.Text() == "slow", nil }).Handle(func(c *sdk.EventContext) error {
 			if err := pipelineObserve("slow-start", "slow", c); err != nil {
 				return err
 			}
@@ -1091,13 +1094,13 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 				return c.Context().Err()
 			}
 		})
-		p.On(sdk.MessageCreated).ID("fast").Rule(sdk.ToMe(), func(c *sdk.Context) (bool, error) { return c.Text() == "fast", nil }).Handle(func(c *sdk.Context) error {
+		p.On(sdk.MessageCreated).ID("fast").Rule(sdk.ToMe(), func(c *sdk.RuleContext) (bool, error) { return c.Text() == "fast", nil }).Handle(func(c *sdk.EventContext) error {
 			if _, err := c.Send(message.Text("fast-response")); err != nil {
 				return err
 			}
 			return pipelineObserve("fast", "fast", c)
 		})
-		p.On(sdk.MessageCreated).ID("cancel").Rule(func(c *sdk.Context) (bool, error) { return c.Text() == "cancel", nil }).Handle(func(c *sdk.Context) error {
+		p.On(sdk.MessageCreated).ID("cancel").Rule(func(c *sdk.RuleContext) (bool, error) { return c.Text() == "cancel", nil }).Handle(func(c *sdk.EventContext) error {
 			if err := pipelineObserve("cancel-start", "cancel", c); err != nil {
 				return err
 			}
@@ -1105,13 +1108,16 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 			return pipelineAudit(pipelineRecord{Stage: "cancelled", Code: c.Context().Err().Error()})
 		})
 	case "policy":
-		p.Command("admin").Permission(sdk.Admin).Handle(func(c *sdk.Context) error { c.StopPropagation(); return pipelineObserve("admin", "cmd.admin", c) })
+		p.Command("admin").Permission(sdk.Admin).Handle(func(c *sdk.CommandContext) error {
+			c.StopPropagation()
+			return pipelineObserve("admin", "cmd.admin", c)
+		})
 		group := p.Group("secure").Permission(sdk.Admin)
-		group.Command("leaf").Handle(func(c *sdk.Context) error {
+		group.Command("leaf").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
 			return pipelineObserve("allowed", "cmd.secure.leaf", c)
 		})
-		group.Command("hold").Permission(sdk.User).Handle(func(c *sdk.Context) error {
+		group.Command("hold").Permission(sdk.User).Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
 			if err := pipelineObserve("policy-start", "cmd.secure.hold", c); err != nil {
 				return err
@@ -1135,7 +1141,7 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 			}
 			return pipelineObserve("policy-end", "cmd.secure.hold", c)
 		})
-		p.On(sdk.MessageCreated).ID("identity").Handle(func(c *sdk.Context) error { return pipelineObserve("identity", "identity", c) })
+		p.On(sdk.MessageCreated).ID("identity").Handle(func(c *sdk.EventContext) error { return pipelineObserve("identity", "identity", c) })
 	}
 }
 

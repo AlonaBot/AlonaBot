@@ -38,7 +38,7 @@ func (p Permission) Or(others ...Permission) Permission {
 func (p Permission) Names() []string { return slices.Clone(p.names) }
 
 // Has 检查当前 Actor 是否具有集合中的任一权限；空集合始终满足。
-func (c *Context) Has(p Permission) bool {
+func (c *invocation) Has(p Permission) bool {
 	if len(p.names) == 0 {
 		return true
 	}

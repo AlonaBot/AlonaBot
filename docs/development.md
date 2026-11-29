@@ -172,6 +172,69 @@ When changing the related implementation, the integration tests are:
 - Adapter debug catalog and calls: `go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`.
 - Plugin test suite: `go test -race -count=2 ./plugintest/... ./examples/plugins/...`; the running-Core path is in `plugintest/debug_test.go` and the LLM double in `plugintest/llm_test.go`.
 
+## Choose Context by callback
+
+Use `c.Reply` directly in commands. The callback parameter type determines which operations appear in completion. Every type implements `context.Context` and shares configuration, translation, logging, and the invocation lifetime.
+
+| Callback | Context | Specific operations or information |
+| --- | --- | --- |
+| Commands and text matches | `CommandContext` | `Match`, replies, propagation, starting continuations |
+| Platform events and buttons | `EventContext` | Platform event, replies, propagation, starting continuations |
+| Rules | `RuleContext` | Event, matches, command consumption, propagation |
+| Services and streaming services | `ServiceContext` | `Caller`, inherited user and conversation, replies |
+| Static and dynamic tasks | `TaskContext` | Scheduled event, explicit-target sends and actions |
+| Publish/subscribe | `SubscriptionContext` | Explicit-target sends and actions |
+| Inbound hooks | `PreEventContext` | Event, propagation, rewritten payload returned by the handler |
+| Outbound hooks | `BeforeSendContext`, `AfterSendContext` | Invocation identity, `Editing`, message chain or send result |
+| Continuations | `ContinuationContext` | Platform event, replies, `Wait` |
+
+Commands, platform events, and services retain default-target sends, returning `NO_DEFAULT_TARGET` when no target exists. Tasks and subscriptions use `SendTo`, `Edit`, `Delete`, or explicit platform actions. Core retains its existing rejection of outbound-hook writes. The Context and bound Adapter client expire together when the callback returns.
+
+The following examples use an existing plugin `p`:
+
+```go
+p.Command("hello").Handle(func(c *sdk.CommandContext) error {
+    return c.Reply("Hello")
+})
+```
+
+Custom cross-plugin events use `sdk/pubsub`. Include the subscriber's destination in the payload:
+
+```go
+type Note struct { Session, Text string }
+var notes = pubsub.Define[Note]("notes/published")
+
+pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
+    _, err := c.SendTo(note.Session, message.Text(note.Text))
+    return err
+})
+// In the publishing plugin with ID notes:
+// _, err := notes.Publish(c, Note{Session: c.Session(), Text: "Saved"})
+```
+
+Services retain direct replies and receive the inherited trusted identity and conversation:
+
+```go
+service.Serve(p, service.JSON[Note, Note]("/echo")).Handle(
+    func(c *sdk.ServiceContext, note Note) (Note, error) {
+        c.Logger().Info("echo requested", "caller", c.Caller())
+        return note, nil
+    })
+```
+
+Handlers that wait for another message use the continuation type. Callbacks passed to `c.Continue(fn)` use the same type:
+
+```go
+p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
+    if err := c.Reply("Your answer?"); err != nil { return err }
+    next, err := c.Wait(time.Minute)
+    if err != nil { return err }
+    return next.Reply(next.Text())
+})
+```
+
+To migrate, replace the `sdk/bus` import with `sdk/pubsub` and update callback and shared-function parameters using the table above. Shared functions accept small interfaces for the methods they need or explicit data. Lifecycle and HTTP callbacks keep standard Go interfaces. Wire names and delivery semantics remain unchanged.
+
 ## Protocol and session behavior
 
 Component protocol version **1.0** is independent of product version **0.3.0**. The current message types and field numbers are defined in [contracts/proto/alonabot/v1](../contracts/proto/alonabot/v1); the [wire runtime](../internal/wire) implements framing and Session calls. Change `.proto` sources and regenerate Go output. Preserve published field numbers and enum values; reserve removed names/numbers and keep existing field types. [Protocol-number checks](../contracts/wirespec_test.go) protect these identities.
@@ -191,6 +254,22 @@ The Core→Adapter service `adapter.command.menu` handles set/get/delete; plugin
 The shared messages are `CommandMenuRequest{instance_id=1, operation=2, menu=3}`, `CommandMenu{scope=1, language_code=2, commands=3}`, `CommandMenuScope{type=1, chat_id=2, user_id=3}`, `CommandMenuEntry{name=1, description=2}`, `CommandMenuResponse{commands=1, config=2, ready=3, last_error=4, positions=5}` and `CommandMenuPosition{scope=1, language_code=2, mode=3, owner_plugin_id=4}`. commands and positions are repeated. Scope types are default/chat/chat_administrators/chat_member; plugins use the last three, without threads.
 
 `EventPayload.kind` adds command_menu_ready=13, with string fields adapter_id=1, adapter_instance_id=2, account_id=3 and chat_id=4. Core targets `bot.command_menu_ready`; an empty chat_id indicates instance manual readiness, otherwise chat availability. Adapter-reported standard events retain the existing allowlist. See the [Adapter protocol](../contracts/proto/alonabot/v1/adapter.proto), [routes](../contracts/proto/alonabot/v1/route.proto) and [messages](../contracts/proto/alonabot/v1/message.proto) for definitions, and [command menus](https://alonabot.github.io/en/docs/tutorial/commands#platform-command-menus) for lifecycle and permission rules.
+
+### Inbound reference snapshot protocol
+
+Inbound `ReferenceSegment.snapshot=3` is an optional `ForwardItem` whose inline chain retains original contents and platform-supplied source/time. Core checks ownership at inbound, node-query, and PreEvent-response boundaries, recursively registering and authorizing snapshot media. SDK outbound encoding omits snapshots. See the [inbound reference API](agent-api.md#read-inbound-references).
+
+### Message description and read-only check protocol
+
+`core.message.describe` takes `DescribeMessageRequest{to=1}` and returns `MessageDescription{formats=1, extensions=2, combinations=3}`. `core.message.check` takes `CheckMessageRequest{to=1, chain=2}` and returns `CheckMessageResponse{status=1}`. Both use protobuf schema version 1. An omitted to uses the trusted parent target; admission follows current send rules. See the [outbound message API](agent-api.md#query-and-check-outbound-messages-by-target) for interactive and scheduled SDK usage.
+
+AdapterDescriptor appends message_formats=7 and message_combinations=8; ExtensionDeclaration appends description=4 and example_json=5. MessageFormat fields are name, version, status, description, schema_json, example_json, sources, text_limit, button_label_limit and adapter_id (numbers 1–10). MessageCombination uses name=1, formats=2, description=3 and example_json=4. SupportStatus values 0/1/2 mean unknown/supported/unsupported. Definitions live in [message.proto](../contracts/proto/alonabot/v1/message.proto).
+
+Optional `adapter.message.check` reuses AdapterSendRequest's instance, target, chain and generation and returns CheckMessageResponse. `adapter.operations` advertises `sdk/message.check` when the actual instance implements `sdk/adapter.MessageChecker`. Core checks the current catalog and Session/generation before the RPC. Media Store's PrepareCheckSource reads authorized metadata while preserving source kinds and tokens. A check status and error can be returned together.
+
+SendRequest.require_original_segment_indexes=3 is bool, set by `sdk.RequireOriginalSegmentIndexes()`. The default false retains existing send and Hook behavior. When true, Core tracks caller-input segments and rejects the first non-equal Hook response with FAILED_PRECONDITION and a REJECTED receipt before platform side effects. This uses the existing per-Hook validation callback; the Hook protocol and Edit interface remain unchanged.
+
+ToolConfirmRequest.require_confirmation=4 is bool. `sdk/tool.ConfirmRequired` sets it to enter the trusted Actor confirmation flow even under allow; deny takes precedence. Existing Confirm leaves it unset and follows the existing policy.
 
 ## Agent, streaming services and lifecycle API
 

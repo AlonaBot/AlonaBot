@@ -11,7 +11,7 @@ import (
 )
 
 // CallAction 关联当前 Handler 的父调用与期限；opts 只接受 Via，账号动作传空会话。
-func (c *Context) CallAction(to string, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
+func (c *invocation) CallAction(to string, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -23,6 +23,9 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 	options := &sendOptions{}
 	for _, option := range opts {
 		option(options)
+	}
+	if options.requireOriginalSegmentIndexes {
+		return nil, errcode.InvalidArgument.New("platform actions only accept Via")
 	}
 	request, err := convert.ActionRequestToProto(to, name, version, params, options.via)
 	if err != nil {

@@ -194,6 +194,9 @@ func (s *Store) prepareIncomingChains(chains []*pb.MessageChain, c router.Caller
 					return err
 				}
 			}
+			if err := rewrite(segment.GetReference().GetSnapshot().GetChain()); err != nil {
+				return err
+			}
 		}
 		return nil
 	}

@@ -26,7 +26,6 @@ import (
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
-	"github.com/AlonaBot/AlonaBot/internal/core/bus"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/continuation"
@@ -43,6 +42,7 @@ import (
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/pubsub"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
@@ -211,7 +211,7 @@ type assembly struct {
 	mux          *router.Mux
 	media        *media.Store
 	buttons      *buttons.Service
-	bus          *bus.Bus
+	pubsub       *pubsub.Bus
 	broker       *broker.Broker
 	messages     *message.Service
 	hooks        *hook.Runner
@@ -325,6 +325,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	messages.SetObserver(a.router.ObserveReply)
 	messages.SetReply(a.replySettings)
 	messages.SetIncomingChain(a.media.PrepareIncomingChain)
+	messages.SetCheckSource(a.media.PrepareCheckSource)
 	a.messages = messages
 	p.SetCommandsChanged(a.router.CommandsChanged)
 	continuations.Register(a.mux)
@@ -333,14 +334,16 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	a.mux.Handle(wire.ServiceDelete, messages.Delete)
 	a.mux.Handle(wire.ServiceAction, messages.Action)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
+	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
+	a.mux.Handle(wire.ServiceCheckMessage, messages.CheckMessage)
 	a.media.AddServices(a.mux)
 	a.media.AddReadServices(a.mux, a.adapters, a.router, store.AdapterInstanceAllowed)
 	conversation.New(store).Register(a.mux)
 	a.tools = tool.New(store, a.router)
 	a.tools.SetProfile(a.toolProfile)
 	a.tools.Register(a.mux)
-	a.bus = bus.New(bus.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: a.acquireActivity})
-	a.bus.Register(a.mux)
+	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: a.acquireActivity})
+	a.pubsub.Register(a.mux)
 	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: a.ensureActive})
 	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Call: a.broker.Call, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: p.CheckSessionAccess,
 		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
@@ -617,7 +620,7 @@ func (a *assembly) attach(ctx context.Context, r *runningComponent) (err error) 
 	a.schemas[r.id] = r.schemas
 	a.schemaMu.Unlock()
 	a.router.Attach(plugin, r.caller)
-	a.bus.Attach(plugin, r.caller)
+	a.pubsub.Attach(plugin, r.caller)
 	if r.process == nil {
 		if r.instance.HTTPListener != nil {
 			a.http.Bind(r.id, r.instance.GenerationID, r.instance.HTTPListener, r.instance.HTTPProxyToken, r.instance.Routes, r.install.Role)
@@ -896,7 +899,7 @@ func (a *assembly) detach(r *runningComponent) {
 			a.components.LoadOrStore(r.id, r.instance)
 		}
 		a.router.Detach(r.id)
-		a.bus.Detach(r.id)
+		a.pubsub.Detach(r.id)
 		if r.process == nil {
 			a.scheduler.Detach(r.id)
 		} // 独立进程的调度计划由 Supervisor 按停止原因撤销或保留。
@@ -920,7 +923,7 @@ func (c *Core) stopComponent(r *runningComponent, t0 time.Time, timing host.Stop
 // stopComponentWithActivity 在自动休眠时复核活动快照，成功后共用原资源收尾。
 func (c *Core) stopComponentWithActivity(r *runningComponent, t0 time.Time, timing host.StopTiming, reason pb.StopReason, lastActivityAt *time.Time) error {
 	a := c.assembly
-	frozen := func(deadline time.Time) { a.scheduler.Drain(r.id); a.http.Drain(r.id, deadline); a.bus.Detach(r.id) }
+	frozen := func(deadline time.Time) { a.scheduler.Drain(r.id); a.http.Drain(r.id, deadline); a.pubsub.Detach(r.id) }
 	detach := func() { a.detach(r) }
 	var err error
 	var runtimeErr error

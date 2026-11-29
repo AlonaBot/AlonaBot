@@ -172,6 +172,69 @@ Go 或 CI 改动的 `PR checks` 执行格式、生成一致性、vet 和根 modu
 - Adapter 调试目录与调用：`go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`。
 - 插件测试套件：`go test -race -count=2 ./plugintest/... ./examples/plugins/...`；连接运行中 Core 的链路见 `plugintest/debug_test.go`，LLM 替身见 `plugintest/llm_test.go`。
 
+## 按回调选择 Context
+
+命令里直接使用 `c.Reply`；回调参数类型决定补全中显示的操作。各类型都实现 `context.Context`，可直接传给分类客户端，共享配置、翻译、日志和调用有效期。
+
+| 回调 | Context | 专属操作或信息 |
+| --- | --- | --- |
+| 命令、文本匹配 | `CommandContext` | `Match`、回复、停止传播、发起延续 |
+| 平台事件、按钮 | `EventContext` | 平台事件、回复、停止传播、发起延续 |
+| 条件判断 | `RuleContext` | 事件、匹配、命令消费信息和传播控制 |
+| 服务、流式服务 | `ServiceContext` | `Caller`、继承的用户与会话、回复 |
+| 静态与动态任务 | `TaskContext` | 调度事件、显式目标发送与动作 |
+| 发布订阅 | `SubscriptionContext` | 显式目标发送与动作 |
+| 入站 Hook | `PreEventContext` | 事件、传播控制，返回改写后的载荷 |
+| 出站 Hook | `BeforeSendContext`、`AfterSendContext` | 调用身份、`Editing`，处理消息链或发送结果 |
+| 延续 | `ContinuationContext` | 平台事件、回复、`Wait` |
+
+命令、平台事件与服务保留默认目标发送；缺少目标时返回 `NO_DEFAULT_TARGET`。任务和订阅使用 `SendTo`、`Edit`、`Delete` 或显式平台动作。出站 Hook 的写操作由 Core 按既有规则拒绝。回调结束后，其 Context 和绑定的平台客户端共同失效。
+
+以下示例使用已创建的插件 `p`：
+
+```go
+p.Command("hello").Handle(func(c *sdk.CommandContext) error {
+    return c.Reply("Hello")
+})
+```
+
+插件间自定义事件使用 `sdk/pubsub`，在载荷中传递订阅方需要的目标：
+
+```go
+type Note struct { Session, Text string }
+var notes = pubsub.Define[Note]("notes/published")
+
+pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
+    _, err := c.SendTo(note.Session, message.Text(note.Text))
+    return err
+})
+// 在 ID 为 notes 的发布插件中调用：
+// _, err := notes.Publish(c, Note{Session: c.Session(), Text: "Saved"})
+```
+
+服务保留直接回复，并接收继承的可信用户与会话：
+
+```go
+service.Serve(p, service.JSON[Note, Note]("/echo")).Handle(
+    func(c *sdk.ServiceContext, note Note) (Note, error) {
+        c.Logger().Info("echo requested", "caller", c.Caller())
+        return note, nil
+    })
+```
+
+等待下一条消息的 Handler 使用延续类型；`c.Continue(fn)` 的函数参数同样使用该类型：
+
+```go
+p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
+    if err := c.Reply("Your answer?"); err != nil { return err }
+    next, err := c.Wait(time.Minute)
+    if err != nil { return err }
+    return next.Reply(next.Text())
+})
+```
+
+从旧接口迁移时，将 `sdk/bus` 改为 `sdk/pubsub`，并按上表修改回调和共享函数的参数。共享函数按实际所需方法定义小接口或接收明确的数据；生命周期与 HTTP 保持标准 Go 接口。协议名称和投递语义保持原样。
+
 ## 协议与会话行为
 
 组件协议版本 **1.0** 与产品版本 **0.3.0** 独立。当前消息类型与字段号由 [contracts/proto/alonabot/v1](../contracts/proto/alonabot/v1) 定义，[wire 运行时](../internal/wire) 实现分帧与 Session 调用。修改 `.proto` 源文件后重新生成 Go 产物。保留已发布的字段号与枚举值；删除的名称和编号须 reserved，已有字段类型保持兼容。[协议编号检查](../contracts/wirespec_test.go) 保护这些标识。
@@ -191,6 +254,22 @@ Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 
 共用消息为 `CommandMenuRequest{instance_id=1, operation=2, menu=3}`、`CommandMenu{scope=1, language_code=2, commands=3}`、`CommandMenuScope{type=1, chat_id=2, user_id=3}`、`CommandMenuEntry{name=1, description=2}`、`CommandMenuResponse{commands=1, config=2, ready=3, last_error=4, positions=5}`、`CommandMenuPosition{scope=1, language_code=2, mode=3, owner_plugin_id=4}`，commands/positions 均 repeated。scope 类型为 default/chat/chat_administrators/chat_member，插件只开放后三种，thread 不进入 scope。
 
 `EventPayload.kind` 追加 command_menu_ready=13，string 字段为 adapter_id=1、adapter_instance_id=2、account_id=3、chat_id=4。Core 定向发送 `bot.command_menu_ready`，空 chat_id 表示实例手动就绪，非空表示聊天可用。Adapter 上报标准事件仍沿用原白名单。定义见 [Adapter 协议](../contracts/proto/alonabot/v1/adapter.proto)、[路由](../contracts/proto/alonabot/v1/route.proto)与[消息](../contracts/proto/alonabot/v1/message.proto)，生命周期与准入见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
+
+### 入站引用快照协议
+
+入站 `ReferenceSegment.snapshot=3` 为可选 `ForwardItem`，其内联消息链保存原消息内容及平台提供的来源和时间。Core 在入站、节点查询及 PreEvent 回传边界检查快照归属，递归登记与签发其中的媒体；SDK 出站编码省略快照。使用方式见[入站引用 API](agent-api.zh-CN.md#读取入站引用)。
+
+### 消息描述与只读预检协议
+
+`core.message.describe` 接收 `DescribeMessageRequest{to=1}`，返回 `MessageDescription{formats=1, extensions=2, combinations=3}`；`core.message.check` 接收 `CheckMessageRequest{to=1, chain=2}`，返回 `CheckMessageResponse{status=1}`，均使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。SDK 的交互与定时用法见[出站消息 API](agent-api.zh-CN.md#按目标查询与预检出站消息)。
+
+`AdapterDescriptor` 追加 message_formats=7、message_combinations=8；`ExtensionDeclaration` 追加 description=4、example_json=5。`MessageFormat` 字段顺序为 name、version、status、description、schema_json、example_json、sources、text_limit、button_label_limit、adapter_id（编号 1～10）；`MessageCombination` 为 name=1、formats=2、description=3、example_json=4。SupportStatus 的 0/1/2 分别表示 unknown/supported/unsupported。消息定义见 [message.proto](../contracts/proto/alonabot/v1/message.proto)。
+
+可选 `adapter.message.check` 复用 `AdapterSendRequest` 的实例、目标、消息链和代次，返回 CheckMessageResponse；实例真实实现 `sdk/adapter.MessageChecker` 时，`adapter.operations` 公布 `sdk/message.check`。Core 先核对当前目录及 Session/代次，再调用 RPC。媒体 Store 的 `PrepareCheckSource` 只读授权元数据，保留原来源和 token，错误与预检状态可同时返回。
+
+`SendRequest.require_original_segment_indexes=3` 为 bool，由 `sdk.RequireOriginalSegmentIndexes()` 设置。默认 false 保留既有发送与 Hook 行为；true 时跟踪调用方原片段，逐 Hook 回传发现非等值改链即在平台副作用前返回 FAILED_PRECONDITION 和 REJECTED 回执。该检查复用现有 BeforeSend 的逐次校验回调，Hook 协议与 Edit 接口保持原样。
+
+`ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.ConfirmRequired` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。既有 Confirm 不设置该字段，沿原策略执行。
 
 ## Agent、流式服务与生命周期 API
 

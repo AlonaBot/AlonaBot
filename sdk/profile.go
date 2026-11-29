@@ -54,10 +54,10 @@ func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
 	return adapterResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
-func (c *Context) freezeProfile(invocation *pb.InvocationContext) {
+func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
 	c.config = c.plugin.config
-	// 只在建立 Context 时读取一次；后续更新不会改变本次调用。
+	// 只在建立 invocation 时读取一次；后续更新不会改变本次调用。
 	if views := c.plugin.profileViews.Load(); views != nil {
 		if values, ok := views.values[c.profileID]; ok {
 			c.config = values

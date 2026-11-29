@@ -12,7 +12,7 @@ import (
 )
 
 // ReadNodes 沿当前 Handler 的可信父调用查询当前会话中的节点。
-func (c *Context) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
+func (c *invocation) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -24,11 +24,7 @@ func (c *Context) ReadNodes(segment message.ForwardSegment) ([]message.ForwardIt
 
 // ReadNodes 经已激活 Session 查询指定会话，Via 选择实例。
 func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...SendOption) ([]message.ForwardItem, error) {
-	options := &sendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
-	target, err := convert.TargetToProto(sid, options.via)
+	target, err := messageTarget(sid, opts)
 	if err != nil {
 		return nil, err
 	}

@@ -81,7 +81,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
 	}})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(t11Execute)
+	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
 	if mode == "t11-provider" {
 		for _, entry := range []struct {
 			name      string
@@ -94,7 +94,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 			{"listed", serviceapi.AccessAllowlist, []string{t11Caller}, toolapi.DefaultAllow},
 			{"hidden", serviceapi.AccessAllowlist, []string{"someone-else"}, toolapi.DefaultAllow},
 		} {
-			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+entry.name)).Access(entry.access, entry.allowlist...).Tool(t11Description, entry.policy).Handle(func(c *sdk.Context, in t11Arguments) (t11Arguments, error) {
+			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+entry.name)).Access(entry.access, entry.allowlist...).Tool(t11Description, entry.policy).Handle(func(c *sdk.ServiceContext, in t11Arguments) (t11Arguments, error) {
 				b, err := json.Marshal(in)
 				if err != nil {
 					return in, err
@@ -104,7 +104,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 			})
 		}
 	} else {
-		p.On(sdk.MessageCreated).ID("invoke").Handle(func(c *sdk.Context) error {
+		p.On(sdk.MessageCreated).ID("invoke").Handle(func(c *sdk.EventContext) error {
 			var in t11Command
 			if err := json.Unmarshal([]byte(c.Text()), &in); err != nil {
 				return err
@@ -119,13 +119,13 @@ func t11Plugin(mode string) *sdk.Plugin {
 			}
 			return pipelineAudit(pipelineRecord{Stage: "result", Text: in.Key, Value: string(b), Code: out.Code, User: c.User(), Session: c.Session()})
 		})
-		p.BeforeSend().ID("audit").Handle(func(_ *sdk.Context, _ string, chain message.Chain) (message.Chain, error) {
+		p.BeforeSend().ID("audit").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
 			return chain, pipelineAudit(pipelineRecord{Stage: "before", Text: chain.Text()})
 		})
 	}
 	return p
 }
-func t11Execute(c *sdk.Context, in t11Command) (t11Reply, error) {
+func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Reply, error) {
 	var out t11Reply
 	var err error
 	switch in.Action {

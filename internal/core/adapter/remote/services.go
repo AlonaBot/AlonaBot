@@ -111,6 +111,11 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		if actor := ev.Actor; actor != nil && actor.GetAdapterInstanceId() != id {
 			return invalid()
 		}
+		for _, chain := range eventChains(ev) {
+			if err := validate.IncomingSnapshots(chain, ev.Target); err != nil {
+				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+			}
+		}
 		var chat *state.Chat
 		if ev.Target != nil {
 			chat = &state.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: id}

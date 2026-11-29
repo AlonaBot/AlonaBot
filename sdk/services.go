@@ -15,8 +15,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type serviceRegistry = registry.Services[*Context, Permission]
-type serviceRoute = registry.Service[*Context]
+type serviceRegistry = registry.Services[*ServiceContext, Permission]
+type serviceRoute = registry.Service[*ServiceContext]
 
 func collectServices(root *Plugin, reg *registration) error {
 	r := &root.services
@@ -81,10 +81,10 @@ func appendServiceRoutes(reg *registration, registration *pb.Register) {
 
 type serviceContextKey struct{}
 
-func bindServiceContext(c *Context) { c.ctx = context.WithValue(c.ctx, serviceContextKey{}, c) }
+func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, serviceContextKey{}, c) }
 
 // Caller 返回 Core 下发的服务直接调用方插件 ID；Core 调用时为空。
-func (c *Context) Caller() string { return c.caller }
+func (c *invocation) Caller() string { return c.caller }
 
 func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]serviceRoute, len(reg.services))
@@ -113,7 +113,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	// 2. 将父请求绑定到 Handler 有效期；恢复 panic 时记录完整堆栈。
 	ctx = registry.WithStreamID(ctx, request.GetStreamId())
 	ctx, cancel := context.WithCancel(ctx)
-	c := &Context{plugin: service.Plugin.(*Plugin), subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
+	c := &invocation{plugin: service.Plugin.(*Plugin), subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
 	c.freezeProfile(request.GetContext())
 	chain := request.GetContext().GetPluginChain()
 	if len(chain) > 0 {
@@ -129,7 +129,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "service panicked")
 		}
 	}()
-	encoded, err := service.Invoke(c, request.GetPayload())
+	encoded, err := service.Invoke(&ServiceContext{c.conversation()}, request.GetPayload())
 	response = wire.Response{Payload: wire.Payload{Encoding: descriptor.GetService().GetEncoding(), SchemaID: descriptor.GetOutputSchemaId(), SchemaVersion: descriptor.GetOutputSchemaVersion(), Bytes: encoded}}
 	if err != nil {
 		failure := dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "service returned an error")
@@ -149,7 +149,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 
 func callService(ctx context.Context, session *wire.Session, target string, payload wire.Payload) (wire.Payload, error) {
 	request := wire.Request{Target: target, Payload: payload}
-	if c, ok := ctx.Value(serviceContextKey{}).(*Context); ok {
+	if c, ok := ctx.Value(serviceContextKey{}).(*invocation); ok {
 		if !c.active.Load() {
 			return wire.Payload{}, &Error{Code: errcode.FailedPrecondition, Message: "handler context has expired"}
 		}

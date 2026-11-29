@@ -9,10 +9,13 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
@@ -40,12 +43,12 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 	p.OnStart(checkGate)
 	p.OnReady(checkGate)
 	p.OnStop(checkGate)
-	p.Every("pulse", time.Second).Handle(func(c *sdk.Context) error { return pipelineObserve("sdk-static", "pulse", c) })
-	taskapi.On(p.Sub("reminders"), task).Handle(func(c *sdk.Context, args schedulerSDKArgs) error {
-		if c.User() != "" || c.Session() != "" || c.Event().Actor != nil {
+	p.Every("pulse", time.Second).Handle(func(c *sdk.TaskContext) error { return pipelineObserve("sdk-static", "pulse", c) })
+	taskapi.On(p.Sub("reminders"), task).Handle(func(c *sdk.TaskContext, args schedulerSDKArgs) error {
+		if c.Event().Session != "" || c.Event().Actor != nil {
 			return fmt.Errorf("task received an actor or default target")
 		}
-		if _, err := c.Send(message.Text(args.Text)); errcode.Of(err) != errcode.NoDefaultTarget {
+		if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.NoDefaultTarget {
 			return fmt.Errorf("task default target: %v", err)
 		}
 		raw, err := json.Marshal(args)
@@ -62,7 +65,7 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 		}
 		return nil
 	})
-	p.Command("task").Args("operation").Handle(func(c *sdk.Context, operation string) error {
+	p.Command("task").Args("operation").Handle(func(c *sdk.CommandContext, operation string) error {
 		ctx := c.Context()
 		args := func(key, text string, version int64) schedulerSDKArgs {
 			return schedulerSDKArgs{Key: key, Text: text, Version: version, Session: c.Session()}

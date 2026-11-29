@@ -49,7 +49,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			}
 		case *pb.Segment_Text:
 			content++
-			err = text(d.Text)
+			err = text(d.Text, incoming)
 		case *pb.Segment_Image:
 			content++
 			err = media(d.Image.GetSource())
@@ -71,7 +71,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			}
 		case *pb.Segment_Reference:
 			refs++
-			err = reference(d.Reference)
+			err = reference(d.Reference, pos, incoming)
 		case *pb.Segment_Buttons:
 			buttons++
 			err = buttonRows(d.Buttons)
@@ -118,7 +118,7 @@ func extension(e *pb.ExtensionSegment) error {
 }
 
 // text 校验文本片段：非空 UTF-8、format 与 entities 互斥，以及每个实体的范围与类型约束。
-func text(t *pb.TextSegment) error {
+func text(t *pb.TextSegment, incoming bool) error {
 	// 1. 文本本身与 format。
 	s := t.GetText()
 	if s == "" {
@@ -159,7 +159,7 @@ func text(t *pb.TextSegment) error {
 	}
 	// 3. 逐个校验实体。
 	for i, e := range t.GetEntities() {
-		if err := entity(e, n, boundary); err != nil {
+		if err := entity(e, n, boundary, incoming); err != nil {
 			return fmt.Errorf("entities[%d]: %w", i, err)
 		}
 	}
@@ -167,8 +167,8 @@ func text(t *pb.TextSegment) error {
 }
 
 // entity 校验单个实体：类型已知、范围不越界且落在字符边界（boundary 由 text 计算），
-// url/external_user_id/language 只出现在对应类型上。
-func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool) error {
+// url/external_user_id/language 只出现在对应类型上，入站链接保留平台协议。
+func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool) error {
 	typ := e.GetType()
 	if typ == pb.EntityType_ENTITY_TYPE_UNSPECIFIED || !knownEnum(typ) {
 		return fmt.Errorf("unsupported entity type %d", int32(typ))
@@ -189,7 +189,7 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool) error {
 	switch {
 	case isLink != (e.Url != nil):
 		return fmt.Errorf("url is allowed and required only for text_link")
-	case isLink && !absoluteURL(e.GetUrl(), "https", "http"):
+	case isLink && !incoming && !absoluteURL(e.GetUrl(), "https", "http"):
 		return fmt.Errorf("text_link url is not an absolute http(s) URL")
 	case isMention != (e.ExternalUserId != nil) || (isMention && e.GetExternalUserId() == ""):
 		return fmt.Errorf("external_user_id is allowed and required only for text_mention")
@@ -252,15 +252,24 @@ func filename(name string) error {
 	return nil
 }
 
-// reference 校验回复引用：必须有原消息 ID，给出 target 时四项标识齐全。
-func reference(r *pb.ReferenceSegment) error {
+// reference 校验回复引用；入站账号可由可信实例补齐，出站目标须完整。
+func reference(r *pb.ReferenceSegment, pos string, incoming bool) error {
 	if r.GetOriginalPlatformMessageId() == "" {
 		return fmt.Errorf("reference is missing original_platform_message_id")
 	}
 	if t := r.GetTarget(); t != nil {
-		if t.GetAdapterId() == "" || t.GetAdapterInstanceId() == "" || t.GetAccountId() == "" || t.GetChatId() == "" {
+		if t.GetAdapterId() == "" || t.GetAdapterInstanceId() == "" || !incoming && t.GetAccountId() == "" || t.GetChatId() == "" {
 			return fmt.Errorf("reference.target is missing adapter/instance/account/chat identifiers")
 		}
+	}
+	if snapshot := r.GetSnapshot(); snapshot != nil {
+		if !incoming {
+			return fmt.Errorf("reference.snapshot is only allowed inbound")
+		}
+		if snapshot.PlatformMessageId != nil || snapshot.Chain == nil {
+			return fmt.Errorf("reference.snapshot requires an inline chain without platform_message_id")
+		}
+		return chain(snapshot.Chain, pos+".reference.snapshot.", true)
 	}
 	return nil
 }
@@ -332,6 +341,36 @@ func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
 
 // IncomingChain 校验平台返回的递归链，允许平台合并转发资源标识。
 func IncomingChain(c *pb.MessageChain) error { return chain(c, "", true) }
+
+// IncomingSnapshots 递归校验引用快照的结构及同目标归属；链中存在快照时 target 必须非 nil。
+func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
+	for index, segment := range c.GetSegments() {
+		pos := fmt.Sprintf("segment[%d]", index)
+		if r := segment.GetReference(); r.GetSnapshot() != nil {
+			// 1. 校验当前快照，并允许可信实例补齐省略的引用账号。
+			if target == nil {
+				return fmt.Errorf("%s: reference snapshot requires an enclosing target", pos)
+			}
+			if err := reference(r, pos, true); err != nil {
+				return fmt.Errorf("%s: %w", pos, err)
+			}
+			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
+				return fmt.Errorf("%s: reference snapshot must belong to the enclosing target", pos)
+			}
+			// 2. 嵌套引用继续使用同一外层目标。
+			if err := IncomingSnapshots(r.GetSnapshot().GetChain(), target); err != nil {
+				return fmt.Errorf("%s.reference.snapshot: %w", pos, err)
+			}
+		}
+		// 3. 转发条目中的引用快照遵守同一目标约束。
+		for nodeIndex, item := range segment.GetForward().GetItems() {
+			if err := IncomingSnapshots(item.GetChain(), target); err != nil {
+				return fmt.Errorf("%s.forward.items[%d]: %w", pos, nodeIndex, err)
+			}
+		}
+	}
+	return nil
+}
 
 // ReadNodes 仅接受平台查询标识，防止将调用者构造的媒体来源重新签发为平台授权。
 func ReadNodes(f *pb.ForwardSegment) error {
