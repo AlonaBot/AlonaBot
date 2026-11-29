@@ -35,7 +35,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 协议定义在 [`contracts/proto/alonabot/v1`](../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/wire`](../internal/wire) 实现。
 
-**分帧**：每帧是 4 字节无符号大端长度加一个 Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto)，整帧上限 4 MiB。Envelope 带帧种类、Session ID、调用方向与 call ID、期限、trace ID、目标、payload 及其契约 ID，以及错误信息。零长度、超限或无法解码的帧会直接让 Session 失败。
+**分帧**：每帧是 4 字节无符号大端长度加一个 Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto)，Envelope 载荷上限 4 MiB，四字节长度前缀另计。Envelope 带帧种类、Session ID、调用方向与 call ID、期限、trace ID、目标、payload 及其契约 ID，以及错误信息。零长度、超限或无法解码的帧会直接让 Session 失败。
 
 **握手**：组件启动后按固定顺序进入可用状态：
 

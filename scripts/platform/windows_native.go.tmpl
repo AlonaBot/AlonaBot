@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +18,6 @@ import (
 
 // TestMain 使用指定产物；只有构建阶段保留源码 cwd，实际运行切到独立目录。
 func TestMain(m *testing.M) {
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	packageKey = key
 	if directory := os.Getenv("ALONABOT_PLATFORM_CWD"); directory != "" {
 		if err := os.Chdir(directory); err != nil {
 			fmt.Fprintln(os.Stderr, err)

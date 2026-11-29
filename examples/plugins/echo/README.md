@@ -29,6 +29,6 @@ Each `New()` creates a separate plugin and notebook object. Notes are an in-proc
 
 `notesService = service.JSON[NotesQuery, NotesSnapshot]("echo/notes")` and `service.Serve(p, notesService)` provide a public read-only Service. A caller uses the same type declaration and calls `notesService.Call(c, NotesQuery{})` inside a valid Handler. Cross-plugin projects should share declarations and named types as source. Local verification reuses `commands.go` in a temporary project to build a real caller process. Other activated plugins can read this public demonstration list.
 
-`notesPublished = bus.Define[NotesSnapshot]("echo/notes_published")` is shared by Publish and Subscribe. Successful publication confirms Core acceptance; subscriptions run asynchronously, and `/note published` shows the snapshot received at that moment. Subscription Context has no user Actor or default target; its Handler only needs to save the list.
+`notesPublished = pubsub.Define[NotesSnapshot]("echo/notes_published")` is shared by Publish and Subscribe. Successful publication confirms Core acceptance; subscriptions run asynchronously, and `/note published` shows the snapshot received at that moment. Subscription Context has no user Actor or default target; its Handler only needs to save the list.
 
 Adding declarations and messages requires no extra generation step: `alonabot run`, `build` and `go test` scan resources each time. The project contains no generated files.
