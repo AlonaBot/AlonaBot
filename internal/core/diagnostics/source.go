@@ -104,12 +104,12 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 			c.State = "Degraded"
 		}
 		if opts.Settings && c.active != "" && install.Role != state.RoleWebUI {
-			raw, err := s.Store.GenerationConfig(ctx, c.active)
+			raw, err := s.Store.EffectiveGenerationConfig(ctx, c.active)
 			if err != nil {
 				return result, err
 			}
 			c.config = []byte(raw)
-			c.paths, err = s.Store.GenerationSecretPaths(ctx, c.active)
+			c.paths, err = s.Store.EffectiveGenerationSecretPaths(ctx, c.active)
 			if err != nil {
 				return result, err
 			}
@@ -214,6 +214,10 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 	if err := db.WithContext(ctx).Table("install").Order("install_seq").Find(&installs).Error; err != nil {
 		return result, err
 	}
+	var version struct{ Version int }
+	if err := db.WithContext(ctx).Table("schema_version").Take(&version).Error; err != nil {
+		return result, err
+	}
 	for _, install := range installs {
 		if install.Uninstalled {
 			continue
@@ -228,13 +232,28 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 		}
 		c.Enabled, c.active = current.Enabled, current.ActiveGeneration.String
 		if opts.Settings && c.active != "" && install.Role != state.RoleWebUI {
-			var generation struct{ ConfigSnapshot string }
-			if err := db.WithContext(ctx).Table("generation").Where(clause.Eq{Column: "generation_id", Value: c.active}).Take(&generation).Error; err != nil {
-				return result, err
-			}
-			c.config = []byte(generation.ConfigSnapshot)
-			if err := db.WithContext(ctx).Table("generation_secret_path").Where(clause.Eq{Column: "generation_id", Value: c.active}).Pluck("path", &c.paths).Error; err != nil {
-				return result, err
+			if version.Version >= state.ConfigRevisionSchemaVersion {
+				var head struct{ Revision uint64 }
+				if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
+					return result, err
+				}
+				var configuration state.ConfigRevision
+				if err := db.WithContext(ctx).Where(&state.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
+					return result, err
+				}
+				c.config = []byte(configuration.ConfigJSON)
+				if err := json.Unmarshal([]byte(configuration.SecretPaths), &c.paths); err != nil {
+					return result, err
+				}
+			} else {
+				var generation struct{ ConfigSnapshot string }
+				if err := db.WithContext(ctx).Table("generation").Where(clause.Eq{Column: "generation_id", Value: c.active}).Take(&generation).Error; err != nil {
+					return result, err
+				}
+				c.config = []byte(generation.ConfigSnapshot)
+				if err := db.WithContext(ctx).Table("generation_secret_path").Where(clause.Eq{Column: "generation_id", Value: c.active}).Pluck("path", &c.paths).Error; err != nil {
+					return result, err
+				}
 			}
 		}
 		result.components = append(result.components, c)

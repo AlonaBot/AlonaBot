@@ -230,18 +230,26 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	var previous []byte
 	keptPaths := append([]string(nil), spec.KeptSecretPaths...)
 	if previousID != "" {
-		snapshot, err := store.GenerationConfig(ctx, previousID)
+		snapshot, err := store.EffectiveGenerationConfig(ctx, previousID)
 		if err != nil {
 			return nil, err
 		}
 		previous = []byte(snapshot)
-		paths, err := store.GenerationSecretPaths(ctx, previousID)
+		paths, err := store.EffectiveGenerationSecretPaths(ctx, previousID)
 		if err != nil {
 			return nil, err
 		}
 		keptPaths = append(keptPaths, paths...)
 	}
 	boot := proto.Clone(spec.Bootstrap).(*pb.Bootstrap)
+	currentConfig, err := store.CurrentConfig(ctx, spec.PluginID)
+	if err != nil {
+		return nil, err
+	}
+	boot.ConfigRevision = currentConfig.Revision
+	if spec.NewCandidate || spec.Development {
+		boot.ConfigRevision++
+	}
 	boot.DefaultLocale = spec.DefaultLocale
 	if boot.DefaultLocale == "" {
 		boot.DefaultLocale = defaultLocale

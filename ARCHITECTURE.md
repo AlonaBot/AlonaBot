@@ -164,3 +164,9 @@ Adapter 账号配置页面以 `RouteDescriptor.page_purpose = "instance_config"`
 调试事件经管理认证后的 `POST /api/v1/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
 
 `sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm`、`sdk/service` 和根 `sdk`；根包通过 `sdk/internal/registry` 的回调与分类包共享运行态。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](docs/agent-api.zh-CN.md)。
+
+## 运行中的配置发布
+
+`internal/core/manage` 拥有配置 apply 的逐组件操作，RPC 等待位于 Core 元数据运行循环外。`state` 持有不可变 `config_revision`、`active_config` 指针和 `config_operation`，代次提交同事务创建有效修订。运行读取经 `EffectiveGenerationConfig` 与 `EffectiveGenerationSecretPaths` 取当前值；回滚继续读取原始 `GenerationConfig`。GC 同时保护当前修订、Pending 和未完成操作，清除脱离当前指针的修订。
+
+`contracts/configschema` 按准备后的实际变化分类；`sdk.config.prepare/apply/discard/status` 复用 REQUEST/RESPONSE，原 Session 按 operation ID 保存结果。SDK 通过一个原子快照发布基础配置、有效 Profile 覆盖及基础修订，所有 Context 在建立调用时只读一次。组件的资源切换归 `OnConfigChanged`，Profile 原有即时覆盖入口保持原义。

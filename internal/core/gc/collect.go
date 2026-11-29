@@ -77,6 +77,11 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 		return nil, err
 	}
 	protected := make([][]byte, 0, len(ids)+1)
+	configSnapshots, err := st.ConfigProtectedSnapshots(ctx, in.PluginID)
+	if err != nil {
+		return nil, err
+	}
+	protected = append(protected, configSnapshots...)
 	for _, id := range ids {
 		if snapshot, found := snapshots[id]; found {
 			protected = append(protected, []byte(snapshot))
@@ -131,6 +136,9 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 	}
 
 	// 3. 文件清理成功后回收 secret，日志只记录数量，避免暴露引用或秘密值。
+	if err := st.CollectConfigRevisions(ctx, in.PluginID); err != nil {
+		return removed, err
+	}
 	snapshotPath := filepath.Join(filepath.Dir(packagesDir), "plugins", in.PluginID, "config.json")
 	count, err := secrets.Collect(ctx, in.PluginID, protected, snapshotPath)
 	if count != 0 {

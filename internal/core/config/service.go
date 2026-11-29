@@ -15,6 +15,7 @@ import (
 type Pending struct {
 	PluginID       string
 	BaseGeneration string // 编辑所基于的代次；尚无 Active 时为空串
+	BaseRevision   uint64
 	ConfigJSON     []byte // 完整的规范 JSON 对象
 	UpdatedAt      time.Time
 }
@@ -55,6 +56,22 @@ func (s *Service) Replace(ctx context.Context, pluginID, baseGeneration string, 
 		return Pending{}, err
 	}
 	return s.put(ctx, pluginID, baseGeneration, configJSON)
+}
+
+// ReplaceRevision 原子拒绝陈旧代次或配置修订上的编辑，原 Replace 保留代次检查入口。
+func (s *Service) ReplaceRevision(ctx context.Context, pluginID, baseGeneration string, baseRevision uint64, full []byte) (Pending, error) {
+	unlock := s.store.LockPlugin(pluginID)
+	defer unlock()
+	canonical, err := Canonical(full)
+	if err != nil {
+		return Pending{}, err
+	}
+	pending := Pending{PluginID: pluginID, BaseGeneration: baseGeneration, BaseRevision: baseRevision, ConfigJSON: canonical, UpdatedAt: time.UnixMilli(time.Now().UnixMilli())}
+	err = s.store.PutPendingConfigRevision(ctx, state.PendingConfig{PluginID: pluginID, BaseGeneration: baseGeneration, BaseRevision: baseRevision, ConfigJSON: string(canonical), UpdatedAt: pending.UpdatedAt})
+	if errors.Is(err, state.ErrStaleConfigRevision) {
+		return Pending{}, configError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "base revision is not the current active configuration")
+	}
+	return pending, err
 }
 
 // Patch 按 RFC 7396 把 patch 合并到有效 Pending，没有 Pending 时合并到 Active 的配置；
@@ -116,7 +133,7 @@ func (s *Service) snapshot(ctx context.Context, pluginID, active string) ([]byte
 	path := filepath.Join(s.dataDir, "plugins", pluginID, snapshotFile)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) && active != "" {
-		stored, readErr := s.store.GenerationConfig(ctx, active)
+		stored, readErr := s.store.EffectiveGenerationConfig(ctx, active)
 		if readErr != nil {
 			return nil, readErr
 		}
@@ -178,9 +195,17 @@ func (s *Service) pending(ctx context.Context, pluginID, active string) (Pending
 	if stored.BaseGeneration != active {
 		return Pending{}, false, nil
 	}
+	current, err := s.store.CurrentConfig(ctx, pluginID)
+	if err != nil {
+		return Pending{}, false, err
+	}
+	if stored.BaseRevision != current.Revision {
+		return Pending{}, false, nil
+	}
 	return Pending{
 		PluginID:       stored.PluginID,
 		BaseGeneration: stored.BaseGeneration,
+		BaseRevision:   stored.BaseRevision,
 		ConfigJSON:     []byte(stored.ConfigJSON),
 		UpdatedAt:      stored.UpdatedAt,
 	}, true, nil
@@ -196,7 +221,7 @@ func (s *Service) patchBase(ctx context.Context, pluginID, active string) ([]byt
 	if active == "" {
 		return []byte("{}"), nil
 	}
-	snapshot, err := s.store.GenerationConfig(ctx, active)
+	snapshot, err := s.store.EffectiveGenerationConfig(ctx, active)
 	if err != nil {
 		return nil, configError(pb.ErrorCode_ERROR_CODE_INTERNAL, "read config of generation %s: %v", active, err)
 	}
@@ -205,10 +230,15 @@ func (s *Service) patchBase(ctx context.Context, pluginID, active string) ([]byt
 
 // put 写入 Pending，updated_at 取当前时间。
 func (s *Service) put(ctx context.Context, pluginID, baseGeneration string, configJSON []byte) (Pending, error) {
+	current, err := s.store.CurrentConfig(ctx, pluginID)
+	if err != nil {
+		return Pending{}, err
+	}
 	updatedAt := time.UnixMilli(time.Now().UnixMilli()) // 与状态库的毫秒精度保持一致
 	stored := state.PendingConfig{
 		PluginID:       pluginID,
 		BaseGeneration: baseGeneration,
+		BaseRevision:   current.Revision,
 		ConfigJSON:     string(configJSON),
 		UpdatedAt:      updatedAt,
 	}
@@ -218,6 +248,7 @@ func (s *Service) put(ctx context.Context, pluginID, baseGeneration string, conf
 	return Pending{
 		PluginID:       pluginID,
 		BaseGeneration: baseGeneration,
+		BaseRevision:   current.Revision,
 		ConfigJSON:     configJSON,
 		UpdatedAt:      updatedAt,
 	}, nil

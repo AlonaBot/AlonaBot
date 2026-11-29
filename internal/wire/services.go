@@ -135,6 +135,18 @@ const ServiceProfileSet = "core.profile.set"
 // ServiceProfileSetOverrides 整体更新 SDK 的有效覆盖集合。
 const ServiceProfileSetOverrides = "sdk.profile.set_overrides"
 
+// ServiceConfigPrepare 准备有效配置并判定应用方式。
+const ServiceConfigPrepare = "sdk.config.prepare"
+
+// ServiceConfigApply 执行已准备的配置更新。
+const ServiceConfigApply = "sdk.config.apply"
+
+// ServiceConfigDiscard 丢弃尚未应用的候选。
+const ServiceConfigDiscard = "sdk.config.discard"
+
+// ServiceConfigStatus 查询原 Session 的配置操作记录。
+const ServiceConfigStatus = "sdk.config.status"
+
 // ServiceReadNodes 查询合并转发的完整递归节点。
 const ServiceReadNodes = "core.message.read_nodes"
 

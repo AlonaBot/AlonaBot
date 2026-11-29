@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,28 +27,30 @@ type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *
 type Plugin struct {
 	migrationState
 	registrationScope
-	commands      CommandGroup
-	hooks         []*hookRoute
-	events        eventRegistry
-	services      serviceRegistry
-	subscriptions subscriptionRegistry
-	http          httpRegistry
-	schedules     scheduleRegistry
-	tasks         taskRegistry
-	scope         pluginScope
-	subs          []*SubPlugin
-	jobSubPlugins map[string]string
-	onStart       func(context.Context) error
-	onReady       func(context.Context) error
-	onSleep       func(context.Context) error
-	onStop        func(context.Context) error
-	onConfigLoad  config.Loader
-	callbacks     map[string]bool
-	config        config.Values
-	configReady   bool
-	profileViews  atomic.Pointer[profileViews] // 整体发布，invocation 取得的旧视图持续有效。
-	running       atomic.Bool
-	errs          []error
+	commands        CommandGroup
+	hooks           []*hookRoute
+	events          eventRegistry
+	services        serviceRegistry
+	subscriptions   subscriptionRegistry
+	http            httpRegistry
+	schedules       scheduleRegistry
+	tasks           taskRegistry
+	scope           pluginScope
+	subs            []*SubPlugin
+	jobSubPlugins   map[string]string
+	onStart         func(context.Context) error
+	onReady         func(context.Context) error
+	onSleep         func(context.Context) error
+	onStop          func(context.Context) error
+	onConfigLoad    config.Loader
+	onConfigChanged func(context.Context, config.Change) error
+	callbacks       map[string]bool
+	resources       *generated.Resources           // Adapter 的配置对象沿用 Adapter 入口资源。
+	configState     atomic.Pointer[configSnapshot] // 基础值、覆盖与修订一次发布。
+	configMu        sync.Mutex                     // 串行化配置与 Profile 写入，读取通过快照完成。
+	configUpdates   map[string]*configUpdate
+	running         atomic.Bool
+	errs            []error
 }
 
 // Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
@@ -119,13 +122,27 @@ func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.Ra
 
 // Config 返回整个插件的只读配置；准备完成前读取会 panic。
 func (p *Plugin) Config() config.Values {
-	if !p.configReady {
+	snapshot := p.configState.Load()
+	if snapshot == nil {
 		panic("config is not prepared")
 	}
-	return p.config
+	return snapshot.base
 }
 
-func (p *Plugin) setConfig(values config.Values) { p.config = values; p.configReady = true }
+// ConfigRevision 返回当前基础配置的有效修订。
+func (p *Plugin) ConfigRevision() uint64 { p.Config(); return p.configState.Load().revision }
+
+// OnConfigChanged 登记热更新回调；报错时组件须保留旧运行态，成功后 SDK 发布新快照。
+func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) {
+	p.callback("OnConfigChanged")
+	p.onConfigChanged = fn
+}
+
+func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
+	p.configUpdates = nil
+	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
+		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
+}
 
 func (r *pluginScope) on(routeID string, eventType EventType) *EventBuilder {
 	b := r.plugin.events.On(routeID, eventType)
@@ -205,6 +222,9 @@ func entryPackage(p *Plugin) string {
 }
 
 func generatedFor(p *Plugin) generated.Resources {
+	if p.resources != nil {
+		return *p.resources
+	}
 	r, _ := generated.Lookup(p, entryPackage(p))
 	return r
 }

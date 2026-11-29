@@ -75,6 +75,8 @@ message Bootstrap {
   string package_dir = 15;
   // 本插件全部有效覆盖：配置文件 ID → 字段路径与完整值。
   string profile_overrides_json = 14;
+  // 本次配置快照的修订，与程序代次独立。
+  uint64 config_revision = 16;
 }
 
 // SessionLimits 描述 Core 与 SDK 共同执行的 Session 限额。

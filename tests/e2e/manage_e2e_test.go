@@ -1071,7 +1071,11 @@ func TestManagementUninstallScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 保留配置引用该 secret，验证卸载范围时也适用正常引用回收规则。
-	if err := store.PutPendingConfig(context.Background(), state.PendingConfig{PluginID: "demo", BaseGeneration: active, ConfigJSON: `{"key":{"$secret_ref":"fixture-secret"}}`}); err != nil {
+	current, err := store.CurrentConfig(context.Background(), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PutPendingConfig(context.Background(), state.PendingConfig{PluginID: "demo", BaseGeneration: active, BaseRevision: current.Revision, ConfigJSON: `{"key":{"$secret_ref":"fixture-secret"}}`}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.PutCommandPolicy(context.Background(), state.CommandPolicy{PluginID: "demo", Scope: "command:ping", Permissions: []string{"user"}}); err != nil {

@@ -19,7 +19,7 @@ func activeMessageConfig(store *state.Store) func(context.Context, string, *pb.E
 		if generation == "" {
 			return nil, fmt.Errorf("plugin %s has no active generation", pluginID)
 		}
-		snapshot, err := store.GenerationConfig(ctx, generation)
+		snapshot, err := store.EffectiveGenerationConfig(ctx, generation)
 		if err != nil {
 			return nil, fmt.Errorf("read active generation config: %w", err)
 		}

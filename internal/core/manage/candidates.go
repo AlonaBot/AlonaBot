@@ -81,7 +81,7 @@ func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved
 			if err != nil {
 				return err
 			}
-			if _, err := s.writeConfigLocked(ctx, id, nil, snapshotInput, false); err != nil {
+			if _, err := s.writeConfigLocked(ctx, id, nil, snapshotInput, false, nil); err != nil {
 				return err
 			}
 		}

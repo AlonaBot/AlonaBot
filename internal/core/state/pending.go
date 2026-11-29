@@ -14,8 +14,9 @@ import (
 type PendingConfig struct {
 	PluginID       string    `gorm:"column:plugin_id;primaryKey"` // 所属插件，主键
 	BaseGeneration string    `gorm:"column:base_generation"`      // 所基于的代次；插件尚无 Active 时为空串
-	ConfigJSON     string    `gorm:"column:config_json"`          // 已规范化的完整 JSON 对象
-	UpdatedAt      time.Time `gorm:"-"`                           // 最后一次写入时间，按毫秒存取
+	BaseRevision   uint64    `gorm:"column:base_revision"`
+	ConfigJSON     string    `gorm:"column:config_json"` // 已规范化的完整 JSON 对象
+	UpdatedAt      time.Time `gorm:"-"`                  // 最后一次写入时间，按毫秒存取
 }
 
 // GetPendingConfig 读取插件的 Pending 配置；没有记录时返回 ErrNotFound。

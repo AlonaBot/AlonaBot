@@ -65,6 +65,9 @@ func checkAttributes(f *Field, path string, problems *[]Problem) {
 		var allowed bool
 		var valid bool
 		switch p.name {
+		case "reload":
+			allowed = true
+			valid = p.value == "hot" || p.value == "restart"
 		case "type", "description", "hint":
 			allowed = true
 			_, valid = p.value.(string)

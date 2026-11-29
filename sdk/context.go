@@ -82,6 +82,9 @@ func (c callContext) Logger() *slog.Logger { return c.call.Logger() }
 // Config 返回本次调用冻结的完整插件配置。
 func (c callContext) Config() config.Values { return c.call.Config() }
 
+// ConfigRevision 返回本次调用冻结的基础配置修订。
+func (c callContext) ConfigRevision() uint64 { return c.call.configRevision }
+
 // T 按触发者语言和 Core 默认语言格式化文案。
 func (c callContext) T(key string, args ...any) string { return c.call.T(key, args...) }
 

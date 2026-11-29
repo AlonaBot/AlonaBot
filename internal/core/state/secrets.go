@@ -170,6 +170,9 @@ func (s *Store) SetDevGenerationConfig(ctx context.Context, generationID, snapsh
 				return err
 			}
 		}
+		if row.CommittedAt != nil {
+			return activateConfig(tx, row)
+		}
 		return nil
 	})
 }

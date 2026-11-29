@@ -1,0 +1,150 @@
+package configschema
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+// ReloadMode 指定有效配置变化的应用方式。
+type ReloadMode string
+
+const (
+	// ReloadNone 表示有效值保持不变。
+	ReloadNone ReloadMode = "none"
+	// ReloadHot 表示全部变化均声明为热更新。
+	ReloadHot ReloadMode = "hot"
+	// ReloadRestart 表示至少一项变化需要重启。
+	ReloadRestart ReloadMode = "restart"
+)
+
+// HasHot 报告声明是否包含需要配置变更回调的字段。
+func (s *Schema) HasHot() bool {
+	var visit func([]*Field) bool
+	visit = func(fields []*Field) bool {
+		for _, f := range fields {
+			if f.attributes.get("reload") == "hot" || visit(f.items) {
+				return true
+			}
+			for _, t := range f.templates {
+				if visit(t.items) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return visit(s.fields)
+}
+
+// Changes 比较已准备且已解析秘密的有效配置，返回应用方式和排序后的字段路径。
+// 对象忽略键顺序，数字按数值比较，集合保留顺序；未知字段变化要求重启。
+func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
+	decode := func(raw []byte) (map[string]any, error) {
+		var object map[string]any
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		if err := d.Decode(&object); err != nil {
+			return nil, err
+		}
+		if object == nil {
+			return nil, fmt.Errorf("config must be a JSON object")
+		}
+		return object, nil
+	}
+	before, err := decode(old)
+	if err != nil {
+		return ReloadNone, nil, err
+	}
+	after, err := decode(next)
+	if err != nil {
+		return ReloadNone, nil, err
+	}
+	mode, paths := ReloadNone, []string{}
+	var visit func([]*Field, map[string]any, map[string]any, string)
+	visit = func(fields []*Field, a, b map[string]any, parent string) {
+		keys := map[string]bool{}
+		for k := range a {
+			keys[k] = true
+		}
+		for k := range b {
+			keys[k] = true
+		}
+		for key := range keys {
+			x, oldOK := a[key]
+			y, newOK := b[key]
+			if oldOK == newOK && equalConfig(x, y) {
+				continue
+			}
+			path, f := joinPath(parent, key), findField(fields, key)
+			if f != nil && oldOK && newOK {
+				left, lok := x.(map[string]any)
+				right, rok := y.(map[string]any)
+				if f.typ == typeObject && lok && rok {
+					visit(f.items, left, right, path)
+					continue
+				}
+				if f.typ == typeTemplate && lok && rok && len(left) == 1 && len(right) == 1 {
+					matched := false
+					for _, t := range f.templates {
+						lv, la := left[t.name].(map[string]any)
+						rv, ra := right[t.name].(map[string]any)
+						if la && ra {
+							visit(t.items, lv, rv, joinPath(path, t.name))
+							matched = true
+							break
+						}
+					}
+					if matched {
+						continue
+					}
+				}
+			}
+			paths = append(paths, path)
+			if f == nil || f.attributes.get("reload") != "hot" {
+				mode = ReloadRestart
+			} else if mode == ReloadNone {
+				mode = ReloadHot
+			}
+		}
+	}
+	visit(s.fields, before, after, "")
+	slices.Sort(paths)
+	return mode, paths, nil
+}
+
+func equalConfig(a, b any) bool {
+	if x, ok := a.(json.Number); ok {
+		y, ok := b.(json.Number)
+		return ok && compareNumbers(x, y) == 0
+	}
+	switch x := a.(type) {
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for k, v := range x {
+			other, found := y[k]
+			if !found || !equalConfig(v, other) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		y, ok := b.([]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for i, v := range x {
+			if !equalConfig(v, y[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return reflect.DeepEqual(a, b)
+	}
+}

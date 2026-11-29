@@ -3,6 +3,7 @@ package manage
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,12 +29,15 @@ import (
 const configSnapshotFile = "config.json"
 
 type pendingConfig struct {
-	BaseGeneration string          `json:"base_generation"`
-	Config         json.RawMessage `json:"config"`
+	BaseGeneration string             `json:"base_generation"`
+	BaseRevision   uint64             `json:"base_revision"`
+	Operation      *configApplyResult `json:"operation,omitempty"`
+	Config         json.RawMessage    `json:"config"`
 }
 
 type pluginConfig struct {
 	ActiveGeneration string                     `json:"active_generation"`
+	ActiveRevision   uint64                     `json:"active_revision"`
 	Active           json.RawMessage            `json:"active"`
 	Pending          *pendingConfig             `json:"pending"`
 	Schema           json.RawMessage            `json:"schema"`
@@ -48,6 +52,7 @@ func (s *Service) configurations() *config.Service {
 }
 
 func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
+	s.configApplyRoutes(mux)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
@@ -60,6 +65,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		mux.HandleFunc(method+" /api/v1/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				BaseGeneration *string         `json:"base_generation"`
+				BaseRevision   *uint64         `json:"base_revision"`
 				Config         json.RawMessage `json:"config"`
 				Patch          json.RawMessage `json:"patch"`
 			}
@@ -75,7 +81,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 			if method == "PATCH" {
 				raw = request.Patch
 			}
-			result, err := s.writeConfig(r.Context(), r.PathValue("id"), request.BaseGeneration, raw, method == "PATCH")
+			result, err := s.writeConfig(r.Context(), r.PathValue("id"), request.BaseGeneration, raw, method == "PATCH", request.BaseRevision)
 			respond(w, result, err)
 		})
 	}
@@ -93,7 +99,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		respond(w, struct{}{}, s.Reload(r.Context(), r.PathValue("id"), false))
 	})
 	mux.HandleFunc("POST /api/v1/plugins/{id}/config/import", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.writeConfig(r.Context(), r.PathValue("id"), nil, nil, false)
+		result, err := s.writeConfig(r.Context(), r.PathValue("id"), nil, nil, false, nil)
 		respond(w, result, err)
 	})
 	mux.HandleFunc("POST /api/v1/secrets/{plugin}/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +197,7 @@ func (s *Service) configSnapshot(ctx context.Context, id string) (active string,
 	snapshot = []byte("{}")
 	if active != "" {
 		var stored string
-		stored, err = s.opt.Store.GenerationConfig(ctx, active)
+		stored, err = s.opt.Store.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return
 		}
@@ -202,7 +208,7 @@ func (s *Service) configSnapshot(ctx context.Context, id string) (active string,
 		return
 	}
 	if found {
-		pending = &pendingConfig{BaseGeneration: stored.BaseGeneration, Config: stored.ConfigJSON}
+		pending = &pendingConfig{BaseGeneration: stored.BaseGeneration, BaseRevision: stored.BaseRevision, Config: stored.ConfigJSON}
 	}
 	return
 }
@@ -230,7 +236,11 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	}
 	corrections := []configschema.Correction{}
 	if active != "" {
-		corrections, err = s.opt.Store.GenerationCorrections(ctx, active)
+		current, readErr := s.opt.Store.CurrentConfig(ctx, id)
+		err = readErr
+		if err == nil {
+			err = json.Unmarshal([]byte(current.Corrections), &corrections)
+		}
 		if err != nil {
 			return pluginConfig{}, err
 		}
@@ -239,7 +249,11 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	if err != nil {
 		return pluginConfig{}, err
 	}
-	return pluginConfig{ActiveGeneration: active, Active: redacted, Pending: pending, Schema: schema,
+	current, err := s.opt.Store.CurrentConfig(ctx, id)
+	if err != nil {
+		return pluginConfig{}, err
+	}
+	return pluginConfig{ActiveRevision: current.Revision, ActiveGeneration: active, Active: redacted, Pending: pending, Schema: schema,
 		I18n: translations, Messages: messages, Corrections: corrections, Unknown: unknown}, nil
 }
 
@@ -255,7 +269,7 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 		paths = parsed.SecretPaths()
 	}
 	if active != "" {
-		kept, err := s.opt.Store.GenerationSecretPaths(ctx, active)
+		kept, err := s.opt.Store.EffectiveGenerationSecretPaths(ctx, active)
 		if err != nil {
 			return nil, err
 		}
@@ -278,14 +292,14 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 	return json.Marshal(value)
 }
 
-func (s *Service) writeConfig(ctx context.Context, id string, base *string, raw []byte, patch bool) (*pendingConfig, error) {
+func (s *Service) writeConfig(ctx context.Context, id string, base *string, raw []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
-	return s.writeConfigLocked(ctx, id, base, raw, patch)
+	return s.writeConfigLocked(ctx, id, base, raw, patch, revision)
 }
 
 // writeConfigLocked 由配置写入与重载入口在同一包锁内调用。
-func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string, raw []byte, patch bool) (*pendingConfig, error) {
+func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string, raw []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	schema, _, _, err := s.configResources(ctx, id)
 	if err != nil {
 		return nil, err
@@ -293,6 +307,13 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	active, previous, pending, err := s.configSnapshot(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	currentRevision, err := s.opt.Store.CurrentConfig(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if revision != nil && *revision != currentRevision.Revision {
+		return nil, &configConflict{precondition("base revision is not the current active configuration")}
 	}
 	if base != nil && *base != active {
 		return nil, &configConflict{precondition("base generation is not the current active generation")}
@@ -337,12 +358,12 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 			redacted, err := s.redactConfig(ctx, active, schema, candidate)
 			return &pendingConfig{BaseGeneration: active, Config: redacted}, err
 		}
-		return s.writeDevelopmentConfig(ctx, id, active, schema, previous, candidate, patch)
+		return s.writeDevelopmentConfig(ctx, id, active, schema, previous, candidate, patch, revision)
 	}
 	secrets := secret.New(s.opt.Store)
 	var paths []string
 	if active != "" {
-		paths, err = s.opt.Store.GenerationSecretPaths(ctx, active)
+		paths, err = s.opt.Store.EffectiveGenerationSecretPaths(ctx, active)
 		if err != nil {
 			return nil, err
 		}
@@ -383,7 +404,12 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 		return nil, err
 	}
 	// 3. Replace 再次检查 Active，防止候选提交期间的陈旧编辑。
-	saved, err := s.configurations().Replace(ctx, id, active, snapshot)
+	var saved config.Pending
+	if revision == nil {
+		saved, err = s.configurations().Replace(ctx, id, active, snapshot)
+	} else {
+		saved, err = s.configurations().ReplaceRevision(ctx, id, active, *revision, snapshot)
+	}
 	if err != nil {
 		var detail *validate.Error
 		if errors.As(err, &detail) && detail.Code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
@@ -392,7 +418,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 		return nil, err
 	}
 	redacted, err := secrets.Redact(saved.ConfigJSON)
-	return &pendingConfig{BaseGeneration: saved.BaseGeneration, Config: redacted}, err
+	return &pendingConfig{BaseGeneration: saved.BaseGeneration, BaseRevision: saved.BaseRevision, Config: redacted}, err
 }
 
 // configConflict 只把配置编辑的陈旧代次映射到 409，保留其他端点已有的 412。
@@ -651,7 +677,7 @@ func resolveOptionsPage(r *http.Request, q options.Query, page options.Page) opt
 	return page
 }
 
-func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string, schema, previous, candidate []byte, patch bool) (*pendingConfig, error) {
+func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string, schema, previous, candidate []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	// 1. 复用实例秘密保留规则，校验完成后才替换开发编辑文件。
 	var current, prior map[string]any
 	if err := decodeConfigObject(candidate, &current); err != nil {
@@ -688,6 +714,22 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 	candidate, err = json.Marshal(current)
 	if err != nil {
 		return nil, err
+	}
+	if revision != nil {
+		saved, err := s.configurations().ReplaceRevision(ctx, id, active, *revision, candidate)
+		if err != nil {
+			return nil, err
+		}
+		operation, err := s.applyConfigLocked(ctx, id, configApplyRequest{OperationID: "config-" + rand.Text(), BaseGeneration: active, BaseRevision: *revision})
+		if err != nil {
+			return nil, err
+		}
+		result, err := s.configApplyResult(ctx, operation)
+		if err != nil {
+			return nil, err
+		}
+		redacted, err := s.redactConfig(ctx, active, schema, candidate)
+		return &pendingConfig{BaseGeneration: active, BaseRevision: saved.BaseRevision, Config: redacted, Operation: &result}, err
 	}
 	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile)
 	if err := replaceDevelopmentConfig(name, candidate); err != nil {

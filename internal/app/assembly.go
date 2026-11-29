@@ -724,6 +724,11 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	if err != nil {
 		return err
 	}
+	currentConfig, err := c.store.CurrentConfig(ctx, id)
+	if err != nil {
+		return err
+	}
+	boot.ConfigRevision = currentConfig.Revision + 1
 	if active != "" && active != generation {
 		return fmt.Errorf("dev component %s has unexpected active generation %s", id, active)
 	}
