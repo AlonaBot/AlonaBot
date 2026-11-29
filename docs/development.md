@@ -98,7 +98,7 @@ Component source and Go/npm locks live in their own repositories:
 
 Run `alonabot check .`, `alonabot run .` or `alonabot pack .` in a component project. Core and SDK share the root module; `tests/go.mod` runs Core CLI end-to-end tests separately. Every test and verification entry point follows the [architecture dependency direction](../ARCHITECTURE.md#依赖方向). Application business tests run in their owning repositories.
 
-`tests/go.mod` declares the Core dependency as `latest` and uses the current checkout through `replace => ..`. Test entry points use `-mod=mod` to resolve the version query. Go writes the resolved version back to the working copy; commits retain the `latest` declaration.
+`tests/go.mod` declares the Core dependency as the placeholder version `v0.0.0` and uses the current checkout through `replace => ..`; no remote version query runs and `go.mod` is not rewritten.
 
 ```fish
 uv run --no-project python scripts/integration.py

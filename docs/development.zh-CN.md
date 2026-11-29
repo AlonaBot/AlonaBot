@@ -98,7 +98,7 @@ GORM 直接使用上游 `gorm.io/gorm v1.31.2`，版本由各 module 的 `go.mod
 
 在组件工程执行 `alonabot check .`、`alonabot run .` 或 `alonabot pack .`。本仓 Core 与 SDK 共用根 module；`tests/go.mod` 独立运行 Core CLI 端到端测试。全部测试与验证入口遵循[架构依赖方向](../ARCHITECTURE.md#依赖方向)，上层应用的业务测试在其所属仓库运行。
 
-`tests/go.mod` 的 Core 依赖声明为 `latest`，通过 `replace => ..` 使用当前 checkout。测试入口使用 `-mod=mod` 解析版本查询；Go 会将解析结果写回工作区，提交时保留 `latest` 声明。
+`tests/go.mod` 的 Core 依赖声明为占位版本 `v0.0.0`，通过 `replace => ..` 使用当前 checkout，不查询远端版本，也不改写 `go.mod`。
 
 ```fish
 uv run --no-project python scripts/integration.py

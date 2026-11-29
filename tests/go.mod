@@ -3,7 +3,7 @@ module github.com/AlonaBot/AlonaBot/tests
 go 1.27.1
 
 require (
-	github.com/AlonaBot/AlonaBot latest
+	github.com/AlonaBot/AlonaBot v0.0.0
 	google.golang.org/protobuf v1.36.12
 )
 

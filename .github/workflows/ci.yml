@@ -230,7 +230,7 @@ jobs:
         working-directory: tests
         env:
           CGO_ENABLED: '1'
-        run: GOMAXPROCS=2 go test -mod=mod -p 1 -timeout 30m ./...
+        run: GOMAXPROCS=2 go test -p 1 -timeout 30m ./...
       - name: Build Go packages
         if: needs.repository.outputs.has_go == 'true'
         run: go build ./...
@@ -375,7 +375,7 @@ jobs:
         run: go test ./internal/pluginkit ./scripts/dist ./scripts/release-check
       - name: Compile release end-to-end tests
         working-directory: tests
-        run: go test -mod=mod -c -o /tmp/release-e2e.test ./e2e
+        run: go test -c -o /tmp/release-e2e.test ./e2e
       - name: Report failure
         if: failure()
         run: echo 'Release tools failed. See the failed step logs for complete output.' >> "$GITHUB_STEP_SUMMARY"
