@@ -312,9 +312,9 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 		return operation, err
 	}
 	if in.Source == "dev" {
-		plain, err := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
-		if err != nil {
-			return operation, err
+		plain, resolveErr := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
+		if resolveErr != nil {
+			return operation, resolveErr
 		}
 		err = replaceDevelopmentConfig(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", operation.PluginID, configSnapshotFile), plain)
 	} else {

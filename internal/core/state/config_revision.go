@@ -27,7 +27,7 @@ func (s *Store) PutPendingConfigRevision(ctx context.Context, pending PendingCon
 		}
 		var head activeConfig
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pending.PluginID}).Take(&head).Error
-		if err != nil && !(errors.Is(err, gorm.ErrRecordNotFound) && pending.BaseGeneration == "") {
+		if err != nil && (!errors.Is(err, gorm.ErrRecordNotFound) || pending.BaseGeneration != "") {
 			return err
 		}
 		if head.Revision != pending.BaseRevision {

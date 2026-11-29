@@ -316,6 +316,7 @@ if openErr != nil { return nil, openErr }
 writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToString(sid), "Generation": boot.GetGenerationId(), "Reason": boot.GetDatabaseDescriptor().GetActivationReason().String(), "Approved": boot.GetDatabaseDescriptor().GetManualMigrationApproved(), "Path": boot.GetDatabaseDescriptor().GetSqlitePath()})
 if err := errors.Join(writeErr, file.Close()); err != nil { return nil, err }
 `+marker, 1)
+	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"", 1)
 	modified, overlay, input, binary := filepath.Join(dir, "session.go"), filepath.Join(dir, "manual-overlay.json"), filepath.Join(dir, "manual-plugin.go"), filepath.Join(dir, "manual-plugin")
 	replacement, err := json.Marshal(map[string]any{"Replace": map[string]string{original: modified}})
 	if err != nil {

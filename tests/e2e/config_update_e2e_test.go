@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -40,7 +39,7 @@ func TestConfigApply(t *testing.T) {
 	if err := os.WriteFile(name, []byte(pluginSource), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command("go", fixtureBuildArgs("-o", executable, name)...)
+	command := fixtureBuildCommand("-o", executable, name)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build config fixture: %v\n%s", err, output)
 	}
