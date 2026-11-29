@@ -74,7 +74,7 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 SDK 的公开 Context 按回调职责暴露方法，共享私有调用状态与有效期。任务、订阅仅提供显式目标操作；出站 Hook 提供调用信息与 Editing；Wait 属于延续。SDK 的文本匹配、Raw 与事件注册在 Plugin、SubPlugin、CommandGroup 上省略 route ID；Hook 在 Plugin 与 SubPlugin 上提供，稳定身份由 builder 的 `.ID` 指定。`CommandContext`、`EventContext`、`RuleContext`、`ServiceContext`、`TaskContext`、`SubscriptionContext`、`PreEventContext`、`BeforeSendContext`、`AfterSendContext` 和 `ContinuationContext` 均实现 `context.Context`，分类客户端可直接接收 `c`；`c.Reply(text, more...)` 将文本与片段作为一条消息发送。插件测试的 `Result.RequireReply` 检查 Handler 错误与单次发送的文本。
 
-组件通过 `.Page(title)` 或 `adapter.HTTPRoute.Page` 声明页面，SDK 收集作者登记的 HTTP 路由。公共页面套件归 WebUI：其 `public/page/` 提供 `/page/page.css`、`/page/page.js` 和 `/page/qrcode.js`，Core 经当前 WebUI 的静态文件服务公开读取。`page.js` 提供 `window.AlonaBot`，负责页面端的桥请求、异步翻译、主题与语言订阅和快捷键转发；公共 CSS 类名、`--ab-*` 令牌与 `alonabot.plugin` 消息契约沿用现有定义。沙箱、父桥与全局搜索由 WebUI 负责；扩展保留自身 HTML、业务脚本、样式与数据接口。`examples/plugins/showcase` 演示页面声明与公共资源引用。
+组件通过 `.Page(title)` 或 `adapter.HTTPRoute.Page` 声明页面，SDK 收集作者登记的 HTTP 路由。公共页面套件及资源列表归 WebUI：WebUI 经现有鉴权代理读取扩展 HTML，在业务脚本前注入自己选择的样式和有序公共脚本，再以 `srcDoc` 放入沙箱 iframe。Core 按当前 WebUI 的静态目录提供任意资源；文件名与资源数量由 WebUI 决定。WebUI 保留 `window.AlonaBot`、公共 CSS 类名、`--ab-*` 令牌及 `alonabot.plugin` 消息契约。装配时以原页面 URL 解析并保留 `<base>`，业务资源按原地址加载，页面从 `document.baseURI` 读取有效地址。沙箱、父桥与全局搜索由 WebUI 负责；扩展保留自身 HTML、业务脚本、样式与数据接口。`examples/plugins/showcase` 演示页面声明与公共 API。
 
 Adapter 账号配置页面以 `RouteDescriptor.page_purpose = "instance_config"` 声明。`host.Prepare` 在提交注册前按安装角色调用 `contracts/validate`，只接纳每个 Adapter 的一条带标题、要求管理会话的 GET 配置页面；`manage` 在组件列表发布 `purpose`。页面跟随组件 Session，账号实例停止时仍可使用。WebUI 经 `config.context` 提供当前表单上下文，接收 `config.complete` 的补丁后沿用现有保存流程（[账号配置页面](https://alonabot.github.io/docs/develop/adapter#账号配置页面)）。
 

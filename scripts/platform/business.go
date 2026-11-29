@@ -260,8 +260,8 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	}
 	if raw, err := session.request(ctx, "showcase_page", http.MethodGet, "/plugins/showcase/page", nil, http.StatusOK, false); err != nil {
 		return err
-	} else if !bytes.Contains(raw, []byte(`href="/page/page.css"`)) || !bytes.Contains(raw, []byte(`src="/page/page.js"`)) || !bytes.Contains(raw, []byte("window.AlonaBot")) {
-		return errors.New("showcase page is missing the WebUI page resources or bridge")
+	} else if !bytes.Contains(raw, []byte("window.AlonaBot")) {
+		return errors.New("showcase page is missing the WebUI bridge usage")
 	}
 	if err := r.lifecycle(ctx, opt, session, ids); err != nil {
 		return err

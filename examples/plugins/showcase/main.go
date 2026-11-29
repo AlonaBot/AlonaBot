@@ -75,8 +75,6 @@ const showcaseHTML = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <title>Showcase Page</title>
-  <link rel="stylesheet" href="/page/page.css">
-  <script src="/page/page.js"></script>
 </head>
 <body>
   <div class="ab-card">
