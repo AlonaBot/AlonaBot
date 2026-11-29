@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/kv"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -46,6 +47,10 @@ func New() *sdk.Plugin {
 
 	state := &plugin{plugin: p}
 	p.OnConfigLoad(state.OnConfigLoad)
+	p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
+		slog.InfoContext(ctx, "configdb configuration updated", "revision", change.Revision, "changed_paths", change.ChangedPaths)
+		return nil
+	})
 	p.OnStart(state.OnStart)
 	g := p.Group("note")
 	g.Command("set").Handle(func(c *sdk.CommandContext, key, value string) (message.Content, error) {

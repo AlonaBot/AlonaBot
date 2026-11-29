@@ -1,0 +1,382 @@
+package manage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/secret"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
+)
+
+type configApplyRequest struct {
+	OperationID    string `json:"operation_id"`
+	BaseGeneration string `json:"base_generation"`
+	BaseRevision   uint64 `json:"base_revision"`
+}
+
+type configApplyResult struct {
+	OperationID  string   `json:"operation_id"`
+	State        string   `json:"state"`
+	Mode         string   `json:"mode"`
+	Revision     uint64   `json:"revision"`
+	ChangedPaths []string `json:"changed_paths"`
+	ErrorMessage string   `json:"error_message,omitempty"`
+}
+
+func (s *Service) configApplyRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/plugins/{id}/config/apply", func(w http.ResponseWriter, r *http.Request) {
+		var request configApplyRequest
+		if err := decode(r, &request); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		if request.OperationID == "" || request.BaseGeneration == "" || request.BaseRevision == 0 {
+			respond(w, nil, invalid("operation_id, base_generation and base_revision are required"))
+			return
+		}
+		unlock := s.lock(r.PathValue("id"))
+		defer unlock()
+		operation, err := s.applyConfigLocked(r.Context(), r.PathValue("id"), request)
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		result, err := s.configApplyResult(r.Context(), operation)
+		respond(w, result, err)
+	})
+	mux.HandleFunc("GET /api/v1/plugins/{id}/config/operations/{operation}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		unlock := s.lock(id)
+		defer unlock()
+		operation, err := s.opt.Store.ConfigOperation(r.Context(), id, r.PathValue("operation"))
+		if errors.Is(err, state.ErrNotFound) {
+			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "config operation not found"})
+			return
+		}
+		if err == nil {
+			operation, err = s.reconcileConfig(r.Context(), operation)
+		}
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		result, err := s.configApplyResult(r.Context(), operation)
+		respond(w, result, err)
+	})
+}
+
+// applyConfigLocked 的调用方持管理包锁，RPC 等待独立于 Core 元数据运行循环。
+func (s *Service) applyConfigLocked(ctx context.Context, id string, request configApplyRequest) (state.ConfigOperation, error) {
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	defer doneWork()
+	// 1. 先核对原操作与基线，逐组件串行保证重复提交复用同一结果。
+	if operation, err := s.opt.Store.ConfigOperation(ctx, id, request.OperationID); err == nil {
+		if operation.BaseGeneration != request.BaseGeneration || operation.BaseRevision != request.BaseRevision {
+			return operation, precondition("operation_id has a different base")
+		}
+		return s.reconcileConfig(ctx, operation)
+	} else if !errors.Is(err, state.ErrNotFound) {
+		return state.ConfigOperation{}, err
+	}
+	if _, err := s.installed(ctx, id); err != nil {
+		return state.ConfigOperation{}, err
+	}
+	active, err := s.opt.Store.Active(ctx, id)
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	current, err := s.opt.Store.CurrentConfig(ctx, id)
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	if request.BaseGeneration != active || request.BaseRevision != current.Revision {
+		return state.ConfigOperation{}, &configConflict{precondition("base revision is not the current active configuration")}
+	}
+	operations, err := s.opt.Store.ConfigOperations(ctx, id)
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	if s.opt.Router == nil {
+		return state.ConfigOperation{}, unsupported()
+	}
+	plugin, caller, online := s.opt.Router.PluginSession(id)
+	if !online || !plugin.Activated() {
+		return state.ConfigOperation{}, precondition("config apply requires an activated component")
+	}
+	for _, operation := range operations {
+		if operation.State == "applied" || operation.State == "failed" {
+			continue
+		}
+		operation, err = s.reconcileConfig(ctx, operation)
+		if err != nil {
+			return operation, err
+		}
+		if operation.State != "applied" && operation.State != "failed" && operation.SessionID == caller.SessionKey {
+			return operation, precondition("component has an unfinished config operation: " + operation.OperationID)
+		}
+	}
+	pending, found, err := s.configurations().Pending(ctx, id)
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	input := current.ConfigJSON
+	if found {
+		input = string(pending.ConfigJSON)
+	}
+	operation := state.ConfigOperation{OperationID: request.OperationID, PluginID: id, BaseGeneration: active, BaseRevision: current.Revision,
+		Revision: current.Revision + 1, SessionID: caller.SessionKey, State: "preparing", ConfigJSON: input, SecretPaths: current.SecretPaths,
+		Corrections: "[]", ChangedPaths: "[]"}
+	// 2. RPC 前持久化身份，准备结果以原 Session 的有效值为准。
+	if err := s.opt.Store.CreateConfigOperation(ctx, operation); err != nil {
+		return operation, err
+	}
+	secrets := secret.New(s.opt.Store)
+	plain, err := secrets.Resolve(ctx, id, []byte(input))
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	rpc := &pb.ConfigUpdateRequest{OperationId: operation.OperationID, BaseRevision: operation.BaseRevision, Revision: operation.Revision, ConfigJson: string(plain)}
+	prepared, err := configRPC(ctx, plugin, wire.ServiceConfigPrepare, rpc)
+	if err != nil {
+		// Prepare 只做纯变换，尚未调用热更新回调；丢弃原 Session 的候选后保留完整失败。
+		_, discardErr := configRPC(context.WithoutCancel(ctx), plugin, wire.ServiceConfigDiscard, rpc)
+		return s.failConfig(ctx, operation, errors.Join(err, discardErr))
+	}
+	schema, _, _, err := s.configResources(ctx, id)
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	declaration, _ := configschema.Parse(schema)
+	if declaration == nil {
+		declaration, _ = configschema.Parse([]byte("{}"))
+	}
+	oldPlain, err := secrets.Resolve(ctx, id, []byte(current.ConfigJSON))
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	// 3. Core 复核实际变化与校正结果，再抽取秘密并保存候选。
+	mode, paths, err := declaration.Changes(oldPlain, []byte(prepared.ConfigJson))
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	if prepared.State != "prepared" || prepared.Mode != string(mode) {
+		return s.failConfig(ctx, operation, fmt.Errorf("invalid config preparation result"))
+	}
+	expectedRevision := current.Revision + 1
+	if mode == configschema.ReloadNone {
+		expectedRevision = current.Revision
+	}
+	if prepared.Revision != expectedRevision {
+		return s.failConfig(ctx, operation, errors.New("invalid prepared config revision"))
+	}
+	corrected, _, err := declaration.Correct([]byte(prepared.ConfigJson))
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	correctedMode, _, err := declaration.Changes(corrected, []byte(prepared.ConfigJson))
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	if correctedMode != configschema.ReloadNone {
+		return s.failConfig(ctx, operation, errors.New("prepared config still requires correction"))
+	}
+	corrections, err := host.ConfigCorrections(prepared.Corrections, declaration.SecretPaths())
+	if err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	var kept []string
+	if err := json.Unmarshal([]byte(current.SecretPaths), &kept); err != nil {
+		return s.failConfig(ctx, operation, err)
+	}
+	unlock := s.opt.Store.LockPlugin(id)
+	snapshot, secretPaths, extractErr := secrets.Extract(ctx, id, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON), kept)
+	if extractErr == nil {
+		operation.ConfigJSON, operation.Mode, operation.State = string(snapshot), string(mode), "prepared"
+		operation.SecretPaths, operation.Corrections, operation.ChangedPaths = configJSON(secretPaths), configJSON(corrections), configJSON(paths)
+		operation.Revision = prepared.Revision
+		extractErr = s.saveConfigOperation(ctx, operation)
+	}
+	unlock()
+	if extractErr != nil {
+		return s.failConfig(ctx, operation, extractErr)
+	}
+	// 4. 重启复用候选编排，热更新确认后才切换持久指针；丢失确认查询原 Session。
+	if mode == configschema.ReloadRestart {
+		operation.State = "restarting"
+		if err := s.saveConfigOperation(ctx, operation); err != nil {
+			return operation, err
+		}
+		_, discardErr := configRPC(ctx, plugin, wire.ServiceConfigDiscard, rpc)
+		if discardErr != nil {
+			return s.failConfig(ctx, operation, discardErr)
+		}
+		err := s.opt.Candidates.Reload(ctx, id, false, nil)
+		if err != nil {
+			operation.ErrorMessage = err.Error()
+			operation.State = "unknown"
+			if saveErr := s.saveConfigOperation(context.WithoutCancel(ctx), operation); saveErr != nil {
+				return operation, errors.Join(err, saveErr)
+			}
+			return s.reconcileConfig(context.WithoutCancel(ctx), operation)
+		}
+		operation.State = "applied"
+		current, err = s.opt.Store.CurrentConfig(ctx, id)
+		if err != nil {
+			return operation, err
+		}
+		operation.Revision = current.Revision
+		return operation, s.saveConfigOperation(ctx, operation)
+	}
+	operation.State = "applying"
+	if err := s.saveConfigOperation(ctx, operation); err != nil {
+		return operation, err
+	}
+	applied, err := configRPC(ctx, plugin, wire.ServiceConfigApply, rpc)
+	if err != nil {
+		operation.State, operation.ErrorMessage = "unknown", err.Error()
+		if saveErr := s.saveConfigOperation(context.WithoutCancel(ctx), operation); saveErr != nil {
+			return operation, errors.Join(err, saveErr)
+		}
+		return s.reconcileConfig(context.WithoutCancel(ctx), operation)
+	}
+	return s.acceptConfigResult(ctx, operation, applied)
+}
+
+func configJSON(value any) string { raw, _ := json.Marshal(value); return string(raw) }
+
+func configRPC(ctx context.Context, plugin router.Plugin, target string, request *pb.ConfigUpdateRequest) (*pb.ConfigUpdateResponse, error) {
+	encoded, err := proto.Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	response, err := plugin.Call(ctx, wire.Request{Target: target, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
+		SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+	if err != nil {
+		return nil, err
+	}
+	if response.Err != nil {
+		return nil, &wire.CallError{ErrorInfo: response.Err}
+	}
+	result := &pb.ConfigUpdateResponse{}
+	if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(result) || response.Payload.SchemaVersion != 1 {
+		return nil, errors.New("invalid config response metadata")
+	}
+	err = proto.Unmarshal(response.Payload.Bytes, result)
+	return result, err
+}
+
+func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperation, cause error) (state.ConfigOperation, error) {
+	operation.State, operation.ErrorMessage = "failed", cause.Error()
+	return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
+}
+
+func (s *Service) acceptConfigResult(ctx context.Context, operation state.ConfigOperation, response *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
+	if response.State == "failed" {
+		return s.failConfig(ctx, operation, errors.New(response.ErrorMessage))
+	}
+	if response.State == "prepared" || response.State == "discarded" {
+		return s.failConfig(ctx, operation, errors.New("configuration was not applied by the original session"))
+	}
+	if response.State != "applied" || response.Mode != operation.Mode || response.Revision != operation.Revision {
+		operation.State = "unknown"
+		return operation, s.saveConfigOperation(ctx, operation)
+	}
+	old, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+	if err != nil {
+		return operation, err
+	}
+	operation.ErrorMessage, operation.PublicErrorMessage = "", ""
+	unlock := s.opt.Store.LockPlugin(operation.PluginID)
+	err = s.opt.Store.CommitConfigOperation(context.WithoutCancel(ctx), operation)
+	unlock()
+	if err != nil {
+		return operation, err
+	}
+	operation.State, operation.ErrorMessage = "applied", ""
+	in, err := s.installed(ctx, operation.PluginID)
+	if err != nil {
+		return operation, err
+	}
+	if in.Source == "dev" {
+		plain, resolveErr := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
+		if resolveErr != nil {
+			return operation, resolveErr
+		}
+		err = replaceDevelopmentConfig(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", operation.PluginID, configSnapshotFile), plain)
+	} else {
+		err = s.configurations().SyncSnapshot(ctx, operation.PluginID, operation.BaseGeneration, []byte(old.ConfigJSON))
+	}
+	if err != nil {
+		operation.ErrorMessage = err.Error()
+		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
+	}
+	return operation, nil
+}
+
+func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
+	if operation.State == "applied" || operation.State == "failed" {
+		return operation, nil
+	}
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return operation, err
+	}
+	defer doneWork()
+	if operation.State == "restarting" || operation.State == "unknown" && operation.Mode == "restart" {
+		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+		if err != nil {
+			return operation, err
+		}
+		if current.Revision == operation.Revision && current.ConfigJSON == operation.ConfigJSON {
+			operation.State = "applied"
+		} else if current.Revision == operation.BaseRevision {
+			operation.State = "failed"
+		}
+		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
+	}
+	plugin, caller, online := s.opt.Router.PluginSession(operation.PluginID)
+	if !online || caller.SessionKey != operation.SessionID {
+		if operation.State == "preparing" || operation.State == "prepared" {
+			operation.State = "failed"
+			operation.ErrorMessage = "original config session ended before apply"
+		} else {
+			operation.State = "unknown"
+		}
+		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
+	}
+	result, err := configRPC(ctx, plugin, wire.ServiceConfigStatus, &pb.ConfigUpdateRequest{OperationId: operation.OperationID})
+	if err != nil {
+		operation.State = "unknown"
+		operation.ErrorMessage = err.Error()
+		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
+	}
+	return s.acceptConfigResult(ctx, operation, result)
+}
+
+func (s *Service) configApplyResult(ctx context.Context, operation state.ConfigOperation) (configApplyResult, error) {
+	// 公开副本在保存操作时生成，避免秘密删除后重新解析出不同的错误文本。
+	stored, err := s.opt.Store.ConfigOperation(ctx, operation.PluginID, operation.OperationID)
+	if err != nil {
+		return configApplyResult{}, err
+	}
+	result := configApplyResult{OperationID: stored.OperationID, State: stored.State, Mode: stored.Mode, Revision: stored.Revision,
+		ChangedPaths: []string{}, ErrorMessage: stored.PublicErrorMessage}
+	if err := json.Unmarshal([]byte(stored.ChangedPaths), &result.ChangedPaths); err != nil {
+		return result, err
+	}
+	return result, nil
+}

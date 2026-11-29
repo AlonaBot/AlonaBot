@@ -284,7 +284,7 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		if registerErr == nil {
 			registerErr = checkMigration(m.GetMigration(), boot.GetDatabaseDescriptor())
 		}
-		corrections, correctionErr := configCorrections(m.GetConfigCorrections(), exp.SecretPaths)
+		corrections, correctionErr := ConfigCorrections(m.GetConfigCorrections(), exp.SecretPaths)
 		if registerErr == nil {
 			registerErr = correctionErr
 		}

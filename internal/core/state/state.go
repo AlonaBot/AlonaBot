@@ -230,8 +230,11 @@ var commandMenuSchema string
 //go:embed profile_session_access.sql
 var profileSessionAccessSchema string
 
+//go:embed config_revision.sql
+var configRevisionSchema string
+
 // migrations 保留已发布的初始迁移，后续结构按下标顺序追加。
-var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema}
+var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema, configRevisionSchema}
 
 // migrate 只在全新文件上从版本 0 开始；已有文件的 schema_version 表已由 verify 确认存在。
 func (s *Store) migrate(ctx context.Context, fresh bool) error {
@@ -431,6 +434,9 @@ func (s *Store) CommitActive(ctx context.Context, pluginID, expectedOld, newGen 
 		}
 		// 3. 切换 Active；事务内保留其余状态字段。
 		current.ActiveGeneration = sql.NullString{String: newGen, Valid: true}
+		if err := activateConfig(tx, candidate); err != nil {
+			return err
+		}
 		return tx.Save(&current).Error
 	})
 }

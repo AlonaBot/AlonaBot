@@ -90,6 +90,9 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		if err := tx.Save(&current).Error; err != nil {
 			return err
 		}
+		if err := activateConfig(tx, candidate); err != nil {
+			return err
+		}
 		operation.Phase, operation.UpdatedAtMillis = "committed", now
 		row := journalRow(operation.record())
 		if err := tx.Save(&row).Error; err != nil {

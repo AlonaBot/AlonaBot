@@ -20,7 +20,7 @@ func (s *Service) SyncSnapshot(ctx context.Context, pluginID, previous string, i
 	if err != nil {
 		return err
 	}
-	content, err := s.store.GenerationConfig(ctx, active)
+	content, err := s.store.EffectiveGenerationConfig(ctx, active)
 	if err != nil {
 		return err
 	}

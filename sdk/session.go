@@ -3,14 +3,12 @@ package sdk
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -18,7 +16,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 )
@@ -240,32 +237,13 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 	}()
 
 	// 2. 在 OnStart 之前完成配置回调、校正与 required 校验。
-	configContext, cancelConfig := context.WithTimeout(l.runtime.ctx, time.Duration(limits.GetConfigMs())*time.Millisecond)
-	var loader config.Loader
-	if root.onConfigLoad != nil {
-		loader = func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-			if !l.runtime.beginCallback() {
-				return nil, errcode.FailedPrecondition.New("plugin session has stopped")
-			}
-			defer l.runtime.callbacks.Done()
-			loaded, err := root.onConfigLoad(ctx, raw)
-			if err != nil {
-				componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
-			}
-			return loaded, err
-		}
-	}
-	// 开发代次每次从 config.json 重新准备，恢复数据库时也允许 OnConfigLoad 变换配置。
-	restart := boot.GetDatabaseDescriptor().GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME && !strings.HasPrefix(boot.GetGenerationId(), "dev:")
-	preparedConfig, err := config.Prepare(configContext, loader, generatedFor(root).ConfigSchema,
-		[]byte(boot.GetCandidateConfigJson()), restart)
-	cancelConfig()
+	preparedConfig, err := prepareComponentConfig(l, boot, root)
 	if err != nil {
 		failure := err.(*validate.Error) // Prepare 的失败均携带协议错误码和安全消息。
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 			failure.Code, failure.Message, err)
 	}
-	root.setConfig(preparedConfig.Values)
+	root.setConfig(preparedConfig, boot.GetConfigRevision())
 	l.runtime.plugin = root
 	if err := root.setProfileOverrides(boot.GetProfileOverridesJson()); err != nil {
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
