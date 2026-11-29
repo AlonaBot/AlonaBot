@@ -59,6 +59,8 @@ type HTTPRoute struct {
 // Descriptor 保存 Adapter 的能力、片段、权限、事件与动作声明。
 type Descriptor struct {
 	AdapterID    string
+	Formats      []message.MessageFormat   // 标准格式的实际支持情况；省略的格式在查询时为 unknown。
+	Combinations []message.CombinationRule // 供调用方查询的编排说明；Adapter 须在预检与发送中执行实际规则。
 	Capabilities []message.Capability
 	Extensions   []ExtensionDeclaration
 	Permissions  []PermissionDeclaration

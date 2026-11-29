@@ -35,6 +35,9 @@ func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb
 				validation = fmt.Errorf("node response requires chain")
 			} else {
 				validation = validate.IncomingChain(item.GetChain())
+				if validation == nil {
+					validation = validate.IncomingSnapshots(item.GetChain(), target)
+				}
 			}
 			if validation != nil {
 				detail := fmt.Sprintf("items[%d]: %s", index, validation)

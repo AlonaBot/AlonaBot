@@ -369,6 +369,8 @@ message ReferenceSegment {
   string original_platform_message_id = 1;
   // 被回复消息所在的目标。
   Target target = 2;
+  // 可选的入站原消息快照，须为同目标的内联 chain 且省略 platform_message_id；出站编码省略快照。
+  ForwardItem snapshot = 3;
 }
 
 // ButtonsSegment 描述按钮键盘；一条 Chain 最多一个。
@@ -433,6 +435,8 @@ message SendRequest {
   Target to = 1;
   // 要发送的消息链。
   MessageChain chain = 2;
+  // 要求回执关联调用方原始片段；BeforeSend 非等值改链时在平台副作用前拒绝。
+  bool require_original_segment_indexes = 3;
 }
 
 // SendStatus 列出一次逻辑发送的整体状态。
@@ -560,4 +564,76 @@ message ReadNodesRequest {
 // ReadNodesResponse 保留完整递归节点及部分结果。
 message ReadNodesResponse {
   repeated ForwardItem items = 1;
+}
+
+// SupportStatus 区分已知支持、明确拒绝与缺少声明或元数据。
+enum SupportStatus {
+  // 缺少声明或决定组合的元数据；SDK 对外表示为 unknown。
+  SUPPORT_STATUS_UNSPECIFIED = 0;
+  // 已声明支持或本次可确定的预检通过。
+  SUPPORT_STATUS_SUPPORTED = 1;
+  // 已明确声明不支持或本次预检拒绝。
+  SUPPORT_STATUS_UNSUPPORTED = 2;
+}
+
+// MessageFormat 描述一种标准格式或版本化扩展载荷。
+message MessageFormat {
+  // 标准格式名或 Adapter 声明的完整扩展名。
+  string name = 1;
+  // 标准格式为 1；扩展使用其声明的载荷版本。
+  uint32 version = 2;
+  // 当前目标的声明状态；最终发送仍校验实际消息。
+  SupportStatus status = 3;
+  string description = 4;
+  // 标准格式描述消息工具的 part，扩展描述指定版本的原始 payload。
+  string schema_json = 5;
+  // 标准格式提供完整 send_message 参数，扩展提供原始 payload 对象。
+  string example_json = 6;
+  // SDK 媒体来源名；缺省表示来源支持情况未知。
+  repeated string sources = 7;
+  // 未声明时 absent；max 按 unit 指定的单位计量。
+  TextLimit text_limit = 8;
+  // 按钮标签限制，未声明时 absent，与回调令牌长度无关。
+  TextLimit button_label_limit = 9;
+  // 扩展所属 Adapter；标准格式可省略。
+  string adapter_id = 10;
+}
+
+// MessageCombination 描述格式的编排约束及完整发送例子。
+message MessageCombination {
+  // 可在预检错误中引用的稳定规则名。
+  string name = 1;
+  // 本规则涉及的标准格式名或完整扩展名。
+  repeated string formats = 2;
+  // 编排限制的说明；具体检查由 Adapter 实现。
+  string description = 3;
+  // 可直接提交 send_message 的完整 JSON 对象。
+  string example_json = 4;
+}
+
+// MessageDescription 返回当前实例的出站格式、扩展与组合声明。
+message MessageDescription {
+  // 当前实例的标准格式声明；SDK 为未声明项补 unknown。
+  repeated MessageFormat formats = 1;
+  // 按完整名称与载荷版本区分的扩展声明。
+  repeated MessageFormat extensions = 2;
+  repeated MessageCombination combinations = 3;
+}
+
+// DescribeMessageRequest 按目标查询出站描述。
+message DescribeMessageRequest {
+  // 省略时使用可信父目标；独立调用须显式提供。
+  Target to = 1;
+}
+
+// CheckMessageRequest 提交只读预检。
+message CheckMessageRequest {
+  // 省略时使用可信父目标；独立调用须显式提供。
+  Target to = 1;
+  MessageChain chain = 2;
+}
+
+// CheckMessageResponse 保留预检状态，可以与具体错误同时返回。
+message CheckMessageResponse {
+  SupportStatus status = 1;
 }
