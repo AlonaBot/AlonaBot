@@ -4,7 +4,6 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -406,8 +405,7 @@ func recoveryCheckpoint(phase string) {
 	}
 	binary, plugin := filepath.Join(dir, "core"), filepath.Join(dir, "plugin")
 	for target, source := range map[string]string{binary: "./cmd/alonabot", plugin: pluginSource} {
-		cmd := exec.CommandContext(context.Background(), "go", fixtureBuildArgs("-overlay", overlay, "-o", target, source)...)
-		cmd.Dir = "../.."
+		cmd := fixtureBuildCommand("-overlay", overlay, "-o", target, source)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("build recovery fixture: %v\n%s", err, output)
 		}

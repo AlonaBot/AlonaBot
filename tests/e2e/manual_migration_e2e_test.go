@@ -3,14 +3,12 @@
 package main
 
 import (
-	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -328,7 +326,7 @@ if err := errors.Join(writeErr, file.Close()); err != nil { return nil, err }
 			t.Fatal(err)
 		}
 	}
-	command := exec.CommandContext(context.Background(), "go", fixtureBuildArgs("-overlay", overlay, "-o", binary, input)...)
+	command := fixtureBuildCommand("-overlay", overlay, "-o", binary, input)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build external plugin: %v\n%s", err, output)
 	}

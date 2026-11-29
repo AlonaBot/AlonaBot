@@ -386,8 +386,7 @@ func main() {`, 1)
 	scenarioRecoveryWrite(t, probeFile, scenarioRecoveryProbeSource)
 	coreBinary, pluginBinary, probeBinary := filepath.Join(dir, "fault-core"), filepath.Join(dir, "observed-plugin"), filepath.Join(dir, "probe")
 	for _, build := range [][2]string{{coreBinary, "./cmd/alonabot"}, {pluginBinary, pluginFile}, {probeBinary, probeFile}} {
-		command := exec.Command("go", fixtureBuildArgs("-overlay", path, "-o", build[0], build[1])...)
-		command.Dir = "../.." // 与复用的 buildRecoveryFixture 一样，从仓库根解析 Core 入口。
+		command := fixtureBuildCommand("-overlay", path, "-o", build[0], build[1])
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build fault fixture: %v\n%s", err, output)
 		}
@@ -596,7 +595,7 @@ func scenarioRecoveryBuild(t *testing.T) {
 	adapterFile := filepath.Join(dir, "adapter.go")
 	scenarioRecoveryWrite(t, adapterFile, adapterFixtureSource)
 	adapterBinary := filepath.Join(dir, "adapter")
-	command := exec.Command("go", fixtureBuildArgs("-overlay", filepath.Join(dir, "fault-overlay.json"), "-o", adapterBinary, adapterFile)...)
+	command := fixtureBuildCommand("-overlay", filepath.Join(dir, "fault-overlay.json"), "-o", adapterBinary, adapterFile)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build adapter: %v\n%s", err, output)
 	}

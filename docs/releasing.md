@@ -41,7 +41,7 @@ go run ./scripts/dist --version 0.1.0 --out ./dist
 
 ## 构建容器镜像
 
-发布工作流先对选定 tag 并行运行完整 race、跨组件整合、五平台构建与发行工具检查，通过后将五平台 Core 归档写入 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`，分别检查完整性和首次启动。公开 Release 只上传 `dist/core` 中的五份归档。两个原生架构 runner 从 `dist/bundle` 的对应归档构建 `published` target。源码构建仍可通过根 Dockerfile 的默认 target 调用 dist：
+发布工作流先对选定 tag 并行运行完整 race、Core CLI 端到端测试、五平台构建与发行工具检查，通过后将五平台 Core 归档写入 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`。两种归档均核对静态资产，首次启动验收使用纯 Core 归档。公开 Release 只上传 `dist/core` 中的五份归档。两个原生架构 runner 从 `dist/bundle` 的对应归档构建 `published` target。源码构建仍可通过根 Dockerfile 的默认 target 调用 dist：
 
 ```fish
 set version 0.1.0
@@ -51,15 +51,15 @@ docker buildx build --platform linux/amd64,linux/arm64 \
   -t ghcr.io/alonabot/alonabot:$version .
 ```
 
-本机验收可用 `--load` 构建单平台镜像。发行工作流用 `scripts/release-smoke.py --compose docker-compose.yml --image <候选镜像>` 创建独立项目和数据卷，完成登录、默认组件、凭证持久化及停止验收后清理该项目。
+本机验收可用 `--load` 构建单平台镜像。发行工作流通过 `docker run --rm <候选镜像> --help` 核对 Core CLI，并用 `docker compose -f docker-compose.yml config --quiet` 解析 Compose 配置。Core 的登录与凭证重启持久化由纯 Core 归档首启测试覆盖；组件业务验收在各组件仓库执行。
 
 镜像采用 scratch、UID/GID 10001、独立 `/data` 卷与 init，端口只发布到 loopback。使用需要 shell、Node 或 Python 的 MCP stdio 工具时，自行构建含相应运行时的镜像。
 
 ## 核对候选
 
-[release-check](../scripts/release-check/README.md)默认核对 Core 归档的完整清单、来源、目标平台与 build-info；添加 `--bundle` 后同时核对两组件的归档清单、包内容和 build-info，并在新目录保存逐项结果。按改动影响选择目标和生命周期检查，复用仍适用的历史证据。
+[release-check](../scripts/release-check/README.md)默认核对 Core 归档的完整清单、来源、目标平台与 build-info；添加 `--bundle` 后同时核对两组件的归档清单、包内容和 build-info，并在新目录保存逐项结果。生命周期检查只运行纯 Core 候选，并复用本仓 configdb 示例验证安装、更新与数据保留；`--bundle` 仅执行静态资产检查。按改动影响选择目标，复用仍适用的历史证据。
 
-跨组件测试运行 `uv run --no-project python scripts/integration.py`。平台、崩溃恢复与安装更新分别使用[平台工具](../scripts/platform/README.md)和[场景工具](../scripts/scenarios/README.md)。交叉构建结果与实际运行结果分别记录。Windows 实跑已批准延期，原结果见[v0.1.0 发布说明](../changelog/v0.1.0/zh-CN.md)。
+Core CLI 端到端测试运行 `uv run --no-project python scripts/integration.py`。平台、崩溃恢复与安装更新分别使用[平台工具](../scripts/platform/README.md)和[场景工具](../scripts/scenarios/README.md)。交叉构建结果与实际运行结果分别记录。Windows 实跑已批准延期，原结果见[v0.1.0 发布说明](../changelog/v0.1.0/zh-CN.md)。
 
 修改 `install.sh` 后执行 `sh -n deploy/install.sh`。真实 systemd/launchd 安装、升级、校验失败和卸载在授权、可恢复的环境验收。
 
@@ -71,9 +71,9 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 1. 将待发布组件的 SDK 固定到已审查的 Core 提交；验证并合并组件 PR。
 2. 在待发布组件的仓库创建 `v<版本>` tag，触发各自 Release 工作流。工作流从固定源码构建五平台包并只上传归档，正文读取 `changelog/<版本>/en-US.md` 与 `zh-CN.md`，去掉各自的版本标题后按语言分区。
-3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并以最新正式 Agent 和 WebUI 构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证并验收两种首次启动，再创建只包含 Core 归档的 Release 草稿。正文读取 `dist/core/release-notes.md`。
-4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像并用发行 Compose 验收登录、默认组件、卷内凭证持久化和退出；通过后推送平台镜像并合并版本 tag 与 `latest`。
-5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构并验收公开 Compose 后公开 Release；随后更新 README、回写本机维护记录，并将插件模板切到正式 SDK tag。
+3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并以最新正式 Agent 和 WebUI 构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证，并验收纯 Core 归档首次启动，再创建只包含 Core 归档的 Release 草稿。正文读取 `dist/core/release-notes.md`。
+4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像，运行 Core CLI `--help` 并解析发行 Compose 配置；通过后推送平台镜像并合并版本 tag 与 `latest`。
+5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构，运行宿主架构的 Core CLI 并解析公开 Compose 配置后公开 Release；随后更新 README、回写本机维护记录，并将插件模板切到正式 SDK tag。
 
 发布失败时保留草稿、完整错误、产物与当前线上版本，修复受影响步骤后继续。archives 已成功创建草稿、后续 image 或 publish 失败时，在原 run 使用 **Re-run failed jobs**，复用已有草稿与归档。`workflow_dispatch` 的 `tag` 指向已存在 tag，适用于该 tag 尚未创建 Release 的情况；常规发行保留已公开资产与 tag。2026-11-21 经维护者批准，v0.1.0 原地将五个整合归档替换为纯 Core 归档：复用原 Core 二进制，保留原 tag 和整合镜像，重新生成归档摘要与发行正文。旧归档摘要随之失效，用户需重新下载并按 Release API 摘要校验。该次重包手动消费原已验证产物；旧 tag 的工作流源码保留原状，新流程随之后的源码 tag 使用。
 

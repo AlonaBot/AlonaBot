@@ -1,11 +1,11 @@
-# 整合测试
+# Core 端到端测试
 
-`agent/` 保留官方 Agent 与真实 Core 的协作断言；`e2e/` 保留 CLI、恢复和跨组件端到端测试。两组测试共用独立的 `go.mod`，组件源码取自该 module 选定的版本，Core 使用当前 checkout。Core module 的产品依赖保持独立。
+`e2e/` 通过真实 CLI、Session、SQLite 和文件系统验证 Core 生命周期、管理、开发与恢复流程。独立 `go.mod` 保持端到端测试单独执行，Core 使用当前 checkout；协议协作进程从根 module 构建，复用 Core/SDK 已锁定的依赖。
 
 执行命令统一见[开发指南](../docs/development.zh-CN.md#官方组件开发)。
 
-`app/agent_service_test.go.tmpl` 验证 Core 私有装配方法和真实 Agent。运行入口使用临时 modfile 和 Go overlay 把它放回 `internal/app` 测试包；业务断言保留，官方 Agent 资源按锁定工程现场扫描。临时依赖文件由该次运行创建并清理，源码树无需生成测试文件。
+Core 装配测试位于 `internal/app/`，直接运行普通 Go 测试。Agent 角色路由测试使用最小协议协作方，验证别名定位、调用身份和私有选项。测试与验证入口遵循[架构依赖方向](../ARCHITECTURE.md#依赖方向)；上层应用的业务测试在各自仓库维护。
 
-发行首次运行检查通过 `ALONABOT_RELEASE_DIR` 消费纯 Core 归档，通过 `ALONABOT_BUNDLE_DIR` 消费内部整合归档。发布工作流同时设置两者，验证空组件清单或 WebUI/Agent 默认状态、登录、重启持久化与正常退出；普通测试不重建发行包。
+发行首次运行检查通过 `ALONABOT_RELEASE_DIR` 消费纯 Core 归档，验证空组件清单、登录、凭证重启持久化与正常退出；普通测试不重建发行包。
 
 平台与恢复工具复用 `e2e/` 中的场景，入口见 [scripts/platform](../scripts/platform/README.md) 与 [scripts/scenarios](../scripts/scenarios/README.md)。本目录测试使用独立临时数据和本地模拟服务。
