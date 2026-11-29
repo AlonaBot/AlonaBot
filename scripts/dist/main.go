@@ -69,7 +69,7 @@ func run(ctx context.Context, args []string) (err error) {
 	flags.StringVar(&opt.version, "version", "", "Core release version (required)")
 	flags.StringVar(&opt.out, "out", "", "output directory (required)")
 	flags.StringVar(&opt.platforms, "platforms", defaultPlatforms, "comma-separated OS/arch targets")
-	flags.BoolVar(&opt.bundle, "bundle", false, "include WebUI and Agent packages for the integrated image")
+	flags.BoolVar(&opt.bundle, "bundle", false, "include the preinstalled component packages for the integrated image")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
