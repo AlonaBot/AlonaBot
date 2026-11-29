@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -118,10 +119,10 @@ func (c *coreProcess) snapshot() error {
 		if err := json.Unmarshal(line, &event); err != nil {
 			return fmt.Errorf("decode Core log %s: %w", c.run.Log, err)
 		}
-		switch event.Message {
-		case "HTTP listener started":
+		switch {
+		case strings.HasPrefix(event.Message, "HTTP listener started"):
 			c.run.Address = event.Listen
-		case "plugin activated":
+		case strings.HasPrefix(event.Message, "plugin activated"):
 			activations = append(activations, activation{ID: event.PluginID, Generation: event.Generation, PID: event.PID})
 		}
 	}

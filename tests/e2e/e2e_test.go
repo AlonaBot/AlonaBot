@@ -33,6 +33,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
+const exitFailure = 1
+
 // binDir 存放 TestMain 构建的 Core 与真实插件二进制。
 var binDir string
 

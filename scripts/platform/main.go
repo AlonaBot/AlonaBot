@@ -3,7 +3,7 @@
 // 验收通过管理 CLI 与 HTTP 驱动真实进程，进程工作目录和数据目录由本命令独立创建。
 //
 // 包的组成：[run] 创建证据文件与独立工作区，[report.business] 驱动管理认证和业务，
-// [botServer] 拥有本地 Bot API 服务与请求等待。[coreProcess] 拥有 Core 进程和日志，
+// [coreProcess] 拥有 Core 进程和日志，
 // [report.lifecycle] 检查启停、异常恢复及合作型进程树，平台观测由 inspect 文件实现。
 // [report.runScenarios] 驱动平台恢复场景，[scenarioEvidence] 保留产物来源与原始断言证据。
 // [cgoEvidence] 保存独立 CGO 构建与真实插件运行的支持证据。
@@ -99,7 +99,6 @@ type report struct {
 	Steps       []stepResult      `json:"steps"`
 	Runs        []*coreRun        `json:"runs"`
 	Components  []candidate       `json:"components"`
-	BotCalls    []botCall         `json:"bot_calls"`
 	Recovery    *scenarioEvidence `json:"recovery,omitempty"`
 	CGO         *cgoEvidence      `json:"cgo,omitempty"`
 	currentRun  *coreRun          // 仅业务生命周期阶段给步骤标记 Core PID；场景使用各自的进程证据。

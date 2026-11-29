@@ -96,15 +96,19 @@ Component source and Go/npm locks live in their own repositories:
 | Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) |
 | OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) |
 
-Run `alonabot check .`, `alonabot run .` or `alonabot pack .` in a component project. Core/SDK retain an independent module. Cross-component tests use separate `tests/go.mod`, keeping model SDK/Adapter implementation dependencies there.
+Run `alonabot check .`, `alonabot run .` or `alonabot pack .` in a component project. Core and SDK share the root module; `tests/go.mod` runs Core CLI end-to-end tests separately. Every test and verification entry point follows the [architecture dependency direction](../ARCHITECTURE.md#依赖方向). Application business tests run in their owning repositories.
+
+`tests/go.mod` declares the Core dependency as the placeholder version `v0.0.0` and uses the current checkout through `replace => ..`; no remote version query runs and `go.mod` is not rewritten.
 
 ```fish
 uv run --no-project python scripts/integration.py
-# 按改动选择测试，例如 Agent 服务：
-uv run --no-project python scripts/integration.py --run '^TestAgentServices$' --race
+# Select a CLI test:
+uv run --no-project python scripts/integration.py --run '^TestDevelopmentConsole$' --race
+# Core routing and options sources for the Agent role:
+go test -race ./internal/app -run '^TestAgentServiceRouting$'
 ```
 
-The integration entry point first runs `tests/agent`/`tests/e2e`. Agent service tests needing private Core assembly run via temporary modfiles/overlays using the Agent version resolved by `tests/go.mod`, without writing dependencies/tests back into Core's module. Test dependencies may pin real development commits; bundled releases resolve the latest published components separately. CLI end-to-end tests live in `tests/e2e`; `cmd/alonabot` contains production commands only.
+The integration entry point runs `tests/e2e` with peers built from repository examples and test sources. Run Core assembly integration tests directly with `go test ./internal/app`. Agent-role tests use minimal protocol peers to verify alias resolution, caller identity and private options sources. Bundled releases collect published component assets separately; `cmd/alonabot` contains production commands only.
 
 ## Code generation
 
@@ -129,7 +133,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR Go CI runs formatting, generation, `go vet ./...`, affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, cross-component integration tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
+PR Go CI runs formatting, generation, `go vet ./...`, `golangci-lint run` (only issues new relative to `origin/main`), affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, Core CLI end-to-end tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
 
 ```fish
 go build ./...
@@ -138,9 +142,9 @@ go test -race ./...
 uv run --no-project python scripts/integration.py --race
 ```
 
-The WebUI owns shared page resources and their injection; extension HTML references only its business assets. See the [WebUI development guide](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.md) for script and style changes. For page declarations or resource references, run `go test -race ./internal/app -run TestWebUIComponents` and `go test ./examples/plugins/showcase`, then check key interactions, language and theme in the WebUI iframe. For documentation, check links, anchors, code blocks and actual commands.
+The WebUI owns shared page resources and their injection; extension HTML references only its business assets. See the [WebUI development guide](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.md) for script and style changes. For page declarations or resource references, run `go test -race ./internal/app -run TestWebUIComponents` and `go test ./examples/plugins/showcase` to verify showcase/Core HTTP resource delivery in this repository. The WebUI repository owns iframe interaction, language and theme checks. For documentation, check links, anchors, code blocks and actual commands.
 
-Cross-platform changes need actual runtime checks as well as cross-builds. Five targets: linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64. Record builds separately from real runs; current results are in [release notes](../changelog/v0.1.0/en.md#added). Use authorized test credentials for real Telegram/paid Provider checks; identify simulators in results.
+Cross-platform changes need actual runtime checks as well as cross-builds. Five targets: linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64. Record builds separately from real runs; current results are in [release notes](../changelog/v0.1.0/en.md#added). Component repositories own real Telegram and paid Provider business checks, using authorized test credentials.
 
 ## GitHub Actions
 

@@ -96,15 +96,19 @@ GORM 直接使用上游 `gorm.io/gorm v1.31.2`，版本由各 module 的 `go.mod
 | Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) |
 | OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) |
 
-在组件工程执行 `alonabot check .`、`alonabot run .` 或 `alonabot pack .`。本仓库的 Core 与 SDK 保持独立 module；跨组件测试位于独立的 `tests/go.mod`，模型 SDK 与 Adapter 实现依赖留在该测试 module 中。
+在组件工程执行 `alonabot check .`、`alonabot run .` 或 `alonabot pack .`。本仓 Core 与 SDK 共用根 module；`tests/go.mod` 独立运行 Core CLI 端到端测试。全部测试与验证入口遵循[架构依赖方向](../ARCHITECTURE.md#依赖方向)，上层应用的业务测试在其所属仓库运行。
+
+`tests/go.mod` 的 Core 依赖声明为占位版本 `v0.0.0`，通过 `replace => ..` 使用当前 checkout，不查询远端版本，也不改写 `go.mod`。
 
 ```fish
 uv run --no-project python scripts/integration.py
-# 按改动选择测试，例如 Agent 服务：
-uv run --no-project python scripts/integration.py --run '^TestAgentServices$' --race
+# 按改动选择 CLI 测试：
+uv run --no-project python scripts/integration.py --run '^TestDevelopmentConsole$' --race
+# Core 的 Agent 角色路由与选项来源：
+go test -race ./internal/app -run '^TestAgentServiceRouting$'
 ```
 
-整合入口先运行 `tests/agent` 与 `tests/e2e`；需要 Core 私有装配入口的 Agent 服务测试通过临时 modfile 和 overlay 运行，复用 `tests/go.mod` 实际解析出的 Agent 版本，依赖和测试文件均不写回 Core module。测试依赖可以固定真实开发提交；整合发行单独选用最新正式组件。CLI 的端到端测试在 `tests/e2e`，`cmd/alonabot` 只保留正式命令。
+整合入口运行 `tests/e2e`，协作方来自本仓示例和测试源码。Core 装配集成测试直接通过 `go test ./internal/app` 运行，Agent 角色测试使用最小协议协作方验证别名定位、调用身份和私有选项。整合发行单独选用正式组件资产；`cmd/alonabot` 只保留正式命令。
 
 ## 代码生成
 
@@ -129,7 +133,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR 的 Go CI 包括格式、生成一致性、`go vet ./...`、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、跨组件整合测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
+PR 的 Go CI 包括格式、生成一致性、`go vet ./...`、`golangci-lint run`（只报告相对 `origin/main` 新增的问题）、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、Core CLI 端到端测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
 
 ```fish
 go build ./...
@@ -138,9 +142,9 @@ go test -race ./...
 uv run --no-project python scripts/integration.py --race
 ```
 
-公共页面套件和资源装配由 WebUI 维护，扩展 HTML 只引用自己的业务资源，脚本与样式的修改和验证见 [WebUI 开发指南](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.zh-CN.md)。改变页面声明或资源引用时，运行 `go test -race ./internal/app -run TestWebUIComponents` 与 `go test ./examples/plugins/showcase`，并在 WebUI 的 iframe 中检查关键交互、语言与主题。文档修改检查链接、锚点、代码块和实际命令。
+公共页面套件和资源装配由 WebUI 维护，扩展 HTML 只引用自己的业务资源，脚本与样式的修改和验证见 [WebUI 开发指南](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.zh-CN.md)。改变页面声明或资源引用时，运行 `go test -race ./internal/app -run TestWebUIComponents` 与 `go test ./examples/plugins/showcase`，在本仓验证 showcase/Core HTTP 资源交付。WebUI iframe 中的关键交互、语言与主题检查由 WebUI 仓库负责。文档修改检查链接、锚点、代码块和实际命令。
 
-跨平台修改同时核对真实运行与交叉构建。五个发行目标为 linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64；构建结果与平台实跑结果分别记录，现有结果见[发布说明](../changelog/v0.1.0/zh-CN.md#added)。真实 Telegram 或付费 Provider 验证使用授权的测试凭据，模拟服务在验证结果中明确注明。
+跨平台修改同时核对真实运行与交叉构建。五个发行目标为 linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64；构建结果与平台实跑结果分别记录，现有结果见[发布说明](../changelog/v0.1.0/zh-CN.md#added)。真实 Telegram 或付费 Provider 的业务验证由各组件仓库负责，并使用授权的测试凭据。
 
 ## GitHub Actions
 

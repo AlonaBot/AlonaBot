@@ -19,11 +19,9 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
-	"time"
 )
 
 const (
-	telegramPackageID   = "alonabot-adapter-telegram"
 	showcasePackageID   = "showcase"
 	echoPackageID       = "echo"
 	treePackageID       = "platform-tree"
@@ -53,7 +51,7 @@ type adminSession struct {
 func (r *report) business(ctx context.Context, opt options) (err error) {
 	defer func() { r.currentRun = nil }()
 	// 1. 归档由调用者构建；先读取其中的真实 build-info，再经正式 CLI 安装。
-	ids := []string{telegramPackageID, echoPackageID, showcasePackageID, treePackageID}
+	ids := []string{echoPackageID, showcasePackageID, treePackageID}
 	archives := make(map[string]string)
 	if err := r.step("example_packages", func(_ *stepResult) error {
 		for _, id := range ids {
@@ -78,20 +76,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	}); err != nil {
 		return err
 	}
-	bot := newBotServer()
-	defer func() {
-		err = errors.Join(err, bot.close())
-		r.BotCalls = bot.snapshot()
-		for _, call := range r.BotCalls {
-			if call.Error != "" {
-				err = errors.Join(err, fmt.Errorf("Bot API %s: %s", call.Method, call.Error))
-			}
-		}
-	}()
-	config := map[string]any{"base_url": verificationBaseURL, "adapters": map[string]any{"telegram": map[string]any{
-		"package": telegramPackageID, "default_instance": testBotName,
-		"instances": map[string]any{testBotName: map[string]any{"token": testBotToken, "api_base_url": bot.server.URL, "proxy_mode": "none"}},
-	}}}
+	config := map[string]any{"base_url": verificationBaseURL}
 	raw, err := json.Marshal(config)
 	if err != nil {
 		return err
@@ -214,45 +199,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 			return fmt.Errorf("component %s is not activated: %s", id, raw)
 		}
 	}
-	// 4. 真实 Adapter 的 long poll 入站与 sendMessage 出站覆盖一次 echo 往返。
-	if err := r.step("echo_roundtrip", func(step *stepResult) error {
-		update, err := json.Marshal(map[string]any{"update_id": testMessageID, "message": map[string]any{
-			"message_id": testMessageID, "date": time.Now().Unix(), "text": "/echo " + echoText,
-			"from": map[string]any{"id": testUserID, "first_name": "Platform", "is_bot": false},
-			"chat": map[string]any{"id": testUserID, "type": "private"},
-		}})
-		if err != nil {
-			return err
-		}
-		step.Output = string(update)
-		ctx, cancel := context.WithTimeout(ctx, observationDeadline)
-		defer cancel()
-		select {
-		case bot.updates <- update:
-		case <-core.done:
-			return errors.Join(errors.New("Core exited before echo input"), core.err)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		select {
-		case reply := <-bot.replies:
-			raw, err := json.Marshal(reply)
-			if err != nil {
-				return err
-			}
-			step.Output += "\n" + string(raw)
-			if reply["text"] != echoText || fmt.Sprint(reply["chat_id"]) != fmt.Sprint(testUserID) {
-				return fmt.Errorf("unexpected echo reply: %s", raw)
-			}
-			return nil
-		case <-core.done:
-			return errors.Join(errors.New("Core exited before echo reply"), core.err)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}); err != nil {
-		return err
-	}
+	// 4. 示例的 HTTP 路由、页面与桥脚本均通过真实 Core 代理访问。
 	if raw, err := session.request(ctx, "showcase_status", http.MethodGet, "/plugins/showcase/status", nil, http.StatusOK, false); err != nil {
 		return err
 	} else if string(raw) != "ok" {

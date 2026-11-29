@@ -89,7 +89,7 @@ jobs:
 
           while IFS= read -r -d '' path; do
             case "$path" in
-              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|scripts/release-smoke.py|internal/core/trust/official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
+              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|internal/core/trust/official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
             esac
             case "$path" in
               tests/*) has_tests=true ;;
@@ -97,7 +97,7 @@ jobs:
             esac
             case "$path" in
               tests/*) ;;
-              go.mod|go.sum|*.go|*.proto|contracts/*) has_go=true ;;
+              go.mod|go.sum|.golangci.yml|*.go|*.proto|contracts/*) has_go=true ;;
             esac
           done < "$RUNNER_TEMP/changed-paths"
 
@@ -213,6 +213,11 @@ jobs:
       - name: Run static analysis
         if: needs.repository.outputs.has_go == 'true'
         run: go vet ./...
+      - name: Run golangci-lint
+        if: needs.repository.outputs.has_go == 'true'
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
       - name: Run affected root package tests
         if: needs.repository.outputs.has_go == 'true' && steps.affected.outputs.root_tests == 'true'
         shell: bash
@@ -312,7 +317,7 @@ jobs:
           node-version: '26.5.1'
       - name: Install integration tools
         run: pipx install uv==0.11.11
-      - name: Run cross-component integration tests
+      - name: Run Core CLI end-to-end tests
         env:
           CGO_ENABLED: '1'
         run: GOMAXPROCS=2 uv run --no-project python scripts/integration.py --race
@@ -366,15 +371,8 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/go.sum
-      - name: Install release tools
-        run: pipx install uv==0.11.11
       - name: Test release packages
         run: go test ./internal/pluginkit ./scripts/dist ./scripts/release-check
-      - name: Validate release smoke script
-        run: uv run --no-project python -c "import ast, pathlib; ast.parse(pathlib.Path('scripts/release-smoke.py').read_text())"
-      - name: Test Agent package
-        working-directory: tests
-        run: go test ./agent
       - name: Compile release end-to-end tests
         working-directory: tests
         run: go test -c -o /tmp/release-e2e.test ./e2e

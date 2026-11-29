@@ -22,6 +22,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
+type sleepPlugin struct {
+	ID      string          `json:"id"`
+	Policy  json.RawMessage `json:"policy"`
+	Runtime json.RawMessage `json:"runtime"`
+}
+
 // TestSleepPolicyManagement 通过真实 CLI、认证 API、插件进程与 SQLite 验证策略即时生效及原代次恢复。
 func TestSleepPolicyManagement(t *testing.T) {
 	const id = "sleepprobe"

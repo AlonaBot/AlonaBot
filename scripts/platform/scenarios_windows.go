@@ -68,7 +68,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 			return err
 		}
 		executable := filepath.Join(evidence, "scenario-test.exe")
-		command = exec.Command("go", "test", "-overlay", overlay, "-c", "-o", executable, "./e2e")
+		command = exec.Command("go", "test", "-mod=mod", "-overlay", overlay, "-c", "-o", executable, "./e2e")
 		command.Dir = filepath.Join(fixtures.SourceRoot, "tests")
 		if err := r.nativeCommand(ctx, "scenario_"+name+"_compile", command); err != nil {
 			return err

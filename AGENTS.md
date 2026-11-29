@@ -2,6 +2,26 @@
 
 本仓库维护 Core、SDK、协议、示例和整合发行。官方组件在各自仓库维护，入口见 [README](README.zh-CN.md#官方组件)；安装与使用文档在[文档站](https://github.com/AlonaBot/alonabot.github.io)。
 
+## 项目背景
+
+Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经 `internal/wire` 的 Protobuf 帧协议（TCP 或 stdio）与 Core 建立 Session 通信。官方组件在各自仓库，只依赖本仓的 `sdk/` 与 `contracts/`。跨模块 import 只允许[架构地图](ARCHITECTURE.md#依赖方向)列出的边。
+
+## 硬规则
+
+以下摘自[编码规范](docs/coding-standards.zh-CN.md)，写代码时直接遵守，细节以原文为准；修改规范时同步本节。工具已检查的规则（gofmt、golangci-lint）不在此列。
+
+1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应）；包内与包间调用不重复判空，不为不可能的情况写兜底分支。
+2. 限额、超时、重试、截断、降级要有契约或可复现故障依据；新依赖先说明必要性并取得维护者批准。
+3. 错误用 `%w` 保留原因，只在有处理权的一层记录；部分成功与错误一起返回，不伪造空成功。
+4. 日志、错误字符串、CLI 输出用英文，错误小写开头、不加句号；面向用户的文字走 i18n；代码注释用简体中文。
+5. 日志正文写成能独立读懂的句子（组件、动作、结果、原因）；用 `slog` 包函数记录，不为日志新增构造参数、结构字段或 context 值。
+6. 命名不用 `Kind`、`Info`、`Data`、`Item`、`Manager`、`Helper`、`Util`、`Common` 等泛词，字段与导出符号不缩写（`Cfg`、`Mgr`、`Msg`、`Req`）；包名不用 `util`、`common`、`types`。
+7. 有含义的数值和字符串写成命名常量，同一个值只定义一次。
+8. 导出符号写文档注释，以标识符开头写它做什么、保证什么，不写「X 是……」「用于……」；多阶段函数用 `// 1. ...` step 注释；注释只写现状，不写计划或进度。
+9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/coding-standards.zh-CN.md#版本与兼容性)维护。
+10. 只提交覆盖主路径的集成测试，单元与回归测试写在 `*_local_test.go`，不提交。
+11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件；DDL 放在包内 `*.sql` 用 `//go:embed` 读入。
+
 ## 先读什么
 
 维护技能位于 `.agents/skills/`，客户端未自动发现时直接读取下表链接；只加载本次任务需要的入口。
@@ -9,7 +29,7 @@
 | 任务 | 先读 | 完成前检查 |
 | --- | --- | --- |
 | 第一次了解项目或整体设计 | [设计导读](docs/design.zh-CN.md)、[架构地图](ARCHITECTURE.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
-| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](ARCHITECTURE.md)、[编码规范](docs/coding-standards.zh-CN.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整 |
+| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](ARCHITECTURE.md)、[编码规范](docs/coding-standards.zh-CN.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md) | 包文档、文档注释、字段与 step 注释符合现状 |
 | 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/development.zh-CN.md#验证改动) | 只提交集成测试与协议编号检查；本地测试写在 `*_local_test.go` |
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
