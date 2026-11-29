@@ -40,6 +40,11 @@ func unsupported() error {
 // Reload 校验安装与运行状态，再交给候选编排器；显式维护许可允许已停用的 external 组件。
 func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved bool) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -97,6 +102,11 @@ type UpdateResult struct {
 // Update 验证来源、pin 与降版影响，再移交暂存候选。
 func (s *Service) Update(ctx context.Context, id string, req InstallRequest, manualMigrationApproved bool) (result UpdateResult, err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return result, err
+	}
+	defer doneWork()
 	// 源码构建在目录锁外完成；未给出来源时构建已绑定的 GitHub 来源，候选来源随后照常核对。
 	if req.Build {
 		if req.Source == "" {
@@ -197,6 +207,11 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 // Rollback 按目标保留代次检查依赖与丢弃写入的确认，再交给候选编排器。
 func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, manualMigrationApproved bool) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	s.catalog.Lock()
 	defer s.catalog.Unlock()
 	unlock := s.lock(id)

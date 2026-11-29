@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +44,11 @@ var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // Install 先完成下载与预检，再确认信任及同类替换，最后登记不可变安装包。
 func (s *Service) Install(ctx context.Context, req InstallRequest) (result Package, err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return result, err
+	}
+	defer doneWork()
 	// 源码构建耗时较长，在目录锁外完成；安装仍走同一套预检、信任与替换检查。
 	if req.Build {
 		if req.built, err = s.buildSource(ctx, req, req.buildLog()); err != nil {
@@ -282,20 +286,9 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 
 func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, asset release.Download) (_ string, err error) {
 	// 1. 摘要由已选 API 基址提供；镜像只能提供与该摘要一致的归档。
-	var expected []byte
-	if asset.Digest == "" {
-		if prefix != "" {
-			return "", denied("GitHub asset has no digest; clear the download prefix and try again")
-		}
-	} else {
-		algorithm, digest, _ := strings.Cut(asset.Digest, ":")
-		if algorithm != "sha256" {
-			return "", denied("unsupported GitHub asset digest algorithm")
-		}
-		expected, err = hex.DecodeString(digest)
-		if err != nil || len(expected) != sha256.Size {
-			return "", denied("invalid GitHub asset digest")
-		}
+	expected, err := parseAssetSHA256(asset.Digest, prefix != "")
+	if err != nil {
+		return "", err
 	}
 	// 2. 在同一请求期限内下载、验证并关闭归档，失败时清理暂存文件。
 	file, err := os.CreateTemp(staging, "download-*.tar.gz")
@@ -312,7 +305,7 @@ func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, a
 	if expected != nil {
 		dest = io.MultiWriter(file, digest)
 	}
-	n, err := s.copyGitHubArchive(ctx, prefix, asset.URL, dest)
+	n, err := s.copyGitHubArchive(ctx, prefix, asset.URL, dest, s.opt.Limits.MaxArchiveBytes)
 	if err := errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}

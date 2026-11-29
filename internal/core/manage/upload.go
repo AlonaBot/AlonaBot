@@ -21,6 +21,11 @@ func multipartUpload(r *http.Request) bool {
 }
 
 func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err error) {
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return nil, err
+	}
+	defer doneWork()
 	// 1. 本请求独占上传目录，清理在服务调用结束后、写响应前完成。
 	staging := filepath.Join(filepath.Dir(s.opt.Packages), "staging")
 	if err := os.MkdirAll(staging, 0o700); err != nil {
