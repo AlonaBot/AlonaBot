@@ -145,7 +145,7 @@ declaration.Call(ctx, in, onDelta) (Out, error)
 
 Service declarations on the provider may use `/service_name` to bind the authenticated plugin identity. Builder.Reentrant() explicitly allows callback reentry; Builder.Priority(int32) controls order. Access and Permission retain their meanings. Ordinary services retain cycle rejection. Reentrant calls still check the direct caller, permission, depth, deadline and valid Session. The `@agent` allowlist alias resolves to the currently installed Agent identity.
 
-Service calls inherit the parent event's `actor`, `default_target` and `chat_type` through `InvocationContext` (`chat_type = 8`). Use `c.User()`, `c.Session()` and `c.ChatType()` in a Service handler; `c.Event()` is nil. Without a real inbound event, `c.ChatType()` returns `message.ChatUnspecified`.
+Service calls inherit the parent event's `actor`, `default_target` and `chat_type` through `InvocationContext` (`chat_type = 8`). Use `c.User()`, `c.Session()` and `c.ChatType()` in a Service handler. Without a real inbound event, `c.ChatType()` returns `message.ChatUnspecified`.
 
 Filter has InputSchemaID string, InputSchemaVersion uint32, OutputSchemaID string and OutputSchemaVersion uint32; empty IDs and zero versions independently mean unrestricted. Discovery returns only effective services accessible to the current caller, including valid snapshots that can be woken on demand. Descriptor contains Target, PluginID, RouteID, Priority, Encoding, InputSchemaID/Version, OutputSchemaID/Version, DeltaSchemaID/Version and Reentrant. Empty delta Schema means an ordinary service. Agent recognizes hook stages through their shared input/output Schema identities.
 

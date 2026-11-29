@@ -202,7 +202,6 @@ def run(args):
     )
     source = TEST.read_text()
     harness = HARNESS.read_text()
-    setup = ""
     packages = []
     selected = "^TestT09ManagementFlow$"
     if args.scenario in ("build-recovery", "recovery", "survivor"):
@@ -211,12 +210,6 @@ def run(args):
     if building:
         if args.scenario == "build":
             source = fixture_source(source)
-        harness = replace_once(harness, 'import (', 'import (\n "crypto/ed25519"\n "crypto/rand"')
-        setup = '''
-        _, private, err := ed25519.GenerateKey(rand.Reader)
-        if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
-        packageKey = private
-'''
     elif args.scenario == "management":
         source = management_source(source)
         packages = [str(path.resolve(strict=True)) for path in args.packages]
@@ -235,7 +228,7 @@ def run(args):
         "func TestMain(m *testing.M) {",
         'func TestMain(m *testing.M) {\n'
         ' if directory := os.Getenv("ALONABOT_SCENARIO_BIN"); directory != "" {\n'
-        '  binDir = directory\n' + setup + '  os.Exit(m.Run())\n }',
+        '  binDir = directory\n  os.Exit(m.Run())\n }',
     )
     replacements = {}
     sources = [(TEST, source), (HARNESS, harness)]

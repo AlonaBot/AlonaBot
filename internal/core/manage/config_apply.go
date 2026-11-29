@@ -78,6 +78,11 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 
 // applyConfigLocked 的调用方持管理包锁，RPC 等待独立于 Core 元数据运行循环。
 func (s *Service) applyConfigLocked(ctx context.Context, id string, request configApplyRequest) (state.ConfigOperation, error) {
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return state.ConfigOperation{}, err
+	}
+	defer doneWork()
 	// 1. 先核对原操作与基线，逐组件串行保证重复提交复用同一结果。
 	if operation, err := s.opt.Store.ConfigOperation(ctx, id, request.OperationID); err == nil {
 		if operation.BaseGeneration != request.BaseGeneration || operation.BaseRevision != request.BaseRevision {
@@ -326,6 +331,11 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 	if operation.State == "applied" || operation.State == "failed" {
 		return operation, nil
 	}
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return operation, err
+	}
+	defer doneWork()
 	if operation.State == "restarting" || operation.State == "unknown" && operation.Mode == "restart" {
 		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {

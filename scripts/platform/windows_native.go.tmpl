@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,12 +18,6 @@ import (
 
 // TestMain 使用指定产物；只有构建阶段保留源码 cwd，实际运行切到独立目录。
 func TestMain(m *testing.M) {
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	packageKey = key
 	if directory := os.Getenv("ALONABOT_PLATFORM_CWD"); directory != "" {
 		if err := os.Chdir(directory); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -165,8 +157,9 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 		t.Fatal(err)
 	}
 	binary, plugin := filepath.Join(dir, "core.exe"), filepath.Join(dir, "plugin.exe")
-	for target, source := range map[string]string{binary: ".", plugin: pluginSource} {
+	for target, source := range map[string]string{binary: "./cmd/alonabot", plugin: pluginSource} {
 		command := exec.CommandContext(context.Background(), "go", fixtureBuildArgs("-overlay", overlay, "-o", target, source)...)
+		command.Dir = "../.."
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build native recovery fixture: %v\n%s", err, output)
 		}

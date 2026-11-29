@@ -23,12 +23,13 @@ const replyDatabase = "reply.sqlite"
 var replySchema string
 
 type storedReply struct {
-	Session   string `gorm:"column:session;primaryKey"`
-	TargetKey string `gorm:"column:target_key;primaryKey"`
+	Session   string `gorm:"column:session;primaryKey"`    // JSON 编码的 Caller，绑定原插件代次与 Session。
+	TargetKey string `gorm:"column:target_key;primaryKey"` // JSON 编码的完整目标和消息键，保留话题是否省略。
 	Prefix    string `gorm:"column:prefix"`
 	Mention   []byte `gorm:"column:mention"`
 }
 
+// TableName 返回 Session 回复修饰关联的运行期表名。
 func (storedReply) TableName() string { return "reply_decoration" }
 
 // OpenReplyStore 在持有 Core 实例锁时创建本次运行的关联库，清理上次 Session 遗留的数据。

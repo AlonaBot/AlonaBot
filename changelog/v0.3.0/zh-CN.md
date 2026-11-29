@@ -8,7 +8,7 @@
 - Adapter 作者可以用 `page_purpose = instance_config` 声明账号配置页面。WebUI 会在添加或编辑账号时打开页面；页面可以读取配置上下文、显示二维码，并把用户的修改交回 WebUI ([#317](https://github.com/AlonaBot/AlonaBot/pull/317))。
 - 开发者可以用 `alonabot adapter instance list/actions/call` 或 `sdk/debug` 查看并调用运行中 Adapter 实例的动作。联调时，`plugintest` 支持多个 Adapter 和实例、自定义平台返回值，以及异步提交和等待事件 ([#310](https://github.com/AlonaBot/AlonaBot/pull/310))。
 - `alonabot --version` 会显示版本、构建日期和发行页地址 ([#309](https://github.com/AlonaBot/AlonaBot/pull/309))。
-- 组件作者可以用 `OnSleep` 处理休眠，用 `agent.Run` 启动多轮 Agent 任务，并通过 AI 钩子和 Goal 接口参与任务执行。服务协议支持流式响应 ([#308](https://github.com/AlonaBot/AlonaBot/pull/308))。
+- 组件作者可以用 `OnSleep` 处理休眠；SDK 提供 `agent.Run`、AI 钩子和 Goal 的调用与注册入口，协议定义流式响应。相关 Agent 服务及 Core 的服务发现、重入、角色授权和流式传输仍待实现 ([#308](https://github.com/AlonaBot/AlonaBot/pull/308))。
 
 ### Changed
 

@@ -35,7 +35,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 协议定义在 [`contracts/proto/alonabot/v1`](../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/wire`](../internal/wire) 实现。
 
-**分帧**：每帧是 4 字节无符号大端长度加一个 Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto)，整帧上限 4 MiB。Envelope 带帧种类、Session ID、调用方向与 call ID、期限、trace ID、目标、payload 及其契约 ID，以及错误信息。零长度、超限或无法解码的帧会直接让 Session 失败。
+**分帧**：每帧是 4 字节无符号大端长度加一个 Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto)，Envelope 载荷上限 4 MiB，四字节长度前缀另计。Envelope 带帧种类、Session ID、调用方向与 call ID、期限、trace ID、目标、payload 及其契约 ID，以及错误信息。零长度、超限或无法解码的帧会直接让 Session 失败。
 
 **握手**：组件启动后按固定顺序进入可用状态：
 
@@ -56,7 +56,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 **一条消息的处理顺序**（[`internal/core/router`](../internal/core/router)）：
 
-1. Adapter 提交事件，Core 核对实例归属、持久化接收游标、重建可信字段。
+1. Adapter 提交事件，Core 核对实例归属和入站消息链结构，再持久化接收游标、重建可信字段。
 2. Router 按条数、字节和全局预算接纳；预算不足返回 queue full，由 Adapter 记一次丢弃。
 3. 按配置文件检查会话访问，计算 user/admin 权限。
 4. PreEvent Hook 可以改写业务载荷或终止分发；正在等待下一句话的多轮对话先取走匹配的消息。

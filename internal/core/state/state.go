@@ -480,6 +480,7 @@ func (s *Store) Enabled(ctx context.Context, pluginID string) (bool, error) {
 // stateLogger 将数据库执行故障交给 Core 日志，避免输出可能包含秘密的 SQL。
 type stateLogger struct{ logger.Interface }
 
+// Trace 记录数据库执行故障，保留取消类别并省略可能包含秘密的 SQL。
 func (stateLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int64), err error) {
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		slog.Log(ctx, databaseErrorLevel(err), fmt.Sprintf("State database operation failed: %v", err), "error", err)
