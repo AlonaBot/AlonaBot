@@ -26,26 +26,28 @@ import (
 const schemaVersion = 1
 
 // Runner 通过 Router 的当前插件绑定执行 Hook；各次执行独立收集候选。
+// AfterSend 批次先占容量并固定 Session 引用，平台完成后交给独立观察 goroutine；
+// Close 先关闭准入，再等全部预留与观察归还，排空超时才取消剩余观察。
 type Runner struct {
 	router   *router.Router
 	opt      Options
 	ctx      context.Context
 	cancel   context.CancelFunc
-	slots    chan struct{}
-	workers  chan struct{}
+	slots    chan struct{} // 容量覆盖平台发送前的预留、排队及正在观察的批次
+	workers  chan struct{} // 只限制同时执行观察 Hook 的批次
 	mu       sync.Mutex
-	closed   bool
+	closed   bool // 由 mu 保护，与 pending.Add 一起串行关闭准入
 	stopping chan struct{}
 	drained  chan struct{}
-	pending  sync.WaitGroup
+	pending  sync.WaitGroup // 从预留成功计数，直到容量与 Session 引用归还
 }
 
 // Options 接入按接收 Session 准备事件和按 Adapter 声明复检改写的 Core 流程。
 type Options struct {
-	AfterSendConcurrency int
-	AfterSendCapacity    int
-	RequestTimeout       time.Duration
-	AcquireActivity      func(router.Caller) (func(), error)
+	AfterSendConcurrency int                                 // 同时执行观察 Hook 的批次数，由装配层提供正值
+	AfterSendCapacity    int                                 // 含发送前预留的批次总上限，由装配层提供正值
+	RequestTimeout       time.Duration                       // 从平台完成起计算，包含等待观察执行槽的时间
+	AcquireActivity      func(router.Caller) (func(), error) // 固定候选与发送方的活动引用；返回释放函数
 	// Prepare 只替换媒体来源，保持链结构与遍历顺序；nil 时交付原业务副本。
 	Prepare    func(*pb.Event, router.Caller) (*pb.Event, error)
 	CheckEvent func(*pb.Event) error // 扩展事件改写必须提供当前实例的声明校验
@@ -154,6 +156,12 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 				}
 				payload := rewritten.GetEventPayload()
 				for _, chain := range []*pb.MessageChain{payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()} {
+					if chain == nil {
+						continue
+					}
+					if err := validate.IncomingChain(chain); err != nil {
+						return current.EventPayload, false, preEventFailure(candidate, err)
+					}
 					if err := validate.IncomingSnapshots(chain, rewritten.Target); err != nil {
 						return current.EventPayload, false, preEventFailure(candidate, err)
 					}

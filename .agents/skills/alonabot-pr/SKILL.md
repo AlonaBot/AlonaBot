@@ -11,7 +11,7 @@ description: 准备、创建或更新 AlonaBot PR，或诊断其 GitHub Actions 
 
 核对仓库、base、head、独立 worktree 与最终 diff，确认只包含该任务和必要的相邻调整。用户未明确要求时不 commit 或 push；创建 PR 的要求授权该 PR 必需的提交与推送，但不授权 merge、tag、release、分支保护或生产 secret。
 
-标题使用 `type/scope: 中文摘要`。按 [PR 模板](../../../.github/PULL_REQUEST_TEMPLATE.md)填写实际变更、验证与兼容性风险，只勾选事实成立的确认项。临时正文与本地测试放在被忽略的位置，不夹带到提交中。CI 会拒绝个人维护资料路径（`.claude/`、`spec/`、`docs/specs/`、`docs/adr/`、`docs/goals/` 等），这些资料在 dev 分支维护。
+标题使用 `type/scope: 中文摘要`。按 [PR 模板](../../../.github/PULL_REQUEST_TEMPLATE.md)填写实际变更、验证与兼容性风险，只勾选事实成立的确认项。临时正文与本地测试放在被忽略的位置，不夹带到提交中。CI 会拒绝个人维护资料路径（`.claude/`、`spec/`、`docs/specs/`、`docs/adr/`、`docs/goals/` 等），这些资料在本机维护区维护。
 
 ## 创建并读取当前检查
 
@@ -23,7 +23,7 @@ gh run view RUN_ID --repo AlonaBot/AlonaBot --json event,headSha,status,conclusi
 gh run view RUN_ID --repo AlonaBot/AlonaBot --log-failed
 ```
 
-区分 pending、skipped、failed 与 success。`Repository` 检查空白及 main 文件范围；Go 检查只在改动 Go 源码、协议或 CI 时运行。没有运行 Go 检查不等于 Go 验证通过。main 要求必需检查通过且分支与 main 同步。
+区分 pending、skipped、failed 与 success。`Repository` 检查空白及 main 文件范围；Go 检查的触发范围由 workflow 的路径分类决定，涵盖 Go 源码、协议、嵌入的官方源清单和构建／CI 工具。没有运行 Go 检查不等于 Go 验证通过。main 要求必需检查通过且分支与 main 同步。
 
 ## 修复 CI 的实际原因
 

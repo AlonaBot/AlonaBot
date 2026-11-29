@@ -35,7 +35,7 @@ Each component package declares its role, identity, version and source in `plugi
 
 The protocol is defined in [`contracts/proto/alonabot/v1`](../contracts/proto/alonabot/v1); Core and the SDK share the [`internal/wire`](../internal/wire) implementation.
 
-**Framing**: each frame is a 4-byte unsigned big-endian length followed by a Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto), with a 4 MiB limit per frame. The Envelope carries the frame kind, Session ID, call direction and call ID, deadline, trace ID, target, payload with its schema ID, and error information. A zero-length, oversized or undecodable frame fails the Session.
+**Framing**: each frame is a 4-byte unsigned big-endian length followed by a Protobuf [`Envelope`](../contracts/proto/alonabot/v1/envelope.proto), with a 4 MiB limit on the Envelope payload, excluding the four-byte length prefix. The Envelope carries the frame kind, Session ID, call direction and call ID, deadline, trace ID, target, payload with its schema ID, and error information. A zero-length, oversized or undecodable frame fails the Session.
 
 **Handshake**: a component becomes available in a fixed order:
 
@@ -56,7 +56,7 @@ The protocol is defined in [`contracts/proto/alonabot/v1`](../contracts/proto/al
 
 **How one message is processed** ([`internal/core/router`](../internal/core/router)):
 
-1. The Adapter submits the event; Core checks instance ownership, persists the receive cursor and rebuilds trusted fields.
+1. The Adapter submits the event; Core checks instance ownership and inbound message-chain structure before persisting the receive cursor and rebuilding trusted fields.
 2. The Router admits the event against count, byte and global budgets; when they are exhausted it returns queue full and the Adapter records a drop.
 3. Session access is checked against the profile, and user/admin roles are computed.
 4. PreEvent hooks may rewrite the business payload or stop dispatch; a multi-turn conversation waiting for the next message takes a matching message first.

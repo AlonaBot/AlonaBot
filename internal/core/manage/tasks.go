@@ -47,8 +47,8 @@ func (t *task) Write(p []byte) (int, error) {
 	return t.log.Write(p)
 }
 
-// taskView 是任务的公开状态。失败时 HTTPStatus 与 Error 与同步端点的错误响应一致，
-// 包括需要确认时的 409 与 {"affected":[…]}。
+// taskView 暴露任务状态与操作返回的结果；失败时也保留已完成的部分结果。
+// HTTPStatus 与 Error 沿用同步端点的错误分类，包括需要确认时的 409 与 {"affected":[…]}。
 type taskView struct {
 	ID         string     `json:"id"`
 	Action     string     `json:"action"`
@@ -106,12 +106,13 @@ func (s *Service) startTask(action string, run func(ctx context.Context, log io.
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		t.finishedAt = time.Now()
+		t.result = result
 		if err != nil {
 			t.status, t.err = taskFailed, err
 			slog.Warn(fmt.Sprintf("Management task %s failed during %s: %v", t.id, action, err), "task_id", t.id, "action", action, "error", err)
 			return
 		}
-		t.status, t.result = taskSucceeded, result
+		t.status = taskSucceeded
 	})
 	return t.id, nil
 }

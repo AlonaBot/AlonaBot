@@ -43,14 +43,14 @@ jobs:
           rejected=0
           while IFS= read -r -d '' path; do
             case "$path" in
-              # dev 专用技能先于公共技能匹配。
+              # 本机维护技能先于公共技能匹配。
               .agents/skills/alonabot-execute/*|.agents/skills/alonabot-review-goal/*)
                 printf 'Main contains personal maintenance files: %q\n' "$path"
                 rejected=1
                 ;;
               .agents/skills/*/SKILL.md|.agents/skills/*/agents/openai.yaml)
                 ;;
-              # dev 分支的维护资料。
+              # 本机维护资料。
               .agents/*|spec/*|docs/specs/*|docs/adr/*|docs/goals/*|docs/execution-order.md|docs/benchmarks.md|maintenance/*|goal-[0-9]*/*)
                 printf 'Main contains personal maintenance files: %q\n' "$path"
                 rejected=1
@@ -89,11 +89,11 @@ jobs:
 
           while IFS= read -r -d '' path; do
             case "$path" in
-              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|scripts/release-smoke.py|Dockerfile|.github/workflows/release.yml) has_go=true ;;
+              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|scripts/release-smoke.py|internal/core/trust/official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
             esac
             case "$path" in
               tests/*) has_tests=true ;;
-              scripts/integration.py|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
+              scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
             esac
             case "$path" in
               tests/*) ;;
@@ -166,6 +166,7 @@ jobs:
             esac
             case "$path" in
               contracts/*) printf '%s\n' contracts >> "$RUNNER_TEMP/root-test-dirs" ;;
+              internal/core/trust/official.yaml) printf '%s\n' internal/core/manage >> "$RUNNER_TEMP/root-test-dirs" ;;
             esac
           done < "$RUNNER_TEMP/affected-paths"
 
@@ -231,6 +232,13 @@ jobs:
       - name: Validate CI scripts
         if: needs.repository.outputs.has_ci == 'true' && hashFiles('scripts/integration.py') != ''
         run: uv run --no-project python -c "import ast, pathlib; ast.parse(pathlib.Path('scripts/integration.py').read_text())"
+      - name: Build scenario fixtures
+        if: needs.repository.outputs.has_ci == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          uv run --no-project scripts/scenarios/run.py build --out "$RUNNER_TEMP/scenario-packages"
+          uv run --no-project scripts/scenarios/run.py build-recovery --out "$RUNNER_TEMP/scenario-recovery"
 
   race-tests:
     name: Race tests

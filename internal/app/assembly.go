@@ -1490,6 +1490,11 @@ func (c *Core) developmentConfig(id string) (json.RawMessage, map[string][]byte,
 
 type harnessClock struct{ h *inproc.Harness }
 
-func (c harnessClock) Now() time.Time                                  { return c.h.Now() }
+// Now 读取同进程测试套件的当前时间。
+func (c harnessClock) Now() time.Time { return c.h.Now() }
+
+// AfterFunc 沿同一套件时钟登记到期回调。
 func (c harnessClock) AfterFunc(d time.Duration, f func()) clock.Timer { return c.h.AfterFunc(d, f) }
-func (c harnessClock) NewTimer(d time.Duration) clock.Timer            { return c.h.NewTimer(d) }
+
+// NewTimer 沿同一套件时钟登记到期通知。
+func (c harnessClock) NewTimer(d time.Duration) clock.Timer { return c.h.NewTimer(d) }

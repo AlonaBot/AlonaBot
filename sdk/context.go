@@ -116,6 +116,7 @@ func (c conversationContext) Send(m message.Content, opts ...SendOption) (*messa
 }
 
 // Stream 向默认会话增量发送文本。
+// next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
 }

@@ -196,18 +196,30 @@ func (e EventType) Name() string { return e.name }
 func (e EventType) Version() uint32 { return e.version }
 
 var (
-	MessageCreated   = EventType{name: "message.created", payload: reflect.TypeFor[*message.CreatedPayload]()}                 // 新消息。
-	MessageEdited    = EventType{name: "message.edited", payload: reflect.TypeFor[*message.EditedPayload]()}                   // 消息编辑。
-	MessageDeleted   = EventType{name: "message.deleted", payload: reflect.TypeFor[*message.DeletedPayload]()}                 // 消息删除。
-	ButtonClicked    = EventType{name: "button.clicked", payload: reflect.TypeFor[*message.ButtonClickedPayload]()}            // 按钮点击。
-	MemberJoined     = EventType{name: "member.joined", payload: reflect.TypeFor[*message.MemberPayload]()}                    // 成员加入。
-	MemberLeft       = EventType{name: "member.left", payload: reflect.TypeFor[*message.MemberPayload]()}                      // 成员离开。
-	ReactionAdded    = EventType{name: "reaction.added", payload: reflect.TypeFor[*message.ReactionAddedPayload]()}            // 消息回应。
-	Scheduled        = EventType{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}                     // 定时任务。
-	BotOnline        = EventType{name: "bot.online", payload: reflect.TypeFor[*message.BotOnlinePayload]()}                    // 机器人上线。
-	BotOffline       = EventType{name: "bot.offline", payload: reflect.TypeFor[*message.BotOfflinePayload]()}                  // 机器人离线。
-	CommandInvoked   = EventType{name: "command.invoked", payload: reflect.TypeFor[*message.CommandInvokedPayload]()}          // Core 命令调用结果。
-	CommandMenuReady = EventType{name: "bot.command_menu_ready", payload: reflect.TypeFor[*message.CommandMenuReadyPayload]()} // 手动菜单已就绪。
+	// MessageCreated 绑定新消息事件与 [message.CreatedPayload]。
+	MessageCreated = EventType{name: "message.created", payload: reflect.TypeFor[*message.CreatedPayload]()}
+	// MessageEdited 绑定消息编辑事件与 [message.EditedPayload]。
+	MessageEdited = EventType{name: "message.edited", payload: reflect.TypeFor[*message.EditedPayload]()}
+	// MessageDeleted 绑定消息删除事件与 [message.DeletedPayload]。
+	MessageDeleted = EventType{name: "message.deleted", payload: reflect.TypeFor[*message.DeletedPayload]()}
+	// ButtonClicked 绑定按钮点击事件与 [message.ButtonClickedPayload]。
+	ButtonClicked = EventType{name: "button.clicked", payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
+	// MemberJoined 绑定成员加入事件与 [message.MemberPayload]。
+	MemberJoined = EventType{name: "member.joined", payload: reflect.TypeFor[*message.MemberPayload]()}
+	// MemberLeft 绑定成员离开事件与 [message.MemberPayload]。
+	MemberLeft = EventType{name: "member.left", payload: reflect.TypeFor[*message.MemberPayload]()}
+	// ReactionAdded 绑定消息回应事件与 [message.ReactionAddedPayload]。
+	ReactionAdded = EventType{name: "reaction.added", payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
+	// Scheduled 绑定定时任务事件与 [message.ScheduledPayload]。
+	Scheduled = EventType{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}
+	// BotOnline 绑定机器人上线事件与 [message.BotOnlinePayload]。
+	BotOnline = EventType{name: "bot.online", payload: reflect.TypeFor[*message.BotOnlinePayload]()}
+	// BotOffline 绑定机器人离线事件与 [message.BotOfflinePayload]。
+	BotOffline = EventType{name: "bot.offline", payload: reflect.TypeFor[*message.BotOfflinePayload]()}
+	// CommandInvoked 通过 [message.CommandInvokedPayload] 观察 Core 命令执行结果。
+	CommandInvoked = EventType{name: "command.invoked", payload: reflect.TypeFor[*message.CommandInvokedPayload]()}
+	// CommandMenuReady 通过 [message.CommandMenuReadyPayload] 通知手动菜单已就绪。
+	CommandMenuReady = EventType{name: "bot.command_menu_ready", payload: reflect.TypeFor[*message.CommandMenuReadyPayload]()}
 )
 
 // AdapterEvent 声明 Adapter 扩展事件，T 须为结构体，Handler 接收 *T。

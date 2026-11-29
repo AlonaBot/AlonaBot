@@ -1,6 +1,7 @@
-// Package process 启动与回收插件的 Native 子进程。
+// Package process 启动与回收插件的 Native 子进程，并管理受托命令的进程树。
 //
-// 子进程只继承一小组白名单环境变量，标准输出与标准错误按行交给调用方的 [LogFunc]。
+// 插件子进程只继承一小组白名单环境变量，标准输出与标准错误按行交给调用方的 [LogFunc]。
+// 受托命令沿用调用方配置的环境和输出。
 // 进程树在 Unix 上用进程组管理，在 Windows 上用 Job Object 管理，停止时整棵树一起结束，
 // 并确认已经清空后才返回。
 //
@@ -9,6 +10,7 @@
 // 包的组成：
 //   - [Start] 按 [Spec] 启动进程，返回 [Process]；[Process.KillTree] 与 [Process.WaitTree] 结束并确认整棵进程树。
 //   - [NewSecret] 生成 Session Secret，[Entrypoint] 解析包内的入口路径，[LockRuntime] 临时持有插件的 runtime.lock。
+//   - [RunCommand] 接管受管构建命令，复用同一进程树取消与回收机制。
 //   - 进程树在 Unix 与 Windows 上的实现分别在 tree_unix.go 与 tree_windows.go。
 package process
 

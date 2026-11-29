@@ -90,6 +90,7 @@ func appendFlat(dst []slog.Attr, prefix string, as []slog.Attr) []slog.Attr {
 	return dst
 }
 
+// Handle 串行输出带来源、源码位置、完整追踪标识与错误原因的控制台摘要。
 func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 	// 1. 汇总字段；插件记录的源码位置以 *slog.Source 字段传入（见 source.go）。
 	attrs := append([]slog.Attr(nil), h.attrs...)

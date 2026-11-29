@@ -1,6 +1,6 @@
 # 发行维护
 
-Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core、WebUI 与 Agent。Telegram、OneBot 11 Adapter 和 help 插件在各自仓库发布，用户按需安装。安装步骤见[用户文档](https://alonabot.github.io/docs/usage/install)，组件作者的发布流程见[插件指南](https://alonabot.github.io/docs/advanced/publish)。
+Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core、WebUI 与 Agent。Telegram、OneBot 11 Adapter 和 builtin 插件在各自仓库发布，用户按需安装。安装步骤见[用户文档](https://alonabot.github.io/docs/usage/install)，组件作者的发布流程见[插件指南](https://alonabot.github.io/docs/advanced/publish)。
 
 ## 固定源码与发行说明
 
@@ -73,9 +73,9 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 2. 在待发布组件的仓库创建 `v<版本>` tag，触发各自 Release 工作流。工作流从固定源码构建五平台包并只上传归档，正文读取 `changelog/<版本>/en-US.md` 与 `zh-CN.md`，去掉各自的版本标题后按语言分区。
 3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并以最新正式 Agent 和 WebUI 构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证并验收两种首次启动，再创建只包含 Core 归档的 Release 草稿。正文读取 `dist/core/release-notes.md`。
 4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像并用发行 Compose 验收登录、默认组件、卷内凭证持久化和退出；通过后推送平台镜像并合并版本 tag 与 `latest`。
-5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构并验收公开 Compose 后公开 Release；随后更新 README、同步 dev，并将插件模板切到正式 SDK tag。
+5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构并验收公开 Compose 后公开 Release；随后更新 README、回写本机维护记录，并将插件模板切到正式 SDK tag。
 
-发布失败时保留草稿、完整错误、产物与当前线上版本，修复受影响步骤后继续。`workflow_dispatch` 的 `tag` 指向已存在 tag，可恢复尚未完成的发行；常规发行保留已公开资产与 tag。2026-11-21 经维护者批准，v0.1.0 原地将五个整合归档替换为纯 Core 归档：复用原 Core 二进制，保留原 tag 和整合镜像，重新生成归档摘要与发行正文。旧归档摘要随之失效，用户需重新下载并按 Release API 摘要校验。该次重包手动消费原已验证产物；旧 tag 的工作流源码保留原状，新流程随之后的源码 tag 使用。
+发布失败时保留草稿、完整错误、产物与当前线上版本，修复受影响步骤后继续。archives 已成功创建草稿、后续 image 或 publish 失败时，在原 run 使用 **Re-run failed jobs**，复用已有草稿与归档。`workflow_dispatch` 的 `tag` 指向已存在 tag，适用于该 tag 尚未创建 Release 的情况；常规发行保留已公开资产与 tag。2026-11-21 经维护者批准，v0.1.0 原地将五个整合归档替换为纯 Core 归档：复用原 Core 二进制，保留原 tag 和整合镜像，重新生成归档摘要与发行正文。旧归档摘要随之失效，用户需重新下载并按 Release API 摘要校验。该次重包手动消费原已验证产物；旧 tag 的工作流源码保留原状，新流程随之后的源码 tag 使用。
 
 ## 简化组件资产的切换顺序
 

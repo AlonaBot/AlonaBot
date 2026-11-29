@@ -41,13 +41,10 @@ func Set(ctx context.Context, instanceID string, menu Menu) error {
 	return err
 }
 
-// Get 读取平台当前完整菜单，保留平台与传输错误。
+// Get 读取平台当前菜单，同时保留部分条目与平台、传输错误。
 func Get(ctx context.Context, instanceID string, scope Scope, languageCode string) ([]Item, error) {
 	response, err := menuCall(ctx, instanceID, "get", Menu{Scope: scope, LanguageCode: languageCode})
-	if err != nil {
-		return nil, err
-	}
-	return convert.MenuFromProto(&pb.CommandMenu{Commands: response.Commands}).Commands, nil
+	return convert.MenuFromProto(&pb.CommandMenu{Commands: response.GetCommands()}).Commands, err
 }
 
 // Delete 删除明确指定的 scope 与 language；仅手动模式允许。

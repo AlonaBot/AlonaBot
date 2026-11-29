@@ -11,7 +11,6 @@
   "adapters": {
     "telegram": {
       "package": "alonabot-adapter-telegram",
-      "$version": 1,
       "default_instance": "tg_a",
       "instances": {
         "tg_a": {
@@ -55,5 +54,3 @@ go run ./cmd/alonabot build examples/plugins/media --out /tmp/alonabot-media
 ```
 
 `New()` 只做注册，所有注册都显式可见。原 `/media` 使用 `c.Send` 获取完整 `SendResult`，先保存可编辑文字的消息句柄，再接收按钮点击；`/caption` 展示结构体参数和子插件，不需要持有发送回执。英文和中文按钮、提示取自 i18n 资源。
-
-真实 CLI/Core/官方 Adapter/示例进程与本地 Bot API 的主路径由 `TestSDKExamples` 和原有 `TestTelegramDevelopment` 验证；真实 Telegram 验收沿用所属切片的记录。

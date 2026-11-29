@@ -356,7 +356,10 @@ func (entry *instance) Start(ctx context.Context, _ adapter.Sink) error {
 func (entry *instance) Stop(ctx context.Context) error {
 	return entry.process.StopInstance(ctx, entry.id)
 }
+
+// Send 使用本实例的 Session 与代次发送消息，同时保留部分回执和远端错误。
 func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
+	// 1. 读取本实例的运行快照，状态锁只保护本地读取。
 	p := entry.process
 	p.mu.Lock()
 	running := entry.running
@@ -364,11 +367,13 @@ func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.Me
 	if !running {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
+	// 2. 请求携带固定代次，经原 Session 执行一次发送。
 	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain})
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
 	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterSend, Payload: request})
+	// 3. 先还原已完成的部分回执，再一起返回远端或传输错误。
 	var result *pb.SendResult
 	if response.Payload.SchemaID != "" {
 		result = &pb.SendResult{}
