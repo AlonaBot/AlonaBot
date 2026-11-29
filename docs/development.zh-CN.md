@@ -138,7 +138,7 @@ go test -race ./...
 uv run --no-project python scripts/integration.py --race
 ```
 
-改变插件页面套件时，运行 `go test -race -v ./sdk/page ./examples/plugins/showcase` 和 `node --check sdk/page/kit.js`，并在 WebUI 的 iframe 中检查关键交互、语言与主题。文档修改检查链接、锚点、代码块和实际命令。
+公共页面套件由 WebUI 的 `public/page/` 提供，脚本与样式的修改和验证见 [WebUI 开发指南](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.zh-CN.md)。改变页面声明或资源引用时，运行 `go test -race ./internal/app -run TestWebUIComponents` 与 `go test ./examples/plugins/showcase`，并在 WebUI 的 iframe 中检查关键交互、语言与主题。文档修改检查链接、锚点、代码块和实际命令。
 
 跨平台修改同时核对真实运行与交叉构建。五个发行目标为 linux/amd64、linux/arm64、windows/amd64、darwin/amd64、darwin/arm64；构建结果与平台实跑结果分别记录，现有结果见[发布说明](../changelog/v0.1.0/zh-CN.md#added)。真实 Telegram 或付费 Provider 验证使用授权的测试凭据，模拟服务在验证结果中明确注明。
 

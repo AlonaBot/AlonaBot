@@ -35,11 +35,11 @@ func TestAgentPages(t *testing.T) {
 	for _, page := range []string{"personas", "mcp", "skills", "memory", "tasks"} {
 		anonymous.request(t, "GET", "/plugins/"+agentID+"/pages/"+page, "", 401)
 		response, body := admin.request(t, "GET", "/plugins/"+agentID+"/pages/"+page, "", 200)
-		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(body), `href="kit.css"`) || !strings.Contains(string(body), `src="assets/pages.js"`) {
+		if !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") || !strings.Contains(string(body), `href="assets/pages.css"`) || !strings.Contains(string(body), `src="assets/pages.js"`) {
 			t.Fatalf("invalid page %s: %s", page, body)
 		}
 	}
-	for _, resource := range []struct{ path, content string }{{"kit.css", "text/css"}, {"kit.js", "javascript"}, {"assets/pages.css", "text/css"}, {"assets/pages.js", "javascript"}} {
+	for _, resource := range []struct{ path, content string }{{"assets/pages.css", "text/css"}, {"assets/pages.js", "javascript"}} {
 		response, _ := anonymous.request(t, "GET", "/plugins/"+agentID+"/pages/"+resource.path, "", 200)
 		if !strings.Contains(response.Header.Get("Content-Type"), resource.content) {
 			t.Fatalf("resource %s has type %s", resource.path, response.Header.Get("Content-Type"))

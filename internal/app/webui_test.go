@@ -46,6 +46,13 @@ func TestWebUIComponents(t *testing.T) {
 			h.expect("GET", route, nil, false, 200, "installed-ui")
 		}
 		h.expect("GET", "/app.js", nil, false, 200, "static-asset")
+		for _, resource := range []struct{ name, mime string }{{"page.js", "javascript"}, {"page.css", "text/css"}, {"qrcode.js", "javascript"}} {
+			response, _ := h.expect("GET", "/page/"+resource.name, nil, false, 200, "installed-"+resource.name)
+			if !strings.Contains(response.Header.Get("Content-Type"), resource.mime) {
+				t.Fatalf("resource %s has type %s", resource.name, response.Header.Get("Content-Type"))
+			}
+		}
+		h.expect("GET", "/page/missing.js", nil, false, 404, "")
 		h.action("disable", "ui", 200)
 		h.expect("GET", "/", nil, false, 503, "alonabot install")
 		h.action("enable", "ui", 200)
@@ -73,10 +80,11 @@ func TestWebUIComponents(t *testing.T) {
 		h.t = t
 		defer func() { h.t = parent }()
 		h.stop()
-		h.start(fstest.MapFS{"index.html": {Data: []byte("development-ui")}, "app.js": {Data: []byte("development-asset")}})
+		h.start(fstest.MapFS{"index.html": {Data: []byte("development-ui")}, "app.js": {Data: []byte("development-asset")}, "page/page.js": {Data: []byte("development-page.js")}})
 		h.expect("GET", "/", nil, false, 200, "development-ui")
 		h.expect("GET", "/front/route", nil, false, 200, "development-ui")
 		h.expect("GET", "/app.js", nil, false, 200, "development-asset")
+		h.expect("GET", "/page/page.js", nil, false, 200, "development-page.js")
 		h.expect("GET", "/api/v1/packages", nil, true, 200, "ui")
 		installs, err := h.core.store.Installs(context.Background())
 		if err != nil {
@@ -94,6 +102,7 @@ func TestWebUIComponents(t *testing.T) {
 		h.stop()
 		h.start(nil)
 		h.expect("GET", "/", nil, false, 200, "installed-ui")
+		h.expect("GET", "/page/page.js", nil, false, 200, "installed-page.js")
 	})
 }
 
@@ -211,6 +220,9 @@ func (h *webUIHarness) bundle(id, role, icon string, major uint32) manage.Instal
 	if role == "webui" {
 		for name, body := range map[string]string{"index.html": "installed-ui", "app.js": "static-asset", "api/unknown": "shadow-api", "internal/auth": "shadow-internal", "plugins/missing/page": "shadow-plugin", "media/missing": "shadow-media"} {
 			files["public/"+name] = body
+		}
+		for _, name := range []string{"page.js", "page.css", "qrcode.js"} {
+			files["public/page/"+name] = "installed-" + name
 		}
 	} else {
 		binary, err := os.ReadFile(os.Args[0])

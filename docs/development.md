@@ -138,7 +138,7 @@ go test -race ./...
 uv run --no-project python scripts/integration.py --race
 ```
 
-For page-kit changes run `go test -race -v ./sdk/page ./examples/plugins/showcase` and `node --check sdk/page/kit.js`, then check key interactions/language/theme in WebUI's iframe. For documentation, check links, anchors, code blocks and actual commands.
+The WebUI owns the shared page resources in `public/page/`; see the [WebUI development guide](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.md) for script and style changes. For page declarations or resource references, run `go test -race ./internal/app -run TestWebUIComponents` and `go test ./examples/plugins/showcase`, then check key interactions, language and theme in the WebUI iframe. For documentation, check links, anchors, code blocks and actual commands.
 
 Cross-platform changes need actual runtime checks as well as cross-builds. Five targets: linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64. Record builds separately from real runs; current results are in [release notes](../changelog/v0.1.0/en.md#added). Use authorized test credentials for real Telegram/paid Provider checks; identify simulators in results.
 
