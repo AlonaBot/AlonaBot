@@ -241,7 +241,7 @@ def run(args):
     overlay = evidence / "overlay.json"
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     subprocess.run(["gofmt", "-w", *replacements.values()], check=True)
-    command = ["go", "test", "-overlay", str(overlay), "-count=1", "-v", "./e2e", "-run", selected]
+    command = ["go", "test", "-mod=mod", "-overlay", str(overlay), "-count=1", "-v", "./e2e", "-run", selected]
     inputs = {
         "scenario": args.scenario,
         "platform": platform.platform(),

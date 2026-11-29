@@ -56,7 +56,7 @@ jobs:
         env:
           ALONABOT_RELEASE_DIR: ${{ github.workspace }}/dist/core
         working-directory: tests
-        run: go test ./e2e -run '^TestFirstRunDistribution$' -count=1
+        run: go test -mod=mod ./e2e -run '^TestFirstRunDistribution$' -count=1
       - name: Create release draft
         shell: bash
         run: |
