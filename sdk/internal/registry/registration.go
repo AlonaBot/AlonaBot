@@ -11,29 +11,31 @@ import (
 )
 
 // Scope 关联一个插件或子插件与其共享注册器。
-type Scope[S, B, T any, P interface{ Names() []string }] struct {
+type Scope[S, B, T, E, C any, P interface{ Names() []string }] struct {
 	ServiceScope[S, P]
 	Subscriptions *Subscriptions[B]
 	Tasks         *Tasks[T]
 	TaskContext   func(T) (*pb.Event, *wire.Inbound)
-	Button        func(string, uint32) (any, func(func(string) (any, error), any))
+	Button        func(string, uint32) (any, func(func(string) (any, error), func(E, any) error), func(func(string) (any, error), func(C, any) error))
 }
 
 // State 通过私有嵌入提供封闭登记方法，作用域字段留在内部包。
-type State[S, B, T any, P interface{ Names() []string }] struct{ scope Scope[S, B, T, P] }
+type State[S, B, T, E, C any, P interface{ Names() []string }] struct{ scope Scope[S, B, T, E, C, P] }
 
-func (s *State[S, B, T, P]) registrationScope() *Scope[S, B, T, P] { return &s.scope }
+func (s *State[S, B, T, E, C, P]) registrationScope() *Scope[S, B, T, E, C, P] { return &s.scope }
 
 // NewState 将已装配作用域交给插件对象持有。
-func NewState[S, B, T any, P interface{ Names() []string }](scope Scope[S, B, T, P]) State[S, B, T, P] {
-	return State[S, B, T, P]{scope: scope}
+func NewState[S, B, T, E, C any, P interface{ Names() []string }](scope Scope[S, B, T, E, C, P]) State[S, B, T, E, C, P] {
+	return State[S, B, T, E, C, P]{scope: scope}
 }
 
 // Owner 封闭登记入口，由 sdk 的插件和子插件通过私有嵌入实现。
-type Owner[S, B, T any, P interface{ Names() []string }] interface{ registrationScope() *Scope[S, B, T, P] }
+type Owner[S, B, T, E, C any, P interface{ Names() []string }] interface {
+	registrationScope() *Scope[S, B, T, E, C, P]
+}
 
 // For 返回登记对象持有的作用域。
-func For[S, B, T any, P interface{ Names() []string }](owner Owner[S, B, T, P]) *Scope[S, B, T, P] {
+func For[S, B, T, E, C any, P interface{ Names() []string }](owner Owner[S, B, T, E, C, P]) *Scope[S, B, T, E, C, P] {
 	return owner.registrationScope()
 }
 

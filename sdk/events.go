@@ -16,19 +16,20 @@ const commandRoutePrefix = "cmd."
 
 // eventRoute 保存一个手动发送事件 Handler 的静态注册。
 type eventRoute struct {
-	RouteID       string
-	EventType     EventType
-	Handler       any
-	permission    Permission
-	rules         []Rule // collect 固定的调用顺序，含按钮路由。
-	filter        *MessageFilter
-	continuation  bool
-	actionID      string
-	actionVersion uint32
-	decodeButton  func(string) (any, error)
-	handleButton  any
-	subID         string
-	Priority      int32 // 数值越小越先，缺省为 0
+	RouteID                  string
+	EventType                EventType
+	Handler                  any
+	permission               Permission
+	rules                    []Rule // collect 固定的调用顺序，含按钮路由。
+	filter                   *MessageFilter
+	continuation             bool
+	actionID                 string
+	actionVersion            uint32
+	decodeButton             func(string) (any, error)
+	handleButton             func(*EventContext, any) error
+	handleContinuationButton func(*ContinuationContext, any) error
+	subID                    string
+	Priority                 int32 // 数值越小越先，缺省为 0
 }
 
 // eventRegistry 按注册顺序收集事件路由，错误由 collect 统一返回。
@@ -280,9 +281,9 @@ func invokeEvent(c *invocation, route eventRoute) error {
 			return nil
 		}
 		if c.continuation {
-			return route.handleButton.(func(*ContinuationContext, any) error)(c.continuationView(), decoded)
+			return route.handleContinuationButton(c.continuationView(), decoded)
 		}
-		return route.handleButton.(func(*EventContext, any) error)(&EventContext{handlerContext{c.eventView()}}, decoded)
+		return route.handleButton(&EventContext{handlerContext{c.eventView()}}, decoded)
 	}
 	if handler.Type().NumIn() == 1 {
 		return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))

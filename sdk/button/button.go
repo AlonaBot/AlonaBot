@@ -36,14 +36,15 @@ func (a Action[T]) Button(label string, value T) message.Button {
 // On 开始构建 button.clicked 路由，route_id 固定为 button. 加动作名。
 func On[T any](r sdk.Registrar, a Action[T]) *Builder[T] {
 	scope := registry.For(r)
-	event, set := scope.Button(a.name, a.version)
-	return &Builder[T]{event: event.(*sdk.EventBuilder), set: set}
+	event, set, setContinuation := scope.Button(a.name, a.version)
+	return &Builder[T]{event: event.(*sdk.EventBuilder), set: set, setContinuation: setContinuation}
 }
 
 // Builder 收集带类型的按钮回调，Handle 结束构建。
 type Builder[T any] struct {
-	event *sdk.EventBuilder
-	set   func(func(string) (any, error), any)
+	event           *sdk.EventBuilder
+	set             func(func(string) (any, error), func(*sdk.EventContext, any) error)
+	setContinuation func(func(string) (any, error), func(*sdk.ContinuationContext, any) error)
 }
 
 // Priority 设置路由优先级。
@@ -99,11 +100,11 @@ func (b *ContinuationBuilder[T]) Handle(h func(*sdk.ContinuationContext, T) erro
 		return value, err
 	}
 	if h == nil {
-		b.set(decode, nil)
+		b.setContinuation(decode, nil)
 		b.event.Handle(nil)
 		return
 	}
-	b.set(decode, func(c *sdk.ContinuationContext, value any) error { return h(c, value.(T)) })
+	b.setContinuation(decode, func(c *sdk.ContinuationContext, value any) error { return h(c, value.(T)) })
 	b.event.Handle(func(*sdk.ContinuationContext) error { return nil })
 }
 

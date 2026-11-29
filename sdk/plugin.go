@@ -19,7 +19,7 @@ import (
 
 type migrationState = dbhook.State
 
-type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]
+type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]
 
 // Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
 // Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
@@ -52,7 +52,7 @@ type Plugin struct {
 
 // Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
 type Registrar interface {
-	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]
+	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]
 }
 
 type pluginScope struct {
@@ -231,7 +231,7 @@ func requireResources(component any) error {
 }
 
 func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]{
+	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]{
 		ServiceScope:  registry.ServiceScope[*ServiceContext, Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
 		Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },

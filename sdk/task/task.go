@@ -33,7 +33,7 @@ func Define[T any](name string) Type[T] { return Type[T]{name: name} }
 
 // Builder 收集类型化任务；Handle 结束登记。
 type Builder[T any] struct {
-	scope   *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, sdk.Permission]
+	scope   *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, sdk.Permission]
 	handles int
 	handler func(*sdk.TaskContext, T) error
 }
