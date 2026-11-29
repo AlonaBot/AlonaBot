@@ -96,6 +96,7 @@ func runDevelopment(dirs []string, dataDir string, reload, stdio bool, interval 
 		}
 	}
 	options.DevelopmentMode = len(projects) > 0
+	options.RestartSupported = true
 	options.Stdio = stdio
 	var console *consoleAdapter
 	if _, enabled := options.RuntimeAdapters[consoleAdapterID]; enabled {

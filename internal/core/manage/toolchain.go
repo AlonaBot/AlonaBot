@@ -247,17 +247,23 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("part must be toolchain or cache"))
 			return
 		}
+		doneWork, err := s.lifecycle.tryBeginWork()
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		defer doneWork()
 		if !s.builds.TryLock() {
 			respond(w, nil, precondition("a source build is running"))
 			return
 		}
-		var err error
+		var removeErr error
 		for _, part := range parts {
-			err = errors.Join(err, os.RemoveAll(filepath.Join(s.dataDirectory(), part)))
+			removeErr = errors.Join(removeErr, os.RemoveAll(filepath.Join(s.dataDirectory(), part)))
 		}
 		s.builds.Unlock()
-		if err != nil {
-			respond(w, nil, err)
+		if removeErr != nil {
+			respond(w, nil, removeErr)
 			return
 		}
 		result, err := s.buildEnvironment()

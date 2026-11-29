@@ -45,6 +45,11 @@ var repositoryName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // Install 先完成下载与预检，再确认信任及同类替换，最后登记不可变安装包。
 func (s *Service) Install(ctx context.Context, req InstallRequest) (result Package, err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return result, err
+	}
+	defer doneWork()
 	// 源码构建耗时较长，在目录锁外完成；安装仍走同一套预检、信任与替换检查。
 	if req.Build {
 		if req.built, err = s.buildSource(ctx, req, req.buildLog()); err != nil {

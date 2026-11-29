@@ -36,8 +36,14 @@ func (c *Core) ExecutablePath() string { return c.executablePath }
 // DevelopmentMode 报告本次 Core 是否以开发组件或开发 WebUI 模式启动。
 func (c *Core) DevelopmentMode() bool { return c.developmentMode }
 
+// CanRestart 报告当前启动入口是否接入了 RestartSpec 接管闭环且解析到可执行文件路径。
+func (c *Core) CanRestart() bool { return c.restartSupported && c.executablePath != "" }
+
 // RequestRestart 向主循环投递优雅重启信号，不经过 c.management.Wait 阻塞链。
 func (c *Core) RequestRestart() error {
+	if !c.CanRestart() {
+		return errors.New("Core restart is not supported by the current host entry point")
+	}
 	return c.requestLifecycleAction(LifecycleRestart)
 }
 

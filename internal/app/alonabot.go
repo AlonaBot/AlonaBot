@@ -67,6 +67,7 @@ type Options struct {
 	RuntimeAdmins      []settings.Admin                    // 追加到本次运行的 Core Admin，设置重载后仍保留。
 	InitialEnviron     []string                            // 启动极早期捕获的未修改环境变量快照；为空时由 Start 入口捕获。
 	DevelopmentMode    bool                                // 以开发组件模式（如 alonabot run <dir>）启动时为真，禁止自更新。
+	RestartSupported   bool                                // 仅当调用入口（如 CLI）会在 Wait 后接管 RestartSpec 重启进程时为真。
 }
 
 // Core 持有已装配的运行资源；取消 Start 的 context 后调用 Wait 等待停止结果。
@@ -97,13 +98,14 @@ type Core struct {
 
 	stoppedInstances map[[2]string]bool // 包与实例的运行期停用选择，跨 Session 保留；同样由操作队列串行访问。
 
-	initialEnviron  []string             // 代理环境变量改写前捕获的原始进程环境快照。
-	executablePath  string               // 启动早期解析并固定的 Core 可执行文件路径。
-	developmentMode bool                 // 本次是否处于开发组件或开发 WebUI 模式。
-	lifecycleSignal chan LifecycleAction // 独立于管理任务等待组的进程级重启/停机通知通道。
-	lifecycleMu     sync.Mutex
-	lifecycleAction LifecycleAction
-	locksReleased   bool // shutdown 完整释放全部组件、监听、SQLite 与 core.lock 后置真。
+	initialEnviron   []string             // 代理环境变量改写前捕获的原始进程环境快照。
+	executablePath   string               // 启动早期解析并固定的 Core 可执行文件路径。
+	developmentMode  bool                 // 本次是否处于开发组件或开发 WebUI 模式。
+	restartSupported bool                 // 当前启动入口是否支持消费 RestartSpec 执行原地重启。
+	lifecycleSignal  chan LifecycleAction // 独立于管理任务等待组的进程级重启/停机通知通道。
+	lifecycleMu      sync.Mutex
+	lifecycleAction  LifecycleAction
+	locksReleased    bool // shutdown 完整释放全部组件、监听、SQLite 与 core.lock 后置真。
 }
 
 // Start 完成身份检查、握手、注册与激活后返回 Core；失败时清理已启动的部分。
@@ -164,7 +166,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	c := &Core{store: store, output: output, values: values, dir: dir, logLevel: o.LogLevel, done: make(chan struct{}), stopping: make(chan struct{}), operations: make(chan coreOperation), lifetime: ctx,
 		startedAt: time.Now().UTC(), runtimeAdapters: o.RuntimeAdapters, stdio: o.Stdio,
 		initialEnviron: initialEnviron, executablePath: executablePath, developmentMode: developmentMode,
-		lifecycleSignal: make(chan LifecycleAction, 1)}
+		restartSupported: o.RestartSupported, lifecycleSignal: make(chan LifecycleAction, 1)}
 	fail := func(err error) (*Core, error) {
 		c.err = err
 		if ctx.Err() == context.Canceled && startupCleanupError(err) == nil {

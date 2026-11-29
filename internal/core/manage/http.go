@@ -66,10 +66,15 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 		}
 		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v1/tasks/{id} 查询。
 		if request.Build {
-			respondTask(w, s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
+			taskID, err := s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
 				request.log = log
 				return s.Install(ctx, request)
-			}))
+			})
+			if err != nil {
+				respond(w, nil, err)
+				return
+			}
+			respondTask(w, taskID)
 			return
 		}
 		result, err := s.Install(r.Context(), request)
@@ -116,10 +121,15 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 			case "update":
 				request.Install.Confirm = request.Confirm
 				if request.Install.Build {
-					respondTask(w, s.startTask("update", func(ctx context.Context, log io.Writer) (any, error) {
+					taskID, err := s.startTask("update", func(ctx context.Context, log io.Writer) (any, error) {
 						request.Install.log = log
 						return s.Update(ctx, request.ID, request.Install, request.ManualMigrationApproved)
-					}))
+					})
+					if err != nil {
+						respond(w, nil, err)
+						return
+					}
+					respondTask(w, taskID)
 					return
 				}
 				result, err := s.Update(r.Context(), request.ID, request.Install, request.ManualMigrationApproved)

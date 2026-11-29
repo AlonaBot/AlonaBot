@@ -60,10 +60,11 @@ type CoreUpdateStatus struct {
 	AdminAPIMajorWarning string          `json:"admin_api_major_warning,omitempty"`
 }
 
-// CoreLifecycle 提供 Core 二进制路径、开发模式标记及独立的重启/停机触发入口。
+// CoreLifecycle 提供 Core 二进制路径、开发模式标记、重启能力声明及独立的重启/停机触发入口。
 type CoreLifecycle interface {
 	ExecutablePath() string
 	DevelopmentMode() bool
+	CanRestart() bool
 	RequestRestart() error
 	RequestShutdown() error
 }
@@ -73,9 +74,12 @@ type lifecycleConflict struct{ error }
 
 func (e *lifecycleConflict) Unwrap() error { return e.error }
 
+// coreLifecycleState 用单一互斥锁统一管理 Core 生命周期动作与组件管理操作的双向准入。
+// 任一组件管理任务或目录变更执行期间禁止启动 Core 重启/停机/自更新，反之亦然。
 type coreLifecycleState struct {
 	mu           sync.Mutex
 	activeAction string
+	activeWork   int
 	status       CoreUpdateStatus
 }
 
@@ -92,14 +96,34 @@ func (c *coreLifecycleState) snapshot(currentVersion string) CoreUpdateStatus {
 	return status
 }
 
-func (c *coreLifecycleState) tryAcquire(action string) (string, bool) {
+func (c *coreLifecycleState) tryAcquireLifecycle(action string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.activeAction != "" {
-		return c.activeAction, false
+		return &lifecycleConflict{precondition(fmt.Sprintf("Core lifecycle operation %q is already in progress", c.activeAction))}
+	}
+	if c.activeWork > 0 {
+		return &lifecycleConflict{precondition("component management task is currently in progress")}
 	}
 	c.activeAction = action
-	return "", true
+	return nil
+}
+
+func (c *coreLifecycleState) tryBeginWork() (func(), error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.activeAction != "" {
+		return nil, &lifecycleConflict{precondition(fmt.Sprintf("Core lifecycle operation %q is already in progress", c.activeAction))}
+	}
+	c.activeWork++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			c.mu.Lock()
+			c.activeWork--
+			c.mu.Unlock()
+		})
+	}, nil
 }
 
 func (c *coreLifecycleState) release(action string) {
@@ -214,50 +238,18 @@ func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) acquireCoreLifecycle(action string) error {
-	if s.hasRunningManagementWork() {
-		return &lifecycleConflict{precondition("component management task is currently in progress")}
-	}
-	if active, ok := s.lifecycle.tryAcquire(action); !ok {
-		return &lifecycleConflict{precondition(fmt.Sprintf("Core lifecycle operation %q is already in progress", active))}
-	}
-	// 取得生命周期互斥后再复核一次，覆盖极窄窗口内新启动的同步安装或后台构建任务。
-	if s.hasRunningManagementWork() {
-		s.lifecycle.release(action)
-		return &lifecycleConflict{precondition("component management task is currently in progress")}
-	}
-	return nil
-}
-
-func (s *Service) hasRunningManagementWork() bool {
-	runningTask := false
-	s.tasks.Range(func(_, value any) bool {
-		if value.(*task).view(false).Status == taskRunning {
-			runningTask = true
-			return false
-		}
-		return true
-	})
-	if runningTask {
-		return true
-	}
-	if !s.catalog.TryLock() {
-		return true
-	}
-	s.catalog.Unlock()
-	if !s.builds.TryLock() {
-		return true
-	}
-	s.builds.Unlock()
-	return false
+	return s.lifecycle.tryAcquireLifecycle(action)
 }
 
 func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	environment := detectCoreEnvironment()
 	executablePath := ""
 	developmentMode := false
+	canRestart := false
 	if s.opt.CoreLifecycle != nil {
 		executablePath = s.opt.CoreLifecycle.ExecutablePath()
 		developmentMode = s.opt.CoreLifecycle.DevelopmentMode()
+		canRestart = s.opt.CoreLifecycle.CanRestart() && executablePath != ""
 	}
 	version := ""
 	if s.opt.CoreInfo != nil {
@@ -266,7 +258,7 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	capabilities := CoreLifecycleCapabilities{
 		Environment:    environment,
 		ExecutablePath: executablePath,
-		CanRestart:     s.opt.CoreLifecycle != nil && executablePath != "",
+		CanRestart:     canRestart,
 		CanShutdown:    s.opt.CoreLifecycle != nil,
 		CanSelfUpdate:  true,
 	}
@@ -280,6 +272,9 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	case developmentMode || isDevelopmentBuildVersion(version):
 		capabilities.CanSelfUpdate = false
 		capabilities.UnavailableReason = "self-update is disabled for development builds or development component mode"
+	case !canRestart:
+		capabilities.CanSelfUpdate = false
+		capabilities.UnavailableReason = "Core restart is not supported by the current host entry point"
 	case executablePath == "":
 		capabilities.CanSelfUpdate = false
 		capabilities.UnavailableReason = "Core executable path could not be resolved"

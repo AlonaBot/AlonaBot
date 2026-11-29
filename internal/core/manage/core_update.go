@@ -138,7 +138,12 @@ func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) 
 		return
 	}
 	status.TargetVersion = targetVersion
-	status.AdminAPIMajorWarning = s.checkReleaseWebUICompatibility(ctx, publication.Body)
+	warning, err := s.checkReleaseWebUICompatibility(ctx, publication.Body)
+	if err != nil {
+		fail(err, "")
+		return
+	}
+	status.AdminAPIMajorWarning = warning
 
 	assetName := coreArchiveAssetName(targetVersion, runtime.GOOS, runtime.GOARCH)
 	asset, err := selectCoreArchiveAsset(publication.Assets, assetName)
@@ -244,16 +249,19 @@ func (s *Service) fetchCoreRelease(ctx context.Context, apiBase, targetVersion s
 	return publication, nil
 }
 
-func (s *Service) checkReleaseWebUICompatibility(ctx context.Context, releaseBody string) string {
+func (s *Service) checkReleaseWebUICompatibility(ctx context.Context, releaseBody string) (string, error) {
 	declaredMajor, ok := parseReleaseAdminAPIMajor(releaseBody)
 	if !ok {
-		return ""
+		return "", nil
 	}
-	webUIMaxMajor, found := s.enabledWebUIAdminAPIMaxMajor(ctx)
+	webUIMaxMajor, found, err := s.enabledWebUIAdminAPIMaxMajor(ctx)
+	if err != nil {
+		return "", fmt.Errorf("check enabled WebUI compatibility: %w", err)
+	}
 	if !found || declaredMajor <= webUIMaxMajor {
-		return ""
+		return "", nil
 	}
-	return fmt.Sprintf("target Core declares admin_api_major %d, which exceeds the enabled WebUI admin_api_max_major %d; update the WebUI after upgrading Core", declaredMajor, webUIMaxMajor)
+	return fmt.Sprintf("target Core declares admin_api_major %d, which exceeds the enabled WebUI admin_api_max_major %d; update the WebUI after upgrading Core", declaredMajor, webUIMaxMajor), nil
 }
 
 func parseReleaseAdminAPIMajor(body string) (uint32, bool) {
@@ -268,29 +276,35 @@ func parseReleaseAdminAPIMajor(body string) (uint32, bool) {
 	return uint32(parsed), true
 }
 
-func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, bool) {
+func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, bool, error) {
 	if s.opt.Store == nil {
-		return 0, false
+		return 0, false, nil
 	}
 	installs, err := s.opt.Store.Installs(ctx)
 	if err != nil {
-		return 0, false
+		return 0, false, fmt.Errorf("list installed components: %w", err)
 	}
 	for _, install := range installs {
 		if install.Role != state.RoleWebUI || install.Uninstalled {
 			continue
 		}
 		enabled, err := s.opt.Store.Enabled(ctx, install.PluginID)
-		if err != nil || !enabled {
+		if err != nil {
+			return 0, false, fmt.Errorf("read enabled state for WebUI %s: %w", install.PluginID, err)
+		}
+		if !enabled {
 			continue
 		}
 		parsed, err := s.manifest(ctx, install.PluginID)
-		if err != nil || parsed.AdminAPIMaxMajor == 0 {
+		if err != nil {
+			return 0, false, fmt.Errorf("read manifest for WebUI %s: %w", install.PluginID, err)
+		}
+		if parsed.AdminAPIMaxMajor == 0 {
 			continue
 		}
-		return parsed.AdminAPIMaxMajor, true
+		return parsed.AdminAPIMaxMajor, true, nil
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 func coreArchiveAssetName(version, goos, goarch string) string {
@@ -433,6 +447,16 @@ func extractCoreBinary(archivePath, targetDir, expectedEntry, goos string) (stri
 }
 
 func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos string) (_ string, err error) {
+	var stagedPath string
+	// 先注册临时二进制清理，保证后续条目校验失败或关闭归档失败时一并清理并保留清理错误。
+	defer func() {
+		if err != nil && stagedPath != "" {
+			if removeErr := os.Remove(stagedPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+
 	input, err := os.Open(archivePath)
 	if err != nil {
 		return "", err
@@ -445,7 +469,6 @@ func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos stri
 	defer func() { err = errors.Join(err, gzipReader.Close()) }()
 
 	tarReader := tar.NewReader(gzipReader)
-	var stagedPath string
 	found := false
 	for {
 		header, nextErr := tarReader.Next()
@@ -485,13 +508,21 @@ func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos stri
 }
 
 func extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry string) (_ string, err error) {
+	var stagedPath string
+	defer func() {
+		if err != nil && stagedPath != "" {
+			if removeErr := os.Remove(stagedPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return "", invalid("Core archive is not valid zip: " + err.Error())
 	}
 	defer func() { err = errors.Join(err, reader.Close()) }()
 
-	var stagedPath string
 	found := false
 	for _, entry := range reader.File {
 		cleaned, pathErr := validateArchiveEntryPath(entry.Name)
@@ -519,9 +550,9 @@ func extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry string) (_ s
 		if openErr != nil {
 			return "", openErr
 		}
-		stagedPath, err = writeStagedCoreBinary(targetDir, content, "windows")
-		closeErr := content.Close()
-		if err = errors.Join(err, closeErr); err != nil {
+		writtenPath, writeErr := writeStagedCoreBinary(targetDir, content, "windows")
+		stagedPath = writtenPath
+		if err = errors.Join(writeErr, content.Close()); err != nil {
 			return "", err
 		}
 	}
@@ -587,26 +618,6 @@ func verifyCoreBinaryVersion(ctx context.Context, binaryPath, targetVersion stri
 	expected := "alonabot version " + targetVersion
 	if firstLine != expected && !strings.HasPrefix(firstLine, expected+" ") {
 		return invalid(fmt.Sprintf("preflight --version mismatch: got %q, want prefix %q", firstLine, expected))
-	}
-	return nil
-}
-
-// replaceCoreExecutable 先将现行可执行文件备份为 <executablePath>.bak，再将新二进制重命名就位；
-// 新二进制就位失败时尝试从备份恢复。备份保留供宿主机手动回滚。
-func replaceCoreExecutable(executablePath, stagedBinary string) error {
-	backupPath := executablePath + ".bak"
-	if err := os.Remove(backupPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("remove previous Core backup %s: %w", backupPath, err)
-	}
-	if err := os.Rename(executablePath, backupPath); err != nil {
-		return fmt.Errorf("backup current Core executable to %s: %w", backupPath, err)
-	}
-	if err := os.Rename(stagedBinary, executablePath); err != nil {
-		restoreErr := os.Rename(backupPath, executablePath)
-		if restoreErr != nil {
-			return fmt.Errorf("install new Core executable failed (%w) and rollback from backup also failed (%w)", err, restoreErr)
-		}
-		return fmt.Errorf("install new Core executable: %w", err)
 	}
 	return nil
 }
