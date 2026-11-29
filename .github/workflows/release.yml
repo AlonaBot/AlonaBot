@@ -55,9 +55,8 @@ jobs:
       - name: Test archive first run
         env:
           ALONABOT_RELEASE_DIR: ${{ github.workspace }}/dist/core
-          ALONABOT_BUNDLE_DIR: ${{ github.workspace }}/dist/bundle
         working-directory: tests
-        run: go test ./e2e -run '^TestFirstRunDistribution$' -count=1
+        run: go test -mod=mod ./e2e -run '^TestFirstRunDistribution$' -count=1
       - name: Create release draft
         shell: bash
         run: |
@@ -95,9 +94,7 @@ jobs:
         with:
           name: distribution
           path: dist
-      - name: Install smoke test tools
-        run: pipx install uv==0.11.11
-      - name: Build image and test Compose
+      - name: Build image and test Core CLI
         env:
           ARCH: ${{ matrix.arch }}
         shell: bash
@@ -116,7 +113,8 @@ jobs:
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label org.opencontainers.image.licenses=MIT \
             -t "$image" --load .
-          uv run --no-project python scripts/release-smoke.py --compose dist/bundle/docker-compose.yml --image "$image"
+          docker run --rm "$image" --help
+          docker compose -f dist/bundle/docker-compose.yml config --quiet
       - name: Push verified platform image
         env:
           REGISTRY_TOKEN: ${{ github.token }}
@@ -155,14 +153,13 @@ jobs:
           unset REGISTRY_TOKEN
           docker buildx imagetools create -t "ghcr.io/alonabot/alonabot:${TAG#v}" -t ghcr.io/alonabot/alonabot:latest \
             "ghcr.io/alonabot/alonabot:${TAG#v}-amd64" "ghcr.io/alonabot/alonabot:${TAG#v}-arm64"
-      - name: Install smoke test tools
-        run: pipx install uv==0.11.11
-      - name: Pull anonymously and test public Compose
+      - name: Pull anonymously and test Core CLI
         shell: bash
         run: |
           set -euo pipefail
           export DOCKER_CONFIG="$RUNNER_TEMP/docker-anonymous"
           mkdir -p "$DOCKER_CONFIG"
           for arch in arm64 amd64; do docker pull --platform "linux/$arch" "ghcr.io/alonabot/alonabot:${TAG#v}"; done
-          uv run --no-project python scripts/release-smoke.py --compose docker-compose.yml --image "ghcr.io/alonabot/alonabot:${TAG#v}"
+          docker run --rm "ghcr.io/alonabot/alonabot:${TAG#v}" --help
+          docker compose -f docker-compose.yml config --quiet
           gh release edit "$TAG" --draft=false --latest

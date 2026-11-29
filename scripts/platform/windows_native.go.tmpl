@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,8 +157,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	}
 	binary, plugin := filepath.Join(dir, "core.exe"), filepath.Join(dir, "plugin.exe")
 	for target, source := range map[string]string{binary: "./cmd/alonabot", plugin: pluginSource} {
-		command := exec.CommandContext(context.Background(), "go", fixtureBuildArgs("-overlay", overlay, "-o", target, source)...)
-		command.Dir = "../.."
+		command := fixtureBuildCommand("-overlay", overlay, "-o", target, source)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build native recovery fixture: %v\n%s", err, output)
 		}

@@ -34,7 +34,7 @@ def fixture_source(source):
         '\t\tif err := os.Mkdir(dir, 0o700); err != nil { t.Fatal(err) }',
     )
     return (
-        '//go:build unix\n\npackage main\nimport ("fmt"; "os"; "os/exec"; '
+        '//go:build unix\n\npackage main\nimport ("fmt"; "os"; '
         '"path/filepath"; "runtime"; "strings"; "testing")\n\n'
         + function
         + '\tfor _, version := range []string{"1.0.0", "2.0.0", "3.0.0"} {\n'
@@ -59,7 +59,7 @@ def management_source(source):
         'os.Getenv("ALONABOT_SCENARIO_PACKAGE_2"), os.Getenv("ALONABOT_SCENARIO_PACKAGE_3")',
     )
     source = replace_once(source, "\tdir := t.TempDir()", '\tdir := os.Getenv("ALONABOT_SCENARIO_DATA_DIR")')
-    for package in ("fmt", "os/exec", "runtime"):
+    for package in ("fmt", "runtime"):
         source = replace_once(source, f'\t"{package}"\n', "")
     source = replace_once(
         source,
@@ -241,7 +241,7 @@ def run(args):
     overlay = evidence / "overlay.json"
     overlay.write_text(json.dumps({"Replace": replacements}, indent=2) + "\n")
     subprocess.run(["gofmt", "-w", *replacements.values()], check=True)
-    command = ["go", "test", "-overlay", str(overlay), "-count=1", "-v", "./e2e", "-run", selected]
+    command = ["go", "test", "-mod=mod", "-overlay", str(overlay), "-count=1", "-v", "./e2e", "-run", selected]
     inputs = {
         "scenario": args.scenario,
         "platform": platform.platform(),

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -37,7 +36,7 @@ func TestT09ManagementFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		executable := filepath.Join(dir, "plugin")
-		command := exec.Command("go", fixtureBuildArgs("-o", executable, name)...)
+		command := fixtureBuildCommand("-o", executable, name)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build management fixture: %v\n%s", err, output)
 		}

@@ -21,6 +21,8 @@ import (
 	"time"
 )
 
+const consoleAdapterID = "console"
+
 // TestDevelopmentConsole 通过真实 CLI 创建工程、输入命令，并核对临时实例与管理员未写入设置。
 func TestDevelopmentConsole(t *testing.T) {
 	project := developmentConsoleProject(t)
