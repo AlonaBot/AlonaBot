@@ -41,9 +41,13 @@ English · [简体中文](README.zh-CN.md)
 | Component | Repository | Bundled deployment |
 | --- | --- | --- |
 | WebUI | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | Preinstalled and enabled |
-| Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | Preinstalled; enable after configuration |
+| Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | Preinstalled and enabled; usable after a model is configured |
+| Built-in plugin | [alonabot-plugin-builtin](https://github.com/AlonaBot/alonabot-plugin-builtin) | Preinstalled and enabled |
 | Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | Install as needed |
 | OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | Install as needed; currently supports receiving |
+| QQ | [alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | Install as needed |
+
+Preinstalled components are listed in [`internal/core/trust/preinstall.yaml`](internal/core/trust/preinstall.yaml).
 
 ## Documentation and contributing
 

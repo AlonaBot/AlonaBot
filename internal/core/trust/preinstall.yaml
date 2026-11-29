@@ -1,0 +1,5 @@
+# 预装组件清单：整合发行收录到 packages/，Core 首次启动时安装并启用。
+# 每个 ID 必须已在 official.yaml 中登记；新增预装组件时在此追加一项。
+- id: alonabot-agent-official
+- id: alonabot-webui-admin
+- id: alonabot-plugin-builtin-official

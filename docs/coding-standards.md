@@ -21,6 +21,7 @@ Use the domain terms in the guides/protocol so readers can map code to the same 
 | Adapter / Instance | Platform adapter / one configured platform account |
 | Session | One authenticated connection between Core and a component |
 | Generation | One committed combination of component program, configuration and data |
+| Official component, preinstalled component | A component whose ID and repository source are listed in `official.yaml` / one of those also listed in `preinstall.yaml`, bundled with the release and installed and enabled on first start |
 | Target / Actor | Send destination / event initiator; see sdk/message |
 | Route / Handler / Hook | Registered route / callback / interception before or after events/sends |
 | MessageChain / Segment | One logical send / its constituent segment |
