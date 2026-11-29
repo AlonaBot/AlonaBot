@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/process"
 )
 
 const (
@@ -34,28 +36,29 @@ func (t Toolchain) Output(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buff
 		cmd.Stdout = watch.track(cmd.Stdout)
 		cmd.Stderr = watch.track(cmd.Stderr)
 	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	if runtime.GOOS == "linux" {
-		name := fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid)
-		if err := os.WriteFile(name, []byte(buildOOMScore), 0); err != nil {
-			slog.Debug("could not adjust source build OOM score", "pid", cmd.Process.Pid, "error", err)
-		}
-	} else {
-		slog.Debug("source build OOM score adjustment is Linux only", "os", runtime.GOOS)
-	}
 	stop := func() {}
-	if watch != nil {
-		stop = watch.warnEvery(t.StallInterval)
-	}
-	err := cmd.Wait()
+	err := process.RunCommand(ctx, cmd, func() {
+		if runtime.GOOS == "linux" {
+			name := fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid)
+			if err := os.WriteFile(name, []byte(buildOOMScore), 0); err != nil {
+				slog.Debug("could not adjust source build OOM score", "pid", cmd.Process.Pid, "error", err)
+			}
+		} else {
+			slog.Debug("source build OOM score adjustment is Linux only", "os", runtime.GOOS)
+		}
+		if watch != nil {
+			stop = watch.warnEvery(t.StallInterval)
+		}
+	})
 	stop()
 	if err == nil {
 		return stdout.Bytes(), nil
 	}
 	if ctx.Err() != nil {
 		return stdout.Bytes(), errors.Join(ctx.Err(), err)
+	}
+	if cmd.ProcessState == nil { // 启动失败时没有可供 OOM 诊断的退出状态。
+		return stdout.Bytes(), err
 	}
 	if status, ok := cmd.ProcessState.Sys().(interface{ Signaled() bool }); ok && status.Signaled() || compilerKilled(stderr.String()) {
 		if t.Stderr != nil {

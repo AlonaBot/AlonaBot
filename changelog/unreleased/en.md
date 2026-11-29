@@ -12,6 +12,9 @@
 
 ### Fixed
 
+- Core validates ordinary inbound message chains before advancing the receive cursor and rechecks PreEvent rewrites, keeping malformed entity ranges out of plugins ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
+- When a partial platform send and reply-decoration storage both fail, callers receive both error reasons and existing receipts, preserving the platform error code and trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
+- Cancelling a source build or stopping Core reclaims the managed Go command and its compiler descendants before releasing the build lock and temporary directory ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - Failed asynchronous installs and updates retain affected components and warnings; `command.Get` returns valid menu entries alongside the original error ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - Nil AI Hook observers report `handler is nil` during registration, preventing a nil-function panic at execution time ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - `plugintest.Connect` records the Adapter from the actual send session, keeping cross-platform sends consistent with their instance and account ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).

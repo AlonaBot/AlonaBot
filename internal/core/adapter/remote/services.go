@@ -112,6 +112,12 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 			return invalid()
 		}
 		for _, chain := range eventChains(ev) {
+			if chain == nil {
+				continue
+			}
+			if err := validate.IncomingChain(chain); err != nil {
+				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+			}
 			if err := validate.IncomingSnapshots(chain, ev.Target); err != nil {
 				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 			}

@@ -56,7 +56,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 **一条消息的处理顺序**（[`internal/core/router`](../internal/core/router)）：
 
-1. Adapter 提交事件，Core 核对实例归属、持久化接收游标、重建可信字段。
+1. Adapter 提交事件，Core 核对实例归属和入站消息链结构，再持久化接收游标、重建可信字段。
 2. Router 按条数、字节和全局预算接纳；预算不足返回 queue full，由 Adapter 记一次丢弃。
 3. 按配置文件检查会话访问，计算 user/admin 权限。
 4. PreEvent Hook 可以改写业务载荷或终止分发；正在等待下一句话的多轮对话先取走匹配的消息。

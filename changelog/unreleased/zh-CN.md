@@ -12,6 +12,9 @@
 
 ### Fixed
 
+- Core 在推进接收游标前校验普通入站消息链，并复检 PreEvent 返回的消息结构，防止畸形实体范围进入插件 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
+- 平台发送部分失败且回复关联写入同时失败时，调用方收到两个错误原因和已有回执，保留原平台错误码与 trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
+- 取消源码构建或停止 Core 时回收受管 Go 命令及编译后代，确认进程树清空后才释放构建锁和暂存目录 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 异步安装／更新任务在失败时保留受影响组件与 warning；`command.Get` 同时返回有效菜单条目与原错误 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - AI Hook 的空观察者在注册时报告 `handler is nil`，避免执行时才触发空函数 panic ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - `plugintest.Connect` 按实际发送的会话记录 Adapter 身份，跨平台发送时与实例、账号保持一致 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。

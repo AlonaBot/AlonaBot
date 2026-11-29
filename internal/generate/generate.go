@@ -49,7 +49,7 @@ type Options struct {
 // Toolchain 指定运行 go 命令的可执行文件、构建环境与日志输出。
 type Toolchain struct {
 	Go            string        // go 可执行文件路径；空串从 PATH 查找。
-	Env           []string      // 非空时仅继承 PATH 和代理变量，并启用受管构建监控。
+	Env           []string      // 非空时仅继承 PATH 和代理变量，并启用受管监控与进程树回收。
 	Stderr        io.Writer     // 非空时同时接收 go 命令的标准错误与受管构建提示。
 	StallInterval time.Duration // 受管 Go 命令的无输出提示间隔。
 }

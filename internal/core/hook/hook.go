@@ -156,6 +156,12 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 				}
 				payload := rewritten.GetEventPayload()
 				for _, chain := range []*pb.MessageChain{payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()} {
+					if chain == nil {
+						continue
+					}
+					if err := validate.IncomingChain(chain); err != nil {
+						return current.EventPayload, false, preEventFailure(candidate, err)
+					}
 					if err := validate.IncomingSnapshots(chain, rewritten.Target); err != nil {
 						return current.EventPayload, false, preEventFailure(candidate, err)
 					}
