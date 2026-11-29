@@ -111,7 +111,7 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 	if prefix != "" {
 		fmt.Fprintln(log, "WARNING: Source archive is fetched through the GitHub download prefix without digest verification.")
 	}
-	_, err = s.copyGitHubArchive(ctx, prefix, address, file)
+	_, err = s.copyGitHubArchive(ctx, prefix, address, file, s.opt.Limits.MaxArchiveBytes)
 	if err := errors.Join(err, file.Close()); err != nil {
 		return nil, err
 	}

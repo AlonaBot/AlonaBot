@@ -16,6 +16,11 @@ import (
 // Enable 检查必需依赖并启动组件；静态 WebUI 只改变记录。
 func (s *Service) Enable(ctx context.Context, id string) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -55,6 +60,11 @@ func (s *Service) enable(ctx context.Context, in state.Install) error {
 // Disable 在明确确认依赖影响后停止组件，保留安装与数据。
 func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -85,6 +95,11 @@ func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err err
 // Restart 以当前 Active 建立新 Session，保持代次及其配置快照。
 func (s *Service) Restart(ctx context.Context, id string) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -123,6 +138,11 @@ const (
 // Uninstall 停止组件，确认依赖与清理对象后删除选定范围的受管内容。
 func (s *Service) Uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	if purge < PurgeNone || purge > PurgeAll {
 		return invalid("invalid purge scope")
 	}
@@ -254,6 +274,11 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 // Pin 持久化允许更新的精确 SemVer，空串解除。
 func (s *Service) Pin(ctx context.Context, id, constraint string) (err error) {
 	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return err
+	}
+	defer doneWork()
 	if constraint != "" && !manifest.ValidVersion(constraint) {
 		return invalid("pin must be an exact SemVer version")
 	}

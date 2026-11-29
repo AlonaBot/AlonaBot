@@ -2,6 +2,8 @@ package manage
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -51,8 +53,26 @@ func (s *Service) githubHTTPError(address string, response *http.Response) error
 	return errors.Join(fmt.Errorf("download %s: %s: %s", address, response.Status, raw), err, response.Body.Close())
 }
 
-// copyGitHubArchive 共用 Release 资产与源码归档的请求期限和大小上限。
-func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string, dest io.Writer) (int64, error) {
+func parseAssetSHA256(rawDigest string, requireDigest bool) ([]byte, error) {
+	if rawDigest == "" {
+		if requireDigest {
+			return nil, denied("GitHub asset has no digest; clear the download prefix and try again")
+		}
+		return nil, nil
+	}
+	algorithm, hexDigest, _ := strings.Cut(rawDigest, ":")
+	if algorithm != "sha256" {
+		return nil, denied("unsupported GitHub asset digest algorithm")
+	}
+	expected, err := hex.DecodeString(hexDigest)
+	if err != nil || len(expected) != sha256.Size {
+		return nil, denied("invalid GitHub asset digest")
+	}
+	return expected, nil
+}
+
+// copyGitHubArchive 共用 Release 资产与源码归档的请求期限，按调用方的上限传输。
+func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string, dest io.Writer, maxBytes int64) (int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opt.Tuning.InstallDownloadTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+original, nil)
@@ -66,11 +86,11 @@ func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string
 	if response.StatusCode != http.StatusOK {
 		return 0, s.githubHTTPError(request.URL.String(), response)
 	}
-	n, err := io.Copy(dest, io.LimitReader(response.Body, s.opt.Limits.MaxArchiveBytes+1))
+	n, err := io.Copy(dest, io.LimitReader(response.Body, maxBytes+1))
 	if err := errors.Join(err, response.Body.Close()); err != nil {
 		return n, err
 	}
-	if n > s.opt.Limits.MaxArchiveBytes {
+	if n > maxBytes {
 		return n, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "archive exceeds the size limit"}
 	}
 	return n, nil

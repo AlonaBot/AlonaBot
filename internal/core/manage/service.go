@@ -1,7 +1,8 @@
-// Package manage 提供组件生命周期、配置、权限、工具、会话、日志与诊断包的管理服务。
+// Package manage 提供 Core 与组件生命周期、配置、权限、工具、会话、日志与诊断包的管理服务。
 //
 // [Service] 共用 Core 的状态库、设置文件与策略；[Service.Handler] 经管理认证保护，
 // [Service.WebUI] 提供登录前可读取的静态页面。配置读取隐藏秘密，实例配置写回共享设置文件。
+// [CoreLifecycle] 将进程级动作交给宿主；自更新任务随 [Service.Wait] 排空后归还文件与状态访问权。
 // 管理 API 的调用方式见 docs/management-api.md 的 Management API 一节。
 package manage
 
@@ -78,6 +79,7 @@ type Options struct {
 
 	DevelopmentWebUI fs.FS                                                // 本次运行的静态根目录；nil 时选择已启用的安装包。
 	CoreInfo         func() (version, listen string, startedAt time.Time) // 总览在请求时读取同一个 Core 的构建版本、监听地址与启动时刻。
+	CoreLifecycle    CoreLifecycle                                        // 可选；Core 进程级重启、停机与自更新控制入口。
 	Telemetry        *telemetry.Sampler                                   // 可选；Core 进程与组件资源遥测采样器。
 
 	Scheduler             *scheduler.Scheduler
@@ -98,6 +100,7 @@ type Service struct {
 	builds    sync.Mutex // 串行化源码构建，以及工具链和构建缓存的下载与删除。
 	tasks     sync.Map   // 任务 ID → *task。
 	running   sync.WaitGroup
+	lifecycle coreLifecycleState // 进程级重启、停机与自更新的非阻塞互斥与状态追踪。
 }
 
 // New 创建复用 Core 装配资源的管理服务。
