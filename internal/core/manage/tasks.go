@@ -80,12 +80,18 @@ func (t *task) view(withLog bool) taskView {
 }
 
 // startTask 在后台运行 run 并立即返回任务 ID。Core 开始停机或任务被删除时取消 ctx；
+// 若当前有 Core 级重启、停机或自更新在进行中，则立即返回 409 冲突而不创建任务。
 // [Service.Wait] 等待全部任务结束。
-func (s *Service) startTask(action string, run func(ctx context.Context, log io.Writer) (any, error)) string {
+func (s *Service) startTask(action string, run func(ctx context.Context, log io.Writer) (any, error)) (string, error) {
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return "", err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &task{id: rand.Text(), action: action, cancel: cancel, status: taskRunning, createdAt: time.Now()}
 	s.tasks.Store(t.id, t)
 	s.running.Go(func() {
+		defer doneWork()
 		defer cancel()
 		if s.opt.Stopping != nil {
 			go func() { // 停机信号与任务结束谁先到都会让这个 goroutine 退出。
@@ -107,7 +113,7 @@ func (s *Service) startTask(action string, run func(ctx context.Context, log io.
 		}
 		t.status, t.result = taskSucceeded, result
 	})
-	return t.id
+	return t.id, nil
 }
 
 // Wait 等待全部后台任务结束；调用前应关闭 [Options.Stopping] 使任务取消。
