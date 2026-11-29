@@ -192,6 +192,10 @@ Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 
 
 `EventPayload.kind` 追加 command_menu_ready=13，string 字段为 adapter_id=1、adapter_instance_id=2、account_id=3、chat_id=4。Core 定向发送 `bot.command_menu_ready`，空 chat_id 表示实例手动就绪，非空表示聊天可用。Adapter 上报标准事件仍沿用原白名单。定义见 [Adapter 协议](../contracts/proto/alonabot/v1/adapter.proto)、[路由](../contracts/proto/alonabot/v1/route.proto)与[消息](../contracts/proto/alonabot/v1/message.proto)，生命周期与准入见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
 
+### 入站引用快照协议
+
+入站 `ReferenceSegment.snapshot=3` 为可选 `ForwardItem`，其内联消息链保存原消息内容及平台提供的来源和时间。Core 在入站、节点查询及 PreEvent 回传边界检查快照归属，递归登记与签发其中的媒体；SDK 出站编码省略快照。使用方式见[入站引用 API](agent-api.zh-CN.md#读取入站引用)。
+
 ### 消息描述与只读预检协议
 
 `core.message.describe` 接收 `DescribeMessageRequest{to=1}`，返回 `MessageDescription{formats=1, extensions=2, combinations=3}`；`core.message.check` 接收 `CheckMessageRequest{to=1, chain=2}`，返回 `CheckMessageResponse{status=1}`，均使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。SDK 的交互与定时用法见[出站消息 API](agent-api.zh-CN.md#按目标查询与预检出站消息)。

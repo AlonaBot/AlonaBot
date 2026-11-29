@@ -192,6 +192,10 @@ The shared messages are `CommandMenuRequest{instance_id=1, operation=2, menu=3}`
 
 `EventPayload.kind` adds command_menu_ready=13, with string fields adapter_id=1, adapter_instance_id=2, account_id=3 and chat_id=4. Core targets `bot.command_menu_ready`; an empty chat_id indicates instance manual readiness, otherwise chat availability. Adapter-reported standard events retain the existing allowlist. See the [Adapter protocol](../contracts/proto/alonabot/v1/adapter.proto), [routes](../contracts/proto/alonabot/v1/route.proto) and [messages](../contracts/proto/alonabot/v1/message.proto) for definitions, and [command menus](https://alonabot.github.io/en/docs/tutorial/commands#platform-command-menus) for lifecycle and permission rules.
 
+### Inbound reference snapshot protocol
+
+Inbound `ReferenceSegment.snapshot=3` is an optional `ForwardItem` whose inline chain retains original contents and platform-supplied source/time. Core checks ownership at inbound, node-query, and PreEvent-response boundaries, recursively registering and authorizing snapshot media. SDK outbound encoding omits snapshots. See the [inbound reference API](agent-api.md#read-inbound-references).
+
 ### Message description and read-only check protocol
 
 `core.message.describe` takes `DescribeMessageRequest{to=1}` and returns `MessageDescription{formats=1, extensions=2, combinations=3}`. `core.message.check` takes `CheckMessageRequest{to=1, chain=2}` and returns `CheckMessageResponse{status=1}`. Both use protobuf schema version 1. An omitted to uses the trusted parent target; admission follows current send rules. See the [outbound message API](agent-api.md#query-and-check-outbound-messages-by-target) for interactive and scheduled SDK usage.
