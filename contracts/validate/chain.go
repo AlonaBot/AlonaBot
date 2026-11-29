@@ -49,7 +49,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			}
 		case *pb.Segment_Text:
 			content++
-			err = text(d.Text)
+			err = text(d.Text, incoming)
 		case *pb.Segment_Image:
 			content++
 			err = media(d.Image.GetSource())
@@ -118,7 +118,7 @@ func extension(e *pb.ExtensionSegment) error {
 }
 
 // text 校验文本片段：非空 UTF-8、format 与 entities 互斥，以及每个实体的范围与类型约束。
-func text(t *pb.TextSegment) error {
+func text(t *pb.TextSegment, incoming bool) error {
 	// 1. 文本本身与 format。
 	s := t.GetText()
 	if s == "" {
@@ -159,7 +159,7 @@ func text(t *pb.TextSegment) error {
 	}
 	// 3. 逐个校验实体。
 	for i, e := range t.GetEntities() {
-		if err := entity(e, n, boundary); err != nil {
+		if err := entity(e, n, boundary, incoming); err != nil {
 			return fmt.Errorf("entities[%d]: %w", i, err)
 		}
 	}
@@ -167,8 +167,8 @@ func text(t *pb.TextSegment) error {
 }
 
 // entity 校验单个实体：类型已知、范围不越界且落在字符边界（boundary 由 text 计算），
-// url/external_user_id/language 只出现在对应类型上。
-func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool) error {
+// url/external_user_id/language 只出现在对应类型上，入站链接保留平台协议。
+func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool) error {
 	typ := e.GetType()
 	if typ == pb.EntityType_ENTITY_TYPE_UNSPECIFIED || !knownEnum(typ) {
 		return fmt.Errorf("unsupported entity type %d", int32(typ))
@@ -189,7 +189,7 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool) error {
 	switch {
 	case isLink != (e.Url != nil):
 		return fmt.Errorf("url is allowed and required only for text_link")
-	case isLink && !absoluteURL(e.GetUrl(), "https", "http"):
+	case isLink && !incoming && !absoluteURL(e.GetUrl(), "https", "http"):
 		return fmt.Errorf("text_link url is not an absolute http(s) URL")
 	case isMention != (e.ExternalUserId != nil) || (isMention && e.GetExternalUserId() == ""):
 		return fmt.Errorf("external_user_id is allowed and required only for text_mention")
