@@ -12,7 +12,9 @@ type Builder[In, Out any] struct{ service *service.Builder[In, Out] }
 func (b *Builder[In, Out]) Priority(p int32) *Builder[In, Out] { b.service.Priority(p); return b }
 
 // Handle 冻结当前阶段处理器，返回错误终止当前修改操作。
-func (b *Builder[In, Out]) Handle(fn func(*sdk.Context, In) (Out, error)) { b.service.Handle(fn) }
+func (b *Builder[In, Out]) Handle(fn func(*sdk.ServiceContext, In) (Out, error)) {
+	b.service.Handle(fn)
+}
 
 // ObserverBuilder 为观察阶段提供稳定 ID 和顺序。
 type ObserverBuilder[In any] struct {
@@ -23,8 +25,8 @@ type ObserverBuilder[In any] struct {
 func (b *ObserverBuilder[In]) Priority(p int32) *ObserverBuilder[In] { b.service.Priority(p); return b }
 
 // Handle 登记观察者；Agent 记录错误后继续后续观察者。
-func (b *ObserverBuilder[In]) Handle(fn func(*sdk.Context, In) error) {
-	b.service.Handle(func(c *sdk.Context, in In) (Observed, error) { return Observed{}, fn(c, in) })
+func (b *ObserverBuilder[In]) Handle(fn func(*sdk.ServiceContext, In) error) {
+	b.service.Handle(func(c *sdk.ServiceContext, in In) (Observed, error) { return Observed{}, fn(c, in) })
 }
 
 // BeforeRun 在插件或子插件内注册稳定 ID 的阶段服务。

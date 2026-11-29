@@ -71,7 +71,7 @@ The `sdk/agent/hook` package accepts `sdk.Registrar`, so registration works on P
 
 ```go
 hook.BeforeRequest(p, "weather").Priority(10).
-    Handle(func(c *sdk.Context, in hook.RequestInput) (hook.RequestPatch, error) {
+    Handle(func(c *sdk.ServiceContext, in hook.RequestInput) (hook.RequestPatch, error) {
         return hook.RequestPatch{Injections: []hook.InjectionChange{
             {Op: hook.Upsert, Key: "temperature", Scope: hook.Run, Text: "temperature: 28 C"},
         }}, nil
@@ -89,7 +89,7 @@ hook.BeforeRequest(p, "weather").Priority(10).
 | OnResponse | ResponseOutcome | error, observe rewritten response, actual usage and failure |
 | AfterRun | RunOutcome | error, observe Run result and failure |
 
-Every input contains Meta. Meta.RunID is empty for independent Generate, RequestID is set once a model request starts, Iteration starts at 1 inside a Run, and GoalID is set for Goal execution. Trusted caller identity, permissions, cancellation and deadlines come from `*sdk.Context`.
+Every input contains Meta. Meta.RunID is empty for independent Generate, RequestID is set once a model request starts, Iteration starts at 1 inside a Run, and GoalID is set for Goal execution. Trusted caller identity, permissions, cancellation and deadlines come from `*sdk.ServiceContext`.
 
 | Type/field | Contract |
 |---|---|
@@ -139,7 +139,7 @@ Start initializes state. Delta may buffer incomplete matches: receiving `sec` ca
 service.Discover(ctx, filter service.Filter) ([]service.Descriptor, error)
 service.StreamJSON[In, Delta, Out]("plugin_id/service_name")
 service.ServeStream(owner, declaration).Handle(
-    func(c *sdk.Context, in In, emit func(Delta) error) (Out, error) { /* ... */ })
+    func(c *sdk.ServiceContext, in In, emit func(Delta) error) (Out, error) { /* ... */ })
 declaration.Call(ctx, in, onDelta) (Out, error)
 ```
 

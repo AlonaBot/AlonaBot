@@ -35,7 +35,7 @@ func (a Action[T]) Button(label string, value T) message.Button {
 
 // On 开始构建 button.clicked 路由，route_id 固定为 button. 加动作名。
 func On[T any](r sdk.Registrar, a Action[T]) *Builder[T] {
-	scope := registry.For[*sdk.Context, sdk.Permission](r)
+	scope := registry.For(r)
 	event, set := scope.Button(a.name, a.version)
 	return &Builder[T]{event: event.(*sdk.EventBuilder), set: set}
 }
@@ -43,7 +43,7 @@ func On[T any](r sdk.Registrar, a Action[T]) *Builder[T] {
 // Builder 收集带类型的按钮回调，Handle 结束构建。
 type Builder[T any] struct {
 	event *sdk.EventBuilder
-	set   func(func(string) (any, error), func(*sdk.Context, any) error)
+	set   func(func(string) (any, error), any)
 }
 
 // Priority 设置路由优先级。
@@ -65,13 +65,34 @@ func (b *Builder[T]) Rule(rules ...sdk.Rule) *Builder[T] {
 }
 
 // Continue 让按钮 Handler 在独立的延续调用中执行。
-func (b *Builder[T]) Continue() *Builder[T] {
+func (b *Builder[T]) Continue() *ContinuationBuilder[T] {
 	b.event.Continue()
+	return &ContinuationBuilder[T]{b}
+}
+
+// ContinuationBuilder 登记在延续调用中执行的类型化按钮回调。
+type ContinuationBuilder[T any] struct{ *Builder[T] }
+
+// Priority 设置延续按钮路由的优先级。
+func (b *ContinuationBuilder[T]) Priority(p int32) *ContinuationBuilder[T] {
+	b.Builder.Priority(p)
 	return b
 }
 
-// Handle 登记接收解码后按钮值的处理函数。
-func (b *Builder[T]) Handle(h func(*sdk.Context, T) error) {
+// Permission 设置延续按钮每次点击所需的权限。
+func (b *ContinuationBuilder[T]) Permission(p sdk.Permission) *ContinuationBuilder[T] {
+	b.Builder.Permission(p)
+	return b
+}
+
+// Rule 按顺序追加延续按钮在原始调用期间检查的条件。
+func (b *ContinuationBuilder[T]) Rule(rules ...sdk.Rule) *ContinuationBuilder[T] {
+	b.Builder.Rule(rules...)
+	return b
+}
+
+// Handle 登记接收延续上下文与解码后按钮值的处理函数。
+func (b *ContinuationBuilder[T]) Handle(h func(*sdk.ContinuationContext, T) error) {
 	decode := func(raw string) (any, error) {
 		var value T
 		err := json.Unmarshal([]byte(raw), &value)
@@ -82,6 +103,22 @@ func (b *Builder[T]) Handle(h func(*sdk.Context, T) error) {
 		b.event.Handle(nil)
 		return
 	}
-	b.set(decode, func(c *sdk.Context, value any) error { return h(c, value.(T)) })
-	b.event.Handle(func(*sdk.Context) error { return nil })
+	b.set(decode, func(c *sdk.ContinuationContext, value any) error { return h(c, value.(T)) })
+	b.event.Handle(func(*sdk.ContinuationContext) error { return nil })
+}
+
+// Handle 登记接收解码后按钮值的处理函数。
+func (b *Builder[T]) Handle(h func(*sdk.EventContext, T) error) {
+	decode := func(raw string) (any, error) {
+		var value T
+		err := json.Unmarshal([]byte(raw), &value)
+		return value, err
+	}
+	if h == nil {
+		b.set(decode, nil)
+		b.event.Handle(nil)
+		return
+	}
+	b.set(decode, func(c *sdk.EventContext, value any) error { return h(c, value.(T)) })
+	b.event.Handle(func(*sdk.EventContext) error { return nil })
 }

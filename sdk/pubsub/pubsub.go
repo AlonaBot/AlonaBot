@@ -1,7 +1,7 @@
-// Package bus 声明、发布与订阅带类型的非持久 JSON 事件。
+// Package pubsub 声明、发布与订阅带类型的非持久 JSON 事件。
 //
 // [Event] 绑定名字与载荷，[Subscribe] 登记无 Actor 和默认目标的串行回调。
-package bus
+package pubsub
 
 import (
 	"context"
@@ -29,18 +29,18 @@ func Define[T any](name string) Event[T] { return Event[T]{name: name} }
 
 // Subscription 构建一条类型化订阅；Handle 结束声明。
 type Subscription[T any] struct {
-	scope       *registry.Scope[*sdk.Context, sdk.Permission]
+	scope       *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, sdk.Permission]
 	routeID     string
 	eventName   string
 	handles     int
 	afterHandle bool
-	handler     func(*sdk.Context, T) error
+	handler     func(*sdk.SubscriptionContext, T) error
 }
 
 // Subscribe 开始构建声明的 JSON 订阅，路由 ID 缺省为完整事件名。
-// 回调按 Session 串行执行，sdk.Context 无 Actor 与默认 Target。
+// 回调按 Session 串行执行，sdk.SubscriptionContext 无 Actor 与默认 Target。
 func Subscribe[T any](owner sdk.Registrar, e Event[T]) *Subscription[T] {
-	scope := registry.For[*sdk.Context, sdk.Permission](owner)
+	scope := registry.For(owner)
 	scope.Check()
 	r := scope.Subscriptions
 	s := &Subscription[T]{scope: scope, routeID: e.name, eventName: e.name}
@@ -57,10 +57,10 @@ func Subscribe[T any](owner sdk.Registrar, e Event[T]) *Subscription[T] {
 			return fmt.Errorf("subscription route %q: %w", s.routeID, err)
 		}
 		id = registry.SchemaID(scope.Resources().ServiceSchemas, scope.Entry(), id)
-		r.Subscriptions = append(r.Subscriptions, registry.Subscription[*sdk.Context]{Plugin: scope.Plugin, SubID: scope.SubID, Descriptor: &pb.RouteDescriptor{
+		r.Subscriptions = append(r.Subscriptions, registry.Subscription[*sdk.SubscriptionContext]{Plugin: scope.Plugin, SubID: scope.SubID, Descriptor: &pb.RouteDescriptor{
 			RouteId: s.routeID, Kind: pb.RouteKind_ROUTE_KIND_BUS_SUBSCRIPTION, DefaultEnabled: true,
 			Spec: &pb.RouteDescriptor_BusSubscription{BusSubscription: &pb.BusSubscriptionSpec{EventName: s.eventName, SchemaId: id, SchemaVersion: version, CallbackRouteId: s.routeID}},
-		}, Invoke: func(c *sdk.Context, payload []byte) error {
+		}, Invoke: func(c *sdk.SubscriptionContext, payload []byte) error {
 			var input T
 			if err := json.Unmarshal(payload, &input); err != nil {
 				c.Logger().Warn("decode bus event payload failed", "error", err)
@@ -84,7 +84,7 @@ func (s *Subscription[T]) ID(routeID string) *Subscription[T] {
 }
 
 // Handle 结束订阅声明，签名由类型参数约束。
-func (s *Subscription[T]) Handle(h func(*sdk.Context, T) error) {
+func (s *Subscription[T]) Handle(h func(*sdk.SubscriptionContext, T) error) {
 	s.scope.Check()
 	s.handles++
 	s.handler = h

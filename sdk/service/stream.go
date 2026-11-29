@@ -181,25 +181,25 @@ func (b *StreamBuilder[In, Delta, Out]) Reentrant() *StreamBuilder[In, Delta, Ou
 }
 
 // Handle 冻结流式处理器；每次调用的序号与状态单独保存。
-func (b *StreamBuilder[In, Delta, Out]) Handle(handler func(*sdk.Context, In, func(Delta) error) (Out, error)) {
+func (b *StreamBuilder[In, Delta, Out]) Handle(handler func(*sdk.ServiceContext, In, func(Delta) error) (Out, error)) {
 	id, version, err := registry.JSONType[Delta]()
 	original := b.builder.builder.Prepare
-	b.builder.builder.Prepare = func() (registry.Service[*sdk.Context], error) {
+	b.builder.builder.Prepare = func() (registry.Service[*sdk.ServiceContext], error) {
 		if err != nil {
-			return registry.Service[*sdk.Context]{}, err
+			return registry.Service[*sdk.ServiceContext]{}, err
 		}
 		if handler == nil {
-			return registry.Service[*sdk.Context]{}, fmt.Errorf("stream handler is nil")
+			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("stream handler is nil")
 		}
 		id = registry.SchemaID(b.builder.builder.Scope.Services.Schemas, b.builder.builder.Scope.Entry(), id)
 		if _, err := registry.ResolveSchema(b.builder.builder.Scope.Services.Schemas, id); err != nil {
-			return registry.Service[*sdk.Context]{}, err
+			return registry.Service[*sdk.ServiceContext]{}, err
 		}
 		b.builder.builder.DeltaSchemaID = id
 		b.builder.builder.DeltaSchemaVersion = version
 		return original()
 	}
-	b.builder.Handle(func(c *sdk.Context, in In) (Out, error) {
+	b.builder.Handle(func(c *sdk.ServiceContext, in In) (Out, error) {
 		var zero Out
 		if err := registry.RequireCapability(c, CapabilityStream); err != nil {
 			return zero, err

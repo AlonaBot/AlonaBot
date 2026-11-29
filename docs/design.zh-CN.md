@@ -71,8 +71,8 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 **跨插件协作**：
 
-- **服务调用**：带结果的同步调用，经 [`internal/core/broker`](../internal/core/broker) 转发到目标插件当前的 Session，目标休眠时按需唤醒。`InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`；Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取，`c.Event()` 为空。没有真实入站事件时，`chat_type` 为 `UNSPECIFIED`。
-- **Event Bus**：发布者只能用自己的命名空间，Core 接纳即返回；不持久化、不确认、不补发，离线的订阅者收不到。
+- **服务调用**：带结果的同步调用，经 [`internal/core/broker`](../internal/core/broker) 转发到目标插件当前的 Session，目标休眠时按需唤醒。`InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`；Service Handler 通过 `ServiceContext` 的 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取。没有真实入站事件时，`chat_type` 为 `UNSPECIFIED`。
+- **发布订阅（`sdk/pubsub`）**：发布者只能用自己的命名空间，Core 接纳即返回；不持久化、不确认、不补发，离线的订阅者收不到。
 
 **媒体**：媒体不塞进普通调用。上传按 1 MiB 分块并在提交时校验 SHA-256，得到绑定所有者 Session 和消费范围的 `MediaRef`；授权只能等同或收窄（[`media.proto`](../contracts/proto/alonabot/v1/media.proto)）。
 

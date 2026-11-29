@@ -19,7 +19,7 @@ import (
 
 type migrationState = dbhook.State
 
-type registrationScope = registry.State[*Context, Permission]
+type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]
 
 // Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
 // Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
@@ -45,14 +45,14 @@ type Plugin struct {
 	callbacks     map[string]bool
 	config        config.Values
 	configReady   bool
-	profileViews  atomic.Pointer[profileViews] // 整体发布，Context 取得的旧视图持续有效。
+	profileViews  atomic.Pointer[profileViews] // 整体发布，invocation 取得的旧视图持续有效。
 	running       atomic.Bool
 	errs          []error
 }
 
 // Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
 type Registrar interface {
-	registry.Owner[*Context, Permission]
+	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]
 }
 
 type pluginScope struct {
@@ -231,11 +231,10 @@ func requireResources(component any) error {
 }
 
 func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*Context, Permission]{
-		Plugin: p, SubID: subID,
-		Services: &p.services, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
-		TaskContext: func(c *Context) (*pb.Event, *wire.Inbound) { return c.event, c.inbound },
+	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, Permission]{
+		ServiceScope:  registry.ServiceScope[*ServiceContext, Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
+		Subscriptions: &p.subscriptions, Tasks: &p.tasks,
+		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
 		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,
-		Check:       p.checkRegistration,
 	})
 }

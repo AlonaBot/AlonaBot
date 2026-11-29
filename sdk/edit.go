@@ -11,7 +11,7 @@ import (
 )
 
 // Edit 编辑句柄所指的消息，关联当前 Handler 的父调用。
-func (c *Context) Edit(ref string, m message.Content) (*message.SendResult, error) {
+func (c *invocation) Edit(ref string, m message.Content) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}

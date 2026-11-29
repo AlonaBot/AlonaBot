@@ -46,7 +46,7 @@ func collectI18n(root *Plugin, reg *registration) error {
 
 // T 按本次调用 Actor 的语言、Core 默认语言、en-US 格式化文案。
 // args 为交替的字符串名字与值，值经 fmt.Sprint 格式化；问题在 Session 内去重后记 WARN。
-func (c *Context) T(key string, args ...any) string {
+func (c *invocation) T(key string, args ...any) string {
 	actor := c.actor
 	if c.event != nil {
 		actor = c.event.GetActor()

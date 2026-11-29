@@ -11,18 +11,21 @@ import (
 	"testing"
 	"time"
 
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 )
 
 // afterSendPlugin 通过真实 SDK 检查回执独立返回、观察顺序和出站禁令。
 func afterSendPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{})
-	p.Command("observe").Handle(func(c *sdk.Context) error {
+	p.Command("observe").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		ctx, cancel := context.WithTimeout(c, 100*time.Millisecond)
 		result, err := sdk.Send(ctx, c.Session(), message.Text("original"), sdk.Via(pipelineInstanceID))
@@ -40,7 +43,7 @@ func afterSendPlugin() *sdk.Plugin {
 		return pipelineAudit(pipelineRecord{Stage: "receipt-edit", MessageID: edited.PrimaryPlatformMessageID})
 	})
 	for _, id := range []string{"a", "b"} {
-		p.AfterSend().ID(id).Handle(func(c *sdk.Context, _ string, result *message.SendResult, sendErr error) error {
+		p.AfterSend().ID(id).Handle(func(c *sdk.AfterSendContext, _ string, result *message.SendResult, sendErr error) error {
 			if sendErr != nil || result == nil || result.PrimaryPlatformMessageID == "" {
 				return fmt.Errorf("incomplete platform receipt: %v %v", result, sendErr)
 			}
@@ -63,10 +66,10 @@ func afterSendPlugin() *sdk.Plugin {
 				if err := response.Body.Close(); err != nil {
 					return err
 				}
-				if _, err := c.SendTo("loop:group#topic", message.Text("recursive"), sdk.Via(pipelineInstanceID)); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer send ban: %v", err)
 				}
-				if _, err := c.Edit(result.Ref(), message.Text("recursive")); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := serviceapi.Proto[*pb.EditRequest, *pb.SendResult](wire.ServiceEdit).Call(c, &pb.EditRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer edit ban: %v", err)
 				}
 			}

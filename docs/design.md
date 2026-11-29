@@ -71,8 +71,8 @@ The protocol is defined in [`contracts/proto/alonabot/v1`](../contracts/proto/al
 
 **Cross-plugin collaboration**:
 
-- **Service calls**: synchronous calls with results, forwarded by [`internal/core/broker`](../internal/core/broker) to the target plugin's current Session, waking it on demand. `InvocationContext` inherits `actor`, `default_target` and `chat_type` from the parent event; Service handlers read them through `c.User()`, `c.Session()` and `c.ChatType()`, while `c.Event()` is nil. Without a real inbound event, `chat_type` is `UNSPECIFIED`.
-- **Event Bus**: publishers use only their own namespace and Core returns as soon as it admits the event; no persistence, acknowledgement or redelivery, so offline subscribers miss it.
+- **Service calls**: synchronous calls with results, forwarded by [`internal/core/broker`](../internal/core/broker) to the target plugin's current Session, waking it on demand. `InvocationContext` inherits `actor`, `default_target` and `chat_type` from the parent event; Service handlers read them through `ServiceContext` methods `c.User()`, `c.Session()` and `c.ChatType()`. Without a real inbound event, `chat_type` is `UNSPECIFIED`.
+- **Publish/subscribe (`sdk/pubsub`)**: publishers use only their own namespace and Core returns as soon as it admits the event; no persistence, acknowledgement or redelivery, so offline subscribers miss it.
 
 **Media**: media never travels inside ordinary calls. Uploads go in 1 MiB chunks and are checked against SHA-256 on commit, producing a `MediaRef` bound to its owner Session and consumer scope; grants can only stay equal or narrow ([`media.proto`](../contracts/proto/alonabot/v1/media.proto)).
 

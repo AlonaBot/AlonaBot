@@ -981,7 +981,7 @@ func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	var mu sync.Mutex
 	var received []message.CommandInvokedPayload
-	p.On(sdk.CommandInvoked).ID("command.invoked").Handle(func(_ *sdk.Context, payload *message.CommandInvokedPayload) error {
+	p.On(sdk.CommandInvoked).ID("command.invoked").Handle(func(_ *sdk.EventContext, payload *message.CommandInvokedPayload) error {
 		mu.Lock()
 		defer mu.Unlock()
 		received = append(received, *payload)
@@ -1434,21 +1434,21 @@ func main() {
  p:=sdk.NewPlugin()
  var mu sync.Mutex
  var hooks []message.Chain
- p.BeforeSend().ID("observe").Handle(func(_ *sdk.Context,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
+ p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
  p.Route(http.MethodGet,"/reply-hooks").HandleFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})
- p.Command("reply").Handle(func(c *sdk.Context)(message.Content,error){
+ p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
   result,err:=c.Send(message.Text("manual"));if err!=nil{return nil,err}
   if _,err:=c.Edit(result.Ref(),message.Text("edited"));err!=nil{return nil,err}
   return message.Text("automatic"),nil
  })
  var calls atomic.Int64
  p.Route("GET","/calls").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})
- p.Command("inspect").Handle(func(c *sdk.Context)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(sdk.Admin)))},nil})
- p.Command("number").Args("n").Handle(func(*sdk.Context,int64)error{return nil})
+ p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(sdk.Admin)))},nil})
+ p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
   builder:=service.Serve(p,service.JSON[toolArguments,toolArguments]("commands/"+entry.name)).Access(service.AccessPublic).Tool("Fixture tool",tool.DefaultConfirm)
   if entry.effect!=tool.Unspecified {builder.Effect(entry.effect)}
-  builder.Handle(func(*sdk.Context,toolArguments)(toolArguments,error){calls.Add(1);return toolArguments{},nil})
+  builder.Handle(func(*sdk.ServiceContext,toolArguments)(toolArguments,error){calls.Add(1);return toolArguments{},nil})
  }
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
@@ -1467,7 +1467,7 @@ import (
 type toolResult struct { Code,Error,Result string; Tools []tool.Info }
 func New()*sdk.Plugin{
  p:=sdk.NewPlugin();var mu sync.Mutex;results:=[]toolResult{}
- p.Command("tools").Args("action").Handle(func(c *sdk.Context,action string)error{
+ p.Command("tools").Args("action").Handle(func(c *sdk.CommandContext,action string)error{
   var out toolResult;var err error
   switch action {case "list":out.Tools,err=tool.List(c.Context());case "invoke":var result json.RawMessage;result,err=tool.Invoke(c.Context(),"commands/read",json.RawMessage("{}"));out.Result=string(result)}
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
@@ -1493,7 +1493,7 @@ func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
  p:=sdk.NewPlugin()
  var lastRun atomic.Int64
- p.Every("pulse",time.Second).Handle(func(c *sdk.Context)error{lastRun.Store(c.Event().OccurredAt.UnixMilli());return nil})
+ p.Every("pulse",time.Second).Handle(func(c *sdk.TaskContext)error{lastRun.Store(c.Event().OccurredAt.UnixMilli());return nil})
  p.Route(http.MethodGet,"/runs").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
@@ -1644,7 +1644,7 @@ func init(){genimpl.Register("main",genimpl.Resources{ConfigSchema:[]byte(%q)})}
 func main(){
  p:=sdk.NewPlugin()
  p.OnReady(func(context.Context)error{slog.Info("OnReady");return nil})
- p.Command("city").Handle(func(c *sdk.Context)(message.Content,error){return message.Chain{message.Text(c.Config().String("city"))},nil})
+ p.Command("city").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(c.Config().String("city"))},nil})
  if err:=sdk.Run(p);err!=nil{slog.Error("weather fixture failed","error",err);os.Exit(1)}}
 `, schema)
 	file, binary := filepath.Join(dir, "main.go"), filepath.Join(dir, "weather")
