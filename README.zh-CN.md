@@ -41,9 +41,13 @@
 | 组件 | 仓库 | 整合包 |
 | --- | --- | --- |
 | WebUI | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 预装并启用 |
-| Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 预装，配置后启用 |
+| Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 预装并启用，配置模型后可用 |
+| 内置插件 | [alonabot-plugin-builtin](https://github.com/AlonaBot/alonabot-plugin-builtin) | 预装并启用 |
 | Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 按需安装 |
 | OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 按需安装，当前支持接收 |
+| QQ | [alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | 按需安装 |
+
+预装组件由 [`internal/core/trust/preinstall.yaml`](internal/core/trust/preinstall.yaml) 集中登记。
 
 ## 文档与贡献
 

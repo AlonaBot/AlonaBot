@@ -17,7 +17,6 @@ import (
 
 const (
 	bundledPackagesDirectory = "packages"
-	officialWebUI            = "alonabot-webui-admin"
 	officialAdapterPrefix    = "alonabot-adapter-"
 )
 
@@ -76,16 +75,13 @@ func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir s
 			slog.Error(fmt.Sprintf("Failed to preinstall bundled component %s: %v", id, err), "plugin_id", id, "error", err)
 			continue
 		}
-		installed, err := management.Install(ctx, req)
-		if err != nil {
+		if _, err := management.Install(ctx, req); err != nil {
 			slog.Error(fmt.Sprintf("Failed to preinstall bundled component %s: %v", id, err), "plugin_id", id, "error", err)
 			continue
 		}
-		if id == officialWebUI && installed.Role == string(state.RoleWebUI) {
-			// 运行循环尚未接收管理回调；持久化意图后沿正常启动路径激活。
-			if err := c.store.SetEnabled(ctx, id, true); err != nil {
-				return err
-			}
+		// 预装组件默认启用；运行循环尚未接收管理回调，持久化意图后沿正常启动路径激活。
+		if err := c.store.SetEnabled(ctx, id, true); err != nil {
+			return err
 		}
 	}
 	if err := c.store.MarkPreinstalled(ctx); err != nil {
