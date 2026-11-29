@@ -1,0 +1,122 @@
+package app
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+)
+
+// LifecycleAction 标识管理端向 Core 主循环发出的进程级生命周期动作。
+type LifecycleAction int
+
+const (
+	// LifecycleNone 表示未收到进程级重启或停机请求。
+	LifecycleNone LifecycleAction = iota
+	// LifecycleRestart 表示优雅停机并释放全部锁后，以原启动环境重新启动 Core。
+	LifecycleRestart
+	// LifecycleShutdown 表示优雅停机并退出 Core 进程。
+	LifecycleShutdown
+)
+
+// RestartSpec 描述优雅停机并释放全部锁后原地接管重启所需的执行参数。
+type RestartSpec struct {
+	Executable string   `json:"executable"`
+	Args       []string `json:"args"`
+	Environ    []string `json:"environ"`
+	DataDir    string   `json:"data_dir"`
+}
+
+// ExecutablePath 返回启动极早期解析并锁定的 Core 可执行文件绝对路径。
+func (c *Core) ExecutablePath() string { return c.executablePath }
+
+// DevelopmentMode 报告本次 Core 是否以开发组件或开发 WebUI 模式启动。
+func (c *Core) DevelopmentMode() bool { return c.developmentMode }
+
+// RequestRestart 向主循环投递优雅重启信号，不经过 c.management.Wait 阻塞链。
+func (c *Core) RequestRestart() error {
+	return c.requestLifecycleAction(LifecycleRestart)
+}
+
+// RequestShutdown 向主循环投递优雅停机信号。
+func (c *Core) RequestShutdown() error {
+	return c.requestLifecycleAction(LifecycleShutdown)
+}
+
+func (c *Core) requestLifecycleAction(action LifecycleAction) error {
+	c.lifecycleMu.Lock()
+	if c.lifecycleAction != LifecycleNone {
+		c.lifecycleMu.Unlock()
+		return errors.New("Core lifecycle action is already scheduled")
+	}
+	c.lifecycleAction = action
+	c.lifecycleMu.Unlock()
+
+	select {
+	case c.lifecycleSignal <- action:
+		return nil
+	case <-c.stopping:
+		return errors.New("Core is already stopping")
+	}
+}
+
+// RestartSpec 在 Core.Wait 返回后报告是否请求了原地重启，并返回执行接管所需的快照参数。
+// 若存在延迟持锁或关闭失败，返回非 nil 错误，调用方必须放弃重启并以非 0 退出。
+func (c *Core) RestartSpec() (RestartSpec, bool, error) {
+	<-c.done
+	c.lifecycleMu.Lock()
+	action := c.lifecycleAction
+	locksReleased := c.locksReleased
+	c.lifecycleMu.Unlock()
+
+	if action != LifecycleRestart {
+		return RestartSpec{}, false, nil
+	}
+	if !locksReleased {
+		return RestartSpec{}, false, errors.New("Core shutdown did not release all locks; refusing to restart")
+	}
+	if c.executablePath == "" {
+		return RestartSpec{}, false, errors.New("Core executable path is empty; refusing to restart")
+	}
+	return RestartSpec{
+		Executable: c.executablePath,
+		Args:       slices.Clone(os.Args),
+		Environ:    slices.Clone(c.initialEnviron),
+		DataDir:    c.dir,
+	}, true, nil
+}
+
+// resolveExecutablePath 在启动早期解析当前进程可执行文件路径并展开符号链接，
+// 防止 Linux 上二进制改名后 os.Executable 跟随 inode 指向 .bak 路径。
+func resolveExecutablePath() string {
+	executable, err := os.Executable()
+	if err != nil || executable == "" {
+		return ""
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(executable); evalErr == nil && resolved != "" {
+		return resolved
+	}
+	if abs, absErr := filepath.Abs(executable); absErr == nil && abs != "" {
+		return abs
+	}
+	return executable
+}
+
+// hasDevelopmentComponents 判断组件列表是否包含非内置运行期 Adapter 的开发组件。
+func hasDevelopmentComponents(components []Component, runtimeAdapters map[string]settings.AdapterSettings) bool {
+	for _, entry := range components {
+		if entry.adapter != nil {
+			object := reflect.ValueOf(entry.adapter)
+			if !(object.Kind() == reflect.Pointer && object.IsNil()) {
+				if _, isRuntime := runtimeAdapters[entry.adapter.Descriptor().AdapterID]; isRuntime {
+					continue
+				}
+			}
+		}
+		return true
+	}
+	return false
+}

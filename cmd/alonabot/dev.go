@@ -95,6 +95,7 @@ func runDevelopment(dirs []string, dataDir string, reload, stdio bool, interval 
 			return err
 		}
 	}
+	options.DevelopmentMode = len(projects) > 0
 	options.Stdio = stdio
 	var console *consoleAdapter
 	if _, enabled := options.RuntimeAdapters[consoleAdapterID]; enabled {
@@ -131,6 +132,13 @@ func runDevelopment(dirs []string, dataDir string, reload, stdio bool, interval 
 	cancel()
 	if stopped != nil {
 		<-stopped
+	}
+	restartSpec, shouldRestart, specErr := core.RestartSpec()
+	if specErr != nil {
+		return errors.Join(err, specErr)
+	}
+	if err == nil && shouldRestart {
+		return app.Reexec(restartSpec)
 	}
 	return err
 }

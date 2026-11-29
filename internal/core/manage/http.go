@@ -48,6 +48,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	mux.HandleFunc("POST /api/v1/diagnostics", s.diagnostics)
 	mux.HandleFunc("GET /api/v1/core", s.coreInfo)
 	mux.HandleFunc("GET /api/v1/core/telemetry", s.coreTelemetry)
+	s.coreLifecycleRoutes(mux)
 	mux.HandleFunc("GET /api/v1/core/changelog", s.coreChangelog)
 	mux.HandleFunc("GET /api/v1/packages/{id}/changelog", s.packageChangelog)
 	mux.HandleFunc("GET /api/v1/packages/{id}/icon", s.icon)
@@ -242,6 +243,10 @@ func errorResponse(err error) (status int, result any) {
 	}
 	var conflict *configConflict
 	if errors.As(err, &conflict) {
+		status = http.StatusConflict
+	}
+	var lifecycleBusy *lifecycleConflict
+	if errors.As(err, &lifecycleBusy) {
 		status = http.StatusConflict
 	}
 	// 只省略单条 typed 错误的重复错误码，保留包装与聚合的完整上下文。

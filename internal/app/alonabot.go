@@ -65,6 +65,8 @@ type Options struct {
 	WebUIs             []fs.FS                             // 开发 WebUI；多于一个或含 nil 时返回原有的用法错误
 	RuntimeAdapters    map[string]settings.AdapterSettings // 本次运行的内置 Adapter 归属与实例，不写入设置文件。
 	RuntimeAdmins      []settings.Admin                    // 追加到本次运行的 Core Admin，设置重载后仍保留。
+	InitialEnviron     []string                            // 启动极早期捕获的未修改环境变量快照；为空时由 Start 入口捕获。
+	DevelopmentMode    bool                                // 以开发组件模式（如 alonabot run <dir>）启动时为真，禁止自更新。
 }
 
 // Core 持有已装配的运行资源；取消 Start 的 context 后调用 Wait 等待停止结果。
@@ -94,6 +96,14 @@ type Core struct {
 	runtimeAdapters map[string]settings.AdapterSettings
 
 	stoppedInstances map[[2]string]bool // 包与实例的运行期停用选择，跨 Session 保留；同样由操作队列串行访问。
+
+	initialEnviron  []string             // 代理环境变量改写前捕获的原始进程环境快照。
+	executablePath  string               // 启动早期解析并固定的 Core 可执行文件路径。
+	developmentMode bool                 // 本次是否处于开发组件或开发 WebUI 模式。
+	lifecycleSignal chan LifecycleAction // 独立于管理任务等待组的进程级重启/停机通知通道。
+	lifecycleMu     sync.Mutex
+	lifecycleAction LifecycleAction
+	locksReleased   bool // shutdown 完整释放全部组件、监听、SQLite 与 core.lock 后置真。
 }
 
 // Start 完成身份检查、握手、注册与激活后返回 Core；失败时清理已启动的部分。
@@ -102,6 +112,13 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// 在代理环境变量被修改之前捕获原始启动环境与可执行文件路径，供原地重启与自更新复用。
+	initialEnviron := slices.Clone(o.InitialEnviron)
+	if len(initialEnviron) == 0 {
+		initialEnviron = os.Environ()
+	}
+	executablePath := resolveExecutablePath()
+	developmentMode := o.DevelopmentMode || len(o.WebUIs) > 0 || hasDevelopmentComponents(o.Components, o.RuntimeAdapters)
 	if len(o.WebUIs) > 1 {
 		return nil, startupUsage(errors.New("WebUI option may only be registered once"))
 	}
@@ -145,7 +162,9 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		return nil, err
 	}
 	c := &Core{store: store, output: output, values: values, dir: dir, logLevel: o.LogLevel, done: make(chan struct{}), stopping: make(chan struct{}), operations: make(chan coreOperation), lifetime: ctx,
-		startedAt: time.Now().UTC(), runtimeAdapters: o.RuntimeAdapters, stdio: o.Stdio}
+		startedAt: time.Now().UTC(), runtimeAdapters: o.RuntimeAdapters, stdio: o.Stdio,
+		initialEnviron: initialEnviron, executablePath: executablePath, developmentMode: developmentMode,
+		lifecycleSignal: make(chan LifecycleAction, 1)}
 	fail := func(err error) (*Core, error) {
 		c.err = err
 		if ctx.Err() == context.Canceled && startupCleanupError(err) == nil {
@@ -390,9 +409,10 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		SleepPolicy: func(ctx context.Context, in state.Install) (manage.SleepPolicy, error) {
 			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
 		},
-		CoreInfo:  func() (string, string, time.Time) { return version, c.http.Addr, c.startedAt },
-		Telemetry: c.telemetry,
-		Adapters:  c.assembly.adapters, Scheduler: c.assembly.scheduler, State: c.assembly.componentState, InstanceSchema: c.instanceSchema(components),
+		CoreInfo:      func() (string, string, time.Time) { return version, c.http.Addr, c.startedAt },
+		CoreLifecycle: c,
+		Telemetry:     c.telemetry,
+		Adapters:      c.assembly.adapters, Scheduler: c.assembly.scheduler, State: c.assembly.componentState, InstanceSchema: c.instanceSchema(components),
 		InstanceStatus: func(ctx context.Context, id, instance string) (string, string, error) {
 			state, message := "stopped", ""
 			err := c.operation(ctx, func(context.Context) error {
@@ -509,8 +529,11 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 			http.Error(w, "Core is stopping", http.StatusServiceUnavailable)
 			return
 		}
-		// 调试调用沿业务链等待平台或 Handler，使用各自生命周期锁；元数据写锁与回收只覆盖管理变更。
-		if r.Method == http.MethodPost && (r.URL.Path == "/api/v1/debug/events" || r.URL.Path == "/api/v1/debug/adapters/call") {
+		// 调试调用沿业务链等待平台或 Handler，使用各自生命周期锁；进程生命周期与自更新写端点使用独立非阻塞互斥锁，
+		// 不受元数据写锁阻塞且不触发后置资源回收。
+		if (r.Method == http.MethodPost && (r.URL.Path == "/api/v1/debug/events" || r.URL.Path == "/api/v1/debug/adapters/call")) ||
+			strings.HasPrefix(r.URL.Path, "/api/v1/core/lifecycle/") ||
+			strings.HasPrefix(r.URL.Path, "/api/v1/core/update/") {
 			managementHandler.ServeHTTP(w, r)
 			return
 		}
@@ -741,6 +764,8 @@ running:
 		}
 		select {
 		case <-ctx.Done():
+			break running
+		case <-c.lifecycleSignal:
 			break running
 		case err := <-c.httpErrors:
 			c.err = fmt.Errorf("serve HTTP: %w", err)
@@ -1054,6 +1079,12 @@ func (c *Core) shutdown() error {
 		}
 	}
 	if pending {
+		c.lifecycleMu.Lock()
+		restartRequested := c.lifecycleAction == LifecycleRestart
+		c.lifecycleMu.Unlock()
+		if restartRequested {
+			slog.Log(context.Background(), logging.LevelCritical, "Core restart aborted because an in-process component callback is still holding locks")
+		}
 		go func() {
 			for _, running := range c.components {
 				if running == nil {
@@ -1065,7 +1096,13 @@ func (c *Core) shutdown() error {
 		}()
 		return result
 	}
-	return errors.Join(result, c.close())
+	closeErr := c.close()
+	if closeErr == nil {
+		c.lifecycleMu.Lock()
+		c.locksReleased = true
+		c.lifecycleMu.Unlock()
+	}
+	return errors.Join(result, closeErr)
 }
 
 func (c *Core) close() error {

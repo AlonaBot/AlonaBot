@@ -21,7 +21,8 @@ import (
 type reportedError struct{ error }
 
 func execute(args []string) int {
-	// 1. 参数与命令解析失败使用 usage 退出码；进入业务执行后切换为 failure。
+	// 1. 最先捕获未修改的原始启动环境；参数解析失败使用 usage 退出码，进入业务执行后切换为 failure。
+	initialEnviron := os.Environ()
 	code := exitUsage
 	var inputs []string
 	var values tune.Values
@@ -55,7 +56,7 @@ func execute(args []string) int {
 	}
 	runCommand.RunE = func(cmd *cobra.Command, args []string) error {
 		flags := cmd.Flags()
-		options := app.Options{DataDir: dataDir, Args: inputs}
+		options := app.Options{DataDir: dataDir, Args: inputs, InitialEnviron: initialEnviron}
 		if flags.Changed("listen") {
 			options.Listen = &listen
 		}
@@ -111,6 +112,7 @@ func execute(args []string) int {
 	root.AddCommand(managementCommands(&code)...)
 	root.AddCommand(logCommands(&code)...)
 	root.AddCommand(diagnoseCommand(&code))
+	root.AddCommand(internalRestartCommand(&code))
 	// 2. 由 Cobra 生成帮助，错误只在这里打印一次。
 	var helpErr error
 	help := root.HelpFunc()
@@ -134,4 +136,22 @@ func execute(args []string) int {
 		return code
 	}
 	return 0
+}
+
+func internalRestartCommand(code *int) *cobra.Command {
+	var parentHandle uint64
+	var specPath string
+	command := &cobra.Command{
+		Use:    "__internal-restart",
+		Short:  "Internal helper used to restart Core on Windows",
+		Hidden: true,
+		Args:   cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			*code = exitFailure
+			return app.RunWindowsRestartHelper(parentHandle, specPath)
+		},
+	}
+	command.Flags().Uint64Var(&parentHandle, "parent-handle", 0, "inherited parent process handle")
+	command.Flags().StringVar(&specPath, "spec", "", "path to serialized restart spec")
+	return command
 }
