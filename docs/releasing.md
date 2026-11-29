@@ -22,9 +22,9 @@ go run ./scripts/release-notes --version 0.1.0 > /tmp/alonabot-release-notes.md
 go run ./scripts/dist --version 0.1.0 --out ./dist
 ```
 
-构建需要 Go 和网络。默认只构建当前 checkout 的 Core。镜像使用的内部整合归档显式添加 `--bundle`，构建时分别查询 Agent 与 WebUI 仓库的最新正式 GitHub Release，再按返回的具体 tag 下载，核对包内来源、ID、版本、平台、build-info 与资源，组件归档逐字收录到整合归档；前端在 WebUI 自身发布时构建。默认目标为 `linux/amd64,linux/arm64,windows/amd64,darwin/amd64,darwin/arm64`，用 `--platforms linux/amd64,linux/arm64` 选择子集。
+构建需要 Go 和网络。默认只构建当前 checkout 的 Core。镜像使用的内部整合归档显式添加 `--bundle`，构建时按 [`internal/core/trust/preinstall.yaml`](../internal/core/trust/preinstall.yaml) 逐个查询预装组件仓库的最新正式 GitHub Release，再按返回的具体 tag 下载，核对包内来源、ID、版本、平台、build-info 与资源，组件归档逐字收录到整合归档；前端在 WebUI 自身发布时构建。默认目标为 `linux/amd64,linux/arm64,windows/amd64,darwin/amd64,darwin/arm64`，用 `--platforms linux/amd64,linux/arm64` 选择子集。
 
-每个平台生成 `alonabot-<version>-<os>-<arch>.tar.gz`，Windows 为 `.zip`；默认归档仅含 Core 可执行文件、MIT 许可证与记录源码版本的 `source.json`。`--bundle` 额外收录 `packages/<组件ID>/`，每个组件目录含本平台组件归档，源码记录列出实际整合的 Agent 与 WebUI。WebUI 包包含后台进程和同一份前端产物。
+每个平台生成 `alonabot-<version>-<os>-<arch>.tar.gz`，Windows 为 `.zip`；默认归档仅含 Core 可执行文件、MIT 许可证与记录源码版本的 `source.json`。`--bundle` 额外收录 `packages/<组件ID>/`，每个组件目录含本平台组件归档，`source.json` 的 `components` 以组件 ID 为键列出实际整合的组件与版本。WebUI 包包含后台进程和同一份前端产物。
 
 整合模式的 `<输出目录>/packages/<组件ID>/` 汇集所选平台归档。同次整合构建的所有目标平台使用同一组组件 tag；重新构建时会再次查询正式 Release。需要复用已经验收的内容时，使用原构建归档。Core 版本由 `--version` 注入，并通过 `GET /api/v1/core` 读取。
 

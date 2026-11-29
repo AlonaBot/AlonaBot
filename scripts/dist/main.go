@@ -20,6 +20,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
+	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
@@ -32,12 +33,17 @@ const (
 )
 
 type component struct {
-	dir, id, module string
+	id, module string
 }
 
-var components = []component{
-	{"agent", "alonabot-agent-official", "github.com/AlonaBot/alonabot-agent"},
-	{"webui", "alonabot-webui-admin", "github.com/AlonaBot/alonabot-webui"},
+// preinstalledComponents 按 internal/core/trust/preinstall.yaml 列出整合发行收录的组件。
+func preinstalledComponents() []component {
+	ids := trust.Preinstalled()
+	components := make([]component, 0, len(ids))
+	for _, id := range ids {
+		components = append(components, component{id: id, module: trust.Source(id)})
+	}
+	return components
 }
 
 type componentSource struct {
@@ -63,7 +69,7 @@ func run(ctx context.Context, args []string) (err error) {
 	flags.StringVar(&opt.version, "version", "", "Core release version (required)")
 	flags.StringVar(&opt.out, "out", "", "output directory (required)")
 	flags.StringVar(&opt.platforms, "platforms", defaultPlatforms, "comma-separated OS/arch targets")
-	flags.BoolVar(&opt.bundle, "bundle", false, "include WebUI and Agent packages for the integrated image")
+	flags.BoolVar(&opt.bundle, "bundle", false, "include the preinstalled component packages for the integrated image")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -98,12 +104,12 @@ func run(ctx context.Context, args []string) (err error) {
 	var sources map[string]componentSource
 	if opt.bundle {
 		sources = make(map[string]componentSource)
-		for _, c := range components {
+		for _, c := range preinstalledComponents() {
 			version, err := latestReleaseTag(ctx, c.module)
 			if err != nil {
 				return fmt.Errorf("resolve latest release for %s: %w", c.id, err)
 			}
-			sources[c.dir] = componentSource{Module: c.module, Version: version}
+			sources[c.id] = componentSource{Module: c.module, Version: version}
 		}
 	}
 	roots := make(map[string]string)
@@ -137,8 +143,8 @@ func run(ctx context.Context, args []string) (err error) {
 	}
 	// 3. 原样收录组件平台包，公开安装和预装使用同一份资产。
 	if opt.bundle {
-		for _, c := range components {
-			if err := collectComponent(ctx, c, sources[c.dir].Version, out, targets, roots); err != nil {
+		for _, c := range preinstalledComponents() {
+			if err := collectComponent(ctx, c, sources[c.id].Version, out, targets, roots); err != nil {
 				return fmt.Errorf("collect %s: %w", c.id, err)
 			}
 		}
