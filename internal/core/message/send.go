@@ -1,8 +1,8 @@
 // Package message 实现 Core 消息发送与编辑服务的目标准入和回执转发。
 //
 // [Service] 提供出站描述及只读预检，并根据可信父调用的原目标或持久化的实例许可准入。
-// 发送先校验载荷、目标和消息链，
-// 再执行出站 Hook、准备媒体消费租约并由注册的 Adapter 实例执行发送；结果与错误同时保留。
+// 发送先校验载荷、目标和消息链，再执行出站 Hook、准备媒体消费租约并由注册的 Adapter 实例执行发送；
+// 结果与错误同时保留。
 // 编辑仅接受文本及可选按钮，实例须声明能力并实现 adapter.Editor；
 // 撤回逐项返回结果，实例须声明能力并实现 adapter.Deleter。
 package message
@@ -39,7 +39,7 @@ type Hooks interface {
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
 	observe         func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo)
-	checkSource     func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error)
+	checkSource     func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权并补可信 MIME。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
 	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
@@ -215,7 +215,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := ctx.Err(); err != nil {
 		return rejectError(target, err)
 	}
-	// 9. 唯一一次发送完成后，观察任务独立处理，回执立即交给调用者。
+	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
 	if complete != nil {
@@ -231,6 +231,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			sendError = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "platform send completed; save reply decoration: " + err.Error()}
 		}
 	}
+	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
 	mapped, err := replyIndexes.result(result)
 	if err != nil {
 		if sendError == nil {

@@ -132,6 +132,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			}
 		}
 	}
+	// 6. 扩展名称已齐备，再校验标准格式及组合中的名称引用。
 	return messageDeclarations(descriptor)
 }
 

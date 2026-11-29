@@ -8,7 +8,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// replySources 将 Core 修饰后链的每个顶层片段映射到调用方原链；自动插入片段没有来源。
+// replySources 按发送链顶层片段的位置记录原链的零基索引。
+// nil 表示跳过映射；空来源表示 Core 插入的片段，forward 封装记录其中全部原片段。
 type replySources [][]uint32
 
 func newReplySources(chain *pb.MessageChain) replySources {
@@ -36,7 +37,7 @@ func (s replySources) result(result *pb.SendResult) (*pb.SendResult, error) {
 	if s == nil || result == nil {
 		return result, nil
 	}
-	// Adapter 回执属于协议边界；错误下标保留完整回执并报告，避免映射时越界。
+	// 1. 校验 Adapter 回执下标；越界时返回完整原回执及错误。
 	for _, part := range result.PartResults {
 		for _, index := range part.SegmentIndexes {
 			if uint64(index) >= uint64(len(s)) {
@@ -44,6 +45,7 @@ func (s replySources) result(result *pb.SendResult) (*pb.SendResult, error) {
 			}
 		}
 	}
+	// 2. 在副本中映射并去重，Core 插入片段的空来源不占原链下标。
 	mapped := proto.CloneOf(result)
 	for _, part := range mapped.PartResults {
 		var original []uint32

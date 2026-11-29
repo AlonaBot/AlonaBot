@@ -12,7 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// DescribeMessage 经已激活 Session 查询目标实例，Via 固定实例。
+// DescribeMessage 经已激活 Session 查询目标实例，opts 只接受 Via。
 func DescribeMessage(ctx context.Context, to string, opts ...SendOption) (*message.OutboundDescription, error) {
 	target, err := messageTarget(to, opts)
 	if err != nil {
@@ -33,7 +33,7 @@ func (c *invocation) DescribeMessage(to string, opts ...SendOption) (*message.Ou
 	return callDescribeMessage(c.ctx, target, c.inbound)
 }
 
-// CheckMessage 经已激活 Session 只读预检目标消息，保留状态及错误。
+// CheckMessage 经已激活 Session 只读预检目标消息，保留状态及错误，opts 只接受 Via。
 func CheckMessage(ctx context.Context, to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
 	target, err := messageTarget(to, opts)
 	if err != nil {
@@ -64,6 +64,7 @@ func messageTarget(to string, opts []SendOption) (*pb.Target, error) {
 	}
 	return convert.TargetToProto(to, options.via)
 }
+
 func callDescribeMessage(ctx context.Context, target *pb.Target, parent *wire.Inbound) (*message.OutboundDescription, error) {
 	result := &pb.MessageDescription{}
 	present, err := callMessageQuery(ctx, wire.ServiceDescribeMessage, &pb.DescribeMessageRequest{To: target}, result, parent)
@@ -72,6 +73,7 @@ func callDescribeMessage(ctx context.Context, target *pb.Target, parent *wire.In
 	}
 	return convert.OutboundDescriptionFromProto(result), err
 }
+
 func callCheckMessage(ctx context.Context, target *pb.Target, content message.Content, parent *wire.Inbound) (message.SupportStatus, error) {
 	chain, err := convert.ContentToProto(content, target)
 	if err != nil {
@@ -81,7 +83,10 @@ func callCheckMessage(ctx context.Context, target *pb.Target, content message.Co
 	_, err = callMessageQuery(ctx, wire.ServiceCheckMessage, &pb.CheckMessageRequest{To: target, Chain: chain}, result, parent)
 	return convert.SupportStatusFromProto(result.Status), err
 }
+
+// callMessageQuery 返回载荷是否存在及调用错误，允许有效结果与错误同时出现。
 func callMessageQuery(ctx context.Context, name string, request, result proto.Message, parent *wire.Inbound) (bool, error) {
+	// 1. 使用已激活的 Session，沿可信父调用关联 Trace 和回复许可。
 	session, err := currentSession(ctx)
 	if err != nil {
 		return false, err
@@ -96,6 +101,7 @@ func callMessageQuery(ctx context.Context, name string, request, result proto.Me
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+	// 2. 分别解码安全错误和有效载荷，解码失败时保留已有错误。
 	var publicError error
 	if response.Err != nil {
 		publicError = convert.ErrorFromProto(response.Err)

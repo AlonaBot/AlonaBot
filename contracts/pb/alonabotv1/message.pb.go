@@ -417,8 +417,11 @@ func (BotOfflineReason) EnumDescriptor() ([]byte, []int) {
 type SupportStatus int32
 
 const (
+	// 缺少声明或决定组合的元数据；SDK 对外表示为 unknown。
 	SupportStatus_SUPPORT_STATUS_UNSPECIFIED SupportStatus = 0
-	SupportStatus_SUPPORT_STATUS_SUPPORTED   SupportStatus = 1
+	// 已声明支持或本次可确定的预检通过。
+	SupportStatus_SUPPORT_STATUS_SUPPORTED SupportStatus = 1
+	// 已明确声明不支持或本次预检拒绝。
 	SupportStatus_SUPPORT_STATUS_UNSUPPORTED SupportStatus = 2
 )
 
@@ -2596,7 +2599,7 @@ type ReferenceSegment struct {
 	OriginalPlatformMessageId string `protobuf:"bytes,1,opt,name=original_platform_message_id,json=originalPlatformMessageId,proto3" json:"original_platform_message_id,omitempty"`
 	// 被回复消息所在的目标。
 	Target *Target `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
-	// 入站事件携带的原消息快照；发送引用时省略。
+	// 可选的入站原消息快照，须为同目标的内联 chain 且省略 platform_message_id；出站编码省略快照。
 	Snapshot      *ForwardItem `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3813,19 +3816,28 @@ func (x *ReadNodesResponse) GetItems() []*ForwardItem {
 
 // MessageFormat 描述一种标准格式或版本化扩展载荷。
 type MessageFormat struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Version          uint32                 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	Status           SupportStatus          `protobuf:"varint,3,opt,name=status,proto3,enum=alonabot.v1.SupportStatus" json:"status,omitempty"`
-	Description      string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
-	SchemaJson       string                 `protobuf:"bytes,5,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
-	ExampleJson      string                 `protobuf:"bytes,6,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
-	Sources          []string               `protobuf:"bytes,7,rep,name=sources,proto3" json:"sources,omitempty"`
-	TextLimit        *TextLimit             `protobuf:"bytes,8,opt,name=text_limit,json=textLimit,proto3" json:"text_limit,omitempty"`
-	ButtonLabelLimit *TextLimit             `protobuf:"bytes,9,opt,name=button_label_limit,json=buttonLabelLimit,proto3" json:"button_label_limit,omitempty"`
-	AdapterId        string                 `protobuf:"bytes,10,opt,name=adapter_id,json=adapterId,proto3" json:"adapter_id,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 标准格式名或 Adapter 声明的完整扩展名。
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// 标准格式为 1；扩展使用其声明的载荷版本。
+	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// 当前目标的声明状态；最终发送仍校验实际消息。
+	Status      SupportStatus `protobuf:"varint,3,opt,name=status,proto3,enum=alonabot.v1.SupportStatus" json:"status,omitempty"`
+	Description string        `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// 标准格式描述消息工具的 part，扩展描述指定版本的原始 payload。
+	SchemaJson string `protobuf:"bytes,5,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	// 标准格式提供完整 send_message 参数，扩展提供原始 payload 对象。
+	ExampleJson string `protobuf:"bytes,6,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	// SDK 媒体来源名；缺省表示来源支持情况未知。
+	Sources []string `protobuf:"bytes,7,rep,name=sources,proto3" json:"sources,omitempty"`
+	// 未声明时 absent；max 按 unit 指定的单位计量。
+	TextLimit *TextLimit `protobuf:"bytes,8,opt,name=text_limit,json=textLimit,proto3" json:"text_limit,omitempty"`
+	// 按钮标签限制，未声明时 absent，与回调令牌长度无关。
+	ButtonLabelLimit *TextLimit `protobuf:"bytes,9,opt,name=button_label_limit,json=buttonLabelLimit,proto3" json:"button_label_limit,omitempty"`
+	// 扩展所属 Adapter；标准格式可省略。
+	AdapterId     string `protobuf:"bytes,10,opt,name=adapter_id,json=adapterId,proto3" json:"adapter_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MessageFormat) Reset() {
@@ -3930,11 +3942,15 @@ func (x *MessageFormat) GetAdapterId() string {
 
 // MessageCombination 描述格式的编排约束及完整发送例子。
 type MessageCombination struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Formats       []string               `protobuf:"bytes,2,rep,name=formats,proto3" json:"formats,omitempty"`
-	Description   string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	ExampleJson   string                 `protobuf:"bytes,4,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 可在预检错误中引用的稳定规则名。
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// 本规则涉及的标准格式名或完整扩展名。
+	Formats []string `protobuf:"bytes,2,rep,name=formats,proto3" json:"formats,omitempty"`
+	// 编排限制的说明；具体检查由 Adapter 实现。
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// 可直接提交 send_message 的完整 JSON 对象。
+	ExampleJson   string `protobuf:"bytes,4,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3999,10 +4015,12 @@ func (x *MessageCombination) GetExampleJson() string {
 
 // MessageDescription 返回当前实例的出站格式、扩展与组合声明。
 type MessageDescription struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Formats       []*MessageFormat       `protobuf:"bytes,1,rep,name=formats,proto3" json:"formats,omitempty"`
-	Extensions    []*MessageFormat       `protobuf:"bytes,2,rep,name=extensions,proto3" json:"extensions,omitempty"`
-	Combinations  []*MessageCombination  `protobuf:"bytes,3,rep,name=combinations,proto3" json:"combinations,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 当前实例的标准格式声明；SDK 为未声明项补 unknown。
+	Formats []*MessageFormat `protobuf:"bytes,1,rep,name=formats,proto3" json:"formats,omitempty"`
+	// 按完整名称与载荷版本区分的扩展声明。
+	Extensions    []*MessageFormat      `protobuf:"bytes,2,rep,name=extensions,proto3" json:"extensions,omitempty"`
+	Combinations  []*MessageCombination `protobuf:"bytes,3,rep,name=combinations,proto3" json:"combinations,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4058,10 +4076,11 @@ func (x *MessageDescription) GetCombinations() []*MessageCombination {
 	return nil
 }
 
-// DescribeMessageRequest 按目标查询出站描述；省略 to 时使用可信父目标。
+// DescribeMessageRequest 按目标查询出站描述。
 type DescribeMessageRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	To            *Target                `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 省略时使用可信父目标；独立调用须显式提供。
+	To            *Target `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4103,11 +4122,12 @@ func (x *DescribeMessageRequest) GetTo() *Target {
 	return nil
 }
 
-// CheckMessageRequest 提交只读预检；省略 to 时使用可信父目标。
+// CheckMessageRequest 提交只读预检。
 type CheckMessageRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	To            *Target                `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
-	Chain         *MessageChain          `protobuf:"bytes,2,opt,name=chain,proto3" json:"chain,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 省略时使用可信父目标；独立调用须显式提供。
+	To            *Target       `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
+	Chain         *MessageChain `protobuf:"bytes,2,opt,name=chain,proto3" json:"chain,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

@@ -16,31 +16,31 @@ const (
 
 // MessageFormat 描述标准片段或指定版本的扩展载荷。
 type MessageFormat struct {
-	Name             string          `json:"name"`
-	Version          uint32          `json:"version"`
-	Status           SupportStatus   `json:"status"`
+	Name             string          `json:"name"`    // 标准格式名或 Adapter 声明的完整扩展名。
+	Version          uint32          `json:"version"` // 标准格式为 1；扩展使用声明的载荷版本。
+	Status           SupportStatus   `json:"status"`  // 描述当前目标的声明；最终发送仍会校验实际消息。
 	Description      string          `json:"description"`
-	SchemaJSON       json.RawMessage `json:"schema_json,omitempty"`  // 标准格式描述 part，扩展描述该版本的 payload。
-	ExampleJSON      json.RawMessage `json:"example_json,omitempty"` // 标准格式给完整 send_message 参数，扩展给 payload。
-	Sources          []string        `json:"sources,omitempty"`      // 缺省表示来源支持情况未知。
-	TextLimit        *TextLimit      `json:"text_limit,omitempty"`
-	ButtonLabelLimit *TextLimit      `json:"button_label_limit,omitempty"`
-	AdapterID        string          `json:"adapter_id,omitempty"`
+	SchemaJSON       json.RawMessage `json:"schema_json,omitempty"`        // 标准格式描述 part，扩展描述该版本的 payload。
+	ExampleJSON      json.RawMessage `json:"example_json,omitempty"`       // 标准格式给完整 send_message 参数，扩展给 payload。
+	Sources          []string        `json:"sources,omitempty"`            // SDK 来源名；incoming 在消息工具中写作 attachment，缺省表示未知。
+	TextLimit        *TextLimit      `json:"text_limit,omitempty"`         // nil 表示未声明文本限额，计量方式由 Unit 指定。
+	ButtonLabelLimit *TextLimit      `json:"button_label_limit,omitempty"` // nil 表示未声明按钮标签限额，与回调令牌长度无关。
+	AdapterID        string          `json:"adapter_id,omitempty"`         // 扩展所属 Adapter；标准格式可省略。
 }
 
 // CombinationRule 描述平台编排规则；ExampleJSON 包含完整 send_message 参数。
 type CombinationRule struct {
-	Name        string          `json:"name"`
-	Formats     []string        `json:"formats"`
+	Name        string          `json:"name"`    // 预检错误可引用的稳定规则名。
+	Formats     []string        `json:"formats"` // 涉及的标准格式名或完整扩展名。
 	Description string          `json:"description"`
 	ExampleJSON json.RawMessage `json:"example_json,omitempty"`
 }
 
 // OutboundDescription 汇集当前目标实例的标准格式、扩展和组合声明。
 type OutboundDescription struct {
-	Formats      []MessageFormat   `json:"formats"`
+	Formats      []MessageFormat   `json:"formats"` // SDK 补齐全部标准格式，未声明项的支持状态为 unknown。
 	Extensions   []MessageFormat   `json:"extensions"`
-	Combinations []CombinationRule `json:"combinations"`
+	Combinations []CombinationRule `json:"combinations"` // 编排说明；具体检查由 Adapter 实现。
 }
 
 // StandardFormats 返回各标准 part 的字段 Schema 和完整 send_message 例子。
@@ -59,7 +59,7 @@ func StandardFormats() []MessageFormat {
 	}
 	source := map[string]any{"oneOf": sources}
 	entity := object(map[string]any{
-		"type":         map[string]any{"type": "integer", "enum": []int{1, 2, 3, 4, 5, 6, 7, 8, 9}, "description": "1 bold, 2 italic, 3 underline, 4 strikethrough, 5 spoiler, 6 code, 7 pre, 8 text_link, 9 text_mention. url is required only for text_link; language is optional only for pre; external_user_id is required only for text_mention."},
+		"type":         map[string]any{"type": "integer", "enum": []EntityType{EntityBold, EntityItalic, EntityUnderline, EntityStrikethrough, EntitySpoiler, EntityCode, EntityPre, EntityTextLink, EntityTextMention}, "description": "1 bold, 2 italic, 3 underline, 4 strikethrough, 5 spoiler, 6 code, 7 pre, 8 text_link, 9 text_mention. url is required only for text_link; language is optional only for pre; external_user_id is required only for text_mention."},
 		"offset_utf16": map[string]any{"type": "integer", "minimum": 0},
 		"length_utf16": map[string]any{"type": "integer", "minimum": 1},
 		"url":          text, "language": text, "external_user_id": text,
@@ -94,7 +94,7 @@ func StandardFormats() []MessageFormat {
 		"version": map[string]any{"type": "integer", "minimum": 1},
 		"payload": map[string]any{"type": "object"},
 	}, "type", "version", "payload"))
-	// 3. 每个格式返回独立 Schema 和完整发送例子，平台声明只覆盖支持情况与限制。
+	// 3. 为每个格式编码字段 Schema 和完整发送例子。
 	out := make([]MessageFormat, 0, len(parts))
 	for i, part := range parts {
 		schema := alternatives[i].(map[string]any)
@@ -110,10 +110,11 @@ func StandardFormats() []MessageFormat {
 		case "buttons":
 			example = `{"parts":[{"type":"text","text":"Choose an option"},` + part.example + `]}`
 		}
+		// Schema 仅由固定 JSON 值构造，编码失败表示内部定义错误。
 		raw, err := json.Marshal(schema)
 		if err != nil {
 			panic(err)
-		} // Schema 仅由固定 JSON 值构造。
+		}
 		out = append(out, MessageFormat{Name: part.name, Version: 1, Status: SupportUnknown, Description: part.description, SchemaJSON: raw, ExampleJSON: json.RawMessage(example)})
 	}
 	return out

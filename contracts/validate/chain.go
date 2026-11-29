@@ -342,11 +342,12 @@ func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
 // IncomingChain 校验平台返回的递归链，允许平台合并转发资源标识。
 func IncomingChain(c *pb.MessageChain) error { return chain(c, "", true) }
 
-// IncomingSnapshots 校验新增引用快照及其目标，普通入站片段保持现行约定。
+// IncomingSnapshots 递归校验引用快照的结构及同目标归属；链中存在快照时 target 必须非 nil。
 func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
 	for index, segment := range c.GetSegments() {
 		pos := fmt.Sprintf("segment[%d]", index)
 		if r := segment.GetReference(); r.GetSnapshot() != nil {
+			// 1. 校验当前快照，并允许可信实例补齐省略的引用账号。
 			if target == nil {
 				return fmt.Errorf("%s: reference snapshot requires an enclosing target", pos)
 			}
@@ -356,10 +357,12 @@ func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
 			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
 				return fmt.Errorf("%s: reference snapshot must belong to the enclosing target", pos)
 			}
+			// 2. 嵌套引用继续使用同一外层目标。
 			if err := IncomingSnapshots(r.GetSnapshot().GetChain(), target); err != nil {
 				return fmt.Errorf("%s.reference.snapshot: %w", pos, err)
 			}
 		}
+		// 3. 转发条目中的引用快照遵守同一目标约束。
 		for nodeIndex, item := range segment.GetForward().GetItems() {
 			if err := IncomingSnapshots(item.GetChain(), target); err != nil {
 				return fmt.Errorf("%s.forward.items[%d]: %w", pos, nodeIndex, err)

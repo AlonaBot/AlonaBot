@@ -11,6 +11,7 @@ import (
 )
 
 func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. 解码请求，在运行锁下核对实例代次并取得本次执行对象。
 	request := &pb.AdapterSendRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -23,6 +24,7 @@ func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wir
 	}
 	checker, supported := entry.instance.(adapter.MessageChecker)
 	r.mu.Unlock()
+	// 2. 释放运行锁后调用 Adapter，允许其回调 Core；缺少接口时保留 unknown。
 	result := &pb.CheckMessageResponse{}
 	if supported {
 		status, safe := checker.CheckMessage(ctx, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))

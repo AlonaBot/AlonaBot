@@ -3,6 +3,7 @@
 // [Chain] 按顺序组成一次逻辑发送，[Segment] 与 Chain 都实现 [Content]。
 // 会话、消息句柄与用户身份使用 string，由 [SID]、[Ref]、[UID] 拼接，Parse 函数校验并拆分。
 // [Event] 与 [SendResult] 提供关联消息的句柄。
+// [OutboundDescription] 汇集目标实例的格式声明，[StandardFormats] 提供标准字段 Schema 与例子。
 // 对应的协议类型见 contracts/proto/alonabot/v1/message.proto 与 identity.proto。
 package message
 
@@ -114,7 +115,7 @@ type referenceOrigin = messagecodec.ReferenceOrigin
 type ReferenceSegment struct {
 	referenceOrigin
 	Ref      string
-	Snapshot *ForwardItem // 入站原消息的正文、来源和时间；发送时省略。
+	Snapshot *ForwardItem // 可选的同目标入站快照；nil 表示未提供，发送时省略。
 }
 
 // ForwardSource 保存转发条目的可选来源展示信息。

@@ -24,14 +24,15 @@ type declaration struct {
 	err     error
 }
 
-// ExtensionDeclaration 保存类型推导的 extension 声明，字段只由构造入口设置。
+// ExtensionDeclaration 保存类型推导的 extension 声明，可通过 Describe 补充用途和例子。
 type ExtensionDeclaration struct {
 	declaration
-	description string
-	example     string
+	description string // 可选用途说明。
+	example     string // JSON 编码的载荷例子；空串表示省略，由 Core 在 REGISTER 边界按 Schema 校验。
 }
 
-// Describe 附加用途和载荷例子；编码错误在 REGISTER 构造时报告。
+// Describe 返回附加用途和载荷例子的声明副本；example 为 nil 时省略例子。
+// 编码错误在 REGISTER 构造时报告，Schema 校验由 Core 接收 REGISTER 时执行。
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration {
 	d.description = description
 	if example == nil {

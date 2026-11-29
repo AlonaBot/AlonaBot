@@ -20,6 +20,7 @@ func (s *Service) SetCheckSource(prepare func(context.Context, router.Caller, *p
 
 // resolveTarget 复用发送的目标补齐、发信许可及实例账号绑定。
 func (s *Service) resolveTarget(ctx context.Context, caller router.Caller, invocation *router.Invocation, requested *pb.Target) (*pb.Target, adapter.Instance, *pb.ErrorInfo) {
+	// 1. 显式目标按可信父目标补齐，省略时沿用父目标。
 	var defaultTarget *pb.Target
 	if invocation != nil {
 		defaultTarget = invocation.DefaultTarget
@@ -37,6 +38,7 @@ func (s *Service) resolveTarget(ctx context.Context, caller router.Caller, invoc
 	if target == nil {
 		return nil, nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, SafeMessage: "no default target"}
 	}
+	// 2. 通过发信许可后，再确认运行实例的 Adapter 和账号绑定。
 	if safe := s.policy.CheckSend(ctx, caller.PluginID, invocation, target); safe != nil {
 		return nil, nil, safe
 	}
@@ -50,19 +52,22 @@ func (s *Service) resolveTarget(ctx context.Context, caller router.Caller, invoc
 	return target, instance, nil
 }
 
-// DescribeMessage 返回当前实例的实际声明；旧实例缺少声明时返回空描述。
+// DescribeMessage 返回当前实例的实际声明；未实现描述接口时返回空描述。
 func (s *Service) DescribeMessage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 按调用期限解码请求。
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	request := &pb.DescribeMessageRequest{}
 	if safe := decodeMessageQuery(in, request); safe != nil {
 		return wire.Response{Err: safe}
 	}
+	// 2. 沿可信父调用补齐目标并检查发信许可与实例绑定。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	_, instance, safe := s.resolveTarget(ctx, caller, invocation, request.To)
 	if safe != nil {
 		return wire.Response{Err: safe}
 	}
+	// 3. 返回可选接口的结果及错误，SDK 负责补齐未声明的标准格式。
 	if describer, ok := instance.(adapter.MessageDescriber); ok {
 		description, safe := describer.DescribeMessage(ctx)
 		return messageQueryResponse(description, safe)
@@ -120,6 +125,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	}
 	return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, nil)
 }
+
 func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: fmt.Sprintf("expected %s protobuf schema version 1", request.ProtoReflect().Descriptor().Name())}
@@ -129,9 +135,11 @@ func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	}
 	return nil
 }
+
 func checkResponse(status pb.SupportStatus, safe *pb.ErrorInfo) wire.Response {
 	return messageQueryResponse(&pb.CheckMessageResponse{Status: status}, safe)
 }
+
 func messageQueryResponse(result proto.Message, safe *pb.ErrorInfo) wire.Response {
 	if result == nil || !result.ProtoReflect().IsValid() {
 		return wire.Response{Err: safe}

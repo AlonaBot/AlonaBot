@@ -78,5 +78,6 @@ type NodesReader interface {
 // MessageChecker 检查格式、来源及组合；只读取消息和 Core 授权的元数据。
 // 不取媒体、请求平台、签发按钮或创建租约；缺少决定组合的元数据返回 unknown。
 type MessageChecker interface {
+	// CheckMessage 返回支持状态及具体错误；按钮尚未签发 CoreToken。
 	CheckMessage(ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error)
 }

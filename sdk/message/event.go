@@ -32,7 +32,7 @@ const (
 // TextLimit 声明单条文本的正整数上限与计量单位。
 type TextLimit struct {
 	Max  uint64   `json:"max"`
-	Unit TextUnit `json:"unit"`
+	Unit TextUnit `json:"unit"` // UTF-16 码元、Unicode 码点或 UTF-8 字节；声明限额时须指定。
 }
 
 // SourceKind 指定事件的来源类别。

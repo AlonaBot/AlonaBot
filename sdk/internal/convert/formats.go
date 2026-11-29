@@ -20,7 +20,7 @@ func SupportStatusFromProto(status pb.SupportStatus) message.SupportStatus {
 	}
 }
 
-// SupportStatusToProto 编码支持状态。
+// SupportStatusToProto 编码支持状态；空串按 unknown 处理，无效值返回 -1 供边界校验拒绝。
 func SupportStatusToProto(status message.SupportStatus) pb.SupportStatus {
 	switch status {
 	case message.SupportSupported:
@@ -40,6 +40,7 @@ func textLimitToProto(limit *message.TextLimit) *pb.TextLimit {
 	}
 	return &pb.TextLimit{Max: limit.Max, Unit: pb.TextUnit(limit.Unit)}
 }
+
 func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 	if limit == nil {
 		return nil
@@ -55,6 +56,7 @@ func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat 
 	}
 	return out
 }
+
 func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageFormat {
 	var out []message.MessageFormat
 	for _, f := range formats {
@@ -74,7 +76,9 @@ func CombinationsToProto(rules []message.CombinationRule) []*pb.MessageCombinati
 
 // OutboundDescriptionFromProto 补齐标准格式的 unknown 和 SDK 共用 Schema、例子。
 func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDescription {
+	// 1. 以全部标准格式的 unknown 为底稿，保留扩展声明。
 	out := &message.OutboundDescription{Formats: message.StandardFormats(), Extensions: messageFormatsFromProto(d.Extensions)}
+	// 2. 合并实例声明；仅为未提供的用途、Schema 和例子采用 SDK 默认内容。
 	for _, declared := range messageFormatsFromProto(d.Formats) {
 		for i, standard := range out.Formats {
 			if standard.Name != declared.Name {
@@ -93,6 +97,7 @@ func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDes
 			break
 		}
 	}
+	// 3. 复制组合说明，使调用方持有独立的格式名称切片。
 	for _, r := range d.Combinations {
 		out.Combinations = append(out.Combinations, message.CombinationRule{Name: r.Name, Formats: slices.Clone(r.Formats), Description: r.Description, ExampleJSON: json.RawMessage(r.ExampleJson)})
 	}

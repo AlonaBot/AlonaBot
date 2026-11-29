@@ -23,7 +23,9 @@ message AdapterDescriptor {
   repeated PermissionDeclaration permissions = 4;
   repeated EventDeclaration events = 5;
   repeated ActionDeclaration actions = 6;
+  // 标准格式声明；缺省项在 SDK 查询结果中补 unknown。
   repeated MessageFormat message_formats = 7;
+  // 供调用方查询的编排说明及完整发送例子。
   repeated MessageCombination message_combinations = 8;
 }
 
@@ -32,7 +34,9 @@ message ExtensionDeclaration {
   string name = 1;
   uint32 version = 2;
   string schema_json = 3;
+  // 可选的扩展用途说明。
   string description = 4;
+  // 可选的原始载荷 JSON 例子；存在时按 schema_json 校验。
   string example_json = 5;
 }
 

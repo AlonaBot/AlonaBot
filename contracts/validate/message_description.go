@@ -8,6 +8,7 @@ import (
 )
 
 func messageDeclarations(d *pb.AdapterDescriptor) error {
+	// 1. 校验标准格式的唯一性、支持状态、来源、限额及可选 Schema 和例子。
 	standard := map[string]bool{"text": true, "markdown": true, "image": true, "video": true, "voice": true, "file": true, "mention": true, "quote": true, "forward": true, "buttons": true}
 	formats := make(map[string]bool)
 	for _, f := range d.GetMessageFormats() {
@@ -52,9 +53,11 @@ func messageDeclarations(d *pb.AdapterDescriptor) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message format %q example must be a JSON object", f.Name)
 		}
 	}
+	// 2. 扩展已由 AdapterRegister 校验，将其加入组合规则可引用的名称集合。
 	for _, extension := range d.Extensions {
 		standard[extension.Name] = true
 	}
+	// 3. 校验组合规则的唯一性、格式引用及可选 JSON 对象例子。
 	combinations := make(map[string]bool)
 	for _, rule := range d.GetMessageCombinations() {
 		if rule.GetName() == "" || len(rule.GetFormats()) == 0 || rule.GetDescription() == "" {

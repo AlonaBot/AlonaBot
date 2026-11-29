@@ -122,15 +122,17 @@ func (ActionScope) EnumDescriptor() ([]byte, []int) {
 
 // AdapterDescriptor 声明安装包提供的平台能力、片段、权限、扩展事件与动作。
 type AdapterDescriptor struct {
-	state               protoimpl.MessageState   `protogen:"open.v1"`
-	AdapterId           string                   `protobuf:"bytes,1,opt,name=adapter_id,json=adapterId,proto3" json:"adapter_id,omitempty"`
-	Capabilities        []*Capability            `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	Extensions          []*ExtensionDeclaration  `protobuf:"bytes,3,rep,name=extensions,proto3" json:"extensions,omitempty"`
-	Permissions         []*PermissionDeclaration `protobuf:"bytes,4,rep,name=permissions,proto3" json:"permissions,omitempty"`
-	Events              []*EventDeclaration      `protobuf:"bytes,5,rep,name=events,proto3" json:"events,omitempty"`
-	Actions             []*ActionDeclaration     `protobuf:"bytes,6,rep,name=actions,proto3" json:"actions,omitempty"`
-	MessageFormats      []*MessageFormat         `protobuf:"bytes,7,rep,name=message_formats,json=messageFormats,proto3" json:"message_formats,omitempty"`
-	MessageCombinations []*MessageCombination    `protobuf:"bytes,8,rep,name=message_combinations,json=messageCombinations,proto3" json:"message_combinations,omitempty"`
+	state        protoimpl.MessageState   `protogen:"open.v1"`
+	AdapterId    string                   `protobuf:"bytes,1,opt,name=adapter_id,json=adapterId,proto3" json:"adapter_id,omitempty"`
+	Capabilities []*Capability            `protobuf:"bytes,2,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	Extensions   []*ExtensionDeclaration  `protobuf:"bytes,3,rep,name=extensions,proto3" json:"extensions,omitempty"`
+	Permissions  []*PermissionDeclaration `protobuf:"bytes,4,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	Events       []*EventDeclaration      `protobuf:"bytes,5,rep,name=events,proto3" json:"events,omitempty"`
+	Actions      []*ActionDeclaration     `protobuf:"bytes,6,rep,name=actions,proto3" json:"actions,omitempty"`
+	// 标准格式声明；缺省项在 SDK 查询结果中补 unknown。
+	MessageFormats []*MessageFormat `protobuf:"bytes,7,rep,name=message_formats,json=messageFormats,proto3" json:"message_formats,omitempty"`
+	// 供调用方查询的编排说明及完整发送例子。
+	MessageCombinations []*MessageCombination `protobuf:"bytes,8,rep,name=message_combinations,json=messageCombinations,proto3" json:"message_combinations,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
@@ -223,12 +225,14 @@ func (x *AdapterDescriptor) GetMessageCombinations() []*MessageCombination {
 
 // ExtensionDeclaration 声明平台专有片段的名称、版本与 JSON Schema。
 type ExtensionDeclaration struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Version       uint32                 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	SchemaJson    string                 `protobuf:"bytes,3,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
-	ExampleJson   string                 `protobuf:"bytes,5,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version    uint32                 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	SchemaJson string                 `protobuf:"bytes,3,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	// 可选的扩展用途说明。
+	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	// 可选的原始载荷 JSON 例子；存在时按 schema_json 校验。
+	ExampleJson   string `protobuf:"bytes,5,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
