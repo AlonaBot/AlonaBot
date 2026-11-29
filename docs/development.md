@@ -142,7 +142,7 @@ go test -race ./...
 uv run --no-project python scripts/integration.py --race
 ```
 
-For page-kit changes run `go test -race -v ./sdk/page ./examples/plugins/showcase` and `node --check sdk/page/kit.js`, and verify showcase/Core HTTP resource delivery in this repository. The WebUI repository owns iframe interaction, language and theme checks. For documentation, check links, anchors, code blocks and actual commands.
+The WebUI owns shared page resources and their injection; extension HTML references only its business assets. See the [WebUI development guide](https://github.com/AlonaBot/alonabot-webui/blob/main/docs/development.md) for script and style changes. For page declarations or resource references, run `go test -race ./internal/app -run TestWebUIComponents` and `go test ./examples/plugins/showcase` to verify showcase/Core HTTP resource delivery in this repository. The WebUI repository owns iframe interaction, language and theme checks. For documentation, check links, anchors, code blocks and actual commands.
 
 Cross-platform changes need actual runtime checks as well as cross-builds. Five targets: linux/amd64, linux/arm64, windows/amd64, darwin/amd64, darwin/arm64. Record builds separately from real runs; current results are in [release notes](../changelog/v0.1.0/en.md#added). Component repositories own real Telegram and paid Provider business checks, using authorized test credentials.
 

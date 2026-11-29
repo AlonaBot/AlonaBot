@@ -64,7 +64,7 @@ func New() *sdk.Plugin {
 	return p
 }
 
-// Page 提供使用 sdk/page 套件的示例插件页面。
+// Page 提供使用 WebUI 公共页面套件的示例插件页面。
 func (*Demo) Page(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(showcaseHTML))
@@ -75,8 +75,6 @@ const showcaseHTML = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <title>Showcase Page</title>
-  <link rel="stylesheet" href="kit.css">
-  <script src="kit.js"></script>
 </head>
 <body>
   <div class="ab-card">
