@@ -89,7 +89,7 @@ jobs:
 
           while IFS= read -r -d '' path; do
             case "$path" in
-              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|scripts/release-smoke.py|official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
+              internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|scripts/release-smoke.py|internal/core/trust/official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
             esac
             case "$path" in
               tests/*) has_tests=true ;;
@@ -166,7 +166,7 @@ jobs:
             esac
             case "$path" in
               contracts/*) printf '%s\n' contracts >> "$RUNNER_TEMP/root-test-dirs" ;;
-              official.yaml) printf '%s\n' internal/core/manage >> "$RUNNER_TEMP/root-test-dirs" ;;
+              internal/core/trust/official.yaml) printf '%s\n' internal/core/manage >> "$RUNNER_TEMP/root-test-dirs" ;;
             esac
           done < "$RUNNER_TEMP/affected-paths"
 
