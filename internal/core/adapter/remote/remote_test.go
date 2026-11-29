@@ -126,7 +126,10 @@ type loopActionResult struct {
 	Value string `json:"value"`
 }
 
-func observe(route string, c *sdk.Context, value *poke) error {
+func observe(route string, c interface {
+	Event() *message.Event
+	ChatType() message.ChatType
+}, value *poke) error {
 	report := observedEvent{Route: route, ChatType: c.ChatType()}
 	if payload, ok := c.Event().Payload.(*message.CreatedPayload); ok {
 		for _, segment := range payload.Chain {
@@ -173,7 +176,7 @@ func observe(route string, c *sdk.Context, value *poke) error {
 // registerLoopEvents 记录真实插件收到的权限和扩展载荷，barrier 用于确定完整派发已结束。
 func registerLoopEvents(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
-		r.On(sdk.MessageCreated).ID("stream").Handle(func(c *sdk.Context) error {
+		r.On(sdk.MessageCreated).ID("stream").Handle(func(c *sdk.EventContext) error {
 			parts := []string{"a😀", "b", "c", "d😀"}
 			index := 0
 			results, err := c.Stream(func(context.Context) (string, error) {
@@ -196,21 +199,21 @@ func registerLoopEvents(r *sdk.Plugin) {
 		})
 		return
 	}
-	r.On(sdk.MessageCreated).ID("loop").Handle(func(c *sdk.Context) error { return observe("loop", c, nil) })
-	r.On(sdk.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.Context, value *poke) error { return observe("extension", c, value) })
-	r.On(sdk.Scheduled).ID("barrier").Handle(func(c *sdk.Context) error { return observe("barrier", c, nil) })
+	r.On(sdk.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
+	r.On(sdk.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(sdk.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
 // registerLoopCommands 让扩展事件误入命令层时留下可观察记录。
 func registerLoopCommands(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "names-plugin" {
-		r.Command("echo").Alias("e").Args("value").Handle(func(c *sdk.Context, value string) error {
+		r.Command("echo").Alias("e").Args("value").Handle(func(c *sdk.CommandContext, value string) error {
 			return observe("cmd.echo:"+value, c, nil)
 		})
 		return
 	}
 	if os.Getenv(helperEnv) == "command-plugin" {
-		handler := func(*sdk.Context) error { return nil }
+		handler := func(*sdk.CommandContext) error { return nil }
 		r.Command("ping").Menu().Description("Ping the bot").Alias("p").Handle(handler)
 		r.Command("bare").Menu().Handle(handler)
 		r.Command("admin").Menu().Description("Admin command").Permission(sdk.Admin).Handle(handler)
@@ -220,7 +223,7 @@ func registerLoopCommands(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
 		return
 	}
-	r.Raw().Handle(func(c *sdk.Context) error { return observe("raw", c, nil) })
+	r.Raw().Handle(func(c *sdk.CommandContext) error { return observe("raw", c, nil) })
 }
 
 type loopAdapter struct{}
@@ -1699,7 +1702,7 @@ func newObjectPlugin() *sdk.Plugin {
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
 	sub := p.Sub("part").Permission(sdk.Anyone)
 	values := sub.Config()
-	sub.Command("object").Handle(func(c *sdk.Context, args struct {
+	sub.Command("object").Handle(func(c *sdk.CommandContext, args struct {
 		Name  string
 		Count int
 		Tail  string `arg:",raw" default:"fallback"`

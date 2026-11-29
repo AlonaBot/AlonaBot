@@ -48,35 +48,35 @@ func New() *sdk.Plugin {
 	p.OnConfigLoad(state.OnConfigLoad)
 	p.OnStart(state.OnStart)
 	g := p.Group("note")
-	g.Command("set").Handle(func(c *sdk.Context, key, value string) (message.Content, error) {
+	g.Command("set").Handle(func(c *sdk.CommandContext, key, value string) (message.Content, error) {
 		if err := saveNote(c, key, value); err != nil {
 			return nil, err
 		}
 		return reply(c, "note.saved", "key", key)
 	})
-	g.Command("get").Handle(func(c *sdk.Context, key string) (message.Content, error) {
+	g.Command("get").Handle(func(c *sdk.CommandContext, key string) (message.Content, error) {
 		value, err := readNote(c, key)
 		if err != nil {
 			return nil, err
 		}
 		return reply(c, "note.value", "key", key, "value", value)
 	})
-	g.Command("delete").Handle(func(c *sdk.Context, key string) (message.Content, error) {
+	g.Command("delete").Handle(func(c *sdk.CommandContext, key string) (message.Content, error) {
 		if err := deleteNote(c, key); err != nil {
 			return nil, err
 		}
 		return reply(c, "note.deleted", "key", key)
 	})
-	g.Command("hello").Handle(func(c *sdk.Context, name string) (message.Content, error) {
+	g.Command("hello").Handle(func(c *sdk.CommandContext, name string) (message.Content, error) {
 		return reply(c, "note.hello", "name", name)
 	})
-	g.Command("kvset").Handle(func(c *sdk.Context, key, value string) (message.Content, error) {
+	g.Command("kvset").Handle(func(c *sdk.CommandContext, key, value string) (message.Content, error) {
 		if err := kv.Set(c, key, []byte(value)); err != nil {
 			return nil, err
 		}
 		return reply(c, "note.saved", "key", key)
 	})
-	g.Command("kvget").Handle(func(c *sdk.Context, key string) (message.Content, error) {
+	g.Command("kvget").Handle(func(c *sdk.CommandContext, key string) (message.Content, error) {
 		value, ok, err := kv.Get(c, key)
 		if err != nil {
 			return nil, err
@@ -86,13 +86,13 @@ func New() *sdk.Plugin {
 		}
 		return reply(c, "note.value", "key", key, "value", string(value))
 	})
-	g.Command("fileset").Handle(func(c *sdk.Context, value string) (message.Content, error) {
+	g.Command("fileset").Handle(func(c *sdk.CommandContext, value string) (message.Content, error) {
 		if err := os.WriteFile(filepath.Join(sdk.PluginDataDir(c), noteFile), []byte(value), 0o600); err != nil {
 			return nil, err
 		}
 		return reply(c, "note.saved", "key", noteFile)
 	})
-	g.Command("fileget").Handle(func(c *sdk.Context) (message.Content, error) {
+	g.Command("fileget").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		value, err := os.ReadFile(filepath.Join(sdk.PluginDataDir(c), noteFile))
 		if err != nil {
 			return nil, err
@@ -126,7 +126,7 @@ func (*plugin) OnConfigLoad(ctx context.Context, raw json.RawMessage) (json.RawM
 	return json.Marshal(object)
 }
 
-func reply(c *sdk.Context, key string, args ...any) (message.Content, error) {
+func reply(c *sdk.CommandContext, key string, args ...any) (message.Content, error) {
 	return message.Chain{message.Text(c.T(key, args...))}, nil
 }
 

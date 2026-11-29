@@ -15,7 +15,7 @@ type Caller interface {
 }
 
 var (
-	_ Caller = (*sdk.Context)(nil)
+	_ Caller = (*sdk.CommandContext)(nil)
 	_ Caller = (*Client)(nil)
 	_ Caller = (*sdk.AdapterClient)(nil)
 )

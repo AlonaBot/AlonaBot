@@ -312,7 +312,7 @@ import (
 )
 func New() *sdk.Plugin {
  p := sdk.NewPlugin()
- p.Command("hello").Handle(func(c *sdk.Context) (message.Content, error) { return message.Chain{message.Text("source:"+c.Config().String("text"))}, nil })
+ p.Command("hello").Handle(func(c *sdk.CommandContext) (message.Content, error) { return message.Chain{message.Text("source:"+c.Config().String("text"))}, nil })
  return p
 }
 `

@@ -33,18 +33,18 @@ func Define[T any](name string) Type[T] { return Type[T]{name: name} }
 
 // Builder 收集类型化任务；Handle 结束登记。
 type Builder[T any] struct {
-	scope   *registry.Scope[*sdk.Context, sdk.Permission]
+	scope   *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, sdk.Permission]
 	handles int
-	handler func(*sdk.Context, T) error
+	handler func(*sdk.TaskContext, T) error
 }
 
 // On 开始在插件或子插件上登记任务，任务名在整个插件内共享。
 func On[T any](r sdk.Registrar, t Type[T]) *Builder[T] {
-	scope := registry.For[*sdk.Context, sdk.Permission](r)
+	scope := registry.For(r)
 	scope.Check()
 	b := &Builder[T]{scope: scope}
-	scope.Tasks.Pending = append(scope.Tasks.Pending, func() (registry.Task[*sdk.Context], error) {
-		route := registry.Task[*sdk.Context]{Name: t.name, SubID: scope.SubID}
+	scope.Tasks.Pending = append(scope.Tasks.Pending, func() (registry.Task[*sdk.TaskContext], error) {
+		route := registry.Task[*sdk.TaskContext]{Name: t.name, SubID: scope.SubID}
 		if b.handles != 1 || b.handler == nil {
 			return route, fmt.Errorf("task %q requires exactly one non-nil Handle", t.name)
 		}
@@ -56,7 +56,7 @@ func On[T any](r sdk.Registrar, t Type[T]) *Builder[T] {
 			return route, fmt.Errorf("task %q parameters must encode a JSON object", t.name)
 		}
 		handler := b.handler // 注册收集阶段固定本次 Session 的处理函数。
-		route.Invoke = func(c *sdk.Context) error {
+		route.Invoke = func(c *sdk.TaskContext) error {
 			// 协议边界核对任务身份，解码成功后才进入用户函数。
 			event, inbound := scope.TaskContext(c)
 			payload := event.GetEventPayload().GetScheduled()
@@ -77,7 +77,7 @@ func On[T any](r sdk.Registrar, t Type[T]) *Builder[T] {
 }
 
 // Handle 结束任务登记；缺失、重复或 nil 函数在 Run 收集注册时报错。
-func (b *Builder[T]) Handle(fn func(*sdk.Context, T) error) {
+func (b *Builder[T]) Handle(fn func(*sdk.TaskContext, T) error) {
 	b.scope.Check()
 	b.handles++
 	b.handler = fn

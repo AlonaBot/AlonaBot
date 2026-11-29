@@ -48,7 +48,7 @@ func toolPlugin(t *testing.T, policy toolapi.Default, calls *atomic.Int32) *sdk.
 		toolSchema[toolInput]():  []byte(`{"type":"object","properties":{"text":{"type":"string"},"fail":{"type":"boolean"}},"required":["text"]}`),
 		toolSchema[toolOutput](): []byte(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`),
 	}})
-	service.Serve(p, service.JSON[toolInput, toolOutput](toolPluginID+"/echo")).Access(service.AccessPublic).Tool("Core echo", policy).Handle(func(c *sdk.Context, in toolInput) (toolOutput, error) {
+	service.Serve(p, service.JSON[toolInput, toolOutput](toolPluginID+"/echo")).Access(service.AccessPublic).Tool("Core echo", policy).Handle(func(c *sdk.ServiceContext, in toolInput) (toolOutput, error) {
 		calls.Add(1)
 		if c.User() != "agentloop:member" || in.Text != "actual parameters" {
 			return toolOutput{}, errcode.InvalidArgument.New("unexpected actor or arguments")

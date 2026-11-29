@@ -21,39 +21,39 @@ type TaskArgs struct {
 
 func registerScenarios(p *sdk.Plugin) {
 	first, second, admin := button.Define[string]("first"), button.Define[string]("second"), button.Define[string]("admin")
-	click := func(c *sdk.Context, value string) error {
+	click := func(c *sdk.EventContext, value string) error {
 		return c.Reply(c.T("choice", "value", value, "user", c.User()))
 	}
 	button.On(p, first).Handle(click)
 	button.On(p, second).Handle(click)
 	button.On(p, admin).Permission(sdk.Admin).Handle(click)
-	p.Command("menu").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("menu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{
 			first.Button(c.T("first"), "one"), second.Button(c.T("second"), "two"),
 		})}, nil
 	})
-	p.Command("adminmenu").Handle(func(c *sdk.Context) (message.Content, error) {
+	p.Command("adminmenu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{admin.Button(c.T("admin"), "admin")})}, nil
 	})
-	p.Command("rule").Rule(sdk.ToMe()).Handle(func(c *sdk.Context) error { return c.Reply(c.T("pong")) })
-	p.Command("album").Handle(func(c *sdk.Context) error {
+	p.Command("rule").Rule(sdk.ToMe()).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("pong")) })
+	p.Command("album").Handle(func(c *sdk.CommandContext) error {
 		_, err := c.Send(message.Chain{message.ImageURL("https://example.com/one.png"), message.ImageURL("https://example.com/two.png")})
 		return err
 	})
-	p.Every("tick", scheduleInterval).Handle(func(c *sdk.Context) error {
+	p.Every("tick", scheduleInterval).Handle(func(c *sdk.TaskContext) error {
 		_, err := c.SendTo(message.SID("plugintest", "private:alice", ""), message.Text(c.T("tick")))
 		return err
 	})
 	task := taskapi.Define[TaskArgs]("remind")
-	taskapi.On(p, task).Handle(func(c *sdk.Context, args TaskArgs) error {
+	taskapi.On(p, task).Handle(func(c *sdk.TaskContext, args TaskArgs) error {
 		_, err := c.SendTo(args.Session, message.Text(args.Text))
 		return err
 	})
-	p.Command("remind").Args("key", "text").Handle(func(c *sdk.Context, key, text string) error {
+	p.Command("remind").Args("key", "text").Handle(func(c *sdk.CommandContext, key, text string) error {
 		_, err := task.At(c, time.Now().Add(scheduleInterval), TaskArgs{Session: c.Session(), Text: text}, taskapi.Key(key))
 		return err
 	})
-	p.Command("tasks").Handle(func(c *sdk.Context) error {
+	p.Command("tasks").Handle(func(c *sdk.CommandContext) error {
 		tasks, err := task.List(c)
 		if err != nil {
 			return err

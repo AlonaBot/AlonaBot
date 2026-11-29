@@ -57,7 +57,7 @@ func chainService(id string) serviceapi.Spec[chainInput, chainOutput] {
 func serviceChainBackgroundPlugin() *sdk.Plugin {
 	p := serviceChainPlugin()
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[chainInput, chainOutput](id+"/background")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.Context, in chainInput) (chainOutput, error) {
+	serviceapi.Serve(p, serviceapi.JSON[chainInput, chainOutput](id+"/background")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) {
 		// 后台根调用脱离本次 Handler，停止时须由 Core 按 Session 取消。
 		go func() {
 			_, err := chainService("c").Call(context.Background(), chainInput{Mode: "hang", Key: "background-stop"})
@@ -95,9 +95,9 @@ func serviceChainPlugin() *sdk.Plugin {
 		chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
 	}})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, chainService(id)).Access(serviceapi.AccessPublic).Handle(func(c *sdk.Context, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
+	serviceapi.Serve(p, chainService(id)).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
 	if id == "a" {
-		p.On(sdk.MessageCreated).ID("root").Handle(func(c *sdk.Context) error {
+		p.On(sdk.MessageCreated).ID("root").Handle(func(c *sdk.EventContext) error {
 			var in chainInput
 			if err := json.Unmarshal([]byte(c.Text()), &in); err != nil {
 				return err
@@ -114,7 +114,7 @@ func serviceChainPlugin() *sdk.Plugin {
 			out, err := chainService(target).Call(c.Context(), in)
 			return pipelineAudit(pipelineRecord{Stage: "root-result", Text: in.Key, Value: out.Value, Code: chainCode(err).String()})
 		})
-		p.BeforeSend().ID("service").Handle(func(c *sdk.Context, _ string, _ message.Chain) (message.Chain, error) {
+		p.BeforeSend().ID("service").Handle(func(c *sdk.BeforeSendContext, _ string, _ message.Chain) (message.Chain, error) {
 			_, err := chainService("b").Call(c.Context(), chainInput{Mode: "send", Key: "hook"})
 			return nil, pipelineAudit(pipelineRecord{Stage: "hook-result", Code: chainCode(err).String()})
 		})
@@ -132,11 +132,15 @@ func chainCode(err error) errcode.Code {
 	}
 	return errcode.Internal
 }
-func chainAudit(stage string, c *sdk.Context, in chainInput) error {
+func chainAudit(stage string, c interface {
+	Context() context.Context
+	User() string
+	Session() string
+}, in chainInput) error {
 	deadline, _ := c.Context().Deadline()
 	return pipelineAudit(pipelineRecord{Stage: stage, Text: in.Key, Route: in.Mode, User: c.User(), Session: c.Session(), Value: strconv.FormatInt(deadline.UnixMilli(), 10)})
 }
-func chainHandle(c *sdk.Context, id string, in chainInput) (chainOutput, error) {
+func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, error) {
 	if err := chainAudit("service", c, in); err != nil {
 		return chainOutput{}, err
 	}

@@ -19,23 +19,23 @@ import (
 const invocationSchemaVersion = 1
 
 func businessHandler(reg *registration) wire.Handler {
-	handlers := make(map[string]func(*Context) error, len(reg.Events)+len(reg.Schedules))
+	handlers := make(map[string]func(*invocation) error, len(reg.Events)+len(reg.Schedules))
 	rules := make(map[string][]Rule, len(reg.Events))
 	commands := make(map[string]command, len(reg.Commands))
 	deferredRoutes := make(map[string]bool, len(reg.Events))
 	functions := &continuationFunctions{functions: make(map[uint64]continuationFunction)}
 	for _, route := range reg.Events {
 		route := route
-		handlers[route.RouteID] = func(c *Context) error { return invokeEvent(c, route) }
+		handlers[route.RouteID] = func(c *invocation) error { return invokeEvent(c, route) }
 		rules[route.RouteID] = route.rules
 		deferredRoutes[route.RouteID] = route.continuation
 	}
 	// 定时任务与事件共用手动 Handler 路径，取消后仍等待用户函数实际返回。
 	for _, job := range reg.Schedules {
-		handlers[scheduleRoutePrefix+job.JobID] = job.Handler
+		handlers[scheduleRoutePrefix+job.JobID] = func(c *invocation) error { return job.Handler(&TaskContext{c.messages()}) }
 	}
 	for _, task := range reg.tasks {
-		handlers[taskRoutePrefix+task.Name] = task.Invoke
+		handlers[taskRoutePrefix+task.Name] = func(c *invocation) error { return task.Invoke(&TaskContext{c.messages()}) }
 	}
 	for _, command := range reg.Commands {
 		commands[commandRouteID(command)] = command
@@ -77,8 +77,12 @@ func businessHandler(reg *registration) wire.Handler {
 			if command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_REGEX {
 				groups = request.GetCommand().GetRegexGroups()
 			}
-			return invokeHandler(ctx, in, request, command.mode == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY, groups, command.rules, functions, command.continuation, func(c *Context) (message.Content, error) {
-				args[0] = reflect.ValueOf(c)
+			return invokeHandler(ctx, in, request, command.mode == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY, groups, command.rules, functions, command.continuation, func(c *invocation) (message.Content, error) {
+				if c.continuation {
+					args[0] = reflect.ValueOf(c.continuationView())
+				} else {
+					args[0] = reflect.ValueOf(c.commandView())
+				}
 				values := reflect.ValueOf(command.Handler).Call(args)
 				var result message.Content
 				if c.autoReply {
@@ -92,17 +96,17 @@ func businessHandler(reg *registration) wire.Handler {
 				return result, nil
 			})
 		}
-		return invokeHandler(ctx, in, request, false, nil, rules[in.Target], functions, deferredRoutes[in.Target], func(c *Context) (message.Content, error) { return nil, handler(c) })
+		return invokeHandler(ctx, in, request, false, nil, rules[in.Target], functions, deferredRoutes[in.Target], func(c *invocation) (message.Content, error) { return nil, handler(c) })
 	}
 }
 
-func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerRequest, autoReply bool, groups []string, rules []Rule, functions *continuationFunctions, deferred bool, handler func(*Context) (message.Content, error)) (response wire.Response) {
-	// 1. 为 Handler 建立独立有效期，返回或 panic 后取消所有仍在使用 Context 的工作。
+func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerRequest, autoReply bool, groups []string, rules []Rule, functions *continuationFunctions, deferred bool, handler func(*invocation) (message.Content, error)) (response wire.Response) {
+	// 1. 为 Handler 建立独立有效期，返回或 panic 后取消所有仍在使用 invocation 的工作。
 	parentContext := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	event := request.GetEvent()
 	scope, _ := ctx.Value(pluginContextKey{}).(pluginScope)
-	c := &Context{plugin: scope.plugin, subID: scope.subID, ctx: ctx, inbound: in, event: event, autoReply: autoReply, match: groups, continuations: functions, continuation: request.ContinuationOf != nil, commandConsumed: request.GetContext().GetCommandConsumed(), chatType: request.GetContext().GetChatType()}
+	c := &invocation{plugin: scope.plugin, subID: scope.subID, ctx: ctx, inbound: in, event: event, autoReply: autoReply, match: groups, continuations: functions, continuation: request.ContinuationOf != nil, commandConsumed: request.GetContext().GetCommandConsumed(), chatType: request.GetContext().GetChatType()}
 	c.freezeProfile(request.GetContext())
 	bindServiceContext(c)
 	outcome := &pb.HandlerOutcome{Propagation: pb.Propagation_PROPAGATION_CONTINUE}
@@ -157,11 +161,11 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			if !ok || fn.routeID != in.Target {
 				return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "continuation function not found")
 			}
-			handler = func(c *Context) (message.Content, error) { return nil, fn.fn(c) }
+			handler = func(c *invocation) (message.Content, error) { return nil, fn.fn(c.continuationView()) }
 		}
 	}
 	for _, rule := range rules {
-		matched, err = rule(c)
+		matched, err = rule(&RuleContext{c.eventView()})
 		if err != nil || !matched {
 			break
 		}
@@ -203,7 +207,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 }
 
 // Match 返回本次 Regex 的捕获组，包含下标 0 的整体匹配；其他路由返回 nil。
-func (c *Context) Match() []string { return c.match }
+func (c *invocation) Match() []string { return c.match }
 
 func commandArguments(command command, invocation *pb.CommandInvocation, target *pb.Target) ([]reflect.Value, error) {
 	// 1. 在协议边界核对载荷与注册描述；Handler 签名已在 collect 时检查。

@@ -169,7 +169,7 @@ func TestAgentServices(t *testing.T) {
 			generationCallers := make(chan string, 1) // 将 Handler 观察到的可信身份交回测试。
 			replacement := sdk.NewPlugin()
 			genresources.Bind(replacement, agentServiceResources(t, replacementID, "agent"))
-			serviceapi.Serve(replacement, llm.GenerateService).Access(serviceapi.AccessPublic).Handle(func(c *sdk.Context, _ llm.Request) (llm.Response, error) {
+			serviceapi.Serve(replacement, llm.GenerateService).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, _ llm.Request) (llm.Response, error) {
 				generationCallers <- c.Caller()
 				return llm.Response{Text: replacementID, Model: replacementID}, nil
 			})
@@ -248,14 +248,14 @@ func startAgentServices(t *testing.T, configuration map[string]any) *Core {
 	for _, id := range []string{serviceCallerID, serviceDeniedID} {
 		p := sdk.NewPlugin()
 		genresources.Bind(p, agentServiceResources(t, id, "plugin"))
-		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+serviceGenerate)).Handle(func(c *sdk.Context, req llm.Request) (llm.Response, error) {
+		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+serviceGenerate)).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
 			return llm.Generate(c.Context(), req)
 		})
-		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+serviceAsk)).Handle(func(c *sdk.Context, req llm.Request) (llm.Response, error) {
+		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+serviceAsk)).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
 			response, err := llm.Generate(c.Context(), llm.Request{Messages: []llm.Message{{Role: "user", Text: req.Messages[0].Text}}})
 			return llm.Response{Text: response.Text}, err
 		})
-		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+servicePrivate)).Handle(func(c *sdk.Context, _ llm.Request) (llm.Response, error) {
+		serviceapi.Serve(p, serviceapi.JSON[llm.Request, llm.Response](id+"/"+servicePrivate)).Handle(func(c *sdk.ServiceContext, _ llm.Request) (llm.Response, error) {
 			_, err := serviceapi.JSON[optionsapi.Query, optionsapi.Page](serviceSource).Call(c.Context(), optionsapi.Query{Limit: 10})
 			return llm.Response{}, err
 		})

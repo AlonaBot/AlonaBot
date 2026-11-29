@@ -288,10 +288,10 @@ func New() *sdk.Plugin {
   if err:=db.QueryRowContext(ctx,"SELECT value FROM wake_marker").Scan(&value);err!=nil{return err}
   if value!="original"{return fmt.Errorf("database value changed: %q",value)};return nil
  })
- p.Command("ping").Rule(sdk.ToMe()).Handle(func(c *sdk.Context) error {
+ p.Command("ping").Rule(sdk.ToMe()).Handle(func(c *sdk.CommandContext) error {
   ev:=c.Event();if c.User()!="loop:alice" || c.Session()!="loop:group#topic" || ev.Actor.ExternalUserID!="alice" { return fmt.Errorf("trusted command context changed") };return observe("command")
  })
- service.Serve(p, service.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.Context, in *pb.PublishRequest) (*pb.PublishResponse,error) {
+ service.Serve(p, service.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.ServiceContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
   if err := observe("service"); err != nil { return nil,err }; return &pb.PublishResponse{EventId:in.EventName},nil
  })
  p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request) {

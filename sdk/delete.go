@@ -13,7 +13,7 @@ import (
 )
 
 // Delete 撤回同一会话和实例的消息，关联当前 Handler 的父调用与期限。
-func (c *Context) Delete(refs ...string) (*message.DeleteResult, error) {
+func (c *invocation) Delete(refs ...string) (*message.DeleteResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}

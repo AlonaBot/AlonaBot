@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"log/slog"
 	"path/filepath"
+	"slices"
 )
 
 // handlerParamNames 复用已检查的构建视图，仅记录插件及其本模块依赖中的 Handler。
@@ -63,7 +64,7 @@ func (s *scan) handlerParamNames(info *types.Info, paths []string) {
 					return true
 				}
 				named, ok := types.Unalias(pointer.Elem()).(*types.Named)
-				if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != sdkPath || named.Obj().Name() != "Context" {
+				if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != sdkPath || !slices.Contains([]string{"CommandContext", "ContinuationContext"}, named.Obj().Name()) {
 					return true
 				}
 				names := make([]string, params.Len()-1)
