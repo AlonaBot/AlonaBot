@@ -27,6 +27,7 @@ const (
 
 // Reexec 通过 DuplicateHandle 与 CreateProcess 拉起同二进制的内部重启助手，不经由 cmd.exe 或 PowerShell。
 func Reexec(spec RestartSpec) error {
+	// 1. 将启动快照写入私有临时文件；助手读取后负责删除。
 	if spec.Executable == "" {
 		return errors.New("restart executable path is empty")
 	}
@@ -38,6 +39,7 @@ func Reexec(spec RestartSpec) error {
 		return err
 	}
 
+	// 2. 复制可继承的父进程等待句柄，父进程和助手各自关闭自己的引用。
 	currentProcess := windows.CurrentProcess()
 	var inheritedParent windows.Handle
 	if err := windows.DuplicateHandle(
@@ -54,6 +56,7 @@ func Reexec(spec RestartSpec) error {
 	}
 	defer func() { _ = windows.CloseHandle(inheritedParent) }()
 
+	// 3. 助手脱离当前进程运行，等待父进程与锁退出后启动下一代 Core。
 	args := []string{
 		spec.Executable,
 		"__internal-restart",
@@ -69,6 +72,7 @@ func Reexec(spec RestartSpec) error {
 
 // RunWindowsRestartHelper 等待原父进程内核句柄退出并确认 core.lock 释放后，以原启动参数与环境拉起新 Core。
 func RunWindowsRestartHelper(parentHandleValue uint64, specPath string) (err error) {
+	// 1. 接收并移除一次性交接快照。
 	if specPath == "" {
 		return errors.New("restart spec path is required")
 	}
@@ -82,6 +86,7 @@ func RunWindowsRestartHelper(parentHandleValue uint64, specPath string) (err err
 		return fmt.Errorf("parse restart spec: %w", err)
 	}
 
+	// 2. 用内核句柄等待原进程退出，避免仅凭 PID 判断时发生复用。
 	if parentHandleValue != 0 {
 		handle := windows.Handle(parentHandleValue)
 		event, waitErr := windows.WaitForSingleObject(handle, windowsParentWaitMillis)
@@ -97,6 +102,7 @@ func RunWindowsRestartHelper(parentHandleValue uint64, specPath string) (err err
 		}
 	}
 
+	// 3. 原进程退出后复核实例锁，再使用捕获的参数和环境启动 Core。
 	if spec.DataDir != "" {
 		if err := waitWindowsCoreLockReleased(filepath.Join(spec.DataDir, "core.lock")); err != nil {
 			return err

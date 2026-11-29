@@ -1,7 +1,7 @@
 // Package app 装配 Core，管理候选与组件进程，并通过 loopback Session 运行同进程开发组件。
 //
-// Start 等全部组件激活后返回，调用方取消 context 后通过 Core.Wait 等待停止。
-// Options 描述一次运行的输入；开发 CLI 可通过 Core 的重启与设置方法热部署组件。
+// 包的组成：[Start] 按 [Options] 装配并等待全部组件激活，调用方取消 context 后经 [Core.Wait] 等待停止。
+// 支持进程重启的入口在停止后消费 [RestartSpec]，再通过 [Reexec] 交接；开发 CLI 可热部署组件。
 // 已安装组件仍由独立进程运行。
 package app
 
@@ -103,9 +103,9 @@ type Core struct {
 	developmentMode  bool                 // 本次是否处于开发组件或开发 WebUI 模式。
 	restartSupported bool                 // 当前启动入口是否支持消费 RestartSpec 执行原地重启。
 	lifecycleSignal  chan LifecycleAction // 独立于管理任务等待组的进程级重启/停机通知通道。
-	lifecycleMu      sync.Mutex
-	lifecycleAction  LifecycleAction
-	locksReleased    bool // shutdown 完整释放全部组件、监听、SQLite 与 core.lock 后置真。
+	lifecycleMu      sync.Mutex           // 串行化动作接纳与 stopping 关闭，并保护重启交接结果。
+	lifecycleAction  LifecycleAction      // 首次接纳后锁存，拒绝的请求保持原状态。
+	locksReleased    bool                 // shutdown 完整释放全部组件、监听、SQLite 与 core.lock 后置真。
 }
 
 // Start 完成身份检查、握手、注册与激活后返回 Core；失败时清理已启动的部分。
@@ -1015,7 +1015,9 @@ func (c *Core) RestartInstance(ctx context.Context, adapterID, instanceID string
 }
 
 func (c *Core) shutdown() error {
+	c.lifecycleMu.Lock()
 	close(c.stopping)
+	c.lifecycleMu.Unlock()
 	var result error
 	if c.http != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.values.StopTotal)

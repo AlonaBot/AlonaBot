@@ -1,7 +1,8 @@
-// Package manage 提供组件生命周期、配置、权限、工具、会话、日志与诊断包的管理服务。
+// Package manage 提供 Core 与组件生命周期、配置、权限、工具、会话、日志与诊断包的管理服务。
 //
 // [Service] 共用 Core 的状态库、设置文件与策略；[Service.Handler] 经管理认证保护，
 // [Service.WebUI] 提供登录前可读取的静态页面。配置读取隐藏秘密，实例配置写回共享设置文件。
+// [CoreLifecycle] 将进程级动作交给宿主；自更新任务随 [Service.Wait] 排空后归还文件与状态访问权。
 // 管理 API 的调用方式见 docs/management-api.md 的 Management API 一节。
 package manage
 

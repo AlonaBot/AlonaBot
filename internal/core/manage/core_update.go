@@ -7,7 +7,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -94,10 +93,9 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 		StartedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
 	s.lifecycle.setUpdateStatus(initial)
+	// 在响应可能阻塞前登记资源所有权，停机先排空更新；重启只向主循环投递信号。
+	s.running.Go(func() { s.runCoreUpdate(initial, capabilities.ExecutablePath) })
 	respondAccepted(w, initial)
-
-	// 自更新在独立于 s.running 的协程执行，避免 Core.shutdown 等待 s.Wait 时发生死锁。
-	go s.runCoreUpdate(initial, capabilities.ExecutablePath)
 }
 
 func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) {
@@ -206,6 +204,10 @@ func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) 
 	}
 
 	// 4. 备份旧二进制为 <executablePath>.bak 并原子替换目标二进制。
+	if err := ctx.Err(); err != nil {
+		fail(err, "")
+		return
+	}
 	status.State = CoreUpdateApplying
 	s.lifecycle.setUpdateStatus(status)
 	if err := replaceCoreExecutable(executablePath, stagedBinary); err != nil {
@@ -337,29 +339,12 @@ func selectCoreArchiveAsset(assets []release.Download, expectedName string) (rel
 	}
 }
 
-func parseAssetSHA256(rawDigest string, requireDigest bool) ([]byte, error) {
-	if rawDigest == "" {
-		if requireDigest {
-			return nil, denied("GitHub asset has no digest; clear the download prefix and try again")
-		}
-		return nil, nil
-	}
-	algorithm, hexDigest, _ := strings.Cut(rawDigest, ":")
-	if algorithm != "sha256" {
-		return nil, denied("unsupported GitHub asset digest algorithm")
-	}
-	expected, err := hex.DecodeString(hexDigest)
-	if err != nil || len(expected) != sha256.Size {
-		return nil, denied("invalid GitHub asset digest")
-	}
-	return expected, nil
-}
-
 type progressWriter struct {
 	written  int64
 	onUpdate func(int64)
 }
 
+// Write 按已写入归档的字节数发布进度，不持有文件句柄。
 func (p *progressWriter) Write(chunk []byte) (int, error) {
 	p.written += int64(len(chunk))
 	if p.onUpdate != nil {
@@ -388,7 +373,7 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 	if expectedDigest != nil {
 		writers = append(writers, hasher)
 	}
-	written, copyErr := s.copyCoreArchive(ctx, downloadPrefix, asset.URL, io.MultiWriter(writers...))
+	written, copyErr := s.copyGitHubArchive(ctx, downloadPrefix, asset.URL, io.MultiWriter(writers...), max(s.opt.Limits.MaxArchiveBytes, int64(coreUpdateMaxBinaryBytes)))
 	if err = errors.Join(copyErr, file.Close()); err != nil {
 		return "", written, err
 	}
@@ -402,31 +387,6 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 		slog.Warn("Core release asset has no digest; verified archive size only", "url", asset.URL)
 	}
 	return file.Name(), written, nil
-}
-
-func (s *Service) copyCoreArchive(ctx context.Context, prefix, originalURL string, dest io.Writer) (int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.opt.Tuning.InstallDownloadTimeout)
-	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+originalURL, nil)
-	if err != nil {
-		return 0, err
-	}
-	response, err := s.opt.HTTPClient.Do(request)
-	if err != nil {
-		return 0, err
-	}
-	if response.StatusCode != http.StatusOK {
-		return 0, s.githubHTTPError(request.URL.String(), response)
-	}
-	limit := max(s.opt.Limits.MaxArchiveBytes, int64(coreUpdateMaxBinaryBytes))
-	n, copyErr := io.Copy(dest, io.LimitReader(response.Body, limit+1))
-	if err := errors.Join(copyErr, response.Body.Close()); err != nil {
-		return n, err
-	}
-	if n > limit {
-		return n, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "Core archive exceeds the size limit"}
-	}
-	return n, nil
 }
 
 func validateArchiveEntryPath(rawName string) (string, error) {

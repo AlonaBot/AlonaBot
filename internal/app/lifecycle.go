@@ -25,9 +25,9 @@ const (
 // RestartSpec 描述优雅停机并释放全部锁后原地接管重启所需的执行参数。
 type RestartSpec struct {
 	Executable string   `json:"executable"`
-	Args       []string `json:"args"`
-	Environ    []string `json:"environ"`
-	DataDir    string   `json:"data_dir"`
+	Args       []string `json:"args"`     // 保留原 argv，包括 argv[0]。
+	Environ    []string `json:"environ"`  // 代理环境变量改写前的进程环境。
+	DataDir    string   `json:"data_dir"` // Windows 重启助手据此等待 core.lock 释放。
 }
 
 // ExecutablePath 返回启动极早期解析并锁定的 Core 可执行文件绝对路径。
@@ -54,19 +54,20 @@ func (c *Core) RequestShutdown() error {
 
 func (c *Core) requestLifecycleAction(action LifecycleAction) error {
 	c.lifecycleMu.Lock()
+	defer c.lifecycleMu.Unlock()
+	// 与 shutdown 关闭 stopping 共用锁，使动作接纳和停机开始只有一个先后顺序。
+	select {
+	case <-c.stopping:
+		return errors.New("Core is already stopping")
+	default:
+	}
 	if c.lifecycleAction != LifecycleNone {
-		c.lifecycleMu.Unlock()
 		return errors.New("Core lifecycle action is already scheduled")
 	}
 	c.lifecycleAction = action
-	c.lifecycleMu.Unlock()
-
-	select {
-	case c.lifecycleSignal <- action:
-		return nil
-	case <-c.stopping:
-		return errors.New("Core is already stopping")
-	}
+	// 只有首次接纳的动作占用容量为 1 的通道，投递无需等待主循环或管理任务排空。
+	c.lifecycleSignal <- action
+	return nil
 }
 
 // RestartSpec 在 Core.Wait 返回后报告是否请求了原地重启，并返回执行接管所需的快照参数。

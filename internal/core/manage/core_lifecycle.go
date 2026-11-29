@@ -18,26 +18,36 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
-// Core 运行形态取值。
 const (
-	CoreEnvironmentNative    = "native"
+	// CoreEnvironmentNative 标识直接启动的宿主机进程。
+	CoreEnvironmentNative = "native"
+	// CoreEnvironmentContainer 标识由容器运行时启动的进程。
 	CoreEnvironmentContainer = "container"
-	CoreEnvironmentManaged   = "managed"
+	// CoreEnvironmentManaged 标识由 systemd 或 launchd 托管的进程。
+	CoreEnvironmentManaged = "managed"
 )
 
 // CoreUpdateState 表示 Core 自更新流水线的当前阶段。
 type CoreUpdateState string
 
-// Core 自更新状态机的合法阶段。
 const (
-	CoreUpdateIdle        CoreUpdateState = "idle"
-	CoreUpdateChecking    CoreUpdateState = "checking"
+	// CoreUpdateIdle 表示本次进程尚未启动自更新。
+	CoreUpdateIdle CoreUpdateState = "idle"
+	// CoreUpdateChecking 核对发行资产与 WebUI 管理 API 兼容信息。
+	CoreUpdateChecking CoreUpdateState = "checking"
+	// CoreUpdateDownloading 下载并累计归档字节数。
 	CoreUpdateDownloading CoreUpdateState = "downloading"
-	CoreUpdateVerifying   CoreUpdateState = "verifying"
-	CoreUpdateApplying    CoreUpdateState = "applying"
-	CoreUpdateRestarting  CoreUpdateState = "restarting"
-	CoreUpdateFailed      CoreUpdateState = "failed"
+	// CoreUpdateVerifying 解压并执行候选二进制的版本预检。
+	CoreUpdateVerifying CoreUpdateState = "verifying"
+	// CoreUpdateApplying 发布备份并原子替换启动路径。
+	CoreUpdateApplying CoreUpdateState = "applying"
+	// CoreUpdateRestarting 将完成替换的进程交给重启入口。
+	CoreUpdateRestarting CoreUpdateState = "restarting"
+	// CoreUpdateFailed 保留本次更新失败的完整错误。
+	CoreUpdateFailed CoreUpdateState = "failed"
 )
+
+const coreLifecycleResponseGrace = 50 * time.Millisecond // 沿用生命周期响应刷出后的交接间隔。
 
 // CoreLifecycleCapabilities 描述当前 Core 实例支持的生命周期操作与自更新可用性。
 type CoreLifecycleCapabilities struct {
@@ -46,7 +56,7 @@ type CoreLifecycleCapabilities struct {
 	CanRestart        bool   `json:"can_restart"`
 	CanShutdown       bool   `json:"can_shutdown"`
 	CanSelfUpdate     bool   `json:"can_self_update"`
-	UnavailableReason string `json:"unavailable_reason"`
+	UnavailableReason string `json:"unavailable_reason"` // 自更新不可用的原因；可用时为空。
 }
 
 // CoreUpdateStatus 描述当前或最近一次 Core 自更新的执行状态与下载进度。
@@ -55,33 +65,39 @@ type CoreUpdateStatus struct {
 	CurrentVersion       string          `json:"current_version"`
 	TargetVersion        string          `json:"target_version"`
 	DownloadedBytes      int64           `json:"downloaded_bytes"`
-	TotalBytes           int64           `json:"total_bytes"`
-	StartedAt            string          `json:"started_at,omitempty"`
+	TotalBytes           int64           `json:"total_bytes"`          // 发行元数据未提供大小时，在下载结束后填入实际字节数。
+	StartedAt            string          `json:"started_at,omitempty"` // UTC RFC3339；尚未更新时为空。
 	Error                string          `json:"error"`
 	AdminAPIMajorWarning string          `json:"admin_api_major_warning,omitempty"`
 }
 
 // CoreLifecycle 提供 Core 二进制路径、开发模式标记、重启能力声明及独立的重启/停机触发入口。
 type CoreLifecycle interface {
+	// ExecutablePath 返回启动时固定的可执行文件路径。
 	ExecutablePath() string
+	// DevelopmentMode 报告当前是否运行开发组件或开发 WebUI。
 	DevelopmentMode() bool
+	// CanRestart 报告宿主入口是否接入重启接管。
 	CanRestart() bool
+	// RequestRestart 接纳重启信号后立即返回，停机由 Core 主循环执行。
 	RequestRestart() error
+	// RequestShutdown 接纳停机信号后立即返回。
 	RequestShutdown() error
 }
 
 // lifecycleConflict 将并发生命周期冲突映射为不含 affected 数组的 409 Conflict 响应。
 type lifecycleConflict struct{ error }
 
+// Unwrap 保留冲突的原始前置条件错误，HTTP 层仍按冲突类型返回 409。
 func (e *lifecycleConflict) Unwrap() error { return e.error }
 
 // coreLifecycleState 用单一互斥锁统一管理 Core 生命周期动作与组件管理操作的双向准入。
 // 任一组件管理任务或目录变更执行期间禁止启动 Core 重启/停机/自更新，反之亦然。
 type coreLifecycleState struct {
-	mu           sync.Mutex
-	activeAction string
-	activeWork   int
-	status       CoreUpdateStatus
+	mu           sync.Mutex       // 保护动作、组件操作计数与更新快照；网络和文件操作在锁外执行。
+	activeAction string           // 空串表示空闲；重启交接成功后保持占用直到进程退出。
+	activeWork   int              // 可嵌套的组件管理操作计数，每个释放函数只归还一次。
+	status       CoreUpdateStatus // 最近一次更新的快照，查询方只取得副本。
 }
 
 func (c *coreLifecycleState) snapshot(currentVersion string) CoreUpdateStatus {
@@ -119,6 +135,7 @@ func (c *coreLifecycleState) tryBeginWork() (func(), error) {
 	c.activeWork++
 	var once sync.Once
 	return func() {
+		// 嵌套管理路径可能共用清理入口，计数只随首次释放递减。
 		once.Do(func() {
 			c.mu.Lock()
 			c.activeWork--
@@ -193,7 +210,7 @@ func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 	})
 	// 响应刷出后再把重启请求交给主循环，避免客户端在读取 202 响应体前遇到连接关闭。
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(coreLifecycleResponseGrace)
 		if err := s.opt.CoreLifecycle.RequestRestart(); err != nil {
 			slog.Error(fmt.Sprintf("Failed to trigger Core restart: %v", err), "error", err)
 			s.lifecycle.release("restart")
@@ -230,7 +247,7 @@ func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
 		Status string `json:"status"`
 	}{Status: "shutting_down"})
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(coreLifecycleResponseGrace)
 		if err := s.opt.CoreLifecycle.RequestShutdown(); err != nil {
 			slog.Error(fmt.Sprintf("Failed to trigger Core shutdown: %v", err), "error", err)
 			s.lifecycle.release("shutdown")
@@ -368,7 +385,7 @@ func respondAccepted(w http.ResponseWriter, result any) {
 func (s *Service) coreUpdateContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if s.opt.Stopping != nil {
-		go func() {
+		go func() { // 停机取消更新，正常结束则由 ctx.Done 归还这个观察者。
 			select {
 			case <-s.opt.Stopping:
 				cancel()
