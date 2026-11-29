@@ -133,7 +133,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR Go CI runs formatting, generation, `go vet ./...`, affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, Core CLI end-to-end tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
+PR Go CI runs formatting, generation, `go vet ./...`, `golangci-lint run` (only issues new relative to `origin/main`), affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, Core CLI end-to-end tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
 
 ```fish
 go build ./...

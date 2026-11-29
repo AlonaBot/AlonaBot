@@ -133,7 +133,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR 的 Go CI 包括格式、生成一致性、`go vet ./...`、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、Core CLI 端到端测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
+PR 的 Go CI 包括格式、生成一致性、`go vet ./...`、`golangci-lint run`（只报告相对 `origin/main` 新增的问题）、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、Core CLI 端到端测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
 
 ```fish
 go build ./...

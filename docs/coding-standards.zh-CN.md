@@ -206,5 +206,5 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 ## 如何应用和审查
 
 - 新增文件完整遵守以上规则。修改已有文件时，补齐本次触及部分的注释；全库补齐是独立任务，不夹带在功能改动里。
-- `gofmt`、编译和生成一致性由工具检查；命名、注释和测试范围由审查者按本文件与 上文注释规则 检查。CI 通过不代表这些规则自动满足。
+- `gofmt`、[golangci-lint](../.golangci.yml)、编译和生成一致性由工具检查，golangci-lint 只拦截相对 `origin/main` 新增的问题；命名、注释和测试范围由审查者按本文件与 上文注释规则 检查。CI 通过不代表这些规则自动满足。
 - 只改注释时，检查内容、格式和引用即可。涉及 `go:generate`、build tag 等会被工具读取的注释时，验证实际的使用方。
