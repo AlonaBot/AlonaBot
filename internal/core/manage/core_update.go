@@ -32,9 +32,11 @@ import (
 )
 
 const (
-	coreReleaseRepository     = "AlonaBot/AlonaBot"
-	coreUpdatePreflightPeriod = 10 * time.Second
-	coreUpdateMaxBinaryBytes  = 256 << 20 // 256 MiB 上限，防止恶意压缩炸弹耗尽磁盘。
+	windowsSelfUpdateUnavailable = "self-update is disabled on Windows; replace the release archive on the host"
+	coreReleaseRepository        = "AlonaBot/AlonaBot"
+	coreUpdateBackupSuffix       = ".bak"
+	coreUpdatePreflightPeriod    = 10 * time.Second
+	coreUpdateMaxBinaryBytes     = 256 << 20 // 256 MiB 上限，防止恶意压缩炸弹耗尽磁盘。
 )
 
 var releaseAdminAPIMajorPattern = regexp.MustCompile(`(?im)\badmin_api_major\s*[:=]\s*([1-9]\d*)\b`)

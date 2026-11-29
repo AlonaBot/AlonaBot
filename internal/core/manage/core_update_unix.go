@@ -14,7 +14,7 @@ import (
 // 再通过单次 POSIX os.Rename 原子替换可执行文件，全程不存在可执行路径缺失窗口。
 // 备份保留供宿主机在异常时手动回滚。
 func replaceCoreExecutable(executablePath, stagedBinary string) error {
-	backupPath := executablePath + ".bak"
+	backupPath := executablePath + coreUpdateBackupSuffix
 	if err := writeExecutableBackup(executablePath, backupPath); err != nil {
 		return fmt.Errorf("backup current Core executable to %s: %w", backupPath, err)
 	}
@@ -26,6 +26,7 @@ func replaceCoreExecutable(executablePath, stagedBinary string) error {
 
 // writeExecutableBackup 将现行可执行文件复制到同目录临时文件、同步落盘并原子重命名为 backupPath。
 func writeExecutableBackup(sourcePath, backupPath string) (err error) {
+	// 1. 打开原文件并登记暂存备份的清理，发布前始终由本函数持有所有权。
 	source, err := os.Open(sourcePath)
 	if err != nil {
 		return err
@@ -50,6 +51,7 @@ func writeExecutableBackup(sourcePath, backupPath string) (err error) {
 		}
 	}()
 
+	// 2. 复制内容与权限并同步落盘，完成后再关闭暂存文件。
 	if _, copyErr := io.Copy(tempFile, source); copyErr != nil {
 		return errors.Join(copyErr, tempFile.Close())
 	}
@@ -64,6 +66,7 @@ func writeExecutableBackup(sourcePath, backupPath string) (err error) {
 	if closeErr := tempFile.Close(); closeErr != nil {
 		return closeErr
 	}
+	// 3. 原子发布备份，归还临时文件的清理所有权。
 	if err := os.Rename(tempPath, backupPath); err != nil {
 		return err
 	}

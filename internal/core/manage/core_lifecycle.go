@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -269,6 +270,9 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	case environment == CoreEnvironmentContainer:
 		capabilities.CanSelfUpdate = false
 		capabilities.UnavailableReason = "self-update is disabled inside a container; update the container image instead"
+	case runtime.GOOS == "windows":
+		capabilities.CanSelfUpdate = false
+		capabilities.UnavailableReason = windowsSelfUpdateUnavailable
 	case developmentMode || isDevelopmentBuildVersion(version):
 		capabilities.CanSelfUpdate = false
 		capabilities.UnavailableReason = "self-update is disabled for development builds or development component mode"
