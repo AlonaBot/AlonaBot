@@ -5,17 +5,18 @@
 - Inbound references can carry original-message snapshots. SDK events and PreEvent retain content, source, and time; Core checks ownership and recursively authorizes media, while sends omit snapshots ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - Added `GET /api/v1/core/telemetry?window=5m|15m|30m` for real-time host summary, Core and component process-tree CPU%, RSS memory, uptime, role aggregates, and a 30-minute in-memory history ring; added `started_at` to `GET /api/v1/core` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350)).
 - Added Core lifecycle and atomic self-update endpoints (`GET /api/v1/core/lifecycle`, `POST /api/v1/core/lifecycle/restart`, `POST /api/v1/core/lifecycle/shutdown`, `GET /api/v1/core/update/status`, and `POST /api/v1/core/update/apply`) with environment guards, non-blocking 409 concurrency checks, SHA256 and `--version` preflight verification, `.bak` backup replacement, and cross-platform graceful restart. Windows self-update is disabled until interrupted updates can be recovered; upgrade the release archive on the host ([#352](https://github.com/AlonaBot/AlonaBot/pull/352)).
-
 - Rich sends can require caller-input receipt indexes with `sdk.RequireOriginalSegmentIndexes()`. Core explicitly rejects any BeforeSend rewrite before platform side effects, for both interactive and scheduled sends ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
-
 - Plugins can query target-specific outbound formats, extension purposes/examples and combination rules, and run read-only checks through `sdk.DescribeMessage`, `sdk.CheckMessage` or their Context methods. Standard formats from older Adapters remain `unknown` while existing text limits stay available ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - Adapters can describe current behavior through `Descriptor.Formats`, `Descriptor.Combinations`, `Extension.Describe` and an optional `MessageChecker`. Checks preserve source kinds and use Core-authorized MIME metadata without fetching media or sending to the platform ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - `sdk/tool.ConfirmRequired` requires a trusted interactive user's confirmation even under an `allow` operation policy. `deny` takes precedence; existing `Confirm` and send entry points retain their policy semantics ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 
 ### Fixed
 
+- Failed asynchronous installs and updates retain affected components and warnings; `command.Get` returns valid menu entries alongside the original error ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
+- Nil AI Hook observers report `handler is nil` during registration, preventing a nil-function panic at execution time ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
+- `plugintest.Connect` records the Adapter from the actual send session, keeping cross-platform sends consistent with their instance and account ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
+- Management and recovery scenarios can build the current fixture packages and Core again. Scenario or CI script changes build the fixtures, and official-source-only changes run initialization checks ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - Strict receipt checks compare Hook responses after completing reference targets, allowing equal SDK round trips while continuing to reject actual rewrites ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
-
 - Send receipts retain caller-input segment indexes after Core adds reply quotes, mentions, prefixes or a forward wrapper, preserving the correct parts for partial-delivery recovery ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - Outbound format queries use the instance's `message.reference` capability to update quote support ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 
