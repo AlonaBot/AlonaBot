@@ -11,7 +11,6 @@ Create a new data directory at the repository root and save the following as `<d
   "adapters": {
     "telegram": {
       "package": "alonabot-adapter-telegram",
-      "$version": 1,
       "default_instance": "tg_a",
       "instances": {
         "tg_a": {
@@ -55,5 +54,3 @@ go run ./cmd/alonabot build examples/plugins/media --out /tmp/alonabot-media
 ```
 
 `New()` only registers behavior, with every registration explicit. The original `/media` uses `c.Send` for the full `SendResult`, saves the editable text handle, then handles button clicks. `/caption` demonstrates struct arguments and subplugins without retaining send receipts. English and Chinese button labels and prompts come from i18n resources.
-
-`TestSDKExamples` and the existing `TestTelegramDevelopment` cover the main path through real CLI/Core/official Adapter/example processes and a local Bot API. Real Telegram acceptance follows the records for its original work slice.

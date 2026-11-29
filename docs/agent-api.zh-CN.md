@@ -338,7 +338,7 @@ goal.Cancel(ctx, id string) (Goal, error)
 
 `service.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`ServeStream` 的 Handler 需要流式调用上下文。
 
-Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`（编号为 8）。Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取这些字段，`c.Event()` 为空。没有真实入站事件时，`c.ChatType()` 返回 `message.ChatUnspecified`。
+Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`（编号为 8）。Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取这些字段。没有真实入站事件时，`c.ChatType()` 返回 `message.ChatUnspecified`。
 
 JSON Schema ID 为包导入路径加 `.` 加类型名，版本固定为 1。例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`、`sdk/agent/hook.RequestInput`（后者也使用完整模块前缀）。生成器识别 `JSON`、`StreamJSON`、公开 Agent 封装、`json.RawMessage` 与 `time.Time`。RawMessage 表示原始 JSON 值，工具 Arguments 进一步要求对象；time.Time 编码为 RFC3339 字符串。其余自定义编解码仍遵循已有生成规则。
 

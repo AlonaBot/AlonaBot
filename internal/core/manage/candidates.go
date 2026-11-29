@@ -24,6 +24,7 @@ type Candidates interface {
 
 type unsupportedCandidates struct{}
 
+// Reload 在宿主未接入候选编排时返回 UNSUPPORTED。
 func (unsupportedCandidates) Reload(context.Context, string, bool, []byte) error {
 	return unsupported()
 }

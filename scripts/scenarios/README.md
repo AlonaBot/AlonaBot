@@ -6,7 +6,7 @@
 
 在待验收版本的仓库根目录使用项目要求的 Go 工具链和 `uv`。入口只使用 Python 标准库与仓库已有 Go 依赖。当前支持 macOS、Linux 等 Unix 平台，与原集成测试的 `unix` build tag 一致；其他平台的实际运行由 T-10 单独取证。
 
-以下为 fish 命令。`artifacts` 存放本次独立构建的 Core、夹具源码、签名包与原始日志；也可以把 `--alonabot` 换成待验收 Core 的绝对路径。
+以下为 fish 命令。`artifacts` 存放本次独立构建的 Core、夹具源码、安装包与原始日志；也可以把 `--alonabot` 换成待验收 Core 的绝对路径。
 
 ```fish
 set artifacts (mktemp -d /tmp/alonabot-scenarios.XXXXXX)
@@ -24,7 +24,7 @@ uv run --no-project scripts/scenarios/run.py management \
 
 `build` 复用现有 `recoveryFixtureSource` 和 `writeTestPackage`：为 `recovery` / `github.com/example/recovery` 分别编译实际的 1.0.0、2.0.0、3.0.0 程序，添加配置 schema、`/info` 版本与配置观测入口及 `OnReady` 日志。每个版本目录包含 `main.go`、`plugin` 与独立安装归档 `package.tar.gz`。
 
-传入其他构建产物时，三版包需提供上述相同身份、版本、签名公钥、配置字段和 HTTP 行为；每个归档旁保留对应的发行清单、签名和公钥。`build --out` 使用尚未存在的输出目录；`management --data-dir` 使用已存在的空临时目录。
+传入其他构建产物时，三版包需提供上述相同身份、版本、配置字段和 HTTP 行为；每版使用包含 `plugin.yaml` 的单个安装归档。`build --out` 使用尚未存在的输出目录；`management --data-dir` 使用已存在的空临时目录。
 
 正式流程依次执行：
 

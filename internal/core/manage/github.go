@@ -22,9 +22,12 @@ type downloadFailure struct {
 	prefix string
 }
 
+// Error 返回已遮盖下载 URL 查询参数和镜像凭据的错误正文。
 func (e downloadFailure) Error() string {
 	return diagnostics.RedactText(redactDownloadQuery(diagnostics.OmitURLQueries(e.cause.Error()), e.prefix))
 }
+
+// Unwrap 保留下载失败的原始错误链。
 func (e downloadFailure) Unwrap() error { return e.cause }
 
 func githubClient(base *http.Client) *http.Client {

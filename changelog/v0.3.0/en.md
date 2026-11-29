@@ -8,7 +8,7 @@
 - Adapter authors can declare an account setup page with `page_purpose = instance_config`. WebUI opens it when an account is added or edited. The page can read the setup context, show a QR code and return the user's changes to WebUI ([#317](https://github.com/AlonaBot/AlonaBot/pull/317)).
 - Developers can use `alonabot adapter instance list/actions/call` or `sdk/debug` to inspect and call actions on running adapter instances. For integration testing, `plugintest` supports multiple adapters and instances, configurable platform responses, and asynchronous event submission and waiting ([#310](https://github.com/AlonaBot/AlonaBot/pull/310)).
 - `alonabot --version` prints the version, build date and release page URL ([#309](https://github.com/AlonaBot/AlonaBot/pull/309)).
-- Component authors can handle sleep with `OnSleep`, start multi-turn tasks with `agent.Run`, and participate in task execution through AI hooks and Goal interfaces. The service protocol supports streaming responses ([#308](https://github.com/AlonaBot/AlonaBot/pull/308)).
+- Component authors can handle sleep with `OnSleep`. The SDK provides call and registration entry points for `agent.Run`, AI hooks and Goal, and the protocol defines streaming responses. The corresponding Agent services and Core support for service discovery, reentry, role authorization and streaming remain to be implemented ([#308](https://github.com/AlonaBot/AlonaBot/pull/308)).
 
 ### Changed
 

@@ -385,8 +385,10 @@ func main() {`, 1)
 	probeFile := filepath.Join(dir, "probe.go")
 	scenarioRecoveryWrite(t, probeFile, scenarioRecoveryProbeSource)
 	coreBinary, pluginBinary, probeBinary := filepath.Join(dir, "fault-core"), filepath.Join(dir, "observed-plugin"), filepath.Join(dir, "probe")
-	for _, build := range [][2]string{{coreBinary, "."}, {pluginBinary, pluginFile}, {probeBinary, probeFile}} {
-		if output, err := exec.Command("go", fixtureBuildArgs("-overlay", path, "-o", build[0], build[1])...).CombinedOutput(); err != nil {
+	for _, build := range [][2]string{{coreBinary, "./cmd/alonabot"}, {pluginBinary, pluginFile}, {probeBinary, probeFile}} {
+		command := exec.Command("go", fixtureBuildArgs("-overlay", path, "-o", build[0], build[1])...)
+		command.Dir = "../.." // 与复用的 buildRecoveryFixture 一样，从仓库根解析 Core 入口。
+		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build fault fixture: %v\n%s", err, output)
 		}
 	}

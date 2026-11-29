@@ -36,7 +36,8 @@ const (
 	KeyInstanceID   = "instance_id"
 	KeySessionID    = "session_id" // 十六进制
 	KeyGenerationID = "generation_id"
-	KeyTraceID      = "trace_id" // 控制台与结构化记录均保留完整追踪标识
+	// KeyTraceID 关联同一调用链，控制台与结构化记录均保留完整值。
+	KeyTraceID = "trace_id"
 )
 
 // 来源类别。

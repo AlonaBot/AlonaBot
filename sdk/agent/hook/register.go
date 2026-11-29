@@ -24,8 +24,12 @@ type ObserverBuilder[In any] struct {
 // Priority 设置观察者顺序。
 func (b *ObserverBuilder[In]) Priority(p int32) *ObserverBuilder[In] { b.service.Priority(p); return b }
 
-// Handle 登记观察者；Agent 记录错误后继续后续观察者。
+// Handle 登记观察者；nil 交由服务注册校验拒绝，执行错误由 Agent 记录后继续后续观察者。
 func (b *ObserverBuilder[In]) Handle(fn func(*sdk.ServiceContext, In) error) {
+	if fn == nil {
+		b.service.Handle(nil)
+		return
+	}
 	b.service.Handle(func(c *sdk.ServiceContext, in In) (Observed, error) { return Observed{}, fn(c, in) })
 }
 

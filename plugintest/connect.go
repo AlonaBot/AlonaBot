@@ -2,6 +2,7 @@ package plugintest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -49,7 +50,11 @@ func (c *Connection) Event(ctx context.Context, event *message.Event) (Result, e
 	}
 	result.Diagnostics = response.Diagnostics
 	for _, s := range response.Replies {
-		result.Sends = append(result.Sends, Sent{AdapterID: event.AdapterID, InstanceID: s.InstanceID, AccountID: s.AccountID, TraceID: s.TraceID, Op: s.Operation, To: s.Session, Chain: s.Chain, Result: s.Result, Err: s.Err})
+		adapterID, _, _, parseErr := message.ParseSID(s.Session)
+		if parseErr != nil {
+			return result, errors.Join(err, parseErr)
+		}
+		result.Sends = append(result.Sends, Sent{AdapterID: adapterID, InstanceID: s.InstanceID, AccountID: s.AccountID, TraceID: s.TraceID, Op: s.Operation, To: s.Session, Chain: s.Chain, Result: s.Result, Err: s.Err})
 	}
 	return result, err
 }

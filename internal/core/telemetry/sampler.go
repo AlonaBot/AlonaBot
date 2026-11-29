@@ -161,7 +161,7 @@ type Report struct {
 type Options struct {
 	StartedAt time.Time
 	Targets   func(context.Context) ([]Target, error)
-	Now       func() time.Time
+	Now       func() time.Time // 采样与查询可能并发调用；nil 使用 time.Now。
 	Interval  time.Duration
 	Capacity  int
 }

@@ -229,6 +229,9 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
 		if sendError == nil {
 			sendError = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "platform send completed; save reply decoration: " + err.Error()}
+		} else {
+			sendError = proto.CloneOf(sendError)
+			sendError.SafeMessage += "; save reply decoration: " + err.Error()
 		}
 	}
 	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
