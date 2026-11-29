@@ -2595,7 +2595,9 @@ type ReferenceSegment struct {
 	// 被回复消息的平台 ID。
 	OriginalPlatformMessageId string `protobuf:"bytes,1,opt,name=original_platform_message_id,json=originalPlatformMessageId,proto3" json:"original_platform_message_id,omitempty"`
 	// 被回复消息所在的目标。
-	Target        *Target `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	Target *Target `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	// 入站事件携带的原消息快照；发送引用时省略。
+	Snapshot      *ForwardItem `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2640,6 +2642,13 @@ func (x *ReferenceSegment) GetOriginalPlatformMessageId() string {
 func (x *ReferenceSegment) GetTarget() *Target {
 	if x != nil {
 		return x.Target
+	}
+	return nil
+}
+
+func (x *ReferenceSegment) GetSnapshot() *ForwardItem {
+	if x != nil {
+		return x.Snapshot
 	}
 	return nil
 }
@@ -4373,10 +4382,11 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\x10external_user_id\x18\x01 \x01(\tR\x0eexternalUserId\x12\x1d\n" +
 	"\adisplay\x18\x02 \x01(\tH\x00R\adisplay\x88\x01\x01B\n" +
 	"\n" +
-	"\b_display\"\x80\x01\n" +
+	"\b_display\"\xb6\x01\n" +
 	"\x10ReferenceSegment\x12?\n" +
 	"\x1coriginal_platform_message_id\x18\x01 \x01(\tR\x19originalPlatformMessageId\x12+\n" +
-	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\"<\n" +
+	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x124\n" +
+	"\bsnapshot\x18\x03 \x01(\v2\x18.alonabot.v1.ForwardItemR\bsnapshot\"<\n" +
 	"\x0eButtonsSegment\x12*\n" +
 	"\x04rows\x18\x01 \x03(\v2\x16.alonabot.v1.ButtonRowR\x04rows\":\n" +
 	"\tButtonRow\x12-\n" +
@@ -4680,46 +4690,47 @@ var file_alonabot_v1_message_proto_depIdxs = []int32{
 	26, // 42: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
 	26, // 43: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
 	57, // 44: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
-	34, // 45: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
-	35, // 46: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
-	37, // 47: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
-	38, // 48: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
-	21, // 49: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
-	57, // 50: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
-	21, // 51: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
-	4,  // 52: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
-	57, // 53: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
-	59, // 54: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
-	41, // 55: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
-	5,  // 56: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
-	61, // 57: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
-	6,  // 58: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
-	61, // 59: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
-	57, // 60: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
-	21, // 61: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
-	57, // 62: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
-	5,  // 63: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
-	61, // 64: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
-	57, // 65: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
-	47, // 66: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
-	57, // 67: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
-	36, // 68: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	37, // 69: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
-	7,  // 70: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
-	62, // 71: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
-	62, // 72: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
-	51, // 73: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
-	51, // 74: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
-	52, // 75: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
-	57, // 76: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
-	57, // 77: alonabot.v1.CheckMessageRequest.to:type_name -> alonabot.v1.Target
-	21, // 78: alonabot.v1.CheckMessageRequest.chain:type_name -> alonabot.v1.MessageChain
-	7,  // 79: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
-	80, // [80:80] is the sub-list for method output_type
-	80, // [80:80] is the sub-list for method input_type
-	80, // [80:80] is the sub-list for extension type_name
-	80, // [80:80] is the sub-list for extension extendee
-	0,  // [0:80] is the sub-list for field type_name
+	37, // 45: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
+	34, // 46: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
+	35, // 47: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
+	37, // 48: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
+	38, // 49: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
+	21, // 50: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
+	57, // 51: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
+	21, // 52: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
+	4,  // 53: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
+	57, // 54: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
+	59, // 55: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
+	41, // 56: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
+	5,  // 57: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
+	61, // 58: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
+	6,  // 59: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
+	61, // 60: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
+	57, // 61: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
+	21, // 62: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
+	57, // 63: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
+	5,  // 64: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
+	61, // 65: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
+	57, // 66: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
+	47, // 67: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
+	57, // 68: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
+	36, // 69: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	37, // 70: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
+	7,  // 71: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
+	62, // 72: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
+	62, // 73: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
+	51, // 74: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
+	51, // 75: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
+	52, // 76: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
+	57, // 77: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
+	57, // 78: alonabot.v1.CheckMessageRequest.to:type_name -> alonabot.v1.Target
+	21, // 79: alonabot.v1.CheckMessageRequest.chain:type_name -> alonabot.v1.MessageChain
+	7,  // 80: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
+	81, // [81:81] is the sub-list for method output_type
+	81, // [81:81] is the sub-list for method input_type
+	81, // [81:81] is the sub-list for extension type_name
+	81, // [81:81] is the sub-list for extension extendee
+	0,  // [0:81] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_message_proto_init() }

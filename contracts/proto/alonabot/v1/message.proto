@@ -369,6 +369,8 @@ message ReferenceSegment {
   string original_platform_message_id = 1;
   // 被回复消息所在的目标。
   Target target = 2;
+  // 入站事件携带的原消息快照；发送引用时省略。
+  ForwardItem snapshot = 3;
 }
 
 // ButtonsSegment 描述按钮键盘；一条 Chain 最多一个。

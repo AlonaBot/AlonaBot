@@ -71,7 +71,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			}
 		case *pb.Segment_Reference:
 			refs++
-			err = reference(d.Reference)
+			err = reference(d.Reference, pos, incoming)
 		case *pb.Segment_Buttons:
 			buttons++
 			err = buttonRows(d.Buttons)
@@ -252,15 +252,24 @@ func filename(name string) error {
 	return nil
 }
 
-// reference 校验回复引用：必须有原消息 ID，给出 target 时四项标识齐全。
-func reference(r *pb.ReferenceSegment) error {
+// reference 校验回复引用；入站账号可由可信实例补齐，出站目标须完整。
+func reference(r *pb.ReferenceSegment, pos string, incoming bool) error {
 	if r.GetOriginalPlatformMessageId() == "" {
 		return fmt.Errorf("reference is missing original_platform_message_id")
 	}
 	if t := r.GetTarget(); t != nil {
-		if t.GetAdapterId() == "" || t.GetAdapterInstanceId() == "" || t.GetAccountId() == "" || t.GetChatId() == "" {
+		if t.GetAdapterId() == "" || t.GetAdapterInstanceId() == "" || !incoming && t.GetAccountId() == "" || t.GetChatId() == "" {
 			return fmt.Errorf("reference.target is missing adapter/instance/account/chat identifiers")
 		}
+	}
+	if snapshot := r.GetSnapshot(); snapshot != nil {
+		if !incoming {
+			return fmt.Errorf("reference.snapshot is only allowed inbound")
+		}
+		if snapshot.PlatformMessageId != nil || snapshot.Chain == nil {
+			return fmt.Errorf("reference.snapshot requires an inline chain without platform_message_id")
+		}
+		return chain(snapshot.Chain, pos+".reference.snapshot.", true)
 	}
 	return nil
 }
@@ -332,6 +341,33 @@ func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
 
 // IncomingChain 校验平台返回的递归链，允许平台合并转发资源标识。
 func IncomingChain(c *pb.MessageChain) error { return chain(c, "", true) }
+
+// IncomingSnapshots 校验新增引用快照及其目标，普通入站片段保持现行约定。
+func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
+	for index, segment := range c.GetSegments() {
+		pos := fmt.Sprintf("segment[%d]", index)
+		if r := segment.GetReference(); r.GetSnapshot() != nil {
+			if target == nil {
+				return fmt.Errorf("%s: reference snapshot requires an enclosing target", pos)
+			}
+			if err := reference(r, pos, true); err != nil {
+				return fmt.Errorf("%s: %w", pos, err)
+			}
+			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
+				return fmt.Errorf("%s: reference snapshot must belong to the enclosing target", pos)
+			}
+			if err := IncomingSnapshots(r.GetSnapshot().GetChain(), target); err != nil {
+				return fmt.Errorf("%s.reference.snapshot: %w", pos, err)
+			}
+		}
+		for nodeIndex, item := range segment.GetForward().GetItems() {
+			if err := IncomingSnapshots(item.GetChain(), target); err != nil {
+				return fmt.Errorf("%s.forward.items[%d]: %w", pos, nodeIndex, err)
+			}
+		}
+	}
+	return nil
+}
 
 // ReadNodes 仅接受平台查询标识，防止将调用者构造的媒体来源重新签发为平台授权。
 func ReadNodes(f *pb.ForwardSegment) error {

@@ -821,6 +821,7 @@ func TestMessageSegmentFieldNumbers(t *testing.T) {
 		{&pb.Segment{}, 11, "markdown", protoreflect.MessageKind, false, "alonabot.v1.MarkdownSegment"},
 		{&pb.MarkdownSegment{}, 1, "content", protoreflect.StringKind, false, ""},
 		{&pb.ForwardItem{}, 4, "occurred_at_unix_ms", protoreflect.Int64Kind, false, ""},
+		{&pb.ReferenceSegment{}, 3, "snapshot", protoreflect.MessageKind, false, "alonabot.v1.ForwardItem"},
 		{&pb.ReadNodesRequest{}, 1, "to", protoreflect.MessageKind, false, "alonabot.v1.Target"},
 		{&pb.ReadNodesRequest{}, 2, "segment", protoreflect.MessageKind, false, "alonabot.v1.ForwardSegment"},
 		{&pb.AdapterReadNodesRequest{}, 1, "instance_id", protoreflect.StringKind, false, ""},

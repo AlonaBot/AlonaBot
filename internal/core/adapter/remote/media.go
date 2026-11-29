@@ -48,6 +48,7 @@ func incomingMedia(chains ...*pb.MessageChain) []*pb.IncomingMedia {
 			for _, item := range segment.GetForward().GetItems() {
 				rewrite(item.GetChain())
 			}
+			rewrite(segment.GetReference().GetSnapshot().GetChain())
 		}
 	}
 	for _, chain := range chains {

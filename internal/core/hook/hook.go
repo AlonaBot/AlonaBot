@@ -152,6 +152,12 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 				case "reaction.added":
 					rewritten.EventPayload.GetReactionAdded().PlatformMessageId = ev.EventPayload.GetReactionAdded().GetPlatformMessageId()
 				}
+				payload := rewritten.GetEventPayload()
+				for _, chain := range []*pb.MessageChain{payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()} {
+					if err := validate.IncomingSnapshots(chain, rewritten.Target); err != nil {
+						return current.EventPayload, false, preEventFailure(candidate, err)
+					}
+				}
 				if !validate.IsEventType(ev.GetEventType()) {
 					if rewritten.EventPayload.GetAdapterEvent().GetVersion() != ev.EventPayload.GetAdapterEvent().GetVersion() {
 						return current.EventPayload, false, preEventFailure(candidate, errors.New("pre-event changed adapter event version"))
@@ -204,6 +210,7 @@ func incomingMedia(ev *pb.Event) []*pb.IncomingMedia {
 			for _, item := range segment.GetForward().GetItems() {
 				collect(item.GetChain())
 			}
+			collect(segment.GetReference().GetSnapshot().GetChain())
 		}
 	}
 	payload := ev.GetEventPayload()

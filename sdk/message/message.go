@@ -113,7 +113,8 @@ type referenceOrigin = messagecodec.ReferenceOrigin
 // ReferenceSegment 通过句柄引用消息，实例省略时由 Core 补齐。
 type ReferenceSegment struct {
 	referenceOrigin
-	Ref string
+	Ref      string
+	Snapshot *ForwardItem // 入站原消息的正文、来源和时间；发送时省略。
 }
 
 // ForwardSource 保存转发条目的可选来源展示信息。
