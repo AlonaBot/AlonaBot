@@ -1,4 +1,7 @@
 // Package button 声明与登记类型化按钮动作，编码按钮值并在点击时解码。
+//
+// 包的组成：[Define] 创建绑定值类型的 [Action]，[On] 返回普通按钮的 [Builder]。
+// [Builder.Continue] 转为 [ContinuationBuilder]，让按钮回调在独立延续中执行。
 package button
 
 import (

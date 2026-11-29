@@ -89,6 +89,7 @@ type buildOutputWriter struct {
 
 func (b *buildOutput) track(dest io.Writer) io.Writer { return buildOutputWriter{b, dest} }
 
+// Write 串行写入构建输出并刷新活动时间，避免停滞提示插入同一次写入。
 func (w buildOutputWriter) Write(p []byte) (int, error) {
 	w.watch.mu.Lock()
 	defer w.watch.mu.Unlock()
