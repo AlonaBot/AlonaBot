@@ -127,7 +127,7 @@ func TestCandidateJournalResources(t *testing.T) {
 	if err := st.UpdateJournal(ctx, record); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.PutPendingConfig(ctx, state.PendingConfig{PluginID: id, BaseGeneration: "old", ConfigJSON: string(oldConfig)}); err != nil {
+	if err := st.PutPendingConfig(ctx, state.PendingConfig{PluginID: id, BaseGeneration: "old", BaseRevision: 1, ConfigJSON: string(oldConfig)}); err != nil {
 		t.Fatal(err)
 	}
 	record.Phase = "failed"

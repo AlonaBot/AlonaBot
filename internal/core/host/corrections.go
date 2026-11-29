@@ -9,7 +9,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
-func configCorrections(records []*pb.ConfigCorrection, secretPaths [][]string) ([]configschema.Correction, error) {
+// ConfigCorrections 校验组件返回的校正记录，并移除秘密字段及其容器原值。
+func ConfigCorrections(records []*pb.ConfigCorrection, secretPaths [][]string) ([]configschema.Correction, error) {
 	corrections := make([]configschema.Correction, 0, len(records))
 	for _, record := range records {
 		if !strings.HasPrefix(record.GetPath(), "$") ||

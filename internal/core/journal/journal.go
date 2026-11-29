@@ -244,6 +244,13 @@ func (o *Orchestrator) prepare(ctx context.Context, pluginID string, kind Kind, 
 	if resourceKind == KindFirstInstall {
 		r.snapshotInput = configuration
 	}
+	if len(r.snapshotInput) == 0 && active != "" {
+		previous, err := o.opt.Store.EffectiveGenerationConfig(ctx, active)
+		if err != nil {
+			return nil, err
+		}
+		r.snapshotInput = []byte(previous)
+	}
 	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(kind), ExpectedOld: active, NewGeneration: r.Generation, Phase: phaseStarted,
 		PackageDir: packageDir, Entrypoint: target.Entrypoint, Version: target.Version, PublisherKeyID: target.PublisherKeyID, BuildDigest: target.BuildDigest,
 		WasRunning: o.opt.State(pluginID) != "", WasEnabled: wasEnabled}
@@ -446,7 +453,7 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 			pending, err := o.opt.Config.ImportSnapshot(ctx, id)
 			return pending.ConfigJSON, err
 		}
-		snapshot, err := o.opt.Store.GenerationConfig(ctx, active)
+		snapshot, err := o.opt.Store.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return nil, err
 		}

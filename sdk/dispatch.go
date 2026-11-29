@@ -43,6 +43,10 @@ func businessHandler(reg *registration) wire.Handler {
 	services := serviceHandler(reg)
 	hooks := hookHandler(reg)
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
+		switch in.Target {
+		case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
+			return reg.plugin.updateConfig(ctx, in)
+		}
 		if in.Target == wire.ServiceProfileSetOverrides {
 			return reg.plugin.changeProfileOverrides(in)
 		}

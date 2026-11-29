@@ -389,7 +389,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			if active == "" {
 				return fail(precondition("plugin has no active generation"))
 			}
-			raw, err := s.opt.Store.GenerationConfig(ctx, active)
+			raw, err := s.opt.Store.EffectiveGenerationConfig(ctx, active)
 			if err != nil {
 				return fail(err)
 			}

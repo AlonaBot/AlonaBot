@@ -698,8 +698,10 @@ type Bootstrap struct {
 	PackageDir string `protobuf:"bytes,15,opt,name=package_dir,json=packageDir,proto3" json:"package_dir,omitempty"`
 	// 本插件全部有效覆盖：配置文件 ID → 字段路径与完整值。
 	ProfileOverridesJson string `protobuf:"bytes,14,opt,name=profile_overrides_json,json=profileOverridesJson,proto3" json:"profile_overrides_json,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// 本次配置快照的修订，与程序代次独立。
+	ConfigRevision uint64 `protobuf:"varint,16,opt,name=config_revision,json=configRevision,proto3" json:"config_revision,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Bootstrap) Reset() {
@@ -821,6 +823,13 @@ func (x *Bootstrap) GetProfileOverridesJson() string {
 		return x.ProfileOverridesJson
 	}
 	return ""
+}
+
+func (x *Bootstrap) GetConfigRevision() uint64 {
+	if x != nil {
+		return x.ConfigRevision
+	}
+	return 0
 }
 
 // SessionLimits 描述 Core 与 SDK 共同执行的 Session 限额。
@@ -1658,7 +1667,7 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"session_id\x18\x01 \x01(\fR\tsessionId\x12!\n" +
 	"\fchosen_minor\x18\x02 \x01(\rR\vchosenMinor\x12X\n" +
 	"\x17capability_intersection\x18\x03 \x03(\v2\x1f.alonabot.v1.ProtocolCapabilityR\x16capabilityIntersection\x124\n" +
-	"\tbootstrap\x18\x04 \x01(\v2\x16.alonabot.v1.BootstrapR\tbootstrap\"\xff\x05\n" +
+	"\tbootstrap\x18\x04 \x01(\v2\x16.alonabot.v1.BootstrapR\tbootstrap\"\xa8\x06\n" +
 	"\tBootstrap\x12#\n" +
 	"\rgeneration_id\x18\x01 \x01(\tR\fgenerationId\x122\n" +
 	"\x15candidate_config_json\x18\x02 \x01(\tR\x13candidateConfigJson\x12,\n" +
@@ -1674,7 +1683,8 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"\x0fplugin_data_dir\x18\r \x01(\tR\rpluginDataDir\x12\x1f\n" +
 	"\vpackage_dir\x18\x0f \x01(\tR\n" +
 	"packageDir\x124\n" +
-	"\x16profile_overrides_json\x18\x0e \x01(\tR\x14profileOverridesJsonJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x17previous_config_versionR\x15target_config_version\"\x8c\x01\n" +
+	"\x16profile_overrides_json\x18\x0e \x01(\tR\x14profileOverridesJson\x12'\n" +
+	"\x0fconfig_revision\x18\x10 \x01(\x04R\x0econfigRevisionJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x17previous_config_versionR\x15target_config_version\"\x8c\x01\n" +
 	"\rSessionLimits\x12!\n" +
 	"\fmax_inflight\x18\x01 \x01(\rR\vmaxInflight\x12*\n" +
 	"\x11max_payload_bytes\x18\x02 \x01(\rR\x0fmaxPayloadBytes\x12,\n" +

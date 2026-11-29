@@ -1,5 +1,5 @@
 {
-  "greeting": {"type": "string", "description": "Greeting", "default": "Hello"},
+  "greeting": {"type": "string", "description": "Greeting", "default": "Hello", "reload": "hot"},
   "enabled": {"type": "bool", "description": "Enabled", "default": true},
   "count": {"type": "int", "description": "Count", "default": 7},
   "tags": {"type": "list", "description": "Tags", "default": ["example"]},

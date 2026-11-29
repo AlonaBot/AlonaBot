@@ -26,3 +26,4 @@
 ### Changed
 
 - **SDK source API change**: renamed `sdk/bus` and the matching Core package to `pubsub`; split `sdk.Context` by command, event, rule, service, task, subscription, hook, and continuation. Update callback parameters and use `ContinuationContext` to wait for messages; see [migration examples](../../docs/development.md#choose-context-by-callback). Wire names and delivery semantics remain unchanged ([#354](https://github.com/AlonaBot/AlonaBot/pull/354)).
+- Support field-level hot/restart configuration application with independent revisions, idempotent operations, and reconciliation; preserve immediate Profile overrides and original generation rollback ([#358](https://github.com/AlonaBot/AlonaBot/pull/358)).

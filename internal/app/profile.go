@@ -126,7 +126,7 @@ func (a *assembly) profileView(ctx context.Context, id string, target *pb.Target
 				break
 			}
 		}
-		raw, err := a.store.GenerationConfig(ctx, active)
+		raw, err := a.store.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return profile.View{}, fmt.Errorf("read active generation config: %w", err)
 		}

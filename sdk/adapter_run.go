@@ -29,10 +29,17 @@ const adapterMediaReadCapability = "media.read"
 type adapterRuntime struct {
 	activation *activation // Session.Start 前发布，提供出站停止门禁
 	adapter    adapter.Adapter
+	config     *Plugin
 	mu         sync.Mutex // 保护实例登记、状态与配置
 	stopping   bool       // 与停止快照一起在 mu 下发布，阻止已准入但尚未执行的 Start
 	instances  map[string]*adapterEntry
 	session    *wire.Session // Session.Start 前赋值，此后保持不变
+}
+
+// AdapterConfig 让 Adapter 复用 Plugin 的组件配置读取与变更回调。
+type AdapterConfig interface {
+	// PluginConfig 返回构造期登记完成的配置对象，供 Start 和热更新回调读取。
+	PluginConfig() *Plugin
 }
 
 // adapterEntry 保留实例状态与脱敏配置，生命周期操作由本实例锁串行化。
@@ -76,8 +83,14 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
-	// Adapter 没有插件对象；借一个只收集 HTTP 路由的对象复用同一套声明校验。
+	// HTTP 每次启动重新收集；配置对象可由 Adapter 构造期持有并在 Start 中读取。
 	routes := NewPlugin()
+	configuration := routes
+	if configurable, ok := a.(AdapterConfig); ok {
+		configuration = configurable.PluginConfig()
+	}
+	resources, _, _ := componentResources(a)
+	configuration.resources = &resources
 	hasInstanceConfig := false
 	for _, route := range descriptor.HTTP {
 		builder := routes.http.Route(route.Method, route.Path)
@@ -113,6 +126,10 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	if err := errors.Join(routes.http.errs...); err != nil {
 		return fmt.Errorf("invalid adapter HTTP registration: %w", err)
 	}
+	if err := errors.Join(configuration.errs...); err != nil {
+		return err
+	}
+	configuration.freeze()
 	l.http = newHTTPListener(routes.http.routes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 	conn, err := dial(l)
@@ -125,11 +142,11 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 		return err
 	}
 	l.runtime.configure(l, ack, "adapter")
-	if err := prepareAdapter(conn, l, ack, descriptor); err != nil {
+	if err := prepareAdapter(conn, l, ack, descriptor, configuration); err != nil {
 		return err
 	}
 	// 2. 复用激活与停止回调，仅将业务处理器替换成实例服务。
-	runtime := &adapterRuntime{adapter: a, instances: make(map[string]*adapterEntry)}
+	runtime := &adapterRuntime{adapter: a, config: configuration, instances: make(map[string]*adapterEntry)}
 	active := &activation{l: l, ack: ack, onStop: runtime.OnStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
 	active.lifetime, active.stopLifetime = context.WithCancel(l.runtime.ctx)
 	limits := ack.GetBootstrap().GetSessionLimits()
@@ -148,21 +165,35 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	return serve(active.sess, active)
 }
 
-func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Descriptor) error {
+func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Descriptor, root *Plugin) error {
 	boot := ack.GetBootstrap()
 	limits := boot.GetSessionLimits()
-	// 1. 在信任边界检查 Core 提供的预算，Adapter 没有包级配置或用户 OnStart。
-	if boot.GetPhaseLimits().GetOnStartMs() == 0 || boot.GetPreparationDeadlineUnixMs() == 0 || limits.GetMaxInflight() == 0 || limits.GetMaxPayloadBytes() == 0 || limits.GetRequestTimeoutMs() == 0 {
+	// 1. 在既有配置阶段预算内准备组件配置，账号配置继续在实例启动时交付。
+	if boot.GetPhaseLimits().GetConfigMs() == 0 || boot.GetPhaseLimits().GetOnStartMs() == 0 || boot.GetPreparationDeadlineUnixMs() == 0 || limits.GetMaxInflight() == 0 || limits.GetMaxPayloadBytes() == 0 || limits.GetRequestTimeoutMs() == 0 {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Bootstrap is missing valid phase or session limits", nil)
 	}
 	stop := withWatchdog(conn, time.Until(time.UnixMilli(boot.GetPreparationDeadlineUnixMs())))
 	defer stop()
+	preparedConfig, err := prepareComponentConfig(l, boot, root)
+	if err != nil {
+		failure := err.(*validate.Error)
+		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED, failure.Code, failure.Message, err)
+	}
+	root.setConfig(preparedConfig, boot.GetConfigRevision())
+	l.runtime.plugin = root
+	if err := root.setProfileOverrides(boot.GetProfileOverridesJson()); err != nil {
+		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
+	}
 	descriptor, err := convert.DescriptorToProto(&convert.Descriptor{AdapterID: d.AdapterID, Formats: d.Formats, Combinations: d.Combinations, Capabilities: d.Capabilities, Extensions: d.Extensions, Permissions: d.Permissions, Events: d.Events, Actions: d.Actions})
 	if err != nil {
 		return err
 	}
 	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
-	reg := &pb.Register{Adapter: descriptor, CandidateConfigJson: boot.GetCandidateConfigJson(), Migration: &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_NONE}}
+	reg := buildRegister(&registration{}, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
+	reg.Adapter = descriptor
+	for _, correction := range preparedConfig.Corrections {
+		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: correction.Reason, OriginalJson: string(correction.Old)})
+	}
 	if err := l.startHTTP(boot); err != nil {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)
 	}
@@ -285,6 +316,10 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 
 func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Response {
 	switch in.Target {
+	case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
+		return r.config.updateConfig(ctx, in)
+	case wire.ServiceProfileSetOverrides:
+		return r.config.changeProfileOverrides(in)
 	case wire.ServiceAdapterCheckMessage:
 		return r.checkMessage(ctx, in)
 	case wire.ServiceAdapterOperations:

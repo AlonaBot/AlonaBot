@@ -11,7 +11,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-type profileViews struct {
+type configSnapshot struct {
+	base      config.Values
+	raw       []byte
+	revision  uint64
 	values    map[string]config.Values
 	overrides map[string]map[string]json.RawMessage
 }
@@ -24,23 +27,35 @@ func (p *Plugin) setProfileOverrides(raw string) error {
 	if overrides == nil {
 		return fmt.Errorf("profile overrides must be a JSON object")
 	}
-	views := &profileViews{overrides: overrides, values: make(map[string]config.Values, len(overrides))}
+	p.configMu.Lock()
+	defer p.configMu.Unlock()
+	current := p.configState.Load()
+	views, err := current.withOverrides(overrides)
+	if err != nil {
+		return err
+	}
+	p.configState.Store(views)
+	return nil
+}
+
+func (current *configSnapshot) withOverrides(overrides map[string]map[string]json.RawMessage) (*configSnapshot, error) {
+	views := &configSnapshot{base: current.base, raw: current.raw, revision: current.revision,
+		overrides: overrides, values: make(map[string]config.Values, len(overrides))}
 	for id, fields := range overrides {
 		if id == "" || id == "default" {
-			return fmt.Errorf("profile %q cannot have overrides", id)
+			return nil, fmt.Errorf("profile %q cannot have overrides", id)
 		}
 		if fields == nil {
-			return fmt.Errorf("profile %q overrides must be a JSON object", id)
+			return nil, fmt.Errorf("profile %q overrides must be a JSON object", id)
 		}
-		values, err := p.Config().WithOverrides(fields)
+		values, err := current.base.WithOverrides(fields)
 		if err != nil {
-			return fmt.Errorf("profile %q: %w", id, err)
+			return nil, fmt.Errorf("profile %q: %w", id, err)
 		}
 		views.values[id] = values
 	}
 	// 全部视图构造成功后一次发布，读取方始终只观察到一个完整集合。
-	p.profileViews.Store(views)
-	return nil
+	return views, nil
 }
 
 func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
@@ -56,12 +71,11 @@ func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
 
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
-	c.config = c.plugin.config
+	views := c.plugin.configState.Load()
+	c.config, c.configRevision = views.base, views.revision
 	// 只在建立 invocation 时读取一次；后续更新不会改变本次调用。
-	if views := c.plugin.profileViews.Load(); views != nil {
-		if values, ok := views.values[c.profileID]; ok {
-			c.config = values
-		}
+	if values, ok := views.values[c.profileID]; ok {
+		c.config = values
 	}
 }
 
@@ -72,7 +86,7 @@ func ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessag
 		return nil, errcode.FailedPrecondition.New("plugin session is not ready")
 	}
 	result := make(map[string]map[string]json.RawMessage)
-	if views := session.plugin.profileViews.Load(); views != nil {
+	if views := session.plugin.configState.Load(); views != nil {
 		for id, fields := range views.overrides {
 			result[id] = make(map[string]json.RawMessage, len(fields))
 			for key, value := range fields {

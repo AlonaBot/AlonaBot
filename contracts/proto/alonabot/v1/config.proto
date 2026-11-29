@@ -1,0 +1,24 @@
+// 运行中组件配置更新；全部配置值仅在认证后的私有 IPC 中传输。
+syntax = "proto3";
+package alonabot.v1;
+import "alonabot/v1/route.proto";
+option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
+
+// ConfigUpdateRequest 绑定同一 Session 内的一次配置应用。
+message ConfigUpdateRequest {
+  string operation_id = 1;
+  uint64 base_revision = 2;
+  uint64 revision = 3;
+  string config_json = 4;
+}
+
+// ConfigUpdateResponse 返回候选准备或执行记录，供丢失 ACK 后核对。
+message ConfigUpdateResponse {
+  string state = 1;
+  string mode = 2;
+  string config_json = 3;
+  repeated string changed_paths = 4;
+  string error_message = 5;
+  uint64 revision = 6;
+  repeated ConfigCorrection corrections = 7;
+}

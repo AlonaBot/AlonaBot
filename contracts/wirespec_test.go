@@ -11,6 +11,31 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
+// TestConfigUpdateFieldNumbers 固定配置修订和操作核对的线上字段编号。
+func TestConfigUpdateFieldNumbers(t *testing.T) {
+	field := (&pb.Bootstrap{}).ProtoReflect().Descriptor().Fields().ByNumber(16)
+	if field == nil || field.Name() != "config_revision" || field.Kind() != protoreflect.Uint64Kind {
+		t.Fatalf("Bootstrap field 16 = %v", field)
+	}
+	for _, check := range []struct {
+		message proto.Message
+		names   []protoreflect.Name
+	}{
+		{&pb.ConfigUpdateRequest{}, []protoreflect.Name{"operation_id", "base_revision", "revision", "config_json"}},
+		{&pb.ConfigUpdateResponse{}, []protoreflect.Name{"state", "mode", "config_json", "changed_paths", "error_message", "revision", "corrections"}},
+	} {
+		fields := check.message.ProtoReflect().Descriptor().Fields()
+		if fields.Len() != len(check.names) {
+			t.Fatalf("%T field count = %d", check.message, fields.Len())
+		}
+		for index, name := range check.names {
+			if field := fields.ByNumber(protoreflect.FieldNumber(index + 1)); field == nil || field.Name() != name {
+				t.Fatalf("%T field %d = %v", check.message, index+1, field)
+			}
+		}
+	}
+}
+
 // TestCommandMenuFieldTypes 固定菜单事件分支与配置、MIME 的类型及 presence。
 func TestCommandMenuFieldTypes(t *testing.T) {
 	field := (&pb.EventPayload{}).ProtoReflect().Descriptor().Fields().ByNumber(13)
