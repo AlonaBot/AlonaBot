@@ -97,7 +97,7 @@ jobs:
             esac
             case "$path" in
               tests/*) ;;
-              go.mod|go.sum|*.go|*.proto|contracts/*) has_go=true ;;
+              go.mod|go.sum|.golangci.yml|*.go|*.proto|contracts/*) has_go=true ;;
             esac
           done < "$RUNNER_TEMP/changed-paths"
 
@@ -213,6 +213,11 @@ jobs:
       - name: Run static analysis
         if: needs.repository.outputs.has_go == 'true'
         run: go vet ./...
+      - name: Run golangci-lint
+        if: needs.repository.outputs.has_go == 'true'
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
       - name: Run affected root package tests
         if: needs.repository.outputs.has_go == 'true' && steps.affected.outputs.root_tests == 'true'
         shell: bash
