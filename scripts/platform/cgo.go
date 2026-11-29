@@ -187,7 +187,7 @@ func linkedLibraries(path string) ([]string, error) {
 }
 
 func (r *report) runCGO(ctx context.Context, opt options, original *adminSession, ids []string) (err error) {
-	// 百次启停与强杀恢复结束后，独立一次运行验证 CGO；原有四组件继续参与资源检查。
+	// 百次启停与强杀恢复结束后，独立一次运行验证 CGO；原有组件继续参与资源检查。
 	core, startErr := r.startCore(ctx, opt)
 	if core != nil {
 		defer func() { err = errors.Join(err, core.stop()) }()

@@ -45,15 +45,15 @@ func prepareTestPackages() error {
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
-		if output, err := exec.Command("go", fixtureBuildArgs("-o", filepath.Join(binDir, name), file)...).CombinedOutput(); err != nil {
+		if output, err := fixtureBuildCommand("-o", filepath.Join(binDir, name), file).CombinedOutput(); err != nil {
 			return fmt.Errorf("build fixture %s: %w: %s", name, err, output)
 		}
 	}
 	return nil
 }
 
-// fixtureBuildArgs 让手工组件构建沿用外层测试的 race 依赖缓存。
-func fixtureBuildArgs(args ...string) []string {
+// fixtureBuildCommand 从 Core module 构建协议协作进程，并沿用外层测试的 race 依赖缓存。
+func fixtureBuildCommand(args ...string) *exec.Cmd {
 	build := []string{"build"}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
@@ -62,7 +62,9 @@ func fixtureBuildArgs(args ...string) []string {
 			}
 		}
 	}
-	return append(build, args...)
+	command := exec.Command("go", append(build, args...)...)
+	command.Dir = "../.."
+	return command
 }
 
 // 本切片首次接通管理 CLI、依赖、替换和设置写回，以下场景需要多个端到端入口。
@@ -1655,7 +1657,7 @@ func main(){
 	if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := exec.Command("go", fixtureBuildArgs("-o", binary, file)...).CombinedOutput(); err != nil {
+	if output, err := fixtureBuildCommand("-o", binary, file).CombinedOutput(); err != nil {
 		t.Fatalf("build weather fixture: %v: %s", err, output)
 	}
 	archive, err := writeTestPackage(dir, "weather", "plugin", "", "github.com/example/weather", version, binary, "", map[string][]byte{"plugin_config_schema.json": []byte(schema)})
