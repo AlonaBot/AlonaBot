@@ -48,7 +48,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 			old := findPackage(t, c, dir, "recovery").Active
 			stopTestCore(t, c)
 			c = start(t, dir, phase)
-			c.waitFor(`"msg":"plugin activated: `)
+			c.waitActivation("recovery")
 			pluginDir := filepath.Join(dir, "plugins", "recovery")
 			survivor := false
 			if phase == "started" {
@@ -150,7 +150,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 			} else {
 				waitRecoveryRuntime(t, pluginDir)
 				c = start(t, dir, "")
-				c.waitFor(`"msg":"plugin activated: `)
+				c.waitActivation("recovery")
 			}
 			item := findPackage(t, c, dir, "recovery")
 			wantActive, wantPhase := old, "cleaned"
@@ -172,7 +172,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 				t.Fatalf("candidate directory after %s: %v", phase, err)
 			}
 			// 新 Session 只激活一次；禁止同时恢复旧版和新代次。
-			if count := strings.Count(c.log(), `"msg":"plugin activated: `); count != 1 {
+			if count := len(c.activations("")); count != 1 {
 				t.Fatalf("activation count = %d: %s", count, c.log())
 			}
 		})
@@ -213,7 +213,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 		c = start(t, dir, "")
-		c.waitFor(`"msg":"plugin activated: `)
+		c.waitActivation("recovery")
 		newArchive := recoveryPackage(t, fixture, plugin, "2.0.0")
 		c.management(t, dir, "", "update", "recovery", "--archive", newArchive, "--yes")
 		current := findPackage(t, c, dir, "recovery").Active

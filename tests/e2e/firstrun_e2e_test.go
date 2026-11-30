@@ -45,7 +45,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	binary := filepath.Join(extracted, root, "alonabot")
 	data := filepath.Join(dir, "data")
 	c := startRecoveryCore(t, binary, data, "")
-	c.waitFor(`"msg":"Core started with data directory `)
+	c.waitFor(`"msg":"Core started"`)
 	tokenFile := filepath.Join(data, adminauth.FirstTokenFile)
 	info, err := os.Stat(tokenFile)
 	if err != nil || info.Mode().Perm() != 0o600 {
@@ -115,7 +115,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	if len(api) != 0 || !reflect.DeepEqual(api, listed) {
 		t.Fatalf("package states: API=%+v CLI=%+v", api, listed)
 	}
-	if strings.Contains(c.log(), `"msg":"plugin activated: `) {
+	if len(c.activations("")) != 0 {
 		t.Fatalf("unexpected component process:\n%s", c.log())
 	}
 	// 2. 登录后保留持久凭据；同一 token 跨真实进程重启仍可读取管理状态。
@@ -129,7 +129,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	}
 	stopTestCore(t, c)
 	c = startRecoveryCore(t, binary, data, "")
-	c.waitFor(`"msg":"Core started with data directory `)
+	c.waitFor(`"msg":"Core started"`)
 	// 重启改变实际监听地址，API 直接读取新 Core。
 	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	if len(api) != 0 {
 		t.Fatalf("restart packages: %+v", api)
 	}
-	if strings.Count(c.log(), `"msg":"plugin activated: `) != 0 {
+	if len(c.activations("")) != 0 {
 		t.Fatalf("unexpected component process after restart:\n%s", c.log())
 	}
 	stopTestCore(t, c)

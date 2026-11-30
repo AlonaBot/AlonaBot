@@ -21,8 +21,8 @@ import (
 func TestDevelopmentExample(t *testing.T) {
 	plugin, adapter, dir := t13Example(t)
 	c := startEmptyCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
-	pluginPID := t13PID(t, c, "alonabot-plugin-devbot")
-	adapterPID := t13PID(t, c, "alonabot-adapter-devbot")
+	pluginPID := c.waitActivation("alonabot-plugin-devbot").PID
+	adapterPID := c.waitActivation("alonabot-adapter-devbot").PID
 	corePID := c.cmd.Process.Pid
 	adapterSession := t13AdapterSession(t, c)
 	t13Reply(t, c, dir, "/hello", "Hello from devbot!")
@@ -30,7 +30,7 @@ func TestDevelopmentExample(t *testing.T) {
 	// 1. 通过管理 CLI 启用真实签名包，保留其进程与 Session 的观察依据。
 	c.management(t, dir, "", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
 	c.management(t, dir, "", "enable", "demo")
-	installedPID := t13PID(t, c, "demo")
+	installedPID := c.waitActivation("demo").PID
 	installedSession := lastSession(t, c)
 	pageState := t13Page(t, c, dir)
 	t13Reply(t, c, dir, "/ping", "pong")
@@ -39,10 +39,10 @@ func TestDevelopmentExample(t *testing.T) {
 	path := filepath.Join(plugin, "i18n", "en-US.json")
 	developmentWrite(t, path, strings.ReplaceAll(string(developmentRead(t, path)), "Hello from devbot!", "Reloaded translation!"))
 	t13Reply(t, c, dir, "/hello", "Reloaded translation!")
-	if t13PID(t, c, "alonabot-plugin-devbot") == pluginPID {
+	if c.waitActivation("alonabot-plugin-devbot").PID == pluginPID {
 		t.Fatal("translation change did not replace plugin process")
 	}
-	if c.cmd.Process.Pid != corePID || t13PID(t, c, "alonabot-adapter-devbot") != adapterPID || t13PID(t, c, "demo") != installedPID {
+	if c.cmd.Process.Pid != corePID || c.waitActivation("alonabot-adapter-devbot").PID != adapterPID || c.waitActivation("demo").PID != installedPID {
 		t.Fatalf("translation change restarted an unrelated process:\n%s", c.log())
 	}
 	if t13AdapterSession(t, c) != adapterSession || strings.Count(c.log(), "loopback instance started") != 1 {
@@ -52,7 +52,7 @@ func TestDevelopmentExample(t *testing.T) {
 		t.Fatal("installed plugin Session changed")
 	}
 	t13Reply(t, c, dir, "/ping", "pong")
-	t.Logf("Core PID=%d; Adapter PID=%d Session=%s; installed PID=%d Session=%s; translation plugin PID=%d -> %d", corePID, adapterPID, adapterSession, installedPID, installedSession, pluginPID, t13PID(t, c, "alonabot-plugin-devbot"))
+	t.Logf("Core PID=%d; Adapter PID=%d Session=%s; installed PID=%d Session=%s; translation plugin PID=%d -> %d", corePID, adapterPID, adapterSession, installedPID, installedSession, pluginPID, c.waitActivation("alonabot-plugin-devbot").PID)
 	stopTestCore(t, c)
 }
 
@@ -142,26 +142,6 @@ func t13Reply(t *testing.T, c *core, dir, text, want string) {
 			t.Fatalf("reply = %q, want %q\n%s", raw, want, c.log())
 		}
 	}
-}
-
-func t13PID(t *testing.T, c *core, id string) int {
-	t.Helper()
-	c.waitFor(`"msg":"plugin activated: [^\n]*"plugin_id":"` + id + `"`)
-	var pid int
-	for _, line := range strings.Split(c.log(), "\n") {
-		var record struct {
-			Message  string `json:"msg"`
-			PluginID string `json:"plugin_id"`
-			PID      int    `json:"pid"`
-		}
-		if json.Unmarshal([]byte(line), &record) == nil && strings.HasPrefix(record.Message, "plugin activated: ") && record.PluginID == id {
-			pid = record.PID
-		}
-	}
-	if pid == 0 {
-		t.Fatalf("plugin %s has no PID", id)
-	}
-	return pid
 }
 
 func t13AdapterSession(t *testing.T, c *core) string {
