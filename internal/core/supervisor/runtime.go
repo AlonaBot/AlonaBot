@@ -56,10 +56,6 @@ func logRuntimeChange(id string, previous, next state.RuntimeState, reason strin
 			level = slog.LevelInfo
 			message = fmt.Sprintf("Component %s entered sleep", id)
 		}
-		if next == state.RuntimeActive && (previous == state.RuntimeSuspended || previous == state.RuntimeWaking) {
-			level = slog.LevelInfo
-			message = fmt.Sprintf("Component %s is ready", id)
-		}
 		if next == state.RuntimeFailed {
 			level = slog.LevelError
 			message = fmt.Sprintf("Component %s failed", id)

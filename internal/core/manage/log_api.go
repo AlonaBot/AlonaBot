@@ -15,6 +15,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
@@ -74,6 +75,31 @@ func (f logFilter) match(record logging.Record) bool {
 }
 
 func (s *Service) logRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, map[string]bool{"message_content": s.opt.Settings.Settings().LogMessageContent}, nil)
+	})
+	mux.HandleFunc("PUT /api/v1/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			MessageContent *bool `json:"message_content"`
+		}
+		if err := decode(r, &request); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		if request.MessageContent == nil {
+			respond(w, nil, invalid("message_content is required"))
+			return
+		}
+		s.logs.Lock()
+		defer s.logs.Unlock()
+		err := s.opt.Settings.UpdateAndApply(func(doc *settings.Document) error {
+			return doc.Set([]string{"log", "message_content"}, *request.MessageContent)
+		}, func(current settings.Settings) {
+			summary.SetContent(current.LogMessageContent)
+		})
+		current := s.opt.Settings.Settings().LogMessageContent
+		respond(w, map[string]bool{"message_content": current}, err)
+	})
 	mux.HandleFunc("GET /api/v1/logs/recent", s.recentLogs)
 	mux.HandleFunc("GET /api/v1/logs/history", s.historyLogs)
 	mux.HandleFunc("GET /api/v1/logs/stream", s.streamLogs)

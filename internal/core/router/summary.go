@@ -1,0 +1,67 @@
+package router
+
+import (
+	"context"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"time"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+)
+
+func (r *Router) summaryChat(ctx context.Context, target *pb.Target) (string, string) {
+	// MenuStore 在仅派发的独立 Router 中可省略；Core 装配始终绑定同一会话目录。
+	if r.menuStore == nil || target == nil {
+		return "", ""
+	}
+	chat, _, err := r.menuStore.Chat(ctx, state.ChatKey{AdapterID: target.GetAdapterId(), ChatID: target.GetChatId()})
+	if err != nil {
+		slog.Warn(fmt.Sprintf("Failed to read the conversation name for %s/%s: %v", target.GetAdapterId(), target.GetChatId(), err), "error", err)
+	}
+	return chat.ChatType, chat.Title
+}
+
+func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
+	chatType, title := r.summaryChat(ctx, event.GetTarget())
+	switch event.GetChatType() {
+	case pb.ChatType_CHAT_TYPE_PRIVATE:
+		chatType = "private"
+	case pb.ChatType_CHAT_TYPE_GROUP:
+		chatType = "group"
+	case pb.ChatType_CHAT_TYPE_CHANNEL:
+		chatType = "channel"
+	}
+	if event.GetChatTitle() != "" {
+		title = event.GetChatTitle()
+	}
+	component := logging.ComponentCore
+	if event.GetAdapterId() != "" {
+		component = logging.ComponentAdapter
+	}
+	slog.InfoContext(ctx, summary.Event(event, chatType, title), "component", component, "event_id", event.GetEventId(),
+		"event_type", event.GetEventType(), "adapter_id", event.GetAdapterId(), "instance_id", event.GetAdapterInstanceId(), "account_id", event.GetAccountId())
+}
+
+func (r *Router) logReply(trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
+	chatType, title := r.summaryChat(context.Background(), target)
+	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain)
+	if operation == "edit" {
+		text += " (edited)"
+	}
+	level := slog.LevelInfo
+	attrs := []any{"component", logging.ComponentAdapter, logging.KeyMessageSummary, true, "operation", operation, "adapter_id", target.GetAdapterId(), "instance_id", target.GetAdapterInstanceId(),
+		"account_id", target.GetAccountId(), "status", result.GetStatus(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace)}
+	if safe != nil {
+		level = slog.LevelWarn
+		text += "; failed: " + summary.Clean(safe.GetSafeMessage())
+		attrs = append(attrs, "code", safe.GetCode(), "error", safe.GetSafeMessage())
+	} else if result.GetStatus() != pb.SendStatus_SEND_STATUS_ACCEPTED {
+		level = slog.LevelWarn
+		text += "; " + result.GetStatus().String()
+	}
+	slog.Log(context.Background(), level, text, attrs...)
+}
