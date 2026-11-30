@@ -1,6 +1,6 @@
 # 发行维护
 
-Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core、WebUI 与 Agent。Telegram、OneBot 11 Adapter 和 builtin 插件在各自仓库发布，用户按需安装。安装步骤见[用户文档](https://alonabot.github.io/docs/usage/install)，组件作者的发布流程见[插件指南](https://alonabot.github.io/docs/advanced/publish)。
+Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core 与 [`internal/core/trust/preinstall.yaml`](../internal/core/trust/preinstall.yaml) 列出的预装组件（当前为 Agent、WebUI、Builtin）。预装组件及 Telegram、OneBot 11、QQ Adapter 在各自仓库发布；纯 Core 部署可按需安装。安装步骤见[用户文档](https://alonabot.github.io/docs/usage/install)，组件作者的发布流程见[插件指南](https://alonabot.github.io/docs/advanced/publish)。
 
 ## 固定源码与发行说明
 
@@ -28,7 +28,7 @@ go run ./scripts/dist --version 0.1.0 --out ./dist
 
 整合模式的 `<输出目录>/packages/<组件ID>/` 汇集所选平台归档。同次整合构建的所有目标平台使用同一组组件 tag；重新构建时会再次查询正式 Release。需要复用已经验收的内容时，使用原构建归档。Core 版本由 `--version` 注入，并通过 `GET /api/v1/core` 读取。
 
-纯 Core 归档可以先构建；内部整合归档与 Compose 镜像需要最新正式 Release 提供 Agent、WebUI 的目标平台归档。商店正式验收使用匿名可读的公开索引和已发布的 WebUI；商店接口与收录流程见[商店操作](management-api.zh-CN.md#组件商店)。
+纯 Core 归档可以先构建；内部整合归档与 Compose 镜像需要预装清单中各组件的最新正式 Release 提供目标平台归档。商店正式验收使用匿名可读的公开索引和已发布的 WebUI；商店接口与收录流程见[商店操作](management-api.zh-CN.md#组件商店)。
 
 公开 Release 仅上传五个平台归档；源码 zip 与 tar.gz 由 GitHub 自动提供。安装脚本从主仓 `main/deploy/install.sh` 下载，Compose 从对应 tag 的根目录下载。安装器通过 GitHub Release API 的资产摘要校验官方归档。
 
@@ -57,7 +57,7 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 
 ## 核对候选
 
-[release-check](../scripts/release-check/README.md)默认核对 Core 归档的完整清单、来源、目标平台与 build-info；添加 `--bundle` 后同时核对两组件的归档清单、包内容和 build-info，并在新目录保存逐项结果。生命周期检查只运行纯 Core 候选，并复用本仓 configdb 示例验证安装、更新与数据保留；`--bundle` 仅执行静态资产检查。按改动影响选择目标，复用仍适用的历史证据。
+[release-check](../scripts/release-check/README.md)默认核对 Core 归档的完整清单、来源、目标平台与 build-info；添加 `--bundle` 后同时核对预装清单中各组件的归档清单、包内容和 build-info，并在新目录保存逐项结果。生命周期检查只运行纯 Core 候选，并复用本仓 configdb 示例验证安装、更新与数据保留；`--bundle` 仅执行静态资产检查。按改动影响选择目标，复用仍适用的历史证据。
 
 Core CLI 端到端测试运行 `uv run --no-project python scripts/integration.py`。平台、崩溃恢复与安装更新分别使用[平台工具](../scripts/platform/README.md)和[场景工具](../scripts/scenarios/README.md)。交叉构建结果与实际运行结果分别记录。Windows 实跑已批准延期，原结果见[v0.1.0 发布说明](../changelog/v0.1.0/zh-CN.md)。
 
@@ -71,7 +71,7 @@ Core CLI 端到端测试运行 `uv run --no-project python scripts/integration.p
 
 1. 将待发布组件的 SDK 固定到已审查的 Core 提交；验证并合并组件 PR。
 2. 在待发布组件的仓库创建 `v<版本>` tag，触发各自 Release 工作流。工作流从固定源码构建五平台包并只上传归档，正文读取 `changelog/<版本>/en-US.md` 与 `zh-CN.md`，去掉各自的版本标题后按语言分区。
-3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并以最新正式 Agent 和 WebUI 构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证，并验收纯 Core 归档首次启动，再创建只包含 Core 归档的 Release 草稿。正文读取 `dist/core/release-notes.md`。
+3. 验证并合并 Core 源码后创建 Core `v<版本>` tag。Release 工作流构建五平台 Core 归档，并按预装清单选取各组件的最新正式 Release，构建双 Linux 平台内部整合归档，核对归档、组件身份及许可证，并验收纯 Core 归档首次启动，再创建只包含 Core 归档的 Release 草稿。正文读取 `dist/core/release-notes.md`。
 4. 原生 amd64、arm64 runner 各自解压本次内部整合归档，通过 Dockerfile 的 `published` target 构建镜像，运行 Core CLI `--help` 并解析发行 Compose 配置；通过后推送平台镜像并合并版本 tag 与 `latest`。
 5. 首次发布时，先在组织 Settings → Packages → Package creation 中允许 Public，再将 GHCR 包的 visibility 设置为 public。工作流匿名拉取两架构，运行宿主架构的 Core CLI 并解析公开 Compose 配置后公开 Release；随后更新 README、回写本机维护记录，并将插件模板切到正式 SDK tag。
 
