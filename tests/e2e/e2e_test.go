@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -97,7 +96,7 @@ func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *c
 
 func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	t.Helper()
-	args := append([]string{"run", "--data-dir", dataDir}, extra...)
+	args := append([]string{"run", "--data-dir", dataDir, "--listen", "127.0.0.1:0", "--log-format", "json"}, extra...)
 	c := &core{t: t, cmd: exec.Command(filepath.Join(binDir, "alonabot"), args...), added: make(chan struct{}, 1), done: make(chan struct{})}
 	stderr, err := c.cmd.StderrPipe()
 	if err != nil {
@@ -180,20 +179,30 @@ func (c *core) log() string { c.mu.Lock(); defer c.mu.Unlock(); return strings.J
 func (c *core) waitFor(re string) []string {
 	c.t.Helper()
 	rx := regexp.MustCompile(re)
+	var matches []string
+	c.waitLog(re, func() bool {
+		matches = rx.FindStringSubmatch(c.log())
+		return matches != nil
+	})
+	return matches
+}
+
+func (c *core) waitLog(description string, match func() bool) {
+	c.t.Helper()
 	deadline := time.After(20 * time.Second)
 	for {
-		if m := rx.FindStringSubmatch(c.log()); m != nil {
-			return m
+		if match() {
+			return
 		}
 		select {
 		case <-c.added:
 		case <-c.done:
-			if m := rx.FindStringSubmatch(c.log()); m != nil {
-				return m
+			if match() {
+				return
 			}
-			c.t.Fatalf("process exited before %q appeared; log:\n%s", re, c.log())
+			c.t.Fatalf("process exited before %q appeared; log:\n%s", description, c.log())
 		case <-deadline:
-			c.t.Fatalf("timed out waiting for %q; log:\n%s", re, c.log())
+			c.t.Fatalf("timed out waiting for %q; log:\n%s", description, c.log())
 		}
 	}
 }
@@ -222,8 +231,41 @@ func pluginExited(pid int, within time.Duration) bool {
 	return true
 }
 
-// activatedRe 匹配激活日志，子匹配依次为代次、mode（new/restart）与插件 pid。
-const activatedRe = `plugin activated: demo \(generation (\S+), (\w+), PID (\d+)\)`
+type componentActivation struct {
+	PluginID     string `json:"plugin_id"`
+	GenerationID string `json:"generation_id"`
+	Mode         string `json:"mode"`
+	PID          int    `json:"pid"`
+}
+
+// activations 按结构化启动字段筛选记录；id 为空时返回全部组件的激活记录。
+func (c *core) activations(id string) []componentActivation {
+	c.t.Helper()
+	var records []componentActivation
+	for _, line := range strings.Split(c.log(), "\n") {
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var record componentActivation
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			c.t.Fatalf("decode Core log: %v; line: %s", err, line)
+		}
+		if record.PluginID != "" && record.GenerationID != "" && record.Mode != "" && record.PID != 0 && (id == "" || record.PluginID == id) {
+			records = append(records, record)
+		}
+	}
+	return records
+}
+
+func (c *core) waitActivation(id string) componentActivation {
+	c.t.Helper()
+	var records []componentActivation
+	c.waitLog("component "+id+" activation", func() bool {
+		records = c.activations(id)
+		return len(records) != 0
+	})
+	return records[len(records)-1]
+}
 
 // TestLifecycleOverTCPAndStdio 验证两种传输下组件激活、Core 正常停止及插件进程退出。
 func TestLifecycleOverTCPAndStdio(t *testing.T) {
@@ -236,10 +278,10 @@ func TestLifecycleOverTCPAndStdio(t *testing.T) {
 			} else {
 				c = startCore(t, dir)
 			}
-			m := c.waitFor(activatedRe)
-			pid, _ := strconv.Atoi(m[3])
-			if m[2] != "new" {
-				t.Fatalf("first run should commit a new generation, got mode=%s", m[2])
+			activation := c.waitActivation("demo")
+			pid := activation.PID
+			if activation.Mode != "new" {
+				t.Fatalf("first run should commit a new generation, got mode=%s", activation.Mode)
 			}
 			_ = c.cmd.Process.Signal(syscall.SIGTERM)
 			if code := c.wait(15 * time.Second); code != 0 {
@@ -256,7 +298,7 @@ func TestLifecycleOverTCPAndStdio(t *testing.T) {
 func TestSecondCoreSameDataDirRejected(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
-	c1.waitFor(activatedRe)
+	c1.waitActivation("demo")
 	c2 := startCore(t, dir)
 	if code := c2.wait(10 * time.Second); code == 0 {
 		t.Fatal("second Core should not start")
@@ -274,31 +316,31 @@ func TestSecondCoreSameDataDirRejected(t *testing.T) {
 func TestCoreKilledPluginExitsAndRecovers(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
-	m := c1.waitFor(activatedRe)
-	pid, _ := strconv.Atoi(m[3])
+	activation := c1.waitActivation("demo")
+	pid := activation.PID
 	_ = c1.cmd.Process.Signal(syscall.SIGKILL)
 	c1.wait(5 * time.Second)
 	if !pluginExited(pid, 6*time.Second) {
 		t.Fatalf("plugin %d did not exit within the disconnect budget after Core was killed", pid)
 	}
 	c2 := startCore(t, dir)
-	m2 := c2.waitFor(activatedRe)
-	if m2[2] != "restart" || m2[1] != m[1] {
-		t.Fatalf("recovery should reuse the original generation: %v", m2)
+	recovered := c2.waitActivation("demo")
+	if recovered.Mode != "resume" || recovered.GenerationID != activation.GenerationID {
+		t.Fatalf("recovery should reuse the original generation: %+v", recovered)
 	}
 	_ = c2.cmd.Process.Signal(syscall.SIGTERM)
 	c2.wait(15 * time.Second)
 }
 
-// 相对 --data-dir：TCP 能启动、停止，并以 restart 再次打开同一目录；runtime.lock 文件保留。
+// 相对 --data-dir：TCP 能启动、停止，并以 resume 再次打开同一目录；runtime.lock 文件保留。
 func TestRelativeDataDir(t *testing.T) {
 	for _, transport := range []string{"tcp"} {
 		t.Run(transport, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			for i, mode := range []string{"new", "restart"} {
+			for i, mode := range []string{"new", "resume"} {
 				c := startCore(t, "data")
-				if m := c.waitFor(activatedRe); m[2] != mode {
-					t.Fatalf("run %d should be mode=%s, got %s", i+1, mode, m[2])
+				if activation := c.waitActivation("demo"); activation.Mode != mode {
+					t.Fatalf("run %d should be mode=%s, got %s", i+1, mode, activation.Mode)
 				}
 				_ = c.cmd.Process.Signal(syscall.SIGTERM)
 				if code := c.wait(15 * time.Second); code != 0 {
@@ -316,7 +358,7 @@ func TestRelativeDataDir(t *testing.T) {
 func TestSettingsAndListenOverride(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	address := c.address()
 	request, err := http.NewRequest(http.MethodGet, "http://"+address+"/plugins/absent/unknown", nil)
 	if err != nil {
@@ -394,7 +436,7 @@ func TestAdminTokenOffline(t *testing.T) {
 func TestAdminTokenResetWhileCoreRunning(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	binary := filepath.Join(binDir, "alonabot")
 	var command *exec.Cmd
 	if runtime.GOOS == "linux" {
@@ -439,7 +481,7 @@ func TestAdminAuthRun(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := startCoreWithToken(t, dir, token)
-			c.waitFor(activatedRe)
+			c.waitActivation("demo")
 			address := c.address()
 			send := func(method, path, host, source, body string, cookie *http.Cookie, csrf, bearer string, want int) (*http.Response, []byte) {
 				t.Helper()
@@ -536,7 +578,7 @@ func TestPluginPageSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startCore(t, dir)
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	address := c.address()
 	send := func(method, path, host string, headers http.Header, cookie *http.Cookie, body string, want int) (*http.Response, []byte) {
 		t.Helper()
@@ -643,7 +685,7 @@ func TestPluginPageSandbox(t *testing.T) {
 func TestFirstAdminToken(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	address := c.address()
 	name := filepath.Join(dir, adminauth.FirstTokenFile)
 	stat, err := os.Stat(name)

@@ -1062,7 +1062,7 @@ func TestManagementDependencies(t *testing.T) {
 func TestManagementUninstallScopes(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	active := findPackage(t, c, dir, "demo").Active
 	stopTestCore(t, c)
 	store, err := state.Open(context.Background(), dir)
@@ -1098,7 +1098,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor(activatedRe)
+	c.waitActivation("demo")
 	c.management(t, dir, "", "uninstall", "demo")
 	if !findPackage(t, c, dir, "demo").Uninstalled {
 		t.Fatal("installation was not retained")

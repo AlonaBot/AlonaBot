@@ -158,7 +158,7 @@ func TestConfigApply(t *testing.T) {
 	c.management(t, dir, "", "sleep-policy", id, "never")
 	stopTestCore(t, c)
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-	c.waitFor("plugin activated: recovery")
+	c.waitActivation("recovery")
 	info("updated", "first", hot.Revision, 0, true)
 	current = read()
 	patch(current, `{"greeting":"restarted","endpoint":"second"}`, http.StatusOK)
