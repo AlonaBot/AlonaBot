@@ -36,6 +36,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -288,7 +289,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		}
 		harness.DebugToken = strings.TrimSpace(string(token))
 	}
-	slog.Info(fmt.Sprintf("Manage Core at %s; initial token file: %s", configuration.BaseURL, filepath.Join(dir, adminauth.FirstTokenFile)), "url", configuration.BaseURL, "path", filepath.Join(dir, adminauth.FirstTokenFile))
+	slog.Info("Manage Core at "+configuration.BaseURL, "url", configuration.BaseURL)
 	if configuration.Proxy != "" {
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
 			if err := os.Setenv(name, configuration.Proxy); err != nil {
@@ -587,7 +588,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		slog.Warn("listening on all interfaces inside a container; publish the port to the host loopback only")
 	}
 	slog.Info("HTTP listener started at "+listener.Addr().String(), "listen", listener.Addr().String())
-	slog.Info("Core started with data directory "+dir, "data_dir", dir)
+	slog.Info("Core started")
 	for _, install := range installs {
 		if install.Source == devSource || install.Uninstalled || install.Role == state.RoleWebUI && install.Entrypoint == "" {
 			continue
@@ -820,7 +821,7 @@ running:
 			}
 			switch policy.OnExit(old.id, result.abnormal, time.Now()) {
 			case host.DecisionRestart:
-				slog.Info(fmt.Sprintf("Restarting component %s", old.id), "plugin_id", old.id)
+				slog.Debug(fmt.Sprintf("Restarting component %s", old.id), "plugin_id", old.id)
 				if old.install.Source == devSource {
 					c.components[index] = nil
 					before := len(c.components)
@@ -934,6 +935,7 @@ func (c *Core) reloadSettings() error {
 }
 
 func (c *Core) applySettings(configuration settings.Settings) {
+	summary.SetContent(configuration.LogMessageContent)
 	c.assembly.router.CommandsChanged()
 	var admins []policy.Admin
 	for _, admin := range configuration.Admins {

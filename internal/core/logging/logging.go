@@ -38,6 +38,8 @@ const (
 	KeyGenerationID = "generation_id"
 	// KeyTraceID 关联同一调用链，控制台与结构化记录均保留完整值。
 	KeyTraceID = "trace_id"
+	// KeyMessageSummary 标记正文已包含安全的单行失败原因，控制台省略原始错误属性。
+	KeyMessageSummary = "message_summary"
 )
 
 // 来源类别。

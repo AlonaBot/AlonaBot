@@ -25,6 +25,7 @@ Use the domain terms in the guides/protocol so readers can map code to the same 
 | Target / Actor | Send destination / event initiator; see sdk/message |
 | Route / Handler / Hook | Registered route / callback / interception before or after events/sends |
 | MessageChain / Segment | One logical send / its constituent segment |
+| Message summary / 消息摘要 | Single-line log text describing one message or event, without media data |
 | MediaRef / IncomingMedia / Grant | Uploaded media reference / inbound media description / read permission issued to another Session |
 | Pending / Active | Configuration or generation awaiting activation / current generation |
 | Budget / Deadline | Admission byte budget / absolute cutoff |

@@ -25,6 +25,7 @@
 | Target、Actor | 发送目标 / 事件触发者，定义见 [identity.proto](../contracts/proto/alonabot/v1/identity.proto) |
 | Route、Handler、Hook | 插件注册的路由 / 处理函数 / 收发前后的拦截点 |
 | MessageChain、Segment | 一次逻辑发送的消息 / 其中的片段 |
+| 消息摘要 / message summary | 日志中描述一条消息或事件的单行文本，不含媒体数据 |
 | MediaRef、IncomingMedia、Grant | 已上传媒体的引用 / 入站媒体描述 / 签发给其他 Session 的读权限 |
 | Pending、Active | 待激活的配置或代次 / 当前生效的代次 |
 | Budget、Deadline | 准入字节预算 / 绝对截止时刻 |

@@ -31,6 +31,20 @@ func (f *File) Update(edit func(doc *Document) error) error {
 	return f.update(edit)
 }
 
+// UpdateAndApply 写入设置后将当前快照交给 apply；保存失败时仍交付实际生效的快照。
+// 受管视图在同一次串行发布内执行 apply，避免后续 Reload 的新快照被旧通知覆盖。
+func (f *File) UpdateAndApply(edit func(*Document) error, apply func(Settings)) error {
+	update := func() error {
+		err := f.update(edit)
+		apply(f.Settings())
+		return err
+	}
+	if f.publish != nil {
+		return f.publish(update)
+	}
+	return update()
+}
+
 func (f *File) update(edit func(doc *Document) error) error {
 	// 1. 持锁读取磁盘原文，与 Reload 串行，保留运行期间的手动修改。
 	f.mu.Lock()
@@ -177,6 +191,6 @@ func settingsValues(s Settings) (map[string]any, error) {
 		"reply":            s.Reply,
 		"sleep":            s.Sleep,
 		"default_locale":   s.DefaultLocale, "adapters": adapters,
-		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "file": s.LogFile, "sources": s.LogSources},
+		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "message_content": s.LogMessageContent, "file": s.LogFile, "sources": s.LogSources},
 	}, nil
 }

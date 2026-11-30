@@ -38,7 +38,7 @@ type Hooks interface {
 
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
-	observe         func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo)
+	observe         func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
 	checkSource     func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权并补可信 MIME。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
@@ -221,9 +221,8 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, sendError)
 	}
-	logPlatformResult(ctx, "send", target, result, sendError, time.Since(started))
 	if s.observe != nil {
-		s.observe(in.TraceID, "send", target, request.Chain, result, sendError)
+		s.observe(in.TraceID, "send", target, request.Chain, result, sendError, time.Since(started))
 	}
 	if err := s.rememberReply(caller, session, target, request.Chain, result, decoration); err != nil {
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
@@ -340,7 +339,7 @@ func response(result *pb.SendResult, sendError *pb.ErrorInfo) wire.Response {
 }
 
 // SetObserver 在开始接纳请求前绑定平台回执观察器。
-func (s *Service) SetObserver(observe func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo)) {
+func (s *Service) SetObserver(observe func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)) {
 	s.observe = observe
 }
 
@@ -354,18 +353,4 @@ func (s *Service) requestContext(ctx context.Context, in *wire.Inbound) (context
 		deadline = time.Now().Add(s.requestTimeout)
 	}
 	return context.WithDeadline(ctx, deadline)
-}
-
-func logPlatformResult(ctx context.Context, operation string, target *pb.Target, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
-	level := slog.LevelInfo
-	text := fmt.Sprintf("Message %s completed for %s/%s", operation, target.GetAdapterInstanceId(), target.GetChatId())
-	if safe != nil {
-		level = slog.LevelWarn
-		text = fmt.Sprintf("Message %s failed for %s/%s: %s", operation, target.GetAdapterInstanceId(), target.GetChatId(), safe.GetSafeMessage())
-	}
-	attrs := []any{"operation", operation, "adapter_id", target.GetAdapterId(), "instance_id", target.GetAdapterInstanceId(), "status", result.GetStatus(), "duration_ms", duration.Milliseconds(), "trace_id", wire.TraceID(ctx)}
-	if safe != nil {
-		attrs = append(attrs, "code", safe.GetCode(), "error", safe.GetSafeMessage())
-	}
-	slog.Log(ctx, level, text, attrs...)
 }

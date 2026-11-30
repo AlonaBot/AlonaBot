@@ -21,7 +21,7 @@ import (
 type Options struct {
 	// PluginMetadata 返回组件 manifest 的名称与说明；nil 时目录省略这两个字段。
 	PluginMetadata func(ctx context.Context, pluginID string) (name, description string, err error)
-	MenuStore      *state.Store // 按账号持久化菜单模式、位置与聊天关系。
+	MenuStore      *state.Store // 读取会话目录，并按账号持久化菜单模式、位置与聊天关系。
 	// Profile 按可信默认目标读取会话的配置文件与插件开关；nil 时使用 default。
 	Profile func(ctx context.Context, pluginID string, target *pb.Target) (profileID string, enabled bool, err error)
 
@@ -103,6 +103,7 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		}
 		// 确认解析会查询插件身份，必须在锁外执行且无需等待派发槽。
 		if r.intercept(ctx, ev) {
+			r.logEvent(ctx, ev)
 			return nil
 		}
 	}
@@ -179,7 +180,7 @@ func (r *Router) run(event *trustedEvent) {
 		slog.Debug(fmt.Sprintf("Discarded queued event %s because its processing budget ended: %v", event.retained.GetEventId(), err), "event_id", event.retained.GetEventId(), "error", err)
 	} else {
 		if event.retained.GetEventType() != commandInvokedEvent {
-			slog.Info(fmt.Sprintf("Received %s from %s", event.retained.GetEventType(), event.retained.GetAdapterInstanceId()), "event_id", event.retained.GetEventId(), "adapter_id", event.retained.GetAdapterId(), "instance_id", event.retained.GetAdapterInstanceId())
+			r.logEvent(ctx, event.rebuild())
 		}
 		r.dispatch(ctx, event)
 	}

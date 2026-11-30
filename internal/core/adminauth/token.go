@@ -35,7 +35,7 @@ func InitToken(ctx context.Context, st *state.Store, dataDir string) (string, er
 func FirstToken(ctx context.Context, st *state.Store, dataDir string) error {
 	if _, err := st.AdminCredential(ctx); err == nil {
 		if _, err := os.Stat(filepath.Join(dataDir, FirstTokenFile)); errors.Is(err, os.ErrNotExist) {
-			slog.Warn(fmt.Sprintf("The admin token file is missing in %s; run admin-token reset explicitly", dataDir), "data_dir", dataDir)
+			slog.Warn("The admin token file is missing; run admin-token reset explicitly")
 		} else if err != nil {
 			return err
 		}
@@ -44,6 +44,9 @@ func FirstToken(ctx context.Context, st *state.Store, dataDir string) error {
 		return err
 	}
 	_, err := InitToken(ctx, st, dataDir)
+	if err == nil {
+		slog.Info(fmt.Sprintf("Core initialized in %s; admin token file: %s", dataDir, filepath.Join(dataDir, FirstTokenFile)), "data_dir", dataDir, "path", filepath.Join(dataDir, FirstTokenFile))
+	}
 	return err
 }
 

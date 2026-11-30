@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -35,6 +36,20 @@ type chatRecord struct {
 }
 
 func (chatRecord) TableName() string { return "chat" }
+
+// Chat 按平台与会话 ID 读取目录；未见过的会话返回 found=false。
+func (s *Store) Chat(ctx context.Context, key ChatKey) (chat Chat, found bool, err error) {
+	var row chatRecord
+	err = s.db.WithContext(ctx).Where(&chatRecord{AdapterID: key.AdapterID, ChatID: key.ChatID}).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Chat{}, false, nil
+	}
+	if err != nil {
+		return Chat{}, false, err
+	}
+	return Chat{AdapterID: row.AdapterID, ChatID: row.ChatID, ChatType: row.ChatType, Title: row.Title, InstanceID: row.InstanceID,
+		FirstSeen: time.UnixMilli(row.FirstSeen).UTC(), LastSeen: time.UnixMilli(row.LastSeen).UTC()}, true, nil
+}
 
 func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
 	columns := []string{"instance_id", "last_seen"}
