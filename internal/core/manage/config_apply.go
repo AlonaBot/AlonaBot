@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 
@@ -152,6 +153,16 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	rpc := &pb.ConfigUpdateRequest{OperationId: operation.OperationID, BaseRevision: operation.BaseRevision, Revision: operation.Revision, ConfigJson: string(plain)}
 	prepared, err := configRPC(ctx, plugin, wire.ServiceConfigPrepare, rpc)
 	if err != nil {
+		if wire.CodeOf(err) == pb.ErrorCode_ERROR_CODE_NOT_FOUND {
+			// 服务缺失时没有 SDK 候选；保留 Pending，交给旧配置加载与重启流程。
+			operation.Mode = string(configschema.ReloadRestart)
+			if _, saveErr := s.configurations().ReplaceRevision(ctx, id, active, current.Revision, []byte(operation.ConfigJSON)); saveErr != nil {
+				return s.failConfig(ctx, operation, saveErr)
+			}
+			slog.Info(fmt.Sprintf("Component %s does not support hot configuration updates; config operation %s is falling back to restart", id, operation.OperationID),
+				"plugin_id", id, "operation_id", operation.OperationID, "error", err)
+			return s.restartConfig(ctx, operation)
+		}
 		// Prepare 只做纯变换，尚未调用热更新回调；丢弃原 Session 的候选后保留完整失败。
 		_, discardErr := configRPC(context.WithoutCancel(ctx), plugin, wire.ServiceConfigDiscard, rpc)
 		return s.failConfig(ctx, operation, errors.Join(err, discardErr))
@@ -216,30 +227,11 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	}
 	// 4. 重启复用候选编排，热更新确认后才切换持久指针；丢失确认查询原 Session。
 	if mode == configschema.ReloadRestart {
-		operation.State = "restarting"
-		if err := s.saveConfigOperation(ctx, operation); err != nil {
-			return operation, err
-		}
 		_, discardErr := configRPC(ctx, plugin, wire.ServiceConfigDiscard, rpc)
 		if discardErr != nil {
 			return s.failConfig(ctx, operation, discardErr)
 		}
-		err := s.opt.Candidates.Reload(ctx, id, false, nil)
-		if err != nil {
-			operation.ErrorMessage = err.Error()
-			operation.State = "unknown"
-			if saveErr := s.saveConfigOperation(context.WithoutCancel(ctx), operation); saveErr != nil {
-				return operation, errors.Join(err, saveErr)
-			}
-			return s.reconcileConfig(context.WithoutCancel(ctx), operation)
-		}
-		operation.State = "applied"
-		current, err = s.opt.Store.CurrentConfig(ctx, id)
-		if err != nil {
-			return operation, err
-		}
-		operation.Revision = current.Revision
-		return operation, s.saveConfigOperation(ctx, operation)
+		return s.restartConfig(ctx, operation)
 	}
 	operation.State = "applying"
 	if err := s.saveConfigOperation(ctx, operation); err != nil {
@@ -254,6 +246,33 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		return s.reconcileConfig(context.WithoutCancel(ctx), operation)
 	}
 	return s.acceptConfigResult(ctx, operation, applied)
+}
+
+func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
+	// 1. 重启前保存操作状态，失败后核对实际提交结果。
+	operation.State = "restarting"
+	if err := s.saveConfigOperation(ctx, operation); err != nil {
+		return operation, err
+	}
+	if err := s.opt.Candidates.Reload(ctx, operation.PluginID, false, nil); err != nil {
+		operation.State, operation.ErrorMessage = "unknown", err.Error()
+		if saveErr := s.saveConfigOperation(context.WithoutCancel(ctx), operation); saveErr != nil {
+			return operation, errors.Join(err, saveErr)
+		}
+		operation, reconcileErr := s.reconcileConfig(context.WithoutCancel(ctx), operation)
+		if reconcileErr == nil && operation.State == "failed" {
+			return s.failConfig(ctx, operation, err)
+		}
+		return operation, reconcileErr
+	}
+	// 2. 旧 SDK 在新 Session 启动时校正配置，以实际生效的快照和修订记录结果。
+	current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+	if err != nil {
+		return operation, err
+	}
+	operation.State, operation.Revision = "applied", current.Revision
+	operation.ConfigJSON, operation.SecretPaths, operation.Corrections = current.ConfigJSON, current.SecretPaths, current.Corrections
+	return operation, s.saveConfigOperation(ctx, operation)
 }
 
 func configJSON(value any) string { raw, _ := json.Marshal(value); return string(raw) }
@@ -281,6 +300,8 @@ func configRPC(ctx context.Context, plugin router.Plugin, target string, request
 
 func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperation, cause error) (state.ConfigOperation, error) {
 	operation.State, operation.ErrorMessage = "failed", cause.Error()
+	slog.Warn(fmt.Sprintf("Failed to apply configuration for component %s in operation %s: %v", operation.PluginID, operation.OperationID, cause),
+		"plugin_id", operation.PluginID, "operation_id", operation.OperationID, "error", cause)
 	return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
 }
 
