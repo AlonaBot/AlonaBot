@@ -114,6 +114,7 @@ func (c *coreProcess) snapshot() error {
 			Listen     string `json:"listen"`
 			PluginID   string `json:"plugin_id"`
 			Generation string `json:"generation_id"`
+			Mode       string `json:"mode"`
 			PID        int    `json:"pid"`
 		}
 		if err := json.Unmarshal(line, &event); err != nil {
@@ -122,7 +123,7 @@ func (c *coreProcess) snapshot() error {
 		switch {
 		case strings.HasPrefix(event.Message, "HTTP listener started"):
 			c.run.Address = event.Listen
-		case strings.HasPrefix(event.Message, "plugin activated"):
+		case event.PluginID != "" && event.Generation != "" && event.Mode != "" && event.PID != 0:
 			activations = append(activations, activation{ID: event.PluginID, Generation: event.Generation, PID: event.PID})
 		}
 	}

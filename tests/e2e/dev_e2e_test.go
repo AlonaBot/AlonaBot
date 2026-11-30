@@ -12,8 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -140,8 +138,8 @@ func startDevelopmentConsole(t *testing.T, project, dataDir string, extra ...str
 func TestDevelopmentReload(t *testing.T) {
 	plugin, adapter, dataDir := developmentFixture(t)
 	c := startEmptyCore(t, dataDir, plugin, adapter, "--reload", "--args", "DEV_RELOAD_POLL=50ms")
-	pluginPID := developmentPID(t, c, "hello")
-	adapterPID := developmentPID(t, c, "loop")
+	pluginPID := c.waitActivation("hello").PID
+	adapterPID := c.waitActivation("loop").PID
 	corePID := c.cmd.Process.Pid
 	developmentReply(t, c, dataDir, "source:default")
 
@@ -150,10 +148,10 @@ func TestDevelopmentReload(t *testing.T) {
 	raw := developmentRead(t, source)
 	developmentWrite(t, source, strings.ReplaceAll(string(raw), `"source:"`, `"changed:"`))
 	developmentReply(t, c, dataDir, "changed:default")
-	if developmentPID(t, c, "hello") == pluginPID {
+	if c.waitActivation("hello").PID == pluginPID {
 		t.Fatal("plugin PID did not change")
 	}
-	if developmentPID(t, c, "loop") != adapterPID || c.cmd.Process.Pid != corePID {
+	if c.waitActivation("loop").PID != adapterPID || c.cmd.Process.Pid != corePID {
 		t.Fatal("unrelated process restarted")
 	}
 	developmentWrite(t, filepath.Join(plugin, "broken.go"), "package main\nfunc broken( {\n")
@@ -164,8 +162,8 @@ func TestDevelopmentReload(t *testing.T) {
 	}
 	// 等待恢复构建，下一步的配置观察从稳定版本开始。
 	deadline := time.Now().Add(20 * time.Second)
-	previous := developmentPID(t, c, "hello")
-	for developmentPID(t, c, "hello") == previous {
+	previous := c.waitActivation("hello").PID
+	for c.waitActivation("hello").PID == previous {
 		if time.Now().After(deadline) {
 			t.Fatalf("recovery build did not restart plugin:\n%s", c.log())
 		}
@@ -196,7 +194,7 @@ func TestDevelopmentReload(t *testing.T) {
 	if bytes.Equal(before, developmentRead(t, binary)) {
 		t.Fatal("schema change did not rebuild executable")
 	}
-	if developmentPID(t, c, "loop") != adapterPID {
+	if c.waitActivation("loop").PID != adapterPID {
 		t.Fatal("schema change restarted Adapter")
 	}
 	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -256,18 +254,6 @@ func developmentRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return raw
-}
-
-func developmentPID(t *testing.T, c *core, id string) int {
-	t.Helper()
-	pattern := `plugin activated: ` + regexp.QuoteMeta(id) + ` \(generation \S+, \w+, PID (\d+)\)`
-	c.waitFor(pattern)
-	matches := regexp.MustCompile(pattern).FindAllStringSubmatch(c.log(), -1)
-	pid, err := strconv.Atoi(matches[len(matches)-1][1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pid
 }
 
 func developmentReply(t *testing.T, c *core, dir, want string) {

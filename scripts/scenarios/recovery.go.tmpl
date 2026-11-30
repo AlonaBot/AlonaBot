@@ -59,7 +59,7 @@ func TestScenarioRecovery(t *testing.T) {
 			c = scenarioRecoveryStart(t, binary, dir, checkpoint)
 			c.address()
 			if old != "" {
-				c.waitFor(`"msg":"plugin activated"`)
+				c.waitActivation("recovery")
 			}
 			if err := os.MkdirAll(pluginDir, 0o700); err != nil {
 				t.Fatal(err)
@@ -119,7 +119,7 @@ func TestScenarioRecovery(t *testing.T) {
 					value = "77"
 				}
 				scenarioRecoveryValue(t, c, dir, value, false)
-				if strings.Count(c.log(), `"msg":"plugin activated"`) != 1 || lastSession(t, c) == hex.EncodeToString(operation.SessionID) {
+				if len(c.activations("")) != 1 || lastSession(t, c) == hex.EncodeToString(operation.SessionID) {
 					t.Fatalf("recovery did not create one new Session: %s", c.log())
 				}
 			} else if status, body := scenarioHTTP(t, c, dir, http.MethodGet, "/plugins/recovery/value"); status != 503 {
@@ -183,7 +183,7 @@ func TestScenarioRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		c = scenarioRecoveryStart(t, binary, dir, "")
-		c.waitFor(`"msg":"plugin activated"`)
+		c.waitActivation("recovery")
 		if item := scenarioPackage(t, c, dir, "recovery"); item.Active != current.Active || item.State != "Activated" {
 			t.Fatalf("repaired resume: %+v", item)
 		}
@@ -454,7 +454,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	stopTestCore(t, c)
 	scenarioRecoveryReleasePipe(t, dir)
 	c = scenarioRecoveryStart(t, binary, dir, phase)
-	c.waitFor(`"msg":"plugin activated".*"plugin_id":"recovery"`)
+	c.waitActivation("recovery")
 	reload := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, "reload", "recovery"))
 	scenarioRecoveryWaitFile(t, filepath.Join(dir, "checkpoint"))
 	before := string(scenarioRecoveryRead(t, filepath.Join(pluginDir, "requests")))
