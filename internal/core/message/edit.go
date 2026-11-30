@@ -128,9 +128,8 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, safe)
 	}
-	logPlatformResult(ctx, "edit", target, result, safe, time.Since(started))
 	if s.observe != nil {
-		s.observe(in.TraceID, "edit", target, request.Chain, result, safe)
+		s.observe(in.TraceID, "edit", target, request.Chain, result, safe, time.Since(started))
 	}
 	return response(result, safe)
 }

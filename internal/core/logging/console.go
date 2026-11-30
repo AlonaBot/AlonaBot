@@ -42,7 +42,7 @@ type consoleWriter struct {
 //
 //	[时:分:秒.毫秒] [来源] [级别] [目录/文件:行号]: 自然语言摘要
 //
-// 它不按级别过滤。来源标签由 component 与来源 ID 决定，完整属性写入结构化日志。
+// 源码位置只在 WARN 及以上显示。来源标签由 component 与来源 ID 决定，完整属性写入结构化日志。
 type consoleHandler struct {
 	out    *consoleWriter
 	attrs  []slog.Attr // WithAttrs 累积的字段，键已带分组前缀
@@ -104,7 +104,11 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 		return true
 	})
 	fields := map[string]string{}
+	messageSummary := false
 	for _, a := range attrs {
+		if a.Key == KeyMessageSummary && a.Value.Kind() == slog.KindBool {
+			messageSummary = a.Value.Bool()
+		}
 		if sourceKeys[a.Key] {
 			fields[a.Key] = a.Value.String()
 		}
@@ -121,7 +125,7 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 	abbr, code := levelLabel(r.Level)
 	paint(&b, color, code, abbr)
 	b.WriteString("]")
-	if src != nil && src.File != "" {
+	if r.Level >= slog.LevelWarn && src != nil && src.File != "" {
 		file := path.Clean(strings.ReplaceAll(src.File, `\`, "/"))
 		b.WriteString(" [")
 		b.WriteString(printable(path.Base(path.Dir(file)) + "/" + path.Base(file) + ":" + strconv.Itoa(src.Line)))
@@ -134,6 +138,9 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 	for _, attr := range attrs {
 		switch attr.Key {
 		case "error", "err":
+			if messageSummary {
+				continue // 消息摘要已包含单行失败原因，原始错误只保留在结构化字段。
+			}
 			text := valueText(attr.Value)
 			if attr.Value.Any() == nil || text == "" || strings.HasSuffix(r.Message, ": "+text) {
 				continue

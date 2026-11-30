@@ -691,7 +691,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		return fmt.Errorf("component %s options schema: %w", id, err)
 	}
 
-	// 2. 保留固定代次与已有安装身份，本次启动只刷新构建摘要。
+	// 2. 保留固定代次与已有安装身份，本次启动刷新版本与构建摘要。
 	digest := entry.digest
 	if entry.executable == "" {
 		digest = make([]byte, launchRandomBytes)
@@ -703,6 +703,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		err = c.store.AddInstall(ctx, install)
 	} else if err == nil {
 		err = c.store.SetDevBuild(ctx, id, entry.manifest.Version, digest)
+		install.Version = entry.manifest.Version
 	}
 	if err != nil {
 		return err
@@ -790,7 +791,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 			return err
 		}
 		pid := running.process.Process.Pid()
-		slog.Info(fmt.Sprintf("plugin activated: %s (generation %s, %s, PID %d)", id, generation, mode, pid), "plugin_id", id, "generation_id", generation, "mode", mode, "pid", pid)
+		logComponentStarted(install, generation, mode, pid)
 		return nil
 	}
 	// 4. 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
@@ -861,7 +862,15 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	if err := c.startInstances(ctx, running, entry.resources.AdapterConfigSchema); err != nil {
 		return err
 	}
-	return c.store.SetEnabled(ctx, id, true)
+	if err := c.store.SetEnabled(ctx, id, true); err != nil {
+		return err
+	}
+	mode := "restart"
+	if active == "" {
+		mode = "new"
+	}
+	logComponentStarted(install, generation, mode, os.Getpid())
+	return nil
 }
 
 // startupCleanupError 从启动错误链中移除取消，保留真实的启动与资源清理失败。
@@ -1083,7 +1092,7 @@ func (c *Core) startInstalled(ctx context.Context, dir string, install state.Ins
 		return running, err
 	}
 	pid := running.process.Process.Pid()
-	slog.Info(fmt.Sprintf("plugin activated: %s (generation %s, restart, PID %d)", running.id, generation, pid), "plugin_id", running.id, "generation_id", generation, "mode", "restart", "pid", pid)
+	logComponentStarted(install, generation, "resume", pid)
 	return running, nil
 }
 
@@ -1166,7 +1175,7 @@ func (c *Core) prepareCandidate(ctx context.Context, id string, prepare func(con
 		mode = "new"
 	}
 	pid := process.Process.Pid()
-	slog.Info(fmt.Sprintf("plugin activated: %s (generation %s, %s, PID %d)", id, r.Generation, mode, pid), "plugin_id", id, "generation_id", r.Generation, "mode", mode, "pid", pid)
+	logComponentStarted(running.install, r.Generation, mode, pid)
 	return running, err
 }
 
@@ -1503,3 +1512,9 @@ func (c harnessClock) AfterFunc(d time.Duration, f func()) clock.Timer { return 
 
 // NewTimer 沿同一套件时钟登记到期通知。
 func (c harnessClock) NewTimer(d time.Duration) clock.Timer { return c.h.NewTimer(d) }
+
+func logComponentStarted(install state.Install, generation, mode string, pid int) {
+	version := "v" + strings.TrimPrefix(install.Version, "v")
+	slog.Info(fmt.Sprintf("Component %s started (%s, PID %d)", install.PluginID, version, pid),
+		"plugin_id", install.PluginID, "version", install.Version, "generation_id", generation, "mode", mode, "pid", pid)
+}

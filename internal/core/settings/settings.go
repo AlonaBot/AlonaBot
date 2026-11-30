@@ -66,11 +66,12 @@ type AdapterSettings struct {
 
 // Settings 保存有效的 Core 设置；日志文件大小以字节计。
 type Settings struct {
-	Listen, BaseURL string
-	TrustedProxies  []netip.Prefix
-	LogLevel        slog.Level
-	LogFormat       string
-	LogFile         struct {
+	Listen, BaseURL   string
+	TrustedProxies    []netip.Prefix
+	LogLevel          slog.Level
+	LogFormat         string
+	LogMessageContent bool
+	LogFile           struct {
 		Enabled           bool
 		MaxSize, MaxTotal int64 // 字节
 		MaxAgeDays        int
@@ -109,7 +110,7 @@ type fileState struct {
 // ALONABOT_CONTAINER=1 时监听所有接口，BaseURL 保持本机地址。
 func Defaults() Settings {
 	s := Settings{Listen: defaultListen, BaseURL: "http://" + defaultListen,
-		LogLevel:  slog.LevelInfo,
+		LogLevel: slog.LevelInfo, LogMessageContent: true,
 		LogFormat: string(logging.FormatText), CommandPrefixes: []string{"/"}, DefaultLocale: defaultLocale,
 		GoDownloadBase: defaultGoDownloadBase, GoProxy: defaultGoProxy}
 	if os.Getenv("ALONABOT_CONTAINER") == "1" {
@@ -206,7 +207,7 @@ func defaultDocument() ([]byte, error) {
 		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
-		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "sources": map[string]string{},
+		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "sources": map[string]string{},
 			"file": map[string]any{"enabled": s.LogFile.Enabled, "max_size": fmt.Sprintf("%dMiB", s.LogFile.MaxSize>>20),
 				"max_total": fmt.Sprintf("%dGiB", s.LogFile.MaxTotal>>30), "max_age_days": s.LogFile.MaxAgeDays}},
 	}, "", "  ")
@@ -375,12 +376,16 @@ func readValue(n *node, key string, s *Settings) error {
 		return readAdmins(n, s)
 	case "adapters":
 		return readAdapters(n, s)
-	case "log.file.enabled":
+	case "log.file.enabled", "log.message_content":
 		enabled, ok := n.value.(bool)
 		if !ok {
 			return n.fail(errors.New("expected a boolean"))
 		}
-		s.LogFile.Enabled = enabled
+		if key == "log.message_content" {
+			s.LogMessageContent = enabled
+		} else {
+			s.LogFile.Enabled = enabled
+		}
 		return nil
 	case "log.file.max_age_days":
 		days, err := n.integer()

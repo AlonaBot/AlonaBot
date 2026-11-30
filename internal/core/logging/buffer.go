@@ -292,6 +292,16 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	if r.Level < h.output.levels.Source(id) {
 		return nil
 	}
+	// Core 生成的平台摘要沿用全局阈值，但以对应 Adapter 实例展示来源。
+	// 组件进程的预绑定身份仍由上面的 trusted 快照保护。
+	if trusted[KeyComponent].Value.String() == ComponentCore {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == KeyComponent && a.Value.String() == ComponentAdapter {
+				trusted[KeyComponent] = a
+			}
+			return true
+		})
+	}
 	for _, a := range trusted {
 		attrs = append(attrs, a)
 	}
