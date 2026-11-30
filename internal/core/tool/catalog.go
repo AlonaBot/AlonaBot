@@ -184,7 +184,14 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 		for _, route := range plugin.Routes() {
 			spec := route.GetService()
-			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil || !router.ServiceCallable(spec, caller.PluginID, plugin.PluginID()) {
+			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil {
+				continue
+			}
+			allowed, err := c.callable(ctx, spec, caller.PluginID, plugin.PluginID())
+			if err != nil {
+				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
+			}
+			if !allowed {
 				continue
 			}
 			name := plugin.PluginID() + "/" + spec.GetServiceName()
@@ -218,4 +225,23 @@ func failure(code pb.ErrorCode, message string) wire.Response {
 
 func policyError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
+}
+
+func (c *Catalog) callable(ctx context.Context, spec *pb.ServiceSpec, caller, target string) (bool, error) {
+	if router.ServiceCallable(spec, caller, target, "") {
+		return true, nil
+	}
+	if spec.GetAccess() != pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST || !slices.Contains(spec.GetAllowlistPluginIds(), "@agent") {
+		return false, nil
+	}
+	installed, err := c.store.Installs(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, component := range installed {
+		if component.Role == state.RoleAgent && !component.Uninstalled {
+			return router.ServiceCallable(spec, caller, target, component.PluginID), nil
+		}
+	}
+	return false, nil
 }

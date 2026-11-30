@@ -57,6 +57,7 @@ type Builder[In, Out any] struct {
 	toolDefault      tool.Default
 	toolEffect       tool.Effect
 	effectBeforeTool bool // 保留调用顺序错误，后续 Tool 调用也不会消除。
+	optional         bool
 }
 
 // Serve 开始在插件或子插件上注册声明，运行前统一检查构建结果。
@@ -76,13 +77,21 @@ func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder
 		if s.toolEffect < tool.Unspecified || s.toolEffect > tool.Destructive {
 			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("unknown tool effect %d", s.toolEffect)
 		}
+		var route registry.Service[*sdk.ServiceContext]
+		var err error
 		if b.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF {
 			if s.toolDescription != nil {
 				return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("Protobuf service cannot be a tool")
 			}
-			return s.prepareProto()
+			route, err = s.prepareProto()
+		} else {
+			route, err = s.prepareJSON()
 		}
-		return s.prepareJSON()
+		if err != nil {
+			return route, err
+		}
+		route.Descriptor.GetService().Optional = s.optional
+		return route, nil
 	}
 	scope.Services.Builders = append(scope.Services.Builders, b)
 	return s
@@ -280,7 +289,7 @@ func (s Spec[In, Out]) callJSON(ctx context.Context, in In) (Out, error) {
 			return out, err
 		}
 		payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: data}
-		target = "core.service.stream.call"
+		target = wire.ServiceStreamCall
 	}
 	response, callErr := registry.Call(ctx, session, target, payload)
 	if response.SchemaID == "" && callErr != nil {
@@ -320,5 +329,15 @@ func (s *Builder[In, Out]) Priority(priority int32) *Builder[In, Out] {
 		s.builder.AfterHandle = true
 	}
 	s.builder.Priority = priority
+	return s
+}
+
+// Optional 声明允许调用方在调用级错误时跳过本服务。
+func (s *Builder[In, Out]) Optional() *Builder[In, Out] {
+	s.builder.Scope.Check()
+	if s.builder.Handles != 0 {
+		s.builder.AfterHandle = true
+	}
+	s.optional = true
 	return s
 }

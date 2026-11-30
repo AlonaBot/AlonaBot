@@ -206,6 +206,26 @@ func (r *Router) PluginFor(c Caller) (Plugin, bool) {
 	return session.plugin, true
 }
 
+// SupportsCapability 核对当前认证 Session 的协议能力交集；旧 Session 的身份失效。
+func (r *Router) SupportsCapability(c Caller, name string, version uint32) bool {
+	p, ok := r.PluginFor(c)
+	if !ok || !p.Activated() {
+		return false
+	}
+	for {
+		switch current := p.(type) {
+		case *activityPlugin:
+			p = current.Plugin
+		case *instancePlugin:
+			return slices.ContainsFunc(current.instance.Capabilities, func(capability *pb.ProtocolCapability) bool {
+				return capability.GetName() == name && capability.GetVersion() == version
+			})
+		default:
+			return false
+		}
+	}
+}
+
 // Plugins 返回当前已 Attach 的插件快照；激活状态由调用方即时检查。
 func (r *Router) Plugins() []Plugin {
 	r.mu.Lock()
@@ -217,11 +237,28 @@ func (r *Router) Plugins() []Plugin {
 	return plugins
 }
 
+// ServiceRoutes 返回活跃插件和可唤醒注册快照的服务声明副本，不触发唤醒。
+func (r *Router) ServiceRoutes() map[string][]*pb.RouteDescriptor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result := make(map[string][]*pb.RouteDescriptor)
+	for id, source := range r.routeSourcesLocked() {
+		for _, route := range source.routes {
+			if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE {
+				result[id] = append(result[id], proto.CloneOf(route))
+			}
+		}
+	}
+	return result
+}
+
 // ServiceCallable 按直接调用插件身份判断服务访问；Core 与目标自身始终允许。
-func ServiceCallable(spec *pb.ServiceSpec, callerPluginID, targetPluginID string) bool {
+func ServiceCallable(spec *pb.ServiceSpec, callerPluginID, targetPluginID, agentPluginID string) bool {
 	return callerPluginID == "" || callerPluginID == targetPluginID ||
 		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_PUBLIC ||
-		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST && slices.Contains(spec.GetAllowlistPluginIds(), callerPluginID)
+		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST &&
+			(slices.Contains(spec.GetAllowlistPluginIds(), callerPluginID) ||
+				agentPluginID != "" && callerPluginID == agentPluginID && slices.Contains(spec.GetAllowlistPluginIds(), "@agent"))
 }
 
 // Caller 返回当前已激活绑定的可信身份；替换、移除或退出后的身份不再返回。

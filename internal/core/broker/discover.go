@@ -1,0 +1,84 @@
+package broker
+
+import (
+	"cmp"
+	"context"
+	"slices"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
+)
+
+// Register 将服务扩展登记到现有固定服务分流器。
+func (b *Broker) Register(m *router.Mux) {
+	m.Handle(wire.ServiceDiscover, b.discover)
+	m.Handle(wire.ServiceStreamCall, b.streamCall)
+	m.Handle(wire.ServiceStreamEmit, b.streamEmit)
+}
+
+func (b *Broker) requireCapability(c router.Caller, name string) *pb.ErrorInfo {
+	p, ok := b.router.PluginFor(c)
+	if !ok || !p.Activated() {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "caller session is no longer active"}
+	}
+	if !b.router.SupportsCapability(c, name, 1) {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "protocol capability " + name + "@1 is not negotiated"}
+	}
+	return nil
+}
+
+func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
+	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != invocationSchemaVersion {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "unexpected service request encoding or schema"}
+	}
+	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "decode service request: " + err.Error()}
+	}
+	return nil
+}
+
+func encodeResponse(response proto.Message) wire.Response {
+	encoded, err := proto.Marshal(response)
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service response: "+err.Error())
+	}
+	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
+}
+
+func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 能力从认证会话读取；过滤条件只接受固定 Protobuf 契约。
+	if err := b.requireCapability(c, wire.CapabilityServiceDiscover); err != nil {
+		return wire.Response{Err: err}
+	}
+	request := &pb.ServiceDiscoverRequest{}
+	if err := decodeRequest(in, request); err != nil {
+		return wire.Response{Err: err}
+	}
+	// 2. 注册副本覆盖休眠插件；访问检查与真实调用共用角色解析。
+	response := &pb.ServiceDiscoverResponse{}
+	for id, routes := range b.router.ServiceRoutes() {
+		for _, route := range routes {
+			if request.GetInputSchemaId() != "" && route.GetInputSchemaId() != request.GetInputSchemaId() ||
+				request.GetInputSchemaVersion() != 0 && route.GetInputSchemaVersion() != request.GetInputSchemaVersion() ||
+				request.GetOutputSchemaId() != "" && route.GetOutputSchemaId() != request.GetOutputSchemaId() ||
+				request.GetOutputSchemaVersion() != 0 && route.GetOutputSchemaVersion() != request.GetOutputSchemaVersion() {
+				continue
+			}
+			allowed, err := b.callable(ctx, route.GetService(), c.PluginID, id)
+			if err != nil {
+				return wire.Response{Err: err}
+			}
+			if allowed {
+				response.Services = append(response.Services, &pb.ServiceDescriptor{Target: id + "/" + route.GetService().GetServiceName(), PluginId: id, Route: route})
+			}
+		}
+	}
+	// 3. 所有调用方得到同一优先级与稳定身份排序。
+	slices.SortFunc(response.Services, func(a, b *pb.ServiceDescriptor) int {
+		return cmp.Or(cmp.Compare(a.GetRoute().GetPriority(), b.GetRoute().GetPriority()), cmp.Compare(a.GetPluginId(), b.GetPluginId()), cmp.Compare(a.GetRoute().GetRouteId(), b.GetRoute().GetRouteId()))
+	})
+	return encodeResponse(response)
+}

@@ -4,18 +4,19 @@ import (
 	"context"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 const (
 	// CapabilityDiscover 标识身份过滤的服务发现协议。
-	CapabilityDiscover = "service_discover"
+	CapabilityDiscover = wire.CapabilityServiceDiscover
 	// CapabilityRoleAccess 标识 allowlist 中的角色别名授权。
-	CapabilityRoleAccess = "service_role_access"
+	CapabilityRoleAccess = wire.CapabilityServiceRoleAccess
 	// CapabilityReentrant 标识受控回调重入。
-	CapabilityReentrant = "service_reentrant"
+	CapabilityReentrant = wire.CapabilityServiceReentrant
 	// CapabilityStream 标识有背压的服务增量传输。
-	CapabilityStream = "service_stream"
+	CapabilityStream = wire.CapabilityServiceStream
 )
 
 // Filter 按 Schema ID 及版本筛选；空 ID 或零版本分别表示不限该字段。
@@ -40,6 +41,7 @@ type Descriptor struct {
 	DeltaSchemaID       string
 	DeltaSchemaVersion  uint32
 	Reentrant           bool
+	Optional            bool
 }
 
 // Discover 查询当前调用身份可访问的有效服务，包括可按需唤醒的注册快照。
@@ -47,7 +49,7 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {
 		return nil, err
 	}
-	response, err := registry.Proto[*pb.ServiceDiscoverRequest, *pb.ServiceDiscoverResponse]("core.service.discover").Call(ctx, &pb.ServiceDiscoverRequest{InputSchemaId: filter.InputSchemaID, InputSchemaVersion: filter.InputSchemaVersion, OutputSchemaId: filter.OutputSchemaID, OutputSchemaVersion: filter.OutputSchemaVersion})
+	response, err := registry.Proto[*pb.ServiceDiscoverRequest, *pb.ServiceDiscoverResponse](wire.ServiceDiscover).Call(ctx, &pb.ServiceDiscoverRequest{InputSchemaId: filter.InputSchemaID, InputSchemaVersion: filter.InputSchemaVersion, OutputSchemaId: filter.OutputSchemaID, OutputSchemaVersion: filter.OutputSchemaVersion})
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +57,7 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	for _, item := range response.Services {
 		r := item.GetRoute()
 		s := r.GetService()
-		result = append(result, Descriptor{Target: item.Target, PluginID: item.PluginId, RouteID: r.GetRouteId(), Priority: r.GetPriority(), Encoding: s.GetEncoding(), InputSchemaID: r.GetInputSchemaId(), InputSchemaVersion: r.GetInputSchemaVersion(), OutputSchemaID: r.GetOutputSchemaId(), OutputSchemaVersion: r.GetOutputSchemaVersion(), DeltaSchemaID: s.GetDeltaSchemaId(), DeltaSchemaVersion: s.GetDeltaSchemaVersion(), Reentrant: s.GetReentrant()})
+		result = append(result, Descriptor{Target: item.Target, PluginID: item.PluginId, RouteID: r.GetRouteId(), Priority: r.GetPriority(), Encoding: s.GetEncoding(), InputSchemaID: r.GetInputSchemaId(), InputSchemaVersion: r.GetInputSchemaVersion(), OutputSchemaID: r.GetOutputSchemaId(), OutputSchemaVersion: r.GetOutputSchemaVersion(), DeltaSchemaID: s.GetDeltaSchemaId(), DeltaSchemaVersion: s.GetDeltaSchemaVersion(), Reentrant: s.GetReentrant(), Optional: s.GetOptional()})
 	}
 	return result, nil
 }

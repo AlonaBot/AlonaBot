@@ -34,7 +34,7 @@ type Options struct {
 	RequestTimeout time.Duration
 	MaxDepth       int                                       // CALL_CHAIN_MAX_DEPTH，包含即将调用的目标插件。
 	Metrics        *metrics.Counters                         // nil 时关闭原因计数。
-	Agent          func(ctx context.Context) (string, error) // 仅 @agent 目标需要，空 ID 表示未安装。
+	Agent          func(ctx context.Context) (string, error) // 解析目标与授权中的 @agent；空 ID 表示未安装。
 	EnsureActive   func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)
 }
 
@@ -57,6 +57,7 @@ type callOrigin struct {
 	callID uint64
 	target router.Caller
 	cancel context.CancelFunc
+	stream *serviceStream
 }
 
 type selfToolCallKey struct{}
@@ -73,13 +74,13 @@ func New(opt Options) *Broker {
 
 // Call 依次完成定位、访问与输入准入，再以独立编号调用目标 Session。
 func (b *Broker) Call(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-	return b.call(ctx, c, in, nil)
+	return b.call(ctx, c, in, nil, nil)
 }
 
 // CallSession 只向 target 绑定的 Session 转发；目标已替换时返回 UNAVAILABLE。
 // 定位后持有原实例，后续替换不会使请求转发到新 Session。
 func (b *Broker) CallSession(ctx context.Context, c, target router.Caller, in *wire.Inbound) wire.Response {
-	return b.call(ctx, c, in, &target)
+	return b.call(ctx, c, in, &target, nil)
 }
 
 // Release 取消以该 Session 为调用方或目标的全部在途转发，保留其他 Session 的调用。
@@ -93,7 +94,7 @@ func (b *Broker) Release(c router.Caller) {
 	}
 }
 
-func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller) (result wire.Response) {
+func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) (result wire.Response) {
 	// 冷启动也使用本次调用开始时固定的期限。
 	deadline := in.Deadline
 	if deadline.IsZero() {
@@ -173,7 +174,14 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 	// 2. Caller 来自认证 Session；Core 与本插件始终满足缺省访问规则。
 	spec := service.GetService()
-	if !router.ServiceCallable(spec, c.PluginID, pluginID) {
+	if stream != nil && spec.GetDeltaSchemaId() == "" {
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service does not declare stream deltas")
+	}
+	allowed, accessError := b.callable(ctx, spec, c.PluginID, pluginID)
+	if accessError != nil {
+		return wire.Response{Err: accessError}
+	}
+	if !allowed {
 		b.metrics.Add(pluginID, "service", "denied")
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied")
 	}
@@ -214,7 +222,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if self, _ := ctx.Value(selfToolCallKey{}).(bool); !self || pluginID != c.PluginID {
 		invocation.Chain = append(invocation.Chain, c.PluginID)
 	}
-	if slices.Contains(invocation.Chain, pluginID) {
+	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
 		b.metrics.Add(pluginID, "service", "cycle")
 		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "service call chain contains target plugin")
 	}
@@ -247,7 +255,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 				return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed service route changed during wake")
 			}
 		}
-		if !router.ServiceCallable(service.GetService(), c.PluginID, pluginID) {
+		allowed, accessError := b.callable(ctx, service.GetService(), c.PluginID, pluginID)
+		if accessError != nil {
+			return wire.Response{Err: accessError}
+		}
+		if !allowed {
 			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied after wake")
 		}
 	}
@@ -258,6 +270,15 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	trusted.Scopes = invocation.Scopes
 	trusted.SendForbidden = invocation.SendForbidden
 	request := &pb.ServiceInvocation{RouteId: service.GetRouteId(), Context: trusted, Encoding: payload.Encoding, SchemaId: payload.SchemaID, SchemaVersion: payload.SchemaVersion, Payload: payload.Bytes}
+	if stream != nil {
+		if !b.router.SupportsCapability(destination, wire.CapabilityServiceStream, 1) {
+			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "target session has not negotiated service_stream@1")
+		}
+		request.StreamId = stream.id
+		stream.encoding = spec.GetEncoding()
+		stream.schemaID = spec.GetDeltaSchemaId()
+		stream.schemaVersion = spec.GetDeltaSchemaVersion()
+	}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
@@ -287,7 +308,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	b.calls[invocation] = callOrigin{caller: c, callID: in.CallID, target: destination, cancel: cancel}
+	b.calls[invocation] = callOrigin{caller: c, callID: in.CallID, target: destination, cancel: cancel, stream: stream}
 	b.mu.Unlock()
 	defer func() {
 		cancel()
