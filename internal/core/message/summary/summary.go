@@ -138,6 +138,9 @@ func media(name string, milliseconds *uint64) string {
 
 // Event 返回入站事件的消息摘要；chatType 与 title 来自会话目录或事件元数据。
 func Event(event *pb.Event, chatType, title string) string {
+	if chatType == "private" && title == "" {
+		title = event.GetActor().GetDisplayName()
+	}
 	prefix := Target(event.GetTarget(), chatType, title)
 	actor := event.GetActor()
 	actorID, actorName := actor.GetExternalUserId(), actor.GetDisplayName()
@@ -150,13 +153,8 @@ func Event(event *pb.Event, chatType, title string) string {
 	if member != nil && member.GetMemberExternalUserId() != actorID {
 		actorID, actorName = member.GetMemberExternalUserId(), ""
 	}
-	if actorID != "" {
-		if chatType == "private" {
-			prefix = "private " + identity(actorName, actorID)
-			if event.GetTarget().GetThreadId() != "" {
-				prefix += " · thread " + Clean(event.GetTarget().GetThreadId())
-			}
-		} else if prefix != "" {
+	if actorID != "" && chatType != "private" {
+		if prefix != "" {
 			prefix += " · " + identity(actorName, actorID)
 		} else {
 			prefix = identity(actorName, actorID)

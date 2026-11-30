@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -28,6 +29,14 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 	if err != nil {
 		return nil, err
 	}
+	// 已删除资源都位于 packagesDir 的父目录下；返回时一并记录部分成功的结果。
+	defer func() {
+		for _, path := range removed {
+			relative := strings.TrimPrefix(path, filepath.Dir(packagesDir))
+			relative = strings.TrimPrefix(relative, string(filepath.Separator))
+			slog.Info(fmt.Sprintf("Removed unreferenced resource %s", relative), "path", path)
+		}
+	}()
 	installs, err := st.Installs(ctx)
 	if err != nil {
 		return nil, err
@@ -167,7 +176,6 @@ func removeChildren(ctx context.Context, parent string, protected func(string) b
 			return removed, err
 		}
 		removed = append(removed, path)
-		slog.Info(fmt.Sprintf("Removed unreferenced resource %s", path), "path", path)
 	}
 	return removed, nil
 }
