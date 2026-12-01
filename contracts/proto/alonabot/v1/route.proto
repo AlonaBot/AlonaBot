@@ -302,6 +302,8 @@ message ServiceSpec {
   // 流式增量声明，须协商 service_stream@1。
   string delta_schema_id = 8;
   uint32 delta_schema_version = 9;
+  // 声明方允许调用方在调用级错误时跳过本服务。
+  bool optional = 10;
 }
 
 // ScheduleSpec 描述定时任务的专属描述；interval 与 cron 互斥，cron 固定五字段，timezone 为 IANA 名称，省略为 UTC。

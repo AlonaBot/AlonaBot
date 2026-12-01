@@ -296,7 +296,7 @@ func t11Click(h *pipelineHarness, token, user string) {
 }
 func t11Policy(h *pipelineHarness, service string, p pb.ToolPolicy) {
 	h.t.Helper()
-	if err := tool.New(h.store, h.assembly.router).SetPolicy(h.t.Context(), state.ToolPolicy{PluginID: t11Provider, Service: service, Policy: p}); err != nil {
+	if err := tool.New(h.store, h.assembly.router, h.assembly.agentID).SetPolicy(h.t.Context(), state.ToolPolicy{PluginID: t11Provider, Service: service, Policy: p}); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -454,7 +454,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 		provider, caller := h.components[t11Provider], h.components[t11Caller]
 		providerPID, callerPID := provider.process.Process.Pid(), caller.process.Process.Pid()
 		providerSession, callerSession := provider.instance.Session, caller.instance.Session
-		catalog := tool.New(h.store, h.assembly.router)
+		catalog := tool.New(h.store, h.assembly.router, h.assembly.agentID)
 		executions := 0
 		for _, policy := range []pb.ToolPolicy{pb.ToolPolicy_TOOL_POLICY_ALLOW, pb.ToolPolicy_TOOL_POLICY_CONFIRM, pb.ToolPolicy_TOOL_POLICY_DENY, pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED} {
 			t11Policy(h, "run", policy)

@@ -177,7 +177,7 @@ func (s *Service) instances(ctx context.Context, from configschema.OptionsFrom, 
 
 func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
 	componentID, name, _ := strings.Cut(from.Source, "/")
-	if componentID == "@agent" {
+	if componentID == router.AgentAlias {
 		if s.opt.Agent == nil {
 			return Page{}, unavailable("options source agent is unavailable")
 		}

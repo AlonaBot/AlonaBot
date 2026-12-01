@@ -321,6 +321,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		return fail(err)
 	}
 	c.assembly.core = c
+	c.assembly.broker.Register(c.assembly.mux)
 	c.assembly.media.AddURLService(c.assembly.mux, baseURL)
 	var runtimeAdmins []policy.Admin
 	for _, admin := range o.RuntimeAdmins {

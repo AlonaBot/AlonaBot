@@ -28,6 +28,7 @@ const schemaVersion = 1
 type Catalog struct {
 	store      *state.Store
 	router     *router.Router
+	agent      func(context.Context) (string, error)                               // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
 	resolve    func(context.Context, *pb.Target) (*profile.Service, string, error) // 装配时设置，每次策略操作建立独立快照。
 	mu         sync.Mutex                                                          // 保护本次 Core 运行中出现的操作名；持久化覆盖仍归 store
 	operations map[string]ToolPolicyEntry
@@ -42,9 +43,9 @@ type ToolPolicyEntry struct {
 	Effect            pb.ToolEffect
 }
 
-// New 创建从 r 读取工具声明、从 store 读取策略的目录。
-func New(store *state.Store, r *router.Router) *Catalog {
-	return &Catalog{store: store, router: r, operations: make(map[string]ToolPolicyEntry)}
+// New 创建从 r 读取工具声明、从 store 读取策略、经 agent 解析 Agent 别名的目录。
+func New(store *state.Store, r *router.Router, agent func(context.Context) (string, error)) *Catalog {
+	return &Catalog{store: store, router: r, agent: agent, operations: make(map[string]ToolPolicyEntry)}
 }
 
 // SetProfile 注入按可信默认 Target 选择本次操作配置文件快照的入口；在注册服务前调用。
@@ -184,7 +185,14 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 		for _, route := range plugin.Routes() {
 			spec := route.GetService()
-			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil || !router.ServiceCallable(spec, caller.PluginID, plugin.PluginID()) {
+			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil {
+				continue
+			}
+			allowed, err := router.ServiceAccessible(ctx, spec, caller.PluginID, plugin.PluginID(), c.agent)
+			if err != nil {
+				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
+			}
+			if !allowed {
 				continue
 			}
 			name := plugin.PluginID() + "/" + spec.GetServiceName()

@@ -2,7 +2,7 @@
 
 ## 可用状态
 
-本页规定 SDK 与 Agent/Core 实现方共用的公开契约。四类 Builder、OnSleep、llm.Generate 已提供 SDK 实现。Agent 工具循环、钩子调度、注入、改写及 Goal 执行由 Agent 服务实现；服务发现、重入、角色授权与增量路由要求 Core 实现并协商对应能力。当前 Core 尚未提供这四项能力。
+本页规定 SDK 与 Agent/Core 实现方共用的公开契约。四类 Builder、OnSleep、llm.Generate 已提供 SDK 实现。Agent 工具循环、钩子调度、注入、改写及 Goal 执行由 Agent 服务实现；Core 运行时已支持服务发现、重入、角色授权与增量路由，通过对应能力协商启用。
 
 按可用性分两组交付：
 
@@ -12,7 +12,7 @@
 | `OnSleep` | 完成 SDK 实现，消费已有 `STOPPING(IDLE)` |
 | `llm.Generate` | 完成命名及调用接口调整，复用现有生成服务 |
 | `agent.Run`、AI 钩子、流式接口、Goal | 定义完整接口、数据契约及 SDK 调用／注册入口 |
-| 服务发现、回调重入、流式传输 | 完成通用协议与能力声明；Core 运行时实现另列后续任务 |
+| 服务发现、角色授权、回调重入、流式传输 | Core 运行时已支持，按会话协商四项能力 @1 |
 
 依赖尚未实现的能力时，沿用 capability 协商返回明确的未支持错误；Agent 服务尚未注册时保留 `NotFound`。文档分别标注“契约已定义”和“运行时已支持”。
 
@@ -228,7 +228,7 @@ Agent 按“钩子服务＋RequestID”隔离状态。
 
 ## Core 通用接口与传输规范
 
-当前版本只新增协议、SDK 接口及规范。以下运行时处理由后续 Core 通信任务实现。
+Core 已实现下列通用运行时，通过认证 Session 的能力交集检查发现与流式请求。
 
 ### 服务发现
 
@@ -238,7 +238,7 @@ service.Discover(ctx, Filter) ([]Descriptor, error)
 
 `Filter` 按输入／输出 Schema ID 及版本筛选。
 
-`Descriptor` 包含完整服务目标、插件 ID、route ID、priority、编解码方式、输入／输出 Schema 和流式／重入声明。发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照。
+`Descriptor` 包含完整服务目标、插件 ID、route ID、priority、编解码方式、输入／输出 Schema 和流式／重入／optional 声明。发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照；排除停用或未安装插件，发现过程不唤醒插件。结果按 `(priority, plugin_id, route_id)` 排序。
 
 AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
 
@@ -247,12 +247,16 @@ AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
 ```text
 service.Builder.Reentrant()
 service.Builder.Priority(int32)
+service.Builder.Optional()
+ServiceContext.Reentrant() bool
 ```
 
 - 服务显式声明可重入。
 - 重入调用继续检查直接调用方、权限、调用深度、期限和有效 Session。
 - 普通服务保留原有调用环检查。
 - allowlist 支持已有角色别名 `@agent`，由 Core 按当前安装身份解析。
+- `c.Reentrant()` 在本次调用的祖先插件链已包含接收方自身 ID 时返回 true。
+- `Optional()` 声明允许调用方在调用级错误时跳过本服务，缺省为 required；`Descriptor.Optional` 返回该声明。Core 只保存和回传 optional，跳过策略由调用方执行。
 
 由此支持 `A → Agent.Run → A 的钩子／工具服务`，授权范围由 A 的服务声明决定。
 
@@ -281,7 +285,7 @@ func(*sdk.ServiceContext, In, emit func(Delta) error) (Out, error)
 - 最终结果和错误允许同时存在。
 - 沿用既有帧大小、在途预算及期限规则。
 
-分别定义服务发现、角色别名授权、重入和流式传输的 capability。运行时实现完成后才声明支持。
+Core 广告服务发现、角色别名授权、重入和流式传输四项 capability，版本均为 1。提供方的 stream_id 由 Core 分配，并与接收方 SDK 的关联 ID、认证 Session 和在途父调用绑定。伪造 ID、序号错乱或调用结束后的增量返回具体错误。
 
 ## Goal 管理与恢复
 
@@ -342,9 +346,9 @@ Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_t
 
 JSON Schema ID 为包导入路径加 `.` 加类型名，版本固定为 1。例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`、`sdk/agent/hook.RequestInput`（后者也使用完整模块前缀）。生成器识别 `JSON`、`StreamJSON`、公开 Agent 封装、`json.RawMessage` 与 `time.Time`。RawMessage 表示原始 JSON 值，工具 Arguments 进一步要求对象；time.Time 编码为 RFC3339 字符串。其余自定义编解码仍遵循已有生成规则。
 
-能力名 `service_discover`、`service_role_access`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。SDK 消费协商结果，Core 当前未广告支持。流式调用和发现缺能力返回 `Unsupported`；声明角色授权、重入或流式服务的插件在激活前同样明确返回 `Unsupported`。普通 `agent.run` 与 Goal 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 复用已存在的生成服务。
+能力名 `service_discover`、`service_role_access`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。Core 与 SDK 均广告支持，Core 按调用方认证 Session 的实际交集检查发现与流式请求。流式调用和发现缺能力返回 `Unsupported`；声明角色授权、重入或流式服务的插件在激活前同样明确返回 `Unsupported`。普通 `agent.run` 与 Goal 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 复用已存在的生成服务。
 
-发现 Filter 的空 Schema ID 或零版本表示该字段不限，Descriptor 返回 Target、PluginID、RouteID、Priority、Encoding、InputSchemaID/Version、OutputSchemaID/Version、DeltaSchemaID/Version 与 Reentrant。delta Schema 为空表示普通服务。通用协议源为 [service.proto](../contracts/proto/alonabot/v1/service.proto)、[route.proto](../contracts/proto/alonabot/v1/route.proto) 与 [invocation.proto](../contracts/proto/alonabot/v1/invocation.proto)。ServiceSpec 新增 reentrant=7、delta_schema_id=8、delta_schema_version=9；排序使用已有的 RouteDescriptor.priority。ServiceInvocation.stream_id=7 由 Core 绑定真实在途调用。StreamCall 的 target/stream_id/encoding/schema_id/schema_version/payload 为 1～6；StreamDelta 的 stream_id/sequence/encoding/schema_id/schema_version/payload 为 1～6。父调用、Session、权限、期限、序号必须在 Core 边界复核；stream_id 是关联值，认证仍由 Session 与在途父调用提供。
+发现 Filter 的空 Schema ID 或零版本表示该字段不限，Descriptor 返回 Target、PluginID、RouteID、Priority、Encoding、InputSchemaID/Version、OutputSchemaID/Version、DeltaSchemaID/Version、Reentrant 与 Optional。delta Schema 为空表示普通服务。通用协议源为 [service.proto](../contracts/proto/alonabot/v1/service.proto)、[route.proto](../contracts/proto/alonabot/v1/route.proto) 与 [invocation.proto](../contracts/proto/alonabot/v1/invocation.proto)。ServiceSpec 使用 reentrant=7、delta_schema_id=8、delta_schema_version=9、optional=10（bool）；排序使用已有的 RouteDescriptor.priority。ServiceInvocation.stream_id=7 由 Core 绑定真实在途调用。StreamCall 的 target/stream_id/encoding/schema_id/schema_version/payload 为 1～6；StreamDelta 的 stream_id/sequence/encoding/schema_id/schema_version/payload 为 1～6。父调用、Session、权限、期限、序号在 Core 边界复核；stream_id 是关联值，认证由 Session 与在途父调用提供。
 
 `RunStep.Kind` 为 `model` 或 `tool`，恰好设置 `Model *llm.Response` 或 `Tool *agent.ToolResult`。ToolCall 的 Name 是完整目标，CallID 是 Provider 工具调用标识，Arguments 为完整 JSON 对象。ToolResult 的 Call 保留实际执行参数，Raw 保留原始 JSON 结果，Text 为模型可见文本，Failure 可选。Failure.Code 保存错误码，Message 保存完整原因。RunEvent.Kind 为 `text_delta/tool_started/tool_finished`，分别使用 Text、Call、Result；Sequence 在整个 Run 内从零递增，RequestID 关联模型请求。RunStep 的顺序是实际执行顺序。
 

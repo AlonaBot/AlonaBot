@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -86,6 +87,12 @@ func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, servic
 // Caller 返回 Core 下发的服务直接调用方插件 ID；Core 调用时为空。
 func (c *invocation) Caller() string { return c.caller }
 
+// Reentrant 返回本次服务调用的祖先链是否已包含当前插件。
+func (c *invocation) Reentrant() bool { return c.reentrant }
+
+// Reentrant 返回本次服务调用的祖先链是否已包含当前插件。
+func (c *ServiceContext) Reentrant() bool { return c.call.Reentrant() }
+
 func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]serviceRoute, len(reg.services))
 	for _, service := range reg.services {
@@ -116,6 +123,8 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	c := &invocation{plugin: service.Plugin.(*Plugin), subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
 	c.freezeProfile(request.GetContext())
 	chain := request.GetContext().GetPluginChain()
+	pluginID, _, _ := registry.Runtime(ctx)
+	c.reentrant = slices.Contains(chain, pluginID)
 	if len(chain) > 0 {
 		c.caller = chain[len(chain)-1]
 	}

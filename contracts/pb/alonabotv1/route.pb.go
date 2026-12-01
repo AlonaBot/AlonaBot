@@ -1602,8 +1602,10 @@ type ServiceSpec struct {
 	// 流式增量声明，须协商 service_stream@1。
 	DeltaSchemaId      string `protobuf:"bytes,8,opt,name=delta_schema_id,json=deltaSchemaId,proto3" json:"delta_schema_id,omitempty"`
 	DeltaSchemaVersion uint32 `protobuf:"varint,9,opt,name=delta_schema_version,json=deltaSchemaVersion,proto3" json:"delta_schema_version,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// 声明方允许调用方在调用级错误时跳过本服务。
+	Optional      bool `protobuf:"varint,10,opt,name=optional,proto3" json:"optional,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ServiceSpec) Reset() {
@@ -1697,6 +1699,13 @@ func (x *ServiceSpec) GetDeltaSchemaVersion() uint32 {
 		return x.DeltaSchemaVersion
 	}
 	return 0
+}
+
+func (x *ServiceSpec) GetOptional() bool {
+	if x != nil {
+		return x.Optional
+	}
+	return false
 }
 
 // ScheduleSpec 描述定时任务的专属描述；interval 与 cron 互斥，cron 固定五字段，timezone 为 IANA 名称，省略为 UTC。
@@ -2094,7 +2103,7 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0ftriggers_config\x18\x04 \x01(\tR\x0etriggersConfig\"d\n" +
 	"\bHookSpec\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.alonabot.v1.HookPhaseR\x05phase\x12*\n" +
-	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\x9a\x03\n" +
+	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\xb6\x03\n" +
 	"\vServiceSpec\x12!\n" +
 	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x122\n" +
 	"\x06access\x18\x02 \x01(\x0e2\x1a.alonabot.v1.ServiceAccessR\x06access\x120\n" +
@@ -2104,7 +2113,9 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0eoptions_source\x18\x06 \x01(\bR\roptionsSource\x12\x1c\n" +
 	"\treentrant\x18\a \x01(\bR\treentrant\x12&\n" +
 	"\x0fdelta_schema_id\x18\b \x01(\tR\rdeltaSchemaId\x120\n" +
-	"\x14delta_schema_version\x18\t \x01(\rR\x12deltaSchemaVersion\"\xad\x01\n" +
+	"\x14delta_schema_version\x18\t \x01(\rR\x12deltaSchemaVersion\x12\x1a\n" +
+	"\boptional\x18\n" +
+	" \x01(\bR\boptional\"\xad\x01\n" +
 	"\fScheduleSpec\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x04cron\x18\x02 \x01(\tH\x00R\x04cron\x12!\n" +
