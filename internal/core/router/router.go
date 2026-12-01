@@ -212,6 +212,7 @@ func (r *Router) SupportsCapability(c Caller, name string, version uint32) bool 
 	if !ok || !p.Activated() {
 		return false
 	}
+	// activityPlugin 包装 instancePlugin，能力只记录在实例上。
 	for {
 		switch current := p.(type) {
 		case *activityPlugin:
@@ -252,13 +253,33 @@ func (r *Router) ServiceRoutes() map[string][]*pb.RouteDescriptor {
 	return result
 }
 
+// AgentAlias 在服务目标与 allowlist 中代表当前安装的 Agent 组件。
+const AgentAlias = "@agent"
+
 // ServiceCallable 按直接调用插件身份判断服务访问；Core 与目标自身始终允许。
+// agentPluginID 非空时，allowlist 中的 [AgentAlias] 授权该插件；空值表示不解析别名。
 func ServiceCallable(spec *pb.ServiceSpec, callerPluginID, targetPluginID, agentPluginID string) bool {
 	return callerPluginID == "" || callerPluginID == targetPluginID ||
 		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_PUBLIC ||
 		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST &&
 			(slices.Contains(spec.GetAllowlistPluginIds(), callerPluginID) ||
-				agentPluginID != "" && callerPluginID == agentPluginID && slices.Contains(spec.GetAllowlistPluginIds(), "@agent"))
+				agentPluginID != "" && callerPluginID == agentPluginID && slices.Contains(spec.GetAllowlistPluginIds(), AgentAlias))
+}
+
+// ServiceAccessible 与 [ServiceCallable] 判断相同，只在 allowlist 含 [AgentAlias] 且其他规则不允许时调用 agent 解析别名。
+// agent 返回空 ID 表示未安装 Agent，此时别名不授权任何插件；agent 的错误原样返回。
+func ServiceAccessible(ctx context.Context, spec *pb.ServiceSpec, callerPluginID, targetPluginID string, agent func(context.Context) (string, error)) (bool, error) {
+	if ServiceCallable(spec, callerPluginID, targetPluginID, "") {
+		return true, nil
+	}
+	if spec.GetAccess() != pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST || !slices.Contains(spec.GetAllowlistPluginIds(), AgentAlias) {
+		return false, nil
+	}
+	agentPluginID, err := agent(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ServiceCallable(spec, callerPluginID, targetPluginID, agentPluginID), nil
 }
 
 // Caller 返回当前已激活绑定的可信身份；替换、移除或退出后的身份不再返回。

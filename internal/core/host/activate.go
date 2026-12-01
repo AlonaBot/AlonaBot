@@ -57,7 +57,7 @@ type Instance struct {
 	GenerationID   string                   // 本实例服务的代次
 	Session        *wire.Session            // 本实例的调用引擎；进入激活流程时创建
 	Routes         []*pb.RouteDescriptor    // 准备阶段已校验的静态路由，激活后只读
-	Capabilities   []*pb.ProtocolCapability // 当前 Session 协商出的能力交集，激活后只读。
+	Capabilities   []*pb.ProtocolCapability // 当前 Session 协商出的能力交集，激活后只读
 	Adapter        *pb.AdapterDescriptor    // 准备阶段已校验的 Adapter 描述，激活后只读
 	HTTPListener   *pb.HttpListener         // 当前 Session 已校验的 HTTP 端点；无 HTTP 路由时为 nil
 	HTTPProxyToken []byte                   // 当前 Session 的敏感代理凭证，只供代理装配，禁止日志输出

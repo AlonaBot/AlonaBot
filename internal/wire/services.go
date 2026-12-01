@@ -2,6 +2,9 @@ package wire
 
 import "github.com/AlonaBot/AlonaBot/contracts/adapterops"
 
+// ServiceCapabilityVersion 指定 Core 广告的四项服务扩展能力的版本。
+const ServiceCapabilityVersion = 1
+
 const (
 	// CapabilityServiceDiscover 标识按调用身份发现服务的协议能力。
 	CapabilityServiceDiscover = "service_discover"

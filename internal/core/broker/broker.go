@@ -57,7 +57,7 @@ type callOrigin struct {
 	callID uint64
 	target router.Caller
 	cancel context.CancelFunc
-	stream *serviceStream
+	stream *serviceStream // 经 core.service.stream.call 发起时非 nil。
 }
 
 type selfToolCallKey struct{}
@@ -117,7 +117,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if !ok || !validate.IsServiceName(name) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target")
 	}
-	if pluginID == "@agent" {
+	if pluginID == router.AgentAlias {
 		var err *pb.ErrorInfo
 		pluginID, err = b.agentID(ctx)
 		if err != nil {
@@ -271,8 +271,8 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	trusted.SendForbidden = invocation.SendForbidden
 	request := &pb.ServiceInvocation{RouteId: service.GetRouteId(), Context: trusted, Encoding: payload.Encoding, SchemaId: payload.SchemaID, SchemaVersion: payload.SchemaVersion, Payload: payload.Bytes}
 	if stream != nil {
-		if !b.router.SupportsCapability(destination, wire.CapabilityServiceStream, 1) {
-			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "target session has not negotiated service_stream@1")
+		if !b.router.SupportsCapability(destination, wire.CapabilityServiceStream, wire.ServiceCapabilityVersion) {
+			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", wire.CapabilityServiceStream, wire.ServiceCapabilityVersion))
 		}
 		request.StreamId = stream.id
 		stream.encoding = spec.GetEncoding()

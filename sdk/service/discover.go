@@ -41,7 +41,7 @@ type Descriptor struct {
 	DeltaSchemaID       string
 	DeltaSchemaVersion  uint32
 	Reentrant           bool
-	Optional            bool
+	Optional            bool // 声明调用级错误时可被调用方跳过，见 [Builder.Optional]。
 }
 
 // Discover 查询当前调用身份可访问的有效服务，包括可按需唤醒的注册快照。

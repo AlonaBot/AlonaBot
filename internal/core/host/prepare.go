@@ -202,10 +202,10 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 	offer := exp.Offer
 	offer.Supported = append(slices.Clone(offer.Supported),
 		&pb.ProtocolCapability{Name: wire.CapabilityHTTPListener, Version: httpListenerVersion},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceDiscover, Version: 1},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceRoleAccess, Version: 1},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceReentrant, Version: 1},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceStream, Version: 1})
+		&pb.ProtocolCapability{Name: wire.CapabilityServiceDiscover, Version: wire.ServiceCapabilityVersion},
+		&pb.ProtocolCapability{Name: wire.CapabilityServiceRoleAccess, Version: wire.ServiceCapabilityVersion},
+		&pb.ProtocolCapability{Name: wire.CapabilityServiceReentrant, Version: wire.ServiceCapabilityVersion},
+		&pb.ProtocolCapability{Name: wire.CapabilityServiceStream, Version: wire.ServiceCapabilityVersion})
 	agree, err := validate.Negotiate(offer, validate.Offer{
 		Major: hello.GetSupportedMajor(), Minor: hello.GetSupportedMinor(),
 		Supported: hello.GetSupportedCapabilities(), Required: hello.GetRequiredCapabilities()})

@@ -3,6 +3,7 @@ package broker
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -19,33 +20,36 @@ func (b *Broker) Register(m *router.Mux) {
 	m.Handle(wire.ServiceStreamEmit, b.streamEmit)
 }
 
+// requireCapability 要求调用方仍是已激活 Session，且已协商 name 的服务扩展版本。
 func (b *Broker) requireCapability(c router.Caller, name string) *pb.ErrorInfo {
 	p, ok := b.router.PluginFor(c)
 	if !ok || !p.Activated() {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "caller session is no longer active"}
 	}
-	if !b.router.SupportsCapability(c, name, 1) {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "protocol capability " + name + "@1 is not negotiated"}
+	if !b.router.SupportsCapability(c, name, wire.ServiceCapabilityVersion) {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: fmt.Sprintf("protocol capability %s@%d is not negotiated", name, wire.ServiceCapabilityVersion)}
 	}
 	return nil
 }
 
-func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
-	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != invocationSchemaVersion {
+// decodePayload 按 message 的 Schema 校验并解码固定服务的 Protobuf 载荷。
+func decodePayload(in *wire.Inbound, message proto.Message) *pb.ErrorInfo {
+	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(message) || in.Payload.SchemaVersion != invocationSchemaVersion {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "unexpected service request encoding or schema"}
 	}
-	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "decode service request: " + err.Error()}
+	if err := proto.Unmarshal(in.Payload.Bytes, message); err != nil {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "decode service payload: " + err.Error()}
 	}
 	return nil
 }
 
-func encodeResponse(response proto.Message) wire.Response {
-	encoded, err := proto.Marshal(response)
+// encodePayload 将 message 编码为固定服务的 Protobuf 载荷。
+func encodePayload(message proto.Message) wire.Response {
+	encoded, err := proto.Marshal(message)
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service response: "+err.Error())
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service payload: "+err.Error())
 	}
-	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
+	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
 }
 
 func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
@@ -54,7 +58,7 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceDiscoverRequest{}
-	if err := decodeRequest(in, request); err != nil {
+	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
 	// 2. 注册副本覆盖休眠插件；访问检查与真实调用共用角色解析。
@@ -80,5 +84,5 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 	slices.SortFunc(response.Services, func(a, b *pb.ServiceDescriptor) int {
 		return cmp.Or(cmp.Compare(a.GetRoute().GetPriority(), b.GetRoute().GetPriority()), cmp.Compare(a.GetPluginId(), b.GetPluginId()), cmp.Compare(a.GetRoute().GetRouteId(), b.GetRoute().GetRouteId()))
 	})
-	return encodeResponse(response)
+	return encodePayload(response)
 }

@@ -55,7 +55,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 	for _, route := range plugin.Routes() {
 		spec := route.GetService()
 		if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE && spec.GetServiceName() == name && spec.GetTool() != nil {
-			allowed, err := i.catalog.callable(ctx, spec, caller.PluginID, pluginID)
+			allowed, err := router.ServiceAccessible(ctx, spec, caller.PluginID, pluginID, i.catalog.agent)
 			if err != nil {
 				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
 			}

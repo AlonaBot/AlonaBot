@@ -339,7 +339,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	a.media.AddServices(a.mux)
 	a.media.AddReadServices(a.mux, a.adapters, a.router, store.AdapterInstanceAllowed)
 	conversation.New(store).Register(a.mux)
-	a.tools = tool.New(store, a.router)
+	a.tools = tool.New(store, a.router, a.agentID)
 	a.tools.SetProfile(a.toolProfile)
 	a.tools.Register(a.mux)
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: a.acquireActivity})

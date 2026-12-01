@@ -16,7 +16,7 @@ import (
 type serviceStream struct {
 	id            string
 	receiverID    string
-	encoding      pb.PayloadEncoding
+	encoding      pb.PayloadEncoding // 以下三项取自目标服务声明的增量契约，转发前写入。
 	schemaID      string
 	schemaVersion uint32
 	mu            sync.Mutex
@@ -28,7 +28,7 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceStreamCallRequest{}
-	if err := decodeRequest(in, request); err != nil {
+	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
 	if request.GetStreamId() == "" {
@@ -47,7 +47,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceStreamDeltaRequest{}
-	if err := decodeRequest(in, request); err != nil {
+	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
 	parent, ok := in.ParentAttach.(*router.Invocation)
@@ -91,7 +91,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "stream receiver session is no longer active")
 	}
 	request.StreamId = stream.receiverID
-	encoded := encodeResponse(request)
+	encoded := encodePayload(request)
 	if encoded.Err != nil {
 		return encoded
 	}
@@ -103,7 +103,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 		return failure(validate.PublicCode(wire.CodeOf(err)), err.Error())
 	}
 	ack := &pb.ServiceStreamDeltaResponse{}
-	if err := decodeRequest(&wire.Inbound{Payload: response.Payload}, ack); err != nil {
+	if err := decodePayload(&wire.Inbound{Payload: response.Payload}, ack); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "invalid stream receiver acknowledgment: "+err.GetSafeMessage())
 	}
 	stream.sequence++
