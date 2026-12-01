@@ -94,7 +94,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	// 3. 打开并核对状态库；失败时释放锁。
 	s, err := open(ctx, filepath.Join(dataDir, stateFile))
 	if err != nil {
-		slog.Log(ctx, databaseErrorLevel(err), fmt.Sprintf("Failed to open or verify the state database: %v", err), "error", err)
+		slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("Failed to open or verify the state database: %v", err), "error", err)
 		_ = lock.Unlock()
 		return nil, err
 	}
@@ -270,9 +270,13 @@ func (s *Store) tx(ctx context.Context, fn func(*gorm.DB) error, opts ...*sql.Tx
 		operationErr = fn(tx)
 		return operationErr
 	}, opts...)
+	// ctx 取消后 database/sql 异步回滚事务，并发语句只得到 sql.ErrTxDone；补上取消原因，调用方才能按取消处理。
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
 	// SQL 执行错误已由 Trace 记录；这里记录事务开始或提交本身的失败。
 	if err != nil && operationErr == nil {
-		slog.Log(ctx, databaseErrorLevel(err), fmt.Sprintf("State database transaction failed: %v", err), "error", err)
+		slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("State database transaction failed: %v", err), "error", err)
 	}
 	return err
 }
@@ -483,13 +487,14 @@ type stateLogger struct{ logger.Interface }
 // Trace 记录数据库执行故障，保留取消类别并省略可能包含秘密的 SQL。
 func (stateLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int64), err error) {
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.Log(ctx, databaseErrorLevel(err), fmt.Sprintf("State database operation failed: %v", err), "error", err)
+		slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("State database operation failed: %v", err), "error", err)
 	}
 }
 
-func databaseErrorLevel(err error) slog.Level {
-	// 请求生命周期结束无需严重告警，按返回的错误分类以保留独立存储故障的级别。
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+func databaseErrorLevel(ctx context.Context, err error) slog.Level {
+	// 请求生命周期结束无需严重告警，按返回的错误分类以保留独立存储故障的级别；
+	// sql.ErrTxDone 只在 ctx 已结束时归为取消，其他情况说明事务被误用。
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
 		return slog.LevelDebug
 	}
 	return logging.LevelCritical
