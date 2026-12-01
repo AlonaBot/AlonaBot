@@ -91,7 +91,7 @@ type TurnInput struct {
 type Delivery struct {
 	Text     string         `json:"text"`
 	Messages []string       `json:"messages,omitempty"` // 平台已接受消息的句柄，按发送顺序。
-	Failure  *agent.Failure `json:"failure,omitempty"`
+	Failure  *agent.Failure `json:"failure,omitempty"`  // 本段未完整投递时非 nil。
 }
 
 // RunInput 提供初始运行输入与有效注入。
@@ -99,7 +99,7 @@ type RunInput struct {
 	Meta       Meta             `json:"meta"`
 	Request    agent.RunRequest `json:"request"`
 	Injections []Injection      `json:"injections"`
-	Inputs     []TurnInput      `json:"inputs,omitempty"` // 按序排列；P0 对话轮次恒为一条。
+	Inputs     []TurnInput      `json:"inputs,omitempty"` // 按到达顺序；没有用户输入的 Run 为空。
 }
 
 // RunPatch 的 nil 指针保持原值，非 nil 指针允许改为空值。
@@ -199,9 +199,9 @@ type RunOutcome struct {
 	Meta           Meta            `json:"meta"`
 	Result         agent.RunResult `json:"result"`
 	Failure        *agent.Failure  `json:"failure,omitempty"`
-	Inputs         []TurnInput     `json:"inputs,omitempty"`
-	Deliveries     []Delivery      `json:"deliveries,omitempty"`
-	HistoryWritten bool            `json:"history_written"`
+	Inputs         []TurnInput     `json:"inputs,omitempty"`     // 与 RunInput.Inputs 相同。
+	Deliveries     []Delivery      `json:"deliveries,omitempty"` // 按投递顺序；未投递任何内容时为空。
+	HistoryWritten bool            `json:"history_written"`      // 本轮输入与回复已写入 Agent 历史时为 true。
 }
 
 // Observed 确认观察者已完成处理。
