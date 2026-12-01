@@ -280,7 +280,7 @@ func (s Spec[In, Out]) callJSON(ctx context.Context, in In) (Out, error) {
 			return out, err
 		}
 		payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: data}
-		target = "core.service.stream.call"
+		target = wire.ServiceStreamCall
 	}
 	response, callErr := registry.Call(ctx, session, target, payload)
 	if response.SchemaID == "" && callErr != nil {
@@ -320,5 +320,15 @@ func (s *Builder[In, Out]) Priority(priority int32) *Builder[In, Out] {
 		s.builder.AfterHandle = true
 	}
 	s.builder.Priority = priority
+	return s
+}
+
+// Optional 声明调用方可在调用级错误（Unavailable、DeadlineExceeded、NotFound）时跳过本服务；跳过与否由调用方决定。
+func (s *Builder[In, Out]) Optional() *Builder[In, Out] {
+	s.builder.Scope.Check()
+	if s.builder.Handles != 0 {
+		s.builder.AfterHandle = true
+	}
+	s.builder.Optional = true
 	return s
 }

@@ -89,6 +89,7 @@ type ServiceBuilder[C any, P interface{ Names() []string }] struct {
 	Access             Access
 	Allowlist          []string
 	Reentrant          bool
+	Optional           bool
 	Priority           int32
 	DeltaSchemaID      string
 	DeltaSchemaVersion uint32
@@ -113,7 +114,7 @@ func (b *ServiceBuilder[C, P]) Route(inputID, outputID string, inputVersion, out
 		RouteId: "svc." + b.Name, Kind: pb.RouteKind_ROUTE_KIND_SERVICE, DefaultEnabled: true,
 		Priority: b.Priority, RequiredPermissions: b.Permission.Names(),
 		InputSchemaId: inputID, InputSchemaVersion: inputVersion, OutputSchemaId: outputID, OutputSchemaVersion: outputVersion,
-		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: b.Name, Access: access, AllowlistPluginIds: b.Allowlist, Encoding: encoding, Reentrant: b.Reentrant, DeltaSchemaId: b.DeltaSchemaID, DeltaSchemaVersion: b.DeltaSchemaVersion}},
+		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: b.Name, Access: access, AllowlistPluginIds: b.Allowlist, Encoding: encoding, Reentrant: b.Reentrant, Optional: b.Optional, DeltaSchemaId: b.DeltaSchemaID, DeltaSchemaVersion: b.DeltaSchemaVersion}},
 	}, Invoke: invoke}
 }
 

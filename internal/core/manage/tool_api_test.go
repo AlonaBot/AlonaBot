@@ -44,7 +44,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := router.New(router.Options{})
-	catalog := tool.New(store, routes)
+	catalog := tool.New(store, routes, nil)
 	auth := adminauth.New(store, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog}).Handler(auth)
 	request := func(method, path, body string) []byte {
@@ -134,7 +134,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	want[1].Identities = []string{"operation"}
 	want[1].Default = "allow"
 	check(want)
-	handler = manage.New(manage.Options{Store: store, Router: routes, Tools: tool.New(store, routes)}).Handler(auth)
+	handler = manage.New(manage.Options{Store: store, Router: routes, Tools: tool.New(store, routes, nil)}).Handler(auth)
 	for index := range want {
 		want[index].Identities = []string{}
 		want[index].Default = "inherit"

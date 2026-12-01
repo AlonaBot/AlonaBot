@@ -54,14 +54,15 @@ type ActivateOptions struct {
 // Instance 跟踪一个已进入激活流程的插件 Session 及其状态。
 type Instance struct {
 	PluginID       string
-	GenerationID   string                // 本实例服务的代次
-	Session        *wire.Session         // 本实例的调用引擎；进入激活流程时创建
-	Routes         []*pb.RouteDescriptor // 准备阶段已校验的静态路由，激活后只读
-	Adapter        *pb.AdapterDescriptor // 准备阶段已校验的 Adapter 描述，激活后只读
-	HTTPListener   *pb.HttpListener      // 当前 Session 已校验的 HTTP 端点；无 HTTP 路由时为 nil
-	HTTPProxyToken []byte                // 当前 Session 的敏感代理凭证，只供代理装配，禁止日志输出
-	Messages       *i18n.Catalog         // 当前包的文案目录；无资源时为 nil，激活后只读
-	DefaultLocale  string                // 本 Session 的 Bootstrap 默认语言快照，激活后只读
+	GenerationID   string                   // 本实例服务的代次
+	Session        *wire.Session            // 本实例的调用引擎；进入激活流程时创建
+	Routes         []*pb.RouteDescriptor    // 准备阶段已校验的静态路由，激活后只读
+	Capabilities   []*pb.ProtocolCapability // 当前 Session 协商出的能力交集，激活后只读
+	Adapter        *pb.AdapterDescriptor    // 准备阶段已校验的 Adapter 描述，激活后只读
+	HTTPListener   *pb.HttpListener         // 当前 Session 已校验的 HTTP 端点；无 HTTP 路由时为 nil
+	HTTPProxyToken []byte                   // 当前 Session 的敏感代理凭证，只供代理装配，禁止日志输出
+	Messages       *i18n.Catalog            // 当前包的文案目录；无资源时为 nil，激活后只读
+	DefaultLocale  string                   // 本 Session 的 Bootstrap 默认语言快照，激活后只读
 
 	state atomic.Int32 // State，读循环与停止流程并发访问
 	// activated 在读循环应用 ACTIVATED 时关闭。
@@ -146,7 +147,7 @@ func Activate(ctx context.Context, conn *wire.Conn, prep *Prepared, opt Activate
 	}
 
 	// 2. 在 Activating 状态下启动 Session，并发出带 OnReady 截止时间的 ACTIVATE。
-	in := &Instance{PluginID: opt.PluginID, GenerationID: opt.GenerationID, Routes: prep.Register.GetRoutes(), Adapter: prep.Register.GetAdapter(), HTTPListener: prep.Register.GetHttpListener(), HTTPProxyToken: prep.httpProxyToken, Messages: opt.Messages, DefaultLocale: prep.defaultLocale, activated: make(chan struct{})}
+	in := &Instance{PluginID: opt.PluginID, GenerationID: opt.GenerationID, Routes: prep.Register.GetRoutes(), Capabilities: prep.Capabilities, Adapter: prep.Register.GetAdapter(), HTTPListener: prep.Register.GetHttpListener(), HTTPProxyToken: prep.httpProxyToken, Messages: opt.Messages, DefaultLocale: prep.defaultLocale, activated: make(chan struct{})}
 	in.state.Store(int32(StateActivating))
 	in.Session = wire.NewSession(conn, wire.Options{
 		Local: pb.InitiatorSide_INITIATOR_SIDE_CORE, SessionID: prep.SessionID, ProtocolMinor: prep.Minor,
