@@ -1,7 +1,7 @@
-# 官方整合包；从对应发行 tag 下载此文件，镜像版本与该 tag 一致。
+# 官方整合包；默认使用 latest。需要锁定版本时，将 latest 替换为具体版本号。
 services:
   alonabot:
-    image: ghcr.io/alonabot/alonabot:0.4.0
+    image: ghcr.io/alonabot/alonabot:latest
     init: true
     volumes:
       - alonabot-data:/data
