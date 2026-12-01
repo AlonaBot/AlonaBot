@@ -133,6 +133,16 @@ StreamInput contains Meta, Phase (Start/Delta/End/Abort), Text string (Delta inp
 
 Start initializes state. Delta may buffer incomplete matches: receiving `sec` can emit no text and save that prefix in State; the next `ret` can emit `[redacted]`. End flushes the remaining buffer and clears State. An upstream End output must pass through downstream Delta processing before downstream End is invoked. Abort cleans up state; if the link has failed, Agent releases its local state. Rewriting happens before delivery, so delivered text is final. Complete mode uses RewriteResponse; streaming completion uses OnResponse to observe the rewritten aggregate. Subsequent model context, Run results and chat history use rewritten content.
 
+### Conversation context, delivery and Embedding
+
+Both hook Builder and ObserverBuilder expose chainable Optional(), forwarding to service.Builder.Optional(). Hooks default to required; Descriptor.Optional returns the declaration.
+
+Meta adds Session string (json: session,omitempty, session SID for conversation rounds and scheduled tasks), HistoryKey string (history_key,omitempty, Agent history key for conversation rounds), and Persona string (persona,omitempty, the round's persona name, empty for the built-in default prompt).
+
+TurnInput contains Text string (text, user input matching saved history), Speaker string (speaker,omitempty, speaker user string), and Message string (message,omitempty, triggering message handle, empty for buttons without a message). RunInput and RunOutcome add Inputs []TurnInput (inputs,omitempty), in arrival order, empty for runs without user input. RunOutcome also adds Deliveries []Delivery (deliveries,omitempty) and HistoryWritten bool (history_written, always encoded), recording per-segment delivery and history persistence. Delivery contains Text string (text, actually delivered text), Messages []string (messages,omitempty, platform-accepted handles in send order), and Failure *agent.Failure (failure,omitempty, incomplete delivery cause).
+
+llm.Embed(ctx context.Context, req llm.EmbedRequest) (llm.EmbedResponse, error) directly calls EmbedService at @agent/llm.embed (EmbedServiceName = "llm.embed"). EmbedRequest contains Inputs []string (inputs, at least one) and Model string (model,omitempty, empty selects the Agent's global embedding_model). EmbedResponse contains Vectors [][]float32 (vectors, in input order), Model string (model, actual model configuration name), and InputTokens *int (input_tokens,omitempty, absent when the Provider omits usage, preserving explicit zero). Agent owns input validation. Schema IDs are github.com/AlonaBot/AlonaBot/sdk/llm.EmbedRequest and github.com/AlonaBot/AlonaBot/sdk/llm.EmbedResponse, both at version 1.
+
 ## Generic service protocol
 
 ```go

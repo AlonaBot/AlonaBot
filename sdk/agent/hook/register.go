@@ -11,6 +11,9 @@ type Builder[In, Out any] struct{ service *service.Builder[In, Out] }
 // Priority 设置阶段内顺序，Agent 按 (priority, plugin_id, route_id) 排序。
 func (b *Builder[In, Out]) Priority(p int32) *Builder[In, Out] { b.service.Priority(p); return b }
 
+// Optional 声明允许 Agent 在调用级错误时跳过本钩子，缺省为 required。
+func (b *Builder[In, Out]) Optional() *Builder[In, Out] { b.service.Optional(); return b }
+
 // Handle 冻结当前阶段处理器，返回错误终止当前修改操作。
 func (b *Builder[In, Out]) Handle(fn func(*sdk.ServiceContext, In) (Out, error)) {
 	b.service.Handle(fn)
@@ -23,6 +26,9 @@ type ObserverBuilder[In any] struct {
 
 // Priority 设置观察者顺序。
 func (b *ObserverBuilder[In]) Priority(p int32) *ObserverBuilder[In] { b.service.Priority(p); return b }
+
+// Optional 声明允许 Agent 在调用级错误时跳过本钩子，缺省为 required。
+func (b *ObserverBuilder[In]) Optional() *ObserverBuilder[In] { b.service.Optional(); return b }
 
 // Handle 登记观察者；nil 交由服务注册校验拒绝，执行错误由 Agent 记录后继续后续观察者。
 func (b *ObserverBuilder[In]) Handle(fn func(*sdk.ServiceContext, In) error) {
