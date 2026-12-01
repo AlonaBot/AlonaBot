@@ -30,13 +30,13 @@ go run ./scripts/dist --version 0.1.0 --out ./dist
 
 纯 Core 归档可以先构建；内部整合归档与 Compose 镜像需要预装清单中各组件的最新正式 Release 提供目标平台归档。商店正式验收使用匿名可读的公开索引和已发布的 WebUI；商店接口与收录流程见[商店操作](management-api.zh-CN.md#组件商店)。
 
-公开 Release 仅上传五个平台归档；源码 zip 与 tar.gz 由 GitHub 自动提供。安装脚本从主仓 `main/deploy/install.sh` 下载，Compose 从对应 tag 的根目录下载。安装器通过 GitHub Release API 的资产摘要校验官方归档。
+公开 Release 仅上传五个平台归档；源码 zip 与 tar.gz 由 GitHub 自动提供。安装脚本从主仓 `main/deploy/install.sh` 下载，Compose 从 `main` 根目录下载，默认使用 `latest`；需要固定版本时，将镜像标签改为具体版本号。安装器通过 GitHub Release API 的资产摘要校验官方归档。
 
 构建和验收输出目录还包含以下辅助文件，保留在 Actions artifact 中：
 
 - `SHA256SUMS`：该输出目录中归档的完整性摘要。
 - `install.sh`：系统服务安装与升级入口。
-- `docker-compose.yml`：固定版本的整合镜像安装入口。
+- `docker-compose.yml`：默认使用 `latest` 的整合镜像安装入口，可手动固定版本。
 - `release-notes.md`：从当前版本双语 changelog 生成的正式正文。
 
 ## 构建容器镜像
