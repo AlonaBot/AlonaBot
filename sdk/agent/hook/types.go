@@ -9,10 +9,13 @@ import (
 
 // Meta 关联运行与请求；独立生成的 RunID 为空，Iteration 在 Run 中从 1 开始。
 type Meta struct {
-	RunID     string `json:"run_id"`
-	RequestID string `json:"request_id"`
-	Iteration int    `json:"iteration"`
-	GoalID    string `json:"goal_id"`
+	RunID      string `json:"run_id"`
+	RequestID  string `json:"request_id"`
+	Iteration  int    `json:"iteration"`
+	GoalID     string `json:"goal_id"`
+	Session    string `json:"session,omitempty"`     // 会话 SID；仅对话轮次与定时任务有值。
+	HistoryKey string `json:"history_key,omitempty"` // Agent 历史键；仅对话轮次有值。
+	Persona    string `json:"persona,omitempty"`     // 本轮使用的人格名；内置缺省提示时为空。
 }
 
 // Scope 限定注入的生命周期。
@@ -77,11 +80,26 @@ type RequestView struct {
 	Tools           []Tool    `json:"tools"`
 }
 
+// TurnInput 保留与历史保存一致的用户输入文本。
+type TurnInput struct {
+	Text    string `json:"text"`
+	Speaker string `json:"speaker,omitempty"` // 发言人用户字符串。
+	Message string `json:"message,omitempty"` // 触发消息句柄；按钮等无消息时为空。
+}
+
+// Delivery 保留本段实际投递的文本、回执与未完整投递的原因。
+type Delivery struct {
+	Text     string         `json:"text"`
+	Messages []string       `json:"messages,omitempty"` // 平台已接受消息的句柄，按发送顺序。
+	Failure  *agent.Failure `json:"failure,omitempty"`
+}
+
 // RunInput 提供初始运行输入与有效注入。
 type RunInput struct {
 	Meta       Meta             `json:"meta"`
 	Request    agent.RunRequest `json:"request"`
 	Injections []Injection      `json:"injections"`
+	Inputs     []TurnInput      `json:"inputs,omitempty"` // 按序排列；P0 对话轮次恒为一条。
 }
 
 // RunPatch 的 nil 指针保持原值，非 nil 指针允许改为空值。
@@ -178,9 +196,12 @@ type ResponseOutcome struct {
 
 // RunOutcome 观察已确认运行步骤及错误。
 type RunOutcome struct {
-	Meta    Meta            `json:"meta"`
-	Result  agent.RunResult `json:"result"`
-	Failure *agent.Failure  `json:"failure,omitempty"`
+	Meta           Meta            `json:"meta"`
+	Result         agent.RunResult `json:"result"`
+	Failure        *agent.Failure  `json:"failure,omitempty"`
+	Inputs         []TurnInput     `json:"inputs,omitempty"`
+	Deliveries     []Delivery      `json:"deliveries,omitempty"`
+	HistoryWritten bool            `json:"history_written"`
 }
 
 // Observed 确认观察者已完成处理。
