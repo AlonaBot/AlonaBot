@@ -52,6 +52,10 @@ func encodePayload(message proto.Message) wire.Response {
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
 }
 
+// discover 处理 core.service.discover：返回调用方可调用、且符合请求中输入输出 Schema 过滤条件的服务，
+// 过滤字段为空或 0 时不限制；结果包含可唤醒的休眠插件，查询不唤醒它们，按 priority、plugin_id、route_id 升序排列。
+// 调用方 Session 已失效时返回 UNAVAILABLE，未协商 service_discover 时返回 UNSUPPORTED，
+// 载荷编码或 Schema 不符时返回 INVALID_ARGUMENT，解析 Agent 身份失败时返回 INTERNAL。
 func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 能力从认证会话读取；过滤条件只接受固定 Protobuf 契约。
 	if err := b.requireCapability(c, wire.CapabilityServiceDiscover); err != nil {

@@ -47,6 +47,10 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 	r.matches[pluginID] = routes
 }
 
+// dispatchCommands 先尝试路径命令，未识别路径时再按 priority、plugin_id、route_id 尝试
+// Regex、Keyword、StartsWith、EndsWith、FullMatch 文本匹配；某个命令返回 STOP 时第二个返回值为 true。
+// 未识别路径命令时，第一个返回值按同一顺序保留全部 Raw 路由，交给 [Router.dispatchRaw] 在 Agent 阶段之后调用；
+// 已识别路径命令或读取命令前缀失败时返回 nil，本条消息不再执行 Raw。
 func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) ([]commandRoute, bool) {
 	// 1. 同时读取路径索引和插件路由快照，插件调用期间不持注册锁。
 	r.mu.Lock()
@@ -148,6 +152,8 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 	return raw, false
 }
 
+// dispatchRaw 按 routes 的顺序调用 Raw 路由，运行在 Agent 阶段之后、其余消息事件之前。
+// 每条路由仍经命令策略检查，并以空 CommandInvocation 调用；某条返回 STOP 时立即返回 true，结束原消息的分发链。
 func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEvent, routes []commandRoute) bool {
 	for _, route := range routes {
 		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {

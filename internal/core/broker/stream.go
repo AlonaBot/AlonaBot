@@ -23,6 +23,11 @@ type serviceStream struct {
 	sequence      uint64 // 只在收到成功 ACK 后推进，由 mu 保护。
 }
 
+// streamCall 处理 core.service.stream.call：将 request 中的目标调用交给 [Broker.call]，
+// 定位、授权、准入、取消与最终结果都与普通服务调用相同，另为本次调用登记一条增量流。
+// 提供方收到 Core 分配的流 ID；它经 streamEmit 推送的增量以调用方给出的 stream_id 交付回调用方。
+// 调用方 Session 已失效时返回 UNAVAILABLE；调用方或目标 Session 未协商 service_stream 时返回 UNSUPPORTED；
+// stream_id 为空、载荷不符或目标服务未声明增量 Schema 时返回 INVALID_ARGUMENT。
 func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	if err := b.requireCapability(c, wire.CapabilityServiceStream); err != nil {
 		return wire.Response{Err: err}
@@ -41,6 +46,13 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 	return b.call(ctx, c, &forward, nil, stream)
 }
 
+// streamEmit 处理 core.service.stream.emit：将提供方的一段增量转发给原调用方，收到对方成功 ACK 后才返回并推进序号。
+// 增量必须来自正在处理该流式父调用的目标 Session，stream_id、从 0 起连续的序号以及编码和 Schema 都须与流一致；
+// 同一流的增量逐段串行处理。
+// 未协商 service_stream 时返回 UNSUPPORTED；不在服务父调用中时返回 FAILED_PRECONDITION；
+// 父调用已结束或不是流式调用时返回 NOT_FOUND；Session 不拥有父调用时返回 PERMISSION_DENIED；
+// stream_id、序号、编码、Schema 或 JSON 内容不符时返回 INVALID_ARGUMENT；原调用方 Session 已失效时返回 UNAVAILABLE；
+// 接收方返回的错误原样返回，ACK 无法解码时返回 INTERNAL。
 func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 父附件由 Session 验证并恢复，流 ID 只提供关联，不赋予调用权限。
 	if err := b.requireCapability(c, wire.CapabilityServiceStream); err != nil {
