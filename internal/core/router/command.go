@@ -25,9 +25,10 @@ import (
 
 const commandUsageKey = "core.usage.command"
 
+// commandRoute 是缓存的一条命令路由。
 type commandRoute struct {
 	candidate
-	regex *regexp.Regexp
+	regex *regexp.Regexp // Regex 匹配路由预编译的表达式，其他匹配方式为 nil。
 }
 
 // cacheCommands 在持有 mu 时构建插件路由快照；描述已经过 REGISTER 校验。
@@ -166,6 +167,9 @@ func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEv
 	return false
 }
 
+// commandPolicyFailure 检查命令能否在当前会话执行，并把选定的 Profile 写入 c.profileID；允许时返回 nil。
+// 插件在该 Profile 下停用时返回 FAILED_PRECONDITION。未配置策略时按路由默认开关与权限判断，
+// 否则交给策略检查：拒绝只记 Debug，检查本身失败记 Warn。
 func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.Event) *pb.ErrorInfo {
 	profileID, enabled, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
 	if err != nil {
@@ -198,6 +202,7 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 	return failure
 }
 
+// commandStart 返回跳过开头引用、@本账号和空白文本段后的参数游标。
 func commandStart(chain *pb.MessageChain, accountID string) argumentCursor {
 	cursor := argumentCursor{segments: chain.GetSegments()}
 	for cursor.segment < len(cursor.segments) {
@@ -226,6 +231,8 @@ func commandHead(chain *pb.MessageChain, accountID string) string {
 	return head.String()
 }
 
+// commandTokens 用目标会话最长匹配的命令前缀切分 text，返回路径 token 和该前缀。没有前缀匹配、前缀后紧跟空白、
+// 或首个 token 的 @账号名不是本 Adapter 账号时返回 nil token；首个 token 带 @本账号时去掉该后缀。读取前缀失败时返回错误。
 func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) ([]string, string, error) {
 	prefixes, err := r.prefixes(ctx, ev.GetTarget())
 	if err != nil {
@@ -264,6 +271,7 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 	return tokens, prefix, nil
 }
 
+// matchPattern 按 Keyword、StartsWith、EndsWith、FullMatch 判断 text 是否匹配 pattern，ignoreCase 时先做大小写折叠；其他匹配方式返回 false。
 func matchPattern(text, pattern string, match pb.CommandMatch, ignoreCase bool) bool {
 	if ignoreCase {
 		text = foldText(text)
@@ -295,6 +303,8 @@ func foldText(text string) string {
 	}, text)
 }
 
+// invokeCommand 调用一条命令路由，返回处理器是否要求 STOP。参数绑定失败时按 UsageMode 回复用法并返回 false；
+// 其余情况记录调用结果与耗时，AUTO_REPLY 模式下把处理器返回的消息链回复到原会话。
 func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), prefix string) bool {
 	if ctx.Err() != nil || !r.available(c) {
 		return false
@@ -357,6 +367,8 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	return outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP
 }
 
+// sendReply 以命令路由的身份把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
+// 失败只记录日志。
 func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain *pb.MessageChain, trace []byte, parent *Invocation) {
 	if parent == nil {
 		profileID, _, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
@@ -385,6 +397,8 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	}
 }
 
+// commandUsage 返回命令的本地化用法文本。CUSTOM 模式优先用插件的用法消息，格式化失败时记 Warn 并退回 Core 生成的
+// 「命令 | 别名 <参数>」格式。
 func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 	spec := c.route.GetCommand()
 	locales := []string{ev.GetActor().GetLocale(), c.defaultLocale()}
