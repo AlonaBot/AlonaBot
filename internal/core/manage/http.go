@@ -44,6 +44,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/generations", s.generations)
 	mux.HandleFunc("GET /api/v1/adapter/instances", s.listInstances)
 	mux.HandleFunc("GET /api/v1/chats", s.chats)
+	mux.HandleFunc("DELETE /api/v1/chats", s.deleteChat)
 	s.profileRoutes(mux)
 	mux.HandleFunc("POST /api/v1/diagnostics", s.diagnostics)
 	mux.HandleFunc("GET /api/v1/core", s.coreInfo)

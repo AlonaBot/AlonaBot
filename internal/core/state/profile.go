@@ -218,6 +218,18 @@ func (s *Store) AssignProfile(ctx context.Context, instance, session, profileID 
 	return s.db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
 }
 
+// DeleteSessionProfileAssignments 删除指定会话的单独配置文件绑定；instance 为空时清理全部实例上的该会话绑定，绝不触碰实例缺省（session=""）。
+func (s *Store) DeleteSessionProfileAssignments(ctx context.Context, instance, session string) error {
+	if session == "" {
+		return nil
+	}
+	query := s.db.WithContext(ctx).Where(clause.Eq{Column: columnProfileSession, Value: session})
+	if instance != "" {
+		query = query.Where(clause.Eq{Column: columnProfileInstance, Value: instance})
+	}
+	return query.Delete(&ProfileAssignment{}).Error
+}
+
 // PatchProfilePlugin 同时保存开关与字段覆盖；null 删除字段，调用方已完成全部校验。
 func (s *Store) PatchProfilePlugin(ctx context.Context, profileID, pluginID string, enabled *bool, values map[string]json.RawMessage) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {

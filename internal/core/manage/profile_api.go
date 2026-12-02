@@ -230,7 +230,7 @@ func profileAssignmentID(raw json.RawMessage) (*string, error) {
 
 // RegisterProfiles 将可信调用的配置文件服务接入固定服务分流器，写入复用管理互斥。
 func (s *Service) RegisterProfiles(mux *router.Mux) {
-	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet} {
+	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet, wire.ServiceProfileReplaceField} {
 		mux.Handle(name, s.callProfile)
 	}
 }
@@ -247,6 +247,8 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		request = &pb.ProfileAssignRequest{}
 	case wire.ServiceProfileSet:
 		request = &pb.ProfileSetRequest{}
+	case wire.ServiceProfileReplaceField:
+		request = &pb.ProfileReplaceFieldRequest{}
 	}
 	fail := func(err error) wire.Response {
 		var detail *validate.Error
@@ -262,8 +264,9 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		return fail(invalid("decode profile service request: " + err.Error()))
 	}
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
+	// ServiceProfileList 与 ServiceProfileReplaceField 允许从管理页 HTTP 上下文直接调用（后者仅能操作调用方自身插件的 profile 字段）。
 	parent, _ := in.ParentAttach.(*router.Invocation)
-	if in.Target != wire.ServiceProfileList {
+	if in.Target != wire.ServiceProfileList && in.Target != wire.ServiceProfileReplaceField {
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
 			return fail(precondition("profile service requires an active invocation with a default target"))
 		}
@@ -278,7 +281,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		}
 	}
 	// 3. 查询只读快照；写操作沿原锁顺序尝试互斥，避免在途 Handler 等待管理操作排空自身。
-	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet {
+	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		if !s.catalog.TryLock() {
 			return fail(precondition("component management is in progress"))
 		}
@@ -290,7 +293,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 	lockedID := ""
 	var schema *configschema.Schema
-	if in.Target == wire.ServiceProfileSet {
+	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		lockedID = caller.PluginID
 		value, _ := s.packages.LoadOrStore(lockedID, &sync.Mutex{})
 		mutex := value.(*sync.Mutex)
@@ -440,6 +443,55 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			return fail(err)
 		}
 		response = &pb.ProfileSetResponse{Profile: current, Reloading: reloading}
+	case *pb.ProfileReplaceFieldRequest:
+		if schema == nil || !slices.Contains(schema.ProfilePaths(), request.Path) {
+			return fail(invalid("profile validation failed at " + request.Path + ": field is not marked for profiles"))
+		}
+		for _, secretPath := range schema.SecretPaths() {
+			if strings.Join(secretPath, ".") == request.Path {
+				return fail(invalid("profile validation failed at " + request.Path + ": secret field cannot be replaced"))
+			}
+		}
+		oldRaw := json.RawMessage(strings.TrimSpace(request.OldValueJson))
+		if len(oldRaw) == 0 || !json.Valid(oldRaw) {
+			return fail(invalid("old_value_json must be valid JSON"))
+		}
+		newRaw := json.RawMessage(strings.TrimSpace(request.NewValueJson))
+		remove := len(newRaw) == 0 || bytes.Equal(newRaw, []byte("null"))
+		if !remove {
+			if err := schema.ValidateProfileValue(request.Path, newRaw); err != nil {
+				return fail(err)
+			}
+		}
+		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw)
+		if err != nil {
+			return fail(err)
+		}
+		if len(rewritten.UpdatedProfileIDs) > 0 && s.opt.NotifyProfileOverrides != nil {
+			if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
+				return fail(err)
+			}
+		}
+		result := &pb.ProfileReplaceFieldResponse{
+			UpdatedBase:    rewritten.UpdatedBase,
+			UpdatedPending: rewritten.UpdatedPending,
+		}
+		if len(rewritten.UpdatedProfileIDs) > 0 {
+			all, err := profiles.List(ctx)
+			if err != nil {
+				return fail(err)
+			}
+			byID := make(map[string]profile.Summary, len(all))
+			for _, item := range all {
+				byID[item.ID] = item
+			}
+			for _, id := range rewritten.UpdatedProfileIDs {
+				if item, ok := byID[id]; ok {
+					result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: item.ID, Name: item.Name, Sessions: uint64(item.Sessions)})
+				}
+			}
+		}
+		response = result
 	}
 	// 4. 返回同一服务声明的响应；异步 reload 的后续结果进入原状态与日志路径。
 	encoded, err := proto.Marshal(response)

@@ -1054,6 +1054,8 @@ func TestProfileFieldNumbers(t *testing.T) {
 		{&pb.ProfileSetResponse{}, []protoreflect.Name{"profile", "reloading"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.BoolKind}},
 		{&pb.ProfileSetOverridesRequest{}, []protoreflect.Name{"profile_overrides_json"}, []protoreflect.Kind{protoreflect.StringKind}},
 		{&pb.ProfileSetOverridesResponse{}, nil, nil},
+		{&pb.ProfileReplaceFieldRequest{}, []protoreflect.Name{"path", "old_value_json", "new_value_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind}},
+		{&pb.ProfileReplaceFieldResponse{}, []protoreflect.Name{"updated_profiles", "updated_base", "updated_pending"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.BoolKind, protoreflect.BoolKind}},
 	} {
 		fields := c.message.ProtoReflect().Descriptor().Fields()
 		if fields.Len() != len(c.names) {

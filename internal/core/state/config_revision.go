@@ -1,9 +1,13 @@
 package state
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
+	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -248,4 +252,161 @@ func (s *Store) CollectConfigRevisions(ctx context.Context, id string) error {
 		return err
 	}
 	return s.db.WithContext(ctx).Where(clause.And(clause.Eq{Column: columnPluginID, Value: id}, clause.Neq{Column: "revision", Value: current.Revision})).Delete(&ConfigRevision{}).Error
+}
+
+// RewriteFieldResult 记录一次 profile 字段引用清理或替换的影响范围。
+type RewriteFieldResult struct {
+	UpdatedProfileIDs []string
+	UpdatedBase       bool
+	UpdatedPending    bool
+}
+
+// RewriteProfileFieldReferences 在单事务内将指定插件某非秘密 profile 字段的匹配旧值清空或替换为新值，
+// 同步覆盖所有 Profile 覆盖记录、当前有效配置修订（active_config）及未应用的 Pending 草稿。
+func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, path string, oldValueJSON, newValueJSON json.RawMessage) (RewriteFieldResult, error) {
+	var result RewriteFieldResult
+	var oldVal any
+	if err := json.Unmarshal(oldValueJSON, &oldVal); err != nil {
+		return result, fmt.Errorf("decode old value: %w", err)
+	}
+	trimmedNew := bytes.TrimSpace(newValueJSON)
+	remove := len(trimmedNew) == 0 || bytes.Equal(trimmedNew, []byte("null"))
+	var newVal any
+	var canonicalNew string
+	if !remove {
+		if err := json.Unmarshal(trimmedNew, &newVal); err != nil {
+			return result, fmt.Errorf("decode new value: %w", err)
+		}
+		encoded, err := json.Marshal(newVal)
+		if err != nil {
+			return result, err
+		}
+		canonicalNew = string(encoded)
+	}
+
+	err := s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 更新全部非默认 Profile 中匹配的字段覆盖。
+		var overrides []ProfileOverride
+		if err := tx.Where(&ProfileOverride{PluginID: pluginID, Path: path}).Order("profile_id").Find(&overrides).Error; err != nil {
+			return err
+		}
+		for _, row := range overrides {
+			var stored any
+			if err := json.Unmarshal([]byte(row.Value), &stored); err != nil {
+				continue
+			}
+			if !reflect.DeepEqual(stored, oldVal) {
+				continue
+			}
+			if remove {
+				if err := tx.Delete(&row).Error; err != nil {
+					return err
+				}
+			} else {
+				row.Value = canonicalNew
+				if err := tx.Save(&row).Error; err != nil {
+					return err
+				}
+			}
+			result.UpdatedProfileIDs = append(result.UpdatedProfileIDs, row.ProfileID)
+		}
+
+		// 2. 更新当前有效配置修订（若匹配旧值则发布下一修订，保留秘密路径与纠正记录）。
+		var head activeConfig
+		headErr := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&head).Error
+		if headErr != nil && !errors.Is(headErr, gorm.ErrRecordNotFound) {
+			return headErr
+		}
+		if headErr == nil {
+			var rev ConfigRevision
+			if err := tx.Where(&ConfigRevision{PluginID: pluginID, Revision: head.Revision}).Take(&rev).Error; err != nil {
+				return err
+			}
+			nextJSON, changed, err := rewriteJSONPath(rev.ConfigJSON, path, oldVal, newVal, remove)
+			if err != nil {
+				return err
+			}
+			if changed {
+				nextRev := ConfigRevision{
+					PluginID:    pluginID,
+					Revision:    head.Revision + 1,
+					ConfigJSON:  nextJSON,
+					SecretPaths: rev.SecretPaths,
+					Corrections: rev.Corrections,
+				}
+				if err := tx.Create(&nextRev).Error; err != nil {
+					return err
+				}
+				head.Revision = nextRev.Revision
+				if err := tx.Save(&head).Error; err != nil {
+					return err
+				}
+				result.UpdatedBase = true
+			}
+		}
+
+		// 3. 若存在 Pending 草稿：同步推进 base_revision（防止后续提交触发修订冲突）并改写草稿中的匹配引用。
+		var pending pendingConfig
+		pendingErr := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&pending).Error
+		if pendingErr != nil && !errors.Is(pendingErr, gorm.ErrRecordNotFound) {
+			return pendingErr
+		}
+		if pendingErr == nil {
+			nextJSON, changed, err := rewriteJSONPath(pending.ConfigJSON, path, oldVal, newVal, remove)
+			if err != nil {
+				return err
+			}
+			if changed || result.UpdatedBase {
+				if result.UpdatedBase {
+					pending.BaseRevision = head.Revision
+				}
+				if changed {
+					pending.ConfigJSON = nextJSON
+					result.UpdatedPending = true
+				}
+				if err := tx.Save(&pending).Error; err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	return result, err
+}
+
+func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string, bool, error) {
+	if strings.TrimSpace(raw) == "" {
+		return raw, false, nil
+	}
+	var root map[string]any
+	if err := json.Unmarshal([]byte(raw), &root); err != nil {
+		return "", false, err
+	}
+	if root == nil {
+		return raw, false, nil
+	}
+	parts := strings.Split(path, ".")
+	current := root
+	for i := 0; i < len(parts)-1; i++ {
+		next, ok := current[parts[i]].(map[string]any)
+		if !ok || next == nil {
+			return raw, false, nil
+		}
+		current = next
+	}
+	last := parts[len(parts)-1]
+	existing, ok := current[last]
+	if !ok || !reflect.DeepEqual(existing, oldVal) {
+		return raw, false, nil
+	}
+	if remove {
+		delete(current, last)
+	} else {
+		current[last] = newVal
+	}
+	encoded, err := json.Marshal(root)
+	if err != nil {
+		return "", false, err
+	}
+	return string(encoded), true, nil
 }

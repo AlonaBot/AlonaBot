@@ -114,3 +114,8 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 	}
 	return chats, false, rows.Err()
 }
+
+// DeleteChat 从聊天目录删除指定会话条目；不存在时幂等返回 nil。
+func (s *Store) DeleteChat(ctx context.Context, key ChatKey) error {
+	return s.db.WithContext(ctx).Where(&chatRecord{AdapterID: key.AdapterID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
+}

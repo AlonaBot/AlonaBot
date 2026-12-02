@@ -154,6 +154,9 @@ const ServiceProfileAssign = "core.profile.assign"
 // ServiceProfileSet 写入调用插件的配置文件字段。
 const ServiceProfileSet = "core.profile.set"
 
+// ServiceProfileReplaceField 原子清空或替换调用插件的 profile 字段在全部配置中的匹配引用。
+const ServiceProfileReplaceField = "core.profile.replace_field"
+
 // ServiceProfileSetOverrides 整体更新 SDK 的有效覆盖集合。
 const ServiceProfileSetOverrides = "sdk.profile.set_overrides"
 
