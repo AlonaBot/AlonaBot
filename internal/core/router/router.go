@@ -370,6 +370,8 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 	return candidates
 }
 
+// dispatch 把一个可信事件分发给插件：依次经过会话准入、预处理、多轮等待、命令、Agent、Raw 和其余事件路由，
+// 任一阶段返回 STOP 或 ctx 结束时停止。
 func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	ev := event.retained
 	if r.policy != nil {
@@ -416,6 +418,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			}
 		}
 	}
+
 	// 1. Core 权限在进入任一路由前统一计算，来源只提供平台权限及其展开结果。
 	if actor := ev.GetActor(); actor != nil {
 		permissions := []string{"user"}
@@ -437,6 +440,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	}
 	ev = event.rebuild()
 	toMe := ev.GetEventPayload().GetMessageCreated().GetToMe()
+
 	// 2. 预处理只回写业务载荷；后继路由从原绑定重建可信字段。
 	if ctx.Err() != nil {
 		return
@@ -456,10 +460,12 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	if ctx.Err() != nil {
 		return
 	}
+
 	// 3. 多轮等待先于命令匹配取走匹配的消息。
 	if ev.GetEventType() == "message.created" && r.continuations != nil && r.continuations.Match(ev) {
 		return
 	}
+
 	// 4. 路径和文本命令优先；已识别路径继续保留对 Raw 的屏蔽。
 	var raw []commandRoute
 	if ev.GetEventType() == "message.created" {
@@ -469,6 +475,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			return
 		}
 	}
+
 	// 5. Agent 先于 Raw 接纳对话，其 STOP 结束整条原消息分发链；
 	// 读取 Agent 身份失败时 agentID 为空，Agent 留在步骤 6 的普通事件顺序中，消息不丢失。
 	var agentID string
@@ -489,6 +496,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			return
 		}
 	}
+
 	// 6. Raw 与其余消息事件继续沿用各自的权限、Rule 和传播控制。
 	if r.dispatchRaw(ctx, ev, event, raw) {
 		return
@@ -500,6 +508,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	r.dispatchEvents(ctx, event, ev, candidates, buttonClick, toMe)
 }
 
+// dispatchEvents 按顺序调用 candidates 的事件处理器；ctx 结束或任一候选返回 STOP 时返回 true，否则返回 false。
 // toMe 取预处理前可信的 message.created 标记，供消息过滤判断。
 func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb.Event, candidates []candidate, buttonClick, toMe bool) bool {
 	for _, candidate := range candidates {
@@ -589,6 +598,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 			r.recordDiagnostic(event.dispatch, *c, trace, phase, failure)
 		}
 	}()
+
 	// 1. 每次调用先重建可信字段，再在锁外为接收 Session 签发媒体。
 	event.invocation = nil
 	ev := event.rebuild()
@@ -676,6 +686,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	if err := ctx.Err(); err != nil {
 		return wire.Response{}, err
 	}
+
 	// 2. prepare 期间可能发生替换或移除；实际调用前再核对，并只为本次 Call 登记关联。
 	key := inFlightKey{caller: c.caller, eventID: event.retained.GetEventId()}
 	r.mu.Lock()

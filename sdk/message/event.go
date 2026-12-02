@@ -144,8 +144,8 @@ const (
 // CommandInvokedPayload 保存命令调用的身份与结果，不含参数和聊天内容。
 type CommandInvokedPayload struct {
 	PluginID, RouteID, CommandName string
-	Result                         CommandResult // ok、error 或 denied。
-	DurationMS                     uint64        // Handler 调用耗时，单位为毫秒；权限拒绝时为 0。
+	Result                         CommandResult
+	DurationMS                     uint64 // Handler 调用耗时，单位为毫秒；权限拒绝时为 0。
 }
 
 // ScheduledPayload 保存任务及本次运行的计划时间。

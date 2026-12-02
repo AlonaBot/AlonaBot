@@ -27,7 +27,7 @@ const (
 // Correction 记录一次配置转换、恢复或模板元素移除；原值只供管理读取。
 type Correction struct {
 	Path   string           `json:"path"`
-	Reason CorrectionReason `json:"reason"`             // converted、reset 或 removed。
+	Reason CorrectionReason `json:"reason"`
 	Old    json.RawMessage  `json:"original,omitempty"` // 涉及 secret 时为空。
 }
 
@@ -45,6 +45,7 @@ func (s *Schema) Correct(raw json.RawMessage) (json.RawMessage, []Correction, er
 	if _, err := decoder.Token(); err != io.EOF {
 		return nil, nil, correctionError("$", "expected exactly one JSON document")
 	}
+
 	// 2. 逐层校正后检查必填项；合法默认值与类型零值不再触发第二轮恢复。
 	corrections := []Correction{}
 	correctFields(s.fields, object, "$", &corrections)

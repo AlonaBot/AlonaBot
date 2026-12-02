@@ -79,6 +79,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if request.GetStreamId() != stream.id {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id does not match the parent call")
 	}
+
 	// 2. 持有本流的 stream.mu 直到 ACK 返回，同一条流的分段因此逐段处理、序号逐一递增；
 	// b.mu 只在复查父调用是否仍在途时短暂持有，等待 ACK 期间不占用。随后校验序号、编码、Schema 与 JSON 载荷。
 	stream.mu.Lock()
@@ -98,6 +99,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if stream.encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(request.GetPayload()) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream delta is not valid UTF-8 JSON")
 	}
+
 	// 3. 每段都重新查找原调用方当前的 Session，插件被替换后新 Session 收不到旧调用的分段；ACK 成功后序号加一。
 	receiver, ok := b.router.PluginFor(origin.caller)
 	if !ok || !receiver.Activated() {

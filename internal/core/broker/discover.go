@@ -65,6 +65,7 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
+
 	// 2. 遍历服务声明副本（含可唤醒的休眠插件，不触发唤醒），先按请求的输入、输出 Schema 过滤，
 	// 再用与真实服务调用相同的 [Broker.callable] 去掉调用方无权调用的服务。
 	response := &pb.ServiceDiscoverResponse{}
@@ -85,6 +86,7 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 			}
 		}
 	}
+
 	// 3. 按 priority、plugin_id、route_id 排序，任何调用方看到的顺序都相同。
 	slices.SortFunc(response.Services, func(a, b *pb.ServiceDescriptor) int {
 		return cmp.Or(cmp.Compare(a.GetRoute().GetPriority(), b.GetRoute().GetPriority()), cmp.Compare(a.GetPluginId(), b.GetPluginId()), cmp.Compare(a.GetRoute().GetRouteId(), b.GetRoute().GetRouteId()))

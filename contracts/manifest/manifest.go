@@ -77,7 +77,7 @@ type MigrationMode string
 // PrepareEffects 声明准备阶段的副作用。
 type PrepareEffects string
 
-// 迁移模式与准备期副作用声明。空串表示未声明：manifest 仍可解析，但不允许自动升级。
+// 迁移模式与准备期副作用声明。空串表示未声明：manifest 仍可解析，校验返回提醒，准备与回滚按无外部副作用处理。
 const (
 	// MigrationNone 声明无需迁移。
 	MigrationNone MigrationMode = "none"
@@ -147,6 +147,7 @@ func parse(data []byte, project bool) (*Result, error) {
 			return nil, err
 		}
 	}
+
 	// 2. 严格解码单份 YAML 文档，拒绝未知字段和额外文档。
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -158,6 +159,7 @@ func parse(data []byte, project bool) (*Result, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, errors.New("plugin.yaml must contain exactly one YAML document")
 	}
+
 	// 3. 两种声明共用作者字段与角色校验。
 	warnings, err := m.validate(declared, project)
 	if err != nil {
@@ -215,6 +217,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 			return nil, fmt.Errorf("icon %q must have an .svg, .png or .webp extension", m.Icon)
 		}
 	}
+
 	// 2. WebUI 总是要求静态资源；包内入口决定是否继续校验进程字段。
 	if m.Role == RoleWebUI {
 		if project {
@@ -243,6 +246,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	} else if err := forbidFields(declared, string(m.Role), "assets", "admin_api_min_major", "admin_api_max_major"); err != nil {
 		return nil, err
 	}
+
 	// 3. 检查进程角色的专用字段、协议能力、平台与入口。
 	if m.Role == RoleAdapter {
 		if err := checkAdapterID(m.AdapterID); err != nil {
@@ -262,6 +266,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	if m.Role == RoleAdapter {
 		return warnings, nil
 	}
+
 	// 4. 插件、Agent 与带入口的 WebUI 共用依赖与迁移约定。
 	if err := m.validateDependencies(); err != nil {
 		return nil, err

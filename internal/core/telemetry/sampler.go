@@ -75,7 +75,7 @@ func (w Window) duration() time.Duration {
 // Target 描述一个已登记组件在采样时刻的状态与进程句柄。
 type Target struct {
 	ID        string
-	Role      manifest.Role    // plugin / adapter / agent / webui
+	Role      manifest.Role
 	State     string           // 对齐管理 API 的 Package.State（Activated / Suspended / Stopped / Installed / Degraded）
 	Running   bool             // 是否处于活跃运行状态
 	InProcess bool             // 是否运行于 Core 同进程（或纯静态 WebUI）；为真时不计独立开销
@@ -419,6 +419,7 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		report.Error = sampleErr.Error()
 		point.Error = report.Error
 	}
+
 	// 5. 发布最新快照并写入固定容量环形历史缓冲。
 	s.mu.Lock()
 	s.latest = report

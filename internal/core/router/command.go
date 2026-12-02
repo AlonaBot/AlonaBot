@@ -61,6 +61,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		routes = append(routes, cached...)
 	}
 	r.mu.Unlock()
+
 	// 2. 取出纯文本供文本匹配使用，再按命令前缀把消息开头切成路径 token；前缀读取失败时本条消息不执行任何命令与 Raw。
 	var content strings.Builder
 	for _, segment := range ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments() {
@@ -78,6 +79,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		slog.Warn(fmt.Sprintf("Failed to read command prefixes for components %s: %v", strings.Join(slices.Compact(plugins), ", "), err), "target", event.retained.GetTarget(), "plugin_ids", slices.Compact(plugins), "error", err)
 		return nil, false
 	}
+
 	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配与 Raw。
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
@@ -117,6 +119,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			return nil, false
 		}
 	}
+
 	// 4. 未命中路径时按 priority、plugin_id、route_id 依次尝试文本匹配；Raw 路由按同一顺序收集后返回，交给 Agent 之后的阶段。
 	slices.SortFunc(routes, func(a, b commandRoute) int {
 		if order := cmp.Compare(a.route.GetPriority(), b.route.GetPriority()); order != 0 {

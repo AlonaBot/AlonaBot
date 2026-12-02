@@ -27,7 +27,7 @@ type Filter struct {
 	OutputSchemaVersion uint32
 }
 
-// Descriptor 保留完整目标、身份及原始注册声明，包含 priority、编码、Schema 和重入／增量信息。
+// Descriptor 保留完整目标、身份及原始注册声明，包含 priority、编码、Schema、重入、可选与增量信息。
 type Descriptor struct {
 	Target              string
 	PluginID            string
