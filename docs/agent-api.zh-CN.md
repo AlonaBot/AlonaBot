@@ -168,7 +168,11 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 可信调用身份、权限、取消和截止通过 `*sdk.ServiceContext` 提供。
 
-模型请求视图包含基础系统提示词、完整消息序列、模型、输出 token 配置及工具目录。消息能够表达 assistant 工具调用和对应工具结果。Provider 私有状态保持只读。
+模型请求视图包含系统提示词分区、完整消息序列、模型、输出 token 配置及本次模型实际可见的工具。
+
+`RequestView.System` 为 `SystemPrompt`：`Persona string`（`persona`）保存当前人格原始提示词；`Skills`、`Memory`、`Profile`、`DateTime` 均为 string，JSON 名为 `skills`、`memory`、`profile`、`datetime`，均带 `omitempty`，分别保存技能列表说明、内置记忆快照、用户档案和时间与地区。Agent 未开启 `datetime_prompt` 时 DateTime 为空。
+
+`RequestPatch.Persona *string`（`persona,omitempty`）非 nil 时只替换本次请求的人格区块，指向空字符串时清空；Skills、Memory、Profile、DateTime 为只读区块。注入只保存在 `RequestInput.Injections`。`RequestInput.SystemText() string` 以空行拼接非空部分，顺序为 Persona、Skills、Memory、Profile、各注入的 Text（按切片顺序）、DateTime。BeforeRun 的 `RunInput.Request.Input.System` 仍为当前人格提示。消息能够表达 assistant 工具调用和对应工具结果。Provider 私有状态保持只读。
 
 Patch 使用指针区分“保持原值”和“修改为空值”。响应改写仅修改文本；模型身份、实际 token 用量和执行结果保持真实记录。工具参数修改后按最终参数进行 Schema 校验及既有工具策略检查。
 
@@ -195,7 +199,7 @@ InjectionChange:
 - Request 注入作用于对应的一次模型请求；`BeforeRun` 返回的 Request 注入作用于第一次请求。
 - Run 注入持续到当前版本 Run 结束；独立 `llm.Generate` 接受 Request 注入。
 - 注入排列按钩子顺序，同一路由内按 key 排序。
-- 注入置于基础系统提示词之后，统一完成拼装。
+- 注入置于 Profile 之后、DateTime 之前，统一完成拼装。
 - 钩子分别读取基础请求和有效注入列表，后续请求重新拼装。
 - 注入内容保持运行态；长期历史由业务明确写入。
 
@@ -366,7 +370,7 @@ JSON Schema ID 为包导入路径加 `.` 加类型名，版本固定为 1。例�
 
 `RunStep.Kind` 为 `model` 或 `tool`，恰好设置 `Model *llm.Response` 或 `Tool *agent.ToolResult`。ToolCall 的 Name 是完整目标，CallID 是 Provider 工具调用标识，Arguments 为完整 JSON 对象。ToolResult 的 Call 保留实际执行参数，Raw 保留原始 JSON 结果，Text 为模型可见文本，Failure 可选。Failure.Code 保存错误码，Message 保存完整原因。RunEvent.Kind 为 `text_delta/tool_started/tool_finished`，分别使用 Text、Call、Result；Sequence 在整个 Run 内从零递增，RequestID 关联模型请求。RunStep 的顺序是实际执行顺序。
 
-钩子输入统一携带 Meta。RunInput 的 Request 为初始 RunRequest；RequestInput 的 Request 为 RequestView；两者 Injections 都为当前有效列表。RequestView 包含 System、Messages、Model、MaxOutputTokens、Tools。Message 的 Role 使用 hook.Role，常量为 RoleUser/RoleAssistant/RoleTool，ToolCalls 保存 assistant 调用，ToolResult 保存对应结果，Replay 为 Provider 私有只读 JSON。Tool 的 Name 为完整标识，Description 为工具说明，InputSchema 为 JSON Schema。Injection 包含可信 PluginID/RouteID、Key、Scope、Text。RequestPatch 的 System、Messages、Model、MaxOutputTokens、Tools 为指针；RunPatch.Request 也为指针；nil 保持值，指向空值允许显式清空。Replay 保持原样。输出 token 规则沿用 llm.Request。
+钩子输入统一携带 Meta。RunInput 的 Request 为初始 RunRequest；RequestInput 的 Request 为 RequestView；两者 Injections 都为当前有效列表。RequestView 包含 System、Messages、Model、MaxOutputTokens、Tools。Message 的 Role 使用 hook.Role，常量为 RoleUser/RoleAssistant/RoleTool，ToolCalls 保存 assistant 调用，ToolResult 保存对应结果，Replay 为 Provider 私有只读 JSON。Tool 的 Name 为完整标识，Description 为工具说明，InputSchema 为 JSON Schema。Injection 包含可信 PluginID/RouteID、Key、Scope、Text。RequestPatch 的 Persona、Messages、Model、MaxOutputTokens、Tools 为指针；RunPatch.Request 也为指针；nil 保持值，指向空值允许显式清空。Replay 保持原样。输出 token 规则沿用 llm.Request。
 
 ResponseInput/ResponseOutcome.Response 为实际模型响应，后者另含 Failure。RunOutcome.Result 为已确认 RunResult，另含 Failure。ToolCallInput.Call、ToolResultInput.Result 保留实际调用和结果。ToolCallPatch.Arguments 的 nil 保持参数，非 nil 必须为有效 JSON 对象；ToolResultPatch.Text 和 ResponsePatch.Text 的 nil 保持文本，指向空串显式清空。观察者的公共服务输出为 `Observed {}`，SDK Handle 仍只返回 error。
 
@@ -374,7 +378,7 @@ Goal 的 IDRequest.ID 为目标 ID；ListRequest 为空对象，ListResponse.Goa
 
 ## 注入、跨块改写和手动恢复示例
 
-插件 A 在 BeforeRun 中返回 `{Op: Upsert, Key: "location", Scope: Run, Text: "location: Singapore"}`；插件 B 返回 `{Op: Upsert, Key: "temperature", Scope: Run, Text: "temperature: 28 C"}`。两个插件各自保留所有权，Agent 按钩子顺序将两段内容放在基础系统提示词后。A 再次 Upsert 同键会更新位置；B 返回 `{Op: Delete, Key: "temperature", Scope: Run}` 明确删除温度。A 在 BeforeRequest 中为 location 返回 Request 注入只覆盖本请求，请求结束恢复 A 的 Run 位置。BeforeRun 返回的 Request 注入只用于第一次请求。
+插件 A 在 BeforeRun 中返回 `{Op: Upsert, Key: "location", Scope: Run, Text: "location: Singapore"}`；插件 B 返回 `{Op: Upsert, Key: "temperature", Scope: Run, Text: "temperature: 28 C"}`。两个插件各自保留所有权，Agent 按钩子顺序将两段内容放在 Profile 后、DateTime 前。A 再次 Upsert 同键会更新位置；B 返回 `{Op: Delete, Key: "temperature", Scope: Run}` 明确删除温度。A 在 BeforeRequest 中为 location 返回 Request 注入只覆盖本请求，请求结束恢复 A 的 Run 位置。BeforeRun 返回的 Request 注入只用于第一次请求。
 
 跨 chunk 改写可将 `"sec"` 暂存在 StreamPatch.State，在下一块 `"ret"` 到来时输出 `"[redacted]"`。每次 Delta 合并私有缓冲和当前文本，输出已可确定的前缀，把剩余内容编码回 State。End 必须输出余下缓冲并将 State 设为 nil。上游 End 输出先经过下游 Delta，再对下游执行 End；Abort 清理状态且无需补发文本。每个钩子服务与 RequestID 分别保存 State。
 

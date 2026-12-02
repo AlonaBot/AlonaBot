@@ -3,6 +3,7 @@ package hook
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -84,13 +85,22 @@ type Tool struct {
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
-// RequestView 分开保存基础系统提示词、消息与目录，Agent 统一拼装有效注入。
+// SystemPrompt 分区保存系统提示词；插件注入单独保存在 RequestInput.Injections。
+type SystemPrompt struct {
+	Persona  string `json:"persona"`            // 当前人格的原始提示词。
+	Skills   string `json:"skills,omitempty"`   // 技能列表说明。
+	Memory   string `json:"memory,omitempty"`   // 内置记忆快照。
+	Profile  string `json:"profile,omitempty"`  // 用户档案。
+	DateTime string `json:"datetime,omitempty"` // 时间与地区；Agent 未开启 datetime_prompt 时为空。
+}
+
+// RequestView 分开保存系统提示词区块、消息与本次模型实际可见的工具。
 type RequestView struct {
-	System          string    `json:"system"`
-	Messages        []Message `json:"messages"`
-	Model           string    `json:"model"`
-	MaxOutputTokens int       `json:"max_output_tokens"`
-	Tools           []Tool    `json:"tools"`
+	System          SystemPrompt `json:"system"`
+	Messages        []Message    `json:"messages"`
+	Model           string       `json:"model"`
+	MaxOutputTokens int          `json:"max_output_tokens"`
+	Tools           []Tool       `json:"tools"`
 }
 
 // TurnInput 保留与历史保存一致的用户输入文本。
@@ -128,9 +138,26 @@ type RequestInput struct {
 	Injections []Injection `json:"injections"`
 }
 
+// SystemText 按模型接收顺序拼接非空区块与注入，以空行分隔并保留各部分原文。
+func (in RequestInput) SystemText() string {
+	system := in.Request.System
+	parts := []string{system.Persona, system.Skills, system.Memory, system.Profile}
+	for _, injection := range in.Injections {
+		parts = append(parts, injection.Text)
+	}
+	parts = append(parts, system.DateTime)
+	nonempty := parts[:0]
+	for _, part := range parts {
+		if part != "" {
+			nonempty = append(nonempty, part)
+		}
+	}
+	return strings.Join(nonempty, "\n\n")
+}
+
 // RequestPatch 仅调整可写请求字段；Provider replay 保持原样。
 type RequestPatch struct {
-	System          *string           `json:"system,omitempty"`
+	Persona         *string           `json:"persona,omitempty"` // 非 nil 时只替换本次请求的人格区块。
 	Messages        *[]Message        `json:"messages,omitempty"`
 	Model           *string           `json:"model,omitempty"`
 	MaxOutputTokens *int              `json:"max_output_tokens,omitempty"`
