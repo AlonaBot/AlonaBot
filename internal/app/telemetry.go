@@ -53,7 +53,7 @@ func (c *Core) telemetryTargets(ctx context.Context) ([]telemetry.Target, error)
 
 		target := telemetry.Target{
 			ID:        in.PluginID,
-			Role:      string(in.Role),
+			Role:      in.Role,
 			State:     current,
 			InProcess: inProcess,
 			Running:   enabled && inProcess,
@@ -100,7 +100,7 @@ func (c *Core) telemetryTargets(ctx context.Context) ([]telemetry.Target, error)
 		}
 		target := telemetry.Target{
 			ID:      id,
-			Role:    string(rc.install.Role),
+			Role:    rc.install.Role,
 			State:   rc.instance.State().String(),
 			Running: true,
 		}

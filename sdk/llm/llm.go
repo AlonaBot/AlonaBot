@@ -25,9 +25,19 @@ const (
 	SchemaVersion uint32 = 1
 )
 
+// Role 指定生成消息的角色。
+type Role string
+
+const (
+	// RoleUser 携带用户输入。
+	RoleUser Role = "user"
+	// RoleAssistant 携带模型回复。
+	RoleAssistant Role = "assistant"
+)
+
 // Message 按角色携带一条输入文本，Role 只接受 user 或 assistant。
 type Message struct {
-	Role string `json:"role"`
+	Role Role   `json:"role"`
 	Text string `json:"text"`
 }
 
@@ -70,7 +80,7 @@ func Validate(req Request) error {
 		return errcode.InvalidArgument.New("max_output_tokens must not be negative")
 	}
 	for _, msg := range req.Messages {
-		if msg.Role != "user" && msg.Role != "assistant" {
+		if msg.Role != RoleUser && msg.Role != RoleAssistant {
 			return errcode.InvalidArgument.Errorf("invalid message role %q", msg.Role)
 		}
 	}

@@ -60,7 +60,7 @@ func TestAgentServiceRouting(t *testing.T) {
 	})
 
 	// 1. 别名经 Core 解析，插件调用保留真实身份；私有选项仅由 Core 查询。
-	request := llm.Request{Messages: []llm.Message{{Role: "user", Text: "  question\n"}}}
+	request := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "  question\n"}}}
 	check := func(id string) {
 		t.Helper()
 		response, failure := callAgentService(t, core, serviceGenerate, request)

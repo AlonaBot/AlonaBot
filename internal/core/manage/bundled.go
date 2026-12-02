@@ -67,7 +67,7 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	}
 	defer func() { err = errors.Join(err, candidate.Discard()) }()
 	m := candidate.Manifest
-	if m.ID != id || m.Role != string(in.Role) || m.AdapterID != in.AdapterID || m.Source != in.Source {
+	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Source != in.Source {
 		return req, "", denied("bundled update identity differs from installed binding")
 	}
 	if err := checkWebUIVersion(m); err != nil {

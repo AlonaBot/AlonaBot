@@ -12,17 +12,23 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
+// CorrectionReason 指定配置校正的处理方式。
+type CorrectionReason string
+
 const (
-	correctionConverted = "converted"
-	correctionReset     = "reset"
-	correctionRemoved   = "removed"
+	// CorrectionConverted 记录成功的类型转换。
+	CorrectionConverted CorrectionReason = "converted"
+	// CorrectionReset 记录恢复默认值或类型零值。
+	CorrectionReset CorrectionReason = "reset"
+	// CorrectionRemoved 记录移除模板元素。
+	CorrectionRemoved CorrectionReason = "removed"
 )
 
 // Correction 记录一次配置转换、恢复或模板元素移除；原值只供管理读取。
 type Correction struct {
-	Path   string          `json:"path"`
-	Reason string          `json:"reason"`             // converted、reset 或 removed。
-	Old    json.RawMessage `json:"original,omitempty"` // 涉及 secret 时为空。
+	Path   string           `json:"path"`
+	Reason CorrectionReason `json:"reason"`             // converted、reset 或 removed。
+	Old    json.RawMessage  `json:"original,omitempty"` // 涉及 secret 时为空。
 }
 
 // Correct 补齐并校正完整配置，保留未知键，返回独立 JSON 与校正记录。
@@ -72,7 +78,7 @@ func correctFields(fields []*Field, object map[string]any, path string, correcti
 	}
 }
 
-func recordCorrection(f *Field, path, reason string, old any, corrections *[]Correction) {
+func recordCorrection(f *Field, path string, reason CorrectionReason, old any, corrections *[]Correction) {
 	correction := Correction{Path: path, Reason: reason}
 	// 容器原值也可能包含秘密，省略整份原值以保护嵌套字段。
 	if !containsSecret(f) {
@@ -86,7 +92,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 	case typeObject, typeDict:
 		object, ok := value.(map[string]any)
 		if !ok {
-			recordCorrection(f, path, correctionReset, value, corrections)
+			recordCorrection(f, path, CorrectionReset, value, corrections)
 			object = missingValue(f).(map[string]any)
 		}
 		if f.typ == typeObject {
@@ -99,7 +105,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		}
 		template, object := selectedTemplate(f, value)
 		if template == nil || object == nil {
-			recordCorrection(f, path, correctionReset, value, corrections)
+			recordCorrection(f, path, CorrectionReset, value, corrections)
 			value = missingValue(f)
 			if value == nil {
 				return nil
@@ -112,10 +118,10 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		values, ok := value.([]any)
 		if !ok {
 			if listElementConvertible(f, value) {
-				recordCorrection(f, path, correctionConverted, value, corrections)
+				recordCorrection(f, path, CorrectionConverted, value, corrections)
 				values = []any{value}
 			} else {
-				recordCorrection(f, path, correctionReset, value, corrections)
+				recordCorrection(f, path, CorrectionReset, value, corrections)
 				values = missingValue(f).([]any)
 			}
 		}
@@ -125,7 +131,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 			if f.typ == typeTemplateList {
 				template, object := selectedTemplate(f, child)
 				if template == nil || object == nil {
-					recordCorrection(f, childPath, correctionRemoved, child, corrections)
+					recordCorrection(f, childPath, CorrectionRemoved, child, corrections)
 					continue
 				}
 				correctFields(template.items, object, joinPath(childPath, template.name), corrections)
@@ -145,7 +151,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 	default:
 		converted, ok := convertScalar(f.typ, value)
 		if !ok || scalarProblem(f, converted) {
-			recordCorrection(f, path, correctionReset, value, corrections)
+			recordCorrection(f, path, CorrectionReset, value, corrections)
 			// 默认值已通过声明校验；同样规范化整数表示，保持重复校正幂等。
 			converted, _ = convertScalar(f.typ, missingValue(f))
 			return converted
@@ -153,7 +159,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		before, _ := json.Marshal(value)
 		after, _ := json.Marshal(converted)
 		if !bytes.Equal(before, after) {
-			recordCorrection(f, path, correctionConverted, value, corrections)
+			recordCorrection(f, path, CorrectionConverted, value, corrections)
 		}
 		return converted
 	}

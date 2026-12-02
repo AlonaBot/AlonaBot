@@ -81,7 +81,7 @@ func readSleep(n *node, key string, s *Settings) error {
 			}
 			if err != nil {
 				s.Corrections = append(s.Corrections, configschema.Correction{
-					Path: "$.sleep.plugins[" + strconv.Quote(id) + "]", Reason: "reset", Old: value.encode(),
+					Path: "$.sleep.plugins[" + strconv.Quote(id) + "]", Reason: configschema.CorrectionReset, Old: value.encode(),
 				})
 				return nil // 非法覆盖恢复为无覆盖，原文留在 Document 中。
 			}

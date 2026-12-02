@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-
 	"strconv"
 	"strings"
 
@@ -43,11 +42,12 @@ const (
 
 // Build 保存可执行文件、工程 manifest 原文与组件身份。
 type Build struct {
-	Executable          string
-	Manifest            []byte
-	PackageManifest     []byte // 包内构建元数据，交给 app.ExecutableComponent。
-	Digest              []byte // 与独立进程 Hello 绑定的可执行文件摘要。
-	Role, ID, AdapterID string
+	Executable      string
+	Manifest        []byte
+	PackageManifest []byte // 包内构建元数据，交给 app.ExecutableComponent。
+	Digest          []byte // 与独立进程 Hello 绑定的可执行文件摘要。
+	Role            manifest.Role
+	ID, AdapterID   string
 }
 
 // BuildDev 构建 dir 中的组件到 outDir，失败时保留编译器原文与上一次成功的产物。
@@ -118,7 +118,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return build, statErr
 	}
-	if build.Role == "webui" && result == nil {
+	if build.Role == manifest.RoleWebUI && result == nil {
 		if development {
 			return build, errors.New("webui projects have no development executable")
 		}
@@ -203,7 +203,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	target := "."
 	if entry.Name != "main" {
 		call := "Run"
-		if build.Role == "adapter" {
+		if build.Role == manifest.RoleAdapter {
 			call = "RunAdapter"
 		}
 		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.%s(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, entry.ImportPath, call)
@@ -218,7 +218,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		}
 		if !hasMain {
 			call := "Run"
-			if build.Role == "adapter" {
+			if build.Role == manifest.RoleAdapter {
 				call = "RunAdapter"
 			}
 			source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.%s(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, call)
@@ -247,7 +247,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	build.PackageManifest, err = manifest.Generate(project.Manifest, manifest.BuildInfo{
 		ManifestVersion: 1, ProtocolMinMajor: &major, ProtocolMaxMajor: &major,
 		RequiredCapabilities: &capabilities, OS: options.GOOS, Arch: options.GOARCH,
-		Entrypoint: name, MigrationMode: mode, PrepareEffects: effects,
+		Entrypoint: name, MigrationMode: manifest.MigrationMode(mode), PrepareEffects: manifest.PrepareEffects(effects),
 	})
 	if err != nil {
 		return build, err
@@ -272,7 +272,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	if !development {
-		if build.Role == "webui" {
+		if build.Role == manifest.RoleWebUI {
 			if err := writeProjectResources(outDir, snapshot.files); err != nil {
 				return build, err
 			}
@@ -392,7 +392,7 @@ func migrationMode(ctx context.Context, options generate.Options, overlay, modFi
 	if self && versioned {
 		return "", "", errors.New("Migrate and Migrations registrations are mutually exclusive")
 	}
-	return mode, effects, nil
+	return string(mode), string(effects), nil
 }
 
 func goCommand(ctx context.Context, toolchain generate.Toolchain, dir string, args ...string) ([]byte, error) {

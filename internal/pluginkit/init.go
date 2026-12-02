@@ -28,7 +28,7 @@ const embeddedPath = modulePath + "/embedded"
 const initialVersion = "0.1.0"
 
 // Init 在空目录创建组件工程，返回是否需要作者补齐开发版 SDK 依赖。
-func Init(ctx context.Context, dir, id, role, adapterID, module, version string) (needsSDK bool, err error) {
+func Init(ctx context.Context, dir, id string, role manifest.Role, adapterID, module, version string) (needsSDK bool, err error) {
 	// 1. 作者字段与目录状态先于写入检查。
 	dir, err = filepath.Abs(dir)
 	if err != nil {
@@ -45,14 +45,14 @@ func Init(ctx context.Context, dir, id, role, adapterID, module, version string)
 	if defaultID {
 		id = filepath.Base(dir)
 	}
-	if role == "adapter" && adapterID == "" {
+	if role == manifest.RoleAdapter && adapterID == "" {
 		adapterID = id
 	}
 	fields := map[string]any{"id": id, "name": id, "version": initialVersion, "source": "github.com/CHANGE-ME/CHANGE-ME", "role": role}
 	if adapterID != "" {
 		fields["adapter_id"] = adapterID
 	}
-	if role == "webui" {
+	if role == manifest.RoleWebUI {
 		fields["assets"] = "assets"
 		fields["admin_api_min_major"] = 1
 		fields["admin_api_max_major"] = 1
@@ -99,8 +99,8 @@ func Init(ctx context.Context, dir, id, role, adapterID, module, version string)
 		}
 		version := sdkVersion(version)
 		if version == "(devel)" {
-			needsSDK = role != "webui"
-		} else if role != "webui" {
+			needsSDK = role != manifest.RoleWebUI
+		} else if role != manifest.RoleWebUI {
 			if _, err := goCommand(ctx, generate.Toolchain{}, staging, "mod", "edit", "-require="+modulePath+"@"+version); err != nil {
 				return false, err
 			}
@@ -198,13 +198,13 @@ type templateData struct {
 }
 
 // templateFiles 返回角色对应的模板文件，键为工程内的相对路径。
-func templateFiles(role string, data templateData) (map[string][]byte, error) {
+func templateFiles(role manifest.Role, data templateData) (map[string][]byte, error) {
 	dirs := []string{"templates/common"}
 	switch role {
-	case "plugin", "agent":
+	case manifest.RolePlugin, manifest.RoleAgent:
 		dirs = append(dirs, "templates/plugin")
-	case "adapter", "webui":
-		dirs = append(dirs, "templates/"+role)
+	case manifest.RoleAdapter, manifest.RoleWebUI:
+		dirs = append(dirs, "templates/"+string(role))
 	}
 	files := map[string][]byte{}
 	for _, root := range dirs {

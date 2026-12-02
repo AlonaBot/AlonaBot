@@ -306,7 +306,7 @@ func t11Directory(h *pipelineHarness, want map[string]string) {
 	t11Code(h.t, out, 0)
 	got := map[string]string{}
 	for _, entry := range out.Tools {
-		got[entry.Name] = entry.Policy
+		got[entry.Name] = string(entry.Policy)
 		if entry.Description != t11Description || entry.InputSchema == nil {
 			h.t.Fatalf("tool metadata=%+v", entry)
 		}

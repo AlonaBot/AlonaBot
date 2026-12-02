@@ -316,7 +316,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 	registration := buildRegister(reg, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
 	for _, correction := range preparedConfig.Corrections {
 		registration.ConfigCorrections = append(registration.ConfigCorrections, &pb.ConfigCorrection{
-			Path: correction.Path, Reason: correction.Reason, OriginalJson: string(correction.Old),
+			Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old),
 		})
 	}
 

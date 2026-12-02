@@ -47,7 +47,7 @@ func (f *staticFile) close() {
 }
 
 func checkWebUIVersion(m *manifest.Manifest) error {
-	if m.Role == "webui" && (AdminAPIMajor < m.AdminAPIMinMajor || AdminAPIMajor > m.AdminAPIMaxMajor) {
+	if m.Role == manifest.RoleWebUI && (AdminAPIMajor < m.AdminAPIMinMajor || AdminAPIMajor > m.AdminAPIMaxMajor) {
 		return precondition(fmt.Sprintf("Core Admin API major %d is outside WebUI supported range [%d, %d]", AdminAPIMajor, m.AdminAPIMinMajor, m.AdminAPIMaxMajor))
 	}
 	return nil
@@ -138,7 +138,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		if err != nil {
 			return nil, fmt.Errorf("read WebUI manifest: %w", err)
 		}
-		if m.Role != string(state.RoleWebUI) {
+		if m.Role != state.RoleWebUI {
 			return nil, errors.New("installed WebUI manifest has a different role")
 		}
 		if err := checkWebUIVersion(m); err != nil {

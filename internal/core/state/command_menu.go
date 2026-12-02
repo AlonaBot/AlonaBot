@@ -5,19 +5,20 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/AlonaBot/AlonaBot/contracts/command"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 // CommandMenuAccount 保存一个平台账号已接纳的模式、完成状态与同步错误。
 type CommandMenuAccount struct {
-	ID             string `gorm:"column:id;primaryKey"`
-	AdapterID      string `gorm:"column:adapter_id"`
-	AccountID      string `gorm:"column:account_id"`
-	Mode           string `gorm:"column:mode"`
-	Ready          bool   `gorm:"column:ready"`
-	LastError      string `gorm:"column:last_error"`
-	ClearAutomatic bool   `gorm:"column:clear_automatic"` // 进入手动模式时的清理决定，重入继续处理离群位置。
+	ID             string       `gorm:"column:id;primaryKey"`
+	AdapterID      string       `gorm:"column:adapter_id"`
+	AccountID      string       `gorm:"column:account_id"`
+	Mode           command.Mode `gorm:"column:mode"`
+	Ready          bool         `gorm:"column:ready"`
+	LastError      string       `gorm:"column:last_error"`
+	ClearAutomatic bool         `gorm:"column:clear_automatic"` // 进入手动模式时的清理决定，重入继续处理离群位置。
 }
 
 // TableName 指定账号模式表。
@@ -37,15 +38,15 @@ func (CommandMenuChat) TableName() string { return "command_menu_chat" }
 
 // CommandMenuPosition 只保存位置与最后成功写入的整份菜单所有者。
 type CommandMenuPosition struct {
-	ID            string `gorm:"column:id;primaryKey"`
-	AdapterID     string `gorm:"column:adapter_id"`
-	AccountID     string `gorm:"column:account_id"`
-	Scope         string `gorm:"column:scope"`
-	ChatID        string `gorm:"column:chat_id"`
-	UserID        string `gorm:"column:user_id"`
-	LanguageCode  string `gorm:"column:language_code"`
-	Mode          string `gorm:"column:mode"`
-	OwnerPluginID string `gorm:"column:owner_plugin_id"`
+	ID            string       `gorm:"column:id;primaryKey"`
+	AdapterID     string       `gorm:"column:adapter_id"`
+	AccountID     string       `gorm:"column:account_id"`
+	Scope         string       `gorm:"column:scope"`
+	ChatID        string       `gorm:"column:chat_id"`
+	UserID        string       `gorm:"column:user_id"`
+	LanguageCode  string       `gorm:"column:language_code"`
+	Mode          command.Mode `gorm:"column:mode"`
+	OwnerPluginID string       `gorm:"column:owner_plugin_id"`
 }
 
 // TableName 指定菜单位置表。

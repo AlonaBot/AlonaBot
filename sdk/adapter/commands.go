@@ -7,6 +7,20 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 )
 
+// MenuScopeType 指定命令菜单的位置类别。
+type MenuScopeType = convert.CommandMenuScopeType
+
+const (
+	// MenuDefault 定位实例默认菜单。
+	MenuDefault = convert.MenuDefault
+	// MenuChat 定位聊天菜单。
+	MenuChat = convert.MenuChat
+	// MenuAdministrators 定位管理员菜单。
+	MenuAdministrators = convert.MenuAdministrators
+	// MenuMember 定位成员菜单。
+	MenuMember = convert.MenuMember
+)
+
 // CommandMenuItem 提供一个根命令及按 locale 选择的普通文本说明。
 type CommandMenuItem = convert.CommandMenuItem
 

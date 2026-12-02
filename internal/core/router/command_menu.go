@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/command"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -15,10 +16,8 @@ import (
 )
 
 const (
-	menuModeAuto     = "auto"
-	menuModeManual   = "manual"
-	menuScopeDefault = "default"
-	menuScopeChat    = "chat"
+	menuScopeDefault = string(command.MenuDefault)
+	menuScopeChat    = string(command.MenuChat)
 	menuReadyEvent   = "bot.command_menu_ready"
 )
 
@@ -144,27 +143,27 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 		return r.menuFailure(worker, err)
 	}
 	config := worker.controller.CommandMenuConfig()
-	mode := menuModeManual
+	mode := command.ModeManual
 	if config.GetAutoSyncCommands() {
-		mode = menuModeAuto
+		mode = command.ModeAuto
 	}
 	if worker.account.Mode != mode {
 		clear(worker.published)
-		worker.account.ClearAutomatic = account.Mode == menuModeAuto && config.GetClearCommandsOnDisable()
+		worker.account.ClearAutomatic = account.Mode == command.ModeAuto && config.GetClearCommandsOnDisable()
 		worker.account.Mode, worker.account.Ready = mode, false
 		// 先保存切换意图，部分自动发布后再转手动也能识别并清理已写入的位置。
 		if err := r.menuStore.SaveMenuAccount(ctx, worker.account); err != nil {
 			return r.menuFailure(worker, err)
 		}
 	}
-	if mode == menuModeManual {
+	if mode == command.ModeManual {
 		for _, position := range positions {
 			chat := worker.chats[position.ChatID]
 			if position.ChatID != "" && !chat.Active {
 				continue
 			}
-			remove := worker.account.ClearAutomatic && position.Mode == menuModeAuto
-			if !remove && position.Mode == menuModeManual {
+			remove := worker.account.ClearAutomatic && position.Mode == command.ModeAuto
+			if !remove && position.Mode == command.ModeManual {
 				allowed, err := r.menuOwnerAllowed(ctx, worker, position.OwnerPluginID, position.ChatID)
 				if err != nil {
 					return r.menuFailure(worker, err)
@@ -184,7 +183,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 	if err := r.menuStore.SaveMenuAccount(ctx, worker.account); err != nil {
 		return r.menuFailure(worker, err)
 	}
-	if mode == menuModeManual {
+	if mode == command.ModeManual {
 		return r.notifyMenuReady(ctx, worker)
 	}
 	return nil
@@ -248,7 +247,7 @@ func menuTarget(worker *commandSync, chatID string) *pb.Target {
 	return &pb.Target{AdapterId: worker.instance.AdapterID(), AdapterInstanceId: worker.instance.InstanceID(), AccountId: worker.instance.AccountID(), ChatId: chatID}
 }
 
-func menuPosition(worker *commandSync, menu *pb.CommandMenu, mode, owner string) state.CommandMenuPosition {
+func menuPosition(worker *commandSync, menu *pb.CommandMenu, mode command.Mode, owner string) state.CommandMenuPosition {
 	return state.CommandMenuPosition{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), Scope: menu.GetScope().GetType(), ChatID: menu.GetScope().GetChatId(), UserID: menu.GetScope().GetUserId(), LanguageCode: menu.GetLanguageCode(), Mode: mode, OwnerPluginID: owner}
 }
 
@@ -391,7 +390,7 @@ func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperat
 		}
 		response := &pb.CommandMenuResponse{Config: proto.CloneOf(worker.controller.CommandMenuConfig()), Ready: worker.account.Ready, LastError: worker.account.LastError}
 		for _, position := range positions {
-			response.Positions = append(response.Positions, &pb.CommandMenuPosition{Scope: positionMenu(position).Scope, LanguageCode: position.LanguageCode, Mode: position.Mode, OwnerPluginId: position.OwnerPluginID})
+			response.Positions = append(response.Positions, &pb.CommandMenuPosition{Scope: positionMenu(position).Scope, LanguageCode: position.LanguageCode, Mode: string(position.Mode), OwnerPluginId: position.OwnerPluginID})
 		}
 		return menuResponse(response, nil)
 	case "sync":
@@ -419,7 +418,7 @@ func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperat
 	if failure != nil {
 		return menuResponse(response, &wire.CallError{ErrorInfo: failure})
 	}
-	position := menuPosition(worker, request.Menu, menuModeManual, operation.caller.PluginID)
+	position := menuPosition(worker, request.Menu, command.ModeManual, operation.caller.PluginID)
 	if request.Operation == "set" {
 		err = r.menuStore.SaveMenuPosition(context.WithoutCancel(ctx), position)
 	}

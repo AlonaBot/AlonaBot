@@ -27,13 +27,13 @@ import (
 
 // TestDevelopmentCLI 通过真实 CLI、组件进程与预检闭合作者工程到可安装包的主路径。
 func TestDevelopmentCLI(t *testing.T) {
-	for _, role := range []string{"plugin", "agent"} {
-		t.Run(role, func(t *testing.T) { testDevelopmentCLI(t, role) })
+	for _, role := range []manifest.Role{manifest.RolePlugin, manifest.RoleAgent} {
+		t.Run(string(role), func(t *testing.T) { testDevelopmentCLI(t, role) })
 	}
 }
 
-func testDevelopmentCLI(t *testing.T, role string) {
-	id := "alonabot-" + role + "-cli"
+func testDevelopmentCLI(t *testing.T, role manifest.Role) {
+	id := "alonabot-" + string(role) + "-cli"
 	dir := filepath.Join(t.TempDir(), "alonabot-plugin-cli")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -48,10 +48,10 @@ func testDevelopmentCLI(t *testing.T, role string) {
 		}
 		return string(output)
 	}
-	if role == "plugin" {
+	if role == manifest.RolePlugin {
 		cli("init")
 	} else {
-		cli("init", "--role", role, "--id", id)
+		cli("init", "--role", string(role), "--id", id)
 	}
 	if mod := string(developmentRead(t, filepath.Join(dir, "go.mod"))); !strings.Contains(mod, "module alonabot-plugin-cli\n") {
 		t.Fatalf("default module: %s", mod)
@@ -98,7 +98,7 @@ func TestHello(t *testing.T) {
 	cli("build", dir)
 	cli("check")
 	output := cli("test", dir)
-	for _, required := range []string{"Activated " + id + " (" + role + ")", "Command: hello", "Removed temporary test data:"} {
+	for _, required := range []string{"Activated " + id + " (" + string(role) + ")", "Command: hello", "Removed temporary test data:"} {
 		if !strings.Contains(output, required) {
 			t.Fatalf("missing %q:\n%s", required, output)
 		}

@@ -158,15 +158,16 @@ func (s *Service) manifest(ctx context.Context, id string) (*manifest.Manifest, 
 
 // Package 返回组件的公开管理状态，省略实例配置与凭证。
 type Package struct {
-	ID, Role, AdapterID, Version, Source, PublisherKeyID, Pin string
-	Enabled, Uninstalled, Signed                              bool
-	Active, State                                             string
-	Name, Description, Author                                 string   `json:",omitempty"` // 取自包内 plugin.yaml；读不到时省略。
-	AvailableUpdate                                           string   `json:"available_update,omitempty"`
-	RuntimeState                                              string   `json:",omitempty"` // 仅插件和 Agent 持久化实际运行状态。
-	Warnings                                                  []string `json:",omitempty"` // 仅安装结果携带清单警告。
-	Affected                                                  []string `json:",omitempty"` // 安装时确认的来源信任与同类替换对象。
-	Pages                                                     []page   `json:"pages"`
+	ID, AdapterID, Version, Source, PublisherKeyID, Pin string
+	Role                                                manifest.Role
+	Enabled, Uninstalled, Signed                        bool
+	Active, State                                       string
+	Name, Description, Author                           string   `json:",omitempty"` // 取自包内 plugin.yaml；读不到时省略。
+	AvailableUpdate                                     string   `json:"available_update,omitempty"`
+	RuntimeState                                        string   `json:",omitempty"` // 仅插件和 Agent 持久化实际运行状态。
+	Warnings                                            []string `json:",omitempty"` // 仅安装结果携带清单警告。
+	Affected                                            []string `json:",omitempty"` // 安装时确认的来源信任与同类替换对象。
+	Pages                                               []page   `json:"pages"`
 }
 
 // List 按安装顺序列出组件及其当前运行状态。
@@ -231,7 +232,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 			current = "Suspended"
 		}
 	}
-	item := Package{ID: id, Role: string(in.Role), AdapterID: in.AdapterID, Version: in.Version,
+	item := Package{ID: id, Role: in.Role, AdapterID: in.AdapterID, Version: in.Version,
 		Source: in.Source, PublisherKeyID: in.PublisherKeyID, Pin: in.Pin, Enabled: enabled,
 		Uninstalled: in.Uninstalled, Signed: in.PublisherKeyID != "", Active: active, State: current, RuntimeState: string(runtimeState), Pages: s.pages(id, nil)}
 	// 展示信息只是附加字段：已卸载或目录缺失时照常返回状态。

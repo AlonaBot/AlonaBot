@@ -58,7 +58,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 		}
 		plugins := make([]sleepPlugin, 0)
 		for _, in := range packages {
-			if in.Uninstalled || in.Role != string(state.RolePlugin) && in.Role != string(state.RoleAgent) {
+			if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
 				continue
 			}
 			plugin, err := client.sleepPlugin(cmd.Context(), in.ID)

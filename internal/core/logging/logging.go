@@ -25,6 +25,7 @@ import (
 	"os"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
@@ -45,8 +46,8 @@ const (
 // 来源类别。
 const (
 	ComponentCore    = "core"
-	ComponentPlugin  = "plugin"
-	ComponentAdapter = "adapter"
+	ComponentPlugin  = string(manifest.RolePlugin)
+	ComponentAdapter = string(manifest.RoleAdapter)
 )
 
 // sourceKeys 是由 Core 补充、插件不能覆盖的字段。

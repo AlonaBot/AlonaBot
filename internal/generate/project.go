@@ -12,7 +12,6 @@ import (
 )
 
 const projectFileName = "plugin.yaml"
-const adapterRole = "adapter"
 const adapterPath = sdkPath + "/adapter"
 
 func (s *scan) readProject() error {
@@ -29,7 +28,7 @@ func (s *scan) readProject() error {
 		return nil
 	}
 	s.projectManifest = raw
-	s.adapterProject = project.Manifest.Role == adapterRole
+	s.adapterProject = project.Manifest.Role == manifest.RoleAdapter
 	return nil
 }
 

@@ -71,7 +71,7 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 
 | 类型／字段 | 参数规格 |
 |---|---|
-| `Message.Role string` | `user` 或 `assistant` |
+| `Message.Role llm.Role` | `user` 或 `assistant` |
 | `Message.Text string` | 完整文本 |
 | `Request.Messages []Message` | 至少一条消息，按传入顺序使用 |
 | `Request.System string` | 当前版本生成的基础系统提示词 |
@@ -362,7 +362,7 @@ JSON Schema ID 为包导入路径加 `.` 加类型名，版本固定为 1。例�
 
 `RunStep.Kind` 为 `model` 或 `tool`，恰好设置 `Model *llm.Response` 或 `Tool *agent.ToolResult`。ToolCall 的 Name 是完整目标，CallID 是 Provider 工具调用标识，Arguments 为完整 JSON 对象。ToolResult 的 Call 保留实际执行参数，Raw 保留原始 JSON 结果，Text 为模型可见文本，Failure 可选。Failure.Code 保存错误码，Message 保存完整原因。RunEvent.Kind 为 `text_delta/tool_started/tool_finished`，分别使用 Text、Call、Result；Sequence 在整个 Run 内从零递增，RequestID 关联模型请求。RunStep 的顺序是实际执行顺序。
 
-钩子输入统一携带 Meta。RunInput 的 Request 为初始 RunRequest；RequestInput 的 Request 为 RequestView；两者 Injections 都为当前有效列表。RequestView 包含 System、Messages、Model、MaxOutputTokens、Tools。Message 的 Role 可为 user/assistant/tool，ToolCalls 保存 assistant 调用，ToolResult 保存对应结果，Replay 为 Provider 私有只读 JSON。Tool 的 Name 为完整标识，Description 为工具说明，InputSchema 为 JSON Schema。Injection 包含可信 PluginID/RouteID、Key、Scope、Text。RequestPatch 的 System、Messages、Model、MaxOutputTokens、Tools 为指针；RunPatch.Request 也为指针；nil 保持值，指向空值允许显式清空。Replay 保持原样。输出 token 规则沿用 llm.Request。
+钩子输入统一携带 Meta。RunInput 的 Request 为初始 RunRequest；RequestInput 的 Request 为 RequestView；两者 Injections 都为当前有效列表。RequestView 包含 System、Messages、Model、MaxOutputTokens、Tools。Message 的 Role 使用 hook.Role，常量为 RoleUser/RoleAssistant/RoleTool，ToolCalls 保存 assistant 调用，ToolResult 保存对应结果，Replay 为 Provider 私有只读 JSON。Tool 的 Name 为完整标识，Description 为工具说明，InputSchema 为 JSON Schema。Injection 包含可信 PluginID/RouteID、Key、Scope、Text。RequestPatch 的 System、Messages、Model、MaxOutputTokens、Tools 为指针；RunPatch.Request 也为指针；nil 保持值，指向空值允许显式清空。Replay 保持原样。输出 token 规则沿用 llm.Request。
 
 ResponseInput/ResponseOutcome.Response 为实际模型响应，后者另含 Failure。RunOutcome.Result 为已确认 RunResult，另含 Failure。ToolCallInput.Call、ToolResultInput.Result 保留实际调用和结果。ToolCallPatch.Arguments 的 nil 保持参数，非 nil 必须为有效 JSON 对象；ToolResultPatch.Text 和 ResponsePatch.Text 的 nil 保持文本，指向空串显式清空。观察者的公共服务输出为 `Observed {}`，SDK Handle 仍只返回 error。
 
@@ -378,7 +378,7 @@ Goal 的 IDRequest.ID 为目标 ID；ListRequest 为空对象，ListResponse.Goa
 g, err := goal.Create(c, goal.CreateRequest{
     Condition: "The requested report is saved and the checker accepts it",
     Run: agent.RunRequest{Input: llm.Request{
-        Messages: []llm.Message{{Role: "user", Text: "Prepare the report"}},
+        Messages: []llm.Message{{Role: llm.RoleUser, Text: "Prepare the report"}},
     }},
     RecoveryPolicy: goal.Manual,
 })
@@ -449,3 +449,11 @@ Adapter 在 `Descriptor.Formats` 和 `Descriptor.Combinations` 声明当前规�
 Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验，再立即比较消息链。等值回传与无 Hook 路径保留原下标映射；首次非等值改链（包括仅改 caption）返回 FAILED_PRECONDITION：`rich receipt attribution unavailable after BeforeSend rewrite`，在按钮签发、媒体租约和平台投递前终止，并返回 REJECTED 回执。多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。普通 Send、SendTo、SendText 和 Stream 保持现有调用前提和 Hook 改链行为；需要原始 parts 回执的富消息发送须显式传入此选项。
 
 读取需要用户确认的本地文件前，调用 `tool.ConfirmRequired(ctx, operation, summary, effect)`，完整展示路径与目标。它在策略 allow 时仍运行现有确认流程，deny 优先拒绝；缺少可信交互 Actor 时失败。摘要沿用 1024 字节上限，超长摘要返回错误。`tool.Confirm` 保持按现有策略决定是否确认。
+
+## SDK 具名取值
+
+SDK 固定取值字段使用具名枚举：`tool.Info.Policy` 使用 `tool.Policy`（`PolicyAllow`、`PolicyConfirm`）；`command.Position.Mode` 使用 `command.Mode`（`ModeAuto`、`ModeManual`）；`message.CommandInvokedPayload.Result` 使用 `message.CommandResult`；`message.MessageFormat.Sources` 使用 `[]message.MediaSourceName`。`packages.Info.Role` 与 `pluginindex.Plugin.Role` 共用 `manifest.Role`。Manifest 的迁移与准备期声明使用 `manifest.MigrationMode`、`manifest.PrepareEffects`；配置校正原因使用 `configschema.CorrectionReason`，调试范围与阶段使用 `debugapi.ActionScope`、`debugapi.Phase`。动态 string 赋值须显式转换，读取为 string 时使用 `string(value)`；JSON 值保持原样。`tool.Default` 保持原有声明；`llm.Response.StopReason` 保留 string，完整透传 Provider 的其他结束原因。
+
+命令菜单的 Scope.Type 使用 `command.MenuScopeType` 与 `adapter.MenuScopeType`：`MenuDefault`、`MenuChat`、`MenuAdministrators`、`MenuMember`。default 菜单的写入由 Core 管理。
+
+共享枚举由 `contracts/manifest.Role`、`contracts/command`（菜单模式与位置）、`contracts/message`（命令结果与媒体来源）维护；SDK 名称保留为类型别名。Core 状态使用同一底层为 string 的类型，持久化与线上值保持原样。钩子 user/assistant 常量从 `llm.Role` 推导，tool 角色由钩子独立声明。

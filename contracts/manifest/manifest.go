@@ -48,11 +48,18 @@ var (
 	reservedAdapterID     = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])$`)
 )
 
+// Role 指定组件的运行角色。
+type Role string
+
 const (
-	rolePlugin  = "plugin"
-	roleAdapter = "adapter"
-	roleAgent   = "agent"
-	roleWebUI   = "webui"
+	// RolePlugin 声明功能插件。
+	RolePlugin Role = "plugin"
+	// RoleAdapter 声明平台适配器。
+	RoleAdapter Role = "adapter"
+	// RoleAgent 声明 Agent。
+	RoleAgent Role = "agent"
+	// RoleWebUI 声明管理界面。
+	RoleWebUI Role = "webui"
 )
 
 // ValidVersion 报告 v 是否为合法 SemVer 2.0。
@@ -64,15 +71,27 @@ type Capability struct {
 	Version uint32 `yaml:"version"` // 能力版本，不能为 0
 }
 
+// MigrationMode 指定组件数据库的迁移方式。
+type MigrationMode string
+
+// PrepareEffects 声明准备阶段的副作用。
+type PrepareEffects string
+
 // 迁移模式与准备期副作用声明。空串表示未声明：manifest 仍可解析，但不允许自动升级。
 const (
-	MigrationNone      = "none"
-	MigrationSelf      = "self"
-	MigrationVersioned = "versioned"
+	// MigrationNone 声明无需迁移。
+	MigrationNone MigrationMode = "none"
+	// MigrationSelf 由组件自行迁移。
+	MigrationSelf MigrationMode = "self"
+	// MigrationVersioned 按版本执行迁移。
+	MigrationVersioned MigrationMode = "versioned"
 
-	EffectsNone      = "none"
-	EffectsManagedDB = "managed_db"
-	EffectsExternal  = "external"
+	// EffectsNone 声明没有准备期副作用。
+	EffectsNone PrepareEffects = "none"
+	// EffectsManagedDB 声明写入受管数据库。
+	EffectsManagedDB PrepareEffects = "managed_db"
+	// EffectsExternal 声明外部副作用。
+	EffectsExternal PrepareEffects = "external"
 )
 
 // Manifest 对应 plugin.yaml。必填字段使用指针以区分「缺失」与零值。
@@ -80,7 +99,7 @@ type Manifest struct {
 	Name                 string              `yaml:"name"`        // 英文源显示名，必填
 	Description          string              `yaml:"description"` // 英文源描述，可选
 	Author               string              `yaml:"author"`      // 作者，可选
-	Role                 string              `yaml:"role"`        // 缺省为 plugin
+	Role                 Role                `yaml:"role"`        // 缺省为 plugin
 	AdapterID            string              `yaml:"adapter_id"`  // adapter 角色的平台类型
 	Icon                 string              `yaml:"icon"`        // 包内图标的相对路径，可选
 	Assets               string              `yaml:"assets"`      // webui 的包内静态根目录
@@ -98,12 +117,12 @@ type Manifest struct {
 	Arch                 string              `yaml:"arch"`                  // 包的目标 GOARCH
 	Entrypoint           string              `yaml:"entrypoint"`            // 包内可执行文件的相对路径，规则见 ValidateRelPath
 	// 包的来源（例如 github.com/owner/repo），不能为空。
-	Source               string `yaml:"source"`
-	MigrationMode        string `yaml:"migration_mode"`  // 数据库迁移方式（Migration*）；空串表示未声明
-	PrepareEffects       string `yaml:"prepare_effects"` // 准备期副作用声明（Effects*）；空串表示未声明
-	SleepCapable         bool   `yaml:"sleep_capable"`   // 插件与 Agent 缺省支持按需休眠；显式 false 要求常驻
-	sleepCapableDeclared bool   // 保留作者是否声明该字段，构建产物沿用省略语义。
-	webUIProcessField    string // 保留工程字段的显式出现，静态构建仍拒绝空列表与 null。
+	Source               string         `yaml:"source"`
+	MigrationMode        MigrationMode  `yaml:"migration_mode"`  // 数据库迁移方式（Migration*）；空串表示未声明
+	PrepareEffects       PrepareEffects `yaml:"prepare_effects"` // 准备期副作用声明（Effects*）；空串表示未声明
+	SleepCapable         bool           `yaml:"sleep_capable"`   // 插件与 Agent 缺省支持按需休眠；显式 false 要求常驻
+	sleepCapableDeclared bool           // 保留作者是否声明该字段，构建产物沿用省略语义。
+	webUIProcessField    string         // 保留工程字段的显式出现，静态构建仍拒绝空列表与 null。
 }
 
 // Result 保存解析成功的 manifest 及其非致命警告。
@@ -154,24 +173,24 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 		return nil, errors.New("manifest_version must be 1")
 	}
 	if _, present := declared["role"]; !present {
-		m.Role = rolePlugin
+		m.Role = RolePlugin
 	}
 	switch m.Role {
-	case rolePlugin, roleAdapter, roleAgent, roleWebUI:
+	case RolePlugin, RoleAdapter, RoleAgent, RoleWebUI:
 	default:
 		return nil, fmt.Errorf("unknown role %q", m.Role)
 	}
 	if node, ok := declared["sleep_capable"]; ok {
 		m.sleepCapableDeclared = true
-		if m.Role == roleAdapter || m.Role == roleWebUI {
-			return nil, forbidFields(declared, m.Role, "sleep_capable")
+		if m.Role == RoleAdapter || m.Role == RoleWebUI {
+			return nil, forbidFields(declared, string(m.Role), "sleep_capable")
 		}
 		if node.ShortTag() != "!!bool" {
 			return nil, errors.New("sleep_capable must be a boolean")
 		}
 	}
 	if !m.sleepCapableDeclared {
-		m.SleepCapable = m.Role == rolePlugin || m.Role == roleAgent
+		m.SleepCapable = m.Role == RolePlugin || m.Role == RoleAgent
 	}
 	warnings, err := componentID(m.ID, m.Role)
 	if err != nil {
@@ -197,7 +216,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 		}
 	}
 	// 2. WebUI 总是要求静态资源；包内入口决定是否继续校验进程字段。
-	if m.Role == roleWebUI {
+	if m.Role == RoleWebUI {
 		if project {
 			for _, name := range []string{"adapter_dependencies", "plugin_dependencies", "prepare_effects"} {
 				if _, present := declared[name]; present {
@@ -213,7 +232,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 			return nil, fmt.Errorf("invalid Admin API major version range [%d, %d]", m.AdminAPIMinMajor, m.AdminAPIMaxMajor)
 		}
 		if !project && m.Entrypoint == "" {
-			if err := forbidFields(declared, m.Role, "adapter_id", "entrypoint", "protocol_min_major", "protocol_max_major", "required_capabilities", "migration_mode", "prepare_effects", "adapter_dependencies", "plugin_dependencies"); err != nil {
+			if err := forbidFields(declared, string(m.Role), "adapter_id", "entrypoint", "protocol_min_major", "protocol_max_major", "required_capabilities", "migration_mode", "prepare_effects", "adapter_dependencies", "plugin_dependencies"); err != nil {
 				return nil, err
 			}
 			if m.OS != "any" || m.Arch != "any" {
@@ -221,18 +240,18 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 			}
 			return warnings, nil
 		}
-	} else if err := forbidFields(declared, m.Role, "assets", "admin_api_min_major", "admin_api_max_major"); err != nil {
+	} else if err := forbidFields(declared, string(m.Role), "assets", "admin_api_min_major", "admin_api_max_major"); err != nil {
 		return nil, err
 	}
 	// 3. 检查进程角色的专用字段、协议能力、平台与入口。
-	if m.Role == roleAdapter {
+	if m.Role == RoleAdapter {
 		if err := checkAdapterID(m.AdapterID); err != nil {
 			return nil, fmt.Errorf("adapter_id: %w", err)
 		}
-		if err := forbidFields(declared, m.Role, "adapter_dependencies", "plugin_dependencies", "migration_mode", "prepare_effects"); err != nil {
+		if err := forbidFields(declared, string(m.Role), "adapter_dependencies", "plugin_dependencies", "migration_mode", "prepare_effects"); err != nil {
 			return nil, err
 		}
-	} else if err := forbidFields(declared, m.Role, "adapter_id"); err != nil {
+	} else if err := forbidFields(declared, string(m.Role), "adapter_id"); err != nil {
 		return nil, err
 	}
 	if !project {
@@ -240,7 +259,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 			return nil, err
 		}
 	}
-	if m.Role == roleAdapter {
+	if m.Role == RoleAdapter {
 		return warnings, nil
 	}
 	// 4. 插件、Agent 与带入口的 WebUI 共用依赖与迁移约定。
@@ -293,13 +312,13 @@ func (m *Manifest) validateProcess() error {
 	return nil
 }
 
-func componentID(id, role string) ([]string, error) {
+func componentID(id string, role Role) ([]string, error) {
 	warnings, err := validate.PluginID(id)
 	if err != nil {
 		return nil, err
 	}
-	for _, marketRole := range []string{rolePlugin, roleAdapter, roleAgent, roleWebUI} {
-		prefix := "alonabot-" + marketRole + "-"
+	for _, marketRole := range []Role{RolePlugin, RoleAdapter, RoleAgent, RoleWebUI} {
+		prefix := "alonabot-" + string(marketRole) + "-"
 		if suffix, market := strings.CutPrefix(id, prefix); market {
 			if marketRole != role || !marketComponentSuffix.MatchString(suffix) {
 				return nil, fmt.Errorf("component ID %q must match the market prefix and ID rule for role %q", id, role)
@@ -307,7 +326,7 @@ func componentID(id, role string) ([]string, error) {
 			return nil, nil
 		}
 	}
-	if role != rolePlugin {
+	if role != RolePlugin {
 		warnings = []string{fmt.Sprintf("component ID %q lacks the market prefix alonabot-%s- and can only be installed locally", id, role)}
 	}
 	return warnings, nil

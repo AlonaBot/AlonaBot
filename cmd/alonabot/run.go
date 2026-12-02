@@ -189,7 +189,7 @@ func buildDevelopment(ctx context.Context, dirs []string, dataDir string) (proje
 		}
 		ids[id] = true
 		project := developmentProject{dir: dir}
-		if parsed.Manifest.Role == "webui" {
+		if parsed.Manifest.Role == manifest.RoleWebUI {
 			if webUI {
 				return nil, errors.New("only one development WebUI directory is allowed")
 			}

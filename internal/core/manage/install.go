@@ -78,7 +78,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, precondition("component management is in progress: " + m.ID)
 	}
 	defer mutex.Unlock()
-	in := state.Install{PluginID: m.ID, Role: state.Role(m.Role), AdapterID: m.AdapterID, Source: m.Source,
+	in := state.Install{PluginID: m.ID, Role: m.Role, AdapterID: m.AdapterID, Source: m.Source,
 		Version: m.Version, Entrypoint: m.Entrypoint, BuildDigest: candidate.Digest}
 	if in.Source == "dev" {
 		return result, invalid("dev source is reserved for library components")

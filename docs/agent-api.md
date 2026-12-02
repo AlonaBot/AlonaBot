@@ -25,7 +25,7 @@ Generate targets `@agent/llm.generate`; GenerateStream targets `@agent/llm.gener
 
 | Type/field | Contract |
 |---|---|
-| Message.Role | string, user or assistant |
+| Message.Role | llm.Role: RoleUser or RoleAssistant |
 | Message.Text | string, complete text, preserved as supplied |
 | Request.Messages | []Message, at least one, in supplied order |
 | Request.System | string, base system prompt |
@@ -102,7 +102,7 @@ Every input contains Meta. Meta.RunID is empty for independent Generate, Request
 | RequestView.Messages | []hook.Message, complete model context |
 | RequestView.Model/MaxOutputTokens | string/int, same model and token semantics as llm.Request |
 | RequestView.Tools | []Tool, available tool catalog |
-| hook.Message.Role/Text | strings; role is user, assistant or tool; complete text |
+| hook.Message.Role/Text | hook.Role (RoleUser, RoleAssistant or RoleTool); Text is the complete string |
 | hook.Message.ToolCalls | []agent.ToolCall, assistant tool calls |
 | hook.Message.ToolResult | *agent.ToolResult, corresponding tool result |
 | hook.Message.Replay | json.RawMessage, read-only Provider state |
@@ -202,7 +202,7 @@ Goals, execution evidence, progress and assessments belong to the Agent database
 g, err := goal.Create(c, goal.CreateRequest{
     Condition: "The requested report is saved and the checker accepts it",
     Run: agent.RunRequest{Input: llm.Request{
-        Messages: []llm.Message{{Role: "user", Text: "Prepare the report"}},
+        Messages: []llm.Message{{Role: llm.RoleUser, Text: "Prepare the report"}},
     }},
     RecoveryPolicy: goal.Manual,
 })
@@ -273,3 +273,11 @@ With RequireOriginalSegmentIndexes enabled, Core tracks caller-input indexes for
 After each BeforeSend response, Core applies existing side-effect-free normalization and validation, then immediately compares the chain. Equal responses and sends without Hooks retain the original-index mapping. The first non-equal rewrite, including a caption-only change, returns FAILED_PRECONDITION with `rich receipt attribution unavailable after BeforeSend rewrite` and a REJECTED receipt, before button issuance, media leases or platform delivery. Later Hooks that would restore the content are not executed. Ordinary Send, SendTo, SendText and Stream retain their existing calling conditions and Hook rewriting behavior. Rich sends requiring attribution to original parts explicitly pass this option.
 
 Before reading a local file that needs user confirmation, call `tool.ConfirmRequired(ctx, operation, summary, effect)` with full paths and target. It runs the existing confirmation flow even under allow; deny takes precedence. A missing trusted interactive Actor fails. The existing 1024-byte summary limit applies and oversized summaries return an error. `tool.Confirm` continues to follow the existing operation policy.
+
+## Named SDK values
+
+Fixed-value SDK fields use named enums: `tool.Info.Policy` uses `tool.Policy` (`PolicyAllow`, `PolicyConfirm`); `command.Position.Mode` uses `command.Mode` (`ModeAuto`, `ModeManual`); `message.CommandInvokedPayload.Result` uses `message.CommandResult`; `message.MessageFormat.Sources` uses `[]message.MediaSourceName`. `packages.Info.Role` and `pluginindex.Plugin.Role` share `manifest.Role`. Manifest declarations use `manifest.MigrationMode` and `manifest.PrepareEffects`; configuration corrections use `configschema.CorrectionReason`, and debug scope and phase use `debugapi.ActionScope` and `debugapi.Phase`. Convert dynamic strings explicitly and use `string(value)` when reading as a string; JSON values stay unchanged. `tool.Default` keeps its existing declaration; `llm.Response.StopReason` remains string to preserve other Provider finish reasons verbatim.
+
+Command menu scope types use `command.MenuScopeType` and `adapter.MenuScopeType`: `MenuDefault`, `MenuChat`, `MenuAdministrators`, and `MenuMember`. Core reserves default-menu writes.
+
+`contracts/manifest.Role`, `contracts/command` (menu mode and scope), and `contracts/message` (command result and media source) own the shared enums. SDK names remain type aliases. Core state uses these same string-backed types; stored and wire values are unchanged. Hook user/assistant constants derive from `llm.Role` while its tool role remains hook-specific.

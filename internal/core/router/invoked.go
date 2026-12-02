@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"google.golang.org/protobuf/proto"
@@ -17,9 +18,6 @@ import (
 
 const (
 	commandInvokedEvent = "command.invoked"
-	commandOK           = "ok"
-	commandError        = "error"
-	commandDenied       = "denied"
 )
 
 func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event, state *dispatchState) bool {
@@ -34,16 +32,16 @@ func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event,
 	return true
 }
 
-func commandPolicyResult(code pb.ErrorCode) string {
+func commandPolicyResult(code pb.ErrorCode) contractmessage.CommandResult {
 	// FAILED_PRECONDITION 表示命令已被策略停用。
 	if code == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED || code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
-		return commandDenied
+		return contractmessage.CommandDenied
 	}
-	return commandError
+	return contractmessage.CommandError
 }
 
 // commandInvoked 只保留调用身份、结果及原 Target/Actor，沿有界事件队列交付。
-func (r *Router) commandInvoked(c candidate, original *pb.Event, result string, duration time.Duration) {
+func (r *Router) commandInvoked(c candidate, original *pb.Event, result contractmessage.CommandResult, duration time.Duration) {
 	name := c.route.GetRouteId()
 	if c.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
 		names := c.names
@@ -60,7 +58,7 @@ func (r *Router) commandInvoked(c candidate, original *pb.Event, result string, 
 		AdapterInstanceId: original.AdapterInstanceId, AccountId: original.AccountId,
 		Target: proto.CloneOf(original.GetTarget()), Actor: proto.CloneOf(original.GetActor()), ChatType: original.GetChatType(),
 		EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_CommandInvoked{CommandInvoked: &pb.CommandInvokedPayload{
-			PluginId: c.pluginID, RouteId: c.route.GetRouteId(), CommandName: name, Result: result, DurationMs: uint64(duration.Milliseconds()),
+			PluginId: c.pluginID, RouteId: c.route.GetRouteId(), CommandName: name, Result: string(result), DurationMs: uint64(duration.Milliseconds()),
 		}}},
 	}
 	// Deliver 不等待空闲分发槽，事件订阅者可以继续调用插件而不占住原命令链。

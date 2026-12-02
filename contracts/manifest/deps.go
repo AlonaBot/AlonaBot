@@ -83,7 +83,7 @@ func (m *Manifest) validateDependencies() error {
 	// 2. 校验插件 ID 与最低版本，并拒绝重复依赖和必需的直接自依赖。
 	plugins := make(map[string]bool)
 	for _, dependency := range m.PluginDependencies {
-		if _, err := componentID(dependency.PluginID, rolePlugin); err != nil {
+		if _, err := componentID(dependency.PluginID, RolePlugin); err != nil {
 			return fmt.Errorf("plugin_dependencies: %w", err)
 		}
 		if plugins[dependency.PluginID] {

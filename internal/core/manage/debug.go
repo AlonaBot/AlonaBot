@@ -78,7 +78,7 @@ func (s *Service) debugOperations(ctx context.Context, id string) (adapter.Insta
 	}
 	result := make([]debugapi.Operation, 0, len(response.Operations))
 	for _, op := range response.Operations {
-		result = append(result, debugapi.Operation{Name: op.Name, Version: op.Version, Scope: strings.TrimPrefix(op.Scope.String(), "ACTION_SCOPE_"), ParamsSchema: json.RawMessage(op.ParamsSchemaJson), ResultSchema: json.RawMessage(op.ResultSchemaJson)})
+		result = append(result, debugapi.Operation{Name: op.Name, Version: op.Version, Scope: debugapi.ActionScope(strings.TrimPrefix(op.Scope.String(), "ACTION_SCOPE_")), ParamsSchema: json.RawMessage(op.ParamsSchemaJson), ResultSchema: json.RawMessage(op.ResultSchemaJson)})
 	}
 	return instance, result, nil
 }

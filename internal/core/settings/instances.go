@@ -142,7 +142,7 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 		raw := instance.value.encode()
 		records := []configschema.Correction{}
 		if instance.value.delimiter != '{' {
-			record := configschema.Correction{Path: "$", Reason: "reset"}
+			record := configschema.Correction{Path: "$", Reason: configschema.CorrectionReset}
 			if len(schema.SecretPaths()) == 0 {
 				record.Old = raw
 			}
