@@ -47,7 +47,7 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 	r.matches[pluginID] = routes
 }
 
-func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) bool {
+func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) ([]commandRoute, bool) {
 	// 1. 同时读取路径索引和插件路由快照，插件调用期间不持注册锁。
 	r.mu.Lock()
 	index := r.commands
@@ -70,7 +70,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		}
 		slices.Sort(plugins)
 		slog.Warn(fmt.Sprintf("Failed to read command prefixes for components %s: %v", strings.Join(slices.Compact(plugins), ", "), err), "target", event.retained.GetTarget(), "plugin_ids", slices.Compact(plugins), "error", err)
-		return false
+		return nil, false
 	}
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
@@ -81,7 +81,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 				}
 				route.names = entry.Names
 				if !r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) {
-					return false
+					return nil, false
 				}
 				tail := strings.TrimPrefix(head, prefix)
 				for range consumed {
@@ -104,16 +104,13 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 					invocation.Path = entry.Path
 					return invocation, nil
 				}
-				return r.invokeCommand(ctx, route.candidate, ev, event, bind, prefix)
+				return nil, r.invokeCommand(ctx, route.candidate, ev, event, bind, prefix)
 			}
-			return false
+			return nil, false
 		}
 	}
-	// 2. 文本匹配统一排序，Raw 排在全部文本匹配之后；已识别命令在上面直接结束本层。
+	// 2. 文本匹配先执行，Raw 保留同一快照中的顺序，交给 Agent 之后的阶段。
 	slices.SortFunc(routes, func(a, b commandRoute) int {
-		if order := cmp.Compare(commandPhase(a), commandPhase(b)); order != 0 {
-			return order
-		}
 		if order := cmp.Compare(a.route.GetPriority(), b.route.GetPriority()); order != 0 {
 			return order
 		}
@@ -122,6 +119,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		}
 		return cmp.Compare(a.route.GetRouteId(), b.route.GetRouteId())
 	})
+	var raw []commandRoute
 	for _, route := range routes {
 		spec := route.route.GetCommand()
 		invocation := &pb.CommandInvocation{}
@@ -133,7 +131,8 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			invocation.RegexGroups = route.regex.FindStringSubmatch(text)
 			matched = invocation.RegexGroups != nil
 		case pb.CommandMatch_COMMAND_MATCH_RAW:
-			matched = true
+			raw = append(raw, route)
+			continue
 		default:
 			for _, pattern := range spec.GetPatterns() {
 				if matchPattern(text, pattern, spec.GetMatch(), spec.GetIgnoreCase()) {
@@ -143,6 +142,15 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			}
 		}
 		if matched && r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return invocation, nil }, "") {
+			return nil, true
+		}
+	}
+	return raw, false
+}
+
+func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEvent, routes []commandRoute) bool {
+	for _, route := range routes {
+		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {
 			return true
 		}
 	}
@@ -179,13 +187,6 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 		slog.Warn(fmt.Sprintf("Failed to check the policy for command %s of component %s: %s", c.route.GetRouteId(), c.pluginID, failure.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "code", failure.GetCode(), "error", failure.GetSafeMessage())
 	}
 	return failure
-}
-
-func commandPhase(route commandRoute) int {
-	if route.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_RAW {
-		return 1
-	}
-	return 0
 }
 
 func commandStart(chain *pb.MessageChain, accountID string) argumentCursor {
