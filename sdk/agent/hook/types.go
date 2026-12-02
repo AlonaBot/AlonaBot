@@ -85,22 +85,13 @@ type Tool struct {
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
-// SystemPrompt 分区保存系统提示词；插件注入单独保存在 RequestInput.Injections。
-type SystemPrompt struct {
-	Persona  string `json:"persona"`            // 当前人格的原始提示词。
-	Skills   string `json:"skills,omitempty"`   // 技能列表说明。
-	Memory   string `json:"memory,omitempty"`   // 内置记忆快照。
-	Profile  string `json:"profile,omitempty"`  // 用户档案。
-	DateTime string `json:"datetime,omitempty"` // 时间与地区；Agent 未开启 datetime_prompt 时为空。
-}
-
-// RequestView 分开保存系统提示词区块、消息与本次模型实际可见的工具。
+// RequestView 分开保存人格原文、消息与本次模型实际可见的工具。
 type RequestView struct {
-	System          SystemPrompt `json:"system"`
-	Messages        []Message    `json:"messages"`
-	Model           string       `json:"model"`
-	MaxOutputTokens int          `json:"max_output_tokens"`
-	Tools           []Tool       `json:"tools"`
+	Persona         string    `json:"persona"` // 当前人格的原始提示词。
+	Messages        []Message `json:"messages"`
+	Model           string    `json:"model"`
+	MaxOutputTokens int       `json:"max_output_tokens"`
+	Tools           []Tool    `json:"tools"`
 }
 
 // TurnInput 保留与历史保存一致的用户输入文本。
@@ -131,33 +122,41 @@ type RunPatch struct {
 	Injections []InjectionChange `json:"injections"`
 }
 
-// RequestInput 提供当前基础模型请求和有效注入。
+// RequestInput 提供当前模型请求与按模型接收顺序排列的段落。
+// Injections 包含 Agent 自身与插件的段落，PluginID 标明所有者，Key 由所有者定义。
 type RequestInput struct {
 	Meta       Meta        `json:"meta"`
 	Request    RequestView `json:"request"`
 	Injections []Injection `json:"injections"`
 }
 
-// SystemText 按模型接收顺序拼接非空区块与注入，以空行分隔并保留各部分原文。
-func (in RequestInput) SystemText() string {
-	system := in.Request.System
-	parts := []string{system.Persona, system.Skills, system.Memory, system.Profile}
+// Injection 返回 PluginID 与 Key 均匹配的第一段注入。
+func (in RequestInput) Injection(pluginID, key string) (Injection, bool) {
 	for _, injection := range in.Injections {
-		parts = append(parts, injection.Text)
-	}
-	parts = append(parts, system.DateTime)
-	nonempty := parts[:0]
-	for _, part := range parts {
-		if part != "" {
-			nonempty = append(nonempty, part)
+		if injection.PluginID == pluginID && injection.Key == key {
+			return injection, true
 		}
 	}
-	return strings.Join(nonempty, "\n\n")
+	return Injection{}, false
+}
+
+// SystemText 以空行拼接人格与按切片顺序排列的注入，跳过空串并保留原文。
+func (in RequestInput) SystemText() string {
+	parts := []string{}
+	if in.Request.Persona != "" {
+		parts = append(parts, in.Request.Persona)
+	}
+	for _, injection := range in.Injections {
+		if injection.Text != "" {
+			parts = append(parts, injection.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // RequestPatch 仅调整可写请求字段；Provider replay 保持原样。
 type RequestPatch struct {
-	Persona         *string           `json:"persona,omitempty"` // 非 nil 时只替换本次请求的人格区块。
+	Persona         *string           `json:"persona,omitempty"` // 非 nil 时只替换本次请求的人格。
 	Messages        *[]Message        `json:"messages,omitempty"`
 	Model           *string           `json:"model,omitempty"`
 	MaxOutputTokens *int              `json:"max_output_tokens,omitempty"`

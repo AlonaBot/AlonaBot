@@ -102,7 +102,7 @@ Every input contains Meta. Meta.RunID is empty for independent Generate, Request
 | RunPatch.Request | *agent.RunRequest, nil keeps the original |
 | RunPatch.Injections / RequestPatch.Injections | []InjectionChange, explicit updates/deletions |
 | RequestInput.Request | RequestView, complete base model request |
-| RequestView.System | SystemPrompt, system prompt sections before injection assembly |
+| RequestView.Persona | string (`persona`), original current persona prompt |
 | RequestView.Messages | []hook.Message, complete model context |
 | RequestView.Model/MaxOutputTokens | string/int, same model and token semantics as llm.Request |
 | RequestView.Tools | []Tool, tools actually visible to the model for this request |
@@ -123,15 +123,17 @@ Every input contains Meta. Meta.RunID is empty for independent Generate, Request
 
 Actual model identity, token counts and execution results stay truthful. Agent validates the final patched arguments against the Schema and existing tool policy. Modification hook errors terminate the operation. Observer errors are logged in full and remaining observers continue. The observer service returns `Observed {}` while the SDK Handle accepts a function returning only error. Replay state remains unchanged across patches.
 
-SystemPrompt contains Persona string (`persona`, original current persona prompt) and Skills, Memory, Profile, DateTime strings (`skills`, `memory`, `profile`, `datetime`, all omitempty): the skill list, built-in memory snapshot, user profile, and date/time with timezone. DateTime is empty when datetime_prompt is disabled. `RequestPatch.Persona *string` (`persona,omitempty`) replaces only this request's persona section; nil keeps it and a pointer to an empty string clears it. The other sections are read-only.
+`RequestPatch.Persona *string` (`persona,omitempty`) replaces only this request's persona; nil keeps it and a pointer to an empty string clears it. BeforeRun retains the current persona prompt in RunInput.Request.Input.System.
 
-`RequestInput.SystemText() string` joins non-empty sections with blank lines in this order: Persona, Skills, Memory, Profile, each Injection.Text in slice order, DateTime. Injections remain solely in RequestInput.Injections. BeforeRun retains the current persona prompt in RunInput.Request.Input.System.
+`RequestInput.Injections` contains Agent-owned paragraphs and plugin injections. Each paragraph's PluginID identifies its owner; Agent-owned paragraphs use the Agent's own plugin ID, with keys and content defined in that Agent's documentation. The slice order is the order sent to the model. The SDK declares no Agent-specific paragraph fields or constants.
+
+`RequestInput.Injection(pluginID, key string) (Injection, bool)` returns the first paragraph matching both PluginID and Key. `RequestInput.SystemText() string` joins Persona followed by each Injection.Text in slice order with blank lines, skipping empty strings. Plugins may only Upsert or Delete their own injections; paragraphs owned by the Agent or other plugins are read-only. No field allows rewriting the entire system prompt.
 
 ### Injection ownership and lifetime
 
 InjectionChange contains Op (Upsert or Delete), Key string, Scope (Request or Run), and Text string. Agent derives ownership from the trusted hook service. Injection exposes PluginID, RouteID, Key, Scope and Text. The storage key is `(plugin_id, scope, key)`.
 
-Upsert replaces text for the same key; Delete explicitly removes it. A plugin's Request injection overrides its same-key Run injection for that model request, then the Run injection becomes effective again. Request injections returned by BeforeRun apply to the first request. Run injections last until the Run ends; independent Generate accepts Request injections. Injections are ordered by hook order and then key within one route, placed after Profile and before DateTime. Hooks receive the base request and the effective injection list separately, and Agent rebuilds the prompt for each model request. Injection text stays in runtime state; persisting it into long-term history is an explicit business operation.
+Upsert replaces text for the same key; Delete explicitly removes it. A plugin's Request injection overrides its same-key Run injection for that model request, then the Run injection becomes effective again. Request injections returned by BeforeRun apply to the first request. Run injections last until the Run ends; independent Generate accepts Request injections. Plugin injections are ordered by hook order and then key within one route. Agent assembles these with its own paragraphs into the effective Injections slice, placed after Persona. Hooks receive the base request and the effective injection list separately, and Agent rebuilds the prompt for each model request. Injection text stays in runtime state; persisting it into long-term history is an explicit business operation.
 
 For example, plugin A Upserts Run key `location` with `location: Singapore` and plugin B Upserts Run key `temperature` with `temperature: 28 C`. Both survive across requests. A can Upsert `location` again without affecting B. B deletes its temperature with `{Op: Delete, Key: "temperature", Scope: Run}`. A Request-scoped location overrides A's Run location only for that request.
 
