@@ -1,4 +1,4 @@
-// Package inproc 在根包与 SDK 之间传递同进程组件的显式启动参数。
+// Package inproc 在 internal/app 与 SDK 之间传递同进程组件的显式启动参数。
 //
 // 参数仅描述一次经 loopback TCP 建立的 Session；本包只依赖标准库类型。
 package inproc

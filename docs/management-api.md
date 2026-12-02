@@ -167,7 +167,7 @@ Each WebUI store request to a remote server has a 20-second deadline covering th
 
 ## Component installation
 
-`run` and library mode (`alonabot.Start`) share Core assembly in `internal/app`: CLI calls it directly, the root package provides a thin library wrapper. Management services install/start/stop components. CLI calls the API at `base_url`, automatically reads persistent credentials from `--data-dir`, connects directly to local listen and preserves base_url Host. Override the local connection address with `--admin-url`:
+`run` and library mode (`embedded.Start`) share Core assembly in `internal/app`: CLI calls it directly, the `embedded` package provides a thin library wrapper. Management services install/start/stop components. CLI calls the API at `base_url`, automatically reads persistent credentials from `--data-dir`, connects directly to local listen and preserves base_url Host. Override the local connection address with `--admin-url`:
 
 An existing regular-file positional argument to `install` selects that archive; other values locate a component ID in adjacent `packages/<component ID>/`, listing available official IDs if missing. Without an argument, author projects search `bin/`; other directories search themselves, also checking direct package subdirectories. Archive names select host assets; static WebUI uses `any/any`. Exactly one candidate installs; zero/multiple candidates print search paths/candidates and exit. Discovery is read-only; management API performs installation.
 

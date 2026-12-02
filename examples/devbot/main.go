@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/AlonaBot/AlonaBot"
+	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/examples/devbot/adapter"
 	"github.com/AlonaBot/AlonaBot/examples/devbot/plugin"
 )
@@ -19,7 +19,7 @@ func main() {
 	flag.Parse()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	core, err := alonabot.Start(ctx, alonabot.DataDir(*dir), alonabot.Plugin(plugin.New()), alonabot.Adapter(adapter.New()))
+	core, err := embedded.Start(ctx, embedded.DataDir(*dir), embedded.Plugin(plugin.New()), embedded.Adapter(adapter.New()))
 	if err != nil {
 		slog.Error("devbot startup failed", "error", err)
 		os.Exit(1)

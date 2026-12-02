@@ -22,6 +22,9 @@ import (
 )
 
 const modulePath = "github.com/AlonaBot/AlonaBot"
+
+// embeddedPath 指库模式入口包，import 它的 main 包按库模式应用构建。
+const embeddedPath = modulePath + "/embedded"
 const initialVersion = "0.1.0"
 
 // Init 在空目录创建组件工程，返回是否需要作者补齐开发版 SDK 依赖。

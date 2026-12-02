@@ -194,14 +194,14 @@ import (
  "context"
  "fmt"
  "os"
- "github.com/AlonaBot/AlonaBot"
+ "github.com/AlonaBot/AlonaBot/embedded"
  plugin "alonabot-plugin-cli"
 )
 var component = plugin.New()
 func main() {
  ctx, cancel := context.WithCancel(context.Background())
  defer cancel()
- core, err := alonabot.Start(ctx, alonabot.DataDir(os.Args[1]), alonabot.Listen("127.0.0.1:0"), alonabot.Plugin(component))
+ core, err := embedded.Start(ctx, embedded.DataDir(os.Args[1]), embedded.Listen("127.0.0.1:0"), embedded.Plugin(component))
  if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
  fmt.Println("Activated library plugin")
  cancel()

@@ -45,7 +45,7 @@ const (
 type Build struct {
 	Executable          string
 	Manifest            []byte
-	PackageManifest     []byte // 包内构建元数据，交给根包 Executable。
+	PackageManifest     []byte // 包内构建元数据，交给 app.ExecutableComponent。
 	Digest              []byte // 与独立进程 Hello 绑定的可执行文件摘要。
 	Role, ID, AdapterID string
 }
@@ -332,7 +332,7 @@ func migrationMode(ctx context.Context, options generate.Options, overlay, modFi
 		} else if err != nil {
 			return "", "", err
 		}
-		if !development && (pkg.ImportPath == modulePath || strings.HasPrefix(pkg.ImportPath, modulePath+"/internal/core/")) {
+		if !development && (pkg.ImportPath == embeddedPath || strings.HasPrefix(pkg.ImportPath, modulePath+"/internal/core/")) {
 			return "", "", fmt.Errorf("independent component imports Core package %q", pkg.ImportPath)
 		}
 		if pkg.ImportPath == sdkPath+"/kv" {
