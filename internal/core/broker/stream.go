@@ -54,7 +54,7 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 // stream_id、序号、编码、Schema 或 JSON 内容不符时返回 INVALID_ARGUMENT；原调用方 Session 已失效时返回 UNAVAILABLE；
 // 接收方返回的错误原样返回，ACK 无法解码时返回 INTERNAL。
 func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 父附件由 Session 验证并恢复，流 ID 只提供关联，不赋予调用权限。
+	// 1. 确认发送方持有在途的父调用：父调用由 Session 从已验证的附件恢复，且必须由本 Session 接收；stream_id 只用来核对是同一条流，本身不授予任何权限。
 	if err := b.requireCapability(c, wire.CapabilityServiceStream); err != nil {
 		return wire.Response{Err: err}
 	}
@@ -79,7 +79,8 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if request.GetStreamId() != stream.id {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id does not match the parent call")
 	}
-	// 2. 不持 Broker 锁等待 ACK；同一流只有一段能通过序号检查。
+	// 2. 持有本流的 stream.mu 直到 ACK 返回，同一条流的分段因此逐段处理、序号逐一递增；
+	// b.mu 只在复查父调用是否仍在途时短暂持有，等待 ACK 期间不占用。随后校验序号、编码、Schema 与 JSON 载荷。
 	stream.mu.Lock()
 	defer stream.mu.Unlock()
 	b.mu.Lock()
@@ -97,7 +98,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if stream.encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(request.GetPayload()) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream delta is not valid UTF-8 JSON")
 	}
-	// 3. 每段重新核对原接收方 Session，替换插件不能接收旧调用的数据。
+	// 3. 每段都重新查找原调用方当前的 Session，插件被替换后新 Session 收不到旧调用的分段；ACK 成功后序号加一。
 	receiver, ok := b.router.PluginFor(origin.caller)
 	if !ok || !receiver.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "stream receiver session is no longer active")

@@ -52,7 +52,7 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 // 未识别路径命令时，第一个返回值按同一顺序保留全部 Raw 路由，交给 [Router.dispatchRaw] 在 Agent 阶段之后调用；
 // 已识别路径命令或读取命令前缀失败时返回 nil，本条消息不再执行 Raw。
 func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) ([]commandRoute, bool) {
-	// 1. 同时读取路径索引和插件路由快照，插件调用期间不持注册锁。
+	// 1. 在 r.mu 内取路径索引并复制全部命令路由后立即解锁；后续读取前缀和调用插件都在锁外进行。
 	r.mu.Lock()
 	index := r.commands
 	var routes []commandRoute
@@ -60,6 +60,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		routes = append(routes, cached...)
 	}
 	r.mu.Unlock()
+	// 2. 取出纯文本供文本匹配使用，再按命令前缀把消息开头切成路径 token；前缀读取失败时本条消息不执行任何命令与 Raw。
 	var content strings.Builder
 	for _, segment := range ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments() {
 		content.WriteString(segment.GetText().GetText())
@@ -76,6 +77,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		slog.Warn(fmt.Sprintf("Failed to read command prefixes for components %s: %v", strings.Join(slices.Compact(plugins), ", "), err), "target", event.retained.GetTarget(), "plugin_ids", slices.Compact(plugins), "error", err)
 		return nil, false
 	}
+	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配与 Raw。
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
 			event.commandConsumed = true
@@ -97,6 +99,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 						tail = tail[end:]
 					}
 				}
+				// skipped 是前缀与已匹配路径在 head 中的字节数；bind 在接收方事件上跳过同样长度后绑定参数。
 				skipped := len(head) - len(tail)
 				bind := func(prepared *pb.Event) (*pb.CommandInvocation, error) {
 					cursor := commandStart(prepared.GetEventPayload().GetMessageCreated().GetChain(), prepared.GetAccountId())
@@ -113,7 +116,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			return nil, false
 		}
 	}
-	// 2. 文本匹配先执行，Raw 保留同一快照中的顺序，交给 Agent 之后的阶段。
+	// 4. 未命中路径时按 priority、plugin_id、route_id 依次尝试文本匹配；Raw 路由按同一顺序收集后返回，交给 Agent 之后的阶段。
 	slices.SortFunc(routes, func(a, b commandRoute) int {
 		if order := cmp.Compare(a.route.GetPriority(), b.route.GetPriority()); order != 0 {
 			return order

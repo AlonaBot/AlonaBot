@@ -57,7 +57,7 @@ func encodePayload(message proto.Message) wire.Response {
 // 调用方 Session 已失效时返回 UNAVAILABLE，未协商 service_discover 时返回 UNSUPPORTED，
 // 载荷编码或 Schema 不符时返回 INVALID_ARGUMENT，解析 Agent 身份失败时返回 INTERNAL。
 func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 能力从认证会话读取；过滤条件只接受固定 Protobuf 契约。
+	// 1. 调用方须已协商服务发现能力；请求按 ServiceDiscoverRequest 解码。
 	if err := b.requireCapability(c, wire.CapabilityServiceDiscover); err != nil {
 		return wire.Response{Err: err}
 	}
@@ -65,7 +65,8 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
-	// 2. 注册副本覆盖休眠插件；访问检查与真实调用共用角色解析。
+	// 2. 遍历服务声明副本（含可唤醒的休眠插件，不触发唤醒），先按请求的输入、输出 Schema 过滤，
+	// 再用与真实服务调用相同的 [Broker.callable] 去掉调用方无权调用的服务。
 	response := &pb.ServiceDiscoverResponse{}
 	for id, routes := range b.router.ServiceRoutes() {
 		for _, route := range routes {
@@ -84,7 +85,7 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 			}
 		}
 	}
-	// 3. 所有调用方得到同一优先级与稳定身份排序。
+	// 3. 按 priority、plugin_id、route_id 排序，任何调用方看到的顺序都相同。
 	slices.SortFunc(response.Services, func(a, b *pb.ServiceDescriptor) int {
 		return cmp.Or(cmp.Compare(a.GetRoute().GetPriority(), b.GetRoute().GetPriority()), cmp.Compare(a.GetPluginId(), b.GetPluginId()), cmp.Compare(a.GetRoute().GetRouteId(), b.GetRoute().GetRouteId()))
 	})
