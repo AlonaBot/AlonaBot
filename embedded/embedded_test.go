@@ -1,6 +1,6 @@
 //go:build unix
 
-package alonabot_test
+package embedded_test
 
 import (
 	"context"
@@ -22,7 +22,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	const startupTimeout = time.Minute
 	temp := t.TempDir()
 	// 首次 race 编译可能较慢，启动期限从构建完成后开始计算。
-	executable, err := pluginkit.CompileApp(t.Context(), generate.Options{Dir: "./examples/devbot"}, temp, "-race")
+	executable, err := pluginkit.CompileApp(t.Context(), generate.Options{Dir: "../examples/devbot"}, temp, "-race")
 	if err != nil {
 		t.Fatalf("build devbot: %v", err)
 	}

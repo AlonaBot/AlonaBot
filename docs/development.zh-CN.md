@@ -172,7 +172,7 @@ Go 或 CI 改动的 `PR checks` 执行格式、生成一致性、vet 和根 modu
 
 修改相关实现时，对应的集成测试位于：
 
-- 库模式公开入口：根目录 `alonabot_test.go` 的 `TestLibraryLifecycle`；装配、内部服务、候选与 WebUI：`internal/app/`；开发 CLI 与热部署：`tests/e2e/`。
+- 库模式公开入口：`embedded/embedded_test.go` 的 `TestLibraryLifecycle`；装配、内部服务、候选与 WebUI：`internal/app/`；开发 CLI 与热部署：`tests/e2e/`。
 - Adapter 调试目录与调用：`go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`。
 - 插件测试套件：`go test -race -count=2 ./plugintest/... ./examples/plugins/...`；连接运行中 Core 的链路见 `plugintest/debug_test.go`，LLM 替身见 `plugintest/llm_test.go`。
 

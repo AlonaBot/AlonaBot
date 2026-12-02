@@ -1,8 +1,8 @@
-// Package alonabot 在当前进程装配 Core，并通过 loopback Session 运行开发组件。
+// Package embedded 在当前进程装配 Core，并通过 loopback Session 运行开发组件。
 //
 // Start 等全部组件激活后返回，调用方取消 context 后通过 Core.Wait 等待停止。
 // Run 同时处理 SIGINT 与 SIGTERM。已安装组件仍由独立进程运行。
-package alonabot
+package embedded
 
 import (
 	"context"

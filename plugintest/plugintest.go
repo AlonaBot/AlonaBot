@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -173,7 +173,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 		}
 		return parsed.Manifest.ID
 	}
-	rootOptions := []alonabot.Option{alonabot.DataDir(dir), alonabot.Listen(loopbackListen)}
+	rootOptions := []embedded.Option{embedded.DataDir(dir), embedded.Listen(loopbackListen)}
 	packageDirs := make(map[string]string)
 	for _, p := range o.plugins {
 		id := pluginID(p)
@@ -191,7 +191,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
 		}
 		packageDirs[id] = strings.TrimSpace(string(project))
-		rootOptions = append(rootOptions, alonabot.Plugin(p))
+		rootOptions = append(rootOptions, embedded.Plugin(p))
 	}
 	for p, config := range o.configs {
 		path := filepath.Join(dir, "plugins", pluginID(p))
@@ -309,10 +309,10 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	for _, descriptor := range descriptors {
 		test := &testAdapter{h: h, descriptor: descriptor}
 		test.bindResources()
-		rootOptions = append(rootOptions, alonabot.Adapter(test))
+		rootOptions = append(rootOptions, embedded.Adapter(test))
 	}
 
-	core, err := alonabot.Start(ctx, rootOptions...)
+	core, err := embedded.Start(ctx, rootOptions...)
 	if err != nil {
 		cancel()
 		unregister()
