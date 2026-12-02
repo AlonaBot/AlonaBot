@@ -60,12 +60,14 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 2. Router 按条数、字节和全局预算接纳；预算不足返回 queue full，由 Adapter 记一次丢弃。
 3. 按配置文件检查会话访问，计算 user/admin 权限。
 4. PreEvent Hook 可以改写业务载荷或终止分发；正在等待下一句话的多轮对话先取走匹配的消息。
-5. 按当前会话的前缀匹配命令，绑定参数。
+5. 按当前会话的前缀匹配路径命令并绑定参数；未识别路径命令时，先执行正则、关键词、前缀、后缀和完整文本匹配，再交给 Agent 的消息事件路由。Agent 返回 `STOP` 后结束分发，否则继续 Raw 和其余消息事件。
 6. 插件休眠时先唤醒，醒来后复核代次、路由和权限，再为接收方签发媒体令牌并调用 Handler。
 7. Handler 回复时，消息服务做发送策略检查、执行 BeforeSend Hook、预留 AfterSend 容量，再调用一次 Adapter 发送。
 8. AfterSend Hook 作为独立任务观察发送结果，不拖慢回复。
 
 **路由种类**：命令、事件、Hook、服务、定时任务、HTTP 和 Bus 订阅（[`route.proto`](../contracts/proto/alonabot/v1/route.proto)）。命令层返回 `STOP` 时整条分发链终止；事件路由逐个执行，Handler 可以选择继续传播或停止。
+
+**命令消费与传播**：已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可通过 `sdk.NotCommand()` 跳过它们。各阶段内按 `(priority, plugin_id, route_id)` 排序。Agent 的消息过滤与 Rule 沿用普通事件流程，每条消息只交付一次；Agent 未接纳时，Raw 和普通事件继续处理。其他事件类型保持原有分发顺序。
 
 **Hook 的边界**：PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
 

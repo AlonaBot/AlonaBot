@@ -60,12 +60,14 @@ The protocol is defined in [`contracts/proto/alonabot/v1`](../contracts/proto/al
 2. The Router admits the event against count, byte and global budgets; when they are exhausted it returns queue full and the Adapter records a drop.
 3. Session access is checked against the profile, and user/admin roles are computed.
 4. PreEvent hooks may rewrite the business payload or stop dispatch; a multi-turn conversation waiting for the next message takes a matching message first.
-5. Commands are matched with the conversation's effective prefixes and arguments are bound.
+5. Path commands are matched with the conversation's effective prefixes and arguments are bound. If no path command is recognized, regex, keyword, prefix, suffix and full-text matchers run before the Agent's message event routes. An Agent `STOP` ends dispatch; otherwise Raw handlers and the remaining message events follow.
 6. A hibernating plugin is woken; after waking, Core re-checks generation, route and permission, issues media tokens for the receiver and calls the Handler.
 7. When the Handler replies, the message service checks send policy, runs BeforeSend hooks, reserves AfterSend capacity and then calls the Adapter send once.
 8. AfterSend hooks observe the result as a separate task and never delay the reply.
 
 **Route kinds**: command, event, hook, service, schedule, HTTP and Bus subscription ([`route.proto`](../contracts/proto/alonabot/v1/route.proto)). A `STOP` from the command layer ends the whole dispatch chain; event routes run one by one and each Handler chooses to continue or stop propagation.
+
+**Command consumption and propagation**: a recognized path command or a text matcher that passes its Rules sets `CommandConsumed`, which the Agent can check with `sdk.NotCommand()`. Each stage sorts by `(priority, plugin_id, route_id)`. The Agent uses the ordinary event filtering and Rule flow and receives each message once. If it leaves the message unclaimed, Raw handlers and ordinary events continue. Other event types retain their dispatch order.
 
 **Hook boundaries**: PreEvent may rewrite only the event payload, never identity; BeforeSend may rewrite only the message chain, which is then fully re-checked; AfterSend only observes. Outbound hooks cannot send messages, which prevents recursion.
 

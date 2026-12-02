@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Agent message events run before Raw handlers, preventing catch-all listeners from consuming mentions, private chats, or wake-word messages first. Path commands and all five text matchers retain precedence; an Agent stop skips later Raw handlers and message events ([#378](https://github.com/AlonaBot/AlonaBot/pull/378)).
 - Core validates ordinary inbound message chains before advancing the receive cursor and rechecks PreEvent rewrites, keeping malformed entity ranges out of plugins ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - When a partial platform send and reply-decoration storage both fail, callers receive both error reasons and existing receipts, preserving the platform error code and trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - Cancelling a source build or stopping Core reclaims the managed Go command and its compiler descendants before releasing the build lock and temporary directory ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
