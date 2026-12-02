@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- Agent 的消息事件在 Raw 处理器之前执行，避免任意消息监听提前消费提及、私聊或唤醒词消息；路径命令和全部五种文本匹配继续优先，Agent 返回停止传播后跳过后续 Raw 与消息事件。
+- Agent 的消息事件在 Raw 处理器之前执行，避免任意消息监听提前消费提及、私聊或唤醒词消息；路径命令和全部五种文本匹配继续优先，Agent 返回停止传播后跳过后续 Raw 与消息事件 ([#378](https://github.com/AlonaBot/AlonaBot/pull/378))。
 - Core 在推进接收游标前校验普通入站消息链，并复检 PreEvent 返回的消息结构，防止畸形实体范围进入插件 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 平台发送部分失败且回复关联写入同时失败时，调用方收到两个错误原因和已有回执，保留原平台错误码与 trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 取消源码构建或停止 Core 时回收受管 Go 命令及编译后代，确认进程树清空后才释放构建锁和暂存目录 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
