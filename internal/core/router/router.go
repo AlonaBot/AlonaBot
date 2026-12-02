@@ -469,15 +469,16 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			return
 		}
 	}
-	// 5. Agent 先于 Raw 接纳对话，其 STOP 结束整条原消息分发链。
+	// 5. Agent 先于 Raw 接纳对话，其 STOP 结束整条原消息分发链；
+	// 读取 Agent 身份失败时 agentID 为空，Agent 留在步骤 6 的普通事件顺序中，消息不丢失。
 	var agentID string
 	if ev.GetEventType() == "message.created" && r.agent != nil {
 		var err error
-		agentID, err = r.agent(ctx)
-		if err != nil {
-			slog.ErrorContext(ctx, fmt.Sprintf("Failed to resolve the Agent for message event %s: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
-			return
+		if agentID, err = r.agent(ctx); err != nil {
+			slog.ErrorContext(ctx, fmt.Sprintf("Failed to resolve the Agent for message event %s, so it is dispatched in regular event order: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
 		}
+	}
+	if agentID != "" {
 		var agentRoutes []candidate
 		for _, candidate := range r.candidates(ev) {
 			if candidate.pluginID == agentID {
