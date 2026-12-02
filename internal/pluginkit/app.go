@@ -59,8 +59,8 @@ func CompileApp(ctx context.Context, options generate.Options, outDir string, go
 		packages = append(packages, pkg)
 	}
 	entry := packages[len(packages)-1]
-	if entry.Name != "main" || !slices.Contains(entry.Imports, modulePath) {
-		return "", errors.New("directory must contain plugin.yaml or a main package importing github.com/AlonaBot/AlonaBot")
+	if entry.Name != "main" || !slices.Contains(entry.Imports, embeddedPath) {
+		return "", errors.New("directory must contain plugin.yaml or a main package importing " + embeddedPath)
 	}
 	var registrations []string
 	for _, pkg := range packages {

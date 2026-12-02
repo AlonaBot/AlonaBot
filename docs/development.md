@@ -172,7 +172,7 @@ Full component-author usage lives on the documentation site: commands and flags 
 
 When changing the related implementation, the integration tests are:
 
-- Library-mode public entry: `TestLibraryLifecycle` in root `alonabot_test.go`; assembly, internal services, candidates and WebUI: `internal/app/`; development CLI and hot reload: `tests/e2e/`.
+- Library-mode public entry: `TestLibraryLifecycle` in `embedded/embedded_test.go`; assembly, internal services, candidates and WebUI: `internal/app/`; development CLI and hot reload: `tests/e2e/`.
 - Adapter debug catalog and calls: `go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`.
 - Plugin test suite: `go test -race -count=2 ./plugintest/... ./examples/plugins/...`; the running-Core path is in `plugintest/debug_test.go` and the LLM double in `plugintest/llm_test.go`.
 
