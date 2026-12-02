@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -21,8 +22,9 @@ type Outcome struct {
 
 // Diagnostic 记录 Handler 调用前的失败，Phase 区分准入和参数解析。
 type Diagnostic struct {
-	Phase, TraceID, PluginID, RouteID string
-	Err                               *pb.ErrorInfo
+	Phase                      debugapi.Phase
+	TraceID, PluginID, RouteID string
+	Err                        *pb.ErrorInfo
 }
 
 // Dispatch 汇总事件到结束或首次等待时的 Handler 结果与调用前诊断。
@@ -46,7 +48,7 @@ type dispatchState struct {
 
 type dispatchCall struct{ state *dispatchState }
 
-func (r *Router) recordDiagnostic(state *dispatchState, c candidate, trace []byte, phase string, failure *pb.ErrorInfo) {
+func (r *Router) recordDiagnostic(state *dispatchState, c candidate, trace []byte, phase debugapi.Phase, failure *pb.ErrorInfo) {
 	if state == nil {
 		return
 	}

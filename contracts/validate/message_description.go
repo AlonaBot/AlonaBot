@@ -3,6 +3,7 @@ package validate
 import (
 	"encoding/json"
 
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -26,8 +27,8 @@ func messageDeclarations(d *pb.AdapterDescriptor) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message format %q adapter does not match registration", f.Name)
 		}
 		for _, source := range f.Sources {
-			switch source {
-			case "https_url", "media_ref", "incoming", "inline_base64", "platform_file":
+			switch contractmessage.MediaSourceName(source) {
+			case contractmessage.SourceHTTPSURL, contractmessage.SourceMediaRef, contractmessage.SourceIncoming, contractmessage.SourceInlineBase64, contractmessage.SourcePlatformFile:
 			default:
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid message format %q source %q", f.Name, source)
 			}

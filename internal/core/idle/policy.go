@@ -32,7 +32,7 @@ func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []
 	switch {
 	case s.Mode == "always_on":
 		p.Reason = "always_on"
-	case !m.SleepCapable || m.Role != "plugin" && m.Role != "agent":
+	case !m.SleepCapable || m.Role != manifest.RolePlugin && m.Role != manifest.RoleAgent:
 		p.Reason = "manifest_requires_resident"
 	case !independent:
 		p.Reason = "in_process"

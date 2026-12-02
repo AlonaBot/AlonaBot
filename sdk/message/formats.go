@@ -1,6 +1,10 @@
 package message
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
+)
 
 // SupportStatus 表达本次查询或预检的支持状态。
 type SupportStatus string
@@ -14,18 +18,34 @@ const (
 	SupportUnsupported SupportStatus = "unsupported"
 )
 
+// MediaSourceName 指定格式支持的媒体来源。
+type MediaSourceName = contractmessage.MediaSourceName
+
+const (
+	// SourceHTTPSURL 读取 HTTPS 地址。
+	SourceHTTPSURL MediaSourceName = contractmessage.SourceHTTPSURL
+	// SourceMediaRef 读取受管媒体。
+	SourceMediaRef MediaSourceName = contractmessage.SourceMediaRef
+	// SourceIncoming 读取入站媒体。
+	SourceIncoming MediaSourceName = contractmessage.SourceIncoming
+	// SourceInlineBase64 读取内联媒体。
+	SourceInlineBase64 MediaSourceName = contractmessage.SourceInlineBase64
+	// SourcePlatformFile 读取平台文件。
+	SourcePlatformFile MediaSourceName = contractmessage.SourcePlatformFile
+)
+
 // MessageFormat 描述标准片段或指定版本的扩展载荷。
 type MessageFormat struct {
-	Name             string          `json:"name"`    // 标准格式名或 Adapter 声明的完整扩展名。
-	Version          uint32          `json:"version"` // 标准格式为 1；扩展使用声明的载荷版本。
-	Status           SupportStatus   `json:"status"`  // 描述当前目标的声明；最终发送仍会校验实际消息。
-	Description      string          `json:"description"`
-	SchemaJSON       json.RawMessage `json:"schema_json,omitempty"`        // 标准格式描述 part，扩展描述该版本的 payload。
-	ExampleJSON      json.RawMessage `json:"example_json,omitempty"`       // 标准格式给完整 send_message 参数，扩展给 payload。
-	Sources          []string        `json:"sources,omitempty"`            // SDK 来源名；incoming 在消息工具中写作 attachment，缺省表示未知。
-	TextLimit        *TextLimit      `json:"text_limit,omitempty"`         // nil 表示未声明文本限额，计量方式由 Unit 指定。
-	ButtonLabelLimit *TextLimit      `json:"button_label_limit,omitempty"` // nil 表示未声明按钮标签限额，与回调令牌长度无关。
-	AdapterID        string          `json:"adapter_id,omitempty"`         // 扩展所属 Adapter；标准格式可省略。
+	Name             string            `json:"name"`    // 标准格式名或 Adapter 声明的完整扩展名。
+	Version          uint32            `json:"version"` // 标准格式为 1；扩展使用声明的载荷版本。
+	Status           SupportStatus     `json:"status"`  // 描述当前目标的声明；最终发送仍会校验实际消息。
+	Description      string            `json:"description"`
+	SchemaJSON       json.RawMessage   `json:"schema_json,omitempty"`        // 标准格式描述 part，扩展描述该版本的 payload。
+	ExampleJSON      json.RawMessage   `json:"example_json,omitempty"`       // 标准格式给完整 send_message 参数，扩展给 payload。
+	Sources          []MediaSourceName `json:"sources,omitempty"`            // SDK 来源名；incoming 在消息工具中写作 attachment，缺省表示未知。
+	TextLimit        *TextLimit        `json:"text_limit,omitempty"`         // nil 表示未声明文本限额，计量方式由 Unit 指定。
+	ButtonLabelLimit *TextLimit        `json:"button_label_limit,omitempty"` // nil 表示未声明按钮标签限额，与回调令牌长度无关。
+	AdapterID        string            `json:"adapter_id,omitempty"`         // 扩展所属 Adapter；标准格式可省略。
 }
 
 // CombinationRule 描述平台编排规则；ExampleJSON 包含完整 send_message 参数。
@@ -54,7 +74,7 @@ func StandardFormats() []MessageFormat {
 	}
 	array := func(items any) map[string]any { return map[string]any{"type": "array", "items": items, "minItems": 1} }
 	var sources []any
-	for _, name := range []string{"https_url", "media_ref", "attachment", "local_path"} {
+	for _, name := range []string{string(SourceHTTPSURL), string(SourceMediaRef), "attachment", "local_path"} {
 		sources = append(sources, object(map[string]any{name: text}, name))
 	}
 	source := map[string]any{"oneOf": sources}

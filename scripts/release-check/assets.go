@@ -21,7 +21,9 @@ import (
 
 // component 描述待核对的组件包；role 为空时不核对角色。
 type component struct {
-	id, role, source string
+	id     string
+	role   manifest.Role
+	source string
 }
 
 // components 与 scripts/dist 读取同一份 internal/core/trust/preinstall.yaml。
@@ -307,7 +309,7 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 	// dist 使用 pack 的稳定 YAML 输出；这里只核对其固定标量记录，完整语义由正式安装入口检查。
 	identityRecords := []string{"id: " + c.id, "version: " + version, "source: " + c.source}
 	if c.role != "" {
-		identityRecords = append(identityRecords, "role: "+c.role)
+		identityRecords = append(identityRecords, "role: "+string(c.role))
 	}
 	expected := append(slices.Clone(identityRecords), "os: "+goos, "arch: "+goarch, "entrypoint: "+entrypoint, "manifest_version: 1")
 	lines := strings.Split(string(manifest), "\n")

@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"github.com/libtnb/sqlite"
@@ -296,17 +297,17 @@ func (s *Store) LockPlugin(pluginID string) (unlock func()) {
 }
 
 // Role 标记可信安装记录中的进程角色。
-type Role string
+type Role = manifest.Role
 
 const (
 	// RolePlugin 指定插件进程。
-	RolePlugin Role = "plugin"
+	RolePlugin Role = manifest.RolePlugin
 	// RoleAdapter 指定承载平台账号实例的 Adapter 进程。
-	RoleAdapter Role = "adapter"
+	RoleAdapter Role = manifest.RoleAdapter
 	// RoleAgent 指定全局唯一的 Agent 组件。
-	RoleAgent Role = "agent"
+	RoleAgent Role = manifest.RoleAgent
 	// RoleWebUI 指定全局唯一的静态管理界面组件。
-	RoleWebUI Role = "webui"
+	RoleWebUI Role = manifest.RoleWebUI
 )
 
 // Install 保存组件身份、来源绑定、版本约束与卸载保留状态。

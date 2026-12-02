@@ -3,6 +3,7 @@ package message
 import (
 	"time"
 
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
@@ -128,11 +129,23 @@ type MemberPayload struct{ MemberExternalUserID string }
 // ReactionAddedPayload 保存被回应的消息及回应内容。
 type ReactionAddedPayload struct{ PlatformMessageID, Reaction string }
 
+// CommandResult 记录命令调用的执行结果。
+type CommandResult = contractmessage.CommandResult
+
+const (
+	// CommandOK 表示调用成功。
+	CommandOK CommandResult = contractmessage.CommandOK
+	// CommandError 表示调用失败。
+	CommandError CommandResult = contractmessage.CommandError
+	// CommandDenied 表示权限拒绝。
+	CommandDenied CommandResult = contractmessage.CommandDenied
+)
+
 // CommandInvokedPayload 保存命令调用的身份与结果，不含参数和聊天内容。
 type CommandInvokedPayload struct {
 	PluginID, RouteID, CommandName string
-	Result                         string // ok、error 或 denied。
-	DurationMS                     uint64 // Handler 调用耗时，单位为毫秒；权限拒绝时为 0。
+	Result                         CommandResult // ok、error 或 denied。
+	DurationMS                     uint64        // Handler 调用耗时，单位为毫秒；权限拒绝时为 0。
 }
 
 // ScheduledPayload 保存任务及本次运行的计划时间。

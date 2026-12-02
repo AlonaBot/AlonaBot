@@ -21,7 +21,7 @@ func checkProjectFields(declared map[string]yaml.Node) error {
 		if err := node.Decode(&effects); err != nil {
 			return fmt.Errorf("project prepare_effects: %w", err)
 		}
-		if effects != EffectsExternal {
+		if effects != string(EffectsExternal) {
 			return fmt.Errorf("project prepare_effects must be external, got %q", effects)
 		}
 	}

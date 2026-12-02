@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
 const consoleAdapterID = "console"
@@ -212,19 +214,23 @@ func developmentFixture(t *testing.T) (string, string, string) {
 		t.Fatal(err)
 	}
 	plugin, adapter, dataDir := t.TempDir(), t.TempDir(), t.TempDir()
-	for _, project := range []struct{ dir, id, role, source string }{
+	for _, project := range []struct {
+		dir, id string
+		role    contractmanifest.Role
+		source  string
+	}{
 		{plugin, "hello", "plugin", developmentPluginSource},
 		{adapter, "loop", "adapter", developmentAdapterSource},
 	} {
 		developmentWrite(t, filepath.Join(project.dir, "go.mod"), fmt.Sprintf("module example.com/%s\n\ngo 1.27.1\n\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => %s\n", project.id, filepath.ToSlash(repository)))
 		manifest := fmt.Sprintf("id: %s\nname: Development\nversion: 0.1.0\nauthor: AlonaBot\nsource: github.com/AlonaBot/AlonaBot\nrole: %s\n", project.id, project.role)
-		if project.role == "adapter" {
+		if project.role == contractmanifest.RoleAdapter {
 			manifest += "adapter_id: loopback\n"
 			developmentWrite(t, filepath.Join(project.dir, "adapter_config_schema.json"), `{"output":{"type":"string"}}`)
 		}
 		developmentWrite(t, filepath.Join(project.dir, "plugin.yaml"), manifest)
 		developmentWrite(t, filepath.Join(project.dir, "main.go"), project.source)
-		if project.role == "plugin" {
+		if project.role == contractmanifest.RolePlugin {
 			developmentWrite(t, filepath.Join(project.dir, "plugin_config_schema.json"), `{"text":{"type":"string","default":"default"}}`)
 		}
 		command := exec.CommandContext(t.Context(), "go", "mod", "tidy")

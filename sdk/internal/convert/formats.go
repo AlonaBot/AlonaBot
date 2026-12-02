@@ -52,7 +52,11 @@ func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat {
 	var out []*pb.MessageFormat
 	for _, f := range formats {
-		out = append(out, &pb.MessageFormat{Name: f.Name, Version: f.Version, Status: SupportStatusToProto(f.Status), Description: f.Description, SchemaJson: string(f.SchemaJSON), ExampleJson: string(f.ExampleJSON), Sources: slices.Clone(f.Sources), TextLimit: textLimitToProto(f.TextLimit), ButtonLabelLimit: textLimitToProto(f.ButtonLabelLimit), AdapterId: f.AdapterID})
+		sources := make([]string, len(f.Sources))
+		for i, source := range f.Sources {
+			sources[i] = string(source)
+		}
+		out = append(out, &pb.MessageFormat{Name: f.Name, Version: f.Version, Status: SupportStatusToProto(f.Status), Description: f.Description, SchemaJson: string(f.SchemaJSON), ExampleJson: string(f.ExampleJSON), Sources: sources, TextLimit: textLimitToProto(f.TextLimit), ButtonLabelLimit: textLimitToProto(f.ButtonLabelLimit), AdapterId: f.AdapterID})
 	}
 	return out
 }
@@ -60,7 +64,11 @@ func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat 
 func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageFormat {
 	var out []message.MessageFormat
 	for _, f := range formats {
-		out = append(out, message.MessageFormat{Name: f.Name, Version: f.Version, Status: SupportStatusFromProto(f.Status), Description: f.Description, SchemaJSON: json.RawMessage(f.SchemaJson), ExampleJSON: json.RawMessage(f.ExampleJson), Sources: slices.Clone(f.Sources), TextLimit: textLimitFromProto(f.TextLimit), ButtonLabelLimit: textLimitFromProto(f.ButtonLabelLimit), AdapterID: f.AdapterId})
+		sources := make([]message.MediaSourceName, len(f.Sources))
+		for i, source := range f.Sources {
+			sources[i] = message.MediaSourceName(source)
+		}
+		out = append(out, message.MessageFormat{Name: f.Name, Version: f.Version, Status: SupportStatusFromProto(f.Status), Description: f.Description, SchemaJSON: json.RawMessage(f.SchemaJson), ExampleJSON: json.RawMessage(f.ExampleJson), Sources: sources, TextLimit: textLimitFromProto(f.TextLimit), ButtonLabelLimit: textLimitFromProto(f.ButtonLabelLimit), AdapterID: f.AdapterId})
 	}
 	return out
 }

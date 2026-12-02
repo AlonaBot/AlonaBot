@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 )
 
@@ -74,7 +75,7 @@ func (w Window) duration() time.Duration {
 // Target 描述一个已登记组件在采样时刻的状态与进程句柄。
 type Target struct {
 	ID        string
-	Role      string           // plugin / adapter / agent / webui
+	Role      manifest.Role    // plugin / adapter / agent / webui
 	State     string           // 对齐管理 API 的 Package.State（Activated / Suspended / Stopped / Installed / Degraded）
 	Running   bool             // 是否处于活跃运行状态
 	InProcess bool             // 是否运行于 Core 同进程（或纯静态 WebUI）；为真时不计独立开销
@@ -116,17 +117,17 @@ type RoleSummary struct {
 
 // Component 描述单个组件的运行态与资源开销。
 type Component struct {
-	ID            string  `json:"id"`
-	Role          string  `json:"role"`
-	State         string  `json:"state"`
-	Running       bool    `json:"running"`
-	InProcess     bool    `json:"in_process"`
-	PID           int     `json:"pid"`
-	ProcessCount  int     `json:"process_count"`
-	StartedAt     string  `json:"started_at,omitempty"`
-	UptimeSeconds int64   `json:"uptime_seconds"`
-	CPUPercent    float64 `json:"cpu_percent"`
-	RSSBytes      uint64  `json:"rss_bytes"`
+	ID            string        `json:"id"`
+	Role          manifest.Role `json:"role"`
+	State         string        `json:"state"`
+	Running       bool          `json:"running"`
+	InProcess     bool          `json:"in_process"`
+	PID           int           `json:"pid"`
+	ProcessCount  int           `json:"process_count"`
+	StartedAt     string        `json:"started_at,omitempty"`
+	UptimeSeconds int64         `json:"uptime_seconds"`
+	CPUPercent    float64       `json:"cpu_percent"`
+	RSSBytes      uint64        `json:"rss_bytes"`
 }
 
 // HistoryPoint 记录单个采样时刻的总览与各角色内存切片，用于前端趋势图。
@@ -145,16 +146,16 @@ type HistoryPoint struct {
 
 // Report 封装 GET /api/v1/core/telemetry 的响应载荷，包含宿主机基线、进程汇总与历史趋势。
 type Report struct {
-	SampledAt       string                 `json:"sampled_at"`
-	Error           string                 `json:"error,omitempty"` // 当前采样错误；其余字段保留已采集的读数。
-	IntervalSeconds int                    `json:"interval_seconds"`
-	CPUScale        string                 `json:"cpu_scale"`
-	Host            Host                   `json:"host"`
-	Total           Aggregate              `json:"total"`
-	Core            CoreProcess            `json:"core"`
-	ByRole          map[string]RoleSummary `json:"by_role"`
-	Components      []Component            `json:"components"`
-	History         []HistoryPoint         `json:"history"`
+	SampledAt       string                        `json:"sampled_at"`
+	Error           string                        `json:"error,omitempty"` // 当前采样错误；其余字段保留已采集的读数。
+	IntervalSeconds int                           `json:"interval_seconds"`
+	CPUScale        string                        `json:"cpu_scale"`
+	Host            Host                          `json:"host"`
+	Total           Aggregate                     `json:"total"`
+	Core            CoreProcess                   `json:"core"`
+	ByRole          map[manifest.Role]RoleSummary `json:"by_role"`
+	Components      []Component                   `json:"components"`
+	History         []HistoryPoint                `json:"history"`
 }
 
 // Options 配置 [Sampler] 的目标回调、启动时刻与采样周期；未设置的周期与容量使用生产默认值。
@@ -317,11 +318,11 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 	}
 
 	// 4. 逐组件汇总独立进程开销，按角色归集并计算全局总计。
-	byRole := map[string]RoleSummary{
-		"plugin":  {},
-		"adapter": {},
-		"agent":   {},
-		"webui":   {},
+	byRole := map[manifest.Role]RoleSummary{
+		manifest.RolePlugin:  {},
+		manifest.RoleAdapter: {},
+		manifest.RoleAgent:   {},
+		manifest.RoleWebUI:   {},
 	}
 	totalCPU := coreCPU
 	totalRSS := selfUsage.RSSBytes
@@ -389,10 +390,10 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		TotalRSSBytes:   totalRSS,
 		CoreCPUPercent:  roundPercent(coreCPU),
 		CoreRSSBytes:    selfUsage.RSSBytes,
-		PluginRSSBytes:  byRole["plugin"].RSSBytes,
-		AdapterRSSBytes: byRole["adapter"].RSSBytes,
-		AgentRSSBytes:   byRole["agent"].RSSBytes,
-		WebUIRSSBytes:   byRole["webui"].RSSBytes,
+		PluginRSSBytes:  byRole[manifest.RolePlugin].RSSBytes,
+		AdapterRSSBytes: byRole[manifest.RoleAdapter].RSSBytes,
+		AgentRSSBytes:   byRole[manifest.RoleAgent].RSSBytes,
+		WebUIRSSBytes:   byRole[manifest.RoleWebUI].RSSBytes,
 	}
 
 	report := Report{
@@ -451,7 +452,7 @@ func (s *Sampler) Snapshot(ctx context.Context, window Window) (Report, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	report := s.latest
-	report.ByRole = make(map[string]RoleSummary, len(s.latest.ByRole))
+	report.ByRole = make(map[manifest.Role]RoleSummary, len(s.latest.ByRole))
 	for k, v := range s.latest.ByRole {
 		report.ByRole[k] = v
 	}

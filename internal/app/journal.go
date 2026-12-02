@@ -182,7 +182,7 @@ func installedManifest(in state.Install, packageDir string) (*manifest.Result, e
 		return nil, err
 	}
 	m := parsed.Manifest
-	if m.ID != in.PluginID || state.Role(m.Role) != in.Role || m.AdapterID != in.AdapterID || m.Entrypoint != in.Entrypoint {
+	if m.ID != in.PluginID || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Entrypoint != in.Entrypoint {
 		return nil, fmt.Errorf("installed manifest identity differs from record for %s", in.PluginID)
 	}
 	if hasInstalledRoutes(in) && (m.Source != in.Source || m.Version != in.Version) {

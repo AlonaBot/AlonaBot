@@ -63,7 +63,7 @@ func testComponent(ctx context.Context, dir string, values tune.Values, stdout, 
 	if err != nil {
 		return err
 	}
-	if project.Manifest.Role == "webui" {
+	if project.Manifest.Role == manifest.RoleWebUI {
 		if err := pluginkit.Check(ctx, generate.Options{Dir: dir}); err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func testComponent(ctx context.Context, dir string, values tune.Values, stdout, 
 		return err
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
-	role := state.Role(m.Role)
+	role := m.Role
 	if err := store.AddInstall(ctx, state.Install{Role: role, PluginID: m.ID, AdapterID: m.AdapterID, Source: m.Source, Version: m.Version, Entrypoint: build.Executable, BuildDigest: build.Digest}); err != nil {
 		return err
 	}

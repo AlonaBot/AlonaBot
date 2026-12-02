@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -141,7 +142,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	if err != nil {
 		return err
 	}
-	l.runtime.configure(l, ack, "adapter")
+	l.runtime.configure(l, ack, string(manifest.RoleAdapter))
 	if err := prepareAdapter(conn, l, ack, descriptor, configuration); err != nil {
 		return err
 	}
@@ -192,7 +193,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Desc
 	reg := buildRegister(&registration{}, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
-		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: correction.Reason, OriginalJson: string(correction.Old)})
+		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old)})
 	}
 	if err := l.startHTTP(boot); err != nil {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)

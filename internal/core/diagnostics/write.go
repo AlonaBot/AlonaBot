@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 )
 
@@ -161,7 +162,7 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 				owner, _ := adapter["package"].(string)
 				var schema []byte
 				for _, c := range s.components {
-					if c.Role == "adapter" && c.install.AdapterID == adapterID && (owner == "" || owner == c.ID) {
+					if c.Role == contractmanifest.RoleAdapter && c.install.AdapterID == adapterID && (owner == "" || owner == c.ID) {
 						schema, err = s.schema(ctx, c, true)
 						if err != nil {
 							return err
@@ -290,7 +291,7 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 			for i := range s.components {
 				c := &s.components[i]
 				plugin := label == "Plug:"+strings.TrimPrefix(c.ID, "alonabot-plugin-")
-				adapter := c.Role == "adapter" && (label == "Adpt:"+c.install.AdapterID || strings.HasPrefix(label, "Adpt:"+c.install.AdapterID+"/"))
+				adapter := c.Role == contractmanifest.RoleAdapter && (label == "Adpt:"+c.install.AdapterID || strings.HasPrefix(label, "Adpt:"+c.install.AdapterID+"/"))
 				core := label == "Core" && (strings.Contains(body, " plugin_id="+c.ID+" ") || strings.HasSuffix(strings.TrimSpace(body), " plugin_id="+c.ID))
 				belongs := plugin || adapter || core
 				if structured != nil {

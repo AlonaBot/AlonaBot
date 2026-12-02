@@ -22,6 +22,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -198,18 +199,18 @@ func (h *webUIHarness) action(action, id string, status int) {
 	h.expect("POST", "/api/v1/packages/"+action, map[string]any{"id": id, "confirm": true}, true, status, "")
 }
 
-func (h *webUIHarness) install(id, role, icon string, major uint32, replace bool) {
+func (h *webUIHarness) install(id string, role contractmanifest.Role, icon string, major uint32, replace bool) {
 	h.t.Helper()
 	req := h.bundle(id, role, icon, major)
 	req.Replace = replace
 	h.expect("POST", "/api/v1/packages/install", req, true, 200, id)
 }
 
-func (h *webUIHarness) bundle(id, role, icon string, major uint32) manage.InstallRequest {
+func (h *webUIHarness) bundle(id string, role contractmanifest.Role, icon string, major uint32) manage.InstallRequest {
 	h.t.Helper()
 	platformOS, arch := runtime.GOOS, runtime.GOARCH
 	m := fmt.Sprintf("manifest_version: 1\nid: %s\nname: WebUI Fixture\nversion: 1.0.0\nsource: github.com/example/%s\nrole: %s\n", id, id, role)
-	if role == "webui" {
+	if role == contractmanifest.RoleWebUI {
 		platformOS, arch = "any", "any"
 		m += fmt.Sprintf("assets: public\nadmin_api_min_major: %d\nadmin_api_max_major: %d\n", major, major)
 	} else {
@@ -217,7 +218,7 @@ func (h *webUIHarness) bundle(id, role, icon string, major uint32) manage.Instal
 	}
 	m += fmt.Sprintf("os: %s\narch: %s\n", platformOS, arch)
 	files := map[string]string{"plugin.yaml": m, "private.txt": "private-package-file"}
-	if role == "webui" {
+	if role == contractmanifest.RoleWebUI {
 		for name, body := range map[string]string{"index.html": "installed-ui", "app.js": "static-asset", "api/unknown": "shadow-api", "internal/auth": "shadow-internal", "plugins/missing/page": "shadow-plugin", "media/missing": "shadow-media"} {
 			files["public/"+name] = body
 		}

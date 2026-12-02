@@ -44,7 +44,7 @@ func scanProject(ctx context.Context, options generate.Options) (*projectScan, e
 	if err != nil {
 		return nil, fmt.Errorf("plugin.yaml:1:1: %w", err)
 	}
-	process := project.Manifest.Role != "webui"
+	process := project.Manifest.Role != manifest.RoleWebUI
 	if !process {
 		process, err = webUIHasSource(ctx, options)
 		if err != nil {
@@ -167,7 +167,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			return add(filepath.ToSlash(relative), info)
 		})
 	}
-	if project.Role == "webui" {
+	if project.Role == manifest.RoleWebUI {
 		if err := walk(project.Assets); err != nil {
 			return nil, err
 		}
@@ -176,13 +176,13 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		}
 	}
 	if process {
-		if project.Role == "adapter" {
+		if project.Role == manifest.RoleAdapter {
 			if _, err := os.Stat(filepath.Join(dir, "adapter_config_schema.json")); err != nil {
 				return nil, fmt.Errorf("adapter_config_schema.json:1:1: %w", err)
 			}
 		}
 		resources := []string{"plugin_config_schema.json", "adapter_config_schema.json", "i18n"}
-		if project.Role != "webui" {
+		if project.Role != manifest.RoleWebUI {
 			resources = append(resources, "assets")
 		}
 		for _, name := range resources {

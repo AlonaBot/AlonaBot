@@ -52,7 +52,7 @@ func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved
 	if err != nil {
 		return err
 	}
-	if in.Role == "webui" && in.Entrypoint == "" {
+	if in.Role == manifest.RoleWebUI && in.Entrypoint == "" {
 		return precondition("webui has no process to reload")
 	}
 	if !manualMigrationApproved && s.opt.State(id) != "Activated" {
@@ -155,7 +155,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	if err := checkWebUIVersion(m); err != nil {
 		return result, err
 	}
-	if m.ID != id || m.Role != string(in.Role) || m.AdapterID != in.AdapterID {
+	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID {
 		return result, invalid("candidate identity differs from installed component")
 	}
 	if m.Source != in.Source {

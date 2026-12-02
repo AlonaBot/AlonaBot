@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
@@ -476,7 +477,7 @@ func (h *Harness) result(notification dispatchResult) Result {
 		result.Outcomes = append(result.Outcomes, outcome)
 	}
 	for _, diagnostic := range d.Diagnostics {
-		result.Diagnostics = append(result.Diagnostics, Diagnostic{Phase: diagnostic.Phase, TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, Err: errcode.Code(diagnostic.ErrorCode).New(diagnostic.SafeMessage)})
+		result.Diagnostics = append(result.Diagnostics, Diagnostic{Phase: debugapi.Phase(diagnostic.Phase), TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, Err: errcode.Code(diagnostic.ErrorCode).New(diagnostic.SafeMessage)})
 	}
 	return result
 }
