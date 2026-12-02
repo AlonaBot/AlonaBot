@@ -75,8 +75,6 @@ func TestMain(m *testing.M) {
 		err = sdk.RunAdapter(a)
 	} else if mode == messageFilterMode {
 		err = sdk.Run(messageFilterPlugin())
-	} else if mode == messageOrderAgent || mode == messageOrderListener {
-		err = sdk.Run(messageOrderPlugin(mode))
 	} else {
 		err = sdk.Run(pipelinePlugin(mode))
 	}
@@ -474,8 +472,6 @@ func (h *pipelineHarness) install(id, mode string) {
 	if mode == "adapter" || strings.HasPrefix(mode, "t11-adapter") {
 		role = state.RoleAdapter
 		adapterID = "loop"
-	} else if mode == messageOrderAgent {
-		role = state.RoleAgent
 	}
 	if err := h.store.AddInstall(h.t.Context(), state.Install{PluginID: id, Role: role, AdapterID: adapterID, BuildDigest: bytes.Repeat([]byte{1}, 32)}); err != nil {
 		h.t.Fatal(err)
@@ -510,8 +506,6 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponen
 	}
 	if mode == messageFilterMode {
 		spec.ConfigSchema = []byte(messageFilterSchema)
-	} else if mode == messageOrderAgent || mode == messageOrderListener {
-		spec.ConfigSchema = []byte(messageOrderSchema)
 	}
 	c.process, err = supervisor.Launch(h.t.Context(), h.store, spec)
 	if err != nil {
