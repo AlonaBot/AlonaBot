@@ -28,7 +28,7 @@ func TestLLMHarness(t *testing.T) {
 		if len(result.Outcomes) != 1 || calls.Load() != 1 {
 			t.Fatalf("ask = %+v, calls = %d", result, calls.Load())
 		}
-		want := llm.Request{Messages: []llm.Message{{Role: "user", Text: "  original prompt\n"}}}
+		want := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "  original prompt\n"}}}
 		if got := <-requests; !reflect.DeepEqual(got, want) {
 			t.Fatalf("ask request = %+v, want %+v", got, want)
 		}

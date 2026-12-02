@@ -113,10 +113,10 @@ func validateComponents(components []Component, installs []state.Install) error 
 			}
 			m = parsed.Manifest
 			warnings = parsed.Warnings
-			if m.Role == string(state.RoleWebUI) && m.Entrypoint == "" {
+			if m.Role == state.RoleWebUI && m.Entrypoint == "" {
 				return fmt.Errorf("component %s has no executable role", m.ID)
 			}
-			entry.role, entry.manifest = state.Role(m.Role), m
+			entry.role, entry.manifest = m.Role, m
 			if err := entry.loadExecutableResources(); err != nil {
 				return err
 			}
@@ -153,13 +153,13 @@ func validateComponents(components []Component, installs []state.Install) error 
 			m = parsed.Manifest
 			warnings = parsed.Warnings
 		}
-		if entry.role == state.RolePlugin && m.Role == string(state.RoleAgent) {
+		if entry.role == state.RolePlugin && m.Role == state.RoleAgent {
 			entry.role = state.RoleAgent
 		}
 		for _, warning := range warnings {
 			slog.Warn(fmt.Sprintf("Component %s has a project manifest warning: %s", m.ID, warning), "plugin_id", m.ID, "warning", warning)
 		}
-		if state.Role(m.Role) != entry.role {
+		if m.Role != entry.role {
 			return fmt.Errorf("component %s has role %s, expected %s", m.ID, m.Role, entry.role)
 		}
 		if ids[m.ID] {
@@ -304,7 +304,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 				result.Outcomes = append(result.Outcomes, inproc.Outcome{TraceID: outcome.TraceID, PluginID: outcome.PluginID, RouteID: outcome.RouteID, ErrorCode: int32(outcome.Err.GetCode()), SafeMessage: outcome.Err.GetSafeMessage(), Waiting: outcome.Waiting})
 			}
 			for _, diagnostic := range d.Diagnostics {
-				result.Diagnostics = append(result.Diagnostics, inproc.Diagnostic{Phase: diagnostic.Phase, TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, ErrorCode: int32(diagnostic.Err.GetCode()), SafeMessage: diagnostic.Err.GetSafeMessage()})
+				result.Diagnostics = append(result.Diagnostics, inproc.Diagnostic{Phase: string(diagnostic.Phase), TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, ErrorCode: int32(diagnostic.Err.GetCode()), SafeMessage: diagnostic.Err.GetSafeMessage()})
 			}
 			harness.Dispatched(result)
 		}

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
@@ -46,14 +47,14 @@ type Running struct {
 }
 
 type component struct {
-	ID        string `json:"id"`
-	Role      string `json:"role"`
-	Version   string `json:"version"`
-	Source    string `json:"source"`
-	Signed    bool   `json:"signed"`
-	Enabled   bool   `json:"enabled"`
-	State     string `json:"state"`
-	LastError string `json:"last_error"`
+	ID        string                `json:"id"`
+	Role      contractmanifest.Role `json:"role"`
+	Version   string                `json:"version"`
+	Source    string                `json:"source"`
+	Signed    bool                  `json:"signed"`
+	Enabled   bool                  `json:"enabled"`
+	State     string                `json:"state"`
+	LastError string                `json:"last_error"`
 
 	install state.Install
 	active  string
@@ -96,7 +97,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 		}
 		if current := s.State(c.ID); current != "" {
 			c.State = current
-		} else if c.Enabled && c.Role == "webui" {
+		} else if c.Enabled && c.Role == contractmanifest.RoleWebUI {
 			c.State = "Activated"
 		} else if c.active == "" {
 			c.State = "Installed"
@@ -120,7 +121,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 }
 
 func describe(install state.Install) component {
-	return component{ID: install.PluginID, Role: string(install.Role), Version: install.Version,
+	return component{ID: install.PluginID, Role: install.Role, Version: install.Version,
 		Source: install.Source, Signed: install.PublisherKeyID != "", State: "Stopped", install: install}
 }
 

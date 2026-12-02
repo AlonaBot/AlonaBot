@@ -13,12 +13,13 @@ import (
 func ConfigCorrections(records []*pb.ConfigCorrection, secretPaths [][]string) ([]configschema.Correction, error) {
 	corrections := make([]configschema.Correction, 0, len(records))
 	for _, record := range records {
+		reason := configschema.CorrectionReason(record.GetReason())
 		if !strings.HasPrefix(record.GetPath(), "$") ||
-			(record.GetReason() != "converted" && record.GetReason() != "reset" && record.GetReason() != "removed") ||
+			(reason != configschema.CorrectionConverted && reason != configschema.CorrectionReset && reason != configschema.CorrectionRemoved) ||
 			(record.GetOriginalJson() != "" && !json.Valid([]byte(record.GetOriginalJson()))) {
 			return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "invalid config correction"}
 		}
-		correction := configschema.Correction{Path: record.Path, Reason: record.Reason, Old: json.RawMessage(record.OriginalJson)}
+		correction := configschema.Correction{Path: record.Path, Reason: reason, Old: json.RawMessage(record.OriginalJson)}
 		// Schema 字段与模板键不含点号；数组下标独占一段，与 * 对应。
 		parts := strings.FieldsFunc(strings.TrimPrefix(correction.Path, "$"), func(c rune) bool { return c == '.' || c == '[' || c == ']' })
 		for _, secret := range secretPaths {

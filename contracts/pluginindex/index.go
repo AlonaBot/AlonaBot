@@ -11,6 +11,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
 const indexVersion = 1
@@ -25,9 +27,9 @@ type Index struct {
 
 // Plugin 指向组件的 GitHub 仓库，展示元数据由消费方从 Release 读取。
 type Plugin struct {
-	Repo string   `json:"repo"` // owner/name，与安装来源使用同一格式。
-	Role string   `json:"role"`
-	Tags []string `json:"tags,omitempty"`
+	Repo string        `json:"repo"` // owner/name，与安装来源使用同一格式。
+	Role manifest.Role `json:"role"`
+	Tags []string      `json:"tags,omitempty"`
 }
 
 // Parse 严格解析索引，拒绝未知字段与尾随内容；错误包含 index.json 与 JSON 路径。
@@ -52,7 +54,7 @@ func Parse(raw []byte) (*Index, error) {
 		path := fmt.Sprintf("$.plugins[%d]", i)
 		var entry struct {
 			Repo string          `json:"repo"`
-			Role string          `json:"role"`
+			Role manifest.Role   `json:"role"`
 			Tags json.RawMessage `json:"tags"`
 		}
 		if err := decode(raw, path, &entry); err != nil {
@@ -67,7 +69,7 @@ func Parse(raw []byte) (*Index, error) {
 			}
 		}
 		switch entry.Role {
-		case "plugin", "adapter", "agent", "webui":
+		case manifest.RolePlugin, manifest.RoleAdapter, manifest.RoleAgent, manifest.RoleWebUI:
 		default:
 			return nil, fmt.Errorf("index.json:%s.role: unknown role %q", path, entry.Role)
 		}

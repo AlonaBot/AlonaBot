@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -245,7 +246,7 @@ func run(root *Plugin, l launch) (err error) {
 	if err != nil {
 		return err
 	}
-	l.runtime.configure(l, ack, "plugin")
+	l.runtime.configure(l, ack, string(manifest.RolePlugin))
 	if _, err := prepare(conn, l, ack, root, reg); err != nil {
 		return err
 	}

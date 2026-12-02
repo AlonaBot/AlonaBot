@@ -106,7 +106,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 			result.Revision = current.revision
 		}
 		for _, c := range prepared.Corrections {
-			result.Corrections = append(result.Corrections, &pb.ConfigCorrection{Path: c.Path, Reason: c.Reason, OriginalJson: string(c.Old)})
+			result.Corrections = append(result.Corrections, &pb.ConfigCorrection{Path: c.Path, Reason: string(c.Reason), OriginalJson: string(c.Old)})
 		}
 		update = &configUpdate{request: request, prepared: prepared, result: result}
 		p.configUpdates[request.OperationId] = update

@@ -235,7 +235,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		}
 		// 内置 Adapter 没有作者工程；随运行期实例登记同一条 Session 所需的资源。
 		raw, err := json.Marshal(map[string]string{"id": group.Package, "name": group.Package,
-			"version": "0.1.0", "source": "builtin/" + id, "role": "adapter", "adapter_id": id})
+			"version": "0.1.0", "source": "builtin/" + id, "role": string(manifest.RoleAdapter), "adapter_id": id})
 		if err != nil {
 			return fail(err)
 		}

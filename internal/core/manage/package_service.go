@@ -83,7 +83,7 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 		installed, err := s.Install(ctx, InstallRequest{Source: request.GetSource(), Confirm: true, Replace: true, invocation: true})
 		result := &pb.PackageInstallResponse{Affected: installed.Affected}
 		if installed.ID != "" {
-			result.Package = &pb.PackageInfo{Id: installed.ID, Name: installed.Name, Version: installed.Version, Role: installed.Role, Enabled: installed.Enabled, Source: installed.Source}
+			result.Package = &pb.PackageInfo{Id: installed.ID, Name: installed.Name, Version: installed.Version, Role: string(installed.Role), Enabled: installed.Enabled, Source: installed.Source}
 		}
 		var confirmation *ErrNeedsConfirm
 		if errors.As(err, &confirmation) {

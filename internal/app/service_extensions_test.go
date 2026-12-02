@@ -63,7 +63,7 @@ func TestServiceExtensions(t *testing.T) {
 			if c.Reentrant() {
 				return llm.Response{}, fmt.Errorf("initial invocation reported reentry")
 			}
-			return relay.Call(c, llm.Request{Messages: []llm.Message{{Role: "user", Text: "leaf"}}})
+			return relay.Call(c, llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "leaf"}}})
 		})
 	service.Serve(agent, service.JSON[llm.Request, llm.Response]("/relay")).
 		Access(service.AccessPublic).Reentrant().
@@ -143,7 +143,7 @@ func TestServiceExtensions(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	request := llm.Request{Messages: []llm.Message{{Role: "user", Text: "start"}}}
+	request := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "start"}}}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		t.Fatal(err)

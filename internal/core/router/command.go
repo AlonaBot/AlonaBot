@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -171,7 +172,7 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 	if failure == nil {
 		return nil
 	}
-	if commandPolicyResult(failure.GetCode()) == commandDenied {
+	if commandPolicyResult(failure.GetCode()) == contractmessage.CommandDenied {
 		r.metrics.Add(c.pluginID, "event", "denied")
 		slog.Debug(fmt.Sprintf("Denied command %s of component %s with code %s", c.route.GetRouteId(), c.pluginID, failure.GetCode()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "code", failure.GetCode())
 	} else {
@@ -306,14 +307,14 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		}
 		return false
 	}
-	result := commandOK
+	result := contractmessage.CommandOK
 	defer func() {
 		slog.Info(fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
 	}()
 	if callError != nil || response.Err != nil {
-		result = commandError
+		result = contractmessage.CommandError
 		if wire.CodeOf(callError) == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED || response.Err.GetCode() == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
-			result = commandDenied
+			result = contractmessage.CommandDenied
 		}
 	}
 	if callError != nil {
@@ -328,15 +329,15 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	}
 	outcome, err := decodeOutcome(response.Payload)
 	if err != nil {
-		if result == commandOK {
-			result = commandError
+		if result == contractmessage.CommandOK {
+			result = contractmessage.CommandError
 		}
 		r.commandInvoked(c, ev, result, duration)
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
 		return false
 	}
 	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
-	if outcome.GetMatched() || result != commandOK {
+	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration)
 	}
 	event.commandConsumed = event.commandConsumed || outcome.GetMatched()

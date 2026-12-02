@@ -3,6 +3,7 @@ package hook
 
 import (
 	"encoding/json"
+
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
@@ -55,9 +56,21 @@ type Injection struct {
 	Text     string `json:"text"`
 }
 
+// Role 指定钩子消息的角色。
+type Role string
+
+const (
+	// RoleUser 携带用户输入。
+	RoleUser Role = Role(llm.RoleUser)
+	// RoleAssistant 携带模型回复或工具调用。
+	RoleAssistant Role = Role(llm.RoleAssistant)
+	// RoleTool 携带工具结果。
+	RoleTool Role = "tool"
+)
+
 // Message 表达普通消息、assistant 工具调用或对应的工具结果；Replay 由 Provider 原样保存且只读。
 type Message struct {
-	Role       string            `json:"role"`
+	Role       Role              `json:"role"`
 	Text       string            `json:"text"`
 	ToolCalls  []agent.ToolCall  `json:"tool_calls,omitempty"`
 	ToolResult *agent.ToolResult `json:"tool_result,omitempty"`

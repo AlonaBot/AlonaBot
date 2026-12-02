@@ -29,11 +29,21 @@ const (
 	Destructive
 )
 
+// Policy 指定工具的生效调用策略。
+type Policy string
+
+const (
+	// PolicyAllow 允许直接调用。
+	PolicyAllow Policy = "allow"
+	// PolicyConfirm 要求用户确认。
+	PolicyConfirm Policy = "confirm"
+)
+
 // Info 保存 Core 返回的可调用工具描述。
 type Info struct {
 	Name, Description string
 	InputSchema       json.RawMessage // Service 输入 Schema 的原文
-	Policy            string          // "allow" 或 "confirm"
+	Policy            Policy
 	Effect            Effect
 }
 
@@ -46,12 +56,12 @@ func List(ctx context.Context) ([]Info, error) {
 	}
 	tools := make([]Info, 0, len(result.GetTools()))
 	for _, entry := range result.GetTools() {
-		var policy string
+		var policy Policy
 		switch entry.GetPolicy() {
 		case pb.ToolPolicy_TOOL_POLICY_ALLOW:
-			policy = "allow"
+			policy = PolicyAllow
 		case pb.ToolPolicy_TOOL_POLICY_CONFIRM:
-			policy = "confirm"
+			policy = PolicyConfirm
 		default:
 			return nil, &sdk.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected tool policy %d for %q", entry.GetPolicy(), entry.GetName())}
 		}

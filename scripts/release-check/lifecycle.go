@@ -27,9 +27,10 @@ type runtimeResult struct {
 
 // packageState 对应公开 packages API；保留本联验涉及的身份与代次字段。
 type packageState struct {
-	ID, Role, AdapterID, Version, Source, PublisherKeyID, Pin string
-	Enabled, Uninstalled, Signed                              bool
-	Active, State                                             string
+	ID, AdapterID, Version, Source, PublisherKeyID, Pin string
+	Role                                                manifest.Role
+	Enabled, Uninstalled, Signed                        bool
+	Active, State                                       string
 }
 
 type runtimeCandidate struct {
@@ -330,7 +331,7 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 	if release.ArchiveName(m) != asset.Name {
 		return nil, errors.New("runtime asset name differs from package manifest")
 	}
-	if _, err := checkPackage(unpacked, files, component{m.ID, "plugin", m.Source}, m.Version, runtime.GOOS, runtime.GOARCH); err != nil {
+	if _, err := checkPackage(unpacked, files, component{m.ID, manifest.RolePlugin, m.Source}, m.Version, runtime.GOOS, runtime.GOARCH); err != nil {
 		return nil, err
 	}
 	return &runtimeCandidate{m, destination, archive}, nil
@@ -379,7 +380,7 @@ func (h *runtimeHost) snapshot(name, id string, r *report) (packageState, error)
 }
 
 func checkActive(item packageState, publication *manifest.Manifest) error {
-	if item.ID != publication.ID || item.Role != "plugin" || item.Version != publication.Version || item.Source != publication.Source || !item.Enabled || item.Uninstalled || item.State != "Activated" || item.Active == "" {
+	if item.ID != publication.ID || item.Role != manifest.RolePlugin || item.Version != publication.Version || item.Source != publication.Source || !item.Enabled || item.Uninstalled || item.State != "Activated" || item.Active == "" {
 		return fmt.Errorf("unexpected active package: %+v", item)
 	}
 	return nil

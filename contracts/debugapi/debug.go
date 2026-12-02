@@ -3,11 +3,21 @@ package debugapi
 
 import "encoding/json"
 
+// ActionScope 指定平台动作的目标范围。
+type ActionScope string
+
+const (
+	// ScopeChat 定位聊天。
+	ScopeChat ActionScope = "CHAT"
+	// ScopeAccount 定位账号。
+	ScopeAccount ActionScope = "ACCOUNT"
+)
+
 // Operation 描述当前实例可调用的一项操作。
 type Operation struct {
 	Name         string          `json:"name"`
 	Version      uint32          `json:"version"`
-	Scope        string          `json:"scope"`
+	Scope        ActionScope     `json:"scope"`
 	ParamsSchema json.RawMessage `json:"params_schema"`
 	ResultSchema json.RawMessage `json:"result_schema"`
 }
@@ -62,16 +72,19 @@ type Outcome struct {
 	Error    *Error `json:"error,omitempty"`
 }
 
+// Phase 标识 Handler 调用前的诊断阶段。
+type Phase string
+
 const (
 	// PhaseAdmission 标识 Handler 调用前的权限、生命周期和路由准入检查。
-	PhaseAdmission = "admission"
+	PhaseAdmission Phase = "admission"
 	// PhaseArguments 标识 Handler 调用前的命令参数解析。
-	PhaseArguments = "arguments"
+	PhaseArguments Phase = "arguments"
 )
 
 // Diagnostic 保留 Handler 调用前的失败及其阶段、路由和 trace。
 type Diagnostic struct {
-	Phase    string `json:"phase"`
+	Phase    Phase  `json:"phase"`
 	TraceID  string `json:"trace_id"`
 	PluginID string `json:"plugin_id"`
 	RouteID  string `json:"route_id"`

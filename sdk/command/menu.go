@@ -3,10 +3,25 @@ package command
 import (
 	"context"
 
+	contractcommand "github.com/AlonaBot/AlonaBot/contracts/command"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+)
+
+// MenuScopeType 指定命令菜单的位置类别。
+type MenuScopeType = convert.CommandMenuScopeType
+
+const (
+	// MenuDefault 定位实例默认菜单。
+	MenuDefault = convert.MenuDefault
+	// MenuChat 定位聊天菜单。
+	MenuChat = convert.MenuChat
+	// MenuAdministrators 定位管理员菜单。
+	MenuAdministrators = convert.MenuAdministrators
+	// MenuMember 定位成员菜单。
+	MenuMember = convert.MenuMember
 )
 
 // Scope 定位 chat、chat_administrators 或 chat_member；话题共用聊天菜单。
@@ -18,11 +33,21 @@ type Item = convert.CommandMenuEntry
 // Menu 保存整份菜单；LanguageCode 为空表示平台缺省语言。
 type Menu = convert.CommandMenu
 
+// Mode 指定命令菜单的管理模式。
+type Mode = contractcommand.Mode
+
+const (
+	// ModeAuto 由 Core 自动同步菜单。
+	ModeAuto Mode = contractcommand.ModeAuto
+	// ModeManual 由插件手动管理菜单。
+	ModeManual Mode = contractcommand.ModeManual
+)
+
 // Position 返回最后成功写入的位置、模式与整份菜单的插件所有者。
 type Position struct {
 	Scope         Scope
 	LanguageCode  string
-	Mode          string
+	Mode          Mode
 	OwnerPluginID string
 }
 
@@ -62,7 +87,7 @@ func Status(ctx context.Context, instanceID string) (State, error) {
 	out := State{AutoSyncCommands: response.GetConfig().GetAutoSyncCommands(), ClearCommandsOnDisable: response.GetConfig().GetClearCommandsOnDisable(), Ready: response.Ready, LastError: response.LastError}
 	for _, position := range response.Positions {
 		menu := convert.MenuFromProto(&pb.CommandMenu{Scope: position.Scope, LanguageCode: position.LanguageCode})
-		out.Positions = append(out.Positions, Position{Scope: menu.Scope, LanguageCode: menu.LanguageCode, Mode: position.Mode, OwnerPluginID: position.OwnerPluginId})
+		out.Positions = append(out.Positions, Position{Scope: menu.Scope, LanguageCode: menu.LanguageCode, Mode: Mode(position.Mode), OwnerPluginID: position.OwnerPluginId})
 	}
 	return out, nil
 }

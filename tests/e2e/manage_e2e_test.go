@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -1351,10 +1352,10 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 	return response.StatusCode, raw
 }
 
-func testPackage(t *testing.T, id, role, adapter, source, extra string, resources map[string][]byte) string {
+func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, source, extra string, resources map[string][]byte) string {
 	t.Helper()
 	binary := filepath.Join(binDir, "lifecycle")
-	if role == "adapter" {
+	if role == contractmanifest.RoleAdapter {
 		binary = filepath.Join(binDir, "adapter-fixture")
 	}
 	archive, err := writeTestPackage(t.TempDir(), id, role, adapter, source, "1.0.0", binary, extra, resources)
@@ -1569,18 +1570,18 @@ func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};
 `
 
 // writeTestPackage 把真实二进制与内层 manifest 打成独立安装归档。
-func writeTestPackage(dir, id, role, adapterID, source, version, executable, extra string, resources map[string][]byte) (string, error) {
+func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, source, version, executable, extra string, resources map[string][]byte) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	platformOS, arch := runtime.GOOS, runtime.GOARCH
 	manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Integration Fixture\nversion: %s\nsource: %s\nrole: %s\n", id, version, source, role)
-	if role == "webui" {
+	if role == contractmanifest.RoleWebUI {
 		platformOS, arch = "any", "any"
 		manifest += "assets: public\nadmin_api_min_major: 1\nadmin_api_max_major: 1\n"
 	} else {
 		manifest += "protocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\n"
-		if role != "adapter" {
+		if role != contractmanifest.RoleAdapter {
 			manifest += "migration_mode: none\nprepare_effects: none\n"
 		}
 	}
@@ -1592,7 +1593,7 @@ func writeTestPackage(dir, id, role, adapterID, source, version, executable, ext
 	gz := gzip.NewWriter(&archive)
 	tw := tar.NewWriter(gz)
 	files := map[string][]byte{"plugin.yaml": []byte(manifest)}
-	if role != "webui" {
+	if role != contractmanifest.RoleWebUI {
 		raw, err := os.ReadFile(executable)
 		if err != nil {
 			return "", err

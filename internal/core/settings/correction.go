@@ -160,7 +160,7 @@ func expandField(value *node, field configField, path string, records *[]configs
 		if exists {
 			value.value = resolved
 		} else {
-			record := configschema.Correction{Path: path, Reason: "reset"}
+			record := configschema.Correction{Path: path, Reason: configschema.CorrectionReset}
 			if !field.Secret && !fieldContainsSecret(field) {
 				record.Old = value.encode()
 			}
@@ -206,7 +206,7 @@ func expandDictionary(value *node, path string, records *[]configschema.Correcti
 		if exists {
 			value.value = resolved
 		} else {
-			*records = append(*records, configschema.Correction{Path: path, Reason: "reset", Old: value.encode()})
+			*records = append(*records, configschema.Correction{Path: path, Reason: configschema.CorrectionReset, Old: value.encode()})
 			value.value = nil
 		}
 	}

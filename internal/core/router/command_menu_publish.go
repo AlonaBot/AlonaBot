@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/command"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -22,16 +23,16 @@ const (
 func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 	invalid := func(message string) error { return menuError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, message) }
 	scope := menu.GetScope()
-	switch scope.GetType() {
-	case menuScopeDefault:
+	switch command.MenuScopeType(scope.GetType()) {
+	case command.MenuDefault:
 		if !allowDefault || scope.GetChatId() != "" || scope.GetUserId() != "" {
 			return invalid("default menu scope is reserved for Core")
 		}
-	case menuScopeChat, "chat_administrators":
+	case command.MenuChat, command.MenuAdministrators:
 		if scope.GetChatId() == "" || scope.GetUserId() != "" {
 			return invalid("chat menu scope requires chat_id and no user_id")
 		}
-	case "chat_member":
+	case command.MenuMember:
 		if scope.GetChatId() == "" || scope.GetUserId() == "" {
 			return invalid("chat_member menu scope requires chat_id and user_id")
 		}
@@ -164,7 +165,7 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		position := menuPosition(worker, menu, menuModeAuto, "")
+		position := menuPosition(worker, menu, command.ModeAuto, "")
 		key := state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)
 		if chatID := menu.GetScope().GetChatId(); chatID != "" {
 			chat, exists, err := r.menuStore.MenuChat(ctx, worker.instance.AdapterID(), worker.instance.AccountID(), chatID)

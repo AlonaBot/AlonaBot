@@ -6,6 +6,7 @@ package packages
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -14,8 +15,9 @@ import (
 
 // Info 保存包的安装身份与公开状态。
 type Info struct {
-	ID, Name, Version, Role, Source string
-	Enabled                         bool
+	ID, Name, Version, Source string
+	Role                      manifest.Role
+	Enabled                   bool
 }
 
 // List 按 ID 字典序返回已安装包，要求父事件的 Actor 为管理员。
@@ -45,5 +47,5 @@ func Install(ctx context.Context, source string) (Info, []string, error) {
 }
 
 func fromProto(info *pb.PackageInfo) Info {
-	return Info{ID: info.GetId(), Name: info.GetName(), Version: info.GetVersion(), Role: info.GetRole(), Enabled: info.GetEnabled(), Source: info.GetSource()}
+	return Info{ID: info.GetId(), Name: info.GetName(), Version: info.GetVersion(), Role: manifest.Role(info.GetRole()), Enabled: info.GetEnabled(), Source: info.GetSource()}
 }

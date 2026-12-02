@@ -38,8 +38,9 @@ const (
 
 // Diagnostic 保留 Handler 调用前的失败；Phase 为 PhaseAdmission 或 PhaseArguments。
 type Diagnostic struct {
-	Phase, TraceID, PluginID, RouteID string
-	Err                               *errcode.Error
+	Phase                      debugapi.Phase
+	TraceID, PluginID, RouteID string
+	Err                        *errcode.Error
 }
 
 // EventResult 保存标准事件的 trace、回复、Handler 结果与调用前诊断。

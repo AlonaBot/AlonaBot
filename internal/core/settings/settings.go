@@ -275,7 +275,7 @@ func (d *Document) settings() (Settings, error) {
 	}
 	if err := validateNames(s, locations); err != nil {
 		// 实例目录违反命名约束时，整个 adapters 字段恢复 dict 零值；原文仍保留。
-		s.Corrections = append(s.Corrections, configschema.Correction{Path: "$.adapters", Reason: "reset"})
+		s.Corrections = append(s.Corrections, configschema.Correction{Path: "$.adapters", Reason: configschema.CorrectionReset})
 		s.Adapters = make(map[string]AdapterSettings)
 	}
 	return s, nil
@@ -317,7 +317,7 @@ func resetCoreValue(root, defaults *node, path string, s *Settings) {
 }
 
 func resetCoreNode(old, defaults *node, path string, s *Settings) {
-	record := configschema.Correction{Path: "$." + path, Reason: "reset"}
+	record := configschema.Correction{Path: "$." + path, Reason: configschema.CorrectionReset}
 	if path != "proxy" {
 		record.Old = old.encode()
 	}
@@ -461,7 +461,7 @@ func readAdapters(n *node, s *Settings) error {
 		path := fmt.Sprintf("$.adapters[%q]", id)
 		raw := value.encode()
 		if value.delimiter != '{' {
-			s.Corrections = append(s.Corrections, configschema.Correction{Path: path, Reason: "reset"})
+			s.Corrections = append(s.Corrections, configschema.Correction{Path: path, Reason: configschema.CorrectionReset})
 			raw = []byte("{}")
 		}
 		var fields map[string]configField
@@ -496,14 +496,14 @@ func readAdapters(n *node, s *Settings) error {
 		if group.Package != "" {
 			if _, err := validate.PluginID(group.Package); err != nil {
 				old, _ := json.Marshal(group.Package)
-				s.Corrections = append(s.Corrections, configschema.Correction{Path: path + ".package", Reason: "reset", Old: old})
+				s.Corrections = append(s.Corrections, configschema.Correction{Path: path + ".package", Reason: configschema.CorrectionReset, Old: old})
 				group.Package = ""
 			}
 		}
 		if group.DefaultInstance != "" {
 			if _, found := group.Instances[group.DefaultInstance]; !found {
 				old, _ := json.Marshal(group.DefaultInstance)
-				s.Corrections = append(s.Corrections, configschema.Correction{Path: path + ".default_instance", Reason: "reset", Old: old})
+				s.Corrections = append(s.Corrections, configschema.Correction{Path: path + ".default_instance", Reason: configschema.CorrectionReset, Old: old})
 				group.DefaultInstance = ""
 			}
 		}

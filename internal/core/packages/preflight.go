@@ -146,13 +146,13 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 	case in.Source != "" && m.Source != in.Source:
 		return nil, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "manifest source does not match the bound source")
 	case m.OS != in.OS || m.Arch != in.Arch:
-		if m.Role != "webui" || m.Entrypoint != "" || m.OS != "any" || m.Arch != "any" {
+		if m.Role != manifest.RoleWebUI || m.Entrypoint != "" || m.OS != "any" || m.Arch != "any" {
 			return nil, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "manifest platform does not match this host")
 		}
 	}
 	// 解压已拒绝所有链接；这里核对声明的文件存在且类型正确。
 	files := []string{m.Entrypoint}
-	if m.Role == "webui" {
+	if m.Role == manifest.RoleWebUI {
 		files = []string{m.Assets + "/index.html"}
 		if m.Entrypoint != "" {
 			files = append(files, m.Entrypoint)
@@ -175,7 +175,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 		return nil, err
 	}
 	// 5. 进程包的外置构建信息须来自同一入口，并与声明的平台一致。
-	if m.Role != "webui" || m.Entrypoint != "" {
+	if m.Role != manifest.RoleWebUI || m.Entrypoint != "" {
 		if err := checkBuildInfo(dir, m); err != nil {
 			return nil, err
 		}
