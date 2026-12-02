@@ -93,6 +93,7 @@ type CommandPolicy interface {
 // Router 并发执行有界的事件链；每条链内按稳定次序调用候选。
 // mu 串行化接纳、出队和注册；链调用插件期间不持锁。
 type Router struct {
+	agent          func(context.Context) (string, error)
 	debugEvents    map[string]*debugObservation
 	dispatched     func(Dispatch)
 	dispatches     map[string]*dispatchState // 只在启用回调时分配，由 mu 保护。
@@ -142,6 +143,7 @@ func New(opt Options) *Router {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Router{
+		agent:    opt.Agent,
 		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, prefixes: opt.Prefixes, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
 		messageConfig: opt.MessageConfig, profile: opt.Profile, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
 		concurrency: opt.Concurrency, queueEvents: opt.QueueEvents, queueBytes: opt.QueueBytes, global: opt.Global,
@@ -458,22 +460,50 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	if ev.GetEventType() == "message.created" && r.continuations != nil && r.continuations.Match(ev) {
 		return
 	}
-	// 4. 命令层的 STOP 终止整条分发链；消费但继续的命令仍进入事件层。
-	if ev.GetEventType() == "message.created" && r.dispatchCommands(ctx, ev, event) {
+	// 4. 路径和文本命令优先；已识别路径继续保留对 Raw 的屏蔽。
+	var raw []commandRoute
+	if ev.GetEventType() == "message.created" {
+		var stopped bool
+		raw, stopped = r.dispatchCommands(ctx, ev, event)
+		if stopped {
+			return
+		}
+	}
+	// 5. Agent 先于 Raw 接纳对话，其 STOP 结束整条原消息分发链。
+	var agentID string
+	if ev.GetEventType() == "message.created" && r.agent != nil {
+		var err error
+		agentID, err = r.agent(ctx)
+		if err != nil {
+			slog.ErrorContext(ctx, fmt.Sprintf("Failed to resolve the Agent for message event %s: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
+			return
+		}
+		var agentRoutes []candidate
+		for _, candidate := range r.candidates(ev) {
+			if candidate.pluginID == agentID {
+				agentRoutes = append(agentRoutes, candidate)
+			}
+		}
+		if r.dispatchEvents(ctx, event, ev, agentRoutes, false, toMe) {
+			return
+		}
+	}
+	// 6. Raw 与其余消息事件继续沿用各自的权限、Rule 和传播控制。
+	if r.dispatchRaw(ctx, ev, event, raw) {
 		return
 	}
-	// 5. 事件路由独立判断权限，拒绝当前候选后继续后继路由。
 	if !buttonClick {
 		candidates = r.candidates(ev)
+		candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return c.pluginID == agentID })
 	}
 	r.dispatchEvents(ctx, event, ev, candidates, buttonClick, toMe)
 }
 
 // toMe 取预处理前可信的 message.created 标记，供消息过滤判断。
-func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb.Event, candidates []candidate, buttonClick, toMe bool) {
+func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb.Event, candidates []candidate, buttonClick, toMe bool) bool {
 	for _, candidate := range candidates {
 		if ctx.Err() != nil {
-			return
+			return true
 		}
 		if !r.available(candidate) {
 			continue
@@ -520,9 +550,10 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 			r.sendReply(ctx, candidate, ev, outcome.Chain, trace, event.invocation)
 		}
 		if outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP {
-			return
+			return true
 		}
 	}
+	return false
 }
 
 func (r *Router) permitted(c candidate, ev *pb.Event) bool {
