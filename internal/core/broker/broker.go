@@ -105,6 +105,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	ctx, stopDeadline := context.WithDeadline(ctx, deadline)
 	defer stopDeadline()
 	deadline, _ = ctx.Deadline()
+
 	trace := in.TraceID
 	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
 		trace = parent.TraceID
@@ -129,6 +130,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	} else if _, err := validate.PluginID(pluginID); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target")
 	}
+
 	var plugin router.Plugin
 	var destination router.Caller
 	var routes []*pb.RouteDescriptor
@@ -165,6 +167,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "offline")
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active")
 	}
+
 	var service *pb.RouteDescriptor
 	for _, route := range routes {
 		if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE && route.GetService().GetServiceName() == name {
@@ -199,6 +202,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "denied")
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied")
 	}
+
 	payload := in.Payload
 	if payload.Encoding != spec.GetEncoding() || payload.SchemaID != service.GetInputSchemaId() || payload.SchemaVersion != service.GetInputSchemaVersion() {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input does not match registered encoding or schema")
@@ -224,9 +228,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		invocation.Depth = parent.Depth + 1
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
 	}
+
 	if self, _ := ctx.Value(selfToolCallKey{}).(bool); !self || pluginID != c.PluginID {
 		invocation.Chain = append(invocation.Chain, c.PluginID)
 	}
+
 	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
 		b.metrics.Add(pluginID, "service", "cycle")
 		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "service call chain contains target plugin")
@@ -235,6 +241,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "depth")
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "service call chain exceeds maximum depth")
 	}
+
 	// 准入全部通过后才唤醒；等待不持转发表锁，也不占目标 Session 的业务槽。
 	if b.ensureActive != nil && target == nil {
 		release, err := b.ensureActive(ctx, pluginID, int64(len(payload.Bytes)))
@@ -268,6 +275,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied after wake")
 		}
 	}
+
 	if invocation.ProfileID != "default" {
 		trusted.ProfileId = invocation.ProfileID
 	}
@@ -286,6 +294,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		stream.schemaID = spec.GetDeltaSchemaId()
 		stream.schemaVersion = spec.GetDeltaSchemaVersion()
 	}
+
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
@@ -325,6 +334,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.mu.Unlock()
 	}()
 	defer invocation.Begin()()
+
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), TraceID: invocation.TraceID, Deadline: deadline, Attach: invocation,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
 
@@ -350,6 +360,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		response.Err = &pb.ErrorInfo{Code: code, SafeMessage: message}
 		return response
 	}
+
 	out := response.Payload
 	if out.Encoding != spec.GetEncoding() || out.SchemaID != service.GetOutputSchemaId() || out.SchemaVersion != service.GetOutputSchemaVersion() || out.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(out.Bytes) {
 		slog.Warn(fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)

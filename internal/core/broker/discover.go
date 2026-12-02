@@ -26,6 +26,7 @@ func (b *Broker) requireCapability(c router.Caller, name string) *pb.ErrorInfo {
 	if !ok || !p.Activated() {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "caller session is no longer active"}
 	}
+
 	if !b.router.SupportsCapability(c, name, wire.ServiceCapabilityVersion) {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: fmt.Sprintf("protocol capability %s@%d is not negotiated", name, wire.ServiceCapabilityVersion)}
 	}
@@ -37,6 +38,7 @@ func decodePayload(in *wire.Inbound, message proto.Message) *pb.ErrorInfo {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(message) || in.Payload.SchemaVersion != invocationSchemaVersion {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "unexpected service request encoding or schema"}
 	}
+
 	if err := proto.Unmarshal(in.Payload.Bytes, message); err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "decode service payload: " + err.Error()}
 	}
@@ -49,6 +51,7 @@ func encodePayload(message proto.Message) wire.Response {
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service payload: "+err.Error())
 	}
+
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: invocationSchemaVersion, Bytes: encoded}}
 }
 
@@ -91,5 +94,6 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 	slices.SortFunc(response.Services, func(a, b *pb.ServiceDescriptor) int {
 		return cmp.Or(cmp.Compare(a.GetRoute().GetPriority(), b.GetRoute().GetPriority()), cmp.Compare(a.GetPluginId(), b.GetPluginId()), cmp.Compare(a.GetRoute().GetRouteId(), b.GetRoute().GetRouteId()))
 	})
+
 	return encodePayload(response)
 }

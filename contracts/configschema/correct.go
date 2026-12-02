@@ -42,6 +42,7 @@ func (s *Schema) Correct(raw json.RawMessage) (json.RawMessage, []Correction, er
 	if err := decoder.Decode(&object); err != nil || object == nil {
 		return nil, nil, correctionError("$", "expected a JSON object")
 	}
+
 	if _, err := decoder.Token(); err != io.EOF {
 		return nil, nil, correctionError("$", "expected exactly one JSON document")
 	}
@@ -70,6 +71,7 @@ func correctFields(fields []*Field, object map[string]any, path string, correcti
 		if !present || value == nil {
 			value = missingValue(f)
 		}
+
 		value = correctValue(f, value, joinPath(path, f.name), corrections)
 		if f.typ == typeTemplate && value == nil {
 			delete(object, f.name)
@@ -96,6 +98,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 			recordCorrection(f, path, CorrectionReset, value, corrections)
 			object = missingValue(f).(map[string]any)
 		}
+
 		if f.typ == typeObject {
 			correctFields(f.items, object, path, corrections)
 		}
@@ -104,6 +107,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		if value == nil {
 			return nil
 		}
+
 		template, object := selectedTemplate(f, value)
 		if template == nil || object == nil {
 			recordCorrection(f, path, CorrectionReset, value, corrections)
@@ -113,6 +117,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 			}
 			template, object = selectedTemplate(f, value)
 		}
+
 		correctFields(template.items, object, joinPath(path, template.name), corrections)
 		return value
 	case typeList, typeTemplateList:
@@ -126,6 +131,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 				values = missingValue(f).([]any)
 			}
 		}
+
 		result := make([]any, 0, len(values))
 		for i, child := range values {
 			childPath := fmt.Sprintf("%s[%d]", path, i)
@@ -157,6 +163,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 			converted, _ = convertScalar(f.typ, missingValue(f))
 			return converted
 		}
+
 		before, _ := json.Marshal(value)
 		after, _ := json.Marshal(converted)
 		if !bytes.Equal(before, after) {
@@ -189,6 +196,7 @@ func listElementConvertible(f *Field, value any) bool {
 		_, ok := value.(map[string]any)
 		return ok
 	}
+
 	_, ok := convertScalar(typeString, value)
 	return ok
 }
@@ -201,6 +209,7 @@ func scalarProblem(f *Field, value any) bool {
 			field.attributes = append(field.attributes, attribute)
 		}
 	}
+
 	return valueProblem(&field, value, "$") != nil
 }
 
@@ -232,6 +241,7 @@ func convertScalar(typ string, value any) (any, bool) {
 				number, ok = parsed.(json.Number)
 			}
 		}
+
 		if !ok || !validNumber(number, typ) {
 			return nil, false
 		}
@@ -250,10 +260,12 @@ func integerText(number json.Number) (string, bool) {
 	if sign == 0 {
 		return "0", true
 	}
+
 	const maxIntegerDigits = 19
 	if !order.IsInt64() || order.Int64() < int64(len(digits)) || order.Int64() > maxIntegerDigits {
 		return "", false
 	}
+
 	text := digits + strings.Repeat("0", int(order.Int64())-len(digits))
 	if sign < 0 {
 		text = "-" + text
@@ -275,6 +287,7 @@ func requiredProblem(fields []*Field, object map[string]any, path string) *Probl
 		case map[string]any:
 			empty = len(value) == 0
 		}
+
 		if required, _ := f.attributes.get("required").(bool); required && empty {
 			return &Problem{fieldPath, "required value must not be empty"}
 		}

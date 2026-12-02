@@ -39,10 +39,12 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 	if request.GetStreamId() == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id is empty")
 	}
+
 	forward := *in
 	forward.Target = request.GetTarget()
 	forward.Payload = wire.Payload{Encoding: request.GetEncoding(), SchemaID: request.GetSchemaId(), SchemaVersion: request.GetSchemaVersion(), Bytes: request.GetPayload()}
 	stream := &serviceStream{id: rand.Text(), receiverID: request.GetStreamId()}
+
 	return b.call(ctx, c, &forward, nil, stream)
 }
 
@@ -66,6 +68,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if !ok {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "stream emit requires an active service parent call")
 	}
+
 	b.mu.Lock()
 	origin, active := b.calls[parent]
 	b.mu.Unlock()
@@ -75,6 +78,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if origin.target != c {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "stream emit session does not own the parent call")
 	}
+
 	stream := origin.stream
 	if request.GetStreamId() != stream.id {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id does not match the parent call")
@@ -96,6 +100,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if request.GetEncoding() != stream.encoding || request.GetSchemaId() != stream.schemaID || request.GetSchemaVersion() != stream.schemaVersion {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream delta encoding or schema mismatch")
 	}
+
 	if stream.encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(request.GetPayload()) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream delta is not valid UTF-8 JSON")
 	}
@@ -105,22 +110,27 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if !ok || !receiver.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "stream receiver session is no longer active")
 	}
+
 	request.StreamId = stream.receiverID
 	encoded := encodePayload(request)
 	if encoded.Err != nil {
 		return encoded
 	}
+
 	response, err := receiver.Call(ctx, wire.Request{Target: wire.ServiceStreamDelta, Payload: encoded.Payload, TraceID: parent.TraceID, Deadline: in.Deadline})
 	if response.Err != nil {
 		return response
 	}
+
 	if err != nil {
 		return failure(validate.PublicCode(wire.CodeOf(err)), err.Error())
 	}
+
 	ack := &pb.ServiceStreamDeltaResponse{}
 	if err := decodePayload(&wire.Inbound{Payload: response.Payload}, ack); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "invalid stream receiver acknowledgment: "+err.GetSafeMessage())
 	}
+
 	stream.sequence++
 	return response
 }

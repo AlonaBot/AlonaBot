@@ -142,6 +142,7 @@ func New(opt Options) *Router {
 		opt.Prefixes = func(context.Context, *pb.Target) ([]string, error) { return []string{"/"}, nil }
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+
 	return &Router{
 		agent:    opt.Agent,
 		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, prefixes: opt.Prefixes, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
@@ -317,6 +318,7 @@ func (r *Router) Detach(pluginID string) {
 	delete(r.matches, pluginID)
 	r.rebuildCommands()
 	r.mu.Unlock()
+
 	if previous != nil && r.continuations != nil {
 		r.continuations.Release(previous.caller)
 	}
@@ -350,6 +352,7 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 	r.mu.Lock()
 	sources := r.routeSourcesLocked()
 	r.mu.Unlock()
+
 	var candidates []candidate
 	for id, source := range sources {
 		for _, route := range source.routes {
@@ -384,6 +387,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			return
 		}
 	}
+
 	if event.recipient != "" {
 		candidates := r.candidates(ev)
 		candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return c.pluginID != event.recipient })
@@ -402,6 +406,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			slog.Info("Discarded a button click because no button resolver is registered")
 			return
 		}
+
 		// 先取 Session 快照再解析，解析后发生代次替换时 call 会拒绝旧快照。
 		snapshot := r.candidates(ev)
 		pluginID, routeID, err := r.buttons(ctx, ev)
@@ -412,6 +417,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 		if pluginID == "" {
 			return
 		}
+
 		for _, c := range snapshot {
 			if c.pluginID == pluginID && c.route.GetRouteId() == routeID {
 				candidates = append(candidates, c)
@@ -438,6 +444,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 		slices.Sort(permissions)
 		actor.Permissions = slices.Compact(permissions)
 	}
+
 	ev = event.rebuild()
 	toMe := ev.GetEventPayload().GetMessageCreated().GetToMe()
 
@@ -485,6 +492,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			slog.ErrorContext(ctx, fmt.Sprintf("Failed to resolve the Agent for message event %s, so it is dispatched in regular event order: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
 		}
 	}
+
 	if agentID != "" {
 		var agentRoutes []candidate
 		for _, candidate := range r.candidates(ev) {
@@ -501,6 +509,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	if r.dispatchRaw(ctx, ev, event, raw) {
 		return
 	}
+
 	if !buttonClick {
 		candidates = r.candidates(ev)
 		candidates = slices.DeleteFunc(candidates, func(c candidate) bool { return c.pluginID == agentID })
@@ -526,6 +535,7 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 			}
 			continue
 		}
+
 		routeID := candidate.route.GetRouteId()
 		matched, err := r.matchMessageFilter(ctx, candidate.pluginID, candidate.route.GetEvent().GetMessageFilter(), ev, toMe)
 		if err != nil {
@@ -534,31 +544,38 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 		if !matched {
 			continue
 		}
+
 		trace := make([]byte, traceIDBytes)
 		rand.Read(trace)
 		started := time.Now()
+
 		response, callError := r.call(ctx, &candidate, event, nil, trace)
 		if callError != nil {
 			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
 		}
+
 		if response.Err != nil && callError == nil {
 			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 		}
+
 		// 业务错误仍可能携带有效 STOP；先读取传播结果，再决定是否继续。
 		if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
 			continue
 		}
+
 		outcome, err := decodeOutcome(response.Payload)
 		if err != nil {
 			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from event handler %s of component %s: %v", routeID, candidate.pluginID, err), "error", err)
 			continue
 		}
+
 		if outcome.GetMatched() {
 			slog.Debug(fmt.Sprintf("Component %s handled %s via %s", candidate.pluginID, ev.GetEventType(), routeID), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "trace_id", hex.EncodeToString(trace), "duration_ms", time.Since(started).Milliseconds(), "propagation", outcome.GetPropagation())
 		}
 		if callError == nil && response.Err == nil && outcome.GetMatched() && candidate.route.GetEvent().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
 			r.sendReply(ctx, candidate, ev, outcome.Chain, trace, event.invocation)
 		}
+
 		if outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP {
 			return true
 		}
@@ -577,6 +594,7 @@ func (r *Router) permitted(c candidate, ev *pb.Event) bool {
 	}
 	slog.Debug(fmt.Sprintf("Skipped route %s of component %s because the actor lacks a required permission", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId())
 	r.metrics.Add(c.pluginID, "event", "denied")
+
 	return false
 }
 
@@ -645,6 +663,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	if err := ctx.Err(); err != nil {
 		return wire.Response{}, err
 	}
+
 	r.mu.Lock()
 	current := r.current(*c)
 	r.mu.Unlock()
@@ -652,6 +671,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		r.metrics.Add(c.pluginID, "event", "offline")
 		return wire.Response{}, errors.New("plugin Session is no longer active")
 	}
+
 	prepared := ev
 	if r.prepare != nil {
 		var err error
@@ -660,6 +680,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 			return wire.Response{}, fmt.Errorf("prepare handler event: %w", err)
 		}
 	}
+
 	// 参数从接收方事件绑定，使媒体令牌与该 Session 的事件授权一致。
 	var command *pb.CommandInvocation
 	if bind != nil {
@@ -679,6 +700,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		ProfileId:       encodedProfile(profileID),
 		CommandConsumed: c.route.GetKind() == pb.RouteKind_ROUTE_KIND_EVENT && event.commandConsumed,
 	}}
+
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		return wire.Response{}, fmt.Errorf("encode handler request: %w", err)
@@ -698,6 +720,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	r.inFlight[key]++
 	r.mu.Unlock()
 	defer r.finishCall(key)
+
 	inv := &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: prepared, DefaultTarget: proto.CloneOf(event.retained.GetTarget()), Chain: slices.Clone(request.Context.PluginChain), Scopes: slices.Clone(request.Context.Scopes), RouteID: request.RouteId, candidate: *c, request: request, TraceID: trace}
 	// 根只保存入站绑定；媒体准备与插件可见载荷均不能替换回复来源。
 	inv.Root = &Invocation{ProfileID: profileID, PluginID: c.pluginID, RouteID: request.RouteId, Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget())}
@@ -720,6 +743,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		}
 	}
 	called = true
+
 	response, err = c.plugin.Call(ctx, wire.Request{
 		Target: request.RouteId, TraceID: trace, Deadline: event.deadline,
 		Attach:  inv,
@@ -727,6 +751,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	})
 	r.countCall(c.pluginID, response, err)
 	r.recordOutcome(inv, response, err)
+
 	if r.continuations != nil {
 		r.continuations.Finished(inv, err == nil && response.Err == nil)
 	}
@@ -742,12 +767,14 @@ func (r *Router) CallContinuation(ctx context.Context, inv *Invocation, continua
 		r.metrics.Add(inv.PluginID, "event", "offline")
 		return wire.Response{}, errors.New("plugin Session is no longer active")
 	}
+
 	request := proto.CloneOf(inv.request)
 	request.ContinuationOf = proto.Uint64(continuationOf)
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		return wire.Response{}, fmt.Errorf("encode continuation request: %w", err)
 	}
+
 	next := &Invocation{ProfileID: inv.ProfileID, Root: inv.Root, Depth: inv.Depth, PluginID: inv.PluginID, Event: request.Event, DefaultTarget: proto.CloneOf(inv.DefaultTarget), Chain: slices.Clone(inv.Chain), Scopes: slices.Clone(inv.Scopes), SendForbidden: inv.SendForbidden, RouteID: inv.RouteID, Continuation: true, candidate: inv.candidate, request: request, TraceID: inv.TraceID}
 	next.dispatch, next.OnWait, next.OnWaitMatch = inv.dispatch, inv.OnWait, inv.OnWaitMatch
 	defer next.Begin()()
@@ -761,15 +788,18 @@ func (r *Router) CallContinuation(ctx context.Context, inv *Invocation, continua
 	r.inFlight[key]++
 	r.mu.Unlock()
 	defer r.finishCall(key)
+
 	response, err := inv.candidate.plugin.Call(ctx, wire.Request{
 		Target: inv.RouteID, TraceID: inv.TraceID, Deadline: deadline, Attach: next,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded},
 	})
 	r.countCall(inv.PluginID, response, err)
 	r.recordOutcome(next, response, err)
+
 	if r.continuations != nil {
 		r.continuations.Finished(next, err == nil && response.Err == nil)
 	}
+
 	if err == nil && response.Err == nil {
 		outcome, decodeErr := decodeOutcome(response.Payload)
 		mode := inv.candidate.route.GetCommand().GetHandlerMode()
@@ -780,6 +810,7 @@ func (r *Router) CallContinuation(ctx context.Context, inv *Invocation, continua
 			r.sendReply(ctx, inv.candidate, next.Event, outcome.Chain, next.TraceID, next)
 		}
 	}
+
 	return response, err
 }
 

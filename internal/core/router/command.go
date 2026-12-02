@@ -45,6 +45,7 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 		}
 		routes = append(routes, next)
 	}
+
 	r.matches[pluginID] = routes
 }
 
@@ -68,6 +69,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		content.WriteString(segment.GetText().GetText())
 	}
 	text := content.String()
+
 	head := commandHead(ev.GetEventPayload().GetMessageCreated().GetChain(), ev.GetAccountId())
 	tokens, prefix, err := r.commandTokens(ctx, head, ev)
 	if err != nil {
@@ -130,6 +132,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		}
 		return cmp.Compare(a.route.GetRouteId(), b.route.GetRouteId())
 	})
+
 	var raw []commandRoute
 	for _, route := range routes {
 		spec := route.route.GetCommand()
@@ -192,6 +195,7 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 		}
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED}
 	}
+
 	failure := r.policy.CheckCommand(ctx, c.pluginID, c.route, ev.GetActor(), ev.GetTarget())
 	if failure == nil {
 		return nil
@@ -216,6 +220,7 @@ func commandStart(chain *pb.MessageChain, accountID string) argumentCursor {
 		}
 		break
 	}
+
 	cursor.trimSpace()
 	return cursor
 }
@@ -231,6 +236,7 @@ func commandHead(chain *pb.MessageChain, accountID string) string {
 		head.WriteString(segment.GetText().GetText()[cursor.offset:])
 		cursor.offset = 0
 	}
+
 	return head.String()
 }
 
@@ -241,6 +247,7 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 	if err != nil {
 		return nil, "", fmt.Errorf("read platform for target %v: %w", ev.GetTarget(), err)
 	}
+
 	prefix := ""
 	matched := false
 	for _, candidate := range prefixes {
@@ -251,11 +258,13 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 	if !matched {
 		return nil, "", nil
 	}
+
 	remainder := strings.TrimPrefix(text, prefix)
 	// 路径紧接前缀，保留 / cmd 不被识别为 /cmd 的既有行为。
 	if remainder != strings.TrimLeftFunc(remainder, unicode.IsSpace) {
 		return nil, "", nil
 	}
+
 	tokens := strings.Fields(remainder)
 	if len(tokens) == 0 {
 		return nil, "", nil
@@ -271,6 +280,7 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 		}
 		tokens[0] = name
 	}
+
 	return tokens, prefix, nil
 }
 
@@ -290,6 +300,7 @@ func matchPattern(text, pattern string, match pb.CommandMatch, ignoreCase bool) 
 	case pb.CommandMatch_COMMAND_MATCH_FULLMATCH:
 		return text == pattern
 	}
+
 	return false
 }
 
@@ -312,10 +323,12 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	if ctx.Err() != nil || !r.available(c) {
 		return false
 	}
+
 	trace := make([]byte, traceIDBytes)
 	rand.Read(trace)
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace))
+
 	response, callError := r.call(ctx, &c, event, bind, trace)
 	duration := time.Since(started)
 	if errors.Is(callError, errCommandArguments) {
@@ -330,26 +343,32 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		}
 		return false
 	}
+
 	result := contractmessage.CommandOK
 	defer func() {
 		slog.Info(fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
 	}()
+
 	if callError != nil || response.Err != nil {
 		result = contractmessage.CommandError
 		if wire.CodeOf(callError) == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED || response.Err.GetCode() == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 			result = contractmessage.CommandDenied
 		}
 	}
+
 	if callError != nil {
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 	}
+
 	if response.Err != nil && callError == nil {
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 	}
+
 	if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
 		r.commandInvoked(c, ev, result, duration)
 		return false
 	}
+
 	outcome, err := decodeOutcome(response.Payload)
 	if err != nil {
 		if result == contractmessage.CommandOK {
@@ -359,6 +378,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
 		return false
 	}
+
 	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration)
@@ -367,6 +387,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	if callError == nil && response.Err == nil && outcome.GetMatched() && c.route.GetCommand().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
 		r.sendReply(ctx, c, ev, outcome.Chain, trace, event.invocation)
 	}
+
 	return outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP
 }
 
@@ -382,17 +403,21 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget(), TraceID: trace}
 		defer parent.Begin()()
 	}
+
 	request := &pb.SendRequest{Chain: chain}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
 		return
 	}
+
 	response := r.send(ctx, c.caller, &wire.Inbound{TraceID: trace, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
+
 	result := &pb.SendResult{}
 	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {
 		slog.Warn(fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", c.pluginID, err), "error", err)
 	}
+
 	if response.Err != nil {
 		slog.Warn(fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", response.Err.GetSafeMessage(), "error_info", response.Err, "result", result)
 	} else {
@@ -409,6 +434,7 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 	if names == nil {
 		names = declaredCommandNames(spec)
 	}
+
 	command := strings.Join(names[0], " ")
 	if spec.GetUsageMode() == pb.UsageMode_USAGE_MODE_CUSTOM {
 		var text string
@@ -423,6 +449,7 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 		}
 		slog.Warn(fmt.Sprintf("Failed to format custom usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 	}
+
 	var aliases, arguments string
 	for _, alias := range names[1:] {
 		aliases += " | " + prefix + strings.Join(alias, " ")
@@ -452,5 +479,6 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 			arguments += " [" + label + "]"
 		}
 	}
+
 	return corei18n.Messages().Format(locales, commandUsageKey, map[string]string{"prefix": prefix, "command": command, "aliases": aliases, "arguments": arguments})
 }

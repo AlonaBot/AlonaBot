@@ -94,6 +94,7 @@ func (e *Event) Ref() string {
 	case *ButtonClickedPayload:
 		id = p.OriginPlatformMessageID
 	}
+
 	if id == "" || e.Session == "" {
 		return ""
 	}
