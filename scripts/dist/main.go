@@ -257,12 +257,12 @@ func collectComponent(ctx context.Context, component component, version, out str
 		if err := os.WriteFile(archive, raw, fileMode); err != nil {
 			return err
 		}
-		candidate, err := packages.Preflight(packages.Input{ID: component.id, Version: strings.TrimPrefix(version, "v"), Source: component.module, OS: goos, Arch: goarch, ArchivePath: archive}, staging, packages.NewLimits(tune.Defaults()))
+		staged, err := packages.Preflight(packages.Input{ID: component.id, Version: strings.TrimPrefix(version, "v"), Source: component.module, OS: goos, Arch: goarch, ArchivePath: archive}, staging, packages.NewLimits(tune.Defaults()))
 		if err != nil {
 			return err
 		}
-		expected := release.ArchiveName(candidate.Manifest)
-		if err := candidate.Discard(); err != nil {
+		expected := release.ArchiveName(staged.Manifest)
+		if err := staged.Discard(); err != nil {
 			return err
 		}
 		if expected != name {

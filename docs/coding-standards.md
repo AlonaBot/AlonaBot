@@ -11,26 +11,11 @@ Coding and test-submission rules for Core, SDK, protocol and example code; PR re
 - Write for engineers with basic Go: clarity before brevity, no clever tricks or abstractions for hypothetical needs.
 - Use the Go version in go.mod and gofmt.
 
-## Names and terms
+## Names
 
-Use the domain terms in the guides/protocol so readers can map code to the same concepts.
+Domain concept names follow the [glossary](glossary.md) so readers can map code to the same concepts; code, comments and documents use its terms.
 
-| Term | Meaning |
-| --- | --- |
-| Core / Plugin | Host / component, normally a separate process; library mode shares the host |
-| Adapter / Instance | Platform adapter / one configured platform account |
-| Session | One authenticated connection between Core and a component |
-| Generation | One committed combination of component program, configuration and data |
-| Official component, preinstalled component | A component whose ID and repository source are listed in `official.yaml` / one of those also listed in `preinstall.yaml`, bundled with the release and installed and enabled on first start |
-| Target / Actor | Send destination / event initiator; see sdk/message |
-| Route / Handler / Hook | Registered route / callback / interception before or after events/sends |
-| MessageChain / Segment | One logical send / its constituent segment |
-| Message summary / 消息摘要 | Single-line log text describing one message or event, without media data |
-| MediaRef / IncomingMedia / Grant | Uploaded media reference / inbound media description / read permission issued to another Session |
-| Pending / Active | Configuration or generation awaiting activation / current generation |
-| Budget / Deadline | Admission byte budget / absolute cutoff |
-
-- Name new concepts in the relevant guide/protocol before implementing them. Use one name per concept throughout the project.
+- Name new concepts and add them to the glossary before implementing them. Use one name per concept throughout the project.
 - Avoid vague generic names/suffixes: Kind, Type (universal discriminators), Info, Data, Item, Object, Manager, Helper, Util, Common, Misc, Impl. Prefer actual roles, e.g. Phase, Mode, Source, Status, Registry, Store.
 - Spell out Deps/Cfg/Mgr/Svc/Msg/Req/Resp/Tmp/Val. Conventional Go short locals (ctx, err, ok, i, n, msg, req, env) used within a few lines and one/two-letter receivers are allowed. Fields/exported names/wider scopes use full words. Keep ID/URL/HTTP initialisms uppercase.
 - Package names are short lowercase nouns; avoid util/common/base/types.
@@ -194,6 +179,8 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 - Complex state machines/call engines/recovery get a multiline package/type overview: states, ownership and order. Avoid repeating it locally.
 - Omit line-by-line restatements and comments on every assignment/if err/return.
 - Promise only implemented concurrency/atomicity/idempotence/retry guarantees.
+- A comment that introduces a block (including a step comment) first states what the block achieves, then the caveats: failure behavior, ordering requirements, concurrency or cancellation effects. State the result, such as “delete this candidate's generation and database”, not a statement-by-statement restatement.
+- Nouns in comments use the [glossary](glossary.md) terms. For a concept not in it, use plain wording a developer new to the project can follow instead of a coinage only the author understands; add a recurring concept to the glossary. Authors forget their own context within months, so write for a new developer.
 
 ### Describe behavior rather than progress
 
