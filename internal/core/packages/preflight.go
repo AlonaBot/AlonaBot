@@ -1,12 +1,12 @@
 // Package packages 在安装前检查组件安装包：受控解压归档，
-// 核对包内 manifest，并把通过检查的候选移入不可变的包目录。
+// 核对包内 manifest，并把通过检查的安装包移入不可变的包目录。
 //
 // 包不下载归档、不登记安装、不持久化来源信任。
 //
 // 包的组成：
-//   - [Preflight] 核对归档与 manifest，返回暂存目录中的 [Candidate]。
+//   - [Preflight] 核对归档与 manifest，返回暂存目录中的 [Staged]。
 //   - [Extract] 按 [Limits] 受控解压 tar.gz，只接受普通文件和目录。
-//   - [Candidate.MoveTo] 与 [Candidate.Discard] 结束暂存目录的生命周期。
+//   - [Staged.MoveTo] 与 [Staged.Discard] 结束暂存目录的生命周期。
 package packages
 
 import (
@@ -75,8 +75,8 @@ type Input struct {
 	ArchivePath string
 }
 
-// Candidate 是通过预检、仍在暂存目录中的安装包。
-type Candidate struct {
+// Staged 是通过预检、仍在暂存目录中的安装包。
+type Staged struct {
 	Dir      string // 暂存目录；MoveTo 成功或 Discard 后为空
 	Manifest *manifest.Manifest
 	Digest   []byte   // 不可变包目录和安装记录使用的归档摘要。
@@ -88,7 +88,7 @@ type Candidate struct {
 // 任何一步失败都会删除已建的暂存目录。校验失败返回带协议错误码的 *validate.Error：
 // 来源不符为 PERMISSION_DENIED，平台不符为 UNSUPPORTED，超出上限为
 // RESOURCE_EXHAUSTED，归档或 manifest 无效为 INVALID_ARGUMENT。
-func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
+func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	// 1. 检查归档大小并计算现有不可变包标识。
 	archive, err := os.Open(in.ArchivePath)
 	if err != nil {
@@ -181,7 +181,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 		}
 	}
 	keep = true
-	return &Candidate{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
+	return &Staged{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
 }
 
 func checkExampleImages(dir string) error {
@@ -374,7 +374,7 @@ func writeFile(target string, content io.Reader, h *tar.Header) error {
 //
 // 目标已存在时返回 ALREADY_EXISTS，绝不覆盖。暂存目录与 packagesRoot 须在同一文件系统，
 // 由调用方保证；os.Rename 失败时原样返回错误。
-func (c *Candidate) MoveTo(packagesRoot string) (string, error) {
+func (c *Staged) MoveTo(packagesRoot string) (string, error) {
 	parent := filepath.Join(packagesRoot, c.Manifest.ID)
 	if err := os.MkdirAll(parent, dirMode); err != nil {
 		return "", fmt.Errorf("create package parent: %w", err)
@@ -392,8 +392,8 @@ func (c *Candidate) MoveTo(packagesRoot string) (string, error) {
 	return final, nil
 }
 
-// Discard 删除暂存目录；候选已移动或已丢弃时什么也不做。
-func (c *Candidate) Discard() error {
+// Discard 删除暂存目录；安装包已移动或已丢弃时什么也不做。
+func (c *Staged) Discard() error {
 	if c.Dir == "" {
 		return nil
 	}

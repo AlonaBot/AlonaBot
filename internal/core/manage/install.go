@@ -60,12 +60,12 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, precondition("component management is in progress")
 	}
 	defer s.catalog.Unlock()
-	candidate, err := s.prepare(ctx, req)
+	staged, err := s.prepare(ctx, req)
 	if err != nil {
 		return result, err
 	}
-	defer func() { err = errors.Join(err, candidate.Discard()) }()
-	m := candidate.Manifest
+	defer func() { err = errors.Join(err, staged.Discard()) }()
+	m := staged.Manifest
 	if err := checkWebUIVersion(m); err != nil {
 		return result, err
 	}
@@ -79,7 +79,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	}
 	defer mutex.Unlock()
 	in := state.Install{PluginID: m.ID, Role: m.Role, AdapterID: m.AdapterID, Source: m.Source,
-		Version: m.Version, Entrypoint: m.Entrypoint, BuildDigest: candidate.Digest}
+		Version: m.Version, Entrypoint: m.Entrypoint, BuildDigest: staged.Digest}
 	if in.Source == "dev" {
 		return result, invalid("dev source is reserved for library components")
 	}
@@ -168,7 +168,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		}
 		wasEnabled = wasEnabled || enabled
 	}
-	directory, err := candidate.MoveTo(s.opt.Packages)
+	directory, err := staged.MoveTo(s.opt.Packages)
 	if err != nil {
 		return result, err
 	}
@@ -182,7 +182,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	}
 	result, err = s.describe(ctx, m.ID)
 	result.Affected = confirmation
-	result.Warnings = candidate.Warnings
+	result.Warnings = staged.Warnings
 	return result, err
 }
 
@@ -217,7 +217,7 @@ func exists(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, Message: message}
 }
 
-func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.Candidate, err error) {
+func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.Staged, err error) {
 	var apiBase, downloadPrefix string
 	if req.built == nil {
 		apiBase, downloadPrefix, err = s.githubEndpoints(req)
@@ -268,20 +268,20 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 		input.Source, input.Version = "github.com/"+req.Source, strings.TrimPrefix(publication.Tag, "v")
 	}
 	// 2. 本地与下载归档共用身份、平台和受控解压检查。
-	candidate, err := packages.Preflight(input, staging, s.opt.Limits)
+	staged, err := packages.Preflight(input, staging, s.opt.Limits)
 	if err != nil {
 		return nil, err
 	}
-	if req.Source != "" && req.built == nil && release.ArchiveName(candidate.Manifest) != asset.Name {
-		return nil, errors.Join(invalid("archive name does not match the package manifest"), candidate.Discard())
+	if req.Source != "" && req.built == nil && release.ArchiveName(staged.Manifest) != asset.Name {
+		return nil, errors.Join(invalid("archive name does not match the package manifest"), staged.Discard())
 	}
-	if req.ID != "" && trust.Source(req.ID) != "" && !trust.MatchesSource(req.ID, candidate.Manifest.Source) {
-		return nil, errors.Join(denied("package source differs from the official component repository"), candidate.Discard())
+	if req.ID != "" && trust.Source(req.ID) != "" && !trust.MatchesSource(req.ID, staged.Manifest.Source) {
+		return nil, errors.Join(denied("package source differs from the official component repository"), staged.Discard())
 	}
-	for _, warning := range candidate.Warnings {
-		slog.Warn(fmt.Sprintf("Component %s has a package manifest warning: %s", candidate.Manifest.ID, warning), "plugin_id", candidate.Manifest.ID, "warning", warning)
+	for _, warning := range staged.Warnings {
+		slog.Warn(fmt.Sprintf("Component %s has a package manifest warning: %s", staged.Manifest.ID, warning), "plugin_id", staged.Manifest.ID, "warning", warning)
 	}
-	return candidate, nil
+	return staged, nil
 }
 
 func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, asset release.Download) (_ string, err error) {

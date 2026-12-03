@@ -126,18 +126,18 @@ func TestHello(t *testing.T) {
 		}
 	}
 	archive := filepath.Join(out, id+"-0.1.0-"+runtime.GOOS+"-"+runtime.GOARCH+".tar.gz")
-	candidate, err := packages.Preflight(packages.Input{Source: "github.com/CHANGE-ME/CHANGE-ME", OS: runtime.GOOS, Arch: runtime.GOARCH, ArchivePath: archive}, t.TempDir(), packages.NewLimits(tune.Defaults()))
+	staged, err := packages.Preflight(packages.Input{Source: "github.com/CHANGE-ME/CHANGE-ME", OS: runtime.GOOS, Arch: runtime.GOARCH, ArchivePath: archive}, t.TempDir(), packages.NewLimits(tune.Defaults()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := candidate.Manifest
+	m := staged.Manifest
 	if m.Role != role || m.MigrationMode != manifest.MigrationNone || m.PrepareEffects != manifest.EffectsNone || m.OS != runtime.GOOS || m.Arch != runtime.GOARCH {
 		t.Fatalf("package manifest: %+v", m)
 	}
 	for _, name := range []string{m.Entrypoint, "plugin.yaml", "plugin_config_schema.json", "build-info"} {
-		developmentRead(t, filepath.Join(candidate.Dir, name))
+		developmentRead(t, filepath.Join(staged.Dir, name))
 	}
-	info, err := debug.ParseBuildInfo(string(developmentRead(t, filepath.Join(candidate.Dir, "build-info"))))
+	info, err := debug.ParseBuildInfo(string(developmentRead(t, filepath.Join(staged.Dir, "build-info"))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestHello(t *testing.T) {
 		t.Fatal("build-info target differs from manifest", settings)
 	}
 	for _, name := range []string{"i18n", "data", "config.json", "release.json", "release.json.sig", "release.pub", "release.key"} {
-		if _, err := os.Stat(filepath.Join(candidate.Dir, name)); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(staged.Dir, name)); !os.IsNotExist(err) {
 			t.Fatalf("unexpected package material %s: %v", name, err)
 		}
 	}
@@ -157,13 +157,13 @@ func TestHello(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	if !bytes.Equal(schema.Canonical(), developmentRead(t, filepath.Join(candidate.Dir, "plugin_config_schema.json"))) {
+	if !bytes.Equal(schema.Canonical(), developmentRead(t, filepath.Join(staged.Dir, "plugin_config_schema.json"))) {
 		t.Fatal("package schema is not canonical")
 	}
 	if !bytes.Equal(author, developmentRead(t, filepath.Join(dir, "plugin.yaml"))) {
 		t.Fatal("author manifest changed")
 	}
-	if _, err := candidate.MoveTo(t.TempDir()); err != nil {
+	if _, err := staged.MoveTo(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	coreDir := t.TempDir()

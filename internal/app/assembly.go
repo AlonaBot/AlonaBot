@@ -65,7 +65,7 @@ const (
 	launchRandomBytes   = 32 // Hello 的认证 Secret 与本次开发摘要均为 256 bit 随机值。
 	defaultLocale       = "en-US"
 	emptyConfig         = "{}"
-	packageDigestPrefix = 12 // 与 packages.Candidate.MoveTo 的不可变目录命名一致。
+	packageDigestPrefix = 12 // 与 packages.Staged.MoveTo 的不可变目录命名一致。
 )
 
 // Component 保留开发组件的角色与装配资源，由对应的构造函数生成。
@@ -1232,7 +1232,7 @@ func (m managedCandidates) Reload(ctx context.Context, id string, manualMigratio
 }
 
 // Update 把已预检的候选交给一次 Core 操作。
-func (m managedCandidates) Update(ctx context.Context, id string, staged *packages.Candidate, manualMigrationApproved bool) error {
+func (m managedCandidates) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
 	return m.core.operation(ctx, func(ctx context.Context) error {
 		return m.apply(ctx, id, func(ctx context.Context) (*journal.Result, error) {
 			return m.core.assembly.journal.Prepare(ctx, id, journal.KindUpdate, staged, manualMigrationApproved, nil)

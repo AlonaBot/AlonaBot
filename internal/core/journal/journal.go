@@ -58,7 +58,7 @@ const (
 	phaseCleaned        = "cleaned"
 	phaseCommitted      = "committed"
 	emptyConfig         = "{}"
-	packageDigestPrefix = 12 // 与 packages.Candidate.MoveTo 的目录命名一致。
+	packageDigestPrefix = 12 // 与 packages.Staged.MoveTo 的目录命名一致。
 )
 
 // Options 绑定同一 Core 的状态、配置和运行循环入口。
@@ -121,11 +121,11 @@ func precondition(message string) error {
 // manualMigrationApproved 确认已停用并备份 external 数据，仅传给本次 Session。
 // 写 Journal 之后发生的错误连同 Result 返回，由调用方 Abort。
 // snapshotInput 是本次重载实际导入的磁盘内容；应用既有 Pending 时传 nil。
-func (o *Orchestrator) Prepare(ctx context.Context, pluginID string, kind Kind, staged *packages.Candidate, manualMigrationApproved bool, snapshotInput []byte) (*Result, error) {
+func (o *Orchestrator) Prepare(ctx context.Context, pluginID string, kind Kind, staged *packages.Staged, manualMigrationApproved bool, snapshotInput []byte) (*Result, error) {
 	return o.prepare(ctx, pluginID, kind, staged, "", manualMigrationApproved, snapshotInput)
 }
 
-func (o *Orchestrator) prepare(ctx context.Context, pluginID string, kind Kind, staged *packages.Candidate, source string, manualMigrationApproved bool, snapshotInput []byte) (*Result, error) {
+func (o *Orchestrator) prepare(ctx context.Context, pluginID string, kind Kind, staged *packages.Staged, source string, manualMigrationApproved bool, snapshotInput []byte) (*Result, error) {
 	unlock := o.lock(pluginID)
 	defer unlock()
 	// 1. 静态检查全部在 Journal 与停机之前，旧配置交给 SDK 迁移。
