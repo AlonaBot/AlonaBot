@@ -2,7 +2,7 @@
 
 [简体中文](CONTRIBUTING.zh-CN.md)
 
-Contribute fixes, documentation, platform support and community components. This guide covers the process from reporting an issue to submitting a PR. See [development](docs/development.md) for tools and commands and [coding standards](docs/coding-standards.md) for coding and test rules.
+Contribute fixes, documentation, platform support and community components. This guide covers the process from reporting an issue to submitting a PR. See [development](docs/en/development/README.md) for tools and commands and [coding standards](docs/en/standards/README.md) for coding and test rules.
 
 Submit component changes to the corresponding [official repository](README.md#official-components). This repository maintains Core, SDK, protocols, examples and bundled releases.
 
@@ -20,7 +20,7 @@ Before sharing logs, configuration or diagnostics, redact Bot Tokens, management
 
 ## Prepare the environment
 
-Follow [environment setup](docs/development.md#prepare-the-environment). Go changes usually need only Go. Protocol generation also needs protoc; WebUI changes need Node and npm.
+Follow [environment setup](docs/en/development/environment.md#prepare-the-environment). Go changes usually need only Go. Protocol generation also needs protoc; WebUI changes need Node and npm.
 
 Create a focused branch from the latest main. Fork contributors should first synchronize upstream main. Suggested names include `fix/problem`, `feat/feature` and `docs/topic`. Each PR should address one coherent problem. Keep unrelated refactoring, personal settings and temporary acceptance artifacts out of it. Worktrees support parallel independent tasks.
 
@@ -28,7 +28,7 @@ Create a focused branch from the latest main. Fork contributors should first syn
 
 - Update generator sources and regenerate their outputs.
 - Update affected callers, examples and guides with behavior changes. For database, process lifecycle and public protocol changes, describe failure handling and recovery.
-- Public dependency scope and linking costs are documented in [dependency management](docs/development.md#dependency-management).
+- Public dependency scope and linking costs are documented in [dependency management](docs/en/development/dependencies.md#dependency-management).
 
 ## Submit a PR
 
@@ -55,4 +55,4 @@ AlonaBot and official components use the [MIT License](LICENSE). Ensure you can 
 
 ## Coding standards
 
-See [coding standards](docs/coding-standards.md) for Go style, naming, comments, logging, compatibility and test-submission rules.
+See [coding standards](docs/en/standards/README.md) for Go style, naming, comments, logging, compatibility and test-submission rules.
