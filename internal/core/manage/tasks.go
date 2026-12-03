@@ -24,7 +24,7 @@ const (
 	taskFailed    = "failed"
 )
 
-// task 记录一次后台管理操作。日志收集步骤说明与 go 命令的标准错误；mu 保护除 id、action、cancel 外的字段。
+// task 是一次后台管理操作。日志收集步骤说明与 go 命令的标准错误；mu 保护除 id、action、cancel 外的字段。
 //
 // shortcut: 任务只保存在内存中，Core 重启后丢失，也不会自动清理；需要跨重启查询或任务量变大时再持久化并设保留期。
 type task struct {

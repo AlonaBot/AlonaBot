@@ -137,11 +137,11 @@ type Budget struct { ... }
 func (b *Budget) Reserve(n int64) bool
 ```
 
-Avoid definitional “X is…” and generic “this function/method/used to” openings:
+Function and method comments describe behavior, not a definitional “X is…”. Types, constants and variables may use one definitional sentence that says what they represent, such as “Candidate 是通过预检、仍在暂存目录中的安装包”. No doc comment opens with a generic “this function/method/used to”:
 
 ```go
-// Budget 是 Core 全局载荷预算。   ← 不这样写
 // Reserve 是占用预算的函数。      ← 不这样写
+// 用于占用预算。                 ← 不这样写
 ```
 
 Private names/signatures need no redundant comments; explain preconditions/order/nonobvious tradeoffs when present.
@@ -216,5 +216,5 @@ Commit only **integration tests** and **protocol-number checks**. Other tests st
 ## Apply and review
 
 - New files follow all rules. Existing edits complete touched comments; repository-wide cleanup is separate from feature work.
-- Tools check gofmt, [the comment check](../scripts/commentcheck/main.go), [golangci-lint](../.golangci.yml), build and generation; golangci-lint only blocks issues new relative to `origin/main`. The comment check covers step numbering and blank lines, doc comments that define (`X 是……`) or start with `用于` and similar words, and exported doc comments that do not start with the identifier. The pre-commit hook runs the same checks; see [the development guide](development.md#verify-changes) to install it. Reviewers check names/comments/test scope using these rules; passing CI alone does not establish them.
+- Tools check gofmt, [the comment check](../scripts/commentcheck/main.go), [golangci-lint](../.golangci.yml), build and generation; golangci-lint only blocks issues new relative to `origin/main`. The comment check covers step numbering and blank lines, function and method doc comments that define (`X 是……`), doc comments that start with `用于` and similar words, and exported doc comments that do not start with the identifier. The pre-commit hook runs the same checks; see [the development guide](development.md#verify-changes) to install it. Reviewers check names/comments/test scope using these rules; passing CI alone does not establish them.
 - Comment-only edits need content/format/reference checks. Verify consumers when touching tool-readable go:generate/build tags.

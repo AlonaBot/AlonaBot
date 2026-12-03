@@ -8,7 +8,8 @@
 //   - 同一函数内编号从 1 起逐一递增，写 1 时开始新的一组；函数字面量在外层已有 step 时可从 1 另起一组，
 //     否则与外层共用编号，例如流回调里的前几步或事务回调里的后续步骤。
 //
-// 文档注释不写「X 是……」定义句，不以「用于」「该函数」「此方法」开头；导出声明的文档注释以标识符开头。
+// 函数和方法的文档注释写行为，不写「X 是……」定义句；类型、常量和变量可以写定义句。文档注释不以「用于」「该函数」
+// 「此方法」开头，导出声明的文档注释以标识符开头。
 // 生成的文件不检查，_test.go 只检查 step 注释。-fix 自动修正 step 注释的空行并重新格式化被修改的文件，
 // 其余问题只报告。发现问题时退出码为 1，读取或解析失败时为 2。
 package main
@@ -175,7 +176,7 @@ func checkFile(path string, fix bool) ([]finding, error) {
 
 	if !strings.HasSuffix(path, "_test.go") {
 		for _, doc := range declarationDocs(src.file) {
-			if message := docProblem(doc.name, doc.exported, doc.comment.Text()); message != "" {
+			if message := docProblem(doc, doc.comment.Text()); message != "" {
 				report(doc.comment.Pos(), "%s", message)
 			}
 		}
@@ -424,21 +425,22 @@ func (s *source) checkNested(fn *ast.FuncLit, expected *int, report func(token.P
 type declarationDoc struct {
 	name     string
 	exported bool
+	function bool
 	comment  *ast.CommentGroup
 }
 
 // declarationDocs 返回顶层函数、方法、类型以及单独声明的常量和变量的文档注释；分组声明只取各项自己的注释。
 func declarationDocs(file *ast.File) []declarationDoc {
 	var docs []declarationDoc
-	add := func(name *ast.Ident, comment *ast.CommentGroup) {
+	add := func(name *ast.Ident, function bool, comment *ast.CommentGroup) {
 		if comment != nil && name.Name != "_" {
-			docs = append(docs, declarationDoc{name: name.Name, exported: name.IsExported(), comment: comment})
+			docs = append(docs, declarationDoc{name: name.Name, exported: name.IsExported(), function: function, comment: comment})
 		}
 	}
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:
-			add(decl.Name, decl.Doc)
+			add(decl.Name, true, decl.Doc)
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {
 				doc := specDoc(spec)
@@ -447,10 +449,10 @@ func declarationDocs(file *ast.File) []declarationDoc {
 				}
 				switch spec := spec.(type) {
 				case *ast.TypeSpec:
-					add(spec.Name, doc)
+					add(spec.Name, false, doc)
 				case *ast.ValueSpec:
 					if len(spec.Names) == 1 {
-						add(spec.Names[0], doc)
+						add(spec.Names[0], false, doc)
 					}
 				}
 			}
@@ -470,7 +472,8 @@ func specDoc(spec ast.Spec) *ast.CommentGroup {
 }
 
 // docProblem 返回文档注释不符合规范的原因；符合时返回空串。
-func docProblem(name string, exported bool, text string) string {
+func docProblem(doc declarationDoc, text string) string {
+	name := doc.name
 	text = strings.TrimSpace(text)
 	if text == "" || strings.HasPrefix(text, "Deprecated:") {
 		return ""
@@ -482,12 +485,12 @@ func docProblem(name string, exported bool, text string) string {
 	}
 	rest, startsWithName := strings.CutPrefix(text, name)
 	if startsWithName && (rest == "" || !isIdentifierRune(firstRune(rest))) {
-		if strings.HasPrefix(strings.TrimLeft(rest, " "), "是") {
+		if doc.function && strings.HasPrefix(strings.TrimLeft(rest, " "), "是") {
 			return fmt.Sprintf("doc comment for %s must describe behavior, not define it as \"%s 是…\"", name, name)
 		}
 		return ""
 	}
-	if exported {
+	if doc.exported {
 		return fmt.Sprintf("doc comment for exported %s must start with its name", name)
 	}
 	return ""

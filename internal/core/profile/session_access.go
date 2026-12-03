@@ -16,7 +16,7 @@ const (
 	maxAccessSessions  = 1000
 )
 
-// SessionAccess 描述配置文件的会话访问模式与完整列表。
+// SessionAccess 是配置文件的会话访问模式与完整列表。
 type SessionAccess struct {
 	Mode     string                 `json:"mode"`
 	Sessions []state.ProfileSession `json:"sessions"`

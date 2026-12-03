@@ -169,7 +169,7 @@ func (w *fileWriter) fail(err error) {
 	}
 }
 
-// logFile 描述目录中的一个日志文件。
+// logFile 是目录中的一个日志文件。
 type logFile struct {
 	name  string
 	day   string

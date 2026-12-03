@@ -47,7 +47,7 @@ const (
 	mismatchedBuildInfo = "build-info does not match the entrypoint"
 	mismatchedBuildOS   = "build-info GOOS does not match the manifest os"
 	mismatchedBuildArch = "build-info GOARCH does not match the manifest arch"
-	// digestPrefixLength 规定包目录名中归档 SHA256 的十六进制位数。
+	// digestPrefixLength 是包目录名中归档 SHA256 的十六进制位数。
 	digestPrefixLength = 12
 
 	dirMode        os.FileMode = 0o700
@@ -55,7 +55,7 @@ const (
 	executableMode os.FileMode = 0o700 // 归档中带任一执行位的文件
 )
 
-// Limits 限定一次安装的资源用量，超出时返回 RESOURCE_EXHAUSTED。
+// Limits 是一次安装的资源上限，超出时返回 RESOURCE_EXHAUSTED。
 type Limits struct {
 	MaxArchiveBytes  int64 // 压缩归档的字节数
 	MaxExpandedBytes int64 // 解压后普通文件的字节总数
@@ -67,7 +67,7 @@ func NewLimits(v tune.Values) Limits {
 	return Limits{MaxArchiveBytes: v.InstallMaxArchive, MaxExpandedBytes: v.InstallMaxExpanded, MaxEntries: v.InstallMaxEntries}
 }
 
-// Input 描述交给 [Preflight] 检查的一次安装。
+// Input 是 [Preflight] 的输入。
 type Input struct {
 	Source      string // 在线安装时绑定的仓库来源；本地安装取包内声明。
 	ID, Version string // 已知的目标身份与 Release 版本，空串表示由包内声明确定。
@@ -75,7 +75,7 @@ type Input struct {
 	ArchivePath string
 }
 
-// Candidate 表示通过预检、仍在暂存目录中的安装包。
+// Candidate 是通过预检、仍在暂存目录中的安装包。
 type Candidate struct {
 	Dir      string // 暂存目录；MoveTo 成功或 Discard 后为空
 	Manifest *manifest.Manifest

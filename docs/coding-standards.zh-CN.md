@@ -137,11 +137,11 @@ type Budget struct { ... }
 func (b *Budget) Reserve(n int64) bool
 ```
 
-不要写成「X 是……」的定义句，也不要用「该函数」「此方法」「用于」这类开头：
+函数和方法的注释写行为，不写成「X 是……」的定义句。类型、常量和变量可以用一句定义说清它代表什么，例如「Candidate 是通过预检、仍在暂存目录中的安装包」。任何文档注释都不用「该函数」「此方法」「用于」这类开头：
 
 ```go
-// Budget 是 Core 全局载荷预算。   ← 不这样写
 // Reserve 是占用预算的函数。      ← 不这样写
+// 用于占用预算。                 ← 不这样写
 ```
 
 私有函数和方法在名字与签名已经说清楚时不必写注释；有前置条件、调用顺序要求或不明显的取舍时再写。
@@ -216,5 +216,5 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 ## 如何应用和审查
 
 - 新增文件完整遵守以上规则。修改已有文件时，补齐本次触及部分的注释；全库补齐是独立任务，不夹带在功能改动里。
-- `gofmt`、[注释检查](../scripts/commentcheck/main.go)、[golangci-lint](../.golangci.yml)、编译和生成一致性由工具检查，golangci-lint 只拦截相对 `origin/main` 新增的问题。注释检查覆盖 step 注释的编号与空行、文档注释不写「X 是……」定义句和「用于」等开头、导出声明的文档注释以标识符开头；提交前钩子运行同一组检查，安装见[开发指南](development.zh-CN.md#验证改动)。命名、注释和测试范围由审查者按本文件与 上文注释规则 检查。CI 通过不代表这些规则自动满足。
+- `gofmt`、[注释检查](../scripts/commentcheck/main.go)、[golangci-lint](../.golangci.yml)、编译和生成一致性由工具检查，golangci-lint 只拦截相对 `origin/main` 新增的问题。注释检查覆盖 step 注释的编号与空行、函数和方法的文档注释不写「X 是……」定义句、文档注释不以「用于」等开头、导出声明的文档注释以标识符开头；提交前钩子运行同一组检查，安装见[开发指南](development.zh-CN.md#验证改动)。命名、注释和测试范围由审查者按本文件与 上文注释规则 检查。CI 通过不代表这些规则自动满足。
 - 只改注释时，检查内容、格式和引用即可。涉及 `go:generate`、build tag 等会被工具读取的注释时，验证实际的使用方。

@@ -10,7 +10,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// readBufferSize 设定帧连接读端的缓冲大小。
+// readBufferSize 是帧连接读端的缓冲大小。
 const readBufferSize = 64 << 10
 
 // loopbackListenAddr 让 Core 在 IPv4 loopback 上监听随机端口。

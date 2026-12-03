@@ -117,7 +117,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	}
 }
 
-// downloadSettings 描述网络代理与源码构建的 Go 下载来源；PUT 时省略或为 null 的字段保持原值。
+// downloadSettings 是网络代理与源码构建的 Go 下载来源；PUT 时省略或为 null 的字段保持原值。
 // proxy 在 Core 启动时写入进程环境，修改后重启 Core 才生效。
 type downloadSettings struct {
 	GoDownloadBase *string `json:"go_download_base"`

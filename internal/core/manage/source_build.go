@@ -21,7 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// shortCommitLength 规定非标签构建写入版本 build metadata 的提交前缀长度，与 Go 伪版本一致。
+// shortCommitLength 是非标签构建写入版本 build metadata 的提交前缀长度，与 Go 伪版本一致。
 const shortCommitLength = 12
 
 var (
@@ -30,7 +30,7 @@ var (
 	refName = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 )
 
-// builtSource 记录一次源码构建产出的组件归档；dir 是 data_dir/staging 下的独占目录。
+// builtSource 是一次源码构建产出的组件归档；dir 是 data_dir/staging 下的独占目录。
 type builtSource struct {
 	dir, archive, version string
 }

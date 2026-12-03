@@ -104,7 +104,7 @@ func param[T ~int | ~int64](name string, unit unit, value T, positive bool, cons
 	}
 }
 
-// parameters 定义各参数的名称、单位、默认值与约束，顺序同时决定 tune list 的输出。
+// parameters 是名称、单位、默认值与约束的源表，顺序同时决定 tune list 的输出。
 var parameters = []parameter{
 	param("SESSION_MAX_INFLIGHT", integerUnit, int(256), true, ">= 1", "internal/tune/params.go", func(v *Values) *int { return &v.SessionMaxInflight }),
 	param("SESSION_MAX_PAYLOAD", bytesUnit, int64(16<<20), true, ">= frame limit 4MiB", "internal/tune/params.go", func(v *Values) *int64 { return &v.SessionMaxPayload }),

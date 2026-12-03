@@ -50,7 +50,7 @@ const (
 	ComponentAdapter = string(manifest.RoleAdapter)
 )
 
-// sourceKeys 列出由 Core 补充、插件不能覆盖的字段。
+// sourceKeys 是由 Core 补充、插件不能覆盖的字段。
 var sourceKeys = map[string]bool{
 	KeyComponent: true, KeyPluginID: true, KeyAdapterID: true, KeyInstanceID: true,
 	KeySessionID: true, KeyGenerationID: true,

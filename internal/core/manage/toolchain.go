@@ -28,7 +28,7 @@ const (
 	cacheDirectory     = "cache"     // GOCACHE、GOMODCACHE、GOTMPDIR 与 HOME。
 )
 
-// goRelease 对应 Go 下载目录 JSON 列表（?mode=json&include=all）中的一个文件。
+// goRelease 是 Go 下载目录 JSON 列表（?mode=json&include=all）中的一个文件。
 type goRelease struct {
 	Version string `json:"version"`
 	Files   []struct {
@@ -194,7 +194,7 @@ func (s *Service) get(ctx context.Context, address string) (*http.Response, erro
 	return response, nil
 }
 
-// buildEnvironment 报告源码构建工具链与缓存的磁盘占用。
+// buildEnvironment 是源码构建工具链与缓存的磁盘占用。
 type buildEnvironment struct {
 	GoVersion      string `json:"go_version"` // 已下载工具链的版本；未下载时为空串。
 	ToolchainBytes int64  `json:"toolchain_bytes"`

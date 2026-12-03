@@ -21,13 +21,13 @@ import (
 )
 
 const (
-	// minInterval 限定 interval 触发的最短周期。
+	// minInterval 是 interval 触发的最短周期。
 	minInterval = time.Second
 
-	// defaultTimezone 给出省略 timezone 时使用的时区。
+	// defaultTimezone 是省略 timezone 时使用的时区。
 	defaultTimezone = "UTC"
 
-	// searchYears 限定判断 cron 能否触发时向后搜索的年数：
+	// searchYears 是判断 cron 能否触发时向后搜索的年数：
 	// 八年覆盖闰年的 2 月 29 日与星期的全部组合，搜不到即视为永不触发。
 	searchYears = 8
 )
@@ -53,7 +53,7 @@ const (
 	fieldWeekday
 )
 
-// Trigger 保存校验过的触发规则，由 [Interval]、[Cron] 或 [FromSpec] 构造；零值不可用。
+// Trigger 是校验过的触发规则，由 [Interval]、[Cron] 或 [FromSpec] 构造；零值不可用。
 type Trigger struct {
 	interval time.Duration  // interval 触发的周期；cron 触发时为 0
 	cron     cronSpec       // interval 触发时为零值

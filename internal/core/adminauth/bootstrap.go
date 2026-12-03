@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
-// routeTable 指向 Linux 内核导出的 IPv4 路由表。
+// routeTable 是 Linux 内核导出的 IPv4 路由表。
 const routeTable = "/proc/net/route"
 
 // containerGateway 返回容器的 IPv4 默认网关；只在 ALONABOT_CONTAINER=1 时调用，测试可替换。

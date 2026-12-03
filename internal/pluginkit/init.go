@@ -188,12 +188,12 @@ func sdkVersion(version string) string {
 	return "v" + normalized
 }
 
-// templates 提供 alonabot init 的工程骨架，文件规则见 templates/README.md。
+// templates 是 alonabot init 的工程骨架，文件规则见 templates/README.md。
 //
 //go:embed all:templates/common templates/plugin templates/adapter templates/webui
 var templates embed.FS
 
-// templateData 列出 .tmpl 模板可用的字段。
+// templateData 是 .tmpl 模板可用的字段。
 type templateData struct {
 	ID        string
 	AdapterID string
