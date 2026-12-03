@@ -224,8 +224,8 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 		inv.OnWait()
 	}
 	m.mu.Unlock()
-	// 2. 超时、父调用取消和交付竞争；取得表项的一方负责交付唯一结果。
 
+	// 2. 超时、父调用取消和交付竞争；取得表项的一方负责交付唯一结果。
 	var expired wire.Response
 	select {
 	case result := <-w.result:

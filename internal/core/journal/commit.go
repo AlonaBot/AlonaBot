@@ -55,6 +55,7 @@ func (o *Orchestrator) commit(ctx context.Context, r *Result, committed *bool) (
 	if _, err := os.Stat(r.pluginDir); err != nil {
 		return nil, err
 	}
+
 	// 2. Activate 只在回调成功后发送 ACTIVATE，返回值携带激活及失败清理所有权。
 	return r.Session.Activate(ctx, func(ctx context.Context) error {
 		if err := o.opt.Store.CommitCandidate(ctx, r.OpID, r.record.PluginID, r.record.ExpectedOld, r.Generation); err != nil {

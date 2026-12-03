@@ -159,6 +159,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		return nil, startupUsage(err)
 	}
 	slog.SetDefault(output.Logger())
+
 	// 1. 取得实例锁后才打开日志和媒体目录，避免改动另一个 Core 的资源。
 	store, err := state.Open(ctx, dir)
 	if err != nil {
@@ -315,6 +316,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	if values.CoreMemorySoftLimit > 0 {
 		debug.SetMemoryLimit(values.CoreMemorySoftLimit)
 	}
+
 	// 2. 装配公共服务，再依次启动已启用安装包与显式登记的开发组件。
 	c.assembly, err = assemble(store, dir, values, file)
 	if err != nil {
@@ -694,6 +696,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	c.assembly.router.Start()
 	close(managementReady) // 发布启动完成，使管理写入与启动回收互斥。
+
 	// 3. 一个所有者处理取消与异常，全部组件共用一次停止起点。
 	if c.telemetry != nil {
 		telemetryCtx, cancelTelemetry := context.WithCancel(context.WithoutCancel(ctx))

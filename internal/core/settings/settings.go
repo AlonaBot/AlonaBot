@@ -3,7 +3,7 @@
 // 调用 [Load] 前由装配方取得 data_dir 的 core.lock；命令行覆盖由装配方应用。
 // [File] 持有未展开的 [Document] 和有效 [Settings]，副本中的环境变量已展开。
 // Core 设置与 Adapter 实例按声明校正运行副本，原文件只经显式 Update 修改。
-// 设置与日志文件的管理方式见 docs/management-api.md。
+// 设置与日志文件的管理方式见 docs/zh-CN/reference/management/settings.md。
 package settings
 
 import (
@@ -245,6 +245,7 @@ func (d *Document) settings() (Settings, error) {
 	if err := readCorrectedMapping(root, defaults, fields, "", &s); err != nil {
 		return Settings{}, err
 	}
+
 	// 2. 联合校验 Base URL、监听安全边界与日志文件限额。
 	locations := map[string]*node{"": root}
 	var locate func(*node)

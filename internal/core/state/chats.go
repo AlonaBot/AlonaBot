@@ -97,6 +97,7 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 		return nil, false, err
 	}
 	defer rows.Close()
+
 	// 2. SQLite 的 lower 只处理 ASCII；逐行匹配支持非 ASCII 名称，找到多一条后结束。
 	search := strings.ToLower(q.Search)
 	for rows.Next() {

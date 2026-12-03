@@ -321,6 +321,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	if pending != nil {
 		previous = pending.Config
 	}
+
 	// 1. 导入也走同一秘密抽取路径，磁盘文件中的明文不会直接进入 Pending。
 	if base == nil && raw == nil {
 		if _, development := s.opt.Development[id]; development {
@@ -368,6 +369,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 			return nil, err
 		}
 	}
+
 	// 2. 先统一旧导入的明文和引用，保留提交对象中省略的秘密；显式 null 继续表示删除。
 	plain, err := secrets.Resolve(ctx, id, previous)
 	if err != nil {
@@ -403,6 +405,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	if err != nil {
 		return nil, err
 	}
+
 	// 3. Replace 再次检查 Active，防止候选提交期间的陈旧编辑。
 	var saved config.Pending
 	if revision == nil {
@@ -735,6 +738,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 	if err := replaceDevelopmentConfig(name, candidate); err != nil {
 		return nil, err
 	}
+
 	// 2. 重启失败保留已保存文件并返回完整错误，调用方可修订后再次重启。
 	if err := s.opt.RestartDevelopment(ctx, id); err != nil {
 		return nil, err

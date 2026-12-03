@@ -80,6 +80,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	} else if !generationName(req.FromGeneration) || (req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME && req.NewGeneration != req.FromGeneration) {
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "invalid source generation or resume generation mismatch"}
 	}
+
 	// 1. 先取跨代次进程锁，确保目录和数据库操作不会与旧 SDK 重叠。
 	lock, err := oslock.TryLock(filepath.Join(req.PluginDir, wire.RuntimeLockFile))
 	if errors.Is(err, oslock.ErrLocked) {
@@ -110,6 +111,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME {
 		return prepared, nil
 	}
+
 	// 2. 独占创建目标目录，既有候选保持原样。
 	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
 		return nil, err
@@ -124,6 +126,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL {
 		return prepared, nil
 	}
+
 	// 3. 先备份并校验临时库，完整落盘后才发布 db.sqlite。
 	temporary, err := os.CreateTemp(directory, temporaryPattern)
 	if err != nil {

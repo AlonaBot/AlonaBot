@@ -63,6 +63,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	if err := edit(draft); err != nil {
 		return fmt.Errorf("edit %s: %w", f.name, err)
 	}
+
 	// 2. 从最终格式重新解析，诊断中的行列对应将要保存的内容。
 	content, err = draft.formatted()
 	if err != nil {
@@ -76,6 +77,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", f.name, err)
 	}
+
 	// 3. 重命名成功后才发布成对的文档和设置。
 	if err := replaceFile(f.name, content); err != nil {
 		return err

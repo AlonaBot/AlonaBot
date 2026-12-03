@@ -128,6 +128,7 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
+
 	// 2. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
 	ctx, cancel := context.WithTimeout(ctx, i.options.ConfirmTimeout)
 	defer cancel()
@@ -161,6 +162,7 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if sendError != nil {
 		return sendError
 	}
+
 	// 3. 取消与点击可能同时就绪，继续执行前仍以父调用的存活状态为准。
 	var allowed bool
 	select {

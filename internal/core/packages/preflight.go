@@ -1,12 +1,12 @@
 // Package packages 在安装前检查组件安装包：受控解压归档，
-// 核对包内 manifest，并把通过检查的候选移入不可变的包目录。
+// 核对包内 manifest，并把通过检查的安装包移入不可变的包目录。
 //
 // 包不下载归档、不登记安装、不持久化来源信任。
 //
 // 包的组成：
-//   - [Preflight] 核对归档与 manifest，返回暂存目录中的 [Candidate]。
+//   - [Preflight] 核对归档与 manifest，返回暂存目录中的 [Staged]。
 //   - [Extract] 按 [Limits] 受控解压 tar.gz，只接受普通文件和目录。
-//   - [Candidate.MoveTo] 与 [Candidate.Discard] 结束暂存目录的生命周期。
+//   - [Staged.MoveTo] 与 [Staged.Discard] 结束暂存目录的生命周期。
 package packages
 
 import (
@@ -75,8 +75,8 @@ type Input struct {
 	ArchivePath string
 }
 
-// Candidate 是通过预检、仍在暂存目录中的安装包。
-type Candidate struct {
+// Staged 是通过预检、仍在暂存目录中的安装包。
+type Staged struct {
 	Dir      string // 暂存目录；MoveTo 成功或 Discard 后为空
 	Manifest *manifest.Manifest
 	Digest   []byte   // 不可变包目录和安装记录使用的归档摘要。
@@ -88,7 +88,7 @@ type Candidate struct {
 // 任何一步失败都会删除已建的暂存目录。校验失败返回带协议错误码的 *validate.Error：
 // 来源不符为 PERMISSION_DENIED，平台不符为 UNSUPPORTED，超出上限为
 // RESOURCE_EXHAUSTED，归档或 manifest 无效为 INVALID_ARGUMENT。
-func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
+func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	// 1. 检查归档大小并计算现有不可变包标识。
 	archive, err := os.Open(in.ArchivePath)
 	if err != nil {
@@ -170,10 +170,12 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 	if err := checkChangelog(dir, m.Version); err != nil {
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
+
 	// 4. 示例图片来自已检查的声明；解压已拒绝链接，仍需核对普通文件与图片签名。
 	if err := checkExampleImages(dir); err != nil {
 		return nil, err
 	}
+
 	// 5. 进程包的外置构建信息须来自同一入口，并与声明的平台一致。
 	if m.Role != manifest.RoleWebUI || m.Entrypoint != "" {
 		if err := checkBuildInfo(dir, m); err != nil {
@@ -181,7 +183,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 		}
 	}
 	keep = true
-	return &Candidate{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
+	return &Staged{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
 }
 
 func checkExampleImages(dir string) error {
@@ -374,7 +376,7 @@ func writeFile(target string, content io.Reader, h *tar.Header) error {
 //
 // 目标已存在时返回 ALREADY_EXISTS，绝不覆盖。暂存目录与 packagesRoot 须在同一文件系统，
 // 由调用方保证；os.Rename 失败时原样返回错误。
-func (c *Candidate) MoveTo(packagesRoot string) (string, error) {
+func (c *Staged) MoveTo(packagesRoot string) (string, error) {
 	parent := filepath.Join(packagesRoot, c.Manifest.ID)
 	if err := os.MkdirAll(parent, dirMode); err != nil {
 		return "", fmt.Errorf("create package parent: %w", err)
@@ -392,8 +394,8 @@ func (c *Candidate) MoveTo(packagesRoot string) (string, error) {
 	return final, nil
 }
 
-// Discard 删除暂存目录；候选已移动或已丢弃时什么也不做。
-func (c *Candidate) Discard() error {
+// Discard 删除暂存目录；安装包已移动或已丢弃时什么也不做。
+func (c *Staged) Discard() error {
 	if c.Dir == "" {
 		return nil
 	}
@@ -492,6 +494,7 @@ func compareChangelogVersions(a, b string) int {
 			return order
 		}
 	}
+
 	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
 	if left[4] == right[4] {
 		return 0
@@ -502,6 +505,7 @@ func compareChangelogVersions(a, b string) int {
 	if right[4] == "" {
 		return -1
 	}
+
 	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
 	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
 	for i := range min(len(leftParts), len(rightParts)) {

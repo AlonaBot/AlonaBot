@@ -84,6 +84,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		return state.ConfigOperation{}, err
 	}
 	defer doneWork()
+
 	// 1. 先核对原操作与基线，逐组件串行保证重复提交复用同一结果。
 	if operation, err := s.opt.Store.ConfigOperation(ctx, id, request.OperationID); err == nil {
 		if operation.BaseGeneration != request.BaseGeneration || operation.BaseRevision != request.BaseRevision {
@@ -141,6 +142,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	operation := state.ConfigOperation{OperationID: request.OperationID, PluginID: id, BaseGeneration: active, BaseRevision: current.Revision,
 		Revision: current.Revision + 1, SessionID: caller.SessionKey, State: "preparing", ConfigJSON: input, SecretPaths: current.SecretPaths,
 		Corrections: "[]", ChangedPaths: "[]"}
+
 	// 2. RPC 前持久化身份，准备结果以原 Session 的有效值为准。
 	if err := s.opt.Store.CreateConfigOperation(ctx, operation); err != nil {
 		return operation, err
@@ -179,6 +181,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	if err != nil {
 		return s.failConfig(ctx, operation, err)
 	}
+
 	// 3. Core 复核实际变化与校正结果，再抽取秘密并保存候选。
 	mode, paths, err := declaration.Changes(oldPlain, []byte(prepared.ConfigJson))
 	if err != nil {
@@ -225,6 +228,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	if extractErr != nil {
 		return s.failConfig(ctx, operation, extractErr)
 	}
+
 	// 4. 重启复用候选编排，热更新确认后才切换持久指针；丢失确认查询原 Session。
 	if mode == configschema.ReloadRestart {
 		_, discardErr := configRPC(ctx, plugin, wire.ServiceConfigDiscard, rpc)
@@ -265,6 +269,7 @@ func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOpera
 		}
 		return operation, reconcileErr
 	}
+
 	// 2. 旧 SDK 在新 Session 启动时校正配置，以实际生效的快照和修订记录结果。
 	current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
 	if err != nil {

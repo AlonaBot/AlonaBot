@@ -101,6 +101,7 @@ func callMessageQuery(ctx context.Context, name string, request, result proto.Me
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+
 	// 2. 分别解码安全错误和有效载荷，解码失败时保留已有错误。
 	var publicError error
 	if response.Err != nil {

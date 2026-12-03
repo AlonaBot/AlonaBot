@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Agent message events run before Raw handlers, preventing catch-all listeners from consuming mentions, private chats, or wake-word messages first. Path commands and all five text matchers retain precedence; an Agent stop skips later Raw handlers and message events ([#378](https://github.com/AlonaBot/AlonaBot/pull/378)).
 - Core validates ordinary inbound message chains before advancing the receive cursor and rechecks PreEvent rewrites, keeping malformed entity ranges out of plugins ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - When a partial platform send and reply-decoration storage both fail, callers receive both error reasons and existing receipts, preserving the platform error code and trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - Cancelling a source build or stopping Core reclaims the managed Go command and its compiler descendants before releasing the build lock and temporary directory ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
@@ -25,6 +26,6 @@
 
 ### Changed
 
-- **SDK source API change**: renamed `sdk/bus` and the matching Core package to `pubsub`; split `sdk.Context` by command, event, rule, service, task, subscription, hook, and continuation. Update callback parameters and use `ContinuationContext` to wait for messages; see [migration examples](../../docs/development.md#choose-context-by-callback). Wire names and delivery semantics remain unchanged ([#354](https://github.com/AlonaBot/AlonaBot/pull/354)).
+- **SDK source API change**: renamed `sdk/bus` and the matching Core package to `pubsub`; split `sdk.Context` by command, event, rule, service, task, subscription, hook, and continuation. Update callback parameters and use `ContinuationContext` to wait for messages; see [migration examples](../../docs/en/development/contexts.md#choose-context-by-callback). Wire names and delivery semantics remain unchanged ([#354](https://github.com/AlonaBot/AlonaBot/pull/354)).
 - Support field-level hot/restart configuration application with independent revisions, idempotent operations, and reconciliation; preserve immediate Profile overrides and original generation rollback ([#358](https://github.com/AlonaBot/AlonaBot/pull/358)).
 - **Library-mode API change**: the library-mode entry moved from the module root package `github.com/AlonaBot/AlonaBot` to `github.com/AlonaBot/AlonaBot/embedded`; functions, options and behavior are unchanged. Host programs change the import to `github.com/AlonaBot/AlonaBot/embedded` and replace references such as `alonabot.Run`, `alonabot.Start`, `alonabot.Plugin`, `alonabot.DataDir` and `*alonabot.Core` with the `embedded.` prefix. `alonabot build` now detects library applications by a main package importing that package. `plugintest` usage is unchanged ([#376](https://github.com/AlonaBot/AlonaBot/pull/376)).

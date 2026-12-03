@@ -46,6 +46,7 @@ func TestPackAssets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+
 	// 2. 生成与打包共用资源快照，实际归档中的可执行文件保持资源外置。
 	snapshot, err := scanProject(t.Context(), generate.Options{Dir: project})
 	if err != nil {

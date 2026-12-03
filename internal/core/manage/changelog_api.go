@@ -81,6 +81,7 @@ func readChangelog(root fs.FS, acceptLanguage string) (changelogResponse, error)
 	if err != nil {
 		return result, err
 	}
+
 	// 1. 先确定版本顺序，响应语言取最新版本实际采用的语言。
 	slices.SortStableFunc(versions, func(a, b fs.DirEntry) int { return -compareChangelogVersions(a.Name(), b.Name()) })
 	tags, _, _ := language.ParseAcceptLanguage(acceptLanguage)
@@ -186,6 +187,7 @@ func compareChangelogVersions(a, b string) int {
 			return order
 		}
 	}
+
 	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
 	if left[4] == right[4] {
 		return 0
@@ -196,6 +198,7 @@ func compareChangelogVersions(a, b string) int {
 	if right[4] == "" {
 		return -1
 	}
+
 	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
 	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
 	for i := range min(len(leftParts), len(rightParts)) {

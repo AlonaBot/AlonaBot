@@ -35,6 +35,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 	if current.Phase == phaseCommitted {
 		return errors.Join(cause, precondition("cannot abort a committed candidate"))
 	}
+
 	// 1. 元数据失败也先关闭候选，防止未提交进程继续占有写入资源。
 	markErr := o.save(ctx, r, phaseFailed)
 	if cause != nil {
@@ -53,6 +54,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 	if err := o.save(ctx, r, phaseFailed); err != nil {
 		return errors.Join(cause, err)
 	}
+
 	// 2. 停止失败的旧树仍须交给原 Stop 路径确认；取锁失败保留全部恢复材料。
 	if r.stopAttempted && !r.oldStopped {
 		if err := o.opt.Stop(ctx, r.record.PluginID, stopReason(Kind(r.record.Kind))); err != nil {
@@ -72,8 +74,9 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 	if active == r.Generation {
 		return errors.Join(cause, state.ErrStaleGeneration)
 	}
-	// 并发提交可能已切换权威；只丢弃本候选，Resume 按当前 Active 建立新 Session。
+
 	// 3. 清理不越过其他操作、已提交代次或 Pending 的有效引用。
+	// 并发提交可能已切换权威；只丢弃本候选，Resume 按当前 Active 建立新 Session。
 	cleanupErr := o.discardGeneration(ctx, r)
 	if cleanupErr == nil {
 		cleanupErr = o.discardPackage(ctx, r)

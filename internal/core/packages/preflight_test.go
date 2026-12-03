@@ -160,15 +160,15 @@ func TestProjectManifestPreflight(t *testing.T) {
 	entries := validEntries()
 	entries[0].body = string(data)
 	p := newPackage(t, entries)
-	candidate, err := Preflight(p.input, filepath.Join(p.root, "staging"), NewLimits(tune.Defaults()))
+	staged, err := Preflight(p.input, filepath.Join(p.root, "staging"), NewLimits(tune.Defaults()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := candidate.Manifest
+	m := staged.Manifest
 	if m.Name != parsed.Manifest.Name || m.Description != parsed.Manifest.Description || m.Author != parsed.Manifest.Author {
-		t.Errorf("candidate author fields = %q, %q, %q", m.Name, m.Description, m.Author)
+		t.Errorf("staged author fields = %q, %q, %q", m.Name, m.Description, m.Author)
 	}
-	if err := candidate.Discard(); err != nil {
+	if err := staged.Discard(); err != nil {
 		t.Fatal(err)
 	}
 }

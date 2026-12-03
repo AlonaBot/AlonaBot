@@ -79,6 +79,7 @@ func RunVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]ui
 	for _, id := range applied {
 		done[id] = true
 	}
+
 	// 2. 每一步独立提交，失败时保留此前已完成的步骤。
 	var ran []uint32
 	for _, migration := range migrations {

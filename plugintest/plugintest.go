@@ -161,6 +161,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 		apply(&o)
 	}
 	o.addLLM()
+
 	// 1. 身份来自生成 manifest，配置按开发组件的目录规则写入。
 	dir := t.TempDir()
 	pluginID := func(p *sdk.Plugin) string {
@@ -288,6 +289,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	if err := os.WriteFile(filepath.Join(dir, coreConfigFile), configuration, 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	// 2. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Harness{traceOwners: map[string]string{}, instances: instanceMap, cores: map[string]adapter.Core{}, fixtures: map[string]map[string]Media{}, changed: make(chan struct{}), t: t, ctx: ctx, pending: make(map[string]chan dispatchResult), plugins: make(map[*sdk.Plugin]string)}
@@ -320,6 +322,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 		t.Fatalf("start plugin test harness: %v", err)
 	}
 	h.debugClient = &sdkdebug.Client{URL: h.bridge.DebugURL, Host: h.bridge.DebugHost, Token: h.bridge.DebugToken}
+
 	// 3. Wait 完成后再注销，保留停止期间的桥接生命周期。
 	h.close = sync.OnceValue(func() error { cancel(); err := core.Wait(); unregister(); return err })
 	t.Cleanup(func() {

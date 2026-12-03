@@ -52,6 +52,7 @@ func Generate(project *Manifest, build BuildInfo) ([]byte, error) {
 			m.PrepareEffects = build.PrepareEffects
 		}
 	}
+
 	// 2. 沿用结构体字段顺序，按角色移除不允许输出的字段。
 	var node yaml.Node
 	if err := node.Encode(&m); err != nil {
@@ -89,6 +90,7 @@ func Generate(project *Manifest, build BuildInfo) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("marshal package manifest: %w", err)
 	}
+
 	// 3. 输出与安装入口使用相同的严格校验，保留完整错误。
 	if _, err := Parse(data); err != nil {
 		return nil, err

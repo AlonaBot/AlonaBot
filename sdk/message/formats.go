@@ -102,6 +102,7 @@ func StandardFormats() []MessageFormat {
 		{"forward", "Forward bot-authored nodes or confirmed messages from the same session and instance; nodes may be mixed.", map[string]any{"nodes": array(map[string]any{"oneOf": []any{object(map[string]any{"parts": array(map[string]any{"$ref": "#/$defs/part"})}, "parts"), object(map[string]any{"message_ref": text}, "message_ref")}})}, []string{"nodes"}, `{"type":"forward","nodes":[{"parts":[{"type":"text","text":"Summary"}]},{"message_ref":"<confirmed-message-ref>"}]}`},
 		{"buttons", "Rows of link buttons or visible choices; a choice submits its label as the clicking user's input.", map[string]any{"rows": array(array(button))}, []string{"rows"}, `{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Documentation","url":"https://example.com/docs"}]]}`},
 	}
+
 	// 2. 递归节点引用同一组片段 Schema，扩展保持通用载荷形状。
 	var alternatives []any
 	for _, part := range parts {
@@ -114,6 +115,7 @@ func StandardFormats() []MessageFormat {
 		"version": map[string]any{"type": "integer", "minimum": 1},
 		"payload": map[string]any{"type": "object"},
 	}, "type", "version", "payload"))
+
 	// 3. 为每个格式编码字段 Schema 和完整发送例子。
 	out := make([]MessageFormat, 0, len(parts))
 	for i, part := range parts {

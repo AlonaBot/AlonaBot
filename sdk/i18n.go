@@ -68,6 +68,7 @@ func translate(ctx context.Context, actorLocale, key string, args []any) string 
 			session = snapshot
 		}
 	}
+
 	// 2. 只格式化成对参数；诊断中仅保留名字或位置。
 	var problems []string
 	if len(args)%2 != 0 {
@@ -90,6 +91,7 @@ func translate(ctx context.Context, actorLocale, key string, args []any) string 
 		text, catalogProblems = session.messages.Text([]string{actorLocale, session.defaultLocale}, key, values)
 		problems = append(problems, catalogProblems...)
 	}
+
 	// 3. LoadOrStore 保证并发调用同一问题时只产生一条日志。
 	for _, problem := range problems {
 		if _, loaded := session.warned.LoadOrStore([2]string{key, problem}, struct{}{}); !loaded {

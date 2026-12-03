@@ -170,6 +170,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 			err = errors.Join(err, current.Session.Close())
 		}
 	}()
+
 	// 1. 读取同一次操作的有效集合，离线插件在下次 Bootstrap 接收。
 	schema, err := a.profileSchema(ctx, id)
 	if err != nil {
@@ -188,6 +189,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	if err != nil {
 		return err
 	}
+
 	// 2. 等待完整替换确认；任何发送、业务或协议错误沿原 Session 退出路径处理。
 	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
 	if err != nil {

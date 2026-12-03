@@ -94,6 +94,8 @@ func (b *Broker) Release(c router.Caller) {
 	}
 }
 
+// call 执行 Call、CallSession 与流式调用共用的转发流程。target 非 nil 时只发往该 Session，不唤醒休眠插件；
+// stream 非 nil 时按流式调用转发并记录增量契约。期限取 in.Deadline，缺省为 requestTimeout；所有错误结果都带 trace ID。
 func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) (result wire.Response) {
 	// 冷启动也使用本次调用开始时固定的期限。
 	deadline := in.Deadline
@@ -103,6 +105,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	ctx, stopDeadline := context.WithDeadline(ctx, deadline)
 	defer stopDeadline()
 	deadline, _ = ctx.Deadline()
+
 	trace := in.TraceID
 	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
 		trace = parent.TraceID
@@ -112,6 +115,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 			result.Err.TraceId = bytes.Clone(trace)
 		}
 	}()
+
 	// 1. 目标语法必须先于插件与服务查找检查。
 	pluginID, name, ok := strings.Cut(in.Target, "/")
 	if !ok || !validate.IsServiceName(name) {
@@ -126,6 +130,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	} else if _, err := validate.PluginID(pluginID); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target")
 	}
+
 	var plugin router.Plugin
 	var destination router.Caller
 	var routes []*pb.RouteDescriptor
@@ -162,6 +167,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "offline")
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active")
 	}
+
 	var service *pb.RouteDescriptor
 	for _, route := range routes {
 		if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE && route.GetService().GetServiceName() == name {
@@ -172,7 +178,8 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if service == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "service not found")
 	}
-	// 2. Caller 来自认证 Session；Core 与本插件始终满足缺省访问规则。
+
+	// 2. 流式调用要求服务声明了增量 Schema；再做访问检查，Caller 来自认证 Session，Core 与本插件始终满足缺省访问规则。
 	spec := service.GetService()
 	if stream != nil && spec.GetDeltaSchemaId() == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service does not declare stream deltas")
@@ -195,6 +202,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "denied")
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied")
 	}
+
 	payload := in.Payload
 	if payload.Encoding != spec.GetEncoding() || payload.SchemaID != service.GetInputSchemaId() || payload.SchemaVersion != service.GetInputSchemaVersion() {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input does not match registered encoding or schema")
@@ -203,6 +211,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if payload.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(payload.Bytes) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input is not valid UTF-8 JSON")
 	}
+
 	// 3. 父附件由 Core 保留；每次复制祖先链，防止独立并发调用修改同一底层切片。
 	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, TraceID: in.TraceID, Depth: 2}
 	trusted := &pb.InvocationContext{}
@@ -219,9 +228,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		invocation.Depth = parent.Depth + 1
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
 	}
+
 	if self, _ := ctx.Value(selfToolCallKey{}).(bool); !self || pluginID != c.PluginID {
 		invocation.Chain = append(invocation.Chain, c.PluginID)
 	}
+
 	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
 		b.metrics.Add(pluginID, "service", "cycle")
 		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "service call chain contains target plugin")
@@ -230,6 +241,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.metrics.Add(pluginID, "service", "depth")
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "service call chain exceeds maximum depth")
 	}
+
 	// 准入全部通过后才唤醒；等待不持转发表锁，也不占目标 Session 的业务槽。
 	if b.ensureActive != nil && target == nil {
 		release, err := b.ensureActive(ctx, pluginID, int64(len(payload.Bytes)))
@@ -263,6 +275,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied after wake")
 		}
 	}
+
 	if invocation.ProfileID != "default" {
 		trusted.ProfileId = invocation.ProfileID
 	}
@@ -270,6 +283,8 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	trusted.Scopes = invocation.Scopes
 	trusted.SendForbidden = invocation.SendForbidden
 	request := &pb.ServiceInvocation{RouteId: service.GetRouteId(), Context: trusted, Encoding: payload.Encoding, SchemaId: payload.SchemaID, SchemaVersion: payload.SchemaVersion, Payload: payload.Bytes}
+
+	// 4. 组装 ServiceInvocation。流式调用还要求目标 Session 已协商 service_stream，并写入 Core 分配的 stream_id 与服务声明的增量编码和 Schema。
 	if stream != nil {
 		if !b.router.SupportsCapability(destination, wire.CapabilityServiceStream, wire.ServiceCapabilityVersion) {
 			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", wire.CapabilityServiceStream, wire.ServiceCapabilityVersion))
@@ -279,12 +294,14 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		stream.schemaID = spec.GetDeltaSchemaId()
 		stream.schemaVersion = spec.GetDeltaSchemaVersion()
 	}
+
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service invocation failed")
 	}
-	// 4. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
+
+	// 5. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
 	if ctx.Err() != nil {
 		b.metrics.Add(pluginID, "service", "cancelled")
 		if ctx.Err() == context.DeadlineExceeded {
@@ -317,9 +334,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		b.mu.Unlock()
 	}()
 	defer invocation.Begin()()
+
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), TraceID: invocation.TraceID, Deadline: deadline, Attach: invocation,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
-	// 5. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
+
+	// 6. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
 	if response.Err != nil || err != nil {
 		code := validate.PublicCode(wire.CodeOf(err))
 		message := "service call failed"
@@ -341,6 +360,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		response.Err = &pb.ErrorInfo{Code: code, SafeMessage: message}
 		return response
 	}
+
 	out := response.Payload
 	if out.Encoding != spec.GetEncoding() || out.SchemaID != service.GetOutputSchemaId() || out.SchemaVersion != service.GetOutputSchemaVersion() || out.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(out.Bytes) {
 		slog.Warn(fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)

@@ -61,12 +61,12 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	if err != nil {
 		return req, "", err
 	}
-	candidate, err := s.prepare(ctx, req)
+	staged, err := s.prepare(ctx, req)
 	if err != nil {
 		return req, "", err
 	}
-	defer func() { err = errors.Join(err, candidate.Discard()) }()
-	m := candidate.Manifest
+	defer func() { err = errors.Join(err, staged.Discard()) }()
+	m := staged.Manifest
 	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Source != in.Source {
 		return req, "", denied("bundled update identity differs from installed binding")
 	}

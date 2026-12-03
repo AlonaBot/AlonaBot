@@ -65,7 +65,7 @@ const (
 	launchRandomBytes   = 32 // Hello 的认证 Secret 与本次开发摘要均为 256 bit 随机值。
 	defaultLocale       = "en-US"
 	emptyConfig         = "{}"
-	packageDigestPrefix = 12 // 与 packages.Candidate.MoveTo 的不可变目录命名一致。
+	packageDigestPrefix = 12 // 与 packages.Staged.MoveTo 的不可变目录命名一致。
 )
 
 // Component 保留开发组件的角色与装配资源，由对应的构造函数生成。
@@ -309,7 +309,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 			harness.Dispatched(result)
 		}
 	}
-	a.router = router.New(router.Options{Dispatched: dispatched, MessageConfig: messageConfig, Profile: a.resolveProfile, EnsureActive: a.ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: dispatched, MessageConfig: messageConfig, Profile: a.resolveProfile, EnsureActive: a.ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: p, CommandState: p.CommandState, Prefixes: a.commandPrefixes, CommandNames: p.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
@@ -528,7 +528,7 @@ func (r *runningComponent) exited() <-chan struct{} {
 	return r.finished
 }
 
-// WaitTree 与 KillTree 让 host 的同一停止状态机等待 goroutine；总截止只报告超时。
+// Exited、WaitTree 与 KillTree 让 host 的同一停止状态机等待 goroutine；总截止只报告超时。
 func (r *runningComponent) Exited() <-chan struct{} { return r.finished }
 func (r *runningComponent) WaitTree(deadline time.Time) (bool, error) {
 	timer := time.NewTimer(time.Until(deadline))
@@ -640,6 +640,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	id := entry.manifest.ID
 	const configFile = "config.json"
 	const databaseFile = "dev.sqlite"
+
 	// 1. 每次启动读取原配置，SDK 随后按首装顺序准备；文件内容保持原样。
 	pluginDir := filepath.Join(dir, "plugins", id)
 	configPath := filepath.Join(pluginDir, configFile)
@@ -752,6 +753,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	if err := c.assembly.bootstrapProfiles(ctx, id, schemas.config, boot); err != nil {
 		return err
 	}
+
 	// 3. 独立进程与同进程共用开发配置、数据库和固定代次。
 	if entry.executable != "" {
 		boot.PackageDir = entry.packageDir
@@ -794,6 +796,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		logComponentStarted(install, generation, mode, pid)
 		return nil
 	}
+
 	// 4. 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
 	if err := c.recordRuntime(ctx, install, state.RuntimeWaking, "starting"); err != nil {
 		return err
@@ -1105,6 +1108,7 @@ func (c *Core) prepareCandidate(ctx context.Context, id string, prepare func(con
 			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), a.candidate.install, state.RuntimeFailed, "candidate failed"))
 		}
 	}()
+
 	// 1. 准备失败由 Journal 中止，恢复直接在当前运行循环执行。
 	r, err := prepare(ctx)
 	if err != nil {
@@ -1119,6 +1123,7 @@ func (c *Core) prepareCandidate(ctx context.Context, id string, prepare func(con
 		return nil, a.journal.Abort(ctx, r, err)
 	}
 	kind := journal.Kind(record.Kind)
+
 	// 2. 提交返回进程所有权，激活失败也登记诊断并交给退出观察者。
 	process, err := a.journal.Commit(ctx, r)
 	if process == nil {
@@ -1151,6 +1156,7 @@ func (c *Core) prepareCandidate(ctx context.Context, id string, prepare func(con
 		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to assemble committed generation %s for component %s during operation %s: %v", r.Generation, id, r.OpID, failure), "plugin_id", id, "op_id", r.OpID, "generation_id", r.Generation, "kind", kind, "error", failure)
 		return running, errors.Join(failure, running.instance.Session.Close(), c.recordRuntime(context.WithoutCancel(ctx), running.install, state.RuntimeFailed, "candidate assembly failed"))
 	}
+
 	// 3. ACTIVATED 成功后发布业务入口，再启动 Adapter 实例。
 	if attachErr := a.attach(ctx, running); attachErr != nil {
 		return degraded(attachErr)
@@ -1232,7 +1238,7 @@ func (m managedCandidates) Reload(ctx context.Context, id string, manualMigratio
 }
 
 // Update 把已预检的候选交给一次 Core 操作。
-func (m managedCandidates) Update(ctx context.Context, id string, staged *packages.Candidate, manualMigrationApproved bool) error {
+func (m managedCandidates) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
 	return m.core.operation(ctx, func(ctx context.Context) error {
 		return m.apply(ctx, id, func(ctx context.Context) (*journal.Result, error) {
 			return m.core.assembly.journal.Prepare(ctx, id, journal.KindUpdate, staged, manualMigrationApproved, nil)

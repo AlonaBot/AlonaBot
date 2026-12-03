@@ -22,6 +22,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	if !i.running || p.session == nil || p.session.Session != i.session || p.instances[i.id] != i {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
+
 	// 2. 复制声明，以实例能力覆盖明确拒绝项和文本限额。
 	descriptor := p.session.Adapter
 	description := &pb.MessageDescription{}
@@ -50,6 +51,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	for _, r := range descriptor.GetMessageCombinations() {
 		description.Combinations = append(description.Combinations, proto.CloneOf(r))
 	}
+
 	// 3. 缺少格式声明时仍保留实例文本限额，支持状态为 unknown。
 	for _, capability := range i.capabilities {
 		if capability.Name != "message.send" || capability.TextLimit == nil {
@@ -89,6 +91,7 @@ func (i *instance) CheckMessage(ctx context.Context, target *pb.Target, chain *p
 	if !supported {
 		return pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, nil
 	}
+
 	// 2. 不持进程状态锁发起 RPC，允许 Adapter 回调 Core；有效状态与错误同时保留。
 	request, err := payload(&pb.AdapterSendRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Chain: chain})
 	if err != nil {
@@ -112,6 +115,7 @@ func (i *instance) CheckMessage(ctx context.Context, target *pb.Target, chain *p
 	if _, ok := pb.SupportStatus_name[int32(result.Status)]; !ok {
 		return pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "invalid adapter check status"}
 	}
+
 	// 3. 成功响应须来自仍登记的实例，避免采用重启前的结果。
 	p := i.process
 	p.mu.Lock()

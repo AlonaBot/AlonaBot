@@ -10,11 +10,12 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 ## 选择唯一所有者
 
 - 协议字段与消息结构：[Protobuf 定义](../../../contracts/proto/alonabot/v1)；文档只解释，不另立契约。
-- 整体设计与设计理由：[设计导读](../../../docs/design.zh-CN.md)，核心机制变化时同步。
-- 模块边界、依赖方向与状态归属：[ARCHITECTURE.md](../../../ARCHITECTURE.md)。
-- Go 风格、注释与测试提交：[编码规范](../../../docs/coding-standards.zh-CN.md)。
-- 工具、命令、验证与 CI：[源码开发](../../../docs/development.zh-CN.md)。
-- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；Agent 契约：[Agent API](../../../docs/agent-api.zh-CN.md)。
+- 整体设计与设计理由：[设计导读](../../../docs/zh-CN/concepts/README.md)，核心机制变化时同步。
+- 模块边界、依赖方向与状态归属：[架构地图](../../../docs/zh-CN/architecture/README.md)。
+- Go 风格、注释与测试提交：[编码规范](../../../docs/zh-CN/standards/README.md)。
+- 领域术语：[术语表](../../../docs/zh-CN/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
+- 工具、命令、验证与 CI：[源码开发](../../../docs/zh-CN/development/README.md)。
+- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；Agent 契约：[Agent API](../../../docs/zh-CN/reference/agent/README.md)。
 - 打包与发布：[发行维护](../../../docs/releasing.md)。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。
@@ -23,7 +24,7 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 
 ## 保持说明可用
 
-内部维护说明、注释、commit message 和仓库技能用简体中文；用户与开发指南提供中英两份，路径相同、内容同步。标识符、命令和报错保留原文。技能的 `name` 与目录一致，`description` 写明触发条件；`agents/openai.yaml` 的提示引用 `$技能名`，不依赖维护者机器路径、全局技能或个人代理配置。
+内部维护说明、注释、commit message 和仓库技能用简体中文；用户与开发指南提供中英两份：`docs/zh-CN/` 与 `docs/en/` 下的相对路径一一对应、内容同步，架构地图与发行维护只有中文。文档按 wiki 方式组织：一页只讲一个主题，目录的 `README.md` 列出本目录页面并各附一行摘要，[文档索引](../../../docs/index.md)列出全部页面；新增、改名或删除页面时同步这两处。标识符、命令和报错保留原文。技能的 `name` 与目录一致，`description` 写明触发条件；`agents/openai.yaml` 的提示引用 `$技能名`，不依赖维护者机器路径、全局技能或个人代理配置。
 
 普通文档标题后的导语说明负责范围与更新时机。新增规则前先找现有所有者，不在多处重复。代码注释的写法见[注释技能](../alonabot-code-commenting/SKILL.md)。
 

@@ -256,6 +256,7 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, errors.Join(err, file.Close())
 	}
+
 	// 2. 响应持有已完成的归档句柄，发送结束后释放临时目录。
 	return &dataDownload{file: file, name: selected.id + "-data.zip", mediaType: "application/zip", cleanup: func() error { return os.RemoveAll(directory) }}, nil
 }
@@ -328,6 +329,7 @@ func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, erro
 	if !request.Confirm {
 		return nil, invalid("confirm=true is required")
 	}
+
 	// 1. 业务行和 KV 同一事务提交；延迟外键检查允许先删父表再删子表。
 	_, err := dataTransaction(r, selected, true, func(tx *sql.Tx) (any, error) {
 		if _, err := tx.ExecContext(r.Context(), "PRAGMA defer_foreign_keys=ON"); err != nil {
@@ -363,6 +365,7 @@ func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, erro
 		return nil, err
 	}
 	slog.InfoContext(r.Context(), "plugin data changed", "plugin_id", selected.id, "operation", "clear")
+
 	// 2. 文件系统单独清理，错误原样返回；数据库已提交的结果保持可观察。
 	root, err := dataFilesRoot(selected)
 	if err != nil {

@@ -125,6 +125,7 @@ func (a *activation) runOnReady(m *pb.Activate) {
 		a.reportFailure(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "OnReady exceeded its budget", nil)
 		return
 	}
+
 	// 2. 写出与 ready 发布对准入串行化，避免对端已收到 ACTIVATED 而本地仍误拒请求。
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
@@ -166,6 +167,7 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 		a.ready.Store(false)
 		a.stopLifetime()
 		go a.l.closeHTTP(deadline)
+
 		// 2. 关闭回调共享独立的截止 context，最多等到 deadline。
 		ctx, cancel := context.WithDeadline(a.l.runtime.ctx, deadline)
 		done := make(chan struct{})
@@ -195,6 +197,7 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 		if err := a.l.runtime.database.Close(); err != nil {
 			componentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
 		}
+
 		// 3. 关闭 Session 并通知 serve 返回。
 		_ = a.sess.Close()
 		close(a.finished)

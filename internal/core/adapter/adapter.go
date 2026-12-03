@@ -89,6 +89,7 @@ func (r *Registry) Complete(target, inflight *pb.Target) (*pb.Target, *pb.ErrorI
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "adapter_id, adapter_instance_id"}
 	}
 	completed := proto.CloneOf(target)
+
 	// 2. 同一锁内选择实例并读取登记快照，避免默认表与实例表交错更新。
 	r.mu.RLock()
 	if completed.AdapterInstanceId == "" {
@@ -104,6 +105,7 @@ func (r *Registry) Complete(target, inflight *pb.Target) (*pb.Target, *pb.ErrorI
 	}
 	instance, ok := r.instances[completed.AdapterInstanceId]
 	r.mu.RUnlock()
+
 	// 3. 身份由实例提供，锁外读取，已给出的字段由调用方执行绑定检查。
 	if ok {
 		if completed.AdapterId == "" {

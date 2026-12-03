@@ -19,6 +19,8 @@ import (
 
 // Options 提供事件分发限额与现有的路由依赖；限额使用 tune.Values 对应值。
 type Options struct {
+	// Agent 返回 Core 安装身份中当前 Agent 的 ID；nil 时沿用普通事件分发。
+	Agent func(context.Context) (string, error)
 	// PluginMetadata 返回组件 manifest 的名称与说明；nil 时目录省略这两个字段。
 	PluginMetadata func(ctx context.Context, pluginID string) (name, description string, err error)
 	MenuStore      *state.Store // 读取会话目录，并按账号持久化菜单模式、位置与聊天关系。
@@ -200,6 +202,7 @@ func (r *Router) run(event *trustedEvent) {
 // Close 停止接纳并释放排队事件，等待运行链；ctx 到期则取消调用并等链退出，返回 ctx.Err()。
 func (r *Router) Close(ctx context.Context) error {
 	var menuWorkers []*commandSync
+
 	// 1. 在接纳锁下丢弃等待事件，并记录本次调用是否需要等运行链。
 	r.mu.Lock()
 	if !r.closed {
@@ -231,6 +234,7 @@ func (r *Router) Close(ctx context.Context) error {
 		r.cancel()
 		return nil
 	}
+
 	// 2. 等待期间保留在途关联；排空与取消同时就绪时仍保留 ctx 错误。
 	select {
 	case <-r.drained:

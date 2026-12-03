@@ -102,6 +102,7 @@ func (s *Service) append(ctx context.Context, caller router.Caller, in *wire.Inb
 			return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "conversation entry must be a JSON object")
 		}
 	}
+
 	// 2. 身份只取自 Mux，在单个事务中按请求顺序追加。
 	lastSeq, err := s.store.AppendConversation(ctx, caller.PluginID, request.ConversationKey, request.EntriesJson)
 	if err != nil {
@@ -122,6 +123,7 @@ func (s *Service) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	fromSeq := max(request.FromSeq, 1)
 	result := &pb.ConversationListResponse{}
 	size := 0
+
 	// 2. 每批固定条数，逐条计入 repeated 消息的 tag、长度前缀和内容。
 	for {
 		entries, err := s.store.ListConversation(ctx, caller.PluginID, request.ConversationKey, fromSeq, readBatchEntries)

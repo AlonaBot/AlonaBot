@@ -114,6 +114,7 @@ func (s *Service) query(ctx context.Context, from configschema.OptionsFrom, q Qu
 	if q.Limit == 0 || q.Limit > s.opt.Page {
 		q.Limit = s.opt.Page
 	}
+
 	// 2. 内置来源在进程内读取；组件来源沿用 Broker 的访问和 Session 校验。
 	var page Page
 	var err error
@@ -132,6 +133,7 @@ func (s *Service) query(ctx context.Context, from configschema.OptionsFrom, q Qu
 	if err != nil {
 		return Page{}, err
 	}
+
 	// 3. 按值查询只返回请求的存储值，统一执行分页上限。
 	if len(q.Values) > 0 {
 		selected := make([]Option, 0, len(page.Options))

@@ -329,6 +329,7 @@ func call(ctx context.Context, candidate candidate, request, result proto.Messag
 		}
 		return failure(code, err.Error())
 	}
+
 	// 2. 插件返回值是信任边界，须匹配本阶段的响应类型。
 	payload := response.Payload
 	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(result) || payload.SchemaVersion != schemaVersion {

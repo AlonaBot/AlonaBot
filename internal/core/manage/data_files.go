@@ -247,6 +247,7 @@ func dataUpload(root *os.Root, name string, body io.Reader, overwrite bool) (err
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+
 	// 2. 正文完整写入并关闭后发布，失败只清理本次临时文件。
 	temporary := ".upload-" + rand.Text()
 	file, err := directory.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

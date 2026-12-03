@@ -20,7 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
-const packageDigestPrefix = 12 // packages.Candidate.MoveTo 的不可变目录摘要前缀。
+const packageDigestPrefix = 12 // packages.Staged.MoveTo 的不可变目录摘要前缀。
 
 // Collect 删除无人引用的代次、程序包和 secret；返回已删除的文件系统路径及完整错误。
 // 调用方须串行化管理操作；本函数另持逐插件状态锁，保护引用读取与删除的顺序。

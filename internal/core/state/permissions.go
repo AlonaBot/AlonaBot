@@ -68,6 +68,7 @@ func (s *Store) SetAdapterInstanceAccess(ctx context.Context, pluginID string, a
 			}
 			return err
 		}
+
 		// 2. 清除旧集合并写入新许可，任一步失败均回滚整次替换。
 		if err := tx.Where(&adapterPermission{PluginID: pluginID}).Delete(&adapterPermission{}).Error; err != nil {
 			return err

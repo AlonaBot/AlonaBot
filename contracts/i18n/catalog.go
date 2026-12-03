@@ -42,6 +42,7 @@ func Parse(files map[string][]byte) (*Catalog, []Problem) {
 	catalog := &Catalog{messages: make(map[string]map[string][]fragment), commands: make(map[string]map[string]string), metadata: make(map[string]map[string]string), pages: make(map[string]map[string]string)}
 	var problems []Problem
 	needsSource := false
+
 	// 1. 编译单文件文案，结构问题保留文件名与 JSON 路径。
 	for _, file := range slices.Sorted(maps.Keys(files)) {
 		locale := strings.TrimSuffix(file, catalogExtension)
@@ -134,6 +135,7 @@ func Parse(files map[string][]byte) (*Catalog, []Problem) {
 		catalog.messages[locale] = messages
 		catalog.locales = append(catalog.locales, locale)
 	}
+
 	// 2. 以 en-US 为键与占位符集合的唯一来源。
 	if _, exists := files[sourceLocale+catalogExtension]; needsSource && !exists {
 		problems = append(problems, Problem{File: sourceLocale + catalogExtension, Message: "source catalog is missing"})

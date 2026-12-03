@@ -66,6 +66,7 @@ func (p *Policy) SetOverride(ctx context.Context, pluginID string, s Scope, o Ov
 			return invalidArgument("duplicate permission name: " + permission)
 		}
 	}
+
 	// 2. 只保存权限与启用，保留命令名以及 nil 与显式空集合的区别。
 	key := scopeKey(s)
 	err := p.store.PutCommandPolicy(ctx, state.CommandPolicy{PluginID: pluginID, Scope: key, Permissions: permissions, Enabled: o.Enabled})

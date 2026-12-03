@@ -35,6 +35,7 @@ func (s *scan) configSchema() error {
 	if present && !s.adapterProject {
 		s.result.ConfigSchema = schema.Canonical()
 	}
+
 	// 2. 复用已读原文核对 config 字段与模板；JSON 解析问题由 readI18n 报告。
 	for _, file := range slices.Sorted(maps.Keys(s.i18nFiles)) {
 		relative := filepath.ToSlash(filepath.Join(i18nDirectory, file))

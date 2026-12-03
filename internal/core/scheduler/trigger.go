@@ -63,6 +63,7 @@ func (s *Scheduler) Trigger(ctx context.Context, pluginID, jobID string, complet
 	job.state.stats.Runs++
 	now := s.now()
 	s.mu.Unlock()
+
 	// 2. 结果与 Late 槽释放继续交给统一调用路径；保留自然周期起点。
 	s.call(runContext, pluginID, reg, job, run, now, now, nil)
 	return nil
@@ -95,6 +96,7 @@ func (s *Scheduler) TriggerTask(ctx context.Context, pluginID, taskName, key str
 	s.enqueue(reg, queued)
 	s.pump(pluginID, plugin)
 	s.mu.Unlock()
+
 	// 2. 排队取消只撤回本轮触发；已经派发的调用由 Session 产生取消结果。
 	var result triggerResult
 	select {

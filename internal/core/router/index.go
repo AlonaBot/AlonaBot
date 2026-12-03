@@ -156,6 +156,7 @@ func (r *Router) rebuildCommands() {
 			return cmp.Compare(a.RouteID, b.RouteID)
 		})
 	}
+
 	// 2. 同一胜出者与被遮蔽者的关系只在新出现时记录，胜出者改变则产生新关系。
 	for _, shadow := range next.Shadows() {
 		previous := r.commands.paths[strings.Join(shadow.Path, " ")]

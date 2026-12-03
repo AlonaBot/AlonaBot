@@ -263,6 +263,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return fail(invalid("decode profile service request: " + err.Error()))
 	}
+
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
 	// ServiceProfileList 与 ServiceProfileReplaceField 允许从管理页 HTTP 上下文直接调用（后者仅能操作调用方自身插件的 profile 字段）。
 	parent, _ := in.ParentAttach.(*router.Invocation)
@@ -280,6 +281,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			}
 		}
 	}
+
 	// 3. 查询只读快照；写操作沿原锁顺序尝试互斥，避免在途 Handler 等待管理操作排空自身。
 	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		if !s.catalog.TryLock() {
@@ -493,6 +495,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		}
 		response = result
 	}
+
 	// 4. 返回同一服务声明的响应；异步 reload 的后续结果进入原状态与日志路径。
 	encoded, err := proto.Marshal(response)
 	if err != nil {

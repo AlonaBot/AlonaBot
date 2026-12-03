@@ -43,6 +43,7 @@ func testComponent(ctx context.Context, dir string, values tune.Values, stdout, 
 	if err != nil {
 		return err
 	}
+
 	// 1. 测试目录、状态库、配置与 runtime.lock 全部归本次调用所有。
 	temporary, err := os.MkdirTemp("", "alonabot-test-*")
 	if err != nil {
@@ -132,6 +133,7 @@ func testComponent(ctx context.Context, dir string, values tune.Values, stdout, 
 	}
 	defer func() { err = errors.Join(err, output.Close()) }()
 	log := &offlineLog{source: output.Plugin(m.ID, offlineGeneration)}
+
 	// 2. 真实 Core 侧校验握手和 REGISTER，提交临时代次后激活；Adapter 保持零实例。
 	running, err := supervisor.Launch(ctx, store, supervisor.Spec{Role: role, AdapterID: m.AdapterID, PluginID: m.ID, PluginDir: pluginDir, Executable: build.Executable, BuildDigest: build.Digest, GenerationID: offlineGeneration, Bootstrap: boot, ConfigSchema: resources.ConfigSchema, I18n: resources.I18n, NewCandidate: true, Limits: host.NewLimits(values), Stop: host.NewStopTiming(values), Log: log, MemorySoftLimit: values.PluginMemorySoftLimit})
 	if err != nil {

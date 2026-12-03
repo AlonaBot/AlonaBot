@@ -77,7 +77,7 @@ type MigrationMode string
 // PrepareEffects 声明准备阶段的副作用。
 type PrepareEffects string
 
-// 迁移模式与准备期副作用声明。空串表示未声明：manifest 仍可解析，但不允许自动升级。
+// 迁移模式与准备期副作用声明。空串表示未声明：manifest 仍可解析，校验返回提醒，准备与回滚按无外部副作用处理。
 const (
 	// MigrationNone 声明无需迁移。
 	MigrationNone MigrationMode = "none"
@@ -147,6 +147,7 @@ func parse(data []byte, project bool) (*Result, error) {
 			return nil, err
 		}
 	}
+
 	// 2. 严格解码单份 YAML 文档，拒绝未知字段和额外文档。
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
@@ -154,10 +155,12 @@ func parse(data []byte, project bool) (*Result, error) {
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("parse plugin.yaml: %w", err)
 	}
+
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, errors.New("plugin.yaml must contain exactly one YAML document")
 	}
+
 	// 3. 两种声明共用作者字段与角色校验。
 	warnings, err := m.validate(declared, project)
 	if err != nil {
@@ -192,6 +195,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	if !m.sleepCapableDeclared {
 		m.SleepCapable = m.Role == RolePlugin || m.Role == RoleAgent
 	}
+
 	warnings, err := componentID(m.ID, m.Role)
 	if err != nil {
 		return nil, err
@@ -205,6 +209,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	if m.Source == "" {
 		return nil, errors.New("missing source")
 	}
+
 	if m.Icon != "" {
 		if err := ValidateRelPath(m.Icon); err != nil {
 			return nil, fmt.Errorf("icon: %w", err)
@@ -215,6 +220,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 			return nil, fmt.Errorf("icon %q must have an .svg, .png or .webp extension", m.Icon)
 		}
 	}
+
 	// 2. WebUI 总是要求静态资源；包内入口决定是否继续校验进程字段。
 	if m.Role == RoleWebUI {
 		if project {
@@ -225,12 +231,14 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 				}
 			}
 		}
+
 		if err := ValidateRelPath(m.Assets); err != nil {
 			return nil, fmt.Errorf("assets: %w", err)
 		}
 		if m.AdminAPIMinMajor == 0 || m.AdminAPIMinMajor > m.AdminAPIMaxMajor {
 			return nil, fmt.Errorf("invalid Admin API major version range [%d, %d]", m.AdminAPIMinMajor, m.AdminAPIMaxMajor)
 		}
+
 		if !project && m.Entrypoint == "" {
 			if err := forbidFields(declared, string(m.Role), "adapter_id", "entrypoint", "protocol_min_major", "protocol_max_major", "required_capabilities", "migration_mode", "prepare_effects", "adapter_dependencies", "plugin_dependencies"); err != nil {
 				return nil, err
@@ -243,6 +251,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	} else if err := forbidFields(declared, string(m.Role), "assets", "admin_api_min_major", "admin_api_max_major"); err != nil {
 		return nil, err
 	}
+
 	// 3. 检查进程角色的专用字段、协议能力、平台与入口。
 	if m.Role == RoleAdapter {
 		if err := checkAdapterID(m.AdapterID); err != nil {
@@ -254,6 +263,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	} else if err := forbidFields(declared, string(m.Role), "adapter_id"); err != nil {
 		return nil, err
 	}
+
 	if !project {
 		if err := m.validateProcess(); err != nil {
 			return nil, err
@@ -262,6 +272,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	if m.Role == RoleAdapter {
 		return warnings, nil
 	}
+
 	// 4. 插件、Agent 与带入口的 WebUI 共用依赖与迁移约定。
 	if err := m.validateDependencies(); err != nil {
 		return nil, err
@@ -269,6 +280,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	if project {
 		return warnings, nil
 	}
+
 	switch m.MigrationMode {
 	case "", MigrationNone, MigrationSelf, MigrationVersioned:
 	default:
@@ -292,9 +304,11 @@ func (m *Manifest) validateProcess() error {
 	if m.ProtocolMinMajor == nil || m.ProtocolMaxMajor == nil {
 		return errors.New("missing protocol_min_major or protocol_max_major")
 	}
+
 	if *m.ProtocolMinMajor == 0 || *m.ProtocolMinMajor > *m.ProtocolMaxMajor {
 		return fmt.Errorf("invalid protocol major version range [%d, %d]", *m.ProtocolMinMajor, *m.ProtocolMaxMajor)
 	}
+
 	if m.RequiredCapabilities == nil {
 		return errors.New("missing required_capabilities (use an empty list when there are none)")
 	}
@@ -303,9 +317,11 @@ func (m *Manifest) validateProcess() error {
 			return fmt.Errorf("required capability %+v is missing name or version", c)
 		}
 	}
+
 	if !SupportedPlatform(m.OS, m.Arch) {
 		return fmt.Errorf("unsupported platform %s/%s", m.OS, m.Arch)
 	}
+
 	if err := ValidateRelPath(m.Entrypoint); err != nil {
 		return fmt.Errorf("entrypoint: %w", err)
 	}
@@ -317,6 +333,7 @@ func componentID(id string, role Role) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	for _, marketRole := range []Role{RolePlugin, RoleAdapter, RoleAgent, RoleWebUI} {
 		prefix := "alonabot-" + string(marketRole) + "-"
 		if suffix, market := strings.CutPrefix(id, prefix); market {
@@ -326,6 +343,7 @@ func componentID(id string, role Role) ([]string, error) {
 			return nil, nil
 		}
 	}
+
 	if role != RolePlugin {
 		warnings = []string{fmt.Sprintf("component ID %q lacks the market prefix alonabot-%s- and can only be installed locally", id, role)}
 	}
@@ -360,6 +378,7 @@ func ValidateRelPath(p string) error {
 	case path.Clean(p) != p:
 		return fmt.Errorf("path %q is not in canonical form", p)
 	}
+
 	for _, seg := range strings.Split(p, "/") {
 		if seg == ".." || seg == "." {
 			return fmt.Errorf("path %q contains %s", p, seg)

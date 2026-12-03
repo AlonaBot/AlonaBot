@@ -80,6 +80,7 @@ func (m *Manifest) validateDependencies() error {
 			actions[action] = true
 		}
 	}
+
 	// 2. 校验插件 ID 与最低版本，并拒绝重复依赖和必需的直接自依赖。
 	plugins := make(map[string]bool)
 	for _, dependency := range m.PluginDependencies {
@@ -104,6 +105,7 @@ func (m *Manifest) validateDependencies() error {
 // 插件版本使用 SemVer 比较；可选依赖的问题同样返回，由调用方记录诊断。
 func CheckDependencies(m *Manifest, in Installed) []Problem {
 	var problems []Problem
+
 	// 1. 检查 Adapter 已安装且声明了所需 extension 与动作的精确版本。
 	for _, dependency := range m.AdapterDependencies {
 		extensions, installed := in.Adapters[dependency.AdapterID]
@@ -122,6 +124,7 @@ func CheckDependencies(m *Manifest, in Installed) []Problem {
 			}
 		}
 	}
+
 	// 2. 检查插件已启用且达到最低版本。
 	for _, dependency := range m.PluginDependencies {
 		version, enabled := in.Plugins[dependency.PluginID]
@@ -142,6 +145,7 @@ func compareVersions(a, b string) int {
 			return order
 		}
 	}
+
 	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
 	if left[4] == right[4] {
 		return 0
@@ -152,6 +156,7 @@ func compareVersions(a, b string) int {
 	if right[4] == "" {
 		return -1
 	}
+
 	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
 	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
 	for i := range min(len(leftParts), len(rightParts)) {

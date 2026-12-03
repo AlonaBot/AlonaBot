@@ -618,6 +618,7 @@ func TestPluginPageSandbox(t *testing.T) {
 	}
 	pageHeaders := http.Header{"Accept": {"text/html"}}
 	send(http.MethodGet, "/plugins/demo/page", "core.test", pageHeaders, nil, "", http.StatusUnauthorized)
+
 	// 2. 经真实登录取得 Cookie 和 CSRF token，核对页面的响应头被 Core 覆盖。
 	raw, err := os.ReadFile(filepath.Join(dir, adminauth.FirstTokenFile))
 	if err != nil {
@@ -649,6 +650,7 @@ func TestPluginPageSandbox(t *testing.T) {
 	}
 	pageHeaders.Set("Authorization", "Bearer "+token)
 	send(http.MethodGet, "/plugins/demo/page", "core.test", pageHeaders, nil, "", http.StatusOK)
+
 	// 3. Cookie 写请求验证 CSRF，回显证明管理凭证未进入插件；Bearer 独立授权。
 	headers := http.Header{"Origin": {origin}, "X-Sandbox-Probe": {"preserved"}}
 	send(http.MethodPost, "/plugins/demo/echo", "core.test", headers, cookie, "", http.StatusUnauthorized)

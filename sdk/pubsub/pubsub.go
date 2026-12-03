@@ -101,6 +101,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	if err != nil {
 		return "", err
 	}
+
 	// 1. 复用 Session ready gate，以当前插件身份编码 JSON 和发布请求。
 	session, err := registry.Session(ctx)
 	if err != nil {
@@ -120,6 +121,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	if err != nil {
 		return "", &sdk.Error{Code: errcode.InvalidArgument, Message: "encode publish request: " + err.Error()}
 	}
+
 	// 2. 独立请求不设置 parent_call_id、trace_id 或可信调用附件。
 	response, err := session.Call(ctx, wire.Request{Target: wire.ServiceBusPublish,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})

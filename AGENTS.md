@@ -4,11 +4,11 @@
 
 ## 项目背景
 
-Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经 `internal/wire` 的 Protobuf 帧协议（TCP 或 stdio）与 Core 建立 Session 通信。官方组件在各自仓库，只依赖本仓的 `sdk/` 与 `contracts/`。跨模块 import 只允许[架构地图](ARCHITECTURE.md#依赖方向)列出的边。
+Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经 `internal/wire` 的 Protobuf 帧协议（TCP 或 stdio）与 Core 建立 Session 通信。官方组件在各自仓库，只依赖本仓的 `sdk/` 与 `contracts/`。跨模块 import 只允许[架构地图](docs/zh-CN/architecture/dependencies.md#依赖方向)列出的边。
 
 ## 硬规则
 
-以下摘自[编码规范](docs/coding-standards.zh-CN.md)，写代码时直接遵守，细节以原文为准；修改规范时同步本节。工具已检查的规则（gofmt、golangci-lint）不在此列。
+以下摘自[编码规范](docs/zh-CN/standards/README.md)，写代码时直接遵守，细节以原文为准；修改规范时同步本节。工具已检查的规则（gofmt、注释检查、golangci-lint）不在此列。
 
 1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应）；包内与包间调用不重复判空，不为不可能的情况写兜底分支。
 2. 限额、超时、重试、截断、降级要有契约或可复现故障依据；新依赖先说明必要性并取得维护者批准。
@@ -17,27 +17,28 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 5. 日志正文写成能独立读懂的句子（组件、动作、结果、原因）；用 `slog` 包函数记录，不为日志新增构造参数、结构字段或 context 值。
 6. 命名不用 `Kind`、`Info`、`Data`、`Item`、`Manager`、`Helper`、`Util`、`Common` 等泛词，字段与导出符号不缩写（`Cfg`、`Mgr`、`Msg`、`Req`）；包名不用 `util`、`common`、`types`。
 7. 有含义的数值和字符串写成命名常量，同一个值只定义一次。
-8. 导出符号写文档注释，以标识符开头写它做什么、保证什么，不写「X 是……」「用于……」；多阶段函数用 `// 1. ...` step 注释；注释只写现状，不写计划或进度。
-9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/coding-standards.zh-CN.md#版本与兼容性)维护。
+8. 导出符号写文档注释，以标识符开头；函数写它做什么、保证什么，不写「X 是……」，任何声明都不以「用于」开头；多阶段函数用 `// 1. ...` step 注释；注释只写现状，不写计划或进度。
+9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/zh-CN/standards/compatibility.md#版本与兼容性)维护。
 10. 只提交覆盖主路径的集成测试，单元与回归测试写在 `*_local_test.go`，不提交。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件；DDL 放在包内 `*.sql` 用 `//go:embed` 读入。
 
 ## 先读什么
 
-维护技能位于 `.agents/skills/`，客户端未自动发现时直接读取下表链接；只加载本次任务需要的入口。
+维护技能位于 `.agents/skills/`，客户端未自动发现时直接读取下表链接；只加载本次任务需要的入口。全部文档页面及一行摘要见[文档索引](docs/index.md)。
 
 | 任务 | 先读 | 完成前检查 |
 | --- | --- | --- |
-| 第一次了解项目或整体设计 | [设计导读](docs/design.zh-CN.md)、[架构地图](ARCHITECTURE.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
-| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](ARCHITECTURE.md)、[编码规范](docs/coding-standards.zh-CN.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
+| 第一次了解项目或整体设计 | [设计导读](docs/zh-CN/concepts/README.md)、[架构地图](docs/zh-CN/architecture/README.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
+| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](docs/zh-CN/architecture/README.md)、[编码规范](docs/zh-CN/standards/README.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md) | 包文档、文档注释、字段与 step 注释符合现状 |
-| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/development.zh-CN.md#验证改动) | 只提交集成测试与协议编号检查；本地测试写在 `*_local_test.go` |
+| 命名或在注释、文档中使用领域词 | [术语表](docs/zh-CN/concepts/glossary.md) | 用表中叫法；新概念已补进术语表 |
+| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/zh-CN/development/verification.md#验证改动) | 只提交集成测试与协议编号检查；本地测试写在 `*_local_test.go` |
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[贡献流程](CONTRIBUTING.zh-CN.md) | 授权、模板、当前 head 的检查及真实未运行项 |
 | 修改文档、AGENTS/CLAUDE 或仓库技能 | [文档技能](.agents/skills/alonabot-docs/SKILL.md) | 权威单一、链接有效、中英同步 |
-| 新增包或跨包 import | [架构地图](ARCHITECTURE.md) | 依赖表允许这条边，或同步修改依赖表 |
-| 编写官方插件、Adapter、Agent 或示例 | [组件开发文档](https://alonabot.github.io/docs/tutorial/project)、[Agent API](docs/agent-api.zh-CN.md) | 依赖、存储与常驻内存符合指南 |
-| 构建、依赖、生成代码 | [源码开发](docs/development.zh-CN.md) | 按需运行 `go generate ./...`、`go test`、`go build ./...` |
+| 新增包或跨包 import | [依赖方向](docs/zh-CN/architecture/dependencies.md) | 依赖表允许这条边，或同步修改依赖表 |
+| 编写官方插件、Adapter、Agent 或示例 | [组件开发文档](https://alonabot.github.io/docs/tutorial/project)、[Agent API](docs/zh-CN/reference/agent/README.md) | 依赖、存储与常驻内存符合指南 |
+| 构建、依赖、生成代码 | [源码开发](docs/zh-CN/development/README.md) | 按需运行 `go generate ./...`、`go test`、`go build ./...` |
 | 打包与发布 | [发行维护](docs/releasing.md) | 发布授权与版本记录 |
 
 ## 工作约定
@@ -46,6 +47,6 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 - 先读取受影响实现、调用方和当前 diff；保留用户已有改动，Git 写操作使用独立 worktree。提交、推送、合并和发布按本次明确授权执行。
 - 新依赖先说明必要性与替代方案，取得维护者明确批准。生成代码修改源文件后重新生成，不手改生成产物。
 - 只在外部输入与信任边界进行必要校验；错误保留原始原因，业务副作用的重试与超时遵循现行行为，可调参数登记在 `internal/tune`。
-- 内部签名或语义变化时同步全部调用方；已发布接口与状态库按[版本与兼容性](docs/coding-standards.zh-CN.md#版本与兼容性)维护。
+- 内部签名或语义变化时同步全部调用方；已发布接口与状态库按[版本与兼容性](docs/zh-CN/standards/compatibility.md#版本与兼容性)维护。
 - 验证与改动规模匹配。文档和模板检查内容、链接及空白；代码运行受影响检查，跨模块变更独立审查。不把 fixture、模拟服务或交叉编译结果记成真实平台的验证。
 - ADR、spec、goal、计划及历史验收资料在本机维护区维护，CI 拒绝它们进入 main；凭据、运行数据和临时文件留在本机。

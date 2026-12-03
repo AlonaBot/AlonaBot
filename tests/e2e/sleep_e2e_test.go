@@ -94,6 +94,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
+
 	// 1. 自动退出后，管理读取保留 Session 次数、代次和真实历史。
 	waitRuntime(state.RuntimeSuspended)
 	if !runtime.Enabled || runtime.GenerationID != first.Active || runtime.Reason != "STOP_REASON_IDLE" || runtime.LastWake == nil || runtime.LastSuspend == nil || runtime.LastSuspend.Reason != "idle" {
@@ -130,6 +131,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if !bytes.Contains(jobs, []byte(`"job_id":"pulse"`)) {
 		t.Fatalf("suspended job missing: %s", jobs)
 	}
+
 	// 2. never、auto 与全局模式复用原代次，在线时长编辑保持原 Session。
 	c.management(t, dir, "", "sleep-policy", id, "never")
 	waitRuntime(state.RuntimeActive)
@@ -154,6 +156,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if got := api("GET", path+"/jobs", ""); !bytes.Equal(got, jobs) {
 		t.Fatalf("jobs changed: before=%s after=%s", jobs, got)
 	}
+
 	// 3. 登录 Cookie/CSRF 执行一次实际策略写入；其后仍沿用保存的 Bearer。
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 	if err != nil {
@@ -195,6 +198,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 		t.Fatalf("Cookie policy missing: %s", raw)
 	}
 	stopTestCore(t, c)
+
 	// 4. 进程结束后直接核对同一业务库、迁移次数与配置文件原文。
 	db, err := sql.Open("sqlite", filepath.Join(dir, "plugins", id, "generations", first.Active, "db.sqlite"))
 	if err != nil {

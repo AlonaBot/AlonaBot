@@ -76,6 +76,7 @@ func run(ctx context.Context, args []string) (err error) {
 	if flags.NArg() != 0 || opt.version == "" || opt.out == "" {
 		return errors.New("--version and --out are required; positional arguments are not accepted")
 	}
+
 	// 1. 构建前检查版本与目标。
 	if strings.ContainsAny(opt.version, "/\\\x00 \t\n") || opt.version == "." || opt.version == ".." {
 		return errors.New("version must be a single path component")
@@ -141,6 +142,7 @@ func run(ctx context.Context, args []string) (err error) {
 	if err := os.MkdirAll(out, directoryMode); err != nil {
 		return err
 	}
+
 	// 3. 原样收录组件平台包，公开安装和预装使用同一份资产。
 	if opt.bundle {
 		for _, c := range preinstalledComponents() {
@@ -255,12 +257,12 @@ func collectComponent(ctx context.Context, component component, version, out str
 		if err := os.WriteFile(archive, raw, fileMode); err != nil {
 			return err
 		}
-		candidate, err := packages.Preflight(packages.Input{ID: component.id, Version: strings.TrimPrefix(version, "v"), Source: component.module, OS: goos, Arch: goarch, ArchivePath: archive}, staging, packages.NewLimits(tune.Defaults()))
+		staged, err := packages.Preflight(packages.Input{ID: component.id, Version: strings.TrimPrefix(version, "v"), Source: component.module, OS: goos, Arch: goarch, ArchivePath: archive}, staging, packages.NewLimits(tune.Defaults()))
 		if err != nil {
 			return err
 		}
-		expected := release.ArchiveName(candidate.Manifest)
-		if err := candidate.Discard(); err != nil {
+		expected := release.ArchiveName(staged.Manifest)
+		if err := staged.Discard(); err != nil {
 			return err
 		}
 		if expected != name {

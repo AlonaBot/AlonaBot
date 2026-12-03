@@ -86,6 +86,7 @@ func (p *Policy) SetCommandNames(ctx context.Context, pluginID, routeID string, 
 			}
 		}
 	}
+
 	// 2. 在同一快照锁内检查其他覆盖并持久化，避免并发保存同名。
 	if err := p.saveCommandNames(ctx, pluginID, routeID, names); err != nil {
 		return err

@@ -81,6 +81,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		}
 		return boot
 	}
+
 	// 1. 首装和普通 resume 始终没有许可，resume 不执行迁移。
 	call("install", v1, "--yes")
 	call("enable", "recovery")
@@ -104,6 +105,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	if effects() != before {
 		t.Fatal("rejected operation ran migration")
 	}
+
 	// 2. 备份许可与普通确认分开，候选提交后保持停用，下一次请求重新许可。
 	call("disable", "recovery")
 	call("reload", "recovery", "--manual-migration-approved")
@@ -143,6 +145,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	}
 	checkBoot("ACTIVATION_REASON_ROLLBACK", true, rolled.Active)
 	checkStopped(rolled.Active)
+
 	// 3. 迁移和激活失败均保留真实外部副作用，提交点决定旧/新 Active，重启保持停机。
 	for _, marker := range []string{"fail-migration", "fail-ready"} {
 		old := findPackage(t, c, dir, "recovery").Active
@@ -179,6 +182,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		}
 		call("disable", "recovery")
 	}
+
 	// 4. PREPARED 与提交后杀死 Core，恢复仅清理候选，不重复未知外部写入。
 	for _, phase := range []string{"prepared", "committed"} {
 		old := findPackage(t, c, dir, "recovery").Active
@@ -256,6 +260,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		}
 		c = start()
 	}
+
 	// 5. 从 external 更新到 managed_db 仍需许可，之后普通候选与 resume 保持原有用法。
 	call("update", "recovery", "--archive", v3, "--yes", "--manual-migration-approved")
 	managed := findPackage(t, c, dir, "recovery")
