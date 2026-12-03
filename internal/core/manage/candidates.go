@@ -18,7 +18,7 @@ import (
 // Candidates 接收通过管理前置校验的候选操作，由候选编排器实现。
 type Candidates interface {
 	Reload(ctx context.Context, id string, manualMigrationApproved bool, snapshotInput []byte) error
-	Update(ctx context.Context, id string, staged *packages.Candidate, manualMigrationApproved bool) error
+	Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error
 	Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error
 }
 
@@ -28,7 +28,7 @@ type unsupportedCandidates struct{}
 func (unsupportedCandidates) Reload(context.Context, string, bool, []byte) error {
 	return unsupported()
 }
-func (unsupportedCandidates) Update(context.Context, string, *packages.Candidate, bool) error {
+func (unsupportedCandidates) Update(context.Context, string, *packages.Staged, bool) error {
 	return unsupported()
 }
 func (unsupportedCandidates) Rollback(context.Context, string, string, bool) error {
@@ -100,7 +100,7 @@ type UpdateResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// Update 验证来源、pin 与降版影响，再移交暂存候选。
+// Update 验证来源、pin 与降版影响，再移交暂存的安装包。
 func (s *Service) Update(ctx context.Context, id string, req InstallRequest, manualMigrationApproved bool) (result UpdateResult, err error) {
 	defer finish(&err)
 	doneWork, err := s.lifecycle.tryBeginWork()
@@ -108,7 +108,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		return result, err
 	}
 	defer doneWork()
-	// 源码构建在目录锁外完成；未给出来源时构建已绑定的 GitHub 来源，候选来源随后照常核对。
+	// 源码构建在目录锁外完成；未给出来源时构建已绑定的 GitHub 来源，安装包来源随后照常核对。
 	if req.Build {
 		if req.Source == "" {
 			in, err := s.installed(ctx, id)
@@ -145,13 +145,13 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 			req.Source = strings.TrimPrefix(in.Source, "github.com/")
 		}
 	}
-	candidate, err := s.prepare(ctx, req)
+	staged, err := s.prepare(ctx, req)
 	if err != nil {
 		return result, err
 	}
-	defer func() { err = errors.Join(err, candidate.Discard()) }()
-	result.Warnings = candidate.Warnings
-	m := candidate.Manifest
+	defer func() { err = errors.Join(err, staged.Discard()) }()
+	result.Warnings = staged.Warnings
+	m := staged.Manifest
 	if err := checkWebUIVersion(m); err != nil {
 		return result, err
 	}
@@ -197,12 +197,12 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		if previous.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal {
 			return result, precondition("NEEDS_MANUAL_MIGRATION")
 		}
-		if _, err := candidate.MoveTo(s.opt.Packages); err != nil {
+		if _, err := staged.MoveTo(s.opt.Packages); err != nil {
 			return result, err
 		}
-		return result, s.opt.Store.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", candidate.Digest)
+		return result, s.opt.Store.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
 	}
-	return result, s.opt.Candidates.Update(ctx, id, candidate, manualMigrationApproved)
+	return result, s.opt.Candidates.Update(ctx, id, staged, manualMigrationApproved)
 }
 
 // Rollback 按目标保留代次检查依赖与丢弃写入的确认，再交给候选编排器。
