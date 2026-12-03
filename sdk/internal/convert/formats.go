@@ -86,6 +86,7 @@ func CombinationsToProto(rules []message.CombinationRule) []*pb.MessageCombinati
 func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDescription {
 	// 1. 以全部标准格式的 unknown 为底稿，保留扩展声明。
 	out := &message.OutboundDescription{Formats: message.StandardFormats(), Extensions: messageFormatsFromProto(d.Extensions)}
+
 	// 2. 合并实例声明；仅为未提供的用途、Schema 和例子采用 SDK 默认内容。
 	for _, declared := range messageFormatsFromProto(d.Formats) {
 		for i, standard := range out.Formats {
@@ -105,6 +106,7 @@ func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDes
 			break
 		}
 	}
+
 	// 3. 复制组合说明，使调用方持有独立的格式名称切片。
 	for _, r := range d.Combinations {
 		out.Combinations = append(out.Combinations, message.CombinationRule{Name: r.Name, Formats: slices.Clone(r.Formats), Description: r.Description, ExampleJSON: json.RawMessage(r.ExampleJson)})

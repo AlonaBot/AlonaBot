@@ -20,12 +20,14 @@ func (entry *instance) Edit(ctx context.Context, target *pb.Target, platformMess
 	if !running {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
+
 	// 2. 编码请求并提交唯一一次编辑调用。
 	request, err := payload(&pb.AdapterEditRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, PlatformMessageId: platformMessageID, Chain: chain})
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
 	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterEdit, Payload: request})
+
 	// 3. 先解码有效回执，再完整保留同时返回的错误。
 	var result *pb.SendResult
 	if response.Payload.SchemaID != "" {

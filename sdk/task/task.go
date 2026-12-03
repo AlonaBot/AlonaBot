@@ -140,6 +140,7 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, opts 
 		}
 		options.key = hex.EncodeToString(random[:])
 	}
+
 	// 2. 固定服务保留父调用关联、协议错误码与唯一的响应解码路径。
 	_, err = registry.Proto[*pb.TaskSetRequest, *pb.TaskSetResponse](wire.ServiceTaskSet).Call(ctx, &pb.TaskSetRequest{
 		TaskName: t.name, Key: options.key, Trigger: trigger, PayloadJson: string(encoded),

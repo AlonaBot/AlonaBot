@@ -185,6 +185,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 	if !slices.Contains(prefixes, "/") {
 		return nil, nil
 	}
+
 	// 1. 路由和胜出索引取同一快照；策略读取与插件访问均在状态锁外执行。
 	r.mu.Lock()
 	index := r.commands
@@ -224,6 +225,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 		if !profileEnabled {
 			continue
 		}
+
 		// 2. 使用完整生效权限集合，父层禁用的胜出者仍占据路径。
 		enabled, permissions := route.route.GetDefaultEnabled(), route.route.GetRequiredPermissions()
 		if r.commandState != nil {
@@ -245,6 +247,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 				return nil, &wire.CallError{ErrorInfo: failure}
 			}
 		}
+
 		// 3. 英文来自代码，目录中的每个语言逐键回落；未登记说明时使用命令名。
 		descriptions := CommandDescriptions(route.messages(), route.defaultLocale(), command.GetPath(), command.GetDescription())
 		if descriptions == nil {

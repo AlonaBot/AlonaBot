@@ -67,6 +67,7 @@ func (s *Store) readChunk(ctx context.Context, c router.Caller, request *pb.Read
 	if request.Length == 0 || request.Length > wire.MaxMediaChunk {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, errors.New("invalid media read length"))
 	}
+
 	// 1. 入站对象先完成唯一取件；已提交的上传对象沿用已有索引和身份。
 	s.mu.Lock()
 	_, incoming := s.incomingTokens[request.Token]
@@ -80,6 +81,7 @@ func (s *Store) readChunk(ctx context.Context, c router.Caller, request *pb.Read
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, err)
 		}
 	}
+
 	// 2. 持有同一回收锁读取最多一块，防止 Sweep 或 Session 释放抢先删除文件。
 	s.mu.Lock()
 	defer s.mu.Unlock()

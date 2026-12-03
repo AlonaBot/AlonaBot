@@ -170,10 +170,12 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 	if err := checkChangelog(dir, m.Version); err != nil {
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
+
 	// 4. 示例图片来自已检查的声明；解压已拒绝链接，仍需核对普通文件与图片签名。
 	if err := checkExampleImages(dir); err != nil {
 		return nil, err
 	}
+
 	// 5. 进程包的外置构建信息须来自同一入口，并与声明的平台一致。
 	if m.Role != manifest.RoleWebUI || m.Entrypoint != "" {
 		if err := checkBuildInfo(dir, m); err != nil {
@@ -492,6 +494,7 @@ func compareChangelogVersions(a, b string) int {
 			return order
 		}
 	}
+
 	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
 	if left[4] == right[4] {
 		return 0
@@ -502,6 +505,7 @@ func compareChangelogVersions(a, b string) int {
 	if right[4] == "" {
 		return -1
 	}
+
 	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
 	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
 	for i := range min(len(leftParts), len(rightParts)) {

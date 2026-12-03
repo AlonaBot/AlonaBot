@@ -76,6 +76,7 @@ func run(ctx context.Context, args []string) (err error) {
 	if flags.NArg() != 0 || opt.version == "" || opt.out == "" {
 		return errors.New("--version and --out are required; positional arguments are not accepted")
 	}
+
 	// 1. 构建前检查版本与目标。
 	if strings.ContainsAny(opt.version, "/\\\x00 \t\n") || opt.version == "." || opt.version == ".." {
 		return errors.New("version must be a single path component")
@@ -141,6 +142,7 @@ func run(ctx context.Context, args []string) (err error) {
 	if err := os.MkdirAll(out, directoryMode); err != nil {
 		return err
 	}
+
 	// 3. 原样收录组件平台包，公开安装和预装使用同一份资产。
 	if opt.bundle {
 		for _, c := range preinstalledComponents() {

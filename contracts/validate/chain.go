@@ -91,6 +91,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			return fmt.Errorf("%s: %w", pos, err)
 		}
 	}
+
 	// 2. 检查整条 Chain 的组合约束。
 	switch {
 	case refs > 1:
@@ -139,6 +140,7 @@ func text(t *pb.TextSegment, incoming bool) error {
 	if len(t.GetEntities()) == 0 {
 		return nil
 	}
+
 	// 2. 只登记实体实际用到的起止偏移，扫描一遍文本判断它们是否落在字符边界上；
 	// 额外内存与实体数成正比，与文本长度无关（文本最长可达帧上限 4 MiB）。
 	boundary := make(map[int]bool, 2*len(t.GetEntities()))
@@ -157,6 +159,7 @@ func text(t *pb.TextSegment, incoming bool) error {
 	if _, ok := boundary[n]; ok {
 		boundary[n] = true
 	}
+
 	// 3. 逐个校验实体。
 	for i, e := range t.GetEntities() {
 		if err := entity(e, n, boundary, incoming); err != nil {
@@ -357,11 +360,13 @@ func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
 			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
 				return fmt.Errorf("%s: reference snapshot must belong to the enclosing target", pos)
 			}
+
 			// 2. 嵌套引用继续使用同一外层目标。
 			if err := IncomingSnapshots(r.GetSnapshot().GetChain(), target); err != nil {
 				return fmt.Errorf("%s.reference.snapshot: %w", pos, err)
 			}
 		}
+
 		// 3. 转发条目中的引用快照遵守同一目标约束。
 		for nodeIndex, item := range segment.GetForward().GetItems() {
 			if err := IncomingSnapshots(item.GetChain(), target); err != nil {

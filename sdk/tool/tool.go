@@ -108,6 +108,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 	if err != nil {
 		return errcode.InvalidArgument.New("encode tool request: " + err.Error())
 	}
+
 	// 2. 确认等待使用调用 context 的期限，避免普通请求缺省期限提前结束等待。
 	deadline, _ := ctx.Deadline()
 	response, callError := session.Call(ctx, wire.Request{Target: target, ParentCallID: parent.CallID, TraceID: parent.TraceID, Deadline: deadline,
@@ -117,6 +118,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 		info := callError.(*wire.CallError).ErrorInfo
 		publicError = &sdk.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
 	}
+
 	// 3. 错误可能同时携带工具结果，先解码有效载荷再保留原始业务错误。
 	if callError == nil || response.Payload.SchemaID != "" {
 		if err := registry.Decode(response.Payload, result); err != nil {

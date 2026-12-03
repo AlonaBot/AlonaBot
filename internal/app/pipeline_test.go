@@ -482,6 +482,7 @@ func (h *pipelineHarness) install(id, mode string) {
 }
 func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponent {
 	h.t.Helper()
+
 	// 1. 复用持久化安装身份和代次，准备进程目录。
 	install, err := h.store.GetInstall(h.t.Context(), id)
 	if err != nil {
@@ -496,6 +497,7 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponen
 		h.t.Fatal(err)
 	}
 	c := &runningComponent{id: id, install: install, caller: router.NewCaller(id, pipelineGeneration+":"+id)}
+
 	// 2. 通过生产 Handler 绑定启动真实插件或 Adapter。
 	handler := h.assembly.handler(c, install)
 	spec := supervisor.Spec{PluginID: id, Role: install.Role, AdapterID: install.AdapterID, PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: install.BuildDigest, GenerationID: pipelineGeneration + ":" + id,
@@ -511,6 +513,7 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponen
 	if err != nil {
 		h.t.Fatal(err)
 	}
+
 	// 3. 接入生产装配，观察者只记录原 Session 请求和结果。
 	transport := wire.TransportTCP
 	if h.stdio {
@@ -1169,6 +1172,7 @@ func pipelineWaitingTest(t *testing.T) {
 	if !reflect.DeepEqual(got, map[string]string{"alice": "reply-alice", "bob": "reply-bob"}) {
 		t.Fatalf("wait results=%v", got)
 	}
+
 	// 2. 超时只结束等待，停用释放 Session 内的等待，重启后只处理新事件。
 	h.inject(pipelineInput{Text: "/timeout", User: "timeout-user"})
 	h.await(func(records []pipelineRecord) bool { return len(pipelineStages(records, "timeout")) == 1 })
@@ -1197,6 +1201,7 @@ func pipelineControlTest(t *testing.T) {
 	h.await(func(records []pipelineRecord) bool { return len(pipelineStages(records, "slow-start")) == 1 })
 	h.inject(pipelineInput{Text: "fast", User: "bob"})
 	h.await(func(records []pipelineRecord) bool { return len(pipelineStages(records, "fast")) == 1 })
+
 	// 2. 通过同一真实 Session 发第二个 Handler REQUEST，再发 Cancel，核对对端实际观察到取消。
 	request := &pb.HandlerRequest{RouteId: "cancel", Context: &pb.InvocationContext{}, Event: &pb.Event{EventType: "message.created", EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageCreated{MessageCreated: &pb.MessageCreatedPayload{Chain: &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "cancel"}}}}}}}}}}
 	encoded, err := proto.Marshal(request)

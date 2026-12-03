@@ -15,6 +15,7 @@ func Parse(args []string) (Values, []Override, error) {
 	v := Defaults()
 	overrides := make(map[string]Override)
 	sources := make(map[string]string)
+
 	// 1. 解析输入并保留最后一次覆盖的值与出处。
 	apply := func(text, origin, source string) error {
 		name, raw, ok := strings.Cut(text, "=")
@@ -65,6 +66,7 @@ func Parse(args []string) (Values, []Override, error) {
 			}
 		}
 	}
+
 	// 2. 在所有覆盖应用后检查单值与相互约束，诊断使用最终值及其来源。
 	describe := func(names ...string) string {
 		var descriptions []string
@@ -121,6 +123,7 @@ func Parse(args []string) (Values, []Override, error) {
 			return Values{}, nil, fmt.Errorf("%s: %s", describe(check.names...), check.rule)
 		}
 	}
+
 	// 3. 按参数表顺序返回最终覆盖，避免 map 顺序进入日志。
 	var result []Override
 	for _, p := range parameters {

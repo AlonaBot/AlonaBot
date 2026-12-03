@@ -54,6 +54,7 @@ func (i *instance) Action(ctx context.Context, target *pb.Target, name string, v
 	if !declared {
 		return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter action is not declared"}
 	}
+
 	// 2. 账号动作省略目标，Core 补齐的账号只参与准入检查。
 	if action.scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
@@ -63,6 +64,7 @@ func (i *instance) Action(ctx context.Context, target *pb.Target, name string, v
 		return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
 	response, callError := i.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterAction, Payload: request})
+
 	// 3. 有效结果与安全错误同时保留，诊断只记录身份与动作名。
 	invalidResult := func() (string, *pb.ErrorInfo) {
 		slog.Error(fmt.Sprintf("Instance %s of component %s returned an invalid result for action %s at version %d", i.id, p.opt.PluginID, name, version), "plugin_id", p.opt.PluginID, "instance_id", i.id, "action", name, "version", version)

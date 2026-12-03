@@ -127,6 +127,7 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
+
 	// 2. 与 Core 一致：对未清理 Path 按 method 选择最长精确/尾斜杠前缀。
 	var selected *httpRoute
 	pathExists := false

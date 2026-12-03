@@ -122,6 +122,7 @@ func execute(args []string) int {
 	root.AddCommand(logCommands(&code)...)
 	root.AddCommand(diagnoseCommand(&code))
 	root.AddCommand(internalRestartCommand(&code))
+
 	// 2. 由 Cobra 生成帮助，错误只在这里打印一次。
 	var helpErr error
 	help := root.HelpFunc()

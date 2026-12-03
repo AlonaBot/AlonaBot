@@ -176,6 +176,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 			p.mu.Unlock()
 		}
 	}()
+
 	// 1. 核对本地运行状态并读取 Core 持久化的游标。
 	p.mu.Lock()
 	bound := p.session
@@ -208,6 +209,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 	if err != nil {
 		return err
 	}
+
 	// 2. 实例能力与账号均在发布前校验，失败时停止刚启动的实例。
 	if err := validate.Capabilities(response.Capabilities); err != nil {
 		stopErr := call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: id}, &pb.AdapterInstanceStopResponse{})
@@ -231,6 +233,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 		}
 		return errors.Join(failure(code, message), stopErr)
 	}
+
 	// 3. 运行登记与在线事件在状态锁内完成，服务只接纳已登记实例。
 	p.mu.Lock()
 	entry := &instance{needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
@@ -367,12 +370,14 @@ func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.Me
 	if !running {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
+
 	// 2. 请求携带固定代次，经原 Session 执行一次发送。
 	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain})
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
 	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterSend, Payload: request})
+
 	// 3. 先还原已完成的部分回执，再一起返回远端或传输错误。
 	var result *pb.SendResult
 	if response.Payload.SchemaID != "" {

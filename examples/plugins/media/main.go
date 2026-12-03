@@ -43,6 +43,7 @@ func New() *sdk.Plugin {
 	})
 	p.Command("media").Menu().Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
+
 		// 1. 通过 Upload 取得媒体引用，再用同一来源构造相邻图片。
 		ref, err := mediaapi.Upload(c, bytes.NewReader(sample), "image/png")
 		if err != nil {
@@ -61,6 +62,7 @@ func New() *sdk.Plugin {
 		if err != nil {
 			return err
 		}
+
 		// 2. 相册 ID 排在文本之前；末项没有 ID 时保留已发送事实，跳过编辑。
 		if result.PartResults[len(result.PartResults)-1].MessageIDsUnavailable {
 			return errcode.FailedPrecondition.New("telegram accepted the text without an editable message ID")

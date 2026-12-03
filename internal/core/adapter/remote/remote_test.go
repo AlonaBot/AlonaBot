@@ -943,6 +943,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	if got := in.(adapter.MediaSession).MediaSessionKey(); got != caller.SessionKey {
 		t.Fatalf("media session = %q, want %q", got, caller.SessionKey)
 	}
+
 	// 1. 真实交付先登记对象，所有消息链和转发条目均改写，接纳期间不下载。
 	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "readable", AccountId: in.AccountID(), ChatId: "chat"}
 	chain := func(command, token string) *pb.MessageChain {

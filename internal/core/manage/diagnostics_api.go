@@ -56,6 +56,7 @@ func (s *Service) diagnostics(w http.ResponseWriter, r *http.Request) {
 			return schema, err
 		},
 	}
+
 	// 2. 完整生成临时归档后才发送响应，生成错误仍返回标准 JSON 错误。
 	f, err := os.CreateTemp("", "alonabot-diagnostics-*.zip")
 	if err != nil {

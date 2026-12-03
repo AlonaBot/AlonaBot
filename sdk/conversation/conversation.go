@@ -63,6 +63,7 @@ func callConversation(ctx context.Context, target string, request, result proto.
 	}
 	out, callError := session.Call(ctx, wire.Request{Target: target,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
+
 	// 2. Core 错误保留安全消息，协议码统一转为公开错误码。
 	if callError != nil {
 		info := callError.(*wire.CallError).ErrorInfo

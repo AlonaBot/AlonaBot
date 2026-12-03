@@ -124,6 +124,8 @@ Record daily changes in `changelog/unreleased/{en,zh-CN}.md`; during release pre
 
 ## Verify changes
 
+The root [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) runs `gofmt -w` and `go run ./scripts/commentcheck -fix` on staged Go files at commit time (blank lines around step comments are fixed; other comment problems are reported), then `golangci-lint run`. After installing [pre-commit](https://pre-commit.com/) and golangci-lint, run `pre-commit install` once in the repository root. When a hook modifies files the commit stops; review the changes, stage them and commit again. CI runs the same checks.
+
 Choose checks by impact; reuse valid results without repeating unrelated checks:
 
 ```fish
@@ -133,7 +135,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR Go CI runs formatting, generation, `go vet ./...`, `golangci-lint run` (only issues new relative to `origin/main`), affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, Core CLI end-to-end tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
+PR Go CI runs formatting, the comment check, generation, `go vet ./...`, `golangci-lint run` (only issues new relative to `origin/main`), affected-package tests and `go build ./...`. Manual dispatch and releases run the complete gate; race tests, Core CLI end-to-end tests, platform builds and release checks run as separate jobs. [The workflow](../.github/workflows/ci.yml) is authoritative. WebUI's separate CI also type-checks/builds the frontend. For a full manual check:
 
 ```fish
 go build ./...

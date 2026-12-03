@@ -313,6 +313,7 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 			sendErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "listener reported without declaring HTTP capability")
 			return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "listener reported without declaring HTTP capability")
 		}
+
 		// 4. 注册校验通过后形成持久化快照，PREPARED 只确认该快照的摘要。
 		snapshot := []byte(m.GetCandidateConfigJson())
 		if exp.Snapshot != nil {

@@ -18,6 +18,7 @@ func TestPrepareCheckSource(t *testing.T) {
 	h := newHarness(t, defaults())
 	ctx := t.Context()
 	target := &pb.Target{AdapterId: "memory", AdapterInstanceId: "one", AccountId: "bot", ChatId: "chat", ThreadId: proto.String("topic")}
+
 	// 1. 真实上传保留来源与所有权，预检只返回可信 MIME。
 	for _, mime := range []string{"image/jpeg", "image/gif"} {
 		content := []byte(mime)
@@ -45,6 +46,7 @@ func TestPrepareCheckSource(t *testing.T) {
 			t.Fatalf("upload metadata changed: %+v", file)
 		}
 	}
+
 	// 2. 受管入站来源采用登记的 MIME，并限制到授权话题。
 	instance := memory.New("memory", "one", "bot")
 	id := h.store.RegisterIncoming(instance, &pb.IncomingMedia{Token: "platform-file", Mime: proto.String("image/gif")})
@@ -60,6 +62,7 @@ func TestPrepareCheckSource(t *testing.T) {
 	if _, err := h.store.PrepareCheckSource(ctx, h.caller, other, source); wire.CodeOf(err) != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("target grant: %v", err)
 	}
+
 	// 3. 取消和过期沿用媒体 Store 的错误语义。
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()

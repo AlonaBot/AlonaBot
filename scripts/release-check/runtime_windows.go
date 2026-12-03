@@ -78,6 +78,7 @@ func checkTokenPermissions(path string) (err error) {
 	if err != nil {
 		return err
 	}
+
 	// 2. Core 的受保护 data_dir 只授予运行账号完整控制；子文件沿用这一许可。
 	readable := false
 	for index := uint32(0); index < size.Count; index++ {

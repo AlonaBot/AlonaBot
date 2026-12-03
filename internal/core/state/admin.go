@@ -83,6 +83,7 @@ func (s *Store) ResetAdminToken(ctx context.Context, digest []byte, updatedAt in
 		if err := tx.Save(&credential).Error; err != nil {
 			return err
 		}
+
 		// 2. 和凭证替换一起提交，避免遗留旧管理会话。
 		return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&AdminSession{}).Error
 	})

@@ -134,6 +134,7 @@ func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.ServiceContext],
 		}
 		return encoded, handlerErr
 	})
+
 	// 2. 工具描述携带同一输入 Schema 原文，完整注册校验交给注册收集阶段。
 	if s.toolDescription != nil {
 		var policy pb.ToolPolicy

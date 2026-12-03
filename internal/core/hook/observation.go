@@ -22,6 +22,7 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 	if len(candidates) == 0 {
 		return nil, func() {}, nil
 	}
+
 	// 1. 平台副作用前预留批次容量；停止准入与调用者取消均可结束等待。
 	select {
 	case h.slots <- struct{}{}:
@@ -49,6 +50,7 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 		<-h.slots
 		h.pending.Done()
 	}
+
 	// 2. 固定参与 Session 的活动引用与请求快照，观察结束前阻止相关组件休眠。
 	if h.opt.AcquireActivity != nil {
 		callers := make(map[router.Caller]bool)
@@ -77,6 +79,7 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 	request := &pb.AfterSendRequest{Context: invocationContext(snapshot, true), Target: proto.CloneOf(target), Chain: proto.CloneOf(chain), Operation: op, EditedPlatformMessageId: editedMessageID(op, edited)}
 	trace, _ := hex.DecodeString(wire.TraceID(ctx)) // 追踪值由 Wire 生成并在可信 Context 中编码。
 	logger := slog.With("trace_id", hex.EncodeToString(trace))
+
 	// 3. complete、release 与 Runner 取消竞争同一次预留，只有获胜者负责最终归还。
 	var once sync.Once
 	release = func() { once.Do(finish) }

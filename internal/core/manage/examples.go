@@ -60,6 +60,7 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	if err != nil {
 		return nil, err
 	}
+
 	// 1. 用 Active 对应的已提交 Journal 选包，更新中的候选与 Pending 不参与图片选择。
 	active, err := s.opt.Store.Active(ctx, id)
 	if err != nil {
@@ -87,6 +88,7 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 		return nil, err
 	}
 	defer root.Close()
+
 	// 2. schema 决定可读取的图片白名单，打开后的文件句柄保持到响应结束。
 	schemaFile, err := openStaticFile(root.FS(), "plugin_config_schema.json")
 	if errors.Is(err, fs.ErrNotExist) {

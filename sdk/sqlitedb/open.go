@@ -99,6 +99,7 @@ func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	// 2. 限制物理连接数并回读；查询会实际打开连接，失败时保留原始错误与关闭错误。
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)

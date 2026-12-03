@@ -136,6 +136,7 @@ func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch Pl
 	if id == Default && len(patch.Overrides) > 0 {
 		return invalid("default overrides must be edited through pending config")
 	}
+
 	// 1. null 允许移除已失效的旧字段；新覆盖必须按 Active schema 校验。
 	all := s.Overrides(pluginID)
 	for path, value := range patch.Overrides {
@@ -155,6 +156,7 @@ func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch Pl
 		}
 		all[id][path] = value
 	}
+
 	// 2. 每个插件的全部配置文件共用同一 4 MiB 覆盖集合预算。
 	for profile, values := range all {
 		if len(values) == 0 {

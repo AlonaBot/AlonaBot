@@ -381,6 +381,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 		r.errs = append(r.errs, invalidCommand("text or raw route %q cannot declare aliases", commandRouteID(c)))
 		return
 	}
+
 	// 2. SDK 收集边界与 Core REGISTER 复用同一份描述校验。
 	if err := validate.Register(&pb.Register{CandidateConfigJson: "{}", Routes: []*pb.RouteDescriptor{{
 		RouteId: commandRouteID(c), Kind: pb.RouteKind_ROUTE_KIND_COMMAND, Spec: &pb.RouteDescriptor_Command{Command: spec},
@@ -435,6 +436,7 @@ func (r *CommandGroup) add(c command) {
 		r.errs = append(r.errs, invalidCommand("route %q registered twice; use .ID to distinguish routes", id))
 		return
 	}
+
 	// 2. 全部通过后统一登记，所有分组共用根注册器的冲突索引。
 	if r.seen == nil {
 		r.seen = make(map[string]string)

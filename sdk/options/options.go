@@ -45,6 +45,7 @@ func Serve(r sdk.Registrar, serviceName string, fn func(ctx context.Context, q Q
 		if fn == nil {
 			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("options handler is nil")
 		}
+
 		// 1. 固定类型的 Schema 由 SDK 提供，无需插件生成资源。
 		input, err := jsonschema.For[Query](nil)
 		if err != nil {
@@ -62,6 +63,7 @@ func Serve(r sdk.Registrar, serviceName string, fn func(ctx context.Context, q Q
 		if err != nil {
 			return registry.Service[*sdk.ServiceContext]{}, err
 		}
+
 		// 2. 复用 Service 调用封装，在用户函数两端校验固定 JSON 契约。
 		route := b.Route(validate.OptionsQuerySchemaID, validate.OptionsPageSchemaID, registry.SchemaVersion, registry.SchemaVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
 			if err := registry.ValidateJSON(inputSchema, data); err != nil {

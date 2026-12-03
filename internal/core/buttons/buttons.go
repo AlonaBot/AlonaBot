@@ -70,6 +70,7 @@ func (s *Service) Issue(ctx context.Context, caller router.Caller, target *pb.Ta
 			actions[route.GetEvent().GetActionId()] = route
 		}
 	}
+
 	// 2. 先验证全部动作与值，随机 token 不携带角色和业务数据。
 	records := make([]state.ButtonToken, 0, len(buttons))
 	expires := s.now().Add(s.ttl).UnixMilli()
@@ -90,6 +91,7 @@ func (s *Service) Issue(ctx context.Context, caller router.Caller, target *pb.Ta
 			Value: button.GetValue(), ExpiresAt: expires,
 		})
 	}
+
 	// 3. 提交全部映射后才将 token 交给 Adapter，错误完整保留为调用错误。
 	if err := s.store.PutButtonTokens(ctx, records); err != nil {
 		return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
@@ -130,6 +132,7 @@ func (s *Service) Resolve(ctx context.Context, ev *pb.Event) (pluginID, routeID 
 	if !s.now().Before(time.UnixMilli(record.ExpiresAt)) {
 		return "", "", errors.New("button token has expired")
 	}
+
 	// 2. 代次与目标都从签发记录检查，不接受点击载荷覆盖这些绑定。
 	generation, routes, ok := s.current(record.PluginID)
 	if !ok || generation != record.GenerationID {

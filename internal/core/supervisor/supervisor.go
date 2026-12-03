@@ -298,6 +298,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	if spec.MemorySoftLimit > 0 {
 		env[memoryLimitEnv] = strconv.FormatInt(spec.MemorySoftLimit, 10)
 	}
+
 	// 3. TCP 传输先持有 loopback Listener，再把地址交给插件。
 	var ln net.Listener
 	if spec.Stdio {
@@ -604,6 +605,7 @@ func (r *Running) WaitExit() (abnormal bool, exitState string, err error) {
 		}()
 	}
 	r.detach()
+
 	// 2. 合作退出与日志收尾共用同一个总截止；到期仍存活才终止树内余留进程。
 	// 组内已没有进程时不再发信号，避免进程组号被复用后误杀无关进程。
 	if empty, err := r.Process.WaitTree(total); err != nil {

@@ -86,6 +86,7 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 	if w.opt.Dir == "" {
 		return len(p), nil
 	}
+
 	// 1. 跨过零点换到新日期的文件；同日写满单文件上限时续写下一个序号（单条超限的记录独占一个文件）。
 	if day := w.now().Format(dateLayout); day != w.day {
 		w.openDay(day)
@@ -95,6 +96,7 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 	if w.f == nil {
 		return len(p), nil
 	}
+
 	// 2. 写入；失败时关闭文件，之后的记录丢弃到下一次换日期。
 	n, err := w.f.Write(p)
 	w.size += int64(n)
