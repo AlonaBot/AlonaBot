@@ -31,6 +31,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 第一次了解项目或整体设计 | [设计导读](docs/design.zh-CN.md)、[架构地图](ARCHITECTURE.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
 | 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](ARCHITECTURE.md)、[编码规范](docs/coding-standards.zh-CN.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md) | 包文档、文档注释、字段与 step 注释符合现状 |
+| 命名或在注释、文档中使用领域词 | [术语表](docs/glossary.zh-CN.md) | 用表中叫法；新概念已补进术语表 |
 | 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/development.zh-CN.md#验证改动) | 只提交集成测试与协议编号检查；本地测试写在 `*_local_test.go` |
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[贡献流程](CONTRIBUTING.zh-CN.md) | 授权、模板、当前 head 的检查及真实未运行项 |

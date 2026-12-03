@@ -15,7 +15,7 @@ description: 实现、诊断、重构或设计 AlonaBot 的 Go 代码时使用�
 
 ## 在一个所有者内完成修改
 
-代码风格遵循 Google Go Style Guide（可用时加载 `go-google-style-guide`、`go-google-style-decisions`、`go-google-best-practices`），命名使用[编码规范](../../../docs/coding-standards.zh-CN.md#命名与术语)中的术语；只在信任边界做校验，不写防御性的重复检查。优先已有机制、具体类型和标准库。类型、方法与常量按职责就近放置，连接、锁和状态机留在实现所有者。新增跨包边时先核对架构表，并同步修改它。
+代码风格遵循 Google Go Style Guide（可用时加载 `go-google-style-guide`、`go-google-style-decisions`、`go-google-best-practices`），命名使用[术语表](../../../docs/glossary.zh-CN.md)中的术语；只在信任边界做校验，不写防御性的重复检查。优先已有机制、具体类型和标准库。类型、方法与常量按职责就近放置，连接、锁和状态机留在实现所有者。新增跨包边时先核对架构表，并同步修改它。
 
 修改协议只编辑 `.proto` 或生成器，再运行 `go generate ./...`。注意 Session 身份、就绪门禁、父调用权限、payload 与 error、停止预算、进程树与锁的顺序；这些机制变化时核查双方调用者及真实失败路径。内部签名或语义变化时同步全部调用方；已发布接口与持久化数据按[版本与兼容性](../../../docs/coding-standards.zh-CN.md#版本与兼容性)维护。
 
