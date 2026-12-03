@@ -34,7 +34,7 @@ type Budget struct { ... }
 func (b *Budget) Reserve(n int64) bool
 ```
 
-Function and method comments describe behavior, not a definitional “X is…”. Types, constants and variables may use one definitional sentence that says what they represent, such as “Candidate 是通过预检、仍在暂存目录中的安装包”. No doc comment opens with a generic “this function/method/used to”:
+Function and method comments describe behavior, not a definitional “X is…”. Types, constants and variables may use one definitional sentence that says what they represent, such as “Staged 是通过预检、仍在暂存目录中的安装包”. No doc comment opens with a generic “this function/method/used to”:
 
 ```go
 // Reserve 是占用预算的函数。      ← 不这样写
