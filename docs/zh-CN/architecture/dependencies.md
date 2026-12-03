@@ -1,0 +1,70 @@
+# 依赖方向与检查
+
+## 依赖方向
+
+`A -> B` 表示 **A 的 Go 源码 import B**（静态依赖，含测试代码），不表示运行时调用或数据流。「模块」指上表每一行的路径前缀；同一模块内部的 import（如 `contracts/release -> contracts/manifest`、`sdk -> sdk/message`）不受限制。跨模块的边只允许下表列出的；标准库和已批准的第三方依赖不受此表限制。
+
+仓库内全部测试与验证入口遵守同一依赖方向，包括独立测试 module、helper、fixture、overlay、构建子命令、CI 和发行、镜像、平台运行验收。禁止反向导入、下载源码、构建或启动上层应用（Agent、WebUI、实际平台 Adapter、业务插件）；这些应用的业务测试归各自仓库。Core、SDK 与协议测试可复用本仓示例或最小协议协作方，只验证本仓契约。整合发行继续收录正式组件资产，资产静态核对保持在发行构建与检查工具中。
+
+| 允许的边 | 理由 |
+| --- | --- |
+| `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
+| `internal/core/state`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
+| `internal/core/state`、`internal/core/router`、`sdk/command`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与媒体来源在契约层定义，数据库和协议边界保留字符串值 |
+| `internal/wire -> contracts` | 帧内承载生成的 Envelope 类型 |
+| `internal/wire -> internal/tune`、`sdk/... -> internal/tune`、`internal/core/... -> internal/tune` | 读取调优参数的生效值 |
+| `sdk/... -> contracts`、`sdk/... -> internal/wire`、`sdk/... -> internal/oslock` | 插件侧复用同一协议实现与 runtime.lock（Go 允许本 module 的 `sdk` import `internal`） |
+| `internal/core/... -> contracts`、`internal/core/... -> internal/wire`、`internal/core/... -> internal/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
+| `internal/core/manage -> internal/core/profile`、`internal/core/router -> internal/core/profile`、`internal/core/tool -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | 管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关；状态库存指定与覆盖、Core 设置存 `default` 平台设置、Active schema 校验覆盖值，覆盖集合预算沿用 `wire.MaxFrame` |
+| `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app -> internal/core/idle` | 只读策略准入、活动与运行状态快照、调优值；Core 装配控制器并持有生命周期所有权 |
+| `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
+| `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
+| `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
+| `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
+| `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
+| `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
+| `internal/app -> internal/core/adapter/remote` | 装配 Adapter 实例运行状态查询，登记配置失败并在实例配置变更时清除旧快照 |
+| `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数（只在内存中，管理面在 T-09.14 读取） |
+| `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
+| `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
+| `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/wire` | 包查询与安装沿固定服务保留父调用及部分结果，管理员判定与安装归 Core |
+| `sdk/command -> sdk`、`-> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/internal/convert`、`-> contracts/pb`、`-> internal/wire` | `command.List` 及菜单 Set/Get/Delete/Status/Sync 复用固定服务协议；`sdk/internal/convert` 提供 SDK 与 Adapter 共用的菜单值类型 |
+| `sdk/kv -> sdk/sqlitedb`、`sdk/kv -> sdk/errcode` | 复用受管 SQLite 的 Session 连接与 SDK 错误码 |
+| `sdk/message -> contracts/validate` | 会话、消息句柄与用户字符串复用 Adapter ID 的校验规则 |
+| `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 跨包传递按钮与片段的编码错误，在发送前报告；保留引用目标的省略信息 |
+| `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 程序与插件示例一样，只经公共 SDK（`sdk/adapter`）与 Core 通信 |
+| `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
+| `internal/app -> internal/core/...`、`-> sdk/...`、`-> contracts`、`-> internal/wire` | 在同一进程中装配 Core 与开发中的组件 |
+| `internal/app -> internal/inproc`、`sdk/... -> internal/inproc` | 库模式把同进程组件的启动参数从 `internal/app` 交给 SDK，SDK 在 init 中向它登记运行入口供 `internal/app` 调用；`internal` 保证外部模块无法构造这些参数 |
+| `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与登记代码生成器 |
+| `internal/generate -> internal/core/process` | 受管 Go 构建复用进程组／Job 的取消与回收，确认编译后代退出后归还构建锁及临时目录 |
+| `internal/pluginkit -> internal/generate`、`plugintest -> internal/generate`；`sdk`、`sdk/internal/registry`、`sdk/genimpl`、`internal/app`、`plugintest`、`internal/generate -> internal/generated`；本 module 的测试代码 `-> internal/generated` | 生成器在内部包中，由 CLI 构建与 plugintest 的现场扫描共用；资源登记表只 import 标准库 |
+| `embedded -> internal/app`、`cmd/alonabot -> internal/app`；`internal/app -> internal/core/...`、`-> sdk/...`、`-> contracts`、`-> internal/inproc`、`-> internal/tune` | `embedded` 只保留库模式接口，装配与开发 CLI 专用能力在 `internal/app`；`cmd/alonabot` 不 import `embedded` |
+| `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | 开发 CLI 的构建与打包复用生成器与契约包 |
+| `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
+| `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
+| `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
+| `alonabot-webui -> sdk`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执与管理会话路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
+| `examples/devbot -> embedded`、`-> sdk/...` | 库模式示例 |
+| `plugintest -> embedded`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件经 `embedded.Start` 装配 Core，经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |
+| `alonabot-agent/... -> sdk/...`、`-> contracts` | 官方插件与 Agent 组件只走公共 SDK；Agent 另用已批准的 MCP go-sdk，`alonabot-agent/provider` 另用 openai-go 与 anthropic-sdk-go |
+| `alonabot-plugin-*/...`、`alonabot-agent/... -> alonabot-adapter-<adapter_id>/perm`、`-> alonabot-adapter-<adapter_id>/event`、`-> alonabot-adapter-<adapter_id>/action` | 引用 Adapter 声明的权限、扩展事件与平台动作；公开包提供权限/事件声明、载荷类型与动作类型助手，直接依赖见下一行；保持不链接 Adapter 运行时 |
+| `alonabot-adapter-<adapter_id>/perm`、`alonabot-adapter-<adapter_id>/event -> sdk`；`alonabot-adapter-<adapter_id>/action -> sdk`、`-> sdk/action`、`-> sdk/message`、`-> sdk/errcode` | 权限与事件声明使用 SDK builder；动作通过 `action.Caller` 调用，选项、消息句柄、流式正式发送与错误复用 SDK 类型；这些公开包只依赖标准库及所列 SDK 包 |
+
+明确禁止（重点）：`internal/oslock`、`internal/tune`、`internal/clock` 与 `internal/inproc` 不 import 本 module 任何包；`contracts ->` 任何本 module 包；`internal/wire -> sdk | internal/core`；`sdk -> internal/core | adapters | plugins | agent | cmd`；`sdk` 根包 -> 分类子包（`sdk/task`、`sdk/service`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`）；`internal/core -> sdk | adapters | plugins | agent | cmd`；`adapters -> internal/core`；`plugins | agent -> internal/core | adapters（上表的公开 perm/event/action 包除外）| cmd`；`plugins`、`agent` 之间不互相 import；`internal/core | internal/app | sdk | adapters | plugins | agent -> embedded`；`internal/core | sdk | adapters | embedded -> plugintest`，以及非测试代码 `-> plugintest`；任何包 `-> examples`。依赖图不允许环。
+
+`internal/core/message` 的 `DescribeMessage`/`CheckMessage` 通过当前目标和 `CheckSend` 准入；SDK 根级函数保持独立调用语义，Context 方法保留可信父调用。`remote` 从实例所属 REGISTER 和能力快照返回描述，通过真实 operations 目录发现可选 `MessageChecker`，并绑定原 Session/代次调用。标准字段 Schema 与消息工具例子归 `sdk/message.StandardFormats`，平台规则归 Adapter 声明及其只读规划；Core 使用 pb 类型，SDK 在公共类型与协议之间转换。`internal/app` 通过 `SetCheckSource` 装配 `media.Store.PrepareCheckSource`，Store 与发送租约共用来源 Session、期限和完整目标 Grant 授权，预检只读取元数据并保留原来源 token。`sdk.RequireOriginalSegmentIndexes` 在 SendRequest 显式要求原始片段回执；消息服务跟踪 Core 内建修饰来源，并复用 BeforeSend Runner 的逐 Hook 校验回调，在非等值改链时于按钮、媒体及平台副作用前拒绝。普通发送及 Edit 的 Hook 契约保持原样。`sdk/tool.ConfirmRequired` 通过追加的协议字段进入现有确认链，deny 优先，旧 Confirm 语义保留。
+
+`contracts/adapterops` 维护标准操作、RPC 名称及从 protobuf 类型生成的 Schema，`contracts/debugapi` 维护管理调用的 JSON 契约；两者供 Core 与 SDK 共用。SDK 在真实实例所在进程识别接口，`adapter.operations` 通过原 Session 返回目录，remote wrapper 每次查询并复核实例代次。`sdk/debug` 只连接管理 HTTP API；Core 经既有消息服务和 Router 菜单 worker 执行，经上下文传递 trace 与实例绑定。`sdk/debug` 的释放保持 Core 运行。
+
+## 文件组织
+
+模块内部按职责分文件，类型、方法和专属常量就近；独立共享数据契约按主题组织，实现状态仍归自己的所有者。不要求统一 DTO/常量文件或一个类型一个文件。文件内容、注释和拆分标准以 [编码规范](../standards/README.md) 为准；这不改变上面的依赖表。
+
+## 检查
+
+依赖方向由代码审查对照上表把关；import 环由 Go 编译器拒绝。Core 可执行文件与 SDK 根包能链接的第三方模块由审查时用 `go list -deps` 对照[依赖管理](../development/dependencies.md)的允许清单核对。
+
+调试事件经管理认证后的 `POST /api/v1/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
+
+`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm`、`sdk/service` 和根 `sdk`；根包通过 `sdk/internal/registry` 的回调与分类包共享运行态。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../reference/agent/README.md)。

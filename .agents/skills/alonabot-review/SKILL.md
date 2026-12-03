@@ -9,13 +9,13 @@ description: 审查 AlonaBot 工作区、commit 范围或 PR 时使用；分别�
 
 ## 固定对象
 
-检查 `git status -sb`、范围 diff 与 stat，记录 base 和 head 的完整 SHA。PR 没有工作区 diff 不表示分支没有改动。读取原始需求或 Issue、[架构地图](../../../ARCHITECTURE.md)和[编码规范](../../../docs/coding-standards.zh-CN.md)。未获修复授权时不改源文件。
+检查 `git status -sb`、范围 diff 与 stat，记录 base 和 head 的完整 SHA。PR 没有工作区 diff 不表示分支没有改动。读取原始需求或 Issue、[架构地图](../../../docs/zh-CN/architecture/README.md)和[编码规范](../../../docs/zh-CN/standards/README.md)。未获修复授权时不改源文件。
 
 ## 分开审查两条轴
 
 **Spec**：追踪输入到输出、提交与副作用；检查身份、代次、注册与就绪门、调用预算、取消因果、有效部分结果、进程树、锁与恢复。以需求和现行行为判断缺陷，不把需求没有承诺的能力当作遗漏。
 
-**Standards**：以 Google Go Style Guide（可用时加载 `go-google-style-*` 技能）和[编码规范](../../../docs/coding-standards.zh-CN.md)为准，检查语义所有者、允许的 import 边、接口是否减少调用者负担、类型与常量是否就近、错误链和资源生命周期。按[注释技能](../alonabot-code-commenting/SKILL.md)逐文件核查包文档、命名术语、文档注释与 step 注释，以及注释能否脱离代码读懂、名词能否在[术语表](../../../docs/glossary.zh-CN.md)或代码中找到所指；按[版本与兼容性](../../../docs/coding-standards.zh-CN.md#版本与兼容性)核对已发布调用方、迁移与数据语义；检查防御性的多余检查，以及提交的测试是否只有集成测试、是否违反 `sdk/` 与 `internal/core/supervisor/` 的限制。判断性建议不能冒充硬规则。
+**Standards**：以 Google Go Style Guide（可用时加载 `go-google-style-*` 技能）和[编码规范](../../../docs/zh-CN/standards/README.md)为准，检查语义所有者、允许的 import 边、接口是否减少调用者负担、类型与常量是否就近、错误链和资源生命周期。按[注释技能](../alonabot-code-commenting/SKILL.md)逐文件核查包文档、命名术语、文档注释与 step 注释，以及注释能否脱离代码读懂、名词能否在[术语表](../../../docs/zh-CN/concepts/glossary.md)或代码中找到所指；按[版本与兼容性](../../../docs/zh-CN/standards/compatibility.md#版本与兼容性)核对已发布调用方、迁移与数据语义；检查防御性的多余检查，以及提交的测试是否只有集成测试、是否违反 `sdk/` 与 `internal/core/supervisor/` 的限制。判断性建议不能冒充硬规则。
 
 核对生成源、调用者、fixture 和文档是否同步。已有检查可覆盖的内容不重复索要测试；跨平台或外部环境缺失要明确写出，不能用 fixture 顶替。
 

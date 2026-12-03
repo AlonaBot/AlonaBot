@@ -1,0 +1,19 @@
+# 开发运行与热部署
+
+先构建 CLI：`go build -o bin/alonabot ./cmd/alonabot`。在仓库根目录用以下三步得到第一条回复（使用 fish）：
+
+1. 创建工程：`bin/alonabot init ./alonabot-plugin-hello`。
+2. 运行：`bin/alonabot run ./alonabot-plugin-hello`。
+3. 在同一个终端输入 `/hello`，看到 `Hello AlonaBot`；Ctrl-C 停止 Core。
+
+有开发目录时缺省自动重载；修改源码后再输入 `/hello` 即可观察新回复。`--reload=false` 关闭重载。
+
+回环注入、配置、热重载与同进程调试见 [devbot 教程](../../../examples/devbot/README.zh-CN.md)。
+
+组件作者的完整用法在文档站：命令与参数见 [CLI 参考](https://alonabot.github.io/docs/reference/cli)，插件测试见[插件测试](https://alonabot.github.io/docs/tutorial/testing)与[测试进阶](https://alonabot.github.io/docs/advanced/testing)，同进程运行见[架构页「同进程模式」](https://alonabot.github.io/docs/internals/architecture#同进程模式)。
+
+修改相关实现时，对应的集成测试位于：
+
+- 库模式公开入口：`embedded/embedded_test.go` 的 `TestLibraryLifecycle`；装配、内部服务、候选与 WebUI：`internal/app/`；开发 CLI 与热部署：`tests/e2e/`。
+- Adapter 调试目录与调用：`go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`。
+- 插件测试套件：`go test -race -count=2 ./plugintest/... ./examples/plugins/...`；连接运行中 Core 的链路见 `plugintest/debug_test.go`，LLM 替身见 `plugintest/llm_test.go`。

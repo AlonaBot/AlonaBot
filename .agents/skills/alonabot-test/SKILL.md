@@ -5,7 +5,7 @@ description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现
 
 # 验证 AlonaBot 变更
 
-本技能负责选择检查方式、决定测试是否提交，以及如何如实报告结果。提交规则以[编码规范「测试提交规则」](../../../docs/coding-standards.zh-CN.md#测试提交规则)为准，环境与命令见[源码开发「验证改动」](../../../docs/development.zh-CN.md#验证改动)。
+本技能负责选择检查方式、决定测试是否提交，以及如何如实报告结果。提交规则以[编码规范「测试提交规则」](../../../docs/zh-CN/standards/tests.md#测试提交规则)为准，环境与命令见[源码开发「验证改动」](../../../docs/zh-CN/development/verification.md#验证改动)。
 
 ## 从实际风险选择检查
 

@@ -1,0 +1,7 @@
+# Named SDK values
+
+Fixed-value SDK fields use named enums: `tool.Info.Policy` uses `tool.Policy` (`PolicyAllow`, `PolicyConfirm`); `command.Position.Mode` uses `command.Mode` (`ModeAuto`, `ModeManual`); `message.CommandInvokedPayload.Result` uses `message.CommandResult`; `message.MessageFormat.Sources` uses `[]message.MediaSourceName`. `packages.Info.Role` and `pluginindex.Plugin.Role` share `manifest.Role`. Manifest declarations use `manifest.MigrationMode` and `manifest.PrepareEffects`; configuration corrections use `configschema.CorrectionReason`, and debug scope and phase use `debugapi.ActionScope` and `debugapi.Phase`. Convert dynamic strings explicitly and use `string(value)` when reading as a string; JSON values stay unchanged. `tool.Default` keeps its existing declaration; `llm.Response.StopReason` remains string to preserve other Provider finish reasons verbatim.
+
+Command menu scope types use `command.MenuScopeType` and `adapter.MenuScopeType`: `MenuDefault`, `MenuChat`, `MenuAdministrators`, and `MenuMember`. Core reserves default-menu writes.
+
+`contracts/manifest.Role`, `contracts/command` (menu mode and scope), and `contracts/message` (command result and media source) own the shared enums. SDK names remain type aliases. Core state uses these same string-backed types; stored and wire values are unchanged. Hook user/assistant constants derive from `llm.Role` while its tool role remains hook-specific.
