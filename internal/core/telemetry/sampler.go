@@ -75,7 +75,7 @@ func (w Window) duration() time.Duration {
 // Target 描述一个已登记组件在采样时刻的状态与进程句柄。
 type Target struct {
 	ID        string
-	Role      manifest.Role    // plugin / adapter / agent / webui
+	Role      manifest.Role
 	State     string           // 对齐管理 API 的 Package.State（Activated / Suspended / Stopped / Installed / Degraded）
 	Running   bool             // 是否处于活跃运行状态
 	InProcess bool             // 是否运行于 Core 同进程（或纯静态 WebUI）；为真时不计独立开销
@@ -218,6 +218,7 @@ func New(opt Options) *Sampler {
 	if capacity <= 0 {
 		capacity = DefaultHistoryCapacity
 	}
+
 	return &Sampler{
 		startedAt:           startedAt.UTC(),
 		targets:             opt.Targets,
@@ -238,8 +239,10 @@ func (s *Sampler) Run(ctx context.Context) {
 	if err := s.SampleOnce(ctx); err != nil && ctx.Err() == nil {
 		slog.Warn(fmt.Sprintf("Initial telemetry sample failed: %v", err), "error", err)
 	}
+
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -256,6 +259,7 @@ func (s *Sampler) Run(ctx context.Context) {
 func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 	s.sampleMu.Lock()
 	defer s.sampleMu.Unlock()
+
 	// 目标查询失败时保留旧样本，同时将失败原因交给查询方。
 	defer func() {
 		if sampleErr != nil && ctx.Err() == nil {
@@ -274,6 +278,7 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		}
 		targets = list
 	}
+
 	processes := make([]*process.Process, 0, len(targets))
 	for _, target := range targets {
 		if target.Running && !target.InProcess && target.Process != nil {
@@ -290,6 +295,7 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 	if err != nil {
 		sampleErr = fmt.Errorf("sample process trees: %w", err)
 	}
+
 	if s.hostMemoryBytes == 0 {
 		var memoryErr error
 		s.hostMemoryBytes, memoryErr = s.hostMemory()
@@ -373,12 +379,14 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		byRole[target.Role] = summary
 		components = append(components, entry)
 	}
+
 	// 清理已停止或卸载组件的前次 CPU 样本，避免同名重启误用旧基线。
 	for id := range s.previousByComponent {
 		if _, alive := activeIDs[id]; !alive {
 			delete(s.previousByComponent, id)
 		}
 	}
+
 	for role, summary := range byRole {
 		summary.CPUPercent = roundPercent(summary.CPUPercent)
 		byRole[role] = summary
@@ -419,6 +427,7 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		report.Error = sampleErr.Error()
 		point.Error = report.Error
 	}
+
 	// 5. 发布最新快照并写入固定容量环形历史缓冲。
 	s.mu.Lock()
 	s.latest = report
@@ -438,6 +447,7 @@ func (s *Sampler) Snapshot(ctx context.Context, window Window) (Report, error) {
 	s.mu.RLock()
 	ready := s.hasSample
 	s.mu.RUnlock()
+
 	if !ready {
 		if err := s.SampleOnce(ctx); err != nil {
 			s.mu.RLock()
@@ -470,6 +480,7 @@ func (s *Sampler) Snapshot(ctx context.Context, window Window) (Report, error) {
 			history = append(history, point)
 		}
 	}
+
 	report.History = history
 	return report, nil
 }
@@ -479,6 +490,7 @@ func normalizedCPUPercent(deltaCPU, deltaWall time.Duration, cores int) float64 
 	if deltaCPU <= 0 || deltaWall <= 0 || cores <= 0 {
 		return 0
 	}
+
 	percent := float64(deltaCPU) / (float64(deltaWall) * float64(cores)) * 100.0
 	if percent < 0 {
 		return 0
@@ -497,6 +509,7 @@ func uptimeSeconds(now, startedAt time.Time) int64 {
 	if startedAt.IsZero() {
 		return 0
 	}
+
 	seconds := int64(now.Sub(startedAt).Seconds())
 	if seconds < 0 {
 		return 0

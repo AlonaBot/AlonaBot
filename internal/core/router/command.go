@@ -27,7 +27,7 @@ const commandUsageKey = "core.usage.command"
 
 type commandRoute struct {
 	candidate
-	regex *regexp.Regexp
+	regex *regexp.Regexp // Regex 匹配路由预编译的表达式，其他匹配方式为 nil。
 }
 
 // cacheCommands 在持有 mu 时构建插件路由快照；描述已经过 REGISTER 校验。
@@ -44,11 +44,16 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 		}
 		routes = append(routes, next)
 	}
+
 	r.matches[pluginID] = routes
 }
 
+// dispatchCommands 先尝试路径命令，未识别路径时再按 priority、plugin_id、route_id 尝试
+// Regex、Keyword、StartsWith、EndsWith、FullMatch 文本匹配；某个命令返回 STOP 时第二个返回值为 true。
+// 未识别路径命令时，第一个返回值按同一顺序保留全部 Raw 路由，交给 [Router.dispatchRaw] 在 Agent 阶段之后调用；
+// 已识别路径命令或读取命令前缀失败时返回 nil，本条消息不再执行 Raw。
 func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trustedEvent) ([]commandRoute, bool) {
-	// 1. 同时读取路径索引和插件路由快照，插件调用期间不持注册锁。
+	// 1. 在 r.mu 内取路径索引并复制全部命令路由后立即解锁；后续读取前缀和调用插件都在锁外进行。
 	r.mu.Lock()
 	index := r.commands
 	var routes []commandRoute
@@ -56,11 +61,14 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		routes = append(routes, cached...)
 	}
 	r.mu.Unlock()
+
+	// 2. 取出纯文本供文本匹配使用，再按命令前缀把消息开头切成路径 token；前缀读取失败时本条消息不执行任何命令与 Raw。
 	var content strings.Builder
 	for _, segment := range ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments() {
 		content.WriteString(segment.GetText().GetText())
 	}
 	text := content.String()
+
 	head := commandHead(ev.GetEventPayload().GetMessageCreated().GetChain(), ev.GetAccountId())
 	tokens, prefix, err := r.commandTokens(ctx, head, ev)
 	if err != nil {
@@ -72,6 +80,8 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		slog.Warn(fmt.Sprintf("Failed to read command prefixes for components %s: %v", strings.Join(slices.Compact(plugins), ", "), err), "target", event.retained.GetTarget(), "plugin_ids", slices.Compact(plugins), "error", err)
 		return nil, false
 	}
+
+	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配与 Raw。
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
 			event.commandConsumed = true
@@ -93,6 +103,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 						tail = tail[end:]
 					}
 				}
+				// 前缀与已匹配路径在 head 中共占 skipped 字节；bind 在接收方事件上跳过同样长度后绑定参数。
 				skipped := len(head) - len(tail)
 				bind := func(prepared *pb.Event) (*pb.CommandInvocation, error) {
 					cursor := commandStart(prepared.GetEventPayload().GetMessageCreated().GetChain(), prepared.GetAccountId())
@@ -109,7 +120,8 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 			return nil, false
 		}
 	}
-	// 2. 文本匹配先执行，Raw 保留同一快照中的顺序，交给 Agent 之后的阶段。
+
+	// 4. 未命中路径时按 priority、plugin_id、route_id 依次尝试文本匹配；Raw 路由按同一顺序收集后返回，交给 Agent 之后的阶段。
 	slices.SortFunc(routes, func(a, b commandRoute) int {
 		if order := cmp.Compare(a.route.GetPriority(), b.route.GetPriority()); order != 0 {
 			return order
@@ -119,6 +131,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 		}
 		return cmp.Compare(a.route.GetRouteId(), b.route.GetRouteId())
 	})
+
 	var raw []commandRoute
 	for _, route := range routes {
 		spec := route.route.GetCommand()
@@ -148,6 +161,8 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 	return raw, false
 }
 
+// dispatchRaw 按 routes 的顺序调用 Raw 路由，运行在 Agent 阶段之后、其余消息事件之前。
+// 每条路由仍经命令策略检查，并以空 CommandInvocation 调用；某条返回 STOP 时立即返回 true，结束原消息的分发链。
 func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEvent, routes []commandRoute) bool {
 	for _, route := range routes {
 		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {
@@ -157,6 +172,9 @@ func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEv
 	return false
 }
 
+// commandPolicyFailure 检查命令能否在当前会话执行，并把选定的 Profile 写入 c.profileID；允许时返回 nil。
+// 插件在该 Profile 下停用时返回 FAILED_PRECONDITION。未配置策略时按路由默认开关与权限判断，
+// 否则交给策略检查：拒绝只记 Debug，检查本身失败记 Warn。
 func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.Event) *pb.ErrorInfo {
 	profileID, enabled, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
 	if err != nil {
@@ -176,6 +194,7 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 		}
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED}
 	}
+
 	failure := r.policy.CheckCommand(ctx, c.pluginID, c.route, ev.GetActor(), ev.GetTarget())
 	if failure == nil {
 		return nil
@@ -189,6 +208,7 @@ func (r *Router) commandPolicyFailure(ctx context.Context, c *candidate, ev *pb.
 	return failure
 }
 
+// commandStart 返回跳过开头引用、@本账号和空白文本段后的参数游标。
 func commandStart(chain *pb.MessageChain, accountID string) argumentCursor {
 	cursor := argumentCursor{segments: chain.GetSegments()}
 	for cursor.segment < len(cursor.segments) {
@@ -199,6 +219,7 @@ func commandStart(chain *pb.MessageChain, accountID string) argumentCursor {
 		}
 		break
 	}
+
 	cursor.trimSpace()
 	return cursor
 }
@@ -214,14 +235,18 @@ func commandHead(chain *pb.MessageChain, accountID string) string {
 		head.WriteString(segment.GetText().GetText()[cursor.offset:])
 		cursor.offset = 0
 	}
+
 	return head.String()
 }
 
+// commandTokens 用目标会话最长匹配的命令前缀切分 text，返回路径 token 和该前缀。没有前缀匹配、前缀后紧跟空白、
+// 或首个 token 的 @账号名不是本 Adapter 账号时返回 nil token；首个 token 带 @本账号时去掉该后缀。读取前缀失败时返回错误。
 func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) ([]string, string, error) {
 	prefixes, err := r.prefixes(ctx, ev.GetTarget())
 	if err != nil {
 		return nil, "", fmt.Errorf("read platform for target %v: %w", ev.GetTarget(), err)
 	}
+
 	prefix := ""
 	matched := false
 	for _, candidate := range prefixes {
@@ -232,11 +257,13 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 	if !matched {
 		return nil, "", nil
 	}
+
 	remainder := strings.TrimPrefix(text, prefix)
 	// 路径紧接前缀，保留 / cmd 不被识别为 /cmd 的既有行为。
 	if remainder != strings.TrimLeftFunc(remainder, unicode.IsSpace) {
 		return nil, "", nil
 	}
+
 	tokens := strings.Fields(remainder)
 	if len(tokens) == 0 {
 		return nil, "", nil
@@ -252,9 +279,11 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 		}
 		tokens[0] = name
 	}
+
 	return tokens, prefix, nil
 }
 
+// matchPattern 按 Keyword、StartsWith、EndsWith、FullMatch 判断 text 是否匹配 pattern，ignoreCase 时先做大小写折叠；其他匹配方式返回 false。
 func matchPattern(text, pattern string, match pb.CommandMatch, ignoreCase bool) bool {
 	if ignoreCase {
 		text = foldText(text)
@@ -270,6 +299,7 @@ func matchPattern(text, pattern string, match pb.CommandMatch, ignoreCase bool) 
 	case pb.CommandMatch_COMMAND_MATCH_FULLMATCH:
 		return text == pattern
 	}
+
 	return false
 }
 
@@ -286,14 +316,18 @@ func foldText(text string) string {
 	}, text)
 }
 
+// invokeCommand 调用一条命令路由，返回处理器是否要求 STOP。参数绑定失败时按 UsageMode 回复用法并返回 false；
+// 其余情况记录调用结果与耗时，AUTO_REPLY 模式下把处理器返回的消息链回复到原会话。
 func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), prefix string) bool {
 	if ctx.Err() != nil || !r.available(c) {
 		return false
 	}
+
 	trace := make([]byte, traceIDBytes)
 	rand.Read(trace)
 	started := time.Now()
 	slog.Info(fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace))
+
 	response, callError := r.call(ctx, &c, event, bind, trace)
 	duration := time.Since(started)
 	if errors.Is(callError, errCommandArguments) {
@@ -308,26 +342,32 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		}
 		return false
 	}
+
 	result := contractmessage.CommandOK
 	defer func() {
 		slog.Info(fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
 	}()
+
 	if callError != nil || response.Err != nil {
 		result = contractmessage.CommandError
 		if wire.CodeOf(callError) == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED || response.Err.GetCode() == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 			result = contractmessage.CommandDenied
 		}
 	}
+
 	if callError != nil {
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 	}
+
 	if response.Err != nil && callError == nil {
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 	}
+
 	if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
 		r.commandInvoked(c, ev, result, duration)
 		return false
 	}
+
 	outcome, err := decodeOutcome(response.Payload)
 	if err != nil {
 		if result == contractmessage.CommandOK {
@@ -337,6 +377,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
 		return false
 	}
+
 	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration)
@@ -345,9 +386,12 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	if callError == nil && response.Err == nil && outcome.GetMatched() && c.route.GetCommand().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
 		r.sendReply(ctx, c, ev, outcome.Chain, trace, event.invocation)
 	}
+
 	return outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP
 }
 
+// sendReply 以命令路由的身份把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
+// 失败只记录日志。
 func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain *pb.MessageChain, trace []byte, parent *Invocation) {
 	if parent == nil {
 		profileID, _, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
@@ -358,17 +402,21 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget(), TraceID: trace}
 		defer parent.Begin()()
 	}
+
 	request := &pb.SendRequest{Chain: chain}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
 		return
 	}
+
 	response := r.send(ctx, c.caller, &wire.Inbound{TraceID: trace, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
+
 	result := &pb.SendResult{}
 	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {
 		slog.Warn(fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", c.pluginID, err), "error", err)
 	}
+
 	if response.Err != nil {
 		slog.Warn(fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", response.Err.GetSafeMessage(), "error_info", response.Err, "result", result)
 	} else {
@@ -376,6 +424,8 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	}
 }
 
+// commandUsage 返回命令的本地化用法文本。CUSTOM 模式优先用插件的用法消息，格式化失败时记 Warn 并退回 Core 生成的
+// 「命令 | 别名 <参数>」格式。
 func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 	spec := c.route.GetCommand()
 	locales := []string{ev.GetActor().GetLocale(), c.defaultLocale()}
@@ -383,6 +433,7 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 	if names == nil {
 		names = declaredCommandNames(spec)
 	}
+
 	command := strings.Join(names[0], " ")
 	if spec.GetUsageMode() == pb.UsageMode_USAGE_MODE_CUSTOM {
 		var text string
@@ -397,6 +448,7 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 		}
 		slog.Warn(fmt.Sprintf("Failed to format custom usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 	}
+
 	var aliases, arguments string
 	for _, alias := range names[1:] {
 		aliases += " | " + prefix + strings.Join(alias, " ")
@@ -426,5 +478,6 @@ func commandUsage(c candidate, ev *pb.Event, prefix string) (string, error) {
 			arguments += " [" + label + "]"
 		}
 	}
+
 	return corei18n.Messages().Format(locales, commandUsageKey, map[string]string{"prefix": prefix, "command": command, "aliases": aliases, "arguments": arguments})
 }
