@@ -94,7 +94,7 @@ func (b *Broker) Release(c router.Caller) {
 	}
 }
 
-// call 是 Call、CallSession 与流式调用共用的转发流程。target 非 nil 时只发往该 Session，不唤醒休眠插件；
+// call 执行 Call、CallSession 与流式调用共用的转发流程。target 非 nil 时只发往该 Session，不唤醒休眠插件；
 // stream 非 nil 时按流式调用转发并记录增量契约。期限取 in.Deadline，缺省为 requestTimeout；所有错误结果都带 trace ID。
 func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) (result wire.Response) {
 	// 冷启动也使用本次调用开始时固定的期限。

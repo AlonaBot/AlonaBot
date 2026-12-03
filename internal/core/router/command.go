@@ -25,7 +25,6 @@ import (
 
 const commandUsageKey = "core.usage.command"
 
-// commandRoute 是缓存的一条命令路由。
 type commandRoute struct {
 	candidate
 	regex *regexp.Regexp // Regex 匹配路由预编译的表达式，其他匹配方式为 nil。
@@ -104,7 +103,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 						tail = tail[end:]
 					}
 				}
-				// skipped 是前缀与已匹配路径在 head 中的字节数；bind 在接收方事件上跳过同样长度后绑定参数。
+				// 前缀与已匹配路径在 head 中共占 skipped 字节；bind 在接收方事件上跳过同样长度后绑定参数。
 				skipped := len(head) - len(tail)
 				bind := func(prepared *pb.Event) (*pb.CommandInvocation, error) {
 					cursor := commandStart(prepared.GetEventPayload().GetMessageCreated().GetChain(), prepared.GetAccountId())
