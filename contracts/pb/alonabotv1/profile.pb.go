@@ -518,12 +518,13 @@ func (*ProfileSetOverridesResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_profile_proto_rawDescGZIP(), []int{10}
 }
 
-// ProfileReplaceFieldRequest 供插件原子清空或替换自身 profile 字段在全量配置中的匹配值。
+// ProfileReplaceFieldRequest 供插件在管理页请求期间清空或替换自身 profile 字段的匹配值。
 type ProfileReplaceFieldRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	OldValueJson  string                 `protobuf:"bytes,2,opt,name=old_value_json,json=oldValueJson,proto3" json:"old_value_json,omitempty"`
 	NewValueJson  string                 `protobuf:"bytes,3,opt,name=new_value_json,json=newValueJson,proto3" json:"new_value_json,omitempty"`
+	AdminGrant    string                 `protobuf:"bytes,4,opt,name=admin_grant,json=adminGrant,proto3" json:"admin_grant,omitempty"` // 经 Core 管理认证的私有 HTTP 请求凭证，请求结束即失效。
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -575,6 +576,13 @@ func (x *ProfileReplaceFieldRequest) GetOldValueJson() string {
 func (x *ProfileReplaceFieldRequest) GetNewValueJson() string {
 	if x != nil {
 		return x.NewValueJson
+	}
+	return ""
+}
+
+func (x *ProfileReplaceFieldRequest) GetAdminGrant() string {
+	if x != nil {
+		return x.AdminGrant
 	}
 	return ""
 }
@@ -668,11 +676,13 @@ const file_alonabot_v1_profile_proto_rawDesc = "" +
 	"\treloading\x18\x02 \x01(\bR\treloading\"R\n" +
 	"\x1aProfileSetOverridesRequest\x124\n" +
 	"\x16profile_overrides_json\x18\x01 \x01(\tR\x14profileOverridesJson\"\x1d\n" +
-	"\x1bProfileSetOverridesResponse\"|\n" +
+	"\x1bProfileSetOverridesResponse\"\x9d\x01\n" +
 	"\x1aProfileReplaceFieldRequest\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12$\n" +
 	"\x0eold_value_json\x18\x02 \x01(\tR\foldValueJson\x12$\n" +
-	"\x0enew_value_json\x18\x03 \x01(\tR\fnewValueJson\"\xb1\x01\n" +
+	"\x0enew_value_json\x18\x03 \x01(\tR\fnewValueJson\x12\x1f\n" +
+	"\vadmin_grant\x18\x04 \x01(\tR\n" +
+	"adminGrant\"\xb1\x01\n" +
 	"\x1bProfileReplaceFieldResponse\x12F\n" +
 	"\x10updated_profiles\x18\x01 \x03(\v2\x1b.alonabot.v1.ProfileSummaryR\x0fupdatedProfiles\x12!\n" +
 	"\fupdated_base\x18\x02 \x01(\bR\vupdatedBase\x12'\n" +

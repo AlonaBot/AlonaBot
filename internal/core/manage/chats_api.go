@@ -75,6 +75,7 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, invalid("invalid session"))
 		return
 	}
+
 	// 1. 先清理该会话的单独 Profile 绑定（绝不触碰实例缺省绑定），再移除聊天目录条目。
 	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), instance, session); err != nil {
 		respond(w, nil, err)

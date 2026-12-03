@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -265,7 +266,12 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
-	// ServiceProfileList 与 ServiceProfileReplaceField 允许从管理页 HTTP 上下文直接调用（后者仅能操作调用方自身插件的 profile 字段）。
+	// replace_field 使用代理签发的请求期凭证；list 保持免 invocation 查询。
+	if request, ok := request.(*pb.ProfileReplaceFieldRequest); ok {
+		if s.opt.AdminGrants == nil || !s.opt.AdminGrants.Check(request.AdminGrant, caller.PluginID, caller.GenerationID) {
+			return fail(denied("profile field replacement requires an active admin page request"))
+		}
+	}
 	parent, _ := in.ParentAttach.(*router.Invocation)
 	if in.Target != wire.ServiceProfileList && in.Target != wire.ServiceProfileReplaceField {
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
@@ -336,6 +342,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selected.ID}
 	}
 	var response proto.Message
+	var partialErr error
 	switch request := request.(type) {
 	case *pb.ProfileListRequest:
 		all, err := profiles.List(ctx)
@@ -465,17 +472,31 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 				return fail(err)
 			}
 		}
-		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw)
+		var previous *state.RewriteFieldResult
+		if value, ok := s.profileReplacements.Load(caller.PluginID); ok {
+			replacement := value.(*profileReplacement)
+			if replacement.grant != request.AdminGrant {
+				return fail(precondition("plugin management is in progress: " + caller.PluginID))
+			}
+			snapshot := replacement.rewritten
+			pending, err := s.profileReplacementDraft(ctx, caller.PluginID, replacement)
+			if err != nil {
+				return fail(err)
+			}
+			snapshot.Pending = pending
+			previous = &snapshot
+		}
+		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw, previous)
 		if err != nil {
 			return fail(err)
 		}
 		if len(rewritten.UpdatedProfileIDs) > 0 && s.opt.NotifyProfileOverrides != nil {
 			if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
-				return fail(err)
+				partialErr = errors.Join(partialErr, err)
 			}
 		}
 		result := &pb.ProfileReplaceFieldResponse{
-			UpdatedBase:    rewritten.UpdatedBase,
+			UpdatedBase:    false,
 			UpdatedPending: rewritten.UpdatedPending,
 		}
 		if len(rewritten.UpdatedProfileIDs) > 0 {
@@ -493,6 +514,12 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 				}
 			}
 		}
+
+		if rewritten.UpdatedBase || previous != nil {
+			applied, err := s.publishRewrittenBase(ctx, caller.PluginID, request.AdminGrant, rewritten)
+			result.UpdatedBase = applied && rewritten.UpdatedBase
+			partialErr = errors.Join(partialErr, err)
+		}
 		response = result
 	}
 
@@ -501,7 +528,11 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	if err != nil {
 		return fail(err)
 	}
-	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: 1, Bytes: encoded}}
+	result := wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: 1, Bytes: encoded}}
+	if partialErr != nil {
+		result.Err = fail(partialErr).Err
+	}
+	return result
 }
 
 func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.Service, pluginID string, change func() error) error {

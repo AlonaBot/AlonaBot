@@ -20,6 +20,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -34,9 +35,10 @@ type Authorizer interface {
 // Server 保存当前已激活 Session 的代理映射；Bind、Drain、Unbind 与 ServeHTTP 可并发调用。
 // Drain 冻结新派发并按停止截止等待在途请求；Unbind 撤销匹配 Session 的映射。
 type Server struct {
-	RequestTimeout time.Duration // 既有 REQUEST_TIMEOUT，Core 在开放入口前注入；零值沿用父请求期限。
-	auth           Authorizer    // nil 时拒绝全部私有路由
-	mu             sync.RWMutex  // 保护 mappings 及 binding 的排空状态；调用授权方与网络转发前释放
+	AdminGrants    *adminauth.PageGrants // 与管理服务共用的请求期凭证登记表。
+	RequestTimeout time.Duration         // 既有 REQUEST_TIMEOUT，Core 在开放入口前注入；零值沿用父请求期限。
+	auth           Authorizer            // nil 时拒绝全部私有路由
+	mu             sync.RWMutex          // 保护 mappings 及 binding 的排空状态；调用授权方与网络转发前释放
 	mappings       map[string]*binding
 	snapshot       func(string) (string, []*pb.RouteDescriptor, bool)
 	ensure         func(context.Context, string, int64) (func(), error)
@@ -321,12 +323,21 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 			close(current.drained) // 唤醒 Drain，完成路径始终操作本次派发的 Session 快照。
 		}
 	}()
+	var adminGrant string
+	if !webUI && !selected.public && s.AdminGrants != nil {
+		var revoke func()
+		adminGrant, revoke = s.AdminGrants.Issue(pluginID, current.generationID)
+		defer revoke()
+	}
 	// 每次请求复制代理配置，响应策略不会改写其他并发请求的快照。
 	proxy := *current.proxy
 	rewrite := proxy.Rewrite
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
 		stripIdentity(request.Out, selected.platformToken)
 		rewrite(request)
+		if adminGrant != "" {
+			request.Out.Header.Set(wire.HeaderAdminGrant, adminGrant)
+		}
 	}
 	if webUI {
 		proxy.ModifyResponse = func(response *http.Response) error {
@@ -360,7 +371,7 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID str
 
 func stripIdentity(r *http.Request, platformToken bool) {
 	for name := range r.Header {
-		if strings.EqualFold(name, wire.HeaderProxyAuth) || (!platformToken && strings.EqualFold(name, "Authorization")) || strings.EqualFold(name, "Cookie") || strings.EqualFold(name, "X-Alonabot-CSRF") || strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") {
+		if strings.EqualFold(name, wire.HeaderProxyAuth) || strings.EqualFold(name, wire.HeaderAdminGrant) || (!platformToken && strings.EqualFold(name, "Authorization")) || strings.EqualFold(name, "Cookie") || strings.EqualFold(name, "X-Alonabot-CSRF") || strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") {
 			delete(r.Header, name)
 		}
 	}
