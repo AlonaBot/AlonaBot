@@ -81,6 +81,7 @@ func (s *Schema) parseExample(value any, location string, problems *[]Problem) E
 		}
 	}
 	example.Input = s.exampleText(object.get("input"), joinPath(location, "input"), problems)
+
 	// 2. 将两种回复写法归一为片段，同时定位图片与占位符错误。
 	replyPath := joinPath(location, "reply")
 	if text, ok := object.get("reply").(string); ok {
@@ -121,6 +122,7 @@ func (s *Schema) parseExample(value any, location string, problems *[]Problem) E
 	} else {
 		*problems = append(*problems, Problem{replyPath, "expected a reply string or segment array"})
 	}
+
 	// 3. 条件按全局字段路径解析，期望值只复用字段的类型约束。
 	if object.has("condition") {
 		conditionPath := joinPath(location, "condition")

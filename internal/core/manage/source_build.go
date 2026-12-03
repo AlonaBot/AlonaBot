@@ -21,7 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// shortCommitLength 是非标签构建写入版本 build metadata 的提交前缀长度，与 Go 伪版本一致。
+// shortCommitLength 规定非标签构建写入版本 build metadata 的提交前缀长度，与 Go 伪版本一致。
 const shortCommitLength = 12
 
 var (
@@ -30,7 +30,7 @@ var (
 	refName = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 )
 
-// builtSource 是一次源码构建产出的组件归档；dir 是 data_dir/staging 下的独占目录。
+// builtSource 记录一次源码构建产出的组件归档；dir 是 data_dir/staging 下的独占目录。
 type builtSource struct {
 	dir, archive, version string
 }
@@ -86,6 +86,7 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 			return nil, err
 		}
 	}
+
 	// 2. 下载并解压源码；GitHub 不公布源码 tarball 的摘要。
 	staging := filepath.Join(s.dataDirectory(), "staging")
 	if err := os.MkdirAll(staging, 0o700); err != nil {
@@ -124,6 +125,7 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 			return nil, err
 		}
 	}
+
 	// 3. 为本机平台打包；cgo 关闭，模块经 goproxy 下载。
 	toolchain, err := s.goToolchain(ctx, log)
 	if err != nil {

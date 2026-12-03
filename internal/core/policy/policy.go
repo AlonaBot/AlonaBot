@@ -56,10 +56,12 @@ func (p *Policy) CheckSend(ctx context.Context, pluginID string, inv *router.Inv
 	if failure := p.CheckSessionAccess(ctx, target); failure != nil {
 		return failure
 	}
+
 	// 2. 原目标回复豁免实例许可，thread_id 也参与完整目标比较。
 	if inv != nil && inv.PluginID == pluginID && proto.Equal(target, inv.DefaultTarget) {
 		return nil
 	}
+
 	// 3. 每次准入重新读库，使撤销在下一次发送时生效。
 	return p.checkInstance(ctx, pluginID, target.GetAdapterInstanceId())
 }

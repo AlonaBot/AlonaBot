@@ -40,6 +40,7 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode ActionRequest: " + err.Error())
 	}
+
 	// 2. Handler 保留父调用；后台只沿用任务 context 的取消和期限。
 	call := wire.Request{Target: wire.ServiceAction, Payload: payload}
 	if parent != nil {
@@ -47,6 +48,7 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+
 	// 3. 先解码有效 JSON 结果，再保留同时返回的安全错误。
 	var result json.RawMessage
 	if response.Payload.SchemaID != "" {

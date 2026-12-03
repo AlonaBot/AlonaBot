@@ -50,6 +50,7 @@ type adminSession struct {
 
 func (r *report) business(ctx context.Context, opt options) (err error) {
 	defer func() { r.currentRun = nil }()
+
 	// 1. 归档由调用者构建；先读取其中的真实 build-info，再经正式 CLI 安装。
 	ids := []string{echoPackageID, showcasePackageID, treePackageID}
 	archives := make(map[string]string)
@@ -91,6 +92,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	if startErr != nil {
 		return startErr
 	}
+
 	// 2. 读取非终端首次凭证并登录；凭证本身只在内存与私有文件中保留。
 	var token string
 	if err := r.step("first_token_show", func(step *stepResult) error {
@@ -163,6 +165,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	if _, err := os.Stat(filepath.Join(r.DataDir, firstTokenFile)); err != nil {
 		return errors.Join(errors.New("admin token file missing after login"), err)
 	}
+
 	// 3. 动态监听地址沿用集成测试的 Host 转发器，认证仍由真实 Core 完成。
 	cli, err := session.cliProxy()
 	if err != nil {
@@ -199,6 +202,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 			return fmt.Errorf("component %s is not activated: %s", id, raw)
 		}
 	}
+
 	// 4. 示例的 HTTP 路由、页面与桥脚本均通过真实 Core 代理访问。
 	if raw, err := session.request(ctx, "showcase_status", http.MethodGet, "/plugins/showcase/status", nil, http.StatusOK, false); err != nil {
 		return err

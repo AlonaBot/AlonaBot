@@ -57,6 +57,7 @@ func RunVersioned(ctx context.Context, db *gorm.DB, migrations []Migration) ([]u
 	for _, id := range applied {
 		done[id] = true
 	}
+
 	// 2. 逐个执行未完成的迁移，每步与账本记录同事务提交；失败即停止。
 	var ran []uint32
 	for _, m := range migrations {

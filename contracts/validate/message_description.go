@@ -54,10 +54,12 @@ func messageDeclarations(d *pb.AdapterDescriptor) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message format %q example must be a JSON object", f.Name)
 		}
 	}
+
 	// 2. 扩展已由 AdapterRegister 校验，将其加入组合规则可引用的名称集合。
 	for _, extension := range d.Extensions {
 		standard[extension.Name] = true
 	}
+
 	// 3. 校验组合规则的唯一性、格式引用及可选 JSON 对象例子。
 	combinations := make(map[string]bool)
 	for _, rule := range d.GetMessageCombinations() {

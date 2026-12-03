@@ -269,6 +269,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "hook panicked")
 		}
 	}()
+
 	// 2. 插件只回传当前阶段允许改写的数据；出站上下文包含本次编辑句柄。
 	var result proto.Message
 	var err error

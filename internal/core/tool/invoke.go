@@ -82,6 +82,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 	if policy == pb.ToolPolicy_TOOL_POLICY_DENY {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool policy denies invocation")
 	}
+
 	// 2. 校验副本供 Schema 使用；转发和确认始终保留实际参数原文。
 	arguments := request.GetArgumentsJson()
 	var value any
@@ -111,6 +112,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 	if !permitted {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool service permission denied")
 	}
+
 	// 3. 策略快照只约束本次调用；确认等待继承父调用的取消与期限。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		if err := i.ask(ctx, caller, parent, request.GetName(), arguments, true); err != nil {

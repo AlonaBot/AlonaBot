@@ -154,6 +154,7 @@ func (s *Scheduler) set(ctx context.Context, pluginID string, plugin *pluginJobs
 	if err := s.store.SetTask(ctx, task, s.maxTasks); err != nil {
 		return storageFailure(pluginID, err)
 	}
+
 	// 2. 提交成功才替换本 Session 的未来安排；同键旧在途调用继续持有稳定槽。
 	key := taskKey{task.Name, task.Key}
 	removeTask(plugin.current, key)

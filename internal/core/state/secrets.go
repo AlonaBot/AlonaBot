@@ -116,6 +116,7 @@ func (s *Store) SetGenerationConfig(ctx context.Context, generationID, snapshot 
 		if err := tx.Save(&row).Error; err != nil {
 			return err
 		}
+
 		// 2. 整体替换路径集合；任何一条写入失败都回滚快照与路径。
 		if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {
 			return err
@@ -161,6 +162,7 @@ func (s *Store) SetDevGenerationConfig(ctx context.Context, generationID, snapsh
 		if err := tx.Save(&row).Error; err != nil {
 			return err
 		}
+
 		// 2. 整体替换路径集合，和快照一起提交。
 		if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {
 			return err

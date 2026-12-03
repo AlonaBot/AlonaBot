@@ -27,6 +27,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 	}); err != nil {
 		return err
 	}
+
 	// 2. build 与 build-recovery 复用原生成器；构建产物和全部 overlay 源码均留在工作区。
 	for _, name := range []string{"build", "build-recovery"} {
 		directory := filepath.Join(r.Workspace, "scenario-"+name)
@@ -52,6 +53,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 	}); err != nil {
 		return err
 	}
+
 	// 3. -exec 仅改变测试进程 cwd；原管理、七窗口和 started 的全部真实断言保持。
 	// 通过 PATH 查找固定文件名，避免临时目录中的空格进入 GOFLAGS 与 -exec 的两层解析。
 	fixtures.RunFlags = strings.TrimSpace(fixtures.BuildFlags + " -exec=scenario-exec")

@@ -35,6 +35,7 @@ func (s *Store) LeaseForSend(ctx context.Context, c router.Caller, readerSession
 	if !deadline.After(s.now()) {
 		return nil, nil, mediaCallError(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "media send deadline has expired")
 	}
+
 	// 1. 区分来源，入站对象先核对完整目标范围，再决定是否取件。
 	var original string
 	incoming := false
@@ -91,6 +92,7 @@ func (s *Store) LeaseForSend(ctx context.Context, c router.Caller, readerSession
 	if !deadline.After(s.now()) {
 		return nil, nil, mediaCallError(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "media send deadline has expired")
 	}
+
 	// 2. 在同一回收锁下重新核对原 token，并向目标 Session 绑定新的只读引用。
 	s.mu.Lock()
 	defer s.mu.Unlock()

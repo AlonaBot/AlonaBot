@@ -134,6 +134,7 @@ func run(ctx context.Context, args []string, output io.Writer) (err error) {
 	if opt.out == "" {
 		return errors.New("--out is required")
 	}
+
 	// 1. 先独占证据文件；参数或产物校验失败也留下结果，已有证据始终保留。
 	file, err := os.OpenFile(opt.out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
@@ -191,6 +192,7 @@ func run(ctx context.Context, args []string, output io.Writer) (err error) {
 	}); err != nil {
 		return err
 	}
+
 	// 2. 所有待运行命令从独立目录启动，避免被 Core 识别为源码开发工程。
 	if err := r.step("workspace", func(_ *stepResult) error {
 		workspace, err := os.MkdirTemp("", "alonabot-platform-*")
@@ -230,6 +232,7 @@ func run(ctx context.Context, args []string, output io.Writer) (err error) {
 	}); err != nil {
 		return err
 	}
+
 	// 3. 同时记录系统原始版本和候选的实际执行结果；构建成功单独不足以证明可执行。
 	system := []string{"uname", "-a"}
 	if runtime.GOOS == "windows" {

@@ -21,7 +21,7 @@ const LevelCritical = slog.Level(12)
 // levelOff 高于任何记录的级别：Core 下发 OFF 时本进程不输出任何记录。
 const levelOff = slog.Level(math.MaxInt)
 
-// logLevel 是本进程的生效日志级别；收到 Bootstrap 之前为 INFO。
+// logLevel 保存本进程的生效日志级别；收到 Bootstrap 之前为 INFO。
 var logLevel slog.LevelVar
 
 // setupLogging 把默认 Logger 换成以 JSON 行写 stderr、带源码位置的 Logger，

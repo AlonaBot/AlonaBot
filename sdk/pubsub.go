@@ -141,6 +141,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		componentLogger(a.lifetime).Warn(fmt.Sprintf("Dropped a bus event for route %s because the component is stopping", env.GetTarget()), "route_id", env.GetTarget())
 		return
 	}
+
 	// 1. 校验实际回调与事件声明，失败仅记日志，不产生 RESPONSE。
 	sub, ok := routes[env.GetTarget()]
 	if !ok {
@@ -157,6 +158,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		componentLogger(a.lifetime).Warn(fmt.Sprintf("Bus event %s does not match the registered JSON subscription for route %s", ev.GetEventName(), env.GetTarget()), "route_id", env.GetTarget(), "event_name", ev.GetEventName())
 		return
 	}
+
 	// 2. 回调没有入站 Event/Actor、默认 Target 或父调用编号，后续调用仅带订阅插件身份。
 	ctx, cancel := context.WithCancel(a.lifetime)
 	c := &invocation{plugin: sub.Plugin.(*Plugin), subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}

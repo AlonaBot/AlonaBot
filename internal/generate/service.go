@@ -59,6 +59,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 	if len(toolchain.Env) == 0 {
 		toolchain.Stderr = nil // 保留开发命令仅在错误中返回此阶段诊断的行为。
 	}
+
 	// 1. 在相同 GOOS/GOARCH、tags 与 overlay 下取得依赖构建视图和目标位宽。
 	external := map[string]bool{"encoding": true, "encoding/json": true}
 	if s.adapterProject {

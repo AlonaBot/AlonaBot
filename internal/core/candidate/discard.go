@@ -30,10 +30,12 @@ func Discard(ctx context.Context, st *state.Store, secrets *secret.Store, p *Pre
 		}
 		return err
 	}
+
 	// 2. 状态已解除引用，才移除该候选目录；失败时保留 secret 供后续清理。
 	if err := os.RemoveAll(filepath.Dir(p.DatabasePath)); err != nil {
 		return err
 	}
+
 	// 3. 其余全部代次（含未提交候选）与 Pending 共同保护不可变 secret。
 	snapshots, err := st.PluginGenerationConfigs(ctx, p.PluginID)
 	if err != nil {

@@ -36,7 +36,7 @@ import (
 // inheritedEnv 列出从 Core 环境继承到插件的变量；其余变量（含管理凭证）一律不传。
 var inheritedEnv = []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG", "TZ"}
 
-// secretBytes 是 Session Secret 的字节数。
+// secretBytes 规定 Session Secret 的字节数。
 const secretBytes = 32
 
 // logBufferSize 限制单次从插件输出中读取一行日志的缓冲大小；更长的行分段记录。

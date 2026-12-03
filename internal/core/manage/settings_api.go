@@ -117,7 +117,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	}
 }
 
-// downloadSettings 是网络代理与源码构建的 Go 下载来源；PUT 时省略或为 null 的字段保持原值。
+// downloadSettings 描述网络代理与源码构建的 Go 下载来源；PUT 时省略或为 null 的字段保持原值。
 // proxy 在 Core 启动时写入进程环境，修改后重启 Core 才生效。
 type downloadSettings struct {
 	GoDownloadBase *string `json:"go_download_base"`
@@ -438,6 +438,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	if err := rejectSecretMarkers(value); err != nil {
 		return err
 	}
+
 	// 1. 从未展开的磁盘文档保留省略的 secret，完整引用始终按原文写回。
 	original, err := s.originalInstance(adapterID, instanceID)
 	if err != nil {
@@ -454,6 +455,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	if err := schema.Validate(expanded.(map[string]any)); err != nil {
 		return err
 	}
+
 	// 2. 显式编辑经 Update 提交，其他实例只校正运行副本。
 	replacement, err := json.Marshal(value)
 	if err != nil {
@@ -466,6 +468,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	if len(problems) != 0 {
 		return precondition(fmt.Sprintf("adapter instances require attention: %v", problems))
 	}
+
 	// 3. 提交后更新默认实例选择，运行实例仍由统一启停入口管理。
 	err = s.opt.Settings.Update(func(doc *settings.Document) error {
 		return doc.Set([]string{"adapters", adapterID, "package"}, owner)

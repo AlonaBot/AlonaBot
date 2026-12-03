@@ -230,6 +230,7 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 	if err != nil {
 		return nil, err
 	}
+
 	// 1. 下载只写临时文件；预检完成前保留已有组件。
 	if req.Source != "" && req.Archive != "" {
 		return nil, invalid("source and local archive are mutually exclusive")
@@ -267,6 +268,7 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 		defer os.Remove(input.ArchivePath)
 		input.Source, input.Version = "github.com/"+req.Source, strings.TrimPrefix(publication.Tag, "v")
 	}
+
 	// 2. 本地与下载归档共用身份、平台和受控解压检查。
 	candidate, err := packages.Preflight(input, staging, s.opt.Limits)
 	if err != nil {
@@ -290,6 +292,7 @@ func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, a
 	if err != nil {
 		return "", err
 	}
+
 	// 2. 在同一请求期限内下载、验证并关闭归档，失败时清理暂存文件。
 	file, err := os.CreateTemp(staging, "download-*.tar.gz")
 	if err != nil {

@@ -54,6 +54,7 @@ type StopHooks struct {
 // 只在确认进程树清空之后返回；无法确认时 StopResult.Err 非 nil。
 func (in *Instance) Stop(t0 time.Time, reason pb.StopReason, tree Tree, timing StopTiming, hooks StopHooks) StopResult {
 	var res StopResult
+
 	// 1. 冻结：从 t0 起拒绝新根调用，已接纳调用链的子调用仍可完成。
 	if !in.state.CompareAndSwap(int32(StateActivated), int32(StateDraining)) {
 		in.state.Store(int32(StateDraining)) // Activating/Degraded 等状态同样不再接单

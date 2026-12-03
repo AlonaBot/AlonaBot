@@ -117,6 +117,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	if request.GetRouteId() != in.Target || request.GetEncoding() != descriptor.GetService().GetEncoding() || request.GetSchemaId() != descriptor.GetInputSchemaId() || request.GetSchemaVersion() != descriptor.GetInputSchemaVersion() {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service invocation does not match registered input")
 	}
+
 	// 2. 将父请求绑定到 Handler 有效期；恢复 panic 时记录完整堆栈。
 	ctx = registry.WithStreamID(ctx, request.GetStreamId())
 	ctx, cancel := context.WithCancel(ctx)

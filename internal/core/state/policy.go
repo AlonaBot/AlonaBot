@@ -112,6 +112,7 @@ func (s *Store) CommandPolicySnapshot(ctx context.Context, pluginID string, subj
 				return nil
 			}
 		}
+
 		// 2. 同一事务读出全部覆盖，交给策略服务计算继承。
 		return tx.Where(clause.Eq{Column: columnPluginID, Value: pluginID}).Find(&rows).Error
 	}, &sql.TxOptions{ReadOnly: true})

@@ -34,6 +34,7 @@ func (c *Controller) CanStop(pluginID string, policy Policy, runtime state.Runti
 		starts = &coldStarts{}
 		c.plugins[pluginID] = starts
 	}
+
 	// 1. 从越过阈值的真实启动时刻固定冷却截止，期间的新启动只标记为已处理。
 	first := activity.ColdStartSequence - uint64(len(activity.ColdStarts))
 	for i, at := range activity.ColdStarts {
@@ -57,6 +58,7 @@ func (c *Controller) CanStop(pluginID string, policy Policy, runtime state.Runti
 	starts.recent = slices.DeleteFunc(starts.recent, func(at time.Time) bool {
 		return now.Sub(at) >= c.values.SleepColdStartWindow
 	})
+
 	// 2. 阈值变更沿用当前 Session 的实际活动结束时刻。
 	if !policy.Eligible || runtime.State != state.RuntimeActive || !activity.Ready || activity.References != 0 || now.Before(starts.until) {
 		return false

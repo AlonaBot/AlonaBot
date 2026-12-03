@@ -58,6 +58,7 @@ func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, di
 		request.Targets[i] = completed
 	}
 	denied := failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, errors.New("media token does not allow grant"))
+
 	// 1. 先核对原 token，查询其他所有者的状态时释放媒体锁。
 	s.mu.Lock()
 	s.sweep()
@@ -79,6 +80,7 @@ func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, di
 			return denied
 		}
 	}
+
 	// 2. 查询期间可能发生替换、撤销或到期；签发前重核接收 Session 与原 token。
 	if current, ok := dispatch.Caller(request.GranteePluginId); !ok || current != grantee {
 		return denied

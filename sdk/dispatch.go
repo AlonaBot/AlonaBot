@@ -149,6 +149,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			c.discardContinuation()
 		}
 	}()
+
 	// 2. Rule 与目标函数共享恢复、错误映射和生命周期；全部通过才标记匹配。
 	var chain message.Content
 	var err error
@@ -235,6 +236,7 @@ func commandArguments(command command, invocation *pb.CommandInvocation, target 
 		} else {
 			typ = handlerType.In(i + 1)
 		}
+
 		// 2. 只赋入 Core 已解析的值；缺失的可选指针保持 nil。
 		value, err := commandArgument(arg, param, typ, target)
 		if err != nil {

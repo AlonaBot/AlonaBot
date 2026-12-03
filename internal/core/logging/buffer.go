@@ -305,6 +305,7 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	for _, a := range trusted {
 		attrs = append(attrs, a)
 	}
+
 	// 2. 展开分组并统一编码，控制台与持久记录使用同一份字段。
 	live := make([]slog.Attr, 0, r.NumAttrs())
 	r.Attrs(func(a slog.Attr) bool {
@@ -350,6 +351,7 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 	}
 	trace, _ := values[KeyTraceID].(string)
+
 	// 3. 发布完整内存快照，再按出口选择写入结构化文件。
 	record := Record{Time: r.Time, Level: r.Level, Source: source, Message: r.Message, Attrs: values, TraceID: trace}
 	h.output.buffer.append(record)

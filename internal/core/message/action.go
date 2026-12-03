@@ -44,6 +44,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	if request.UseDefaultTarget && (request.To != nil || invocation == nil || request.AdapterInstanceId == "") {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "default action target requires a parent invocation and an instance without to")
 	}
+
 	// 2. 会话动作沿用完整发信准入，账号动作只检查实例许可。
 	var target *pb.Target
 	var safe *pb.ErrorInfo
@@ -61,6 +62,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	if safe != nil {
 		return wire.Response{Err: safe}
 	}
+
 	// 3. 实例启用与账号、Adapter 绑定先于声明检查和任何平台调用。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
@@ -100,6 +102,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	if (scope == pb.ActionScope_ACTION_SCOPE_CHAT && request.To == nil) || (scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT && request.To != nil) {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action scope does not match target")
 	}
+
 	// 4. 通过全部准入后提交一次，保留结果 JSON 原文及同时返回的错误。
 	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil

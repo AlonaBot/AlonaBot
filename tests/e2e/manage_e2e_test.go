@@ -504,6 +504,7 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 			return response, raw
 		}
+
 		// 2. 同一管理源的后台路由先拒绝匿名请求，再接受真实登录 Cookie。
 		send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusUnauthorized)
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
@@ -529,6 +530,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if strings.Contains(response.Header.Get("Content-Security-Policy"), "sandbox") {
 			t.Fatal("WebUI backend was isolated from its management origin")
 		}
+
 		// 3. 经 Adapter 送入命令，再从 WebUI 进程读取其事件路由收到的结果。
 		send(http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=%2Finspect", "", http.StatusNoContent)
 		deadline := time.Now().Add(5 * time.Second)
@@ -681,6 +683,7 @@ func TestManagementLifecycle(t *testing.T) {
 				time.Sleep(10 * time.Millisecond)
 			}
 		}
+
 		// 2. 相同命令按会话读取各自视图，在线更新无需更换 Session。
 		invoke("one", "first", "ok")
 		invoke("two", "base", "ok")
@@ -689,6 +692,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if lastSession(t, c) != session {
 			t.Fatal("override update restarted the plugin Session")
 		}
+
 		// 3. 经管理 API 关闭会话一插件；观察真实 denied 结果，再确认另一会话继续工作。
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 		if err != nil {
@@ -739,6 +743,7 @@ func TestManagementLifecycle(t *testing.T) {
 		c.management(t, dir, "", "profile", "assign", created.ID, "one", "devloop:other")
 		putPlatform(t, c, dir, "default", `{"command_prefixes":["/"],"reply":{"mention_sender":true,"quote":true,"prefix":"D:","forward_threshold":0}}`)
 		putPlatform(t, c, dir, created.ID, `{"command_prefixes":["?"],"reply":{"prefix":"P:"}}`)
+
 		// 2. 首条手动 Send 与后续自动回复共享标记；Edit 保留真实回执对应的修饰。
 		type segment struct {
 			Text, ExternalUserID, Ref string
@@ -908,6 +913,7 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("%s read presence=%t, policy=%s", instance, found, policy)
 			}
 		}
+
 		// 2. 两个会话共享全局 confirm，分别覆盖 allow 与 deny，核对真实执行次数。
 		checkList("one", "allow", 4)
 		checkList("two", "", 3)
@@ -919,6 +925,7 @@ func TestManagementLifecycle(t *testing.T) {
 		deliver("two", "invoke")
 		waitResult("ERROR_CODE_PERMISSION_DENIED")
 		checkCalls(1)
+
 		// 3. inherit 恢复全局 confirm，通过真实点击后只执行一次。
 		update(http.MethodPut, "/api/v1/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"inherit"}]}`)
 		checkList("one", "confirm", 4)
@@ -946,6 +953,7 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		waitResult("ERROR_CODE_UNSPECIFIED")
 		checkCalls(2)
+
 		// 4. 配置文件关闭插件后，即使覆盖 allow 也隐藏并拒绝工具。
 		update(http.MethodPut, "/api/v1/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"allow"}]}`)
 		update(http.MethodPatch, "/api/v1/profiles/"+profiles["one"]+"/plugins/commands", `{"enabled":false}`)
@@ -1743,6 +1751,7 @@ func testManagementPluginData(t *testing.T) {
 	if raw := api("GET", "tables/configdb_note/rows", ""); !bytes.Contains(raw, []byte(`"value":"plugin-seed"`)) {
 		t.Fatal(string(raw))
 	}
+
 	// 2. 行、KV 与共用文件均在运行中改写；插件下一次调用读取同一数据。
 	raw := api("POST", "tables/configdb_note/rows", `{"values":{"key":"api","value":"initial"}}`)
 	var inserted struct {
@@ -1767,6 +1776,7 @@ func testManagementPluginData(t *testing.T) {
 		t.Fatalf("seed rows: %s %v", raw, err)
 	}
 	api("DELETE", "tables/configdb_note/rows/"+strconv.FormatInt(seeded.Rows[0].RowID, 10), "")
+
 	// 3. 打开导出快照并核对文件，随后验证清空保留结构和真实迁移账本。
 	raw = api("GET", "export", "")
 	exported, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))

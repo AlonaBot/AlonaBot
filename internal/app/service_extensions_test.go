@@ -105,6 +105,7 @@ func TestServiceExtensions(t *testing.T) {
 			if !found {
 				return llm.Response{}, fmt.Errorf("Agent discovery did not return echo")
 			}
+
 			// 2. A 调 Agent 后再次进入 A，双方读取各自真实的重入状态。
 			result, err := echo.Call(c, request)
 			if err != nil {
@@ -113,6 +114,7 @@ func TestServiceExtensions(t *testing.T) {
 			if result.Text != "reentrant" {
 				return result, fmt.Errorf("callback result = %q", result.Text)
 			}
+
 			// 3. SDK 按序处理全部增量后，返回提供方的完整结果。
 			var chunks []string
 			final, err := stream.Call(c, request, func(delta llm.Delta) error {

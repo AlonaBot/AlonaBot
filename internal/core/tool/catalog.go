@@ -64,6 +64,7 @@ func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.T
 	if !errors.Is(err, state.ErrNotFound) {
 		return p, err
 	}
+
 	// 2. 缺少覆盖时才从当前 Attach 的服务声明取得缺省策略。
 	if plugin, ok := c.router.Plugin(pluginID); ok {
 		for _, route := range plugin.Routes() {
@@ -100,6 +101,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	// 2. 声明补全缺省策略；未激活的 Attach 声明也包含在查询中。
 	for _, plugin := range c.router.Plugins() {
 		for _, route := range plugin.Routes() {
@@ -115,6 +117,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 			entries[entry.PluginID+"/"+entry.Service] = entry
 		}
 	}
+
 	// 3. 确认记录提供最新类别，保留声明的缺省策略与保存覆盖。
 	c.mu.Lock()
 	for key, operation := range c.operations {
@@ -177,6 +180,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policies: "+err.Error())
 	}
+
 	// 2. 只列出当前激活、访问规则允许且生效策略非 DENY 的工具，包括调用者自身。
 	result := &pb.ToolListResponse{}
 	for _, plugin := range c.router.Plugins() {

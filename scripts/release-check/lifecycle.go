@@ -81,6 +81,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
+
 	// 1. 从同一发行归档再次解包到系统临时目录，运行 cwd/data_dir 均为新目录。
 	rootName := fmt.Sprintf("alonabot-%s-%s-%s", opt.version, runtime.GOOS, runtime.GOARCH)
 	extension, executable := ".tar.gz", "alonabot"
@@ -187,6 +188,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
+
 	// 2. 每次拒绝均核对完整身份/Active 快照和真实 SQLite 内容。
 	badArchive := filepath.Join(workspace, "invalid-package.tar.gz")
 	if err := os.WriteFile(badArchive, []byte("invalid gzip archive"), fileMode); err != nil {
@@ -236,6 +238,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
+
 	// 3. 普通卸载保留代次、数据与绑定，错误重装拒绝后再同源重装。
 	if err := r.perform("runtime/uninstall", func() error {
 		if _, err := host.cli("uninstall", "uninstall", id, "--yes"); err != nil {

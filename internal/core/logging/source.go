@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// streamStderr 是插件进程中写 JSON 记录的流；stdout 上的文本一律是非结构化输出。
+// streamStderr 标识插件进程中写 JSON 记录的流；stdout 上的文本一律是非结构化输出。
 const streamStderr = "stderr"
 
 // Source 把一个插件进程的输出行转成 Core 的记录；方法可以并发调用。

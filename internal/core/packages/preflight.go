@@ -47,7 +47,7 @@ const (
 	mismatchedBuildInfo = "build-info does not match the entrypoint"
 	mismatchedBuildOS   = "build-info GOOS does not match the manifest os"
 	mismatchedBuildArch = "build-info GOARCH does not match the manifest arch"
-	// digestPrefixLength 是包目录名中归档 SHA256 的十六进制位数。
+	// digestPrefixLength 规定包目录名中归档 SHA256 的十六进制位数。
 	digestPrefixLength = 12
 
 	dirMode        os.FileMode = 0o700
@@ -55,7 +55,7 @@ const (
 	executableMode os.FileMode = 0o700 // 归档中带任一执行位的文件
 )
 
-// Limits 是一次安装的资源上限，超出时返回 RESOURCE_EXHAUSTED。
+// Limits 限定一次安装的资源用量，超出时返回 RESOURCE_EXHAUSTED。
 type Limits struct {
 	MaxArchiveBytes  int64 // 压缩归档的字节数
 	MaxExpandedBytes int64 // 解压后普通文件的字节总数
@@ -67,7 +67,7 @@ func NewLimits(v tune.Values) Limits {
 	return Limits{MaxArchiveBytes: v.InstallMaxArchive, MaxExpandedBytes: v.InstallMaxExpanded, MaxEntries: v.InstallMaxEntries}
 }
 
-// Input 是 [Preflight] 的输入。
+// Input 描述交给 [Preflight] 检查的一次安装。
 type Input struct {
 	Source      string // 在线安装时绑定的仓库来源；本地安装取包内声明。
 	ID, Version string // 已知的目标身份与 Release 版本，空串表示由包内声明确定。
@@ -75,7 +75,7 @@ type Input struct {
 	ArchivePath string
 }
 
-// Candidate 是通过预检、仍在暂存目录中的安装包。
+// Candidate 表示通过预检、仍在暂存目录中的安装包。
 type Candidate struct {
 	Dir      string // 暂存目录；MoveTo 成功或 Discard 后为空
 	Manifest *manifest.Manifest
@@ -170,10 +170,12 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Candidate, error) {
 	if err := checkChangelog(dir, m.Version); err != nil {
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
+
 	// 4. 示例图片来自已检查的声明；解压已拒绝链接，仍需核对普通文件与图片签名。
 	if err := checkExampleImages(dir); err != nil {
 		return nil, err
 	}
+
 	// 5. 进程包的外置构建信息须来自同一入口，并与声明的平台一致。
 	if m.Role != manifest.RoleWebUI || m.Entrypoint != "" {
 		if err := checkBuildInfo(dir, m); err != nil {
@@ -492,6 +494,7 @@ func compareChangelogVersions(a, b string) int {
 			return order
 		}
 	}
+
 	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
 	if left[4] == right[4] {
 		return 0
@@ -502,6 +505,7 @@ func compareChangelogVersions(a, b string) int {
 	if right[4] == "" {
 		return -1
 	}
+
 	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
 	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
 	for i := range min(len(leftParts), len(rightParts)) {

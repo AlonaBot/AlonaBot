@@ -213,6 +213,7 @@ func commandArgs(params []*pb.CommandParam, cursor argumentCursor) (*pb.CommandI
 		if err != nil {
 			return nil, fmt.Errorf("parameter %q: %w", param.GetName(), err)
 		}
+
 		// 2. 空字符串 token 与缺失位置分开，可选参数按原契约绑定零值或默认值。
 		if !present {
 			if param.GetRequired() {

@@ -19,7 +19,7 @@ var officialYAML []byte
 //go:embed preinstall.yaml
 var preinstallYAML []byte
 
-// official 是组件 ID 到规范来源的映射，包初始化时由 official.yaml 生成。
+// official 把组件 ID 映射到规范来源，包初始化时由 official.yaml 生成。
 var official = mustParse(officialYAML)
 
 // preinstalled 按 preinstall.yaml 的顺序列出预装组件 ID。

@@ -24,6 +24,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 	if t.IsVariadic() || t.NumIn() == 0 || t.In(0) != expectedContext {
 		return 0, nil, nil, fmt.Errorf("handler's first parameter must be %s and it must not be variadic: %s", expectedContext, t)
 	}
+
 	// 1. 返回值决定手动发送或自动回复，参数形式共用这一约定。
 	var mode pb.HandlerMode
 	switch {
@@ -34,6 +35,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 	default:
 		return 0, nil, nil, fmt.Errorf("handler may only return error or (message.Content, error): %s", t)
 	}
+
 	// 2. 结构体独占 invocation 之后的位置，其余签名保留位置参数。
 	var params []*pb.CommandParam
 	for i := 1; i < t.NumIn(); i++ {

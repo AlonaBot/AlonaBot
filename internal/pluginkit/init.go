@@ -83,6 +83,7 @@ func Init(ctx context.Context, dir, id string, role manifest.Role, adapterID, mo
 		return false, err
 	}
 	files[projectFile] = raw
+
 	// 2. 在目标目录内暂存模板与 Go module，确保发布时 Rename 位于同一文件系统。
 	if err := os.MkdirAll(dir, privateMode); err != nil {
 		return false, err
@@ -143,6 +144,7 @@ func Init(ctx context.Context, dir, id string, role manifest.Role, adapterID, mo
 			return false, err
 		}
 	}
+
 	// 3. 在已发布的工程中解析 SDK 依赖；失败时保留作者可修复的全部文件。
 	if tidySDK {
 		if _, err := goCommand(ctx, generate.Toolchain{}, dir, "mod", "tidy"); err != nil {
@@ -186,12 +188,12 @@ func sdkVersion(version string) string {
 	return "v" + normalized
 }
 
-// templates 是 alonabot init 的工程骨架，文件规则见 templates/README.md。
+// templates 提供 alonabot init 的工程骨架，文件规则见 templates/README.md。
 //
 //go:embed all:templates/common templates/plugin templates/adapter templates/webui
 var templates embed.FS
 
-// templateData 是 .tmpl 模板可用的字段。
+// templateData 列出 .tmpl 模板可用的字段。
 type templateData struct {
 	ID        string
 	AdapterID string

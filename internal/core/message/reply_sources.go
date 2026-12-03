@@ -37,6 +37,7 @@ func (s replySources) result(result *pb.SendResult) (*pb.SendResult, error) {
 	if s == nil || result == nil {
 		return result, nil
 	}
+
 	// 1. 校验 Adapter 回执下标；越界时返回完整原回执及错误。
 	for _, part := range result.PartResults {
 		for _, index := range part.SegmentIndexes {
@@ -45,6 +46,7 @@ func (s replySources) result(result *pb.SendResult) (*pb.SendResult, error) {
 			}
 		}
 	}
+
 	// 2. 在副本中映射并去重，Core 插入片段的空来源不占原链下标。
 	mapped := proto.CloneOf(result)
 	for _, part := range mapped.PartResults {

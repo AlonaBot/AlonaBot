@@ -66,6 +66,7 @@ func writeExecutableBackup(sourcePath, backupPath string) (err error) {
 	if closeErr := tempFile.Close(); closeErr != nil {
 		return closeErr
 	}
+
 	// 3. 原子发布备份，归还临时文件的清理所有权。
 	if err := os.Rename(tempPath, backupPath); err != nil {
 		return err

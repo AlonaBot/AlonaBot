@@ -95,6 +95,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 		w.mu.Lock()
 		observed := w.plugin(pluginID).changed
 		w.mu.Unlock()
+
 		// 1. 在等待之前及每次唤醒后复核管理意图和已提交代次。
 		if err := ctx.Err(); err != nil {
 			return nil, wakeContextError(err)
@@ -159,6 +160,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			w.mu.Unlock()
 			return nil, err
 		}
+
 		// 3. 每份等待载荷只预留一次；取消、失败和就绪走同一个归还出口。
 		if !queued {
 			reason := ""

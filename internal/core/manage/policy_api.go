@@ -187,6 +187,7 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		catalog = plugin.Messages()
 		result.DefaultLocale = plugin.DefaultLocale()
 	}
+
 	// 1. 保留所有作用域的显式覆盖，包含当前已无声明的路由。
 	overrides, err := s.opt.Policy.Overrides(ctx, id)
 	if err != nil {
@@ -204,6 +205,7 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		}
 		result.Overrides = append(result.Overrides, commandOverride{scope, entry.Override.Permissions, entry.Override.Enabled})
 	}
+
 	// 2. 权限复用派发规则，名称与失效诊断读取 Router 的生效索引。
 	index := s.opt.Router.Commands()
 	names := s.opt.Policy.CommandNames(id)
@@ -237,6 +239,7 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		}
 		result.Commands = append(result.Commands, view)
 	}
+
 	// 3. 只返回与该插件有关的跨插件遮蔽关系。
 	for _, shadow := range index.Shadows() {
 		related := shadow.Winner.PluginID == id

@@ -173,10 +173,12 @@ func (s *Store) begin(_ context.Context, c router.Caller, in *wire.Inbound) wire
 	if req.Size == 0 || req.Size > uint64(s.lim.MaxFileBytes) || req.Mime == "" || len(req.Sha256) != sha256.Size {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, errors.New("invalid media size, MIME or SHA256"))
 	}
+
 	// 2. 准入、建文件和登记共用锁，避免回收或其他请求穿插占用配额。
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sweep()
+
 	// 3. 先核对上传槽与两级字节余量，再创建临时文件。
 	count := 0
 	for _, e := range s.uploads {
@@ -188,6 +190,7 @@ func (s *Store) begin(_ context.Context, c router.Caller, in *wire.Inbound) wire
 	if count >= s.lim.MaxUploads || size > s.lim.MaxSessionBytes-s.used[c.SessionKey] || size > s.lim.MaxCoreBytes-s.total {
 		return failure(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, errors.New("media quota exceeded"))
 	}
+
 	// 4. 创建独占文件；创建或关闭失败时保留原有配额。
 	id := token()
 	path := filepath.Join(s.dir, id)
@@ -199,6 +202,7 @@ func (s *Store) begin(_ context.Context, c router.Caller, in *wire.Inbound) wire
 		s.remove(path)
 		return s.storageFailure(path, err)
 	}
+
 	// 5. 文件就绪后登记 Begin 期限与预留，之后才返回上传 ID。
 	expires := s.now().Add(s.lim.TTL)
 	s.uploads[id] = &entry{file: File{path, req.Size, req.Mime, bytes.Clone(req.Sha256), expires}, owner: c.SessionKey}
@@ -249,6 +253,7 @@ func (s *Store) commit(_ context.Context, c router.Caller, in *wire.Inbound) wir
 	if !ok || e.owner != c.SessionKey {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, errors.New("upload not found"))
 	}
+
 	// 2. 核对真实文件大小与摘要；持锁使校验和签发之间不会发生回收。
 	f, err := os.Open(e.file.Path)
 	if err != nil {

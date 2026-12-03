@@ -349,6 +349,7 @@ func TestPersistentTasks(t *testing.T) {
 	const id = "persistent"
 	installation := taskArchive(t, id)
 	var anchor, jobAnchor time.Time
+
 	// 1. 创建/替换、完整参数、无 Actor 和已派发 at 的协作取消。
 	t.Run("create_replace_cancel", func(t *testing.T) {
 		h := taskPipelineAt(t, dir)

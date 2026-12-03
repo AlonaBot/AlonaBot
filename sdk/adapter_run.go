@@ -76,6 +76,7 @@ func RunAdapter(a adapter.Adapter) error {
 
 func runAdapter(a adapter.Adapter, l launch) (err error) {
 	descriptor := a.Descriptor()
+
 	// 1. 先取得运行锁，再执行 Adapter 描述与启动流程。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
@@ -146,6 +147,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	if err := prepareAdapter(conn, l, ack, descriptor, configuration); err != nil {
 		return err
 	}
+
 	// 2. 复用激活与停止回调，仅将业务处理器替换成实例服务。
 	runtime := &adapterRuntime{adapter: a, config: configuration, instances: make(map[string]*adapterEntry)}
 	active := &activation{l: l, ack: ack, onStop: runtime.OnStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
@@ -169,6 +171,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Descriptor, root *Plugin) error {
 	boot := ack.GetBootstrap()
 	limits := boot.GetSessionLimits()
+
 	// 1. 在既有配置阶段预算内准备组件配置，账号配置继续在实例启动时交付。
 	if boot.GetPhaseLimits().GetConfigMs() == 0 || boot.GetPhaseLimits().GetOnStartMs() == 0 || boot.GetPreparationDeadlineUnixMs() == 0 || limits.GetMaxInflight() == 0 || limits.GetMaxPayloadBytes() == 0 || limits.GetRequestTimeoutMs() == 0 {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Bootstrap is missing valid phase or session limits", nil)
@@ -212,6 +215,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Desc
 		}
 		return err
 	}
+
 	// 2. 读取 Core 的准备结果：PREPARED 继续，SessionError 转为错误返回。
 	frame, err = conn.ReadFrame()
 	if err != nil {

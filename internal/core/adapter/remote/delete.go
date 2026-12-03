@@ -25,6 +25,7 @@ func (entry *instance) Delete(ctx context.Context, target *pb.Target, platformMe
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
 	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterDelete, Payload: request})
+
 	// 2. 有效回执与安全错误同时保留，超时和断链沿用 Session 的未知语义。
 	var result *pb.DeleteResult
 	if response.Payload.SchemaID != "" {

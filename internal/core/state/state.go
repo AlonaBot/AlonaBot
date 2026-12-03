@@ -85,6 +85,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err := protectStateDirectory(dataDir); err != nil {
 		return nil, err
 	}
+
 	// 2. 先取 core.lock，确保同一 data_dir 只有一个 Core 打开状态库。
 	lock, err := oslock.TryLock(filepath.Join(dataDir, lockFile))
 	if errors.Is(err, oslock.ErrLocked) {
@@ -92,6 +93,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	} else if err != nil {
 		return nil, err
 	}
+
 	// 3. 打开并核对状态库；失败时释放锁。
 	s, err := open(ctx, filepath.Join(dataDir, stateFile))
 	if err != nil {
@@ -416,6 +418,7 @@ func (s *Store) CommitActive(ctx context.Context, pluginID, expectedOld, newGen 
 		if current.ActiveGeneration.String != expectedOld {
 			return fmt.Errorf("%w: expected %q, got %q", ErrStaleGeneration, expectedOld, current.ActiveGeneration.String)
 		}
+
 		// 2. 给属于该插件且尚未提交的新代次写入 COMMITTED 标记。
 		var candidate generation
 		err = tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: newGen}).Take(&candidate).Error
@@ -437,6 +440,7 @@ func (s *Store) CommitActive(ctx context.Context, pluginID, expectedOld, newGen 
 		if err := tx.Save(&candidate).Error; err != nil {
 			return err
 		}
+
 		// 3. 切换 Active；事务内保留其余状态字段。
 		current.ActiveGeneration = sql.NullString{String: newGen, Valid: true}
 		if err := activateConfig(tx, candidate); err != nil {

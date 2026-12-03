@@ -59,6 +59,7 @@ func Write(ctx context.Context, w io.Writer, src Source, opts Options) (err erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	// 1. 固定时间范围，读取来源；调用方在错误时丢弃归档。
 	now := time.Now().UTC()
 	snapshot, err := src.load(ctx, opts)
@@ -99,6 +100,7 @@ func Write(ctx context.Context, w io.Writer, src Source, opts Options) (err erro
 			return err
 		}
 	}
+
 	// 2. 日志已逐条压缩，剩余配置和环境按文件名写入；清单包含自身。
 	remaining := make([]string, 0, len(files))
 	for name := range files {

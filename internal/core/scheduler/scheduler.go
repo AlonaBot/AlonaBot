@@ -173,6 +173,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 			return nil
 		}
 	}
+
 	// 1. 所有读取与必要写入成功后，才替换本 Session 的定时器。
 	savedJobs, err := s.store.Jobs(ctx, p.PluginID())
 	if err != nil {
@@ -216,6 +217,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 			reg.jobs = append(reg.jobs, &registeredJob{routeID: route.GetRouteId(), jobID: spec.GetJobId(), description: description, trigger: trigger, saved: job})
 		}
 	}
+
 	// 2. 先删除过期 at，再区分已注册和暂时没有处理函数的实例。
 	now := s.now()
 	plugin := s.plugins[p.PluginID()]
@@ -243,6 +245,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 		}
 		reg.tasks[taskKey{task.Name, task.Key}] = registered
 	}
+
 	// 3. 发布注册并复用稳定键对应的实际槽；旧回调按 registration 身份失效。
 	stopTimers(plugin.current)
 	s.cancelWaiting(plugin)
@@ -422,6 +425,7 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 
 func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *state.Task) {
 	defer run.cancel()
+
 	// 1. 由 Core 构造独立运行 ID 与无 Actor、默认目标的可信调用上下文。
 	trace := make([]byte, invocationIDBytes)
 	runBytes := make([]byte, invocationIDBytes)
@@ -435,6 +439,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 	event := request.Event
 	encoded, err := proto.Marshal(request)
 	var response wire.Response
+
 	// 2. 编码成功后才提交 RPC；编码失败也走下面的槽释放和错误记录路径。
 	if err == nil {
 		invocation := &router.Invocation{ProfileID: "default", Depth: 1, PluginID: pluginID, Event: event, TraceID: trace, Scopes: []string{"job"}, RouteID: job.routeID}
@@ -470,6 +475,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 				}})
 		}
 	}
+
 	// 3. 对端已响应的错误也结束实际执行；本地超时、停止取消与断链继续保留槽。
 	// 本地超时或取消由 Late 释放实际槽；断链由 Released 在确认进程树清空后释放。
 	s.mu.Lock()

@@ -18,7 +18,7 @@ type note struct {
 	Value string
 }
 
-// startupRecord 是启动表的行，与用户笔记分开存放。
+// startupRecord 保存启动表的一行，与用户笔记分开存放。
 type startupRecord struct {
 	Key   string `gorm:"primaryKey"`
 	Value string

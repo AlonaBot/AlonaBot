@@ -396,6 +396,7 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	if len(req.TraceID) == 0 {
 		req.TraceID, _ = ctx.Value(traceContextKey{}).([]byte)
 	}
+
 	// 1. 有效期限取请求期限（或默认期限）与 ctx 期限中较早者。
 	n := int64(len(req.Payload.Bytes))
 	deadline := req.Deadline
@@ -439,6 +440,7 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 		s.mu.Unlock()
 		return Response{}, callErr(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "Core global payload budget is full")
 	}
+
 	// 3. 分配编号、构造 REQUEST，登记为在途并放入业务队列。
 	s.nextID++
 	id := s.nextID
@@ -528,6 +530,7 @@ func (s *Session) SendEvent(ctx context.Context, target string, ev *pb.BusEvent)
 	}
 	env.Target = target
 	n := int64(len(env.Payload))
+
 	// 1. 事件只占字节预算，不占在途 Request 条数。
 	s.mu.Lock()
 	if s.err != nil {
@@ -545,6 +548,7 @@ func (s *Session) SendEvent(ctx context.Context, target string, ev *pb.BusEvent)
 	accepted = true
 	s.mu.Unlock()
 	s.signalBiz()
+
 	// 2. 只等唯一 writer 的结果；取消通知不产生 CANCEL 帧。
 	select {
 	case err := <-c.eventResult:
@@ -925,12 +929,14 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 	}
 	s.lastIn = id
 	s.mu.Unlock()
+
 	// 2. 阶段门禁；不持锁调用 Admit：回调可以安全地读取调用方自己的状态。
 	if s.opt.Admit != nil {
 		if e := s.opt.Admit(in); e != nil {
 			return s.respondErr(id, e.GetCode(), e.GetSafeMessage())
 		}
 	}
+
 	// 3. 父调用必须是本端仍在途的请求，子请求继承其 ctx 且不延长其期限。
 	s.mu.Lock()
 	parentCtx := context.Background()
@@ -961,6 +967,7 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 			return s.respondErr(id, err.GetCode(), err.GetSafeMessage())
 		}
 	}
+
 	// 4. 对端方向的准入预算；通过后登记在途，另起 goroutine 执行 Handler，读循环不等待它。
 	if len(s.inbound) >= s.opt.MaxInflight || s.inBytes+n > s.opt.MaxBytes || !s.opt.Global.Acquire(n) {
 		s.mu.Unlock()
@@ -981,11 +988,13 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 // serve 执行一次对端调用并回复：Handler 返回后先移出在途表、归还预算，再经优先通道发出 RESPONSE。
 func (s *Session) serve(ctx context.Context, cancel context.CancelFunc, in *Inbound, n int64, finished func()) {
 	defer cancel()
+
 	// 1. 执行 Handler；没有结果也没有错误时按 INTERNAL 回复。
 	r := s.handle(WithTraceID(ctx, in.TraceID), in)
 	if r.Payload.SchemaID == "" && r.Err == nil {
 		r.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler returned neither a result nor an error"}
 	}
+
 	// 2. 先结束在途登记并归还预算，再回复，避免对端收到响应后立即发起的请求被已完成的调用占额。
 	s.mu.Lock()
 	delete(s.inbound, in.CallID)
@@ -1092,9 +1101,11 @@ func (s *Session) fail(err error) {
 			inbound = append(inbound, in)
 		}
 		s.mu.Unlock()
+
 		// 2. 通知读写循环退出并关闭连接，阻塞中的读写随之返回。
 		close(s.done)
 		_ = s.conn.Close()
+
 		// 3. 结束本端调用（排队中的请求随之移出队列），取消对端调用的 Handler。
 		for _, c := range pending {
 			s.complete(c, Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "session disconnected"}}, pb.CancelReason_CANCEL_REASON_UNSPECIFIED)

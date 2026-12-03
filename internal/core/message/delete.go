@@ -25,6 +25,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 	reject := func(code pb.ErrorCode, message string) wire.Response {
 		return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 	}
+
 	// 1. 在准入和平台操作前校验载荷及全部输入 ID。
 	request := &pb.DeleteRequest{}
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
@@ -41,6 +42,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 			return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
 		}
 	}
+
 	// 2. 沿用 Send 的目标补齐、原目标豁免及当前实例许可。
 	var defaultTarget *pb.Target
 	if invocation != nil {
@@ -69,6 +71,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 	if target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
 	}
+
 	// 3. 声明和实现均支持撤回时才调用 Adapter，不执行出站 Hook。
 	supported := false
 	for _, capability := range instance.Capabilities() {
@@ -82,6 +85,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message deletion")
 	}
 	result, safe := deleter.Delete(ctx, target, request.PlatformMessageIds)
+
 	// 4. 在 Adapter 信任边界校验回执身份与状态，完整转发有效结果和错误。
 	if result == nil {
 		if safe == nil {

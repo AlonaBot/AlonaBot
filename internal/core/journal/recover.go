@@ -48,6 +48,7 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	defer unlock()
 	unlockState := o.opt.Store.LockPlugin(record.PluginID)
 	defer unlockState()
+
 	// 1. 只按状态库身份定位资源，清理全程持跨代次系统锁，防止旧写入者与回收重叠。
 	switch record.Phase {
 	case phaseStarted, phaseStoppedOld, phaseCandidateReady, phasePrepared, phaseFailed:

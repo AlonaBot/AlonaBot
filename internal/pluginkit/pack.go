@@ -86,6 +86,7 @@ func packTargets(ctx context.Context, options generate.Options, targets []manife
 		outputs[name] = compressed
 		archives = append(archives, filepath.Join(outDir, name))
 	}
+
 	// 2. 临时文件全部写入成功后移动归档。
 	if err := os.MkdirAll(outDir, privateMode); err != nil {
 		return nil, err

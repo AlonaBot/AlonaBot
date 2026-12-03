@@ -69,6 +69,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	ctx = wire.WithTraceID(ctx, in.TraceID)
+
 	// 1. 取得已知的可信目标供拒绝回执使用，再校验协议载荷。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	var defaultTarget *pb.Target
@@ -85,6 +86,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(defaultTarget, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid SendRequest protobuf: "+err.Error())
 	}
+
 	// 2. 显式目标先补齐实例与账号，否则沿用可信父调用的默认目标，再检查发送许可。
 	target := request.To
 	if target == nil {
@@ -107,10 +109,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: rejectedTarget}, sendError)
 	}
+
 	// 3. 复用结构校验，空链和仅元数据均在产生副作用前拒绝。
 	if safe := s.checkChain(request.Chain, target); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
+
 	// 4. 校验最终实例绑定，媒体来源准备也使用这一实例的 Session。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
@@ -130,10 +134,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := s.checkChain(request.Chain, target); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
+
 	// 5. 整链能力与扩展校验先于按钮签发、媒体租约和平台副作用。
 	if safe := checkExtensions(instance, request.Chain); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
+
 	// 6. Hook 只能改写消息链；复检通过后才允许按钮签发和媒体租约。
 	if s.hooks != nil {
 		var beforeHook *pb.MessageChain
@@ -170,6 +176,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			return rejectError(target, err)
 		}
 	}
+
 	// 7. 准备引用来源；任一失败或发送结束均释放本次已得租约。
 	sources := mediaSources(request.Chain)
 	if len(sources) > 0 {
@@ -201,6 +208,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			return rejectError(target, err)
 		}
 	}
+
 	// 8. 平台操作前预留容量，等待失败时保持零平台副作用。
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
@@ -215,6 +223,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := ctx.Err(); err != nil {
 		return rejectError(target, err)
 	}
+
 	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
@@ -233,6 +242,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			sendError.SafeMessage += "; save reply decoration: " + err.Error()
 		}
 	}
+
 	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
 	mapped, err := replyIndexes.result(result)
 	if err != nil {

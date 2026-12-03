@@ -60,6 +60,7 @@ func (r *report) lifecycle(ctx context.Context, opt options, session *adminSessi
 			return fmt.Errorf("lifecycle cycle %d: %w", cycle, err)
 		}
 	}
+
 	// 2. 强杀后的所有旧资源确认释放后，才允许恢复；记录信号原错作为预期故障证据。
 	if err := r.lifecycleRun(ctx, opt, session, ids, baseline, "core_crash", 0, true); err != nil {
 		return err
@@ -211,6 +212,7 @@ func (r *report) resourceCheck(ctx context.Context, core *coreProcess, ids []str
 				core.run.Released = state
 			}
 			match := true
+
 			// 1. PID 与进程组均按 OS 实际状态判断，僵尸也必须消失。
 			pids := []int{core.run.PID, core.run.Tree.ChildPID}
 			for _, activated := range core.run.Activations {
@@ -225,6 +227,7 @@ func (r *report) resourceCheck(ctx context.Context, core *coreProcess, ids []str
 				state.Processes = append(state.Processes, processObservation{PID: pid, Exists: exists})
 				match = match && exists == running
 			}
+
 			// 2. 对既有锁做真实非阻塞取锁，检查后立即释放，保留原文件。
 			paths := []string{filepath.Join(r.DataDir, "core.lock")}
 			for _, id := range ids {
@@ -238,6 +241,7 @@ func (r *report) resourceCheck(ctx context.Context, core *coreProcess, ids []str
 				state.Locks = append(state.Locks, lockObservation{Path: path, Held: held})
 				match = match && held == running
 			}
+
 			// 3. 运行时连接真实 Core/子进程端口，退出后必须能重新绑定。
 			for _, address := range []string{core.run.Address, core.run.Tree.Address} {
 				port := portObservation{Address: address}

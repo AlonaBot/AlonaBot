@@ -60,6 +60,7 @@ func (s *Store) DeleteCandidateGeneration(ctx context.Context, pluginID, generat
 		if current.ActiveGeneration.Valid && current.ActiveGeneration.String == generationID {
 			return fmt.Errorf("generation %s: %w", generationID, ErrCommittedGeneration)
 		}
+
 		// 2. 先删引用路径，再删代次；任一步失败回滚整个事务。
 		if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {
 			return err

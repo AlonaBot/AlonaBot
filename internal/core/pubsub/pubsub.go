@@ -173,6 +173,7 @@ func (b *Bus) publish(ctx context.Context, caller router.Caller, in *wire.Inboun
 		b.opt.Metrics.Add(caller.PluginID, "bus", "cancelled")
 		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "publish cancelled before admission")
 	}
+
 	// 1. 认证身份只取自 Caller；先完成所有准入检查，再分发。
 	req := &pb.PublishRequest{}
 	payload := in.Payload
@@ -199,6 +200,7 @@ func (b *Bus) publish(ctx context.Context, caller router.Caller, in *wire.Inboun
 	default:
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "event requires JSON or PROTOBUF encoding")
 	}
+
 	// 2. Core 分配标识和接纳时刻；BusEvent 没有 Actor 或用户权限字段。
 	var id [eventIDBytes]byte
 	rand.Read(id[:])
@@ -212,6 +214,7 @@ func (b *Bus) publish(ctx context.Context, caller router.Caller, in *wire.Inboun
 	}
 	n := int64(proto.Size(ev))
 	var dropped []droppedEvent
+
 	// 3. 同一次发布的各订阅者入队顺序由 mu 串行化，绝不等待发送完成。
 	b.mu.Lock()
 	b.counterLocked(caller.PluginID).Published++
@@ -280,6 +283,7 @@ func (b *Bus) send(sub *subscriber) {
 		sub.bytes -= q.bytes
 		active := sub.plugin.Activated()
 		b.mu.Unlock()
+
 		// 2. 单个 Session 的写出可以阻塞，只占用该订阅者的 sender。
 		var err error
 		if active {

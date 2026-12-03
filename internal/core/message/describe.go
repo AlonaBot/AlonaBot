@@ -38,6 +38,7 @@ func (s *Service) resolveTarget(ctx context.Context, caller router.Caller, invoc
 	if target == nil {
 		return nil, nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, SafeMessage: "no default target"}
 	}
+
 	// 2. 通过发信许可后，再确认运行实例的 Adapter 和账号绑定。
 	if safe := s.policy.CheckSend(ctx, caller.PluginID, invocation, target); safe != nil {
 		return nil, nil, safe
@@ -61,12 +62,14 @@ func (s *Service) DescribeMessage(ctx context.Context, caller router.Caller, in 
 	if safe := decodeMessageQuery(in, request); safe != nil {
 		return wire.Response{Err: safe}
 	}
+
 	// 2. 沿可信父调用补齐目标并检查发信许可与实例绑定。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	_, instance, safe := s.resolveTarget(ctx, caller, invocation, request.To)
 	if safe != nil {
 		return wire.Response{Err: safe}
 	}
+
 	// 3. 返回可选接口的结果及错误，SDK 负责补齐未声明的标准格式。
 	if describer, ok := instance.(adapter.MessageDescriber); ok {
 		description, safe := describer.DescribeMessage(ctx)
@@ -87,6 +90,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if invocation != nil && invocation.SendForbidden {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"})
 	}
+
 	// 1. 与发送共用目标准入及基础校验，调用者填写的 source.Mime 在此拒绝。
 	target, instance, safe := s.resolveTarget(ctx, caller, invocation, request.To)
 	if safe != nil {
@@ -107,6 +111,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe := checkExtensions(instance, request.Chain); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
+
 	// 2. 来源保留原 token 与类别，Store 只在授权成功后填可信 MIME。
 	for _, source := range mediaSources(request.Chain) {
 		prepared, err := s.checkSource(ctx, caller, target, source)
@@ -118,6 +123,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if err := ctx.Err(); err != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
 	}
+
 	// 3. 可选接口缺失保留 unknown；查询及 RPC 的真实错误原样返回。
 	if checker, ok := instance.(adapter.MessageChecker); ok {
 		status, safe := checker.CheckMessage(ctx, target, request.Chain)

@@ -20,6 +20,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	ctx = wire.WithTraceID(ctx, in.TraceID)
+
 	// 1. 取得可信默认目标，校验协议载荷。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	var defaultTarget *pb.Target
@@ -40,6 +41,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid EditRequest protobuf: "+err.Error())
 	}
+
 	// 2. 显式目标先补齐实例与账号，再按与 Send 相同的规则检查许可。
 	if request.To != nil {
 		completed, completionError := s.adapters.Complete(request.To, defaultTarget)
@@ -59,6 +61,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 		return editRejected(rejectedTarget, safe)
 	}
+
 	// 3. 校验原消息 ID、片段结构以及编辑专属的组合限制。
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
@@ -66,6 +69,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := s.checkEdit(request.Chain, target); safe != nil {
 		return editRejected(target, safe)
 	}
+
 	// 4. 校验实例身份绑定与显式声明的编辑能力。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
@@ -93,6 +97,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := s.checkEdit(request.Chain, target); safe != nil {
 		return editRejected(target, safe)
 	}
+
 	// 5. 改写后仍须符合编辑片段限制，拒绝时不签发按钮、不调用平台。
 	if s.hooks != nil {
 		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo { return s.checkEdit(chain, target) })
@@ -103,6 +108,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 			request.Chain = chain
 		}
 	}
+
 	// 6. 复用发送的签发入口，为本次编辑的按钮生成新 token。
 	if s.issue != nil {
 		if err := s.issue(ctx, caller, target, request.Chain); err != nil {
@@ -122,6 +128,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := ctx.Err(); err != nil {
 		return editRejected(target, rejectError(target, err).Err)
 	}
+
 	// 7. 执行唯一一次编辑，观察 Hook 的结果不改变平台回执与错误。
 	started := time.Now()
 	result, safe := editor.Edit(ctx, target, request.PlatformMessageId, request.Chain)

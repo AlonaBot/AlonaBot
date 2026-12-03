@@ -90,6 +90,7 @@ func (s *Store) Extract(ctx context.Context, pluginID string, schema, candidate,
 			patterns[strings.Join(path, ".")] = path
 		}
 	}
+
 	// 2. 每个具体位置只处理一次，数组下标和 map 键均用于查找上一快照的同位置值。
 	retained := make(map[string]bool)
 	result, err := walk(object, nil, func(path []string, value any) (any, bool, error) {
@@ -141,6 +142,7 @@ func (s *Store) Extract(ctx context.Context, pluginID string, schema, candidate,
 	if err != nil {
 		return nil, nil, err
 	}
+
 	// 3. 只保留候选中仍有具体位置的模式，并规范编码快照与路径集合。
 	paths := make([]string, 0, len(retained))
 	for path := range retained {
@@ -175,6 +177,7 @@ func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 0, fmt.Errorf("read config snapshot for secret collection: %w", err)
 	}
+
 	// 1. 先列出所属插件的版本并完整收集保护引用，再执行任何删除。
 	rows, err := s.state.ListSecrets(ctx, pluginID)
 	if err != nil {
@@ -208,6 +211,7 @@ func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte
 			return 0, err
 		}
 	}
+
 	// 2. 在 Go 中计算差集，按主键批量删除；空集合由状态库跳过。
 	var unused []string
 	for _, row := range rows {

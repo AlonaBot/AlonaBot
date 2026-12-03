@@ -28,7 +28,7 @@ const (
 	cacheDirectory     = "cache"     // GOCACHE、GOMODCACHE、GOTMPDIR 与 HOME。
 )
 
-// goRelease 是 Go 下载目录 JSON 列表（?mode=json&include=all）中的一个文件。
+// goRelease 对应 Go 下载目录 JSON 列表（?mode=json&include=all）中的一个文件。
 type goRelease struct {
 	Version string `json:"version"`
 	Files   []struct {
@@ -84,6 +84,7 @@ func (s *Service) goToolchain(ctx context.Context, log io.Writer) (generate.Tool
 			return generate.Toolchain{}, err
 		}
 	}
+
 	// 2. 缓存与临时目录全部放在 data_dir 下：scratch 镜像没有 /tmp，也不读取宿主的 Go 环境。
 	cache := filepath.Join(data, cacheDirectory)
 	paths := map[string]string{"GOCACHE": "go-build", "GOMODCACHE": "mod", "GOTMPDIR": "tmp", "HOME": "home"}
@@ -132,6 +133,7 @@ func (s *Service) downloadGo(ctx context.Context, version string, log io.Writer)
 	if want == nil {
 		return fmt.Errorf("Go download list %s has no %s", listing, name)
 	}
+
 	// 2. 下载到工具链目录下的临时文件，核对后解压到临时目录，最后整体替换。
 	toolchains := filepath.Join(s.dataDirectory(), toolchainDirectory)
 	if err := os.MkdirAll(toolchains, 0o700); err != nil {
@@ -192,7 +194,7 @@ func (s *Service) get(ctx context.Context, address string) (*http.Response, erro
 	return response, nil
 }
 
-// buildEnvironment 是源码构建工具链与缓存的磁盘占用。
+// buildEnvironment 报告源码构建工具链与缓存的磁盘占用。
 type buildEnvironment struct {
 	GoVersion      string `json:"go_version"` // 已下载工具链的版本；未下载时为空串。
 	ToolchainBytes int64  `json:"toolchain_bytes"`

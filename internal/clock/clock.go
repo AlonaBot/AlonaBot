@@ -102,11 +102,13 @@ func (c *Manual) Advance(d time.Duration) {
 	if d < 0 {
 		panic("clock cannot move backwards")
 	}
+
 	// 1. 串行化整次推进，固定这次推进的目标时刻。
 	c.advance.Lock()
 	defer c.advance.Unlock()
 	c.mu.Lock()
 	end := c.now.Add(d)
+
 	// 2. 按到期顺序取出定时器；每个回调结束后继续使用同一目标。
 	for {
 		var next *manualTimer
@@ -158,11 +160,13 @@ func WithDeadline(parent context.Context, c Clock, deadline time.Time) (context.
 	if _, real := c.(Real); !real {
 		deadline = time.Now().Add(duration)
 	}
+
 	// 2. 沿用更早的父调用期限。
 	if previous, ok := parent.Deadline(); ok && previous.Before(deadline) {
 		deadline = previous
 		duration = time.Until(previous)
 	}
+
 	// 3. 同一逻辑时钟驱动到期，父调用取消或主动释放时撤销定时器。
 	base, cancel := context.WithCancelCause(parent)
 	timer := c.AfterFunc(duration, func() { cancel(context.DeadlineExceeded) })

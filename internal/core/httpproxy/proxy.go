@@ -194,6 +194,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		defer cancel()
 		r = r.WithContext(ctx)
 	}
+
 	// 1. 仅处理插件命名空间，并取得当前 Session 的路由快照。
 	rest, ok := strings.CutPrefix(r.URL.Path, pluginPrefix)
 	if !ok {
@@ -239,6 +240,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 	if webUI && !s.authorized(w, r, pluginID) {
 		return
 	}
+
 	// 2. 同一方法下选择最长的匹配路径；精确路径与尾斜杠前缀保持各自含义。
 	path = "/" + path
 	selected, pathExists := matchRoute(routes, r.Method, path)
@@ -250,6 +252,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		}
 		return
 	}
+
 	// 3. 普通插件的私有路由也用管理认证；公开回调的业务签名由插件检查。
 	if !webUI && !selected.public && !s.authorized(w, r, pluginID) {
 		return
@@ -300,6 +303,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		}
 		selected = confirmed
 	}
+
 	// 4. 授权期间可能已冻结或换代；在同一锁内复核映射并登记实际派发。
 	s.mu.Lock()
 	if s.mappings[pluginID] != current || current.draining {

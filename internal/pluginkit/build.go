@@ -62,6 +62,7 @@ func Compile(ctx context.Context, options generate.Options, outDir string) (Buil
 
 func buildComponent(ctx context.Context, options generate.Options, outDir string, development bool, snapshot *projectScan) (build Build, err error) {
 	dir := options.Dir
+
 	// 1. 身份与生成诊断先于产物发布；开发构建保持工程目录只读。
 	dir, err = filepath.Abs(dir)
 	if err != nil {
@@ -133,6 +134,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	runGo := func(args ...string) ([]byte, error) { return targetGoCommand(ctx, options, development, args...) }
+
 	// 2. 生成文件放在数据目录；overlay 的虚拟路径保持工程内的导入语义。
 	if err := os.MkdirAll(outDir, privateMode); err != nil {
 		return build, err

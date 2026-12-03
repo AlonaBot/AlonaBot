@@ -76,6 +76,7 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	if ctx.Err() != nil || p.session == nil || caller != p.caller || entry == nil || !entry.running || entry.session != p.session.Session {
 		return invalid()
 	}
+
 	// 2. 所有归属检查必须先于游标持久化。
 	switch r := request.(type) {
 	case *pb.AdapterDeliverRequest:
@@ -154,6 +155,7 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		if err := persistenceError; err != nil {
 			return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 		}
+
 		// 3. Core 重建可信事件字段，只保留本 Session 声明的平台权限及其展开结果。
 		ev = proto.Clone(ev).(*pb.Event)
 		ev.EventId = p.event(entry, ev.EventType).EventId

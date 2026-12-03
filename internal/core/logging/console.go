@@ -15,10 +15,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
-// traceDigits 是旧版文本日志中 trace_id 的位数。
+// traceDigits 规定旧版文本日志中 trace_id 的位数。
 const traceDigits = 8
 
-// continuationIndent 是多行值后续行的缩进。
+// continuationIndent 缩进多行值的后续行。
 const continuationIndent = "    "
 
 // 控制台着色使用的 ANSI 序列。

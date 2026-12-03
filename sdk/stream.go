@@ -42,6 +42,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 		}
 	}
 	stream := streamOutput{context: c, limit: limit}
+
 	// 2. 无编辑能力时正常结束后按上限发送缓存，输入错误时不发布缓存。
 	if !edit {
 		var text strings.Builder
@@ -63,6 +64,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 			}
 		}
 	}
+
 	// 3. 编辑流逐段填充当前消息，换条前刷新旧消息，结束后刷新余量。
 	for {
 		if err := c.ctx.Err(); err != nil {
