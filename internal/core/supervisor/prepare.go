@@ -106,7 +106,8 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 	if err := p.runtime.writeIfCurrent(ctx, state.RuntimeActive, reason); err != nil {
 		return p.activationFailed(ctx, in, err, handoffFailure)
 	}
-	// 6. ACTIVATED 已应用后才开放 HTTP 与定时任务，绑定顺序保证首个 tick 可以访问 HTTP。
+
+	// ACTIVATED 已应用后才开放 HTTP 与定时任务，绑定顺序保证首个 tick 可以访问 HTTP。
 	activatedAt := time.Now()
 	running := p.running(in)
 	plugin := router.FromInstance(in)

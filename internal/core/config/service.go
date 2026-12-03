@@ -46,10 +46,12 @@ func (s *Service) Pending(ctx context.Context, pluginID string) (Pending, bool, 
 func (s *Service) Replace(ctx context.Context, pluginID, baseGeneration string, full []byte) (Pending, error) {
 	unlock := s.store.LockPlugin(pluginID)
 	defer unlock()
+
 	// 1. 先拒绝陈旧提交，避免调用方拿旧代次覆盖别人的编辑。
 	if err := s.checkBase(ctx, pluginID, baseGeneration); err != nil {
 		return Pending{}, err
 	}
+
 	// 2. 完整替换使用调用方给出的对象，规范化后写入。
 	configJSON, err := Canonical(full)
 	if err != nil {
@@ -79,10 +81,12 @@ func (s *Service) ReplaceRevision(ctx context.Context, pluginID, baseGeneration 
 func (s *Service) Patch(ctx context.Context, pluginID, baseGeneration string, patch []byte) (Pending, error) {
 	unlock := s.store.LockPlugin(pluginID)
 	defer unlock()
+
 	// 1. 先拒绝陈旧提交。
 	if err := s.checkBase(ctx, pluginID, baseGeneration); err != nil {
 		return Pending{}, err
 	}
+
 	// 2. 取基础文档，再按 RFC 7396 合并。
 	base, err := s.patchBase(ctx, pluginID, baseGeneration)
 	if err != nil {
@@ -101,6 +105,7 @@ func (s *Service) Patch(ctx context.Context, pluginID, baseGeneration string, pa
 func (s *Service) ImportSnapshot(ctx context.Context, pluginID string) (Pending, error) {
 	unlock := s.store.LockPlugin(pluginID)
 	defer unlock()
+
 	// 1. 导入以当前 Active 为基础，因此先确认插件存在并读出代次。
 	active, err := s.active(ctx, pluginID)
 	if err != nil {

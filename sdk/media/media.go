@@ -135,6 +135,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		seeker = spool
 		input = spool
 	}
+
 	// 2. 一遍计算摘要与大小，只保留 MIME 检测需要的开头。
 	hash := sha256.New()
 	var writer io.Writer = hash
@@ -192,6 +193,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 	if err := call(wire.ServiceMediaBeginUpload, &pb.BeginUploadRequest{Size: size, Mime: mime, Sha256: hash.Sum(nil)}, begin); err != nil {
 		return nil, err
 	}
+
 	// 3. 第二遍按 Core 确认的偏移上传，内容改变由 Core 校验拒绝。
 	var offset uint64
 	for {

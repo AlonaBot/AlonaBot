@@ -70,6 +70,7 @@ func verifyAssets(opt options, r *report) error {
 		}); err != nil {
 			return err
 		}
+
 		// 1. 每个平台只收录组件归档，身份与资源直接从包内读取。
 		for _, c := range components {
 			index := len(r.Components)
@@ -146,6 +147,7 @@ func verifyAssets(opt options, r *report) error {
 			}
 		}
 	}
+
 	// 2. 核对归档摘要与 Core 身份；整合模式另外核对组件副本。
 	var sums map[string]string
 	if err := r.perform("SHA256SUMS", func() error {

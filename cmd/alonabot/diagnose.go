@@ -100,6 +100,7 @@ func writeDiagnosticFile(ctx context.Context, name string, client *managementCli
 			return err
 		}
 	}
+
 	// 2. 核对完整 zip 后再持久化并替换目标；截断的 HTTP 下载也不会留下最终文件。
 	info, err := f.Stat()
 	if err != nil {

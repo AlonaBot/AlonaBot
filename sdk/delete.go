@@ -45,6 +45,7 @@ func callDelete(ctx context.Context, refs []string, parent *wire.Inbound) (*mess
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+
 	// 2. 先保留有效逐项结果，再返回同时出现的安全错误。
 	var result *message.DeleteResult
 	if response.Payload.SchemaID != "" {

@@ -202,6 +202,7 @@ func (r *Router) run(event *trustedEvent) {
 // Close 停止接纳并释放排队事件，等待运行链；ctx 到期则取消调用并等链退出，返回 ctx.Err()。
 func (r *Router) Close(ctx context.Context) error {
 	var menuWorkers []*commandSync
+
 	// 1. 在接纳锁下丢弃等待事件，并记录本次调用是否需要等运行链。
 	r.mu.Lock()
 	if !r.closed {
@@ -233,6 +234,7 @@ func (r *Router) Close(ctx context.Context) error {
 		r.cancel()
 		return nil
 	}
+
 	// 2. 等待期间保留在途关联；排空与取消同时就绪时仍保留 ctx 错误。
 	select {
 	case <-r.drained:

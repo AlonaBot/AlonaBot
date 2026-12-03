@@ -116,6 +116,7 @@ func (w *Writer) WriteFrame(env *pb.Envelope) error {
 	if err != nil {
 		return err
 	}
+
 	// 2. 整帧写出期间独占写端，避免并发帧交错。
 	w.mu.Lock()
 	defer w.mu.Unlock()

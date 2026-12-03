@@ -88,6 +88,7 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 	if !pinned {
 		return debugapi.Result{}, precondition("adapter instance is not running")
 	}
+
 	// 1. 目录从当前 Session 读取，操作与目标均在产生副作用前绑定。
 	instance, operations, err := s.debugOperations(ctx, request.Instance)
 	if err != nil {
@@ -121,6 +122,7 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 	if operation.Scope == "CHAT" && target.ChatId == "" {
 		return debugapi.Result{}, invalid("operation requires to with chatId")
 	}
+
 	// 2. 管理认证授予本次目标；沿用业务服务的会话禁止、Hook 和媒体授权。
 	trace := make([]byte, debugTraceBytes)
 	rand.Read(trace)
@@ -207,6 +209,7 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 		}
 		response = s.opt.DebugCall(ctx, caller, &wire.Inbound{Target: wire.ServiceAction, Payload: debugPayload(p), TraceID: trace, ParentAttach: invocation})
 	}
+
 	// 3. 分别编码结果和错误，保留平台部分成功的回执与同一 trace。
 	result := debugapi.Result{TraceID: hex.EncodeToString(trace)}
 	if response.Payload.SchemaID != "" {

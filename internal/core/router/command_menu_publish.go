@@ -159,6 +159,7 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 	for _, language := range ordered {
 		desired = append(desired, &pb.CommandMenu{Scope: &pb.CommandMenuScope{Type: menuScopeDefault}, LanguageCode: language})
 	}
+
 	// 2. 跳过本 Session 的成功内容快照；单个成功回执立即记账再保存快照。
 	written := make(map[string]bool)
 	for _, menu := range desired {
@@ -207,6 +208,7 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 		worker.published[key] = proto.CloneOf(menu)
 		written[key] = true
 	}
+
 	// 3. 清理失效的 scope 与语言；离群的目标保留记录，等待重入恢复。
 	for _, position := range positions {
 		key := state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)

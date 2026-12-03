@@ -137,11 +137,11 @@ type Budget struct { ... }
 func (b *Budget) Reserve(n int64) bool
 ```
 
-Avoid definitional “X is…” and generic “this function/method/used to” openings:
+Function and method comments describe behavior, not a definitional “X is…”. Types, constants and variables may use one definitional sentence that says what they represent, such as “Candidate 是通过预检、仍在暂存目录中的安装包”. No doc comment opens with a generic “this function/method/used to”:
 
 ```go
-// Budget 是 Core 全局载荷预算。   ← 不这样写
 // Reserve 是占用预算的函数。      ← 不这样写
+// 用于占用预算。                 ← 不这样写
 ```
 
 Private names/signatures need no redundant comments; explain preconditions/order/nonobvious tradeoffs when present.
@@ -166,19 +166,27 @@ type Budget struct {
 
 ### Step comments
 
-For distinct stages, put // 1., // 2. immediately before the relevant stage to explain purpose/order. Number stages rather than statements; skip simple functions/getters/forwarders. Avoid opening tables of contents; update numbering with logic.
+For distinct stages, put // 1., // 2. immediately before the relevant stage to explain purpose/order. Number stages rather than statements; skip simple functions/getters/forwarders. Avoid opening tables of contents; update numbering with logic. Numbers start at 1 and increase by one; a branch or callback that starts its own sequence restarts at 1, and a callback may also continue the outer numbering, such as later steps inside a transaction callback.
 
 ```go
 func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	// 1. 计算有效期限：取请求期限与 ctx 期限中较早者。
 	...
+
 	// 2. 先占准入预算，不足时立即失败，不排队等待。
 	...
+
 	// 3. 等待响应；ctx 结束时先返回，再尽力通知对端取消。
 	select { // 两个分支谁先到就用谁
 	...
 }
 ```
+
+### Blank lines and blocks
+
+- Separate statement groups that do different things with one blank line, with or without a comment; keep the statements of one task together, such as an assignment and its `if err != nil`.
+- Step comments and comments that introduce code sit directly on that code with no blank line between them. Put one blank line before the comment, except when the previous line ends with `{`, `(` or a label colon (`case`, `default` or a goto label).
+- A large group of top-level declarations with one purpose may be wrapped in `//region <summary>` and `//endregion` for IDE folding; the summary states what the group covers. Keep a blank line between a marker and any doc comment or declaration so it is not read as documentation. Inside functions, use step comments rather than regions.
 
 ### Write for engineers with basic Go
 
@@ -208,5 +216,5 @@ Commit only **integration tests** and **protocol-number checks**. Other tests st
 ## Apply and review
 
 - New files follow all rules. Existing edits complete touched comments; repository-wide cleanup is separate from feature work.
-- Tools check gofmt, [golangci-lint](../.golangci.yml), build and generation; golangci-lint only blocks issues new relative to `origin/main`. Reviewers check names/comments/test scope using these rules; passing CI alone does not establish them.
+- Tools check gofmt, [the comment check](../scripts/commentcheck/main.go), [golangci-lint](../.golangci.yml), build and generation; golangci-lint only blocks issues new relative to `origin/main`. The comment check covers step numbering and blank lines, function and method doc comments that define (`X 是……`), doc comments that start with `用于` and similar words, and exported doc comments that do not start with the identifier. The pre-commit hook runs the same checks; see [the development guide](development.md#verify-changes) to install it. Reviewers check names/comments/test scope using these rules; passing CI alone does not establish them.
 - Comment-only edits need content/format/reference checks. Verify consumers when touching tool-readable go:generate/build tags.

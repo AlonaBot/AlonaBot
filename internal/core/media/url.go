@@ -77,6 +77,7 @@ func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	// 1. 在同一回收锁下校验 URL 和打开文件，避免打开已回收的对象。
 	s.mu.Lock()
 	s.sweep()
@@ -106,6 +107,7 @@ func (s *Store) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
+
 	// 2. HTTP 在途期间只保留对象计数，慢客户端不会阻塞租约撤销与其他媒体操作。
 	lease := e.lease
 	activity, err := s.acquire(lease.caller)

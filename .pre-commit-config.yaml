@@ -1,0 +1,21 @@
+# 提交前检查，与 CI 的 PR checks 使用同一组工具。安装：pre-commit install。
+# 钩子修改文件后提交会中止；检查改动、重新暂存后再提交。
+repos:
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -w
+        language: system
+        types: [go]
+      - id: commentcheck
+        name: comment format
+        entry: go run ./scripts/commentcheck -fix
+        language: system
+        types: [go]
+      - id: golangci-lint
+        name: golangci-lint
+        entry: golangci-lint run
+        language: system
+        types: [go]
+        pass_filenames: false

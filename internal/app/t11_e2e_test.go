@@ -764,6 +764,7 @@ func t11PermissionProcess() error {
 	if err := proto.Unmarshal(env.Payload, ack); err != nil {
 		return err
 	}
+
 	// 2. 权限要求是任一满足；平台 owner 通过 Core 展开的 chat_admin 取得准入。
 	registration := &pb.Register{CandidateConfigJson: "{}", ConfigSchemaHash: ack.GetBootstrap().GetConfigSchemaHash(), Migration: &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_NONE}, Routes: []*pb.RouteDescriptor{{
 		RouteId: "svc.run", Kind: pb.RouteKind_ROUTE_KIND_SERVICE, DefaultEnabled: true, RequiredPermissions: []string{"admin", "chat_admin"},
@@ -794,6 +795,7 @@ func t11PermissionProcess() error {
 	if err := send(ack.SessionId, pb.FrameKind_FRAME_KIND_ACTIVATED, &pb.Activated{GenerationId: activate.GenerationId, Ready: true}); err != nil {
 		return err
 	}
+
 	// 3. 独立读循环维持取消与停止控制，处理函数只审计和回显实际请求。
 	stopping := make(chan *pb.Stopping, 1)
 	session := wire.New(conn, wire.Options{Local: pb.InitiatorSide_INITIATOR_SIDE_PLUGIN, SessionID: ack.SessionId, SourcePluginID: id,

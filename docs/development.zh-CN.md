@@ -124,6 +124,8 @@ go generate ./...
 
 ## 验证改动
 
+仓库根的 [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 `go run ./scripts/commentcheck -fix`（自动补正 step 注释的空行，并报告其余注释问题），再运行 `golangci-lint run`。安装 [pre-commit](https://pre-commit.com/) 与 golangci-lint 后在仓库根执行一次 `pre-commit install`；钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查。
+
 根据改动影响选择检查，不重复运行已有效通过的无关检查：
 
 ```fish
@@ -133,7 +135,7 @@ go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
 
-PR 的 Go CI 包括格式、生成一致性、`go vet ./...`、`golangci-lint run`（只报告相对 `origin/main` 新增的问题）、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、Core CLI 端到端测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
+PR 的 Go CI 包括格式、注释检查、生成一致性、`go vet ./...`、`golangci-lint run`（只报告相对 `origin/main` 新增的问题）、受影响包的普通测试和 `go build ./...`。完整门禁只在手动触发和发布流程中执行；race 测试、Core CLI 端到端测试、平台构建和发行检查拆成独立 job 并行运行。命令以[工作流](../.github/workflows/ci.yml)为准。WebUI 独立仓的 CI 另执行前端类型检查与构建。手动需要完整检查时执行：
 
 ```fish
 go build ./...

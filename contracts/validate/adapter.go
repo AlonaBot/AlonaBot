@@ -26,6 +26,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 	if err := register(r, true); err != nil {
 		return err
 	}
+
 	// 2. 校验能力及名称唯一性，并在接纳 extension 声明前解析 Schema 的引用。
 	if err := Capabilities(descriptor.GetCapabilities()); err != nil {
 		return err
@@ -76,10 +77,12 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		}
 		extensions[key] = true
 	}
+
 	// 3. 权限先建立完整名称表，再校验引用与无环关系，允许声明顺序任意。
 	if err := adapterPermissions(descriptor); err != nil {
 		return err
 	}
+
 	// 4. 扩展事件按名称唯一注册，并在接纳前解析 Schema 的引用。
 	events := make(map[string]bool)
 	for _, event := range descriptor.GetEvents() {
@@ -105,6 +108,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter event %q schema: %v", name, err)
 		}
 	}
+
 	// 5. 动作按名称与版本唯一注册，参数和结果的引用都须在注册时解析。
 	actions := make(map[extensionKey]bool)
 	for _, action := range descriptor.GetActions() {
@@ -132,6 +136,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			}
 		}
 	}
+
 	// 6. 扩展名称已齐备，再校验标准格式及组合中的名称引用。
 	return messageDeclarations(descriptor)
 }

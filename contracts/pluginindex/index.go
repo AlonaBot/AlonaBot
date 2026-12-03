@@ -49,6 +49,7 @@ func Parse(raw []byte) (*Index, error) {
 		return nil, errors.New("index.json:$.plugins: expected an array")
 	}
 	index := &Index{Version: document.Version, Plugins: make([]Plugin, 0, len(document.Plugins))}
+
 	// 2. 逐条检查仓库、角色与可选标签，返回值始终包含完整的合法索引。
 	for i, raw := range document.Plugins {
 		path := fmt.Sprintf("$.plugins[%d]", i)

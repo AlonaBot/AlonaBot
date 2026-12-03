@@ -147,6 +147,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 		}
 		return raw, err
 	}
+
 	// 1. 对只读句柄取得与 Core 相同的 OS 锁，确认并持续保持停机状态。
 	lock, err := os.Open(filepath.Join(s.DataDir, "core.lock"))
 	if err != nil {
@@ -173,6 +174,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 	} else if err != nil {
 		return result, err
 	}
+
 	// 2. SQLite 的 mode=ro 仍会创建 WAL/SHM；在临时目录读取主库和 WAL。
 	temporary, err := os.MkdirTemp("", "alonabot-diagnostics-state-*")
 	if err != nil {

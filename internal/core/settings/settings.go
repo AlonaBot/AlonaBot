@@ -245,6 +245,7 @@ func (d *Document) settings() (Settings, error) {
 	if err := readCorrectedMapping(root, defaults, fields, "", &s); err != nil {
 		return Settings{}, err
 	}
+
 	// 2. 联合校验 Base URL、监听安全边界与日志文件限额。
 	locations := map[string]*node{"": root}
 	var locate func(*node)

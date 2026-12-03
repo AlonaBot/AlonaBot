@@ -356,6 +356,7 @@ func decimalParts(number json.Number) (sign int, digits string, order *big.Int) 
 		order.SetString(text[exponent+1:], 10) // 输入已通过 JSON 数字语法检查。
 		text = text[:exponent]
 	}
+
 	// 2. 去掉小数点和无效的零，用有效数字长度修正数量级。
 	fraction := 0
 	if point := strings.IndexByte(text, '.'); point >= 0 {

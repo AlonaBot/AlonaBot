@@ -72,7 +72,6 @@ func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool)
 	}
 
 	// 2. 凭据持久化成功后只输出文件位置。
-
 	if reset {
 		_, err = adminauth.ResetToken(ctx, store, dataDir)
 	} else {

@@ -196,6 +196,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: Check comment format
+        if: needs.repository.outputs.has_go == 'true' && hashFiles('scripts/commentcheck/main.go') != ''
+        run: go run ./scripts/commentcheck .
       - name: Check Protobuf generation
         if: needs.repository.outputs.has_go == 'true' && hashFiles('contracts/doc.go') != ''
         env:
@@ -271,6 +274,9 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
+      - name: Check comment format
+        if: hashFiles('scripts/commentcheck/main.go') != ''
+        run: go run ./scripts/commentcheck .
       - name: Check Protobuf generation
         if: hashFiles('contracts/doc.go') != ''
         env:

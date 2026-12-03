@@ -118,7 +118,7 @@ func (s *Store) issueIncoming(object *incomingObject, c router.Caller, targets [
 // PrepareIncoming 克隆事件，为接收 Session 改写所有入站来源，并记录原事件关联。
 // Adapter 显式标记的 UNSUPPORTED 与每个来源的可选元数据保持原样。
 func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller) (prepared *pb.Event, err error) {
-	// 1. 保存独立事件与原事件标识，失败时撤销本次未派发的令牌。
+	// 保存独立事件与原事件标识，失败时撤销本次未派发的令牌。
 	prepared = proto.CloneOf(ev)
 	payload := prepared.GetEventPayload()
 	chains := []*pb.MessageChain{prepared.GetMessage().GetChain(), payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()}
@@ -150,7 +150,8 @@ func (s *Store) prepareIncomingChains(chains []*pb.MessageChain, c router.Caller
 			s.sweepIncoming()
 		}
 	}()
-	// 2. 递归改写消息链中的来源，保留可选元数据与来源的不可读限制。
+
+	// 递归改写消息链中的来源，保留可选元数据与来源的不可读限制。
 	seen := make(map[*pb.IncomingMedia]bool)
 	var rewrite func(*pb.MessageChain) error
 	rewrite = func(chain *pb.MessageChain) error {
@@ -331,6 +332,7 @@ func (s *Store) loadIncoming(ctx context.Context, c router.Caller, id string) er
 			s.mu.Unlock()
 			return nil
 		}
+
 		// 2. 首个取件者在接收字节前同时预留 Core 与消费 Session 的预算。
 		reservation := s.lim.MaxFileBytes
 		if object.size != nil {
@@ -367,6 +369,7 @@ func (s *Store) loadIncoming(ctx context.Context, c router.Caller, id string) er
 		fetchCtx, cancel := context.WithTimeout(ctx, budget)
 		file, fetchErr := s.fetchIncoming(fetchCtx, id, object, reader, reservation)
 		cancel()
+
 		// 4. 成功后按实际大小计费，失败释放预留并保留本次失败结果。
 		s.mu.Lock()
 		if fetchErr != nil {

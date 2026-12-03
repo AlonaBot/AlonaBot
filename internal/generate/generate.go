@@ -249,6 +249,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return pkg.Module == nil || pkg.Module.Path != entryModule || strings.Contains("/"+pkg.ImportPath+"/", "/vendor/")
 	})
 	slices.SortFunc(packages, func(a, b listedPackage) int { return strings.Compare(a.ImportPath, b.ImportPath) })
+
 	// 2. 解析源码、聚合类型声明；每个文件的问题独立保留。
 	for _, pkg := range packages {
 		slices.Sort(pkg.GoFiles)
@@ -282,6 +283,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		}
 		return strings.Compare(a.Message, b.Message)
 	})
+
 	// 3. 诊断阻止生成；成功时统一格式化完整嵌入源码。
 	if len(s.result.Diagnostics) == 0 {
 		s.result.Generated = generated.Resources{Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON, ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames}

@@ -14,9 +14,11 @@ func (s *Store) PrepareCheckSource(ctx context.Context, c router.Caller, target 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	// 1. 与回收流程共用状态锁，使授权核对和元数据读取使用同一快照。
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	// 2. 复制原来源，引用只采用 Store 的 MIME；外链与内联来源清空 MIME。
 	prepared := proto.CloneOf(source)
 	switch value := source.GetSource().(type) {

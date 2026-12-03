@@ -24,6 +24,7 @@ func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wir
 	}
 	checker, supported := entry.instance.(adapter.MessageChecker)
 	r.mu.Unlock()
+
 	// 2. 释放运行锁后调用 Adapter，允许其回调 Core；缺少接口时保留 unknown。
 	result := &pb.CheckMessageResponse{}
 	if supported {

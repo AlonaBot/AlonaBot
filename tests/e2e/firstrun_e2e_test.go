@@ -86,6 +86,7 @@ func TestFirstRunDistribution(t *testing.T) {
 		}
 		return raw
 	}
+
 	// 1. API 与发行 CLI 比对同一状态；转发器只适配临时监听地址的 Host。
 	target, err := url.Parse("http://" + c.address())
 	if err != nil {
@@ -118,6 +119,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	if len(c.activations("")) != 0 {
 		t.Fatalf("unexpected component process:\n%s", c.log())
 	}
+
 	// 2. 登录后保留持久凭据；同一 token 跨真实进程重启仍可读取管理状态。
 	input, err := json.Marshal(map[string]string{"token": token})
 	if err != nil {

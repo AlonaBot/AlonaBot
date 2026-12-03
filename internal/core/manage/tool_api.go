@@ -66,6 +66,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			s.catalog.Lock()
 			defer s.catalog.Unlock()
 		}
+
 		// 1. 按固定顺序持有涉及组件的管理锁，避免相反顺序的批量请求互锁。
 		ids := make([]string, 0, len(items))
 		for _, item := range items {
@@ -76,6 +77,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			unlock := s.lock(id)
 			defer unlock()
 		}
+
 		// 2. 全部项在写入前校验，数据库事务再保证保存时的原子性。
 		rows := make([]state.ToolPolicy, 0, len(items))
 		for index, item := range items {

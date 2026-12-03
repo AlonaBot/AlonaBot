@@ -42,6 +42,7 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 	}
 
 	before, _ := json.Marshal(object) // UseNumber 解码的 JSON 对象可直接编码。
+
 	// 1. 回调只持有独立 JSON 字节；超时返回后不再接纳其结果。
 	if load != nil {
 		type loadResult struct {

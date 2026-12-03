@@ -20,6 +20,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 	fixtures.Executor = "native Go test executable"
 	fixtures.RunFlags = fixtures.BuildFlags
 	packages, fault := filepath.Join(r.Workspace, "scenario-build"), filepath.Join(r.Workspace, "scenario-build-recovery")
+
 	// 1. 构建独立原生 .exe；输入源码与生成的有效声明均保留在各场景证据目录。
 	for _, name := range []string{"build", "build-recovery", "management", "recovery", "survivor"} {
 		if err := ctx.Err(); err != nil {
@@ -73,6 +74,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 		if err := r.nativeCommand(ctx, "scenario_"+name+"_compile", command); err != nil {
 			return err
 		}
+
 		// 2. Windows Event、Job 句柄和运行锁由原生场景拥有；取消时等场景清理后返回。
 		command = exec.Command(executable, "-test.v", "-test.count=1", "-test.run="+selection)
 		command.Dir = filepath.Join(fixtures.SourceRoot, "tests", "e2e")

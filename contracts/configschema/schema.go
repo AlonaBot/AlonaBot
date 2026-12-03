@@ -80,6 +80,7 @@ func Parse(raw []byte) (*Schema, []Problem) {
 	}
 	schema := &Schema{root: root}
 	var problems []Problem
+
 	// 2. 先建立同层字段，再核对条件、默认值和模板引用。
 	schema.fields = parseFields(root, "", true, &problems)
 	if len(problems) == 0 {

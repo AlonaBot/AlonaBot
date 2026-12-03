@@ -89,6 +89,7 @@ func CompileApp(ctx context.Context, options generate.Options, outDir string, go
 		}
 		registrations = append(registrations, string(result.Source[strings.Index(string(result.Source), "func init() "):]))
 	}
+
 	// 2. 登记文件只注入作者的 main；模块缓存中的组件源码保持只读。
 	if outDir == "" {
 		outDir = filepath.Join(dir, "bin")
@@ -127,6 +128,7 @@ func CompileApp(ctx context.Context, options generate.Options, outDir string, go
 		name += ".exe"
 	}
 	executable = filepath.Join(outDir, name)
+
 	// 3. 构建成功后再发布，保留此前可运行的产物。
 	temporary := filepath.Join(staging, name)
 	args := append([]string{"build", "-buildvcs=false", "-overlay", overlayPath, "-o", temporary}, goFlags...)

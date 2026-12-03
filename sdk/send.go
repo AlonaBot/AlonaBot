@@ -58,6 +58,7 @@ func callMessage(ctx context.Context, target string, request proto.Message, pare
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+
 	// 2. 错误与部分成功可以同时出现，先保留有效回执。
 	var result *message.SendResult
 	if response.Payload.SchemaID != "" {
