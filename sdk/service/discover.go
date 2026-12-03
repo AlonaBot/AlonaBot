@@ -27,7 +27,7 @@ type Filter struct {
 	OutputSchemaVersion uint32
 }
 
-// Descriptor 保留完整目标、身份及原始注册声明，包含 priority、编码、Schema 和重入／增量信息。
+// Descriptor 保留完整目标、身份及原始注册声明，包含 priority、编码、Schema、重入、可选与增量信息。
 type Descriptor struct {
 	Target              string
 	PluginID            string
@@ -49,15 +49,18 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {
 		return nil, err
 	}
+
 	response, err := registry.Proto[*pb.ServiceDiscoverRequest, *pb.ServiceDiscoverResponse](wire.ServiceDiscover).Call(ctx, &pb.ServiceDiscoverRequest{InputSchemaId: filter.InputSchemaID, InputSchemaVersion: filter.InputSchemaVersion, OutputSchemaId: filter.OutputSchemaID, OutputSchemaVersion: filter.OutputSchemaVersion})
 	if err != nil {
 		return nil, err
 	}
+
 	result := make([]Descriptor, 0, len(response.Services))
 	for _, item := range response.Services {
 		r := item.GetRoute()
 		s := r.GetService()
 		result = append(result, Descriptor{Target: item.Target, PluginID: item.PluginId, RouteID: r.GetRouteId(), Priority: r.GetPriority(), Encoding: s.GetEncoding(), InputSchemaID: r.GetInputSchemaId(), InputSchemaVersion: r.GetInputSchemaVersion(), OutputSchemaID: r.GetOutputSchemaId(), OutputSchemaVersion: r.GetOutputSchemaVersion(), DeltaSchemaID: s.GetDeltaSchemaId(), DeltaSchemaVersion: s.GetDeltaSchemaVersion(), Reentrant: s.GetReentrant(), Optional: s.GetOptional()})
 	}
+
 	return result, nil
 }
