@@ -1,10 +1,15 @@
 package sdk
 
+import permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+
 // CommandBuilder 按匹配类型提供可用的注册选项。
 type CommandBuilder struct{ state *commandBuilder }
 
 // Permission 设置当前路由的 Permission 选项。
-func (b *CommandBuilder) Permission(p Permission) *CommandBuilder { b.state.Permission(p); return b }
+func (b *CommandBuilder) Permission(p permissionapi.Permission) *CommandBuilder {
+	b.state.Permission(p)
+	return b
+}
 
 // Priority 设置当前路由的 Priority 选项。
 func (b *CommandBuilder) Priority(p int32) *CommandBuilder { b.state.Priority(p); return b }
@@ -52,7 +57,10 @@ func (b *CommandBuilder) Handle(handler any) { b.state.Handle(handler) }
 type TextBuilder struct{ state *commandBuilder }
 
 // Permission 设置当前路由的 Permission 选项。
-func (b *TextBuilder) Permission(p Permission) *TextBuilder { b.state.Permission(p); return b }
+func (b *TextBuilder) Permission(p permissionapi.Permission) *TextBuilder {
+	b.state.Permission(p)
+	return b
+}
 
 // Priority 设置当前路由的 Priority 选项。
 func (b *TextBuilder) Priority(p int32) *TextBuilder { b.state.Priority(p); return b }
@@ -76,7 +84,10 @@ func (b *TextBuilder) Handle(handler any) { b.state.Handle(handler) }
 type RegexBuilder struct{ state *commandBuilder }
 
 // Permission 设置当前路由的 Permission 选项。
-func (b *RegexBuilder) Permission(p Permission) *RegexBuilder { b.state.Permission(p); return b }
+func (b *RegexBuilder) Permission(p permissionapi.Permission) *RegexBuilder {
+	b.state.Permission(p)
+	return b
+}
 
 // Priority 设置当前路由的 Priority 选项。
 func (b *RegexBuilder) Priority(p int32) *RegexBuilder { b.state.Priority(p); return b }
@@ -97,7 +108,10 @@ func (b *RegexBuilder) Handle(handler any) { b.state.Handle(handler) }
 type RawBuilder struct{ state *commandBuilder }
 
 // Permission 设置当前路由的 Permission 选项。
-func (b *RawBuilder) Permission(p Permission) *RawBuilder { b.state.Permission(p); return b }
+func (b *RawBuilder) Permission(p permissionapi.Permission) *RawBuilder {
+	b.state.Permission(p)
+	return b
+}
 
 // Priority 设置当前路由的 Priority 选项。
 func (b *RawBuilder) Priority(p int32) *RawBuilder { b.state.Priority(p); return b }

@@ -28,6 +28,7 @@ import (
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -104,7 +105,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 			})
 		}
 	} else {
-		p.On(sdk.MessageCreated).ID("invoke").Handle(func(c *sdk.EventContext) error {
+		p.On(eventapi.MessageCreated).ID("invoke").Handle(func(c *sdk.EventContext) error {
 			var in t11Command
 			if err := json.Unmarshal([]byte(c.Text()), &in); err != nil {
 				return err

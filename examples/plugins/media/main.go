@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	mediaapi "github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 
@@ -34,7 +35,7 @@ const (
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 
-	p.Sub("captions").Permission(sdk.User).Command("caption").Menu().Handle(caption)
+	p.Sub("captions").Permission(permissionapi.User).Command("caption").Menu().Handle(caption)
 	edit := buttonapi.Define[string]("media.edit")
 	var mu sync.Mutex
 	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {

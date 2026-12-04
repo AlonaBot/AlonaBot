@@ -1,11 +1,19 @@
 package sdk
 
-import "context"
+import (
+	"context"
+
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
+)
 
 // PluginDataDir 返回 ctx 所属插件 Session 的数据目录绝对路径。
 // 传入 Handler 或生命周期回调的 ctx 及其派生 context；独立进程可使用默认 Session。
 // Session 就绪前调用会 panic；目录中的文件跨 restart 保留，随卸载的数据清理选项删除。
-func PluginDataDir(ctx context.Context) string {
+//
+// Deprecated: 使用 component.DataDir。
+func PluginDataDir(ctx context.Context) string { return componentapi.DataDir(ctx) }
+
+func dataDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {
 		panic("plugin session is not ready")
@@ -20,7 +28,11 @@ func PluginDataDir(ctx context.Context) string {
 // PackageDir 返回 ctx 所属插件 Session 的包目录绝对路径，可读取随包的 assets/ 文件。
 // 传入 Handler 或生命周期回调的 ctx 及其派生 context；独立进程可使用默认 Session。
 // Session 就绪前调用会 panic；库模式返回空串，调用方需自行降级。
-func PackageDir(ctx context.Context) string {
+//
+// Deprecated: 使用 component.PackageDir。
+func PackageDir(ctx context.Context) string { return componentapi.PackageDir(ctx) }
+
+func packageDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {
 		panic("plugin session is not ready")

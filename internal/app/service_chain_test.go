@@ -25,6 +25,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	"google.golang.org/protobuf/proto"
@@ -97,7 +98,7 @@ func serviceChainPlugin() *sdk.Plugin {
 	id := os.Getenv(pipelineIDEnv)
 	serviceapi.Serve(p, chainService(id)).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
 	if id == "a" {
-		p.On(sdk.MessageCreated).ID("root").Handle(func(c *sdk.EventContext) error {
+		p.On(eventapi.MessageCreated).ID("root").Handle(func(c *sdk.EventContext) error {
 			var in chainInput
 			if err := json.Unmarshal([]byte(c.Text()), &in); err != nil {
 				return err

@@ -52,7 +52,7 @@ func (m *Manifest) validateDependencies() error {
 	// 1. 校验 Adapter ID、extension 与动作的名称和版本，并拒绝重复声明。
 	adapters := make(map[string]bool)
 	for _, dependency := range m.AdapterDependencies {
-		if err := checkAdapterID(dependency.AdapterID); err != nil {
+		if err := CheckAdapterID(dependency.AdapterID); err != nil {
 			return fmt.Errorf("adapter_dependencies: %w", err)
 		}
 		if adapters[dependency.AdapterID] {

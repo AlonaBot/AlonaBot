@@ -44,7 +44,7 @@ echo 直接回送入站图片的 Incoming 来源；同实例发送会复用平�
 
 ## 结构体参数与子插件
 
-发送 `/caption a  custom caption`，得到带这段原文说明的示例图片。`Caption.Text` 使用 `arg:"text,raw"` 保留内部空白，Handler 返回 `(message.Content, error)` 自动发送。它属于 `p.Sub("captions")`，默认要求 `sdk.User`；命令路径为 `/caption`，route_id 为 `cmd.caption`。
+发送 `/caption a  custom caption`，得到带这段原文说明的示例图片。`Caption.Text` 使用 `arg:"text,raw"` 保留内部空白，Handler 返回 `(message.Content, error)` 自动发送。它属于 `p.Sub("captions")`，默认要求 `permission.User`；命令路径为 `/caption`，route_id 为 `cmd.caption`。
 
 在仓库根目录检查和构建：
 

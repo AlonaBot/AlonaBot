@@ -2,6 +2,8 @@
 
 ### Added
 
+- SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包，原顶层入口保留兼容别名和薄包装。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
+
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
 - 新增 Core 生命周期管理与原子自更新端点：`GET /api/v1/core/lifecycle`、`POST /api/v1/core/lifecycle/restart`、`POST /api/v1/core/lifecycle/shutdown`、`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。

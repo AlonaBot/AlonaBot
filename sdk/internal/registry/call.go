@@ -17,7 +17,9 @@ import (
 const SchemaVersion = 1
 
 // Session 复用根包的就绪门禁，在 sdk 初始化时设置。
-var Session func(context.Context) (*wire.Session, error)
+var Session = func(context.Context) (*wire.Session, error) {
+	return nil, errcode.FailedPrecondition.New("plugin session is not active")
+}
 
 // Call 复用根包的父调用关联与公开错误转换。
 var Call func(context.Context, *wire.Session, string, wire.Payload) (wire.Payload, error)
@@ -26,7 +28,7 @@ var Call func(context.Context, *wire.Session, string, wire.Payload) (wire.Payloa
 var Decode func(wire.Payload, proto.Message) error
 
 // Logger 返回所属组件的日志出口。
-var Logger func(context.Context) *slog.Logger
+var Logger = func(context.Context) *slog.Logger { return slog.Default() }
 
 // Runtime 读取已通过就绪门禁的组件身份与 Schema。
 var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]byte)
@@ -34,8 +36,8 @@ var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]
 // Parent 返回 Handler 的入站调用和当前有效状态；后台返回 nil。
 var Parent func(context.Context) (*wire.Inbound, bool)
 
-// Action 连接后台平台动作与根包的发送选项；options 保持 sdk.SendOption 的原始切片。
-var Action func(context.Context, string, string, uint32, any, any) (json.RawMessage, error)
+// Action 连接独立平台动作，沿用消息发送的同一选项类型。
+var Action func(context.Context, string, string, uint32, any, ...SendOption) (json.RawMessage, error)
 
 // ProtoSpec 保存 SDK 内部固定服务的目标与消息类型。
 type ProtoSpec[In, Out any] struct{ target string }

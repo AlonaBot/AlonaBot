@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // runInProcess 使用 Core 显式提供的参数运行插件；环境变量、工作目录与默认 Logger 保持进程级含义。
@@ -81,9 +82,14 @@ func init() {
 		}
 		return c.inbound, c.active.Load()
 	}
-	registry.Action = func(ctx context.Context, to, name string, version uint32, params, options any) (json.RawMessage, error) {
-		return callAction(ctx, nil, to, name, version, params, options.([]SendOption)...)
+	registry.Action = func(ctx context.Context, to, name string, version uint32, params any, options ...sendapi.Option) (json.RawMessage, error) {
+		return callAction(ctx, nil, to, name, version, params, options...)
 	}
+
+	registry.Translate = translateDefault
+	registry.DataDir = dataDir
+	registry.PackageDir = packageDir
+	registry.ProfileOverrides = profileOverrides
 	registry.Session = currentSession
 	registry.Call = callService
 	registry.Decode = decodeInvocation

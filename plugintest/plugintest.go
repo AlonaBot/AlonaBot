@@ -33,7 +33,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	sdkdebug "github.com/AlonaBot/AlonaBot/sdk/debug"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 // AdapterID 指定缺省测试 Adapter 的平台名称。
@@ -68,7 +70,7 @@ func Group(chatID string) Chat { return Chat{id: "group:" + chatID, chatType: me
 // User 提供会话中的用户与平台权限。
 type User struct {
 	ID, Name    string
-	Permissions []sdk.Permission
+	Permissions []permissionapi.Permission
 }
 
 // Sent 记录测试 Adapter 接受的一次发送或编辑。
@@ -367,7 +369,7 @@ func (h *Harness) Text(chat Chat, from User, text string) Result {
 }
 
 // Event 经测试实例注入声明过的扩展事件，载荷由 Core 按 Adapter Schema 检查。
-func (h *Harness) Event(chat Chat, from User, event sdk.EventType, payload any) Result {
+func (h *Harness) Event(chat Chat, from User, event eventapi.Type, payload any) Result {
 	h.t.Helper()
 
 	raw, err := json.Marshal(payload)

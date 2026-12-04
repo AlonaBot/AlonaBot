@@ -6,14 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
+
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
-	"sync"
 )
 
 // StreamSpec 绑定流式输入、增量与最终结果 Schema。
@@ -38,8 +40,7 @@ type streamReceiver struct {
 }
 
 var streamReceivers sync.Map // 以 Session 与随机流 ID 隔离不同组件的调用。
-
-func init() { registry.StreamReceiver = receiveStream }
+func init()                  { registry.StreamReceiver = receiveStream }
 
 // Call 等待最终响应并同步确认每段增量；回调错误协作取消父调用。
 func (s StreamSpec[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(Delta) error) (Out, error) {
@@ -163,7 +164,7 @@ func (b *StreamBuilder[In, Delta, Out]) Access(a Access, ids ...string) *StreamB
 }
 
 // Permission 设置要求的调用权限。
-func (b *StreamBuilder[In, Delta, Out]) Permission(p sdk.Permission) *StreamBuilder[In, Delta, Out] {
+func (b *StreamBuilder[In, Delta, Out]) Permission(p permissionapi.Permission) *StreamBuilder[In, Delta, Out] {
 	b.builder.Permission(p)
 	return b
 }
