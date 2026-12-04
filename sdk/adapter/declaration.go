@@ -68,3 +68,12 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 	HTTP         []HTTPRoute
 }
+
+// Validate 在握手前汇总声明的重复、名称归属、Schema 与示例错误。
+func (d *Descriptor) Validate() error {
+	return convert.ValidateDescriptor(&convert.Descriptor{
+		AdapterID: d.AdapterID, Formats: d.Formats, Combinations: d.Combinations,
+		Capabilities: d.Capabilities, Extensions: d.Extensions, Permissions: d.Permissions,
+		Events: d.Events, Actions: d.Actions,
+	})
+}

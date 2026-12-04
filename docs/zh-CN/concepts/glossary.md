@@ -18,3 +18,11 @@
 | Budget、Deadline | 准入字节预算 / 绝对截止时刻 |
 | 候选（Candidate） | 程序更新、显式重载或需要重启的配置变化过程中尚未提交的代次：复制出的受管数据库和用它启动的新 Session。提交后成为 Active；提交前失败则丢弃，用旧代次恢复运行。流程见[设计导读](state-generations.md#状态代次与更新) |
 | Journal | Core 在 `state.sqlite` 中为一次候选操作保存的身份、阶段和资源引用，准备、清理和崩溃后的恢复都依据它进行。见 [`internal/core/journal`](../../../internal/core/journal) |
+| 定义（Definition） | 平台功能的类型化来源：名称、版本与载荷 Go 类型；权限定义按名称标识。 |
+| 声明（Declaration） | 定义在 Adapter 注册描述中的投影。 |
+| 实现（Implementation） | Adapter 实例处理某项平台功能的方法。 |
+| 支持策略（Format Policy） | 影响格式支持判断的来源与限额。 |
+| 元数据（Metadata） | 展示用途与例子等说明。 |
+| 资源（Resource） | 载荷中需要 Core 处理的媒体、引用、按钮或消息链节点。 |
+| 投影（Projection） | 从定义推导的声明、Schema、编解码或查询结果。 |
+| 回执（Receipt） | 按物理操作记录完整结果、输入片段下标并汇总逻辑发送状态。 |

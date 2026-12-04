@@ -76,6 +76,9 @@ func RunAdapter(a adapter.Adapter) error {
 
 func runAdapter(a adapter.Adapter, l launch) (err error) {
 	descriptor := a.Descriptor()
+	if err := descriptor.Validate(); err != nil {
+		return err
+	}
 
 	// 1. 先取得运行锁，再执行 Adapter 描述与启动流程。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
