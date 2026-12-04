@@ -268,7 +268,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
 	// replace_field 使用代理签发的请求期凭证；list 保持免 invocation 查询。
 	if request, ok := request.(*pb.ProfileReplaceFieldRequest); ok {
-		if s.opt.AdminGrants == nil || !s.opt.AdminGrants.Check(request.AdminGrant, caller.PluginID, caller.GenerationID) {
+		if !s.opt.AdminGrants.Check(request.AdminGrant, caller.PluginID, caller.GenerationID) {
 			return fail(denied("profile field replacement requires an active admin page request"))
 		}
 	}

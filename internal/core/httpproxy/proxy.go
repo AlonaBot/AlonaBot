@@ -324,7 +324,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		}
 	}()
 	var adminGrant string
-	if !webUI && !selected.public && s.AdminGrants != nil {
+	if !webUI && !selected.public {
 		var revoke func()
 		adminGrant, revoke = s.AdminGrants.Issue(pluginID, current.generationID)
 		defer revoke()
