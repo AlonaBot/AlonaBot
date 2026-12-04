@@ -14,13 +14,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 type migrationState = dbhook.State
 
-type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]
+type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 
 // Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
 // Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
@@ -55,7 +57,7 @@ type Plugin struct {
 
 // Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
 type Registrar interface {
-	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]
+	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 }
 
 type pluginScope struct {
@@ -144,7 +146,7 @@ func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
 }
 
-func (r *pluginScope) on(routeID string, eventType EventType) *EventBuilder {
+func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder {
 	b := r.plugin.events.On(routeID, eventType)
 	b.route.subID = r.subID
 	return b
@@ -197,7 +199,7 @@ func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 func (r *Plugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
 
 // On 开始登记事件路由。
-func (r *Plugin) On(eventType EventType) *EventBuilder {
+func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
 }
 
@@ -251,8 +253,8 @@ func requireResources(component any) error {
 }
 
 func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, Permission]{
-		ServiceScope:  registry.ServiceScope[*ServiceContext, Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
+	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
+		ServiceScope:  registry.ServiceScope[*ServiceContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
 		Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
 		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,

@@ -11,17 +11,19 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
 type hookRoute struct {
 	scope       *pluginScope
-	permission  Permission
+	permission  permissionapi.Permission
 	id          string
 	phase       pb.HookPhase
-	event       EventType
+	event       eventapi.Type
 	priority    int32
 	handler     any
 	handles     int
@@ -29,7 +31,7 @@ type hookRoute struct {
 	idSet       bool
 }
 
-func (r *pluginScope) addHook(id string, phase pb.HookPhase, event EventType) *hookRoute {
+func (r *pluginScope) addHook(id string, phase pb.HookPhase, event eventapi.Type) *hookRoute {
 	r.plugin.checkRegistration()
 	route := &hookRoute{scope: r, id: id, phase: phase, event: event}
 	r.plugin.hooks = append(r.plugin.hooks, route)
@@ -44,12 +46,12 @@ func (r *hookRoute) touch() {
 }
 
 // PreEvent 开始登记一种事件的业务载荷改写 Hook。
-func (p *Plugin) PreEvent(event EventType) *PreEventBuilder {
+func (p *Plugin) PreEvent(event eventapi.Type) *PreEventBuilder {
 	return &PreEventBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }
 
 // PreEvent 开始登记子插件的业务载荷改写 Hook。
-func (s *SubPlugin) PreEvent(event EventType) *PreEventBuilder {
+func (s *SubPlugin) PreEvent(event eventapi.Type) *PreEventBuilder {
 	return &PreEventBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }
 
@@ -80,12 +82,12 @@ func (b *PreEventBuilder) Handle(h any) {
 
 // BeforeSend 开始注册消息链改写 Hook。
 func (p *Plugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, EventType{})}
+	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, eventapi.Type{})}
 }
 
 // BeforeSend 开始登记子插件的消息链改写 Hook。
 func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, EventType{})}
+	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, eventapi.Type{})}
 }
 
 // BeforeSendBuilder 构建发送前的改链或拒绝 Hook。
@@ -115,12 +117,12 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 
 // AfterSend 开始注册发送结果观察 Hook。
 func (p *Plugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, EventType{})}
+	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, eventapi.Type{})}
 }
 
 // AfterSend 开始登记子插件的发送结果观察 Hook。
 func (s *SubPlugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, EventType{})}
+	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, eventapi.Type{})}
 }
 
 // AfterSendBuilder 构建观察最终发送结果的 Hook。
@@ -170,8 +172,8 @@ func collectHooks(root *Plugin, reg *registration) error {
 		if route.phase == pb.HookPhase_HOOK_PHASE_AFTER_SEND {
 			expected = "func(*sdk.AfterSendContext, string, *message.SendResult, error) error"
 		} else if route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			expected = fmt.Sprintf("func(*sdk.PreEventContext, %s) (%s, error)", route.event.payload, route.event.payload)
-			if err := route.event.check(); err != nil {
+			expected = fmt.Sprintf("func(*sdk.PreEventContext, %s) (%s, error)", route.event.PayloadType(), route.event.PayloadType())
+			if err := route.event.Check(); err != nil {
 				errs = append(errs, fmt.Errorf("hook route %q: expected %s: %w", route.id, expected, err))
 				continue
 			}
@@ -179,7 +181,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 		t := reflect.TypeOf(route.handler)
 		valid := route.handles == 1 && !route.afterHandle && t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.handler).IsNil()
 		if valid && route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			valid = !t.IsVariadic() && t.NumIn() == 2 && t.In(0) == preEventContextType && t.In(1) == route.event.payload && t.NumOut() == 2 && t.Out(0) == route.event.payload && t.Out(1) == errorType
+			valid = !t.IsVariadic() && t.NumIn() == 2 && t.In(0) == preEventContextType && t.In(1) == route.event.PayloadType() && t.NumOut() == 2 && t.Out(0) == route.event.PayloadType() && t.Out(1) == errorType
 		}
 		if !valid {
 			errs = append(errs, fmt.Errorf("hook route %q: expected exactly one Handle with %s; got %T (%d calls)", route.id, expected, route.handler, route.handles))
@@ -208,7 +210,7 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 	for _, route := range reg.hooks {
 		spec := &pb.HookSpec{Phase: route.phase}
 		if route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			spec.EventTypeFilter = []string{route.event.name}
+			spec.EventTypeFilter = []string{route.event.Name()}
 		}
 		registration.Routes = append(registration.Routes, &pb.RouteDescriptor{RouteId: route.id, Kind: pb.RouteKind_ROUTE_KIND_HOOK, Priority: route.priority, RequiredPermissions: route.permission.Names(), Spec: &pb.RouteDescriptor_Hook{Hook: spec}})
 	}
@@ -276,7 +278,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	switch request := request.(type) {
 	case *pb.PreEventRequest:
 		c.event = request.Event
-		if request.GetEvent().GetEventType() != route.event.name {
+		if request.GetEvent().GetEventType() != route.event.Name() {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "pre-event type does not match registered filter")
 		}
 		out := &pb.PreEventResult{Propagation: pb.Propagation_PROPAGATION_CONTINUE}
@@ -332,18 +334,18 @@ func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.Sen
 
 func invokePreEvent(c *invocation, route hookRoute) (*pb.EventPayload, error) {
 	var payload reflect.Value
-	if route.event.adapter {
+	if route.event.IsAdapter() {
 		raw, ok := c.Event().Payload.(*message.AdapterEventPayload)
-		if !ok || raw.Version != route.event.version {
-			return nil, fmt.Errorf("adapter event payload does not match registered version %d", route.event.version)
+		if !ok || raw.Version != route.event.Version() {
+			return nil, fmt.Errorf("adapter event payload does not match registered version %d", route.event.Version())
 		}
-		payload = reflect.New(route.event.payload.Elem())
+		payload = reflect.New(route.event.PayloadType().Elem())
 		if err := json.Unmarshal([]byte(raw.PayloadJSON), payload.Interface()); err != nil {
 			return nil, fmt.Errorf("decode adapter event payload: %w", err)
 		}
 	} else {
 		payload = reflect.ValueOf(c.Event().Payload)
-		if !payload.IsValid() || payload.Type() != route.event.payload || payload.IsNil() {
+		if !payload.IsValid() || payload.Type() != route.event.PayloadType() || payload.IsNil() {
 			return nil, errors.New("pre-event payload type mismatch")
 		}
 	}
@@ -355,16 +357,16 @@ func invokePreEvent(c *invocation, route hookRoute) (*pb.EventPayload, error) {
 		return nil, nil
 	}
 	var rewritten message.Payload
-	if route.event.adapter {
+	if route.event.IsAdapter() {
 		encoded, err := json.Marshal(values[0].Interface())
 		if err != nil {
 			return nil, fmt.Errorf("encode adapter event payload: %w", err)
 		}
-		rewritten = &message.AdapterEventPayload{Version: route.event.version, PayloadJSON: string(encoded)}
+		rewritten = &message.AdapterEventPayload{Version: route.event.Version(), PayloadJSON: string(encoded)}
 	} else {
 		rewritten = values[0].Interface().(message.Payload)
 	}
-	event, err := convert.EventToProto(&message.Event{Type: route.event.name, Session: c.Session(), AdapterInstanceID: c.event.GetAdapterInstanceId(), Payload: rewritten})
+	event, err := convert.EventToProto(&message.Event{Type: route.event.Name(), Session: c.Session(), AdapterInstanceID: c.event.GetAdapterInstanceId(), Payload: rewritten})
 	if err != nil {
 		return nil, err
 	}

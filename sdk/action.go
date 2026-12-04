@@ -8,30 +8,32 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // CallAction 关联当前 Handler 的父调用与期限；opts 只接受 Via，账号动作传空会话。
-func (c *invocation) CallAction(to string, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
+func (c *invocation) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
 	return callAction(c.ctx, c.inbound, to, name, version, params, opts...)
 }
 
-func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
+func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
 	// 1. 编码参数与目标，动作只接受既有的实例选择选项。
-	options := &sendOptions{}
+	options := &registry.SendOptions{}
 	for _, option := range opts {
 		option(options)
 	}
-	if options.requireOriginalSegmentIndexes {
+	if options.RequireOriginalSegmentIndexes {
 		return nil, errcode.InvalidArgument.New("platform actions only accept Via")
 	}
-	request, err := convert.ActionRequestToProto(to, name, version, params, options.via)
+	request, err := convert.ActionRequestToProto(to, name, version, params, options.Via)
 	if err != nil {
 		return nil, err
 	}
-	request.UseDefaultTarget = options.actionDefaultTarget
+	request.UseDefaultTarget = options.ActionDefaultTarget
 	session, err := currentSession(ctx)
 	if err != nil {
 		return nil, err

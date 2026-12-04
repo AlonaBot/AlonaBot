@@ -7,13 +7,17 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
+	i18napi "github.com/AlonaBot/AlonaBot/sdk/i18n"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
+// TaskArgs 保存 Core 持久化并在触发时恢复的发送参数。
 const scheduleInterval = 24 * time.Hour
 
-// TaskArgs 保存 Core 持久化并在触发时恢复的发送参数。
 type TaskArgs struct {
 	Session string `json:"session"`
 	Text    string `json:"text"`
@@ -26,7 +30,7 @@ func registerScenarios(p *sdk.Plugin) {
 	}
 	button.On(p, first).Handle(click)
 	button.On(p, second).Handle(click)
-	button.On(p, admin).Permission(sdk.Admin).Handle(click)
+	button.On(p, admin).Permission(permissionapi.Admin).Handle(click)
 	p.Command("menu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{
 			first.Button(c.T("first"), "one"), second.Button(c.T("second"), "two"),
@@ -35,7 +39,7 @@ func registerScenarios(p *sdk.Plugin) {
 	p.Command("adminmenu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{admin.Button(c.T("admin"), "admin")})}, nil
 	})
-	p.Command("rule").Rule(sdk.ToMe()).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("pong")) })
+	p.Command("rule").Rule(ruleapi.ToMe()).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("pong")) })
 	p.Command("album").Handle(func(c *sdk.CommandContext) error {
 		_, err := c.Send(message.Chain{message.ImageURL("https://example.com/one.png"), message.ImageURL("https://example.com/two.png")})
 		return err
@@ -80,7 +84,7 @@ func (b *Background) Ready(ctx context.Context) error {
 			return
 		case <-b.Send:
 		}
-		_, err := sdk.Send(ctx, b.To, message.Text(sdk.T(ctx, "background")))
+		_, err := sendapi.Send(ctx, b.To, message.Text(i18napi.T(ctx, "background")))
 		select {
 		case b.Done <- err:
 		case <-ctx.Done():

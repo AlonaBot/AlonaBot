@@ -51,8 +51,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 )
@@ -176,7 +178,7 @@ func observe(route string, c interface {
 // registerLoopEvents 记录真实插件收到的权限和扩展载荷，barrier 用于确定完整派发已结束。
 func registerLoopEvents(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
-		r.On(sdk.MessageCreated).ID("stream").Handle(func(c *sdk.EventContext) error {
+		r.On(eventapi.MessageCreated).ID("stream").Handle(func(c *sdk.EventContext) error {
 			parts := []string{"a😀", "b", "c", "d😀"}
 			index := 0
 			results, err := c.Stream(func(context.Context) (string, error) {
@@ -199,9 +201,9 @@ func registerLoopEvents(r *sdk.Plugin) {
 		})
 		return
 	}
-	r.On(sdk.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
-	r.On(sdk.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
-	r.On(sdk.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
+	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
+	r.On(eventapi.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(eventapi.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
 // registerLoopCommands 让扩展事件误入命令层时留下可观察记录。
@@ -216,7 +218,7 @@ func registerLoopCommands(r *sdk.Plugin) {
 		handler := func(*sdk.CommandContext) error { return nil }
 		r.Command("ping").Menu().Description("Ping the bot").Alias("p").Handle(handler)
 		r.Command("bare").Menu().Handle(handler)
-		r.Command("admin").Menu().Description("Admin command").Permission(sdk.Admin).Handle(handler)
+		r.Command("admin").Menu().Description("Admin command").Permission(permissionapi.Admin).Handle(handler)
 		r.Group("rss").Command("add").Description("Add a feed").Handle(handler)
 		return
 	}
@@ -1701,7 +1703,7 @@ func objectI18n() map[string][]byte {
 func newObjectPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
-	sub := p.Sub("part").Permission(sdk.Anyone)
+	sub := p.Sub("part").Permission(permissionapi.Anyone)
 	values := sub.Config()
 	sub.Command("object").Handle(func(c *sdk.CommandContext, args struct {
 		Name  string

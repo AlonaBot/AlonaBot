@@ -101,11 +101,11 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 					return true
 				}
 				function, ok := info.Uses[ident].(*types.Func)
-				if !ok || function.Pkg() == nil || function.Pkg().Path() != sdkPath || function.Name() != "T" {
+				if !ok || function.Pkg() == nil || !slices.Contains([]string{sdkPath, sdkPath + "/i18n"}, function.Pkg().Path()) || function.Name() != "T" {
 					return true
 				}
 				if receiver := function.Signature().Recv(); receiver == nil {
-					keyIndex++ // sdk.T 的第一个实参是 context.Context。
+					keyIndex++ // 包级 T 的第一个实参是 context.Context。
 				} else {
 					receiverType := types.Unalias(receiver.Type())
 					if pointer, ok := receiverType.(*types.Pointer); ok {
