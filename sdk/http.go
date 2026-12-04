@@ -259,3 +259,6 @@ func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
 func (h *httpListener) registrations() []httpRoute { return h.routes }
+
+// AdminGrant 读取当前管理页代理请求的凭证，仅在本次 handler 内传给管理服务。
+func AdminGrant(r *http.Request) string { return r.Header.Get(wire.HeaderAdminGrant) }

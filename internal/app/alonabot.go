@@ -378,7 +378,8 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		StartedAt: c.startedAt,
 		Targets:   c.telemetryTargets,
 	})
-	management := manage.New(manage.Options{DebugEvent: c.assembly.router.DebugEvent, DebugCall: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	adminGrants := &adminauth.PageGrants{}
+	management := manage.New(manage.Options{AdminGrants: adminGrants, DebugEvent: c.assembly.router.DebugEvent, DebugCall: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 		return c.assembly.mux.For(caller)(ctx, in)
 	}, DebugRelease: func(caller router.Caller) {
 		if err := c.assembly.messages.Release(caller); err != nil {
@@ -558,6 +559,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	adminMux.Handle("/api/", administration)
 	adminMux.Handle("/api", administration)
 	c.assembly.http = httpproxy.New(authentication)
+	c.assembly.http.AdminGrants = adminGrants
 	c.assembly.http.RequestTimeout = c.values.RequestTimeout
 	c.assembly.http.SetWake(c.assembly.router.RouteSnapshot, c.assembly.ensureActive)
 	static := management.WebUI()

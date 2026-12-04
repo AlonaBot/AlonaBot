@@ -81,3 +81,7 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 源索引为 `{"version":1,"plugins":[{"repo":"owner/repo","role":"plugin","tags":["utility"]}]}`，tags 可省略。检查后，用户填写标签，用检查所得规范 repo，在浏览器打开源仓库 `issues/new`，携带 `template=submit-plugin.yml` 以及经 URL 编码的 `repo`、`role`、`tags`、`release_url`，由浏览器提交 GitHub Issue。
 
 WebUI 商店每个远端 HTTP 请求的期限为 20 秒，覆盖响应体；串行请求的总耗时可更长，刷新响应调用方取消。`/store/check` 读取 GitHub API 与 Release 归档，初始 URL 与每次重定向均检查 HTTPS 主机和路径。安全上限为：商店快照 32 MiB（含内联图标）、元数据 1 MiB、归档 64 MiB、每轮展开 256 MiB（最多两轮）、单文件 128 MiB、每轮 2,048 条、保留的 manifest 256 KiB、保留的图标 1 MiB。超限保留 `exceeds ... bytes/entries` 错误并沿用同样的缓存规则。当前实现见 [WebUI store.go](https://github.com/AlonaBot/alonabot-webui/blob/main/internal/admin/store.go)。
+
+## Profile 字段批量替换
+
+`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。Core 管理认证通过后，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `sdk.AdminGrant(r)` 读取并传入，请求返回即注销。凭证绑定插件与 Session 代次，公开路由和 WebUI 转发均不签发。`updated_base` 表示基础配置已通过 Replace 发布，组件将在本次管理页请求结束、凭证注销后异步重载。同一请求内多次替换只触发一次 Reload；重载后对齐原 Pending 草稿的代次与修订，重载或对齐失败的完整错误写入 Core 日志。

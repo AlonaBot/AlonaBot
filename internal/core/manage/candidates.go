@@ -41,13 +41,19 @@ func unsupported() error {
 // Reload 校验安装与运行状态，再交给候选编排器；显式维护许可允许已停用的 external 组件。
 func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved bool) (err error) {
 	defer finish(&err)
+	unlock := s.lock(id)
+	defer unlock()
+	return s.reloadLocked(ctx, id, manualMigrationApproved)
+}
+
+// reloadLocked 与管理写操作共用包锁，覆盖读取 Pending、重载和恢复草稿。
+func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationApproved bool) error {
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
 		return err
 	}
 	defer doneWork()
-	unlock := s.lock(id)
-	defer unlock()
+
 	in, err := s.installed(ctx, id)
 	if err != nil {
 		return err

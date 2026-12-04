@@ -26,6 +26,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
@@ -42,6 +43,7 @@ import (
 
 // Options 绑定同一个 Core 的持久状态与运行登记。
 type Options struct {
+	AdminGrants            *adminauth.PageGrants                                                         // 与 HTTP 代理共用，校验请求期管理页凭证。
 	DebugEvent             func(context.Context, *pb.Event) (debugapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
 	DebugCall              router.ServiceFunc                                                            // 管理认证后的调用复用 Core 固定服务。
 	DebugRelease           func(router.Caller)                                                           // 调用结束时回收消息关联与媒体授权。
@@ -91,16 +93,17 @@ type Options struct {
 
 // Service 用独立的逐包锁串行管理动作，supervisor 继续持有状态库的进程锁。
 type Service struct {
-	logs      sync.Mutex // 串行提交日志设置和通知。
-	opt       Options
-	admins    sync.Mutex
-	instances sync.Mutex // 实例名跨包唯一，串行化配置创建与删除。
-	packages  sync.Map   // 包 ID → *sync.Mutex；锁实例在服务生命周期内保持稳定。
-	catalog   sync.Mutex // 安装、同类替换、卸载与依赖图写入共用一个顺序。
-	builds    sync.Mutex // 串行化源码构建，以及工具链和构建缓存的下载与删除。
-	tasks     sync.Map   // 任务 ID → *task。
-	running   sync.WaitGroup
-	lifecycle coreLifecycleState // 进程级重启、停机与自更新的非阻塞互斥与状态追踪。
+	profileReplacements sync.Map   // 插件到持有凭证、基础配置候选与原草稿；各条目由插件包锁保护。
+	logs                sync.Mutex // 串行提交日志设置和通知。
+	opt                 Options
+	admins              sync.Mutex
+	instances           sync.Mutex // 实例名跨包唯一，串行化配置创建与删除。
+	packages            sync.Map   // 包 ID → *sync.Mutex；锁实例在服务生命周期内保持稳定。
+	catalog             sync.Mutex // 安装、同类替换、卸载与依赖图写入共用一个顺序。
+	builds              sync.Mutex // 串行化源码构建，以及工具链和构建缓存的下载与删除。
+	tasks               sync.Map   // 任务 ID → *task。
+	running             sync.WaitGroup
+	lifecycle           coreLifecycleState // 进程级重启、停机与自更新的非阻塞互斥与状态追踪。
 }
 
 // New 创建复用 Core 装配资源的管理服务。

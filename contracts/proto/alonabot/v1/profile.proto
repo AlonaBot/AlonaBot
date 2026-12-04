@@ -60,3 +60,18 @@ message ProfileSetOverridesRequest {
 message ProfileSetOverridesResponse {
 }
 
+// ProfileReplaceFieldRequest 供插件在管理页请求期间清空或替换自身 profile 字段的匹配值。
+message ProfileReplaceFieldRequest {
+  string path = 1;
+  string old_value_json = 2;
+  string new_value_json = 3;
+  string admin_grant = 4; // 经 Core 管理认证的私有 HTTP 请求凭证，请求结束即失效。
+}
+
+// ProfileReplaceFieldResponse 返回受影响的配置文件与基础/草稿配置更新标记。
+message ProfileReplaceFieldResponse {
+  repeated ProfileSummary updated_profiles = 1;
+  bool updated_base = 2;
+  bool updated_pending = 3;
+}
+

@@ -1,0 +1,91 @@
+package manage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+)
+
+type profileReplacement struct {
+	grant     string
+	rewritten state.RewriteFieldResult
+	staged    config.Pending
+}
+
+func (s *Service) publishRewrittenBase(ctx context.Context, pluginID, grant string, rewritten state.RewriteFieldResult) (bool, error) {
+	staged, err := s.configurations().Replace(ctx, pluginID, rewritten.BaseGeneration, []byte(rewritten.BaseConfig))
+	if err != nil {
+		return false, err
+	}
+	if value, found := s.profileReplacements.Load(pluginID); found {
+		*value.(*profileReplacement) = profileReplacement{grant: grant, rewritten: rewritten, staged: staged}
+		return true, nil
+	}
+	s.profileReplacements.Store(pluginID, &profileReplacement{grant: grant, rewritten: rewritten, staged: staged})
+	s.opt.AdminGrants.AfterFinished(grant, func() {
+		// 请求已经结束；独立重载避免等待发起管理调用的 HTTP 请求排空自身。
+		go func() {
+			if err := s.finishProfileReplacement(context.WithoutCancel(ctx), pluginID); err != nil {
+				slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
+			}
+		}()
+	})
+	return true, nil
+}
+
+func (s *Service) finishProfileReplacement(ctx context.Context, pluginID string) error {
+	// 1. 与管理写入共用包锁，覆盖候选重载与草稿恢复。
+	unlock := s.lock(pluginID)
+	defer unlock()
+	value, _ := s.profileReplacements.Load(pluginID)
+	defer s.profileReplacements.Delete(pluginID)
+	replacement := value.(*profileReplacement)
+	rewritten := replacement.rewritten
+	// 等待请求结束期间可能有其他管理编辑；保留最新草稿或删除结果，再重载本次候选。
+	pendingDraft, err := s.profileReplacementDraft(ctx, pluginID, replacement)
+	if err != nil {
+		return err
+	}
+	rewritten.Pending = pendingDraft
+
+	if _, err := s.configurations().Replace(ctx, pluginID, rewritten.BaseGeneration, []byte(rewritten.BaseConfig)); err != nil {
+		return err
+	}
+	reloadErr := s.reloadLocked(ctx, pluginID, false)
+
+	// 2. 重载后恢复原草稿的其他编辑，并对齐当前代次和修订。
+	if rewritten.Pending == nil {
+		return reloadErr
+	}
+	pending := *rewritten.Pending
+	active, err := s.opt.Store.Active(ctx, pluginID)
+	if err != nil {
+		return errors.Join(reloadErr, err)
+	}
+	current, err := s.opt.Store.CurrentConfig(ctx, pluginID)
+	if err != nil {
+		return errors.Join(reloadErr, err)
+	}
+	pending.BaseGeneration, pending.BaseRevision = active, current.Revision
+	return errors.Join(reloadErr, s.opt.Store.PutPendingConfigRevision(ctx, pending))
+}
+
+// profileReplacementDraft 保留待重载期间管理端对草稿的最新保存或删除。
+func (s *Service) profileReplacementDraft(ctx context.Context, pluginID string, replacement *profileReplacement) (*state.PendingConfig, error) {
+	current, err := s.opt.Store.GetPendingConfig(ctx, pluginID)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	staged := replacement.staged
+	if current.ConfigJSON != string(staged.ConfigJSON) || !current.UpdatedAt.Equal(staged.UpdatedAt) || current.BaseGeneration != staged.BaseGeneration || current.BaseRevision != staged.BaseRevision {
+		return &current, nil
+	}
+	return replacement.rewritten.Pending, nil
+}

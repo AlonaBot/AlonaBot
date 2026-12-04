@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -230,7 +231,7 @@ func profileAssignmentID(raw json.RawMessage) (*string, error) {
 
 // RegisterProfiles 将可信调用的配置文件服务接入固定服务分流器，写入复用管理互斥。
 func (s *Service) RegisterProfiles(mux *router.Mux) {
-	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet} {
+	for _, name := range []string{wire.ServiceProfileList, wire.ServiceProfileCurrent, wire.ServiceProfileAssign, wire.ServiceProfileSet, wire.ServiceProfileReplaceField} {
 		mux.Handle(name, s.callProfile)
 	}
 }
@@ -247,6 +248,8 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		request = &pb.ProfileAssignRequest{}
 	case wire.ServiceProfileSet:
 		request = &pb.ProfileSetRequest{}
+	case wire.ServiceProfileReplaceField:
+		request = &pb.ProfileReplaceFieldRequest{}
 	}
 	fail := func(err error) wire.Response {
 		var detail *validate.Error
@@ -263,8 +266,14 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 
 	// 2. 会话和管理员身份来自 Core 保留的父附件，不接受插件自报的 Target 或 Actor。
+	// replace_field 使用代理签发的请求期凭证；list 保持免 invocation 查询。
+	if request, ok := request.(*pb.ProfileReplaceFieldRequest); ok {
+		if !s.opt.AdminGrants.Check(request.AdminGrant, caller.PluginID, caller.GenerationID) {
+			return fail(denied("profile field replacement requires an active admin page request"))
+		}
+	}
 	parent, _ := in.ParentAttach.(*router.Invocation)
-	if in.Target != wire.ServiceProfileList {
+	if in.Target != wire.ServiceProfileList && in.Target != wire.ServiceProfileReplaceField {
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
 			return fail(precondition("profile service requires an active invocation with a default target"))
 		}
@@ -280,7 +289,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 
 	// 3. 查询只读快照；写操作沿原锁顺序尝试互斥，避免在途 Handler 等待管理操作排空自身。
-	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet {
+	if in.Target == wire.ServiceProfileAssign || in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		if !s.catalog.TryLock() {
 			return fail(precondition("component management is in progress"))
 		}
@@ -292,7 +301,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	}
 	lockedID := ""
 	var schema *configschema.Schema
-	if in.Target == wire.ServiceProfileSet {
+	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		lockedID = caller.PluginID
 		value, _ := s.packages.LoadOrStore(lockedID, &sync.Mutex{})
 		mutex := value.(*sync.Mutex)
@@ -333,6 +342,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selected.ID}
 	}
 	var response proto.Message
+	var partialErr error
 	switch request := request.(type) {
 	case *pb.ProfileListRequest:
 		all, err := profiles.List(ctx)
@@ -442,6 +452,75 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			return fail(err)
 		}
 		response = &pb.ProfileSetResponse{Profile: current, Reloading: reloading}
+	case *pb.ProfileReplaceFieldRequest:
+		if schema == nil || !slices.Contains(schema.ProfilePaths(), request.Path) {
+			return fail(invalid("profile validation failed at " + request.Path + ": field is not marked for profiles"))
+		}
+		for _, secretPath := range schema.SecretPaths() {
+			if strings.Join(secretPath, ".") == request.Path {
+				return fail(invalid("profile validation failed at " + request.Path + ": secret field cannot be replaced"))
+			}
+		}
+		oldRaw := json.RawMessage(strings.TrimSpace(request.OldValueJson))
+		if len(oldRaw) == 0 || !json.Valid(oldRaw) {
+			return fail(invalid("old_value_json must be valid JSON"))
+		}
+		newRaw := json.RawMessage(strings.TrimSpace(request.NewValueJson))
+		remove := len(newRaw) == 0 || bytes.Equal(newRaw, []byte("null"))
+		if !remove {
+			if err := schema.ValidateProfileValue(request.Path, newRaw); err != nil {
+				return fail(err)
+			}
+		}
+		var previous *state.RewriteFieldResult
+		if value, ok := s.profileReplacements.Load(caller.PluginID); ok {
+			replacement := value.(*profileReplacement)
+			if replacement.grant != request.AdminGrant {
+				return fail(precondition("plugin management is in progress: " + caller.PluginID))
+			}
+			snapshot := replacement.rewritten
+			pending, err := s.profileReplacementDraft(ctx, caller.PluginID, replacement)
+			if err != nil {
+				return fail(err)
+			}
+			snapshot.Pending = pending
+			previous = &snapshot
+		}
+		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw, previous)
+		if err != nil {
+			return fail(err)
+		}
+		if len(rewritten.UpdatedProfileIDs) > 0 && s.opt.NotifyProfileOverrides != nil {
+			if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
+				partialErr = errors.Join(partialErr, err)
+			}
+		}
+		result := &pb.ProfileReplaceFieldResponse{
+			UpdatedBase:    false,
+			UpdatedPending: rewritten.UpdatedPending,
+		}
+		if len(rewritten.UpdatedProfileIDs) > 0 {
+			all, err := profiles.List(ctx)
+			if err != nil {
+				return fail(err)
+			}
+			byID := make(map[string]profile.Summary, len(all))
+			for _, item := range all {
+				byID[item.ID] = item
+			}
+			for _, id := range rewritten.UpdatedProfileIDs {
+				if item, ok := byID[id]; ok {
+					result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: item.ID, Name: item.Name, Sessions: uint64(item.Sessions)})
+				}
+			}
+		}
+
+		if rewritten.UpdatedBase || previous != nil {
+			applied, err := s.publishRewrittenBase(ctx, caller.PluginID, request.AdminGrant, rewritten)
+			result.UpdatedBase = applied && rewritten.UpdatedBase
+			partialErr = errors.Join(partialErr, err)
+		}
+		response = result
 	}
 
 	// 4. 返回同一服务声明的响应；异步 reload 的后续结果进入原状态与日志路径。
@@ -449,7 +528,11 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	if err != nil {
 		return fail(err)
 	}
-	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: 1, Bytes: encoded}}
+	result := wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(response), SchemaVersion: 1, Bytes: encoded}}
+	if partialErr != nil {
+		result.Err = fail(partialErr).Err
+	}
+	return result
 }
 
 func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.Service, pluginID string, change func() error) error {
