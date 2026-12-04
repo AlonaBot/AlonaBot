@@ -3,8 +3,6 @@
 package main
 
 import (
-ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
-eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"bytes"
 	"database/sql"
 	"encoding/hex"
@@ -366,7 +364,7 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
 	path := filepath.Join(dir, "fault-overlay.json")
 	scenarioRecoveryWrite(t, path, string(raw))
 	// 观测与候选写入只进入临时插件；原恢复插件的数据库及故障入口继续复用。
-	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\n\"github.com/AlonaBot/AlonaBot/sdk/service\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
+	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\neventapi \"github.com/AlonaBot/AlonaBot/sdk/event\"\nruleapi \"github.com/AlonaBot/AlonaBot/sdk/rule\"\n\"github.com/AlonaBot/AlonaBot/sdk/service\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
 	source = strings.Replace(source, "func main() {", `type gateArgs struct{}
 func observe(kind string)error{f,err:=os.OpenFile("requests",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{return err};_,err=fmt.Fprintf(f,"%d %s\n",os.Getpid(),kind);closeErr:=f.Close();if err!=nil{return err};return closeErr}
 func main() {`, 1)
