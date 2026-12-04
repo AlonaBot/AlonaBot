@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 const defaultChatLimit = 50
@@ -60,4 +61,32 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 		Chats []chatSummary `json:"chats"`
 		Total int           `json:"total"`
 	}{result, len(chats)}, nil)
+}
+
+func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
+	session := strings.TrimSpace(r.URL.Query().Get("session"))
+	instance := strings.TrimSpace(r.URL.Query().Get("instance"))
+	if session == "" {
+		respond(w, nil, invalid("session is required"))
+		return
+	}
+	adapterID, chatID, _, err := message.ParseSID(session)
+	if err != nil {
+		respond(w, nil, invalid("invalid session"))
+		return
+	}
+
+	// 1. 先清理该会话的单独 Profile 绑定（绝不触碰实例缺省绑定），再移除聊天目录条目。
+	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), instance, session); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if err := s.opt.Store.DeleteChat(r.Context(), state.ChatKey{AdapterID: adapterID, ChatID: chatID}); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if s.opt.Router != nil {
+		s.opt.Router.CommandsChanged()
+	}
+	respond(w, struct{}{}, nil)
 }

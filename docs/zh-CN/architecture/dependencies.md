@@ -8,6 +8,7 @@
 
 | 允许的边 | 理由 |
 | --- | --- |
+| `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
 | `internal/core/state`、`internal/core/router`、`sdk/command`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与媒体来源在契约层定义，数据库和协议边界保留字符串值 |

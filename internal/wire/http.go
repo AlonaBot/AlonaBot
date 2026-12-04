@@ -5,3 +5,6 @@ const HeaderProxyAuth = "X-Alonabot-Proxy-Auth"
 
 // CapabilityHTTPListener 指定 HTTP Listener 协议能力名，版本为 1。
 const CapabilityHTTPListener = "http_listener"
+
+// HeaderAdminGrant 指定 Core 签发的请求期管理页凭证头。
+const HeaderAdminGrant = "X-Alonabot-Admin-Grant"

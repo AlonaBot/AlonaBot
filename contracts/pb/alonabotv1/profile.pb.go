@@ -518,6 +518,136 @@ func (*ProfileSetOverridesResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_profile_proto_rawDescGZIP(), []int{10}
 }
 
+// ProfileReplaceFieldRequest 供插件在管理页请求期间清空或替换自身 profile 字段的匹配值。
+type ProfileReplaceFieldRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	OldValueJson  string                 `protobuf:"bytes,2,opt,name=old_value_json,json=oldValueJson,proto3" json:"old_value_json,omitempty"`
+	NewValueJson  string                 `protobuf:"bytes,3,opt,name=new_value_json,json=newValueJson,proto3" json:"new_value_json,omitempty"`
+	AdminGrant    string                 `protobuf:"bytes,4,opt,name=admin_grant,json=adminGrant,proto3" json:"admin_grant,omitempty"` // 经 Core 管理认证的私有 HTTP 请求凭证，请求结束即失效。
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProfileReplaceFieldRequest) Reset() {
+	*x = ProfileReplaceFieldRequest{}
+	mi := &file_alonabot_v1_profile_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProfileReplaceFieldRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProfileReplaceFieldRequest) ProtoMessage() {}
+
+func (x *ProfileReplaceFieldRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_profile_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProfileReplaceFieldRequest.ProtoReflect.Descriptor instead.
+func (*ProfileReplaceFieldRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_profile_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ProfileReplaceFieldRequest) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ProfileReplaceFieldRequest) GetOldValueJson() string {
+	if x != nil {
+		return x.OldValueJson
+	}
+	return ""
+}
+
+func (x *ProfileReplaceFieldRequest) GetNewValueJson() string {
+	if x != nil {
+		return x.NewValueJson
+	}
+	return ""
+}
+
+func (x *ProfileReplaceFieldRequest) GetAdminGrant() string {
+	if x != nil {
+		return x.AdminGrant
+	}
+	return ""
+}
+
+// ProfileReplaceFieldResponse 返回受影响的配置文件与基础/草稿配置更新标记。
+type ProfileReplaceFieldResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	UpdatedProfiles []*ProfileSummary      `protobuf:"bytes,1,rep,name=updated_profiles,json=updatedProfiles,proto3" json:"updated_profiles,omitempty"`
+	UpdatedBase     bool                   `protobuf:"varint,2,opt,name=updated_base,json=updatedBase,proto3" json:"updated_base,omitempty"`
+	UpdatedPending  bool                   `protobuf:"varint,3,opt,name=updated_pending,json=updatedPending,proto3" json:"updated_pending,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ProfileReplaceFieldResponse) Reset() {
+	*x = ProfileReplaceFieldResponse{}
+	mi := &file_alonabot_v1_profile_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProfileReplaceFieldResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProfileReplaceFieldResponse) ProtoMessage() {}
+
+func (x *ProfileReplaceFieldResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_profile_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProfileReplaceFieldResponse.ProtoReflect.Descriptor instead.
+func (*ProfileReplaceFieldResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_profile_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ProfileReplaceFieldResponse) GetUpdatedProfiles() []*ProfileSummary {
+	if x != nil {
+		return x.UpdatedProfiles
+	}
+	return nil
+}
+
+func (x *ProfileReplaceFieldResponse) GetUpdatedBase() bool {
+	if x != nil {
+		return x.UpdatedBase
+	}
+	return false
+}
+
+func (x *ProfileReplaceFieldResponse) GetUpdatedPending() bool {
+	if x != nil {
+		return x.UpdatedPending
+	}
+	return false
+}
+
 var File_alonabot_v1_profile_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_profile_proto_rawDesc = "" +
@@ -546,7 +676,17 @@ const file_alonabot_v1_profile_proto_rawDesc = "" +
 	"\treloading\x18\x02 \x01(\bR\treloading\"R\n" +
 	"\x1aProfileSetOverridesRequest\x124\n" +
 	"\x16profile_overrides_json\x18\x01 \x01(\tR\x14profileOverridesJson\"\x1d\n" +
-	"\x1bProfileSetOverridesResponseB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
+	"\x1bProfileSetOverridesResponse\"\x9d\x01\n" +
+	"\x1aProfileReplaceFieldRequest\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12$\n" +
+	"\x0eold_value_json\x18\x02 \x01(\tR\foldValueJson\x12$\n" +
+	"\x0enew_value_json\x18\x03 \x01(\tR\fnewValueJson\x12\x1f\n" +
+	"\vadmin_grant\x18\x04 \x01(\tR\n" +
+	"adminGrant\"\xb1\x01\n" +
+	"\x1bProfileReplaceFieldResponse\x12F\n" +
+	"\x10updated_profiles\x18\x01 \x03(\v2\x1b.alonabot.v1.ProfileSummaryR\x0fupdatedProfiles\x12!\n" +
+	"\fupdated_base\x18\x02 \x01(\bR\vupdatedBase\x12'\n" +
+	"\x0fupdated_pending\x18\x03 \x01(\bR\x0eupdatedPendingB6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
 	file_alonabot_v1_profile_proto_rawDescOnce sync.Once
@@ -560,7 +700,7 @@ func file_alonabot_v1_profile_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_profile_proto_rawDescData
 }
 
-var file_alonabot_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_alonabot_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_alonabot_v1_profile_proto_goTypes = []any{
 	(*ProfileSummary)(nil),              // 0: alonabot.v1.ProfileSummary
 	(*ProfileListRequest)(nil),          // 1: alonabot.v1.ProfileListRequest
@@ -573,16 +713,19 @@ var file_alonabot_v1_profile_proto_goTypes = []any{
 	(*ProfileSetResponse)(nil),          // 8: alonabot.v1.ProfileSetResponse
 	(*ProfileSetOverridesRequest)(nil),  // 9: alonabot.v1.ProfileSetOverridesRequest
 	(*ProfileSetOverridesResponse)(nil), // 10: alonabot.v1.ProfileSetOverridesResponse
+	(*ProfileReplaceFieldRequest)(nil),  // 11: alonabot.v1.ProfileReplaceFieldRequest
+	(*ProfileReplaceFieldResponse)(nil), // 12: alonabot.v1.ProfileReplaceFieldResponse
 }
 var file_alonabot_v1_profile_proto_depIdxs = []int32{
 	0, // 0: alonabot.v1.ProfileListResponse.profiles:type_name -> alonabot.v1.ProfileSummary
 	0, // 1: alonabot.v1.ProfileCurrentResponse.profile:type_name -> alonabot.v1.ProfileSummary
 	0, // 2: alonabot.v1.ProfileSetResponse.profile:type_name -> alonabot.v1.ProfileSummary
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	0, // 3: alonabot.v1.ProfileReplaceFieldResponse.updated_profiles:type_name -> alonabot.v1.ProfileSummary
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_profile_proto_init() }
@@ -596,7 +739,7 @@ func file_alonabot_v1_profile_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_profile_proto_rawDesc), len(file_alonabot_v1_profile_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
