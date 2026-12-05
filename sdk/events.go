@@ -115,10 +115,13 @@ func (b *EventBuilder) Continue() *EventBuilder {
 	return b
 }
 
+// collect 重建事件路由，汇总无效的构建链、权限、Rule 与过滤条件。
 func (r *eventRegistry) collect() {
 	r.events = nil
 	r.errs = nil
+
 	for _, b := range r.builders {
+		// 1. 确定路由 ID，检查构建链与按钮专用标识。
 		route := b.route
 		if route.RouteID == "" && !b.idSet {
 			route.RouteID = route.EventType.Name()
@@ -127,6 +130,8 @@ func (r *eventRegistry) collect() {
 			r.errs = append(r.errs, fmt.Errorf("event route %q has invalid Handle sequence", route.RouteID))
 			continue
 		}
+
+		// 2. 校验权限和匹配条件，再固定 Rule 顺序并登记。
 		if err := checkPermission(route.permission); err != nil {
 			r.errs = append(r.errs, fmt.Errorf("event route %q: %w", route.RouteID, err))
 			continue
@@ -244,15 +249,19 @@ var (
 func AdapterEvent[T any](name string, version uint32) event.Type {
 	return event.AdapterEvent[T](name, version)
 }
+
+// checkEventHandler 校验事件声明与 Handler 签名，区分普通调用和延续调用的 Context。
 func checkEventHandler(route eventRoute) error {
 	expectedContext := eventContextType
 	if route.continuation {
 		expectedContext = continuationContextType
 	}
+
 	event := route.EventType
 	if err := event.Check(); err != nil {
 		return fmt.Errorf("event route %q: %w", route.RouteID, err)
 	}
+
 	t := reflect.TypeOf(route.Handler)
 	expected := fmt.Sprintf("func(%s) error or func(%s, %s) error", expectedContext, expectedContext, event.PayloadType())
 	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == expectedContext && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.PayloadType())) {
@@ -260,7 +269,10 @@ func checkEventHandler(route eventRoute) error {
 	}
 	return fmt.Errorf("event route %q: expected %s; got %T", route.RouteID, expected, route.Handler)
 }
+
+// invokeEvent 按注册声明解码事件载荷，并调用对应的 Handler；不兼容的 Adapter 扩展载荷会跳过。
 func invokeEvent(c *invocation, route eventRoute) error {
+	// 1. 按所声明的类型准备载荷；仅接收 Context 的 Adapter Handler 可直接执行。
 	handler := reflect.ValueOf(route.Handler)
 	event := route.EventType
 	payload := c.Event().Payload
@@ -290,6 +302,8 @@ func invokeEvent(c *invocation, route eventRoute) error {
 			return errcode.Internal.New("event payload type mismatch")
 		}
 	}
+
+	// 2. 按钮走类型化入口；普通路由按登记的签名调用。
 	if route.decodeButton != nil {
 		button := payload.(*message.ButtonClickedPayload)
 		decoded, err := route.decodeButton(button.Value)
@@ -307,6 +321,7 @@ func invokeEvent(c *invocation, route eventRoute) error {
 	}
 	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView()), value}))
 }
+
 func eventResult(values []reflect.Value) error {
 	if values[0].IsNil() {
 		return nil

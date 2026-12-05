@@ -20,6 +20,7 @@ func (c *invocation) CallAction(to string, name string, version uint32, params a
 	return callAction(c.ctx, c.inbound, to, name, version, params, opts...)
 }
 
+// callAction 在就绪 Session 中执行平台动作；parent 非空时关联可信调用，结果可与安全错误一同返回。
 func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
 	// 1. 编码参数与目标，动作只接受既有的实例选择选项。
 	options := &registry.SendOptions{}
@@ -38,7 +39,7 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 	if err != nil {
 		return nil, err
 	}
-	payload, err := adapterPayload(request)
+	payload, err := registry.EncodeProtoPayload(request)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode ActionRequest: " + err.Error())
 	}

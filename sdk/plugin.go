@@ -146,6 +146,7 @@ func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
 }
 
+// on 开始登记事件路由，并记录所属子插件。
 func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder {
 	b := r.plugin.events.On(routeID, eventType)
 	b.route.subID = r.subID
@@ -252,6 +253,7 @@ func requireResources(component any) error {
 	return nil
 }
 
+// sharedScope 生成类型化登记器的作用域，沿用根插件的注册表并记录子插件归属。
 func (p *Plugin) sharedScope(subID string) registrationScope {
 	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
 		ServiceScope:  registry.ServiceScope[*ServiceContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},

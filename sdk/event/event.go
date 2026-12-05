@@ -60,6 +60,7 @@ func (e Type) Check() error {
 	if e.payload == nil {
 		return fmt.Errorf("zero EventType")
 	}
+
 	if e.adapter {
 		if !validate.IsAdapterEventType(e.name) || e.version == 0 || e.payload.Elem().Kind() != reflect.Struct {
 			return fmt.Errorf("invalid AdapterEvent %q: expected a valid name, nonzero version and struct payload", e.name)

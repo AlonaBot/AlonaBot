@@ -15,6 +15,7 @@ import (
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
+// TestPluginHarness 验证测试入口能观察命令、按钮、任务和消息能力的真实执行结果。
 func TestPluginHarness(t *testing.T) {
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)

@@ -27,9 +27,11 @@ const messageFilterSchema = `{
   }}
 }`
 
+// messageFilterPlugin 同时登记普通事件路由与带 Core 过滤、SDK Rule 的事件路由，以对照派发结果。
 func messageFilterPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(messageFilterSchema)})
+
 	p.Command("ping").Handle(func(c *sdk.CommandContext) error { return pipelineObserve("handler", "cmd.ping", c) })
 	p.On(eventapi.MessageCreated).ID("filtered").
 		Filter(eventapi.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).

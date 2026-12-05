@@ -74,6 +74,8 @@ func t11Process(mode string) error {
 	}
 	return sdk.Run(t11Plugin(mode))
 }
+
+// t11Plugin 构造工具调用测试节点，按模式公开不同访问策略的工具或登记驱动调用的事件和观察 Hook。
 func t11Plugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
@@ -83,6 +85,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	}})
 	id := os.Getenv(pipelineIDEnv)
 	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
+
 	if mode == "t11-provider" {
 		for _, entry := range []struct {
 			name      string
@@ -126,6 +129,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	}
 	return p
 }
+
 func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Reply, error) {
 	var out t11Reply
 	var err error

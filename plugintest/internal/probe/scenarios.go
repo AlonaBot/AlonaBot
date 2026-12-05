@@ -15,15 +15,18 @@ import (
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
-// TaskArgs 保存 Core 持久化并在触发时恢复的发送参数。
+// scheduleInterval 是静态任务的触发周期，也是动态提醒相对于创建时的延迟。
 const scheduleInterval = 24 * time.Hour
 
+// TaskArgs 保存 Core 持久化并在触发时恢复的发送参数。
 type TaskArgs struct {
 	Session string `json:"session"`
 	Text    string `json:"text"`
 }
 
+// registerScenarios 登记按钮、消息发送和任务场景，供测试通过真实 SDK 入口触发。
 func registerScenarios(p *sdk.Plugin) {
+	// 1. 登记按钮和生成按钮菜单的命令，分开观察普通点击和管理员点击。
 	first, second, admin := button.Define[string]("first"), button.Define[string]("second"), button.Define[string]("admin")
 	click := func(c *sdk.EventContext, value string) error {
 		return c.Reply(c.T("choice", "value", value, "user", c.User()))
@@ -39,11 +42,15 @@ func registerScenarios(p *sdk.Plugin) {
 	p.Command("adminmenu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{admin.Button(c.T("admin"), "admin")})}, nil
 	})
+
+	// 2. 登记条件回复和多媒体发送场景。
 	p.Command("rule").Rule(ruleapi.ToMe()).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("pong")) })
 	p.Command("album").Handle(func(c *sdk.CommandContext) error {
 		_, err := c.Send(message.Chain{message.ImageURL("https://example.com/one.png"), message.ImageURL("https://example.com/two.png")})
 		return err
 	})
+
+	// 3. 登记静态任务，以及可创建和查询的动态提醒。
 	p.Every("tick", scheduleInterval).Handle(func(c *sdk.TaskContext) error {
 		_, err := c.SendTo(message.SID("plugintest", "private:alice", ""), message.Text(c.T("tick")))
 		return err
@@ -84,12 +91,14 @@ func (b *Background) Ready(ctx context.Context) error {
 			return
 		case <-b.Send:
 		}
+
 		_, err := sendapi.Send(ctx, b.To, message.Text(i18napi.T(ctx, "background")))
 		select {
 		case b.Done <- err:
 		case <-ctx.Done():
 		}
 	}()
+
 	return nil
 }
 

@@ -275,12 +275,15 @@ func (b *commandBuilder) Continue() *commandBuilder {
 	return b
 }
 
+// collect 重建命令路由，汇总无效的注册，并按路由、命令组、根包 User 的顺序解析权限。
 func (r *CommandGroup) collect() {
 	r.commands = nil
 	r.errs = nil
 	r.seen = nil
 	r.routeIDs = nil
+
 	for _, b := range r.builders {
+		// 1. 确定路由 ID，拒绝无效的构建链。
 		c := b.command
 		if c.spec.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && !b.idSet {
 			c.routeID = defaultCommandRouteID(c.spec)
@@ -291,18 +294,22 @@ func (r *CommandGroup) collect() {
 			r.errs = append(r.errs, invalidCommand("route %q (path %q) has invalid path/route_id or Handle sequence", id, strings.Join(c.Path, " ")))
 			continue
 		}
+
+		// 2. 取最近的显式权限；未指定时读取根包的兼容默认值。
 		p := b.permission
 		for g := b.registry; p == nil && g != nil; g = g.parent {
 			p = g.permission
 		}
 		if p == nil {
-			p = &permissionapi.User
+			p = &User
 		}
 		if err := checkPermission(*p); err != nil {
 			r.errs = append(r.errs, invalidCommand("route %q: %v", id, err))
 			continue
 		}
 		c.permission = *p
+
+		// 3. 固定 Rule 顺序，再注册命令。
 		if err := checkRules(c.rules); err != nil {
 			r.errs = append(r.errs, invalidCommand("route %q: %v", id, err))
 			continue

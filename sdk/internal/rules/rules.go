@@ -14,6 +14,7 @@ func Any[R ~func(C) (bool, error), C any](rules ...R) R {
 	if Check(rules) != nil {
 		return nil
 	}
+
 	rules = slices.Clone(rules)
 	return func(c C) (bool, error) {
 		for _, rule := range rules {
@@ -26,13 +27,14 @@ func Any[R ~func(C) (bool, error), C any](rules ...R) R {
 	}
 }
 
-// ToMe 匹配标准 message.created 中指向本机器人的消息。
-func ToMe[C interface{ Event() *message.Event }]() func(C) (bool, error) {
+// ToMe 匹配指向本机器人的消息；每次匹配时读取入口所属包的事件声明。
+func ToMe[C interface{ Event() *message.Event }](messageCreated func() event.Type) func(C) (bool, error) {
 	return func(c C) (bool, error) {
 		incoming := c.Event()
-		if incoming == nil || incoming.Type != event.MessageCreated.Name() {
+		if incoming == nil || incoming.Type != messageCreated().Name() {
 			return false, nil
 		}
+
 		payload, ok := incoming.Payload.(*message.CreatedPayload)
 		return ok && payload != nil && payload.ToMe, nil
 	}

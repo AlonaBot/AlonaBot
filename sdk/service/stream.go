@@ -40,7 +40,9 @@ type streamReceiver struct {
 }
 
 var streamReceivers sync.Map // 以 Session 与随机流 ID 隔离不同组件的调用。
-func init()                  { registry.StreamReceiver = receiveStream }
+
+// init 将流式增量接收入口接入 SDK 内部登记表。
+func init() { registry.StreamReceiver = receiveStream }
 
 // Call 等待最终响应并同步确认每段增量；回调错误协作取消父调用。
 func (s StreamSpec[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(Delta) error) (Out, error) {

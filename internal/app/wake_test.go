@@ -279,6 +279,7 @@ func observe(kind string) error {
  closeErr := response.Body.Close()
  if err != nil { return err }; return closeErr
 }
+// New 构造唤醒探针，检查迁移状态并记录命令、服务与 HTTP 的触发。
 func New() *sdk.Plugin {
  p := sdk.NewPlugin()
  sqlitedb.Migrate(p,func(ctx context.Context,db *sql.DB) error {

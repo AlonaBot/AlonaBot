@@ -1700,11 +1700,13 @@ func objectI18n() map[string][]byte {
 	return map[string][]byte{"en-US.json": []byte(`{"messages":{"object.reply":"{prefix}|{name}|{count}|{tail}"}}`)}
 }
 
+// newObjectPlugin 让结构体命令同时读取插件与子插件配置，并用本地化文案返回绑定参数。
 func newObjectPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
 	sub := p.Sub("part").Permission(permissionapi.Anyone)
 	values := sub.Config()
+
 	sub.Command("object").Handle(func(c *sdk.CommandContext, args struct {
 		Name  string
 		Count int

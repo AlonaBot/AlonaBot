@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/rules"
 )
 
@@ -15,7 +16,9 @@ import (
 func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
 
 // ToMe 匹配标准消息中指向本机器人的消息。
-func ToMe() sdk.Rule { return rules.ToMe[*sdk.RuleContext]() }
+func ToMe() sdk.Rule {
+	return rules.ToMe[*sdk.RuleContext](func() event.Type { return event.MessageCreated })
+}
 
 // NotCommand 匹配尚未被 Core 命令层消费的消息。
 func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
@@ -28,6 +31,7 @@ func FromAdapters(constructors ...func() adapter.Adapter) sdk.Rule {
 		if constructor == nil {
 			return nil
 		}
+
 		instance := constructor()
 		if instance == nil {
 			return nil
@@ -39,12 +43,14 @@ func FromAdapters(constructors ...func() adapter.Adapter) sdk.Rule {
 				return nil
 			}
 		}
+
 		descriptor := instance.Descriptor()
 		if descriptor == nil {
 			return nil
 		}
 		ids = append(ids, descriptor.AdapterID)
 	}
+
 	return FromAdapterIDs(ids...)
 }
 
@@ -55,6 +61,7 @@ func FromAdapterIDs(ids ...string) sdk.Rule {
 			return nil
 		}
 	}
+
 	ids = slices.Clone(ids)
 	return func(c *sdk.RuleContext) (bool, error) {
 		event := c.Event()

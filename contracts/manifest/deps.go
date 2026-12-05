@@ -48,6 +48,7 @@ type Problem struct {
 	Reason     string
 }
 
+// validateDependencies 检查 Adapter 与插件依赖声明，返回首个格式错误或冲突。
 func (m *Manifest) validateDependencies() error {
 	// 1. 校验 Adapter ID、extension 与动作的名称和版本，并拒绝重复声明。
 	adapters := make(map[string]bool)

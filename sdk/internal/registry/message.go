@@ -47,11 +47,11 @@ func CallMessage(ctx context.Context, target string, request proto.Message, pare
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := proto.Marshal(request)
+	payload, err := EncodeProtoPayload(request)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode " + string(request.ProtoReflect().Descriptor().Name()) + ": " + err.Error())
 	}
-	call := wire.Request{Target: target, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: SchemaVersion, Bytes: encoded}}
+	call := wire.Request{Target: target, Payload: payload}
 	if parent != nil {
 		call.ParentCallID = parent.CallID
 		call.TraceID = parent.TraceID
@@ -108,11 +108,11 @@ func CallDelete(ctx context.Context, refs []string, parent *wire.Inbound) (*mess
 	if err != nil {
 		return nil, err
 	}
-	encoded, err := proto.Marshal(request)
+	payload, err := EncodeProtoPayload(request)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode DeleteRequest: " + err.Error())
 	}
-	call := wire.Request{Target: wire.ServiceDelete, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: SchemaVersion, Bytes: encoded}}
+	call := wire.Request{Target: wire.ServiceDelete, Payload: payload}
 	if parent != nil {
 		call.ParentCallID = parent.CallID
 		call.TraceID = parent.TraceID
@@ -144,8 +144,9 @@ func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, 
 	return CallReadNodes(ctx, target, target, segment, nil)
 }
 
-// CallReadNodes 沿指定父调用执行消息操作，保留有效结果与错误。
+// CallReadNodes 沿指定父调用展开平台转发节点，保留有效节点与同时返回的错误。
 func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.ForwardSegment, parent *wire.Inbound) ([]message.ForwardItem, error) {
+	// 1. 构造并校验待展开的转发片段。
 	if segment.PlatformForwardID != "" {
 		segment.Items = nil // 已展开结果再次查询时只提交平台资源标识。
 	}
@@ -157,11 +158,13 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 	if err := validate.ReadNodes(request.Segment); err != nil {
 		return nil, errcode.InvalidArgument.New(err.Error())
 	}
+
+	// 2. 通过就绪门禁后沿可信父调用发送请求。
 	session, err := Session(ctx)
 	if err != nil {
 		return nil, err
 	}
-	payload, err := messagePayload(request)
+	payload, err := EncodeProtoPayload(request)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +174,8 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 		call.TraceID = parent.TraceID
 	}
 	response, callError := session.Call(ctx, call)
+
+	// 3. 先保留有效节点，再返回同时出现的错误。
 	var nodes []message.ForwardItem
 	if response.Payload.SchemaID != "" {
 		decoded := &pb.ReadNodesResponse{}
@@ -206,12 +211,13 @@ func CheckMessage(ctx context.Context, to string, content message.Content, opts 
 	return CallCheckMessage(ctx, target, content, nil)
 }
 
-// MessageTarget 沿指定父调用执行消息操作，保留有效结果与错误。
+// MessageTarget 解析消息查询的会话目标，发送选项只接受 Via。
 func MessageTarget(to string, opts []SendOption) (*pb.Target, error) {
 	options := &SendOptions{}
 	for _, option := range opts {
 		option(options)
 	}
+
 	if options.RequireOriginalSegmentIndexes {
 		return nil, errcode.InvalidArgument.New("message queries only accept Via")
 	}
@@ -246,7 +252,7 @@ func CallMessageQuery(ctx context.Context, name string, request, result proto.Me
 	if err != nil {
 		return false, err
 	}
-	payload, err := messagePayload(request)
+	payload, err := EncodeProtoPayload(request)
 	if err != nil {
 		return false, err
 	}
@@ -273,9 +279,4 @@ func CallMessageQuery(ctx context.Context, name string, request, result proto.Me
 		return false, errcode.Internal.New("message query response is missing")
 	}
 	return present, publicError
-}
-
-func messagePayload(message proto.Message) (wire.Payload, error) {
-	encoded, err := proto.Marshal(message)
-	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: SchemaVersion, Bytes: encoded}, err
 }

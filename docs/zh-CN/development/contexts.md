@@ -91,7 +91,9 @@ p.On(event.MessageCreated).
 
 已依赖 Adapter 包时可写 `rule.FromAdapters(onebot11.New, telegram.New)`；签名为 `FromAdapters(...func() adapter.Adapter) sdk.Rule`。每个构造和 `Descriptor` 在创建 Rule 时各执行一次，事件处理只比对 Adapter ID。字符串形式 `FromAdapterIDs(...string)` 复制输入；两种形式均匹配任一列出的平台，空列表始终不匹配。需要混合时写 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`。构造返回的对象仅用于读取描述，无需启动账号实例。
 
-多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。平台不匹配会继续后继路由。Adapter Rule 与 `EventBuilder.Filter` 各自保留原有执行位置。
+多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。
+
+SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`EventBuilder.Filter` 仍由 Core 在调用事件路由前检查。
 
 `send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；二者共享 `send.Option`。部分成功仍同时返回有效结果与完整错误。平台动作继续使用 `sdk/action`，`action.Caller` 和 `AdapterClient` 接受同一选项类型。
 

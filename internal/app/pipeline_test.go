@@ -139,9 +139,11 @@ func pipelineObserve(stage, route string, c interface{ Event() *message.Event })
 	return pipelineAudit(record)
 }
 
+// pipelinePlugin 按模式构造流水线场景的测试插件，登记对应的路由和观察入口。
 func pipelinePlugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{})
+
 	switch mode {
 	case "after-send":
 		return afterSendPlugin()
@@ -797,6 +799,7 @@ type pipelineButtonValue struct {
 
 var pipelineAction = buttonapi.Define[pipelineButtonValue]("choose")
 
+// pipelineHookPlugin 为选定场景登记定时、按钮或 Hook 路由，以观察派发顺序和可信上下文。
 func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 	if mode == "scheduled" {
 		p.Every("pulse", time.Second).Handle(func(c *sdk.TaskContext) error {
@@ -805,6 +808,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 		p.On(eventapi.Scheduled).ID("scheduled").Handle(func(c *sdk.EventContext) error { return pipelineObserve("scheduled", "scheduled", c) })
 		return
 	}
+
 	if mode == "buttons" {
 		p.Command("keyboard").Handle(func(c *sdk.CommandContext) error {
 			c.StopPropagation()
@@ -820,6 +824,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 		p.Raw().Handle(func(c *sdk.CommandContext) error { return pipelineObserve("raw", "raw", c) })
 		return
 	}
+
 	p.PreEvent(eventapi.MessageCreated).ID("pre.message").Handle(func(c *sdk.PreEventContext, payload *message.CreatedPayload) (*message.CreatedPayload, error) {
 		if err := pipelineObserve("pre", "pre.message", c); err != nil {
 			return nil, err
@@ -840,6 +845,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 	if mode == "trusted" {
 		return
 	}
+
 	p.Command("echo").Args("value").Handle(func(c *sdk.CommandContext, value string) error {
 		c.StopPropagation()
 		if err := pipelineObserve("handler", "cmd.echo", c); err != nil {
@@ -863,6 +869,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 		_, err = c.Send(message.Text(value + "-again"))
 		return err
 	})
+
 	if mode == "hooks" {
 		p.Command("automatic").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 			c.StopPropagation()
@@ -1046,6 +1053,7 @@ func pipelineScheduledTest(t *testing.T) {
 
 const pipelineSlowDuration = 2 * time.Second
 
+// pipelineConcurrentPlugin 登记并发场景的探针，记录延续等待、控制帧或权限变更的结果。
 func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 	switch mode {
 	case "wait":
@@ -1057,10 +1065,12 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 					err  error
 				}
 				results := make(chan waited, 2)
+
 				// 两个同键请求中只有一个登记成功；ALREADY_EXISTS 的回执证明另一个已进入等待表。
 				for range 2 {
 					go func() { next, err := c.Wait(pipelineTimeout); results <- waited{next, err} }()
 				}
+
 				first := <-results
 				if errcode.Of(first.err) != errcode.AlreadyExists {
 					return fmt.Errorf("wait readiness: %v", first.err)
@@ -1068,6 +1078,7 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 				if err := pipelineObserve("ready", "cmd.wait", c); err != nil {
 					return err
 				}
+
 				result := <-results
 				if result.err != nil {
 					return pipelineAudit(pipelineRecord{Stage: "wait-error", User: c.Event().Actor.ExternalUserID, Code: errcode.Of(result.err).String()})

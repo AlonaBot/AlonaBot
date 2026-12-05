@@ -25,11 +25,13 @@ func (b *EventBuilder) Filter(filter event.MessageFilter) *EventBuilder {
 		b.filterAgain = true
 		return b
 	}
+
 	filter.ChatTypes = slices.Clone(filter.ChatTypes)
 	b.route.filter = &filter
 	return b
 }
 
+// checkMessageFilter 接受未声明的过滤条件，拒绝空声明和未知会话类型。
 func checkMessageFilter(f *event.MessageFilter) error {
 	if f == nil {
 		return nil
@@ -37,6 +39,7 @@ func checkMessageFilter(f *event.MessageFilter) error {
 	if !f.ToMe && len(f.ChatTypes) == 0 && f.WakeWordsConfig == "" && f.TriggersConfig == "" {
 		return errors.New("empty message filter")
 	}
+
 	for _, chatType := range f.ChatTypes {
 		switch chatType {
 		case message.ChatPrivate, message.ChatGroup, message.ChatChannel:
@@ -47,10 +50,12 @@ func checkMessageFilter(f *event.MessageFilter) error {
 	return nil
 }
 
+// messageFilterProto 转换供 Core 使用的过滤条件，未声明时保留 nil。
 func messageFilterProto(f *event.MessageFilter) *pb.MessageFilter {
 	if f == nil {
 		return nil
 	}
+
 	out := &pb.MessageFilter{ToMe: f.ToMe, WakeWordsConfig: f.WakeWordsConfig, TriggersConfig: f.TriggersConfig}
 	for _, chatType := range f.ChatTypes {
 		out.ChatTypes = append(out.ChatTypes, pb.ChatType(chatType))

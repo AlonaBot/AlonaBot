@@ -218,6 +218,7 @@ func (s *Builder[In, Out]) Handle(h func(*sdk.ServiceContext, In) (Out, error)) 
 	s.handler = h
 }
 
+// setAccess 写入服务访问级别和允许名单的副本，并标记 Handle 后的非法修改。
 func setAccess(b *registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission], a Access, allowlist []string) {
 	b.Scope.Check()
 	if b.Handles != 0 {

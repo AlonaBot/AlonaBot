@@ -71,10 +71,12 @@ type componentSession struct {
 
 var defaultSession atomic.Pointer[componentSession]
 
+// init 将进程内启动入口和分类包所需的组件运行态接入共享登记表。
 func init() {
 	inproc.Plugin = func(plugin any, l *inproc.Launch) error { return runInProcess(plugin.(*Plugin), l) }
 	inproc.Adapter = adapterRunner{}
 	dbhook.Logger = componentLogger
+
 	registry.Parent = func(ctx context.Context) (*wire.Inbound, bool) {
 		c, ok := ctx.Value(serviceContextKey{}).(*invocation)
 		if !ok {

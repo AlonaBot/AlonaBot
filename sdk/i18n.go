@@ -62,10 +62,12 @@ func (c *invocation) T(key string, args ...any) string {
 // Deprecated: 使用 i18n.T。
 func T(ctx context.Context, key string, args ...any) string { return i18napi.T(ctx, key, args...) }
 
+// translateDefault 按 Core 默认语言选择文案，供未指定 Actor 语言的入口调用。
 func translateDefault(ctx context.Context, key string, args ...any) string {
 	return translate(ctx, "", key, args)
 }
 
+// translate 用所属组件的翻译快照格式化文案；没有文案目录时回退到键名。
 func translate(ctx context.Context, actorLocale, key string, args []any) string {
 	// 1. 只读取所属组件的快照；缺失归属时保留键名并报告诊断。
 	session := &translationSession{}
@@ -75,5 +77,6 @@ func translate(ctx context.Context, actorLocale, key string, args []any) string 
 		}
 	}
 
+	// 2. 按 Actor 和 Core 默认语言的顺序查找文案，并由组件快照去重诊断。
 	return registry.FormatTranslation(ctx, session.messages, session.defaultLocale, &session.warned, actorLocale, key, args)
 }

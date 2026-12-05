@@ -55,6 +55,7 @@ func (c *invocation) Has(p permission.Permission) bool {
 	return false
 }
 
+// checkPermission 报告权限集合中首个格式无效的名称；空集合有效。
 func checkPermission(p permission.Permission) error {
 	for _, name := range p.Names() {
 		if !validate.IsPermissionName(name) {

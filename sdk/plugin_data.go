@@ -13,6 +13,7 @@ import (
 // Deprecated: 使用 component.DataDir。
 func PluginDataDir(ctx context.Context) string { return componentapi.DataDir(ctx) }
 
+// dataDir 从已就绪 Session 的 Bootstrap 读取持久数据目录；未就绪时 panic。
 func dataDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {
@@ -22,6 +23,7 @@ func dataDir(ctx context.Context) string {
 	if active == nil || !active.ready.Load() {
 		panic("plugin session is not ready")
 	}
+
 	return active.ack.GetBootstrap().GetPluginDataDir()
 }
 
@@ -32,6 +34,7 @@ func dataDir(ctx context.Context) string {
 // Deprecated: 使用 component.PackageDir。
 func PackageDir(ctx context.Context) string { return componentapi.PackageDir(ctx) }
 
+// packageDir 从已就绪 Session 的 Bootstrap 读取包目录；未就绪时 panic，库模式返回空串。
 func packageDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {
@@ -41,5 +44,6 @@ func packageDir(ctx context.Context) string {
 	if active == nil || !active.ready.Load() {
 		panic("plugin session is not ready")
 	}
+
 	return active.ack.GetBootstrap().GetPackageDir()
 }
