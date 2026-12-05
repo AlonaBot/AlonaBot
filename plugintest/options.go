@@ -3,6 +3,7 @@ package plugintest
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -25,7 +26,8 @@ type options struct {
 	platformAdmins []string
 	allowed        map[*sdk.Plugin][]string
 	capabilities   []string
-	descriptor     adapter.Descriptor
+	adapterID      string
+	platforms      map[string]*testPlatform
 	llmHandler     func(context.Context, llm.Request) (llm.Response, error)
 }
 
@@ -67,22 +69,43 @@ func Capabilities(names ...string) Option {
 	return func(o *options) { o.capabilities = names }
 }
 
-// Adapter 设置 Adapter ID 与平台声明；其他声明类型使测试失败。
-func Adapter(id string, declarations ...any) Option {
+type testPlatform struct {
+	descriptor adapter.Descriptor
+	actions    []adapter.ActionBinding[*testInstance]
+}
+
+// platform 取得或创建指定平台的测试声明，供选项构造阶段追加定义。
+func (o *options) platform(id string) *testPlatform {
+	p := o.platforms[id]
+	if p == nil {
+		p = new(testPlatform)
+		o.platforms[id] = p
+	}
+	return p
+}
+
+// Adapter 选择缺省平台并登记测试使用的平台定义或声明。
+func Adapter(id string, definitions ...any) Option {
 	return func(o *options) {
-		o.descriptor = adapter.Descriptor{AdapterID: id}
-		for _, declaration := range declarations {
-			switch d := declaration.(type) {
+		o.adapterID = id
+		p := o.platform(id)
+		p.descriptor = adapter.Descriptor{AdapterID: id}
+		for _, definition := range definitions {
+			switch d := definition.(type) {
+			case adapter.PermissionDefinition:
+				p.descriptor.Permissions = append(p.descriptor.Permissions, d.Declaration())
+			case adapter.EventDefinition:
+				p.descriptor.Events = append(p.descriptor.Events, d.Declaration())
 			case adapter.PermissionDeclaration:
-				o.descriptor.Permissions = append(o.descriptor.Permissions, d)
+				p.descriptor.Permissions = append(p.descriptor.Permissions, d)
 			case adapter.EventDeclaration:
-				o.descriptor.Events = append(o.descriptor.Events, d)
+				p.descriptor.Events = append(p.descriptor.Events, d)
 			case adapter.ExtensionDeclaration:
-				o.descriptor.Extensions = append(o.descriptor.Extensions, d)
+				p.descriptor.Extensions = append(p.descriptor.Extensions, d)
 			case adapter.ActionDeclaration:
-				o.descriptor.Actions = append(o.descriptor.Actions, d)
+				p.descriptor.Actions = append(p.descriptor.Actions, d)
 			default:
-				o.t.Fatalf("unsupported Adapter declaration %T", declaration)
+				o.t.Fatalf("unsupported Adapter definition %T", definition)
 			}
 		}
 	}
@@ -91,4 +114,17 @@ func Adapter(id string, declarations ...any) Option {
 // AdminOn 将用户登记为指定平台的 Core Admin。
 func AdminOn(adapterID, userID string) Option {
 	return func(o *options) { o.platformAdmins = append(o.platformAdmins, adapterID+":"+userID) }
+}
+
+// Action 绑定平台动作定义，响应由 Operations 的 Action 回调提供。
+func Action[P, R any](definition adapter.ActionDefinition[P, R]) Option {
+	return func(o *options) {
+		d := definition.Declaration()
+		platform, _, ok := strings.Cut(d.Name(), ".")
+		if !ok {
+			o.t.Fatalf("adapter action %q is missing its platform prefix", d.Name())
+		}
+		p := o.platform(platform)
+		p.actions = append(p.actions, bindFixtureAction(definition))
+	}
 }

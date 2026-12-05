@@ -7,9 +7,11 @@ import (
 	"reflect"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -55,11 +57,7 @@ type ActionDeclaration struct {
 }
 
 // PermissionDeclaration 保存平台权限及其隐含关系和文案键。
-type PermissionDeclaration struct {
-	Name     string
-	Implies  []string
-	LabelKey string
-}
+type PermissionDeclaration = permission.Declaration
 
 // Descriptor 保存 Adapter 的公共声明，供 adapter 包复用。
 type Descriptor struct {
@@ -111,6 +109,17 @@ func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDecl
 		description: format.Description, example: string(format.ExampleJSON),
 	}
 }
+
+// ResolveExtension 从将要注册的同一声明编译预检 Schema。
+func ResolveExtension(d ExtensionDeclaration) (*validate.ExtensionSchema, error) {
+	return validate.ResolveExtensionSchema(d.name, d.schema)
+}
+
+// Name 返回扩展完整名。
+func (d ExtensionDeclaration) Name() string { return d.name }
+
+// Version 返回扩展载荷版本。
+func (d ExtensionDeclaration) Version() uint32 { return d.version }
 
 // DeclareEvent 推导扩展事件载荷的 JSON Schema。
 func DeclareEvent[T any](name string, version uint32) EventDeclaration {
@@ -194,3 +203,9 @@ func ActionRequestToProto(to string, name string, version uint32, params any, vi
 	request.To, err = TargetToProto(to, via)
 	return request, err
 }
+
+// Name 返回动作完整名。
+func (d ActionDeclaration) Name() string { return d.params.name }
+
+// Version 返回动作版本。
+func (d ActionDeclaration) Version() uint32 { return d.params.version }

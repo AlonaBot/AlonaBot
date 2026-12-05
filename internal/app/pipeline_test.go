@@ -35,6 +35,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	buttonapi "github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -236,33 +237,30 @@ type pipelineLoop struct {
 	sequence int
 }
 
-// Descriptor 声明回环平台的权限与测试输入动作。
-func (*pipelineAdapter) Descriptor() *sdkadapter.Descriptor {
-	return &sdkadapter.Descriptor{AdapterID: "loop", Permissions: []sdkadapter.PermissionDeclaration{{Name: "loop.owner", Implies: []string{"chat_admin"}, LabelKey: "permissions.owner"}}, Actions: []sdkadapter.ActionDeclaration{sdkadapter.Action[pipelineInput, struct{}]("loop.inject", 1, sdkadapter.ActionScopeChat)}}
+var pipelineInject = action.Define[pipelineInput, struct{}]("loop.inject", 1, action.ScopeChat)
+
+// Registry 登记测试平台的权限与输入动作。
+func (*pipelineAdapter) Registry() *sdkadapter.Registry[*pipelineLoop] {
+	return sdkadapter.NewRegistry[*pipelineLoop]("loop").
+		Permissions(permissionapi.Define("loop.owner").Implies(permissionapi.ChatAdmin).LabelKey("permissions.owner")).
+		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
+		Actions(sdkadapter.HandleAction(pipelineInject, (*pipelineLoop).Inject))
 }
 
 // Start 将真实 Core 客户端绑定到回环账号实例。
-func (*pipelineAdapter) Start(_ context.Context, _ sdkadapter.StartRequest, core sdkadapter.Core) (sdkadapter.Instance, error) {
+func (*pipelineAdapter) Start(_ context.Context, _ sdkadapter.StartRequest, core sdkadapter.Core) (*pipelineLoop, error) {
 	return &pipelineLoop{core: core}, nil
 }
 
 // Account 返回该测试平台验证的固定账号。
 func (*pipelineLoop) Account() sdkadapter.Account { return sdkadapter.Account{ID: pipelineAccountID} }
 
-// Capabilities 声明文本、按钮与编辑支持。
-func (*pipelineLoop) Capabilities() []message.Capability {
-	return []message.Capability{{Name: "message.text", Version: 1, Supported: true}, {Name: "message.edit", Version: 1, Supported: true}, {Name: "message.buttons", Version: 1, Supported: true}}
-}
-
 // Stop 结束无后台接收任务的回环实例。
 func (*pipelineLoop) Stop(context.Context) error { return nil }
 
-// Action 只承担测试平台输入；事件仍经 Adapter 的真实 Deliver 进入 Core。
-func (i *pipelineLoop) Action(ctx context.Context, to string, name string, _ uint32, params json.RawMessage) (json.RawMessage, *errcode.Error) {
-	var input pipelineInput
-	if err := json.Unmarshal(params, &input); err != nil {
-		return nil, errcode.InvalidArgument.New(err.Error())
-	}
+// Inject 经真实 Session 交付测试事件。
+func (i *pipelineLoop) Inject(ctx context.Context, to string, input pipelineInput) (*sdkadapter.ActionResult[struct{}], *errcode.Error) {
 	ev := &message.Event{Type: "message.created", AdapterID: "loop", AdapterInstanceID: pipelineInstanceID, AccountID: pipelineAccountID, Session: to, ChatType: message.ChatGroup,
 		Actor: &message.Actor{ExternalUserID: input.User, AdapterInstanceID: pipelineInstanceID, Permissions: input.Permissions}, Payload: &message.CreatedPayload{Chain: message.Chain{message.Text(input.Text)}, PlatformMessageID: "source", ToMe: true}}
 	if input.Token != "" {
@@ -284,11 +282,11 @@ func (i *pipelineLoop) Action(ctx context.Context, to string, name string, _ uin
 	if !accepted {
 		return nil, errcode.ResourceExhausted.New("event was not accepted")
 	}
-	return json.RawMessage(`{}`), nil
+	return action.Value(struct{}{}), nil
 }
 
-// Send 记录平台实际收到的链并返回确认回执。
-func (i *pipelineLoop) Send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// SendChain 记录平台实际收到的链并返回确认回执。
+func (i *pipelineLoop) SendChain(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return i.receipt("send", to, "", chain)
 }
 
@@ -1322,4 +1320,9 @@ func pipelinePolicyTest(t *testing.T) {
 	if len(pipelineStages(h.snapshot(), "policy-start")) != 1 || len(pipelineStages(h.snapshot(), "policy-end")) != 1 || !reflect.DeepEqual(pipelineStages(h.snapshot(), "send"), []string{"send:policy-complete"}) {
 		t.Fatalf("runtime policy=%+v", h.snapshot())
 	}
+}
+
+// SendText 提供独立文本格式。
+func (i *pipelineLoop) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
 }

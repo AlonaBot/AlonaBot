@@ -50,10 +50,10 @@ type Behavior struct {
 	Menu   func(context.Context, Call) ([]adapter.CommandMenuEntry, *errcode.Error)
 }
 
-// InstanceConfig 声明一个测试账号；额外平台以 Descriptor 提供声明。
+// InstanceConfig 声明一个测试账号；同平台实例共用声明，分别选择启用的能力。
 type InstanceConfig struct {
 	AdapterID, InstanceID, AccountID string
-	Descriptor                       adapter.Descriptor // 平台声明全集；同平台实例共用。
+	Descriptor                       adapter.Descriptor // 同平台实例共用的静态声明。
 	Capabilities                     []string           // 实际启用的能力名称；nil 沿用 Harness 的 Capabilities 选项。
 	Behavior                         Behavior
 	MenuConfig                       adapter.CommandMenuConfig

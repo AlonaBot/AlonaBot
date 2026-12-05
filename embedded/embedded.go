@@ -26,7 +26,7 @@ func Plugin(root *sdk.Plugin) Option {
 }
 
 // Adapter 登记由生成资源确定身份的开发 Adapter。
-func Adapter(a adapter.Adapter) Option {
+func Adapter[I adapter.Instance](a adapter.Adapter[I]) Option {
 	return func(o *app.Options) { o.Components = append(o.Components, app.AdapterComponent(a)) }
 }
 

@@ -80,8 +80,13 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 	return toolResponse(&pb.ToolConfirmResponse{})
 }
 
+// ask 在可信父调用允许发送时预检确认消息，再登记等待者、签发并等待用户决定。
 func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (result *pb.ErrorInfo) {
 	// 1. 可信身份和目标来自父附件；能力检查在签发及发送之前完成。
+	if parent.SendForbidden {
+		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "confirmation is forbidden in outbound hooks").Err
+	}
+
 	actor, target := parent.Event.GetActor(), parent.DefaultTarget
 	if actor.GetExternalUserId() == "" || target.GetChatId() == "" || actor.GetAdapterInstanceId() != target.GetAdapterInstanceId() {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "confirmation requires a trusted actor and default target").Err
@@ -129,9 +134,26 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 
-	// 2. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
+	// 2. 先用未签发的确认链检查平台组合，再登记等待者与按钮。
+	chain := textChain(body)
+	allowButton := &pb.Button{ActionId: "allow", Label: allowLabel}
+	denyButton := &pb.Button{ActionId: "deny", Label: denyLabel}
+	chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{
+		Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{allowButton, denyButton}}},
+	}}})
 	ctx, cancel := context.WithTimeout(ctx, i.options.ConfirmTimeout)
 	defer cancel()
+	if checker, ok := instance.(adapter.MessageChecker); ok {
+		status, safe := checker.CheckMessage(ctx, target, chain)
+		if safe != nil {
+			return safe
+		}
+		if status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
+			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter rejected confirmation message").Err
+		}
+	}
+
+	// 3. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
 	id := rand.Text()
 	record := &confirmation{ctx: ctx, actor: actor, caller: caller, decision: make(chan bool, 1)}
 	i.mu.Lock()
@@ -153,17 +175,14 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if err != nil {
 		return failure(wire.CodeOf(err), err.Error()).Err
 	}
-	chain := textChain(body)
-	chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{
-		{ActionId: "allow", Label: allowLabel, CoreToken: proto.String(allow)},
-		{ActionId: "deny", Label: denyLabel, CoreToken: proto.String(deny)},
-	}}}}}})
+	allowButton.CoreToken = proto.String(allow)
+	denyButton.CoreToken = proto.String(deny)
 	sent, sendError := instance.Send(ctx, target, chain)
 	if sendError != nil {
 		return sendError
 	}
 
-	// 3. 取消与点击可能同时就绪，继续执行前仍以父调用的存活状态为准。
+	// 4. 取消与点击可能同时就绪，继续执行前仍以父调用的存活状态为准。
 	var allowed bool
 	select {
 	case allowed = <-record.decision:

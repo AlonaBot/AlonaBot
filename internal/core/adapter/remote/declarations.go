@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -30,12 +31,13 @@ type declaredAction struct {
 type declarations struct {
 	permissions map[string][]string // 每个已声明权限的传递闭包，含其自身
 	events      map[string]declaredEvent
-	extensions  map[extensionKey]*jsonschema.Resolved
+	extensions  map[extensionKey]*validate.ExtensionSchema
 	actions     map[actionKey]declaredAction
 }
 
+// compileDeclarations 从已通过注册边界的声明编译权限闭包和 Schema，返回当前 Session 的只读快照。
 func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error) {
-	result := declarations{permissions: make(map[string][]string), events: make(map[string]declaredEvent), extensions: make(map[extensionKey]*jsonschema.Resolved), actions: make(map[actionKey]declaredAction)}
+	result := declarations{permissions: make(map[string][]string), events: make(map[string]declaredEvent), extensions: make(map[extensionKey]*validate.ExtensionSchema), actions: make(map[actionKey]declaredAction)}
 	graph := make(map[string][]string)
 	for _, permission := range descriptor.GetPermissions() {
 		graph[permission.GetName()] = permission.GetImplies()
@@ -71,13 +73,9 @@ func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error)
 		result.events[event.GetName()] = declaredEvent{version: event.GetVersion(), schema: resolved}
 	}
 	for _, extension := range descriptor.GetExtensions() {
-		var schema jsonschema.Schema
-		if err := json.Unmarshal([]byte(extension.GetSchemaJson()), &schema); err != nil {
-			return declarations{}, fmt.Errorf("parse adapter extension %q schema: %w", extension.GetName(), err)
-		}
-		resolved, err := schema.Resolve(nil)
+		resolved, err := validate.ResolveExtensionSchema(extension.GetName(), extension.GetSchemaJson())
 		if err != nil {
-			return declarations{}, fmt.Errorf("resolve adapter extension %q schema: %w", extension.GetName(), err)
+			return declarations{}, err
 		}
 		result.extensions[extensionKey{extension.GetName(), extension.GetVersion()}] = resolved
 	}

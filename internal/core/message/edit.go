@@ -41,6 +41,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid EditRequest protobuf: "+err.Error())
 	}
+	clearMarkdownOrigins(request.Chain)
 
 	// 2. 显式目标先补齐实例与账号，再按与 Send 相同的规则检查许可。
 	if request.To != nil {
@@ -66,7 +67,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
 	}
-	if safe := s.checkEdit(request.Chain, target); safe != nil {
+	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
 		return editRejected(target, safe)
 	}
 
@@ -94,13 +95,21 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return editRejected(target, safe)
 	}
 	request.Chain = chain
-	if safe := s.checkEdit(request.Chain, target); safe != nil {
+	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
 		return editRejected(target, safe)
 	}
 
 	// 5. 改写后仍须符合编辑片段限制，拒绝时不签发按钮、不调用平台。
 	if s.hooks != nil {
-		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo { return s.checkEdit(chain, target) })
+		previousHook := proto.CloneOf(request.Chain)
+		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo {
+			restoreEquivalentMarkdownOrigins(previousHook, chain)
+			if safe := s.checkEdit(ctx, chain, target); safe != nil {
+				return safe
+			}
+			previousHook = proto.CloneOf(chain)
+			return nil
+		})
 		if safe != nil {
 			return editRejected(target, safe)
 		}
@@ -109,7 +118,19 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 6. 复用发送的签发入口，为本次编辑的按钮生成新 token。
+	// 6. 最后一次改写后核对实例格式及限额，再为本次编辑的按钮签发 token。
+	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
+		return editRejected(target, safe)
+	}
+	if describer, ok := instance.(adapter.MessageDescriber); ok {
+		description, safe := describer.DescribeMessage(ctx)
+		if safe != nil {
+			return editRejected(target, safe)
+		}
+		if safe := checkDeclaredFormats(description, request.Chain); safe != nil {
+			return editRejected(target, safe)
+		}
+	}
 	if s.issue != nil {
 		if err := s.issue(ctx, caller, target, request.Chain); err != nil {
 			return editRejected(target, rejectError(target, err).Err)
@@ -172,9 +193,14 @@ func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
 	}, safe)
 }
 
-func (s *Service) checkEdit(chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	if safe := s.normalizeMarkdown(chain, target); safe != nil {
+// checkEdit 将 chain 的 Markdown 片段替换为渲染文本，再检查编辑专属结构；其余字段保持原值。
+func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
+	rendered, safe := s.renderMarkdown(ctx, chain, target)
+	if safe != nil {
 		return safe
+	}
+	if rendered != chain {
+		chain.Segments = rendered.Segments
 	}
 	return checkEditChain(chain)
 }

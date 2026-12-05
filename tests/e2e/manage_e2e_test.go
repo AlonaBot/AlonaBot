@@ -1532,16 +1532,18 @@ import (
  example "github.com/AlonaBot/AlonaBot/examples/devbot/adapter"
 )
 type operation struct{Operation,Instance,Session,ID string;Chain message.Chain}
-type platform struct {adapter.Adapter; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
-type instance struct {adapter.Instance; platform *platform; id string}
-func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapter.Core)(adapter.Instance,error){
+type platform struct {adapter.Adapter[*example.Instance]; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
+type instance struct {*example.Instance; platform *platform; id string}
+func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapter.Core)(*instance,error){
  base,err:=p.Adapter.Start(ctx,req,core);if err!=nil{return nil,err}
  p.mu.Lock();p.cores[req.InstanceID]=core;p.mu.Unlock()
  slog.Info("fixture instance "+req.InstanceID+" started")
  return &instance{Instance:base,platform:p,id:req.InstanceID},nil
 }
-func(i *instance) Send(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
- result,err:=i.Instance.Send(ctx,to,chain)
+// SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
+func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
+ result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
+ if result!=nil{indexes:=make([]uint32,len(chain));for n:=range chain{indexes[n]=uint32(n)};for n:=range result.PartResults{result.PartResults[n].SegmentIndexes=indexes}}
  i.platform.mu.Lock();defer i.platform.mu.Unlock();i.platform.sent=append(i.platform.sent,chain.Text())
  for _,segment:=range chain{if buttons,ok:=segment.(message.ButtonsSegment);ok{for _,row:=range buttons.Rows{for _,button:=range row{i.platform.tokens=append(i.platform.tokens,button.CoreToken)}}}}
  if result!=nil{i.platform.records=append(i.platform.records,operation{"send",i.id,to,result.PrimaryPlatformMessageID,chain})}
@@ -1552,14 +1554,16 @@ func(i *instance) Edit(_ context.Context,to,id string,chain message.Chain)(*mess
  indexes:=make([]uint32,len(chain));for n:=range chain{indexes[n]=uint32(n)}
  return &message.SendResult{Status:message.SendAccepted,Session:to,AdapterInstanceID:i.id,PrimaryPlatformMessageID:id,PlatformMessageIDs:[]string{id},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:indexes,Status:message.PartAccepted,PlatformMessageIDs:[]string{id}}}},nil
 }
-func(i *instance) Capabilities()[]message.Capability{return append(i.Instance.Capabilities(),message.Capability{Name:"message.edit",Version:1,Supported:true},message.Capability{Name:"message.buttons",Version:1,Supported:true})}
+
 func(i *instance) Stop(ctx context.Context)error{
  i.platform.mu.Lock();delete(i.platform.cores,i.id);i.platform.mu.Unlock()
  slog.Info("fixture instance "+i.id+" stopped");return i.Instance.Stop(ctx)
 }
-func(p *platform) Descriptor()*adapter.Descriptor{
- d:=p.Adapter.Descriptor()
- d.HTTP=[]adapter.HTTPRoute{{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+func(p *platform) Registry()*adapter.Registry[*instance]{
+ return adapter.NewRegistry[*instance]("devloop").Support(message.StandardButtons.Key(),adapter.FormatPolicy{}).Support(message.StandardQuote.Key(),adapter.FormatPolicy{})
+}
+func(p *platform) HTTP()[]adapter.HTTPRoute{
+ return []adapter.HTTPRoute{{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
@@ -1573,7 +1577,6 @@ func(p *platform) Descriptor()*adapter.Descriptor{
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop","chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  })}}
- return d
 }
 func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}

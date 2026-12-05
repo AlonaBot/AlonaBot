@@ -262,6 +262,9 @@ message TextSegment {
   optional TextFormat format = 2;
   // 富文本实体。
   repeated TextEntity entities = 3;
+  // Core 渲染通用 Markdown 后保留的格式归属，供 Hook 往返及 Adapter 策略校验。
+  // 消息入口清除外部值；每次 Hook 后由 Core 从等值原文恢复，新增 Markdown 由 Core 重新渲染。
+  bool core_markdown = 4;
 }
 
 // EntityType 列出富文本实体的类型。

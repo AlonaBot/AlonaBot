@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
@@ -62,7 +63,8 @@ func replyRoot(inv *router.Invocation, target *pb.Target) *router.Invocation {
 	return root
 }
 
-// prepareReply 同步更新回复修饰和原片段映射；跳过回复处理时映射为 nil。
+// prepareReply 取得根调用的首条回复资格，返回修饰后的链及原片段映射；跳过回复处理时映射为 nil。
+// chain 须已渲染通用 Markdown；首条资格在 replyRoots 登记，超限时舍弃前缀与提及。
 func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, chain *pb.MessageChain) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
 	// 1. 只处理同目标消息根的回复。
 	root := replyRoot(inv, target)
@@ -128,14 +130,39 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 		}
 		modified := proto.CloneOf(chain)
 		modifiedSources := slices.Clone(sources)
-		if index := applyReplyPrefix(modified, decoration.prefix); index >= 0 {
+		index := applyReplyPrefix(modified, decoration.prefix)
+		if index >= 0 {
 			modifiedSources = modifiedSources.insert(index)
 		}
 		if decoration.mention != nil {
 			modifiedSources = modifiedSources.insert(0)
 			modified.Segments = append([]*pb.Segment{{Data: &pb.Segment_Mention{Mention: proto.CloneOf(decoration.mention)}}}, modified.Segments...)
 		}
-		if replyTooLong(instance, modified) {
+		tooLong := replyTooLong(instance, modified)
+		if !tooLong {
+			// 修饰先通过 Markdown 自身的策略，自动转发只计入实际保留的前缀。
+			var description *pb.MessageDescription
+			if describer, ok := instance.(adapter.MessageDescriber); ok {
+				var safe *pb.ErrorInfo
+				description, safe = describer.DescribeMessage(ctx)
+				if safe != nil {
+					return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: safe}
+				}
+			}
+			var markdownPolicy pb.MessageDescription
+			for _, format := range description.GetFormats() {
+				if format.Name == "markdown" {
+					markdownPolicy.Formats = append(markdownPolicy.Formats, format)
+				}
+			}
+			if safe := checkDeclaredFormats(&markdownPolicy, modified); safe != nil {
+				if safe.Code != pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
+					return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: safe}
+				}
+				tooLong = true
+			}
+		}
+		if tooLong {
 			decoration = replyDecoration{}
 		} else {
 			chain = modified
@@ -161,18 +188,21 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 	return chain, decoration, session, sources, nil
 }
 
-// applyReplyPrefix 返回新增片段的位置；只改已有文本或未加前缀时返回 -1。
+// applyReplyPrefix 在 chain 的首个文本添加 prefix 并平移实体，必要时插入独立文本片段。
+// chain 须已渲染通用 Markdown；返回新增片段的位置，只改已有文本或 prefix 为空时返回 -1。
 func applyReplyPrefix(chain *pb.MessageChain, prefix string) int {
 	if prefix == "" {
 		return -1
 	}
+
 	for i, segment := range chain.Segments {
-		if text := segment.GetText(); text != nil {
-			if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
-				// plain 片段由平台渲染器转义，避免前缀参与 Markdown 解析。
-				chain.Segments = slices.Insert(chain.Segments, i, &pb.Segment{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}})
-				return i
-			}
+		text := segment.GetText()
+		if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
+			// 平台原生 Markdown 的前缀独立发送。
+			chain.Segments = slices.Insert(chain.Segments, i, &pb.Segment{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}})
+			return i
+		}
+		if text != nil {
 			text.Text = prefix + text.Text
 			shiftEntities(text, uint32(utf16Units(prefix)))
 			return -1
@@ -219,6 +249,7 @@ func hasReference(chain *pb.MessageChain) bool {
 	return false
 }
 
+// replyTooLong 按实例 message.send 的既有计量单位核对文本和自动提及，通用 Markdown 留给专属策略。
 func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 	for _, capability := range instance.Capabilities() {
 		if capability.GetName() != "message.send" || !capability.GetSupported() || capability.GetTextLimit() == nil {
@@ -227,6 +258,9 @@ func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 		limit := capability.TextLimit
 		var length uint64
 		for _, segment := range chain.Segments {
+			if segment.GetMarkdown() != nil || segment.GetText().GetCoreMarkdown() {
+				continue // 通用 Markdown 的修饰和正文按其专属策略复检。
+			}
 			text := segment.GetText().GetText()
 			if mention := segment.GetMention(); mention != nil {
 				text = mention.GetDisplay()
@@ -257,7 +291,8 @@ func supportsReplyForward(instance adapter.Instance) bool {
 	return false
 }
 
-// rememberReply 在 Hook 和平台发送后只记录实际保留的修饰；部分成功仍可提供可编辑 ID。
+// rememberReply 按主平台 ID 的已接受片段保存实际保留的前缀和提及，供同 Session 后续编辑恢复。
+// 部分成功仍可提供可编辑 ID；result 和 chain 保持原值，持久化错误完整返回。
 func (s *Service) rememberReply(caller router.Caller, session *replySession, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, decoration replyDecoration) error {
 	if session == nil {
 		return nil
@@ -319,8 +354,8 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			leadingBytes, _ := replyMentionEnd(text, decoration.mention)
 			if confirmed[uint32(i)] && strings.HasPrefix(text.Text[leadingBytes:], prefix) {
 				decoration.prefix = prefix
+				break
 			}
-			break
 		}
 	}
 	if decoration.mention == nil && decoration.prefix == "" {

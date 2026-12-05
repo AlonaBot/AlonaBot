@@ -225,11 +225,11 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		if len(o.RuntimeAdapters) == 0 || entry.adapter == nil {
 			continue
 		}
-		object := reflect.ValueOf(entry.adapter)
+		object := reflect.ValueOf(entry.adapter.Owner())
 		if object.Kind() == reflect.Pointer && object.IsNil() {
 			continue
 		}
-		id := entry.adapter.Descriptor().AdapterID
+		id := entry.adapter.AdapterID()
 		group, exists := o.RuntimeAdapters[id]
 		if !exists {
 			continue
@@ -240,7 +240,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		if err != nil {
 			return fail(err)
 		}
-		genresources.Bind(entry.adapter, genresources.Resources{Manifest: raw, AdapterConfigSchema: []byte(emptyConfig)})
+		genresources.Bind(entry.adapter.Owner(), genresources.Resources{Manifest: raw, AdapterConfigSchema: []byte(emptyConfig)})
 	}
 	if err := validateComponents(components, installs); err != nil {
 		if len(o.RuntimeAdapters) != 0 {
@@ -1196,6 +1196,7 @@ func (c *Core) startManaged(ctx context.Context, id string) error {
 	return err
 }
 
+// stopManaged 停止指定组件并移除已回收的登记，启动前失败时保留原始原因。
 func (c *Core) stopManaged(id string, reason pb.StopReason) error {
 	// 休眠实例已从 components 移除，管理停用仍须撤销它保留的未来调度。
 	c.assembly.scheduler.Detach(id)
@@ -1204,6 +1205,15 @@ func (c *Core) stopManaged(id string, reason pb.StopReason) error {
 			continue
 		}
 		if err := c.stopComponent(running, time.Now(), host.NewStopTiming(c.values), reason); err != nil {
+			// 注册校验失败的同进程组件还没有 Session。goroutine 已回收时，
+			// 移除登记并返回根因，运行循环只观察实际启动的组件。
+			if running.process == nil && running.instance == nil {
+				select {
+				case <-running.finished:
+					c.components[i] = nil
+				default:
+				}
+			}
 			return err
 		}
 		c.components[i] = nil

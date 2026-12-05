@@ -11,7 +11,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
@@ -31,15 +30,15 @@ func runInProcess(root *Plugin, l *inproc.Launch) error {
 }
 
 // runAdapterInProcess 使用显式参数运行 Adapter，复用独立进程入口的握手、激活与停止流程。
-func runAdapterInProcess(a adapter.Adapter, l *inproc.Launch) error {
-	if err := requireResources(a); err != nil {
+func runAdapterInProcess(a adapterBinding, l *inproc.Launch) error {
+	if err := requireResources(a.Owner()); err != nil {
 		return err
 	}
 	launch, err := inProcessLaunch(l)
 	if err != nil {
 		return err
 	}
-	return runAdapter(a, launch)
+	return runAdapterSession(a, launch, l.AdapterFixture)
 }
 
 func inProcessLaunch(l *inproc.Launch) (launch, error) {
@@ -106,7 +105,7 @@ type adapterRunner struct{}
 
 // Run 将内部桥接调用交给同进程 Adapter 生命周期。
 func (adapterRunner) Run(a any, l *inproc.Launch) error {
-	return runAdapterInProcess(a.(adapter.Adapter), l)
+	return runAdapterInProcess(a.(adapterBinding), l)
 }
 
 func newComponentSession(inProcess bool) *componentSession {

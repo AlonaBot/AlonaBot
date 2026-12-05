@@ -89,7 +89,7 @@ p.On(event.MessageCreated).
     Handle(func(c *sdk.EventContext) error { return c.Reply("hello") })
 ```
 
-已依赖 Adapter 包时可写 `rule.FromAdapters(onebot11.New, telegram.New)`；签名为 `FromAdapters(...func() adapter.Adapter) sdk.Rule`。每个构造和 `Descriptor` 在创建 Rule 时各执行一次，事件处理只比对 Adapter ID。字符串形式 `FromAdapterIDs(...string)` 复制输入；两种形式均匹配任一列出的平台，空列表始终不匹配。需要混合时写 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`。构造返回的对象仅用于读取描述，无需启动账号实例。
+已依赖 Adapter 包时可写 `rule.FromAdapters(onebot11.New)`。签名为 `FromAdapters[I adapter.Instance](...func() adapter.Adapter[I]) sdk.Rule`；Go 从构造器返回类型推导 `I`，普通调用无需填写实例类型。每个构造和 `Registry()` 在创建 Rule 时各执行一次，只读取固定平台 ID，账号实例保持未启动。具有相同实例类型的多个构造器可同传；不同平台的实例类型通常不同，使用 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapters(telegram.New))` 组合。Go 函数类型按返回类型区分，异构构造器分组保持静态类型检查。字符串形式 `FromAdapterIDs(...string)` 复制输入，适合仅持有平台 ID 或空列表的调用。需要混合时写 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`。
 
 多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。
 

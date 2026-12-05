@@ -42,7 +42,7 @@ type Options struct {
 	Tags                      []string
 	Resources                 map[string][]byte // 可选的工程资源快照，键为相对路径；nil 时读取工程文件。
 	CGOEnabled                string            // 空值沿用 Go 环境；正式构建传 "0"，与编译视图一致。
-	RequireAdapterConstructor bool              // 正式工程要求 New 返回 adapter.Adapter；开发构建保留原入口约定。
+	RequireAdapterConstructor bool              // 正式工程要求 New 返回 adapter.Adapter[I] 实现；开发构建保留原入口约定。
 	Toolchain                 Toolchain         // 零值使用 PATH 中的 go 与当前进程环境。
 }
 

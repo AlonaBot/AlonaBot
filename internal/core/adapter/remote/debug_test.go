@@ -128,6 +128,21 @@ func TestDebugAdapter(t *testing.T) {
 	if _, err := client.Operations(ctx, "one", ""); err == nil {
 		t.Fatal("stopped instance returned a catalog")
 	}
+
+	// 能力随 Session 冻结；更换方法集时启动新的真实 Adapter Session。
+	process.Unbind()
+	if result := running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	spec.ExtraEnv[helperEnv] = "actions-media"
+	spec.NewCandidate = false
+	running, err = supervisor.Launch(ctx, store, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := process.Bind(ctx, running.Instance, caller); err != nil {
+		t.Fatal(err)
+	}
 	if err := process.StartInstance(ctx, "one", []byte(`{"account":"b","media":true}`)); err != nil {
 		t.Fatal(err)
 	}

@@ -145,6 +145,8 @@ func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.Messag
 	}
 	return out, nil
 }
+
+// segmentToProto 编码单个消息片段及私有往返状态，出站引用沿 enclosingTarget 补齐会话身份。
 func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool) (*pb.Segment, error) {
 	if err := messagecodec.Error(s); err != nil {
 		return nil, errcode.InvalidArgument.New("encode message: " + err.Error())
@@ -154,7 +156,7 @@ func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool
 	case message.MarkdownSegment:
 		out.Data = &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: v.Content}}
 	case message.TextSegment:
-		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format))}
+		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format)), CoreMarkdown: messagecodec.IsMarkdownOrigin(v.MarkdownOrigin)}
 		for _, e := range v.Entities {
 			text.Entities = append(text.Entities, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
 		}
@@ -324,6 +326,7 @@ func ChainFromProto(c *pb.MessageChain, enclosingTarget *pb.Target) message.Chai
 			out = append(out, message.Markdown(v.Markdown.GetContent()))
 		case *pb.Segment_Text:
 			text := message.TextSegment{Text: v.Text.Text, Format: message.TextFormat(v.Text.GetFormat())}
+			messagecodec.SetMarkdownOrigin(&text.MarkdownOrigin, v.Text.GetCoreMarkdown())
 			for _, e := range v.Text.Entities {
 				text.Entities = append(text.Entities, message.TextEntity{Type: message.EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
 			}

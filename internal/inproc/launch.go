@@ -11,6 +11,7 @@ type Launch struct {
 	Secret          []byte
 	Addr            string
 	BuildDigest     []byte
-	RuntimeLockPath string       // <data_dir>/plugins/<id>/runtime.lock 的绝对路径。
-	Log             slog.Handler // 已带组件来源属性、不过滤级别的日志目标。
+	RuntimeLockPath string          // <data_dir>/plugins/<id>/runtime.lock 的绝对路径。
+	AdapterFixture  *AdapterFixture // 仅由测试套件装配账号能力和声明。
+	Log             slog.Handler    // 已带组件来源属性、不过滤级别的日志目标。
 }

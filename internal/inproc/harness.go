@@ -33,6 +33,21 @@ type Dispatch struct {
 	Diagnostics               []Diagnostic
 }
 
+// AdapterCapability 保存套件一个账号的配置能力，不依赖协议类型。
+type AdapterCapability struct {
+	Name      string
+	Version   uint32
+	Supported bool
+	TextLimit uint64
+	TextUnit  int32
+}
+
+// AdapterFixture 保存测试 Adapter 的账号能力和静态格式、扩展声明。
+type AdapterFixture struct {
+	Capabilities map[string][]AdapterCapability
+	Declarations any // plugintest 的 adapter.Descriptor，由 SDK 冻结测试格式和扩展。
+}
+
 // Harness 连接同一数据目录的 Core 与测试套件；字段在组件启动前装配，运行期间只读。
 type Harness struct {
 	DebugURL, DebugHost, DebugToken string // Core 激活完成前发布实际管理监听地址和 Host。
@@ -40,9 +55,10 @@ type Harness struct {
 	Now                             func() time.Time
 	AfterFunc                       func(time.Duration, func()) Timer
 	NewTimer                        func(time.Duration) Timer
-	AllowedInstances                map[string][]string // 未列出的插件保持全部实例许可；空列表收紧为全部拒绝。
-	PackageDirs                     map[string]string   // 被测插件 ID → 工程目录，仅测试套件填充。
-	Dispatched                      func(Dispatch)      // 整条链及自动回复结束，或 Handler 进入等待后调用。
+	AdapterFixtures                 map[string]*AdapterFixture // 仅按同进程测试组件 ID 注入。
+	AllowedInstances                map[string][]string        // 未列出的插件保持全部实例许可；空列表收紧为全部拒绝。
+	PackageDirs                     map[string]string          // 被测插件 ID → 工程目录，仅测试套件填充。
+	Dispatched                      func(Dispatch)             // 整条链及自动回复结束，或 Handler 进入等待后调用。
 	Trigger                         func(ctx context.Context, pluginID, jobID string, completed func(Dispatch)) error
 	TriggerTask                     func(ctx context.Context, pluginID, taskName, key string, completed func(Dispatch)) error
 }
