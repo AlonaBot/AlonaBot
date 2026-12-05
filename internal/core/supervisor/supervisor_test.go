@@ -76,13 +76,13 @@ func rawPlugin(fault string) int {
 	case "hang":
 		time.Sleep(time.Hour)
 	case "badframe":
-		_ = conn.WriteFrame(&pb.Envelope{ProtocolMajor: 1, Kind: pb.FrameKind_FRAME_KIND_REQUEST})
+		_ = conn.WriteFrame(&pb.Envelope{ProtocolMajor: validate.ProtocolMajor, Kind: pb.FrameKind_FRAME_KIND_REQUEST})
 		time.Sleep(time.Hour)
 	}
 	id := os.Getenv(wire.EnvPluginID)
 	secret, _ := hex.DecodeString(os.Getenv(wire.EnvSecret))
 	digest, _ := hex.DecodeString(os.Getenv(wire.EnvBuildDigest))
-	helloMessage := &pb.Hello{PluginId: id, Secret: secret, SupportedMajor: 1, BuildDigest: digest}
+	helloMessage := &pb.Hello{PluginId: id, Secret: secret, SupportedMajor: validate.ProtocolMajor, BuildDigest: digest}
 	scheduleHTTP := strings.HasPrefix(fault, "schedule-http-")
 	if scheduleHTTP {
 		helloMessage.SupportedCapabilities = []*pb.ProtocolCapability{{Name: wire.CapabilityHTTPListener, Version: 1}}

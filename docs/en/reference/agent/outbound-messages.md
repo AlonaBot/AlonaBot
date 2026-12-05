@@ -59,6 +59,29 @@ Extensions expose name/version through `Key`, accept a typed example through `De
 
 Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` returns `Result.Value`, complete `Result.Raw` and a safe error together; decoding failures retain Raw. `CallRaw` returns the original result. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Adapter dispatch gives nonempty Raw priority.
 
+## Native extension resources
+
+Extension formats and Adapter events can directly contain `message.MediaSource`, `ReferenceSegment`, `ButtonsSegment`, and `Chain`. Schema inference annotates those nodes with `x-alonabot-resource`, such as `{"type":"media","version":1}`. Arrays, maps, and pointers keep their native shape; nullable resources retain `null`. Core and SDK share compilation, exact numeric validation, and resource location from that definition Schema.
+
+```go
+type MediaCard struct {
+    Title string              `json:"title"`
+    Image message.MediaSource `json:"image"`
+}
+var ImageCard = message.DefineExtension[MediaCard]("sample.image_card", 1)
+var MediaReceived = sdk.DefineAdapterEvent[MediaCard]("sample.media_received", 1)
+```
+
+Send typed content through `ImageCard.Segment(card)`. Given a `message.MessageFormat` from the instance's extension catalog, `message.FromFormat(format, rawJSON)` constructs the same segment. Use native JSON from `json.Marshal(card)`, retaining media field names such as `MediaRef`, `Incoming`, and `MIME`. Chain JSON is an array of segments with `type` and `value`, for example `[{"type":"text","value":{"Text":"hello","Format":0,"Entities":null}}]`. `message.StandardFormats()` continues to provide the existing Agent tool shapes and source options.
+
+Resource location follows only `properties`, `items`, `additionalProperties`, and local `$ref` until a resource node. That resource's model owns its contents. Registration rejects `oneOf`, `anyOf`, and `allOf` outside resources; the chain processor handles its segment union and nested extensions. Changes to a definition's shape require a new version.
+
+Send, Edit, and CheckMessage process resources against the target instance's frozen definitions. After each BeforeSend response and before final side effects, Core completes references, checks structure and format/source policies, authorizes every media source with trusted MIME, and runs read-only combination preflight when needed. Actual sends and edits then issue buttons and prepare media leases. Failure or cancellation releases acquired leases. The Adapter receives prepared sources and button tokens in the same native JSON. Public Sources describe caller-accessible sources; a `platform_file` resolved by Core for this operation retains its existing authorization.
+
+An edit body must contain exactly one text or declared extension segment, with optional existing buttons. Original message-ID, instance edit-capability, and reply-decoration conditions for text edits remain in effect. After validation and preparation, Core calls `Editor.Edit` once and preserves both the platform receipt and error.
+
+The protocol version is **2.0**. Build Core, plugins, Adapters, Agent, and WebUI from matching SDK sources when upgrading. An authenticated peer using an older major receives `FAILED_PRECONDITION: protocol major version mismatch`. The Protobuf package path `alonabot/v1` and existing payload `schemaVersion=1` stay unchanged.
+
 ## Register the Adapter implementation
 
 ```go

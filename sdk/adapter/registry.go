@@ -215,6 +215,7 @@ type boundAdapter[I Instance] struct {
 	actions           map[message.FormatKey]ActionBinding[I]
 	check             func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
 	chain             bool
+	definitions       *validate.Definitions
 	formats           *pb.MessageDescription
 }
 
@@ -283,6 +284,14 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 		b.descriptor = d
 		b.formats = &pb.MessageDescription{Formats: convert.MessageFormatsToProto(d.Formats)}
 		b.err = errors.Join(b.err, d.Validate())
+		if b.err == nil {
+			descriptor, err := convert.DescriptorToProto(&convert.Descriptor{AdapterID: d.AdapterID, Formats: d.Formats, Combinations: d.Combinations, Capabilities: d.Capabilities, Extensions: d.Extensions, Permissions: d.Permissions, Events: d.Events, Actions: d.Actions})
+			if err != nil {
+				b.err = err
+				return
+			}
+			b.definitions, b.err = validate.CompileDefinitions(descriptor)
+		}
 	})
 	if b.err != nil {
 		return nil, b.err

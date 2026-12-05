@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -34,10 +34,15 @@ func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb
 			if item.GetChain() == nil {
 				validation = fmt.Errorf("node response requires chain")
 			} else {
-				validation = validate.IncomingChain(item.GetChain())
-				if validation == nil {
-					validation = validate.IncomingSnapshots(item.GetChain(), target)
-				}
+				validation = i.definitions.ValidateIncoming(&pb.Event{EventType: "message.created", Target: target, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageCreated{MessageCreated: &pb.MessageCreatedPayload{Chain: item.Chain}}}})
+			}
+			if validation == nil {
+				validation = i.definitions.WalkChain(item.Chain, target, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
+					if incoming := source.GetIncomingRef(); incoming != nil {
+						incoming.Token = p.opt.RegisterIncoming(i.registered, incoming)
+					}
+					return nil
+				}})
 			}
 			if validation != nil {
 				detail := fmt.Sprintf("items[%d]: %s", index, validation)
@@ -47,8 +52,6 @@ func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb
 					response.Err = proto.CloneOf(response.Err)
 					response.Err.SafeMessage += "; " + detail
 				}
-			} else {
-				p.registerIncomingChains(i, item.GetChain())
 			}
 		}
 	}

@@ -117,31 +117,15 @@ func (s *Store) issueIncoming(object *incomingObject, c router.Caller, targets [
 
 // PrepareIncoming 克隆事件，为接收 Session 改写所有入站来源，并记录原事件关联。
 // Adapter 显式标记的 UNSUPPORTED 与每个来源的可选元数据保持原样。
-func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller) (prepared *pb.Event, err error) {
-	// 保存独立事件与原事件标识，失败时撤销本次未派发的令牌。
+func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller, definitions *adapter.Definitions) (prepared *pb.Event, err error) {
 	prepared = proto.CloneOf(ev)
-	payload := prepared.GetEventPayload()
-	chains := []*pb.MessageChain{prepared.GetMessage().GetChain(), payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()}
-	err = s.prepareIncomingChains(chains, c, ev.Target, &pb.Event{EventId: ev.GetEventId()})
-	return prepared, err
-}
-
-// PrepareIncomingChain 克隆查询结果并为接收 Session 签发目标受限令牌。
-func (s *Store) PrepareIncomingChain(chain *pb.MessageChain, c router.Caller, target *pb.Target) (*pb.MessageChain, error) {
-	prepared := proto.CloneOf(chain)
-	err := s.prepareIncomingChains([]*pb.MessageChain{prepared}, c, target, nil)
-	return prepared, err
-}
-
-func (s *Store) prepareIncomingChains(chains []*pb.MessageChain, c router.Caller, target *pb.Target, event *pb.Event) (err error) {
 	var targets []*pb.Target
-	if target != nil {
-		targets = []*pb.Target{target}
+	if ev.Target != nil {
+		targets = []*pb.Target{ev.Target}
 	}
 	var issued []string
 	defer func() {
 		if err != nil {
-			// 某个来源过期或 Session 被撤销时，本次未派发的令牌一并回收。
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			for _, id := range issued {
@@ -150,63 +134,77 @@ func (s *Store) prepareIncomingChains(chains []*pb.MessageChain, c router.Caller
 			s.sweepIncoming()
 		}
 	}()
-
-	// 递归改写消息链中的来源，保留可选元数据与来源的不可读限制。
 	seen := make(map[*pb.IncomingMedia]bool)
-	var rewrite func(*pb.MessageChain) error
-	rewrite = func(chain *pb.MessageChain) error {
-		for _, segment := range chain.GetSegments() {
-			var source *pb.MediaSource
-			switch value := segment.GetData().(type) {
-			case *pb.Segment_Image:
-				source = value.Image.GetSource()
-			case *pb.Segment_Video:
-				source = value.Video.GetSource()
-			case *pb.Segment_Voice:
-				source = value.Voice.GetSource()
-			case *pb.Segment_File:
-				source = value.File.GetSource()
-			}
-			if incoming := source.GetIncomingRef(); incoming != nil && !seen[incoming] {
-				seen[incoming] = true
-				access := s.IssueIncoming(incoming.Token, c, targets)
-				if access == nil {
-					return mediaCallError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "incoming media object not found")
-				}
-				issued = append(issued, access.Token)
-				s.mu.Lock()
-				bound, err := s.incomingAccess(access.Token, c.SessionKey)
-				if err == nil {
-					bound.event = event
-					bound.unsupported = bound.unsupported || incoming.Readability == pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
-				}
-				s.mu.Unlock()
-				if err != nil {
-					return err
-				}
-				incoming.Token = access.Token
-				incoming.ExpiresAtUnixMs = access.ExpiresAtUnixMs
-				if incoming.Readability != pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED {
-					incoming.Readability = access.Readability
-				}
-			}
-			for _, item := range segment.GetForward().GetItems() {
-				if err := rewrite(item.GetChain()); err != nil {
-					return err
-				}
-			}
-			if err := rewrite(segment.GetReference().GetSnapshot().GetChain()); err != nil {
-				return err
-			}
+	err = definitions.WalkEvent(prepared, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
+		incoming := source.GetIncomingRef()
+		if incoming == nil || seen[incoming] {
+			return nil
 		}
-		return nil
-	}
-	for _, chain := range chains {
-		if err := rewrite(chain); err != nil {
+		seen[incoming] = true
+		access := s.IssueIncoming(incoming.Token, c, targets)
+		if access == nil {
+			return mediaCallError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "incoming media object not found")
+		}
+		issued = append(issued, access.Token)
+		s.mu.Lock()
+		bound, err := s.incomingAccess(access.Token, c.SessionKey)
+		if err == nil {
+			if ev.EventId != "" {
+				bound.event = &pb.Event{EventId: ev.EventId}
+			}
+			bound.unsupported = bound.unsupported || incoming.Readability == pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
+		}
+		s.mu.Unlock()
+		if err != nil {
 			return err
 		}
+		incoming.Token = access.Token
+		incoming.ExpiresAtUnixMs = access.ExpiresAtUnixMs
+		if incoming.Readability != pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED {
+			incoming.Readability = access.Readability
+		}
+		return nil
+	}})
+	return prepared, err
+}
+
+// PrepareIncomingChain 为查询结果签发接收 Session 的目标受限令牌，定义与响应 Session 配对。
+func (s *Store) PrepareIncomingChain(chain *pb.MessageChain, c router.Caller, target *pb.Target, definitions *adapter.Definitions) (*pb.MessageChain, error) {
+	ev := &pb.Event{EventType: "message.created", Target: target, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageCreated{MessageCreated: &pb.MessageCreatedPayload{Chain: chain}}}}
+	prepared, err := s.PrepareIncoming(ev, c, definitions)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return prepared.GetEventPayload().GetMessageCreated().GetChain(), nil
+}
+
+// RestoreIncoming 按读取令牌的对象身份恢复本事件来源，数组重排和增删不影响授权对应关系。
+func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adapter.Definitions) error {
+	seen := make(map[*pb.IncomingMedia]bool)
+	return definitions.WalkEvent(ev, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
+		incoming := source.GetIncomingRef()
+		if incoming == nil || seen[incoming] {
+			return nil
+		}
+		seen[incoming] = true
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		access, err := s.incomingAccess(incoming.Token, c.SessionKey)
+		if err != nil {
+			return err
+		}
+		if access.event.GetEventId() != ev.GetEventId() {
+			return mediaCallError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "incoming token belongs to another event")
+		}
+		object := access.object
+		original := &pb.IncomingMedia{Token: s.bySource[object.source], Size: object.size, Mime: object.mime, Readability: pb.MediaReadability_MEDIA_READABILITY_READABLE}
+		if access.unsupported {
+			original.Readability = pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
+		}
+		proto.Reset(incoming)
+		proto.Merge(incoming, original)
+		return nil
+	}})
 }
 
 func mediaCallError(code pb.ErrorCode, message string) error {

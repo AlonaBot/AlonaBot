@@ -20,6 +20,9 @@ type ExtensionSchema struct {
 
 // ResolveExtensionSchema 在注册时解析并校验扩展 Schema。
 func ResolveExtensionSchema(name, raw string) (*ExtensionSchema, error) {
+	if err := DefinitionSchema(raw); err != nil {
+		return nil, fmt.Errorf("definition %q: %w", name, err)
+	}
 	source, err := extensionObject(raw, "schema_json")
 	if err != nil {
 		return nil, fmt.Errorf("parse adapter extension %q schema: %w", name, err)

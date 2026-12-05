@@ -25,6 +25,6 @@ This table is the single source for project domain terms: code names, comments a
 | Format Policy | Source and limit facts that determine format support. |
 | Independent segment / attached segment | A segment that can be sent on its own / a quote or buttons that need content in the same chain. |
 | Metadata | Display descriptions and examples. |
-| Resource | A media, reference, button or message-chain node that Core processes within a payload. |
+| Resource | A media, reference, button or message-chain node located by `x-alonabot-resource` in the definition Schema and processed by Core. |
 | Projection | A declaration, Schema, codec or query result derived from a definition. |
 | Receipt | Complete physical-operation results and input segment indexes, aggregated into one logical send status. |

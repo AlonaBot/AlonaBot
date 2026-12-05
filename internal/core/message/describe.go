@@ -96,35 +96,13 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
-	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
+	authorized, _, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
+	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
-	if describer, ok := instance.(adapter.MessageDescriber); ok {
-		description, safe := describer.DescribeMessage(ctx)
-		if safe != nil {
-			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
-		}
-		if safe := checkDeclaredFormats(description, request.Chain); safe != nil {
-			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
-		}
-	}
-	if safe := checkExtensions(instance, request.Chain); safe != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
-	}
+	request.Chain = authorized
 
-	// 2. 来源保留原 token 与类别，Store 只在授权成功后填可信 MIME。
-	for _, source := range allMediaSources(request.Chain) {
-		prepared, err := s.checkSource(ctx, caller, target, source)
-		if err != nil {
-			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
-		}
-		source.Mime = prepared.Mime
-	}
-	if err := ctx.Err(); err != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
-	}
-
-	// 3. 可选接口缺失保留 unknown；查询及 RPC 的真实错误原样返回。
+	// 2. 可选接口缺失保留 unknown；查询及 RPC 的真实错误原样返回。
 	if checker, ok := instance.(adapter.MessageChecker); ok {
 		status, safe := checker.CheckMessage(ctx, target, request.Chain)
 		return checkResponse(status, safe)

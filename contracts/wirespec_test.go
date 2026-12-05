@@ -623,7 +623,7 @@ func TestConversationFieldNumbers(t *testing.T) {
 func TestEnvelopeSchemaVersions(t *testing.T) {
 	for _, kind := range []pb.FrameKind{pb.FrameKind_FRAME_KIND_REQUEST, pb.FrameKind_FRAME_KIND_RESPONSE, pb.FrameKind_FRAME_KIND_HEARTBEAT} {
 		for _, version := range []uint32{0, 1, 2} {
-			env := &pb.Envelope{ProtocolMajor: 1, SessionId: make([]byte, 16), Kind: kind, PayloadEncoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaId: "test.service.v1", SchemaVersion: version}
+			env := &pb.Envelope{ProtocolMajor: validate.ProtocolMajor, SessionId: make([]byte, 16), Kind: kind, PayloadEncoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaId: "test.service.v1", SchemaVersion: version}
 			if kind == pb.FrameKind_FRAME_KIND_HEARTBEAT {
 				env.SchemaId = validate.SchemaID(&pb.Heartbeat{})
 			} else {
