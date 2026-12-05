@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"fmt"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -12,7 +13,7 @@ import (
 )
 
 // SetIncomingChain 绑定媒体 Store 的查询结果签发入口，复用入站链处理。
-func (s *Service) SetIncomingChain(prepare func(*pb.MessageChain, router.Caller, *pb.Target) (*pb.MessageChain, error)) {
+func (s *Service) SetIncomingChain(prepare func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)) {
 	s.prepareIncoming = prepare
 }
 
@@ -69,14 +70,24 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 		defer cancel()
 	}
 	items, safe := reader.ReadNodes(ctx, target, request.Segment)
-	chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: items}}}}}
-	// 管理调试返回已登记的对象 ID，后续独立请求按来源实例签发读取令牌。
-	if len(items) > 0 && caller.PluginID != router.DebugCallerID {
-		prepared, err := s.prepareIncoming(chain, caller, target)
-		if err != nil {
-			return rejectError(target, err)
+	// 管理调试返回对象 ID；插件逐节点签发，某个坏节点不妨碍其余部分结果授权。
+	if caller.PluginID != router.DebugCallerID {
+		for index, item := range items {
+			chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{item}}}}}}
+			prepared, err := s.prepareIncoming(chain, caller, target, adapter.InstanceDefinitions(instance))
+			if err != nil {
+				detail := fmt.Sprintf("items[%d]: %s", index, err)
+				if safe == nil {
+					safe = messageQueryError(err)
+					safe.SafeMessage = detail
+				} else {
+					safe = proto.CloneOf(safe)
+					safe.SafeMessage += "; " + detail
+				}
+				continue
+			}
+			items[index] = prepared.Segments[0].GetForward().Items[0]
 		}
-		items = prepared.Segments[0].GetForward().Items
 	}
 	result := &pb.ReadNodesResponse{Items: items}
 	encoded, err := proto.Marshal(result)

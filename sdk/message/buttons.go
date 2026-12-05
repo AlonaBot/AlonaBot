@@ -1,48 +1,23 @@
 package message
 
-import (
-	"encoding/json"
+import native "github.com/AlonaBot/AlonaBot/contracts/message"
 
-	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
-)
+// Button 保存动作或 URL、标签和回调值。
+type Button = native.Button
 
-type encodingFailure = messagecodec.Failure
+// ButtonsSegment 保存按钮行及构造时的编码错误。
+type ButtonsSegment = native.ButtonsSegment
 
-// Button 保存动作或 URL、展示标签、JSON 值与 Core 签发的回调令牌。
-type Button = messagecodec.Button
+// ExtensionSegment 保存原生 JSON 扩展片段。
+type ExtensionSegment = native.ExtensionSegment
 
-// ButtonsSegment 按行保存按钮及构造时的编码错误。
-type ButtonsSegment struct {
-	encodingFailure
-	Rows [][]Button
-}
+// Buttons 构造按钮键盘，保留原始编码错误。
+func Buttons(rows ...[]Button) Segment { return native.Buttons(rows...) }
 
-// Buttons 构造按钮键盘，编码失败随片段保留到发送入口。
-func Buttons(rows ...[]Button) Segment {
-	var err error
-	for _, row := range rows {
-		for _, button := range row {
-			if err == nil {
-				err = messagecodec.ButtonError(button)
-			}
-		}
-	}
-	return ButtonsSegment{encodingFailure: messagecodec.NewFailure(err), Rows: rows}
-}
-
-// ExtensionSegment 保存 Adapter 声明的版本化 JSON 片段及编码错误。
-type ExtensionSegment struct {
-	encodingFailure
-	AdapterID, Name string
-	Version         uint32
-	PayloadJSON     string
-}
-
-// Extension 按 Adapter 的声明编码 payload，保留原始编码错误。
+// Extension 编码原生扩展载荷并保留编码错误。
 func Extension(adapterID, name string, version uint32, payload any) Segment {
-	encoded, err := json.Marshal(payload)
-	return ExtensionSegment{encodingFailure: messagecodec.NewFailure(err), AdapterID: adapterID, Name: name, Version: version, PayloadJSON: string(encoded)}
+	return native.Extension(adapterID, name, version, payload)
 }
 
 // URLButton 构造无需回调令牌的链接按钮。
-func URLButton(label, url string) Button { return Button{Label: label, URL: url} }
+func URLButton(label, url string) Button { return native.URLButton(label, url) }

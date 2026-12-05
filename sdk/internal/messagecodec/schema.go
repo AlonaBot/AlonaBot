@@ -15,12 +15,22 @@ import (
 
 // Schema 推导与 Go JSON 编码一致的载荷形状。
 func Schema[T any]() (*jsonschema.Schema, error) {
-	schema, err := jsonschema.For[T](nil)
+	types, chain, err := resourceSchemas()
+	if err != nil {
+		return nil, err
+	}
+	schema, err := jsonschema.For[T](&jsonschema.ForOptions{TypeSchemas: types})
 	if err != nil {
 		return nil, err
 	}
 	if err := matchJSONEncoding(reflect.TypeFor[T](), schema); err != nil {
 		return nil, err
+	}
+	if referencesChain(schema) {
+		if schema.Defs == nil {
+			schema.Defs = make(map[string]*jsonschema.Schema)
+		}
+		schema.Defs[chainDefinition] = chain
 	}
 	return schema, nil
 }
@@ -29,6 +39,9 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
+	}
+	if resourceType(t) {
+		return nil
 	}
 	// 推导库已为这两个标准类型提供与其自定义编码一致的 Schema。
 	if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
@@ -88,4 +101,24 @@ func encodedStringSchema(schema *jsonschema.Schema, nullable bool) {
 		schema.Type = ""
 		schema.Types = []string{"null", "string"}
 	}
+}
+
+func referencesChain(schema *jsonschema.Schema) bool {
+	if schema == nil {
+		return false
+	}
+	if schema.Ref == "#/$defs/"+chainDefinition {
+		return true
+	}
+	for _, property := range schema.Properties {
+		if referencesChain(property) {
+			return true
+		}
+	}
+	for _, definition := range schema.Defs {
+		if referencesChain(definition) {
+			return true
+		}
+	}
+	return referencesChain(schema.Items) || referencesChain(schema.AdditionalProperties)
 }

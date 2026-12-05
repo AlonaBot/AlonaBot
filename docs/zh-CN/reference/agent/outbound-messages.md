@@ -59,6 +59,29 @@ result, err := SetMute.Call(c, to, MuteParams{}, sdk.Via(instance))
 
 动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 同时返回 `Result.Value`、完整 `Result.Raw` 与安全错误；解码失败仍保留 Raw。`CallRaw` 原样返回结果。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码；Adapter 分发以非空 Raw 为优先。
 
+## 原生扩展资源
+
+扩展格式与扩展事件可直接包含 `message.MediaSource`、`ReferenceSegment`、`ButtonsSegment` 和 `Chain`。Schema 推导在这些类型的节点写入 `x-alonabot-resource`，例如 `{"type":"media","version":1}`；数组、map 和指针保留原有形状，可空资源的 `null` 原样保留。Core 与 SDK 共用该定义 Schema 的编译、精确数值校验和资源定位。
+
+```go
+type MediaCard struct {
+    Title string              `json:"title"`
+    Image message.MediaSource `json:"image"`
+}
+var ImageCard = message.DefineExtension[MediaCard]("sample.image_card", 1)
+var MediaReceived = sdk.DefineAdapterEvent[MediaCard]("sample.media_received", 1)
+```
+
+插件通过 `ImageCard.Segment(card)` 发送；从实例扩展目录取得 `message.MessageFormat` 后，也可调用 `message.FromFormat(format, rawJSON)` 构造相同的片段。`rawJSON` 使用 `json.Marshal(card)` 得到的原生字段，媒体来源沿用 `MediaRef`、`Incoming`、`MIME` 等字段名。Chain 的 JSON 为带 `type` 和 `value` 的片段数组，例如 `[{"type":"text","value":{"Text":"hello","Format":0,"Entities":null}}]`。`message.StandardFormats()` 继续提供 Agent 工具使用的既有形状和来源选项。
+
+资源定位只沿 `properties`、`items`、`additionalProperties` 和本地 `$ref` 到资源节点，节点内部由对应资源模型处理。资源外的 `oneOf`、`anyOf`、`allOf` 在注册边界拒绝；chain 内的片段联合及嵌套扩展由链处理流程解释。定义形状变化须增加版本。
+
+Send、Edit 与 CheckMessage 都按目标实例的冻结定义处理资源。每次 BeforeSend 返回后及最终副作用前，Core 补齐引用、校验结构和格式/来源策略，授权全部媒体并提供可信 MIME，必要时执行只读组合预检。实际发送与编辑才签发按钮和准备媒体租约；失败或取消释放已取得租约。Adapter 收到同一原生 JSON 中的已准备来源和按钮 token。公开 Sources 描述调用者可用来源；Core 为本次操作解析出的 `platform_file` 保留其既有授权。
+
+编辑正文须恰为一条 text 或一条已声明 extension，可附既有 buttons；文本编辑的原消息 ID、实例编辑能力与回复修饰条件保持原样。Core 完成资源门禁和准备后调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
+
+协议版本为 **2.0**。升级时需配套构建 Core、插件、Adapter、Agent 和 WebUI；旧主版本在认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。
+
 ## 注册 Adapter 实现
 
 ```go

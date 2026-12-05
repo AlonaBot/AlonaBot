@@ -89,11 +89,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if !IsJSONObject([]byte(event.GetSchemaJson())) {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q schema_json is not a JSON object", name)
 		}
-		var schema jsonschema.Schema
-		if err := json.Unmarshal([]byte(event.GetSchemaJson()), &schema); err != nil {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse adapter event %q schema: %v", name, err)
-		}
-		if _, err := schema.Resolve(nil); err != nil {
+		if _, err := ResolveExtensionSchema(name, event.GetSchemaJson()); err != nil {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter event %q schema: %v", name, err)
 		}
 	}
@@ -113,6 +109,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q scope", key.name)
 		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
+			if err := DefinitionSchema(entry.raw); err != nil {
+				return err
+			}
 			var schema jsonschema.Schema
 			if !IsJSONObject([]byte(entry.raw)) {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter action %q %s schema is not a JSON object", key.name, entry.name)

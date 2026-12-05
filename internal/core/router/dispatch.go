@@ -39,7 +39,7 @@ type Options struct {
 	Global         *wire.Budget                                                                  // 排队事件占用的 Core 全局预算；nil 时不限额
 	Adapters       *adapter.Registry                                                             // 账号用户名查询
 	Send           ServiceFunc                                                                   // usage 与自动回复发送
-	Prepare        func(*pb.Event, Caller) (*pb.Event, error)                                    // 按接收 Session 准备媒体；nil 时原样派发
+	Prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)              // 按接收 Session 准备媒体；nil 时原样派发
 	Prefixes       func(ctx context.Context, target *pb.Target) ([]string, error)                // nil 时所有实例使用 ["/"]
 	Buttons        func(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error) // nil 时丢弃按钮点击
 	Intercept      func(ctx context.Context, ev *pb.Event) (handled bool)                        // 入队前在锁外消费 Core 事件；nil 时跳过
@@ -53,7 +53,7 @@ type Options struct {
 // Continuations 接入 Handler 结束通知、入站等待匹配及插件释放。
 type Continuations interface {
 	Finished(inv *Invocation, ok bool)
-	Match(ev *pb.Event) bool
+	Match(ev *pb.Event, definitions *adapter.Definitions) bool
 	Release(c Caller)
 }
 
@@ -132,6 +132,7 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 	}
 	r.observeMenuChatLocked(ev)
 	event := retainEvent(ev)
+	event.definitions = adapter.EventDefinitions(ctx)
 	event.recipient = recipient
 	if r.requestTimeout > 0 {
 		event.deadline = time.Now().Add(r.requestTimeout)

@@ -1,4 +1,4 @@
-// Package validate 提供协议 1.0 的纯函数校验。
+// Package validate 提供协议 2.0 的纯函数校验。
 //
 // 它检查 Envelope 结构、控制帧载荷、REGISTER 载荷、MessageChain 结构，以及握手时的版本与能力协商。
 //
@@ -18,7 +18,7 @@ import (
 
 // 本实现支持的传输协议版本。
 const (
-	ProtocolMajor uint32 = 1 // 传输协议主版本
+	ProtocolMajor uint32 = 2 // 传输协议主版本
 	ProtocolMinor uint32 = 0 // 本实现支持的最高次版本
 	// SchemaVersion 固定控制帧与 Core 固定载荷的首发版本。
 	SchemaVersion uint32 = 1
@@ -229,4 +229,19 @@ func DecodeControl(env *pb.Envelope) (proto.Message, error) {
 		return nil, errf(pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "cannot decode %s payload: %v", env.GetKind(), err)
 	}
 	return m, nil
+}
+
+// DecodeHello 仅解码握手首帧的结构，主版本由认证后的 Negotiate 判定。
+// 正常 Session 控制帧继续通过 DecodeControl 严格核对版本。
+func DecodeHello(env *pb.Envelope) (*pb.Hello, error) {
+	if env.GetKind() != pb.FrameKind_FRAME_KIND_HELLO {
+		return nil, errf(pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "first frame is not HELLO")
+	}
+	shape := proto.CloneOf(env)
+	shape.ProtocolMajor = ProtocolMajor
+	message, err := DecodeControl(shape)
+	if err != nil {
+		return nil, err
+	}
+	return message.(*pb.Hello), nil
 }

@@ -2,6 +2,8 @@
 
 The protocol is defined in [`contracts/proto/alonabot/v1`](../../../contracts/proto/alonabot/v1); Core and the SDK share the [`internal/wire`](../../../internal/wire) implementation.
 
+The current protocol is **2.0**. Build Core and all components with matching SDK sources. Authenticated peers with an older major receive `FAILED_PRECONDITION: protocol major version mismatch`.
+
 **Framing**: each frame is a 4-byte unsigned big-endian length followed by a Protobuf [`Envelope`](../../../contracts/proto/alonabot/v1/envelope.proto), with a 4 MiB limit on the Envelope payload, excluding the four-byte length prefix. The Envelope carries the frame kind, Session ID, call direction and call ID, deadline, trace ID, target, payload with its schema ID, and error information. A zero-length, oversized or undecodable frame fails the Session.
 
 **Handshake**: a component becomes available in a fixed order:

@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"google.golang.org/protobuf/proto"
 )
@@ -26,7 +27,7 @@ func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event,
 	}
 	if failure := r.commandPolicyFailure(profile.WithView(ctx), c, ev); failure != nil {
 		r.recordDiagnostic(state, *c, nil, debugapi.PhaseAdmission, failure)
-		r.commandInvoked(*c, ev, commandPolicyResult(failure.GetCode()), 0)
+		r.commandInvoked(*c, ev, commandPolicyResult(failure.GetCode()), 0, adapter.EventDefinitions(ctx))
 		return false
 	}
 	return true
@@ -41,7 +42,7 @@ func commandPolicyResult(code pb.ErrorCode) contractmessage.CommandResult {
 }
 
 // commandInvoked 只保留调用身份、结果及原 Target/Actor，沿有界事件队列交付。
-func (r *Router) commandInvoked(c candidate, original *pb.Event, result contractmessage.CommandResult, duration time.Duration) {
+func (r *Router) commandInvoked(c candidate, original *pb.Event, result contractmessage.CommandResult, duration time.Duration, definitions *adapter.Definitions) {
 	name := c.route.GetRouteId()
 	if c.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
 		names := c.names
@@ -62,7 +63,7 @@ func (r *Router) commandInvoked(c candidate, original *pb.Event, result contract
 		}}},
 	}
 	// Deliver 不等待空闲分发槽，事件订阅者可以继续调用插件而不占住原命令链。
-	if err := r.Deliver(r.ctx, ev); err != nil {
+	if err := r.Deliver(adapter.WithDefinitions(r.ctx, definitions), ev); err != nil {
 		slog.Warn(fmt.Sprintf("Failed to deliver the invocation event for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 	}
 }

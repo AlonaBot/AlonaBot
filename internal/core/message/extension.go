@@ -1,7 +1,10 @@
 package message
 
 import (
+	"errors"
+
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 )
 
@@ -33,6 +36,16 @@ func checkExtensions(instance adapter.Instance, chain *pb.MessageChain) *pb.Erro
 			}
 		}
 		if extension := segment.GetExtension(); extension != nil {
+			if definitions := adapter.InstanceDefinitions(instance); definitions != nil && extension.AdapterId == instance.AdapterID() {
+				if err := definitions.CheckExtension(extension.Name, extension.Version, extension.PayloadJson); err != nil {
+					var safe *validate.Error
+					if errors.As(err, &safe) {
+						return &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}
+					}
+					return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: err.Error()}
+				}
+				continue
+			}
 			checker, ok := instance.(adapter.ExtensionChecker)
 			if extension.GetAdapterId() != instance.AdapterID() || !ok {
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support the extension"}

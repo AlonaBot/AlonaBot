@@ -172,9 +172,9 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		_ = conn.Close()
 		return nil, fail(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, err)
 	}
-	msg, err := validate.DecodeControl(env)
-	hello, isHello := msg.(*pb.Hello)
-	if err != nil || !isHello {
+	hello, err := validate.DecodeHello(env)
+	var msg proto.Message
+	if err != nil {
 		_ = conn.Close()
 		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "first frame is not a valid HELLO")
 	}
@@ -193,10 +193,18 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 	// sendErr 认证之后的失败路径：限时尽力发出 SESSION_ERROR 后关闭连接。
 	sendErr := func(phase pb.SessionPhase, kind pb.FrameKind, code pb.ErrorCode, safe string) {
 		if e, err := wire.ControlEnvelope(sid, minor, "", pb.FrameKind_FRAME_KIND_SESSION_ERROR, &pb.SessionError{FailedPhase: phase, FailedKind: kind}); err == nil {
+			if phase == pb.SessionPhase_SESSION_PHASE_HANDSHAKE {
+				e.ProtocolMajor = env.GetProtocolMajor()
+			}
 			e.Error = &pb.ErrorInfo{Code: code, SafeMessage: safe}
 			_ = conn.WriteFrameTimeout(e, failNotifyTimeout) // 尽力通知；对端不读时不阻塞失败路径
 		}
 		_ = conn.Close()
+	}
+
+	if env.GetProtocolMajor() != hello.GetSupportedMajor() {
+		sendErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.FrameKind_FRAME_KIND_HELLO, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "protocol major version mismatch")
+		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "HELLO envelope and supported major disagree")
 	}
 
 	offer := exp.Offer
@@ -210,7 +218,11 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		Major: hello.GetSupportedMajor(), Minor: hello.GetSupportedMinor(),
 		Supported: hello.GetSupportedCapabilities(), Required: hello.GetRequiredCapabilities()})
 	if err != nil {
-		sendErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.FrameKind_FRAME_KIND_HELLO, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "incompatible protocol version or required capabilities")
+		safe := "incompatible protocol version or required capabilities"
+		if offer.Major != hello.GetSupportedMajor() {
+			safe = "protocol major version mismatch"
+		}
+		sendErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.FrameKind_FRAME_KIND_HELLO, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, safe)
 		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "%v", err)
 	}
 	minor = agree.Minor

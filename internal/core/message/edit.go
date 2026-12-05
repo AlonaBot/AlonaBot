@@ -66,9 +66,6 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
 	}
-	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
-		return editRejected(target, safe)
-	}
 
 	// 4. 校验实例身份绑定与显式声明的编辑能力。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
@@ -77,6 +74,9 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 	if target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
+	}
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
+		return editRejected(target, safe)
 	}
 	supported := false
 	for _, capability := range instance.Capabilities() {
@@ -89,18 +89,31 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if !supported || !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
 	}
-	chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
-	if safe != nil {
-		return editRejected(target, safe)
+	// 自动回复修饰只延续文本正文；扩展正文保持其定义原生载荷。
+	if editText(request.Chain) {
+		chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
+		if safe != nil {
+			return editRejected(target, safe)
+		}
+		request.Chain = chain
 	}
-	request.Chain = chain
-	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
 		return editRejected(target, safe)
 	}
 
 	// 5. 改写后仍须符合编辑片段限制，拒绝时不签发按钮、不调用平台。
+	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+		if safe := s.checkEdit(ctx, chain, instance); safe != nil {
+			return safe
+		}
+		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
+		if safe != nil {
+			return safe
+		}
+		return s.checkPreparation(ctx, instance, target, authorized, needed)
+	}
 	if s.hooks != nil {
-		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo { return s.checkEdit(ctx, chain, target) })
+		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, check)
 		if safe != nil {
 			return editRejected(target, safe)
 		}
@@ -109,11 +122,25 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 6. 复用发送的签发入口，为本次编辑的按钮生成新 token。
-	if s.issue != nil {
-		if err := s.issue(ctx, caller, target, request.Chain); err != nil {
-			return editRejected(target, rejectError(target, err).Err)
-		}
+	// 6. 最终正文完成全部只读门禁后，再签发按钮并取得媒体消费租约。
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
+		return editRejected(target, safe)
+	}
+	authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
+	if safe != nil {
+		return editRejected(target, safe)
+	}
+	if safe := s.checkPreparation(ctx, instance, target, authorized, needed); safe != nil {
+		return editRejected(target, safe)
+	}
+	request.Chain = authorized
+	if err := s.issueResources(ctx, caller, target, instance, request.Chain); err != nil {
+		return editRejected(target, rejectError(target, err).Err)
+	}
+	release, err := s.leaseResources(ctx, caller, target, instance, request.Chain)
+	defer release()
+	if err != nil {
+		return editRejected(target, rejectError(target, err).Err)
 	}
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
@@ -148,21 +175,30 @@ func checkEditChain(chain *pb.MessageChain) *pb.ErrorInfo {
 	if err := validate.Chain(chain); err != nil {
 		return invalid(err.Error())
 	}
-	texts := 0
+	bodies := 0
 	for _, segment := range chain.Segments {
 		switch segment.GetData().(type) {
-		case *pb.Segment_Text:
-			texts++
+		case *pb.Segment_Text, *pb.Segment_Extension:
+			bodies++
 		case *pb.Segment_Buttons:
 			// buttons 的数量和内容已由 validate.Chain 校验。
 		default:
-			return invalid("edit chain allows only text and buttons segments")
+			return invalid("edit chain allows one text or extension body and optional buttons")
 		}
 	}
-	if texts != 1 {
-		return invalid("edit chain requires exactly one text segment")
+	if bodies != 1 {
+		return invalid("edit chain requires exactly one text or extension body")
 	}
 	return nil
+}
+
+func editText(chain *pb.MessageChain) bool {
+	for _, segment := range chain.Segments {
+		if segment.GetText() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
@@ -172,8 +208,8 @@ func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
 	}, safe)
 }
 
-func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	rendered, safe := s.renderMarkdown(ctx, chain, target)
+func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) *pb.ErrorInfo {
+	rendered, safe := s.renderMarkdown(ctx, chain, instance)
 	if safe != nil {
 		return safe
 	}

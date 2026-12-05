@@ -10,7 +10,7 @@ import (
 
 const markdownCapability = "message.markdown"
 
-func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, target *pb.Target) (*pb.MessageChain, *pb.ErrorInfo) {
+func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
 	var generic, native bool
 	var scan func(*pb.MessageChain)
 	scan = func(c *pb.MessageChain) {
@@ -28,10 +28,6 @@ func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, ta
 	}
 	if native {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "generic Markdown and platform-native Markdown cannot be mixed"}
-	}
-	instance, ok := s.adapters.Get(target.GetAdapterInstanceId())
-	if !ok {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
 	supported := false
 	for _, capability := range instance.Capabilities() {

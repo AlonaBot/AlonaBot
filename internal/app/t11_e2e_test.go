@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"net"
 	"os"
 	"reflect"
@@ -750,7 +751,7 @@ func t11PermissionProcess() error {
 		}
 		return conn.WriteFrame(env)
 	}
-	if err := send(nil, pb.FrameKind_FRAME_KIND_HELLO, &pb.Hello{PluginId: id, Secret: secret, BuildDigest: digest, SupportedMajor: 1}); err != nil {
+	if err := send(nil, pb.FrameKind_FRAME_KIND_HELLO, &pb.Hello{PluginId: id, Secret: secret, BuildDigest: digest, SupportedMajor: validate.ProtocolMajor}); err != nil {
 		return err
 	}
 	env, err := conn.ReadFrame()
