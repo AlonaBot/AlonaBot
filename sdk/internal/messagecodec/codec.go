@@ -1,4 +1,4 @@
-// Package messagecodec 在 SDK 根包与消息构造包之间传递消息的私有编码状态。
+// Package messagecodec 共享消息的私有编码状态与载荷 Schema 推导。
 //
 // Button 保存按钮的 JSON 编码结果；Failure 保留编码错误；ReferenceOrigin 保留引用目标的省略信息。
 package messagecodec

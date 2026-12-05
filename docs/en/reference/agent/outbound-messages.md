@@ -48,3 +48,29 @@ With RequireOriginalSegmentIndexes enabled, Core tracks caller-input indexes for
 After each BeforeSend response, Core applies existing side-effect-free normalization and validation, then immediately compares the chain. Equal responses and sends without Hooks retain the original-index mapping. The first non-equal rewrite, including a caption-only change, returns FAILED_PRECONDITION with `rich receipt attribution unavailable after BeforeSend rewrite` and a REJECTED receipt, before button issuance, media leases or platform delivery. Later Hooks that would restore the content are not executed. Ordinary Send, SendTo, SendText and Stream retain their existing calling conditions and Hook rewriting behavior. Rich sends requiring attribution to original parts explicitly pass this option.
 
 Before reading a local file that needs user confirmation, call `tool.ConfirmRequired(ctx, operation, summary, effect)` with full paths and target. It runs the existing confirmation flow even under allow; deny takes precedence. A missing trusted interactive Actor fails. The existing 1024-byte summary limit applies and oversized summaries return an error. `tool.Confirm` continues to follow the existing operation policy.
+
+## Define platform features in a shared package
+
+Plugins and Adapters can import the same typed definitions, keeping names and versions in one place:
+
+```go
+var Face = message.DefineExtension[FacePayload]("sample.face", 1)
+var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
+var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
+var Mute = sdk.DefinePermission("sample.mute").Implies(sdk.ChatAdmin)
+
+// Plugin sends, subscriptions and calls reference the definitions.
+content := Face.Segment(FacePayload{ID: 1})
+subscription := Poke.Subscription()
+result, err := SetMute.Call(c, to, MuteParams{}, sdk.Via(instance))
+```
+
+Extensions expose name/version through `Key`, accept a typed example through `Describe`, return payload Schema and metadata through `Descriptor`, and check segment identity before `Decode`. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Declaration`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
+
+Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` returns `Result.Value`, complete `Result.Raw` and a safe error together; decoding failures retain Raw. `CallRaw` returns the original result. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Adapter dispatch gives nonempty Raw priority.
+
+The current runtime still uses `Descriptor` and existing instance interfaces. To upgrade shared definitions, populate descriptor fields with event/action/permission `Declaration()` values and migrate plugin calls to the methods above. Extension registration still uses `adapter.Extension[T](name, version)` to build the existing declaration. `RunAdapter` calls `Descriptor.Validate()` before the handshake, collecting duplicate, ownership, Schema and example errors. `oneOf`, `anyOf` and `allOf` outside resource nodes are rejected.
+
+Adapters can construct standard events with `adapter.MessageCreated`, `MessageEdited`, `MessageDeleted`, `MemberJoined`, `MemberLeft`, `ReactionAdded` and `ButtonClicked`, passing a base event and typed payload. The base event supplies source, session and associated-message fields.
+
+Use `adapter.NewReceipt(to, instanceID)` for one logical send. After each physical operation, `Add(part)` assigns a consecutive PartIndex and retains SegmentIndexes, every platform ID, the unavailable-ID flag and the error. After the first failure, call `MarkNotAttempted(groups...)` with the remaining operations' segment-index groups. `Result(acceptedAt, capabilitiesUsed)` retains every physical receipt: all accepted yields accepted; some accepted yields partial; none accepted with an unknown yields unknown; otherwise rejected. The first accepted message ID is primary; the first operation error accompanies the result.

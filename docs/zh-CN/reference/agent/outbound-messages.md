@@ -48,3 +48,29 @@ Adapter 在 `Descriptor.Formats` 和 `Descriptor.Combinations` 声明当前规�
 Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验，再立即比较消息链。等值回传与无 Hook 路径保留原下标映射；首次非等值改链（包括仅改 caption）返回 FAILED_PRECONDITION：`rich receipt attribution unavailable after BeforeSend rewrite`，在按钮签发、媒体租约和平台投递前终止，并返回 REJECTED 回执。多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。普通 Send、SendTo、SendText 和 Stream 保持现有调用前提和 Hook 改链行为；需要原始 parts 回执的富消息发送须显式传入此选项。
 
 读取需要用户确认的本地文件前，调用 `tool.ConfirmRequired(ctx, operation, summary, effect)`，完整展示路径与目标。它在策略 allow 时仍运行现有确认流程，deny 优先拒绝；缺少可信交互 Actor 时失败。摘要沿用 1024 字节上限，超长摘要返回错误。`tool.Confirm` 保持按现有策略决定是否确认。
+
+## 在共享包定义平台功能
+
+插件与 Adapter 可共同引用同一份类型化定义，名称和版本集中维护：
+
+```go
+var Face = message.DefineExtension[FacePayload]("sample.face", 1)
+var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
+var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
+var Mute = sdk.DefinePermission("sample.mute").Implies(sdk.ChatAdmin)
+
+// 插件发送、订阅与调用均引用定义。
+content := Face.Segment(FacePayload{ID: 1})
+subscription := Poke.Subscription()
+result, err := SetMute.Call(c, to, MuteParams{}, sdk.Via(instance))
+```
+
+扩展通过 `Key` 返回名称与版本，通过 `Describe` 补充类型化示例，`Descriptor` 返回载荷 Schema 与元数据，`Decode` 核对片段身份后读取载荷。标准格式可通过 `message.StandardText.Key()` 等常量获取版本身份。事件定义通过 `Declaration` 注册、`New(base, payload)` 构造、`Decode` 按名称及版本解码。权限定义通过 `LabelKey` 设置文案键、`Declaration` 导出声明、`Permission` 和 `Names` 提供插件权限检查入口。
+
+动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 同时返回 `Result.Value`、完整 `Result.Raw` 与安全错误；解码失败仍保留 Raw。`CallRaw` 原样返回结果。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码；Adapter 分发以非空 Raw 为优先。
+
+当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件和动作的 `Declaration()`、权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展的注册仍通过 `adapter.Extension[T](name, version)` 生成现有声明。`RunAdapter` 在握手前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误；资源节点之外的 `oneOf`、`anyOf`、`allOf` 会被拒绝。
+
+Adapter 可用 `adapter.MessageCreated`、`MessageEdited`、`MessageDeleted`、`MemberJoined`、`MemberLeft`、`ReactionAdded`、`ButtonClicked` 从基础事件和标准载荷构造事件；基础事件提供来源、会话及关联消息等字段。
+
+一次逻辑发送使用 `adapter.NewReceipt(to, instanceID)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，保留 SegmentIndexes、全部平台 ID、ID 不可用标记与错误；首次失败后，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected；首个已接受消息 ID 为主 ID，首个操作错误与结果同时返回。

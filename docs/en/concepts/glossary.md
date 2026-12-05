@@ -18,3 +18,11 @@ This table is the single source for project domain terms: code names, comments a
 | Budget / Deadline | Admission byte budget / absolute cutoff |
 | Candidate | A generation not yet committed during a program update, explicit reload or configuration change that needs a restart: the copied managed database and the new Session started with it. It becomes Active when committed; a failure before commit discards it and resumes the old generation. See the [design guide](state-generations.md#state-generations-and-updates) |
 | Journal | The identity, phase and resource references Core stores in `state.sqlite` for one candidate operation; preparation, cleanup and crash recovery work from it. See [`internal/core/journal`](../../../internal/core/journal) |
+| Definition | Typed source of a platform feature: name, version and Go payload type; permission definitions are identified by name. |
+| Declaration | Projection of a definition in an Adapter registration descriptor. |
+| Implementation | An Adapter instance method handling a platform feature. |
+| Format Policy | Source and limit facts that determine format support. |
+| Metadata | Display descriptions and examples. |
+| Resource | A media, reference, button or message-chain node that Core processes within a payload. |
+| Projection | A declaration, Schema, codec or query result derived from a definition. |
+| Receipt | Complete physical-operation results and input segment indexes, aggregated into one logical send status. |
