@@ -2,6 +2,7 @@
 
 ### Added
 
+- Added Adapter `Receipt` aggregation of complete physical receipts, typed extension/event/action/permission definitions and standard event constructors; `Descriptor.Validate` collects declaration errors before the handshake. Upgrade shared definitions to `message.DefineExtension`, `sdk.DefineAdapterEvent`, `action.Define` and `sdk.DefinePermission` with direct extension registration through `adapter.ExtensionFrom` using the same definition. Existing registration entry points remain available. Action calls preserve original JSON, typed values and safe errors; the protocol version is unchanged. See [typed definitions](../../docs/en/reference/agent/outbound-messages.md#define-platform-features-in-a-shared-package).
 - SDK capabilities are organized into Rule, permission, event, independent messaging, translation, component-directory and Profile configuration packages, with compatible root aliases and wrappers. `rule.FromAdapters` and `rule.FromAdapterIDs` match any listed platform and compose with `rule.Any`; Handler methods and independent background calls retain their parent-call, cancellation and partial-success behavior.
 
 - Inbound references can carry original-message snapshots. SDK events and PreEvent retain content, source, and time; Core checks ownership and recursively authorizes media, while sends omit snapshots ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
@@ -14,6 +15,7 @@
 
 ### Fixed
 
+- Typed payload Schemas preserve explicitly named embedded objects and their JSON encoding. Descriptor validation reports combination and permission-reference failures independently of bad extension examples. Receipt aggregation deduplicates logical message IDs in first-occurrence order and snapshots input slices while retaining every physical operation.
 - Agent message events run before Raw handlers, preventing catch-all listeners from consuming mentions, private chats, or wake-word messages first. Path commands and all five text matchers retain precedence; an Agent stop skips later Raw handlers and message events ([#378](https://github.com/AlonaBot/AlonaBot/pull/378)).
 - Core validates ordinary inbound message chains before advancing the receive cursor and rechecks PreEvent rewrites, keeping malformed entity ranges out of plugins ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).
 - When a partial platform send and reply-decoration storage both fail, callers receive both error reasons and existing receipts, preserving the platform error code and trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355)).

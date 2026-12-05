@@ -2,6 +2,7 @@
 
 ### Added
 
+- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在握手前汇总声明错误。升级共享定义包可改用 `message.DefineExtension`、`sdk.DefineAdapterEvent`、`action.Define`、`sdk.DefinePermission`，扩展通过 `adapter.ExtensionFrom` 直接注册同一份共享定义，现有注册入口继续可用；动作调用保留 JSON 原文、类型化结果及安全错误，协议版本保持不变。用法见[类型化定义](../../docs/zh-CN/reference/agent/outbound-messages.md#在共享包定义平台功能)。
 - SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包，原顶层入口保留兼容别名和薄包装。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
 
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
@@ -14,6 +15,7 @@
 
 ### Fixed
 
+- 类型化载荷 Schema 保留具名嵌入的对象层次及实际 JSON 编码；声明校验独立汇总组合与权限引用错误，坏扩展示例只按定义校验。回执按首次出现顺序去重逻辑消息 ID，并在记录时复制输入切片，全部物理操作继续保留。
 - Agent 的消息事件在 Raw 处理器之前执行，避免任意消息监听提前消费提及、私聊或唤醒词消息；路径命令和全部五种文本匹配继续优先，Agent 返回停止传播后跳过后续 Raw 与消息事件 ([#378](https://github.com/AlonaBot/AlonaBot/pull/378))。
 - Core 在推进接收游标前校验普通入站消息链，并复检 PreEvent 返回的消息结构，防止畸形实体范围进入插件 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 平台发送部分失败且回复关联写入同时失败时，调用方收到两个错误原因和已有回执，保留原平台错误码与 trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。

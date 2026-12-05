@@ -2,15 +2,17 @@ package validate
 
 import (
 	"encoding/json"
+	"errors"
 
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
+// messageDeclarations 校验标准格式声明，再按全部扩展名称校验组合规则。
 func messageDeclarations(d *pb.AdapterDescriptor) error {
 	// 1. 校验标准格式的唯一性、支持状态、来源、限额及可选 Schema 和例子。
-	standard := map[string]bool{"text": true, "markdown": true, "image": true, "video": true, "voice": true, "file": true, "mention": true, "quote": true, "forward": true, "buttons": true}
+	standard := standardMessageFormats()
 	formats := make(map[string]bool)
 	for _, f := range d.GetMessageFormats() {
 		if !standard[f.GetName()] || f.GetVersion() != 1 {
@@ -55,29 +57,43 @@ func messageDeclarations(d *pb.AdapterDescriptor) error {
 		}
 	}
 
-	// 2. 扩展已由 AdapterRegister 校验，将其加入组合规则可引用的名称集合。
+	// 2. 标准格式通过后，独立检查组合规则的身份与引用。
+	return MessageCombinations(d)
+}
+
+// standardMessageFormats 返回协议允许的标准格式名称集合，供格式与组合校验共享。
+func standardMessageFormats() map[string]bool {
+	return map[string]bool{"text": true, "markdown": true, "image": true, "video": true, "voice": true, "file": true, "mention": true, "quote": true, "forward": true, "buttons": true}
+}
+
+// MessageCombinations 汇总组合的必填字段、重复、格式引用和示例错误；只读取扩展身份，不复验 Schema。
+func MessageCombinations(d *pb.AdapterDescriptor) error {
+	// 1. 以标准格式和全部已声明扩展名称建立引用集合。
+	standard := standardMessageFormats()
 	for _, extension := range d.Extensions {
 		standard[extension.Name] = true
 	}
 
-	// 3. 校验组合规则的唯一性、格式引用及可选 JSON 对象例子。
+	// 2. 独立检查每条规则，保留各名称引用与示例的失败原因。
+	var failures []error
 	combinations := make(map[string]bool)
 	for _, rule := range d.GetMessageCombinations() {
 		if rule.GetName() == "" || len(rule.GetFormats()) == 0 || rule.GetDescription() == "" {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination requires name, formats and description")
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination requires name, formats and description"))
 		}
 		if combinations[rule.Name] {
-			return errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate message combination %q", rule.Name)
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate message combination %q", rule.Name))
 		}
 		combinations[rule.Name] = true
+
 		for _, name := range rule.Formats {
 			if !standard[name] {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination %q references unknown format %q", rule.Name, name)
+				failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination %q references unknown format %q", rule.Name, name))
 			}
 		}
 		if rule.ExampleJson != "" && !IsJSONObject([]byte(rule.ExampleJson)) {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination %q example must be a JSON object", rule.Name)
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "message combination %q example must be a JSON object", rule.Name))
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
