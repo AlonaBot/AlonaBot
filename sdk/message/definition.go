@@ -1,7 +1,9 @@
 package message
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -52,8 +54,8 @@ func (f StandardFormat) Key() FormatKey {
 type ExtensionDefinition[T any] struct {
 	key         FormatKey
 	description string
-	example     T
-	hasExample  bool
+	example     json.RawMessage // Describe 编码的只读快照；nil 表示未提供或编码失败。
+	exampleErr  error           // 保留 Describe 时的原始编码错误。
 }
 
 // DefineExtension 定义带 Adapter ID 前缀的完整扩展名与版本；T 须为结构体。
@@ -64,16 +66,24 @@ func DefineExtension[T any](name string, version uint32) ExtensionDefinition[T] 
 // Key 返回格式的名称与版本。
 func (d ExtensionDefinition[T]) Key() FormatKey { return d.key }
 
-// Describe 返回补充用途说明和类型化示例的定义副本。
+// Describe 返回附带用途说明和示例 JSON 快照的定义副本；输入后续修改不影响快照。
+// 编码错误保留到 Descriptor 和注册转换时报告，再次 Describe 会替换快照及错误。
 func (d ExtensionDefinition[T]) Describe(description string, example T) ExtensionDefinition[T] {
-	d.description, d.example, d.hasExample = description, example, true
+	d.description = description
+	d.example, d.exampleErr = json.Marshal(example)
+	if d.exampleErr != nil {
+		d.exampleErr = fmt.Errorf("extension %q example: %w", d.key.Name, d.exampleErr)
+	}
 	return d
 }
 
-// Descriptor 推导扩展载荷 Schema 并编码展示示例；失败时保留已知身份、说明和原始错误。
-func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
-	// 1. 核对载荷类别并从同一类型生成 Schema。
-	format := MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description}
+// Descriptor 推导扩展载荷 Schema 并返回独立的示例字节；失败时保留已知身份、说明和原始错误。
+func (d ExtensionDefinition[T]) Descriptor() (format MessageFormat, err error) {
+	// 1. 复制元数据与示例快照，任何推导结果都保留 Describe 时的编码错误。
+	format = MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description, ExampleJSON: bytes.Clone(d.example)}
+	defer func() { err = errors.Join(err, d.exampleErr) }()
+
+	// 2. 核对载荷类别并从同一类型生成 Schema。
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		return format, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
 	}
@@ -87,14 +97,6 @@ func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
 		return format, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
 	}
 	format.SchemaJSON = raw
-
-	// 2. 仅在显式提供时编码示例。
-	if d.hasExample {
-		format.ExampleJSON, err = json.Marshal(d.example)
-		if err != nil {
-			return format, fmt.Errorf("extension %q example: %w", d.key.Name, err)
-		}
-	}
 	return format, nil
 }
 
