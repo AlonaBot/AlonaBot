@@ -70,8 +70,12 @@ const (
 
 // Component 保留开发组件的角色与装配资源，由对应的构造函数生成。
 type Component struct {
-	root            *sdk.Plugin
-	adapter         adapter.Adapter
+	root    *sdk.Plugin
+	adapter interface {
+		Owner() any
+		AdapterID() string
+	}
+	adapterSession  func() any
 	role            state.Role
 	manifest        *manifest.Manifest
 	resources       genresources.Resources
@@ -88,8 +92,12 @@ func PluginComponent(root *sdk.Plugin) Component {
 }
 
 // AdapterComponent 登记由生成资源确定身份的开发 Adapter。
-func AdapterComponent(a adapter.Adapter) Component {
-	return Component{adapter: a, role: state.RoleAdapter}
+func AdapterComponent[I adapter.Instance](a adapter.Adapter[I]) Component {
+	binding := adapter.Bind(a)
+	return Component{
+		adapter: binding, adapterSession: func() any { return binding.NewSession() },
+		role: state.RoleAdapter,
+	}
 }
 
 // ExecutableComponent 复制包 manifest，启动时按 manifest 确定开发组件的角色。
@@ -124,7 +132,7 @@ func validateComponents(components []Component, installs []state.Install) error 
 		} else {
 			var object any = entry.root
 			if entry.role == state.RoleAdapter {
-				object = entry.adapter
+				object = entry.adapter.Owner()
 			}
 			if object == nil || (reflect.ValueOf(object).Kind() == reflect.Pointer && reflect.ValueOf(object).IsNil()) {
 				return fmt.Errorf("component %T is nil", object)
@@ -505,20 +513,21 @@ func optionSchemas(resources genresources.Resources) (componentOptionSchemas, er
 
 // runningComponent 保存一次外部进程或同进程 Session，退出观察者结束后才由 Core 替换。
 type runningComponent struct {
-	activity  bool // installedSpec 显式绑定 Waker 的进程；原 Launch 调用保持原活动路径。
-	id        string
-	install   state.Install // 独立进程恢复时复用安装身份与已提交代次。
-	caller    router.Caller
-	instance  *host.Instance
-	process   *supervisor.Running // 仅独立进程设置。
-	remote    *remote.Process
-	listener  net.Listener
-	conn      *wire.Conn
-	finished  chan struct{} // SDK goroutine 返回后关闭，并发布 runErr。
-	runErr    error
-	schemas   componentOptionSchemas
-	attached  chan struct{} // 本 Session 的 Router/Scheduler 装配完成后关闭，发布 attachErr。
-	attachErr error
+	adapterFixture *inproc.AdapterFixture
+	activity       bool // installedSpec 显式绑定 Waker 的进程；原 Launch 调用保持原活动路径。
+	id             string
+	install        state.Install // 独立进程恢复时复用安装身份与已提交代次。
+	caller         router.Caller
+	instance       *host.Instance
+	process        *supervisor.Running // 仅独立进程设置。
+	remote         *remote.Process
+	listener       net.Listener
+	conn           *wire.Conn
+	finished       chan struct{} // SDK goroutine 返回后关闭，并发布 runErr。
+	runErr         error
+	schemas        componentOptionSchemas
+	attached       chan struct{} // 本 Session 的 Router/Scheduler 装配完成后关闭，发布 attachErr。
+	attachErr      error
 }
 
 func (r *runningComponent) exited() <-chan struct{} {
@@ -584,7 +593,7 @@ func (a *assembly) handler(r *runningComponent, install state.Install) wire.Hand
 	if install.Role != state.RoleAdapter {
 		return shared
 	}
-	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming,
+	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,
 		StartCommandSync: a.router.StartCommandSync, StopCommandSync: a.router.StopCommandSync})
 	// Adapter 私有服务按 Session 建独立 Mux，多个 Adapter 不会重复登记固定服务名。
 	local := router.NewMux()
@@ -806,12 +815,15 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		return err
 	}
 	running := &runningComponent{id: id, install: install, caller: router.NewCaller(id, generation), listener: listener, finished: make(chan struct{}), schemas: schemas}
+	if harness := inproc.HarnessFor(dir); harness != nil {
+		running.adapterFixture = harness.AdapterFixtures[id]
+	}
 	c.components = append(c.components, running)
-	l := &inproc.Launch{PluginID: id, Secret: make([]byte, launchRandomBytes), Addr: listener.Addr().String(), BuildDigest: digest, RuntimeLockPath: filepath.Join(pluginDir, wire.RuntimeLockFile), Log: c.output.Component(id, generation, componentLogAttrs(install)...)}
+	l := &inproc.Launch{PluginID: id, Secret: make([]byte, launchRandomBytes), Addr: listener.Addr().String(), BuildDigest: digest, RuntimeLockPath: filepath.Join(pluginDir, wire.RuntimeLockFile), AdapterFixture: running.adapterFixture, Log: c.output.Component(id, generation, componentLogAttrs(install)...)}
 	rand.Read(l.Secret)
 	go func() {
 		if entry.role == state.RoleAdapter {
-			running.runErr = inproc.Adapter.Run(entry.adapter, l)
+			running.runErr = inproc.Adapter.Run(entry.adapterSession(), l)
 		} else {
 			running.runErr = inproc.Plugin(entry.root, l)
 		}

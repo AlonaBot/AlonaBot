@@ -116,9 +116,9 @@ func resolveExecutablePath() string {
 func hasDevelopmentComponents(components []Component, runtimeAdapters map[string]settings.AdapterSettings) bool {
 	for _, entry := range components {
 		if entry.adapter != nil {
-			object := reflect.ValueOf(entry.adapter)
+			object := reflect.ValueOf(entry.adapter.Owner())
 			if !(object.Kind() == reflect.Pointer && object.IsNil()) {
-				if _, isRuntime := runtimeAdapters[entry.adapter.Descriptor().AdapterID]; isRuntime {
+				if _, isRuntime := runtimeAdapters[entry.adapter.AdapterID()]; isRuntime {
 					continue
 				}
 			}

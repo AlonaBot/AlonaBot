@@ -7,7 +7,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 )
 
 func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Response {
@@ -23,6 +22,7 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	}
 	instance := entry.instance
 	core := entry.core
+	capabilities := entry.capabilities
 	r.mu.Unlock()
 	response := &pb.AdapterOperationsResponse{}
 	for _, op := range adapterops.All() {
@@ -37,7 +37,7 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 		case wire.ServiceAdapterMediaRead:
 			_, supported = instance.(adapter.MediaSource)
 		case wire.ServiceAdapterCheckMessage:
-			_, supported = instance.(adapter.MessageChecker)
+			supported = true
 		case wire.ServiceAdapterReadNodes:
 			_, supported = instance.(adapter.NodesReader)
 		case wire.ServiceAdapterCommandsSync:
@@ -45,10 +45,14 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 		case wire.ServiceAdapterCommandMenu:
 			_, supported = instance.(adapter.CommandMenuController)
 		}
-		if op.Capability != "" {
+		required := op.Capability
+		if r.fixture != nil && op.RPC == wire.ServiceAdapterSend {
+			required = "message.send"
+		}
+		if required != "" {
 			declared := false
-			for _, c := range instance.Capabilities() {
-				if c.Name == op.Capability && c.Version == 1 && c.Supported {
+			for _, c := range capabilities {
+				if c.Name == required && c.Version == 1 && c.Supported {
 					declared = true
 				}
 			}
@@ -58,14 +62,7 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 			response.Operations = append(response.Operations, op.Declaration())
 		}
 	}
-	if _, ok := instance.(adapter.ActionExecutor); ok {
-		d := r.adapter.Descriptor()
-		descriptor, err := convert.DescriptorToProto(&convert.Descriptor{AdapterID: d.AdapterID, Actions: d.Actions})
-		if err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
-		}
-		response.Operations = append(response.Operations, descriptor.Actions...)
-	}
+	response.Operations = append(response.Operations, r.protocolDescriptor.Actions...)
 	r.mu.Lock()
 	current := r.instances[request.InstanceId]
 	available := current == entry && !entry.busy && entry.core == core && !entry.core.stopped.Load()

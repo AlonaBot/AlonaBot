@@ -8,13 +8,23 @@ import (
 )
 
 type platform struct{}
+type instance struct{ account adapter.Account }
 
-func New() adapter.Adapter { return &platform{} }
+// New 创建平台 Adapter。
+func New() adapter.Adapter[*instance] { return &platform{} }
 
-func (*platform) Descriptor() *adapter.Descriptor {
-	return &adapter.Descriptor{AdapterID: {{printf "%q" .AdapterID}}}
+// Registry 登记平台格式和定义。
+func (*platform) Registry() *adapter.Registry[*instance] {
+	return adapter.NewRegistry[*instance]({{printf "%q" .AdapterID}})
 }
 
-func (*platform) Start(context.Context, adapter.StartRequest, adapter.Core) (adapter.Instance, error) {
+// Start 报告尚未实现账号启动。
+func (*platform) Start(context.Context, adapter.StartRequest, adapter.Core) (*instance, error) {
 	return nil, errcode.Unsupported.New("implement platform instance startup")
 }
+
+// Account 返回账号身份。
+func (i *instance) Account() adapter.Account { return i.account }
+
+// Stop 结束实例生命周期。
+func (*instance) Stop(context.Context) error { return nil }

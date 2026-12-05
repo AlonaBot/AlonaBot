@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -111,7 +112,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 
 	// 3. 复用结构校验，空链和仅元数据均在产生副作用前拒绝。
-	if safe := s.checkChain(request.Chain, target); safe != nil {
+	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
@@ -131,7 +132,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if request.RequireOriginalSegmentIndexes && replyIndexes == nil {
 		replyIndexes = newReplySources(chain)
 	}
-	if safe := s.checkChain(request.Chain, target); safe != nil {
+	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
@@ -146,8 +147,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		if replyIndexes != nil {
 			beforeHook = proto.CloneOf(request.Chain)
 		}
+		var prefixChain *pb.MessageChain
+		if decoration.markdown != nil {
+			prefixChain = proto.CloneOf(request.Chain)
+		}
 		check := func(chain *pb.MessageChain) *pb.ErrorInfo {
-			if safe := s.checkChain(chain, target); safe != nil {
+			if safe := s.checkChain(ctx, chain, target); safe != nil {
 				return safe
 			}
 			if safe := checkExtensions(instance, chain); safe != nil {
@@ -156,6 +161,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
 			if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
+			}
+			if decoration.markdown != nil {
+				decoration.rebaseMarkdown(prefixChain, chain)
+				if decoration.markdown != nil {
+					prefixChain = proto.CloneOf(chain)
+				}
 			}
 			return nil
 		}
@@ -171,19 +182,74 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			request.Chain = chain
 		}
 	}
+
+	// 7. 核对最终链的约束和授权，有 Core 副作用时先执行只读组合预检。
+	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
+		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
+	}
+	var description *pb.MessageDescription
+	if describer, ok := instance.(adapter.MessageDescriber); ok {
+		var safe *pb.ErrorInfo
+		description, safe = describer.DescribeMessage(ctx)
+		if safe != nil {
+			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
+		}
+		if safe := checkDeclaredFormats(description, request.Chain); safe != nil {
+			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
+		}
+	}
+	if safe := checkExtensions(instance, request.Chain); safe != nil {
+		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
+	}
+	var prefixedText *pb.TextSegment
+	if decoration.markdown != nil {
+		rendered, safe := validate.MarkdownReply(description, request.Chain, decoration.markdown)
+		if safe == nil {
+			prefixedText = rendered
+			ctx = adapter.WithMarkdownReply(ctx, decoration.markdown)
+		} else if safe.Code == pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
+			decoration.forgetMarkdown()
+		} else {
+			return reject(target, safe.Code, safe.Message)
+		}
+	}
+	for _, source := range allMediaSources(request.Chain) {
+		prepared, err := s.checkSource(ctx, caller, target, source)
+		if err != nil {
+			return rejectError(target, err)
+		}
+		source.Mime = prepared.Mime
+	}
+	sources := mediaSources(request.Chain)
+	var reader adapter.MediaSession
+	if len(sources) > 0 {
+		var ok bool
+		if reader, ok = instance.(adapter.MediaSession); !ok {
+			return reject(target, pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support media tokens")
+		}
+	}
+	if validate.NeedsSendPreparation(request.Chain) {
+		if checker, ok := instance.(adapter.MessageChecker); ok {
+			status, safe := checker.CheckMessage(ctx, target, request.Chain)
+			if safe != nil {
+				return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
+			}
+			if status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
+				return reject(target, pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter rejected message combination")
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return rejectError(target, err)
+	}
 	if s.issue != nil {
 		if err := s.issue(ctx, caller, target, request.Chain); err != nil {
 			return rejectError(target, err)
 		}
 	}
 
-	// 7. 准备引用来源；任一失败或发送结束均释放本次已得租约。
-	sources := mediaSources(request.Chain)
+	// 8. 准备引用来源；任一失败或发送结束均释放本次已得租约。
 	if len(sources) > 0 {
-		reader, ok := instance.(adapter.MediaSession)
-		if !ok {
-			return reject(target, pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support media tokens")
-		}
 		deadline := in.Deadline
 		if parent, ok := ctx.Deadline(); ok && (deadline.IsZero() || parent.Before(deadline)) {
 			deadline = parent
@@ -209,12 +275,19 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 8. 平台操作前预留容量，等待失败时保持零平台副作用。
+	// 9. 固定实际发送链，再于平台操作前预留观察容量。
+	observedChain, err := markdown.RichChain(request.Chain)
+	if err != nil {
+		return rejectError(target, err)
+	}
+	if prefixedText != nil {
+		markdown.ReplySegment(observedChain, decoration.markdown.SegmentPath).Data = &pb.Segment_Text{Text: prefixedText}
+	}
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
 		var release func()
 		var err error
-		complete, release, err = s.hooks.PrepareAfterSend(ctx, caller, pb.SendOperation_SEND_OPERATION_SEND, "", target, request.Chain, invocation)
+		complete, release, err = s.hooks.PrepareAfterSend(ctx, caller, pb.SendOperation_SEND_OPERATION_SEND, "", target, observedChain, invocation)
 		if err != nil {
 			return rejectError(target, err)
 		}
@@ -224,16 +297,16 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return rejectError(target, err)
 	}
 
-	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
+	// 10. 发送后将平台原回执交给 Hook、观察和回复记账。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
 	if complete != nil {
 		complete(result, sendError)
 	}
 	if s.observe != nil {
-		s.observe(in.TraceID, "send", target, request.Chain, result, sendError, time.Since(started))
+		s.observe(in.TraceID, "send", target, observedChain, result, sendError, time.Since(started))
 	}
-	if err := s.rememberReply(caller, session, target, request.Chain, result, decoration); err != nil {
+	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
 		if sendError == nil {
 			sendError = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "platform send completed; save reply decoration: " + err.Error()}
@@ -243,7 +316,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
+	// 11. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
 	mapped, err := replyIndexes.result(result)
 	if err != nil {
 		if sendError == nil {
@@ -256,14 +329,16 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return response(mapped, sendError)
 }
 
-func (s *Service) checkChain(chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	if safe := s.normalizeMarkdown(chain, target); safe != nil {
-		return safe
-	}
+func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
 	if safe := s.completeReferences(chain, target); safe != nil {
 		return safe
 	}
-	if err := validate.Chain(chain); err != nil {
+	// 校验渲染结果的结构，同时保留原格式，使 Hook 和最终分发使用同一份策略。
+	rendered, safe := s.renderMarkdown(ctx, chain, target)
+	if safe != nil {
+		return safe
+	}
+	if err := validate.Chain(rendered); err != nil {
 		var validation *validate.Error
 		if errors.As(err, &validation) {
 			return &pb.ErrorInfo{Code: validation.Code, SafeMessage: validation.Message}
@@ -293,30 +368,40 @@ func (s *Service) completeReferences(chain *pb.MessageChain, target *pb.Target) 
 
 // mediaSources 按消息顺序收集所有需租约的来源，HTTPS 与内联数据原样交给 Adapter。
 func mediaSources(chain *pb.MessageChain) []*pb.MediaSource {
-	var sources []*pb.MediaSource
-	for _, segment := range chain.GetSegments() {
-		var source *pb.MediaSource
-		switch value := segment.GetData().(type) {
-		case *pb.Segment_Image:
-			source = value.Image.GetSource()
-		case *pb.Segment_Video:
-			source = value.Video.GetSource()
-		case *pb.Segment_Voice:
-			source = value.Voice.GetSource()
-		case *pb.Segment_File:
-			source = value.File.GetSource()
-		}
+	var result []*pb.MediaSource
+	for _, source := range allMediaSources(chain) {
 		switch source.GetSource().(type) {
 		case *pb.MediaSource_MediaRef, *pb.MediaSource_IncomingRef:
-			sources = append(sources, source)
-		}
-		for _, item := range segment.GetForward().GetItems() {
-			sources = append(sources, mediaSources(item.GetChain())...)
+			result = append(result, source)
 		}
 	}
-	return sources
+	return result
 }
 
+// allMediaSources 包括无须租约的外链和内联来源，供副作用前授权检查。
+func allMediaSources(chain *pb.MessageChain) []*pb.MediaSource {
+	var result []*pb.MediaSource
+	for _, segment := range chain.GetSegments() {
+		var source *pb.MediaSource
+		switch s := segment.GetData().(type) {
+		case *pb.Segment_Image:
+			source = s.Image.GetSource()
+		case *pb.Segment_Video:
+			source = s.Video.GetSource()
+		case *pb.Segment_Voice:
+			source = s.Voice.GetSource()
+		case *pb.Segment_File:
+			source = s.File.GetSource()
+		}
+		if source != nil {
+			result = append(result, source)
+		}
+		for _, item := range segment.GetForward().GetItems() {
+			result = append(result, allMediaSources(item.GetChain())...)
+		}
+	}
+	return result
+}
 func rejectError(target *pb.Target, err error) wire.Response {
 	var call *wire.CallError
 	if errors.As(err, &call) {

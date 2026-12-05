@@ -23,23 +23,13 @@ Root signatures are `sdk.DescribeMessage(ctx, to, opts...) (*message.OutboundDes
 
 `message.StandardFormats()` defines field Schemas and complete `send_message` examples for text, markdown, image, video, voice, file, mention, quote, forward and buttons. Standard part fields are `text/entities`, `content`, `source/caption` (plus `filename/mime` for files), `user_id/display`, `message_ref`, `nodes` and `rows`. SDK results provide the complete Schemas and recursive nodes. Entity offsets and lengths count UTF-16 code units; entity types retain SDK numeric enum values. A forward node selects bot-authored `parts` or a confirmed `message_ref` from the same target/instance. Choice buttons expose only `label`.
 
-Description JSON uses snake_case. Standard formats have version 1. Undeclared formats have status `unknown`; declared `supported`/`unsupported` values are preserved. An older Adapter's existing instance `message.send.TextLimit` is still returned for text/markdown with unknown status. `Sources` uses `https_url`, `media_ref`, `incoming`, `inline_base64` and `platform_file`. Agent presents incoming as attachment and offers local_path under its administrator policy. Missing Sources means unknown source support. Missing TextLimit/ButtonLabelLimit means no declared limit; present limits retain SDK measurement units.
+Description JSON uses snake_case. Standard formats have version 1. Undeclared formats have status `unknown`; declared `supported`/`unsupported` values are preserved. An older Adapter's existing instance `message.send.TextLimit` is still returned for text/markdown with unknown status. `Sources` uses `https_url`, `media_ref`, `incoming`, and `inline_base64`. Agent presents incoming as attachment and offers local_path under its administrator policy. Missing Sources means unknown source support. Missing TextLimit/ButtonLabelLimit means no declared limit; present limits retain SDK measurement units. Core may resolve same-account incoming media to `platform_file` for the Adapter during send.
 
-Extensions retain their full declared names, versions, purposes, payload Schemas/examples and AdapterID. Agent wraps a payload example as `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`. Combination rules carry a name, relevant formats, description and complete send example. The optional Adapter interface makes the actual platform decision.
+The extension catalog preserves the full name, version, description, payload Schema, payload example and AdapterID. The Agent wraps the example as `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`. Combination descriptions list a rule name, affected formats and a send example. Platforms enforce those rules through `Registry.WithCheck`.
 
-```go
-// sdk/adapter
-func Extension[T any](name string, version uint32) ExtensionDeclaration
-func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration
+Preflight shares send authorization, chain validation, format policy and extension Schema checks. The media Store checks the source Session, expiry and full target grant. It reads trusted MIME while retaining the original source kind and token. Platform preflight receives buttons before token issuance. It returns `unknown` when decisive metadata is unavailable and `unsupported` when a rule rejects the chain. Preflight is read-only and preserves both status and error details.
 
-type MessageChecker interface {
-    CheckMessage(ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error)
-}
-```
-
-Adapters declare current rules in Descriptor.Formats and Descriptor.Combinations. REGISTER validates extension examples against the same payload Schema. Existing `Extension[T](name, version)` declarations remain valid. Core reads descriptions from the current instance's Session/generation and advertises `sdk/message.check` only for instances implementing MessageChecker.
-
-Checks apply send-equivalent target admission, basic structure and extension Schema validation before querying authorized media metadata. Caller-supplied MediaSource.MIME is rejected. Store checks Session ownership, expiry and full-target Grants, reads uploaded/registered MIME, and preserves MediaRef/Incoming kinds and tokens. Checks do not open media files, fetch content, execute outbound Hooks, issue buttons, create leases or send platform requests. Checker receives buttons before CoreToken issuance. Missing decisive metadata or an absent optional interface returns unknown. A definite rule violation returns unsupported with the concrete error. Permission, cancellation, catalog and RPC errors are preserved. Final Send retains its complete validation and execution chain.
+After the final BeforeSend rewrite, Core checks the final chain and every media source. When the chain contains buttons or media that needs a lease, Core runs Adapter preflight before issuing tokens or leasing media. A plain text send needs only the platform send RPC.
 
 To associate physical receipts with the original parts, use `c.Send(content, sdk.RequireOriginalSegmentIndexes())` or `c.SendTo(to, content, sdk.Via(instance), sdk.RequireOriginalSegmentIndexes())` for interactive sends, and `sdk.Send(ctx, to, content, sdk.Via(instance), sdk.RequireOriginalSegmentIndexes())` for scheduled sends. This option applies only to sends. DescribeMessage, CheckMessage, ReadNodes and platform actions accept only Via; passing this option returns INVALID_ARGUMENT.
 
@@ -65,11 +55,28 @@ subscription := Poke.Subscription()
 result, err := SetMute.Call(c, to, MuteParams{}, sdk.Via(instance))
 ```
 
-Extensions expose name/version through `Key`, accept a typed example through `Describe`, return payload Schema and metadata through `Descriptor`, and check segment identity before `Decode`. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Declaration`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
+Extensions expose name/version through `Key`, accept a typed example through `Describe`, return payload Schema and metadata through `Descriptor`, and check segment identity before `Decode`. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Registry.Events`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
 
 Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` returns `Result.Value`, complete `Result.Raw` and a safe error together; decoding failures retain Raw. `CallRaw` returns the original result. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Adapter dispatch gives nonempty Raw priority.
 
-The current runtime still uses `Descriptor` and existing instance interfaces. To upgrade shared definitions, populate descriptor fields with event/action/permission `Declaration()` values and migrate plugin calls to the methods above. Extension registration still uses `adapter.Extension[T](name, version)` to build the existing declaration. `RunAdapter` calls `Descriptor.Validate()` before the handshake, collecting duplicate, ownership, Schema and example errors. `oneOf`, `anyOf` and `allOf` outside resource nodes are rejected.
+## Register the Adapter implementation
+
+```go
+func (*platform) Registry() *adapter.Registry[*instance] {
+    return adapter.NewRegistry[*instance]("sample").
+        Messages(adapter.Handle(Face, (*instance).SendFace)).
+        Actions(adapter.HandleAction(SetMute, (*instance).SetMute)).
+        Events(Poke).
+        Permissions(Mute).
+        Support(message.StandardImage.Key(), adapter.FormatPolicy{
+            Sources: []message.MediaSourceName{message.SourceHTTPSURL},
+        })
+}
+```
+
+`Adapter[I].Start` returns the concrete account instance `I`. `Instance` provides `Account` and `Stop`. Implement `TextSender`, `MentionSender`, the media Senders or `ForwardSender` according to platform support. The default routes independent segments in order. `ChainSender` takes the complete chain and uses `Receipt` to retain input segment indexes for each physical operation. Enable Markdown with `Support` and `TextSender`. Enable quotes and buttons with `Support` and `ChainSender`. Publish combination descriptions with `WithCombinations`, apply them in read-only `WithCheck`, and add platform capabilities with `WithCapabilities`. Built-in capabilities must match the method set and version 1. Text and Markdown use their own explicit limits. Markdown is rendered into text with entities after its format policy passes. Declare HTTP routes through the optional `HTTPProvider.HTTP()` method.
+
+`sdk.RunAdapter` freezes one snapshot at each startup and calls `Descriptor.Validate()` before the handshake. Registration, action discovery and dispatch share that snapshot for the Session. Extension payloads pass the frozen Schema before they are decoded to Go values and dispatched to the platform. Restarting reads the registry again. The build entry point `New()` returns an implementation of `adapter.Adapter[I]`.
 
 Adapters can construct standard events with `adapter.MessageCreated`, `MessageEdited`, `MessageDeleted`, `MemberJoined`, `MemberLeft`, `ReactionAdded` and `ButtonClicked`, passing a base event and typed payload. The base event supplies source, session and associated-message fields.
 

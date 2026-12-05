@@ -327,27 +327,27 @@ import (
 )
 type Loopback struct { mu sync.Mutex; clients map[string]adapter.Core; sequence atomic.Uint64 }
 func New() *Loopback { return &Loopback{clients: map[string]adapter.Core{}} }
-func (a *Loopback) Descriptor() *adapter.Descriptor {
- return &adapter.Descriptor{AdapterID:"loopback", HTTP: []adapter.HTTPRoute{{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+func (a *Loopback) Registry()*adapter.Registry[*instance]{return adapter.NewRegistry[*instance]("loopback")}
+func (a *Loopback) HTTP() []adapter.HTTPRoute {
+ return  []adapter.HTTPRoute{{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
   _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID("loopback","chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
- })}}}
+ })}}
 }
 type instance struct { owner *Loopback; id, output string }
-func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (adapter.Instance,error) {
+func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*instance,error) {
  var config struct { Output string }; if err:=json.Unmarshal(req.ConfigJSON,&config);err!=nil{return nil,err}
  a.mu.Lock(); a.clients[req.InstanceID]=core; a.mu.Unlock()
  if err:=os.WriteFile(config.Output+".started",[]byte(fmt.Sprintf("%d",time.Now().UnixNano())),0600);err!=nil{return nil,err}
  return &instance{owner:a,id:req.InstanceID,output:config.Output},nil
 }
 func (i *instance) Account() adapter.Account {return adapter.Account{ID:"bot-"+i.id}}
-func (*instance) Capabilities() []message.Capability {return nil}
 func (i *instance) Stop(context.Context) error {i.owner.mu.Lock();delete(i.owner.clients,i.id);i.owner.mu.Unlock();return nil}
-func (i *instance) Send(_ context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
- var text string;for _,segment:=range chain {if value,ok:=segment.(message.TextSegment);ok{text+=value.Text}}
+func (i *instance) SendText(_ context.Context,to string,segment message.TextSegment)(*message.SendResult,*errcode.Error){
+ text:=segment.Text
  if err:=os.WriteFile(i.output,[]byte(text),0600);err!=nil{return nil,&errcode.Error{Code:errcode.Internal,Message:err.Error()}}
  return &message.SendResult{Status:message.SendAccepted,Session:to,AdapterInstanceID:i.id,PrimaryPlatformMessageID:"sent",PlatformMessageIDs:[]string{"sent"},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:[]uint32{0},Status:message.PartAccepted,PlatformMessageIDs:[]string{"sent"}}}},nil
 }

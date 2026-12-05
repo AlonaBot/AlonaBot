@@ -6,6 +6,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -28,25 +30,32 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	description := &pb.MessageDescription{}
 	for _, f := range descriptor.GetMessageFormats() {
 		format := proto.CloneOf(f)
-		capabilityName := "message." + format.Name
-		switch format.Name {
-		case "text":
-			capabilityName = "message.send"
-		case "quote":
-			capabilityName = "message.reference"
+		capabilityName := validate.FormatCapability(format.Name)
+		if p.opt.FixtureCapabilities && format.Status == pb.SupportStatus_SUPPORT_STATUS_SUPPORTED {
+			// 套件只列出账号启用的能力，和平台共用的格式全集分开。
+			if !i.fixtureSupportsFormat(capabilityName) {
+				format.Status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
+			}
 		}
 		for _, capability := range i.capabilities {
+			if capability.Version != 1 {
+				continue
+			}
 			if capability.Name == capabilityName && !capability.Supported {
 				format.Status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
 			}
-			if capability.Name == "message.send" && capability.TextLimit != nil && (format.Name == "text" || format.Name == "markdown") {
+			if p.opt.FixtureCapabilities && format.TextLimit == nil && capability.Name == "message.send" && capability.TextLimit != nil && (format.Name == "text" || format.Name == "markdown") {
 				format.TextLimit = proto.CloneOf(capability.TextLimit)
 			}
 		}
 		description.Formats = append(description.Formats, format)
 	}
 	for _, e := range descriptor.GetExtensions() {
-		description.Extensions = append(description.Extensions, &pb.MessageFormat{Name: e.Name, Version: e.Version, Status: pb.SupportStatus_SUPPORT_STATUS_SUPPORTED, Description: e.Description, SchemaJson: e.SchemaJson, ExampleJson: e.ExampleJson, AdapterId: descriptor.AdapterId})
+		status := pb.SupportStatus_SUPPORT_STATUS_SUPPORTED
+		if p.opt.FixtureCapabilities && !i.fixtureSupportsFormat("message.send") {
+			status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
+		}
+		description.Extensions = append(description.Extensions, &pb.MessageFormat{Name: e.Name, Version: e.Version, Status: status, Description: e.Description, SchemaJson: e.SchemaJson, ExampleJson: e.ExampleJson, AdapterId: descriptor.AdapterId})
 	}
 	for _, r := range descriptor.GetMessageCombinations() {
 		description.Combinations = append(description.Combinations, proto.CloneOf(r))
@@ -54,7 +63,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 
 	// 3. 缺少格式声明时仍保留实例文本限额，支持状态为 unknown。
 	for _, capability := range i.capabilities {
-		if capability.Name != "message.send" || capability.TextLimit == nil {
+		if capability.Name != "message.send" || capability.Version != 1 || capability.TextLimit == nil {
 			continue
 		}
 		for _, name := range []string{"text", "markdown"} {
@@ -71,6 +80,22 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 		}
 	}
 	return description, nil
+}
+
+func (i *instance) fixtureSupportsFormat(name string) bool {
+	switch name {
+	case "message.image", "message.mention", "message.video", "message.file":
+		// 这些独立片段使用套件的通用发送能力。
+		name = "message.send"
+	}
+	var send, format bool
+	for _, capability := range i.capabilities {
+		if capability.Version == 1 && capability.Supported {
+			send = send || capability.Name == "message.send"
+			format = format || capability.Name == name
+		}
+	}
+	return send && format
 }
 
 // CheckMessage 从真实操作目录确认可选接口，并在原 Session 与代次内调用。
@@ -93,7 +118,7 @@ func (i *instance) CheckMessage(ctx context.Context, target *pb.Target, chain *p
 	}
 
 	// 2. 不持进程状态锁发起 RPC，允许 Adapter 回调 Core；有效状态与错误同时保留。
-	request, err := payload(&pb.AdapterSendRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Chain: chain})
+	request, err := payload(&pb.AdapterSendRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Chain: chain, MarkdownReply: adapter.MarkdownReply(ctx)})
 	if err != nil {
 		return pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageCheckError(err)
 	}

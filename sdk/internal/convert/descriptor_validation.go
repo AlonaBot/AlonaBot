@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -93,7 +94,9 @@ func definitionSchema(raw string) error {
 		return nil
 	}
 	var schema map[string]any
-	if err := json.Unmarshal([]byte(raw), &schema); err != nil {
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(&schema); err != nil {
 		return err
 	}
 	var visit func(map[string]any, string) error

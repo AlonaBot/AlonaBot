@@ -1,15 +1,16 @@
 package message
 
 import (
-	"fmt"
+	"context"
 
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 )
 
 const markdownCapability = "message.markdown"
 
-func (s *Service) normalizeMarkdown(chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
+func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, target *pb.Target) (*pb.MessageChain, *pb.ErrorInfo) {
 	var generic, native bool
 	var scan func(*pb.MessageChain)
 	scan = func(c *pb.MessageChain) {
@@ -23,14 +24,14 @@ func (s *Service) normalizeMarkdown(chain *pb.MessageChain, target *pb.Target) *
 	}
 	scan(chain)
 	if !generic {
-		return nil
+		return chain, nil
 	}
 	if native {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "generic Markdown and platform-native Markdown cannot be mixed"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "generic Markdown and platform-native Markdown cannot be mixed"}
 	}
 	instance, ok := s.adapters.Get(target.GetAdapterInstanceId())
 	if !ok {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
 	supported := false
 	for _, capability := range instance.Capabilities() {
@@ -39,26 +40,27 @@ func (s *Service) normalizeMarkdown(chain *pb.MessageChain, target *pb.Target) *
 		}
 	}
 	if !supported {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support message.markdown"}
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support message.markdown"}
 	}
-	var normalize func(*pb.MessageChain, string) *pb.ErrorInfo
-	normalize = func(c *pb.MessageChain, path string) *pb.ErrorInfo {
-		for i, segment := range c.GetSegments() {
-			at := fmt.Sprintf("%ssegment[%d]", path, i)
-			if md := segment.GetMarkdown(); md != nil {
-				parsed, err := markdown.RichText(md.Content)
-				if err != nil {
-					return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: at + ": " + err.Error()}
-				}
-				segment.Data = &pb.Segment_Text{Text: parsed}
-			}
-			for j, item := range segment.GetForward().GetItems() {
-				if safe := normalize(item.GetChain(), fmt.Sprintf("%s.forward.items[%d].", at, j)); safe != nil {
-					return safe
-				}
+	// Markdown 会在格式门禁前转为富文本，先按原格式核对其专属策略。
+	var policy pb.MessageDescription
+	if describer, ok := instance.(adapter.MessageDescriber); ok {
+		description, safe := describer.DescribeMessage(ctx)
+		if safe != nil {
+			return nil, safe
+		}
+		for _, format := range description.GetFormats() {
+			if format.GetName() == "markdown" {
+				policy.Formats = append(policy.Formats, format)
 			}
 		}
-		return nil
 	}
-	return normalize(chain, "")
+	if safe := checkDeclaredFormats(&policy, chain); safe != nil {
+		return nil, safe
+	}
+	rendered, err := markdown.RichChain(chain)
+	if err != nil {
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: err.Error()}
+	}
+	return rendered, nil
 }

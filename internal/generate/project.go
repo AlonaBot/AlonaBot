@@ -38,7 +38,22 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 	if err != nil {
 		return fmt.Errorf("import Adapter contract: %w", err)
 	}
-	contract := contractPackage.Scope().Lookup("Adapter").Type().Underlying().(*types.Interface)
+	adapterType := contractPackage.Scope().Lookup("Adapter").Type().(*types.Named)
+	implementsAdapter := func(t types.Type) bool {
+		start := types.NewMethodSet(t).Lookup(nil, "Start")
+		if start == nil {
+			return false
+		}
+		signature := start.Obj().Type().(*types.Signature)
+		if signature.Results().Len() != 2 {
+			return false
+		}
+		instantiated, err := types.Instantiate(nil, adapterType, []types.Type{signature.Results().At(0).Type()}, true)
+		if err != nil {
+			return false
+		}
+		return types.Implements(t, instantiated.Underlying().(*types.Interface))
+	}
 	entry, err := importer.Import(s.entry.ImportPath)
 	if err != nil {
 		return err
@@ -50,7 +65,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 			sig := fn.Signature()
 			valid = sig.Recv() == nil && sig.Params().Len() == 0 && !sig.Variadic() && sig.TypeParams().Len() == 0 && sig.Results().Len() == 1
 			if valid {
-				valid = types.Identical(sig.Results().At(0).Type(), contractPackage.Scope().Lookup("Adapter").Type())
+				valid = implementsAdapter(sig.Results().At(0).Type())
 			}
 		}
 		if !valid {
@@ -58,7 +73,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 			if constructor != nil {
 				position = constructor.Pos()
 			}
-			s.diagnostic(position, "entry constructor must have signature func New() adapter.Adapter")
+			s.diagnostic(position, "entry constructor must return an adapter.Adapter[I] implementation")
 		}
 	}
 	var candidates []declaration
@@ -74,7 +89,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		if _, abstract := named.Underlying().(*types.Interface); abstract {
 			continue
 		}
-		if types.Implements(named, contract) || types.Implements(types.NewPointer(named), contract) {
+		if implementsAdapter(named) || implementsAdapter(types.NewPointer(named)) {
 			candidates = append(candidates, declaration{name, object.Pos(), s.entry.ImportPath})
 		}
 	}

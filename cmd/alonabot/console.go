@@ -35,13 +35,16 @@ type consoleAdapter struct {
 	prompted      bool
 }
 
-// Descriptor 声明内置终端平台身份。
-func (*consoleAdapter) Descriptor() *adapter.Descriptor {
-	return &adapter.Descriptor{AdapterID: consoleAdapterID}
+// Registry 声明内置终端支持的格式。
+func (*consoleAdapter) Registry() *adapter.Registry[*consoleInstance] {
+	return adapter.NewRegistry[*consoleInstance](consoleAdapterID).
+		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardButtons.Key(), adapter.FormatPolicy{})
 }
 
 // Start 绑定真实 Core；stdin 的读取由 CLI 在全部组件激活后启动。
-func (a *consoleAdapter) Start(ctx context.Context, _ adapter.StartRequest, core adapter.Core) (adapter.Instance, error) {
+func (a *consoleAdapter) Start(ctx context.Context, _ adapter.StartRequest, core adapter.Core) (*consoleInstance, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	instance := &consoleInstance{adapter: a, core: core, ctx: lifetime, cancel: cancel}
 	a.mu.Lock()
@@ -64,19 +67,8 @@ type consoleInstance struct {
 // Account 返回终端机器人的固定账号。
 func (*consoleInstance) Account() adapter.Account { return adapter.Account{ID: consoleAccountID} }
 
-// Capabilities 声明终端支持的发送、编辑、按钮、Markdown 与引用能力。
-func (*consoleInstance) Capabilities() []message.Capability {
-	return []message.Capability{
-		{Name: "message.send", Version: 1, Supported: true},
-		{Name: "message.edit", Version: 1, Supported: true},
-		{Name: "message.buttons", Version: 1, Supported: true},
-		{Name: "message.markdown", Version: 1, Supported: true},
-		{Name: "message.reference", Version: 1, Supported: true},
-	}
-}
-
-// Send 将整条消息写入 stdout，并返回递增的平台消息 ID。
-func (i *consoleInstance) Send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// SendChain 将整条消息写入 stdout，并返回递增的平台消息 ID。
+func (i *consoleInstance) SendChain(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.adapter.mu.Lock()
 	defer i.adapter.mu.Unlock()
 	i.sequence++
@@ -274,4 +266,39 @@ func (w consoleLogWriter) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// SendText 发送终端支持的独立片段。
+func (i *consoleInstance) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendMention 发送终端支持的独立片段。
+func (i *consoleInstance) SendMention(ctx context.Context, to string, s message.MentionSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendImage 发送终端支持的独立片段。
+func (i *consoleInstance) SendImage(ctx context.Context, to string, s message.ImageSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVideo 发送终端支持的独立片段。
+func (i *consoleInstance) SendVideo(ctx context.Context, to string, s message.VideoSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVoice 发送终端支持的独立片段。
+func (i *consoleInstance) SendVoice(ctx context.Context, to string, s message.VoiceSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendFile 发送终端支持的独立片段。
+func (i *consoleInstance) SendFile(ctx context.Context, to string, s message.FileSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendForward 发送终端支持的独立片段。
+func (i *consoleInstance) SendForward(ctx context.Context, to string, s message.ForwardSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
 }

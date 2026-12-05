@@ -10,8 +10,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Action 执行声明过的平台动作，完整保留 JSON 结果与安全错误。
-func (a *testInstance) Action(ctx context.Context, to, name string, version uint32, params json.RawMessage) (json.RawMessage, *errcode.Error) {
+// action 执行声明过的平台动作，完整保留 JSON 结果与安全错误。
+func (a *testInstance) action(ctx context.Context, to, name string, version uint32, params json.RawMessage) (json.RawMessage, *errcode.Error) {
 	call := a.call(ctx, "action", to)
 	call.Name, call.Version, call.Params = name, version, slices.Clone(params)
 	var result json.RawMessage

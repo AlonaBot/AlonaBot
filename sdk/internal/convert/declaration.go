@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -98,6 +99,25 @@ func DeclareExtension[T any](name string, version uint32) ExtensionDeclaration {
 	return ExtensionDeclaration{declaration: declare[T](name, version)}
 }
 
+// ExtensionFromFormat 投影已推导的格式，保留 Schema、示例与构造错误。
+func ExtensionFromFormat(key message.FormatKey, format message.MessageFormat, err error) ExtensionDeclaration {
+	return ExtensionDeclaration{
+		declaration: declaration{name: key.Name, version: key.Version, schema: string(format.SchemaJSON), err: err},
+		description: format.Description, example: string(format.ExampleJSON),
+	}
+}
+
+// ResolveExtension 从将要注册的同一声明编译预检 Schema。
+func ResolveExtension(d ExtensionDeclaration) (*validate.ExtensionSchema, error) {
+	return validate.ResolveExtensionSchema(d.name, d.schema)
+}
+
+// Name 返回扩展完整名。
+func (d ExtensionDeclaration) Name() string { return d.name }
+
+// Version 返回扩展载荷版本。
+func (d ExtensionDeclaration) Version() uint32 { return d.version }
+
 // DeclareEvent 推导扩展事件载荷的 JSON Schema。
 func DeclareEvent[T any](name string, version uint32) EventDeclaration {
 	return EventDeclaration{declare[T](name, version)}
@@ -180,3 +200,9 @@ func ActionRequestToProto(to string, name string, version uint32, params any, vi
 	request.To, err = TargetToProto(to, via)
 	return request, err
 }
+
+// Name 返回动作完整名。
+func (d ActionDeclaration) Name() string { return d.params.name }
+
+// Version 返回动作版本。
+func (d ActionDeclaration) Version() uint32 { return d.params.version }
