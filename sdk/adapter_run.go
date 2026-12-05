@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
 )
@@ -306,13 +307,9 @@ func (r *adapterRuntime) operationEntry(id string, generation uint64) (*adapterE
 	return entry, nil
 }
 
-func adapterPayload(message proto.Message) (wire.Payload, error) {
-	encoded, err := proto.Marshal(message)
-	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: invocationSchemaVersion, Bytes: encoded}, err
-}
-
+// adapterResponse 封装 Adapter 结果，编码成功时原样附带同时返回的安全错误。
 func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
-	payload, err := adapterPayload(message)
+	payload, err := registry.EncodeProtoPayload(message)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 	}
@@ -623,17 +620,21 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	}
 }
 
+// call 在 Adapter Session 就绪且未停止时调用 Core 服务，并解码成功响应。
 func (c *adapterCore) call(ctx context.Context, target string, request, response proto.Message) error {
+	// 1. 通过 Adapter 门禁后编码并发送请求。
 	a := c.runtime.activation
 	if !a.ready.Load() || a.stopping.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter session is not active"}
 	}
 
-	payload, err := adapterPayload(request)
+	payload, err := registry.EncodeProtoPayload(request)
 	if err != nil {
 		return err
 	}
 	result, err := c.runtime.session.Call(ctx, wire.Request{Target: target, Payload: payload})
+
+	// 2. 优先返回 Core 的安全错误，调用成功才解码响应。
 	if result.Err != nil {
 		return &Error{Code: errcode.Code(validate.PublicCode(result.Err.GetCode())), Message: result.Err.GetSafeMessage()}
 	}

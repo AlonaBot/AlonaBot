@@ -15,7 +15,7 @@
 
 **路由种类**：命令、事件、Hook、服务、定时任务、HTTP 和 Bus 订阅（[`route.proto`](../../../contracts/proto/alonabot/v1/route.proto)）。命令层返回 `STOP` 时整条分发链终止；事件路由逐个执行，Handler 可以选择继续传播或停止。
 
-**命令消费与传播**：已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可通过 `sdk.NotCommand()` 跳过它们。各阶段内按 `(priority, plugin_id, route_id)` 排序。Agent 的消息过滤与 Rule 沿用普通事件流程，每条消息只交付一次；Agent 未接纳时，Raw 和普通事件继续处理。其他事件类型保持原有分发顺序。
+**命令消费与传播**：已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可通过 `rule.NotCommand()` 跳过它们。各阶段内按 `(priority, plugin_id, route_id)` 排序。Agent 的消息过滤与 Rule 沿用普通事件流程，每条消息只交付一次；Agent 未接纳时，Raw 和普通事件继续处理。其他事件类型保持原有分发顺序。
 
 **Hook 的边界**：PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
 

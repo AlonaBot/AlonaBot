@@ -60,3 +60,43 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 ```
 
 从旧接口迁移时，将 `sdk/bus` 改为 `sdk/pubsub`，并按上表修改回调和共享函数的参数。共享函数按实际所需方法定义小接口或接收明确的数据；生命周期与 HTTP 保持标准 Go 接口。协议名称和投递语义保持原样。
+
+## 按能力选择 SDK 包
+
+根包 `sdk` 保留 `Plugin`、`Registrar`、`NewPlugin`、`Run`、`RunAdapter`、各 Context、`Rule`、注册 builder 和生命周期方法。按功能导入下面的包，Context 上的常用方法继续使用原名。
+
+| 包 | 公开入口 |
+| --- | --- |
+| `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
+| `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
+| `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`PreEvent` 和 `EventBuilder.Filter` |
+| `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`Via`、`RequireOriginalSegmentIndexes` |
+| `sdk/i18n` | 包级 `T(ctx, key, args...)`；Handler 继续用 `c.T` 按 Actor 语言翻译 |
+| `sdk/component` | `DataDir(ctx)`、`PackageDir(ctx)` |
+| `sdk/config` | `ProfileOverrides(ctx)`，读取当前覆盖的深拷贝 |
+
+```go
+import (
+    "github.com/AlonaBot/AlonaBot/sdk"
+    "github.com/AlonaBot/AlonaBot/sdk/event"
+    "github.com/AlonaBot/AlonaBot/sdk/permission"
+    "github.com/AlonaBot/AlonaBot/sdk/rule"
+)
+
+p.On(event.MessageCreated).
+    Permission(permission.User).
+    Rule(rule.FromAdapterIDs("onebot11", "telegram"), rule.NotCommand()).
+    Handle(func(c *sdk.EventContext) error { return c.Reply("hello") })
+```
+
+已依赖 Adapter 包时可写 `rule.FromAdapters(onebot11.New, telegram.New)`；签名为 `FromAdapters(...func() adapter.Adapter) sdk.Rule`。每个构造和 `Descriptor` 在创建 Rule 时各执行一次，事件处理只比对 Adapter ID。字符串形式 `FromAdapterIDs(...string)` 复制输入；两种形式均匹配任一列出的平台，空列表始终不匹配。需要混合时写 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`。构造返回的对象仅用于读取描述，无需启动账号实例。
+
+多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。
+
+SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`EventBuilder.Filter` 仍由 Core 在调用事件路由前检查。
+
+`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；二者共享 `send.Option`。部分成功仍同时返回有效结果与完整错误。平台动作继续使用 `sdk/action`，`action.Caller` 和 `AdapterClient` 接受同一选项类型。
+
+`component` 目录入口要求所属组件已就绪；提前调用会 panic，库模式的 `PackageDir` 返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
+
+旧的根包类型和函数继续作为带 `Deprecated` 注释的别名或薄包装提供。`sdk.Permission` 与 `permission.Permission`、`sdk.EventType` 与 `event.Type`、`sdk.MessageFilter` 与 `event.MessageFilter`、`sdk.SendOption` 与 `send.Option` 可直接互相赋值。新代码使用分类入口；现有调用可逐步迁移。

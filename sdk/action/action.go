@@ -7,11 +7,12 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Caller 为 Adapter 的带类型动作函数提供统一调用入口。
 type Caller interface {
-	CallAction(to string, name string, version uint32, params any, opts ...sdk.SendOption) (json.RawMessage, error)
+	CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error)
 }
 
 var (
@@ -29,6 +30,6 @@ type Client struct {
 func NewClient(ctx context.Context) *Client { return &Client{ctx: ctx} }
 
 // CallAction 独立调用平台动作；opts 只接受 Via，账号动作传空会话。
-func (c *Client) CallAction(to string, name string, version uint32, params any, opts ...sdk.SendOption) (json.RawMessage, error) {
-	return registry.Action(c.ctx, to, name, version, params, opts)
+func (c *Client) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
+	return registry.Action(c.ctx, to, name, version, params, opts...)
 }

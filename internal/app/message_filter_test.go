@@ -14,6 +14,8 @@ import (
 	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
+	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 )
 
 const messageFilterMode = "message-filter"
@@ -25,14 +27,16 @@ const messageFilterSchema = `{
   }}
 }`
 
+// messageFilterPlugin 同时登记普通事件路由与带 Core 过滤、SDK Rule 的事件路由，以对照派发结果。
 func messageFilterPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(messageFilterSchema)})
+
 	p.Command("ping").Handle(func(c *sdk.CommandContext) error { return pipelineObserve("handler", "cmd.ping", c) })
-	p.On(sdk.MessageCreated).ID("filtered").
-		Filter(sdk.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).
-		Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "filtered", c) })
-	p.On(sdk.MessageCreated).ID("plain").Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "plain", c) })
+	p.On(eventapi.MessageCreated).ID("filtered").
+		Filter(eventapi.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).
+		Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "filtered", c) })
+	p.On(eventapi.MessageCreated).ID("plain").Handle(func(c *sdk.EventContext) error { return pipelineObserve("handler", "plain", c) })
 	return p
 }
 

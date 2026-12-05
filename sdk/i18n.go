@@ -9,6 +9,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	i18napi "github.com/AlonaBot/AlonaBot/sdk/i18n"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 type translationSession struct {
@@ -56,10 +58,16 @@ func (c *invocation) T(key string, args ...any) string {
 
 // T 从 Core 默认语言开始选择文案，供没有 Actor 的后台调用使用。
 // args 为交替的字符串名字与值；格式化在本地完成，无需业务 RPC 就绪。
-func T(ctx context.Context, key string, args ...any) string {
+//
+// Deprecated: 使用 i18n.T。
+func T(ctx context.Context, key string, args ...any) string { return i18napi.T(ctx, key, args...) }
+
+// translateDefault 按 Core 默认语言选择文案，供未指定 Actor 语言的入口调用。
+func translateDefault(ctx context.Context, key string, args ...any) string {
 	return translate(ctx, "", key, args)
 }
 
+// translate 用所属组件的翻译快照格式化文案；没有文案目录时回退到键名。
 func translate(ctx context.Context, actorLocale, key string, args []any) string {
 	// 1. 只读取所属组件的快照；缺失归属时保留键名并报告诊断。
 	session := &translationSession{}
@@ -69,34 +77,6 @@ func translate(ctx context.Context, actorLocale, key string, args []any) string 
 		}
 	}
 
-	// 2. 只格式化成对参数；诊断中仅保留名字或位置。
-	var problems []string
-	if len(args)%2 != 0 {
-		problems = append(problems, "translation arguments must contain name/value pairs")
-	}
-	values := make(map[string]string, len(args)/2)
-	for i := 0; i+1 < len(args); i += 2 {
-		name, ok := args[i].(string)
-		if !ok {
-			problems = append(problems, fmt.Sprintf("translation argument name at index %d must be a string", i))
-			continue
-		}
-		values[name] = fmt.Sprint(args[i+1])
-	}
-	text := key
-	if session.messages == nil {
-		problems = append(problems, "plugin has no message catalog")
-	} else {
-		var catalogProblems []string
-		text, catalogProblems = session.messages.Text([]string{actorLocale, session.defaultLocale}, key, values)
-		problems = append(problems, catalogProblems...)
-	}
-
-	// 3. LoadOrStore 保证并发调用同一问题时只产生一条日志。
-	for _, problem := range problems {
-		if _, loaded := session.warned.LoadOrStore([2]string{key, problem}, struct{}{}); !loaded {
-			componentLogger(ctx).WarnContext(ctx, fmt.Sprintf("Failed to translate message key %s: %s", key, problem), "key", key, "problem", problem)
-		}
-	}
-	return text
+	// 2. 按 Actor 和 Core 默认语言的顺序查找文案，并由组件快照去重诊断。
+	return registry.FormatTranslation(ctx, session.messages, session.defaultLocale, &session.warned, actorLocale, key, args)
 }

@@ -13,10 +13,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
-type serviceRegistry = registry.Services[*ServiceContext, Permission]
+type serviceRegistry = registry.Services[*ServiceContext, permissionapi.Permission]
 type serviceRoute = registry.Service[*ServiceContext]
 
 func collectServices(root *Plugin, reg *registration) error {
