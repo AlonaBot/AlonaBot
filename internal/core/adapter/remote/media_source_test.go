@@ -97,6 +97,7 @@ func (i *loopInstance) inspectMediaSource(ctx context.Context, chain message.Cha
 func TestMediaSources(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
+	spec.ExtraEnv[helperEnv] = "media-adapter"
 	registry := adapter.NewRegistry()
 	mediaStore := openMediaStore(t)
 	mux := router.NewMux()

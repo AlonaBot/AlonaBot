@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"net"
 	"os"
 	"reflect"
@@ -28,6 +29,7 @@ import (
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	conversationapi "github.com/AlonaBot/AlonaBot/sdk/conversation"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -73,6 +75,8 @@ func t11Process(mode string) error {
 	}
 	return sdk.Run(t11Plugin(mode))
 }
+
+// t11Plugin 构造工具调用测试节点，按模式公开不同访问策略的工具或登记驱动调用的事件和观察 Hook。
 func t11Plugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
@@ -82,6 +86,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	}})
 	id := os.Getenv(pipelineIDEnv)
 	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
+
 	if mode == "t11-provider" {
 		for _, entry := range []struct {
 			name      string
@@ -104,7 +109,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 			})
 		}
 	} else {
-		p.On(sdk.MessageCreated).ID("invoke").Handle(func(c *sdk.EventContext) error {
+		p.On(eventapi.MessageCreated).ID("invoke").Handle(func(c *sdk.EventContext) error {
 			var in t11Command
 			if err := json.Unmarshal([]byte(c.Text()), &in); err != nil {
 				return err
@@ -125,6 +130,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	}
 	return p
 }
+
 func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Reply, error) {
 	var out t11Reply
 	var err error
@@ -893,7 +899,7 @@ func t11Summary(h *pipelineHarness, service *conversation.Service, id, key strin
 func (*t11Adapter) Registry() *sdkadapter.Registry[*t11Loop] {
 	return sdkadapter.NewRegistry[*t11Loop]("loop").
 		Actions(sdkadapter.HandleAction(pipelineInject, (*t11Loop).Inject)).
-		Permissions(sdk.DefinePermission("loop.owner").Implies(sdk.ChatAdmin).LabelKey("permissions.owner")).
+		Permissions(permissionapi.Define("loop.owner").Implies(permissionapi.ChatAdmin).LabelKey("permissions.owner")).
 		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{})
 }

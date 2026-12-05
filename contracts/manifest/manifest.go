@@ -254,7 +254,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 
 	// 3. 检查进程角色的专用字段、协议能力、平台与入口。
 	if m.Role == RoleAdapter {
-		if err := checkAdapterID(m.AdapterID); err != nil {
+		if err := CheckAdapterID(m.AdapterID); err != nil {
 			return nil, fmt.Errorf("adapter_id: %w", err)
 		}
 		if err := forbidFields(declared, string(m.Role), "adapter_dependencies", "plugin_dependencies", "migration_mode", "prepare_effects"); err != nil {
@@ -350,7 +350,8 @@ func componentID(id string, role Role) ([]string, error) {
 	return warnings, nil
 }
 
-func checkAdapterID(id string) error {
+// CheckAdapterID 校验平台标识的格式、长度和保留名称。
+func CheckAdapterID(id string) error {
 	if len(id) > validate.MaxPluginIDLen || !localAdapterID.MatchString(id) || reservedAdapterID.MatchString(id) {
 		return fmt.Errorf("invalid local Adapter ID %q", id)
 	}

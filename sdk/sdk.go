@@ -38,7 +38,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Error 携带协议错误码，供插件判断失败原因。
@@ -144,61 +146,58 @@ func (c *invocation) StopPropagation() {
 	}
 }
 
-// SendOption 调整消息发送；平台动作和只读消息查询只接受 Via。
-type SendOption func(*sendOptions)
+// SendOption 保留发送选项的类型身份。
+//
+// Deprecated: 使用 send.Option。
+type SendOption = send.Option
 
-type sendOptions struct {
-	via                           string
-	requireOriginalSegmentIndexes bool
-	actionDefaultTarget           bool // 仅绑定客户端按声明选择 Handler 的默认目标。
-}
+// Via 指定机器人实例。
+//
+// Deprecated: 使用 send.Via。
+func Via(instanceID string) send.Option { return send.Via(instanceID) }
 
-// Via 指定消息发送或平台动作的机器人实例。
-func Via(instanceID string) SendOption { return func(o *sendOptions) { o.via = instanceID } }
-
-// RequireOriginalSegmentIndexes 要求回执关联调用方原始片段。
-// 仅适用于 Send、SendTo 和 SendText；任一 BeforeSend 非等值改链时，Core 在平台副作用前拒绝。
-func RequireOriginalSegmentIndexes() SendOption {
-	return func(o *sendOptions) { o.requireOriginalSegmentIndexes = true }
-}
+// RequireOriginalSegmentIndexes 要求原始片段回执。
+//
+// Deprecated: 使用 send.RequireOriginalSegmentIndexes。
+func RequireOriginalSegmentIndexes() send.Option { return send.RequireOriginalSegmentIndexes() }
 
 // Send 向当前事件的默认会话发送内容，保留已确认的部分结果。
-func (c *invocation) Send(m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c *invocation) Send(m message.Content, opts ...send.Option) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
 	if c.target() == nil {
 		return nil, errcode.NoDefaultTarget.New("no default target")
 	}
-	options := &sendOptions{}
+	options := &registry.SendOptions{}
 	for _, option := range opts {
 		option(options)
 	}
 	var target *pb.Target
-	if options.via != "" {
+	if options.Via != "" {
 		var err error
-		target, err = convert.TargetToProto(c.Session(), options.via)
+		target, err = convert.TargetToProto(c.Session(), options.Via)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return callSend(c.ctx, target, m, c.inbound, c.target(), options.requireOriginalSegmentIndexes)
+	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options.RequireOriginalSegmentIndexes)
 }
 
 // SendTo 向指定会话发送内容，关联当前 Handler 的父调用并保留部分结果。
-func (c *invocation) SendTo(sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c *invocation) SendTo(sid string, m message.Content, opts ...send.Option) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	options := &sendOptions{}
+	options := &registry.SendOptions{}
 	for _, option := range opts {
 		option(options)
 	}
-	target, err := convert.TargetToProto(sid, options.via)
+	target, err := convert.TargetToProto(sid, options.Via)
 	if err != nil {
 		return nil, err
 	}
-	return callSend(c.ctx, target, m, c.inbound, c.target(), options.requireOriginalSegmentIndexes)
+	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options.RequireOriginalSegmentIndexes)
 }
 
 // Run 作为插件 main 的入口：连接 Core、完成握手并处理请求，直到停止。

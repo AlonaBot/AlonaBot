@@ -24,6 +24,7 @@ func NewAdapterDispatch[I any](
 	return AdapterDispatch[I]{check: check, send: send, fixtureDeclarations: fixtureDeclarations}
 }
 
+// adapterDispatch 返回绑定快照的分发函数，供内部约束提取而保持公开入口类型化。
 func (d AdapterDispatch[I]) adapterDispatch() AdapterDispatch[I] { return d }
 
 // AdapterDispatchSource 由绑定注册表实现，供 SDK 内部提取协议分发函数。

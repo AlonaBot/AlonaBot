@@ -16,8 +16,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const invocationSchemaVersion = 1
-
 func businessHandler(reg *registration) wire.Handler {
 	handlers := make(map[string]func(*invocation) error, len(reg.Events)+len(reg.Schedules))
 	rules := make(map[string][]Rule, len(reg.Events))
@@ -104,6 +102,7 @@ func businessHandler(reg *registration) wire.Handler {
 	}
 }
 
+// invokeHandler 在有效调用期内检查 Rule 并执行或延续 Handler；错误时仍回传已锁存的传播结果。
 func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerRequest, autoReply bool, groups []string, rules []Rule, functions *continuationFunctions, deferred bool, handler func(*invocation) (message.Content, error)) (response wire.Response) {
 	// 1. 为 Handler 建立独立有效期，返回或 panic 后取消所有仍在使用 invocation 的工作。
 	parentContext := ctx
@@ -115,6 +114,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	bindServiceContext(c)
 	outcome := &pb.HandlerOutcome{Propagation: pb.Propagation_PROPAGATION_CONTINUE}
 	c.active.Store(true)
+
 	finish := func() {
 		// 与 StopPropagation 共用锁，使失效与传播结果的快照成为同一步。
 		c.propagationMu.Lock()
@@ -125,6 +125,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 		c.propagationMu.Unlock()
 		cancel()
 	}
+
 	defer func() {
 		finish()
 		if p := recover(); p != nil {
@@ -132,19 +133,21 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler panicked"}
 			outcome.Chain = nil
 		}
+
 		// 出错仍输出传播标记，保留 Handler 已经设置的 STOP。
-		encoded, err := proto.Marshal(outcome)
+		payload, err := registry.EncodeProtoPayload(outcome)
 		if err != nil {
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "encode HandlerOutcome: " + err.Error()}
 			// 非法回复链编码失败时仍返回独立的传播标记，保留 Handler 的 STOP。
 			outcome.Chain = nil
-			encoded, err = proto.Marshal(outcome)
+			payload, err = registry.EncodeProtoPayload(outcome)
 			if err != nil {
 				response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode propagation outcome: "+err.Error())
 				return
 			}
 		}
-		response.Payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(outcome), SchemaVersion: invocationSchemaVersion, Bytes: encoded}
+		response.Payload = payload
+
 		if response.Err != nil || parentContext.Err() != nil {
 			c.discardContinuation()
 		}
@@ -169,12 +172,14 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			handler = func(c *invocation) (message.Content, error) { return nil, fn.fn(c.continuationView()) }
 		}
 	}
+
 	for _, rule := range rules {
 		matched, err = rule(&RuleContext{c.eventView()})
 		if err != nil || !matched {
 			break
 		}
 	}
+
 	if matched && err == nil {
 		outcome.Matched = true
 		c.inHandler = true
@@ -184,6 +189,8 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			chain, err = handler(c)
 		}
 	}
+
+	// 3. 延续的自动回复在调用失效前发送；其他自动回复由 Core 发送。
 	if err == nil && c.continuation && autoReply && len(convert.ContentChain(chain)) != 0 {
 		_, err = c.Send(chain)
 		chain = nil // 延续调用的回复在有效父调用内发送，Core 不再处理该返回值。
@@ -287,10 +294,12 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 	return value.Convert(typ), nil
 }
 
+// decodeInvocation 拒绝编码、Schema ID 或版本不符的载荷，再解码到指定消息。
 func decodeInvocation(payload wire.Payload, message proto.Message) error {
-	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(message) || payload.SchemaVersion != invocationSchemaVersion {
-		return fmt.Errorf("expected %s protobuf schema version 1", message.ProtoReflect().Descriptor().Name())
+	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(message) || payload.SchemaVersion != registry.SchemaVersion {
+		return fmt.Errorf("expected %s protobuf schema version %d", message.ProtoReflect().Descriptor().Name(), registry.SchemaVersion)
 	}
+
 	if err := proto.Unmarshal(payload.Bytes, message); err != nil {
 		return fmt.Errorf("decode %s: %w", message.ProtoReflect().Descriptor().Name(), err)
 	}

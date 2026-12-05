@@ -82,6 +82,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	return description, nil
 }
 
+// fixtureSupportsFormat 将套件账号的显式能力映射为格式支持，独立媒体与提及复用通用发送能力。
 func (i *instance) fixtureSupportsFormat(name string) bool {
 	switch name {
 	case "message.image", "message.mention", "message.video", "message.file":

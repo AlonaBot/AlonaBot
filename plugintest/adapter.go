@@ -85,6 +85,7 @@ func (a *testInstance) Edit(ctx context.Context, to string, id string, chain mes
 	return a.record(ctx, "edit", to, message.Ref(to, id, a.config.InstanceID), chain)
 }
 
+// record 检查账号能力并记录实际消息操作，返回同一物理消息的回执和平台错误。
 func (a *testInstance) record(ctx context.Context, op string, to string, edited string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	indexes := make([]uint32, len(chain))
 	for i := range indexes {
@@ -211,6 +212,7 @@ func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Medi
 	return result, nil
 }
 
+// supports 同时核对账号启用列表和显式能力声明。
 func (a *testInstance) supports(name string) bool {
 	return slices.Contains(a.config.Capabilities, name) &&
 		slices.ContainsFunc(a.config.Descriptor.Capabilities, func(c message.Capability) bool {
@@ -218,6 +220,7 @@ func (a *testInstance) supports(name string) bool {
 		})
 }
 
+// checkSend 在套件发送前核对通用发送能力及整链的格式组合。
 func (a *testInstance) checkSend(chain message.Chain) *errcode.Error {
 	const name = "message.send"
 	if !a.supports(name) {
@@ -226,6 +229,7 @@ func (a *testInstance) checkSend(chain message.Chain) *errcode.Error {
 	return a.checkCapabilities(chain)
 }
 
+// checkCapabilities 按片段收集账号所需能力，并核对套件声明的组合规则。
 func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 	var required []string
 	media := 0

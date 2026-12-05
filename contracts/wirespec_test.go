@@ -494,6 +494,7 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"AdapterSendRequest":           {"instance_id", "target", "chain", "instance_generation", "markdown_reply"},
 		"AdapterMarkdownReply":         {"segment_path", "prefix"},
 		"MarkdownSegment":              {"content"},
+		"TextSegment":                  {"text", "format", "entities", "core_markdown"},
 		"EditRequest":                  {"to", "platform_message_id", "chain"},
 		"CommandMenuItem":              {"name", "descriptions"},
 		"AdapterCommandsSyncRequest":   {"instance_id", "commands", "instance_generation"},

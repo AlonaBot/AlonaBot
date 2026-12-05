@@ -19,6 +19,7 @@ func MarkdownReply(description *pb.MessageDescription, chain *pb.MessageChain, r
 	if err != nil {
 		return nil, &Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: err.Error()}
 	}
+	text.CoreMarkdown = true
 	text.Text = prefix + text.Text
 	offset := uint32(len(utf16.Encode([]rune(prefix))))
 	for _, entity := range text.Entities {

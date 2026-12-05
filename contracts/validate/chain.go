@@ -27,6 +27,7 @@ func AdapterChain(c *pb.MessageChain) error {
 	return outboundChain(c, true)
 }
 
+// outboundChain 检查出站链并保留共享错误码，prepared 决定是否接受 Core 已解析的媒体字段。
 func outboundChain(c *pb.MessageChain, prepared bool) error {
 	if err := chain(c, "", false, prepared); err != nil {
 		code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT

@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // runInProcess 使用 Core 显式提供的参数运行插件；环境变量、工作目录与默认 Logger 保持进程级含义。
@@ -69,10 +70,12 @@ type componentSession struct {
 
 var defaultSession atomic.Pointer[componentSession]
 
+// init 将进程内启动入口和分类包所需的组件运行态接入共享登记表。
 func init() {
 	inproc.Plugin = func(plugin any, l *inproc.Launch) error { return runInProcess(plugin.(*Plugin), l) }
 	inproc.Adapter = adapterRunner{}
 	dbhook.Logger = componentLogger
+
 	registry.Parent = func(ctx context.Context) (*wire.Inbound, bool) {
 		c, ok := ctx.Value(serviceContextKey{}).(*invocation)
 		if !ok {
@@ -80,9 +83,14 @@ func init() {
 		}
 		return c.inbound, c.active.Load()
 	}
-	registry.Action = func(ctx context.Context, to, name string, version uint32, params, options any) (json.RawMessage, error) {
-		return callAction(ctx, nil, to, name, version, params, options.([]SendOption)...)
+	registry.Action = func(ctx context.Context, to, name string, version uint32, params any, options ...sendapi.Option) (json.RawMessage, error) {
+		return callAction(ctx, nil, to, name, version, params, options...)
 	}
+
+	registry.Translate = translateDefault
+	registry.DataDir = dataDir
+	registry.PackageDir = packageDir
+	registry.ProfileOverrides = profileOverrides
 	registry.Session = currentSession
 	registry.Call = callService
 	registry.Decode = decodeInvocation

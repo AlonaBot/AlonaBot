@@ -11,6 +11,20 @@ import (
 
 // 标准操作复用已发行的 Adapter RPC 名称。
 const (
+	// Version 标识标准操作及其能力的版本。
+	Version uint32 = 1
+	// SendCapability 标识消息发送能力。
+	SendCapability = "message.send"
+	// EditCapability 标识消息编辑能力。
+	EditCapability = "message.edit"
+	// DeleteCapability 标识消息撤回能力。
+	DeleteCapability = "message.delete"
+	// MediaCapability 标识平台媒体读取能力。
+	MediaCapability = "media.read"
+	// NodesCapability 标识转发节点读取能力。
+	NodesCapability = "message.read_nodes"
+	// CommandsCapability 标识命令菜单同步及管理能力。
+	CommandsCapability = "commands.sync"
 	// SendRPC 发送消息链。
 	SendRPC = "adapter.send"
 	// CheckMessageName 标识只读消息预检的标准操作。
@@ -47,12 +61,12 @@ func All() []Operation {
 	return []Operation{
 		{SendRPC, "sdk/message.send", "", pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterSendRequest{} }, func() proto.Message { return &pb.SendResult{} }},
 		{CheckMessageRPC, CheckMessageName, "", pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterSendRequest{} }, func() proto.Message { return &pb.CheckMessageResponse{} }},
-		{EditRPC, "sdk/message.edit", "message.edit", pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterEditRequest{} }, func() proto.Message { return &pb.SendResult{} }},
-		{DeleteRPC, "sdk/message.delete", "message.delete", pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterDeleteRequest{} }, func() proto.Message { return &pb.DeleteResult{} }},
-		{MediaReadRPC, "sdk/media.read", "", pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.AdapterMediaReadRequest{} }, func() proto.Message { return &pb.ReadResponse{} }},
-		{NodesRPC, "sdk/message.read_nodes", "", pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterReadNodesRequest{} }, func() proto.Message { return &pb.ReadNodesResponse{} }},
-		{SyncRPC, "sdk/commands.sync", "commands.sync", pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.AdapterCommandsSyncRequest{} }, func() proto.Message { return &pb.AdapterCommandsSyncResponse{} }},
-		{MenuRPC, "sdk/command.menu", "commands.sync", pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.CommandMenuRequest{} }, func() proto.Message { return &pb.CommandMenuResponse{} }},
+		{EditRPC, "sdk/message.edit", EditCapability, pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterEditRequest{} }, func() proto.Message { return &pb.SendResult{} }},
+		{DeleteRPC, "sdk/message.delete", DeleteCapability, pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterDeleteRequest{} }, func() proto.Message { return &pb.DeleteResult{} }},
+		{MediaReadRPC, "sdk/media.read", MediaCapability, pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.AdapterMediaReadRequest{} }, func() proto.Message { return &pb.ReadResponse{} }},
+		{NodesRPC, "sdk/message.read_nodes", NodesCapability, pb.ActionScope_ACTION_SCOPE_CHAT, func() proto.Message { return &pb.AdapterReadNodesRequest{} }, func() proto.Message { return &pb.ReadNodesResponse{} }},
+		{SyncRPC, "sdk/commands.sync", CommandsCapability, pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.AdapterCommandsSyncRequest{} }, func() proto.Message { return &pb.AdapterCommandsSyncResponse{} }},
+		{MenuRPC, "sdk/command.menu", CommandsCapability, pb.ActionScope_ACTION_SCOPE_ACCOUNT, func() proto.Message { return &pb.CommandMenuRequest{} }, func() proto.Message { return &pb.CommandMenuResponse{} }},
 	}
 }
 
@@ -68,7 +82,7 @@ func Find(name string) (Operation, bool) {
 
 // Declaration 从实际 RPC 类型生成操作的参数与结果 Schema。
 func (o Operation) Declaration() *pb.ActionDeclaration {
-	return &pb.ActionDeclaration{Name: o.Name, Version: 1, Scope: o.Scope, ParamsSchemaJson: schema(o.Request(), true), ResultSchemaJson: schema(o.Response(), false)}
+	return &pb.ActionDeclaration{Name: o.Name, Version: Version, Scope: o.Scope, ParamsSchemaJson: schema(o.Request(), true), ResultSchemaJson: schema(o.Response(), false)}
 }
 
 func schema(m proto.Message, params bool) string {

@@ -2,7 +2,8 @@
 
 ### Added
 
-- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在握手前汇总声明错误。升级共享定义包可改用 `message.DefineExtension`、`sdk.DefineAdapterEvent`、`action.Define`、`sdk.DefinePermission`；动作调用保留 JSON 原文、类型化结果及安全错误，协议版本保持不变。用法见[类型化定义](../../docs/zh-CN/reference/agent/outbound-messages.md#在共享包定义平台功能)。
+- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在业务准备前汇总声明错误，失败经认证握手后向 Core 回传注册阶段诊断。升级共享定义包可改用 `message.DefineExtension`、`event.Define`、`action.Define`、`permission.Define`，扩展通过 `adapter.ExtensionFrom` 直接注册同一份共享定义，原 `adapter.Extension` 入口继续可用；动作调用保留 JSON 原文、类型化结果及安全错误，协议版本保持不变。用法见[类型化定义](../../docs/zh-CN/reference/agent/outbound-messages.md#在共享包定义平台功能)。
+- SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包，原顶层入口保留兼容别名和薄包装。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
 
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
@@ -14,6 +15,11 @@
 
 ### Fixed
 
+- 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例不可读媒体及出站 Hook 中的确认在副作用前拒绝。回复前缀记账覆盖 Hook 前插文本。
+- 独立发送保留缺少物理明细时的 partial、已确认 ID、主 ID 与原错；每次物理发送前尊重取消。冻结阶段汇总无效支持键和空处理器，生产能力及操作目录沿用静态实例类型的冻结声明；旧非泛型 SDK 工程获得明确升级诊断。
+- 共享扩展的 `Describe` 在调用时保存示例 JSON 快照与原始编码错误，后续复用输入或修改 `Descriptor` 返回字节保持注册示例不变。
+- 无效 Adapter 声明在 TCP 和 stdio 下经现有认证与 `SESSION_ERROR` 保留 REGISTER 阶段及类型化错误码；重复事件按名称、扩展和动作按名称及版本诊断，完整原因留在 Adapter 本地，并在运行锁及业务准备前结束。
+- 类型化载荷 Schema 保留具名嵌入的对象层次及实际 JSON 编码；声明校验独立汇总组合与权限引用错误，坏扩展示例只按定义校验。回执按首次出现顺序去重逻辑消息 ID，并在记录时复制输入切片，全部物理操作继续保留。
 - Agent 的消息事件在 Raw 处理器之前执行，避免任意消息监听提前消费提及、私聊或唤醒词消息；路径命令和全部五种文本匹配继续优先，Agent 返回停止传播后跳过后续 Raw 与消息事件 ([#378](https://github.com/AlonaBot/AlonaBot/pull/378))。
 - Core 在推进接收游标前校验普通入站消息链，并复检 PreEvent 返回的消息结构，防止畸形实体范围进入插件 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 平台发送部分失败且回复关联写入同时失败时，调用方收到两个错误原因和已有回执，保留原平台错误码与 trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
@@ -28,8 +34,10 @@
 
 ### Changed
 
-- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回具体实例。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `HTTPProvider` 提供托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
-- Core 与 Adapter 需用配套源码构建。内部发送与预检请求 `AdapterSendRequest.markdown_reply` 新增可选渲染指令，使自动回复前缀与通用 Markdown 正文在同一次平台发送中合并，并保留实体和原片段回执。现行协议主版本保持 1。
+- 共享类型化事件与权限定义迁入 `sdk/event.Define` 与 `sdk/permission.Define`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
+
+- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `HTTPProvider` 提供托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
+- Core 与 Adapter 需用配套源码构建。内部发送与预检请求保留可选 `AdapterSendRequest.markdown_reply` 指令；新增可选 `TextSegment.core_markdown` 格式归属，Hook 继续接收渲染后的文本及回复前缀。Core 在消息入口清除外部归属，并在每次 Hook 后从可追溯原文恢复；新增 Markdown 由 Core 渲染。现行协议主版本保持 1。
 
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/zh-CN/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
 - 支持组件配置按字段热更新或重启，新增独立配置修订、幂等应用与状态核对；保留 Profile 即时覆盖和原始代次回滚 ([#358](https://github.com/AlonaBot/AlonaBot/pull/358))。

@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
+// checkMessage 按实例代次取得冻结分发，在锁外执行只读预检并保留状态和安全错误。
 func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. 解码请求，在运行锁下核对实例代次并取得本次执行对象。
 	request := &pb.AdapterSendRequest{}
@@ -16,7 +17,7 @@ func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wir
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
-	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration)
+	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
 	if safe != nil {
 		r.mu.Unlock()
 		return wire.Response{Err: safe}

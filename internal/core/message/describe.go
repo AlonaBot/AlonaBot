@@ -86,6 +86,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe := decodeMessageQuery(in, request); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
+	clearMarkdownOrigins(request.Chain)
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	if invocation != nil && invocation.SendForbidden {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"})
@@ -112,13 +113,9 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
 
-	// 2. 来源保留原 token 与类别，Store 只在授权成功后填可信 MIME。
-	for _, source := range allMediaSources(request.Chain) {
-		prepared, err := s.checkSource(ctx, caller, target, source)
-		if err != nil {
-			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
-		}
-		source.Mime = prepared.Mime
+	// 2. 与发送共用签发前视图，清除输入 token 并采用 Store 的完整来源快照。
+	if err := s.prepareCheckChain(ctx, caller, target, request.Chain); err != nil {
+		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
 	}
 	if err := ctx.Err(); err != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
@@ -130,6 +127,38 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 		return checkResponse(status, safe)
 	}
 	return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, nil)
+}
+
+// prepareCheckChain 清除 chain 中未签发的按钮 token，并以授权后的来源及元数据替换媒体字段。
+// chain 必须已通过结构校验；来源错误时可能已更新前面的片段，全程不签发或取件。
+func (s *Service) prepareCheckChain(ctx context.Context, caller router.Caller, target *pb.Target, chain *pb.MessageChain) error {
+	// 1. 媒体 Store 负责原 token、来源类别及其嵌套元数据的可信快照。
+	for _, source := range allMediaSources(chain) {
+		prepared, err := s.checkSource(ctx, caller, target, source)
+		if err != nil {
+			return err
+		}
+		source.Source = prepared.Source
+		source.Mime = prepared.Mime
+	}
+
+	// 2. 嵌套转发内的按钮也只展示签发前字段。
+	clearUnissuedButtons(chain)
+	return nil
+}
+
+// clearUnissuedButtons 清除 chain 及嵌套转发中所有按钮的 CoreToken，保留其余字段。
+func clearUnissuedButtons(chain *pb.MessageChain) {
+	for _, segment := range chain.GetSegments() {
+		for _, row := range segment.GetButtons().GetRows() {
+			for _, button := range row.GetButtons() {
+				button.CoreToken = nil
+			}
+		}
+		for _, item := range segment.GetForward().GetItems() {
+			clearUnissuedButtons(item.GetChain())
+		}
+	}
 }
 
 func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {

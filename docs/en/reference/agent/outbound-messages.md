@@ -1,14 +1,14 @@
 # Query and check outbound messages by target
 
-Interactive rounds query through their current Handler and send through that Context. Scheduled tasks query and send through root functions using their saved session and instance. Queries apply current session/send admission. Context methods preserve the trusted parent call, Actor and original-target reply permission.
+Interactive rounds query through their current Handler and send through that Context. Scheduled tasks query and send through package-level functions using their saved session and instance. Queries apply current session/send admission. Context methods preserve the trusted parent call, Actor and original-target reply permission.
 
 ```go
-description, err := c.DescribeMessage(c.Session(), sdk.Via(c.Instance()))
+description, err := c.DescribeMessage(c.Session(), send.Via(c.Instance()))
 if err != nil {
     return err
 }
 // Use description.Formats, Extensions and Combinations for this round's tools.
-status, err := c.CheckMessage(c.Session(), content, sdk.Via(c.Instance()))
+status, err := c.CheckMessage(c.Session(), content, send.Via(c.Instance()))
 if err != nil {
     return err
 }
@@ -19,7 +19,7 @@ _, err = c.Send(content)
 return err
 ```
 
-Root signatures are `sdk.DescribeMessage(ctx, to, opts...) (*message.OutboundDescription, error)` and `sdk.CheckMessage(ctx, to, content, opts...) (message.SupportStatus, error)`. Options use the existing `sdk.Via(instanceID)`. `to` is a session SID; Via selects the instance. Root functions retain `sdk.Send`'s independent-call permission behavior; interactive replies use Context methods.
+Package-level signatures are `send.DescribeMessage(ctx, to, opts...) (*message.OutboundDescription, error)` and `send.CheckMessage(ctx, to, content, opts...) (message.SupportStatus, error)`. Options use the existing `send.Via(instanceID)`. `to` is a session SID; Via selects the instance. Package-level functions retain `send.Send`'s independent-call permission behavior; interactive replies use Context methods.
 
 `message.StandardFormats()` defines field Schemas and complete `send_message` examples for text, markdown, image, video, voice, file, mention, quote, forward and buttons. Standard part fields are `text/entities`, `content`, `source/caption` (plus `filename/mime` for files), `user_id/display`, `message_ref`, `nodes` and `rows`. SDK results provide the complete Schemas and recursive nodes. Entity offsets and lengths count UTF-16 code units; entity types retain SDK numeric enum values. A forward node selects bot-authored `parts` or a confirmed `message_ref` from the same target/instance. Choice buttons expose only `label`.
 
@@ -27,13 +27,13 @@ Description JSON uses snake_case. Standard formats have version 1. Undeclared fo
 
 The extension catalog preserves the full name, version, description, payload Schema, payload example and AdapterID. The Agent wraps the example as `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`. Combination descriptions list a rule name, affected formats and a send example. Platforms enforce those rules through `Registry.WithCheck`.
 
-Preflight shares send authorization, chain validation, format policy and extension Schema checks. The media Store checks the source Session, expiry and full target grant. It reads trusted MIME while retaining the original source kind and token. Platform preflight receives buttons before token issuance. It returns `unknown` when decisive metadata is unavailable and `unsupported` when a rule rejects the chain. Preflight is read-only and preserves both status and error details.
+Preflight shares send authorization, chain validation, format policy and extension Schema checks. The media Store checks the source Session, expiry and full target grant. It replaces MIME and Incoming size, expiry and readability from its stored snapshot while retaining the original source kind and authorization token. Known unreadable Incoming sources are rejected before cross-instance retrieval; same-instance platform-file reuse remains available. Platform preflight receives buttons with CoreToken cleared before issuance. It returns `unknown` when decisive metadata is unavailable and `unsupported` when a rule rejects the chain. Preflight is read-only and preserves both status and error details.
 
-After the final BeforeSend rewrite, Core checks the final chain and every media source. When the chain contains buttons or media that needs a lease, Core runs Adapter preflight before issuing tokens or leasing media. A plain text send needs only the platform send RPC.
+Ordinary BeforeSend Hooks receive rendered rich text with reply prefixes already applied. Core clears external `core_markdown` values after every Hook and restores generic Markdown attribution only for equal round trips or uniquely matching original text. After rewriting text, a Hook can return explicit `message.Markdown(...)` for Core to render under Markdown policy. Native `Text.Format` continues to select platform-parsed Markdown. Send and Edit check final instance formats and limits after the last BeforeSend rewrite; Send also checks every media source. When the chain contains buttons or media that needs a lease, Core runs Adapter preflight before issuing tokens or leasing media. A plain text send needs only the platform send RPC.
 
-To associate physical receipts with the original parts, use `c.Send(content, sdk.RequireOriginalSegmentIndexes())` or `c.SendTo(to, content, sdk.Via(instance), sdk.RequireOriginalSegmentIndexes())` for interactive sends, and `sdk.Send(ctx, to, content, sdk.Via(instance), sdk.RequireOriginalSegmentIndexes())` for scheduled sends. This option applies only to sends. DescribeMessage, CheckMessage, ReadNodes and platform actions accept only Via; passing this option returns INVALID_ARGUMENT.
+To associate physical receipts with the original parts, use `c.Send(content, send.RequireOriginalSegmentIndexes())` or `c.SendTo(to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())` for interactive sends, and `send.Send(ctx, to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())` for scheduled sends. This option applies only to sends. DescribeMessage, CheckMessage, ReadNodes and platform actions accept only Via; passing this option returns INVALID_ARGUMENT.
 
-With RequireOriginalSegmentIndexes enabled, Core tracks caller-input indexes for both interactive and root sends without a parent call. Core-inserted quotes, mentions and standalone prefixes have no caller source. Changes to existing text retain its source; a threshold-based forward wrapper maps to all wrapped original segments. Every physical result, status and error is preserved. AfterSend, debug observation and reply-decoration bookkeeping continue to receive the actual sent chain and internal platform indexes.
+With RequireOriginalSegmentIndexes enabled, Core tracks caller-input indexes for both interactive and package-level sends without a parent call. Core-inserted quotes, mentions and standalone prefixes have no caller source. Changes to existing text retain its source; a threshold-based forward wrapper maps to all wrapped original segments. Every physical result, status and error is preserved. AfterSend, debug observation and reply-decoration bookkeeping continue to receive the actual sent chain and internal platform indexes.
 
 After each BeforeSend response, Core applies existing side-effect-free normalization and validation, then immediately compares the chain. Equal responses and sends without Hooks retain the original-index mapping. The first non-equal rewrite, including a caption-only change, returns FAILED_PRECONDITION with `rich receipt attribution unavailable after BeforeSend rewrite` and a REJECTED receipt, before button issuance, media leases or platform delivery. Later Hooks that would restore the content are not executed. Ordinary Send, SendTo, SendText and Stream retain their existing calling conditions and Hook rewriting behavior. Rich sends requiring attribution to original parts explicitly pass this option.
 
@@ -44,40 +44,98 @@ Before reading a local file that needs user confirmation, call `tool.ConfirmRequ
 Plugins and Adapters can import the same typed definitions, keeping names and versions in one place:
 
 ```go
-var Face = message.DefineExtension[FacePayload]("sample.face", 1)
-var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
-var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
-var Mute = sdk.DefinePermission("sample.mute").Implies(sdk.ChatAdmin)
+package sampleapi
 
-// Plugin sends, subscriptions and calls reference the definitions.
-content := Face.Segment(FacePayload{ID: 1})
-subscription := Poke.Subscription()
-result, err := SetMute.Call(c, to, MuteParams{}, sdk.Via(instance))
+import (
+	"github.com/AlonaBot/AlonaBot/sdk/event"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
+)
+
+// FacePayload holds the platform face ID.
+type FacePayload struct {
+	ID int `json:"id"`
+}
+
+// PokePayload holds the platform user receiving the interaction.
+type PokePayload struct {
+	UserID string `json:"user_id"`
+}
+
+// MuteParams selects a platform user and mute state.
+type MuteParams struct {
+	UserID string `json:"user_id"`
+	Muted  bool   `json:"muted"`
+}
+
+// MuteResult holds the mute state returned by the platform.
+type MuteResult struct {
+	Muted bool `json:"muted"`
+}
+
+// Face binds the shared face format and its display example.
+var Face = message.DefineExtension[FacePayload]("sample.face", 1).
+	Describe("Platform face by ID", FacePayload{ID: 1})
+
+// Poke binds the shared interaction event.
+var Poke = event.Define[PokePayload]("sample.poke", 1)
+
+// SetMute binds the chat-scoped mute action.
+var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
+
+// Mute declares the platform mute permission and its implications.
+var Mute = permission.Define("sample.mute").Implies(permission.ChatAdmin)
 ```
 
-Extensions expose name/version through `Key`, accept a typed example through `Describe`, return payload Schema and metadata through `Descriptor`, and check segment identity before `Decode`. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Registry.Events`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
-
-Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` returns `Result.Value`, complete `Result.Raw` and a safe error together; decoding failures retain Raw. `CallRaw` returns the original result. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Adapter dispatch gives nonempty Raw priority.
-
-## Register the Adapter implementation
+The Adapter binds shared definitions to its account methods in `Registry[I]`, freezing the identity, description, example and Schema for registration. In this example, `platform` implements `adapter.Adapter[*Instance]`; `Instance` implements account lifecycle plus `SendFace(context.Context, string, sampleapi.FacePayload) (*message.SendResult, *errcode.Error)` and `SetMute(context.Context, string, sampleapi.MuteParams) (*adapter.ActionResult[sampleapi.MuteResult], *errcode.Error)`:
 
 ```go
-func (*platform) Registry() *adapter.Registry[*instance] {
-    return adapter.NewRegistry[*instance]("sample").
-        Messages(adapter.Handle(Face, (*instance).SendFace)).
-        Actions(adapter.HandleAction(SetMute, (*instance).SetMute)).
-        Events(Poke).
-        Permissions(Mute).
-        Support(message.StandardImage.Key(), adapter.FormatPolicy{
-            Sources: []message.MediaSourceName{message.SourceHTTPSURL},
-        })
+package sampleadapter
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+)
+
+// Registry binds shared definitions to account instance methods.
+func (*platform) Registry() *adapter.Registry[*Instance] {
+	return adapter.NewRegistry[*Instance]("sample").
+		Messages(adapter.Handle(sampleapi.Face, (*Instance).SendFace)).
+		Events(sampleapi.Poke).
+		Actions(adapter.HandleAction(sampleapi.SetMute, (*Instance).SetMute)).
+		Permissions(sampleapi.Mute)
+}
+
+```
+
+The plugin sends through the same `sampleapi.Face`:
+
+```go
+package sampleplugin
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk"
+)
+
+// sendFace sends through the definition registered by the Adapter.
+func sendFace(c *sdk.EventContext) error {
+	_, err := c.Send(sampleapi.Face.Segment(sampleapi.FacePayload{ID: 1}))
+	return err
 }
 ```
 
-`Adapter[I].Start` returns the concrete account instance `I`. `Instance` provides `Account` and `Stop`. Implement `TextSender`, `MentionSender`, the media Senders or `ForwardSender` according to platform support. The default routes independent segments in order. `ChainSender` takes the complete chain and uses `Receipt` to retain input segment indexes for each physical operation. Enable Markdown with `Support` and `TextSender`. Enable quotes and buttons with `Support` and `ChainSender`. Publish combination descriptions with `WithCombinations`, apply them in read-only `WithCheck`, and add platform capabilities with `WithCapabilities`. Built-in capabilities must match the method set and version 1. Text and Markdown use their own explicit limits. Markdown is rendered into text with entities after its format policy passes. Declare HTTP routes through the optional `HTTPProvider.HTTP()` method.
+Extensions expose name/version through `Key`, immediately encode and retain a typed example as a JSON snapshot with its original error through `Describe`, return payload Schema, metadata and independent example bytes through `Descriptor`, and check segment identity before `Decode`. Later changes to slices, maps or pointers in the input, or to returned example bytes, leave the stored snapshot unchanged. Calling `Describe` again replaces the snapshot and error in that definition copy. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Declaration`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
 
-`sdk.RunAdapter` freezes one snapshot at each startup and calls `Descriptor.Validate()` before the handshake. Registration, action discovery and dispatch share that snapshot for the Session. Extension payloads pass the frozen Schema before they are decoded to Go values and dispatched to the platform. Restarting reads the registry again. The build entry point `New()` returns an implementation of `adapter.Adapter[I]`.
+Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` preserves the complete `Result.Raw` alongside any safe error and stores the decoded value in `Result.Value`. If decoding fails, it returns the original JSON with the decoding error. `CallRaw` returns the original JSON and the call error. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Methods bound through `adapter.HandleAction` return `adapter.ActionResult`: set `Raw` when platform JSON is available, or set `Value` for the binding to encode.
+
+## Register Adapter implementations
+
+`Adapter[I].Registry()` returns `Registry[I]`, and `Start` returns that instance type. Instances implement standard Senders; `ChainSender` handles complete chains. Enable Markdown explicitly with `Support(message.StandardMarkdown.Key(), policy)` and implement `TextSender`. Quotes and buttons also require `ChainSender`. `Support` accepts version 1 standard format keys; unknown names or versions fail during freezing. Use `WithCombinations` for descriptions, `WithCheck` for read-only checks, and `HTTPProvider.HTTP()` for hosted routes.
+
+Each Session freezes declarations and dispatch before the runtime lock or business preparation, aggregating errors through `Descriptor.Validate()`. Registration, operation discovery and dispatch share this snapshot; extra dynamic methods on production instances leave frozen capabilities unchanged. Bind shared extensions with `adapter.Handle`; standalone declaration conversion remains available through `adapter.ExtensionFrom`. Invalid declarations complete only the authentication handshake, then report the REGISTER phase and typed error code through the existing `SESSION_ERROR` path. Events are unique by name; extensions and actions are unique by name and version. Duplicates retain `ALREADY_EXISTS`. The Adapter keeps complete aggregated causes locally while Core receives the safe message `invalid adapter descriptor`. This path ends before the runtime lock, configuration preparation, HTTP listening, configuration snapshots or PREPARED. Extension, event and action payload Schemas reject `oneOf`, `anyOf` and `allOf` outside resource nodes.
 
 Adapters can construct standard events with `adapter.MessageCreated`, `MessageEdited`, `MessageDeleted`, `MemberJoined`, `MemberLeft`, `ReactionAdded` and `ButtonClicked`, passing a base event and typed payload. The base event supplies source, session and associated-message fields.
 
-Use `adapter.NewReceipt(to, instanceID)` for one logical send. After each physical operation, `Add(part)` assigns a consecutive PartIndex and retains SegmentIndexes, every platform ID, the unavailable-ID flag and the error. After the first failure, call `MarkNotAttempted(groups...)` with the remaining operations' segment-index groups. `Result(acceptedAt, capabilitiesUsed)` retains every physical receipt: all accepted yields accepted; some accepted yields partial; none accepted with an unknown yields unknown; otherwise rejected. The first accepted message ID is primary; the first operation error accompanies the result.
+Use `adapter.NewReceipt(to, instanceID)` for one logical send. After each physical operation, `Add(part)` assigns a consecutive PartIndex and copies SegmentIndexes and PlatformMessageIDs as a snapshot at recording time. Callers can reuse those input buffers; the Error object, unavailable-ID flag and other fields retain their existing semantics. If a failure stops execution, call `MarkNotAttempted(groups...)` with the remaining operations' segment-index groups. `Result(acceptedAt, capabilitiesUsed)` retains every physical receipt: all accepted yields accepted; some accepted yields partial; none accepted with an unknown yields unknown; otherwise rejected. The logical result deduplicates accepted message IDs in first-occurrence order, with the first as primary. A markup update to the same message keeps its separate physical receipt, and album IDs keep their order. The first operation error accompanies the result. When an independent Sender returns partial with confirmed IDs and no physical details, an unknown part retains those IDs, the original error and segment attribution. The logical result preserves the Sender primary ID and marks remaining segments not_attempted. Cancellation or deadline expiry is checked before every physical send, preserving all receipts already obtained.

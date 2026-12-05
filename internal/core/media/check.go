@@ -8,8 +8,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// PrepareCheckSource 核对来源 Session、期限和完整目标授权，返回原来源的独立副本及可信 MIME。
+// PrepareCheckSource 核对来源 Session、期限、目标授权及已知取件能力，返回保留原 token 的可信来源副本。
 // 只读取受管元数据；不取件、打开文件、签发令牌或增加持有及预算。
+// 不可读来源按登记的完整实例身份判断跨实例取件，活跃 Session 的文件复用仍由租约核对。
 func (s *Store) PrepareCheckSource(ctx context.Context, c router.Caller, target *pb.Target, source *pb.MediaSource) (*pb.MediaSource, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -19,7 +20,7 @@ func (s *Store) PrepareCheckSource(ctx context.Context, c router.Caller, target 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	// 2. 复制原来源，引用只采用 Store 的 MIME；外链与内联来源清空 MIME。
+	// 2. 来源元数据采用 Store 快照；不可读入站来源只允许当前同实例复用平台文件。
 	prepared := proto.CloneOf(source)
 	switch value := source.GetSource().(type) {
 	case *pb.MediaSource_MediaRef:
@@ -33,6 +34,13 @@ func (s *Store) PrepareCheckSource(ctx context.Context, c router.Caller, target 
 		if err != nil {
 			return nil, err
 		}
+		if access.unsupported {
+			instance := access.object.source.instance
+			if target.GetAdapterInstanceId() != instance.InstanceID() || target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
+				return nil, mediaCallError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "media source does not support reads")
+			}
+		}
+		prepared.Source = &pb.MediaSource_IncomingRef{IncomingRef: incomingDescription(value.IncomingRef.GetToken(), access)}
 		prepared.Mime = ""
 		if access.object.mime != nil {
 			prepared.Mime = *access.object.mime

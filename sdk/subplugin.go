@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 // SubPlugin 提供一层逻辑路由分组、命令与 Hook 的缺省权限和同名配置视图。
@@ -29,7 +31,10 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 }
 
 // Permission 设置子插件内命令、文本匹配和 Hook 的缺省权限。
-func (s *SubPlugin) Permission(p Permission) *SubPlugin { s.commands.Permission(p); return s }
+func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
+	s.commands.Permission(p)
+	return s
+}
 
 // Config 返回可在登记时保存的同名顶层 object 视图；准备完成前读取会 panic。
 func (s *SubPlugin) Config() config.Values {
@@ -121,7 +126,7 @@ func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 func (r *SubPlugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
 
 // On 开始登记事件路由。
-func (r *SubPlugin) On(eventType EventType) *EventBuilder {
+func (r *SubPlugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
 }
 

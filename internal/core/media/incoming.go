@@ -99,19 +99,27 @@ func (s *Store) issueIncoming(object *incomingObject, c router.Caller, targets [
 		access.targets = append(access.targets, proto.CloneOf(target))
 	}
 	s.incomingTokens[id] = access
-	result := &pb.IncomingMedia{Token: id, ExpiresAtUnixMs: expires.UnixMilli(), Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED}
-	if object.size != nil {
-		result.Size = proto.Uint64(*object.size)
-	}
-	if object.mime != nil {
-		result.Mime = proto.String(*object.mime)
-	}
+	access.unsupported = true
 	if !object.source.unsupported {
 		if _, ok := object.source.instance.(adapter.MediaReader); ok {
-			result.Readability = pb.MediaReadability_MEDIA_READABILITY_READABLE
+			access.unsupported = false
 		}
 	}
-	access.unsupported = result.Readability == pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
+	return incomingDescription(id, access)
+}
+
+// incomingDescription 从已授权访问及对象快照复制元数据；调用方须持有 Store.mu。
+func incomingDescription(id string, access *incomingAccess) *pb.IncomingMedia {
+	result := &pb.IncomingMedia{Token: id, ExpiresAtUnixMs: access.expires.UnixMilli(), Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED}
+	if !access.unsupported {
+		result.Readability = pb.MediaReadability_MEDIA_READABILITY_READABLE
+	}
+	if access.object.size != nil {
+		result.Size = proto.Uint64(*access.object.size)
+	}
+	if access.object.mime != nil {
+		result.Mime = proto.String(*access.object.mime)
+	}
 	return result
 }
 

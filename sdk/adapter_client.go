@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // AdapterClient 绑定 Handler 的可信平台身份；动作沿用父调用的权限、取消与期限。
@@ -53,10 +55,10 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 
 // CallAction 实现 action.Caller；空 to 按声明选择当前会话或账号，显式 to 沿用发信许可。
 // 默认使用绑定实例，Via 可显式选择其他实例并接受原有权限检查。
-func (a *AdapterClient) CallAction(to string, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
-	options := append([]SendOption{Via(a.instanceID)}, opts...)
+func (a *AdapterClient) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
+	options := append([]sendapi.Option{sendapi.Via(a.instanceID)}, opts...)
 	if to == "" {
-		options = append(options, func(o *sendOptions) { o.actionDefaultTarget = true })
+		options = append(options, func(o *registry.SendOptions) { o.ActionDefaultTarget = true })
 	}
 	return a.context.CallAction(to, name, version, params, options...)
 }

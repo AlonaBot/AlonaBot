@@ -87,6 +87,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(defaultTarget, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid SendRequest protobuf: "+err.Error())
 	}
+	clearMarkdownOrigins(request.Chain)
 
 	// 2. 显式目标先补齐实例与账号，否则沿用可信父调用的默认目标，再检查发送许可。
 	target := request.To
@@ -147,11 +148,9 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		if replyIndexes != nil {
 			beforeHook = proto.CloneOf(request.Chain)
 		}
-		var prefixChain *pb.MessageChain
-		if decoration.markdown != nil {
-			prefixChain = proto.CloneOf(request.Chain)
-		}
+		previousHook := proto.CloneOf(request.Chain)
 		check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+			restoreEquivalentMarkdownOrigins(previousHook, chain)
 			if safe := s.checkChain(ctx, chain, target); safe != nil {
 				return safe
 			}
@@ -162,12 +161,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
 			}
-			if decoration.markdown != nil {
-				decoration.rebaseMarkdown(prefixChain, chain)
-				if decoration.markdown != nil {
-					prefixChain = proto.CloneOf(chain)
-				}
-			}
+			previousHook = proto.CloneOf(chain)
 			return nil
 		}
 		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_SEND, "", target, request.Chain, invocation, check)
@@ -201,24 +195,8 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := checkExtensions(instance, request.Chain); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
-	var prefixedText *pb.TextSegment
-	if decoration.markdown != nil {
-		rendered, safe := validate.MarkdownReply(description, request.Chain, decoration.markdown)
-		if safe == nil {
-			prefixedText = rendered
-			ctx = adapter.WithMarkdownReply(ctx, decoration.markdown)
-		} else if safe.Code == pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
-			decoration.forgetMarkdown()
-		} else {
-			return reject(target, safe.Code, safe.Message)
-		}
-	}
-	for _, source := range allMediaSources(request.Chain) {
-		prepared, err := s.checkSource(ctx, caller, target, source)
-		if err != nil {
-			return rejectError(target, err)
-		}
-		source.Mime = prepared.Mime
+	if err := s.prepareCheckChain(ctx, caller, target, request.Chain); err != nil {
+		return rejectError(target, err)
 	}
 	sources := mediaSources(request.Chain)
 	var reader adapter.MediaSession
@@ -280,9 +258,6 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err != nil {
 		return rejectError(target, err)
 	}
-	if prefixedText != nil {
-		markdown.ReplySegment(observedChain, decoration.markdown.SegmentPath).Data = &pb.Segment_Text{Text: prefixedText}
-	}
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
 		var release func()
@@ -329,15 +304,24 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return response(mapped, sendError)
 }
 
+// checkChain 补齐 chain 中的引用目标并替换 Markdown 渲染片段，再检查完整结构。
+// 错误时可能已补齐前面的引用；其余文本字段和来源保持原值。
 func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
+	// 1. 以本次目标补齐引用身份，保持 SDK 往返视图一致。
 	if safe := s.completeReferences(chain, target); safe != nil {
 		return safe
 	}
-	// 校验渲染结果的结构，同时保留原格式，使 Hook 和最终分发使用同一份策略。
+
+	// 2. Hook 接收渲染后的文本与回复修饰，Core 归属保留到最终策略门禁。
 	rendered, safe := s.renderMarkdown(ctx, chain, target)
 	if safe != nil {
 		return safe
 	}
+	if rendered != chain {
+		chain.Segments = rendered.Segments
+	}
+
+	// 3. 按完整渲染链检查结构，保留共享校验的错误分类。
 	if err := validate.Chain(rendered); err != nil {
 		var validation *validate.Error
 		if errors.As(err, &validation) {
@@ -348,6 +332,7 @@ func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target
 	return nil
 }
 
+// completeReferences 按 target 递归补齐 chain 中引用的 Target；错误时保留已补齐的前序引用。
 func (s *Service) completeReferences(chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
 	for _, segment := range chain.GetSegments() {
 		if reference := segment.GetReference(); reference.GetTarget() != nil {

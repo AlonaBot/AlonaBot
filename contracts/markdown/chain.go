@@ -16,6 +16,7 @@ func RichChain(chain *pb.MessageChain) (*pb.MessageChain, error) {
 			if err != nil {
 				return nil, fmt.Errorf("segment[%d]: %w", index, err)
 			}
+			text.CoreMarkdown = true
 			if rendered == chain {
 				rendered = proto.CloneOf(chain)
 			}

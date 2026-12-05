@@ -268,6 +268,7 @@ import (
  "io"
  pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
  "github.com/AlonaBot/AlonaBot/sdk"
+ "github.com/AlonaBot/AlonaBot/sdk/rule"
  "github.com/AlonaBot/AlonaBot/sdk/service"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
@@ -278,6 +279,7 @@ func observe(kind string) error {
  closeErr := response.Body.Close()
  if err != nil { return err }; return closeErr
 }
+// New 构造唤醒探针，检查迁移状态并记录命令、服务与 HTTP 的触发。
 func New() *sdk.Plugin {
  p := sdk.NewPlugin()
  sqlitedb.Migrate(p,func(ctx context.Context,db *sql.DB) error {
@@ -288,7 +290,7 @@ func New() *sdk.Plugin {
   if err:=db.QueryRowContext(ctx,"SELECT value FROM wake_marker").Scan(&value);err!=nil{return err}
   if value!="original"{return fmt.Errorf("database value changed: %q",value)};return nil
  })
- p.Command("ping").Rule(sdk.ToMe()).Handle(func(c *sdk.CommandContext) error {
+ p.Command("ping").Rule(rule.ToMe()).Handle(func(c *sdk.CommandContext) error {
   ev:=c.Event();if c.User()!="loop:alice" || c.Session()!="loop:group#topic" || ev.Actor.ExternalUserID!="alice" { return fmt.Errorf("trusted command context changed") };return observe("command")
  })
  service.Serve(p, service.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.ServiceContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {

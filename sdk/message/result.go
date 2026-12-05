@@ -41,7 +41,7 @@ type SendResult struct {
 	Status                   SendStatus
 	Session                  string
 	AdapterInstanceID        string
-	PlatformMessageIDs       []string
+	PlatformMessageIDs       []string // 按物理操作及平台返回的首现顺序去重，markup 更新保留在 PartResults 中。
 	PrimaryPlatformMessageID string
 	ProviderAcceptedAt       time.Time
 	CapabilitiesUsed         []Capability

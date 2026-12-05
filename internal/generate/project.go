@@ -14,6 +14,7 @@ import (
 const projectFileName = "plugin.yaml"
 const adapterPath = sdkPath + "/adapter"
 
+// readProject 读取可选工程清单并记录组件角色，清单格式错误加入扫描诊断。
 func (s *scan) readProject() error {
 	raw, err := s.resourceFile(projectFileName)
 	if errors.Is(err, os.ErrNotExist) {
@@ -32,13 +33,18 @@ func (s *scan) readProject() error {
 	return nil
 }
 
-// checkAdapterType 只查入口包的具体具名类型，值与指针的方法集共享同一项候选。
+// checkAdapterType 按实际导入的泛型 Adapter 契约检查入口类型与构造器，并记录唯一实现。
+// 旧 SDK 返回升级错误；值与指针的方法集共享同一具名候选，实例参数允许接口类型。
 func (s *scan) checkAdapterType(importer *schemaImporter) error {
+	// 1. 从作者工程的依赖读取契约，实例化前核对其类型参数数量。
 	contractPackage, err := importer.Import(adapterPath)
 	if err != nil {
 		return fmt.Errorf("import Adapter contract: %w", err)
 	}
 	adapterType := contractPackage.Scope().Lookup("Adapter").Type().(*types.Named)
+	if adapterType.TypeParams().Len() != 1 {
+		return fmt.Errorf("imported Adapter contract is not generic: upgrade the project SDK to use adapter.Adapter[I]")
+	}
 	implementsAdapter := func(t types.Type) bool {
 		start := types.NewMethodSet(t).Lookup(nil, "Start")
 		if start == nil {
@@ -54,6 +60,8 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		}
 		return types.Implements(t, instantiated.Underlying().(*types.Interface))
 	}
+
+	// 2. 核对可选 New 构造器，其返回类型必须兑现实际契约。
 	entry, err := importer.Import(s.entry.ImportPath)
 	if err != nil {
 		return err
@@ -76,6 +84,8 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 			s.diagnostic(position, "entry constructor must return an adapter.Adapter[I] implementation")
 		}
 	}
+
+	// 3. 在入口包收集具名实现，唯一候选供生成代码绑定资源。
 	var candidates []declaration
 	for _, name := range entry.Scope().Names() {
 		object, ok := entry.Scope().Lookup(name).(*types.TypeName)

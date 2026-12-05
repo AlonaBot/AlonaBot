@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Scope 指定动作针对会话或账号。
@@ -65,7 +65,7 @@ func (d Definition[P, R]) DecodeResult(data json.RawMessage) (R, error) {
 }
 
 // Call 调用动作，同时保留结果原文、类型化值与安全错误。
-func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...sdk.SendOption) (*Result[R], error) {
+func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.Option) (*Result[R], error) {
 	// 1. 保留平台结果与安全错误同时存在的响应。
 	raw, callErr := d.CallRaw(caller, to, params, opts...)
 	if len(raw) == 0 {
@@ -78,7 +78,7 @@ func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...sdk.S
 }
 
 // CallRaw 调用动作并原样返回结果 JSON 与安全错误。
-func (d Definition[P, R]) CallRaw(caller Caller, to string, params P, opts ...sdk.SendOption) (json.RawMessage, error) {
+func (d Definition[P, R]) CallRaw(caller Caller, to string, params P, opts ...send.Option) (json.RawMessage, error) {
 	// 1. 以定义的参数类型编码请求。
 	raw, err := d.EncodeParams(params)
 	if err != nil {
@@ -98,5 +98,6 @@ func FromRaw[R any](raw json.RawMessage) (*Result[R], error) {
 	if err := json.Unmarshal(raw, &result.Value); err != nil {
 		return result, fmt.Errorf("decode action result: %w", err)
 	}
+
 	return result, nil
 }
