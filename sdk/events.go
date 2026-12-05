@@ -7,9 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 const commandRoutePrefix = "cmd."
@@ -17,11 +18,11 @@ const commandRoutePrefix = "cmd."
 // eventRoute 保存一个手动发送事件 Handler 的静态注册。
 type eventRoute struct {
 	RouteID                  string
-	EventType                EventType
+	EventType                event.Type
 	Handler                  any
-	permission               Permission
+	permission               permissionapi.Permission
 	rules                    []Rule // collect 固定的调用顺序，含按钮路由。
-	filter                   *MessageFilter
+	filter                   *event.MessageFilter
 	continuation             bool
 	actionID                 string
 	actionVersion            uint32
@@ -43,7 +44,7 @@ type eventRegistry struct {
 }
 
 // On 开始构建事件路由。
-func (r *eventRegistry) On(routeID string, eventType EventType) *EventBuilder {
+func (r *eventRegistry) On(routeID string, eventType event.Type) *EventBuilder {
 	r.plugin.checkRegistration()
 	b := &EventBuilder{plugin: r.plugin, route: eventRoute{RouteID: routeID, EventType: eventType}}
 	r.builders = append(r.builders, b)
@@ -83,7 +84,7 @@ func (b *EventBuilder) Priority(p int32) *EventBuilder {
 }
 
 // Permission 设置事件路由权限；缺省为空集合。
-func (b *EventBuilder) Permission(p Permission) *EventBuilder {
+func (b *EventBuilder) Permission(p permissionapi.Permission) *EventBuilder {
 	b.plugin.checkRegistration()
 	if b.handles != 0 {
 		b.afterHandle = true
@@ -114,10 +115,13 @@ func (b *EventBuilder) Continue() *EventBuilder {
 	return b
 }
 
+// collect 重建事件路由，汇总无效的构建链、权限、Rule 与过滤条件。
 func (r *eventRegistry) collect() {
 	r.events = nil
 	r.errs = nil
+
 	for _, b := range r.builders {
+		// 1. 确定路由 ID，检查构建链与按钮专用标识。
 		route := b.route
 		if route.RouteID == "" && !b.idSet {
 			route.RouteID = route.EventType.Name()
@@ -126,6 +130,8 @@ func (r *eventRegistry) collect() {
 			r.errs = append(r.errs, fmt.Errorf("event route %q has invalid Handle sequence", route.RouteID))
 			continue
 		}
+
+		// 2. 校验权限和匹配条件，再固定 Rule 顺序并登记。
 		if err := checkPermission(route.permission); err != nil {
 			r.errs = append(r.errs, fmt.Errorf("event route %q: %w", route.RouteID, err))
 			continue
@@ -138,7 +144,7 @@ func (r *eventRegistry) collect() {
 			r.errs = append(r.errs, fmt.Errorf("event route %q declares Filter more than once", route.RouteID))
 			continue
 		}
-		if err := route.filter.check(); err != nil {
+		if err := checkMessageFilter(route.filter); err != nil {
 			r.errs = append(r.errs, fmt.Errorf("event route %q: %w", route.RouteID, err))
 			continue
 		}
@@ -181,86 +187,97 @@ func commandRouteID(command command) string {
 	return commandRoutePrefix + strings.Join(command.Path, ".")
 }
 
-// EventType 绑定事件名及 Handler 的载荷类型，零值在 Run 收集注册时被拒绝。
-type EventType struct {
-	name    string
-	payload reflect.Type
-	version uint32
-	adapter bool
-}
-
-// Name 返回事件的完整名称。
-func (e EventType) Name() string { return e.name }
-
-// Version 返回 Adapter 扩展事件的版本，标准事件返回 0。
-func (e EventType) Version() uint32 { return e.version }
+// EventType 保留事件声明的类型身份。
+//
+// Deprecated: 使用 event.Type。
+type EventType = event.Type
 
 var (
-	// MessageCreated 绑定新消息事件与 [message.CreatedPayload]。
-	MessageCreated = EventType{name: "message.created", payload: reflect.TypeFor[*message.CreatedPayload]()}
-	// MessageEdited 绑定消息编辑事件与 [message.EditedPayload]。
-	MessageEdited = EventType{name: "message.edited", payload: reflect.TypeFor[*message.EditedPayload]()}
-	// MessageDeleted 绑定消息删除事件与 [message.DeletedPayload]。
-	MessageDeleted = EventType{name: "message.deleted", payload: reflect.TypeFor[*message.DeletedPayload]()}
-	// ButtonClicked 绑定按钮点击事件与 [message.ButtonClickedPayload]。
-	ButtonClicked = EventType{name: "button.clicked", payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
-	// MemberJoined 绑定成员加入事件与 [message.MemberPayload]。
-	MemberJoined = EventType{name: "member.joined", payload: reflect.TypeFor[*message.MemberPayload]()}
-	// MemberLeft 绑定成员离开事件与 [message.MemberPayload]。
-	MemberLeft = EventType{name: "member.left", payload: reflect.TypeFor[*message.MemberPayload]()}
-	// ReactionAdded 绑定消息回应事件与 [message.ReactionAddedPayload]。
-	ReactionAdded = EventType{name: "reaction.added", payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
-	// Scheduled 绑定定时任务事件与 [message.ScheduledPayload]。
-	Scheduled = EventType{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}
-	// BotOnline 绑定机器人上线事件与 [message.BotOnlinePayload]。
-	BotOnline = EventType{name: "bot.online", payload: reflect.TypeFor[*message.BotOnlinePayload]()}
-	// BotOffline 绑定机器人离线事件与 [message.BotOfflinePayload]。
-	BotOffline = EventType{name: "bot.offline", payload: reflect.TypeFor[*message.BotOfflinePayload]()}
-	// CommandInvoked 通过 [message.CommandInvokedPayload] 观察 Core 命令执行结果。
-	CommandInvoked = EventType{name: "command.invoked", payload: reflect.TypeFor[*message.CommandInvokedPayload]()}
-	// CommandMenuReady 通过 [message.CommandMenuReadyPayload] 通知手动菜单已就绪。
-	CommandMenuReady = EventType{name: "bot.command_menu_ready", payload: reflect.TypeFor[*message.CommandMenuReadyPayload]()}
+	// MessageCreated 绑定标准事件。
+	//
+	// Deprecated: 使用 event.MessageCreated。
+	MessageCreated = event.MessageCreated
+	// MessageEdited 绑定标准事件。
+	//
+	// Deprecated: 使用 event.MessageEdited。
+	MessageEdited = event.MessageEdited
+	// MessageDeleted 绑定标准事件。
+	//
+	// Deprecated: 使用 event.MessageDeleted。
+	MessageDeleted = event.MessageDeleted
+	// ButtonClicked 绑定标准事件。
+	//
+	// Deprecated: 使用 event.ButtonClicked。
+	ButtonClicked = event.ButtonClicked
+	// MemberJoined 绑定标准事件。
+	//
+	// Deprecated: 使用 event.MemberJoined。
+	MemberJoined = event.MemberJoined
+	// MemberLeft 绑定标准事件。
+	//
+	// Deprecated: 使用 event.MemberLeft。
+	MemberLeft = event.MemberLeft
+	// ReactionAdded 绑定标准事件。
+	//
+	// Deprecated: 使用 event.ReactionAdded。
+	ReactionAdded = event.ReactionAdded
+	// Scheduled 绑定标准事件。
+	//
+	// Deprecated: 使用 event.Scheduled。
+	Scheduled = event.Scheduled
+	// BotOnline 绑定标准事件。
+	//
+	// Deprecated: 使用 event.BotOnline。
+	BotOnline = event.BotOnline
+	// BotOffline 绑定标准事件。
+	//
+	// Deprecated: 使用 event.BotOffline。
+	BotOffline = event.BotOffline
+	// CommandInvoked 绑定标准事件。
+	//
+	// Deprecated: 使用 event.CommandInvoked。
+	CommandInvoked = event.CommandInvoked
+	// CommandMenuReady 绑定标准事件。
+	//
+	// Deprecated: 使用 event.CommandMenuReady。
+	CommandMenuReady = event.CommandMenuReady
 )
 
-// AdapterEvent 声明 Adapter 扩展事件，T 须为结构体，Handler 接收 *T。
-func AdapterEvent[T any](name string, version uint32) EventType {
-	return EventType{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
+// AdapterEvent 声明 Adapter 扩展事件。
+//
+// Deprecated: 使用 event.AdapterEvent。
+func AdapterEvent[T any](name string, version uint32) event.Type {
+	return event.AdapterEvent[T](name, version)
 }
-func (e EventType) check() error {
-	if e.payload == nil {
-		return fmt.Errorf("zero EventType")
-	}
-	if e.adapter {
-		if !validate.IsAdapterEventType(e.name) || e.version == 0 || e.payload.Elem().Kind() != reflect.Struct {
-			return fmt.Errorf("invalid AdapterEvent %q: expected a valid name, nonzero version and struct payload", e.name)
-		}
-	} else if !validate.IsEventType(e.name) {
-		return fmt.Errorf("unknown event type %q", e.name)
-	}
-	return nil
-}
+
+// checkEventHandler 校验事件声明与 Handler 签名，区分普通调用和延续调用的 Context。
 func checkEventHandler(route eventRoute) error {
 	expectedContext := eventContextType
 	if route.continuation {
 		expectedContext = continuationContextType
 	}
+
 	event := route.EventType
-	if err := event.check(); err != nil {
+	if err := event.Check(); err != nil {
 		return fmt.Errorf("event route %q: %w", route.RouteID, err)
 	}
+
 	t := reflect.TypeOf(route.Handler)
-	expected := fmt.Sprintf("func(%s) error or func(%s, %s) error", expectedContext, expectedContext, event.payload)
-	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == expectedContext && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.payload)) {
+	expected := fmt.Sprintf("func(%s) error or func(%s, %s) error", expectedContext, expectedContext, event.PayloadType())
+	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == expectedContext && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.PayloadType())) {
 		return nil
 	}
 	return fmt.Errorf("event route %q: expected %s; got %T", route.RouteID, expected, route.Handler)
 }
+
+// invokeEvent 按注册声明解码事件载荷，并调用对应的 Handler；不兼容的 Adapter 扩展载荷会跳过。
 func invokeEvent(c *invocation, route eventRoute) error {
+	// 1. 按所声明的类型准备载荷；仅接收 Context 的 Adapter Handler 可直接执行。
 	handler := reflect.ValueOf(route.Handler)
 	event := route.EventType
 	payload := c.Event().Payload
 	var value reflect.Value
-	if event.adapter {
+	if event.IsAdapter() {
 		if handler.Type().NumIn() == 1 {
 			return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))
 		}
@@ -269,22 +286,24 @@ func invokeEvent(c *invocation, route eventRoute) error {
 			c.Logger().Error("event payload type mismatch")
 			return errcode.Internal.New("event payload type mismatch")
 		}
-		if raw.Version != event.version {
-			c.Logger().Warn("adapter event version mismatch", "route_id", route.RouteID, "version", raw.Version, "expected_version", event.version)
+		if raw.Version != event.Version() {
+			c.Logger().Warn("adapter event version mismatch", "route_id", route.RouteID, "version", raw.Version, "expected_version", event.Version())
 			return nil
 		}
-		value = reflect.New(event.payload.Elem())
+		value = reflect.New(event.PayloadType().Elem())
 		if err := json.Unmarshal([]byte(raw.PayloadJSON), value.Interface()); err != nil {
-			c.Logger().Warn("decode adapter event", "route_id", route.RouteID, "event_type", event.name, "error_type", fmt.Sprintf("%T", err))
+			c.Logger().Warn("decode adapter event", "route_id", route.RouteID, "event_type", event.Name(), "error_type", fmt.Sprintf("%T", err))
 			return nil
 		}
 	} else {
 		value = reflect.ValueOf(payload)
-		if !value.IsValid() || value.Type() != event.payload || value.IsNil() {
+		if !value.IsValid() || value.Type() != event.PayloadType() || value.IsNil() {
 			c.Logger().Error("event payload type mismatch")
 			return errcode.Internal.New("event payload type mismatch")
 		}
 	}
+
+	// 2. 按钮走类型化入口；普通路由按登记的签名调用。
 	if route.decodeButton != nil {
 		button := payload.(*message.ButtonClickedPayload)
 		decoded, err := route.decodeButton(button.Value)
@@ -302,6 +321,7 @@ func invokeEvent(c *invocation, route eventRoute) error {
 	}
 	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView()), value}))
 }
+
 func eventResult(values []reflect.Value) error {
 	if values[0].IsNil() {
 		return nil

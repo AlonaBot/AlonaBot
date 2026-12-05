@@ -18,7 +18,7 @@ func NewReceipt(to string, instanceID string) *Receipt {
 	return &Receipt{to: to, instanceID: instanceID}
 }
 
-// Add 记录一次物理操作，按记录顺序分配 PartIndex。
+// Add 记录一次物理操作，覆盖 PartIndex 为从零开始的记录序号；其余字段原样保留。
 func (r *Receipt) Add(part message.PartResult) {
 	part.PartIndex = uint32(len(r.parts))
 	r.parts = append(r.parts, part)
@@ -34,7 +34,11 @@ func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 // Result 汇总接受状态、首个已接受消息 ID 与首个物理操作错误，同时保留全部回执。
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
 	// 1. 按执行顺序收集已接受消息与首个错误。
-	result := &message.SendResult{Session: r.to, AdapterInstanceID: r.instanceID, ProviderAcceptedAt: providerAcceptedAt, CapabilitiesUsed: capabilitiesUsed, PartResults: append([]message.PartResult(nil), r.parts...)}
+	result := &message.SendResult{
+		Session: r.to, AdapterInstanceID: r.instanceID,
+		ProviderAcceptedAt: providerAcceptedAt, CapabilitiesUsed: capabilitiesUsed,
+		PartResults: append([]message.PartResult(nil), r.parts...),
+	}
 	accepted, unknown := 0, false
 	var safe *errcode.Error
 	for _, part := range r.parts {
@@ -49,6 +53,7 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 			unknown = true
 		}
 	}
+
 	if len(result.PlatformMessageIDs) > 0 {
 		result.PrimaryPlatformMessageID = result.PlatformMessageIDs[0]
 	}
@@ -64,5 +69,6 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 	default:
 		result.Status = message.SendRejected
 	}
+
 	return result, safe
 }

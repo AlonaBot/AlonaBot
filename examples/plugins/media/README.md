@@ -44,7 +44,7 @@ The edit button is a one-shot demonstration. Its pending handle is stored in the
 
 ## Struct arguments and subplugins
 
-Send `/caption a  custom caption` to receive the example image with that exact caption. `Caption.Text` uses `arg:"text,raw"` to preserve internal whitespace. Returning `(message.Content, error)` from the Handler sends it automatically. It belongs to `p.Sub("captions")`, requires `sdk.User` by default, and has command path `/caption` and route_id `cmd.caption`.
+Send `/caption a  custom caption` to receive the example image with that exact caption. `Caption.Text` uses `arg:"text,raw"` to preserve internal whitespace. Returning `(message.Content, error)` from the Handler sends it automatically. It belongs to `p.Sub("captions")`, requires `permission.User` by default, and has command path `/caption` and route_id `cmd.caption`.
 
 Check and build from the repository root:
 

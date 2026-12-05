@@ -1,6 +1,7 @@
 // Package messagecodec 共享消息的私有编码状态与载荷 Schema 推导。
 //
-// Button 保存按钮的 JSON 编码结果；Failure 保留编码错误；ReferenceOrigin 保留引用目标的省略信息。
+// [Button] 保存按钮的 JSON 编码结果，[Failure] 保留编码错误，[ReferenceOrigin] 保留引用目标的省略信息。
+// [Schema] 从 Go 载荷类型推导 JSON Schema。
 package messagecodec
 
 // Button 保存动作或 URL、标签、JSON 值与编码错误。

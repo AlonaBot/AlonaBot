@@ -2,7 +2,7 @@ package adapter
 
 import "encoding/json"
 
-// ActionResult 保存动作的类型化结果与平台 JSON 原文；Raw 非空时优先传递原文。
+// ActionResult 保存动作的类型化结果与平台 JSON 原文。转交结果时优先使用非空的 Raw。
 type ActionResult[R any] struct {
 	Value R
 	Raw   json.RawMessage

@@ -56,7 +56,7 @@ type ExtensionDefinition[T any] struct {
 	hasExample  bool
 }
 
-// DefineExtension 定义带 Adapter ID 前缀的完整扩展名与版本。
+// DefineExtension 定义带 Adapter ID 前缀的完整扩展名与版本；T 须为结构体。
 func DefineExtension[T any](name string, version uint32) ExtensionDefinition[T] {
 	return ExtensionDefinition[T]{key: FormatKey{Name: name, Version: version}}
 }
@@ -76,6 +76,7 @@ func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		return MessageFormat{}, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
 	}
+
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		return MessageFormat{}, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
@@ -84,6 +85,7 @@ func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
 	if err != nil {
 		return MessageFormat{}, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
 	}
+
 	format := MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description, SchemaJSON: raw}
 
 	// 2. 仅在显式提供时编码示例。
@@ -96,6 +98,7 @@ func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
 	return format, nil
 }
 
+// adapterID 取完整扩展名最后一个点前的平台标识；缺少分隔符时返回空串。
 func (d ExtensionDefinition[T]) adapterID() string {
 	index := strings.LastIndexByte(d.key.Name, '.')
 	if index < 0 {

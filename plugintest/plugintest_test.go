@@ -9,10 +9,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/kv"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
+// TestPluginHarness 验证测试入口能观察命令、按钮、任务和消息能力的真实执行结果。
 func TestPluginHarness(t *testing.T) {
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)
@@ -38,7 +41,7 @@ func TestPluginHarness(t *testing.T) {
 			t.Fatalf("user without chat_admin received reply: %+v", result)
 		}
 		moderator := user
-		moderator.Permissions = []sdk.Permission{sdk.PermissionName("plugintest.moderator")}
+		moderator.Permissions = []permissionapi.Permission{permissionapi.PermissionName("plugintest.moderator")}
 		h.Text(group, moderator, "/mod").RequireReply(t, "mod")
 		h.Text(chat, user, "/ping").RequireReply(t, "pong")
 	})
@@ -170,7 +173,7 @@ func TestSimplifiedSDKUsage(t *testing.T) {
 		}
 		return c.Reply("hi", message.ImageURL("https://example.com/image.png"))
 	})
-	p.On(sdk.MessageCreated).Handle(func(c *sdk.EventContext) error {
+	p.On(eventapi.MessageCreated).Handle(func(c *sdk.EventContext) error {
 		if c.Text() != "hello" {
 			return nil
 		}

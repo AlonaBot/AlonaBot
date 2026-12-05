@@ -19,32 +19,37 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if err := matchJSONEncoding(reflect.TypeFor[T](), schema); err != nil {
 		return nil, err
 	}
 	return schema, nil
 }
 
-// matchJSONEncoding 补齐推导库未处理的 JSON 编码规则；schema 已由同一类型成功推导。
+// matchJSONEncoding 校正 schema 及其子节点的 JSON 类型；schema 须由 t 成功推导，出错时可能已部分更新。
 func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
+
 	// 推导库已为这两个标准类型提供与其自定义编码一致的 Schema。
 	if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
 		return nil
 	}
+
 	for _, encoder := range []reflect.Type{reflect.TypeFor[json.Marshaler](), reflect.TypeFor[encoding.TextMarshaler]()} {
 		if t.Implements(encoder) || reflect.PointerTo(t).Implements(encoder) {
 			return fmt.Errorf("cannot infer JSON encoding for %v implementing %v", t, encoder)
 		}
 	}
+
 	switch t.Kind() {
 	case reflect.Struct:
 		for _, field := range reflect.VisibleFields(t) {
 			if field.Anonymous || !field.IsExported() || field.Tag.Get("json") == "-" {
 				continue
 			}
+
 			name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
 			if name == "" {
 				name = field.Name
@@ -53,6 +58,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 			if err := matchJSONEncoding(field.Type, property); err != nil {
 				return fmt.Errorf("field %v.%s: %w", t, field.Name, err)
 			}
+
 			quoted := field.Type
 			if quoted.Name() == "" && quoted.Kind() == reflect.Pointer {
 				quoted = quoted.Elem()
@@ -82,6 +88,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 	return nil
 }
 
+// encodedStringSchema 将非 nil schema 替换为字符串 Schema，仅保留描述，并按需允许 null。
 func encodedStringSchema(schema *jsonschema.Schema, nullable bool) {
 	*schema = jsonschema.Schema{Type: "string", Description: schema.Description}
 	if nullable {

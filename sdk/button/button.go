@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 // Action 将动作名与按钮值的 Go 类型绑定。
@@ -57,7 +58,7 @@ func (b *Builder[T]) Priority(p int32) *Builder[T] {
 }
 
 // Permission 设置每次点击所需的权限。
-func (b *Builder[T]) Permission(p sdk.Permission) *Builder[T] {
+func (b *Builder[T]) Permission(p permissionapi.Permission) *Builder[T] {
 	b.event.Permission(p)
 	return b
 }
@@ -84,7 +85,7 @@ func (b *ContinuationBuilder[T]) Priority(p int32) *ContinuationBuilder[T] {
 }
 
 // Permission 设置延续按钮每次点击所需的权限。
-func (b *ContinuationBuilder[T]) Permission(p sdk.Permission) *ContinuationBuilder[T] {
+func (b *ContinuationBuilder[T]) Permission(p permissionapi.Permission) *ContinuationBuilder[T] {
 	b.Builder.Permission(p)
 	return b
 }

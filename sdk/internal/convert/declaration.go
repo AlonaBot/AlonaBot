@@ -28,7 +28,7 @@ type ExtensionDeclaration struct {
 }
 
 // Describe 返回附加用途和载荷例子的声明副本；example 为 nil 时省略例子。
-// 编码错误在 REGISTER 构造时报告，Schema 校验由 Core 接收 REGISTER 时执行。
+// Descriptor.Validate 在握手前报告编码和示例校验错误；Core 接收 REGISTER 时仍校验示例。
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration {
 	d.description = description
 	if example == nil {
@@ -73,12 +73,14 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
+// declare 从结构体载荷推导 Schema，将推导或编码错误保留在声明中。
 func declare[T any](name string, version uint32) declaration {
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
+
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)

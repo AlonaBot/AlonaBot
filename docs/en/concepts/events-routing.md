@@ -15,7 +15,7 @@
 
 **Route kinds**: command, event, hook, service, schedule, HTTP and Bus subscription ([`route.proto`](../../../contracts/proto/alonabot/v1/route.proto)). A `STOP` from the command layer ends the whole dispatch chain; event routes run one by one and each Handler chooses to continue or stop propagation.
 
-**Command consumption and propagation**: a recognized path command or a text matcher that passes its Rules sets `CommandConsumed`, which the Agent can check with `sdk.NotCommand()`. Each stage sorts by `(priority, plugin_id, route_id)`. The Agent uses the ordinary event filtering and Rule flow and receives each message once. If it leaves the message unclaimed, Raw handlers and ordinary events continue. Other event types retain their dispatch order.
+**Command consumption and propagation**: a recognized path command or a text matcher that passes its Rules sets `CommandConsumed`, which the Agent can check with `rule.NotCommand()`. Each stage sorts by `(priority, plugin_id, route_id)`. The Agent uses the ordinary event filtering and Rule flow and receives each message once. If it leaves the message unclaimed, Raw handlers and ordinary events continue. Other event types retain their dispatch order.
 
 **Hook boundaries**: PreEvent may rewrite only the event payload, never identity; BeforeSend may rewrite only the message chain, which is then fully re-checked; AfterSend only observes. Outbound hooks cannot send messages, which prevents recursion.
 

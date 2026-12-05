@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -29,7 +30,7 @@ func Define[T any](name string) Event[T] { return Event[T]{name: name} }
 
 // Subscription 构建一条类型化订阅；Handle 结束声明。
 type Subscription[T any] struct {
-	scope       *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, sdk.Permission]
+	scope       *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, permissionapi.Permission]
 	routeID     string
 	eventName   string
 	handles     int

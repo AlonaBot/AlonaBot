@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
 )
@@ -74,13 +75,15 @@ func RunAdapter(a adapter.Adapter) error {
 	return runAdapter(a, l)
 }
 
+// runAdapter 校验平台声明后启动 Adapter Session，并服务到停止；a 必须提供非 nil 描述。
 func runAdapter(a adapter.Adapter, l launch) (err error) {
+	// 1. 在占用运行锁和连接 Core 之前拒绝无效的平台声明。
 	descriptor := a.Descriptor()
 	if err := descriptor.Validate(); err != nil {
 		return err
 	}
 
-	// 1. 先取得运行锁，再执行 Adapter 描述与启动流程。
+	// 2. 持有运行锁，收集 HTTP 路由并冻结组件配置声明。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
 		return err
@@ -88,6 +91,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
+
 	// HTTP 每次启动重新收集；配置对象可由 Adapter 构造期持有并在 Start 中读取。
 	routes := NewPlugin()
 	configuration := routes
@@ -137,6 +141,8 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	configuration.freeze()
 	l.http = newHTTPListener(routes.http.routes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
+
+	// 3. 完成握手、配置准备和注册，由 Core 确认准备结果。
 	conn, err := dial(l)
 	if err != nil {
 		return err
@@ -151,7 +157,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 		return err
 	}
 
-	// 2. 复用激活与停止回调，仅将业务处理器替换成实例服务。
+	// 4. 发布实例服务及其 Session，等待激活后接收业务调用。
 	runtime := &adapterRuntime{adapter: a, config: configuration, instances: make(map[string]*adapterEntry)}
 	active := &activation{l: l, ack: ack, onStop: runtime.OnStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
 	active.lifetime, active.stopLifetime = context.WithCancel(l.runtime.ctx)
@@ -309,13 +315,9 @@ func (r *adapterRuntime) operationEntry(id string, generation uint64) (*adapterE
 	return entry, nil
 }
 
-func adapterPayload(message proto.Message) (wire.Payload, error) {
-	encoded, err := proto.Marshal(message)
-	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: invocationSchemaVersion, Bytes: encoded}, err
-}
-
+// adapterResponse 封装 Adapter 结果，编码成功时原样附带同时返回的安全错误。
 func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
-	payload, err := adapterPayload(message)
+	payload, err := registry.EncodeProtoPayload(message)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 	}
@@ -626,17 +628,21 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	}
 }
 
+// call 在 Adapter Session 就绪且未停止时调用 Core 服务，并解码成功响应。
 func (c *adapterCore) call(ctx context.Context, target string, request, response proto.Message) error {
+	// 1. 通过 Adapter 门禁后编码并发送请求。
 	a := c.runtime.activation
 	if !a.ready.Load() || a.stopping.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter session is not active"}
 	}
 
-	payload, err := adapterPayload(request)
+	payload, err := registry.EncodeProtoPayload(request)
 	if err != nil {
 		return err
 	}
 	result, err := c.runtime.session.Call(ctx, wire.Request{Target: target, Payload: payload})
+
+	// 2. 优先返回 Core 的安全错误，调用成功才解码响应。
 	if result.Err != nil {
 		return &Error{Code: errcode.Code(validate.PublicCode(result.Err.GetCode())), Message: result.Err.GetSafeMessage()}
 	}
