@@ -138,11 +138,11 @@ func sendFace(c *sdk.EventContext) error {
 }
 ```
 
-扩展通过 `Key` 返回名称与版本，通过 `Describe` 补充类型化示例，`Descriptor` 返回载荷 Schema 与元数据，`Decode` 核对片段身份后读取载荷。标准格式可通过 `message.StandardText.Key()` 等常量获取版本身份。事件定义通过 `Declaration` 注册、`New(base, payload)` 构造、`Decode` 按名称及版本解码。权限定义通过 `LabelKey` 设置文案键、`Declaration` 导出声明、`Permission` 和 `Names` 提供插件权限检查入口。
+扩展通过 `Key` 返回名称与版本，通过 `Describe` 立即编码并保存类型化示例的 JSON 快照与原始错误，`Descriptor` 返回载荷 Schema、元数据及独立的示例字节，`Decode` 核对片段身份后读取载荷。示例中 slice、map、pointer 的后续修改，以及对返回示例字节的修改，都保持定义中的快照不变；再次调用 `Describe` 会替换该副本的快照与错误。标准格式可通过 `message.StandardText.Key()` 等常量获取版本身份。事件定义通过 `Declaration` 注册、`New(base, payload)` 构造、`Decode` 按名称及版本解码。权限定义通过 `LabelKey` 设置文案键、`Declaration` 导出声明、`Permission` 和 `Names` 提供插件权限检查入口。
 
 动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 保留完整的 `Result.Raw` 和调用返回的安全错误，解码后的值存入 `Result.Value`；解码失败时仍返回原文，并附带解码错误。`CallRaw` 原样返回 JSON 和调用错误。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码。实现 `adapter.ActionExecutor` 时，有平台 JSON 就直接返回原文，否则用 `EncodeResult` 编码类型化结果。
 
-当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件、动作和权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展通过 `adapter.ExtensionFrom(sharedDefinition)` 注册，直接复用共享定义的名称、版本、Schema、说明、示例与原始错误；原 `adapter.Extension[T](name, version)` 继续可用。`RunAdapter` 在握手前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
+当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件、动作和权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展通过 `adapter.ExtensionFrom(sharedDefinition)` 注册，直接复用共享定义的名称、版本、Schema、说明、示例与原始错误；原 `adapter.Extension[T](name, version)` 继续可用。`RunAdapter` 在业务准备前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误。声明失败时仅完成认证握手，随后通过现有 `SESSION_ERROR` 报告 REGISTER 阶段及类型化错误码；重复事件按名称判重，重复扩展和动作按名称及版本判重，分类保留为 `ALREADY_EXISTS`。Adapter 本地保留完整聚合原因，Core 接收安全消息 `invalid adapter descriptor`；该路径先于运行锁、配置准备、HTTP 监听、配置快照及 PREPARED 结束。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
 
 Adapter 可用 `adapter.MessageCreated`、`MessageEdited`、`MessageDeleted`、`MemberJoined`、`MemberLeft`、`ReactionAdded`、`ButtonClicked` 从基础事件和标准载荷构造事件；基础事件提供来源、会话及关联消息等字段。
 
