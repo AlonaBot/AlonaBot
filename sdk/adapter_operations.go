@@ -7,9 +7,10 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// operations 从冻结声明及当前账号方法集返回可执行操作，查询结束前复核原实例代次。
+// operations 从冻结的具体操作资格返回目录，查询结束前复核原实例代次；fixture 沿用显式账号能力。
 func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Response {
 	// 1. 按实例代次取得运行对象与本次 Session 的冻结能力。
 	request := &pb.AdapterOperationsRequest{}
@@ -27,34 +28,10 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	capabilities := entry.capabilities
 	r.mu.Unlock()
 
-	// 2. 标准目录同时要求冻结声明和实际接口，平台动作沿用注册声明。
+	// 2. 目录与直接调用共用冻结的具体操作资格，平台动作沿用注册声明。
 	response := &pb.AdapterOperationsResponse{}
 	for _, op := range adapterops.All() {
-		supported := false
-		switch op.RPC {
-		case wire.ServiceAdapterSend:
-			supported = true
-		case wire.ServiceAdapterEdit:
-			_, supported = instance.(adapter.Editor)
-		case wire.ServiceAdapterDelete:
-			_, supported = instance.(adapter.Deleter)
-		case wire.ServiceAdapterMediaRead:
-			_, supported = instance.(adapter.MediaSource)
-		case wire.ServiceAdapterCheckMessage:
-			supported = true
-		case wire.ServiceAdapterReadNodes:
-			_, supported = instance.(adapter.NodesReader)
-		case wire.ServiceAdapterCommandsSync:
-			_, supported = instance.(adapter.CommandSynchronizer)
-		case wire.ServiceAdapterCommandMenu:
-			_, supported = instance.(adapter.CommandMenuController)
-		}
-		required := op.Capability
-		if r.fixture != nil && op.RPC == wire.ServiceAdapterSend {
-			required = adapterops.SendCapability
-		}
-		supported = supported && adapterHasCapability(capabilities, required)
-		if supported {
+		if r.supportsOperation(instance, capabilities, op.RPC) {
 			response.Operations = append(response.Operations, op.Declaration())
 		}
 	}
@@ -69,6 +46,46 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during discovery")
 	}
 	return adapterResponse(response, nil)
+}
+
+// supportsOperation 查询生产 Session 的冻结操作资格；fixture 按显式账号能力与动态接口筛选。
+func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabilities []*pb.Capability, rpc string) bool {
+	// 1. 生产路径仅使用冻结资格，通用实例查询沿用空 RPC。
+	if rpc == "" {
+		return true
+	}
+	if r.fixture == nil {
+		return registry.AdapterSupportsOperation(r.adapter, rpc)
+	}
+
+	// 2. fixture 的动态接口与显式账号能力取交集，能力名称复用标准目录。
+	supported := false
+	switch rpc {
+	case adapterops.SendRPC, adapterops.CheckMessageRPC:
+		supported = true
+	case adapterops.EditRPC:
+		_, supported = instance.(adapter.Editor)
+	case adapterops.DeleteRPC:
+		_, supported = instance.(adapter.Deleter)
+	case adapterops.MediaReadRPC:
+		_, supported = instance.(adapter.MediaSource)
+	case adapterops.NodesRPC:
+		_, supported = instance.(adapter.NodesReader)
+	case adapterops.SyncRPC:
+		_, supported = instance.(adapter.CommandSynchronizer)
+	case adapterops.MenuRPC:
+		_, supported = instance.(adapter.CommandMenuController)
+	}
+	for _, operation := range adapterops.All() {
+		if operation.RPC == rpc {
+			required := operation.Capability
+			if rpc == adapterops.SendRPC {
+				required = adapterops.SendCapability
+			}
+			return supported && adapterHasCapability(capabilities, required)
+		}
+	}
+	return false
 }
 
 // adapterHasCapability 按标准版本查询已冻结的能力；空名称表示操作无需额外能力。

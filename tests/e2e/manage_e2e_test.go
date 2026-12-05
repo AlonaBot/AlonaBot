@@ -1540,8 +1540,10 @@ func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapt
  slog.Info("fixture instance "+req.InstanceID+" started")
  return &instance{Instance:base,platform:p,id:req.InstanceID},nil
 }
+// SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
 func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
  result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
+ if result!=nil{indexes:=make([]uint32,len(chain));for n:=range chain{indexes[n]=uint32(n)};for n:=range result.PartResults{result.PartResults[n].SegmentIndexes=indexes}}
  i.platform.mu.Lock();defer i.platform.mu.Unlock();i.platform.sent=append(i.platform.sent,chain.Text())
  for _,segment:=range chain{if buttons,ok:=segment.(message.ButtonsSegment);ok{for _,row:=range buttons.Rows{for _,button:=range row{i.platform.tokens=append(i.platform.tokens,button.CoreToken)}}}}
  if result!=nil{i.platform.records=append(i.platform.records,operation{"send",i.id,to,result.PrimaryPlatformMessageID,chain})}

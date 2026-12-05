@@ -334,7 +334,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	messages.SetObserver(a.router.ObserveReply)
 	messages.SetReply(a.replySettings)
 	messages.SetIncomingChain(a.media.PrepareIncomingChain)
-	messages.SetCheckSource(a.media.PrepareCheckSource)
+	messages.SetCheckSource(a.media.PrepareSendSource)
 	a.messages = messages
 	p.SetCommandsChanged(a.router.CommandsChanged)
 	continuations.Register(a.mux)

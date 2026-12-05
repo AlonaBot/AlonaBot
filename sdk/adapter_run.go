@@ -356,8 +356,9 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	return nil
 }
 
-// operationEntry 在持有 r.mu 时核对代次，调用方须在释放锁前保存本次执行对象。
-func (r *adapterRuntime) operationEntry(id string, generation uint64, capability string) (*adapterEntry, *pb.ErrorInfo) {
+// operationEntry 在持有 r.mu 时核对代次与冻结的具体 RPC 资格；空 rpc 只核对实例就绪。
+// 调用方须在释放锁前保存本次执行对象。
+func (r *adapterRuntime) operationEntry(id string, generation uint64, rpc string) (*adapterEntry, *pb.ErrorInfo) {
 	entry := r.instances[id]
 	if entry == nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, SafeMessage: "adapter instance not found"}
@@ -368,7 +369,7 @@ func (r *adapterRuntime) operationEntry(id string, generation uint64, capability
 	if entry.busy || entry.instance == nil || entry.core.stopped.Load() {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is not running"}
 	}
-	if !adapterHasCapability(entry.capabilities, capability) {
+	if !r.supportsOperation(entry.instance, entry.capabilities, rpc) {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter operation is not declared in the frozen registry"}
 	}
 	return entry, nil
@@ -456,7 +457,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 		r.mu.Unlock()
 		account := instance.Account()
 		response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities}
-		if controller, ok := instance.(adapter.CommandMenuController); ok && adapterHasCapability(capabilities, adapterops.CommandsCapability) {
+		if controller, ok := instance.(adapter.CommandMenuController); ok && r.supportsOperation(instance, capabilities, adapterops.MenuRPC) {
 			config := controller.CommandMenuConfig()
 			response.CommandMenu = &pb.CommandMenuConfig{AutoSyncCommands: config.AutoSyncCommands, ClearCommandsOnDisable: config.ClearCommandsOnDisable}
 		}
@@ -491,7 +492,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid media read length")
 		}
 		r.mu.Lock()
-		entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.MediaCapability)
+		entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.MediaReadRPC)
 		if safe != nil {
 			r.mu.Unlock()
 			return wire.Response{Err: safe}
@@ -523,7 +524,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.CommandsCapability)
+		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.SyncRPC)
 		if rejected != nil {
 			r.mu.Unlock()
 			return wire.Response{Err: rejected}
@@ -560,7 +561,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.NodesCapability)
+		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.NodesRPC)
 		if rejected != nil {
 			r.mu.Unlock()
 			return wire.Response{Err: rejected}
@@ -609,7 +610,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.EditCapability)
+		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.EditRPC)
 		if rejected != nil {
 			r.mu.Unlock()
 			return wire.Response{Err: rejected}
@@ -635,7 +636,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.DeleteCapability)
+		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.DeleteRPC)
 		if rejected != nil {
 			r.mu.Unlock()
 			return wire.Response{Err: rejected}
@@ -669,7 +670,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 		}
 		instance := entry.instance
 		r.mu.Unlock()
-		result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain, request.MarkdownReply)
+		result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 		if result == nil {
 			return wire.Response{Err: convert.ErrorToProto(safe)}
 		}

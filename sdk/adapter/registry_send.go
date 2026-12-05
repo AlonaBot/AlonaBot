@@ -12,16 +12,13 @@ import (
 )
 
 // checkMessage 检查 Core 授权后的原始来源及平台组合，保留预检状态和安全错误。
-func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, reply *pb.AdapterMarkdownReply) (message.SupportStatus, *errcode.Error) {
-	rendered, safe := b.checkChain(raw, false, reply)
+func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (message.SupportStatus, *errcode.Error) {
+	rendered, safe := b.checkChain(raw, false)
 	if safe != nil {
 		return message.SupportUnsupported, safe
 	}
 	if _, safe := b.prepareSegments(convert.ChainFromProto(rendered, target)); safe != nil {
 		return message.SupportUnsupported, safe
-	}
-	if reply != nil {
-		raw = rendered
 	}
 	return b.checkCombination(instance.(I), ctx, convert.SessionFromProto(target), convert.ChainFromProto(raw, target))
 }
@@ -42,9 +39,9 @@ func (b *boundAdapter[I]) checkCombination(instance I, ctx context.Context, to s
 }
 
 // send 在整链检查后执行整链或逐段发送，保留物理回执及首个安全错误。
-func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, reply *pb.AdapterMarkdownReply) (*message.SendResult, *errcode.Error) {
+func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (*message.SendResult, *errcode.Error) {
 	// 1. 在任何发送之前检查结构、支持策略及所有扩展载荷。
-	rendered, safe := b.checkChain(raw, true, reply)
+	rendered, safe := b.checkChain(raw, true)
 	if safe != nil {
 		return nil, safe
 	}
@@ -58,7 +55,7 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	// 按钮和受管媒体由 Core 用签发前的原链预检。租约会替换来源类别，签发会补入令牌。
 	if !validate.NeedsSendPreparation(raw) {
 		original := chain
-		if rendered != raw && reply == nil {
+		if rendered != raw {
 			original = convert.ChainFromProto(raw, target)
 		}
 		status, safe := b.checkCombination(instance.(I), ctx, to, original)
@@ -84,8 +81,8 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 }
 
 // checkChain 按冻结格式和扩展结构检查整链，再返回 Markdown 渲染副本；raw 保持原值。
-// prepared 表示 Core 已完成来源准入，reply 非 nil 时复用既有 Markdown 回复描述。
-func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool, reply *pb.AdapterMarkdownReply) (*pb.MessageChain, *errcode.Error) {
+// prepared 表示 Core 已完成来源准入。
+func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool) (*pb.MessageChain, *errcode.Error) {
 	// 1. 在通用结构校验前识别无整链实现的附着片段，统一返回 UNSUPPORTED。
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
@@ -112,13 +109,6 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool, reply 
 	rendered, err := markdown.RichChain(raw)
 	if err != nil {
 		return nil, errcode.Unsupported.New(err.Error())
-	}
-	if reply != nil {
-		text, safe := validate.MarkdownReply(b.formats, raw, reply)
-		if safe != nil {
-			return nil, errcode.Code(safe.Code).New(safe.Message)
-		}
-		markdown.ReplySegment(rendered, reply.SegmentPath).Data = &pb.Segment_Text{Text: text}
 	}
 	if rendered != raw {
 		if err := validate.AdapterChain(rendered); err != nil {

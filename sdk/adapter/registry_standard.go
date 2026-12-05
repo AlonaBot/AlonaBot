@@ -22,7 +22,7 @@ func bindStandard[I Instance, S message.Segment](send func(I, context.Context, s
 	}
 }
 
-// standardFormats 按静态实例方法集与标准格式策略更新 d.Formats、d.Capabilities 和 b.standards。
+// standardFormats 按静态实例方法集与标准格式策略更新 d.Formats、d.Capabilities、b.standards 和 b.operations。
 // d 必须非 nil；错误返回时保留已推导的声明，供 Freeze 聚合校验。
 func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.FormatKey]FormatPolicy, instance reflect.Type) error {
 	// 1. 在声明边界核对策略键，未知格式及版本完整汇总为冻结错误。
@@ -95,13 +95,23 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 	}
 
 	// 3. 派生能力以静态方法集和格式为准，显式声明须与其身份及支持状态一致。
+	b.operations = map[string]bool{
+		adapterops.SendRPC:         true,
+		adapterops.CheckMessageRPC: true,
+		adapterops.EditRPC:         instance.Implements(reflect.TypeFor[Editor]()),
+		adapterops.DeleteRPC:       instance.Implements(reflect.TypeFor[Deleter]()),
+		adapterops.MediaReadRPC:    instance.Implements(reflect.TypeFor[MediaSource]()),
+		adapterops.NodesRPC:        instance.Implements(reflect.TypeFor[NodesReader]()),
+		adapterops.SyncRPC:         instance.Implements(reflect.TypeFor[CommandSynchronizer]()),
+		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),
+	}
 	derived := map[string]bool{
-		adapterops.SendCapability:     len(d.Extensions) > 0,
-		adapterops.EditCapability:     instance.Implements(reflect.TypeFor[Editor]()),
-		adapterops.DeleteCapability:   instance.Implements(reflect.TypeFor[Deleter]()),
-		adapterops.MediaCapability:    instance.Implements(reflect.TypeFor[MediaSource]()),
-		adapterops.NodesCapability:    instance.Implements(reflect.TypeFor[NodesReader]()),
-		adapterops.CommandsCapability: instance.Implements(reflect.TypeFor[CommandSynchronizer]()) || instance.Implements(reflect.TypeFor[CommandMenuController]()),
+		adapterops.SendCapability: len(d.Extensions) > 0,
+	}
+	for _, operation := range adapterops.All() {
+		if operation.Capability != "" {
+			derived[operation.Capability] = derived[operation.Capability] || b.operations[operation.RPC]
+		}
 	}
 	for _, format := range d.Formats {
 		supported := format.Status == message.SupportSupported

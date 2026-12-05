@@ -40,7 +40,7 @@ type Hooks interface {
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
 	observe         func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
-	checkSource     func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权并补可信 MIME。
+	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
 	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
@@ -150,17 +150,23 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 		previousHook := proto.CloneOf(request.Chain)
 		check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+			if safe := s.completeReferences(chain, target); safe != nil {
+				return safe
+			}
+
 			restoreEquivalentMarkdownOrigins(previousHook, chain)
-			if safe := s.checkChain(ctx, chain, target); safe != nil {
+			if safe := s.checkRenderedChain(ctx, chain, target); safe != nil {
 				return safe
 			}
 			if safe := checkExtensions(instance, chain); safe != nil {
 				return safe
 			}
+
 			// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
 			if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
 			}
+
 			previousHook = proto.CloneOf(chain)
 			return nil
 		}
@@ -195,7 +201,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := checkExtensions(instance, request.Chain); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
-	if err := s.prepareCheckChain(ctx, caller, target, request.Chain); err != nil {
+	if err := s.prepareCheckChain(ctx, caller, target, instance, request.Chain); err != nil {
 		return rejectError(target, err)
 	}
 	sources := mediaSources(request.Chain)
@@ -305,14 +311,19 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 }
 
 // checkChain 补齐 chain 中的引用目标并替换 Markdown 渲染片段，再检查完整结构。
-// 错误时可能已补齐前面的引用；其余文本字段和来源保持原值。
+// 错误时可能已补齐前面的引用或替换渲染片段；其余片段内容和媒体来源保持原值。
 func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	// 1. 以本次目标补齐引用身份，保持 SDK 往返视图一致。
 	if safe := s.completeReferences(chain, target); safe != nil {
 		return safe
 	}
 
-	// 2. Hook 接收渲染后的文本与回复修饰，Core 归属保留到最终策略门禁。
+	return s.checkRenderedChain(ctx, chain, target)
+}
+
+// checkRenderedChain 替换 chain 的 Markdown 渲染片段并检查结构；引用须已按 target 归一化。
+// 渲染失败时保留原链，结构失败时保留渲染后的片段。
+func (s *Service) checkRenderedChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
+	// 1. Hook 接收渲染后的文本与回复修饰，Core 归属保留到最终策略门禁。
 	rendered, safe := s.renderMarkdown(ctx, chain, target)
 	if safe != nil {
 		return safe
@@ -321,7 +332,7 @@ func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target
 		chain.Segments = rendered.Segments
 	}
 
-	// 3. 按完整渲染链检查结构，保留共享校验的错误分类。
+	// 2. 按完整渲染链检查结构，保留共享校验的错误分类。
 	if err := validate.Chain(rendered); err != nil {
 		var validation *validate.Error
 		if errors.As(err, &validation) {

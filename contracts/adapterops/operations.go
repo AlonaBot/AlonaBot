@@ -85,7 +85,10 @@ func (o Operation) Declaration() *pb.ActionDeclaration {
 	return &pb.ActionDeclaration{Name: o.Name, Version: Version, Scope: o.Scope, ParamsSchemaJson: schema(o.Request(), true), ResultSchemaJson: schema(o.Response(), false)}
 }
 
+// schema 投影标准操作的公开 protobuf 字段；参数省略调用入口绑定的实例与目标。
 func schema(m proto.Message, params bool) string {
+	// 1. 递归建立类型定义，内部 Markdown 归属只保留在传输层。
+	markdownOrigin := (&pb.TextSegment{}).ProtoReflect().Descriptor().Fields().ByName("core_markdown").FullName()
 	defs := map[string]any{}
 	var object func(protoreflect.MessageDescriptor) map[string]any
 	var field func(protoreflect.FieldDescriptor) map[string]any
@@ -123,10 +126,15 @@ func schema(m proto.Message, params bool) string {
 		defs[name] = map[string]any{"type": "object", "properties": props, "additionalProperties": false}
 		for i := 0; i < d.Fields().Len(); i++ {
 			f := d.Fields().Get(i)
+			if f.FullName() == markdownOrigin {
+				continue
+			}
 			props[f.JSONName()] = field(f)
 		}
 		return ref
 	}
+
+	// 2. 根参数由入口提供绑定，结果保留完整公开回执。
 	root := object(m.ProtoReflect().Descriptor())
 	if params {
 		d := defs[string(m.ProtoReflect().Descriptor().FullName())].(map[string]any)

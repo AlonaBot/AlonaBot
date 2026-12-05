@@ -20,7 +20,7 @@ func (r *adapterRuntime) commandMenu(ctx context.Context, in *wire.Inbound) wire
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
-	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.CommandsCapability)
+	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.MenuRPC)
 	if safe != nil {
 		r.mu.Unlock()
 		return wire.Response{Err: safe}

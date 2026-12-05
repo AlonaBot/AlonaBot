@@ -205,7 +205,7 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 // Bind 持有 Adapter 与注册表，供 SDK 和同进程装配启动独立 Session。
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
-	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(raw any) {
+	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
 		d := raw.(Descriptor)
 		b.fixtureDescriptor = &d
 	})
@@ -227,6 +227,7 @@ type boundAdapter[I Instance] struct {
 	descriptor        Descriptor
 	freezeError       error
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
+	operations        map[string]bool // 从静态 I 冻结的标准 RPC 资格，发布后只读。
 	extensions        map[message.FormatKey]frozenExtension[I]
 	fixtureDescriptor *Descriptor // 仅供同进程测试 Session 使用。
 	actions           map[message.FormatKey]ActionBinding[I]

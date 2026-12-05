@@ -207,7 +207,7 @@ func extensionRational(raw json.Number) (*big.Rat, error) {
 }
 
 // schema 返回保留引用层次的 Schema 投影，同时在 n 中累积数值编号、断言及诊断位置。
-// // source 保持原值；错误时 n 可能已登记前面的数值和诊断。
+// source 保持原值；错误时 n 可能已登记前面的数值和诊断。
 func (n *exactExtensionNumbers) schema(source map[string]any, path string) (map[string]any, error) {
 	// 1. 保留原子 Schema 的位置，使库继续使用原来的引用和分支语义。
 	out := make(map[string]any, len(source)+1)
@@ -296,7 +296,7 @@ func (n *exactExtensionNumbers) subschema(value any, path string) (any, error) {
 }
 
 // projectExtensionType 将 schema 的 number 分支改为编号对应的 integer，并报告是否仍要求原值为整数。
-// // 其余字段保持原值；缺少类型断言时返回 false。
+// 其余字段保持原值；缺少类型断言时返回 false。
 func projectExtensionType(schema map[string]any) bool {
 	switch types := schema["type"].(type) {
 	case string:

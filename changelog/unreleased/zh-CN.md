@@ -15,8 +15,8 @@
 
 ### Fixed
 
-- 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例不可读媒体及出站 Hook 中的确认在副作用前拒绝。回复前缀记账覆盖 Hook 前插文本。
-- 独立发送保留缺少物理明细时的 partial、已确认 ID、主 ID 与原错；每次物理发送前尊重取消。冻结阶段汇总无效支持键和空处理器，生产能力及操作目录沿用静态实例类型的冻结声明；旧非泛型 SDK 工程获得明确升级诊断。
+- 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例及同身份替换实例的不可读媒体、出站 Hook 中的确认在副作用前拒绝。Hook 等值往返先补齐引用再恢复 Markdown 归属，支持同文片段。回复前缀记账覆盖 Hook 前插文本。
+- 独立发送保留缺少物理明细时的 partial、已确认 ID、主 ID 与原错；每次物理发送前尊重取消。冻结阶段汇总无效支持键和空处理器，生产能力、操作目录、菜单配置与直接 RPC 沿用静态实例类型的冻结声明，命令同步与作用域菜单分别准入；旧非泛型 SDK 工程获得明确升级诊断。
 - 共享扩展的 `Describe` 在调用时保存示例 JSON 快照与原始编码错误，后续复用输入或修改 `Descriptor` 返回字节保持注册示例不变。
 - 无效 Adapter 声明在 TCP 和 stdio 下经现有认证与 `SESSION_ERROR` 保留 REGISTER 阶段及类型化错误码；重复事件按名称、扩展和动作按名称及版本诊断，完整原因留在 Adapter 本地，并在运行锁及业务准备前结束。
 - 类型化载荷 Schema 保留具名嵌入的对象层次及实际 JSON 编码；声明校验独立汇总组合与权限引用错误，坏扩展示例只按定义校验。回执按首次出现顺序去重逻辑消息 ID，并在记录时复制输入切片，全部物理操作继续保留。
@@ -37,7 +37,7 @@
 - 共享类型化事件与权限定义迁入 `sdk/event.Define` 与 `sdk/permission.Define`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
 
 - **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `HTTPProvider` 提供托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
-- Core 与 Adapter 需用配套源码构建。内部发送与预检请求保留可选 `AdapterSendRequest.markdown_reply` 指令；新增可选 `TextSegment.core_markdown` 格式归属，Hook 继续接收渲染后的文本及回复前缀。Core 在消息入口清除外部归属，并在每次 Hook 后从可追溯原文恢复；新增 Markdown 由 Core 渲染。现行协议主版本保持 1。
+- Core 与 Adapter 需用配套源码构建。通用 Markdown 与回复前缀由 Core 统一渲染；新增可选 `TextSegment.core_markdown` 格式归属，Hook 继续接收渲染后的文本及回复前缀。Core 在消息入口清除外部归属，并在每次 Hook 后从可追溯原文恢复；新增 Markdown 由 Core 渲染，标准操作目录隐藏内部归属字段。现行协议主版本保持 1。
 
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/zh-CN/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
 - 支持组件配置按字段热更新或重启，新增独立配置修订、幂等应用与状态核对；保留 Profile 即时覆盖和原始代次回滚 ([#358](https://github.com/AlonaBot/AlonaBot/pull/358))。

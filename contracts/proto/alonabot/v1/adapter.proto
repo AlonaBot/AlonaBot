@@ -92,8 +92,6 @@ message AdapterSendRequest {
   Target target = 2;
   MessageChain chain = 3;
   uint64 instance_generation = 4;
-  // Core 在原 Markdown 格式校验通过后应用的回复前缀。
-  AdapterMarkdownReply markdown_reply = 5;
 }
 
 // AdapterDeliverRequest 交付实例事件及交付后的游标。
@@ -304,11 +302,4 @@ message AdapterOperationsRequest {
 // AdapterOperationsResponse 保留标准操作与平台声明的相同描述格式。
 message AdapterOperationsResponse {
   repeated ActionDeclaration operations = 1;
-}
-
-// AdapterMarkdownReply 绑定最终链中的通用 Markdown 与字面回复前缀。
-message AdapterMarkdownReply {
-  // 从顶层开始交替列出片段和转发节点下标，以片段下标结束。
-  repeated uint32 segment_path = 1;
-  string prefix = 2;
 }

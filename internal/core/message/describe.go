@@ -13,8 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// SetCheckSource 绑定媒体 Store 的只读授权与可信 MIME 查询，在开放服务前装配。
-func (s *Service) SetCheckSource(prepare func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error)) {
+// SetCheckSource 绑定媒体 Store 的只读授权、已解析实例复用与可信元数据查询，在开放服务前装配。
+func (s *Service) SetCheckSource(prepare func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)) {
 	s.checkSource = prepare
 }
 
@@ -114,7 +114,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	}
 
 	// 2. 与发送共用签发前视图，清除输入 token 并采用 Store 的完整来源快照。
-	if err := s.prepareCheckChain(ctx, caller, target, request.Chain); err != nil {
+	if err := s.prepareCheckChain(ctx, caller, target, instance, request.Chain); err != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
 	}
 	if err := ctx.Err(); err != nil {
@@ -130,11 +130,11 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 }
 
 // prepareCheckChain 清除 chain 中未签发的按钮 token，并以授权后的来源及元数据替换媒体字段。
-// chain 必须已通过结构校验；来源错误时可能已更新前面的片段，全程不签发或取件。
-func (s *Service) prepareCheckChain(ctx context.Context, caller router.Caller, target *pb.Target, chain *pb.MessageChain) error {
+// chain 必须已通过结构校验，instance 为已解析的目标对象；来源错误时可能已更新前面的片段，全程不签发或取件。
+func (s *Service) prepareCheckChain(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, chain *pb.MessageChain) error {
 	// 1. 媒体 Store 负责原 token、来源类别及其嵌套元数据的可信快照。
 	for _, source := range allMediaSources(chain) {
-		prepared, err := s.checkSource(ctx, caller, target, source)
+		prepared, err := s.checkSource(ctx, caller, target, instance, source)
 		if err != nil {
 			return err
 		}

@@ -26,7 +26,7 @@ func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wir
 	r.mu.Unlock()
 
 	// 2. 在锁外执行只读预检，允许结果与安全错误同时返回。
-	status, checkedError := registry.CheckAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain, request.MarkdownReply)
+	status, checkedError := registry.CheckAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 	result := &pb.CheckMessageResponse{Status: convert.SupportStatusToProto(status)}
 	return adapterResponse(result, convert.ErrorToProto(checkedError))
 }

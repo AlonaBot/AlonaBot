@@ -373,7 +373,7 @@ func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.Me
 	}
 
 	// 2. 请求携带固定代次，经原 Session 执行一次发送。
-	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain, MarkdownReply: adapter.MarkdownReply(ctx)})
+	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain})
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}

@@ -37,23 +37,3 @@ func RichChain(chain *pb.MessageChain) (*pb.MessageChain, error) {
 	}
 	return rendered, nil
 }
-
-// ReplySegment 返回渲染指令在消息链中绑定的片段。
-func ReplySegment(chain *pb.MessageChain, path []uint32) *pb.Segment {
-	for i := 0; i < len(path); i += 2 {
-		segments := chain.GetSegments()
-		if uint64(path[i]) >= uint64(len(segments)) {
-			return nil
-		}
-		segment := segments[path[i]]
-		if i == len(path)-1 {
-			return segment
-		}
-		items := segment.GetForward().GetItems()
-		if uint64(path[i+1]) >= uint64(len(items)) {
-			return nil
-		}
-		chain = items[path[i+1]].GetChain()
-	}
-	return nil
-}
