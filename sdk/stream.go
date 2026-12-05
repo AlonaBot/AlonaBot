@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -188,22 +189,26 @@ func (s *streamOutput) flush(wait bool) error {
 	return err
 }
 
+// edit 沿可信父调用更新已经发送的流式消息，目标账号沿用原事件。
 func (s *streamOutput) edit() (*message.SendResult, error) {
 	c := s.context
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
+
 	_, id, err := convert.RefToProto(s.ref)
 	if err != nil {
 		return nil, err
 	}
+
 	// 句柄只提供实际消息 ID，完整目标保留原事件账号，避免同名实例换绑后串用账号。
 	target := c.event.Target
 	chain, err := convert.ContentToProto(message.Text(s.text.String()), target)
 	if err != nil {
 		return nil, err
 	}
-	return callMessage(c.ctx, wire.ServiceEdit, &pb.EditRequest{To: target, PlatformMessageId: id, Chain: chain}, c.inbound)
+
+	return registry.CallMessage(c.ctx, wire.ServiceEdit, &pb.EditRequest{To: target, PlatformMessageId: id, Chain: chain}, c.inbound)
 }
 
 const streamEditInterval = time.Second // 同目标最小编辑间隔。

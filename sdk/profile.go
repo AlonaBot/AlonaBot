@@ -80,11 +80,19 @@ func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 }
 
 // ProfileOverrides 返回调用插件各配置文件的有效覆盖副本；后续通知只影响下一次读取。
+//
+// Deprecated: 使用 config.ProfileOverrides。
 func ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
+	return config.ProfileOverrides(ctx)
+}
+
+// profileOverrides 从配置快照深拷贝各 Profile 的覆盖值，缺少快照时返回空 map。
+func profileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
 	session := componentFor(ctx)
 	if session == nil || session.plugin == nil {
 		return nil, errcode.FailedPrecondition.New("plugin session is not ready")
 	}
+
 	result := make(map[string]map[string]json.RawMessage)
 	if views := session.plugin.configState.Load(); views != nil {
 		for id, fields := range views.overrides {

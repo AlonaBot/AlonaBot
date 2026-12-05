@@ -12,7 +12,9 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,7 +30,7 @@ type command struct {
 	mode      pb.HandlerMode // 由签名推出的 Handler 形态
 	structure reflect.Type   // 结构体参数的值类型；位置参数形式为 nil。
 
-	permission   Permission
+	permission   permissionapi.Permission
 	subID        string
 	rules        []Rule          // collect 固定的调用顺序，全部通过后执行 Handler。
 	routeID      string          // 文本匹配与 Raw 的路由 ID，收集时补齐缺省值。
@@ -43,7 +45,7 @@ type CommandGroup struct {
 	subID      string
 	parent     *CommandGroup
 	groups     map[string]*CommandGroup
-	permission *Permission
+	permission *permissionapi.Permission
 	builders   []*commandBuilder
 	prefix     []string          // 本分组的公共路径前缀
 	commands   []command         // 已收集的命令，按注册顺序排列
@@ -82,7 +84,7 @@ func (r *CommandGroup) Group(name string) *CommandGroup {
 }
 
 // Permission 设置本组及未显式覆盖的后代路由权限。
-func (r *CommandGroup) Permission(p Permission) *CommandGroup {
+func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	r.plugin.checkRegistration()
 	r.permission = &p
 	return r
@@ -128,7 +130,7 @@ func (r *CommandGroup) Raw() *RawBuilder {
 }
 
 // On 开始登记本命令组所属作用域的事件路由。
-func (r *CommandGroup) On(eventType EventType) *EventBuilder {
+func (r *CommandGroup) On(eventType eventapi.Type) *EventBuilder {
 	b := r.plugin.events.On("", eventType)
 	b.route.subID = r.subID
 	return b
@@ -151,7 +153,7 @@ type commandBuilder struct {
 	registry    *CommandGroup
 	command     command
 	options     routeOptions
-	permission  *Permission
+	permission  *permissionapi.Permission
 	handles     int
 	afterHandle bool
 	invalid     bool
@@ -246,7 +248,7 @@ func (b *commandBuilder) Priority(p int32) *commandBuilder {
 }
 
 // Permission 覆盖本路由权限。
-func (b *commandBuilder) Permission(p Permission) *commandBuilder {
+func (b *commandBuilder) Permission(p permissionapi.Permission) *commandBuilder {
 	b.touch()
 	b.permission = &p
 	return b
@@ -273,12 +275,15 @@ func (b *commandBuilder) Continue() *commandBuilder {
 	return b
 }
 
+// collect 重建命令路由，汇总无效的注册，并按路由、命令组、根包 User 的顺序解析权限。
 func (r *CommandGroup) collect() {
 	r.commands = nil
 	r.errs = nil
 	r.seen = nil
 	r.routeIDs = nil
+
 	for _, b := range r.builders {
+		// 1. 确定路由 ID，拒绝无效的构建链。
 		c := b.command
 		if c.spec.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && !b.idSet {
 			c.routeID = defaultCommandRouteID(c.spec)
@@ -289,6 +294,8 @@ func (r *CommandGroup) collect() {
 			r.errs = append(r.errs, invalidCommand("route %q (path %q) has invalid path/route_id or Handle sequence", id, strings.Join(c.Path, " ")))
 			continue
 		}
+
+		// 2. 取最近的显式权限；未指定时读取根包的兼容默认值。
 		p := b.permission
 		for g := b.registry; p == nil && g != nil; g = g.parent {
 			p = g.permission
@@ -301,6 +308,8 @@ func (r *CommandGroup) collect() {
 			continue
 		}
 		c.permission = *p
+
+		// 3. 固定 Rule 顺序，再注册命令。
 		if err := checkRules(c.rules); err != nil {
 			r.errs = append(r.errs, invalidCommand("route %q: %v", id, err))
 			continue

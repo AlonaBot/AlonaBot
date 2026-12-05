@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 
@@ -42,10 +43,10 @@ func New() *sdk.Plugin {
 	p.Command("ping").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("pong")), nil
 	})
-	p.Command("admin").Permission(sdk.Admin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
+	p.Command("admin").Permission(permissionapi.Admin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("admin")), nil
 	})
-	p.Command("mod").Permission(sdk.ChatAdmin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
+	p.Command("mod").Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Text(c.T("mod")), nil
 	})
 	p.Command("buttons").Handle(buttons)

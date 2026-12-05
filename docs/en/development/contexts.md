@@ -60,3 +60,43 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 ```
 
 To migrate, replace the `sdk/bus` import with `sdk/pubsub` and update callback and shared-function parameters using the table above. Shared functions accept small interfaces for the methods they need or explicit data. Lifecycle and HTTP callbacks keep standard Go interfaces. Wire names and delivery semantics remain unchanged.
+
+## Choose SDK packages by capability
+
+The root `sdk` package keeps `Plugin`, `Registrar`, `NewPlugin`, `Run`, `RunAdapter`, Context types, `Rule`, registration builders and lifecycle methods. Import the package for each capability; common Context methods keep their names.
+
+| Package | Public entry points |
+| --- | --- |
+| `sdk/rule` | `Any`, `ToMe`, `NotCommand`, `FromAdapters`, `FromAdapterIDs`; each returns `sdk.Rule` |
+| `sdk/permission` | `Permission`, `Anyone`, `User`, `Admin`, `ChatAdmin`, `PermissionName`; `Or` merges names and `Names` returns a copy |
+| `sdk/event` | `Type`, standard event names, `AdapterEvent[T]`, `MessageFilter`; accepted by `On`, `PreEvent` and `EventBuilder.Filter` |
+| `sdk/send` | `Send`, `SendText`, `Edit`, `Delete`, `ReadNodes`, `DescribeMessage`, `CheckMessage`, `Option`, `Via`, `RequireOriginalSegmentIndexes` |
+| `sdk/i18n` | Package-level `T(ctx, key, args...)`; handlers keep `c.T` for Actor-aware translation |
+| `sdk/component` | `DataDir(ctx)`, `PackageDir(ctx)` |
+| `sdk/config` | `ProfileOverrides(ctx)`, returning a deep copy of current overrides |
+
+```go
+import (
+    "github.com/AlonaBot/AlonaBot/sdk"
+    "github.com/AlonaBot/AlonaBot/sdk/event"
+    "github.com/AlonaBot/AlonaBot/sdk/permission"
+    "github.com/AlonaBot/AlonaBot/sdk/rule"
+)
+
+p.On(event.MessageCreated).
+    Permission(permission.User).
+    Rule(rule.FromAdapterIDs("onebot11", "telegram"), rule.NotCommand()).
+    Handle(func(c *sdk.EventContext) error { return c.Reply("hello") })
+```
+
+When the Adapter packages are already dependencies, use `rule.FromAdapters(onebot11.New, telegram.New)`, whose signature is `FromAdapters(...func() adapter.Adapter) sdk.Rule`. Each constructor and `Descriptor` runs once when creating the Rule; event handling only compares Adapter IDs. `FromAdapterIDs(...string)` copies its input. Both forms match any listed platform, and an empty list never matches. Combine them with `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`. Constructed objects only supply the descriptor; account instances are never started.
+
+Multiple `.Rule` calls and arguments use ordered AND short-circuiting; `rule.Any` uses ordered OR short-circuiting and preserves the match value and error. Nil constructors, objects or descriptors and invalid IDs yield an invalid Rule rejected during SDK registration collection. Constructor and descriptor panics propagate.
+
+The SDK evaluates Rules before running a Handler and skips that Handler when the platform does not match. A command path match consumes the message in Core. If Core proceeds with the call, it binds the arguments before the SDK evaluates Rules and may reply with usage if binding fails, depending on the command's configuration. A path match skips later text matching and `Raw` routes regardless of the Rule result. Core still checks `EventBuilder.Filter` before calling the event route.
+
+Package-level `send` functions make independent calls. Context methods retain the Handler inbound, Trace, permissions, cancellation and deadline. Both accept `send.Option` and preserve partial results alongside complete errors. Platform actions remain in `sdk/action`; `action.Caller` and `AdapterClient` accept the same option type.
+
+`component` directory access requires the owning component to be ready; earlier calls panic. Library-mode `PackageDir` returns an empty string. `i18n.T` falls back through the Core default locale and `en-US`; `c.T` starts with the Actor locale. Configuration snapshots and Profile copies keep their existing semantics.
+
+Legacy root types and functions remain available as aliases or thin wrappers marked `Deprecated`. `sdk.Permission` and `permission.Permission`, `sdk.EventType` and `event.Type`, `sdk.MessageFilter` and `event.MessageFilter`, and `sdk.SendOption` and `send.Option` are directly assignable. Use category packages for new code and migrate existing calls incrementally.

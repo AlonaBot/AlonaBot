@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	componentapi "github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/kv"
@@ -92,13 +93,13 @@ func New() *sdk.Plugin {
 		return reply(c, "note.value", "key", key, "value", string(value))
 	})
 	g.Command("fileset").Handle(func(c *sdk.CommandContext, value string) (message.Content, error) {
-		if err := os.WriteFile(filepath.Join(sdk.PluginDataDir(c), noteFile), []byte(value), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(componentapi.DataDir(c), noteFile), []byte(value), 0o600); err != nil {
 			return nil, err
 		}
 		return reply(c, "note.saved", "key", noteFile)
 	})
 	g.Command("fileget").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		value, err := os.ReadFile(filepath.Join(sdk.PluginDataDir(c), noteFile))
+		value, err := os.ReadFile(filepath.Join(componentapi.DataDir(c), noteFile))
 		if err != nil {
 			return nil, err
 		}

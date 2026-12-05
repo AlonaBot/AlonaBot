@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	"google.golang.org/protobuf/proto"
 )
@@ -51,7 +52,7 @@ func Proto[In, Out proto.Message](target string) Spec[In, Out] {
 
 // Builder 构建声明的访问规则与 Handler；Handle 结束注册。
 type Builder[In, Out any] struct {
-	builder          *registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]
+	builder          *registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission]
 	handler          func(*sdk.ServiceContext, In) (Out, error)
 	toolDescription  *string // nil 表示未声明为工具，空说明留给注册校验拒绝。
 	toolDefault      tool.Default
@@ -64,7 +65,7 @@ func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder
 	scope := registry.For(owner)
 	scope.Check()
 	_, name, _ := strings.Cut(declaration.target, "/")
-	b := &registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]{Scope: &scope.ServiceScope, Target: declaration.target, Name: name, Encoding: declaration.encoding}
+	b := &registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission]{Scope: &scope.ServiceScope, Target: declaration.target, Name: name, Encoding: declaration.encoding}
 	if strings.HasPrefix(declaration.target, "/") {
 		b.Target = ""
 	}
@@ -180,7 +181,7 @@ func (s *Builder[In, Out]) Access(a Access, allowlist ...string) *Builder[In, Ou
 }
 
 // Permission 覆盖服务要求的权限，满足其中任一权限名即可；缺省不要求权限。
-func (s *Builder[In, Out]) Permission(p sdk.Permission) *Builder[In, Out] {
+func (s *Builder[In, Out]) Permission(p permissionapi.Permission) *Builder[In, Out] {
 	s.builder.Scope.Check()
 	if s.builder.Handles != 0 {
 		s.builder.AfterHandle = true
@@ -217,7 +218,8 @@ func (s *Builder[In, Out]) Handle(h func(*sdk.ServiceContext, In) (Out, error)) 
 	s.handler = h
 }
 
-func setAccess(b *registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission], a Access, allowlist []string) {
+// setAccess 写入服务访问级别和允许名单的副本，并标记 Handle 后的非法修改。
+func setAccess(b *registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission], a Access, allowlist []string) {
 	b.Scope.Check()
 	if b.Handles != 0 {
 		b.AfterHandle = true
