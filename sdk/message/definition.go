@@ -52,10 +52,10 @@ func (f StandardFormat) Key() FormatKey {
 
 // ExtensionDefinition 绑定扩展格式身份、载荷类型与展示元数据。
 type ExtensionDefinition[T any] struct {
-	key         FormatKey
-	description string
-	example     json.RawMessage // Describe 编码的只读快照；nil 表示未提供或编码失败。
-	exampleErr  error           // 保留 Describe 时的原始编码错误。
+	key          FormatKey
+	description  string
+	example      json.RawMessage // Describe 编码的只读快照；nil 表示未提供或编码失败。
+	exampleError error           // 保留 Describe 时的原始编码错误。
 }
 
 // DefineExtension 定义带 Adapter ID 前缀的完整扩展名与版本；T 须为结构体。
@@ -70,9 +70,9 @@ func (d ExtensionDefinition[T]) Key() FormatKey { return d.key }
 // 编码错误保留到 Descriptor 和注册转换时报告，再次 Describe 会替换快照及错误。
 func (d ExtensionDefinition[T]) Describe(description string, example T) ExtensionDefinition[T] {
 	d.description = description
-	d.example, d.exampleErr = json.Marshal(example)
-	if d.exampleErr != nil {
-		d.exampleErr = fmt.Errorf("extension %q example: %w", d.key.Name, d.exampleErr)
+	d.example, d.exampleError = json.Marshal(example)
+	if d.exampleError != nil {
+		d.exampleError = fmt.Errorf("extension %q example: %w", d.key.Name, d.exampleError)
 	}
 	return d
 }
@@ -81,7 +81,7 @@ func (d ExtensionDefinition[T]) Describe(description string, example T) Extensio
 func (d ExtensionDefinition[T]) Descriptor() (format MessageFormat, err error) {
 	// 1. 复制元数据与示例快照，任何推导结果都保留 Describe 时的编码错误。
 	format = MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description, ExampleJSON: bytes.Clone(d.example)}
-	defer func() { err = errors.Join(err, d.exampleErr) }()
+	defer func() { err = errors.Join(err, d.exampleError) }()
 
 	// 2. 核对载荷类别并从同一类型生成 Schema。
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
