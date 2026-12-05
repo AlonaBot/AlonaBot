@@ -74,6 +74,7 @@ type testPlatform struct {
 	actions    []adapter.ActionBinding[*testInstance]
 }
 
+// platform 取得或创建指定平台的测试声明，供选项构造阶段追加定义。
 func (o *options) platform(id string) *testPlatform {
 	p := o.platforms[id]
 	if p == nil {

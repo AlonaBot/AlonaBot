@@ -12,14 +12,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// walkResources 按实例冻结定义访问资源，扩展 PayloadJson 可能随访问器写回；普通链允许实例缺少扩展定义。
 func (s *Service) walkResources(instance adapter.Instance, chain *pb.MessageChain, target *pb.Target, visit adapter.ResourceVisitor) error {
 	return adapter.InstanceDefinitions(instance).WalkChain(chain, target, visit)
 }
 
+// resourceChain 将附着资源放入含文本正文的合成链，供标准结构校验与按钮签发复用。
 func resourceChain(segments ...*pb.Segment) *pb.MessageChain {
 	return &pb.MessageChain{Segments: append([]*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}}, segments...)}
 }
 
+// resourceError 将安全错误转为可沿资源路径包装的调用错误；nil 保持为成功。
 func resourceError(safe *pb.ErrorInfo) error {
 	if safe == nil {
 		return nil
@@ -27,15 +30,8 @@ func resourceError(safe *pb.ErrorInfo) error {
 	return &wire.CallError{ErrorInfo: safe}
 }
 
-func (s *Service) checkResourceFormats(instance adapter.Instance, description *pb.MessageDescription, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	err := adapter.InstanceDefinitions(instance).CheckFormats(chain, target, description, false)
-
-	if err != nil {
-		return resourceValidationError(err)
-	}
-	return nil
-}
-
+// issueResources 统一签发所有标准与扩展键盘，再按资源顺序更新链中的 CoreToken。
+// 签发失败时不回写 token；遍历到的扩展 JSON 可能已经规范化。
 func (s *Service) issueResources(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, chain *pb.MessageChain) error {
 	if s.issue == nil {
 		return nil
@@ -72,8 +68,10 @@ func (s *Service) issueResources(ctx context.Context, caller router.Caller, targ
 	}})
 }
 
+// checkReference 补齐并检查非 nil 引用的 Target；结构失败时保留已补齐的目标。
 func (s *Service) checkReference(reference *pb.ReferenceSegment, target *pb.Target) error {
-	if reference.Target != nil {
+	// 原生 JSON 引用中的句柄没有账号字段；解码成协议目标后在同一次遍历补齐。
+	if reference.Target != nil && reference.Target.AccountId == "" {
 		completed, safe := s.adapters.Complete(reference.Target, target)
 		if safe != nil {
 			return resourceError(safe)
@@ -83,6 +81,7 @@ func (s *Service) checkReference(reference *pb.ReferenceSegment, target *pb.Targ
 	return validate.Chain(resourceChain(&pb.Segment{Data: &pb.Segment_Reference{Reference: reference}}))
 }
 
+// resourceValidationError 从包装链取出协议错误，非分类错误以资源载荷无效返回。
 func resourceValidationError(err error) *pb.ErrorInfo {
 	var validation *validate.Error
 	if errors.As(err, &validation) {

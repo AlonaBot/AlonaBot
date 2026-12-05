@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -21,8 +22,22 @@ func bindStandard[I Instance, S message.Segment](send func(I, context.Context, s
 	}
 }
 
+// standardFormats 按静态实例方法集与标准格式策略更新 d.Formats、d.Capabilities、b.standards 和 b.operations。
+// d 必须非 nil；错误返回时保留已推导的声明，供 Freeze 聚合校验。
 func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.FormatKey]FormatPolicy, instance reflect.Type) error {
-	// 1. 独立格式从实例方法集推导，Markdown 和附着格式另外要求显式声明。
+	// 1. 在声明边界核对策略键，未知格式及版本完整汇总为冻结错误。
+	known := make(map[message.FormatKey]bool)
+	for _, format := range message.StandardFormats() {
+		known[message.FormatKey{Name: format.Name, Version: format.Version}] = true
+	}
+	var failures []error
+	for key := range policies {
+		if !known[key] {
+			failures = append(failures, fmt.Errorf("unsupported format policy %q version %d: expected a version 1 standard format", key.Name, key.Version))
+		}
+	}
+
+	// 2. 独立格式从静态方法集推导，Markdown 和附着格式另外要求显式声明。
 	if instance.Implements(reflect.TypeFor[TextSender]()) {
 		b.standards[message.StandardText.Key()] = bindStandard(func(i I, ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
 			return any(i).(TextSender).SendText(ctx, to, s)
@@ -58,6 +73,7 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 			return any(i).(ForwardSender).SendForward(ctx, to, s)
 		})
 	}
+
 	for _, standard := range message.StandardFormats() {
 		key := message.FormatKey{Name: standard.Name, Version: standard.Version}
 		_, supported := b.standards[key]
@@ -78,14 +94,24 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		d.Formats = append(d.Formats, standard)
 	}
 
-	// 2. 派生能力以方法集和格式为准，显式声明只补充额外能力和兼容的文本限额。
+	// 3. 派生能力以静态方法集和格式为准，显式声明须与其身份及支持状态一致。
+	b.operations = map[string]bool{
+		adapterops.SendRPC:         true,
+		adapterops.CheckMessageRPC: true,
+		adapterops.EditRPC:         instance.Implements(reflect.TypeFor[Editor]()),
+		adapterops.DeleteRPC:       instance.Implements(reflect.TypeFor[Deleter]()),
+		adapterops.MediaReadRPC:    instance.Implements(reflect.TypeFor[MediaSource]()),
+		adapterops.NodesRPC:        instance.Implements(reflect.TypeFor[NodesReader]()),
+		adapterops.SyncRPC:         instance.Implements(reflect.TypeFor[CommandSynchronizer]()),
+		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),
+	}
 	derived := map[string]bool{
-		"message.send":       len(d.Extensions) > 0,
-		"message.edit":       instance.Implements(reflect.TypeFor[Editor]()),
-		"message.delete":     instance.Implements(reflect.TypeFor[Deleter]()),
-		"media.read":         instance.Implements(reflect.TypeFor[MediaSource]()),
-		"message.read_nodes": instance.Implements(reflect.TypeFor[NodesReader]()),
-		"commands.sync":      instance.Implements(reflect.TypeFor[CommandSynchronizer]()) || instance.Implements(reflect.TypeFor[CommandMenuController]()),
+		adapterops.SendCapability: len(d.Extensions) > 0,
+	}
+	for _, operation := range adapterops.All() {
+		if operation.Capability != "" {
+			derived[operation.Capability] = derived[operation.Capability] || b.operations[operation.RPC]
+		}
 	}
 	for _, format := range d.Formats {
 		supported := format.Status == message.SupportSupported
@@ -96,21 +122,23 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		name := validate.FormatCapability(format.Name)
 		derived[name] = derived[name] || supported
 		if format.Name != string(message.StandardQuote) && format.Name != string(message.StandardButtons) {
-			derived["message.send"] = derived["message.send"] || supported
+			derived[adapterops.SendCapability] = derived[adapterops.SendCapability] || supported
 		}
 	}
-	var failures []error
+
 	explicit := make(map[string]bool, len(d.Capabilities))
 	var legacyText, textPolicy *message.TextLimit
 	for _, capability := range d.Capabilities {
 		explicit[capability.Name] = true
-		if supported, reserved := derived[capability.Name]; reserved && (capability.Supported != supported || capability.Version != 1) {
+		if supported, reserved := derived[capability.Name]; reserved && (capability.Supported != supported || capability.Version != adapterops.Version) {
 			failures = append(failures, fmt.Errorf("capability %q conflicts with registered version 1 support (%t)", capability.Name, supported))
 		}
-		if capability.Name == "message.send" {
+		if capability.Name == adapterops.SendCapability {
 			legacyText = capability.TextLimit
 		}
 	}
+
+	// 4. 原 message.send 文本限额与格式策略共用数值，冲突时保留两侧诊断。
 	for i := range d.Formats {
 		if d.Formats[i].Name == string(message.StandardText) {
 			textPolicy = d.Formats[i].TextLimit
@@ -132,11 +160,13 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 	}
 	if textPolicy != nil && legacyText == nil {
 		for i := range d.Capabilities {
-			if d.Capabilities[i].Name == "message.send" {
+			if d.Capabilities[i].Name == adapterops.SendCapability {
 				d.Capabilities[i].TextLimit = textPolicy
 			}
 		}
 	}
+
+	// 5. 以固定顺序补入尚未显式声明的已支持能力。
 	names := make([]string, 0, len(derived))
 	for name, supported := range derived {
 		if supported && !explicit[name] {
@@ -145,8 +175,8 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		capability := message.Capability{Name: name, Version: 1, Supported: true}
-		if name == "message.send" {
+		capability := message.Capability{Name: name, Version: adapterops.Version, Supported: true}
+		if name == adapterops.SendCapability {
 			capability.TextLimit = textPolicy
 		}
 		d.Capabilities = append(d.Capabilities, capability)

@@ -1196,6 +1196,7 @@ func (c *Core) startManaged(ctx context.Context, id string) error {
 	return err
 }
 
+// stopManaged 停止指定组件并移除已回收的登记，启动前失败时保留原始原因。
 func (c *Core) stopManaged(id string, reason pb.StopReason) error {
 	// 休眠实例已从 components 移除，管理停用仍须撤销它保留的未来调度。
 	c.assembly.scheduler.Detach(id)

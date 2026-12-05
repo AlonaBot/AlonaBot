@@ -41,6 +41,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid EditRequest protobuf: "+err.Error())
 	}
+	clearMarkdownOrigins(request.Chain)
 
 	// 2. 显式目标先补齐实例与账号，再按与 Send 相同的规则检查许可。
 	if request.To != nil {
@@ -62,12 +63,12 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return editRejected(rejectedTarget, safe)
 	}
 
-	// 3. 校验原消息 ID、片段结构以及编辑专属的组合限制。
+	// 3. 校验待编辑的原平台消息 ID。
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
 	}
 
-	// 4. 校验实例身份绑定与显式声明的编辑能力。
+	// 4. 固定实例并检查编辑链、能力及接口，再延续文本回复修饰。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
@@ -106,6 +107,12 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		if safe := s.checkEdit(ctx, chain, instance); safe != nil {
 			return safe
 		}
+		if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
+			return safe
+		}
+		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
+			return safe
+		}
 		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
 		if safe != nil {
 			return safe
@@ -113,7 +120,18 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return s.checkPreparation(ctx, instance, target, authorized, needed)
 	}
 	if s.hooks != nil {
-		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, check)
+		previousHook := proto.CloneOf(request.Chain)
+		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo {
+			if safe := s.completeReferences(instance, chain, target); safe != nil {
+				return safe
+			}
+			restoreEquivalentMarkdownOrigins(previousHook, chain)
+			if safe := check(chain); safe != nil {
+				return safe
+			}
+			previousHook = proto.CloneOf(chain)
+			return nil
+		})
 		if safe != nil {
 			return editRejected(target, safe)
 		}
@@ -124,6 +142,9 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 6. 最终正文完成全部只读门禁后，再签发按钮并取得媒体消费租约。
 	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
+		return editRejected(target, safe)
+	}
+	if safe := s.validateResources(ctx, target, instance, request.Chain); safe != nil {
 		return editRejected(target, safe)
 	}
 	authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
@@ -168,13 +189,19 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return response(result, safe)
 }
 
+// checkEditChain 检查已渲染链恰有一条 text 或 extension 正文及可选按钮，入参保持原值。
+// 通用结构或编辑组合无效时返回 INVALID_ARGUMENT；扩展声明与平台支持策略由调用者另行核对。
 func checkEditChain(chain *pb.MessageChain) *pb.ErrorInfo {
 	invalid := func(message string) *pb.ErrorInfo {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: message}
 	}
+
+	// 1. 先校验通用结构，包括片段字段、引用和按钮数量。
 	if err := validate.Chain(chain); err != nil {
 		return invalid(err.Error())
 	}
+
+	// 2. 再限定编辑正文的类型和数量，按钮沿用通用结构的约束。
 	bodies := 0
 	for _, segment := range chain.Segments {
 		switch segment.GetData().(type) {
@@ -192,6 +219,7 @@ func checkEditChain(chain *pb.MessageChain) *pb.ErrorInfo {
 	return nil
 }
 
+// editText 报告链的正文是否为渲染后的文本；扩展正文沿用原生载荷，不添加文本修饰。
 func editText(chain *pb.MessageChain) bool {
 	for _, segment := range chain.Segments {
 		if segment.GetText() != nil {
@@ -208,6 +236,7 @@ func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
 	}, safe)
 }
 
+// checkEdit 将 chain 的 Markdown 片段替换为渲染文本，再检查编辑专属结构；其余字段保持原值。
 func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) *pb.ErrorInfo {
 	rendered, safe := s.renderMarkdown(ctx, chain, instance)
 	if safe != nil {

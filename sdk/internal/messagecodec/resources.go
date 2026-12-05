@@ -9,6 +9,7 @@ import (
 
 const chainDefinition = "alonabot.chain"
 
+// resourceType 识别由共享资源定义覆写 Schema 的原生值类型。
 func resourceType(t reflect.Type) bool {
 	switch t {
 	case reflect.TypeFor[native.MediaSource](), reflect.TypeFor[native.ReferenceSegment](), reflect.TypeFor[native.ButtonsSegment](), reflect.TypeFor[native.Chain]():
@@ -17,7 +18,9 @@ func resourceType(t reflect.Type) bool {
 	return false
 }
 
+// resourceSchemas 建立原生资源的 Schema 覆写与递归消息链定义；推导失败不交付部分结果。
 func resourceSchemas() (map[reflect.Type]*jsonschema.Schema, *jsonschema.Schema, error) {
+	// 1. 建立资源注解与可空消息链覆写，供递归字段引用同一个本地定义。
 	annotation := func(t native.ResourceType) map[string]any {
 		return map[string]any{native.ResourceAnnotation: native.Resource{Type: t, Version: native.ResourceVersion}}
 	}
@@ -26,6 +29,8 @@ func resourceSchemas() (map[reflect.Type]*jsonschema.Schema, *jsonschema.Schema,
 	chain := &jsonschema.Schema{Types: []string{"null", "array"}, Ref: "#/$defs/" + chainDefinition, Extra: annotation(native.ResourceChain)}
 	types := map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[native.Chain](): chain}
 	options := &jsonschema.ForOptions{TypeSchemas: types}
+
+	// 2. 按原生值推导媒体、引用和按钮，再将它们标为资源交接点。
 	for _, entry := range []struct {
 		typ      reflect.Type
 		resource native.ResourceType
@@ -41,6 +46,8 @@ func resourceSchemas() (map[reflect.Type]*jsonschema.Schema, *jsonschema.Schema,
 		schema.Extra = annotation(entry.resource)
 		types[entry.typ] = schema
 	}
+
+	// 3. 构建消息片段的 type/value 联合，完整内部链由同一个递归定义承载。
 	var variants []*jsonschema.Schema
 	for _, entry := range []struct {
 		name string

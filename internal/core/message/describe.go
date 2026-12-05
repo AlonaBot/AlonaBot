@@ -13,8 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// SetCheckSource 绑定媒体 Store 的只读授权与可信 MIME 查询，在开放服务前装配。
-func (s *Service) SetCheckSource(prepare func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error)) {
+// SetCheckSource 绑定媒体 Store 的只读授权、已解析实例复用与可信元数据查询，在开放服务前装配。
+func (s *Service) SetCheckSource(prepare func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)) {
 	s.checkSource = prepare
 }
 
@@ -86,6 +86,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe := decodeMessageQuery(in, request); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
+	clearMarkdownOrigins(request.Chain)
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	if invocation != nil && invocation.SendForbidden {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"})
@@ -96,9 +97,21 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
+	if safe := s.checkChain(ctx, request.Chain, target, instance); safe != nil {
+		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
+	}
+	if describer, ok := instance.(adapter.MessageDescriber); ok {
+		description, safe := describer.DescribeMessage(ctx)
+		if safe != nil {
+			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
+		}
+		if err := adapter.InstanceDefinitions(instance).CheckFormats(request.Chain, target, description, false); err != nil {
+			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, resourceValidationError(err))
+		}
+	}
 	authorized, _, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
 	if safe != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
+		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
 	request.Chain = authorized
 

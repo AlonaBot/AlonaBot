@@ -10,8 +10,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// ReadNodes 查询绑定账号的节点，递归登记返回媒体后保留部分结果和错误。
-func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb.ForwardSegment) ([]*pb.ForwardItem, *pb.ErrorInfo) {
+// ReadNodes 查询绑定账号的节点，递归登记媒体后保留有效节点的原始下标及平台错误。
+func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb.ForwardSegment) ([]adapter.ForwardNode, *pb.ErrorInfo) {
 	p := i.process
 	p.mu.Lock()
 	running := i.running
@@ -25,10 +25,12 @@ func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb
 	}
 	response, callError := i.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterReadNodes, Payload: request})
 	result := &pb.ReadNodesResponse{}
+	var nodes []adapter.ForwardNode
 	if response.Payload.SchemaID != "" {
 		if err := decode(response.Payload, result); err != nil {
 			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 		}
+		nodes = make([]adapter.ForwardNode, 0, len(result.Items))
 		for index, item := range result.Items {
 			var validation error
 			if item.GetChain() == nil {
@@ -52,14 +54,16 @@ func (i *instance) ReadNodes(ctx context.Context, target *pb.Target, segment *pb
 					response.Err = proto.CloneOf(response.Err)
 					response.Err.SafeMessage += "; " + detail
 				}
+				continue
 			}
+			nodes = append(nodes, adapter.ForwardNode{OriginalIndex: index, Content: item})
 		}
 	}
 	if response.Err != nil {
-		return result.Items, response.Err
+		return nodes, response.Err
 	}
 	if callError != nil {
-		return result.Items, &pb.ErrorInfo{Code: wire.CodeOf(callError), SafeMessage: callError.Error()}
+		return nodes, &pb.ErrorInfo{Code: wire.CodeOf(callError), SafeMessage: callError.Error()}
 	}
-	return result.Items, nil
+	return nodes, nil
 }

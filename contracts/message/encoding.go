@@ -18,6 +18,7 @@ func ButtonError(b Button) error { return b.err }
 // encodingFailure 将原始构造错误随具体片段保存。
 type encodingFailure struct{ err error }
 
+// encodingError 返回随片段保存的原始构造错误；成功构造时为 nil。
 func (f encodingFailure) encodingError() error { return f.err }
 
 // Error 读取消息构造包嵌入的失败状态；普通片段返回 nil。

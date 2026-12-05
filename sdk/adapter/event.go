@@ -1,52 +1,55 @@
 package adapter
 
-import "github.com/AlonaBot/AlonaBot/sdk/message"
+import (
+	"github.com/AlonaBot/AlonaBot/sdk/event"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+)
 
-// MessageCreated 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// MessageCreated 返回将 base.Type 和 base.Payload 设为新消息标准事件的副本，其余字段保留。
 func MessageCreated(base message.Event, payload message.CreatedPayload) *message.Event {
-	base.Type = "message.created"
+	base.Type = event.MessageCreatedName
 	base.Payload = &payload
 	return &base
 }
 
-// MessageEdited 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// MessageEdited 返回将 base.Type 和 base.Payload 设为消息编辑标准事件的副本，其余字段保留。
 func MessageEdited(base message.Event, payload message.EditedPayload) *message.Event {
-	base.Type = "message.edited"
+	base.Type = event.MessageEditedName
 	base.Payload = &payload
 	return &base
 }
 
-// MessageDeleted 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// MessageDeleted 返回将 base.Type 和 base.Payload 设为消息删除标准事件的副本，其余字段保留。
 func MessageDeleted(base message.Event, payload message.DeletedPayload) *message.Event {
-	base.Type = "message.deleted"
+	base.Type = event.MessageDeletedName
 	base.Payload = &payload
 	return &base
 }
 
-// MemberJoined 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// MemberJoined 返回将 base.Type 和 base.Payload 设为成员加入标准事件的副本，其余字段保留。
 func MemberJoined(base message.Event, payload message.MemberPayload) *message.Event {
-	base.Type = "member.joined"
+	base.Type = event.MemberJoinedName
 	base.Payload = &payload
 	return &base
 }
 
-// MemberLeft 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// MemberLeft 返回将 base.Type 和 base.Payload 设为成员离开标准事件的副本，其余字段保留。
 func MemberLeft(base message.Event, payload message.MemberPayload) *message.Event {
-	base.Type = "member.left"
+	base.Type = event.MemberLeftName
 	base.Payload = &payload
 	return &base
 }
 
-// ReactionAdded 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// ReactionAdded 返回将 base.Type 和 base.Payload 设为消息回应标准事件的副本，其余字段保留。
 func ReactionAdded(base message.Event, payload message.ReactionAddedPayload) *message.Event {
-	base.Type = "reaction.added"
+	base.Type = event.ReactionAddedName
 	base.Payload = &payload
 	return &base
 }
 
-// ButtonClicked 设置标准事件类型与载荷，保留基础事件的来源和关联信息。
+// ButtonClicked 返回将 base.Type 和 base.Payload 设为按钮点击标准事件的副本，其余字段保留。
 func ButtonClicked(base message.Event, payload message.ButtonClickedPayload) *message.Event {
-	base.Type = "button.clicked"
+	base.Type = event.ButtonClickedName
 	base.Payload = &payload
 	return &base
 }

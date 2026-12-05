@@ -29,6 +29,7 @@ type declarations struct {
 	actions     map[actionKey]declaredAction
 }
 
+// compileDeclarations 从已通过注册边界的声明编译权限闭包和 Schema，返回当前 Session 的只读快照。
 func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error) {
 	result := declarations{permissions: make(map[string][]string), actions: make(map[actionKey]declaredAction)}
 	var err error

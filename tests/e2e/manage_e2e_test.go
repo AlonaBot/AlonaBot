@@ -1002,6 +1002,7 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -1009,7 +1010,7 @@ func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	var mu sync.Mutex
 	var received []message.CommandInvokedPayload
-	p.On(sdk.CommandInvoked).ID("command.invoked").Handle(func(_ *sdk.EventContext, payload *message.CommandInvokedPayload) error {
+	p.On(event.CommandInvoked).ID("command.invoked").Handle(func(_ *sdk.EventContext, payload *message.CommandInvokedPayload) error {
 		mu.Lock()
 		defer mu.Unlock()
 		received = append(received, *payload)
@@ -1455,6 +1456,7 @@ import (
  "sync"
  "sync/atomic"
  "github.com/AlonaBot/AlonaBot/sdk"
+ "github.com/AlonaBot/AlonaBot/sdk/permission"
  "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/service"
@@ -1475,7 +1477,7 @@ func main() {
  })
  var calls atomic.Int64
  p.Route("GET","/calls").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})
- p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(sdk.Admin)))},nil})
+ p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
  p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
   builder:=service.Serve(p,service.JSON[toolArguments,toolArguments]("commands/"+entry.name)).Access(service.AccessPublic).Tool("Fixture tool",tool.DefaultConfirm)
@@ -1555,6 +1557,7 @@ func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapt
  slog.Info("fixture instance "+req.InstanceID+" started")
  return &instance{Instance:base,platform:p,id:req.InstanceID},nil
 }
+// SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
 func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
  result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
  // 回环整链只执行一次物理发送，回执覆盖该次发送的全部原片段。

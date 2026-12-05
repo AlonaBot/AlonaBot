@@ -99,25 +99,34 @@ func (s *Store) issueIncoming(object *incomingObject, c router.Caller, targets [
 		access.targets = append(access.targets, proto.CloneOf(target))
 	}
 	s.incomingTokens[id] = access
-	result := &pb.IncomingMedia{Token: id, ExpiresAtUnixMs: expires.UnixMilli(), Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED}
-	if object.size != nil {
-		result.Size = proto.Uint64(*object.size)
-	}
-	if object.mime != nil {
-		result.Mime = proto.String(*object.mime)
-	}
+	access.unsupported = true
 	if !object.source.unsupported {
 		if _, ok := object.source.instance.(adapter.MediaReader); ok {
-			result.Readability = pb.MediaReadability_MEDIA_READABILITY_READABLE
+			access.unsupported = false
 		}
 	}
-	access.unsupported = result.Readability == pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
+	return incomingDescription(id, access)
+}
+
+// incomingDescription 从已授权访问及对象快照复制元数据；调用方须持有 Store.mu。
+func incomingDescription(id string, access *incomingAccess) *pb.IncomingMedia {
+	result := &pb.IncomingMedia{Token: id, ExpiresAtUnixMs: access.expires.UnixMilli(), Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED}
+	if !access.unsupported {
+		result.Readability = pb.MediaReadability_MEDIA_READABILITY_READABLE
+	}
+	if access.object.size != nil {
+		result.Size = proto.Uint64(*access.object.size)
+	}
+	if access.object.mime != nil {
+		result.Mime = proto.String(*access.object.mime)
+	}
 	return result
 }
 
 // PrepareIncoming 克隆事件，为接收 Session 改写所有入站来源，并记录原事件关联。
 // Adapter 显式标记的 UNSUPPORTED 与每个来源的可选元数据保持原样。
 func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller, definitions *adapter.Definitions) (prepared *pb.Event, err error) {
+	// 1. 复制事件并固定目标授权；后续失败时统一撤销本次未派发的令牌。
 	prepared = proto.CloneOf(ev)
 	var targets []*pb.Target
 	if ev.Target != nil {
@@ -134,6 +143,8 @@ func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller, definitions *adap
 			s.sweepIncoming()
 		}
 	}()
+
+	// 2. 沿接收定义为每个来源签发令牌，保留该位置的可选元数据和不可读限制。
 	seen := make(map[*pb.IncomingMedia]bool)
 	err = definitions.WalkEvent(prepared, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
 		incoming := source.GetIncomingRef()
@@ -158,6 +169,7 @@ func (s *Store) PrepareIncoming(ev *pb.Event, c router.Caller, definitions *adap
 		if err != nil {
 			return err
 		}
+
 		incoming.Token = access.Token
 		incoming.ExpiresAtUnixMs = access.ExpiresAtUnixMs
 		if incoming.Readability != pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED {
@@ -178,8 +190,9 @@ func (s *Store) PrepareIncomingChain(chain *pb.MessageChain, c router.Caller, ta
 	return prepared.GetEventPayload().GetMessageCreated().GetChain(), nil
 }
 
-// RestoreIncoming 按读取令牌的对象身份恢复本事件来源，数组重排和增删不影响授权对应关系。
-func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adapter.Definitions) error {
+// RestoreIncoming 核对本次 Hook 的令牌集合、Session 和有效期，再恢复原位置的完整来源快照。
+// originals 须来自同一次 PrepareIncoming；回包可删除、复制或重排资源，失败时保留此前已恢复的来源。
+func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adapter.Definitions, originals map[string]*pb.IncomingMedia) error {
 	seen := make(map[*pb.IncomingMedia]bool)
 	return definitions.WalkEvent(ev, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
 		incoming := source.GetIncomingRef()
@@ -187,6 +200,10 @@ func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adap
 			return nil
 		}
 		seen[incoming] = true
+		original, ok := originals[incoming.Token]
+		if !ok {
+			return mediaCallError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "incoming token was not issued for this hook")
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		access, err := s.incomingAccess(incoming.Token, c.SessionKey)
@@ -195,11 +212,6 @@ func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adap
 		}
 		if access.event.GetEventId() != ev.GetEventId() {
 			return mediaCallError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "incoming token belongs to another event")
-		}
-		object := access.object
-		original := &pb.IncomingMedia{Token: s.bySource[object.source], Size: object.size, Mime: object.mime, Readability: pb.MediaReadability_MEDIA_READABILITY_READABLE}
-		if access.unsupported {
-			original.Readability = pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED
 		}
 		proto.Reset(incoming)
 		proto.Merge(incoming, original)

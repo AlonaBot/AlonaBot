@@ -36,6 +36,7 @@ func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 	ctx := context.Background()
 	store, spec, _ := setup(t)
 	spec.Stdio = stdio
+	spec.ExtraEnv[helperEnv] = "delete-adapter"
 	registry := adapter.NewRegistry()
 	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: &eventSink{}, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	service := coremessage.New(registry, policy.New(store), nil, nil, time.Second, nil)
@@ -142,7 +143,7 @@ func TestDeleteMessages(t *testing.T) {
 				t.Errorf("item error = %v, top-level error = %v", result.Items[1].Error, safe)
 			}
 			if result, safe := h.call(t, context.Background(), "plain", []string{"m"}); result != nil || safe.GetCode() != pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
-				t.Fatalf("undeclared capability: result=%v error=%v", result, safe)
+				t.Fatalf("platform account rejection: result=%v error=%v", result, safe)
 			}
 			counts := h.calls(t)
 			if counts["delete-a"] != 1 || counts["plain"] != 0 {

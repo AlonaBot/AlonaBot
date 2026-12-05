@@ -48,7 +48,7 @@ func TestMessageSegments(t *testing.T) {
 		return "", nil, false
 	})
 	sender := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokens.Issue, tune.Defaults().RequestTimeout, nil)
-	sender.SetCheckSource(mediaStore.PrepareCheckSource)
+	sender.SetCheckSource(mediaStore.PrepareSendSource)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
 	running, err := supervisor.Launch(ctx, store, spec)

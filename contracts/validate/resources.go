@@ -3,12 +3,15 @@ package validate
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 )
 
+// resourceAt 读取资源注解；没有注解时返回 false，格式或版本错误保留原因。
 func resourceAt(node map[string]any) (message.Resource, bool, error) {
 	value, ok := node[message.ResourceAnnotation]
 	if !ok {
@@ -34,48 +37,52 @@ func resourceAt(node map[string]any) (message.Resource, bool, error) {
 
 // DefinitionSchema 校验定义的资源注解，并拒绝资源之外含歧义的联合。
 func DefinitionSchema(raw string) error {
-	root, err := extensionObject(raw, "schema_json")
-	if err != nil {
-		return err
-	}
-	var visit func(map[string]any, string) error
-	visit = func(node map[string]any, path string) error {
-		_, resource, err := resourceAt(node)
-		if err != nil {
-			return fmt.Errorf("schema %s: %w", path, err)
-		}
-		if resource {
-			return nil
-		}
-		for _, keyword := range []string{"oneOf", "anyOf", "allOf"} {
-			if _, ok := node[keyword]; ok {
-				return fmt.Errorf("definition schema %s contains %s outside a resource node", path, keyword)
-			}
-		}
-		for _, keyword := range []string{"properties", "$defs", "definitions", "patternProperties", "dependentSchemas"} {
-			children, _ := node[keyword].(map[string]any)
-			for name, child := range children {
-				if child, ok := child.(map[string]any); ok {
-					if err := visit(child, path+"/"+keyword+"/"+name); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		for _, keyword := range []string{"items", "additionalProperties", "not", "if", "then", "else", "contains", "propertyNames"} {
-			if child, ok := node[keyword].(map[string]any); ok {
-				if err := visit(child, path+"/"+keyword); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	}
-	return visit(root, "#")
+	_, err := ResolveExtensionSchema("definition", raw)
+	return err
 }
 
-// RewriteResources 由同一定义定位资源节点；资源内部交给 visit，null 保持原样。
+// resourcePointer 解析同一定义内的 JSON Pointer；布尔目标返回 nil，保留其规范位置。
+func resourcePointer(root map[string]any, ref string) (map[string]any, string, error) {
+	uri, err := url.Parse(ref)
+	if err != nil {
+		return nil, "", err
+	}
+	if !strings.HasPrefix(ref, "#") || uri.Fragment != "" && !strings.HasPrefix(uri.Fragment, "/") {
+		return nil, "", fmt.Errorf("resource schema reference %q must be a local JSON Pointer", ref)
+	}
+	var value any = root
+	var path strings.Builder
+	path.WriteByte('#')
+	if uri.Fragment != "" {
+		for _, escaped := range strings.Split(uri.Fragment[1:], "/") {
+			name := strings.ReplaceAll(strings.ReplaceAll(escaped, "~1", "/"), "~0", "~")
+			path.WriteString("/" + schemaPointerPart(name))
+			switch current := value.(type) {
+			case map[string]any:
+				value = current[name]
+			case []any:
+				index, err := strconv.Atoi(name)
+				if err != nil || index < 0 || index >= len(current) || strconv.Itoa(index) != name {
+					return nil, "", fmt.Errorf("unresolved resource schema reference %q", ref)
+				}
+				value = current[index]
+			default:
+				return nil, "", fmt.Errorf("unresolved resource schema reference %q", ref)
+			}
+		}
+	}
+	switch schema := value.(type) {
+	case map[string]any:
+		return schema, path.String(), nil
+	case bool:
+		return nil, path.String(), nil
+	}
+	return nil, "", fmt.Errorf("unresolved resource schema reference %q", ref)
+}
+
+// RewriteResources 校验完整载荷并按合并后的 Schema 位置交接资源；null 保持原样。
 func (s *ExtensionSchema) RewriteResources(raw string, visit func(message.Resource, json.RawMessage) (json.RawMessage, error)) (string, error) {
+	// 1. 校验原始载荷并保留数值原文，普通引用继续使用已解析的校验器。
 	if err := ExtensionPayload(s, raw); err != nil {
 		return "", err
 	}
@@ -83,88 +90,62 @@ func (s *ExtensionSchema) RewriteResources(raw string, visit func(message.Resour
 	if err != nil {
 		return "", err
 	}
-	var walk func(map[string]any, any) (any, error)
-	walk = func(node map[string]any, value any) (any, error) {
+
+	// 2. 每个载荷位置合并所有引用及同级声明，只向访问器交接一次。
+	var walk func([]*resourceLocation, any) (any, error)
+	walk = func(locations []*resourceLocation, value any) (any, error) {
 		if value == nil {
-			return nil, nil
+			return value, nil
 		}
-		resource, found, err := resourceAt(node)
-		if err != nil {
-			return nil, err
+		group := resourceGroup(locations)
+		if len(group) == 0 {
+			return value, nil
 		}
-		if found {
-			raw, err := json.Marshal(value)
-			if err != nil {
-				return nil, err
-			}
-			raw, err = visit(resource, raw)
-			if err != nil {
-				return nil, err
-			}
-			decoder := json.NewDecoder(strings.NewReader(string(raw)))
-			decoder.UseNumber()
-			var out any
-			err = decoder.Decode(&out)
-			return out, err
-		}
-		if ref, ok := node["$ref"].(string); ok {
-			if ref != "#" && !strings.HasPrefix(ref, "#/") {
-				return nil, fmt.Errorf("resource schema reference must be local: %s", ref)
-			}
-			var target any = s.source
-			var parts []string
-			if ref != "#" {
-				parts = strings.Split(ref[2:], "/")
-			}
-			for _, part := range parts {
-				object, _ := target.(map[string]any)
-				target = object[strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")]
-			}
-			resolved, ok := target.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("unresolved resource schema reference %q", ref)
-			}
-			value, err = walk(resolved, value)
-			if err != nil {
-				return nil, err
+		for _, location := range group {
+			if location.resource != nil {
+				raw, err := json.Marshal(value)
+				if err != nil {
+					return nil, err
+				}
+				raw, err = visit(*location.resource, raw)
+				if err != nil {
+					return nil, err
+				}
+				decoder := json.NewDecoder(strings.NewReader(string(raw)))
+				decoder.UseNumber()
+				var out any
+				err = decoder.Decode(&out)
+				return out, err
 			}
 		}
 		switch object := value.(type) {
 		case map[string]any:
-			properties, _ := node["properties"].(map[string]any)
 			names := make([]string, 0, len(object))
 			for name := range object {
 				names = append(names, name)
 			}
-			slices.Sort(names) // 签发前后使用相同位置，JSON 对象的存储顺序不参与资源身份。
+			slices.Sort(names)
 			for _, name := range names {
-				entry := object[name]
-				child, ok := properties[name].(map[string]any)
-				if !ok {
-					child, _ = node["additionalProperties"].(map[string]any)
+				next, err := walk(resourceProperties(group, name), object[name])
+				if err != nil {
+					return nil, fmt.Errorf("field %q: %w", name, err)
 				}
-				if child != nil {
-					next, err := walk(child, entry)
-					if err != nil {
-						return nil, fmt.Errorf("field %q: %w", name, err)
-					}
-					object[name] = next
-				}
+				object[name] = next
 			}
 		case []any:
-			if child, ok := node["items"].(map[string]any); ok {
-				for i, entry := range object {
-					next, err := walk(child, entry)
-					if err != nil {
-						return nil, fmt.Errorf("index %d: %w", i, err)
-					}
-					object[i] = next
+			for index, entry := range object {
+				next, err := walk(resourceItems(group, index), entry)
+				if err != nil {
+					return nil, fmt.Errorf("index %d: %w", index, err)
 				}
+				object[index] = next
 			}
 		}
 		return value, nil
 	}
-	out, err := walk(s.source, value)
+
+	// 3. 全部资源成功后编码结果，失败时不交付部分改写的载荷。
+	out, err := walk([]*resourceLocation{s.locations["#"]}, value)
 	if err != nil {
 		return "", err
 	}

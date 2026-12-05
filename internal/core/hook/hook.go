@@ -51,7 +51,7 @@ type Options struct {
 	AcquireActivity      func(router.Caller) (func(), error) // 固定候选与发送方的活动引用；返回释放函数
 	// Prepare 只替换媒体来源，保持链结构与遍历顺序；nil 时交付原业务副本。
 	Prepare func(*pb.Event, router.Caller, *adapter.Definitions) (*pb.Event, error)
-	Restore func(*pb.Event, router.Caller, *adapter.Definitions) error // 通过既有媒体授权按令牌身份恢复原来源。
+	Restore func(*pb.Event, router.Caller, *adapter.Definitions, map[string]*pb.IncomingMedia) error // 只按本次 Hook 的令牌快照恢复原来源。
 }
 
 // New 创建使用指定 Router 的 Hook 执行器。
@@ -123,6 +123,13 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 				return current.EventPayload, false, preEventFailure(candidate, err)
 			}
 		}
+		var originals map[string]*pb.IncomingMedia
+		if h.opt.Restore != nil {
+			originals, err = incomingSnapshots(current, prepared, definitions)
+			if err != nil {
+				return current.EventPayload, false, preEventFailure(candidate, err)
+			}
+		}
 
 		parent := &router.Invocation{Definitions: definitions, ProfileID: profileID, Event: current, DefaultTarget: current.Target, Depth: 0}
 		request := &pb.PreEventRequest{RouteId: candidate.route.GetRouteId(), Context: invocationContext(parent, false), Event: prepared}
@@ -137,7 +144,7 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 				if h.opt.Restore != nil {
 					// 只恢复 Hook 回传的业务载荷；关联 Message 仍保存 Core 对象 ID。
 					returned := &pb.Event{EventId: rewritten.EventId, EventType: rewritten.EventType, Target: rewritten.Target, EventPayload: rewritten.EventPayload}
-					if err := h.opt.Restore(returned, candidate.caller, definitions); err != nil {
+					if err := h.opt.Restore(returned, candidate.caller, definitions, originals); err != nil {
 						return current.EventPayload, false, preEventFailure(candidate, err)
 					}
 				}

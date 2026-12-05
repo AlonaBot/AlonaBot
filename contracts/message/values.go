@@ -1,4 +1,7 @@
-// Package message 定义 Core 与 SDK 共用的字符串取值契约。
+// Package message 定义 Core 与 SDK 共用的消息片段、原生资源和字符串取值契约。
+//
+// Chain 的 JSON 编解码保留具体片段类型；Protobuf 转换连接协议消息与原生模型。
+// 资源注解标识扩展 Schema 中的媒体、引用、按钮和消息链，定位与校验由 contracts/validate 负责。
 package message
 
 // CommandResult 记录命令调用的执行结果。

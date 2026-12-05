@@ -53,8 +53,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/action"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 )
@@ -77,13 +79,22 @@ func TestMain(m *testing.M) {
 	} else if mode == "options-plugin" {
 		err = sdk.Run(newOptionsPlugin())
 	} else if mode == "http-upgrade" {
-		a := &httpUpgradeAdapter{}
+		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
 		genresources.Bind(a, genresources.Resources{})
 		err = sdk.RunAdapter(a)
 	} else {
-		a := &loopAdapter{}
-		genresources.Bind(a, genresources.Resources{})
-		err = sdk.RunAdapter(a)
+		switch mode {
+		case "actions", "delete-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
+		case "media-adapter", "actions-media":
+			err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
+		case "stream-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
+		case "commands-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
+		default:
+			err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -178,7 +189,7 @@ func observe(route string, c interface {
 // registerLoopEvents 记录真实插件收到的权限和扩展载荷，barrier 用于确定完整派发已结束。
 func registerLoopEvents(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
-		r.On(sdk.MessageCreated).ID("stream").Handle(func(c *sdk.EventContext) error {
+		r.On(eventapi.MessageCreated).ID("stream").Handle(func(c *sdk.EventContext) error {
 			parts := []string{"a😀", "b", "c", "d😀"}
 			index := 0
 			results, err := c.Stream(func(context.Context) (string, error) {
@@ -201,9 +212,9 @@ func registerLoopEvents(r *sdk.Plugin) {
 		})
 		return
 	}
-	r.On(sdk.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
-	r.On(sdk.DefineAdapterEvent[poke]("loop.poke", 1).Subscription()).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
-	r.On(sdk.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
+	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
+	r.On(eventapi.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(eventapi.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
 // registerLoopCommands 让扩展事件误入命令层时留下可观察记录。
@@ -218,7 +229,7 @@ func registerLoopCommands(r *sdk.Plugin) {
 		handler := func(*sdk.CommandContext) error { return nil }
 		r.Command("ping").Menu().Description("Ping the bot").Alias("p").Handle(handler)
 		r.Command("bare").Menu().Handle(handler)
-		r.Command("admin").Menu().Description("Admin command").Permission(sdk.Admin).Handle(handler)
+		r.Command("admin").Menu().Description("Admin command").Permission(permissionapi.Admin).Handle(handler)
 		r.Group("rss").Command("add").Description("Add a feed").Handle(handler)
 		return
 	}
@@ -228,11 +239,19 @@ func registerLoopCommands(r *sdk.Plugin) {
 	r.Raw().Handle(func(c *sdk.CommandContext) error { return observe("raw", c, nil) })
 }
 
-type loopAdapter struct{}
+// loopAdapter 用静态实例类型为每个真实测试 Session 固定能力。
+type loopAdapter[I loopPlatformInstance] struct{ create func(*loopInstance) I }
+
+// runLoopAdapter 运行指定方法集的真实 SDK 子进程，并绑定测试构建资源。
+func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error {
+	a := &loopAdapter[I]{create: create}
+	genresources.Bind(a, genresources.Resources{})
+	return sdk.RunAdapter(a)
+}
 
 const httpPlatformToken = "loop-platform-test-token"
 
-type httpUpgradeAdapter struct{ loopAdapter }
+type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
 // HTTP 声明公开平台凭证入口；最小 WebSocket echo 只收发四字节文本帧。
 func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
@@ -370,29 +389,34 @@ type loopPlatformInstance interface {
 var loopEcho = action.Define[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
 var loopAccount = action.Define[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
 
-func (*loopAdapter) Registry() *sdkadapter.Registry[loopPlatformInstance] {
-	r := sdkadapter.NewRegistry[loopPlatformInstance]("loop").
-		Permissions(sdk.DefinePermission("loop.owner").Implies(sdk.DefinePermission("loop.admin")).LabelKey("permissions.owner"), sdk.DefinePermission("loop.admin").Implies(sdk.ChatAdmin).LabelKey("permissions.admin")).
-		Events(sdk.DefineAdapterEvent[poke]("loop.poke", 1)).
+// Registry 将当前静态实例类型的方法集与共享定义冻结到同一 Session。
+func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
+	r := sdkadapter.NewRegistry[I]("loop").
+		Permissions(permissionapi.Define("loop.owner").Implies(permissionapi.Define("loop.admin")).LabelKey("permissions.owner"), permissionapi.Define("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
+		Events(eventapi.Define[poke]("loop.poke", 1)).
 		Support(message.StandardMarkdown.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardVoice.Key(), sdkadapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}}).
 		Support(message.StandardImage.Key(), sdkadapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceInlineBase64, message.SourceIncoming, message.SourceHTTPSURL}}).
-		WithCheck(loopMediaCheck)
+		WithCheck(func(i I, ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
+			return loopMediaCheck(i, ctx, to, chain)
+		})
 	if os.Getenv(helperEnv) == "stream-adapter" {
 		r.WithCapabilities(streamCapabilities()[0])
 	}
-	if os.Getenv(helperEnv) == "actions" {
-		r.Actions(sdkadapter.HandleAction(loopEcho, func(i loopPlatformInstance, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
+		r.Actions(sdkadapter.HandleAction(loopEcho, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
 			return loopCall(i, ctx, to, loopEcho, p)
 		}),
-			sdkadapter.HandleAction(loopAccount, func(i loopPlatformInstance, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+			sdkadapter.HandleAction(loopAccount, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
 				return loopCall(i, ctx, to, loopAccount, p)
 			}))
 	}
 	return r
 }
+
+// loopCall 通过共享动作定义编码参数，再调用测试实例并保留平台 JSON 与安全错误。
 func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.Definition[loopActionParams, loopActionResult], p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
 	raw, err := d.EncodeParams(p)
 	if err != nil {
@@ -419,7 +443,10 @@ func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 		{Name: "loop.admin", Implies: []string{"chat_admin"}, LabelKey: "permissions.admin"},
 	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw)}}}
 }
-func (*loopAdapter) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (loopPlatformInstance, error) {
+
+// Start 验证实例配置并由 Session 固定的构造器创建账号对象。
+func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (I, error) {
+	var zero I
 	var config struct {
 		Account       string `json:"account"`
 		Token         string `json:"token"`
@@ -433,33 +460,22 @@ func (*loopAdapter) Start(_ context.Context, req sdkadapter.StartRequest, core s
 		Segments      bool   `json:"segments"`
 	}
 	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
-		return nil, err
+		return zero, err
 	}
 	if config.Account == "start-error" {
-		return nil, fmt.Errorf("invalid token: %s", config.Token)
+		return zero, fmt.Errorf("invalid token: %s", config.Token)
 	}
 	n := 0
 	if len(req.Cursor) > 0 {
 		var err error
 		n, err = strconv.Atoi(string(req.Cursor))
 		if err != nil {
-			return nil, err
+			return zero, err
 		}
 	}
-	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments}
+	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
 	instance.deleteAudit = config.DeleteAudit
-	switch {
-	case config.Media:
-		return &mediaLoopInstance{loopInstance: instance}, nil
-	case config.Delete:
-		return &deletingLoop{loopInstance: instance}, nil
-	case config.Stream:
-		return &editingLoop{loopInstance: instance}, nil
-	case config.CommandsAudit != "":
-		return &commandLoop{loopInstance: instance}, nil
-	default:
-		return instance, nil
-	}
+	return a.create(instance), nil
 }
 
 type mediaLoopInstance struct{ *loopInstance }
@@ -468,7 +484,11 @@ type deletingLoop struct{ *loopInstance }
 type editingLoop struct{ *loopInstance }
 type commandLoop struct{ *loopInstance }
 
+// ReadPlatformFile 按账号取件许可读取固定文件，平台拒绝先于读计数。
 func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+	if !i.mediaReadable {
+		return nil, 0, false, errcode.Unsupported.New("platform account does not support reads")
+	}
 	i.mu.Lock()
 	i.mediaReads++
 	i.mu.Unlock()
@@ -484,20 +504,21 @@ func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, o
 }
 
 type loopInstance struct {
-	commandsAudit         string
-	stream                bool
-	token                 string
-	stopFailed            bool
-	id, account, initial  string
-	displayName, username string
-	core                  sdkadapter.Core
-	mu                    sync.Mutex
-	sequence              int
-	mediaReads            int
-	mediaChecks           int
-	deleteAudit           string
-	actionCalls           int
-	segments              bool
+	commandsAudit                  string
+	mediaReadable, deletionAllowed bool // 测试账号的实际取件和撤回权限，方法集由 Session 固定。
+	stream                         bool
+	token                          string
+	stopFailed                     bool
+	id, account, initial           string
+	displayName, username          string
+	core                           sdkadapter.Core
+	mu                             sync.Mutex
+	sequence                       int
+	mediaReads                     int
+	mediaChecks                    int
+	deleteAudit                    string
+	actionCalls                    int
+	segments                       bool
 }
 
 func (i *loopInstance) Account() sdkadapter.Account {
@@ -506,6 +527,10 @@ func (i *loopInstance) Account() sdkadapter.Account {
 
 // Delete 记录真实 RPC 到达并模拟顺序平台操作，失败或未知后保留未尝试项。
 func (i *deletingLoop) Delete(ctx context.Context, target string, ids []string) (*message.DeleteResult, *errcode.Error) {
+	if !i.deletionAllowed {
+		return nil, errcode.Unsupported.New("platform account does not support deletion")
+	}
+
 	data, err := json.Marshal(struct {
 		Instance string
 		IDs      []string
@@ -903,6 +928,7 @@ func TestRemoteLifecycle(t *testing.T) {
 func TestRemoteMediaRead(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
+	spec.ExtraEnv[helperEnv] = "media-adapter"
 	registry := adapter.NewRegistry()
 	mediaStore := openMediaStore(t)
 	sink := &eventSink{}
@@ -945,7 +971,7 @@ func TestRemoteMediaRead(t *testing.T) {
 		readable bool
 	}{
 		{in, true},
-		{unsupported, false},
+		{unsupported, true},
 	} {
 		_, implements := check.in.(adapter.MediaReader)
 		if implements != check.readable {
@@ -1027,7 +1053,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	if id := mediaStore.RegisterIncoming(in, &pb.IncomingMedia{Token: "platform-file"}); id != objectID {
 		t.Fatalf("registered object ID = %q, want %q", id, objectID)
 	}
-	unsupportedID := mediaStore.RegisterIncoming(unsupported, &pb.IncomingMedia{Token: "platform-file"})
+	unsupportedID := mediaStore.RegisterIncoming(unsupported, &pb.IncomingMedia{Token: "platform-file", Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED})
 	if unsupportedID == objectID {
 		t.Fatal("different adapter instances shared an incoming object")
 	}
@@ -1299,6 +1325,7 @@ func (i *commandLoop) SyncCommands(_ context.Context, commands []sdkadapter.Comm
 func TestRemoteCommandSync(t *testing.T) {
 	ctx := t.Context()
 	store, spec, logs := setup(t)
+	spec.ExtraEnv[helperEnv] = "commands-adapter"
 	registry := adapter.NewRegistry()
 	commandPolicy := policy.New(store)
 	dispatch := router.New(router.Options{Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Adapters: registry, Policy: commandPolicy, CommandState: commandPolicy.CommandState})
@@ -1736,11 +1763,13 @@ func objectI18n() map[string][]byte {
 	return map[string][]byte{"en-US.json": []byte(`{"messages":{"object.reply":"{prefix}|{name}|{count}|{tail}"}}`)}
 }
 
+// newObjectPlugin 让结构体命令同时读取插件与子插件配置，并用本地化文案返回绑定参数。
 func newObjectPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
-	sub := p.Sub("part").Permission(sdk.Anyone)
+	sub := p.Sub("part").Permission(permissionapi.Anyone)
 	values := sub.Config()
+
 	sub.Command("object").Handle(func(c *sdk.CommandContext, args struct {
 		Name  string
 		Count int

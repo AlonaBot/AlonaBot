@@ -7,7 +7,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -82,6 +81,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	return description, nil
 }
 
+// fixtureSupportsFormat 将套件账号的显式能力映射为格式支持，独立媒体与提及复用通用发送能力。
 func (i *instance) fixtureSupportsFormat(name string) bool {
 	switch name {
 	case "message.image", "message.mention", "message.video", "message.file":
@@ -118,7 +118,7 @@ func (i *instance) CheckMessage(ctx context.Context, target *pb.Target, chain *p
 	}
 
 	// 2. 不持进程状态锁发起 RPC，允许 Adapter 回调 Core；有效状态与错误同时保留。
-	request, err := payload(&pb.AdapterSendRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Chain: chain, MarkdownReply: adapter.MarkdownReply(ctx)})
+	request, err := payload(&pb.AdapterSendRequest{InstanceId: i.id, InstanceGeneration: i.generation, Target: target, Chain: chain})
 	if err != nil {
 		return pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageCheckError(err)
 	}

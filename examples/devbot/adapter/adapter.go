@@ -98,10 +98,13 @@ type Instance struct {
 // Account 返回回环账号标识。
 func (i *Instance) Account() adapter.Account { return adapter.Account{ID: i.account} }
 
+// send 在实例存活时写入已配置的观察文件，再返回一次真实物理操作的回执。
 func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+	// 1. 停止后拒绝发送，观察文件的截断与写入在实例锁内完成。
 	if i.stopped.Load() {
 		return nil, errcode.FailedPrecondition.New("loopback instance has stopped")
 	}
+
 	// 原有库模式调用者可以只使用回执，文件观察由实例配置显式启用。
 	if i.output != "" {
 		i.outputMu.Lock()
@@ -110,6 +113,8 @@ func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*mes
 			return nil, errcode.Internal.Errorf("write loopback output: %v", err)
 		}
 	}
+
+	// 2. 为本次操作分配消息 ID，记录原片段与平台确认时间。
 	number := fmt.Sprint(i.owner.sequence.Add(1))
 	receipt := adapter.NewReceipt(to, i.account)
 	receipt.Add(message.PartResult{SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{number}})

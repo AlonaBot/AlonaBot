@@ -58,6 +58,7 @@ func (c Chain) MarshalJSON() ([]byte, error) {
 
 // UnmarshalJSON 按判别字段恢复具体片段，保留嵌套链与扩展原文。
 func (c *Chain) UnmarshalJSON(raw []byte) error {
+	// 1. 读取片段判别字段，null 保持为 nil 链。
 	var segments []jsonSegment
 	if err := json.Unmarshal(raw, &segments); err != nil {
 		return err
@@ -66,6 +67,8 @@ func (c *Chain) UnmarshalJSON(raw []byte) error {
 		*c = nil
 		return nil
 	}
+
+	// 2. 按判别字段解码并恢复具体值类型，错误保留原链和失败位置。
 	result := make(Chain, 0, len(segments))
 	for index, entry := range segments {
 		var segment Segment
@@ -124,6 +127,8 @@ func (c *Chain) UnmarshalJSON(raw []byte) error {
 		}
 		result = append(result, segment)
 	}
+
+	// 3. 全部片段成功后替换结果，避免交付部分解码的链。
 	*c = result
 	return nil
 }

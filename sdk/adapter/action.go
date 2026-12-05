@@ -16,5 +16,5 @@ const (
 	ActionScopeAccount
 )
 
-// ActionDeclaration 保存 Action 从参数与结果的 Go 类型推导的声明。
+// ActionDeclaration 保存类型化动作从参数与结果的 Go 类型推导的声明。
 type ActionDeclaration = convert.ActionDeclaration

@@ -1,10 +1,7 @@
 package message
 
 import (
-	"errors"
-
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 )
 
@@ -13,7 +10,7 @@ const (
 	forwardCapability = "message.forward"
 )
 
-// checkExtensions 递归核对新增片段能力与 Adapter 扩展，先于任何发送副作用。
+// checkExtensions 核对当前这一层的片段能力与扩展归属；内层链由资源遍历分别校验。
 func checkExtensions(instance adapter.Instance, chain *pb.MessageChain) *pb.ErrorInfo {
 	for _, segment := range chain.GetSegments() {
 		var required string
@@ -36,14 +33,8 @@ func checkExtensions(instance adapter.Instance, chain *pb.MessageChain) *pb.Erro
 			}
 		}
 		if extension := segment.GetExtension(); extension != nil {
-			if definitions := adapter.InstanceDefinitions(instance); definitions != nil && extension.AdapterId == instance.AdapterID() {
-				if err := definitions.CheckExtension(extension.Name, extension.Version, extension.PayloadJson); err != nil {
-					var safe *validate.Error
-					if errors.As(err, &safe) {
-						return &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}
-					}
-					return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: err.Error()}
-				}
+			if adapter.InstanceDefinitions(instance) != nil {
+				// 归属和 Schema 已由冻结资源定义检查。
 				continue
 			}
 			checker, ok := instance.(adapter.ExtensionChecker)
@@ -51,11 +42,6 @@ func checkExtensions(instance adapter.Instance, chain *pb.MessageChain) *pb.Erro
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support the extension"}
 			}
 			if err := checker.CheckExtension(extension.GetName(), extension.GetVersion(), extension.GetPayloadJson()); err != nil {
-				return err
-			}
-		}
-		for _, item := range segment.GetForward().GetItems() {
-			if err := checkExtensions(instance, item.GetChain()); err != nil {
 				return err
 			}
 		}

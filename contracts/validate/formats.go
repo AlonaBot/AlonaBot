@@ -32,6 +32,7 @@ func AdapterFormats(description *pb.MessageDescription, chain *pb.MessageChain) 
 	return declaredFormats(description, chain, true)
 }
 
+// declaredFormats 递归检查声明的格式、来源与文本限额；prepared 时受管来源沿用 Core 已完成的准入。
 func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain, prepared bool) *Error {
 	for _, segment := range chain.GetSegments() {
 		name := ""
@@ -41,7 +42,7 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 		case *pb.Segment_Text:
 			name = "text"
 			text = s.Text.GetText()
-			if s.Text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
+			if s.Text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN || s.Text.GetCoreMarkdown() {
 				name = "markdown"
 			}
 		case *pb.Segment_Markdown:
@@ -102,6 +103,7 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 	return nil
 }
 
+// formatSource 检查调用时的来源类型；受管来源在 Core 准备后沿用原准入结果。
 func formatSource(format *pb.MessageFormat, source *pb.MediaSource, prepared bool) *Error {
 	if source != nil && len(format.Sources) > 0 && (!prepared || !isManagedSource(source)) {
 		name := sourceName(source)
@@ -112,6 +114,7 @@ func formatSource(format *pb.MessageFormat, source *pb.MediaSource, prepared boo
 	return nil
 }
 
+// sourceName 返回协议媒体来源对应的契约名称，未选择来源时返回空值。
 func sourceName(source *pb.MediaSource) string {
 	switch source.GetSource().(type) {
 	case *pb.MediaSource_HttpsUrl:
@@ -145,6 +148,7 @@ func NeedsSendPreparation(chain *pb.MessageChain) bool {
 	return false
 }
 
+// isManagedSource 识别须经 Core 授权或解析的媒体来源。
 func isManagedSource(source *pb.MediaSource) bool {
 	switch source.GetSource().(type) {
 	case *pb.MediaSource_MediaRef, *pb.MediaSource_IncomingRef, *pb.MediaSource_PlatformFile:
@@ -154,6 +158,7 @@ func isManagedSource(source *pb.MediaSource) bool {
 	}
 }
 
+// exceedsTextLimit 按声明的字节、码点或 UTF-16 单位比较文本长度；省略限额时返回 false。
 func exceedsTextLimit(text string, limit *pb.TextLimit) bool {
 	if limit == nil {
 		return false

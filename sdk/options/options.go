@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -40,7 +41,7 @@ type Option struct {
 func Serve(r sdk.Registrar, serviceName string, fn func(ctx context.Context, q Query) (Page, error)) {
 	scope := registry.For(r)
 	scope.Check()
-	b := &registry.ServiceBuilder[*sdk.ServiceContext, sdk.Permission]{Scope: &scope.ServiceScope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: registry.AccessPrivate, Handles: 1}
+	b := &registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission]{Scope: &scope.ServiceScope, Name: serviceName, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: registry.AccessPrivate, Handles: 1}
 	b.Prepare = func() (registry.Service[*sdk.ServiceContext], error) {
 		if fn == nil {
 			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("options handler is nil")

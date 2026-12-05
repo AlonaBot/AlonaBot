@@ -26,19 +26,21 @@ type FormatPolicy struct {
 
 // MessageBinding 将扩展定义绑定到实例方法。
 type MessageBinding[I Instance] struct {
-	declaration ExtensionDeclaration
-	prepare     func(message.Segment) (sendSegment[I], *errcode.Error)
+	declaration  ExtensionDeclaration
+	bindingError error
+	prepare      func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
 // ActionBinding 将动作定义绑定到实例方法。
 type ActionBinding[I Instance] struct {
-	declaration ActionDeclaration
-	call        func(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
+	declaration  ActionDeclaration
+	bindingError error
+	call         func(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
 // Registry 保存类型化声明、支持策略与实例方法绑定；运行快照与后续修改分离。
 type Registry[I Instance] struct {
-	mu         sync.Mutex
+	mu         sync.Mutex // 保护注册构造与冻结取样；AdapterID 构造后保持只读。
 	descriptor Descriptor
 	messages   []MessageBinding[I]
 	actions    []ActionBinding[I]
@@ -51,10 +53,17 @@ func NewRegistry[I Instance](adapterID string) *Registry[I] {
 	return &Registry[I]{descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
 }
 
+// AdapterID 返回构造时固定的平台标识，不冻结声明或建立 Session。
+func (r *Registry[I]) AdapterID() string { return r.descriptor.AdapterID }
+
 // Handle 将扩展定义绑定到实例的类型化发送方法。
 func Handle[I Instance, T any](definition message.ExtensionDefinition[T], handler func(I, context.Context, string, T) (*message.SendResult, *errcode.Error)) MessageBinding[I] {
 	format, err := definition.Descriptor()
-	return MessageBinding[I]{declaration: convert.ExtensionFromFormat(definition.Key(), format, err), prepare: func(segment message.Segment) (sendSegment[I], *errcode.Error) {
+	var bindingError error
+	if handler == nil {
+		bindingError = fmt.Errorf("extension %q version %d has a nil message handler", format.Name, format.Version)
+	}
+	return MessageBinding[I]{declaration: convert.DeclareExtensionFrom(format, err), bindingError: bindingError, prepare: func(segment message.Segment) (sendSegment[I], *errcode.Error) {
 		payload, err := definition.Decode(segment)
 		if err != nil {
 			return nil, errcode.InvalidArgument.New(err.Error())
@@ -67,7 +76,12 @@ func Handle[I Instance, T any](definition message.ExtensionDefinition[T], handle
 
 // HandleAction 将动作定义绑定到实例方法，优先保留结果原文和安全错误。
 func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handler func(I, context.Context, string, P) (*ActionResult[R], *errcode.Error)) ActionBinding[I] {
-	return ActionBinding[I]{declaration: definition.Declaration(), call: func(instance I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
+	declaration := definition.Declaration()
+	var bindingError error
+	if handler == nil {
+		bindingError = fmt.Errorf("action %q version %d has a nil action handler", declaration.Name(), declaration.Version())
+	}
+	return ActionBinding[I]{declaration: declaration, bindingError: bindingError, call: func(instance I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
 		// 1. 解码参数后调用平台，允许结果与错误同时存在。
 		params, err := definition.DecodeParams(raw)
 		if err != nil {
@@ -101,7 +115,7 @@ func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
 	return r
 }
 
-// Support 设置格式的支持策略。
+// Support 设置版本 1 标准格式的来源与限额；未知名称或版本在 Freeze 时报告。
 func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -171,6 +185,7 @@ func (r *Registry[I]) Permissions(definitions ...PermissionDefinition) *Registry
 	return r
 }
 
+// cloneLimit 复制可选文本限额，nil 保留未声明语义。
 func cloneLimit(limit *message.TextLimit) *message.TextLimit {
 	if limit == nil {
 		return nil
@@ -178,6 +193,8 @@ func cloneLimit(limit *message.TextLimit) *message.TextLimit {
 	copy := *limit
 	return &copy
 }
+
+// clonePolicy 复制来源切片及两种可选限额。
 func clonePolicy(policy FormatPolicy) FormatPolicy {
 	policy.Sources = slices.Clone(policy.Sources)
 	policy.TextLimit = cloneLimit(policy.TextLimit)
@@ -188,7 +205,7 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 // Bind 持有 Adapter 与注册表，供 SDK 和同进程装配启动独立 Session。
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
-	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(raw any) {
+	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
 		d := raw.(Descriptor)
 		b.fixtureDescriptor = &d
 	})
@@ -208,8 +225,9 @@ type boundAdapter[I Instance] struct {
 	registry          *Registry[I]
 	once              sync.Once
 	descriptor        Descriptor
-	err               error
+	freezeError       error
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
+	operations        map[string]bool // 从静态 I 冻结的标准 RPC 资格，发布后只读。
 	extensions        map[message.FormatKey]frozenExtension[I]
 	fixtureDescriptor *Descriptor // 仅供同进程测试 Session 使用。
 	actions           map[message.FormatKey]ActionBinding[I]
@@ -249,15 +267,18 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 		b.standards = make(map[message.FormatKey]func(message.Segment) sendSegment[I])
 		b.extensions = make(map[message.FormatKey]frozenExtension[I])
 		b.actions = make(map[message.FormatKey]ActionBinding[I])
+
+		// 2. 类型化扩展和动作建立本 Session 的分发，并聚合绑定错误。
 		bindExtension := func(e ExtensionDeclaration, prepare func(message.Segment) (sendSegment[I], *errcode.Error)) {
 			d.Extensions = append(d.Extensions, e)
 			schema, err := convert.ResolveExtension(e)
 			if err != nil {
-				b.err = errors.Join(b.err, err)
+				b.freezeError = errors.Join(b.freezeError, err)
 			}
 			b.extensions[message.FormatKey{Name: e.Name(), Version: e.Version()}] = frozenExtension[I]{schema: schema, prepare: prepare}
 		}
 		for _, binding := range r.messages {
+			b.freezeError = errors.Join(b.freezeError, binding.bindingError)
 			bindExtension(binding.declaration, binding.prepare)
 		}
 		if b.fixtureDescriptor != nil {
@@ -266,35 +287,36 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			}
 		}
 		for _, binding := range r.actions {
+			b.freezeError = errors.Join(b.freezeError, binding.bindingError)
 			a := binding.declaration
 			d.Actions = append(d.Actions, a)
 			b.actions[message.FormatKey{Name: a.Name(), Version: a.Version()}] = binding
 		}
 
-		// 2. 从实例方法集推导标准格式，校验后同时发布描述与分发。
-		b.err = errors.Join(b.err, b.standardFormats(&d, r.policies, instance))
+		// 3. 从静态实例方法集推导标准格式，校验后同时发布描述与分发。
+		b.freezeError = errors.Join(b.freezeError, b.standardFormats(&d, r.policies, instance))
 		if b.fixtureDescriptor != nil {
 			b.applyFixtureFormats(&d)
 		}
 		for _, format := range d.Formats {
 			if slices.Contains(format.Sources, message.SourcePlatformFile) {
-				b.err = errors.Join(b.err, fmt.Errorf("message format %q declares platform_file, which is reserved for Core", format.Name))
+				b.freezeError = errors.Join(b.freezeError, fmt.Errorf("message format %q declares platform_file, which is reserved for Core", format.Name))
 			}
 		}
 		b.descriptor = d
 		b.formats = &pb.MessageDescription{Formats: convert.MessageFormatsToProto(d.Formats)}
-		b.err = errors.Join(b.err, d.Validate())
-		if b.err == nil {
+		b.freezeError = errors.Join(b.freezeError, d.Validate())
+		if b.freezeError == nil {
 			descriptor, err := convert.DescriptorToProto(&convert.Descriptor{AdapterID: d.AdapterID, Formats: d.Formats, Combinations: d.Combinations, Capabilities: d.Capabilities, Extensions: d.Extensions, Permissions: d.Permissions, Events: d.Events, Actions: d.Actions})
 			if err != nil {
-				b.err = err
+				b.freezeError = err
 				return
 			}
-			b.definitions, b.err = validate.CompileDefinitions(descriptor)
+			b.definitions, b.freezeError = validate.CompileDefinitions(descriptor)
 		}
 	})
-	if b.err != nil {
-		return nil, b.err
+	if b.freezeError != nil {
+		return nil, b.freezeError
 	}
 	d := b.descriptor.clone()
 	return &d, nil

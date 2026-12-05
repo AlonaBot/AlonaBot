@@ -105,6 +105,7 @@ func ExecutableComponent(path string, packageManifest []byte, packageDir string)
 	return Component{executable: path, packageManifest: append([]byte(nil), packageManifest...), packageDir: packageDir}
 }
 
+// validateComponents 核对开发组件的资源、角色与安装身份，拒绝重复或冲突的组件声明。
 func validateComponents(components []Component, installs []state.Install) error {
 	ids := make(map[string]bool)
 	adapters := make(map[string]bool)
@@ -333,7 +334,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	messages.SetObserver(a.router.ObserveReply)
 	messages.SetReply(a.replySettings)
 	messages.SetIncomingChain(a.media.PrepareIncomingChain)
-	messages.SetCheckSource(a.media.PrepareCheckSource)
+	messages.SetCheckSource(a.media.PrepareSendSource)
 	a.messages = messages
 	p.SetCommandsChanged(a.router.CommandsChanged)
 	continuations.Register(a.mux)
@@ -558,6 +559,7 @@ func (r *runningComponent) KillTree() error {
 	}
 }
 
+// handler 为当前 Session 装配共享服务和 Adapter 私有服务，并绑定其真实进程状态。
 func (a *assembly) handler(r *runningComponent, install state.Install) wire.Handler {
 	r.attached = make(chan struct{})
 	bound := a.mux.For(r.caller)
@@ -645,6 +647,7 @@ func (a *assembly) attach(ctx context.Context, r *runningComponent) (err error) 
 	return nil
 }
 
+// startDevelopment 为开发组件创建独立 Session，准备资源与配置后启动实际进程或 SDK 生命周期。
 func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Component) (err error) {
 	id := entry.manifest.ID
 	const configFile = "config.json"

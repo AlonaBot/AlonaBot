@@ -42,7 +42,11 @@ type ForwardSender interface {
 	SendForward(context.Context, string, message.ForwardSegment) (*message.SendResult, *errcode.Error)
 }
 
-// ChainSender 提供平台的Chain发送能力。
+// ChainSender 接管整链发送，保留平台的完整物理回执与安全错误。
+// PartResults 的 SegmentIndexes 按接收链的零基顶层下标填写；一次操作消费整链时关联全部下标。
+// Core 依据主消息 ID 对应的已接受部件及片段下标保存回复编辑修饰。
+// 原片段回执选项只映射已提供的下标；缺少或遗漏明细时，相应关联保持缺失。
 type ChainSender interface {
+	// SendChain 返回各计划物理操作的状态、片段下标及消息 ID，失败时仍保留已完成结果。
 	SendChain(context.Context, string, message.Chain) (*message.SendResult, *errcode.Error)
 }

@@ -6,7 +6,9 @@ import (
 	"os"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 )
 
 // New 为每个插件对象创建独立的笔记状态并绑定生成资源。
@@ -14,7 +16,7 @@ func New() *sdk.Plugin {
 	r := sdk.NewPlugin()
 
 	registerCommands(r)
-	r.On(sdk.MessageCreated).Rule(sdk.NotCommand()).Handle(func(c *sdk.EventContext, e *message.CreatedPayload) error {
+	r.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext, e *message.CreatedPayload) error {
 		var chain message.Chain
 		for _, segment := range e.Chain {
 			switch segment := segment.(type) {

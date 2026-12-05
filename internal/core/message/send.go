@@ -40,7 +40,7 @@ type Hooks interface {
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
 	observe         func([]byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
-	checkSource     func(context.Context, router.Caller, *pb.Target, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权并补可信 MIME。
+	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
 	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
@@ -87,6 +87,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := proto.Unmarshal(in.Payload.Bytes, request); err != nil {
 		return reject(defaultTarget, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid SendRequest protobuf: "+err.Error())
 	}
+	clearMarkdownOrigins(request.Chain)
 
 	// 2. 显式目标先补齐实例与账号，否则沿用可信父调用的默认目标，再检查发送许可。
 	target := request.To
@@ -136,47 +137,40 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
-	// 5. 整链能力与扩展校验先于按钮签发、媒体租约和平台副作用。
-	if safe := checkExtensions(instance, request.Chain); safe != nil {
-		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
-	}
-
-	// 6. Hook 只能改写消息链；复检通过后才允许按钮签发和媒体租约。
+	// 5. 逐个 Hook 归一化并校验回包，严格回执仅接受等值链。
 	if s.hooks != nil {
 		var beforeHook *pb.MessageChain
 		if replyIndexes != nil {
 			beforeHook = proto.CloneOf(request.Chain)
 		}
-		var prefixChain *pb.MessageChain
-		if decoration.markdown != nil {
-			prefixChain = proto.CloneOf(request.Chain)
-		}
+		previousHook := proto.CloneOf(request.Chain)
 		check := func(chain *pb.MessageChain) *pb.ErrorInfo {
-			if safe := s.checkChain(ctx, chain, target, instance); safe != nil {
+			if safe := s.completeReferences(instance, chain, target); safe != nil {
 				return safe
 			}
-			if safe := checkExtensions(instance, chain); safe != nil {
+
+			restoreEquivalentMarkdownOrigins(previousHook, chain)
+			if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
 				return safe
 			}
+
 			// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
 			if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
 			}
-			if decoration.markdown != nil {
-				decoration.rebaseMarkdown(prefixChain, chain)
-				if decoration.markdown != nil {
-					prefixChain = proto.CloneOf(chain)
-				}
+			if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
+				return safe
 			}
-			checkContext := ctx
-			if decoration.markdown != nil {
-				checkContext = adapter.WithMarkdownReply(ctx, decoration.markdown)
-			}
-			authorized, needed, safe := s.authorizeResources(checkContext, caller, target, instance, chain)
+			authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
 			if safe != nil {
 				return safe
 			}
-			return s.checkPreparation(checkContext, instance, target, authorized, needed)
+			if safe := s.checkPreparation(ctx, instance, target, authorized, needed); safe != nil {
+				return safe
+			}
+
+			previousHook = proto.CloneOf(chain)
+			return nil
 		}
 		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_SEND, "", target, request.Chain, invocation, check)
 		if safe != nil {
@@ -191,26 +185,9 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 7. 最终链先确认渲染指令，再在独立副本核对资源与只读组合。
-	var description *pb.MessageDescription
-	if describer, ok := instance.(adapter.MessageDescriber); ok {
-		var safe *pb.ErrorInfo
-		description, safe = describer.DescribeMessage(ctx)
-		if safe != nil {
-			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
-		}
-	}
-	var prefixedText *pb.TextSegment
-	if decoration.markdown != nil {
-		rendered, safe := validate.MarkdownReply(description, request.Chain, decoration.markdown)
-		if safe == nil {
-			prefixedText = rendered
-			ctx = adapter.WithMarkdownReply(ctx, decoration.markdown)
-		} else if safe.Code == pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
-			decoration.forgetMarkdown()
-		} else {
-			return reject(target, safe.Code, safe.Message)
-		}
+	// 6. 按冻结定义核对最终格式和可信资源，再做签发前的只读组合预检。
+	if safe := s.validateResources(ctx, target, instance, request.Chain); safe != nil {
+		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 	authorized, needsPreparation, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
 	if safe != nil {
@@ -227,20 +204,17 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return rejectError(target, err)
 	}
 
-	// 8. 使用请求的同一期限准备媒体；失败和完成都回收所有已取得租约。
+	// 7. 使用请求的同一期限准备媒体；失败和完成都回收所有已取得租约。
 	release, err := s.leaseResources(ctx, caller, target, instance, request.Chain)
 	defer release()
 	if err != nil {
 		return rejectError(target, err)
 	}
 
-	// 9. 固定实际发送链，再于平台操作前预留观察容量。
+	// 8. 固定实际发送链，再于平台操作前预留观察容量。
 	observedChain, err := markdown.RichChain(request.Chain)
 	if err != nil {
 		return rejectError(target, err)
-	}
-	if prefixedText != nil {
-		markdown.ReplySegment(observedChain, decoration.markdown.SegmentPath).Data = &pb.Segment_Text{Text: prefixedText}
 	}
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
@@ -256,7 +230,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return rejectError(target, err)
 	}
 
-	// 10. 发送后将平台原回执交给 Hook、观察和回复记账。
+	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
 	if complete != nil {
@@ -275,7 +249,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 11. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
+	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
 	mapped, err := replyIndexes.result(result)
 	if err != nil {
 		if sendError == nil {
@@ -288,31 +262,58 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return response(mapped, sendError)
 }
 
+// checkChain 补齐 chain 中的引用目标并替换 Markdown 渲染片段，再检查完整结构。
+// 错误时可能已补齐前面的引用或替换渲染片段；其余片段内容和媒体来源保持原值。
 func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target, instance adapter.Instance) *pb.ErrorInfo {
 	if safe := s.completeReferences(instance, chain, target); safe != nil {
 		return safe
 	}
-	err := s.walkResources(instance, chain, target, adapter.ResourceVisitor{Chain: func(current *pb.MessageChain, enclosing *pb.Target) error {
-		rendered, safe := s.renderMarkdown(ctx, current, instance)
-		if safe != nil {
-			return resourceError(safe)
-		}
-		return validate.Chain(rendered)
-	}, Media: func(source *pb.MediaSource) error {
-		return validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}}}})
-	}, Reference: s.checkReference, Buttons: func(buttons *pb.ButtonsSegment) error {
-		return validate.Chain(resourceChain(&pb.Segment{Data: &pb.Segment_Buttons{Buttons: buttons}}))
-	}})
+
+	return s.checkRenderedChain(ctx, chain, target, instance)
+}
+
+// checkRenderedChain 替换 chain 的标准 Markdown 片段并检查结构；引用须已按 target 归一化。
+// 扩展内的原生链以渲染视图校验，JSON 保留显式 Markdown；失败时保留此前完成的变换。
+func (s *Service) checkRenderedChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target, instance adapter.Instance) *pb.ErrorInfo {
+	// 1. Hook 接收渲染后的文本与回复修饰，Core 归属保留到最终策略门禁。
+	rendered, safe := s.renderMarkdown(ctx, chain, instance)
+	if safe != nil {
+		return safe
+	}
+	if rendered != chain {
+		chain.Segments = rendered.Segments
+	}
+
+	// 2. 校验整链及嵌套资源；原生 JSON 内的显式 Markdown 在其资源链中核验。
+	err := s.walkResources(instance, chain, target, adapter.ResourceVisitor{
+		Chain: func(current *pb.MessageChain, _ *pb.Target) error {
+			if current != chain {
+				rendered, safe := s.renderMarkdown(ctx, current, instance)
+				if safe != nil {
+					return resourceError(safe)
+				}
+				current = rendered
+			}
+			if err := validate.Chain(current); err != nil {
+				return err
+			}
+			return resourceError(checkExtensions(instance, current))
+		},
+		Media: func(source *pb.MediaSource) error {
+			return validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}}}})
+		},
+		Reference: s.checkReference,
+		Buttons: func(buttons *pb.ButtonsSegment) error {
+			return validate.Chain(resourceChain(&pb.Segment{Data: &pb.Segment_Buttons{Buttons: buttons}}))
+		},
+	})
 	if err != nil {
-		var validation *validate.Error
-		if errors.As(err, &validation) {
-			return &pb.ErrorInfo{Code: validation.Code, SafeMessage: validation.Message}
-		}
 		return resourceValidationError(err)
 	}
 	return nil
 }
 
+// completeReferences 按 target 递归补齐 chain 中引用的 Target；错误时保留已补齐的前序引用。
 func (s *Service) completeReferences(instance adapter.Instance, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
 	err := s.walkResources(instance, chain, target, adapter.ResourceVisitor{Reference: func(reference *pb.ReferenceSegment, enclosing *pb.Target) error {
 		if reference.GetTarget() == nil {

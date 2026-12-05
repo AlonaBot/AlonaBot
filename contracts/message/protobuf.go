@@ -7,6 +7,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
+// optional 为非零值分配协议可选字段；零值返回 nil。
 func optional[T comparable](value T) *T {
 	var zero T
 	if value == zero {
@@ -14,12 +15,16 @@ func optional[T comparable](value T) *T {
 	}
 	return &value
 }
+
+// timestamp 将非零 Unix 毫秒转换为时间；零值表示平台未提供时间。
 func timestamp(ms int64) time.Time {
 	if ms == 0 {
 		return time.Time{}
 	}
 	return time.UnixMilli(ms)
 }
+
+// milliseconds 将已知时间转换为 Unix 毫秒；未提供时间时返回 0。
 func milliseconds(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -32,6 +37,7 @@ func EncodeChain(chain Chain, target *pb.Target, outbound bool) (*pb.MessageChai
 	return chainToProto(chain, target, outbound)
 }
 
+// chainToProto 按片段原顺序编码消息链；nil 保留为 absent，任一片段失败时不返回部分链。
 func chainToProto(c Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
 	if c == nil {
 		return nil, nil
@@ -46,6 +52,8 @@ func chainToProto(c Chain, target *pb.Target, outbound bool) (*pb.MessageChain, 
 	}
 	return out, nil
 }
+
+// segmentToProto 将单个原生片段转换为 protobuf，保留构造错误并按出站规则省略快照。
 func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.Segment, error) {
 	if err := Error(s); err != nil {
 		return nil, fmt.Errorf("encode message: %w", err)
@@ -55,7 +63,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	case MarkdownSegment:
 		out.Data = &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: v.Content}}
 	case TextSegment:
-		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format))}
+		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format)), CoreMarkdown: v.coreMarkdown}
 		for _, e := range v.Entities {
 			text.Entities = append(text.Entities, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
 		}
@@ -141,6 +149,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	return out, nil
 }
 
+// forwardItemToProto 递归编码转发节点，并复制可选来源和时间；内部链失败时返回 nil 和错误。
 func forwardItemToProto(item ForwardItem, target *pb.Target, outbound bool) (*pb.ForwardItem, error) {
 	chain, err := chainToProto(item.Chain, target, outbound)
 	if err != nil {
@@ -155,7 +164,7 @@ func forwardItemToProto(item ForwardItem, target *pb.Target, outbound bool) (*pb
 
 // EncodeMedia 转换恰好指定一种来源的原生媒体。
 func EncodeMedia(s MediaSource) (*pb.MediaSource, error) {
-
+	// 1. 统计实际设置的来源，保留原生结构中的 MIME 元数据。
 	count := 0
 	out := &pb.MediaSource{Mime: s.MIME}
 	if s.PlatformFile != "" {
@@ -178,6 +187,8 @@ func EncodeMedia(s MediaSource) (*pb.MediaSource, error) {
 		count++
 		out.Source = &pb.MediaSource_InlineBase64{InlineBase64: s.InlineBase64}
 	}
+
+	// 2. 多个来源会丢弃 oneof 中较早的字段，应在转换边界直接拒绝。
 	if count != 1 {
 		return nil, fmt.Errorf("media source must have exactly one source")
 	}
@@ -191,12 +202,16 @@ func DecodeMedia(s *pb.MediaSource) MediaSource {
 	}
 	return MediaSource{MIME: s.GetMime(), MediaRef: s.GetMediaRef(), Incoming: incomingFromProto(s.GetIncomingRef()), HTTPSURL: s.GetHttpsUrl(), InlineBase64: s.GetInlineBase64(), PlatformFile: s.GetPlatformFile()}
 }
+
+// incomingFromProto 复制入站来源的 token、元数据和可读状态，缺少来源时返回 nil。
 func incomingFromProto(m *pb.IncomingMedia) *IncomingMedia {
 	if m == nil {
 		return nil
 	}
 	return &IncomingMedia{Token: m.Token, Size: m.GetSize(), MIME: m.GetMime(), Readability: Readability(m.Readability), ExpiresAt: timestamp(m.ExpiresAtUnixMs)}
 }
+
+// incomingToProto 将非 nil 入站来源及可用元数据复制到协议结构。
 func incomingToProto(m *IncomingMedia) *pb.IncomingMedia {
 	return &pb.IncomingMedia{Token: m.Token, Size: optional(m.Size), Mime: optional(m.MIME), Readability: pb.MediaReadability(m.Readability), ExpiresAtUnixMs: milliseconds(m.ExpiresAt)}
 }
@@ -220,7 +235,7 @@ func DecodeChain(c *pb.MessageChain, enclosingTarget *pb.Target) Chain {
 		case *pb.Segment_Markdown:
 			out = append(out, Markdown(v.Markdown.GetContent()))
 		case *pb.Segment_Text:
-			text := TextSegment{Text: v.Text.Text, Format: TextFormat(v.Text.GetFormat())}
+			text := TextSegment{Text: v.Text.Text, Format: TextFormat(v.Text.GetFormat()), MarkdownOrigin: MarkdownOrigin{coreMarkdown: v.Text.GetCoreMarkdown()}}
 			for _, e := range v.Text.Entities {
 				text.Entities = append(text.Entities, TextEntity{Type: EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
 			}
@@ -271,6 +286,7 @@ func DecodeChain(c *pb.MessageChain, enclosingTarget *pb.Target) Chain {
 	return out
 }
 
+// forwardItemFromProto 恢复转发节点、可选来源和时间；内部链引用沿 target 补齐会话。
 func forwardItemFromProto(item *pb.ForwardItem, target *pb.Target) ForwardItem {
 	next := ForwardItem{Chain: DecodeChain(item.GetChain(), target), PlatformMessageID: item.GetPlatformMessageId(), OccurredAt: timestamp(item.GetOccurredAtUnixMs())}
 	if item.GetSource() != nil {

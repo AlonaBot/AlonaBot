@@ -2,6 +2,8 @@ package validate
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -68,7 +70,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 	}
 
 	// 3. 权限先建立完整名称表，再校验引用与无环关系，允许声明顺序任意。
-	if err := adapterPermissions(descriptor); err != nil {
+	if err := AdapterPermissions(descriptor); err != nil {
 		return err
 	}
 
@@ -110,7 +112,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
 			if err := DefinitionSchema(entry.raw); err != nil {
-				return err
+				return fmt.Errorf("adapter action %q %s schema: %w", key.name, entry.name, err)
 			}
 			var schema jsonschema.Schema
 			if !IsJSONObject([]byte(entry.raw)) {
@@ -129,56 +131,63 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 	return messageDeclarations(descriptor)
 }
 
-func adapterPermissions(descriptor *pb.AdapterDescriptor) error {
-	permissions := make(map[string]*pb.PermissionDeclaration)
+// AdapterPermissions 汇总权限身份、文案键、重复、隐含引用和环错误，引用按完整名称集合判断。
+func AdapterPermissions(descriptor *pb.AdapterDescriptor) error {
+	// 1. 建立完整名称集合，同时独立检查每项身份和文案键。
+	var failures []error
+	permissions := make(map[string]bool)
 	for _, permission := range descriptor.GetPermissions() {
 		name := permission.GetName()
 		if !strings.HasPrefix(name, descriptor.GetAdapterId()+".") || !IsAdapterEventType(name) {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter permission name %q", name)
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter permission name %q", name))
 		}
-		if _, exists := permissions[name]; exists {
-			return errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate adapter permission %q", name)
+		if permissions[name] {
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate adapter permission %q", name))
 		}
 		if permission.GetLabelKey() == "" {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission %q has no label_key", name)
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission %q has no label_key", name))
 		}
-		permissions[name] = permission
+		permissions[name] = true
 	}
+
+	// 2. 收集所有无效引用；已声明的有效边进入环检查，允许前向引用。
+	implies := make(map[string][]string)
 	for _, permission := range descriptor.GetPermissions() {
 		for _, implied := range permission.GetImplies() {
-			if implied == permission.GetName() || (implied != "chat_admin" && permissions[implied] == nil) {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission %q implies invalid permission %q", permission.GetName(), implied)
+			if implied == permission.GetName() || (implied != "chat_admin" && !permissions[implied]) {
+				failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission %q implies invalid permission %q", permission.GetName(), implied))
+				continue
+			}
+			if implied != "chat_admin" {
+				implies[permission.GetName()] = append(implies[permission.GetName()], implied)
 			}
 		}
 	}
+
+	// 3. 遍历全部已声明权限，保留不同连通分量中的环错误。
 	visiting := make(map[string]bool)
 	visited := make(map[string]bool)
-	var visit func(string) error
-	visit = func(name string) error {
+	var visit func(string)
+	visit = func(name string) {
 		if visiting[name] {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission implication cycle at %q", name)
+			failures = append(failures, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter permission implication cycle at %q", name))
+			return
 		}
 		if visited[name] {
-			return nil
+			return
 		}
+
 		visiting[name] = true
-		for _, implied := range permissions[name].GetImplies() {
-			if implied != "chat_admin" {
-				if err := visit(implied); err != nil {
-					return err
-				}
-			}
+		for _, implied := range implies[name] {
+			visit(implied)
 		}
 		delete(visiting, name)
 		visited[name] = true
-		return nil
 	}
 	for _, permission := range descriptor.GetPermissions() {
-		if err := visit(permission.GetName()); err != nil {
-			return err
-		}
+		visit(permission.GetName())
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // IsPermissionName 检查 Core 内置权限名或 Adapter 权限完整名。

@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -29,7 +30,7 @@ type ExtensionDeclaration struct {
 }
 
 // Describe 返回附加用途和载荷例子的声明副本；example 为 nil 时省略例子。
-// 编码错误在 REGISTER 构造时报告，Schema 校验由 Core 接收 REGISTER 时执行。
+// Descriptor.Validate 在握手前报告编码和示例校验错误；Core 接收 REGISTER 时仍校验示例。
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration {
 	d.description = description
 	if example == nil {
@@ -56,11 +57,7 @@ type ActionDeclaration struct {
 }
 
 // PermissionDeclaration 保存平台权限及其隐含关系和文案键。
-type PermissionDeclaration struct {
-	Name     string
-	Implies  []string
-	LabelKey string
-}
+type PermissionDeclaration = permission.Declaration
 
 // Descriptor 保存 Adapter 的公共声明，供 adapter 包复用。
 type Descriptor struct {
@@ -74,17 +71,23 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
+// declare 从结构体载荷推导 Schema，将推导或编码错误保留在声明中。
 func declare[T any](name string, version uint32) declaration {
+	// 1. 记录身份并检查载荷必须为结构体。
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
+
+	// 2. 从载荷类型推导与 JSON 编码一致的 Schema。
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
 		return d
 	}
+
+	// 3. 编码注册所需的 Schema JSON，保留失败原因。
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
@@ -99,10 +102,10 @@ func DeclareExtension[T any](name string, version uint32) ExtensionDeclaration {
 	return ExtensionDeclaration{declaration: declare[T](name, version)}
 }
 
-// ExtensionFromFormat 投影已推导的格式，保留 Schema、示例与构造错误。
-func ExtensionFromFormat(key message.FormatKey, format message.MessageFormat, err error) ExtensionDeclaration {
+// DeclareExtensionFrom 复用共享扩展描述的身份、Schema 和展示字段，原样保留描述错误。
+func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDeclaration {
 	return ExtensionDeclaration{
-		declaration: declaration{name: key.Name, version: key.Version, schema: string(format.SchemaJSON), err: err},
+		declaration: declaration{name: format.Name, version: format.Version, schema: string(format.SchemaJSON), err: err},
 		description: format.Description, example: string(format.ExampleJSON),
 	}
 }

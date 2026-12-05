@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
 )
@@ -83,23 +84,27 @@ func (c *invocation) Text() string {
 	return ""
 }
 
+// callContinuation 沿当前父调用请求延续服务，继承期限并解码成功响应。
 func (c *invocation) callContinuation(target string, request, result proto.Message) error {
+	// 1. 通过 Session 就绪门禁后编码请求。
 	session, err := currentSession(c.ctx)
 	if err != nil {
 		return err
 	}
-	encoded, err := proto.Marshal(request)
+	payload, err := registry.EncodeProtoPayload(request)
 	if err != nil {
 		return errcode.InvalidArgument.New("encode continuation request: " + err.Error())
 	}
-	// core.wait 显式使用父延续的剩余期限，避免普通请求缺省期限提前结束等待。
+
+	// 2. 显式继承父调用期限，避免普通请求的缺省期限提前结束 core.wait。
 	deadline, _ := c.ctx.Deadline()
 	response, err := session.Call(c.ctx, wire.Request{Target: target, ParentCallID: c.inbound.CallID, TraceID: c.inbound.TraceID, Deadline: deadline,
-		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
+		Payload: payload})
 	if err != nil {
 		failure := err.(*wire.CallError).ErrorInfo
 		return &Error{Code: errcode.Code(validate.PublicCode(failure.GetCode())), Message: failure.GetSafeMessage()}
 	}
+
 	if err := decodeInvocation(response.Payload, result); err != nil {
 		return errcode.Internal.New(err.Error())
 	}

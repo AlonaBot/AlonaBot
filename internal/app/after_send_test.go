@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 )
 
@@ -28,7 +29,7 @@ func afterSendPlugin() *sdk.Plugin {
 	p.Command("observe").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		ctx, cancel := context.WithTimeout(c, 100*time.Millisecond)
-		result, err := sdk.Send(ctx, c.Session(), message.Text("original"), sdk.Via(pipelineInstanceID))
+		result, err := sendapi.Send(ctx, c.Session(), message.Text("original"), sendapi.Via(pipelineInstanceID))
 		cancel()
 		if err != nil {
 			return err

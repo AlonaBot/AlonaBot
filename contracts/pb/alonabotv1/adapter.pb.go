@@ -665,10 +665,8 @@ type AdapterSendRequest struct {
 	Target             *Target                `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
 	Chain              *MessageChain          `protobuf:"bytes,3,opt,name=chain,proto3" json:"chain,omitempty"`
 	InstanceGeneration uint64                 `protobuf:"varint,4,opt,name=instance_generation,json=instanceGeneration,proto3" json:"instance_generation,omitempty"`
-	// Core 在原 Markdown 格式校验通过后应用的回复前缀。
-	MarkdownReply *AdapterMarkdownReply `protobuf:"bytes,5,opt,name=markdown_reply,json=markdownReply,proto3" json:"markdown_reply,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AdapterSendRequest) Reset() {
@@ -727,13 +725,6 @@ func (x *AdapterSendRequest) GetInstanceGeneration() uint64 {
 		return x.InstanceGeneration
 	}
 	return 0
-}
-
-func (x *AdapterSendRequest) GetMarkdownReply() *AdapterMarkdownReply {
-	if x != nil {
-		return x.MarkdownReply
-	}
-	return nil
 }
 
 // AdapterDeliverRequest 交付实例事件及交付后的游标。
@@ -2477,60 +2468,6 @@ func (x *AdapterOperationsResponse) GetOperations() []*ActionDeclaration {
 	return nil
 }
 
-// AdapterMarkdownReply 绑定最终链中的通用 Markdown 与字面回复前缀。
-type AdapterMarkdownReply struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 从顶层开始交替列出片段和转发节点下标，以片段下标结束。
-	SegmentPath   []uint32 `protobuf:"varint,1,rep,packed,name=segment_path,json=segmentPath,proto3" json:"segment_path,omitempty"`
-	Prefix        string   `protobuf:"bytes,2,opt,name=prefix,proto3" json:"prefix,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *AdapterMarkdownReply) Reset() {
-	*x = AdapterMarkdownReply{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[38]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *AdapterMarkdownReply) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*AdapterMarkdownReply) ProtoMessage() {}
-
-func (x *AdapterMarkdownReply) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[38]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use AdapterMarkdownReply.ProtoReflect.Descriptor instead.
-func (*AdapterMarkdownReply) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{38}
-}
-
-func (x *AdapterMarkdownReply) GetSegmentPath() []uint32 {
-	if x != nil {
-		return x.SegmentPath
-	}
-	return nil
-}
-
-func (x *AdapterMarkdownReply) GetPrefix() string {
-	if x != nil {
-		return x.Prefix
-	}
-	return ""
-}
-
 var File_alonabot_v1_adapter_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_adapter_proto_rawDesc = "" +
@@ -2583,14 +2520,13 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x1aAdapterInstanceStopRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\"\x1d\n" +
-	"\x1bAdapterInstanceStopResponse\"\x8e\x02\n" +
+	"\x1bAdapterInstanceStopResponse\"\xc4\x01\n" +
 	"\x12AdapterSendRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12+\n" +
 	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x12/\n" +
 	"\x05chain\x18\x03 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\x12H\n" +
-	"\x0emarkdown_reply\x18\x05 \x01(\v2!.alonabot.v1.AdapterMarkdownReplyR\rmarkdownReply\"z\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"z\n" +
 	"\x15AdapterDeliverRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12(\n" +
@@ -2724,10 +2660,7 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x19AdapterOperationsResponse\x12>\n" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2\x1e.alonabot.v1.ActionDeclarationR\n" +
-	"operations\"Q\n" +
-	"\x14AdapterMarkdownReply\x12!\n" +
-	"\fsegment_path\x18\x01 \x03(\rR\vsegmentPath\x12\x16\n" +
-	"\x06prefix\x18\x02 \x01(\tR\x06prefix*a\n" +
+	"operations*a\n" +
 	"\x14AdapterInstanceState\x12&\n" +
 	"\"ADAPTER_INSTANCE_STATE_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dADAPTER_INSTANCE_STATE_FAILED\x10\x01*\\\n" +
@@ -2749,7 +2682,7 @@ func file_alonabot_v1_adapter_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_adapter_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_alonabot_v1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_alonabot_v1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
 var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(AdapterInstanceState)(0),            // 0: alonabot.v1.AdapterInstanceState
 	(ActionScope)(0),                     // 1: alonabot.v1.ActionScope
@@ -2791,56 +2724,54 @@ var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(*AdapterReadNodesRequest)(nil),      // 37: alonabot.v1.AdapterReadNodesRequest
 	(*AdapterOperationsRequest)(nil),     // 38: alonabot.v1.AdapterOperationsRequest
 	(*AdapterOperationsResponse)(nil),    // 39: alonabot.v1.AdapterOperationsResponse
-	(*AdapterMarkdownReply)(nil),         // 40: alonabot.v1.AdapterMarkdownReply
-	nil,                                  // 41: alonabot.v1.CommandMenuItem.DescriptionsEntry
-	(*Capability)(nil),                   // 42: alonabot.v1.Capability
-	(*MessageFormat)(nil),                // 43: alonabot.v1.MessageFormat
-	(*MessageCombination)(nil),           // 44: alonabot.v1.MessageCombination
-	(*Target)(nil),                       // 45: alonabot.v1.Target
-	(*MessageChain)(nil),                 // 46: alonabot.v1.MessageChain
-	(*Event)(nil),                        // 47: alonabot.v1.Event
-	(*ErrorInfo)(nil),                    // 48: alonabot.v1.ErrorInfo
-	(*ForwardSegment)(nil),               // 49: alonabot.v1.ForwardSegment
+	nil,                                  // 40: alonabot.v1.CommandMenuItem.DescriptionsEntry
+	(*Capability)(nil),                   // 41: alonabot.v1.Capability
+	(*MessageFormat)(nil),                // 42: alonabot.v1.MessageFormat
+	(*MessageCombination)(nil),           // 43: alonabot.v1.MessageCombination
+	(*Target)(nil),                       // 44: alonabot.v1.Target
+	(*MessageChain)(nil),                 // 45: alonabot.v1.MessageChain
+	(*Event)(nil),                        // 46: alonabot.v1.Event
+	(*ErrorInfo)(nil),                    // 47: alonabot.v1.ErrorInfo
+	(*ForwardSegment)(nil),               // 48: alonabot.v1.ForwardSegment
 }
 var file_alonabot_v1_adapter_proto_depIdxs = []int32{
-	42, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
+	41, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
 	3,  // 1: alonabot.v1.AdapterDescriptor.extensions:type_name -> alonabot.v1.ExtensionDeclaration
 	4,  // 2: alonabot.v1.AdapterDescriptor.permissions:type_name -> alonabot.v1.PermissionDeclaration
 	5,  // 3: alonabot.v1.AdapterDescriptor.events:type_name -> alonabot.v1.EventDeclaration
 	21, // 4: alonabot.v1.AdapterDescriptor.actions:type_name -> alonabot.v1.ActionDeclaration
-	43, // 5: alonabot.v1.AdapterDescriptor.message_formats:type_name -> alonabot.v1.MessageFormat
-	44, // 6: alonabot.v1.AdapterDescriptor.message_combinations:type_name -> alonabot.v1.MessageCombination
-	42, // 7: alonabot.v1.AdapterInstanceStartResponse.capabilities:type_name -> alonabot.v1.Capability
+	42, // 5: alonabot.v1.AdapterDescriptor.message_formats:type_name -> alonabot.v1.MessageFormat
+	43, // 6: alonabot.v1.AdapterDescriptor.message_combinations:type_name -> alonabot.v1.MessageCombination
+	41, // 7: alonabot.v1.AdapterInstanceStartResponse.capabilities:type_name -> alonabot.v1.Capability
 	30, // 8: alonabot.v1.AdapterInstanceStartResponse.command_menu:type_name -> alonabot.v1.CommandMenuConfig
-	45, // 9: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
-	46, // 10: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
-	40, // 11: alonabot.v1.AdapterSendRequest.markdown_reply:type_name -> alonabot.v1.AdapterMarkdownReply
-	47, // 12: alonabot.v1.AdapterDeliverRequest.event:type_name -> alonabot.v1.Event
-	0,  // 13: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
-	48, // 14: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
-	45, // 15: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
-	46, // 16: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
-	45, // 17: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
-	1,  // 18: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
-	45, // 19: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
-	45, // 20: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
-	41, // 21: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
-	27, // 22: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
-	31, // 23: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
-	32, // 24: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
-	33, // 25: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
-	31, // 26: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
-	32, // 27: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
-	30, // 28: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
-	35, // 29: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
-	45, // 30: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
-	49, // 31: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	21, // 32: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
-	33, // [33:33] is the sub-list for method output_type
-	33, // [33:33] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	44, // 9: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
+	45, // 10: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
+	46, // 11: alonabot.v1.AdapterDeliverRequest.event:type_name -> alonabot.v1.Event
+	0,  // 12: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
+	47, // 13: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
+	44, // 14: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
+	45, // 15: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
+	44, // 16: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
+	1,  // 17: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
+	44, // 18: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
+	44, // 19: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
+	40, // 20: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
+	27, // 21: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
+	31, // 22: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
+	32, // 23: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
+	33, // 24: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
+	31, // 25: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
+	32, // 26: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
+	30, // 27: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
+	35, // 28: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
+	44, // 29: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
+	48, // 30: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	21, // 31: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_adapter_proto_init() }
@@ -2858,7 +2789,7 @@ func file_alonabot_v1_adapter_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_adapter_proto_rawDesc), len(file_alonabot_v1_adapter_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   40,
+			NumMessages:   39,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -19,6 +19,7 @@ type Segment interface {
 // Chain 按顺序组成一次逻辑发送，空链表示没有内容。
 type Chain []Segment
 
+// content 保留链的长度与顺序，nil 仍为 nil。
 func (c Chain) content() Chain { return c }
 
 // Text 依次拼接全部文本片段，跳过其他片段。
@@ -65,8 +66,13 @@ type TextEntity struct {
 	URL, Language, ExternalUserID string
 }
 
+// MarkdownOrigin 保存 Core 写入的格式归属；零值表示普通文本。
+type MarkdownOrigin struct{ coreMarkdown bool }
+
 // TextSegment 保存普通文本或带实体、标记格式的文本。
 type TextSegment struct {
+	MarkdownOrigin `json:"-"` // 由 Core 渲染后随 protobuf 往返，不对原生 JSON 暴露。
+
 	Text     string
 	Format   TextFormat
 	Entities []TextEntity
@@ -156,31 +162,58 @@ func Mention(externalUserID string) Segment { return MentionSegment{ExternalUser
 // Quote 构造引用指定消息的片段。
 func Quote(ref string) Segment { return ReferenceSegment{Ref: ref} }
 
-func (s TextSegment) segment()       {}
+// segment 将 TextSegment 限定为本包定义的消息片段。
+func (s TextSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s TextSegment) content() Chain { return Chain{s} }
 
-func (s ImageSegment) segment()       {}
+// segment 将 ImageSegment 限定为本包定义的消息片段。
+func (s ImageSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s ImageSegment) content() Chain { return Chain{s} }
 
-func (s VideoSegment) segment()       {}
+// segment 将 VideoSegment 限定为本包定义的消息片段。
+func (s VideoSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s VideoSegment) content() Chain { return Chain{s} }
 
-func (s FileSegment) segment()       {}
+// segment 将 FileSegment 限定为本包定义的消息片段。
+func (s FileSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s FileSegment) content() Chain { return Chain{s} }
 
-func (s MentionSegment) segment()       {}
+// segment 将 MentionSegment 限定为本包定义的消息片段。
+func (s MentionSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s MentionSegment) content() Chain { return Chain{s} }
 
-func (s ReferenceSegment) segment()       {}
+// segment 将 ReferenceSegment 限定为本包定义的消息片段。
+func (s ReferenceSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s ReferenceSegment) content() Chain { return Chain{s} }
 
-func (s ForwardSegment) segment()       {}
+// segment 将 ForwardSegment 限定为本包定义的消息片段。
+func (s ForwardSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s ForwardSegment) content() Chain { return Chain{s} }
 
-func (s ButtonsSegment) segment()       {}
+// segment 将 ButtonsSegment 限定为本包定义的消息片段。
+func (s ButtonsSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s ButtonsSegment) content() Chain { return Chain{s} }
 
-func (s ExtensionSegment) segment()       {}
+// segment 将 ExtensionSegment 限定为本包定义的消息片段。
+func (s ExtensionSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s ExtensionSegment) content() Chain { return Chain{s} }
 
 // Voice 构造指定来源的语音片段。
@@ -192,7 +225,10 @@ func VoiceURL(httpsURL string) Segment { return Voice(MediaSource{HTTPSURL: http
 // Forward 按顺序构造合并转发片段。
 func Forward(items ...ForwardItem) Segment { return ForwardSegment{Items: items} }
 
-func (s VoiceSegment) segment()       {}
+// segment 将 VoiceSegment 限定为本包定义的消息片段。
+func (s VoiceSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (s VoiceSegment) content() Chain { return Chain{s} }
 
 // MarkdownSegment 保存通用 CommonMark 与删除线正文。
@@ -205,5 +241,9 @@ func Markdown(content string) MarkdownSegment { return MarkdownSegment{Content: 
 func (m MarkdownSegment) PlainText() TextSegment {
 	return TextSegment{Text: markdown.PlainText(m.Content)}
 }
-func (m MarkdownSegment) segment()       {}
+
+// segment 将 MarkdownSegment 限定为本包定义的消息片段。
+func (m MarkdownSegment) segment() {}
+
+// content 将该片段作为单段消息链返回。
 func (m MarkdownSegment) content() Chain { return Chain{m} }

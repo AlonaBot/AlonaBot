@@ -69,25 +69,29 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 		ctx, cancel = context.WithDeadline(ctx, in.Deadline)
 		defer cancel()
 	}
-	items, safe := reader.ReadNodes(ctx, target, request.Segment)
+	nodes, safe := reader.ReadNodes(ctx, target, request.Segment)
+	items := make([]*pb.ForwardItem, 0, len(nodes))
+
 	// 管理调试返回对象 ID；插件逐节点签发，某个坏节点不妨碍其余部分结果授权。
-	if caller.PluginID != router.DebugCallerID {
-		for index, item := range items {
-			chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{item}}}}}}
-			prepared, err := s.prepareIncoming(chain, caller, target, adapter.InstanceDefinitions(instance))
-			if err != nil {
-				detail := fmt.Sprintf("items[%d]: %s", index, err)
-				if safe == nil {
-					safe = messageQueryError(err)
-					safe.SafeMessage = detail
-				} else {
-					safe = proto.CloneOf(safe)
-					safe.SafeMessage += "; " + detail
-				}
-				continue
-			}
-			items[index] = prepared.Segments[0].GetForward().Items[0]
+	for _, node := range nodes {
+		if caller.PluginID == router.DebugCallerID {
+			items = append(items, node.Content)
+			continue
 		}
+		chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{node.Content}}}}}}
+		prepared, err := s.prepareIncoming(chain, caller, target, adapter.InstanceDefinitions(instance))
+		if err != nil {
+			detail := fmt.Sprintf("items[%d]: %s", node.OriginalIndex, err)
+			if safe == nil {
+				safe = messageQueryError(err)
+				safe.SafeMessage = detail
+			} else {
+				safe = proto.CloneOf(safe)
+				safe.SafeMessage += "; " + detail
+			}
+			continue
+		}
+		items = append(items, prepared.Segments[0].GetForward().Items[0])
 	}
 	result := &pb.ReadNodesResponse{Items: items}
 	encoded, err := proto.Marshal(result)

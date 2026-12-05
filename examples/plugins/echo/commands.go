@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/pubsub"
 	"github.com/AlonaBot/AlonaBot/sdk/service"
 )
@@ -46,10 +47,13 @@ type notebook struct {
 	published []string
 }
 
+// registerCommands 登记回声和笔记功能；命令、服务和订阅共享该插件对象的笔记本。
 func registerCommands(p *sdk.Plugin) {
 	book := &notebook{}
+
+	// 1. 登记命令和文本路由，发布命令将当前笔记快照发到总线。
 	p.Command("echo").Menu().Args("text").Optional("text", "echo").RawTail().Handle(echoText)
-	notes := p.Sub("notebook").Permission(sdk.User).Group("note")
+	notes := p.Sub("notebook").Permission(permissionapi.User).Group("note")
 	notes.Command("add").Alias("n", "add").Args("text").RawTail().Handle(book.add)
 	notes.Command("list").Alias("n", "list").Handle(book.list)
 	notes.Command("publish").Handle(func(c *sdk.CommandContext) error {
@@ -71,7 +75,9 @@ func registerCommands(p *sdk.Plugin) {
 	p.Raw().Rule(func(c *sdk.RuleContext) (bool, error) {
 		return c.Text() == rawPhrase, nil
 	}).Handle(func(c *sdk.CommandContext) error { return c.Reply(c.T("echo.raw")) })
-	p.Command("ask").Menu().Permission(sdk.User).Continue().Handle(ask)
+	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
+
+	// 2. 暴露当前快照，并让订阅维护最近一次接收的快照。
 	service.Serve(p, notesService).Access(service.AccessPublic).Handle(func(_ *sdk.ServiceContext, _ NotesQuery) (NotesSnapshot, error) {
 		return book.snapshot(), nil
 	})

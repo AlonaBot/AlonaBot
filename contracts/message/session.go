@@ -40,6 +40,7 @@ func ParseSID(sid string) (adapterID, chatID, threadID string, err error) {
 
 const maxAdapterIDBytes = 64
 
+// validAdapterID 核对平台标识允许的字符、长度和平台保留名称。
 func validAdapterID(id string) bool {
 	if len(id) == 0 || len(id) > maxAdapterIDBytes || id[0] < 'a' || id[0] > 'z' {
 		return false
@@ -93,6 +94,7 @@ func ParseRef(ref string) (sid, platformMessageID, instance string, err error) {
 	return sid, platformMessageID, instance, nil
 }
 
+// unescape 仅解码 escapes 显式列出的百分号转义，无效时返回空串与 false。
 func unescape(s string, escapes map[string]string) (string, bool) {
 	var out strings.Builder
 	for i := 0; i < len(s); i++ {
@@ -113,6 +115,7 @@ func unescape(s string, escapes map[string]string) (string, bool) {
 	return out.String(), true
 }
 
+// validInstance 核对非空实例标识只含 ASCII 字母、数字、下划线和连字符。
 func validInstance(s string) bool {
 	if s == "" {
 		return false

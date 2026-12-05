@@ -1978,7 +1978,10 @@ type TextSegment struct {
 	// absent 表示 plain；与 entities 不同时指定。
 	Format *TextFormat `protobuf:"varint,2,opt,name=format,proto3,enum=alonabot.v1.TextFormat,oneof" json:"format,omitempty"`
 	// 富文本实体。
-	Entities      []*TextEntity `protobuf:"bytes,3,rep,name=entities,proto3" json:"entities,omitempty"`
+	Entities []*TextEntity `protobuf:"bytes,3,rep,name=entities,proto3" json:"entities,omitempty"`
+	// Core 渲染通用 Markdown 后保留的格式归属，供 Hook 往返及 Adapter 策略校验。
+	// 消息入口清除外部值；每次 Hook 后由 Core 从等值原文恢复，新增 Markdown 由 Core 重新渲染。
+	CoreMarkdown  bool `protobuf:"varint,4,opt,name=core_markdown,json=coreMarkdown,proto3" json:"core_markdown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2032,6 +2035,13 @@ func (x *TextSegment) GetEntities() []*TextEntity {
 		return x.Entities
 	}
 	return nil
+}
+
+func (x *TextSegment) GetCoreMarkdown() bool {
+	if x != nil {
+		return x.CoreMarkdown
+	}
+	return false
 }
 
 // TextEntity 描述一个富文本实体；偏移以 UTF-16 码元计，相对本 text，必须落在完整字符边界。
@@ -4341,11 +4351,12 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\bmarkdown\x18\v \x01(\v2\x1c.alonabot.v1.MarkdownSegmentH\x00R\bmarkdownB\x06\n" +
 	"\x04data\"+\n" +
 	"\x0fMarkdownSegment\x12\x18\n" +
-	"\acontent\x18\x01 \x01(\tR\acontent\"\x97\x01\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\"\xbc\x01\n" +
 	"\vTextSegment\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x124\n" +
 	"\x06format\x18\x02 \x01(\x0e2\x17.alonabot.v1.TextFormatH\x00R\x06format\x88\x01\x01\x123\n" +
-	"\bentities\x18\x03 \x03(\v2\x17.alonabot.v1.TextEntityR\bentitiesB\t\n" +
+	"\bentities\x18\x03 \x03(\v2\x17.alonabot.v1.TextEntityR\bentities\x12#\n" +
+	"\rcore_markdown\x18\x04 \x01(\bR\fcoreMarkdownB\t\n" +
 	"\a_format\"\x90\x02\n" +
 	"\n" +
 	"TextEntity\x12+\n" +

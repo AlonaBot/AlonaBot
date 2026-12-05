@@ -131,11 +131,23 @@ func ChainToProto(c message.Chain, target *pb.Target) (*pb.MessageChain, error) 
 	return chainToProto(c, target, false)
 }
 
+// chainToProto 保留 absent 链并映射共享编码错误，出站时先拒绝 Core 专属来源，再检查标准转发。
+// c 保持原值；任一片段失败时返回具体 SDK 错误，不交付部分协议链。
 func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
+	// 1. 公共发送边界在 Session/RPC 前拒绝标准链内的已准备平台文件。
+	if outbound {
+		if safe := checkPublicSources(c); safe != nil {
+			return nil, safe
+		}
+	}
+
+	// 2. 由共享模型编码片段，保留 SDK 既有的具体错误类型与文案。
 	out, err := native.EncodeChain(c, target, outbound)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New(err.Error())
 	}
+
+	// 3. 出站标准转发继续校验递归结构；扩展 JSON 沿声明契约交给 Core。
 	if outbound {
 		for _, segment := range out.GetSegments() {
 			if segment.GetForward() != nil {
@@ -150,6 +162,33 @@ func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.Messag
 		}
 	}
 	return out, nil
+}
+
+// checkPublicSources 只检查标准媒体及递归转发，扩展载荷保持其原生 JSON 合同。
+func checkPublicSources(chain message.Chain) *errcode.Error {
+	for _, segment := range chain {
+		var source message.MediaSource
+		switch value := segment.(type) {
+		case message.ImageSegment:
+			source = value.Source
+		case message.VideoSegment:
+			source = value.Source
+		case message.VoiceSegment:
+			source = value.Source
+		case message.FileSegment:
+			source = value.Source
+		case message.ForwardSegment:
+			for _, node := range value.Items {
+				if safe := checkPublicSources(node.Chain); safe != nil {
+					return safe
+				}
+			}
+		}
+		if source.PlatformFile != "" {
+			return errcode.InvalidArgument.New("platform_file is reserved for Core")
+		}
+	}
+	return nil
 }
 
 // ImageFromProto 转换命令图片参数。

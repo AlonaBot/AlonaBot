@@ -8,6 +8,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // callContext 共享调用有效期和配置；公开视图不嵌入完整 invocation。
@@ -89,7 +91,7 @@ func (c callContext) ConfigRevision() uint64 { return c.call.configRevision }
 func (c callContext) T(key string, args ...any) string { return c.call.T(key, args...) }
 
 // SendTo 向显式会话发送，保留父调用与部分结果。
-func (c messageContext) SendTo(sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Option) (*message.SendResult, error) {
 	return c.call.SendTo(sid, m, opts...)
 }
 
@@ -104,7 +106,7 @@ func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 }
 
 // CallAction 对显式目标执行平台动作，账号动作传空会话。
-func (c messageContext) CallAction(to, name string, version uint32, params any, opts ...SendOption) (json.RawMessage, error) {
+func (c messageContext) CallAction(to, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
 	return c.call.CallAction(to, name, version, params, opts...)
 }
 
@@ -114,7 +116,7 @@ func (c conversationContext) Reply(text string, more ...message.Segment) error {
 }
 
 // Send 向默认会话发送，保留已确认的部分结果。
-func (c conversationContext) Send(m message.Content, opts ...SendOption) (*message.SendResult, error) {
+func (c conversationContext) Send(m message.Content, opts ...sendapi.Option) (*message.SendResult, error) {
 	return c.call.Send(m, opts...)
 }
 
@@ -130,12 +132,12 @@ func (c conversationContext) ReadNodes(segment message.ForwardSegment) ([]messag
 }
 
 // DescribeMessage 沿可信父调用查询目标实例的出站描述。
-func (c conversationContext) DescribeMessage(to string, opts ...SendOption) (*message.OutboundDescription, error) {
+func (c conversationContext) DescribeMessage(to string, opts ...sendapi.Option) (*message.OutboundDescription, error) {
 	return c.call.DescribeMessage(to, opts...)
 }
 
 // CheckMessage 沿可信父调用只读预检消息，保留原会话回复许可。
-func (c conversationContext) CheckMessage(to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
+func (c conversationContext) CheckMessage(to string, content message.Content, opts ...sendapi.Option) (message.SupportStatus, error) {
 	return c.call.CheckMessage(to, content, opts...)
 }
 
@@ -164,7 +166,7 @@ func (c conversationContext) IsGroup() bool { return c.call.IsGroup() }
 func (c conversationContext) IsChannel() bool { return c.call.IsChannel() }
 
 // Has 检查触发者是否具有指定权限。
-func (c conversationContext) Has(p Permission) bool { return c.call.Has(p) }
+func (c conversationContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
 
 // Event 返回当前平台事件。
 func (c eventContext) Event() *message.Event { return c.call.Event() }
@@ -231,7 +233,7 @@ func (c outboundContext) IsGroup() bool { return c.call.IsGroup() }
 func (c outboundContext) IsChannel() bool { return c.call.IsChannel() }
 
 // Has 检查继承触发者的权限。
-func (c outboundContext) Has(p Permission) bool { return c.call.Has(p) }
+func (c outboundContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
 
 func (c *invocation) messages() messageContext          { return messageContext{callContext{c}} }
 func (c *invocation) conversation() conversationContext { return conversationContext{c.messages()} }

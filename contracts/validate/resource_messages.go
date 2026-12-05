@@ -1,8 +1,11 @@
 package validate
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
+
 	native "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
@@ -57,11 +60,14 @@ func (d *Definitions) WalkChain(chain *pb.MessageChain, target *pb.Target, visit
 	return d.walkChain(chain, target, visit, false)
 }
 
+// walkChain 按序访问非 nil 链的资源并原地回写已转换的扩展 PayloadJson；失败时保留此前的改动。
+// attached 跳过合成外壳的 Chain 回调，仍按完整规则访问内部链。
 func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit ResourceVisitor, attached bool) error {
 	if chain == nil {
 		return nil
 	}
 
+	// 1. 按片段顺序处理标准资源、内部链和扩展，失败时停止后续交接。
 	for index, segment := range chain.GetSegments() {
 		var source *pb.MediaSource
 		switch s := segment.GetData().(type) {
@@ -79,6 +85,7 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 				return fmt.Errorf("segment[%d] media: %w", index, err)
 			}
 		}
+
 		if reference := segment.GetReference(); reference != nil {
 			if visit.Reference != nil {
 				if err := visit.Reference(reference, target); err != nil {
@@ -93,26 +100,29 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 				return err
 			}
 		}
+
 		if buttons := segment.GetButtons(); buttons != nil && visit.Buttons != nil {
 			if err := visit.Buttons(buttons); err != nil {
 				return err
 			}
 		}
+
 		for _, item := range segment.GetForward().GetItems() {
 			if err := d.WalkChain(item.GetChain(), target, visit); err != nil {
 				return err
 			}
 		}
+
 		if extension := segment.GetExtension(); extension != nil {
 			if d == nil {
 				continue
 			}
 			if extension.AdapterId != d.adapterID {
-				return fmt.Errorf("undeclared adapter extension %q", extension.Name)
+				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("undeclared adapter extension %q", extension.Name)}
 			}
 			schema := d.extensions[definitionKey{extension.Name, extension.Version}]
 			if schema == nil {
-				return fmt.Errorf("undeclared adapter extension %q version %d", extension.Name, extension.Version)
+				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("undeclared adapter extension %q version %d", extension.Name, extension.Version)}
 			}
 			if visit.Extension != nil {
 				if err := visit.Extension(extension, target); err != nil {
@@ -126,6 +136,8 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 			extension.PayloadJson = raw
 		}
 	}
+
+	// 2. 内部资源全部成功后调用后序 Chain 访问器；附着资源的合成外壳跳过此回调。
 	if !attached && visit.Chain != nil {
 		if err := visit.Chain(chain, target); err != nil {
 			return err
@@ -140,6 +152,7 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 	if prepared {
 		check = AdapterFormats
 	}
+	extensions := slices.Concat(description.GetFormats(), description.GetExtensions())
 	return d.WalkChain(chain, target, ResourceVisitor{
 		Chain: func(chain *pb.MessageChain, _ *pb.Target) error {
 			if safe := check(description, chain); safe != nil {
@@ -148,7 +161,7 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 			return nil
 		},
 		Extension: func(extension *pb.ExtensionSegment, target *pb.Target) error {
-			for _, format := range description.GetFormats() {
+			for _, format := range extensions {
 				if format.Name != extension.Name || format.Version != extension.Version {
 					continue
 				}
@@ -198,6 +211,7 @@ func (d *Definitions) CheckExtension(name string, version uint32, raw string) er
 	return ExtensionPayload(d.extensions[definitionKey{name, version}], raw)
 }
 
+// rewrite 为每个原生资源建立协议视图，成功后只向 JSON 写回访问器实际改动的字段。
 func (d *Definitions) rewrite(schema *ExtensionSchema, raw string, target *pb.Target, visit ResourceVisitor) (string, error) {
 	return schema.RewriteResources(raw, func(resource native.Resource, raw json.RawMessage) (json.RawMessage, error) {
 		switch resource.Type {
@@ -210,13 +224,16 @@ func (d *Definitions) rewrite(schema *ExtensionSchema, raw string, target *pb.Ta
 			if err != nil {
 				return nil, err
 			}
-			if visit.Media != nil {
-				if err := visit.Media(media); err != nil {
-					return nil, err
-				}
+			if visit.Media == nil {
+				return raw, nil
 			}
-			return json.Marshal(native.DecodeMedia(media))
+			before := native.DecodeMedia(media)
+			if err := visit.Media(media); err != nil {
+				return nil, err
+			}
+			return rewriteProjection(raw, before, native.DecodeMedia(media))
 		case native.ResourceReference, native.ResourceButtons, native.ResourceChain:
+			// 1. 将单个附着资源或完整原生链投影成可校验的协议结构。
 			var chain native.Chain
 			switch resource.Type {
 			case native.ResourceReference:
@@ -240,18 +257,95 @@ func (d *Definitions) rewrite(schema *ExtensionSchema, raw string, target *pb.Ta
 			if err != nil {
 				return nil, err
 			}
-			// 附着资源只跳过合成外壳的整链校验，引用快照等内部链继续使用完整访问器。
+			before := native.DecodeChain(converted, target)
+
+			// 2. 附着资源只跳过合成外壳的整链校验；内部链继续使用完整访问器。
 			if err := d.walkChain(converted, target, visit, resource.Type != native.ResourceChain); err != nil {
 				return nil, err
 			}
-			result := native.DecodeChain(converted, target)
+
+			// 3. 只合并协议视图中的变化，保留原生时间、时长和其他未改字段。
+			after := native.DecodeChain(converted, target)
 			if resource.Type == native.ResourceChain {
-				return json.Marshal(result)
+				return rewriteProjection(raw, before, after)
 			}
-			return json.Marshal(result[0])
+			return rewriteProjection(raw, before[0], after[0])
 		}
 		return nil, fmt.Errorf("unknown resource type %q", resource.Type)
 	})
+}
+
+// rewriteProjection 比较同一原生值的前后协议投影，只将差异合并进原始 JSON。
+func rewriteProjection(raw json.RawMessage, before, after any) (json.RawMessage, error) {
+	base, err := json.Marshal(before)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := json.Marshal(after)
+	if err != nil {
+		return nil, err
+	}
+	return applyResourceChanges(raw, base, changed)
+}
+
+// applyResourceChanges 保留未变化的原始字段；等长容器按原位置继续合并，其他变化替换整个值。
+func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, error) {
+	if bytes.Equal(before, after) {
+		return raw, nil
+	}
+	switch {
+	case raw[0] == '{' && before[0] == '{' && after[0] == '{':
+		var original, base, changed map[string]json.RawMessage
+		for _, entry := range []struct {
+			raw json.RawMessage
+			dst *map[string]json.RawMessage
+		}{{raw, &original}, {before, &base}, {after, &changed}} {
+			if err := json.Unmarshal(entry.raw, entry.dst); err != nil {
+				return nil, err
+			}
+		}
+		for name := range base {
+			if _, exists := changed[name]; !exists {
+				delete(original, name)
+			}
+		}
+		for name, next := range changed {
+			prior, exists := base[name]
+			if bytes.Equal(prior, next) {
+				continue
+			}
+			if current, hasRaw := original[name]; exists && hasRaw {
+				var err error
+				next, err = applyResourceChanges(current, prior, next)
+				if err != nil {
+					return nil, err
+				}
+			}
+			original[name] = next
+		}
+		return json.Marshal(original)
+	case raw[0] == '[' && before[0] == '[' && after[0] == '[':
+		var original, base, changed []json.RawMessage
+		for _, entry := range []struct {
+			raw json.RawMessage
+			dst *[]json.RawMessage
+		}{{raw, &original}, {before, &base}, {after, &changed}} {
+			if err := json.Unmarshal(entry.raw, entry.dst); err != nil {
+				return nil, err
+			}
+		}
+		if len(original) == len(base) && len(base) == len(changed) {
+			for i, next := range changed {
+				var err error
+				original[i], err = applyResourceChanges(original[i], base[i], next)
+				if err != nil {
+					return nil, err
+				}
+			}
+			return json.Marshal(original)
+		}
+	}
+	return after, nil
 }
 
 // WalkEvent 校验并改写标准事件与扩展事件的全部资源，始终使用此接收快照。
