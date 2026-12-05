@@ -75,10 +75,15 @@ func RunAdapter(a adapter.Adapter) error {
 	return runAdapter(a, l)
 }
 
+// runAdapter 校验平台声明后启动 Adapter Session，并服务到停止；a 必须提供非 nil 描述。
 func runAdapter(a adapter.Adapter, l launch) (err error) {
+	// 1. 在占用运行锁和连接 Core 之前拒绝无效的平台声明。
 	descriptor := a.Descriptor()
+	if err := descriptor.Validate(); err != nil {
+		return err
+	}
 
-	// 1. 先取得运行锁，再执行 Adapter 描述与启动流程。
+	// 2. 持有运行锁，收集 HTTP 路由并冻结组件配置声明。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
 		return err
@@ -86,6 +91,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
+
 	// HTTP 每次启动重新收集；配置对象可由 Adapter 构造期持有并在 Start 中读取。
 	routes := NewPlugin()
 	configuration := routes
@@ -135,6 +141,8 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	configuration.freeze()
 	l.http = newHTTPListener(routes.http.routes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
+
+	// 3. 完成握手、配置准备和注册，由 Core 确认准备结果。
 	conn, err := dial(l)
 	if err != nil {
 		return err
@@ -149,7 +157,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 		return err
 	}
 
-	// 2. 复用激活与停止回调，仅将业务处理器替换成实例服务。
+	// 4. 发布实例服务及其 Session，等待激活后接收业务调用。
 	runtime := &adapterRuntime{adapter: a, config: configuration, instances: make(map[string]*adapterEntry)}
 	active := &activation{l: l, ack: ack, onStop: runtime.OnStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
 	active.lifetime, active.stopLifetime = context.WithCancel(l.runtime.ctx)
