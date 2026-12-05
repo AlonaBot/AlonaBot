@@ -112,6 +112,7 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 			if err != nil {
 				return nil, fmt.Errorf("field %v.%s: %w", t, field.Name, err)
 			}
+
 			// 合成字段名只服务反射类型；JSON 名和说明保留在原标签中。
 			fields[i] = reflect.StructField{Name: fmt.Sprintf("Field%d", i), Type: projected, Tag: field.Tag}
 		}
