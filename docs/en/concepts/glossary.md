@@ -21,7 +21,9 @@ This table is the single source for project domain terms: code names, comments a
 | Definition | Typed source of a platform feature: name, version and Go payload type; permission definitions are identified by name. |
 | Declaration | Projection of a definition in an Adapter registration descriptor. |
 | Implementation | An Adapter instance method handling a platform feature. |
+| Registry | Binds definitions to instance methods and supplies registration, discovery and dispatch from a frozen Session snapshot. |
 | Format Policy | Source and limit facts that determine format support. |
+| Independent segment / attached segment | A segment that can be sent on its own / a quote or buttons that need content in the same chain. |
 | Metadata | Display descriptions and examples. |
 | Resource | A media, reference, button or message-chain node that Core processes within a payload. |
 | Projection | A declaration, Schema, codec or query result derived from a definition. |

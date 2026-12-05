@@ -19,7 +19,17 @@ const maxInlineMediaBytes = 1 << 20 // 内联来源最多 1 MiB。
 // 平台能力（UNSUPPORTED）、媒体租约与目标授权由 Core/Adapter 在发送前另行检查。
 // 结构错误返回 INVALID_ARGUMENT，转发节点中无法表达的片段返回 UNSUPPORTED；消息保留片段位置。
 func Chain(c *pb.MessageChain) error {
-	if err := chain(c, "", false); err != nil {
+	return outboundChain(c, false)
+}
+
+// AdapterChain 校验 Core 已授权的出站链，允许可信 MIME 与已解析的平台文件。
+func AdapterChain(c *pb.MessageChain) error {
+	return outboundChain(c, true)
+}
+
+// outboundChain 检查出站链并保留共享错误码，prepared 决定是否接受 Core 已解析的媒体字段。
+func outboundChain(c *pb.MessageChain, prepared bool) error {
+	if err := chain(c, "", false, prepared); err != nil {
 		code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
 		var validation *Error
 		if errors.As(err, &validation) {
@@ -31,7 +41,7 @@ func Chain(c *pb.MessageChain) error {
 }
 
 // chain 校验一条 Chain；at 是嵌套位置前缀（顶层为空），用于组成错误中的 segment 位置。
-func chain(c *pb.MessageChain, at string, incoming bool) error {
+func chain(c *pb.MessageChain, at string, incoming, prepared bool) error {
 	// 1. 逐个校验片段，并统计 reference/buttons 与可发送内容的数量。
 	segs := c.GetSegments()
 	if len(segs) == 0 {
@@ -52,16 +62,16 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			err = text(d.Text, incoming)
 		case *pb.Segment_Image:
 			content++
-			err = media(d.Image.GetSource())
+			err = media(d.Image.GetSource(), prepared)
 		case *pb.Segment_Video:
 			content++
-			err = media(d.Video.GetSource())
+			err = media(d.Video.GetSource(), prepared)
 		case *pb.Segment_Voice:
 			content++
-			err = media(d.Voice.GetSource())
+			err = media(d.Voice.GetSource(), prepared)
 		case *pb.Segment_File:
 			content++
-			if err = media(d.File.GetSource()); err == nil && d.File.Filename != nil {
+			if err = media(d.File.GetSource(), prepared); err == nil && d.File.Filename != nil {
 				err = filename(d.File.GetFilename())
 			}
 		case *pb.Segment_Mention:
@@ -77,7 +87,7 @@ func chain(c *pb.MessageChain, at string, incoming bool) error {
 			err = buttonRows(d.Buttons)
 		case *pb.Segment_Forward:
 			content++
-			err = forward(d.Forward, pos, incoming)
+			err = forward(d.Forward, pos, incoming, prepared)
 		case *pb.Segment_Extension:
 			content++
 			err = extension(d.Extension)
@@ -203,8 +213,8 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool
 }
 
 // media 校验媒体来源恰好设置一种且内容非空，https_url 必须是 https 绝对地址。
-func media(src *pb.MediaSource) error {
-	if src.GetMime() != "" {
+func media(src *pb.MediaSource, prepared bool) error {
+	if !prepared && src.GetMime() != "" {
 		return fmt.Errorf("media source mime is reserved for Core")
 	}
 	switch s := src.GetSource().(type) {
@@ -226,7 +236,12 @@ func media(src *pb.MediaSource) error {
 			return fmt.Errorf("inline_base64 must be standard base64 encoding of 1 B to 1 MiB")
 		}
 	case *pb.MediaSource_PlatformFile:
-		return fmt.Errorf("platform_file is reserved for Core")
+		if !prepared {
+			return fmt.Errorf("platform_file is reserved for Core")
+		}
+		if s.PlatformFile == "" {
+			return fmt.Errorf("platform_file is empty")
+		}
 	default:
 		return fmt.Errorf("media must have exactly one source (media_ref, incoming_ref, https_url or inline_base64)")
 	}
@@ -272,7 +287,7 @@ func reference(r *pb.ReferenceSegment, pos string, incoming bool) error {
 		if snapshot.PlatformMessageId != nil || snapshot.Chain == nil {
 			return fmt.Errorf("reference.snapshot requires an inline chain without platform_message_id")
 		}
-		return chain(snapshot.Chain, pos+".reference.snapshot.", true)
+		return chain(snapshot.Chain, pos+".reference.snapshot.", true, false)
 	}
 	return nil
 }
@@ -311,7 +326,7 @@ func buttonRows(b *pb.ButtonsSegment) error {
 }
 
 // forward 校验出站节点；平台转发标识只供入站读取。
-func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
+func forward(f *pb.ForwardSegment, pos string, incoming, prepared bool) error {
 	if !incoming && f != nil && f.PlatformForwardId != nil {
 		return fmt.Errorf("platform_forward_id is only allowed inbound")
 	}
@@ -335,7 +350,7 @@ func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
 			}
 			continue
 		}
-		if err := chain(item.GetChain(), at, incoming); err != nil {
+		if err := chain(item.GetChain(), at, incoming, prepared); err != nil {
 			return err
 		}
 	}
@@ -343,7 +358,7 @@ func forward(f *pb.ForwardSegment, pos string, incoming bool) error {
 }
 
 // IncomingChain 校验平台返回的递归链，允许平台合并转发资源标识。
-func IncomingChain(c *pb.MessageChain) error { return chain(c, "", true) }
+func IncomingChain(c *pb.MessageChain) error { return chain(c, "", true, false) }
 
 // IncomingSnapshots 递归校验引用快照的结构及同目标归属；链中存在快照时 target 必须非 nil。
 func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
@@ -390,5 +405,5 @@ func ReadNodes(f *pb.ForwardSegment) error {
 			return fmt.Errorf("segment.forward.items[%d]: node query requires platform_message_id; traverse expanded chains directly", index)
 		}
 	}
-	return forward(f, "segment", true)
+	return forward(f, "segment", true, false)
 }

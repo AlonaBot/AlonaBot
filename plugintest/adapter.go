@@ -18,6 +18,7 @@ import (
 type testAdapter struct {
 	h          *Harness
 	descriptor adapter.Descriptor
+	actions    []adapter.ActionBinding[*testInstance]
 }
 
 func (a *testAdapter) bindResources() {
@@ -26,43 +27,56 @@ func (a *testAdapter) bindResources() {
 	generated.Bind(a, generated.Resources{Manifest: []byte(project), AdapterConfigSchema: []byte(`{}`)})
 }
 
-// Descriptor 返回本次测试的能力与平台声明。
-func (a *testAdapter) Descriptor() *adapter.Descriptor { return &a.descriptor }
+// Registry 绑定套件真实 Session 的平台定义和按账号配置的组合检查。
+func (a *testAdapter) Registry() *adapter.Registry[*testInstance] {
+	registry := adapter.NewRegistry[*testInstance](a.descriptor.AdapterID).
+		Actions(a.actions...).
+		WithCombinations(a.descriptor.Combinations...).
+		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
+		Support(message.StandardButtons.Key(), adapter.FormatPolicy{}).
+		WithCheck(func(i *testInstance, _ context.Context, _ string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
+			if safe := i.checkSend(chain); safe != nil {
+				return message.SupportUnsupported, safe
+			}
+			return message.SupportUnknown, nil
+		})
+	for _, definition := range a.descriptor.Permissions {
+		registry.Permissions(fixturePermission{definition})
+	}
+	for _, definition := range a.descriptor.Events {
+		registry.Events(fixtureEvent{definition})
+	}
+	for _, definition := range a.descriptor.Actions {
+		registry.Actions(bindFixtureAction(fixtureAction{definition}))
+	}
+	return registry
+}
 
 // Start 发布真实 Session 绑定的交付入口，返回固定账号实例。
-func (a *testAdapter) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (adapter.Instance, error) {
+func (a *testAdapter) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*testInstance, error) {
 	config := a.h.instances[req.InstanceID]
 	a.h.mu.Lock()
 	a.h.cores[req.InstanceID] = core
 	a.h.mu.Unlock()
-	var capabilities []message.Capability
-	for _, capability := range config.Descriptor.Capabilities {
-		if slices.Contains(config.Capabilities, capability.Name) {
-			capabilities = append(capabilities, capability)
-		}
-	}
-	return &testInstance{testAdapter: a, config: config, capabilities: capabilities, core: core, menus: map[menuLocation][]adapter.CommandMenuEntry{}}, nil
+	return &testInstance{testAdapter: a, config: config, core: core, menus: map[menuLocation][]adapter.CommandMenuEntry{}}, nil
 }
 
 type testInstance struct {
 	*testAdapter
-	config       InstanceConfig
-	capabilities []message.Capability // 实例选择的能力快照，独立于平台注册声明全集。
-	core         adapter.Core
-	menus        map[menuLocation][]adapter.CommandMenuEntry
+	config InstanceConfig
+	core   adapter.Core
+	menus  map[menuLocation][]adapter.CommandMenuEntry
 }
 
 // Account 返回固定的测试机器人账号。
 func (a *testInstance) Account() adapter.Account { return adapter.Account{ID: a.config.AccountID} }
 
-// Capabilities 返回本次替换后的实例能力。
-func (a *testInstance) Capabilities() []message.Capability { return a.capabilities }
-
 // Stop 结束测试实例；套件没有独立接收循环。
 func (a *testInstance) Stop(context.Context) error { return nil }
 
-// Send 按实例能力预检整条链，通过后记录一个覆盖全部片段的操作。
-func (a *testInstance) Send(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// SendChain 按实例能力预检整条链，通过后记录一个覆盖全部片段的操作。
+func (a *testInstance) SendChain(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return a.record(ctx, "send", to, "", chain)
 }
 
@@ -71,6 +85,7 @@ func (a *testInstance) Edit(ctx context.Context, to string, id string, chain mes
 	return a.record(ctx, "edit", to, message.Ref(to, id, a.config.InstanceID), chain)
 }
 
+// record 检查账号能力并记录实际消息操作，返回同一物理消息的回执和平台错误。
 func (a *testInstance) record(ctx context.Context, op string, to string, edited string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	indexes := make([]uint32, len(chain))
 	for i := range indexes {
@@ -78,7 +93,7 @@ func (a *testInstance) record(ctx context.Context, op string, to string, edited 
 	}
 	name := "message." + op
 	var safe *errcode.Error
-	if !slices.ContainsFunc(a.Capabilities(), func(c message.Capability) bool { return c.Name == name && c.Supported }) {
+	if !a.supports(name) {
 		safe = errcode.Unsupported.New("adapter capability is not declared: " + name)
 	} else {
 		safe = a.checkCapabilities(chain)
@@ -197,6 +212,24 @@ func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Medi
 	return result, nil
 }
 
+// supports 同时核对账号启用列表和显式能力声明。
+func (a *testInstance) supports(name string) bool {
+	return slices.Contains(a.config.Capabilities, name) &&
+		slices.ContainsFunc(a.config.Descriptor.Capabilities, func(c message.Capability) bool {
+			return c.Name == name && c.Version == 1 && c.Supported
+		})
+}
+
+// checkSend 在套件发送前核对通用发送能力及整链的格式组合。
+func (a *testInstance) checkSend(chain message.Chain) *errcode.Error {
+	const name = "message.send"
+	if !a.supports(name) {
+		return errcode.Unsupported.New("adapter capability is not declared: " + name)
+	}
+	return a.checkCapabilities(chain)
+}
+
+// checkCapabilities 按片段收集账号所需能力，并核对套件声明的组合规则。
 func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 	var required []string
 	media := 0
@@ -214,6 +247,8 @@ func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 		case message.ButtonsSegment:
 			required = append(required, "message.buttons")
 			continue
+		case message.MarkdownSegment:
+			required = append(required, "message.markdown")
 		case message.TextSegment:
 			if data.Format == message.FormatMarkdown {
 				required = append(required, "message.markdown")
@@ -230,7 +265,7 @@ func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 		media = 0
 	}
 	for _, name := range required {
-		if !slices.ContainsFunc(a.Capabilities(), func(c message.Capability) bool { return c.Name == name && c.Supported }) {
+		if !a.supports(name) {
 			return errcode.Unsupported.New("adapter capability is not declared: " + name)
 		}
 	}
@@ -239,3 +274,38 @@ func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 
 // 保持编译期接口检查，防止测试 Adapter 绕过标准编辑入口。
 var _ adapter.Editor = (*testInstance)(nil)
+
+// SendText 提供测试平台的独立片段发送。
+func (i *testInstance) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendMention 提供测试平台的独立片段发送。
+func (i *testInstance) SendMention(ctx context.Context, to string, s message.MentionSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendImage 提供测试平台的独立片段发送。
+func (i *testInstance) SendImage(ctx context.Context, to string, s message.ImageSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVideo 提供测试平台的独立片段发送。
+func (i *testInstance) SendVideo(ctx context.Context, to string, s message.VideoSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVoice 提供测试平台的独立片段发送。
+func (i *testInstance) SendVoice(ctx context.Context, to string, s message.VoiceSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendFile 提供测试平台的独立片段发送。
+func (i *testInstance) SendFile(ctx context.Context, to string, s message.FileSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendForward 提供测试平台的独立片段发送。
+func (i *testInstance) SendForward(ctx context.Context, to string, s message.ForwardSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}

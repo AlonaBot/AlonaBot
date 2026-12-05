@@ -23,24 +23,13 @@ return err
 
 `message.StandardFormats()` 定义 text、markdown、image、video、voice、file、mention、quote、forward、buttons 的字段 Schema 和完整 `send_message` 例子。详情的标准 part 字段为 `text/entities`、`content`、`source/caption`（file 另带 `filename/mime`）、`user_id/display`、`message_ref`、`nodes`、`rows`；完整 Schema 与递归节点以 SDK 返回为准。实体的偏移和长度以 UTF-16 码元计，实体类别沿用 SDK 的数值枚举。forward 节点选择自编 `parts` 或同目标、同实例的确认 `message_ref`；选项按钮只公开 `label`。
 
-描述 JSON 使用 snake_case。标准格式版本为 1；未声明的格式状态为 `unknown`，已声明的 `supported`/`unsupported` 保留。即使旧 Adapter 缺少格式声明，实例原有 `message.send.TextLimit` 仍返回到 text/markdown，状态保持 unknown。`Sources` 使用 `https_url`、`media_ref`、`incoming`、`inline_base64`、`platform_file`；Agent 将 incoming 显示为 attachment，并按管理员策略提供 local_path。`Sources` 缺省表示来源未知；`TextLimit`、`ButtonLabelLimit` 缺省表示未声明，存在时保留 SDK 的计量单位。
+描述 JSON 使用 snake_case。标准格式版本为 1；未声明的格式状态为 `unknown`，已声明的 `supported`/`unsupported` 保留。即使旧 Adapter 缺少格式声明，实例原有 `message.send.TextLimit` 仍返回到 text/markdown，状态保持 unknown。`Sources` 使用 `https_url`、`media_ref`、`incoming`、`inline_base64`；Agent 将 incoming 显示为 attachment，并按管理员策略提供 local_path。`Sources` 缺省表示来源未知；`TextLimit`、`ButtonLabelLimit` 缺省表示未声明，存在时保留 SDK 的计量单位。 同账号转发入站媒体时，Core 可为 Adapter 将来源解析为 `platform_file`。
 
-扩展目录保留声明的完整名称、版本、用途、载荷 Schema、载荷例子和 AdapterID；Agent 将载荷例子包装为 `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`。组合规则包含名称、涉及格式、说明和完整发送例子，平台的实际判定由 Adapter 的可选接口执行。
+扩展目录保留完整名称、版本、用途、载荷 Schema、载荷例子和 AdapterID。Agent 将载荷例子包装为 `{"parts":[{"type":"<name>","version":1,"payload":{...}}]}`。组合说明列出规则名、涉及的格式和发送例子。平台通过 `Registry.WithCheck` 执行实际判定。
 
-```go
-// sdk/adapter
-func Extension[T any](name string, version uint32) ExtensionDeclaration
-func ExtensionFrom[T any](definition message.ExtensionDefinition[T]) ExtensionDeclaration
-func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration
+预检复用发送的目标授权、结构、格式策略和扩展 Schema 检查。媒体 Store 核对来源 Session、期限与完整目标授权，以 Store 快照替换 MIME 及 Incoming 的大小、有效期和可读状态，保留原来源类别和授权 token。已知不可读的 Incoming 在跨实例取件前拒绝，同实例平台文件复用保持可用。平台预检收到 CoreToken 已清空的签发前按钮。缺少决定性元数据时返回 `unknown`，确定违规时返回 `unsupported`。预检保留状态和具体错误，全程只读。
 
-type MessageChecker interface {
-    CheckMessage(ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error)
-}
-```
-
-Adapter 在 `Descriptor.Formats` 和 `Descriptor.Combinations` 声明当前规则；扩展例子在 REGISTER 边界按同一载荷 Schema 校验。旧 `Extension[T](name, version)` 可继续注册。Core 按当前实例所属 Session 与代次读取描述，只为实现 MessageChecker 的实例公布 `sdk/message.check`。
-
-预检先执行与发送一致的目标准入、基础结构与扩展 Schema 检查，再从媒体 Store 查询授权元数据。插件提交的 `MediaSource.MIME` 仍被拒绝；Store 核对 Session、期限与完整目标 Grant 后，读取已上传或已登记的 MIME，保留原 MediaRef/Incoming 和 token。预检不打开媒体文件、取件、执行出站 Hook、签发按钮、创建租约或发送平台请求。Checker 接收尚未签发 CoreToken 的按钮。缺少决定组合的元数据或缺少可选接口时返回 unknown；确定违反规则时返回 unsupported 及具体错误，权限、取消、目录和 RPC 错误完整返回。最终 Send 继续执行其完整校验与副作用链。
+普通 BeforeSend 接收已渲染的富文本及已加入的回复前缀。Core 每次收到 Hook 回包都会清除外部 `core_markdown`，仅为等值往返或唯一匹配的原文本恢复通用 Markdown 归属；正文改写后若仍需 Markdown 策略，Hook 返回显式 `message.Markdown(...)` 让 Core 重新渲染。平台原生 `Text.Format` 继续表示由平台解析的 Markdown。发送和编辑在最后一次 BeforeSend 改写后检查最终链的实例格式及限额；发送还核对全部媒体来源。链有按钮或需租约的媒体时，Core 在签发和租约前调用 Adapter 的只读预检；纯文本沿用一次平台发送 RPC。
 
 需要将物理回执关联回原始 parts 时，交互发送调用 `c.Send(content, send.RequireOriginalSegmentIndexes())` 或 `c.SendTo(to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`，定时发送调用 `send.Send(ctx, to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`。选项只适用于发送；DescribeMessage、CheckMessage、ReadNodes 和平台动作只接受 Via，传入该选项返回 INVALID_ARGUMENT。
 
@@ -58,7 +47,7 @@ Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验
 package sampleapi
 
 import (
-	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/action"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -90,16 +79,16 @@ var Face = message.DefineExtension[FacePayload]("sample.face", 1).
 	Describe("Platform face by ID", FacePayload{ID: 1})
 
 // Poke 绑定共享互动事件。
-var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
+var Poke = event.Define[PokePayload]("sample.poke", 1)
 
 // SetMute 绑定会话范围的禁言动作。
 var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
 
 // Mute 声明平台禁言权限及其隐含权限。
-var Mute = sdk.DefinePermission("sample.mute").Implies(permission.ChatAdmin)
+var Mute = permission.Define("sample.mute").Implies(permission.ChatAdmin)
 ```
 
-Adapter 直接把共享定义投影到 `Descriptor.Extensions`，说明、示例和 Schema 随同身份一起注册：
+Adapter 在 `Registry[I]` 中绑定共享定义与 `Instance` 的实现方法，说明、示例和 Schema 随同身份冻结注册。下例的 `platform` 实现 `adapter.Adapter[*Instance]`，`Instance` 实现账号生命周期及 `SendFace(context.Context, string, sampleapi.FacePayload) (*message.SendResult, *errcode.Error)`、`SetMute(context.Context, string, sampleapi.MuteParams) (*adapter.ActionResult[sampleapi.MuteResult], *errcode.Error)`：
 
 ```go
 package sampleadapter
@@ -109,16 +98,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 )
 
-// descriptor 返回该平台的共享声明。
-func descriptor() *adapter.Descriptor {
-	return &adapter.Descriptor{
-		AdapterID:   "sample",
-		Extensions:  []adapter.ExtensionDeclaration{adapter.ExtensionFrom(sampleapi.Face)},
-		Events:      []adapter.EventDeclaration{sampleapi.Poke.Declaration()},
-		Actions:     []adapter.ActionDeclaration{sampleapi.SetMute.Declaration()},
-		Permissions: []adapter.PermissionDeclaration{sampleapi.Mute.Declaration()},
-	}
+// Registry 将同一份共享定义绑定到账号实例的方法。
+func (*platform) Registry() *adapter.Registry[*Instance] {
+	return adapter.NewRegistry[*Instance]("sample").
+		Messages(adapter.Handle(sampleapi.Face, (*Instance).SendFace)).
+		Events(sampleapi.Poke).
+		Actions(adapter.HandleAction(sampleapi.SetMute, (*Instance).SetMute)).
+		Permissions(sampleapi.Mute)
 }
+
 ```
 
 插件发送引用同一个 `sampleapi.Face`：
@@ -140,10 +128,18 @@ func sendFace(c *sdk.EventContext) error {
 
 扩展通过 `Key` 返回名称与版本，通过 `Describe` 立即编码并保存类型化示例的 JSON 快照与原始错误，`Descriptor` 返回载荷 Schema、元数据及独立的示例字节，`Decode` 核对片段身份后读取载荷。示例中 slice、map、pointer 的后续修改，以及对返回示例字节的修改，都保持定义中的快照不变；再次调用 `Describe` 会替换该副本的快照与错误。标准格式可通过 `message.StandardText.Key()` 等常量获取版本身份。事件定义通过 `Declaration` 注册、`New(base, payload)` 构造、`Decode` 按名称及版本解码。权限定义通过 `LabelKey` 设置文案键、`Declaration` 导出声明、`Permission` 和 `Names` 提供插件权限检查入口。
 
-动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 保留完整的 `Result.Raw` 和调用返回的安全错误，解码后的值存入 `Result.Value`；解码失败时仍返回原文，并附带解码错误。`CallRaw` 原样返回 JSON 和调用错误。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码。实现 `adapter.ActionExecutor` 时，有平台 JSON 就直接返回原文，否则用 `EncodeResult` 编码类型化结果。
+动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 保留完整的 `Result.Raw` 和调用返回的安全错误，解码后的值存入 `Result.Value`；解码失败时仍返回原文，并附带解码错误。`CallRaw` 原样返回 JSON 和调用错误。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码。通过 `adapter.HandleAction` 绑定的方法返回 `adapter.ActionResult`；有平台 JSON 时填 `Raw`，其余情况填 `Value` 由绑定入口编码。
 
-当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件、动作和权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展通过 `adapter.ExtensionFrom(sharedDefinition)` 注册，直接复用共享定义的名称、版本、Schema、说明、示例与原始错误；原 `adapter.Extension[T](name, version)` 继续可用。`RunAdapter` 在业务准备前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误。声明失败时仅完成认证握手，随后通过现有 `SESSION_ERROR` 报告 REGISTER 阶段及类型化错误码；重复事件按名称判重，重复扩展和动作按名称及版本判重，分类保留为 `ALREADY_EXISTS`。Adapter 本地保留完整聚合原因，Core 接收安全消息 `invalid adapter descriptor`；该路径先于运行锁、配置准备、HTTP 监听、配置快照及 PREPARED 结束。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
+## 注册 Adapter 实现
+
+`Adapter[I].Registry()` 返回 `Registry[I]`，`Start` 返回该实例类型。实例可实现标准 Sender；`ChainSender` 接管整链。Markdown 通过 `Support(message.StandardMarkdown.Key(), policy)` 显式启用并依赖 `TextSender`；引用和按钮还要求 `ChainSender`。`Support` 只接受版本 1 的标准格式键，未知名称或版本在冻结时报告。组合说明与只读判定分别使用 `WithCombinations` 和 `WithCheck`；HTTP 路由由 `HTTPProvider.HTTP()` 提供。
+
+`I` 可为接口，冻结采用其静态方法集。`CommandSynchronizer` 与 `CommandMenuController` 共用 `commands.sync` 能力名称；操作目录、菜单配置及直接 RPC 分别按对应接口的冻结资格准入。
+
+`ChainSender` 自行填写 `SendResult.PartResults`，`SegmentIndexes` 指向本次收到的链的零基顶层下标；一项物理操作消费整链时列出全部下标，拆分发送按实际操作分组。Core 用主消息 ID 对应的 accepted 部件确认哪些回复前缀与提及已投递，再为后续 Edit 恢复修饰。严格原片段回执也只重映射 Adapter 已提供的下标。只返回顶层 ID 或省略相关片段明细时，整体回执仍保留，相应回复编辑修饰与原片段关联缺失。独立 Sender 的顶层片段映射由 SDK 分发补齐。
+
+每个 Session 在运行锁和业务准备前冻结一份声明与分发表，并通过 `Descriptor.Validate()` 汇总错误。注册、操作发现和分发共用此快照；生产账号的额外动态方法保持冻结能力不变。共享扩展通过 `adapter.Handle` 绑定；独立声明转换仍可使用 `adapter.ExtensionFrom`。声明失败时仅完成认证握手，随后通过现有 `SESSION_ERROR` 报告 REGISTER 阶段及类型化错误码；重复事件按名称判重，重复扩展和动作按名称及版本判重，分类保留为 `ALREADY_EXISTS`。Adapter 本地保留完整聚合原因，Core 接收安全消息 `invalid adapter descriptor`；该路径先于运行锁、配置准备、HTTP 监听、配置快照及 PREPARED 结束。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
 
 Adapter 可用 `adapter.MessageCreated`、`MessageEdited`、`MessageDeleted`、`MemberJoined`、`MemberLeft`、`ReactionAdded`、`ButtonClicked` 从基础事件和标准载荷构造事件；基础事件提供来源、会话及关联消息等字段。
 
-一次逻辑发送使用 `adapter.NewReceipt(to, instanceID)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，并复制 SegmentIndexes 和 PlatformMessageIDs 作为记录时的快照；调用方可复用输入缓冲，Error 对象、ID 不可用标记及其他字段保留原有语义；若失败导致执行中止，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected。逻辑发送结果按首次出现顺序去重已接受消息 ID，以第一个为主 ID；对同一消息的 markup 更新仍保留独立物理回执，相册 ID 顺序保持不变，并同时返回首个操作错误。
+一次逻辑发送使用 `adapter.NewReceipt(to, instanceID)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，并复制 SegmentIndexes 和 PlatformMessageIDs 作为记录时的快照；调用方可复用输入缓冲，Error 对象、ID 不可用标记及其他字段保留原有语义；若失败导致执行中止，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected。逻辑发送结果按首次出现顺序去重已接受消息 ID，以第一个为主 ID；对同一消息的 markup 更新仍保留独立物理回执，相册 ID 顺序保持不变，并同时返回首个操作错误。独立 Sender 返回 partial 和已确认 ID、缺少物理明细时，以 unknown 部件保留这些 ID、原错及片段归属；逻辑结果保留 Sender 的主 ID，后续片段为 not_attempted。每次物理发送前检查取消或到期，已取得的回执完整保留。

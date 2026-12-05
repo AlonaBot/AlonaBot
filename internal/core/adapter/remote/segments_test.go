@@ -48,6 +48,7 @@ func TestMessageSegments(t *testing.T) {
 		return "", nil, false
 	})
 	sender := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokens.Issue, tune.Defaults().RequestTimeout, nil)
+	sender.SetCheckSource(mediaStore.PrepareSendSource)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
 	running, err := supervisor.Launch(ctx, store, spec)
@@ -96,7 +97,11 @@ func TestMessageSegments(t *testing.T) {
 	for _, id := range []string{"unsupported", "supported"} {
 		instance, _ := registry.Get(id)
 		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: instance.AccountID(), ChatId: "chat"}
-		request := &pb.SendRequest{To: target, Chain: chain}
+		outbound := proto.CloneOf(chain)
+		if id == "unsupported" {
+			outbound.Segments[1].GetVoice().Source.Source = &pb.MediaSource_InlineBase64{InlineBase64: "YQ=="}
+		}
+		request := &pb.SendRequest{To: target, Chain: outbound}
 		encoded, err := proto.Marshal(request)
 		if err != nil {
 			t.Fatal(err)

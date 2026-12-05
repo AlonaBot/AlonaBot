@@ -1,11 +1,11 @@
 // Package adapter 定义独立 Adapter 进程的平台接入接口。
 //
-// [Adapter] 创建账号实例，[Instance] 提供发送和停止，[MediaSource] 提供可选的平台文件读取。
+// [Adapter] 创建账号实例，[Registry] 冻结声明与分发，[MediaSource] 提供可选的平台文件读取。
 // [Editor] 提供可选的消息编辑入口，[CommandSynchronizer] 提供命令菜单同步，
-// [MessageChecker] 只读检查出站格式与组合。
+// [Registry.WithCheck] 登记只读平台组合检查。
 // [Core] 将事件与游标交给宿主，并读取出站媒体。
 // 实例配置只在启动请求中传递；生命周期由 sdk.RunAdapter 管理。
-// 包级 HTTP 路由在 [Descriptor.HTTP] 中声明，Listener 随 Session 托管。
+// 包级 HTTP 路由由 [HTTPProvider] 声明，Listener 随 Session 托管。
 package adapter
 
 import (
@@ -50,34 +50,25 @@ type MediaSource interface {
 	ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error)
 }
 
-// Instance 提供一个平台账号的身份、能力、发送与停止操作。
+// Instance 提供平台账号的身份与生命周期。
 type Instance interface {
-	// Account 返回已经平台验证的账号身份。
+	// Account 返回平台验证后的账号身份。
 	Account() Account
-	// Capabilities 返回本实例声明的平台能力。
-	Capabilities() []message.Capability
-	// Send 同时保留发送结果和安全错误，包括部分成功。
-	Send(ctx context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error)
-	// Stop 返回前停止接收；此后实例的 Deliver、SaveCursor 均返回 FAILED_PRECONDITION。
+	// Stop 等待平台接收结束；此后 Deliver 和 SaveCursor 返回 FAILED_PRECONDITION。
 	Stop(ctx context.Context) error
 }
 
-// Adapter 描述平台接入，并为每个账号创建独立实例。
-type Adapter interface {
-	// Descriptor 返回平台注册描述。
-	Descriptor() *Descriptor
-	// Start 完成凭证与账号检查、启动接收后返回；Core 在实例停止前一直有效。
-	Start(ctx context.Context, req StartRequest, core Core) (Instance, error)
+// Adapter 提供平台注册表并创建同类型的账号实例。
+type Adapter[I Instance] interface {
+	Registry() *Registry[I]
+	// Start 验证凭证与账号并启动接收，Core 客户端在实例停止前有效。
+	Start(ctx context.Context, req StartRequest, core Core) (I, error)
 }
+
+// HTTPProvider 声明随 Session 托管的路由与配置页面。
+type HTTPProvider interface{ HTTP() []HTTPRoute }
 
 // NodesReader 读取合并转发资源或同会话消息引用，返回完整递归节点及部分错误。
 type NodesReader interface {
 	ReadNodes(ctx context.Context, to string, segment message.ForwardSegment) ([]message.ForwardItem, *errcode.Error)
-}
-
-// MessageChecker 检查格式、来源及组合；只读取消息和 Core 授权的元数据。
-// 不取媒体、请求平台、签发按钮或创建租约；缺少决定组合的元数据返回 unknown。
-type MessageChecker interface {
-	// CheckMessage 返回支持状态及具体错误；按钮尚未签发 CoreToken。
-	CheckMessage(ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error)
 }

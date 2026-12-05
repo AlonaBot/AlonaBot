@@ -7,7 +7,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/plugintest/internal/probe"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/kv"
@@ -25,7 +24,7 @@ func TestPluginHarness(t *testing.T) {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Admin("root"), plugintest.Adapter(plugintest.AdapterID, adapter.PermissionDeclaration{Name: "plugintest.moderator", Implies: []string{"chat_admin"}, LabelKey: "moderator"}))
+		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Admin("root"), plugintest.Adapter(plugintest.AdapterID, permissionapi.Define("plugintest.moderator").Implies(permissionapi.ChatAdmin).LabelKey("moderator")))
 		result := h.Text(chat, user, "/ping")
 		result.RequireReply(t, "pong")
 		if result.Sends[0].To != message.SID(plugintest.AdapterID, "private:alice", "") {

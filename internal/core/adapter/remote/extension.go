@@ -1,9 +1,8 @@
 package remote
 
 import (
-	"encoding/json"
-
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 )
 
@@ -24,11 +23,7 @@ func (i *instance) CheckExtension(name string, version uint32, payloadJSON strin
 	if !current || schema == nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter extension is not declared"}
 	}
-	var value any
-	if err := json.Unmarshal([]byte(payloadJSON), &value); err != nil {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: err.Error()}
-	}
-	if err := schema.Validate(value); err != nil {
+	if err := validate.ExtensionPayload(schema, payloadJSON); err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: err.Error()}
 	}
 	return nil

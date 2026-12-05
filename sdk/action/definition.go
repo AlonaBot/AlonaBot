@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
@@ -36,7 +37,7 @@ func Define[P, R any](name string, version uint32, scope Scope) Definition[P, R]
 
 // Declaration 推导动作的注册声明。
 func (d Definition[P, R]) Declaration() adapter.ActionDeclaration {
-	return adapter.Action[P, R](d.name, d.version, d.scope)
+	return convert.DeclareAction[P, R](d.name, d.version, int(d.scope))
 }
 
 // EncodeParams 编码类型化动作参数。

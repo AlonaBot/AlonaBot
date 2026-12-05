@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
@@ -77,13 +79,22 @@ func TestMain(m *testing.M) {
 	} else if mode == "options-plugin" {
 		err = sdk.Run(newOptionsPlugin())
 	} else if mode == "http-upgrade" {
-		a := &httpUpgradeAdapter{}
+		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
 		genresources.Bind(a, genresources.Resources{})
 		err = sdk.RunAdapter(a)
 	} else {
-		a := &loopAdapter{}
-		genresources.Bind(a, genresources.Resources{})
-		err = sdk.RunAdapter(a)
+		switch mode {
+		case "actions", "delete-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
+		case "media-adapter", "actions-media":
+			err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
+		case "stream-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
+		case "commands-adapter":
+			err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
+		default:
+			err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -228,16 +239,23 @@ func registerLoopCommands(r *sdk.Plugin) {
 	r.Raw().Handle(func(c *sdk.CommandContext) error { return observe("raw", c, nil) })
 }
 
-type loopAdapter struct{}
+// loopAdapter 用静态实例类型为每个真实测试 Session 固定能力。
+type loopAdapter[I loopPlatformInstance] struct{ create func(*loopInstance) I }
+
+// runLoopAdapter 运行指定方法集的真实 SDK 子进程，并绑定测试构建资源。
+func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error {
+	a := &loopAdapter[I]{create: create}
+	genresources.Bind(a, genresources.Resources{})
+	return sdk.RunAdapter(a)
+}
 
 const httpPlatformToken = "loop-platform-test-token"
 
-type httpUpgradeAdapter struct{ loopAdapter }
+type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
-// Descriptor 声明公开平台凭证入口；最小 WebSocket echo 只收发四字节文本帧。
-func (a *httpUpgradeAdapter) Descriptor() *sdkadapter.Descriptor {
-	d := a.loopAdapter.Descriptor()
-	d.HTTP = []sdkadapter.HTTPRoute{{Method: "GET", Path: "/ws", Auth: sdkadapter.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// HTTP 声明公开平台凭证入口；最小 WebSocket echo 只收发四字节文本帧。
+func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
+	return []sdkadapter.HTTPRoute{{Method: "GET", Path: "/ws", Auth: sdkadapter.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Header.Get("Authorization") == "" {
 			token = r.URL.Query().Get("access_token")
@@ -285,7 +303,6 @@ func (a *httpUpgradeAdapter) Descriptor() *sdkadapter.Descriptor {
 			}
 		}
 	})}}
-	return d
 }
 
 func remoteHTTPUpgrade(t *testing.T, address, target, authorization string) (net.Conn, *bufio.Reader) {
@@ -357,21 +374,58 @@ func TestRemoteHTTPUpgrade(t *testing.T) {
 	}
 }
 
-func (*loopAdapter) Descriptor() *sdkadapter.Descriptor {
-	descriptor := &sdkadapter.Descriptor{AdapterID: "loop", Permissions: []sdkadapter.PermissionDeclaration{
-		{Name: "loop.owner", Implies: []string{"loop.admin"}, LabelKey: "permissions.owner"},
-		{Name: "loop.admin", Implies: []string{"chat_admin"}, LabelKey: "permissions.admin"},
-	}, Events: []sdkadapter.EventDeclaration{sdkadapter.Event[poke]("loop.poke", 1)}}
+type loopPlatformInstance interface {
+	sdkadapter.Instance
+	sdkadapter.TextSender
+	sdkadapter.MentionSender
+	sdkadapter.ImageSender
+	sdkadapter.VideoSender
+	sdkadapter.VoiceSender
+	sdkadapter.FileSender
+	sdkadapter.ForwardSender
+	sdkadapter.ChainSender
+}
+
+var loopEcho = action.Define[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
+var loopAccount = action.Define[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
+
+// Registry 将当前静态实例类型的方法集与共享定义冻结到同一 Session。
+func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
+	r := sdkadapter.NewRegistry[I]("loop").
+		Permissions(permissionapi.Define("loop.owner").Implies(permissionapi.Define("loop.admin")).LabelKey("permissions.owner"), permissionapi.Define("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
+		Events(eventapi.Define[poke]("loop.poke", 1)).
+		Support(message.StandardMarkdown.Key(), sdkadapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
+		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
+		Support(message.StandardVoice.Key(), sdkadapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}}).
+		Support(message.StandardImage.Key(), sdkadapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceInlineBase64, message.SourceIncoming, message.SourceHTTPSURL}}).
+		WithCheck(func(i I, ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
+			return loopMediaCheck(i, ctx, to, chain)
+		})
 	if os.Getenv(helperEnv) == "stream-adapter" {
-		descriptor.Capabilities = streamCapabilities()
+		r.WithCapabilities(streamCapabilities()[0])
 	}
-	if os.Getenv(helperEnv) == "actions" {
-		descriptor.Actions = []sdkadapter.ActionDeclaration{
-			sdkadapter.Action[loopActionParams, loopActionResult]("loop.echo", 1, sdkadapter.ActionScopeChat),
-			sdkadapter.Action[loopActionParams, loopActionResult]("loop.account", 1, sdkadapter.ActionScopeAccount),
-		}
+	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
+		r.Actions(sdkadapter.HandleAction(loopEcho, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+			return loopCall(i, ctx, to, loopEcho, p)
+		}),
+			sdkadapter.HandleAction(loopAccount, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+				return loopCall(i, ctx, to, loopAccount, p)
+			}))
 	}
-	return descriptor
+	return r
+}
+
+// loopCall 通过共享动作定义编码参数，再调用测试实例并保留平台 JSON 与安全错误。
+func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.Definition[loopActionParams, loopActionResult], p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+	raw, err := d.EncodeParams(p)
+	if err != nil {
+		return nil, errcode.InvalidArgument.New(err.Error())
+	}
+	result, safe := i.(interface {
+		Action(context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
+	}).Action(ctx, to, d.Declaration().Name(), 1, raw)
+	return &sdkadapter.ActionResult[loopActionResult]{Raw: result}, safe
 }
 
 func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
@@ -389,7 +443,10 @@ func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 		{Name: "loop.admin", Implies: []string{"chat_admin"}, LabelKey: "permissions.admin"},
 	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw)}}}
 }
-func (*loopAdapter) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (sdkadapter.Instance, error) {
+
+// Start 验证实例配置并由 Session 固定的构造器创建账号对象。
+func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (I, error) {
+	var zero I
 	var config struct {
 		Account       string `json:"account"`
 		Token         string `json:"token"`
@@ -403,34 +460,35 @@ func (*loopAdapter) Start(_ context.Context, req sdkadapter.StartRequest, core s
 		Segments      bool   `json:"segments"`
 	}
 	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
-		return nil, err
+		return zero, err
 	}
 	if config.Account == "start-error" {
-		return nil, fmt.Errorf("invalid token: %s", config.Token)
+		return zero, fmt.Errorf("invalid token: %s", config.Token)
 	}
 	n := 0
 	if len(req.Cursor) > 0 {
 		var err error
 		n, err = strconv.Atoi(string(req.Cursor))
 		if err != nil {
-			return nil, err
+			return zero, err
 		}
 	}
-	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments}
-	instance.deleteSupported, instance.deleteAudit = config.Delete, config.DeleteAudit
-	if config.Media {
-		return &mediaLoopInstance{loopInstance: instance}, nil
-	}
-	return instance, nil
+	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
+	instance.deleteAudit = config.DeleteAudit
+	return a.create(instance), nil
 }
 
 type mediaLoopInstance struct{ *loopInstance }
 
-func (i *mediaLoopInstance) Capabilities() []message.Capability {
-	return append(i.loopInstance.Capabilities(), message.Capability{Name: "media.read", Version: 2})
-}
+type deletingLoop struct{ *loopInstance }
+type editingLoop struct{ *loopInstance }
+type commandLoop struct{ *loopInstance }
 
+// ReadPlatformFile 按账号取件许可读取固定文件，平台拒绝先于读计数。
 func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+	if !i.mediaReadable {
+		return nil, 0, false, errcode.Unsupported.New("platform account does not support reads")
+	}
 	i.mu.Lock()
 	i.mediaReads++
 	i.mu.Unlock()
@@ -446,44 +504,33 @@ func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, o
 }
 
 type loopInstance struct {
-	commandsAudit         string
-	stream                bool
-	token                 string
-	stopFailed            bool
-	id, account, initial  string
-	displayName, username string
-	core                  sdkadapter.Core
-	mu                    sync.Mutex
-	sequence              int
-	mediaReads            int
-	deleteSupported       bool
-	deleteAudit           string
-	actionCalls           int
-	segments              bool
+	commandsAudit                  string
+	mediaReadable, deletionAllowed bool // 测试账号的实际取件和撤回权限，方法集由 Session 固定。
+	stream                         bool
+	token                          string
+	stopFailed                     bool
+	id, account, initial           string
+	displayName, username          string
+	core                           sdkadapter.Core
+	mu                             sync.Mutex
+	sequence                       int
+	mediaReads                     int
+	mediaChecks                    int
+	deleteAudit                    string
+	actionCalls                    int
+	segments                       bool
 }
 
 func (i *loopInstance) Account() sdkadapter.Account {
 	return sdkadapter.Account{ID: i.account, DisplayName: i.displayName, Username: i.username}
 }
-func (i *loopInstance) Capabilities() []message.Capability {
-	if i.stream {
-		return streamCapabilities()
-	}
-	capabilities := []message.Capability{{Name: "message.text", Version: 1, Supported: true}}
-	if i.commandsAudit != "" {
-		capabilities = append(capabilities, message.Capability{Name: "commands.sync", Version: 1, Supported: true})
-	}
-	if i.deleteSupported {
-		capabilities = append(capabilities, message.Capability{Name: "message.delete", Version: 1, Supported: true})
-	}
-	if i.segments {
-		capabilities = append(capabilities, message.Capability{Name: "message.voice", Version: 1, Supported: true})
-	}
-	return capabilities
-}
 
 // Delete 记录真实 RPC 到达并模拟顺序平台操作，失败或未知后保留未尝试项。
-func (i *loopInstance) Delete(ctx context.Context, target string, ids []string) (*message.DeleteResult, *errcode.Error) {
+func (i *deletingLoop) Delete(ctx context.Context, target string, ids []string) (*message.DeleteResult, *errcode.Error) {
+	if !i.deletionAllowed {
+		return nil, errcode.Unsupported.New("platform account does not support deletion")
+	}
+
 	data, err := json.Marshal(struct {
 		Instance string
 		IDs      []string
@@ -530,11 +577,11 @@ func (i *loopInstance) Stop(context.Context) error {
 	}
 	return nil
 }
-func (i *loopInstance) Send(ctx context.Context, target string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+func (i *loopInstance) SendChain(ctx context.Context, target string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	text := chain.Text()
-	if i.stream && text != "stream-trigger" {
+	if i.stream && text != streamFixtureTrigger {
 		i.sequence++
 		return i.streamReceipt("send", target, strconv.Itoa(i.sequence), text)
 	}
@@ -555,6 +602,9 @@ func (i *loopInstance) Send(ctx context.Context, target string, chain message.Ch
 	}
 	if text == "send-count" {
 		return &message.SendResult{Status: message.SendAccepted, PlatformMessageIDs: []string{strconv.Itoa(i.sequence)}}, nil
+	}
+	if text == "media-check-count" {
+		return &message.SendResult{Status: message.SendAccepted, PlatformMessageIDs: []string{strconv.Itoa(i.mediaChecks)}}, nil
 	}
 	if text == "media-read-count" {
 		return &message.SendResult{Status: message.SendAccepted, PlatformMessageIDs: []string{strconv.Itoa(i.mediaReads)}}, nil
@@ -762,7 +812,8 @@ func TestRemoteLifecycle(t *testing.T) {
 	mustSend("one", "hello")
 	mustSend("two", "world")
 	ev := sink.snapshot()[2]
-	if ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments()[0].GetText().GetText() != "hello" || ev.EventId == "adapter-forged-id" || len(ev.EventId) != 32 || ev.SourceKind != pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER || len(ev.Capabilities) != 1 {
+	instance, _ := registry.Get("one")
+	if ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments()[0].GetText().GetText() != "hello" || ev.EventId == "adapter-forged-id" || len(ev.EventId) != 32 || ev.SourceKind != pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER || !slices.EqualFunc(ev.Capabilities, instance.Capabilities(), func(a, b *pb.Capability) bool { return proto.Equal(a, b) }) {
 		t.Fatalf("event was not normalized: %v", ev)
 	}
 	before, err := store.AdapterCursor(ctx, "two")
@@ -877,6 +928,7 @@ func TestRemoteLifecycle(t *testing.T) {
 func TestRemoteMediaRead(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
+	spec.ExtraEnv[helperEnv] = "media-adapter"
 	registry := adapter.NewRegistry()
 	mediaStore := openMediaStore(t)
 	sink := &eventSink{}
@@ -919,7 +971,7 @@ func TestRemoteMediaRead(t *testing.T) {
 		readable bool
 	}{
 		{in, true},
-		{unsupported, false},
+		{unsupported, true},
 	} {
 		_, implements := check.in.(adapter.MediaReader)
 		if implements != check.readable {
@@ -1001,7 +1053,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	if id := mediaStore.RegisterIncoming(in, &pb.IncomingMedia{Token: "platform-file"}); id != objectID {
 		t.Fatalf("registered object ID = %q, want %q", id, objectID)
 	}
-	unsupportedID := mediaStore.RegisterIncoming(unsupported, &pb.IncomingMedia{Token: "platform-file"})
+	unsupportedID := mediaStore.RegisterIncoming(unsupported, &pb.IncomingMedia{Token: "platform-file", Readability: pb.MediaReadability_MEDIA_READABILITY_UNSUPPORTED})
 	if unsupportedID == objectID {
 		t.Fatal("different adapter instances shared an incoming object")
 	}
@@ -1139,8 +1191,12 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
-			if !proto.Equal(running.Instance.Adapter, expectedDescriptor(t)) {
-				t.Fatalf("activated descriptor=%v", running.Instance.Adapter)
+			want := expectedDescriptor(t)
+			got := running.Instance.Adapter
+			if got.GetAdapterId() != want.GetAdapterId() ||
+				!slices.EqualFunc(got.GetPermissions(), want.GetPermissions(), func(a, b *pb.PermissionDeclaration) bool { return proto.Equal(a, b) }) ||
+				!slices.EqualFunc(got.GetEvents(), want.GetEvents(), func(a, b *pb.EventDeclaration) bool { return proto.Equal(a, b) }) {
+				t.Fatalf("activated permissions=%v events=%v", got.GetPermissions(), got.GetEvents())
 			}
 			if err := process.Bind(ctx, running.Instance, caller); err != nil {
 				t.Fatal(err)
@@ -1249,7 +1305,7 @@ func commandCatalog() map[string][]byte {
 	return map[string][]byte{"zh-CN.json": []byte(`{"commands":{"ping":{"description":"测试机器人"},"rss add":{"description":"添加订阅"}}}`)}
 }
 
-func (i *loopInstance) SyncCommands(_ context.Context, commands []sdkadapter.CommandMenuItem) *errcode.Error {
+func (i *commandLoop) SyncCommands(_ context.Context, commands []sdkadapter.CommandMenuItem) *errcode.Error {
 	encoded, err := json.Marshal(commands)
 	if err != nil {
 		return errcode.Internal.New(err.Error())
@@ -1269,6 +1325,7 @@ func (i *loopInstance) SyncCommands(_ context.Context, commands []sdkadapter.Com
 func TestRemoteCommandSync(t *testing.T) {
 	ctx := t.Context()
 	store, spec, logs := setup(t)
+	spec.ExtraEnv[helperEnv] = "commands-adapter"
 	registry := adapter.NewRegistry()
 	commandPolicy := policy.New(store)
 	dispatch := router.New(router.Options{Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Adapters: registry, Policy: commandPolicy, CommandState: commandPolicy.CommandState})
@@ -1378,6 +1435,8 @@ func TestRemoteCommandSync(t *testing.T) {
 	}
 }
 
+const streamFixtureTrigger = "start"
+
 // streamCapabilities 让 REGISTER 与实例返回同一份 UTF-16 限额。
 func streamCapabilities() []message.Capability {
 	return []message.Capability{
@@ -1398,7 +1457,7 @@ type streamObservation struct {
 	At                  time.Time
 }
 
-func (i *loopInstance) Edit(_ context.Context, target string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+func (i *editingLoop) Edit(_ context.Context, target string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.streamReceipt("edit", target, id, chain.Text())
@@ -1466,7 +1525,9 @@ func TestRemoteStream(t *testing.T) {
 	}
 	defer running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 	capabilities := running.Instance.Adapter.Capabilities
-	if len(capabilities) != 2 || capabilities[0].GetTextLimit().GetMax() != 6 || capabilities[0].GetTextLimit().GetUnit() != pb.TextUnit_TEXT_UNIT_UTF16_CODE_UNITS {
+	if !slices.ContainsFunc(capabilities, func(c *pb.Capability) bool {
+		return c.Name == "message.send" && c.GetTextLimit().GetMax() == 6 && c.GetTextLimit().GetUnit() == pb.TextUnit_TEXT_UNIT_UTF16_CODE_UNITS
+	}) {
 		t.Fatalf("REGISTER capabilities=%v", capabilities)
 	}
 	if err := process.Bind(ctx, running.Instance, caller); err != nil {
@@ -1500,7 +1561,7 @@ func TestRemoteStream(t *testing.T) {
 	dispatch.Attach(router.FromInstance(plugin.Instance), observerCaller)
 	instance, _ := registry.Get("one")
 	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat", ThreadId: proto.String("topic")}
-	_, safe := instance.Send(ctx, target, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "stream-trigger"}}}}})
+	_, safe := instance.Send(ctx, target, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: streamFixtureTrigger}}}}})
 	if safe != nil {
 		t.Fatal(safe)
 	}
@@ -1521,8 +1582,10 @@ func TestRemoteStream(t *testing.T) {
 	if report.Error != "" {
 		t.Fatalf("stream error=%s", report.Error)
 	}
-	if !reflect.DeepEqual(report.Capabilities, streamCapabilities()) {
-		t.Fatalf("event capabilities=%+v", report.Capabilities)
+	for _, want := range streamCapabilities() {
+		if !slices.ContainsFunc(report.Capabilities, func(got message.Capability) bool { return reflect.DeepEqual(got, want) }) {
+			t.Fatalf("event capabilities=%+v missing %+v", report.Capabilities, want)
+		}
 	}
 	file, err := os.Open(audit)
 	if err != nil {
@@ -1964,4 +2027,39 @@ func TestOptionSources(t *testing.T) {
 	if !errors.As(err, &invalid) || invalid.Code != pb.ErrorCode_ERROR_CODE_UNAVAILABLE {
 		t.Fatalf("inactive source error=%v", err)
 	}
+}
+
+// SendText 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendMention 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendMention(ctx context.Context, to string, s message.MentionSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendImage 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendImage(ctx context.Context, to string, s message.ImageSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVideo 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendVideo(ctx context.Context, to string, s message.VideoSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendVoice 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendVoice(ctx context.Context, to string, s message.VoiceSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendFile 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendFile(ctx context.Context, to string, s message.FileSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// SendForward 声明回环平台的独立片段发送方法。
+func (i *loopInstance) SendForward(ctx context.Context, to string, s message.ForwardSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
 }

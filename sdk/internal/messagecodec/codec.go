@@ -4,6 +4,15 @@
 // [Schema] 从 Go 载荷类型推导 JSON Schema。
 package messagecodec
 
+// MarkdownOrigin 随渲染文本保留 Core 设置的格式归属，普通构造的零值没有归属。
+type MarkdownOrigin struct{ markdown bool }
+
+// SetMarkdownOrigin 修改非 nil origin 的私有 markdown 字段，供内部转换保存渲染归属。
+func SetMarkdownOrigin(origin *MarkdownOrigin, markdown bool) { origin.markdown = markdown }
+
+// IsMarkdownOrigin 读取渲染文本的格式归属。
+func IsMarkdownOrigin(origin MarkdownOrigin) bool { return origin.markdown }
+
 // Button 保存动作或 URL、标签、JSON 值与编码错误。
 type Button struct {
 	ActionID, Label, Value, CoreToken string

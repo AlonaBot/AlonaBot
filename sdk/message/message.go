@@ -75,9 +75,10 @@ type TextEntity struct {
 
 // TextSegment 保存普通文本或带实体、标记格式的文本。
 type TextSegment struct {
-	Text     string
-	Format   TextFormat
-	Entities []TextEntity
+	messagecodec.MarkdownOrigin `json:"-"` // 仅由 Core 的渲染和 SDK 内部转换保留。
+	Text                        string
+	Format                      TextFormat
+	Entities                    []TextEntity
 }
 
 // ImageSegment 保存图片来源及可选说明。

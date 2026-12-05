@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/plugintest/internal/probe"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
 	"github.com/AlonaBot/AlonaBot/sdk/debug"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
@@ -71,7 +71,7 @@ func TestDebugHarness(t *testing.T) {
 			return c.Params, errcode.Unavailable.New("platform response contains warning")
 		},
 	}
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Operations(behavior), plugintest.Adapter(plugintest.AdapterID, adapter.Action[params, params]("plugintest.echo", 1, adapter.ActionScopeChat)))
+	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Operations(behavior), plugintest.Action(action.Define[params, params]("plugintest.echo", 1, action.ScopeChat)))
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)
 	imageData := image.NewRGBA(image.Rect(0, 0, 2, 1))
