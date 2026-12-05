@@ -76,11 +76,12 @@ func RunAdapter(a adapter.Adapter) error {
 }
 
 // runAdapter 校验平台声明后启动 Adapter Session，并服务到停止；a 必须提供非 nil 描述。
+// 声明无效时仅完成认证握手并报告注册错误，在运行锁与业务准备之前结束。
 func runAdapter(a adapter.Adapter, l launch) (err error) {
-	// 1. 在占用运行锁和连接 Core 之前拒绝无效的平台声明。
+	// 1. 在占用运行锁与业务准备前校验，失败时认证后报告注册错误。
 	descriptor := a.Descriptor()
 	if err := descriptor.Validate(); err != nil {
-		return err
+		return reportAdapterDescriptorFailure(l, err)
 	}
 
 	// 2. 持有运行锁，收集 HTTP 路由并冻结组件配置声明。
@@ -142,7 +143,7 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 	l.http = newHTTPListener(routes.http.routes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 
-	// 3. 完成握手、配置准备和注册，由 Core 确认准备结果。
+	// 3. 正常路径完成认证握手，再准备配置与注册，由 Core 确认准备结果。
 	conn, err := dial(l)
 	if err != nil {
 		return err
@@ -175,6 +176,33 @@ func runAdapter(a adapter.Adapter, l launch) (err error) {
 		return err
 	}
 	return serve(active.sess, active)
+}
+
+// reportAdapterDescriptorFailure 仅为注册诊断建立认证连接，向 Core 发送安全消息，返回完整的本地原因。
+// 拨号或认证失败时合并原始声明错误；不进入运行锁、配置、HTTP 或平台准备。
+func reportAdapterDescriptorFailure(l launch, cause error) (err error) {
+	// 1. 建立供认证使用的临时 Session 状态与传输，退出时释放。
+	l.runtime = newComponentSession(l.inProcess)
+	defer func() { err = errors.Join(err, l.runtime.close()) }()
+	conn, err := dial(l)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+
+	// 2. 通过现有身份和 Secret 完成握手，复用协商出的 Session 身份。
+	ack, err := clientHandshake(conn, l)
+	if err != nil {
+		return errors.Join(cause, err, conn.Close())
+	}
+
+	// 3. 保留聚合错误中的类型化分类；类型推导等声明错误按 INVALID_ARGUMENT 报告。
+	code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
+	var failure *validate.Error
+	if errors.As(cause, &failure) {
+		code = failure.Code
+	}
+	return sessionFailure(conn, ack.GetSessionId(), ack.GetChosenMinor(), l.pluginID,
+		pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, code, "invalid adapter descriptor", cause)
 }
 
 func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, d *adapter.Descriptor, root *Plugin) error {
