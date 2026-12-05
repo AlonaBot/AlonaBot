@@ -30,6 +30,7 @@ Extensions retain their full declared names, versions, purposes, payload Schemas
 ```go
 // sdk/adapter
 func Extension[T any](name string, version uint32) ExtensionDeclaration
+func ExtensionFrom[T any](definition message.ExtensionDefinition[T]) ExtensionDeclaration
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration
 
 type MessageChecker interface {
@@ -54,23 +55,95 @@ Before reading a local file that needs user confirmation, call `tool.ConfirmRequ
 Plugins and Adapters can import the same typed definitions, keeping names and versions in one place:
 
 ```go
-var Face = message.DefineExtension[FacePayload]("sample.face", 1)
-var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
-var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
-var Mute = sdk.DefinePermission("sample.mute").Implies(permission.ChatAdmin)
+package sampleapi
 
-// Plugin sends, subscriptions and calls reference the definitions.
-content := Face.Segment(FacePayload{ID: 1})
-subscription := Poke.Subscription()
-result, err := SetMute.Call(c, to, MuteParams{}, send.Via(instance))
+import (
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
+)
+
+// FacePayload holds the platform face ID.
+type FacePayload struct {
+	ID int `json:"id"`
+}
+
+// PokePayload holds the platform user receiving the interaction.
+type PokePayload struct {
+	UserID string `json:"user_id"`
+}
+
+// MuteParams selects a platform user and mute state.
+type MuteParams struct {
+	UserID string `json:"user_id"`
+	Muted  bool   `json:"muted"`
+}
+
+// MuteResult holds the mute state returned by the platform.
+type MuteResult struct {
+	Muted bool `json:"muted"`
+}
+
+// Face binds the shared face format and its display example.
+var Face = message.DefineExtension[FacePayload]("sample.face", 1).
+	Describe("Platform face by ID", FacePayload{ID: 1})
+
+// Poke binds the shared interaction event.
+var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
+
+// SetMute binds the chat-scoped mute action.
+var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
+
+// Mute declares the platform mute permission and its implications.
+var Mute = sdk.DefinePermission("sample.mute").Implies(permission.ChatAdmin)
+```
+
+The Adapter projects the shared definition into `Descriptor.Extensions`, registering its identity together with its description, example and Schema:
+
+```go
+package sampleadapter
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+)
+
+// descriptor returns the shared platform declarations.
+func descriptor() *adapter.Descriptor {
+	return &adapter.Descriptor{
+		AdapterID:   "sample",
+		Extensions:  []adapter.ExtensionDeclaration{adapter.ExtensionFrom(sampleapi.Face)},
+		Events:      []adapter.EventDeclaration{sampleapi.Poke.Declaration()},
+		Actions:     []adapter.ActionDeclaration{sampleapi.SetMute.Declaration()},
+		Permissions: []adapter.PermissionDeclaration{sampleapi.Mute.Declaration()},
+	}
+}
+```
+
+The plugin sends through the same `sampleapi.Face`:
+
+```go
+package sampleplugin
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk"
+)
+
+// sendFace sends through the definition registered by the Adapter.
+func sendFace(c *sdk.EventContext) error {
+	_, err := c.Send(sampleapi.Face.Segment(sampleapi.FacePayload{ID: 1}))
+	return err
+}
 ```
 
 Extensions expose name/version through `Key`, accept a typed example through `Describe`, return payload Schema and metadata through `Descriptor`, and check segment identity before `Decode`. Standard constants such as `message.StandardText.Key()` provide version identities. Event definitions register through `Declaration`, construct events through `New(base, payload)`, and check name/version in `Decode`. Permission definitions set display keys with `LabelKey`, export declarations through `Declaration`, and provide `Permission` and `Names` for plugin permission checks.
 
 Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` preserves the complete `Result.Raw` alongside any safe error and stores the decoded value in `Result.Value`. If decoding fails, it returns the original JSON with the decoding error. `CallRaw` returns the original JSON and the call error. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. When implementing `adapter.ActionExecutor`, return the platform JSON directly when available, or encode the typed value with `EncodeResult`.
 
-The current runtime still uses `Descriptor` and existing instance interfaces. To upgrade shared definitions, populate descriptor fields with event/action/permission `Declaration()` values and migrate plugin calls to the methods above. Extension registration still uses `adapter.Extension[T](name, version)` to build the existing declaration. `RunAdapter` calls `Descriptor.Validate()` before the handshake, collecting duplicate, ownership, Schema and example errors. Extension, event and action payload Schemas reject `oneOf`, `anyOf` and `allOf` outside resource nodes.
+The current runtime still uses `Descriptor` and existing instance interfaces. To upgrade shared definitions, populate descriptor fields with event/action/permission `Declaration()` values and migrate plugin calls to the methods above. Register extensions with `adapter.ExtensionFrom(sharedDefinition)` to reuse the shared name, version, Schema, description, example and original errors. The existing `adapter.Extension[T](name, version)` entry remains available. `RunAdapter` calls `Descriptor.Validate()` before the handshake, collecting duplicate, ownership, Schema and example errors. Extension, event and action payload Schemas reject `oneOf`, `anyOf` and `allOf` outside resource nodes.
 
 Adapters can construct standard events with `adapter.MessageCreated`, `MessageEdited`, `MessageDeleted`, `MemberJoined`, `MemberLeft`, `ReactionAdded` and `ButtonClicked`, passing a base event and typed payload. The base event supplies source, session and associated-message fields.
 
-Use `adapter.NewReceipt(to, instanceID)` for one logical send. After each physical operation, `Add(part)` assigns a consecutive PartIndex and retains SegmentIndexes, every platform ID, the unavailable-ID flag and the error. If a failure stops execution, call `MarkNotAttempted(groups...)` with the remaining operations' segment-index groups. `Result(acceptedAt, capabilitiesUsed)` retains every physical receipt: all accepted yields accepted; some accepted yields partial; none accepted with an unknown yields unknown; otherwise rejected. The logical result lists every accepted message ID in order, with the first as primary. The first operation error accompanies the result.
+Use `adapter.NewReceipt(to, instanceID)` for one logical send. After each physical operation, `Add(part)` assigns a consecutive PartIndex and copies SegmentIndexes and PlatformMessageIDs as a snapshot at recording time. Callers can reuse those input buffers; the Error object, unavailable-ID flag and other fields retain their existing semantics. If a failure stops execution, call `MarkNotAttempted(groups...)` with the remaining operations' segment-index groups. `Result(acceptedAt, capabilitiesUsed)` retains every physical receipt: all accepted yields accepted; some accepted yields partial; none accepted with an unknown yields unknown; otherwise rejected. The logical result deduplicates accepted message IDs in first-occurrence order, with the first as primary. A markup update to the same message keeps its separate physical receipt, and album IDs keep their order. The first operation error accompanies the result.

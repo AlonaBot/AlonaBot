@@ -86,27 +86,28 @@ func StandardFormats() []MessageFormat {
 	}, "type", "offset_utf16", "length_utf16")
 	button := map[string]any{"oneOf": []any{object(map[string]any{"label": text, "url": text}, "label", "url"), object(map[string]any{"label": text}, "label")}}
 	parts := []struct {
-		name, description string
-		fields            map[string]any
-		required          []string
-		example           string
+		format      StandardFormat
+		description string
+		fields      map[string]any
+		required    []string
+		example     string
 	}{
-		{"text", "Text with optional entities measured in UTF-16 code units; compose with other formats.", map[string]any{"text": text, "entities": map[string]any{"type": "array", "items": entity}}, []string{"text"}, `{"type":"text","text":"Details","entities":[{"type":1,"offset_utf16":0,"length_utf16":7}]}`},
-		{"markdown", "CommonMark with strikethrough; compose with other formats.", map[string]any{"content": text}, []string{"content"}, `{"type":"markdown","content":"**Details**"}`},
-		{"image", "Image with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"image","source":{"https_url":"https://example.com/image.jpg"},"caption":"Image"}`},
-		{"video", "Video with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"video","source":{"media_ref":"<uploaded-media-ref>"},"caption":"Video"}`},
-		{"voice", "Voice recording with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"voice","source":{"media_ref":"<uploaded-media-ref>"},"caption":"Voice"}`},
-		{"file", "File with an optional display filename, MIME type and caption.", map[string]any{"source": source, "caption": text, "filename": text, "mime": text}, []string{"source"}, `{"type":"file","source":{"media_ref":"<uploaded-media-ref>"},"filename":"report.pdf","mime":"application/pdf"}`},
-		{"mention", "Mention a platform user in the target session.", map[string]any{"user_id": text, "display": text}, []string{"user_id"}, `{"type":"mention","user_id":"12345","display":"Alex"}`},
-		{"quote", "Reply to a confirmed message reference from the same session and instance.", map[string]any{"message_ref": text}, []string{"message_ref"}, `{"type":"quote","message_ref":"<confirmed-message-ref>"}`},
-		{"forward", "Forward bot-authored nodes or confirmed messages from the same session and instance; nodes may be mixed.", map[string]any{"nodes": array(map[string]any{"oneOf": []any{object(map[string]any{"parts": array(map[string]any{"$ref": "#/$defs/part"})}, "parts"), object(map[string]any{"message_ref": text}, "message_ref")}})}, []string{"nodes"}, `{"type":"forward","nodes":[{"parts":[{"type":"text","text":"Summary"}]},{"message_ref":"<confirmed-message-ref>"}]}`},
-		{"buttons", "Rows of link buttons or visible choices; a choice submits its label as the clicking user's input.", map[string]any{"rows": array(array(button))}, []string{"rows"}, `{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Documentation","url":"https://example.com/docs"}]]}`},
+		{StandardText, "Text with optional entities measured in UTF-16 code units; compose with other formats.", map[string]any{"text": text, "entities": map[string]any{"type": "array", "items": entity}}, []string{"text"}, `{"type":"text","text":"Details","entities":[{"type":1,"offset_utf16":0,"length_utf16":7}]}`},
+		{StandardMarkdown, "CommonMark with strikethrough; compose with other formats.", map[string]any{"content": text}, []string{"content"}, `{"type":"markdown","content":"**Details**"}`},
+		{StandardImage, "Image with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"image","source":{"https_url":"https://example.com/image.jpg"},"caption":"Image"}`},
+		{StandardVideo, "Video with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"video","source":{"media_ref":"<uploaded-media-ref>"},"caption":"Video"}`},
+		{StandardVoice, "Voice recording with an optional caption.", map[string]any{"source": source, "caption": text}, []string{"source"}, `{"type":"voice","source":{"media_ref":"<uploaded-media-ref>"},"caption":"Voice"}`},
+		{StandardFile, "File with an optional display filename, MIME type and caption.", map[string]any{"source": source, "caption": text, "filename": text, "mime": text}, []string{"source"}, `{"type":"file","source":{"media_ref":"<uploaded-media-ref>"},"filename":"report.pdf","mime":"application/pdf"}`},
+		{StandardMention, "Mention a platform user in the target session.", map[string]any{"user_id": text, "display": text}, []string{"user_id"}, `{"type":"mention","user_id":"12345","display":"Alex"}`},
+		{StandardQuote, "Reply to a confirmed message reference from the same session and instance.", map[string]any{"message_ref": text}, []string{"message_ref"}, `{"type":"quote","message_ref":"<confirmed-message-ref>"}`},
+		{StandardForward, "Forward bot-authored nodes or confirmed messages from the same session and instance; nodes may be mixed.", map[string]any{"nodes": array(map[string]any{"oneOf": []any{object(map[string]any{"parts": array(map[string]any{"$ref": "#/$defs/part"})}, "parts"), object(map[string]any{"message_ref": text}, "message_ref")}})}, []string{"nodes"}, `{"type":"forward","nodes":[{"parts":[{"type":"text","text":"Summary"}]},{"message_ref":"<confirmed-message-ref>"}]}`},
+		{StandardButtons, "Rows of link buttons or visible choices; a choice submits its label as the clicking user's input.", map[string]any{"rows": array(array(button))}, []string{"rows"}, `{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Documentation","url":"https://example.com/docs"}]]}`},
 	}
 
 	// 2. 递归节点引用同一组片段 Schema，扩展保持通用载荷形状。
 	var alternatives []any
 	for _, part := range parts {
-		part.fields["type"] = map[string]any{"const": part.name}
+		part.fields["type"] = map[string]any{"const": part.format.Key().Name}
 		alternatives = append(alternatives, object(part.fields, append([]string{"type"}, part.required...)...))
 	}
 	// 扩展名称与版本由本轮目标声明校验，递归节点仅描述公共载荷形状。
@@ -120,24 +121,27 @@ func StandardFormats() []MessageFormat {
 	out := make([]MessageFormat, 0, len(parts))
 	for i, part := range parts {
 		schema := alternatives[i].(map[string]any)
-		if part.name == "forward" {
+		if part.format == StandardForward {
 			// 根与递归定义分开，避免在序列化时形成 Go map 环。
 			schema = object(part.fields, "type", "nodes")
 			schema["$defs"] = map[string]any{"part": map[string]any{"oneOf": alternatives}}
 		}
+
 		example := `{"parts":[` + part.example + `]}`
-		switch part.name {
-		case "text", "markdown", "mention", "quote":
+		switch part.format {
+		case StandardText, StandardMarkdown, StandardMention, StandardQuote:
 			example = `{"parts":[` + part.example + `,{"type":"image","source":{"https_url":"https://example.com/image.jpg"}}]}`
-		case "buttons":
+		case StandardButtons:
 			example = `{"parts":[{"type":"text","text":"Choose an option"},` + part.example + `]}`
 		}
+
 		// Schema 仅由固定 JSON 值构造，编码失败表示内部定义错误。
 		raw, err := json.Marshal(schema)
 		if err != nil {
 			panic(err)
 		}
-		out = append(out, MessageFormat{Name: part.name, Version: 1, Status: SupportUnknown, Description: part.description, SchemaJSON: raw, ExampleJSON: json.RawMessage(example)})
+		key := part.format.Key()
+		out = append(out, MessageFormat{Name: key.Name, Version: key.Version, Status: SupportUnknown, Description: part.description, SchemaJSON: raw, ExampleJSON: json.RawMessage(example)})
 	}
 	return out
 }

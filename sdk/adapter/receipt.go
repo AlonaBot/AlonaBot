@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"slices"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -18,9 +19,12 @@ func NewReceipt(to string, instanceID string) *Receipt {
 	return &Receipt{to: to, instanceID: instanceID}
 }
 
-// Add 记录一次物理操作，覆盖 PartIndex 为从零开始的记录序号；其余字段原样保留。
+// Add 记录物理操作快照，覆盖 PartIndex 为从零开始的记录序号，并复制两个切片。
+// 调用方可复用 SegmentIndexes 和 PlatformMessageIDs 的输入缓冲；Error 对象和其余字段原样保留。
 func (r *Receipt) Add(part message.PartResult) {
 	part.PartIndex = uint32(len(r.parts))
+	part.SegmentIndexes = slices.Clone(part.SegmentIndexes)
+	part.PlatformMessageIDs = slices.Clone(part.PlatformMessageIDs)
 	r.parts = append(r.parts, part)
 }
 
@@ -31,7 +35,7 @@ func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 	}
 }
 
-// Result 汇总接受状态、首个已接受消息 ID 与首个物理操作错误，同时保留全部回执。
+// Result 汇总接受状态、按首现去重的已接受消息 ID 与首个物理操作错误，同时保留全部物理回执。
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
 	// 1. 按执行顺序收集已接受消息与首个错误。
 	result := &message.SendResult{
@@ -40,6 +44,7 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 		PartResults: append([]message.PartResult(nil), r.parts...),
 	}
 	accepted, unknown := 0, false
+	seen := make(map[string]bool)
 	var safe *errcode.Error
 	for _, part := range r.parts {
 		if safe == nil && part.Error != nil {
@@ -48,7 +53,12 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 		switch part.Status {
 		case message.PartAccepted:
 			accepted++
-			result.PlatformMessageIDs = append(result.PlatformMessageIDs, part.PlatformMessageIDs...)
+			for _, id := range part.PlatformMessageIDs {
+				if !seen[id] {
+					result.PlatformMessageIDs = append(result.PlatformMessageIDs, id)
+					seen[id] = true
+				}
+			}
 		case message.PartUnknown:
 			unknown = true
 		}

@@ -30,6 +30,7 @@ return err
 ```go
 // sdk/adapter
 func Extension[T any](name string, version uint32) ExtensionDeclaration
+func ExtensionFrom[T any](definition message.ExtensionDefinition[T]) ExtensionDeclaration
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration
 
 type MessageChecker interface {
@@ -54,23 +55,95 @@ Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验
 插件与 Adapter 可共同引用同一份类型化定义，名称和版本集中维护：
 
 ```go
-var Face = message.DefineExtension[FacePayload]("sample.face", 1)
-var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
-var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
-var Mute = sdk.DefinePermission("sample.mute").Implies(permission.ChatAdmin)
+package sampleapi
 
-// 插件发送、订阅与调用均引用定义。
-content := Face.Segment(FacePayload{ID: 1})
-subscription := Poke.Subscription()
-result, err := SetMute.Call(c, to, MuteParams{}, send.Via(instance))
+import (
+	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/action"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
+)
+
+// FacePayload 保存平台表情标识。
+type FacePayload struct {
+	ID int `json:"id"`
+}
+
+// PokePayload 保存被互动的平台用户。
+type PokePayload struct {
+	UserID string `json:"user_id"`
+}
+
+// MuteParams 指定平台用户及禁言状态。
+type MuteParams struct {
+	UserID string `json:"user_id"`
+	Muted  bool   `json:"muted"`
+}
+
+// MuteResult 保存平台返回的禁言状态。
+type MuteResult struct {
+	Muted bool `json:"muted"`
+}
+
+// Face 绑定共享表情格式及其展示示例。
+var Face = message.DefineExtension[FacePayload]("sample.face", 1).
+	Describe("Platform face by ID", FacePayload{ID: 1})
+
+// Poke 绑定共享互动事件。
+var Poke = sdk.DefineAdapterEvent[PokePayload]("sample.poke", 1)
+
+// SetMute 绑定会话范围的禁言动作。
+var SetMute = action.Define[MuteParams, MuteResult]("sample.set_mute", 1, action.ScopeChat)
+
+// Mute 声明平台禁言权限及其隐含权限。
+var Mute = sdk.DefinePermission("sample.mute").Implies(permission.ChatAdmin)
+```
+
+Adapter 直接把共享定义投影到 `Descriptor.Extensions`，说明、示例和 Schema 随同身份一起注册：
+
+```go
+package sampleadapter
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+)
+
+// descriptor 返回该平台的共享声明。
+func descriptor() *adapter.Descriptor {
+	return &adapter.Descriptor{
+		AdapterID:   "sample",
+		Extensions:  []adapter.ExtensionDeclaration{adapter.ExtensionFrom(sampleapi.Face)},
+		Events:      []adapter.EventDeclaration{sampleapi.Poke.Declaration()},
+		Actions:     []adapter.ActionDeclaration{sampleapi.SetMute.Declaration()},
+		Permissions: []adapter.PermissionDeclaration{sampleapi.Mute.Declaration()},
+	}
+}
+```
+
+插件发送引用同一个 `sampleapi.Face`：
+
+```go
+package sampleplugin
+
+import (
+	"example.com/sample/sampleapi"
+	"github.com/AlonaBot/AlonaBot/sdk"
+)
+
+// sendFace 使用与 Adapter 注册相同的扩展定义发送。
+func sendFace(c *sdk.EventContext) error {
+	_, err := c.Send(sampleapi.Face.Segment(sampleapi.FacePayload{ID: 1}))
+	return err
+}
 ```
 
 扩展通过 `Key` 返回名称与版本，通过 `Describe` 补充类型化示例，`Descriptor` 返回载荷 Schema 与元数据，`Decode` 核对片段身份后读取载荷。标准格式可通过 `message.StandardText.Key()` 等常量获取版本身份。事件定义通过 `Declaration` 注册、`New(base, payload)` 构造、`Decode` 按名称及版本解码。权限定义通过 `LabelKey` 设置文案键、`Declaration` 导出声明、`Permission` 和 `Names` 提供插件权限检查入口。
 
 动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 保留完整的 `Result.Raw` 和调用返回的安全错误，解码后的值存入 `Result.Value`；解码失败时仍返回原文，并附带解码错误。`CallRaw` 原样返回 JSON 和调用错误。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码。实现 `adapter.ActionExecutor` 时，有平台 JSON 就直接返回原文，否则用 `EncodeResult` 编码类型化结果。
 
-当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件、动作和权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展的注册仍通过 `adapter.Extension[T](name, version)` 生成现有声明。`RunAdapter` 在握手前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
+当前运行入口继续使用 `Descriptor` 及现有实例接口。升级共享定义时，将事件、动作和权限的 `Declaration()` 填入对应字段，插件改用上述定义方法；扩展通过 `adapter.ExtensionFrom(sharedDefinition)` 注册，直接复用共享定义的名称、版本、Schema、说明、示例与原始错误；原 `adapter.Extension[T](name, version)` 继续可用。`RunAdapter` 在握手前调用 `Descriptor.Validate()`，汇总重复、名称归属、Schema 与示例错误。扩展、事件和动作的载荷 Schema 在资源节点之外禁止使用 `oneOf`、`anyOf` 和 `allOf`。
 
 Adapter 可用 `adapter.MessageCreated`、`MessageEdited`、`MessageDeleted`、`MemberJoined`、`MemberLeft`、`ReactionAdded`、`ButtonClicked` 从基础事件和标准载荷构造事件；基础事件提供来源、会话及关联消息等字段。
 
-一次逻辑发送使用 `adapter.NewReceipt(to, instanceID)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，保留 SegmentIndexes、全部平台 ID、ID 不可用标记与错误；若失败导致执行中止，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected。逻辑发送结果按顺序列出全部已接受消息 ID，以第一个为主 ID，并同时返回首个操作错误。
+一次逻辑发送使用 `adapter.NewReceipt(to, instanceID)`。每次物理操作执行后 `Add(part)` 自动分配连续的 PartIndex，并复制 SegmentIndexes 和 PlatformMessageIDs 作为记录时的快照；调用方可复用输入缓冲，Error 对象、ID 不可用标记及其他字段保留原有语义；若失败导致执行中止，以剩余操作的片段下标分组调用 `MarkNotAttempted(groups...)`。`Result(acceptedAt, capabilitiesUsed)` 保留全部操作回执：全部接受为 accepted，部分接受为 partial，无接受且存在未知为 unknown，其余为 rejected。逻辑发送结果按首次出现顺序去重已接受消息 ID，以第一个为主 ID；对同一消息的 markup 更新仍保留独立物理回执，相册 ID 顺序保持不变，并同时返回首个操作错误。

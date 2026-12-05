@@ -23,21 +23,38 @@ func (e Type) Name() string { return e.name }
 // Version 返回 Adapter 扩展事件的版本，标准事件返回 0。
 func (e Type) Version() uint32 { return e.version }
 
+const (
+	// MessageCreatedName 标识新消息标准事件，供订阅与 Adapter 构造共同使用。
+	MessageCreatedName = "message.created"
+	// MessageEditedName 标识消息编辑标准事件。
+	MessageEditedName = "message.edited"
+	// MessageDeletedName 标识消息删除标准事件。
+	MessageDeletedName = "message.deleted"
+	// ButtonClickedName 标识按钮点击标准事件。
+	ButtonClickedName = "button.clicked"
+	// MemberJoinedName 标识成员加入标准事件。
+	MemberJoinedName = "member.joined"
+	// MemberLeftName 标识成员离开标准事件。
+	MemberLeftName = "member.left"
+	// ReactionAddedName 标识消息回应标准事件。
+	ReactionAddedName = "reaction.added"
+)
+
 var (
 	// MessageCreated 绑定新消息事件与 [message.CreatedPayload]。
-	MessageCreated = Type{name: "message.created", payload: reflect.TypeFor[*message.CreatedPayload]()}
+	MessageCreated = Type{name: MessageCreatedName, payload: reflect.TypeFor[*message.CreatedPayload]()}
 	// MessageEdited 绑定消息编辑事件与 [message.EditedPayload]。
-	MessageEdited = Type{name: "message.edited", payload: reflect.TypeFor[*message.EditedPayload]()}
+	MessageEdited = Type{name: MessageEditedName, payload: reflect.TypeFor[*message.EditedPayload]()}
 	// MessageDeleted 绑定消息删除事件与 [message.DeletedPayload]。
-	MessageDeleted = Type{name: "message.deleted", payload: reflect.TypeFor[*message.DeletedPayload]()}
+	MessageDeleted = Type{name: MessageDeletedName, payload: reflect.TypeFor[*message.DeletedPayload]()}
 	// ButtonClicked 绑定按钮点击事件与 [message.ButtonClickedPayload]。
-	ButtonClicked = Type{name: "button.clicked", payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
+	ButtonClicked = Type{name: ButtonClickedName, payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
 	// MemberJoined 绑定成员加入事件与 [message.MemberPayload]。
-	MemberJoined = Type{name: "member.joined", payload: reflect.TypeFor[*message.MemberPayload]()}
+	MemberJoined = Type{name: MemberJoinedName, payload: reflect.TypeFor[*message.MemberPayload]()}
 	// MemberLeft 绑定成员离开事件与 [message.MemberPayload]。
-	MemberLeft = Type{name: "member.left", payload: reflect.TypeFor[*message.MemberPayload]()}
+	MemberLeft = Type{name: MemberLeftName, payload: reflect.TypeFor[*message.MemberPayload]()}
 	// ReactionAdded 绑定消息回应事件与 [message.ReactionAddedPayload]。
-	ReactionAdded = Type{name: "reaction.added", payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
+	ReactionAdded = Type{name: ReactionAddedName, payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
 	// Scheduled 绑定定时任务事件与 [message.ScheduledPayload]。
 	Scheduled = Type{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}
 	// BotOnline 绑定机器人上线事件与 [message.BotOnlinePayload]。

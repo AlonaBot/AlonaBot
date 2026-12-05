@@ -70,23 +70,23 @@ func (d ExtensionDefinition[T]) Describe(description string, example T) Extensio
 	return d
 }
 
-// Descriptor 推导扩展载荷 Schema 并编码展示示例。
+// Descriptor 推导扩展载荷 Schema 并编码展示示例；失败时保留已知身份、说明和原始错误。
 func (d ExtensionDefinition[T]) Descriptor() (MessageFormat, error) {
 	// 1. 核对载荷类别并从同一类型生成 Schema。
+	format := MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
-		return MessageFormat{}, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
+		return format, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
 	}
 
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
-		return MessageFormat{}, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
+		return format, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
 	}
 	raw, err := json.Marshal(schema)
 	if err != nil {
-		return MessageFormat{}, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
+		return format, fmt.Errorf("extension %q schema: %w", d.key.Name, err)
 	}
-
-	format := MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description, SchemaJSON: raw}
+	format.SchemaJSON = raw
 
 	// 2. 仅在显式提供时编码示例。
 	if d.hasExample {

@@ -75,17 +75,21 @@ type Descriptor struct {
 
 // declare 从结构体载荷推导 Schema，将推导或编码错误保留在声明中。
 func declare[T any](name string, version uint32) declaration {
+	// 1. 记录身份并检查载荷必须为结构体。
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
 
+	// 2. 从载荷类型推导与 JSON 编码一致的 Schema。
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
 		return d
 	}
+
+	// 3. 编码注册所需的 Schema JSON，保留失败原因。
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
@@ -98,6 +102,14 @@ func declare[T any](name string, version uint32) declaration {
 // DeclareExtension 推导 extension 载荷的 JSON Schema。
 func DeclareExtension[T any](name string, version uint32) ExtensionDeclaration {
 	return ExtensionDeclaration{declaration: declare[T](name, version)}
+}
+
+// DeclareExtensionFrom 复用共享扩展描述的身份、Schema 和展示字段，原样保留描述错误。
+func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDeclaration {
+	return ExtensionDeclaration{
+		declaration: declaration{name: format.Name, version: format.Version, schema: string(format.SchemaJSON), err: err},
+		description: format.Description, example: string(format.ExampleJSON),
+	}
 }
 
 // DeclareEvent 推导扩展事件载荷的 JSON Schema。

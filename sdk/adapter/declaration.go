@@ -15,6 +15,12 @@ func Extension[T any](name string, version uint32) ExtensionDeclaration {
 	return convert.DeclareExtension[T](name, version)
 }
 
+// ExtensionFrom 将共享定义的名称、版本、Schema、说明和示例投影为注册声明。
+// 推导或示例编码错误保留到 Descriptor.Validate 和注册转换时返回。
+func ExtensionFrom[T any](definition message.ExtensionDefinition[T]) ExtensionDeclaration {
+	return convert.DeclareExtensionFrom(definition.Descriptor())
+}
+
 // EventDeclaration 保存 Event 从 Go 载荷类型推导的声明。
 type EventDeclaration = convert.EventDeclaration
 

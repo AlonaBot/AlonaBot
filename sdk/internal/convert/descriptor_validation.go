@@ -59,33 +59,26 @@ func ValidateDescriptor(d *Descriptor) error {
 		check(&Descriptor{AdapterID: d.AdapterID, Actions: []ActionDeclaration{action}})
 		failures = append(failures, namedDefinitionSchema(action.params.name+" params", action.params.schema), namedDefinitionSchema(action.params.name+" result", action.result.schema))
 	}
+
 	for _, capability := range d.Capabilities {
 		unique("capability", capability.Name, 0)
 		check(&Descriptor{AdapterID: d.AdapterID, Capabilities: []message.Capability{capability}})
 	}
+
 	for _, format := range d.Formats {
 		unique("format", format.Name, format.Version)
 		check(&Descriptor{AdapterID: d.AdapterID, Formats: []message.MessageFormat{format}})
 	}
 
-	// 3. 按完整名称集合检查权限引用和组合规则。
-	if len(d.Permissions) > 0 {
-		check(&Descriptor{AdapterID: d.AdapterID, Permissions: d.Permissions})
-	}
+	// 3. 用完整名称集合独立检查权限和组合，扩展仅投影身份。
+	references := &pb.AdapterDescriptor{AdapterId: d.AdapterID, MessageCombinations: CombinationsToProto(d.Combinations)}
 	for _, permission := range d.Permissions {
-		unique("permission", permission.Name, 0)
+		references.Permissions = append(references.Permissions, &pb.PermissionDeclaration{Name: permission.Name, LabelKey: permission.LabelKey, Implies: permission.Implies})
 	}
-
-	// 组合校验复用已生成的扩展身份；推导错误已在逐定义校验中报告。
-	extensions := make([]ExtensionDeclaration, 0, len(d.Extensions))
 	for _, extension := range d.Extensions {
-		if extension.err == nil {
-			extensions = append(extensions, extension)
-		}
+		references.Extensions = append(references.Extensions, &pb.ExtensionDeclaration{Name: extension.name, Version: extension.version})
 	}
-	if len(d.Combinations) > 0 {
-		check(&Descriptor{AdapterID: d.AdapterID, Extensions: extensions, Combinations: d.Combinations})
-	}
+	failures = append(failures, validate.AdapterPermissions(references), validate.MessageCombinations(references))
 	return errors.Join(failures...)
 }
 
@@ -99,6 +92,7 @@ func namedDefinitionSchema(name, raw string) error {
 
 // definitionSchema 拒绝资源节点之外的 oneOf、anyOf 和 allOf；空字符串表示省略 Schema。
 func definitionSchema(raw string) error {
+	// 1. 将已提供的 Schema 解码为对象，省略值无需检查。
 	if raw == "" {
 		return nil
 	}
@@ -108,6 +102,7 @@ func definitionSchema(raw string) error {
 		return err
 	}
 
+	// 2. 定义资源边界及各类子 Schema 的递归检查规则。
 	var visit func(map[string]any, string) error
 	visit = func(node map[string]any, path string) error {
 		if _, resource := node[resourceSchemaAnnotation]; resource {
@@ -137,5 +132,7 @@ func definitionSchema(raw string) error {
 		}
 		return errors.Join(failures...)
 	}
+
+	// 3. 从根节点递归检查并汇总所有禁用组合关键字的位置。
 	return visit(schema, "#")
 }

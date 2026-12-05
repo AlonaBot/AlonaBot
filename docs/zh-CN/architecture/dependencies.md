@@ -29,7 +29,7 @@
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
 | `sdk -> sdk/permission`、`-> sdk/event`、`-> sdk/send`、`-> sdk/i18n`、`-> sdk/component`、`-> sdk/config`、`-> sdk/internal/rules`；`sdk/rule -> sdk`、`-> sdk/adapter`、`-> sdk/event`、`-> sdk/internal/rules`、`-> contracts/manifest` | 根包共享权限、事件和发送选项的底层身份；Rule 的通用组合在最小内部包中复用，Adapter 构造及描述仅在创建条件时执行 |
-| `sdk/permission ->` 标准库；`sdk/event -> sdk/message`、`-> contracts/validate`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包，SDK 收集阶段仍校验注册与 Handler 签名 |
+| `sdk/permission ->` 标准库；`sdk/event -> sdk/message`、`-> contracts/validate`；`sdk/adapter -> sdk/event`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包；标准事件的不可变名称由 event 拥有，订阅与 Adapter 构造共用；SDK 收集阶段仍校验注册与 Handler 签名 |
 | `sdk/send -> sdk/internal/registry`、`-> sdk/message`；`sdk/i18n`、`sdk/component`、`sdk/config -> sdk/internal/registry`；`sdk/action -> sdk/send`；`sdk/internal/registry -> sdk/internal/convert`、`-> sdk/message`、`-> sdk/errcode`、`-> contracts/i18n` | 分类入口通过既有 registry 共享消息实现与运行态；独立消息函数显式使用空父调用，Context 方法保留 inbound；目录、翻译和 Profile 继续读取同一 Session 快照 |
 | `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/wire` | 包查询与安装沿固定服务保留父调用及部分结果，管理员判定与安装归 Core |
 | `sdk/command -> sdk`、`-> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/internal/convert`、`-> contracts/pb`、`-> internal/wire` | `command.List` 及菜单 Set/Get/Delete/Status/Sync 复用固定服务协议；`sdk/internal/convert` 提供 SDK 与 Adapter 共用的菜单值类型 |
