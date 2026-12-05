@@ -31,14 +31,15 @@ const (
 
 // Options 绑定一个安装包的进程身份、状态库与事件接纳入口。
 type Options struct {
-	AdapterID        string // 平台类型
-	PluginID         string // Adapter 包的安装 ID，用于核对调用者与写游标
-	Store            *state.Store
-	Registry         *adapter.Registry
-	Sink             adapter.Sink
-	RegisterIncoming func(source adapter.Instance, media *pb.IncomingMedia) string // 装配处必须提供媒体 Store 的入站登记入口。
-	StartCommandSync func(adapter.Instance)                                        // 登记成功后在状态锁外通知。
-	StopCommandSync  func(adapter.Instance)                                        // 停止或 Session 撤销后在状态锁外通知。
+	AdapterID           string // 平台类型
+	PluginID            string // Adapter 包的安装 ID，用于核对调用者与写游标
+	Store               *state.Store
+	Registry            *adapter.Registry
+	Sink                adapter.Sink
+	RegisterIncoming    func(source adapter.Instance, media *pb.IncomingMedia) string // 装配处必须提供媒体 Store 的入站登记入口。
+	StartCommandSync    func(adapter.Instance)                                        // 登记成功后在状态锁外通知。
+	FixtureCapabilities bool                                                          // 测试套件提供每个账号的完整能力集合。
+	StopCommandSync     func(adapter.Instance)                                        // 停止或 Session 撤销后在状态锁外通知。
 }
 
 // Process 并发安全地管理一个 Adapter 包进程及其账号实例。
@@ -372,7 +373,7 @@ func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.Me
 	}
 
 	// 2. 请求携带固定代次，经原 Session 执行一次发送。
-	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain})
+	request, err := payload(&pb.AdapterSendRequest{InstanceId: entry.id, InstanceGeneration: entry.generation, Target: target, Chain: chain, MarkdownReply: adapter.MarkdownReply(ctx)})
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}

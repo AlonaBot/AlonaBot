@@ -96,6 +96,9 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
+	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
+		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
+	}
 	if describer, ok := instance.(adapter.MessageDescriber); ok {
 		description, safe := describer.DescribeMessage(ctx)
 		if safe != nil {
@@ -105,15 +108,12 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 		}
 	}
-	if safe := s.checkChain(request.Chain, target); safe != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
-	}
 	if safe := checkExtensions(instance, request.Chain); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
 
 	// 2. 来源保留原 token 与类别，Store 只在授权成功后填可信 MIME。
-	for _, source := range mediaSources(request.Chain) {
+	for _, source := range allMediaSources(request.Chain) {
 		prepared, err := s.checkSource(ctx, caller, target, source)
 		if err != nil {
 			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
@@ -172,40 +172,8 @@ func messageQueryError(err error) *pb.ErrorInfo {
 }
 
 func checkDeclaredFormats(description *pb.MessageDescription, chain *pb.MessageChain) *pb.ErrorInfo {
-	for _, segment := range chain.GetSegments() {
-		var name string
-		switch segment.GetData().(type) {
-		case *pb.Segment_Text:
-			name = "text"
-		case *pb.Segment_Markdown:
-			name = "markdown"
-		case *pb.Segment_Image:
-			name = "image"
-		case *pb.Segment_Video:
-			name = "video"
-		case *pb.Segment_Voice:
-			name = "voice"
-		case *pb.Segment_File:
-			name = "file"
-		case *pb.Segment_Mention:
-			name = "mention"
-		case *pb.Segment_Reference:
-			name = "quote"
-		case *pb.Segment_Forward:
-			name = "forward"
-		case *pb.Segment_Buttons:
-			name = "buttons"
-		}
-		for _, format := range description.GetFormats() {
-			if format.Name == name && format.Status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
-				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: fmt.Sprintf("adapter instance declares message format %q unsupported", name)}
-			}
-		}
-		for _, item := range segment.GetForward().GetItems() {
-			if safe := checkDeclaredFormats(description, item.GetChain()); safe != nil {
-				return safe
-			}
-		}
+	if safe := validate.DeclaredFormats(description, chain); safe != nil {
+		return &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}
 	}
 	return nil
 }

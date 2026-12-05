@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -10,18 +11,8 @@ import (
 // ExtensionDeclaration 保存 Extension 从 Go 载荷类型推导的声明。
 type ExtensionDeclaration = convert.ExtensionDeclaration
 
-// Extension 声明平台专有片段，T 须为结构体；推导错误在 RunAdapter 注册前报告。
-func Extension[T any](name string, version uint32) ExtensionDeclaration {
-	return convert.DeclareExtension[T](name, version)
-}
-
 // EventDeclaration 保存 Event 从 Go 载荷类型推导的声明。
 type EventDeclaration = convert.EventDeclaration
-
-// Event 声明完整名的扩展事件，T 与插件侧 AdapterEvent 使用同一结构体类型。
-func Event[T any](name string, version uint32) EventDeclaration {
-	return convert.DeclareEvent[T](name, version)
-}
 
 // PermissionDeclaration 保存平台权限、隐含权限与展示文案键。
 type PermissionDeclaration = convert.PermissionDeclaration
@@ -66,7 +57,6 @@ type Descriptor struct {
 	Permissions  []PermissionDeclaration
 	Events       []EventDeclaration
 	Actions      []ActionDeclaration
-	HTTP         []HTTPRoute
 }
 
 // Validate 在握手前汇总声明的重复、名称归属、Schema 与示例错误。
@@ -76,4 +66,34 @@ func (d *Descriptor) Validate() error {
 		Capabilities: d.Capabilities, Extensions: d.Extensions, Permissions: d.Permissions,
 		Events: d.Events, Actions: d.Actions,
 	})
+}
+
+func (d Descriptor) clone() Descriptor {
+	d.Formats = slices.Clone(d.Formats)
+	for i, f := range d.Formats {
+		f.SchemaJSON = slices.Clone(f.SchemaJSON)
+		f.ExampleJSON = slices.Clone(f.ExampleJSON)
+		f.Sources = slices.Clone(f.Sources)
+		f.TextLimit = cloneLimit(f.TextLimit)
+		f.ButtonLabelLimit = cloneLimit(f.ButtonLabelLimit)
+		d.Formats[i] = f
+	}
+	d.Combinations = slices.Clone(d.Combinations)
+	for i, rule := range d.Combinations {
+		rule.Formats = slices.Clone(rule.Formats)
+		rule.ExampleJSON = slices.Clone(rule.ExampleJSON)
+		d.Combinations[i] = rule
+	}
+	d.Capabilities = slices.Clone(d.Capabilities)
+	for i := range d.Capabilities {
+		d.Capabilities[i].TextLimit = cloneLimit(d.Capabilities[i].TextLimit)
+	}
+	d.Extensions = slices.Clone(d.Extensions)
+	d.Permissions = slices.Clone(d.Permissions)
+	for i := range d.Permissions {
+		d.Permissions[i].Implies = slices.Clone(d.Permissions[i].Implies)
+	}
+	d.Events = slices.Clone(d.Events)
+	d.Actions = slices.Clone(d.Actions)
+	return d
 }

@@ -3,9 +3,11 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -22,12 +24,12 @@ func DefineAdapterEvent[T any](name string, version uint32) AdapterEventDefiniti
 
 // Declaration 推导事件的注册声明。
 func (d AdapterEventDefinition[T]) Declaration() adapter.EventDeclaration {
-	return adapter.Event[T](d.name, d.version)
+	return convert.DeclareEvent[T](d.name, d.version)
 }
 
 // Subscription 返回与定义身份和载荷一致的订阅类型。
 func (d AdapterEventDefinition[T]) Subscription() EventType {
-	return AdapterEvent[T](d.name, d.version)
+	return EventType{name: d.name, payload: reflect.TypeFor[*T](), version: d.version, adapter: true}
 }
 
 // New 编码载荷并设置事件类型，保留基础事件的其他字段。

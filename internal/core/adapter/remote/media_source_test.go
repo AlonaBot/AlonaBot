@@ -17,9 +17,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
+	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	coremessage "github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
@@ -29,6 +31,24 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+func loopMediaCheck(instance loopPlatformInstance, _ context.Context, _ string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
+	if chain.Text() != "media-source" {
+		return message.SupportUnknown, nil
+	}
+	source := chain[1].(message.ImageSegment).Source
+	if source.InlineBase64 != "" {
+		return message.SupportUnknown, nil
+	}
+	if source.Incoming == nil || source.Incoming.Token == "" || source.MIME != "application/octet-stream" || chain[2].(message.ButtonsSegment).Rows[0][0].CoreToken != "" {
+		return message.SupportUnsupported, errcode.Unsupported.New("expected original incoming source, trusted MIME and unsigned button")
+	}
+	media := instance.(*mediaLoopInstance)
+	media.mu.Lock()
+	media.mediaChecks++
+	media.mu.Unlock()
+	return message.SupportSupported, nil
+}
+
 // inspectMediaSource 在真实 Adapter 发送在途时观察 Core 来源，并由平台端拉取临时 URL。
 func (i *loopInstance) inspectMediaSource(ctx context.Context, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	source := chain[1].(message.ImageSegment).Source
@@ -37,7 +57,8 @@ func (i *loopInstance) inspectMediaSource(ctx context.Context, chain message.Cha
 	case source.InlineBase64 != "":
 		observed = []string{"inline", source.InlineBase64}
 	case source.PlatformFile != "":
-		observed = []string{"platform", source.PlatformFile, source.MIME}
+		button := chain[2].(message.ButtonsSegment).Rows[0][0]
+		observed = []string{"platform", source.PlatformFile, source.MIME, button.CoreToken}
 	case source.MediaRef != "":
 		address, expires, err := i.core.MediaURL(ctx, source.MediaRef, "")
 		if err != nil {
@@ -118,24 +139,46 @@ func TestMediaSources(t *testing.T) {
 		}
 	}
 	consumer := router.NewCaller("sender", "generation")
+	if err := store.AddInstall(ctx, state.Install{PluginID: consumer.PluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AddGeneration(ctx, consumer.PluginID, consumer.GenerationID, "{}"); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { mediaStore.ReleaseSession(consumer.SessionKey) })
 	sourceTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "source", AccountId: "source", ChatId: "chat"}
 	otherTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "other", AccountId: "other", ChatId: "chat"}
-	service := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, nil, tune.Defaults().RequestTimeout, nil)
+	const actionID = "media.confirm"
+	tokenService := buttons.New(store, time.Now, tune.Defaults().ButtonTokenTTL, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
+		route := &pb.RouteDescriptor{RouteId: actionID, Kind: pb.RouteKind_ROUTE_KIND_EVENT, Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{
+			EventTypeFilter: []string{"button.clicked"}, ActionId: actionID, ActionSchemaVersion: 1,
+		}}}
+		return consumer.GenerationID, []*pb.RouteDescriptor{route}, pluginID == consumer.PluginID
+	})
+	service := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokenService.Issue, tune.Defaults().RequestTimeout, nil)
+	service.SetCheckSource(mediaStore.PrepareCheckSource)
 	mux.Handle(wire.ServiceSend, service.Send)
-	send := func(target *pb.Target, source *pb.MediaSource) *pb.SendResult {
+	send := func(target *pb.Target, source *pb.MediaSource, wantError pb.ErrorCode) *pb.SendResult {
 		t.Helper()
 		request := &pb.SendRequest{Chain: &pb.MessageChain{Segments: []*pb.Segment{
 			{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "media-source"}}},
 			{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}},
 		}}}
+		if source.GetIncomingRef() != nil {
+			request.Chain.Segments = append(request.Chain.Segments, &pb.Segment{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{
+				Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{{ActionId: actionID, Label: "Confirm"}}}},
+			}}})
+		}
 		encoded, err := proto.Marshal(request)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out := mux.For(consumer)(ctx, &wire.Inbound{Target: wire.ServiceSend, Deadline: time.Now().Add(tune.Defaults().RequestTimeout), ParentAttach: &router.Invocation{Depth: 1, PluginID: consumer.PluginID, DefaultTarget: target}, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
-		if out.Err != nil {
-			t.Fatal(out.Err)
+		if out.Err.GetCode() != wantError {
+			t.Fatalf("send error = %v, want %v", out.Err, wantError)
+		}
+		if wantError != pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
+			return nil
 		}
 		result := &pb.SendResult{}
 		if err := proto.Unmarshal(out.Payload.Bytes, result); err != nil {
@@ -147,21 +190,31 @@ func TestMediaSources(t *testing.T) {
 		return result
 	}
 	inline := base64.StdEncoding.EncodeToString([]byte("inline bytes"))
-	if result := send(sourceTarget, &pb.MediaSource{Source: &pb.MediaSource_InlineBase64{InlineBase64: inline}}); !reflect.DeepEqual(result.PlatformMessageIds, []string{"inline", inline}) {
+	if result := send(sourceTarget, &pb.MediaSource{Source: &pb.MediaSource_InlineBase64{InlineBase64: inline}}, 0); !reflect.DeepEqual(result.PlatformMessageIds, []string{"inline", inline}) {
 		t.Fatalf("inline changed: %v", result)
 	}
 	instance, _ := registry.Get("source")
 	id := mediaStore.RegisterIncoming(instance, &pb.IncomingMedia{Token: "platform-file", Size: proto.Uint64(11), Mime: proto.String("application/octet-stream")})
 	incoming := mediaStore.IssueIncoming(id, consumer, []*pb.Target{sourceTarget, otherTarget})
-	if result := send(sourceTarget, &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: incoming}}); !reflect.DeepEqual(result.PlatformMessageIds, []string{"platform", "platform-file", "application/octet-stream"}) {
-		t.Fatalf("platform source changed: %v", result)
+	incoming.Mime = proto.String("image/jpeg") // 预检必须采用媒体 Store 的顶层 MIME。
+	forged := &pb.MediaSource{Source: &pb.MediaSource_PlatformFile{PlatformFile: "platform-file"}}
+	send(sourceTarget, forged, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT)
+	resolved := send(sourceTarget, &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: incoming}}, 0)
+	if len(resolved.PlatformMessageIds) != 4 || !reflect.DeepEqual(resolved.PlatformMessageIds[:3], []string{"platform", "platform-file", "application/octet-stream"}) {
+		t.Fatalf("platform source changed: %v", resolved)
+	}
+	token, err := store.GetButtonToken(ctx, resolved.PlatformMessageIds[3])
+	if err != nil || token.ActionID != actionID {
+		t.Fatalf("platform button token = %+v, error = %v", token, err)
 	}
 	sourceInstance, _ := registry.Get("source")
-	count, safe := sourceInstance.Send(ctx, sourceTarget, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "media-read-count"}}}}})
-	if safe != nil || !reflect.DeepEqual(count.PlatformMessageIds, []string{"0"}) {
-		t.Fatalf("same-instance platform reads: %v %v", count, safe)
+	for command, want := range map[string]string{"media-read-count": "0", "media-check-count": "1"} {
+		count, safe := sourceInstance.Send(ctx, sourceTarget, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: command}}}}})
+		if safe != nil || !reflect.DeepEqual(count.PlatformMessageIds, []string{want}) {
+			t.Fatalf("%s: %v %v", command, count, safe)
+		}
 	}
-	result := send(otherTarget, &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: incoming}})
+	result := send(otherTarget, &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: incoming}}, 0)
 	if len(result.PlatformMessageIds) != 4 || result.PlatformMessageIds[0] != "url" || result.PlatformMessageIds[2] != "image bytes" || result.PlatformMessageIds[3] != "application/octet-stream" {
 		t.Fatalf("platform URL read: %v", result)
 	}

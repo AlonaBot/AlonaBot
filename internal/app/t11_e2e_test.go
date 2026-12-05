@@ -172,12 +172,12 @@ type t11Loop struct {
 }
 
 // Start 绑定实例，平台输入沿用真实 Action 入口。
-func (a *t11Adapter) Start(_ context.Context, _ sdkadapter.StartRequest, core sdkadapter.Core) (sdkadapter.Instance, error) {
+func (a *t11Adapter) Start(_ context.Context, _ sdkadapter.StartRequest, core sdkadapter.Core) (*t11Loop, error) {
 	return &t11Loop{pipelineLoop: pipelineLoop{core: core}}, nil
 }
 
-// Send 记录 Core 发到平台的完整文本和两枚 token。
-func (i *t11Loop) Send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// SendChain 记录 Core 发到平台的完整文本和两枚 token。
+func (i *t11Loop) SendChain(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return i.receipt("send", to, "", chain)
 }
 
@@ -887,4 +887,18 @@ func t11Summary(h *pipelineHarness, service *conversation.Service, id, key strin
 	}) {
 		h.t.Fatalf("conversation summaries=%+v", summaries)
 	}
+}
+
+// Registry 为确认流程登记实际实例方法集。
+func (*t11Adapter) Registry() *sdkadapter.Registry[*t11Loop] {
+	return sdkadapter.NewRegistry[*t11Loop]("loop").
+		Actions(sdkadapter.HandleAction(pipelineInject, (*t11Loop).Inject)).
+		Permissions(sdk.DefinePermission("loop.owner").Implies(sdk.ChatAdmin).LabelKey("permissions.owner")).
+		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
+		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{})
+}
+
+// SendText 提供独立文本格式。
+func (i *t11Loop) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.SendChain(ctx, to, message.Chain{s})
 }

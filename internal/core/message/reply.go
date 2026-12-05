@@ -9,10 +9,13 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 )
@@ -23,8 +26,9 @@ type replyKey struct {
 }
 
 type replyDecoration struct {
-	mention *pb.MentionSegment
-	prefix  string
+	mention  *pb.MentionSegment
+	prefix   string
+	markdown *pb.AdapterMarkdownReply
 }
 
 type replySession struct {
@@ -128,20 +132,44 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 		}
 		modified := proto.CloneOf(chain)
 		modifiedSources := slices.Clone(sources)
-		if index := applyReplyPrefix(modified, decoration.prefix); index >= 0 {
+		index, mdIndex := applyReplyPrefix(modified, decoration.prefix)
+		if index >= 0 {
 			modifiedSources = modifiedSources.insert(index)
 		}
+		if mdIndex >= 0 {
+			decoration.markdown = &pb.AdapterMarkdownReply{SegmentPath: []uint32{uint32(mdIndex)}, Prefix: decoration.prefix}
+		}
 		if decoration.mention != nil {
+			decoration.shiftMarkdown()
 			modifiedSources = modifiedSources.insert(0)
 			modified.Segments = append([]*pb.Segment{{Data: &pb.Segment_Mention{Mention: proto.CloneOf(decoration.mention)}}}, modified.Segments...)
 		}
-		if replyTooLong(instance, modified) {
+		tooLong := replyTooLong(instance, modified)
+		if !tooLong && decoration.markdown != nil {
+			// 修饰先通过 Markdown 自身的策略，自动转发只计入实际保留的前缀。
+			var description *pb.MessageDescription
+			if describer, ok := instance.(adapter.MessageDescriber); ok {
+				var safe *pb.ErrorInfo
+				description, safe = describer.DescribeMessage(ctx)
+				if safe != nil {
+					return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: safe}
+				}
+			}
+			if _, safe := validate.MarkdownReply(description, modified, decoration.markdown); safe != nil {
+				if safe.Code != pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
+					return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}}
+				}
+				tooLong = true
+			}
+		}
+		if tooLong {
 			decoration = replyDecoration{}
 		} else {
 			chain = modified
 			sources = modifiedSources
 		}
 		if reply.Quote && !hasReference(chain) {
+			decoration.shiftMarkdown()
 			sources = sources.insert(0)
 			chain.Segments = append([]*pb.Segment{{Data: &pb.Segment_Reference{Reference: &pb.ReferenceSegment{OriginalPlatformMessageId: root.Event.GetEventPayload().GetMessageCreated().GetPlatformMessageId(), Target: proto.CloneOf(target)}}}}, chain.Segments...)
 		}
@@ -151,9 +179,15 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 	if reply.ForwardThreshold > 0 && supportsReplyForward(instance) {
 		count := 0
 		for _, segment := range chain.Segments {
-			count += utf8.RuneCountInString(segment.GetText().GetText())
+			count += utf8.RuneCountInString(replyText(segment))
+		}
+		if decoration.markdown != nil {
+			count += utf8.RuneCountInString(decoration.prefix)
 		}
 		if count > reply.ForwardThreshold {
+			if decoration.markdown != nil {
+				decoration.markdown.SegmentPath = append([]uint32{0, 0}, decoration.markdown.SegmentPath...)
+			}
 			sources = sources.forward()
 			chain = &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{{Source: &pb.ForwardSource{ExternalUserId: proto.String(target.GetAccountId())}, Chain: chain}}}}}}}
 		}
@@ -161,25 +195,44 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 	return chain, decoration, session, sources, nil
 }
 
-// applyReplyPrefix 返回新增片段的位置；只改已有文本或未加前缀时返回 -1。
-func applyReplyPrefix(chain *pb.MessageChain, prefix string) int {
+func (d *replyDecoration) shiftMarkdown() {
+	if d.markdown != nil {
+		d.markdown.SegmentPath[0]++
+	}
+}
+
+// applyReplyPrefix 返回新增片段或待渲染 Markdown 的位置，缺省位置为 -1。
+func applyReplyPrefix(chain *pb.MessageChain, prefix string) (added, markdownIndex int) {
 	if prefix == "" {
-		return -1
+		return -1, -1
 	}
 	for i, segment := range chain.Segments {
-		if text := segment.GetText(); text != nil {
-			if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
-				// plain 片段由平台渲染器转义，避免前缀参与 Markdown 解析。
-				chain.Segments = slices.Insert(chain.Segments, i, &pb.Segment{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}})
-				return i
-			}
+		if segment.GetMarkdown() != nil {
+			return -1, i
+		}
+		text := segment.GetText()
+		if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
+			// 平台原生 Markdown 的前缀独立发送。
+			chain.Segments = slices.Insert(chain.Segments, i, &pb.Segment{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}})
+			return i, -1
+		}
+		if text != nil {
 			text.Text = prefix + text.Text
 			shiftEntities(text, uint32(utf16Units(prefix)))
-			return -1
+			return -1, -1
 		}
 	}
 	chain.Segments = append([]*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}}}, chain.Segments...)
-	return 0
+	return 0, -1
+}
+
+func replyText(segment *pb.Segment) string {
+	if md := segment.GetMarkdown(); md != nil {
+		// 进入回复修饰前已校验 Markdown 渲染。
+		text, _ := markdown.RichText(md.GetContent())
+		return text.GetText()
+	}
+	return segment.GetText().GetText()
 }
 
 func shiftEntities(text *pb.TextSegment, units uint32) {
@@ -227,7 +280,10 @@ func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 		limit := capability.TextLimit
 		var length uint64
 		for _, segment := range chain.Segments {
-			text := segment.GetText().GetText()
+			if segment.GetMarkdown() != nil {
+				continue // 通用 Markdown 的修饰和正文分别按其专属策略复检。
+			}
+			text := replyText(segment)
 			if mention := segment.GetMention(); mention != nil {
 				text = mention.GetDisplay()
 				if text == "" {

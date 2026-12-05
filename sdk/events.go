@@ -222,10 +222,6 @@ var (
 	CommandMenuReady = EventType{name: "bot.command_menu_ready", payload: reflect.TypeFor[*message.CommandMenuReadyPayload]()}
 )
 
-// AdapterEvent 声明 Adapter 扩展事件，T 须为结构体，Handler 接收 *T。
-func AdapterEvent[T any](name string, version uint32) EventType {
-	return EventType{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
-}
 func (e EventType) check() error {
 	if e.payload == nil {
 		return fmt.Errorf("zero EventType")

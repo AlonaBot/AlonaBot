@@ -2,14 +2,14 @@
 
 ### Added
 
-- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在握手前汇总声明错误。升级共享定义包可改用 `message.DefineExtension`、`sdk.DefineAdapterEvent`、`action.Define`、`sdk.DefinePermission`，注册仍沿用现有入口；动作调用保留 JSON 原文、类型化结果及安全错误，协议版本保持不变。用法见[类型化定义](../../docs/zh-CN/reference/agent/outbound-messages.md#在共享包定义平台功能)。
+- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在握手前汇总声明错误。升级共享定义包可改用 `message.DefineExtension`、`sdk.DefineAdapterEvent`、`action.Define`、`sdk.DefinePermission`；动作调用保留 JSON 原文、类型化结果及安全错误，协议版本保持不变。用法见[类型化定义](../../docs/zh-CN/reference/agent/outbound-messages.md#在共享包定义平台功能)。
 
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
 - 新增 Core 生命周期管理与原子自更新端点：`GET /api/v1/core/lifecycle`、`POST /api/v1/core/lifecycle/restart`、`POST /api/v1/core/lifecycle/shutdown`、`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。
 - 富消息发送可通过 `sdk.RequireOriginalSegmentIndexes()` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 插件可按目标实例查询出站格式、扩展用途与例子及组合规则，并通过 `sdk.DescribeMessage`、`sdk.CheckMessage` 或对应 Context 方法执行只读查询和预检。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
-- Adapter 可通过 `Descriptor.Formats`、`Descriptor.Combinations`、`Extension.Describe` 和可选 `MessageChecker` 公布现行能力与组合校验。预检保留来源类别并使用 Core 授权后的可信 MIME，无媒体取件或平台发送 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- Adapter 预检保留来源类别并使用 Core 授权后的可信 MIME，全程只读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - `sdk/tool.ConfirmRequired` 可在操作策略为 `allow` 时要求可信交互用户确认；`deny` 优先拒绝，原 `Confirm` 和发送入口保持现行策略语义 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Fixed
@@ -27,6 +27,9 @@
 - 出站格式查询按实例的 `message.reference` 能力更新 quote 支持状态 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Changed
+
+- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回具体实例。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `HTTPProvider` 提供托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
+- Core 与 Adapter 需用配套源码构建。内部发送与预检请求 `AdapterSendRequest.markdown_reply` 新增可选渲染指令，使自动回复前缀与通用 Markdown 正文在同一次平台发送中合并，并保留实体和原片段回执。现行协议主版本保持 1。
 
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/zh-CN/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
 - 支持组件配置按字段热更新或重启，新增独立配置修订、幂等应用与状态核对；保留 Profile 即时覆盖和原始代次回滚 ([#358](https://github.com/AlonaBot/AlonaBot/pull/358))。

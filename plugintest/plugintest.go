@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -156,7 +155,8 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
 	o := options{t: t, configs: make(map[*sdk.Plugin]string), allowed: make(map[*sdk.Plugin][]string),
 		capabilities: []string{"message.send", "message.markdown", "message.album", "message.reference", "message.buttons", "message.forward", "message.edit"},
-		descriptor:   adapter.Descriptor{AdapterID: AdapterID}}
+		adapterID:    AdapterID,
+		platforms:    make(map[string]*testPlatform)}
 	for _, apply := range opts {
 		apply(&o)
 	}
@@ -210,11 +210,11 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	}
 	admins := slices.Clone(o.platformAdmins)
 	for _, userID := range o.admins {
-		admins = append(admins, o.descriptor.AdapterID+":"+userID)
+		admins = append(admins, o.adapterID+":"+userID)
 	}
 	instances := o.instances
 	if len(instances) == 0 {
-		instances = []InstanceConfig{{AdapterID: o.descriptor.AdapterID, InstanceID: InstanceID, AccountID: AccountID, Descriptor: o.descriptor, Capabilities: o.capabilities, Behavior: o.behavior}}
+		instances = []InstanceConfig{{AdapterID: o.adapterID, InstanceID: InstanceID, AccountID: AccountID, Capabilities: o.capabilities, Behavior: o.behavior}}
 	}
 	groups := map[string]any{}
 	descriptors := map[string]adapter.Descriptor{}
@@ -226,20 +226,8 @@ func Start(t testing.TB, opts ...Option) *Harness {
 		if _, exists := instanceMap[config.InstanceID]; exists {
 			t.Fatalf("duplicate test instance %q", config.InstanceID)
 		}
-		if config.Capabilities == nil {
-			config.Capabilities = slices.Clone(o.capabilities)
-		}
-		descriptor := config.Descriptor
-		descriptor.AdapterID = config.AdapterID
-		if descriptor.AdapterID == o.descriptor.AdapterID && len(descriptor.Capabilities) == 0 && len(descriptor.Permissions) == 0 && len(descriptor.Actions) == 0 && len(descriptor.Events) == 0 && len(descriptor.Extensions) == 0 {
-			descriptor = o.descriptor
-		}
-		for _, name := range config.Capabilities {
-			if !slices.ContainsFunc(descriptor.Capabilities, func(c message.Capability) bool { return c.Name == name }) {
-				descriptor.Capabilities = append(descriptor.Capabilities, message.Capability{Name: name, Version: 1, Supported: true})
-			}
-		}
-		config.Descriptor = descriptor
+		o.configureFixture(&config)
+		descriptors[config.AdapterID] = mergeFixture(t, descriptors[config.AdapterID], config.Descriptor)
 		instanceMap[config.InstanceID] = config
 		group, ok := groups[config.AdapterID].(map[string]any)
 		if !ok {
@@ -247,40 +235,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			groups[config.AdapterID] = group
 		}
 		group["instances"].(map[string]any)[config.InstanceID] = map[string]any{}
-		if existing, ok := descriptors[config.AdapterID]; ok {
-			if len(descriptor.Actions) > 0 {
-				if len(existing.Actions) > 0 && !reflect.DeepEqual(existing.Actions, descriptor.Actions) {
-					t.Fatalf("conflicting Actions declarations for adapter %q", config.AdapterID)
-				}
-				existing.Actions = descriptor.Actions
-			}
-			if len(descriptor.Permissions) > 0 {
-				if len(existing.Permissions) > 0 && !reflect.DeepEqual(existing.Permissions, descriptor.Permissions) {
-					t.Fatalf("conflicting Permissions declarations for adapter %q", config.AdapterID)
-				}
-				existing.Permissions = descriptor.Permissions
-			}
-			if len(descriptor.Events) > 0 {
-				if len(existing.Events) > 0 && !reflect.DeepEqual(existing.Events, descriptor.Events) {
-					t.Fatalf("conflicting Events declarations for adapter %q", config.AdapterID)
-				}
-				existing.Events = descriptor.Events
-			}
-			if len(descriptor.Extensions) > 0 {
-				if len(existing.Extensions) > 0 && !reflect.DeepEqual(existing.Extensions, descriptor.Extensions) {
-					t.Fatalf("conflicting Extensions declarations for adapter %q", config.AdapterID)
-				}
-				existing.Extensions = descriptor.Extensions
-			}
-			for _, capability := range descriptor.Capabilities {
-				if !slices.ContainsFunc(existing.Capabilities, func(c message.Capability) bool { return c.Name == capability.Name && c.Version == capability.Version }) {
-					existing.Capabilities = append(existing.Capabilities, capability)
-				}
-			}
-			descriptors[config.AdapterID] = existing
-		} else {
-			descriptors[config.AdapterID] = descriptor
-		}
+
 	}
 	configuration, err := json.Marshal(map[string]any{"admins": admins, "adapters": groups})
 	if err != nil {
@@ -296,7 +251,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	for _, p := range o.plugins {
 		h.plugins[p] = pluginID(p)
 	}
-	h.bridge = &inproc.Harness{PackageDirs: packageDirs, AllowedInstances: allowed, Dispatched: h.dispatched, Scheduled: func(runID, traceID string, explicit bool) {
+	h.bridge = &inproc.Harness{AdapterFixtures: make(map[string]*inproc.AdapterFixture), PackageDirs: packageDirs, AllowedInstances: allowed, Dispatched: h.dispatched, Scheduled: func(runID, traceID string, explicit bool) {
 		if explicit {
 			h.mu.Lock()
 			h.traceOwners[traceID] = scheduledSourcePrefix + runID
@@ -308,12 +263,19 @@ func Start(t testing.TB, opts ...Option) *Harness {
 		h.bridge.AfterFunc = func(d time.Duration, f func()) inproc.Timer { return o.clock.AfterFunc(d, f) }
 		h.bridge.NewTimer = func(d time.Duration) inproc.Timer { return o.clock.NewTimer(d) }
 	}
-	unregister := inproc.RegisterHarness(dir, h.bridge)
-	for _, descriptor := range descriptors {
-		test := &testAdapter{h: h, descriptor: descriptor}
+	for id, descriptor := range descriptors {
+		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
 		test.bindResources()
 		rootOptions = append(rootOptions, embedded.Adapter(test))
+		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
+		for instanceID, config := range instanceMap {
+			if config.AdapterID == id {
+				fixture.Capabilities[instanceID] = fixtureCapabilities(config)
+			}
+		}
+		h.bridge.AdapterFixtures[adapterComponentID+"_"+id] = fixture
 	}
+	unregister := inproc.RegisterHarness(dir, h.bridge)
 
 	core, err := embedded.Start(ctx, rootOptions...)
 	if err != nil {

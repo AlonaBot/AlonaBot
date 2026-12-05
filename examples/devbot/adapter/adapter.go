@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk/action"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -28,10 +29,11 @@ type loopback struct {
 }
 
 // New 创建无需外部平台的回环 Adapter。
-func New() adapter.Adapter { return &loopback{clients: make(map[string]adapter.Core)} }
+func New() adapter.Adapter[*Instance] { return &loopback{clients: make(map[string]adapter.Core)} }
 
-func (a *loopback) Descriptor() *adapter.Descriptor {
-	return &adapter.Descriptor{AdapterID: adapterID, HTTP: []adapter.HTTPRoute{{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// HTTP 提供向开发回环账号交付消息的私有路由。
+func (a *loopback) HTTP() []adapter.HTTPRoute {
+	return []adapter.HTTPRoute{{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
@@ -64,10 +66,11 @@ func (a *loopback) Descriptor() *adapter.Descriptor {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})}}}
+	})}}
 }
 
-func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (adapter.Instance, error) {
+// Start 打开回环账号并登记交付入口。
+func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
 	var config struct{ Output string }
 	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
 		return nil, err
@@ -76,10 +79,11 @@ func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapt
 	a.clients[req.InstanceID] = core
 	a.mu.Unlock()
 	slog.Info("loopback instance started", "instance_id", req.InstanceID)
-	return &instance{owner: a, account: req.InstanceID, output: config.Output}, nil
+	return &Instance{owner: a, account: req.InstanceID, output: config.Output}, nil
 }
 
-type instance struct {
+// Instance 保存开发回环账号的运行状态。
+type Instance struct {
 	owner    *loopback
 	account  string
 	output   string      // 配置非空时覆盖写入最后一条发送的文本。
@@ -87,9 +91,10 @@ type instance struct {
 	stopped  atomic.Bool // Stop 与 Send 可并发调用。
 }
 
-func (i *instance) Account() adapter.Account         { return adapter.Account{ID: i.account} }
-func (*instance) Capabilities() []message.Capability { return nil }
-func (i *instance) Send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
+// Account 返回回环账号标识。
+func (i *Instance) Account() adapter.Account { return adapter.Account{ID: i.account} }
+
+func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	if i.stopped.Load() {
 		return nil, errcode.FailedPrecondition.New("loopback instance has stopped")
 	}
@@ -102,20 +107,56 @@ func (i *instance) Send(_ context.Context, to string, chain message.Chain) (*mes
 		}
 	}
 	number := fmt.Sprint(i.owner.sequence.Add(1))
-	indexes := make([]uint32, len(chain))
-	for n := range chain {
-		indexes[n] = uint32(n)
-	}
-	return &message.SendResult{
-		Status: message.SendAccepted, Session: to, AdapterInstanceID: i.account,
-		PrimaryPlatformMessageID: number, PlatformMessageIDs: []string{number},
-		PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartAccepted, PlatformMessageIDs: []string{number}}},
-	}, nil
+	receipt := adapter.NewReceipt(to, i.account)
+	receipt.Add(message.PartResult{SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{number}})
+	return receipt.Result(time.Now(), nil)
 }
-func (i *instance) Stop(context.Context) error {
+
+// Stop 关闭回环账号的交付入口。
+func (i *Instance) Stop(context.Context) error {
 	i.stopped.Store(true)
 	i.owner.mu.Lock()
 	delete(i.owner.clients, i.account)
 	i.owner.mu.Unlock()
 	return nil
+}
+
+// EchoParams 保存回环动作的文本。
+type EchoParams struct {
+	Text string `json:"text"`
+}
+
+// EchoResult 保存回环动作的响应。
+type EchoResult struct {
+	Text string `json:"text"`
+}
+
+// Echo 定义开发回环平台的会话动作。
+var Echo = action.Define[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
+
+// Registry 登记回环平台的发送格式与动作。
+func (*loopback) Registry() *adapter.Registry[*Instance] {
+	return adapter.NewRegistry[*Instance](adapterID).
+		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).
+		Actions(adapter.HandleAction(Echo, (*Instance).Echo))
+}
+
+// SendText 发送一个文本物理操作。
+func (i *Instance) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
+	return i.send(ctx, to, message.Chain{s})
+}
+
+// SendMention 独立发送一个提及物理操作。
+func (i *Instance) SendMention(ctx context.Context, to string, s message.MentionSegment) (*message.SendResult, *errcode.Error) {
+	return i.send(ctx, to, message.Chain{s})
+}
+
+// SendImage 发送一个图片物理操作。
+func (i *Instance) SendImage(ctx context.Context, to string, s message.ImageSegment) (*message.SendResult, *errcode.Error) {
+	return i.send(ctx, to, message.Chain{s})
+}
+
+// Echo 回传动作文本。
+func (i *Instance) Echo(_ context.Context, _ string, p EchoParams) (*adapter.ActionResult[EchoResult], *errcode.Error) {
+	return action.Value(EchoResult(p)), nil
 }

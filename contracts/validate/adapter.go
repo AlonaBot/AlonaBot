@@ -55,23 +55,12 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if key.version == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter extension %q has no version", key.name)
 		}
-		if !IsJSONObject([]byte(extension.GetSchemaJson())) {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "extension schema_json is not a JSON object")
-		}
-		var schema jsonschema.Schema
-		if err := json.Unmarshal([]byte(extension.GetSchemaJson()), &schema); err != nil {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse adapter extension %q schema: %v", key.name, err)
-		}
-		resolved, err := schema.Resolve(nil)
+		resolved, err := ResolveExtensionSchema(key.name, extension.GetSchemaJson())
 		if err != nil {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter extension %q schema: %v", key.name, err)
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "%v", err)
 		}
-		if extension.GetExampleJson() != "" {
-			var example any
-			if err := json.Unmarshal([]byte(extension.GetExampleJson()), &example); err != nil {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "decode adapter extension %q example: %v", key.name, err)
-			}
-			if err := resolved.Validate(example); err != nil {
+		if example := extension.GetExampleJson(); example != "" {
+			if err := ExtensionPayload(resolved, example); err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "validate adapter extension %q example: %v", key.name, err)
 			}
 		}
