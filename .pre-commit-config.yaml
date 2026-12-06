@@ -1,5 +1,6 @@
-# 提交前检查，与 CI 的 PR checks 使用同一组工具。安装：pre-commit install。
+# 提交前检查与提交消息校验，安装方式见 CONTRIBUTING.zh-CN.md。
 # 钩子修改文件后提交会中止；检查改动、重新暂存后再提交。
+default_stages: [pre-commit]
 repos:
   - repo: local
     hooks:
@@ -19,3 +20,8 @@ repos:
         language: system
         types: [go]
         pass_filenames: false
+      - id: commitcheck
+        name: commit message
+        entry: go run ./scripts/commitcheck --commit-msg
+        language: system
+        stages: [commit-msg]
