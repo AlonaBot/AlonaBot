@@ -7,14 +7,9 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/google/jsonschema-go/jsonschema"
 )
-
-type declaredEvent struct {
-	version uint32
-	schema  *jsonschema.Resolved
-}
 
 type actionKey struct {
 	name    string
@@ -29,19 +24,27 @@ type declaredAction struct {
 
 // declarations 缓存当前 Session 已校验的声明；由 Process.mu 保护其发布，发布后只读。
 type declarations struct {
+	resources   *adapter.Definitions
 	permissions map[string][]string // 每个已声明权限的传递闭包，含其自身
-	events      map[string]declaredEvent
-	extensions  map[extensionKey]*validate.ExtensionSchema
 	actions     map[actionKey]declaredAction
 }
 
 // compileDeclarations 从已通过注册边界的声明编译权限闭包和 Schema，返回当前 Session 的只读快照。
 func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error) {
-	result := declarations{permissions: make(map[string][]string), events: make(map[string]declaredEvent), extensions: make(map[extensionKey]*validate.ExtensionSchema), actions: make(map[actionKey]declaredAction)}
+	// 1. 编译事件和消息的递归资源规则，失败时不交付部分声明。
+	result := declarations{permissions: make(map[string][]string), actions: make(map[actionKey]declaredAction)}
+	var err error
+	result.resources, err = adapter.CompileDefinitions(descriptor)
+	if err != nil {
+		return declarations{}, err
+	}
+
+	// 2. 展开已校验的权限图，使当前 Session 交付事件时只需合并闭包。
 	graph := make(map[string][]string)
 	for _, permission := range descriptor.GetPermissions() {
 		graph[permission.GetName()] = permission.GetImplies()
 	}
+
 	// 注册边界已经保证无环且引用有效；在绑定时展开，交付只做集合合并。
 	for name := range graph {
 		seen := make(map[string]bool)
@@ -61,24 +64,8 @@ func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error)
 		}
 		slices.Sort(result.permissions[name])
 	}
-	for _, event := range descriptor.GetEvents() {
-		var schema jsonschema.Schema
-		if err := json.Unmarshal([]byte(event.GetSchemaJson()), &schema); err != nil {
-			return declarations{}, fmt.Errorf("parse adapter event %q schema: %w", event.GetName(), err)
-		}
-		resolved, err := schema.Resolve(nil)
-		if err != nil {
-			return declarations{}, fmt.Errorf("resolve adapter event %q schema: %w", event.GetName(), err)
-		}
-		result.events[event.GetName()] = declaredEvent{version: event.GetVersion(), schema: resolved}
-	}
-	for _, extension := range descriptor.GetExtensions() {
-		resolved, err := validate.ResolveExtensionSchema(extension.GetName(), extension.GetSchemaJson())
-		if err != nil {
-			return declarations{}, err
-		}
-		result.extensions[extensionKey{extension.GetName(), extension.GetVersion()}] = resolved
-	}
+
+	// 3. 冻结每个动作的版本、作用域及输入输出校验器，随 Session 一并发布。
 	for _, action := range descriptor.GetActions() {
 		resolved := make([]*jsonschema.Resolved, 0, 2)
 		for _, raw := range []string{action.GetParamsSchemaJson(), action.GetResultSchemaJson()} {
@@ -109,42 +96,4 @@ func (p *Process) platformPermissions(instanceID string, permissions []string) [
 	}
 	slices.Sort(expanded)
 	return slices.Compact(expanded)
-}
-
-func (d declarations) validateEvent(ev *pb.Event) error {
-	declared, ok := d.events[ev.GetEventType()]
-	payload := ev.GetEventPayload().GetAdapterEvent()
-	if !ok {
-		return fmt.Errorf("undeclared adapter event %q", ev.GetEventType())
-	}
-	if payload == nil {
-		return fmt.Errorf("adapter event %q requires adapter_event payload", ev.GetEventType())
-	}
-	if payload.GetVersion() != declared.version {
-		return fmt.Errorf("adapter event %q version %d differs from declared version %d", ev.GetEventType(), payload.GetVersion(), declared.version)
-	}
-	var value map[string]any
-	if err := json.Unmarshal([]byte(payload.GetPayloadJson()), &value); err != nil {
-		return fmt.Errorf("decode adapter event %q payload: %w", ev.GetEventType(), err)
-	}
-	if value == nil {
-		return fmt.Errorf("adapter event %q payload_json is not a JSON object", ev.GetEventType())
-	}
-	if err := declared.schema.Validate(value); err != nil {
-		return fmt.Errorf("validate adapter event %q payload: %w", ev.GetEventType(), err)
-	}
-	return nil
-}
-
-// CheckEvent 按事件所属实例当前 Session 的声明校验扩展载荷，供 Core 改写后复检。
-func (i *instance) CheckEvent(ev *pb.Event) error {
-	p := i.process
-	p.mu.Lock()
-	current := i.id == ev.GetAdapterInstanceId() && i.running && p.session != nil && i.session == p.session.Session
-	declared := p.declarations
-	p.mu.Unlock()
-	if !current {
-		return fmt.Errorf("adapter event instance %q has no current session", ev.GetAdapterInstanceId())
-	}
-	return declared.validateEvent(ev)
 }

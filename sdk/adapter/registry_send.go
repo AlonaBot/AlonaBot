@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"context"
+	"errors"
 
 	"github.com/AlonaBot/AlonaBot/contracts/markdown"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -9,11 +10,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"google.golang.org/protobuf/proto"
 )
 
 // checkMessage 检查 Core 授权后的原始来源及平台组合，保留预检状态和安全错误。
 func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (message.SupportStatus, *errcode.Error) {
-	rendered, safe := b.checkChain(raw, false)
+	rendered, safe := b.checkChain(raw, target, false)
 	if safe != nil {
 		return message.SupportUnsupported, safe
 	}
@@ -41,7 +43,7 @@ func (b *boundAdapter[I]) checkCombination(instance I, ctx context.Context, to s
 // send 在整链检查后执行整链或逐段发送，保留物理回执及首个安全错误。
 func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (*message.SendResult, *errcode.Error) {
 	// 1. 在任何发送之前检查结构、支持策略及所有扩展载荷。
-	rendered, safe := b.checkChain(raw, true)
+	rendered, safe := b.checkChain(raw, target, true)
 	if safe != nil {
 		return nil, safe
 	}
@@ -53,7 +55,11 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	}
 
 	// 按钮和受管媒体由 Core 用签发前的原链预检。租约会替换来源类别，签发会补入令牌。
-	if !validate.NeedsSendPreparation(raw) {
+	needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
+	if err != nil {
+		return nil, registryValidationError(err)
+	}
+	if !needsPreparation {
 		original := chain
 		if rendered != raw {
 			original = convert.ChainFromProto(raw, target)
@@ -80,9 +86,10 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	return sendSegments(instance.(I), ctx, to, target.GetAdapterInstanceId(), operations)
 }
 
-// checkChain 按冻结格式和扩展结构检查整链，再返回 Markdown 渲染副本；raw 保持原值。
+// checkChain 按冻结格式和扩展结构检查整链，再返回 Markdown 渲染副本。
+// 资源检查可能规范化 raw 中的扩展 JSON，标准片段保持原值。
 // prepared 表示 Core 已完成来源准入。
-func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool) (*pb.MessageChain, *errcode.Error) {
+func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool) (*pb.MessageChain, *errcode.Error) {
 	// 1. 在通用结构校验前识别无整链实现的附着片段，统一返回 UNSUPPORTED。
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
@@ -92,17 +99,15 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool) (*pb.M
 		}
 	}
 	if err := validate.AdapterChain(raw); err != nil {
-		failure := err.(*validate.Error)
-		return nil, errcode.Code(failure.Code).New(failure.Message)
+		return nil, registryValidationError(err)
+	}
+	if err := b.checkResourceStructure(raw, target); err != nil {
+		return nil, registryValidationError(err)
 	}
 
 	// 2. 使用冻结描述校验格式与策略，已准备的媒体沿用 Core 的来源检查结果。
-	checkFormats := validate.DeclaredFormats
-	if prepared {
-		checkFormats = validate.AdapterFormats
-	}
-	if failure := checkFormats(b.formats, raw); failure != nil {
-		return nil, errcode.Code(failure.Code).New(failure.Message)
+	if err := b.definitions.CheckFormats(raw, target, b.formats, prepared); err != nil {
+		return nil, registryValidationError(err)
 	}
 
 	// 3. 原格式通过策略门禁后再渲染，独立 Markdown 交给同一个 TextSender。
@@ -117,6 +122,29 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, prepared bool) (*pb.M
 		}
 	}
 	return rendered, nil
+}
+
+// checkResourceStructure 验证扩展内的原生资源，保留传入引用的账号字段。
+func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target *pb.Target) error {
+	attached := func(segment *pb.Segment) error {
+		return validate.AdapterChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, segment}})
+	}
+	return b.definitions.WalkChain(proto.CloneOf(chain), target, validate.ResourceVisitor{
+		Chain: func(chain *pb.MessageChain, _ *pb.Target) error { return validate.AdapterChain(chain) },
+		Media: func(source *pb.MediaSource) error {
+			return attached(&pb.Segment{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}})
+		},
+		Reference: func(reference *pb.ReferenceSegment, _ *pb.Target) error {
+			// 原生句柄没有账号字段；Core 已完成目标授权，这里只补结构校验所需的账号。
+			if reference.Target != nil && reference.Target.AccountId == "" {
+				reference.Target.AccountId = target.GetAccountId()
+			}
+			return attached(&pb.Segment{Data: &pb.Segment_Reference{Reference: reference}})
+		},
+		Buttons: func(buttons *pb.ButtonsSegment) error {
+			return attached(&pb.Segment{Data: &pb.Segment_Buttons{Buttons: buttons}})
+		},
+	})
 }
 
 // prepareSegments 递归校验扩展 Schema 并解码类型化载荷，返回尚未执行的顶层发送操作。
@@ -175,4 +203,13 @@ func segmentKey(segment message.Segment) message.FormatKey {
 	default:
 		return message.FormatKey{}
 	}
+}
+
+// registryValidationError 保留共享格式校验的错误码；一般资源解码错误以参数无效返回。
+func registryValidationError(err error) *errcode.Error {
+	var validation *validate.Error
+	if errors.As(err, &validation) {
+		return errcode.Code(validation.Code).New(validation.Message)
+	}
+	return errcode.InvalidArgument.New(err.Error())
 }

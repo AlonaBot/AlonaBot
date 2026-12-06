@@ -39,7 +39,7 @@ type Options struct {
 	Global         *wire.Budget                                                                  // 排队事件占用的 Core 全局预算；nil 时不限额
 	Adapters       *adapter.Registry                                                             // 账号用户名查询
 	Send           ServiceFunc                                                                   // usage 与自动回复发送
-	Prepare        func(*pb.Event, Caller) (*pb.Event, error)                                    // 按接收 Session 准备媒体；nil 时原样派发
+	Prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)              // 按接收 Session 准备媒体；nil 时原样派发
 	Prefixes       func(ctx context.Context, target *pb.Target) ([]string, error)                // nil 时所有实例使用 ["/"]
 	Buttons        func(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error) // nil 时丢弃按钮点击
 	Intercept      func(ctx context.Context, ev *pb.Event) (handled bool)                        // 入队前在锁外消费 Core 事件；nil 时跳过
@@ -53,7 +53,7 @@ type Options struct {
 // Continuations 接入 Handler 结束通知、入站等待匹配及插件释放。
 type Continuations interface {
 	Finished(inv *Invocation, ok bool)
-	Match(ev *pb.Event) bool
+	Match(ev *pb.Event, definitions *adapter.Definitions) bool
 	Release(c Caller)
 }
 
@@ -91,7 +91,10 @@ func (r *Router) Deliver(ctx context.Context, ev *pb.Event) error {
 	return r.deliverTo(ctx, ev, "")
 }
 
+// deliverTo 将事件交给锁外拦截器或有界队列，recipient 非空时限定后续插件候选。
+// 拦截消费立即发布一次无 Handler 的终态；排队事件由 run 完成观察，接纳失败保留原错误。
 func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) error {
+	// 1. 先检查调用存活和 Router 状态，确认消费无需等待派发槽。
 	if err := ctx.Err(); err != nil {
 		r.metrics.Add("", "event", "cancelled")
 		return err
@@ -106,9 +109,12 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		// 确认解析会查询插件身份，必须在锁外执行且无需等待派发槽。
 		if r.intercept(ctx, ev) {
 			r.logEvent(ctx, ev)
+			r.publishDispatch(Dispatch{InstanceID: ev.GetAdapterInstanceId(), SourceEventID: ev.GetSourceEventId()})
 			return nil
 		}
 	}
+
+	// 2. 普通事件在锁下检查队列和全局预算，失败时保持未入队。
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -130,8 +136,11 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		r.metrics.Add("", "event", "dropped_budget")
 		return adapter.ErrQueueFull
 	}
+
+	// 3. 固定来源、接收者和处理期限后入队，运行链统一发布最终结果。
 	r.observeMenuChatLocked(ev)
 	event := retainEvent(ev)
+	event.definitions = adapter.EventDefinitions(ctx)
 	event.recipient = recipient
 	if r.requestTimeout > 0 {
 		event.deadline = time.Now().Add(r.requestTimeout)

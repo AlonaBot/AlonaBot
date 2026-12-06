@@ -126,7 +126,13 @@ func (r *Registry) Remove(instanceID string) {
 	delete(r.epochs, instanceID)
 }
 
-// NodesReader 查询当前目标内的完整递归节点，保留结果与错误。
+// ForwardNode 保留已校验、已登记的转发节点及其在本次平台响应中的位置。
+type ForwardNode struct {
+	OriginalIndex int // 平台原始列表的零基下标，后续过滤与授权均沿用此值。
+	Content       *pb.ForwardItem
+}
+
+// NodesReader 查询当前目标内的完整递归节点，保留原始下标、有效结果与错误。
 type NodesReader interface {
-	ReadNodes(context.Context, *pb.Target, *pb.ForwardSegment) ([]*pb.ForwardItem, *pb.ErrorInfo)
+	ReadNodes(context.Context, *pb.Target, *pb.ForwardSegment) ([]ForwardNode, *pb.ErrorInfo)
 }

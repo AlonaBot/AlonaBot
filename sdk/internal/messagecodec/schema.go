@@ -15,14 +15,20 @@ import (
 
 // Schema 推导与 Go JSON 编码一致的载荷形状。
 func Schema[T any]() (*jsonschema.Schema, error) {
-	// 1. 按 encoding/json 的字段选择结果展开匿名嵌入，保留具名嵌入的对象边界。
+	types, chain, err := resourceSchemas()
+	if err != nil {
+		return nil, err
+	}
+
+	// 1. 按 encoding/json 的字段规则投影嵌入字段，并保留 json.Number 的数字编码。
+	types[reflect.TypeFor[json.Number]()] = &jsonschema.Schema{Type: "number"}
 	projected, err := inferenceType(reflect.TypeFor[T](), make(map[reflect.Type]bool))
 	if err != nil {
 		return nil, err
 	}
 
 	// 2. 由推导库生成类型约束、必填字段和字段说明。
-	schema, err := jsonschema.ForType(projected, nil)
+	schema, err := jsonschema.ForType(projected, &jsonschema.ForOptions{TypeSchemas: types})
 	if err != nil {
 		return nil, err
 	}
@@ -30,6 +36,12 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 	// 3. 按原始类型核对自定义编码，并校正 bytes、string 标签与 nil map。
 	if err := matchJSONEncoding(reflect.TypeFor[T](), schema); err != nil {
 		return nil, err
+	}
+	if referencesChain(schema) {
+		if schema.Defs == nil {
+			schema.Defs = make(map[string]*jsonschema.Schema)
+		}
+		schema.Defs[chainDefinition] = chain
 	}
 	return schema, nil
 }
@@ -39,6 +51,10 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 	// 1. 解开指针，保留库已支持的标准编码，拒绝无法推导的自定义编码。
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
+	}
+
+	if resourceType(t) || t == reflect.TypeFor[json.Number]() {
+		return nil
 	}
 
 	// 推导库已为这两个标准类型提供与其自定义编码一致的 Schema。
@@ -94,7 +110,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 // inferenceType 将结构体投影为 JSON 可见字段供库推导，保留字段标签和容器形状；类型环返回错误。
 func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, error) {
 	// 1. 保留库认识的标准编码类型，并阻止递归类型无限展开。
-	if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
+	if resourceType(t) || t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
 		return t, nil
 	}
 	if active[t] {
@@ -143,4 +159,25 @@ func encodedStringSchema(schema *jsonschema.Schema, nullable bool) {
 		schema.Type = ""
 		schema.Types = []string{"null", "string"}
 	}
+}
+
+// referencesChain 检查 Schema 是否引用本地原生消息链定义；nil 表示没有引用。
+func referencesChain(schema *jsonschema.Schema) bool {
+	if schema == nil {
+		return false
+	}
+	if schema.Ref == "#/$defs/"+chainDefinition {
+		return true
+	}
+	for _, property := range schema.Properties {
+		if referencesChain(property) {
+			return true
+		}
+	}
+	for _, definition := range schema.Defs {
+		if referencesChain(definition) {
+			return true
+		}
+	}
+	return referencesChain(schema.Items) || referencesChain(schema.AdditionalProperties)
 }

@@ -130,6 +130,30 @@ Extensions expose name/version through `Key`, immediately encode and retain a ty
 
 Action definitions expose `Declaration`, `EncodeParams`, `DecodeParams`, `EncodeResult` and `DecodeResult`. Scopes are `action.ScopeChat` and `action.ScopeAccount`. `Call` preserves the complete `Result.Raw` alongside any safe error and stores the decoded value in `Result.Value`. If decoding fails, it returns the original JSON with the decoding error. `CallRaw` returns the original JSON and the call error. `action.Value` constructs a typed result; `action.FromRaw` retains and decodes original JSON. Methods bound through `adapter.HandleAction` return `adapter.ActionResult`: set `Raw` when platform JSON is available, or set `Value` for the binding to encode.
 
+## Native extension resources
+
+Extension formats and Adapter events can directly contain `message.MediaSource`, `ReferenceSegment`, `ButtonsSegment`, and `Chain`. Schema inference annotates those nodes with `x-alonabot-resource`, such as `{"type":"media","version":1}`. Arrays, maps, and pointers keep their native shape; nullable resources retain `null`. Core and SDK share compilation, exact numeric validation, and resource location from that definition Schema.
+
+```go
+type MediaCard struct {
+    Title string              `json:"title"`
+    Image message.MediaSource `json:"image"`
+}
+var ImageCard = message.DefineExtension[MediaCard]("sample.image_card", 1)
+var MediaReceived = event.Define[MediaCard]("sample.media_received", 1)
+```
+
+Send typed content through `ImageCard.Segment(card)`. Given a `message.MessageFormat` from the instance's extension catalog, `message.FromFormat(format, rawJSON)` constructs the same segment. Use native JSON from `json.Marshal(card)`, retaining media field names such as `MediaRef`, `Incoming`, and `MIME`. Chain JSON is an array of segments with `type` and `value`, for example `[{"type":"text","value":{"Text":"hello","Format":0,"Entities":null}}]`. `message.StandardFormats()` continues to provide the existing Agent tool shapes and source options.
+
+Resource location follows `properties`, `items`, `prefixItems`, `additionalProperties`, and local JSON Pointer `$ref` until a resource node. That resource's model owns its contents. Matching resource declarations at one payload position merge into a single visitor call; conflicting declarations report their locations during compilation. Registration rejects static references that cycle at the same payload position. Restrictions on anchor references, dynamic references, and nested schema IDs apply only to resources and paths leading to them; ordinary branches retain the reference syntax and dynamic scope accepted by the shared resolver. Registration rejects `oneOf`, `anyOf`, and `allOf` outside resources; the chain processor handles its segment union and nested extensions. Changes to a definition's shape require a new version.
+
+Send, Edit, and CheckMessage process resources against the target instance's frozen definitions. After each BeforeSend response and before final side effects, Core completes references, checks structure and format/source policies, authorizes every media source with trusted MIME, and runs read-only combination preflight when needed. Actual sends and edits then issue buttons and prepare media leases. Failure or cancellation releases acquired leases. The Adapter receives prepared sources and button tokens in the same native JSON. Public Sources describe caller-accessible sources; a `platform_file` resolved by Core for this operation retains its existing authorization.
+
+An edit body must contain exactly one text or declared extension segment, with optional existing buttons. Original message-ID, instance edit-capability, and reply-decoration conditions for text edits remain in effect. After validation and preparation, Core calls `Editor.Edit` once and preserves both the platform receipt and error.
+
+The protocol version is **2.0**. Build Core, plugins, Adapters, Agent, and WebUI from matching SDK sources when upgrading. An authenticated peer using an older major receives `FAILED_PRECONDITION: protocol major version mismatch`. The Protobuf package path `alonabot/v1` and existing payload `schemaVersion=1` stay unchanged.
+
+
 ## Register Adapter implementations
 
 `Adapter[I].Registry()` returns `Registry[I]`, and `Start` returns that instance type. Instances implement standard Senders; `ChainSender` handles complete chains. Enable Markdown explicitly with `Support(message.StandardMarkdown.Key(), policy)` and implement `TextSender`. Quotes and buttons also require `ChainSender`. `Support` accepts version 1 standard format keys; unknown names or versions fail during freezing. Use `WithCombinations` for descriptions, `WithCheck` for read-only checks, and `HTTPProvider.HTTP()` for hosted routes.

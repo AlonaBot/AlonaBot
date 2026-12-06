@@ -24,12 +24,15 @@ const adapterID = "devloop"
 
 type loopback struct {
 	mu       sync.Mutex
-	clients  map[string]adapter.Core // mu 保护实例启停与 HTTP 查找。
-	sequence atomic.Uint64           // HTTP 注入和发送共享单调递增的消息 ID。
+	files    map[string]map[string][]byte // mu 保护各实例收到的平台文件。
+	clients  map[string]adapter.Core      // mu 保护实例启停与 HTTP 查找。
+	sequence atomic.Uint64                // HTTP 注入和发送共享单调递增的消息 ID。
 }
 
 // New 创建无需外部平台的回环 Adapter。
-func New() adapter.Adapter[*Instance] { return &loopback{clients: make(map[string]adapter.Core)} }
+func New() adapter.Adapter[*Instance] {
+	return &loopback{clients: make(map[string]adapter.Core), files: make(map[string]map[string][]byte)}
+}
 
 // HTTP 提供向开发回环账号交付消息的私有路由。
 func (a *loopback) HTTP() []adapter.HTTPRoute {
@@ -66,7 +69,7 @@ func (a *loopback) HTTP() []adapter.HTTPRoute {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})}}
+	})}, a.mediaRoute()}
 }
 
 // Start 打开回环账号并登记交付入口。
@@ -77,6 +80,7 @@ func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapt
 	}
 	a.mu.Lock()
 	a.clients[req.InstanceID] = core
+	a.files[req.InstanceID] = make(map[string][]byte)
 	a.mu.Unlock()
 	slog.Info("loopback instance started", "instance_id", req.InstanceID)
 	return &Instance{owner: a, account: req.InstanceID, output: config.Output}, nil
@@ -122,6 +126,7 @@ func (i *Instance) Stop(context.Context) error {
 	i.stopped.Store(true)
 	i.owner.mu.Lock()
 	delete(i.owner.clients, i.account)
+	delete(i.owner.files, i.account)
 	i.owner.mu.Unlock()
 	return nil
 }
@@ -142,6 +147,8 @@ var Echo = action.Define[EchoParams, EchoResult]("devloop.echo", 1, action.Scope
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {
 	return adapter.NewRegistry[*Instance](adapterID).
+		Messages(adapter.Handle(ImageCard, (*Instance).SendMediaCard)).
+		Events(MediaReceived).
 		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).
 		Actions(adapter.HandleAction(Echo, (*Instance).Echo))
 }

@@ -12,7 +12,7 @@ import (
 const markdownCapability = "message.markdown"
 
 // renderMarkdown 按原格式检查通用 Markdown，再渲染为带格式归属的文本；入参保持原值。
-func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, target *pb.Target) (*pb.MessageChain, *pb.ErrorInfo) {
+func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
 	// 1. 递归识别通用与原生格式，普通文本沿用原链，混用时拒绝。
 	var generic, native bool
 	var scan func(*pb.MessageChain)
@@ -33,11 +33,7 @@ func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, ta
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "generic Markdown and platform-native Markdown cannot be mixed"}
 	}
 
-	// 2. 从目标实例核对 Markdown 能力及专属策略。
-	instance, ok := s.adapters.Get(target.GetAdapterInstanceId())
-	if !ok {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
-	}
+	// 2. 核对已解析实例的 Markdown 能力及专属策略。
 	supported := false
 	for _, capability := range instance.Capabilities() {
 		if capability.Name == markdownCapability && capability.Supported {

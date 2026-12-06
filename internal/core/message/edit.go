@@ -63,21 +63,21 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return editRejected(rejectedTarget, safe)
 	}
 
-	// 3. 校验原消息 ID、片段结构以及编辑专属的组合限制。
+	// 3. 校验待编辑的原平台消息 ID。
 	if request.PlatformMessageId == "" {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "platform_message_id is empty")
 	}
-	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
-		return editRejected(target, safe)
-	}
 
-	// 4. 校验实例身份绑定与显式声明的编辑能力。
+	// 4. 固定实例并检查编辑链、能力及接口，再延续文本回复修饰。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
 	}
 	if target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
+	}
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
+		return editRejected(target, safe)
 	}
 	supported := false
 	for _, capability := range instance.Capabilities() {
@@ -90,21 +90,43 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if !supported || !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
 	}
-	chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
-	if safe != nil {
-		return editRejected(target, safe)
+	// 自动回复修饰只延续文本正文；扩展正文保持其定义原生载荷。
+	if editText(request.Chain) {
+		chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
+		if safe != nil {
+			return editRejected(target, safe)
+		}
+		request.Chain = chain
 	}
-	request.Chain = chain
-	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
 		return editRejected(target, safe)
 	}
 
 	// 5. 改写后仍须符合编辑片段限制，拒绝时不签发按钮、不调用平台。
+	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+		if safe := s.checkEdit(ctx, chain, instance); safe != nil {
+			return safe
+		}
+		if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
+			return safe
+		}
+		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
+			return safe
+		}
+		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
+		if safe != nil {
+			return safe
+		}
+		return s.checkPreparation(ctx, instance, target, authorized, needed)
+	}
 	if s.hooks != nil {
 		previousHook := proto.CloneOf(request.Chain)
 		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo {
+			if safe := s.completeReferences(instance, chain, target); safe != nil {
+				return safe
+			}
 			restoreEquivalentMarkdownOrigins(previousHook, chain)
-			if safe := s.checkEdit(ctx, chain, target); safe != nil {
+			if safe := check(chain); safe != nil {
 				return safe
 			}
 			previousHook = proto.CloneOf(chain)
@@ -118,23 +140,28 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 6. 最后一次改写后核对实例格式及限额，再为本次编辑的按钮签发 token。
-	if safe := s.checkEdit(ctx, request.Chain, target); safe != nil {
+	// 6. 最终正文完成全部只读门禁后，再签发按钮并取得媒体消费租约。
+	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
 		return editRejected(target, safe)
 	}
-	if describer, ok := instance.(adapter.MessageDescriber); ok {
-		description, safe := describer.DescribeMessage(ctx)
-		if safe != nil {
-			return editRejected(target, safe)
-		}
-		if safe := checkDeclaredFormats(description, request.Chain); safe != nil {
-			return editRejected(target, safe)
-		}
+	if safe := s.validateResources(ctx, target, instance, request.Chain); safe != nil {
+		return editRejected(target, safe)
 	}
-	if s.issue != nil {
-		if err := s.issue(ctx, caller, target, request.Chain); err != nil {
-			return editRejected(target, rejectError(target, err).Err)
-		}
+	authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
+	if safe != nil {
+		return editRejected(target, safe)
+	}
+	if safe := s.checkPreparation(ctx, instance, target, authorized, needed); safe != nil {
+		return editRejected(target, safe)
+	}
+	request.Chain = authorized
+	if err := s.issueResources(ctx, caller, target, instance, request.Chain); err != nil {
+		return editRejected(target, rejectError(target, err).Err)
+	}
+	release, err := s.leaseResources(ctx, caller, target, instance, request.Chain)
+	defer release()
+	if err != nil {
+		return editRejected(target, rejectError(target, err).Err)
 	}
 	var complete func(*pb.SendResult, *pb.ErrorInfo)
 	if s.hooks != nil {
@@ -162,28 +189,44 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return response(result, safe)
 }
 
+// checkEditChain 检查已渲染链恰有一条 text 或 extension 正文及可选按钮，入参保持原值。
+// 通用结构或编辑组合无效时返回 INVALID_ARGUMENT；扩展声明与平台支持策略由调用者另行核对。
 func checkEditChain(chain *pb.MessageChain) *pb.ErrorInfo {
 	invalid := func(message string) *pb.ErrorInfo {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: message}
 	}
+
+	// 1. 先校验通用结构，包括片段字段、引用和按钮数量。
 	if err := validate.Chain(chain); err != nil {
 		return invalid(err.Error())
 	}
-	texts := 0
+
+	// 2. 再限定编辑正文的类型和数量，按钮沿用通用结构的约束。
+	bodies := 0
 	for _, segment := range chain.Segments {
 		switch segment.GetData().(type) {
-		case *pb.Segment_Text:
-			texts++
+		case *pb.Segment_Text, *pb.Segment_Extension:
+			bodies++
 		case *pb.Segment_Buttons:
 			// buttons 的数量和内容已由 validate.Chain 校验。
 		default:
-			return invalid("edit chain allows only text and buttons segments")
+			return invalid("edit chain allows one text or extension body and optional buttons")
 		}
 	}
-	if texts != 1 {
-		return invalid("edit chain requires exactly one text segment")
+	if bodies != 1 {
+		return invalid("edit chain requires exactly one text or extension body")
 	}
 	return nil
+}
+
+// editText 报告链的正文是否为渲染后的文本；扩展正文沿用原生载荷，不添加文本修饰。
+func editText(chain *pb.MessageChain) bool {
+	for _, segment := range chain.Segments {
+		if segment.GetText() != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
@@ -194,8 +237,8 @@ func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
 }
 
 // checkEdit 将 chain 的 Markdown 片段替换为渲染文本，再检查编辑专属结构；其余字段保持原值。
-func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, target *pb.Target) *pb.ErrorInfo {
-	rendered, safe := s.renderMarkdown(ctx, chain, target)
+func (s *Service) checkEdit(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) *pb.ErrorInfo {
+	rendered, safe := s.renderMarkdown(ctx, chain, instance)
 	if safe != nil {
 		return safe
 	}

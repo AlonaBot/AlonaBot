@@ -14,6 +14,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/clock"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -27,8 +28,8 @@ type Options struct {
 	Max             int           // 每个 Session 已登记与正在运行的总数，取 CONTINUATION_MAX。
 	Timeout         time.Duration // 独立调用的期限，取 CONTINUATION_TIMEOUT。
 	Call            func(ctx context.Context, inv *router.Invocation, continuationOf uint64, deadline time.Time) (wire.Response, error)
-	Prepare         func(*pb.Event, router.Caller) (*pb.Event, error) // nil 时原样交付。
-	Caller          func(pluginID string) (router.Caller, bool)       // 由 Router.Caller 查询当前激活绑定。
+	Prepare         func(*pb.Event, router.Caller, *adapter.Definitions) (*pb.Event, error) // nil 时原样交付。
+	Caller          func(pluginID string) (router.Caller, bool)                             // 由 Router.Caller 查询当前激活绑定。
 	AcquireActivity func(c router.Caller) (release func(), err error)
 }
 
@@ -251,7 +252,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 }
 
 // Match 消费同一 Target 与 Actor 的下一条 message.created，并为等待 Session 准备事件。
-func (m *Manager) Match(ev *pb.Event) bool {
+func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 	if ev.GetEventType() != "message.created" || ev.GetActor() == nil || ev.GetTarget() == nil {
 		return false
 	}
@@ -274,7 +275,7 @@ func (m *Manager) Match(ev *pb.Event) bool {
 	prepared := ev
 	var prepareError error
 	if m.opt.Prepare != nil {
-		prepared, prepareError = m.opt.Prepare(ev, w.caller)
+		prepared, prepareError = m.opt.Prepare(ev, w.caller, definitions)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

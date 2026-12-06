@@ -328,7 +328,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 			return hooks.PreEvent(ctx, ev)
 		}})
 	a.router.RegisterCommandList(a.mux)
-	hooks = hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, CheckEvent: a.checkAdapterEvent, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: a.acquireActivity})
+	hooks = hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: a.acquireActivity})
 	a.hooks = hooks
 	messages = message.New(a.adapters, p, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
 	messages.SetObserver(a.router.ObserveReply)
@@ -1455,19 +1455,6 @@ func packageResources(dir string) (genresources.Resources, error) {
 		g.I18n[file.Name()] = raw
 	}
 	return g, nil
-}
-
-// checkAdapterEvent 按事件所属实例当前 Session 的 Adapter 声明复检 PreEvent 改写后的扩展事件。
-func (a *assembly) checkAdapterEvent(ev *pb.Event) error {
-	instance, ok := a.adapters.Get(ev.GetAdapterInstanceId())
-	if !ok {
-		return fmt.Errorf("adapter instance %q is unavailable", ev.GetAdapterInstanceId())
-	}
-	checker, ok := instance.(interface{ CheckEvent(*pb.Event) error })
-	if !ok {
-		return fmt.Errorf("adapter instance %q cannot validate extension events", ev.GetAdapterInstanceId())
-	}
-	return checker.CheckEvent(ev)
 }
 
 // loadExecutableResources 将资源与当前二进制摘要配对；重建改变身份时保留旧 Session。

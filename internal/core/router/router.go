@@ -104,7 +104,7 @@ type Router struct {
 	requestTimeout time.Duration
 	adapters       *adapter.Registry
 	send           ServiceFunc
-	prepare        func(*pb.Event, Caller) (*pb.Event, error)
+	prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)
 	prefixes       func(context.Context, *pb.Target) ([]string, error)
 	buttons        func(context.Context, *pb.Event) (string, string, error)
 	intercept      func(context.Context, *pb.Event) bool
@@ -376,6 +376,7 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 // dispatch 把一个可信事件分发给插件：依次经过会话准入、预处理、多轮等待、命令、Agent、Raw 和其余事件路由，
 // 任一阶段返回 STOP 或 ctx 结束时停止。
 func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
+	ctx = adapter.WithDefinitions(ctx, event.definitions)
 	ev := event.retained
 	if r.policy != nil {
 		if failure := r.policy.CheckSessionAccess(ctx, ev.GetTarget()); failure != nil {
@@ -469,7 +470,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	}
 
 	// 3. 多轮等待先于命令匹配取走匹配的消息。
-	if ev.GetEventType() == "message.created" && r.continuations != nil && r.continuations.Match(ev) {
+	if ev.GetEventType() == "message.created" && r.continuations != nil && r.continuations.Match(ev, event.definitions) {
 		return
 	}
 
@@ -675,7 +676,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	prepared := ev
 	if r.prepare != nil {
 		var err error
-		prepared, err = r.prepare(ev, c.caller)
+		prepared, err = r.prepare(ev, c.caller, event.definitions)
 		if err != nil {
 			return wire.Response{}, fmt.Errorf("prepare handler event: %w", err)
 		}
@@ -688,7 +689,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		command, err = bind(prepared)
 		if err != nil {
 			// 参数错误的 usage 同样回复可信原消息，并保留到本条分发结束。
-			event.invocation = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget()), TraceID: trace}
+			event.invocation = &Invocation{Definitions: event.definitions, ProfileID: profileID, Depth: 1, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget()), TraceID: trace}
 			event.finished = append(event.finished, event.invocation.Begin())
 			phase = debugapi.PhaseArguments
 			return wire.Response{}, fmt.Errorf("%w: %w", errCommandArguments, err)
@@ -721,9 +722,9 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	r.mu.Unlock()
 	defer r.finishCall(key)
 
-	inv := &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: prepared, DefaultTarget: proto.CloneOf(event.retained.GetTarget()), Chain: slices.Clone(request.Context.PluginChain), Scopes: slices.Clone(request.Context.Scopes), RouteID: request.RouteId, candidate: *c, request: request, TraceID: trace}
+	inv := &Invocation{Definitions: event.definitions, ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: prepared, DefaultTarget: proto.CloneOf(event.retained.GetTarget()), Chain: slices.Clone(request.Context.PluginChain), Scopes: slices.Clone(request.Context.Scopes), RouteID: request.RouteId, candidate: *c, request: request, TraceID: trace}
 	// 根只保存入站绑定；媒体准备与插件可见载荷均不能替换回复来源。
-	inv.Root = &Invocation{ProfileID: profileID, PluginID: c.pluginID, RouteID: request.RouteId, Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget())}
+	inv.Root = &Invocation{Definitions: event.definitions, ProfileID: profileID, PluginID: c.pluginID, RouteID: request.RouteId, Event: proto.CloneOf(event.retained), DefaultTarget: proto.CloneOf(event.retained.GetTarget())}
 	inv.Root.Root = inv.Root
 	event.invocation = inv
 	event.finished = append(event.finished, inv.Begin())
@@ -777,6 +778,7 @@ func (r *Router) CallContinuation(ctx context.Context, inv *Invocation, continua
 
 	next := &Invocation{ProfileID: inv.ProfileID, Root: inv.Root, Depth: inv.Depth, PluginID: inv.PluginID, Event: request.Event, DefaultTarget: proto.CloneOf(inv.DefaultTarget), Chain: slices.Clone(inv.Chain), Scopes: slices.Clone(inv.Scopes), SendForbidden: inv.SendForbidden, RouteID: inv.RouteID, Continuation: true, candidate: inv.candidate, request: request, TraceID: inv.TraceID}
 	next.dispatch, next.OnWait, next.OnWaitMatch = inv.dispatch, inv.OnWait, inv.OnWaitMatch
+	next.Definitions = inv.Definitions
 	defer next.Begin()()
 	key := inFlightKey{caller: inv.candidate.caller, eventID: inv.Event.GetEventId()}
 	r.mu.Lock()

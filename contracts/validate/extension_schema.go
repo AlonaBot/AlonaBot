@@ -14,8 +14,9 @@ import (
 
 // ExtensionSchema 保存不可变的扩展定义与可复用的结构校验器。
 type ExtensionSchema struct {
-	source   map[string]any
-	ordinary *jsonschema.Resolved
+	source    map[string]any
+	ordinary  *jsonschema.Resolved
+	locations map[string]*resourceLocation // 定义内的资源路径与引用关系，编译后只读。
 }
 
 // ResolveExtensionSchema 在注册时解析并校验扩展 Schema。
@@ -43,7 +44,13 @@ func ResolveExtensionSchema(name, raw string) (*ExtensionSchema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve adapter extension %q schema: %w", name, err)
 	}
-	return &ExtensionSchema{source: source, ordinary: ordinary}, nil
+
+	// 4. 基于已认可的引用语法检查环与资源路径，普通分支沿用共享校验器。
+	locations, err := compileResourceLocations(source)
+	if err != nil {
+		return nil, fmt.Errorf("definition %q: %w", name, err)
+	}
+	return &ExtensionSchema{source: source, ordinary: ordinary, locations: locations}, nil
 }
 
 // ExtensionPayload 按冻结 Schema 校验完整的 JSON 对象。

@@ -80,11 +80,8 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 			if format.Status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
 				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("adapter instance declares message format %q unsupported", name)}
 			}
-			if source != nil && len(format.Sources) > 0 && (!prepared || !isManagedSource(source)) {
-				source := sourceName(source)
-				if !slices.Contains(format.Sources, source) {
-					return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("message format %q does not support source %q", name, source)}
-				}
+			if safe := formatSource(format, source, prepared); safe != nil {
+				return safe
 			}
 			if exceedsTextLimit(text, format.TextLimit) {
 				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("message format %q exceeds text limit", name)}
@@ -101,6 +98,17 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 			if safe := declaredFormats(description, item.GetChain(), prepared); safe != nil {
 				return safe
 			}
+		}
+	}
+	return nil
+}
+
+// formatSource 检查调用时的来源类型；受管来源在 Core 准备后沿用原准入结果。
+func formatSource(format *pb.MessageFormat, source *pb.MediaSource, prepared bool) *Error {
+	if source != nil && len(format.Sources) > 0 && (!prepared || !isManagedSource(source)) {
+		name := sourceName(source)
+		if !slices.Contains(format.Sources, name) {
+			return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("message format %q does not support source %q", format.Name, name)}
 		}
 	}
 	return nil

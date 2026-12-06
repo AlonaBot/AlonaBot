@@ -13,13 +13,33 @@ import tarfile
 import time
 
 
-INSPECTOR = r'''// inspect 输出实际二进制的标准 Go build-info 文本。
+INSPECTOR = r'''// inspect 命令读取目标二进制的构建信息和当前源码树的协议主版本。
 package main
-import ("debug/buildinfo"; "fmt"; "os")
+
+import (
+	"debug/buildinfo"
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+)
+
+// main 向标准输出编码含 build_info 和 protocol_major 的 JSON 对象；读取或编码失败时输出原错并退出。
 func main() {
- info,err:=buildinfo.ReadFile(os.Args[1])
- if err!=nil { fmt.Fprintln(os.Stderr,err);os.Exit(1) }
- fmt.Print(info.String())
+	info, err := buildinfo.ReadFile(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"build_info":     info.String(),
+		"protocol_major": validate.ProtocolMajor,
+	}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 }
 '''
 
@@ -83,15 +103,17 @@ def main():
         host_environment.pop("GOARCH", None)
         inspector = out / "inspect.go"
         inspector.write_text(INSPECTOR)
-        buildinfo = checked(["go", "run", str(inspector), str(binary)], root, host_environment)
+        inspection = json.loads(checked(["go", "run", str(inspector), str(binary)], root, host_environment))
+        buildinfo, protocol_major = inspection["build_info"], inspection["protocol_major"]
+        record["protocol_major"] = protocol_major
         manifest = f"""manifest_version: 1
 id: platform-cgo
 name: Platform CGO
 version: 0.1.0
 source: github.com/AlonaBot/AlonaBot
 role: plugin
-protocol_min_major: 1
-protocol_max_major: 1
+protocol_min_major: {protocol_major}
+protocol_max_major: {protocol_major}
 required_capabilities: []
 entrypoint: bin/{binary.name}
 migration_mode: none

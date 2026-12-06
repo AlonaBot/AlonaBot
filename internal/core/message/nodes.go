@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"fmt"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -12,12 +13,14 @@ import (
 )
 
 // SetIncomingChain 绑定媒体 Store 的查询结果签发入口，复用入站链处理。
-func (s *Service) SetIncomingChain(prepare func(*pb.MessageChain, router.Caller, *pb.Target) (*pb.MessageChain, error)) {
+func (s *Service) SetIncomingChain(prepare func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)) {
 	s.prepareIncoming = prepare
 }
 
 // ReadNodes 按可信调用者、会话目标与实例账号准入查询，再为接收 Session 签发媒体。
+// 管理调试直接返回已登记节点；授权失败只过滤对应节点，并以平台原始下标追加诊断，保留其他结果及原错。
 func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 解码并校验节点查询，从可信父调用补全缺省目标。
 	reject := func(code pb.ErrorCode, message string) wire.Response {
 		return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 	}
@@ -31,6 +34,7 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 	if err := validate.ReadNodes(request.Segment); err != nil {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
+
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	var defaultTarget *pb.Target
 	if invocation != nil {
@@ -46,6 +50,8 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 		}
 		target = completed
 	}
+
+	// 2. 权限和实例身份先于平台读取；调用期限沿用父请求预算。
 	if target == nil {
 		return reject(pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, "no default target")
 	}
@@ -68,16 +74,35 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 		ctx, cancel = context.WithDeadline(ctx, in.Deadline)
 		defer cancel()
 	}
-	items, safe := reader.ReadNodes(ctx, target, request.Segment)
-	chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: items}}}}}
-	// 管理调试返回已登记的对象 ID，后续独立请求按来源实例签发读取令牌。
-	if len(items) > 0 && caller.PluginID != router.DebugCallerID {
-		prepared, err := s.prepareIncoming(chain, caller, target)
-		if err != nil {
-			return rejectError(target, err)
+
+	// 3. 按接收身份处理已登记节点，单个签发失败不影响其余部分结果。
+	nodes, safe := reader.ReadNodes(ctx, target, request.Segment)
+	items := make([]*pb.ForwardItem, 0, len(nodes))
+
+	// 管理调试返回对象 ID；插件逐节点签发，某个坏节点不妨碍其余部分结果授权。
+	for _, node := range nodes {
+		if caller.PluginID == router.DebugCallerID {
+			items = append(items, node.Content)
+			continue
 		}
-		items = prepared.Segments[0].GetForward().Items
+		chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{node.Content}}}}}}
+		prepared, err := s.prepareIncoming(chain, caller, target, adapter.InstanceDefinitions(instance))
+		if err != nil {
+			detail := fmt.Sprintf("items[%d]: %s", node.OriginalIndex, err)
+			if safe == nil {
+				safe = messageQueryError(err)
+				safe.SafeMessage = detail
+			} else {
+				safe = proto.CloneOf(safe)
+				safe.SafeMessage += "; " + detail
+			}
+			continue
+		}
+
+		items = append(items, prepared.Segments[0].GetForward().Items[0])
 	}
+
+	// 4. 将有效部分结果与累计原错一起编码给调用者。
 	result := &pb.ReadNodesResponse{Items: items}
 	encoded, err := proto.Marshal(result)
 	if err != nil {
