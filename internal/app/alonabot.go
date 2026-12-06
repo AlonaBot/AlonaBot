@@ -7,7 +7,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,29 +24,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/gc"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
-	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
-	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
-	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"google.golang.org/protobuf/proto"
 )
 
 // Options 汇总一次运行的装配参数；监听与日志覆盖为 nil 时沿用 core_config.json。
@@ -149,7 +141,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	slog.SetDefault(output.Logger())
 
-	// 1. 取得实例锁后才打开日志和媒体目录，避免改动另一个 Core 的资源。
+	// 1. 打开并锁定状态目录，提前准备启动失败时的统一清理。
 	store, err := state.Open(ctx, dir)
 	if err != nil {
 		return nil, err
@@ -169,6 +161,8 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		}
 		return nil, errors.Join(err, shutdownErr)
 	}
+
+	// 2. 校验监听覆盖和组件来源，再应用日志、认证和环境设置。
 	file, err := settings.Load(dir)
 	if err != nil {
 		return fail(startupUsage(err))
@@ -303,7 +297,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		debug.SetMemoryLimit(values.CoreMemorySoftLimit)
 	}
 
-	// 2. 装配公共服务，再依次启动已启用安装包与显式登记的开发组件。
+	// 3. 装配运行服务，应用配置并登记开发组件与运行期权限。
 	c.assembly, err = assembleWithMessageConfig(store, dir, values, file, nil, runtime.Options{
 		Lifetime: ctx, Stopping: c.stopping, Output: output, Environment: environment,
 		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters,
@@ -323,7 +317,8 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	c.assembly.policy.SetRuntimeAdmins(runtimeAdmins)
 	c.applySettings(configuration)
-	// 恢复只信 Journal 与 Active；先清理候选，再启动任一正式或开发组件。
+
+	// 4. 清理 Journal 候选并确认旧进程状态，后续恢复只使用已提交的 Active 代次。
 	recovery, err := store.Journals(ctx, "")
 	if err != nil {
 		return fail(err)
@@ -339,119 +334,17 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	if err != nil {
 		return fail(err)
 	}
+
+	// 5. 装配管理服务并登记内置包，刷新待恢复的安装记录。
 	authentication := adminauth.New(store, time.Now, baseURL, dir)
 	adminMux := http.NewServeMux()
 	authentication.Routes(adminMux)
-	development := make(map[string]*manifest.Manifest)
-	for _, entry := range components {
-		development[entry.Manifest.ID] = entry.Manifest
-	}
-	version := Version()
 	managementReady := make(chan struct{}) // 启动回收完成后，全部设置发布交给运行循环。
-	managedSettings := c.assembly.settings.WithPublisher(func(change func() error) error {
-		publish := func() error {
-			err := change()
-			c.assembly.router.CommandsChanged()
-			return err
-		}
-		select {
-		case <-managementReady:
-			return c.operation(ctx, func(context.Context) error { return publish() })
-		default:
-			return publish() // 启动阶段尚无并发管理写入，也没有休眠实例。
-		}
-	})
-	bundles, err := bundledDirectory()
+	adminGrants := &adminauth.PageGrants{}
+	management, bundles, err := c.newManagement(ctx, components, webUI, &values, managementReady, adminGrants)
 	if err != nil {
 		return fail(err)
 	}
-	c.telemetry = telemetry.New(telemetry.Options{
-		StartedAt: c.startedAt,
-		Targets:   componentsRuntime.TelemetryTargets,
-	})
-	adminGrants := &adminauth.PageGrants{}
-	management := manage.New(manage.Options{AdminGrants: adminGrants, DebugEvent: c.assembly.router.DebugEvent, DebugCall: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-		return c.assembly.mux.For(caller)(ctx, in)
-	}, DebugRelease: func(caller router.Caller) {
-		if err := c.assembly.messages.Release(caller); err != nil {
-			slog.Error(fmt.Sprintf("Failed to release reply decorations: %v", err), "error", err)
-		}
-		c.assembly.media.ReleaseSession(caller.SessionKey)
-	}, DebugMenu: c.assembly.router.DebugCommandMenu, DebugMedia: c.assembly.media.ReadDebugIncoming, NotifyProfileOverrides: func(ctx context.Context, id string) error {
-		return c.operation(ctx, func(ctx context.Context) error { return c.assembly.notifyProfileOverrides(ctx, id) })
-	}, Logs: output, Stopping: c.stopping, NotifyLogLevel: func(ctx context.Context, id string, level pb.LogLevel) error {
-		return c.operation(ctx, func(ctx context.Context) error {
-			plugin, ok := c.assembly.router.Plugin(id)
-			if !ok || !plugin.Activated() {
-				return nil
-			}
-			request := &pb.LogSetLevelRequest{Level: level}
-			encoded, err := proto.Marshal(request)
-			if err != nil {
-				return err
-			}
-			response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceLogSetLevel, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
-			if err != nil {
-				return err
-			}
-			if response.Err != nil {
-				return &wire.CallError{ErrorInfo: response.Err}
-			}
-			reply := &pb.LogSetLevelResponse{}
-			if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(reply) || response.Payload.SchemaVersion != 1 {
-				return errors.New("invalid log level response metadata")
-			}
-			return proto.Unmarshal(response.Payload.Bytes, reply)
-		})
-	}, Store: store, Settings: managedSettings, Policy: c.assembly.policy, Router: c.assembly.router, Options: c.assembly.options, Tools: c.assembly.tools,
-		SleepPolicy: func(ctx context.Context, in state.Install) (manage.SleepPolicy, error) {
-			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
-		},
-		CoreInfo:      func() (string, string, time.Time) { return version, c.http.Addr, c.startedAt },
-		CoreLifecycle: c,
-		Telemetry:     c.telemetry,
-		Adapters:      c.assembly.adapters, Scheduler: c.assembly.scheduler, State: componentsRuntime.State, InstanceSchema: componentsRuntime.InstanceSchema,
-		InstanceStatus: func(ctx context.Context, id, instance string) (string, string, error) {
-			status, message := "stopped", ""
-			err := c.operation(ctx, func(context.Context) error {
-				status, message = componentsRuntime.InstanceStatus(id, instance)
-				return nil
-			})
-			return status, message, err
-		},
-		RecordInstanceFailure: func(ctx context.Context, id, instance, message string) error {
-			return c.operation(ctx, func(context.Context) error { return componentsRuntime.RecordInstanceFailure(id, instance, message) })
-		},
-		Packages: filepath.Join(dir, "packages"), BundledPackages: bundles, Limits: packages.NewLimits(values), Tuning: &values, Development: development, DevelopmentWebUI: webUI,
-		Descriptor: componentsRuntime.Descriptor, DevelopmentConfig: componentsRuntime.DevelopmentConfig,
-		RestartDevelopment: func(ctx context.Context, id string) error { return c.RestartDevelopment(ctx, id, nil) }, Candidates: componentsRuntime,
-		Start: func(ctx context.Context, id string) error {
-			return c.operation(ctx, func(ctx context.Context) error { return componentsRuntime.Enable(ctx, id) })
-		},
-		Restart: func(ctx context.Context, id string) error {
-			return c.operation(ctx, func(ctx context.Context) error { return componentsRuntime.RestartManaged(ctx, id) })
-		},
-		Stop: func(ctx context.Context, id string, reason pb.StopReason) error {
-			return c.operation(ctx, func(ctx context.Context) error { return componentsRuntime.StopManaged(ctx, id, reason) })
-		},
-		StartInstance: func(ctx context.Context, id, instance string, configuration json.RawMessage) error {
-			return c.operation(ctx, func(ctx context.Context) error {
-				return componentsRuntime.StartInstance(ctx, id, instance, configuration)
-			})
-		},
-		StopInstance: func(ctx context.Context, id, instance string) error {
-			return c.operation(ctx, func(ctx context.Context) error { return componentsRuntime.StopInstance(ctx, id, instance) })
-		},
-		ForgetInstance: func(ctx context.Context, id, instance string) error {
-			return c.operation(ctx, func(context.Context) error {
-				componentsRuntime.ForgetInstance(id, instance)
-				return nil
-			})
-		},
-	})
-	c.management = management
-	management.RegisterProfiles(c.assembly.mux)
-	management.RegisterPackages(c.assembly.mux)
 	if err := c.preinstall(ctx, management, bundles); err != nil {
 		return fail(err)
 	}
@@ -463,170 +356,26 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	if err != nil {
 		return fail(err)
 	}
-	managementHandler := management.Handler(authentication)
-	var managementWrites sync.Mutex // 覆盖元数据写入与随后的引用回收。
-	administration := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-c.stopping:
-			http.Error(w, "Core is stopping", http.StatusServiceUnavailable)
-			return
-		default:
-		}
 
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
-			managementHandler.ServeHTTP(w, r)
-			return
-		}
-		select {
-		case <-managementReady:
-		case <-c.stopping:
-			http.Error(w, "Core is stopping", http.StatusServiceUnavailable)
-			return
-		}
-		// 调试调用沿业务链等待平台或 Handler，使用各自生命周期锁；进程生命周期与自更新写端点使用独立非阻塞互斥锁，
-		// 不受元数据写锁阻塞且不触发后置资源回收。
-		if (r.Method == http.MethodPost && (r.URL.Path == "/api/v1/debug/events" || r.URL.Path == "/api/v1/debug/adapters/call")) ||
-			strings.HasPrefix(r.URL.Path, "/api/v1/core/lifecycle/") ||
-			strings.HasPrefix(r.URL.Path, "/api/v1/core/update/") {
-			managementHandler.ServeHTTP(w, r)
-			return
-		}
-		managementWrites.Lock()
-		defer managementWrites.Unlock()
-		managementHandler.ServeHTTP(w, r)
-		// 元数据操作也需要回收；统一排入运行循环，避免和候选准备交错。
-		if err := c.operation(context.WithoutCancel(r.Context()), func(ctx context.Context) error {
-			_, err := gc.Collect(ctx, c.store, secret.New(c.store), filepath.Join(c.dir, "packages"))
-			return err
-		}); err != nil {
-			slog.Error(fmt.Sprintf("Failed to collect resources after a management operation: %v", err), "error", err)
-		}
-	})
-	adminMux.Handle("/api/v1/", administration)
-	adminMux.Handle("/api/", administration)
-	adminMux.Handle("/api", administration)
-	c.assembly.http = httpproxy.New(authentication)
-	c.assembly.http.AdminGrants = adminGrants
-	c.assembly.http.RequestTimeout = c.values.RequestTimeout
-	c.assembly.http.SetWake(c.assembly.router.RouteSnapshot, c.assembly.ensureActive)
-	componentsRuntime.SetHTTP(c.assembly.http)
-	static := management.WebUI()
-	adminMux.Handle("/", static)
-	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/"), "/")
-		// 让所属入口拒绝原始路径，避免 ServeMux 先清理再重定向到另一份资源。
-		if r.URL.Path != "/" && (!fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00")) {
-			if strings.HasPrefix(r.URL.Path, "/api/") {
-				administration.ServeHTTP(w, r)
-			} else {
-				static.ServeHTTP(w, r)
-			}
-			return
-		}
-		adminMux.ServeHTTP(w, r)
-	})
-	publicHost := webhost.New(webhost.Options{BaseURL: baseURL, Proxy: c.assembly.http, Admin: admin, Media: c.assembly.media})
-	listener, err := net.Listen("tcp", configuration.Listen)
-	if err != nil {
-		return fail(fmt.Errorf("listen HTTP: %w", err))
+	// 6. 开放 HTTP 读取入口，管理写入继续等待启动回收结束。
+	if err := c.serveHTTP(baseURL, configuration.Listen, authentication, adminMux, managementReady, adminGrants); err != nil {
+		return fail(err)
 	}
-	if harness := inproc.HarnessFor(dir); harness != nil {
-		harness.DebugURL = "http://" + listener.Addr().String()
-		harness.DebugHost = baseURL.Host
-	}
-	c.http = &http.Server{Addr: listener.Addr().String(), Handler: publicHost, ErrorLog: slog.NewLogLogger(slog.Default().Handler(), slog.LevelError)}
-	c.httpErrors = make(chan error, 1)
-	go func() { c.httpErrors <- c.http.Serve(listener) }()
 	if nonLoopback && containerHTTP && len(configuration.TrustedProxies) == 0 {
 		slog.Warn("listening on all interfaces inside a container; publish the port to the host loopback only")
 	}
-	slog.Info("HTTP listener started at "+listener.Addr().String(), "listen", listener.Addr().String())
+	slog.Info("HTTP listener started at "+c.http.Addr, "listen", c.http.Addr)
 	slog.Info("Core started")
-	for _, install := range installs {
-		if install.Source == state.DevelopmentSource || install.Uninstalled || install.Role == state.RoleWebUI && install.Entrypoint == "" {
-			continue
-		}
-		enabled, err := store.Enabled(ctx, install.PluginID)
-		if err != nil {
-			return fail(err)
-		}
-		if enabled {
-			if slices.Contains(blocked, install.PluginID) {
-				continue
-			}
-			active, err := store.Active(ctx, install.PluginID)
-			if err != nil {
-				return fail(err)
-			}
-			recovering := false
-			for _, record := range recovery {
-				if record.PluginID != install.PluginID || record.Phase == "cleaned" {
-					continue
-				}
-				if record.Phase != "committed" || record.NewGeneration == active {
-					recovering = true
-				}
-			}
-			if recovering && active == "" {
-				continue // 首装未提交时保留未激活状态。
-			}
-			recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
-			err = componentsRuntime.Restore(ctx, install, recoverFailure)
-			if err != nil && recoverFailure {
-				slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
-				continue
-			}
-			if err != nil && configuredAdapters[install.PluginID] {
-				slog.Error(fmt.Sprintf("Failed to start configured adapter component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
-				continue
-			}
-			if err != nil && componentsRuntime.State(install.PluginID) != host.StateDegraded.String() {
-				return fail(fmt.Errorf("start %s: %w", install.PluginID, err))
-			}
-		}
+
+	// 7. 恢复已启用安装包，再依次激活开发 Adapter 与其余开发组件。
+	if err := c.restoreInstalled(ctx, installs, blocked, recovery, configuredAdapters); err != nil {
+		return fail(err)
 	}
-	// 开发 Adapter 先完成 REGISTER，依赖检查才能读取真实的 extension 与动作声明。
-	for i := range components {
-		if components[i].Manifest.Role != state.RoleAdapter {
-			continue
-		}
-		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
-			return fail(fmt.Errorf("start %s: old process may still be running", id))
-		}
-		if err := ctx.Err(); err != nil {
-			return fail(err)
-		}
-		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
-		}
+	if err := c.startDevelopmentComponents(ctx, components, blocked); err != nil {
+		return fail(err)
 	}
-	for i := range components {
-		if components[i].Manifest.Role == state.RoleAdapter {
-			continue
-		}
-		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
-			return fail(fmt.Errorf("start %s: old process may still be running", id))
-		}
-		if err := ctx.Err(); err != nil {
-			return fail(err)
-		}
-		snapshot, err := manage.DependencySnapshot(ctx, store, c.assembly.runtime.Descriptor)
-		if err != nil {
-			return fail(err)
-		}
-		// 同次运行的开发插件与 Agent 都参与版本检查，保留目录参数的先后自由。
-		for _, entry := range components {
-			if entry.Manifest.Role != state.RoleAdapter {
-				snapshot.Plugins[entry.Manifest.ID] = entry.Manifest.Version
-			}
-		}
-		if err := manage.CheckDependencies(components[i].Manifest, snapshot); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
-		}
-		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
-		}
-	}
+
+	// 8. 发布路由并解除管理写入门禁，回收须在写入接纳前完成。
 	if err := ctx.Err(); err != nil {
 		return fail(err)
 	}
@@ -636,7 +385,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	c.assembly.router.Start()
 	close(managementReady) // 发布启动完成，使管理写入与启动回收互斥。
 
-	// 3. 一个所有者处理取消与异常，全部组件共用一次停止起点。
+	// 9. 启动监控与运行循环；监控随统一的停止信号取消。
 	if c.telemetry != nil {
 		telemetryCtx, cancelTelemetry := context.WithCancel(context.WithoutCancel(ctx))
 		go func() {
@@ -649,6 +398,108 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	go c.run(ctx)
 	return c, nil
+}
+
+// restoreInstalled 恢复已启用的适用安装包，按恢复状态决定记录故障或中止启动。
+func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, blocked []string, recovery []state.Journal, configuredAdapters map[string]bool) error {
+	componentsRuntime := c.assembly.runtime
+	for _, install := range installs {
+		if install.Source == state.DevelopmentSource || install.Uninstalled || install.Role == state.RoleWebUI && install.Entrypoint == "" {
+			continue
+		}
+		enabled, err := c.store.Enabled(ctx, install.PluginID)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			continue
+		}
+
+		if slices.Contains(blocked, install.PluginID) {
+			continue
+		}
+		active, err := c.store.Active(ctx, install.PluginID)
+		if err != nil {
+			return err
+		}
+		recovering := false
+		for _, record := range recovery {
+			if record.PluginID != install.PluginID || record.Phase == "cleaned" {
+				continue
+			}
+			if record.Phase != "committed" || record.NewGeneration == active {
+				recovering = true
+			}
+		}
+		if recovering && active == "" {
+			continue // 首装未提交时保留未激活状态。
+		}
+		recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
+		err = componentsRuntime.Restore(ctx, install, recoverFailure)
+		if err != nil && recoverFailure {
+			slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
+			continue
+		}
+		if err != nil && configuredAdapters[install.PluginID] {
+			slog.Error(fmt.Sprintf("Failed to start configured adapter component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
+			continue
+		}
+		if err != nil && componentsRuntime.State(install.PluginID) != host.StateDegraded.String() {
+			return fmt.Errorf("start %s: %w", install.PluginID, err)
+		}
+	}
+	return nil
+}
+
+// startDevelopmentComponents 启动显式登记的开发组件；任一启动失败时由调用方清理已运行组件。
+func (c *Core) startDevelopmentComponents(ctx context.Context, components []runtime.Development, blocked []string) error {
+	componentsRuntime := c.assembly.runtime
+
+	// 1. 开发 Adapter 先完成 REGISTER，依赖检查才能读取真实的扩展与动作声明。
+	for i := range components {
+		if components[i].Manifest.Role != state.RoleAdapter {
+			continue
+		}
+		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
+			return fmt.Errorf("start %s: old process may still be running", id)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
+			return fmt.Errorf("start %s: %w", components[i].Manifest.ID, err)
+		}
+	}
+
+	// 2. 校验其余开发组件的依赖，再按登记顺序启动。
+	for i := range components {
+		if components[i].Manifest.Role == state.RoleAdapter {
+			continue
+		}
+		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
+			return fmt.Errorf("start %s: old process may still be running", id)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		snapshot, err := manage.DependencySnapshot(ctx, c.store, componentsRuntime.Descriptor)
+		if err != nil {
+			return err
+		}
+		// 同次运行的开发插件与 Agent 都参与版本检查，保留目录参数的先后自由。
+		for _, entry := range components {
+			if entry.Manifest.Role != state.RoleAdapter {
+				snapshot.Plugins[entry.Manifest.ID] = entry.Manifest.Version
+			}
+		}
+		if err := manage.CheckDependencies(components[i].Manifest, snapshot); err != nil {
+			return fmt.Errorf("start %s: %w", components[i].Manifest.ID, err)
+		}
+		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
+			return fmt.Errorf("start %s: %w", components[i].Manifest.ID, err)
+		}
+	}
+	return nil
 }
 
 // startupUsage 附加管理入口识别的无效参数错误码。

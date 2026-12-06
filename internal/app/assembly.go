@@ -105,6 +105,7 @@ type assembly struct {
 
 // assembleWithMessageConfig 装配 Core 运行服务与固定路由；messageConfig 为 nil 时按适用的 Profile 读取消息配置，装配失败时返回错误。
 func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, file *settings.File, messageConfig func(context.Context, string, *pb.Event) (json.RawMessage, error), runtimeOptions runtime.Options) (*assembly, error) {
+	// 1. 建立共享资源、策略和按钮服务，供后续路由使用。
 	a := &assembly{dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(v.CoreMaxPayload), metrics: &metrics.Counters{}}
 	var err error
 	a.media, err = media.Open(filepath.Join(dir, "media"), media.NewLimits(v), time.Now)
@@ -137,6 +138,8 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 		caller, ok := a.router.Caller(id)
 		return caller.GenerationID, plugin.Routes(), ok
 	})
+
+	// 2. 装配事件路由和消息链路，回调在服务全部绑定后才使用转发目标。
 	// Router、Hook Runner 与消息服务互相引用：Router 先建，Send 与 PreEvent 在调用时才读取之后赋值的变量。
 	var messages *message.Service
 	var hooks *hook.Runner
@@ -192,6 +195,8 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	a.mux.Handle(wire.ServiceCheckMessage, messages.CheckMessage)
 	a.media.AddServices(a.mux)
 	a.media.AddReadServices(a.mux, a.adapters, a.router, store.AdapterInstanceAllowed)
+
+	// 3. 登记公开服务并接入调度器及同进程观测入口。
 	conversation.New(store).Register(a.mux)
 	a.tools = tool.New(store, a.router, a.agentID)
 	a.tools.SetProfile(a.toolProfile)
@@ -234,34 +239,10 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	a.scheduler = scheduler.New(scheduler.Options{OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: a.ensureActive})
 	a.scheduler.Services(a.mux, a.router.PluginFor)
 	if harness := inproc.HarnessFor(dir); harness != nil {
-		completed := func(pluginID, routeID string, notify func(inproc.Dispatch)) func(string, wire.Response, error) {
-			return func(runID string, response wire.Response, err error) {
-				failure := response.Err
-				if err != nil {
-					var callError *wire.CallError
-					if errors.As(err, &callError) {
-						failure = callError.ErrorInfo
-					} else {
-						failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
-					}
-				} else if failure == nil {
-					outcome := &pb.HandlerOutcome{}
-					if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(outcome) || response.Payload.SchemaVersion != 1 {
-						failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "invalid scheduled HandlerOutcome schema"}
-					} else if err := proto.Unmarshal(response.Payload.Bytes, outcome); err != nil {
-						failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
-					}
-				}
-				notify(inproc.Dispatch{RunID: runID, Outcomes: []inproc.Outcome{{PluginID: pluginID, RouteID: routeID, ErrorCode: int32(failure.GetCode()), SafeMessage: failure.GetSafeMessage()}}})
-			}
-		}
-		harness.Trigger = func(ctx context.Context, pluginID, jobID string, notify func(inproc.Dispatch)) error {
-			return a.scheduler.Trigger(ctx, pluginID, jobID, completed(pluginID, "job."+jobID, notify))
-		}
-		harness.TriggerTask = func(ctx context.Context, pluginID, taskName, key string, notify func(inproc.Dispatch)) error {
-			return a.scheduler.TriggerTask(ctx, pluginID, taskName, key, completed(pluginID, "task."+taskName, notify))
-		}
+		a.bindHarnessScheduler(harness)
 	}
+
+	// 4. 将服务交给 runtime，并打开回复记录库。
 	runtimeOptions.Store, runtimeOptions.Settings = store, file
 	runtimeOptions.Directory, runtimeOptions.Values = dir, v
 	runtimeOptions.Router, runtimeOptions.Mux, runtimeOptions.Adapters = a.router, a.mux, a.adapters
@@ -275,6 +256,37 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 		return nil, err
 	}
 	return a, nil
+}
+
+// bindHarnessScheduler 将手动触发入口交给同进程套件，并把调度回包转换成分发结果。
+func (a *assembly) bindHarnessScheduler(harness *inproc.Harness) {
+	completed := func(pluginID, routeID string, notify func(inproc.Dispatch)) func(string, wire.Response, error) {
+		return func(runID string, response wire.Response, err error) {
+			failure := response.Err
+			if err != nil {
+				var callError *wire.CallError
+				if errors.As(err, &callError) {
+					failure = callError.ErrorInfo
+				} else {
+					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
+				}
+			} else if failure == nil {
+				outcome := &pb.HandlerOutcome{}
+				if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(outcome) || response.Payload.SchemaVersion != 1 {
+					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "invalid scheduled HandlerOutcome schema"}
+				} else if err := proto.Unmarshal(response.Payload.Bytes, outcome); err != nil {
+					failure = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
+				}
+			}
+			notify(inproc.Dispatch{RunID: runID, Outcomes: []inproc.Outcome{{PluginID: pluginID, RouteID: routeID, ErrorCode: int32(failure.GetCode()), SafeMessage: failure.GetSafeMessage()}}})
+		}
+	}
+	harness.Trigger = func(ctx context.Context, pluginID, jobID string, notify func(inproc.Dispatch)) error {
+		return a.scheduler.Trigger(ctx, pluginID, jobID, completed(pluginID, "job."+jobID, notify))
+	}
+	harness.TriggerTask = func(ctx context.Context, pluginID, taskName, key string, notify func(inproc.Dispatch)) error {
+		return a.scheduler.TriggerTask(ctx, pluginID, taskName, key, completed(pluginID, "task."+taskName, notify))
+	}
 }
 
 type harnessClock struct{ h *inproc.Harness }

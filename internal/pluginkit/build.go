@@ -175,40 +175,9 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	if err != nil {
 		return build, err
 	}
-	write := func(virtual string, source string) error {
-		path := filepath.Join(staging, entryFile)
-		if err := os.WriteFile(path, []byte(source), fileMode); err != nil {
-			return err
-		}
-		options.SourceOverlay[virtual] = path
-		return nil
-	}
-	target := "."
-	if entry.Name != "main" {
-		call := "Run"
-		if build.Role == manifest.RoleAdapter {
-			call = "RunAdapter"
-		}
-		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.%s(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, entry.ImportPath, call)
-		if err := write(filepath.Join(dir, entryDir, entryFile), source); err != nil {
-			return build, err
-		}
-		target = "./" + entryDir
-	} else {
-		hasMain, err := declaresMain(dir, entry.GoFiles, options.SourceOverlay)
-		if err != nil {
-			return build, err
-		}
-		if !hasMain {
-			call := "Run"
-			if build.Role == manifest.RoleAdapter {
-				call = "RunAdapter"
-			}
-			source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.%s(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, call)
-			if err := write(filepath.Join(dir, entryFile), source); err != nil {
-				return build, err
-			}
-		}
+	target, err := overlayEntrypoint(dir, staging, entry.Name, entry.ImportPath, entry.GoFiles, build.Role, options.SourceOverlay)
+	if err != nil {
+		return build, err
 	}
 	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, options.SourceOverlay); err != nil {
 		return build, err
@@ -282,6 +251,42 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, fmt.Errorf("publish development executable: %w", err)
 	}
 	return build, nil
+}
+
+// overlayEntrypoint 选择构建入口，缺少 main 时生成引导代码；只在写入成功后更新 overlay。
+func overlayEntrypoint(dir, staging, entryName, importPath string, files []string, role manifest.Role, overlay generate.Overlay) (string, error) {
+	write := func(virtual string, source string) error {
+		path := filepath.Join(staging, entryFile)
+		if err := os.WriteFile(path, []byte(source), fileMode); err != nil {
+			return err
+		}
+		overlay[virtual] = path
+		return nil
+	}
+	call := "Run"
+	if role == manifest.RoleAdapter {
+		call = "RunAdapter"
+	}
+
+	if entryName != "main" {
+		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.%s(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, importPath, call)
+		if err := write(filepath.Join(dir, entryDir, entryFile), source); err != nil {
+			return "", err
+		}
+		return "./" + entryDir, nil
+	}
+
+	hasMain, err := declaresMain(dir, files, overlay)
+	if err != nil {
+		return "", err
+	}
+	if !hasMain {
+		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.%s(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, call)
+		if err := write(filepath.Join(dir, entryFile), source); err != nil {
+			return "", err
+		}
+	}
+	return ".", nil
 }
 
 // writeProjectResources 保持相对路径发布随包资源。

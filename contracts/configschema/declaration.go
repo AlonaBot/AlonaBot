@@ -59,62 +59,63 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 	return fields
 }
 
+// fieldAttribute 记录单个配置属性的适用范围与值约束。
+type fieldAttribute struct {
+	types          []string       // nil 表示适用于全部字段类型
+	valid          func(any) bool // nil 表示类型由后续校验决定
+	excludedType   string
+	scalarListOnly bool // list 定义 items 后，该属性不适用
+}
+
+var fieldAttributes = map[string]fieldAttribute{
+	"reload":          {valid: func(value any) bool { return value == "hot" || value == "restart" }},
+	"type":            {valid: hasAttributeType[string]},
+	"description":     {valid: hasAttributeType[string]},
+	"hint":            {valid: hasAttributeType[string]},
+	"invisible":       {valid: hasAttributeType[bool]},
+	"obvious_hint":    {valid: hasAttributeType[bool]},
+	"profile":         {valid: hasAttributeType[bool]},
+	"editor_mode":     {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
+	"secret":          {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
+	"editor_language": {types: []string{typeString, typeText}, valid: hasAttributeType[string]},
+	"required":        {types: []string{typeString, typeText, typeList, typeDict, typeTemplate, typeTemplateList}, valid: hasAttributeType[bool]},
+	"default":         {excludedType: typeObject},
+	"items":           {types: []string{typeObject, typeList}, valid: hasAttributeType[orderedObject]},
+	"templates":       {types: []string{typeTemplate, typeTemplateList}, valid: hasAttributeType[orderedObject]},
+	"options":         {types: []string{typeString, typeList}, valid: stringArray, scalarListOnly: true},
+	"labels":          {types: []string{typeString, typeList}, valid: stringArray, scalarListOnly: true},
+	"options_from":    {types: []string{typeString, typeList}, valid: hasAttributeType[orderedObject], scalarListOnly: true},
+	"slider":          {types: []string{typeInt, typeFloat}, valid: hasAttributeType[orderedObject]},
+	"example":         {},
+	"condition":       {valid: hasAttributeType[orderedObject]},
+}
+
+// hasAttributeType 报告属性值是否具有规则要求的 Go 类型。
+func hasAttributeType[T any](value any) bool {
+	_, ok := value.(T)
+	return ok
+}
+
+// checkAttributes 按声明顺序检查字段属性，再汇总缺项及属性组合问题。
 func checkAttributes(f *Field, path string, problems *[]Problem) {
+	// 1. 对照规则检查每个属性的适用类型和值，诊断保留声明顺序。
 	for _, p := range f.attributes {
 		attributePath := joinPath(path, p.name)
-		var allowed bool
-		var valid bool
-		switch p.name {
-		case "reload":
-			allowed = true
-			valid = p.value == "hot" || p.value == "restart"
-		case "type", "description", "hint":
-			allowed = true
-			_, valid = p.value.(string)
-		case "invisible", "obvious_hint", "profile":
-			allowed = true
-			_, valid = p.value.(bool)
-		case "editor_mode", "secret":
-			allowed = f.typ == typeString || f.typ == typeText
-			_, valid = p.value.(bool)
-		case "editor_language":
-			allowed = f.typ == typeString || f.typ == typeText
-			_, valid = p.value.(string)
-		case "required":
-			allowed = slices.Contains([]string{typeString, typeText, typeList, typeDict, typeTemplate, typeTemplateList}, f.typ)
-			_, valid = p.value.(bool)
-		case "default":
-			allowed, valid = f.typ != typeObject, true
-		case "items":
-			allowed = f.typ == typeObject || f.typ == typeList
-			_, valid = p.value.(orderedObject)
-		case "templates":
-			allowed = f.typ == typeTemplate || f.typ == typeTemplateList
-			_, valid = p.value.(orderedObject)
-		case "options", "labels":
-			allowed = f.typ == typeString || f.typ == typeList && !f.attributes.has("items")
-			valid = stringArray(p.value)
-		case "options_from":
-			allowed = f.typ == typeString || f.typ == typeList && !f.attributes.has("items")
-			_, valid = p.value.(orderedObject)
-		case "slider":
-			allowed = f.typ == typeInt || f.typ == typeFloat
-			_, valid = p.value.(orderedObject)
-		case "example":
-			allowed, valid = true, true
-		case "condition":
-			allowed = true
-			_, valid = p.value.(orderedObject)
-		default:
+		rule, known := fieldAttributes[p.name]
+		if !known {
 			*problems = append(*problems, Problem{attributePath, "unknown field attribute"})
 			continue
 		}
-		if !allowed {
+		allowedType := rule.types == nil || slices.Contains(rule.types, f.typ)
+		allowedList := !rule.scalarListOnly || f.typ != typeList || !f.attributes.has("items")
+		if !allowedType || !allowedList || rule.excludedType != "" && rule.excludedType == f.typ {
 			*problems = append(*problems, Problem{attributePath, "attribute does not apply to this field type"})
-		} else if !valid {
+		} else if rule.valid != nil && !rule.valid(p.value) {
 			*problems = append(*problems, Problem{attributePath, "invalid attribute value type"})
 		}
 	}
+
+	// 2. 检查必填属性、互斥关系及子声明，补充可定位到属性路径的问题。
 	if from, ok := f.attributes.get("options_from").(orderedObject); ok {
 		checkOptionsFrom(from, joinPath(path, "options_from"), problems)
 	}

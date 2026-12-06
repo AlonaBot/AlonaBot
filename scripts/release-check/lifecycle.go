@@ -239,7 +239,13 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		return err
 	}
 
-	// 3. 普通卸载保留代次、数据与绑定，错误重装拒绝后再同源重装。
+	// 3. 验证普通卸载、异源拒绝和同源重装对 Active 与数据的影响。
+	return host.verifyReinstall(r, id, active, updated, wrongSource)
+}
+
+// verifyReinstall 验证普通卸载和同源重装保留身份、代次及数据库内容，并记录异源候选的拒绝证据。
+func (host *runtimeHost) verifyReinstall(r *report, id string, active packageState, updated, wrongSource *runtimeCandidate) error {
+	// 1. 普通卸载保留代次、数据与绑定，再核对异源候选被拒绝。
 	if err := r.perform("runtime/uninstall", func() error {
 		if _, err := host.cli("uninstall", "uninstall", id, "--yes"); err != nil {
 			return err
@@ -258,18 +264,14 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
-	for _, rejection := range []struct {
-		name, message string
-		candidate     *runtimeCandidate
-	}{
-		{"reinstall-wrong-source", "reinstallation source or identity differs from retained binding", wrongSource},
-	} {
-		if err := r.perform("runtime/"+rejection.name, func() error {
-			return host.rejectUnchanged(rejection.name, rejection.message, rejection.candidate.args("install", id), active, r, false)
-		}); err != nil {
-			return err
-		}
+	const rejection = "reinstall-wrong-source"
+	if err := r.perform("runtime/"+rejection, func() error {
+		return host.rejectUnchanged(rejection, "reinstallation source or identity differs from retained binding", wrongSource.args("install", id), active, r, false)
+	}); err != nil {
+		return err
 	}
+
+	// 2. 从原来源重装并启用，验证 Active 与数据库行均得到保留。
 	return r.perform("runtime/reinstall", func() error {
 		if _, err := host.cli("reinstall", updated.args("install", id)...); err != nil {
 			return err
