@@ -48,6 +48,7 @@ type adminSession struct {
 	csrf    string
 }
 
+// business 启动真实 Core，验证首次管理认证、示例包安装和管理操作。
 func (r *report) business(ctx context.Context, opt options) (err error) {
 	defer func() { r.currentRun = nil }()
 
@@ -223,6 +224,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	return nil
 }
 
+// cliProxy 通过本地代理把 CLI 请求转发至本次运行的管理服务。
 func (s *adminSession) cliProxy() (*httptest.Server, error) {
 	target, err := url.Parse("http://" + s.core.run.Address)
 	if err != nil {
@@ -234,6 +236,7 @@ func (s *adminSession) cliProxy() (*httptest.Server, error) {
 	return httptest.NewServer(proxy), nil
 }
 
+// request 经管理端点执行请求，记录可公开的输入和响应并核对返回状态。
 func (s *adminSession) request(ctx context.Context, name, method, path string, input any, expected int, credential bool) ([]byte, error) {
 	var result []byte
 	err := s.report.step(name, func(step *stepResult) error {
@@ -290,6 +293,7 @@ func (s *adminSession) request(ctx context.Context, name, method, path string, i
 	return result, err
 }
 
+// packageBuild 从组件安装包读取入口的 Go 构建信息。
 func packageBuild(path string) (result candidate, err error) {
 	file, err := os.Open(path)
 	if err != nil {

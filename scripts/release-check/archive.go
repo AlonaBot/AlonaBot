@@ -126,6 +126,7 @@ func extractArchive(archive, destination string) ([]string, error) {
 	return files, nil
 }
 
+// sameFiles 核对归档路径集合是否与期望路径完全一致。
 func sameFiles(actual, expected []string) error {
 	slices.Sort(expected)
 	if !slices.Equal(actual, expected) {

@@ -56,6 +56,7 @@ type options struct {
 	bundle                  bool
 }
 
+// main 执行发行构建并将错误写入 stderr。
 func main() {
 	if err := run(context.Background(), os.Args[1:]); err != nil {
 		slog.Error("distribution failed", "error", err)
@@ -63,6 +64,7 @@ func main() {
 	}
 }
 
+// run 构建所选平台的发行归档、镜像输入及校验清单。
 func run(ctx context.Context, args []string) (err error) {
 	var opt options
 	flags := flag.NewFlagSet("dist", flag.ContinueOnError)
@@ -192,6 +194,7 @@ func run(ctx context.Context, args []string) (err error) {
 	return os.WriteFile(filepath.Join(out, "release-notes.md"), notes, fileMode)
 }
 
+// buildCore 使用目标平台参数构建 Core 可执行文件。
 func buildCore(ctx context.Context, output, goos, goarch, version string) error {
 	link := "-X " + versionSymbol + "=" + version + " -X main.version=" + version +
 		" -X main.buildDate=" + time.Now().UTC().Format(time.DateOnly)
@@ -200,6 +203,7 @@ func buildCore(ctx context.Context, output, goos, goarch, version string) error 
 	return err
 }
 
+// executableName 返回目标平台的 Core 可执行文件名。
 func executableName(goos string) string {
 	if goos == "windows" {
 		return "alonabot.exe"
@@ -207,6 +211,7 @@ func executableName(goos string) string {
 	return "alonabot"
 }
 
+// command 执行发行构建所需的外部命令，保留日志和命令错误。
 func command(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
@@ -281,6 +286,7 @@ func collectComponent(ctx context.Context, component component, version, out str
 	return nil
 }
 
+// download 将发行资产写到指定路径，并返回下载或写入错误。
 func download(ctx context.Context, address string) (_ []byte, err error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -301,6 +307,7 @@ func download(ctx context.Context, address string) (_ []byte, err error) {
 	return raw, nil
 }
 
+// archiveDigest 读取归档并返回发行校验清单所用的摘要。
 func archiveDigest(path string) (digestBytes []byte, err error) {
 	file, err := os.Open(path)
 	if err != nil {

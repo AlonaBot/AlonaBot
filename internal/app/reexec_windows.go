@@ -116,6 +116,7 @@ func RunWindowsRestartHelper(parentHandleValue uint64, specPath string) (err err
 	return createDetachedWindowsProcess(spec.Executable, args, spec.Environ, false)
 }
 
+// writeWindowsRestartSpec 将重启交接参数写入临时文件，写入或关闭失败时移除文件。
 func writeWindowsRestartSpec(spec RestartSpec) (string, error) {
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -135,6 +136,7 @@ func writeWindowsRestartSpec(spec RestartSpec) (string, error) {
 	return name, nil
 }
 
+// waitWindowsCoreLockReleased 等待前一进程交还 core.lock，探测出错或等待超时时返回错误。
 func waitWindowsCoreLockReleased(lockPath string) error {
 	deadline := time.Now().Add(windowsLockPollTimeout)
 	for {
@@ -152,6 +154,7 @@ func waitWindowsCoreLockReleased(lockPath string) error {
 	}
 }
 
+// createDetachedWindowsProcess 按交接参数启动脱离控制台的进程，并关闭返回的进程及线程句柄。
 func createDetachedWindowsProcess(executable string, args, environ []string, inheritHandles bool) error {
 	appName, err := windows.UTF16PtrFromString(executable)
 	if err != nil {
@@ -193,6 +196,7 @@ func createDetachedWindowsProcess(executable string, args, environ []string, inh
 	return errors.Join(windows.CloseHandle(processInfo.Thread), windows.CloseHandle(processInfo.Process))
 }
 
+// createWindowsEnvBlock 将环境变量按键名排序并编码成双 NUL 结尾的 UTF-16 块。
 func createWindowsEnvBlock(environ []string) ([]uint16, error) {
 	if len(environ) == 0 {
 		return nil, nil

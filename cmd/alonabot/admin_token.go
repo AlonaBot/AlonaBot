@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// adminTokenCommand 构造离线生成或重置管理凭据的命令。
 func adminTokenCommand(code *int) *cobra.Command {
 	var dataDir string
 	group := &cobra.Command{Use: "admin-token", Short: "Show, initialize or reset the admin token", Args: cobra.NoArgs,
@@ -51,6 +52,7 @@ func adminTokenCommand(code *int) *cobra.Command {
 	return group
 }
 
+// writeAdminToken 持实例锁写入管理凭据，成功时输出凭据文件位置。
 func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool) (err error) {
 	// 1. 先持有 core.lock，和 Core 使用相同的状态库入口。
 	store, err := state.Open(ctx, dataDir)

@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 )
 
+// startRestartableHarness 启动支持重启交接的测试 Core，并登记停止清理。
 func startRestartableHarness(h *webUIHarness) {
 	h.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())

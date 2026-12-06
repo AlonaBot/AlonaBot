@@ -17,6 +17,7 @@ type sleepPlugin struct {
 	Runtime json.RawMessage `json:"runtime"`
 }
 
+// sleepPolicyCommand 构造查询和更新组件休眠策略的命令。
 func sleepPolicyCommand(code *int) *cobra.Command {
 	options := &managementOptions{}
 	command := &cobra.Command{Use: "sleep-policy [ID] [never|auto|duration]", Short: "Read or change plugin sleep policies", Long: "Read or change plugin/agent sleep policies. Omitted sleep_capable defaults to true; explicit false requires residency. Automatic admission also checks routes and activity. A positive per-component duration overrides resident-route restrictions with warnings.", Args: cobra.RangeArgs(0, 2)}
@@ -75,6 +76,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 	return command
 }
 
+// sleepPlugin 获取目标组件的休眠策略及运行状态。
 func (c *managementClient) sleepPlugin(ctx context.Context, id string) (sleepPlugin, error) {
 	path := "/api/v1/plugins/" + url.PathEscape(id)
 	policy, err := c.request(ctx, http.MethodGet, path+"/sleep-policy", nil)

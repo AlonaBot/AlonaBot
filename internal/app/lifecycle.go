@@ -49,6 +49,7 @@ func (c *Core) RequestShutdown() error {
 	return c.requestLifecycleAction(LifecycleShutdown)
 }
 
+// requestLifecycleAction 接纳首个进程动作并唤醒运行循环。停机已开始或动作已接纳时返回错误，保留原动作。
 func (c *Core) requestLifecycleAction(action LifecycleAction) error {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()

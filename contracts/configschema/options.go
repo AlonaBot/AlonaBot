@@ -57,6 +57,7 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 	return OptionsFrom{}, false
 }
 
+// checkOptionsFrom 校验动态选项来源的服务名、参数和已声明属性。
 func checkOptionsFrom(from orderedObject, path string, problems *[]Problem) {
 	source, ok := from.get("source").(string)
 	keys, builtin := BuiltinOptionSources[source]

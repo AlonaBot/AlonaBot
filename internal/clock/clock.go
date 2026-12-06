@@ -65,6 +65,8 @@ func (c *Manual) AfterFunc(d time.Duration, f func()) Timer { return c.add(d, f,
 
 // NewTimer 登记一个带缓冲的单次到期通知。
 func (c *Manual) NewTimer(d time.Duration) Timer { return c.add(d, nil, make(chan time.Time, 1)) }
+
+// add 按当前手动时间登记单次定时器，已到期时立即发通知或启动回调。
 func (c *Manual) add(d time.Duration, f func(), ch chan time.Time) Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()

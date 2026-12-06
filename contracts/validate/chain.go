@@ -115,6 +115,7 @@ func chain(c *pb.MessageChain, at string, incoming, prepared bool) error {
 	return nil
 }
 
+// extension 校验消息扩展片段的命名、版本和 JSON 内容。
 func extension(e *pb.ExtensionSegment) error {
 	switch {
 	case e.GetAdapterId() == "":

@@ -34,6 +34,7 @@ type renderer struct {
 	entities []*pb.TextEntity
 }
 
+// write 写入可见文本，在新行插入当前前缀，并同步 UTF-16 偏移。
 func (r *renderer) write(s string) {
 	for len(s) > 0 {
 		i := strings.IndexByte(s, '\n')
@@ -50,11 +51,15 @@ func (r *renderer) write(s string) {
 		s = s[len(chunk):]
 	}
 }
+
+// newline 在需要换行时结束当前行。
 func (r *renderer) newline() {
 	if r.out.Len() > 0 && !strings.HasSuffix(r.out.String(), "\n") {
 		r.write("\n")
 	}
 }
+
+// children 按原有节点顺序渲染子节点，返回遍历错误。
 func (r *renderer) children(n ast.Node) error {
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		if err := r.node(c); err != nil {
@@ -63,6 +68,8 @@ func (r *renderer) children(n ast.Node) error {
 	}
 	return nil
 }
+
+// node 将 Markdown 节点转换为平台可发送的文本和样式。
 func (r *renderer) node(n ast.Node) error {
 	start := r.units
 	var entity *pb.TextEntity
@@ -226,7 +233,11 @@ func (r *renderer) node(n ast.Node) error {
 	}
 	return nil
 }
+
+// protoString 返回字符串的地址，供可选 protobuf 字段登记存在性。
 func protoString(s string) *string { return &s }
+
+// render 解析 Markdown 并输出渲染文字与对应的样式范围。
 func render(content string, plain bool) (*pb.TextSegment, error) {
 	source := []byte(content)
 	document := goldmark.New(goldmark.WithExtensions(extension.Strikethrough)).Parser().Parse(text.NewReader(source))

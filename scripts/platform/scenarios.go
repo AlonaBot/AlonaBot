@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// prepareScenarios 准备恢复场景所需的工作目录和组件产物。
 func (r *report) prepareScenarios(ctx context.Context, opt options) (*scenarioEvidence, error) {
 	source, err := filepath.EvalSymlinks(opt.scenarios)
 	if err != nil {
@@ -70,6 +71,7 @@ type scenarioRun struct {
 	PassedTests []string        `json:"passed_tests"`
 }
 
+// collectScenario 读取场景结果并登记执行证据。
 func (r *report) collectScenario(run *scenarioRun, tests []string) error {
 	return r.step("scenario_"+run.Name+"_evidence", func(step *stepResult) error {
 		evidence := filepath.Join(run.Directory, "scenario-evidence")

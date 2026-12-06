@@ -234,6 +234,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	}
 }
 
+// sleepTestPackage 打包可从外部进程观察启停和唤醒的测试组件。
 func sleepTestPackage(t *testing.T, id, source string) string {
 	t.Helper()
 	project, out := t.TempDir(), t.TempDir()

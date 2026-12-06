@@ -230,6 +230,7 @@ func (c *Catalog) Text(locales []string, key string, args map[string]string) (te
 	return output.String(), problems
 }
 
+// selectLocale 按请求语言和默认语言选择已登记的翻译。
 func (c *Catalog) selectLocale(locales []string) string {
 	for _, candidate := range locales {
 		if locale := c.matchLocale(candidate); locale != "" {
@@ -239,6 +240,7 @@ func (c *Catalog) selectLocale(locales []string) string {
 	return sourceLocale
 }
 
+// matchLocale 查找可匹配的语言标签，找不到时返回空串。
 func (c *Catalog) matchLocale(candidate string) string {
 	if _, exists := c.messages[candidate]; exists {
 		return candidate

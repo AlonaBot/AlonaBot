@@ -311,10 +311,13 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 	return &s.result, nil
 }
 
+// position 将 AST 位置转换为生成诊断使用的源码位置。
 func (s *scan) position(pos token.Pos) string {
 	p := s.files.PositionFor(pos, false)
 	return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
 }
+
+// diagnostic 生成带源码位置与说明的扫描诊断。
 func (s *scan) diagnostic(pos token.Pos, message string) {
 	s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{s.position(pos), message})
 }
@@ -342,6 +345,7 @@ func (s *scan) parseFile(path string) (*ast.File, error) {
 	return file, nil
 }
 
+// readFile 把已解析的源码加入包的 AST 列表，并登记入口包的 New 声明。
 func (s *scan) readFile(pkg listedPackage, path string) error {
 	// 1. 在文件系统边界读取文件，解析器统一使用相对入口目录的文件名。
 	file, err := s.parseFile(path)
@@ -363,6 +367,7 @@ func (s *scan) readFile(pkg listedPackage, path string) error {
 	return nil
 }
 
+// checkTypes 确认入口包只声明一个 New，写入 PluginConstructor 或追加诊断。
 func (s *scan) checkTypes() {
 	if len(s.constructors) != 1 {
 		files := s.entry.GoFiles

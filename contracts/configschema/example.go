@@ -46,6 +46,7 @@ func (s *Schema) ExampleImages() []string {
 	return slices.Compact(images)
 }
 
+// checkExamples 沿字段树验证示例声明，将问题追加到 problems。
 func (s *Schema) checkExamples(fields []*Field, parent string, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(parent, f.name)
@@ -66,6 +67,7 @@ func (s *Schema) checkExamples(fields []*Field, parent string, problems *[]Probl
 	}
 }
 
+// parseExample 读取输入、回复片段与适用条件，并将结构或引用错误追加到 problems。
 func (s *Schema) parseExample(value any, location string, problems *[]Problem) Example {
 	// 1. 检查示例对象的属性与必填输入文案。
 	var example Example
@@ -147,6 +149,7 @@ func (s *Schema) parseExample(value any, location string, problems *[]Problem) E
 	return example
 }
 
+// validExampleImage 报告示例图片路径是否符合相对资源路径约定。
 func validExampleImage(name string) bool {
 	if !strings.HasPrefix(name, "examples/") || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") {
 		return false
@@ -154,6 +157,7 @@ func validExampleImage(name string) bool {
 	return ExampleContentType(name) != ""
 }
 
+// exampleField 按路径查找可声明示例的字段及模板成员。
 func (s *Schema) exampleField(reference string) *Field {
 	parts := strings.Split(reference, ".")
 	fields := s.fields
@@ -193,6 +197,7 @@ func (s *Schema) exampleField(reference string) *Field {
 	return nil
 }
 
+// exampleText 校验示例中的花括号和字段占位符，并保留原文。
 func (s *Schema) exampleText(value any, location string, problems *[]Problem) string {
 	text, ok := value.(string)
 	if !ok {

@@ -16,6 +16,7 @@ import (
 const defaultProfileID = "default"
 const defaultProfileColor = "teal"
 
+// profileCommand 构造 Profile 管理和待生效覆盖的 CLI。
 func profileCommand(code *int) *cobra.Command {
 	options := &managementOptions{}
 	command := &cobra.Command{Use: "profile", Short: "Manage conversation profiles", Args: cobra.NoArgs}
@@ -94,6 +95,7 @@ func profileCommand(code *int) *cobra.Command {
 	return command
 }
 
+// profilePending 读取待生效覆盖，更新一个字段后提交完整覆盖。
 func profilePending(cmd *cobra.Command, code *int, options *managementOptions, pluginID, path string, value json.RawMessage) error {
 	client, err := options.client(true)
 	if err != nil {

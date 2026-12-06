@@ -12,6 +12,7 @@ import (
 
 const instanceSchemaFileName = "adapter_config_schema.json"
 
+// instanceSchema 读取并校验 Adapter 的实例配置 Schema。
 func (s *scan) instanceSchema() (bool, error) {
 	raw, err := s.resourceFile(instanceSchemaFileName)
 	if errors.Is(err, os.ErrNotExist) {

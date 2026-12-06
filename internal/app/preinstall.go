@@ -20,6 +20,7 @@ const (
 	officialAdapterPrefix    = "alonabot-adapter-"
 )
 
+// bundledDirectory 从 Core 可执行文件位置推导内置包目录。
 func bundledDirectory() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -28,6 +29,7 @@ func bundledDirectory() (string, error) {
 	return filepath.Join(filepath.Dir(executable), bundledPackagesDirectory), nil
 }
 
+// officialBundledPackage 读取内置包安装请求，确认仅对已知官方组件生效。
 func officialBundledPackage(dir, id string) (manage.InstallRequest, error) {
 	req, err := manage.BundledPackage(dir, id)
 	if err != nil {
@@ -40,7 +42,7 @@ func officialBundledPackage(dir, id string) (manage.InstallRequest, error) {
 	return req, nil
 }
 
-// preinstall 在启动循环之前只登记安装和默认启用意图；进程交给 startInstalled 统一准备与提交。
+// preinstall 在启动循环之前登记安装和默认启用意图，由运行时恢复流程准备与提交进程。
 func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir string) error {
 	done, err := c.store.Preinstalled(ctx)
 	if err != nil {
@@ -133,6 +135,7 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 	return configured, nil
 }
 
+// configureAdapter 根据实例配置和安装记录确定 Adapter 归属，必要时登记内置安装包。
 func (c *Core) configureAdapter(ctx context.Context, management *manage.Service, bundles, id, adapterID string) error {
 	in, err := c.store.GetInstall(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {

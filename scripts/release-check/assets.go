@@ -36,6 +36,7 @@ var components = func() []component {
 	return list
 }()
 
+// verifyAssets 核对多平台发行资产、归档内容和包内组件身份。
 func verifyAssets(opt options, r *report) error {
 	if err := r.perform("installer", func() error {
 		raw, err := readRegular(filepath.Join(opt.candidate, "install.sh"))
@@ -261,6 +262,7 @@ func verifyAssets(opt options, r *report) error {
 	return nil
 }
 
+// archiveDigest 读取资产并计算发行清单所用的摘要。
 func archiveDigest(filename string) (int64, string, error) {
 	info, err := os.Lstat(filename)
 	if err != nil {
@@ -279,6 +281,7 @@ func archiveDigest(filename string) (int64, string, error) {
 	return size, hex.EncodeToString(hash.Sum(nil)), err
 }
 
+// readSums 从发行校验清单建立文件名到摘要的索引。
 func readSums(filename string) (map[string]string, error) {
 	raw, err := readRegular(filename)
 	if err != nil {
@@ -299,6 +302,7 @@ func readSums(filename string) (map[string]string, error) {
 	return sums, nil
 }
 
+// checkPackage 校验内置组件包的清单、目标平台及入口产物。
 func checkPackage(dir string, files []string, c component, version, goos, goarch string) ([]string, error) {
 	entrypoint := "component"
 	if goos == "windows" {
@@ -380,6 +384,7 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 	return resources, nil
 }
 
+// checkExecutable 检查入口在目标平台上的可执行文件格式及权限。
 func checkExecutable(filename, goos string) error {
 	info, err := os.Stat(filename)
 	if err != nil {

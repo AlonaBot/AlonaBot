@@ -271,6 +271,7 @@ func register(r *pb.Register, isAdapter bool) error {
 	return nil
 }
 
+// registerSchedule 核对调度任务与路由标识、期限及触发表达式。
 func registerSchedule(route *pb.RouteDescriptor) error {
 	spec := route.GetSchedule()
 	if spec.GetJobId() == "" || route.GetRouteId() != scheduleRoutePrefix+spec.GetJobId() {
@@ -285,6 +286,7 @@ func registerSchedule(route *pb.RouteDescriptor) error {
 	return nil
 }
 
+// registerCommandPath 核对非空命令路径的各级名称并在同表登记，拒绝重复路径。
 func registerCommandPath(paths map[string]string, path []string, routeID string) error {
 	if len(path) == 0 {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "command route %q has an empty alias path", routeID)
@@ -302,6 +304,7 @@ func registerCommandPath(paths map[string]string, path []string, routeID string)
 	return nil
 }
 
+// registerCommand 校验命令声明的参数、缺省值和路径约束。
 func registerCommand(command *pb.CommandSpec, routeID string) error {
 	// 1. 匹配描述在注册边界检查，避免非法模式进入派发快照。
 	if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && (len(command.GetPath()) != 0 || len(command.GetAliases()) != 0) {
@@ -372,6 +375,7 @@ func registerCommand(command *pb.CommandSpec, routeID string) error {
 	return nil
 }
 
+// commandDefault 校验参数缺省值是否匹配声明类型。
 func commandDefault(param *pb.CommandParam) error {
 	value := param.GetDefaultValue()
 	switch param.GetType() {
@@ -411,6 +415,7 @@ func IsEventType(eventType string) bool {
 	return false
 }
 
+// registerHTTPRoute 校验组件 HTTP 路由的路径和可用的访问范围。
 func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, isAdapter bool) error {
 	spec := route.GetHttp()
 	method, rawPath := spec.GetMethod(), spec.GetPath()

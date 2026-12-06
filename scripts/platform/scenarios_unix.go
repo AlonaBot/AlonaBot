@@ -13,6 +13,7 @@ import (
 	"syscall"
 )
 
+// runScenarios 执行 Unix 本机恢复场景并收集场景证据。
 func (r *report) runScenarios(ctx context.Context, opt options) error {
 	// 1. 构建带检查点的临时 Core 前，核对其产品源码与输入候选的提交相同。
 	fixtures, err := r.prepareScenarios(ctx, opt)
@@ -91,6 +92,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 	return nil
 }
 
+// scenarioCommand 构造并记录场景执行命令。
 func (r *report) scenarioCommand(ctx context.Context, name, flags, runner string, args ...string) error {
 	if err := ctx.Err(); err != nil {
 		return r.step(name, func(*stepResult) error { return err })

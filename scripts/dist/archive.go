@@ -16,6 +16,7 @@ import (
 
 var archiveTime = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
+// archiveDirectory 将目录树按相对路径和目标平台的归档格式打包。
 func archiveDirectory(root, output string) (err error) {
 	file, err := os.Create(output)
 	if err != nil {
@@ -77,6 +78,7 @@ func archiveDirectory(root, output string) (err error) {
 	})
 }
 
+// copyTo 打开源文件并复制其内容到目标 writer。
 func copyTo(writer io.Writer, path string) (err error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -87,6 +89,7 @@ func copyTo(writer io.Writer, path string) (err error) {
 	return err
 }
 
+// copyFile 创建目标文件并复制源文件内容。
 func copyFile(source, destination string, mode fs.FileMode) (err error) {
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, mode)
 	if err != nil {

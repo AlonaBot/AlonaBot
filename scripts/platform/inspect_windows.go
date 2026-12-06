@@ -24,10 +24,12 @@ var (
 	unlockFileEx             = kernel32.NewProc("UnlockFileEx")
 )
 
+// prepareCore 为 Windows Core 进程启用独立的控制台进程组。
 func prepareCore(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
 }
 
+// interruptCore 通知 Windows Core 进程组执行正常停机。
 func interruptCore(process *os.Process) error {
 	// CTRL_BREAK_EVENT 定向发送给本次 Core 的进程组，Core 的 signal.NotifyContext 负责正常退出。
 	ok, _, err := generateConsoleCtrlEvent.Call(syscall.CTRL_BREAK_EVENT, uintptr(process.Pid))
@@ -37,6 +39,7 @@ func interruptCore(process *os.Process) error {
 	return nil
 }
 
+// processExists 查询 Windows 进程是否仍在运行。
 func processExists(pid int) (exists bool, err error) {
 	handle, err := syscall.OpenProcess(processSynchronize, false, uint32(pid))
 	if errors.Is(err, errorInvalidParameter) {
@@ -50,8 +53,10 @@ func processExists(pid int) (exists bool, err error) {
 	return status == syscall.WAIT_TIMEOUT, err
 }
 
+// processGroup 为 Windows 返回进程组观测的空值。
 func processGroup(int) []int { return nil }
 
+// lockHeld 使用 Windows 文件锁探测 Core 实例锁是否仍被占用。
 func lockHeld(path string) (held bool, err error) {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
@@ -74,6 +79,8 @@ func lockHeld(path string) (held bool, err error) {
 	return false, nil
 }
 
+// killedState 校验 Windows 强制终止后是否取得预期退出状态。
 func killedState(state *os.ProcessState) bool { return state.ExitCode() == forceKillExitCode }
 
+// addressInUse 识别 Windows 监听地址占用错误。
 func addressInUse(err error) bool { return errors.Is(err, wsaAddressInUse) }

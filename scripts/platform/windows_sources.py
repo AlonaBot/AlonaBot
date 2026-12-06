@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 
+# main 从既有集成场景生成 Windows 入口与临时源码替换表。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenarios", type=Path, required=True)

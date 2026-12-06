@@ -60,11 +60,13 @@ func (s *Schema) Correct(raw json.RawMessage) (json.RawMessage, []Correction, er
 	return corrected, corrections, nil
 }
 
+// correctionError 构造带字段路径的 INVALID_ARGUMENT 错误，省略原始取值。
 func correctionError(path, message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT,
 		Message: "config validation failed at " + path + ": " + message}
 }
 
+// correctFields 原地补齐或修正已声明的键，移除没有默认值的空模板，保留未知键并追加修正记录。
 func correctFields(fields []*Field, object map[string]any, path string, corrections *[]Correction) {
 	for _, f := range fields {
 		value, present := object[f.name]
@@ -81,6 +83,7 @@ func correctFields(fields []*Field, object map[string]any, path string, correcti
 	}
 }
 
+// recordCorrection 将一次字段修正追加到结果，省略秘密字段的值。
 func recordCorrection(f *Field, path string, reason CorrectionReason, old any, corrections *[]Correction) {
 	correction := Correction{Path: path, Reason: reason}
 	// 容器原值也可能包含秘密，省略整份原值以保护嵌套字段。
@@ -90,6 +93,7 @@ func recordCorrection(f *Field, path string, reason CorrectionReason, old any, c
 	*corrections = append(*corrections, correction)
 }
 
+// correctValue 尝试保留或转换现有配置值，无法转换的值按字段声明使用缺省设置。
 func correctValue(f *Field, value any, path string, corrections *[]Correction) any {
 	switch f.typ {
 	case typeObject, typeDict:
@@ -173,6 +177,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 	}
 }
 
+// selectedTemplate 从单键对象查找指定模板；模板存在但值类型错误时仅返回模板，字段对象为 nil。
 func selectedTemplate(f *Field, value any) (*schemaTemplate, map[string]any) {
 	object, ok := value.(map[string]any)
 	if !ok || len(object) != 1 {
@@ -187,6 +192,7 @@ func selectedTemplate(f *Field, value any) (*schemaTemplate, map[string]any) {
 	return nil, nil
 }
 
+// listElementConvertible 报告现有列表元素能否按声明的元素类型保留。
 func listElementConvertible(f *Field, value any) bool {
 	if f.typ == typeTemplateList {
 		template, object := selectedTemplate(f, value)
@@ -201,6 +207,7 @@ func listElementConvertible(f *Field, value any) bool {
 	return ok
 }
 
+// scalarProblem 判断标量是否违反类型和属性约束，必填检查交给修正后的对象校验。
 func scalarProblem(f *Field, value any) bool {
 	field := *f
 	field.attributes = nil
@@ -213,6 +220,7 @@ func scalarProblem(f *Field, value any) bool {
 	return valueProblem(&field, value, "$") != nil
 }
 
+// convertScalar 将旧配置标量转换为新声明接受的类型，返回是否成功。
 func convertScalar(typ string, value any) (any, bool) {
 	switch typ {
 	case typeString, typeText:
@@ -274,6 +282,7 @@ func integerText(number json.Number) (string, bool) {
 	return text, err == nil
 }
 
+// requiredProblem 检查修正后的必填字段及其子对象，返回第一个缺失或空值。
 func requiredProblem(fields []*Field, object map[string]any, path string) *Problem {
 	for _, f := range fields {
 		value := object[f.name]

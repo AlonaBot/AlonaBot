@@ -174,6 +174,7 @@ func TestCandidateJournalResources(t *testing.T) {
 	}
 }
 
+// testCommittedRouteSnapshot 在不同启动结果下检查已提交路由快照的恢复状态。
 func testCommittedRouteSnapshot(t *testing.T) {
 	ctx := t.Context()
 	const id = "demo"
@@ -273,4 +274,5 @@ func testCommittedRouteSnapshot(t *testing.T) {
 	}
 }
 
+// equalSnapshotRoute 比较观察到的路由和预期路由。
 func equalSnapshotRoute(a, b *pb.RouteDescriptor) bool { return proto.Equal(a, b) }

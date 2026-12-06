@@ -14,6 +14,7 @@ import (
 
 const configSchemaFileName = "plugin_config_schema.json"
 
+// configSchema 读取组件配置 Schema 并收集声明诊断。
 func (s *scan) configSchema() error {
 	// 1. 未声明 schema 时使用空字段集核对翻译，生成项保持 nil。
 	fileName := configSchemaFileName
@@ -50,6 +51,7 @@ func (s *scan) configSchema() error {
 	return nil
 }
 
+// schemaProblems 将 Schema 校验问题转成带文件位置的生成诊断。
 func (s *scan) schemaProblems(file string, problems []configschema.Problem) {
 	for _, problem := range problems {
 		s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{file + ":" + problem.Path, problem.Message})

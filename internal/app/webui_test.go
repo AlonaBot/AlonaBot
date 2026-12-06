@@ -115,6 +115,7 @@ type webUIHarness struct {
 	client             *http.Client
 }
 
+// newWebUIHarness 初始化 WebUI 集成测试的独立数据目录。
 func newWebUIHarness(t *testing.T) *webUIHarness {
 	t.Helper()
 	previous := slog.Default()
@@ -127,6 +128,7 @@ func newWebUIHarness(t *testing.T) *webUIHarness {
 	return h
 }
 
+// start 启动真实 Core，并读取管理请求需要的地址与凭据。
 func (h *webUIHarness) start(fsys fs.FS) {
 	h.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,6 +151,7 @@ func (h *webUIHarness) start(fsys fs.FS) {
 	}
 }
 
+// stop 停止当前测试 Core 并等待资源回收。
 func (h *webUIHarness) stop() {
 	if h.cancel == nil {
 		return
@@ -161,6 +164,7 @@ func (h *webUIHarness) stop() {
 	h.client.CloseIdleConnections()
 }
 
+// expect 向 Core 发送 HTTP 请求，核对状态码与响应内容片段。
 func (h *webUIHarness) expect(method, route string, body any, authenticated bool, status int, contains string) (*http.Response, []byte) {
 	h.t.Helper()
 	var data []byte
@@ -194,11 +198,13 @@ func (h *webUIHarness) expect(method, route string, body any, authenticated bool
 	return response, raw
 }
 
+// action 提交组件管理动作并核对预期结果。
 func (h *webUIHarness) action(action, id string, status int) {
 	h.t.Helper()
 	h.expect("POST", "/api/v1/packages/"+action, map[string]any{"id": id, "confirm": true}, true, status, "")
 }
 
+// install 构建测试安装包并通过管理 API 安装。
 func (h *webUIHarness) install(id string, role contractmanifest.Role, icon string, major uint32, replace bool) {
 	h.t.Helper()
 	req := h.bundle(id, role, icon, major)
@@ -206,6 +212,7 @@ func (h *webUIHarness) install(id string, role contractmanifest.Role, icon strin
 	h.expect("POST", "/api/v1/packages/install", req, true, 200, id)
 }
 
+// bundle 生成含指定清单、入口与静态资源的测试归档。
 func (h *webUIHarness) bundle(id string, role contractmanifest.Role, icon string, major uint32) manage.InstallRequest {
 	h.t.Helper()
 	platformOS, arch := runtime.GOOS, runtime.GOARCH
@@ -266,6 +273,7 @@ func (h *webUIHarness) bundle(id string, role contractmanifest.Role, icon string
 	return manage.InstallRequest{Archive: name, Confirm: true}
 }
 
+// webUIIcon 返回指定格式的测试图标内容。
 func webUIIcon(ext string) string {
 	switch ext {
 	case "svg":
@@ -279,6 +287,7 @@ func webUIIcon(ext string) string {
 	}
 }
 
+// manifestPath 解析测试数据目录内组件的已安装清单路径。
 func (h *webUIHarness) manifestPath(id string) string {
 	h.t.Helper()
 	in, err := h.core.store.GetInstall(context.Background(), id)

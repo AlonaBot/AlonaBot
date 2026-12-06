@@ -38,6 +38,7 @@ type runtimeCandidate struct {
 	directory, archive string
 }
 
+// verifyLifecycle 在新数据目录运行发行 Core，验证组件安装、更新、卸载和重装。
 func verifyLifecycle(opt options, r *report) (err error) {
 	target := runtime.GOOS + "/" + runtime.GOARCH
 	if !slices.Contains(r.Platforms, target) {
@@ -293,6 +294,7 @@ func (host *runtimeHost) verifyReinstall(r *report, id string, active packageSta
 	})
 }
 
+// prepareRuntimeCandidate 核对供生命周期验证使用的组件发行目录，并将候选资产拷入工作区。
 func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error) {
 	if err := os.Mkdir(destination, directoryMode); err != nil {
 		return nil, err
@@ -342,6 +344,7 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 	return &runtimeCandidate{m, destination, archive}, nil
 }
 
+// args 构造以候选发行归档执行组件管理操作的命令参数。
 func (c *runtimeCandidate) args(action, id string) []string {
 	args := []string{action}
 	if action == "update" {
@@ -352,6 +355,7 @@ func (c *runtimeCandidate) args(action, id string) []string {
 	return append(args, "--yes")
 }
 
+// list 通过管理 API 读取已登记组件。
 func (h *runtimeHost) list(name string) (map[string]packageState, error) {
 	raw, err := h.cli(name, "list")
 	if err != nil {
@@ -371,6 +375,7 @@ func (h *runtimeHost) list(name string) (map[string]packageState, error) {
 	return result, nil
 }
 
+// snapshot 记录目标包的管理状态及 Active 代次，失败时返回错误。
 func (h *runtimeHost) snapshot(name, id string, r *report) (packageState, error) {
 	packages, err := h.list(name)
 	if err != nil {
@@ -384,6 +389,7 @@ func (h *runtimeHost) snapshot(name, id string, r *report) (packageState, error)
 	return item, nil
 }
 
+// checkActive 核对组件状态是否与候选包身份和当前激活代次一致。
 func checkActive(item packageState, publication *manifest.Manifest) error {
 	if item.ID != publication.ID || item.Role != manifest.RolePlugin || item.Version != publication.Version || item.Source != publication.Source || !item.Enabled || item.Uninstalled || item.State != "Activated" || item.Active == "" {
 		return fmt.Errorf("unexpected active package: %+v", item)
@@ -391,6 +397,7 @@ func checkActive(item packageState, publication *manifest.Manifest) error {
 	return nil
 }
 
+// rejectUnchanged 验证指定操作被拒绝，并核对包状态及需保留的数据。
 func (h *runtimeHost) rejectUnchanged(name, message string, args []string, before packageState, r *report, database bool) error {
 	_, err := h.cli(name, args...)
 	if err == nil {
@@ -416,6 +423,7 @@ func (h *runtimeHost) rejectUnchanged(name, message string, args []string, befor
 	return nil
 }
 
+// checkDatabase 查询样例组件的 SQLite 行并核对其保留内容。
 func (h *runtimeHost) checkDatabase(name, id string) error {
 	for _, table := range []struct{ table, key, value string }{
 		{"configdb_note", "release-check", "preserved-through-update-and-reinstall"},

@@ -98,6 +98,7 @@ func requiredCapabilities(ctx context.Context, options generate.Options, http bo
 	return capabilities, nil
 }
 
+// offerCapabilities 读取目标 SDK 提供的协议能力，用于核对组件构建要求。
 func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability, error) {
 	literal, ok := offer.(*ast.CompositeLit)
 	if !ok {

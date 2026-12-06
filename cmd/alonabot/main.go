@@ -24,11 +24,13 @@ const (
 	exitUsage   = 2 // 参数或设置错误。
 )
 
+// main 用命令执行结果设置进程退出码。
 func main() { os.Exit(execute(os.Args[1:])) }
 
 // reportedError 标记已由 Core Logger 记录的运行错误，避免命令层重复输出。
 type reportedError struct{ error }
 
+// execute 解析 CLI 参数、执行所选命令并返回退出码。
 func execute(args []string) int {
 	// 1. 最先捕获未修改的原始启动环境；参数解析失败使用 usage 退出码，进入业务执行后切换为 failure。
 	initialEnviron := os.Environ()
@@ -174,6 +176,7 @@ var (
 	buildDate string
 )
 
+// configureVersion 登记版本输出及构建信息格式。
 func configureVersion(cmd *cobra.Command) {
 	cmd.Version = strings.TrimPrefix(version, "v")
 	format := "{{.Name}} version {{.Version}}"

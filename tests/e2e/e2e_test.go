@@ -88,6 +88,7 @@ func startCore(t *testing.T, dataDir string, extra ...string) *core {
 	return startCoreWithToken(t, dataDir, "", extra...)
 }
 
+// startCoreWithToken 启动测试 Core 并交接管理认证所用的凭据。
 func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *core {
 	t.Helper()
 	c := startEmptyCore(t, dataDir, extra...)
@@ -98,6 +99,7 @@ func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *c
 	return c
 }
 
+// startEmptyCore 使用给定目录启动无组件的测试 Core。
 func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	t.Helper()
 	args := append([]string{"run", "--data-dir", dataDir, "--listen", "127.0.0.1:0", "--log-format", "json"}, extra...)
@@ -138,6 +140,7 @@ func startDevelopmentCore(t *testing.T, dataDir string, extra ...string) *core {
 	return c
 }
 
+// address 从测试运行记录中读取 Core 的监听地址。
 func (c *core) address() string {
 	m := c.waitFor(`HTTP listener started at ([^\s"]+)|"msg":"HTTP listener started[^\n]*"listen":"([^"]+)"`)
 	if m[1] != "" {
@@ -146,6 +149,7 @@ func (c *core) address() string {
 	return m[2]
 }
 
+// management 执行一次管理 API 请求并检查预期状态。
 func (c *core) management(t *testing.T, dir, token string, args ...string) string {
 	t.Helper()
 	address := c.address()
@@ -314,7 +318,7 @@ func TestLifecycleOverTCPAndStdio(t *testing.T) {
 	}
 }
 
-// 同一 data_dir 上第二个 Core 报告已锁定并以非零退出，第一个 Core 不受影响。
+// TestSecondCoreSameDataDirRejected 同一 data_dir 上第二个 Core 报告已锁定并以非零退出，第一个 Core 不受影响。
 func TestSecondCoreSameDataDirRejected(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
@@ -332,7 +336,7 @@ func TestSecondCoreSameDataDirRejected(t *testing.T) {
 	}
 }
 
-// Core 被 SIGKILL：插件收到断链后执行 OnStop 并退出；随后新的 Core 能取得锁并恢复运行。
+// TestCoreKilledPluginExitsAndRecovers Core 被 SIGKILL：插件收到断链后执行 OnStop 并退出；随后新的 Core 能取得锁并恢复运行。
 func TestCoreKilledPluginExitsAndRecovers(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
@@ -352,7 +356,7 @@ func TestCoreKilledPluginExitsAndRecovers(t *testing.T) {
 	c2.wait(15 * time.Second)
 }
 
-// 相对 --data-dir：TCP 能启动、停止，并以 resume 再次打开同一目录；runtime.lock 文件保留。
+// TestRelativeDataDir 验证相对数据目录可启动、停止及恢复，实例锁文件在停止后保留。
 func TestRelativeDataDir(t *testing.T) {
 	for _, transport := range []string{"tcp"} {
 		t.Run(transport, func(t *testing.T) {
@@ -374,7 +378,7 @@ func TestRelativeDataDir(t *testing.T) {
 	}
 }
 
-// 首次设置文件保持缺省值，显式监听覆盖只影响当前进程。
+// TestSettingsAndListenOverride 首次设置文件保持缺省值，显式监听覆盖只影响当前进程。
 func TestSettingsAndListenOverride(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")

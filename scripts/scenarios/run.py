@@ -17,12 +17,14 @@ RECOVERY_TEMPLATE = Path(__file__).with_name("recovery.go.tmpl")
 
 
 # shortcut: 依赖集成测试的固定源码锚点，入口结构调整时同步修改场景生成器。
+# replace_once 替换唯一的源码锚点；出现次数不符时拒绝生成。
 def replace_once(source, old, new):
     if source.count(old) != 1:
         raise ValueError(f"expected one source anchor: {old!r}")
     return source.replace(old, new, 1)
 
 
+# fixture_source 保留管理验收的组件构建片段，改为把归档写入调用方指定的目录。
 def fixture_source(source):
     # 包构建辅助保留原实现；只把输出从 t.TempDir 改为调用者指定的目录。
     function = source[source.index("func TestT09ManagementFlow(") :]
@@ -44,6 +46,7 @@ def fixture_source(source):
     )
 
 
+# management_source 让管理验收用指定产物执行，并保留原有管理断言。
 def management_source(source):
     # 保留正式流程的全部断言；包构建由独立 build 命令完成。
     start = source.index("\tconst schema =")
@@ -78,6 +81,7 @@ def management_source(source):
     return source + EVIDENCE_HELPERS
 
 
+# survivor_source 让旧进程持锁场景使用已构建的 Core 和安装包。
 def survivor_source(source):
     source = replace_once(
         source, "binary, plugin := buildRecoveryFixture(t, fixture)",
@@ -175,6 +179,7 @@ func scenarioHTTP(t *testing.T, c *core, dir, method, path string, body ...strin
 '''
 
 
+# run 准备独立证据目录与 Go overlay，执行所选场景并返回测试退出码。
 def run(args):
     if os.name != "posix":
         raise ValueError("this scenario uses the Unix integration harness")
@@ -263,6 +268,7 @@ def run(args):
     return result.returncode
 
 
+# main 读取产物路径和场景参数，再运行选定的构建或验收流程。
 def main():
     parser = argparse.ArgumentParser(description="Build fixtures or run management and recovery scenarios against supplied binaries.")
     commands = parser.add_subparsers(dest="scenario", required=True)

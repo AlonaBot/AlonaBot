@@ -20,6 +20,7 @@ func (s *Schema) Validate(config map[string]any) error {
 	return nil
 }
 
+// completeFields 原地补齐缺失或为 null 的已声明字段及其子对象，保留未知键。
 func completeFields(fields []*Field, config map[string]any) {
 	for _, f := range fields {
 		value, present := config[f.name]
@@ -35,6 +36,7 @@ func completeFields(fields []*Field, config map[string]any) {
 	}
 }
 
+// missingValue 返回显式默认值或类型零值；没有默认值的模板返回 nil。
 func missingValue(f *Field) any {
 	if f.attributes.has("default") {
 		return plainValue(f.attributes.get("default"))
@@ -80,6 +82,7 @@ func completeValue(f *Field, value any) {
 	}
 }
 
+// completeTemplate 对已选模板的子对象应用缺省值。
 func completeTemplate(f *Field, value any) {
 	if object, ok := value.(map[string]any); ok {
 		for _, template := range f.templates {

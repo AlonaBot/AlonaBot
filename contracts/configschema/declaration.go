@@ -9,6 +9,7 @@ import (
 	"strings"
 )
 
+// parseFields 按 JSON 顺序解析字段及嵌套模板，将无效声明追加到 problems。
 func parseFields(object orderedObject, path string, root bool, problems *[]Problem) []*Field {
 	var fields []*Field
 	for _, p := range object {
@@ -149,6 +150,7 @@ func checkAttributes(f *Field, path string, problems *[]Problem) {
 	}
 }
 
+// stringArray 报告属性值是否为全部元素均为字符串的 JSON 数组。
 func stringArray(value any) bool {
 	values, ok := value.([]any)
 	if !ok {
@@ -162,6 +164,7 @@ func stringArray(value any) bool {
 	return true
 }
 
+// checkTemplate 汇总模板属性的未知项、类型错误和缺失的 items。
 func checkTemplate(attributes orderedObject, path string, problems *[]Problem) {
 	for _, p := range attributes {
 		valid := false
@@ -185,6 +188,7 @@ func checkTemplate(attributes orderedObject, path string, problems *[]Problem) {
 	}
 }
 
+// checkSlider 汇总滑块边界、步长和数值范围的问题。
 func checkSlider(f *Field, slider orderedObject, path string, problems *[]Problem) {
 	for _, p := range slider {
 		if p.name != "min" && p.name != "max" && p.name != "step" {
@@ -205,6 +209,7 @@ func checkSlider(f *Field, slider orderedObject, path string, problems *[]Proble
 	}
 }
 
+// checkFields 递归校验已解析的字段及相互引用，将问题追加到 problems。
 func checkFields(fields []*Field, path string, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(path, f.name)
@@ -277,6 +282,7 @@ func conditionField(f *Field) *Field {
 	return typed
 }
 
+// findField 在同层声明中按键查找字段，缺失时返回 nil。
 func findField(fields []*Field, name string) *Field {
 	for _, f := range fields {
 		if f.name == name {
@@ -312,6 +318,7 @@ func plainValue(value any) any {
 	}
 }
 
+// validNumber 检查 JSON 数值能否按声明的整数或浮点类型读取。
 func validNumber(value any, typ string) bool {
 	number, ok := numberValue(value)
 	if !ok {
@@ -325,6 +332,7 @@ func validNumber(value any, typ string) bool {
 	return err == nil && !math.IsInf(decimal, 0) && !math.IsNaN(decimal)
 }
 
+// compareNumbers 比较已校验的数值，保留整数精度。
 func compareNumbers(a, b any) int {
 	aNumber, _ := numberValue(a)
 	bNumber, _ := numberValue(b)

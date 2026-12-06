@@ -32,9 +32,13 @@ type runtimeHost struct {
 // cliEvidenceError 区分证据保存失败，防止预期的命令拒绝掩盖它。
 type cliEvidenceError struct{ err error }
 
+// Error 返回证据保存失败的原始消息。
 func (e *cliEvidenceError) Error() string { return e.err.Error() }
+
+// Unwrap 返回底层错误供 errors.Is 和 errors.As 查找。
 func (e *cliEvidenceError) Unwrap() error { return e.err }
 
+// startRuntime 启动隔离的发行 Core，并记录本次进程输出及地址。
 func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*runtimeHost, error) {
 	h := &runtimeHost{ctx: ctx, binary: binary, cwd: cwd, data: data, evidence: evidence, done: make(chan struct{})}
 	// 环境只保留平台运行所需变量，排除调用者的 token、调参及开发注入。
@@ -105,6 +109,7 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 	}
 }
 
+// runtimeEnvironment 为本机验证整理启动环境。
 func runtimeEnvironment() []string {
 	var result []string
 	for _, name := range []string{"PATH", "HOME", "TMPDIR", "TMP", "TEMP", "SystemRoot", "WINDIR"} {
@@ -115,6 +120,7 @@ func runtimeEnvironment() []string {
 	return result
 }
 
+// stop 结束发行验证进程并等待退出，返回停机异常。
 func (h *runtimeHost) stop() error {
 	select {
 	case <-h.done:
@@ -214,6 +220,7 @@ func (h *runtimeHost) serveManagement() (func() error, error) {
 	}, nil
 }
 
+// cli 经本次管理会话运行真实 CLI，并记录命令结果。
 func (h *runtimeHost) cli(name string, args ...string) ([]byte, error) {
 	args = append(args, "--data-dir", h.data, "--admin-url", h.adminURL)
 	command := exec.CommandContext(h.ctx, h.binary, args...)
@@ -246,6 +253,7 @@ func (h *runtimeHost) cli(name string, args ...string) ([]byte, error) {
 	return stdout.Bytes(), errors.Join(commandErr, writeErr)
 }
 
+// api 向本次 Core 的管理接口发出请求并记录响应证据。
 func (h *runtimeHost) api(name, method, path, body string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(h.ctx, method, h.adminURL+path, strings.NewReader(body))
 	if err != nil {
@@ -265,6 +273,7 @@ func (h *runtimeHost) api(name, method, path, body string) ([]byte, error) {
 	return raw, err
 }
 
+// writeJSON 将运行证据编码为 JSON 并写入文件。
 func writeJSON(name string, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

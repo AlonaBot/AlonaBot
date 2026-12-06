@@ -48,6 +48,7 @@ func PackTargets(ctx context.Context, options generate.Options, targets []manife
 	return packTargets(ctx, options, targets, outDir)
 }
 
+// packTargets 为指定平台构建和打包，全部产物暂存后开始发布。发布中途失败会返回错误，已移至输出目录的文件保留。
 func packTargets(ctx context.Context, options generate.Options, targets []manifest.Platform, outDir string) (archives []string, err error) {
 	options.CGOEnabled = "0"
 	options.RequireAdapterConstructor = true
@@ -104,6 +105,7 @@ func packTargets(ctx context.Context, options generate.Options, targets []manife
 	return archives, nil
 }
 
+// packArchive 以安装包的相对路径把产物写入归档。
 func packArchive(ctx context.Context, options generate.Options, snapshot *projectScan, buildDir string) (string, []byte, error) {
 	files := snapshot.files
 	// 归档资源取同一次构建的规范副本，薄入口与临时 module 信息不进入包。
@@ -141,6 +143,7 @@ func packArchive(ctx context.Context, options generate.Options, snapshot *projec
 	return name, compressed, nil
 }
 
+// archiveFiles 遍历并收集可随组件归档的文件。
 func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
 	var output bytes.Buffer
 	compressed := gzip.NewWriter(&output)

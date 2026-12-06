@@ -147,7 +147,7 @@ func buildResourceFixture(executable, source string, resources componentresource
 	return nil
 }
 
-// 本切片首次接通管理 CLI、依赖、替换和设置写回，以下场景需要多个端到端入口。
+// TestManagementLifecycle 验证管理 CLI、HTTP、组件依赖、替换及设置写回的生命周期。
 func TestManagementLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
@@ -1113,6 +1113,7 @@ func New() *sdk.Plugin {
 }
 `
 
+// packWebUIFixture 打包含静态入口的 WebUI 验收组件。
 func packWebUIFixture(t *testing.T, version, source string, files map[string]string) string {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -1149,6 +1150,7 @@ func packWebUIFixture(t *testing.T, version, source string, files map[string]str
 	return archive
 }
 
+// TestManagementDependencies 验证管理接口拒绝不满足依赖的启用操作。
 func TestManagementDependencies(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1171,6 +1173,7 @@ func TestManagementDependencies(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementUninstallScopes 验证不同卸载范围对包、代次和数据的保留约定。
 func TestManagementUninstallScopes(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1267,6 +1270,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementReplacement 验证替换安装来源时的管理准入规则。
 func TestManagementReplacement(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1294,6 +1298,7 @@ func TestManagementReplacement(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementInstancesAndCommands 验证 Adapter 实例及作用域命令的管理操作。
 func TestManagementInstancesAndCommands(t *testing.T) {
 	t.Setenv("MANAGE_E2E_TOKEN", "fixture-credential-value")
 	dir := t.TempDir()
@@ -1409,6 +1414,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// putPlatform 写入测试平台实例配置，并等待 Core 接纳变更。
 func putPlatform(t *testing.T, c *core, dir, id, body string) {
 	t.Helper()
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
@@ -1434,6 +1440,7 @@ func putPlatform(t *testing.T, c *core, dir, id, body string) {
 	}
 }
 
+// fixtureHTTP 启动为安装和更新测试提供组件资产的 HTTP 服务。
 func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string) (int, []byte) {
 	t.Helper()
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
@@ -1463,6 +1470,7 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 	return response.StatusCode, raw
 }
 
+// testPackage 构建管理场景使用的组件归档。
 func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, source, extra string, resources map[string][]byte) string {
 	t.Helper()
 	binary := filepath.Join(binDir, "lifecycle")
@@ -1476,6 +1484,7 @@ func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, s
 	return archive
 }
 
+// findPackage 从管理列表读取指定组件的状态。
 func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 	t.Helper()
 	var packages []manage.Package
@@ -1491,6 +1500,7 @@ func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 	return manage.Package{}
 }
 
+// stopTestCore 停止 Core 并等待进程回收。
 func stopTestCore(t *testing.T, c *core) {
 	t.Helper()
 	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -1501,6 +1511,7 @@ func stopTestCore(t *testing.T, c *core) {
 	}
 }
 
+// lastSession 读取组件最近一次启动的 Session 记录。
 func lastSession(t *testing.T, c *core) string {
 	t.Helper()
 	c.waitFor(`"msg":"OnReady"`)
@@ -1520,6 +1531,7 @@ func lastSession(t *testing.T, c *core) string {
 	return session
 }
 
+// managementFailure 执行预期失败的管理命令并核对失败输出。
 func managementFailure(t *testing.T, c *core, dir string, args ...string) string {
 	t.Helper()
 
@@ -1654,6 +1666,7 @@ func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapt
  slog.Info("fixture instance "+req.InstanceID+" started")
  return &instance{Instance:base,platform:p,id:req.InstanceID},nil
 }
+
 // SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
 func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
  result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
@@ -1677,6 +1690,7 @@ func(i *instance) Stop(ctx context.Context)error{
 func(p *platform) Registry()*adapter.Registry[*instance]{
  return adapter.NewRegistry[*instance]("devloop").Support(message.StandardButtons.Key(),adapter.FormatPolicy{}).Support(message.StandardQuote.Key(),adapter.FormatPolicy{})
 }
+
 // RegisterHTTP 登记测试用的事件交付与消息观察路由。
 func(p *platform) RegisterHTTP(routes web.Registrar){
  web.Register(routes, web.Route{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){

@@ -172,9 +172,13 @@ func persistentTaskProcess(mode string) error {
 		return session.Err()
 	}
 }
+
+// taskProcessError 将测试任务进程的错误编码成 wire 响应。
 func taskProcessError(err error) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 }
+
+// taskProcessResponse 将测试任务进程的 protobuf 响应编码为 wire 载荷。
 func taskProcessResponse(message proto.Message) wire.Response {
 	b, err := proto.Marshal(message)
 	if err != nil {
@@ -241,6 +245,8 @@ func taskPipelineAt(t *testing.T, dir string) *pipelineHarness {
 	})
 	return h
 }
+
+// taskCall 从指定测试调用方访问任务服务。
 func taskCall(t *testing.T, c *pipelineComponent, name string, in, out proto.Message) {
 	t.Helper()
 	payload := taskProcessResponse(in).Payload
@@ -257,12 +263,18 @@ func taskCall(t *testing.T, c *pipelineComponent, name string, in, out proto.Mes
 		t.Fatal(err)
 	}
 }
+
+// taskAt 构造在指定时刻执行的一次性任务。
 func taskAt(key string, at time.Time) *pb.TaskSetRequest {
 	return &pb.TaskSetRequest{TaskName: "remind", Key: key, Trigger: &pb.TaskTrigger{Trigger: &pb.TaskTrigger_AtUnixMs{AtUnixMs: at.UnixMilli()}}, PayloadJson: `{ "phase": 2 }`}
 }
+
+// taskEvery 构造按固定间隔重复的任务。
 func taskEvery(key string) *pb.TaskSetRequest {
 	return &pb.TaskSetRequest{TaskName: "remind", Key: key, Trigger: &pb.TaskTrigger{Trigger: &pb.TaskTrigger_IntervalMs{IntervalMs: 1000}}, PayloadJson: `{ "phase": 2 }`}
 }
+
+// hasTaskRecord 判断审计记录中是否出现指定任务阶段。
 func hasTaskRecord(records []pipelineRecord, stage, key string) bool {
 	for _, r := range records {
 		if r.Stage == stage && r.Value == key {
@@ -271,6 +283,8 @@ func hasTaskRecord(records []pipelineRecord, stage, key string) bool {
 	}
 	return false
 }
+
+// waitTaskState 等待指定任务达到预期的持久化状态。
 func waitTaskState(t *testing.T, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(pipelineTimeout)
@@ -324,6 +338,7 @@ func taskArchive(t *testing.T, id string) manage.InstallRequest {
 	return manage.InstallRequest{Archive: archivePath, Confirm: true}
 }
 
+// taskManager 查询任务管理视图并返回解码后的结果。
 func taskManager(h *pipelineHarness) *manage.Service {
 	return manage.New(manage.Options{Store: h.store, Settings: h.assembly.settings, Policy: h.assembly.policy, Adapters: h.assembly.adapters, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.values),
 		State: func(id string) string {

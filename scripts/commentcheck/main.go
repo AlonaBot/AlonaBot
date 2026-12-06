@@ -43,6 +43,7 @@ type finding struct {
 	text string
 }
 
+// main 解析检查选项并报告源码注释问题，以退出码表示结果。
 func main() {
 	fix := flag.Bool("fix", false, "fix blank lines around step comments and reformat changed files")
 	flag.Parse()
@@ -361,6 +362,7 @@ func rootBodies(file *ast.File) []*ast.BlockStmt {
 	return bodies
 }
 
+// inside 判断源码位置是否落在给出的某个函数体内。
 func inside(bodies []*ast.BlockStmt, pos token.Pos) bool {
 	for _, body := range bodies {
 		if pos > body.Lbrace && pos < body.Rbrace {
@@ -461,6 +463,7 @@ func declarationDocs(file *ast.File) []declarationDoc {
 	return docs
 }
 
+// specDoc 读取类型或值声明单项附带的文档注释。
 func specDoc(spec ast.Spec) *ast.CommentGroup {
 	switch spec := spec.(type) {
 	case *ast.TypeSpec:
@@ -496,6 +499,7 @@ func docProblem(doc declarationDoc, text string) string {
 	return ""
 }
 
+// firstRune 返回字符串的首个字符；空串返回零值。
 func firstRune(s string) rune {
 	for _, r := range s {
 		return r
@@ -503,6 +507,7 @@ func firstRune(s string) rune {
 	return 0
 }
 
+// isIdentifierRune 判断字符是否属于注释检查识别的标识符。
 func isIdentifierRune(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) && r < unicode.MaxASCII || unicode.IsDigit(r)
 }

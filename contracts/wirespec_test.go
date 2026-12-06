@@ -141,7 +141,7 @@ func TestContinuationFieldNumbers(t *testing.T) {
 
 // 以下期望值锁定已发布协议的字段号和枚举值；修改 .proto 后仍须保留这些编号。
 
-// Envelope 固定字段 1～16 的名称与编号，且没有多余字段；定义见 proto/alonabot/v1/envelope.proto。
+// TestEnvelopeFieldNumbers Envelope 固定字段 1～16 的名称与编号，且没有多余字段；定义见 proto/alonabot/v1/envelope.proto。
 func TestEnvelopeFieldNumbers(t *testing.T) {
 	want := []string{
 		1: "protocol_major", 2: "protocol_minor", 3: "session_id", 4: "initiator_side",
@@ -170,7 +170,7 @@ func TestEnvelopeFieldNumbers(t *testing.T) {
 	}
 }
 
-// ErrorInfo 固定字段 1～3 的名称与编号；定义见 proto/alonabot/v1/errors.proto。
+// TestErrorInfoFieldNumbers ErrorInfo 固定字段 1～3 的名称与编号；定义见 proto/alonabot/v1/errors.proto。
 func TestErrorInfoFieldNumbers(t *testing.T) {
 	fields := (&pb.ErrorInfo{}).ProtoReflect().Descriptor().Fields()
 	for num, name := range map[int]string{1: "code", 2: "safe_message", 3: "trace_id"} {
@@ -288,7 +288,7 @@ func TestExtensionFieldNumbers(t *testing.T) {
 	}
 }
 
-// 规格列出取值的枚举逐项一致；全部已注册枚举的零值都是 *_UNSPECIFIED。
+// TestEnumValues 规格列出取值的枚举逐项一致；全部已注册枚举的零值都是 *_UNSPECIFIED。
 func TestEnumValues(t *testing.T) {
 	cases := []struct {
 		enum   protoreflect.EnumDescriptor
@@ -376,7 +376,7 @@ func TestCommandSpecFieldNumbers(t *testing.T) {
 	}
 }
 
-// 本包所有枚举的零值必须是 *_UNSPECIFIED，且每个值都带枚举类型前缀（含嵌套在消息内的枚举）。
+// TestAllEnumsHaveUnspecifiedZero 本包所有枚举的零值必须是 *_UNSPECIFIED，且每个值都带枚举类型前缀（含嵌套在消息内的枚举）。
 func TestAllEnumsHaveUnspecifiedZero(t *testing.T) {
 	_ = pb.File_alonabot_v1_envelope_proto // 确保本包已注册
 	n := 0
@@ -407,7 +407,7 @@ func checkEnum(t *testing.T, e protoreflect.EnumDescriptor) {
 	}
 }
 
-// Service 调用必须同时携带可信上下文与业务载荷。
+// TestServiceInvocationCarriesContext Service 调用必须同时携带可信上下文与业务载荷。
 func TestServiceInvocationCarriesContext(t *testing.T) {
 	fields := (&pb.ServiceInvocation{}).ProtoReflect().Descriptor().Fields()
 	ctx := fields.ByName("context")
@@ -421,7 +421,7 @@ func TestServiceInvocationCarriesContext(t *testing.T) {
 	}
 }
 
-// HandlerOutcome 锁定 invocation.proto 中的业务字段；error 放在 Envelope，不在此消息内。
+// TestHandlerOutcomeFields HandlerOutcome 锁定 invocation.proto 中的业务字段；error 放在 Envelope，不在此消息内。
 func TestHandlerOutcomeFields(t *testing.T) {
 	fields := (&pb.HandlerOutcome{}).ProtoReflect().Descriptor().Fields()
 	for _, name := range []protoreflect.Name{"matched", "propagation", "chain"} {
@@ -446,7 +446,7 @@ func screamingSnake(s string) string {
 	return strings.ToUpper(b.String())
 }
 
-// SessionLimits 锁定 control.proto 中已发布的字段名称、类型与编号。
+// TestSessionLimitsFieldNumbers SessionLimits 锁定 control.proto 中已发布的字段名称、类型与编号。
 func TestSessionLimitsFieldNumbers(t *testing.T) {
 	fields := (&pb.SessionLimits{}).ProtoReflect().Descriptor().Fields()
 	names := []string{"max_inflight", "max_payload_bytes", "request_timeout_ms"}
@@ -461,7 +461,7 @@ func TestSessionLimitsFieldNumbers(t *testing.T) {
 	}
 }
 
-// Bootstrap.session_limits 固定为字段 11，并引用 SessionLimits。
+// TestBootstrapSessionLimitsFieldNumber Bootstrap.session_limits 固定为字段 11，并引用 SessionLimits。
 func TestBootstrapSessionLimitsFieldNumber(t *testing.T) {
 	field := (&pb.Bootstrap{}).ProtoReflect().Descriptor().Fields().ByNumber(11)
 	if field == nil || field.Name() != "session_limits" || field.Kind() != protoreflect.MessageKind || field.Message().FullName() != "alonabot.v1.SessionLimits" {
@@ -576,7 +576,7 @@ func TestTelegramMetadataFieldNumbers(t *testing.T) {
 	}
 }
 
-// 会话消息固定字段编号、类型、重复性与分页游标的 presence。
+// TestConversationFieldNumbers 会话消息固定字段编号、类型、重复性与分页游标的 presence。
 func TestConversationFieldNumbers(t *testing.T) {
 	cases := []struct {
 		message protoreflect.Message

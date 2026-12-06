@@ -27,10 +27,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// platformPrepare 为测试 Core 创建独立 Windows 控制台进程组。
 func platformPrepare(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 }
 
+// stopTestCore 通知测试 Core 正常停机并检查退出码。
 func stopTestCore(t *testing.T, c *core) {
 	t.Helper()
 	if err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(c.cmd.Process.Pid)); err != nil {
@@ -41,6 +43,7 @@ func stopTestCore(t *testing.T, c *core) {
 	}
 }
 
+// platformKill 终止指定 Windows 进程并释放句柄。
 func platformKill(pid int) (err error) {
 	process, err := os.FindProcess(pid)
 	if err != nil {
@@ -71,6 +74,7 @@ func platformHoldJob(t *testing.T, c *core) {
 	scenarioRecord(t, "retained-job", map[string]any{"core_pid": c.cmd.Process.Pid, "job": fmt.Sprintf("Local\\AlonaBotPlatformJob-%d", c.cmd.Process.Pid)})
 }
 
+// scenarioRecoveryRelease 打开检查点记录的 Windows Event，通知受阻进程继续运行。
 func scenarioRecoveryRelease(t *testing.T, dir string) {
 	t.Helper()
 	name := strings.TrimSpace(string(scenarioRecoveryRead(t, filepath.Join(dir, "checkpoint"))))

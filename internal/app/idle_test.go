@@ -254,6 +254,7 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 	return h, core
 }
 
+// injectIdleCommand 投递触发空闲组件唤醒的命令事件。
 func injectIdleCommand(t *testing.T, core *Core, text string) {
 	t.Helper()
 	instance, ok := core.assembly.adapters.Get(pipelineInstanceID)
@@ -270,6 +271,7 @@ func injectIdleCommand(t *testing.T, core *Core, text string) {
 	}
 }
 
+// awaitIdleEvent 等待测试运行时产生对应的空闲观测事件。
 func awaitIdleEvent(t *testing.T, events <-chan string, want string) {
 	t.Helper()
 	select {
@@ -282,6 +284,7 @@ func awaitIdleEvent(t *testing.T, events <-chan string, want string) {
 	}
 }
 
+// waitIdleRuntime 等待组件进入预期运行状态。
 func waitIdleRuntime(t *testing.T, core *Core, id string, want state.RuntimeState) {
 	t.Helper()
 	waitTaskState(t, func() bool {

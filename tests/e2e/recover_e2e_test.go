@@ -248,6 +248,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	})
 }
 
+// recoveryStore 打开并登记清理恢复验收所用的状态库。
 func recoveryStore(t *testing.T, dir string) *state.Store {
 	t.Helper()
 	st, err := state.Open(t.Context(), dir)
@@ -262,6 +263,7 @@ func recoveryStore(t *testing.T, dir string) *state.Store {
 	return st
 }
 
+// recoveryWait 等待状态库中的恢复状态满足指定条件。
 func recoveryWait(t *testing.T, ready func() bool) {
 	t.Helper()
 	deadline := time.NewTimer(20 * time.Second)
@@ -277,6 +279,7 @@ func recoveryWait(t *testing.T, ready func() bool) {
 	}
 }
 
+// waitRecoveryRuntime 等待目标组件登记预期的运行状态。
 func waitRecoveryRuntime(t *testing.T, dir string) {
 	t.Helper()
 	recoveryWait(t, func() bool {
@@ -294,6 +297,7 @@ func waitRecoveryRuntime(t *testing.T, dir string) {
 	})
 }
 
+// recoveryCommand 对恢复验收进程执行 CLI 管理操作。
 func recoveryCommand(t *testing.T, c *core, dir string, args ...string) *exec.Cmd {
 	t.Helper()
 
@@ -314,6 +318,7 @@ func recoveryCommand(t *testing.T, c *core, dir string, args ...string) *exec.Cm
 	return command
 }
 
+// startRecoveryCore 启动恢复场景使用的 Core 进程并等待就绪。
 func startRecoveryCore(t *testing.T, binary, dir, phase string) *core {
 	t.Helper()
 	c := &core{t: t, cmd: exec.Command(binary, "run", "--data-dir", dir, "--listen", "127.0.0.1:0", "--log-format", "json"), added: make(chan struct{}, 1), done: make(chan struct{})}

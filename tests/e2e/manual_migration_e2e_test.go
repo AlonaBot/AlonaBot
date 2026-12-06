@@ -283,6 +283,7 @@ type manualBootstrap struct {
 	Approved                          bool
 }
 
+// manualBootstraps 从插件目录的审计文件读取所有迁移启动参数。
 func manualBootstraps(t *testing.T, pluginDir string) []manualBootstrap {
 	t.Helper()
 	file, err := os.Open(filepath.Join(pluginDir, "bootstraps"))

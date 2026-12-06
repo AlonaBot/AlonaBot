@@ -152,6 +152,7 @@ func TestAdminSessionAndUploads(t *testing.T) {
 	}
 }
 
+// adminDatabase 读取指定代次的 SQLite，核对原数据与迁移版本。
 func adminDatabase(t *testing.T, h *webUIHarness, generation, version string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(h.dir, "plugins", "upload_demo", "generations", generation, "db.sqlite"))
@@ -165,6 +166,7 @@ func adminDatabase(t *testing.T, h *webUIHarness, generation, version string) {
 	}
 }
 
+// adminRequest 发送附带管理认证的上传测试请求，并返回 HTTP 响应。
 func adminRequest(t *testing.T, h *webUIHarness, method, path, content string, body io.Reader, cookie *http.Cookie, csrf string) (*http.Response, []byte) {
 	t.Helper()
 	r, err := http.NewRequest(method, "http://"+h.core.http.Addr+path, body)
@@ -195,6 +197,7 @@ func adminRequest(t *testing.T, h *webUIHarness, method, path, content string, b
 	return response, raw
 }
 
+// adminMultipart 构造管理上传请求使用的 multipart 内容。
 func adminMultipart(t *testing.T, request manage.InstallRequest, update bool) (*bytes.Buffer, string) {
 	t.Helper()
 	var body bytes.Buffer
@@ -229,6 +232,7 @@ func adminMultipart(t *testing.T, request manage.InstallRequest, update bool) (*
 	return &body, writer.FormDataContentType()
 }
 
+// adminUploadsClean 检查上传场景结束后暂存目录没有遗留文件。
 func adminUploadsClean(t *testing.T, h *webUIHarness) {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(h.dir, "staging"))
@@ -242,6 +246,7 @@ func adminUploadsClean(t *testing.T, h *webUIHarness) {
 	}
 }
 
+// adminInstalled 检查管理上传涉及的目标组件是否已经登记。
 func adminInstalled(t *testing.T, h *webUIHarness) manage.Package {
 	t.Helper()
 	_, raw := h.expect("GET", "/api/v1/packages", nil, true, 200, "upload_demo")

@@ -136,6 +136,7 @@ func Parse(data []byte) (*Result, error) {
 	return parse(data, false)
 }
 
+// parse 从 YAML 读取一份组件清单，并拒绝未知字段和多份文档。
 func parse(data []byte, project bool) (*Result, error) {
 	// 1. 按字段出现检查工程声明，避免零值、空串与 null 隐去构建字段。
 	var declared map[string]yaml.Node
@@ -300,6 +301,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	return warnings, nil
 }
 
+// validateProcess 校验归档的进程入口及目标平台字段。
 func (m *Manifest) validateProcess() error {
 	if m.ProtocolMinMajor == nil || m.ProtocolMaxMajor == nil {
 		return errors.New("missing protocol_min_major or protocol_max_major")
@@ -328,6 +330,7 @@ func (m *Manifest) validateProcess() error {
 	return nil
 }
 
+// componentID 校验清单身份，并确定构建或安装使用的组件 ID。
 func componentID(id string, role Role) ([]string, error) {
 	warnings, err := validate.PluginID(id)
 	if err != nil {
@@ -358,6 +361,7 @@ func CheckAdapterID(id string) error {
 	return nil
 }
 
+// forbidFields 报告当前角色或清单类型不允许出现的字段。
 func forbidFields(declared map[string]yaml.Node, role string, names ...string) error {
 	for _, name := range names {
 		if _, present := declared[name]; present {

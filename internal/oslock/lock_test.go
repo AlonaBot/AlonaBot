@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// 同一进程再次加锁失败；重复 Unlock 无副作用；解锁后锁文件保留且可以再次加锁。
+// TestSameProcessSecondLockFails 同一进程再次加锁失败；重复 Unlock 无副作用；解锁后锁文件保留且可以再次加锁。
 func TestSameProcessSecondLockFails(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.lock")
 	l, err := TryLock(path)
@@ -52,7 +52,7 @@ func TestSameProcessSecondLockFails(t *testing.T) {
 	_ = l2.Unlock()
 }
 
-// 另一进程持锁时加锁失败；持有进程确认退出后可以加锁。
+// TestCrossProcessLock 另一进程持锁时加锁失败；持有进程确认退出后可以加锁。
 func TestCrossProcessLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.lock")
 	cmd := exec.Command(os.Args[0], "-test.run=^$")

@@ -125,6 +125,7 @@ func pipelineAudit(record pipelineRecord) error {
 	return nil
 }
 
+// pipelineObserve 构造记录链路阶段及调用上下文的测试回调。
 func pipelineObserve(stage, route string, c interface{ Event() *message.Event }) error {
 	record := pipelineRecord{Stage: stage, Route: route}
 	if ev := c.Event(); ev != nil {
@@ -304,6 +305,8 @@ func (i *pipelineLoop) SendChain(_ context.Context, to string, chain message.Cha
 func (i *pipelineLoop) Edit(_ context.Context, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return i.receipt("edit", to, id, chain)
 }
+
+// receipt 记录平台发送行为并返回测试回执。
 func (i *pipelineLoop) receipt(stage string, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock() // 平台回执序号与审计次序共同串行化。
@@ -396,6 +399,7 @@ type pipelineHarness struct {
 	stdio      bool
 }
 
+// newPipeline 初始化指定传输的端到端链路夹具。
 func newPipeline(t *testing.T, stdio ...bool) *pipelineHarness {
 	t.Helper()
 	useStdio := len(stdio) > 0 && stdio[0]
@@ -407,6 +411,7 @@ func newPipelineAt(t *testing.T, dir string, values tune.Values, stdio bool) *pi
 	return newPipelineWithMessageConfig(t, dir, values, stdio, nil)
 }
 
+// newPipelineWithMessageConfig 装配测试链路，允许为消息调用注入配置读取逻辑。
 func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, stdio bool, readConfig func(context.Context, string, *pb.Event) (json.RawMessage, error)) *pipelineHarness {
 	t.Helper()
 	store, err := state.Open(t.Context(), filepath.Join(dir, "data"))
@@ -486,6 +491,8 @@ func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, 
 	})
 	return h
 }
+
+// install 为测试组件登记可供启动的安装记录。
 func (h *pipelineHarness) install(id, mode string) {
 	h.t.Helper()
 	role := state.RolePlugin
@@ -501,6 +508,8 @@ func (h *pipelineHarness) install(id, mode string) {
 		h.t.Fatal(err)
 	}
 }
+
+// launch 启动当前测试进程的组件模式并将原 Session 接到 Core。
 func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineComponent {
 	h.t.Helper()
 
@@ -552,6 +561,8 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 	}
 	return c
 }
+
+// stop 停止组件并从夹具的当前组件表移除记录。
 func (h *pipelineHarness) stop(c *pipelineComponent) {
 	if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 		h.t.Error(err)
@@ -574,11 +585,15 @@ func (h *pipelineHarness) Write(data []byte) (int, error) {
 
 // SetSession 满足 Supervisor 日志接口；当前记录按插件 ID 区分。
 func (h *pipelineHarness) SetSession([]byte) {}
+
+// snapshot 在锁内复制已收集的进程审计记录。
 func (h *pipelineHarness) snapshot() []pipelineRecord {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.records)
 }
+
+// await 等待进程审计满足条件，超时报告已收到的记录。
 func (h *pipelineHarness) await(predicate func([]pipelineRecord) bool) {
 	h.t.Helper()
 	timer := time.NewTimer(pipelineTimeout)
@@ -594,6 +609,8 @@ func (h *pipelineHarness) await(predicate func([]pipelineRecord) bool) {
 		}
 	}
 }
+
+// idle 等待路由和异步观察收尾。
 func (h *pipelineHarness) idle() {
 	h.t.Helper()
 	timer := time.NewTimer(pipelineTimeout)
@@ -612,6 +629,8 @@ func (h *pipelineHarness) idle() {
 		}
 	}
 }
+
+// deliver 经平台实例投递测试输入，并返回协议错误。
 func (h *pipelineHarness) deliver(input pipelineInput) *pb.ErrorInfo {
 	h.t.Helper()
 	instance, ok := h.assembly.adapters.Get(pipelineInstanceID)
@@ -797,6 +816,7 @@ func TestPipeline(t *testing.T) {
 	})
 }
 
+// inject 投递链路事件，遇到协议错误时终止测试。
 func (h *pipelineHarness) inject(input pipelineInput) {
 	h.t.Helper()
 	if safe := h.deliver(input); safe != nil {
@@ -915,6 +935,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 	}
 }
 
+// pipelineWithPlugin 启动测试平台与用例需要的插件。
 func pipelineWithPlugin(t *testing.T, mode string) *pipelineHarness {
 	t.Helper()
 	h := newPipeline(t)
@@ -924,6 +945,8 @@ func pipelineWithPlugin(t *testing.T, mode string) *pipelineHarness {
 	h.launch("pipeline", mode, 0)
 	return h
 }
+
+// pipelineStages 按阶段筛选进程审计记录。
 func pipelineStages(records []pipelineRecord, stages ...string) []string {
 	var result []string
 	for _, record := range records {
@@ -933,6 +956,8 @@ func pipelineStages(records []pipelineRecord, stages ...string) []string {
 	}
 	return result
 }
+
+// pipelineHooksTest 验证发送 Hook 的改链顺序与平台接收结果。
 func pipelineHooksTest(t *testing.T) {
 	h := pipelineWithPlugin(t, "hooks")
 	for _, text := range []string{"rewrite", "/echo edit", "/echo reject", "/automatic"} {
@@ -955,6 +980,8 @@ func pipelineHooksTest(t *testing.T) {
 		t.Fatal("PreEvent rewrite did not reach command Handler")
 	}
 }
+
+// pipelineTrustedTest 验证接收事件携带的可信身份、线程及权限。
 func pipelineTrustedTest(t *testing.T) {
 	h := pipelineWithPlugin(t, "trusted")
 	h.inject(pipelineInput{Text: "trusted", User: "alice", Permissions: []string{"admin", "user"}})
@@ -973,6 +1000,7 @@ func pipelineTrustedTest(t *testing.T) {
 	}
 }
 
+// pipelineButtonsTest 验证按钮签发、点击和重复消费。
 func pipelineButtonsTest(t *testing.T) {
 	h := pipelineWithPlugin(t, "buttons")
 	h.inject(pipelineInput{Text: "/keyboard", User: "alice"})
@@ -1034,6 +1062,8 @@ func pipelineButtonsTest(t *testing.T) {
 		t.Fatalf("rejected button fell back: %+v", h.snapshot())
 	}
 }
+
+// pipelineScheduledTest 验证调度事件触达真实组件进程。
 func pipelineScheduledTest(t *testing.T) {
 	h := pipelineWithPlugin(t, "scheduled")
 	if safe := h.deliver(pipelineInput{User: "alice", Job: "forged-job"}); safe.GetCode() != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
@@ -1173,6 +1203,7 @@ func pipelineConcurrentPlugin(p *sdk.Plugin, mode string) {
 	}
 }
 
+// pipelineWaitingTest 验证暂挂调用及其后续消息的交接。
 func pipelineWaitingTest(t *testing.T) {
 	// 1. 两个用户登记等待，再按相反次序交付消息，检查消费与身份。
 	h := pipelineWithPlugin(t, "wait")
@@ -1219,6 +1250,7 @@ func pipelineWaitingTest(t *testing.T) {
 	}
 }
 
+// pipelineControlTest 验证插件返回的控制结果怎样影响事件路由。
 func pipelineControlTest(t *testing.T) {
 	// 1. 慢 Handler 执行期间，另一事件仍能完成 Send 及其 Response。
 	h := pipelineWithPlugin(t, "control")
@@ -1264,6 +1296,7 @@ func pipelineControlTest(t *testing.T) {
 	}
 }
 
+// pipelinePolicyTest 验证命令的权限及会话准入规则。
 func pipelinePolicyTest(t *testing.T) {
 	h := pipelineWithPlugin(t, "policy")
 	p := policy.New(h.store)

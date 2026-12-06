@@ -49,6 +49,7 @@ type coreProcess struct {
 	err     error
 }
 
+// startCore 启动候选 Core 并等待监听入口就绪。
 func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, error) {
 	var process *coreProcess
 	err := r.step("core_start", func(step *stepResult) error {
@@ -97,6 +98,7 @@ func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, erro
 	return process, err
 }
 
+// snapshot 捕获本次 Core 运行的命令、进程及输出证据。
 func (c *coreProcess) snapshot() error {
 	raw, err := os.ReadFile(c.run.Log)
 	if err != nil {
@@ -131,6 +133,7 @@ func (c *coreProcess) snapshot() error {
 	return nil
 }
 
+// observe 在验证期间记录 Core 的进程观测结果。
 func observe(ctx context.Context, core *coreProcess, condition func() (bool, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, observationDeadline)
 	defer cancel()
@@ -155,6 +158,7 @@ func observe(ctx context.Context, core *coreProcess, condition func() (bool, err
 	}
 }
 
+// stop 停止 Core 并等待进程返回退出结果。
 func (c *coreProcess) stop() error {
 	select { // 已退出的进程直接交回原始退出结果。
 	case <-c.done:

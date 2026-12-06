@@ -50,6 +50,7 @@ type chainOutput struct {
 	Value string `json:"value"`
 }
 
+// chainSchema 返回 JSON RPC 使用的 Go 类型全名。
 func chainSchema[T any]() string {
 	typ := reflect.TypeFor[T]()
 	return typ.PkgPath() + "." + typ.Name()
@@ -127,6 +128,7 @@ func serviceChainPlugin() *sdk.Plugin {
 	return p
 }
 
+// chainCode 读取公开错误码；普通错误映射为 Internal。
 func chainCode(err error) errcode.Code {
 	if err == nil {
 		return 0
@@ -137,6 +139,8 @@ func chainCode(err error) errcode.Code {
 	}
 	return errcode.Internal
 }
+
+// chainAudit 记录当前调用的用户、会话、期限与场景标识。
 func chainAudit(stage string, c interface {
 	Context() context.Context
 	User() string
@@ -226,12 +230,14 @@ func (p *chainObserver) Call(ctx context.Context, req wire.Request) (wire.Respon
 	return p.Plugin.Call(ctx, req)
 }
 
+// snapshot 在锁内复制服务调用观测记录。
 func (p *chainObserver) snapshot() []chainHop {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.hops)
 }
 
+// newServiceChain 启动三段测试服务，并接入各自 Session 的调用观测。
 func newServiceChain(t *testing.T, stdio bool) (*pipelineHarness, map[string]*chainObserver) {
 	t.Helper()
 	h := newPipeline(t, stdio)
@@ -246,12 +252,16 @@ func newServiceChain(t *testing.T, stdio bool) (*pipelineHarness, map[string]*ch
 	t.Logf("command: %s %q; transport=%s", os.Args[0], os.Args[1:], chainTransport(stdio))
 	return h, observers
 }
+
+// chainTransport 返回夹具使用的传输名称。
 func chainTransport(stdio bool) string {
 	if stdio {
 		return "stdio"
 	}
 	return "tcp"
 }
+
+// chainRequest 编码调用参数并附加服务链使用的 trace 和期限。
 func chainRequest(t *testing.T, target string, in chainInput) *wire.Inbound {
 	t.Helper()
 	data, err := json.Marshal(in)
@@ -260,16 +270,22 @@ func chainRequest(t *testing.T, target string, in chainInput) *wire.Inbound {
 	}
 	return &wire.Inbound{Target: target, TraceID: bytes.Repeat([]byte{7}, 16), Deadline: time.Now().Add(chainDeadline), Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[chainInput](), SchemaVersion: 1, Bytes: data}}
 }
+
+// chainCall 从根调用入口提交编码后的服务请求。
 func chainCall(h *pipelineHarness, ctx context.Context, target string, in chainInput) wire.Response {
 	req := chainRequest(h.t, target, in)
 	return h.assembly.mux.For(router.Caller{})(ctx, req)
 }
+
+// chainAssertCode 核对服务响应携带的错误码。
 func chainAssertCode(t *testing.T, response wire.Response, want pb.ErrorCode) {
 	t.Helper()
 	if response.Err.GetCode() != want {
 		t.Fatalf("response code=%s want=%s payload=%s error=%v", response.Err.GetCode(), want, response.Payload.Bytes, response.Err)
 	}
 }
+
+// chainAssertValue 解码成功响应并核对结果值。
 func chainAssertValue(t *testing.T, response wire.Response, want string) {
 	t.Helper()
 	chainAssertCode(t, response, 0)
@@ -281,6 +297,8 @@ func chainAssertValue(t *testing.T, response wire.Response, want string) {
 		t.Fatalf("value=%s want=%s", out.Value, want)
 	}
 }
+
+// chainCount 统计匹配阶段、组件和场景标识的审计记录。
 func chainCount(h *pipelineHarness, stage, plugin, key string) int {
 	n := 0
 	for _, r := range h.snapshot() {
@@ -290,6 +308,8 @@ func chainCount(h *pipelineHarness, stage, plugin, key string) int {
 	}
 	return n
 }
+
+// chainAwait 等待匹配的审计记录达到指定数量。
 func chainAwait(h *pipelineHarness, stage, plugin, key string, n int) {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -302,6 +322,8 @@ func chainAwait(h *pipelineHarness, stage, plugin, key string, n int) {
 		return count >= n
 	})
 }
+
+// chainEventually 在测试期限内等待条件成立。
 func chainEventually(t *testing.T, predicate func() bool) {
 	t.Helper()
 	timer := time.NewTimer(pipelineTimeout)
@@ -317,6 +339,7 @@ func chainEventually(t *testing.T, predicate func() bool) {
 	}
 }
 
+// chainReceive 从服务调用结果通道取值，等待超时时终止测试。
 func chainReceive(t *testing.T, results <-chan wire.Response) wire.Response {
 	t.Helper()
 	timer := time.NewTimer(pipelineTimeout)

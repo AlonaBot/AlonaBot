@@ -5,6 +5,7 @@ import (
 	"slices"
 )
 
+// parsePages 解析配置页面标题与描述的翻译，按页面标识登记。
 func parsePages(value any, issue func(string, string)) map[string]string {
 	pages, ok := value.(map[string]any)
 	if !ok {

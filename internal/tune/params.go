@@ -97,6 +97,7 @@ type parameter struct {
 	set          func(*Values, int64)
 }
 
+// param 组装调优参数的默认值、单位及 Values 字段读写器。
 func param[T ~int | ~int64](name string, unit unit, value T, positive bool, constraint, location string, field func(*Values) *T) parameter {
 	return parameter{name: name, unit: unit, defaultValue: int64(value), positive: positive, constraint: constraint, location: location,
 		get: func(v *Values) int64 { return int64(*field(v)) },
@@ -185,6 +186,7 @@ func WriteList(w io.Writer, v Values) error {
 	return nil
 }
 
+// format 按参数单位格式化配置值，供列表和诊断使用。
 func (p parameter) format(n int64) string {
 	switch p.unit {
 	case durationUnit:

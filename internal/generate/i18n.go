@@ -19,6 +19,7 @@ import (
 const i18nDirectory = "i18n"
 const i18nExtension = ".json"
 
+// readI18n 读取翻译目录并按注册声明核对语言资源。
 func (s *scan) readI18n() error {
 	files := make(map[string][]byte)
 	if s.resources != nil {
@@ -124,6 +125,7 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 	}
 }
 
+// translationCall 从类型已解析的调用中提取翻译键或默认文案。
 func (s *scan) translationCall(info *types.Info, call *ast.CallExpr, keyIndex int, messages map[string]string) {
 	if len(call.Args) == 1 {
 		if _, tuple := info.Types[call.Args[0]].Type.(*types.Tuple); tuple {
@@ -168,6 +170,7 @@ func (s *scan) translationCall(info *types.Info, call *ast.CallExpr, keyIndex in
 	}
 }
 
+// stringConstant 从表达式的类型检查结果中取出字符串常量。
 func stringConstant(info *types.Info, expression ast.Expr) (string, bool) {
 	value := info.Types[expression].Value
 	if value == nil || value.Kind() != constant.String {

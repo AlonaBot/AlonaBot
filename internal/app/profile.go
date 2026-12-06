@@ -29,6 +29,7 @@ func (a *assembly) profileSchemaAt(ctx context.Context, id, active string) (*con
 	return a.runtime.ProfileSchema(ctx, id, active)
 }
 
+// profiles 装载 Profile 服务，使候选 Schema 仅适用于指定组件。
 func (a *assembly) profiles(ctx context.Context, candidateID string, candidate *configschema.Schema) (*profile.Service, error) {
 	return profile.New(ctx, profile.Options{Store: a.store, Settings: a.settings, Schema: func(ctx context.Context, id string) (*configschema.Schema, error) {
 		if id == candidateID {
@@ -38,6 +39,7 @@ func (a *assembly) profiles(ctx context.Context, candidateID string, candidate *
 	}})
 }
 
+// targetProfile 按目标实例和会话查找 Profile，没有会话时只按实例解析。
 func targetProfile(profiles *profile.Service, target *pb.Target) profile.Profile {
 	if target.GetChatId() == "" {
 		return profiles.Resolve(target.GetAdapterInstanceId(), "")
@@ -45,6 +47,7 @@ func targetProfile(profiles *profile.Service, target *pb.Target) profile.Profile
 	return profiles.Resolve(target.GetAdapterInstanceId(), profile.TargetSession(target))
 }
 
+// toolProfile 为工具调用读取目标 Profile 及其策略视图。
 func (a *assembly) toolProfile(ctx context.Context, target *pb.Target) (*profile.Service, string, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {
@@ -53,6 +56,7 @@ func (a *assembly) toolProfile(ctx context.Context, target *pb.Target) (*profile
 	return profiles, targetProfile(profiles, target).ID, nil
 }
 
+// resolveProfile 返回目标 Profile ID 和当前组件在该 Profile 下的启用状态。
 func (a *assembly) resolveProfile(ctx context.Context, id string, target *pb.Target) (string, bool, error) {
 	view, err := a.profileView(ctx, id, target)
 	return view.ProfileID, view.Enabled, err
@@ -104,6 +108,7 @@ func (a *assembly) profileView(ctx context.Context, id string, target *pb.Target
 }
 
 // bootstrapProfiles 将候选声明支持的 Profile 覆盖写入本次 Bootstrap。
+// 仅在成功后替换 boot.ProfileOverridesJson，其余字段保留，boot 必须非 nil。
 func (a *assembly) bootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
 	profiles, err := a.profiles(ctx, id, schema)
 	if err != nil {
@@ -167,6 +172,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	return proto.Unmarshal(response.Payload.Bytes, reply)
 }
 
+// replySettings 读取目标 Profile 生效的回复修饰设置。
 func (a *assembly) replySettings(ctx context.Context, target *pb.Target) (settings.Reply, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {
@@ -176,6 +182,7 @@ func (a *assembly) replySettings(ctx context.Context, target *pb.Target) (settin
 	return reply, err
 }
 
+// commandPrefixes 读取目标 Profile 生效的命令前缀。
 func (a *assembly) commandPrefixes(ctx context.Context, target *pb.Target) ([]string, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {

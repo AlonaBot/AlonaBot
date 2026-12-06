@@ -58,6 +58,7 @@ func TestDevelopmentConsole(t *testing.T) {
 	}
 }
 
+// developmentConsoleProject 准备从控制台发送消息的开发工程。
 func developmentConsoleProject(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -227,6 +228,7 @@ func developmentNewBinary(t *testing.T, previous, current []string) string {
 	return added[0]
 }
 
+// developmentFixture 写入开发命令验收所用的最小组件源码与清单。
 func developmentFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	repository, err := filepath.Abs("../..")
@@ -263,6 +265,7 @@ func developmentFixture(t *testing.T) (string, string, string) {
 	return plugin, adapter, dataDir
 }
 
+// developmentWrite 将测试工程文件写入对应路径。
 func developmentWrite(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -273,6 +276,7 @@ func developmentWrite(t *testing.T, path, content string) {
 	}
 }
 
+// developmentRead 读取指定的测试工程文件，失败时终止测试。
 func developmentRead(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -282,6 +286,7 @@ func developmentRead(t *testing.T, path string) []byte {
 	return raw
 }
 
+// developmentReply 等待开发组件在控制台输出预期应答。
 func developmentReply(t *testing.T, c *core, dir, want string) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(dir, "sent-one")); err != nil && !os.IsNotExist(err) {

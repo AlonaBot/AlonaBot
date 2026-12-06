@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
+// checkProfileFields 递归检查可覆盖字段的声明，累计冲突和不支持的路径。
 func checkProfileFields(fields []*Field, path string, allowed, ancestor bool, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(path, f.name)
@@ -30,6 +31,7 @@ func checkProfileFields(fields []*Field, path string, allowed, ancestor bool, pr
 	}
 }
 
+// containsSecret 报告字段自身或其子字段是否被标为秘密。
 func containsSecret(f *Field) bool {
 	var paths [][]string
 	secretPaths([]*Field{f}, nil, &paths)
@@ -84,6 +86,7 @@ func (s *Schema) ValidateProfileValue(path string, raw json.RawMessage) error {
 	return nil
 }
 
+// profileValueError 为无效的 Profile 覆盖值生成含字段路径的错误。
 func profileValueError(path, message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "profile validation failed at " + path + ": " + message}
 }
@@ -127,6 +130,7 @@ func (s *Schema) ApplyProfile(raw json.RawMessage, overrides map[string]json.Raw
 	return json.Marshal(object)
 }
 
+// fieldAt 按配置路径定位字段，支持带 * 的列表成员路径，无法匹配时返回 nil。
 func (s *Schema) fieldAt(path []string) *Field {
 	if len(path) == 0 {
 		return nil

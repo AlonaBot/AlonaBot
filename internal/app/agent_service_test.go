@@ -121,6 +121,7 @@ func agentServicePeer(id string) *sdk.Plugin {
 	return p
 }
 
+// agentServiceResources 返回 Agent 和调用方进程使用的显式 Schema。
 func agentServiceResources(t *testing.T, id, role string) componentresources.Resources {
 	t.Helper()
 	input, err := jsonschema.For[llm.Request](nil)
@@ -157,6 +158,7 @@ func agentServiceResources(t *testing.T, id, role string) componentresources.Res
 	}
 }
 
+// callAgentService 通过 Core 路由发起 Agent 相关的服务请求。
 func callAgentService(t *testing.T, core *Core, service string, req llm.Request) (llm.Response, *pb.ErrorInfo) {
 	t.Helper()
 	data, err := json.Marshal(req)

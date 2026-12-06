@@ -45,6 +45,7 @@ type resources struct {
 	Ports     []portObservation    `json:"ports"`
 }
 
+// lifecycle 运行 Core 进程生命周期验证并记录退出和资源回收证据。
 func (r *report) lifecycle(ctx context.Context, opt options, session *adminSession, ids []string) error {
 	// 1. 首次业务路径与后续循环使用同一安装数据，逐次比对持久 Active。
 	baseline := make(map[string]string)
@@ -68,6 +69,7 @@ func (r *report) lifecycle(ctx context.Context, opt options, session *adminSessi
 	return r.lifecycleRun(ctx, opt, session, ids, baseline, "crash_recovery", 0, false)
 }
 
+// lifecycleRun 运行一次指定停机方式的生命周期验证。
 func (r *report) lifecycleRun(ctx context.Context, opt options, original *adminSession, ids []string, baseline map[string]string, purpose string, cycle int, crash bool) (err error) {
 	core, startErr := r.startCore(ctx, opt)
 	if core == nil {
@@ -111,6 +113,8 @@ func (r *report) lifecycleRun(ctx context.Context, opt options, original *adminS
 	return r.resourceCheck(ctx, core, ids, false)
 }
 
+// ready 等待待验证的组件进入就绪状态，并核对恢复后的代次。
+// baseline 为空时填入首次观测的 Active，后续调用只读该快照。
 func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[string]string) error {
 	if err := s.report.step("components_ready", func(_ *stepResult) error {
 		return observe(ctx, s.core, func() (bool, error) {
@@ -191,6 +195,7 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 	return s.report.resourceCheck(ctx, s.core, ids, true)
 }
 
+// stopAndRelease 停止 Core，再检查系统资源是否释放。
 func (r *report) stopAndRelease(ctx context.Context, core *coreProcess, ids []string) error {
 	if err := r.step("core_stop", func(_ *stepResult) error { return core.stop() }); err != nil {
 		return err
@@ -198,6 +203,7 @@ func (r *report) stopAndRelease(ctx context.Context, core *coreProcess, ids []st
 	return r.resourceCheck(ctx, core, ids, false)
 }
 
+// resourceCheck 核对 Core 退出后的进程、监听地址和实例锁。
 func (r *report) resourceCheck(ctx context.Context, core *coreProcess, ids []string, running bool) error {
 	name := "resources_released"
 	if running {

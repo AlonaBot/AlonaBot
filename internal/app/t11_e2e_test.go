@@ -69,6 +69,7 @@ type t11Reply struct {
 	Entries             []t11Stored
 }
 
+// t11Process 按夹具模式运行真实工具调用方、提供方或平台进程。
 func t11Process(mode string) error {
 	if mode == "t11-permissions" {
 		return t11PermissionProcess()
@@ -216,6 +217,8 @@ func (i *t11Loop) SendChain(_ context.Context, to string, chain message.Chain) (
 func (i *t11Loop) Edit(_ context.Context, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return i.receipt("edit", to, id, chain)
 }
+
+// receipt 记录平台发送或修改，并返回确认消息使用的回执。
 func (i *t11Loop) receipt(stage string, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock() // 平台消息编号和对应审计保持相同次序。
@@ -240,16 +243,20 @@ func (i *t11Loop) receipt(stage string, to string, id string, chain message.Chai
 	return &message.SendResult{Status: message.SendAccepted, Session: to, AdapterInstanceID: pipelineInstanceID, PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id}}, nil
 }
 
+// t11Harness 装配测试 Core 并启动工具调用方、提供方和平台。
 func t11Harness(t *testing.T, stdio bool, values tune.Values, adapterMode string) *pipelineHarness {
 	t.Helper()
 	h := newPipelineAt(t, t.TempDir(), values, stdio)
 	t11Components(h, adapterMode, true)
 	return h
 }
+
+// t11ArgumentsFor 生成含场景键及固定原文的工具参数。
 func t11ArgumentsFor(key string) string {
 	return `{"value":"原文 & value","key":` + strconv.Quote(key) + `}`
 }
 
+// t11Begin 通过平台启动一次指定权限的调用，并返回结果键和审计起点。
 func t11Begin(h *pipelineHarness, in t11Command, permissions ...string) (string, int) {
 	h.t.Helper()
 	start := len(h.snapshot())
@@ -264,6 +271,8 @@ func t11Begin(h *pipelineHarness, in t11Command, permissions ...string) (string,
 	h.inject(pipelineInput{Text: string(b), User: "alice", Permissions: permissions})
 	return in.Key, start
 }
+
+// t11Result 等待指定调用完成并解析结果记录。
 func t11Result(h *pipelineHarness, key string) t11Reply {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -282,6 +291,8 @@ func t11Result(h *pipelineHarness, key string) t11Reply {
 	h.t.Fatal("missing result")
 	return t11Reply{}
 }
+
+// t11Code 核对工具结果中的公开错误码。
 func t11Code(t *testing.T, out t11Reply, want errcode.Code) {
 	t.Helper()
 	if out.Code != want.String() {
@@ -333,7 +344,10 @@ func t11ToolRequest(t *testing.T, target string, parent *router.Invocation, mess
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: 1, Bytes: data}}
 }
 
+// t11Count 统计指定阶段已记录的事件。
 func t11Count(h *pipelineHarness, stage string) int { return len(pipelineStages(h.snapshot(), stage)) }
+
+// t11Prompt 等待调用产生确认消息，取出按钮回执记录。
 func t11Prompt(h *pipelineHarness, start int) pipelineRecord {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -350,16 +364,22 @@ func t11Prompt(h *pipelineHarness, start int) pipelineRecord {
 	h.t.Fatal("missing prompt")
 	return pipelineRecord{}
 }
+
+// t11Click 以给定用户提交确认按钮事件。
 func t11Click(h *pipelineHarness, token, user string) {
 	h.t.Helper()
 	h.inject(pipelineInput{Token: token, User: user})
 }
+
+// t11Policy 通过工具管理服务设置指定工具的策略覆盖。
 func t11Policy(h *pipelineHarness, service string, p pb.ToolPolicy) {
 	h.t.Helper()
 	if err := tool.New(h.store, h.assembly.router, h.assembly.agentID).SetPolicy(h.t.Context(), state.ToolPolicy{PluginID: t11Provider, Service: service, Policy: p}); err != nil {
 		h.t.Fatal(err)
 	}
 }
+
+// t11Directory 核对调用方可见的工具目录及生效策略。
 func t11Directory(h *pipelineHarness, want map[string]string) {
 	h.t.Helper()
 	out := t11Root(h, t11Caller, t11Command{Action: "list"})
@@ -875,6 +895,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 	})
 }
 
+// t11AssertPrompt 核对确认消息中的工具名称、提示内容和按钮。
 func t11AssertPrompt(t *testing.T, prompt pipelineRecord, name, detail string, arguments bool) {
 	t.Helper()
 	prefix := "Allow " + name + "?\n"
@@ -897,6 +918,8 @@ func t11AssertPrompt(t *testing.T, prompt pipelineRecord, name, detail string, a
 		t.Fatalf("summary=%q want=%q", got, detail)
 	}
 }
+
+// t11AssertEdit 核对平台使用原确认消息回执显示允许或拒绝结果。
 func t11AssertEdit(h *pipelineHarness, prompt pipelineRecord, name string, allowed bool) {
 	h.t.Helper()
 	prefix := "Denied: "
@@ -1047,6 +1070,7 @@ func t11PermissionProcess() error {
 	}
 }
 
+// t11Components 启动三类夹具组件，fresh 时先登记安装。
 func t11Components(h *pipelineHarness, adapterMode string, fresh bool) {
 	h.t.Helper()
 	for _, entry := range []struct{ id, mode string }{{"platform", adapterMode}, {t11Provider, "t11-provider"}, {t11Caller, "t11-caller"}} {
@@ -1056,6 +1080,8 @@ func t11Components(h *pipelineHarness, adapterMode string, fresh bool) {
 		h.launch(entry.id, entry.mode, 0)
 	}
 }
+
+// t11ReadAll 逐页获取工具会话内容并返回页数。
 func t11ReadAll(h *pipelineHarness, id, key string) ([]t11Stored, int) {
 	h.t.Helper()
 	var all []t11Stored
@@ -1083,6 +1109,8 @@ func t11ReadAll(h *pipelineHarness, id, key string) ([]t11Stored, int) {
 		from = out.Next
 	}
 }
+
+// t11Summary 核对管理会话摘要的计数与最后序号。
 func t11Summary(h *pipelineHarness, service *conversation.Service, id, key string, count int, last uint64) {
 	h.t.Helper()
 	summaries, err := service.List(h.t.Context(), id)

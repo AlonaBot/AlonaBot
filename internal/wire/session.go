@@ -550,6 +550,7 @@ func TrackEvent(ctx context.Context, done func()) (context.Context, func()) {
 	}
 }
 
+// claimEvent 接管当前事件及祖先的完成回调，返回可在写出或撤回时调用的完成函数。
 func claimEvent(ctx context.Context) func() {
 	c, _ := ctx.Value(eventCompletionKey{}).(*eventCompletion)
 	for next := c; next != nil; next = next.parent {
@@ -613,6 +614,7 @@ func (s *Session) SendEvent(ctx context.Context, target string, ev *pb.BusEvent)
 	}
 }
 
+// finishEvent 交付事件等待结果；仍在队列时撤回帧并归还预算，写出中的帧由 writer 收尾。
 func (s *Session) finishEvent(c *outCall, err error) {
 	s.mu.Lock()
 	if c.finished {
@@ -635,6 +637,7 @@ func (s *Session) finishEvent(c *outCall, err error) {
 	c.eventResult <- err // 容量为 1，结果仅由第一个结束者交付。
 }
 
+// writeEvent 写出事件帧并释放在途预算，仅在等待者尚未结束时交付写入结果。
 func (s *Session) writeEvent(c *outCall, env *pb.Envelope) {
 	err := s.write(env)
 	s.mu.Lock()

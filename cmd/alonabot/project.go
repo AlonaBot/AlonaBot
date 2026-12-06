@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// initCommand 构造创建组件工程的命令。
 func initCommand(code *int) *cobra.Command {
 	var id, role, adapterID, module string
 	command := &cobra.Command{Use: "init [directory]", Short: "Create a component project in an empty directory", Args: cobra.MaximumNArgs(1)}
@@ -75,6 +76,7 @@ func buildCommand(code *int) *cobra.Command {
 	return command
 }
 
+// packCommand 构造构建并打包组件的命令。
 func packCommand(code *int) *cobra.Command {
 	var options generate.Options
 	var out string
@@ -109,6 +111,7 @@ func packCommand(code *int) *cobra.Command {
 	return command
 }
 
+// componentFlags 将通用 Go 构建参数绑定到命令。
 func componentFlags(command *cobra.Command, options *generate.Options) {
 	flags := command.Flags()
 	flags.StringVar(&options.GOOS, "goos", "", "target operating system (default: Go environment)")
@@ -116,6 +119,7 @@ func componentFlags(command *cobra.Command, options *generate.Options) {
 	flags.StringSliceVar(&options.Tags, "tags", nil, "comma-separated build tags")
 }
 
+// componentDirectory 返回参数指定的组件目录，省略时使用当前目录。
 func componentDirectory(args []string) string {
 	if len(args) == 0 {
 		return "."
