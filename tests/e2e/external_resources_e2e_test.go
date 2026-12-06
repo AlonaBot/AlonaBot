@@ -187,17 +187,27 @@ func assertExternalResourceArchive(t *testing.T, dir string) {
 	t.Fatalf("cached SDK selection missing in component build info:\n%s", info)
 }
 
-// externalResourceProxy 将候选源码及资产写入文件代理，并复用外层测试的依赖下载缓存。
+// externalResourceProxy 为外部工程配置隔离缓存和文件代理，包含候选源码、资产及其依赖。
 func externalResourceProxy(t *testing.T, repo, root string) {
 	t.Helper()
+
+	// 1. 用外层代理补齐 tidy 和跨平台 vendor 需要的模块，下载结果只写入缓存和临时模块。
+	t.Setenv("GOWORK", "off")
+	dependencies := t.TempDir()
+	module := developmentRead(t, filepath.Join(repo, "go.mod"))
+	developmentWrite(t, filepath.Join(dependencies, "go.mod"), string(module))
+	developmentWrite(t, filepath.Join(dependencies, "go.sum"), string(developmentRead(t, filepath.Join(repo, "go.sum"))))
+	externalResourceCommand(t, dependencies, "go", "mod", "download", "all")
 	goRoot := externalResourceCommand(t, repo, "go", "env", "GOROOT")
 	cache := externalResourceCommand(t, repo, "go", "env", "GOMODCACHE")
+
+	// 2. 发布候选源码和资产，让独立工程经模块代理选用候选 SDK。
 	proxy := filepath.Join(root, "proxy")
 	version := filepath.Join(proxy, "github.com", "!alona!bot", "!alona!bot", "@v", externalResourceVersion)
 	if err := os.MkdirAll(filepath.Dir(version), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	developmentWrite(t, version+".mod", string(developmentRead(t, filepath.Join(repo, "go.mod"))))
+	developmentWrite(t, version+".mod", string(module))
 	developmentWrite(t, version+".info", fmt.Sprintf(`{"Version":%q,"Time":%q}`, externalResourceVersion, time.Unix(0, 0).UTC().Format(time.RFC3339)))
 	file, err := os.Create(version + ".zip")
 	if err != nil {
@@ -226,13 +236,14 @@ func externalResourceProxy(t *testing.T, repo, root string) {
 	if err := errors.Join(archive.Close(), file.Close()); err != nil {
 		t.Fatal(err)
 	}
+
+	// 3. 后续命令使用独立缓存，仅从候选代理和已准备的依赖缓存取模块。
 	proxyURL := func(path string) string { return (&url.URL{Scheme: "file", Path: path}).String() }
 	t.Setenv("PATH", filepath.Join(goRoot, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("GOMODCACHE", filepath.Join(root, "modcache"))
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOFLAGS", "-modcacherw")
 	t.Setenv("GOPROXY", proxyURL(proxy)+","+proxyURL(filepath.Join(cache, "cache", "download")))
-	t.Setenv("GOWORK", "off")
 }
 
 // externalResourceCommand 执行外部工程的真实工具链或 CLI，失败时保留诊断。
