@@ -21,14 +21,16 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 )
 
-// TestWebUIComponents 通过真实 Core、管理服务与单一公开 Listener 验证静态组件和图标。
+// TestWebUIComponents 经真实 Core 的公开监听器验证 WebUI 资源与管理 API。
 func TestWebUIComponents(t *testing.T) {
 	parent := t
 	h := newWebUIHarness(t)
@@ -36,6 +38,15 @@ func TestWebUIComponents(t *testing.T) {
 	h.expect("GET", "/", nil, false, 503, "alonabot install")
 	h.expect("GET", "/api/v1/packages", nil, false, 401, "unauthorized")
 	h.expect("GET", "/api/v1/packages", nil, true, 200, "[]")
+
+	h.expect("GET", "/api/v1/core/telemetry", nil, false, http.StatusUnauthorized, "unauthorized")
+	h.expect("GET", "/api/v1/core/telemetry?window=99h", nil, true, http.StatusBadRequest, "invalid window")
+
+	t.Run("TestCoreTelemetryEndpoint", func(t *testing.T) {
+		h.t = t
+		defer func() { h.t = parent }()
+		testCoreTelemetryEndpoint(t, h)
+	})
 
 	t.Run("installed-static-and-routing", func(t *testing.T) {
 		h.t = t
@@ -105,6 +116,33 @@ func TestWebUIComponents(t *testing.T) {
 		h.expect("GET", "/", nil, false, 200, "installed-ui")
 		h.expect("GET", "/page/runtime-a1b2.js", nil, false, 200, "installed-runtime-a1b2.js")
 	})
+}
+
+// testCoreTelemetryEndpoint 核对默认与各合法窗口返回的进程采样及历史数据。
+func testCoreTelemetryEndpoint(t *testing.T, h *webUIHarness) {
+	t.Helper()
+	for _, query := range []string{"", "?window=5m", "?window=15m", "?window=30m"} {
+		_, body := h.expect("GET", "/api/v1/core/telemetry"+query, nil, true, http.StatusOK, `"host_normalized_percent"`)
+		var report telemetry.Report
+		if err := json.Unmarshal(body, &report); err != nil {
+			t.Fatalf("unmarshal telemetry(%q): %v\nbody=%s", query, err, body)
+		}
+		if report.Core.PID != os.Getpid() {
+			t.Fatalf("got core pid=%d, want %d", report.Core.PID, os.Getpid())
+		}
+		if _, err := time.Parse(time.RFC3339, report.Core.StartedAt); err != nil {
+			t.Fatalf("invalid core.started_at=%q: %v", report.Core.StartedAt, err)
+		}
+		if report.Host.CPUCores <= 0 || report.Core.RSSBytes == 0 || report.Total.RSSBytes < report.Core.RSSBytes {
+			t.Fatalf("unexpected telemetry metrics: host=%+v core=%+v total=%+v", report.Host, report.Core, report.Total)
+		}
+		if len(report.History) == 0 {
+			t.Fatalf("expected at least one history sample for query %q", query)
+		}
+		if report.Components == nil {
+			t.Fatalf("expected non-nil components array for query %q, body=%s", query, body)
+		}
+	}
 }
 
 type webUIHarness struct {

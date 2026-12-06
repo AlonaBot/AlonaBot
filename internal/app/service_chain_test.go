@@ -475,51 +475,10 @@ func TestServiceChain(t *testing.T) {
 				}
 				delete(h.components, "b")
 			})
-			t.Run("profile-snapshot", func(t *testing.T) {
+			t.Run("concurrent-context-and-profile-snapshot", func(t *testing.T) {
 				h, observers := newServiceChain(t, stdio)
-				setOverride := func(value string) {
-					t.Helper()
-					request := &pb.ProfileSetOverridesRequest{
-						ProfileOverridesJson: fmt.Sprintf(`{%q:{%q:%q}}`, chainProfileID, chainProfileMarker, value),
-					}
-					payload, err := proto.Marshal(request)
-					if err != nil {
-						t.Fatal(err)
-					}
-					response, err := observers["c"].Call(t.Context(), wire.Request{
-						Target: wire.ServiceProfileSetOverrides,
-						Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
-							SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: payload},
-					})
-					if err != nil {
-						t.Fatal(err)
-					}
-					chainAssertCode(t, response, 0)
-				}
-				begin := func(key string) <-chan wire.Response {
-					request := chainRequest(t, "a/run", chainInput{Path: []string{"b", "c"}, Mode: chainProfileMode, Key: key})
-					request.ParentAttach = &router.Invocation{Depth: 1, ProfileID: chainProfileID}
-					done := make(chan wire.Response, 1)
-					go func() { done <- h.assembly.mux.For(router.Caller{})(t.Context(), request) }()
-					chainAwait(h, "service", "c", key, 1)
-					return done
-				}
 
-				// 1. 等到嵌套 Handler 建立配置快照，再向同一个 Session 刷新覆盖。
-				const before, after = "before", "after"
-				setOverride(before)
-				current := begin(before)
-				setOverride(after)
-
-				// 2. 当前调用仍读旧值，下一次走同一条链读到刷新后的值。
-				h.release <- struct{}{}
-				chainAssertValue(t, chainReceive(t, current), "a>b>"+before)
-				next := begin(after)
-				h.release <- struct{}{}
-				chainAssertValue(t, chainReceive(t, next), "a>b>"+after)
-			})
-			t.Run("concurrent-context", func(t *testing.T) {
-				h, observers := newServiceChain(t, stdio)
+				// 1. 同时阻塞两条链，再验证各自上下文完整且只执行一次。
 				var wg sync.WaitGroup
 				results := make(chan wire.Response, 2)
 				for _, key := range []string{"one", "two"} {
@@ -565,6 +524,47 @@ func TestServiceChain(t *testing.T) {
 				if len(observers["c"].snapshot()) != 2 {
 					t.Fatal("concurrent calls executed target more than once")
 				}
+
+				setOverride := func(value string) {
+					t.Helper()
+					request := &pb.ProfileSetOverridesRequest{
+						ProfileOverridesJson: fmt.Sprintf(`{%q:{%q:%q}}`, chainProfileID, chainProfileMarker, value),
+					}
+					payload, err := proto.Marshal(request)
+					if err != nil {
+						t.Fatal(err)
+					}
+					response, err := observers["c"].Call(t.Context(), wire.Request{
+						Target: wire.ServiceProfileSetOverrides,
+						Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
+							SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: payload},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					chainAssertCode(t, response, 0)
+				}
+				begin := func(key string) <-chan wire.Response {
+					request := chainRequest(t, "a/run", chainInput{Path: []string{"b", "c"}, Mode: chainProfileMode, Key: key})
+					request.ParentAttach = &router.Invocation{Depth: 1, ProfileID: chainProfileID}
+					done := make(chan wire.Response, 1)
+					go func() { done <- h.assembly.mux.For(router.Caller{})(t.Context(), request) }()
+					chainAwait(h, "service", "c", key, 1)
+					return done
+				}
+
+				// 2. 等到嵌套 Handler 建立配置快照，再向同一个 Session 刷新覆盖。
+				const before, after = "before", "after"
+				setOverride(before)
+				current := begin(before)
+				setOverride(after)
+
+				// 3. 当前调用仍读旧值，下一次走同一条链读到刷新后的值。
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, current), "a>b>"+before)
+				next := begin(after)
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, next), "a>b>"+after)
 			})
 			t.Run("cancellation-exit-replacement", func(t *testing.T) {
 				h, _ := newServiceChain(t, stdio)

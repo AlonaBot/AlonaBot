@@ -543,43 +543,6 @@ func t11ConfirmationBindings(t *testing.T) {
 func t11Matrix(t *testing.T, stdio bool) {
 	t.Run("route_isolation", func(t *testing.T) { t11RouteIsolation(t, stdio) })
 	t.Run("confirmation_bindings", func(t *testing.T) { t11ConfirmationBindings(t) })
-	t.Run("policies", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
-		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
-		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/listed": "allow"})
-		for _, step := range []struct {
-			policy     pb.ToolPolicy
-			click      int
-			code       errcode.Code
-			executions int
-		}{
-			{pb.ToolPolicy_TOOL_POLICY_ALLOW, -1, 0, 1}, {pb.ToolPolicy_TOOL_POLICY_CONFIRM, 0, 0, 2}, {pb.ToolPolicy_TOOL_POLICY_DENY, -1, errcode.PermissionDenied, 2}, {pb.ToolPolicy_TOOL_POLICY_CONFIRM, 1, errcode.PermissionDenied, 2},
-		} {
-			t11Policy(h, "run", step.policy)
-			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("policy")})
-			if step.click >= 0 {
-				prompt := t11Prompt(h, start)
-				if t11Count(h, "execute") != step.executions-1 && step.click == 0 {
-					t.Fatal("tool ran before confirmation")
-				}
-				t11Click(h, prompt.Tokens[step.click], "alice")
-			}
-			out := t11Result(h, key)
-			t11Code(t, out, step.code)
-			if step.code == 0 {
-				var got t11Arguments
-				if err := json.Unmarshal([]byte(out.Result), &got); err != nil {
-					t.Fatal(err)
-				}
-				if got.Key != "policy" || got.Value != "原文 & value" {
-					t.Fatalf("tool output=%+v", got)
-				}
-			}
-			if n := t11Count(h, "execute"); n != step.executions {
-				t.Fatalf("executions=%d want=%d", n, step.executions)
-			}
-		}
-	})
 	t.Run("confirmations", func(t *testing.T) {
 		for _, scenario := range []string{"allow", "deny", "timeout", "other_actor"} {
 			t.Run(scenario, func(t *testing.T) {
@@ -592,6 +555,9 @@ func t11Matrix(t *testing.T, stdio bool) {
 					}
 				}
 				h := t11Harness(t, stdio, values, "t11-adapter")
+				if scenario == "deny" {
+					t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
+				}
 				key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"})
 				prompt := t11Prompt(h, start)
 				t11AssertPrompt(t, prompt, t11Provider+"/run", t11ArgumentsFor(key), true)
@@ -665,6 +631,10 @@ func t11Matrix(t *testing.T, stdio bool) {
 	})
 	t.Run("runtime_policy", func(t *testing.T) {
 		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
+		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/listed": "allow"})
+		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED)
+
 		provider, caller := h.components[t11Provider], h.components[t11Caller]
 		providerPID, callerPID := provider.process.Pid(), caller.process.Pid()
 		providerSession, callerSession := provider.instance.Session, caller.instance.Session
@@ -694,9 +664,12 @@ func t11Matrix(t *testing.T, stdio bool) {
 				want[t11Provider+"/run"] = strings.ToLower(strings.TrimPrefix(effective.String(), "TOOL_POLICY_"))
 			}
 			t11Directory(h, want)
-			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"})
+			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("policy")})
 			if effective == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 				prompt := t11Prompt(h, start)
+				if t11Count(h, "execute") != executions {
+					t.Fatal("tool ran before confirmation")
+				}
 				t11Click(h, prompt.Tokens[0], "alice")
 			}
 			code := errcode.Code(0)
@@ -705,7 +678,17 @@ func t11Matrix(t *testing.T, stdio bool) {
 			} else {
 				executions++
 			}
-			t11Code(t, t11Result(h, key), code)
+			out := t11Result(h, key)
+			t11Code(t, out, code)
+			if code == 0 {
+				var got t11Arguments
+				if err := json.Unmarshal([]byte(out.Result), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Key != "policy" || got.Value != "原文 & value" {
+					t.Fatalf("tool output=%+v", got)
+				}
+			}
 			if t11Count(h, "execute") != executions {
 				t.Fatal("policy execution count mismatch")
 			}
