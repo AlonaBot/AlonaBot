@@ -3,7 +3,7 @@
 // [Service] 共用 Core 的状态库、设置文件与策略；[Service.Handler] 经管理认证保护，
 // [Service.WebUI] 提供登录前可读取的静态页面。配置读取隐藏秘密，实例配置写回共享设置文件。
 // [CoreLifecycle] 将进程级动作交给宿主；自更新任务随 [Service.Wait] 排空后归还文件与状态访问权。
-// 管理 API 的调用方式见 docs/zh-CN/reference/management/api.md。
+// 管理 API 的调用方式见 docs/agent/reference/management/api.md。
 package manage
 
 import (

@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md)
 
-欢迎修复问题、改善文档、完善平台支持和开发社区组件。本文说明从反馈问题到提交 PR 的流程；环境和命令见[开发指南](docs/zh-CN/development/README.md)，编码与测试规则见[编码规范](docs/zh-CN/standards/README.md)。
+欢迎修复问题、改善文档、完善平台支持和开发社区组件。本文说明从反馈问题到提交 PR 的流程；环境和命令见[开发指南](docs/agent/development/README.md)，编码与测试规则见[编码规范](docs/agent/standards/README.md)。
 
 组件变更提交到对应的[官方组件仓库](README.zh-CN.md#官方组件)。本仓库维护 Core、SDK、协议、示例与整合发行。
 
@@ -20,7 +20,7 @@
 
 ## 准备开发环境
 
-先按[源码开发](docs/zh-CN/development/environment.md#准备环境)准备所需工具。只改 Go 代码通常只需要 Go；修改协议生成产物还需要 protoc，修改 WebUI 还需要 Node 与 npm。
+先按[源码开发](docs/agent/development/environment.md#准备环境)准备所需工具。只改 Go 代码通常只需要 Go；修改协议生成产物还需要 protoc，修改 WebUI 还需要 Node 与 npm。
 
 从最新 main 创建一个用途明确的分支；通过 Fork 贡献时，先同步上游 main。分支名可以采用 `fix/问题`、`feat/功能` 或 `docs/主题`。一个 PR 解决一个连贯问题，避免夹带无关重构、个人配置或临时验收产物。使用 worktree 可以同时处理多个独立任务。
 
@@ -28,7 +28,7 @@
 
 - 修改生成源后重新生成产物。
 - 行为变更同步受影响调用方、示例与指南；数据库、进程生命周期和公开协议变更说明失败处理与恢复方法。
-- 现有依赖范围及链接开销见[依赖管理](docs/zh-CN/development/dependencies.md#依赖管理)。
+- 现有依赖范围及链接开销见[依赖管理](docs/agent/development/dependencies.md#依赖管理)。
 
 ## 安装提交钩子
 
@@ -67,4 +67,4 @@ AlonaBot 与官方组件采用 [MIT License](LICENSE)。提交贡献时，请确
 
 ## 编码规范
 
-Go 风格、命名、注释、日志、兼容性与测试提交规则见[编码规范](docs/zh-CN/standards/README.md)。
+Go 风格、命名、注释、日志、兼容性与测试提交规则见[编码规范](docs/agent/standards/README.md)。

@@ -55,11 +55,11 @@
 | --- | --- |
 | 安装、配置、升级或备份机器人 | [用户文档](https://alonabot.github.io/docs/usage/install) |
 | 编写插件、Adapter 或 Agent | [插件开发指南](https://alonabot.github.io/docs/tutorial/project) |
-| 了解 AlonaBot 的整体设计 | [设计导读](docs/zh-CN/concepts/README.md) |
-| 修改 Core、SDK 或 WebUI | [源码开发](docs/zh-CN/development/README.md) · [架构地图](docs/zh-CN/architecture/README.md) |
+| 了解 AlonaBot 的整体设计 | [设计导读](docs/agent/concepts/README.md) |
+| 修改 Core、SDK 或 WebUI | [源码开发](docs/agent/development/README.md) · [架构地图](docs/agent/architecture/README.md) |
 | 报告问题、提交修复或改善文档 | [贡献指南](CONTRIBUTING.zh-CN.md) |
-| 查询管理 API 与协议行为 | [管理 API](docs/zh-CN/reference/management/api.md#管理-api) · [协议与会话](docs/zh-CN/development/protocol-behavior.md#协议与会话行为) |
-| 构建与核对发行物 | [发行维护](docs/releasing.md) |
+| 查询管理 API 与协议行为 | [管理 API](docs/agent/reference/management/api.md#管理-api) · [协议与会话](docs/agent/development/protocol-behavior.md#协议与会话行为) |
+| 构建与核对发行物 | [发行维护](docs/agent/releasing.md) |
 
 欢迎修复问题、改善跨平台行为、补充文档和开发社区组件。提交问题时附上版本、系统和复现步骤，日志与配置先脱敏；较大的改动请先通过 Issue 讨论。
 
