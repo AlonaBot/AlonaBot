@@ -26,26 +26,7 @@ import (
 type OperationType string
 
 const (
-	// OperationFirstInstall 准备首个代次。
-	OperationFirstInstall OperationType = "first_install"
-	// OperationReload 以 Pending 或编辑快照准备新代次。
-	OperationReload OperationType = "reload"
-	// OperationUpdate 使用预检通过的新包准备候选。
-	OperationUpdate OperationType = "update"
-	// OperationRollback 从保留代次准备候选。
-	OperationRollback OperationType = "rollback"
-)
-
-const (
-	phaseStarted        = "started"
-	phaseStoppedOld     = "stopped_old"
-	phaseCandidateReady = "candidate_ready"
-	phasePrepared       = "prepared"
-	phaseFailed         = "failed"
-	phaseCleaned        = "cleaned"
-	phaseCommitted      = "committed"
-	emptyConfig         = "{}"
-	packageDigestPrefix = 12 // 与程序包目录摘要前缀一致。
+	emptyConfig = "{}"
 )
 
 // Operation 绑定单次候选输入，BuildSpec 接收 Journal 选定的安装记录、包路径及 Bootstrap。
@@ -95,8 +76,8 @@ type PreparedCandidate struct {
 
 // KeepRunning 决定提交后是否保留候选 Session。更新按原启用意图启动新代次，即使旧 Session 已丢失。
 func (r *PreparedCandidate) KeepRunning() bool {
-	return r.record.Kind == string(OperationFirstInstall) || r.record.WasEnabled &&
-		(r.record.Kind == string(OperationUpdate) || r.record.WasRunning || r.record.ExpectedOld == "")
+	return r.record.Kind == state.JournalFirstInstall || r.record.WasEnabled &&
+		(r.record.Kind == state.JournalUpdate || r.record.WasRunning || r.record.ExpectedOld == "")
 }
 
 // WasEnabled 报告开始操作时持久化的组件启用意图。

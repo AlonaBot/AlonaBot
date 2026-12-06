@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -26,7 +27,6 @@ const (
 	dataPageDefault = 50
 	dataPageMaximum = 500
 	dataBusyTimeout = "5000" // 单位毫秒。
-	dataKVTable     = "_alonabot_kv"
 )
 
 // dataSelection 的路径与代次只在持有逐插件管理锁时使用。
@@ -341,7 +341,7 @@ func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, erro
 		}
 		var targets []string
 		for _, table := range tables {
-			if !table.Writable && table.Name != dataKVTable {
+			if !table.Writable && table.Name != kv.Table {
 				continue
 			}
 			if _, err := tx.ExecContext(r.Context(), "DELETE FROM "+dataQuote(table.Name)); err != nil {

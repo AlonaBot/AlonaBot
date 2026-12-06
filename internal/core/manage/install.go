@@ -80,7 +80,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	defer mutex.Unlock()
 	in := state.Install{PluginID: m.ID, Role: m.Role, AdapterID: m.AdapterID, Source: m.Source,
 		Version: m.Version, Entrypoint: m.Entrypoint, BuildDigest: staged.Digest}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return result, invalid("dev source is reserved for library components")
 	}
 	previous, err := s.opt.Store.GetInstall(ctx, m.ID)
@@ -123,7 +123,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		if !req.Replace {
 			return result, exists("component of the same kind is already installed: " + old.PluginID)
 		}
-		if old.Source == "dev" {
+		if old.Source == state.DevelopmentSource {
 			return result, developmentError(old.PluginID)
 		}
 		replaced = append(replaced, old.PluginID)

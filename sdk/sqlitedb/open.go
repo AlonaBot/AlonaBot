@@ -11,7 +11,6 @@ package sqlitedb
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -27,9 +27,6 @@ import (
 
 // ErrNoDatabase 表示当前插件未配置受管数据库。
 var ErrNoDatabase = errors.New("this plugin has no database")
-
-//go:embed kv.sql
-var kvDDL string
 
 // 受管连接固定使用以下 PRAGMA 值，并在打开连接时回读核对。
 const (
@@ -60,7 +57,7 @@ func Open(ctx context.Context) (*sql.DB, error) {
 			if err != nil {
 				return nil, err
 			}
-			if _, err := db.ExecContext(ctx, kvDDL); err != nil {
+			if _, err := db.ExecContext(ctx, kv.Schema); err != nil {
 				return nil, errors.Join(fmt.Errorf("initialize reserved KV table: %w", err), db.Close())
 			}
 			return db, nil

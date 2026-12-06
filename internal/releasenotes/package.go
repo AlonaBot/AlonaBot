@@ -1,7 +1,6 @@
-package pluginkit
+package releasenotes
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -13,23 +12,22 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
-const changelogFile = "CHANGELOG.md"
-const changelogDirectory = "changelog"
-const changelogSource = "en-US.md"
+const source = manifest.ChangelogLocale + manifest.ChangelogExtension
 
-func checkChangelog(dir, version string) error {
-	single, err := os.Lstat(filepath.Join(dir, changelogFile))
+// CheckPackage 核对包内变更日志布局、版本、语言文件及 UTF-8 编码。
+func CheckPackage(dir, version string) error {
+	single, err := os.Lstat(filepath.Join(dir, manifest.ChangelogFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	hasSingle := err == nil
-	directory, err := os.Lstat(filepath.Join(dir, changelogDirectory))
+	directory, err := os.Lstat(filepath.Join(dir, manifest.ChangelogDirectory))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	hasDirectory := err == nil
 	if hasSingle && hasDirectory {
-		return fmt.Errorf("%s and %s must not both exist", changelogFile, changelogDirectory)
+		return fmt.Errorf("%s and %s must not both exist", manifest.ChangelogFile, manifest.ChangelogDirectory)
 	}
 	read := func(name string) error {
 		raw, err := os.ReadFile(filepath.Join(dir, name))
@@ -43,107 +41,50 @@ func checkChangelog(dir, version string) error {
 	}
 	if hasSingle {
 		if !single.Mode().IsRegular() {
-			return fmt.Errorf("%s: expected a regular file", changelogFile)
+			return fmt.Errorf("%s: expected a regular file", manifest.ChangelogFile)
 		}
-		return read(changelogFile)
+		return read(manifest.ChangelogFile)
 	}
 	if !hasDirectory {
 		return nil
 	}
 	if !directory.IsDir() {
-		return fmt.Errorf("%s: expected a directory", changelogDirectory)
+		return fmt.Errorf("%s: expected a directory", manifest.ChangelogDirectory)
 	}
-	versions, err := os.ReadDir(filepath.Join(dir, changelogDirectory))
+	versions, err := os.ReadDir(filepath.Join(dir, manifest.ChangelogDirectory))
 	if err != nil {
 		return err
 	}
 	for _, entry := range versions {
-		name := filepath.Join(changelogDirectory, entry.Name())
+		name := filepath.Join(manifest.ChangelogDirectory, entry.Name())
 		if !entry.IsDir() || !manifest.ValidVersion(entry.Name()) {
 			return fmt.Errorf("%s: expected a SemVer version directory", name)
 		}
-		if compareChangelogVersions(entry.Name(), version) > 0 {
+		if manifest.CompareChangelogVersions(entry.Name(), version) > 0 {
 			return fmt.Errorf("%s: version exceeds manifest version %s", name, version)
 		}
 		files, err := os.ReadDir(filepath.Join(dir, name))
 		if err != nil {
 			return err
 		}
-		source := false
+		hasSource := false
 		for _, file := range files {
 			path := filepath.Join(name, file.Name())
-			locale := strings.TrimSuffix(file.Name(), ".md")
+			locale := strings.TrimSuffix(file.Name(), manifest.ChangelogExtension)
 			canonical, err := canonicalChangelogLocale(locale)
-			if file.Type() != 0 || !strings.HasSuffix(file.Name(), ".md") || err != nil || canonical != locale {
+			if file.Type() != 0 || !strings.HasSuffix(file.Name(), manifest.ChangelogExtension) || err != nil || canonical != locale {
 				return fmt.Errorf("%s: expected a canonical BCP 47 locale Markdown file", path)
 			}
 			if err := read(path); err != nil {
 				return err
 			}
-			source = source || file.Name() == changelogSource
+			hasSource = hasSource || file.Name() == source
 		}
-		if !source {
-			return fmt.Errorf("%s: source changelog is missing", filepath.Join(name, changelogSource))
+		if !hasSource {
+			return fmt.Errorf("%s: source changelog is missing", filepath.Join(name, source))
 		}
 	}
 	return nil
-}
-
-func compareChangelogVersions(a, b string) int {
-	// 1. 先按数值比较主版本、次版本与修订版本。
-	left, right := changelogVersionParts(a), changelogVersionParts(b)
-	for i := 1; i <= 3; i++ {
-		if order := compareChangelogNumber(left[i], right[i]); order != 0 {
-			return order
-		}
-	}
-
-	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
-	if left[4] == right[4] {
-		return 0
-	}
-	if left[4] == "" {
-		return 1
-	}
-	if right[4] == "" {
-		return -1
-	}
-
-	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
-	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
-	for i := range min(len(leftParts), len(rightParts)) {
-		l, r := leftParts[i], rightParts[i]
-		leftNumeric, rightNumeric := strings.Trim(l, "0123456789") == "", strings.Trim(r, "0123456789") == ""
-		var order int
-		switch {
-		case leftNumeric && rightNumeric:
-			order = compareChangelogNumber(l, r)
-		case leftNumeric:
-			order = -1
-		case rightNumeric:
-			order = 1
-		default:
-			order = strings.Compare(l, r)
-		}
-		if order != 0 {
-			return order
-		}
-	}
-	return cmp.Compare(len(leftParts), len(rightParts))
-}
-
-func compareChangelogNumber(a, b string) int {
-	// SemVer 数字不含前导零；先比较位数，避免大版本号溢出整数类型。
-	if order := cmp.Compare(len(a), len(b)); order != 0 {
-		return order
-	}
-	return strings.Compare(a, b)
-}
-
-func changelogVersionParts(version string) []string {
-	version, _, _ = strings.Cut(version, "+")
-	base, pre, _ := strings.Cut(version, "-")
-	return append(append([]string{""}, strings.Split(base, ".")...), pre)
 }
 
 // RFC 5646 §2.1 的 language-tag 语法；重复 variant 与 extension singleton 另行检查。

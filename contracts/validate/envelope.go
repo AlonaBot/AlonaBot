@@ -30,6 +30,9 @@ const (
 	TraceIDLen   = 16
 )
 
+// SessionSecretBytes 指定 Core 下发的 Session Secret 长度。
+const SessionSecretBytes = 32
+
 // Error 携带协议错误码，供调用方直接映射为对端可见的 ErrorInfo。
 type Error struct {
 	Code    pb.ErrorCode // 对端或调用者应看到的协议错误码

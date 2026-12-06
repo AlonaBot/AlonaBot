@@ -128,7 +128,7 @@ func describe(install state.Install) component {
 func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err error) {
 	result = snapshot{Directory: s, components: []component{}, close: func() error { return nil }}
 	result.schema = func(_ context.Context, c component, instance bool) ([]byte, error) {
-		if instance && c.Source == "dev" {
+		if instance && c.Source == state.DevelopmentSource {
 			return nil, nil // 开发声明由运行 Core 持有；离线由 maskAdapter 完整遮盖实例值。
 		}
 		name := "plugin_config_schema.json"

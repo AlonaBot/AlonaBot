@@ -23,8 +23,6 @@ import (
 // handshakeTimeout 限制 HELLO 与 HELLO_ACK 握手的等待时间。
 var handshakeTimeout = 10 * time.Second
 
-const sessionSecretBytes = 32
-
 const scheduleRoutePrefix = "job."
 
 // launch 保存 Core 显式传入或通过环境变量下发的启动参数。
@@ -52,8 +50,8 @@ func readLaunch() (launch, error) {
 	switch {
 	case l.pluginID == "":
 		return l, fmt.Errorf("missing %s (the plugin must be started by Core)", wire.EnvPluginID)
-	case err1 != nil || len(l.secret) != sessionSecretBytes:
-		return l, fmt.Errorf("%s is not 32 bytes of hex", wire.EnvSecret)
+	case err1 != nil || len(l.secret) != validate.SessionSecretBytes:
+		return l, fmt.Errorf("%s is not %d bytes of hex", wire.EnvSecret, validate.SessionSecretBytes)
 	case err2 != nil:
 		return l, fmt.Errorf("%s is not hex", wire.EnvBuildDigest)
 	case l.transport != wire.TransportTCP && l.transport != wire.TransportStdio:
@@ -91,7 +89,7 @@ func (cs closers) Close() error {
 }
 
 // sdkOffer 声明 SDK 一侧的协议版本与能力。
-var sdkOffer = validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor, Supported: []*pb.ProtocolCapability{{Name: "service_discover", Version: 1}, {Name: "service_role_access", Version: 1}, {Name: "service_reentrant", Version: 1}, {Name: "service_stream", Version: 1}}}
+var sdkOffer = validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor, Supported: validate.ServiceCapabilities()}
 
 // withWatchdog 在 d 内未完成时关闭连接，使阻塞的读写返回。返回的 stop 必须调用。
 func withWatchdog(conn *wire.Conn, d time.Duration) (stop func()) {

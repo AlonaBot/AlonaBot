@@ -15,12 +15,12 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-const httpTokenBytes = 32
-const httpCapabilityVersion = 1
+const httpCapabilityVersion = validate.HTTPListenerVersion
 
 // httpListener 持有一次 Run 的 HTTP 资源；准备期创建端点，激活后复用 activation 的 ready gate。
 // routes/token 在 Serve 启动前写入；activation 通过原子指针发布，关闭按首次停止的截止执行一次。
@@ -49,7 +49,7 @@ func newHTTPListener(routes []registry.HTTPRoute, runtime *componentSession) *ht
 func (h *httpListener) start(boot *pb.Bootstrap) error {
 	// 1. 确认 Core 下发的凭证有效，再开启对外端点。
 	token := boot.GetHttpProxyAuth().GetToken()
-	if len(token) != httpTokenBytes {
+	if len(token) != validate.HTTPProxyTokenBytes {
 		return errors.New("bootstrap is missing a valid HTTP proxy credential")
 	}
 

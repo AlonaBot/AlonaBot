@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -27,17 +28,17 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	if err != nil {
 		return errors.Join(cause, err)
 	}
-	if current.Phase == phaseCleaned {
+	if current.Phase == state.JournalCleaned {
 		return cause
 	}
-	if current.Phase == phaseCommitted {
+	if current.Phase == state.JournalCommitted {
 		return errors.Join(cause, precondition("cannot abort a committed candidate"))
 	}
 
 	// 1. 元数据失败也先关闭候选，防止未提交进程继续占有写入资源。
-	markErr := o.save(ctx, r, phaseFailed)
+	markErr := o.save(ctx, r, state.JournalFailed)
 	if cause != nil {
-		slog.Error(fmt.Sprintf("Aborted operation %s for component %s during candidate preparation: %v", r.OpID, r.record.PluginID, cause), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", phaseFailed, "error", cause)
+		slog.Error(fmt.Sprintf("Aborted operation %s for component %s during candidate preparation: %v", r.OpID, r.record.PluginID, cause), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", state.JournalFailed, "error", cause)
 	}
 	if r.Session != nil {
 		if err := r.Session.Close(); err != nil {
@@ -49,7 +50,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	if markErr != nil {
 		return errors.Join(cause, markErr)
 	}
-	if err := o.save(ctx, r, phaseFailed); err != nil {
+	if err := o.save(ctx, r, state.JournalFailed); err != nil {
 		return errors.Join(cause, err)
 	}
 
@@ -81,18 +82,18 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	}
 	// 旧版恢复即使遇到文件清理失败也继续；此时两棵树和系统锁均已核对。
 	var resumeErr error
-	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != string(OperationFirstInstall) {
+	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != state.JournalFirstInstall {
 		resumeErr = o.opt.Resume(ctx, r.record.PluginID)
 		if resumeErr == nil {
 			r.resumed = true
 		}
 	}
 	if err := errors.Join(cleanupErr, resumeErr); err != nil {
-		slog.Error(fmt.Sprintf("Failed to clean up or recover operation %s for component %s: %v", r.OpID, r.record.PluginID, err), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", phaseFailed, "error", err)
+		slog.Error(fmt.Sprintf("Failed to clean up or recover operation %s for component %s: %v", r.OpID, r.record.PluginID, err), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", state.JournalFailed, "error", err)
 		return errors.Join(cause, err)
 	}
 	r.record.PackageDir = ""
-	if err := o.save(ctx, r, phaseCleaned); err != nil {
+	if err := o.save(ctx, r, state.JournalCleaned); err != nil {
 		return errors.Join(cause, err)
 	}
 	return cause
@@ -108,7 +109,7 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 		return err
 	}
 	for _, record := range records {
-		if record.OpID == r.OpID || record.Phase == phaseCleaned {
+		if record.OpID == r.OpID || record.Phase == state.JournalCleaned {
 			continue
 		}
 		if record.NewGeneration == r.Generation || record.ExpectedOld == r.Generation || r.record.DatabasePath != "" && record.DatabasePath == r.record.DatabasePath {
@@ -124,35 +125,14 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 		if err := o.opt.Store.DeleteCandidateGeneration(ctx, r.record.PluginID, r.Generation); err != nil {
 			return err
 		}
-		if err := o.collectSecrets(ctx, r.record.PluginID); err != nil {
+		if err := o.opt.Secrets.CollectGenerationSnapshots(ctx, r.record.PluginID, filepath.Join(r.pluginDir, config.SnapshotFile)); err != nil {
 			return err
 		}
 	}
 	r.generationOwned = false
 	r.Database = nil
 	r.record.DatabasePath = ""
-	return o.save(ctx, r, phaseFailed)
-}
-
-// collectSecrets 保留仍被代次、Pending 或编辑文件引用的 secret。
-func (o *Orchestrator) collectSecrets(ctx context.Context, id string) error {
-	snapshots, err := o.opt.Store.PluginGenerationConfigs(ctx, id)
-	if err != nil {
-		return err
-	}
-	protected := make([][]byte, 0, len(snapshots)+1)
-	for _, snapshot := range snapshots {
-		protected = append(protected, []byte(snapshot))
-	}
-	pending, err := o.opt.Store.GetPendingConfig(ctx, id)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
-		return err
-	}
-	if err == nil {
-		protected = append(protected, []byte(pending.ConfigJSON))
-	}
-	_, err = o.opt.Secrets.Collect(ctx, id, protected, filepath.Join(o.opt.DataDir, "plugins", id, "config.json"))
-	return err
+	return o.save(ctx, r, state.JournalFailed)
 }
 
 // discardPackage 回收本次移动且未被安装记录或其他 Journal 引用的程序包。
@@ -171,7 +151,7 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 	}
 	protected := false
 	for _, in := range installs {
-		if in.Source == "dev" {
+		if in.Source == state.DevelopmentSource {
 			continue
 		}
 		installed, err := o.installedPackage(in)
@@ -187,7 +167,7 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 		return err
 	}
 	for _, record := range records {
-		if record.OpID != r.OpID && record.Phase != phaseCleaned && record.PluginID == r.record.PluginID && record.PackageDir != "" && filepath.Base(record.PackageDir) == filepath.Base(directory) {
+		if record.OpID != r.OpID && record.Phase != state.JournalCleaned && record.PluginID == r.record.PluginID && record.PackageDir != "" && filepath.Base(record.PackageDir) == filepath.Base(directory) {
 			protected = true
 		}
 	}
@@ -198,5 +178,5 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 	}
 	r.record.OwnsPackage = false
 	r.record.PackageDir = ""
-	return o.save(ctx, r, phaseFailed)
+	return o.save(ctx, r, state.JournalFailed)
 }

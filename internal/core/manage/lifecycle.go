@@ -9,6 +9,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -164,7 +166,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 	if err != nil {
 		return err
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return developmentError(id)
 	}
 	affected, err := s.affected(ctx, in, "")
@@ -181,7 +183,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		return err
 	}
 	for _, record := range journals {
-		if record.Phase != "committed" && record.Phase != "cleaned" && (record.PluginID == id || filepath.Clean(record.PackageDir) == filepath.Clean(packageDir)) {
+		if record.Unfinished() && (record.PluginID == id || filepath.Clean(record.PackageDir) == filepath.Clean(packageDir)) {
 			packagePaths = nil // 恢复既需要候选引用，也需要安装记录中的旧程序。
 			break
 		}
@@ -203,9 +205,9 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			affected = append(affected, id+":"+object)
 		}
 		// 预览与删除共用受管路径清单，插件工作目录中的其余文件归作者管理。
-		paths = append(paths, filepath.Join(pluginDir, "generations"), filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id))
+		paths = append(paths, filepath.Join(pluginDir, candidate.GenerationsDirectory), filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id))
 		if purge == PurgeAll {
-			paths = append(paths, filepath.Join(pluginDir, "config.json"))
+			paths = append(paths, filepath.Join(pluginDir, config.SnapshotFile))
 			affected = append(affected, id+":installation binding")
 			if ownsInstances {
 				for name := range group.Instances {

@@ -37,8 +37,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const devSource = "dev"
-
 // validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
 func validateComponents(components []runtime.Development, installs []state.Install) error {
 	ids := make(map[string]bool)
@@ -67,7 +65,7 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 				continue
 			}
 			if installed.PluginID == m.ID {
-				if installed.Source != devSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
+				if installed.Source != state.DevelopmentSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
 					return fmt.Errorf("component %s conflicts with installed component", m.ID)
 				}
 			} else if m.AdapterID != "" && installed.AdapterID == m.AdapterID {

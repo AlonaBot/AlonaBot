@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -64,7 +65,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 	if !manualMigrationApproved && s.opt.State(id) != "Activated" {
 		return precondition("reload requires an activated component")
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		if manualMigrationApproved {
 			return precondition("manual migration requires an installed external candidate")
 		}
@@ -74,7 +75,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 		}
 		if found {
 			// 开发组件从编辑文件启动；保留 Pending 直到重启成功，失败仍可修订后重载。
-			name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile)
+			name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile)
 			if err := replaceDevelopmentConfig(name, pending.ConfigJSON); err != nil {
 				return err
 			}
@@ -85,7 +86,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 		}
 	}
 	var snapshotInput []byte
-	if in.Source != "dev" {
+	if in.Source != state.DevelopmentSource {
 		if _, found, err := s.configurations().Pending(ctx, id); err != nil {
 			return err
 		} else if !found {
@@ -136,7 +137,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	if err != nil {
 		return result, err
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return result, developmentError(id)
 	}
 	if req.Source == "" && req.Archive == "" {
@@ -227,7 +228,7 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	if err != nil {
 		return err
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return developmentError(id)
 	}
 	if generation == "" {
@@ -277,7 +278,7 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 		return nil, err
 	}
 	for _, record := range records {
-		if record.Phase != "committed" || record.NewGeneration != generation {
+		if record.Phase != state.JournalCommitted || record.NewGeneration != generation {
 			continue
 		}
 		in.Version, in.BuildDigest = record.Version, record.BuildDigest

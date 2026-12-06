@@ -64,12 +64,6 @@ func (l Limits) proto() *pb.PhaseLimits {
 // failNotifyTimeout 限制失败路径上发送 SESSION_ERROR 的时间：会话已经判定失败，只是尽力通知。
 const failNotifyTimeout = time.Second
 
-// HTTP 代理材料遵循 http_listener v1 协议。
-const (
-	httpListenerVersion = 1
-	httpProxyTokenBytes = 32
-)
-
 // Expect 携带本次进程的可信身份及配置快照回调。
 type Expect struct {
 	Role         state.Role           // 必填，由安装记录指定
@@ -209,11 +203,9 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 
 	offer := exp.Offer
 	offer.Supported = append(slices.Clone(offer.Supported),
-		&pb.ProtocolCapability{Name: wire.CapabilityHTTPListener, Version: httpListenerVersion},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceDiscover, Version: wire.ServiceCapabilityVersion},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceRoleAccess, Version: wire.ServiceCapabilityVersion},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceReentrant, Version: wire.ServiceCapabilityVersion},
-		&pb.ProtocolCapability{Name: wire.CapabilityServiceStream, Version: wire.ServiceCapabilityVersion})
+		&pb.ProtocolCapability{Name: validate.CapabilityHTTPListener, Version: validate.HTTPListenerVersion})
+	offer.Supported = append(offer.Supported, validate.ServiceCapabilities()...)
+
 	agree, err := validate.Negotiate(offer, validate.Offer{
 		Major: hello.GetSupportedMajor(), Minor: hello.GetSupportedMinor(),
 		Supported: hello.GetSupportedCapabilities(), Required: hello.GetRequiredCapabilities()})
@@ -236,8 +228,8 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 	boot = proto.Clone(boot).(*pb.Bootstrap)
 	boot.HttpProxyAuth = nil
 	for _, capability := range agree.Intersection {
-		if capability.GetName() == wire.CapabilityHTTPListener && capability.GetVersion() == httpListenerVersion {
-			token := make([]byte, httpProxyTokenBytes)
+		if capability.GetName() == validate.CapabilityHTTPListener && capability.GetVersion() == validate.HTTPListenerVersion {
+			token := make([]byte, validate.HTTPProxyTokenBytes)
 			if _, err := rand.Read(token); err != nil {
 				sendErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INTERNAL, "generate HTTP proxy credential failed")
 				return nil, fmt.Errorf("generate HTTP proxy credential: %w", err)
@@ -284,14 +276,15 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		return nil, &PhaseError{Phase: m.GetFailedPhase(), Code: validate.PublicCode(env.GetError().GetCode()), Message: env.GetError().GetSafeMessage()}
 	case *pb.Register:
 		var registerErr error
-		if exp.Role == state.RoleAdapter {
+		switch exp.Role {
+		case state.RoleAdapter:
 			registerErr = validate.AdapterRegister(m, exp.AdapterID)
 			if registerErr == nil && boot.GetDatabaseDescriptor().GetBackend() != pb.DatabaseBackend_DATABASE_BACKEND_NONE {
 				registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "adapter registration contains a business database"}
 			}
-		} else if exp.Role == state.RolePlugin || exp.Role == state.RoleAgent || exp.Role == state.RoleWebUI {
+		case state.RolePlugin, state.RoleAgent, state.RoleWebUI:
 			registerErr = validate.Register(m)
-		} else {
+		default:
 			registerErr = fmt.Errorf("invalid expected role %q", exp.Role)
 		}
 		if registerErr == nil && len(boot.GetConfigSchemaHash()) != 0 && !bytes.Equal(m.GetConfigSchemaHash(), boot.GetConfigSchemaHash()) {

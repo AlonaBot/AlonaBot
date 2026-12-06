@@ -8,7 +8,6 @@ package manage
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -138,7 +137,7 @@ func (s *Service) packageLock(id string) *sync.Mutex {
 }
 
 func (s *Service) directory(in state.Install) string {
-	return filepath.Join(s.opt.Packages, in.PluginID, in.Version+"-"+hex.EncodeToString(in.BuildDigest)[:12])
+	return filepath.Join(s.opt.Packages, in.PluginID, packages.DirectoryName(in.Version, in.BuildDigest))
 }
 
 func (s *Service) manifest(ctx context.Context, id string) (*manifest.Manifest, error) {

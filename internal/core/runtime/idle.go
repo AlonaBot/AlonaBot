@@ -30,7 +30,7 @@ func (c *Runtime) SleepPolicy(ctx context.Context, in state.Install, sleep setti
 	if err != nil {
 		return idle.Policy{}, state.RouteSnapshot{}, err
 	}
-	return idle.Resolve(sleep, parsed.Manifest, HasInstalledRoutes(in), snapshot.Routes), snapshot, nil
+	return idle.Resolve(sleep, parsed.Manifest, in.UsesRouteSnapshot(), snapshot.Routes), snapshot, nil
 }
 
 // checkIdle 与管理操作共用运行循环；StopIdle 再在逐插件锁和活动门禁内复核。
@@ -42,7 +42,7 @@ func (c *Runtime) checkIdle(ctx context.Context, now time.Time) error {
 	sleep := c.settings.Settings().Sleep
 	var result error
 	for _, in := range installs {
-		if !HasInstalledRoutes(in) {
+		if !in.UsesRouteSnapshot() {
 			continue
 		}
 		if err := c.idleComponent(ctx, in, sleep, now); err != nil {
@@ -97,7 +97,7 @@ func (c *Runtime) ApplySleep(ctx context.Context) error {
 		sleep := c.settings.Settings().Sleep
 		var result error
 		for _, in := range installs {
-			if in.Uninstalled || !HasInstalledRoutes(in) {
+			if in.Uninstalled || !in.UsesRouteSnapshot() {
 				continue
 			}
 			needed, err := c.sleepNeedsWake(ctx, in, sleep)

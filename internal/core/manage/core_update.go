@@ -447,7 +447,7 @@ func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos stri
 		switch header.Typeflag {
 		case tar.TypeDir:
 			continue
-		case tar.TypeReg, tar.TypeRegA:
+		case tar.TypeReg:
 		default:
 			return "", invalid(fmt.Sprintf("Core archive contains unsupported entry type %q: %s", header.Typeflag, header.Name))
 		}

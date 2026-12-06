@@ -18,6 +18,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -46,12 +47,11 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	if err := c.startGate(id); err != nil {
 		return err
 	}
-	const configFile = "config.json"
 	const databaseFile = "dev.sqlite"
 
 	// 1. 每次启动读取原配置，SDK 随后按首装顺序准备；文件内容保持原样。
 	pluginDir := filepath.Join(dir, "plugins", id)
-	configPath := filepath.Join(pluginDir, configFile)
+	configPath := filepath.Join(pluginDir, config.SnapshotFile)
 	configJSON, err := os.ReadFile(configPath)
 	if errors.Is(err, os.ErrNotExist) {
 		configJSON = []byte(emptyConfig)
@@ -73,7 +73,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 			secretPaths = append(secretPaths, strings.Join(path, "."))
 		}
 	}
-	generation := devGenerationPrefix + id
+	generation := state.DevelopmentGenerationPrefix + id
 	boot := Bootstrap(generation)
 	boot.CandidateConfigJson = string(configJSON)
 	if entry.Manifest.Role != state.RoleAdapter {
@@ -108,7 +108,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	install, err := c.store.GetInstall(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		install = state.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: devSource, BuildDigest: digest, Version: entry.Manifest.Version}
+		install = state.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: state.DevelopmentSource, BuildDigest: digest, Version: entry.Manifest.Version}
 		err = c.store.AddInstall(ctx, install)
 	} else if err == nil {
 		err = c.store.SetDevBuild(ctx, id, entry.Manifest.Version, digest)

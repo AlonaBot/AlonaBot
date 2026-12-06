@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
@@ -27,7 +28,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	staged, source := operation.Staged, operation.RollbackGeneration
 
 	// 1. 静态检查全部在 Journal 与停机之前，旧配置交给 SDK 迁移。
-	if (kind != OperationFirstInstall && kind != OperationReload && kind != OperationUpdate && kind != OperationRollback) || (kind == OperationUpdate) != (staged != nil) {
+	if (kind != state.JournalFirstInstall && kind != state.JournalReload && kind != state.JournalUpdate && kind != state.JournalRollback) || (kind == state.JournalUpdate) != (staged != nil) {
 		return nil, precondition("candidate kind and staged package do not match")
 	}
 	in, err := o.opt.Store.GetInstall(ctx, pluginID)
@@ -38,27 +39,27 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	if err != nil {
 		return nil, err
 	}
-	firstWebUIProcess := kind == OperationUpdate && in.Role == state.RoleWebUI && in.Entrypoint == "" && active == "" && staged.Manifest.Entrypoint != ""
-	if in.Uninstalled || in.Role == state.RoleWebUI && in.Entrypoint == "" && !firstWebUIProcess || in.Source == "dev" || strings.HasPrefix(active, "dev:") {
+	firstWebUIProcess := kind == state.JournalUpdate && in.Role == state.RoleWebUI && in.Entrypoint == "" && active == "" && staged.Manifest.Entrypoint != ""
+	if in.Uninstalled || in.Role == state.RoleWebUI && in.Entrypoint == "" && !firstWebUIProcess || in.Source == state.DevelopmentSource || strings.HasPrefix(active, state.DevelopmentGenerationPrefix) {
 		return nil, precondition("component does not support candidate preparation")
 	}
-	if kind != OperationFirstInstall && active == "" && !firstWebUIProcess {
+	if kind != state.JournalFirstInstall && active == "" && !firstWebUIProcess {
 		return nil, precondition("candidate preparation requires an active generation")
 	}
-	if kind == OperationFirstInstall && active != "" {
+	if kind == state.JournalFirstInstall && active != "" {
 		return nil, precondition("first install already has an active generation")
 	}
 	resourceKind := kind
 	if firstWebUIProcess {
 		// 程序身份仍按 UPDATE 原子切换，配置和数据库按首装准备。
-		resourceKind = OperationFirstInstall
+		resourceKind = state.JournalFirstInstall
 	}
 	records, err := o.opt.Store.Journals(ctx, pluginID)
 	if err != nil {
 		return nil, err
 	}
 	for _, record := range records {
-		if record.Phase != phaseCleaned && record.Phase != phaseCommitted {
+		if record.Unfinished() {
 			return nil, precondition("component has an unfinished candidate operation: " + record.OpID)
 		}
 	}
@@ -82,7 +83,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		target.Entrypoint, target.Version, target.PublisherKeyID = m.Entrypoint, m.Version, ""
 		target.BuildDigest = staged.Digest
 	}
-	if kind == OperationRollback {
+	if kind == state.JournalRollback {
 		record, err := o.rollbackSource(ctx, pluginID, source, active, records)
 		if err != nil {
 			return nil, err
@@ -106,7 +107,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		if !external || active == "" || wasEnabled || o.opt.State(pluginID) != "" {
 			return nil, precondition("manual migration requires a disabled external component with an active generation and no running session")
 		}
-	} else if kind != OperationFirstInstall && external {
+	} else if kind != state.JournalFirstInstall && external {
 		return nil, precondition("NEEDS_MANUAL_MIGRATION: disable the component, back up external data, then explicitly approve this candidate")
 	}
 	if in.Role == state.RoleAdapter {
@@ -126,7 +127,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 	spec.NewCandidate, spec.ExpectedOld = true, active
 	spec.Secrets = o.opt.Secrets
-	if kind == OperationRollback {
+	if kind == state.JournalRollback {
 		// 来源快照中仍有历史 secret 路径，回退后继续加密保存未知字段。
 		spec.KeptSecretPaths, err = o.opt.Store.GenerationSecretPaths(ctx, source)
 		if err != nil {
@@ -140,7 +141,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 
 	// 2. 记录操作身份，再取得新包的清理所有权；安装记录始终保持旧程序身份。
 	r := &PreparedCandidate{OpID: "op-" + rand.Text(), Generation: boot.GenerationId, pluginDir: pluginDir, snapshotInput: operation.SnapshotInput}
-	if resourceKind == OperationFirstInstall {
+	if resourceKind == state.JournalFirstInstall {
 		r.snapshotInput = configuration
 	}
 	if len(r.snapshotInput) == 0 && active != "" {
@@ -150,7 +151,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		}
 		r.snapshotInput = []byte(previous)
 	}
-	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(kind), ExpectedOld: active, NewGeneration: r.Generation, Phase: phaseStarted,
+	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(kind), ExpectedOld: active, NewGeneration: r.Generation, Phase: state.JournalStarted,
 		PackageDir: packageDir, Entrypoint: target.Entrypoint, Version: target.Version, PublisherKeyID: target.PublisherKeyID, BuildDigest: target.BuildDigest,
 		WasRunning: o.opt.State(pluginID) != "", WasEnabled: wasEnabled}
 	if err := o.opt.Store.CreateJournal(ctx, r.record); err != nil {
@@ -170,7 +171,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		spec.Bootstrap.PackageDir = final
 		// 即使请求已取消，取得的程序引用仍须登记，供 Abort 或崩溃恢复处理。
 		syncErr := persistPackage(final)
-		if err := errors.Join(syncErr, o.save(context.WithoutCancel(ctx), r, phaseStarted)); err != nil {
+		if err := errors.Join(syncErr, o.save(context.WithoutCancel(ctx), r, state.JournalStarted)); err != nil {
 			return r, err
 		}
 	}
@@ -187,7 +188,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	if err := checkRuntime(pluginDir); err != nil {
 		return r, err
 	}
-	if err := o.save(ctx, r, phaseStoppedOld); err != nil {
+	if err := o.save(ctx, r, state.JournalStoppedOld); err != nil {
 		return r, err
 	}
 
@@ -200,7 +201,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 	r.generationOwned = true
 	// Pending、旧代次与其他候选的快照持续保护已有 secret 引用。
-	if err := o.save(ctx, r, phaseCandidateReady); err != nil {
+	if err := o.save(ctx, r, state.JournalCandidateReady); err != nil {
 		return r, err
 	}
 
@@ -219,7 +220,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 			return r, err
 		}
 	}
-	if err := o.save(ctx, r, phasePrepared); err != nil {
+	if err := o.save(ctx, r, state.JournalPrepared); err != nil {
 		return r, err
 	}
 	return r, nil
@@ -228,11 +229,11 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 // activationReason 映射配置与数据库来源的启动原因。
 func activationReason(kind OperationType) pb.ActivationReason {
 	switch kind {
-	case OperationFirstInstall:
+	case state.JournalFirstInstall:
 		return pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL
-	case OperationReload:
+	case state.JournalReload:
 		return pb.ActivationReason_ACTIVATION_REASON_RELOAD
-	case OperationRollback:
+	case state.JournalRollback:
 		return pb.ActivationReason_ACTIVATION_REASON_ROLLBACK
 	default:
 		return pb.ActivationReason_ACTIVATION_REASON_UPDATE
@@ -241,7 +242,7 @@ func activationReason(kind OperationType) pb.ActivationReason {
 
 // stopReason 为原代次选择停止原因。
 func stopReason(kind OperationType) pb.StopReason {
-	if kind == OperationUpdate || kind == OperationRollback {
+	if kind == state.JournalUpdate || kind == state.JournalRollback {
 		return pb.StopReason_STOP_REASON_UPDATE
 	}
 	return pb.StopReason_STOP_REASON_RELOAD
@@ -253,11 +254,10 @@ func (o *Orchestrator) installedPackage(in state.Install) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	digest := hex.EncodeToString(in.BuildDigest)
-	if len(digest) < packageDigestPrefix {
+	if hex.EncodedLen(len(in.BuildDigest)) < packages.DigestPrefixLength {
 		return "", precondition("installed build digest is invalid")
 	}
-	return filepath.Join(dir, "packages", in.PluginID, in.Version+"-"+digest[:packageDigestPrefix]), nil
+	return filepath.Join(dir, "packages", in.PluginID, packages.DirectoryName(in.Version, in.BuildDigest)), nil
 }
 
 // readManifest 读取程序包的 manifest 声明。
@@ -299,14 +299,14 @@ func (o *Orchestrator) trialInstances(in state.Install, dir string) error {
 
 // configuration 按操作选择首装快照、Pending、Active 或回退来源。
 func (o *Orchestrator) configuration(ctx context.Context, id, active string, kind OperationType) ([]byte, error) {
-	if kind == OperationRollback {
+	if kind == state.JournalRollback {
 		snapshot, err := o.opt.Store.GenerationConfig(ctx, active)
 		if err != nil {
 			return nil, err
 		}
 		return config.Canonical([]byte(snapshot))
 	}
-	if kind == OperationReload || kind == OperationUpdate {
+	if kind == state.JournalReload || kind == state.JournalUpdate {
 		pending, found, err := o.opt.Config.Pending(ctx, id)
 		if err != nil {
 			return nil, err
@@ -314,7 +314,7 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 		if found {
 			return pending.ConfigJSON, nil
 		}
-		if kind == OperationReload {
+		if kind == state.JournalReload {
 			pending, err := o.opt.Config.ImportSnapshot(ctx, id)
 			return pending.ConfigJSON, err
 		}
@@ -324,7 +324,7 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 		}
 		return config.Canonical([]byte(snapshot))
 	}
-	raw, err := os.ReadFile(filepath.Join(o.opt.DataDir, "plugins", id, "config.json"))
+	raw, err := os.ReadFile(filepath.Join(o.opt.DataDir, "plugins", id, config.SnapshotFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return []byte(emptyConfig), nil
 	}

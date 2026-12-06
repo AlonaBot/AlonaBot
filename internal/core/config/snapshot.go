@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 )
 
-const snapshotFile = "config.json"
+// SnapshotFile 指定组件可编辑配置快照的文件名。
+const SnapshotFile = "config.json"
 
 // SyncSnapshot 导出当前 Active，仅覆盖仍对应旧 Active 或本次导入内容的编辑快照。
 // 缺失文件直接补建；用户在准备期间修改的内容（包括未完成的 JSON）保持原样。
@@ -24,7 +25,7 @@ func (s *Service) SyncSnapshot(ctx context.Context, pluginID, previous string, i
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(s.dataDir, "plugins", pluginID, snapshotFile)
+	path := filepath.Join(s.dataDir, "plugins", pluginID, SnapshotFile)
 	raw, err := os.ReadFile(path)
 	missing := errors.Is(err, os.ErrNotExist)
 	if err != nil && !missing {

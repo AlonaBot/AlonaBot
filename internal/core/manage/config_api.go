@@ -26,8 +26,6 @@ import (
 	"golang.org/x/text/language"
 )
 
-const configSnapshotFile = "config.json"
-
 type pendingConfig struct {
 	BaseGeneration string             `json:"base_generation"`
 	BaseRevision   uint64             `json:"base_revision"`
@@ -135,7 +133,7 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 	}
 	var raw []byte
 	var files map[string][]byte
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		raw, files, err = s.opt.DevelopmentConfig(id)
 		if err != nil {
 			return nil, nil, nil, err
@@ -325,7 +323,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	// 1. 导入也走同一秘密抽取路径，磁盘文件中的明文不会直接进入 Pending。
 	if base == nil && raw == nil {
 		if _, development := s.opt.Development[id]; development {
-			raw, err = os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile))
+			raw, err = os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile))
 			if errors.Is(err, os.ErrNotExist) {
 				raw, err = previous, nil
 			}
@@ -734,7 +732,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 		redacted, err := s.redactConfig(ctx, active, schema, candidate)
 		return &pendingConfig{BaseGeneration: active, BaseRevision: saved.BaseRevision, Config: redacted, Operation: &result}, err
 	}
-	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile)
+	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile)
 	if err := replaceDevelopmentConfig(name, candidate); err != nil {
 		return nil, err
 	}

@@ -388,7 +388,7 @@ func (s *Store) AddInstall(ctx context.Context, in Install) error {
 func (s *Store) GetInstall(ctx context.Context, pluginID string) (Install, error) {
 	var row installation
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&row).Error
-	row.Install.PluginID = pluginID
+	row.PluginID = pluginID
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row.Install, fmt.Errorf("plugin %s: %w", pluginID, ErrNotFound)
 	}

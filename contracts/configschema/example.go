@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"path"
 	"slices"
 	"strings"
 )
@@ -152,7 +151,7 @@ func validExampleImage(name string) bool {
 	if !strings.HasPrefix(name, "examples/") || !fs.ValidPath(name) || strings.ContainsAny(name, "\\:\x00") {
 		return false
 	}
-	return slices.Contains([]string{".png", ".jpg", ".jpeg", ".webp", ".gif"}, path.Ext(name))
+	return ExampleContentType(name) != ""
 }
 
 func (s *Schema) exampleField(reference string) *Field {

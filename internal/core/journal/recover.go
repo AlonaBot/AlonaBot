@@ -25,7 +25,7 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 	}
 	var failures []error
 	for _, record := range records {
-		if record.Phase == phaseCommitted || record.Phase == phaseCleaned {
+		if !record.Unfinished() {
 			continue
 		}
 		if slices.Contains(blocked, record.PluginID) {
@@ -54,7 +54,7 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 
 	// 1. 只按状态库身份定位资源，清理全程持跨代次系统锁，防止旧写入者与回收重叠。
 	switch record.Phase {
-	case phaseStarted, phaseStoppedOld, phaseCandidateReady, phasePrepared, phaseFailed:
+	case state.JournalStarted, state.JournalStoppedOld, state.JournalCandidateReady, state.JournalPrepared, state.JournalFailed:
 	default:
 		return precondition("unknown journal recovery phase: " + record.Phase)
 	}
@@ -94,8 +94,8 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	// 2. started 也可能已创建目录但尚未登记数据库路径；代次 ID 足以确定候选清理范围。
 	r := &PreparedCandidate{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true,
 		Database: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
-			DatabasePath: filepath.Join(pluginDir, "generations", record.NewGeneration, "db.sqlite")}}
-	if err := o.save(ctx, r, phaseFailed); err != nil {
+			DatabasePath: candidate.DatabasePath(pluginDir, record.NewGeneration)}}
+	if err := o.save(ctx, r, state.JournalFailed); err != nil {
 		return err
 	}
 	if err := o.discardGeneration(ctx, r); err != nil {
@@ -106,5 +106,5 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	}
 	r.record.SessionID = nil
 	r.record.PackageDir = ""
-	return o.save(ctx, r, phaseCleaned)
+	return o.save(ctx, r, state.JournalCleaned)
 }

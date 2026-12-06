@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
 type componentOptionSchemas struct {
@@ -47,7 +48,7 @@ func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) 
 		return nil, false
 	}
 	var raw []byte
-	if in.Source == devSource {
+	if in.Source == state.DevelopmentSource {
 		if entry, ok := a.Development(componentID); ok {
 			raw = entry.Binding.Resources.ConfigSchema
 			if kind == coreoptions.AdapterInstanceSchema {
@@ -105,7 +106,7 @@ func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*config
 		return nil, err
 	}
 	var raw []byte
-	if installed.Source == devSource {
+	if installed.Source == state.DevelopmentSource {
 		raw, _, err = a.DevelopmentConfig(id)
 	} else {
 		directory, directoryErr := InstalledDirectory(a.dir, installed)

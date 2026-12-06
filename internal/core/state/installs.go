@@ -11,8 +11,11 @@ import (
 )
 
 const (
-	devSource          = "dev"
-	columnGenerationID = "generation_id"
+	// DevelopmentSource 标记由 Core 运行描述启动的开发组件。
+	DevelopmentSource = "dev"
+	// DevelopmentGenerationPrefix 区分开发组件代次与安装包代次。
+	DevelopmentGenerationPrefix = "dev:"
+	columnGenerationID          = "generation_id"
 )
 
 // Installs 按安装顺序读取全部记录，供启动装配与身份冲突检查使用。
@@ -40,7 +43,7 @@ func (s *Store) SetDevBuild(ctx context.Context, pluginID, version string, diges
 		if err != nil {
 			return err
 		}
-		if row.Source != devSource {
+		if row.Source != DevelopmentSource {
 			return fmt.Errorf("plugin %s has source %q, expected dev", pluginID, row.Source)
 		}
 		row.BuildDigest = digest
@@ -95,7 +98,7 @@ func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
 		return nil, err
 	}
 	for _, record := range journals {
-		if record.Phase != "cleaned" && record.Phase != "committed" {
+		if record.Unfinished() {
 			return nil, journalPrecondition("candidate operation " + record.OpID + " requires recovery before purge")
 		}
 	}

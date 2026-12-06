@@ -29,7 +29,7 @@ type serviceStream struct {
 // 调用方 Session 已失效时返回 UNAVAILABLE；调用方或目标 Session 未协商 service_stream 时返回 UNSUPPORTED；
 // stream_id 为空、载荷不符或目标服务未声明增量 Schema 时返回 INVALID_ARGUMENT。
 func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-	if err := b.requireCapability(c, wire.CapabilityServiceStream); err != nil {
+	if err := b.requireCapability(c, validate.CapabilityServiceStream); err != nil {
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceStreamCallRequest{}
@@ -57,7 +57,7 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 // 接收方返回的错误原样返回，ACK 无法解码时返回 INTERNAL。
 func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 确认发送方持有在途的父调用：父调用由 Session 从已验证的附件恢复，且必须由本 Session 接收；stream_id 只用来核对是同一条流，本身不授予任何权限。
-	if err := b.requireCapability(c, wire.CapabilityServiceStream); err != nil {
+	if err := b.requireCapability(c, validate.CapabilityServiceStream); err != nil {
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceStreamDeltaRequest{}

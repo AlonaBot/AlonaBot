@@ -83,3 +83,45 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 	}
 	return self, result, nil
 }
+
+// parsePSDuration 解析 macOS/BSD `ps -o time=` 输出的累计 CPU 时长。
+// 支持 [[DD-]HH:]MM:SS[.ff] 格式（如 0:01.23、12:34.56、1:02:03、2-03:04:05）。
+func parsePSDuration(raw string) (time.Duration, bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return 0, false
+	}
+	var days uint64
+	if dayPart, rest, hasDay := strings.Cut(text, "-"); hasDay {
+		parsedDays, err := strconv.ParseUint(dayPart, 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		days = parsedDays
+		text = rest
+	}
+	parts := strings.Split(text, ":")
+	if len(parts) != 2 && len(parts) != 3 {
+		return 0, false
+	}
+	var hours uint64
+	minuteIndex := 0
+	if len(parts) == 3 {
+		parsedHours, err := strconv.ParseUint(parts[0], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		hours = parsedHours
+		minuteIndex = 1
+	}
+	minutes, err := strconv.ParseUint(parts[minuteIndex], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(parts[minuteIndex+1], 64)
+	if err != nil || seconds < 0 {
+		return 0, false
+	}
+	totalSeconds := float64(days*86400+hours*3600+minutes*60) + seconds
+	return time.Duration(totalSeconds * float64(time.Second)), true
+}

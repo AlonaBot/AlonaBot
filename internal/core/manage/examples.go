@@ -54,7 +54,7 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == "dev") {
+	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
 		return nil, errStaticNotFound
 	}
 	if err != nil {
@@ -75,7 +75,7 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	}
 	directory := ""
 	for _, record := range records {
-		if record.NewGeneration == active && record.Phase == "committed" {
+		if record.NewGeneration == active && record.Phase == state.JournalCommitted {
 			directory = record.PackageDir
 			break
 		}

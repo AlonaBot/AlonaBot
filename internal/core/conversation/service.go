@@ -48,7 +48,7 @@ func (s *Service) List(ctx context.Context, pluginID string) ([]state.Conversati
 
 // Clear 删除指定插件的指定会话条目。
 func (s *Service) Clear(ctx context.Context, pluginID, key string) error {
-	if !validKey(key) {
+	if !ValidKey(key) {
 		return errors.New(invalidKeyMessage)
 	}
 	return s.store.ClearConversation(ctx, pluginID, key)
@@ -69,7 +69,8 @@ func decode(in *wire.Inbound, request proto.Message) error {
 	return nil
 }
 
-func validKey(key string) bool {
+// ValidKey 检查会话键非空、UTF-8 合法且在字节上限内。
+func ValidKey(key string) bool {
 	return len(key) > 0 && len(key) <= maxKeyBytes && utf8.ValidString(key)
 }
 
@@ -91,7 +92,7 @@ func (s *Service) append(ctx context.Context, caller router.Caller, in *wire.Inb
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	if !validKey(request.ConversationKey) {
+	if !ValidKey(request.ConversationKey) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, invalidKeyMessage)
 	}
 	if len(request.EntriesJson) == 0 {
@@ -117,7 +118,7 @@ func (s *Service) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	if !validKey(request.ConversationKey) {
+	if !ValidKey(request.ConversationKey) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, invalidKeyMessage)
 	}
 	fromSeq := max(request.FromSeq, 1)
@@ -152,7 +153,7 @@ func (s *Service) clear(ctx context.Context, caller router.Caller, in *wire.Inbo
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	if !validKey(request.ConversationKey) {
+	if !ValidKey(request.ConversationKey) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, invalidKeyMessage)
 	}
 	if err := s.store.ClearConversation(ctx, caller.PluginID, request.ConversationKey); err != nil {

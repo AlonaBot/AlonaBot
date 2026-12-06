@@ -8,6 +8,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -37,22 +38,6 @@ func Discard(ctx context.Context, st *state.Store, secrets *secret.Store, p *Pre
 	}
 
 	// 3. 其余全部代次（含未提交候选）与 Pending 共同保护不可变 secret。
-	snapshots, err := st.PluginGenerationConfigs(ctx, p.PluginID)
-	if err != nil {
-		return err
-	}
-	protected := make([][]byte, 0, len(snapshots)+1)
-	for _, snapshot := range snapshots {
-		protected = append(protected, []byte(snapshot))
-	}
-	pending, err := st.GetPendingConfig(ctx, p.PluginID)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
-		return err
-	}
-	if err == nil {
-		protected = append(protected, []byte(pending.ConfigJSON))
-	}
 	pluginDir := filepath.Dir(filepath.Dir(filepath.Dir(p.DatabasePath)))
-	_, err = secrets.Collect(ctx, p.PluginID, protected, filepath.Join(pluginDir, "config.json"))
-	return err
+	return secrets.CollectGenerationSnapshots(ctx, p.PluginID, filepath.Join(pluginDir, config.SnapshotFile))
 }

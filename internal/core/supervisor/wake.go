@@ -104,7 +104,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 		if err != nil {
 			return nil, err
 		}
-		if in.Uninstalled || in.Source == "" || in.Source == "dev" || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
+		if in.Uninstalled || !in.UsesRouteSnapshot() {
 			return nil, wakeError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin has no installed independent runtime")
 		}
 		enabled, err := w.opt.Store.Enabled(ctx, pluginID)

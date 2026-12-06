@@ -58,8 +58,8 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	}
 	c.handoff(running, process)
 	running.committed = true
-	if HasInstalledRoutes(running.install) {
-		if kind == journal.OperationFirstInstall || r.WasEnabled() {
+	if running.install.UsesRouteSnapshot() {
+		if kind == state.JournalFirstInstall || r.WasEnabled() {
 			c.router.SetRouteSnapshot(id, r.Generation, process.Instance.Routes)
 		} else {
 			c.router.RemoveRouteSnapshot(id)
@@ -105,7 +105,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 		return degraded(startErr)
 	}
 	mode := string(kind)
-	if kind == journal.OperationFirstInstall {
+	if kind == state.JournalFirstInstall {
 		mode = "new"
 	}
 	pid := process.Process.Pid()
@@ -136,7 +136,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 		if err != nil {
 			return err
 		}
-		if in.Source == devSource {
+		if in.Source == state.DevelopmentSource {
 			configurations := config.New(c.store, c.dir)
 			pending, found, err := configurations.Pending(ctx, id)
 			if err != nil {
@@ -144,7 +144,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 			}
 			if found {
 				// 清理使用 Active 副本；先原子发布编辑文件，让之后的开发重启继续使用清理结果。
-				name := filepath.Join(c.dir, "plugins", id, "config.json")
+				name := filepath.Join(c.dir, "plugins", id, config.SnapshotFile)
 				file, err := os.CreateTemp(filepath.Dir(name), ".config-*")
 				if err != nil {
 					return err
@@ -172,7 +172,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 			}
 			return nil
 		}
-		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationReload, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalReload, PluginID: id,
 			ManualMigrationApproved: manualMigrationApproved, SnapshotInput: snapshotInput})
 	})
 }
@@ -180,7 +180,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 // Update 把已预检的候选交给一次 Core 操作。
 func (c *Runtime) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationUpdate, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalUpdate, PluginID: id,
 			Staged: staged, ManualMigrationApproved: manualMigrationApproved})
 	})
 }
@@ -194,7 +194,7 @@ func (c *Runtime) applyCandidate(ctx context.Context, operation journal.Operatio
 // Rollback 串行准备保留代次的副本，沿用候选接入、提交与失败停止路径。
 func (c *Runtime) Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationRollback, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalRollback, PluginID: id,
 			RollbackGeneration: generation, ManualMigrationApproved: manualMigrationApproved})
 	})
 }

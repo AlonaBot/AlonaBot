@@ -123,9 +123,10 @@ func (s *Service) readGitHubAPI(ctx context.Context, address, accept string) ([]
 	if readErr == nil && limited.N == 0 {
 		var extra [1]byte
 		_, readErr = io.ReadFull(response.Body, extra[:])
-		if readErr == nil {
+		switch readErr {
+		case nil:
 			readErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "GitHub API metadata exceeds the size limit"}
-		} else if readErr == io.EOF {
+		case io.EOF:
 			readErr = nil
 		}
 	}

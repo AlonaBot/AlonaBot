@@ -1,4 +1,4 @@
-package pluginkit
+package configschema
 
 import (
 	"encoding/json"
@@ -8,7 +8,8 @@ import (
 	"slices"
 )
 
-func exampleContentType(name string) string {
+// ExampleContentType 映射允许使用的示例图片扩展名。
+func ExampleContentType(name string) string {
 	switch path.Ext(name) {
 	case ".png":
 		return "image/png"
@@ -22,8 +23,8 @@ func exampleContentType(name string) string {
 	return ""
 }
 
-// exampleImageLocation 仅处理已通过 schema 检查的声明，把文件错误定位回示例片段。
-func exampleImageLocation(raw []byte, image string) string {
+// ExampleImageLocation 仅处理已通过 schema 检查的声明，把文件错误定位回示例片段。
+func ExampleImageLocation(raw []byte, image string) string {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &fields)
 	var find func(map[string]json.RawMessage, string) string

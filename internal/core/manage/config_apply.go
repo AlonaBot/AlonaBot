@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
@@ -337,12 +338,12 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 	if err != nil {
 		return operation, err
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		plain, resolveErr := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
 		if resolveErr != nil {
 			return operation, resolveErr
 		}
-		err = replaceDevelopmentConfig(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", operation.PluginID, configSnapshotFile), plain)
+		err = replaceDevelopmentConfig(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", operation.PluginID, config.SnapshotFile), plain)
 	} else {
 		err = s.configurations().SyncSnapshot(ctx, operation.PluginID, operation.BaseGeneration, []byte(old.ConfigJSON))
 	}

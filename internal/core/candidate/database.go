@@ -26,11 +26,17 @@ import (
 )
 
 const (
-	generationsDirectory = "generations"
+	// GenerationsDirectory 保存组件各代次的受管 SQLite。
+	GenerationsDirectory = "generations"
 	databaseFile         = "db.sqlite"
 	temporaryPattern     = ".db-*.sqlite"
 	integrityOK          = "ok"
 )
+
+// DatabasePath 定位组件指定代次的受管 SQLite 文件。
+func DatabasePath(pluginDir, generation string) string {
+	return filepath.Join(pluginDir, GenerationsDirectory, generation, databaseFile)
+}
 
 // Request 指定插件身份、启动原因及候选的源代次和目标代次。
 type Request struct {
@@ -46,7 +52,6 @@ type Prepared struct {
 	PluginID     string
 	Generation   string
 	DatabasePath string // 绝对路径，写入 Bootstrap 的 sqlite_path
-	Created      bool   // 本次是否发布了来源数据库的副本
 }
 
 // PrepareDatabase 在 runtime.lock 内准备 SQLite。首装创建空库，重载和更新复制 Active，
@@ -99,13 +104,13 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	directory := filepath.Join(req.PluginDir, generationsDirectory, req.NewGeneration)
-	prepared = &Prepared{PluginID: req.PluginID, Generation: req.NewGeneration, DatabasePath: filepath.Join(directory, databaseFile)}
+	prepared = &Prepared{PluginID: req.PluginID, Generation: req.NewGeneration, DatabasePath: DatabasePath(req.PluginDir, req.NewGeneration)}
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME {
 		return prepared, nil
 	}
 
 	// 2. 独占创建目标目录，既有候选保持原样。
+	directory := filepath.Dir(prepared.DatabasePath)
 	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
 		return nil, err
 	}
@@ -134,7 +139,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := temporary.Close(); err != nil {
 		return nil, err
 	}
-	source := filepath.Join(req.PluginDir, generationsDirectory, req.FromGeneration, databaseFile)
+	source := DatabasePath(req.PluginDir, req.FromGeneration)
 	if err := backupDatabase(ctx, source, temporaryPath); err != nil {
 		return nil, err
 	}
@@ -147,7 +152,6 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := publishDatabase(temporaryPath, prepared.DatabasePath); err != nil {
 		return nil, err
 	}
-	prepared.Created = true
 	return prepared, nil
 }
 

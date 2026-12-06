@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
+	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
 )
 
 // Check 只读检查作者工程、入口和目标平台的资源。
@@ -235,10 +236,10 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			}
 		}
 	}
-	if err := checkChangelog(dir, project.Version); err != nil {
+	if err := releasenotes.CheckPackage(dir, project.Version); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{"LICENSE", changelogFile, changelogDirectory} {
+	for _, name := range []string{"LICENSE", manifest.ChangelogFile, manifest.ChangelogDirectory} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -259,14 +260,14 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		}
 		for _, name := range schema.ExampleImages() {
 			if err := walk(name); err != nil {
-				return nil, fmt.Errorf("%s:%s: %w", schemaName, exampleImageLocation(raw, name), err)
+				return nil, fmt.Errorf("%s:%s: %w", schemaName, configschema.ExampleImageLocation(raw, name), err)
 			}
 			content, exists := files[name]
 			if !exists {
-				return nil, fmt.Errorf("%s:%s: image %q must be a regular file", schemaName, exampleImageLocation(raw, name), name)
+				return nil, fmt.Errorf("%s:%s: image %q must be a regular file", schemaName, configschema.ExampleImageLocation(raw, name), name)
 			}
-			if expected := exampleContentType(name); http.DetectContentType(content) != expected {
-				return nil, fmt.Errorf("%s:%s: image %q content does not match its extension", schemaName, exampleImageLocation(raw, name), name)
+			if expected := configschema.ExampleContentType(name); http.DetectContentType(content) != expected {
+				return nil, fmt.Errorf("%s:%s: image %q content does not match its extension", schemaName, configschema.ExampleImageLocation(raw, name), name)
 			}
 		}
 	}

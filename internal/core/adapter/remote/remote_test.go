@@ -74,32 +74,30 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	var err error
-	if mode == "plugin" || mode == "command-plugin" || mode == "stream-plugin" || mode == "names-plugin" {
+	switch mode {
+	case "plugin", "command-plugin", "stream-plugin", "names-plugin":
 		var resources componentresources.Resources
 		if mode == "command-plugin" {
 			resources.I18n = commandCatalog()
 		}
 		err = runFixturePlugin(newLoopPlugin(), resources)
-	} else if mode == "plugin-object" {
+	case "plugin-object":
 		err = runFixturePlugin(newObjectPlugin(), componentresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
-	} else if mode == "options-plugin" {
+	case "options-plugin":
 		err = runFixturePlugin(newOptionsPlugin(), componentresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
-	} else if mode == "http-upgrade" {
+	case "http-upgrade":
 		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
 		err = inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
-	} else {
-		switch mode {
-		case "actions", "delete-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
-		case "media-adapter", "actions-media":
-			err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
-		case "stream-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
-		case "commands-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
-		default:
-			err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
-		}
+	case "actions", "delete-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
+	case "media-adapter", "actions-media":
+		err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
+	case "stream-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
+	case "commands-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
+	default:
+		err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -900,7 +898,7 @@ func TestRemoteLifecycle(t *testing.T) {
 		}
 	}
 	spec.NewCandidate = false
-	running = launch()
+	launch()
 	restored, _ := registry.Get("two")
 	if restored.(adapter.MediaSession).MediaSessionKey() == oldSessionKey || oldInstance.(adapter.MediaSession).MediaSessionKey() != oldSessionKey {
 		t.Fatal("restored instance reused its old media session or changed the old instance identity")

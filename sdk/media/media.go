@@ -112,7 +112,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 	if err != nil {
 		return nil, err
 	}
-	var input io.Reader = r
+	input := r
 	var spool *os.File
 	var seeker io.Seeker
 	var start int64

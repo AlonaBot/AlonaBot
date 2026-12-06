@@ -17,7 +17,7 @@ func (o *Orchestrator) rollbackSource(ctx context.Context, id, generation, activ
 		return state.Journal{}, precondition("rollback requires a retained generation other than active")
 	}
 	for _, record := range records {
-		if record.Phase == phaseCommitted && record.NewGeneration == generation {
+		if record.Phase == state.JournalCommitted && record.NewGeneration == generation {
 			return record, nil
 		}
 	}

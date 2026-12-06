@@ -277,8 +277,8 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 
 	// 4. 组装 ServiceInvocation。流式调用还要求目标 Session 已协商 service_stream，并写入 Core 分配的 stream_id 与服务声明的增量编码和 Schema。
 	if stream != nil {
-		if !b.router.SupportsCapability(destination, wire.CapabilityServiceStream, wire.ServiceCapabilityVersion) {
-			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", wire.CapabilityServiceStream, wire.ServiceCapabilityVersion))
+		if !b.router.SupportsCapability(destination, validate.CapabilityServiceStream, validate.ServiceCapabilityVersion) {
+			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", validate.CapabilityServiceStream, validate.ServiceCapabilityVersion))
 		}
 		request.StreamId = stream.id
 		stream.encoding = spec.GetEncoding()

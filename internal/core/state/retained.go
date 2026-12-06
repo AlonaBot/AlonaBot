@@ -92,7 +92,7 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 		return nil, err
 	}
 	for _, operation := range operations {
-		if operation.Phase != "committed" && operation.Phase != "cleaned" {
+		if operation.Unfinished() {
 			ids = append(ids, operation.ExpectedOld, operation.NewGeneration)
 		}
 	}

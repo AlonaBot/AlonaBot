@@ -19,7 +19,7 @@ func (s *Store) ReplaceProgram(ctx context.Context, pluginID, version, entrypoin
 			}
 			return err
 		}
-		if installed.Source == devSource {
+		if installed.Source == DevelopmentSource {
 			return fmt.Errorf("development component %s cannot replace its installed program", pluginID)
 		}
 		installed.Version, installed.Entrypoint = version, entrypoint

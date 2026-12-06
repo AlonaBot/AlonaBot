@@ -4,19 +4,20 @@ import (
 	"context"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 const (
 	// CapabilityDiscover 标识身份过滤的服务发现协议。
-	CapabilityDiscover = wire.CapabilityServiceDiscover
+	CapabilityDiscover = validate.CapabilityServiceDiscover
 	// CapabilityRoleAccess 标识 allowlist 中的角色别名授权。
-	CapabilityRoleAccess = wire.CapabilityServiceRoleAccess
+	CapabilityRoleAccess = validate.CapabilityServiceRoleAccess
 	// CapabilityReentrant 标识受控回调重入。
-	CapabilityReentrant = wire.CapabilityServiceReentrant
+	CapabilityReentrant = validate.CapabilityServiceReentrant
 	// CapabilityStream 标识有背压的服务增量传输。
-	CapabilityStream = wire.CapabilityServiceStream
+	CapabilityStream = validate.CapabilityServiceStream
 )
 
 // Filter 按 Schema ID 及版本筛选；空 ID 或零版本分别表示不限该字段。

@@ -1,4 +1,4 @@
-// Package releasenotes 从双语 changelog 源文件生成 GitHub Release 正文。
+// Package releasenotes 校验组件变更日志并从双语 changelog 源文件生成 GitHub Release 正文。
 package releasenotes
 
 import (

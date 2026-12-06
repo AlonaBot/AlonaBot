@@ -33,12 +33,9 @@ import (
 )
 
 const (
-	devSource           = "dev"
-	devGenerationPrefix = "dev:"
-	launchRandomBytes   = 32
-	emptyConfig         = "{}"
-	defaultLocale       = "en-US"
-	packageDigestPrefix = 12 // 与 packages.Staged.MoveTo 的不可变目录命名一致。
+	launchRandomBytes = 32
+	emptyConfig       = "{}"
+	defaultLocale     = "en-US"
 )
 
 // Options 绑定本次 Core 的业务服务及组件启动参数。

@@ -14,6 +14,21 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Journal 的操作名和阶段保留持久化拼写，供提交、恢复与回收共用。
+const (
+	JournalFirstInstall   = "first_install"
+	JournalReload         = "reload"
+	JournalUpdate         = "update"
+	JournalRollback       = "rollback"
+	JournalStarted        = "started"
+	JournalStoppedOld     = "stopped_old"
+	JournalCandidateReady = "candidate_ready"
+	JournalPrepared       = "prepared"
+	JournalFailed         = "failed"
+	JournalCleaned        = "cleaned"
+	JournalCommitted      = "committed"
+)
+
 // Journal 保存候选操作的身份、阶段和资源引用，供准备、清理与恢复交接。
 // NewGeneration 在 started 时分配，generation 行在数据库准备完成后创建。
 type Journal struct {
@@ -35,6 +50,11 @@ type Journal struct {
 	SessionID      []byte    `gorm:"column:session_id"` // 握手前为空 BLOB。
 	CreatedAt      time.Time `gorm:"-"`
 	UpdatedAt      time.Time `gorm:"-"`
+}
+
+// Unfinished 报告操作是否尚待提交或清理。
+func (record Journal) Unfinished() bool {
+	return record.Phase != JournalCommitted && record.Phase != JournalCleaned
 }
 
 const (
@@ -72,11 +92,11 @@ func journalPrecondition(message string) error {
 
 // CreateJournal 登记 started 操作；创建时间由状态库生成，资源尚未获得时保留空引用。
 func (s *Store) CreateJournal(ctx context.Context, record Journal) error {
-	if record.OpID == "" || record.PluginID == "" || record.NewGeneration == "" || record.Phase != "started" {
+	if record.OpID == "" || record.PluginID == "" || record.NewGeneration == "" || record.Phase != JournalStarted {
 		return journalPrecondition("journal requires an operation, plugin, generation and started phase")
 	}
 	switch record.Kind {
-	case "first_install", "reload", "update", "rollback":
+	case JournalFirstInstall, JournalReload, JournalUpdate, JournalRollback:
 	default:
 		return journalPrecondition("invalid journal kind")
 	}
@@ -123,24 +143,24 @@ func (s *Store) UpdateJournal(ctx context.Context, record Journal) error {
 }
 
 func journalTransition(from, to string) bool {
-	if to == "committed" || from == "committed" || from == "cleaned" {
+	if to == JournalCommitted || from == JournalCommitted || from == JournalCleaned {
 		return false
 	}
 	if to == from {
 		return true
 	} // 同阶段可登记已取得或已释放的引用。
-	if to == "failed" {
+	if to == JournalFailed {
 		return true
 	}
 	switch from {
-	case "started":
-		return to == "stopped_old"
-	case "stopped_old":
-		return to == "candidate_ready"
-	case "candidate_ready":
-		return to == "prepared"
-	case "failed":
-		return to == "cleaned"
+	case JournalStarted:
+		return to == JournalStoppedOld
+	case JournalStoppedOld:
+		return to == JournalCandidateReady
+	case JournalCandidateReady:
+		return to == JournalPrepared
+	case JournalFailed:
+		return to == JournalCleaned
 	}
 	return false
 }
@@ -148,19 +168,19 @@ func journalTransition(from, to string) bool {
 func logJournal(record Journal) {
 	var progress string
 	switch record.Phase {
-	case "started":
+	case JournalStarted:
 		progress = "started preparing a candidate"
-	case "stopped_old":
+	case JournalStoppedOld:
 		progress = "is ready to prepare candidate resources after checking the previous runtime"
-	case "candidate_ready":
+	case JournalCandidateReady:
 		progress = "prepared the candidate resources"
-	case "prepared":
+	case JournalPrepared:
 		progress = "received a prepared candidate Session"
-	case "committed":
+	case JournalCommitted:
 		progress = "committed the new generation"
-	case "failed":
+	case JournalFailed:
 		progress = "marked the candidate as failed"
-	case "cleaned":
+	case JournalCleaned:
 		progress = "finished cleaning up the failed candidate"
 	}
 	slog.Debug(fmt.Sprintf("Operation %s for component %s %s", record.OpID, record.PluginID, progress), "op_id", record.OpID, "plugin_id", record.PluginID, "kind", record.Kind, "phase", record.Phase)

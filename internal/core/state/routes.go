@@ -31,12 +31,13 @@ type routeSnapshotRecord struct {
 
 func (routeSnapshotRecord) TableName() string { return "route_snapshot" }
 
-func (in Install) usesRouteSnapshot() bool {
-	return in.Source != "" && in.Source != devSource && (in.Role == RolePlugin || in.Role == RoleAgent)
+// UsesRouteSnapshot 报告组件是否按已提交路由快照启动。
+func (in Install) UsesRouteSnapshot() bool {
+	return in.Source != "" && in.Source != DevelopmentSource && (in.Role == RolePlugin || in.Role == RoleAgent)
 }
 
 func checkActiveCommitRoutes(tx *gorm.DB, in Install, generationID string) error {
-	if !in.usesRouteSnapshot() {
+	if !in.UsesRouteSnapshot() {
 		return nil
 	}
 	// 直接登记的配置元数据没有包版本；正式安装总有 manifest 版本。
@@ -88,7 +89,7 @@ func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (Route
 			}
 			return err
 		}
-		if installed.Uninstalled || !installed.usesRouteSnapshot() {
+		if installed.Uninstalled || !installed.UsesRouteSnapshot() {
 			return journalPrecondition("route snapshot requires an installed plugin or agent")
 		}
 		var current pluginState

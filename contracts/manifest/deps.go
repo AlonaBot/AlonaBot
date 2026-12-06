@@ -131,16 +131,21 @@ func CheckDependencies(m *Manifest, in Installed) []Problem {
 		version, enabled := in.Plugins[dependency.PluginID]
 		if !enabled {
 			problems = append(problems, Problem{dependency.PluginID, dependency.Required, "plugin is not installed or enabled"})
-		} else if dependency.MinVersion != "" && compareVersions(version, dependency.MinVersion) < 0 {
+		} else if dependency.MinVersion != "" && CompareVersions(version, dependency.MinVersion) < 0 {
 			problems = append(problems, Problem{dependency.PluginID, dependency.Required, fmt.Sprintf("version %q is lower than min_version %q", version, dependency.MinVersion)})
 		}
 	}
 	return problems
 }
 
-func compareVersions(a, b string) int {
+// CompareVersions 比较两个已验证的 SemVer 版本，忽略构建元数据。
+func CompareVersions(a, b string) int {
+	return compareVersionParts(semver.FindStringSubmatch(a), semver.FindStringSubmatch(b))
+}
+
+// compareVersionParts 按主版本、次版本、修订号及预发布标识符排序。
+func compareVersionParts(left, right []string) int {
 	// 1. 先按数值比较主版本、次版本与修订版本。
-	left, right := semver.FindStringSubmatch(a), semver.FindStringSubmatch(b)
 	for i := 1; i <= 3; i++ {
 		if order := compareNumericIdentifier(left[i], right[i]); order != 0 {
 			return order
@@ -181,8 +186,8 @@ func compareVersions(a, b string) int {
 	return cmp.Compare(len(leftParts), len(rightParts))
 }
 
+// compareNumericIdentifier 先比较无前导零的数字位数，避免大版本号溢出。
 func compareNumericIdentifier(a, b string) int {
-	// SemVer 数字不含前导零；先比较位数，避免大版本号溢出整数类型。
 	if order := cmp.Compare(len(a), len(b)); order != 0 {
 		return order
 	}

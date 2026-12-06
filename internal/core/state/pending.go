@@ -30,7 +30,7 @@ func (s *Store) GetPendingConfig(ctx context.Context, pluginID string) (PendingC
 	if err != nil {
 		return p, err
 	}
-	row.PendingConfig.UpdatedAt = time.UnixMilli(row.UpdatedAtMillis)
+	row.UpdatedAt = time.UnixMilli(row.UpdatedAtMillis)
 	return row.PendingConfig, nil
 }
 

@@ -12,7 +12,7 @@ type OperationCatalog interface {
 }
 
 type instanceContextKey struct{}
-type instanceEpoch struct{ marker byte }
+type instanceEpoch [1]byte // 保持非零大小，使不同登记的指针身份始终不同。
 type instanceBinding struct {
 	registry *Registry
 	id       string

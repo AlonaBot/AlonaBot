@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -192,35 +191,6 @@ func (n *node) strings() ([]string, error) {
 		values = append(values, value)
 	}
 	return values, nil
-}
-
-// 展开时建立另一棵树，写回始终使用 Document 中的原始字符串。
-func (n *node) expanded() (*node, error) {
-	result := *n
-	if value, ok := n.value.(string); ok && environmentReference.MatchString(value) {
-		resolved, exists := os.LookupEnv(value[2 : len(value)-1])
-		if !exists {
-			return nil, n.fail(fmt.Errorf("environment variable %s is not set", value[2:len(value)-1]))
-		}
-		result.value = resolved
-	}
-	result.members = make([]member, len(n.members))
-	for i, field := range n.members {
-		child, err := field.value.expanded()
-		if err != nil {
-			return nil, err
-		}
-		result.members[i] = member{key: field.key, value: child}
-	}
-	result.elements = make([]*node, len(n.elements))
-	for i, child := range n.elements {
-		expanded, err := child.expanded()
-		if err != nil {
-			return nil, err
-		}
-		result.elements[i] = expanded
-	}
-	return &result, nil
 }
 
 func (n *node) encode() []byte {

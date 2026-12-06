@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
@@ -16,10 +17,10 @@ import (
 func (o *Orchestrator) Commit(ctx context.Context, r *PreparedCandidate) (*supervisor.Running, error) {
 	running, err := o.activateCandidate(ctx, r)
 	if err != nil {
-		if r.record.Phase != phaseCommitted {
+		if r.record.Phase != state.JournalCommitted {
 			return nil, o.Abort(ctx, r, err)
 		}
-		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to activate committed generation %s for component %s during operation %s: %v", r.Generation, r.record.PluginID, r.OpID, err), "plugin_id", r.record.PluginID, "op_id", r.OpID, "generation_id", r.Generation, "kind", r.record.Kind, "phase", phaseCommitted, "error", err)
+		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to activate committed generation %s for component %s during operation %s: %v", r.Generation, r.record.PluginID, r.OpID, err), "plugin_id", r.record.PluginID, "op_id", r.OpID, "generation_id", r.Generation, "kind", r.record.Kind, "phase", state.JournalCommitted, "error", err)
 	} else {
 		if syncErr := o.opt.Config.SyncSnapshot(context.WithoutCancel(ctx), r.record.PluginID, r.record.ExpectedOld, r.snapshotInput); syncErr != nil {
 			err = fmt.Errorf("generation committed; sync config snapshot: %w", syncErr)
@@ -36,7 +37,7 @@ func (o *Orchestrator) activateCandidate(ctx context.Context, r *PreparedCandida
 	if err != nil {
 		return nil, err
 	}
-	if current.Phase != phasePrepared {
+	if current.Phase != state.JournalPrepared {
 		return nil, precondition("candidate journal is not prepared")
 	}
 	if _, err := os.Stat(filepath.Join(current.PackageDir, current.Entrypoint)); err != nil {
@@ -56,7 +57,7 @@ func (o *Orchestrator) activateCandidate(ctx context.Context, r *PreparedCandida
 		if err := o.opt.Store.CommitCandidate(ctx, r.OpID, r.record.PluginID, r.record.ExpectedOld, r.Generation); err != nil {
 			return err
 		}
-		r.record.Phase = phaseCommitted
+		r.record.Phase = state.JournalCommitted
 		return nil
 	})
 }

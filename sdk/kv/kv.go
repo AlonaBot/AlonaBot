@@ -13,13 +13,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
-)
-
-const (
-	maxKeyBytes   = 512
-	maxValueBytes = 1 << 20
 )
 
 // Page 返回按键的字节序排列的一页结果。
@@ -30,14 +26,14 @@ type Page struct {
 
 // Get 读取 key；键不存在时返回 ok=false。
 func Get(ctx context.Context, key string) (value []byte, ok bool, err error) {
-	if err := checkKey(key); err != nil {
-		return nil, false, err
+	if err := kv.CheckKey(key); err != nil {
+		return nil, false, errcode.InvalidArgument.New(err.Error())
 	}
 	db, err := connection(ctx)
 	if err != nil {
 		return nil, false, err
 	}
-	err = db.QueryRowContext(ctx, "SELECT value FROM _alonabot_kv WHERE key = ?", key).Scan(&value)
+	err = db.QueryRowContext(ctx, "SELECT value FROM "+kv.Table+" WHERE key = ?", key).Scan(&value)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -46,11 +42,11 @@ func Get(ctx context.Context, key string) (value []byte, ok bool, err error) {
 
 // Set 覆盖 key 的值；键须为 1～512 字节的 UTF-8，值最多 1 MiB。
 func Set(ctx context.Context, key string, value []byte) error {
-	if err := checkKey(key); err != nil {
-		return err
+	if err := kv.CheckKey(key); err != nil {
+		return errcode.InvalidArgument.New(err.Error())
 	}
-	if len(value) > maxValueBytes {
-		return errcode.InvalidArgument.New("KV value exceeds 1 MiB")
+	if err := kv.CheckValue(value); err != nil {
+		return errcode.InvalidArgument.New(err.Error())
 	}
 	db, err := connection(ctx)
 	if err != nil {
@@ -59,20 +55,20 @@ func Set(ctx context.Context, key string, value []byte) error {
 	if value == nil {
 		value = []byte{} // nil 在 database/sql 中编码为 NULL；空值须保存为 BLOB。
 	}
-	_, err = db.ExecContext(ctx, "INSERT INTO _alonabot_kv (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", key, value, time.Now().UnixMilli())
+	_, err = db.ExecContext(ctx, "INSERT INTO "+kv.Table+" (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", key, value, time.Now().UnixMilli())
 	return err
 }
 
 // Delete 删除 key；键不存在时同样成功。
 func Delete(ctx context.Context, key string) error {
-	if err := checkKey(key); err != nil {
-		return err
+	if err := kv.CheckKey(key); err != nil {
+		return errcode.InvalidArgument.New(err.Error())
 	}
 	db, err := connection(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, "DELETE FROM _alonabot_kv WHERE key = ?", key)
+	_, err = db.ExecContext(ctx, "DELETE FROM "+kv.Table+" WHERE key = ?", key)
 	return err
 }
 
@@ -83,8 +79,8 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 		return Page{}, errcode.InvalidArgument.New("KV prefix must be UTF-8")
 	}
 	if cursor != "" {
-		if err := checkKey(cursor); err != nil {
-			return Page{}, err
+		if err := kv.CheckKey(cursor); err != nil {
+			return Page{}, errcode.InvalidArgument.New(err.Error())
 		}
 	}
 	if limit <= 0 {
@@ -95,7 +91,7 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 		return Page{}, err
 	}
 	// BLOB 前缀比较保留 NUL 与通配符的字面含义；逐行读取最多 limit+1 个键。
-	rows, err := db.QueryContext(ctx, "SELECT key FROM _alonabot_kv WHERE substr(CAST(key AS BLOB), 1, ?) = ? AND key > ? ORDER BY key", len(prefix), []byte(prefix), cursor)
+	rows, err := db.QueryContext(ctx, "SELECT key FROM "+kv.Table+" WHERE substr(CAST(key AS BLOB), 1, ?) = ? AND key > ? ORDER BY key", len(prefix), []byte(prefix), cursor)
 	if err != nil {
 		return Page{}, err
 	}
@@ -114,16 +110,7 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 	return page, rows.Err()
 }
 
-func checkKey(key string) error {
-	if key == "." || key == ".." {
-		return errcode.InvalidArgument.New("KV key must not be . or ..")
-	}
-	if len(key) == 0 || len(key) > maxKeyBytes || !utf8.ValidString(key) {
-		return errcode.InvalidArgument.New("KV key must be 1 to 512 bytes of UTF-8")
-	}
-	return nil
-}
-
+// connection 取得本 Session 的受管连接，保留无数据库的原因。
 func connection(ctx context.Context) (*sql.DB, error) {
 	db, err := sqlitedb.Open(ctx)
 	if errors.Is(err, sqlitedb.ErrNoDatabase) {

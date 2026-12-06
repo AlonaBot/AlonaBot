@@ -264,7 +264,7 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == "dev") {
+	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
 		return nil, "", errStaticNotFound
 	}
 	if err != nil {

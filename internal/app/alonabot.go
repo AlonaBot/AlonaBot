@@ -543,7 +543,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	slog.Info("HTTP listener started at "+listener.Addr().String(), "listen", listener.Addr().String())
 	slog.Info("Core started")
 	for _, install := range installs {
-		if install.Source == devSource || install.Uninstalled || install.Role == state.RoleWebUI && install.Entrypoint == "" {
+		if install.Source == state.DevelopmentSource || install.Uninstalled || install.Role == state.RoleWebUI && install.Entrypoint == "" {
 			continue
 		}
 		enabled, err := store.Enabled(ctx, install.PluginID)
@@ -570,7 +570,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 			if recovering && active == "" {
 				continue // 首装未提交时保留未激活状态。
 			}
-			recoverFailure := recovering || active != "" && runtime.HasInstalledRoutes(install)
+			recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
 			err = componentsRuntime.Restore(ctx, install, recoverFailure)
 			if err != nil && recoverFailure {
 				slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)

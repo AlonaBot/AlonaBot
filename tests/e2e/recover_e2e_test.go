@@ -351,7 +351,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
 			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
-			{"r.record.Phase = phaseCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = phaseCommitted"},
+			{"r.record.Phase = state.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = state.JournalCommitted"},
 		},
 		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {

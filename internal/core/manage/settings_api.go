@@ -319,7 +319,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			return
 		}
 		group := s.opt.Settings.Settings().Adapters[adapterID]
-		raw, found := group.Instances[instanceID]
+		_, found := group.Instances[instanceID]
 		if !found {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 			return
@@ -335,7 +335,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			return
 		}
 		group = s.opt.Settings.Settings().Adapters[adapterID]
-		raw = group.Configurations[instanceID]
+		raw := group.Configurations[instanceID]
 		var value map[string]any
 		if err := decodeConfigObject(raw, &value); err != nil {
 			respond(w, nil, err)

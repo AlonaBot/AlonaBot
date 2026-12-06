@@ -310,14 +310,14 @@ func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
 		required := []string{}
 		spec := service.Descriptor.GetService()
 		if spec.GetReentrant() {
-			required = append(required, "service_reentrant")
+			required = append(required, validate.CapabilityServiceReentrant)
 		}
 		if spec.GetDeltaSchemaId() != "" {
-			required = append(required, "service_stream")
+			required = append(required, validate.CapabilityServiceStream)
 		}
 		for _, id := range spec.GetAllowlistPluginIds() {
 			if id == "@agent" {
-				required = append(required, "service_role_access")
+				required = append(required, validate.CapabilityServiceRoleAccess)
 			}
 		}
 		for _, name := range required {

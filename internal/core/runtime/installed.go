@@ -21,16 +21,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/journal"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
-
-// HasInstalledRoutes 报告组件是否按已提交路由快照启动。
-func HasInstalledRoutes(in state.Install) bool {
-	return in.Source != "" && in.Source != devSource && (in.Role == state.RolePlugin || in.Role == state.RoleAgent)
-}
 
 // tracksRuntime 报告组件角色是否维护持久运行态。
 func tracksRuntime(role state.Role) bool { return role == state.RolePlugin || role == state.RoleAgent }
@@ -128,10 +124,10 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 		return nil, err
 	}
 	if generation == "" {
-		return c.prepareCandidate(ctx, journal.Operation{Type: journal.OperationFirstInstall, PluginID: install.PluginID})
+		return c.prepareCandidate(ctx, journal.Operation{Type: state.JournalFirstInstall, PluginID: install.PluginID})
 	}
 	var snapshot state.RouteSnapshot
-	indexed := HasInstalledRoutes(install)
+	indexed := install.UsesRouteSnapshot()
 	verified := false
 	if indexed {
 		defer func() {
@@ -208,7 +204,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	}
 	resources, err := packageResources(packageDir)
 	if err != nil {
-		if HasInstalledRoutes(in) {
+		if in.UsesRouteSnapshot() {
 			return supervisor.Spec{}, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: err.Error()}
 		}
 		return supervisor.Spec{}, nil, err
@@ -222,7 +218,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	}
 	// Schema 摘要绑定包内声明，所有已安装组件的启动共用同一输入。
 	boot.ConfigSchemaHash = nil
-	if (HasInstalledRoutes(in) || in.Role == state.RoleWebUI) && schemas.config != nil {
+	if (in.UsesRouteSnapshot() || in.Role == state.RoleWebUI) && schemas.config != nil {
 		boot.ConfigSchemaHash = schemas.config.Hash()
 	}
 	if err := c.bootstrapProfiles(ctx, in.PluginID, schemas.config, boot); err != nil {
@@ -241,7 +237,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 		Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(in.PluginID, boot.GenerationId, componentLogAttrs(in)...), Scheduler: c.scheduler, HTTP: c.http,
 		MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
 		Acquired: c.acquireProcess(running), Detach: func() { c.detach(running) }}
-	if HasInstalledRoutes(in) {
+	if in.UsesRouteSnapshot() {
 		spec.Waker = c.waker
 		running.activity = true
 	}
@@ -268,7 +264,7 @@ func setBootstrapDatabase(database *pb.DatabaseDescriptor, role state.Role, m *m
 func InstalledDirectory(dir string, install state.Install) (string, error) {
 	// MoveTo 已将版本与归档摘要前缀写入目录名；摘要绑定当前安装记录。
 	digest := hex.EncodeToString(install.BuildDigest)
-	if len(digest) < packageDigestPrefix {
+	if len(digest) < packages.DigestPrefixLength {
 		return "", fmt.Errorf("component %s has invalid installed build digest", install.PluginID)
 	}
 	parent := filepath.Join(dir, "packages", install.PluginID)
@@ -277,7 +273,7 @@ func InstalledDirectory(dir string, install state.Install) (string, error) {
 		return "", err
 	}
 	var paths []string
-	suffix := "-" + digest[:packageDigestPrefix]
+	suffix := "-" + digest[:packages.DigestPrefixLength]
 	for _, entry := range entries {
 		version, matches := strings.CutSuffix(entry.Name(), suffix)
 		if entry.IsDir() && matches && manifest.ValidVersion(version) {
@@ -347,7 +343,7 @@ func InstalledManifest(in state.Install, packageDir string) (*manifest.Result, e
 	if m.ID != in.PluginID || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Entrypoint != in.Entrypoint {
 		return nil, fmt.Errorf("installed manifest identity differs from record for %s", in.PluginID)
 	}
-	if HasInstalledRoutes(in) && (m.Source != in.Source || m.Version != in.Version) {
+	if in.UsesRouteSnapshot() && (m.Source != in.Source || m.Version != in.Version) {
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: fmt.Sprintf("installed manifest source or version differs for %s", in.PluginID)}
 	}
 	return parsed, nil

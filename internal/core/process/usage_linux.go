@@ -3,6 +3,7 @@
 package process
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -128,4 +130,71 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 		}
 	}
 	return self, result, errors.Join(errs...)
+}
+
+// parseLinuxProcStat 解析 Linux /proc/<pid>/stat 内容，定位最后一个 ')' 以兼容含空格或括号的进程名。
+// 返回进程组 ID（pgrp）与 utime+stime 累计时钟滴答数。
+func parseLinuxProcStat(raw []byte) (pgrp int, ticks uint64, ok bool) {
+	end := bytes.LastIndexByte(raw, ')')
+	if end < 0 || end+2 >= len(raw) {
+		return 0, 0, false
+	}
+	// ')' 后的字段索引从 0 开始依次为：0:state, 1:ppid, 2:pgrp, ..., 11:utime, 12:stime。
+	fields := strings.Fields(string(raw[end+2:]))
+	if len(fields) <= 12 {
+		return 0, 0, false
+	}
+	parsedPgrp, err := strconv.Atoi(fields[2])
+	if err != nil {
+		return 0, 0, false
+	}
+	utime, err := strconv.ParseUint(fields[11], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	stime, err := strconv.ParseUint(fields[12], 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	return parsedPgrp, utime + stime, true
+}
+
+// parseLinuxVmRSS 从 /proc/<pid>/status 解析 VmRSS 并转换为字节。
+func parseLinuxVmRSS(raw []byte) (uint64, bool) {
+	for line := range strings.Lines(string(raw)) {
+		value, found := strings.CutPrefix(line, "VmRSS:")
+		if !found {
+			continue
+		}
+		fields := strings.Fields(value)
+		if len(fields) == 0 {
+			return 0, false
+		}
+		kb, err := strconv.ParseUint(fields[0], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return kb << 10, true
+	}
+	return 0, false
+}
+
+// parseLinuxMemTotal 从 /proc/meminfo 解析 MemTotal 并转换为字节。
+func parseLinuxMemTotal(raw []byte) (uint64, error) {
+	for line := range strings.Lines(string(raw)) {
+		value, found := strings.CutPrefix(line, "MemTotal:")
+		if !found {
+			continue
+		}
+		fields := strings.Fields(value)
+		if len(fields) == 0 {
+			return 0, fmt.Errorf("missing MemTotal value")
+		}
+		kb, err := strconv.ParseUint(fields[0], 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("parse MemTotal: %w", err)
+		}
+		return kb << 10, nil
+	}
+	return 0, fmt.Errorf("missing MemTotal field")
 }

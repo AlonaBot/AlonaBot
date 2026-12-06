@@ -532,7 +532,7 @@ func TestPersistentTasks(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			c = h.launch(id, "tasks", 0)
+			h.launch(id, "tasks", 0)
 			restored, err := h.store.Tasks(t.Context(), id, "remind")
 			if err != nil {
 				t.Fatal(err)

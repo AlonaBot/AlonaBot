@@ -135,7 +135,7 @@ func (s *Service) Snapshot(ctx context.Context, pluginID string) ([]byte, error)
 
 func (s *Service) snapshot(ctx context.Context, pluginID, active string) ([]byte, error) {
 	// 快照只从状态库补建；已有编辑的对象检查由导入入口执行。
-	path := filepath.Join(s.dataDir, "plugins", pluginID, snapshotFile)
+	path := filepath.Join(s.dataDir, "plugins", pluginID, SnapshotFile)
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) && active != "" {
 		stored, readErr := s.store.EffectiveGenerationConfig(ctx, active)

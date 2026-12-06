@@ -197,9 +197,7 @@ func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Rep
 	return out, nil
 }
 
-type t11Adapter struct {
-	pipelineAdapter
-}
+type t11Adapter struct{}
 type t11Loop struct {
 	pipelineLoop
 }

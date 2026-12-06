@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -36,15 +37,12 @@ import (
 // inheritedEnv 列出从 Core 环境继承到插件的变量；其余变量（含管理凭证）一律不传。
 var inheritedEnv = []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG", "TZ"}
 
-// secretBytes 是 Session Secret 的字节数。
-const secretBytes = 32
-
 // logBufferSize 限制单次从插件输出中读取一行日志的缓冲大小；更长的行分段记录。
 const logBufferSize = 64 << 10
 
 // NewSecret 生成本次启动的 256-bit Session Secret（十六进制）。
 func NewSecret() (string, error) {
-	b := make([]byte, secretBytes)
+	b := make([]byte, validate.SessionSecretBytes)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}

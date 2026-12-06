@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
@@ -45,8 +46,6 @@ const defaultLocale = "en-US"
 
 // 受管 SQLite 的文件仅允许当前用户读写。
 const (
-	generationsDirectory    = "generations"
-	generationDatabaseFile  = "db.sqlite"
 	generationDirectoryMode = 0o700
 )
 
@@ -211,7 +210,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		if err != nil {
 			return nil, err
 		}
-		snapshotRoutes = in.Source != "" && in.Source != "dev"
+		snapshotRoutes = in.Source != "" && in.Source != state.DevelopmentSource
 	}
 	// 启动前检查包内文案，失败时尚未读取候选资源或创建进程。
 	messages, problems := i18n.Parse(spec.I18n)
@@ -287,10 +286,9 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		return nil, err
 	}
 	if database := boot.GetDatabaseDescriptor(); database.GetBackend() == pb.DatabaseBackend_DATABASE_BACKEND_SQLITE && database.GetSqlitePath() == "" {
-		directory := filepath.Join(pluginDir, generationsDirectory, spec.GenerationID)
-		database.SqlitePath = filepath.Join(directory, generationDatabaseFile)
+		database.SqlitePath = candidate.DatabasePath(pluginDir, spec.GenerationID)
 		if spec.NewCandidate {
-			if err := os.MkdirAll(directory, generationDirectoryMode); err != nil {
+			if err := os.MkdirAll(filepath.Dir(database.SqlitePath), generationDirectoryMode); err != nil {
 				return nil, err
 			}
 		}
