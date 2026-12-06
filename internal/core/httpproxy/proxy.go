@@ -330,6 +330,13 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		adminGrant, revoke = s.AdminGrants.Issue(pluginID, current.generationID)
 		defer revoke()
 	}
+
+	// 5. 以本次请求的凭证与响应策略转发，释放动作仍由外层管理。
+	s.forward(w, r, parent, current, *selected, webUI, adminGrant)
+}
+
+// forward 转发已登记的 HTTP 请求，并为该请求绑定凭证、响应处理和升级连接的生命周期。
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.Context, current *binding, selected route, webUI bool, adminGrant string) {
 	// 每次请求复制代理配置，响应策略不会改写其他并发请求的快照。
 	proxy := *current.proxy
 	rewrite := proxy.Rewrite

@@ -177,33 +177,10 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if stream != nil && spec.GetDeltaSchemaId() == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service does not declare stream deltas")
 	}
-	allowed, accessError := b.callable(ctx, spec, c.PluginID, pluginID)
-	if accessError != nil {
-		return wire.Response{Err: accessError}
+	if rejected := b.checkServiceInput(ctx, c.PluginID, pluginID, in, service); rejected != nil {
+		return wire.Response{Err: rejected}
 	}
-	if !allowed {
-		b.metrics.Add(pluginID, "service", "denied")
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied")
-	}
-	permitted := len(service.GetRequiredPermissions()) == 0
-	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
-		for _, required := range service.GetRequiredPermissions() {
-			permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
-		}
-	}
-	if !permitted {
-		b.metrics.Add(pluginID, "service", "denied")
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied")
-	}
-
 	payload := in.Payload
-	if payload.Encoding != spec.GetEncoding() || payload.SchemaID != service.GetInputSchemaId() || payload.SchemaVersion != service.GetInputSchemaVersion() {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input does not match registered encoding or schema")
-	}
-	// Service 准入按约定复查 UTF-8 JSON；json.Valid 本身接受无效 UTF-8 字符串。
-	if payload.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(payload.Bytes) {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input is not valid UTF-8 JSON")
-	}
 
 	// 3. 父附件由 Core 保留；每次复制祖先链，防止独立并发调用修改同一底层切片。
 	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, TraceID: in.TraceID, Depth: 2}
@@ -308,6 +285,48 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
 
 	// 6. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
+	return b.serviceResult(pluginID, name, trace, service, response, err)
+}
+
+// checkServiceInput 在唤醒前核对认证调用方的服务访问权、父调用权限和输入载荷。
+func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID string, in *wire.Inbound, service *pb.RouteDescriptor) *pb.ErrorInfo {
+	spec := service.GetService()
+	allowed, accessError := b.callable(ctx, spec, callerID, pluginID)
+	if accessError != nil {
+		return accessError
+	}
+	if !allowed {
+		b.metrics.Add(pluginID, "service", "denied")
+		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied").Err
+	}
+
+	permitted := len(service.GetRequiredPermissions()) == 0
+	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
+		for _, required := range service.GetRequiredPermissions() {
+			permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
+		}
+	}
+	if !permitted {
+		b.metrics.Add(pluginID, "service", "denied")
+		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied").Err
+	}
+
+	payload := in.Payload
+	if payload.Encoding != spec.GetEncoding() || payload.SchemaID != service.GetInputSchemaId() || payload.SchemaVersion != service.GetInputSchemaVersion() {
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input does not match registered encoding or schema").Err
+	}
+
+	// Service 准入按约定复查 UTF-8 JSON；json.Valid 本身接受无效 UTF-8 字符串。
+	if payload.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(payload.Bytes) {
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service input is not valid UTF-8 JSON").Err
+	}
+
+	return nil
+}
+
+// serviceResult 保留失败调用的业务载荷，成功时要求输出符合服务声明。
+func (b *Broker) serviceResult(pluginID, name string, trace []byte, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
+	spec := service.GetService()
 	if response.Err != nil || err != nil {
 		code := validate.PublicCode(wire.CodeOf(err))
 		message := "service call failed"

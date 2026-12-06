@@ -170,68 +170,15 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		_, discardErr := configRPC(context.WithoutCancel(ctx), plugin, wire.ServiceConfigDiscard, rpc)
 		return s.failConfig(ctx, operation, errors.Join(err, discardErr))
 	}
-	schema, _, _, err := s.configResources(ctx, id)
-	if err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
-	declaration, _ := configschema.Parse(schema)
-	if declaration == nil {
-		declaration, _ = configschema.Parse([]byte("{}"))
-	}
-	oldPlain, err := secrets.Resolve(ctx, id, []byte(current.ConfigJSON))
-	if err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
 
-	// 3. Core 复核实际变化与校正结果，再抽取秘密并保存候选。
-	mode, paths, err := declaration.Changes(oldPlain, []byte(prepared.ConfigJson))
+	// 3. 复核原 Session 的准备结果，抽取 secret 后保存候选。
+	operation, err = s.persistPreparedConfig(ctx, secrets, operation, current, prepared)
 	if err != nil {
 		return s.failConfig(ctx, operation, err)
-	}
-	if prepared.State != "prepared" || prepared.Mode != string(mode) {
-		return s.failConfig(ctx, operation, fmt.Errorf("invalid config preparation result"))
-	}
-	expectedRevision := current.Revision + 1
-	if mode == configschema.ReloadNone {
-		expectedRevision = current.Revision
-	}
-	if prepared.Revision != expectedRevision {
-		return s.failConfig(ctx, operation, errors.New("invalid prepared config revision"))
-	}
-	corrected, _, err := declaration.Correct([]byte(prepared.ConfigJson))
-	if err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
-	correctedMode, _, err := declaration.Changes(corrected, []byte(prepared.ConfigJson))
-	if err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
-	if correctedMode != configschema.ReloadNone {
-		return s.failConfig(ctx, operation, errors.New("prepared config still requires correction"))
-	}
-	corrections, err := host.ConfigCorrections(prepared.Corrections, declaration.SecretPaths())
-	if err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
-	var kept []string
-	if err := json.Unmarshal([]byte(current.SecretPaths), &kept); err != nil {
-		return s.failConfig(ctx, operation, err)
-	}
-	unlock := s.opt.Store.LockPlugin(id)
-	snapshot, secretPaths, extractErr := secrets.Extract(ctx, id, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON), kept)
-	if extractErr == nil {
-		operation.ConfigJSON, operation.Mode, operation.State = string(snapshot), string(mode), "prepared"
-		operation.SecretPaths, operation.Corrections, operation.ChangedPaths = configJSON(secretPaths), configJSON(corrections), configJSON(paths)
-		operation.Revision = prepared.Revision
-		extractErr = s.saveConfigOperation(ctx, operation)
-	}
-	unlock()
-	if extractErr != nil {
-		return s.failConfig(ctx, operation, extractErr)
 	}
 
 	// 4. 重启复用候选编排，热更新确认后才切换持久指针；丢失确认查询原 Session。
-	if mode == configschema.ReloadRestart {
+	if operation.Mode == string(configschema.ReloadRestart) {
 		_, discardErr := configRPC(ctx, plugin, wire.ServiceConfigDiscard, rpc)
 		if discardErr != nil {
 			return s.failConfig(ctx, operation, discardErr)
@@ -253,6 +200,74 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	return s.acceptConfigResult(ctx, operation, applied)
 }
 
+// persistPreparedConfig 验证已准备的配置并保存其秘密引用与更正。
+// 抽取失败时返回原操作，保存失败时返回已填充的候选操作。
+func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Store, operation state.ConfigOperation, current state.ConfigRevision, prepared *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
+	id := operation.PluginID
+
+	// 1. 读取声明，解析当前配置中的秘密值后用于比较。
+	schema, _, _, err := s.configResources(ctx, id)
+	if err != nil {
+		return operation, err
+	}
+	declaration, _ := configschema.Parse(schema)
+	if declaration == nil {
+		declaration, _ = configschema.Parse([]byte("{}"))
+	}
+	oldPlain, err := secrets.Resolve(ctx, id, []byte(current.ConfigJSON))
+	if err != nil {
+		return operation, err
+	}
+
+	// 2. 复核 SDK 返回的变更模式、修订号与校正后的配置。
+	mode, paths, err := declaration.Changes(oldPlain, []byte(prepared.ConfigJson))
+	if err != nil {
+		return operation, err
+	}
+	if prepared.State != "prepared" || prepared.Mode != string(mode) {
+		return operation, fmt.Errorf("invalid config preparation result")
+	}
+	expectedRevision := current.Revision + 1
+	if mode == configschema.ReloadNone {
+		expectedRevision = current.Revision
+	}
+	if prepared.Revision != expectedRevision {
+		return operation, errors.New("invalid prepared config revision")
+	}
+	corrected, _, err := declaration.Correct([]byte(prepared.ConfigJson))
+	if err != nil {
+		return operation, err
+	}
+	correctedMode, _, err := declaration.Changes(corrected, []byte(prepared.ConfigJson))
+	if err != nil {
+		return operation, err
+	}
+	if correctedMode != configschema.ReloadNone {
+		return operation, errors.New("prepared config still requires correction")
+	}
+	corrections, err := host.ConfigCorrections(prepared.Corrections, declaration.SecretPaths())
+	if err != nil {
+		return operation, err
+	}
+
+	// 3. 锁内抽取秘密并保存操作，失败时保留已计算的准备结果供调用方记录。
+	var kept []string
+	if err := json.Unmarshal([]byte(current.SecretPaths), &kept); err != nil {
+		return operation, err
+	}
+	unlock := s.opt.Store.LockPlugin(id)
+	snapshot, secretPaths, extractErr := secrets.Extract(ctx, id, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON), kept)
+	if extractErr == nil {
+		operation.ConfigJSON, operation.Mode, operation.State = string(snapshot), string(mode), "prepared"
+		operation.SecretPaths, operation.Corrections, operation.ChangedPaths = configJSON(secretPaths), configJSON(corrections), configJSON(paths)
+		operation.Revision = prepared.Revision
+		extractErr = s.saveConfigOperation(ctx, operation)
+	}
+	unlock()
+	return operation, extractErr
+}
+
+// restartConfig 记录重启阶段并重载组件，失败时依据实际提交结果决定操作状态。
 func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
 	// 1. 重启前保存操作状态，失败后核对实际提交结果。
 	operation.State = "restarting"

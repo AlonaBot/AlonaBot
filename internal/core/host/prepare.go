@@ -167,7 +167,6 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		return nil, fail(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, err)
 	}
 	hello, err := validate.DecodeHello(env)
-	var msg proto.Message
 	if err != nil {
 		_ = conn.Close()
 		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "first frame is not a valid HELLO")
@@ -254,9 +253,17 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		return nil, fail(pb.SessionPhase_SESSION_PHASE_HANDSHAKE, err)
 	}
 
-	// 3. 准备阶段：等待 REGISTER（或插件报告的 SESSION_ERROR）。准备期不接受业务帧。
+	// 3. 将预算切换为准备期，完成 REGISTER 至 PREPARED 的交接。
 	stage <- prepBudget
-	env, err = conn.ReadFrame()
+	return prepareRegistration(conn, exp, boot, sid, agree, fail, sendErr)
+}
+
+// prepareRegistration 等待已认证 Session 的注册，生成配置快照并确认 PREPARED。
+func prepareRegistration(conn *wire.Conn, exp Expect, boot *pb.Bootstrap, sid []byte, agree validate.Agreement,
+	fail func(pb.SessionPhase, error) error, sendErr func(pb.SessionPhase, pb.FrameKind, pb.ErrorCode, string),
+) (*Prepared, error) {
+	// 1. 准备期只接受 REGISTER 或插件报告的 SESSION_ERROR。
+	env, err := conn.ReadFrame()
 	if err != nil {
 		_ = conn.Close()
 		return nil, fail(pb.SessionPhase_SESSION_PHASE_REGISTER, err)
@@ -265,46 +272,17 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 		sendErr(pb.SessionPhase_SESSION_PHASE_REGISTER, env.GetKind(), pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "frame session identity or negotiated version mismatch")
 		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "%v", err)
 	}
-	msg, err = validate.DecodeControl(env)
+	message, err := validate.DecodeControl(env)
 	if err != nil {
 		sendErr(pb.SessionPhase_SESSION_PHASE_REGISTER, env.GetKind(), pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "invalid frame during preparation")
 		return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.ErrorCode_ERROR_CODE_PROTOCOL_ERROR, "invalid frame during preparation: %v", err)
 	}
-	switch m := msg.(type) {
+	switch registration := message.(type) {
 	case *pb.SessionError:
 		_ = conn.Close()
-		return nil, &PhaseError{Phase: m.GetFailedPhase(), Code: validate.PublicCode(env.GetError().GetCode()), Message: env.GetError().GetSafeMessage()}
+		return nil, &PhaseError{Phase: registration.GetFailedPhase(), Code: validate.PublicCode(env.GetError().GetCode()), Message: env.GetError().GetSafeMessage()}
 	case *pb.Register:
-		var registerErr error
-		switch exp.Role {
-		case state.RoleAdapter:
-			registerErr = validate.AdapterRegister(m, exp.AdapterID)
-			if registerErr == nil && boot.GetDatabaseDescriptor().GetBackend() != pb.DatabaseBackend_DATABASE_BACKEND_NONE {
-				registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "adapter registration contains a business database"}
-			}
-		case state.RolePlugin, state.RoleAgent, state.RoleWebUI:
-			registerErr = validate.Register(m)
-		default:
-			registerErr = fmt.Errorf("invalid expected role %q", exp.Role)
-		}
-		if registerErr == nil && len(boot.GetConfigSchemaHash()) != 0 && !bytes.Equal(m.GetConfigSchemaHash(), boot.GetConfigSchemaHash()) {
-			registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "registered config schema hash differs from Bootstrap"}
-		}
-		if registerErr == nil {
-			registerErr = checkMigration(m.GetMigration(), boot.GetDatabaseDescriptor())
-		}
-		corrections, correctionErr := ConfigCorrections(m.GetConfigCorrections(), exp.SecretPaths)
-		if registerErr == nil {
-			registerErr = correctionErr
-		}
-		if registerErr == nil {
-			for _, route := range m.GetRoutes() {
-				if err := exp.ConfigSchema.CheckMessageFilter(route.GetEvent().GetMessageFilter()); err != nil {
-					registerErr = fmt.Errorf("event route %q: %w", route.GetRouteId(), err)
-					break
-				}
-			}
-		}
+		corrections, registerErr := validateRegistration(exp, boot, registration)
 		if err := registerErr; err != nil {
 			var ve *validate.Error
 			code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
@@ -314,13 +292,13 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 			sendErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, code, "invalid registration")
 			return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, code, "%v", err)
 		}
-		if l := m.GetHttpListener(); l != nil && boot.GetHttpProxyAuth() == nil {
+		if l := registration.GetHttpListener(); l != nil && boot.GetHttpProxyAuth() == nil {
 			sendErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "listener reported without declaring HTTP capability")
 			return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "listener reported without declaring HTTP capability")
 		}
 
-		// 4. 注册校验通过后形成持久化快照，PREPARED 只确认该快照的摘要。
-		snapshot := []byte(m.GetCandidateConfigJson())
+		// 2. 注册校验通过后形成持久化快照，PREPARED 只确认该快照的摘要。
+		snapshot := []byte(registration.GetCandidateConfigJson())
 		if exp.Snapshot != nil {
 			snapshot, err = exp.Snapshot(snapshot, corrections)
 			if err != nil {
@@ -334,8 +312,8 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 				return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, code, "%v", err)
 			}
 		}
-		p := &Prepared{SessionID: sid, Minor: agree.Minor, Capabilities: agree.Intersection, Register: m, Corrections: corrections,
-			RouteHash: routeHash(m), ConfigSnapshot: snapshot, ConfigDigest: digest(snapshot), httpProxyToken: boot.GetHttpProxyAuth().GetToken(), defaultLocale: boot.GetDefaultLocale()}
+		p := &Prepared{SessionID: sid, Minor: agree.Minor, Capabilities: agree.Intersection, Register: registration, Corrections: corrections,
+			RouteHash: routeHash(registration), ConfigSnapshot: snapshot, ConfigDigest: digest(snapshot), httpProxyToken: boot.GetHttpProxyAuth().GetToken(), defaultLocale: boot.GetDefaultLocale()}
 		prep, err := wire.ControlEnvelope(sid, agree.Minor, "", pb.FrameKind_FRAME_KIND_PREPARED, &pb.Prepared{RouteDescriptorHash: p.RouteHash, CandidateConfigDigest: p.ConfigDigest})
 		if err == nil {
 			err = conn.WriteFrame(prep)
@@ -351,6 +329,43 @@ func Prepare(ctx context.Context, conn *wire.Conn, exp Expect, boot *pb.Bootstra
 	}
 }
 
+// validateRegistration 验证组件角色、配置、迁移与事件过滤声明，并返回脱敏的配置更正。
+func validateRegistration(exp Expect, boot *pb.Bootstrap, m *pb.Register) ([]configschema.Correction, error) {
+	var registerErr error
+	switch exp.Role {
+	case state.RoleAdapter:
+		registerErr = validate.AdapterRegister(m, exp.AdapterID)
+		if registerErr == nil && boot.GetDatabaseDescriptor().GetBackend() != pb.DatabaseBackend_DATABASE_BACKEND_NONE {
+			registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "adapter registration contains a business database"}
+		}
+	case state.RolePlugin, state.RoleAgent, state.RoleWebUI:
+		registerErr = validate.Register(m)
+	default:
+		registerErr = fmt.Errorf("invalid expected role %q", exp.Role)
+	}
+	if registerErr == nil && len(boot.GetConfigSchemaHash()) != 0 && !bytes.Equal(m.GetConfigSchemaHash(), boot.GetConfigSchemaHash()) {
+		registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "registered config schema hash differs from Bootstrap"}
+	}
+	if registerErr == nil {
+		registerErr = checkMigration(m.GetMigration(), boot.GetDatabaseDescriptor())
+	}
+	corrections, correctionErr := ConfigCorrections(m.GetConfigCorrections(), exp.SecretPaths)
+	if registerErr == nil {
+		registerErr = correctionErr
+	}
+	if registerErr == nil {
+		for _, route := range m.GetRoutes() {
+			if err := exp.ConfigSchema.CheckMessageFilter(route.GetEvent().GetMessageFilter()); err != nil {
+				registerErr = fmt.Errorf("event route %q: %w", route.GetRouteId(), err)
+				break
+			}
+		}
+	}
+
+	return corrections, registerErr
+}
+
+// checkMigration 核对迁移模式和已应用的迁移历史是否满足 Bootstrap 中的数据库契约。
 func checkMigration(migration *pb.MigrationState, database *pb.DatabaseDescriptor) error {
 	switch migration.GetMode() {
 	case pb.MigrationMode_MIGRATION_MODE_NONE, pb.MigrationMode_MIGRATION_MODE_VERSIONED, pb.MigrationMode_MIGRATION_MODE_SELF:

@@ -24,11 +24,11 @@ import (
 // Prepare 完成静态检查并准备候选 Session，停在 PREPARED。
 // started 落盘后的错误会返回候选，调用方须用 Abort 归还资源。
 func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*PreparedCandidate, error) {
-	pluginID, kind := operation.PluginID, operation.Type
-	staged, source := operation.Staged, operation.RollbackGeneration
+	pluginID, operationType := operation.PluginID, operation.Type
+	staged, sourceGeneration := operation.Staged, operation.RollbackGeneration
 
 	// 1. 静态检查全部在 Journal 与停机之前，旧配置交给 SDK 迁移。
-	if (kind != state.JournalFirstInstall && kind != state.JournalReload && kind != state.JournalUpdate && kind != state.JournalRollback) || (kind == state.JournalUpdate) != (staged != nil) {
+	if (operationType != state.JournalFirstInstall && operationType != state.JournalReload && operationType != state.JournalUpdate && operationType != state.JournalRollback) || (operationType == state.JournalUpdate) != (staged != nil) {
 		return nil, precondition("candidate kind and staged package do not match")
 	}
 	in, err := o.opt.Store.GetInstall(ctx, pluginID)
@@ -39,20 +39,20 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	if err != nil {
 		return nil, err
 	}
-	firstWebUIProcess := kind == state.JournalUpdate && in.Role == state.RoleWebUI && in.Entrypoint == "" && active == "" && staged.Manifest.Entrypoint != ""
+	firstWebUIProcess := operationType == state.JournalUpdate && in.Role == state.RoleWebUI && in.Entrypoint == "" && active == "" && staged.Manifest.Entrypoint != ""
 	if in.Uninstalled || in.Role == state.RoleWebUI && in.Entrypoint == "" && !firstWebUIProcess || in.Source == state.DevelopmentSource || strings.HasPrefix(active, state.DevelopmentGenerationPrefix) {
 		return nil, precondition("component does not support candidate preparation")
 	}
-	if kind != state.JournalFirstInstall && active == "" && !firstWebUIProcess {
+	if operationType != state.JournalFirstInstall && active == "" && !firstWebUIProcess {
 		return nil, precondition("candidate preparation requires an active generation")
 	}
-	if kind == state.JournalFirstInstall && active != "" {
+	if operationType == state.JournalFirstInstall && active != "" {
 		return nil, precondition("first install already has an active generation")
 	}
-	resourceKind := kind
+	resourceOperation := operationType
 	if firstWebUIProcess {
 		// 程序身份仍按 UPDATE 原子切换，配置和数据库按首装准备。
-		resourceKind = state.JournalFirstInstall
+		resourceOperation = state.JournalFirstInstall
 	}
 	records, err := o.opt.Store.Journals(ctx, pluginID)
 	if err != nil {
@@ -83,8 +83,8 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		target.Entrypoint, target.Version, target.PublisherKeyID = m.Entrypoint, m.Version, ""
 		target.BuildDigest = staged.Digest
 	}
-	if kind == state.JournalRollback {
-		record, err := o.rollbackSource(ctx, pluginID, source, active, records)
+	if operationType == state.JournalRollback {
+		record, err := o.rollbackSource(ctx, pluginID, sourceGeneration, active, records)
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +99,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 			return nil, err
 		}
 	} else {
-		source = active
+		sourceGeneration = active
 	}
 	external := oldManifest.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal
 	if operation.ManualMigrationApproved {
@@ -107,7 +107,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		if !external || active == "" || wasEnabled || o.opt.State(pluginID) != "" {
 			return nil, precondition("manual migration requires a disabled external component with an active generation and no running session")
 		}
-	} else if kind != state.JournalFirstInstall && external {
+	} else if operationType != state.JournalFirstInstall && external {
 		return nil, precondition("NEEDS_MANUAL_MIGRATION: disable the component, back up external data, then explicitly approve this candidate")
 	}
 	if in.Role == state.RoleAdapter {
@@ -115,21 +115,21 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 			return nil, err
 		}
 	}
-	configuration, err := o.configuration(ctx, pluginID, source, resourceKind)
+	configuration, err := o.configuration(ctx, pluginID, sourceGeneration, resourceOperation)
 	if err != nil {
 		return nil, err
 	}
 	boot := &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen-" + rand.Text(), CandidateConfigJson: string(configuration),
-		DatabaseDescriptor: &pb.DatabaseDescriptor{ActivationReason: activationReason(resourceKind), ManualMigrationApproved: operation.ManualMigrationApproved}}
+		DatabaseDescriptor: &pb.DatabaseDescriptor{ActivationReason: activationReason(resourceOperation), ManualMigrationApproved: operation.ManualMigrationApproved}}
 	spec, err := operation.BuildSpec(ctx, target, packageDir, boot)
 	if err != nil {
 		return nil, err
 	}
 	spec.NewCandidate, spec.ExpectedOld = true, active
 	spec.Secrets = o.opt.Secrets
-	if kind == state.JournalRollback {
+	if operationType == state.JournalRollback {
 		// 来源快照中仍有历史 secret 路径，回退后继续加密保存未知字段。
-		spec.KeptSecretPaths, err = o.opt.Store.GenerationSecretPaths(ctx, source)
+		spec.KeptSecretPaths, err = o.opt.Store.GenerationSecretPaths(ctx, sourceGeneration)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +141,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 
 	// 2. 记录操作身份，再取得新包的清理所有权；安装记录始终保持旧程序身份。
 	r := &PreparedCandidate{OpID: "op-" + rand.Text(), Generation: boot.GenerationId, pluginDir: pluginDir, snapshotInput: operation.SnapshotInput}
-	if resourceKind == state.JournalFirstInstall {
+	if resourceOperation == state.JournalFirstInstall {
 		r.snapshotInput = configuration
 	}
 	if len(r.snapshotInput) == 0 && active != "" {
@@ -151,34 +151,21 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		}
 		r.snapshotInput = []byte(previous)
 	}
-	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(kind), ExpectedOld: active, NewGeneration: r.Generation, Phase: state.JournalStarted,
+	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(operationType), ExpectedOld: active, NewGeneration: r.Generation, Phase: state.JournalStarted,
 		PackageDir: packageDir, Entrypoint: target.Entrypoint, Version: target.Version, PublisherKeyID: target.PublisherKeyID, BuildDigest: target.BuildDigest,
 		WasRunning: o.opt.State(pluginID) != "", WasEnabled: wasEnabled}
 	if err := o.opt.Store.CreateJournal(ctx, r.record); err != nil {
 		return nil, err
 	}
 	if staged != nil {
-		relative, err := filepath.Rel(packageDir, spec.Executable)
-		if err != nil {
-			return r, err
-		}
-		final, err := staged.MoveTo(filepath.Join(o.opt.DataDir, "packages"))
-		if err != nil {
-			return r, err
-		}
-		r.record.PackageDir, r.record.OwnsPackage = final, true
-		spec.Executable = filepath.Join(final, relative)
-		spec.Bootstrap.PackageDir = final
-		// 即使请求已取消，取得的程序引用仍须登记，供 Abort 或崩溃恢复处理。
-		syncErr := persistPackage(final)
-		if err := errors.Join(syncErr, o.save(context.WithoutCancel(ctx), r, state.JournalStarted)); err != nil {
+		if err := o.takeStagedPackage(ctx, r, staged, &spec); err != nil {
 			return r, err
 		}
 	}
 
 	// 3. 运行槽确认旧写入者退出并归还资源后，再核对跨代次系统锁。
 	r.stopAttempted = true
-	if err := o.opt.Stop(ctx, pluginID, stopReason(kind)); err != nil {
+	if err := o.opt.Stop(ctx, pluginID, stopReason(operationType)); err != nil {
 		return r, err
 	}
 	r.oldStopped = true
@@ -193,7 +180,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 
 	// 4. 数据库独立准备后登记代次。初始快照使用空对象，避免明文落入状态库。
-	if err := o.prepareDatabase(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), source); err != nil {
+	if err := o.prepareDatabase(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), sourceGeneration); err != nil {
 		return r, err
 	}
 	if err := o.opt.Store.AddGeneration(ctx, pluginID, r.Generation, emptyConfig); err != nil {
@@ -224,6 +211,27 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		return r, err
 	}
 	return r, nil
+}
+
+// takeStagedPackage 移入候选程序包，更新 Journal 的程序包引用和所有权，以及 spec 的可执行文件和 Bootstrap 程序包路径。
+func (o *Orchestrator) takeStagedPackage(ctx context.Context, r *PreparedCandidate, staged *packages.Staged, spec *supervisor.Spec) error {
+	relative, err := filepath.Rel(r.record.PackageDir, spec.Executable)
+	if err != nil {
+		return err
+	}
+	final, err := staged.MoveTo(filepath.Join(o.opt.DataDir, "packages"))
+	if err != nil {
+		return err
+	}
+	r.record.PackageDir, r.record.OwnsPackage = final, true
+	spec.Executable = filepath.Join(final, relative)
+	spec.Bootstrap.PackageDir = final
+	// 即使请求已取消，取得的程序引用仍须登记，供 Abort 或崩溃恢复处理。
+	syncErr := persistPackage(final)
+	if err := errors.Join(syncErr, o.save(context.WithoutCancel(ctx), r, state.JournalStarted)); err != nil {
+		return err
+	}
+	return nil
 }
 
 // activationReason 映射配置与数据库来源的启动原因。
