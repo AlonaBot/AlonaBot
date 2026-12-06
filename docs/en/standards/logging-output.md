@@ -20,4 +20,4 @@ Core has one log output through standard log/slog; fields/formats/levels follow 
 
 - Logs/errors/CLI/panics/test failures/protocol safe_message use English. Error strings start lowercase without periods; %w context states the operation, e.g. open SQLite: %w.
 - End-user UI/bot text uses i18n dictionaries with English source and Simplified Chinese translations.
-- Code comments and internal maintenance instructions use Simplified Chinese. User and developer guides provide English and Simplified Chinese content; short pages may carry both languages together.
+- Code comments and repository maintenance guides use Simplified Chinese, with the Chinese maintenance documents as the authoritative source. Keep both root README entry points; the documentation site provides installation, usage and component development guides in English and Simplified Chinese.

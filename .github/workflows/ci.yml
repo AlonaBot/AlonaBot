@@ -93,6 +93,7 @@ jobs:
             esac
             case "$path" in
               tests/*) has_tests=true ;;
+              .github/workflows/pr-metadata.yml) ;;
               scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
             esac
             case "$path" in
