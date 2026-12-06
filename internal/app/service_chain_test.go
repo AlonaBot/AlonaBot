@@ -27,7 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -35,6 +35,9 @@ const (
 	chainMode           = "service-chain"
 	chainBackgroundMode = "service-chain-background"
 	chainDeadline       = pipelineTimeout
+	chainProfileID      = "chain-profile"
+	chainProfileMode    = "profile"
+	chainProfileMarker  = "marker"
 )
 
 type chainInput struct {
@@ -51,14 +54,17 @@ func chainSchema[T any]() string {
 	typ := reflect.TypeFor[T]()
 	return typ.PkgPath() + "." + typ.Name()
 }
-func chainService(id string) serviceapi.Spec[chainInput, chainOutput] {
-	return serviceapi.JSON[chainInput, chainOutput](id + "/run")
+
+// chainService 声明指定测试节点的 RPC，供登记和链式调用共用。
+func chainService(id string) rpc.Method[chainInput, chainOutput] {
+	return rpc.JSON[chainInput, chainOutput](id + "/run")
 }
 
+// serviceChainBackgroundPlugin 增加脱离当前调用的后台请求及停机检查点。
 func serviceChainBackgroundPlugin() *sdk.Plugin {
 	p := serviceChainPlugin()
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[chainInput, chainOutput](id+"/background")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) {
+	rpc.Register(p, rpc.JSON[chainInput, chainOutput](id+"/background")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in chainInput) (chainOutput, error) {
 		// 后台根调用脱离本次 Handler，停止时须由 Core 按 Session 取消。
 		go func() {
 			_, err := chainService("c").Call(context.Background(), chainInput{Mode: "hang", Key: "background-stop"})
@@ -92,12 +98,15 @@ func serviceChainBackgroundPlugin() *sdk.Plugin {
 // serviceChainPlugin 登记服务链节点；节点 a 另外从事件和发送 Hook 发起跨组件调用。
 func serviceChainPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
-		chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
-		chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
-	}})
+	genresources.Bind(p, genresources.Resources{
+		ConfigSchema: []byte(`{"marker":{"type":"string","profile":true,"default":"base"}}`),
+		ServiceSchemas: map[string][]byte{
+			chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
+			chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
+		},
+	})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, chainService(id)).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
+	rpc.Register(p, chainService(id)).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
 
 	if id == "a" {
 		p.On(eventapi.MessageCreated).ID("root").Handle(func(c *sdk.EventContext) error {
@@ -143,10 +152,14 @@ func chainAudit(stage string, c interface {
 	deadline, _ := c.Context().Deadline()
 	return pipelineAudit(pipelineRecord{Stage: stage, Text: in.Key, Route: in.Mode, User: c.User(), Session: c.Session(), Value: strconv.FormatInt(deadline.UnixMilli(), 10)})
 }
-func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, error) {
+
+// chainHandle 记录可信调用上下文，并转发下一跳或执行终点探针。
+func chainHandle(c *sdk.RPCContext, id string, in chainInput) (chainOutput, error) {
+	// 1. 记录当前节点已进入 Handler，再继续向子调用传递上下文。
 	if err := chainAudit("service", c, in); err != nil {
 		return chainOutput{}, err
 	}
+
 	if len(in.Path) > 0 {
 		next := in.Path[0]
 		in.Path = in.Path[1:]
@@ -156,6 +169,8 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 		}
 		return chainOutput{Value: id + ">" + out.Value}, nil
 	}
+
+	// 2. 终点按用例阻塞、读配置或触发指定的失败路径。
 	switch in.Mode {
 	case "hang":
 		<-c.Context().Done()
@@ -168,7 +183,7 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 	case "send":
 		_, err := c.Send(message.Text("forbidden"))
 		return chainOutput{}, err
-	case "barrier":
+	case "barrier", chainProfileMode:
 		request, err := http.NewRequestWithContext(c.Context(), http.MethodGet, os.Getenv(pipelineAuditEnv)+"/release", nil)
 		if err != nil {
 			return chainOutput{}, err
@@ -180,6 +195,10 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusNoContent {
 			return chainOutput{}, fmt.Errorf("barrier status %d", response.StatusCode)
+		}
+
+		if in.Mode == chainProfileMode {
+			return chainOutput{Value: c.Config().String(chainProfileMarker)}, nil
 		}
 	case "error":
 		return chainOutput{}, errors.New("/private/plugin.go:42 stack: synthetic diagnostic")
@@ -318,7 +337,7 @@ func chainReceive(t *testing.T, results <-chan wire.Response) wire.Response {
 	}
 }
 
-// TestServiceChain 覆盖 Service/Hook 的真实进程与双传输流程。
+// TestServiceChain 覆盖 RPC 和 Hook 在真实进程与双传输下的调用链。
 func TestServiceChain(t *testing.T) {
 	for _, stdio := range []bool{false, true} {
 		t.Run(chainTransport(stdio), func(t *testing.T) {
@@ -439,6 +458,49 @@ func TestServiceChain(t *testing.T) {
 					t.Fatal(result.Err)
 				}
 				delete(h.components, "b")
+			})
+			t.Run("profile-snapshot", func(t *testing.T) {
+				h, observers := newServiceChain(t, stdio)
+				setOverride := func(value string) {
+					t.Helper()
+					request := &pb.ProfileSetOverridesRequest{
+						ProfileOverridesJson: fmt.Sprintf(`{%q:{%q:%q}}`, chainProfileID, chainProfileMarker, value),
+					}
+					payload, err := proto.Marshal(request)
+					if err != nil {
+						t.Fatal(err)
+					}
+					response, err := observers["c"].Call(t.Context(), wire.Request{
+						Target: wire.ServiceProfileSetOverrides,
+						Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
+							SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: payload},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					chainAssertCode(t, response, 0)
+				}
+				begin := func(key string) <-chan wire.Response {
+					request := chainRequest(t, "a/run", chainInput{Path: []string{"b", "c"}, Mode: chainProfileMode, Key: key})
+					request.ParentAttach = &router.Invocation{Depth: 1, ProfileID: chainProfileID}
+					done := make(chan wire.Response, 1)
+					go func() { done <- h.assembly.mux.For(router.Caller{})(t.Context(), request) }()
+					chainAwait(h, "service", "c", key, 1)
+					return done
+				}
+
+				// 1. 等到嵌套 Handler 建立配置快照，再向同一个 Session 刷新覆盖。
+				const before, after = "before", "after"
+				setOverride(before)
+				current := begin(before)
+				setOverride(after)
+
+				// 2. 当前调用仍读旧值，下一次走同一条链读到刷新后的值。
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, current), "a>b>"+before)
+				next := begin(after)
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, next), "a>b>"+after)
 			})
 			t.Run("concurrent-context", func(t *testing.T) {
 				h, observers := newServiceChain(t, stdio)

@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type serviceRegistry = registry.Services[*ServiceContext, permissionapi.Permission]
-type serviceRoute = registry.Service[*ServiceContext]
+type serviceRegistry = registry.Services[*RPCContext, permissionapi.Permission]
+type serviceRoute = registry.Service[*RPCContext]
 
 // collectServices 重建根插件的服务、Schema 和诊断，写入 reg.services；返回全部登记错误。
 func collectServices(root *Plugin, reg *registration) error {
@@ -83,10 +83,10 @@ func appendServiceRoutes(reg *registration, registration *pb.Register) {
 	}
 }
 
-type serviceContextKey struct{}
+type rpcContextKey struct{}
 
 // bindServiceContext 替换 c.ctx 以暴露本次父调用，继承原上下文的值、期限与取消。
-func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, serviceContextKey{}, c) }
+func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, rpcContextKey{}, c) }
 
 // Caller 返回 Core 下发的直接调用方插件 ID；Core 发起 RPC 时为空。
 func (c *invocation) Caller() string { return c.caller }
@@ -95,7 +95,7 @@ func (c *invocation) Caller() string { return c.caller }
 func (c *invocation) Reentrant() bool { return c.reentrant }
 
 // Reentrant 返回本次服务调用的祖先链是否已包含当前插件。
-func (c *ServiceContext) Reentrant() bool { return c.call.Reentrant() }
+func (c *RPCContext) Reentrant() bool { return c.call.Reentrant() }
 
 // serviceHandler 索引冻结的 RPC 路由，命中时解包并执行服务。
 func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
@@ -137,9 +137,12 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	}
 	bindServiceContext(c)
 	c.active.Store(true)
-	defer func() {
+	finish := func() {
 		c.active.Store(false)
 		cancel()
+	}
+	defer func() {
+		finish()
 		if p := recover(); p != nil {
 			c.Logger().Error("service handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "service panicked")
@@ -147,7 +150,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	}()
 
 	// 3. 输出沿用 RPC 声明的编码和 Schema，保留允许公开的业务错误。
-	encoded, err := service.Invoke(&ServiceContext{c.conversation()}, request.GetPayload())
+	encoded, err := service.Invoke(&RPCContext{c.conversation()}, request.GetPayload(), finish)
 	return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), encoded, err, "service")
 }
 
@@ -173,13 +176,15 @@ func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.Pa
 
 // callService 发起固定 RPC，关联有效父调用并保留错误帧中的部分结果。
 func callService(ctx context.Context, session *wire.Session, target string, payload wire.Payload) (wire.Payload, error) {
+	parent, err := registry.ActiveParent(ctx)
+	if err != nil {
+		return wire.Payload{}, err
+	}
+
 	request := wire.Request{Target: target, Payload: payload}
-	if c, ok := ctx.Value(serviceContextKey{}).(*invocation); ok {
-		if !c.active.Load() {
-			return wire.Payload{}, &Error{Code: errcode.FailedPrecondition, Message: "handler context has expired"}
-		}
-		request.ParentCallID = c.inbound.CallID
-		request.TraceID = c.inbound.TraceID
+	if parent != nil {
+		request.ParentCallID = parent.CallID
+		request.TraceID = parent.TraceID
 	}
 	response, err := session.Call(ctx, request)
 	if err != nil {

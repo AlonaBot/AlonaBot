@@ -7,7 +7,7 @@
 | 命令、文本匹配 | `CommandContext` | `Match`、回复、停止传播、发起延续 |
 | 平台事件、按钮 | `EventContext` | 平台事件、回复、停止传播、发起延续 |
 | 条件判断 | `RuleContext` | 事件、匹配、命令消费信息和传播控制 |
-| 服务、流式服务 | `ServiceContext` | `Caller`、继承的用户与会话、回复 |
+| 普通 RPC、流式 RPC | `RPCContext` | `Caller`、继承的用户与会话、回复 |
 | 静态与动态任务 | `TaskContext` | 调度事件、显式目标发送与动作 |
 | 发布订阅 | `SubscriptionContext` | 显式目标发送与动作 |
 | 入站 Hook | `PreEventContext` | 事件、传播控制，返回改写后的载荷 |
@@ -38,11 +38,11 @@ pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) er
 // _, err := notes.Publish(c, Note{Session: c.Session(), Text: "Saved"})
 ```
 
-服务保留直接回复，并接收继承的可信用户与会话：
+RPC Handler 支持直接回复，并接收继承的可信用户与会话：
 
 ```go
-service.Serve(p, service.JSON[Note, Note]("/echo")).Handle(
-    func(c *sdk.ServiceContext, note Note) (Note, error) {
+rpc.Register(p, rpc.JSON[Note, Note]("/echo")).Handle(
+    func(c *sdk.RPCContext, note Note) (Note, error) {
         c.Logger().Info("echo requested", "caller", c.Caller())
         return note, nil
     })
@@ -67,6 +67,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 
 | 包 | 公开入口 |
 | --- | --- |
+| `sdk/rpc` | `JSON` / `Proto` / `StreamJSON`, `Register` / `RegisterStream`, `Call`, `Discover` |
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
 | `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`PreEvent` 和 `EventBuilder.Filter` |

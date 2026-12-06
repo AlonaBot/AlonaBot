@@ -73,7 +73,8 @@ type Service[C any] struct {
 	Plugin     any
 	SubID      string
 	Descriptor *pb.RouteDescriptor
-	Invoke     func(C, []byte) ([]byte, error)
+	// Invoke 在用户 Handler 退出时调用 finish，再编码结果。
+	Invoke func(ctx C, payload []byte, finish func()) ([]byte, error)
 }
 
 // ToolDeclaration 保存工具短名和收集时使用生成 Schema 冻结声明的入口。
@@ -117,8 +118,8 @@ type ServiceBuilder[C any, P interface{ Names() []string }] struct {
 	Prepare            func() (Service[C], error)
 }
 
-// Route 固定服务的 Schema、权限和访问规则。
-func (b *ServiceBuilder[C, P]) Route(inputID, outputID string, inputVersion, outputVersion uint32, encoding pb.PayloadEncoding, invoke func(C, []byte) ([]byte, error)) Service[C] {
+// Route 固定服务的 Schema、权限和访问规则，保留 Handler 的有效期边界。
+func (b *ServiceBuilder[C, P]) Route(inputID, outputID string, inputVersion, outputVersion uint32, invoke func(C, []byte, func()) ([]byte, error)) Service[C] {
 	access := pb.ServiceAccess_SERVICE_ACCESS_UNSPECIFIED
 	switch b.Access {
 	case AccessPrivate:
@@ -132,7 +133,7 @@ func (b *ServiceBuilder[C, P]) Route(inputID, outputID string, inputVersion, out
 		RouteId: "svc." + b.Name, Kind: pb.RouteKind_ROUTE_KIND_SERVICE, DefaultEnabled: true,
 		Priority: b.Priority, RequiredPermissions: b.Permission.Names(),
 		InputSchemaId: inputID, InputSchemaVersion: inputVersion, OutputSchemaId: outputID, OutputSchemaVersion: outputVersion,
-		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: b.Name, Access: access, AllowlistPluginIds: b.Allowlist, Encoding: encoding, Reentrant: b.Reentrant, Optional: b.Optional, DeltaSchemaId: b.DeltaSchemaID, DeltaSchemaVersion: b.DeltaSchemaVersion}},
+		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: b.Name, Access: access, AllowlistPluginIds: b.Allowlist, Encoding: b.Encoding, Reentrant: b.Reentrant, Optional: b.Optional, DeltaSchemaId: b.DeltaSchemaID, DeltaSchemaVersion: b.DeltaSchemaVersion}},
 	}, Invoke: invoke}
 }
 

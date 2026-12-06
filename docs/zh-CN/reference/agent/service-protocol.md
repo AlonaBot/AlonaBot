@@ -2,10 +2,12 @@
 
 Core 已实现下列通用运行时，通过认证 Session 的能力交集检查发现与流式请求。
 
+使用 `rpc.JSON[In, Out](target)` 或 `rpc.Proto[In, Out](target)` 声明普通方法，提供方通过 `rpc.Register(owner, method).Handle(handler)` 登记，调用方通过 `method.Call(ctx, in)` 获取结果。Handler 接收 `*sdk.RPCContext`，传入 `c` 或 `c.Context()` 都可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
+
 ## 服务发现
 
 ```text
-service.Discover(ctx, Filter) ([]Descriptor, error)
+rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
 ```
 
 `Filter` 按输入／输出 Schema ID 及版本筛选。
@@ -17,10 +19,10 @@ AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
 ## 受控回调重入
 
 ```text
-service.Builder.Reentrant()
-service.Builder.Priority(int32)
-service.Builder.Optional()
-ServiceContext.Reentrant() bool
+rpc.Builder.Reentrant()
+rpc.Builder.Priority(int32)
+rpc.Builder.Optional()
+RPCContext.Reentrant() bool
 ```
 
 - 服务显式声明可重入。
@@ -35,15 +37,15 @@ ServiceContext.Reentrant() bool
 ## 通用流式服务
 
 ```text
-service.StreamJSON[In, Delta, Out](target)
-service.ServeStream(owner, declaration)
-StreamSpec.Call(ctx, in, onDelta) (Out, error)
+rpc.StreamJSON[In, Delta, Out](target)
+rpc.RegisterStream(owner, declaration)
+declaration.Call(ctx, in, onDelta)
 ```
 
 服务端 Handler：
 
 ```text
-func(*sdk.ServiceContext, In, emit func(Delta) error) (Out, error)
+func(c *sdk.RPCContext, in In, emit func(Delta) error) (Out, error)
 ```
 
 传输规范采用已有双向 REQUEST／RESPONSE：
@@ -53,6 +55,7 @@ func(*sdk.ServiceContext, In, emit func(Delta) error) (Out, error)
 - Core 根据认证 Session 和在途父调用定位接收方。
 - 接收方处理完成后确认本段，`emit` 随后返回，形成背压。
 - 增量按调用内顺序交付，使用独立序号。
+- `onDelta` 返回错误时取消流式调用，返回值保留本地错误及已收到的远端错误。
 - 取消、超时、断链沿用原调用链。
 - 最终结果和错误允许同时存在。
 - 沿用既有帧大小、在途预算及期限规则。

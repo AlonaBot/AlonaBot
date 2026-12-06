@@ -7,7 +7,7 @@ Use `c.Reply` directly in commands. The callback parameter type determines which
 | Commands and text matches | `CommandContext` | `Match`, replies, propagation, starting continuations |
 | Platform events and buttons | `EventContext` | Platform event, replies, propagation, starting continuations |
 | Rules | `RuleContext` | Event, matches, command consumption, propagation |
-| Services and streaming services | `ServiceContext` | `Caller`, inherited user and conversation, replies |
+| Unary and streaming RPC | `RPCContext` | `Caller`, inherited user and conversation, replies |
 | Static and dynamic tasks | `TaskContext` | Scheduled event, explicit-target sends and actions |
 | Publish/subscribe | `SubscriptionContext` | Explicit-target sends and actions |
 | Inbound hooks | `PreEventContext` | Event, propagation, rewritten payload returned by the handler |
@@ -41,8 +41,8 @@ pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) er
 Services retain direct replies and receive the inherited trusted identity and conversation:
 
 ```go
-service.Serve(p, service.JSON[Note, Note]("/echo")).Handle(
-    func(c *sdk.ServiceContext, note Note) (Note, error) {
+rpc.Register(p, rpc.JSON[Note, Note]("/echo")).Handle(
+    func(c *sdk.RPCContext, note Note) (Note, error) {
         c.Logger().Info("echo requested", "caller", c.Caller())
         return note, nil
     })
@@ -67,6 +67,7 @@ The root `sdk` package keeps `Plugin`, `Registrar`, `NewPlugin`, `Run`, `RunAdap
 
 | Package | Public entry points |
 | --- | --- |
+| `sdk/rpc` | `JSON` / `Proto` / `StreamJSON`, `Register` / `RegisterStream`, `Call`, `Discover` |
 | `sdk/rule` | `Any`, `ToMe`, `NotCommand`, `FromAdapters`, `FromAdapterIDs`; each returns `sdk.Rule` |
 | `sdk/permission` | `Permission`, `Anyone`, `User`, `Admin`, `ChatAdmin`, `PermissionName`; `Or` merges names and `Names` returns a copy |
 | `sdk/event` | `Type`, standard event names, `AdapterEvent[T]`, `MessageFilter`; accepted by `On`, `PreEvent` and `EventBuilder.Filter` |

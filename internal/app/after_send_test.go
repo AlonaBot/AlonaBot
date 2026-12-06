@@ -18,8 +18,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 )
 
 // afterSendPlugin 通过真实 SDK 检查回执独立返回、观察顺序和出站禁令。
@@ -67,10 +67,10 @@ func afterSendPlugin() *sdk.Plugin {
 				if err := response.Body.Close(); err != nil {
 					return err
 				}
-				if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := rpc.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer send ban: %v", err)
 				}
-				if _, err := serviceapi.Proto[*pb.EditRequest, *pb.SendResult](wire.ServiceEdit).Call(c, &pb.EditRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := rpc.Proto[*pb.EditRequest, *pb.SendResult](wire.ServiceEdit).Call(c, &pb.EditRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer edit ban: %v", err)
 				}
 			}

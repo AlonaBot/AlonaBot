@@ -3,7 +3,7 @@ package llm
 import (
 	"context"
 
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 // EmbedServiceName 指定 Agent 提供的向量生成服务。
@@ -23,7 +23,7 @@ type EmbedResponse struct {
 }
 
 // EmbedService 共享向量生成服务的目标和输入输出类型。
-var EmbedService = service.JSON[EmbedRequest, EmbedResponse](AgentTarget + "/" + EmbedServiceName)
+var EmbedService = rpc.JSON[EmbedRequest, EmbedResponse](AgentTarget + "/" + EmbedServiceName)
 
 // Embed 沿用调用身份与期限，由 Agent 校验输入并生成向量。
 func Embed(ctx context.Context, req EmbedRequest) (EmbedResponse, error) {

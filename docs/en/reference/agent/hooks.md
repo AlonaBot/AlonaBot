@@ -4,7 +4,7 @@ The `sdk/agent/hook` package accepts `sdk.Registrar`, so registration works on P
 
 ```go
 hook.BeforeRequest(p, "weather").Priority(10).
-    Handle(func(c *sdk.ServiceContext, in hook.RequestInput) (hook.RequestPatch, error) {
+    Handle(func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
         return hook.RequestPatch{Injections: []hook.InjectionChange{
             {Op: hook.Upsert, Key: "temperature", Scope: hook.Run, Text: "temperature: 28 C"},
         }}, nil
@@ -22,7 +22,7 @@ hook.BeforeRequest(p, "weather").Priority(10).
 | OnResponse | ResponseOutcome | error, observe rewritten response, actual usage and failure |
 | AfterRun | RunOutcome | error, observe Run result and failure |
 
-Every input contains Meta. Meta.RunID is empty for independent Generate, RequestID is set once a model request starts, Iteration starts at 1 inside a Run, and GoalID is set for Goal execution. Trusted caller identity, permissions, cancellation and deadlines come from `*sdk.ServiceContext`.
+Every input contains Meta. Meta.RunID is empty for independent Generate, RequestID is set once a model request starts, Iteration starts at 1 inside a Run, and GoalID is set for Goal execution. Trusted caller identity, permissions, cancellation and deadlines come from `*sdk.RPCContext`.
 
 | Type/field | Contract |
 |---|---|
@@ -74,7 +74,7 @@ Start initializes state. Delta may buffer incomplete matches: receiving `sec` ca
 
 ## Conversation context, delivery and Embedding
 
-Both hook Builder and ObserverBuilder expose chainable Optional(), forwarding to service.Builder.Optional(). Hooks default to required; Descriptor.Optional returns the declaration.
+Both hook Builder and ObserverBuilder expose chainable Optional(), forwarding to rpc.Builder.Optional(). Hooks default to required; Descriptor.Optional returns the declaration.
 
 Meta adds Session string (json: session,omitempty, session SID for conversation rounds and scheduled tasks), HistoryKey string (history_key,omitempty, Agent history key for conversation rounds), and Persona string (persona,omitempty, the round's persona name, empty for the built-in default prompt).
 

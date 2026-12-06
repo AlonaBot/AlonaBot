@@ -5,8 +5,10 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,17 +17,21 @@ import (
 	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// TestServiceExtensions 经真实 Core 和 SDK Session 验证发现、角色授权、回调重入与流式交付。
+// TestServiceExtensions 经真实 Core 和 SDK Session 验证发现、角色授权、回调重入与流式结算。
 func TestServiceExtensions(t *testing.T) {
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	const agentID = "alonabot-agent-service-extensions"
 	const pluginID = "alonabot-plugin-service-extensions"
+	const partialModel, rejectedModel = "partial", "reject-delta"
+	const partialMessage = "provider returned a partial result"
+	cancelled := make(chan error, 1)
 	agent := agentServicePeer(t, agentID)
 	plugin := sdk.NewPlugin()
 	deltaSchema, err := jsonschema.For[llm.Delta](nil)
@@ -45,12 +51,12 @@ func TestServiceExtensions(t *testing.T) {
 		resources.ServiceSchemas[deltaID] = deltaJSON
 		genresources.Bind(entry.plugin, resources)
 	}
-	echo := service.JSON[llm.Request, llm.Response](pluginID + "/echo")
-	stream := service.StreamJSON[llm.Request, llm.Delta, llm.Response](pluginID + "/stream")
-	relay := service.JSON[llm.Request, llm.Response]("@agent/relay")
-	service.Serve(plugin, service.JSON[llm.Request, llm.Response]("/echo")).
-		Access(service.AccessAllowlist, "@agent").Reentrant().Optional().Priority(5).
-		Handle(func(c *sdk.ServiceContext, request llm.Request) (llm.Response, error) {
+	echo := rpc.JSON[llm.Request, llm.Response](pluginID + "/echo")
+	stream := rpc.StreamJSON[llm.Request, llm.Delta, llm.Response](pluginID + "/stream")
+	relay := rpc.JSON[llm.Request, llm.Response]("@agent/relay")
+	rpc.Register(plugin, rpc.JSON[llm.Request, llm.Response]("/echo")).
+		Access(rpc.AccessAllowlist, "@agent").Reentrant().Optional().Priority(5).
+		Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 			if c.Caller() != agentID {
 				return llm.Response{}, fmt.Errorf("echo caller = %q, want %q", c.Caller(), agentID)
 			}
@@ -65,31 +71,41 @@ func TestServiceExtensions(t *testing.T) {
 			}
 			return relay.Call(c, llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "leaf"}}})
 		})
-	service.Serve(agent, service.JSON[llm.Request, llm.Response]("/relay")).
-		Access(service.AccessPublic).Reentrant().
-		Handle(func(c *sdk.ServiceContext, request llm.Request) (llm.Response, error) {
+	rpc.Register(agent, rpc.JSON[llm.Request, llm.Response]("/relay")).
+		Access(rpc.AccessPublic).Reentrant().
+		Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 			if !c.Reentrant() {
 				return llm.Response{}, fmt.Errorf("agent callback did not report reentry")
 			}
 			return echo.Call(c, request)
 		})
 	parts := []string{"one", "two", "three"}
-	service.ServeStream(plugin, service.StreamJSON[llm.Request, llm.Delta, llm.Response]("/stream")).
-		Access(service.AccessAllowlist, "@agent").
-		Handle(func(_ *sdk.ServiceContext, _ llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
+	rpc.RegisterStream(plugin, rpc.StreamJSON[llm.Request, llm.Delta, llm.Response]("/stream")).
+		Access(rpc.AccessAllowlist, "@agent").
+		Handle(func(c *sdk.RPCContext, request llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
 			var delivered strings.Builder
 			for index, text := range parts {
 				if err := emit(llm.Delta{RequestID: "extensions", Sequence: uint64(index), Text: text}); err != nil {
+					if request.Model == rejectedModel {
+						// 等待 Core 撤销提供方调用，避免先返回终态掩盖缺失的取消。
+						<-c.Done()
+						cancelled <- c.Err()
+					}
 					return llm.Response{Text: delivered.String()}, err
 				}
 				delivered.WriteString(text)
 			}
-			return llm.Response{Text: delivered.String(), Model: pluginID}, nil
+
+			final := llm.Response{Text: delivered.String(), Model: pluginID}
+			if request.Model == partialModel {
+				return final, errcode.FailedPrecondition.New(partialMessage)
+			}
+			return final, nil
 		})
-	service.Serve(agent, service.JSON[llm.Request, llm.Response]("/exercise")).
-		Handle(func(c *sdk.ServiceContext, request llm.Request) (llm.Response, error) {
+	rpc.Register(agent, rpc.JSON[llm.Request, llm.Response]("/exercise")).
+		Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 			// 1. 发现保留声明，并按当前 Agent 角色放行 allowlist。
-			descriptors, err := service.Discover(c, service.Filter{InputSchemaID: llm.SchemaIn, InputSchemaVersion: 1, OutputSchemaID: llm.SchemaOut, OutputSchemaVersion: 1})
+			descriptors, err := rpc.Discover(c, rpc.Filter{InputSchemaID: llm.SchemaIn, InputSchemaVersion: 1, OutputSchemaID: llm.SchemaOut, OutputSchemaVersion: 1})
 			if err != nil {
 				return llm.Response{}, err
 			}
@@ -129,6 +145,42 @@ func TestServiceExtensions(t *testing.T) {
 			}
 			if len(chunks) != len(parts) || final.Text != strings.Join(chunks, "") || final.Model != pluginID {
 				return final, fmt.Errorf("stream final = %+v, chunks = %v", final, chunks)
+			}
+
+			// 4. 业务错误随有效终态返回，已确认的增量仍然可用。
+			request.Model = partialModel
+			var partialChunks []string
+			partial, err := stream.Call(c, request, func(delta llm.Delta) error {
+				partialChunks = append(partialChunks, delta.Text)
+				return nil
+			})
+			var business *errcode.Error
+			if !errors.As(err, &business) || business.Code != errcode.FailedPrecondition || business.Message != partialMessage ||
+				partial != final || !slices.Equal(partialChunks, parts) {
+				return partial, fmt.Errorf("partial stream final = %+v, chunks = %v, error = %w", partial, partialChunks, err)
+			}
+
+			// 5. 拒收第二段，保留原本地错误，并确认取消传播到了提供方。
+			request.Model = rejectedModel
+			reject := errors.New("consumer refused the second delta")
+			var received []string
+			_, err = stream.Call(c, request, func(delta llm.Delta) error {
+				received = append(received, delta.Text)
+				if delta.Sequence == 1 {
+					return reject
+				}
+				return nil
+			})
+			if !errors.Is(err, reject) || errcode.Of(err) != errcode.Cancelled || !slices.Equal(received, parts[:2]) {
+				return llm.Response{}, fmt.Errorf("rejected stream chunks = %v, error = %w", received, err)
+			}
+			select {
+			case err := <-cancelled:
+				if !errors.Is(err, context.Canceled) {
+					return llm.Response{}, fmt.Errorf("provider context after stream rejection: %w", err)
+				}
+			case <-c.Done():
+				return llm.Response{}, fmt.Errorf("provider did not observe cancellation: %w", c.Err())
 			}
 			return llm.Response{Text: result.Text + "/" + final.Text}, nil
 		})

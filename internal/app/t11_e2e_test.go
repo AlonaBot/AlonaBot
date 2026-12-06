@@ -34,7 +34,7 @@ import (
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"google.golang.org/protobuf/proto"
 )
@@ -89,12 +89,12 @@ func t11Plugin(mode string) *sdk.Plugin {
 		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
 	}})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
+	rpc.Register(p, rpc.JSON[t11Command, t11Reply](id+"/probe")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
 
 	if mode == "t11-provider" {
 		// 1. 保留一个纯 RPC 和一个与工具同短名的 RPC，分别返回可区分的结果。
 		for _, name := range []string{"rpc", "direct"} {
-			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+name)).Access(serviceapi.AccessPublic).Handle(func(_ *sdk.ServiceContext, in t11Arguments) (t11Arguments, error) {
+			rpc.Register(p, rpc.JSON[t11Arguments, t11Arguments](id+"/"+name)).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, in t11Arguments) (t11Arguments, error) {
 				in.Value = "rpc:" + name
 				return in, nil
 			})
@@ -171,7 +171,7 @@ func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Rep
 		if err := json.Unmarshal([]byte(in.Arguments), &arguments); err != nil {
 			return out, err
 		}
-		result, err = serviceapi.JSON[t11Arguments, t11Arguments](in.Name).Call(c.Context(), arguments)
+		result, err = rpc.JSON[t11Arguments, t11Arguments](in.Name).Call(c.Context(), arguments)
 		out.Result = result.Value
 	case "operation":
 		err = toolapi.Confirm(c.Context(), in.Name, in.Summary, toolapi.Unspecified)

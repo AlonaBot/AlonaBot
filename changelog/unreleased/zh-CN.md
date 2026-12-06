@@ -36,7 +36,9 @@
 
 ### Changed
 
-- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `tool.Register`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `service.Serve` 注册。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
+- **RPC 源码接口变更**。类型化 RPC 迁入 `sdk/rpc`，原 `sdk/service` 已移除。普通 RPC 使用 `rpc.Register` 注册，流式 RPC 使用 `rpc.RegisterStream` 注册，两者的 Handler 均改用 `*sdk.RPCContext`。完成迁移后，使用配套 SDK 重新构建组件。
+
+- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `tool.Register`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `rpc.Register` 注册。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
 
 - **协议升级至 2.0**。Core、插件、Adapter、Agent 和 WebUI 须配套 SDK 重新构建；旧主版本认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径和既有载荷 Schema 版本保留。编辑正文新增单条已声明扩展及可选按钮，沿用一次 Editor 调用、完整回执错误与失败租约回收。
 

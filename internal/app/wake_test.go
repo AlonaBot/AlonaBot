@@ -269,7 +269,7 @@ import (
  pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/rule"
- "github.com/AlonaBot/AlonaBot/sdk/service"
+ "github.com/AlonaBot/AlonaBot/sdk/rpc"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 func observe(kind string) error {
@@ -293,7 +293,7 @@ func New() *sdk.Plugin {
  p.Command("ping").Rule(rule.ToMe()).Handle(func(c *sdk.CommandContext) error {
   ev:=c.Event();if c.User()!="loop:alice" || c.Session()!="loop:group#topic" || ev.Actor.ExternalUserID!="alice" { return fmt.Errorf("trusted command context changed") };return observe("command")
  })
- service.Serve(p, service.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.ServiceContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
+ rpc.Register(p, rpc.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.RPCContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
   if err := observe("service"); err != nil { return nil,err }; return &pb.PublishResponse{EventId:in.EventName},nil
  })
  p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request) {

@@ -5,8 +5,8 @@
 // Run 把 log/slog 的默认 Logger 换成写 stderr 的 JSON 行，按 Core 下发的级别过滤。
 //
 // 包的组成：[Plugin] 持有登记状态，[SubPlugin] 提供一层逻辑子插件，[CommandGroup] 组织命令路径与权限；
-// 注册收集在运行前统一检查；类型化服务、工具、事件、任务与按钮分别由 service、tool、pubsub、task、button 子包声明。
-// [CommandContext]、[EventContext]、[ServiceContext]、[ToolContext] 等视图按回调职责提供操作，随各自回调结束而失效。
+// 注册收集在运行前统一检查；类型化 RPC、工具、事件、任务与按钮分别由 rpc、tool、pubsub、task、button 子包声明。
+// [CommandContext]、[EventContext]、[RPCContext]、[ToolContext] 等视图按回调职责提供操作，随各自回调结束而失效。
 // 自动回复型命令返回 [message.Content]，由 Core 在显式发送完成后发送一次。
 // [CommandContext.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
 // HTTP 路由由 SDK 托管 Listener 并校验 Session 凭证；定时任务由 Core Scheduler 触发。

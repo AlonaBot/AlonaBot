@@ -109,7 +109,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 			continue
 		}
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
-		if !slices.Contains(pkg.Imports, sdkPath) && !slices.Contains(pkg.Imports, toolPath) && !slices.ContainsFunc(pkg.Imports, func(path string) bool { _, source := s.syntax[path]; return source }) {
+		if !slices.Contains(pkg.Imports, sdkPath) && !slices.Contains(pkg.Imports, toolPath) && !slices.Contains(pkg.Imports, rpcPath) && !slices.ContainsFunc(pkg.Imports, func(path string) bool { _, source := s.syntax[path]; return source }) {
 			continue
 		}
 		for _, name := range pkg.CompiledGoFiles {
@@ -152,6 +152,8 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 	}
 	return i, nil
 }
+
+const rpcPath = sdkPath + "/rpc"
 
 const serviceSchemaDraft = "https://json-schema.org/draft/2020-12/schema"
 
@@ -198,101 +200,378 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 		b.codecs = append(b.codecs, serviceCodec{entry.path + "." + entry.name, pkg.Scope().Lookup(entry.name).Type().Underlying().(*types.Interface)})
 	}
 
-	// 2. 保留既有 SDK 声明及其外部引用的扫描范围。
+	// 2. 从构造器沿实际引用生成 RPC Schema；Tool 与 Task/PubSub 保留独立类型规则。
+	if err := b.rpcSchemasFrom(importer.info, paths); err != nil {
+		return err
+	}
+	b.checkMessageDeclarations(importer.info, paths)
+	return b.toolSchemasFrom(importer.info)
+}
+
+// checkMessageDeclarations 保留 Task 与 PubSub 的具名类型检查；Task 另要求参数编码为对象。
+func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []string) {
+	const taskPath = sdkPath + "/task"
+	const pubsubPath = sdkPath + "/pubsub"
+
+	// 1. 收集本模块引用的 Task 类型，使依赖模块的对应声明进入同一检查范围。
+	s := b.scan
 	localFiles := make(map[string]bool)
-	for _, path := range paths {
+	for _, path := range append(slices.Clone(paths), sdkPath+"/llm", sdkPath+"/agent", sdkPath+"/agent/hook", sdkPath+"/agent/goal") {
 		for _, file := range s.syntax[path] {
 			localFiles[s.files.Position(file.Pos()).Filename] = true
 		}
 	}
-	// 公开 Agent 封装隐藏了具体 Spec；导入封装时一并生成其固定公共契约。
-	for path, files := range s.syntax {
-		if path == sdkPath+"/llm" || path == sdkPath+"/agent" || path == sdkPath+"/agent/hook" || path == sdkPath+"/agent/goal" {
-			for _, file := range files {
-				localFiles[s.files.Position(file.Pos()).Filename] = true
-			}
-		}
-	}
-	// 声明值保留类型参数，用它们匹配依赖模块中的 JSON 与 Task 实例。
 	var referenced []types.Type
-	for expr, value := range importer.info.Types {
+	for expr, value := range info.Types {
 		if !value.IsValue() {
 			continue
 		}
 		if !localFiles[s.files.Position(expr.Pos()).Filename] {
-			// 包装函数中的变量引用也需要 Schema，未使用声明的初始化表达式不参与。
 			switch expr.(type) {
 			case *ast.Ident, *ast.SelectorExpr:
 			default:
 				continue
 			}
 		}
-		named, ok := types.Unalias(value.Type).(*types.Named)
-		if ok && named.Obj().Pkg() != nil && (named.Obj().Pkg().Path() == sdkPath+"/service" && (named.Obj().Name() == "Spec" || named.Obj().Name() == "StreamSpec") || named.Obj().Pkg().Path() == sdkPath+"/task" && named.Obj().Name() == "Type") {
-			referenced = append(referenced, named)
+		if namedType(value.Type, taskPath, "Type") != nil {
+			referenced = append(referenced, value.Type)
 		}
 	}
-	var instances []*ast.Ident
-	for ident := range importer.info.Instances {
-		instances = append(instances, ident)
-	}
-	slices.SortFunc(instances, func(a, b *ast.Ident) int { return int(a.Pos() - b.Pos()) })
+
+	// 2. 按源码位置校验实际的 Define 实例；两类声明均无需生成资源。
+	instances := slices.SortedFunc(maps.Keys(info.Instances), func(a, b *ast.Ident) int { return int(a.Pos() - b.Pos()) })
 	for _, ident := range instances {
-		object := importer.info.Uses[ident]
-		fn, ok := object.(*types.Func)
-		if !ok || fn.Pkg() == nil || !(fn.Pkg().Path() == sdkPath+"/service" && slices.Contains([]string{"JSON", "Proto", "StreamJSON"}, fn.Name()) || fn.Pkg().Path() == sdkPath+"/pubsub" && fn.Name() == "Define" || fn.Pkg().Path() == sdkPath+"/task" && fn.Name() == "Define") {
+		fn, ok := info.Uses[ident].(*types.Func)
+		if !ok || fn.Pkg() == nil || fn.Name() != "Define" {
 			continue
 		}
+		path := fn.Pkg().Path()
+		if path != taskPath && path != pubsubPath {
+			continue
+		}
+		instance := info.Instances[ident]
 		if !localFiles[s.files.Position(ident.Pos()).Filename] {
-			if fn.Name() != "JSON" && fn.Name() != "StreamJSON" && fn.Pkg().Path() != sdkPath+"/task" {
-				continue
-			}
-			result := importer.info.Instances[ident].Type.(*types.Signature).Results().At(0).Type()
-			if !slices.ContainsFunc(referenced, func(typ types.Type) bool { return types.Identical(typ, result) }) {
+			result := instance.Type.(*types.Signature).Results().At(0).Type()
+			if path != taskPath || !slices.ContainsFunc(referenced, func(typ types.Type) bool { return types.Identical(typ, result) }) {
 				continue
 			}
 		}
-		args := importer.info.Instances[ident].TypeArgs
-		generic := false
-		for index := range args.Len() {
-			if _, ok := types.Unalias(args.At(index)).(*types.TypeParam); ok {
-				generic = true
-			}
-		}
-		if generic {
+		typ := types.Unalias(instance.TypeArgs.At(0))
+		if _, generic := typ.(*types.TypeParam); generic {
 			continue
-		} // 泛型转发由消费端具体的 Spec 或 StreamSpec 生成 Schema。
-		for index := range args.Len() {
-			typ := types.Unalias(args.At(index))
-			// Protobuf 的指针参数绑定包级消息类型，service.JSON 与 pubsub.Define 仍要求值类型。
-			if pointer, ok := typ.(*types.Pointer); ok && fn.Name() == "Proto" {
-				typ = types.Unalias(pointer.Elem())
+		}
+		if schemaNamedType(typ) == nil {
+			s.diagnostic(ident.Pos(), "service type must be a package-level named non-generic type: "+typ.String())
+			continue
+		}
+		if path == taskPath {
+			schema := b.schema(typ, ident.Pos())
+			if schema != nil && schema.Type != "object" && !slices.Contains(schema.Types, "object") {
+				s.diagnostic(ident.Pos(), "task parameters must encode a JSON object: "+typ.String())
 			}
-			named, ok := typ.(*types.Named)
-			if !ok || named.Obj().Pkg() == nil || named.Obj().Parent() != named.Obj().Pkg().Scope() || named.TypeParams().Len() != 0 || named.TypeArgs().Len() != 0 {
-				s.diagnostic(ident.Pos(), "service type must be a package-level named non-generic type: "+typ.String())
-				continue
-			}
-			// Task 复用完整 JSON 类型检查，但不增加生成结果或运行期 Schema 依赖。
-			if fn.Pkg().Path() == sdkPath+"/task" {
-				schema := b.schema(typ, ident.Pos())
-				if schema != nil && schema.Type != "object" && !slices.Contains(schema.Types, "object") {
-					s.diagnostic(ident.Pos(), "task parameters must encode a JSON object: "+typ.String())
+		}
+	}
+}
+
+// rpcSchemaWalker 跟踪可达的函数与包级值；同一声明在不同具体实参下分别检查。
+type rpcSchemaWalker struct {
+	builder      *serviceBuilder
+	info         *types.Info
+	declarations map[types.Object][]ast.Node
+	visited      map[types.Object][][]types.Type
+}
+
+// rpcSchemasFrom 索引构建视图中的声明，从本模块展开 RPC 构造器的实际来源。
+func (b *serviceBuilder) rpcSchemasFrom(info *types.Info, paths []string) error {
+	walker := rpcSchemaWalker{builder: b, info: info, declarations: make(map[types.Object][]ast.Node), visited: make(map[types.Object][][]types.Type)}
+
+	// 1. 先索引全部函数体与包级初始值，使 init 能找到其他文件中的辅助函数。
+	var initializers []*types.Func
+	for path, files := range b.scan.syntax {
+		if path == rpcPath {
+			continue // RPC 公开入口由声明身份识别，库内编解码细节无需展开。
+		}
+		for _, file := range files {
+			for _, declaration := range file.Decls {
+				switch declaration := declaration.(type) {
+				case *ast.FuncDecl:
+					if declaration.Body != nil {
+						function := info.Defs[declaration.Name].(*types.Func)
+						walker.declarations[function] = []ast.Node{declaration.Body}
+						if declaration.Recv == nil && declaration.Name.Name == "init" {
+							initializers = append(initializers, function)
+						}
+					}
+				case *ast.GenDecl:
+					if declaration.Tok == token.VAR {
+						for _, spec := range declaration.Specs {
+							walker.indexValueSpec(spec.(*ast.ValueSpec))
+						}
+					}
 				}
-				continue
-			}
-			// 声明处共用类型检查，只有 JSON 声明需要生成 Schema。
-			if fn.Name() != "JSON" && fn.Name() != "StreamJSON" {
-				continue
-			}
-			if err := b.publishSchema(named, ident.Pos(), false); err != nil {
-				return err
 			}
 		}
 	}
 
-	// 3. 独立工具登记可能藏在只接受处理函数的泛型包装中。
-	return b.toolSchemasFrom(importer.info)
+	// 2. 将 init 及同包辅助函数中的赋值关联到各自变量。
+	visited := make(map[*types.Func]bool)
+	for _, function := range initializers {
+		walker.indexInitAssignments(function, visited)
+	}
+
+	// 3. 本模块的非泛型函数与包级初始化是扫描入口，外部声明按引用展开。
+	for _, path := range paths {
+		if path == rpcPath {
+			continue
+		}
+		for _, file := range b.scan.syntax[path] {
+			for _, declaration := range file.Decls {
+				switch declaration := declaration.(type) {
+				case *ast.FuncDecl:
+					function := info.Defs[declaration.Name].(*types.Func)
+					if wrapperTypeParams(function).Len() == 0 {
+						if err := walker.follow(function, nil, nil); err != nil {
+							return err
+						}
+					}
+				case *ast.GenDecl:
+					if err := walker.inspect(declaration, nil, nil); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// indexInitAssignments 沿 init 可达的同包函数记录变量赋值；visited 避免重复索引和递归环。
+func (w *rpcSchemaWalker) indexInitAssignments(function *types.Func, visited map[*types.Func]bool) {
+	sources := w.declarations[function]
+	if len(sources) == 0 || visited[function] {
+		return
+	}
+	visited[function] = true
+
+	ast.Inspect(sources[0], func(node ast.Node) bool {
+		switch node := node.(type) {
+		case *ast.AssignStmt:
+			for index, lhs := range node.Lhs {
+				if ident, ok := ast.Unparen(lhs).(*ast.Ident); ok {
+					w.indexInitialValue(ident, index, node.Rhs)
+				}
+			}
+		case *ast.ValueSpec:
+			w.indexValueSpec(node)
+		case *ast.CallExpr:
+			callee := ast.Unparen(node.Fun)
+			switch indexed := callee.(type) {
+			case *ast.IndexExpr:
+				callee = indexed.X
+			case *ast.IndexListExpr:
+				callee = indexed.X
+			}
+
+			var ident *ast.Ident
+			switch callee := ast.Unparen(callee).(type) {
+			case *ast.Ident:
+				ident = callee
+			case *ast.SelectorExpr:
+				ident = callee.Sel
+			}
+			if helper, ok := w.info.Uses[ident].(*types.Func); ok && helper.Pkg() == function.Pkg() {
+				w.indexInitAssignments(helper.Origin(), visited)
+			}
+		}
+		return true
+	})
+}
+
+// indexValueSpec 记录包级或 init 局部变量声明的初始值。
+func (w *rpcSchemaWalker) indexValueSpec(spec *ast.ValueSpec) {
+	for index, ident := range spec.Names {
+		w.indexInitialValue(ident, index, spec.Values)
+	}
+}
+
+// indexInitialValue 追加变量对应的初始化表达式，多返回值赋值共享同一个表达式。
+func (w *rpcSchemaWalker) indexInitialValue(ident *ast.Ident, index int, expressions []ast.Expr) {
+	if len(expressions) == 0 {
+		return
+	}
+	variable, ok := w.info.ObjectOf(ident).(*types.Var)
+	if !ok {
+		return
+	}
+	if len(expressions) == 1 {
+		index = 0
+	}
+	w.declarations[variable] = append(w.declarations[variable], expressions[index])
+}
+
+// follow 展开可达声明并按具体实参去重；局部变量沿用所在函数的类型参数映射。
+func (w *rpcSchemaWalker) follow(object types.Object, params *types.TypeParamList, args []types.Type) error {
+	sources, ok := w.declarations[object]
+	if !ok {
+		return nil
+	}
+
+	switch object := object.(type) {
+	case *types.Func:
+		params = wrapperTypeParams(object)
+	case *types.Var:
+		if object.Parent() == object.Pkg().Scope() {
+			params, args = nil, nil // 包级变量独立于引用它的函数实例。
+		}
+	}
+	if slices.ContainsFunc(w.visited[object], func(previous []types.Type) bool {
+		return slices.EqualFunc(previous, args, types.Identical)
+	}) {
+		return nil
+	}
+
+	w.visited[object] = append(w.visited[object], args)
+	for _, source := range sources {
+		if err := w.inspect(source, params, args); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inspect 从当前声明读取变量、函数实例和方法接收者，将包装实参代入下一层引用。
+func (w *rpcSchemaWalker) inspect(source ast.Node, params *types.TypeParamList, args []types.Type) error {
+	var err error
+	ast.Inspect(source, func(node ast.Node) bool {
+		if err != nil {
+			return false
+		}
+
+		switch node := node.(type) {
+		case *ast.Ident:
+			object := w.info.Uses[node]
+			switch object := object.(type) {
+			case *types.Var:
+				err = w.follow(object, params, args)
+			case *types.Func:
+				// 方法选择由 SelectorExpr 展开，包含接收者的实际类型。
+				if object.Signature().Recv() != nil {
+					break
+				}
+				funcArgs := w.info.Instances[node].TypeArgs
+				if object.Pkg() != nil && object.Pkg().Path() == rpcPath {
+					err = w.constructor(object, node, params, args)
+				} else {
+					err = w.follow(object.Origin(), nil, instantiateTypes(funcArgs, params, args))
+				}
+			}
+		case *ast.SelectorExpr:
+			if selection := w.info.Selections[node]; selection != nil && selection.Kind() != types.FieldVal {
+				method := selection.Obj().(*types.Func)
+				if receiver, generic := types.Unalias(selection.Recv()).(*types.TypeParam); generic {
+					actual := substituteToolType(receiver, params, args)
+					resolved, _, _ := types.LookupFieldOrMethod(actual, false, method.Pkg(), method.Name())
+					method, _ = resolved.(*types.Func)
+				}
+				if method != nil {
+					err = w.method(method, params, args)
+				}
+			}
+		}
+		return err == nil
+	})
+	return err
+}
+
+// constructor 按真实 SDK 入口和实例签名辨认编码；登记的 Schema 来自其声明值的构造器。
+func (w *rpcSchemaWalker) constructor(fn *types.Func, ident *ast.Ident, params *types.TypeParamList, args []types.Type) error {
+	instance := w.info.Instances[ident]
+	switch fn.Origin().Name() {
+	case "Register", "RegisterStream":
+		// inspect 会继续访问实参，沿实际声明值追溯编码。
+		return nil
+	case "JSON", "Proto", "StreamJSON":
+	default:
+		return nil
+	}
+
+	name := "Method"
+	if fn.Name() == "StreamJSON" {
+		name = "Stream"
+	}
+	result := instance.Type.(*types.Signature).Results().At(0).Type()
+	declaration := namedType(result, rpcPath, name)
+	return w.builder.publishRPCSchemas(instantiateTypes(declaration.TypeArgs(), params, args), ident.Pos(), fn.Name() == "Proto")
+}
+
+// method 展开包装接收者的方法；RPC Call 的 Schema 由其接收者引用的实际构造器提供。
+func (w *rpcSchemaWalker) method(method *types.Func, params *types.TypeParamList, args []types.Type) error {
+	receiver := method.Signature().Recv().Type()
+	if method.Name() == "Call" && (namedType(receiver, rpcPath, "Method") != nil || namedType(receiver, rpcPath, "Stream") != nil) {
+		return nil
+	}
+	actual := substituteToolType(receiver, params, args)
+	if pointer, ok := actual.(*types.Pointer); ok {
+		actual = types.Unalias(pointer.Elem())
+	}
+	if named, ok := actual.(*types.Named); ok {
+		return w.follow(method.Origin(), nil, slices.Collect(named.TypeArgs().Types()))
+	}
+	return nil
+}
+
+// instantiateTypes 以外层包装的实参替换下一层声明中的类型参数，保留实参顺序。
+func instantiateTypes(list *types.TypeList, params *types.TypeParamList, args []types.Type) []types.Type {
+	var actual []types.Type
+	for typ := range list.Types() {
+		actual = append(actual, substituteToolType(typ, params, args))
+	}
+	return actual
+}
+
+// namedType 按原始具名声明与包身份匹配，返回去别名后的具体实例。
+func namedType(typ types.Type, path string, name string) *types.Named {
+	if named, ok := types.Unalias(typ).(*types.Named); ok {
+		origin := named.Origin().Obj()
+		if origin.Pkg() != nil && origin.Pkg().Path() == path && origin.Name() == name {
+			return named
+		}
+	}
+	return nil
+}
+
+// schemaNamedType 识别生成资源使用的包级具名非泛型类型。
+func schemaNamedType(typ types.Type) *types.Named {
+	named, ok := types.Unalias(typ).(*types.Named)
+	if ok && named.Obj().Pkg() != nil && named.Obj().Parent() == named.Obj().Pkg().Scope() && named.TypeParams().Len() == 0 && named.TypeArgs().Len() == 0 {
+		return named
+	}
+	return nil
+}
+
+// publishRPCSchemas 按构造器编码检查输入、输出与可选增量类型，只发布 JSON Schema。
+func (b *serviceBuilder) publishRPCSchemas(args []types.Type, pos token.Pos, protobuf bool) error {
+	for _, arg := range args {
+		typ := types.Unalias(arg)
+		if protobuf {
+			if pointer, ok := typ.(*types.Pointer); ok {
+				typ = types.Unalias(pointer.Elem())
+			}
+			if schemaNamedType(typ) == nil || types.IsInterface(typ) {
+				b.scan.diagnostic(pos, "protobuf type must be a package-level concrete named message type: "+arg.String())
+			}
+			continue
+		}
+		named := schemaNamedType(typ)
+		if named == nil {
+			b.scan.diagnostic(pos, "service type must be a package-level named non-generic type: "+typ.String())
+			continue
+		}
+		if err := b.publishSchema(named, pos, false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type serviceCodec struct {
@@ -653,6 +932,7 @@ func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schem
 	return nil
 }
 
+// structure 按 JSON 字段名和省略规则生成对象 Schema，展开匿名结构体。
 func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
 	schema := &jsonschema.Schema{Type: "object", Properties: make(map[string]*jsonschema.Schema)}
 	for index := range typ.NumFields() {
@@ -708,6 +988,7 @@ func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
 	return schema
 }
 
+// property 按声明顺序追加字段，名称冲突时保留已有字段并记录诊断。
 func (b *serviceBuilder) property(schema *jsonschema.Schema, name string, child *jsonschema.Schema, pos token.Pos) {
 	if _, exists := schema.Properties[name]; exists {
 		b.scan.diagnostic(pos, "duplicate service JSON name "+strconv.Quote(name))
@@ -733,6 +1014,7 @@ func (b *serviceBuilder) marshal(schema *jsonschema.Schema) ([]byte, error) {
 	return json.Marshal(object)
 }
 
+// exactBounds 递归替换待序列化对象中的整数边界，保留其余 Schema 字段。
 func (b *serviceBuilder) exactBounds(schema *jsonschema.Schema, object map[string]any) {
 	if bounds, ok := b.bounds[schema]; ok {
 		object["minimum"], object["maximum"] = bounds[0], bounds[1]
@@ -752,6 +1034,7 @@ func (b *serviceBuilder) exactBounds(schema *jsonschema.Schema, object map[strin
 	}
 }
 
+// checkConstructor 校验入口 New 的签名，错误追加到扫描诊断。
 func (s *scan) checkConstructor(pkg *types.Package) {
 	object := pkg.Scope().Lookup("New")
 	fn, ok := object.(*types.Func)
@@ -773,6 +1056,7 @@ func (s *scan) checkConstructor(pkg *types.Package) {
 	}
 }
 
+// migrationCalls 检查工程是否混用全量迁移和版本化迁移登记，冲突时记录诊断。
 func (s *scan) migrationCalls(info *types.Info, paths []string) {
 	var self, versioned []token.Pos
 	for _, path := range paths {

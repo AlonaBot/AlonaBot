@@ -29,8 +29,8 @@ type EventContext struct{ handlerContext }
 // RuleContext 提供条件判断期间的事件、匹配和传播操作。
 type RuleContext struct{ eventContext }
 
-// ServiceContext 提供服务调用方、继承身份与会话操作。
-type ServiceContext struct{ conversationContext }
+// RPCContext 提供可信直接调用方、继承身份与会话操作，父调用绑定仅在 Handler 内有效。
+type RPCContext struct{ conversationContext }
 
 // ToolContext 提供工具回调期间的可信调用方、继承身份和会话操作。
 type ToolContext struct{ conversationContext }
@@ -57,7 +57,7 @@ var (
 	_ context.Context = (*CommandContext)(nil)
 	_ context.Context = (*EventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
-	_ context.Context = (*ServiceContext)(nil)
+	_ context.Context = (*RPCContext)(nil)
 	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
@@ -201,8 +201,8 @@ func (c *RuleContext) StopPropagation() { c.call.StopPropagation() }
 // StopPropagation 终止当前入站事件的后续分发。
 func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
 
-// Caller 返回 Core 下发的服务直接调用方插件 ID。
-func (c *ServiceContext) Caller() string { return c.call.Caller() }
+// Caller 返回 Core 下发的直接调用插件 ID；Core 直接调用时为空。
+func (c *RPCContext) Caller() string { return c.call.Caller() }
 
 // Caller 返回 Core 下发的直接调用方插件 ID。
 func (c *ToolContext) Caller() string { return c.call.Caller() }

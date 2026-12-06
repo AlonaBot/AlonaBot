@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/pubsub"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 const (
@@ -37,7 +37,7 @@ type NotesSnapshot struct {
 }
 
 var (
-	notesService   = service.JSON[NotesQuery, NotesSnapshot]("echo/notes")
+	notesService   = rpc.JSON[NotesQuery, NotesSnapshot]("echo/notes")
 	notesPublished = pubsub.Define[NotesSnapshot]("echo/notes_published")
 )
 
@@ -78,7 +78,7 @@ func registerCommands(p *sdk.Plugin) {
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
 	// 2. 暴露当前快照，并让订阅维护最近一次接收的快照。
-	service.Serve(p, notesService).Access(service.AccessPublic).Handle(func(_ *sdk.ServiceContext, _ NotesQuery) (NotesSnapshot, error) {
+	rpc.Register(p, notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (NotesSnapshot, error) {
 		return book.snapshot(), nil
 	})
 	pubsub.Subscribe(p, notesPublished).Handle(func(_ *sdk.SubscriptionContext, snapshot NotesSnapshot) error {

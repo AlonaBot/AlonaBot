@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 type serviceContextInfo struct {
@@ -29,8 +29,8 @@ func TestServiceInvocationContext(t *testing.T) {
 			},
 		})
 	}
-	declaration := service.JSON[serviceContextInfo, serviceContextInfo]("context-provider/conversation.reset")
-	service.Serve(provider, declaration).Access(service.AccessPublic).Handle(func(c *sdk.ServiceContext, _ serviceContextInfo) (serviceContextInfo, error) {
+	declaration := rpc.JSON[serviceContextInfo, serviceContextInfo]("context-provider/conversation.reset")
+	rpc.Register(provider, declaration).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
 		return serviceContextInfo{ChatType: c.ChatType(), User: c.User(), Session: c.Session()}, nil
 	})
 	caller.Command("new").Handle(func(c *sdk.CommandContext) (message.Content, error) {

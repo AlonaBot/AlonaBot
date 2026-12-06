@@ -369,7 +369,7 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
 	scenarioRecoveryWrite(t, path, string(raw))
 
 	// 2. 仅在临时插件加入观测与候选写入，复用原恢复插件的数据库及故障入口。
-	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\neventapi \"github.com/AlonaBot/AlonaBot/sdk/event\"\nruleapi \"github.com/AlonaBot/AlonaBot/sdk/rule\"\n\"github.com/AlonaBot/AlonaBot/sdk/service\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
+	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\neventapi \"github.com/AlonaBot/AlonaBot/sdk/event\"\nruleapi \"github.com/AlonaBot/AlonaBot/sdk/rule\"\n\"github.com/AlonaBot/AlonaBot/sdk/rpc\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
 	source = strings.Replace(source, "func main() {", `type gateArgs struct{}
 func observe(kind string)error{f,err:=os.OpenFile("requests",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{return err};_,err=fmt.Fprintf(f,"%d %s\n",os.Getpid(),kind);closeErr:=f.Close();if err!=nil{return err};return closeErr}
 func main() {`, 1)
@@ -377,7 +377,7 @@ func main() {`, 1)
 	source = strings.Replace(source, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  p.Command("gate").Handle(func(*sdk.CommandContext)error{return observe("command")})
  p.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(*sdk.EventContext)error{return observe("event")})
- service.Serve(p,service.JSON[gateArgs,gateArgs]("recovery/gate")).Access(service.AccessPublic).Handle(func(*sdk.ServiceContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
+ rpc.Register(p,rpc.JSON[gateArgs,gateArgs]("recovery/gate")).Access(rpc.AccessPublic).Handle(func(*sdk.RPCContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
  pubsub.Subscribe(p,pubsub.Define[gateArgs]("gateprobe/pulse")).Handle(func(*sdk.SubscriptionContext,gateArgs)error{return observe("bus")})
  p.Every("gate",time.Second).Handle(func(*sdk.TaskContext)error{return observe("job")})
 `, 1)
@@ -402,14 +402,14 @@ func main() {`, 1)
 }
 
 const scenarioRecoveryProbeSource = `package main
-import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/genimpl";"github.com/AlonaBot/AlonaBot/sdk/service";"github.com/AlonaBot/AlonaBot/sdk/pubsub")
+import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/genimpl";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub")
 type gateArgs struct{}
 func init(){genimpl.Register("main",genimpl.Resources{ServiceSchemas:map[string][]byte{"main.gateArgs":[]byte("{\"type\":\"object\"}")}})}
 func main(){p:=sdk.NewPlugin()
  p.Every("clock",time.Second).Handle(func(*sdk.TaskContext)error{if err:=os.WriteFile("clock.next",[]byte(fmt.Sprint(time.Now().UnixMilli())),0600);err!=nil{return err};return os.Rename("clock.next","clock")})
  for _,action:=range []string{"service","bus"}{p.Route("POST","/"+action).HandleFunc(func(w http.ResponseWriter,r *http.Request){
   f,err:=os.OpenFile("attempts",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{http.Error(w,err.Error(),500);return};_,err=fmt.Fprintln(f,action);closeErr:=f.Close();if err!=nil{http.Error(w,err.Error(),500);return};if closeErr!=nil{http.Error(w,closeErr.Error(),500);return}
-  if action=="service"{_,err=service.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Define[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
+  if action=="service"{_,err=rpc.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Define[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
   result:="";if err!=nil{result=err.Error()};if err:=json.NewEncoder(w).Encode(map[string]string{"error":result});err!=nil{slog.Error("write probe","error",err)}
  })}
  if err:=sdk.Run(p);err!=nil{slog.Error("probe failed","error",err);os.Exit(1)}

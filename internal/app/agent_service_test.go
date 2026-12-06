@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -35,11 +35,11 @@ func TestAgentServiceRouting(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	caller := sdk.NewPlugin()
 	genresources.Bind(caller, agentServiceResources(t, serviceCallerID, "plugin"))
-	serviceapi.Serve(caller, serviceapi.JSON[llm.Request, llm.Response](serviceCallerID+"/"+serviceGenerate)).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
+	rpc.Register(caller, rpc.JSON[llm.Request, llm.Response](serviceCallerID+"/"+serviceGenerate)).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Generate(c.Context(), req)
 	})
-	serviceapi.Serve(caller, serviceapi.JSON[llm.Request, llm.Response](serviceCallerID+"/"+servicePrivate)).Handle(func(c *sdk.ServiceContext, _ llm.Request) (llm.Response, error) {
-		_, err := serviceapi.JSON[optionsapi.Query, optionsapi.Page](serviceSource).Call(c.Context(), optionsapi.Query{Limit: 10})
+	rpc.Register(caller, rpc.JSON[llm.Request, llm.Response](serviceCallerID+"/"+servicePrivate)).Handle(func(c *sdk.RPCContext, _ llm.Request) (llm.Response, error) {
+		_, err := rpc.JSON[optionsapi.Query, optionsapi.Page](serviceSource).Call(c.Context(), optionsapi.Query{Limit: 10})
 		return llm.Response{}, err
 	})
 	const firstID = "first_agent"
@@ -103,11 +103,12 @@ func TestAgentServiceRouting(t *testing.T) {
 	check(replacementID)
 }
 
+// agentServicePeer 登记回显可信调用方的模型 RPC，并提供私有配置选项。
 func agentServicePeer(t *testing.T, id string) *sdk.Plugin {
 	t.Helper()
 	p := sdk.NewPlugin()
 	genresources.Bind(p, agentServiceResources(t, id, "agent"))
-	serviceapi.Serve(p, llm.GenerateService).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
+	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Response{Text: c.Caller() + ":" + req.Messages[0].Text, Model: id}, nil
 	})
 	optionsapi.Serve(p, "models", func(context.Context, optionsapi.Query) (optionsapi.Page, error) {

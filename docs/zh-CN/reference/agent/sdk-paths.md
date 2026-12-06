@@ -7,13 +7,13 @@
 | `sdk/agent/hook` | 八个注册函数 → 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
 | `sdk/agent/goal` | `Create/Get/List/Pause/Resume/Cancel` → `@agent/goal.create/get/list/pause/resume/cancel` |
 | `sdk/agent/goal` | `Checker(owner,id)` → 本插件 `goal.checker.<id>` |
-| `sdk/service` | `Discover` → `core.service.discover`；流式初始调用 → `core.service.stream.call`；提供方增量 → `core.service.stream.emit`；接收方回调 → `sdk.service.stream.delta` |
+| `sdk/rpc` | `Discover` → `core.service.discover`；流式初始调用 → `core.service.stream.call`；提供方增量 → `core.service.stream.emit`；接收方回调 → `sdk.service.stream.delta` |
 
-`service.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`ServeStream` 的 Handler 需要流式调用上下文。
+`rpc.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`rpc.RegisterStream` 的 Handler 需要流式调用上下文。
 
 Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`（编号为 8）。Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取这些字段。没有真实入站事件时，`c.ChatType()` 返回 `message.ChatUnspecified`。
 
-JSON Schema ID 为包导入路径加 `.` 加类型名，版本固定为 1。例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`、`sdk/agent/hook.RequestInput`（后者也使用完整模块前缀）。生成器识别 `JSON`、`StreamJSON`、公开 Agent 封装、`json.RawMessage` 与 `time.Time`。RawMessage 表示原始 JSON 值，工具 Arguments 进一步要求对象；time.Time 编码为 RFC3339 字符串。其余自定义编解码仍遵循已有生成规则。
+JSON Schema ID 为包导入路径加 `.` 加类型名，版本默认是 1，由类型的 `SchemaVersion() uint32` 覆盖。例如 `github.com/AlonaBot/AlonaBot/sdk/agent.RunRequest`、`sdk/agent/hook.RequestInput`（后者也使用完整模块前缀）。生成器追踪 `rpc.JSON`、`rpc.StreamJSON` 与 Agent 封装中的构造声明。`rpc.Proto` 沿用消息描述符和版本 1。RawMessage 表示原始 JSON 值，工具 Arguments 进一步要求对象；time.Time 编码为 RFC3339 字符串。其余自定义编解码仍遵循已有生成规则。
 
 能力名 `service_discover`、`service_role_access`、`service_reentrant`、`service_stream` 的版本均为 1，使用 HELLO/HELLO_ACK 的 supported/required/intersection 精确协商。Core 与 SDK 均广告支持，Core 按调用方认证 Session 的实际交集检查发现与流式请求。流式调用和发现缺能力返回 `Unsupported`；声明角色授权、重入或流式服务的插件在激活前同样明确返回 `Unsupported`。普通 `agent.run` 与 Goal 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 复用已存在的生成服务。
 

@@ -42,8 +42,8 @@ import (
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -878,7 +878,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 				return nil, err
 			}
 			// 出站 Hook 的递归 Send 必须由 Core 拒绝，使用同一 Session 的实际请求取证。
-			if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
+			if _, err := rpc.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 				return nil, fmt.Errorf("recursive send error: %v", err)
 			}
 			if chain.Text() == "reject" {

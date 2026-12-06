@@ -1,4 +1,4 @@
-package service
+package rpc
 
 import (
 	"context"
@@ -44,8 +44,10 @@ type Descriptor struct {
 	Optional            bool // 声明调用级错误时可被调用方跳过，见 [Builder.Optional]。
 }
 
-// Discover 查询当前调用身份可访问的有效服务，包括可按需唤醒的注册快照。
+// Discover 按当前调用身份与 Schema 查询服务，含可唤醒快照且不触发唤醒。
+// Core 按优先级、插件 ID 和路由 ID 升序返回。
 func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
+	// 1. 通过协商能力查询 Core 保存的服务描述。
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {
 		return nil, err
 	}
@@ -55,11 +57,19 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 		return nil, err
 	}
 
-	result := make([]Descriptor, 0, len(response.Services))
-	for _, item := range response.Services {
-		r := item.GetRoute()
-		s := r.GetService()
-		result = append(result, Descriptor{Target: item.Target, PluginID: item.PluginId, RouteID: r.GetRouteId(), Priority: r.GetPriority(), Encoding: s.GetEncoding(), InputSchemaID: r.GetInputSchemaId(), InputSchemaVersion: r.GetInputSchemaVersion(), OutputSchemaID: r.GetOutputSchemaId(), OutputSchemaVersion: r.GetOutputSchemaVersion(), DeltaSchemaID: s.GetDeltaSchemaId(), DeltaSchemaVersion: s.GetDeltaSchemaVersion(), Reentrant: s.GetReentrant(), Optional: s.GetOptional()})
+	// 2. 保留 Core 排序与调用方所需的登记字段。
+	result := make([]Descriptor, 0, len(response.GetServices()))
+	for _, item := range response.GetServices() {
+		route := item.GetRoute()
+		service := route.GetService()
+		result = append(result, Descriptor{
+			Target: item.GetTarget(), PluginID: item.GetPluginId(), RouteID: route.GetRouteId(),
+			Priority: route.GetPriority(), Encoding: service.GetEncoding(),
+			InputSchemaID: route.GetInputSchemaId(), InputSchemaVersion: route.GetInputSchemaVersion(),
+			OutputSchemaID: route.GetOutputSchemaId(), OutputSchemaVersion: route.GetOutputSchemaVersion(),
+			DeltaSchemaID: service.GetDeltaSchemaId(), DeltaSchemaVersion: service.GetDeltaSchemaVersion(),
+			Reentrant: service.GetReentrant(), Optional: service.GetOptional(),
+		})
 	}
 
 	return result, nil

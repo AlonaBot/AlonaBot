@@ -41,7 +41,7 @@ goal.Cancel(ctx, id string) (Goal, error)
 
 ## 对话上下文、投递与 Embedding
 
-钩子的 Builder 与 ObserverBuilder 均提供链式 Optional()，转交 service.Builder.Optional()；缺省为 required，声明通过 Descriptor.Optional 回读。
+钩子的 Builder 与 ObserverBuilder 均提供链式 Optional()，转交 rpc.Builder.Optional()；缺省为 required，声明通过 Descriptor.Optional 回读。
 
 Meta 追加 Session string（json: session,omitempty，会话 SID，仅对话轮次与定时任务有值）、HistoryKey string（history_key,omitempty，Agent 历史键，仅对话轮次有值）、Persona string（persona,omitempty，本轮人格名，内置缺省提示时为空）。
 

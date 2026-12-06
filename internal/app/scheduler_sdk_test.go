@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
@@ -48,7 +48,7 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 		if c.Event().Session != "" || c.Event().Actor != nil {
 			return fmt.Errorf("task received an actor or default target")
 		}
-		if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.NoDefaultTarget {
+		if _, err := rpc.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.NoDefaultTarget {
 			return fmt.Errorf("task default target: %v", err)
 		}
 		raw, err := json.Marshal(args)

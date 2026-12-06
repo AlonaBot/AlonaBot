@@ -36,7 +36,9 @@
 
 ### Changed
 
-- **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `tool.Register` with a `*sdk.ToolContext` handler. Keep a separate `service.Serve` declaration if the same capability also needs an RPC endpoint. Tool policies retain their `plugin_id/name` identity, and existing route snapshots remain readable.
+- **Breaking RPC source API change.** Typed RPCs move to `sdk/rpc`, and `sdk/service` has been removed. Register unary RPCs with `rpc.Register` and streaming RPCs with `rpc.RegisterStream`. Both handler types now receive `*sdk.RPCContext`. After migrating, rebuild affected components with the matching SDK.
+
+- **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `tool.Register` with a `*sdk.ToolContext` handler. If the same capability also needs an RPC endpoint, register it separately with `rpc.Register`. Tool policies retain their `plugin_id/name` identity, and existing route snapshots remain readable.
 
 - **Protocol upgraded to 2.0**. Rebuild Core, plugins, Adapters, Agent, and WebUI with matching SDK sources. Authenticated older-major peers receive `FAILED_PRECONDITION: protocol major version mismatch`. Protobuf package paths and existing payload Schema versions remain unchanged. Edits also accept one declared extension with optional buttons, preserving one Editor call, complete receipts/errors, and lease cleanup on failure.
 

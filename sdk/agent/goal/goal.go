@@ -7,7 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"time"
 )
 
@@ -101,22 +101,22 @@ type CheckerInput struct {
 }
 
 // CreateService 绑定目标创建服务。
-var CreateService = service.JSON[CreateRequest, Goal]("@agent/goal.create")
+var CreateService = rpc.JSON[CreateRequest, Goal]("@agent/goal.create")
 
 // GetService 绑定目标查询服务。
-var GetService = service.JSON[IDRequest, Goal]("@agent/goal.get")
+var GetService = rpc.JSON[IDRequest, Goal]("@agent/goal.get")
 
 // ListService 绑定目标列表服务。
-var ListService = service.JSON[ListRequest, ListResponse]("@agent/goal.list")
+var ListService = rpc.JSON[ListRequest, ListResponse]("@agent/goal.list")
 
 // PauseService 绑定协作暂停服务。
-var PauseService = service.JSON[IDRequest, Goal]("@agent/goal.pause")
+var PauseService = rpc.JSON[IDRequest, Goal]("@agent/goal.pause")
 
 // ResumeService 绑定显式恢复服务。
-var ResumeService = service.JSON[IDRequest, Goal]("@agent/goal.resume")
+var ResumeService = rpc.JSON[IDRequest, Goal]("@agent/goal.resume")
 
 // CancelService 绑定终态取消服务。
-var CancelService = service.JSON[IDRequest, Goal]("@agent/goal.cancel")
+var CancelService = rpc.JSON[IDRequest, Goal]("@agent/goal.cancel")
 
 // Create 请求 Agent 持久化并安排目标。
 func Create(ctx context.Context, req CreateRequest) (Goal, error) {
@@ -159,10 +159,10 @@ func Cancel(ctx context.Context, id string) (Goal, error) {
 }
 
 // Checker 注册当前 Agent 可访问、允许受控重入的确定性验收服务。
-func Checker(owner sdk.Registrar, id string) *service.Builder[CheckerInput, Evaluation] {
+func Checker(owner sdk.Registrar, id string) *rpc.Builder[CheckerInput, Evaluation] {
 	target := "/goal.checker." + id
 	if id == "" {
 		target = "/"
 	}
-	return service.Serve(owner, service.JSON[CheckerInput, Evaluation](target)).Access(service.AccessAllowlist, "@agent").Reentrant()
+	return rpc.Register(owner, rpc.JSON[CheckerInput, Evaluation](target)).Access(rpc.AccessAllowlist, "@agent").Reentrant()
 }
