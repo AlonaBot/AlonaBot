@@ -9,10 +9,10 @@ import (
 	"slices"
 	"time"
 
+	native "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -131,259 +131,71 @@ func ChainToProto(c message.Chain, target *pb.Target) (*pb.MessageChain, error) 
 	return chainToProto(c, target, false)
 }
 
+// chainToProto 保留 absent 链并映射共享编码错误，出站时先拒绝 Core 专属来源，再检查标准转发。
+// c 保持原值；任一片段失败时返回具体 SDK 错误，不交付部分协议链。
 func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
-	if c == nil {
-		return nil, nil
-	}
-	out := &pb.MessageChain{}
-	for _, s := range c {
-		encoded, err := segmentToProto(s, target, outbound)
-		if err != nil {
-			return nil, err
+	// 1. 公共发送边界在 Session/RPC 前拒绝标准链内的已准备平台文件。
+	if outbound {
+		if safe := checkPublicSources(c); safe != nil {
+			return nil, safe
 		}
-		out.Segments = append(out.Segments, encoded)
 	}
-	return out, nil
-}
 
-// segmentToProto 编码单个消息片段及私有往返状态，出站引用沿 enclosingTarget 补齐会话身份。
-func segmentToProto(s message.Segment, enclosingTarget *pb.Target, outbound bool) (*pb.Segment, error) {
-	if err := messagecodec.Error(s); err != nil {
-		return nil, errcode.InvalidArgument.New("encode message: " + err.Error())
-	}
-	out := &pb.Segment{}
-	switch v := s.(type) {
-	case message.MarkdownSegment:
-		out.Data = &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: v.Content}}
-	case message.TextSegment:
-		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format)), CoreMarkdown: messagecodec.IsMarkdownOrigin(v.MarkdownOrigin)}
-		for _, e := range v.Entities {
-			text.Entities = append(text.Entities, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
-		}
-		out.Data = &pb.Segment_Text{Text: text}
-	case message.ImageSegment:
-		src, err := sourceToProto(v.Source)
-		if err != nil {
-			return nil, err
-		}
-		out.Data = &pb.Segment_Image{Image: &pb.ImageSegment{Source: src, Alt: optional(v.Alt), Caption: optional(v.Caption)}}
-	case message.VideoSegment:
-		if v.Duration < 0 {
-			return nil, errcode.InvalidArgument.New("video duration must not be negative")
-		}
-		src, err := sourceToProto(v.Source)
-		if err != nil {
-			return nil, err
-		}
-		out.Data = &pb.Segment_Video{Video: &pb.VideoSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption)}}
-	case message.VoiceSegment:
-		if v.Duration < 0 {
-			return nil, errcode.InvalidArgument.New("voice duration must not be negative")
-		}
-		src, err := sourceToProto(v.Source)
-		if err != nil {
-			return nil, err
-		}
-		out.Data = &pb.Segment_Voice{Voice: &pb.VoiceSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption)}}
-	case message.FileSegment:
-		src, err := sourceToProto(v.Source)
-		if err != nil {
-			return nil, err
-		}
-		out.Data = &pb.Segment_File{File: &pb.FileSegment{Source: src, Filename: optional(v.Filename), Mime: optional(v.MIME), Caption: optional(v.Caption)}}
-	case message.MentionSegment:
-		out.Data = &pb.Segment_Mention{Mention: &pb.MentionSegment{ExternalUserId: v.ExternalUserID, Display: optional(v.Display)}}
-	case message.ReferenceSegment:
-		target, id, err := RefToProto(v.Ref)
-		if err != nil {
-			return nil, err
-		}
-		// 仅对原先省略目标且句柄未改动的引用恢复省略，跨目标发送仍保留原会话和实例。
-		if messagecodec.ImplicitReference(v) == v.Ref && SessionFromProto(target) == SessionFromProto(enclosingTarget) && target.AdapterInstanceId == enclosingTarget.GetAdapterInstanceId() {
-			target = nil
-		}
-		reference := &pb.ReferenceSegment{Target: target, OriginalPlatformMessageId: id}
-		if !outbound && v.Snapshot != nil {
-			snapshot, err := forwardItemToProto(*v.Snapshot, enclosingTarget, false)
-			if err != nil {
-				return nil, err
-			}
-			reference.Snapshot = snapshot
-		}
-		out.Data = &pb.Segment_Reference{Reference: reference}
-	case message.ButtonsSegment:
-		b := &pb.ButtonsSegment{}
-		for _, row := range v.Rows {
-			r := &pb.ButtonRow{}
-			for _, button := range row {
-				if err := messagecodec.ButtonError(button); err != nil {
-					return nil, errcode.InvalidArgument.New("encode message: " + err.Error())
-				}
-				r.Buttons = append(r.Buttons, &pb.Button{ActionId: button.ActionID, Label: button.Label, Value: optional(button.Value), CoreToken: optional(button.CoreToken), Url: optional(button.URL)})
-			}
-			b.Rows = append(b.Rows, r)
-		}
-		out.Data = &pb.Segment_Buttons{Buttons: b}
-	case message.ExtensionSegment:
-		out.Data = &pb.Segment_Extension{Extension: &pb.ExtensionSegment{AdapterId: v.AdapterID, Name: v.Name, Version: v.Version, PayloadJson: v.PayloadJSON}}
-	case message.ForwardSegment:
-		f := &pb.ForwardSegment{PlatformForwardId: optional(v.PlatformForwardID)}
-		for _, item := range v.Items {
-			next, err := forwardItemToProto(item, enclosingTarget, outbound)
-			if err != nil {
-				return nil, err
-			}
-			f.Items = append(f.Items, next)
-		}
-		out.Data = &pb.Segment_Forward{Forward: f}
-		if outbound {
-			if err := validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{out}}); err != nil {
-				var validation *validate.Error
-				if errors.As(err, &validation) {
-					return nil, errcode.Code(validation.Code).New(validation.Message)
-				}
-				return nil, err
-			}
-		}
-	default:
-		return nil, errcode.InvalidArgument.New("missing message segment")
-	}
-	return out, nil
-}
-
-func forwardItemToProto(item message.ForwardItem, target *pb.Target, outbound bool) (*pb.ForwardItem, error) {
-	chain, err := chainToProto(item.Chain, target, outbound)
+	// 2. 由共享模型编码片段，保留 SDK 既有的具体错误类型与文案。
+	out, err := native.EncodeChain(c, target, outbound)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidArgument.New(err.Error())
 	}
-	next := &pb.ForwardItem{Chain: chain, PlatformMessageId: optional(item.PlatformMessageID), OccurredAtUnixMs: milliseconds(item.OccurredAt)}
-	if item.Source != nil {
-		next.Source = &pb.ForwardSource{DisplayName: optional(item.Source.DisplayName), ExternalUserId: optional(item.Source.ExternalUserID)}
-	}
-	return next, nil
-}
 
-func sourceToProto(s message.MediaSource) (*pb.MediaSource, error) {
-	if s.PlatformFile != "" {
-		return nil, errcode.InvalidArgument.New("platform_file is reserved for Core")
-	}
-	count := 0
-	out := &pb.MediaSource{Mime: s.MIME}
-	if s.MediaRef != "" {
-		count++
-		out.Source = &pb.MediaSource_MediaRef{MediaRef: s.MediaRef}
-	}
-	if s.Incoming != nil {
-		count++
-		out.Source = &pb.MediaSource_IncomingRef{IncomingRef: incomingToProto(s.Incoming)}
-	}
-	if s.HTTPSURL != "" {
-		count++
-		out.Source = &pb.MediaSource_HttpsUrl{HttpsUrl: s.HTTPSURL}
-	}
-	if s.InlineBase64 != "" {
-		count++
-		out.Source = &pb.MediaSource_InlineBase64{InlineBase64: s.InlineBase64}
-	}
-	if count != 1 {
-		return nil, errcode.InvalidArgument.New("media source must have exactly one source")
+	// 3. 出站标准转发继续校验递归结构；扩展 JSON 沿声明契约交给 Core。
+	if outbound {
+		for _, segment := range out.GetSegments() {
+			if segment.GetForward() != nil {
+				if err := validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{segment}}); err != nil {
+					var validation *validate.Error
+					if errors.As(err, &validation) {
+						return nil, errcode.Code(validation.Code).New(validation.Message)
+					}
+					return nil, err
+				}
+			}
+		}
 	}
 	return out, nil
 }
-func sourceFromProto(s *pb.MediaSource) message.MediaSource {
-	if s == nil {
-		return message.MediaSource{}
-	}
-	return message.MediaSource{MIME: s.GetMime(), MediaRef: s.GetMediaRef(), Incoming: incomingFromProto(s.GetIncomingRef()), HTTPSURL: s.GetHttpsUrl(), InlineBase64: s.GetInlineBase64(), PlatformFile: s.GetPlatformFile()}
-}
-func incomingFromProto(m *pb.IncomingMedia) *message.IncomingMedia {
-	if m == nil {
-		return nil
-	}
-	return &message.IncomingMedia{Token: m.Token, Size: m.GetSize(), MIME: m.GetMime(), Readability: message.Readability(m.Readability), ExpiresAt: timestamp(m.ExpiresAtUnixMs)}
-}
-func incomingToProto(m *message.IncomingMedia) *pb.IncomingMedia {
-	return &pb.IncomingMedia{Token: m.Token, Size: optional(m.Size), Mime: optional(m.MIME), Readability: pb.MediaReadability(m.Readability), ExpiresAtUnixMs: milliseconds(m.ExpiresAt)}
-}
 
-// ImageFromProto 转换命令中的 image 参数。
-func ImageFromProto(p *pb.ImageSegment) *message.ImageSegment {
-	if p == nil {
-		return nil
-	}
-	return &message.ImageSegment{Source: sourceFromProto(p.Source), Alt: p.GetAlt(), Caption: p.GetCaption()}
-}
-
-// ChainFromProto 将全部片段转为 SDK 值类型，省略目标的引用继承所属目标。
-func ChainFromProto(c *pb.MessageChain, enclosingTarget *pb.Target) message.Chain {
-	if c == nil {
-		return nil
-	}
-	out := make(message.Chain, 0, len(c.Segments))
-	for _, s := range c.Segments {
-		switch v := s.Data.(type) {
-		case *pb.Segment_Markdown:
-			out = append(out, message.Markdown(v.Markdown.GetContent()))
-		case *pb.Segment_Text:
-			text := message.TextSegment{Text: v.Text.Text, Format: message.TextFormat(v.Text.GetFormat())}
-			messagecodec.SetMarkdownOrigin(&text.MarkdownOrigin, v.Text.GetCoreMarkdown())
-			for _, e := range v.Text.Entities {
-				text.Entities = append(text.Entities, message.TextEntity{Type: message.EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
-			}
-			out = append(out, text)
-		case *pb.Segment_Image:
-			out = append(out, *ImageFromProto(v.Image))
-		case *pb.Segment_Video:
-			out = append(out, message.VideoSegment{Source: sourceFromProto(v.Video.Source), Duration: time.Duration(v.Video.GetDurationMs()) * time.Millisecond, Caption: v.Video.GetCaption()})
-		case *pb.Segment_Voice:
-			out = append(out, message.VoiceSegment{Source: sourceFromProto(v.Voice.Source), Duration: time.Duration(v.Voice.GetDurationMs()) * time.Millisecond, Caption: v.Voice.GetCaption()})
-		case *pb.Segment_File:
-			out = append(out, message.FileSegment{Source: sourceFromProto(v.File.Source), Filename: v.File.GetFilename(), MIME: v.File.GetMime(), Caption: v.File.GetCaption()})
-		case *pb.Segment_Mention:
-			out = append(out, message.MentionSegment{ExternalUserID: v.Mention.ExternalUserId, Display: v.Mention.GetDisplay()})
-		case *pb.Segment_Reference:
-			target := v.Reference.Target
-			if target == nil {
-				target = enclosingTarget
-			}
-			reference := message.ReferenceSegment{Ref: message.Ref(SessionFromProto(target), v.Reference.OriginalPlatformMessageId, target.GetAdapterInstanceId())}
-			if snapshot := v.Reference.GetSnapshot(); snapshot != nil {
-				reference.Snapshot = new(forwardItemFromProto(snapshot, target))
-			}
-			if v.Reference.Target == nil {
-				messagecodec.SetImplicitReference(&reference, reference.Ref)
-			}
-			out = append(out, reference)
-		case *pb.Segment_Buttons:
-			buttons := message.ButtonsSegment{}
-			for _, row := range v.Buttons.Rows {
-				var r []message.Button
-				for _, b := range row.Buttons {
-					r = append(r, message.Button{ActionID: b.ActionId, Label: b.Label, Value: b.GetValue(), CoreToken: b.GetCoreToken(), URL: b.GetUrl()})
+// checkPublicSources 只检查标准媒体及递归转发，扩展载荷保持其原生 JSON 合同。
+func checkPublicSources(chain message.Chain) *errcode.Error {
+	for _, segment := range chain {
+		var source message.MediaSource
+		switch value := segment.(type) {
+		case message.ImageSegment:
+			source = value.Source
+		case message.VideoSegment:
+			source = value.Source
+		case message.VoiceSegment:
+			source = value.Source
+		case message.FileSegment:
+			source = value.Source
+		case message.ForwardSegment:
+			for _, node := range value.Items {
+				if safe := checkPublicSources(node.Chain); safe != nil {
+					return safe
 				}
-				buttons.Rows = append(buttons.Rows, r)
 			}
-			out = append(out, buttons)
-		case *pb.Segment_Extension:
-			out = append(out, message.ExtensionSegment{AdapterID: v.Extension.AdapterId, Name: v.Extension.Name, Version: v.Extension.Version, PayloadJSON: v.Extension.PayloadJson})
-		case *pb.Segment_Forward:
-			f := message.ForwardSegment{PlatformForwardID: v.Forward.GetPlatformForwardId()}
-			for _, item := range v.Forward.Items {
-				f.Items = append(f.Items, forwardItemFromProto(item, enclosingTarget))
-			}
-			out = append(out, f)
+		}
+		if source.PlatformFile != "" {
+			return errcode.InvalidArgument.New("platform_file is reserved for Core")
 		}
 	}
-	return out
+	return nil
 }
 
-func forwardItemFromProto(item *pb.ForwardItem, target *pb.Target) message.ForwardItem {
-	next := message.ForwardItem{Chain: ChainFromProto(item.GetChain(), target), PlatformMessageID: item.GetPlatformMessageId(), OccurredAt: timestamp(item.GetOccurredAtUnixMs())}
-	if item.GetSource() != nil {
-		next.Source = &message.ForwardSource{DisplayName: item.Source.GetDisplayName(), ExternalUserID: item.Source.GetExternalUserId()}
-	}
-	return next
-}
+// ImageFromProto 转换命令图片参数。
+func ImageFromProto(p *pb.ImageSegment) *message.ImageSegment { return native.DecodeImage(p) }
+
+// ChainFromProto 将协议消息转换为原生消息。
+func ChainFromProto(c *pb.MessageChain, t *pb.Target) message.Chain { return native.DecodeChain(c, t) }
 
 // MediaRefFromProto 转换上传回执与范围。
 func MediaRefFromProto(m *pb.MediaRef) *message.MediaRef {

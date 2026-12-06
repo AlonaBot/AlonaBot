@@ -364,7 +364,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	}
 
 	if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
-		r.commandInvoked(c, ev, result, duration)
+		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 		return false
 	}
 
@@ -373,14 +373,14 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		if result == contractmessage.CommandOK {
 			result = contractmessage.CommandError
 		}
-		r.commandInvoked(c, ev, result, duration)
+		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
 		return false
 	}
 
 	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
-		r.commandInvoked(c, ev, result, duration)
+		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 	}
 	event.commandConsumed = event.commandConsumed || outcome.GetMatched()
 	if callError == nil && response.Err == nil && outcome.GetMatched() && c.route.GetCommand().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {

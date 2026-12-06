@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -29,12 +30,14 @@ import (
 	"time"
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 func prepareTestPackages() error {
@@ -745,18 +748,11 @@ func TestManagementLifecycle(t *testing.T) {
 		putPlatform(t, c, dir, created.ID, `{"command_prefixes":["?"],"reply":{"prefix":"P:"}}`)
 
 		// 2. 首条手动 Send 与后续自动回复共享标记；Edit 保留真实回执对应的修饰。
-		type segment struct {
-			Text, ExternalUserID, Ref string
-			Entities                  []struct {
-				Type, OffsetUTF16, LengthUTF16 int
-				ExternalUserID                 string
-			}
-		}
 		var records []struct {
 			Operation, Instance, Session, ID string
-			Chain                            []segment
+			Chain                            message.Chain
 		}
-		var hooks [][]segment
+		var hooks []message.Chain
 		for n, chat := range []string{"chat", "other"} {
 			status, raw := fixtureHTTP(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-fixture/deliver?instance=one&group=1&chat="+chat+"&user=alice&text="+url.QueryEscape([]string{"/reply", "?reply"}[n]))
 			if status != http.StatusNoContent {
@@ -782,17 +778,31 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 			prefix := []string{"D:", "P:"}[n]
 			first, edit, automatic := records[n*3], records[n*3+1], records[n*3+2]
-			if first.Operation != "send" || first.Instance != "one" || first.Session != "devloop:"+chat || first.ID == "" || len(first.Chain) != 3 || first.Chain[0].Ref == "" || first.Chain[1].ExternalUserID != "alice" || first.Chain[2].Text != prefix+"manual" {
+			if first.Operation != "send" || first.Instance != "one" || first.Session != "devloop:"+chat || first.ID == "" || len(first.Chain) != 3 {
 				t.Fatalf("first: %+v", first)
 			}
-			if edit.Operation != "edit" || edit.ID != first.ID || edit.Session != first.Session || len(edit.Chain) != 1 || edit.Chain[0].Text != "alice"+prefix+"edited" || len(edit.Chain[0].Entities) != 1 {
+			quote, quoteOK := first.Chain[0].(message.ReferenceSegment)
+			mention, mentionOK := first.Chain[1].(message.MentionSegment)
+			manual, manualOK := first.Chain[2].(message.TextSegment)
+			if !quoteOK || !mentionOK || !manualOK || quote.Ref == "" || mention.ExternalUserID != "alice" || manual.Text != prefix+"manual" {
+				t.Fatalf("first: %+v", first)
+			}
+			if edit.Operation != "edit" || edit.ID != first.ID || edit.Session != first.Session || len(edit.Chain) != 1 {
 				t.Fatalf("edit: %+v", edit)
 			}
-			entity := edit.Chain[0].Entities[0]
-			if entity.Type != 9 || entity.OffsetUTF16 != 0 || entity.LengthUTF16 != 5 || entity.ExternalUserID != "alice" {
+			edited, editedOK := edit.Chain[0].(message.TextSegment)
+			if !editedOK || edited.Text != "alice"+prefix+"edited" || len(edited.Entities) != 1 {
+				t.Fatalf("edit: %+v", edit)
+			}
+			entity := edited.Entities[0]
+			if entity.Type != message.EntityTextMention || entity.OffsetUTF16 != 0 || entity.LengthUTF16 != 5 || entity.ExternalUserID != "alice" {
 				t.Fatalf("mention entity: %+v", entity)
 			}
-			if automatic.Operation != "send" || len(automatic.Chain) != 1 || automatic.Chain[0].Text != "automatic" {
+			if automatic.Operation != "send" || len(automatic.Chain) != 1 {
+				t.Fatalf("automatic: %+v", automatic)
+			}
+			autoText, autoOK := automatic.Chain[0].(message.TextSegment)
+			if !autoOK || autoText.Text != "automatic" {
 				t.Fatalf("automatic: %+v", automatic)
 			}
 			// Reference 句柄在每次跨 Session 编码时重签；核对存在性与其余内容。
@@ -802,7 +812,15 @@ func TestManagementLifecycle(t *testing.T) {
 				}
 				for j, got := range hooks[i] {
 					want := records[i].Chain[j]
-					if got.Text != want.Text || got.ExternalUserID != want.ExternalUserID || (got.Ref == "") != (want.Ref == "") || !slices.Equal(got.Entities, want.Entities) {
+					if reference, ok := got.(message.ReferenceSegment); ok {
+						wantReference, ok := want.(message.ReferenceSegment)
+						if !ok || (reference.Ref == "") != (wantReference.Ref == "") {
+							t.Fatalf("hook reference: %+v != %+v", got, want)
+						}
+						wantReference.Ref = reference.Ref
+						want = wantReference
+					}
+					if !reflect.DeepEqual(got, want) {
 						t.Fatalf("hook segment: %+v != %+v", got, want)
 					}
 				}
@@ -1543,6 +1561,7 @@ func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapt
 // SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
 func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
  result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
+ // 回环整链只执行一次物理发送，回执覆盖该次发送的全部原片段。
  if result!=nil{indexes:=make([]uint32,len(chain));for n:=range chain{indexes[n]=uint32(n)};for n:=range result.PartResults{result.PartResults[n].SegmentIndexes=indexes}}
  i.platform.mu.Lock();defer i.platform.mu.Unlock();i.platform.sent=append(i.platform.sent,chain.Text())
  for _,segment:=range chain{if buttons,ok:=segment.(message.ButtonsSegment);ok{for _,row:=range buttons.Rows{for _,button:=range row{i.platform.tokens=append(i.platform.tokens,button.CoreToken)}}}}
@@ -1593,7 +1612,7 @@ func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, sou
 		platformOS, arch = "any", "any"
 		manifest += "assets: public\nadmin_api_min_major: 1\nadmin_api_max_major: 1\n"
 	} else {
-		manifest += "protocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\n"
+		manifest += fmt.Sprintf("protocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\n", validate.ProtocolMajor, validate.ProtocolMajor)
 		if role != contractmanifest.RoleAdapter {
 			manifest += "migration_mode: none\nprepare_effects: none\n"
 		}

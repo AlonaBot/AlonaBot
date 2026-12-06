@@ -97,7 +97,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
-	if safe := s.checkChain(ctx, request.Chain, target); safe != nil {
+	if safe := s.checkChain(ctx, request.Chain, target, instance); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
 	if describer, ok := instance.(adapter.MessageDescriber); ok {
@@ -105,60 +105,22 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 		if safe != nil {
 			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 		}
-		if safe := checkDeclaredFormats(description, request.Chain); safe != nil {
-			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
+		if err := adapter.InstanceDefinitions(instance).CheckFormats(request.Chain, target, description, false); err != nil {
+			return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, resourceValidationError(err))
 		}
 	}
-	if safe := checkExtensions(instance, request.Chain); safe != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
+	authorized, _, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
+	if safe != nil {
+		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}
+	request.Chain = authorized
 
-	// 2. 与发送共用签发前视图，清除输入 token 并采用 Store 的完整来源快照。
-	if err := s.prepareCheckChain(ctx, caller, target, instance, request.Chain); err != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
-	}
-	if err := ctx.Err(); err != nil {
-		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, messageQueryError(err))
-	}
-
-	// 3. 可选接口缺失保留 unknown；查询及 RPC 的真实错误原样返回。
+	// 2. 可选接口缺失保留 unknown；查询及 RPC 的真实错误原样返回。
 	if checker, ok := instance.(adapter.MessageChecker); ok {
 		status, safe := checker.CheckMessage(ctx, target, request.Chain)
 		return checkResponse(status, safe)
 	}
 	return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, nil)
-}
-
-// prepareCheckChain 清除 chain 中未签发的按钮 token，并以授权后的来源及元数据替换媒体字段。
-// chain 必须已通过结构校验，instance 为已解析的目标对象；来源错误时可能已更新前面的片段，全程不签发或取件。
-func (s *Service) prepareCheckChain(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, chain *pb.MessageChain) error {
-	// 1. 媒体 Store 负责原 token、来源类别及其嵌套元数据的可信快照。
-	for _, source := range allMediaSources(chain) {
-		prepared, err := s.checkSource(ctx, caller, target, instance, source)
-		if err != nil {
-			return err
-		}
-		source.Source = prepared.Source
-		source.Mime = prepared.Mime
-	}
-
-	// 2. 嵌套转发内的按钮也只展示签发前字段。
-	clearUnissuedButtons(chain)
-	return nil
-}
-
-// clearUnissuedButtons 清除 chain 及嵌套转发中所有按钮的 CoreToken，保留其余字段。
-func clearUnissuedButtons(chain *pb.MessageChain) {
-	for _, segment := range chain.GetSegments() {
-		for _, row := range segment.GetButtons().GetRows() {
-			for _, button := range row.GetButtons() {
-				button.CoreToken = nil
-			}
-		}
-		for _, item := range segment.GetForward().GetItems() {
-			clearUnissuedButtons(item.GetChain())
-		}
-	}
 }
 
 func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
@@ -200,6 +162,7 @@ func messageQueryError(err error) *pb.ErrorInfo {
 	return &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}
 }
 
+// checkDeclaredFormats 按平台描述检查格式、来源和文本限额，保留校验错误码及说明；输入保持原值。
 func checkDeclaredFormats(description *pb.MessageDescription, chain *pb.MessageChain) *pb.ErrorInfo {
 	if safe := validate.DeclaredFormats(description, chain); safe != nil {
 		return &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}

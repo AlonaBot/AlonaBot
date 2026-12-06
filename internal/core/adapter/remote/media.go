@@ -23,47 +23,6 @@ func eventChains(ev *pb.Event) []*pb.MessageChain {
 	return []*pb.MessageChain{ev.GetMessage().GetChain(), payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()}
 }
 
-func incomingMedia(chains ...*pb.MessageChain) []*pb.IncomingMedia {
-	seen := make(map[*pb.IncomingMedia]bool)
-	var result []*pb.IncomingMedia
-	var rewrite func(*pb.MessageChain)
-	rewrite = func(chain *pb.MessageChain) {
-		for _, segment := range chain.GetSegments() {
-			var source *pb.MediaSource
-			switch value := segment.GetData().(type) {
-			case *pb.Segment_Image:
-				source = value.Image.GetSource()
-			case *pb.Segment_Video:
-				source = value.Video.GetSource()
-			case *pb.Segment_Voice:
-				source = value.Voice.GetSource()
-			case *pb.Segment_File:
-				source = value.File.GetSource()
-			}
-			if incoming := source.GetIncomingRef(); incoming != nil && !seen[incoming] {
-				// 同一描述符可出现在事件的多条消息链中，避免重复改写已登记的对象 ID。
-				seen[incoming] = true
-				result = append(result, incoming)
-			}
-			for _, item := range segment.GetForward().GetItems() {
-				rewrite(item.GetChain())
-			}
-			rewrite(segment.GetReference().GetSnapshot().GetChain())
-		}
-	}
-	for _, chain := range chains {
-		rewrite(chain)
-	}
-	return result
-}
-
-// registerIncomingChains 仅从已验证的 Adapter 事件或节点响应登记平台文件。
-func (p *Process) registerIncomingChains(entry *instance, chains ...*pb.MessageChain) {
-	for _, incoming := range incomingMedia(chains...) {
-		incoming.Token = p.opt.RegisterIncoming(entry.registered, incoming)
-	}
-}
-
 // MediaSessionKey 返回实例创建时绑定的 Adapter Session 身份。
 func (entry *instance) MediaSessionKey() string { return entry.sessionKey }
 

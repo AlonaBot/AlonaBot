@@ -58,8 +58,9 @@ type Process struct {
 
 // instance 保存远端账号身份与启停状态；可变字段统一由 Process.mu 保护。
 type instance struct {
-	syncMu       sync.Mutex // 串行化本次运行的菜单启停通知；不与 Process.mu 同时等待。
-	needsStop    bool       // SDK 中仍有待回收的平台实例
+	definitions  *adapter.Definitions // 创建实例时冻结，生命周期内只读。
+	syncMu       sync.Mutex           // 串行化本次运行的菜单启停通知；不与 Process.mu 同时等待。
+	needsStop    bool                 // SDK 中仍有待回收的平台实例
 	process      *Process
 	id           string
 	generation   uint64           // 本次运行在所属 Session 内的身份。
@@ -237,7 +238,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 
 	// 3. 运行登记与在线事件在状态锁内完成，服务只接纳已登记实例。
 	p.mu.Lock()
-	entry := &instance{needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
+	entry := &instance{definitions: p.declarations.resources, needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
 	entry.sessionKey = p.caller.SessionKey
 	var registered adapter.Instance = entry
 	for _, capability := range entry.capabilities {
@@ -333,7 +334,17 @@ func (p *Process) event(entry *instance, eventType string) *pb.Event {
 
 // deliver 在调用方持有状态锁时投递，队列满只记丢弃；其他错误保留给调用方。
 func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) error {
-	p.registerIncomingChains(entry, eventChains(ev)...)
+	seen := make(map[*pb.IncomingMedia]bool)
+	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
+		if incoming := source.GetIncomingRef(); incoming != nil && !seen[incoming] {
+			seen[incoming] = true
+			incoming.Token = p.opt.RegisterIncoming(entry.registered, incoming)
+		}
+		return nil
+	}}); err != nil {
+		return err
+	}
+	ctx = adapter.WithDefinitions(ctx, entry.definitions)
 	err := p.opt.Sink.Deliver(ctx, ev)
 	if errors.Is(err, adapter.ErrQueueFull) {
 		entry.dropped++
@@ -422,3 +433,6 @@ func call(ctx context.Context, session *wire.Session, target string, request, re
 	}
 	return err
 }
+
+// Definitions 返回本实例所属 Session 的不可变定义。
+func (i *instance) Definitions() *adapter.Definitions { return i.definitions }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -24,7 +25,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	plugin := buildManualMigrationPlugin(t, fixture)
 	pack := func(version, effects string) string {
 		t.Helper()
-		manifest := fmt.Sprintf("manifest_version: 1\nid: recovery\nname: External Fixture\nversion: %s\nsource: github.com/example/recovery\nrole: plugin\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: self\nprepare_effects: %s\nos: %s\narch: %s\n", version, effects, runtime.GOOS, runtime.GOARCH)
+		manifest := fmt.Sprintf("manifest_version: 1\nid: recovery\nname: External Fixture\nversion: %s\nsource: github.com/example/recovery\nrole: plugin\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: self\nprepare_effects: %s\nos: %s\narch: %s\n", version, validate.ProtocolMajor, validate.ProtocolMajor, effects, runtime.GOOS, runtime.GOARCH)
 		archive, err := writeTestPackage(filepath.Join(fixture, "manual-"+version), "recovery", "plugin", "", "github.com/example/recovery", version, plugin, "", map[string][]byte{"plugin.yaml": []byte(manifest)})
 		if err != nil {
 			t.Fatal(err)

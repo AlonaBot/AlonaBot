@@ -14,6 +14,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"google.golang.org/protobuf/proto"
@@ -40,7 +41,7 @@ func TestT09ManagementFlow(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build management fixture: %v\n%s", err, output)
 		}
-		manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Management Fixture\nversion: %s\nsource: %s\nrole: plugin\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", id, version, source, runtime.GOOS, runtime.GOARCH)
+		manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Management Fixture\nversion: %s\nsource: %s\nrole: plugin\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", id, version, source, validate.ProtocolMajor, validate.ProtocolMajor, runtime.GOOS, runtime.GOARCH)
 		archive, err := writeTestPackage(dir, id, "plugin", "", source, version, executable, "", map[string][]byte{
 			"plugin.yaml": []byte(manifest), "plugin_config_schema.json": []byte(schema),
 		})

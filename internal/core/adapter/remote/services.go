@@ -37,6 +37,8 @@ func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.In
 	return p.serviceRequest(ctx, caller, in, nil)
 }
 
+// serviceRequest 按当前 Session 与账号归属校验交付、游标和故障请求，再持久化状态或交付可信事件。
+// expected 非 nil 时绑定调试注入的实例身份，禁止登记平台媒体且不推进平台游标；nil 时接收 Adapter 请求。
 func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *wire.Inbound, expected *instance) wire.Response {
 	// 1. 身份先于载荷处理；无权调用者不会得到实例信息。
 	if caller.PluginID != p.opt.PluginID {
@@ -84,9 +86,29 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		if ev == nil || ev.GetAdapterId() != p.opt.AdapterID || ev.GetAdapterInstanceId() != id || ev.GetAccountId() != entry.account {
 			return invalid()
 		}
-		if expected != nil && len(incomingMedia(eventChains(ev)...)) != 0 {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "injected events cannot register incoming platform media")
+		if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{
+			Chain: func(chain *pb.MessageChain, target *pb.Target) error {
+				if err := validate.IncomingChain(chain); err != nil {
+					return err
+				}
+				return validate.IncomingSnapshots(chain, target)
+			},
+			Media: func(source *pb.MediaSource) error {
+				if expected != nil && source.GetIncomingRef() != nil {
+					return errors.New("injected events cannot register incoming platform media")
+				}
+				return validate.IncomingChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}}}})
+			},
+			Reference: func(reference *pb.ReferenceSegment, target *pb.Target) error {
+				return validate.IncomingSnapshots(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Reference{Reference: reference}}}}, target)
+			},
+			Buttons: func(buttons *pb.ButtonsSegment) error {
+				return validate.IncomingChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, {Data: &pb.Segment_Buttons{Buttons: buttons}}}})
+			},
+		}); err != nil {
+			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
+
 		if ev.Target == nil && ev.ChatTitle != nil {
 			slog.Warn(fmt.Sprintf("Rejected a chat title from adapter %s because the event has no target", p.opt.AdapterID), "adapter_id", p.opt.AdapterID, "chat_id", ev.GetTarget().GetChatId())
 			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "chat_title requires target")
@@ -94,17 +116,8 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		if _, known := pb.ChatType_name[int32(ev.ChatType)]; !known || (ev.Target == nil && ev.ChatType != pb.ChatType_CHAT_TYPE_UNSPECIFIED) {
 			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "chat_type must be known and requires target")
 		}
-		if !adapterEventPayload(ev) {
-			var err error
-			if validate.IsEventType(ev.GetEventType()) {
-				err = errors.New("unsupported adapter event type or mismatched payload")
-			} else {
-				err = p.declarations.validateEvent(ev)
-			}
-			if err != nil {
-				slog.Warn(fmt.Sprintf("Rejected an invalid event from instance %s of component %s: %v", id, p.opt.PluginID, err), "plugin_id", p.opt.PluginID, "instance_id", id, "error", err)
-				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-			}
+		if !adapterEventPayload(ev) && validate.IsEventType(ev.GetEventType()) {
+			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unsupported adapter event type or mismatched payload")
 		}
 		if target := ev.Target; target != nil && (target.AdapterId != p.opt.AdapterID || target.AdapterInstanceId != id || target.AccountId != entry.account) {
 			return invalid()

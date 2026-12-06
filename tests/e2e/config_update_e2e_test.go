@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
 // TestConfigApply 通过真实 Core、SDK 子进程和管理 API 验证配置应用及持久恢复。
@@ -43,7 +45,7 @@ func TestConfigApply(t *testing.T) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("build config fixture: %v\n%s", err, output)
 	}
-	manifest := fmt.Sprintf("manifest_version: 1\nid: recovery\nname: Configuration Fixture\nversion: 1.0.0\nsource: github.com/example/recovery\nrole: plugin\nsleep_capable: true\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", runtime.GOOS, runtime.GOARCH)
+	manifest := fmt.Sprintf("manifest_version: 1\nid: recovery\nname: Configuration Fixture\nversion: 1.0.0\nsource: github.com/example/recovery\nrole: plugin\nsleep_capable: true\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", validate.ProtocolMajor, validate.ProtocolMajor, runtime.GOOS, runtime.GOARCH)
 	archive, err := writeTestPackage(directory, id, "plugin", "", "github.com/example/recovery", "1.0.0", executable, "", map[string][]byte{
 		"plugin.yaml": []byte(manifest), "plugin_config_schema.json": []byte(schema),
 	})

@@ -130,6 +130,30 @@ func sendFace(c *sdk.EventContext) error {
 
 动作定义提供 `Declaration`、`EncodeParams`、`DecodeParams`、`EncodeResult` 与 `DecodeResult`。范围使用 `action.ScopeChat` 或 `action.ScopeAccount`。`Call` 保留完整的 `Result.Raw` 和调用返回的安全错误，解码后的值存入 `Result.Value`；解码失败时仍返回原文，并附带解码错误。`CallRaw` 原样返回 JSON 和调用错误。`action.Value` 构造类型化结果，`action.FromRaw` 保留原文并解码。通过 `adapter.HandleAction` 绑定的方法返回 `adapter.ActionResult`；有平台 JSON 时填 `Raw`，其余情况填 `Value` 由绑定入口编码。
 
+## 原生扩展资源
+
+扩展格式与扩展事件可直接包含 `message.MediaSource`、`ReferenceSegment`、`ButtonsSegment` 和 `Chain`。Schema 推导在这些类型的节点写入 `x-alonabot-resource`，例如 `{"type":"media","version":1}`；数组、map 和指针保留原有形状，可空资源的 `null` 原样保留。Core 与 SDK 共用该定义 Schema 的编译、精确数值校验和资源定位。
+
+```go
+type MediaCard struct {
+    Title string              `json:"title"`
+    Image message.MediaSource `json:"image"`
+}
+var ImageCard = message.DefineExtension[MediaCard]("sample.image_card", 1)
+var MediaReceived = event.Define[MediaCard]("sample.media_received", 1)
+```
+
+插件通过 `ImageCard.Segment(card)` 发送；从实例扩展目录取得 `message.MessageFormat` 后，也可调用 `message.FromFormat(format, rawJSON)` 构造相同的片段。`rawJSON` 使用 `json.Marshal(card)` 得到的原生字段，媒体来源沿用 `MediaRef`、`Incoming`、`MIME` 等字段名。Chain 的 JSON 为带 `type` 和 `value` 的片段数组，例如 `[{"type":"text","value":{"Text":"hello","Format":0,"Entities":null}}]`。`message.StandardFormats()` 继续提供 Agent 工具使用的既有形状和来源选项。
+
+资源定位沿 `properties`、`items`、`prefixItems`、`additionalProperties` 和指向本地 JSON Pointer 的 `$ref` 到资源节点，节点内部由对应资源模型处理。同一载荷位置的同类资源声明合并后只交接一次，冲突声明在编译期报告具体位置。注册拒绝同一载荷位置的静态引用环；锚点引用、动态引用和嵌套 Schema ID 的定位限制只作用于资源及通往资源的路径，普通分支继续使用共享解析器认可的引用语法与动态作用域。资源外的 `oneOf`、`anyOf`、`allOf` 在注册边界拒绝；chain 内的片段联合及嵌套扩展由链处理流程解释。定义形状变化须增加版本。
+
+Send、Edit 与 CheckMessage 都按目标实例的冻结定义处理资源。每次 BeforeSend 返回后及最终副作用前，Core 补齐引用、校验结构和格式/来源策略，授权全部媒体并提供可信 MIME，必要时执行只读组合预检。实际发送与编辑才签发按钮和准备媒体租约；失败或取消释放已取得租约。Adapter 收到同一原生 JSON 中的已准备来源和按钮 token。公开 Sources 描述调用者可用来源；Core 为本次操作解析出的 `platform_file` 保留其既有授权。
+
+编辑正文须恰为一条 text 或一条已声明 extension，可附既有 buttons；文本编辑的原消息 ID、实例编辑能力与回复修饰条件保持原样。Core 完成资源门禁和准备后调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
+
+协议版本为 **2.0**。升级时需配套构建 Core、插件、Adapter、Agent 和 WebUI；旧主版本在认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。
+
+
 ## 注册 Adapter 实现
 
 `Adapter[I].Registry()` 返回 `Registry[I]`，`Start` 返回该实例类型。实例可实现标准 Sender；`ChainSender` 接管整链。Markdown 通过 `Support(message.StandardMarkdown.Key(), policy)` 显式启用并依赖 `TextSender`；引用和按钮还要求 `ChainSender`。`Support` 只接受版本 1 的标准格式键，未知名称或版本在冻结时报告。组合说明与只读判定分别使用 `WithCombinations` 和 `WithCheck`；HTTP 路由由 `HTTPProvider.HTTP()` 提供。

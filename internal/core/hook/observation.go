@@ -72,7 +72,7 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 	var snapshot *router.Invocation
 	if parent != nil {
 		releases = append(releases, parent.Begin())
-		snapshot = &router.Invocation{ProfileID: parent.ProfileID, Root: parent.Root, PluginID: parent.PluginID,
+		snapshot = &router.Invocation{Definitions: parent.Definitions, ProfileID: parent.ProfileID, Root: parent.Root, PluginID: parent.PluginID,
 			Event: proto.CloneOf(parent.Event), DefaultTarget: proto.CloneOf(parent.DefaultTarget),
 			Chain: slices.Clone(parent.Chain), Scopes: slices.Clone(parent.Scopes), TraceID: slices.Clone(parent.TraceID), Depth: parent.Depth, SendForbidden: true}
 	}

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -37,10 +38,11 @@ func NewCaller(pluginID, generationID string) Caller {
 
 // Invocation 保存派发时的可信事件与默认目标，通过 Request.Attach 绑定父调用。
 type Invocation struct {
-	ProfileID        string      // Core 内部使用 default，编码时使用空串。
-	Root             *Invocation // 根调用指向自身，派生调用保留同一根。
-	OnFinished       func()      // 全部派生调用及延续释放后在锁外调用一次。
-	finishMu         sync.Mutex  // 仅根使用，保护引用计数与结束回调。
+	Definitions      *adapter.Definitions // 与 Event 同属接收 Session 的只读定义。
+	ProfileID        string               // Core 内部使用 default，编码时使用空串。
+	Root             *Invocation          // 根调用指向自身，派生调用保留同一根。
+	OnFinished       func()               // 全部派生调用及延续释放后在锁外调用一次。
+	finishMu         sync.Mutex           // 仅根使用，保护引用计数与结束回调。
 	finishReferences int
 
 	OnContinuation func() func()   // 登记时保留分发关联，返回的函数在取消或延续完成后释放。

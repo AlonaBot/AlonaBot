@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -582,6 +583,7 @@ func scenarioRecoveryRead(t *testing.T, name string) []byte {
 	return raw
 }
 
+// scenarioRecoveryBuild 构建带故障检查点的 Core，并把恢复、探测和 Adapter 安装包写入场景输出目录。
 func scenarioRecoveryBuild(t *testing.T) {
 	t.Helper()
 	dir := os.Getenv("ALONABOT_SCENARIO_OUT")
@@ -591,7 +593,7 @@ func scenarioRecoveryBuild(t *testing.T) {
 		if err := os.Mkdir(packageDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Recovery Fixture\nversion: 1.0.0\nsource: github.com/example/%s\nrole: plugin\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", id, id, runtime.GOOS, runtime.GOARCH)
+		manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Recovery Fixture\nversion: 1.0.0\nsource: github.com/example/%s\nrole: plugin\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", id, id, validate.ProtocolMajor, validate.ProtocolMajor, runtime.GOOS, runtime.GOARCH)
 		archive, err := writeTestPackage(packageDir, id, "plugin", "", "github.com/example/"+id, "1.0.0", executable, "", map[string][]byte{"plugin.yaml": []byte(manifest)})
 		if err != nil {
 			t.Fatal(err)
