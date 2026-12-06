@@ -42,7 +42,7 @@ const (
 // Info 保存 Core 返回的可调用工具描述。
 type Info struct {
 	Name, Description string
-	InputSchema       json.RawMessage // Service 输入 Schema 的原文
+	InputSchema       json.RawMessage // 工具输入 Schema 的原文。
 	Policy            Policy
 	Effect            Effect
 }
@@ -94,6 +94,7 @@ func ConfirmRequired(ctx context.Context, operation, summary string, effect Effe
 	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect), RequireConfirmation: true}, &pb.ToolConfirmResponse{})
 }
 
+// callTool 绑定活跃父调用并解码工具操作结果；保留同帧返回的调用错误。
 func callTool(ctx context.Context, target string, request, result proto.Message) error {
 	// 1. 工具操作须关联活跃父调用；后台调用在 SDK 边界直接拒绝。
 	parent, active := registry.Parent(ctx)

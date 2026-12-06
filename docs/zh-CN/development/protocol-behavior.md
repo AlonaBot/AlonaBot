@@ -36,4 +36,10 @@ Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`Text
 
 `SendRequest.require_original_segment_indexes=3` 为 bool，由 `send.RequireOriginalSegmentIndexes()` 设置。默认 false 保留既有发送与 Hook 行为；true 时跟踪调用方原片段，逐 Hook 回传发现非等值改链即在平台副作用前返回 FAILED_PRECONDITION 和 REJECTED 回执。该检查复用现有 BeforeSend 的逐次校验回调，Hook 协议与 Edit 接口保持原样。
 
+## 工具注册与调用
+
+工具通过 `ROUTE_KIND_TOOL = 9` 注册。`RouteDescriptor.tool = 21` 携带名称、说明、缺省策略、副作用、访问范围及允许名单、重入开关和对象输入 Schema。`RouteDescriptor` 的公共字段 6～9 携带输入输出 Schema ID 和版本。工具独占 `tool.<name>` 路由，普通 RPC 使用 `svc.<name>`，二者可以使用相同短名。工具的持久身份为 `plugin_id/name`。`ServiceSpec.tool = 5` 保留原消息类型及 deprecated 标记以读取旧路由快照，服务仍按普通 RPC 处理。
+
+Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码、`alonabot.tool_invocation.v1` 和版本 1。[`ToolInvocation`](../../../contracts/proto/alonabot/v1/invocation.proto) 携带工具路由 ID、可信调用上下文、输入 Schema ID 和版本、原始 JSON 参数及直接调用方插件 ID。提供方用声明的输出 Schema ID 和版本回复 JSON。有效结果可以与业务错误同帧返回。
+
 `ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.ConfirmRequired` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。既有 Confirm 不设置该字段，沿原策略执行。

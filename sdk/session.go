@@ -184,6 +184,7 @@ func buildRegister(reg *registration, configJSON string, configSchema []byte) *p
 	}
 	appendHTTPRoutes(r, reg.HTTP)
 	appendServiceRoutes(reg, r)
+	appendToolRoutes(reg, r)
 	appendSubscriptionRoutes(reg, r)
 	appendHookRoutes(reg, r)
 	for _, task := range reg.tasks {

@@ -36,6 +36,8 @@
 
 ### Changed
 
+- **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `tool.Register` with a `*sdk.ToolContext` handler. Keep a separate `service.Serve` declaration if the same capability also needs an RPC endpoint. Tool policies retain their `plugin_id/name` identity, and existing route snapshots remain readable.
+
 - **Protocol upgraded to 2.0**. Rebuild Core, plugins, Adapters, Agent, and WebUI with matching SDK sources. Authenticated older-major peers receive `FAILED_PRECONDITION: protocol major version mismatch`. Protobuf package paths and existing payload Schema versions remain unchanged. Edits also accept one declared extension with optional buttons, preserving one Editor call, complete receipts/errors, and lease cleanup on failure.
 
 - Shared typed event and permission definitions move to `sdk/event.Define` and `sdk/permission.Define`, keeping shared packages independent of the root runtime. Constructor filters read registry IDs with inferred instance types; combine heterogeneous constructors through separate `rule.FromAdapters` calls and `rule.Any`.

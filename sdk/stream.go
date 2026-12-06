@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -16,33 +17,25 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Stream 将当前事件的文本增量发送为消息，按实例能力节流编辑并按文本上限换条。
+// Stream 向可信默认会话发送文本增量，按已声明的实例能力编辑或分条发送。
 // next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
 func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
-	// 1. 在读取输入前检查调用生命周期和事件目标。
+	// 1. 在读取输入前取得可信目标及其文本发送能力。
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	if c.event.GetTarget() == nil {
-		return nil, errcode.NoDefaultTarget.New("no default event target")
+	target := c.target()
+	if target == nil {
+		return nil, errcode.NoDefaultTarget.New("no default target")
 	}
 	if next == nil {
 		return nil, errcode.InvalidArgument.New("stream callback is nil")
 	}
-	var edit bool
-	var limit *message.TextLimit
-	for _, capability := range c.Event().Capabilities {
-		if !capability.Supported {
-			continue
-		}
-		switch capability.Name {
-		case "message.edit":
-			edit = true
-		case "message.send":
-			limit = capability.TextLimit
-		}
+	edit, limit, err := c.streamCapabilities()
+	if err != nil {
+		return nil, err
 	}
-	stream := streamOutput{context: c, limit: limit}
+	stream := streamOutput{context: c, target: target, limit: limit}
 
 	// 2. 无编辑能力时正常结束后按上限发送缓存，输入错误时不发布缓存。
 	if !edit {
@@ -88,8 +81,40 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 	}
 }
 
+// streamCapabilities 使用事件提供的发送和编辑能力；继承目标时查询出站文本上限。
+// 出站描述未提供编辑能力时采用缓冲发送。
+func (c *invocation) streamCapabilities() (edit bool, limit *message.TextLimit, err error) {
+	if c.event != nil {
+		for _, capability := range c.Event().Capabilities {
+			if !capability.Supported {
+				continue
+			}
+			switch capability.Name {
+			case adapterops.EditCapability:
+				edit = true
+			case adapterops.SendCapability:
+				limit = capability.TextLimit
+			}
+		}
+		return edit, limit, nil
+	}
+
+	description, err := registry.CallDescribeMessage(c.ctx, nil, c.inbound)
+	if err != nil {
+		return false, nil, err
+	}
+	for _, format := range description.Formats {
+		if format.Name == string(message.StandardText) {
+			return false, format.TextLimit, nil
+		}
+	}
+	return false, nil, nil
+}
+
+// streamOutput 保存默认目标、当前消息的增量以及本次流已取得的回执。
 type streamOutput struct {
 	context   *invocation
+	target    *pb.Target
 	limit     *message.TextLimit
 	text      strings.Builder
 	units     uint64
@@ -99,6 +124,7 @@ type streamOutput struct {
 	results   []*message.SendResult
 }
 
+// append 按文本限额写入增量，换条时刷新并重置当前消息的状态，保留已有回执。
 func (s *streamOutput) append(delta string) error {
 	if delta == "" {
 		return nil
@@ -145,6 +171,7 @@ func (s *streamOutput) append(delta string) error {
 	return s.flush(false)
 }
 
+// flush 发送或更新当前消息并追加回执，失败时保留实际回执及上次成功显示的位置。
 func (s *streamOutput) flush(wait bool) error {
 	if s.text.Len() == s.displayed {
 		return nil
@@ -168,7 +195,7 @@ func (s *streamOutput) flush(wait bool) error {
 		if sessionError != nil {
 			return sessionError
 		}
-		throttle := sessionStreamThrottle(session, s.context.event.Target)
+		throttle := sessionStreamThrottle(session, s.target)
 		acquired, acquireError := throttle.acquire(s.context.ctx, session.Done(), wait)
 		if acquireError != nil || !acquired {
 			return acquireError
@@ -189,7 +216,7 @@ func (s *streamOutput) flush(wait bool) error {
 	return err
 }
 
-// edit 沿可信父调用更新已经发送的流式消息，目标账号沿用原事件。
+// edit 沿可信父调用更新已发送的流式消息，保留流开始时的目标账号。
 func (s *streamOutput) edit() (*message.SendResult, error) {
 	c := s.context
 	if !c.active.Load() {
@@ -201,8 +228,8 @@ func (s *streamOutput) edit() (*message.SendResult, error) {
 		return nil, err
 	}
 
-	// 句柄只提供实际消息 ID，完整目标保留原事件账号，避免同名实例换绑后串用账号。
-	target := c.event.Target
+	// 句柄只提供实际消息 ID，节流和编辑使用同一完整目标。
+	target := s.target
 	chain, err := convert.ContentToProto(message.Text(s.text.String()), target)
 	if err != nil {
 		return nil, err

@@ -40,11 +40,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
-	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "command-fixture": commandFixtureSource, "job-fixture": jobFixtureSource} {
+	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
@@ -53,7 +54,41 @@ func prepareTestPackages() error {
 			return fmt.Errorf("build fixture %s: %w: %s", name, err, output)
 		}
 	}
-	return nil
+	return buildCommandFixture()
+}
+
+// buildCommandFixture 通过 pluginkit 生成工具 Schema 并构建管理测试共用的提供方。
+func buildCommandFixture() error {
+	// 1. 写入独立组件工程，工具注册跨越当前包的泛型转发和外部包包装。
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(binDir, "commands-source")
+	if err := os.MkdirAll(filepath.Join(dir, "registertool"), 0o700); err != nil {
+		return err
+	}
+	for name, source := range map[string]string{
+		"go.mod":      "module example.com/commands\ngo 1.27.1\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n",
+		"plugin.yaml": "id: commands\nname: Commands\nversion: 1.0.0\nsource: github.com/example/commands\nrole: plugin\n",
+		"plugin.go":   commandFixtureSource, "registertool/register.go": commandToolWrapperSource,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			return err
+		}
+	}
+
+	// 2. 允许临时 module 填充依赖，再把生成的二进制交给现有安装测试。
+	command := exec.Command("go", "mod", "tidy")
+	command.Dir = dir
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("resolve command fixture dependencies: %w: %s", err, output)
+	}
+	build, err := pluginkit.BuildDev(context.Background(), dir, filepath.Join(binDir, "commands-build"))
+	if err != nil {
+		return err
+	}
+	return os.Rename(build.Executable, filepath.Join(binDir, "command-fixture"))
 }
 
 // fixtureBuildCommand 从 Core module 构建协议协作进程，并沿用外层测试的 race 依赖缓存。
@@ -1447,25 +1482,26 @@ func managementFailure(t *testing.T, c *core, dir string, args ...string) string
 	return string(output)
 }
 
-const commandFixtureSource = `package main
+const commandFixtureSource = `package fixture
 import (
  "encoding/json"
  "fmt"
  "log/slog"
  "net/http"
- "os"
  "sync"
  "sync/atomic"
+ "example.com/commands/registertool"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/permission"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/message"
- "github.com/AlonaBot/AlonaBot/sdk/service"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 type toolArguments struct{}
-func init(){genimpl.Register("main",genimpl.Resources{ServiceSchemas:map[string][]byte{"main.toolArguments":[]byte("{\"type\":\"object\"}")}})}
-func main() {
+type argumentsAlias = toolArguments
+// register 将声明转发到另一个包的注册入口。
+func register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { registertool.Register(owner,declaration) }
+// New 登记命令、工具与测试观测入口。
+func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  var mu sync.Mutex
  var hooks []message.Chain
@@ -1481,12 +1517,22 @@ func main() {
  p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
  p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
-  builder:=service.Serve(p,service.JSON[toolArguments,toolArguments]("commands/"+entry.name)).Access(service.AccessPublic).Tool("Fixture tool",tool.DefaultConfirm)
-  if entry.effect!=tool.Unspecified {builder.Effect(entry.effect)}
-  builder.Handle(func(*sdk.ServiceContext,toolArguments)(toolArguments,error){calls.Add(1);return toolArguments{},nil})
+  register(p,tool.Tool[argumentsAlias,argumentsAlias]{
+   Descriptor: tool.Descriptor{Name:entry.name,Description:"Fixture tool",Access:tool.AccessPublic,DefaultPolicy:tool.DefaultConfirm,Effect:entry.effect},
+   Handler: func(*sdk.ToolContext,argumentsAlias)(argumentsAlias,error){calls.Add(1);return argumentsAlias{},nil},
+  })
  }
- if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
+ return p
 }
+`
+
+const commandToolWrapperSource = `package registertool
+import (
+ "github.com/AlonaBot/AlonaBot/sdk"
+ "github.com/AlonaBot/AlonaBot/sdk/tool"
+)
+// Register 将组件的工具声明交给 SDK。
+func Register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { tool.Register(owner,declaration) }
 `
 
 const profileToolCallerSource = `package fixture

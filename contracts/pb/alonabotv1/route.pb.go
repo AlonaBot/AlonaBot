@@ -36,6 +36,7 @@ const (
 	RouteKind_ROUTE_KIND_HTTP             RouteKind = 6
 	RouteKind_ROUTE_KIND_BUS_SUBSCRIPTION RouteKind = 7
 	RouteKind_ROUTE_KIND_TASK             RouteKind = 8
+	RouteKind_ROUTE_KIND_TOOL             RouteKind = 9
 )
 
 // Enum value maps for RouteKind.
@@ -50,6 +51,7 @@ var (
 		6: "ROUTE_KIND_HTTP",
 		7: "ROUTE_KIND_BUS_SUBSCRIPTION",
 		8: "ROUTE_KIND_TASK",
+		9: "ROUTE_KIND_TOOL",
 	}
 	RouteKind_value = map[string]int32{
 		"ROUTE_KIND_UNSPECIFIED":      0,
@@ -61,6 +63,7 @@ var (
 		"ROUTE_KIND_HTTP":             6,
 		"ROUTE_KIND_BUS_SUBSCRIPTION": 7,
 		"ROUTE_KIND_TASK":             8,
+		"ROUTE_KIND_TOOL":             9,
 	}
 )
 
@@ -778,6 +781,7 @@ type RouteDescriptor struct {
 	//	*RouteDescriptor_Http
 	//	*RouteDescriptor_BusSubscription
 	//	*RouteDescriptor_Task
+	//	*RouteDescriptor_Tool
 	Spec isRouteDescriptor_Spec `protobuf_oneof:"spec"`
 	// 触发者满足其中任一权限即可；空集合不要求 Actor。
 	RequiredPermissions []string `protobuf:"bytes,17,rep,name=required_permissions,json=requiredPermissions,proto3" json:"required_permissions,omitempty"`
@@ -954,6 +958,15 @@ func (x *RouteDescriptor) GetTask() *TaskSpec {
 	return nil
 }
 
+func (x *RouteDescriptor) GetTool() *ToolSpec {
+	if x != nil {
+		if x, ok := x.Spec.(*RouteDescriptor_Tool); ok {
+			return x.Tool
+		}
+	}
+	return nil
+}
+
 func (x *RouteDescriptor) GetRequiredPermissions() []string {
 	if x != nil {
 		return x.RequiredPermissions
@@ -1019,6 +1032,11 @@ type RouteDescriptor_Task struct {
 	Task *TaskSpec `protobuf:"bytes,18,opt,name=task,proto3,oneof"`
 }
 
+type RouteDescriptor_Tool struct {
+	// TOOL。
+	Tool *ToolSpec `protobuf:"bytes,21,opt,name=tool,proto3,oneof"`
+}
+
 func (*RouteDescriptor_Command) isRouteDescriptor_Spec() {}
 
 func (*RouteDescriptor_Event) isRouteDescriptor_Spec() {}
@@ -1034,6 +1052,8 @@ func (*RouteDescriptor_Http) isRouteDescriptor_Spec() {}
 func (*RouteDescriptor_BusSubscription) isRouteDescriptor_Spec() {}
 
 func (*RouteDescriptor_Task) isRouteDescriptor_Spec() {}
+
+func (*RouteDescriptor_Tool) isRouteDescriptor_Spec() {}
 
 // RuleDescriptor 描述路由的匹配条件：Core 可表达的条件先执行，自定义 Go Rule 在同一 Handler REQUEST 内由 SDK 执行。
 type RuleDescriptor struct {
@@ -1593,7 +1613,9 @@ type ServiceSpec struct {
 	AllowlistPluginIds []string `protobuf:"bytes,3,rep,name=allowlist_plugin_ids,json=allowlistPluginIds,proto3" json:"allowlist_plugin_ids,omitempty"`
 	// 请求与响应载荷的编码。
 	Encoding PayloadEncoding `protobuf:"varint,4,opt,name=encoding,proto3,enum=alonabot.v1.PayloadEncoding" json:"encoding,omitempty"`
-	// JSON 服务可选的工具声明。
+	// 仅保留以读取旧路由快照；服务按普通 RPC 处理。
+	//
+	// Deprecated: Marked as deprecated in alonabot/v1/route.proto.
 	Tool *ToolSpec `protobuf:"bytes,5,opt,name=tool,proto3" json:"tool,omitempty"`
 	// 固定 Schema、仅 Core 与本组件可调用的配置选项来源。
 	OptionsSource bool `protobuf:"varint,6,opt,name=options_source,json=optionsSource,proto3" json:"options_source,omitempty"`
@@ -1666,6 +1688,7 @@ func (x *ServiceSpec) GetEncoding() PayloadEncoding {
 	return PayloadEncoding_PAYLOAD_ENCODING_UNSPECIFIED
 }
 
+// Deprecated: Marked as deprecated in alonabot/v1/route.proto.
 func (x *ServiceSpec) GetTool() *ToolSpec {
 	if x != nil {
 		return x.Tool
@@ -2034,7 +2057,7 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0eMigrationState\x12.\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04mode\x126\n" +
 	"\x17completed_migration_ids\x18\x02 \x03(\rR\x15completedMigrationIds\x124\n" +
-	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\x9d\a\n" +
+	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\xca\a\n" +
 	"\x0fRouteDescriptor\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.alonabot.v1.RouteKindR\x04kind\x12\x1a\n" +
@@ -2052,7 +2075,8 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\bschedule\x18\x0e \x01(\v2\x19.alonabot.v1.ScheduleSpecH\x00R\bschedule\x120\n" +
 	"\x04http\x18\x0f \x01(\v2\x1a.alonabot.v1.HttpRouteSpecH\x00R\x04http\x12M\n" +
 	"\x10bus_subscription\x18\x10 \x01(\v2 .alonabot.v1.BusSubscriptionSpecH\x00R\x0fbusSubscription\x12+\n" +
-	"\x04task\x18\x12 \x01(\v2\x15.alonabot.v1.TaskSpecH\x00R\x04task\x121\n" +
+	"\x04task\x18\x12 \x01(\v2\x15.alonabot.v1.TaskSpecH\x00R\x04task\x12+\n" +
+	"\x04tool\x18\x15 \x01(\v2\x15.alonabot.v1.ToolSpecH\x00R\x04tool\x121\n" +
 	"\x14required_permissions\x18\x11 \x03(\tR\x13requiredPermissions\x12\x1d\n" +
 	"\n" +
 	"page_title\x18\x13 \x01(\tR\tpageTitle\x12!\n" +
@@ -2103,13 +2127,13 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0ftriggers_config\x18\x04 \x01(\tR\x0etriggersConfig\"d\n" +
 	"\bHookSpec\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.alonabot.v1.HookPhaseR\x05phase\x12*\n" +
-	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\xb6\x03\n" +
+	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\xba\x03\n" +
 	"\vServiceSpec\x12!\n" +
 	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x122\n" +
 	"\x06access\x18\x02 \x01(\x0e2\x1a.alonabot.v1.ServiceAccessR\x06access\x120\n" +
 	"\x14allowlist_plugin_ids\x18\x03 \x03(\tR\x12allowlistPluginIds\x128\n" +
-	"\bencoding\x18\x04 \x01(\x0e2\x1c.alonabot.v1.PayloadEncodingR\bencoding\x12)\n" +
-	"\x04tool\x18\x05 \x01(\v2\x15.alonabot.v1.ToolSpecR\x04tool\x12%\n" +
+	"\bencoding\x18\x04 \x01(\x0e2\x1c.alonabot.v1.PayloadEncodingR\bencoding\x12-\n" +
+	"\x04tool\x18\x05 \x01(\v2\x15.alonabot.v1.ToolSpecB\x02\x18\x01R\x04tool\x12%\n" +
 	"\x0eoptions_source\x18\x06 \x01(\bR\roptionsSource\x12\x1c\n" +
 	"\treentrant\x18\a \x01(\bR\treentrant\x12&\n" +
 	"\x0fdelta_schema_id\x18\b \x01(\tR\rdeltaSchemaId\x120\n" +
@@ -2136,7 +2160,7 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0eschema_version\x18\x03 \x01(\rR\rschemaVersion\x12*\n" +
 	"\x11callback_route_id\x18\x04 \x01(\tR\x0fcallbackRouteId\"\x1e\n" +
 	"\bTaskSpec\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name*\xe6\x01\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name*\xfb\x01\n" +
 	"\tRouteKind\x12\x1a\n" +
 	"\x16ROUTE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ROUTE_KIND_COMMAND\x10\x01\x12\x14\n" +
@@ -2146,7 +2170,8 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x13ROUTE_KIND_SCHEDULE\x10\x05\x12\x13\n" +
 	"\x0fROUTE_KIND_HTTP\x10\x06\x12\x1f\n" +
 	"\x1bROUTE_KIND_BUS_SUBSCRIPTION\x10\a\x12\x13\n" +
-	"\x0fROUTE_KIND_TASK\x10\b*a\n" +
+	"\x0fROUTE_KIND_TASK\x10\b\x12\x13\n" +
+	"\x0fROUTE_KIND_TOOL\x10\t*a\n" +
 	"\vHandlerMode\x12\x1c\n" +
 	"\x18HANDLER_MODE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17HANDLER_MODE_AUTO_REPLY\x10\x01\x12\x17\n" +
@@ -2235,9 +2260,9 @@ var file_alonabot_v1_route_proto_goTypes = []any{
 	(*HttpListener)(nil),        // 24: alonabot.v1.HttpListener
 	(*AdapterDescriptor)(nil),   // 25: alonabot.v1.AdapterDescriptor
 	(MigrationMode)(0),          // 26: alonabot.v1.MigrationMode
-	(ChatType)(0),               // 27: alonabot.v1.ChatType
-	(PayloadEncoding)(0),        // 28: alonabot.v1.PayloadEncoding
-	(*ToolSpec)(nil),            // 29: alonabot.v1.ToolSpec
+	(*ToolSpec)(nil),            // 27: alonabot.v1.ToolSpec
+	(ChatType)(0),               // 28: alonabot.v1.ChatType
+	(PayloadEncoding)(0),        // 29: alonabot.v1.PayloadEncoding
 }
 var file_alonabot_v1_route_proto_depIdxs = []int32{
 	11, // 0: alonabot.v1.Register.routes:type_name -> alonabot.v1.RouteDescriptor
@@ -2255,27 +2280,28 @@ var file_alonabot_v1_route_proto_depIdxs = []int32{
 	21, // 12: alonabot.v1.RouteDescriptor.http:type_name -> alonabot.v1.HttpRouteSpec
 	22, // 13: alonabot.v1.RouteDescriptor.bus_subscription:type_name -> alonabot.v1.BusSubscriptionSpec
 	23, // 14: alonabot.v1.RouteDescriptor.task:type_name -> alonabot.v1.TaskSpec
-	2,  // 15: alonabot.v1.CommandSpec.match:type_name -> alonabot.v1.CommandMatch
-	14, // 16: alonabot.v1.CommandSpec.aliases:type_name -> alonabot.v1.CommandAlias
-	15, // 17: alonabot.v1.CommandSpec.params:type_name -> alonabot.v1.CommandParam
-	1,  // 18: alonabot.v1.CommandSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
-	12, // 19: alonabot.v1.CommandSpec.rule:type_name -> alonabot.v1.RuleDescriptor
-	3,  // 20: alonabot.v1.CommandSpec.usage_mode:type_name -> alonabot.v1.UsageMode
-	4,  // 21: alonabot.v1.CommandParam.type:type_name -> alonabot.v1.ParamType
-	1,  // 22: alonabot.v1.EventSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
-	12, // 23: alonabot.v1.EventSpec.rule:type_name -> alonabot.v1.RuleDescriptor
-	17, // 24: alonabot.v1.EventSpec.message_filter:type_name -> alonabot.v1.MessageFilter
-	27, // 25: alonabot.v1.MessageFilter.chat_types:type_name -> alonabot.v1.ChatType
-	5,  // 26: alonabot.v1.HookSpec.phase:type_name -> alonabot.v1.HookPhase
-	6,  // 27: alonabot.v1.ServiceSpec.access:type_name -> alonabot.v1.ServiceAccess
-	28, // 28: alonabot.v1.ServiceSpec.encoding:type_name -> alonabot.v1.PayloadEncoding
-	29, // 29: alonabot.v1.ServiceSpec.tool:type_name -> alonabot.v1.ToolSpec
-	7,  // 30: alonabot.v1.HttpRouteSpec.auth_mode:type_name -> alonabot.v1.HttpAuthMode
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	27, // 15: alonabot.v1.RouteDescriptor.tool:type_name -> alonabot.v1.ToolSpec
+	2,  // 16: alonabot.v1.CommandSpec.match:type_name -> alonabot.v1.CommandMatch
+	14, // 17: alonabot.v1.CommandSpec.aliases:type_name -> alonabot.v1.CommandAlias
+	15, // 18: alonabot.v1.CommandSpec.params:type_name -> alonabot.v1.CommandParam
+	1,  // 19: alonabot.v1.CommandSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
+	12, // 20: alonabot.v1.CommandSpec.rule:type_name -> alonabot.v1.RuleDescriptor
+	3,  // 21: alonabot.v1.CommandSpec.usage_mode:type_name -> alonabot.v1.UsageMode
+	4,  // 22: alonabot.v1.CommandParam.type:type_name -> alonabot.v1.ParamType
+	1,  // 23: alonabot.v1.EventSpec.handler_mode:type_name -> alonabot.v1.HandlerMode
+	12, // 24: alonabot.v1.EventSpec.rule:type_name -> alonabot.v1.RuleDescriptor
+	17, // 25: alonabot.v1.EventSpec.message_filter:type_name -> alonabot.v1.MessageFilter
+	28, // 26: alonabot.v1.MessageFilter.chat_types:type_name -> alonabot.v1.ChatType
+	5,  // 27: alonabot.v1.HookSpec.phase:type_name -> alonabot.v1.HookPhase
+	6,  // 28: alonabot.v1.ServiceSpec.access:type_name -> alonabot.v1.ServiceAccess
+	29, // 29: alonabot.v1.ServiceSpec.encoding:type_name -> alonabot.v1.PayloadEncoding
+	27, // 30: alonabot.v1.ServiceSpec.tool:type_name -> alonabot.v1.ToolSpec
+	7,  // 31: alonabot.v1.HttpRouteSpec.auth_mode:type_name -> alonabot.v1.HttpAuthMode
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_route_proto_init() }
@@ -2297,6 +2323,7 @@ func file_alonabot_v1_route_proto_init() {
 		(*RouteDescriptor_Http)(nil),
 		(*RouteDescriptor_BusSubscription)(nil),
 		(*RouteDescriptor_Task)(nil),
+		(*RouteDescriptor_Tool)(nil),
 	}
 	file_alonabot_v1_route_proto_msgTypes[5].OneofWrappers = []any{}
 	file_alonabot_v1_route_proto_msgTypes[7].OneofWrappers = []any{}

@@ -36,6 +36,8 @@
 
 ### Changed
 
+- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `tool.Register`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `service.Serve` 注册。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
+
 - **协议升级至 2.0**。Core、插件、Adapter、Agent 和 WebUI 须配套 SDK 重新构建；旧主版本认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径和既有载荷 Schema 版本保留。编辑正文新增单条已声明扩展及可选按钮，沿用一次 Editor 调用、完整回执错误与失败租约回收。
 
 - 共享类型化事件与权限定义迁入 `sdk/event.Define` 与 `sdk/permission.Define`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。

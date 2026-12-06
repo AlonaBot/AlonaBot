@@ -190,12 +190,16 @@ func (r *Router) Plugin(pluginID string) (Plugin, bool) {
 	return session.plugin, true
 }
 
-// PluginSession 返回同一次绑定的插件与可信调用身份，供管理操作核对原 Session。
+// PluginSession 返回同一次 Attach 的插件和完整调用身份；未绑定时返回 nil、零值和 false。
+// 调用方可保留身份与该插件的冻结路由，并用 PluginFor 复核同代次重连后的绑定。
 func (r *Router) PluginSession(pluginID string) (Plugin, Caller, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	session, ok := r.plugins[pluginID]
-	return session.plugin, session.caller, ok
+	if !ok {
+		return nil, Caller{}, false
+	}
+	return session.plugin, session.caller, true
 }
 
 // PluginFor 原子核对 Caller 并返回该 Session 的插件；替换后的绑定查找失败。

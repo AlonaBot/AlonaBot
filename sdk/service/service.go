@@ -18,7 +18,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
-	"github.com/AlonaBot/AlonaBot/sdk/tool"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -52,12 +51,8 @@ func Proto[In, Out proto.Message](target string) Spec[In, Out] {
 
 // Builder 构建声明的访问规则与 Handler；Handle 结束注册。
 type Builder[In, Out any] struct {
-	builder          *registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission]
-	handler          func(*sdk.ServiceContext, In) (Out, error)
-	toolDescription  *string // nil 表示未声明为工具，空说明留给注册校验拒绝。
-	toolDefault      tool.Default
-	toolEffect       tool.Effect
-	effectBeforeTool bool // 保留调用顺序错误，后续 Tool 调用也不会消除。
+	builder *registry.ServiceBuilder[*sdk.ServiceContext, permissionapi.Permission]
+	handler func(*sdk.ServiceContext, In) (Out, error)
 }
 
 // Serve 开始在插件或子插件上注册声明，运行前统一检查构建结果。
@@ -71,16 +66,7 @@ func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder
 	}
 	s := &Builder[In, Out]{builder: b}
 	b.Prepare = func() (registry.Service[*sdk.ServiceContext], error) {
-		if s.effectBeforeTool {
-			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("Effect must be called after Tool")
-		}
-		if s.toolEffect < tool.Unspecified || s.toolEffect > tool.Destructive {
-			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("unknown tool effect %d", s.toolEffect)
-		}
 		if b.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF {
-			if s.toolDescription != nil {
-				return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("Protobuf service cannot be a tool")
-			}
 			return s.prepareProto()
 		}
 		return s.prepareJSON()
@@ -89,11 +75,12 @@ func Serve[In, Out any](owner sdk.Registrar, declaration Spec[In, Out]) *Builder
 	return s
 }
 
+// prepareJSON 冻结服务的 JSON 校验器与 Handler，失败时不返回路由。
 func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.ServiceContext], error) {
 	b := s.builder
 	r := b.Scope.Services
 
-	// 1. 解析输入输出 Schema 并冻结 Handler，调用时复用校验器。
+	// 1. 解析并编译输入输出 Schema，调用时复用校验器。
 	inputID, inputVersion, err := registry.JSONType[In]()
 	if err != nil {
 		return registry.Service[*sdk.ServiceContext]{}, err
@@ -112,11 +99,13 @@ func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.ServiceContext],
 	if err != nil {
 		return registry.Service[*sdk.ServiceContext]{}, err
 	}
+
+	// 2. 冻结 Handler，编解码失败时保留已有业务错误。
 	handler := s.handler // 收集后冻结 Handler，保持 Session 注册固定。
 	if handler == nil {
 		return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("handler is nil")
 	}
-	route := b.Route(inputID, outputID, inputVersion, outputVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
+	return b.Route(inputID, outputID, inputVersion, outputVersion, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, func(c *sdk.ServiceContext, data []byte) ([]byte, error) {
 		if err := registry.ValidateJSON(inputSchema, data); err != nil {
 			return nil, &sdk.Error{Code: errcode.InvalidArgument, Message: "invalid service input"}
 		}
@@ -134,24 +123,10 @@ func (s *Builder[In, Out]) prepareJSON() (registry.Service[*sdk.ServiceContext],
 			return nil, errors.Join(handlerErr, &sdk.Error{Code: errcode.Internal, Message: "invalid service output"})
 		}
 		return encoded, handlerErr
-	})
-
-	// 2. 工具描述携带同一输入 Schema 原文，完整注册校验交给注册收集阶段。
-	if s.toolDescription != nil {
-		var policy pb.ToolPolicy
-		switch s.toolDefault {
-		case tool.DefaultAllow:
-			policy = pb.ToolPolicy_TOOL_POLICY_ALLOW
-		case tool.DefaultConfirm:
-			policy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
-		default:
-			return registry.Service[*sdk.ServiceContext]{}, fmt.Errorf("unknown tool default policy %d", s.toolDefault)
-		}
-		route.Descriptor.GetService().Tool = &pb.ToolSpec{Description: *s.toolDescription, DefaultPolicy: policy, InputSchemaJson: string(r.Schemas[inputID]), Effect: pb.ToolEffect(s.toolEffect)}
-	}
-	return route, nil
+	}), nil
 }
 
+// prepareProto 冻结 Protobuf Handler 及消息契约，失败时不返回路由。
 func (s *Builder[In, Out]) prepareProto() (registry.Service[*sdk.ServiceContext], error) {
 	b := s.builder
 
@@ -187,27 +162,6 @@ func (s *Builder[In, Out]) Permission(p permissionapi.Permission) *Builder[In, O
 		s.builder.AfterHandle = true
 	}
 	s.builder.Permission = p
-	return s
-}
-
-// Tool 设置工具说明与缺省策略；Proto 声明或 Handle 后调用在 Run 收集注册时报错。
-func (s *Builder[In, Out]) Tool(description string, defaultPolicy tool.Default) *Builder[In, Out] {
-	s.builder.Scope.Check()
-	if s.builder.Handles != 0 {
-		s.builder.AfterHandle = true
-	}
-	s.toolDescription, s.toolDefault = &description, defaultPolicy
-	return s
-}
-
-// Effect 设置工具的副作用提示；Tool 之前、Handle 之后调用或类别非法时在收集注册时报错。
-func (s *Builder[In, Out]) Effect(e tool.Effect) *Builder[In, Out] {
-	s.builder.Scope.Check()
-	if s.builder.Handles != 0 {
-		s.builder.AfterHandle = true
-	}
-	s.effectBeforeTool = s.effectBeforeTool || s.toolDescription == nil
-	s.toolEffect = e
 	return s
 }
 

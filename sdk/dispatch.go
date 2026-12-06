@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// businessHandler 根据冻结的注册分流 Core 请求，并为业务回调绑定子插件作用域。
 func businessHandler(reg *registration) wire.Handler {
 	handlers := make(map[string]func(*invocation) error, len(reg.Events)+len(reg.Schedules))
 	rules := make(map[string][]Rule, len(reg.Events))
@@ -39,6 +40,7 @@ func businessHandler(reg *registration) wire.Handler {
 		commands[commandRouteID(command)] = command
 	}
 	services := serviceHandler(reg)
+	tools := toolHandler(reg)
 	hooks := hookHandler(reg)
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		switch in.Target {
@@ -53,6 +55,9 @@ func businessHandler(reg *registration) wire.Handler {
 			return registry.StreamReceiver(ctx, in)
 		}
 		if response, ok := services(ctx, in); ok {
+			return response
+		}
+		if response, ok := tools(ctx, in); ok {
 			return response
 		}
 		if response, ok := hooks(ctx, in); ok {

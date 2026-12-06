@@ -129,18 +129,82 @@ func (ToolEffect) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{1}
 }
 
-// ToolSpec 声明 JSON Service 的工具说明、缺省策略与输入 Schema。
+// ToolAccess 列出工具的访问范围。
+type ToolAccess int32
+
+const (
+	ToolAccess_TOOL_ACCESS_UNSPECIFIED ToolAccess = 0
+	// 只允许本插件调用。
+	ToolAccess_TOOL_ACCESS_PRIVATE ToolAccess = 1
+	// 允许本插件及 allowlist_plugin_ids 中的插件调用。
+	ToolAccess_TOOL_ACCESS_ALLOWLIST ToolAccess = 2
+	// 允许已启用的插件调用。
+	ToolAccess_TOOL_ACCESS_PUBLIC ToolAccess = 3
+)
+
+// Enum value maps for ToolAccess.
+var (
+	ToolAccess_name = map[int32]string{
+		0: "TOOL_ACCESS_UNSPECIFIED",
+		1: "TOOL_ACCESS_PRIVATE",
+		2: "TOOL_ACCESS_ALLOWLIST",
+		3: "TOOL_ACCESS_PUBLIC",
+	}
+	ToolAccess_value = map[string]int32{
+		"TOOL_ACCESS_UNSPECIFIED": 0,
+		"TOOL_ACCESS_PRIVATE":     1,
+		"TOOL_ACCESS_ALLOWLIST":   2,
+		"TOOL_ACCESS_PUBLIC":      3,
+	}
+)
+
+func (x ToolAccess) Enum() *ToolAccess {
+	p := new(ToolAccess)
+	*p = x
+	return p
+}
+
+func (x ToolAccess) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ToolAccess) Descriptor() protoreflect.EnumDescriptor {
+	return file_alonabot_v1_tool_proto_enumTypes[2].Descriptor()
+}
+
+func (ToolAccess) Type() protoreflect.EnumType {
+	return &file_alonabot_v1_tool_proto_enumTypes[2]
+}
+
+func (x ToolAccess) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ToolAccess.Descriptor instead.
+func (ToolAccess) EnumDescriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{2}
+}
+
+// ToolSpec 声明工具的稳定名称、输入 Schema 与访问策略。
 type ToolSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 给模型的说明。
 	Description string `protobuf:"bytes,1,opt,name=description,proto3" json:"description,omitempty"`
 	// 仅允许 ALLOW 或 CONFIRM。
 	DefaultPolicy ToolPolicy `protobuf:"varint,2,opt,name=default_policy,json=defaultPolicy,proto3,enum=alonabot.v1.ToolPolicy" json:"default_policy,omitempty"`
-	// 与该 Service 输入校验使用的 JSON Schema 原文相同。
+	// 与提供方校验工具输入使用的 JSON Schema 原文相同。
 	InputSchemaJson string     `protobuf:"bytes,3,opt,name=input_schema_json,json=inputSchemaJson,proto3" json:"input_schema_json,omitempty"`
 	Effect          ToolEffect `protobuf:"varint,4,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// 插件内稳定的工具短名。
+	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
+	// 注册时显式声明访问范围。
+	Access ToolAccess `protobuf:"varint,6,opt,name=access,proto3,enum=alonabot.v1.ToolAccess" json:"access,omitempty"`
+	// ALLOWLIST 时额外允许调用的插件。
+	AllowlistPluginIds []string `protobuf:"bytes,7,rep,name=allowlist_plugin_ids,json=allowlistPluginIds,proto3" json:"allowlist_plugin_ids,omitempty"`
+	// 显式允许受控回调重入。
+	Reentrant     bool `protobuf:"varint,8,opt,name=reentrant,proto3" json:"reentrant,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ToolSpec) Reset() {
@@ -201,10 +265,38 @@ func (x *ToolSpec) GetEffect() ToolEffect {
 	return ToolEffect_TOOL_EFFECT_UNSPECIFIED
 }
 
+func (x *ToolSpec) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolSpec) GetAccess() ToolAccess {
+	if x != nil {
+		return x.Access
+	}
+	return ToolAccess_TOOL_ACCESS_UNSPECIFIED
+}
+
+func (x *ToolSpec) GetAllowlistPluginIds() []string {
+	if x != nil {
+		return x.AllowlistPluginIds
+	}
+	return nil
+}
+
+func (x *ToolSpec) GetReentrant() bool {
+	if x != nil {
+		return x.Reentrant
+	}
+	return false
+}
+
 // ToolInfo 返回调用者可见工具的描述与生效策略。
 type ToolInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// plugin_id/service_name。
+	// plugin_id/name。
 	Name            string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	Description     string `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`
 	InputSchemaJson string `protobuf:"bytes,3,opt,name=input_schema_json,json=inputSchemaJson,proto3" json:"input_schema_json,omitempty"`
@@ -365,7 +457,7 @@ func (x *ToolListResponse) GetTools() []*ToolInfo {
 // ToolInvokeRequest 请求在父调用链中执行工具。
 type ToolInvokeRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// plugin_id/service_name。
+	// plugin_id/name。
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	ArgumentsJson string `protobuf:"bytes,2,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -573,12 +665,16 @@ var File_alonabot_v1_tool_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\n" +
-	"\x16alonabot/v1/tool.proto\x12\valonabot.v1\"\xc9\x01\n" +
+	"\x16alonabot/v1/tool.proto\x12\valonabot.v1\"\xde\x02\n" +
 	"\bToolSpec\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12>\n" +
 	"\x0edefault_policy\x18\x02 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\rdefaultPolicy\x12*\n" +
 	"\x11input_schema_json\x18\x03 \x01(\tR\x0finputSchemaJson\x12/\n" +
-	"\x06effect\x18\x04 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\"\xce\x01\n" +
+	"\x06effect\x18\x04 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x12\x12\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12/\n" +
+	"\x06access\x18\x06 \x01(\x0e2\x17.alonabot.v1.ToolAccessR\x06access\x120\n" +
+	"\x14allowlist_plugin_ids\x18\a \x03(\tR\x12allowlistPluginIds\x12\x1c\n" +
+	"\treentrant\x18\b \x01(\bR\treentrant\"\xce\x01\n" +
 	"\bToolInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12*\n" +
@@ -611,7 +707,13 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\x17TOOL_EFFECT_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15TOOL_EFFECT_READ_ONLY\x10\x01\x12\x15\n" +
 	"\x11TOOL_EFFECT_WRITE\x10\x02\x12\x1b\n" +
-	"\x17TOOL_EFFECT_DESTRUCTIVE\x10\x03B6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
+	"\x17TOOL_EFFECT_DESTRUCTIVE\x10\x03*u\n" +
+	"\n" +
+	"ToolAccess\x12\x1b\n" +
+	"\x17TOOL_ACCESS_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13TOOL_ACCESS_PRIVATE\x10\x01\x12\x19\n" +
+	"\x15TOOL_ACCESS_ALLOWLIST\x10\x02\x12\x16\n" +
+	"\x12TOOL_ACCESS_PUBLIC\x10\x03B6Z4github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1b\x06proto3"
 
 var (
 	file_alonabot_v1_tool_proto_rawDescOnce sync.Once
@@ -625,32 +727,34 @@ func file_alonabot_v1_tool_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_tool_proto_rawDescData
 }
 
-var file_alonabot_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_alonabot_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_alonabot_v1_tool_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_alonabot_v1_tool_proto_goTypes = []any{
 	(ToolPolicy)(0),             // 0: alonabot.v1.ToolPolicy
 	(ToolEffect)(0),             // 1: alonabot.v1.ToolEffect
-	(*ToolSpec)(nil),            // 2: alonabot.v1.ToolSpec
-	(*ToolInfo)(nil),            // 3: alonabot.v1.ToolInfo
-	(*ToolListRequest)(nil),     // 4: alonabot.v1.ToolListRequest
-	(*ToolListResponse)(nil),    // 5: alonabot.v1.ToolListResponse
-	(*ToolInvokeRequest)(nil),   // 6: alonabot.v1.ToolInvokeRequest
-	(*ToolInvokeResponse)(nil),  // 7: alonabot.v1.ToolInvokeResponse
-	(*ToolConfirmRequest)(nil),  // 8: alonabot.v1.ToolConfirmRequest
-	(*ToolConfirmResponse)(nil), // 9: alonabot.v1.ToolConfirmResponse
+	(ToolAccess)(0),             // 2: alonabot.v1.ToolAccess
+	(*ToolSpec)(nil),            // 3: alonabot.v1.ToolSpec
+	(*ToolInfo)(nil),            // 4: alonabot.v1.ToolInfo
+	(*ToolListRequest)(nil),     // 5: alonabot.v1.ToolListRequest
+	(*ToolListResponse)(nil),    // 6: alonabot.v1.ToolListResponse
+	(*ToolInvokeRequest)(nil),   // 7: alonabot.v1.ToolInvokeRequest
+	(*ToolInvokeResponse)(nil),  // 8: alonabot.v1.ToolInvokeResponse
+	(*ToolConfirmRequest)(nil),  // 9: alonabot.v1.ToolConfirmRequest
+	(*ToolConfirmResponse)(nil), // 10: alonabot.v1.ToolConfirmResponse
 }
 var file_alonabot_v1_tool_proto_depIdxs = []int32{
 	0, // 0: alonabot.v1.ToolSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
 	1, // 1: alonabot.v1.ToolSpec.effect:type_name -> alonabot.v1.ToolEffect
-	0, // 2: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
-	1, // 3: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
-	3, // 4: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
-	1, // 5: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	2, // 2: alonabot.v1.ToolSpec.access:type_name -> alonabot.v1.ToolAccess
+	0, // 3: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
+	1, // 4: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
+	4, // 5: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
+	1, // 6: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
+	7, // [7:7] is the sub-list for method output_type
+	7, // [7:7] is the sub-list for method input_type
+	7, // [7:7] is the sub-list for extension type_name
+	7, // [7:7] is the sub-list for extension extendee
+	0, // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_tool_proto_init() }
@@ -663,7 +767,7 @@ func file_alonabot_v1_tool_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_tool_proto_rawDesc), len(file_alonabot_v1_tool_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   0,

@@ -33,6 +33,7 @@ type Plugin struct {
 	hooks           []*hookRoute
 	events          eventRegistry
 	services        serviceRegistry
+	tools           []registry.ToolDeclaration
 	subscriptions   subscriptionRegistry
 	http            httpRegistry
 	schedules       scheduleRegistry
@@ -55,7 +56,7 @@ type Plugin struct {
 	errs            []error
 }
 
-// Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
+// Registrar 约束类型化服务、工具、订阅、按钮和任务只能登记到插件或子插件。
 type Registrar interface {
 	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 }
@@ -256,8 +257,8 @@ func requireResources(component any) error {
 // sharedScope 生成类型化登记器的作用域，沿用根插件的注册表并记录子插件归属。
 func (p *Plugin) sharedScope(subID string) registrationScope {
 	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
-		ServiceScope:  registry.ServiceScope[*ServiceContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
-		Subscriptions: &p.subscriptions, Tasks: &p.tasks,
+		ServiceScope: registry.ServiceScope[*ServiceContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
+		Tools:        &p.tools, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
 		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,
 	})

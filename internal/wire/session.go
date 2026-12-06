@@ -38,7 +38,7 @@ type Request struct {
 	Attach any
 	// Late 在本地超时或取消后的首个响应到达时，由读循环在锁外调用；回调须及时返回。
 	// 请求尚在队列中时，撤回后在锁外立即以本地结果调用一次；LocalErrorCode 保留本地结束原因。
-	// 准入前期限已过时同样在锁外立即通知，表示没有实际在途执行。
+	// 准入时调用已取消或期限已过同样在锁外立即通知，表示没有实际在途执行。
 	Late func(Response)
 }
 
@@ -390,7 +390,7 @@ func (s *Session) enqueuePriorityFrame(f priorityFrame) error {
 	}
 }
 
-// Call 发起一次调用并等待结果。准入不足时立即返回 RESOURCE_EXHAUSTED，不等待槽位。
+// Call 发起一次调用并等待结果。准入不足时立即返回 RESOURCE_EXHAUSTED，入队前观察到取消时不分配请求编号。
 // 本地期限或取消先结束调用并返回，再尽力通知对端；已发出的副作用不会撤销，也不自动重试。
 func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	if len(req.TraceID) == 0 {
@@ -430,18 +430,24 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	}
 	if !deadline.After(time.Now()) {
 		s.mu.Unlock()
-		err := callErr(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "deadline already passed; request not sent")
-		if req.Late != nil {
-			req.Late(Response{Err: err.ErrorInfo, LocalErrorCode: pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED})
-		}
-		return Response{}, err
+		return rejectUnsentCall(req, pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "deadline already passed; request not sent")
 	}
 	if !s.opt.Global.Acquire(n) {
 		s.mu.Unlock()
 		return Response{}, callErr(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "Core global payload budget is full")
 	}
 
-	// 3. 分配编号、构造 REQUEST，登记为在途并放入业务队列。
+	// 3. 入队前检查取消，归还已预留的预算；通过后才分配编号并登记在途请求。
+	if err := ctx.Err(); err != nil {
+		s.opt.Global.Release(n)
+		s.mu.Unlock()
+		code := pb.ErrorCode_ERROR_CODE_CANCELLED
+		if err == context.DeadlineExceeded {
+			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+		}
+		return rejectUnsentCall(req, code, err.Error())
+	}
+
 	s.nextID++
 	id := s.nextID
 	env := s.envelope(pb.FrameKind_FRAME_KIND_REQUEST)
@@ -474,6 +480,15 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 		}
 		return s.abandon(c, code, pb.CancelReason_CANCEL_REASON_CALLER_CANCELLED, "caller cancelled")
 	}
+}
+
+// rejectUnsentCall 返回未入队请求的结束原因，并在 Session 锁外通知 Late 释放本次活动。
+func rejectUnsentCall(req Request, code pb.ErrorCode, message string) (Response, error) {
+	err := callErr(code, message)
+	if req.Late != nil {
+		req.Late(Response{Err: err.ErrorInfo, LocalErrorCode: code})
+	}
+	return Response{}, err
 }
 
 type eventCompletionKey struct{}

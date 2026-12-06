@@ -66,10 +66,10 @@ func TestToolPolicyIdentities(t *testing.T) {
 	declarations := make([]*pb.RouteDescriptor, 0, 2)
 	for _, name := range []string{"echo", "shared"} {
 		declarations = append(declarations, &pb.RouteDescriptor{
-			Kind: pb.RouteKind_ROUTE_KIND_SERVICE,
-			Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: name, Tool: &pb.ToolSpec{
-				DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY,
-			}}},
+			RouteId: validate.ToolRoutePrefix + name, Kind: pb.RouteKind_ROUTE_KIND_TOOL,
+			Spec: &pb.RouteDescriptor_Tool{Tool: &pb.ToolSpec{
+				Name: name, DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, Effect: pb.ToolEffect_TOOL_EFFECT_READ_ONLY,
+			}},
 		})
 	}
 	routes.Attach(router.FromInstance(&host.Instance{PluginID: "demo", Routes: declarations}), router.Caller{PluginID: "demo"})

@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ type schemaImporter struct {
 	info     *types.Info
 }
 
+// Import 返回同一构建视图中的包；检查过的源码包缓存于 i.checked，失败不写入缓存。
 func (i *schemaImporter) Import(path string) (*types.Package, error) {
 	if pkg := i.checked[path]; pkg != nil {
 		return pkg, nil
@@ -54,6 +56,7 @@ func (i *schemaImporter) Import(path string) (*types.Package, error) {
 	return pkg, nil
 }
 
+// schemaImporter 加载依赖的导出数据，并把 SDK 包装链的源码加入 s.syntax。
 func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *exec.Cmd) (*schemaImporter, error) {
 	toolchain.Go = list.Path
 	if len(toolchain.Env) == 0 {
@@ -106,7 +109,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 			continue
 		}
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
-		if !slices.Contains(pkg.Imports, sdkPath) && !slices.ContainsFunc(pkg.Imports, func(path string) bool { _, source := s.syntax[path]; return source }) {
+		if !slices.Contains(pkg.Imports, sdkPath) && !slices.Contains(pkg.Imports, toolPath) && !slices.ContainsFunc(pkg.Imports, func(path string) bool { _, source := s.syntax[path]; return source }) {
 			continue
 		}
 		for _, name := range pkg.CompiledGoFiles {
@@ -152,7 +155,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 
 const serviceSchemaDraft = "https://json-schema.org/draft/2020-12/schema"
 
-// schemas 共用构建视图检查函数体，为本模块及其引用的 JSON 声明生成 Service Schema。
+// schemas 共用构建视图检查函数体，为本模块及其依赖中的 JSON 声明生成服务与工具 Schema。
 func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd) error {
 	paths := make([]string, 0, len(s.syntax))
 	for path := range s.syntax {
@@ -163,6 +166,7 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 	if err != nil {
 		return err
 	}
+	// 外部包装包由导入器加载；检查入口时检查它们的函数体。
 	for _, path := range paths {
 		if _, err := importer.Import(path); err != nil {
 			return nil
@@ -182,8 +186,10 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 	return s.serviceSchemasFrom(importer, paths)
 }
 
+// serviceSchemasFrom 收集服务及工具的具体 JSON 类型，将生成的 Schema 写入 s.serviceSchemas。
 func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) error {
-	b := &serviceBuilder{scan: s, sizes: importer.sizes, active: make(map[types.Type]bool), bounds: make(map[*jsonschema.Schema][2]json.Number)}
+	// 1. 使用共同的 JSON 规则编译服务和工具载荷。
+	b := &serviceBuilder{scan: s, sizes: importer.sizes, active: make(map[types.Type]bool), bounds: make(map[*jsonschema.Schema][2]json.Number), published: make(map[string]publishedSchema)}
 	for _, entry := range []struct{ path, name string }{{"encoding/json", "Marshaler"}, {"encoding/json", "Unmarshaler"}, {"encoding", "TextMarshaler"}, {"encoding", "TextUnmarshaler"}} {
 		pkg, err := importer.Import(entry.path)
 		if err != nil {
@@ -191,7 +197,8 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 		}
 		b.codecs = append(b.codecs, serviceCodec{entry.path + "." + entry.name, pkg.Scope().Lookup(entry.name).Type().Underlying().(*types.Interface)})
 	}
-	ids := make(map[string]types.Type)
+
+	// 2. 保留既有 SDK 声明及其外部引用的扫描范围。
 	localFiles := make(map[string]bool)
 	for _, path := range paths {
 		for _, file := range s.syntax[path] {
@@ -278,38 +285,14 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 			if fn.Name() != "JSON" && fn.Name() != "StreamJSON" {
 				continue
 			}
-			pkgPath := named.Obj().Pkg().Path()
-			if named.Obj().Pkg().Name() == "main" {
-				pkgPath = "main"
-			}
-			id := pkgPath + "." + named.Obj().Name()
-			if previous := ids[id]; previous != nil {
-				if !types.Identical(previous, typ) {
-					s.diagnostic(ident.Pos(), "conflicting service schema_id "+id)
-				}
-				continue
-			}
-			ids[id] = typ
-			schema := b.schema(typ, ident.Pos())
-			if schema == nil {
-				continue
-			}
-			schema.Schema = serviceSchemaDraft
-			if _, err := schema.Resolve(nil); err != nil {
-				s.diagnostic(ident.Pos(), "invalid service schema: "+err.Error())
-				continue
-			}
-			encoded, err := b.marshal(schema)
-			if err != nil {
+			if err := b.publishSchema(named, ident.Pos(), false); err != nil {
 				return err
 			}
-			if s.serviceSchemas == nil {
-				s.serviceSchemas = make(map[string][]byte)
-			}
-			s.serviceSchemas[id] = encoded
 		}
 	}
-	return nil
+
+	// 3. 独立工具登记可能藏在只接受处理函数的泛型包装中。
+	return b.toolSchemasFrom(importer.info)
 }
 
 type serviceCodec struct {
@@ -319,13 +302,264 @@ type serviceCodec struct {
 
 // serviceBuilder 仅按 Go 类型与 json 标签转换；active 记录当前递归路径。
 type serviceBuilder struct {
-	scan   *scan
-	sizes  types.Sizes
-	active map[types.Type]bool
-	codecs []serviceCodec
-	bounds map[*jsonschema.Schema][2]json.Number // 序列化时恢复精确整数端点。
+	scan      *scan
+	sizes     types.Sizes
+	active    map[types.Type]bool
+	codecs    []serviceCodec
+	bounds    map[*jsonschema.Schema][2]json.Number // 序列化时恢复精确整数端点。
+	published map[string]publishedSchema
 }
 
+// publishedSchema 记住类型身份与根类型，供同一生成键的服务和工具共用。
+type publishedSchema struct {
+	typ      *types.Named
+	rootType string
+}
+
+// publishSchema 以类型身份去重，校验指定的对象输入约束，并保存唯一 Schema 原文。
+// 类型或 Schema 不合法时记录诊断；序列化失败返回错误。
+func (b *serviceBuilder) publishSchema(named *types.Named, pos token.Pos, toolInput bool) error {
+	pkgPath := named.Obj().Pkg().Path()
+	if named.Obj().Pkg().Name() == "main" {
+		pkgPath = "main"
+	}
+	id := pkgPath + "." + named.Obj().Name()
+	if previous, ok := b.published[id]; ok {
+		if !types.Identical(previous.typ, named) {
+			b.scan.diagnostic(pos, "conflicting service schema_id "+id)
+		} else if toolInput && previous.rootType != "object" {
+			b.scan.diagnostic(pos, "tool input must encode a JSON object: "+named.String())
+		}
+		return nil
+	}
+
+	schema := b.schema(named, pos)
+	if schema == nil {
+		b.published[id] = publishedSchema{typ: named}
+		return nil
+	}
+	b.published[id] = publishedSchema{typ: named, rootType: schema.Type}
+	if toolInput && schema.Type != "object" {
+		b.scan.diagnostic(pos, "tool input must encode a JSON object: "+named.String())
+		return nil
+	}
+	schema.Schema = serviceSchemaDraft
+	if _, err := schema.Resolve(nil); err != nil {
+		b.scan.diagnostic(pos, "invalid service schema: "+err.Error())
+		return nil
+	}
+
+	encoded, err := b.marshal(schema)
+	if err != nil {
+		return err
+	}
+	if b.scan.serviceSchemas == nil {
+		b.scan.serviceSchemas = make(map[string][]byte)
+	}
+	b.scan.serviceSchemas[id] = encoded
+	return nil
+}
+
+// toolInstantiation 保留类型检查所得的实参，receiver 记录需按实际类型解析的约束方法接收者。
+type toolInstantiation struct {
+	function *types.Func
+	args     []types.Type
+	pos      token.Pos
+	receiver *types.TypeParam
+}
+
+// toolSchemasFrom 查找直接工具声明及泛型包装内的工具声明，共用服务生成的 Schema 资源。
+func (b *serviceBuilder) toolSchemasFrom(info *types.Info) error {
+	// 1. 按声明归集调用模板；普通函数和包级声明已具备完整类型身份。
+	var roots []toolInstantiation
+	wrappers := make(map[*types.Func][]toolInstantiation)
+	paths := slices.Sorted(maps.Keys(b.scan.syntax))
+	for _, path := range paths {
+		for _, file := range b.scan.syntax[path] {
+			for _, declaration := range file.Decls {
+				var wrapper *types.Func
+				if fn, ok := declaration.(*ast.FuncDecl); ok {
+					if object, ok := info.Defs[fn.Name].(*types.Func); ok && wrapperTypeParams(object).Len() > 0 {
+						wrapper = object
+					}
+				}
+
+				ast.Inspect(declaration, func(node ast.Node) bool {
+					use, ok := toolSchemaUse(info, node)
+					if ok && wrapper == nil {
+						roots = append(roots, use)
+					} else if ok {
+						wrappers[wrapper] = append(wrappers[wrapper], use)
+					}
+					return true
+				})
+			}
+		}
+	}
+
+	// 2. 将每次调用的实参传入包装模板，展开到 Register 或 Tool 的具体类型。
+	visited := make(map[*types.Func][][]types.Type)
+	for index := 0; index < len(roots); index++ {
+		use := roots[index]
+		if use.function == nil {
+			if err := b.publishToolSchemas(use); err != nil {
+				return err
+			}
+			continue
+		}
+		templates := wrappers[use.function]
+		if len(templates) == 0 || slices.ContainsFunc(visited[use.function], func(args []types.Type) bool {
+			return slices.EqualFunc(args, use.args, types.Identical)
+		}) {
+			continue
+		}
+		visited[use.function] = append(visited[use.function], use.args)
+		params := wrapperTypeParams(use.function)
+		for _, template := range templates {
+			if template.receiver != nil {
+				receiver := substituteToolType(template.receiver, params, use.args)
+				object, _, _ := types.LookupFieldOrMethod(receiver, false, template.function.Pkg(), template.function.Name())
+				if method, ok := object.(*types.Func); ok {
+					if resolved, ok := toolMethodInstance(method, template.pos); ok {
+						roots = append(roots, resolved)
+					}
+				}
+				continue
+			}
+
+			args := slices.Clone(template.args)
+			for i, arg := range args {
+				args[i] = substituteToolType(arg, params, use.args)
+			}
+			roots = append(roots, toolInstantiation{function: template.function, args: args, pos: template.pos})
+		}
+	}
+	return nil
+}
+
+// substituteToolType 将包装的实参代入类型参数、具名实例和指针接收者。
+func substituteToolType(typ types.Type, params *types.TypeParamList, args []types.Type) types.Type {
+	switch typ := types.Unalias(typ).(type) {
+	case *types.TypeParam:
+		if index := typ.Index(); index < params.Len() && params.At(index) == typ {
+			return args[index]
+		}
+	case *types.Pointer:
+		elem := substituteToolType(typ.Elem(), params, args)
+		if elem != typ.Elem() {
+			return types.NewPointer(elem)
+		}
+	case *types.Named:
+		typeArgs := typ.TypeArgs()
+		var replaced []types.Type
+		for i := range typeArgs.Len() {
+			arg := typeArgs.At(i)
+			actual := substituteToolType(arg, params, args)
+			if actual != arg && replaced == nil {
+				replaced = slices.Collect(typeArgs.Types())
+			}
+			if replaced != nil {
+				replaced[i] = actual
+			}
+		}
+		if replaced != nil {
+			// 原类型已通过 Go 类型检查，替换后的实参沿用创建该实例的约束。
+			instance, _ := types.Instantiate(nil, typ.Origin(), replaced, false)
+			return instance
+		}
+	}
+	return typ
+}
+
+// wrapperTypeParams 返回函数自己的类型参数或方法接收者声明的类型参数。
+func wrapperTypeParams(fn *types.Func) *types.TypeParamList {
+	signature := fn.Signature()
+	if signature.Recv() != nil {
+		return signature.RecvTypeParams()
+	}
+	return signature.TypeParams()
+}
+
+// toolSchemaUse 读取泛型标识符及方法选择；约束方法延后按实际接收者解析。
+func toolSchemaUse(info *types.Info, node ast.Node) (toolInstantiation, bool) {
+	switch node := node.(type) {
+	case *ast.Ident:
+		if instance, ok := info.Instances[node]; ok {
+			return toolSchemaInstance(info.Uses[node], instance, node.Pos())
+		}
+	case *ast.SelectorExpr:
+		if selection := info.Selections[node]; selection != nil && selection.Kind() != types.FieldVal {
+			method := selection.Obj().(*types.Func)
+			if receiver, ok := types.Unalias(selection.Recv()).(*types.TypeParam); ok {
+				return toolInstantiation{function: method, pos: node.Pos(), receiver: receiver}, true
+			}
+			return toolMethodInstance(method, node.Pos())
+		}
+	}
+	return toolInstantiation{}, false
+}
+
+// toolMethodInstance 以已实例化的声明接收者取得方法体身份和实参，支持指针及嵌入提升方法。
+func toolMethodInstance(method *types.Func, pos token.Pos) (toolInstantiation, bool) {
+	origin := method.Origin()
+	if origin.Signature().RecvTypeParams().Len() == 0 {
+		return toolInstantiation{}, false
+	}
+	receiver := types.Unalias(method.Signature().Recv().Type())
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = types.Unalias(pointer.Elem())
+	}
+	if named, ok := receiver.(*types.Named); ok && named.TypeArgs().Len() > 0 {
+		return toolInstantiation{function: origin, args: slices.Collect(named.TypeArgs().Types()), pos: pos}, true
+	}
+	return toolInstantiation{}, false
+}
+
+// toolSchemaInstance 按原始包与声明身份区分工具类型、注册函数和可展开的泛型函数。
+func toolSchemaInstance(object types.Object, instance types.Instance, pos token.Pos) (toolInstantiation, bool) {
+	switch object := object.(type) {
+	case *types.TypeName:
+		named, ok := types.Unalias(instance.Type).(*types.Named)
+		if !ok {
+			break
+		}
+		origin := named.Origin().Obj()
+		if origin.Pkg() != nil && origin.Pkg().Path() == toolPath && origin.Name() == "Tool" {
+			return toolInstantiation{args: slices.Collect(named.TypeArgs().Types()), pos: pos}, true
+		}
+	case *types.Func:
+		origin := object.Origin()
+		args := slices.Collect(instance.TypeArgs.Types())
+		if origin.Pkg() != nil && origin.Pkg().Path() == toolPath && origin.Name() == "Register" {
+			return toolInstantiation{args: args, pos: pos}, true
+		}
+		return toolInstantiation{function: origin, args: args, pos: pos}, true
+	}
+	return toolInstantiation{}, false
+}
+
+// publishToolSchemas 按输入、输出顺序生成具名 JSON 契约，并要求输入根类型为 object。
+func (b *serviceBuilder) publishToolSchemas(use toolInstantiation) error {
+	for _, arg := range use.args {
+		if _, generic := types.Unalias(arg).(*types.TypeParam); generic {
+			return nil
+		}
+	}
+	for index, arg := range use.args {
+		typ := types.Unalias(arg)
+		named, ok := typ.(*types.Named)
+		if !ok || named.Obj().Pkg() == nil || named.Obj().Parent() != named.Obj().Pkg().Scope() || named.TypeParams().Len() != 0 || named.TypeArgs().Len() != 0 {
+			b.scan.diagnostic(use.pos, "tool type must be a package-level named non-generic type: "+typ.String())
+			continue
+		}
+		if err := b.publishSchema(named, use.pos, index == 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// schema 依据目标位宽和 JSON 编码规则构建 Schema；不支持的类型记录诊断并返回 nil。
 func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schema {
 	typ = types.Unalias(typ)
 	special := typ

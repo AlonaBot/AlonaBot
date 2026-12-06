@@ -834,6 +834,97 @@ func (x *ServiceInvocation) GetStreamId() string {
 	return ""
 }
 
+// ToolInvocation 描述 Core 发给工具提供方的可信上下文及 JSON 参数。
+type ToolInvocation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 被调用的工具路由 ID。
+	RouteId string `protobuf:"bytes,1,opt,name=route_id,json=routeId,proto3" json:"route_id,omitempty"`
+	// 可信调用上下文。
+	Context *InvocationContext `protobuf:"bytes,2,opt,name=context,proto3" json:"context,omitempty"`
+	// 工具声明的输入 Schema ID。
+	SchemaId string `protobuf:"bytes,3,opt,name=schema_id,json=schemaId,proto3" json:"schema_id,omitempty"`
+	// 工具声明的输入 Schema 版本。
+	SchemaVersion uint32 `protobuf:"varint,4,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
+	// 保留原文的 JSON 对象。
+	ArgumentsJson []byte `protobuf:"bytes,5,opt,name=arguments_json,json=argumentsJson,proto3" json:"arguments_json,omitempty"`
+	// 直接调用方的插件 ID。
+	CallerPluginId string `protobuf:"bytes,6,opt,name=caller_plugin_id,json=callerPluginId,proto3" json:"caller_plugin_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ToolInvocation) Reset() {
+	*x = ToolInvocation{}
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolInvocation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolInvocation) ProtoMessage() {}
+
+func (x *ToolInvocation) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolInvocation.ProtoReflect.Descriptor instead.
+func (*ToolInvocation) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ToolInvocation) GetRouteId() string {
+	if x != nil {
+		return x.RouteId
+	}
+	return ""
+}
+
+func (x *ToolInvocation) GetContext() *InvocationContext {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
+func (x *ToolInvocation) GetSchemaId() string {
+	if x != nil {
+		return x.SchemaId
+	}
+	return ""
+}
+
+func (x *ToolInvocation) GetSchemaVersion() uint32 {
+	if x != nil {
+		return x.SchemaVersion
+	}
+	return 0
+}
+
+func (x *ToolInvocation) GetArgumentsJson() []byte {
+	if x != nil {
+		return x.ArgumentsJson
+	}
+	return nil
+}
+
+func (x *ToolInvocation) GetCallerPluginId() string {
+	if x != nil {
+		return x.CallerPluginId
+	}
+	return ""
+}
+
 // HandlerOutcome 描述 Handler 的结果；错误放在 Envelope.error，可与本结果并存以保留传播标记。
 type HandlerOutcome struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -849,7 +940,7 @@ type HandlerOutcome struct {
 
 func (x *HandlerOutcome) Reset() {
 	*x = HandlerOutcome{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[9]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -861,7 +952,7 @@ func (x *HandlerOutcome) String() string {
 func (*HandlerOutcome) ProtoMessage() {}
 
 func (x *HandlerOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[9]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -874,7 +965,7 @@ func (x *HandlerOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandlerOutcome.ProtoReflect.Descriptor instead.
 func (*HandlerOutcome) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{9}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *HandlerOutcome) GetMatched() bool {
@@ -913,7 +1004,7 @@ type PreEventRequest struct {
 
 func (x *PreEventRequest) Reset() {
 	*x = PreEventRequest{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[10]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -925,7 +1016,7 @@ func (x *PreEventRequest) String() string {
 func (*PreEventRequest) ProtoMessage() {}
 
 func (x *PreEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[10]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -938,7 +1029,7 @@ func (x *PreEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreEventRequest.ProtoReflect.Descriptor instead.
 func (*PreEventRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{10}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PreEventRequest) GetRouteId() string {
@@ -975,7 +1066,7 @@ type PreEventResult struct {
 
 func (x *PreEventResult) Reset() {
 	*x = PreEventResult{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[11]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -987,7 +1078,7 @@ func (x *PreEventResult) String() string {
 func (*PreEventResult) ProtoMessage() {}
 
 func (x *PreEventResult) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[11]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1000,7 +1091,7 @@ func (x *PreEventResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreEventResult.ProtoReflect.Descriptor instead.
 func (*PreEventResult) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{11}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PreEventResult) GetEventPayload() *EventPayload {
@@ -1038,7 +1129,7 @@ type BeforeSendRequest struct {
 
 func (x *BeforeSendRequest) Reset() {
 	*x = BeforeSendRequest{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[12]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1050,7 +1141,7 @@ func (x *BeforeSendRequest) String() string {
 func (*BeforeSendRequest) ProtoMessage() {}
 
 func (x *BeforeSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[12]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1063,7 +1154,7 @@ func (x *BeforeSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeforeSendRequest.ProtoReflect.Descriptor instead.
 func (*BeforeSendRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{12}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BeforeSendRequest) GetRouteId() string {
@@ -1119,7 +1210,7 @@ type BeforeSendResult struct {
 
 func (x *BeforeSendResult) Reset() {
 	*x = BeforeSendResult{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[13]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1131,7 +1222,7 @@ func (x *BeforeSendResult) String() string {
 func (*BeforeSendResult) ProtoMessage() {}
 
 func (x *BeforeSendResult) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[13]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1144,7 +1235,7 @@ func (x *BeforeSendResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeforeSendResult.ProtoReflect.Descriptor instead.
 func (*BeforeSendResult) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{13}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *BeforeSendResult) GetChain() *MessageChain {
@@ -1179,7 +1270,7 @@ type AfterSendRequest struct {
 
 func (x *AfterSendRequest) Reset() {
 	*x = AfterSendRequest{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[14]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1191,7 +1282,7 @@ func (x *AfterSendRequest) String() string {
 func (*AfterSendRequest) ProtoMessage() {}
 
 func (x *AfterSendRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[14]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1204,7 +1295,7 @@ func (x *AfterSendRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AfterSendRequest.ProtoReflect.Descriptor instead.
 func (*AfterSendRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{14}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AfterSendRequest) GetRouteId() string {
@@ -1272,7 +1363,7 @@ type AfterSendResult struct {
 
 func (x *AfterSendResult) Reset() {
 	*x = AfterSendResult{}
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[15]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1284,7 +1375,7 @@ func (x *AfterSendResult) String() string {
 func (*AfterSendResult) ProtoMessage() {}
 
 func (x *AfterSendResult) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_invocation_proto_msgTypes[15]
+	mi := &file_alonabot_v1_invocation_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1297,7 +1388,7 @@ func (x *AfterSendResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AfterSendResult.ProtoReflect.Descriptor instead.
 func (*AfterSendResult) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{15}
+	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{16}
 }
 
 var File_alonabot_v1_invocation_proto protoreflect.FileDescriptor
@@ -1354,7 +1445,14 @@ const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\tschema_id\x18\x04 \x01(\tR\bschemaId\x12%\n" +
 	"\x0eschema_version\x18\x05 \x01(\rR\rschemaVersion\x12\x18\n" +
 	"\apayload\x18\x06 \x01(\fR\apayload\x12\x1b\n" +
-	"\tstream_id\x18\a \x01(\tR\bstreamId\"\x97\x01\n" +
+	"\tstream_id\x18\a \x01(\tR\bstreamId\"\xfa\x01\n" +
+	"\x0eToolInvocation\x12\x19\n" +
+	"\broute_id\x18\x01 \x01(\tR\arouteId\x128\n" +
+	"\acontext\x18\x02 \x01(\v2\x1e.alonabot.v1.InvocationContextR\acontext\x12\x1b\n" +
+	"\tschema_id\x18\x03 \x01(\tR\bschemaId\x12%\n" +
+	"\x0eschema_version\x18\x04 \x01(\rR\rschemaVersion\x12%\n" +
+	"\x0earguments_json\x18\x05 \x01(\fR\rargumentsJson\x12(\n" +
+	"\x10caller_plugin_id\x18\x06 \x01(\tR\x0ecallerPluginId\"\x97\x01\n" +
 	"\x0eHandlerOutcome\x12\x18\n" +
 	"\amatched\x18\x01 \x01(\bR\amatched\x12:\n" +
 	"\vpropagation\x18\x02 \x01(\x0e2\x18.alonabot.v1.PropagationR\vpropagation\x12/\n" +
@@ -1409,7 +1507,7 @@ func file_alonabot_v1_invocation_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_invocation_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_alonabot_v1_invocation_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_alonabot_v1_invocation_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_alonabot_v1_invocation_proto_goTypes = []any{
 	(Propagation)(0),                  // 0: alonabot.v1.Propagation
 	(SendOperation)(0),                // 1: alonabot.v1.SendOperation
@@ -1422,59 +1520,61 @@ var file_alonabot_v1_invocation_proto_goTypes = []any{
 	(*CommandInvocation)(nil),         // 8: alonabot.v1.CommandInvocation
 	(*ArgValue)(nil),                  // 9: alonabot.v1.ArgValue
 	(*ServiceInvocation)(nil),         // 10: alonabot.v1.ServiceInvocation
-	(*HandlerOutcome)(nil),            // 11: alonabot.v1.HandlerOutcome
-	(*PreEventRequest)(nil),           // 12: alonabot.v1.PreEventRequest
-	(*PreEventResult)(nil),            // 13: alonabot.v1.PreEventResult
-	(*BeforeSendRequest)(nil),         // 14: alonabot.v1.BeforeSendRequest
-	(*BeforeSendResult)(nil),          // 15: alonabot.v1.BeforeSendResult
-	(*AfterSendRequest)(nil),          // 16: alonabot.v1.AfterSendRequest
-	(*AfterSendResult)(nil),           // 17: alonabot.v1.AfterSendResult
-	(*Actor)(nil),                     // 18: alonabot.v1.Actor
-	(*Target)(nil),                    // 19: alonabot.v1.Target
-	(ChatType)(0),                     // 20: alonabot.v1.ChatType
-	(*Event)(nil),                     // 21: alonabot.v1.Event
-	(*ImageSegment)(nil),              // 22: alonabot.v1.ImageSegment
-	(*MessageChain)(nil),              // 23: alonabot.v1.MessageChain
-	(PayloadEncoding)(0),              // 24: alonabot.v1.PayloadEncoding
-	(*EventPayload)(nil),              // 25: alonabot.v1.EventPayload
-	(*SendResult)(nil),                // 26: alonabot.v1.SendResult
-	(*ErrorInfo)(nil),                 // 27: alonabot.v1.ErrorInfo
+	(*ToolInvocation)(nil),            // 11: alonabot.v1.ToolInvocation
+	(*HandlerOutcome)(nil),            // 12: alonabot.v1.HandlerOutcome
+	(*PreEventRequest)(nil),           // 13: alonabot.v1.PreEventRequest
+	(*PreEventResult)(nil),            // 14: alonabot.v1.PreEventResult
+	(*BeforeSendRequest)(nil),         // 15: alonabot.v1.BeforeSendRequest
+	(*BeforeSendResult)(nil),          // 16: alonabot.v1.BeforeSendResult
+	(*AfterSendRequest)(nil),          // 17: alonabot.v1.AfterSendRequest
+	(*AfterSendResult)(nil),           // 18: alonabot.v1.AfterSendResult
+	(*Actor)(nil),                     // 19: alonabot.v1.Actor
+	(*Target)(nil),                    // 20: alonabot.v1.Target
+	(ChatType)(0),                     // 21: alonabot.v1.ChatType
+	(*Event)(nil),                     // 22: alonabot.v1.Event
+	(*ImageSegment)(nil),              // 23: alonabot.v1.ImageSegment
+	(*MessageChain)(nil),              // 24: alonabot.v1.MessageChain
+	(PayloadEncoding)(0),              // 25: alonabot.v1.PayloadEncoding
+	(*EventPayload)(nil),              // 26: alonabot.v1.EventPayload
+	(*SendResult)(nil),                // 27: alonabot.v1.SendResult
+	(*ErrorInfo)(nil),                 // 28: alonabot.v1.ErrorInfo
 }
 var file_alonabot_v1_invocation_proto_depIdxs = []int32{
-	18, // 0: alonabot.v1.InvocationContext.actor:type_name -> alonabot.v1.Actor
-	19, // 1: alonabot.v1.InvocationContext.default_target:type_name -> alonabot.v1.Target
-	20, // 2: alonabot.v1.InvocationContext.chat_type:type_name -> alonabot.v1.ChatType
+	19, // 0: alonabot.v1.InvocationContext.actor:type_name -> alonabot.v1.Actor
+	20, // 1: alonabot.v1.InvocationContext.default_target:type_name -> alonabot.v1.Target
+	21, // 2: alonabot.v1.InvocationContext.chat_type:type_name -> alonabot.v1.ChatType
 	2,  // 3: alonabot.v1.HandlerRequest.context:type_name -> alonabot.v1.InvocationContext
-	21, // 4: alonabot.v1.HandlerRequest.event:type_name -> alonabot.v1.Event
+	22, // 4: alonabot.v1.HandlerRequest.event:type_name -> alonabot.v1.Event
 	8,  // 5: alonabot.v1.HandlerRequest.command:type_name -> alonabot.v1.CommandInvocation
-	21, // 6: alonabot.v1.WaitResponse.event:type_name -> alonabot.v1.Event
+	22, // 6: alonabot.v1.WaitResponse.event:type_name -> alonabot.v1.Event
 	9,  // 7: alonabot.v1.CommandInvocation.args:type_name -> alonabot.v1.ArgValue
-	22, // 8: alonabot.v1.ArgValue.image:type_name -> alonabot.v1.ImageSegment
-	23, // 9: alonabot.v1.ArgValue.message:type_name -> alonabot.v1.MessageChain
+	23, // 8: alonabot.v1.ArgValue.image:type_name -> alonabot.v1.ImageSegment
+	24, // 9: alonabot.v1.ArgValue.message:type_name -> alonabot.v1.MessageChain
 	2,  // 10: alonabot.v1.ServiceInvocation.context:type_name -> alonabot.v1.InvocationContext
-	24, // 11: alonabot.v1.ServiceInvocation.encoding:type_name -> alonabot.v1.PayloadEncoding
-	0,  // 12: alonabot.v1.HandlerOutcome.propagation:type_name -> alonabot.v1.Propagation
-	23, // 13: alonabot.v1.HandlerOutcome.chain:type_name -> alonabot.v1.MessageChain
-	2,  // 14: alonabot.v1.PreEventRequest.context:type_name -> alonabot.v1.InvocationContext
-	21, // 15: alonabot.v1.PreEventRequest.event:type_name -> alonabot.v1.Event
-	25, // 16: alonabot.v1.PreEventResult.event_payload:type_name -> alonabot.v1.EventPayload
-	0,  // 17: alonabot.v1.PreEventResult.propagation:type_name -> alonabot.v1.Propagation
-	2,  // 18: alonabot.v1.BeforeSendRequest.context:type_name -> alonabot.v1.InvocationContext
-	19, // 19: alonabot.v1.BeforeSendRequest.target:type_name -> alonabot.v1.Target
-	23, // 20: alonabot.v1.BeforeSendRequest.chain:type_name -> alonabot.v1.MessageChain
-	1,  // 21: alonabot.v1.BeforeSendRequest.operation:type_name -> alonabot.v1.SendOperation
-	23, // 22: alonabot.v1.BeforeSendResult.chain:type_name -> alonabot.v1.MessageChain
-	2,  // 23: alonabot.v1.AfterSendRequest.context:type_name -> alonabot.v1.InvocationContext
-	19, // 24: alonabot.v1.AfterSendRequest.target:type_name -> alonabot.v1.Target
-	23, // 25: alonabot.v1.AfterSendRequest.chain:type_name -> alonabot.v1.MessageChain
-	26, // 26: alonabot.v1.AfterSendRequest.result:type_name -> alonabot.v1.SendResult
-	27, // 27: alonabot.v1.AfterSendRequest.error:type_name -> alonabot.v1.ErrorInfo
-	1,  // 28: alonabot.v1.AfterSendRequest.operation:type_name -> alonabot.v1.SendOperation
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	25, // 11: alonabot.v1.ServiceInvocation.encoding:type_name -> alonabot.v1.PayloadEncoding
+	2,  // 12: alonabot.v1.ToolInvocation.context:type_name -> alonabot.v1.InvocationContext
+	0,  // 13: alonabot.v1.HandlerOutcome.propagation:type_name -> alonabot.v1.Propagation
+	24, // 14: alonabot.v1.HandlerOutcome.chain:type_name -> alonabot.v1.MessageChain
+	2,  // 15: alonabot.v1.PreEventRequest.context:type_name -> alonabot.v1.InvocationContext
+	22, // 16: alonabot.v1.PreEventRequest.event:type_name -> alonabot.v1.Event
+	26, // 17: alonabot.v1.PreEventResult.event_payload:type_name -> alonabot.v1.EventPayload
+	0,  // 18: alonabot.v1.PreEventResult.propagation:type_name -> alonabot.v1.Propagation
+	2,  // 19: alonabot.v1.BeforeSendRequest.context:type_name -> alonabot.v1.InvocationContext
+	20, // 20: alonabot.v1.BeforeSendRequest.target:type_name -> alonabot.v1.Target
+	24, // 21: alonabot.v1.BeforeSendRequest.chain:type_name -> alonabot.v1.MessageChain
+	1,  // 22: alonabot.v1.BeforeSendRequest.operation:type_name -> alonabot.v1.SendOperation
+	24, // 23: alonabot.v1.BeforeSendResult.chain:type_name -> alonabot.v1.MessageChain
+	2,  // 24: alonabot.v1.AfterSendRequest.context:type_name -> alonabot.v1.InvocationContext
+	20, // 25: alonabot.v1.AfterSendRequest.target:type_name -> alonabot.v1.Target
+	24, // 26: alonabot.v1.AfterSendRequest.chain:type_name -> alonabot.v1.MessageChain
+	27, // 27: alonabot.v1.AfterSendRequest.result:type_name -> alonabot.v1.SendResult
+	28, // 28: alonabot.v1.AfterSendRequest.error:type_name -> alonabot.v1.ErrorInfo
+	1,  // 29: alonabot.v1.AfterSendRequest.operation:type_name -> alonabot.v1.SendOperation
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_invocation_proto_init() }
@@ -1497,15 +1597,15 @@ func file_alonabot_v1_invocation_proto_init() {
 		(*ArgValue_Image)(nil),
 		(*ArgValue_Message)(nil),
 	}
-	file_alonabot_v1_invocation_proto_msgTypes[12].OneofWrappers = []any{}
-	file_alonabot_v1_invocation_proto_msgTypes[14].OneofWrappers = []any{}
+	file_alonabot_v1_invocation_proto_msgTypes[13].OneofWrappers = []any{}
+	file_alonabot_v1_invocation_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_invocation_proto_rawDesc), len(file_alonabot_v1_invocation_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   16,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

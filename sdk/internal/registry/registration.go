@@ -5,6 +5,8 @@
 package registry
 
 import (
+	"context"
+
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -13,6 +15,7 @@ import (
 // Scope 关联一个插件或子插件与其共享注册器。
 type Scope[S, B, T, E, C any, P interface{ Names() []string }] struct {
 	ServiceScope[S, P]
+	Tools         *[]ToolDeclaration
 	Subscriptions *Subscriptions[B]
 	Tasks         *Tasks[T]
 	TaskContext   func(T) (*pb.Event, *wire.Inbound)
@@ -22,6 +25,7 @@ type Scope[S, B, T, E, C any, P interface{ Names() []string }] struct {
 // State 通过私有嵌入提供封闭登记方法，作用域字段留在内部包。
 type State[S, B, T, E, C any, P interface{ Names() []string }] struct{ scope Scope[S, B, T, E, C, P] }
 
+// registrationScope 返回插件或子插件持有的登记作用域。
 func (s *State[S, B, T, E, C, P]) registrationScope() *Scope[S, B, T, E, C, P] { return &s.scope }
 
 // NewState 将已装配作用域交给插件对象持有。
@@ -70,6 +74,20 @@ type Service[C any] struct {
 	SubID      string
 	Descriptor *pb.RouteDescriptor
 	Invoke     func(C, []byte) ([]byte, error)
+}
+
+// ToolDeclaration 保存工具短名和收集时使用生成 Schema 冻结声明的入口。
+type ToolDeclaration struct {
+	Name    string
+	Prepare func(map[string][]byte) (Tool, error)
+}
+
+// Tool 保存冻结的工具路由、子插件配置作用域及类型擦除的调用入口。
+type Tool struct {
+	SubID      string
+	Descriptor *pb.RouteDescriptor
+	// Invoke 接收根 SDK 构造的 *ToolContext；用户回调退出时调用 finish，再编码输出。
+	Invoke func(ctx context.Context, arguments []byte, finish func()) ([]byte, error)
 }
 
 // Access 保留服务访问规则的内部枚举。

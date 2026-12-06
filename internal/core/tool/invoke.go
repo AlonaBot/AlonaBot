@@ -13,7 +13,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
-	"github.com/AlonaBot/AlonaBot/internal/core/broker"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -23,7 +22,7 @@ import (
 
 // InvokeOptions 提供工具转发与 Core 直接确认所需的装配依赖。
 type InvokeOptions struct {
-	Call               func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response
+	Dispatch           func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response
 	Adapters           *adapter.Registry
 	Buttons            *buttons.Service
 	CheckSessionAccess func(context.Context, *pb.Target) *pb.ErrorInfo
@@ -39,43 +38,44 @@ func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
 }
 
-func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 父附件只由 Session 从本次会话的在途 Core 请求恢复。
+// invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；确认后只允许原 Session 和原路由。
+func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) (result wire.Response) {
+	defer func() {
+		if ctx.Err() != nil && result.Payload.SchemaID == "" {
+			result = contextFailure(ctx)
+		}
+	}()
+
+	// 1. 从同一次 Attach 捕获提供方身份及冻结声明，再读取本次调用的策略。
 	request := &pb.ToolInvokeRequest{}
 	if err := decodeRequest(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
 	parent := in.ParentAttach.(*router.Invocation)
 	pluginID, name, _ := strings.Cut(request.GetName(), "/")
-	plugin, ok := i.catalog.router.Plugin(pluginID)
+	plugin, destination, ok := i.catalog.router.PluginSession(pluginID)
 	if !ok || !plugin.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
 	}
-	var service *pb.RouteDescriptor
-	for _, route := range plugin.Routes() {
-		spec := route.GetService()
-		if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE && spec.GetServiceName() == name && spec.GetTool() != nil {
-			allowed, err := router.ServiceAccessible(ctx, spec, caller.PluginID, pluginID, i.catalog.agent)
-			if err != nil {
-				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
-			}
-			if allowed {
-				service = route
-				break
-			}
-		}
+	route := toolRoute(plugin, name)
+	if route == nil {
+		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
 	}
-	if service == nil {
+	spec := route.GetTool()
+	allowed, err := i.catalog.accessible(ctx, spec, caller.PluginID, pluginID)
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
+	}
+	if !allowed {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
 	}
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
-	policy, err := view.policy(pluginID, name, false)
-	if err == nil && policy == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
-		policy, err = i.catalog.Effective(ctx, pluginID, name)
-	}
+	policy, err := view.effective(pluginID, name, false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
+		return i.catalog.store.GetToolPolicy(ctx, pluginID, name)
+	})
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
 	}
@@ -93,7 +93,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a JSON object")
 	}
 	schema := &jsonschema.Schema{}
-	if err := json.Unmarshal([]byte(service.GetService().GetTool().GetInputSchemaJson()), schema); err != nil {
+	if err := json.Unmarshal([]byte(spec.GetInputSchemaJson()), schema); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "decode tool input schema: "+err.Error())
 	}
 	resolved, err := schema.Resolve(nil)
@@ -102,37 +102,54 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 	}
 	if err := resolved.Validate(value); err != nil {
 		// 校验器错误包含参数原值，公开错误与日志只保留声明信息。
-		slog.DebugContext(ctx, "tool input schema validation failed", "tool", request.GetName(), "schema_id", service.GetInputSchemaId())
+		slog.DebugContext(ctx, "tool input schema validation failed", "tool", request.GetName(), "schema_id", route.GetInputSchemaId())
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("invalid tool arguments for %q", request.GetName()))
 	}
-	permitted := len(service.GetRequiredPermissions()) == 0
-	for _, required := range service.GetRequiredPermissions() {
+	permitted := len(route.GetRequiredPermissions()) == 0
+	for _, required := range route.GetRequiredPermissions() {
 		permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
 	}
 	if !permitted {
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool service permission denied")
+		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
 	}
 
 	// 3. 策略快照只约束本次调用；确认等待继承父调用的取消与期限。
+	var decision *pb.ErrorInfo
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
-		if err := i.ask(ctx, caller, parent, request.GetName(), arguments, true); err != nil {
-			return wire.Response{Err: err}
+		var decided bool
+		decided, decision = i.ask(ctx, caller, parent, request.GetName(), arguments, true)
+		if !decided {
+			return wire.Response{Err: decision}
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if ctx.Err() != nil {
 		return contextFailure(ctx)
 	}
-	forward := *in
-	forward.Target = request.GetName()
-	forward.Payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: service.GetInputSchemaId(), SchemaVersion: service.GetInputSchemaVersion(), Bytes: []byte(arguments)}
-	response := i.options.Call(broker.WithSelfToolCall(ctx), caller, &forward)
+
+	// 4. 复核原绑定后才返回点击结果；Broker 在登记派发时再次复核两个 Session。
+	if source, current := i.catalog.router.PluginFor(caller); !current || !source.Activated() {
+		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "caller session is no longer active")
+	}
+	current, ok := i.catalog.router.PluginFor(destination)
+	if !ok || !current.Activated() || !proto.Equal(toolRoute(current, name), route) {
+		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "tool route or session changed before dispatch")
+	}
+	if decision != nil {
+		return wire.Response{Err: decision}
+	}
+
+	response := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" {
 		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes)})
+		if encoded.Err != nil {
+			return encoded
+		}
 		response.Payload = encoded.Payload
 	}
 	return response
 }
 
+// decodeRequest 校验父附件与载荷契约并解码 request；解码失败时调用方丢弃 request。
 func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	if parent, ok := in.ParentAttach.(*router.Invocation); in.ParentCallID == 0 || !ok || parent == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "tool operation requires an active parent call").Err
@@ -146,6 +163,7 @@ func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	return nil
 }
 
+// toolResponse 按固定服务的 Protobuf 契约编码响应；编码失败时只返回错误。
 func toolResponse(message proto.Message) wire.Response {
 	encoded, err := proto.Marshal(message)
 	if err != nil {
@@ -154,6 +172,7 @@ func toolResponse(message proto.Message) wire.Response {
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: schemaVersion, Bytes: encoded}}
 }
 
+// contextFailure 将已结束的 context 映射到对应的取消或期限错误。
 func contextFailure(ctx context.Context) wire.Response {
 	code := pb.ErrorCode_ERROR_CODE_CANCELLED
 	if ctx.Err() == context.DeadlineExceeded {

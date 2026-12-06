@@ -3,12 +3,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"net"
 	"os"
 	"reflect"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -32,16 +33,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
-	t11Provider    = "tool-provider"
-	t11Caller      = "tool-caller"
-	t11InputSchema = `{"type":"object","properties":{"value":{"type":"string"},"key":{"type":"string"}},"required":["value","key"]}`
-	t11Description = "Echo the supplied value"
+	t11Provider       = "tool-provider"
+	t11Caller         = "tool-caller"
+	t11InputSchema    = `{"type":"object","properties":{"value":{"type":"string"},"key":{"type":"string"}},"required":["value","key"]}`
+	t11Description    = "Echo the supplied value"
+	t11PartialMessage = "partial tool result"
 )
 
 type t11Arguments struct {
@@ -89,24 +92,44 @@ func t11Plugin(mode string) *sdk.Plugin {
 	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
 
 	if mode == "t11-provider" {
+		// 1. 保留一个纯 RPC 和一个与工具同短名的 RPC，分别返回可区分的结果。
+		for _, name := range []string{"rpc", "direct"} {
+			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+name)).Access(serviceapi.AccessPublic).Handle(func(_ *sdk.ServiceContext, in t11Arguments) (t11Arguments, error) {
+				in.Value = "rpc:" + name
+				return in, nil
+			})
+		}
+
+		// 2. 独立注册工具，回显实参并在指定输入上返回可检查的部分结果。
 		for _, entry := range []struct {
 			name      string
-			access    serviceapi.Access
+			access    toolapi.Access
 			allowlist []string
 			policy    toolapi.Default
 		}{
-			{"run", serviceapi.AccessPublic, nil, toolapi.DefaultConfirm},
-			{"direct", serviceapi.AccessPublic, nil, toolapi.DefaultAllow},
-			{"listed", serviceapi.AccessAllowlist, []string{t11Caller}, toolapi.DefaultAllow},
-			{"hidden", serviceapi.AccessAllowlist, []string{"someone-else"}, toolapi.DefaultAllow},
+			{"run", toolapi.AccessPublic, nil, toolapi.DefaultConfirm},
+			{"direct", toolapi.AccessPublic, nil, toolapi.DefaultAllow},
+			{"listed", toolapi.AccessAllowlist, []string{t11Caller}, toolapi.DefaultAllow},
+			{"hidden", toolapi.AccessAllowlist, []string{"someone-else"}, toolapi.DefaultAllow},
 		} {
-			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+entry.name)).Access(entry.access, entry.allowlist...).Tool(t11Description, entry.policy).Handle(func(c *sdk.ServiceContext, in t11Arguments) (t11Arguments, error) {
-				b, err := json.Marshal(in)
-				if err != nil {
-					return in, err
-				}
-				err = pipelineAudit(pipelineRecord{Stage: "execute", Route: entry.name, Text: in.Key, Value: string(b), User: c.User(), Session: c.Session()})
-				return in, err
+			toolapi.Register(p, toolapi.Tool[t11Arguments, t11Arguments]{
+				Descriptor: toolapi.Descriptor{Name: entry.name, Description: t11Description, Access: entry.access, Allowlist: entry.allowlist, DefaultPolicy: entry.policy},
+				Handler: func(c *sdk.ToolContext, in t11Arguments) (t11Arguments, error) {
+					b, err := json.Marshal(in)
+					if err != nil {
+						return in, err
+					}
+					if err := pipelineAudit(pipelineRecord{Stage: "execute", Route: entry.name, Text: in.Key, Value: string(b), User: c.User(), Session: c.Session(), Action: c.Caller()}); err != nil {
+						return in, err
+					}
+					if in.Key == "partial" {
+						return in, errcode.FailedPrecondition.New(t11PartialMessage)
+					}
+					if in.Key == "partial-internal" {
+						return in, errcode.Internal.New(t11PartialMessage)
+					}
+					return in, nil
+				},
 			})
 		}
 	} else {
@@ -132,6 +155,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	return p
 }
 
+// t11Execute 通过 SDK 执行测试命令，业务错误与可用结果都回显给测试进程。
 func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Reply, error) {
 	var out t11Reply
 	var err error
@@ -142,6 +166,13 @@ func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Rep
 		var result json.RawMessage
 		result, err = toolapi.Invoke(c.Context(), in.Name, json.RawMessage(in.Arguments))
 		out.Result = string(result)
+	case "rpc":
+		var arguments, result t11Arguments
+		if err := json.Unmarshal([]byte(in.Arguments), &arguments); err != nil {
+			return out, err
+		}
+		result, err = serviceapi.JSON[t11Arguments, t11Arguments](in.Name).Call(c.Context(), arguments)
+		out.Result = result.Value
 	case "operation":
 		err = toolapi.Confirm(c.Context(), in.Name, in.Summary, toolapi.Unspecified)
 		if err == nil {
@@ -264,15 +295,32 @@ func t11Code(t *testing.T, out t11Reply, want errcode.Code) {
 		t.Fatalf("code=%s want=%s error=%s", out.Code, want, out.Error)
 	}
 }
+
+// t11Root 以 Core 身份发起无父探针，并解码真实 RPC 结果。
 func t11Root(h *pipelineHarness, id string, in t11Command) t11Reply {
+	h.t.Helper()
+	return t11ProbeReply(h, t11Probe(h, h.t.Context(), id, in, nil))
+}
+
+// t11Probe 保留给定的可信父附件，经生产 Broker 调用插件探针。
+func t11Probe(h *pipelineHarness, ctx context.Context, id string, in t11Command, parent *router.Invocation) wire.Response {
 	h.t.Helper()
 	b, err := json.Marshal(in)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	response := h.assembly.mux.For(router.Caller{})(h.t.Context(), &wire.Inbound{Target: id + "/probe", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Command](), SchemaVersion: 1, Bytes: b}})
+	request := &wire.Inbound{Target: id + "/probe", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Command](), SchemaVersion: 1, Bytes: b}}
+	if parent != nil {
+		request.ParentAttach = parent
+	}
+	return h.assembly.mux.For(router.Caller{})(ctx, request)
+}
+
+// t11ProbeReply 解码探针回包，外层 Broker 或载荷失败时终止当前测试。
+func t11ProbeReply(h *pipelineHarness, response wire.Response) t11Reply {
+	h.t.Helper()
 	if response.Err != nil {
-		h.t.Fatalf("probe %s: %v", id, response.Err)
+		h.t.Fatalf("probe: %v", response.Err)
 	}
 	var out t11Reply
 	if err := json.Unmarshal(response.Payload.Bytes, &out); err != nil {
@@ -280,6 +328,18 @@ func t11Root(h *pipelineHarness, id string, in t11Command) t11Reply {
 	}
 	return out
 }
+
+// t11ToolRequest 构造固定工具服务的请求，并绑定仅由 Core 保留的可信父附件。
+func t11ToolRequest(t *testing.T, target string, parent *router.Invocation, message proto.Message) *wire.Inbound {
+	t.Helper()
+	data, err := proto.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &wire.Inbound{Target: target, ParentCallID: 1, ParentAttach: parent,
+		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: 1, Bytes: data}}
+}
+
 func t11Count(h *pipelineHarness, stage string) int { return len(pipelineStages(h.snapshot(), stage)) }
 func t11Prompt(h *pipelineHarness, start int) pipelineRecord {
 	h.t.Helper()
@@ -335,7 +395,141 @@ func t11Directory(h *pipelineHarness, want map[string]string) {
 
 // TestToolsAndConversations 验证真实插件、Core 与回环平台间的工具和会话契约。
 func TestToolsAndConversations(t *testing.T) { t11Matrix(t, false) }
+
+// TestToolRoutesOverStdio 验证独立工具与 RPC 共用 stdio Session 时的主路径与部分结果。
+func TestToolRoutesOverStdio(t *testing.T) { t11RouteIsolation(t, true) }
+
+// t11RouteIsolation 验证工具与 RPC 独立索引，同名声明可区分，并保留有效结果和业务错误。
+func t11RouteIsolation(t *testing.T, stdio bool) {
+	h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+	t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/direct": "allow", t11Provider + "/listed": "allow"})
+	for _, tc := range []struct {
+		action, name string
+		code         errcode.Code
+		result, key  string
+	}{
+		{"rpc", "listed", errcode.NotFound, "", ""},
+		{"invoke", "rpc", errcode.NotFound, "", ""},
+		{"rpc", "rpc", 0, "rpc:rpc", ""},
+		{"rpc", "direct", 0, "rpc:direct", ""},
+		{"invoke", "direct", errcode.FailedPrecondition, "", "partial"},
+		{"invoke", "direct", errcode.Internal, "", "partial-internal"},
+	} {
+		out := t11Root(h, t11Caller, t11Command{Action: tc.action, Name: t11Provider + "/" + tc.name, Arguments: t11ArgumentsFor(tc.key)})
+		t11Code(t, out, tc.code)
+		if tc.key != "" {
+			var got t11Arguments
+			if err := json.Unmarshal([]byte(out.Result), &got); err != nil || got != (t11Arguments{Value: "原文 & value", Key: tc.key}) || out.Error != tc.code.New(t11PartialMessage).Error() {
+				t.Fatalf("partial tool result: %+v, decode error: %v", out, err)
+			}
+		} else if out.Result != tc.result {
+			t.Fatalf("%s %s: %+v, want result %q", tc.action, tc.name, out, tc.result)
+		}
+	}
+	if records := slices.DeleteFunc(h.snapshot(), func(r pipelineRecord) bool { return r.Stage != "execute" }); len(records) != 2 || slices.ContainsFunc(records, func(r pipelineRecord) bool { return r.Action != t11Caller || r.Route != "direct" }) {
+		t.Fatalf("unexpected tool dispatch: %+v", records)
+	}
+}
+
+// t11ConfirmationBindings 检查确认期间的同代重连、父调用取消，以及下发给原始协作方的可信上下文。
+func t11ConfirmationBindings(t *testing.T) {
+	h := t11Harness(t, false, tune.Defaults(), "t11-adapter")
+
+	// 1. 等待确认时更换提供方 Session，允许和拒绝都必须复核同代次的原绑定。
+	h.stop(h.components[t11Provider])
+	current := h.launch(t11Provider, "t11-permissions", 0)
+	t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
+	for _, button := range []int{0, 1} {
+		key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"}, "loop.owner")
+		prompt := t11Prompt(h, start)
+		old := current
+		h.stop(old)
+		current = h.launch(t11Provider, "t11-permissions", 0)
+		if current.caller.GenerationID != old.caller.GenerationID || current.caller.SessionKey == old.caller.SessionKey {
+			t.Fatalf("expected a new session in the same generation: old=%+v new=%+v", old.caller, current.caller)
+		}
+		t11Click(h, prompt.Tokens[button], "alice")
+		t11Code(t, t11Result(h, key), errcode.Unavailable)
+	}
+	if t11Count(h, "execute") != 0 {
+		t.Fatal("replacement received an invocation confirmed for the previous session")
+	}
+
+	// 2. 从真实探针 RPC 继承 Actor、线程、配置文件、权限范围、禁发标志和 trace。
+	const profileID = "tools-bound"
+	ctx := t.Context()
+	if err := h.store.CreateProfile(ctx, state.Profile{ID: profileID, Name: profileID}, ""); err != nil {
+		t.Fatal(err)
+	}
+	profileTool := state.ProfileTool{ProfileID: profileID, PluginID: t11Provider, Name: "run", Policy: "allow"}
+	if err := h.store.PutProfileTools(ctx, []state.ProfileTool{profileTool}); err != nil {
+		t.Fatal(err)
+	}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: pipelineInstanceID, AccountId: pipelineAccountID, ChatId: "group", ThreadId: proto.String("topic")}
+	actor := &pb.Actor{ExternalUserId: "alice", AdapterInstanceId: pipelineInstanceID, Permissions: []string{"chat_admin"}}
+	parent := &router.Invocation{ProfileID: profileID, SendForbidden: true, Chain: []string{"ancestor"}, Scopes: []string{"test-scope"}, TraceID: bytes.Repeat([]byte{1}, 16),
+		DefaultTarget: target, Event: &pb.Event{Actor: actor, ChatType: pb.ChatType_CHAT_TYPE_GROUP}}
+	defer parent.Begin()()
+	command := t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("trusted")}
+	sent := t11Count(h, "send")
+	t11Code(t, t11ProbeReply(h, t11Probe(h, ctx, t11Caller, command, parent)), 0)
+	records := slices.DeleteFunc(h.snapshot(), func(r pipelineRecord) bool { return r.Stage != "tool-context" })
+	want := &pb.InvocationContext{Actor: actor, DefaultTarget: target, ChatType: parent.Event.GetChatType(), ProfileId: profileID,
+		PluginChain: []string{"ancestor", "", t11Caller}, Scopes: parent.Scopes, SendForbidden: true}
+	got := &pb.InvocationContext{}
+	if len(records) != 1 || records[0].Action != t11Caller || records[0].Token != hex.EncodeToString(parent.TraceID) || json.Unmarshal([]byte(records[0].Value), got) != nil || !proto.Equal(got, want) {
+		t.Fatalf("trusted tool context: %+v, want %v", records, want)
+	}
+
+	// 3. 恢复全局确认后验证禁发早于签发，取消或父期限到达会撤销两枚 token。
+	profileTool.Policy = "inherit"
+	if err := h.store.PutProfileTools(ctx, []state.ProfileTool{profileTool}); err != nil {
+		t.Fatal(err)
+	}
+	t11Code(t, t11ProbeReply(h, t11Probe(h, ctx, t11Caller, command, parent)), errcode.FailedPrecondition)
+	if t11Count(h, "send") != sent || t11Count(h, "execute") != 1 {
+		t.Fatal("outbound hook started confirmation or ran the tool")
+	}
+	parent.SendForbidden = false
+	handle := h.assembly.mux.For(h.components[t11Caller].caller)
+	invoke := t11ToolRequest(t, wire.ServiceToolInvoke, parent, &pb.ToolInvokeRequest{Name: command.Name, ArgumentsJson: command.Arguments})
+	confirm := t11ToolRequest(t, wire.ServiceToolConfirm, parent, &pb.ToolConfirmRequest{Operation: "write"})
+	for _, code := range []pb.ErrorCode{pb.ErrorCode_ERROR_CODE_CANCELLED, pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED} {
+		start := len(h.snapshot())
+		var callCtx context.Context
+		var cancel context.CancelFunc
+		if code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+			callCtx, cancel = context.WithCancel(ctx)
+		} else {
+			callCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		}
+		defer cancel()
+		result := make(chan wire.Response, 1)
+		go func() { result <- handle(callCtx, invoke) }()
+		prompt := t11Prompt(h, start)
+		if code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+			cancel()
+		}
+		chainAssertCode(t, chainReceive(t, result), code)
+		chainAssertCode(t, handle(callCtx, confirm), code)
+		for _, token := range prompt.Tokens {
+			chainEventually(t, func() bool {
+				_, err := h.store.GetButtonToken(ctx, token)
+				return errors.Is(err, state.ErrNotFound)
+			})
+			t11Click(h, token, "alice")
+		}
+	}
+	h.idle()
+	if t11Count(h, "execute") != 1 {
+		t.Fatal("cancelled confirmation dispatched the tool")
+	}
+}
+
+// t11Matrix 运行真实工具、策略确认和持久会话的 TCP 集成场景。
 func t11Matrix(t *testing.T, stdio bool) {
+	t.Run("route_isolation", func(t *testing.T) { t11RouteIsolation(t, stdio) })
+	t.Run("confirmation_bindings", func(t *testing.T) { t11ConfirmationBindings(t) })
 	t.Run("policies", func(t *testing.T) {
 		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
 		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
@@ -727,7 +921,7 @@ func t11AssertEdit(h *pipelineHarness, prompt pipelineRecord, name string, allow
 	}
 }
 
-// t11PermissionProcess 以协议声明 Service 权限，业务调用仍经生产 Broker 与 Session。
+// t11PermissionProcess 以独立工具路由声明权限，并记录真实 Session 收到的可信上下文。
 func t11PermissionProcess() error {
 	// 1. 使用与 SDK 相同的 TCP/stdio 和认证握手。
 	var conn *wire.Conn
@@ -774,9 +968,9 @@ func t11PermissionProcess() error {
 
 	// 2. 权限要求是任一满足；平台 owner 通过 Core 展开的 chat_admin 取得准入。
 	registration := &pb.Register{CandidateConfigJson: "{}", ConfigSchemaHash: ack.GetBootstrap().GetConfigSchemaHash(), Migration: &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_NONE}, Routes: []*pb.RouteDescriptor{{
-		RouteId: "svc.run", Kind: pb.RouteKind_ROUTE_KIND_SERVICE, DefaultEnabled: true, RequiredPermissions: []string{"admin", "chat_admin"},
+		RouteId: "tool.run", Kind: pb.RouteKind_ROUTE_KIND_TOOL, DefaultEnabled: true, RequiredPermissions: []string{"admin", "chat_admin"},
 		InputSchemaId: chainSchema[t11Arguments](), InputSchemaVersion: 1, OutputSchemaId: chainSchema[t11Arguments](), OutputSchemaVersion: 1,
-		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: "run", Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: pb.ServiceAccess_SERVICE_ACCESS_PUBLIC, Tool: &pb.ToolSpec{Description: t11Description, DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, InputSchemaJson: t11InputSchema}}},
+		Spec: &pb.RouteDescriptor_Tool{Tool: &pb.ToolSpec{Name: "run", Access: pb.ToolAccess_TOOL_ACCESS_PUBLIC, Description: t11Description, DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, InputSchemaJson: t11InputSchema}},
 	}}}
 	if err := send(ack.SessionId, pb.FrameKind_FRAME_KIND_REGISTER, registration); err != nil {
 		return err
@@ -818,19 +1012,32 @@ func t11PermissionProcess() error {
 			return nil
 		},
 		Handler: func(_ context.Context, in *wire.Inbound) wire.Response {
-			invocation := &pb.ServiceInvocation{}
+			invocation := &pb.ToolInvocation{}
+			if in.Target != "tool.run" || in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != "alonabot.tool_invocation.v1" || in.Payload.SchemaVersion != 1 {
+				return taskProcessError(fmt.Errorf("unexpected tool envelope: target=%s schema=%s", in.Target, in.Payload.SchemaID))
+			}
 			if err := proto.Unmarshal(in.Payload.Bytes, invocation); err != nil {
 				return taskProcessError(err)
 			}
+			if invocation.GetRouteId() != in.Target || invocation.GetSchemaId() != chainSchema[t11Arguments]() || invocation.GetSchemaVersion() != 1 || invocation.GetCallerPluginId() != t11Caller {
+				return taskProcessError(fmt.Errorf("unexpected tool invocation: %v", invocation))
+			}
 			var args t11Arguments
-			if err := json.Unmarshal(invocation.Payload, &args); err != nil {
+			if err := json.Unmarshal(invocation.GetArgumentsJson(), &args); err != nil {
+				return taskProcessError(err)
+			}
+			trusted, err := json.Marshal(invocation.GetContext())
+			if err != nil {
+				return taskProcessError(err)
+			}
+			if err := pipelineAudit(pipelineRecord{Stage: "tool-context", Text: args.Key, Value: string(trusted), Action: invocation.GetCallerPluginId(), Token: hex.EncodeToString(in.TraceID)}); err != nil {
 				return taskProcessError(err)
 			}
 			actor, target := invocation.Context.GetActor(), invocation.Context.GetDefaultTarget()
 			if err := pipelineAudit(pipelineRecord{Stage: "execute", Route: invocation.RouteId, Text: args.Key, User: actor.GetExternalUserId(), Permissions: actor.GetPermissions(), Session: target.GetChatId(), Value: target.GetThreadId(), Instance: target.GetAdapterInstanceId(), Account: target.GetAccountId()}); err != nil {
 				return taskProcessError(err)
 			}
-			return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Arguments](), SchemaVersion: 1, Bytes: invocation.Payload}}
+			return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Arguments](), SchemaVersion: 1, Bytes: invocation.GetArgumentsJson()}}
 		},
 	})
 	session.Start()

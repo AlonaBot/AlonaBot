@@ -32,6 +32,9 @@ type RuleContext struct{ eventContext }
 // ServiceContext 提供服务调用方、继承身份与会话操作。
 type ServiceContext struct{ conversationContext }
 
+// ToolContext 提供工具回调期间的可信调用方、继承身份和会话操作。
+type ToolContext struct{ conversationContext }
+
 // TaskContext 提供调度事件和显式目标操作。
 type TaskContext struct{ messageContext }
 
@@ -55,6 +58,7 @@ var (
 	_ context.Context = (*EventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*ServiceContext)(nil)
+	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
 	_ context.Context = (*PreEventContext)(nil)
@@ -120,7 +124,7 @@ func (c conversationContext) Send(m message.Content, opts ...sendapi.Option) (*m
 	return c.call.Send(m, opts...)
 }
 
-// Stream 向默认会话增量发送文本。
+// Stream 向可信默认会话增量发送文本，按平台能力决定编辑方式与单条文本上限。
 // next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
@@ -199,6 +203,12 @@ func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
 
 // Caller 返回 Core 下发的服务直接调用方插件 ID。
 func (c *ServiceContext) Caller() string { return c.call.Caller() }
+
+// Caller 返回 Core 下发的直接调用方插件 ID。
+func (c *ToolContext) Caller() string { return c.call.Caller() }
+
+// Reentrant 报告可信祖先链是否已包含本工具所属插件。
+func (c *ToolContext) Reentrant() bool { return c.call.Reentrant() }
 
 // Event 返回本次任务的调度事件。
 func (c *TaskContext) Event() *message.Event { return c.call.Event() }

@@ -21,20 +21,39 @@ enum ToolEffect {
   TOOL_EFFECT_DESTRUCTIVE = 3;
 }
 
-// ToolSpec 声明 JSON Service 的工具说明、缺省策略与输入 Schema。
+// ToolAccess 列出工具的访问范围。
+enum ToolAccess {
+  TOOL_ACCESS_UNSPECIFIED = 0;
+  // 只允许本插件调用。
+  TOOL_ACCESS_PRIVATE = 1;
+  // 允许本插件及 allowlist_plugin_ids 中的插件调用。
+  TOOL_ACCESS_ALLOWLIST = 2;
+  // 允许已启用的插件调用。
+  TOOL_ACCESS_PUBLIC = 3;
+}
+
+// ToolSpec 声明工具的稳定名称、输入 Schema 与访问策略。
 message ToolSpec {
   // 给模型的说明。
   string description = 1;
   // 仅允许 ALLOW 或 CONFIRM。
   ToolPolicy default_policy = 2;
-  // 与该 Service 输入校验使用的 JSON Schema 原文相同。
+  // 与提供方校验工具输入使用的 JSON Schema 原文相同。
   string input_schema_json = 3;
   ToolEffect effect = 4;
+  // 插件内稳定的工具短名。
+  string name = 5;
+  // 注册时显式声明访问范围。
+  ToolAccess access = 6;
+  // ALLOWLIST 时额外允许调用的插件。
+  repeated string allowlist_plugin_ids = 7;
+  // 显式允许受控回调重入。
+  bool reentrant = 8;
 }
 
 // ToolInfo 返回调用者可见工具的描述与生效策略。
 message ToolInfo {
-  // plugin_id/service_name。
+  // plugin_id/name。
   string name = 1;
   string description = 2;
   string input_schema_json = 3;
@@ -53,7 +72,7 @@ message ToolListResponse {
 
 // ToolInvokeRequest 请求在父调用链中执行工具。
 message ToolInvokeRequest {
-  // plugin_id/service_name。
+  // plugin_id/name。
   string name = 1;
   string arguments_json = 2;
 }

@@ -5,8 +5,8 @@
 // Run 把 log/slog 的默认 Logger 换成写 stderr 的 JSON 行，按 Core 下发的级别过滤。
 //
 // 包的组成：[Plugin] 持有登记状态，[SubPlugin] 提供一层逻辑子插件，[CommandGroup] 组织命令路径与权限；
-// 注册收集在运行前统一检查；类型化服务、事件、任务与按钮分别由 service、pubsub、task、button 子包声明。
-// [CommandContext]、[EventContext]、[ServiceContext] 等视图按回调职责提供操作，随本次调用结束而失效。
+// 注册收集在运行前统一检查；类型化服务、工具、事件、任务与按钮分别由 service、tool、pubsub、task、button 子包声明。
+// [CommandContext]、[EventContext]、[ServiceContext]、[ToolContext] 等视图按回调职责提供操作，随各自回调结束而失效。
 // 自动回复型命令返回 [message.Content]，由 Core 在显式发送完成后发送一次。
 // [CommandContext.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
 // HTTP 路由由 SDK 托管 Listener 并校验 Session 凭证；定时任务由 Core Scheduler 触发。
@@ -61,10 +61,10 @@ type invocation struct {
 	stopped         bool            // 由 propagationMu 保护，只在有效调用内锁存。
 	active          atomic.Bool     // Handler 返回时关闭，阻止继续使用父调用
 	inbound         *wire.Inbound
-	caller          string      // Core 下发的服务直接调用方
-	reentrant       bool        // 本次服务调用的祖先链已经包含当前插件。
-	actor           *pb.Actor   // Service 继承的可信 Actor；事件调用从 event 读取。
-	defaultTarget   *pb.Target  // Service 继承的可信默认目标；事件调用从 event 读取。
+	caller          string      // Core 下发的服务或工具直接调用方。
+	reentrant       bool        // 本次服务或工具调用的祖先链已经包含当前插件。
+	actor           *pb.Actor   // 无事件时继承的可信 Actor。
+	defaultTarget   *pb.Target  // 无事件时继承的可信默认目标。
 	chatType        pb.ChatType // 无事件时继承的可信会话类型。
 	commandConsumed bool        // Core 下发的本条消息命令消费结果。
 	event           *pb.Event
@@ -265,6 +265,7 @@ type registration struct {
 	HTTP          []httpRoute
 	Schedules     []schedule
 	services      []serviceRoute
+	tools         []registry.Tool
 	subscriptions []subscriptionRoute
 	hooks         []hookRoute
 	tasks         []taskRoute
@@ -288,6 +289,7 @@ func collect(root *Plugin) (*registration, error) {
 	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes.routes, Schedules: jobs.jobs}
 	errs := slices.Concat(root.errs, cmds.errs, events.errs, routes.errs, jobs.errs)
 	errs = append(errs, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
+	errs = append(errs, collectTools(root, reg))
 	errs = append(errs, collectHooks(root, reg))
 	errs = append(errs, collectTasks(root, reg))
 	// HTTP Listener 在准备阶段创建；这里只核对所有种类共享的 route_id。

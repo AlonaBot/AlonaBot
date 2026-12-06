@@ -1,7 +1,7 @@
-// Package broker 将插件的 Service 调用转发到目标插件当前已激活的 Session。
+// Package broker 将插件的 Service 和工具调用转发到目标插件当前已激活的 Session。
 //
 // [Broker.Call] 在转发前校验访问规则、编码、schema 和 JSON 语法，并保留每跳请求的关联。
-// SDK 负责按业务类型解码。调用与资源预算复用 wire.Session。
+// [Broker.DispatchTool] 只向工具确认所绑定的 Session 派发。SDK 负责按业务类型解码，调用与资源预算复用 wire.Session。
 package broker
 
 import (
@@ -58,13 +58,6 @@ type callOrigin struct {
 	target router.Caller
 	cancel context.CancelFunc
 	stream *serviceStream // 经 core.service.stream.call 发起时非 nil。
-}
-
-type selfToolCallKey struct{}
-
-// WithSelfToolCall 标记已通过 core.tool.invoke 策略检查的转发，仅在目标为调用方时放行。
-func WithSelfToolCall(ctx context.Context) context.Context {
-	return context.WithValue(ctx, selfToolCallKey{}, true)
 }
 
 // New 按装配处传入的请求期限和调用链深度上限创建 Broker。
@@ -229,9 +222,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
 	}
 
-	if self, _ := ctx.Value(selfToolCallKey{}).(bool); !self || pluginID != c.PluginID {
-		invocation.Chain = append(invocation.Chain, c.PluginID)
-	}
+	invocation.Chain = append(invocation.Chain, c.PluginID)
 
 	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
 		b.metrics.Add(pluginID, "service", "cycle")
@@ -302,38 +293,16 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 
 	// 5. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
-	if ctx.Err() != nil {
-		b.metrics.Add(pluginID, "service", "cancelled")
-		if ctx.Err() == context.DeadlineExceeded {
-			return failure(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "service deadline expired before dispatch")
-		}
-		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "service call cancelled before dispatch")
-	}
-	b.mu.Lock()
-	// 与 Release 串行复核绑定，关闭已准入请求在撤销后才登记的窗口。
-	_, current := b.router.PluginFor(destination)
-	if !current || !plugin.Activated() {
-		b.mu.Unlock()
-		b.metrics.Add(pluginID, "service", "offline")
-		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target session is no longer active")
-	}
-	if c.PluginID != "" {
-		if _, current := b.router.PluginFor(c); !current {
-			b.mu.Unlock()
+	ctx, finish, rejected := b.beginCall(ctx, plugin, invocation, callOrigin{caller: c, callID: in.CallID, target: destination, stream: stream})
+	if rejected != nil {
+		if rejected.GetCode() == pb.ErrorCode_ERROR_CODE_UNAVAILABLE {
+			b.metrics.Add(pluginID, "service", "offline")
+		} else {
 			b.metrics.Add(pluginID, "service", "cancelled")
-			return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "caller session is no longer active")
 		}
+		return wire.Response{Err: rejected}
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	b.calls[invocation] = callOrigin{caller: c, callID: in.CallID, target: destination, cancel: cancel, stream: stream}
-	b.mu.Unlock()
-	defer func() {
-		cancel()
-		b.mu.Lock()
-		delete(b.calls, invocation)
-		b.mu.Unlock()
-	}()
-	defer invocation.Begin()()
+	defer finish()
 
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), TraceID: invocation.TraceID, Deadline: deadline, Attach: invocation,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
@@ -369,8 +338,48 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	return response
 }
 
+// beginCall 与 Release 串行复核源与目标绑定；成功时登记 calls 并保留根引用，由 finish 取消、移除本次登记和释放引用。
+// ctx 已取消或绑定失效时返回公开错误，不登记调用。
+func (b *Broker) beginCall(ctx context.Context, plugin router.Plugin, invocation *router.Invocation, origin callOrigin) (context.Context, func(), *pb.ErrorInfo) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, contextError(err)
+	}
+	if _, current := b.router.PluginFor(origin.target); !current || !plugin.Activated() {
+		return nil, nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "target session is no longer active"}
+	}
+	if origin.caller.PluginID != "" {
+		if _, current := b.router.PluginFor(origin.caller); !current {
+			return nil, nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_CANCELLED, SafeMessage: "caller session is no longer active"}
+		}
+	}
+
+	ctx, origin.cancel = context.WithCancel(ctx)
+	b.calls[invocation] = origin
+	end := invocation.Begin()
+	return ctx, func() {
+		end()
+		origin.cancel()
+		b.mu.Lock()
+		delete(b.calls, invocation)
+		b.mu.Unlock()
+	}, nil
+}
+
+// contextError 将 context 的结束原因映射成公开的取消或期限错误。
+func contextError(err error) *pb.ErrorInfo {
+	code := pb.ErrorCode_ERROR_CODE_CANCELLED
+	if err == context.DeadlineExceeded {
+		code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+	}
+	return &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}
+}
+
+// failure 构造不带业务载荷的转发错误。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// validJSON 判断载荷是否同时符合 UTF-8 与 JSON 语法。
 func validJSON(b []byte) bool { return utf8.Valid(b) && json.Valid(b) }
