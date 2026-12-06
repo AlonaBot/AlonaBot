@@ -49,18 +49,22 @@ type consoleHandler struct {
 	prefix string      // WithGroup 累积的分组前缀，例如 "a.b."
 }
 
+// newConsoleHandler 创建共享指定输出和颜色配置的控制台日志处理器。
 func newConsoleHandler(w io.Writer, color bool) *consoleHandler {
 	return &consoleHandler{out: &consoleWriter{w: w, color: color}}
 }
 
+// Enabled 接纳控制台收到的所有日志级别，过滤由上游负责。
 func (h *consoleHandler) Enabled(context.Context, slog.Level) bool { return true }
 
+// WithAttrs 返回附加展开后属性的副本，维持当前分组前缀。
 func (h *consoleHandler) WithAttrs(as []slog.Attr) slog.Handler {
 	c := *h
 	c.attrs = appendFlat(append([]slog.Attr(nil), h.attrs...), h.prefix, as)
 	return &c
 }
 
+// WithGroup 返回附加分组前缀的副本，空分组沿用原处理器。
 func (h *consoleHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h

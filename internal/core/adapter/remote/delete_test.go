@@ -31,6 +31,7 @@ type deleteHarness struct {
 	audit    string
 }
 
+// startDeleteHarness 启动指定传输上的真实回环 Adapter，并登记支持与不支持撤回的实例。
 func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 	t.Helper()
 	ctx := context.Background()
@@ -78,6 +79,7 @@ func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 	return &deleteHarness{handler: mux.For(caller), process: p, running: running, registry: registry, audit: audit}
 }
 
+// call 经 Core 撤回服务发送请求，保留回执与安全错误。
 func (h *deleteHarness) call(t *testing.T, ctx context.Context, instance string, ids []string) (*pb.DeleteResult, *pb.ErrorInfo) {
 	t.Helper()
 	request := &pb.DeleteRequest{To: &pb.Target{AdapterId: "loop", AdapterInstanceId: instance, ChatId: "chat", ThreadId: proto.String("topic")}, PlatformMessageIds: ids}
@@ -96,6 +98,7 @@ func (h *deleteHarness) call(t *testing.T, ctx context.Context, instance string,
 	return result, out.Err
 }
 
+// calls 从平台审计文件统计各实例实际收到的撤回次数。
 func (h *deleteHarness) calls(t *testing.T) map[string]int {
 	t.Helper()
 	data, err := os.ReadFile(h.audit)

@@ -103,6 +103,7 @@ type Caption struct {
 	Text string `arg:"text,raw"`
 }
 
+// caption 上传示例图片并返回带用户说明的图片回复。
 func caption(c *sdk.CommandContext, args Caption) (message.Content, error) {
 	ref, err := mediaapi.Upload(c, bytes.NewReader(sample), "image/png")
 	if err != nil {
@@ -111,6 +112,7 @@ func caption(c *sdk.CommandContext, args Caption) (message.Content, error) {
 	return message.ImageSegment{Source: ref.Source(), Caption: args.Text}, nil
 }
 
+// main 在独立 Session 中运行媒体示例插件。
 func main() {
 	if err := sdk.Run(New()); err != nil {
 		slog.Error("media plugin stopped with an error", "error", err)

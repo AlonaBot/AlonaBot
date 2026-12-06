@@ -9,6 +9,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
+	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -30,6 +32,7 @@ func (s *Service) Enable(ctx context.Context, id string) (err error) {
 	return s.enable(ctx, in)
 }
 
+// installed 读取安装记录，组件已卸载时返回前置条件错误。
 func (s *Service) installed(ctx context.Context, id string) (state.Install, error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err == nil && in.Uninstalled {
@@ -38,6 +41,7 @@ func (s *Service) installed(ctx context.Context, id string) (state.Install, erro
 	return in, err
 }
 
+// enable 校验组件声明与依赖后启用组件。
 func (s *Service) enable(ctx context.Context, in state.Install) error {
 	m, err := s.manifest(ctx, in.PluginID)
 	if err != nil {
@@ -120,6 +124,9 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 	if !enabled || active == "" {
 		return precondition("restart requires an enabled component with an active generation")
 	}
+	if s.opt.Restart != nil {
+		return s.opt.Restart(ctx, id)
+	}
 	if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 		return err
 	}
@@ -156,12 +163,13 @@ func (s *Service) Uninstall(ctx context.Context, id string, purge PurgeScope, co
 	return s.uninstall(ctx, id, purge, confirm)
 }
 
+// uninstall 检查依赖和确认条件，卸载组件并按请求清理持久数据。
 func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err != nil {
 		return err
 	}
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return developmentError(id)
 	}
 	affected, err := s.affected(ctx, in, "")
@@ -178,7 +186,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		return err
 	}
 	for _, record := range journals {
-		if record.Phase != "committed" && record.Phase != "cleaned" && (record.PluginID == id || filepath.Clean(record.PackageDir) == filepath.Clean(packageDir)) {
+		if record.Unfinished() && (record.PluginID == id || filepath.Clean(record.PackageDir) == filepath.Clean(packageDir)) {
 			packagePaths = nil // 恢复既需要候选引用，也需要安装记录中的旧程序。
 			break
 		}
@@ -200,9 +208,9 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			affected = append(affected, id+":"+object)
 		}
 		// 预览与删除共用受管路径清单，插件工作目录中的其余文件归作者管理。
-		paths = append(paths, filepath.Join(pluginDir, "generations"), filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id))
+		paths = append(paths, filepath.Join(pluginDir, candidate.GenerationsDirectory), filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id))
 		if purge == PurgeAll {
-			paths = append(paths, filepath.Join(pluginDir, "config.json"))
+			paths = append(paths, filepath.Join(pluginDir, config.SnapshotFile))
 			affected = append(affected, id+":installation binding")
 			if ownsInstances {
 				for name := range group.Instances {
@@ -290,6 +298,7 @@ func (s *Service) Pin(ctx context.Context, id, constraint string) (err error) {
 	return s.opt.Store.SetPin(ctx, id, constraint)
 }
 
+// developmentError 构造受管操作无法用于开发组件的前置条件错误。
 func developmentError(id string) error {
 	return precondition("component is a development component: " + id)
 }

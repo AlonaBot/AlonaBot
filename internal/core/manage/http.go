@@ -13,6 +13,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 )
 
 // ErrNeedsConfirm 列出需要管理员显式确认的受影响对象。
@@ -54,6 +55,33 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	mux.HandleFunc("GET /api/v1/packages/{id}/changelog", s.packageChangelog)
 	mux.HandleFunc("GET /api/v1/packages/{id}/icon", s.icon)
 	mux.HandleFunc("GET /api/v1/packages/{id}/examples/{path...}", s.example)
+	s.packageRoutes(mux)
+	s.adminRoutes(mux)
+	s.instanceLifecycleRoutes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
+	})
+	return auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.dataKVRequest(w, r) {
+			return
+		}
+		if s.deleteConversation(w, r) {
+			return
+		}
+		if s.setJobPaused(w, r) {
+			return
+		}
+		// ServeMux 会清理路径并重定向；在此之前拒绝原始的越界或非规范路径。
+		if !validStaticPath(strings.TrimPrefix(r.URL.Path, "/")) {
+			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+}
+
+// packageRoutes 注册程序包列表、安装与生命周期操作；源码构建通过后台任务返回结果。
+func (s *Service) packageRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/packages/install", func(w http.ResponseWriter, r *http.Request) {
 		if multipartUpload(r) {
 			result, err := s.uploadPackage(r, false)
@@ -150,6 +178,10 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 		}
 		respond(w, result, err)
 	})
+}
+
+// adminRoutes 注册 Core Admin 列表与增删操作。
+func (s *Service) adminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/admins", func(w http.ResponseWriter, r *http.Request) { respond(w, s.Admins(r.Context()), nil) })
 	for _, action := range []string{"add", "remove"} {
 		mux.HandleFunc("POST /api/v1/admins/"+action, func(w http.ResponseWriter, r *http.Request) {
@@ -169,6 +201,10 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 			respond(w, struct{}{}, err)
 		})
 	}
+}
+
+// instanceLifecycleRoutes 注册 Adapter 实例的创建、启动、停止和删除操作。
+func (s *Service) instanceLifecycleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/adapter/instances/create", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			PackageID  string          `json:"package_id"`
@@ -203,26 +239,25 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 			respond(w, struct{}{}, err)
 		})
 	}
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
-	})
-	return auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.dataKVRequest(w, r) {
-			return
-		}
-		if s.deleteConversation(w, r) {
-			return
-		}
-		if s.setJobPaused(w, r) {
-			return
-		}
-		// ServeMux 会清理路径并重定向；在此之前拒绝原始的越界或非规范路径。
-		if !validStaticPath(strings.TrimPrefix(r.URL.Path, "/")) {
-			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
-			return
-		}
-		mux.ServeHTTP(w, r)
-	}))
+}
+
+// managementErrorBody 保留管理错误的安全消息，以及已提交的配置文件操作结果。
+type managementErrorBody struct {
+	Code      string `json:"code"`
+	Message   string `json:"safe_message"`
+	Committed bool   `json:"committed,omitempty"`
+	Result    any    `json:"result,omitempty"`
+}
+
+// managementHTTPStatus 将管理错误码映射到 HTTP 状态。需要确认或冲突的错误另由 errorResponse 判定。
+var managementHTTPStatus = map[pb.ErrorCode]int{
+	pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT:    http.StatusBadRequest,
+	pb.ErrorCode_ERROR_CODE_NOT_FOUND:           http.StatusNotFound,
+	pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS:      http.StatusConflict,
+	pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED:   http.StatusForbidden,
+	pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION: http.StatusPreconditionFailed,
+	pb.ErrorCode_ERROR_CODE_UNSUPPORTED:         http.StatusNotImplemented,
+	pb.ErrorCode_ERROR_CODE_UNAVAILABLE:         http.StatusServiceUnavailable,
 }
 
 // errorResponse 把管理错误映射为 HTTP 状态与 JSON 错误体，需要确认时为 409 与 {"affected":[…]}。
@@ -235,23 +270,11 @@ func errorResponse(err error) (status int, result any) {
 	}
 	var detail *validate.Error
 	errors.As(failure(err), &detail)
-	status = http.StatusInternalServerError
-	switch detail.Code {
-	case pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT:
-		status = http.StatusBadRequest
-	case pb.ErrorCode_ERROR_CODE_NOT_FOUND:
-		status = http.StatusNotFound
-	case pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS:
-		status = http.StatusConflict
-	case pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED:
-		status = http.StatusForbidden
-	case pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION:
-		status = http.StatusPreconditionFailed
-	case pb.ErrorCode_ERROR_CODE_UNSUPPORTED:
-		status = http.StatusNotImplemented
-	case pb.ErrorCode_ERROR_CODE_UNAVAILABLE:
-		status = http.StatusServiceUnavailable
+	status = managementHTTPStatus[detail.Code]
+	if status == 0 {
+		status = http.StatusInternalServerError
 	}
+
 	var conflict *configConflict
 	if errors.As(err, &conflict) {
 		status = http.StatusConflict
@@ -260,18 +283,21 @@ func errorResponse(err error) (status int, result any) {
 	if errors.As(err, &lifecycleBusy) {
 		status = http.StatusConflict
 	}
-	// 只省略单条 typed 错误的重复错误码，保留包装与聚合的完整上下文。
-	message := err.Error()
-	if message == detail.Error() {
-		message = detail.Message
+	return status, managementErrorBody{
+		Code:    strings.TrimPrefix(detail.Code.String(), "ERROR_CODE_"),
+		Message: managementSafeMessage(err, detail),
 	}
-	result = struct {
-		Code    string `json:"code"`
-		Message string `json:"safe_message"`
-	}{strings.TrimPrefix(detail.Code.String(), "ERROR_CODE_"), message}
-	return status, result
 }
 
+// managementSafeMessage 省略单条类型化错误的重复错误码，保留包装与聚合中的完整原因。
+func managementSafeMessage(err error, detail *validate.Error) string {
+	if message := err.Error(); message != detail.Error() {
+		return message
+	}
+	return detail.Message
+}
+
+// decode 严格解码单个 JSON 请求，拒绝未知字段及尾随值。
 func decode(r *http.Request, target any) error {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
@@ -284,10 +310,17 @@ func decode(r *http.Request, target any) error {
 	return nil
 }
 
+// respond 写入管理结果或错误；配置文件写入已提交时在错误体中保留结果。
 func respond(w http.ResponseWriter, result any, err error) {
 	status := http.StatusOK
 	if err != nil {
-		status, result = errorResponse(err)
+		code, body := errorResponse(err)
+		var committed *profile.CommittedError
+		if detail, ok := body.(managementErrorBody); ok && errors.As(err, &committed) {
+			detail.Committed, detail.Result = true, result
+			body = detail
+		}
+		status, result = code, body
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

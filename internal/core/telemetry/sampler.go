@@ -61,6 +61,7 @@ func ParseWindow(raw string) (Window, error) {
 	}
 }
 
+// duration 返回窗口对应的采样历史时长，未知窗口按 30 分钟读取。
 func (w Window) duration() time.Duration {
 	switch w {
 	case Window5m:
@@ -323,79 +324,15 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 		Goroutines:    runtime.NumGoroutine(),
 	}
 
-	// 4. 逐组件汇总独立进程开销，按角色归集并计算全局总计。
-	byRole := map[manifest.Role]RoleSummary{
-		manifest.RolePlugin:  {},
-		manifest.RoleAdapter: {},
-		manifest.RoleAgent:   {},
-		manifest.RoleWebUI:   {},
-	}
-	totalCPU := coreCPU
-	totalRSS := selfUsage.RSSBytes
-	totalProcesses := max(1, selfUsage.ProcessCount)
-
-	components := make([]Component, 0, len(targets))
-	activeIDs := make(map[string]struct{}, len(targets))
-	for _, target := range targets {
-		summary := byRole[target.Role]
-		summary.TotalCount++
-		entry := Component{
-			ID:        target.ID,
-			Role:      target.Role,
-			State:     target.State,
-			Running:   target.Running,
-			InProcess: target.InProcess,
-		}
-		if target.Running {
-			summary.RunningCount++
-			if !target.StartedAt.IsZero() {
-				entry.StartedAt = target.StartedAt.UTC().Format(time.RFC3339)
-				entry.UptimeSeconds = uptimeSeconds(sampledAt, target.StartedAt)
-			}
-			if !target.InProcess && target.Process != nil {
-				pid := target.Process.Pid()
-				usage := treeUsages[target.Process]
-				componentCPU := 0.0
-				if prev, ok := s.previousByComponent[target.ID]; ok && prev.pid == pid {
-					componentCPU = normalizedCPUPercent(usage.CPUTime-prev.cpu, sampledAt.Sub(prev.at), s.numCPU)
-				}
-				if err == nil {
-					s.previousByComponent[target.ID] = cpuSample{pid: pid, cpu: usage.CPUTime, at: sampledAt}
-				}
-				activeIDs[target.ID] = struct{}{}
-
-				entry.PID = pid
-				entry.ProcessCount = usage.ProcessCount
-				entry.CPUPercent = roundPercent(componentCPU)
-				entry.RSSBytes = usage.RSSBytes
-
-				summary.CPUPercent += componentCPU
-				summary.RSSBytes += usage.RSSBytes
-				totalCPU += componentCPU
-				totalRSS += usage.RSSBytes
-				totalProcesses += usage.ProcessCount
-			}
-		}
-		byRole[target.Role] = summary
-		components = append(components, entry)
-	}
-
-	// 清理已停止或卸载组件的前次 CPU 样本，避免同名重启误用旧基线。
-	for id := range s.previousByComponent {
-		if _, alive := activeIDs[id]; !alive {
-			delete(s.previousByComponent, id)
-		}
-	}
-
-	for role, summary := range byRole {
-		summary.CPUPercent = roundPercent(summary.CPUPercent)
-		byRole[role] = summary
-	}
+	// 4. 汇总组件与 Core 开销，按角色记录最新结果和历史样本。
+	total := Aggregate{CPUPercent: coreCPU, RSSBytes: selfUsage.RSSBytes, ProcessCount: max(1, selfUsage.ProcessCount)}
+	components, byRole := s.summarizeComponents(targets, treeUsages, sampledAt, err == nil, &total)
+	total.CPUPercent = roundPercent(total.CPUPercent)
 
 	point := HistoryPoint{
 		TS:              sampledAt.Format(time.RFC3339),
-		TotalCPUPercent: roundPercent(totalCPU),
-		TotalRSSBytes:   totalRSS,
+		TotalCPUPercent: total.CPUPercent,
+		TotalRSSBytes:   total.RSSBytes,
 		CoreCPUPercent:  roundPercent(coreCPU),
 		CoreRSSBytes:    selfUsage.RSSBytes,
 		PluginRSSBytes:  byRole[manifest.RolePlugin].RSSBytes,
@@ -413,11 +350,7 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 			MemoryTotalBytes: s.hostMemoryBytes,
 			Platform:         runtime.GOOS + "/" + runtime.GOARCH,
 		},
-		Total: Aggregate{
-			CPUPercent:   roundPercent(totalCPU),
-			RSSBytes:     totalRSS,
-			ProcessCount: totalProcesses,
-		},
+		Total:      total,
 		Core:       coreProcess,
 		ByRole:     byRole,
 		Components: components,
@@ -439,6 +372,77 @@ func (s *Sampler) SampleOnce(ctx context.Context) (sampleErr error) {
 	}
 	s.mu.Unlock()
 	return sampleErr
+}
+
+// summarizeComponents 将独立进程资源累加到 total，并生成组件与角色读数。
+// 只有成功的进程采样才更新 CPU 基线，已无独立进程的组件始终移除基线。
+// 调用方须持有 sampleMu。
+func (s *Sampler) summarizeComponents(targets []Target, usages map[*process.Process]process.TreeUsage, sampledAt time.Time, sampleSucceeded bool, total *Aggregate) ([]Component, map[manifest.Role]RoleSummary) {
+	byRole := map[manifest.Role]RoleSummary{
+		manifest.RolePlugin:  {},
+		manifest.RoleAdapter: {},
+		manifest.RoleAgent:   {},
+		manifest.RoleWebUI:   {},
+	}
+	components := make([]Component, 0, len(targets))
+	activeIDs := make(map[string]struct{}, len(targets))
+	for _, target := range targets {
+		summary := byRole[target.Role]
+		summary.TotalCount++
+		entry := Component{
+			ID:        target.ID,
+			Role:      target.Role,
+			State:     target.State,
+			Running:   target.Running,
+			InProcess: target.InProcess,
+		}
+		if target.Running {
+			summary.RunningCount++
+			if !target.StartedAt.IsZero() {
+				entry.StartedAt = target.StartedAt.UTC().Format(time.RFC3339)
+				entry.UptimeSeconds = uptimeSeconds(sampledAt, target.StartedAt)
+			}
+			if !target.InProcess && target.Process != nil {
+				pid := target.Process.Pid()
+				usage := usages[target.Process]
+				componentCPU := 0.0
+				if prev, ok := s.previousByComponent[target.ID]; ok && prev.pid == pid {
+					componentCPU = normalizedCPUPercent(usage.CPUTime-prev.cpu, sampledAt.Sub(prev.at), s.numCPU)
+				}
+				if sampleSucceeded {
+					s.previousByComponent[target.ID] = cpuSample{pid: pid, cpu: usage.CPUTime, at: sampledAt}
+				}
+				activeIDs[target.ID] = struct{}{}
+
+				entry.PID = pid
+				entry.ProcessCount = usage.ProcessCount
+				entry.CPUPercent = roundPercent(componentCPU)
+				entry.RSSBytes = usage.RSSBytes
+
+				summary.CPUPercent += componentCPU
+				summary.RSSBytes += usage.RSSBytes
+				total.CPUPercent += componentCPU
+				total.RSSBytes += usage.RSSBytes
+				total.ProcessCount += usage.ProcessCount
+			}
+		}
+		byRole[target.Role] = summary
+		components = append(components, entry)
+	}
+
+	// 清理已停止或卸载组件的前次 CPU 样本，避免同名重启误用旧基线。
+	for id := range s.previousByComponent {
+		if _, alive := activeIDs[id]; !alive {
+			delete(s.previousByComponent, id)
+		}
+	}
+
+	for role, summary := range byRole {
+		summary.CPUPercent = roundPercent(summary.CPUPercent)
+		byRole[role] = summary
+	}
+
+	return components, byRole
 }
 
 // Snapshot 返回最新快照以及指定窗口内按时间正序排列的历史样本切片。
@@ -501,10 +505,12 @@ func normalizedCPUPercent(deltaCPU, deltaWall time.Duration, cores int) float64 
 	return percent
 }
 
+// roundPercent 将百分比四舍五入为一位小数。
 func roundPercent(value float64) float64 {
 	return math.Round(value*10) / 10
 }
 
+// uptimeSeconds 返回已运行的整秒，启动时间缺失或晚于当前时刻时返回 0。
 func uptimeSeconds(now, startedAt time.Time) int64 {
 	if startedAt.IsZero() {
 		return 0

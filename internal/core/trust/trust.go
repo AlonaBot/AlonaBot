@@ -25,6 +25,7 @@ var official = mustParse(officialYAML)
 // preinstalled 按 preinstall.yaml 的顺序列出预装组件 ID。
 var preinstalled = mustParsePreinstall(preinstallYAML, official)
 
+// mustParse 解析内嵌官方组件与来源的映射，清单无效时终止初始化。
 func mustParse(raw []byte) map[string]string {
 	var entries []struct {
 		ID     string `yaml:"id"`
@@ -46,6 +47,7 @@ func mustParse(raw []byte) map[string]string {
 	return sources
 }
 
+// mustParsePreinstall 解析内嵌预装组件顺序，清单无效时终止初始化。
 func mustParsePreinstall(raw []byte, official map[string]string) []string {
 	var entries []struct {
 		ID string `yaml:"id"`

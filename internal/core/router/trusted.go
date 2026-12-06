@@ -22,6 +22,7 @@ type trustedEvent struct {
 	deadline        time.Time   // 接纳时固定的 Handler 绝对期限，排队及唤醒共享。
 }
 
+// retainEvent 复制 Adapter 事件并将平台来源绑定与允许 Hook 改写的载荷分开保存。
 func retainEvent(ev *pb.Event) *trustedEvent {
 	retained := proto.CloneOf(ev)
 	payload := retained.EventPayload
@@ -44,6 +45,7 @@ func retainEvent(ev *pb.Event) *trustedEvent {
 	return &trustedEvent{retained: retained, payload: payload}
 }
 
+// rebuild 重建插件可见事件，使用原平台来源覆盖业务载荷中相应的绑定字段。
 func (e *trustedEvent) rebuild() *pb.Event {
 	ev := proto.CloneOf(e.retained)
 	bindings := ev.EventPayload

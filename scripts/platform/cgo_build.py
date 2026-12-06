@@ -44,6 +44,7 @@ func main() {
 '''
 
 
+# execute 运行构建命令，记录输出、退出状态及耗时。
 def execute(command, directory, environment):
     started = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     before = time.monotonic()
@@ -59,6 +60,7 @@ def execute(command, directory, environment):
     return result
 
 
+# checked 返回成功命令的输出，失败时附上完整命令记录。
 def checked(command, directory, environment):
     result = execute(command, directory, environment)
     if result["status"] != "passed":
@@ -66,6 +68,7 @@ def checked(command, directory, environment):
     return result["output"]
 
 
+# main 按目标平台构建 CGO 组件并写出安装包及构建证据。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)

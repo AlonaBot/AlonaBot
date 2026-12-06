@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// 杀掉进程组后，留在组内的孙进程也被回收（Unix 进程组；Windows 由 Job Object 负责，只做交叉编译验证）。
+// TestKillTreeReapsGrandchild 验证进程组终止会结束孙进程，并释放其日志管道。
 func TestKillTreeReapsGrandchild(t *testing.T) {
 	s := spec("spawn", nil)
 	lines := make(chan string, 16)

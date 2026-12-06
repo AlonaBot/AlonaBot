@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +21,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -248,6 +247,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	})
 }
 
+// recoveryStore 打开并登记清理恢复验收所用的状态库。
 func recoveryStore(t *testing.T, dir string) *state.Store {
 	t.Helper()
 	st, err := state.Open(t.Context(), dir)
@@ -262,6 +262,7 @@ func recoveryStore(t *testing.T, dir string) *state.Store {
 	return st
 }
 
+// recoveryWait 等待状态库中的恢复状态满足指定条件。
 func recoveryWait(t *testing.T, ready func() bool) {
 	t.Helper()
 	deadline := time.NewTimer(20 * time.Second)
@@ -277,6 +278,7 @@ func recoveryWait(t *testing.T, ready func() bool) {
 	}
 }
 
+// waitRecoveryRuntime 等待目标组件登记预期的运行状态。
 func waitRecoveryRuntime(t *testing.T, dir string) {
 	t.Helper()
 	recoveryWait(t, func() bool {
@@ -294,6 +296,7 @@ func waitRecoveryRuntime(t *testing.T, dir string) {
 	})
 }
 
+// recoveryCommand 对恢复验收进程执行 CLI 管理操作。
 func recoveryCommand(t *testing.T, c *core, dir string, args ...string) *exec.Cmd {
 	t.Helper()
 
@@ -314,33 +317,13 @@ func recoveryCommand(t *testing.T, c *core, dir string, args ...string) *exec.Cm
 	return command
 }
 
+// startRecoveryCore 用指定产物启动 CLI，并将故障窗口传给临时 overlay 构建。
 func startRecoveryCore(t *testing.T, binary, dir, phase string) *core {
 	t.Helper()
-	c := &core{t: t, cmd: exec.Command(binary, "run", "--data-dir", dir, "--listen", "127.0.0.1:0", "--log-format", "json"), added: make(chan struct{}, 1), done: make(chan struct{})}
-	c.cmd.Env = append(os.Environ(), "ALONABOT_TEST_CRASH_PHASE="+phase, "ALONABOT_TEST_CHECKPOINT="+filepath.Join(dir, "checkpoint"))
-	stderr, err := c.cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			c.mu.Lock()
-			c.lines = append(c.lines, scanner.Text())
-			c.mu.Unlock()
-			select {
-			case c.added <- struct{}{}:
-			default:
-			}
-		}
-		_ = c.cmd.Wait()
-		close(c.done)
-	}()
-	t.Cleanup(func() { _ = c.cmd.Process.Kill(); <-c.done })
-	return c
+	return startCoreProcess(t, binary, dir, []string{
+		"ALONABOT_TEST_CRASH_PHASE=" + phase,
+		"ALONABOT_TEST_CHECKPOINT=" + filepath.Join(dir, "checkpoint"),
+	})
 }
 
 // buildRecoveryFixture 通过 Go overlay 注入精确崩溃节点与不释放旧进程锁的测试钩子。
@@ -350,10 +333,10 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	replacements := map[string]string{}
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
-			{"running, err := o.commit(ctx, r, &committed)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.commit(ctx, r, &committed)"},
-			{"*committed = true", "recoveryCheckpoint(\"committed\")\n\t\t*committed = true"},
+			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
+			{"r.record.Phase = state.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = state.JournalCommitted"},
 		},
-		"internal/core/journal/journal.go": {{"// 3. 原停止链", "recoveryCheckpoint(\"started\")\n\t// 3. 原停止链"}},
+		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {
  if err != nil { if _, statErr := os.Stat("hold-runtime"); statErr == nil {
   if writeErr := os.WriteFile("runtime-held", []byte(fmt.Sprint(os.Getpid())), 0600); writeErr != nil { panic(writeErr) }
@@ -392,12 +375,8 @@ func recoveryCheckpoint(phase string) {
 		}
 		replacements[original] = modified
 	}
-	raw, err := json.Marshal(map[string]any{"Replace": replacements})
+	overlay, err := fixtureResourceOverlay(filepath.Join(dir, "overlay.json"), componentresources.Resources{}, replacements)
 	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	pluginSource := filepath.Join(dir, "plugin.go")
@@ -434,10 +413,9 @@ import (
  "net/http"
  "os"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main() {
  p:=sdk.NewPlugin()
  p.OnStart(func(ctx context.Context)error{
@@ -448,14 +426,14 @@ func main() {
   _,writeErr:=fmt.Fprintln(file,os.Getpid());closeErr:=file.Close();if writeErr!=nil{return writeErr};return closeErr
  })
  p.OnReady(func(context.Context)error{if _,err:=os.Stat("fail-ready");err==nil{return fmt.Errorf("fixture ready failed")};return nil})
- p.Route("GET","/value").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: "GET", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   db,err:=sqlitedb.Open(r.Context());if err!=nil{http.Error(w,err.Error(),500);return}
   var n int;if err:=db.QueryRowContext(r.Context(),"SELECT n FROM value WHERE id=1").Scan(&n);err!=nil{http.Error(w,err.Error(),500);return}
   fmt.Fprint(w,n)
- })
- p.Route("PUT","/value").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ })})
+ web.Register(p, web.Route{Method: "PUT", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   db,err:=sqlitedb.Open(r.Context());if err==nil{_,err=db.ExecContext(r.Context(),"UPDATE value SET n=? WHERE id=1",r.URL.Query().Get("n"))};if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })
+ })})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `

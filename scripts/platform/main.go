@@ -104,6 +104,7 @@ type report struct {
 	currentRun  *coreRun          // 仅业务生命周期阶段给步骤标记 Core PID；场景使用各自的进程证据。
 }
 
+// main 执行本机平台验证并报告未通过的步骤。
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -117,6 +118,7 @@ func main() {
 	}
 }
 
+// run 解析验证选项并生成本次平台验收记录。
 func run(ctx context.Context, args []string, output io.Writer) (err error) {
 	var opt options
 	flags := flag.NewFlagSet("platform", flag.ContinueOnError)
@@ -262,6 +264,7 @@ func run(ctx context.Context, args []string, output io.Writer) (err error) {
 	return nil
 }
 
+// executableCandidate 核对候选可执行文件并返回可用于运行的位置。
 func executableCandidate(path string) (result candidate, err error) {
 	result.Path = path
 	build, err := buildinfo.ReadFile(path)
@@ -283,6 +286,7 @@ func executableCandidate(path string) (result candidate, err error) {
 	return result, nil
 }
 
+// step 记录一次验证动作的时间、结果和错误。
 func (r *report) step(name string, action func(*stepResult) error) error {
 	step := stepResult{Name: name, Started: time.Now().UTC(), Status: statusPassed}
 	err := action(&step)
@@ -297,12 +301,14 @@ func (r *report) step(name string, action func(*stepResult) error) error {
 	return err
 }
 
+// command 运行验证使用的外部命令并记录输出。
 func (r *report) command(ctx context.Context, name string, argv ...string) error {
 	command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	command.Dir = r.Directory
 	return r.execute(name, command)
 }
 
+// execute 构造并执行外部命令，保留退出码及输出。
 func (r *report) execute(name string, command *exec.Cmd) error {
 	return r.step(name, func(step *stepResult) error {
 		step.Command, step.Directory = command.Args, command.Dir

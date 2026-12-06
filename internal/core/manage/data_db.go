@@ -30,10 +30,12 @@ type dataTable struct {
 	rowid    string       // 选择未被真实列遮蔽的 SQLite 隐含主键名。
 }
 
+// dataQuote 转义并引用已选定的 SQLite 标识符，保留名称中的双引号。
 func dataQuote(identifier string) string {
 	return `"` + strings.ReplaceAll(identifier, `"`, `""`) + `"`
 }
 
+// dataSchema 读取受管 SQLite 的用户表及列元数据，按表属性与代次决定是否可写。
 func dataSchema(r *http.Request, tx *sql.Tx, readonly bool, name string) ([]dataTable, error) {
 	rows, err := tx.QueryContext(r.Context(), `SELECT name, type, wr FROM pragma_table_list WHERE schema='main' AND substr(name,1,7) != 'sqlite_' AND (? = '' OR name = ?) ORDER BY name`, name, name)
 	if err != nil {
@@ -91,10 +93,12 @@ func dataSchema(r *http.Request, tx *sql.Tx, readonly bool, name string) ([]data
 	return tables, nil
 }
 
+// closeDataRows 关闭查询行并合并先前错误。
 func closeDataRows(rows *sql.Rows, err error) error {
 	return errors.Join(err, rows.Close())
 }
 
+// dataTables 在只读事务中列出选定受管库的表及列。
 func (s *Service) dataTables(r *http.Request, selected *dataSelection) (any, error) {
 	return dataTransaction(r, selected, false, func(tx *sql.Tx) (any, error) {
 		tables, err := dataSchema(r, tx, selected.readonly, "")
@@ -112,6 +116,7 @@ func (s *Service) dataTables(r *http.Request, selected *dataSelection) (any, err
 	})
 }
 
+// dataRows 按请求方法在事务中查询或修改已选表，遵守代次与表的写权限。
 func (s *Service) dataRows(r *http.Request, selected *dataSelection) (any, error) {
 	write := r.Method != "GET" && r.Method != "HEAD"
 	return dataTransaction(r, selected, write, func(tx *sql.Tx) (any, error) {
@@ -139,6 +144,7 @@ func (s *Service) dataRows(r *http.Request, selected *dataSelection) (any, error
 	})
 }
 
+// dataReadRows 按表声明读取一页行值，返回 SQLite 值与可用的行标识。
 func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 	offset, limit, err := dataPage(r.URL.Query())
 	if err != nil {
@@ -230,6 +236,7 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 	}{result, total}, closeDataRows(rows, rows.Err())
 }
 
+// dataWriteRow 用已核对的列名和绑定值执行单行增删改，返回结果与行标识。
 func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, error) {
 	var rowid int64
 	var err error
@@ -288,6 +295,7 @@ func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, err
 	return struct{}{}, rowid, dataAffected(result, err)
 }
 
+// dataAffected 核对单行写操作的受影响行数，无匹配时返回未找到。
 func dataAffected(result sql.Result, err error) error {
 	if err != nil {
 		return err
@@ -302,6 +310,7 @@ func dataAffected(result sql.Result, err error) error {
 	return nil
 }
 
+// dataValue 将 JSON 编辑值转换为 SQLite 参数，拒绝不支持的类型。
 func dataValue(raw json.RawMessage) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

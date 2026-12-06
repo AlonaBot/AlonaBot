@@ -26,6 +26,7 @@ type logLevelSettings struct {
 	Sources map[string]string `json:"sources"`
 }
 
+// logCommands 构造历史查询、实时日志及日志级别管理命令。
 func logCommands(code *int) []*cobra.Command {
 	options := &managementOptions{}
 	var source, level, trace, date string
@@ -133,6 +134,7 @@ func logCommands(code *int) []*cobra.Command {
 	return []*cobra.Command{logs, change}
 }
 
+// followLogs 从管理连接读取日志流，把完整记录交给 print，退出时关闭响应体。
 func followLogs(ctx context.Context, client *managementClient, path string, print func(logging.Record) error, diagnostic io.Writer) (err error) {
 	response, err := client.open(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -191,6 +193,7 @@ func followLogs(ctx context.Context, client *managementClient, path string, prin
 	}
 }
 
+// printLogRecord 通过日志输出器呈现实时记录，保留服务端的时间和来源。
 func printLogRecord(ctx context.Context, output *logging.Output, record logging.Record) error {
 	attrs := make([]slog.Attr, 0, len(record.Attrs))
 	for key, value := range record.Attrs {
@@ -217,6 +220,7 @@ func printLogRecord(ctx context.Context, output *logging.Output, record logging.
 	return handler.Handle(ctx, r)
 }
 
+// printHistoryRecord 将历史记录写到命令输出。
 func printHistoryRecord(writer io.Writer, record logging.Record) error {
 	tag := "Core"
 	switch record.Attrs[logging.KeyComponent] {

@@ -10,13 +10,13 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 ## 选择唯一所有者
 
 - 协议字段与消息结构：[Protobuf 定义](../../../contracts/proto/alonabot/v1)；文档只解释，不另立契约。
-- 整体设计与设计理由：[设计导读](../../../docs/zh-CN/concepts/README.md)，核心机制变化时同步。
-- 模块边界、依赖方向与状态归属：[架构地图](../../../docs/zh-CN/architecture/README.md)。
-- Go 风格、注释与测试提交：[编码规范](../../../docs/zh-CN/standards/README.md)。
-- 领域术语：[术语表](../../../docs/zh-CN/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
-- 工具、命令、验证与 CI：[源码开发](../../../docs/zh-CN/development/README.md)。
-- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；Agent 契约：[Agent API](../../../docs/zh-CN/reference/agent/README.md)。
-- 打包与发布：[发行维护](../../../docs/releasing.md)。
+- 整体设计与设计理由：[设计导读](../../../docs/agent/concepts/README.md)，核心机制变化时同步。
+- 模块边界、依赖方向与状态归属：[架构地图](../../../docs/agent/architecture/README.md)。
+- Go 风格、注释与测试提交：[编码规范](../../../docs/agent/standards/README.md)。
+- 领域术语：[术语表](../../../docs/agent/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
+- 工具、命令、验证与 CI：[源码开发](../../../docs/agent/development/README.md)。
+- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；Agent 契约：[Agent API](../../../docs/agent/reference/agent/README.md)。
+- 打包与发布：[发行维护](../../../docs/agent/releasing.md)。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。
 - 安装、使用和日常运维由文档站 [AlonaBot/alonabot.github.io](https://github.com/AlonaBot/alonabot.github.io) 维护，本仓库只链接。
@@ -24,9 +24,9 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 
 ## 保持说明可用
 
-仓库维护文档、注释、commit message 和仓库技能用简体中文。维护文档以[文档索引](../../../docs/index.md)指向的中文内容为唯一权威，现存英文维护页无需逐页同步；根 `README.md` 与 `README.zh-CN.md` 保留并同步，用户使用与组件开发指南由文档站维护。
+仓库维护文档、注释、commit message 和仓库技能用简体中文。仓库维护内容以[中文维护文档](../../../docs/agent/README.md)为唯一权威；根 `README.md` 与 `README.zh-CN.md` 保留并同步，用户使用与组件开发指南由文档站维护。
 
-文档按 wiki 方式组织：一页只讲一个主题，目录的 `README.md` 列出本目录页面并各附一行摘要，文档索引列出全部页面；新增、改名或删除页面时同步这两处。维护文档集中到 `docs/agent/` 后，以该目录的中文文档为权威。迁移目录时同步实际索引、AGENTS、技能及其他引用中的相对路径，以迁移后的有效入口维护，避免保留失效路径。
+文档按 wiki 方式组织：一页只讲一个主题，目录的 `README.md` 列出本目录页面并各附一行摘要，`docs/agent/README.md` 列出全部维护页面。新增、改名或删除页面时，同步目录入口、维护文档索引及所有受影响的相对链接。
 
 标识符、命令和报错保留原文。技能的 `name` 与目录一致，`description` 写明触发条件；`agents/openai.yaml` 的提示引用 `$技能名`，不依赖维护者机器路径、全局技能或个人代理配置。
 

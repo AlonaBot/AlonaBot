@@ -60,6 +60,7 @@ func setLogLevel(level *slog.LevelVar, lv pb.LogLevel) {
 	}
 }
 
+// changeLogLevel 校验并更新本 Session 的日志级别，独立进程同时更新全局默认日志级别。
 func (s *componentSession) changeLogLevel(in *wire.Inbound) wire.Response {
 	request := &pb.LogSetLevelRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
@@ -81,6 +82,7 @@ func logPanic(ctx context.Context, boundary string, p any) {
 	componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("Recovered a panic in %s: %v", boundary, p), "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 }
 
+// configure 从 Bootstrap 初始化 Session 的日志级别和来源属性，独立进程同时初始化全局日志级别。
 func (s *componentSession) configure(l launch, ack *pb.HelloAck, component string) {
 	setLogLevel(&s.level, ack.GetBootstrap().GetLogLevel())
 	if !s.inProcess {

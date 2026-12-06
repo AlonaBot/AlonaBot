@@ -24,11 +24,13 @@ const (
 	exitUsage   = 2 // 参数或设置错误。
 )
 
+// main 用命令执行结果设置进程退出码。
 func main() { os.Exit(execute(os.Args[1:])) }
 
 // reportedError 标记已由 Core Logger 记录的运行错误，避免命令层重复输出。
 type reportedError struct{ error }
 
+// execute 解析 CLI 参数、执行所选命令并返回退出码。
 func execute(args []string) int {
 	// 1. 最先捕获未修改的原始启动环境；参数解析失败使用 usage 退出码，进入业务执行后切换为 failure。
 	initialEnviron := os.Environ()
@@ -64,8 +66,9 @@ func execute(args []string) int {
 		flags.BoolVar(&console, "console", false, "chat in this terminal (default: terminal stdin and no configured adapter instances)")
 	}
 	runCommand.RunE = func(cmd *cobra.Command, args []string) error {
+		// 展示默认值由 Cobra 持有，只有显式设置的参数才覆盖 Core 配置。
 		flags := cmd.Flags()
-		options := app.Options{DataDir: dataDir, Args: inputs, InitialEnviron: initialEnviron}
+		options := app.Options{DataDir: dataDir, Args: inputs, InitialEnviron: initialEnviron, Stdio: stdio}
 		if flags.Changed("listen") {
 			options.Listen = &listen
 		}
@@ -99,7 +102,7 @@ func execute(args []string) int {
 			options.RuntimeAdmins = []settings.Admin{{AdapterID: consoleAdapterID, UserID: consoleUserID}}
 		}
 		code = exitFailure
-		if err := runDevelopment(args, dataDir, reload, stdio, values.DevReloadPoll, options); err != nil {
+		if err := runDevelopment(cmd.Context(), args, reload, values.DevReloadPoll, options); err != nil {
 			var detail *validate.Error
 			if errors.As(err, &detail) && detail.Code == pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
 				code = exitUsage
@@ -148,6 +151,7 @@ func execute(args []string) int {
 	return 0
 }
 
+// internalRestartCommand 把 Windows 重启助手的继承句柄和快照路径交给 app。
 func internalRestartCommand(code *int) *cobra.Command {
 	var parentHandle uint64
 	var specPath string
@@ -172,6 +176,7 @@ var (
 	buildDate string
 )
 
+// configureVersion 登记版本输出及构建信息格式。
 func configureVersion(cmd *cobra.Command) {
 	cmd.Version = strings.TrimPrefix(version, "v")
 	format := "{{.Name}} version {{.Version}}"

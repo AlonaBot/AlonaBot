@@ -1,6 +1,6 @@
 //go:build ignore
 
-// changelog_generate 把 changelog 目录的双语正式日志编入管理服务。
+// changelog_generate 命令将仓库发行记录嵌入 Core 的管理 API。
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
+// main 读取仓库发行记录并重新生成 Core 内置变更日志。
 func main() {
 	source, err := generate("../../../changelog")
 	if err != nil {
@@ -25,6 +26,7 @@ func main() {
 	}
 }
 
+// generate 读取发行记录的本地化 Markdown，生成带固定语言映射的 Go 源码。
 func generate(root string) ([]byte, error) {
 	versions, err := os.ReadDir(root)
 	if err != nil {

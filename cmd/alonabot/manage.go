@@ -29,12 +29,14 @@ type managementClient struct {
 	token string
 }
 
+// flags 登记管理 API 地址、数据目录和凭据参数。
 func (o *managementOptions) flags(command *cobra.Command) {
 	flags := command.PersistentFlags()
 	flags.StringVar(&o.dataDir, "data-dir", "data", "Core data directory (settings and persistent credentials)")
 	flags.StringVar(&o.adminURL, "admin-url", "", "Local Core connection URL (default: listen in core_config.json)")
 }
 
+// managementCommands 构造组件安装、状态变更、实例和其他管理命令。
 func managementCommands(code *int) []*cobra.Command {
 	listOptions := &managementOptions{}
 	list := &cobra.Command{Use: "list", Short: "List installed components", Args: cobra.NoArgs}
@@ -256,6 +258,7 @@ func discoverInstallArchive(argument string) (string, string, error) {
 	return candidates[0], "", nil
 }
 
+// bundledInstallArchive 在内置组件目录中定位当前平台的安装包。
 func bundledInstallArchive(directory, id string) (string, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -274,6 +277,7 @@ func bundledInstallArchive(directory, id string) (string, error) {
 	return req.Archive, nil
 }
 
+// platformArchives 枚举目录中与当前平台匹配的安装包。
 func platformArchives(directory string) ([]string, error) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
@@ -288,6 +292,7 @@ func platformArchives(directory string) ([]string, error) {
 	return archives, nil
 }
 
+// localInstallRequest 将本地包路径及来源转换为管理安装请求。
 func localInstallRequest(archive, source string) (manage.InstallRequest, error) {
 	req := manage.InstallRequest{Source: source}
 	if source != "" && archive != "" {
@@ -301,6 +306,7 @@ func localInstallRequest(archive, source string) (manage.InstallRequest, error) 
 	return req, err
 }
 
+// managementCall 调用指定管理端点，成功时把结果写到命令输出。
 func managementCall(cmd *cobra.Command, code *int, opt *managementOptions, method, path string, body any) error {
 	client, err := opt.client(true)
 	if err != nil {
@@ -315,6 +321,7 @@ func managementCall(cmd *cobra.Command, code *int, opt *managementOptions, metho
 	return err
 }
 
+// client 按 CLI 参数和本地默认位置解析管理连接及凭据。
 func (o *managementOptions) client(required bool) (*managementClient, error) {
 	defaults := settings.Defaults()
 	configuration := struct {
@@ -383,6 +390,7 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 	return &managementClient{base: base, host: controlledURL.Host, token: token}, nil
 }
 
+// request 读完并关闭管理响应，将请求失败交还命令。
 func (c *managementClient) request(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	response, err := c.open(ctx, method, path, body)
 	if err != nil {
@@ -398,6 +406,7 @@ func (c *managementClient) request(ctx context.Context, method, path string, bod
 	return json.RawMessage(bytes.TrimSpace(raw)), nil
 }
 
+// open 发送带管理认证的 HTTP 请求，由调用方关闭返回的响应体。
 func (c *managementClient) open(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
@@ -453,11 +462,13 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 	return nil, fmt.Errorf("%s: %s", detail.Code, detail.SafeMessage)
 }
 
+// installMirrorFlags 登记可覆盖的安装下载镜像参数。
 func installMirrorFlags(command *cobra.Command) {
 	command.Flags().String("github-api-base", "", "GitHub API base for this operation (empty: official API)")
 	command.Flags().String("github-download-prefix", "", "Prefix prepended to the original GitHub asset URL for this operation (empty: direct download)")
 }
 
+// applyInstallMirrorFlags 将显式传入的镜像参数写入安装请求。
 func applyInstallMirrorFlags(command *cobra.Command, request *manage.InstallRequest) {
 	if command.Flags().Changed("github-api-base") {
 		value, _ := command.Flags().GetString("github-api-base")

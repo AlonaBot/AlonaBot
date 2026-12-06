@@ -139,7 +139,7 @@ func (p *Process) watchSession(in *host.Instance) {
 	}
 }
 
-// unbind 由持有 operations 的调用方撤销运行状态，保持启用配置。
+// unbind 清除绑定 Session 和声明，并把在线实例切为离线。调用方持有 operations 锁，实例的启用选择与配置保留。
 func (p *Process) unbind() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -161,6 +161,7 @@ func (p *Process) StartInstance(ctx context.Context, instanceID string, configJS
 	return p.start(ctx, instanceID, configJSON)
 }
 
+// start 在 operations 锁保护下启动实例，校验并登记账号和能力。失败时仅为未运行的实例保存安全摘要。
 func (p *Process) start(ctx context.Context, id string, config []byte) (err error) {
 	// 失败快照独立于运行实例，保留既有 Bind 恢复与启用选择。
 	defer func() {
@@ -303,6 +304,8 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	return stopErr
 }
 
+// offline 清除 running 并撤销注册，实例故障时保存安全错误。enabled 和 needsStop 由调用方管理。
+// 调用方持有状态锁，停止菜单同步期间暂时释放。交付离线事件失败时仍保持离线。
 func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOfflineReason, safe *pb.ErrorInfo) error {
 	entry.running = false
 	if reason == pb.BotOfflineReason_BOT_OFFLINE_REASON_INSTANCE_FAILED {
@@ -326,13 +329,15 @@ func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOff
 	return err
 }
 
+// event 用实例的可信身份生成带时间和唯一 ID 的 Adapter 事件。
 func (p *Process) event(entry *instance, eventType string) *pb.Event {
 	id := make([]byte, eventIDBytes)
 	rand.Read(id)
 	return &pb.Event{EventId: hex.EncodeToString(id), EventType: eventType, SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER, OccurredAtUnixMs: time.Now().UnixMilli(), AdapterId: proto.String(p.opt.AdapterID), AdapterInstanceId: proto.String(entry.id), AccountId: proto.String(entry.account)}
 }
 
-// deliver 在调用方持有状态锁时投递，队列满只记丢弃；其他错误保留给调用方。
+// deliver 登记入站媒体并投递事件。只修改媒体的 Token，队列满时累加实例丢弃数并返回 ErrQueueFull。
+// 调用方持有状态锁。
 func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) error {
 	seen := make(map[*pb.IncomingMedia]bool)
 	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
@@ -354,20 +359,29 @@ func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) er
 	return err
 }
 
-func (entry *instance) AdapterID() string  { return entry.process.opt.AdapterID }
+// AdapterID 返回创建本实例的 Adapter 标识。
+func (entry *instance) AdapterID() string { return entry.process.opt.AdapterID }
+
+// InstanceID 返回 Core 登记的实例标识。
 func (entry *instance) InstanceID() string { return entry.id }
-func (entry *instance) AccountID() string  { return entry.account }
+
+// AccountID 返回启动响应绑定的平台账号标识。
+func (entry *instance) AccountID() string { return entry.account }
 
 // AccountName 返回启动响应中的 account_username；平台没有用户名时返回空串。
 func (entry *instance) AccountName() string {
 	return entry.username
 }
+
+// Capabilities 返回本次实例启动时报告的能力。
 func (entry *instance) Capabilities() []*pb.Capability { return entry.capabilities }
 
 // Start 沿用保存的配置重启实例，事件统一经 Options.Sink 交付。
 func (entry *instance) Start(ctx context.Context, _ adapter.Sink) error {
 	return entry.process.StartInstance(ctx, entry.id, entry.config)
 }
+
+// Stop 停用本实例，并保留停用选择供下次绑定使用。
 func (entry *instance) Stop(ctx context.Context) error {
 	return entry.process.StopInstance(ctx, entry.id)
 }
@@ -407,19 +421,26 @@ func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.Me
 	return result, nil
 }
 
+// failure 构造保留协议错误码和安全消息的调用错误。
 func failure(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
+
+// payload 编码带固定 Schema 版本的 Protobuf 载荷，保留编码错误。
 func payload(message proto.Message) (wire.Payload, error) {
 	encoded, err := proto.Marshal(message)
 	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: schemaVersion, Bytes: encoded}, err
 }
+
+// decode 核对入站载荷的编码和 Schema，再将 Protobuf 写入 message。
 func decode(in wire.Payload, message proto.Message) error {
 	if in.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.SchemaID != validate.SchemaID(message) || in.SchemaVersion != schemaVersion {
 		return fmt.Errorf("expected %s protobuf schema version %d", message.ProtoReflect().Descriptor().Name(), schemaVersion)
 	}
 	return proto.Unmarshal(in.Bytes, message)
 }
+
+// call 在指定 Session 调用 Adapter 服务。有载荷时先解码到 response，解码成功后保留原调用错误。
 func call(ctx context.Context, session *wire.Session, target string, request, response proto.Message) error {
 	encoded, err := payload(request)
 	if err != nil {

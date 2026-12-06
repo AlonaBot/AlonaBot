@@ -97,6 +97,7 @@ func (s *Store) SetActivity(acquire func(c router.Caller) (release func(), err e
 	s.acquireActivity = acquire
 }
 
+// acquire 获取媒体操作期间的 Session 活动引用。未绑定回调时返回空释放函数。
 func (s *Store) acquire(c router.Caller) (func(), error) {
 	if s.acquireActivity == nil {
 		return func() {}, nil
@@ -104,6 +105,7 @@ func (s *Store) acquire(c router.Caller) (func(), error) {
 	return s.acquireActivity(c)
 }
 
+// operation 为协议媒体操作在实际执行期间持有 Session 活动引用。
 func (s *Store) operation(fn router.ServiceFunc) router.ServiceFunc {
 	return func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 		release, err := s.acquire(c)
@@ -139,6 +141,7 @@ func (s *Store) AddServices(m *router.Mux) {
 	m.Handle(wire.ServiceMediaCommitUpload, s.operation(s.commit))
 }
 
+// decode 核对 Protobuf 编码、Schema 与版本后将请求解码到 msg。
 func decode(in *wire.Inbound, msg proto.Message) error {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(msg) || in.Payload.SchemaVersion != schemaVersion {
 		return fmt.Errorf("expected media protobuf schema version %d", schemaVersion)
@@ -146,10 +149,12 @@ func decode(in *wire.Inbound, msg proto.Message) error {
 	return proto.Unmarshal(in.Payload.Bytes, msg)
 }
 
+// failure 用指定错误码和原错误文本构造媒体协议失败响应。
 func failure(code pb.ErrorCode, err error) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}}
 }
 
+// response 按本服务的 Protobuf 契约编码媒体响应。
 func response(msg proto.Message) wire.Response {
 	b, err := proto.Marshal(msg)
 	if err != nil {
@@ -158,12 +163,14 @@ func response(msg proto.Message) wire.Response {
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(msg), SchemaVersion: schemaVersion, Bytes: b}}
 }
 
+// token 生成媒体索引使用的随机十六进制令牌。
 func token() string {
 	b := make([]byte, tokenBytes)
 	rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
+// begin 校验上传声明并分配临时文件、截止时间和 Session 字节额度。
 func (s *Store) begin(_ context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 校验上传声明，拒绝无效大小、MIME 和摘要。
 	req := &pb.BeginUploadRequest{}
@@ -211,6 +218,7 @@ func (s *Store) begin(_ context.Context, c router.Caller, in *wire.Inbound) wire
 	return response(&pb.BeginUploadResponse{UploadId: id, ExpiresAtUnixMs: expires.UnixMilli()})
 }
 
+// write 按预期偏移追加上传块并更新偏移；分块校验或写入失败时撤销该上传。
 func (s *Store) write(_ context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	req := &pb.WriteChunkRequest{}
 	if err := decode(in, req); err != nil {
@@ -240,6 +248,7 @@ func (s *Store) write(_ context.Context, c router.Caller, in *wire.Inbound) wire
 	return response(&pb.WriteChunkResponse{NextOffset: e.offset})
 }
 
+// commit 校验已上传文件的大小和摘要，将上传索引换成重新计时的媒体引用。
 func (s *Store) commit(_ context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 校验请求，在锁内清理过期上传并核对 Session 所有权。
 	req := &pb.CommitUploadRequest{}
@@ -314,6 +323,7 @@ func (s *Store) Sweep() {
 	s.sweep()
 }
 
+// sweep 删除过期上传与引用，并回收入站对象。调用方须持有 s.mu。
 func (s *Store) sweep() {
 	now := s.now()
 	for _, entries := range []map[string]*entry{s.uploads, s.refs} {
@@ -326,6 +336,7 @@ func (s *Store) sweep() {
 	s.sweepIncoming()
 }
 
+// release 移除上传或引用索引，释放租约或授权；底层文件和额度等最后一个持有者释放后回收。调用方须持有 s.mu。
 func (s *Store) release(entries map[string]*entry, id string, e *entry) {
 	delete(entries, id)
 	if e.lease != nil {
@@ -351,12 +362,14 @@ func (s *Store) release(entries map[string]*entry, id string, e *entry) {
 	}
 }
 
+// remove 删除媒体文件，清理失败时记录文件路径和原因。
 func (s *Store) remove(path string) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		slog.Warn(fmt.Sprintf("Failed to remove media file %s: %v", path, err), "path", path, "err", err)
 	}
 }
 
+// storageFailure 记录底层文件错误并向调用方返回通用存储错误。
 func (s *Store) storageFailure(path string, err error) wire.Response {
 	slog.Error(fmt.Sprintf("Failed to store media at %s: %v", path, err), "path", path, "err", err)
 	return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, errors.New("media storage failed"))

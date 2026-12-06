@@ -38,7 +38,7 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		if operation.PluginID != pluginID || operation.ExpectedOld != expectedOld || operation.NewGeneration != newGen {
 			return journalPrecondition("journal operation does not match candidate identity")
 		}
-		if operation.Phase != "prepared" {
+		if operation.Phase != JournalPrepared {
 			return journalPrecondition("candidate journal is not prepared")
 		}
 		var candidate generation
@@ -60,12 +60,12 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&installed).Error; err != nil {
 			return err
 		}
-		changeProgram := operation.Kind == "update" || operation.Kind == "rollback"
+		changeProgram := operation.Kind == JournalUpdate || operation.Kind == JournalRollback
 		if changeProgram {
 			installed.Entrypoint, installed.Version = operation.Entrypoint, operation.Version
 			installed.BuildDigest, installed.PublisherKeyID = operation.BuildDigest, operation.PublisherKeyID
 		}
-		if installed.usesRouteSnapshot() {
+		if installed.UsesRouteSnapshot() {
 			if _, err := readRouteSnapshot(tx, pluginID, newGen, installed.BuildDigest); err != nil {
 				return err
 			}
@@ -83,7 +83,7 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 			return err
 		}
 		current.ActiveGeneration = sql.NullString{String: newGen, Valid: true}
-		if operation.Kind == "first_install" {
+		if operation.Kind == JournalFirstInstall {
 			// 首次 enable 的意图与提交一起持久化，崩溃恢复据此启动已提交代次。
 			current.Enabled = true
 		}
@@ -93,7 +93,7 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		if err := activateConfig(tx, candidate); err != nil {
 			return err
 		}
-		operation.Phase, operation.UpdatedAtMillis = "committed", now
+		operation.Phase, operation.UpdatedAtMillis = JournalCommitted, now
 		row := journalRow(operation.record())
 		if err := tx.Save(&row).Error; err != nil {
 			return err

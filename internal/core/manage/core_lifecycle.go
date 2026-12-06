@@ -100,6 +100,7 @@ type coreLifecycleState struct {
 	status       CoreUpdateStatus // 最近一次更新的快照，查询方只取得副本。
 }
 
+// snapshot 在锁内复制升级状态，并补齐缺省状态与当前版本。
 func (c *coreLifecycleState) snapshot(currentVersion string) CoreUpdateStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -113,6 +114,7 @@ func (c *coreLifecycleState) snapshot(currentVersion string) CoreUpdateStatus {
 	return status
 }
 
+// tryAcquireLifecycle 在无其他生命周期操作或管理工作时占用 Core 生命周期操作权。
 func (c *coreLifecycleState) tryAcquireLifecycle(action string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -126,6 +128,7 @@ func (c *coreLifecycleState) tryAcquireLifecycle(action string) error {
 	return nil
 }
 
+// tryBeginWork 登记管理工作并返回释放函数，Core 正处理生命周期操作时拒绝登记。
 func (c *coreLifecycleState) tryBeginWork() (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -144,6 +147,7 @@ func (c *coreLifecycleState) tryBeginWork() (func(), error) {
 	}, nil
 }
 
+// release 在传入操作与当前持有者一致时归还 Core 生命周期操作权。
 func (c *coreLifecycleState) release(action string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -152,18 +156,21 @@ func (c *coreLifecycleState) release(action string) {
 	}
 }
 
+// setUpdateStatus 在锁内替换整个 Core 升级状态。
 func (c *coreLifecycleState) setUpdateStatus(status CoreUpdateStatus) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.status = status
 }
 
+// updateProgress 在锁内更新已下载字节数，保留其余升级状态字段。
 func (c *coreLifecycleState) updateProgress(downloaded int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.status.DownloadedBytes = downloaded
 }
 
+// coreLifecycleRoutes 注册 Core 重启、停机和升级的管理入口与状态查询。
 func (s *Service) coreLifecycleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/core/lifecycle", s.handleCoreLifecycle)
 	mux.HandleFunc("POST /api/v1/core/lifecycle/restart", s.handleCoreRestart)
@@ -172,11 +179,13 @@ func (s *Service) coreLifecycleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/core/update/apply", s.handleCoreUpdateApply)
 }
 
+// handleCoreLifecycle 返回 Core 当前环境与可用的生命周期操作。
 func (s *Service) handleCoreLifecycle(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	respond(w, s.coreLifecycleCapabilities(), nil)
 }
 
+// handleCoreRestart 校验重启请求并独占生命周期操作，响应接纳后触发 Core 重启。
 func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 	var request struct{}
 	if err := decodeOptional(r, &request); err != nil {
@@ -218,6 +227,7 @@ func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
+// handleCoreShutdown 校验停机确认并独占生命周期操作，响应接纳后触发 Core 停机。
 func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Confirm bool `json:"confirm"`
@@ -255,10 +265,12 @@ func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
+// acquireCoreLifecycle 尝试为指定管理操作取得 Core 生命周期操作权。
 func (s *Service) acquireCoreLifecycle(action string) error {
 	return s.lifecycle.tryAcquireLifecycle(action)
 }
 
+// coreLifecycleCapabilities 根据部署环境、运行入口和版本判断可用的生命周期操作。
 func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	environment := detectCoreEnvironment()
 	executablePath := ""
@@ -306,6 +318,7 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	return capabilities
 }
 
+// detectCoreEnvironment 根据运行环境标识区分容器、服务和独立 Core。
 func detectCoreEnvironment() string {
 	if os.Getenv("ALONABOT_CONTAINER") == "1" {
 		return CoreEnvironmentContainer
@@ -322,6 +335,7 @@ func detectCoreEnvironment() string {
 	return CoreEnvironmentNative
 }
 
+// isDevelopmentBuildVersion 判断构建版本是否属于开发构建，供生命周期能力判断。
 func isDevelopmentBuildVersion(rawVersion string) bool {
 	trimmed := strings.TrimPrefix(strings.TrimSpace(rawVersion), "v")
 	if trimmed == "" || trimmed == "dev" || trimmed == "(devel)" {
@@ -371,6 +385,7 @@ func decodeOptional(r *http.Request, target any) error {
 	return nil
 }
 
+// respondAccepted 写出已接纳的 JSON 响应，支持时立即刷新到客户端。
 func respondAccepted(w http.ResponseWriter, result any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
@@ -382,6 +397,7 @@ func respondAccepted(w http.ResponseWriter, result any) {
 	}
 }
 
+// coreUpdateContext 创建独立于 HTTP 请求的升级上下文，Core 停机时取消。
 func (s *Service) coreUpdateContext() (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.Background())
 	if s.opt.Stopping != nil {

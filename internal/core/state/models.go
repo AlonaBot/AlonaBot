@@ -12,6 +12,7 @@ type schemaVersion struct {
 	Version int `gorm:"column:version"`
 }
 
+// TableName 返回数据库 schema 版本表名。
 func (schemaVersion) TableName() string { return "schema_version" }
 
 type installation struct {
@@ -20,6 +21,7 @@ type installation struct {
 	CreatedAt  int64 `gorm:"column:created_at;autoCreateTime:false"` // 毫秒，由调用方显式赋值
 }
 
+// TableName 返回已安装组件使用的表名。
 func (installation) TableName() string { return "install" }
 
 type generation struct {
@@ -31,6 +33,7 @@ type generation struct {
 	CommittedAt       *int64 `gorm:"column:committed_at"`                    // NULL 表示尚未提交
 }
 
+// TableName 返回候选和已提交代次共用的表名。
 func (generation) TableName() string { return "generation" }
 
 type pluginState struct {
@@ -39,6 +42,7 @@ type pluginState struct {
 	Enabled          bool           `gorm:"column:enabled"`
 }
 
+// TableName 返回组件启用标记和活跃代次指针的表名。
 func (pluginState) TableName() string { return "plugin_state" }
 
 type pendingConfig struct {
@@ -46,6 +50,7 @@ type pendingConfig struct {
 	UpdatedAtMillis int64 `gorm:"column:updated_at;autoUpdateTime:false"` // 毫秒，保留显式零值
 }
 
+// TableName 返回待生效配置使用的表名。
 func (pendingConfig) TableName() string { return "pending_config" }
 
 type adapterCursor struct {
@@ -55,6 +60,7 @@ type adapterCursor struct {
 	UpdatedAt  int64  `gorm:"column:updated_at;autoUpdateTime:false"` // 毫秒
 }
 
+// TableName 返回 Adapter 实例游标使用的表名。
 func (adapterCursor) TableName() string { return "adapter_cursor" }
 
 type adapterPermission struct {
@@ -62,6 +68,7 @@ type adapterPermission struct {
 	AdapterInstanceID string `gorm:"column:adapter_instance_id;primaryKey"`
 }
 
+// TableName 返回插件实例发信许可使用的表名。
 func (adapterPermission) TableName() string { return "plugin_adapter_permission" }
 
 type conversationEntry struct {
@@ -71,4 +78,5 @@ type conversationEntry struct {
 	CreatedAt         int64  `gorm:"column:created_at;autoCreateTime:false"` // 毫秒
 }
 
+// TableName 返回持久会话条目使用的表名。
 func (conversationEntry) TableName() string { return "conversation_entry" }

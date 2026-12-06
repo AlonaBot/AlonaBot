@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -77,6 +78,7 @@ func (s *Server) SetWake(snapshot func(pluginID string) (generationID string, ro
 	s.snapshot, s.ensure = snapshot, ensure
 }
 
+// httpRoutes 将 HTTP 声明投影为可匹配的路由，平台令牌只适用于公开的 Adapter 入口。
 func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
 	var result []route
 	for _, descriptor := range routes {
@@ -89,6 +91,7 @@ func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
 	return result
 }
 
+// matchRoute 返回指定方法下最长的路径匹配，同时报告其他方法是否匹配路径。
 func matchRoute(routes []route, method, path string) (selected *route, pathExists bool) {
 	for i := range routes {
 		candidate := &routes[i]
@@ -329,11 +332,27 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		adminGrant, revoke = s.AdminGrants.Issue(pluginID, current.generationID)
 		defer revoke()
 	}
+
+	// 5. 以本次请求的凭证与响应策略转发，释放动作仍由外层管理。
+	s.forward(w, r, parent, current, *selected, webUI, adminGrant)
+}
+
+// forward 转发已登记的 HTTP 请求，并为该请求绑定凭证、响应处理和升级连接的生命周期。
+func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.Context, current *binding, selected route, webUI bool, adminGrant string) {
 	// 每次请求复制代理配置，响应策略不会改写其他并发请求的快照。
 	proxy := *current.proxy
 	rewrite := proxy.Rewrite
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
-		stripIdentity(request.Out, selected.platformToken)
+		stripIdentity(request.Out.Header, selected.platformToken)
+		stripIdentity(request.Out.Trailer, selected.platformToken)
+		if request.Out.Body != nil && len(request.Out.Trailer) != 0 {
+			request.Out.Body = &requestTrailerBody{
+				ReadCloser: request.Out.Body,
+				incoming:   request.In.Trailer,
+				outgoing:   request.Out.Trailer,
+			}
+		}
+
 		rewrite(request)
 		if adminGrant != "" {
 			request.Out.Header.Set(wire.HeaderAdminGrant, adminGrant)
@@ -361,6 +380,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 	proxy.ServeHTTP(writer, r)
 }
 
+// authorized 检查管理请求的身份，拒绝时写入 HTTP 错误响应。
 func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID string) bool {
 	if s.auth != nil && s.auth.Authorize(r, pluginID) {
 		return true
@@ -369,12 +389,31 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID str
 	return false
 }
 
-func stripIdentity(r *http.Request, platformToken bool) {
-	for name := range r.Header {
+// stripIdentity 从 header 删除 Core 凭证和客户端转发标记，平台令牌路由保留 Authorization。
+func stripIdentity(header http.Header, platformToken bool) {
+	for name := range header {
 		if strings.EqualFold(name, wire.HeaderProxyAuth) || strings.EqualFold(name, wire.HeaderAdminGrant) || (!platformToken && strings.EqualFold(name, "Authorization")) || strings.EqualFold(name, "Cookie") || strings.EqualFold(name, "X-Alonabot-CSRF") || strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") {
-			delete(r.Header, name)
+			delete(header, name)
 		}
 	}
+}
+
+// requestTrailerBody 在正文完成时把入站 trailer 值同步到 ReverseProxy 预先克隆的出站映射。
+type requestTrailerBody struct {
+	io.ReadCloser
+	incoming http.Header
+	outgoing http.Header // 只包含已声明且通过凭证过滤的出站字段。
+}
+
+// Read 在底层返回 EOF 后填入已声明的出站 trailer 值，并原样返回读取结果。
+func (b *requestTrailerBody) Read(buffer []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buffer)
+	if err == io.EOF {
+		for name := range b.outgoing {
+			b.outgoing[name] = b.incoming[name]
+		}
+	}
+	return n, err
 }
 
 // upgradeWriter 登记 ReverseProxy 劫持的客户端连接；关闭客户端也会结束代理的双向复制。
@@ -384,8 +423,10 @@ type upgradeWriter struct {
 	stopTimeout func() bool // 仅在 ReverseProxy 校验上游升级响应并成功劫持后停止请求期限传播。
 }
 
+// Unwrap 将响应控制能力交回被包装的 HTTP 响应写入器。
 func (w *upgradeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// Hijack 接管并登记成功升级的连接。绑定已关闭时关闭被劫持的连接，成功登记后停止请求期限传播。
 func (w *upgradeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
 	if err != nil {
@@ -413,6 +454,7 @@ type upgradedConnection struct {
 	binding *binding
 }
 
+// Close 从升级连接登记中移除自身，再关闭底层连接。
 func (c *upgradedConnection) Close() error {
 	c.binding.mu.Lock()
 	delete(c.binding.upgraded, c)
@@ -420,6 +462,7 @@ func (c *upgradedConnection) Close() error {
 	return c.Conn.Close()
 }
 
+// closeUpgrades 标记绑定已关闭并关闭已登记的升级连接，关闭连接期间释放绑定锁。
 func (b *binding) closeUpgrades() {
 	b.mu.Lock()
 	b.closed = true

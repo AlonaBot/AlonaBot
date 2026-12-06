@@ -84,6 +84,7 @@ func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error)
 	return result, nil
 }
 
+// platformPermissions 展开本 Session 已声明的权限，丢弃未知权限，返回排序去重后的名称。
 func (p *Process) platformPermissions(instanceID string, permissions []string) []string {
 	var expanded []string
 	for _, name := range permissions {

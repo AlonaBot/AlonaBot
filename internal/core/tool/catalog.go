@@ -65,16 +65,42 @@ func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.T
 		return p, err
 	}
 
-	// 2. 缺少覆盖时才从当前 Attach 的服务声明取得缺省策略。
+	// 2. 缺少覆盖时才从当前 Attach 的工具声明取得缺省策略。
 	if plugin, ok := c.router.Plugin(pluginID); ok {
-		for _, route := range plugin.Routes() {
-			spec := route.GetService()
-			if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE && spec.GetServiceName() == service && spec.GetTool() != nil {
-				return spec.GetTool().GetDefaultPolicy(), nil
-			}
+		if route := toolRoute(plugin, service); route != nil {
+			return route.GetTool().GetDefaultPolicy(), nil
 		}
 	}
 	return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, policyError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, fmt.Sprintf("tool %s/%s not found", pluginID, service))
+}
+
+// toolRoute 返回当前 Attach 中同名的冻结工具路由；缺少独立声明时返回 nil。
+func toolRoute(plugin router.Plugin, name string) *pb.RouteDescriptor {
+	for _, route := range plugin.Routes() {
+		if route.GetKind() == pb.RouteKind_ROUTE_KIND_TOOL && route.GetTool().GetName() == name {
+			return route
+		}
+	}
+	return nil
+}
+
+// accessible 按工具声明与直连调用者判断可见性；只有命中 Agent 别名时才解析当前 Agent。
+func (c *Catalog) accessible(ctx context.Context, spec *pb.ToolSpec, callerID, providerID string) (bool, error) {
+	if callerID == "" || callerID == providerID || spec.GetAccess() == pb.ToolAccess_TOOL_ACCESS_PUBLIC {
+		return true, nil
+	}
+	if spec.GetAccess() != pb.ToolAccess_TOOL_ACCESS_ALLOWLIST {
+		return false, nil
+	}
+	allowlist := spec.GetAllowlistPluginIds()
+	if slices.Contains(allowlist, callerID) {
+		return true, nil
+	}
+	if c.agent == nil || !slices.Contains(allowlist, router.AgentAlias) {
+		return false, nil
+	}
+	agentID, err := c.agent(ctx)
+	return callerID == agentID, err
 }
 
 // SetPolicy 原子保存一组 ALLOW、CONFIRM 或 DENY 覆盖；UNSPECIFIED 删除覆盖。
@@ -105,15 +131,15 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	// 2. 声明补全缺省策略；未激活的 Attach 声明也包含在查询中。
 	for _, plugin := range c.router.Plugins() {
 		for _, route := range plugin.Routes() {
-			spec := route.GetService()
-			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil {
+			if route.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
 				continue
 			}
-			entry := entries[plugin.PluginID()+"/"+spec.GetServiceName()]
-			entry.PluginID, entry.Service = plugin.PluginID(), spec.GetServiceName()
+			spec := route.GetTool()
+			entry := entries[plugin.PluginID()+"/"+spec.GetName()]
+			entry.PluginID, entry.Service = plugin.PluginID(), spec.GetName()
 			entry.Identities = []string{"tool"}
-			entry.Default = spec.GetTool().GetDefaultPolicy()
-			entry.Effect = spec.GetTool().GetEffect()
+			entry.Default = spec.GetDefaultPolicy()
+			entry.Effect = spec.GetEffect()
 			entries[entry.PluginID+"/"+entry.Service] = entry
 		}
 	}
@@ -140,12 +166,14 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	return result, nil
 }
 
+// observe 记录本次运行遇到的操作身份，替换该操作上次声明的副作用类别。
 func (c *Catalog) observe(pluginID, operation string, effect pb.ToolEffect) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.operations[pluginID+"/"+operation] = ToolPolicyEntry{PluginID: pluginID, Service: operation, Default: pb.ToolPolicy_TOOL_POLICY_ALLOW, Effect: effect}
 }
 
+// overrides 按完整名字索引持久化覆盖，无覆盖时返回空映射。
 func (c *Catalog) overrides(ctx context.Context) (map[string]ToolPolicyEntry, error) {
 	rows, err := c.store.ToolPolicies(ctx)
 	if err != nil {
@@ -158,6 +186,7 @@ func (c *Catalog) overrides(ctx context.Context) (map[string]ToolPolicyEntry, er
 	return entries, nil
 }
 
+// list 返回当前激活、对调用方可见且未被策略拒绝的已排序工具目录，不唤醒插件。
 func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 固定服务按声明的 Protobuf Schema 校验请求，并读取本次调用的策略快照。
 	request := &pb.ToolListRequest{}
@@ -176,10 +205,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
-	entries, err := c.overrides(ctx)
-	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policies: "+err.Error())
-	}
+	global := sync.OnceValues(func() (map[string]ToolPolicyEntry, error) { return c.overrides(ctx) })
 
 	// 2. 只列出当前激活、访问规则允许且生效策略非 DENY 的工具，包括调用者自身。
 	result := &pb.ToolListResponse{}
@@ -188,32 +214,29 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 			continue
 		}
 		for _, route := range plugin.Routes() {
-			spec := route.GetService()
-			if route.GetKind() != pb.RouteKind_ROUTE_KIND_SERVICE || spec.GetTool() == nil {
+			if route.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
 				continue
 			}
-			allowed, err := router.ServiceAccessible(ctx, spec, caller.PluginID, plugin.PluginID(), c.agent)
+			spec := route.GetTool()
+			allowed, err := c.accessible(ctx, spec, caller.PluginID, plugin.PluginID())
 			if err != nil {
 				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
 			}
 			if !allowed {
 				continue
 			}
-			name := plugin.PluginID() + "/" + spec.GetServiceName()
-			p, err := view.policy(plugin.PluginID(), spec.GetServiceName(), false)
+			name := plugin.PluginID() + "/" + spec.GetName()
+			p, err := view.effective(plugin.PluginID(), spec.GetName(), false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
+				entries, err := global()
+				return entries[name].Override, err
+			})
 			if err != nil {
-				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile tool policy: "+err.Error())
-			}
-			if p == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
-				p = entries[name].Override
-			}
-			if p == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
-				p = spec.GetTool().GetDefaultPolicy()
+				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
 			}
 			if p == pb.ToolPolicy_TOOL_POLICY_DENY {
 				continue
 			}
-			result.Tools = append(result.Tools, &pb.ToolInfo{Name: name, Description: spec.GetTool().GetDescription(), InputSchemaJson: spec.GetTool().GetInputSchemaJson(), Policy: p, Effect: spec.GetTool().GetEffect()})
+			result.Tools = append(result.Tools, &pb.ToolInfo{Name: name, Description: spec.GetDescription(), InputSchemaJson: spec.GetInputSchemaJson(), Policy: p, Effect: spec.GetEffect()})
 		}
 	}
 	slices.SortFunc(result.Tools, func(a, b *pb.ToolInfo) int { return cmp.Compare(a.GetName(), b.GetName()) })
@@ -224,10 +247,12 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: schemaVersion, Bytes: encoded}}
 }
 
+// failure 构造不带业务载荷的工具错误响应。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// policyError 构造带公开错误码的策略错误。
 func policyError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }

@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
 const (
@@ -59,7 +59,7 @@ type Response struct {
 }
 
 // GenerateService 共享提供方与调用方的目标和输入输出类型。
-var GenerateService = service.JSON[Request, Response](AgentTarget + "/" + ServiceName)
+var GenerateService = rpc.JSON[Request, Response](AgentTarget + "/" + ServiceName)
 
 // Delta 携带单次请求从零开始的文本交付序号。
 type Delta struct {
@@ -69,7 +69,7 @@ type Delta struct {
 }
 
 // GenerateStreamService 声明同一生成服务的流式模式。
-var GenerateStreamService = service.StreamJSON[Request, Delta, Response](AgentTarget + "/" + ServiceName + ".stream")
+var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](AgentTarget + "/" + ServiceName + ".stream")
 
 // Validate 检查外部生成输入，保留调用者的完整文本。
 func Validate(req Request) error {

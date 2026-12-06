@@ -26,6 +26,7 @@ type dataDownload struct {
 	cleanup   func() error // 导出临时资源在响应结束后删除。
 }
 
+// serve 发送文件下载响应，结束后关闭文件并执行已登记的清理。
 func (download *dataDownload) serve(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		err := download.file.Close()
@@ -52,6 +53,7 @@ func (download *dataDownload) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// dataFilePath 校验数据目录内的相对路径，按 allowRoot 决定是否接受空路径。
 func dataFilePath(name string, allowRoot bool) error {
 	if name == "" && allowRoot {
 		return nil
@@ -114,6 +116,7 @@ func dataDirectory(root *os.Root, name string) (*os.Root, error) {
 	return directory, nil
 }
 
+// dataOpenFile 打开已检查的普通文件，并核对打开前后的对象身份。
 func dataOpenFile(root *os.Root, name string, checked fs.FileInfo) (*os.File, error) {
 	if !checked.Mode().IsRegular() {
 		return nil, invalid("file is not a regular file: " + name)
@@ -132,6 +135,7 @@ func dataOpenFile(root *os.Root, name string, checked fs.FileInfo) (*os.File, er
 	return file, nil
 }
 
+// dataFilesRoot 打开选定组件的数据目录句柄，调用方负责关闭。
 func dataFilesRoot(selected *dataSelection) (*os.Root, error) {
 	root, err := os.OpenRoot(filepath.Dir(filepath.Dir(selected.directory)))
 	if err != nil {
@@ -147,6 +151,7 @@ func dataFilesRoot(selected *dataSelection) (*os.Root, error) {
 	return directory, nil
 }
 
+// dataFiles 在受限目录句柄下读取目录与条目元数据。
 func (s *Service) dataFiles(r *http.Request, selected *dataSelection) (result any, err error) {
 	name := r.URL.Query().Get("path")
 	if err := dataFilePath(name, true); err != nil {
@@ -194,6 +199,7 @@ func (s *Service) dataFiles(r *http.Request, selected *dataSelection) (result an
 	}{listed}, nil
 }
 
+// dataContent 按请求方法下载或上传组件数据文件，写入时保留覆盖规则。
 func (s *Service) dataContent(r *http.Request, selected *dataSelection) (result any, err error) {
 	name := r.URL.Query().Get("path")
 	if err := dataFilePath(name, false); err != nil {
@@ -227,6 +233,7 @@ func (s *Service) dataContent(r *http.Request, selected *dataSelection) (result 
 	return struct{}{}, nil
 }
 
+// dataUpload 在目标父目录写入完整临时文件，再按覆盖选项发布。
 func dataUpload(root *os.Root, name string, body io.Reader, overwrite bool) (err error) {
 	// 1. 核对父目录与目标，之后的临时文件和发布共用父目录句柄。
 	parent := path.Dir(name)
@@ -270,6 +277,7 @@ func dataUpload(root *os.Root, name string, body io.Reader, overwrite bool) (err
 	return directory.Link(temporary, target)
 }
 
+// dataFileAction 在选定组件数据目录中创建目录、重命名或删除，成功后记录审计字段。
 func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (result any, err error) {
 	action := path.Base(r.URL.Path)
 	var request struct {
@@ -363,6 +371,7 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 	return struct{}{}, nil
 }
 
+// dataRename 使用目录句柄执行独占重命名，保留原生错误和关闭错误。
 func dataRename(from *os.Root, fromName string, to *os.Root, toName string) (err error) {
 	source, err := from.Open(".")
 	if err != nil {
@@ -411,6 +420,7 @@ func dataWalk(root *os.Root, name string, visit func(*os.Root, string, fs.FileIn
 	return nil
 }
 
+// dataArchive 将 SQLite 快照和组件文件写入 ZIP，并保留归档关闭错误。
 func dataArchive(ctx context.Context, root *os.Root, snapshot string, destination io.Writer) (err error) {
 	archive := zip.NewWriter(destination)
 	defer func() { err = errors.Join(err, archive.Close()) }()
@@ -459,6 +469,7 @@ func dataArchive(ctx context.Context, root *os.Root, snapshot string, destinatio
 	})
 }
 
+// dataClearFiles 先核对目录树可遍历，再逐项清理组件数据文件。
 func dataClearFiles(root *os.Root) error {
 	if err := dataWalk(root, ".", func(*os.Root, string, fs.FileInfo) error { return nil }); err != nil {
 		return err
@@ -475,6 +486,7 @@ func dataClearFiles(root *os.Root) error {
 	return nil
 }
 
+// dataRemove 相对于已打开的目录删除目标，递归选项仅对目录生效。
 func dataRemove(root *os.Root, name string, recursive bool) (err error) {
 	info, err := dataFileStat(root, name)
 	if err != nil {

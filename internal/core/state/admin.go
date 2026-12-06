@@ -43,6 +43,7 @@ func (s *Store) AdminCredential(ctx context.Context) (AdminCredential, error) {
 	return readAdminCredential(s.db.WithContext(ctx))
 }
 
+// readAdminCredential 读取唯一管理凭据，将缺失记录映射为 ErrNotFound。
 func readAdminCredential(db *gorm.DB) (AdminCredential, error) {
 	var credential AdminCredential
 	err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: adminCredentialID}).Take(&credential).Error

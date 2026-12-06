@@ -37,8 +37,10 @@ type pluginRuntime struct {
 	RuntimeStatus
 }
 
+// TableName 返回组件运行状态使用的表名。
 func (pluginRuntime) TableName() string { return "plugin_runtime" }
 
+// stoppedRuntime 构造带当前时刻和停止原因的运行状态。
 func stoppedRuntime(reason string) RuntimeStatus {
 	return RuntimeStatus{State: RuntimeStopped, Reason: reason, ChangedAt: time.Now().UTC()}
 }

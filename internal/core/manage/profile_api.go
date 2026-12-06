@@ -35,6 +35,7 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 	}})
 }
 
+// profileSchema 读取插件 Active 对应的 Schema；无 Active 或声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
 	active, err := s.opt.Store.Active(ctx, id)
 	if err != nil {
@@ -54,6 +55,7 @@ func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.S
 	return schema, nil
 }
 
+// profileRoutes 注册配置文件管理入口，并与安装和实例管理共用锁顺序。
 func (s *Service) profileRoutes(mux *http.ServeMux) {
 	register := func(pattern string, action func(*profile.Service, http.ResponseWriter, *http.Request)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +220,7 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 	})
 }
 
+// profileAssignmentID 解析指定的配置文件 ID，JSON null 清除指定。
 func profileAssignmentID(raw json.RawMessage) (*string, error) {
 	if len(raw) == 0 {
 		return nil, invalid("profile is required")
@@ -236,6 +239,7 @@ func (s *Service) RegisterProfiles(mux *router.Mux) {
 	}
 }
 
+// callProfile 执行固定配置文件服务；提交后失败时在同一响应中返回结果载荷和错误。
 func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 固定服务使用各自的 Protobuf 载荷，先校验元数据再解码。
 	var request proto.Message
@@ -254,7 +258,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	fail := func(err error) wire.Response {
 		var detail *validate.Error
 		if errors.As(err, &detail) {
-			return wire.Response{Err: &pb.ErrorInfo{Code: detail.Code, SafeMessage: detail.Message}}
+			return wire.Response{Err: &pb.ErrorInfo{Code: detail.Code, SafeMessage: managementSafeMessage(err, detail)}}
 		}
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 	}
@@ -329,18 +333,6 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		target := parent.DefaultTarget
 		selected = profiles.Resolve(target.GetAdapterInstanceId(), profile.TargetSession(target))
 	}
-	summary := func() (*pb.ProfileSummary, error) {
-		all, err := profiles.List(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range all {
-			if p.ID == selected.ID {
-				return &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}, nil
-			}
-		}
-		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selected.ID}
-	}
 	var response proto.Message
 	var partialErr error
 	switch request := request.(type) {
@@ -355,7 +347,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		}
 		response = result
 	case *pb.ProfileCurrentRequest:
-		current, err := summary()
+		current, err := profileSummary(ctx, profiles, selected.ID)
 		if err != nil {
 			return fail(err)
 		}
@@ -365,162 +357,25 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		if request.ProfileId != "" {
 			id = &request.ProfileId
 		}
-		if err := profiles.Assign(ctx, parent.DefaultTarget.GetAdapterInstanceId(), profile.TargetSession(parent.DefaultTarget), id); err != nil {
-			return fail(err)
+		partialErr = profiles.Assign(ctx, parent.DefaultTarget.GetAdapterInstanceId(), profile.TargetSession(parent.DefaultTarget), id)
+		var committed *profile.CommittedError
+		if partialErr != nil && !errors.As(partialErr, &committed) {
+			return fail(partialErr)
 		}
 		if s.opt.Router != nil {
 			s.opt.Router.CommandsChanged()
 		}
 		response = &pb.ProfileAssignResponse{}
 	case *pb.ProfileSetRequest:
-		if schema == nil {
-			return fail(invalid("profile validation failed at " + request.Path + ": field is not marked for profiles"))
-		}
-		if !slices.Contains(schema.ProfilePaths(), request.Path) {
-			return fail(invalid("profile validation failed at " + request.Path + ": field is not marked for profiles"))
-		}
-		value := json.RawMessage(request.ValueJson)
-		remove := bytes.Equal(bytes.TrimSpace(value), []byte("null"))
-		if !remove {
-			if err := schema.ValidateProfileValue(request.Path, value); err != nil {
-				return fail(err)
-			}
-		}
-		reloading := selected.ID == profile.Default
-		if reloading {
-			configurations := s.configurations()
-			if _, found, err := configurations.Pending(ctx, caller.PluginID); err != nil {
-				return fail(err)
-			} else if found {
-				return fail(precondition("plugin already has pending config"))
-			}
-			active, err := s.opt.Store.Active(ctx, caller.PluginID)
-			if err != nil {
-				return fail(err)
-			}
-			if active == "" {
-				return fail(precondition("plugin has no active generation"))
-			}
-			raw, err := s.opt.Store.EffectiveGenerationConfig(ctx, active)
-			if err != nil {
-				return fail(err)
-			}
-			var changed []byte
-			if remove {
-				var patch any = json.RawMessage("null")
-				parts := strings.Split(request.Path, ".")
-				for i := len(parts) - 1; i >= 0; i-- {
-					patch = map[string]any{parts[i]: patch}
-				}
-				encoded, err := json.Marshal(patch)
-				if err != nil {
-					return fail(err)
-				}
-				changed, err = config.MergePatch([]byte(raw), encoded)
-				if err != nil {
-					return fail(err)
-				}
-			} else {
-				changed, err = schema.ApplyProfile(json.RawMessage(raw), map[string]json.RawMessage{request.Path: value})
-				if err != nil {
-					return fail(err)
-				}
-			}
-			if _, err := configurations.Replace(ctx, caller.PluginID, active, changed); err != nil {
-				return fail(err)
-			}
-			parent.AfterFinished(func() {
-				// 父调用结束会取消请求 context；reload 沿独立管理操作完成并留存实际错误。
-				go func() {
-					if err := s.Reload(context.WithoutCancel(ctx), caller.PluginID, false); err != nil {
-						slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", caller.PluginID, err), "plugin_id", caller.PluginID, "error", err)
-					}
-				}()
-			})
-		} else {
-			if err := profiles.PatchPlugin(ctx, selected.ID, caller.PluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}}); err != nil {
-				return fail(err)
-			}
-			if s.opt.NotifyProfileOverrides != nil {
-				if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
-					return fail(err)
-				}
-			}
-		}
-		current, err := summary()
+		response, partialErr, err = s.setServiceProfileField(ctx, profiles, caller.PluginID, schema, selected.ID, parent, request)
 		if err != nil {
 			return fail(err)
 		}
-		response = &pb.ProfileSetResponse{Profile: current, Reloading: reloading}
 	case *pb.ProfileReplaceFieldRequest:
-		if schema == nil || !slices.Contains(schema.ProfilePaths(), request.Path) {
-			return fail(invalid("profile validation failed at " + request.Path + ": field is not marked for profiles"))
-		}
-		for _, secretPath := range schema.SecretPaths() {
-			if strings.Join(secretPath, ".") == request.Path {
-				return fail(invalid("profile validation failed at " + request.Path + ": secret field cannot be replaced"))
-			}
-		}
-		oldRaw := json.RawMessage(strings.TrimSpace(request.OldValueJson))
-		if len(oldRaw) == 0 || !json.Valid(oldRaw) {
-			return fail(invalid("old_value_json must be valid JSON"))
-		}
-		newRaw := json.RawMessage(strings.TrimSpace(request.NewValueJson))
-		remove := len(newRaw) == 0 || bytes.Equal(newRaw, []byte("null"))
-		if !remove {
-			if err := schema.ValidateProfileValue(request.Path, newRaw); err != nil {
-				return fail(err)
-			}
-		}
-		var previous *state.RewriteFieldResult
-		if value, ok := s.profileReplacements.Load(caller.PluginID); ok {
-			replacement := value.(*profileReplacement)
-			if replacement.grant != request.AdminGrant {
-				return fail(precondition("plugin management is in progress: " + caller.PluginID))
-			}
-			snapshot := replacement.rewritten
-			pending, err := s.profileReplacementDraft(ctx, caller.PluginID, replacement)
-			if err != nil {
-				return fail(err)
-			}
-			snapshot.Pending = pending
-			previous = &snapshot
-		}
-		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw, previous)
+		response, partialErr, err = s.replaceServiceProfileField(ctx, profiles, caller.PluginID, schema, request)
 		if err != nil {
 			return fail(err)
 		}
-		if len(rewritten.UpdatedProfileIDs) > 0 && s.opt.NotifyProfileOverrides != nil {
-			if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
-				partialErr = errors.Join(partialErr, err)
-			}
-		}
-		result := &pb.ProfileReplaceFieldResponse{
-			UpdatedBase:    false,
-			UpdatedPending: rewritten.UpdatedPending,
-		}
-		if len(rewritten.UpdatedProfileIDs) > 0 {
-			all, err := profiles.List(ctx)
-			if err != nil {
-				return fail(err)
-			}
-			byID := make(map[string]profile.Summary, len(all))
-			for _, item := range all {
-				byID[item.ID] = item
-			}
-			for _, id := range rewritten.UpdatedProfileIDs {
-				if item, ok := byID[id]; ok {
-					result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: item.ID, Name: item.Name, Sessions: uint64(item.Sessions)})
-				}
-			}
-		}
-
-		if rewritten.UpdatedBase || previous != nil {
-			applied, err := s.publishRewrittenBase(ctx, caller.PluginID, request.AdminGrant, rewritten)
-			result.UpdatedBase = applied && rewritten.UpdatedBase
-			partialErr = errors.Join(partialErr, err)
-		}
-		response = result
 	}
 
 	// 4. 返回同一服务声明的响应；异步 reload 的后续结果进入原状态与日志路径。
@@ -535,9 +390,184 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	return result
 }
 
+// profileSummary 按 ID 查询配置文件及其当前会话数。
+func profileSummary(ctx context.Context, profiles *profile.Service, selectedID string) (*pb.ProfileSummary, error) {
+	all, err := profiles.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range all {
+		if p.ID == selectedID {
+			return &pb.ProfileSummary{Id: p.ID, Name: p.Name, Sessions: uint64(p.Sessions)}, nil
+		}
+	}
+	return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "profile not found: " + selectedID}
+}
+
+// setServiceProfileField 保存当前配置文件的字段。默认配置文件写入 Pending，在父调用结束后重载。
+// partialErr 保留提交后的错误，err 表示无法构造成功响应。
+func (s *Service) setServiceProfileField(ctx context.Context, profiles *profile.Service, pluginID string, schema *configschema.Schema, selectedID string, parent *router.Invocation, request *pb.ProfileSetRequest) (result *pb.ProfileSetResponse, partialErr, err error) {
+	// 1. 验证配置文件字段和值，移除覆盖时允许 JSON null。
+	if schema == nil || !slices.Contains(schema.ProfilePaths(), request.Path) {
+		return nil, nil, invalid("profile validation failed at " + request.Path + ": field is not marked for profiles")
+	}
+	value := json.RawMessage(request.ValueJson)
+	remove := bytes.Equal(bytes.TrimSpace(value), []byte("null"))
+	if !remove {
+		if err := schema.ValidateProfileValue(request.Path, value); err != nil {
+			return nil, nil, err
+		}
+	}
+	current, err := profileSummary(ctx, profiles, selectedID)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// 2. 默认配置写入 Pending，其余配置文件即时发布覆盖。
+	reloading := selectedID == profile.Default
+	if reloading {
+		configurations := s.configurations()
+		if _, found, err := configurations.Pending(ctx, pluginID); err != nil {
+			return nil, nil, err
+		} else if found {
+			return nil, nil, precondition("plugin already has pending config")
+		}
+		active, err := s.opt.Store.Active(ctx, pluginID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if active == "" {
+			return nil, nil, precondition("plugin has no active generation")
+		}
+		raw, err := s.opt.Store.EffectiveGenerationConfig(ctx, active)
+		if err != nil {
+			return nil, nil, err
+		}
+		var changed []byte
+		if remove {
+			var patch any = json.RawMessage("null")
+			parts := strings.Split(request.Path, ".")
+			for i := len(parts) - 1; i >= 0; i-- {
+				patch = map[string]any{parts[i]: patch}
+			}
+			encoded, err := json.Marshal(patch)
+			if err != nil {
+				return nil, nil, err
+			}
+			changed, err = config.MergePatch([]byte(raw), encoded)
+			if err != nil {
+				return nil, nil, err
+			}
+		} else {
+			changed, err = schema.ApplyProfile(json.RawMessage(raw), map[string]json.RawMessage{request.Path: value})
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		if _, err := configurations.Replace(ctx, pluginID, active, changed); err != nil {
+			return nil, nil, err
+		}
+		parent.AfterFinished(func() {
+			// 父调用结束会取消请求 context；reload 沿独立管理操作完成并留存实际错误。
+			go func() {
+				if err := s.Reload(context.WithoutCancel(ctx), pluginID, false); err != nil {
+					slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
+				}
+			}()
+		})
+	} else {
+		partialErr = s.changeProfileOverrides(ctx, profiles, pluginID, func() error {
+			return profiles.PatchPlugin(ctx, selectedID, pluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
+		})
+		var committed *profile.CommittedError
+		if partialErr != nil && !errors.As(partialErr, &committed) {
+			return nil, nil, partialErr
+		}
+	}
+	return &pb.ProfileSetResponse{Profile: current, Reloading: reloading}, partialErr, nil
+}
+
+// replaceServiceProfileField 替换配置文件、Pending 与基础配置中的匹配值。
+// 部分引用已更新时通过 partialErr 返回发布错误，err 表示无法构造成功响应。
+func (s *Service) replaceServiceProfileField(ctx context.Context, profiles *profile.Service, pluginID string, schema *configschema.Schema, request *pb.ProfileReplaceFieldRequest) (result *pb.ProfileReplaceFieldResponse, partialErr, err error) {
+	// 1. 校验可替换字段、secret 限制和旧值、新值。
+	if schema == nil || !slices.Contains(schema.ProfilePaths(), request.Path) {
+		return nil, nil, invalid("profile validation failed at " + request.Path + ": field is not marked for profiles")
+	}
+	for _, secretPath := range schema.SecretPaths() {
+		if strings.Join(secretPath, ".") == request.Path {
+			return nil, nil, invalid("profile validation failed at " + request.Path + ": secret field cannot be replaced")
+		}
+	}
+	oldRaw := json.RawMessage(strings.TrimSpace(request.OldValueJson))
+	if len(oldRaw) == 0 || !json.Valid(oldRaw) {
+		return nil, nil, invalid("old_value_json must be valid JSON")
+	}
+	newRaw := json.RawMessage(strings.TrimSpace(request.NewValueJson))
+	remove := len(newRaw) == 0 || bytes.Equal(newRaw, []byte("null"))
+	if !remove {
+		if err := schema.ValidateProfileValue(request.Path, newRaw); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	// 2. 读取同一凭证持有的发布草稿，并收集返回结果所需的配置文件摘要。
+	var previous *state.RewriteFieldResult
+	if value, ok := s.profileReplacements.Load(pluginID); ok {
+		replacement := value.(*profileReplacement)
+		if replacement.grant != request.AdminGrant {
+			return nil, nil, precondition("plugin management is in progress: " + pluginID)
+		}
+		snapshot := replacement.rewritten
+		pending, err := s.profileReplacementDraft(ctx, pluginID, replacement)
+		if err != nil {
+			return nil, nil, err
+		}
+		snapshot.Pending = pending
+		previous = &snapshot
+	}
+	all, err := profiles.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byID := make(map[string]profile.Summary, len(all))
+	for _, item := range all {
+		byID[item.ID] = item
+	}
+
+	// 3. 原子改写引用，再发布已更新的覆盖和基础配置。
+	rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, pluginID, request.Path, oldRaw, newRaw, previous, profile.OverrideValidator(pluginID, schema))
+	if err != nil {
+		return nil, nil, err
+	}
+	result = &pb.ProfileReplaceFieldResponse{
+		UpdatedPending: rewritten.UpdatedPending,
+	}
+	for _, id := range rewritten.UpdatedProfileIDs {
+		item := byID[id]
+		result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions)})
+	}
+
+	if len(rewritten.UpdatedProfileIDs) > 0 {
+		partialErr = s.notifyProfileOverrides(ctx, pluginID)
+	}
+	if rewritten.UpdatedBase || previous != nil {
+		applied, err := s.publishRewrittenBase(ctx, pluginID, request.AdminGrant, rewritten)
+		if err != nil && len(rewritten.UpdatedProfileIDs) == 0 && !rewritten.UpdatedPending {
+			return nil, nil, err
+		}
+		result.UpdatedBase = applied && rewritten.UpdatedBase
+		partialErr = errors.Join(partialErr, err)
+	}
+	return result, partialErr, nil
+}
+
+// changeProfileOverrides 在写入提交后刷新命令与在线覆盖，并汇总提交后发生的错误。
 func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.Service, pluginID string, change func() error) error {
+	// 1. 全局编辑需要比较各插件的有效覆盖，单插件编辑直接通知目标。
 	ids := []string{pluginID}
-	if pluginID == "" {
+	before := make(map[string]map[string]map[string]json.RawMessage)
+	if pluginID == "" && s.opt.NotifyProfileOverrides != nil {
 		plugins, err := profiles.Plugins(profile.Default)
 		if err != nil {
 			return err
@@ -545,26 +575,42 @@ func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.
 		ids = nil
 		for _, plugin := range plugins {
 			ids = append(ids, plugin.PluginID)
+			before[plugin.PluginID] = profiles.Overrides(plugin.PluginID)
 		}
 	}
-	before := make(map[string]map[string]map[string]json.RawMessage, len(ids))
-	for _, id := range ids {
-		before[id] = profiles.Overrides(id)
-	}
-	if err := change(); err != nil {
-		return err
+
+	// 2. 写入失败直接返回，已提交的写入继续发布在线状态。
+	changeErr := change()
+	var committed *profile.CommittedError
+	if changeErr != nil && !errors.As(changeErr, &committed) {
+		return changeErr
 	}
 	if s.opt.Router != nil {
 		s.opt.Router.CommandsChanged()
 	}
 	if s.opt.NotifyProfileOverrides == nil {
-		return nil
+		return changeErr
 	}
+
+	// 3. 刷新失败时跳过旧快照比较，在线通知会重新读取已提交的覆盖。
 	var failures []error
 	for _, id := range ids {
-		if pluginID != "" || !reflect.DeepEqual(before[id], profiles.Overrides(id)) {
-			failures = append(failures, s.opt.NotifyProfileOverrides(ctx, id))
+		if changeErr != nil || pluginID != "" || !reflect.DeepEqual(before[id], profiles.Overrides(id)) {
+			failures = append(failures, s.notifyProfileOverrides(ctx, id))
 		}
 	}
-	return errors.Join(failures...)
+	if err := errors.Join(failures...); err != nil {
+		return &profile.CommittedError{Err: errors.Join(changeErr, err)}
+	}
+	return changeErr
+}
+
+// notifyProfileOverrides 交付已提交的覆盖更新，并保留通知错误及其插件身份。
+func (s *Service) notifyProfileOverrides(ctx context.Context, pluginID string) error {
+	if s.opt.NotifyProfileOverrides != nil {
+		if err := s.opt.NotifyProfileOverrides(ctx, pluginID); err != nil {
+			return fmt.Errorf("notify profile overrides for %s: %w", pluginID, err)
+		}
+	}
+	return nil
 }

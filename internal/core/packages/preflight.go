@@ -11,30 +11,25 @@ package packages
 
 import (
 	"archive/tar"
-	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"debug/buildinfo"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
-	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
 
@@ -47,8 +42,8 @@ const (
 	mismatchedBuildInfo = "build-info does not match the entrypoint"
 	mismatchedBuildOS   = "build-info GOOS does not match the manifest os"
 	mismatchedBuildArch = "build-info GOARCH does not match the manifest arch"
-	// digestPrefixLength 是包目录名中归档 SHA256 的十六进制位数。
-	digestPrefixLength = 12
+	// DigestPrefixLength 指定程序包目录名中归档摘要的十六进制位数。
+	DigestPrefixLength = 12
 
 	dirMode        os.FileMode = 0o700
 	fileMode       os.FileMode = 0o600
@@ -167,7 +162,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 			return nil, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("manifest file %q is not a regular file in the archive", name))
 		}
 	}
-	if err := checkChangelog(dir, m.Version); err != nil {
+	if err := releasenotes.CheckPackage(dir, m.Version); err != nil {
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 
@@ -186,6 +181,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	return &Staged{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
 }
 
+// checkExampleImages 校验存在的配置 Schema 中的示例图片引用。
 func checkExampleImages(dir string) error {
 	for _, schemaName := range []string{"plugin_config_schema.json", "adapter_config_schema.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, schemaName))
@@ -200,7 +196,7 @@ func checkExampleImages(dir string) error {
 			return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("%s: %v", schemaName, problems))
 		}
 		for _, name := range schema.ExampleImages() {
-			location := schemaName + ":" + exampleImageLocation(raw, name)
+			location := schemaName + ":" + configschema.ExampleImageLocation(raw, name)
 			info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
 			if err != nil || !info.Mode().IsRegular() {
 				return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("%s: image %q must be a regular file: %v", location, name, err))
@@ -209,7 +205,7 @@ func checkExampleImages(dir string) error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", location, err)
 			}
-			if http.DetectContentType(content) != exampleContentType(name) {
+			if http.DetectContentType(content) != configschema.ExampleContentType(name) {
 				return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("%s: image %q content does not match its extension", location, name))
 			}
 		}
@@ -217,6 +213,7 @@ func checkExampleImages(dir string) error {
 	return nil
 }
 
+// checkBuildInfo 核对随包构建信息与入口二进制一致，并比对 Manifest 的目标平台。
 func checkBuildInfo(dir string, m *manifest.Manifest) error {
 	raw, err := os.ReadFile(filepath.Join(dir, buildInfoFileName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -269,6 +266,7 @@ func Extract(archivePath, dest string, lim Limits) error {
 	return extract(archive, dest, lim)
 }
 
+// extract 按归档限额解压常规文件与目录，拒绝不安全和相互冲突的路径。
 func extract(r io.Reader, dest string, lim Limits) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
@@ -372,6 +370,11 @@ func writeFile(target string, content io.Reader, h *tar.Header) error {
 	return nil
 }
 
+// DirectoryName 按已验证的版本和归档摘要生成不可变程序包目录名。
+func DirectoryName(version string, digest []byte) string {
+	return version + "-" + hex.EncodeToString(digest)[:DigestPrefixLength]
+}
+
 // MoveTo 把暂存目录移动为 <packagesRoot>/<plugin_id>/<version>-<归档 SHA256 前 12 位>，返回最终目录。
 //
 // 目标已存在时返回 ALREADY_EXISTS，绝不覆盖。暂存目录与 packagesRoot 须在同一文件系统，
@@ -381,7 +384,7 @@ func (c *Staged) MoveTo(packagesRoot string) (string, error) {
 	if err := os.MkdirAll(parent, dirMode); err != nil {
 		return "", fmt.Errorf("create package parent: %w", err)
 	}
-	final := filepath.Join(parent, c.Manifest.Version+"-"+hex.EncodeToString(c.Digest)[:digestPrefixLength])
+	final := filepath.Join(parent, DirectoryName(c.Manifest.Version, c.Digest))
 	if _, err := os.Lstat(final); err == nil {
 		return "", failure(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "package directory already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -406,272 +409,7 @@ func (c *Staged) Discard() error {
 	return nil
 }
 
+// failure 构造组件包校验失败的协议错误。
 func failure(code pb.ErrorCode, message string) error {
 	return &validate.Error{Code: code, Message: message}
-}
-
-const changelogFile = "CHANGELOG.md"
-const changelogDirectory = "changelog"
-const changelogSource = "en-US.md"
-
-func checkChangelog(dir, version string) error {
-	single, err := os.Lstat(filepath.Join(dir, changelogFile))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	hasSingle := err == nil
-	directory, err := os.Lstat(filepath.Join(dir, changelogDirectory))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	hasDirectory := err == nil
-	if hasSingle && hasDirectory {
-		return fmt.Errorf("%s and %s must not both exist", changelogFile, changelogDirectory)
-	}
-	read := func(name string) error {
-		raw, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil {
-			return err
-		}
-		if !utf8.Valid(raw) {
-			return fmt.Errorf("%s: Markdown must contain valid UTF-8", name)
-		}
-		return nil
-	}
-	if hasSingle {
-		if !single.Mode().IsRegular() {
-			return fmt.Errorf("%s: expected a regular file", changelogFile)
-		}
-		return read(changelogFile)
-	}
-	if !hasDirectory {
-		return nil
-	}
-	if !directory.IsDir() {
-		return fmt.Errorf("%s: expected a directory", changelogDirectory)
-	}
-	versions, err := os.ReadDir(filepath.Join(dir, changelogDirectory))
-	if err != nil {
-		return err
-	}
-	for _, entry := range versions {
-		name := filepath.Join(changelogDirectory, entry.Name())
-		if !entry.IsDir() || !manifest.ValidVersion(entry.Name()) {
-			return fmt.Errorf("%s: expected a SemVer version directory", name)
-		}
-		if compareChangelogVersions(entry.Name(), version) > 0 {
-			return fmt.Errorf("%s: version exceeds manifest version %s", name, version)
-		}
-		files, err := os.ReadDir(filepath.Join(dir, name))
-		if err != nil {
-			return err
-		}
-		source := false
-		for _, file := range files {
-			path := filepath.Join(name, file.Name())
-			locale := strings.TrimSuffix(file.Name(), ".md")
-			canonical, err := canonicalChangelogLocale(locale)
-			if file.Type() != 0 || !strings.HasSuffix(file.Name(), ".md") || err != nil || canonical != locale {
-				return fmt.Errorf("%s: expected a canonical BCP 47 locale Markdown file", path)
-			}
-			if err := read(path); err != nil {
-				return err
-			}
-			source = source || file.Name() == changelogSource
-		}
-		if !source {
-			return fmt.Errorf("%s: source changelog is missing", filepath.Join(name, changelogSource))
-		}
-	}
-	return nil
-}
-
-func compareChangelogVersions(a, b string) int {
-	// 1. 先按数值比较主版本、次版本与修订版本。
-	left, right := changelogVersionParts(a), changelogVersionParts(b)
-	for i := 1; i <= 3; i++ {
-		if order := compareChangelogNumber(left[i], right[i]); order != 0 {
-			return order
-		}
-	}
-
-	// 2. 正式版本高于预发布版本；build metadata 不参与版本排序。
-	if left[4] == right[4] {
-		return 0
-	}
-	if left[4] == "" {
-		return 1
-	}
-	if right[4] == "" {
-		return -1
-	}
-
-	// 3. 逐个比较预发布标识符，数字标识符低于文本标识符。
-	leftParts, rightParts := strings.Split(left[4], "."), strings.Split(right[4], ".")
-	for i := range min(len(leftParts), len(rightParts)) {
-		l, r := leftParts[i], rightParts[i]
-		leftNumeric, rightNumeric := strings.Trim(l, "0123456789") == "", strings.Trim(r, "0123456789") == ""
-		var order int
-		switch {
-		case leftNumeric && rightNumeric:
-			order = compareChangelogNumber(l, r)
-		case leftNumeric:
-			order = -1
-		case rightNumeric:
-			order = 1
-		default:
-			order = strings.Compare(l, r)
-		}
-		if order != 0 {
-			return order
-		}
-	}
-	return cmp.Compare(len(leftParts), len(rightParts))
-}
-
-func compareChangelogNumber(a, b string) int {
-	// SemVer 数字不含前导零；先比较位数，避免大版本号溢出整数类型。
-	if order := cmp.Compare(len(a), len(b)); order != 0 {
-		return order
-	}
-	return strings.Compare(a, b)
-}
-
-func changelogVersionParts(version string) []string {
-	version, _, _ = strings.Cut(version, "+")
-	base, pre, _ := strings.Cut(version, "-")
-	return append(append([]string{""}, strings.Split(base, ".")...), pre)
-}
-
-// RFC 5646 §2.1 的 language-tag 语法；重复 variant 与 extension singleton 另行检查。
-const changelogLanguageTag = `^(?:` +
-	`(?:[A-Za-z]{2,3}(?:-[A-Za-z]{3}){0,3}|[A-Za-z]{4}|[A-Za-z]{5,8})` +
-	`(?:-[A-Za-z]{4})?(?:-(?:[A-Za-z]{2}|[0-9]{3}))?` +
-	`(?:-(?:[A-Za-z0-9]{5,8}|[0-9][A-Za-z0-9]{3}))*` +
-	`(?:-[0-9A-WY-Za-wy-z](?:-[A-Za-z0-9]{2,8})+)*` +
-	`(?:-[xX](?:-[A-Za-z0-9]{1,8})+)?|[xX](?:-[A-Za-z0-9]{1,8})+)$`
-
-var changelogTagSyntax = regexp.MustCompile(changelogLanguageTag)
-
-// RFC 5646 §2.1 固定的 grandfathered 标签保留其登记大小写。
-var changelogGrandfathered = map[string]string{
-	"en-gb-oed": "en-GB-oed", "i-ami": "i-ami", "i-bnn": "i-bnn",
-	"i-default": "i-default", "i-enochian": "i-enochian", "i-hak": "i-hak",
-	"i-klingon": "i-klingon", "i-lux": "i-lux", "i-mingo": "i-mingo",
-	"i-navajo": "i-navajo", "i-pwn": "i-pwn", "i-tao": "i-tao",
-	"i-tay": "i-tay", "i-tsu": "i-tsu", "sgn-be-fr": "sgn-BE-FR",
-	"sgn-be-nl": "sgn-BE-NL", "sgn-ch-de": "sgn-CH-DE", "art-lojban": "art-lojban",
-	"cel-gaulish": "cel-gaulish", "no-bok": "no-bok", "no-nyn": "no-nyn",
-	"zh-guoyu": "zh-guoyu", "zh-hakka": "zh-hakka", "zh-min": "zh-min",
-	"zh-min-nan": "zh-min-nan", "zh-xiang": "zh-xiang",
-}
-
-// canonicalChangelogLocale 检查 BCP 47 语法并按 language/script/region 规范大小写；
-// extension 与 private-use 保持小写，规则与 Actor.locale 的大小写约定一致。
-func canonicalChangelogLocale(locale string) (string, error) {
-	lower := strings.ToLower(locale)
-	if tag, exists := changelogGrandfathered[lower]; exists {
-		return tag, nil
-	}
-	if !changelogTagSyntax.MatchString(locale) {
-		return "", fmt.Errorf("invalid BCP 47 tag %q", locale)
-	}
-	parts := strings.Split(lower, "-")
-	if parts[0] == "x" {
-		return lower, nil
-	}
-	variants := make(map[string]bool)
-	singletons := make(map[string]bool)
-	extension := false
-	for i := 1; i < len(parts); i++ {
-		part := parts[i]
-		if len(part) == 1 {
-			if part == "x" {
-				break // private-use 后的单字符属于私有内容。
-			}
-			if singletons[part] {
-				return "", fmt.Errorf("duplicate extension %q in BCP 47 tag %q", part, locale)
-			}
-			singletons[part] = true
-			extension = true
-		}
-		if extension {
-			continue
-		}
-		if len(part) >= 5 || len(part) == 4 && part[0] >= '0' && part[0] <= '9' {
-			if variants[part] {
-				return "", fmt.Errorf("duplicate variant %q in BCP 47 tag %q", part, locale)
-			}
-			variants[part] = true
-		} else if len(part) == 4 {
-			parts[i] = strings.ToUpper(part[:1]) + part[1:]
-		} else if len(part) == 2 {
-			parts[i] = strings.ToUpper(part)
-		}
-	}
-	return strings.Join(parts, "-"), nil
-}
-
-func exampleContentType(name string) string {
-	switch path.Ext(name) {
-	case ".png":
-		return "image/png"
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".webp":
-		return "image/webp"
-	case ".gif":
-		return "image/gif"
-	}
-	return ""
-}
-
-// exampleImageLocation 仅处理已通过 schema 检查的声明，把文件错误定位回示例片段。
-func exampleImageLocation(raw []byte, image string) string {
-	var fields map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &fields)
-	var find func(map[string]json.RawMessage, string) string
-	find = func(fields map[string]json.RawMessage, parent string) string {
-		for _, key := range slices.Sorted(maps.Keys(fields)) {
-			var field struct {
-				Example          json.RawMessage
-				Items, Templates map[string]json.RawMessage
-			}
-			_ = json.Unmarshal(fields[key], &field)
-			location := parent + key
-			if len(field.Example) > 0 {
-				examples := []json.RawMessage{field.Example}
-				array := field.Example[0] == '['
-				if array {
-					_ = json.Unmarshal(field.Example, &examples)
-				}
-				for i, raw := range examples {
-					var example struct{ Reply json.RawMessage }
-					_ = json.Unmarshal(raw, &example)
-					if example.Reply[0] != '[' {
-						continue
-					}
-					var segments []struct{ Image string }
-					_ = json.Unmarshal(example.Reply, &segments)
-					for j, segment := range segments {
-						if segment.Image == image {
-							suffix := ""
-							if array {
-								suffix = fmt.Sprintf("[%d]", i)
-							}
-							return fmt.Sprintf("%s.example%s.reply[%d].image", location, suffix, j)
-						}
-					}
-				}
-			}
-			if result := find(field.Items, location+".items."); result != "" {
-				return result
-			}
-			if result := find(field.Templates, location+".templates."); result != "" {
-				return result
-			}
-		}
-		return ""
-	}
-	return find(fields, "")
 }

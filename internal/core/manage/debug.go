@@ -22,6 +22,7 @@ import (
 
 const debugTraceBytes = 16
 
+// debugRoutes 注册管理调试的事件注入、操作发现与执行入口。
 func (s *Service) debugRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/debug/events", func(w http.ResponseWriter, r *http.Request) {
 		var request debugapi.EventRequest
@@ -59,6 +60,7 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 	})
 }
 
+// debugOperations 固定当前 Adapter 实例后读取其操作目录。
 func (s *Service) debugOperations(ctx context.Context, id string) (adapter.Instance, []debugapi.Operation, error) {
 	ctx, instance, ok := s.opt.Adapters.Pin(ctx, id)
 	if !ok {
@@ -83,6 +85,7 @@ func (s *Service) debugOperations(ctx context.Context, id string) (adapter.Insta
 	return instance, result, nil
 }
 
+// debugCall 将调试请求绑定到当前实例及目标，调用既有 Core 服务并保留调试回执。
 func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugapi.Result, error) {
 	ctx, _, pinned := s.opt.Adapters.Pin(ctx, request.Instance)
 	if !pinned {
@@ -237,6 +240,7 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 	return result, nil
 }
 
+// debugPayload 将内部调试请求编码成带 Schema 标识的 Protobuf 载荷。
 func debugPayload(message proto.Message) wire.Payload {
 	encoded, _ := proto.Marshal(message)
 	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: 1, Bytes: encoded}

@@ -12,6 +12,7 @@ const (
 	untypedContentType = "application/octet-stream"
 )
 
+// pluginWriter 为插件页面绑定响应头约束，并覆盖反向代理的应答改写路径。
 func (h *Host) pluginWriter(w http.ResponseWriter, r *http.Request) *responseWriter {
 	rest := strings.TrimPrefix(r.URL.Path, pluginPrefix)
 	pluginID, _, _ := strings.Cut(rest, "/")
@@ -24,6 +25,7 @@ func (h *Host) pluginWriter(w http.ResponseWriter, r *http.Request) *responseWri
 	}}
 }
 
+// pluginHeaders 清理插件响应头，再设置沙箱策略、类型嗅探保护和默认类型。
 func (h *Host) pluginHeaders(header http.Header, pluginID string) {
 	h.stripPluginHeaders(header, pluginID)
 	header.Set("Content-Security-Policy", sandboxCSP)
@@ -34,6 +36,7 @@ func (h *Host) pluginHeaders(header http.Header, pluginID string) {
 	}
 }
 
+// stripPluginHeaders 删除受 Core 管理的响应头及插件不应设置的 Cookie。
 func (h *Host) stripPluginHeaders(header http.Header, pluginID string) {
 	// 遍历原始键，同时清除插件直接写入 map 的非规范大小写。
 	for key, values := range header {
@@ -64,6 +67,7 @@ type responseWriter struct {
 	wrote  bool
 }
 
+// WriteHeader 写出受约束的响应头，已提交最终状态时忽略重复写入。
 func (w *responseWriter) WriteHeader(status int) {
 	if w.wrote {
 		return
@@ -75,6 +79,7 @@ func (w *responseWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
+// Write 在首次写入正文前提交默认状态及受约束的响应头。
 func (w *responseWriter) Write(value []byte) (int, error) {
 	if !w.wrote {
 		w.WriteHeader(http.StatusOK)
@@ -82,6 +87,7 @@ func (w *responseWriter) Write(value []byte) (int, error) {
 	return w.ResponseWriter.Write(value)
 }
 
+// FlushError 提交尚未发送的响应头并将刷新转发给底层 writer。
 func (w *responseWriter) FlushError() error {
 	if !w.wrote {
 		w.WriteHeader(http.StatusOK)
@@ -89,8 +95,10 @@ func (w *responseWriter) FlushError() error {
 	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
+// Unwrap 返回底层 writer，供 HTTP 响应控制器查找扩展能力。
 func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// ModifyResponse 将当前插件的响应头约束应用到反向代理应答。
 func (w *responseWriter) ModifyResponse(response *http.Response) error {
 	return w.modify(response)
 }

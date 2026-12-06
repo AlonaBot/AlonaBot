@@ -32,6 +32,7 @@ type generationSecretPath struct {
 	Path         string `gorm:"column:path;primaryKey"`
 }
 
+// TableName 返回代次秘密字段路径使用的表名。
 func (generationSecretPath) TableName() string { return "generation_secret_path" }
 
 // AddSecret 创建秘密值版本；引用已存在时返回错误，保留原值。
@@ -133,7 +134,7 @@ func (s *Store) SetGenerationConfig(ctx context.Context, generationID, snapshot 
 // SetDevGenerationConfig 在同一事务中覆盖开发代次的配置、校正记录与 secret 路径，允许刷新已提交代次。
 // 仅接受 dev: 前缀且安装来源为 dev 的代次；路径写入失败时回滚全部改动。
 func (s *Store) SetDevGenerationConfig(ctx context.Context, generationID, snapshot string, secretPaths []string, corrections []configschema.Correction) error {
-	if !strings.HasPrefix(generationID, "dev:") {
+	if !strings.HasPrefix(generationID, DevelopmentGenerationPrefix) {
 		return errors.New("generation_id must have the dev: prefix")
 	}
 	return s.tx(ctx, func(tx *gorm.DB) error {
@@ -150,7 +151,7 @@ func (s *Store) SetDevGenerationConfig(ctx context.Context, generationID, snapsh
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: row.PluginID}).Take(&install).Error; err != nil {
 			return err
 		}
-		if install.Source != devSource {
+		if install.Source != DevelopmentSource {
 			return fmt.Errorf("plugin %s has source %q, expected dev", row.PluginID, install.Source)
 		}
 		row.ConfigSnapshot = snapshot

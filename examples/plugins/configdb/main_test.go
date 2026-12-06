@@ -9,6 +9,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 
+// TestConfigDB 运行示例命令并检查笔记写读、启动配置记录与开发库文件。
 func TestConfigDB(t *testing.T) {
 	p := New()
 	var ctx context.Context

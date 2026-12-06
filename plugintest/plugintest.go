@@ -25,8 +25,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/embedded"
+	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -107,7 +109,7 @@ const (
 type Diagnostic = sdkdebug.Diagnostic
 
 // Result 汇总一次注入的发送、实际 Handler 结果与调用前诊断。
-// RequireReply 继续只检查 Handler 结果和回复；解析与准入错误通过 Diagnostics 断言。
+// Diagnostics 保存解析与准入错误，独立于 RequireReply 检查的 Handler 结果和回复。
 type Result struct {
 	TraceIDs    []string
 	Calls       []Call
@@ -166,12 +168,25 @@ func Start(t testing.TB, opts ...Option) *Harness {
 
 	// 1. 身份来自生成 manifest，配置按开发组件的目录规则写入。
 	dir := t.TempDir()
+	scanned := make(map[string]componentresources.Binding)
+	bindingFor := func(p *sdk.Plugin) componentresources.Binding {
+		if binding, ok := o.bindings[p]; ok {
+			return binding
+		}
+		entry := inproc.PluginEntry(p)
+		binding, ok := scanned[entry]
+		if !ok {
+			binding = scanResources(t, entry)
+			scanned[entry] = binding
+		}
+		return binding
+	}
 	pluginID := func(p *sdk.Plugin) string {
 		if p == nil {
 			t.Fatal("plugin has no generated project manifest")
 		}
-		resources := scanResources(t, p)
-		parsed, err := manifest.ParseProject(resources.Manifest)
+		binding := bindingFor(p)
+		parsed, err := manifest.ParseProject(binding.Resources.Manifest)
 		if err != nil {
 			t.Fatalf("parse plugin manifest: %v", err)
 		}
@@ -181,7 +196,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	packageDirs := make(map[string]string)
 	for _, p := range o.plugins {
 		id := pluginID(p)
-		pkgPath, _ := generated.Entry(p)
+		pkgPath := inproc.PluginEntry(p)
 		var stderr bytes.Buffer
 		options := scanOptions("", pkgPath)
 		args := []string{"list", "-f", "{{.Dir}}"}
@@ -195,7 +210,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
 		}
 		packageDirs[id] = strings.TrimSpace(string(project))
-		rootOptions = append(rootOptions, embedded.Plugin(p))
+		rootOptions = append(rootOptions, componentOption(development.PluginComponent(p).WithResources(bindingFor(p))))
 	}
 	for p, config := range o.configs {
 		path := filepath.Join(dir, "plugins", pluginID(p))
@@ -210,10 +225,70 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	for p, instances := range o.allowed {
 		allowed[pluginID(p)] = slices.Clone(instances)
 	}
+
+	// 2. 按 Adapter 汇总测试实例并写入 Core 配置。
+	instanceMap, descriptors := o.writeCoreConfig(t, dir)
+
+	// 3. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &Harness{traceOwners: map[string]string{}, instances: instanceMap, cores: map[string]adapter.Core{}, fixtures: map[string]map[string]Media{}, changed: make(chan struct{}), t: t, ctx: ctx, pending: make(map[string]chan dispatchResult), plugins: make(map[*sdk.Plugin]string)}
+	for _, p := range o.plugins {
+		h.plugins[p] = pluginID(p)
+	}
+	h.bridge = &inproc.Harness{AdapterFixtures: make(map[string]*inproc.AdapterFixture), PackageDirs: packageDirs, AllowedInstances: allowed, Dispatched: h.dispatched, Scheduled: func(runID, traceID string, explicit bool) {
+		if explicit {
+			h.mu.Lock()
+			h.traceOwners[traceID] = scheduledSourcePrefix + runID
+			h.mu.Unlock()
+		}
+	}}
+	if o.clock != nil {
+		h.bridge.Now = o.clock.Now
+		h.bridge.AfterFunc = func(d time.Duration, f func()) inproc.Timer { return o.clock.AfterFunc(d, f) }
+		h.bridge.NewTimer = func(d time.Duration) inproc.Timer { return o.clock.NewTimer(d) }
+	}
+	for id, descriptor := range descriptors {
+		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
+		rootOptions = append(rootOptions, componentOption(development.AdapterComponent(test).WithResources(test.resources())))
+		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
+		for instanceID, config := range instanceMap {
+			if config.AdapterID == id {
+				fixture.Capabilities[instanceID] = fixtureCapabilities(config)
+			}
+		}
+		h.bridge.AdapterFixtures[adapterComponentID+"_"+id] = fixture
+	}
+	unregister := inproc.RegisterHarness(dir, h.bridge)
+
+	core, err := embedded.Start(ctx, rootOptions...)
+	if err != nil {
+		cancel()
+		unregister()
+		t.Fatalf("start plugin test harness: %v", err)
+	}
+	h.debugClient = &sdkdebug.Client{URL: h.bridge.DebugURL, Host: h.bridge.DebugHost, Token: h.bridge.DebugToken}
+
+	// 4. Wait 完成后再注销，保留停止期间的桥接生命周期。
+	h.close = sync.OnceValue(func() error { cancel(); err := core.Wait(); unregister(); return err })
+	t.Cleanup(func() {
+		if err := h.Close(); err != nil {
+			t.Errorf("stop plugin test harness: %v", err)
+		}
+	})
+	return h
+}
+
+// writeCoreConfig 汇总测试实例及其声明，写入 Core 配置并返回按实例 ID 与 Adapter ID 索引的两张表。
+func (o *options) writeCoreConfig(t testing.TB, dir string) (map[string]InstanceConfig, map[string]adapter.Descriptor) {
+	t.Helper()
+
+	// 1. 合并显式平台管理员与缺省 Adapter 的管理员。
 	admins := slices.Clone(o.platformAdmins)
 	for _, userID := range o.admins {
 		admins = append(admins, o.adapterID+":"+userID)
 	}
+
+	// 2. 按实例索引测试配置，按 Adapter 合并实例能力和平台声明。
 	instances := o.instances
 	if len(instances) == 0 {
 		instances = []InstanceConfig{{AdapterID: o.adapterID, InstanceID: InstanceID, AccountID: AccountID, Capabilities: o.capabilities, Behavior: o.behavior}}
@@ -237,8 +312,9 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			groups[config.AdapterID] = group
 		}
 		group["instances"].(map[string]any)[config.InstanceID] = map[string]any{}
-
 	}
+
+	// 3. 在启动 Core 前写入配置，确保文件与本次桥接使用同一批实例。
 	configuration, err := json.Marshal(map[string]any{"admins": admins, "adapters": groups})
 	if err != nil {
 		t.Fatal(err)
@@ -246,57 +322,10 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	if err := os.WriteFile(filepath.Join(dir, coreConfigFile), configuration, 0o600); err != nil {
 		t.Fatal(err)
 	}
-
-	// 2. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
-	ctx, cancel := context.WithCancel(context.Background())
-	h := &Harness{traceOwners: map[string]string{}, instances: instanceMap, cores: map[string]adapter.Core{}, fixtures: map[string]map[string]Media{}, changed: make(chan struct{}), t: t, ctx: ctx, pending: make(map[string]chan dispatchResult), plugins: make(map[*sdk.Plugin]string)}
-	for _, p := range o.plugins {
-		h.plugins[p] = pluginID(p)
-	}
-	h.bridge = &inproc.Harness{AdapterFixtures: make(map[string]*inproc.AdapterFixture), PackageDirs: packageDirs, AllowedInstances: allowed, Dispatched: h.dispatched, Scheduled: func(runID, traceID string, explicit bool) {
-		if explicit {
-			h.mu.Lock()
-			h.traceOwners[traceID] = scheduledSourcePrefix + runID
-			h.mu.Unlock()
-		}
-	}}
-	if o.clock != nil {
-		h.bridge.Now = o.clock.Now
-		h.bridge.AfterFunc = func(d time.Duration, f func()) inproc.Timer { return o.clock.AfterFunc(d, f) }
-		h.bridge.NewTimer = func(d time.Duration) inproc.Timer { return o.clock.NewTimer(d) }
-	}
-	for id, descriptor := range descriptors {
-		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
-		test.bindResources()
-		rootOptions = append(rootOptions, embedded.Adapter(test))
-		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
-		for instanceID, config := range instanceMap {
-			if config.AdapterID == id {
-				fixture.Capabilities[instanceID] = fixtureCapabilities(config)
-			}
-		}
-		h.bridge.AdapterFixtures[adapterComponentID+"_"+id] = fixture
-	}
-	unregister := inproc.RegisterHarness(dir, h.bridge)
-
-	core, err := embedded.Start(ctx, rootOptions...)
-	if err != nil {
-		cancel()
-		unregister()
-		t.Fatalf("start plugin test harness: %v", err)
-	}
-	h.debugClient = &sdkdebug.Client{URL: h.bridge.DebugURL, Host: h.bridge.DebugHost, Token: h.bridge.DebugToken}
-
-	// 3. Wait 完成后再注销，保留停止期间的桥接生命周期。
-	h.close = sync.OnceValue(func() error { cancel(); err := core.Wait(); unregister(); return err })
-	t.Cleanup(func() {
-		if err := h.Close(); err != nil {
-			t.Errorf("stop plugin test harness: %v", err)
-		}
-	})
-	return h
+	return instanceMap, descriptors
 }
 
+// dispatched 为待完成事件关联 trace，并把非开始通知交给对应等待者。
 func (h *Harness) dispatched(d inproc.Dispatch) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -341,6 +370,7 @@ func (h *Harness) Event(chat Chat, from User, event eventapi.Type, payload any) 
 	return h.deliver(chat, from, event.Name(), &message.AdapterEventPayload{Version: event.Version(), PayloadJSON: string(raw)})
 }
 
+// deliver 将会话与发送者转换为实例事件，并等待此次分发结束或进入等待。
 func (h *Harness) deliver(chat Chat, from User, eventType string, payload message.Payload) Result {
 	h.t.Helper()
 	config := h.selectInstance(chat)
@@ -348,6 +378,7 @@ func (h *Harness) deliver(chat Chat, from User, eventType string, payload messag
 		Session: message.SID(config.AdapterID, chat.id, ""), ChatType: chat.chatType, Payload: payload})
 }
 
+// deliverEvent 提交指定事件并等待分发通知，Harness 关闭或投递失败时终止测试。
 func (h *Harness) deliverEvent(from User, ev *message.Event) Result {
 	result, err := h.submitEvent(from, ev).Wait(h.ctx)
 	if err != nil {
@@ -356,6 +387,7 @@ func (h *Harness) deliverEvent(from User, ev *message.Event) Result {
 	return result
 }
 
+// submitEvent 写入事件身份、时间与 actor，登记异步等待者并提交给实例；拒绝交付时终止测试。
 func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	h.t.Helper()
 	id := strconv.FormatUint(atomic.AddUint64(&h.sequence, 1), 10)
@@ -373,7 +405,6 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	ev.Actor = &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: ev.AdapterInstanceID, DisplayName: from.Name, Permissions: permissions}
 	receiver := make(chan dispatchResult, 1)
 	h.mu.Lock()
-
 	h.pending[id] = receiver
 	core := h.cores[ev.AdapterInstanceID]
 	h.mu.Unlock()
@@ -397,6 +428,7 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	return pending
 }
 
+// result 组装通知对应的结果，消费该归属的发送和 trace 关联，并保留平台调用历史。
 func (h *Harness) result(notification dispatchResult) Result {
 	d := notification.dispatch
 	result := Result{Waiting: d.Waiting}
@@ -454,20 +486,14 @@ type dispatchResult struct {
 	dispatch inproc.Dispatch
 }
 
-// resourceScanMu 保证并行 Harness 只扫描并登记同一入口包一次。
-var resourceScanMu sync.Mutex
+// componentOption 将带资源的内部组件追加到 embedded.Start 的装配选项。
+func componentOption(component development.Component) embedded.Option {
+	return func(o *app.Options) { o.Components = append(o.Components, component.Resolve) }
+}
 
-func scanResources(t testing.TB, p *sdk.Plugin) generated.Resources {
+// scanResources 扫描 Harness 中一个组件入口的构建资源。
+func scanResources(t testing.TB, pkgPath string) componentresources.Binding {
 	t.Helper()
-	pkgPath, _ := generated.Entry(p)
-	if resources, ok := generated.Lookup(p, pkgPath); ok {
-		return resources
-	}
-	resourceScanMu.Lock()
-	defer resourceScanMu.Unlock()
-	if resources, ok := generated.Lookup(p, pkgPath); ok {
-		return resources
-	}
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -484,10 +510,14 @@ func scanResources(t testing.TB, p *sdk.Plugin) generated.Resources {
 		}
 		t.Fatalf("scan entry package %q:\n%s", pkgPath, strings.Join(diagnostics, "\n"))
 	}
-	generated.Register(pkgPath, result.Generated)
-	return result.Generated
+	if result.Binding == nil {
+		t.Fatalf("entry package %q has no component constructor", pkgPath)
+	}
+	// go test 中 main 包的类型使用实际导入路径，SDK 据此匹配生成的 main Schema 键。
+	return componentresources.Binding{Entry: pkgPath, Resources: result.Binding.Resources}
 }
 
+// scanOptions 从测试二进制的构建信息继承平台与构建标签。
 func scanOptions(dir, pkgPath string) generate.Options {
 	options := generate.Options{Dir: dir, Package: pkgPath}
 	if build, ok := debug.ReadBuildInfo(); ok {
@@ -505,6 +535,7 @@ func scanOptions(dir, pkgPath string) generate.Options {
 	return options
 }
 
+// selectInstance 选择会话指定的测试实例，未指定时使用默认 ID；未知 ID 终止测试。
 func (h *Harness) selectInstance(chat Chat) InstanceConfig {
 	id := chat.instanceID
 	if id == "" {

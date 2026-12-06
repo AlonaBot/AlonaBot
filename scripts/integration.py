@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 
+# main 在独立测试 module 中串行运行指定的端到端用例。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--run', default='.')

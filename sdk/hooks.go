@@ -39,6 +39,7 @@ func (r *pluginScope) addHook(id string, phase pb.HookPhase, event eventapi.Type
 	return route
 }
 
+// touch 检查钩子仍可登记，且记录 Handle 后继续设定的无效调用顺序。
 func (r *hookRoute) touch() {
 	r.scope.plugin.checkRegistration()
 	if r.handles != 0 {
@@ -235,6 +236,7 @@ func (c *invocation) Editing() string {
 	return ref
 }
 
+// hookHandler 按冻结的路由 ID 分派钩子，未匹配时返回 false。
 func hookHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]hookRoute, len(reg.hooks))
 	for _, route := range reg.hooks {
@@ -337,6 +339,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	return wire.Response{Payload: payload}
 }
 
+// bindOutboundHook 写入出站钩子的 actor、defaultTarget 和 chatType；仅编辑调用另外绑定 ctx 中的原消息句柄。
 func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.SendOperation, target *pb.Target, edited string) {
 	c.actor = invocation.GetActor()
 	c.defaultTarget = invocation.GetDefaultTarget()

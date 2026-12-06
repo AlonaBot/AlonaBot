@@ -32,7 +32,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
-const exitFailure = 1
+const (
+	exitFailure               = 1
+	logWaitTimeout            = 20 * time.Second
+	developmentStartupTimeout = time.Minute
+)
 
 // binDir 存放 TestMain 构建的 Core 与真实插件二进制。
 var binDir string
@@ -84,6 +88,7 @@ func startCore(t *testing.T, dataDir string, extra ...string) *core {
 	return startCoreWithToken(t, dataDir, "", extra...)
 }
 
+// startCoreWithToken 启动测试 Core 并交接管理认证所用的凭据。
 func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *core {
 	t.Helper()
 	c := startEmptyCore(t, dataDir, extra...)
@@ -94,10 +99,21 @@ func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *c
 	return c
 }
 
+// startEmptyCore 使用给定目录启动无组件的测试 Core。
 func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	t.Helper()
+	return startCoreProcess(t, filepath.Join(binDir, "alonabot"), dataDir, nil, extra...)
+}
+
+// startCoreProcess 执行 CLI 启动入口，收集日志并在测试结束时回收进程。
+func startCoreProcess(t *testing.T, binary, dataDir string, environment []string, extra ...string) *core {
+	t.Helper()
+
+	// 1. 用测试指定的二进制和环境启动 Core，保留实际监听地址的日志。
 	args := append([]string{"run", "--data-dir", dataDir, "--listen", "127.0.0.1:0", "--log-format", "json"}, extra...)
-	c := &core{t: t, cmd: exec.Command(filepath.Join(binDir, "alonabot"), args...), added: make(chan struct{}, 1), done: make(chan struct{})}
+	command := exec.Command(binary, args...)
+	command.Env = append(os.Environ(), environment...)
+	c := &core{t: t, cmd: command, added: make(chan struct{}, 1), done: make(chan struct{})}
 	stderr, err := c.cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +121,8 @@ func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+
+	// 2. 等待日志读取结束后回收进程，退出信号向观察方发布完整日志。
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {
@@ -126,6 +144,15 @@ func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	return c
 }
 
+// startDevelopmentCore 等待 CLI 构建完成并启动 Core，之后再由调用方观察组件激活。
+func startDevelopmentCore(t *testing.T, dataDir string, extra ...string) *core {
+	t.Helper()
+	c := startEmptyCore(t, dataDir, extra...)
+	c.waitForWithin(`"msg":"Core started"`, developmentStartupTimeout)
+	return c
+}
+
+// address 从测试运行记录中读取 Core 的监听地址。
 func (c *core) address() string {
 	m := c.waitFor(`HTTP listener started at ([^\s"]+)|"msg":"HTTP listener started[^\n]*"listen":"([^"]+)"`)
 	if m[1] != "" {
@@ -134,6 +161,7 @@ func (c *core) address() string {
 	return m[2]
 }
 
+// management 执行一次管理 API 请求并检查预期状态。
 func (c *core) management(t *testing.T, dir, token string, args ...string) string {
 	t.Helper()
 	address := c.address()
@@ -178,18 +206,25 @@ func (c *core) log() string { c.mu.Lock(); defer c.mu.Unlock(); return strings.J
 // waitFor 等待日志出现匹配 re 的行，返回第一组子匹配。
 func (c *core) waitFor(re string) []string {
 	c.t.Helper()
+	return c.waitForWithin(re, logWaitTimeout)
+}
+
+// waitForWithin 在指定时限内返回首条匹配日志的捕获组。
+func (c *core) waitForWithin(re string, timeout time.Duration) []string {
+	c.t.Helper()
 	rx := regexp.MustCompile(re)
 	var matches []string
-	c.waitLog(re, func() bool {
+	c.waitLog(re, timeout, func() bool {
 		matches = rx.FindStringSubmatch(c.log())
 		return matches != nil
 	})
 	return matches
 }
 
-func (c *core) waitLog(description string, match func() bool) {
+// waitLog 等待日志满足 match，超时或进程提前退出时输出已收集的日志。
+func (c *core) waitLog(description string, timeout time.Duration, match func() bool) {
 	c.t.Helper()
-	deadline := time.After(20 * time.Second)
+	deadline := time.After(timeout)
 	for {
 		if match() {
 			return
@@ -257,10 +292,11 @@ func (c *core) activations(id string) []componentActivation {
 	return records
 }
 
+// waitActivation 等待指定组件的激活记录，并返回最新的一条。
 func (c *core) waitActivation(id string) componentActivation {
 	c.t.Helper()
 	var records []componentActivation
-	c.waitLog("component "+id+" activation", func() bool {
+	c.waitLog("component "+id+" activation", logWaitTimeout, func() bool {
 		records = c.activations(id)
 		return len(records) != 0
 	})
@@ -294,7 +330,7 @@ func TestLifecycleOverTCPAndStdio(t *testing.T) {
 	}
 }
 
-// 同一 data_dir 上第二个 Core 报告已锁定并以非零退出，第一个 Core 不受影响。
+// TestSecondCoreSameDataDirRejected 同一 data_dir 上第二个 Core 报告已锁定并以非零退出，第一个 Core 不受影响。
 func TestSecondCoreSameDataDirRejected(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
@@ -312,7 +348,7 @@ func TestSecondCoreSameDataDirRejected(t *testing.T) {
 	}
 }
 
-// Core 被 SIGKILL：插件收到断链后执行 OnStop 并退出；随后新的 Core 能取得锁并恢复运行。
+// TestCoreKilledPluginExitsAndRecovers Core 被 SIGKILL：插件收到断链后执行 OnStop 并退出；随后新的 Core 能取得锁并恢复运行。
 func TestCoreKilledPluginExitsAndRecovers(t *testing.T) {
 	dir := t.TempDir()
 	c1 := startCore(t, dir)
@@ -332,7 +368,7 @@ func TestCoreKilledPluginExitsAndRecovers(t *testing.T) {
 	c2.wait(15 * time.Second)
 }
 
-// 相对 --data-dir：TCP 能启动、停止，并以 resume 再次打开同一目录；runtime.lock 文件保留。
+// TestRelativeDataDir 验证相对数据目录可启动、停止及恢复，实例锁文件在停止后保留。
 func TestRelativeDataDir(t *testing.T) {
 	for _, transport := range []string{"tcp"} {
 		t.Run(transport, func(t *testing.T) {
@@ -354,7 +390,7 @@ func TestRelativeDataDir(t *testing.T) {
 	}
 }
 
-// 首次设置文件保持缺省值，显式监听覆盖只影响当前进程。
+// TestSettingsAndListenOverride 首次设置文件保持缺省值，显式监听覆盖只影响当前进程。
 func TestSettingsAndListenOverride(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")

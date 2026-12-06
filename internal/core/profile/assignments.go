@@ -81,9 +81,10 @@ func (s *Service) Assign(ctx context.Context, instance, session string, profileI
 	if err := s.opt.Store.AssignProfile(ctx, instance, session, id); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }
 
+// validateSession 核对会话属于指定平台，检查会话与可选话题的标识格式。
 func validateSession(session, adapterID string) error {
 	adapter, rest, found := strings.Cut(session, ":")
 	if !found || adapter != adapterID {

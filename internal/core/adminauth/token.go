@@ -117,6 +117,7 @@ func persistToken(dataDir string, save func(string) error) (result string, err e
 	return token, nil
 }
 
+// randomToken 生成固定字节数的随机令牌并编码为 URL 安全的文本。
 func randomToken() string {
 	var raw [tokenBytes]byte
 	// crypto/rand.Read 保证填满缓冲区；熵源不可用时由运行时终止进程。

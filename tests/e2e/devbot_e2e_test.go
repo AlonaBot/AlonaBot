@@ -20,7 +20,7 @@ import (
 // TestDevelopmentExample 验证真实示例的翻译热部署与开发、安装组件混合运行的连续性。
 func TestDevelopmentExample(t *testing.T) {
 	plugin, adapter, dir := t13Example(t)
-	c := startEmptyCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
+	c := startDevelopmentCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
 	pluginPID := c.waitActivation("alonabot-plugin-devbot").PID
 	adapterPID := c.waitActivation("alonabot-adapter-devbot").PID
 	corePID := c.cmd.Process.Pid
@@ -56,6 +56,7 @@ func TestDevelopmentExample(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// t13Example 定位库模式示例并准备本地构建与运行。
 func t13Example(t *testing.T) (string, string, string) {
 	t.Helper()
 	repository, err := filepath.Abs("../..")
@@ -98,6 +99,7 @@ func t13Example(t *testing.T) (string, string, string) {
 	return filepath.Join(project, "plugin"), filepath.Join(project, "adapter"), dir
 }
 
+// t13Request 向示例 Core 发送测试用 HTTP 请求。
 func t13Request(t *testing.T, c *core, dir, method, path string) (http.Header, int, []byte) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), method, "http://"+c.address()+path, nil)
@@ -118,6 +120,7 @@ func t13Request(t *testing.T, c *core, dir, method, path string) (http.Header, i
 	return response.Header, response.StatusCode, body
 }
 
+// t13Reply 等待示例组件回送对应的消息。
 func t13Reply(t *testing.T, c *core, dir, text, want string) {
 	t.Helper()
 	path := filepath.Join(dir, "sent-one")
@@ -144,6 +147,7 @@ func t13Reply(t *testing.T, c *core, dir, text, want string) {
 	}
 }
 
+// t13AdapterSession 在管理输出中查找示例内置 Adapter 实例。
 func t13AdapterSession(t *testing.T, c *core) string {
 	t.Helper()
 	c.waitFor(`"msg":"loopback instance started"`)
@@ -164,6 +168,7 @@ func t13AdapterSession(t *testing.T, c *core) string {
 	return session
 }
 
+// t13Page 请求示例插件的页面，核对响应后返回生命周期回调状态。
 func t13Page(t *testing.T, c *core, dir string) string {
 	t.Helper()
 	header, status, body := t13Request(t, c, dir, http.MethodGet, "/plugins/demo/page")

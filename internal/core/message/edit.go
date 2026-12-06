@@ -229,6 +229,7 @@ func editText(chain *pb.MessageChain) bool {
 	return false
 }
 
+// editRejected 生成含单项拒绝回执的编辑响应，同时保留顶层错误。
 func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
 	return response(&pb.SendResult{
 		Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target,

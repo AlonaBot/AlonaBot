@@ -70,6 +70,7 @@ type snapshot struct {
 	close      func() error
 }
 
+// load 从运行中的 Core 获取诊断快照，按请求补充有效配置与 secret 路径。
 func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 	result := snapshot{Directory: s.Directory, components: []component{}, secret: s.Store.GetSecret, close: func() error { return nil }}
 	result.schema = func(ctx context.Context, c component, instance bool) ([]byte, error) {
@@ -120,15 +121,17 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 	return result, nil
 }
 
+// describe 从安装记录生成基础诊断条目，运行状态缺省为 Stopped。
 func describe(install state.Install) component {
 	return component{ID: install.PluginID, Role: install.Role, Version: install.Version,
 		Source: install.Source, Signed: install.PublisherKeyID != "", State: "Stopped", install: install}
 }
 
+// load 在持有停机锁期间从状态库副本读取诊断快照，成功后由调用方关闭快照释放资源。
 func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err error) {
 	result = snapshot{Directory: s, components: []component{}, close: func() error { return nil }}
 	result.schema = func(_ context.Context, c component, instance bool) ([]byte, error) {
-		if instance && c.Source == "dev" {
+		if instance && c.Source == state.DevelopmentSource {
 			return nil, nil // 开发声明由运行 Core 持有；离线由 maskAdapter 完整遮盖实例值。
 		}
 		name := "plugin_config_schema.json"
@@ -213,13 +216,21 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 			Where(clause.Eq{Column: "ref_id", Value: ref}).Take(&secret).Error
 		return secret, err
 	}
+
+	// 3. 按副本的 Schema 版本读取当前组件与有效配置。
+	err = result.loadComponents(ctx, db, opts.Settings)
+	return result, err
+}
+
+// loadComponents 将离线状态库中的组件加入快照。出错时保留已经加入的条目。
+func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, includeSettings bool) error {
 	var installs []state.Install
 	if err := db.WithContext(ctx).Table("install").Order("install_seq").Find(&installs).Error; err != nil {
-		return result, err
+		return err
 	}
 	var version struct{ Version int }
 	if err := db.WithContext(ctx).Table("schema_version").Take(&version).Error; err != nil {
-		return result, err
+		return err
 	}
 	for _, install := range installs {
 		if install.Uninstalled {
@@ -231,39 +242,49 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 			Enabled          bool
 		}
 		if err := db.WithContext(ctx).Table("plugin_state").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&current).Error; err != nil {
-			return result, err
+			return err
 		}
 		c.Enabled, c.active = current.Enabled, current.ActiveGeneration.String
-		if opts.Settings && c.active != "" && install.Role != state.RoleWebUI {
-			if version.Version >= state.ConfigRevisionSchemaVersion {
-				var head struct{ Revision uint64 }
-				if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
-					return result, err
-				}
-				var configuration state.ConfigRevision
-				if err := db.WithContext(ctx).Where(&state.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
-					return result, err
-				}
-				c.config = []byte(configuration.ConfigJSON)
-				if err := json.Unmarshal([]byte(configuration.SecretPaths), &c.paths); err != nil {
-					return result, err
-				}
-			} else {
-				var generation struct{ ConfigSnapshot string }
-				if err := db.WithContext(ctx).Table("generation").Where(clause.Eq{Column: "generation_id", Value: c.active}).Take(&generation).Error; err != nil {
-					return result, err
-				}
-				c.config = []byte(generation.ConfigSnapshot)
-				if err := db.WithContext(ctx).Table("generation_secret_path").Where(clause.Eq{Column: "generation_id", Value: c.active}).Pluck("path", &c.paths).Error; err != nil {
-					return result, err
-				}
+		if includeSettings && c.active != "" && install.Role != state.RoleWebUI {
+			if err := loadOfflineConfig(ctx, db, version.Version, &c); err != nil {
+				return err
 			}
 		}
 		result.components = append(result.components, c)
 	}
-	return result, nil
+	return nil
 }
 
+// loadOfflineConfig 为已选定的 Active 代次读取配置，兼容修订号引入前的状态库。
+// 更新 c.config 和 c.paths，读取失败时可能仅更新了其中一个字段。
+func loadOfflineConfig(ctx context.Context, db *gorm.DB, schemaVersion int, c *component) error {
+	if schemaVersion >= state.ConfigRevisionSchemaVersion {
+		var head struct{ Revision uint64 }
+		if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
+			return err
+		}
+		var configuration state.ConfigRevision
+		if err := db.WithContext(ctx).Where(&state.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
+			return err
+		}
+		c.config = []byte(configuration.ConfigJSON)
+		if err := json.Unmarshal([]byte(configuration.SecretPaths), &c.paths); err != nil {
+			return err
+		}
+	} else {
+		var generation struct{ ConfigSnapshot string }
+		if err := db.WithContext(ctx).Table("generation").Where(clause.Eq{Column: "generation_id", Value: c.active}).Take(&generation).Error; err != nil {
+			return err
+		}
+		c.config = []byte(generation.ConfigSnapshot)
+		if err := db.WithContext(ctx).Table("generation_secret_path").Where(clause.Eq{Column: "generation_id", Value: c.active}).Pluck("path", &c.paths).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// copyState 以独占创建的方式复制状态库或 WAL，负责关闭源文件和目标文件。
 func copyState(ctx context.Context, source *os.File, name string) (err error) {
 	defer func() { err = errors.Join(err, source.Close()) }()
 	target, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -292,6 +313,7 @@ func copyState(ctx context.Context, source *os.File, name string) (err error) {
 	}
 }
 
+// decodeJSON 解析单个诊断 JSON 值并保留数字原文，拒绝尾随内容。
 func decodeJSON(raw []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber() // 设置中的大整数和配置数字保持原文。

@@ -223,16 +223,20 @@ type leveled struct {
 	level slog.Leveler
 }
 
+// Enabled 同时应用动态最低级别和底层处理器的过滤。
 func (l *leveled) Enabled(ctx context.Context, lv slog.Level) bool {
 	return lv >= l.level.Level() && l.h.Enabled(ctx, lv)
 }
 
+// Handle 将已通过过滤的记录交给底层处理器。
 func (l *leveled) Handle(ctx context.Context, r slog.Record) error { return l.h.Handle(ctx, r) }
 
+// WithAttrs 绑定额外日志属性，继续共享动态最低级别。
 func (l *leveled) WithAttrs(as []slog.Attr) slog.Handler {
 	return &leveled{h: l.h.WithAttrs(as), level: l.level}
 }
 
+// WithGroup 绑定日志分组，继续共享动态最低级别。
 func (l *leveled) WithGroup(name string) slog.Handler {
 	return &leveled{h: l.h.WithGroup(name), level: l.level}
 }

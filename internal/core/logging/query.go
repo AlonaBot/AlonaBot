@@ -58,6 +58,7 @@ func Query(dir string, date time.Time, source string, level slog.Level, traceID 
 	return records, nil
 }
 
+// readHistory 从历史日志读取完整记录，将续行保留在前一条记录内。
 func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
 	input := bufio.NewReader(reader) // ReadString 保留任意长度的普通记录和多行字段。
 	records := make([]Record, 0)
@@ -102,6 +103,7 @@ func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
 	return records, nil
 }
 
+// parseHistory 解析结构化记录或旧格式的一条记录，旧格式用日志日期补足时间。
 func parseHistory(raw string, date time.Time) (Record, error) {
 	if strings.HasPrefix(raw, "{") {
 		var record Record
@@ -180,6 +182,7 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 	return Record{Time: stamp, Level: level, Source: source, Message: raw[start:], Attrs: attrs, TraceID: trace}, nil
 }
 
+// historyAttrs 解析旧格式键值属性，跳过消息和字段中的引号内容。
 func historyAttrs(body string) map[string]any {
 	attrs := map[string]any{}
 	// 跳过消息和字段中的引号内容，避免把其中的 key=value 误判为另一个属性。

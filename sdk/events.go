@@ -153,6 +153,7 @@ func (r *eventRegistry) collect() {
 	}
 }
 
+// add 在事件路由 ID 与 Handler 均通过校验后登记路由，失败时追加登记错误。
 func (r *eventRegistry) add(route eventRoute) {
 	routeID, handler := route.RouteID, route.Handler
 	switch {
@@ -180,6 +181,7 @@ func (r *eventRegistry) add(route eventRoute) {
 	r.events = append(r.events, route)
 }
 
+// commandRouteID 选取显式命令路由 ID，普通命令缺省使用点分隔的命令路径。
 func commandRouteID(command command) string {
 	if command.routeID != "" {
 		return command.routeID
@@ -322,6 +324,7 @@ func invokeEvent(c *invocation, route eventRoute) error {
 	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView()), value}))
 }
 
+// eventResult 读取已校验事件 Handler 的反射返回值，保留 nil 或原始错误。
 func eventResult(values []reflect.Value) error {
 	if values[0].IsNil() {
 		return nil

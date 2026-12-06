@@ -2,5 +2,5 @@
 
 package settings
 
-// Windows 在 Rename 后完成提交，跳过目录句柄的 Sync。
+// syncDirectory 在 Windows 的 Rename 已提交后直接返回，跳过目录句柄同步。
 func syncDirectory(string) error { return nil }

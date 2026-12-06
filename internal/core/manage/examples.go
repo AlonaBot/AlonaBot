@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+// example 解析组件示例路径并返回文件内容，非法路径或缺少文件时返回未找到。
 func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := "examples/" + r.PathValue("path")
@@ -50,11 +51,12 @@ func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, file.info.Name(), file.info.ModTime(), file.content)
 }
 
+// exampleContent 在组件锁内打开已安装程序包声明的示例文件。
 func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticFile, error) {
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == "dev") {
+	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
 		return nil, errStaticNotFound
 	}
 	if err != nil {
@@ -75,7 +77,7 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	}
 	directory := ""
 	for _, record := range records {
-		if record.NewGeneration == active && record.Phase == "committed" {
+		if record.NewGeneration == active && record.Phase == state.JournalCommitted {
 			directory = record.PackageDir
 			break
 		}

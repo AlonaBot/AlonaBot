@@ -49,6 +49,7 @@ type mediaReader struct {
 	eof, closed bool
 }
 
+// nextChunk 从当前偏移读取下一段媒体，成功后更新 data、next 与 eof；失败保留这三个字段。
 func (r *mediaReader) nextChunk() error {
 	if err := r.ctx.Err(); err != nil {
 		return err
@@ -63,6 +64,8 @@ func (r *mediaReader) nextChunk() error {
 	r.data, r.next, r.eof = result.Data, result.NextOffset, result.Eof
 	return nil
 }
+
+// Read 从缓冲区和后续媒体分段读取数据，关闭、取消及读尽按 io.Reader 约定返回。
 func (r *mediaReader) Read(p []byte) (int, error) {
 	if r.closed {
 		return 0, io.ErrClosedPipe
@@ -85,6 +88,8 @@ func (r *mediaReader) Read(p []byte) (int, error) {
 	r.data = r.data[n:]
 	return n, nil
 }
+
+// Close 标记读取器关闭并丢弃未读缓冲，后续 Read 返回 io.ErrClosedPipe。
 func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil }
 
 // Grant 为接收插件申请会话范围受限的新令牌。
@@ -112,7 +117,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 	if err != nil {
 		return nil, err
 	}
-	var input io.Reader = r
+	input := r
 	var spool *os.File
 	var seeker io.Seeker
 	var start int64

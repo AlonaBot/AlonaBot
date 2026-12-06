@@ -41,6 +41,7 @@ func (t *tree) empty() (bool, error) {
 	return false, err
 }
 
+// signal 向进程组发送指定信号，并按平台语义解释权限失败。
 func (t *tree) signal(sig syscall.Signal) error {
 	err := syscall.Kill(-t.pgid, sig)
 	if errors.Is(err, syscall.EPERM) {

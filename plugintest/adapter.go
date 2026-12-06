@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -21,10 +21,11 @@ type testAdapter struct {
 	actions    []adapter.ActionBinding[*testInstance]
 }
 
-func (a *testAdapter) bindResources() {
+// resources 返回本套件 Adapter 的合成 manifest 和实例 Schema。
+func (a *testAdapter) resources() componentresources.Binding {
 	// %q 保留用户指定 ID 的边界；工程身份仍由正式 manifest 解析器校验。
 	project := fmt.Sprintf("id: %s\nname: Plugin test adapter\nversion: 0.1.0\nauthor: AlonaBot\nrole: adapter\nadapter_id: %q\ndescription: Loopback test adapter\nsource: github.com/AlonaBot/AlonaBot\n", adapterComponentID+"_"+a.descriptor.AdapterID, a.descriptor.AdapterID)
-	generated.Bind(a, generated.Resources{Manifest: []byte(project), AdapterConfigSchema: []byte(`{}`)})
+	return componentresources.Binding{Resources: componentresources.Resources{Manifest: []byte(project), AdapterConfigSchema: []byte(`{}`)}}
 }
 
 // Registry 绑定套件真实 Session 的平台定义和按账号配置的组合检查。
@@ -140,10 +141,12 @@ func (a *testInstance) record(ctx context.Context, op string, to string, edited 
 	return result, safe
 }
 
+// call 用实例身份、目标和当前 trace 构造平台调用记录。
 func (a *testInstance) call(ctx context.Context, operation, to string) Call {
 	return Call{Operation: operation, AdapterID: a.config.AdapterID, InstanceID: a.config.InstanceID, AccountID: a.config.AccountID, To: to, TraceID: wire.TraceID(ctx)}
 }
 
+// capture 递归读取消息中的媒体，失败时返回已经收集的媒体与原始错误。
 func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Media, error) {
 	var result []Media
 	for _, segment := range chain {

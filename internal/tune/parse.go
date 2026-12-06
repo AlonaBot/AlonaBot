@@ -134,6 +134,7 @@ func Parse(args []string) (Values, []Override, error) {
 	return v, result, nil
 }
 
+// parse 按声明单位解码参数，并检查下发到 wire 时的整数范围和毫秒精度。
 func (p parameter) parse(raw string) (int64, error) {
 	var n int64
 	var err error

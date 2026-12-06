@@ -115,6 +115,7 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 	return mode, paths, nil
 }
 
+// equalConfig 递归比较配置值，数值按实际数值而非 JSON 拼写比较。
 func equalConfig(a, b any) bool {
 	if x, ok := a.(json.Number); ok {
 		y, ok := b.(json.Number)

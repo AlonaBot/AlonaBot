@@ -155,6 +155,7 @@ func Init(ctx context.Context, dir, id string, role manifest.Role, adapterID, mo
 	return needsSDK, nil
 }
 
+// withinModule 向上查找工程所在的 Go module。
 func withinModule(dir string) (bool, error) {
 	for {
 		_, err := os.Stat(filepath.Join(dir, "go.mod"))
@@ -175,6 +176,7 @@ func withinModule(dir string) (bool, error) {
 // pseudoVersion 匹配 Go 伪版本末尾的 14 位时间戳与 12 位提交哈希。
 var pseudoVersion = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}$`)
 
+// sdkVersion 从构建信息读取当前 CLI 链接的 AlonaBot 模块版本。
 func sdkVersion(version string) string {
 	// Go 会给仓库 checkout 的构建盖上伪版本；它不是发布的版本，按开发版处理。
 	if version == "" || version == "(devel)" || strings.HasSuffix(version, "+dirty") || pseudoVersion.MatchString(version) {

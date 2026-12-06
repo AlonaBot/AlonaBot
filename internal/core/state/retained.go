@@ -38,6 +38,7 @@ func (s *Store) Retained(ctx context.Context, pluginID string) ([]string, error)
 	return retained(s.db.WithContext(ctx), pluginID)
 }
 
+// retained 按提交顺序取出仍在保留范围内的已提交代次。
 func retained(db *gorm.DB, pluginID string) ([]string, error) {
 	var rows []generation
 	if err := db.Where(&generation{PluginID: pluginID}).Find(&rows).Error; err != nil {
@@ -69,6 +70,7 @@ func (s *Store) ReferencedGenerations(ctx context.Context, pluginID string) ([]s
 	return referencedGenerations(s.db.WithContext(ctx), pluginID)
 }
 
+// referencedGenerations 汇总受回收保护的保留代次、Active、Pending.BaseGeneration 和未完成 Journal 操作引用的代次。
 func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	ids, err := retained(db, pluginID)
 	if err != nil {
@@ -92,7 +94,7 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 		return nil, err
 	}
 	for _, operation := range operations {
-		if operation.Phase != "committed" && operation.Phase != "cleaned" {
+		if operation.Unfinished() {
 			ids = append(ids, operation.ExpectedOld, operation.NewGeneration)
 		}
 	}

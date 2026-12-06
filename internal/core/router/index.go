@@ -170,14 +170,17 @@ func (r *Router) rebuildCommands() {
 	r.commands = next
 }
 
+// add 将指定路径的副本和命令条目一起加入索引。
 func (x *CommandIndex) add(entry CommandEntry, path []string) {
 	entry.Path = slices.Clone(path)
 	key := strings.Join(path, " ")
 	x.paths[key] = append(x.paths[key], entry)
 }
 
+// sameRoute 比较命令条目的组件 ID 与路由 ID。
 func sameRoute(a, b CommandEntry) bool { return a.PluginID == b.PluginID && a.RouteID == b.RouteID }
 
+// declaredCommandNames 复制命令声明的主路径及别名。
 func declaredCommandNames(command *pb.CommandSpec) [][]string {
 	names := [][]string{slices.Clone(command.GetPath())}
 	for _, alias := range command.GetAliases() {

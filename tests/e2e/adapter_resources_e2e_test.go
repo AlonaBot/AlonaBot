@@ -19,7 +19,7 @@ func TestAdapterResourcesAcrossProcesses(t *testing.T) {
 	// 1. 原样示例 Adapter 声明媒体格式、媒体事件及平台读取能力。
 	plugin, adapter, dir := t13Example(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), resourceProbe)
-	c := startEmptyCore(t, dir, plugin, adapter)
+	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
 	t13AdapterSession(t, c)
@@ -83,6 +83,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk/message"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 type resourceReport struct{Text,Token,Error string;Result *message.SendResult}
@@ -102,9 +103,9 @@ func New()*sdk.Plugin{
   report.Result,err=c.Send(example.ImageCard.Segment(*payload))
   return err
  })
- p.Route(http.MethodGet,"/resource-result").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/resource-result", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   select{case result:=<-reports:if err:=json.NewEncoder(w).Encode(result);err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError)};case <-r.Context().Done():return}
- })
+ })})
  return p
 }
 `

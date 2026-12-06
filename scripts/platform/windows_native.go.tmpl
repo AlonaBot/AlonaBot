@@ -1,9 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
@@ -27,10 +27,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// platformPrepare 为测试 Core 创建独立 Windows 控制台进程组。
 func platformPrepare(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
 }
 
+// stopTestCore 通知测试 Core 正常停机并检查退出码。
 func stopTestCore(t *testing.T, c *core) {
 	t.Helper()
 	if err := windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(c.cmd.Process.Pid)); err != nil {
@@ -41,6 +43,7 @@ func stopTestCore(t *testing.T, c *core) {
 	}
 }
 
+// platformKill 终止指定 Windows 进程并释放句柄。
 func platformKill(pid int) (err error) {
 	process, err := os.FindProcess(pid)
 	if err != nil {
@@ -71,6 +74,7 @@ func platformHoldJob(t *testing.T, c *core) {
 	scenarioRecord(t, "retained-job", map[string]any{"core_pid": c.cmd.Process.Pid, "job": fmt.Sprintf("Local\\AlonaBotPlatformJob-%d", c.cmd.Process.Pid)})
 }
 
+// scenarioRecoveryRelease 打开检查点记录的 Windows Event，通知受阻进程继续运行。
 func scenarioRecoveryRelease(t *testing.T, dir string) {
 	t.Helper()
 	name := strings.TrimSpace(string(scenarioRecoveryRead(t, filepath.Join(dir, "checkpoint"))))
@@ -95,11 +99,11 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	replacements := map[string]string{}
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
-			{"import (", "import (\n\"fmt\"\n\"golang.org/x/sys/windows\""},
-			{"running, err := o.commit(ctx, r, &committed)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.commit(ctx, r, &committed)"},
-			{"*committed = true", "recoveryCheckpoint(\"committed\")\n\t\t*committed = true"},
+			{"import (", "import (\n\"golang.org/x/sys/windows\""},
+			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
+			{"r.record.Phase = state.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = state.JournalCommitted"},
 		},
-		"internal/core/journal/journal.go": {{"// 3. 原停止链", "recoveryCheckpoint(\"started\")\n\t// 3. 原停止链"}},
+		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {
 			{"\"log/slog\"", "\"log/slog\"\n\"os\"\n\"golang.org/x/sys/windows\""},
 			{"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func(){
@@ -143,12 +147,8 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 		}
 		replacements[original] = modified
 	}
-	raw, err := json.Marshal(map[string]any{"Replace": replacements})
+	overlay, err := fixtureResourceOverlay(filepath.Join(dir, "overlay.json"), componentresources.Resources{}, replacements)
 	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	pluginSource := filepath.Join(dir, "plugin.go")

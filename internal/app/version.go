@@ -19,6 +19,7 @@ func Version() string {
 	return moduleVersion(info)
 }
 
+// moduleVersion 从 Go 构建信息查找主模块或对应依赖的版本。
 func moduleVersion(info *debug.BuildInfo) string {
 	if info.Main.Path == coreModule && info.Main.Version != "" {
 		return info.Main.Version

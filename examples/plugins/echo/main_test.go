@@ -7,6 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// TestEcho 验证回显示例对单段文本和混合消息链的回复及处理结果。
 func TestEcho(t *testing.T) {
 	h := plugintest.Start(t, plugintest.Plugin(New()))
 	user := plugintest.User{ID: "alice"}

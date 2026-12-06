@@ -12,6 +12,7 @@ func ParseProject(data []byte) (*Result, error) {
 	return parse(data, true)
 }
 
+// checkProjectFields 检查项目清单是否声明了仅允许在安装包中出现的字段。
 func checkProjectFields(declared map[string]yaml.Node) error {
 	if err := forbidFields(declared, "project", "manifest_version", "protocol_min_major", "protocol_max_major", "required_capabilities", "os", "arch", "entrypoint", "migration_mode"); err != nil {
 		return err

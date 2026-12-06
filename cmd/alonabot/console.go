@@ -207,6 +207,7 @@ func (a *consoleAdapter) readInput() error {
 	}
 }
 
+// deliver 将一行控制台输入投递为消息或按钮事件，拒绝时返回队列错误。
 func (i *consoleInstance) deliver(line string) error {
 	i.adapter.mu.Lock()
 	if i.stopped {
@@ -259,6 +260,7 @@ type consoleLogWriter struct {
 	output  io.Writer
 }
 
+// Write 持控制台锁写入一条完整日志，并还原交互输入提示。
 func (w consoleLogWriter) Write(p []byte) (int, error) {
 	w.console.mu.Lock()
 	defer w.console.mu.Unlock()

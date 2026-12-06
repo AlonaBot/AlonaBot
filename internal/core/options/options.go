@@ -106,6 +106,7 @@ func (s *Service) QueryBuiltin(ctx context.Context, source string, filter map[st
 	return s.query(ctx, configschema.OptionsFrom{Source: source, Filter: filter}, q)
 }
 
+// query 统一内置与组件选项查询的分页及所选存储值筛选。
 func (s *Service) query(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
 	// 1. 两种入口共用运行时的分页上限。
 	if q.Limit < 0 {
@@ -151,6 +152,7 @@ func (s *Service) query(ctx context.Context, from configschema.OptionsFrom, q Qu
 	return page, nil
 }
 
+// instances 按值或搜索条件筛选 Adapter 实例并按实例 ID 排序。
 func (s *Service) instances(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
 	instances, err := s.opt.Instances(ctx)
 	if err != nil {
@@ -177,7 +179,9 @@ func (s *Service) instances(ctx context.Context, from configschema.OptionsFrom, 
 	return page, nil
 }
 
+// service 调用当前 Session 声明的组件选项来源，验证响应契约后返回选项页。
 func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
+	// 1. 解析来源身份并固定已声明选项服务的活跃 Session。
 	componentID, name, _ := strings.Cut(from.Source, "/")
 	if componentID == router.AgentAlias {
 		if s.opt.Agent == nil {
@@ -210,6 +214,8 @@ func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q 
 	if !marked {
 		return Page{}, unavailable("service is not an options source: " + from.Source)
 	}
+
+	// 2. 携带筛选与分页条件，通过 Broker 调用固定 Session。
 	input := struct {
 		Search string            `json:"search"`
 		Filter map[string]string `json:"filter,omitempty"`
@@ -225,11 +231,14 @@ func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q 
 	if response.Err != nil {
 		return Page{}, fmt.Errorf("query options source %s: %w: %w", from.Source, unavailable(response.Err.GetSafeMessage()), &wire.CallError{ErrorInfo: response.Err})
 	}
+
+	// 3. 验证提供方的响应信封及选项页结构，再解码结果。
 	out := response.Payload
 	if out.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || out.SchemaID != validate.OptionsPageSchemaID || out.SchemaVersion != optionsSchemaVersion {
 		return Page{}, unavailable("invalid options page encoding or schema")
 	}
-	// 插件响应属于信任边界，固定类型的 Schema 同时检查必需键和字段类型。
+
+	// 固定类型的 Schema 同时检查必需键和字段类型。
 	schema, err := jsonschema.For[Page](nil)
 	if err != nil {
 		return Page{}, unavailable(fmt.Sprintf("build options page schema: %v", err))
@@ -245,6 +254,7 @@ func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q 
 	if err := resolved.Validate(value); err != nil {
 		return Page{}, unavailable(fmt.Sprintf("invalid options page: %v", err))
 	}
+
 	var page Page
 	if err := json.Unmarshal(out.Bytes, &page); err != nil {
 		return Page{}, unavailable(fmt.Sprintf("decode options page: %v", err))
@@ -252,9 +262,12 @@ func (s *Service) service(ctx context.Context, from configschema.OptionsFrom, q 
 	return page, nil
 }
 
+// invalid 生成选项请求的 INVALID_ARGUMENT 错误。
 func invalid(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
 }
+
+// unavailable 生成选项来源的 UNAVAILABLE 错误。
 func unavailable(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, Message: message}
 }

@@ -13,7 +13,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-const maxInlineMediaBytes = 1 << 20 // 内联来源最多 1 MiB。
+// MaxInlineMediaBytes 限定内联媒体解码后的字节数。
+const MaxInlineMediaBytes = 1 << 20
 
 // Chain 检查 MessageChain 的结构。只做与平台无关的结构检查；
 // 平台能力（UNSUPPORTED）、媒体租约与目标授权由 Core/Adapter 在发送前另行检查。
@@ -114,6 +115,7 @@ func chain(c *pb.MessageChain, at string, incoming, prepared bool) error {
 	return nil
 }
 
+// extension 校验消息扩展片段的命名、版本和 JSON 内容。
 func extension(e *pb.ExtensionSegment) error {
 	switch {
 	case e.GetAdapterId() == "":
@@ -232,7 +234,7 @@ func media(src *pb.MediaSource, prepared bool) error {
 		}
 	case *pb.MediaSource_InlineBase64:
 		data, err := base64.StdEncoding.Strict().DecodeString(s.InlineBase64)
-		if err != nil || len(data) == 0 || len(data) > maxInlineMediaBytes || base64.StdEncoding.EncodeToString(data) != s.InlineBase64 {
+		if err != nil || len(data) == 0 || len(data) > MaxInlineMediaBytes || base64.StdEncoding.EncodeToString(data) != s.InlineBase64 {
 			return fmt.Errorf("inline_base64 must be standard base64 encoding of 1 B to 1 MiB")
 		}
 	case *pb.MediaSource_PlatformFile:

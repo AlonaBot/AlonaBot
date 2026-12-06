@@ -24,6 +24,7 @@ type Migration struct {
 // LedgerTable 指定框架保留的迁移完成表名。
 const LedgerTable = dbhook.LedgerTable
 
+// checkMigrations 要求迁移 ID 非零且严格递增，并且每项都登记 Up 回调。
 func checkMigrations(migrations []Migration) error {
 	var last uint32
 	for _, migration := range migrations {
@@ -94,6 +95,7 @@ func RunVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]ui
 	return ran, nil
 }
 
+// runMigration 在同一事务内执行迁移并记入账本，保留执行、提交和回滚错误。
 func runMigration(ctx context.Context, db *sql.DB, migration Migration) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {

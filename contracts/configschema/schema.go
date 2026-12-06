@@ -110,6 +110,7 @@ type property struct {
 }
 type orderedObject []property
 
+// get 按键读取保序对象中的属性，缺失时返回 nil。
 func (o orderedObject) get(name string) any {
 	for _, p := range o {
 		if p.name == name {
@@ -119,6 +120,7 @@ func (o orderedObject) get(name string) any {
 	return nil
 }
 
+// has 报告保序对象是否声明指定属性，显式 null 也算存在。
 func (o orderedObject) has(name string) bool {
 	for _, p := range o {
 		if p.name == name {
@@ -128,6 +130,7 @@ func (o orderedObject) has(name string) bool {
 	return false
 }
 
+// readValue 从 JSON token 流读取一个值，保留对象键的声明顺序。
 func readValue(decoder *json.Decoder, path string) (any, *Problem) {
 	token, err := decoder.Token()
 	if err != nil {
@@ -173,6 +176,7 @@ func readValue(decoder *json.Decoder, path string) (any, *Problem) {
 	}
 }
 
+// appendCanonical 递归将保序值编码到目标字节切片。
 func appendCanonical(dst []byte, value any) []byte {
 	switch value := value.(type) {
 	case orderedObject:
@@ -201,6 +205,7 @@ func appendCanonical(dst []byte, value any) []byte {
 	}
 }
 
+// joinPath 拼接父路径和字段键，根字段直接使用键名。
 func joinPath(path, name string) string {
 	if path == "" {
 		return name
@@ -208,12 +213,15 @@ func joinPath(path, name string) string {
 	return path + "." + name
 }
 
+// validKey 检查 Schema 键是否由规则允许的 ASCII 字符组成且非空。
 func validKey(key string) bool {
 	if key == "" {
 		return false
 	}
 	for _, c := range key {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+		switch {
+		case c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-':
+		default:
 			return false
 		}
 	}
@@ -227,6 +235,7 @@ func (s *Schema) SecretPaths() [][]string {
 	return paths
 }
 
+// secretPaths 递归收集对象字段和模板字段的秘密属性路径。
 func secretPaths(fields []*Field, parent []string, paths *[][]string) {
 	for _, f := range fields {
 		path := append(append([]string(nil), parent...), f.name)

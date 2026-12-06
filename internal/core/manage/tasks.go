@@ -61,6 +61,7 @@ type taskView struct {
 	Error      any        `json:"error,omitempty"`
 }
 
+// view 在任务锁内复制公开状态，按请求附带构建日志。
 func (t *task) view(withLog bool) taskView {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -120,6 +121,7 @@ func (s *Service) startTask(action string, run func(ctx context.Context, log io.
 // Wait 等待全部后台任务结束；调用前应关闭 [Options.Stopping] 使任务取消。
 func (s *Service) Wait() { s.running.Wait() }
 
+// taskRoutes 注册后台任务列表、带日志的详情，以及取消或删除入口。
 func (s *Service) taskRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tasks", func(w http.ResponseWriter, r *http.Request) {
 		tasks := make([]taskView, 0)

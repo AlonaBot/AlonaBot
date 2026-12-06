@@ -23,8 +23,6 @@ import (
 // handshakeTimeout 限制 HELLO 与 HELLO_ACK 握手的等待时间。
 var handshakeTimeout = 10 * time.Second
 
-const sessionSecretBytes = 32
-
 const scheduleRoutePrefix = "job."
 
 // launch 保存 Core 显式传入或通过环境变量下发的启动参数。
@@ -40,7 +38,7 @@ type launch struct {
 	addr            string            // TCP 传输时 Core 的 loopback 地址
 	secret          []byte            // 32 字节 Session Secret
 	digest          []byte            // 安装时已验证的归档摘要，在 HELLO 中原样回显
-	http            httpRuntime       // 有HTTP路由时持有本Run的Listener，传给prepare与activation
+	http            *httpListener     // 有路由时持有本次 Run 的 Listener，供准备与激活使用。
 }
 
 // readLaunch 读取并校验 Core 下发的启动环境变量。
@@ -52,8 +50,8 @@ func readLaunch() (launch, error) {
 	switch {
 	case l.pluginID == "":
 		return l, fmt.Errorf("missing %s (the plugin must be started by Core)", wire.EnvPluginID)
-	case err1 != nil || len(l.secret) != sessionSecretBytes:
-		return l, fmt.Errorf("%s is not 32 bytes of hex", wire.EnvSecret)
+	case err1 != nil || len(l.secret) != validate.SessionSecretBytes:
+		return l, fmt.Errorf("%s is not %d bytes of hex", wire.EnvSecret, validate.SessionSecretBytes)
 	case err2 != nil:
 		return l, fmt.Errorf("%s is not hex", wire.EnvBuildDigest)
 	case l.transport != wire.TransportTCP && l.transport != wire.TransportStdio:
@@ -91,7 +89,7 @@ func (cs closers) Close() error {
 }
 
 // sdkOffer 声明 SDK 一侧的协议版本与能力。
-var sdkOffer = validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor, Supported: []*pb.ProtocolCapability{{Name: "service_discover", Version: 1}, {Name: "service_role_access", Version: 1}, {Name: "service_reentrant", Version: 1}, {Name: "service_stream", Version: 1}}}
+var sdkOffer = validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor, Supported: validate.ServiceCapabilities()}
 
 // withWatchdog 在 d 内未完成时关闭连接，使阻塞的读写返回。返回的 stop 必须调用。
 func withWatchdog(conn *wire.Conn, d time.Duration) (stop func()) {
@@ -184,6 +182,7 @@ func buildRegister(reg *registration, configJSON string, configSchema []byte) *p
 	}
 	appendHTTPRoutes(r, reg.HTTP)
 	appendServiceRoutes(reg, r)
+	appendToolRoutes(reg, r)
 	appendSubscriptionRoutes(reg, r)
 	appendHookRoutes(reg, r)
 	for _, task := range reg.tasks {
@@ -314,7 +313,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error(), err)
 	}
-	registration := buildRegister(reg, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
+	registration := buildRegister(reg, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
 	for _, correction := range preparedConfig.Corrections {
 		registration.ConfigCorrections = append(registration.ConfigCorrections, &pb.ConfigCorrection{
 			Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old),
@@ -378,10 +377,16 @@ func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callbac
 // preparationInterrupted 保留断链原因，同时标识它已取消准备期 lifetime。
 type preparationInterrupted struct{ cause error }
 
-func (e *preparationInterrupted) Error() string        { return e.cause.Error() }
-func (e *preparationInterrupted) Unwrap() error        { return e.cause }
+// Error 保留准备阶段被打断的底层错误文案。
+func (e *preparationInterrupted) Error() string { return e.cause.Error() }
+
+// Unwrap 返回导致准备阶段被打断的原始错误。
+func (e *preparationInterrupted) Unwrap() error { return e.cause }
+
+// Is 将准备阶段被打断也识别为 context.Canceled。
 func (e *preparationInterrupted) Is(target error) bool { return target == context.Canceled }
 
+// readPrepared 校验 Core 的准备结果并返回 PREPARED，收到拒绝或身份无效时关闭连接。
 func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, error) {
 	env, err := conn.ReadFrame()
 	if err != nil {
@@ -405,6 +410,7 @@ func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, er
 	return nil, fmt.Errorf("unexpected %s during preparation", env.GetKind())
 }
 
+// prepareMigrations 等待声明的迁移结果，同代次恢复时沿用已应用记录；到期后在途回调仍由 Session 跟踪。
 func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.DatabaseDescriptor) (*pb.MigrationState, error) {
 	type result struct {
 		state *pb.MigrationState
@@ -480,6 +486,7 @@ var streamSessions = struct {
 	targets map[*wire.Session]map[streamTarget]*streamThrottle
 }{targets: make(map[*wire.Session]map[streamTarget]*streamThrottle)}
 
+// sessionStreamThrottle 取得同一 Session 和完整目标共用的编辑节流器，Session 结束后清理其全部目标。
 func sessionStreamThrottle(session *wire.Session, target *pb.Target) *streamThrottle {
 	key := streamTarget{target.AdapterId, target.AdapterInstanceId, target.AccountId, target.ChatId, target.GetThreadId(), target.ThreadId != nil}
 	streamSessions.Lock()
@@ -505,6 +512,7 @@ func sessionStreamThrottle(session *wire.Session, target *pb.Target) *streamThro
 	return throttle
 }
 
+// acquire 为一次流式编辑占用令牌，按 wait 决定等待或立即返回 false。只有成功占用后才须调用 release。
 func (s *streamThrottle) acquire(ctx context.Context, done <-chan struct{}, wait bool) (bool, error) {
 	// 排队与间隔等待都监听取消；未到刷新时机的增量留在调用者缓存中。
 	if wait {
@@ -553,6 +561,7 @@ func (s *streamThrottle) acquire(ctx context.Context, done <-chan struct{}, wait
 	return true, nil
 }
 
+// release 记录本次编辑完成时间并归还令牌，从完成时刻计算下一次编辑间隔。
 func (s *streamThrottle) release() {
 	// 从 RPC 完成时计时，确保阻塞或调度延迟也不会缩短实际 Edit 发起间隔。
 	s.last = time.Now()

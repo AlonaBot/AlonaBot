@@ -198,10 +198,12 @@ func TestDebugAdapter(t *testing.T) {
 	}
 }
 
+// quoteJSON 将字符串编码为测试请求中的 JSON 字符串。
 func quoteJSON(value string) string { raw, _ := json.Marshal(value); return string(raw) }
 
 type debugTransport struct{ handler http.Handler }
 
+// RoundTrip 在测试进程内将 HTTP 请求交给真实管理 Handler。
 func (d debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	w := httptest.NewRecorder()
 	d.handler.ServeHTTP(w, req)

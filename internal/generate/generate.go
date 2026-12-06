@@ -1,4 +1,4 @@
-// Package generate 按组件入口包扫描所属 module 的源码，生成资源登记代码。
+// Package generate 按组件入口包扫描所属 module 的源码，收集构建资源。
 //
 // 命令、文本匹配与事件登记在插件对象上。
 // 入口包按调用方 module 的构建列表解析，支持模块缓存中的第三方组件。
@@ -9,7 +9,7 @@
 // 构建入口的 i18n/*.json 按声明检查并将原文嵌入生成代码。
 // commands 仅检查结构，覆盖路径与实际注册命令的对应由 SDK 在 Run 收集注册时检查。
 //
-// 包的组成：[Scan] 接收 [Options]，返回描述、源码与 [Diagnostic] 汇总的 [Result]。
+// 包的组成：[Scan] 接收 [Options]，返回描述、资源绑定与 [Diagnostic] 汇总的 [Result]。
 package generate
 
 import (
@@ -29,10 +29,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
 const sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
+const toolPath = sdkPath + "/tool"
 
 // Options 指定构建入口和目标环境。
 type Options struct {
@@ -43,6 +44,11 @@ type Options struct {
 	Resources                 map[string][]byte // 可选的工程资源快照，键为相对路径；nil 时读取工程文件。
 	CGOEnabled                string            // 空值沿用 Go 环境；正式构建传 "0"，与编译视图一致。
 	RequireAdapterConstructor bool              // 正式工程要求 New 返回 adapter.Adapter[I] 实现；开发构建保留原入口约定。
+	ModFile                   string            // 临时 go.mod；工作区模式留空。
+	ModMode                   string            // 空值保留工具链的模块解析模式。
+	WorkFile                  string            // 临时 go.work；空值沿用工具链环境。
+	BuildFlags                []string          // 与扫描共用的 Go 构建选项。
+	SourceOverlay             Overlay           // Go 构建选项选择的源码替换表，键为绝对路径。
 	Toolchain                 Toolchain         // 零值使用 PATH 中的 go 与当前进程环境。
 }
 
@@ -80,25 +86,47 @@ func (t Toolchain) Command(ctx context.Context, dir string, stderr *bytes.Buffer
 	return cmd
 }
 
+// Command 按相同目标、构建选项和模块视图构造 go list 或 go build。
+func (o Options) Command(ctx context.Context, dir string, stderr *bytes.Buffer, action string, args ...string) *exec.Cmd {
+	flags := []string{action}
+	if len(o.Tags) != 0 {
+		flags = append(flags, "-tags", strings.Join(o.Tags, ","))
+	}
+	if o.ModMode != "" {
+		flags = append(flags, "-mod", o.ModMode)
+	}
+	flags = append(flags, o.BuildFlags...)
+	if o.ModFile != "" {
+		flags = append(flags, "-modfile", o.ModFile)
+	}
+	cmd := o.Toolchain.Command(ctx, dir, stderr, append(flags, args...)...)
+	for _, pair := range [][2]string{{"GOOS", o.GOOS}, {"GOARCH", o.GOARCH}, {"CGO_ENABLED", o.CGOEnabled}, {"GOWORK", o.WorkFile}} {
+		if pair[1] != "" {
+			cmd.Env = append(cmd.Env, pair[0]+"="+pair[1])
+		}
+	}
+	return cmd
+}
+
 // Diagnostic 携带一条源码或组件资源问题的位置和说明。
 type Diagnostic struct {
 	Pos     string // 相对 Dir 的文件:行:列；JSON 资源使用文件:JSON 路径。
 	Message string
 }
 
-// Result 保存扫描描述、生成源码和全部构建诊断。
+// Result 保存扫描描述、资源绑定和全部构建诊断。
 type Result struct {
-	PluginConstructor string              // 插件的导入路径.New；Adapter 或只有实例声明时为空。
-	AdapterType       string              // Adapter 的导入路径.具体类型名；插件或只有实例声明时为空。
-	HTTP              bool                // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
-	ConfigSchema      []byte              // plugin_config_schema.json 的规范 JSON；没有该文件时为 nil
-	Source            []byte              // 完整 gofmt 源码；有诊断或只有实例声明时为 nil。
-	Generated         generated.Resources // 本次扫描取得的全部只读资源。
+	PluginConstructor string                      // 插件的导入路径.New；Adapter 或只有实例声明时为空。
+	AdapterType       string                      // Adapter 的导入路径.具体类型名；插件或只有实例声明时为空。
+	HTTP              bool                        // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
+	ConfigSchema      []byte                      // plugin_config_schema.json 的规范 JSON；没有该文件时为 nil
+	Binding           *componentresources.Binding // 有诊断或只有实例声明时为 nil。
 	Diagnostics       []Diagnostic
 }
 
 type listedPackage struct {
 	Dir, ImportPath, Name string
+	Root                  string // 标准库所在的 GOROOT。
 	GoFiles               []string
 	CgoFiles              []string // 仅在 GoFiles 为空时定位缺根诊断
 	CompiledGoFiles       []string // -compiled 选出的源码，包含 cgo 生成文件。
@@ -119,6 +147,7 @@ type declaration struct {
 
 type scan struct {
 	resources                 map[string][]byte
+	overlay                   Overlay
 	result                    Result
 	files                     *token.FileSet
 	dir                       string
@@ -135,9 +164,9 @@ type scan struct {
 	syntax                    map[string][]*ast.File
 }
 
-// Scan 按目标环境扫描源码与文案资源并生成嵌入代码。输入问题记入 Diagnostics；
+// Scan 按目标环境扫描源码与文案资源并组装入口绑定。输入问题记入 Diagnostics；
 // 工具链或 IO 失败返回 error，go list 失败时保留 stderr。
-// 有实例声明且没有插件 New 时仅检查实例声明，返回的 PluginConstructor 为空、Source 为 nil。
+// 有实例声明且没有插件 New 时仅检查实例声明，返回的 PluginConstructor 为空、Binding 为 nil。
 func Scan(ctx context.Context, opt Options) (*Result, error) {
 	// 1. 由调用方的 module 构建列表定位入口，再读取该入口的资源。
 	dir, err := filepath.Abs(opt.Dir)
@@ -149,9 +178,9 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve plugin directory links: %w", err)
 	}
-	s := &scan{files: token.NewFileSet(), dir: dir, resources: opt.Resources, requireAdapterConstructor: opt.RequireAdapterConstructor, syntax: make(map[string][]*ast.File)}
+	s := &scan{files: token.NewFileSet(), dir: dir, resources: opt.Resources, overlay: opt.SourceOverlay, requireAdapterConstructor: opt.RequireAdapterConstructor, syntax: make(map[string][]*ast.File)}
 	if opt.Package == "" {
-		hasSource, err := hasBuildSource(dir)
+		hasSource, err := s.hasBuildSource()
 		if err != nil {
 			return nil, err
 		}
@@ -171,26 +200,12 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 			}
 		}
 	}
-	args := []string{"list", "-deps", "-json"}
-	if len(opt.Tags) > 0 {
-		args = append(args, "-tags", strings.Join(opt.Tags, ","))
-	}
 	target := opt.Package
 	if target == "" {
 		target = "."
 	}
-	args = append(args, target)
 	var stderr bytes.Buffer
-	cmd := opt.Toolchain.Command(ctx, dir, &stderr, args...)
-	if opt.GOOS != "" {
-		cmd.Env = append(cmd.Env, "GOOS="+opt.GOOS)
-	}
-	if opt.GOARCH != "" {
-		cmd.Env = append(cmd.Env, "GOARCH="+opt.GOARCH)
-	}
-	if opt.CGOEnabled != "" {
-		cmd.Env = append(cmd.Env, "CGO_ENABLED="+opt.CGOEnabled)
-	}
+	cmd := opt.Command(ctx, dir, &stderr, "list", "-deps", "-json", target)
 	output, err := opt.Toolchain.Output(ctx, cmd, &stderr)
 	if err != nil {
 		return nil, fmt.Errorf("go list: %w\n%s", err, stderr.String())
@@ -217,7 +232,6 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return nil, fmt.Errorf("go list did not return an entry package in %s", dir)
 	}
 	s.dir = s.entry.Dir
-	dir = s.dir
 	if err := s.readProject(); err != nil {
 		return nil, err
 	}
@@ -233,7 +247,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return &s.result, nil
 	}
 	if instanceSchema {
-		hasSource, err := hasBuildSource(dir)
+		hasSource, err := s.hasBuildSource()
 		if err != nil {
 			return nil, err
 		}
@@ -284,27 +298,34 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return strings.Compare(a.Message, b.Message)
 	})
 
-	// 3. 诊断阻止生成；成功时统一格式化完整嵌入源码。
+	// 3. 诊断通过后发布只读绑定，main 使用运行时 Schema ID 的入口名称。
 	if len(s.result.Diagnostics) == 0 {
-		s.result.Generated = generated.Resources{Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON, ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames}
-		s.result.Source, err = s.source()
-		if err != nil {
-			return nil, err
+		entry := s.entry.ImportPath
+		if s.entry.Name == "main" {
+			entry = "main"
 		}
+		s.result.Binding = &componentresources.Binding{Entry: entry, Resources: componentresources.Resources{
+			Manifest: s.projectManifest, ConfigSchema: s.result.ConfigSchema, AdapterConfigSchema: s.instanceJSON,
+			ServiceSchemas: s.serviceSchemas, I18n: s.i18nFiles, ParamNames: s.paramNames,
+		}}
 	}
 	return &s.result, nil
 }
 
+// position 将 AST 位置转换为生成诊断使用的源码位置。
 func (s *scan) position(pos token.Pos) string {
 	p := s.files.PositionFor(pos, false)
 	return fmt.Sprintf("%s:%d:%d", p.Filename, p.Line, p.Column)
 }
+
+// diagnostic 生成带源码位置与说明的扫描诊断。
 func (s *scan) diagnostic(pos token.Pos, message string) {
 	s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{s.position(pos), message})
 }
 
+// parseFile 读取构建视图中的源码，诊断沿用作者工程中的文件名。
 func (s *scan) parseFile(path string) (*ast.File, error) {
-	source, err := os.ReadFile(path)
+	source, err := s.overlay.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -325,6 +346,7 @@ func (s *scan) parseFile(path string) (*ast.File, error) {
 	return file, nil
 }
 
+// readFile 把已解析的源码加入包的 AST 列表，并登记入口包的 New 声明。
 func (s *scan) readFile(pkg listedPackage, path string) error {
 	// 1. 在文件系统边界读取文件，解析器统一使用相对入口目录的文件名。
 	file, err := s.parseFile(path)
@@ -346,6 +368,7 @@ func (s *scan) readFile(pkg listedPackage, path string) error {
 	return nil
 }
 
+// checkTypes 确认入口包只声明一个 New，写入 PluginConstructor 或追加诊断。
 func (s *scan) checkTypes() {
 	if len(s.constructors) != 1 {
 		files := s.entry.GoFiles

@@ -168,6 +168,7 @@ func (b *Bus) counterLocked(id string) *Stats {
 	return stats
 }
 
+// publish 验证事件发布者的命名空间及载荷契约，再按订阅分发并返回事件 ID。
 func (b *Bus) publish(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	if ctx.Err() != nil {
 		b.opt.Metrics.Add(caller.PluginID, "bus", "cancelled")
@@ -260,6 +261,7 @@ func (b *Bus) publish(ctx context.Context, caller router.Caller, in *wire.Inboun
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: validate.SchemaVersion, Bytes: encoded}}
 }
 
+// send 从订阅队列发送事件，随订阅终止释放排队和发送资源。
 func (b *Bus) send(sub *subscriber) {
 	for {
 		// 1. 锁内取出一条；空队列只等待信号或本次订阅被撤销。
@@ -331,10 +333,12 @@ func (b *Bus) dropLocked(sub *subscriber, ev *pb.BusEvent, reason metrics.Reason
 	return droppedEvent{pluginID: sub.id, eventName: ev.GetEventName(), count: sub.stats.Dropped}
 }
 
+// warnDrop 记录订阅者丢弃的事件、累计数量和原因。
 func (b *Bus) warnDrop(d droppedEvent, reason string) {
 	slog.Warn(fmt.Sprintf("Dropped bus event %s for component %s after %d total drops: %s", d.eventName, d.pluginID, d.count, reason), "plugin_id", d.pluginID, "event_name", d.eventName, "dropped", d.count, "reason", reason)
 }
 
+// failure 构造带指定错误码的发布失败响应。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }

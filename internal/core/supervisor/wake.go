@@ -50,6 +50,7 @@ func NewWaker(opt WakeOptions) *Waker {
 	return &Waker{opt: opt, plugins: make(map[string]*wakePlugin)}
 }
 
+// plugin 读取或创建插件的唤醒状态。调用方须持有 w.mu。
 func (w *Waker) plugin(id string) *wakePlugin {
 	p := w.plugins[id]
 	if p == nil {
@@ -59,6 +60,7 @@ func (w *Waker) plugin(id string) *wakePlugin {
 	return p
 }
 
+// notify 关闭本轮变更通知并创建下一轮通道。调用方须持有 w.mu。
 func (p *wakePlugin) notify() {
 	close(p.changed)
 	p.changed = make(chan struct{})
@@ -104,7 +106,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 		if err != nil {
 			return nil, err
 		}
-		if in.Uninstalled || in.Source == "" || in.Source == "dev" || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
+		if in.Uninstalled || !in.UsesRouteSnapshot() {
 			return nil, wakeError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin has no installed independent runtime")
 		}
 		enabled, err := w.opt.Store.Enabled(ctx, pluginID)
@@ -201,6 +203,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 	}
 }
 
+// start 执行共享唤醒并确认启动完成绑定，随后发布成功或失败并唤醒等待者。
 func (w *Waker) start(ctx context.Context, id string, p *wakePlugin) {
 	w.count(id, "started")
 	running, err := w.opt.Start(ctx, id)
@@ -221,6 +224,7 @@ func (w *Waker) start(ctx context.Context, id string, p *wakePlugin) {
 	w.mu.Unlock()
 }
 
+// count 在已配置回调时记录唤醒计数及对应诊断。
 func (w *Waker) count(id, reason string) {
 	if w.opt.Count != nil {
 		w.opt.Count(id, reason)
@@ -253,7 +257,7 @@ func (w *Waker) count(id, reason string) {
 	}
 }
 
-// preparing/failed 也覆盖管理启动与候选激活，使等待者观察到共享启动以外的失败。
+// preparing 在新一轮启动或候选准备且尚无当前 Session 时，清除上一轮失败并通知等待者。
 func (w *Waker) preparing(id string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -264,6 +268,7 @@ func (w *Waker) preparing(id string) {
 	}
 }
 
+// failed 在尚无可继续服务的当前 Session 时发布启动失败，供共享唤醒的等待者读取。
 func (w *Waker) failed(id string, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -274,6 +279,7 @@ func (w *Waker) failed(id string, err error) {
 	}
 }
 
+// wakeFailure 将启动失败映射为唤醒协议错误并保留原始错误链。
 func wakeFailure(err error) error {
 	var validation *validate.Error
 	var phase *host.PhaseError
@@ -286,10 +292,12 @@ func wakeFailure(err error) error {
 	return err
 }
 
+// wakeError 构造带指定错误码的唤醒失败。
 func wakeError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// wakeContextError 将调用上下文结束转换为取消或期限错误，并保留原始原因。
 func wakeContextError(err error) error {
 	code := pb.ErrorCode_ERROR_CODE_CANCELLED
 	if errors.Is(err, context.DeadlineExceeded) {

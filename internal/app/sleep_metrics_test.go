@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
+	"github.com/AlonaBot/AlonaBot/internal/core/process"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"google.golang.org/protobuf/proto"
 )
@@ -79,11 +81,10 @@ func TestSleepMetrics(t *testing.T) {
 	h.expect("PUT", "/api/v1/plugins/"+id+"/sleep-policy", map[string]string{"policy": "never"}, true, http.StatusOK, "")
 	since := time.Now()
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(t.Context(), id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
-	firstSession := core.assembly.waker.Activity(id).Session
 	injectIdleCommand(t, core, "/arm")
 	select {
 	case <-armed:
@@ -110,7 +111,7 @@ func TestSleepMetrics(t *testing.T) {
 	if err != nil || len(tasks) != 1 || tasks[0].Key != "once" || tasks[0].PayloadJSON != `{"Marker":"keep-args"}` || tasks[0].At.IsZero() {
 		t.Fatalf("initial tasks=%+v error=%v", tasks, err)
 	}
-	db, err := sql.Open("sqlite", filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +123,7 @@ func TestSleepMetrics(t *testing.T) {
 	assertPreserved := func() {
 		t.Helper()
 		generation, err := core.store.Active(t.Context(), id)
-		if err != nil || generation != original.GenerationID {
+		if err != nil || generation != initialGeneration {
 			t.Fatalf("active generation=%s error=%v", generation, err)
 		}
 		config, err := core.store.GenerationConfig(t.Context(), generation)
@@ -180,10 +181,12 @@ func TestSleepMetrics(t *testing.T) {
 	h.expect("GET", "/api/v1/plugins/"+id+"/runtime", nil, true, http.StatusOK, `"state":"SUSPENDED"`)
 	assertCounts(1, 0)
 	assertPreserved()
-	select {
-	case <-firstSession.Done():
-	default:
-		t.Fatal("suspended Session is still open")
+	lock, err := process.LockRuntime(filepath.Join(h.dir, "plugins", id))
+	if err != nil {
+		t.Fatalf("suspended component retained its runtime lock: %v", err)
+	}
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
 	}
 
 	// 2. 百个请求先全部写出；OnReady 放行前保持零交付，放行后每个序号仅交付一次。
@@ -238,11 +241,6 @@ func TestSleepMetrics(t *testing.T) {
 		defer mu.Unlock()
 		return len(deliveries) == requests
 	})
-	current, ok := core.assembly.router.Caller(id)
-	if !ok || current == original || current.GenerationID != original.GenerationID || core.assembly.waker.Activity(id).Session == firstSession {
-		t.Fatalf("shared wake Caller=%+v original=%+v", current, original)
-	}
-	secondSession := core.assembly.waker.Activity(id).Session
 	assertCounts(2, 1)
 	deliveryOpen.Do(func() { close(deliveryGate) })
 	for range requests {
@@ -262,11 +260,7 @@ func TestSleepMetrics(t *testing.T) {
 	// 3. 认证管理 API 切回常驻，恢复原代次且持续保持 ACTIVE。
 	h.expect("PUT", "/api/v1/core/sleep", map[string]string{"mode": "always_on", "idle_timeout": "150ms"}, true, http.StatusOK, "")
 	waitIdleRuntime(t, core, id, state.RuntimeActive)
-	resident, ok := core.assembly.router.Caller(id)
-	if !ok || resident == current || resident.GenerationID != original.GenerationID || core.assembly.waker.Activity(id).Session == secondSession {
-		t.Fatalf("always_on Caller=%+v previous=%+v", resident, current)
-	}
-	time.Sleep(2*idleCheckInterval + 150*time.Millisecond)
+	time.Sleep(2*coreruntime.IdleCheckInterval + 150*time.Millisecond)
 	h.expect("GET", "/api/v1/plugins/"+id+"/runtime", nil, true, http.StatusOK, `"state":"ACTIVE"`)
 	h.expect("GET", "/api/v1/core/sleep", nil, true, http.StatusOK, `"mode":"always_on"`)
 	assertPreserved()
@@ -291,7 +285,7 @@ func TestSleepMetrics(t *testing.T) {
 		session, _ := record.Attrs["lifecycle_session_id"].(string)
 		phase, _ := record.Attrs["phase"].(string)
 		duration, err := strconv.ParseInt(fmt.Sprint(record.Attrs["duration_ns"]), 10, 64)
-		if record.Level != slog.LevelDebug || record.Attrs["generation_id"] != original.GenerationID || record.Attrs["executed"] != true || record.Attrs["outcome"] != "success" || duration <= 0 || err != nil {
+		if record.Level != slog.LevelDebug || record.Attrs["generation_id"] != initialGeneration || record.Attrs["executed"] != true || record.Attrs["outcome"] != "success" || duration <= 0 || err != nil {
 			t.Fatalf("callback metric=%+v parse=%v", record, err)
 		}
 		if phase == "OnReady" && record.Attrs["session_id"] != session {
@@ -313,7 +307,7 @@ func TestSleepMetrics(t *testing.T) {
 		if len(sessions) == 0 {
 			wantReason = "first_install"
 		}
-		if record.Level != slog.LevelDebug || record.Attrs["generation_id"] != original.GenerationID || record.Attrs["activation_reason"] != wantReason || decodeErr != nil || len(decoded) != 16 || sessions[session] || !reflect.DeepEqual(callbacks[session], map[string]int{"OnStart": 1, "OnReady": 1}) {
+		if record.Level != slog.LevelDebug || record.Attrs["generation_id"] != initialGeneration || record.Attrs["activation_reason"] != wantReason || decodeErr != nil || len(decoded) != 16 || sessions[session] || !reflect.DeepEqual(callbacks[session], map[string]int{"OnStart": 1, "OnReady": 1}) {
 			t.Fatalf("cold-start association=%+v callbacks=%v", record, callbacks)
 		}
 		for _, key := range []string{"pid", "duration_ns", "prepare_ns", "activate_ns"} {
@@ -340,6 +334,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
  "github.com/AlonaBot/AlonaBot/sdk/task"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func observe(event string) error {
  response,err:=http.Get("AUDIT_URL/"+event);if err!=nil{return err}
@@ -371,11 +366,11 @@ func New() *sdk.Plugin {
   if _,err:=reminder.At(c,time.Now().Add(time.Hour),ReminderArgs{Marker:"keep-args"},task.Key("once"));err!=nil{return err}
   return observe("armed")
  })
- p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   index:=r.URL.Query().Get("index")
   if err:=observe("http?index="+index);err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
   io.WriteString(w,index)
- })
+ })})
  return p
 }
 func main(){if err:=sdk.Run(New());err!=nil{panic(err)}}

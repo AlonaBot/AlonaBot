@@ -94,10 +94,12 @@ func (a *Auth) bootstrapConnection(r *http.Request) bool {
 	return true
 }
 
+// localBootstrap 要求本机连接与同源请求同时成立。
 func (a *Auth) localBootstrap(r *http.Request) bool {
 	return a.bootstrapConnection(r) && a.validOrigin(r)
 }
 
+// bootstrap 向本机同源浏览器返回尚未确认的管理令牌，同时创建与当前凭证代次绑定的会话。
 func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !a.localBootstrap(r) {
@@ -148,6 +150,7 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// confirmBootstrap 验证同源 Cookie 会话与 CSRF，并持久确认当前凭证代次。
 func (a *Auth) confirmBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	a.credentials.Lock()
@@ -190,6 +193,7 @@ func (a *Auth) confirmed(generation int64) (bool, error) {
 	return confirmed == generation, nil
 }
 
+// confirmGeneration 原子发布当前凭证代次的首次领取确认标记。
 func (a *Auth) confirmGeneration(generation int64) (err error) {
 	file, err := os.CreateTemp(filepath.Dir(a.firstTokenPath), ".admin-confirm-*")
 	if err != nil {
@@ -204,6 +208,7 @@ func (a *Auth) confirmGeneration(generation int64) (err error) {
 	return os.Rename(file.Name(), a.firstTokenPath+".confirmed")
 }
 
+// removeTemporary 删除临时领取文件，文件已消失时视为清理完成。
 func removeTemporary(name string) error {
 	err := os.Remove(name)
 	if errors.Is(err, os.ErrNotExist) {

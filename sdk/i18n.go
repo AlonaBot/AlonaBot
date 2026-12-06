@@ -19,8 +19,9 @@ type translationSession struct {
 	warned        sync.Map // [2]string{key, problem}；同一 Session 内并发去重。
 }
 
+// collectI18n 解析本次绑定的翻译目录，向登记结果发布只读视图。
 func collectI18n(root *Plugin, reg *registration) error {
-	catalog, problems := i18n.Parse(generatedFor(root).I18n)
+	catalog, problems := i18n.Parse(root.binding.Resources.I18n)
 	var errs []error
 	for _, problem := range problems {
 		errs = append(errs, fmt.Errorf("%s:%s: %s", problem.File, problem.Key, problem.Message))

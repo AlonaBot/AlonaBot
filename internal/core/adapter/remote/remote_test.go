@@ -33,6 +33,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
@@ -46,7 +47,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -57,6 +58,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 )
@@ -72,29 +74,30 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	var err error
-	if mode == "plugin" || mode == "command-plugin" || mode == "stream-plugin" || mode == "names-plugin" {
-		err = sdk.Run(newLoopPlugin())
-	} else if mode == "plugin-object" {
-		err = sdk.Run(newObjectPlugin())
-	} else if mode == "options-plugin" {
-		err = sdk.Run(newOptionsPlugin())
-	} else if mode == "http-upgrade" {
-		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
-		genresources.Bind(a, genresources.Resources{})
-		err = sdk.RunAdapter(a)
-	} else {
-		switch mode {
-		case "actions", "delete-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
-		case "media-adapter", "actions-media":
-			err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
-		case "stream-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
-		case "commands-adapter":
-			err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
-		default:
-			err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
+	switch mode {
+	case "plugin", "command-plugin", "stream-plugin", "names-plugin":
+		var resources componentresources.Resources
+		if mode == "command-plugin" {
+			resources.I18n = commandCatalog()
 		}
+		err = runFixturePlugin(newLoopPlugin(), resources)
+	case "plugin-object":
+		err = runFixturePlugin(newObjectPlugin(), componentresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
+	case "options-plugin":
+		err = runFixturePlugin(newOptionsPlugin(), componentresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
+	case "http-upgrade":
+		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
+		err = inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
+	case "actions", "delete-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
+	case "media-adapter", "actions-media":
+		err = runLoopAdapter(func(i *loopInstance) *mediaLoopInstance { return &mediaLoopInstance{i} })
+	case "stream-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *editingLoop { return &editingLoop{i} })
+	case "commands-adapter":
+		err = runLoopAdapter(func(i *loopInstance) *commandLoop { return &commandLoop{i} })
+	default:
+		err = runLoopAdapter(func(i *loopInstance) *loopInstance { return i })
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -103,12 +106,14 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
+// runFixturePlugin 启动复用当前测试二进制的插件进程，并显式提供资源。
+func runFixturePlugin(p *sdk.Plugin, resources componentresources.Resources) error {
+	return inproc.PluginProcess(p, componentresources.Binding{Entry: inproc.PluginEntry(p), Resources: resources})
+}
+
+// newLoopPlugin 构造协议夹具的命令和事件入口。
 func newLoopPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
-	if os.Getenv(helperEnv) == "command-plugin" {
-		genresources.Bind(p, genresources.Resources{I18n: commandCatalog()})
-	}
 	registerLoopEvents(p)
 	registerLoopCommands(p)
 	return p
@@ -139,6 +144,7 @@ type loopActionResult struct {
 	Value string `json:"value"`
 }
 
+// observe 将观察路由收到的事件、Actor 权限和扩展载荷写入审计文件。
 func observe(route string, c interface {
 	Event() *message.Event
 	ChatType() message.ChatType
@@ -245,17 +251,16 @@ type loopAdapter[I loopPlatformInstance] struct{ create func(*loopInstance) I }
 // runLoopAdapter 运行指定方法集的真实 SDK 子进程，并绑定测试构建资源。
 func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error {
 	a := &loopAdapter[I]{create: create}
-	genresources.Bind(a, genresources.Resources{})
-	return sdk.RunAdapter(a)
+	return inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 }
 
 const httpPlatformToken = "loop-platform-test-token"
 
 type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
-// HTTP 声明公开平台凭证入口；最小 WebSocket echo 只收发四字节文本帧。
-func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
-	return []sdkadapter.HTTPRoute{{Method: "GET", Path: "/ws", Auth: sdkadapter.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// RegisterHTTP 登记验证平台凭证的 WebSocket 回环路由，回显四字节文本帧。
+func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
+	web.Register(routes, web.Route{Method: http.MethodGet, Path: "/ws", Auth: web.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Header.Get("Authorization") == "" {
 			token = r.URL.Query().Get("access_token")
@@ -302,9 +307,10 @@ func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
 				return
 			}
 		}
-	})}}
+	})})
 }
 
+// remoteHTTPUpgrade 经实际 HTTP 入口发送升级请求，并返回用于核对连接生命周期的句柄。
 func remoteHTTPUpgrade(t *testing.T, address, target, authorization string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", address, 3*time.Second)
@@ -428,6 +434,7 @@ func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.D
 	return &sdkadapter.ActionResult[loopActionResult]{Raw: result}, safe
 }
 
+// expectedDescriptor 构造用于比对的平台注册声明，包含权限关系和扩展事件 Schema。
 func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 	t.Helper()
 	schema, err := jsonschema.For[poke](nil)
@@ -521,6 +528,7 @@ type loopInstance struct {
 	segments                       bool
 }
 
+// Account 返回回环实例的平台账号与显示信息。
 func (i *loopInstance) Account() sdkadapter.Account {
 	return sdkadapter.Account{ID: i.account, DisplayName: i.displayName, Username: i.username}
 }
@@ -568,6 +576,8 @@ func (i *deletingLoop) Delete(ctx context.Context, target string, ids []string) 
 	}
 	return result, safe
 }
+
+// Stop 模拟平台停机，stop-error 账号首次停机返回错误，随后可再次停止。
 func (i *loopInstance) Stop(context.Context) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -577,6 +587,8 @@ func (i *loopInstance) Stop(context.Context) error {
 	}
 	return nil
 }
+
+// SendChain 模拟回环发送，根据消息文本触发测试事件或返回平台回执。
 func (i *loopInstance) SendChain(ctx context.Context, target string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -651,12 +663,15 @@ type eventSink struct {
 	events []*pb.Event
 }
 
+// Deliver 将收到的 Core 事件深拷贝后追加到测试探针。
 func (s *eventSink) Deliver(_ context.Context, ev *pb.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, proto.Clone(ev).(*pb.Event))
 	return nil
 }
+
+// snapshot 返回探针内已收到事件的独立切片。
 func (s *eventSink) snapshot() []*pb.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -668,16 +683,20 @@ type processLog struct {
 	b  bytes.Buffer
 }
 
+// Line 将子进程的一行输出追加到共享测试缓冲。
 func (l *processLog) Line(_, _ string, b []byte) { l.mu.Lock(); defer l.mu.Unlock(); l.b.Write(b) }
-func (*processLog) SetSession([]byte)            {}
 
+// SetSession 忽略测试子进程的 Session 标识更新。
+func (*processLog) SetSession([]byte) {}
+
+// Write 将日志字节写入共享的测试日志缓冲。
 func (l *processLog) Write(b []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.Write(b)
 }
 
-// SetDefault 会同时修改 log 包的输出与标志，清理时一并恢复。
+// setDefaultLogger 安装默认测试 Logger，并在测试结束时恢复 slog 以及 log 的原输出和标志。
 func setDefaultLogger(t *testing.T, logger *slog.Logger) {
 	t.Helper()
 	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
@@ -689,6 +708,7 @@ func setDefaultLogger(t *testing.T, logger *slog.Logger) {
 	})
 }
 
+// setup 创建临时状态库并组装可启动回环子进程的规范。
 func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	t.Helper()
 	ctx := context.Background()
@@ -718,6 +738,7 @@ func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	return store, supervisor.Spec{PluginID: "loop-package", Role: state.RoleAdapter, AdapterID: "loop", PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: digest, GenerationID: "gen", Bootstrap: &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen", CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}, NewCandidate: true, Limits: limits, Stop: host.NewStopTiming(values), Log: logs, ExtraEnv: map[string]string{helperEnv: "adapter", "GORACE": "atexit_sleep_ms=0"}}, logs
 }
 
+// openMediaStore 在测试临时目录创建媒体存储。
 func openMediaStore(t *testing.T) *media.Store {
 	t.Helper()
 	store, err := media.Open(t.TempDir(), media.NewLimits(tune.Defaults()), time.Now)
@@ -894,7 +915,7 @@ func TestRemoteLifecycle(t *testing.T) {
 		}
 	}
 	spec.NewCandidate = false
-	running = launch()
+	launch()
 	restored, _ := registry.Get("two")
 	if restored.(adapter.MediaSession).MediaSessionKey() == oldSessionKey || oldInstance.(adapter.MediaSession).MediaSessionKey() != oldSessionKey {
 		t.Fatal("restored instance reused its old media session or changed the old instance identity")
@@ -1301,10 +1322,12 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 	}
 }
 
+// commandCatalog 返回回环 Adapter 命令菜单使用的本地化资源。
 func commandCatalog() map[string][]byte {
 	return map[string][]byte{"zh-CN.json": []byte(`{"commands":{"ping":{"description":"测试机器人"},"rss add":{"description":"添加订阅"}}}`)}
 }
 
+// SyncCommands 记录回环平台收到的命令菜单，供测试核对。
 func (i *commandLoop) SyncCommands(_ context.Context, commands []sdkadapter.CommandMenuItem) *errcode.Error {
 	encoded, err := json.Marshal(commands)
 	if err != nil {
@@ -1457,6 +1480,7 @@ type streamObservation struct {
 	At                  time.Time
 }
 
+// Edit 记录流式消息编辑并返回对应的发送回执。
 func (i *editingLoop) Edit(_ context.Context, target string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -1759,6 +1783,7 @@ func TestCommandNameOverride(t *testing.T) {
 
 const objectConfigSchema = `{"root":{"type":"string","default":"whole"},"part":{"type":"object","items":{"prefix":{"type":"string","default":"config"}}}}`
 
+// objectI18n 返回对象式命令的本地化资源。
 func objectI18n() map[string][]byte {
 	return map[string][]byte{"en-US.json": []byte(`{"messages":{"object.reply":"{prefix}|{name}|{count}|{tail}"}}`)}
 }
@@ -1766,7 +1791,6 @@ func objectI18n() map[string][]byte {
 // newObjectPlugin 让结构体命令同时读取插件与子插件配置，并用本地化文案返回绑定参数。
 func newObjectPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
 	sub := p.Sub("part").Permission(permissionapi.Anyone)
 	values := sub.Config()
 
@@ -1788,6 +1812,7 @@ type objectLoopSink struct {
 	events chan *pb.Event
 }
 
+// Deliver 将事件副本通知测试，再把原事件交给 Router。通知期间取消时返回上下文错误。
 func (s *objectLoopSink) Deliver(ctx context.Context, ev *pb.Event) error {
 	select {
 	case s.events <- proto.CloneOf(ev):
@@ -1878,9 +1903,9 @@ func TestPluginObjectCommand(t *testing.T) {
 
 const optionsConfigSchema = `{"selection":{"type":"object","items":{"choice":{"type":"string","options_from":{"source":"options-plugin/choices","filter":{"group":"all"}}}}}}`
 
+// newOptionsPlugin 声明供配置页面查询的测试选项。
 func newOptionsPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
 	optionsapi.Serve(p, "choices", func(_ context.Context, q optionsapi.Query) (optionsapi.Page, error) {
 		if q.Filter["group"] != "all" {
 			return optionsapi.Page{}, fmt.Errorf("missing schema filter")

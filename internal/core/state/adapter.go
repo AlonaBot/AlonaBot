@@ -34,6 +34,7 @@ func (s *Store) ObserveAdapterEvent(ctx context.Context, pluginID, instanceID st
 	return s.recordAdapterEvent(ctx, pluginID, instanceID, nil, chat, menu, membership, false)
 }
 
+// recordAdapterEvent 在同一事务内保存需要更新的 Adapter 游标、会话、菜单和成员状态。
 func (s *Store) recordAdapterEvent(ctx context.Context, pluginID, instanceID string, cursor []byte, chat *Chat, menu *CommandMenuChat, membership *bool, saveCursor bool) error {
 	now := time.Now().UTC()
 	return s.tx(ctx, func(tx *gorm.DB) error {

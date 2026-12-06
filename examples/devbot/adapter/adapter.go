@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const adapterID = "devloop"
@@ -34,9 +35,9 @@ func New() adapter.Adapter[*Instance] {
 	return &loopback{clients: make(map[string]adapter.Core), files: make(map[string]map[string][]byte)}
 }
 
-// HTTP 提供向开发回环账号交付消息的私有路由。
-func (a *loopback) HTTP() []adapter.HTTPRoute {
-	return []adapter.HTTPRoute{{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
+func (a *loopback) RegisterHTTP(routes web.Registrar) {
+	web.Register(routes, web.Route{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
@@ -69,7 +70,8 @@ func (a *loopback) HTTP() []adapter.HTTPRoute {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})}, a.mediaRoute()}
+	})})
+	web.Register(routes, a.mediaRoute())
 }
 
 // Start 打开回环账号并登记交付入口。

@@ -36,6 +36,7 @@ func (s *Store) AddURLService(m *router.Mux, baseURL *url.URL) {
 	m.Handle(wire.ServiceMediaURL, s.operation(s.mediaURL))
 }
 
+// mediaURL 为本 Session 持有的平台租约签发绑定主机名的媒体下载地址。
 func (s *Store) mediaURL(_ context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	request := &pb.MediaURLRequest{}
 	if err := decode(in, request); err != nil {

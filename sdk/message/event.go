@@ -162,6 +162,7 @@ type BotOnlinePayload struct{ AdapterID, AdapterInstanceID, AccountID, AccountDi
 // CommandMenuReadyPayload 通知相关插件接管手动菜单；ChatID 为空表示整个实例就绪。
 type CommandMenuReadyPayload struct{ AdapterID, AdapterInstanceID, AccountID, ChatID string }
 
+// payload 将命令菜单就绪载荷纳入 Payload 类型集合。
 func (*CommandMenuReadyPayload) payload() {}
 
 // OfflineReason 指定实例离线的原因。
@@ -186,24 +187,35 @@ type AdapterEventPayload struct {
 	PayloadJSON string
 }
 
+// payload 将新消息载荷纳入 Payload 类型集合。
 func (*CreatedPayload) payload() {}
 
+// payload 将消息编辑载荷纳入 Payload 类型集合。
 func (*EditedPayload) payload() {}
 
+// payload 将消息删除载荷纳入 Payload 类型集合。
 func (*DeletedPayload) payload() {}
 
+// payload 将按钮点击载荷纳入 Payload 类型集合。
 func (*ButtonClickedPayload) payload() {}
 
+// payload 将成员变动载荷纳入 Payload 类型集合。
 func (*MemberPayload) payload() {}
 
+// payload 将回应新增载荷纳入 Payload 类型集合。
 func (*ReactionAddedPayload) payload() {}
 
+// payload 将命令调用载荷纳入 Payload 类型集合。
 func (*CommandInvokedPayload) payload() {}
 
+// payload 将定时触发载荷纳入 Payload 类型集合。
 func (*ScheduledPayload) payload() {}
 
+// payload 将机器人上线载荷纳入 Payload 类型集合。
 func (*BotOnlinePayload) payload() {}
 
+// payload 将机器人离线载荷纳入 Payload 类型集合。
 func (*BotOfflinePayload) payload() {}
 
+// payload 将 Adapter 自定义事件载荷纳入 Payload 类型集合。
 func (*AdapterEventPayload) payload() {}

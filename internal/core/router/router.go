@@ -60,7 +60,10 @@ type inFlightKey struct {
 // FromInstance 把真实宿主实例接入路由器，激活状态从宿主实时读取。
 func FromInstance(in *host.Instance) Plugin { return &instancePlugin{instance: in} }
 
+// PluginID 返回宿主实例绑定的组件 ID。
 func (p *instancePlugin) PluginID() string { return p.instance.PluginID }
+
+// Activated 在宿主已激活且 Session 尚未结束时返回 true。
 func (p *instancePlugin) Activated() bool {
 	if p.instance.State() != host.StateActivated {
 		return false
@@ -72,13 +75,22 @@ func (p *instancePlugin) Activated() bool {
 		return true
 	}
 }
+
+// Routes 返回宿主实例的冻结路由描述。
 func (p *instancePlugin) Routes() []*pb.RouteDescriptor { return p.instance.Routes }
-func (p *instancePlugin) Messages() *i18n.Catalog       { return p.instance.Messages }
-func (p *instancePlugin) DefaultLocale() string         { return p.instance.DefaultLocale }
+
+// Messages 返回宿主实例的文案目录。
+func (p *instancePlugin) Messages() *i18n.Catalog { return p.instance.Messages }
+
+// DefaultLocale 返回宿主实例登记的默认语言。
+func (p *instancePlugin) DefaultLocale() string { return p.instance.DefaultLocale }
+
+// Call 将调用交给宿主实例的 Session。
 func (p *instancePlugin) Call(ctx context.Context, req wire.Request) (wire.Response, error) {
 	return p.instance.Session.Call(ctx, req)
 }
 
+// SendEvent 将总线事件交给宿主实例的 Session。
 func (p *instancePlugin) SendEvent(ctx context.Context, target string, ev *pb.BusEvent) error {
 	return p.instance.Session.SendEvent(ctx, target, ev)
 }
@@ -190,12 +202,16 @@ func (r *Router) Plugin(pluginID string) (Plugin, bool) {
 	return session.plugin, true
 }
 
-// PluginSession 返回同一次绑定的插件与可信调用身份，供管理操作核对原 Session。
+// PluginSession 返回同一次 Attach 的插件和完整调用身份；未绑定时返回 nil、零值和 false。
+// 调用方可保留身份与该插件的冻结路由，并用 PluginFor 复核同代次重连后的绑定。
 func (r *Router) PluginSession(pluginID string) (Plugin, Caller, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	session, ok := r.plugins[pluginID]
-	return session.plugin, session.caller, ok
+	if !ok {
+		return nil, Caller{}, false
+	}
+	return session.plugin, session.caller, true
 }
 
 // PluginFor 原子核对 Caller 并返回该 Session 的插件；替换后的绑定查找失败。
@@ -329,11 +345,12 @@ type candidate struct {
 	profileID    string // 本候选准入时选定，Handler 与自动回复沿用。
 	pluginID     string
 	generationID string // 快照定位时固定，唤醒后只接受同代次及同路由。
-	committed    bool
+	committed    bool   // 来自已提交快照。唤醒后的快照缺失时拒绝调用。
 	route        *pb.RouteDescriptor
 	names        [][]string // 路径命令匹配时从同一索引快照取得的生效命令名
 }
 
+// messages 返回候选 Session 的文案目录，尚未绑定 Session 时返回 nil。
 func (c candidate) messages() *i18n.Catalog {
 	if c.pluginSession == nil {
 		return nil
@@ -341,6 +358,7 @@ func (c candidate) messages() *i18n.Catalog {
 	return c.plugin.Messages()
 }
 
+// defaultLocale 返回候选 Session 的默认语言，尚未绑定时返回空串。
 func (c candidate) defaultLocale() string {
 	if c.pluginSession == nil {
 		return ""
@@ -348,6 +366,7 @@ func (c candidate) defaultLocale() string {
 	return c.plugin.DefaultLocale()
 }
 
+// candidates 根据事件类型从可用路由来源选出候选 Handler。
 func (r *Router) candidates(ev *pb.Event) []candidate {
 	r.mu.Lock()
 	sources := r.routeSourcesLocked()
@@ -584,6 +603,7 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 	return false
 }
 
+// permitted 判断 Actor 是否满足路由权限声明；多个声明按任一匹配准入。
 func (r *Router) permitted(c candidate, ev *pb.Event) bool {
 	if len(c.route.GetRequiredPermissions()) == 0 {
 		return true
@@ -604,6 +624,7 @@ func (r *Router) current(c candidate) bool {
 	return c.pluginSession != nil && r.ctx.Err() == nil && r.plugins[c.pluginID] == c.pluginSession && c.plugin.Activated()
 }
 
+// call 在可信事件上下文中调用候选 Handler，并记录调用前拒绝和实际调用结果。
 func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), trace []byte) (response wire.Response, callErr error) {
 	phase := debugapi.PhaseAdmission
 	called := false
@@ -618,7 +639,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		}
 	}()
 
-	// 1. 每次调用先重建可信字段，再在锁外为接收 Session 签发媒体。
+	// 1. 重建可信事件；需要唤醒时重新核对会话、命令策略和配置文件。
 	event.invocation = nil
 	ev := event.rebuild()
 	profileID := c.profileID
@@ -633,26 +654,8 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 			return wire.Response{}, err
 		}
 		defer release()
-		r.mu.Lock()
-		session := r.plugins[c.pluginID]
-		if session == nil || session.caller.GenerationID != c.generationID || !session.plugin.Activated() {
-			r.mu.Unlock()
-			return wire.Response{}, errors.New("handler generation changed during wake")
-		}
-		matched := slices.ContainsFunc(session.plugin.Routes(), func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
-		if snapshot, ok := r.snapshots[c.pluginID]; ok {
-			matched = matched && snapshot.generationID == c.generationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
-		} else if c.committed {
-			matched = false
-		}
-		if c.names != nil {
-			names := r.commands.names[c.pluginID][c.route.GetRouteId()]
-			matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
-		}
-		c.pluginSession = session
-		r.mu.Unlock()
-		if !matched {
-			return wire.Response{}, errors.New("handler route changed during wake")
+		if err := r.refreshWokenCandidate(c); err != nil {
+			return wire.Response{}, err
 		}
 		if failure := r.commandPolicyFailure(profile.WithView(ctx), c, ev); failure != nil {
 			return wire.Response{}, &wire.CallError{ErrorInfo: failure}
@@ -673,6 +676,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, errors.New("plugin Session is no longer active")
 	}
 
+	// 2. 为接收 Session 准备媒体并绑定命令参数。
 	prepared := ev
 	if r.prepare != nil {
 		var err error
@@ -710,7 +714,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, err
 	}
 
-	// 2. prepare 期间可能发生替换或移除；实际调用前再核对，并只为本次 Call 登记关联。
+	// 3. 再核对 Session，防止准备媒体期间已被替换或移除，再登记本次在途调用。
 	key := inFlightKey{caller: c.caller, eventID: event.retained.GetEventId()}
 	r.mu.Lock()
 	if !r.current(*c) {
@@ -745,6 +749,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	}
 	called = true
 
+	// 4. 调用 Handler，发布分发结果，并按父调用成败启动或取消已登记的续跑。
 	response, err = c.plugin.Call(ctx, wire.Request{
 		Target: request.RouteId, TraceID: trace, Deadline: event.deadline,
 		Attach:  inv,
@@ -757,6 +762,33 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		r.continuations.Finished(inv, err == nil && response.Err == nil)
 	}
 	return response, err
+}
+
+// refreshWokenCandidate 核对唤醒后的代次及路由快照。
+// 已找到同代次的活跃 Session 时更新 c.pluginSession，再报告路由或命令名是否变化。
+func (r *Router) refreshWokenCandidate(c *candidate) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	session := r.plugins[c.pluginID]
+	if session == nil || session.caller.GenerationID != c.generationID || !session.plugin.Activated() {
+		return errors.New("handler generation changed during wake")
+	}
+	matched := slices.ContainsFunc(session.plugin.Routes(), func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
+	if snapshot, ok := r.snapshots[c.pluginID]; ok {
+		matched = matched && snapshot.generationID == c.generationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
+	} else if c.committed {
+		matched = false
+	}
+	if c.names != nil {
+		names := r.commands.names[c.pluginID][c.route.GetRouteId()]
+		matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
+	}
+	c.pluginSession = session
+	if !matched {
+		return errors.New("handler route changed during wake")
+	}
+	return nil
 }
 
 // CallContinuation 向原 Session 重发 Handler，使用独立期限，结果不参与事件传播。
@@ -816,6 +848,7 @@ func (r *Router) CallContinuation(ctx context.Context, inv *Invocation, continua
 	return response, err
 }
 
+// countCall 按调用的最终错误码更新事件计数。
 func (r *Router) countCall(pluginID string, response wire.Response, err error) {
 	code := response.Err.GetCode()
 	if err != nil {
@@ -829,6 +862,7 @@ func (r *Router) countCall(pluginID string, response wire.Response, err error) {
 	}
 }
 
+// finishCall 归还一次在途调用引用，并在最后一次结束时删除身份关联。
 func (r *Router) finishCall(key inFlightKey) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -838,6 +872,7 @@ func (r *Router) finishCall(key inFlightKey) {
 	}
 }
 
+// decodeOutcome 校验 HandlerOutcome 的 Protobuf 契约并解码结果。
 func decodeOutcome(payload wire.Payload) (*pb.HandlerOutcome, error) {
 	outcome := &pb.HandlerOutcome{}
 	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(outcome) || payload.SchemaVersion != handlerSchemaVersion {

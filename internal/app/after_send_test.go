@@ -12,20 +12,17 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
 )
 
 // afterSendPlugin 通过真实 SDK 检查回执独立返回、观察顺序和出站禁令。
 func afterSendPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
 	p.Command("observe").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		ctx, cancel := context.WithTimeout(c, 100*time.Millisecond)
@@ -67,10 +64,10 @@ func afterSendPlugin() *sdk.Plugin {
 				if err := response.Body.Close(); err != nil {
 					return err
 				}
-				if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := rpc.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer send ban: %v", err)
 				}
-				if _, err := serviceapi.Proto[*pb.EditRequest, *pb.SendResult](wire.ServiceEdit).Call(c, &pb.EditRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
+				if _, err := rpc.Proto[*pb.EditRequest, *pb.SendResult](wire.ServiceEdit).Call(c, &pb.EditRequest{}); errcode.Of(err) != errcode.FailedPrecondition {
 					return fmt.Errorf("observer edit ban: %v", err)
 				}
 			}
@@ -84,9 +81,7 @@ func afterSendPlugin() *sdk.Plugin {
 func TestAfterSendReceipt(t *testing.T) {
 	for _, stdio := range []bool{false, true} {
 		t.Run(fmt.Sprint("stdio=", stdio), func(t *testing.T) {
-			values := tune.Defaults()
-			values.AfterSendConcurrency, values.AfterSendCapacity = 1, 2
-			h := newPipelineAt(t, t.TempDir(), values, stdio)
+			h := newPipelineAt(t, t.TempDir(), stdio, "AFTER_SEND_CONCURRENCY=1", "AFTER_SEND_CAPACITY=2")
 			h.install("platform", "adapter")
 			h.launch("platform", "adapter", 0)
 			h.install("observers", "after-send")

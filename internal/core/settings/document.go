@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -32,6 +31,7 @@ type node struct {
 
 var environmentReference = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
 
+// parseDocument 解析 Core 配置并要求根节点为 JSON 对象。
 func parseDocument(content []byte) (*Document, error) {
 	root, err := parseNode(content, "")
 	if err != nil {
@@ -43,6 +43,7 @@ func parseDocument(content []byte) (*Document, error) {
 	return &Document{root: root}, nil
 }
 
+// parseNode 读取一个完整 JSON 值，保留数字原文与位置并拒绝尾随内容。
 func parseNode(content []byte, path string) (*node, error) {
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.UseNumber()
@@ -59,6 +60,7 @@ func parseNode(content []byte, path string) (*node, error) {
 	return root, nil
 }
 
+// readNode 递归读取带来源位置的 JSON 节点，拒绝重复对象字段。
 func readNode(decoder *json.Decoder, content []byte, path string) (*node, error) {
 	start := nextOffset(content, decoder.InputOffset())
 	token, err := decoder.Token()
@@ -117,7 +119,7 @@ func readNode(decoder *json.Decoder, content []byte, path string) (*node, error)
 	return n, nil
 }
 
-// InputOffset 指向前一个 token 的结尾；跳过分隔符定位下一个键或值。
+// nextOffset 从上一个 token 末尾跳过 JSON 分隔符与空白，定位下一个键或值。
 func nextOffset(content []byte, offset int64) int64 {
 	for offset < int64(len(content)) {
 		switch content[offset] {
@@ -130,6 +132,7 @@ func nextOffset(content []byte, offset int64) int64 {
 	return offset
 }
 
+// jsonLocation 计算解析错误的行列，JSON 语法错误使用解析器提供的字节位置。
 func jsonLocation(content []byte, offset int64, path string, err error) error {
 	var syntax *json.SyntaxError
 	if errors.As(err, &syntax) {
@@ -139,6 +142,7 @@ func jsonLocation(content []byte, offset int64, path string, err error) error {
 	return (&node{path: path, line: bytes.Count(prefix, []byte{'\n'}) + 1, column: int(offset) - bytes.LastIndexByte(prefix, '\n')}).fail(err)
 }
 
+// fail 以节点路径和行列补充原始错误。
 func (n *node) fail(err error) error {
 	path := n.path
 	if path == "" {
@@ -147,6 +151,7 @@ func (n *node) fail(err error) error {
 	return fmt.Errorf("%s: line %d, column %d: %w", path, n.line, n.column, err)
 }
 
+// object 按原文顺序访问对象成员，遇到类型错误或首个访问错误时返回。
 func (n *node) object(visit func(string, *node) error) error {
 	if n.delimiter != '{' {
 		return n.fail(errors.New("expected an object"))
@@ -159,6 +164,7 @@ func (n *node) object(visit func(string, *node) error) error {
 	return nil
 }
 
+// text 读取字符串节点，类型不符时返回带位置的错误。
 func (n *node) text() (string, error) {
 	value, ok := n.value.(string)
 	if !ok {
@@ -167,6 +173,7 @@ func (n *node) text() (string, error) {
 	return value, nil
 }
 
+// integer 将 JSON 数字节点解析为 Go int，保留格式和范围错误的位置。
 func (n *node) integer() (int, error) {
 	number, ok := n.value.(json.Number)
 	if !ok {
@@ -179,6 +186,7 @@ func (n *node) integer() (int, error) {
 	return value, nil
 }
 
+// strings 读取字符串数组，任何元素不符时舍弃已读取的部分结果。
 func (n *node) strings() ([]string, error) {
 	if n.delimiter != '[' {
 		return nil, n.fail(errors.New("expected an array of strings"))
@@ -194,35 +202,7 @@ func (n *node) strings() ([]string, error) {
 	return values, nil
 }
 
-// 展开时建立另一棵树，写回始终使用 Document 中的原始字符串。
-func (n *node) expanded() (*node, error) {
-	result := *n
-	if value, ok := n.value.(string); ok && environmentReference.MatchString(value) {
-		resolved, exists := os.LookupEnv(value[2 : len(value)-1])
-		if !exists {
-			return nil, n.fail(fmt.Errorf("environment variable %s is not set", value[2:len(value)-1]))
-		}
-		result.value = resolved
-	}
-	result.members = make([]member, len(n.members))
-	for i, field := range n.members {
-		child, err := field.value.expanded()
-		if err != nil {
-			return nil, err
-		}
-		result.members[i] = member{key: field.key, value: child}
-	}
-	result.elements = make([]*node, len(n.elements))
-	for i, child := range n.elements {
-		expanded, err := child.expanded()
-		if err != nil {
-			return nil, err
-		}
-		result.elements[i] = expanded
-	}
-	return &result, nil
-}
-
+// encode 保留成员顺序和数字原文，将节点编码为紧凑 JSON。
 func (n *node) encode() []byte {
 	var output bytes.Buffer
 	switch n.delimiter {
@@ -294,6 +274,7 @@ func (d *Document) Delete(path []string) error {
 	return nil
 }
 
+// parent 查找键路径的父对象。create 为真时原地创建缺失的中间对象。
 func (d *Document) parent(path []string, create bool) (*node, error) {
 	if len(path) == 0 {
 		return nil, errors.New("settings: path must contain a key")
@@ -319,10 +300,12 @@ func (d *Document) parent(path []string, create bool) (*node, error) {
 	return parent, nil
 }
 
+// index 返回指定键在对象成员中的下标，缺失时返回 -1。
 func (n *node) index(key string) int {
 	return slices.IndexFunc(n.members, func(field member) bool { return field.key == key })
 }
 
+// formatted 返回缩进的配置 JSON，并以换行结尾。
 func (d *Document) formatted() ([]byte, error) {
 	var content bytes.Buffer
 	if err := json.Indent(&content, d.root.encode(), "", "  "); err != nil {
@@ -332,6 +315,7 @@ func (d *Document) formatted() ([]byte, error) {
 	return content.Bytes(), nil
 }
 
+// marshal 编码 JSON 值，保留 HTML 字符原文并去除编码器追加的换行。
 func marshal(value any) ([]byte, error) {
 	var content bytes.Buffer
 	encoder := json.NewEncoder(&content)

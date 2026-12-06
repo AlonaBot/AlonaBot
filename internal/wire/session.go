@@ -36,9 +36,11 @@ type Request struct {
 	ParentCallID uint64
 	// Attach 只保存在本端；对端以本调用为父发起子请求时，交给子请求的 Handler（Core 借此派生可信上下文）。
 	Attach any
+	// RejectOversize 在入队前检查完整请求帧，超限时保留 Session 以便发送原调用的响应。
+	RejectOversize bool
 	// Late 在本地超时或取消后的首个响应到达时，由读循环在锁外调用；回调须及时返回。
 	// 请求尚在队列中时，撤回后在锁外立即以本地结果调用一次；LocalErrorCode 保留本地结束原因。
-	// 准入前期限已过时同样在锁外立即通知，表示没有实际在途执行。
+	// 准入时调用已取消或期限已过同样在锁外立即通知，表示没有实际在途执行。
 	Late func(Response)
 }
 
@@ -183,6 +185,15 @@ type priorityFrame struct {
 	env *pb.Envelope
 	// written 为 nil 时不通知写结果；否则容量 1，收到一次写结果。
 	written chan error
+	// closeAfterWrite 保留响应写出后关闭 Session 的原因。
+	closeAfterWrite error
+}
+
+type inboundResponseKey struct{}
+
+type inboundResponse struct {
+	session *Session
+	callID  uint64
 }
 
 // inCall 跟踪对端发起、尚未响应的一次调用。
@@ -191,6 +202,8 @@ type inCall struct {
 	deadline time.Time // 有效期限，用于约束本端发起的子请求
 	// cancel 取消 Handler 的 ctx（对端 Cancel 或 Session 关闭时）。
 	cancel context.CancelFunc
+	// closeAfterWrite 由 Handler 登记，在同一响应帧发出后关闭 Session；受 Session.mu 保护。
+	closeAfterWrite error
 }
 
 // Session 在一条已认证连接上收发双向调用。
@@ -293,6 +306,23 @@ func (s *Session) Close() error {
 	return nil
 }
 
+// CloseAfterResponse 在 ctx 对应本 Session 的在途请求时，待其响应写出后以 cause 关闭；其他请求直接关闭。
+func (s *Session) CloseAfterResponse(ctx context.Context, cause error) {
+	response, _ := ctx.Value(inboundResponseKey{}).(inboundResponse)
+	if response.session == s {
+		s.mu.Lock()
+		call := s.inbound[response.callID]
+		if call != nil {
+			call.closeAfterWrite = cause
+			s.mu.Unlock()
+			return
+		}
+		s.mu.Unlock()
+	}
+
+	s.fail(cause)
+}
+
 // Stats 返回计数快照。
 func (s *Session) Stats() Stats {
 	return Stats{LateResponses: s.late.Load(), UnknownCancels: s.unknownCancel.Load(), DroppedEvents: s.droppedEvents.Load()}
@@ -390,8 +420,9 @@ func (s *Session) enqueuePriorityFrame(f priorityFrame) error {
 	}
 }
 
-// Call 发起一次调用并等待结果。准入不足时立即返回 RESOURCE_EXHAUSTED，不等待槽位。
-// 本地期限或取消先结束调用并返回，再尽力通知对端；已发出的副作用不会撤销，也不自动重试。
+// Call 发起一次调用并等待结果。准入不足时立即返回 RESOURCE_EXHAUSTED，入队前观察到取消时不分配请求编号。
+// RejectOversize 在入队前拒绝超帧请求。本地期限或取消先结束调用并返回，再尽力通知对端。
+// 已发出的副作用不会撤销，也不自动重试。
 func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	if len(req.TraceID) == 0 {
 		req.TraceID, _ = ctx.Value(traceContextKey{}).([]byte)
@@ -430,20 +461,25 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	}
 	if !deadline.After(time.Now()) {
 		s.mu.Unlock()
-		err := callErr(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "deadline already passed; request not sent")
-		if req.Late != nil {
-			req.Late(Response{Err: err.ErrorInfo, LocalErrorCode: pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED})
-		}
-		return Response{}, err
+		return rejectUnsentCall(req, pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "deadline already passed; request not sent")
 	}
 	if !s.opt.Global.Acquire(n) {
 		s.mu.Unlock()
 		return Response{}, callErr(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "Core global payload budget is full")
 	}
 
-	// 3. 分配编号、构造 REQUEST，登记为在途并放入业务队列。
-	s.nextID++
-	id := s.nextID
+	// 3. 入队前检查取消与约定的完整帧大小，拒绝时归还预算，不占用请求编号。
+	if err := ctx.Err(); err != nil {
+		s.opt.Global.Release(n)
+		s.mu.Unlock()
+		code := pb.ErrorCode_ERROR_CODE_CANCELLED
+		if err == context.DeadlineExceeded {
+			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+		}
+		return rejectUnsentCall(req, code, err.Error())
+	}
+
+	id := s.nextID + 1
 	env := s.envelope(pb.FrameKind_FRAME_KIND_REQUEST)
 	env.InitiatorSide, env.CallId, env.Target, env.TraceId = s.opt.Local, id, req.Target, req.TraceID
 	env.DeadlineUnixMs = proto.Int64(deadline.UnixMilli())
@@ -451,6 +487,15 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 		env.ParentCallId = proto.Uint64(req.ParentCallID)
 	}
 	setPayload(env, req.Payload)
+	if req.RejectOversize {
+		if size := proto.Size(env); size > MaxFrame {
+			s.opt.Global.Release(n)
+			s.mu.Unlock()
+			return Response{}, fmt.Errorf("%w: %d bytes", ErrFrameTooLarge, size)
+		}
+	}
+
+	s.nextID = id
 	cctx, cancel := context.WithCancel(context.Background())
 	c := &outCall{id: id, env: env, bytes: n, deadline: deadline, attach: req.Attach, late: req.Late, result: make(chan Response, 1), ctx: cctx, cancel: cancel}
 	s.pending[id] = c
@@ -476,6 +521,15 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	}
 }
 
+// rejectUnsentCall 返回未入队请求的结束原因，并在 Session 锁外通知 Late 释放本次活动。
+func rejectUnsentCall(req Request, code pb.ErrorCode, message string) (Response, error) {
+	err := callErr(code, message)
+	if req.Late != nil {
+		req.Late(Response{Err: err.ErrorInfo, LocalErrorCode: code})
+	}
+	return Response{}, err
+}
+
 type eventCompletionKey struct{}
 
 type eventCompletion struct {
@@ -496,6 +550,7 @@ func TrackEvent(ctx context.Context, done func()) (context.Context, func()) {
 	}
 }
 
+// claimEvent 接管当前事件及祖先的完成回调，返回可在写出或撤回时调用的完成函数。
 func claimEvent(ctx context.Context) func() {
 	c, _ := ctx.Value(eventCompletionKey{}).(*eventCompletion)
 	for next := c; next != nil; next = next.parent {
@@ -559,6 +614,7 @@ func (s *Session) SendEvent(ctx context.Context, target string, ev *pb.BusEvent)
 	}
 }
 
+// finishEvent 交付事件等待结果；仍在队列时撤回帧并归还预算，写出中的帧由 writer 收尾。
 func (s *Session) finishEvent(c *outCall, err error) {
 	s.mu.Lock()
 	if c.finished {
@@ -581,6 +637,7 @@ func (s *Session) finishEvent(c *outCall, err error) {
 	c.eventResult <- err // 容量为 1，结果仅由第一个结束者交付。
 }
 
+// writeEvent 写出事件帧并释放在途预算，仅在等待者尚未结束时交付写入结果。
 func (s *Session) writeEvent(c *outCall, env *pb.Envelope) {
 	err := s.write(env)
 	s.mu.Lock()
@@ -830,11 +887,14 @@ func (s *Session) write(env *pb.Envelope) error {
 	return err
 }
 
-// writePriority 写出优先通道的一帧，并按需通知写结果。
+// writePriority 写出优先通道的一帧，再通知写结果或执行已登记的关闭。
 func (s *Session) writePriority(f priorityFrame) {
 	err := s.write(f.env)
 	if f.written != nil {
 		f.written <- err
+	}
+	if err == nil && f.closeAfterWrite != nil {
+		s.fail(f.closeAfterWrite)
 	}
 }
 
@@ -990,6 +1050,7 @@ func (s *Session) serve(ctx context.Context, cancel context.CancelFunc, in *Inbo
 	defer cancel()
 
 	// 1. 执行 Handler；没有结果也没有错误时按 INTERNAL 回复。
+	ctx = context.WithValue(ctx, inboundResponseKey{}, inboundResponse{session: s, callID: in.CallID})
 	r := s.handle(WithTraceID(ctx, in.TraceID), in)
 	if r.Payload.SchemaID == "" && r.Err == nil {
 		r.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler returned neither a result nor an error"}
@@ -997,6 +1058,7 @@ func (s *Session) serve(ctx context.Context, cancel context.CancelFunc, in *Inbo
 
 	// 2. 先结束在途登记并归还预算，再回复，避免对端收到响应后立即发起的请求被已完成的调用占额。
 	s.mu.Lock()
+	closeAfterWrite := s.inbound[in.CallID].closeAfterWrite
 	delete(s.inbound, in.CallID)
 	s.inBytes -= n
 	s.notifyChange()
@@ -1008,7 +1070,7 @@ func (s *Session) serve(ctx context.Context, cancel context.CancelFunc, in *Inbo
 	env := s.envelope(pb.FrameKind_FRAME_KIND_RESPONSE)
 	env.InitiatorSide, env.CallId, env.Error = s.peer, in.CallID, r.Err
 	setPayload(env, r.Payload)
-	_ = s.enqueuePriority(env)
+	_ = s.enqueuePriorityFrame(priorityFrame{env: env, closeAfterWrite: closeAfterWrite})
 }
 
 // handle 调用 Handler；panic 转为 INTERNAL，不当作空成功。

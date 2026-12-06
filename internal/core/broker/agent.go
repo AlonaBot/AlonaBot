@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 )
 
+// agentID 解析当前配置的 Agent 插件标识，未配置或解析失败时返回安全错误。
 func (b *Broker) agentID(ctx context.Context) (string, *pb.ErrorInfo) {
 	if b.agent == nil {
 		return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "agent is not available"}

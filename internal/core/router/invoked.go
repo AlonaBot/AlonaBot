@@ -21,6 +21,7 @@ const (
 	commandInvokedEvent = "command.invoked"
 )
 
+// commandAllowed 核对路由可用性与当前命令策略，记录策略拒绝的分发结果。
 func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event, state *dispatchState) bool {
 	if ctx.Err() != nil || !r.available(*c) {
 		return false
@@ -33,6 +34,7 @@ func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event,
 	return true
 }
 
+// commandPolicyResult 将策略禁止和命令停用映射为拒绝，其余失败映射为执行错误。
 func commandPolicyResult(code pb.ErrorCode) contractmessage.CommandResult {
 	// FAILED_PRECONDITION 表示命令已被策略停用。
 	if code == pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED || code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {

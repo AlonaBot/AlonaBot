@@ -55,6 +55,7 @@ func (s *Store) PutCommandNames(ctx context.Context, pluginID, scope string, nam
 	return s.updateCommandPolicy(ctx, pluginID, scope, func(stored *CommandPolicy) { stored.Names = names })
 }
 
+// updateCommandPolicy 在事务内读取当前命令覆盖并保存修改，保留同一记录的其他字段。
 func (s *Store) updateCommandPolicy(ctx context.Context, pluginID, scope string, update func(*CommandPolicy)) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
 		row := CommandPolicy{PluginID: pluginID, Scope: scope}
@@ -141,17 +142,19 @@ func (s *Store) GlobalDenies(ctx context.Context) ([]GlobalDeny, error) {
 	return rows, err
 }
 
+// hasGlobalDeny 按完整禁止记录键查询是否存在全局禁止。
 func hasGlobalDeny(db *gorm.DB, row GlobalDeny) (bool, error) {
 	var count int64
 	err := db.Model(&GlobalDeny{}).Where(globalDenyKey(row)).Count(&count).Error
 	return count > 0, err
 }
 
-// 使用等值条件保留零值主键的精确语义，避免 GORM 的结构体条件忽略空串。
+// commandPolicyKey 使用显式等值条件匹配组件与作用域，保留零值键的精确语义。
 func commandPolicyKey(pluginID, scope string) clause.Expression {
 	return clause.And(clause.Eq{Column: columnPluginID, Value: pluginID}, clause.Eq{Column: columnScope, Value: scope})
 }
 
+// globalDenyKey 按禁止类型、平台和主体创建精确匹配条件。
 func globalDenyKey(row GlobalDeny) clause.Expression {
 	return clause.And(clause.Eq{Column: columnDenyKind, Value: row.Kind}, clause.Eq{Column: columnAdapterID, Value: row.AdapterID}, clause.Eq{Column: columnSubjectID, Value: row.SubjectID})
 }

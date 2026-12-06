@@ -7,11 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
-// PrepareRollback 从保留代次复制新候选，返回 PREPARED Session，由调用方 Commit 或 Abort。
-func (o *Orchestrator) PrepareRollback(ctx context.Context, pluginID, generation string, manualMigrationApproved bool) (*Result, error) {
-	return o.prepare(ctx, pluginID, KindRollback, nil, generation, manualMigrationApproved, nil)
-}
-
+// rollbackSource 核对来源是已提交且保留的非 Active 代次。
 func (o *Orchestrator) rollbackSource(ctx context.Context, id, generation, active string, records []state.Journal) (state.Journal, error) {
 	retained, err := o.opt.Store.Retained(ctx, id)
 	if err != nil {
@@ -21,7 +17,7 @@ func (o *Orchestrator) rollbackSource(ctx context.Context, id, generation, activ
 		return state.Journal{}, precondition("rollback requires a retained generation other than active")
 	}
 	for _, record := range records {
-		if record.Phase == phaseCommitted && record.NewGeneration == generation {
+		if record.Phase == state.JournalCommitted && record.NewGeneration == generation {
 			return record, nil
 		}
 	}

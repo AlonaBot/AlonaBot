@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -18,29 +19,23 @@ import (
 
 // runInProcess 使用 Core 显式提供的参数运行插件；环境变量、工作目录与默认 Logger 保持进程级含义。
 func runInProcess(root *Plugin, l *inproc.Launch) error {
-	if err := requireResources(root); err != nil {
-		return err
-	}
-	root.freeze()
 	launch, err := inProcessLaunch(l)
 	if err != nil {
 		return err
 	}
-	return run(root, launch)
+	return run(root, launch, l.Binding)
 }
 
 // runAdapterInProcess 使用显式参数运行 Adapter，复用独立进程入口的握手、激活与停止流程。
 func runAdapterInProcess(a adapterBinding, l *inproc.Launch) error {
-	if err := requireResources(a.Owner()); err != nil {
-		return err
-	}
 	launch, err := inProcessLaunch(l)
 	if err != nil {
 		return err
 	}
-	return runAdapterSession(a, launch, l.AdapterFixture)
+	return runAdapterSession(a, launch, l.Binding, l.AdapterFixture)
 }
 
+// inProcessLaunch 将同进程启动参数转为 SDK 的 TCP 启动描述，拒绝 nil 参数。
 func inProcessLaunch(l *inproc.Launch) (launch, error) {
 	if l == nil {
 		return launch{}, errors.New("in-process launch is nil")
@@ -73,11 +68,15 @@ var defaultSession atomic.Pointer[componentSession]
 // init 将进程内启动入口和分类包所需的组件运行态接入共享登记表。
 func init() {
 	inproc.Plugin = func(plugin any, l *inproc.Launch) error { return runInProcess(plugin.(*Plugin), l) }
+	inproc.PluginEntry = func(plugin any) string { return plugin.(*Plugin).entry }
+	inproc.PluginProcess = func(plugin any, binding componentresources.Binding) error {
+		return runProcess(plugin.(*Plugin), binding)
+	}
 	inproc.Adapter = adapterRunner{}
 	dbhook.Logger = componentLogger
 
 	registry.Parent = func(ctx context.Context) (*wire.Inbound, bool) {
-		c, ok := ctx.Value(serviceContextKey{}).(*invocation)
+		c, ok := ctx.Value(rpcContextKey{}).(*invocation)
 		if !ok {
 			return nil, false
 		}
@@ -108,6 +107,12 @@ func (adapterRunner) Run(a any, l *inproc.Launch) error {
 	return runAdapterInProcess(a.(adapterBinding), l)
 }
 
+// RunProcess 启动使用显式资源的测试 Adapter 独立进程。
+func (adapterRunner) RunProcess(a any, binding componentresources.Binding) error {
+	return runAdapterProcess(a.(adapterBinding), binding)
+}
+
+// newComponentSession 创建带取消与数据库作用域的运行状态，独立进程同时发布默认 Session。
 func newComponentSession(inProcess bool) *componentSession {
 	s := &componentSession{inProcess: inProcess, database: dbhook.New(!inProcess)}
 	s.ctx, s.cancel = context.WithCancel(s.context(context.Background()))
@@ -117,10 +122,12 @@ func newComponentSession(inProcess bool) *componentSession {
 	return s
 }
 
+// context 将输入 context 绑定到当前组件及其数据库 Session。
 func (s *componentSession) context(ctx context.Context) context.Context {
 	return s.database.Context(context.WithValue(ctx, componentContextKey{}, s))
 }
 
+// componentFor 优先从输入 context 读取所属组件，否则返回独立进程的默认 Session。
 func componentFor(ctx context.Context) *componentSession {
 	if s, ok := ctx.Value(componentContextKey{}).(*componentSession); ok {
 		return s
@@ -128,6 +135,7 @@ func componentFor(ctx context.Context) *componentSession {
 	return defaultSession.Load()
 }
 
+// close 取消 Session 并关闭回调准入，同进程等待已准入回调退出后归还数据库资源。
 func (s *componentSession) close() error {
 	s.cancel()
 	s.callbackMu.Lock()
@@ -141,6 +149,7 @@ func (s *componentSession) close() error {
 	return s.database.Close()
 }
 
+// beginCallback 在关闭前登记一个在途回调；返回 true 时调用方负责调用 callbacks.Done。
 func (s *componentSession) beginCallback() bool {
 	s.callbackMu.Lock()
 	defer s.callbackMu.Unlock()
@@ -151,6 +160,7 @@ func (s *componentSession) beginCallback() bool {
 	return true
 }
 
+// handler 将入站调用绑定到本组件，拦截日志级别变更并拒绝关闭后的回调。
 func (s *componentSession) handler(next wire.Handler) wire.Handler {
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		if !s.beginCallback() {
@@ -164,6 +174,7 @@ func (s *componentSession) handler(next wire.Handler) wire.Handler {
 	}
 }
 
+// componentLogger 返回所属组件的日志出口，同进程日志附加组件与 Session 身份。
 func componentLogger(ctx context.Context) *slog.Logger {
 	s := componentFor(ctx)
 	if s == nil || !s.inProcess {
@@ -181,14 +192,17 @@ type componentLogHandler struct {
 	session *componentSession
 }
 
+// Enabled 按当前 Session 的动态级别判断是否输出此条日志。
 func (h *componentLogHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= h.session.level.Level()
 }
 
+// WithAttrs 追加属性并保留所属 Session 和动态级别。
 func (h *componentLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &componentLogHandler{Handler: h.Handler.WithAttrs(attrs), session: h.session}
 }
 
+// WithGroup 切换属性分组并保留所属 Session 和动态级别。
 func (h *componentLogHandler) WithGroup(name string) slog.Handler {
 	return &componentLogHandler{Handler: h.Handler.WithGroup(name), session: h.session}
 }

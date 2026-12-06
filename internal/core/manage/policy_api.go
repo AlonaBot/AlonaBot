@@ -17,6 +17,7 @@ type instanceAccess struct {
 	Instances []string `json:"instances"`
 }
 
+// accessRoutes 注册组件的 Adapter 实例访问权限读取与更新入口。
 func (s *Service) accessRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -99,6 +100,7 @@ type pluginPolicies struct {
 	InvalidNames  []invalidCommandName `json:"invalid_names"`
 }
 
+// policyRoutes 注册组件命令策略与命名空间的管理入口。
 func (s *Service) policyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readPolicies(r.Context(), r.PathValue("id"))
@@ -163,6 +165,7 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 	}
 }
 
+// commandRoutes 从已安装组件的当前路由中筛选命令声明。
 func (s *Service) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDescriptor, error) {
 	if _, err := s.installed(ctx, id); err != nil {
 		return nil, err
@@ -174,6 +177,7 @@ func (s *Service) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDesc
 	return plugin.Routes(), nil
 }
 
+// readPolicies 汇总命令覆盖、有效名称与冲突，读取失败时保留已取得的部分结果。
 func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, error) {
 	unlock := s.lock(id)
 	defer unlock()

@@ -111,6 +111,7 @@ func (p *Policy) DeleteCommandNames(ctx context.Context, pluginID, routeID strin
 	return nil
 }
 
+// saveCommandNames 在同插件路由间检查命令名冲突，持久化成功后更新内存快照；nil 移除覆盖。
 func (p *Policy) saveCommandNames(ctx context.Context, pluginID, routeID string, names [][]string) error {
 	p.namesMu.Lock()
 	defer p.namesMu.Unlock()
@@ -153,6 +154,7 @@ func (p *Policy) CommandNames(pluginID string) map[string][][]string {
 	return names
 }
 
+// cloneCommandNames 复制命令名列表及各命令的 token 切片。
 func cloneCommandNames(names [][]string) [][]string {
 	cloned := make([][]string, len(names))
 	for i, name := range names {
@@ -161,6 +163,7 @@ func cloneCommandNames(names [][]string) [][]string {
 	return cloned
 }
 
+// commandNameConflict 返回包含冲突路由 ID 的 ALREADY_EXISTS 错误。
 func commandNameConflict(routeID string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, SafeMessage: "command name conflicts with route_id: " + routeID}}
 }

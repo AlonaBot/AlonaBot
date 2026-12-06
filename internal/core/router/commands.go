@@ -115,6 +115,7 @@ func (r *Router) scheduleCommandSync() {
 	}
 }
 
+// runCommandSync 驱动一个 Adapter 实例的菜单更新，退出时通知等待方。
 func (r *Router) runCommandSync(state *commandSync) {
 	defer close(state.done)
 	if state.controller != nil {
@@ -148,6 +149,7 @@ func (r *Router) runCommandSync(state *commandSync) {
 	}
 }
 
+// syncCommands 根据当前命令和前缀生成并同步实例级菜单，失败时记录原因。
 func (r *Router) syncCommands(state *commandSync) {
 	if state.ctx.Err() != nil {
 		return
@@ -172,11 +174,13 @@ func (r *Router) syncCommands(state *commandSync) {
 	}
 }
 
+// commandMenu 计算 Adapter 实例的默认会话范围内可发布的命令。
 func (r *Router) commandMenu(ctx context.Context, instance adapter.Instance) ([]*pb.CommandMenuItem, error) {
 	target := &pb.Target{AdapterId: instance.AdapterID(), AdapterInstanceId: instance.InstanceID(), AccountId: instance.AccountID()}
 	return r.commandMenuForTarget(ctx, instance, target)
 }
 
+// commandMenuForTarget 按目标的前缀、配置文件与命令策略计算可发布的菜单项。
 func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Instance, target *pb.Target) ([]*pb.CommandMenuItem, error) {
 	prefixes, err := r.prefixes(ctx, target)
 	if err != nil {

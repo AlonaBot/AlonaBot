@@ -3,19 +3,9 @@
 // 调用方持有插件操作锁，并在复制前确认旧进程树退出；PrepareDatabase 暂持
 // runtime.lock，返回前释放，随后由 SDK 取锁打开候选。
 //
-// 包的入口为 [PrepareDatabase] 与 [Discard]，分别返回 [Prepared] 和清理未受保护的候选。
-// 管理层按以下顺序使用本包：
-//
-//  1. 持插件操作锁，冻结并停止旧进程，确认进程树退出。
-//  2. 调用 PrepareDatabase。
-//  3. 调用 state.Store.AddGeneration 保存未提交代次。
-//  4. 调用 supervisor.Launch：NewCandidate=true，ExpectedOld=FromGeneration，
-//     Bootstrap.database_descriptor.activation_reason=Reason，sqlite_path=Prepared.DatabasePath。
-//  5. PREPARED 后由管理层的唯一提交点在同一事务中提交 Active 与 COMMITTED。
-//  6. 提交前失败时关闭候选并确认进程树退出，再调用 Discard，随后用旧代次启动新 Session
-//     （NewCandidate=false）。
-//
-// Active 与 COMMITTED 的写入及恢复编排由管理层负责；本包只准备和清理资源。
+// Journal 在创建代次和准备 Session 前调用 [PrepareDatabase]，把取得的路径写入 Bootstrap。
+// 提交前失败时，Journal 确认候选进程退出后调用 [Discard]，再按原启用状态恢复旧代次。
+// Active 切换和 Session 激活由 Journal 编排。
 package candidate
 
 import (
@@ -36,18 +26,24 @@ import (
 )
 
 const (
-	generationsDirectory = "generations"
+	// GenerationsDirectory 保存组件各代次的受管 SQLite。
+	GenerationsDirectory = "generations"
 	databaseFile         = "db.sqlite"
 	temporaryPattern     = ".db-*.sqlite"
 	integrityOK          = "ok"
 )
 
+// DatabasePath 定位组件指定代次的受管 SQLite 文件。
+func DatabasePath(pluginDir, generation string) string {
+	return filepath.Join(pluginDir, GenerationsDirectory, generation, databaseFile)
+}
+
 // Request 指定插件身份、启动原因及候选的源代次和目标代次。
 type Request struct {
 	PluginID       string
 	PluginDir      string              // <plugins>/<id> 的绝对路径，目录由调用方准备
-	Reason         pb.ActivationReason // 支持 FIRST_INSTALL、RELOAD、UPDATE、RESUME
-	FromGeneration string              // Active 代次；FIRST_INSTALL 时为空
+	Reason         pb.ActivationReason // 支持 FIRST_INSTALL、RELOAD、UPDATE、ROLLBACK、RESUME
+	FromGeneration string              // Active 或保留代次；FIRST_INSTALL 时为空
 	NewGeneration  string              // RESUME 时等于 FromGeneration
 }
 
@@ -56,16 +52,17 @@ type Prepared struct {
 	PluginID     string
 	Generation   string
 	DatabasePath string // 绝对路径，写入 Bootstrap 的 sqlite_path
-	Created      bool   // 本次是否创建了数据库文件；首装文件由 SDK 创建
 }
 
-// PrepareDatabase 在 runtime.lock 内准备候选；返回前释放锁，失败清理本次新建的目录。
-// FIRST_INSTALL 只建目录，RELOAD/UPDATE 复制 Active，RESUME 复用 Active 路径。
+// PrepareDatabase 在 runtime.lock 内准备 SQLite。首装创建空库，重载和更新复制 Active，
+// 回退复制保留代次，恢复复用 Active 路径。失败时仅清理本次新建的目录，
+// 若清理也失败则随错误交还该目录的所有权。
 func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err error) {
 	switch req.Reason {
 	case pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL,
 		pb.ActivationReason_ACTIVATION_REASON_RELOAD,
 		pb.ActivationReason_ACTIVATION_REASON_UPDATE,
+		pb.ActivationReason_ACTIVATION_REASON_ROLLBACK,
 		pb.ActivationReason_ACTIVATION_REASON_RESUME:
 	default:
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "unsupported activation reason"}
@@ -89,16 +86,17 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err != nil {
 		return nil, err
 	}
-	ownedDirectory := ""
+	var owned *Prepared
 	defer func() {
 		if releaseErr := lock.Unlock(); releaseErr != nil {
 			err = errors.Join(err, releaseErr)
 		}
 		if err != nil {
 			prepared = nil
-			if ownedDirectory != "" {
-				if cleanupErr := os.RemoveAll(ownedDirectory); cleanupErr != nil {
+			if owned != nil {
+				if cleanupErr := os.RemoveAll(filepath.Dir(owned.DatabasePath)); cleanupErr != nil {
 					err = errors.Join(err, cleanupErr)
+					prepared = owned
 				}
 			}
 		}
@@ -106,13 +104,13 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	directory := filepath.Join(req.PluginDir, generationsDirectory, req.NewGeneration)
-	prepared = &Prepared{PluginID: req.PluginID, Generation: req.NewGeneration, DatabasePath: filepath.Join(directory, databaseFile)}
+	prepared = &Prepared{PluginID: req.PluginID, Generation: req.NewGeneration, DatabasePath: DatabasePath(req.PluginDir, req.NewGeneration)}
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME {
 		return prepared, nil
 	}
 
 	// 2. 独占创建目标目录，既有候选保持原样。
+	directory := filepath.Dir(prepared.DatabasePath)
 	if err := os.MkdirAll(filepath.Dir(directory), 0o700); err != nil {
 		return nil, err
 	}
@@ -122,9 +120,14 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 		}
 		return nil, err
 	}
-	ownedDirectory = directory
+	owned = prepared
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL {
-		return prepared, nil
+		// SDK 可以延迟打开数据库；提交仍需引用本次准备的独立文件。
+		file, err := os.OpenFile(prepared.DatabasePath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		return prepared, file.Close()
 	}
 
 	// 3. 先备份并校验临时库，完整落盘后才发布 db.sqlite。
@@ -136,7 +139,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := temporary.Close(); err != nil {
 		return nil, err
 	}
-	source := filepath.Join(req.PluginDir, generationsDirectory, req.FromGeneration, databaseFile)
+	source := DatabasePath(req.PluginDir, req.FromGeneration)
 	if err := backupDatabase(ctx, source, temporaryPath); err != nil {
 		return nil, err
 	}
@@ -149,7 +152,6 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err := publishDatabase(temporaryPath, prepared.DatabasePath); err != nil {
 		return nil, err
 	}
-	prepared.Created = true
 	return prepared, nil
 }
 
@@ -158,6 +160,7 @@ func generationName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name
 }
 
+// backupDatabase 使用 SQLite Backup 将源数据库复制到候选路径，并保留关闭错误。
 func backupDatabase(ctx context.Context, source, destination string) (err error) {
 	db, err := sql.Open("sqlite", databaseURI(source))
 	if err != nil {
@@ -197,6 +200,7 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 	})
 }
 
+// checkIntegrity 核对 SQLite 完整性检查结果，保留读取与关闭错误。
 func checkIntegrity(ctx context.Context, path string) (err error) {
 	db, err := sql.Open("sqlite", databaseURI(path))
 	if err != nil {
@@ -233,6 +237,7 @@ func checkIntegrity(ctx context.Context, path string) (err error) {
 	return nil
 }
 
+// databaseURI 生成指向已有 SQLite 文件的读写 URI，保留 Windows 盘符。
 func databaseURI(path string) string {
 	p := filepath.ToSlash(path)
 	if !strings.HasPrefix(p, "/") {
@@ -241,6 +246,7 @@ func databaseURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=rw"}).String()
 }
 
+// syncFile 刷新候选数据库文件，并合并同步与关闭时的错误。
 func syncFile(path string) (err error) {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {

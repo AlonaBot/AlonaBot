@@ -20,6 +20,7 @@ const (
 	officialAdapterPrefix    = "alonabot-adapter-"
 )
 
+// bundledDirectory 从 Core 可执行文件位置推导内置包目录。
 func bundledDirectory() (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -28,6 +29,7 @@ func bundledDirectory() (string, error) {
 	return filepath.Join(filepath.Dir(executable), bundledPackagesDirectory), nil
 }
 
+// officialBundledPackage 读取内置包安装请求，确认仅对已知官方组件生效。
 func officialBundledPackage(dir, id string) (manage.InstallRequest, error) {
 	req, err := manage.BundledPackage(dir, id)
 	if err != nil {
@@ -40,7 +42,7 @@ func officialBundledPackage(dir, id string) (manage.InstallRequest, error) {
 	return req, nil
 }
 
-// preinstall 在启动循环之前只登记安装和默认启用意图；进程交给 startInstalled 统一准备与提交。
+// preinstall 在启动循环之前登记安装和默认启用意图，由运行时恢复流程准备与提交进程。
 func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir string) error {
 	done, err := c.store.Preinstalled(ctx)
 	if err != nil {
@@ -61,7 +63,7 @@ func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir s
 			continue
 		}
 		id := entry.Name()
-		if slices.ContainsFunc(c.development, func(component Component) bool { return component.manifest.ID == id }) {
+		if _, exists := c.assembly.runtime.Development(id); exists {
 			continue
 		}
 		// 已有记录包括卸载选择；完成标记前中断也保留管理员的状态。
@@ -103,7 +105,6 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 	}
 	slices.Sort(adapterIDs)
 	configured := make(map[string]bool)
-adapterGroups:
 	for _, adapterID := range adapterIDs {
 		group := groups[adapterID]
 		if len(group.Instances) == 0 {
@@ -111,11 +112,9 @@ adapterGroups:
 		}
 		id := group.Package
 		// 开发 Adapter 稍后统一登记，预装阶段保留它对配置块的选择。
-		for _, entry := range c.development {
-			if entry.role == state.RoleAdapter && entry.manifest.AdapterID == adapterID && (id == "" || id == entry.manifest.ID) {
-				configured[entry.manifest.ID] = true
-				continue adapterGroups
-			}
+		if componentID, ok := c.developmentAdapters[adapterID]; ok && (id == "" || id == componentID) {
+			configured[componentID] = true
+			continue
 		}
 		if id == "" {
 			// 未绑定时使用当前安装的 Adapter；只有卸载记录时保留卸载选择。
@@ -136,6 +135,7 @@ adapterGroups:
 	return configured, nil
 }
 
+// configureAdapter 根据实例配置和安装记录确定 Adapter 归属，必要时登记内置安装包。
 func (c *Core) configureAdapter(ctx context.Context, management *manage.Service, bundles, id, adapterID string) error {
 	in, err := c.store.GetInstall(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {

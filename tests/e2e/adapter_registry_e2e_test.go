@@ -27,7 +27,7 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 	// 1. 使用原样的示例 Adapter，与独立运行的测试插件经 Core 通信。
 	plugin, adapter, dir := t13Example(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), registryProbe)
-	c := startEmptyCore(t, dir, plugin, adapter)
+	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
 	t13AdapterSession(t, c)
@@ -112,6 +112,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 type report struct {
@@ -163,7 +164,7 @@ func New() *sdk.Plugin {
 		r.Code = errcode.Of(err)
 		return nil
 	})
-	p.Route(http.MethodGet, "/registry-result").HandleFunc(func(w http.ResponseWriter, r *http.Request) {
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/registry-result", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case result := <-reports:
 			if err := json.NewEncoder(w).Encode(result); err != nil {
@@ -172,7 +173,7 @@ func New() *sdk.Plugin {
 		case <-r.Context().Done():
 			return
 		}
-	})
+	})})
 	return p
 }
 `

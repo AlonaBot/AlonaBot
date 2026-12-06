@@ -65,6 +65,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.opt.Admin.ServeHTTP(w, r)
 }
 
+// requestHostname 从 HTTP Host 提取主机，去除端口和 IPv6 方括号。
 func requestHostname(host string) string {
 	if hostname, _, err := net.SplitHostPort(host); err == nil {
 		return hostname

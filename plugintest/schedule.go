@@ -25,6 +25,7 @@ func (h *Harness) TriggerTask(p *sdk.Plugin, taskName, key string) Result {
 	})
 }
 
+// trigger 串行触发本 Harness 已登记插件的调度操作，并返回该次执行结果。
 func (h *Harness) trigger(p *sdk.Plugin, run func(context.Context, string, func(inproc.Dispatch)) error) Result {
 	h.t.Helper()
 	if !h.busy.CompareAndSwap(false, true) {

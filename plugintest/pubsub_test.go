@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -16,8 +16,9 @@ type publishedNote struct{ Session, Text string }
 // TestPubSubDelivery 验证真实 Core 的发布准入、类型化交付与订阅内显式发送。
 func TestPubSubDelivery(t *testing.T) {
 	publisher, subscriber := sdk.NewPlugin(), sdk.NewPlugin()
+	bindings := make(map[*sdk.Plugin]componentresources.Binding)
 	for p, id := range map[*sdk.Plugin]string{publisher: "note-publisher", subscriber: "note-subscriber"} {
-		generated.Bind(p, generated.Resources{Manifest: []byte(fmt.Sprintf("id: %s\nname: %s\nversion: 0.1.0\nauthor: AlonaBot\nrole: plugin\nsource: github.com/AlonaBot/AlonaBot\n", id, id))})
+		bindings[p] = componentresources.Binding{Resources: componentresources.Resources{Manifest: []byte(fmt.Sprintf("id: %s\nname: %s\nversion: 0.1.0\nauthor: AlonaBot\nrole: plugin\nsource: github.com/AlonaBot/AlonaBot\n", id, id))}}
 	}
 	notes := pubsub.Define[publishedNote]("note-publisher/note")
 	type delivery struct {
@@ -41,7 +42,7 @@ func TestPubSubDelivery(t *testing.T) {
 		}
 		return nil
 	})
-	h := Start(t, Plugin(publisher), Plugin(subscriber))
+	h := Start(t, func(o *options) { o.bindings = bindings }, Plugin(publisher), Plugin(subscriber))
 	result := h.Text(Group("room"), User{ID: "alice"}, "/publish")
 	for _, outcome := range result.Outcomes {
 		if outcome.Err != nil {

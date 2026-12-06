@@ -1,4 +1,4 @@
-# PR 运行轻量检查；手动运行与发布并行执行完整验证。
+# PR 按路径运行受影响的检查；手动运行与发布执行完整验证。
 name: Quality gate
 
 on:
@@ -28,6 +28,9 @@ jobs:
       has_go: ${{ steps.scope.outputs.has_go }}
       has_tests: ${{ steps.scope.outputs.has_tests }}
       has_ci: ${{ steps.scope.outputs.has_ci }}
+      has_recovery: ${{ steps.scope.outputs.has_recovery }}
+      has_platform: ${{ steps.scope.outputs.has_platform }}
+      has_windows_sources: ${{ steps.scope.outputs.has_windows_sources }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -82,19 +85,37 @@ jobs:
         run: |
           set -euo pipefail
 
-          git diff --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-paths"
+          git diff --no-renames --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/changed-paths"
           has_go=false
           has_tests=false
           has_ci=false
+          has_recovery=false
+          has_platform=false
+          has_windows_sources=false
 
           while IFS= read -r -d '' path; do
             case "$path" in
               internal/pluginkit/*|scripts/dist/*|scripts/release-check/*|internal/core/trust/official.yaml|Dockerfile|.github/workflows/release.yml) has_go=true ;;
             esac
             case "$path" in
-              tests/*) has_tests=true ;;
+              tests/e2e/*|tests/go.mod|tests/go.sum) has_tests=true; has_recovery=true; has_platform=true ;;
+              tests/*|examples/devbot/*|examples/plugins/*|plugintest/*) has_tests=true ;;
               .github/workflows/pr-metadata.yml) ;;
               scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
+            esac
+            case "$path" in
+              *_test.go) ;;
+              cmd/*|embedded/*|internal/app/*|internal/core/*|internal/development/*|internal/componentresources/*|internal/inproc/*|internal/pluginkit/*|internal/wire/*|internal/generate/*|internal/oslock/*|internal/clock/*|internal/tune/*|sdk/*|contracts/*|go.mod|go.sum)
+                has_go=true; has_tests=true; has_recovery=true; has_platform=true ;;
+            esac
+            case "$path" in
+              scripts/integration.py) has_tests=true ;;
+              scripts/scenarios/*|scripts/platform/*|.github/workflows/ci.yml)
+                has_recovery=true; has_platform=true ;;
+            esac
+            case "$path" in
+              scripts/platform/windows_sources.py|scripts/platform/windows_source_overlay.go|scripts/platform/native_sources_windows.go|scripts/platform/*.tmpl|scripts/scenarios/*|tests/e2e/*|.github/workflows/ci.yml)
+                has_windows_sources=true ;;
             esac
             case "$path" in
               tests/*) ;;
@@ -106,6 +127,9 @@ jobs:
             echo "has_go=$has_go"
             echo "has_tests=$has_tests"
             echo "has_ci=$has_ci"
+            echo "has_recovery=$has_recovery"
+            echo "has_platform=$has_platform"
+            echo "has_windows_sources=$has_windows_sources"
           } >> "$GITHUB_OUTPUT"
 
           if [ "$has_go" = false ] && [ "$has_tests" = false ]; then
@@ -139,7 +163,7 @@ jobs:
         with:
           node-version: '26.5.1'
       - name: Install test tools
-        if: needs.repository.outputs.has_tests == 'true' || needs.repository.outputs.has_ci == 'true'
+        if: needs.repository.outputs.has_tests == 'true' || needs.repository.outputs.has_ci == 'true' || needs.repository.outputs.has_recovery == 'true'
         run: pipx install uv==0.11.11
       - name: Prepare affected package list
         id: affected
@@ -153,7 +177,7 @@ jobs:
           : > "$RUNNER_TEMP/root-test-dirs"
           root_all=false
 
-          git diff --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/affected-paths"
+          git diff --no-renames --name-only -z "$BASE_SHA" "$GITHUB_SHA" > "$RUNNER_TEMP/affected-paths"
           while IFS= read -r -d '' path; do
             case "$path" in
               tests/*) ;;
@@ -231,10 +255,9 @@ jobs:
           GOMAXPROCS=2 go test -p 1 "${packages[@]}"
       - name: Run tests module
         if: needs.repository.outputs.has_tests == 'true'
-        working-directory: tests
         env:
           CGO_ENABLED: '1'
-        run: GOMAXPROCS=2 go test -p 1 -timeout 30m ./...
+        run: GOMAXPROCS=2 uv run --no-project scripts/integration.py
       - name: Build Go packages
         if: needs.repository.outputs.has_go == 'true'
         run: go build ./...
@@ -242,7 +265,7 @@ jobs:
         if: needs.repository.outputs.has_ci == 'true' && hashFiles('scripts/integration.py') != ''
         run: uv run --no-project python -c "import ast, pathlib; ast.parse(pathlib.Path('scripts/integration.py').read_text())"
       - name: Build scenario fixtures
-        if: needs.repository.outputs.has_ci == 'true'
+        if: needs.repository.outputs.has_recovery == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -335,7 +358,7 @@ jobs:
   platform-builds:
     name: Platform builds
     needs: repository
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || needs.repository.outputs.has_platform == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -349,6 +372,27 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/go.sum
+      - name: Check generated Windows scenario sources
+        if: github.event_name != 'pull_request' || needs.repository.outputs.has_windows_sources == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pipx install uv==0.11.11
+          work=$(mktemp -d "$RUNNER_TEMP/windows-sources.XXXXXX")
+          go build -o "$work/native-overlay" scripts/platform/windows_source_overlay.go scripts/platform/native_sources_windows.go
+          jq -n --arg source "$PWD/tests/e2e/platform_native_test.go" --arg generated "$work/platform_native_test.go" \
+            '{Replace: {($source): $generated}}' > "$work/overlay.json"
+
+          for mode in build build-recovery management recovery survivor; do
+            case "$mode" in
+              build|management) root=TestT09ManagementFlow ;;
+              build-recovery|recovery) root=TestScenarioRecovery ;;
+              survivor) root=TestRecoveryEndToEnd ;;
+            esac
+            uv run --no-project scripts/platform/windows_sources.py --scenarios scripts/scenarios --mode "$mode" --out "$work/sources.json"
+            "$work/native-overlay" "$root" < "$work/sources.json" > "$work/platform_native_test.go"
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C tests vet -overlay "$work/overlay.json" ./e2e
+          done
       - name: Build supported platforms
         shell: bash
         run: |

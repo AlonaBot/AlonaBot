@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
 // TestConfigApply 通过真实 Core、SDK 子进程和管理 API 验证配置应用及持久恢复。
@@ -23,7 +24,6 @@ func TestConfigApply(t *testing.T) {
 	pluginSource := strings.Replace(recoveryFixtureSource, `"context"`, `"context"
  "sync/atomic"
  "github.com/AlonaBot/AlonaBot/sdk/config"`, 1)
-	pluginSource = strings.Replace(pluginSource, "genimpl.Resources{}", fmt.Sprintf("genimpl.Resources{ConfigSchema:[]byte(%q)}", schema), 1)
 	pluginSource = strings.Replace(pluginSource, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  var callbacks atomic.Int32
  var cached atomic.Value
@@ -32,18 +32,17 @@ func TestConfigApply(t *testing.T) {
   if change.New.String("greeting")=="reject"{return fmt.Errorf("rejected config with token %s",change.New.String("token"))}
   cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
- p.Route("GET","/config-info").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: "GET", Path: "/config-info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   fmt.Fprintf(w,"%d %d %s %s %d %v %s",os.Getpid(),p.ConfigRevision(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
- })`, 1)
+ })})`, 1)
 	pluginSource = strings.Replace(pluginSource, "p.OnStart(func(ctx context.Context)error{", "p.OnStart(func(ctx context.Context)error{\n cached.Store(p.Config().String(\"greeting\"))", 1)
 	directory := t.TempDir()
 	name, executable := filepath.Join(directory, "main.go"), filepath.Join(directory, "component")
 	if err := os.WriteFile(name, []byte(pluginSource), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	command := fixtureBuildCommand("-o", executable, name)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build config fixture: %v\n%s", err, output)
+	if err := buildResourceFixture(executable, name, componentresources.Resources{ConfigSchema: []byte(schema)}, nil); err != nil {
+		t.Fatal(err)
 	}
 	manifest := fmt.Sprintf("manifest_version: 1\nid: recovery\nname: Configuration Fixture\nversion: 1.0.0\nsource: github.com/example/recovery\nrole: plugin\nsleep_capable: true\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", validate.ProtocolMajor, validate.ProtocolMajor, runtime.GOOS, runtime.GOARCH)
 	archive, err := writeTestPackage(directory, id, "plugin", "", "github.com/example/recovery", "1.0.0", executable, "", map[string][]byte{

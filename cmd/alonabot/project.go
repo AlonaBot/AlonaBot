@@ -1,19 +1,18 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/spf13/cobra"
 )
 
+// initCommand 构造创建组件工程的命令。
 func initCommand(code *int) *cobra.Command {
 	var id, role, adapterID, module string
 	command := &cobra.Command{Use: "init [directory]", Short: "Create a component project in an empty directory", Args: cobra.MaximumNArgs(1)}
@@ -40,18 +39,20 @@ func initCommand(code *int) *cobra.Command {
 	return command
 }
 
+// checkCommand 转接组件或库应用的只读校验。
 func checkCommand(code *int) *cobra.Command {
 	var options generate.Options
-	command := &cobra.Command{Use: "check [directory]", Short: "Check component resources and generated code without writing files", Args: cobra.MaximumNArgs(1)}
+	command := &cobra.Command{Use: "check [directory]", Short: "Check component or library application resources without changing the project", Args: cobra.MaximumNArgs(1)}
 	componentFlags(command, &options)
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		options.Dir = componentDirectory(args)
 		*code = exitFailure
-		return pluginkit.Check(cmd.Context(), options)
+		return development.Check(cmd.Context(), options)
 	}
 	return command
 }
 
+// buildCommand 构建组件或库应用并显示产物路径。
 func buildCommand(code *int) *cobra.Command {
 	var options generate.Options
 	var out string
@@ -61,18 +62,12 @@ func buildCommand(code *int) *cobra.Command {
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		options.Dir = componentDirectory(args)
 		*code = exitFailure
-		if _, err := os.Stat(filepath.Join(options.Dir, "plugin.yaml")); errors.Is(err, os.ErrNotExist) {
-			executable, err := pluginkit.CompileApp(cmd.Context(), options, out)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Built application: %s\n", executable)
-			return err
-		} else if err != nil {
+		build, err := development.Build(cmd.Context(), options, out)
+		if err != nil {
 			return err
 		}
-		build, err := pluginkit.Compile(cmd.Context(), options, out)
-		if err != nil {
+		if build.ID == "" {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Built application: %s\n", build.Executable)
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s): %s\n", build.ID, build.Role, build.Executable)
@@ -81,6 +76,7 @@ func buildCommand(code *int) *cobra.Command {
 	return command
 }
 
+// packCommand 构造构建并打包组件的命令。
 func packCommand(code *int) *cobra.Command {
 	var options generate.Options
 	var out string
@@ -115,6 +111,7 @@ func packCommand(code *int) *cobra.Command {
 	return command
 }
 
+// componentFlags 将通用 Go 构建参数绑定到命令。
 func componentFlags(command *cobra.Command, options *generate.Options) {
 	flags := command.Flags()
 	flags.StringVar(&options.GOOS, "goos", "", "target operating system (default: Go environment)")
@@ -122,6 +119,7 @@ func componentFlags(command *cobra.Command, options *generate.Options) {
 	flags.StringSliceVar(&options.Tags, "tags", nil, "comma-separated build tags")
 }
 
+// componentDirectory 返回参数指定的组件目录，省略时使用当前目录。
 func componentDirectory(args []string) string {
 	if len(args) == 0 {
 		return "."

@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// 读取 contracts 的 golden 帧作为两种传输共用的 fixture。
+// goldenFrames 读取 contracts 的 golden 帧作为两种传输共用的 fixture。
 func goldenFrames(t *testing.T) map[string]*pb.Envelope {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join("..", "..", "contracts", "testdata", "frames", "*.bin"))
@@ -67,7 +67,7 @@ func roundTrip(t *testing.T, writer, reader *Conn, frames map[string]*pb.Envelop
 	return got
 }
 
-// 同一组 golden 帧经 TCP loopback 与 stdio 管道传输后逐字节一致。
+// TestSameFixtureOverTCPAndStdio 同一组 golden 帧经 TCP loopback 与 stdio 管道传输后逐字节一致。
 func TestSameFixtureOverTCPAndStdio(t *testing.T) {
 	frames := goldenFrames(t)
 
@@ -115,7 +115,7 @@ func TestSameFixtureOverTCPAndStdio(t *testing.T) {
 	}
 }
 
-// 多个 goroutine 并发写同一连接，读端每一帧都能完整解码（帧不交错）。
+// TestConcurrentWritesDoNotInterleave 多个 goroutine 并发写同一连接，读端每一帧都能完整解码（帧不交错）。
 func TestConcurrentWritesDoNotInterleave(t *testing.T) {
 	pr, pw, err := os.Pipe()
 	if err != nil {

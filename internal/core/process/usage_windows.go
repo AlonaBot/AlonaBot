@@ -46,6 +46,7 @@ type processMemoryCounters struct {
 	PeakPagefileUsage          uintptr
 }
 
+// hostMemoryBytesPlatform 通过系统内存状态读取物理内存字节数。
 func hostMemoryBytesPlatform() (uint64, error) {
 	var status memoryStatusEx
 	status.Length = uint32(unsafe.Sizeof(status))
@@ -56,6 +57,7 @@ func hostMemoryBytesPlatform() (uint64, error) {
 	return status.TotalPhys, nil
 }
 
+// processMemoryBytes 返回进程句柄对应的工作集字节数。
 func processMemoryBytes(handle windows.Handle) (uint64, error) {
 	var counters processMemoryCounters
 	counters.CB = uint32(unsafe.Sizeof(counters))
@@ -69,6 +71,7 @@ func processMemoryBytes(handle windows.Handle) (uint64, error) {
 	return uint64(counters.WorkingSetSize), nil
 }
 
+// sampleSelfWindows 读取 Core 进程 CPU 时长与工作集，并保留部分读取错误。
 func sampleSelfWindows() (TreeUsage, error) {
 	handle := windows.CurrentProcess()
 	var creation, exit, kernel, user windows.Filetime
@@ -92,6 +95,7 @@ func sampleSelfWindows() (TreeUsage, error) {
 	}, errors.Join(errs...)
 }
 
+// usage 汇总 Job Object 的 CPU 时长、活跃进程和各进程工作集；读取失败时保留部分数据。
 func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 	if err := ctx.Err(); err != nil {
 		return TreeUsage{}, err
@@ -160,6 +164,7 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 	return usage, errors.Join(errs...)
 }
 
+// sampleTreesPlatform 分别采集 Core 与组件 Job Object，汇总可用结果及所有采样错误。
 func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, map[*Process]TreeUsage, error) {
 	result := make(map[*Process]TreeUsage, len(processes))
 	if err := ctx.Err(); err != nil {

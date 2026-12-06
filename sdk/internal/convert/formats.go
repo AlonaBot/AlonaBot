@@ -34,6 +34,7 @@ func SupportStatusToProto(status message.SupportStatus) pb.SupportStatus {
 	}
 }
 
+// textLimitToProto 转换文本限额的数值与单位，保留 nil。
 func textLimitToProto(limit *message.TextLimit) *pb.TextLimit {
 	if limit == nil {
 		return nil
@@ -41,6 +42,7 @@ func textLimitToProto(limit *message.TextLimit) *pb.TextLimit {
 	return &pb.TextLimit{Max: limit.Max, Unit: pb.TextUnit(limit.Unit)}
 }
 
+// textLimitFromProto 从协议恢复文本限额的数值与单位，保留 nil。
 func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 	if limit == nil {
 		return nil
@@ -61,6 +63,7 @@ func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat 
 	return out
 }
 
+// messageFormatsFromProto 按原顺序转换格式声明、支持状态和可选限额。
 func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageFormat {
 	var out []message.MessageFormat
 	for _, f := range formats {

@@ -16,7 +16,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
@@ -174,7 +173,9 @@ func TestCandidateJournalResources(t *testing.T) {
 	}
 }
 
+// testCommittedRouteSnapshot 在不同启动结果下检查已提交路由快照的恢复状态。
 func testCommittedRouteSnapshot(t *testing.T) {
+	// 1. 安装带 HTTP 路由的组件并取得已提交的路由与代次。
 	ctx := t.Context()
 	const id = "demo"
 	const configJSON = `{"extra":"route-snapshot-config-marker"}`
@@ -187,11 +188,7 @@ func testCommittedRouteSnapshot(t *testing.T) {
 	h := newWebUIHarness(t)
 	h.start(nil)
 	core := h.core
-	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"),
-		Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.componentState})
-	if _, err := manager.Install(ctx, manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
-		t.Fatal(err)
-	}
+	h.expect("POST", "/api/v1/packages/install", manage.InstallRequest{Archive: archive, Confirm: true}, true, 200, id)
 	dir := filepath.Join(h.dir, "plugins", id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -200,11 +197,21 @@ func testCommittedRouteSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.action("enable", id, 200)
+	plugin, ok := core.assembly.router.Plugin(id)
+	if !ok {
+		t.Fatal("enabled plugin did not publish routes")
+	}
+	wantRoutes := plugin.Routes()
+	active, err := core.store.Active(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.expect("POST", "/plugins/demo/callback", nil, false, 403, "invalid callback state")
+
+	// 2. 停止组件后核对路由索引与 SQLite 中的持久快照。
 	var stopped state.RouteSnapshot
 	if err := core.operation(ctx, func(ctx context.Context) error {
-		instance := core.components[0].instance
-		wantRoutes := instance.Routes
-		if err := core.stopManaged(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
+		if err := core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 			return err
 		}
 		stopped, err = core.store.ActiveRouteSnapshot(ctx, id)
@@ -219,7 +226,7 @@ func testCommittedRouteSnapshot(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(operations) != 1 || operations[0].Phase != "committed" || operations[0].NewGeneration != stopped.GenerationID || stopped.GenerationID != instance.GenerationID ||
+		if len(operations) != 1 || operations[0].Phase != "committed" || operations[0].NewGeneration != stopped.GenerationID || stopped.GenerationID != active ||
 			stopped.PluginID != id || !bytes.Equal(stopped.BuildDigest, install.BuildDigest) || !bytes.Equal(stopped.BuildDigest, operations[0].BuildDigest) || len(wantRoutes) < 2 || !slices.EqualFunc(stopped.Routes, wantRoutes, equalSnapshotRoute) {
 			return errors.New("snapshot differs from the committed program or complete registration")
 		}
@@ -244,8 +251,8 @@ func testCommittedRouteSnapshot(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if config != configJSON || instance.HTTPListener == nil || len(instance.HTTPProxyToken) == 0 || len(operations[0].SessionID) == 0 {
-			return errors.New("test registration did not contain configuration, a listener and session authentication")
+		if config != configJSON || len(operations[0].SessionID) == 0 {
+			return errors.New("test registration did not contain configuration and session authentication")
 		}
 		db, err := sql.Open("sqlite", filepath.Join(h.dir, "state.sqlite"))
 		if err != nil {
@@ -263,14 +270,21 @@ func testCommittedRouteSnapshot(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+
+	// 3. 重启 Core 后核对原代次的完整路由索引、HTTP 行为与持久快照。
 	h.stop()
 	h.start(nil)
 	generation, routes, ok := h.core.assembly.router.RouteSnapshot(id)
-	plugin, live := h.core.assembly.router.Plugin(id)
-	caller, bound := h.core.assembly.router.Caller(id)
-	if !ok || !live || !plugin.Activated() || !bound || generation != stopped.GenerationID || caller.GenerationID != generation || !slices.EqualFunc(routes, stopped.Routes, equalSnapshotRoute) {
-		t.Fatalf("restored routes or activation mismatch: generation=%q snapshot=%t live=%t caller=%t", generation, ok, live, bound)
+	if !ok || generation != stopped.GenerationID || !slices.EqualFunc(routes, stopped.Routes, equalSnapshotRoute) {
+		t.Fatalf("restored route index: generation=%q found=%t routes=%v, want generation=%q routes=%v", generation, ok, routes, stopped.GenerationID, stopped.Routes)
+	}
+
+	h.expect("POST", "/plugins/demo/callback", nil, false, 403, "invalid callback state")
+	restored, err := h.core.store.ActiveRouteSnapshot(ctx, id)
+	if err != nil || restored.GenerationID != stopped.GenerationID || !slices.EqualFunc(restored.Routes, stopped.Routes, equalSnapshotRoute) {
+		t.Fatalf("restored route snapshot=%+v error=%v", restored, err)
 	}
 }
 
+// equalSnapshotRoute 比较观察到的路由和预期路由。
 func equalSnapshotRoute(a, b *pb.RouteDescriptor) bool { return proto.Equal(a, b) }

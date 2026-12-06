@@ -3,6 +3,7 @@ package validate
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net"
 	"net/http"
@@ -28,6 +29,12 @@ const maxServiceNameLength = 64
 
 // maxToolDescriptionBytes 固定工具说明的注册字节上限。
 const maxToolDescriptionBytes = 1024
+
+// agentAllowlistAlias 引用作为调用方的 Agent 角色。
+const agentAllowlistAlias = "@agent"
+
+// ToolRoutePrefix 保留工具路由的插件内命名空间。
+const ToolRoutePrefix = "tool."
 
 const scheduleRoutePrefix = "job."
 
@@ -56,6 +63,8 @@ func routeKindOf(r *pb.RouteDescriptor) pb.RouteKind {
 		return pb.RouteKind_ROUTE_KIND_HOOK
 	case *pb.RouteDescriptor_Service:
 		return pb.RouteKind_ROUTE_KIND_SERVICE
+	case *pb.RouteDescriptor_Tool:
+		return pb.RouteKind_ROUTE_KIND_TOOL
 	case *pb.RouteDescriptor_Task:
 		return pb.RouteKind_ROUTE_KIND_TASK
 	case *pb.RouteDescriptor_Schedule:
@@ -75,11 +84,12 @@ func IsJSONObject(b []byte) bool {
 }
 
 // Register 原子校验整份注册集：任一项不合法都整体拒绝，调用方不得保留部分注册。
-// 命令路径、别名、事件过滤器与按钮 action、定时任务、HTTP 路由与 Listener、Service 与 Bus 订阅随整份描述一起检查。
+// 命令路径、别名、事件过滤器与按钮 action、定时任务、HTTP 路由与 Listener、Service、工具与 Bus 订阅随整份描述一起检查。
 func Register(r *pb.Register) error {
 	return register(r, false)
 }
 
+// register 区分组件角色并检查整份声明，失败时返回首个协议错误。
 func register(r *pb.Register, isAdapter bool) error {
 	// 1. 先检查描述身份、分支与注册公共字段。
 	if !isAdapter && r.GetAdapter() != nil {
@@ -120,6 +130,9 @@ func register(r *pb.Register, isAdapter bool) error {
 		}
 		if strings.HasPrefix(id, taskRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TASK {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved task prefix", id)
+		}
+		if strings.HasPrefix(id, ToolRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved tool prefix", id)
 		}
 		permissions := make(map[string]bool, len(rd.GetRequiredPermissions()))
 		for _, permission := range rd.GetRequiredPermissions() {
@@ -175,6 +188,10 @@ func register(r *pb.Register, isAdapter bool) error {
 			}
 		case pb.RouteKind_ROUTE_KIND_SERVICE:
 			if err := registerService(route); err != nil {
+				return err
+			}
+		case pb.RouteKind_ROUTE_KIND_TOOL:
+			if err := registerTool(route); err != nil {
 				return err
 			}
 		case pb.RouteKind_ROUTE_KIND_TASK:
@@ -254,6 +271,7 @@ func register(r *pb.Register, isAdapter bool) error {
 	return nil
 }
 
+// registerSchedule 核对调度任务与路由标识、期限及触发表达式。
 func registerSchedule(route *pb.RouteDescriptor) error {
 	spec := route.GetSchedule()
 	if spec.GetJobId() == "" || route.GetRouteId() != scheduleRoutePrefix+spec.GetJobId() {
@@ -268,6 +286,7 @@ func registerSchedule(route *pb.RouteDescriptor) error {
 	return nil
 }
 
+// registerCommandPath 核对非空命令路径的各级名称并在同表登记，拒绝重复路径。
 func registerCommandPath(paths map[string]string, path []string, routeID string) error {
 	if len(path) == 0 {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "command route %q has an empty alias path", routeID)
@@ -285,6 +304,7 @@ func registerCommandPath(paths map[string]string, path []string, routeID string)
 	return nil
 }
 
+// registerCommand 校验命令声明的参数、缺省值和路径约束。
 func registerCommand(command *pb.CommandSpec, routeID string) error {
 	// 1. 匹配描述在注册边界检查，避免非法模式进入派发快照。
 	if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && (len(command.GetPath()) != 0 || len(command.GetAliases()) != 0) {
@@ -355,6 +375,7 @@ func registerCommand(command *pb.CommandSpec, routeID string) error {
 	return nil
 }
 
+// commandDefault 校验参数缺省值是否匹配声明类型。
 func commandDefault(param *pb.CommandParam) error {
 	value := param.GetDefaultValue()
 	switch param.GetType() {
@@ -394,6 +415,7 @@ func IsEventType(eventType string) bool {
 	return false
 }
 
+// registerHTTPRoute 校验组件 HTTP 路由的路径和可用的访问范围。
 func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, isAdapter bool) error {
 	spec := route.GetHttp()
 	method, rawPath := spec.GetMethod(), spec.GetPath()
@@ -432,6 +454,7 @@ func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, i
 	return nil
 }
 
+// registerService 检查 RPC 声明，历史快照中的工具字段不参与服务校验。
 func registerService(route *pb.RouteDescriptor) error {
 	service := route.GetService()
 	name := service.GetServiceName()
@@ -440,7 +463,7 @@ func registerService(route *pb.RouteDescriptor) error {
 			route.GetInputSchemaId() != OptionsQuerySchemaID || route.GetInputSchemaVersion() != 1 ||
 			route.GetOutputSchemaId() != OptionsPageSchemaID || route.GetOutputSchemaVersion() != 1 ||
 			service.GetAccess() != pb.ServiceAccess_SERVICE_ACCESS_PRIVATE ||
-			len(service.GetAllowlistPluginIds()) != 0 || service.GetTool() != nil {
+			len(service.GetAllowlistPluginIds()) != 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid options source declaration", name)
 		}
 	}
@@ -466,37 +489,70 @@ func registerService(route *pb.RouteDescriptor) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has an empty allowlist", name)
 		}
 		for _, pluginID := range service.GetAllowlistPluginIds() {
-			if _, err := PluginID(pluginID); err != nil && pluginID != "@agent" {
+			if _, err := PluginID(pluginID); err != nil && pluginID != agentAllowlistAlias {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid allowlist plugin ID: %v", name, err)
 			}
 		}
 	default:
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid access", name)
 	}
-	if tool := service.GetTool(); tool != nil {
-		if service.GetEncoding() != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q tool requires JSON encoding", name)
+	return nil
+}
+
+// registerTool 检查工具的独立路由身份、访问规则及可本地编译的对象输入 Schema。
+func registerTool(route *pb.RouteDescriptor) error {
+	spec := route.GetTool()
+	name := spec.GetName()
+
+	// 1. 检查稳定身份、调用契约与目录展示字段。
+	switch {
+	case !IsServiceName(name) || route.GetRouteId() != ToolRoutePrefix+name:
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool route %q has invalid name or route_id", route.GetRouteId())
+	case route.GetInputSchemaId() == "" || route.GetInputSchemaVersion() == 0 || route.GetOutputSchemaId() == "" || route.GetOutputSchemaVersion() == 0:
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q is missing input or output schema ID or version", name)
+	case len(spec.GetDescription()) == 0 || len(spec.GetDescription()) > maxToolDescriptionBytes:
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q description must be 1 to %d bytes", name, maxToolDescriptionBytes)
+	case spec.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_ALLOW && spec.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_CONFIRM:
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid default policy", name)
+	case !knownEnum(spec.GetEffect()):
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid effect %d", name, spec.GetEffect())
+	}
+
+	// 2. 访问范围必须显式声明，允许名单保留既有 Agent 角色别名。
+	allowlist := spec.GetAllowlistPluginIds()
+	switch spec.GetAccess() {
+	case pb.ToolAccess_TOOL_ACCESS_PRIVATE, pb.ToolAccess_TOOL_ACCESS_PUBLIC:
+		if len(allowlist) != 0 {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has an allowlist without ALLOWLIST access", name)
 		}
-		if len(tool.GetDescription()) == 0 || len(tool.GetDescription()) > maxToolDescriptionBytes {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q tool description must be 1 to %d bytes", name, maxToolDescriptionBytes)
+	case pb.ToolAccess_TOOL_ACCESS_ALLOWLIST:
+		if len(allowlist) == 0 {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has an empty allowlist", name)
 		}
-		if tool.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_ALLOW && tool.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_CONFIRM {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q tool has invalid default policy", name)
+		seen := make(map[string]bool, len(allowlist))
+		for _, pluginID := range allowlist {
+			if _, err := PluginID(pluginID); err != nil && pluginID != agentAllowlistAlias {
+				return fmt.Errorf("%w: %w", errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid allowlist plugin ID %q", name, pluginID), err)
+			}
+			if seen[pluginID] {
+				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q repeats allowlist plugin ID %q", name, pluginID)
+			}
+			seen[pluginID] = true
 		}
-		if !knownEnum(tool.GetEffect()) {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q tool has invalid effect %d", name, tool.GetEffect())
-		}
-		var schema jsonschema.Schema
-		if err := json.Unmarshal([]byte(tool.GetInputSchemaJson()), &schema); err != nil {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse service %q tool input schema: %v", name, err)
-		}
-		if schema.Type != "object" {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q tool input schema root type must be object", name)
-		}
-		// nil options 保持 Loader 未配置，远程引用由 Resolve 拒绝。
-		if _, err := schema.Resolve(nil); err != nil {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve service %q tool input schema: %v", name, err)
-		}
+	default:
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid access", name)
+	}
+
+	// 3. 目录与提供方共用此对象 Schema，禁用外部引用加载。
+	var schema jsonschema.Schema
+	if err := json.Unmarshal([]byte(spec.GetInputSchemaJson()), &schema); err != nil {
+		return fmt.Errorf("%w: %w", errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse tool %q input schema", name), err)
+	}
+	if schema.Type != "object" {
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q input schema root type must be object", name)
+	}
+	if _, err := schema.Resolve(nil); err != nil {
+		return fmt.Errorf("%w: %w", errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve tool %q input schema", name), err)
 	}
 	return nil
 }
@@ -507,7 +563,9 @@ func IsServiceName(name string) bool {
 		return false
 	}
 	for _, c := range name {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.') {
+		switch {
+		case c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.':
+		default:
 			return false
 		}
 	}

@@ -15,6 +15,7 @@ import (
 // SubPlugin 提供一层逻辑路由分组、命令与 Hook 的缺省权限和同名配置视图。
 type SubPlugin struct {
 	registrationScope
+	*httpRegistrationState
 	scope      pluginScope
 	commands   CommandGroup
 	usesConfig bool
@@ -23,7 +24,7 @@ type SubPlugin struct {
 // Sub 创建逻辑子插件；ID 和重复声明在 Run 收集注册时检查。
 func (p *Plugin) Sub(id string) *SubPlugin {
 	p.checkRegistration()
-	s := &SubPlugin{registrationScope: p.sharedScope(id)}
+	s := &SubPlugin{registrationScope: p.sharedScope(id), httpRegistrationState: &p.httpRegistrationState}
 	s.commands = CommandGroup{plugin: p, subID: id}
 	s.scope = pluginScope{plugin: p, subID: id, commands: &s.commands}
 	p.subs = append(p.subs, s)
@@ -46,6 +47,7 @@ func (s *SubPlugin) Config() config.Values {
 	return values
 }
 
+// checkSubPlugins 核对逻辑子插件的唯一 ID 和所声明配置视图。
 func (p *Plugin) checkSubPlugins() error {
 	var errs []error
 	seen := make(map[string]bool)
@@ -68,8 +70,8 @@ func (p *Plugin) checkSubPlugins() error {
 		seen[id] = true
 
 		if s.usesConfig {
-			if schema == nil && len(generatedFor(p).ConfigSchema) != 0 {
-				if err := json.Unmarshal(generatedFor(p).ConfigSchema, &schema); err != nil {
+			if schema == nil && len(p.binding.Resources.ConfigSchema) != 0 {
+				if err := json.Unmarshal(p.binding.Resources.ConfigSchema, &schema); err != nil {
 					errs = append(errs, fmt.Errorf("sub-plugin %q config schema: %w", id, err))
 					continue
 				}
@@ -128,11 +130,6 @@ func (r *SubPlugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
 // On 开始登记事件路由。
 func (r *SubPlugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
-}
-
-// Route 开始构建 method+path 的 HTTP 路由。
-func (r *SubPlugin) Route(method, path string) *RouteBuilder {
-	return r.scope.plugin.http.Route(method, path)
 }
 
 // Every 开始构建固定间隔任务。

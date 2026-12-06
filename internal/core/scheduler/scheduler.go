@@ -147,30 +147,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	if plugin := s.plugins[p.PluginID()]; plugin != nil && plugin.current != nil {
 		reg := plugin.current
 		if reg.suspended && reg.generation == generation && equalRoutes(reg.plugin, p) {
-			tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
-			if err != nil {
-				return err
-			}
-			now := s.now()
-			var unregistered uint64
-			for _, task := range tasks {
-				// 已注册项仍由保留的定时器、队列和运行槽管理。
-				if reg.names[task.Name] {
-					continue
-				}
-				if !task.At.IsZero() && !task.At.After(now) {
-					if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
-						return err
-					}
-					plugin.taskStats.Expired++
-					slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, p.PluginID(), task.At), "plugin_id", p.PluginID(), "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
-					continue
-				}
-				unregistered++
-			}
-			plugin.taskStats.Unregistered = unregistered
-			reg.plugin, reg.suspended = p, false
-			return nil
+			return s.resumeRegistration(ctx, p, plugin, reg)
 		}
 	}
 
@@ -267,6 +244,35 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	return nil
 }
 
+// resumeRegistration 将保留的定时器、队列与运行槽交给恢复后的 Session。
+// 调用方须持有 s.mu；失败时保留原 Session 绑定，已删除的过期项仍计入统计。
+func (s *Scheduler) resumeRegistration(ctx context.Context, p router.Plugin, plugin *pluginJobs, reg *registration) error {
+	tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	var unregistered uint64
+	for _, task := range tasks {
+		// 已注册项仍由保留的定时器、队列和运行槽管理。
+		if reg.names[task.Name] {
+			continue
+		}
+		if !task.At.IsZero() && !task.At.After(now) {
+			if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
+				return err
+			}
+			plugin.taskStats.Expired++
+			slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, p.PluginID(), task.At), "plugin_id", p.PluginID(), "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
+			continue
+		}
+		unregistered++
+	}
+	plugin.taskStats.Unregistered = unregistered
+	reg.plugin, reg.suspended = p, false
+	return nil
+}
+
 // Drain 停止该插件的新 tick，已经触发的调用继续等待实际响应或进程退出。
 func (s *Scheduler) Drain(pluginID string) {
 	s.Detach(pluginID)
@@ -340,6 +346,7 @@ func (s *Scheduler) Stats(pluginID, jobID string) JobStats {
 	return JobStats{}
 }
 
+// stopTimers 停止注册持有的定时器并清空下次触发时间。
 func stopTimers(reg *registration) {
 	if reg == nil {
 		return
@@ -378,6 +385,7 @@ func (s *Scheduler) arm(pluginID string, reg *registration, job *registeredJob, 
 	}
 }
 
+// tick 忽略已经失效的定时作业回调，安排下次运行并在本轮仍有效时尝试占用运行槽。
 func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob, scheduledAt time.Time) {
 	s.mu.Lock()
 	if s.closed || s.plugins[pluginID].current != reg || job.saved.Paused || !job.next.Equal(scheduledAt) {
@@ -423,6 +431,7 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 	return &pb.HandlerRequest{RouteId: job.routeID, Context: &pb.InvocationContext{Scopes: []string{"job"}}, Event: event}
 }
 
+// call 在无 Actor 和默认目标的上下文中派发定时 Handler，并关联本次运行槽。
 func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *state.Task) {
 	defer run.cancel()
 
@@ -501,6 +510,7 @@ func markTimeout(job *jobState, run *jobRun) {
 	}
 }
 
+// releaseRun 仅释放匹配本次调用的运行槽，避免迟到回调清除后继调用。调用方须持有 s.mu。
 func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 	if job.running != run {
 		return
@@ -517,6 +527,7 @@ func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 	}
 }
 
+// logResponse 记录定时 Handler 的失败及有效响应中的结果。
 func logResponse(pluginID, routeID, runID, traceID string, response wire.Response, err error) {
 	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", traceID)
 	if err != nil {

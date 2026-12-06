@@ -11,14 +11,16 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
@@ -34,19 +36,19 @@ func TestAgentServiceRouting(t *testing.T) {
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	caller := sdk.NewPlugin()
-	genresources.Bind(caller, agentServiceResources(t, serviceCallerID, "plugin"))
-	serviceapi.Serve(caller, serviceapi.JSON[llm.Request, llm.Response](serviceCallerID+"/"+serviceGenerate)).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
+	rpc.Register(caller, rpc.JSON[llm.Request, llm.Response](serviceCallerID+"/"+serviceGenerate)).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Generate(c.Context(), req)
 	})
-	serviceapi.Serve(caller, serviceapi.JSON[llm.Request, llm.Response](serviceCallerID+"/"+servicePrivate)).Handle(func(c *sdk.ServiceContext, _ llm.Request) (llm.Response, error) {
-		_, err := serviceapi.JSON[optionsapi.Query, optionsapi.Page](serviceSource).Call(c.Context(), optionsapi.Query{Limit: 10})
+	rpc.Register(caller, rpc.JSON[llm.Request, llm.Response](serviceCallerID+"/"+servicePrivate)).Handle(func(c *sdk.RPCContext, _ llm.Request) (llm.Response, error) {
+		_, err := rpc.JSON[optionsapi.Query, optionsapi.Page](serviceSource).Call(c.Context(), optionsapi.Query{Limit: 10})
 		return llm.Response{}, err
 	})
 	const firstID = "first_agent"
 	listen := "127.0.0.1:0"
 	ctx, cancel := context.WithCancel(t.Context())
-	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []Component{
-		PluginComponent(agentServicePeer(t, firstID)), PluginComponent(caller),
+	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []runtime.DevelopmentSource{
+		development.PluginComponent(agentServicePeer(firstID)).WithResources(componentresources.Binding{Resources: agentServiceResources(t, firstID, "agent")}).Resolve,
+		development.PluginComponent(caller).WithResources(componentresources.Binding{Resources: agentServiceResources(t, serviceCallerID, "plugin")}).Resolve,
 	}})
 	if err != nil {
 		cancel()
@@ -80,9 +82,9 @@ func TestAgentServiceRouting(t *testing.T) {
 
 	// 2. 替换 Agent 后，同一调用方和配置声明立即定位新角色所有者。
 	const replacementID = "replacement_agent"
-	replacement := agentServicePeer(t, replacementID)
+	replacement := agentServicePeer(replacementID)
 	if err := core.operation(t.Context(), func(ctx context.Context) error {
-		if err := core.stopManaged(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+		if err := core.assembly.runtime.Stop(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
 		if err := core.store.Uninstall(ctx, firstID, false, false); err != nil {
@@ -92,22 +94,25 @@ func TestAgentServiceRouting(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		entries := []Component{PluginComponent(replacement)}
-		if err := validateComponents(entries, installed); err != nil {
+		component := development.PluginComponent(replacement).WithResources(componentresources.Binding{Resources: agentServiceResources(t, replacementID, "agent")})
+		entry, err := component.Resolve()
+		if err != nil {
 			return err
 		}
-		return core.startDevelopment(ctx, core.dir, &entries[0])
+		if err := validateComponents([]runtime.Development{entry}, installed); err != nil {
+			return err
+		}
+		return core.assembly.runtime.StartDevelopment(ctx, entry)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	check(replacementID)
 }
 
-func agentServicePeer(t *testing.T, id string) *sdk.Plugin {
-	t.Helper()
+// agentServicePeer 登记回显可信调用方的模型 RPC，并提供私有配置选项。
+func agentServicePeer(id string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, agentServiceResources(t, id, "agent"))
-	serviceapi.Serve(p, llm.GenerateService).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, req llm.Request) (llm.Response, error) {
+	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Response{Text: c.Caller() + ":" + req.Messages[0].Text, Model: id}, nil
 	})
 	optionsapi.Serve(p, "models", func(context.Context, optionsapi.Query) (optionsapi.Page, error) {
@@ -116,7 +121,8 @@ func agentServicePeer(t *testing.T, id string) *sdk.Plugin {
 	return p
 }
 
-func agentServiceResources(t *testing.T, id, role string) genresources.Resources {
+// agentServiceResources 返回 Agent 和调用方进程使用的显式 Schema。
+func agentServiceResources(t *testing.T, id, role string) componentresources.Resources {
 	t.Helper()
 	input, err := jsonschema.For[llm.Request](nil)
 	if err != nil {
@@ -145,13 +151,14 @@ func agentServiceResources(t *testing.T, id, role string) genresources.Resources
 		}
 		schemas[name] = raw
 	}
-	return genresources.Resources{
+	return componentresources.Resources{
 		Manifest:       []byte(fmt.Sprintf("id: %s\nname: Service test\nversion: 1.0.0\nsource: test/services\nrole: %s\n", id, role)),
 		ServiceSchemas: schemas,
 		ConfigSchema:   []byte(fmt.Sprintf(`{"model":{"type":"string","options_from":{"source":%q}}}`, serviceSource)),
 	}
 }
 
+// callAgentService 通过 Core 路由发起 Agent 相关的服务请求。
 func callAgentService(t *testing.T, core *Core, service string, req llm.Request) (llm.Response, *pb.ErrorInfo) {
 	t.Helper()
 	data, err := json.Marshal(req)

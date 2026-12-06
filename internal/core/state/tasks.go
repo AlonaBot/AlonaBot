@@ -34,15 +34,18 @@ type dynamicTask struct {
 	CreatedAt   int64         `gorm:"column:created_at;autoCreateTime:false"`
 }
 
+// TableName 返回动态任务定义使用的表名。
 func (dynamicTask) TableName() string { return "dynamic_task" }
 
-// 纳秒保留固定起点精度；0 代表该触发类型没有此时间字段。
+// storedTime 将起点编码为纳秒，未设置的时间存为 0。
 func storedTime(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
 	}
 	return t.UnixNano()
 }
+
+// taskTime 将持久化的纳秒值解码为 UTC 时间，0 还原为未设置。
 func taskTime(n int64) time.Time {
 	if n == 0 {
 		return time.Time{}

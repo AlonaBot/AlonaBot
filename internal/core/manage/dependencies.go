@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+// dependencies 读取当前依赖快照并检查候选声明的依赖。
 func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error {
 	in, err := DependencySnapshot(ctx, s.opt.Store, s.opt.Descriptor)
 	if err != nil {
@@ -71,6 +72,7 @@ func CheckDependencies(m *manifest.Manifest, in manifest.Installed) error {
 	return nil
 }
 
+// affected 返回指定组件变更后不再满足依赖的已启用组件。
 func (s *Service) affected(ctx context.Context, target state.Install, version string) ([]string, error) {
 	installs, err := s.opt.Store.Installs(ctx)
 	if err != nil {
@@ -119,6 +121,7 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 	return affected, nil
 }
 
+// checkCycles 将候选声明并入现有依赖图，检查安装后是否形成环。
 func (s *Service) checkCycles(ctx context.Context, candidate *manifest.Manifest, replacing []string) error {
 	installs, err := s.opt.Store.Installs(ctx)
 	if err != nil {

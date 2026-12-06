@@ -48,11 +48,12 @@ func (s *Scheduler) Services(m *router.Mux, current func(router.Caller) (router.
 	}
 }
 
-// Routes 中的描述对象随 Session 解码；核对它们可避免 Router 已切换、Scheduler 尚未发布时使用旧注册。
+// sameRoutes 比较同一次注册的描述对象身份，避免 Router 已切换时继续使用旧注册。
 func sameRoutes(a, b router.Plugin) bool {
 	return slices.Equal(a.Routes(), b.Routes())
 }
 
+// decode 按定时服务契约校验并解码 Protobuf 载荷。
 func decode(in *wire.Inbound, request proto.Message) error {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != handlerSchemaVersion {
 		return fmt.Errorf("expected %s protobuf schema version %d", validate.SchemaID(request), handlerSchemaVersion)
@@ -62,9 +63,13 @@ func decode(in *wire.Inbound, request proto.Message) error {
 	}
 	return nil
 }
+
+// failure 构造带指定错误码的定时服务失败响应。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
+
+// response 编码定时服务的 Protobuf 响应，编码失败时返回内部错误。
 func response(result proto.Message) wire.Response {
 	encoded, err := proto.Marshal(result)
 	if err != nil {
@@ -72,6 +77,8 @@ func response(result proto.Message) wire.Response {
 	}
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: handlerSchemaVersion, Bytes: encoded}}
 }
+
+// storageFailure 保留可公开的验证错误，其他存储错误记录在 Core 日志。
 func storageFailure(pluginID string, err error) wire.Response {
 	var validation *validate.Error
 	if errors.As(err, &validation) {
@@ -81,10 +88,13 @@ func storageFailure(pluginID string, err error) wire.Response {
 	slog.Error(fmt.Sprintf("Task storage operation failed for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
 	return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "task storage operation failed")
 }
+
+// validKey 检查定时任务键是否为非空且在约定字节数内的 UTF-8。
 func validKey(key string) bool {
 	return len(key) > 0 && len(key) <= maxTaskKeyBytes && utf8.ValidString(key)
 }
 
+// scheduledFrameSize 为定时调用估算固定大小及最大可变字段开销。
 func scheduledFrameSize(task *state.Task) int {
 	// 周期任务与重开 Session 会改变时间和编号；按最大 varint 宽度预留这几个字段。
 	stamp := time.UnixMilli(-1)
@@ -98,6 +108,7 @@ func scheduledFrameSize(task *state.Task) int {
 	return base + protowire.SizeTag(15) + protowire.SizeBytes(proto.Size(request))
 }
 
+// set 保存并注册定时任务定义。持久化失败时保留旧定时器及队列。
 func (s *Scheduler) set(ctx context.Context, pluginID string, plugin *pluginJobs, in *wire.Inbound) wire.Response {
 	// 1. 所有输入校验完毕后才写入；失败保留旧定义、timer 和队列。
 	request := &pb.TaskSetRequest{}
@@ -164,6 +175,7 @@ func (s *Scheduler) set(ctx context.Context, pluginID string, plugin *pluginJobs
 	return response(&pb.TaskSetResponse{NextAtUnixMs: registered.next.UnixMilli()})
 }
 
+// cancel 删除定时任务定义和待运行登记，并向同键在途调用发出取消信号。
 func (s *Scheduler) cancel(ctx context.Context, pluginID string, plugin *pluginJobs, in *wire.Inbound) wire.Response {
 	request := &pb.TaskCancelRequest{}
 	if err := decode(in, request); err != nil {
@@ -194,6 +206,7 @@ func (s *Scheduler) cancel(ctx context.Context, pluginID string, plugin *pluginJ
 	return response(&pb.TaskCancelResponse{})
 }
 
+// taskTrigger 将持久化的触发方式转为协议中的时间、间隔或 Cron 表达式。
 func taskTrigger(task state.Task) *pb.TaskTrigger {
 	switch {
 	case !task.At.IsZero():

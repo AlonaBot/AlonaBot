@@ -60,10 +60,12 @@ func (r *Router) routeSourcesLocked() map[string]routeSnapshot {
 	return sources
 }
 
+// available 判断候选是否已有活跃 Session，或能使用已提交代次唤醒组件。
 func (r *Router) available(c candidate) bool {
 	return r.ensureActive != nil && c.generationID != "" || c.pluginSession != nil && c.plugin.Activated()
 }
 
+// cloneRoutes 独立复制路由切片与其中的协议描述。
 func cloneRoutes(routes []*pb.RouteDescriptor) []*pb.RouteDescriptor {
 	cloned := slices.Clone(routes)
 	for i, route := range cloned {

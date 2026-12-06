@@ -61,7 +61,7 @@ func (g *PageGrants) Check(token, pluginID, generationID string) bool {
 	return token != "" && valid == 1
 }
 
-// AfterFinished 登记凭证注销后的唯一回调；已注销时立即执行，回调始终在锁外运行。
+// AfterFinished 登记凭证注销后的回调，已登记的首个回调保留。凭证不存在时立即在锁外执行。
 func (g *PageGrants) AfterFinished(token string, callback func()) {
 	g.mu.Lock()
 	for i := range g.active {

@@ -5,8 +5,8 @@
 // Run 把 log/slog 的默认 Logger 换成写 stderr 的 JSON 行，按 Core 下发的级别过滤。
 //
 // 包的组成：[Plugin] 持有登记状态，[SubPlugin] 提供一层逻辑子插件，[CommandGroup] 组织命令路径与权限；
-// 注册收集在运行前统一检查；类型化服务、事件、任务与按钮分别由 service、pubsub、task、button 子包声明。
-// [CommandContext]、[EventContext]、[ServiceContext] 等视图按回调职责提供操作，随本次调用结束而失效。
+// 注册收集在运行前统一检查；类型化 RPC、工具、事件、任务与按钮分别由 rpc、tool、pubsub、task、button 子包声明。
+// [CommandContext]、[EventContext]、[RPCContext]、[ToolContext] 等视图按回调职责提供操作，随各自回调结束而失效。
 // 自动回复型命令返回 [message.Content]，由 Core 在显式发送完成后发送一次。
 // [CommandContext.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
 // HTTP 路由由 SDK 托管 Listener 并校验 Session 凭证；定时任务由 Core Scheduler 触发。
@@ -32,7 +32,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -61,10 +61,10 @@ type invocation struct {
 	stopped         bool            // 由 propagationMu 保护，只在有效调用内锁存。
 	active          atomic.Bool     // Handler 返回时关闭，阻止继续使用父调用
 	inbound         *wire.Inbound
-	caller          string      // Core 下发的服务直接调用方
-	reentrant       bool        // 本次服务调用的祖先链已经包含当前插件。
-	actor           *pb.Actor   // Service 继承的可信 Actor；事件调用从 event 读取。
-	defaultTarget   *pb.Target  // Service 继承的可信默认目标；事件调用从 event 读取。
+	caller          string      // Core 下发的服务或工具直接调用方。
+	reentrant       bool        // 本次服务或工具调用的祖先链已经包含当前插件。
+	actor           *pb.Actor   // 无事件时继承的可信 Actor。
+	defaultTarget   *pb.Target  // 无事件时继承的可信默认目标。
 	chatType        pb.ChatType // 无事件时继承的可信会话类型。
 	commandConsumed bool        // Core 下发的本条消息命令消费结果。
 	event           *pb.Event
@@ -113,6 +113,7 @@ func (c *invocation) Session() string {
 // Instance 返回当前事件目标或继承的默认目标的实例名；没有目标时为空。
 func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
 
+// target 返回本次事件的目标，无事件时返回调用的默认目标。
 func (c *invocation) target() *pb.Target {
 	target := c.defaultTarget
 	if c.event != nil {
@@ -203,19 +204,28 @@ func (c *invocation) SendTo(sid string, m message.Content, opts ...send.Option) 
 // Run 作为插件 main 的入口：连接 Core、完成握手并处理请求，直到停止。
 // 顺序：取得 runtime.lock → 收集注册项 → 握手 → 准备阶段 → 激活（OnReady/ACTIVATED）→ 服务。
 func Run(root *Plugin) error {
-	if err := requireResources(root); err != nil {
-		return err
+	if root == nil {
+		return errors.New("plugin is nil")
 	}
-	root.freeze()
+	binding, ok := componentresources.Standalone()
+	if !ok {
+		return missingResources(root.entry)
+	}
+	return runProcess(root, binding)
+}
+
+// runProcess 从独立进程的启动环境取得连接参数，使用已选定的资源绑定。
+func runProcess(root *Plugin, binding componentresources.Binding) error {
 	setupLogging()
 	l, err := readLaunch()
 	if err != nil {
 		return err
 	}
-	return run(root, l)
+	return run(root, l, binding)
 }
 
-func run(root *Plugin, l launch) (err error) {
+// run 在运行锁内收集插件声明、启动 Session，并在退出时释放运行资源。
+func run(root *Plugin, l launch, binding componentresources.Binding) (err error) {
 	// 1. 先取 runtime.lock，防止旧实例仍在执行用户代码。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
@@ -225,16 +235,18 @@ func run(root *Plugin, l launch) (err error) {
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 
-	// 2. 收集静态注册项；HTTP 路由与定时任务随 REGISTER 一并声明。
+	// 2. 绑定资源并冻结登记，收集时统一解析 Schema 和参数。
+	root.bindResources(binding)
+	root.freeze()
 	reg, err := collect(root)
 	if err != nil {
 		return err
 	}
-	l.serviceSchemas = generatedFor(root).ServiceSchemas
-	l.entryPackage = entryPackage(root)
+	l.serviceSchemas = root.binding.Resources.ServiceSchemas
+	l.entryPackage = binding.Entry
 
 	// 3. 连接 Core 并依次完成握手、准备与激活，然后进入服务循环。
-	l.http = root.http.newRuntime(reg.HTTP, l.runtime)
+	l.http = newHTTPListener(reg.HTTP, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 	conn, err := dial(l)
 	if err != nil {
@@ -262,9 +274,10 @@ type registration struct {
 	subPlugins    map[string]string
 	Commands      []command
 	Events        []eventRoute
-	HTTP          []httpRoute
+	HTTP          []registry.HTTPRoute
 	Schedules     []schedule
 	services      []serviceRoute
+	tools         []registry.Tool
 	subscriptions []subscriptionRoute
 	hooks         []hookRoute
 	tasks         []taskRoute
@@ -276,8 +289,10 @@ func collect(root *Plugin) (*registration, error) {
 	if root == nil {
 		return nil, errors.New("plugin is nil")
 	}
-	cmds, events, routes, jobs := &root.commands, &root.events, &root.http, &root.schedules
-	routes.collect()
+
+	// 1. 收集组件和子插件声明，并汇总各登记器的错误。
+	cmds, events, jobs := &root.commands, &root.events, &root.schedules
+	routes, httpErr := registry.CollectHTTP(root)
 	jobs.collect()
 	cmds.collect()
 	events.seen = make(map[string]bool)
@@ -285,17 +300,16 @@ func collect(root *Plugin) (*registration, error) {
 		events.seen[commandRouteID(command)] = true
 	}
 	events.collect()
-	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes.routes, Schedules: jobs.jobs}
-	errs := slices.Concat(root.errs, cmds.errs, events.errs, routes.errs, jobs.errs)
-	errs = append(errs, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
+	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes, Schedules: jobs.jobs}
+	errs := slices.Concat(root.errs, cmds.errs, events.errs, jobs.errs)
+	errs = append(errs, httpErr, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
+	errs = append(errs, collectTools(root, reg))
 	errs = append(errs, collectHooks(root, reg))
 	errs = append(errs, collectTasks(root, reg))
-	// HTTP Listener 在准备阶段创建；这里只核对所有种类共享的 route_id。
+
+	// 2. 核对不同种类共用的 route_id，并关联需要子插件配置视图的路由。
 	seen := make(map[string]bool)
 	for _, route := range buildRegister(reg, "{}", nil).GetRoutes() {
-		if spec := route.GetHttp(); spec.GetAuthMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN {
-			errs = append(errs, fmt.Errorf("HTTP route %s %s: platform token authentication is only available to adapters", spec.GetMethod(), spec.GetPath()))
-		}
 		id := route.GetRouteId()
 		if seen[id] {
 			errs = append(errs, fmt.Errorf("route %q registered twice; use .ID to distinguish routes", id))
@@ -321,7 +335,7 @@ func collect(root *Plugin) (*registration, error) {
 func (c *invocation) Config() config.Values { return c.config }
 
 // handlerParamNames 在收集时解析函数身份，运行时绑定只读已收集的 CommandSpec。
-func handlerParamNames(g generated.Resources, handler any) []string {
+func handlerParamNames(g componentresources.Resources, handler any) []string {
 	if len(g.ParamNames) == 0 {
 		return nil
 	}

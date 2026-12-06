@@ -45,7 +45,7 @@ const (
 	lifecycleFailure       = 8 // 原始帧插件的调度或 HTTP 故障。
 )
 
-// 辅助进程：用原始协议帧扮演插件，按 SUPERVISOR_TEST_FAULT 注入故障。
+// TestMain 正常执行测试，或以原始协议进程模拟指定的插件故障。
 func TestMain(m *testing.M) {
 	fault, ok := os.LookupEnv(faultEnv)
 	if !ok {
@@ -262,7 +262,7 @@ func (l *logBuf) SetSession([]byte) {}
 // String 返回已收集的全部日志。
 func (l *logBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
 
-// SetDefault 会同时修改 log 包的输出与标志，清理时一并恢复。
+// setDefaultLogger 临时替换默认 logger，并在清理时恢复 slog 与 log 原有设置。
 func setDefaultLogger(t *testing.T, logger *slog.Logger) {
 	t.Helper()
 	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
@@ -313,7 +313,7 @@ func rawSpec(t *testing.T, fault string, stdio bool) (*state.Store, Spec, *logBu
 // alive 报告 pid 对应的进程是否仍存在。
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
-// 正常生命周期：两种传输都能激活，停止后进程退出、Listener 关闭、状态库提交新代次。
+// TestLaunchAndStopBothTransports 验证 TCP 和 stdio 上的启动激活、代次提交及进程和 Listener 的停止。
 func TestLaunchAndStopBothTransports(t *testing.T) {
 	for _, stdio := range []bool{false, true} {
 		t.Run(fmt.Sprintf("stdio=%v", stdio), func(t *testing.T) {
@@ -357,7 +357,7 @@ func TestLaunchAndStopBothTransports(t *testing.T) {
 	}
 }
 
-// 不响应 STOPPING 的插件在总截止被终止。
+// TestNonCooperativePluginKilledAtDeadline 验证无 STOPPING 响应时按总截止终止进程。
 func TestNonCooperativePluginKilledAtDeadline(t *testing.T) {
 	s, spec, _ := rawSpec(t, "nostop", false)
 	r, err := Launch(context.Background(), s, spec)
@@ -374,7 +374,7 @@ func TestNonCooperativePluginKilledAtDeadline(t *testing.T) {
 	}
 }
 
-// 激活后崩溃：报告异常退出；有限重启在第三次时禁用。
+// TestCrashAfterActivationAndRestartPolicy 验证激活后崩溃算作异常退出，达到重启预算时停用。
 func TestCrashAfterActivationAndRestartPolicy(t *testing.T) {
 	s, spec, _ := rawSpec(t, "crash", false)
 	policy := host.NewRestartPolicy(tune.Defaults())
@@ -399,7 +399,7 @@ func TestCrashAfterActivationAndRestartPolicy(t *testing.T) {
 	}
 }
 
-// 握手挂起、非法帧、stdout 污染、连接前退出都不激活：报告对应错误，候选不提交。
+// TestStartupFaultsAreKilledAndReported 验证握手、帧和进程故障的错误报告、终止及候选未提交。
 func TestStartupFaultsAreKilledAndReported(t *testing.T) {
 	cases := []struct {
 		fault string // 注入的故障
@@ -430,7 +430,7 @@ func TestStartupFaultsAreKilledAndReported(t *testing.T) {
 	}
 }
 
-// 用真实 SDK 插件验证：同一插件并发启动时，runtime.lock 保证只有一个受管写入者。
+// TestConcurrentLaunchSamePluginOnlyOneRuns 用真实 SDK 进程验证并发启动时的运行锁互斥。
 func TestConcurrentLaunchSamePluginOnlyOneRuns(t *testing.T) {
 	build, err := pluginkit.BuildDev(context.Background(), "../../../examples/plugins/lifecycle", t.TempDir())
 	if err != nil {
@@ -465,7 +465,7 @@ func TestConcurrentLaunchSamePluginOnlyOneRuns(t *testing.T) {
 	}
 }
 
-// 停止与启动共用逐插件管理锁：Stop 进行中发起的同一插件 Launch，要等 Stop 完成后才开始。
+// TestStopAndLaunchSerializedPerPlugin 验证同一插件的启动须等待已经开始的停止释放管理锁。
 func TestStopAndLaunchSerializedPerPlugin(t *testing.T) {
 	s, spec, _ := rawSpec(t, "nostop", false) // 不响应 STOPPING，Stop 会持续到总截止
 	r, err := Launch(context.Background(), s, spec)
@@ -496,7 +496,7 @@ func TestStopAndLaunchSerializedPerPlugin(t *testing.T) {
 	}
 }
 
-// Core 断开连接后插件以退出码 0 自行退出：正常退出，不进入崩溃计数。
+// TestNormalExitIsNotAbnormal 验证断开 Session 后退出码为 0 的进程被判为正常退出。
 func TestNormalExitIsNotAbnormal(t *testing.T) {
 	s, spec, _ := rawSpec(t, "none", false)
 	r, err := Launch(context.Background(), s, spec)
@@ -529,7 +529,7 @@ func orphanPid(t *testing.T, logs *logBuf) int {
 	}
 }
 
-// 领头进程先退出、子进程仍留在进程组内：停止与崩溃恢复两条路径都必须在子进程消失后才返回。
+// TestLeftoverChildReapedBeforeReturn 验证正常停止或崩溃恢复返回前，领头进程遗留的后代已经回收。
 func TestLeftoverChildReapedBeforeReturn(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		s, spec, logs := rawSpec(t, "orphan-stop", false)
@@ -538,9 +538,15 @@ func TestLeftoverChildReapedBeforeReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := orphanPid(t, logs)
-		res := r.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
-		if res.Err != nil || !res.Killed {
-			t.Fatalf("leader exited normally but the child is still alive at the total deadline; the tree should be killed: %+v", res)
+		stopped := make(chan host.StopResult, 1)
+		go func() { stopped <- r.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+		<-r.Process.Exited()
+		if !alive(pid) || r.Instance.State() != host.StateStopping {
+			t.Fatalf("leader reaped with child %d and state %s, want a live child and Stopping", pid, r.Instance.State())
+		}
+		res := <-stopped
+		if res.Err != nil || !res.Exited || !res.Killed {
+			t.Fatalf("the whole tree must be reaped before returning a successful stop: %+v", res)
 		}
 		if alive(pid) {
 			t.Fatalf("child %d still alive when Stop returned", pid)
@@ -579,6 +585,7 @@ func scheduledTicks(logs *logBuf) [][2]int64 {
 	return ticks
 }
 
+// waitLifecycle 轮询指定生命周期条件，超时时输出捕获的插件日志。
 func waitLifecycle(t *testing.T, logs *logBuf, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(lifecycleWait)
@@ -590,6 +597,7 @@ func waitLifecycle(t *testing.T, logs *logBuf, condition func() bool) {
 	}
 }
 
+// lifecycleHTTP 通过代理发出测试 GET 请求并记录 HTTP 响应。
 func lifecycleHTTP(proxy *httpproxy.Server, pluginID, path string) *httptest.ResponseRecorder {
 	response := httptest.NewRecorder()
 	proxy.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/plugins/"+pluginID+"/"+path, nil))

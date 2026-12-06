@@ -30,6 +30,7 @@ func (s *Schema) CheckMessageFilter(filter *pb.MessageFilter) error {
 	return nil
 }
 
+// messageFilterList 校验消息过滤配置中的规则列表，并返回该列表中发现的问题。
 func (s *Schema) messageFilterList(path string) *Field {
 	if s == nil {
 		return nil

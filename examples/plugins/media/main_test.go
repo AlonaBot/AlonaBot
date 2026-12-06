@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// TestMedia 检查媒体示例的相册回执与片段顺序，并验证平台拒绝相册时的错误。
 func TestMedia(t *testing.T) {
 	for _, album := range []bool{true, false} {
 		t.Run(map[bool]string{true: "album", false: "unsupported"}[album], func(t *testing.T) {

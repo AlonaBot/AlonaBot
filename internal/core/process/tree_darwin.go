@@ -7,7 +7,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Darwin 对正在退出或仅含僵尸的进程组也返回 EPERM；此时仍由 WaitTree 等待全部回收。
+// signalPermissionError 解释只涉及正在退出或已是僵尸的进程组成员的 EPERM。
+// WaitTree 仍须确认进程组清空。
 func (t *tree) signalPermissionError(signalErr error) error {
 	members, err := unix.SysctlKinfoProcSlice("kern.proc.pgrp", t.pgid)
 	if err != nil {

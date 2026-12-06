@@ -8,6 +8,7 @@ import (
 
 var messageConfigPath = regexp.MustCompile(`^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`)
 
+// registerMessageFilter 校验已声明的消息过滤规则，并将错误关联到对应路由。
 func registerMessageFilter(routeID string, event *pb.EventSpec) error {
 	filter := event.GetMessageFilter()
 	if filter == nil {

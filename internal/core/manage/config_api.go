@@ -26,8 +26,6 @@ import (
 	"golang.org/x/text/language"
 )
 
-const configSnapshotFile = "config.json"
-
 type pendingConfig struct {
 	BaseGeneration string             `json:"base_generation"`
 	BaseRevision   uint64             `json:"base_revision"`
@@ -47,10 +45,12 @@ type pluginConfig struct {
 	Unknown          []string                   `json:"unknown"`
 }
 
+// configurations 创建绑定 Core 状态库与数据目录的配置服务。
 func (s *Service) configurations() *config.Service {
 	return config.New(s.opt.Store, filepath.Dir(s.opt.Packages))
 }
 
+// configRoutes 注册配置读取、编辑、应用和秘密值揭示入口。
 func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 	s.configApplyRoutes(mux)
 	mux.HandleFunc("GET /api/v1/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +125,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 	})
 }
 
+// configResources 从组件声明资源读取配置 Schema、翻译和消息示例。
 func (s *Service) configResources(ctx context.Context, id string) (json.RawMessage, map[string]json.RawMessage, map[string]json.RawMessage, error) {
 	in, err := s.installed(ctx, id)
 	if err != nil {
@@ -135,7 +136,7 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 	}
 	var raw []byte
 	var files map[string][]byte
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		raw, files, err = s.opt.DevelopmentConfig(id)
 		if err != nil {
 			return nil, nil, nil, err
@@ -213,6 +214,7 @@ func (s *Service) configSnapshot(ctx context.Context, id string) (active string,
 	return
 }
 
+// readConfig 在组件锁内读取配置声明与有效配置，并遮盖 secret。
 func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
@@ -292,6 +294,7 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 	return json.Marshal(value)
 }
 
+// writeConfig 在组件锁内写入完整配置或补丁，保留基线修订号校验。
 func (s *Service) writeConfig(ctx context.Context, id string, base *string, raw []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
@@ -325,7 +328,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	// 1. 导入也走同一秘密抽取路径，磁盘文件中的明文不会直接进入 Pending。
 	if base == nil && raw == nil {
 		if _, development := s.opt.Development[id]; development {
-			raw, err = os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile))
+			raw, err = os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile))
 			if errors.Is(err, os.ErrNotExist) {
 				raw, err = previous, nil
 			}
@@ -427,8 +430,10 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 // configConflict 只把配置编辑的陈旧代次映射到 409，保留其他端点已有的 412。
 type configConflict struct{ error }
 
+// Unwrap 返回配置冲突包装的原始错误。
 func (e *configConflict) Unwrap() error { return e.error }
 
+// rejectSecretMarkers 检查任意深度的配置对象与数组，拒绝提交服务端的 secret 标记。
 func rejectSecretMarkers(value any) error {
 	switch value := value.(type) {
 	case map[string]any:
@@ -453,6 +458,7 @@ func rejectSecretMarkers(value any) error {
 	return nil
 }
 
+// secretMask 识别只包含布尔型 $secret_set 的对象，同时返回标记值。
 func secretMask(value any) (bool, bool) {
 	switch object := value.(type) {
 	case map[string]any:
@@ -466,12 +472,14 @@ func secretMask(value any) (bool, bool) {
 	}
 }
 
+// decodeConfigObject 解码配置对象到 target，保持数字文本精度。
 func decodeConfigObject(raw []byte, target *map[string]any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	return decoder.Decode(target)
 }
 
+// preserveSecrets 将省略的旧 secret 路径回填到 current，保留已提交的字段值。
 func preserveSecrets(current, prior any) {
 	switch current := current.(type) {
 	case map[string]any:
@@ -520,6 +528,7 @@ func secretSubtree(value any) (any, bool) {
 	return nil, false
 }
 
+// reveal 在组件锁内解析指定位置的 secret，按当前可编辑快照取值。
 func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 	unlock := s.lock(id)
 	defer unlock()
@@ -596,6 +605,7 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 	return string(stored.Value), err
 }
 
+// optionRoutes 注册配置选项查询与解析，按字段声明选择选项源。
 func (s *Service) optionRoutes(mux *http.ServeMux) {
 	for _, method := range []string{"GET", "POST"} {
 		suffix := ""
@@ -653,6 +663,7 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 	}
 }
 
+// optionQuery 解析选项字段路径、搜索条件与语言偏好，支持 GET 查询和 POST 解析。
 func (s *Service) optionQuery(r *http.Request) (string, options.Query, error) {
 	q := options.Query{Search: r.URL.Query().Get("q"), Locale: s.opt.Settings.Settings().DefaultLocale}
 	if tags, _, err := language.ParseAcceptLanguage(r.Header.Get("Accept-Language")); err == nil && len(tags) > 0 {
@@ -680,6 +691,7 @@ func resolveOptionsPage(r *http.Request, q options.Query, page options.Page) opt
 	return page
 }
 
+// writeDevelopmentConfig 校验开发组件配置并写入编辑文件，保留未被替换的 secret。
 func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string, schema, previous, candidate []byte, patch bool, revision *uint64) (*pendingConfig, error) {
 	// 1. 复用实例秘密保留规则，校验完成后才替换开发编辑文件。
 	var current, prior map[string]any
@@ -734,7 +746,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 		redacted, err := s.redactConfig(ctx, active, schema, candidate)
 		return &pendingConfig{BaseGeneration: active, BaseRevision: saved.BaseRevision, Config: redacted, Operation: &result}, err
 	}
-	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, configSnapshotFile)
+	name := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id, config.SnapshotFile)
 	if err := replaceDevelopmentConfig(name, candidate); err != nil {
 		return nil, err
 	}
@@ -747,6 +759,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 	return &pendingConfig{BaseGeneration: active, Config: redacted}, err
 }
 
+// replaceDevelopmentConfig 写入并同步临时文件后替换开发配置，失败时清理暂存文件。
 func replaceDevelopmentConfig(name string, content []byte) (err error) {
 	temporary, err := os.CreateTemp(filepath.Dir(name), ".config-*")
 	if err != nil {

@@ -1,12 +1,17 @@
-// Package inproc 在 internal/app 与 SDK 之间传递同进程组件的显式启动参数。
+// Package inproc 在 Core 运行时与 SDK 之间传递同进程组件的显式启动参数。
 //
-// 参数仅描述一次经 loopback TCP 建立的 Session；本包只依赖标准库类型。
+// 参数仅描述一次经 loopback TCP 建立的 Session，携带组件本次使用的构建资源。
 package inproc
 
-import "log/slog"
+import (
+	"log/slog"
+
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+)
 
 // Launch 绑定一个组件本次启动的身份、认证信息与锁位置。
 type Launch struct {
+	Binding         componentresources.Binding
 	PluginID        string
 	Secret          []byte
 	Addr            string

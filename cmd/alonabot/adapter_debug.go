@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// adapterDebugCommands 将实例调试、平台动作及命令菜单操作挂到管理命令。
 func adapterDebugCommands(command, instance *cobra.Command, options *managementOptions, code *int) {
 	instance.AddCommand(&cobra.Command{Use: "list", Short: "List Adapter instances and runtime states", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return managementCall(cmd, code, options, http.MethodGet, "/api/v1/adapter/instances", nil)

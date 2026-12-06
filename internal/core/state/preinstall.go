@@ -15,6 +15,7 @@ type coreInitialization struct {
 	Preinstalled bool `gorm:"column:preinstalled"`
 }
 
+// TableName 返回 Core 首次初始化状态使用的表名。
 func (coreInitialization) TableName() string { return "core_initialization" }
 
 // Preinstalled 读取首次预装完成标记；尚无初始化记录时返回 false。

@@ -25,6 +25,7 @@ type configTemplate struct {
 
 const adapterGroupDeclaration = `{"package":{"type":"string"},"default_instance":{"type":"string"},"instances":{"type":"dict"}}`
 
+// coreSchema 从默认 Core 文档构建校正规则，并返回字段声明与默认值树。
 func coreSchema() (*configschema.Schema, map[string]configField, *node, error) {
 	raw, err := defaultDocument()
 	if err != nil {
@@ -50,7 +51,7 @@ func coreSchema() (*configschema.Schema, map[string]configField, *node, error) {
 	return schema, fields, defaults.root, nil
 }
 
-// 默认值来自 Defaults；这里只补充既有解析器使用的类型与取值约束。
+// defaultFields 从 Defaults 派生字段声明，加入现有解析器要求的类型和取值约束。
 func defaultFields(object *node, path string) map[string]any {
 	fields := make(map[string]any)
 	for _, field := range object.members {
@@ -113,6 +114,7 @@ func defaultFields(object *node, path string) map[string]any {
 	return fields
 }
 
+// correctConfiguration 按给定 Schema 校正配置并返回校正记录和未知字段路径。
 func correctConfiguration(raw []byte, schema *configschema.Schema) (json.RawMessage, []configschema.Correction, []string, error) {
 	var fields map[string]configField
 	if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
@@ -121,6 +123,7 @@ func correctConfiguration(raw []byte, schema *configschema.Schema) (json.RawMess
 	return correctDeclaredConfiguration(raw, schema, fields)
 }
 
+// correctDeclaredConfiguration 展开配置环境引用，再校正声明字段并合并校正记录。
 func correctDeclaredConfiguration(raw []byte, schema *configschema.Schema, fields map[string]configField) (json.RawMessage, []configschema.Correction, []string, error) {
 	doc, err := parseDocument(raw)
 	if err != nil {
@@ -142,6 +145,7 @@ func correctDeclaredConfiguration(raw []byte, schema *configschema.Schema, field
 	return corrected, records, unknown, err
 }
 
+// expandFields 展开已声明的字段，并登记而不改写未知字段。
 func expandFields(object *node, fields map[string]configField, path string, records *[]configschema.Correction, unknown *[]string) {
 	for _, member := range object.members {
 		fieldPath := path + "." + member.key
@@ -154,6 +158,7 @@ func expandFields(object *node, fields map[string]configField, path string, reco
 	}
 }
 
+// expandField 就地展开声明字段及其子节点的环境引用。变量缺失时重置节点，并在校正记录中隐藏秘密原值。
 func expandField(value *node, field configField, path string, records *[]configschema.Correction, unknown *[]string) {
 	if text, ok := value.value.(string); ok && environmentReference.MatchString(text) {
 		resolved, exists := os.LookupEnv(text[2 : len(text)-1])
@@ -200,6 +205,7 @@ func expandField(value *node, field configField, path string, records *[]configs
 	}
 }
 
+// expandDictionary 就地展开字典或数组中的环境引用；变量缺失时清空对应值并登记原值。
 func expandDictionary(value *node, path string, records *[]configschema.Correction) {
 	if text, ok := value.value.(string); ok && environmentReference.MatchString(text) {
 		resolved, exists := os.LookupEnv(text[2 : len(text)-1])
@@ -218,6 +224,7 @@ func expandDictionary(value *node, path string, records *[]configschema.Correcti
 	}
 }
 
+// fieldContainsSecret 判断字段自身或其子项是否包含秘密声明。
 func fieldContainsSecret(field configField) bool {
 	if field.Secret {
 		return true
@@ -237,6 +244,7 @@ func fieldContainsSecret(field configField) bool {
 	return false
 }
 
+// logCorrections 记录 Core 配置的校正路径及原因。
 func logCorrections(records []configschema.Correction) {
 	for _, record := range records {
 		slog.Warn(fmt.Sprintf("Corrected Core configuration at %s: %s", record.Path, record.Reason), "path", record.Path, "reason", record.Reason)
@@ -262,6 +270,7 @@ func (d *Document) Prune() error {
 	return nil
 }
 
+// pruneFields 移除未声明成员并递归修剪保留成员。
 func pruneFields(object *node, fields map[string]configField) {
 	object.members = slices.DeleteFunc(object.members, func(member member) bool {
 		field, known := fields[member.key]
@@ -272,6 +281,7 @@ func pruneFields(object *node, fields map[string]configField) {
 	})
 }
 
+// pruneField 按字段类型删除未声明的嵌套字段和未知模板，保留其他节点。
 func pruneField(value *node, field configField) {
 	if field.Type == "object" && value.delimiter == '{' {
 		pruneFields(value, field.Items)

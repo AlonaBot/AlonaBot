@@ -38,6 +38,7 @@ type goRelease struct {
 	} `json:"files"`
 }
 
+// dataDirectory 返回包含程序包与构建缓存的 Core 数据目录。
 func (s *Service) dataDirectory() string { return filepath.Dir(s.opt.Packages) }
 
 // goVersion 返回 Core 自身的 Go 发行版本，源码构建下载同一版本作为起始工具链。
@@ -201,6 +202,7 @@ type buildEnvironment struct {
 	CacheBytes     int64  `json:"cache_bytes"`
 }
 
+// buildEnvironment 返回已安装的 Go 版本及工具链和构建缓存占用。
 func (s *Service) buildEnvironment() (buildEnvironment, error) {
 	version, err := s.installedGoVersion()
 	if err != nil {
@@ -214,6 +216,7 @@ func (s *Service) buildEnvironment() (buildEnvironment, error) {
 	return buildEnvironment{GoVersion: version, ToolchainBytes: toolchain, CacheBytes: cache}, err
 }
 
+// directorySize 累加目录内普通文件的字节数，目录不存在时返回零。
 func directorySize(root string) (int64, error) {
 	var total int64
 	err := filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
@@ -233,6 +236,7 @@ func directorySize(root string) (int64, error) {
 	return total, err
 }
 
+// buildEnvironmentRoutes 注册构建环境查询与缓存清理，清理时排除正在运行的源码构建。
 func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.buildEnvironment()

@@ -19,15 +19,15 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -35,6 +35,9 @@ const (
 	chainMode           = "service-chain"
 	chainBackgroundMode = "service-chain-background"
 	chainDeadline       = pipelineTimeout
+	chainProfileID      = "chain-profile"
+	chainProfileMode    = "profile"
+	chainProfileMarker  = "marker"
 )
 
 type chainInput struct {
@@ -47,18 +50,22 @@ type chainOutput struct {
 	Value string `json:"value"`
 }
 
+// chainSchema 返回 JSON RPC 使用的 Go 类型全名。
 func chainSchema[T any]() string {
 	typ := reflect.TypeFor[T]()
 	return typ.PkgPath() + "." + typ.Name()
 }
-func chainService(id string) serviceapi.Spec[chainInput, chainOutput] {
-	return serviceapi.JSON[chainInput, chainOutput](id + "/run")
+
+// chainService 声明指定测试节点的 RPC，供登记和链式调用共用。
+func chainService(id string) rpc.Method[chainInput, chainOutput] {
+	return rpc.JSON[chainInput, chainOutput](id + "/run")
 }
 
+// serviceChainBackgroundPlugin 增加脱离当前调用的后台请求及停机检查点。
 func serviceChainBackgroundPlugin() *sdk.Plugin {
 	p := serviceChainPlugin()
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[chainInput, chainOutput](id+"/background")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) {
+	rpc.Register(p, rpc.JSON[chainInput, chainOutput](id+"/background")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in chainInput) (chainOutput, error) {
 		// 后台根调用脱离本次 Handler，停止时须由 Core 按 Session 取消。
 		go func() {
 			_, err := chainService("c").Call(context.Background(), chainInput{Mode: "hang", Key: "background-stop"})
@@ -92,12 +99,8 @@ func serviceChainBackgroundPlugin() *sdk.Plugin {
 // serviceChainPlugin 登记服务链节点；节点 a 另外从事件和发送 Hook 发起跨组件调用。
 func serviceChainPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
-		chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
-		chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
-	}})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, chainService(id)).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
+	rpc.Register(p, chainService(id)).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
 
 	if id == "a" {
 		p.On(eventapi.MessageCreated).ID("root").Handle(func(c *sdk.EventContext) error {
@@ -125,6 +128,7 @@ func serviceChainPlugin() *sdk.Plugin {
 	return p
 }
 
+// chainCode 读取公开错误码；普通错误映射为 Internal。
 func chainCode(err error) errcode.Code {
 	if err == nil {
 		return 0
@@ -135,6 +139,8 @@ func chainCode(err error) errcode.Code {
 	}
 	return errcode.Internal
 }
+
+// chainAudit 记录当前调用的用户、会话、期限与场景标识。
 func chainAudit(stage string, c interface {
 	Context() context.Context
 	User() string
@@ -143,10 +149,14 @@ func chainAudit(stage string, c interface {
 	deadline, _ := c.Context().Deadline()
 	return pipelineAudit(pipelineRecord{Stage: stage, Text: in.Key, Route: in.Mode, User: c.User(), Session: c.Session(), Value: strconv.FormatInt(deadline.UnixMilli(), 10)})
 }
-func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, error) {
+
+// chainHandle 记录可信调用上下文，并转发下一跳或执行终点探针。
+func chainHandle(c *sdk.RPCContext, id string, in chainInput) (chainOutput, error) {
+	// 1. 记录当前节点已进入 Handler，再继续向子调用传递上下文。
 	if err := chainAudit("service", c, in); err != nil {
 		return chainOutput{}, err
 	}
+
 	if len(in.Path) > 0 {
 		next := in.Path[0]
 		in.Path = in.Path[1:]
@@ -156,6 +166,8 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 		}
 		return chainOutput{Value: id + ">" + out.Value}, nil
 	}
+
+	// 2. 终点按用例阻塞、读配置或触发指定的失败路径。
 	switch in.Mode {
 	case "hang":
 		<-c.Context().Done()
@@ -168,7 +180,7 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 	case "send":
 		_, err := c.Send(message.Text("forbidden"))
 		return chainOutput{}, err
-	case "barrier":
+	case "barrier", chainProfileMode:
 		request, err := http.NewRequestWithContext(c.Context(), http.MethodGet, os.Getenv(pipelineAuditEnv)+"/release", nil)
 		if err != nil {
 			return chainOutput{}, err
@@ -180,6 +192,10 @@ func chainHandle(c *sdk.ServiceContext, id string, in chainInput) (chainOutput, 
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusNoContent {
 			return chainOutput{}, fmt.Errorf("barrier status %d", response.StatusCode)
+		}
+
+		if in.Mode == chainProfileMode {
+			return chainOutput{Value: c.Config().String(chainProfileMarker)}, nil
 		}
 	case "error":
 		return chainOutput{}, errors.New("/private/plugin.go:42 stack: synthetic diagnostic")
@@ -214,12 +230,14 @@ func (p *chainObserver) Call(ctx context.Context, req wire.Request) (wire.Respon
 	return p.Plugin.Call(ctx, req)
 }
 
+// snapshot 在锁内复制服务调用观测记录。
 func (p *chainObserver) snapshot() []chainHop {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.hops)
 }
 
+// newServiceChain 启动三段测试服务，并接入各自 Session 的调用观测。
 func newServiceChain(t *testing.T, stdio bool) (*pipelineHarness, map[string]*chainObserver) {
 	t.Helper()
 	h := newPipeline(t, stdio)
@@ -227,19 +245,23 @@ func newServiceChain(t *testing.T, stdio bool) (*pipelineHarness, map[string]*ch
 	for _, id := range []string{"a", "b", "c"} {
 		h.install(id, chainMode)
 		c := h.launch(id, chainMode, 0)
-		observer := &chainObserver{Plugin: router.FromInstance(c.instance)}
+		observer := &chainObserver{Plugin: c.endpoint}
 		h.assembly.router.Attach(observer, c.caller)
 		observers[id] = observer
 	}
 	t.Logf("command: %s %q; transport=%s", os.Args[0], os.Args[1:], chainTransport(stdio))
 	return h, observers
 }
+
+// chainTransport 返回夹具使用的传输名称。
 func chainTransport(stdio bool) string {
 	if stdio {
 		return "stdio"
 	}
 	return "tcp"
 }
+
+// chainRequest 编码调用参数并附加服务链使用的 trace 和期限。
 func chainRequest(t *testing.T, target string, in chainInput) *wire.Inbound {
 	t.Helper()
 	data, err := json.Marshal(in)
@@ -248,16 +270,22 @@ func chainRequest(t *testing.T, target string, in chainInput) *wire.Inbound {
 	}
 	return &wire.Inbound{Target: target, TraceID: bytes.Repeat([]byte{7}, 16), Deadline: time.Now().Add(chainDeadline), Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[chainInput](), SchemaVersion: 1, Bytes: data}}
 }
+
+// chainCall 从根调用入口提交编码后的服务请求。
 func chainCall(h *pipelineHarness, ctx context.Context, target string, in chainInput) wire.Response {
 	req := chainRequest(h.t, target, in)
 	return h.assembly.mux.For(router.Caller{})(ctx, req)
 }
+
+// chainAssertCode 核对服务响应携带的错误码。
 func chainAssertCode(t *testing.T, response wire.Response, want pb.ErrorCode) {
 	t.Helper()
 	if response.Err.GetCode() != want {
 		t.Fatalf("response code=%s want=%s payload=%s error=%v", response.Err.GetCode(), want, response.Payload.Bytes, response.Err)
 	}
 }
+
+// chainAssertValue 解码成功响应并核对结果值。
 func chainAssertValue(t *testing.T, response wire.Response, want string) {
 	t.Helper()
 	chainAssertCode(t, response, 0)
@@ -269,6 +297,8 @@ func chainAssertValue(t *testing.T, response wire.Response, want string) {
 		t.Fatalf("value=%s want=%s", out.Value, want)
 	}
 }
+
+// chainCount 统计匹配阶段、组件和场景标识的审计记录。
 func chainCount(h *pipelineHarness, stage, plugin, key string) int {
 	n := 0
 	for _, r := range h.snapshot() {
@@ -278,6 +308,8 @@ func chainCount(h *pipelineHarness, stage, plugin, key string) int {
 	}
 	return n
 }
+
+// chainAwait 等待匹配的审计记录达到指定数量。
 func chainAwait(h *pipelineHarness, stage, plugin, key string, n int) {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -290,6 +322,8 @@ func chainAwait(h *pipelineHarness, stage, plugin, key string, n int) {
 		return count >= n
 	})
 }
+
+// chainEventually 在测试期限内等待条件成立。
 func chainEventually(t *testing.T, predicate func() bool) {
 	t.Helper()
 	timer := time.NewTimer(pipelineTimeout)
@@ -305,6 +339,7 @@ func chainEventually(t *testing.T, predicate func() bool) {
 	}
 }
 
+// chainReceive 从服务调用结果通道取值，等待超时时终止测试。
 func chainReceive(t *testing.T, results <-chan wire.Response) wire.Response {
 	t.Helper()
 	timer := time.NewTimer(pipelineTimeout)
@@ -318,7 +353,7 @@ func chainReceive(t *testing.T, results <-chan wire.Response) wire.Response {
 	}
 }
 
-// TestServiceChain 覆盖 Service/Hook 的真实进程与双传输流程。
+// TestServiceChain 覆盖 RPC 和 Hook 在真实进程与双传输下的调用链。
 func TestServiceChain(t *testing.T) {
 	for _, stdio := range []bool{false, true} {
 		t.Run(chainTransport(stdio), func(t *testing.T) {
@@ -411,17 +446,18 @@ func TestServiceChain(t *testing.T) {
 				initial := h.assembly.global.Used()
 				chainAssertValue(t, chainCall(h, t.Context(), "b/background", chainInput{}), "b")
 				chainAwait(h, "service", "c", "background-stop", 1)
-				stopped := make(chan host.StopResult, 1)
-				go func() { stopped <- b.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+				session := h.assembly.runtime.Instance(b.id).Session
+				stopped := make(chan error, 1)
+				go func() { stopped <- h.stopComponent(b.id) }()
 				chainAwait(h, "on-stop", "b", "", 1)
 				chainAwait(h, "cancelled", "c", "background-stop", 1)
 				chainAwait(h, "background-result", "b", "", 1)
 				chainEventually(t, func() bool { return h.assembly.global.Used() == initial })
-				if b.instance.State() != host.StateStopping {
-					t.Fatalf("background cancellation state=%s", b.instance.State())
+				if h.assembly.runtime.State(b.id) != host.StateStopping.String() {
+					t.Fatalf("background cancellation state=%s", h.assembly.runtime.State(b.id))
 				}
 				select {
-				case <-b.instance.Session.Done():
+				case <-session.Done():
 					t.Fatal("background root waited for session close")
 				default:
 				} // OnStop 保持连接开放，确认取消发生在 STOPPING。
@@ -433,15 +469,17 @@ func TestServiceChain(t *testing.T) {
 				if chainCount(h, "service", "c", "background-stop") != 1 || h.assembly.metrics.Snapshot()["c"]["service"]["cancelled"] != 1 {
 					t.Fatal("background root repeated or cancellation count missing")
 				}
-				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Process.Pid(), b.instance.State(), chainTransport(stdio), h.assembly.global.Used())
+				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Pid(), h.assembly.runtime.State(b.id), chainTransport(stdio), h.assembly.global.Used())
 				h.release <- struct{}{}
-				if result := <-stopped; result.Err != nil {
-					t.Fatal(result.Err)
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
 				}
 				delete(h.components, "b")
 			})
-			t.Run("concurrent-context", func(t *testing.T) {
+			t.Run("concurrent-context-and-profile-snapshot", func(t *testing.T) {
 				h, observers := newServiceChain(t, stdio)
+
+				// 1. 同时阻塞两条链，再验证各自上下文完整且只执行一次。
 				var wg sync.WaitGroup
 				results := make(chan wire.Response, 2)
 				for _, key := range []string{"one", "two"} {
@@ -487,6 +525,47 @@ func TestServiceChain(t *testing.T) {
 				if len(observers["c"].snapshot()) != 2 {
 					t.Fatal("concurrent calls executed target more than once")
 				}
+
+				setOverride := func(value string) {
+					t.Helper()
+					request := &pb.ProfileSetOverridesRequest{
+						ProfileOverridesJson: fmt.Sprintf(`{%q:{%q:%q}}`, chainProfileID, chainProfileMarker, value),
+					}
+					payload, err := proto.Marshal(request)
+					if err != nil {
+						t.Fatal(err)
+					}
+					response, err := observers["c"].Call(t.Context(), wire.Request{
+						Target: wire.ServiceProfileSetOverrides,
+						Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
+							SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: payload},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					chainAssertCode(t, response, 0)
+				}
+				begin := func(key string) <-chan wire.Response {
+					request := chainRequest(t, "a/run", chainInput{Path: []string{"b", "c"}, Mode: chainProfileMode, Key: key})
+					request.ParentAttach = &router.Invocation{Depth: 1, ProfileID: chainProfileID}
+					done := make(chan wire.Response, 1)
+					go func() { done <- h.assembly.mux.For(router.Caller{})(t.Context(), request) }()
+					chainAwait(h, "service", "c", key, 1)
+					return done
+				}
+
+				// 2. 等到嵌套 Handler 建立配置快照，再向同一个 Session 刷新覆盖。
+				const before, after = "before", "after"
+				setOverride(before)
+				current := begin(before)
+				setOverride(after)
+
+				// 3. 当前调用仍读旧值，下一次走同一条链读到刷新后的值。
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, current), "a>b>"+before)
+				next := begin(after)
+				h.release <- struct{}{}
+				chainAssertValue(t, chainReceive(t, next), "a>b>"+after)
 			})
 			t.Run("cancellation-exit-replacement", func(t *testing.T) {
 				h, _ := newServiceChain(t, stdio)
@@ -512,12 +591,11 @@ func TestServiceChain(t *testing.T) {
 				}()
 				chainAwait(h, "service", "c", "exit", 1)
 				old := h.components["b"]
-				if err := old.process.Process.KillTree(); err != nil {
+				if err := old.process.KillTree(); err != nil {
 					t.Fatal(err)
 				}
-				<-old.instance.Session.Done()
-				h.assembly.detach(old)
-				if _, _, err := old.process.WaitExit(); err != nil {
+				<-old.process.Exited()
+				if err := h.stopComponent(old.id); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "b")
@@ -558,27 +636,25 @@ func TestServiceChain(t *testing.T) {
 					done <- chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "barrier", Key: "drain"})
 				}()
 				chainAwait(h, "service", "c", "drain", 1)
-				stopped := make(chan host.StopResult, 1)
+				stopped := make(chan error, 1)
 				b := h.components["b"]
-				go func() { stopped <- b.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
-				chainEventually(t, func() bool { return b.instance.State() == host.StateDraining })
+				go func() { stopped <- h.stopComponent(b.id) }()
+				chainEventually(t, func() bool { return h.assembly.runtime.State(b.id) == host.StateDraining.String() })
 				chainAssertCode(t, chainCall(h, t.Context(), "b/run", chainInput{Key: "frozen"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				if chainCount(h, "service", "b", "frozen") != 0 || h.assembly.metrics.Snapshot()["b"]["service"]["offline"] != 1 {
 					t.Fatal("draining admitted a new call")
 				}
 				h.release <- struct{}{}
 				chainAssertValue(t, chainReceive(t, done), "a>b>c")
-				if result := <-stopped; result.Err != nil {
-					t.Fatal(result.Err)
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
 				}
-				h.assembly.detach(b)
 				delete(h.components, "b")
 				h.launch("b", chainMode, 0)
 				chainAssertCode(t, chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "crash", Key: "crash-c"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				c := h.components["c"]
-				<-c.instance.Session.Done()
-				h.assembly.detach(c)
-				if _, _, err := c.process.WaitExit(); err != nil {
+				<-c.process.Exited()
+				if err := h.stopComponent(c.id); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "c")
@@ -589,5 +665,16 @@ func TestServiceChain(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// serviceChainResources 返回该进程夹具的显式构建资源。
+func serviceChainResources() componentresources.Resources {
+	return componentresources.Resources{
+		ConfigSchema: []byte(`{"marker":{"type":"string","profile":true,"default":"base"}}`),
+		ServiceSchemas: map[string][]byte{
+			chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
+			chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
+		},
 	}
 }

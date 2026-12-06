@@ -35,6 +35,7 @@ func New() *sdk.Plugin {
 	return r
 }
 
+// main 在独立 Session 中运行回显示例插件。
 func main() {
 	if err := sdk.Run(New()); err != nil {
 		slog.Error("echo plugin stopped with an error", "error", err)

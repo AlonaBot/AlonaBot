@@ -71,6 +71,7 @@ func (p *Policy) Denies(ctx context.Context) ([]Deny, error) {
 	return denies, err
 }
 
+// checkDeny 校验全局禁止类型、平台 ID 和主体 ID。
 func checkDeny(kind DenyKind, adapterID, subjectID string) error {
 	if kind != DenyUser && kind != DenyChat {
 		return invalidArgument("unknown deny kind")
@@ -85,6 +86,7 @@ func checkDeny(kind DenyKind, adapterID, subjectID string) error {
 	return nil
 }
 
+// invalidArgument 为无效策略参数构造协议错误。
 func invalidArgument(message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: message}}
 }

@@ -10,12 +10,11 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
@@ -31,7 +30,6 @@ type schedulerSDKArgs struct {
 // schedulerSDKPlugin 经公开作者 API 操作真实 Core，审计只保存调用结果。
 func schedulerSDKPlugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
 	task := taskapi.Define[schedulerSDKArgs]("remind")
 	checkGate := func(ctx context.Context) error {
 		_, err := task.List(ctx)
@@ -48,7 +46,7 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 		if c.Event().Session != "" || c.Event().Actor != nil {
 			return fmt.Errorf("task received an actor or default target")
 		}
-		if _, err := serviceapi.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.NoDefaultTarget {
+		if _, err := rpc.Proto[*pb.SendRequest, *pb.SendResult](wire.ServiceSend).Call(c, &pb.SendRequest{}); errcode.Of(err) != errcode.NoDefaultTarget {
 			return fmt.Errorf("task default target: %v", err)
 		}
 		raw, err := json.Marshal(args)
@@ -160,7 +158,7 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 
 // TestSchedulerSDK 守住作者 API→协议→SQLite/Core 调度→类型化 Handler 的真实进程主路径。
 func TestSchedulerSDK(t *testing.T) {
-	h := newPipeline(t)
+	h := newPipeline(t, false)
 	h.assembly.adapters.SetDefaults(map[string]string{"loop": pipelineInstanceID})
 	h.install("platform", "adapter")
 	h.launch("platform", "adapter", 0)

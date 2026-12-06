@@ -5,6 +5,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// syncDirectory 用 Windows 目录句柄刷新候选资源所在目录，并关闭句柄。
 func syncDirectory(path string) error {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {

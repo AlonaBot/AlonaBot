@@ -4,10 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
 // LifecycleAction 标识管理端向 Core 主循环发出的进程级生命周期动作。
@@ -52,6 +49,7 @@ func (c *Core) RequestShutdown() error {
 	return c.requestLifecycleAction(LifecycleShutdown)
 }
 
+// requestLifecycleAction 接纳首个进程动作并唤醒运行循环。停机已开始或动作已接纳时返回错误，保留原动作。
 func (c *Core) requestLifecycleAction(action LifecycleAction) error {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
@@ -66,7 +64,7 @@ func (c *Core) requestLifecycleAction(action LifecycleAction) error {
 	}
 	c.lifecycleAction = action
 	// 只有首次接纳的动作占用容量为 1 的通道，投递无需等待主循环或管理任务排空。
-	c.lifecycleSignal <- action
+	c.lifecycleSignal <- struct{}{}
 	return nil
 }
 
@@ -110,20 +108,4 @@ func resolveExecutablePath() string {
 		return abs
 	}
 	return executable
-}
-
-// hasDevelopmentComponents 判断组件列表是否包含非内置运行期 Adapter 的开发组件。
-func hasDevelopmentComponents(components []Component, runtimeAdapters map[string]settings.AdapterSettings) bool {
-	for _, entry := range components {
-		if entry.adapter != nil {
-			object := reflect.ValueOf(entry.adapter.Owner())
-			if !(object.Kind() == reflect.Pointer && object.IsNil()) {
-				if _, isRuntime := runtimeAdapters[entry.adapter.AdapterID()]; isRuntime {
-					continue
-				}
-			}
-		}
-		return true
-	}
-	return false
 }

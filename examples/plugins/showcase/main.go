@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/task"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // OnConfigLoad 检查 interval_seconds 非负，原样返回完整配置。
@@ -58,8 +59,14 @@ func New() *sdk.Plugin {
 	g.Command("echo").Handle(demo.Echo)
 	g.Command("remind").Handle(demo.CreateReminder)
 	g.Command("cancel").Handle(demo.CancelReminder)
-	p.Route(http.MethodGet, "/status").HandleFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
-	p.Route(http.MethodGet, "/page").Page("Showcase").HandleFunc(demo.Page)
+	web.Register(p, web.Route{
+		Method: http.MethodGet,
+		Path:   "/status",
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("ok"))
+		}),
+	})
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/page", PageTitle: "Showcase", Handler: http.HandlerFunc(demo.Page)})
 	p.Every("tick", time.Minute).Handle(func(*sdk.TaskContext) error { return nil })
 	return p
 }
@@ -212,6 +219,7 @@ func (p *Demo) CancelReminder(c *sdk.CommandContext, key string) (message.Conten
 	return message.Text(key), nil
 }
 
+// reminderKey 生成带用户和会话作用域的任务键，超过 128 字节时返回 InvalidArgument。
 func reminderKey(c *sdk.CommandContext, key string) (string, error) {
 	user, session := c.User(), c.Session()
 	// 长度前缀保留各段边界，用户 key 中的分隔符也无法改变身份作用域。

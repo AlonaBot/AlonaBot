@@ -30,6 +30,7 @@ type argumentToken struct {
 	image   *pb.ImageSegment
 }
 
+// trimSpace 前移游标，跳过连续文字片段开头的 Unicode 空白。
 func (c *argumentCursor) trimSpace() {
 	for c.segment < len(c.segments) {
 		text := c.segments[c.segment].GetText()
@@ -61,6 +62,7 @@ func (c *argumentCursor) skipText(bytes int) {
 	}
 }
 
+// next 读取下一项命令参数并推进游标，区分输入耗尽与参数解码错误。
 func (c *argumentCursor) next() (argumentToken, bool, error) {
 	for {
 		c.trimSpace()
@@ -90,6 +92,7 @@ func (c *argumentCursor) next() (argumentToken, bool, error) {
 	}
 }
 
+// utf16Length 计算文字片段占用的 UTF-16 单元数。
 func utf16Length(text string) int {
 	n := 0
 	for _, r := range text {
@@ -98,6 +101,7 @@ func utf16Length(text string) int {
 	return n
 }
 
+// textMention 识别从给定字节偏移开始的独立文字提及，返回参数与结束位置。
 func textMention(text *pb.TextSegment, start int) (argumentToken, int, bool) {
 	value := text.GetText()
 	if start > 0 {
@@ -133,6 +137,7 @@ func textMention(text *pb.TextSegment, start int) (argumentToken, int, bool) {
 	return argumentToken{}, 0, false
 }
 
+// rawTail 消费余下的文字参数，遇到图片或提及返回错误且游标可能已前移。
 func (c *argumentCursor) rawTail() (string, error) {
 	c.trimSpace()
 	var text strings.Builder
@@ -150,6 +155,7 @@ func (c *argumentCursor) rawTail() (string, error) {
 	return text.String(), nil
 }
 
+// messageTail 返回剩余消息片段，首片段有偏移时复制并调整其内容与实体。
 func (c *argumentCursor) messageTail() *pb.MessageChain {
 	c.trimSpace()
 	if c.segment == len(c.segments) {
@@ -301,6 +307,7 @@ func nextArgument(text string) (value, rest string, present bool, err error) {
 	return decoded.String(), "", true, nil
 }
 
+// argumentValue 按参数声明解析文字并生成相应类型的协议参数。
 func argumentValue(param *pb.CommandParam, text string) (*pb.ArgValue, error) {
 	arg := &pb.ArgValue{Name: param.GetName()}
 	switch param.GetType() {

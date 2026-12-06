@@ -11,6 +11,7 @@ import (
 	"strconv"
 )
 
+// runScenarios 执行 Windows 本机恢复场景并收集场景证据。
 func (r *report) runScenarios(ctx context.Context, opt options) error {
 	fixtures, err := r.prepareScenarios(ctx, opt)
 	if err != nil {
@@ -133,6 +134,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 	return nil
 }
 
+// nativeCommand 构造并记录 Windows 本机验证命令。
 func (r *report) nativeCommand(ctx context.Context, name string, command *exec.Cmd) error {
 	if err := ctx.Err(); err != nil {
 		return r.step(name, func(*stepResult) error { return err })
@@ -145,6 +147,7 @@ func (r *report) nativeCommand(ctx context.Context, name string, command *exec.C
 	return errors.Join(r.execute(name, command), ctx.Err())
 }
 
+// writeScenarioJSON 将场景参数或运行结果写入 JSON 证据文件。
 func writeScenarioJSON(path string, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {

@@ -1,0 +1,172 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+)
+
+// startInstances 按本次 Adapter 声明启动有权接管的实例。
+func (c *Runtime) startInstances(ctx context.Context, running *runningComponent, raw []byte) error {
+	if running.remote == nil {
+		return nil
+	}
+	unlock := c.store.LockPlugin(running.id)
+	defer unlock()
+	if group, exists := c.runtimeAdapters[running.install.AdapterID]; exists {
+		c.SetAdapterDefaults()
+		for id, configuration := range group.Instances {
+			if err := running.remote.StartInstance(ctx, id, configuration); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	owned, err := c.settings.BindAdapter(running.install.AdapterID, running.id)
+	if err != nil || !owned {
+		return err
+	}
+	schema, problems := configschema.Parse(raw)
+	if len(problems) != 0 {
+		return fmt.Errorf("adapter instance schema: %v", problems)
+	}
+	instances, diagnostics, err := c.settings.PrepareInstances(running.install.AdapterID, schema)
+	if err != nil {
+		return err
+	}
+	for _, problem := range diagnostics {
+		slog.Error(fmt.Sprintf("Invalid configuration at %s for instance %s of component %s: %s", problem.Path, problem.InstanceID, running.id, problem.Reason), "plugin_id", running.id, "instance_id", problem.InstanceID, "path", problem.Path, "reason", problem.Reason)
+		for id := range c.settings.Settings().Adapters[running.install.AdapterID].Instances {
+			if problem.InstanceID == "" || problem.InstanceID == id {
+				running.remote.RecordFailure(id, problem.Path+": "+problem.Reason)
+			}
+		}
+	}
+	c.SetAdapterDefaults()
+	for id, configuration := range instances {
+		if c.stoppedInstances[[2]string{running.id, id}] {
+			continue
+		}
+		if err := running.remote.StartInstance(ctx, id, configuration); err != nil {
+			slog.Error(fmt.Sprintf("Failed to start instance %s of component %s: %v", id, running.id, err), "plugin_id", running.id, "instance_id", id, "error", err)
+		}
+	}
+	return nil
+}
+
+// SetAdapterDefaults 发布文件设置和内置 Adapter 的默认实例。
+func (c *Runtime) SetAdapterDefaults() {
+	defaults := c.settings.Settings().DefaultInstances()
+	for id, group := range c.runtimeAdapters {
+		if group.DefaultInstance != "" {
+			defaults[id] = group.DefaultInstance
+		} else if len(group.Instances) == 1 {
+			for instance := range group.Instances {
+				defaults[id] = instance
+			}
+		}
+	}
+	c.adapters.SetDefaults(defaults)
+}
+
+// InstanceStatus 读取当前 Adapter 绑定所见的指定实例状态。
+func (c *Runtime) InstanceStatus(id, instance string) (string, string) {
+	if running := c.current(id); running != nil && running.bound && running.remote != nil {
+		return running.remote.InstanceStatus(instance)
+	}
+	if c.State(id) == host.StateDegraded.String() {
+		return "failed", "adapter session is degraded"
+	}
+	return "stopped", ""
+}
+
+// RecordInstanceFailure 关联当前 Adapter Session 的实例配置故障。
+func (c *Runtime) RecordInstanceFailure(id, instance, message string) error {
+	if running := c.current(id); running != nil && running.bound && running.remote != nil {
+		running.remote.RecordFailure(instance, message)
+		return nil
+	}
+	return fmt.Errorf("adapter is not running: %s", id)
+}
+
+// StartInstance 在当前 Adapter Session 启动实例并撤销运行期停用选择。
+func (c *Runtime) StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error {
+	running := c.current(id)
+	if running == nil || !running.bound || running.remote == nil {
+		return fmt.Errorf("adapter is not running: %s", id)
+	}
+	if err := running.remote.StartInstance(ctx, instance, configuration); err != nil {
+		return err
+	}
+	delete(c.stoppedInstances, [2]string{id, instance})
+	return nil
+}
+
+// StopInstance 保留运行期停用选择并停止已绑定实例。
+func (c *Runtime) StopInstance(ctx context.Context, id, instance string) error {
+	c.stoppedInstances[[2]string{id, instance}] = true
+	if running := c.current(id); running != nil && running.bound && running.remote != nil {
+		return running.remote.StopInstance(ctx, instance)
+	}
+	return fmt.Errorf("adapter is not running: %s", id)
+}
+
+// ForgetInstance 移除已删除实例的停用选择与失败诊断。
+func (c *Runtime) ForgetInstance(id, instance string) {
+	delete(c.stoppedInstances, [2]string{id, instance})
+	if running := c.current(id); running != nil && running.bound && running.remote != nil {
+		running.remote.ForgetFailure(instance)
+	}
+}
+
+// RestartInstance 重新核对开发 Adapter 设置后替换指定实例。
+func (c *Runtime) RestartInstance(ctx context.Context, id, instanceID string) error {
+	entry, _ := c.Development(id)
+	adapterID := entry.Manifest.AdapterID
+	running := c.current(id)
+	if running == nil || !running.bound || running.remote == nil {
+		return fmt.Errorf("adapter %s is not running", adapterID)
+	}
+
+	// 1. 核对归属与新配置，再允许停止旧实例。
+	schema, problems := configschema.Parse(entry.Binding.Resources.AdapterConfigSchema)
+	if len(problems) != 0 {
+		return fmt.Errorf("adapter instance schema: %v", problems)
+	}
+	owned, err := c.settings.BindAdapter(adapterID, id)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return fmt.Errorf("adapter %s configuration belongs to another component", adapterID)
+	}
+	instances, diagnostics, err := c.settings.PrepareInstances(adapterID, schema)
+	if err != nil {
+		return err
+	}
+	for _, problem := range diagnostics {
+		if problem.InstanceID == "" || problem.InstanceID == instanceID {
+			return fmt.Errorf("instance %s: %s: %s", instanceID, problem.Path, problem.Reason)
+		}
+	}
+
+	// 2. 当前设置仍有该实例时，使用复核后的配置启动它。
+	if err := running.remote.StopInstance(ctx, instanceID); err != nil {
+		var detail *validate.Error
+		if !errors.As(err, &detail) || detail.Code != pb.ErrorCode_ERROR_CODE_NOT_FOUND {
+			return err
+		}
+	}
+	c.SetAdapterDefaults()
+	if configuration, exists := instances[instanceID]; exists {
+		return running.remote.StartInstance(ctx, instanceID, configuration)
+	}
+	return nil
+}

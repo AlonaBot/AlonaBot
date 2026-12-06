@@ -21,6 +21,7 @@ func Placeholders(message string) ([]string, error) {
 	return names(fragments), nil
 }
 
+// names 收集消息模板引用的参数名，重复引用仅记录一次。
 func names(fragments []fragment) []string {
 	set := make(map[string]struct{})
 	for _, fragment := range fragments {
@@ -31,6 +32,7 @@ func names(fragments []fragment) []string {
 	return slices.Sorted(maps.Keys(set))
 }
 
+// identifier 报告文本是否满足消息参数的标识符规则。
 func identifier(name string) bool {
 	for _, part := range strings.Split(name, ".") {
 		if part == "" {
@@ -45,6 +47,7 @@ func identifier(name string) bool {
 	return true
 }
 
+// compile 解析消息文本中的参数占位符，拒绝无效的模板写法。
 func compile(message string) ([]fragment, error) {
 	var fragments []fragment
 	var literal strings.Builder

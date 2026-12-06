@@ -2,18 +2,7 @@ package wire
 
 import "github.com/AlonaBot/AlonaBot/contracts/adapterops"
 
-// ServiceCapabilityVersion 指定 Core 广告的四项服务扩展能力的版本。
-const ServiceCapabilityVersion = 1
-
 const (
-	// CapabilityServiceDiscover 标识按调用身份发现服务的协议能力。
-	CapabilityServiceDiscover = "service_discover"
-	// CapabilityServiceRoleAccess 标识服务 allowlist 的角色授权。
-	CapabilityServiceRoleAccess = "service_role_access"
-	// CapabilityServiceReentrant 标识显式服务重入。
-	CapabilityServiceReentrant = "service_reentrant"
-	// CapabilityServiceStream 标识带确认与背压的服务流。
-	CapabilityServiceStream = "service_stream"
 	// ServiceDiscover 查询按调用身份过滤的有效服务。
 	ServiceDiscover = "core.service.discover"
 	// ServiceStreamCall 保持流式服务初始调用在途。

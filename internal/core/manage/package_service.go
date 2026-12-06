@@ -19,6 +19,7 @@ func (s *Service) RegisterPackages(mux *router.Mux) {
 	mux.Handle(wire.ServicePackageInstall, s.callPackage)
 }
 
+// callPackage 使用父调用中可信的 Core Admin 身份执行固定程序包服务。
 func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
 	// 1. Session 校验父调用仍在途，管理员身份只取自 Core 保存的父事件。
 	parent, ok := in.ParentAttach.(*router.Invocation)
@@ -98,6 +99,7 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 	panic("unregistered package service")
 }
 
+// packageFailure 将确认要求和类型化管理错误转换为程序包服务的安全错误。
 func packageFailure(err error) wire.Response {
 	code := pb.ErrorCode_ERROR_CODE_INTERNAL
 	var confirmation *ErrNeedsConfirm
@@ -110,6 +112,7 @@ func packageFailure(err error) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}}
 }
 
+// packageResponse 编码程序包服务的 Protobuf 响应，编码失败时返回错误响应。
 func packageResponse(message proto.Message) wire.Response {
 	encoded, err := proto.Marshal(message)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 // nil 表示跳过映射；空来源表示 Core 插入的片段，forward 封装记录其中全部原片段。
 type replySources [][]uint32
 
+// newReplySources 为消息链的每个片段记录其原始输入下标。
 func newReplySources(chain *pb.MessageChain) replySources {
 	sources := make(replySources, len(chain.Segments))
 	for i := range sources {
@@ -20,10 +21,12 @@ func newReplySources(chain *pb.MessageChain) replySources {
 	return sources
 }
 
+// insert 在指定位置插入无原始输入的回复修饰，返回更新后的映射。
 func (s replySources) insert(index int) replySources {
 	return slices.Insert(s, index, []uint32(nil))
 }
 
+// forward 将所有输入下标归到唯一的转发片段。
 func (s replySources) forward() replySources {
 	var original []uint32
 	for _, indexes := range s {

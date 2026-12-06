@@ -3,12 +3,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"net"
 	"os"
 	"reflect"
@@ -19,12 +19,13 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -32,16 +33,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	serviceapi "github.com/AlonaBot/AlonaBot/sdk/service"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
-	t11Provider    = "tool-provider"
-	t11Caller      = "tool-caller"
-	t11InputSchema = `{"type":"object","properties":{"value":{"type":"string"},"key":{"type":"string"}},"required":["value","key"]}`
-	t11Description = "Echo the supplied value"
+	t11Provider       = "tool-provider"
+	t11Caller         = "tool-caller"
+	t11InputSchema    = `{"type":"object","properties":{"value":{"type":"string"},"key":{"type":"string"}},"required":["value","key"]}`
+	t11Description    = "Echo the supplied value"
+	t11PartialMessage = "partial tool result"
 )
 
 type t11Arguments struct {
@@ -65,48 +68,63 @@ type t11Reply struct {
 	Entries             []t11Stored
 }
 
+// t11Process 按夹具模式运行真实工具调用方、提供方或平台进程。
 func t11Process(mode string) error {
 	if mode == "t11-permissions" {
 		return t11PermissionProcess()
 	}
 	if strings.HasPrefix(mode, "t11-adapter") {
 		a := &t11Adapter{}
-		genresources.Bind(a, genresources.Resources{})
-		return sdk.RunAdapter(a)
+		return inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 	}
-	return sdk.Run(t11Plugin(mode))
+	return runPipelinePlugin(t11Plugin(mode), t11Resources())
 }
 
 // t11Plugin 构造工具调用测试节点，按模式公开不同访问策略的工具或登记驱动调用的事件和观察 Hook。
 func t11Plugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
-		chainSchema[t11Arguments](): []byte(t11InputSchema),
-		chainSchema[t11Command]():   []byte(`{"type":"object"}`),
-		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
-	}})
 	id := os.Getenv(pipelineIDEnv)
-	serviceapi.Serve(p, serviceapi.JSON[t11Command, t11Reply](id+"/probe")).Access(serviceapi.AccessPublic).Handle(func(c *sdk.ServiceContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
+	rpc.Register(p, rpc.JSON[t11Command, t11Reply](id+"/probe")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
 
 	if mode == "t11-provider" {
+		// 1. 保留一个纯 RPC 和一个与工具同短名的 RPC，分别返回可区分的结果。
+		for _, name := range []string{"rpc", "direct"} {
+			rpc.Register(p, rpc.JSON[t11Arguments, t11Arguments](id+"/"+name)).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, in t11Arguments) (t11Arguments, error) {
+				in.Value = "rpc:" + name
+				return in, nil
+			})
+		}
+
+		// 2. 独立注册工具，回显实参并在指定输入上返回可检查的部分结果。
 		for _, entry := range []struct {
 			name      string
-			access    serviceapi.Access
+			access    toolapi.Access
 			allowlist []string
 			policy    toolapi.Default
 		}{
-			{"run", serviceapi.AccessPublic, nil, toolapi.DefaultConfirm},
-			{"direct", serviceapi.AccessPublic, nil, toolapi.DefaultAllow},
-			{"listed", serviceapi.AccessAllowlist, []string{t11Caller}, toolapi.DefaultAllow},
-			{"hidden", serviceapi.AccessAllowlist, []string{"someone-else"}, toolapi.DefaultAllow},
+			{"run", toolapi.AccessPublic, nil, toolapi.DefaultConfirm},
+			{"direct", toolapi.AccessPublic, nil, toolapi.DefaultAllow},
+			{"listed", toolapi.AccessAllowlist, []string{t11Caller}, toolapi.DefaultAllow},
+			{"hidden", toolapi.AccessAllowlist, []string{"someone-else"}, toolapi.DefaultAllow},
 		} {
-			serviceapi.Serve(p, serviceapi.JSON[t11Arguments, t11Arguments](id+"/"+entry.name)).Access(entry.access, entry.allowlist...).Tool(t11Description, entry.policy).Handle(func(c *sdk.ServiceContext, in t11Arguments) (t11Arguments, error) {
-				b, err := json.Marshal(in)
-				if err != nil {
-					return in, err
-				}
-				err = pipelineAudit(pipelineRecord{Stage: "execute", Route: entry.name, Text: in.Key, Value: string(b), User: c.User(), Session: c.Session()})
-				return in, err
+			toolapi.Register(p, toolapi.Tool[t11Arguments, t11Arguments]{
+				Descriptor: toolapi.Descriptor{Name: entry.name, Description: t11Description, Access: entry.access, Allowlist: entry.allowlist, DefaultPolicy: entry.policy},
+				Handler: func(c *sdk.ToolContext, in t11Arguments) (t11Arguments, error) {
+					b, err := json.Marshal(in)
+					if err != nil {
+						return in, err
+					}
+					if err := pipelineAudit(pipelineRecord{Stage: "execute", Route: entry.name, Text: in.Key, Value: string(b), User: c.User(), Session: c.Session(), Action: c.Caller()}); err != nil {
+						return in, err
+					}
+					if in.Key == "partial" {
+						return in, errcode.FailedPrecondition.New(t11PartialMessage)
+					}
+					if in.Key == "partial-internal" {
+						return in, errcode.Internal.New(t11PartialMessage)
+					}
+					return in, nil
+				},
 			})
 		}
 	} else {
@@ -132,6 +150,7 @@ func t11Plugin(mode string) *sdk.Plugin {
 	return p
 }
 
+// t11Execute 通过 SDK 执行测试命令，业务错误与可用结果都回显给测试进程。
 func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Reply, error) {
 	var out t11Reply
 	var err error
@@ -142,6 +161,13 @@ func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Rep
 		var result json.RawMessage
 		result, err = toolapi.Invoke(c.Context(), in.Name, json.RawMessage(in.Arguments))
 		out.Result = string(result)
+	case "rpc":
+		var arguments, result t11Arguments
+		if err := json.Unmarshal([]byte(in.Arguments), &arguments); err != nil {
+			return out, err
+		}
+		result, err = rpc.JSON[t11Arguments, t11Arguments](in.Name).Call(c.Context(), arguments)
+		out.Result = result.Value
 	case "operation":
 		err = toolapi.Confirm(c.Context(), in.Name, in.Summary, toolapi.Unspecified)
 		if err == nil {
@@ -171,9 +197,7 @@ func t11Execute(c interface{ Context() context.Context }, in t11Command) (t11Rep
 	return out, nil
 }
 
-type t11Adapter struct {
-	pipelineAdapter
-}
+type t11Adapter struct{}
 type t11Loop struct {
 	pipelineLoop
 }
@@ -192,6 +216,8 @@ func (i *t11Loop) SendChain(_ context.Context, to string, chain message.Chain) (
 func (i *t11Loop) Edit(_ context.Context, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	return i.receipt("edit", to, id, chain)
 }
+
+// receipt 记录平台发送或修改，并返回确认消息使用的回执。
 func (i *t11Loop) receipt(stage string, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock() // 平台消息编号和对应审计保持相同次序。
@@ -216,16 +242,20 @@ func (i *t11Loop) receipt(stage string, to string, id string, chain message.Chai
 	return &message.SendResult{Status: message.SendAccepted, Session: to, AdapterInstanceID: pipelineInstanceID, PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id}}, nil
 }
 
-func t11Harness(t *testing.T, stdio bool, values tune.Values, adapterMode string) *pipelineHarness {
+// t11Harness 装配测试 Core 并启动工具调用方、提供方和平台。
+func t11Harness(t *testing.T, stdio bool, adapterMode string, args ...string) *pipelineHarness {
 	t.Helper()
-	h := newPipelineAt(t, t.TempDir(), values, stdio)
+	h := newPipelineAt(t, t.TempDir(), stdio, args...)
 	t11Components(h, adapterMode, true)
 	return h
 }
+
+// t11ArgumentsFor 生成含场景键及固定原文的工具参数。
 func t11ArgumentsFor(key string) string {
 	return `{"value":"原文 & value","key":` + strconv.Quote(key) + `}`
 }
 
+// t11Begin 通过平台启动一次指定权限的调用，并返回结果键和审计起点。
 func t11Begin(h *pipelineHarness, in t11Command, permissions ...string) (string, int) {
 	h.t.Helper()
 	start := len(h.snapshot())
@@ -240,6 +270,8 @@ func t11Begin(h *pipelineHarness, in t11Command, permissions ...string) (string,
 	h.inject(pipelineInput{Text: string(b), User: "alice", Permissions: permissions})
 	return in.Key, start
 }
+
+// t11Result 等待指定调用完成并解析结果记录。
 func t11Result(h *pipelineHarness, key string) t11Reply {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -258,21 +290,40 @@ func t11Result(h *pipelineHarness, key string) t11Reply {
 	h.t.Fatal("missing result")
 	return t11Reply{}
 }
+
+// t11Code 核对工具结果中的公开错误码。
 func t11Code(t *testing.T, out t11Reply, want errcode.Code) {
 	t.Helper()
 	if out.Code != want.String() {
 		t.Fatalf("code=%s want=%s error=%s", out.Code, want, out.Error)
 	}
 }
+
+// t11Root 以 Core 身份发起无父探针，并解码真实 RPC 结果。
 func t11Root(h *pipelineHarness, id string, in t11Command) t11Reply {
+	h.t.Helper()
+	return t11ProbeReply(h, t11Probe(h, h.t.Context(), id, in, nil))
+}
+
+// t11Probe 保留给定的可信父附件，经生产 Broker 调用插件探针。
+func t11Probe(h *pipelineHarness, ctx context.Context, id string, in t11Command, parent *router.Invocation) wire.Response {
 	h.t.Helper()
 	b, err := json.Marshal(in)
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	response := h.assembly.mux.For(router.Caller{})(h.t.Context(), &wire.Inbound{Target: id + "/probe", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Command](), SchemaVersion: 1, Bytes: b}})
+	request := &wire.Inbound{Target: id + "/probe", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Command](), SchemaVersion: 1, Bytes: b}}
+	if parent != nil {
+		request.ParentAttach = parent
+	}
+	return h.assembly.mux.For(router.Caller{})(ctx, request)
+}
+
+// t11ProbeReply 解码探针回包，外层 Broker 或载荷失败时终止当前测试。
+func t11ProbeReply(h *pipelineHarness, response wire.Response) t11Reply {
+	h.t.Helper()
 	if response.Err != nil {
-		h.t.Fatalf("probe %s: %v", id, response.Err)
+		h.t.Fatalf("probe: %v", response.Err)
 	}
 	var out t11Reply
 	if err := json.Unmarshal(response.Payload.Bytes, &out); err != nil {
@@ -280,7 +331,22 @@ func t11Root(h *pipelineHarness, id string, in t11Command) t11Reply {
 	}
 	return out
 }
+
+// t11ToolRequest 构造固定工具服务的请求，并绑定仅由 Core 保留的可信父附件。
+func t11ToolRequest(t *testing.T, target string, parent *router.Invocation, message proto.Message) *wire.Inbound {
+	t.Helper()
+	data, err := proto.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &wire.Inbound{Target: target, ParentCallID: 1, ParentAttach: parent,
+		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: 1, Bytes: data}}
+}
+
+// t11Count 统计指定阶段已记录的事件。
 func t11Count(h *pipelineHarness, stage string) int { return len(pipelineStages(h.snapshot(), stage)) }
+
+// t11Prompt 等待调用产生确认消息，取出按钮回执记录。
 func t11Prompt(h *pipelineHarness, start int) pipelineRecord {
 	h.t.Helper()
 	h.await(func(records []pipelineRecord) bool {
@@ -297,16 +363,22 @@ func t11Prompt(h *pipelineHarness, start int) pipelineRecord {
 	h.t.Fatal("missing prompt")
 	return pipelineRecord{}
 }
+
+// t11Click 以给定用户提交确认按钮事件。
 func t11Click(h *pipelineHarness, token, user string) {
 	h.t.Helper()
 	h.inject(pipelineInput{Token: token, User: user})
 }
+
+// t11Policy 通过工具管理服务设置指定工具的策略覆盖。
 func t11Policy(h *pipelineHarness, service string, p pb.ToolPolicy) {
 	h.t.Helper()
 	if err := tool.New(h.store, h.assembly.router, h.assembly.agentID).SetPolicy(h.t.Context(), state.ToolPolicy{PluginID: t11Provider, Service: service, Policy: p}); err != nil {
 		h.t.Fatal(err)
 	}
 }
+
+// t11Directory 核对调用方可见的工具目录及生效策略。
 func t11Directory(h *pipelineHarness, want map[string]string) {
 	h.t.Helper()
 	out := t11Root(h, t11Caller, t11Command{Action: "list"})
@@ -335,56 +407,158 @@ func t11Directory(h *pipelineHarness, want map[string]string) {
 
 // TestToolsAndConversations 验证真实插件、Core 与回环平台间的工具和会话契约。
 func TestToolsAndConversations(t *testing.T) { t11Matrix(t, false) }
-func t11Matrix(t *testing.T, stdio bool) {
-	t.Run("policies", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
-		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
-		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/listed": "allow"})
-		for _, step := range []struct {
-			policy     pb.ToolPolicy
-			click      int
-			code       errcode.Code
-			executions int
-		}{
-			{pb.ToolPolicy_TOOL_POLICY_ALLOW, -1, 0, 1}, {pb.ToolPolicy_TOOL_POLICY_CONFIRM, 0, 0, 2}, {pb.ToolPolicy_TOOL_POLICY_DENY, -1, errcode.PermissionDenied, 2}, {pb.ToolPolicy_TOOL_POLICY_CONFIRM, 1, errcode.PermissionDenied, 2},
-		} {
-			t11Policy(h, "run", step.policy)
-			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("policy")})
-			if step.click >= 0 {
-				prompt := t11Prompt(h, start)
-				if t11Count(h, "execute") != step.executions-1 && step.click == 0 {
-					t.Fatal("tool ran before confirmation")
-				}
-				t11Click(h, prompt.Tokens[step.click], "alice")
+
+// t11RouteIsolation 验证工具与 RPC 独立索引，同名声明可区分，并保留有效结果和业务错误。
+func t11RouteIsolation(t *testing.T, stdio bool) {
+	h := t11Harness(t, stdio, "t11-adapter")
+	t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/direct": "allow", t11Provider + "/listed": "allow"})
+	for _, tc := range []struct {
+		action, name string
+		code         errcode.Code
+		result, key  string
+	}{
+		{"rpc", "listed", errcode.NotFound, "", ""},
+		{"invoke", "rpc", errcode.NotFound, "", ""},
+		{"rpc", "rpc", 0, "rpc:rpc", ""},
+		{"rpc", "direct", 0, "rpc:direct", ""},
+		{"invoke", "direct", errcode.FailedPrecondition, "", "partial"},
+		{"invoke", "direct", errcode.Internal, "", "partial-internal"},
+	} {
+		out := t11Root(h, t11Caller, t11Command{Action: tc.action, Name: t11Provider + "/" + tc.name, Arguments: t11ArgumentsFor(tc.key)})
+		t11Code(t, out, tc.code)
+		if tc.key != "" {
+			var got t11Arguments
+			if err := json.Unmarshal([]byte(out.Result), &got); err != nil || got != (t11Arguments{Value: "原文 & value", Key: tc.key}) || out.Error != tc.code.New(t11PartialMessage).Error() {
+				t.Fatalf("partial tool result: %+v, decode error: %v", out, err)
 			}
-			out := t11Result(h, key)
-			t11Code(t, out, step.code)
-			if step.code == 0 {
-				var got t11Arguments
-				if err := json.Unmarshal([]byte(out.Result), &got); err != nil {
-					t.Fatal(err)
-				}
-				if got.Key != "policy" || got.Value != "原文 & value" {
-					t.Fatalf("tool output=%+v", got)
-				}
-			}
-			if n := t11Count(h, "execute"); n != step.executions {
-				t.Fatalf("executions=%d want=%d", n, step.executions)
-			}
+		} else if out.Result != tc.result {
+			t.Fatalf("%s %s: %+v, want result %q", tc.action, tc.name, out, tc.result)
 		}
-	})
+	}
+	if records := slices.DeleteFunc(h.snapshot(), func(r pipelineRecord) bool { return r.Stage != "execute" }); len(records) != 2 || slices.ContainsFunc(records, func(r pipelineRecord) bool { return r.Action != t11Caller || r.Route != "direct" }) {
+		t.Fatalf("unexpected tool dispatch: %+v", records)
+	}
+}
+
+// t11ConfirmationBindings 检查确认期间的同代重连、父调用取消，以及下发给原始协作方的可信上下文。
+func t11ConfirmationBindings(t *testing.T) {
+	h := t11Harness(t, false, "t11-adapter")
+
+	// 1. 等待确认时更换提供方 Session，允许和拒绝都必须复核同代次的原绑定。
+	h.stop(h.components[t11Provider])
+	h.launch(t11Provider, "t11-permissions", 0)
+	generation, err := h.store.Active(t.Context(), t11Provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
+	for _, button := range []int{0, 1} {
+		key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"}, "loop.owner")
+		prompt := t11Prompt(h, start)
+		old := h.components[t11Provider]
+		h.stop(old)
+		current := h.launch(t11Provider, "t11-permissions", 0)
+		active, err := h.store.Active(t.Context(), t11Provider)
+		if err != nil || active != generation {
+			t.Fatalf("provider generation=%q want=%q error=%v", active, generation, err)
+		}
+		if current.caller.SessionKey == old.caller.SessionKey || current.caller.GenerationID != old.caller.GenerationID {
+			t.Fatalf("expected a new session in the same generation: old=%+v new=%+v", old.caller, current.caller)
+		}
+
+		t11Click(h, prompt.Tokens[button], "alice")
+		t11Code(t, t11Result(h, key), errcode.Unavailable)
+	}
+	if t11Count(h, "execute") != 0 {
+		t.Fatal("replacement received an invocation confirmed for the previous session")
+	}
+
+	// 2. 从真实探针 RPC 继承 Actor、线程、配置文件、权限范围、禁发标志和 trace。
+	const profileID = "tools-bound"
+	ctx := t.Context()
+	if err := h.store.CreateProfile(ctx, state.Profile{ID: profileID, Name: profileID}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	profileTool := state.ProfileTool{ProfileID: profileID, PluginID: t11Provider, Name: "run", Policy: "allow"}
+	if err := h.store.PutProfileTools(ctx, []state.ProfileTool{profileTool}); err != nil {
+		t.Fatal(err)
+	}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: pipelineInstanceID, AccountId: pipelineAccountID, ChatId: "group", ThreadId: proto.String("topic")}
+	actor := &pb.Actor{ExternalUserId: "alice", AdapterInstanceId: pipelineInstanceID, Permissions: []string{"chat_admin"}}
+	parent := &router.Invocation{ProfileID: profileID, SendForbidden: true, Chain: []string{"ancestor"}, Scopes: []string{"test-scope"}, TraceID: bytes.Repeat([]byte{1}, 16),
+		DefaultTarget: target, Event: &pb.Event{Actor: actor, ChatType: pb.ChatType_CHAT_TYPE_GROUP}}
+	defer parent.Begin()()
+	command := t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("trusted")}
+	sent := t11Count(h, "send")
+	t11Code(t, t11ProbeReply(h, t11Probe(h, ctx, t11Caller, command, parent)), 0)
+	records := slices.DeleteFunc(h.snapshot(), func(r pipelineRecord) bool { return r.Stage != "tool-context" })
+	want := &pb.InvocationContext{Actor: actor, DefaultTarget: target, ChatType: parent.Event.GetChatType(), ProfileId: profileID,
+		PluginChain: []string{"ancestor", "", t11Caller}, Scopes: parent.Scopes, SendForbidden: true}
+	got := &pb.InvocationContext{}
+	if len(records) != 1 || records[0].Action != t11Caller || records[0].Token != hex.EncodeToString(parent.TraceID) || json.Unmarshal([]byte(records[0].Value), got) != nil || !proto.Equal(got, want) {
+		t.Fatalf("trusted tool context: %+v, want %v", records, want)
+	}
+
+	// 3. 恢复全局确认后验证禁发早于签发，取消或父期限到达会撤销两枚 token。
+	profileTool.Policy = "inherit"
+	if err := h.store.PutProfileTools(ctx, []state.ProfileTool{profileTool}); err != nil {
+		t.Fatal(err)
+	}
+	t11Code(t, t11ProbeReply(h, t11Probe(h, ctx, t11Caller, command, parent)), errcode.FailedPrecondition)
+	if t11Count(h, "send") != sent || t11Count(h, "execute") != 1 {
+		t.Fatal("outbound hook started confirmation or ran the tool")
+	}
+	parent.SendForbidden = false
+	handle := h.assembly.mux.For(h.components[t11Caller].caller)
+	invoke := t11ToolRequest(t, wire.ServiceToolInvoke, parent, &pb.ToolInvokeRequest{Name: command.Name, ArgumentsJson: command.Arguments})
+	confirm := t11ToolRequest(t, wire.ServiceToolConfirm, parent, &pb.ToolConfirmRequest{Operation: "write"})
+	for _, code := range []pb.ErrorCode{pb.ErrorCode_ERROR_CODE_CANCELLED, pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED} {
+		start := len(h.snapshot())
+		var callCtx context.Context
+		var cancel context.CancelFunc
+		if code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+			callCtx, cancel = context.WithCancel(ctx)
+		} else {
+			callCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+		}
+		defer cancel()
+		result := make(chan wire.Response, 1)
+		go func() { result <- handle(callCtx, invoke) }()
+		prompt := t11Prompt(h, start)
+		if code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+			cancel()
+		}
+		chainAssertCode(t, chainReceive(t, result), code)
+		chainAssertCode(t, handle(callCtx, confirm), code)
+		for _, token := range prompt.Tokens {
+			chainEventually(t, func() bool {
+				_, err := h.store.GetButtonToken(ctx, token)
+				return errors.Is(err, state.ErrNotFound)
+			})
+			t11Click(h, token, "alice")
+		}
+	}
+	h.idle()
+	if t11Count(h, "execute") != 1 {
+		t.Fatal("cancelled confirmation dispatched the tool")
+	}
+}
+
+// t11Matrix 运行真实工具、策略确认和持久会话的 TCP 集成场景。
+func t11Matrix(t *testing.T, stdio bool) {
+	t.Run("route_isolation", func(t *testing.T) { t11RouteIsolation(t, stdio) })
+	t.Run("confirmation_bindings", func(t *testing.T) { t11ConfirmationBindings(t) })
 	t.Run("confirmations", func(t *testing.T) {
 		for _, scenario := range []string{"allow", "deny", "timeout", "other_actor"} {
 			t.Run(scenario, func(t *testing.T) {
-				values := tune.Defaults()
+				var args []string
 				if scenario == "timeout" {
-					var err error
-					values, _, err = tune.Parse([]string{"TOOL_CONFIRM_TIMEOUT=2s"})
-					if err != nil {
-						t.Fatal(err)
-					}
+					args = append(args, "TOOL_CONFIRM_TIMEOUT=2s")
 				}
-				h := t11Harness(t, stdio, values, "t11-adapter")
+				h := t11Harness(t, stdio, "t11-adapter", args...)
+				if scenario == "deny" {
+					t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
+				}
 				key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"})
 				prompt := t11Prompt(h, start)
 				t11AssertPrompt(t, prompt, t11Provider+"/run", t11ArgumentsFor(key), true)
@@ -431,7 +605,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 		}
 	})
 	t.Run("operations", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
 		const operation = "mcp/x/y"
 		const summary = "Write {\"path\":\"示例.txt\",\"value\":7}"
 		if err := h.assembly.tools.SetPolicy(t.Context(), state.ToolPolicy{PluginID: t11Caller, Service: operation, Policy: pb.ToolPolicy_TOOL_POLICY_CONFIRM}); err != nil {
@@ -457,10 +631,12 @@ func t11Matrix(t *testing.T, stdio bool) {
 		}
 	})
 	t.Run("runtime_policy", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
+		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
+		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/listed": "allow"})
+		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED)
+
 		provider, caller := h.components[t11Provider], h.components[t11Caller]
-		providerPID, callerPID := provider.process.Process.Pid(), caller.process.Process.Pid()
-		providerSession, callerSession := provider.instance.Session, caller.instance.Session
 		catalog := tool.New(h.store, h.assembly.router, h.assembly.agentID)
 		executions := 0
 		for _, policy := range []pb.ToolPolicy{pb.ToolPolicy_TOOL_POLICY_ALLOW, pb.ToolPolicy_TOOL_POLICY_CONFIRM, pb.ToolPolicy_TOOL_POLICY_DENY, pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED} {
@@ -487,9 +663,12 @@ func t11Matrix(t *testing.T, stdio bool) {
 				want[t11Provider+"/run"] = strings.ToLower(strings.TrimPrefix(effective.String(), "TOOL_POLICY_"))
 			}
 			t11Directory(h, want)
-			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"})
+			key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run", Arguments: t11ArgumentsFor("policy")})
 			if effective == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 				prompt := t11Prompt(h, start)
+				if t11Count(h, "execute") != executions {
+					t.Fatal("tool ran before confirmation")
+				}
 				t11Click(h, prompt.Tokens[0], "alice")
 			}
 			code := errcode.Code(0)
@@ -498,18 +677,32 @@ func t11Matrix(t *testing.T, stdio bool) {
 			} else {
 				executions++
 			}
-			t11Code(t, t11Result(h, key), code)
+			out := t11Result(h, key)
+			t11Code(t, out, code)
+			if code == 0 {
+				var got t11Arguments
+				if err := json.Unmarshal([]byte(out.Result), &got); err != nil {
+					t.Fatal(err)
+				}
+				if got.Key != "policy" || got.Value != "原文 & value" {
+					t.Fatalf("tool output=%+v", got)
+				}
+			}
 			if t11Count(h, "execute") != executions {
 				t.Fatal("policy execution count mismatch")
 			}
-			if providerPID != provider.process.Process.Pid() || callerPID != caller.process.Process.Pid() || providerSession != provider.instance.Session || callerSession != caller.instance.Session || provider != h.components[t11Provider] || caller != h.components[t11Caller] {
-				t.Fatal("policy update replaced a process or session")
+			select {
+			case <-provider.process.Exited():
+				t.Fatal("provider exited during policy update")
+			case <-caller.process.Exited():
+				t.Fatal("caller exited during policy update")
+			default:
 			}
 		}
 	})
 
 	t.Run("service_access", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
 		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/direct": "allow", t11Provider + "/listed": "allow"})
 		key, _ := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/hidden"})
 		t11Code(t, t11Result(h, key), errcode.NotFound)
@@ -562,7 +755,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 		const key = "shared"
 		var providerWant, callerWant []t11Stored
 		t.Run("write_and_close", func(t *testing.T) {
-			h := newPipelineAt(t, dir, tune.Defaults(), stdio)
+			h := newPipelineAt(t, dir, stdio)
 			t11Components(h, "t11-adapter", true)
 			first := []string{`{ "index": 1 }`, `{"index":2}`}
 			out := t11Root(h, t11Provider, t11Command{Action: "append", Conversation: key, Entries: first})
@@ -654,7 +847,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 			// 子测试结束时沿公共清理顺序停止所有进程、Scheduler、Router，再关闭 Store。
 		})
 		t.Run("reopen_and_purge", func(t *testing.T) {
-			h := newPipelineAt(t, dir, tune.Defaults(), stdio)
+			h := newPipelineAt(t, dir, stdio)
 			t11Components(h, "t11-adapter", false)
 			for _, entry := range []struct {
 				id   string
@@ -688,6 +881,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 	})
 }
 
+// t11AssertPrompt 核对确认消息中的工具名称、提示内容和按钮。
 func t11AssertPrompt(t *testing.T, prompt pipelineRecord, name, detail string, arguments bool) {
 	t.Helper()
 	prefix := "Allow " + name + "?\n"
@@ -710,6 +904,8 @@ func t11AssertPrompt(t *testing.T, prompt pipelineRecord, name, detail string, a
 		t.Fatalf("summary=%q want=%q", got, detail)
 	}
 }
+
+// t11AssertEdit 核对平台使用原确认消息回执显示允许或拒绝结果。
 func t11AssertEdit(h *pipelineHarness, prompt pipelineRecord, name string, allowed bool) {
 	h.t.Helper()
 	prefix := "Denied: "
@@ -727,7 +923,7 @@ func t11AssertEdit(h *pipelineHarness, prompt pipelineRecord, name string, allow
 	}
 }
 
-// t11PermissionProcess 以协议声明 Service 权限，业务调用仍经生产 Broker 与 Session。
+// t11PermissionProcess 以独立工具路由声明权限，并记录真实 Session 收到的可信上下文。
 func t11PermissionProcess() error {
 	// 1. 使用与 SDK 相同的 TCP/stdio 和认证握手。
 	var conn *wire.Conn
@@ -774,9 +970,9 @@ func t11PermissionProcess() error {
 
 	// 2. 权限要求是任一满足；平台 owner 通过 Core 展开的 chat_admin 取得准入。
 	registration := &pb.Register{CandidateConfigJson: "{}", ConfigSchemaHash: ack.GetBootstrap().GetConfigSchemaHash(), Migration: &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_NONE}, Routes: []*pb.RouteDescriptor{{
-		RouteId: "svc.run", Kind: pb.RouteKind_ROUTE_KIND_SERVICE, DefaultEnabled: true, RequiredPermissions: []string{"admin", "chat_admin"},
+		RouteId: "tool.run", Kind: pb.RouteKind_ROUTE_KIND_TOOL, DefaultEnabled: true, RequiredPermissions: []string{"admin", "chat_admin"},
 		InputSchemaId: chainSchema[t11Arguments](), InputSchemaVersion: 1, OutputSchemaId: chainSchema[t11Arguments](), OutputSchemaVersion: 1,
-		Spec: &pb.RouteDescriptor_Service{Service: &pb.ServiceSpec{ServiceName: "run", Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, Access: pb.ServiceAccess_SERVICE_ACCESS_PUBLIC, Tool: &pb.ToolSpec{Description: t11Description, DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, InputSchemaJson: t11InputSchema}}},
+		Spec: &pb.RouteDescriptor_Tool{Tool: &pb.ToolSpec{Name: "run", Access: pb.ToolAccess_TOOL_ACCESS_PUBLIC, Description: t11Description, DefaultPolicy: pb.ToolPolicy_TOOL_POLICY_ALLOW, InputSchemaJson: t11InputSchema}},
 	}}}
 	if err := send(ack.SessionId, pb.FrameKind_FRAME_KIND_REGISTER, registration); err != nil {
 		return err
@@ -818,19 +1014,32 @@ func t11PermissionProcess() error {
 			return nil
 		},
 		Handler: func(_ context.Context, in *wire.Inbound) wire.Response {
-			invocation := &pb.ServiceInvocation{}
+			invocation := &pb.ToolInvocation{}
+			if in.Target != "tool.run" || in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != "alonabot.tool_invocation.v1" || in.Payload.SchemaVersion != 1 {
+				return taskProcessError(fmt.Errorf("unexpected tool envelope: target=%s schema=%s", in.Target, in.Payload.SchemaID))
+			}
 			if err := proto.Unmarshal(in.Payload.Bytes, invocation); err != nil {
 				return taskProcessError(err)
 			}
+			if invocation.GetRouteId() != in.Target || invocation.GetSchemaId() != chainSchema[t11Arguments]() || invocation.GetSchemaVersion() != 1 || invocation.GetCallerPluginId() != t11Caller {
+				return taskProcessError(fmt.Errorf("unexpected tool invocation: %v", invocation))
+			}
 			var args t11Arguments
-			if err := json.Unmarshal(invocation.Payload, &args); err != nil {
+			if err := json.Unmarshal(invocation.GetArgumentsJson(), &args); err != nil {
+				return taskProcessError(err)
+			}
+			trusted, err := json.Marshal(invocation.GetContext())
+			if err != nil {
+				return taskProcessError(err)
+			}
+			if err := pipelineAudit(pipelineRecord{Stage: "tool-context", Text: args.Key, Value: string(trusted), Action: invocation.GetCallerPluginId(), Token: hex.EncodeToString(in.TraceID)}); err != nil {
 				return taskProcessError(err)
 			}
 			actor, target := invocation.Context.GetActor(), invocation.Context.GetDefaultTarget()
 			if err := pipelineAudit(pipelineRecord{Stage: "execute", Route: invocation.RouteId, Text: args.Key, User: actor.GetExternalUserId(), Permissions: actor.GetPermissions(), Session: target.GetChatId(), Value: target.GetThreadId(), Instance: target.GetAdapterInstanceId(), Account: target.GetAccountId()}); err != nil {
 				return taskProcessError(err)
 			}
-			return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Arguments](), SchemaVersion: 1, Bytes: invocation.Payload}}
+			return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: chainSchema[t11Arguments](), SchemaVersion: 1, Bytes: invocation.GetArgumentsJson()}}
 		},
 	})
 	session.Start()
@@ -847,6 +1056,7 @@ func t11PermissionProcess() error {
 	}
 }
 
+// t11Components 启动三类夹具组件，fresh 时先登记安装。
 func t11Components(h *pipelineHarness, adapterMode string, fresh bool) {
 	h.t.Helper()
 	for _, entry := range []struct{ id, mode string }{{"platform", adapterMode}, {t11Provider, "t11-provider"}, {t11Caller, "t11-caller"}} {
@@ -856,6 +1066,8 @@ func t11Components(h *pipelineHarness, adapterMode string, fresh bool) {
 		h.launch(entry.id, entry.mode, 0)
 	}
 }
+
+// t11ReadAll 逐页获取工具会话内容并返回页数。
 func t11ReadAll(h *pipelineHarness, id, key string) ([]t11Stored, int) {
 	h.t.Helper()
 	var all []t11Stored
@@ -883,6 +1095,8 @@ func t11ReadAll(h *pipelineHarness, id, key string) ([]t11Stored, int) {
 		from = out.Next
 	}
 }
+
+// t11Summary 核对管理会话摘要的计数与最后序号。
 func t11Summary(h *pipelineHarness, service *conversation.Service, id, key string, count int, last uint64) {
 	h.t.Helper()
 	summaries, err := service.List(h.t.Context(), id)
@@ -908,4 +1122,13 @@ func (*t11Adapter) Registry() *sdkadapter.Registry[*t11Loop] {
 // SendText 提供独立文本格式。
 func (i *t11Loop) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
 	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// t11Resources 返回该进程夹具的显式构建资源。
+func t11Resources() componentresources.Resources {
+	return componentresources.Resources{ServiceSchemas: map[string][]byte{
+		chainSchema[t11Arguments](): []byte(t11InputSchema),
+		chainSchema[t11Command]():   []byte(`{"type":"object"}`),
+		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
+	}}
 }

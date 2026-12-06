@@ -120,6 +120,7 @@ func compareBundledVersions(a, b string) int {
 	return cmp.Compare(len(leftParts), len(rightParts))
 }
 
+// compareBundledNumber 按位数和字典序比较已归一的十进制版本段，避免整数溢出。
 func compareBundledNumber(a, b string) int {
 	if order := cmp.Compare(len(a), len(b)); order != 0 {
 		return order

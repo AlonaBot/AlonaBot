@@ -20,6 +20,7 @@ import (
 
 const winsockConnectionRefused syscall.Errno = 10061 // Windows 的 WSAECONNREFUSED。
 
+// diagnoseCommand 构造收集并导出 Core 诊断包的命令。
 func diagnoseCommand(code *int) *cobra.Command {
 	options := &managementOptions{}
 	var since time.Duration
@@ -64,6 +65,7 @@ func diagnoseCommand(code *int) *cobra.Command {
 	return command
 }
 
+// writeDiagnosticFile 验证完整的诊断 ZIP 后替换目标，失败时保留已有文件。
 func writeDiagnosticFile(ctx context.Context, name string, client *managementClient, source diagnostics.Directory, opts diagnostics.Options) (err error) {
 	// 1. 临时文件与目标位于同一目录，失败时保留已有目标。
 	f, err := os.CreateTemp(filepath.Dir(name), ".alonabot-diagnostics-*.zip")

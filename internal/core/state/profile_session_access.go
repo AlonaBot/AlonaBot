@@ -29,6 +29,7 @@ func (s *Store) ProfileSessionAccess(ctx context.Context, id string) (ProfileSes
 	return readProfileSessionAccess(s.db.WithContext(ctx), id)
 }
 
+// readProfileSessionAccess 查询配置文件的会话访问状态，未找到时返回零值。
 func readProfileSessionAccess(db *gorm.DB, id string) (ProfileSessionAccess, error) {
 	var row ProfileSessionAccess
 	err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Find(&row).Error

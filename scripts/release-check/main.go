@@ -75,6 +75,7 @@ type distributionResult struct {
 	SHA256   string `json:"sha256"`
 }
 
+// main 执行发行复验并通过退出码报告结果。
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		slog.Error("release check failed", "error", err)
@@ -82,6 +83,7 @@ func main() {
 	}
 }
 
+// run 解析发行验证参数，执行资产和可选的本机运行检查。
 func run(args []string, stdout, stderr io.Writer) (err error) {
 	var opt options
 	flags := flag.NewFlagSet("release-check", flag.ContinueOnError)
@@ -207,6 +209,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	return nil
 }
 
+// perform 执行一个验证步骤并在报告中记录耗时和结果。
 func (r *report) perform(name string, fn func() error) error {
 	err := fn()
 	c := check{Name: name, Status: "pass"}
@@ -220,6 +223,7 @@ func (r *report) perform(name string, fn func() error) error {
 	return nil
 }
 
+// readRegular 读取指定路径下的普通文件。
 func readRegular(name string) ([]byte, error) {
 	info, err := os.Lstat(name)
 	if err != nil {

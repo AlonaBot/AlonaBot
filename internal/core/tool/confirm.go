@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -16,7 +15,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,7 +41,9 @@ type confirmation struct {
 	decision chan bool // 缓冲一个结果，点击处理无需等待平台 Send 返回
 }
 
+// confirm 按可信父调用与操作策略决定是否向原会话发起确认；失败时返回相应的拒绝、取消或期限错误。
 func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 校验确认请求并读取操作的策略快照。
 	request := &pb.ToolConfirmRequest{}
 	if err := decodeRequest(in, request); err != nil {
 		return wire.Response{Err: err}
@@ -57,14 +57,16 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 	i.catalog.observe(caller.PluginID, request.GetOperation(), request.GetEffect())
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
+		if ctx.Err() != nil {
+			return contextFailure(ctx)
+		}
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
-	policy, err := view.policy(caller.PluginID, request.GetOperation(), true)
-	if err == nil && policy == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
-		policy, err = i.catalog.store.GetToolPolicy(ctx, caller.PluginID, request.GetOperation())
-		if errors.Is(err, state.ErrNotFound) {
-			policy, err = pb.ToolPolicy_TOOL_POLICY_ALLOW, nil
-		}
+	policy, err := view.effective(caller.PluginID, request.GetOperation(), true, pb.ToolPolicy_TOOL_POLICY_ALLOW, func() (pb.ToolPolicy, error) {
+		return i.catalog.store.GetToolPolicy(ctx, caller.PluginID, request.GetOperation())
+	})
+	if ctx.Err() != nil {
+		return contextFailure(ctx)
 	}
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read operation policy: "+err.Error())
@@ -72,36 +74,45 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 	if policy == pb.ToolPolicy_TOOL_POLICY_DENY {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "operation policy denies confirmation")
 	}
+
+	// 2. 仅在策略或调用方要求时签发确认；等待期间优先返回父调用的结束原因。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM || request.GetRequireConfirmation() {
-		if err := i.ask(ctx, caller, in.ParentAttach.(*router.Invocation), request.GetOperation(), request.GetSummary(), false); err != nil {
+		_, err := i.ask(ctx, caller, in.ParentAttach.(*router.Invocation), request.GetOperation(), request.GetSummary(), false)
+		if ctx.Err() != nil {
+			return contextFailure(ctx)
+		}
+		if err != nil {
 			return wire.Response{Err: err}
 		}
 	}
 	return toolResponse(&pb.ToolConfirmResponse{})
 }
 
-// ask 在可信父调用允许发送时预检确认消息，再登记等待者、签发并等待用户决定。
-func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (result *pb.ErrorInfo) {
+// ask 在可信父调用允许发送时发出确认，并报告是否收到有效点击；拒绝、预检失败或等待失败时返回对应错误。
+func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (decided bool, result *pb.ErrorInfo) {
 	// 1. 可信身份和目标来自父附件；能力检查在签发及发送之前完成。
 	if parent.SendForbidden {
-		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "confirmation is forbidden in outbound hooks").Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "confirmation is forbidden in outbound hooks").Err
+	}
+	if ctx.Err() != nil {
+		return false, contextFailure(ctx).Err
 	}
 
 	actor, target := parent.Event.GetActor(), parent.DefaultTarget
 	if actor.GetExternalUserId() == "" || target.GetChatId() == "" || actor.GetAdapterInstanceId() != target.GetAdapterInstanceId() {
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "confirmation requires a trusted actor and default target").Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "confirmation requires a trusted actor and default target").Err
 	}
 	if i.options.CheckSessionAccess != nil {
 		if safe := i.options.CheckSessionAccess(ctx, target); safe != nil {
-			return safe
+			return false, safe
 		}
 	}
 	instance, ok := i.options.Adapters.Get(target.GetAdapterInstanceId())
 	if !ok {
-		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "confirmation adapter instance is unavailable").Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "confirmation adapter instance is unavailable").Err
 	}
 	if !supports(instance, buttonsCapability) {
-		return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support buttons").Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support buttons").Err
 	}
 	locales := []string{actor.GetLocale(), i.options.DefaultLocale()}
 	text := func(key string, args map[string]string) (string, error) {
@@ -116,22 +127,22 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 			}
 			note, err := text("core.tool.truncated", nil)
 			if err != nil {
-				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+				return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 			}
 			detail += "\n" + note
 		}
 	}
 	body, err := text("core.tool.confirm", map[string]string{"name": name, "detail": detail})
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 	allowLabel, err := text("core.tool.allow", nil)
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 	denyLabel, err := text("core.tool.deny", nil)
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+		return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 
 	// 2. 先用未签发的确认链检查平台组合，再登记等待者与按钮。
@@ -146,11 +157,14 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	if checker, ok := instance.(adapter.MessageChecker); ok {
 		status, safe := checker.CheckMessage(ctx, target, chain)
 		if safe != nil {
-			return safe
+			return false, safe
 		}
 		if status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
-			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter rejected confirmation message").Err
+			return false, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter rejected confirmation message").Err
 		}
+	}
+	if ctx.Err() != nil {
+		return false, contextFailure(ctx).Err
 	}
 
 	// 3. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
@@ -173,13 +187,13 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	}()
 	allow, deny, err := i.options.Buttons.IssueConfirm(ctx, caller, target, id)
 	if err != nil {
-		return failure(wire.CodeOf(err), err.Error()).Err
+		return false, failure(wire.CodeOf(err), err.Error()).Err
 	}
 	allowButton.CoreToken = proto.String(allow)
 	denyButton.CoreToken = proto.String(deny)
 	sent, sendError := instance.Send(ctx, target, chain)
 	if sendError != nil {
-		return sendError
+		return false, sendError
 	}
 
 	// 4. 取消与点击可能同时就绪，继续执行前仍以父调用的存活状态为准。
@@ -187,10 +201,10 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	select {
 	case allowed = <-record.decision:
 	case <-ctx.Done():
-		return contextFailure(ctx).Err
+		return false, contextFailure(ctx).Err
 	}
 	if ctx.Err() != nil {
-		return contextFailure(ctx).Err
+		return false, contextFailure(ctx).Err
 	}
 	key := "core.tool.denied"
 	if allowed {
@@ -198,7 +212,7 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	}
 	conclusion, err := text(key, map[string]string{"name": name})
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
+		return true, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 	if editor, ok := instance.(adapter.Editor); ok && supports(instance, editCapability) {
 		if _, err := editor.Edit(ctx, target, sent.GetPrimaryPlatformMessageId(), textChain(conclusion)); err != nil {
@@ -206,11 +220,12 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 		}
 	}
 	if !allowed {
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "user denied confirmation").Err
+		return true, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "user denied confirmation").Err
 	}
-	return nil
+	return true, nil
 }
 
+// clicked 接纳已核对目标的按钮点击；仅可信 Actor 的首次决定会移除 pending 中的记录并唤醒等待者。
 func (i *invoker) clicked(ctx context.Context, id string, allow bool, ev *pb.Event) {
 	// Core 确认点击在 Router 入队前处理，沿用同一会话策略。
 	if i.options.CheckSessionAccess != nil {
@@ -236,6 +251,7 @@ func (i *invoker) clicked(ctx context.Context, id string, allow bool, ev *pb.Eve
 	record.decision <- allow
 }
 
+// displayArguments 缩进已校验的 JSON 参数，保留实际转发的参数原文。
 func displayArguments(arguments string) string {
 	var formatted bytes.Buffer
 	// invoke 已校验 JSON，缩进只改变展示，不影响转发的原始参数。
@@ -243,10 +259,12 @@ func displayArguments(arguments string) string {
 	return formatted.String()
 }
 
+// textChain 构造仅包含给定文本的消息链。
 func textChain(text string) *pb.MessageChain {
 	return &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}}
 }
 
+// supports 判断 Adapter 实例是否声明支持指定能力。
 func supports(instance adapter.Instance, name string) bool {
 	return slices.ContainsFunc(instance.Capabilities(), func(c *pb.Capability) bool { return c.GetName() == name && c.GetSupported() })
 }

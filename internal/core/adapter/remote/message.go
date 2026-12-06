@@ -152,6 +152,7 @@ func (i *instance) CheckMessage(ctx context.Context, target *pb.Target, chain *p
 	return result.Status, nil
 }
 
+// messageCheckError 将格式探测失败转换为调用方可见的安全错误。
 func messageCheckError(err error) *pb.ErrorInfo {
 	var call *wire.CallError
 	if errors.As(err, &call) {

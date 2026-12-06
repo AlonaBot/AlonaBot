@@ -5,11 +5,10 @@ import (
 	"context"
 	"encoding/base64"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
-
-const maxInlineMediaBytes = 1 << 20 // 1 MiB 以内直接内联。
 
 // Image 将非空图片字节内联，超过 1 MiB 时先上传。
 func Image(ctx context.Context, data []byte) (message.Segment, error) {
@@ -40,11 +39,12 @@ func File(ctx context.Context, data []byte, filename, mime string) (message.Segm
 	return file, nil
 }
 
+// bytesSource 对限额内字节构造内联媒体来源，较大数据上传到 Core，空数据返回错误。
 func bytesSource(ctx context.Context, data []byte, mime string) (message.MediaSource, error) {
 	if len(data) == 0 {
 		return message.MediaSource{}, errcode.InvalidArgument.New("media bytes are empty")
 	}
-	if len(data) <= maxInlineMediaBytes {
+	if len(data) <= validate.MaxInlineMediaBytes {
 		return message.MediaSource{InlineBase64: base64.StdEncoding.EncodeToString(data)}, nil
 	}
 	ref, err := Upload(ctx, bytes.NewReader(data), mime)

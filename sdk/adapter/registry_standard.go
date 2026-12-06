@@ -38,6 +38,35 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 	}
 
 	// 2. 独立格式从静态方法集推导，Markdown 和附着格式另外要求显式声明。
+	b.bindStandardSenders(instance)
+
+	for _, standard := range message.StandardFormats() {
+		key := message.FormatKey{Name: standard.Name, Version: standard.Version}
+		_, supported := b.standards[key]
+		policy, declared := policies[key]
+		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
+			supported = true
+		}
+		if (key == message.StandardQuote.Key() || key == message.StandardButtons.Key()) && declared && b.chain {
+			supported = true
+		}
+		standard.Status = message.SupportUnsupported
+		if supported {
+			standard.Status = message.SupportSupported
+		}
+		standard.Sources = policy.Sources
+		standard.TextLimit = policy.TextLimit
+		standard.ButtonLabelLimit = policy.ButtonLabelLimit
+		d.Formats = append(d.Formats, standard)
+	}
+
+	// 3. 从冻结格式和标准接口推导能力，并校对兼容限额。
+	failures = append(failures, b.deriveStandardCapabilities(d, instance)...)
+	return errors.Join(failures...)
+}
+
+// bindStandardSenders 将静态实例方法集中的单段发送接口登记到 b.standards。
+func (b *boundAdapter[I]) bindStandardSenders(instance reflect.Type) {
 	if instance.Implements(reflect.TypeFor[TextSender]()) {
 		b.standards[message.StandardText.Key()] = bindStandard(func(i I, ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
 			return any(i).(TextSender).SendText(ctx, to, s)
@@ -73,28 +102,12 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 			return any(i).(ForwardSender).SendForward(ctx, to, s)
 		})
 	}
+}
 
-	for _, standard := range message.StandardFormats() {
-		key := message.FormatKey{Name: standard.Name, Version: standard.Version}
-		_, supported := b.standards[key]
-		policy, declared := policies[key]
-		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
-			supported = true
-		}
-		if (key == message.StandardQuote.Key() || key == message.StandardButtons.Key()) && declared && b.chain {
-			supported = true
-		}
-		standard.Status = message.SupportUnsupported
-		if supported {
-			standard.Status = message.SupportSupported
-		}
-		standard.Sources = policy.Sources
-		standard.TextLimit = policy.TextLimit
-		standard.ButtonLabelLimit = policy.ButtonLabelLimit
-		d.Formats = append(d.Formats, standard)
-	}
-
-	// 3. 派生能力以静态方法集和格式为准，显式声明须与其身份及支持状态一致。
+// deriveStandardCapabilities 设置 b.operations，更新 d.Formats 的文本限额并补足 d.Capabilities。
+// d 必须非 nil；显式声明冲突时仍完成推导，并返回全部冲突诊断。
+func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance reflect.Type) []error {
+	// 1. 派生能力以静态方法集和格式为准，显式声明须与其身份及支持状态一致。
 	b.operations = map[string]bool{
 		adapterops.SendRPC:         true,
 		adapterops.CheckMessageRPC: true,
@@ -127,6 +140,7 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 	}
 
 	explicit := make(map[string]bool, len(d.Capabilities))
+	var failures []error
 	var legacyText, textPolicy *message.TextLimit
 	for _, capability := range d.Capabilities {
 		explicit[capability.Name] = true
@@ -138,7 +152,7 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 	}
 
-	// 4. 原 message.send 文本限额与格式策略共用数值，冲突时保留两侧诊断。
+	// 2. 原 message.send 文本限额与格式策略共用数值，冲突时保留两侧诊断。
 	for i := range d.Formats {
 		if d.Formats[i].Name == string(message.StandardText) {
 			textPolicy = d.Formats[i].TextLimit
@@ -166,7 +180,7 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 	}
 
-	// 5. 以固定顺序补入尚未显式声明的已支持能力。
+	// 3. 以固定顺序补入尚未显式声明的已支持能力。
 	names := make([]string, 0, len(derived))
 	for name, supported := range derived {
 		if supported && !explicit[name] {
@@ -181,5 +195,5 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 		d.Capabilities = append(d.Capabilities, capability)
 	}
-	return errors.Join(failures...)
+	return failures
 }

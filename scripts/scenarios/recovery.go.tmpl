@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -202,6 +203,7 @@ func TestScenarioRecovery(t *testing.T) {
 	}
 }
 
+// scenarioRecoveryWrite 将检查点或测试配置写入场景目录，失败时终止测试。
 func scenarioRecoveryWrite(t *testing.T, name, value string) {
 	t.Helper()
 	if err := os.WriteFile(name, []byte(value), 0o600); err != nil {
@@ -209,6 +211,7 @@ func scenarioRecoveryWrite(t *testing.T, name, value string) {
 	}
 }
 
+// scenarioRecoveryWaitFile 等待检查点文件出现，并报告读取过程中的其他错误。
 func scenarioRecoveryWaitFile(t *testing.T, name string) {
 	t.Helper()
 	recoveryWait(t, func() bool {
@@ -220,6 +223,7 @@ func scenarioRecoveryWaitFile(t *testing.T, name string) {
 	})
 }
 
+// scenarioRecoveryValue 经实际插件 HTTP 入口核对 SQLite 值，write 为真时先写入预期值。
 func scenarioRecoveryValue(t *testing.T, c *core, dir, value string, write bool) {
 	t.Helper()
 	if write {
@@ -232,6 +236,7 @@ func scenarioRecoveryValue(t *testing.T, c *core, dir, value string, write bool)
 	}
 }
 
+// scenarioRecoveryDatabase 只读打开指定代次的 SQLite 并核对保存值。
 func scenarioRecoveryDatabase(t *testing.T, name, want string) {
 	t.Helper()
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: name, RawQuery: "mode=ro"}).String())
@@ -249,6 +254,7 @@ func scenarioRecoveryDatabase(t *testing.T, name, want string) {
 	}
 }
 
+// scenarioRecoveryJournalResources 核对候选代次的引用及数据库文件是否和 Journal 预期一致。
 func scenarioRecoveryJournalResources(t *testing.T, store *state.Store, dir string, record state.Journal, present bool) {
 	t.Helper()
 	references, err := store.ReferencedGenerations(t.Context(), "recovery")
@@ -263,6 +269,7 @@ func scenarioRecoveryJournalResources(t *testing.T, store *state.Store, dir stri
 	scenarioRecord(t, "resources", map[string]any{"directory": dir, "candidate": record, "references": references, "database_present": present})
 }
 
+// scenarioRecoveryKillCore 强制结束测试 Core 并等待退出通知。
 func scenarioRecoveryKillCore(t *testing.T, c *core) {
 	t.Helper()
 	if err := c.cmd.Process.Kill(); err != nil {
@@ -279,6 +286,7 @@ type scenarioRecoveryCommandProcess struct {
 	err    error
 }
 
+// scenarioRecoveryStartCommand 启动管理命令并在退出后发布完整命令输出。
 func scenarioRecoveryStartCommand(t *testing.T, command *exec.Cmd) *scenarioRecoveryCommandProcess {
 	t.Helper()
 	var output bytes.Buffer
@@ -296,6 +304,7 @@ func scenarioRecoveryStartCommand(t *testing.T, command *exec.Cmd) *scenarioReco
 	return p
 }
 
+// wait 等待管理命令退出，再记录输出和错误。
 func (p *scenarioRecoveryCommandProcess) wait(t *testing.T) *scenarioRecoveryCommandProcess {
 	t.Helper()
 	recoveryWait(t, func() bool {
@@ -310,6 +319,7 @@ func (p *scenarioRecoveryCommandProcess) wait(t *testing.T) *scenarioRecoveryCom
 	return p
 }
 
+// scenarioRecoveryReleasePipe 创建供 Unix 检查点等待释放的 FIFO。
 func scenarioRecoveryReleasePipe(t *testing.T, dir string) {
 	t.Helper()
 	if err := syscall.Mkfifo(filepath.Join(dir, "checkpoint.release"), 0o600); err != nil {
@@ -317,6 +327,7 @@ func scenarioRecoveryReleasePipe(t *testing.T, dir string) {
 	}
 }
 
+// scenarioRecoveryRelease 向 Unix 检查点的 FIFO 写入释放信号。
 func scenarioRecoveryRelease(t *testing.T, dir string) {
 	t.Helper()
 	scenarioRecoveryWrite(t, filepath.Join(dir, "checkpoint.release"), "release")
@@ -356,11 +367,11 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
   return
  } else if !os.IsNotExist(err) {panic(err)}
  select {}`)
-	patch("internal/app/assembly.go", "if attachErr := a.attach(ctx, running); attachErr != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
+	patch("internal/core/runtime/candidate.go", "if err := c.attach(ctx, running); err != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
   name:=os.Getenv("ALONABOT_TEST_CHECKPOINT");if err:=os.WriteFile(name,[]byte("binding"),0600);err!=nil{panic(err)}
   if _,err:=os.ReadFile(name+".release");err!=nil{panic(err)}
  }
- if attachErr := a.attach(ctx, running); attachErr != nil {`)
+ if err := c.attach(ctx, running); err != nil {`)
 	raw, err := json.Marshal(overlay)
 	if err != nil {
 		t.Fatal(err)
@@ -369,15 +380,14 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
 	scenarioRecoveryWrite(t, path, string(raw))
 
 	// 2. 仅在临时插件加入观测与候选写入，复用原恢复插件的数据库及故障入口。
-	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\neventapi \"github.com/AlonaBot/AlonaBot/sdk/event\"\nruleapi \"github.com/AlonaBot/AlonaBot/sdk/rule\"\n\"github.com/AlonaBot/AlonaBot/sdk/service\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
+	source := strings.Replace(recoveryFixtureSource, "\"os\"", "\"os\"\n\"time\"\neventapi \"github.com/AlonaBot/AlonaBot/sdk/event\"\nruleapi \"github.com/AlonaBot/AlonaBot/sdk/rule\"\n\"github.com/AlonaBot/AlonaBot/sdk/rpc\"\n\"github.com/AlonaBot/AlonaBot/sdk/pubsub\"", 1)
 	source = strings.Replace(source, "func main() {", `type gateArgs struct{}
 func observe(kind string)error{f,err:=os.OpenFile("requests",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{return err};_,err=fmt.Fprintf(f,"%d %s\n",os.Getpid(),kind);closeErr:=f.Close();if err!=nil{return err};return closeErr}
 func main() {`, 1)
-	source = strings.Replace(source, "genimpl.Resources{}", `genimpl.Resources{ServiceSchemas:map[string][]byte{"main.gateArgs":[]byte("{\"type\":\"object\"}")}}`, 1)
 	source = strings.Replace(source, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  p.Command("gate").Handle(func(*sdk.CommandContext)error{return observe("command")})
  p.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(*sdk.EventContext)error{return observe("event")})
- service.Serve(p,service.JSON[gateArgs,gateArgs]("recovery/gate")).Access(service.AccessPublic).Handle(func(*sdk.ServiceContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
+ rpc.Register(p,rpc.JSON[gateArgs,gateArgs]("recovery/gate")).Access(rpc.AccessPublic).Handle(func(*sdk.RPCContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
  pubsub.Subscribe(p,pubsub.Define[gateArgs]("gateprobe/pulse")).Handle(func(*sdk.SubscriptionContext,gateArgs)error{return observe("bus")})
  p.Every("gate",time.Second).Handle(func(*sdk.TaskContext)error{return observe("job")})
 `, 1)
@@ -392,8 +402,13 @@ func main() {`, 1)
 	probeFile := filepath.Join(dir, "probe.go")
 	scenarioRecoveryWrite(t, probeFile, scenarioRecoveryProbeSource)
 	coreBinary, pluginBinary, probeBinary := filepath.Join(dir, "fault-core"), filepath.Join(dir, "observed-plugin"), filepath.Join(dir, "probe")
+	resources := componentresources.Resources{ServiceSchemas: map[string][]byte{"main.gateArgs": []byte(`{"type":"object"}`)}}
+	resourceOverlay, err := fixtureResourceOverlay(filepath.Join(dir, "gate-overlay.json"), resources, overlay.Replace)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, build := range [][2]string{{coreBinary, "./cmd/alonabot"}, {pluginBinary, pluginFile}, {probeBinary, probeFile}} {
-		command := fixtureBuildCommand("-overlay", path, "-o", build[0], build[1])
+		command := fixtureBuildCommand("-overlay", resourceOverlay, "-o", build[0], build[1])
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build fault fixture: %v\n%s", err, output)
 		}
@@ -402,19 +417,19 @@ func main() {`, 1)
 }
 
 const scenarioRecoveryProbeSource = `package main
-import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/genimpl";"github.com/AlonaBot/AlonaBot/sdk/service";"github.com/AlonaBot/AlonaBot/sdk/pubsub")
+import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub";"github.com/AlonaBot/AlonaBot/sdk/web")
 type gateArgs struct{}
-func init(){genimpl.Register("main",genimpl.Resources{ServiceSchemas:map[string][]byte{"main.gateArgs":[]byte("{\"type\":\"object\"}")}})}
 func main(){p:=sdk.NewPlugin()
  p.Every("clock",time.Second).Handle(func(*sdk.TaskContext)error{if err:=os.WriteFile("clock.next",[]byte(fmt.Sprint(time.Now().UnixMilli())),0600);err!=nil{return err};return os.Rename("clock.next","clock")})
- for _,action:=range []string{"service","bus"}{p.Route("POST","/"+action).HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ for _,action:=range []string{"service","bus"}{web.Register(p, web.Route{Method: "POST", Path: "/"+action, Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   f,err:=os.OpenFile("attempts",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{http.Error(w,err.Error(),500);return};_,err=fmt.Fprintln(f,action);closeErr:=f.Close();if err!=nil{http.Error(w,err.Error(),500);return};if closeErr!=nil{http.Error(w,closeErr.Error(),500);return}
-  if action=="service"{_,err=service.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Define[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
+  if action=="service"{_,err=rpc.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Define[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
   result:="";if err!=nil{result=err.Error()};if err:=json.NewEncoder(w).Encode(map[string]string{"error":result});err!=nil{slog.Error("write probe","error",err)}
- })}
+ })})}
  if err:=sdk.Run(p);err!=nil{slog.Error("probe failed","error",err);os.Exit(1)}
 }`
 
+// scenarioRecoveryCandidateGates 检查候选代次在指定恢复检查点前后能否接收真实入口调用。
 func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase string) {
 	t.Helper()
 	dir := scenarioRecoveryDirectory(t, "gates-"+phase)
@@ -553,6 +568,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	t.Logf("gates %s: old=%s new=%s pid=%s requests=%s Journal=%+v", phase, old, item.Active, wantPID, scenarioRecoveryRead(t, filepath.Join(pluginDir, "requests")), records)
 }
 
+// scenarioRecoveryDirectory 创建子场景的独立数据目录并登记路径。
 func scenarioRecoveryDirectory(t *testing.T, name string) string {
 	t.Helper()
 	dir := filepath.Join(os.Getenv("ALONABOT_SCENARIO_DATA_DIR"), name)
@@ -563,6 +579,7 @@ func scenarioRecoveryDirectory(t *testing.T, name string) string {
 	return dir
 }
 
+// scenarioRecoveryStart 启动指定检查点的 Core，退出清理时采集进程日志。
 func scenarioRecoveryStart(t *testing.T, binary, dir, phase string) *core {
 	t.Helper()
 	c := startRecoveryCore(t, binary, dir, phase)
@@ -574,6 +591,7 @@ func scenarioRecoveryStart(t *testing.T, binary, dir, phase string) *core {
 	return c
 }
 
+// scenarioRecoveryRead 读取场景文件，失败时终止测试。
 func scenarioRecoveryRead(t *testing.T, name string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(name)
@@ -603,9 +621,12 @@ func scenarioRecoveryBuild(t *testing.T) {
 	adapterFile := filepath.Join(dir, "adapter.go")
 	scenarioRecoveryWrite(t, adapterFile, adapterFixtureSource)
 	adapterBinary := filepath.Join(dir, "adapter")
-	command := fixtureBuildCommand("-overlay", filepath.Join(dir, "fault-overlay.json"), "-o", adapterBinary, adapterFile)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build adapter: %v\n%s", err, output)
+	var fault struct{ Replace map[string]string }
+	if err := json.Unmarshal(scenarioRecoveryRead(t, filepath.Join(dir, "fault-overlay.json")), &fault); err != nil {
+		t.Fatal(err)
+	}
+	if err := buildResourceFixture(adapterBinary, adapterFile, componentresources.Resources{}, fault.Replace); err != nil {
+		t.Fatal(err)
 	}
 	adapterDir := filepath.Join(dir, "adapter-package")
 	if err := os.Mkdir(adapterDir, 0o700); err != nil {

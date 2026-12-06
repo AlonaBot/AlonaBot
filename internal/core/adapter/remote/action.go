@@ -13,6 +13,7 @@ import (
 
 var _ adapter.ActionExecutor = (*instance)(nil)
 
+// actionDeclaration 查找创建实例时所属 Session 的动作声明。Session 已换绑时返回未声明。
 func (i *instance) actionDeclaration(name string, version uint32) (declaredAction, bool) {
 	p := i.process
 	p.mu.Lock()

@@ -18,6 +18,7 @@ const (
 	goStringHeaderSize = 16 // 五个发行目标均为 64 位，string 为指针和长度。
 )
 
+// checkBuildInfo 核对发行入口中的 Go 模块及构建信息。
 func checkBuildInfo(executable, goos, goarch string) (*debug.BuildInfo, error) {
 	info, err := buildinfo.ReadFile(executable)
 	if err != nil {
@@ -135,6 +136,7 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 	return values, nil
 }
 
+// checkEmbedded 核对二进制是否包含非空资源的完整原始字节。
 func checkEmbedded(binary, resource []byte, name string) error {
 	if len(resource) == 0 || !bytes.Contains(binary, resource) {
 		return fmt.Errorf("binary does not contain the exact packaged %s bytes", name)

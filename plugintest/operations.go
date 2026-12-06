@@ -129,6 +129,7 @@ func (h *Harness) WaitCalls(ctx context.Context, count int) ([]Call, error) {
 	}
 }
 
+// recordCall 为平台调用关联所属事件，追加到历史并唤醒等待更新的观察者。
 func (h *Harness) recordCall(call Call) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

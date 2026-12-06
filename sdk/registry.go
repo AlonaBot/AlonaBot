@@ -1,9 +1,7 @@
 package sdk
 
 import (
-	"encoding/hex"
 	"fmt"
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -90,6 +88,7 @@ func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	return r
 }
 
+// owner 返回所有命令分组共用的根命令登记对象。
 func (r *CommandGroup) owner() *CommandGroup {
 	return &r.plugin.commands
 }
@@ -136,10 +135,12 @@ func (r *CommandGroup) On(eventType eventapi.Type) *EventBuilder {
 	return b
 }
 
+// text 用已构造的文本匹配描述开启当前分组的命令登记。
 func (r *CommandGroup) text(spec *pb.CommandSpec) *commandBuilder {
 	return r.start(command{spec: spec}, false)
 }
 
+// start 将命令及其所属子插件写入新构建器，加入根登记对象等待收集。
 func (r *CommandGroup) start(c command, invalid bool) *commandBuilder {
 	r.plugin.checkRegistration()
 	c.subID = r.subID
@@ -160,6 +161,7 @@ type commandBuilder struct {
 	idSet       bool // 显式空 ID 仍交给注册校验拒绝。
 }
 
+// touch 检查构建器仍可登记，记录在 Handle 后继续修改的无效顺序。
 func (b *commandBuilder) touch() {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
@@ -319,6 +321,7 @@ func (r *CommandGroup) collect() {
 	}
 }
 
+// register 解析 Handler 签名与参数名，向命令组发布路由或登记诊断。
 func (r *CommandGroup) register(c command, options routeOptions) {
 	// 1. 从真实函数签名取得参数类型，选项仅描述名称与缺失时的行为。
 	mode, structure, params, err := checkHandler(c.Handler, c.continuation)
@@ -338,7 +341,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	spec.UsageMode, spec.UsageKey, spec.IgnoreCase = options.usageMode, options.usageKey, options.ignoreCase
 	spec.Params = params
 	if !options.argsSet && structure == nil {
-		options.names = handlerParamNames(generatedFor(r.plugin), c.Handler)
+		options.names = handlerParamNames(r.plugin.binding.Resources, c.Handler)
 	}
 	if options.argsSet && len(options.names) != len(params) {
 		r.errs = append(r.errs, invalidCommand("command %q has %d argument names for %d parameters", commandRouteID(c), len(options.names), len(params)))
@@ -408,6 +411,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	r.add(c)
 }
 
+// defaultCommandRouteID 按匹配方式及表达式或样式生成缺省路由 ID。
 func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	switch spec.GetMatch() {
 	case pb.CommandMatch_COMMAND_MATCH_REGEX:
@@ -420,6 +424,7 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	}
 }
 
+// invalidCommand 使用给定文案构造 InvalidArgument 命令错误。
 func invalidCommand(format string, args ...any) *Error {
 	return &Error{Code: errcode.InvalidArgument, Message: fmt.Sprintf(format, args...)}
 }
@@ -470,121 +475,6 @@ var (
 	contentType             = reflect.TypeFor[message.Content]()
 )
 
-// httpRoute 记录一条插件 HTTP 路由；path 相对于 /plugins/{id}，端口由 SDK 托管（D-25）。
-type httpRoute struct {
-	Method      string // 大写的 HTTP 方法
-	Path        string // 插件相对路径，以 / 开头且为规范形式
-	PageTitle   string // 非空时声明页面的英文标题。
-	PagePurpose string // Adapter 页面用途；空串表示普通页面。
-	// Handler 处理请求。
-	Handler http.Handler
-	// Public 为 true 时无需 Core 会话即可访问。
-	Public   bool
-	AuthMode HTTPAuth // 认证方式；AuthStatic 公开提供静态资源，其他公开模式校验对应凭证。
-}
-
-// RouteBuilder 收集 HTTP 路由；Handle 或 HandleFunc 结束构建。
-type RouteBuilder struct {
-	registry    *httpRegistry
-	route       httpRoute
-	method      string // 保留输入，沿用大写方法名的校验错误。
-	handles     int
-	afterHandle bool
-}
-
-// Page 声明页面及同目录的套件资源；title 提供翻译缺失时的英文标题。
-func (b *RouteBuilder) Page(title string) *RouteBuilder {
-	b.registry.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.PageTitle = title
-	return b
-}
-
-// Public 声明公开路由；AuthStatic 公开提供静态资源，其他模式由组件验证对应凭证。
-func (b *RouteBuilder) Public(mode HTTPAuth) *RouteBuilder {
-	b.registry.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.Public, b.route.AuthMode = true, mode
-	return b
-}
-
-// Handle 结束 HTTP 路由构建。
-func (b *RouteBuilder) Handle(h http.Handler) {
-	b.registry.plugin.checkRegistration()
-	b.handles++
-	b.route.Handler = h
-}
-
-// HandleFunc 以函数结束 HTTP 路由构建。
-func (b *RouteBuilder) HandleFunc(f func(http.ResponseWriter, *http.Request)) {
-	if f == nil {
-		b.Handle(nil)
-		return
-	}
-	b.Handle(http.HandlerFunc(f))
-}
-
-// httpRegistry 收集 HTTP 路由；默认需要 Core 授权会话。
-type httpRegistry struct {
-	create     func([]httpRoute, *componentSession) httpRuntime // Route 登记后才保留 Listener 实现。
-	collectNow func()                                           // 登记 HTTP 路由后才保留收集实现。
-	plugin     *Plugin
-	builders   []*RouteBuilder
-	routes     []httpRoute
-	errs       []error
-}
-
-func (r *httpRegistry) Route(method, path string) *RouteBuilder {
-	r.plugin.checkRegistration()
-	r.create = newHTTPListener
-	r.collectNow = r.collectRoutesNow
-	b := &RouteBuilder{registry: r, method: method, route: httpRoute{Method: strings.ToUpper(method), Path: path, AuthMode: AuthCoreSession}}
-	r.builders = append(r.builders, b)
-	return b
-}
-
-func (r *httpRegistry) collectRoutesNow() {
-	r.routes, r.errs = nil, nil
-	for _, b := range r.builders {
-		if b.handles != 1 || b.afterHandle {
-			id := "http." + b.route.Method + "." + hex.EncodeToString([]byte(b.route.Path))
-			r.errs = append(r.errs, fmt.Errorf("route %q has invalid Handle sequence", id))
-			continue
-		}
-		r.add(b.method, b.route)
-	}
-}
-
-func (r *httpRegistry) add(method string, route httpRoute) {
-	path := route.Path
-	switch {
-	case route.Handler == nil:
-		r.errs = append(r.errs, fmt.Errorf("handler for HTTP %s %s is nil", method, path))
-	case !validHTTPMethod(method) || !validHTTPMethod(route.Method):
-		r.errs = append(r.errs, fmt.Errorf("HTTP method must be standard and uppercase: input %q, registered %q", method, route.Method))
-	case !canonicalHTTPPath(route.Path):
-		r.errs = append(r.errs, fmt.Errorf("HTTP path %q must start with / and be canonical", route.Path))
-	case route.Public && route.AuthMode == AuthStatic && method != http.MethodGet && method != http.MethodHead:
-		r.errs = append(r.errs, fmt.Errorf("static HTTP route %s %s only allows GET and HEAD", method, path))
-	case route.Public && route.AuthMode != AuthCallbackState && route.AuthMode != AuthCallbackSignature && route.AuthMode != AuthCallbackNonce && route.AuthMode != AuthPlatformToken && route.AuthMode != AuthStatic:
-		r.errs = append(r.errs, fmt.Errorf("public HTTP route %s %s has invalid authentication mode", method, path))
-	case !route.Public && route.AuthMode != AuthCoreSession:
-		r.errs = append(r.errs, fmt.Errorf("private HTTP route %s %s must use Core session authentication", method, path))
-	default:
-		for _, e := range r.routes {
-			if e.Method == route.Method && e.Path == route.Path {
-				r.errs = append(r.errs, fmt.Errorf("HTTP %s %s registered twice", route.Method, path))
-				return
-			}
-		}
-		r.routes = append(r.routes, route)
-	}
-}
-
 // schedule 记录一个定时任务声明；interval 与 cron 互斥，触发由 Core 负责。
 type schedule struct {
 	JobID    string                   // 插件内稳定的任务 ID
@@ -630,6 +520,7 @@ type scheduleRegistry struct {
 	errs     []error
 }
 
+// Every 创建固定间隔任务的构建器并登记到当前插件。
 func (r *scheduleRegistry) Every(jobID string, d time.Duration) *ScheduleBuilder {
 	r.plugin.checkRegistration()
 	b := &ScheduleBuilder{registry: r, every: true, schedule: schedule{JobID: jobID, Interval: d}}
@@ -637,6 +528,7 @@ func (r *scheduleRegistry) Every(jobID string, d time.Duration) *ScheduleBuilder
 	return b
 }
 
+// Cron 创建 cron 任务的构建器并登记到当前插件。
 func (r *scheduleRegistry) Cron(jobID, expr string) *ScheduleBuilder {
 	r.plugin.checkRegistration()
 	b := &ScheduleBuilder{registry: r, schedule: schedule{JobID: jobID, Cron: expr}}
@@ -644,6 +536,7 @@ func (r *scheduleRegistry) Cron(jobID, expr string) *ScheduleBuilder {
 	return b
 }
 
+// collect 清空已收集任务与错误，重新验证构建器并登记合法任务。
 func (r *scheduleRegistry) collect() {
 	r.jobs, r.errs = nil, nil
 	for _, b := range r.builders {

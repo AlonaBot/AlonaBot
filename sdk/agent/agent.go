@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/service"
+	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"strings"
 )
 
@@ -93,10 +93,10 @@ type RunEvent struct {
 }
 
 // RunService 绑定独立的 Agent 工具循环服务。
-var RunService = service.JSON[RunRequest, RunResult]("@agent/agent.run")
+var RunService = rpc.JSON[RunRequest, RunResult]("@agent/agent.run")
 
 // RunStreamService 绑定同一 Run 的事件流模式。
-var RunStreamService = service.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/agent.run.stream")
+var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/agent.run.stream")
 
 // Run 调用一次独立 Agent Run，沿用调用身份、取消与期限。
 func Run(ctx context.Context, req RunRequest) (RunResult, error) {

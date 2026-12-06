@@ -14,6 +14,7 @@ import (
 var chatEscape = strings.NewReplacer("%", "%25", "#", "%23")
 var chatUnescape = strings.NewReplacer("%25", "%", "%23", "#")
 
+// chats 以筛选条件或存储值查找会话，并将结果投影为选项。
 func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
 	if s.opt.Chats == nil {
 		return Page{}, unavailable("options source is unavailable: core.chats")
@@ -42,6 +43,7 @@ func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Qu
 	return page, nil
 }
 
+// chatKey 解码规范会话选项值，拒绝话题和无法原样往返的编码。
 func chatKey(value string) (state.ChatKey, bool) {
 	adapterID, encoded, found := strings.Cut(value, ":")
 	if !found || encoded == "" || strings.Contains(encoded, "#") {

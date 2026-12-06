@@ -29,8 +29,11 @@ type EventContext struct{ handlerContext }
 // RuleContext 提供条件判断期间的事件、匹配和传播操作。
 type RuleContext struct{ eventContext }
 
-// ServiceContext 提供服务调用方、继承身份与会话操作。
-type ServiceContext struct{ conversationContext }
+// RPCContext 提供可信直接调用方、继承身份与会话操作，父调用绑定仅在 Handler 内有效。
+type RPCContext struct{ conversationContext }
+
+// ToolContext 提供工具回调期间的可信调用方、继承身份和会话操作。
+type ToolContext struct{ conversationContext }
 
 // TaskContext 提供调度事件和显式目标操作。
 type TaskContext struct{ messageContext }
@@ -54,7 +57,8 @@ var (
 	_ context.Context = (*CommandContext)(nil)
 	_ context.Context = (*EventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
-	_ context.Context = (*ServiceContext)(nil)
+	_ context.Context = (*RPCContext)(nil)
+	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
 	_ context.Context = (*PreEventContext)(nil)
@@ -120,7 +124,7 @@ func (c conversationContext) Send(m message.Content, opts ...sendapi.Option) (*m
 	return c.call.Send(m, opts...)
 }
 
-// Stream 向默认会话增量发送文本。
+// Stream 向可信默认会话增量发送文本，按平台能力决定编辑方式与单条文本上限。
 // next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
@@ -197,8 +201,14 @@ func (c *RuleContext) StopPropagation() { c.call.StopPropagation() }
 // StopPropagation 终止当前入站事件的后续分发。
 func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
 
-// Caller 返回 Core 下发的服务直接调用方插件 ID。
-func (c *ServiceContext) Caller() string { return c.call.Caller() }
+// Caller 返回 Core 下发的直接调用插件 ID；Core 直接调用时为空。
+func (c *RPCContext) Caller() string { return c.call.Caller() }
+
+// Caller 返回 Core 下发的直接调用方插件 ID。
+func (c *ToolContext) Caller() string { return c.call.Caller() }
+
+// Reentrant 报告可信祖先链是否已包含本工具所属插件。
+func (c *ToolContext) Reentrant() bool { return c.call.Reentrant() }
 
 // Event 返回本次任务的调度事件。
 func (c *TaskContext) Event() *message.Event { return c.call.Event() }
@@ -235,15 +245,26 @@ func (c outboundContext) IsChannel() bool { return c.call.IsChannel() }
 // Has 检查继承触发者的权限。
 func (c outboundContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
 
-func (c *invocation) messages() messageContext          { return messageContext{callContext{c}} }
+// messages 构造共享本次调用状态的消息上下文。
+func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }
+
+// conversation 构造共享本次调用状态并可读取会话的上下文。
 func (c *invocation) conversation() conversationContext { return conversationContext{c.messages()} }
-func (c *invocation) eventView() eventContext           { return eventContext{c.conversation()} }
+
+// eventView 构造共享本次调用状态并可读取事件的上下文。
+func (c *invocation) eventView() eventContext { return eventContext{c.conversation()} }
+
+// commandView 构造命令 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) commandView() *CommandContext {
 	return &CommandContext{handlerContext{c.eventView()}}
 }
+
+// continuationView 构造延续 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) continuationView() *ContinuationContext {
 	return &ContinuationContext{c.eventView()}
 }
+
+// eventHandlerView 按调用是否为延续构造 ContinuationContext 或 EventContext。
 func (c *invocation) eventHandlerView() any {
 	if c.continuation {
 		return c.continuationView()

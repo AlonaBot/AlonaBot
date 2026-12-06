@@ -3,7 +3,7 @@
 // 调用 [Load] 前由装配方取得 data_dir 的 core.lock；命令行覆盖由装配方应用。
 // [File] 持有未展开的 [Document] 和有效 [Settings]，副本中的环境变量已展开。
 // Core 设置与 Adapter 实例按声明校正运行副本，原文件只经显式 Update 修改。
-// 设置与日志文件的管理方式见 docs/zh-CN/reference/management/settings.md。
+// 设置与日志文件的管理方式见 docs/agent/reference/management/settings.md。
 package settings
 
 import (
@@ -197,6 +197,7 @@ func Load(dataDir string) (*File, error) {
 	return &File{fileState: &fileState{name: name, document: document, current: current}}, nil
 }
 
+// defaultDocument 按 Defaults 生成完整的初始 Core 配置文档。
 func defaultDocument() ([]byte, error) {
 	s := Defaults()
 	content, err := json.MarshalIndent(map[string]any{
@@ -217,6 +218,7 @@ func defaultDocument() ([]byte, error) {
 	return append(content, '\n'), nil
 }
 
+// settings 从配置文档副本生成运行设置、校正记录和未知字段结果，保留原文。
 func (d *Document) settings() (Settings, error) {
 	// 1. 共享校正器只修改运行副本，原文保留供 Update 和实例准备使用。
 	schema, fields, defaults, err := coreSchema()
@@ -274,6 +276,8 @@ func (d *Document) settings() (Settings, error) {
 			resetCoreValue(root, defaults, "log.file.max_total", &s)
 		}
 	}
+
+	// 3. 检查全局实例名称，冲突时清空生效的实例目录。
 	if err := validateNames(s, locations); err != nil {
 		// 实例目录违反命名约束时，整个 adapters 字段恢复 dict 零值；原文仍保留。
 		s.Corrections = append(s.Corrections, configschema.Correction{Path: "$.adapters", Reason: configschema.CorrectionReset})
@@ -282,6 +286,7 @@ func (d *Document) settings() (Settings, error) {
 	return s, nil
 }
 
+// readCorrectedMapping 读取已校正的声明字段；解析失败的可重置字段改用默认值并登记校正。
 func readCorrectedMapping(root, defaults *node, fields map[string]configField, path string, s *Settings) error {
 	for _, field := range root.members {
 		declaration, declared := fields[field.key]
@@ -310,6 +315,7 @@ func readCorrectedMapping(root, defaults *node, fields map[string]configField, p
 	return nil
 }
 
+// resetCoreValue 定位指定 Core 设置节点并重置其默认值，记录校正。
 func resetCoreValue(root, defaults *node, path string, s *Settings) {
 	for _, name := range strings.Split(path, ".") {
 		root = root.members[root.index(name)].value
@@ -317,6 +323,7 @@ func resetCoreValue(root, defaults *node, path string, s *Settings) {
 	resetCoreNode(root, defaults, path, s)
 }
 
+// resetCoreNode 替换指定节点并将默认值写入运行设置；代理原值不进入校正记录。
 func resetCoreNode(old, defaults *node, path string, s *Settings) {
 	record := configschema.Correction{Path: "$." + path, Reason: configschema.CorrectionReset}
 	if path != "proxy" {
@@ -331,6 +338,7 @@ func resetCoreNode(old, defaults *node, path string, s *Settings) {
 	*old = *value
 }
 
+// readValue 解析指定声明字段并更新相应设置；未知字段不参与生效，逐项读取失败时可能已有部分更新。
 func readValue(n *node, key string, s *Settings) error {
 	switch key {
 	case "sleep.mode", "sleep.idle_timeout", "sleep.plugins":
@@ -413,6 +421,7 @@ func readValue(n *node, key string, s *Settings) error {
 	}
 }
 
+// readPrefixes 读取非空命令前缀列表；空字符串元素表示允许无前缀命令。
 func readPrefixes(n *node) ([]string, error) {
 	prefixes, err := n.strings()
 	if err != nil {
@@ -424,6 +433,7 @@ func readPrefixes(n *node) ([]string, error) {
 	return prefixes, nil
 }
 
+// readAdmins 解析管理员条目并拒绝重复项，向设置追加已验证身份。
 func readAdmins(n *node, s *Settings) error {
 	if n.delimiter != '[' {
 		return n.fail(errors.New("expected an array"))
@@ -452,6 +462,7 @@ func readAdmins(n *node, s *Settings) error {
 	return nil
 }
 
+// readAdapters 重新构建 Adapter 配置分组，保留实例原始配置供各自 Schema 读取。
 func readAdapters(n *node, s *Settings) error {
 	schema, problems := configschema.Parse([]byte(adapterGroupDeclaration))
 	if len(problems) != 0 {
@@ -513,6 +524,7 @@ func readAdapters(n *node, s *Settings) error {
 	})
 }
 
+// baseURL 解析带有效主机与可选端口的绝对 HTTP(S) 地址。
 func baseURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -532,6 +544,7 @@ func baseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
+// validPort 校验 16 位十进制端口，并根据调用方要求判断是否接受零值。
 func validPort(port string, allowZero bool) error {
 	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
@@ -543,6 +556,7 @@ func validPort(port string, allowZero bool) error {
 	return nil
 }
 
+// validHost 接受 IP 地址和符合长度及标签规则的 DNS 主机名。
 func validHost(host string) bool {
 	if _, err := netip.ParseAddr(host); err == nil {
 		return true
@@ -564,6 +578,15 @@ func validHost(host string) bool {
 	return true
 }
 
+var logLevels = map[string]slog.Level{
+	"debug":    slog.LevelDebug,
+	"info":     slog.LevelInfo,
+	"warn":     slog.LevelWarn,
+	"error":    slog.LevelError,
+	"critical": logging.LevelCritical,
+}
+
+// readString 校验并写入当前字符串设置。键未识别或校验失败时保留原设置。
 func readString(value, key string, s *Settings) error {
 	switch key {
 	case "listen":
@@ -574,20 +597,11 @@ func readString(value, key string, s *Settings) error {
 	case "base_url":
 		s.BaseURL = value
 	case "log.level":
-		switch value {
-		case "debug":
-			s.LogLevel = slog.LevelDebug
-		case "info":
-			s.LogLevel = slog.LevelInfo
-		case "warn":
-			s.LogLevel = slog.LevelWarn
-		case "error":
-			s.LogLevel = slog.LevelError
-		case "critical":
-			s.LogLevel = logging.LevelCritical
-		default:
+		level, ok := logLevels[value]
+		if !ok {
 			return errors.New("expected debug, info, warn, error or critical")
 		}
+		s.LogLevel = level
 	case "log.format":
 		if value != string(logging.FormatText) && value != string(logging.FormatJSON) {
 			return errors.New("expected text or json")
@@ -621,25 +635,8 @@ func readString(value, key string, s *Settings) error {
 		}
 		s.DefaultLocale = value
 	case "proxy":
-		if value != "" {
-			u, err := url.Parse(value)
-			if err != nil {
-				return err
-			}
-			if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
-				return errors.New("expected an http, https or socks5 URL")
-			}
-			if !validHost(u.Hostname()) {
-				return errors.New("proxy URL requires a valid hostname or IP address")
-			}
-			if strings.HasSuffix(u.Host, ":") {
-				return errors.New("port must not be empty")
-			}
-			if u.Port() != "" {
-				if err := validPort(u.Port(), false); err != nil {
-					return err
-				}
-			}
+		if err := ValidateProxy(value); err != nil {
+			return err
 		}
 		s.Proxy = value
 	case "go_download_base":
@@ -658,7 +655,29 @@ func readString(value, key string, s *Settings) error {
 
 // ValidateProxy 校验 proxy 设置：空串表示直连，否则为 http、https 或 socks5 地址。
 func ValidateProxy(value string) error {
-	return readString(value, "proxy", &Settings{})
+	if value == "" {
+		return nil
+	}
+
+	u, err := url.Parse(value)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
+		return errors.New("expected an http, https or socks5 URL")
+	}
+	if !validHost(u.Hostname()) {
+		return errors.New("proxy URL requires a valid hostname or IP address")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("port must not be empty")
+	}
+	if u.Port() != "" {
+		if err := validPort(u.Port(), false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ValidateURLPrefix 校验 go_download_base：HTTPS、有效主机、以 / 结尾，且没有查询、片段或认证信息。
@@ -696,6 +715,7 @@ func ValidateGoProxy(value string) error {
 	return nil
 }
 
+// at 将指定设置键和已有原文位置附于错误；未知键使用文档根位置。
 func at(locations map[string]*node, key string, err error) error {
 	n, ok := locations[key]
 	if !ok {

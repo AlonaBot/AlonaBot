@@ -163,6 +163,7 @@ func (t Trigger) nextCron(now time.Time) time.Time {
 	return time.Time{}
 }
 
+// matches 检查给定本地时间是否满足 Cron 的分钟、小时、日期及星期约束。
 func (c *cronSpec) matches(local time.Time) bool {
 	if !c.fields[fieldMinute][local.Minute()] ||
 		!c.fields[fieldHour][local.Hour()] ||

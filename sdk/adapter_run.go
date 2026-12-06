@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -77,25 +77,26 @@ type adapterCore struct {
 
 // RunAdapter 作为 Adapter 进程的 main 入口，复用插件的锁、握手、激活与停止状态机。
 func RunAdapter[I adapter.Instance](a adapter.Adapter[I]) error {
-	if err := requireResources(a); err != nil {
-		return err
+	binding, ok := componentresources.Standalone()
+	if !ok {
+		return missingResources(inproc.AdapterEntry(a))
 	}
+	return runAdapterProcess(adapter.Bind(a), binding)
+}
+
+// runAdapterProcess 从独立进程的启动环境取得连接参数，使用已选定的资源绑定。
+func runAdapterProcess(a adapterBinding, binding componentresources.Binding) error {
 	setupLogging()
 	l, err := readLaunch()
 	if err != nil {
 		return err
 	}
-	return runAdapter(adapter.Bind(a), l)
-}
-
-// runAdapter 为绑定的平台注册表启动独立 Session。
-func runAdapter(a adapterBinding, l launch) error {
-	return runAdapterSession(a, l, nil)
+	return runAdapterSession(a, l, binding, nil)
 }
 
 // runAdapterSession 冻结本次声明和分发，再准备配置、注册并服务到停止；fixture 仅补充测试声明。
 // 冻结或编码失败时认证后回报注册诊断，在运行锁与业务准备之前结束。
-func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixture) (err error) {
+func runAdapterSession(a adapterBinding, l launch, binding componentresources.Binding, fixture *inproc.AdapterFixture) (err error) {
 	// 1. 冻结并编码 Session 声明，失败时仅认证并报告注册错误。
 	if fixture != nil && fixture.Declarations != nil {
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
@@ -119,51 +120,23 @@ func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixtur
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 
-	// HTTP 每次启动重新收集；配置对象可由 Adapter 构造期持有并在 Start 中读取。
-	routes := NewPlugin()
-	configuration := routes
-	if configurable, ok := a.Owner().(AdapterConfig); ok {
+	// 配置对象可由 Adapter 构造期持有并在 Start 中读取。
+	owner := a.Owner()
+	var configuration *Plugin
+	if configurable, ok := owner.(AdapterConfig); ok {
 		configuration = configurable.PluginConfig()
+	} else {
+		configuration = NewPlugin()
 	}
-	resources, _, _ := componentResources(a.Owner())
-	configuration.resources = &resources
-	hasInstanceConfig := false
-	var httpRoutes []adapter.HTTPRoute
-	if provider, ok := a.Owner().(adapter.HTTPProvider); ok {
-		httpRoutes = provider.HTTP()
+	configuration.bindResources(binding)
+
+	routes := registry.NewAdapterHTTPState()
+	if registrar, ok := owner.(interface{ RegisterHTTP(registry.HTTPOwner) }); ok {
+		registrar.RegisterHTTP(routes)
 	}
-	for _, route := range httpRoutes {
-		builder := routes.http.Route(route.Method, route.Path)
-		if page := route.Page; page != nil {
-			switch page.Purpose {
-			case "":
-			case adapter.PageInstanceConfig:
-				if strings.TrimSpace(page.Title) == "" || route.Method != http.MethodGet || route.Auth != 0 {
-					return fmt.Errorf("adapter route %q: instance_config page requires a title, GET, and Core session authentication", route.Path)
-				}
-				if hasInstanceConfig {
-					return errors.New("an adapter can declare only one instance_config page")
-				}
-				hasInstanceConfig = true
-			default:
-				return fmt.Errorf("adapter route %q has unknown page purpose %q", route.Path, page.Purpose)
-			}
-			builder.Page(page.Title)
-			builder.route.PagePurpose = string(page.Purpose)
-		}
-		switch route.Auth {
-		case 0:
-		case adapter.AuthPlatformToken:
-			builder.Public(AuthPlatformToken)
-		case adapter.AuthStatic:
-			builder.Public(AuthStatic)
-		default:
-			return fmt.Errorf("invalid adapter HTTP authentication: %d", route.Auth)
-		}
-		builder.Handle(route.Handler)
-	}
-	routes.http.collect()
-	if err := errors.Join(routes.http.errs...); err != nil {
+	registry.FreezeHTTP(routes)
+	httpRoutes, err := registry.CollectHTTP(routes)
+	if err != nil {
 		return fmt.Errorf("invalid adapter HTTP registration: %w", err)
 	}
 	if err := errors.Join(configuration.errs...); err != nil {
@@ -171,7 +144,7 @@ func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixtur
 	}
 	configuration.freeze()
 
-	l.http = newHTTPListener(routes.http.routes, l.runtime)
+	l.http = newHTTPListener(httpRoutes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 
 	// 3. 正常路径完成认证握手，再准备配置与注册，由 Core 确认准备结果。
@@ -258,7 +231,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
-	reg := buildRegister(&registration{}, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
+	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
 		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old)})
@@ -267,7 +240,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)
 	}
 	if l.http != nil {
-		appendHTTPRoutes(reg, l.http.registrations())
+		appendHTTPRoutes(reg, l.http.routes)
 		l.reportHTTP(reg)
 	}
 	frame, err := wire.ControlEnvelope(ack.SessionId, ack.ChosenMinor, l.pluginID, pb.FrameKind_FRAME_KIND_REGISTER, reg)
@@ -303,8 +276,9 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	}
 }
 
-// OnStop 依次停止全部实例，在 activation 提供的停止预算内回收平台资源。
+// OnStop 拒绝新实例启动，锁存已登记实例的停止标记，依次请求平台停止并汇总错误。
 func (r *adapterRuntime) OnStop(ctx context.Context) error {
+	// 1. 先禁止新的启动和交付，取得当前实例快照。
 	r.mu.Lock()
 	r.stopping = true
 	entries := make([]*adapterEntry, 0, len(r.instances))
@@ -315,6 +289,8 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 		entries = append(entries, entry)
 	}
 	r.mu.Unlock()
+
+	// 2. 在全局锁外逐个停止实例，让各实例自行排空正在运行的菜单回调。
 	var errs []error
 	for _, entry := range entries {
 		if err := r.stopEntry(ctx, entry); err != nil {
@@ -324,8 +300,10 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// stopEntry 先关闭交付入口，再在本实例的生命周期锁内停止平台接收。
+// stopEntry 在实例生命周期锁内关闭交付入口并停止平台。失败时恢复 busy，
+// 保留 instance 与 config 供再次停止；成功时清除这两项，core 和 capabilities 保留原值。
 func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) error {
+	// 1. 在状态锁内取得实例并关闭本次交付，再释放全局锁。
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -339,10 +317,13 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	core := entry.core
 	config := entry.config
 	r.mu.Unlock()
-	// 菜单写入排空后才能停止并重建实例，防止旧回调覆盖新模式的菜单。
+
+	// 2. 停止前等菜单回调实际结束，避免旧回调覆盖重建实例的菜单。
 	core.commandSync.Lock()
 	defer core.commandSync.Unlock()
 	err := instance.Stop(ctx)
+
+	// 3. 按停止结果更新登记，平台错误脱敏后返回。
 	r.mu.Lock()
 	entry.busy = false
 	if err == nil {
@@ -384,304 +365,356 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 	return wire.Response{Payload: payload, Err: safe}
 }
 
-// handle 分派已激活 Session 的固定服务；实例准入持有状态锁，平台调用在锁外执行。
+// adapterServiceHandlers 将已声明的固定实例 RPC 映射到各自的处理入口。
+var adapterServiceHandlers = map[string]func(*adapterRuntime, context.Context, *wire.Inbound) wire.Response{
+	wire.ServiceAdapterCheckMessage:  (*adapterRuntime).checkMessage,
+	wire.ServiceAdapterOperations:    (*adapterRuntime).operations,
+	wire.ServiceAdapterCommandMenu:   (*adapterRuntime).commandMenu,
+	wire.ServiceAdapterInstanceStart: (*adapterRuntime).startInstance,
+	wire.ServiceAdapterInstanceStop:  (*adapterRuntime).stopInstance,
+	wire.ServiceAdapterMediaRead:     (*adapterRuntime).readPlatformMedia,
+	wire.ServiceAdapterCommandsSync:  (*adapterRuntime).syncCommands,
+	wire.ServiceAdapterReadNodes:     (*adapterRuntime).readNodes,
+	wire.ServiceAdapterAction:        (*adapterRuntime).invokeAction,
+	wire.ServiceAdapterEdit:          (*adapterRuntime).editMessage,
+	wire.ServiceAdapterDelete:        (*adapterRuntime).deleteMessages,
+	wire.ServiceAdapterSend:          (*adapterRuntime).sendMessage,
+}
+
+// handle 将固定服务分派给组件配置或 Adapter 实例处理入口。
 func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Response {
 	switch in.Target {
 	case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
 		return r.config.updateConfig(ctx, in)
 	case wire.ServiceProfileSetOverrides:
 		return r.config.changeProfileOverrides(in)
-	case wire.ServiceAdapterCheckMessage:
-		return r.checkMessage(ctx, in)
-	case wire.ServiceAdapterOperations:
-		return r.operations(ctx, in)
-	case wire.ServiceAdapterInstanceStart:
-		// 1. 解码实例身份与代次，在运行状态锁内取得唯一生命周期对象。
-		request := &pb.AdapterInstanceStartRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		if request.InstanceGeneration == 0 {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
-		}
-		r.mu.Lock()
-		if r.stopping {
-			r.mu.Unlock()
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter runtime is stopping")
-		}
-		entry := r.instances[request.InstanceId]
-		if entry == nil {
-			entry = &adapterEntry{}
-			r.instances[request.InstanceId] = entry
-		}
-		r.mu.Unlock()
+	}
 
-		// 2. 同实例启停串行化；取得生命周期锁后重新核对停机与已有实例。
-		entry.lifecycle.Lock()
-		defer entry.lifecycle.Unlock()
-		r.mu.Lock()
-		if r.stopping {
-			r.mu.Unlock()
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter runtime is stopping")
-		}
-		if entry.instance != nil {
-			r.mu.Unlock()
-			return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
-		}
-
-		// 3. 先发布启动中的 Core 入口，在状态锁外验证凭证并启动平台。
-		core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
-		entry.busy = true
-		entry.core = core
-		entry.config = []byte(request.ConfigJson)
-		r.mu.Unlock()
-		instance, err := r.adapter.Start(ctx, adapter.StartRequest{InstanceID: request.InstanceId, ConfigJSON: []byte(request.ConfigJson), Cursor: request.Cursor}, core)
-		r.mu.Lock()
-		entry.busy = false
-		if err != nil {
-			core.stopped.Store(true)
-			entry.config = nil
-			r.mu.Unlock()
-			code := pb.ErrorCode_ERROR_CODE_INTERNAL
-			var public *Error
-			if errors.As(err, &public) {
-				code = pb.ErrorCode(public.Code)
-			}
-			return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
-		}
-
-		// 4. 将实例与冻结能力一起发布，再在锁外返回平台验证的账号元数据。
-		entry.instance = instance
-		entry.capabilities = r.instanceCapabilities(request.InstanceId, instance)
-		capabilities := entry.capabilities
-		r.mu.Unlock()
-		account := instance.Account()
-		response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities}
-		if controller, ok := instance.(adapter.CommandMenuController); ok && r.supportsOperation(instance, capabilities, adapterops.MenuRPC) {
-			config := controller.CommandMenuConfig()
-			response.CommandMenu = &pb.CommandMenuConfig{AutoSyncCommands: config.AutoSyncCommands, ClearCommandsOnDisable: config.ClearCommandsOnDisable}
-		}
-		if account.DisplayName != "" {
-			response.AccountDisplayName = &account.DisplayName
-		}
-		if account.Username != "" {
-			response.AccountUsername = &account.Username
-		}
-		return adapterResponse(response, nil)
-	case wire.ServiceAdapterInstanceStop:
-		request := &pb.AdapterInstanceStopRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, ok := r.instances[request.InstanceId]
-		r.mu.Unlock()
-		if !ok {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "adapter instance not found")
-		}
-		if err := r.stopEntry(ctx, entry); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
-		}
-		return adapterResponse(&pb.AdapterInstanceStopResponse{}, nil)
-	case wire.ServiceAdapterMediaRead:
-		request := &pb.AdapterMediaReadRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		if request.Length == 0 || request.Length > wire.MaxMediaChunk {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid media read length")
-		}
-		r.mu.Lock()
-		entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.MediaReadRPC)
-		if safe != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: safe}
-		}
-		source, supported := entry.instance.(adapter.MediaSource)
-		config := entry.config
-		r.mu.Unlock()
-		if !supported {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support media reads")
-		}
-		// 平台请求在锁外执行，停止和其他实例的操作可继续推进。
-		data, next, eof, err := source.ReadPlatformFile(ctx, request.FileId, request.Offset, request.Length)
-		if err != nil {
-			code := pb.ErrorCode_ERROR_CODE_UNAVAILABLE
-			message := err.Error()
-			var public *Error
-			if errors.As(err, &public) {
-				code = validate.PublicCode(pb.ErrorCode(public.Code))
-				message = public.Message
-			}
-			return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, &pb.ErrorInfo{Code: code, SafeMessage: adapterSafeError(errors.New(message), config)})
-		}
-		return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, nil)
-	case wire.ServiceAdapterCommandMenu:
-		return r.commandMenu(ctx, in)
-	case wire.ServiceAdapterCommandsSync:
-		request := &pb.AdapterCommandsSyncRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.SyncRPC)
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		core := entry.core
-		r.mu.Unlock()
-		// RPC 取消后平台操作可能仍在执行，等待实际回调返回再处理下一份菜单。
-		core.commandSync.Lock()
-		defer core.commandSync.Unlock()
-		if err := ctx.Err(); err != nil {
-			code := pb.ErrorCode_ERROR_CODE_CANCELLED
-			if errors.Is(err, context.DeadlineExceeded) {
-				code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
-			}
-			return dispatchError(code, err.Error())
-		}
-		r.mu.Lock()
-		if entry.core != core || entry.busy || entry.instance == nil || core.stopped.Load() {
-			r.mu.Unlock()
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is not running")
-		}
-		synchronizer, supported := entry.instance.(adapter.CommandSynchronizer)
-		r.mu.Unlock()
-		if !supported {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support command synchronization")
-		}
-		// 与其他固定服务共用请求 context，平台调用在状态锁外执行。
-		safe := synchronizer.SyncCommands(ctx, convert.CommandMenuFromProto(request.Commands))
-		return adapterResponse(&pb.AdapterCommandsSyncResponse{}, convert.ErrorToProto(safe))
-
-	case wire.ServiceAdapterReadNodes:
-		request := &pb.AdapterReadNodesRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.NodesRPC)
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		instance := entry.instance
-		reader, supported := instance.(adapter.NodesReader)
-		r.mu.Unlock()
-		if !supported {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support node reads")
-		}
-		target := request.Target
-		if target.GetAdapterInstanceId() != request.InstanceId || target.GetAccountId() != instance.Account().ID || target.GetAdapterId() != r.descriptor.AdapterID || target.GetChatId() == "" {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "node target does not match instance")
-		}
-		if err := validate.ReadNodes(request.Segment); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		decoded := convert.ChainFromProto(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: request.Segment}}}}, target)[0].(message.ForwardSegment)
-		nodes, safe := reader.ReadNodes(ctx, convert.SessionFromProto(target), decoded)
-		chain, err := convert.ChainToProto(message.Chain{message.ForwardSegment{Items: nodes}}, target)
-		if err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		return adapterResponse(&pb.ReadNodesResponse{Items: chain.Segments[0].GetForward().Items}, convert.ErrorToProto(safe))
-	case wire.ServiceAdapterAction:
-		request := &pb.AdapterActionRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		instance := entry.instance
-		r.mu.Unlock()
-		result, safe := r.adapter.Action(instance, ctx, convert.SessionFromProto(request.Target), request.Name, request.Version, json.RawMessage(request.ParamsJson))
-		if len(result) == 0 && safe != nil {
-			return wire.Response{Err: convert.ErrorToProto(safe)}
-		}
-		return adapterResponse(&pb.ActionResponse{ResultJson: string(result)}, convert.ErrorToProto(safe))
-	case wire.ServiceAdapterEdit:
-		request := &pb.AdapterEditRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.EditRPC)
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		editor, supported := entry.instance.(adapter.Editor)
-		r.mu.Unlock()
-		if !supported {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
-		}
-		// 平台请求在锁外执行，停止和其他实例的操作可继续推进。
-		result, safe := editor.Edit(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageId, convert.ChainFromProto(request.Chain, request.Target))
-		if result == nil {
-			return wire.Response{Err: convert.ErrorToProto(safe)}
-		}
-		encoded, err := convert.SendResultToProto(result, request.Target)
-		if err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		return adapterResponse(encoded, convert.ErrorToProto(safe))
-	case wire.ServiceAdapterDelete:
-		request := &pb.AdapterDeleteRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.DeleteRPC)
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		instance := entry.instance
-		r.mu.Unlock()
-		// 核对账号与执行撤回使用同一实例，避免同名实例重启后串用账号。
-		if instance.Account().ID != request.Target.GetAccountId() {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
-		}
-		deleter, supported := instance.(adapter.Deleter)
-		if !supported {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message deletion")
-		}
-		// 平台请求在锁外执行，停止和其他实例的操作可继续推进。
-		result, safe := deleter.Delete(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageIds)
-		if result == nil {
-			return wire.Response{Err: convert.ErrorToProto(safe)}
-		}
-		return adapterResponse(convert.DeleteResultToProto(result, request.Target), convert.ErrorToProto(safe))
-	case wire.ServiceAdapterSend:
-		request := &pb.AdapterSendRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		r.mu.Lock()
-		entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
-		if rejected != nil {
-			r.mu.Unlock()
-			return wire.Response{Err: rejected}
-		}
-		instance := entry.instance
-		r.mu.Unlock()
-		result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
-		if result == nil {
-			return wire.Response{Err: convert.ErrorToProto(safe)}
-		}
-		encoded, err := convert.SendResultToProto(result, request.Target)
-		if err != nil {
-			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
-		}
-		return adapterResponse(encoded, convert.ErrorToProto(safe))
-	default:
+	handler, ok := adapterServiceHandlers[in.Target]
+	if !ok {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "adapter service not found")
 	}
+
+	return handler(r, ctx, in)
+}
+
+// startInstance 通过生命周期锁启动指定代次，成功后发布实例、冻结能力与账号元数据。
+// 启动失败时清除配置并关闭该代次的交付入口，实例不进入运行态。
+func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. 解码实例身份与代次，在运行状态锁内取得唯一生命周期对象。
+	request := &pb.AdapterInstanceStartRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	if request.InstanceGeneration == 0 {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
+	}
+	r.mu.Lock()
+	if r.stopping {
+		r.mu.Unlock()
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter runtime is stopping")
+	}
+	entry := r.instances[request.InstanceId]
+	if entry == nil {
+		entry = &adapterEntry{}
+		r.instances[request.InstanceId] = entry
+	}
+	r.mu.Unlock()
+
+	// 2. 同实例启停串行化；取得生命周期锁后重新核对停机与已有实例。
+	entry.lifecycle.Lock()
+	defer entry.lifecycle.Unlock()
+	r.mu.Lock()
+	if r.stopping {
+		r.mu.Unlock()
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter runtime is stopping")
+	}
+	if entry.instance != nil {
+		r.mu.Unlock()
+		return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
+	}
+
+	// 3. 先发布启动中的 Core 入口，在状态锁外验证凭证并启动平台。
+	core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
+	entry.busy = true
+	entry.core = core
+	entry.config = []byte(request.ConfigJson)
+	r.mu.Unlock()
+	instance, err := r.adapter.Start(ctx, adapter.StartRequest{InstanceID: request.InstanceId, ConfigJSON: []byte(request.ConfigJson), Cursor: request.Cursor}, core)
+	r.mu.Lock()
+	entry.busy = false
+	if err != nil {
+		core.stopped.Store(true)
+		entry.config = nil
+		r.mu.Unlock()
+		code := pb.ErrorCode_ERROR_CODE_INTERNAL
+		var public *Error
+		if errors.As(err, &public) {
+			code = pb.ErrorCode(public.Code)
+		}
+		return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
+	}
+
+	// 4. 将实例与冻结能力一起发布，再在锁外返回平台验证的账号元数据。
+	entry.instance = instance
+	entry.capabilities = r.instanceCapabilities(request.InstanceId, instance)
+	capabilities := entry.capabilities
+	r.mu.Unlock()
+	account := instance.Account()
+	response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities}
+	if controller, ok := instance.(adapter.CommandMenuController); ok && r.supportsOperation(instance, capabilities, adapterops.MenuRPC) {
+		config := controller.CommandMenuConfig()
+		response.CommandMenu = &pb.CommandMenuConfig{AutoSyncCommands: config.AutoSyncCommands, ClearCommandsOnDisable: config.ClearCommandsOnDisable}
+	}
+	if account.DisplayName != "" {
+		response.AccountDisplayName = &account.DisplayName
+	}
+	if account.Username != "" {
+		response.AccountUsername = &account.Username
+	}
+	return adapterResponse(response, nil)
+}
+
+// stopInstance 按实例 ID 关闭交付入口并停止平台实例，保留失败状态供停止流程处理。
+func (r *adapterRuntime) stopInstance(ctx context.Context, in *wire.Inbound) wire.Response {
+	request := &pb.AdapterInstanceStopRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, ok := r.instances[request.InstanceId]
+	r.mu.Unlock()
+	if !ok {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "adapter instance not found")
+	}
+	if err := r.stopEntry(ctx, entry); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
+	}
+	return adapterResponse(&pb.AdapterInstanceStopResponse{}, nil)
+}
+
+// readPlatformMedia 读取当前代次的平台文件，保留部分数据、偏移量和脱敏后的平台错误。
+func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. 核对读取范围及实例代次，在锁内取得媒体来源和用于脱敏的配置。
+	request := &pb.AdapterMediaReadRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	if request.Length == 0 || request.Length > wire.MaxMediaChunk {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid media read length")
+	}
+	r.mu.Lock()
+	entry, safe := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.MediaReadRPC)
+	if safe != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: safe}
+	}
+	source, supported := entry.instance.(adapter.MediaSource)
+	config := entry.config
+	r.mu.Unlock()
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support media reads")
+	}
+
+	// 2. 在状态锁外读取平台媒体，回传偏移和部分结果。
+	data, next, eof, err := source.ReadPlatformFile(ctx, request.FileId, request.Offset, request.Length)
+	if err != nil {
+		code := pb.ErrorCode_ERROR_CODE_UNAVAILABLE
+		message := err.Error()
+		var public *Error
+		if errors.As(err, &public) {
+			code = validate.PublicCode(pb.ErrorCode(public.Code))
+			message = public.Message
+		}
+		return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, &pb.ErrorInfo{Code: code, SafeMessage: adapterSafeError(errors.New(message), config)})
+	}
+	return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, nil)
+}
+
+// syncCommands 串行同步平台命令，取得菜单锁后再次核对取消和实例代次。
+func (r *adapterRuntime) syncCommands(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. 核对实例当前代次和命令同步资格，并取得当前实例的菜单锁。
+	request := &pb.AdapterCommandsSyncRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.SyncRPC)
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	core := entry.core
+	r.mu.Unlock()
+
+	// 2. 等待上一菜单回调实际结束，再检查请求取消及实例是否仍可用。
+	core.commandSync.Lock()
+	defer core.commandSync.Unlock()
+	if err := ctx.Err(); err != nil {
+		code := pb.ErrorCode_ERROR_CODE_CANCELLED
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+		}
+		return dispatchError(code, err.Error())
+	}
+	r.mu.Lock()
+	if entry.core != core || entry.busy || entry.instance == nil || core.stopped.Load() {
+		r.mu.Unlock()
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is not running")
+	}
+	synchronizer, supported := entry.instance.(adapter.CommandSynchronizer)
+	r.mu.Unlock()
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support command synchronization")
+	}
+
+	// 3. 保持菜单操作串行，在状态锁外执行平台回调。
+	safe := synchronizer.SyncCommands(ctx, convert.CommandMenuFromProto(request.Commands))
+	return adapterResponse(&pb.AdapterCommandsSyncResponse{}, convert.ErrorToProto(safe))
+}
+
+// readNodes 核对转发所属账号后读取节点，并同时返回可编码的节点与平台错误。
+func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. 核对读取权限并固定本次调用使用的实例。
+	request := &pb.AdapterReadNodesRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.NodesRPC)
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	instance := entry.instance
+	reader, supported := instance.(adapter.NodesReader)
+	r.mu.Unlock()
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support node reads")
+	}
+
+	// 2. 用同一实例验证转发目标与载荷，避免重启后混用账号。
+	target := request.Target
+	if target.GetAdapterInstanceId() != request.InstanceId || target.GetAccountId() != instance.Account().ID || target.GetAdapterId() != r.descriptor.AdapterID || target.GetChatId() == "" {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "node target does not match instance")
+	}
+	if err := validate.ReadNodes(request.Segment); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+
+	// 3. 读取转发节点并编码回执，保留平台同时返回的部分错误。
+	decoded := convert.ChainFromProto(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: request.Segment}}}}, target)[0].(message.ForwardSegment)
+	nodes, safe := reader.ReadNodes(ctx, convert.SessionFromProto(target), decoded)
+	chain, err := convert.ChainToProto(message.Chain{message.ForwardSegment{Items: nodes}}, target)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	return adapterResponse(&pb.ReadNodesResponse{Items: chain.Segments[0].GetForward().Items}, convert.ErrorToProto(safe))
+}
+
+// invokeAction 对已准入的实例执行平台动作，保留同时返回的 JSON 结果与安全错误。
+func (r *adapterRuntime) invokeAction(ctx context.Context, in *wire.Inbound) wire.Response {
+	request := &pb.AdapterActionRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	instance := entry.instance
+	r.mu.Unlock()
+	result, safe := r.adapter.Action(instance, ctx, convert.SessionFromProto(request.Target), request.Name, request.Version, json.RawMessage(request.ParamsJson))
+	if len(result) == 0 && safe != nil {
+		return wire.Response{Err: convert.ErrorToProto(safe)}
+	}
+	return adapterResponse(&pb.ActionResponse{ResultJson: string(result)}, convert.ErrorToProto(safe))
+}
+
+// editMessage 在当前代次运行平台编辑，保留回执及平台错误。
+func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire.Response {
+	request := &pb.AdapterEditRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.EditRPC)
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	editor, supported := entry.instance.(adapter.Editor)
+	r.mu.Unlock()
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
+	}
+	// 平台请求在锁外执行，停止和其他实例的操作可继续推进。
+	result, safe := editor.Edit(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageId, convert.ChainFromProto(request.Chain, request.Target))
+	if result == nil {
+		return wire.Response{Err: convert.ErrorToProto(safe)}
+	}
+	encoded, err := convert.SendResultToProto(result, request.Target)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	return adapterResponse(encoded, convert.ErrorToProto(safe))
+}
+
+// deleteMessages 在当前代次核对账号后撤回消息，保留回执及平台错误。
+func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) wire.Response {
+	request := &pb.AdapterDeleteRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, adapterops.DeleteRPC)
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	instance := entry.instance
+	r.mu.Unlock()
+	// 核对账号与执行撤回使用同一实例，避免同名实例重启后串用账号。
+	if instance.Account().ID != request.Target.GetAccountId() {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
+	}
+	deleter, supported := instance.(adapter.Deleter)
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message deletion")
+	}
+	// 平台请求在锁外执行，停止和其他实例的操作可继续推进。
+	result, safe := deleter.Delete(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageIds)
+	if result == nil {
+		return wire.Response{Err: convert.ErrorToProto(safe)}
+	}
+	return adapterResponse(convert.DeleteResultToProto(result, request.Target), convert.ErrorToProto(safe))
+}
+
+// sendMessage 通过冻结的 Adapter 分发发送消息，保留回执及平台错误。
+func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire.Response {
+	request := &pb.AdapterSendRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(request.InstanceId, request.InstanceGeneration, "")
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	instance := entry.instance
+	r.mu.Unlock()
+	result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
+	if result == nil {
+		return wire.Response{Err: convert.ErrorToProto(safe)}
+	}
+	encoded, err := convert.SendResultToProto(result, request.Target)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	return adapterResponse(encoded, convert.ErrorToProto(safe))
 }
 
 // instanceCapabilities 复制生产 Session 的冻结能力；测试 fixture 使用独立显式能力及媒体接口。
@@ -738,6 +771,7 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	return decodeInvocation(result.Payload, response)
 }
 
+// Deliver 向 Core 交付实例事件和可选游标，返回事件是否被接纳。停止后返回 FailedPrecondition。
 func (c *adapterCore) Deliver(ctx context.Context, ev *message.Event, cursor []byte) (bool, error) {
 	if c.stopped.Load() {
 		return false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -751,6 +785,7 @@ func (c *adapterCore) Deliver(ctx context.Context, ev *message.Event, cursor []b
 	return response.Accepted, err
 }
 
+// SaveCursor 为当前实例提交游标，不交付事件。停止后返回 FailedPrecondition。
 func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	if c.stopped.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -758,6 +793,7 @@ func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	return c.call(ctx, wire.ServiceCoreAdapterCursor, &pb.AdapterCursorRequest{InstanceId: c.instanceID, Cursor: cursor}, &pb.AdapterCursorResponse{})
 }
 
+// ReadMedia 读取 Core 媒体的一段数据，返回下一偏移及结束标记。停止后返回 FailedPrecondition。
 func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
 	if c.stopped.Load() {
 		return nil, 0, false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -769,11 +805,13 @@ func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64
 	return response.Data, response.NextOffset, response.Eof, nil
 }
 
+// ReportFailure 锁存实例的停止标记并报告安全错误，即使报告失败也保持交付关闭。
 func (c *adapterCore) ReportFailure(ctx context.Context, safe *errcode.Error) error {
 	c.stopped.Store(true)
 	return c.call(ctx, wire.ServiceCoreAdapterStatus, &pb.AdapterStatusRequest{InstanceId: c.instanceID, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED, SafeError: convert.ErrorToProto(safe)}, &pb.AdapterStatusResponse{})
 }
 
+// MediaURL 为当前实例申请可访问的媒体 URL，返回有效期。停止后返回 FailedPrecondition。
 func (c *adapterCore) MediaURL(ctx context.Context, token, baseURL string) (string, time.Time, error) {
 	if c.stopped.Load() {
 		return "", time.Time{}, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}

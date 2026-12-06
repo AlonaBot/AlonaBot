@@ -28,10 +28,12 @@ var (
 	getACE                   = advapi32.NewProc("GetAce")
 )
 
+// prepareRuntime 为验证进程创建独立的 Windows 控制台进程组。
 func prepareRuntime(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
 }
 
+// interruptRuntime 通知 Windows 验证进程组执行停机。
 func interruptRuntime(process *os.Process) error {
 	// CTRL_BREAK_EVENT 定向本次 Core 进程组，由 Core 的信号处理正常退出。
 	ok, _, err := generateConsoleCtrlEvent.Call(syscall.CTRL_BREAK_EVENT, uintptr(process.Pid))
@@ -41,6 +43,7 @@ func interruptRuntime(process *os.Process) error {
 	return nil
 }
 
+// checkTokenPermissions 检查首次管理凭据的 Windows ACL。
 func checkTokenPermissions(path string) (err error) {
 	// 1. Windows mode 位没有 Unix 0600 语义，读取文件继承到的实际 DACL。
 	name, err := syscall.UTF16PtrFromString(path)

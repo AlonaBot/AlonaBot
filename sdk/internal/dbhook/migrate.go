@@ -28,6 +28,7 @@ type State struct {
 	frozen    atomic.Bool
 }
 
+// migrationState 让迁移注册和查询找到同一份组件迁移登记状态。
 func (s *State) migrationState() *State { return s }
 
 type owner interface{ migrationState() *State }

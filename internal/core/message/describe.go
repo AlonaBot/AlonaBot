@@ -123,6 +123,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, nil)
 }
 
+// decodeMessageQuery 校验查询的 Protobuf 契约并解码请求，失败时返回 INVALID_ARGUMENT。
 func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: fmt.Sprintf("expected %s protobuf schema version 1", request.ProtoReflect().Descriptor().Name())}
@@ -133,10 +134,12 @@ func decodeMessageQuery(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	return nil
 }
 
+// checkResponse 将支持状态和可选错误编码为预检响应。
 func checkResponse(status pb.SupportStatus, safe *pb.ErrorInfo) wire.Response {
 	return messageQueryResponse(&pb.CheckMessageResponse{Status: status}, safe)
 }
 
+// messageQueryResponse 编码有效查询结果并携带原错误，缺少结果时仅返回错误。
 func messageQueryResponse(result proto.Message, safe *pb.ErrorInfo) wire.Response {
 	if result == nil || !result.ProtoReflect().IsValid() {
 		return wire.Response{Err: safe}
@@ -148,6 +151,7 @@ func messageQueryResponse(result proto.Message, safe *pb.ErrorInfo) wire.Respons
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: schemaVersion, Bytes: encoded}, Err: safe}
 }
 
+// messageQueryError 保留已有协议错误，或按取消、超时和内部失败映射错误码。
 func messageQueryError(err error) *pb.ErrorInfo {
 	var call *wire.CallError
 	if errors.As(err, &call) {

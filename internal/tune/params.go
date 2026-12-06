@@ -97,6 +97,7 @@ type parameter struct {
 	set          func(*Values, int64)
 }
 
+// param 组装调优参数的默认值、单位及 Values 字段读写器。
 func param[T ~int | ~int64](name string, unit unit, value T, positive bool, constraint, location string, field func(*Values) *T) parameter {
 	return parameter{name: name, unit: unit, defaultValue: int64(value), positive: positive, constraint: constraint, location: location,
 		get: func(v *Values) int64 { return int64(*field(v)) },
@@ -148,13 +149,13 @@ var parameters = []parameter{
 	param("INSTALL_MAX_ARCHIVE", bytesUnit, int64(256<<20), true, "> 0", "internal/tune/params.go", func(v *Values) *int64 { return &v.InstallMaxArchive }),
 	param("INSTALL_MAX_EXPANDED", bytesUnit, int64(1<<30), true, ">= INSTALL_MAX_ARCHIVE", "internal/tune/params.go", func(v *Values) *int64 { return &v.InstallMaxExpanded }),
 	param("INSTALL_MAX_ENTRIES", integerUnit, int(10000), true, ">= 1", "internal/tune/params.go", func(v *Values) *int { return &v.InstallMaxEntries }),
-	param("INSTALL_DOWNLOAD_TIMEOUT", durationUnit, 5*time.Minute, true, "> 0", "docs/en/reference/management/mirrors.md", func(v *Values) *time.Duration { return &v.InstallDownloadTimeout }),
-	param("INSTALL_MAX_RELEASE_JSON", bytesUnit, int64(4<<20), true, "> 0", "docs/en/reference/management/mirrors.md", func(v *Values) *int64 { return &v.InstallMaxReleaseJSON }),
-	param("INSTALL_MAX_HTTP_ERROR", bytesUnit, int64(4<<10), true, "> 0", "docs/en/reference/management/mirrors.md", func(v *Values) *int64 { return &v.InstallMaxHTTPError }),
-	param("BUILD_MEMORY_SOFT_LIMIT", bytesUnit, int64(768<<20), true, "> 0", "docs/en/reference/management/install.md#source-builds", func(v *Values) *int64 { return &v.BuildMemorySoftLimit }),
-	param("BUILD_GOGC", integerUnit, 50, true, "> 0", "docs/en/reference/management/install.md#source-builds", func(v *Values) *int { return &v.BuildGOGC }),
-	param("BUILD_MEMORY_WARN_BELOW", bytesUnit, int64(1536<<20), true, "> 0", "docs/en/reference/management/install.md#source-builds", func(v *Values) *int64 { return &v.BuildMemoryWarnBelow }),
-	param("BUILD_STALL_INTERVAL", durationUnit, time.Minute, true, "> 0", "docs/en/reference/management/install.md#source-builds", func(v *Values) *time.Duration { return &v.BuildStallInterval }),
+	param("INSTALL_DOWNLOAD_TIMEOUT", durationUnit, 5*time.Minute, true, "> 0", "docs/agent/reference/management/mirrors.md", func(v *Values) *time.Duration { return &v.InstallDownloadTimeout }),
+	param("INSTALL_MAX_RELEASE_JSON", bytesUnit, int64(4<<20), true, "> 0", "docs/agent/reference/management/mirrors.md", func(v *Values) *int64 { return &v.InstallMaxReleaseJSON }),
+	param("INSTALL_MAX_HTTP_ERROR", bytesUnit, int64(4<<10), true, "> 0", "docs/agent/reference/management/mirrors.md", func(v *Values) *int64 { return &v.InstallMaxHTTPError }),
+	param("BUILD_MEMORY_SOFT_LIMIT", bytesUnit, int64(768<<20), true, "> 0", "docs/agent/reference/management/install.md#源码构建", func(v *Values) *int64 { return &v.BuildMemorySoftLimit }),
+	param("BUILD_GOGC", integerUnit, 50, true, "> 0", "docs/agent/reference/management/install.md#源码构建", func(v *Values) *int { return &v.BuildGOGC }),
+	param("BUILD_MEMORY_WARN_BELOW", bytesUnit, int64(1536<<20), true, "> 0", "docs/agent/reference/management/install.md#源码构建", func(v *Values) *int64 { return &v.BuildMemoryWarnBelow }),
+	param("BUILD_STALL_INTERVAL", durationUnit, time.Minute, true, "> 0", "docs/agent/reference/management/install.md#源码构建", func(v *Values) *time.Duration { return &v.BuildStallInterval }),
 	param("DEV_RELOAD_POLL", durationUnit, time.Duration(500*time.Millisecond), true, "> 0", "internal/tune/params.go", func(v *Values) *time.Duration { return &v.DevReloadPoll }),
 	param("PLUGIN_MEMORY_SOFT_LIMIT", bytesUnit, int64(0), true, "> 0", "internal/tune/params.go", func(v *Values) *int64 { return &v.PluginMemorySoftLimit }),
 	param("CORE_MEMORY_SOFT_LIMIT", bytesUnit, int64(0), true, "> 0", "internal/tune/params.go", func(v *Values) *int64 { return &v.CoreMemorySoftLimit }),
@@ -185,6 +186,7 @@ func WriteList(w io.Writer, v Values) error {
 	return nil
 }
 
+// format 按参数单位格式化配置值，供列表和诊断使用。
 func (p parameter) format(n int64) string {
 	switch p.unit {
 	case durationUnit:

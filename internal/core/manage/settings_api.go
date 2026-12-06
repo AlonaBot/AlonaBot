@@ -28,6 +28,7 @@ type globalDenies struct {
 var escapeChat = strings.NewReplacer("%", "%25", "#", "%23")
 var unescapeChat = strings.NewReplacer("%25", "%", "%23", "#")
 
+// settingsRoutes 注册 Core 设置、下载来源与全局拒绝名单的管理入口。
 func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	s.githubRoutes(mux)
 	mux.HandleFunc("GET /api/v1/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +126,7 @@ type downloadSettings struct {
 	Proxy          *string `json:"proxy"`
 }
 
+// updateDownloads 验证本次提供的下载设置，再持久化对应字段，省略的字段保留。
 func (s *Service) updateDownloads(request downloadSettings) error {
 	fields := []struct {
 		key   string
@@ -159,6 +161,7 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 	})
 }
 
+// updateAdmins 解析并校验管理员列表，再按请求追加或移除成员。
 func (s *Service) updateAdmins(users []string, remove bool) error {
 	if users == nil {
 		return invalid("admins must be a string array")
@@ -214,6 +217,7 @@ func (s *Service) updateAdmins(users []string, remove bool) error {
 	return err
 }
 
+// readDenies 将持久化拒绝记录按用户和会话分组，保留读取错误。
 func (s *Service) readDenies(ctx context.Context) (globalDenies, error) {
 	entries, err := s.opt.Policy.Denies(ctx)
 	result := globalDenies{Users: []string{}, Chats: []string{}}
@@ -227,6 +231,7 @@ func (s *Service) readDenies(ctx context.Context) (globalDenies, error) {
 	return result, err
 }
 
+// parseSubject 解析平台和外部标识，并按用户或会话规则校验主体。
 func parseSubject(value string, chat bool) (string, string, error) {
 	adapterID, subject, found := strings.Cut(value, ":")
 	if !found || subject == "" {
@@ -248,6 +253,7 @@ func parseSubject(value string, chat bool) (string, string, error) {
 	return adapterID, subject, nil
 }
 
+// updateDenies 校验用户和会话列表后，写入全局拒绝名单的增删。
 func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove bool) error {
 	if request.Users == nil || request.Chats == nil {
 		return invalid("users and chats arrays are required")
@@ -295,6 +301,7 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 	return nil
 }
 
+// instanceRoutes 注册 Adapter Schema 查询与实例配置管理入口。
 func (s *Service) instanceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
 		owner, err := s.adapterPackage(r.Context(), r.PathValue("adapter_id"))
@@ -319,7 +326,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			return
 		}
 		group := s.opt.Settings.Settings().Adapters[adapterID]
-		raw, found := group.Instances[instanceID]
+		_, found := group.Instances[instanceID]
 		if !found {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 			return
@@ -335,7 +342,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			return
 		}
 		group = s.opt.Settings.Settings().Adapters[adapterID]
-		raw = group.Configurations[instanceID]
+		raw := group.Configurations[instanceID]
 		var value map[string]any
 		if err := decodeConfigObject(raw, &value); err != nil {
 			respond(w, nil, err)
@@ -389,6 +396,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 	})
 }
 
+// adapterPackage 查询平台当前采用的 Adapter 安装包，未找到时返回错误。
 func (s *Service) adapterPackage(ctx context.Context, adapterID string) (string, error) {
 	group := s.opt.Settings.Settings().Adapters[adapterID]
 	installs, err := s.opt.Store.Installs(ctx)
@@ -406,6 +414,7 @@ func (s *Service) adapterPackage(ctx context.Context, adapterID string) (string,
 	return "", &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter not found"}
 }
 
+// writeInstance 校验并保存 Adapter 实例配置，保留请求中未替换的 secret。
 func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID string, raw []byte) error {
 	if len(instanceID) > validate.MaxPluginIDLen || !instanceName.MatchString(instanceID) {
 		return invalid("invalid adapter instance name")
@@ -480,6 +489,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	return s.opt.ForgetInstance(ctx, owner, instanceID)
 }
 
+// originalInstance 从磁盘读取未经环境变量展开的实例配置。
 func (s *Service) originalInstance(adapterID, instanceID string) (map[string]any, error) {
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), settings.FileName))
 	if err != nil {
@@ -502,6 +512,8 @@ func (s *Service) originalInstance(adapterID, instanceID string) (map[string]any
 	return original, nil
 }
 
+// preserveInstanceSecret 按非空 secret 路径将省略的旧字段回填到 value。
+// 原地更新匹配的对象，保留显式提交的值和数组长度。
 func preserveInstanceSecret(value, original any, path []string) {
 	if array, ok := value.([]any); ok && path[0] == "*" {
 		prior, _ := original.([]any)
@@ -532,6 +544,7 @@ func preserveInstanceSecret(value, original any, path []string) {
 	}
 }
 
+// redactSecretPath 将匹配路径的值替换为公开的 secret 状态，保留其余字段。
 func redactSecretPath(value any, path []string) {
 	if len(path) == 0 {
 		return
@@ -563,6 +576,7 @@ func redactSecretPath(value any, path []string) {
 	redactSecretPath(child, path[1:])
 }
 
+// secretState 将实例秘密值投影为设置状态标记，保留已有标记的布尔值。
 func secretState(value any) map[string]bool {
 	if set, masked := secretMask(value); masked {
 		return map[string]bool{"$secret_set": set}

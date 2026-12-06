@@ -19,6 +19,7 @@ func (s *Scheduler) Suspend(pluginID string) {
 	}
 }
 
+// equalRoutes 按注册顺序比较两组路由的协议值，允许不同 Session 的等值快照。
 func equalRoutes(a, b router.Plugin) bool {
 	x, y := a.Routes(), b.Routes()
 	if len(x) != len(y) {

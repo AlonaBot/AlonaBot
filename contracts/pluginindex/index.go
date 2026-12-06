@@ -93,6 +93,7 @@ func Parse(raw []byte) (*Index, error) {
 	return index, nil
 }
 
+// decode 严格解码索引中的单个 JSON 值，拒绝 null、未知字段和尾随内容。
 func decode(raw []byte, path string, destination any) error {
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return fmt.Errorf("index.json:%s: unexpected null", path)

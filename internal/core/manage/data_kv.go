@@ -8,11 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-)
 
-const (
-	dataKeyMaximum   = 512 // 单位字节。
-	dataValueMaximum = 1 << 20
+	"github.com/AlonaBot/AlonaBot/contracts/kv"
 )
 
 // dataKVRequest 在 ServeMux 规范化路径前接收不透明的键；管理认证与 CSRF 已完成。
@@ -40,6 +37,7 @@ func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// dataKVList 按键前缀与页参数从选定的受管库读取 KV 条目。
 func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, error) {
 	offset, limit, err := dataPage(r.URL.Query())
 	if err != nil {
@@ -52,10 +50,10 @@ func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, err
 	return dataTransaction(r, selected, false, func(tx *sql.Tx) (any, error) {
 		const condition = " WHERE substr(CAST(key AS BLOB),1,?) = ?"
 		var total int64
-		if err := tx.QueryRowContext(r.Context(), "SELECT count(*) FROM "+dataKVTable+condition, len(prefix), []byte(prefix)).Scan(&total); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT count(*) FROM "+kv.Table+condition, len(prefix), []byte(prefix)).Scan(&total); err != nil {
 			return nil, err
 		}
-		rows, err := tx.QueryContext(r.Context(), "SELECT key,length(value),updated_at FROM "+dataKVTable+condition+" ORDER BY key LIMIT ? OFFSET ?", len(prefix), []byte(prefix), limit, offset)
+		rows, err := tx.QueryContext(r.Context(), "SELECT key,length(value),updated_at FROM "+kv.Table+condition+" ORDER BY key LIMIT ? OFFSET ?", len(prefix), []byte(prefix), limit, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -81,20 +79,18 @@ func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, err
 	})
 }
 
+// dataKV 校验键后，在选定的数据库事务中读取、写入或删除单条 KV。
 func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) {
 	key := r.PathValue("key")
-	if key == "." || key == ".." {
-		return nil, invalid("KV key must not be . or ..")
-	}
-	if key == "" || len(key) > dataKeyMaximum || !utf8.ValidString(key) {
-		return nil, invalid("KV key must be 1 to 512 bytes of UTF-8")
+	if err := kv.CheckKey(key); err != nil {
+		return nil, invalid(err.Error())
 	}
 	write := r.Method == "PUT" || r.Method == "DELETE"
 	return dataTransaction(r, selected, write, func(tx *sql.Tx) (any, error) {
 		switch r.Method {
 		case "GET", "HEAD":
 			var value []byte
-			if err := tx.QueryRowContext(r.Context(), "SELECT value FROM "+dataKVTable+" WHERE key = ?", key).Scan(&value); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "SELECT value FROM "+kv.Table+" WHERE key = ?", key).Scan(&value); err != nil {
 				return nil, err
 			}
 			response := struct {
@@ -127,14 +123,14 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 					return nil, invalid(err.Error())
 				}
 			}
-			if len(value) > dataValueMaximum {
-				return nil, invalid("KV value exceeds 1 MiB")
+			if err := kv.CheckValue(value); err != nil {
+				return nil, invalid(err.Error())
 			}
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO "+dataKVTable+" (key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", key, value, time.Now().UnixMilli()); err != nil {
+			if _, err := tx.ExecContext(r.Context(), "INSERT INTO "+kv.Table+" (key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", key, value, time.Now().UnixMilli()); err != nil {
 				return nil, err
 			}
 		case "DELETE":
-			result, err := tx.ExecContext(r.Context(), "DELETE FROM "+dataKVTable+" WHERE key = ?", key)
+			result, err := tx.ExecContext(r.Context(), "DELETE FROM "+kv.Table+" WHERE key = ?", key)
 			if err := dataAffected(result, err); err != nil {
 				return nil, err
 			}

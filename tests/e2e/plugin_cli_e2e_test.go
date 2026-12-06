@@ -32,6 +32,7 @@ func TestDevelopmentCLI(t *testing.T) {
 	}
 }
 
+// testDevelopmentCLI 检查指定角色及本地 SDK replace 下的完整作者构建流程。
 func testDevelopmentCLI(t *testing.T, role manifest.Role) {
 	id := "alonabot-" + string(role) + "-cli"
 	dir := filepath.Join(t.TempDir(), "alonabot-plugin-cli")
@@ -94,6 +95,10 @@ func TestHello(t *testing.T) {
 	command.Dir = dir
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("direct go test: %v\n%s", err, output)
+	}
+	authorModules := make(map[string][]byte)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		authorModules[name] = developmentRead(t, filepath.Join(dir, name))
 	}
 	cli("build", dir)
 	cli("check")
@@ -163,6 +168,11 @@ func TestHello(t *testing.T) {
 	if !bytes.Equal(author, developmentRead(t, filepath.Join(dir, "plugin.yaml"))) {
 		t.Fatal("author manifest changed")
 	}
+	for name, want := range authorModules {
+		if got := developmentRead(t, filepath.Join(dir, name)); !bytes.Equal(got, want) {
+			t.Errorf("local SDK replace build changed author %s", name)
+		}
+	}
 	if _, err := staged.MoveTo(t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +223,19 @@ func main() {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("tidy library app: %v\n%s", err, output)
 	}
+	for name := range authorModules {
+		authorModules[name] = developmentRead(t, filepath.Join(dir, name))
+	}
+	appSource := developmentRead(t, filepath.Join(dir, "cmd", "bot", "main.go"))
 	cli("build", "cmd/bot")
+	for name, want := range authorModules {
+		if got := developmentRead(t, filepath.Join(dir, name)); !bytes.Equal(got, want) {
+			t.Errorf("local SDK replace app build changed author %s", name)
+		}
+	}
+	if got := developmentRead(t, filepath.Join(dir, "cmd", "bot", "main.go")); !bytes.Equal(got, appSource) {
+		t.Error("local SDK replace app build changed author main")
+	}
 	built := filepath.Join(dir, "cmd", "bot", "bin", "bot")
 	if output, err := exec.Command(built, t.TempDir()).CombinedOutput(); err != nil || !strings.Contains(string(output), "Activated library plugin") {
 		t.Fatalf("library application: %v\n%s", err, output)

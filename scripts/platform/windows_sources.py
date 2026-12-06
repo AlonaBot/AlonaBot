@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 
 
+# main 从既有集成场景生成 Windows 入口与临时源码替换表。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scenarios", type=Path, required=True)
@@ -38,10 +39,10 @@ def main():
     if args.mode in ("build-recovery", "recovery", "survivor"):
         source = sources["flow.go"]
         start = source.index('\tpatch("internal/core/journal/commit.go", " select {}",')
-        end = source.index('\tpatch("internal/app/assembly.go",', start)
+        end = source.index('\tpatch("internal/core/runtime/candidate.go", "if err := c.attach(ctx, running); err != nil {",', start)
         source = source[:start] + '''\tpatch("internal/core/journal/commit.go", " select {}", `
  if _,err:=windows.WaitForSingleObject(event,windows.INFINITE);err!=nil{panic(err)}`)
- patch("internal/app/assembly.go", "import (", "import (\\n \\\"golang.org/x/sys/windows\\\"")
+ patch("internal/core/runtime/candidate.go", "import (", "import (\\n \\\"golang.org/x/sys/windows\\\"")
 ''' + source[end:]
         source = scenario.replace_once(source,
             'name:=os.Getenv("ALONABOT_TEST_CHECKPOINT");if err:=os.WriteFile(name,[]byte("binding"),0600);err!=nil{panic(err)}\n  if _,err:=os.ReadFile(name+".release");err!=nil{panic(err)}',
@@ -52,10 +53,14 @@ def main():
         source = source.replace('\tscenarioRecoveryReleasePipe(t, dir)\n', '')
         source = source.replace('Path: name, RawQuery: "mode=ro"', 'Path: "/"+filepath.ToSlash(name), RawQuery: "mode=ro"')
         sources["flow.go"] = source
+    sources["e2e_test.go"] = scenario.replace_once(
+        sources["e2e_test.go"],
+        'if err := c.cmd.Start(); err != nil {',
+        'platformPrepare(c.cmd)\n\tif err := c.cmd.Start(); err != nil {',
+    )
     for name, source in sources.items():
         source = source.replace('filepath.Join(binDir, "alonabot")', 'os.Getenv("ALONABOT_PLATFORM_CORE")')
         source = source.replace('filepath.Join(binDir,"alonabot")', 'os.Getenv("ALONABOT_PLATFORM_CORE")')
-        source = source.replace('if err := c.cmd.Start(); err != nil {', 'platformPrepare(c.cmd)\n\tif err := c.cmd.Start(); err != nil {')
         for executable in ("core", "plugin", "fault-core", "observed-plugin", "probe", "adapter"):
             source = source.replace(f'filepath.Join(dir, "{executable}")', f'filepath.Join(dir, "{executable}.exe")')
         sources[name] = source.replace("bin/component", "bin/component.exe")

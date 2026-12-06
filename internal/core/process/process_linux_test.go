@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// 测试进程设为 subreaper 后，被杀的孙进程过继给它并成为僵尸；KillTree 必须回收它们并在有限时间内返回。
+// TestKillTreeReapsAdoptedZombies 验证 Linux 子进程收养者能回收被进程树终止的后代。
 func TestKillTreeReapsAdoptedZombies(t *testing.T) {
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		t.Fatalf("set subreaper: %v", err)

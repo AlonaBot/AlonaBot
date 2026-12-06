@@ -31,6 +31,7 @@ import (
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -40,20 +41,55 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
-	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "command-fixture": commandFixtureSource, "job-fixture": jobFixtureSource} {
+	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
-		if output, err := fixtureBuildCommand("-o", filepath.Join(binDir, name), file).CombinedOutput(); err != nil {
-			return fmt.Errorf("build fixture %s: %w: %s", name, err, output)
+		if err := buildResourceFixture(filepath.Join(binDir, name), file, componentresources.Resources{}, nil); err != nil {
+			return err
 		}
 	}
-	return nil
+	return buildCommandFixture()
+}
+
+// buildCommandFixture 通过 pluginkit 生成工具 Schema 并构建管理测试共用的提供方。
+func buildCommandFixture() error {
+	// 1. 写入独立组件工程，工具注册跨越当前包的泛型转发和外部包包装。
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(binDir, "commands-source")
+	if err := os.MkdirAll(filepath.Join(dir, "registertool"), 0o700); err != nil {
+		return err
+	}
+	for name, source := range map[string]string{
+		"go.mod":      "module example.com/commands\ngo 1.27.1\nrequire github.com/AlonaBot/AlonaBot v0.0.0\nreplace github.com/AlonaBot/AlonaBot => " + strconv.Quote(root) + "\n",
+		"plugin.yaml": "id: commands\nname: Commands\nversion: 1.0.0\nsource: github.com/example/commands\nrole: plugin\n",
+		"plugin.go":   commandFixtureSource, "registertool/register.go": commandToolWrapperSource,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			return err
+		}
+	}
+
+	// 2. 允许临时 module 填充依赖，再把生成的二进制交给现有安装测试。
+	command := exec.Command("go", "mod", "tidy")
+	command.Dir = dir
+	if output, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("resolve command fixture dependencies: %w: %s", err, output)
+	}
+	build, err := pluginkit.BuildDev(context.Background(), dir, filepath.Join(binDir, "commands-build"))
+	if err != nil {
+		return err
+	}
+	return os.Rename(build.Executable, filepath.Join(binDir, "command-fixture"))
 }
 
 // fixtureBuildCommand 从 Core module 构建协议协作进程，并沿用外层测试的 race 依赖缓存。
@@ -71,7 +107,47 @@ func fixtureBuildCommand(args ...string) *exec.Cmd {
 	return command
 }
 
-// 本切片首次接通管理 CLI、依赖、替换和设置写回，以下场景需要多个端到端入口。
+// fixtureResourceOverlay 将显式资源与已有故障替换合并到同一 Go overlay。
+func fixtureResourceOverlay(path string, resources componentresources.Resources, replacements map[string]string) (string, error) {
+	source, err := generate.ResourceSource([]componentresources.Binding{{Entry: "main", Resources: resources}}, "main")
+	if err != nil {
+		return "", err
+	}
+	original, err := filepath.Abs("../../internal/componentresources/lookup.go")
+	if err != nil {
+		return "", err
+	}
+	generated := strings.TrimSuffix(path, ".json") + "-resources.go"
+	if err := os.WriteFile(generated, source, 0o600); err != nil {
+		return "", err
+	}
+
+	paths := make(map[string]string, len(replacements)+1)
+	for from, to := range replacements {
+		paths[from] = to
+	}
+	paths[original] = generated
+	raw, err := json.Marshal(map[string]map[string]string{"Replace": paths})
+	if err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, raw, 0o600)
+}
+
+// buildResourceFixture 按外层测试的构建选项链接带资源的独立协议协作进程。
+func buildResourceFixture(executable, source string, resources componentresources.Resources, replacements map[string]string) error {
+	overlay, err := fixtureResourceOverlay(executable+"-overlay.json", resources, replacements)
+	if err != nil {
+		return err
+	}
+	output, err := fixtureBuildCommand("-overlay", overlay, "-o", executable, source).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("build fixture %s: %w\n%s", executable, err, output)
+	}
+	return nil
+}
+
+// TestManagementLifecycle 验证管理 CLI、HTTP、组件依赖、替换及设置写回的生命周期。
 func TestManagementLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
@@ -509,7 +585,10 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 
 		// 2. 同一管理源的后台路由先拒绝匿名请求，再接受真实登录 Cookie。
-		send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusUnauthorized)
+		denied, _ := send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusUnauthorized)
+		if got := denied.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+			t.Errorf("unauthenticated WebUI Cache-Control = %q, want no-store", got)
+		}
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 		if err != nil {
 			t.Fatal(err)
@@ -530,6 +609,9 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		cookie, csrf = response.Cookies()[0], login.CSRFToken
 		response, _ = send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusOK)
+		if got := response.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+			t.Errorf("authenticated WebUI Cache-Control = %q, want no-store", got)
+		}
 		if strings.Contains(response.Header.Get("Content-Security-Policy"), "sandbox") {
 			t.Fatal("WebUI backend was isolated from its management origin")
 		}
@@ -1005,6 +1087,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 func New() *sdk.Plugin {
@@ -1017,18 +1100,20 @@ func New() *sdk.Plugin {
 		received = append(received, *payload)
 		return nil
 	})
-	p.Route(http.MethodGet, "/status").Public(sdk.AuthCallbackState).HandleFunc(func(w http.ResponseWriter, _ *http.Request) {
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/status", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=60")
 		if err := json.NewEncoder(w).Encode(received); err != nil {
 			slog.Error("write command invocation results failed", "error", err)
 		}
-	})
+	})})
 	return p
 }
 `
 
+// packWebUIFixture 打包含静态入口的 WebUI 验收组件。
 func packWebUIFixture(t *testing.T, version, source string, files map[string]string) string {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -1065,6 +1150,7 @@ func packWebUIFixture(t *testing.T, version, source string, files map[string]str
 	return archive
 }
 
+// TestManagementDependencies 验证管理接口拒绝不满足依赖的启用操作。
 func TestManagementDependencies(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1087,6 +1173,7 @@ func TestManagementDependencies(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementUninstallScopes 验证不同卸载范围对包、代次和数据的保留约定。
 func TestManagementUninstallScopes(t *testing.T) {
 	dir := t.TempDir()
 	c := startCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1183,6 +1270,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementReplacement 验证替换安装来源时的管理准入规则。
 func TestManagementReplacement(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
@@ -1210,6 +1298,7 @@ func TestManagementReplacement(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// TestManagementInstancesAndCommands 验证 Adapter 实例及作用域命令的管理操作。
 func TestManagementInstancesAndCommands(t *testing.T) {
 	t.Setenv("MANAGE_E2E_TOKEN", "fixture-credential-value")
 	dir := t.TempDir()
@@ -1325,6 +1414,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// putPlatform 写入测试平台实例配置，并等待 Core 接纳变更。
 func putPlatform(t *testing.T, c *core, dir, id, body string) {
 	t.Helper()
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
@@ -1350,6 +1440,7 @@ func putPlatform(t *testing.T, c *core, dir, id, body string) {
 	}
 }
 
+// fixtureHTTP 启动为安装和更新测试提供组件资产的 HTTP 服务。
 func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string) (int, []byte) {
 	t.Helper()
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
@@ -1379,6 +1470,7 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 	return response.StatusCode, raw
 }
 
+// testPackage 构建管理场景使用的组件归档。
 func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, source, extra string, resources map[string][]byte) string {
 	t.Helper()
 	binary := filepath.Join(binDir, "lifecycle")
@@ -1392,6 +1484,7 @@ func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, s
 	return archive
 }
 
+// findPackage 从管理列表读取指定组件的状态。
 func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 	t.Helper()
 	var packages []manage.Package
@@ -1407,6 +1500,7 @@ func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 	return manage.Package{}
 }
 
+// stopTestCore 停止 Core 并等待进程回收。
 func stopTestCore(t *testing.T, c *core) {
 	t.Helper()
 	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -1417,6 +1511,7 @@ func stopTestCore(t *testing.T, c *core) {
 	}
 }
 
+// lastSession 读取组件最近一次启动的 Session 记录。
 func lastSession(t *testing.T, c *core) string {
 	t.Helper()
 	c.waitFor(`"msg":"OnReady"`)
@@ -1436,6 +1531,7 @@ func lastSession(t *testing.T, c *core) string {
 	return session
 }
 
+// managementFailure 执行预期失败的管理命令并核对失败输出。
 func managementFailure(t *testing.T, c *core, dir string, args ...string) string {
 	t.Helper()
 
@@ -1447,46 +1543,58 @@ func managementFailure(t *testing.T, c *core, dir string, args ...string) string
 	return string(output)
 }
 
-const commandFixtureSource = `package main
+const commandFixtureSource = `package fixture
 import (
  "encoding/json"
  "fmt"
  "log/slog"
  "net/http"
- "os"
  "sync"
  "sync/atomic"
+ "example.com/commands/registertool"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/permission"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/message"
- "github.com/AlonaBot/AlonaBot/sdk/service"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type toolArguments struct{}
-func init(){genimpl.Register("main",genimpl.Resources{ServiceSchemas:map[string][]byte{"main.toolArguments":[]byte("{\"type\":\"object\"}")}})}
-func main() {
+type argumentsAlias = toolArguments
+// register 将声明转发到另一个包的注册入口。
+func register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { registertool.Register(owner,declaration) }
+// New 登记命令、工具与测试观测入口。
+func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  var mu sync.Mutex
  var hooks []message.Chain
  p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
- p.Route(http.MethodGet,"/reply-hooks").HandleFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/reply-hooks", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})})
  p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
   result,err:=c.Send(message.Text("manual"));if err!=nil{return nil,err}
   if _,err:=c.Edit(result.Ref(),message.Text("edited"));err!=nil{return nil,err}
   return message.Text("automatic"),nil
  })
  var calls atomic.Int64
- p.Route("GET","/calls").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})
+ web.Register(p, web.Route{Method: "GET", Path: "/calls", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})})
  p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
  p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
-  builder:=service.Serve(p,service.JSON[toolArguments,toolArguments]("commands/"+entry.name)).Access(service.AccessPublic).Tool("Fixture tool",tool.DefaultConfirm)
-  if entry.effect!=tool.Unspecified {builder.Effect(entry.effect)}
-  builder.Handle(func(*sdk.ServiceContext,toolArguments)(toolArguments,error){calls.Add(1);return toolArguments{},nil})
+  register(p,tool.Tool[argumentsAlias,argumentsAlias]{
+   Descriptor: tool.Descriptor{Name:entry.name,Description:"Fixture tool",Access:tool.AccessPublic,DefaultPolicy:tool.DefaultConfirm,Effect:entry.effect},
+   Handler: func(*sdk.ToolContext,argumentsAlias)(argumentsAlias,error){calls.Add(1);return argumentsAlias{},nil},
+  })
  }
- if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
+ return p
 }
+`
+
+const commandToolWrapperSource = `package registertool
+import (
+ "github.com/AlonaBot/AlonaBot/sdk"
+ "github.com/AlonaBot/AlonaBot/sdk/tool"
+)
+// Register 将组件的工具声明交给 SDK。
+func Register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { tool.Register(owner,declaration) }
 `
 
 const profileToolCallerSource = `package fixture
@@ -1498,6 +1606,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type toolResult struct { Code,Error,Result string; Tools []tool.Info }
 func New()*sdk.Plugin{
@@ -1508,7 +1617,7 @@ func New()*sdk.Plugin{
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
  })
- p.Route("GET","/results").HandleFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})
+ web.Register(p, web.Route{Method: "GET", Path: "/results", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})})
  return p
 }
 `
@@ -1522,14 +1631,13 @@ import (
  "sync/atomic"
  "time"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
  p:=sdk.NewPlugin()
  var lastRun atomic.Int64
  p.Every("pulse",time.Second).Handle(func(c *sdk.TaskContext)error{lastRun.Store(c.Event().OccurredAt.UnixMilli());return nil})
- p.Route(http.MethodGet,"/runs").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/runs", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `
@@ -1543,11 +1651,11 @@ import (
  "os"
  "sync"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/adapter"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
  example "github.com/AlonaBot/AlonaBot/examples/devbot/adapter"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type operation struct{Operation,Instance,Session,ID string;Chain message.Chain}
 type platform struct {adapter.Adapter[*example.Instance]; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
@@ -1558,6 +1666,7 @@ func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapt
  slog.Info("fixture instance "+req.InstanceID+" started")
  return &instance{Instance:base,platform:p,id:req.InstanceID},nil
 }
+
 // SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
 func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*message.SendResult,*errcode.Error){
  result,err:=i.Instance.SendText(ctx,to,message.TextSegment{Text:chain.Text()})
@@ -1581,23 +1690,25 @@ func(i *instance) Stop(ctx context.Context)error{
 func(p *platform) Registry()*adapter.Registry[*instance]{
  return adapter.NewRegistry[*instance]("devloop").Support(message.StandardButtons.Key(),adapter.FormatPolicy{}).Support(message.StandardQuote.Key(),adapter.FormatPolicy{})
 }
-func(p *platform) HTTP()[]adapter.HTTPRoute{
- return []adapter.HTTPRoute{{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+
+// RegisterHTTP 登记测试用的事件交付与消息观察路由。
+func(p *platform) RegisterHTTP(routes web.Registrar){
+ web.Register(routes, web.Route{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop",chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })}, {Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})},
- {Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})},
- {Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})},
- {Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ })})
+ web.Register(routes, web.Route{Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop","chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })}}
+ })})
 }
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
 `
 
@@ -1670,28 +1781,26 @@ func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, sou
 func weatherProfilePackage(t *testing.T, schema, version string) string {
 	t.Helper()
 	dir := t.TempDir()
-	source := fmt.Sprintf(`package main
+	source := `package main
 import (
  "context"
  "log/slog"
  "os"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/message"
 )
-func init(){genimpl.Register("main",genimpl.Resources{ConfigSchema:[]byte(%q)})}
 func main(){
  p:=sdk.NewPlugin()
  p.OnReady(func(context.Context)error{slog.Info("OnReady");return nil})
  p.Command("city").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(c.Config().String("city"))},nil})
  if err:=sdk.Run(p);err!=nil{slog.Error("weather fixture failed","error",err);os.Exit(1)}}
-`, schema)
+`
 	file, binary := filepath.Join(dir, "main.go"), filepath.Join(dir, "weather")
 	if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := fixtureBuildCommand("-o", binary, file).CombinedOutput(); err != nil {
-		t.Fatalf("build weather fixture: %v: %s", err, output)
+	if err := buildResourceFixture(binary, file, componentresources.Resources{ConfigSchema: []byte(schema)}, nil); err != nil {
+		t.Fatal(err)
 	}
 	archive, err := writeTestPackage(dir, "weather", "plugin", "", "github.com/example/weather", version, binary, "", map[string][]byte{"plugin_config_schema.json": []byte(schema)})
 	if err != nil {

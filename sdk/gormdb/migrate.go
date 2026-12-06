@@ -30,11 +30,12 @@ type Migration struct {
 
 // 迁移模式与 manifest 的 migration_mode 取值一致。
 const (
-	ModeNone      = "none"
-	ModeSelf      = "self"
-	ModeVersioned = "versioned"
+	ModeNone      = "none"      // 不声明受管数据库迁移。
+	ModeSelf      = "self"      // 插件自行维护迁移版本。
+	ModeVersioned = "versioned" // SDK 按编号执行迁移并维护账本。
 )
 
+// checkMigrations 要求迁移 ID 非零且严格递增，并且每项都登记 Up 回调。
 func checkMigrations(migrations []Migration) error {
 	var last uint32
 	for _, m := range migrations {

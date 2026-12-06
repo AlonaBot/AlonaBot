@@ -10,16 +10,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+// profileReplacement 保留同一管理员请求的基础配置候选和待恢复草稿。
 type profileReplacement struct {
 	grant     string
 	rewritten state.RewriteFieldResult
 	staged    config.Pending
 }
 
+// publishRewrittenBase 发布改写后的基础配置候选，并在请求凭证结束后安排重载与草稿恢复。
 func (s *Service) publishRewrittenBase(ctx context.Context, pluginID, grant string, rewritten state.RewriteFieldResult) (bool, error) {
 	staged, err := s.configurations().Replace(ctx, pluginID, rewritten.BaseGeneration, []byte(rewritten.BaseConfig))
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("publish rewritten base config: %w", err)
 	}
 	if value, found := s.profileReplacements.Load(pluginID); found {
 		*value.(*profileReplacement) = profileReplacement{grant: grant, rewritten: rewritten, staged: staged}
@@ -37,6 +39,7 @@ func (s *Service) publishRewrittenBase(ctx context.Context, pluginID, grant stri
 	return true, nil
 }
 
+// finishProfileReplacement 重载已发布的候选，并恢复请求期间保留的最新草稿。
 func (s *Service) finishProfileReplacement(ctx context.Context, pluginID string) error {
 	// 1. 与管理写入共用包锁，覆盖候选重载与草稿恢复。
 	unlock := s.lock(pluginID)

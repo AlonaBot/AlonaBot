@@ -12,10 +12,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// allowsTarget 判断授权列表是否包含完整目标，包括实例、账号和话题。
 func allowsTarget(targets []*pb.Target, target *pb.Target) bool {
 	return slices.ContainsFunc(targets, func(scoped *pb.Target) bool { return proto.Equal(scoped, target) })
 }
 
+// targetSubset 判断请求中的所有目标是否已在原授权范围内。
 func targetSubset(targets, original []*pb.Target) bool {
 	for _, target := range targets {
 		if !allowsTarget(original, target) {
@@ -41,6 +43,7 @@ func (s *Store) grantSource(c router.Caller, request *pb.GrantRequest) (*incomin
 	return nil, nil
 }
 
+// grant 在复核接收 Session 和原令牌后签发目标范围内的读取权限。
 func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, dispatch *router.Router, allowed func(context.Context, string, string) (bool, error)) wire.Response {
 	request := &pb.GrantRequest{}
 	if err := decode(in, request); err != nil {

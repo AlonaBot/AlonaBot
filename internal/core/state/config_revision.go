@@ -59,6 +59,7 @@ type activeConfig struct {
 	Revision     uint64 `gorm:"column:revision"`
 }
 
+// TableName 返回生效配置修订使用的表名。
 func (activeConfig) TableName() string { return "active_config" }
 
 // ConfigOperation 保存候选和操作结果，私有配置字段不直接进入管理响应。
@@ -137,6 +138,7 @@ func (s *Store) EffectiveGenerationSecretPaths(ctx context.Context, generationID
 	return paths, err
 }
 
+// activateConfig 在提交代次的事务内更新生效配置及秘密路径。
 func activateConfig(tx *gorm.DB, candidate generation) error {
 	var head activeConfig
 	err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: candidate.PluginID}).Take(&head).Error
@@ -265,8 +267,8 @@ type RewriteFieldResult struct {
 }
 
 // RewriteProfileFieldReferences 在单事务内将指定插件某非秘密 profile 字段的匹配旧值清空或替换为新值，
-// 同步改写 Profile 覆盖与 Pending 草稿，返回基础配置候选交给管理服务发布。
-func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, path string, oldValueJSON, newValueJSON json.RawMessage, previous *RewriteFieldResult) (RewriteFieldResult, error) {
+// 同步改写 Profile 覆盖与 Pending 草稿，校验插件覆盖全集，提交后返回基础配置候选交给管理服务发布。
+func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, path string, oldValueJSON, newValueJSON json.RawMessage, previous *RewriteFieldResult, validate ProfileOverrideValidator) (RewriteFieldResult, error) {
 	var result RewriteFieldResult
 	var oldVal any
 	if err := decodeRewriteJSON(oldValueJSON, &oldVal); err != nil {
@@ -370,11 +372,17 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 				}
 			}
 		}
-		return nil
+
+		// 4. 校验完整候选，覆盖或草稿的任一写入失败都撤销整次改写。
+		return validateProfileOverrides(tx, pluginID, validate)
 	})
-	return result, err
+	if err != nil {
+		return RewriteFieldResult{}, err
+	}
+	return result, nil
 }
 
+// rewriteJSONPath 改写配置对象中的匹配字段并报告是否命中；删除时保留父对象。
 func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string, bool, error) {
 	if strings.TrimSpace(raw) == "" {
 		return raw, false, nil
@@ -412,6 +420,7 @@ func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string,
 	return string(encoded), true, nil
 }
 
+// decodeRewriteJSON 解析引用匹配用的 JSON 并保留数字字面值。
 func decodeRewriteJSON(raw []byte, value any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

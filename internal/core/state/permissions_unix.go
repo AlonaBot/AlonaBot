@@ -8,8 +8,10 @@ import (
 	"os"
 )
 
+// protectStateDirectory 在 Unix 直接返回；目录创建时已指定访问权限。
 func protectStateDirectory(string) error { return nil }
 
+// checkStatePermissions 核对数据库及已存在的 WAL、SHM 权限为 0600。
 func checkStatePermissions(path string) error {
 	for _, file := range []string{path, path + "-wal", path + "-shm"} {
 		info, err := os.Stat(file)

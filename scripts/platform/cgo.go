@@ -41,6 +41,7 @@ type cgoEvidence struct {
 	Status    string         `json:"status"`
 }
 
+// prepareCGO 准备 CGO 验证使用的源码、构建命令和产物位置。
 func (r *report) prepareCGO(path string) error {
 	evidence := &cgoEvidence{Record: path, Status: statusIncomplete}
 	r.CGO = evidence
@@ -150,6 +151,7 @@ func cgoArchiveBinary(path, binary string) (err error) {
 	}
 }
 
+// linkedLibraries 检查平台构建产物的动态库链接信息。
 func linkedLibraries(path string) ([]string, error) {
 	switch runtime.GOOS {
 	case "darwin":
@@ -186,6 +188,7 @@ func linkedLibraries(path string) ([]string, error) {
 	}
 }
 
+// runCGO 执行平台的 CGO 验证流程并记录运行结果。
 func (r *report) runCGO(ctx context.Context, opt options, original *adminSession, ids []string) (err error) {
 	// 百次启停与强杀恢复结束后，独立一次运行验证 CGO；原有组件继续参与资源检查。
 	core, startErr := r.startCore(ctx, opt)

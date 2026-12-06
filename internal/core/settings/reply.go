@@ -10,6 +10,7 @@ type Reply struct {
 	ForwardThreshold int    `json:"forward_threshold"` // Unicode 码点数；0 关闭合并转发。
 }
 
+// readReply 解析已识别的回复字段并就地写入 reply。未读取的字段保留，错误可能发生在部分写入后。
 func readReply(n *node, reply *Reply) error {
 	return n.object(func(key string, value *node) error {
 		switch key {

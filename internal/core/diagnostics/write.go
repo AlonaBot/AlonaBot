@@ -129,6 +129,7 @@ func Write(ctx context.Context, w io.Writer, src Source, opts Options) (err erro
 	return err
 }
 
+// encodeFile 将诊断 JSON 写入 files 中指定的归档项，编码失败时保留原值。
 func encodeFile(files map[string][]byte, name string, value any) error {
 	raw, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
@@ -138,6 +139,7 @@ func encodeFile(files map[string][]byte, name string, value any) error {
 	return nil
 }
 
+// settings 收集 Core 设置和各组件的有效配置，按请求遮盖凭证后加入归档。
 func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact bool) error {
 	raw, err := os.ReadFile(filepath.Join(s.DataDir, "core_config.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -216,6 +218,7 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 	return nil
 }
 
+// logs 按指定日期和时间范围读取日志文件，并汇总组件最近错误。
 func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, error), opts Options, from, to time.Time) error {
 	dir := filepath.Join(s.DataDir, "logs")
 	entries, err := os.ReadDir(dir)
@@ -262,6 +265,7 @@ func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, erro
 	return nil
 }
 
+// readLog 按时间范围输出日志，按选项脱敏，并在组件摘要中保留最近错误。
 func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts Options, from, to time.Time, lastErrors map[string]time.Time, appendLog func(string) error) error {
 	reader := bufio.NewReader(r)
 	var record strings.Builder
@@ -355,6 +359,7 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 	}
 }
 
+// environment 统计数据目录大小，并将 Core 版本与运行环境写入归档。
 func (s snapshot) environment(ctx context.Context, files map[string][]byte) error {
 	var size int64
 	err := filepath.WalkDir(s.DataDir, func(_ string, entry fs.DirEntry, err error) error {

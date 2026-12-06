@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
 
@@ -52,7 +53,12 @@ func TestPackAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(snapshot.generated.Source, []byte(content)) || strings.Contains(string(snapshot.generated.Source), "nested.bin") {
+	binding := *snapshot.generated.Binding
+	source, err := generate.ResourceSource([]componentresources.Binding{binding}, binding.Entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(source, []byte(content)) || strings.Contains(string(source), "nested.bin") {
 		t.Fatal("asset embedded in generated registration")
 	}
 	archive, err := Pack(t.Context(), generate.Options{Dir: project}, t.TempDir())

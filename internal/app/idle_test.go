@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,14 +20,14 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"google.golang.org/protobuf/proto"
 )
@@ -63,27 +64,29 @@ func TestIdle(t *testing.T) {
 	h, core := startIdleProbe(t, source, audit.URL)
 	t.Cleanup(func() { close(stopGate); close(commandGate); h.stop(); audit.Close() })
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(t.Context(), id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
-	var first *runningComponent
-	if err := core.operation(t.Context(), func(context.Context) error {
-		for _, r := range core.components {
-			if r != nil && r.id == id {
-				first = r
-				return nil
-			}
-		}
-		return errors.New("plugin missing")
-	}); err != nil {
+	targets, err := core.assembly.runtime.TelemetryTargets(t.Context())
+	if err != nil {
 		t.Fatal(err)
+	}
+	var first *process.Process
+	for _, target := range targets {
+		if target.ID == id {
+			first = target.Process
+			break
+		}
+	}
+	if first == nil {
+		t.Fatal("plugin process missing")
 	}
 	initial, err := core.store.RuntimeStatus(t.Context(), id)
 	if err != nil || initial.State != state.RuntimeActive {
 		t.Fatalf("initial=%+v error=%v", initial, err)
 	}
-	dbPath := filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite")
+	dbPath := filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +103,7 @@ func TestIdle(t *testing.T) {
 	if err != nil || status.State != state.RuntimeQuiescing || !status.LastWakeAt.Equal(initial.LastWakeAt) {
 		t.Fatalf("quiescing=%+v error=%v", status, err)
 	}
-	if core.assembly.waker.Activity(id).Ready {
+	if core.assembly.runtime.Activity(id).Ready {
 		t.Fatal("quiescing still accepts new work")
 	}
 	stopGate <- struct{}{}
@@ -109,10 +112,10 @@ func TestIdle(t *testing.T) {
 	if err != nil || status.Reason != pb.StopReason_STOP_REASON_IDLE.String() || status.LastSuspendAt.IsZero() {
 		t.Fatalf("suspended=%+v error=%v", status, err)
 	}
-	if empty, err := first.process.Process.WaitTree(time.Now()); err != nil || !empty {
+	if empty, err := first.WaitTree(time.Now()); err != nil || !empty {
 		t.Fatalf("old tree: empty=%v error=%v", empty, err)
 	}
-	if err := syscall.Kill(first.process.Process.Pid(), 0); !errors.Is(err, syscall.ESRCH) {
+	if err := syscall.Kill(first.Pid(), 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("old process still exists: %v", err)
 	}
 	lock, err := process.LockRuntime(filepath.Join(h.dir, "plugins", id))
@@ -126,16 +129,12 @@ func TestIdle(t *testing.T) {
 	// 2. 第一条命令经真实回环 Adapter 进入 Waker，只交付一次并使用新的 Session。
 	injectIdleCommand(t, core, "/ping")
 	awaitIdleEvent(t, events, "command")
-	current, ok := core.assembly.router.Caller(id)
-	if !ok || current == original || current.GenerationID != original.GenerationID {
-		t.Fatalf("wake Caller: original=%+v current=%+v", original, current)
-	}
-	if a := core.assembly.waker.Activity(id); !a.Ready || a.References == 0 {
+	if a := core.assembly.runtime.Activity(id); !a.Ready || a.References == 0 {
 		t.Fatalf("command activity=%+v", a)
 	}
 	commandGate <- struct{}{}
 	waitTaskState(t, func() bool {
-		return core.assembly.waker.Activity(id).References == 0 && core.assembly.router.Stats().Running == 0
+		return core.assembly.runtime.Activity(id).References == 0 && core.assembly.router.Stats().Running == 0
 	})
 	awaitIdleEvent(t, events, "stop")
 	stopGate <- struct{}{}
@@ -144,7 +143,7 @@ func TestIdle(t *testing.T) {
 		t.Fatalf("command deliveries=%d", commands.Load())
 	}
 	generation, err := core.store.Active(t.Context(), id)
-	if err != nil || generation != original.GenerationID {
+	if err != nil || generation != initialGeneration {
 		t.Fatalf("generation=%q error=%v", generation, err)
 	}
 	config, err := core.store.GenerationConfig(t.Context(), generation)
@@ -160,7 +159,7 @@ func TestIdle(t *testing.T) {
 		t.Fatalf("enabled=%v error=%v", enabled, err)
 	}
 	snapshot, err := core.store.ActiveRouteSnapshot(t.Context(), id)
-	if err != nil || snapshot.GenerationID != original.GenerationID {
+	if err != nil || snapshot.GenerationID != initialGeneration {
 		t.Fatalf("route snapshot=%+v error=%v", snapshot, err)
 	}
 
@@ -171,18 +170,14 @@ func TestIdle(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.applySleep(t.Context()); err != nil {
+	if err := core.assembly.runtime.ApplySleep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	waitIdleRuntime(t, core, id, state.RuntimeActive)
-	resident, ok := core.assembly.router.Caller(id)
-	if !ok || resident == current || resident.GenerationID != original.GenerationID {
-		t.Fatalf("resident Caller=%+v", resident)
-	}
 	select {
 	case unexpected := <-events:
 		t.Fatalf("never policy delivered unexpected event %q", unexpected)
-	case <-time.After(2*idleCheckInterval + 50*time.Millisecond):
+	case <-time.After(2*coreruntime.IdleCheckInterval + 50*time.Millisecond):
 	}
 	status, err = core.store.RuntimeStatus(t.Context(), id)
 	if err != nil || status.State != state.RuntimeActive || core.assembly.settings.Settings().Sleep.Plugins[id] != "never" {
@@ -193,6 +188,7 @@ func TestIdle(t *testing.T) {
 	}
 }
 
+// startIdleProbe 启动真实 Core 与回环 Adapter，并安装供休眠测试的插件。
 func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*webUIHarness, *Core) {
 	t.Helper()
 	project, out := t.TempDir(), t.TempDir()
@@ -227,20 +223,17 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 
 	h := newWebUIHarness(t)
 	h.start(nil)
-	manager := manage.New(manage.Options{Store: h.core.store, Settings: h.core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.core.values), Adapters: h.core.assembly.adapters, State: h.core.assembly.componentState})
-	if _, err := manager.Install(t.Context(), manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
-		t.Fatal(err)
-	}
+	h.expect("POST", "/api/v1/packages/install", manage.InstallRequest{Archive: archive, Confirm: true}, true, http.StatusOK, "wakeprobe")
 	h.stop()
 	settingsJSON := `{"listen":"127.0.0.1:0","base_url":"http://127.0.0.1","sleep":{"mode":"component_idle","idle_timeout":"150ms","plugins":{"wakeprobe":"150ms"}},"adapters":{"loop":{"instances":{"pipeline-instance":{}}}}}`
 	if err := os.WriteFile(filepath.Join(h.dir, settings.FileName), []byte(settingsJSON), 0600); err != nil {
 		t.Fatal(err)
 	}
 	loop := &pipelineAdapter{}
-	genresources.Bind(loop, genresources.Resources{Manifest: []byte("id: idle-loop\nname: Idle loop\nversion: 0.1.0\nsource: test/idle-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)})
+	resources := componentresources.Resources{Manifest: []byte("id: idle-loop\nname: Idle loop\nversion: 0.1.0\nsource: test/idle-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	ctx, cancel := context.WithCancel(t.Context())
 	args = append([]string{"SLEEP_MIN_UPTIME=50ms,SLEEP_COLD_START_WINDOW=1h,SLEEP_COLD_START_MAX=100"}, args...)
-	core, err := Start(ctx, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop)}, Args: args})
+	core, err := Start(ctx, Options{DataDir: h.dir, Components: []coreruntime.DevelopmentSource{development.AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources}).Resolve}, Args: args})
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -249,6 +242,7 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 	return h, core
 }
 
+// injectIdleCommand 投递触发空闲组件唤醒的命令事件。
 func injectIdleCommand(t *testing.T, core *Core, text string) {
 	t.Helper()
 	instance, ok := core.assembly.adapters.Get(pipelineInstanceID)
@@ -265,6 +259,7 @@ func injectIdleCommand(t *testing.T, core *Core, text string) {
 	}
 }
 
+// awaitIdleEvent 等待测试运行时产生对应的空闲观测事件。
 func awaitIdleEvent(t *testing.T, events <-chan string, want string) {
 	t.Helper()
 	select {
@@ -277,6 +272,7 @@ func awaitIdleEvent(t *testing.T, events <-chan string, want string) {
 	}
 }
 
+// waitIdleRuntime 等待组件进入预期运行状态。
 func waitIdleRuntime(t *testing.T, core *Core, id string, want state.RuntimeState) {
 	t.Helper()
 	waitTaskState(t, func() bool {

@@ -115,6 +115,22 @@ message ServiceInvocation {
   string stream_id = 7;
 }
 
+// ToolInvocation 描述 Core 发给工具提供方的可信上下文及 JSON 参数。
+message ToolInvocation {
+  // 被调用的工具路由 ID。
+  string route_id = 1;
+  // 可信调用上下文。
+  InvocationContext context = 2;
+  // 工具声明的输入 Schema ID。
+  string schema_id = 3;
+  // 工具声明的输入 Schema 版本。
+  uint32 schema_version = 4;
+  // 保留原文的 JSON 对象。
+  bytes arguments_json = 5;
+  // 直接调用方的插件 ID。
+  string caller_plugin_id = 6;
+}
+
 // Propagation 决定事件是否继续传给后续 Handler。
 enum Propagation {
   PROPAGATION_UNSPECIFIED = 0;

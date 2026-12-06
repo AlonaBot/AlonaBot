@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// parseCommands 按命令路径读取本地化说明，缺失或类型错误时报告对应键。
 func parseCommands(value any, issue func(string, string)) map[string]string {
 	commands, ok := value.(map[string]any)
 	if !ok {

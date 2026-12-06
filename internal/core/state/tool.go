@@ -66,6 +66,7 @@ func (s *Store) ToolPolicies(ctx context.Context) ([]ToolPolicy, error) {
 	return rows, err
 }
 
+// toolPolicyKey 用精确等值条件匹配组件 ID 与工具服务名称。
 func toolPolicyKey(pluginID, service string) clause.Expression {
 	return clause.And(clause.Eq{Column: columnPluginID, Value: pluginID}, clause.Eq{Column: columnServiceName, Value: service})
 }

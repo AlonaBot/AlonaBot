@@ -80,6 +80,8 @@ func (s *Service) Tools(id string) (ToolPolicies, error) {
 	slices.SortFunc(result.Items, func(a, b ToolPolicy) int { return cmp.Compare(toolKey(a), toolKey(b)) })
 	return result, nil
 }
+
+// toolKey 为工具策略构造区分工具与操作的键。
 func toolKey(item ToolPolicy) string {
 	if item.Operation != nil {
 		return item.Operation.PluginID + "/" + item.Operation.Name + "/operation"
@@ -126,5 +128,5 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	if err := s.opt.Store.PutProfileTools(ctx, rows); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }

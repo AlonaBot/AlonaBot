@@ -132,10 +132,12 @@ func (*plugin) OnConfigLoad(ctx context.Context, raw json.RawMessage) (json.RawM
 	return json.Marshal(object)
 }
 
+// reply 生成一条本地化的命令自动回复。
 func reply(c *sdk.CommandContext, key string, args ...any) (message.Content, error) {
 	return message.Chain{message.Text(c.T(key, args...))}, nil
 }
 
+// started 按配置决定是否模拟写入启动记录后的失败，否则记录启动完成。
 func (p *plugin) started() error {
 	if p.plugin.Config().Bool("fail_start") {
 		return errors.New("requested failure after startup database write")
@@ -144,6 +146,7 @@ func (p *plugin) started() error {
 	return nil
 }
 
+// main 在独立 Session 中运行配置和数据库示例插件。
 func main() {
 	if err := sdk.Run(New()); err != nil {
 		slog.Error("configdb stopped with an error", "err", err)

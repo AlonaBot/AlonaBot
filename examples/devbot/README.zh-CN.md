@@ -16,7 +16,7 @@
 
 下面使用已有 devbot 插件和回环 Adapter。两者都是可导入的组件工程；CLI 为它们生成独立进程入口，`main.go` 将同一组 `New()` 装配到当前进程。
 
-已有改名前的数据目录时，先停止 Core 和 devbot，再按[开发指南](../../docs/zh-CN/development/dev-run.md#开发运行与热部署)重建；本例的组件 ID 为 `alonabot-plugin-devbot` 和 `alonabot-adapter-devbot`，平台 ID 仍为 `devloop`。
+已有改名前的数据目录时，先停止 Core 和 devbot，再按[开发指南](../../docs/agent/development/dev-run.md#开发运行与热部署)重建；本例的组件 ID 为 `alonabot-plugin-devbot` 和 `alonabot-adapter-devbot`，平台 ID 仍为 `devloop`。
 
 先构建 CLI，把初始设置复制到临时数据目录，并指定回复观察文件：
 
@@ -106,7 +106,7 @@ mkdir -p $DEVBOT_DATA/plugins/alonabot-plugin-devbot
 printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonabot-plugin-devbot/config.json
 ```
 
-这会重启插件并追加 startup 记录，`<data_dir>/dev/bin/alonabot-plugin-devbot` 的字节和 mtime 保持。只改一个 Adapter 实例的设置时，只重启该实例。schema、i18n、源码、嵌入资源、manifest、go.mod/go.sum 的变化会触发重新构建；编译失败保留当前进程。轮询缺省为 500ms，可用 `--args DEV_RELOAD_POLL=1s` 调整。
+这会重启插件并追加 startup 记录，`<data_dir>/dev/bin/run-*/` 下当前二进制的内容和修改时间保持不变。只改一个 Adapter 实例的设置时，只重启该实例。schema、i18n、源码、嵌入资源、manifest、go.mod/go.sum 的变化会触发重新构建；编译失败保留当前进程。轮询缺省为 500ms，可用 `--args DEV_RELOAD_POLL=1s` 调整。
 
 ## 同进程调试
 

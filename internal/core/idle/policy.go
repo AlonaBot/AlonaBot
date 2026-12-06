@@ -58,6 +58,7 @@ func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []
 	return p
 }
 
+// residentRoute 返回要求组件常驻的路由类别，其他路由返回空串。
 func residentRoute(route *pb.RouteDescriptor) string {
 	switch route.GetKind() {
 	case pb.RouteKind_ROUTE_KIND_HTTP:

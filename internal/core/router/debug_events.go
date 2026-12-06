@@ -67,6 +67,7 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 	}
 }
 
+// debugError 将协议错误转换为调试错误；无错误时返回 nil。
 func debugError(err *pb.ErrorInfo) *debugapi.Error {
 	if err == nil {
 		return nil
@@ -75,6 +76,7 @@ func debugError(err *pb.ErrorInfo) *debugapi.Error {
 	return &debugapi.Error{Code: strings.TrimPrefix(err.Code.String(), "ERROR_CODE_"), Message: err.SafeMessage, Details: raw}
 }
 
+// publishDispatch 更新调试观察者的跟踪 ID，并向相应观察者发布分发结果。
 func (r *Router) publishDispatch(d Dispatch) {
 	r.mu.Lock()
 	if observer := r.debugEvents[d.SourceEventID]; observer != nil {

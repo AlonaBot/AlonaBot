@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -19,6 +20,7 @@ type generationSummary struct {
 	HasDB     bool      `json:"has_db"`
 }
 
+// generations 返回组件的有效与保留代次，以及各代次可用的数据库状态。
 func (s *Service) generations(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	unlock := s.lock(id)
@@ -45,7 +47,7 @@ func (s *Service) generations(w http.ResponseWriter, r *http.Request) {
 	}
 	versions := make(map[string]string)
 	for _, record := range records {
-		if record.Phase == "committed" {
+		if record.Phase == state.JournalCommitted {
 			versions[record.NewGeneration] = record.Version
 		}
 	}
@@ -58,7 +60,7 @@ func (s *Service) generations(w http.ResponseWriter, r *http.Request) {
 		}
 		version, exists := versions[generation]
 		// 开发组件共用固定代次，程序版本随当前开发登记更新；安装包取提交时的程序快照。
-		if in.Source == "dev" {
+		if in.Source == state.DevelopmentSource {
 			version, exists = in.Version, true
 		}
 		if !exists {
@@ -78,9 +80,10 @@ func (s *Service) generations(w http.ResponseWriter, r *http.Request) {
 	}{result}, nil)
 }
 
+// generationDatabase 按开发态或受管代次计算组件数据库路径。
 func (s *Service) generationDatabase(in state.Install, generation string) string {
-	if in.Source == "dev" {
+	if in.Source == state.DevelopmentSource {
 		return filepath.Join(filepath.Dir(s.opt.Packages), "plugins", in.PluginID, "dev.sqlite")
 	}
-	return filepath.Join(filepath.Dir(s.opt.Packages), "plugins", in.PluginID, "generations", generation, "db.sqlite")
+	return candidate.DatabasePath(filepath.Join(filepath.Dir(s.opt.Packages), "plugins", in.PluginID), generation)
 }

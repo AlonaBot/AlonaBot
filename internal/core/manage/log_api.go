@@ -37,6 +37,7 @@ type logFilter struct {
 	trace  string
 }
 
+// parseLogLevel 解析管理 API 的级别名，仅来源级别允许继承。
 func parseLogLevel(value string, source bool) (slog.Level, error) {
 	switch value {
 	case "debug":
@@ -61,6 +62,7 @@ func parseLogLevel(value string, source bool) (slog.Level, error) {
 	return 0, invalid("invalid log level: " + value)
 }
 
+// logQuery 解析日志来源、级别和 Trace 筛选条件。
 func logQuery(r *http.Request) (logFilter, error) {
 	query := r.URL.Query()
 	level := query.Get("level")
@@ -70,10 +72,13 @@ func logQuery(r *http.Request) (logFilter, error) {
 	parsed, err := parseLogLevel(level, false)
 	return logFilter{source: query.Get("source"), level: parsed, trace: query.Get("trace")}, err
 }
+
+// match 检查记录是否满足来源、最低日志级别和 Trace 条件。
 func (f logFilter) match(record logging.Record) bool {
 	return (f.source == "" || f.source == record.Source) && record.Level >= f.level && (f.trace == "" || f.trace == record.TraceID)
 }
 
+// logRoutes 注册近期、历史与实时日志，以及日志级别和消息摘要设置。
 func (s *Service) logRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]bool{"message_content": s.opt.Settings.Settings().LogMessageContent}, nil)
@@ -120,6 +125,7 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 	})
 }
 
+// recentLogs 从内存缓冲返回匹配筛选条件的近期记录。
 func (s *Service) recentLogs(w http.ResponseWriter, r *http.Request) {
 	filter, err := logQuery(r)
 	if err != nil {
@@ -130,6 +136,8 @@ func (s *Service) recentLogs(w http.ResponseWriter, r *http.Request) {
 	records = slices.DeleteFunc(records, func(record logging.Record) bool { return !filter.match(record) })
 	respond(w, records, nil)
 }
+
+// historyLogs 按本地日期读取历史记录并应用请求筛选条件。
 func (s *Service) historyLogs(w http.ResponseWriter, r *http.Request) {
 	filter, err := logQuery(r)
 	if err != nil {
@@ -144,6 +152,8 @@ func (s *Service) historyLogs(w http.ResponseWriter, r *http.Request) {
 	records, err := logging.Query(filepath.Join(filepath.Dir(s.opt.Packages), "logs"), date, filter.source, filter.level, filter.trace)
 	respond(w, records, err)
 }
+
+// streamLogs 订阅并流式发送符合筛选条件的日志，请求结束时取消订阅。
 func (s *Service) streamLogs(w http.ResponseWriter, r *http.Request) {
 	filter, err := logQuery(r)
 	if err != nil {
@@ -214,6 +224,7 @@ func (s *Service) logLevels() logLevels {
 	return logLevels{Global: text, Sources: sources}
 }
 
+// updateLogLevels 校验并保存级别设置，再同步实际运行级别。
 func (s *Service) updateLogLevels(ctx context.Context, request logLevelUpdate) (logLevels, error) {
 	if request.Global != nil {
 		if _, err := parseLogLevel(*request.Global, false); err != nil {
@@ -247,6 +258,7 @@ func (s *Service) updateLogLevels(ctx context.Context, request logLevelUpdate) (
 	return s.applyLogLevels(ctx, request, before, saveErr)
 }
 
+// applyLogLevels 根据设置的实际提交结果更新运行日志级别和来源覆盖，保留保存或同步错误。
 func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, before settings.Settings, saveErr error) (logLevels, error) {
 	current := s.opt.Settings.Settings()
 	// File.Update 的目录同步错误明确标示提交后失败；同值写回也可能提交并替换本次启动覆盖。

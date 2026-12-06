@@ -19,15 +19,15 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
-	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -77,19 +77,16 @@ func TestWake(t *testing.T) {
 	h := newWebUIHarness(t)
 	h.start(nil)
 	core := h.core
-	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.componentState})
-	if _, err := manager.Install(ctx, manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
-		t.Fatal(err)
-	}
+	h.expect("POST", "/api/v1/packages/install", manage.InstallRequest{Archive: archive, Confirm: true}, true, http.StatusOK, "wakeprobe")
 	h.stop()
 	settingsJSON := `{"listen":"127.0.0.1:0","base_url":"http://127.0.0.1","adapters":{"loop":{"instances":{"pipeline-instance":{}}}}}`
 	if err := os.WriteFile(filepath.Join(h.dir, settings.FileName), []byte(settingsJSON), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	loop := &pipelineAdapter{}
-	genresources.Bind(loop, genresources.Resources{Manifest: []byte("id: wake-loop\nname: Wake loop\nversion: 0.1.0\nsource: test/wake-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)})
+	resources := componentresources.Resources{Manifest: []byte("id: wake-loop\nname: Wake loop\nversion: 0.1.0\nsource: test/wake-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	coreContext, cancelCore := context.WithCancel(ctx)
-	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop)}})
+	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []runtime.DevelopmentSource{development.AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources}).Resolve}})
 	if err != nil {
 		cancelCore()
 		t.Fatal(err)
@@ -103,11 +100,16 @@ func TestWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(ctx, id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
-	dbPath := filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite")
+	previous, ok := core.assembly.router.Caller(id)
+	if !ok {
+		t.Fatal("enabled plugin did not publish its session")
+	}
+
+	dbPath := filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -115,15 +117,9 @@ func TestWake(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	stopIdle := func() error {
 		return core.operation(ctx, func(context.Context) error {
-			for _, r := range core.components {
-				if r != nil && r.id == id {
-					return core.stopComponent(r, time.Now(), host.NewStopTiming(core.values), pb.StopReason_STOP_REASON_IDLE)
-				}
-			}
-			return errors.New("plugin component missing")
+			return core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_IDLE)
 		})
 	}
-	previous := original
 	for _, kind := range []string{"command", "service", "http"} {
 		t.Run(kind, func(t *testing.T) {
 			if err := stopIdle(); err != nil {
@@ -219,11 +215,13 @@ func TestWake(t *testing.T) {
 			case <-time.After(pipelineTimeout):
 				t.Fatal("wake did not deliver")
 			}
+
 			current, ok := core.assembly.router.Caller(id)
-			if !ok || current == previous || current.GenerationID != original.GenerationID {
-				t.Fatalf("Session/generation: before=%+v after=%+v", previous, current)
+			if !ok || current.SessionKey == previous.SessionKey || current.GenerationID != initialGeneration {
+				t.Fatalf("expected a new session in generation %q: before=%+v after=%+v", initialGeneration, previous, current)
 			}
 			previous = current
+
 			if err := stopIdle(); wire.CodeOf(err) != pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
 				t.Fatalf("idle stop during real activity=%v", err)
 			}
@@ -239,7 +237,7 @@ func TestWake(t *testing.T) {
 				return err == nil
 			})
 			generation, err := core.store.Active(ctx, id)
-			if err != nil || generation != original.GenerationID {
+			if err != nil || generation != initialGeneration {
 				t.Fatalf("generation=%q error=%v", generation, err)
 			}
 			snapshot, err := core.store.GenerationConfig(ctx, generation)
@@ -269,8 +267,9 @@ import (
  pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/rule"
- "github.com/AlonaBot/AlonaBot/sdk/service"
+ "github.com/AlonaBot/AlonaBot/sdk/rpc"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func observe(kind string) error {
  response, err := http.Get("AUDIT_URL/"+kind)
@@ -279,6 +278,7 @@ func observe(kind string) error {
  closeErr := response.Body.Close()
  if err != nil { return err }; return closeErr
 }
+
 // New 构造唤醒探针，检查迁移状态并记录命令、服务与 HTTP 的触发。
 func New() *sdk.Plugin {
  p := sdk.NewPlugin()
@@ -293,12 +293,12 @@ func New() *sdk.Plugin {
  p.Command("ping").Rule(rule.ToMe()).Handle(func(c *sdk.CommandContext) error {
   ev:=c.Event();if c.User()!="loop:alice" || c.Session()!="loop:group#topic" || ev.Actor.ExternalUserID!="alice" { return fmt.Errorf("trusted command context changed") };return observe("command")
  })
- service.Serve(p, service.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.ServiceContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
+ rpc.Register(p, rpc.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.RPCContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
   if err := observe("service"); err != nil { return nil,err }; return &pb.PublishResponse{EventId:in.EventName},nil
  })
- p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request) {
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   if err := observe("http"); err != nil { http.Error(w,err.Error(),500); return }; io.WriteString(w,"once")
- })
+ })})
  return p
 }
 func main() { if err := sdk.Run(New()); err != nil { panic(err) } }

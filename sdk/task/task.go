@@ -34,7 +34,7 @@ func Define[T any](name string) Type[T] { return Type[T]{name: name} }
 
 // Builder 收集类型化任务；Handle 结束登记。
 type Builder[T any] struct {
-	scope   *registry.Scope[*sdk.ServiceContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, permissionapi.Permission]
+	scope   *registry.Scope[*sdk.RPCContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, permissionapi.Permission]
 	handles int
 	handler func(*sdk.TaskContext, T) error
 }
@@ -114,6 +114,7 @@ func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...Option) 
 	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_Cron{Cron: expr}}, args, opts)
 }
 
+// set 编码任务参数并提交给 Core，更新 trigger 的时区，成功时返回显式或生成的 key。
 func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, opts []Option) (string, error) {
 	// 1. 先走既有业务门禁，再编码作者输入；非法组合不发出请求。
 	if _, err := registry.Session(ctx); err != nil {
@@ -201,6 +202,7 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 	}
 }
 
+// decodeTaskArgs 在目标参数对象中解码 JSON，拒绝非对象载荷。
 func decodeTaskArgs[T any](payload string, args *T) error {
 	if !validate.IsJSONObject([]byte(payload)) {
 		return errors.New("parameters must be a JSON object")
@@ -208,6 +210,7 @@ func decodeTaskArgs[T any](payload string, args *T) error {
 	return json.Unmarshal([]byte(payload), args)
 }
 
+// optionalTaskTime 转换可选 Unix 毫秒时间，未提供时返回 nil。
 func optionalTaskTime(ms *int64) *time.Time {
 	if ms == nil {
 		return nil

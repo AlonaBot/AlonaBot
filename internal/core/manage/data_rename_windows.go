@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// dataRenameAt 在 Windows 上固定源和目标的目录路径后执行独占重命名。
 func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (err error) {
 	var guards []*os.File
 	defer func() {

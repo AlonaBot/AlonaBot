@@ -102,6 +102,7 @@ func (p *Policy) Overrides(ctx context.Context, pluginID string) ([]ScopedOverri
 	return overrides, nil
 }
 
+// checkScope 校验插件、命令组或路由覆盖所需的字段。
 func checkScope(s Scope) error {
 	switch s.Kind {
 	case ScopePlugin:
@@ -124,6 +125,7 @@ func checkScope(s Scope) error {
 	return nil
 }
 
+// scopeKey 将命令覆盖作用域编码为状态库键。
 func scopeKey(s Scope) string {
 	switch s.Kind {
 	case ScopePlugin:
@@ -136,6 +138,7 @@ func scopeKey(s Scope) string {
 	}
 }
 
+// storedScope 将状态库键还原为命令覆盖作用域，拒绝未知前缀。
 func storedScope(key string) (Scope, error) {
 	switch {
 	case key == pluginScopeKey:
@@ -202,6 +205,7 @@ func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.Ro
 	return enabled, slices.Clone(permissions), nil
 }
 
+// commandState 按插件、命令组和路由的顺序计算命令启用状态与权限覆盖。
 func commandState(rows []state.CommandPolicy, route *pb.RouteDescriptor) (bool, []string) {
 	overrides := make(map[string]state.CommandPolicy, len(rows))
 	for _, row := range rows {

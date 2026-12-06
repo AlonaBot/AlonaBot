@@ -55,11 +55,11 @@ Preinstalled components are listed in [`internal/core/trust/preinstall.yaml`](in
 | --- | --- |
 | Install, configure, upgrade or back up a bot | [User documentation](https://alonabot.github.io/en/docs/usage/install) |
 | Write a plugin, Adapter or Agent | [Plugin guide](https://alonabot.github.io/en/docs/tutorial/project) |
-| Understand how AlonaBot works | [Design guide](docs/en/concepts/README.md) |
-| Change Core, SDK or WebUI | [Development](docs/en/development/README.md) · [Architecture](docs/zh-CN/architecture/README.md) |
+| Understand how AlonaBot works | [Design guide](docs/agent/concepts/README.md) |
+| Change Core, SDK or WebUI | [Development](docs/agent/development/README.md) · [Architecture](docs/agent/architecture/README.md) |
 | Report a problem, submit a fix or improve documentation | [Contributing](CONTRIBUTING.md) |
-| Look up management APIs and protocol behavior | [Management API](docs/en/reference/management/api.md#management-api) · [Protocol and sessions](docs/en/development/protocol-behavior.md#protocol-and-session-behavior) |
-| Build and verify release artifacts | [Release maintenance](docs/releasing.md) |
+| Look up management APIs and protocol behavior | [Management API](docs/agent/reference/management/api.md#管理-api) · [Protocol and sessions](docs/agent/development/protocol-behavior.md#协议与会话行为) |
+| Build and verify release artifacts | [Release maintenance](docs/agent/releasing.md) |
 
 Contributions to fixes, platform support, documentation and community components are welcome. Include the version, operating system and reproduction steps when reporting a problem, and redact logs and configuration before sharing them. Discuss larger changes in an Issue first.
 

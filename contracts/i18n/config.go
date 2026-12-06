@@ -20,6 +20,7 @@ func (c *Catalog) Metadata(locales []string, key, source string) string {
 	return source
 }
 
+// checkMetadata 核对配置译文允许使用的文字属性。
 func checkMetadata(value any, issue func(string, string)) {
 	fields, ok := value.(map[string]any)
 	if !ok {
@@ -36,6 +37,7 @@ func checkMetadata(value any, issue func(string, string)) {
 	}
 }
 
+// checkFields 根据原配置 Schema 检查字段译文。
 func checkFields(value any, path string, issue func(string, string)) {
 	fields, ok := value.(map[string]any)
 	if !ok {
@@ -47,7 +49,7 @@ func checkFields(value any, path string, issue func(string, string)) {
 	}
 }
 
-// 模板和字段各自允许的覆盖键不同；items 都进入同一字段结构。
+// checkOverride 核对模板或字段允许的翻译覆盖键，items 统一按字段结构检查。
 func checkOverride(value any, path string, template bool, issue func(string, string)) {
 	fields, ok := value.(map[string]any)
 	if !ok {

@@ -103,6 +103,7 @@ func (f *File) TrialInstances(adapterID string, schema *configschema.Schema) []I
 	return prepareInstances(f.document, adapterID, schema, nil).problems
 }
 
+// prepareInstances 按实例 Schema 校验配置并收集可用值与问题；有替换值时修改文档副本。
 func prepareInstances(document *Document, adapterID string, schema *configschema.Schema, replacements map[string]json.RawMessage) instancePreparation {
 	prepared := instancePreparation{ready: make(map[string]json.RawMessage), corrections: make(map[string][]configschema.Correction), unknown: make(map[string][]string), configurations: make(map[string]json.RawMessage)}
 	if len(replacements) != 0 {

@@ -92,6 +92,7 @@ func valueProblem(f *Field, value any, path string) *Problem {
 	return nil
 }
 
+// templateProblem 检查值是否恰好选中一个已声明的模板，再校验该模板的字段对象。
 func templateProblem(f *Field, value any, path string) *Problem {
 	object, ok := value.(map[string]any)
 	if !ok || len(object) != 1 {

@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 )
 
+// coreTelemetry 校验观测窗口后返回 Core 遥测快照，未启用时返回未找到。
 func (s *Service) coreTelemetry(w http.ResponseWriter, r *http.Request) {
 	if s.opt.Telemetry == nil {
 		respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "core telemetry is not enabled"})

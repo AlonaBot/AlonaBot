@@ -25,10 +25,14 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 	}
 	var failures []error
 	for _, record := range records {
-		if record.Phase == phaseCommitted || record.Phase == phaseCleaned {
+		if !record.Unfinished() {
 			continue
 		}
 		if slices.Contains(blocked, record.PluginID) {
+			continue
+		}
+		if o.opt.Blocked != nil && o.opt.Blocked(record.PluginID) {
+			blocked = append(blocked, record.PluginID)
 			continue
 		}
 		if err := o.recoverOperation(ctx, record); err != nil {
@@ -43,15 +47,14 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 	return blocked, errors.Join(failures...)
 }
 
+// recoverOperation 持系统锁回收持久记录指向的未提交资源。
 func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journal) (err error) {
-	unlock := o.lock(record.PluginID)
-	defer unlock()
 	unlockState := o.opt.Store.LockPlugin(record.PluginID)
 	defer unlockState()
 
 	// 1. 只按状态库身份定位资源，清理全程持跨代次系统锁，防止旧写入者与回收重叠。
 	switch record.Phase {
-	case phaseStarted, phaseStoppedOld, phaseCandidateReady, phasePrepared, phaseFailed:
+	case state.JournalStarted, state.JournalStoppedOld, state.JournalCandidateReady, state.JournalPrepared, state.JournalFailed:
 	default:
 		return precondition("unknown journal recovery phase: " + record.Phase)
 	}
@@ -89,10 +92,10 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	}
 
 	// 2. started 也可能已创建目录但尚未登记数据库路径；代次 ID 足以确定候选清理范围。
-	r := &Result{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true, databaseOwned: true,
-		Prepared: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
-			DatabasePath: filepath.Join(pluginDir, "generations", record.NewGeneration, "db.sqlite")}}
-	if err := o.save(ctx, r, phaseFailed); err != nil {
+	r := &PreparedCandidate{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true,
+		Database: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
+			DatabasePath: candidate.DatabasePath(pluginDir, record.NewGeneration)}}
+	if err := o.save(ctx, r, state.JournalFailed); err != nil {
 		return err
 	}
 	if err := o.discardGeneration(ctx, r); err != nil {
@@ -103,5 +106,5 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	}
 	r.record.SessionID = nil
 	r.record.PackageDir = ""
-	return o.save(ctx, r, phaseCleaned)
+	return o.save(ctx, r, state.JournalCleaned)
 }

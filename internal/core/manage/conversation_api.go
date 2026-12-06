@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 )
@@ -16,6 +15,7 @@ type conversationSummary struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// conversationRoutes 注册已安装插件的会话目录与条目查询。
 func (s *Service) conversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -60,12 +60,10 @@ func (s *Service) deleteConversation(w http.ResponseWriter, r *http.Request) boo
 	if err != nil {
 		// 会话服务的键校验返回普通错误；在进入状态库前的失败按请求错误呈现。
 		// 会话键由服务校验，保留服务给出的完整错误文本。
-		if key == "" || len(key) > conversationKeyBytes || !utf8.ValidString(key) {
+		if !conversation.ValidKey(key) {
 			err = invalid(err.Error())
 		}
 	}
 	respond(w, struct{}{}, err)
 	return true
 }
-
-const conversationKeyBytes = 256

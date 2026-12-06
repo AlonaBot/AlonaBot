@@ -64,6 +64,9 @@ type ProfileOverride struct {
 // TableName 指定字段覆盖表。
 func (ProfileOverride) TableName() string { return "profile_override" }
 
+// ProfileOverrideValidator 校验事务中的候选覆盖，只读取传入的行与调用方已绑定的 Schema。
+type ProfileOverrideValidator func([]ProfileOverride) error
+
 // ProfilePlugin 保存配置文件内的插件开关；缺行表示启用。
 type ProfilePlugin struct {
 	ProfileID string `gorm:"column:profile_id;primaryKey"`
@@ -119,9 +122,10 @@ func (s *Store) Profiles(ctx context.Context) (ProfileSnapshot, error) {
 	return result, err
 }
 
-// CreateProfile 分配创建顺序，并在同一事务内复制来源的设置；不复制指定。
-func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string) error {
+// CreateProfile 分配创建顺序并复制来源的设置，会话指定留在来源。复制后的全部覆盖由 validate 校验，失败时回滚。
+func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string, validate ProfileOverrideValidator) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 为新配置文件分配顺序和身份。
 		var last Profile
 		if err := tx.Order(clause.OrderByColumn{Column: clause.Column{Name: columnProfileSequence}, Desc: true}).Take(&last).Error; err != nil {
 			return err
@@ -133,6 +137,8 @@ func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string)
 		if copyFrom == "" {
 			return nil
 		}
+
+		// 2. 保留来源的原始设置，包括历史覆盖和会话访问列表。
 		var source Profile
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: copyFrom}).Take(&source).Error; err != nil {
 			return err
@@ -181,9 +187,13 @@ func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string)
 		}
 		if access.ProfileID != "" {
 			access.ProfileID = row.ID
-			return tx.Create(&access).Error
+			if err := tx.Create(&access).Error; err != nil {
+				return err
+			}
 		}
-		return nil
+
+		// 3. 校验实际复制结果，任一插件超限便撤销整次创建。
+		return validateProfileOverrides(tx, "", validate)
 	})
 }
 
@@ -230,9 +240,10 @@ func (s *Store) DeleteSessionProfileAssignments(ctx context.Context, instance, s
 	return query.Delete(&ProfileAssignment{}).Error
 }
 
-// PatchProfilePlugin 同时保存开关与字段覆盖；null 删除字段，调用方已完成全部校验。
-func (s *Store) PatchProfilePlugin(ctx context.Context, profileID, pluginID string, enabled *bool, values map[string]json.RawMessage) error {
+// PatchProfilePlugin 原子更新开关与覆盖；validate 校验更新后的插件覆盖全集，nil 跳过集合校验。
+func (s *Store) PatchProfilePlugin(ctx context.Context, profileID, pluginID string, enabled *bool, values map[string]json.RawMessage, validate ProfileOverrideValidator) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 写入开关与覆盖，null 删除指定的覆盖。
 		if enabled != nil {
 			row := ProfilePlugin{ProfileID: profileID, PluginID: pluginID, Enabled: *enabled}
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error; err != nil {
@@ -249,8 +260,23 @@ func (s *Store) PatchProfilePlugin(ctx context.Context, profileID, pluginID stri
 				return err
 			}
 		}
-		return nil
+
+		// 2. 用同一事务的候选行校验插件的覆盖全集。
+		return validateProfileOverrides(tx, pluginID, validate)
 	})
+}
+
+// validateProfileOverrides 将当前事务的候选覆盖交给纯校验回调；pluginID 为空时读取所有插件。
+func validateProfileOverrides(tx *gorm.DB, pluginID string, validate ProfileOverrideValidator) error {
+	if validate == nil {
+		return nil
+	}
+
+	var rows []ProfileOverride
+	if err := tx.Where(&ProfileOverride{PluginID: pluginID}).Find(&rows).Error; err != nil {
+		return err
+	}
+	return validate(rows)
 }
 
 // PutProfilePlatform 替换配置文件的平台设置。

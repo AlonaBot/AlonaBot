@@ -27,6 +27,7 @@ func (s *Store) AddReadServices(m *router.Mux, readers *adapter.Registry, dispat
 	}))
 }
 
+// read 解码协议读取请求并返回指定媒体块。
 func (s *Store) read(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	request := &pb.ReadRequest{}
 	if err := decode(in, request); err != nil {
@@ -63,6 +64,7 @@ func (s *Store) ReadDebugIncoming(ctx context.Context, c router.Caller, instance
 	return s.readChunk(ctx, c, &pb.ReadRequest{Token: access.Token, Offset: request.Offset, Length: request.Length})
 }
 
+// readChunk 以调用方 Session 核验令牌并读取指定字节范围，返回下一偏移和文件结束标记。
 func (s *Store) readChunk(ctx context.Context, c router.Caller, request *pb.ReadRequest) wire.Response {
 	if request.Length == 0 || request.Length > wire.MaxMediaChunk {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, errors.New("invalid media read length"))
@@ -119,6 +121,7 @@ func (s *Store) readChunk(ctx context.Context, c router.Caller, request *pb.Read
 	return response(&pb.ReadResponse{Data: data, NextOffset: next, Eof: next == file.Size})
 }
 
+// fetchIncoming 将平台媒体写入独占文件，返回实际大小和摘要。失败时删除不完整文件。
 func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingObject, reader adapter.MediaReader, reserved int64) (result File, err error) {
 	path := filepath.Join(s.dir, id)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)

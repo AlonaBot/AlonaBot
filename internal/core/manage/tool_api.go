@@ -29,6 +29,7 @@ type toolPolicyUpdate struct {
 	Policy   string `json:"policy"`
 }
 
+// toolRoutes 注册工具策略查询和写入，批量修改先完整校验再事务提交。
 func (s *Service) toolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		entries, err := s.opt.Tools.Policies(r.Context())
@@ -101,6 +102,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 	})
 }
 
+// checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
 func (s *Service) checkToolPolicy(r *http.Request, item toolPolicyUpdate) (state.ToolPolicy, error) {
 	row := state.ToolPolicy{PluginID: item.PluginID, Service: item.Service}
 	if !validate.IsServiceName(item.Service) {
@@ -131,6 +133,7 @@ func (s *Service) checkToolPolicy(r *http.Request, item toolPolicyUpdate) (state
 	return row, err
 }
 
+// toolEffectName 将协议中的工具副作用转换为管理 API 名称。
 func toolEffectName(value pb.ToolEffect) string {
 	switch value {
 	case pb.ToolEffect_TOOL_EFFECT_READ_ONLY:
@@ -144,6 +147,7 @@ func toolEffectName(value pb.ToolEffect) string {
 	}
 }
 
+// toolPolicyName 将协议中的工具策略转换为管理 API 名称。
 func toolPolicyName(value pb.ToolPolicy) string {
 	switch value {
 	case pb.ToolPolicy_TOOL_POLICY_ALLOW:

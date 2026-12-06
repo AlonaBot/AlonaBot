@@ -169,6 +169,27 @@ func (s *Store) Redact(snapshot []byte) ([]byte, error) {
 	return json.Marshal(result)
 }
 
+// CollectGenerationSnapshots 以全部代次、Pending 和编辑文件保护候选清理后的 secret。
+func (s *Store) CollectGenerationSnapshots(ctx context.Context, pluginID, snapshotPath string) error {
+	snapshots, err := s.state.PluginGenerationConfigs(ctx, pluginID)
+	if err != nil {
+		return err
+	}
+	protected := make([][]byte, 0, len(snapshots)+1)
+	for _, snapshot := range snapshots {
+		protected = append(protected, []byte(snapshot))
+	}
+	pending, err := s.state.GetPendingConfig(ctx, pluginID)
+	if err != nil && !errors.Is(err, state.ErrNotFound) {
+		return err
+	}
+	if err == nil {
+		protected = append(protected, []byte(pending.ConfigJSON))
+	}
+	_, err = s.Collect(ctx, pluginID, protected, snapshotPath)
+	return err
+}
+
 // Collect 删除该插件中未被 protected 或编辑文件引用的版本。
 // 编辑文件未完成时记录原因并暂缓删除；状态快照或文件读取失败返回完整错误。
 func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte, snapshotPath string) (int, error) {
@@ -222,6 +243,7 @@ func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte
 	return s.state.DeleteSecrets(ctx, pluginID, unused)
 }
 
+// read 按组件身份读取秘密，区分权限不符、记录缺失与存储故障。
 func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (state.Secret, error) {
 	row, err := s.state.GetSecret(ctx, pluginID, id)
 	switch {
@@ -235,6 +257,7 @@ func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (s
 	return row, nil
 }
 
+// pathError 在协议错误中附上字段路径，避免暴露字段值。
 func pathError(code pb.ErrorCode, path []string, reason string) error {
 	return &validate.Error{Code: code, Message: reason + " at " + displayPath(path)}
 }

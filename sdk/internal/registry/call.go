@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"reflect"
+	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -46,6 +48,15 @@ var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]
 // Parent 返回 Handler 的入站调用和当前有效状态；后台返回 nil。
 var Parent func(context.Context) (*wire.Inbound, bool)
 
+// ActiveParent 返回有效父调用；后台调用返回 nil，Handler 退出后的关联返回 FailedPrecondition。
+func ActiveParent(ctx context.Context) (*wire.Inbound, error) {
+	parent, active := Parent(ctx)
+	if parent != nil && !active {
+		return nil, errcode.FailedPrecondition.New("handler context has expired")
+	}
+	return parent, nil
+}
+
 // Action 连接独立平台动作，沿用消息发送的同一选项类型。
 var Action func(context.Context, string, string, uint32, any, ...SendOption) (json.RawMessage, error)
 
@@ -55,14 +66,33 @@ type ProtoSpec[In, Out any] struct{ target string }
 // Proto 声明 SDK 内部的 Protobuf 固定服务。
 func Proto[In, Out any](target string) ProtoSpec[In, Out] { return ProtoSpec[In, Out]{target: target} }
 
-// NewMessage 按 Protobuf 类型创建新的输出消息。
+// CheckProtoTypes 校验 RPC 的输入输出为具体具名消息，允许指向具名消息的指针。
+func CheckProtoTypes[In, Out any]() error {
+	for _, typ := range [...]reflect.Type{reflect.TypeFor[In](), reflect.TypeFor[Out]()} {
+		named := typ
+		if typ.Kind() == reflect.Pointer {
+			named = typ.Elem()
+		}
+		if named.Kind() == reflect.Interface || named.PkgPath() == "" || strings.Contains(named.Name(), "[") {
+			return errcode.InvalidArgument.Errorf("protobuf type must be a concrete named message type: %s", typ)
+		}
+	}
+	return nil
+}
+
+// NewMessage 为已校验的具体 Protobuf 类型创建新消息。
 func NewMessage[T any]() proto.Message {
 	var message T
 	return any(message).(proto.Message).ProtoReflect().Type().New().Interface()
 }
 
-// Call 沿用 SDK 的就绪门禁与父调用关联。
+// Call 调用 SDK 的固定端点，成功响应必须带有声明的 Protobuf 载荷。
 func (s ProtoSpec[In, Out]) Call(ctx context.Context, in In) (Out, error) {
+	return CallProto[In, Out](ctx, s.target, in, true)
+}
+
+// CallProto 经同一父调用链发送 Protobuf，保留载荷与调用错误。requireOutput 要求成功响应带有载荷。
+func CallProto[In, Out any](ctx context.Context, target string, in In, requireOutput bool) (Out, error) {
 	// 1. 通过就绪门禁后编码请求，沿当前调用关系发送。
 	var zero Out
 	session, err := Session(ctx)
@@ -71,17 +101,17 @@ func (s ProtoSpec[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 	}
 	payload, err := EncodeProtoPayload(any(in).(proto.Message))
 	if err != nil {
-		return zero, &errcode.Error{Code: errcode.InvalidArgument, Message: "encode service input: " + err.Error()}
+		return zero, errors.Join(errcode.InvalidArgument.New("encode service input"), err)
 	}
-	response, callErr := Call(ctx, session, s.target, payload)
+	response, callErr := Call(ctx, session, target, payload)
 
 	// 2. 响应若带载荷，即使同时有调用错误，也保留解码结果。
-	if response.SchemaID == "" && callErr != nil {
+	if response.SchemaID == "" && (callErr != nil || !requireOutput) {
 		return zero, callErr
 	}
 	out := NewMessage[Out]()
 	if err := Decode(response, out); err != nil {
-		return zero, errors.Join(callErr, &errcode.Error{Code: errcode.Internal, Message: "decode service output: " + err.Error()})
+		return zero, errors.Join(callErr, errcode.Internal.New("decode service output"), err)
 	}
 	return out.(Out), callErr
 }

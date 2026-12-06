@@ -42,6 +42,7 @@ func OpenSQLite(ctx context.Context, path string) (*gorm.DB, error) {
 	return wrapped, nil
 }
 
+// wrap 为受管 SQLite 连接池初始化 GORM，初始化失败时保留错误及专用连接归还错误。
 func wrap(ctx context.Context, db *sql.DB) (*gorm.DB, error) {
 	// libtnb 初始化时以 Background 查询 SQLite 版本；先按调用方 ctx 取得物理连接，
 	// 避免单连接池被事务占用时，初始化查询忽略迁移取消并一直等待。

@@ -73,6 +73,7 @@ func New() *sdk.Plugin {
 	return p
 }
 
+// nextCount 在受管 SQLite 中递增计数并读取写入后的值。
 func nextCount(ctx context.Context) (int64, error) {
 	db, err := sqlitedb.Open(ctx)
 	if err != nil {
@@ -83,6 +84,7 @@ func nextCount(ctx context.Context) (int64, error) {
 	return value, err
 }
 
+// buttons 发送带 URL 按钮的消息，平台不支持时回退到纯文本。
 func buttons(c *sdk.CommandContext) error {
 	_, err := c.Send(message.Chain{
 		message.Text(c.T("buttons")),
@@ -94,6 +96,7 @@ func buttons(c *sdk.CommandContext) error {
 	return err
 }
 
+// edit 先发送初始文本，再按返回的消息句柄编辑为更新后的文本。
 func edit(c *sdk.CommandContext) error {
 	sent, err := c.Send(message.Text(c.T("before_edit")))
 	if err != nil {
@@ -103,6 +106,7 @@ func edit(c *sdk.CommandContext) error {
 	return err
 }
 
+// ask 在延续中发送提示并等待答案，收到后向续接事件回复原文。
 func ask(c *sdk.CommandContext) error {
 	return c.Continue(func(c *sdk.ContinuationContext) error {
 		if _, err := c.Send(message.Text(c.T("question"))); err != nil {

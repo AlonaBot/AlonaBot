@@ -1,0 +1,199 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"sync/atomic"
+	"time"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+)
+
+// runningComponent 保存一次外部进程或同进程 Session，退出观察者结束后才由 Core 替换。
+type runningComponent struct {
+	adapterFixture *inproc.AdapterFixture
+	activity       bool // installedSpec 显式绑定 Waker 的进程；原 Launch 调用保持原活动路径。
+	id             string
+	install        state.Install // 独立进程恢复时复用安装身份与已提交代次。
+	caller         router.Caller
+	instance       *host.Instance
+	process        *supervisor.Running // 仅独立进程设置。
+	remote         *remote.Process
+	listener       net.Listener
+	conn           *wire.Conn
+	finished       chan struct{} // SDK goroutine 返回后关闭，并发布 runErr。
+	runErr         error
+	schemas        componentOptionSchemas
+	startedAt      time.Time
+	prepared       *supervisor.Prepared
+	watched        bool
+	exitCleanup    *exitCleanup // 队列登记的退出清理，显式停止可接收同一结果。
+	bound          bool         // 已发布的业务绑定由本槽直接撤销。
+	stopping       bool         // 显式停止已经接纳。
+	stopReason     pb.StopReason
+	committed      bool // 本次 Journal 已提交，即使同步编辑快照失败也交回本代次。
+	view           atomic.Pointer[projection]
+	failure        error // 提交后激活或装配错误。
+	cleanupErr     error
+	released       bool
+	attached       chan struct{} // 本 Session 的 Router/Scheduler 装配完成后关闭，发布 attachErr。
+	attachErr      error
+}
+
+// exited 返回资源运行端的首次退出信号。
+func (r *runningComponent) exited() <-chan struct{} {
+	if r.process != nil {
+		return r.process.Process.Exited()
+	}
+	if r.prepared != nil {
+		return r.prepared.Process().Exited()
+	}
+	return r.finished
+}
+
+// Exited 在 SDK 入口返回并交还资源后关闭。
+func (r *runningComponent) Exited() <-chan struct{} { return r.finished }
+
+// WaitTree 等待同进程入口返回，截止时仍占用资源则返回 false。
+func (r *runningComponent) WaitTree(deadline time.Time) (bool, error) {
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-r.finished:
+		return true, nil
+	case <-timer.C:
+		return false, nil
+	}
+}
+
+// KillTree 报告超过停止预算的同进程组件。
+func (r *runningComponent) KillTree() error {
+	select {
+	case <-r.finished:
+		return nil
+	default:
+		return fmt.Errorf("in-process component %s did not exit within STOP_TOTAL", r.id)
+	}
+}
+
+// handler 为当前 Session 装配共享服务和 Adapter 私有服务，并绑定其真实进程状态。
+func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handler {
+	r.attached = make(chan struct{})
+	bound := a.mux.For(r.caller)
+	shared := func(ctx context.Context, in *wire.Inbound) wire.Response {
+		if r.activity {
+			select { // 发布装配结果后再读取本次 Instance，覆盖插件主动发起的所有业务。
+			case <-r.attached:
+			case <-ctx.Done():
+				return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_CANCELLED, SafeMessage: ctx.Err().Error()}}
+			}
+			if r.attachErr != nil {
+				return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin Session could not attach"}}
+			}
+		}
+		switch in.Target {
+		case wire.ServiceTaskSet, wire.ServiceTaskCancel, wire.ServiceTaskList, wire.ServiceJobPause, wire.ServiceJobResume, wire.ServiceJobStatus:
+			// ACTIVATED 后读循环立即接纳请求；等待本 Session 装配，避免首请求越过发布。
+			select {
+			case <-r.attached:
+				if r.attachErr != nil {
+					return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "task services could not attach this Session"}}
+				}
+			case <-ctx.Done():
+				code := pb.ErrorCode_ERROR_CODE_CANCELLED
+				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+					code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+				}
+				return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: "task service ended while waiting for Session attachment"}}
+			}
+		}
+		return bound(ctx, in)
+	}
+	if install.Role != state.RoleAdapter {
+		return shared
+	}
+	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,
+		StartCommandSync: a.router.StartCommandSync, StopCommandSync: a.router.StopCommandSync})
+	// Adapter 私有服务按 Session 建独立 Mux，多个 Adapter 不会重复登记固定服务名。
+	local := router.NewMux()
+	r.remote.Services(local)
+	private := local.For(r.caller)
+	return func(ctx context.Context, in *wire.Inbound) wire.Response {
+		switch in.Target {
+		case wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus:
+			return private(ctx, in)
+		default:
+			return shared(ctx, in)
+		}
+	}
+}
+
+// attach 将本次 Session 发布到业务分发表。
+func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
+	defer func() {
+		r.attachErr = err
+		close(r.attached)
+		if err == nil && r.activity {
+			a.waker.Ready(r.process)
+		}
+	}()
+	r.bound = true
+	a.publish(r)
+	plugin := router.FromInstance(r.instance)
+	if r.activity {
+		a.wakeSessions.Store(r.caller, r.instance.Session)
+		plugin = router.WithActivity(plugin, func() (func(), error) { return a.waker.AcquireActivity(r.id, r.instance.Session) })
+	}
+	r.schemas.generation = r.caller.GenerationID
+	a.schemas.Store(r.id, r.schemas)
+	a.router.Attach(plugin, r.caller)
+	a.pubsub.Attach(plugin, r.caller)
+	if r.process == nil {
+		if a.http != nil && r.instance.HTTPListener != nil {
+			a.http.Bind(r.id, r.instance.GenerationID, r.instance.HTTPListener, r.instance.HTTPProxyToken, r.instance.Routes, r.install.Role)
+		}
+		if err := a.scheduler.Attach(ctx, plugin, a.scheduler.Now()); err != nil {
+			a.detach(r)
+			return fmt.Errorf("attach scheduler: %w", err)
+		}
+	}
+	if r.remote != nil {
+		return r.remote.Bind(ctx, r.instance, r.caller)
+	}
+	return nil
+}
+
+// detach 撤销当前槽已经发布的业务入口，允许 Supervisor 在逐插件锁内直接调用。
+func (a *Runtime) detach(r *runningComponent) {
+	if a.current(r.id) != r || !r.bound {
+		return
+	}
+	r.bound = false
+	a.router.Detach(r.id)
+	a.pubsub.Detach(r.id)
+	if r.process == nil {
+		a.scheduler.Detach(r.id)
+	}
+	if a.http != nil {
+		a.http.Unbind(r.id, r.instance.GenerationID, r.instance.HTTPProxyToken)
+	}
+	if r.remote != nil {
+		r.remote.Unbind()
+	}
+	a.wakeSessions.Delete(r.caller)
+	a.broker.Release(r.caller)
+	if err := a.messages.Release(r.caller); err != nil {
+		slog.Error(fmt.Sprintf("Failed to release reply decorations for component %s: %v", r.id, err), "plugin_id", r.id, "error", err)
+	}
+	a.media.ReleaseSession(r.caller.SessionKey)
+}

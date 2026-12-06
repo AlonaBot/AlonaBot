@@ -27,8 +27,8 @@ func (b *Broker) requireCapability(c router.Caller, name string) *pb.ErrorInfo {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "caller session is no longer active"}
 	}
 
-	if !b.router.SupportsCapability(c, name, wire.ServiceCapabilityVersion) {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: fmt.Sprintf("protocol capability %s@%d is not negotiated", name, wire.ServiceCapabilityVersion)}
+	if !b.router.SupportsCapability(c, name, validate.ServiceCapabilityVersion) {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: fmt.Sprintf("protocol capability %s@%d is not negotiated", name, validate.ServiceCapabilityVersion)}
 	}
 	return nil
 }
@@ -61,7 +61,7 @@ func encodePayload(message proto.Message) wire.Response {
 // 载荷编码或 Schema 不符时返回 INVALID_ARGUMENT，解析 Agent 身份失败时返回 INTERNAL。
 func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 调用方须已协商服务发现能力；请求按 ServiceDiscoverRequest 解码。
-	if err := b.requireCapability(c, wire.CapabilityServiceDiscover); err != nil {
+	if err := b.requireCapability(c, validate.CapabilityServiceDiscover); err != nil {
 		return wire.Response{Err: err}
 	}
 	request := &pb.ServiceDiscoverRequest{}

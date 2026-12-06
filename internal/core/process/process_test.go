@@ -85,7 +85,7 @@ func spec(mode string, extra map[string]string) Spec {
 	return Spec{PluginID: "demo", Path: os.Args[0], Args: []string{"-test.run=^$"}, Env: env}
 }
 
-// 插件只收到白名单变量与会话变量，Core 的管理凭证与其他插件的凭证不会泄漏。
+// TestMinimalEnvWithoutAdminCredentials 验证子进程只获得允许的环境变量和明确传入的 Session 凭据。
 func TestMinimalEnvWithoutAdminCredentials(t *testing.T) {
 	t.Setenv("ALONABOT_ADMIN_TOKEN", "must-not-leak")
 	t.Setenv("OTHER_PLUGIN_SECRET", "must-not-leak")
@@ -144,7 +144,7 @@ func TestLogsTaggedWithPluginID(t *testing.T) {
 	}
 }
 
-// 退出码如实记录在 ExitState 中。
+// TestExitStatus 验证进程退出后保留真实退出码。
 func TestExitStatus(t *testing.T) {
 	p, err := Start(spec("exit3", nil), (&logSink{}).log)
 	if err != nil {
@@ -156,7 +156,7 @@ func TestExitStatus(t *testing.T) {
 	}
 }
 
-// stdio 模式下 stdin/stdout 是协议管道、不进入日志，stderr 进入日志；Release 关闭管道端且可重复调用。
+// TestStdioTransportPipes 验证 stdio 协议往返、stderr 日志和管道释放。
 func TestStdioTransportPipes(t *testing.T) {
 	s := spec("stdio-echo", nil)
 	s.Stdio = true
@@ -193,7 +193,7 @@ func TestStdioTransportPipes(t *testing.T) {
 	}
 }
 
-// Core 临时持有 runtime.lock 时，其他持有者（例如 SDK）取锁失败；释放后锁文件仍在。
+// TestLockRuntime 验证运行锁对其他持有者互斥，并保留锁文件。
 func TestLockRuntime(t *testing.T) {
 	dir := t.TempDir()
 	l, err := LockRuntime(dir)

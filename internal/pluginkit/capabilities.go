@@ -8,7 +8,6 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/importer"
-	"go/parser"
 	"go/token"
 	"go/types"
 	"io"
@@ -21,8 +20,8 @@ import (
 
 // requiredCapabilities 读取实际链接 SDK 的声明，避免 CLI 自身版本替目标 SDK 声明能力。
 // 这里只检查声明和常量，不运行目标程序，也不为读取私有 sdkOffer 增加 SDK API。
-func requiredCapabilities(ctx context.Context, options generate.Options, overlay, modFile string, development, http bool) ([]manifest.Capability, error) {
-	listed, err := targetGoCommand(ctx, options, development, "list", "-modfile", modFile, "-mod=mod", "-overlay", overlay, "-deps", "-export", "-json", sdkPath)
+func requiredCapabilities(ctx context.Context, options generate.Options, http bool) ([]manifest.Capability, error) {
+	listed, err := targetGoCommand(ctx, options, "list", "-deps", "-export", "-json", sdkPath)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +44,7 @@ func requiredCapabilities(ctx context.Context, options generate.Options, overlay
 			continue
 		}
 		for _, name := range pkg.GoFiles {
-			file, err := parser.ParseFile(fset, filepath.Join(pkg.Dir, name), nil, 0)
+			file, err := parseBuildFile(fset, filepath.Join(pkg.Dir, name), options.SourceOverlay)
 			if err != nil {
 				return nil, err
 			}
@@ -99,6 +98,7 @@ func requiredCapabilities(ctx context.Context, options generate.Options, overlay
 	return capabilities, nil
 }
 
+// offerCapabilities 读取目标 SDK 提供的协议能力，用于核对组件构建要求。
 func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability, error) {
 	literal, ok := offer.(*ast.CompositeLit)
 	if !ok {

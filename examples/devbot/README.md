@@ -16,7 +16,7 @@ Development directories enable reload by default. After changing source, transla
 
 The following uses the existing devbot plugin and loopback Adapter. Both are importable component projects. The CLI generates separate process entry points, while `main.go` assembles the same `New()` functions in the current process.
 
-If you have a data directory from before the rename, stop Core and devbot first and rebuild as described in the [development guide](../../docs/en/development/dev-run.md#development-runs-and-hot-reload). The component IDs are `alonabot-plugin-devbot` and `alonabot-adapter-devbot`; the platform ID remains `devloop`.
+If you have a data directory from before the rename, stop Core and devbot first and rebuild as described in the [development guide](../../docs/agent/development/dev-run.md#开发运行与热部署). The component IDs are `alonabot-plugin-devbot` and `alonabot-adapter-devbot`; the platform ID remains `devloop`.
 
 Build the CLI, copy the initial settings into a temporary data directory, and choose a file in which to observe replies:
 
@@ -106,7 +106,7 @@ mkdir -p $DEVBOT_DATA/plugins/alonabot-plugin-devbot
 printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonabot-plugin-devbot/config.json
 ```
 
-This restarts the plugin and appends a startup row while preserving the bytes and mtime of `<data_dir>/dev/bin/alonabot-plugin-devbot`. Changing only one Adapter instance's settings restarts only that instance. Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. Polling defaults to 500ms; adjust it with `--args DEV_RELOAD_POLL=1s`.
+This restarts the plugin and appends a startup row while preserving the bytes and mtime of the current binary under `<data_dir>/dev/bin/run-*/`. Changing only one Adapter instance's settings restarts only that instance. Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. Polling defaults to 500ms; adjust it with `--args DEV_RELOAD_POLL=1s`.
 
 ## Debug in the same process
 

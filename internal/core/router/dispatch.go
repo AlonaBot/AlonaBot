@@ -170,6 +170,7 @@ func (r *Router) startLocked() {
 	}
 }
 
+// run 在可信事件的分发期限内根据事件类型启动分发，结束时收尾观测状态。
 func (r *Router) run(event *trustedEvent) {
 	r.observe(event)
 	ctx := r.ctx

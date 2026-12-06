@@ -146,6 +146,7 @@ func (a *Auth) Reauthenticate(r *http.Request, token string) bool {
 	return ok && matchesToken(token, credential.TokenSHA256)
 }
 
+// login 校验来源和管理凭证，建立浏览器管理会话并签发 Cookie。
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	// 1. 登录本身使用受控 Origin 防止跨站提交凭证。
 	if !a.validOrigin(r) {
@@ -216,6 +217,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// logout 删除当前 Cookie 对应的会话。删除失败时保留 Cookie 并返回错误。
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(a.cookieName()); err == nil && cookie.Value != "" {
 		if err := a.store.DeleteAdminSession(r.Context(), cookie.Value); err != nil {
@@ -229,6 +231,7 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// credential 读取当前管理凭证，未初始化时返回 ErrNotInitialized。
 func (a *Auth) credential(ctx context.Context) (state.AdminCredential, error) {
 	credential, err := a.store.AdminCredential(ctx)
 	if errors.Is(err, state.ErrNotFound) {
@@ -237,6 +240,7 @@ func (a *Auth) credential(ctx context.Context) (state.AdminCredential, error) {
 	return credential, err
 }
 
+// authorized 优先验证 Bearer 凭证，再验证当前代次的 Cookie 会话及写请求的来源和 CSRF。
 func (a *Auth) authorized(r *http.Request, credential state.AdminCredential) (bool, error) {
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if found && strings.EqualFold(scheme, "Bearer") && matchesToken(token, credential.TokenSHA256) {
@@ -252,6 +256,7 @@ func (a *Auth) authorized(r *http.Request, credential state.AdminCredential) (bo
 	return a.validOrigin(r) && subtle.ConstantTimeCompare([]byte(r.Header.Get(csrfHeader)), []byte(session.CSRFToken)) == 1, nil
 }
 
+// cookieSession 用管理 Cookie 查询指定凭证代次的会话，缺少 Cookie 时返回未找到。
 func (a *Auth) cookieSession(r *http.Request, generation int64) (state.AdminSession, bool, error) {
 	cookie, err := r.Cookie(a.cookieName())
 	if err != nil || cookie.Value == "" {
@@ -260,6 +265,7 @@ func (a *Auth) cookieSession(r *http.Request, generation int64) (state.AdminSess
 	return a.session(r.Context(), cookie.Value, generation)
 }
 
+// session 读取指定管理会话，已过期或代次不符时返回无效。
 func (a *Auth) session(ctx context.Context, id string, generation int64) (state.AdminSession, bool, error) {
 	session, err := a.store.AdminSession(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
@@ -271,11 +277,13 @@ func (a *Auth) session(ctx context.Context, id string, generation int64) (state.
 	return session, session.AuthGeneration == generation && a.now().UnixMilli() < session.ExpiresAt, nil
 }
 
+// matchesToken 以恒时比较核对令牌摘要。
 func matchesToken(token string, expected []byte) bool {
 	digest := sha256.Sum256([]byte(token))
 	return subtle.ConstantTimeCompare(digest[:], expected) == 1
 }
 
+// validOrigin 校验请求 Origin 的格式、协议、主机和端口是否与管理入口匹配。
 func (a *Auth) validOrigin(r *http.Request) bool {
 	origin, err := url.Parse(r.Header.Get("Origin"))
 	if err != nil {
@@ -287,6 +295,7 @@ func (a *Auth) validOrigin(r *http.Request) bool {
 	return origin.Scheme == a.baseURL.Scheme && strings.EqualFold(origin.Hostname(), a.baseURL.Hostname()) && originPort(origin) == originPort(&a.baseURL)
 }
 
+// originPort 返回显式端口，缺省时按 HTTP 或 HTTPS 补齐。
 func originPort(u *url.URL) string {
 	if u.Port() == "" {
 		if u.Scheme == "https" {
@@ -304,6 +313,7 @@ func originPort(u *url.URL) string {
 	return strconv.FormatUint(port, 10)
 }
 
+// cookieName 根据是否启用安全 Cookie 选择浏览器会话名称。
 func (a *Auth) cookieName() string {
 	if a.secure {
 		return secureAdminCookie
@@ -311,20 +321,24 @@ func (a *Auth) cookieName() string {
 	return adminCookie
 }
 
+// cookie 组装当前入口的管理 Cookie，调用方设置生命周期。
 func (a *Auth) cookie(value string) *http.Cookie {
 	return &http.Cookie{Name: a.cookieName(), Value: value, Path: "/", Secure: a.secure, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 }
 
+// loginFailed 记录登录失败的来源地址，省略提交的凭证。
 func (a *Auth) loginFailed(r *http.Request) {
 	slog.Info(fmt.Sprintf("Admin login failed for a request from %s", r.RemoteAddr), "remote_addr", r.RemoteAddr)
 }
 
+// lookupError 记录凭证读取错误，首次初始化前的缺失无需记录。
 func (a *Auth) lookupError(err error) {
 	if !errors.Is(err, ErrNotInitialized) {
 		slog.Error(fmt.Sprintf("Failed to read admin authentication: %v", err), "err", err)
 	}
 }
 
+// respondError 将凭证缺失或存储错误写为管理 HTTP 错误，内部原因只写入日志。
 func (a *Auth) respondError(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrNotInitialized) {
 		http.Error(w, ErrNotInitialized.Error(), http.StatusServiceUnavailable)

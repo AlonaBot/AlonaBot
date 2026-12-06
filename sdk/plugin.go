@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
@@ -22,19 +21,22 @@ import (
 
 type migrationState = dbhook.State
 
-type registrationScope = registry.State[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
+type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
+
+type httpRegistrationState = registry.HTTPState
 
 // Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
 // Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
 type Plugin struct {
 	migrationState
 	registrationScope
+	httpRegistrationState
 	commands        CommandGroup
 	hooks           []*hookRoute
 	events          eventRegistry
 	services        serviceRegistry
+	tools           []registry.ToolDeclaration
 	subscriptions   subscriptionRegistry
-	http            httpRegistry
 	schedules       scheduleRegistry
 	tasks           taskRegistry
 	scope           pluginScope
@@ -47,7 +49,8 @@ type Plugin struct {
 	onConfigLoad    config.Loader
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
-	resources       *generated.Resources           // Adapter 的配置对象沿用 Adapter 入口资源。
+	entry           string
+	binding         componentresources.Binding     // 在运行锁内填入，根和子插件共用。
 	configState     atomic.Pointer[configSnapshot] // 基础值、覆盖与修订一次发布。
 	configMu        sync.Mutex                     // 串行化配置与 Profile 写入，读取通过快照完成。
 	configUpdates   map[string]*configUpdate
@@ -55,9 +58,9 @@ type Plugin struct {
 	errs            []error
 }
 
-// Registrar 约束类型化服务、订阅、按钮和任务只能登记到插件或子插件。
+// Registrar 约束类型化服务、工具、订阅、按钮和任务只能登记到插件或子插件。
 type Registrar interface {
-	registry.Owner[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
+	registry.Owner[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 }
 
 type pluginScope struct {
@@ -72,30 +75,32 @@ type pluginContextKey struct{}
 func NewPlugin() *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
-	p := &Plugin{callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
-	generated.SetEntry(p, pkgPath)
+	p := &Plugin{entry: pkgPath, callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
 	p.commands.plugin = p
 	p.events.plugin = p
-	p.http.plugin = p
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
 	p.registrationScope = p.sharedScope("")
 	return p
 }
 
+// freeze 关闭插件及子插件的声明入口，固定本次运行使用的登记与迁移。
 func (p *Plugin) freeze() {
 	if p != nil {
+		registry.FreezeHTTP(p)
 		p.running.Store(true)
 		dbhook.Freeze(p)
 	}
 }
 
+// checkRegistration 拒绝 Run 开始后的插件声明。
 func (p *Plugin) checkRegistration() {
 	if p.running.Load() {
-		panic("plugin registration is closed after Run starts")
+		panic(registry.PluginRegistrationClosed)
 	}
 }
 
+// callback 记录生命周期回调的登记，重复登记时追加收集错误。
 func (p *Plugin) callback(name string) {
 	p.checkRegistration()
 	if p.callbacks[name] {
@@ -140,6 +145,7 @@ func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) 
 	p.onConfigChanged = fn
 }
 
+// setConfig 发布指定修订的基础配置，丢弃先前的配置操作及全部 Profile 覆盖。
 func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 	p.configUpdates = nil
 	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
@@ -153,12 +159,14 @@ func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder 
 	return b
 }
 
+// every 登记固定间隔任务的构建器，并记录任务归属的子插件 ID。
 func (r *pluginScope) every(jobID string, d time.Duration) *ScheduleBuilder {
 	b := r.plugin.schedules.Every(jobID, d)
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
+// cron 登记 cron 任务的构建器，并记录任务归属的子插件 ID。
 func (r *pluginScope) cron(jobID, expr string) *ScheduleBuilder {
 	b := r.plugin.schedules.Cron(jobID, expr)
 	r.plugin.jobSubPlugins[jobID] = r.subID
@@ -204,11 +212,6 @@ func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
 }
 
-// Route 开始构建 method+path 的 HTTP 路由。
-func (r *Plugin) Route(method, path string) *RouteBuilder {
-	return r.scope.plugin.http.Route(method, path)
-}
-
 // Every 开始构建固定间隔任务。
 func (r *Plugin) Every(jobID string, d time.Duration) *ScheduleBuilder {
 	return r.scope.every(jobID, d)
@@ -219,45 +222,19 @@ func (r *Plugin) Cron(jobID, expr string) *ScheduleBuilder {
 	return r.scope.cron(jobID, expr)
 }
 
-func entryPackage(p *Plugin) string {
-	pkgPath, _ := generated.Entry(p)
-	return pkgPath
-}
+// bindResources 将本次启动的资源值交给根插件及已构造的登记作用域。
+func (p *Plugin) bindResources(binding componentresources.Binding) { p.binding = binding }
 
-func generatedFor(p *Plugin) generated.Resources {
-	if p.resources != nil {
-		return *p.resources
-	}
-	r, _ := generated.Lookup(p, entryPackage(p))
-	return r
-}
-
-func componentResources(component any) (generated.Resources, string, bool) {
-	pkgPath, ok := generated.Entry(component)
-	if !ok {
-		typ := reflect.TypeOf(component)
-		if typ.Kind() == reflect.Pointer {
-			typ = typ.Elem()
-		}
-		pkgPath = typ.PkgPath()
-	}
-	r, ok := generated.Lookup(component, pkgPath)
-	return r, pkgPath, ok
-}
-
-func requireResources(component any) error {
-	_, pkgPath, ok := componentResources(component)
-	if !ok {
-		return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
-	}
-	return nil
+// missingResources 报告组件缺少构建资源，并给出生成资源的命令。
+func missingResources(entry string) error {
+	return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", entry)
 }
 
 // sharedScope 生成类型化登记器的作用域，沿用根插件的注册表并记录子插件归属。
 func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*ServiceContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
-		ServiceScope:  registry.ServiceScope[*ServiceContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
-		Subscriptions: &p.subscriptions, Tasks: &p.tasks,
+	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
+		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, Binding: &p.binding, SubID: subID, Services: &p.services, Check: p.checkRegistration},
+		Tools:        &p.tools, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
 		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,
 	})

@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -27,46 +24,12 @@ func (a *assembly) profileSchema(ctx context.Context, id string) (*configschema.
 	return a.profileSchemaAt(ctx, id, active)
 }
 
+// profileSchemaAt 读取本次 Profile 操作已冻结的代次声明。
 func (a *assembly) profileSchemaAt(ctx context.Context, id, active string) (*configschema.Schema, error) {
-	if active == "" {
-		return nil, nil
-	}
-	a.schemaMu.RLock()
-	schemas := a.schemas[id]
-	a.schemaMu.RUnlock()
-	if schemas.generation == active {
-		return schemas.config, nil
-	}
-	installed, err := a.store.GetInstall(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	var raw []byte
-	if installed.Source == devSource {
-		raw, _, err = a.core.developmentConfig(id)
-	} else {
-		directory, directoryErr := installedDirectory(a.dir, installed)
-		if directoryErr != nil {
-			return nil, directoryErr
-		}
-		raw, err = os.ReadFile(filepath.Join(directory, "plugin_config_schema.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	schema, problems := configschema.Parse(raw)
-	if len(problems) > 0 {
-		return nil, fmt.Errorf("invalid active config schema for %s: %v", id, problems)
-	}
-	return schema, nil
+	return a.runtime.ProfileSchema(ctx, id, active)
 }
 
+// profiles 装载 Profile 服务，使候选 Schema 仅适用于指定组件。
 func (a *assembly) profiles(ctx context.Context, candidateID string, candidate *configschema.Schema) (*profile.Service, error) {
 	return profile.New(ctx, profile.Options{Store: a.store, Settings: a.settings, Schema: func(ctx context.Context, id string) (*configschema.Schema, error) {
 		if id == candidateID {
@@ -76,6 +39,7 @@ func (a *assembly) profiles(ctx context.Context, candidateID string, candidate *
 	}})
 }
 
+// targetProfile 按目标实例和会话查找 Profile，没有会话时只按实例解析。
 func targetProfile(profiles *profile.Service, target *pb.Target) profile.Profile {
 	if target.GetChatId() == "" {
 		return profiles.Resolve(target.GetAdapterInstanceId(), "")
@@ -83,6 +47,7 @@ func targetProfile(profiles *profile.Service, target *pb.Target) profile.Profile
 	return profiles.Resolve(target.GetAdapterInstanceId(), profile.TargetSession(target))
 }
 
+// toolProfile 为工具调用读取目标 Profile 及其策略视图。
 func (a *assembly) toolProfile(ctx context.Context, target *pb.Target) (*profile.Service, string, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {
@@ -91,6 +56,7 @@ func (a *assembly) toolProfile(ctx context.Context, target *pb.Target) (*profile
 	return profiles, targetProfile(profiles, target).ID, nil
 }
 
+// resolveProfile 返回目标 Profile ID 和当前组件在该 Profile 下的启用状态。
 func (a *assembly) resolveProfile(ctx context.Context, id string, target *pb.Target) (string, bool, error) {
 	view, err := a.profileView(ctx, id, target)
 	return view.ProfileID, view.Enabled, err
@@ -141,6 +107,8 @@ func (a *assembly) profileView(ctx context.Context, id string, target *pb.Target
 	})
 }
 
+// bootstrapProfiles 将候选声明支持的 Profile 覆盖写入本次 Bootstrap。
+// 仅在成功后替换 boot.ProfileOverridesJson，其余字段保留，boot 必须非 nil。
 func (a *assembly) bootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
 	profiles, err := a.profiles(ctx, id, schema)
 	if err != nil {
@@ -154,20 +122,19 @@ func (a *assembly) bootstrapProfiles(ctx context.Context, id string, schema *con
 	return nil
 }
 
-// notifyProfileOverrides 从新快照通知当前在线 Session；失败关闭原 Session，交还既有退出路径。
+// notifyProfileOverrides 从新快照通知在线 Session；失败时先让同一 Session 的在途请求写出响应，再关闭。
 func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err error) {
 	plugin, online := a.router.Plugin(id)
 	if !online || !plugin.Activated() {
 		return nil
 	}
-	instance, ok := a.components.Load(id)
-	if !ok {
+	current := a.runtime.Instance(id)
+	if current == nil {
 		return nil
 	}
-	current := instance.(*host.Instance)
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, current.Session.Close())
+			current.Session.CloseAfterResponse(ctx, err)
 		}
 	}()
 
@@ -191,7 +158,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	}
 
 	// 2. 等待完整替换确认；任何发送、业务或协议错误沿原 Session 退出路径处理。
-	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, RejectOversize: true, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
 	if err != nil {
 		return err
 	}
@@ -205,6 +172,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	return proto.Unmarshal(response.Payload.Bytes, reply)
 }
 
+// replySettings 读取目标 Profile 生效的回复修饰设置。
 func (a *assembly) replySettings(ctx context.Context, target *pb.Target) (settings.Reply, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {
@@ -214,6 +182,7 @@ func (a *assembly) replySettings(ctx context.Context, target *pb.Target) (settin
 	return reply, err
 }
 
+// commandPrefixes 读取目标 Profile 生效的命令前缀。
 func (a *assembly) commandPrefixes(ctx context.Context, target *pb.Target) ([]string, error) {
 	profiles, err := a.profiles(ctx, "", nil)
 	if err != nil {

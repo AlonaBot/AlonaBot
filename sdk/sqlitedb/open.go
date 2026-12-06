@@ -11,7 +11,6 @@ package sqlitedb
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -27,9 +27,6 @@ import (
 
 // ErrNoDatabase 表示当前插件未配置受管数据库。
 var ErrNoDatabase = errors.New("this plugin has no database")
-
-//go:embed kv.sql
-var kvDDL string
 
 // 受管连接固定使用以下 PRAGMA 值，并在打开连接时回读核对。
 const (
@@ -60,7 +57,7 @@ func Open(ctx context.Context) (*sql.DB, error) {
 			if err != nil {
 				return nil, err
 			}
-			if _, err := db.ExecContext(ctx, kvDDL); err != nil {
+			if _, err := db.ExecContext(ctx, kv.Schema); err != nil {
 				return nil, errors.Join(fmt.Errorf("initialize reserved KV table: %w", err), db.Close())
 			}
 			return db, nil
@@ -77,6 +74,7 @@ func OpenFile(ctx context.Context, path string) (*sql.DB, error) {
 	return openFile(ctx, path, true)
 }
 
+// openFile 打开或按许可创建 SQLite 文件，校验连接设置，失败时关闭已打开的数据库。
 func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 	// 1. 将文件路径编码为 URI，mode=rw 在 SQLite 打开时阻止丢失文件被重新创建。
 	if path == "" || strings.ContainsAny(path, "?#") {
@@ -129,6 +127,7 @@ func ReadPragmas(ctx context.Context, db *sql.DB) (PragmaValues, error) {
 	return values, err
 }
 
+// checkPragmas 核对已生效的 SQLite 设置和受管数据库要求是否一致。
 func checkPragmas(ctx context.Context, db *sql.DB) error {
 	values, err := ReadPragmas(ctx, db)
 	if err != nil {

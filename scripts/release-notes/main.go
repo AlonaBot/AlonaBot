@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/releasenotes"
 )
 
+// main 从发布记录生成发行日志，失败时写入 stderr 并以非零状态退出。
 func main() {
 	version := flag.String("version", "", "release version (required)")
 	flag.Parse()

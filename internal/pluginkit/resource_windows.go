@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// checkHardlink 从 Windows 文件信息检查资源文件是否存在硬链接。
 func checkHardlink(path string, info os.FileInfo) (err error) {
 	if !info.Mode().IsRegular() {
 		return nil

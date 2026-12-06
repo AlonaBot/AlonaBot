@@ -31,6 +31,7 @@ func (s *Schema) CheckI18n(config json.RawMessage) []Problem {
 	return problems
 }
 
+// checkExampleTranslation 核对译文的示例结构和图片引用，并累计不符项。
 func (s *Schema) checkExampleTranslation(source, translated any, path string, problems *[]Problem) {
 	if examples, ok := source.([]any); ok {
 		translations, ok := translated.([]any)
@@ -93,6 +94,7 @@ func (s *Schema) checkExampleTranslation(source, translated any, path string, pr
 	}
 }
 
+// checkFieldTranslations 按字段声明递归核对翻译属性及模板译文。
 func (s *Schema) checkFieldTranslations(fields []*Field, object orderedObject, path string, problems *[]Problem) {
 	for _, p := range object {
 		fieldPath := joinPath(path, p.name)
@@ -140,6 +142,7 @@ func (s *Schema) checkFieldTranslations(fields []*Field, object orderedObject, p
 	}
 }
 
+// checkTemplateTranslations 核对模板的可翻译属性及其子字段。
 func (s *Schema) checkTemplateTranslations(templates []schemaTemplate, object orderedObject, path string, problems *[]Problem) {
 	for _, p := range object {
 		templatePath := joinPath(path, p.name)

@@ -31,6 +31,7 @@ func (s *Service) Admins(ctx context.Context) []string {
 	return result
 }
 
+// editAdmin 校验平台与用户标识，再更新持久化的 Core Admin 名单。
 func (s *Service) editAdmin(ctx context.Context, user string, add bool) error {
 	if err := ctx.Err(); err != nil {
 		return failure(err)
@@ -67,6 +68,7 @@ func (s *Service) editAdmin(ctx context.Context, user string, add bool) error {
 	return nil
 }
 
+// validAdapterID 用插件 ID 规则检查平台 ID 的字符和长度，保留实际平台 ID。
 func validAdapterID(id string) bool {
 	// 等长替换让 PluginID 只走本地规则，不改变实际平台 ID。
 	_, err := validate.PluginID(strings.Replace(id, "-", "_", 1))
