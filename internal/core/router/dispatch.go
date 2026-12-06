@@ -91,7 +91,10 @@ func (r *Router) Deliver(ctx context.Context, ev *pb.Event) error {
 	return r.deliverTo(ctx, ev, "")
 }
 
+// deliverTo 将事件交给锁外拦截器或有界队列，recipient 非空时限定后续插件候选。
+// 拦截消费立即发布一次无 Handler 的终态；排队事件由 run 完成观察，接纳失败保留原错误。
 func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) error {
+	// 1. 先检查调用存活和 Router 状态，确认消费无需等待派发槽。
 	if err := ctx.Err(); err != nil {
 		r.metrics.Add("", "event", "cancelled")
 		return err
@@ -106,9 +109,12 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		// 确认解析会查询插件身份，必须在锁外执行且无需等待派发槽。
 		if r.intercept(ctx, ev) {
 			r.logEvent(ctx, ev)
+			r.publishDispatch(Dispatch{InstanceID: ev.GetAdapterInstanceId(), SourceEventID: ev.GetSourceEventId()})
 			return nil
 		}
 	}
+
+	// 2. 普通事件在锁下检查队列和全局预算，失败时保持未入队。
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -130,6 +136,8 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		r.metrics.Add("", "event", "dropped_budget")
 		return adapter.ErrQueueFull
 	}
+
+	// 3. 固定来源、接收者和处理期限后入队，运行链统一发布最终结果。
 	r.observeMenuChatLocked(ev)
 	event := retainEvent(ev)
 	event.definitions = adapter.EventDefinitions(ctx)
