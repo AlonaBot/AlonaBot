@@ -30,6 +30,7 @@ jobs:
       has_ci: ${{ steps.scope.outputs.has_ci }}
       has_recovery: ${{ steps.scope.outputs.has_recovery }}
       has_platform: ${{ steps.scope.outputs.has_platform }}
+      has_windows_sources: ${{ steps.scope.outputs.has_windows_sources }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -90,6 +91,7 @@ jobs:
           has_ci=false
           has_recovery=false
           has_platform=false
+          has_windows_sources=false
 
           while IFS= read -r -d '' path; do
             case "$path" in
@@ -97,7 +99,7 @@ jobs:
             esac
             case "$path" in
               tests/e2e/*|tests/go.mod|tests/go.sum) has_tests=true; has_recovery=true; has_platform=true ;;
-              tests/*) has_tests=true ;;
+              tests/*|examples/devbot/*|examples/plugins/*|plugintest/*) has_tests=true ;;
               .github/workflows/pr-metadata.yml) ;;
               scripts/integration.py|scripts/scenarios/*|scripts/platform/*|.github/workflows/*) has_ci=true; has_go=true ;;
             esac
@@ -112,6 +114,10 @@ jobs:
                 has_recovery=true; has_platform=true ;;
             esac
             case "$path" in
+              scripts/platform/windows_sources.py|scripts/platform/windows_source_overlay.go|scripts/platform/native_sources_windows.go|scripts/platform/*.tmpl|scripts/scenarios/*|tests/e2e/*|.github/workflows/ci.yml)
+                has_windows_sources=true ;;
+            esac
+            case "$path" in
               tests/*) ;;
               go.mod|go.sum|.golangci.yml|*.go|*.proto|contracts/*) has_go=true ;;
             esac
@@ -123,6 +129,7 @@ jobs:
             echo "has_ci=$has_ci"
             echo "has_recovery=$has_recovery"
             echo "has_platform=$has_platform"
+            echo "has_windows_sources=$has_windows_sources"
           } >> "$GITHUB_OUTPUT"
 
           if [ "$has_go" = false ] && [ "$has_tests" = false ]; then
@@ -365,6 +372,27 @@ jobs:
           cache-dependency-path: |
             go.sum
             tests/go.sum
+      - name: Check generated Windows scenario sources
+        if: github.event_name != 'pull_request' || needs.repository.outputs.has_windows_sources == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          pipx install uv==0.11.11
+          work=$(mktemp -d "$RUNNER_TEMP/windows-sources.XXXXXX")
+          go build -o "$work/native-overlay" scripts/platform/windows_source_overlay.go scripts/platform/native_sources_windows.go
+          jq -n --arg source "$PWD/tests/e2e/platform_native_test.go" --arg generated "$work/platform_native_test.go" \
+            '{Replace: {($source): $generated}}' > "$work/overlay.json"
+
+          for mode in build build-recovery management recovery survivor; do
+            case "$mode" in
+              build|management) root=TestT09ManagementFlow ;;
+              build-recovery|recovery) root=TestScenarioRecovery ;;
+              survivor) root=TestRecoveryEndToEnd ;;
+            esac
+            uv run --no-project scripts/platform/windows_sources.py --scenarios scripts/scenarios --mode "$mode" --out "$work/sources.json"
+            "$work/native-overlay" "$root" < "$work/sources.json" > "$work/platform_native_test.go"
+            GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C tests vet -overlay "$work/overlay.json" ./e2e
+          done
       - name: Build supported platforms
         shell: bash
         run: |
