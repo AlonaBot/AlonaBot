@@ -76,6 +76,7 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 	return removed, nil
 }
 
+// collectPlugin 回收一个组件不再被状态引用的代次、程序包及 secret，返回已删除路径和遇到的错误。
 func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, packagesDir string, in state.Install) (removed []string, err error) {
 	// 1. 在任何删除之前收集保护快照与程序引用，Pending 同时保护其基线和独立 secret。
 	ids, err := st.ReferencedGenerations(ctx, in.PluginID)
@@ -156,6 +157,7 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 	return removed, err
 }
 
+// removeChildren 删除目录中未受保护的子项，失败时保留已删除的路径与错误。
 func removeChildren(ctx context.Context, parent string, protected func(string) bool) (removed []string, err error) {
 	entries, err := os.ReadDir(parent)
 	if errors.Is(err, os.ErrNotExist) {

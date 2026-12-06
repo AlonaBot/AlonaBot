@@ -34,7 +34,7 @@ func MergePatch(doc, patch []byte) ([]byte, error) {
 	return json.Marshal(apply(target, updates))
 }
 
-// apply 在 target 上原地应用 RFC 7396 的合并规则并返回它。
+// apply 在 target 上原地应用 RFC 7396 的合并规则并返回它，保留补丁未触及的字段。
 func apply(target, patch map[string]any) map[string]any {
 	for key, value := range patch {
 		if value == nil {

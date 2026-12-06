@@ -42,6 +42,7 @@ type dataSelection struct {
 
 type dataOperation func(*http.Request, *dataSelection) (any, error)
 
+// dataRoutes 注册组件的数据文件、受管数据库、KV、导出和清理入口。
 func (s *Service) dataRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/data/export", s.dataHandler(s.dataExport))
 	mux.HandleFunc("POST /api/v1/plugins/{id}/data/clear", s.dataHandler(s.dataClear))
@@ -105,6 +106,7 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 	}
 }
 
+// selectData 解析目标组件与代次，返回受管库及普通数据文件的访问范围。
 func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	id := r.PathValue("id")
 	in, err := s.opt.Store.GetInstall(r.Context(), id)
@@ -136,6 +138,7 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	return selected, nil
 }
 
+// dataFailure 将存储错误转换为管理 API 错误，保留其他错误供统一响应。
 func dataFailure(err error) error {
 	if err == nil {
 		return nil
@@ -158,6 +161,7 @@ func dataFailure(err error) error {
 	return err
 }
 
+// dataPage 解析数据查询的偏移量和页长，省略时使用 API 缺省值。
 func dataPage(query url.Values) (offset, limit int, err error) {
 	limit = dataPageDefault
 	for _, name := range []string{"offset", "limit"} {
@@ -178,6 +182,7 @@ func dataPage(query url.Values) (offset, limit int, err error) {
 	return offset, limit, nil
 }
 
+// dataDatabase 按选定代次的读写权限打开已存在的 SQLite 库，由调用方关闭。
 func dataDatabase(ctx context.Context, selected *dataSelection, write bool) (*sql.DB, error) {
 	if selected.database == "" {
 		return nil, state.ErrNotFound
@@ -208,6 +213,7 @@ func dataDatabase(ctx context.Context, selected *dataSelection, write bool) (*sq
 	return db, nil
 }
 
+// dataTransaction 在指定代次的 SQLite 事务中执行操作，失败时回滚并保留资源清理错误。
 func dataTransaction(r *http.Request, selected *dataSelection, write bool, operation func(*sql.Tx) (any, error)) (result any, err error) {
 	if write && selected.readonly {
 		return nil, denied("retained generation is read-only")
@@ -235,6 +241,7 @@ func dataTransaction(r *http.Request, selected *dataSelection, write bool, opera
 	return result, tx.Commit()
 }
 
+// dataExport 先生成完整导出文件，再将归档的读取与清理所有权交给下载响应。
 func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result any, err error) {
 	// 1. 所有收集和压缩先完成到临时文件，故障时仍可返回原始错误。
 	directory, err := os.MkdirTemp("", "alonabot-data-")
@@ -270,6 +277,7 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 	return &dataDownload{file: file, name: selected.id + "-data.zip", mediaType: "application/zip", cleanup: func() error { return os.RemoveAll(directory) }}, nil
 }
 
+// dataBackup 通过 SQLite Backup 将选定的受管数据库复制到导出路径。
 func dataBackup(r *http.Request, selected *dataSelection, destination string) (err error) {
 	if selected.database == "" {
 		return state.ErrNotFound
@@ -328,6 +336,7 @@ func dataBackup(r *http.Request, selected *dataSelection, destination string) (e
 	return tx.Commit()
 }
 
+// dataClear 核对危险操作确认后清理选定组件的数据，按现有顺序处理数据库和文件。
 func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, error) {
 	var request struct {
 		Confirm bool `json:"confirm"`

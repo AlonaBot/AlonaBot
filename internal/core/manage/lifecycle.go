@@ -32,6 +32,7 @@ func (s *Service) Enable(ctx context.Context, id string) (err error) {
 	return s.enable(ctx, in)
 }
 
+// installed 读取安装记录，组件已卸载时返回前置条件错误。
 func (s *Service) installed(ctx context.Context, id string) (state.Install, error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err == nil && in.Uninstalled {
@@ -40,6 +41,7 @@ func (s *Service) installed(ctx context.Context, id string) (state.Install, erro
 	return in, err
 }
 
+// enable 校验组件声明与依赖后启用组件。
 func (s *Service) enable(ctx context.Context, in state.Install) error {
 	m, err := s.manifest(ctx, in.PluginID)
 	if err != nil {
@@ -161,6 +163,7 @@ func (s *Service) Uninstall(ctx context.Context, id string, purge PurgeScope, co
 	return s.uninstall(ctx, id, purge, confirm)
 }
 
+// uninstall 检查依赖和确认条件，卸载组件并按请求清理持久数据。
 func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err != nil {
@@ -295,6 +298,7 @@ func (s *Service) Pin(ctx context.Context, id, constraint string) (err error) {
 	return s.opt.Store.SetPin(ctx, id, constraint)
 }
 
+// developmentError 构造受管操作无法用于开发组件的前置条件错误。
 func developmentError(id string) error {
 	return precondition("component is a development component: " + id)
 }

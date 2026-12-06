@@ -15,6 +15,7 @@ type jobSummary struct {
 	NextRunAt *time.Time `json:"next_run_at,omitempty"`
 }
 
+// jobRoutes 注册已安装组件的任务列表查询。
 func (s *Service) jobRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

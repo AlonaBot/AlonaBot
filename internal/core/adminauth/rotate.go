@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 )
 
+// rotateToken 校验替换令牌并切换凭证代次，原有管理会话随代次失效。
 func (a *Auth) rotateToken(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -52,6 +53,7 @@ func (a *Auth) rotateToken(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// rotationError 写出令牌轮换 API 的结构化 HTTP 错误。
 func rotationError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

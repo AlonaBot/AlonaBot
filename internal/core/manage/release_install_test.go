@@ -178,6 +178,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 
 type releaseTransport func(*http.Request) (*http.Response, error)
 
+// RoundTrip 调用测试提供的传输函数以模拟发布 API 和归档响应。
 func (t releaseTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	return t(request)
 }

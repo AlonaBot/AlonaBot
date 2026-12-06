@@ -15,6 +15,7 @@ type conversationSummary struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// conversationRoutes 注册已安装插件的会话目录与条目查询。
 func (s *Service) conversationRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")

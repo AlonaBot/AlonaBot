@@ -29,6 +29,7 @@ type changelogResponse struct {
 	Entries []changelogEntry `json:"entries"`
 }
 
+// packageChangelog 读取已安装程序包的发行记录，按请求语言选择条目。
 func (s *Service) packageChangelog(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	unlock := s.lock(id)
@@ -52,12 +53,14 @@ func (s *Service) packageChangelog(w http.ResponseWriter, r *http.Request) {
 	respond(w, result, failure(err))
 }
 
+// coreChangelog 从内置发行记录中返回所选语言的 Core 变更条目。
 func (s *Service) coreChangelog(w http.ResponseWriter, r *http.Request) {
 	tags, _, _ := language.ParseAcceptLanguage(r.Header.Get("Accept-Language"))
 	locale := selectChangelogLocale([]string{manifest.ChangelogLocale, "zh-CN"}, tags)
 	respond(w, changelogResponse{Locale: locale, Entries: splitChangelog(coreChangelogMarkdown[locale])}, nil)
 }
 
+// readChangelog 从程序包根读取可用的发行记录，缺少记录时返回空列表。
 func readChangelog(root fs.FS, acceptLanguage string) (changelogResponse, error) {
 	result := changelogResponse{Locale: manifest.ChangelogLocale, Entries: []changelogEntry{}}
 	raw, err := fs.ReadFile(root, manifest.ChangelogFile)
@@ -102,6 +105,7 @@ func readChangelog(root fs.FS, acceptLanguage string) (changelogResponse, error)
 	return result, nil
 }
 
+// selectChangelogLocale 优先匹配请求的完整语言标签或同语种记录，否则选缺省语言。
 func selectChangelogLocale(locales []string, tags []language.Tag) string {
 	for _, tag := range tags {
 		locale := tag.String()
@@ -125,6 +129,7 @@ func selectChangelogLocale(locales []string, tags []language.Tag) string {
 	return manifest.ChangelogLocale
 }
 
+// splitChangelog 按围栏代码块之外的版本标题切分 Markdown，保留原文空白。
 func splitChangelog(markdown string) []changelogEntry {
 	entries := []changelogEntry{}
 	var current *changelogEntry

@@ -75,6 +75,7 @@ func (m *Manager) Register(mux *router.Mux) {
 	mux.Handle(wire.ServiceWait, m.wait)
 }
 
+// start 验证入站 Handler 身份，为同一调用登记一次延续。
 func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	inv, ok := in.ParentAttach.(*router.Invocation)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
@@ -146,6 +147,7 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 	go m.run(inv, call) // 原事件链立即继续，延续不占 Router 的分发槽。
 }
 
+// run 启动已登记的延续 Handler，并在结束时移除调用、取消上下文和释放保留的引用。
 func (m *Manager) run(inv *router.Invocation, call *continuation) {
 	defer func() {
 		call.cancel()
@@ -177,10 +179,12 @@ func (m *Manager) run(inv *router.Invocation, call *continuation) {
 	}
 }
 
+// key 用 Adapter 实例、会话、话题和 Actor 组成等待键。
 func key(target *pb.Target, actor *pb.Actor) waitKey {
 	return waitKey{target.GetAdapterInstanceId(), target.GetChatId(), target.GetThreadId(), actor.GetExternalUserId()}
 }
 
+// wait 在当前延续调用中登记同会话同 Actor 的消息等待，调用结束或超时后撤销登记。
 func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 只接受延续父调用，等待身份取 Core 保留的原目标与 Actor。
 	inv, ok := in.ParentAttach.(*router.Invocation)
@@ -195,6 +199,8 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if timeout < time.Millisecond || timeout > m.opt.Timeout {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "wait timeout is out of range")
 	}
+
+	// 2. 固定当前 Session 和等待键；装配了活动登记时保留引用至等待返回。
 	k := key(inv.DefaultTarget, inv.Event.Actor)
 	w := &waiter{inv: inv, caller: caller, result: make(chan wire.Response, 1)}
 	m.mu.Lock()
@@ -226,7 +232,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 	m.mu.Unlock()
 
-	// 2. 超时、父调用取消和交付竞争；取得表项的一方负责交付唯一结果。
+	// 3. 超时、父调用取消和交付竞争；取得表项的一方负责交付唯一结果。
 	var expired wire.Response
 	select {
 	case result := <-w.result:
@@ -296,6 +302,7 @@ func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 	return current
 }
 
+// current 核对调用者是否仍为插件当前 Session。
 func (m *Manager) current(c router.Caller) bool {
 	current, ok := m.opt.Caller(c.PluginID)
 	return ok && current == c
@@ -331,6 +338,7 @@ func (m *Manager) Release(c router.Caller) {
 	}
 }
 
+// decode 核对请求类型与 Schema，再将 Protobuf 解码写入 request。
 func decode(in *wire.Inbound, request proto.Message) error {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
 		return fmt.Errorf("expected %s protobuf schema version %d", validate.SchemaID(request), schemaVersion)
@@ -340,9 +348,13 @@ func decode(in *wire.Inbound, request proto.Message) error {
 	}
 	return nil
 }
+
+// failure 构造延续服务的安全错误响应。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
+
+// response 编码延续结果及其 Schema，编码失败时返回内部错误。
 func response(result proto.Message) wire.Response {
 	encoded, err := proto.Marshal(result)
 	if err != nil {

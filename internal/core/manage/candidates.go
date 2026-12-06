@@ -29,12 +29,18 @@ type unsupportedCandidates struct{}
 func (unsupportedCandidates) Reload(context.Context, string, bool, []byte) error {
 	return unsupported()
 }
+
+// Update 在候选编排未装配时拒绝更新。
 func (unsupportedCandidates) Update(context.Context, string, *packages.Staged, bool) error {
 	return unsupported()
 }
+
+// Rollback 在候选编排未装配时拒绝回退。
 func (unsupportedCandidates) Rollback(context.Context, string, string, bool) error {
 	return unsupported()
 }
+
+// unsupported 构造候选编排未装配时的安全错误。
 func unsupported() error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "candidate orchestration is not available"}
 }
@@ -261,6 +267,7 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	return s.opt.Candidates.Rollback(ctx, id, generation, manualMigrationApproved)
 }
 
+// rollbackManifest 校验回退代次仍受保留，再读取该代次程序包的声明。
 func (s *Service) rollbackManifest(ctx context.Context, in state.Install, generation string) (*manifest.Manifest, error) {
 	retained, err := s.opt.Store.Retained(ctx, in.PluginID)
 	if err != nil {

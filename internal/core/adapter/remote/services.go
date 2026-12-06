@@ -22,9 +22,12 @@ func (p *Process) Services(m *router.Mux) {
 	m.Handle(wire.ServiceCoreAdapterStatus, p.service)
 }
 
+// serviceError 构造仅含安全错误的 Adapter 服务响应。
 func serviceError(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
+
+// serviceResponse 将 Protobuf 结果编码为服务响应，编码失败时返回内部错误。
 func serviceResponse(message proto.Message) wire.Response {
 	out, err := payload(message)
 	if err != nil {
@@ -33,6 +36,7 @@ func serviceResponse(message proto.Message) wire.Response {
 	return wire.Response{Payload: out}
 }
 
+// service 接收实际 Adapter Session 的请求，允许交付推进平台游标。
 func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	return p.serviceRequest(ctx, caller, in, nil)
 }

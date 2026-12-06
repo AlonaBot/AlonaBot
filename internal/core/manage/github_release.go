@@ -46,6 +46,7 @@ func (s *Service) githubRelease(ctx context.Context, source, apiBase string) (gi
 	return publication, nil
 }
 
+// githubReleasePreview 读取可安装的 GitHub 发布信息，并返回管理页面需要的预览。
 func (s *Service) githubReleasePreview(w http.ResponseWriter, r *http.Request) {
 	base, _, err := s.githubEndpoints(InstallRequest{})
 	var publication githubPublication

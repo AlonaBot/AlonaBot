@@ -297,6 +297,7 @@ func managementSafeMessage(err error, detail *validate.Error) string {
 	return detail.Message
 }
 
+// decode 严格解码单个 JSON 请求，拒绝未知字段及尾随值。
 func decode(r *http.Request, target any) error {
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()

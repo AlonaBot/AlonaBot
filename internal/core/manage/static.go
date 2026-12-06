@@ -40,12 +40,14 @@ type staticFile struct {
 	file    fs.File
 }
 
+// close 关闭静态文件句柄，关闭失败时记录原因。
 func (f *staticFile) close() {
 	if err := f.file.Close(); err != nil {
 		slog.Error(fmt.Sprintf("Failed to close a component static file: %v", err), "error", err)
 	}
 }
 
+// checkWebUIVersion 核对 WebUI 声明支持当前 Core Admin API 主版本。
 func checkWebUIVersion(m *manifest.Manifest) error {
 	if m.Role == manifest.RoleWebUI && (AdminAPIMajor < m.AdminAPIMinMajor || AdminAPIMajor > m.AdminAPIMaxMajor) {
 		return precondition(fmt.Sprintf("Core Admin API major %d is outside WebUI supported range [%d, %d]", AdminAPIMajor, m.AdminAPIMinMajor, m.AdminAPIMaxMajor))
@@ -94,6 +96,7 @@ func (s *Service) WebUI() http.Handler {
 	})
 }
 
+// reservedStaticPath 检查路径是否属于 Core 保留的路由命名空间。
 func reservedStaticPath(p string) bool {
 	for _, prefix := range []string{"/api", "/plugins", "/media", "/admin", "/healthz", "/internal", "/auth"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
@@ -103,6 +106,7 @@ func reservedStaticPath(p string) bool {
 	return false
 }
 
+// validStaticPath 校验静态文件相对路径，允许站点根和目录尾斜杠。
 func validStaticPath(name string) bool {
 	if name == "" {
 		return true
@@ -110,6 +114,7 @@ func validStaticPath(name string) bool {
 	return fs.ValidPath(strings.TrimSuffix(name, "/")) && !strings.ContainsAny(name, "\\:\x00")
 }
 
+// webUIContent 从开发资源或启用的安装包中打开 WebUI 内容，响应读取已选中的同一句柄。
 func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, error) {
 	if s.opt.DevelopmentWebUI != nil {
 		return staticContent(s.opt.DevelopmentWebUI, "", name)
@@ -162,6 +167,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 	return nil, errNoWebUI
 }
 
+// staticContent 解析静态资源路径并处理目录和首页回退。
 func staticContent(fsys fs.FS, prefix, name string) (*staticFile, error) {
 	if name == "" {
 		return openStaticFile(fsys, prefix+webUIIndex)
@@ -214,6 +220,7 @@ func staticStat(fsys fs.FS, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
+// openStaticFile 打开常规静态文件并取得响应所需的元数据。
 func openStaticFile(fsys fs.FS, name string) (*staticFile, error) {
 	info, err := staticStat(fsys, name)
 	if err != nil {
@@ -238,6 +245,7 @@ func openStaticFile(fsys fs.FS, name string) (*staticFile, error) {
 	return &staticFile{content: bytes.NewReader(body), info: info, file: file}, nil
 }
 
+// icon 验证组件标识并返回已安装包的图标。
 func (s *Service) icon(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if _, err := validate.PluginID(id); err != nil {
@@ -260,6 +268,7 @@ func (s *Service) icon(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, file.info.Name(), file.info.ModTime(), file.content)
 }
 
+// iconContent 在组件锁内按声明打开图标，并确定 HTTP 内容类型。
 func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, string, error) {
 	unlock := s.lock(id)
 	defer unlock()
@@ -301,6 +310,7 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	return file, contentType, err
 }
 
+// staticError 记录静态资源读取失败，向客户端返回通用内部错误。
 func staticError(w http.ResponseWriter, err error) {
 	slog.Error(fmt.Sprintf("Failed to read a component static file: %v", err), "error", err)
 	http.Error(w, "internal server error", http.StatusInternalServerError)

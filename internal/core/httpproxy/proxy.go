@@ -78,6 +78,7 @@ func (s *Server) SetWake(snapshot func(pluginID string) (generationID string, ro
 	s.snapshot, s.ensure = snapshot, ensure
 }
 
+// httpRoutes 将 HTTP 声明投影为可匹配的路由，平台令牌只适用于公开的 Adapter 入口。
 func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
 	var result []route
 	for _, descriptor := range routes {
@@ -90,6 +91,7 @@ func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
 	return result
 }
 
+// matchRoute 返回指定方法下最长的路径匹配，同时报告其他方法是否匹配路径。
 func matchRoute(routes []route, method, path string) (selected *route, pathExists bool) {
 	for i := range routes {
 		candidate := &routes[i]
@@ -378,6 +380,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.
 	proxy.ServeHTTP(writer, r)
 }
 
+// authorized 检查管理请求的身份，拒绝时写入 HTTP 错误响应。
 func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID string) bool {
 	if s.auth != nil && s.auth.Authorize(r, pluginID) {
 		return true
@@ -420,8 +423,10 @@ type upgradeWriter struct {
 	stopTimeout func() bool // 仅在 ReverseProxy 校验上游升级响应并成功劫持后停止请求期限传播。
 }
 
+// Unwrap 将响应控制能力交回被包装的 HTTP 响应写入器。
 func (w *upgradeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// Hijack 接管并登记成功升级的连接。绑定已关闭时关闭被劫持的连接，成功登记后停止请求期限传播。
 func (w *upgradeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
 	if err != nil {
@@ -449,6 +454,7 @@ type upgradedConnection struct {
 	binding *binding
 }
 
+// Close 从升级连接登记中移除自身，再关闭底层连接。
 func (c *upgradedConnection) Close() error {
 	c.binding.mu.Lock()
 	delete(c.binding.upgraded, c)
@@ -456,6 +462,7 @@ func (c *upgradedConnection) Close() error {
 	return c.Conn.Close()
 }
 
+// closeUpgrades 标记绑定已关闭并关闭已登记的升级连接，关闭连接期间释放绑定锁。
 func (b *binding) closeUpgrades() {
 	b.mu.Lock()
 	b.closed = true

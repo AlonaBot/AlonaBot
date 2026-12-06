@@ -36,6 +36,7 @@ type sleepRuntime struct {
 	LastSuspend  *sleepEvent        `json:"last_suspend,omitempty"`
 }
 
+// sleepRoutes 注册 Core 及单组件休眠设置和运行状态入口。
 func (s *Service) sleepRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		sleep := s.opt.Settings.Settings().Sleep
@@ -112,6 +113,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/plugins/{id}/runtime", s.sleepRuntime)
 }
 
+// sleepInstall 查询可配置休眠的已安装插件或 Agent。
 func (s *Service) sleepInstall(ctx context.Context, id string) (state.Install, error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err != nil {
@@ -123,6 +125,7 @@ func (s *Service) sleepInstall(ctx context.Context, id string) (state.Install, e
 	return in, nil
 }
 
+// sleepRuntime 返回组件的启用状态、Active 代次和最近唤醒与休眠记录。
 func (s *Service) sleepRuntime(w http.ResponseWriter, r *http.Request) {
 	in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 	if err != nil {

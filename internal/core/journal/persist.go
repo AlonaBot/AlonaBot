@@ -65,6 +65,7 @@ func persistDatabase(path string) error {
 	return nil
 }
 
+// syncFile 刷新 Journal 引用的文件，并合并同步与关闭错误。
 func syncFile(path string) error {
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+// example 解析组件示例路径并返回文件内容，非法路径或缺少文件时返回未找到。
 func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := "examples/" + r.PathValue("path")
@@ -50,6 +51,7 @@ func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, file.info.Name(), file.info.ModTime(), file.content)
 }
 
+// exampleContent 在组件锁内打开已安装程序包声明的示例文件。
 func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticFile, error) {
 	unlock := s.lock(id)
 	defer unlock()

@@ -35,6 +35,7 @@ type builtSource struct {
 	dir, archive, version string
 }
 
+// remove 删除源码构建输出所在的暂存目录。
 func (b *builtSource) remove() error { return os.RemoveAll(b.dir) }
 
 // buildSource 下载 GitHub 源码 tarball，并用按需下载的 Go 工具链为本机平台打包。

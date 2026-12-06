@@ -45,7 +45,8 @@ func New(store *state.Store, now func() time.Time, ttl time.Duration, current fu
 	return &Service{store: store, now: now, ttl: ttl, current: current}
 }
 
-// Issue 清除插件提供的 token，验证动作并持久化整条链的映射，成功后才写回 token。
+// Issue 为合法插件动作签发并持久化按钮 token。
+// 只修改按钮的 CoreToken。先清除所有旧 token，失败或 URL 按钮均保留为空。
 func (s *Service) Issue(ctx context.Context, caller router.Caller, target *pb.Target, chain *pb.MessageChain) error {
 	// 1. 所有按钮先清除不可信 token，只有动作按钮需要路由与持久化映射。
 	buttons := chainButtons(chain)
@@ -118,7 +119,7 @@ func (s *Service) InterceptConfirm(ctx context.Context, ev *pb.Event) bool {
 }
 
 // Resolve 将插件点击还原为动作与值，将确认点击交给回调并返回空 pluginID 结束派发。
-// 无效点击返回错误，由 Router 记录并丢弃。
+// 插件点击只更新载荷的 ActionId、ActionSchemaVersion 与 Value。无效点击保留原载荷并返回错误。
 func (s *Service) Resolve(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error) {
 	// 1. 点击来自真实平台 Actor，载荷中的 value 此时只携 callback_data。
 	payload := ev.GetEventPayload().GetButtonClicked()
@@ -157,6 +158,7 @@ func (s *Service) Resolve(ctx context.Context, ev *pb.Event) (pluginID, routeID 
 }
 
 // IssueConfirm 签发绑定确认记录、调用插件代次和完整 Target 的允许与拒绝 token。
+// 有 ctx 截止时间时取该期限，否则使用服务配置的有效期。
 func (s *Service) IssueConfirm(ctx context.Context, caller router.Caller, target *pb.Target, recordID string) (allow, deny string, err error) {
 	generation, _, ok := s.current(caller.PluginID)
 	if !ok || generation != caller.GenerationID {
@@ -198,6 +200,7 @@ func (s *Service) Purge(ctx context.Context, pluginID string) error {
 	return s.store.PurgeButtonTokens(ctx, pluginID)
 }
 
+// chainButtons 按消息顺序收集按钮，包括嵌套转发消息中的按钮。
 func chainButtons(chain *pb.MessageChain) []*pb.Button {
 	var buttons []*pb.Button
 	for _, segment := range chain.GetSegments() {
@@ -211,6 +214,7 @@ func chainButtons(chain *pb.MessageChain) []*pb.Button {
 	return buttons
 }
 
+// invalid 构造参数无效的按钮服务调用错误。
 func invalid(message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: message}}
 }

@@ -30,6 +30,7 @@ func RedactText(value string) string { return redactText(value) }
 // OmitURLQueries 移除下载错误中 URL 的完整查询串，包括非标准凭据键。
 func OmitURLQueries(value string) string { return urlQuery.ReplaceAllString(value, "${1}") }
 
+// redactText 在自由文本中遮盖已知凭证格式与公网 IP，保留私网和本地地址。
 func redactText(value string) string {
 	value = authorization.ReplaceAllString(value, "${1}${2}"+redacted)
 	value = urlUser.ReplaceAllString(value, "${1}"+redacted+"@")
@@ -53,6 +54,7 @@ func redactText(value string) string {
 	return ipv4.ReplaceAllStringFunc(value, publicIP)
 }
 
+// mask 遮盖标量并保留环境变量引用，递归就地替换容器中的值。
 func mask(value any) any {
 	switch value := value.(type) {
 	case string:
@@ -73,6 +75,7 @@ func mask(value any) any {
 	return redacted
 }
 
+// maskPath 就地遮盖路径及通配符匹配的值，保留其余字段。
 func maskPath(value any, path []string) {
 	if len(path) == 0 {
 		return
@@ -108,6 +111,7 @@ func maskPath(value any, path []string) {
 	}
 }
 
+// maskSchema 按配置 Schema 的 secret 路径原地遮盖值，空 Schema 保留原文。
 func maskSchema(value any, raw []byte) error {
 	if len(raw) == 0 {
 		return nil
@@ -147,6 +151,7 @@ func maskAdapter(adapter map[string]any, raw []byte) error {
 	return nil
 }
 
+// references 递归替换 secret 引用，按模式遮盖或读取原值。失败时已遍历的元素可能已替换。
 func (s snapshot) references(ctx context.Context, id string, value any, redact bool) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

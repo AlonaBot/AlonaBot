@@ -144,6 +144,7 @@ type loopActionResult struct {
 	Value string `json:"value"`
 }
 
+// observe 将观察路由收到的事件、Actor 权限和扩展载荷写入审计文件。
 func observe(route string, c interface {
 	Event() *message.Event
 	ChatType() message.ChatType
@@ -309,6 +310,7 @@ func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
 	})})
 }
 
+// remoteHTTPUpgrade 经实际 HTTP 入口发送升级请求，并返回用于核对连接生命周期的句柄。
 func remoteHTTPUpgrade(t *testing.T, address, target, authorization string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	conn, err := net.DialTimeout("tcp", address, 3*time.Second)
@@ -432,6 +434,7 @@ func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.D
 	return &sdkadapter.ActionResult[loopActionResult]{Raw: result}, safe
 }
 
+// expectedDescriptor 构造用于比对的平台注册声明，包含权限关系和扩展事件 Schema。
 func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 	t.Helper()
 	schema, err := jsonschema.For[poke](nil)
@@ -525,6 +528,7 @@ type loopInstance struct {
 	segments                       bool
 }
 
+// Account 返回回环实例的平台账号与显示信息。
 func (i *loopInstance) Account() sdkadapter.Account {
 	return sdkadapter.Account{ID: i.account, DisplayName: i.displayName, Username: i.username}
 }
@@ -572,6 +576,8 @@ func (i *deletingLoop) Delete(ctx context.Context, target string, ids []string) 
 	}
 	return result, safe
 }
+
+// Stop 模拟平台停机，stop-error 账号首次停机返回错误，随后可再次停止。
 func (i *loopInstance) Stop(context.Context) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -581,6 +587,8 @@ func (i *loopInstance) Stop(context.Context) error {
 	}
 	return nil
 }
+
+// SendChain 模拟回环发送，根据消息文本触发测试事件或返回平台回执。
 func (i *loopInstance) SendChain(ctx context.Context, target string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -655,12 +663,15 @@ type eventSink struct {
 	events []*pb.Event
 }
 
+// Deliver 将收到的 Core 事件深拷贝后追加到测试探针。
 func (s *eventSink) Deliver(_ context.Context, ev *pb.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, proto.Clone(ev).(*pb.Event))
 	return nil
 }
+
+// snapshot 返回探针内已收到事件的独立切片。
 func (s *eventSink) snapshot() []*pb.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -672,16 +683,20 @@ type processLog struct {
 	b  bytes.Buffer
 }
 
+// Line 将子进程的一行输出追加到共享测试缓冲。
 func (l *processLog) Line(_, _ string, b []byte) { l.mu.Lock(); defer l.mu.Unlock(); l.b.Write(b) }
-func (*processLog) SetSession([]byte)            {}
 
+// SetSession 忽略测试子进程的 Session 标识更新。
+func (*processLog) SetSession([]byte) {}
+
+// Write 将日志字节写入共享的测试日志缓冲。
 func (l *processLog) Write(b []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.Write(b)
 }
 
-// SetDefault 会同时修改 log 包的输出与标志，清理时一并恢复。
+// setDefaultLogger 安装默认测试 Logger，并在测试结束时恢复 slog 以及 log 的原输出和标志。
 func setDefaultLogger(t *testing.T, logger *slog.Logger) {
 	t.Helper()
 	previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
@@ -693,6 +708,7 @@ func setDefaultLogger(t *testing.T, logger *slog.Logger) {
 	})
 }
 
+// setup 创建临时状态库并组装可启动回环子进程的规范。
 func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	t.Helper()
 	ctx := context.Background()
@@ -722,6 +738,7 @@ func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	return store, supervisor.Spec{PluginID: "loop-package", Role: state.RoleAdapter, AdapterID: "loop", PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: digest, GenerationID: "gen", Bootstrap: &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen", CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}, NewCandidate: true, Limits: limits, Stop: host.NewStopTiming(values), Log: logs, ExtraEnv: map[string]string{helperEnv: "adapter", "GORACE": "atexit_sleep_ms=0"}}, logs
 }
 
+// openMediaStore 在测试临时目录创建媒体存储。
 func openMediaStore(t *testing.T) *media.Store {
 	t.Helper()
 	store, err := media.Open(t.TempDir(), media.NewLimits(tune.Defaults()), time.Now)
@@ -1305,10 +1322,12 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 	}
 }
 
+// commandCatalog 返回回环 Adapter 命令菜单使用的本地化资源。
 func commandCatalog() map[string][]byte {
 	return map[string][]byte{"zh-CN.json": []byte(`{"commands":{"ping":{"description":"测试机器人"},"rss add":{"description":"添加订阅"}}}`)}
 }
 
+// SyncCommands 记录回环平台收到的命令菜单，供测试核对。
 func (i *commandLoop) SyncCommands(_ context.Context, commands []sdkadapter.CommandMenuItem) *errcode.Error {
 	encoded, err := json.Marshal(commands)
 	if err != nil {
@@ -1461,6 +1480,7 @@ type streamObservation struct {
 	At                  time.Time
 }
 
+// Edit 记录流式消息编辑并返回对应的发送回执。
 func (i *editingLoop) Edit(_ context.Context, target string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -1763,6 +1783,7 @@ func TestCommandNameOverride(t *testing.T) {
 
 const objectConfigSchema = `{"root":{"type":"string","default":"whole"},"part":{"type":"object","items":{"prefix":{"type":"string","default":"config"}}}}`
 
+// objectI18n 返回对象式命令的本地化资源。
 func objectI18n() map[string][]byte {
 	return map[string][]byte{"en-US.json": []byte(`{"messages":{"object.reply":"{prefix}|{name}|{count}|{tail}"}}`)}
 }
@@ -1791,6 +1812,7 @@ type objectLoopSink struct {
 	events chan *pb.Event
 }
 
+// Deliver 将事件副本通知测试，再把原事件交给 Router。通知期间取消时返回上下文错误。
 func (s *objectLoopSink) Deliver(ctx context.Context, ev *pb.Event) error {
 	select {
 	case s.events <- proto.CloneOf(ev):

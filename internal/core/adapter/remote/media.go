@@ -18,6 +18,7 @@ var (
 	_ adapter.MediaSession = (*instance)(nil)
 )
 
+// eventChains 返回事件中的当前与历史消息链，未携带的链以 nil 保留。
 func eventChains(ev *pb.Event) []*pb.MessageChain {
 	payload := ev.GetEventPayload()
 	return []*pb.MessageChain{ev.GetMessage().GetChain(), payload.GetMessageCreated().GetChain(), payload.GetMessageEdited().GetChain(), payload.GetMessageEdited().GetOldChain()}

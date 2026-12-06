@@ -125,21 +125,25 @@ func New(opt Options) *Service {
 	return &Service{opt: opt}
 }
 
+// lock 获取指定组件的管理锁，并返回释放函数。
 func (s *Service) lock(id string) func() {
 	mutex := s.packageLock(id)
 	mutex.Lock()
 	return mutex.Unlock
 }
 
+// packageLock 返回按组件 ID 共享的管理互斥锁，首次访问时登记。
 func (s *Service) packageLock(id string) *sync.Mutex {
 	value, _ := s.packages.LoadOrStore(id, &sync.Mutex{})
 	return value.(*sync.Mutex)
 }
 
+// directory 根据安装身份计算不可变程序包的目录路径。
 func (s *Service) directory(in state.Install) string {
 	return filepath.Join(s.opt.Packages, in.PluginID, packages.DirectoryName(in.Version, in.BuildDigest))
 }
 
+// manifest 读取开发声明或已安装程序包的 manifest。
 func (s *Service) manifest(ctx context.Context, id string) (*manifest.Manifest, error) {
 	if m, ok := s.opt.Development[id]; ok {
 		return m, nil
@@ -200,6 +204,7 @@ func (s *Service) List(ctx context.Context) ([]Package, error) {
 	return result, nil
 }
 
+// describe 将安装、启用和运行状态合并为公开组件记录。
 func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err != nil {
@@ -245,6 +250,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	return item, nil
 }
 
+// failure 将底层管理错误映射为公开错误，已类型化的错误仍原样传递。
 func failure(err error) error {
 	if err == nil {
 		return nil
@@ -267,15 +273,20 @@ func failure(err error) error {
 	return &validate.Error{Code: code, Message: err.Error()}
 }
 
+// finish 将返回的错误指针更新为对外的管理错误，保留成功的 nil。
 func finish(err *error) { *err = failure(*err) }
 
+// invalid 构造请求参数无效的管理错误。
 func invalid(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
 }
 
+// precondition 构造操作前置条件未满足的管理错误。
 func precondition(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: message}
 }
+
+// denied 构造权限不足的管理错误。
 func denied(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, Message: message}
 }

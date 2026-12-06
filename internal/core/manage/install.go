@@ -49,13 +49,16 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, err
 	}
 	defer doneWork()
-	// 源码构建耗时较长，在目录锁外完成；安装仍走同一套预检、信任与替换检查。
+
+	// 1. 在目录锁外完成可选的源码构建，避免阻塞其他管理操作。
 	if req.Build {
 		if req.built, err = s.buildSource(ctx, req, req.buildLog()); err != nil {
 			return result, err
 		}
 		defer func() { err = errors.Join(err, req.built.remove()) }()
 	}
+
+	// 2. 按目录、实例、组件的顺序取得管理锁，并核对包的安装身份。
 	if !req.lock(&s.catalog) {
 		return result, precondition("component management is in progress")
 	}
@@ -103,6 +106,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	} else if !errors.Is(err, state.ErrNotFound) {
 		return result, err
 	}
+
+	// 3. 收集替换影响及来源信任要求，取得确认后才改变已安装组件。
 	installs, err := s.opt.Store.Installs(ctx)
 	if err != nil {
 		return result, err
@@ -152,6 +157,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	if err := s.checkCycles(ctx, m, replaced); err != nil {
 		return result, err
 	}
+
+	// 4. 先卸载被替换组件，再提交新包并沿用已启用的运行意图。
 	wasEnabled := false
 	for _, id := range replaced {
 		oldMutex := s.packageLock(id)
@@ -186,6 +193,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	return result, err
 }
 
+// lock 获取安装所需的管理锁，来自插件调用时仅尝试加锁以免阻塞父调用。
 func (req InstallRequest) lock(mutex *sync.Mutex) bool {
 	if req.invocation {
 		return mutex.TryLock()
@@ -194,6 +202,7 @@ func (req InstallRequest) lock(mutex *sync.Mutex) bool {
 	return true
 }
 
+// buildLog 返回源码构建的日志输出，未指定时丢弃输出。
 func (req InstallRequest) buildLog() io.Writer {
 	if req.log == nil {
 		return io.Discard
@@ -201,6 +210,7 @@ func (req InstallRequest) buildLog() io.Writer {
 	return req.log
 }
 
+// checkRepository 校验 GitHub 仓库来源的 owner/repo 格式。
 func checkRepository(source string) error {
 	if !repositoryName.MatchString(source) {
 		return invalid("source must be owner/repo")
@@ -213,10 +223,12 @@ func checkRepository(source string) error {
 	return nil
 }
 
+// exists 构造目标已存在的管理错误。
 func exists(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, Message: message}
 }
 
+// prepare 按安装来源取得程序包并执行预检，成功时交付暂存包。
 func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.Staged, err error) {
 	var apiBase, downloadPrefix string
 	if req.built == nil {
@@ -286,6 +298,7 @@ func (s *Service) prepare(ctx context.Context, req InstallRequest) (_ *packages.
 	return staged, nil
 }
 
+// downloadArchive 下载发布归档并校验摘要，失败时清理未完成文件。
 func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, asset release.Download) (_ string, err error) {
 	// 1. 摘要由已选 API 基址提供；镜像只能提供与该摘要一致的归档。
 	expected, err := parseAssetSHA256(asset.Digest, prefix != "")

@@ -23,6 +23,7 @@ type chatSummary struct {
 	LastActiveAt time.Time `json:"last_active_at"`
 }
 
+// chats 按查询条件分页返回已观察到的平台会话。
 func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	offset, limit := 0, defaultChatLimit
@@ -63,6 +64,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	}{result, len(chats)}, nil)
 }
 
+// deleteChat 删除指定会话的单独配置文件绑定及聊天目录记录，保留实例缺省绑定。
 func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
 	session := strings.TrimSpace(r.URL.Query().Get("session"))
 	instance := strings.TrimSpace(r.URL.Query().Get("instance"))
@@ -76,11 +78,13 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. 先清理该会话的单独 Profile 绑定（绝不触碰实例缺省绑定），再移除聊天目录条目。
+	// 1. 先解除该会话的单独配置文件绑定，以免留下孤立配置。
 	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), instance, session); err != nil {
 		respond(w, nil, err)
 		return
 	}
+
+	// 2. 移除聊天目录条目并刷新命令。此步失败时，已删除的绑定不恢复。
 	if err := s.opt.Store.DeleteChat(r.Context(), state.ChatKey{AdapterID: adapterID, ChatID: chatID}); err != nil {
 		respond(w, nil, err)
 		return

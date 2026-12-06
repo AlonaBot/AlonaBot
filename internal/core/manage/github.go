@@ -30,6 +30,7 @@ func (e downloadFailure) Error() string {
 // Unwrap 保留下载失败的原始错误链。
 func (e downloadFailure) Unwrap() error { return e.cause }
 
+// githubClient 复制下载客户端，并在跨来源重定向时去除凭证。
 func githubClient(base *http.Client) *http.Client {
 	client := *base
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -51,11 +52,13 @@ func githubClient(base *http.Client) *http.Client {
 	return &client
 }
 
+// githubHTTPError 收集限长的下载错误正文，并合并正文读取和关闭错误。
 func (s *Service) githubHTTPError(address string, response *http.Response) error {
 	raw, err := io.ReadAll(io.LimitReader(response.Body, s.opt.Tuning.InstallMaxHTTPError))
 	return errors.Join(fmt.Errorf("download %s: %s: %s", address, response.Status, raw), err, response.Body.Close())
 }
 
+// parseAssetSHA256 解析发布资产的摘要，按配置决定是否接受缺失的摘要。
 func parseAssetSHA256(rawDigest string, requireDigest bool) ([]byte, error) {
 	if rawDigest == "" {
 		if requireDigest {
@@ -182,6 +185,7 @@ type githubSettings struct {
 	DownloadPrefix string `json:"github_download_prefix"`
 }
 
+// githubRoutes 注册 GitHub 发布预览与下载设置入口。
 func (s *Service) githubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/core/github/release", s.githubReleasePreview)
 	mux.HandleFunc("GET /api/v1/core/github", func(w http.ResponseWriter, r *http.Request) {

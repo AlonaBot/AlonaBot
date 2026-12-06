@@ -40,6 +40,7 @@ const (
 
 var releaseAdminAPIMajorPattern = regexp.MustCompile(`(?im)\badmin_api_major\s*[:=]\s*([1-9]\d*)\b`)
 
+// handleCoreUpdateStatus 返回 Core 升级操作状态，并禁止缓存。
 func (s *Service) handleCoreUpdateStatus(w http.ResponseWriter, _ *http.Request) {
 	currentVersion := ""
 	if s.opt.CoreInfo != nil {
@@ -49,6 +50,7 @@ func (s *Service) handleCoreUpdateStatus(w http.ResponseWriter, _ *http.Request)
 	respond(w, s.lifecycle.snapshot(strings.TrimPrefix(currentVersion, "v")), nil)
 }
 
+// handleCoreUpdateApply 校验目标版本并取得操作权，将升级交给后台执行。
 func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		TargetVersion string `json:"target_version"`
@@ -98,6 +100,7 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 	respondAccepted(w, initial)
 }
 
+// runCoreUpdate 下载并校验 Core 发布包，准备替换后交给重启流程，失败时保留升级状态。
 func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) {
 	ctx, cancel := s.coreUpdateContext()
 	defer cancel()
@@ -227,6 +230,7 @@ func (s *Service) runCoreUpdate(status CoreUpdateStatus, executablePath string) 
 	}
 }
 
+// fetchCoreRelease 从配置的 GitHub API 读取指定版本或最新的 Core 发布记录。
 func (s *Service) fetchCoreRelease(ctx context.Context, apiBase, targetVersion string) (githubPublication, error) {
 	var publication githubPublication
 	address := strings.TrimRight(apiBase, "/") + "/repos/" + coreReleaseRepository + "/releases/latest"
@@ -253,6 +257,7 @@ func (s *Service) fetchCoreRelease(ctx context.Context, apiBase, targetVersion s
 	return publication, nil
 }
 
+// checkReleaseWebUICompatibility 比对发布声明与已启用 WebUI 的 Admin API 版本，返回兼容性提示。
 func (s *Service) checkReleaseWebUICompatibility(ctx context.Context, releaseBody string) (string, error) {
 	declaredMajor, ok := parseReleaseAdminAPIMajor(releaseBody)
 	if !ok {
@@ -268,6 +273,7 @@ func (s *Service) checkReleaseWebUICompatibility(ctx context.Context, releaseBod
 	return fmt.Sprintf("target Core declares admin_api_major %d, which exceeds the enabled WebUI admin_api_max_major %d; update the WebUI after upgrading Core", declaredMajor, webUIMaxMajor), nil
 }
 
+// parseReleaseAdminAPIMajor 从发行说明识别有效的 Admin API 主版本声明。
 func parseReleaseAdminAPIMajor(body string) (uint32, bool) {
 	matches := releaseAdminAPIMajorPattern.FindStringSubmatch(body)
 	if len(matches) != 2 {
@@ -280,6 +286,7 @@ func parseReleaseAdminAPIMajor(body string) (uint32, bool) {
 	return uint32(parsed), true
 }
 
+// enabledWebUIAdminAPIMaxMajor 读取已启用 WebUI 声明的最高 Admin API 主版本。
 func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, bool, error) {
 	if s.opt.Store == nil {
 		return 0, false, nil
@@ -311,6 +318,7 @@ func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, boo
 	return 0, false, nil
 }
 
+// coreArchiveAssetName 返回给定版本、系统和架构的整合归档文件名。
 func coreArchiveAssetName(version, goos, goarch string) string {
 	extension := ".tar.gz"
 	if goos == "windows" {
@@ -319,6 +327,7 @@ func coreArchiveAssetName(version, goos, goarch string) string {
 	return fmt.Sprintf("alonabot-%s-%s-%s%s", version, goos, goarch, extension)
 }
 
+// coreArchiveBinaryPath 返回指定整合归档内的 Core 二进制路径。
 func coreArchiveBinaryPath(version, goos, goarch string) string {
 	binaryName := "alonabot"
 	if goos == "windows" {
@@ -327,6 +336,7 @@ func coreArchiveBinaryPath(version, goos, goarch string) string {
 	return fmt.Sprintf("alonabot-%s-%s-%s/%s", version, goos, goarch, binaryName)
 }
 
+// selectCoreArchiveAsset 按精确名称从发布资产中选中 Core 归档。
 func selectCoreArchiveAsset(assets []release.Download, expectedName string) (release.Download, error) {
 	for _, asset := range assets {
 		if asset.Name == expectedName {
@@ -353,6 +363,7 @@ func (p *progressWriter) Write(chunk []byte) (int, error) {
 	return len(chunk), nil
 }
 
+// downloadCoreArchive 下载 Core 归档到临时文件，核对发布摘要并返回路径与大小。
 func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPrefix string, asset release.Download, expectedDigest []byte) (_ string, _ int64, err error) {
 	pattern := ".alonabot-update-archive-*.tar.gz"
 	if strings.HasSuffix(asset.Name, ".zip") {
@@ -389,6 +400,7 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 	return file.Name(), written, nil
 }
 
+// validateArchiveEntryPath 归一归档条目路径，并拒绝绝对路径、越界路径和无效字符。
 func validateArchiveEntryPath(rawName string) (string, error) {
 	normalized := strings.ReplaceAll(rawName, "\\", "/")
 	if strings.HasPrefix(normalized, "/") || strings.Contains(normalized, "\x00") {
@@ -401,6 +413,7 @@ func validateArchiveEntryPath(rawName string) (string, error) {
 	return cleaned, nil
 }
 
+// extractCoreBinary 按归档格式选择提取方式，返回暂存的 Core 二进制路径。
 func extractCoreBinary(archivePath, targetDir, expectedEntry, goos string) (string, error) {
 	if strings.HasSuffix(archivePath, ".zip") {
 		return extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry)
@@ -408,6 +421,7 @@ func extractCoreBinary(archivePath, targetDir, expectedEntry, goos string) (stri
 	return extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos)
 }
 
+// extractCoreBinaryFromTarGz 校验 tar.gz 内的条目并暂存指定二进制，失败时清理暂存文件。
 func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos string) (_ string, err error) {
 	var stagedPath string
 	// 先注册临时二进制清理，保证后续条目校验失败或关闭归档失败时一并清理并保留清理错误。
@@ -469,6 +483,7 @@ func extractCoreBinaryFromTarGz(archivePath, targetDir, expectedEntry, goos stri
 	return stagedPath, nil
 }
 
+// extractCoreBinaryFromZip 校验 zip 内的条目并暂存指定二进制，失败时清理暂存文件。
 func extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry string) (_ string, err error) {
 	var stagedPath string
 	defer func() {
@@ -524,6 +539,7 @@ func extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry string) (_ s
 	return stagedPath, nil
 }
 
+// writeStagedCoreBinary 将 Core 二进制写入目标目录的临时文件，同步后交给调用方。
 func writeStagedCoreBinary(targetDir string, source io.Reader, goos string) (_ string, err error) {
 	pattern := ".alonabot-update-bin-*"
 	if goos == "windows" {

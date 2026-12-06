@@ -59,6 +59,7 @@ func (s *Service) Purge(ctx context.Context, pluginID string) error {
 	return s.store.PurgeConversations(ctx, pluginID)
 }
 
+// decode 核对载荷编码、Schema 与版本，再将请求解码到 request。
 func decode(in *wire.Inbound, request proto.Message) error {
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
 		return fmt.Errorf("expected %s protobuf schema version %d", validate.SchemaID(request), schemaVersion)
@@ -74,10 +75,12 @@ func ValidKey(key string) bool {
 	return len(key) > 0 && len(key) <= maxKeyBytes && utf8.ValidString(key)
 }
 
+// failure 构造会话存储服务的安全错误响应。
 func failure(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// response 编码会话服务的结果，编码失败时返回内部错误。
 func response(result proto.Message) wire.Response {
 	encoded, err := proto.Marshal(result)
 	if err != nil {
@@ -86,6 +89,7 @@ func response(result proto.Message) wire.Response {
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: schemaVersion, Bytes: encoded}}
 }
 
+// append 校验会话键及全部条目，再事务性追加到调用方自己的会话。
 func (s *Service) append(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 整次校验完成后才进入写事务，避免部分追加。
 	request := &pb.ConversationAppendRequest{}
@@ -112,6 +116,7 @@ func (s *Service) append(ctx context.Context, caller router.Caller, in *wire.Inb
 	return response(&pb.ConversationAppendResponse{LastSeq: lastSeq})
 }
 
+// list 从调用方自己的会话按序分页读取，包含结果与后续读取位置。
 func (s *Service) list(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 校验请求并将零起点归一为首条序号。
 	request := &pb.ConversationListRequest{}
@@ -148,6 +153,7 @@ func (s *Service) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 }
 
+// clear 校验会话键后清空调用方自己的会话。
 func (s *Service) clear(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	request := &pb.ConversationClearRequest{}
 	if err := decode(in, request); err != nil {

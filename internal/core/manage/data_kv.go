@@ -37,6 +37,7 @@ func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// dataKVList 按键前缀与页参数从选定的受管库读取 KV 条目。
 func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, error) {
 	offset, limit, err := dataPage(r.URL.Query())
 	if err != nil {
@@ -78,6 +79,7 @@ func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, err
 	})
 }
 
+// dataKV 校验键后，在选定的数据库事务中读取、写入或删除单条 KV。
 func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) {
 	key := r.PathValue("key")
 	if err := kv.CheckKey(key); err != nil {

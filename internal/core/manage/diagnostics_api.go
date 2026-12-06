@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 )
 
+// diagnostics 在校验管理请求后生成诊断归档，并通过下载响应交付。
 func (s *Service) diagnostics(w http.ResponseWriter, r *http.Request) {
 	// 1. 在生成文件之前校验参数；省略的字段使用 API 规定的缺省值。
 	request := struct {

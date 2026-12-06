@@ -11,6 +11,7 @@ import (
 
 var _ adapter.CommandSynchronizer = (*instance)(nil)
 
+// startCommandSync 在实例仍在线时启动本次运行的命令菜单同步，并与停止回调串行。
 func (p *Process) startCommandSync(entry *instance) {
 	entry.syncMu.Lock()
 	defer entry.syncMu.Unlock()

@@ -140,6 +140,7 @@ func (s *Service) DeleteInstance(ctx context.Context, instanceID string) error {
 	return failure(s.removeInstance(ctx, "", instanceID))
 }
 
+// removeInstance 从设置和运行登记移除指定实例，检查请求的平台归属。
 func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID string) error {
 	s.instances.Lock()
 	defer s.instances.Unlock()
@@ -230,6 +231,7 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	return s.opt.StartInstance(ctx, owner, instanceID, instances[instanceID])
 }
 
+// existsInstance 构造 Adapter 实例已运行的管理错误。
 func existsInstance(id string) error { return exists("adapter instance is already running: " + id) }
 
 // StopInstance 停止运行中的实例，本次 Core 运行中的进程恢复继续保持停用。
@@ -250,6 +252,7 @@ func (s *Service) StopInstance(ctx context.Context, instanceID string) (err erro
 	return precondition("adapter instance is not running")
 }
 
+// instanceOwner 查找已配置实例所属的组件和平台标识。
 func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string, string, error) {
 	var adapterID string
 	var packageID string
@@ -275,7 +278,7 @@ func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string,
 	return "", "", precondition("adapter installation record is missing")
 }
 
-// 只展开完整的环境变量引用；构造另一份对象，持久化的 original 保留原文。
+// expandConfiguration 仅展开完整的环境变量引用，返回新容器并保留原配置。缺少变量时返回错误。
 func expandConfiguration(value any) (any, error) {
 	switch value := value.(type) {
 	case string:

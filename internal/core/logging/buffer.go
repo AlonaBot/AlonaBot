@@ -71,6 +71,7 @@ type recordBuffer struct {
 	subscribers map[*subscription]struct{}
 }
 
+// append 将记录加入对应来源的环形缓冲，并非阻塞通知订阅者。
 func (b *recordBuffer) append(record Record) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -95,11 +96,13 @@ func (b *recordBuffer) append(record Record) {
 	}
 }
 
+// cloneRecord 复制记录中的可变属性，保留其余字段。
 func cloneRecord(record Record) Record {
 	record.Attrs = cloneAttrs(record.Attrs)
 	return record
 }
 
+// cloneAttrs 复制日志属性，隔离其中的映射和切片。
 func cloneAttrs(attrs map[string]any) map[string]any {
 	copy := make(map[string]any, len(attrs))
 	for key, value := range attrs {
@@ -107,6 +110,8 @@ func cloneAttrs(attrs map[string]any) map[string]any {
 	}
 	return copy
 }
+
+// cloneValue 递归复制可变的日志对象与数组，其他值原样返回。
 func cloneValue(value any) any {
 	switch v := value.(type) {
 	case map[string]any:
@@ -122,6 +127,7 @@ func cloneValue(value any) any {
 	}
 }
 
+// recent 读取指定来源或全部来源的近期记录副本。调用方持有缓冲区锁。
 func (b *recordBuffer) recent(source string) []Record {
 	result := make([]Record, 0)
 	for id, ring := range b.sources {
@@ -201,9 +207,12 @@ type bufferedHandler struct {
 	groups     []string
 }
 
+// Enabled 沿用下一日志处理器的级别准入条件。
 func (h *bufferedHandler) Enabled(ctx context.Context, level slog.Level) bool {
 	return h.next.Enabled(ctx, level)
 }
+
+// WithAttrs 返回附带独立属性副本的处理器，保留已绑定的来源字段。
 func (h *bufferedHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	c := *h
 	bound := map[string]bool{}
@@ -222,6 +231,8 @@ func (h *bufferedHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	c.attrs = appendGrouped(h.attrs, h.groups, accepted)
 	return &c
 }
+
+// WithGroup 返回附加分组的处理器副本，空分组沿用原处理器。
 func (h *bufferedHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h
@@ -260,6 +271,7 @@ func inlineAttrs(attrs []slog.Attr) []slog.Attr {
 	return result
 }
 
+// resolveAttr 解析动态属性值，递归解析分组并保留原分组切片。
 func resolveAttr(attr slog.Attr) slog.Attr {
 	attr.Value = attr.Value.Resolve()
 	if attr.Value.Kind() == slog.KindGroup {

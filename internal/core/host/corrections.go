@@ -9,7 +9,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
-// ConfigCorrections 校验组件返回的校正记录，并移除秘密字段及其容器原值。
+// ConfigCorrections 校验组件返回的校正记录，清除秘密字段及相关容器的原值。
+// 就地更新已校验记录的 OriginalJson，其余字段保留。失败时先前记录可能已脱敏，返回 nil 与错误。
 func ConfigCorrections(records []*pb.ConfigCorrection, secretPaths [][]string) ([]configschema.Correction, error) {
 	corrections := make([]configschema.Correction, 0, len(records))
 	for _, record := range records {

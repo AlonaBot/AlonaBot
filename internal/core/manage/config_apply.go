@@ -36,6 +36,7 @@ type configApplyResult struct {
 	ErrorMessage string   `json:"error_message,omitempty"`
 }
 
+// configApplyRoutes 注册应用配置与查询配置操作结果的管理入口。
 func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/plugins/{id}/config/apply", func(w http.ResponseWriter, r *http.Request) {
 		var request configApplyRequest
@@ -296,8 +297,10 @@ func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOpera
 	return operation, s.saveConfigOperation(ctx, operation)
 }
 
+// configJSON 将内部配置操作的已知载荷序列化为 JSON 字符串。
 func configJSON(value any) string { raw, _ := json.Marshal(value); return string(raw) }
 
+// configRPC 在指定 Session 执行配置更新请求并解码 Protobuf 响应。
 func configRPC(ctx context.Context, plugin router.Plugin, target string, request *pb.ConfigUpdateRequest) (*pb.ConfigUpdateResponse, error) {
 	encoded, err := proto.Marshal(request)
 	if err != nil {
@@ -319,6 +322,7 @@ func configRPC(ctx context.Context, plugin router.Plugin, target string, request
 	return result, err
 }
 
+// failConfig 将失败原因写入操作记录并返回失败状态，即使请求已取消。
 func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperation, cause error) (state.ConfigOperation, error) {
 	operation.State, operation.ErrorMessage = "failed", cause.Error()
 	slog.Warn(fmt.Sprintf("Failed to apply configuration for component %s in operation %s: %v", operation.PluginID, operation.OperationID, cause),
@@ -326,6 +330,7 @@ func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperatio
 	return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
 }
 
+// acceptConfigResult 根据可信 Session 的结果发布有效配置或记录失败，保留尚待对账的状态。
 func (s *Service) acceptConfigResult(ctx context.Context, operation state.ConfigOperation, response *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
 	if response.State == "failed" {
 		return s.failConfig(ctx, operation, errors.New(response.ErrorMessage))
@@ -369,6 +374,7 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 	return operation, nil
 }
 
+// reconcileConfig 对未结束的配置操作重新读取运行结果并核对已提交状态。
 func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
 	if operation.State == "applied" || operation.State == "failed" {
 		return operation, nil
@@ -409,6 +415,7 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 	return s.acceptConfigResult(ctx, operation, result)
 }
 
+// configApplyResult 读取持久化的配置操作结果，返回公开错误与更正。
 func (s *Service) configApplyResult(ctx context.Context, operation state.ConfigOperation) (configApplyResult, error) {
 	// 公开副本在保存操作时生成，避免秘密删除后重新解析出不同的错误文本。
 	stored, err := s.opt.Store.ConfigOperation(ctx, operation.PluginID, operation.OperationID)

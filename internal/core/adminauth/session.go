@@ -7,6 +7,7 @@ import (
 	"net/http"
 )
 
+// currentSession 返回 Cookie 会话的 CSRF、到期时间和本机首次领取状态，无有效会话时返回未认证。
 func (a *Auth) currentSession(w http.ResponseWriter, r *http.Request) {
 	credential, err := a.credential(r.Context())
 	if err != nil {

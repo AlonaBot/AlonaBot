@@ -70,6 +70,7 @@ type snapshot struct {
 	close      func() error
 }
 
+// load 从运行中的 Core 获取诊断快照，按请求补充有效配置与 secret 路径。
 func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 	result := snapshot{Directory: s.Directory, components: []component{}, secret: s.Store.GetSecret, close: func() error { return nil }}
 	result.schema = func(ctx context.Context, c component, instance bool) ([]byte, error) {
@@ -120,11 +121,13 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 	return result, nil
 }
 
+// describe 从安装记录生成基础诊断条目，运行状态缺省为 Stopped。
 func describe(install state.Install) component {
 	return component{ID: install.PluginID, Role: install.Role, Version: install.Version,
 		Source: install.Source, Signed: install.PublisherKeyID != "", State: "Stopped", install: install}
 }
 
+// load 在持有停机锁期间从状态库副本读取诊断快照，成功后由调用方关闭快照释放资源。
 func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err error) {
 	result = snapshot{Directory: s, components: []component{}, close: func() error { return nil }}
 	result.schema = func(_ context.Context, c component, instance bool) ([]byte, error) {
@@ -310,6 +313,7 @@ func copyState(ctx context.Context, source *os.File, name string) (err error) {
 	}
 }
 
+// decodeJSON 解析单个诊断 JSON 值并保留数字原文，拒绝尾随内容。
 func decodeJSON(raw []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber() // 设置中的大整数和配置数字保持原文。

@@ -160,6 +160,7 @@ func generationName(name string) bool {
 	return name != "" && name != "." && name != ".." && filepath.Base(name) == name
 }
 
+// backupDatabase 使用 SQLite Backup 将源数据库复制到候选路径，并保留关闭错误。
 func backupDatabase(ctx context.Context, source, destination string) (err error) {
 	db, err := sql.Open("sqlite", databaseURI(source))
 	if err != nil {
@@ -199,6 +200,7 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 	})
 }
 
+// checkIntegrity 核对 SQLite 完整性检查结果，保留读取与关闭错误。
 func checkIntegrity(ctx context.Context, path string) (err error) {
 	db, err := sql.Open("sqlite", databaseURI(path))
 	if err != nil {
@@ -235,6 +237,7 @@ func checkIntegrity(ctx context.Context, path string) (err error) {
 	return nil
 }
 
+// databaseURI 生成指向已有 SQLite 文件的读写 URI，保留 Windows 盘符。
 func databaseURI(path string) string {
 	p := filepath.ToSlash(path)
 	if !strings.HasPrefix(p, "/") {
@@ -243,6 +246,7 @@ func databaseURI(path string) string {
 	return (&url.URL{Scheme: "file", Path: p, RawQuery: "mode=rw"}).String()
 }
 
+// syncFile 刷新候选数据库文件，并合并同步与关闭时的错误。
 func syncFile(path string) (err error) {
 	file, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {

@@ -52,6 +52,7 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 	return s.opt.Store.SaveConfigOperation(ctx, operation)
 }
 
+// collectConfigErrorSecrets 将指定路径匹配的非空秘密字符串追加到脱敏候选，保留原配置。
 func collectConfigErrorSecrets(value any, path []string, values *[]string) {
 	if len(path) == 0 {
 		if text, ok := value.(string); ok && text != "" {

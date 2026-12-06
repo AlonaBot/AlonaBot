@@ -25,6 +25,7 @@ const (
 	packageNotInstalled = "not_installed"
 )
 
+// listInstances 汇总已配置 Adapter 实例的归属、公开账号与运行状态。
 func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 	s.instances.Lock()
 	defer s.instances.Unlock()

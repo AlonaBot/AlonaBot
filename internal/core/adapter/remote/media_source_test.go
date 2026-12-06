@@ -31,6 +31,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// loopMediaCheck 核对格式探测保留原始入站媒体及无签名按钮，并记录成功探测次数。
 func loopMediaCheck(instance loopPlatformInstance, _ context.Context, _ string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
 	if chain.Text() != "media-source" {
 		return message.SupportUnknown, nil

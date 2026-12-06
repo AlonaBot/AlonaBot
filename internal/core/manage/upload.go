@@ -15,11 +15,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
+// multipartUpload 检查请求是否声明 multipart/form-data。
 func multipartUpload(r *http.Request) bool {
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	return strings.EqualFold(strings.TrimSpace(mediaType), "multipart/form-data")
 }
 
+// uploadPackage 将上传归档暂存后交给安装或更新入口，并清理上传文件。
 func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err error) {
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
@@ -55,6 +57,7 @@ func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err e
 	return s.Install(r.Context(), request)
 }
 
+// readUpload 解析上传归档与安装参数，保留截断的 multipart 错误。
 func (s *Service) readUpload(r *http.Request, directory string, update bool) (request InstallRequest, id string, err error) {
 	// multipart 会把新 part 头部读到的裸 EOF 也当作正常结束。用独立错误区分它；
 	// 补一行结尾仍允许合法的、末尾没有 CRLF 的最终边界，文件 part 的字节保持原样。
@@ -137,6 +140,7 @@ func (r uploadEOFReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// writeUploadArchive 将上传内容写入受限大小的临时归档，失败时清理文件。
 func writeUploadArchive(content io.Reader, directory string, limit int64) (name string, err error) {
 	file, err := os.CreateTemp(directory, "archive-*.tar.gz")
 	if err != nil {

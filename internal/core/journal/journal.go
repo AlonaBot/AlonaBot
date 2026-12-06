@@ -91,7 +91,7 @@ func precondition(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: message}
 }
 
-// save 保存本操作取得的资源引用，成功后才更新内存阶段。
+// save 保存本操作取得的资源引用与新阶段，持久化成功后才替换 r.record，其他候选字段保留。
 func (o *Orchestrator) save(ctx context.Context, r *PreparedCandidate, phase string) error {
 	next := r.record
 	next.Phase = phase

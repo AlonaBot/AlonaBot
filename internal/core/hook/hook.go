@@ -66,6 +66,7 @@ type candidate struct {
 	route  *pb.RouteDescriptor
 }
 
+// candidates 收集当前已激活 Session 中指定阶段的 Hook 并按执行优先级排序。
 func (h *Runner) candidates(phase pb.HookPhase) []candidate {
 	var candidates []candidate
 	for _, plugin := range h.router.Plugins() {
@@ -95,6 +96,7 @@ func (h *Runner) candidates(phase pb.HookPhase) []candidate {
 	return candidates
 }
 
+// current 核对 Hook 候选仍绑定同一已激活的 Session。
 func (h *Runner) current(candidate candidate) bool {
 	caller, ok := h.router.Caller(candidate.caller.PluginID)
 	return ok && caller == candidate.caller && candidate.plugin.Activated()
@@ -187,11 +189,13 @@ func (h *Runner) PreEvent(ctx context.Context, ev *pb.Event) (*pb.EventPayload, 
 	return current.EventPayload, false, nil
 }
 
+// preEventFailure 记录入站 Hook 失败，并返回保留原原因的路由错误。
 func preEventFailure(candidate candidate, err error) error {
 	slog.Warn(fmt.Sprintf("Pre-event hook %s of component %s failed: %v", candidate.route.GetRouteId(), candidate.caller.PluginID, err), "plugin_id", candidate.caller.PluginID, "route_id", candidate.route.GetRouteId(), "error", err)
 	return fmt.Errorf("pre-event hook %s/%s: %w", candidate.caller.PluginID, candidate.route.GetRouteId(), err)
 }
 
+// businessPayloadMatches 核对可改写业务事件的类型与 Protobuf 载荷分支相符。
 func businessPayloadMatches(eventType string, payload *pb.EventPayload) bool {
 	switch eventType {
 	case "message.deleted", "button.clicked", "scheduled":
@@ -230,6 +234,7 @@ func (h *Runner) BeforeSend(ctx context.Context, op pb.SendOperation, edited str
 	return chain, nil
 }
 
+// invocationContext 投影父调用保留的 Actor、目标和作用域，并写入本次发送禁令。
 func invocationContext(parent *router.Invocation, forbidden bool) *pb.InvocationContext {
 	trusted := &pb.InvocationContext{SendForbidden: forbidden}
 	if parent != nil {
@@ -247,6 +252,7 @@ func invocationContext(parent *router.Invocation, forbidden bool) *pb.Invocation
 	return trusted
 }
 
+// editedMessageID 只在编辑操作中返回原平台消息 ID。
 func editedMessageID(op pb.SendOperation, edited string) *string {
 	if op == pb.SendOperation_SEND_OPERATION_EDIT {
 		return proto.String(edited)
@@ -254,6 +260,7 @@ func editedMessageID(op pb.SendOperation, edited string) *string {
 	return nil
 }
 
+// call 在当前插件 Session 执行 Hook 并解码结果，出站调用继承 Core 的递归发送禁令。
 func call(ctx context.Context, candidate candidate, request, result proto.Message, parent *router.Invocation, forbidden bool) *pb.ErrorInfo {
 	// 1. 附件只在 Core 内保存；出站调用的附件和协议上下文均携带禁令。
 	trusted := invocationContext(parent, forbidden)
@@ -306,6 +313,7 @@ func call(ctx context.Context, candidate candidate, request, result proto.Messag
 	return nil
 }
 
+// failure 构造 Hook 调用的安全错误。
 func failure(code pb.ErrorCode, message string) *pb.ErrorInfo {
 	return &pb.ErrorInfo{Code: code, SafeMessage: message}
 }

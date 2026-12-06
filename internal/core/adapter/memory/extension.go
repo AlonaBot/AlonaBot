@@ -16,7 +16,7 @@ type extensionKey struct {
 	version uint32
 }
 
-// SetExtensions 原子替换测试实例的声明；解析失败保留原声明。
+// SetExtensions 校验全部声明后替换 extensions，其余实例字段保留。任何声明解析失败时保留旧表。
 func (a *Adapter) SetExtensions(declarations []*pb.ExtensionDeclaration) error {
 	compiled := make(map[extensionKey]*jsonschema.Resolved, len(declarations))
 	for _, declaration := range declarations {

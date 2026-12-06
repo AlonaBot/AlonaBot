@@ -33,6 +33,7 @@ func unknownConfig(schema, snapshot []byte, prune bool) (json.RawMessage, []stri
 	return raw, unknown, err
 }
 
+// unknownFields 收集对象中未知字段的路径，prune 为 true 时原地删除这些键。
 func unknownFields(fields map[string]configDeclaration, object map[string]any, path string, prune bool, unknown *[]string) {
 	for _, key := range slices.Sorted(maps.Keys(object)) {
 		field, exists := fields[key]
@@ -47,6 +48,7 @@ func unknownFields(fields map[string]configDeclaration, object map[string]any, p
 	}
 }
 
+// unknownValue 按对象、模板和容器声明递归收集未知路径，按 prune 参数决定是否修改内容。
 func unknownValue(field configDeclaration, value any, path string, prune bool, unknown *[]string) {
 	switch field.Type {
 	case "object":
@@ -82,6 +84,7 @@ func unknownValue(field configDeclaration, value any, path string, prune bool, u
 	}
 }
 
+// pruneConfig 在组件锁内清理当前可编辑配置中的未知字段，并保存待应用的结果。
 func (s *Service) pruneConfig(ctx context.Context, id string) (*pendingConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
