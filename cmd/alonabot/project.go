@@ -1,14 +1,12 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/spf13/cobra"
@@ -40,18 +38,20 @@ func initCommand(code *int) *cobra.Command {
 	return command
 }
 
+// checkCommand 转接组件或库应用的只读校验。
 func checkCommand(code *int) *cobra.Command {
 	var options generate.Options
-	command := &cobra.Command{Use: "check [directory]", Short: "Check component resources and generated code without writing files", Args: cobra.MaximumNArgs(1)}
+	command := &cobra.Command{Use: "check [directory]", Short: "Check component or library application resources without changing the project", Args: cobra.MaximumNArgs(1)}
 	componentFlags(command, &options)
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		options.Dir = componentDirectory(args)
 		*code = exitFailure
-		return pluginkit.Check(cmd.Context(), options)
+		return development.Check(cmd.Context(), options)
 	}
 	return command
 }
 
+// buildCommand 构建组件或库应用并显示产物路径。
 func buildCommand(code *int) *cobra.Command {
 	var options generate.Options
 	var out string
@@ -61,18 +61,12 @@ func buildCommand(code *int) *cobra.Command {
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		options.Dir = componentDirectory(args)
 		*code = exitFailure
-		if _, err := os.Stat(filepath.Join(options.Dir, "plugin.yaml")); errors.Is(err, os.ErrNotExist) {
-			executable, err := pluginkit.CompileApp(cmd.Context(), options, out)
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Built application: %s\n", executable)
-			return err
-		} else if err != nil {
+		build, err := development.Build(cmd.Context(), options, out)
+		if err != nil {
 			return err
 		}
-		build, err := pluginkit.Compile(cmd.Context(), options, out)
-		if err != nil {
+		if build.ID == "" {
+			_, err := fmt.Fprintf(cmd.OutOrStdout(), "Built application: %s\n", build.Executable)
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Built %s (%s): %s\n", build.ID, build.Role, build.Executable)

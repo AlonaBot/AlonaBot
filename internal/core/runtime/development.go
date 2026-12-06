@@ -27,6 +27,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+// DevelopmentSource 让装配方在启动期解析一次开发描述并取得完整错误。
+type DevelopmentSource func() (Development, error)
+
 // Development 描述开发组件本次启动所需的构建产物或 SDK 入口。
 type Development struct {
 	Manifest               *manifest.Manifest

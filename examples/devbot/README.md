@@ -106,7 +106,7 @@ mkdir -p $DEVBOT_DATA/plugins/alonabot-plugin-devbot
 printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonabot-plugin-devbot/config.json
 ```
 
-This restarts the plugin and appends a startup row while preserving the bytes and mtime of `<data_dir>/dev/bin/alonabot-plugin-devbot`. Changing only one Adapter instance's settings restarts only that instance. Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. Polling defaults to 500ms; adjust it with `--args DEV_RELOAD_POLL=1s`.
+This restarts the plugin and appends a startup row while preserving the bytes and mtime of the current binary under `<data_dir>/dev/bin/run-*/`. Changing only one Adapter instance's settings restarts only that instance. Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. Polling defaults to 500ms; adjust it with `--args DEV_RELOAD_POLL=1s`.
 
 ## Debug in the same process
 

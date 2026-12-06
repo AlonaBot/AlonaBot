@@ -15,6 +15,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -43,14 +45,14 @@ func TestServiceExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const deltaID = "github.com/AlonaBot/AlonaBot/sdk/llm.Delta"
-	var components []Component
+	var components []runtime.DevelopmentSource
 	for _, entry := range []struct {
 		plugin   *sdk.Plugin
 		id, role string
 	}{{agent, agentID, "agent"}, {plugin, pluginID, "plugin"}} {
 		resources := agentServiceResources(t, entry.id, entry.role)
 		resources.ServiceSchemas[deltaID] = deltaJSON
-		components = append(components, PluginComponent(entry.plugin).WithResources(componentresources.Binding{Resources: resources}))
+		components = append(components, development.PluginComponent(entry.plugin).WithResources(componentresources.Binding{Resources: resources}).Resolve)
 	}
 	echo := rpc.JSON[llm.Request, llm.Response](pluginID + "/echo")
 	stream := rpc.StreamJSON[llm.Request, llm.Delta, llm.Response](pluginID + "/stream")

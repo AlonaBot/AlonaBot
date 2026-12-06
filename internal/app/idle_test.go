@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"google.golang.org/protobuf/proto"
@@ -244,7 +245,7 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 	resources := componentresources.Resources{Manifest: []byte("id: idle-loop\nname: Idle loop\nversion: 0.1.0\nsource: test/idle-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	ctx, cancel := context.WithCancel(t.Context())
 	args = append([]string{"SLEEP_MIN_UPTIME=50ms,SLEEP_COLD_START_WINDOW=1h,SLEEP_COLD_START_MAX=100"}, args...)
-	core, err := Start(ctx, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources})}, Args: args})
+	core, err := Start(ctx, Options{DataDir: h.dir, Components: []coreruntime.DevelopmentSource{development.AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources}).Resolve}, Args: args})
 	if err != nil {
 		cancel()
 		t.Fatal(err)

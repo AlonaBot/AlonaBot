@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 )
@@ -22,12 +23,12 @@ type Option func(*app.Options)
 
 // Plugin 登记由生成资源确定身份的开发插件或唯一 Agent。
 func Plugin(root *sdk.Plugin) Option {
-	return func(o *app.Options) { o.Components = append(o.Components, app.PluginComponent(root)) }
+	return func(o *app.Options) { o.Components = append(o.Components, development.PluginComponent(root).Resolve) }
 }
 
 // Adapter 登记由生成资源确定身份的开发 Adapter。
 func Adapter[I adapter.Instance](a adapter.Adapter[I]) Option {
-	return func(o *app.Options) { o.Components = append(o.Components, app.AdapterComponent(a)) }
+	return func(o *app.Options) { o.Components = append(o.Components, development.AdapterComponent(a).Resolve) }
 }
 
 // WebUI 以 fsys 根目录作为本次运行的开发 WebUI，覆盖已安装组件的静态来源。
@@ -42,7 +43,7 @@ func DataDir(dir string) Option { return func(o *app.Options) { o.DataDir = dir 
 // Listen 覆盖本次运行的 HTTP 监听地址，安全条件与 core_config.json 相同。
 func Listen(addr string) Option { return func(o *app.Options) { o.Listen = &addr } }
 
-// LogLevel 覆盖本次运行的全局日志级别。
+// LogLevel 覆盖本次运行的全局日志级别，设置重载后仍优先。缺省跟随 core_config.json。
 func LogLevel(level slog.Level) Option { return func(o *app.Options) { o.LogLevel = &level } }
 
 // LogFormat 覆盖本次运行的 stderr 日志格式，接受 text 或 json。

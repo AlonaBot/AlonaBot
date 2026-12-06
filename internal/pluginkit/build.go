@@ -43,7 +43,7 @@ const (
 type Build struct {
 	Executable      string
 	Manifest        []byte
-	PackageManifest []byte // 包内构建元数据，交给 app.ExecutableComponent。
+	PackageManifest []byte // 包内构建元数据，与旁车资源同源。
 	Digest          []byte // 与独立进程 Hello 绑定的可执行文件摘要。
 	Role            manifest.Role
 	ID, AdapterID   string

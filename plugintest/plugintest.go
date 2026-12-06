@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/internal/app"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -209,7 +210,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
 		}
 		packageDirs[id] = strings.TrimSpace(string(project))
-		rootOptions = append(rootOptions, componentOption(app.PluginComponent(p).WithResources(bindingFor(p))))
+		rootOptions = append(rootOptions, componentOption(development.PluginComponent(p).WithResources(bindingFor(p))))
 	}
 	for p, config := range o.configs {
 		path := filepath.Join(dir, "plugins", pluginID(p))
@@ -281,7 +282,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	}
 	for id, descriptor := range descriptors {
 		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
-		rootOptions = append(rootOptions, componentOption(app.AdapterComponent(test).WithResources(test.resources())))
+		rootOptions = append(rootOptions, componentOption(development.AdapterComponent(test).WithResources(test.resources())))
 		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
 		for instanceID, config := range instanceMap {
 			if config.AdapterID == id {
@@ -468,8 +469,8 @@ type dispatchResult struct {
 }
 
 // componentOption 将带资源的内部组件追加到 embedded.Start 的装配选项。
-func componentOption(component app.Component) embedded.Option {
-	return func(o *app.Options) { o.Components = append(o.Components, component) }
+func componentOption(component development.Component) embedded.Option {
+	return func(o *app.Options) { o.Components = append(o.Components, component.Resolve) }
 }
 
 // scanResources 扫描 Harness 中一个组件入口的构建资源。

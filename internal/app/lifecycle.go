@@ -4,10 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
 // LifecycleAction 标识管理端向 Core 主循环发出的进程级生命周期动作。
@@ -110,20 +107,4 @@ func resolveExecutablePath() string {
 		return abs
 	}
 	return executable
-}
-
-// hasDevelopmentComponents 判断组件列表是否包含非内置运行期 Adapter 的开发组件。
-func hasDevelopmentComponents(components []Component, runtimeAdapters map[string]settings.AdapterSettings) bool {
-	for _, entry := range components {
-		if entry.adapter != nil {
-			object := reflect.ValueOf(entry.adapter.Owner())
-			if !(object.Kind() == reflect.Pointer && object.IsNil()) {
-				if _, isRuntime := runtimeAdapters[entry.adapter.AdapterID()]; isRuntime {
-					continue
-				}
-			}
-		}
-		return true
-	}
-	return false
 }

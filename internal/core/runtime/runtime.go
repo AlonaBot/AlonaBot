@@ -258,12 +258,12 @@ func (c *Runtime) Restore(ctx context.Context, in state.Install, retainFailure b
 }
 
 // Restart 停止旧开发实例，资源归还后发布并启动已核对的新描述。
-func (c *Runtime) Restart(ctx context.Context, entry Development) (bool, error) {
+func (c *Runtime) Restart(ctx context.Context, entry Development) error {
 	if err := c.Stop(entry.Manifest.ID, pb.StopReason_STOP_REASON_RESTART); err != nil {
-		return false, err
+		return err
 	}
 	c.SetDevelopment(entry)
-	return true, c.Start(ctx, entry.Manifest.ID)
+	return c.Start(ctx, entry.Manifest.ID)
 }
 
 // Enable 复核运行门禁并恢复 Journal，随后启动原提交代次或已登记的开发描述。

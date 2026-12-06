@@ -2,22 +2,16 @@ package app
 
 import (
 	"context"
-	"crypto/sha512"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
-	"os"
 	"path/filepath"
-	"reflect"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/clock"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
@@ -40,153 +34,23 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	devSource   = "dev"
-	emptyConfig = "{}"
-)
+const devSource = "dev"
 
-// Component 保留开发组件的角色与装配资源，由对应的构造函数生成。
-type Component struct {
-	root    *sdk.Plugin
-	adapter interface {
-		Owner() any
-		AdapterID() string
-	}
-	adapterSession  func() any
-	role            state.Role
-	manifest        *manifest.Manifest
-	binding         componentresources.Binding
-	explicitBinding bool
-	executable      string
-	packageDir      string // 独立开发进程的工程目录。
-	packageManifest []byte
-	digest          []byte
-	stdio           bool
-}
-
-// PluginComponent 登记由生成资源确定身份的开发插件或唯一 Agent。
-func PluginComponent(root *sdk.Plugin) Component {
-	return Component{root: root, role: state.RolePlugin}
-}
-
-// AdapterComponent 登记由生成资源确定身份的开发 Adapter。
-func AdapterComponent[I adapter.Instance](a adapter.Adapter[I]) Component {
-	binding := adapter.Bind(a)
-	return Component{
-		adapter: binding, adapterSession: func() any { return binding.NewSession() },
-		role: state.RoleAdapter,
-	}
-}
-
-// WithResources 为组件装配显式指定构建资源；空入口沿用组件自身的入口。
-func (c Component) WithResources(binding componentresources.Binding) Component {
-	c.binding, c.explicitBinding = binding, true
-	return c
-}
-
-// ExecutableComponent 复制包 manifest，启动时按 manifest 确定开发组件的角色。
-func ExecutableComponent(path string, packageManifest []byte, packageDir string) Component {
-	return Component{executable: path, packageManifest: append([]byte(nil), packageManifest...), packageDir: packageDir}
-}
-
-// launchDescription 将开发对象和本次构建资源装配成 runtime 的启动描述。
-func (entry Component) launchDescription() runtime.Development {
-	description := runtime.Development{Manifest: entry.manifest, Binding: entry.binding,
-		Executable: entry.executable, PackageDir: entry.packageDir, Digest: entry.digest, Stdio: entry.stdio}
-	if entry.executable == "" {
-		description.RunInProcess = func(launch *inproc.Launch) error {
-			if entry.role == state.RoleAdapter {
-				return inproc.Adapter.Run(entry.adapterSession(), launch)
-			}
-			return inproc.Plugin(entry.root, launch)
-		}
-	}
-	return description
-}
-
-// validateComponents 核对开发组件的资源、角色与安装身份，拒绝重复或冲突的组件声明。
-func validateComponents(components []Component, installs []state.Install) error {
+// validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
+func validateComponents(components []runtime.Development, installs []state.Install) error {
 	ids := make(map[string]bool)
 	adapters := make(map[string]bool)
 	agent := false
-	for i := range components {
-		entry := &components[i]
-		var generated componentresources.Resources
-		var m *manifest.Manifest
-		var warnings []string
-		if entry.executable != "" {
-			parsed, err := manifest.Parse(entry.packageManifest)
-			if err != nil {
-				return err
-			}
-			m = parsed.Manifest
-			warnings = parsed.Warnings
-			if m.Role == state.RoleWebUI && m.Entrypoint == "" {
-				return fmt.Errorf("component %s has no executable role", m.ID)
-			}
-			entry.role, entry.manifest = m.Role, m
-			if err := entry.loadExecutableResources(); err != nil {
-				return err
-			}
-			generated = entry.binding.Resources
-		} else {
-			var object any = entry.root
-			if entry.role == state.RoleAdapter {
-				object = entry.adapter.Owner()
-			}
-			if object == nil || (reflect.ValueOf(object).Kind() == reflect.Pointer && reflect.ValueOf(object).IsNil()) {
-				return fmt.Errorf("component %T is nil", object)
-			}
-			var pkgPath string
-			if entry.role == state.RoleAdapter {
-				pkgPath = inproc.AdapterEntry(object)
-			} else {
-				pkgPath = inproc.PluginEntry(object)
-			}
-
-			binding := entry.binding
-			if !entry.explicitBinding {
-				var found bool
-				binding, found = componentresources.Lookup(pkgPath)
-				if !found {
-					return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
-				}
-			}
-			if binding.Entry == "" {
-				binding.Entry = pkgPath
-			}
-			entry.binding = binding
-			generated = binding.Resources
-			if len(generated.Manifest) == 0 {
-				return fmt.Errorf("component %T has no project manifest", object)
-			}
-
-			parsed, err := manifest.ParseProject(generated.Manifest)
-			if err != nil {
-				return fmt.Errorf("component %T: %w", object, err)
-			}
-			m = parsed.Manifest
-			warnings = parsed.Warnings
-		}
-		if entry.role == state.RolePlugin && m.Role == state.RoleAgent {
-			entry.role = state.RoleAgent
-		}
-		for _, warning := range warnings {
-			slog.Warn(fmt.Sprintf("Component %s has a project manifest warning: %s", m.ID, warning), "plugin_id", m.ID, "warning", warning)
-		}
-		if m.Role != entry.role {
-			return fmt.Errorf("component %s has role %s, expected %s", m.ID, m.Role, entry.role)
-		}
+	for _, entry := range components {
+		m := entry.Manifest
 		if ids[m.ID] {
 			return fmt.Errorf("duplicate component ID %s", m.ID)
 		}
 		ids[m.ID] = true
-		if entry.role == state.RoleAgent {
+		if m.Role == state.RoleAgent {
 			if agent {
 				return fmt.Errorf("duplicate agent component %s", m.ID)
 			}
@@ -197,26 +61,21 @@ func validateComponents(components []Component, installs []state.Install) error 
 				return fmt.Errorf("duplicate adapter_id %s", m.AdapterID)
 			}
 			adapters[m.AdapterID] = true
-			_, problems := configschema.Parse(generated.AdapterConfigSchema)
-			if len(problems) != 0 {
-				return fmt.Errorf("adapter %s instance schema: %v", m.ID, problems)
-			}
 		}
 		for _, installed := range installs {
 			if installed.Uninstalled {
 				continue
 			}
 			if installed.PluginID == m.ID {
-				if installed.Source != devSource || installed.Role != entry.role || installed.AdapterID != m.AdapterID {
+				if installed.Source != devSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
 					return fmt.Errorf("component %s conflicts with installed component", m.ID)
 				}
 			} else if m.AdapterID != "" && installed.AdapterID == m.AdapterID {
 				return fmt.Errorf("adapter_id %s conflicts with installed component %s", m.AdapterID, installed.PluginID)
-			} else if entry.role == state.RoleAgent && installed.Role == state.RoleAgent {
+			} else if m.Role == state.RoleAgent && installed.Role == state.RoleAgent {
 				return fmt.Errorf("agent conflicts with installed component %s", installed.PluginID)
 			}
 		}
-		entry.manifest = m
 	}
 	return nil
 }
@@ -418,40 +277,6 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 		return nil, err
 	}
 	return a, nil
-}
-
-// loadExecutableResources 将资源与当前二进制摘要配对；重建改变身份时保留旧 Session。
-func (entry *Component) loadExecutableResources() error {
-	path, err := filepath.Abs(entry.executable)
-	if err != nil {
-		return err
-	}
-	content, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	digest := sha512.Sum512_256(content)
-	raw, err := os.ReadFile(fmt.Sprintf("%s.%x.json", path, digest[:]))
-	resources := componentresources.Resources{}
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	if err == nil {
-		if err := json.Unmarshal(raw, &resources); err != nil {
-			return err
-		}
-		parsed, err := manifest.Parse(resources.Manifest)
-		if err != nil {
-			return err
-		}
-		m := parsed.Manifest
-		if m.ID != entry.manifest.ID || m.Role != entry.manifest.Role || m.AdapterID != entry.manifest.AdapterID {
-			return fmt.Errorf("development component identity changed: %s", entry.manifest.ID)
-		}
-		entry.manifest = m
-	}
-	entry.executable, entry.digest, entry.binding.Resources = path, digest[:], resources
-	return nil
 }
 
 type harnessClock struct{ h *inproc.Harness }

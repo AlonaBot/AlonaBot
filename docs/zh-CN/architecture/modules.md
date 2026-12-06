@@ -10,14 +10,15 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/clock/` | Scheduler 与 continuation 共用的真实时钟、手动时钟及当前时间/定时器/取消语义 | 协议帧的真实绝对期限、其他 Core 子系统的时间 |
 | `internal/oslock/` | 跨进程 OS 独占文件锁（flock / LockFileEx），供 core.lock 与 runtime.lock 共用 | 锁的业务语义（何时加锁由调用方决定） |
 | `internal/inproc/` | 库模式组件的启动参数和资源绑定、SDK 运行入口、复用测试二进制的独立进程入口 | 启动流程本身（归 SDK 与 `internal/core/runtime`） |
-| `internal/pluginkit/` | 开发 CLI 的构建与组件归档打包。通过临时模块视图选择 SDK，链接内部资源并在成功后发布产物 | 安装与预检（归 `internal/core/packages`） |
+| `internal/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/development`）、安装与预检（归 `internal/core/packages`） |
 | `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/llm`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包保留兼容别名与薄包装；根包与这些子包共用的注册状态在 `sdk/internal/registry`；runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/llm` 提供 Generate/GenerateStream，`sdk/agent` 提供 Run/RunStream，`sdk/agent/hook` 与 `sdk/agent/goal` 提供钩子注册和持久目标契约 | Core 状态库、管理凭证、其他插件 |
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、服务、调度、HTTP、配置、管理 | 平台协议细节（交 adapters）、插件进程内逻辑 |
 | `internal/core/runtime/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
-| `internal/app/` | 装配 Core、管理 HTTP、静态 WebUI 及进程级重启入口；把开发组件的 SDK 回调及可执行描述交给 runtime | 库模式的公开接口（归 `embedded`）、组件运行槽 |
+| `internal/app/` | 装配 Core、管理 HTTP 和静态 WebUI，验证运行依赖并将开发描述交给 runtime；维护 Core 的停机结果和进程级重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
+| `internal/development/` | 从工程目录或 SDK 对象准备开发描述及 WebUI 文件系统，复用 pluginkit 检查和构建，编排离线 Session 与热重载 | Core 装配、进程级重启及组件运行槽 |
 | `internal/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
 | `internal/componentresources/` | 组件构建资源：按入口查找 manifest 原文、配置与实例 Schema、工具与 Service 的 JSON Schema、i18n 与 Handler 参数名。每个 Session 显式绑定本次所选资源 | 扫描与生成（归 `internal/generate`） |
-| `embedded/` | 库模式入口：只保留库模式接口，每个都是对 `internal/app` 的薄包装 | Core 装配、开发 CLI 专用能力（归 `internal/app`）、业务逻辑 |
+| `embedded/` | 库模式选项及 Start、Run、Wait；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
 | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`，～D-61）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |
@@ -26,6 +27,8 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `examples/plugins/` | 随 SDK 编译的示例与集成样例 | 生产代码依赖 |
 | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 官方 WebUI 组件（`role: webui`，）：Vite + TypeScript + React 19 管理界面及 Go 后台进程；进程与同一份 `dist` 按平台同包发行 | Core 管理数据的所有权与写入规则（经 Admin API 操作） |
 | `Dockerfile`、`docker-compose.yml`、`deploy/` | 官方容器镜像、compose 整合包入口与 `install.sh` | Core 行为（镜像与脚本只安装发行归档的内容） |
+
+CLI 根入口和 `run` 共用信号 context，覆盖开发构建、Core 和热重载。开发 Adapter 先完成 REGISTER，app 再按实际能力检查其余开发组件。热重载产物在独立目录构建，app 在 runtime 队列内核对当前身份和依赖，通过后才换槽。Core 停机停止管理接纳并取消、等待管理任务，排空 Router 和 Hook，再按同一个起点停止各组件。CLI 在 Core.Wait 返回后取消并等待轮询，最后消费 app 的 RestartSpec。
 
 单组件构建选择一个资源入口；库应用合并依赖图中的组件入口。两条路径都替换所选 SDK 的 `internal/componentresources/lookup.go`，作者入口可继续使用 `sdk.Run`、`sdk.RunAdapter` 或 `embedded`。本地 SDK 直接走 overlay，缓存 SDK 在临时模块视图中使用原版本源码的副本。库模式在验证组件身份后传递绑定；插件在运行锁内绑定资源、冻结登记并收集路由，随后进入握手。Adapter 保留 Session 描述的认证诊断路径，正常启动时将相同绑定交给配置对象。
 

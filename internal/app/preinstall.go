@@ -61,7 +61,7 @@ func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir s
 			continue
 		}
 		id := entry.Name()
-		if slices.ContainsFunc(c.development, func(component Component) bool { return component.manifest.ID == id }) {
+		if _, exists := c.assembly.runtime.Development(id); exists {
 			continue
 		}
 		// 已有记录包括卸载选择；完成标记前中断也保留管理员的状态。
@@ -103,7 +103,6 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 	}
 	slices.Sort(adapterIDs)
 	configured := make(map[string]bool)
-adapterGroups:
 	for _, adapterID := range adapterIDs {
 		group := groups[adapterID]
 		if len(group.Instances) == 0 {
@@ -111,11 +110,9 @@ adapterGroups:
 		}
 		id := group.Package
 		// 开发 Adapter 稍后统一登记，预装阶段保留它对配置块的选择。
-		for _, entry := range c.development {
-			if entry.role == state.RoleAdapter && entry.manifest.AdapterID == adapterID && (id == "" || id == entry.manifest.ID) {
-				configured[entry.manifest.ID] = true
-				continue adapterGroups
-			}
+		if componentID, ok := c.developmentAdapters[adapterID]; ok && (id == "" || id == componentID) {
+			configured[componentID] = true
+			continue
 		}
 		if id == "" {
 			// 未绑定时使用当前安装的 Adapter；只有卸载记录时保留卸载选择。

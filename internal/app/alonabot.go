@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -29,7 +28,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/gc"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
@@ -54,15 +52,15 @@ import (
 
 // Options 汇总一次运行的装配参数；监听与日志覆盖为 nil 时沿用 core_config.json。
 type Options struct {
-	ConsoleOutput      io.Writer   // 文本日志与交互提示符共享的输出入口。
-	DataDir            string      // 原样交给 filepath.Abs；不设缺省值
-	Args               []string    // 调优参数与参数文件，后于 ALONABOT_ARGS 应用
-	Components         []Component // 开发组件，按登记顺序
-	Listen             *string
-	LogLevel           *slog.Level
-	LogFormat          *string
+	ConsoleOutput      io.Writer                           // 文本日志与交互提示符共享的输出入口。
+	DataDir            string                              // 原样交给 filepath.Abs；不设缺省值
+	Args               []string                            // 调优参数与参数文件，后于 ALONABOT_ARGS 应用
+	Components         []runtime.DevelopmentSource         // 开发组件，按登记顺序。
+	Listen             *string                             // 覆盖本次 HTTP 监听地址，仍校验非 loopback 监听的安全条件。
+	LogLevel           *slog.Level                         // 覆盖本次全局级别，设置重载后仍优先。nil 时跟随 core_config.json。
+	LogFormat          *string                             // 覆盖本次启动的 stderr 日志格式。
 	DefaultStderrLevel *slog.Level                         // 未显式传入 LogLevel 时的 stderr 阈值；nil 时沿用来源级别。
-	Stdio              bool                                // 本次全部 Native 独立进程使用 stdio；缺省 TCP。
+	Stdio              bool                                // 本次全部 Native 独立进程使用 stdio；同进程 Session 保持 loopback TCP。
 	WebUIs             []fs.FS                             // 开发 WebUI；多于一个或含 nil 时返回原有的用法错误
 	RuntimeAdapters    map[string]settings.AdapterSettings // 本次运行的内置 Adapter 归属与实例，不写入设置文件。
 	RuntimeAdmins      []settings.Admin                    // 追加到本次运行的 Core Admin，设置重载后仍保留。
@@ -73,22 +71,23 @@ type Options struct {
 
 // Core 持有已装配的运行资源；取消 Start 的 context 后调用 Wait 等待停止结果。
 type Core struct {
-	assembly    *assembly
-	store       *state.Store
-	output      *logging.Output
-	logLevel    *slog.Level // 本次显式覆盖；nil 时随 core_config.json 的 log.level 刷新。
-	values      tune.Values
-	development []Component
-	stopping    chan struct{} // 关闭后解除仍在等待管理操作的 HTTP 请求。
-	dir         string
-	http        *http.Server
-	httpErrors  chan error
-	management  *manage.Service    // 停机时等待其后台任务结束后再停止组件与关闭状态库。
-	startedAt   time.Time          // Core 启动的 UTC 墙钟时刻。
-	telemetry   *telemetry.Sampler // 后台周期采样 Core 与各组件进程树的资源开销。
-	monitors    sync.WaitGroup     // 停止后等待退出观察者交还清理权，再关闭共享资源。
-	done        chan struct{}      // err 写入后关闭，允许多个 Wait 读取同一结果。
-	err         error
+	assembly            *assembly
+	store               *state.Store
+	output              *logging.Output
+	logLevel            *slog.Level // 本次显式覆盖；nil 时随 core_config.json 的 log.level 刷新。
+	values              tune.Values
+	developmentAdapters map[string]string // Adapter ID 到开发组件 ID，供配置实例归属使用。
+	stdio               bool              // 热重载描述沿用本次 Native 传输覆盖。
+	stopping            chan struct{}     // 关闭后解除仍在等待管理操作的 HTTP 请求。
+	dir                 string
+	http                *http.Server
+	httpErrors          chan error
+	management          *manage.Service    // 停机时等待其后台任务结束后再停止组件与关闭状态库。
+	startedAt           time.Time          // Core 启动的 UTC 墙钟时刻。
+	telemetry           *telemetry.Sampler // 后台周期采样 Core 与各组件进程树的资源开销。
+	monitors            sync.WaitGroup     // 停止后等待退出观察者交还清理权，再关闭共享资源。
+	done                chan struct{}      // err 写入后关闭，允许多个 Wait 读取同一结果。
+	err                 error
 
 	initialEnviron   []string        // 代理环境变量改写前捕获的原始进程环境快照。
 	executablePath   string          // 启动早期解析并固定的 Core 可执行文件路径。
@@ -112,7 +111,6 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		initialEnviron = os.Environ()
 	}
 	executablePath := resolveExecutablePath()
-	developmentMode := o.DevelopmentMode || len(o.WebUIs) > 0 || hasDevelopmentComponents(o.Components, o.RuntimeAdapters)
 	if len(o.WebUIs) > 1 {
 		return nil, startupUsage(errors.New("WebUI option may only be registered once"))
 	}
@@ -158,7 +156,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	c := &Core{store: store, output: output, values: values, dir: dir, logLevel: o.LogLevel, done: make(chan struct{}), stopping: make(chan struct{}),
 		startedAt:      time.Now().UTC(),
-		initialEnviron: initialEnviron, executablePath: executablePath, developmentMode: developmentMode,
+		initialEnviron: initialEnviron, executablePath: executablePath, stdio: o.Stdio,
 		restartSupported: o.RestartSupported, lifecycleSignal: make(chan struct{}, 1)}
 	fail := func(err error) (*Core, error) {
 		c.err = err
@@ -205,34 +203,28 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	if err != nil {
 		return fail(err)
 	}
-	components := slices.Clone(o.Components)
 
 	for id := range o.RuntimeAdapters {
 		if len(configuration.Adapters[id].Instances) != 0 {
 			return fail(startupUsage(fmt.Errorf("runtime adapter_id %s conflicts with configured instances", id)))
 		}
 	}
-	for i := range components {
-		entry := &components[i]
-		if len(o.RuntimeAdapters) == 0 || entry.adapter == nil {
-			continue
-		}
-		object := reflect.ValueOf(entry.adapter.Owner())
-		if object.Kind() == reflect.Pointer && object.IsNil() {
-			continue
-		}
-		id := entry.adapter.AdapterID()
-		group, exists := o.RuntimeAdapters[id]
-		if !exists {
-			continue
-		}
-		// 内置 Adapter 没有作者工程；随运行期实例登记同一条 Session 所需的资源。
-		raw, err := json.Marshal(map[string]string{"id": group.Package, "name": group.Package,
-			"version": "0.1.0", "source": "builtin/" + id, "role": string(manifest.RoleAdapter), "adapter_id": id})
+	components := make([]runtime.Development, 0, len(o.Components))
+	c.developmentMode = o.DevelopmentMode || webUI != nil
+	for _, source := range o.Components {
+		entry, err := source()
 		if err != nil {
+			if len(o.RuntimeAdapters) != 0 {
+				err = startupUsage(err)
+			}
 			return fail(err)
 		}
-		*entry = entry.WithResources(componentresources.Binding{Resources: componentresources.Resources{Manifest: raw, AdapterConfigSchema: []byte(emptyConfig)}})
+		entry.Stdio = o.Stdio
+		components = append(components, entry)
+		_, builtin := o.RuntimeAdapters[entry.Manifest.AdapterID]
+		if !builtin || entry.RunInProcess == nil {
+			c.developmentMode = true
+		}
 	}
 	if err := validateComponents(components, installs); err != nil {
 		if len(o.RuntimeAdapters) != 0 {
@@ -240,9 +232,11 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		}
 		return fail(err)
 	}
-	c.development = components
-	for i := range c.development {
-		c.development[i].stdio = o.Stdio
+	c.developmentAdapters = make(map[string]string)
+	for _, entry := range components {
+		if entry.Manifest.Role == state.RoleAdapter {
+			c.developmentAdapters[entry.Manifest.AdapterID] = entry.Manifest.ID
+		}
 	}
 	output, err = logging.Open(logging.Options{Format: logging.Format(configuration.LogFormat), Level: configuration.LogLevel, StderrLevel: stderrLevel, Stderr: os.Stderr, ConsoleOutput: o.ConsoleOutput, BufferRecords: values.LogBufferRecords})
 	if err != nil {
@@ -319,7 +313,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	componentsRuntime := c.assembly.runtime
 	for _, entry := range components {
-		componentsRuntime.SetDevelopment(entry.launchDescription())
+		componentsRuntime.SetDevelopment(entry)
 	}
 	c.assembly.broker.Register(c.assembly.mux)
 	c.assembly.media.AddURLService(c.assembly.mux, baseURL)
@@ -350,7 +344,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	authentication.Routes(adminMux)
 	development := make(map[string]*manifest.Manifest)
 	for _, entry := range components {
-		development[entry.manifest.ID] = entry.manifest
+		development[entry.Manifest.ID] = entry.Manifest
 	}
 	version := Version()
 	managementReady := make(chan struct{}) // 启动回收完成后，全部设置发布交给运行循环。
@@ -430,7 +424,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		},
 		Packages: filepath.Join(dir, "packages"), BundledPackages: bundles, Limits: packages.NewLimits(values), Tuning: &values, Development: development, DevelopmentWebUI: webUI,
 		Descriptor: componentsRuntime.Descriptor, DevelopmentConfig: componentsRuntime.DevelopmentConfig,
-		RestartDevelopment: c.Restart, Candidates: componentsRuntime,
+		RestartDevelopment: func(ctx context.Context, id string) error { return c.RestartDevelopment(ctx, id, nil) }, Candidates: componentsRuntime,
 		Start: func(ctx context.Context, id string) error {
 			return c.operation(ctx, func(ctx context.Context) error { return componentsRuntime.Enable(ctx, id) })
 		},
@@ -472,6 +466,13 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	managementHandler := management.Handler(authentication)
 	var managementWrites sync.Mutex // 覆盖元数据写入与随后的引用回收。
 	administration := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-c.stopping:
+			http.Error(w, "Core is stopping", http.StatusServiceUnavailable)
+			return
+		default:
+		}
+
 		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			managementHandler.ServeHTTP(w, r)
 			return
@@ -586,24 +587,24 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 	// 开发 Adapter 先完成 REGISTER，依赖检查才能读取真实的 extension 与动作声明。
 	for i := range components {
-		if components[i].role != state.RoleAdapter {
+		if components[i].Manifest.Role != state.RoleAdapter {
 			continue
 		}
-		if id := components[i].manifest.ID; slices.Contains(blocked, id) {
+		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
 			return fail(fmt.Errorf("start %s: old process may still be running", id))
 		}
 		if err := ctx.Err(); err != nil {
 			return fail(err)
 		}
-		if err := componentsRuntime.StartDevelopment(ctx, components[i].launchDescription()); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].manifest.ID, err))
+		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
+			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
 		}
 	}
 	for i := range components {
-		if components[i].role == state.RoleAdapter {
+		if components[i].Manifest.Role == state.RoleAdapter {
 			continue
 		}
-		if id := components[i].manifest.ID; slices.Contains(blocked, id) {
+		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
 			return fail(fmt.Errorf("start %s: old process may still be running", id))
 		}
 		if err := ctx.Err(); err != nil {
@@ -615,15 +616,15 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		}
 		// 同次运行的开发插件与 Agent 都参与版本检查，保留目录参数的先后自由。
 		for _, entry := range components {
-			if entry.role != state.RoleAdapter {
-				snapshot.Plugins[entry.manifest.ID] = entry.manifest.Version
+			if entry.Manifest.Role != state.RoleAdapter {
+				snapshot.Plugins[entry.Manifest.ID] = entry.Manifest.Version
 			}
 		}
-		if err := manage.CheckDependencies(components[i].manifest, snapshot); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].manifest.ID, err))
+		if err := manage.CheckDependencies(components[i].Manifest, snapshot); err != nil {
+			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
 		}
-		if err := componentsRuntime.StartDevelopment(ctx, components[i].launchDescription()); err != nil {
-			return fail(fmt.Errorf("start %s: %w", components[i].manifest.ID, err))
+		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {
+			return fail(fmt.Errorf("start %s: %w", components[i].Manifest.ID, err))
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -665,35 +666,30 @@ func (c *Core) run(ctx context.Context) {
 	close(c.done)
 }
 
-// Restart 检查新资源的依赖后重新启动一个开发组件，沿用 dev:<id> 代次；依赖失败时保持旧进程运行。
-func (c *Core) Restart(ctx context.Context, id string) error {
+// RestartDevelopment 用当前描述重启，或在身份、依赖核对后原子切换到已构建的描述。
+func (c *Core) RestartDevelopment(ctx context.Context, id string, replacement *runtime.Development) error {
 	return c.operation(ctx, func(ctx context.Context) error {
-		for i := range c.development {
-			entry := &c.development[i]
-			if entry.manifest.ID != id {
-				continue
+		entry, ok := c.assembly.runtime.Development(id)
+		if !ok {
+			return fmt.Errorf("component %s is not a development component", id)
+		}
+		if replacement != nil {
+			next := replacement.Manifest
+			if next.ID != id || next.Role != entry.Manifest.Role || next.AdapterID != entry.Manifest.AdapterID {
+				return fmt.Errorf("development component identity changed: %s", id)
 			}
-			next := *entry
-			if next.executable != "" {
-				if err := next.loadExecutableResources(); err != nil {
-					return err
-				}
-			}
-			// 停止前用已启用组件的当前版本和运行中 Adapter 声明检查新资源。
-			snapshot, err := manage.DependencySnapshot(ctx, c.store, c.assembly.runtime.Descriptor)
-			if err != nil {
-				return err
-			}
-			if err := manage.CheckDependencies(next.manifest, snapshot); err != nil {
-				return err
-			}
-			published, err := c.assembly.runtime.Restart(ctx, next.launchDescription())
-			if published {
-				*entry = next
-			}
+			entry = *replacement
+			entry.Stdio = c.stdio
+		}
+		// 运行依赖通过后，才允许 runtime 停止旧 Session。
+		snapshot, err := manage.DependencySnapshot(ctx, c.store, c.assembly.runtime.Descriptor)
+		if err != nil {
 			return err
 		}
-		return fmt.Errorf("component %s is not a development component", id)
+		if err := manage.CheckDependencies(entry.Manifest, snapshot); err != nil {
+			return err
+		}
+		return c.assembly.runtime.Restart(ctx, entry)
 	})
 }
 
@@ -734,16 +730,14 @@ func (c *Core) applySettings(configuration settings.Settings) {
 // RestartInstance 只重新准备并启动开发 Adapter 的指定实例。
 func (c *Core) RestartInstance(ctx context.Context, adapterID, instanceID string) error {
 	return c.operation(ctx, func(ctx context.Context) error {
-		for _, entry := range c.development {
-			if entry.manifest.AdapterID != adapterID || entry.role != state.RoleAdapter {
-				continue
-			}
-			if err := c.reloadSettings(); err != nil {
-				return err
-			}
-			return c.assembly.runtime.RestartInstance(ctx, entry.manifest.ID, instanceID)
+		id, ok := c.developmentAdapters[adapterID]
+		if !ok {
+			return fmt.Errorf("adapter %s is not a development component", adapterID)
 		}
-		return fmt.Errorf("adapter %s is not a development component", adapterID)
+		if err := c.reloadSettings(); err != nil {
+			return err
+		}
+		return c.assembly.runtime.RestartInstance(ctx, id, instanceID)
 	})
 }
 

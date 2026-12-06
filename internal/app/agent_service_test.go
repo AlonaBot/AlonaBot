@@ -14,6 +14,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -44,9 +46,9 @@ func TestAgentServiceRouting(t *testing.T) {
 	const firstID = "first_agent"
 	listen := "127.0.0.1:0"
 	ctx, cancel := context.WithCancel(t.Context())
-	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []Component{
-		PluginComponent(agentServicePeer(firstID)).WithResources(componentresources.Binding{Resources: agentServiceResources(t, firstID, "agent")}),
-		PluginComponent(caller).WithResources(componentresources.Binding{Resources: agentServiceResources(t, serviceCallerID, "plugin")}),
+	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []runtime.DevelopmentSource{
+		development.PluginComponent(agentServicePeer(firstID)).WithResources(componentresources.Binding{Resources: agentServiceResources(t, firstID, "agent")}).Resolve,
+		development.PluginComponent(caller).WithResources(componentresources.Binding{Resources: agentServiceResources(t, serviceCallerID, "plugin")}).Resolve,
 	}})
 	if err != nil {
 		cancel()
@@ -92,11 +94,15 @@ func TestAgentServiceRouting(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		entries := []Component{PluginComponent(replacement).WithResources(componentresources.Binding{Resources: agentServiceResources(t, replacementID, "agent")})}
-		if err := validateComponents(entries, installed); err != nil {
+		component := development.PluginComponent(replacement).WithResources(componentresources.Binding{Resources: agentServiceResources(t, replacementID, "agent")})
+		entry, err := component.Resolve()
+		if err != nil {
 			return err
 		}
-		return core.assembly.runtime.StartDevelopment(ctx, entries[0].launchDescription())
+		if err := validateComponents([]runtime.Development{entry}, installed); err != nil {
+			return err
+		}
+		return core.assembly.runtime.StartDevelopment(ctx, entry)
 	}); err != nil {
 		t.Fatal(err)
 	}

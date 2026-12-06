@@ -64,8 +64,9 @@ func execute(args []string) int {
 		flags.BoolVar(&console, "console", false, "chat in this terminal (default: terminal stdin and no configured adapter instances)")
 	}
 	runCommand.RunE = func(cmd *cobra.Command, args []string) error {
+		// 展示默认值由 Cobra 持有，只有显式设置的参数才覆盖 Core 配置。
 		flags := cmd.Flags()
-		options := app.Options{DataDir: dataDir, Args: inputs, InitialEnviron: initialEnviron}
+		options := app.Options{DataDir: dataDir, Args: inputs, InitialEnviron: initialEnviron, Stdio: stdio}
 		if flags.Changed("listen") {
 			options.Listen = &listen
 		}
@@ -99,7 +100,7 @@ func execute(args []string) int {
 			options.RuntimeAdmins = []settings.Admin{{AdapterID: consoleAdapterID, UserID: consoleUserID}}
 		}
 		code = exitFailure
-		if err := runDevelopment(args, dataDir, reload, stdio, values.DevReloadPoll, options); err != nil {
+		if err := runDevelopment(cmd.Context(), args, reload, values.DevReloadPoll, options); err != nil {
 			var detail *validate.Error
 			if errors.As(err, &detail) && detail.Code == pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
 				code = exitUsage
@@ -148,6 +149,7 @@ func execute(args []string) int {
 	return 0
 }
 
+// internalRestartCommand 把 Windows 重启助手的继承句柄和快照路径交给 app。
 func internalRestartCommand(code *int) *cobra.Command {
 	var parentHandle uint64
 	var specPath string

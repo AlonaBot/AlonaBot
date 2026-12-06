@@ -12,6 +12,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"github.com/AlonaBot/AlonaBot/sdk"
 )
@@ -32,7 +34,7 @@ func TestDisconnectedComponentKeepsLocks(t *testing.T) {
 	resources := componentresources.Resources{Manifest: []byte("id: held_callback\nname: Held Callback\nversion: 1.0.0\nsource: github.com/example/held_callback\n")}
 	core, err := Start(t.Context(), Options{DataDir: dir, Listen: &listen, RestartSupported: true,
 		Args:       []string{"STOP_TOTAL=200ms", "STOP_DRAIN=50ms", "STOP_ONSTOP=50ms"},
-		Components: []Component{PluginComponent(plugin).WithResources(componentresources.Binding{Resources: resources})}})
+		Components: []runtime.DevelopmentSource{development.PluginComponent(plugin).WithResources(componentresources.Binding{Resources: resources}).Resolve}})
 	if err != nil {
 		t.Fatal(err)
 	}

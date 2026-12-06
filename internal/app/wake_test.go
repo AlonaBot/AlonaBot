@@ -24,8 +24,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -88,7 +90,7 @@ func TestWake(t *testing.T) {
 	loop := &pipelineAdapter{}
 	resources := componentresources.Resources{Manifest: []byte("id: wake-loop\nname: Wake loop\nversion: 0.1.0\nsource: test/wake-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	coreContext, cancelCore := context.WithCancel(ctx)
-	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources})}})
+	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []runtime.DevelopmentSource{development.AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources}).Resolve}})
 	if err != nil {
 		cancelCore()
 		t.Fatal(err)

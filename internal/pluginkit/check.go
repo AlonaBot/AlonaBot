@@ -26,6 +26,15 @@ func Check(ctx context.Context, options generate.Options) error {
 	return err
 }
 
+// CheckStaticWebUI 校验 WebUI 工程资源，并报告目标是否只有静态入口。
+func CheckStaticWebUI(ctx context.Context, options generate.Options) (bool, error) {
+	snapshot, err := readProject(ctx, options)
+	if err != nil {
+		return false, err
+	}
+	return snapshot.staticManifest != nil, nil
+}
+
 // projectScan 持有同一次校验所使用的作者 manifest、资源与资源绑定。
 type projectScan struct {
 	project        *manifest.Result
