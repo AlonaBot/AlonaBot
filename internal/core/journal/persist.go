@@ -43,18 +43,9 @@ func persistPackage(dir string) error {
 	return nil
 }
 
-// persistDatabase 同步准备中仍打开的 WAL 数据库；SDK 的每次提交已使用 FULL。
-// 首装文件由 SDK 按需创建，尚未打开时只持久化目录。
-func persistDatabase(path string, firstInstall bool) error {
-	files := []string{path, path + "-wal"}
-	if firstInstall {
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			files = nil
-		} else if err != nil {
-			return err
-		}
-	}
-	for _, name := range files {
+// persistDatabase 同步候选库、可能仍打开的 WAL 与目录引用。
+func persistDatabase(path string) error {
+	for _, name := range []string{path, path + "-wal"} {
 		err := syncFile(name)
 		if name != path && errors.Is(err, os.ErrNotExist) {
 			continue

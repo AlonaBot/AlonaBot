@@ -20,15 +20,15 @@ import (
 )
 
 // prepareCandidate 由运行循环独占调用，合并准备上下文与显式交接的进程资源。
-func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(context.Context, *journal.Orchestrator) (*journal.Result, error)) (component *runningComponent, err error) {
+func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operation) (component *runningComponent, err error) {
+	id := operation.PluginID
 	var running *runningComponent
-	operation := c.journalOptions()
-	operation.Spec = func(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error) {
+	operation.BuildSpec = func(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error) {
 		spec, candidate, err := c.installedSpec(ctx, in, packageDir, boot)
 		running = candidate
 		return spec, err
 	}
-	j := journal.New(operation)
+	j := journal.New(c.journalOptions())
 	defer func() {
 		if err != nil && component == nil && c.State(id) != "Activated" && running != nil {
 			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), running.install, state.RuntimeFailed, "candidate failed"))
@@ -42,7 +42,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(
 	}()
 
 	// 1. 准备失败由 Journal 中止，恢复直接在当前运行循环执行。
-	r, err := prepare(ctx, j)
+	r, err := j.Prepare(ctx, operation)
 	if err != nil {
 		if r != nil {
 			err = j.Abort(ctx, r, err)
@@ -50,13 +50,8 @@ func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(
 		return nil, err
 	}
 
-	record, err := c.store.GetJournal(ctx, r.OpID)
-	if err != nil {
-		return nil, j.Abort(ctx, r, err)
-	}
-	kind := journal.Kind(record.Kind)
-
 	// 2. 提交返回进程所有权，激活失败也登记诊断并交给退出观察者。
+	kind := operation.Type
 	process, err := j.Commit(ctx, r)
 	if process == nil {
 		return nil, err
@@ -64,8 +59,8 @@ func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(
 	c.handoff(running, process)
 	running.committed = true
 	if HasInstalledRoutes(running.install) {
-		if kind == journal.KindFirstInstall || record.WasEnabled {
-			c.router.SetRouteSnapshot(id, r.Generation, r.Session.Registration.Register.GetRoutes())
+		if kind == journal.OperationFirstInstall || r.WasEnabled() {
+			c.router.SetRouteSnapshot(id, r.Generation, process.Instance.Routes)
 		} else {
 			c.router.RemoveRouteSnapshot(id)
 		}
@@ -91,8 +86,8 @@ func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(
 	}
 
 	// 3. ACTIVATED 成功后发布业务入口，再启动 Adapter 实例。
-	if attachErr := c.attach(ctx, running); attachErr != nil {
-		return degraded(attachErr)
+	if err := c.attach(ctx, running); err != nil {
+		return degraded(err)
 	}
 	var instanceSchema []byte
 	if running.install.Role == state.RoleAdapter {
@@ -110,7 +105,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, id string, prepare func(
 		return degraded(startErr)
 	}
 	mode := string(kind)
-	if kind == journal.KindFirstInstall {
+	if kind == journal.OperationFirstInstall {
 		mode = "new"
 	}
 	pid := process.Process.Pid()
@@ -177,32 +172,29 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 			}
 			return nil
 		}
-		return c.applyCandidate(ctx, id, func(ctx context.Context, j *journal.Orchestrator) (*journal.Result, error) {
-			return j.Prepare(ctx, id, journal.KindReload, nil, manualMigrationApproved, snapshotInput)
-		})
+		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationReload, PluginID: id,
+			ManualMigrationApproved: manualMigrationApproved, SnapshotInput: snapshotInput})
 	})
 }
 
 // Update 把已预检的候选交给一次 Core 操作。
 func (c *Runtime) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, id, func(ctx context.Context, j *journal.Orchestrator) (*journal.Result, error) {
-			return j.Prepare(ctx, id, journal.KindUpdate, staged, manualMigrationApproved, nil)
-		})
+		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationUpdate, PluginID: id,
+			Staged: staged, ManualMigrationApproved: manualMigrationApproved})
 	})
 }
 
 // applyCandidate 返回候选的实际提交、激活或配置同步结果；已交接的 Session 由运行槽继续持有。
-func (c *Runtime) applyCandidate(ctx context.Context, id string, prepare func(context.Context, *journal.Orchestrator) (*journal.Result, error)) error {
-	_, err := c.prepareCandidate(ctx, id, prepare)
+func (c *Runtime) applyCandidate(ctx context.Context, operation journal.Operation) error {
+	_, err := c.prepareCandidate(ctx, operation)
 	return err
 }
 
 // Rollback 串行准备保留代次的副本，沿用候选接入、提交与失败停止路径。
 func (c *Runtime) Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, id, func(ctx context.Context, j *journal.Orchestrator) (*journal.Result, error) {
-			return j.PrepareRollback(ctx, id, generation, manualMigrationApproved)
-		})
+		return c.applyCandidate(ctx, journal.Operation{Type: journal.OperationRollback, PluginID: id,
+			RollbackGeneration: generation, ManualMigrationApproved: manualMigrationApproved})
 	})
 }

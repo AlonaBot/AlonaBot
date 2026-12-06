@@ -38,7 +38,7 @@ def main():
     if args.mode in ("build-recovery", "recovery", "survivor"):
         source = sources["flow.go"]
         start = source.index('\tpatch("internal/core/journal/commit.go", " select {}",')
-        end = source.index('\tpatch("internal/core/runtime/candidate.go",', start)
+        end = source.index('\tpatch("internal/core/runtime/candidate.go", "if err := c.attach(ctx, running); err != nil {",', start)
         source = source[:start] + '''\tpatch("internal/core/journal/commit.go", " select {}", `
  if _,err:=windows.WaitForSingleObject(event,windows.INFINITE);err!=nil{panic(err)}`)
  patch("internal/core/runtime/candidate.go", "import (", "import (\\n \\\"golang.org/x/sys/windows\\\"")

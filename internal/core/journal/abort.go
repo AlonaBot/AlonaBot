@@ -14,9 +14,7 @@ import (
 
 // Abort 记录失败，确认候选退出后清理本操作的资源，再按原运行状态恢复旧版。
 // 请求取消后仍完成清理与恢复；返回值保留 cause 及本次清理、恢复的全部错误。
-func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error {
-	unlock := o.lock(r.record.PluginID)
-	defer unlock()
+func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause error) error {
 	ctx = context.WithoutCancel(ctx)
 	if r.cause == nil {
 		r.cause = cause
@@ -57,7 +55,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 
 	// 2. 停止失败的旧树仍须交给原 Stop 路径确认；取锁失败保留全部恢复材料。
 	if r.stopAttempted && !r.oldStopped {
-		if err := o.opt.Stop(ctx, r.record.PluginID, stopReason(Kind(r.record.Kind))); err != nil {
+		if err := o.opt.Stop(ctx, r.record.PluginID, stopReason(OperationType(r.record.Kind))); err != nil {
 			return errors.Join(cause, err)
 		}
 		r.oldStopped = true
@@ -83,7 +81,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 	}
 	// 旧版恢复即使遇到文件清理失败也继续；此时两棵树和系统锁均已核对。
 	var resumeErr error
-	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != string(KindFirstInstall) {
+	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != string(OperationFirstInstall) {
 		resumeErr = o.opt.Resume(ctx, r.record.PluginID)
 		if resumeErr == nil {
 			r.resumed = true
@@ -100,8 +98,9 @@ func (o *Orchestrator) Abort(ctx context.Context, r *Result, cause error) error 
 	return cause
 }
 
-func (o *Orchestrator) discardGeneration(ctx context.Context, r *Result) error {
-	if !r.generationOwned && !r.databaseOwned {
+// discardGeneration 解除本操作的代次引用并回收数据库及未受保护的 secret。
+func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandidate) error {
+	if !r.generationOwned && r.Database == nil {
 		return nil
 	}
 	records, err := o.opt.Store.Journals(ctx, "")
@@ -116,30 +115,26 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *Result) error {
 			return precondition("candidate resources are referenced by journal " + record.OpID)
 		}
 	}
-	if r.Prepared != nil {
-		if err := candidate.Discard(ctx, o.opt.Store, o.opt.Secrets, r.Prepared); err != nil {
+	if r.Database != nil {
+		if err := candidate.Discard(ctx, o.opt.Store, o.opt.Secrets, r.Database); err != nil {
 			return err
 		}
 	} else {
-		// NONE 与备份中途失败复用相同的代次保护和 secret 收集规则。
+		// NONE 后端只有代次和 secret 引用。
 		if err := o.opt.Store.DeleteCandidateGeneration(ctx, r.record.PluginID, r.Generation); err != nil {
 			return err
-		}
-		if r.databaseOwned {
-			if err := os.RemoveAll(filepath.Dir(r.record.DatabasePath)); err != nil {
-				return err
-			}
 		}
 		if err := o.collectSecrets(ctx, r.record.PluginID); err != nil {
 			return err
 		}
 	}
-	r.generationOwned, r.databaseOwned = false, false
-	r.Prepared = nil
+	r.generationOwned = false
+	r.Database = nil
 	r.record.DatabasePath = ""
 	return o.save(ctx, r, phaseFailed)
 }
 
+// collectSecrets 保留仍被代次、Pending 或编辑文件引用的 secret。
 func (o *Orchestrator) collectSecrets(ctx context.Context, id string) error {
 	snapshots, err := o.opt.Store.PluginGenerationConfigs(ctx, id)
 	if err != nil {
@@ -160,7 +155,8 @@ func (o *Orchestrator) collectSecrets(ctx context.Context, id string) error {
 	return err
 }
 
-func (o *Orchestrator) discardPackage(ctx context.Context, r *Result) error {
+// discardPackage 回收本次移动且未被安装记录或其他 Journal 引用的程序包。
+func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate) error {
 	if !r.record.OwnsPackage {
 		return nil
 	}

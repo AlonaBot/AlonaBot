@@ -3,19 +3,9 @@
 // 调用方持有插件操作锁，并在复制前确认旧进程树退出；PrepareDatabase 暂持
 // runtime.lock，返回前释放，随后由 SDK 取锁打开候选。
 //
-// 包的入口为 [PrepareDatabase] 与 [Discard]，分别返回 [Prepared] 和清理未受保护的候选。
-// 管理层按以下顺序使用本包：
-//
-//  1. 持插件操作锁，冻结并停止旧进程，确认进程树退出。
-//  2. 调用 PrepareDatabase。
-//  3. 调用 state.Store.AddGeneration 保存未提交代次。
-//  4. 调用 supervisor.Launch：NewCandidate=true，ExpectedOld=FromGeneration，
-//     Bootstrap.database_descriptor.activation_reason=Reason，sqlite_path=Prepared.DatabasePath。
-//  5. PREPARED 后由管理层的唯一提交点在同一事务中提交 Active 与 COMMITTED。
-//  6. 提交前失败时关闭候选并确认进程树退出，再调用 Discard，随后用旧代次启动新 Session
-//     （NewCandidate=false）。
-//
-// Active 与 COMMITTED 的写入及恢复编排由管理层负责；本包只准备和清理资源。
+// Journal 在创建代次和准备 Session 前调用 [PrepareDatabase]，把取得的路径写入 Bootstrap。
+// 提交前失败时，Journal 确认候选进程退出后调用 [Discard]，再按原启用状态恢复旧代次。
+// Active 切换和 Session 激活由 Journal 编排。
 package candidate
 
 import (
@@ -46,8 +36,8 @@ const (
 type Request struct {
 	PluginID       string
 	PluginDir      string              // <plugins>/<id> 的绝对路径，目录由调用方准备
-	Reason         pb.ActivationReason // 支持 FIRST_INSTALL、RELOAD、UPDATE、RESUME
-	FromGeneration string              // Active 代次；FIRST_INSTALL 时为空
+	Reason         pb.ActivationReason // 支持 FIRST_INSTALL、RELOAD、UPDATE、ROLLBACK、RESUME
+	FromGeneration string              // Active 或保留代次；FIRST_INSTALL 时为空
 	NewGeneration  string              // RESUME 时等于 FromGeneration
 }
 
@@ -56,16 +46,18 @@ type Prepared struct {
 	PluginID     string
 	Generation   string
 	DatabasePath string // 绝对路径，写入 Bootstrap 的 sqlite_path
-	Created      bool   // 本次是否创建了数据库文件；首装文件由 SDK 创建
+	Created      bool   // 本次是否发布了来源数据库的副本
 }
 
-// PrepareDatabase 在 runtime.lock 内准备候选；返回前释放锁，失败清理本次新建的目录。
-// FIRST_INSTALL 只建目录，RELOAD/UPDATE 复制 Active，RESUME 复用 Active 路径。
+// PrepareDatabase 在 runtime.lock 内准备 SQLite。首装创建空库，重载和更新复制 Active，
+// 回退复制保留代次，恢复复用 Active 路径。失败时仅清理本次新建的目录，
+// 若清理也失败则随错误交还该目录的所有权。
 func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err error) {
 	switch req.Reason {
 	case pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL,
 		pb.ActivationReason_ACTIVATION_REASON_RELOAD,
 		pb.ActivationReason_ACTIVATION_REASON_UPDATE,
+		pb.ActivationReason_ACTIVATION_REASON_ROLLBACK,
 		pb.ActivationReason_ACTIVATION_REASON_RESUME:
 	default:
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "unsupported activation reason"}
@@ -89,16 +81,17 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 	if err != nil {
 		return nil, err
 	}
-	ownedDirectory := ""
+	var owned *Prepared
 	defer func() {
 		if releaseErr := lock.Unlock(); releaseErr != nil {
 			err = errors.Join(err, releaseErr)
 		}
 		if err != nil {
 			prepared = nil
-			if ownedDirectory != "" {
-				if cleanupErr := os.RemoveAll(ownedDirectory); cleanupErr != nil {
+			if owned != nil {
+				if cleanupErr := os.RemoveAll(filepath.Dir(owned.DatabasePath)); cleanupErr != nil {
 					err = errors.Join(err, cleanupErr)
+					prepared = owned
 				}
 			}
 		}
@@ -122,9 +115,14 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 		}
 		return nil, err
 	}
-	ownedDirectory = directory
+	owned = prepared
 	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL {
-		return prepared, nil
+		// SDK 可以延迟打开数据库；提交仍需引用本次准备的独立文件。
+		file, err := os.OpenFile(prepared.DatabasePath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		return prepared, file.Close()
 	}
 
 	// 3. 先备份并校验临时库，完整落盘后才发布 db.sqlite。

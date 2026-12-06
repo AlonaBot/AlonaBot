@@ -47,9 +47,8 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 	return blocked, errors.Join(failures...)
 }
 
+// recoverOperation 持系统锁回收持久记录指向的未提交资源。
 func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journal) (err error) {
-	unlock := o.lock(record.PluginID)
-	defer unlock()
 	unlockState := o.opt.Store.LockPlugin(record.PluginID)
 	defer unlockState()
 
@@ -93,8 +92,8 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	}
 
 	// 2. started 也可能已创建目录但尚未登记数据库路径；代次 ID 足以确定候选清理范围。
-	r := &Result{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true, databaseOwned: true,
-		Prepared: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
+	r := &PreparedCandidate{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true,
+		Database: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
 			DatabasePath: filepath.Join(pluginDir, "generations", record.NewGeneration, "db.sqlite")}}
 	if err := o.save(ctx, r, phaseFailed); err != nil {
 		return err

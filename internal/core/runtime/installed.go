@@ -128,9 +128,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 		return nil, err
 	}
 	if generation == "" {
-		return c.prepareCandidate(ctx, install.PluginID, func(ctx context.Context, j *journal.Orchestrator) (*journal.Result, error) {
-			return j.Prepare(ctx, install.PluginID, journal.KindFirstInstall, nil, false, nil)
-		})
+		return c.prepareCandidate(ctx, journal.Operation{Type: journal.OperationFirstInstall, PluginID: install.PluginID})
 	}
 	var snapshot state.RouteSnapshot
 	indexed := HasInstalledRoutes(install)
@@ -231,18 +229,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 		return supervisor.Spec{}, nil, err
 	}
 	boot.LogLevel = logging.ProtoLevel(c.output.Levels().Source(in.PluginID))
-	database := boot.DatabaseDescriptor
-	database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_NONE
-	database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
-	switch m.MigrationMode {
-	case manifest.MigrationSelf:
-		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
-	case manifest.MigrationVersioned:
-		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
-	}
-	if (in.Role == state.RolePlugin || in.Role == state.RoleAgent || in.Role == state.RoleWebUI) && (m.PrepareEffects == manifest.EffectsManagedDB || m.MigrationMode == manifest.MigrationSelf || m.MigrationMode == manifest.MigrationVersioned) {
-		database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_SQLITE
-	}
+	setBootstrapDatabase(boot.DatabaseDescriptor, in.Role, m)
 	boot.PluginDataDir, err = preparePluginDataDir(c.dir, in.PluginID)
 	if err != nil {
 		return supervisor.Spec{}, nil, err
@@ -259,6 +246,22 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 		running.activity = true
 	}
 	return spec, running, nil
+}
+
+// setBootstrapDatabase 按 manifest 重置并映射 Backend 和 MigrationMode，保留其他描述字段。
+func setBootstrapDatabase(database *pb.DatabaseDescriptor, role state.Role, m *manifest.Manifest) {
+	database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_NONE
+	database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
+	switch m.MigrationMode {
+	case manifest.MigrationSelf:
+		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
+	case manifest.MigrationVersioned:
+		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
+	}
+	if (role == state.RolePlugin || role == state.RoleAgent || role == state.RoleWebUI) &&
+		(m.PrepareEffects == manifest.EffectsManagedDB || database.MigrationMode != pb.MigrationMode_MIGRATION_MODE_NONE) {
+		database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_SQLITE
+	}
 }
 
 // InstalledDirectory 找到与当前安装摘要绑定的不可变包目录。

@@ -350,10 +350,10 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	replacements := map[string]string{}
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
-			{"running, err := o.commit(ctx, r, &committed)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.commit(ctx, r, &committed)"},
-			{"*committed = true", "recoveryCheckpoint(\"committed\")\n\t\t*committed = true"},
+			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
+			{"r.record.Phase = phaseCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = phaseCommitted"},
 		},
-		"internal/core/journal/journal.go": {{"// 3. 运行槽确认旧写入者退出", "recoveryCheckpoint(\"started\")\n\t// 3. 运行槽确认旧写入者退出"}},
+		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {
  if err != nil { if _, statErr := os.Stat("hold-runtime"); statErr == nil {
   if writeErr := os.WriteFile("runtime-held", []byte(fmt.Sprint(os.Getpid())), 0600); writeErr != nil { panic(writeErr) }

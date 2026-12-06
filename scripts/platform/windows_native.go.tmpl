@@ -95,11 +95,11 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	replacements := map[string]string{}
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
-			{"import (", "import (\n\"fmt\"\n\"golang.org/x/sys/windows\""},
-			{"running, err := o.commit(ctx, r, &committed)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.commit(ctx, r, &committed)"},
-			{"*committed = true", "recoveryCheckpoint(\"committed\")\n\t\t*committed = true"},
+			{"import (", "import (\n\"golang.org/x/sys/windows\""},
+			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
+			{"r.record.Phase = phaseCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = phaseCommitted"},
 		},
-		"internal/core/journal/journal.go": {{"// 3. 运行槽确认旧写入者退出", "recoveryCheckpoint(\"started\")\n\t// 3. 运行槽确认旧写入者退出"}},
+		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {
 			{"\"log/slog\"", "\"log/slog\"\n\"os\"\n\"golang.org/x/sys/windows\""},
 			{"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func(){

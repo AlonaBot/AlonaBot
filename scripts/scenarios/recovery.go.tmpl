@@ -357,11 +357,11 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
   return
  } else if !os.IsNotExist(err) {panic(err)}
  select {}`)
-	patch("internal/core/runtime/candidate.go", "if attachErr := c.attach(ctx, running); attachErr != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
+	patch("internal/core/runtime/candidate.go", "if err := c.attach(ctx, running); err != nil {", `if os.Getenv("ALONABOT_TEST_CRASH_PHASE")=="binding"&&id=="recovery"{
   name:=os.Getenv("ALONABOT_TEST_CHECKPOINT");if err:=os.WriteFile(name,[]byte("binding"),0600);err!=nil{panic(err)}
   if _,err:=os.ReadFile(name+".release");err!=nil{panic(err)}
  }
- if attachErr := c.attach(ctx, running); attachErr != nil {`)
+ if err := c.attach(ctx, running); err != nil {`)
 	raw, err := json.Marshal(overlay)
 	if err != nil {
 		t.Fatal(err)
