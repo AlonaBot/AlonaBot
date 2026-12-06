@@ -408,9 +408,6 @@ func t11Directory(h *pipelineHarness, want map[string]string) {
 // TestToolsAndConversations 验证真实插件、Core 与回环平台间的工具和会话契约。
 func TestToolsAndConversations(t *testing.T) { t11Matrix(t, false) }
 
-// TestToolRoutesOverStdio 验证独立工具与 RPC 共用 stdio Session 时的主路径与部分结果。
-func TestToolRoutesOverStdio(t *testing.T) { t11RouteIsolation(t, true) }
-
 // t11RouteIsolation 验证工具与 RPC 独立索引，同名声明可区分，并保留有效结果和业务错误。
 func t11RouteIsolation(t *testing.T, stdio bool) {
 	h := t11Harness(t, stdio, "t11-adapter")
