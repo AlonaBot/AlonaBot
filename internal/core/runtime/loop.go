@@ -53,7 +53,7 @@ type componentExit struct {
 	cleanup    *exitCleanup
 }
 
-// exitCleanup 在关闭 done 后发布 Supervisor 的清理结果；运行槽由队列裁决。
+// exitCleanup 在关闭 done 后发布 Supervisor 的清理结果；运行槽由队列或关机流程裁决。
 type exitCleanup struct {
 	done           chan struct{}
 	preparationErr error
@@ -212,8 +212,8 @@ func (c *Runtime) cleanExternalExit(event componentExit) {
 		c.detach(r)
 	}
 
-	// 显式停止可能已经接管当前槽，先发布清理结果，再尝试通知队列。
-	c.monitors.Go(func() {
+	// 清理由本槽收尾，关机时可独立等待。先发布结果，再尝试通知队列。
+	go func() {
 		if prepared != nil {
 			cleanup.preparationErr = prepared.CloseBy(deadline)
 		} else {
@@ -221,18 +221,16 @@ func (c *Runtime) cleanExternalExit(event componentExit) {
 		}
 		close(cleanup.done)
 		c.sendExit(event)
-	})
+	}()
 }
 
 // finishProcessExit 发布清理失败或归还当前槽，再应用原有的异常重启策略。
 func (c *Runtime) finishProcessExit(ctx context.Context, r *runningComponent, result supervisor.ExitResult) {
-	r.cleanupErr = result.CleanupErr
+	c.settleProcessExit(r, result.CleanupErr)
 	if result.CleanupErr != nil {
-		c.publish(r)
 		slog.Error(fmt.Sprintf("Component %s still owns runtime resources: %v", r.id, result.CleanupErr), "plugin_id", r.id, "error", result.CleanupErr)
 		return
 	}
-	c.release(r)
 	if result.StateErr != nil {
 		slog.Error(fmt.Sprintf("Failed to record the exit of component %s: %v", r.id, result.StateErr), "plugin_id", r.id, "error", result.StateErr)
 	}
@@ -245,6 +243,16 @@ func (c *Runtime) finishProcessExit(ctx context.Context, r *runningComponent, re
 		slog.Info(fmt.Sprintf("Component %s exited with state %s", r.id, result.State), "plugin_id", r.id, "state", result.State)
 	}
 	c.afterProcessExit(ctx, r.id, result.Abnormal)
+}
+
+// settleProcessExit 仅在进程清理成功后归还槽，失败时发布原始清理错误。
+func (c *Runtime) settleProcessExit(r *runningComponent, cleanupErr error) {
+	r.cleanupErr = cleanupErr
+	if cleanupErr != nil {
+		c.publish(r)
+		return
+	}
+	c.release(r)
 }
 
 // afterProcessExit 应用原异常重启窗口，超过上限时持久化停用。

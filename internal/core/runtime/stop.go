@@ -163,15 +163,63 @@ func (c *Runtime) degrade(r *runningComponent, failure error) error {
 	return r.instance.Session.Close()
 }
 
-// StopAll 停止各组件并等待退出观察者归还；全部停止沿用同一个 t0。
+// StopAll 共享同一个 t0 并行停止各槽，再等待退出监听和策略任务结束。
 func (c *Runtime) StopAll(t0 time.Time, timing host.StopTiming) (pending bool, err error) {
+	pending, err = c.stopSlots(func(r *runningComponent) error {
+		return c.stopDuringShutdown(r, t0, timing)
+	})
 	c.monitors.Wait()
+	return pending, err
+}
+
+// stopDuringShutdown 停止当前槽或接收已登记的清理结果，逾期保留待清理槽。
+func (c *Runtime) stopDuringShutdown(r *runningComponent, t0 time.Time, timing host.StopTiming) error {
+	cleanup := r.exitCleanup
+	if cleanup == nil {
+		return c.stop(r, t0, timing, pb.StopReason_STOP_REASON_CORE_SHUTDOWN, nil)
+	}
+
+	ctx, cancel := context.WithDeadline(context.Background(), t0.Add(timing.Total))
+	defer cancel()
+	select {
+	case <-cleanup.done:
+	case <-ctx.Done():
+		// 结果与截止同时就绪时，优先使用已发布的清理证据。
+		select {
+		case <-cleanup.done:
+		default:
+			return fmt.Errorf("component %s: wait for exit cleanup: %w", r.id, ctx.Err())
+		}
+	}
+	return c.finishShutdownExit(r)
+}
+
+// finishShutdownExit 裁决当前槽已发布的退出结果，保留未清空的资源和落盘错误。
+func (c *Runtime) finishShutdownExit(r *runningComponent) error {
+	cleanup := r.exitCleanup
+	r.exitCleanup = nil
+	var err error
+	if r.prepared != nil {
+		c.settlePreparation(r)
+		err = cleanup.preparationErr
+	} else {
+		c.settleProcessExit(r, cleanup.process.CleanupErr)
+		err = errors.Join(cleanup.process.CleanupErr, cleanup.process.StateErr)
+	}
+	if err != nil {
+		return fmt.Errorf("component %s: %w", r.id, err)
+	}
+	return nil
+}
+
+// stopSlots 并行调用各槽的停止或收尾流程，汇总错误与资源是否仍被占用。
+func (c *Runtime) stopSlots(stop func(*runningComponent) error) (pending bool, err error) {
 	var stops sync.WaitGroup
 	var mu sync.Mutex
 	c.slots.Range(func(_, value any) bool {
 		r := value.(*runningComponent)
 		stops.Go(func() {
-			stopErr := c.stop(r, t0, timing, pb.StopReason_STOP_REASON_CORE_SHUTDOWN, nil)
+			stopErr := stop(r)
 			mu.Lock()
 			err = errors.Join(err, stopErr)
 			pending = pending || !r.released
@@ -183,18 +231,18 @@ func (c *Runtime) StopAll(t0 time.Time, timing host.StopTiming) (pending bool, e
 	return pending, err
 }
 
-// FinishShutdown 等待仍在执行的同进程入口返回；未归还的进程树继续持有 Core 资源门禁。
+// FinishShutdown 接收逾期槽的退出证据；清理失败的槽继续持有 Core 资源门禁。
 func (c *Runtime) FinishShutdown() (released bool, err error) {
-	released = true
-	c.slots.Range(func(_, value any) bool {
-		r := value.(*runningComponent)
-		if r.finished == nil {
-			released = false
-			return true
+	pending, err := c.stopSlots(func(r *runningComponent) error {
+		if cleanup := r.exitCleanup; cleanup != nil {
+			<-cleanup.done
+			return c.finishShutdownExit(r)
 		}
-		<-r.finished
-		err = errors.Join(err, c.finishInProcess(r, r.stopReason))
-		return true
+		if r.finished != nil {
+			<-r.finished
+			return c.finishInProcess(r, r.stopReason)
+		}
+		return nil
 	})
-	return released, err
+	return !pending, err
 }
