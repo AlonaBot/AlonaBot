@@ -24,6 +24,7 @@ type runtimeRecord struct {
 	key runtimeKey
 }
 
+// write 在状态库更新运行状态及原因；已有所有者身份由调用方管理。
 func (r *runtimeRecord) write(ctx context.Context, next state.RuntimeState, reason string) error {
 	if r == nil {
 		return nil
@@ -48,6 +49,7 @@ func (r *runtimeRecord) write(ctx context.Context, next state.RuntimeState, reas
 	return nil
 }
 
+// logRuntimeChange 在运行状态发生变化时按新状态选择日志级别和正文。
 func logRuntimeChange(id string, previous, next state.RuntimeState, reason string) {
 	if previous != next {
 		message := fmt.Sprintf("Component %s changed from %s to %s", id, previous, next)
@@ -71,6 +73,7 @@ func logRuntimeChange(id string, previous, next state.RuntimeState, reason strin
 	}
 }
 
+// writeIfCurrent 仅由当前运行状态所有者发布更新，陈旧所有者直接返回。
 func (r *runtimeRecord) writeIfCurrent(ctx context.Context, next state.RuntimeState, reason string) error {
 	if r == nil {
 		return nil
@@ -81,6 +84,7 @@ func (r *runtimeRecord) writeIfCurrent(ctx context.Context, next state.RuntimeSt
 	return r.write(ctx, next, reason)
 }
 
+// release 通过原子比较删除放弃仍属于本记录的状态所有权。
 func (r *runtimeRecord) release() {
 	if r != nil {
 		runtimeOwners.CompareAndDelete(r.key, r)

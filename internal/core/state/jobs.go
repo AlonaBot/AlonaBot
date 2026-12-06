@@ -24,6 +24,7 @@ type scheduledJob struct {
 	Paused   bool          `gorm:"column:paused"`
 }
 
+// TableName 返回定时作业状态使用的表名。
 func (scheduledJob) TableName() string { return "scheduled_job" }
 
 // Jobs 读取插件的全部静态调度状态。

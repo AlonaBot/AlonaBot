@@ -32,6 +32,7 @@ type generationSecretPath struct {
 	Path         string `gorm:"column:path;primaryKey"`
 }
 
+// TableName 返回代次秘密字段路径使用的表名。
 func (generationSecretPath) TableName() string { return "generation_secret_path" }
 
 // AddSecret 创建秘密值版本；引用已存在时返回错误，保留原值。

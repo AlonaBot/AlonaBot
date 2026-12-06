@@ -32,6 +32,7 @@ type testEntry struct {
 	body     string
 }
 
+// manifestYAML 为测试归档构造指定平台和入口的 Manifest。
 func manifestYAML(id, version, source, osName, arch, entrypoint string) string {
 	return "manifest_version: 1\nname: Demo\nid: " + id + "\nversion: " + version +
 		"\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nos: " + osName +
@@ -57,6 +58,7 @@ func validEntries(extra ...testEntry) []testEntry {
 	}, extra...)
 }
 
+// buildArchive 将测试条目按原始类型和内容写成 gzip 压缩的 tar。
 func buildArchive(t *testing.T, entries []testEntry) []byte {
 	t.Helper()
 	var buf bytes.Buffer

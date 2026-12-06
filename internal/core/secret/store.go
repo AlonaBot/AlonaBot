@@ -243,6 +243,7 @@ func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte
 	return s.state.DeleteSecrets(ctx, pluginID, unused)
 }
 
+// read 按组件身份读取秘密，区分权限不符、记录缺失与存储故障。
 func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (state.Secret, error) {
 	row, err := s.state.GetSecret(ctx, pluginID, id)
 	switch {
@@ -256,6 +257,7 @@ func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (s
 	return row, nil
 }
 
+// pathError 在协议错误中附上字段路径，避免暴露字段值。
 func pathError(code pb.ErrorCode, path []string, reason string) error {
 	return &validate.Error{Code: code, Message: reason + " at " + displayPath(path)}
 }

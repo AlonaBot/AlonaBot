@@ -19,10 +19,12 @@ const (
 	darwinPSTimeout = 3 * time.Second
 )
 
+// hostMemoryBytesPlatform 从 Darwin sysctl 读取主机物理内存字节数。
 func hostMemoryBytesPlatform() (uint64, error) {
 	return unix.SysctlUint64("hw.memsize")
 }
 
+// sampleTreesPlatform 一次读取 Darwin 进程表并按进程组汇总组件，单独保留 Core 读数。
 func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, map[*Process]TreeUsage, error) {
 	result := make(map[*Process]TreeUsage, len(processes))
 	byPGID := make(map[int]*Process, len(processes))

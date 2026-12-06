@@ -344,6 +344,7 @@ func (s *Service) completeReferences(instance adapter.Instance, chain *pb.Messag
 	return nil
 }
 
+// rejectError 将错误转换为包含拒绝回执的响应，保留原协议错误或取消、期限语义。
 func rejectError(target *pb.Target, err error) wire.Response {
 	var call *wire.CallError
 	if errors.As(err, &call) {
@@ -358,10 +359,12 @@ func rejectError(target *pb.Target, err error) wire.Response {
 	return reject(target, code, err.Error())
 }
 
+// reject 用已知目标和指定错误构造拒绝回执。
 func reject(target *pb.Target, code pb.ErrorCode, message string) wire.Response {
 	return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, &pb.ErrorInfo{Code: code, SafeMessage: message})
 }
 
+// response 按发送服务契约编码回执并同时保留平台错误。
 func response(result *pb.SendResult, sendError *pb.ErrorInfo) wire.Response {
 	out := wire.Response{Err: sendError}
 	if result == nil {

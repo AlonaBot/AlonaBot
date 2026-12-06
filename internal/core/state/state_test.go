@@ -45,7 +45,7 @@ func mustOpen(t *testing.T, dir string) *Store {
 	return s
 }
 
-// 连接设置实际生效；关闭重开后记录保留，schema 为最新版本。
+// TestOpenPragmasAndReopen 验证连接设置生效、关闭重开后记录保留且 schema 为当前版本。
 func TestOpenPragmasAndReopen(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -73,7 +73,7 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 	}
 }
 
-// 同一进程内再次打开同一 data_dir 被拒绝。
+// TestSecondCoreRejectedInProcess 验证同一进程内无法重复打开已持锁的 data_dir。
 func TestSecondCoreRejectedInProcess(t *testing.T) {
 	dir := t.TempDir()
 	mustOpen(t, dir)
@@ -82,7 +82,7 @@ func TestSecondCoreRejectedInProcess(t *testing.T) {
 	}
 }
 
-// 另一进程持有 data_dir 时打开被拒绝；持有者退出后可以打开。
+// TestSecondCoreRejectedAcrossProcesses 验证跨进程状态目录互斥及持有进程退出后的重新打开。
 func TestSecondCoreRejectedAcrossProcesses(t *testing.T) {
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
@@ -105,7 +105,7 @@ func TestSecondCoreRejectedAcrossProcesses(t *testing.T) {
 	mustOpen(t, dir) // 持有者确认退出后可以启动
 }
 
-// CommitActive 核对预期旧代次，拒绝陈旧候选、重复提交、他人或不存在的代次；启用状态可持久化。
+// TestCommitActiveChecksExpectedOld 验证陈旧、重复、外来及缺失代次被拒绝，且启用状态可持久化。
 func TestCommitActiveChecksExpectedOld(t *testing.T) {
 	ctx := context.Background()
 	s := mustOpen(t, t.TempDir())
@@ -161,7 +161,7 @@ func TestCommitActiveChecksExpectedOld(t *testing.T) {
 	}
 }
 
-// 垃圾内容、空文件或其他 SQLite 库都拒绝打开，文件不被改写，且失败后释放 core.lock。
+// TestCorruptStateNotRebuilt 验证损坏或外来的库文件被拒绝且原文保留，失败后可再次取得锁。
 func TestCorruptStateNotRebuilt(t *testing.T) {
 	foreign := func(t *testing.T, path string) {
 		db, err := sql.Open("sqlite", path)
@@ -205,7 +205,7 @@ func TestCorruptStateNotRebuilt(t *testing.T) {
 	}
 }
 
-// schema 版本高于本程序支持的版本时拒绝打开。
+// TestNewerSchemaRejected 验证状态库拒绝高于当前程序支持的 schema 版本。
 func TestNewerSchemaRejected(t *testing.T) {
 	dir := t.TempDir()
 	s, err := Open(context.Background(), dir)
@@ -221,7 +221,7 @@ func TestNewerSchemaRejected(t *testing.T) {
 	}
 }
 
-// 同一插件的管理锁互斥，不同插件互不阻塞。
+// TestLockPluginSerializesSamePlugin 验证管理锁对同一插件互斥，并允许不同插件独立获取。
 func TestLockPluginSerializesSamePlugin(t *testing.T) {
 	s := mustOpen(t, t.TempDir())
 	var inside, maxInside atomic.Int32
@@ -253,7 +253,7 @@ func TestLockPluginSerializesSamePlugin(t *testing.T) {
 	ua()
 }
 
-// 回归（REVIEW-4）：相对路径的 data_dir 必须能反复打开，且读到之前写入的数据。
+// TestRelativeDataDirReopens 验证相对路径的 data_dir 可反复打开并读取已写入数据。
 func TestRelativeDataDirReopens(t *testing.T) {
 	ctx := context.Background()
 	t.Chdir(t.TempDir())

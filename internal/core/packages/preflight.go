@@ -181,6 +181,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	return &Staged{Dir: dir, Manifest: m, Digest: hash.Sum(nil), Warnings: parsed.Warnings}, nil
 }
 
+// checkExampleImages 校验存在的配置 Schema 中的示例图片引用。
 func checkExampleImages(dir string) error {
 	for _, schemaName := range []string{"plugin_config_schema.json", "adapter_config_schema.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, schemaName))
@@ -212,6 +213,7 @@ func checkExampleImages(dir string) error {
 	return nil
 }
 
+// checkBuildInfo 核对随包构建信息与入口二进制一致，并比对 Manifest 的目标平台。
 func checkBuildInfo(dir string, m *manifest.Manifest) error {
 	raw, err := os.ReadFile(filepath.Join(dir, buildInfoFileName))
 	if errors.Is(err, os.ErrNotExist) {
@@ -264,6 +266,7 @@ func Extract(archivePath, dest string, lim Limits) error {
 	return extract(archive, dest, lim)
 }
 
+// extract 按归档限额解压常规文件与目录，拒绝不安全和相互冲突的路径。
 func extract(r io.Reader, dest string, lim Limits) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
@@ -406,6 +409,7 @@ func (c *Staged) Discard() error {
 	return nil
 }
 
+// failure 构造组件包校验失败的协议错误。
 func failure(code pb.ErrorCode, message string) error {
 	return &validate.Error{Code: code, Message: message}
 }

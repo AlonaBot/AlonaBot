@@ -131,6 +131,7 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 	return result, nil
 }
 
+// publicOverride 按配置 Schema 隐藏覆盖值中的秘密字段，保留公开内容。
 func (s *Service) publicOverride(pluginID, path string) bool {
 	schema := s.schemas[pluginID]
 	if schema == nil {

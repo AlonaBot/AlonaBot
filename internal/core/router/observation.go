@@ -48,6 +48,7 @@ type dispatchState struct {
 
 type dispatchCall struct{ state *dispatchState }
 
+// recordDiagnostic 为调用前失败登记阶段和跟踪 ID，缺少分发观察时直接返回。
 func (r *Router) recordDiagnostic(state *dispatchState, c candidate, trace []byte, phase debugapi.Phase, failure *pb.ErrorInfo) {
 	if state == nil {
 		return
@@ -64,6 +65,7 @@ func (r *Router) recordDiagnostic(state *dispatchState, c candidate, trace []byt
 	r.publishDispatch(Dispatch{Started: true, InstanceID: state.result.InstanceID, SourceEventID: state.result.SourceEventID, TraceIDs: []string{id}})
 }
 
+// observe 初始化入站事件的分发观测，并在有订阅时发布开始状态。
 func (r *Router) observe(event *trustedEvent) {
 	r.mu.Lock()
 	observing := r.dispatched != nil || len(r.debugEvents) > 0
@@ -81,6 +83,7 @@ func (r *Router) observe(event *trustedEvent) {
 	r.dispatches[ev.GetEventId()] = event.dispatch
 }
 
+// observeInvocation 登记 Handler 的跟踪和续跑状态，缺少观测时不修改调用。
 func (r *Router) observeInvocation(inv *Invocation, state *dispatchState) {
 	if state == nil {
 		return
@@ -135,6 +138,7 @@ func (r *Router) observeInvocation(inv *Invocation, state *dispatchState) {
 	}
 }
 
+// recordOutcome 根据协议错误或 Handler 结果记录本次调用的分发结果。
 func (r *Router) recordOutcome(inv *Invocation, response wire.Response, err error) {
 	if inv.dispatch == nil {
 		return
@@ -155,6 +159,7 @@ func (r *Router) recordOutcome(inv *Invocation, response wire.Response, err erro
 	}
 }
 
+// invocationError 保留已有协议错误，并将取消或超时映射为相应错误码。
 func invocationError(err error) *pb.ErrorInfo {
 	var callError *wire.CallError
 	if errors.As(err, &callError) {
@@ -169,6 +174,7 @@ func invocationError(err error) *pb.ErrorInfo {
 	return &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}
 }
 
+// completeDispatch 在最后一项观测结束时发布分发结果。
 func (r *Router) completeDispatch(state *dispatchState) {
 	if state == nil {
 		return

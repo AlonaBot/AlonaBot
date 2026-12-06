@@ -81,16 +81,19 @@ func (s *Service) Close() error {
 	return conn.Close()
 }
 
+// replySessionKey 将调用方身份编码为回复存储的 Session 键。
 func replySessionKey(c router.Caller) string {
 	data, _ := json.Marshal(c) // Caller 只含 string 字段。
 	return string(data)
 }
 
+// storedReplyKey 构造 Session 和完整消息目标的联合键，区分缺失和显式为空的话题。
 func storedReplyKey(c router.Caller, key replyKey) storedReply {
 	data, _ := json.Marshal([]any{key.adapter, key.instance, key.account, key.chat, key.thread, key.threadPresent, key.message})
 	return storedReply{Session: replySessionKey(c), TargetKey: string(data)}
 }
 
+// deleteReplies 删除指定 Session 的持久化修饰，存储未打开时直接返回。
 func (s *Service) deleteReplies(c router.Caller) error {
 	if s.replyDB == nil {
 		return nil
@@ -98,6 +101,7 @@ func (s *Service) deleteReplies(c router.Caller) error {
 	return s.replyDB.WithContext(context.Background()).Where(&storedReply{Session: replySessionKey(c)}).Delete(&storedReply{}).Error
 }
 
+// saveReply 插入或更新对应回执的回复修饰，存储未打开时返回错误。
 func (s *Service) saveReply(row *storedReply) error {
 	if s.replyDB == nil {
 		return errors.New("reply database is not open")

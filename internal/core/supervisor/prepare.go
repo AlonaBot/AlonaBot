@@ -52,6 +52,7 @@ func (p *Prepared) Activate(ctx context.Context, commit func(context.Context) er
 	return p.activate(ctx, commit, true)
 }
 
+// activate 将已准备的 Session 激活并视结果移交运行句柄。失败时按 handoffFailure 决定资源清理由谁负责。
 func (p *Prepared) activate(ctx context.Context, commit func(context.Context) error, handoffFailure bool) (result *Running, err error) {
 	if p.spec.Waker != nil {
 		defer func() {
@@ -138,6 +139,7 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 	return running, nil
 }
 
+// coldStartAttrs 收集冷启动的组件、代次及已取得的进程和 Session 身份。
 func (p *Prepared) coldStartAttrs() []any {
 	reason := p.spec.Bootstrap.GetDatabaseDescriptor().GetActivationReason().String()
 	attrs := []any{"plugin_id", p.spec.PluginID, "generation_id", p.spec.GenerationID,
@@ -151,6 +153,7 @@ func (p *Prepared) coldStartAttrs() []any {
 	return attrs
 }
 
+// logStartupFailure 记录启动失败阶段及可取得的协议错误分类。
 func (p *Prepared) logStartupFailure(err error, stage string, attrs ...any) {
 	fields := append(p.coldStartAttrs(), "stage", stage, "elapsed_ns", time.Since(p.startedAt).Nanoseconds(), "error", err)
 	var phase *host.PhaseError
@@ -167,6 +170,7 @@ func (p *Prepared) logStartupFailure(err error, stage string, attrs ...any) {
 	slog.Debug(fmt.Sprintf("Component %s failed to start during %s after %s: %v", p.spec.PluginID, stage, time.Since(p.startedAt).Round(time.Millisecond), err), append(fields, attrs...)...)
 }
 
+// checkActiveRoutes 将已注册路由与状态库保存的代次、构建和路由摘要比较。
 func (p *Prepared) checkActiveRoutes(ctx context.Context) error {
 	snapshot, err := p.store.ActiveRouteSnapshot(ctx, p.spec.PluginID)
 	if err != nil {
@@ -178,6 +182,7 @@ func (p *Prepared) checkActiveRoutes(ctx context.Context) error {
 	return nil
 }
 
+// activationFailed 记录激活失败并降级 Session，按交接约定返回运行句柄或清理进程资源。
 func (p *Prepared) activationFailed(ctx context.Context, in *host.Instance, cause error, handoff bool) (*Running, error) {
 	err := errors.Join(cause, p.runtime.writeIfCurrent(context.WithoutCancel(ctx), state.RuntimeFailed, cause.Error()))
 	if in != nil {

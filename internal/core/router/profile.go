@@ -15,6 +15,7 @@ func (r *Router) Profile(ctx context.Context, pluginID string, target *pb.Target
 	return r.profile(ctx, pluginID, target)
 }
 
+// encodedProfile 将默认配置文件 ID 编码为空串，保留自定义 ID。
 func encodedProfile(id string) string {
 	if id == profile.Default {
 		return ""

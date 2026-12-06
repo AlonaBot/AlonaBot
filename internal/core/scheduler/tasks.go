@@ -54,6 +54,7 @@ func (s *Scheduler) TasksStats(pluginID string) TaskStats {
 	return stats
 }
 
+// restoreTask 从持久化定义重建任务触发器，返回解析错误及保留的定义。
 func restoreTask(definition state.Task) (*registeredTask, error) {
 	task := &registeredTask{definition: definition}
 	var err error
@@ -65,6 +66,7 @@ func restoreTask(definition state.Task) (*registeredTask, error) {
 	return task, err
 }
 
+// taskState 读取同一任务键的运行槽，首次访问时创建。调用方须持有 s.mu。
 func (s *Scheduler) taskState(plugin *pluginJobs, key taskKey) *jobState {
 	js := plugin.tasks[key]
 	if js == nil {
@@ -74,7 +76,7 @@ func (s *Scheduler) taskState(plugin *pluginJobs, key taskKey) *jobState {
 	return js
 }
 
-// armTask、tickTask 和 pump 共用 s.mu，替换、取消与派发只有一个提交顺序。
+// armTask 替换下一次任务触发时间与定时器引用；与 tickTask 和 pump 共用 s.mu。
 func (s *Scheduler) armTask(pluginID string, reg *registration, task *registeredTask, now time.Time) {
 	next := task.definition.At
 	if next.IsZero() {
@@ -89,6 +91,7 @@ func (s *Scheduler) armTask(pluginID string, reg *registration, task *registered
 	}
 }
 
+// tickTask 确认任务仍属于同一次注册，再把到期任务放入队列。
 func (s *Scheduler) tickTask(pluginID string, reg *registration, task *registeredTask, scheduledAt time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,6 +122,7 @@ func (s *Scheduler) tickTask(pluginID string, reg *registration, task *registere
 	s.pump(pluginID, plugin)
 }
 
+// enqueue 标记任务已排队，并按时间、任务名和键排序。
 func (s *Scheduler) enqueue(reg *registration, queued *queuedTask) {
 	queued.task.queued = true
 	reg.queue = append(reg.queue, queued)
@@ -179,6 +183,7 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 	}
 }
 
+// removeTask 停止指定任务的定时器并将它从注册表和等待队列移除。
 func removeTask(reg *registration, key taskKey) {
 	if task := reg.tasks[key]; task != nil {
 		if task.timer != nil {

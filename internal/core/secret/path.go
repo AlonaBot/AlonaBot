@@ -9,6 +9,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
+// decodeObject 解码 JSON 对象并保留数字精度，拒绝非对象输入。
 func decodeObject(raw []byte) (map[string]any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -23,6 +24,7 @@ func decodeObject(raw []byte) (map[string]any, error) {
 	return object, nil
 }
 
+// reference 识别只含合法秘密引用的对象，区分普通值和无效引用。
 func reference(value any, path []string) (string, bool, error) {
 	object, ok := value.(map[string]any)
 	if !ok {
@@ -69,10 +71,12 @@ func walk(value any, path []string, visit func([]string, any) (any, bool, error)
 	return value, nil
 }
 
+// escape 转义路径键中的波浪号和点，保持键的层级边界。
 func escape(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, "~", "~0"), ".", "~1")
 }
 
+// displayPath 将路径段转换为错误消息里的可显示路径。
 func displayPath(path []string) string {
 	parts := make([]string, len(path))
 	for i, part := range path {
@@ -84,6 +88,7 @@ func displayPath(path []string) string {
 	return strings.Join(parts, ".")
 }
 
+// matches 检查声明路径是否匹配具体路径，支持路径段通配符。
 func matches(pattern, path []string) bool {
 	if len(pattern) != len(path) {
 		return false
@@ -96,6 +101,7 @@ func matches(pattern, path []string) bool {
 	return true
 }
 
+// at 按路径段从 JSON 对象或数组取值，缺少路径时返回未找到。
 func at(value any, path []string) any {
 	for _, part := range path {
 		switch current := value.(type) {

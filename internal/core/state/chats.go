@@ -35,6 +35,7 @@ type chatRecord struct {
 	FirstSeen, LastSeen         int64
 }
 
+// TableName 返回会话目录迁移定义的表名。
 func (chatRecord) TableName() string { return "chat" }
 
 // Chat 按平台与会话 ID 读取目录；未见过的会话返回 found=false。
@@ -51,6 +52,7 @@ func (s *Store) Chat(ctx context.Context, key ChatKey) (chat Chat, found bool, e
 		FirstSeen: time.UnixMilli(row.FirstSeen).UTC(), LastSeen: time.UnixMilli(row.LastSeen).UTC()}, true, nil
 }
 
+// putChat 新增或刷新会话记录，保留首次看到的时间以及本次未提供的名称和类型。
 func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
 	columns := []string{"instance_id", "last_seen"}
 	if chat.Title != "" {

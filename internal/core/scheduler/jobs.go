@@ -9,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// job 解码定时作业管理请求并读取或更新当前注册的暂停状态。
 func (s *Scheduler) job(ctx context.Context, pluginID string, plugin *pluginJobs, in *wire.Inbound) wire.Response {
 	var request proto.Message
 	var id string

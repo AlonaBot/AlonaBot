@@ -52,6 +52,7 @@ func (r *Router) observeMenuChatLocked(ev *pb.Event) {
 	} // 合并提示，普通消息立即继续派发。
 }
 
+// runManagedMenus 按调度时间对账受管菜单，并串行执行该实例的显式菜单操作。
 func (r *Router) runManagedMenus(worker *commandSync) {
 	if r.menuStore == nil {
 		slog.Error(fmt.Sprintf("Command menu synchronization for instance %s requires a configured store", worker.instance.InstanceID()), "adapter_instance_id", worker.instance.InstanceID())
@@ -189,6 +190,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 	return nil
 }
 
+// menuFailure 重置菜单就绪状态并保存最近失败原因，合并原错误与状态写入错误。
 func (r *Router) menuFailure(worker *commandSync, err error) error {
 	worker.account.AdapterID, worker.account.AccountID = worker.instance.AdapterID(), worker.instance.AccountID()
 	worker.account.Ready, worker.account.LastError = false, err.Error()
@@ -199,6 +201,7 @@ func (r *Router) menuFailure(worker *commandSync, err error) error {
 	return err
 }
 
+// menuOwnerAllowed 检查组件及其配置文件是否允许持有指定会话的菜单。
 func (r *Router) menuOwnerAllowed(ctx context.Context, worker *commandSync, pluginID, chatID string) (bool, error) {
 	r.mu.Lock()
 	_, available := r.routeSourcesLocked()[pluginID]
@@ -243,18 +246,22 @@ func (r *Router) menuOwnerAllowed(ctx context.Context, worker *commandSync, plug
 	return true, nil
 }
 
+// menuTarget 以当前菜单工作器的实例和账号创建会话目标。
 func menuTarget(worker *commandSync, chatID string) *pb.Target {
 	return &pb.Target{AdapterId: worker.instance.AdapterID(), AdapterInstanceId: worker.instance.InstanceID(), AccountId: worker.instance.AccountID(), ChatId: chatID}
 }
 
+// menuPosition 从协议作用域和语言生成带模式及所有者的持久化位置。
 func menuPosition(worker *commandSync, menu *pb.CommandMenu, mode command.Mode, owner string) state.CommandMenuPosition {
 	return state.CommandMenuPosition{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), Scope: menu.GetScope().GetType(), ChatID: menu.GetScope().GetChatId(), UserID: menu.GetScope().GetUserId(), LanguageCode: menu.GetLanguageCode(), Mode: mode, OwnerPluginID: owner}
 }
 
+// positionMenu 将持久化位置投影为平台操作所需的作用域和语言。
 func positionMenu(position state.CommandMenuPosition) *pb.CommandMenu {
 	return &pb.CommandMenu{Scope: &pb.CommandMenuScope{Type: position.Scope, ChatId: position.ChatID, UserId: position.UserID}, LanguageCode: position.LanguageCode}
 }
 
+// invalidateChatMenus 移除会话在当前工作器中的菜单缓存与通知记录。
 func (worker *commandSync) invalidateChatMenus(chatID string) {
 	for key, menu := range worker.published {
 		if menu.GetScope().GetChatId() == chatID {
@@ -268,6 +275,8 @@ func (worker *commandSync) invalidateChatMenus(chatID string) {
 	}
 }
 
+// deleteMenuPosition 先使已发布缓存失效，再删除平台菜单和持久化位置。
+// 会话已明确失活时跳过平台删除，保留持久化位置。
 func (r *Router) deleteMenuPosition(ctx context.Context, worker *commandSync, position state.CommandMenuPosition) error {
 	delete(worker.published, state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode))
 	if position.ChatID != "" {
@@ -285,6 +294,7 @@ func (r *Router) deleteMenuPosition(ctx context.Context, worker *commandSync, po
 	return r.menuStore.DeleteMenuPosition(context.WithoutCancel(ctx), position)
 }
 
+// menuResponse 编码菜单结果，并将原调用错误转换为协议错误。
 func menuResponse(message *pb.CommandMenuResponse, err error) wire.Response {
 	out := wire.Response{}
 	if message != nil {
@@ -316,10 +326,12 @@ func menuResponse(message *pb.CommandMenuResponse, err error) wire.Response {
 	return out
 }
 
+// menuError 构造带指定错误码的菜单调用错误。
 func menuError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// commandMenuService 解码菜单操作，核对调用上下文并提交给目标实例的菜单工作器。
 func (r *Router) commandMenuService(ctx context.Context, caller Caller, in *wire.Inbound) wire.Response {
 	request := &pb.CommandMenuRequest{}
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != handlerSchemaVersion {
@@ -356,6 +368,7 @@ func (r *Router) commandMenuService(ctx context.Context, caller Caller, in *wire
 	}
 }
 
+// executeMenuOperation 在菜单工作器上复核权限并执行平台操作，操作或工作器取消时终止等待。
 func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperation) wire.Response {
 	ctx, cancel := context.WithCancel(operation.ctx)
 	stop := context.AfterFunc(worker.ctx, cancel)

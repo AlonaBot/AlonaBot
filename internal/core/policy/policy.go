@@ -81,6 +81,7 @@ func (p *Policy) CheckInstance(ctx context.Context, pluginID string, inv *router
 	return p.checkInstance(ctx, pluginID, instanceID)
 }
 
+// checkInstance 查询当前状态库中的实例许可，区分未授权与读取失败。
 func (p *Policy) checkInstance(ctx context.Context, pluginID, instanceID string) *pb.ErrorInfo {
 	allowed, err := p.store.AdapterInstanceAllowed(ctx, pluginID, instanceID)
 	if err != nil {

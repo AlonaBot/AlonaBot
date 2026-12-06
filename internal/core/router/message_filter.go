@@ -54,6 +54,7 @@ func (r *Router) matchMessageFilter(ctx context.Context, pluginID string, filter
 	return static || matchesWakeWord(ev.GetEventPayload(), words), nil
 }
 
+// messageConfigList 从点分隔配置路径解码消息过滤词列表，读取失败时保留路径和原因。
 func messageConfigList(config map[string]json.RawMessage, path string) ([]string, error) {
 	parts := strings.Split(path, ".")
 	for _, key := range parts[:len(parts)-1] {
@@ -80,6 +81,7 @@ func messageConfigList(config map[string]json.RawMessage, path string) ([]string
 	return words, nil
 }
 
+// matchesWakeWord 在新建或编辑消息的文字片段中查找唤醒词。
 func matchesWakeWord(payload *pb.EventPayload, words []string) bool {
 	chain := payload.GetMessageCreated().GetChain()
 	if edited := payload.GetMessageEdited(); edited != nil {

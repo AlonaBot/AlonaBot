@@ -68,8 +68,10 @@ type journalRecord struct {
 	UpdatedAtMillis int64 `gorm:"column:updated_at;autoUpdateTime:false"`
 }
 
+// TableName 返回候选操作 Journal 使用的表名。
 func (journalRecord) TableName() string { return "journal" }
 
+// journalRow 将操作记录转换为数据库行，写入毫秒时间并统一空字节字段。
 func journalRow(record Journal) journalRecord {
 	if record.SessionID == nil {
 		record.SessionID = []byte{}
@@ -80,12 +82,14 @@ func journalRow(record Journal) journalRecord {
 	return journalRecord{Journal: record, CreatedAtMillis: record.CreatedAt.UnixMilli(), UpdatedAtMillis: record.UpdatedAt.UnixMilli()}
 }
 
+// record 将数据库行中的毫秒时间还原到候选操作记录。
 func (row journalRecord) record() Journal {
 	row.CreatedAt = time.UnixMilli(row.CreatedAtMillis)
 	row.UpdatedAt = time.UnixMilli(row.UpdatedAtMillis)
 	return row.Journal
 }
 
+// journalPrecondition 构造候选操作条件不满足的协议错误。
 func journalPrecondition(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: message}
 }

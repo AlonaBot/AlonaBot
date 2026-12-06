@@ -46,6 +46,7 @@ var linuxClockTicks = sync.OnceValues(func() (uint64, error) {
 	return 0, fmt.Errorf("AT_CLKTCK is missing from /proc/self/auxv")
 })
 
+// hostMemoryBytesPlatform 从 Linux meminfo 读取主机物理内存字节数。
 func hostMemoryBytesPlatform() (uint64, error) {
 	raw, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
@@ -54,6 +55,7 @@ func hostMemoryBytesPlatform() (uint64, error) {
 	return parseLinuxMemTotal(raw)
 }
 
+// sampleTreesPlatform 读取 Linux procfs，汇总 Core 与各进程组的读数并保留部分采样错误。
 func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, map[*Process]TreeUsage, error) {
 	result := make(map[*Process]TreeUsage, len(processes))
 	byPGID := make(map[int]*Process, len(processes))

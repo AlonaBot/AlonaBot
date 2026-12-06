@@ -346,6 +346,7 @@ func (s *Scheduler) Stats(pluginID, jobID string) JobStats {
 	return JobStats{}
 }
 
+// stopTimers 停止注册持有的定时器并清空下次触发时间。
 func stopTimers(reg *registration) {
 	if reg == nil {
 		return
@@ -384,6 +385,7 @@ func (s *Scheduler) arm(pluginID string, reg *registration, job *registeredJob, 
 	}
 }
 
+// tick 忽略已经失效的定时作业回调，安排下次运行并在本轮仍有效时尝试占用运行槽。
 func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob, scheduledAt time.Time) {
 	s.mu.Lock()
 	if s.closed || s.plugins[pluginID].current != reg || job.saved.Paused || !job.next.Equal(scheduledAt) {
@@ -429,6 +431,7 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 	return &pb.HandlerRequest{RouteId: job.routeID, Context: &pb.InvocationContext{Scopes: []string{"job"}}, Event: event}
 }
 
+// call 在无 Actor 和默认目标的上下文中派发定时 Handler，并关联本次运行槽。
 func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *state.Task) {
 	defer run.cancel()
 
@@ -507,6 +510,7 @@ func markTimeout(job *jobState, run *jobRun) {
 	}
 }
 
+// releaseRun 仅释放匹配本次调用的运行槽，避免迟到回调清除后继调用。调用方须持有 s.mu。
 func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 	if job.running != run {
 		return
@@ -523,6 +527,7 @@ func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 	}
 }
 
+// logResponse 记录定时 Handler 的失败及有效响应中的结果。
 func logResponse(pluginID, routeID, runID, traceID string, response wire.Response, err error) {
 	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", traceID)
 	if err != nil {

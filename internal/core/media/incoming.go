@@ -91,6 +91,7 @@ func (s *Store) IssueIncoming(objectID string, c router.Caller, targets []*pb.Ta
 	return s.issueIncoming(object, c, targets)
 }
 
+// issueIncoming 为接收 Session 签发有期限的入站媒体令牌。调用方须持有 s.mu。
 func (s *Store) issueIncoming(object *incomingObject, c router.Caller, targets []*pb.Target) *pb.IncomingMedia {
 	expires := s.now().Add(s.lim.TTL)
 	id := token()
@@ -219,10 +220,12 @@ func (s *Store) RestoreIncoming(ev *pb.Event, c router.Caller, definitions *adap
 	}})
 }
 
+// mediaCallError 构造带指定协议错误码的媒体调用错误。
 func mediaCallError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// incomingFailure 保留不支持读取的协议错误码及安全消息，其余取件失败归为 UNAVAILABLE。
 func incomingFailure(err error) error {
 	var call *wire.CallError
 	if errors.As(err, &call) {
@@ -235,6 +238,7 @@ func incomingFailure(err error) error {
 	return mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, err.Error())
 }
 
+// incomingAccess 返回仍有效且属于指定 Session 的读取权限。调用方须持有 s.mu。
 func (s *Store) incomingAccess(id, sessionKey string) (*incomingAccess, error) {
 	access := s.incomingTokens[id]
 	if access == nil || access.sessionKey != sessionKey || !s.now().Before(access.expires) {
@@ -243,6 +247,7 @@ func (s *Store) incomingAccess(id, sessionKey string) (*incomingAccess, error) {
 	return access, nil
 }
 
+// uncharge 释放该 Session 为当前入站媒体预留的字节额度。调用方须持有 s.mu。
 func (s *Store) uncharge(object *incomingObject, sessionKey string) {
 	s.used[sessionKey] -= object.charges[sessionKey]
 	delete(object.charges, sessionKey)
@@ -251,6 +256,7 @@ func (s *Store) uncharge(object *incomingObject, sessionKey string) {
 	}
 }
 
+// releaseIncomingSession 撤销该 Session 的入站权限及配额，然后回收入站对象。调用方须持有 s.mu。
 func (s *Store) releaseIncomingSession(sessionKey string) {
 	for id, access := range s.incomingTokens {
 		if access.sessionKey == sessionKey {
@@ -265,6 +271,7 @@ func (s *Store) releaseIncomingSession(sessionKey string) {
 	s.sweepIncoming()
 }
 
+// sweepIncoming 回收到期权限和无保留者的入站对象，保留仍在取件的对象。调用方须持有 s.mu。
 func (s *Store) sweepIncoming() {
 	now := s.now()
 	live := make(map[*incomingObject]map[string]bool)
@@ -300,6 +307,7 @@ func (s *Store) sweepIncoming() {
 	}
 }
 
+// loadIncoming 在读取者共用的一次取件中取得本地文件，在签发读取结果前核对 Session 与字节配额。
 func (s *Store) loadIncoming(ctx context.Context, c router.Caller, id string) error {
 	for {
 		// 1. 每次唤醒后重新校验令牌，只消费同一对象已发布的结果。

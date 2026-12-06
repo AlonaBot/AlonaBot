@@ -14,6 +14,7 @@ type adapterRestriction struct {
 	PluginID string `gorm:"column:plugin_id;primaryKey"`
 }
 
+// TableName 返回 Adapter 实例访问配置使用的表名。
 func (adapterRestriction) TableName() string { return "plugin_adapter_restriction" }
 
 // AdapterInstanceAllowed 按当前许可判定目标实例；插件未收紧时允许全部实例。

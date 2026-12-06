@@ -10,11 +10,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+// activitySession 记录一代 Session 的接纳与停止状态，由 Waker.mu 保护。
 type activitySession struct {
 	running    *Running
 	ready      bool
 	stopping   bool
-	idleStop   bool
+	idleStop   bool // 休眠期间即使进入 Draining 也拒绝新活动引用。
 	references int
 	endedAt    time.Time
 }
@@ -43,6 +44,7 @@ func (w *Waker) Activity(pluginID string) ActivityStatus {
 	return status
 }
 
+// active 判断宿主已激活且 Session 尚未结束。
 func (s *activitySession) active() bool {
 	if s.running.Instance.State() != host.StateActivated {
 		return false
@@ -55,6 +57,7 @@ func (s *activitySession) active() bool {
 	}
 }
 
+// started 登记冷启动次序与时间，并在释放等待锁后更新计数。
 func (w *Waker) started(id string, at time.Time) {
 	w.mu.Lock()
 	p := w.plugin(id)
@@ -76,6 +79,7 @@ func (w *Waker) AcknowledgeColdStarts(pluginID string, through uint64) {
 	}
 }
 
+// register 替换当前活动 Session 并清除上次启动错误；缺少活动时间时使用登记时刻。
 func (w *Waker) register(r *Running, activity *activitySession) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -145,6 +149,7 @@ func (w *Waker) acquire(s *activitySession) func() {
 	}
 }
 
+// stopping 在逐插件活动状态上登记停止，休眠时重新核对当前 Session 与活动引用。
 func (w *Waker) stopping(r *Running, idle bool, lastActivityAt *time.Time) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -162,6 +167,7 @@ func (w *Waker) stopping(r *Running, idle bool, lastActivityAt *time.Time) bool 
 	return true
 }
 
+// released 仅移除与释放对象一致的当前活动状态，并通知等待者。
 func (w *Waker) released(r *Running) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

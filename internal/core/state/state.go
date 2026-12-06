@@ -496,6 +496,7 @@ func (stateLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int
 	}
 }
 
+// databaseErrorLevel 将请求结束相关的数据库错误归为调试级别，独立存储错误保留严重级别。
 func databaseErrorLevel(ctx context.Context, err error) slog.Level {
 	// 请求生命周期结束无需严重告警，按返回的错误分类以保留独立存储故障的级别；
 	// sql.ErrTxDone 只在 ctx 已结束时归为取消，其他情况说明事务被误用。

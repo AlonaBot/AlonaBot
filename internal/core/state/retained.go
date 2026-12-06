@@ -38,6 +38,7 @@ func (s *Store) Retained(ctx context.Context, pluginID string) ([]string, error)
 	return retained(s.db.WithContext(ctx), pluginID)
 }
 
+// retained 按提交顺序取出仍在保留范围内的已提交代次。
 func retained(db *gorm.DB, pluginID string) ([]string, error) {
 	var rows []generation
 	if err := db.Where(&generation{PluginID: pluginID}).Find(&rows).Error; err != nil {
@@ -69,6 +70,7 @@ func (s *Store) ReferencedGenerations(ctx context.Context, pluginID string) ([]s
 	return referencedGenerations(s.db.WithContext(ctx), pluginID)
 }
 
+// referencedGenerations 汇总不可回收的已保留、活跃及 Journal 引用代次。
 func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	ids, err := retained(db, pluginID)
 	if err != nil {

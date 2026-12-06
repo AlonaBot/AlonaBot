@@ -11,6 +11,7 @@ const maxInstanceNameBytes = 64
 // 各名称入口先检查长度，避免编译展开有界重复。
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// validateNames 检查 Adapter 实例名格式及全局唯一性，失败时返回配置位置。
 func validateNames(s Settings, locations map[string]*node) error {
 	seen := make(map[string]bool)
 	for id, adapter := range s.Adapters {

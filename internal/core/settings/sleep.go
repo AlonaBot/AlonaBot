@@ -45,6 +45,7 @@ func (d *Document) SetSleepPolicy(pluginID string, policy *string) error {
 	return d.Set(path, *policy)
 }
 
+// sleepMode 校验 Core 休眠模式名称。
 func sleepMode(mode string) error {
 	if mode != "always_on" && mode != "component_idle" {
 		return errors.New("expected always_on or component_idle")
@@ -52,6 +53,7 @@ func sleepMode(mode string) error {
 	return nil
 }
 
+// sleepDuration 解析休眠时间配置并要求持续时间为正。
 func sleepDuration(value string) (time.Duration, error) {
 	duration, err := time.ParseDuration(value)
 	if err != nil {
@@ -63,6 +65,7 @@ func sleepDuration(value string) (time.Duration, error) {
 	return duration, nil
 }
 
+// sleepPolicy 校验组件休眠策略，接受 never 或有效的休眠时间。
 func sleepPolicy(value string) error {
 	if value == "never" {
 		return nil
@@ -71,6 +74,7 @@ func sleepPolicy(value string) error {
 	return err
 }
 
+// readSleep 解析并更新指定休眠字段；成功时整体替换组件策略映射。
 func readSleep(n *node, key string, s *Settings) error {
 	if key == "sleep.plugins" {
 		policies := make(map[string]string)

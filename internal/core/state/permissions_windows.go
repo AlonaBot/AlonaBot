@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// protectStateDirectory 将状态目录与后代对象的完整控制权限授予当前账号，停止继承父目录 DACL。
 func protectStateDirectory(path string) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -33,5 +34,5 @@ func protectStateDirectory(path string) error {
 	return nil
 }
 
-// Windows 文件由受保护的 data_dir 继承 DACL，Unix mode 位不表示有效访问权限。
+// checkStatePermissions 依赖受保护 data_dir 的继承 DACL，跳过 Unix mode 位检查。
 func checkStatePermissions(string) error { return nil }

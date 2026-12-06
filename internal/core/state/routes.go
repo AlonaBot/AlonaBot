@@ -29,6 +29,7 @@ type routeSnapshotRecord struct {
 	BuildDigest  []byte
 }
 
+// TableName 返回持久路由快照使用的表名。
 func (routeSnapshotRecord) TableName() string { return "route_snapshot" }
 
 // UsesRouteSnapshot 报告组件是否按已提交路由快照启动。
@@ -36,6 +37,7 @@ func (in Install) UsesRouteSnapshot() bool {
 	return in.Source != "" && in.Source != DevelopmentSource && (in.Role == RolePlugin || in.Role == RoleAgent)
 }
 
+// checkActiveCommitRoutes 按安装类型核实激活所需的候选路由快照。
 func checkActiveCommitRoutes(tx *gorm.DB, in Install, generationID string) error {
 	if !in.UsesRouteSnapshot() {
 		return nil
@@ -110,6 +112,7 @@ func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (Route
 	return snapshot, err
 }
 
+// readRouteSnapshot 读取并验证组件、代次和构建绑定，校验快照内容后返回路由。
 func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest []byte) (RouteSnapshot, error) {
 	var row routeSnapshotRecord
 	if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error; err != nil {
@@ -144,6 +147,7 @@ func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest [
 	return snapshot, nil
 }
 
+// encodeRouteSnapshot 顺序编码路由快照并核对稳定摘要，返回状态库使用的带长度前缀数据。
 func encodeRouteSnapshot(snapshot RouteSnapshot) ([]byte, error) {
 	hash := sha256.New()
 	// 长度前缀仅用于从 SQLite 还原每条描述；WIRE 摘要只覆盖按序拼接的确定性描述。

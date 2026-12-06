@@ -45,6 +45,8 @@ func (f *File) UpdateAndApply(edit func(*Document) error, apply func(Settings)) 
 	return update()
 }
 
+// update 基于磁盘当前内容修改配置，通过验证和文件替换后发布运行快照。
+// 目录同步失败时返回错误，此时文件与快照已经更新。
 func (f *File) update(edit func(doc *Document) error) error {
 	// 1. 持锁读取磁盘原文，与 Reload 串行，保留运行期间的手动修改。
 	f.mu.Lock()
@@ -105,6 +107,7 @@ func (f *File) Reload() (changed []string, err error) {
 	return f.reload()
 }
 
+// reload 从磁盘重新解析并发布配置，返回实际变更的设置键。
 func (f *File) reload() (changed []string, err error) {
 	f.mu.Lock() // 文件读取与发布位于同一个锁区间，避免覆盖同时完成的 Update。
 	defer f.mu.Unlock()
@@ -139,6 +142,7 @@ func (f *File) reload() (changed []string, err error) {
 	return changed, nil
 }
 
+// replaceFile 先写入并同步同目录临时文件，再将其重命名为目标设置文件。
 func replaceFile(name string, content []byte) (err error) {
 	defer func() {
 		if err != nil {
@@ -168,6 +172,7 @@ func replaceFile(name string, content []byte) (err error) {
 	return nil
 }
 
+// settingsValues 将有效设置投影为可比较的值，实例配置按 JSON 值比较。
 func settingsValues(s Settings) (map[string]any, error) {
 	// 实例配置比较 JSON 对象的值，忽略成员顺序，并保留大整数的精度。
 	adapters := make(map[string]any, len(s.Adapters))

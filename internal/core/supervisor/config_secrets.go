@@ -27,6 +27,7 @@ func correctedSecretPaths(schema []byte, paths []string) ([]string, error) {
 	return mapped, nil
 }
 
+// correctedSecretFields 以当前对象字段声明递归确定校正后秘密路径。
 func correctedSecretFields(fields map[string]secretPathField, path []string) []string {
 	if len(path) == 0 {
 		return nil
@@ -34,6 +35,7 @@ func correctedSecretFields(fields map[string]secretPathField, path []string) []s
 	return append([]string{path[0]}, correctedSecretField(fields[path[0]], path[1:])...)
 }
 
+// correctedSecretField 按对象、列表或模板的校正方式重建秘密路径。
 func correctedSecretField(field secretPathField, path []string) []string {
 	switch field.Type {
 	case "object":

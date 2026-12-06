@@ -61,6 +61,7 @@ func ParseWindow(raw string) (Window, error) {
 	}
 }
 
+// duration 返回窗口对应的采样历史时长，未知窗口按 30 分钟读取。
 func (w Window) duration() time.Duration {
 	switch w {
 	case Window5m:
@@ -504,10 +505,12 @@ func normalizedCPUPercent(deltaCPU, deltaWall time.Duration, cores int) float64 
 	return percent
 }
 
+// roundPercent 将百分比四舍五入为一位小数。
 func roundPercent(value float64) float64 {
 	return math.Round(value*10) / 10
 }
 
+// uptimeSeconds 返回已运行的整秒，启动时间缺失或晚于当前时刻时返回 0。
 func uptimeSeconds(now, startedAt time.Time) int64 {
 	if startedAt.IsZero() {
 		return 0

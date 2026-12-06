@@ -47,10 +47,12 @@ func (s *Service) Release(c router.Caller) error {
 	return s.deleteReplies(c)
 }
 
+// messageReplyKey 由完整目标和平台消息 ID 组成回复索引，保留话题字段的存在性。
 func messageReplyKey(target *pb.Target, id string) replyKey {
 	return replyKey{target.GetAdapterId(), target.GetAdapterInstanceId(), target.GetAccountId(), target.GetChatId(), target.GetThreadId(), id, target.ThreadId != nil}
 }
 
+// replyRoot 仅为与可信 Adapter 原消息完整目标一致的发送返回路由根。
 func replyRoot(inv *router.Invocation, target *pb.Target) *router.Invocation {
 	if inv == nil || inv.Root == nil {
 		return nil
@@ -212,12 +214,14 @@ func applyReplyPrefix(chain *pb.MessageChain, prefix string) int {
 	return 0
 }
 
+// shiftEntities 以 UTF-16 单元移动所有实体的起点并保留长度。
 func shiftEntities(text *pb.TextSegment, units uint32) {
 	for _, entity := range text.Entities {
 		entity.OffsetUtf16 += units
 	}
 }
 
+// utf16Units 计算平台文字实体偏移使用的 UTF-16 单元数。
 func utf16Units(text string) int {
 	n := 0
 	for _, r := range text {
@@ -226,6 +230,7 @@ func utf16Units(text string) int {
 	return n
 }
 
+// mentionsUser 查找指向指定用户的提及片段或文字实体。
 func mentionsUser(chain *pb.MessageChain, id string) bool {
 	for _, segment := range chain.GetSegments() {
 		if mention := segment.GetMention(); mention != nil && mention.GetExternalUserId() == id {
@@ -240,6 +245,7 @@ func mentionsUser(chain *pb.MessageChain, id string) bool {
 	return false
 }
 
+// hasReference 判断消息链是否已有引用片段。
 func hasReference(chain *pb.MessageChain) bool {
 	for _, segment := range chain.Segments {
 		if segment.GetReference() != nil {
@@ -282,6 +288,7 @@ func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 	return false
 }
 
+// supportsReplyForward 查询实例是否声明支持合并转发。
 func supportsReplyForward(instance adapter.Instance) bool {
 	for _, capability := range instance.Capabilities() {
 		if capability.GetName() == forwardCapability && capability.GetSupported() {
@@ -390,6 +397,7 @@ func replyMentionEnd(text *pb.TextSegment, mention *pb.MentionSegment) (int, uin
 	return 0, 0
 }
 
+// preserveReply 为编辑消息恢复该 Session 保存的提及和前缀，有修饰时返回链副本。
 func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id string, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
 	s.replyMu.Lock()
 	var decoration replyDecoration

@@ -108,6 +108,7 @@ func (s *Service) refreshAfterCommit(ctx context.Context) error {
 	return nil
 }
 
+// find 从配置文件快照按 ID 获取配置文件，缺失时返回 NOT_FOUND。
 func (s *Service) find(id string) (Profile, error) {
 	for _, p := range s.snapshot.Profiles {
 		if p.ID == id {
@@ -148,6 +149,7 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 	return result, nil
 }
 
+// validName 去除名称两端空白，并检查允许的字符数。
 func validName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n < 1 || n > maxNameRunes {
@@ -155,6 +157,8 @@ func validName(name string) (string, error) {
 	}
 	return name, nil
 }
+
+// validColor 约束配置文件颜色为允许的十六进制格式。
 func validColor(color string) error {
 	switch color {
 	case "teal", "navy", "amber", "pink", "green", "purple", "red", "gray":
@@ -162,6 +166,8 @@ func validColor(color string) error {
 	}
 	return invalid("invalid profile color")
 }
+
+// uniqueName 检查名称是否已被其他配置文件使用。
 func (s *Service) uniqueName(name, except string) error {
 	for _, p := range s.snapshot.Profiles {
 		if p.Name == name && p.ID != except {
@@ -240,6 +246,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	return s.refreshAfterCommit(ctx)
 }
 
+// plugin 按 ID 查找已安装组件，缺失时返回 NOT_FOUND。
 func (s *Service) plugin(id string) (state.Install, error) {
 	for _, in := range s.installs {
 		if in.PluginID == id && !in.Uninstalled {
@@ -251,6 +258,8 @@ func (s *Service) plugin(id string) (state.Install, error) {
 	}
 	return state.Install{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "plugin not found: " + id}
 }
+
+// invalid 构造无效配置文件参数的协议错误。
 func invalid(message string) error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
 }

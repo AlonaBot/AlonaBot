@@ -41,6 +41,7 @@ func Clean(text string) string {
 	return urls.ReplaceAllString(text, "[url]")
 }
 
+// identity 用清理后的名称和 ID 组成摘要，无名称时只显示 ID。
 func identity(name, id string) string {
 	if name == "" {
 		return Clean(id)
@@ -128,6 +129,7 @@ func Chain(chain *pb.MessageChain) string {
 	return Clean(b.String())
 }
 
+// media 输出带可选秒数的媒体摘要占位。
 func media(name string, milliseconds *uint64) string {
 	if milliseconds == nil {
 		return "[" + name + "]"

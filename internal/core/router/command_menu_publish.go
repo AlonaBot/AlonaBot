@@ -20,6 +20,7 @@ const (
 	maxMenuDescription = 256
 )
 
+// checkMenu 按读写操作核验菜单作用域和条目，默认菜单只允许 Core 使用。
 func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 	invalid := func(message string) error { return menuError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, message) }
 	scope := menu.GetScope()
@@ -120,6 +121,7 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 	return menus, nil
 }
 
+// publishAutomaticMenus 计算各会话和语言需要的自动菜单，全部通过检查后再对账到平台。
 func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync, positions []state.CommandMenuPosition) error {
 	// 1. 完整计算并检查所有聊天；非法命令或语言冲突保留已有远端菜单。
 	var desired []*pb.CommandMenu

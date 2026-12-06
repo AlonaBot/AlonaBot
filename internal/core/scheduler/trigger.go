@@ -14,16 +14,19 @@ type triggerResult struct {
 	err      error
 }
 
+// triggerError 构造手动触发失败的协议错误。
 func triggerError(code pb.ErrorCode, message string) error {
 	return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }
 
+// reject 向等待手动触发结果的调用方返回失败。
 func (q *queuedTask) reject(err error) {
 	if q.result != nil {
 		q.result <- triggerResult{err: err}
 	}
 }
 
+// triggerPlugin 返回当前可接收手动触发的组件注册。
 func (s *Scheduler) triggerPlugin(pluginID string) (*pluginJobs, error) {
 	plugin := s.plugins[pluginID]
 	if s.closed || plugin == nil || plugin.current == nil || !plugin.current.plugin.Activated() {

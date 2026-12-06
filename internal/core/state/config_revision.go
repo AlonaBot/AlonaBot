@@ -59,6 +59,7 @@ type activeConfig struct {
 	Revision     uint64 `gorm:"column:revision"`
 }
 
+// TableName 返回生效配置修订使用的表名。
 func (activeConfig) TableName() string { return "active_config" }
 
 // ConfigOperation 保存候选和操作结果，私有配置字段不直接进入管理响应。
@@ -137,6 +138,7 @@ func (s *Store) EffectiveGenerationSecretPaths(ctx context.Context, generationID
 	return paths, err
 }
 
+// activateConfig 在提交代次的事务内更新生效配置及秘密路径。
 func activateConfig(tx *gorm.DB, candidate generation) error {
 	var head activeConfig
 	err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: candidate.PluginID}).Take(&head).Error

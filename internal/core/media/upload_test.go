@@ -26,6 +26,7 @@ type uploadHarness struct {
 	now    time.Time
 }
 
+// newHarness 创建使用临时目录和可控时钟的媒体服务，登记请求并在测试结束时释放 Session。
 func newHarness(t *testing.T, lim media.Limits) *uploadHarness {
 	t.Helper()
 	h := &uploadHarness{mux: router.NewMux(), caller: router.NewCaller("plugin", "generation"), now: time.Unix(1000, 0), dir: t.TempDir()}
@@ -38,6 +39,8 @@ func newHarness(t *testing.T, lim media.Limits) *uploadHarness {
 	t.Cleanup(func() { h.store.ReleaseSession(h.caller.SessionKey) })
 	return h
 }
+
+// call 经媒体协议入口发送请求并解码成功响应。
 func (h *uploadHarness) call(t *testing.T, c router.Caller, target string, req proto.Message, out proto.Message) {
 	t.Helper()
 	b, err := proto.Marshal(req)
@@ -52,6 +55,8 @@ func (h *uploadHarness) call(t *testing.T, c router.Caller, target string, req p
 		t.Fatal(err)
 	}
 }
+
+// begin 按测试内容声明大小与摘要，返回上传 ID。
 func (h *uploadHarness) begin(t *testing.T, c router.Caller, b []byte) string {
 	t.Helper()
 	sum := sha256.Sum256(b)
@@ -59,6 +64,8 @@ func (h *uploadHarness) begin(t *testing.T, c router.Caller, b []byte) string {
 	h.call(t, c, wire.ServiceMediaBeginUpload, &pb.BeginUploadRequest{Size: uint64(len(b)), Mime: "text/plain", Sha256: sum[:]}, out)
 	return out.UploadId
 }
+
+// write 发送测试分块并验证返回偏移已推进到块尾。
 func (h *uploadHarness) write(t *testing.T, c router.Caller, id string, offset uint64, b []byte) {
 	t.Helper()
 	out := &pb.WriteChunkResponse{}
@@ -67,9 +74,13 @@ func (h *uploadHarness) write(t *testing.T, c router.Caller, id string, offset u
 		t.Fatal("incorrect next offset")
 	}
 }
+
+// defaults 从默认调优参数构造媒体测试限额。
 func defaults() media.Limits {
 	return media.NewLimits(tune.Defaults())
 }
+
+// TestUpload 验证分块上传、提交与 Session 释放时的文件回收。
 func TestUpload(t *testing.T) {
 	h := newHarness(t, defaults())
 	c := h.caller
@@ -94,6 +105,7 @@ func TestUpload(t *testing.T) {
 	}
 }
 
+// TestReferenceLifetime 验证提交会重新计时，并覆盖不同回收入口。
 func TestReferenceLifetime(t *testing.T) {
 	for _, name := range []string{"lookup", "sweep", "release"} {
 		t.Run(name, func(t *testing.T) {
@@ -146,6 +158,7 @@ func TestReferenceLifetime(t *testing.T) {
 	}
 }
 
+// TestOpenCleanup 验证打开媒体存储时清理遗留文件。
 func TestOpenCleanup(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "leftover")

@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+// summaryChat 从会话目录读取展示类型和名称，缺少目录或目标时使用空值。
 func (r *Router) summaryChat(ctx context.Context, target *pb.Target) (string, string) {
 	// MenuStore 在仅派发的独立 Router 中可省略；Core 装配始终绑定同一会话目录。
 	if r.menuStore == nil || target == nil {
@@ -25,6 +26,7 @@ func (r *Router) summaryChat(ctx context.Context, target *pb.Target) (string, st
 	return chat.ChatType, chat.Title
 }
 
+// logEvent 结合事件类型与会话目录记录入站消息摘要。
 func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 	chatType, title := r.summaryChat(ctx, event.GetTarget())
 	switch event.GetChatType() {
@@ -46,6 +48,7 @@ func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 		"event_type", event.GetEventType(), "adapter_id", event.GetAdapterId(), "instance_id", event.GetAdapterInstanceId(), "account_id", event.GetAccountId())
 }
 
+// logReply 用实际目标、发送链和平台结果记录出站摘要。
 func (r *Router) logReply(trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
 	chatType, title := r.summaryChat(context.Background(), target)
 	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain)
