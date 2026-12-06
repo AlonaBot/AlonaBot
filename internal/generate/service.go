@@ -9,12 +9,14 @@ import (
 	"go/importer"
 	"go/token"
 	"go/types"
+	"go/version"
 	"io"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -63,7 +65,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		toolchain.Stderr = nil // 保留开发命令仅在错误中返回此阶段诊断的行为。
 	}
 
-	// 1. 在相同 GOOS/GOARCH、tags 与 overlay 下取得依赖构建视图和目标位宽。
+	// 1. 在相同 GOOS/GOARCH、tags 与 overlay 下取得依赖构建视图。
 	external := map[string]bool{"encoding": true, "encoding/json": true}
 	if s.adapterProject {
 		external[adapterPath] = true
@@ -96,6 +98,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		return nil, fmt.Errorf("go list schema imports: %w\n%s", err, stderr.String())
 	}
 	exports := make(map[string]string)
+	var goRoot string
 	decoder := json.NewDecoder(bytes.NewReader(output))
 	for {
 		var pkg listedPackage
@@ -105,6 +108,9 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 			return nil, fmt.Errorf("decode schema imports: %w", err)
 		}
 		exports[pkg.ImportPath] = pkg.Export
+		if pkg.ImportPath == "encoding/json" {
+			goRoot = pkg.Root
+		}
 		if _, source := s.syntax[pkg.ImportPath]; source {
 			continue
 		}
@@ -132,24 +138,35 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 			s.syntax[pkg.ImportPath] = append(s.syntax[pkg.ImportPath], file)
 		}
 	}
+
+	// 2. 在读取导出数据前核对实际编译它的工具链；go list 可能按项目或依赖的版本要求切换 Go。
+	goBinary := "go"
+	if runtime.GOOS == "windows" {
+		goBinary += ".exe"
+	}
+	toolchain.Go = filepath.Join(goRoot, "bin", goBinary)
 	stderr.Reset()
-	command = toolchain.Command(ctx, list.Dir, &stderr, "env", "GOARCH")
-	command.Env = list.Env
-	if len(toolchain.Env) == 0 {
-		command.Stderr = nil
-		output, err = command.CombinedOutput()
-	} else {
-		output, err = toolchain.Output(ctx, command, &stderr)
-	}
+	command = toolchain.Command(ctx, list.Dir, &stderr, "env", "-json", "GOARCH", "GOVERSION")
+	command.Env = append(slices.Clone(list.Env), "GOTOOLCHAIN=local", "GOROOT="+goRoot)
+	output, err = toolchain.Output(ctx, command, &stderr)
 	if err != nil {
-		return nil, fmt.Errorf("go env GOARCH: %w\n%s%s", err, output, stderr.String())
+		return nil, fmt.Errorf("go env GOARCH GOVERSION: %w\n%s%s", err, output, stderr.String())
 	}
+	var env struct{ GOARCH, GOVERSION string }
+	if err := json.Unmarshal(output, &env); err != nil {
+		return nil, fmt.Errorf("decode go env GOARCH GOVERSION: %w", err)
+	}
+	if err := checkExportToolchain(runtime.Version(), env.GOVERSION); err != nil {
+		return nil, err
+	}
+
+	// 3. 共用目标位宽和类型身份，按需打开各依赖的导出数据。
 	i := &schemaImporter{
 		info: &types.Info{
 			Defs:      make(map[*ast.Ident]types.Object),
 			Instances: make(map[*ast.Ident]types.Instance), Uses: make(map[*ast.Ident]types.Object),
 			Types: make(map[ast.Expr]types.TypeAndValue), Selections: make(map[*ast.SelectorExpr]*types.Selection),
-		}, scan: s, sizes: types.SizesFor("gc", strings.TrimSpace(string(output))), checked: make(map[string]*types.Package),
+		}, scan: s, sizes: types.SizesFor("gc", env.GOARCH), checked: make(map[string]*types.Package),
 		compiled: importer.ForCompiler(s.files, "gc", func(path string) (io.ReadCloser, error) {
 			file, err := os.Open(exports[path])
 			if err != nil {
@@ -159,6 +176,16 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		}),
 	}
 	return i, nil
+}
+
+// checkExportToolchain 拒绝由比 alonabot 构建版本更新的 Go 工具链生成的导出数据。
+func checkExportToolchain(cliVersion, projectVersion string) error {
+	cli, _, _ := strings.Cut(strings.TrimPrefix(cliVersion, "devel "), " ")
+	project, _, _ := strings.Cut(strings.TrimPrefix(projectVersion, "devel "), " ")
+	if version.IsValid(cli) && version.Compare(project, cli) > 0 {
+		return fmt.Errorf("project uses %s but alonabot was built with %s; reinstall alonabot with %s or newer", projectVersion, cliVersion, project)
+	}
+	return nil
 }
 
 const rpcPath = sdkPath + "/rpc"

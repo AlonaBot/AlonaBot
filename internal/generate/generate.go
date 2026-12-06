@@ -126,6 +126,7 @@ type Result struct {
 
 type listedPackage struct {
 	Dir, ImportPath, Name string
+	Root                  string // 标准库所在的 GOROOT。
 	GoFiles               []string
 	CgoFiles              []string // 仅在 GoFiles 为空时定位缺根诊断
 	CompiledGoFiles       []string // -compiled 选出的源码，包含 cgo 生成文件。
