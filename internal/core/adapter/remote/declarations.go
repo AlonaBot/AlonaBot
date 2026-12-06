@@ -31,16 +31,20 @@ type declarations struct {
 
 // compileDeclarations 从已通过注册边界的声明编译权限闭包和 Schema，返回当前 Session 的只读快照。
 func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error) {
+	// 1. 编译事件和消息的递归资源规则，失败时不交付部分声明。
 	result := declarations{permissions: make(map[string][]string), actions: make(map[actionKey]declaredAction)}
 	var err error
 	result.resources, err = adapter.CompileDefinitions(descriptor)
 	if err != nil {
 		return declarations{}, err
 	}
+
+	// 2. 展开已校验的权限图，使当前 Session 交付事件时只需合并闭包。
 	graph := make(map[string][]string)
 	for _, permission := range descriptor.GetPermissions() {
 		graph[permission.GetName()] = permission.GetImplies()
 	}
+
 	// 注册边界已经保证无环且引用有效；在绑定时展开，交付只做集合合并。
 	for name := range graph {
 		seen := make(map[string]bool)
@@ -60,6 +64,8 @@ func compileDeclarations(descriptor *pb.AdapterDescriptor) (declarations, error)
 		}
 		slices.Sort(result.permissions[name])
 	}
+
+	// 3. 冻结每个动作的版本、作用域及输入输出校验器，随 Session 一并发布。
 	for _, action := range descriptor.GetActions() {
 		resolved := make([]*jsonschema.Resolved, 0, 2)
 		for _, raw := range []string{action.GetParamsSchemaJson(), action.GetResultSchemaJson()} {

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -1611,7 +1612,7 @@ func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, sou
 		platformOS, arch = "any", "any"
 		manifest += "assets: public\nadmin_api_min_major: 1\nadmin_api_max_major: 1\n"
 	} else {
-		manifest += "protocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: bin/component\n"
+		manifest += fmt.Sprintf("protocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\n", validate.ProtocolMajor, validate.ProtocolMajor)
 		if role != contractmanifest.RoleAdapter {
 			manifest += "migration_mode: none\nprepare_effects: none\n"
 		}

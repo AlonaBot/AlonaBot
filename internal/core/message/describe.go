@@ -162,6 +162,7 @@ func messageQueryError(err error) *pb.ErrorInfo {
 	return &pb.ErrorInfo{Code: code, SafeMessage: err.Error()}
 }
 
+// checkDeclaredFormats 按平台描述检查格式、来源和文本限额，保留校验错误码及说明；输入保持原值。
 func checkDeclaredFormats(description *pb.MessageDescription, chain *pb.MessageChain) *pb.ErrorInfo {
 	if safe := validate.DeclaredFormats(description, chain); safe != nil {
 		return &pb.ErrorInfo{Code: safe.Code, SafeMessage: safe.Message}

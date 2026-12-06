@@ -14,7 +14,8 @@ import (
 
 // resourceLocation 连接定义内的引用与资源位置；普通断言及引用有效性由 jsonschema-go 校验。
 type resourceLocation struct {
-	schema         map[string]any
+	source         map[string]any // 完整节点供 URI/JSON Pointer 索引，包含草案忽略的同级声明。
+	schema         map[string]any // 当前草案在此节点实际执行的断言与注解。
 	path           string
 	base           *url.URL
 	ref            *resourceLocation
@@ -37,13 +38,18 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 	legacy := strings.Contains(draft7, "draft-07")
 	var collect func(map[string]any, string, *url.URL) (*resourceLocation, error)
 	collect = func(schema map[string]any, path string, base *url.URL) (*resourceLocation, error) {
-		location := &resourceLocation{schema: schema, path: path, base: base, children: make(map[string]*resourceLocation)}
+		ref, _ := schema["$ref"].(string)
+		referenceOnly := legacy && ref != ""
+		effective := schema
+		if referenceOnly {
+			effective = map[string]any{"$ref": ref}
+		}
+		location := &resourceLocation{source: schema, schema: effective, path: path, base: base, children: make(map[string]*resourceLocation)}
 		locations[path] = location
 		if path == "#" {
 			identifiers[base.String()] = location
 		}
 		id, _ := schema["$id"].(string)
-		ref, _ := schema["$ref"].(string)
 		if id != "" && (!legacy || ref == "") {
 			parsed, err := url.Parse(id)
 			if err != nil {
@@ -63,24 +69,13 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 				}
 			}
 		}
-		resource, found, err := resourceAt(schema)
-		if err != nil {
-			return nil, fmt.Errorf("schema %s: %w", path, err)
-		}
-		if found {
-			location.resource, location.contains = &resource, true
-		}
-		for pattern := range schemaMap(schema, "patternProperties") {
-			compiled, err := regexp.Compile(pattern)
+		for suffix, child := range resourceSchemaChildren(schema) {
+			next, err := collect(child, path+suffix, location.base)
 			if err != nil {
 				return nil, err
 			}
-			location.patterns = append(location.patterns, compiled)
-		}
-		for suffix, child := range resourceSchemaChildren(schema) {
-			location.children[suffix], err = collect(child, path+suffix, location.base)
-			if err != nil {
-				return nil, err
+			if !referenceOnly {
+				location.children[suffix] = next
 			}
 		}
 		return location, nil
@@ -112,7 +107,7 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 				if fragment != "" {
 					pointer = (&url.URL{Fragment: fragment}).String()
 				}
-				_, path, err := resourcePointer(base.schema, pointer)
+				_, path, err := resourcePointer(base.source, pointer)
 				if err != nil {
 					return nil, err
 				}
@@ -125,6 +120,23 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 				}
 				location.dynamicLexical = fragment == "" || strings.HasPrefix(fragment, "/") || anchor != fragment
 			}
+		}
+	}
+	locations = resourceValidationLocations(locations["#"])
+	for _, location := range locations {
+		resource, found, err := resourceAt(location.schema)
+		if err != nil {
+			return nil, fmt.Errorf("schema %s: %w", location.path, err)
+		}
+		if found {
+			location.resource, location.contains = &resource, true
+		}
+		for pattern := range schemaMap(location.schema, "patternProperties") {
+			compiled, err := regexp.Compile(pattern)
+			if err != nil {
+				return nil, err
+			}
+			location.patterns = append(location.patterns, compiled)
 		}
 	}
 
@@ -238,6 +250,26 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 		return nil, err
 	}
 	return locations, nil
+}
+
+// resourceValidationLocations 保留有效引用和未被忽略的子声明，供环检查、资源编译及遍历共用。
+// 完整 URI 已在筛选前解析；显式引用能重新进入被 Draft7 同级规则隔断的节点。
+func resourceValidationLocations(root *resourceLocation) map[string]*resourceLocation {
+	locations := make(map[string]*resourceLocation)
+	var add func(*resourceLocation)
+	add = func(location *resourceLocation) {
+		if location == nil || locations[location.path] != nil {
+			return
+		}
+		locations[location.path] = location
+		add(location.ref)
+		add(location.dynamic)
+		for _, child := range location.children {
+			add(child)
+		}
+	}
+	add(root)
+	return locations
 }
 
 // resourceDynamicTargets 汇集根校验路径上的动态目标，让资源可达性包含实际重绑定。
