@@ -10,6 +10,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -333,7 +334,16 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 	proxy := *current.proxy
 	rewrite := proxy.Rewrite
 	proxy.Rewrite = func(request *httputil.ProxyRequest) {
-		stripIdentity(request.Out, selected.platformToken)
+		stripIdentity(request.Out.Header, selected.platformToken)
+		stripIdentity(request.Out.Trailer, selected.platformToken)
+		if request.Out.Body != nil && len(request.Out.Trailer) != 0 {
+			request.Out.Body = &requestTrailerBody{
+				ReadCloser: request.Out.Body,
+				incoming:   request.In.Trailer,
+				outgoing:   request.Out.Trailer,
+			}
+		}
+
 		rewrite(request)
 		if adminGrant != "" {
 			request.Out.Header.Set(wire.HeaderAdminGrant, adminGrant)
@@ -369,12 +379,31 @@ func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID str
 	return false
 }
 
-func stripIdentity(r *http.Request, platformToken bool) {
-	for name := range r.Header {
+// stripIdentity 从 header 删除 Core 凭证和客户端转发标记，平台令牌路由保留 Authorization。
+func stripIdentity(header http.Header, platformToken bool) {
+	for name := range header {
 		if strings.EqualFold(name, wire.HeaderProxyAuth) || strings.EqualFold(name, wire.HeaderAdminGrant) || (!platformToken && strings.EqualFold(name, "Authorization")) || strings.EqualFold(name, "Cookie") || strings.EqualFold(name, "X-Alonabot-CSRF") || strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") {
-			delete(r.Header, name)
+			delete(header, name)
 		}
 	}
+}
+
+// requestTrailerBody 在正文完成时把入站 trailer 值同步到 ReverseProxy 预先克隆的出站映射。
+type requestTrailerBody struct {
+	io.ReadCloser
+	incoming http.Header
+	outgoing http.Header // 只包含已声明且通过凭证过滤的出站字段。
+}
+
+// Read 在底层返回 EOF 后填入已声明的出站 trailer 值，并原样返回读取结果。
+func (b *requestTrailerBody) Read(buffer []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buffer)
+	if err == io.EOF {
+		for name := range b.outgoing {
+			b.outgoing[name] = b.incoming[name]
+		}
+	}
+	return n, err
 }
 
 // upgradeWriter 登记 ReverseProxy 劫持的客户端连接；关闭客户端也会结束代理的双向复制。

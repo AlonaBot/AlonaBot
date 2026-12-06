@@ -209,6 +209,11 @@ func builtDescription(build pluginkit.Build, dir string) (runtime.Development, e
 		Executable: build.Executable, PackageDir: dir, Digest: build.Digest}, nil
 }
 
+// HasProjects 报告本次扫描是否选中了开发工程，包含纯静态 WebUI。
+func (p *Projects) HasProjects() bool {
+	return len(p.projects) != 0
+}
+
 // Startup 交回可以直接装配的组件描述和开发 WebUI 文件系统。
 func (p *Projects) Startup() (components []runtime.DevelopmentSource, webUIs []fs.FS) {
 	for _, entry := range p.projects {

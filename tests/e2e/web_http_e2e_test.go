@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
-// TestWebHTTPRouteContract 通过真实 Core 和插件进程验证 HTTP 登记、认证和请求取消。
+// TestWebHTTPRouteContract 通过真实 Core 和插件进程验证 HTTP 登记、认证、请求 trailer 和取消。
 func TestWebHTTPRouteContract(t *testing.T) {
 	// 1. 安装使用 sdk/web 的独立插件，在受控管理源上开放 Core。
 	const id = "web-contract"
@@ -132,11 +132,37 @@ func TestWebHTTPRouteContract(t *testing.T) {
 	send(http.MethodPost, private, "", http.Header{"Authorization": {"Bearer invalid"}}, nil, http.StatusUnauthorized)
 	send(http.MethodPost, private, "", http.Header{"Authorization": {"Bearer " + token}}, nil, http.StatusNoContent)
 
-	// 4. 读完第一段后确认组件仍在等待，再取消请求并查询组件侧的 context 结果。
+	// 4. 通过分块请求验证插件在正文末尾收到业务 trailer，且 Core 凭证已被过滤。
+	const trailerBody, trailerValue = "request body", "complete"
+	chunked, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+c.address()+component+"/trailer", strings.NewReader(trailerBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunked.Host = "core.test"
+	chunked.Header.Set("Authorization", "Bearer "+token)
+	chunked.ContentLength = -1
+	chunked.Trailer = http.Header{"X-Fixture-Trailer": {trailerValue}, "Cookie": {"session=filtered"}}
+	response, err := client.Do(chunked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, readErr := io.ReadAll(response.Body)
+	if err := errors.Join(readErr, response.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || string(content) != trailerBody+"\n"+trailerValue {
+		t.Fatalf("chunked request: status %d, body %q\n%s", response.StatusCode, content, c.log())
+	}
+
+	// 5. 读完第一段后确认组件仍在等待，再取消请求并查询组件侧的 context 结果。
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	stream := request(ctx, http.MethodGet, component+"/stream", "", nil, nil)
-	defer stream.Body.Close()
+	defer func() {
+		if err := stream.Body.Close(); err != nil {
+			t.Errorf("close stream response: %v", err)
+		}
+	}()
 	if stream.StatusCode != http.StatusOK {
 		t.Fatalf("stream status = %d", stream.StatusCode)
 	}
@@ -189,6 +215,18 @@ func main() {
 	web.Register(p, web.Route{Method: http.MethodGet, Path: "/files/nested/", Handler: text("nested"), Auth: web.AuthStatic})
 	web.Register(p, web.Route{Method: http.MethodGet, Path: "/files/nested/item", Auth: web.AuthStatic, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, r.URL.RequestURI())
+	})})
+	web.Register(p, web.Route{Method: http.MethodPost, Path: "/trailer", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if _, exists := r.Trailer["Cookie"]; exists {
+			http.Error(w, "unexpected credential trailer", http.StatusBadRequest)
+			return
+		}
+		io.WriteString(w, string(body)+"\n"+r.Trailer.Get("X-Fixture-Trailer"))
 	})})
 
 	result := make(chan error, 1)

@@ -95,7 +95,7 @@ func runDevelopment(parent context.Context, dirs []string, reload bool, interval
 
 	// 2. 让轮询随 Core 停止，等待它归还产物后才消费进程级重启快照。
 	var stopped chan struct{}
-	if reload && len(components) != 0 {
+	if reload && projects.HasProjects() {
 		stopped = make(chan struct{})
 		go func() { defer close(stopped); projects.Poll(ctx, core, interval) }()
 	}
