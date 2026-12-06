@@ -142,6 +142,14 @@ func (s *Store) UpdateJournal(ctx context.Context, record Journal) error {
 	return err
 }
 
+var nextJournalPhase = map[string]string{
+	JournalStarted:        JournalStoppedOld,
+	JournalStoppedOld:     JournalCandidateReady,
+	JournalCandidateReady: JournalPrepared,
+	JournalFailed:         JournalCleaned,
+}
+
+// journalTransition 检查 Journal 阶段的普通转移；提交仅由候选提交事务执行。
 func journalTransition(from, to string) bool {
 	if to == JournalCommitted || from == JournalCommitted || from == JournalCleaned {
 		return false
@@ -152,38 +160,24 @@ func journalTransition(from, to string) bool {
 	if to == JournalFailed {
 		return true
 	}
-	switch from {
-	case JournalStarted:
-		return to == JournalStoppedOld
-	case JournalStoppedOld:
-		return to == JournalCandidateReady
-	case JournalCandidateReady:
-		return to == JournalPrepared
-	case JournalFailed:
-		return to == JournalCleaned
-	}
-	return false
+
+	next, ok := nextJournalPhase[from]
+	return ok && next == to
 }
 
+var journalProgress = map[string]string{
+	JournalStarted:        "started preparing a candidate",
+	JournalStoppedOld:     "is ready to prepare candidate resources after checking the previous runtime",
+	JournalCandidateReady: "prepared the candidate resources",
+	JournalPrepared:       "received a prepared candidate Session",
+	JournalCommitted:      "committed the new generation",
+	JournalFailed:         "marked the candidate as failed",
+	JournalCleaned:        "finished cleaning up the failed candidate",
+}
+
+// logJournal 按操作记录的当前阶段记录候选进展。
 func logJournal(record Journal) {
-	var progress string
-	switch record.Phase {
-	case JournalStarted:
-		progress = "started preparing a candidate"
-	case JournalStoppedOld:
-		progress = "is ready to prepare candidate resources after checking the previous runtime"
-	case JournalCandidateReady:
-		progress = "prepared the candidate resources"
-	case JournalPrepared:
-		progress = "received a prepared candidate Session"
-	case JournalCommitted:
-		progress = "committed the new generation"
-	case JournalFailed:
-		progress = "marked the candidate as failed"
-	case JournalCleaned:
-		progress = "finished cleaning up the failed candidate"
-	}
-	slog.Debug(fmt.Sprintf("Operation %s for component %s %s", record.OpID, record.PluginID, progress), "op_id", record.OpID, "plugin_id", record.PluginID, "kind", record.Kind, "phase", record.Phase)
+	slog.Debug(fmt.Sprintf("Operation %s for component %s %s", record.OpID, record.PluginID, journalProgress[record.Phase]), "op_id", record.OpID, "plugin_id", record.PluginID, "kind", record.Kind, "phase", record.Phase)
 }
 
 // GetJournal 读取指定操作；缺记录返回 ErrNotFound。

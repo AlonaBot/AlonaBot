@@ -147,30 +147,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	if plugin := s.plugins[p.PluginID()]; plugin != nil && plugin.current != nil {
 		reg := plugin.current
 		if reg.suspended && reg.generation == generation && equalRoutes(reg.plugin, p) {
-			tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
-			if err != nil {
-				return err
-			}
-			now := s.now()
-			var unregistered uint64
-			for _, task := range tasks {
-				// 已注册项仍由保留的定时器、队列和运行槽管理。
-				if reg.names[task.Name] {
-					continue
-				}
-				if !task.At.IsZero() && !task.At.After(now) {
-					if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
-						return err
-					}
-					plugin.taskStats.Expired++
-					slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, p.PluginID(), task.At), "plugin_id", p.PluginID(), "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
-					continue
-				}
-				unregistered++
-			}
-			plugin.taskStats.Unregistered = unregistered
-			reg.plugin, reg.suspended = p, false
-			return nil
+			return s.resumeRegistration(ctx, p, plugin, reg)
 		}
 	}
 
@@ -264,6 +241,35 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 		task.state = s.taskState(plugin, key)
 		s.armTask(p.PluginID(), reg, task, now)
 	}
+	return nil
+}
+
+// resumeRegistration 将保留的定时器、队列与运行槽交给恢复后的 Session。
+// 调用方须持有 s.mu；失败时保留原 Session 绑定，已删除的过期项仍计入统计。
+func (s *Scheduler) resumeRegistration(ctx context.Context, p router.Plugin, plugin *pluginJobs, reg *registration) error {
+	tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	var unregistered uint64
+	for _, task := range tasks {
+		// 已注册项仍由保留的定时器、队列和运行槽管理。
+		if reg.names[task.Name] {
+			continue
+		}
+		if !task.At.IsZero() && !task.At.After(now) {
+			if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
+				return err
+			}
+			plugin.taskStats.Expired++
+			slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, p.PluginID(), task.At), "plugin_id", p.PluginID(), "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
+			continue
+		}
+		unregistered++
+	}
+	plugin.taskStats.Unregistered = unregistered
+	reg.plugin, reg.suspended = p, false
 	return nil
 }
 

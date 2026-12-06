@@ -139,49 +139,10 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 5. 逐个 Hook 归一化并校验回包，严格回执仅接受等值链。
 	if s.hooks != nil {
-		var beforeHook *pb.MessageChain
-		if replyIndexes != nil {
-			beforeHook = proto.CloneOf(request.Chain)
-		}
-		previousHook := proto.CloneOf(request.Chain)
-		check := func(chain *pb.MessageChain) *pb.ErrorInfo {
-			if safe := s.completeReferences(instance, chain, target); safe != nil {
-				return safe
-			}
-
-			restoreEquivalentMarkdownOrigins(previousHook, chain)
-			if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
-				return safe
-			}
-
-			// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
-			if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
-				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
-			}
-			if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
-				return safe
-			}
-			authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
-			if safe != nil {
-				return safe
-			}
-			if safe := s.checkPreparation(ctx, instance, target, authorized, needed); safe != nil {
-				return safe
-			}
-
-			previousHook = proto.CloneOf(chain)
-			return nil
-		}
-		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_SEND, "", target, request.Chain, invocation, check)
+		var safe *pb.ErrorInfo
+		replyIndexes, safe = s.rewriteBeforeSend(ctx, caller, target, instance, request, invocation, replyIndexes)
 		if safe != nil {
 			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
-		}
-		if chain != nil {
-			// 普通发送保留既有整链改写；严格请求已在逐 Hook 检查中拒绝非等值结果。
-			if replyIndexes != nil && !proto.Equal(beforeHook, chain) {
-				replyIndexes = nil
-			}
-			request.Chain = chain
 		}
 	}
 
@@ -260,6 +221,57 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 	return response(mapped, sendError)
+}
+
+// rewriteBeforeSend 校验逐个 Hook 的改写，成功后以返回链更新 request.Chain。
+// 普通发送的整链改写会清除片段来源映射，严格回执请求遇到非等值链则返回错误。
+func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.SendRequest, invocation *router.Invocation, replyIndexes replySources) (replySources, *pb.ErrorInfo) {
+	var beforeHook *pb.MessageChain
+	if replyIndexes != nil {
+		beforeHook = proto.CloneOf(request.Chain)
+	}
+	previousHook := proto.CloneOf(request.Chain)
+	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+		if safe := s.completeReferences(instance, chain, target); safe != nil {
+			return safe
+		}
+
+		restoreEquivalentMarkdownOrigins(previousHook, chain)
+		if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
+			return safe
+		}
+
+		// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
+		if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
+			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
+		}
+		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
+			return safe
+		}
+		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
+		if safe != nil {
+			return safe
+		}
+		if safe := s.checkPreparation(ctx, instance, target, authorized, needed); safe != nil {
+			return safe
+		}
+
+		previousHook = proto.CloneOf(chain)
+		return nil
+	}
+	chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_SEND, "", target, request.Chain, invocation, check)
+	if safe != nil {
+		return replyIndexes, safe
+	}
+	if chain != nil {
+		// 普通发送保留既有整链改写；严格请求已在逐 Hook 检查中拒绝非等值结果。
+		if replyIndexes != nil && !proto.Equal(beforeHook, chain) {
+			replyIndexes = nil
+		}
+		request.Chain = chain
+	}
+
+	return replyIndexes, nil
 }
 
 // checkChain 补齐 chain 中的引用目标并替换 Markdown 渲染片段，再检查完整结构。

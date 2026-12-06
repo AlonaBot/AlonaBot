@@ -159,7 +159,9 @@ func Prepare(ctx context.Context, store *state.Store, spec Spec) (*Prepared, err
 	return prepare(ctx, store, spec)
 }
 
+// prepare 在已持有的逐插件锁内启动进程并准备 Session。失败且树未确认退出时返回待清理句柄。
 func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prepared, err error) {
+	// 1. 发布启动状态，并在失败时恢复原所有者或登记失败。
 	if spec.Waker != nil {
 		spec.Waker.preparing(spec.PluginID)
 		defer func() {
@@ -204,6 +206,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		}()
 	}
 
+	// 2. 确认是否保存路由快照并预先校验启动资源。
 	var snapshotRoutes bool
 	if !spec.Development && (spec.Role == state.RolePlugin || spec.Role == state.RoleAgent) {
 		in, err := store.GetInstall(ctx, spec.PluginID)
@@ -212,25 +215,12 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		}
 		snapshotRoutes = in.Source != "" && in.Source != state.DevelopmentSource
 	}
-	// 启动前检查包内文案，失败时尚未读取候选资源或创建进程。
-	messages, problems := i18n.Parse(spec.I18n)
-	if len(problems) != 0 {
-		details := make([]string, 0, len(problems))
-		for _, problem := range problems {
-			details = append(details, fmt.Sprintf("%s:%s: %s", problem.File, problem.Key, problem.Message))
-		}
-		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "invalid message catalog: " + strings.Join(details, "; ")}
-	}
-	var schema *configschema.Schema
-	if len(spec.ConfigSchema) != 0 {
-		var problems []configschema.Problem
-		schema, problems = configschema.Parse(spec.ConfigSchema)
-		if len(problems) != 0 {
-			return nil, fmt.Errorf("config schema: %v", problems)
-		}
+	messages, schema, err := startupCatalogs(spec)
+	if err != nil {
+		return nil, err
 	}
 
-	// 1. 读取上一快照和路径；restart 的配置以已提交代次为准，新候选使用调用方提供的 Pending 快照。
+	// 3. 读取上一快照和路径；restart 的配置以已提交代次为准，新候选使用调用方提供的 Pending 快照。
 	secrets := spec.Secrets
 	if secrets == nil {
 		secrets = secret.New(store)
@@ -280,7 +270,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	}
 	boot.CandidateConfigJson = string(plaintext)
 
-	// 2. 准备启动参数：工作目录与 runtime.lock 路径用同一个绝对路径：SDK 只接受绝对锁路径，相对路径也会随子进程 cwd 改变含义。
+	// 4. 从同一绝对目录生成工作目录和 runtime.lock 路径，避免子进程 cwd 改变相对路径含义。
 	pluginDir, err := filepath.Abs(spec.PluginDir)
 	if err != nil {
 		return nil, err
@@ -310,7 +300,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		env[memoryLimitEnv] = strconv.FormatInt(spec.MemorySoftLimit, 10)
 	}
 
-	// 3. TCP 传输先持有 loopback Listener，再把地址交给插件。
+	// 5. TCP 传输先持有 loopback Listener，再把地址交给插件。
 	var ln net.Listener
 	if spec.Stdio {
 		env[wire.EnvTransport] = wire.TransportStdio
@@ -321,7 +311,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		env[wire.EnvCoreAddr] = ln.Addr().String()
 	}
 
-	// 4. 启动进程；之后任何失败都由 fail 终止并确认进程树清空再返回，无法确认时错误中带上原因。
+	// 6. 启动进程；之后任何失败都由 fail 终止并确认进程树清空再返回，无法确认时错误中带上原因。
 	p := &Prepared{store: store, spec: spec, listener: ln, messages: messages, snapshotRoutes: snapshotRoutes, runtime: runtime}
 	startedAt := time.Now()
 	p.startedAt = startedAt
@@ -362,7 +352,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		return nil, err
 	}
 
-	// 5. 建立连接，注册后抽取快照；新候选先持久化，restart 只核对且保持原代次不变。
+	// 7. 建立连接，注册后抽取快照；新候选先持久化，restart 只核对且保持原代次不变。
 	conn, err := connect(ln, proc, spec)
 	if err != nil {
 		return fail(err)
@@ -434,6 +424,27 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	}
 	p.Registration = prep
 	return p, nil
+}
+
+// startupCatalogs 在读取候选资源前编译包内文案和配置 Schema。缺少 Schema 时返回 nil Schema。
+func startupCatalogs(spec Spec) (*i18n.Catalog, *configschema.Schema, error) {
+	messages, problems := i18n.Parse(spec.I18n)
+	if len(problems) != 0 {
+		details := make([]string, 0, len(problems))
+		for _, problem := range problems {
+			details = append(details, fmt.Sprintf("%s:%s: %s", problem.File, problem.Key, problem.Message))
+		}
+		return nil, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "invalid message catalog: " + strings.Join(details, "; ")}
+	}
+	var schema *configschema.Schema
+	if len(spec.ConfigSchema) != 0 {
+		var problems []configschema.Problem
+		schema, problems = configschema.Parse(spec.ConfigSchema)
+		if len(problems) != 0 {
+			return nil, nil, fmt.Errorf("config schema: %v", problems)
+		}
+	}
+	return messages, schema, nil
 }
 
 // connect 在握手期限内建立与插件的连接：TCP 等待插件拨入（进程提前退出则放弃），stdio 直接使用管道。

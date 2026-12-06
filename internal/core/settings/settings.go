@@ -564,6 +564,15 @@ func validHost(host string) bool {
 	return true
 }
 
+var logLevels = map[string]slog.Level{
+	"debug":    slog.LevelDebug,
+	"info":     slog.LevelInfo,
+	"warn":     slog.LevelWarn,
+	"error":    slog.LevelError,
+	"critical": logging.LevelCritical,
+}
+
+// readString 校验并写入当前字符串设置。键未识别或校验失败时保留原设置。
 func readString(value, key string, s *Settings) error {
 	switch key {
 	case "listen":
@@ -574,20 +583,11 @@ func readString(value, key string, s *Settings) error {
 	case "base_url":
 		s.BaseURL = value
 	case "log.level":
-		switch value {
-		case "debug":
-			s.LogLevel = slog.LevelDebug
-		case "info":
-			s.LogLevel = slog.LevelInfo
-		case "warn":
-			s.LogLevel = slog.LevelWarn
-		case "error":
-			s.LogLevel = slog.LevelError
-		case "critical":
-			s.LogLevel = logging.LevelCritical
-		default:
+		level, ok := logLevels[value]
+		if !ok {
 			return errors.New("expected debug, info, warn, error or critical")
 		}
+		s.LogLevel = level
 	case "log.format":
 		if value != string(logging.FormatText) && value != string(logging.FormatJSON) {
 			return errors.New("expected text or json")
@@ -621,25 +621,8 @@ func readString(value, key string, s *Settings) error {
 		}
 		s.DefaultLocale = value
 	case "proxy":
-		if value != "" {
-			u, err := url.Parse(value)
-			if err != nil {
-				return err
-			}
-			if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
-				return errors.New("expected an http, https or socks5 URL")
-			}
-			if !validHost(u.Hostname()) {
-				return errors.New("proxy URL requires a valid hostname or IP address")
-			}
-			if strings.HasSuffix(u.Host, ":") {
-				return errors.New("port must not be empty")
-			}
-			if u.Port() != "" {
-				if err := validPort(u.Port(), false); err != nil {
-					return err
-				}
-			}
+		if err := ValidateProxy(value); err != nil {
+			return err
 		}
 		s.Proxy = value
 	case "go_download_base":
@@ -658,7 +641,29 @@ func readString(value, key string, s *Settings) error {
 
 // ValidateProxy 校验 proxy 设置：空串表示直连，否则为 http、https 或 socks5 地址。
 func ValidateProxy(value string) error {
-	return readString(value, "proxy", &Settings{})
+	if value == "" {
+		return nil
+	}
+
+	u, err := url.Parse(value)
+	if err != nil {
+		return err
+	}
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" {
+		return errors.New("expected an http, https or socks5 URL")
+	}
+	if !validHost(u.Hostname()) {
+		return errors.New("proxy URL requires a valid hostname or IP address")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("port must not be empty")
+	}
+	if u.Port() != "" {
+		if err := validPort(u.Port(), false); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ValidateURLPrefix 校验 go_download_base：HTTPS、有效主机、以 / 结尾，且没有查询、片段或认证信息。

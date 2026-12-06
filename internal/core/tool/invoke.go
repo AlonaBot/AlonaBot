@@ -85,26 +85,10 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 
 	// 2. 校验副本供 Schema 使用；转发和确认始终保留实际参数原文。
 	arguments := request.GetArgumentsJson()
-	var value any
-	if !utf8.ValidString(arguments) || json.Unmarshal([]byte(arguments), &value) != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a UTF-8 JSON object")
+	if safe := checkToolArguments(ctx, request.GetName(), route, arguments); safe != nil {
+		return wire.Response{Err: safe}
 	}
-	if _, ok := value.(map[string]any); !ok {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a JSON object")
-	}
-	schema := &jsonschema.Schema{}
-	if err := json.Unmarshal([]byte(spec.GetInputSchemaJson()), schema); err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "decode tool input schema: "+err.Error())
-	}
-	resolved, err := schema.Resolve(nil)
-	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool input schema: "+err.Error())
-	}
-	if err := resolved.Validate(value); err != nil {
-		// 校验器错误包含参数原值，公开错误与日志只保留声明信息。
-		slog.DebugContext(ctx, "tool input schema validation failed", "tool", request.GetName(), "schema_id", route.GetInputSchemaId())
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("invalid tool arguments for %q", request.GetName()))
-	}
+
 	permitted := len(route.GetRequiredPermissions()) == 0
 	for _, required := range route.GetRequiredPermissions() {
 		permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
@@ -147,6 +131,31 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		response.Payload = encoded.Payload
 	}
 	return response
+}
+
+// checkToolArguments 校验 JSON 对象与工具输入 Schema；公开错误不包含参数原文。
+func checkToolArguments(ctx context.Context, name string, route *pb.RouteDescriptor, arguments string) *pb.ErrorInfo {
+	var value any
+	if !utf8.ValidString(arguments) || json.Unmarshal([]byte(arguments), &value) != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a UTF-8 JSON object").Err
+	}
+	if _, ok := value.(map[string]any); !ok {
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a JSON object").Err
+	}
+	schema := &jsonschema.Schema{}
+	if err := json.Unmarshal([]byte(route.GetTool().GetInputSchemaJson()), schema); err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "decode tool input schema: "+err.Error()).Err
+	}
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool input schema: "+err.Error()).Err
+	}
+	if err := resolved.Validate(value); err != nil {
+		// 校验器错误包含参数原值，公开错误与日志只保留声明信息。
+		slog.DebugContext(ctx, "tool input schema validation failed", "tool", name, "schema_id", route.GetInputSchemaId())
+		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("invalid tool arguments for %q", name)).Err
+	}
+	return nil
 }
 
 // decodeRequest 校验父附件与载荷契约并解码 request；解码失败时调用方丢弃 request。

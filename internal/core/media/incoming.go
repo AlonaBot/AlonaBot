@@ -380,32 +380,40 @@ func (s *Store) loadIncoming(ctx context.Context, c router.Caller, id string) er
 		file, fetchErr := s.fetchIncoming(fetchCtx, id, object, reader, reservation)
 		cancel()
 
-		// 4. 成功后按实际大小计费，失败释放预留并保留本次失败结果。
-		s.mu.Lock()
-		if fetchErr != nil {
-			fetch.err = fetchErr
-			s.total -= object.reserved
-			object.reserved = 0
-			for sessionKey := range object.charges {
-				s.uncharge(object, sessionKey)
-			}
-		} else {
-			object.file = file
-			object.fetched = true
-			actual := int64(file.Size)
-			s.total -= object.reserved - actual
-			object.reserved = actual
-			for sessionKey, charged := range object.charges {
-				s.used[sessionKey] -= charged - actual
-				object.charges[sessionKey] = actual
-			}
-		}
-		// 关闭信号前写入本轮结果；后续新调用可重新取件，本轮调用直接返回失败。
-		close(fetch.done)
-		object.fetching = nil
-		s.mu.Unlock()
+		// 4. 结算预留额度，再向所有等待者发布同一取件结果。
+		s.finishIncomingFetch(object, fetch, file, fetchErr)
 		if fetchErr != nil {
 			return fetchErr
 		}
 	}
+}
+
+// finishIncomingFetch 发布入站媒体取件结果。成功时按实际字节数更新额度；失败时释放预留额度。
+// 无论结果如何，都在通知等待者的同一锁区间清除对象的本轮取件状态。
+func (s *Store) finishIncomingFetch(object *incomingObject, fetch *incomingFetch, file File, fetchErr error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if fetchErr != nil {
+		fetch.err = fetchErr
+		s.total -= object.reserved
+		object.reserved = 0
+		for sessionKey := range object.charges {
+			s.uncharge(object, sessionKey)
+		}
+	} else {
+		object.file = file
+		object.fetched = true
+		actual := int64(file.Size)
+		s.total -= object.reserved - actual
+		object.reserved = actual
+		for sessionKey, charged := range object.charges {
+			s.used[sessionKey] -= charged - actual
+			object.charges[sessionKey] = actual
+		}
+	}
+
+	// 关闭信号前写入本轮结果；后续新调用可重新取件，本轮调用直接返回失败。
+	close(fetch.done)
+	object.fetching = nil
 }

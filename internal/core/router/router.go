@@ -622,7 +622,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		}
 	}()
 
-	// 1. 每次调用先重建可信字段，再在锁外为接收 Session 签发媒体。
+	// 1. 重建可信事件；需要唤醒时重新核对会话、命令策略和配置文件。
 	event.invocation = nil
 	ev := event.rebuild()
 	profileID := c.profileID
@@ -637,26 +637,8 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 			return wire.Response{}, err
 		}
 		defer release()
-		r.mu.Lock()
-		session := r.plugins[c.pluginID]
-		if session == nil || session.caller.GenerationID != c.generationID || !session.plugin.Activated() {
-			r.mu.Unlock()
-			return wire.Response{}, errors.New("handler generation changed during wake")
-		}
-		matched := slices.ContainsFunc(session.plugin.Routes(), func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
-		if snapshot, ok := r.snapshots[c.pluginID]; ok {
-			matched = matched && snapshot.generationID == c.generationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
-		} else if c.committed {
-			matched = false
-		}
-		if c.names != nil {
-			names := r.commands.names[c.pluginID][c.route.GetRouteId()]
-			matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
-		}
-		c.pluginSession = session
-		r.mu.Unlock()
-		if !matched {
-			return wire.Response{}, errors.New("handler route changed during wake")
+		if err := r.refreshWokenCandidate(c); err != nil {
+			return wire.Response{}, err
 		}
 		if failure := r.commandPolicyFailure(profile.WithView(ctx), c, ev); failure != nil {
 			return wire.Response{}, &wire.CallError{ErrorInfo: failure}
@@ -677,6 +659,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, errors.New("plugin Session is no longer active")
 	}
 
+	// 2. 为接收 Session 准备媒体并绑定命令参数。
 	prepared := ev
 	if r.prepare != nil {
 		var err error
@@ -714,7 +697,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, err
 	}
 
-	// 2. prepare 期间可能发生替换或移除；实际调用前再核对，并只为本次 Call 登记关联。
+	// 3. 再核对 Session，防止准备媒体期间已被替换或移除，再登记本次在途调用。
 	key := inFlightKey{caller: c.caller, eventID: event.retained.GetEventId()}
 	r.mu.Lock()
 	if !r.current(*c) {
@@ -749,6 +732,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	}
 	called = true
 
+	// 4. 调用 Handler，发布分发结果，并按父调用成败启动或取消已登记的续跑。
 	response, err = c.plugin.Call(ctx, wire.Request{
 		Target: request.RouteId, TraceID: trace, Deadline: event.deadline,
 		Attach:  inv,
@@ -761,6 +745,33 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		r.continuations.Finished(inv, err == nil && response.Err == nil)
 	}
 	return response, err
+}
+
+// refreshWokenCandidate 核对唤醒后的代次及路由快照。
+// 已找到同代次的活跃 Session 时更新 c.pluginSession，再报告路由或命令名是否变化。
+func (r *Router) refreshWokenCandidate(c *candidate) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	session := r.plugins[c.pluginID]
+	if session == nil || session.caller.GenerationID != c.generationID || !session.plugin.Activated() {
+		return errors.New("handler generation changed during wake")
+	}
+	matched := slices.ContainsFunc(session.plugin.Routes(), func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
+	if snapshot, ok := r.snapshots[c.pluginID]; ok {
+		matched = matched && snapshot.generationID == c.generationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
+	} else if c.committed {
+		matched = false
+	}
+	if c.names != nil {
+		names := r.commands.names[c.pluginID][c.route.GetRouteId()]
+		matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
+	}
+	c.pluginSession = session
+	if !matched {
+		return errors.New("handler route changed during wake")
+	}
+	return nil
 }
 
 // CallContinuation 向原 Session 重发 Handler，使用独立期限，结果不参与事件传播。

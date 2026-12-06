@@ -47,7 +47,6 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	if err := c.startGate(id); err != nil {
 		return err
 	}
-	const databaseFile = "dev.sqlite"
 
 	// 1. 每次启动读取原配置，SDK 随后按首装顺序准备；文件内容保持原样。
 	pluginDir := filepath.Join(dir, "plugins", id)
@@ -61,32 +60,21 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	if !validate.IsJSONObject(configJSON) {
 		return fmt.Errorf("config %s must be a JSON object", configPath)
 	}
-	var secretPaths []string
-	var secretPatterns [][]string
-	if len(entry.Binding.Resources.ConfigSchema) != 0 {
-		schema, problems := configschema.Parse(entry.Binding.Resources.ConfigSchema)
-		if len(problems) != 0 {
-			return fmt.Errorf("component %s config schema: %v", id, problems)
-		}
-		secretPatterns = schema.SecretPaths()
-		for _, path := range secretPatterns {
-			secretPaths = append(secretPaths, strings.Join(path, "."))
-		}
+	secretPatterns, secretPaths, err := developmentSecretPaths(entry)
+	if err != nil {
+		return err
 	}
+
 	generation := state.DevelopmentGenerationPrefix + id
 	boot := Bootstrap(generation)
 	boot.CandidateConfigJson = string(configJSON)
 	if entry.Manifest.Role != state.RoleAdapter {
-		path := filepath.Join(pluginDir, databaseFile)
-		reason := pb.ActivationReason_ACTIVATION_REASON_RESUME
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			reason = pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL
-		} else if err != nil {
-			return fmt.Errorf("stat %s: %w", path, err)
+		boot.DatabaseDescriptor, err = developmentDatabase(pluginDir)
+		if err != nil {
+			return err
 		}
-		boot.DatabaseDescriptor = &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_SQLITE,
-			SqlitePath: path, ActivationReason: reason, MigrationMode: pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED}
 	}
+
 	current := c.settings.Settings()
 	if _, explicit := current.LogSources[id]; !explicit {
 		c.output.Levels().SetSource(id, slog.LevelDebug)
@@ -279,6 +267,39 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	logComponentStarted(install, generation, mode, os.Getpid())
 	return nil
+}
+
+// developmentSecretPaths 读取开发配置的秘密字段路径，保留切片形式供握手、点分隔形式供状态库。
+func developmentSecretPaths(entry Development) ([][]string, []string, error) {
+	var secretPaths []string
+	var secretPatterns [][]string
+	if len(entry.Binding.Resources.ConfigSchema) != 0 {
+		schema, problems := configschema.Parse(entry.Binding.Resources.ConfigSchema)
+		if len(problems) != 0 {
+			return nil, nil, fmt.Errorf("component %s config schema: %v", entry.Manifest.ID, problems)
+		}
+		secretPatterns = schema.SecretPaths()
+		for _, path := range secretPatterns {
+			secretPaths = append(secretPaths, strings.Join(path, "."))
+		}
+	}
+
+	return secretPatterns, secretPaths, nil
+}
+
+// developmentDatabase 以开发库是否已存在决定启动原因为首装或恢复。
+func developmentDatabase(pluginDir string) (*pb.DatabaseDescriptor, error) {
+	const databaseFile = "dev.sqlite"
+
+	path := filepath.Join(pluginDir, databaseFile)
+	reason := pb.ActivationReason_ACTIVATION_REASON_RESUME
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		reason = pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL
+	} else if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", path, err)
+	}
+	return &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_SQLITE,
+		SqlitePath: path, ActivationReason: reason, MigrationMode: pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED}, nil
 }
 
 // StartupCleanupError 从启动错误链中移除取消，保留真实的启动与资源清理失败。
