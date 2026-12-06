@@ -27,7 +27,7 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 	// 1. 使用原样的示例 Adapter，与独立运行的测试插件经 Core 通信。
 	plugin, adapter, dir := t13Example(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), registryProbe)
-	c := startEmptyCore(t, dir, plugin, adapter)
+	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
 	t13AdapterSession(t, c)

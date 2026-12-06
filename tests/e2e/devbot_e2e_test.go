@@ -20,7 +20,7 @@ import (
 // TestDevelopmentExample 验证真实示例的翻译热部署与开发、安装组件混合运行的连续性。
 func TestDevelopmentExample(t *testing.T) {
 	plugin, adapter, dir := t13Example(t)
-	c := startEmptyCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
+	c := startDevelopmentCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
 	pluginPID := c.waitActivation("alonabot-plugin-devbot").PID
 	adapterPID := c.waitActivation("alonabot-adapter-devbot").PID
 	corePID := c.cmd.Process.Pid

@@ -495,7 +495,8 @@ func scanResources(t testing.TB, pkgPath string) componentresources.Binding {
 	if result.Binding == nil {
 		t.Fatalf("entry package %q has no component constructor", pkgPath)
 	}
-	return *result.Binding
+	// go test 中 main 包的类型使用实际导入路径，SDK 据此匹配生成的 main Schema 键。
+	return componentresources.Binding{Entry: pkgPath, Resources: result.Binding.Resources}
 }
 
 func scanOptions(dir, pkgPath string) generate.Options {

@@ -19,7 +19,7 @@ func TestAdapterResourcesAcrossProcesses(t *testing.T) {
 	// 1. 原样示例 Adapter 声明媒体格式、媒体事件及平台读取能力。
 	plugin, adapter, dir := t13Example(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), resourceProbe)
-	c := startEmptyCore(t, dir, plugin, adapter)
+	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
 	t13AdapterSession(t, c)

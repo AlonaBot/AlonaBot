@@ -99,7 +99,7 @@ func TestExternalResourceBuild(t *testing.T) {
 	settings = strings.ReplaceAll(settings, `"127.0.0.1:7650"`, `"127.0.0.1:0"`)
 	t.Setenv("DEVBOT_OUTPUT", filepath.Join(data, "sent-one"))
 	developmentWrite(t, filepath.Join(data, "core_config.json"), settings)
-	c := startEmptyCore(t, data, standalone, adapter)
+	c := startDevelopmentCore(t, data, standalone, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
 	t13Reply(t, c, data, "/stream sample", "Hello from devbot!:sample:sample")

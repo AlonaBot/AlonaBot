@@ -32,7 +32,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
-const exitFailure = 1
+const (
+	exitFailure               = 1
+	logWaitTimeout            = 20 * time.Second
+	developmentStartupTimeout = time.Minute
+)
 
 // binDir 存放 TestMain 构建的 Core 与真实插件二进制。
 var binDir string
@@ -126,6 +130,14 @@ func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	return c
 }
 
+// startDevelopmentCore 等待 CLI 构建完成并启动 Core，之后再由调用方观察组件激活。
+func startDevelopmentCore(t *testing.T, dataDir string, extra ...string) *core {
+	t.Helper()
+	c := startEmptyCore(t, dataDir, extra...)
+	c.waitForWithin(`"msg":"Core started"`, developmentStartupTimeout)
+	return c
+}
+
 func (c *core) address() string {
 	m := c.waitFor(`HTTP listener started at ([^\s"]+)|"msg":"HTTP listener started[^\n]*"listen":"([^"]+)"`)
 	if m[1] != "" {
@@ -178,18 +190,25 @@ func (c *core) log() string { c.mu.Lock(); defer c.mu.Unlock(); return strings.J
 // waitFor 等待日志出现匹配 re 的行，返回第一组子匹配。
 func (c *core) waitFor(re string) []string {
 	c.t.Helper()
+	return c.waitForWithin(re, logWaitTimeout)
+}
+
+// waitForWithin 在指定时限内返回首条匹配日志的捕获组。
+func (c *core) waitForWithin(re string, timeout time.Duration) []string {
+	c.t.Helper()
 	rx := regexp.MustCompile(re)
 	var matches []string
-	c.waitLog(re, func() bool {
+	c.waitLog(re, timeout, func() bool {
 		matches = rx.FindStringSubmatch(c.log())
 		return matches != nil
 	})
 	return matches
 }
 
-func (c *core) waitLog(description string, match func() bool) {
+// waitLog 等待日志满足 match，超时或进程提前退出时输出已收集的日志。
+func (c *core) waitLog(description string, timeout time.Duration, match func() bool) {
 	c.t.Helper()
-	deadline := time.After(20 * time.Second)
+	deadline := time.After(timeout)
 	for {
 		if match() {
 			return
@@ -257,10 +276,11 @@ func (c *core) activations(id string) []componentActivation {
 	return records
 }
 
+// waitActivation 等待指定组件的激活记录，并返回最新的一条。
 func (c *core) waitActivation(id string) componentActivation {
 	c.t.Helper()
 	var records []componentActivation
-	c.waitLog("component "+id+" activation", func() bool {
+	c.waitLog("component "+id+" activation", logWaitTimeout, func() bool {
 		records = c.activations(id)
 		return len(records) != 0
 	})

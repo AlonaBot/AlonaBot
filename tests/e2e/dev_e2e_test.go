@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -31,7 +32,7 @@ func TestDevelopmentConsole(t *testing.T) {
 	if _, err := io.WriteString(input, "/hello\n"); err != nil {
 		t.Fatal(err)
 	}
-	c.waitFor(`(?m)^stdout: Hello AlonaBot$`)
+	c.waitForWithin(`(?m)^stdout: Hello AlonaBot$`, developmentStartupTimeout)
 	var configuration struct {
 		Adapters map[string]struct {
 			Instances map[string]json.RawMessage `json:"instances"`
@@ -139,7 +140,7 @@ func startDevelopmentConsole(t *testing.T, project, dataDir string, extra ...str
 // TestDevelopmentReload 首次贯通目录构建、真实插件/Adapter 进程与热部署；多列理由：现有生命周期测试仅覆盖安装进程。
 func TestDevelopmentReload(t *testing.T) {
 	plugin, adapter, dataDir := developmentFixture(t)
-	c := startEmptyCore(t, dataDir, plugin, adapter, "--reload", "--args", "DEV_RELOAD_POLL=50ms")
+	c := startDevelopmentCore(t, dataDir, plugin, adapter, "--reload", "--args", "DEV_RELOAD_POLL=50ms")
 	pluginPID := c.waitActivation("hello").PID
 	adapterPID := c.waitActivation("loop").PID
 	corePID := c.cmd.Process.Pid
@@ -159,12 +160,20 @@ func TestDevelopmentReload(t *testing.T) {
 	developmentWrite(t, filepath.Join(plugin, "broken.go"), "package main\nfunc broken( {\n")
 	c.waitFor(`(?s)development build failed.*broken.go`)
 	developmentReply(t, c, dataDir, "changed:default")
+	binaries := func() []string {
+		paths, err := filepath.Glob(filepath.Join(dataDir, "dev", "bin", "run-*", "hello-*", "hello"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return paths
+	}
+	previous := c.waitActivation("hello").PID
+	beforeRecovery := binaries()
 	if err := os.Remove(filepath.Join(plugin, "broken.go")); err != nil {
 		t.Fatal(err)
 	}
 	// 等待恢复构建，下一步的配置观察从稳定版本开始。
 	deadline := time.Now().Add(20 * time.Second)
-	previous := c.waitActivation("hello").PID
 	for c.waitActivation("hello").PID == previous {
 		if time.Now().After(deadline) {
 			t.Fatalf("recovery build did not restart plugin:\n%s", c.log())
@@ -174,7 +183,8 @@ func TestDevelopmentReload(t *testing.T) {
 	developmentReply(t, c, dataDir, "changed:default")
 
 	// 2. 只改配置保留二进制；Schema 的缺省值改动必须重新嵌入并启动。
-	binary := filepath.Join(dataDir, "dev", "bin", "hello")
+	beforeConfig := binaries()
+	binary := developmentNewBinary(t, beforeRecovery, beforeConfig)
 	before := developmentRead(t, binary)
 	info, err := os.Stat(binary)
 	if err != nil {
@@ -186,14 +196,14 @@ func TestDevelopmentReload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(before, developmentRead(t, binary)) || !info.ModTime().Equal(afterInfo.ModTime()) {
+	if !slices.Equal(beforeConfig, binaries()) || !bytes.Equal(before, developmentRead(t, binary)) || !info.ModTime().Equal(afterInfo.ModTime()) {
 		t.Fatal("config-only change rebuilt executable")
 	}
 	developmentWrite(t, filepath.Join(dataDir, "plugins", "hello", "config.json"), `{}`)
 	developmentReply(t, c, dataDir, "changed:default")
 	developmentWrite(t, filepath.Join(plugin, "plugin_config_schema.json"), `{"text":{"type":"string","default":"schema"}}`)
 	developmentReply(t, c, dataDir, "changed:schema")
-	if bytes.Equal(before, developmentRead(t, binary)) {
+	if bytes.Equal(before, developmentRead(t, developmentNewBinary(t, beforeConfig, binaries()))) {
 		t.Fatal("schema change did not rebuild executable")
 	}
 	if c.waitActivation("loop").PID != adapterPID {
@@ -205,6 +215,16 @@ func TestDevelopmentReload(t *testing.T) {
 	if code := c.wait(15 * time.Second); code != 0 {
 		t.Fatalf("Core exit %d:\n%s", code, c.log())
 	}
+}
+
+// developmentNewBinary 从两次产物列表中取得本轮唯一发布的可执行文件。
+func developmentNewBinary(t *testing.T, previous, current []string) string {
+	t.Helper()
+	added := slices.DeleteFunc(slices.Clone(current), func(path string) bool { return slices.Contains(previous, path) })
+	if len(added) != 1 {
+		t.Fatalf("expected one new executable, got %v", added)
+	}
+	return added[0]
 }
 
 func developmentFixture(t *testing.T) (string, string, string) {
