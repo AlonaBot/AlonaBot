@@ -458,12 +458,17 @@ func t11ConfirmationBindings(t *testing.T) {
 	for _, button := range []int{0, 1} {
 		key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"}, "loop.owner")
 		prompt := t11Prompt(h, start)
-		h.stop(h.components[t11Provider])
-		h.launch(t11Provider, "t11-permissions", 0)
+		old := h.components[t11Provider]
+		h.stop(old)
+		current := h.launch(t11Provider, "t11-permissions", 0)
 		active, err := h.store.Active(t.Context(), t11Provider)
 		if err != nil || active != generation {
 			t.Fatalf("provider generation=%q want=%q error=%v", active, generation, err)
 		}
+		if current.caller.SessionKey == old.caller.SessionKey || current.caller.GenerationID != old.caller.GenerationID {
+			t.Fatalf("expected a new session in the same generation: old=%+v new=%+v", old.caller, current.caller)
+		}
+
 		t11Click(h, prompt.Tokens[button], "alice")
 		t11Code(t, t11Result(h, key), errcode.Unavailable)
 	}

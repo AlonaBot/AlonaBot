@@ -271,9 +271,14 @@ func testCommittedRouteSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 3. 重启 Core 后核对原代次的持久路由与 HTTP 行为。
+	// 3. 重启 Core 后核对原代次的完整路由索引、HTTP 行为与持久快照。
 	h.stop()
 	h.start(nil)
+	generation, routes, ok := h.core.assembly.router.RouteSnapshot(id)
+	if !ok || generation != stopped.GenerationID || !slices.EqualFunc(routes, stopped.Routes, equalSnapshotRoute) {
+		t.Fatalf("restored route index: generation=%q found=%t routes=%v, want generation=%q routes=%v", generation, ok, routes, stopped.GenerationID, stopped.Routes)
+	}
+
 	h.expect("POST", "/plugins/demo/callback", nil, false, 403, "invalid callback state")
 	restored, err := h.core.store.ActiveRouteSnapshot(ctx, id)
 	if err != nil || restored.GenerationID != stopped.GenerationID || !slices.EqualFunc(restored.Routes, stopped.Routes, equalSnapshotRoute) {

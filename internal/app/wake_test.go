@@ -104,6 +104,11 @@ func TestWake(t *testing.T) {
 	if err != nil || initialGeneration == "" {
 		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
+	previous, ok := core.assembly.router.Caller(id)
+	if !ok {
+		t.Fatal("enabled plugin did not publish its session")
+	}
+
 	dbPath := filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -210,6 +215,13 @@ func TestWake(t *testing.T) {
 			case <-time.After(pipelineTimeout):
 				t.Fatal("wake did not deliver")
 			}
+
+			current, ok := core.assembly.router.Caller(id)
+			if !ok || current.SessionKey == previous.SessionKey || current.GenerationID != initialGeneration {
+				t.Fatalf("expected a new session in generation %q: before=%+v after=%+v", initialGeneration, previous, current)
+			}
+			previous = current
+
 			if err := stopIdle(); wire.CodeOf(err) != pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
 				t.Fatalf("idle stop during real activity=%v", err)
 			}

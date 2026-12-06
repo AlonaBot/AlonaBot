@@ -538,7 +538,9 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 	observed := &pipelineObserver{Plugin: c.endpoint, harness: h}
 	h.assembly.router.Attach(observed, c.caller)
 	if mode == "adapter" || strings.HasPrefix(mode, "t11-adapter") {
-		if err := h.assembly.runtime.StartInstance(h.t.Context(), id, pipelineInstanceID, []byte(`{}`)); err != nil {
+		if err := h.operation(h.t.Context(), func(ctx context.Context) error {
+			return h.assembly.runtime.StartInstance(ctx, id, pipelineInstanceID, []byte(`{}`))
+		}); err != nil {
 			h.t.Fatal(err)
 		}
 		h.idle()
@@ -546,9 +548,16 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 	return c
 }
 
+// stopComponent 通过管理队列停止组件，与退出观察器串行归还运行槽。
+func (h *pipelineHarness) stopComponent(id string) error {
+	return h.operation(h.t.Context(), func(context.Context) error {
+		return h.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_DISABLE)
+	})
+}
+
 // stop 停止组件并从夹具的当前组件表移除记录。
 func (h *pipelineHarness) stop(c *pipelineComponent) {
-	if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+	if err := h.stopComponent(c.id); err != nil {
 		h.t.Error(err)
 	}
 	delete(h.components, c.id)

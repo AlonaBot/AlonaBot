@@ -446,8 +446,9 @@ func TestServiceChain(t *testing.T) {
 				initial := h.assembly.global.Used()
 				chainAssertValue(t, chainCall(h, t.Context(), "b/background", chainInput{}), "b")
 				chainAwait(h, "service", "c", "background-stop", 1)
+				session := h.assembly.runtime.Instance(b.id).Session
 				stopped := make(chan error, 1)
-				go func() { stopped <- h.assembly.runtime.Stop(b.id, pb.StopReason_STOP_REASON_DISABLE) }()
+				go func() { stopped <- h.stopComponent(b.id) }()
 				chainAwait(h, "on-stop", "b", "", 1)
 				chainAwait(h, "cancelled", "c", "background-stop", 1)
 				chainAwait(h, "background-result", "b", "", 1)
@@ -456,8 +457,8 @@ func TestServiceChain(t *testing.T) {
 					t.Fatalf("background cancellation state=%s", h.assembly.runtime.State(b.id))
 				}
 				select {
-				case err := <-stopped:
-					t.Fatalf("background root waited for the component to stop: %v", err)
+				case <-session.Done():
+					t.Fatal("background root waited for session close")
 				default:
 				} // OnStop 保持连接开放，确认取消发生在 STOPPING。
 				for _, record := range h.snapshot() {
@@ -594,7 +595,7 @@ func TestServiceChain(t *testing.T) {
 					t.Fatal(err)
 				}
 				<-old.process.Exited()
-				if err := h.assembly.runtime.Stop(old.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+				if err := h.stopComponent(old.id); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "b")
@@ -637,7 +638,7 @@ func TestServiceChain(t *testing.T) {
 				chainAwait(h, "service", "c", "drain", 1)
 				stopped := make(chan error, 1)
 				b := h.components["b"]
-				go func() { stopped <- h.assembly.runtime.Stop(b.id, pb.StopReason_STOP_REASON_DISABLE) }()
+				go func() { stopped <- h.stopComponent(b.id) }()
 				chainEventually(t, func() bool { return h.assembly.runtime.State(b.id) == host.StateDraining.String() })
 				chainAssertCode(t, chainCall(h, t.Context(), "b/run", chainInput{Key: "frozen"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				if chainCount(h, "service", "b", "frozen") != 0 || h.assembly.metrics.Snapshot()["b"]["service"]["offline"] != 1 {
@@ -653,7 +654,7 @@ func TestServiceChain(t *testing.T) {
 				chainAssertCode(t, chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "crash", Key: "crash-c"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				c := h.components["c"]
 				<-c.process.Exited()
-				if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+				if err := h.stopComponent(c.id); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "c")
