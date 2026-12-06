@@ -22,6 +22,6 @@ repos:
         pass_filenames: false
       - id: commitcheck
         name: commit message
-        entry: go run ./scripts/commitcheck
+        entry: go run ./scripts/commitcheck --commit-msg
         language: system
         stages: [commit-msg]

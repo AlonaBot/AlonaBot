@@ -41,10 +41,15 @@ jobs:
           import assert from 'node:assert/strict';
           import { spawnSync } from 'node:child_process';
 
-          // 1. 移除模板提示和代码块，避免提示文字或示例被当作实际说明。
-          const body = (process.env.PR_BODY || '')
-            .replace(/<!--[\s\S]*?-->/g, '')
-            .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1\s*$/gm, '[code block]');
+          // 1. 先按 Markdown 容器边界滤除代码示例，再移除模板提示。
+          const filtered = spawnSync('go', ['run', './scripts/commitcheck', '--strip-fenced-code'], {
+            input: process.env.PR_BODY || '',
+            encoding: 'utf8',
+            stdio: ['pipe', 'pipe', 'inherit'],
+          });
+          assert.ifError(filtered.error);
+          assert.equal(filtered.status, 0, 'Could not filter PR code examples');
+          const body = filtered.stdout.replace(/<!--[\s\S]*?-->/g, '');
 
           // 2. 使用受信 base 中的共享校验器检查标题及实际正文。
           const result = spawnSync('go', ['run', './scripts/commitcheck'], {
