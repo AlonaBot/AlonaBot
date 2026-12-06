@@ -583,6 +583,7 @@ func scenarioRecoveryRead(t *testing.T, name string) []byte {
 	return raw
 }
 
+// scenarioRecoveryBuild 构建带故障检查点的 Core，并把恢复、探测和 Adapter 安装包写入场景输出目录。
 func scenarioRecoveryBuild(t *testing.T) {
 	t.Helper()
 	dir := os.Getenv("ALONABOT_SCENARIO_OUT")

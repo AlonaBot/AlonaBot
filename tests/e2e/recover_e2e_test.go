@@ -414,6 +414,7 @@ func recoveryCheckpoint(phase string) {
 	return binary, plugin
 }
 
+// recoveryPackage 打包指定版本的恢复插件，覆盖默认清单以启用受管 SQLite；失败时终止测试。
 func recoveryPackage(t *testing.T, dir, plugin, version string) string {
 	t.Helper()
 	// 覆盖打包 helper 的默认声明，显式使用受管 SQLite。
