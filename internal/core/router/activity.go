@@ -43,7 +43,7 @@ func (p *activityPlugin) Call(ctx context.Context, request wire.Request) (wire.R
 	return response, err
 }
 
-// SendEvent 在总线事件交给 Session 写出前持有组件活动引用。
+// SendEvent 持有组件活动引用；Session 接管后，即使调用方提前取消，也在帧撤回或实际写出完成时才释放。
 func (p *activityPlugin) SendEvent(ctx context.Context, target string, event *pb.BusEvent) error {
 	release, err := p.acquire()
 	if err != nil {

@@ -70,7 +70,7 @@ func (s *Store) ReferencedGenerations(ctx context.Context, pluginID string) ([]s
 	return referencedGenerations(s.db.WithContext(ctx), pluginID)
 }
 
-// referencedGenerations 汇总不可回收的已保留、活跃及 Journal 引用代次。
+// referencedGenerations 汇总受回收保护的保留代次、Active、Pending.BaseGeneration 和未完成 Journal 操作引用的代次。
 func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	ids, err := retained(db, pluginID)
 	if err != nil {

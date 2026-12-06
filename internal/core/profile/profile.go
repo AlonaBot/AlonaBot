@@ -158,7 +158,7 @@ func validName(name string) (string, error) {
 	return name, nil
 }
 
-// validColor 约束配置文件颜色为允许的十六进制格式。
+// validColor 校验配置文件颜色是否为预设颜色名。
 func validColor(color string) error {
 	switch color {
 	case "teal", "navy", "amber", "pink", "green", "purple", "red", "gray":

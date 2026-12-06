@@ -433,7 +433,7 @@ func readPrefixes(n *node) ([]string, error) {
 	return prefixes, nil
 }
 
-// readAdmins 解析并去重管理员条目，向设置追加已验证身份。
+// readAdmins 解析管理员条目并拒绝重复项，向设置追加已验证身份。
 func readAdmins(n *node, s *Settings) error {
 	if n.delimiter != '[' {
 		return n.fail(errors.New("expected an array"))
