@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
@@ -17,18 +17,33 @@ type serviceContextInfo struct {
 	Session  string           `json:"session"`
 }
 
-// TestServiceInvocationContext 验证群聊命令经真实 Core 向另一插件的 JSON Service 透传会话身份。
+// TestServiceInvocationContext 验证并行 Harness 各自使用本次绑定处理群聊命令与 JSON Service。
 func TestServiceInvocationContext(t *testing.T) {
+	for _, reply := range []string{"first session reset", "second session reset"} {
+		t.Run(reply, func(t *testing.T) {
+			t.Parallel()
+			verifyServiceInvocationContext(t, reply)
+		})
+	}
+}
+
+// verifyServiceInvocationContext 核对真实 RPC 透传会话身份，并读取本套件的配置资源。
+func verifyServiceInvocationContext(t *testing.T, reply string) {
+	t.Helper()
 	caller, provider := sdk.NewPlugin(), sdk.NewPlugin()
 	typ := reflect.TypeFor[serviceContextInfo]()
+	bindings := make(map[*sdk.Plugin]componentresources.Binding)
 	for p, id := range map[*sdk.Plugin]string{caller: "context-caller", provider: "context-provider"} {
-		generated.Bind(p, generated.Resources{
+		bindings[p] = componentresources.Binding{Resources: componentresources.Resources{
 			Manifest: []byte(fmt.Sprintf("id: %s\nname: %s\nversion: 0.1.0\nauthor: AlonaBot\nrole: plugin\nsource: github.com/AlonaBot/AlonaBot\n", id, id)),
 			ServiceSchemas: map[string][]byte{
 				typ.PkgPath() + "." + typ.Name(): []byte(`{"type":"object","properties":{"chat_type":{"type":"integer"},"user":{"type":"string"},"session":{"type":"string"}},"required":["chat_type","user","session"]}`),
 			},
-		})
+		}}
 	}
+	binding := bindings[caller]
+	binding.Resources.ConfigSchema = []byte(fmt.Sprintf(`{"reply":{"type":"string","options":[%q],"required":true}}`, reply))
+	bindings[caller] = binding
 	declaration := rpc.JSON[serviceContextInfo, serviceContextInfo]("context-provider/conversation.reset")
 	rpc.Register(provider, declaration).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
 		return serviceContextInfo{ChatType: c.ChatType(), User: c.User(), Session: c.Session()}, nil
@@ -42,8 +57,9 @@ func TestServiceInvocationContext(t *testing.T) {
 		if got != want || got.ChatType != message.ChatGroup {
 			return nil, fmt.Errorf("service context = %+v, want %+v with group chat type", got, want)
 		}
-		return message.Text("session reset"), nil
+		return message.Text(c.Config().String("reply")), nil
 	})
-	h := Start(t, Plugin(caller), Plugin(provider))
-	h.Text(Group("room"), User{ID: "alice"}, "/new").RequireReply(t, "session reset")
+	h := Start(t, func(o *options) { o.bindings = bindings }, Plugin(caller), Plugin(provider),
+		Config(caller, fmt.Sprintf(`{"reply":%q}`, reply)))
+	h.Text(Group("room"), User{ID: "alice"}, "/new").RequireReply(t, reply)
 }

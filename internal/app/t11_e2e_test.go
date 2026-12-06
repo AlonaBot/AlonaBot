@@ -20,11 +20,12 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -74,20 +75,14 @@ func t11Process(mode string) error {
 	}
 	if strings.HasPrefix(mode, "t11-adapter") {
 		a := &t11Adapter{}
-		genresources.Bind(a, genresources.Resources{})
-		return sdk.RunAdapter(a)
+		return inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 	}
-	return sdk.Run(t11Plugin(mode))
+	return runPipelinePlugin(t11Plugin(mode), t11Resources())
 }
 
 // t11Plugin 构造工具调用测试节点，按模式公开不同访问策略的工具或登记驱动调用的事件和观察 Hook。
 func t11Plugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ServiceSchemas: map[string][]byte{
-		chainSchema[t11Arguments](): []byte(t11InputSchema),
-		chainSchema[t11Command]():   []byte(`{"type":"object"}`),
-		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
-	}})
 	id := os.Getenv(pipelineIDEnv)
 	rpc.Register(p, rpc.JSON[t11Command, t11Reply](id+"/probe")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in t11Command) (t11Reply, error) { return t11Execute(c, in) })
 
@@ -1115,4 +1110,13 @@ func (*t11Adapter) Registry() *sdkadapter.Registry[*t11Loop] {
 // SendText 提供独立文本格式。
 func (i *t11Loop) SendText(ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
 	return i.SendChain(ctx, to, message.Chain{s})
+}
+
+// t11Resources 返回该进程夹具的显式构建资源。
+func t11Resources() componentresources.Resources {
+	return componentresources.Resources{ServiceSchemas: map[string][]byte{
+		chainSchema[t11Arguments](): []byte(t11InputSchema),
+		chainSchema[t11Command]():   []byte(`{"type":"object"}`),
+		chainSchema[t11Reply]():     []byte(`{"type":"object"}`),
+	}}
 }

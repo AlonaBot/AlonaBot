@@ -19,9 +19,9 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -98,13 +98,6 @@ func serviceChainBackgroundPlugin() *sdk.Plugin {
 // serviceChainPlugin 登记服务链节点；节点 a 另外从事件和发送 Hook 发起跨组件调用。
 func serviceChainPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{
-		ConfigSchema: []byte(`{"marker":{"type":"string","profile":true,"default":"base"}}`),
-		ServiceSchemas: map[string][]byte{
-			chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
-			chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
-		},
-	})
 	id := os.Getenv(pipelineIDEnv)
 	rpc.Register(p, chainService(id)).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in chainInput) (chainOutput, error) { return chainHandle(c, id, in) })
 
@@ -651,5 +644,16 @@ func TestServiceChain(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// serviceChainResources 返回该进程夹具的显式构建资源。
+func serviceChainResources() componentresources.Resources {
+	return componentresources.Resources{
+		ConfigSchema: []byte(`{"marker":{"type":"string","profile":true,"default":"base"}}`),
+		ServiceSchemas: map[string][]byte{
+			chainSchema[chainInput]():  []byte(`{"type":"object","properties":{"path":{"type":"array","items":{"type":"string"}},"mode":{"type":"string"},"key":{"type":"string"}}}`),
+			chainSchema[chainOutput](): []byte(`{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}`),
+		},
 	}
 }

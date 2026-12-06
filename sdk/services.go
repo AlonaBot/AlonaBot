@@ -23,7 +23,7 @@ type serviceRoute = registry.Service[*RPCContext]
 // collectServices 重建根插件的服务、Schema 和诊断，写入 reg.services；返回全部登记错误。
 func collectServices(root *Plugin, reg *registration) error {
 	r := &root.services
-	r.Schemas = generatedFor(root).ServiceSchemas
+	r.Schemas = root.binding.Resources.ServiceSchemas
 	r.Services = nil
 	r.Errs = nil
 	seen := make(map[string]bool)

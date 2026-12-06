@@ -12,7 +12,6 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -25,7 +24,6 @@ import (
 // afterSendPlugin 通过真实 SDK 检查回执独立返回、观察顺序和出站禁令。
 func afterSendPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
 	p.Command("observe").Handle(func(c *sdk.CommandContext) error {
 		c.StopPropagation()
 		ctx, cancel := context.WithTimeout(c, 100*time.Millisecond)

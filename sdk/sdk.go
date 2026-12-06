@@ -32,7 +32,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -203,20 +203,28 @@ func (c *invocation) SendTo(sid string, m message.Content, opts ...send.Option) 
 // Run 作为插件 main 的入口：连接 Core、完成握手并处理请求，直到停止。
 // 顺序：取得 runtime.lock → 收集注册项 → 握手 → 准备阶段 → 激活（OnReady/ACTIVATED）→ 服务。
 func Run(root *Plugin) error {
-	if err := requireResources(root); err != nil {
-		return err
+	if root == nil {
+		return errors.New("plugin is nil")
 	}
-	root.freeze()
+	binding, ok := componentresources.Standalone()
+	if !ok {
+		return missingResources(root.entry)
+	}
+	return runProcess(root, binding)
+}
+
+// runProcess 从独立进程的启动环境取得连接参数，使用已选定的资源绑定。
+func runProcess(root *Plugin, binding componentresources.Binding) error {
 	setupLogging()
 	l, err := readLaunch()
 	if err != nil {
 		return err
 	}
-	return run(root, l)
+	return run(root, l, binding)
 }
 
 // run 在运行锁内收集插件声明、启动 Session，并在退出时释放运行资源。
-func run(root *Plugin, l launch) (err error) {
+func run(root *Plugin, l launch, binding componentresources.Binding) (err error) {
 	// 1. 先取 runtime.lock，防止旧实例仍在执行用户代码。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
@@ -226,13 +234,15 @@ func run(root *Plugin, l launch) (err error) {
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 
-	// 2. 收集静态注册项；HTTP 路由与定时任务随 REGISTER 一并声明。
+	// 2. 绑定资源并冻结登记，收集时统一解析 Schema 和参数。
+	root.bindResources(binding)
+	root.freeze()
 	reg, err := collect(root)
 	if err != nil {
 		return err
 	}
-	l.serviceSchemas = generatedFor(root).ServiceSchemas
-	l.entryPackage = entryPackage(root)
+	l.serviceSchemas = root.binding.Resources.ServiceSchemas
+	l.entryPackage = binding.Entry
 
 	// 3. 连接 Core 并依次完成握手、准备与激活，然后进入服务循环。
 	l.http = newHTTPListener(reg.HTTP, l.runtime)
@@ -324,7 +334,7 @@ func collect(root *Plugin) (*registration, error) {
 func (c *invocation) Config() config.Values { return c.config }
 
 // handlerParamNames 在收集时解析函数身份，运行时绑定只读已收集的 CommandSpec。
-func handlerParamNames(g generated.Resources, handler any) []string {
+func handlerParamNames(g componentresources.Resources, handler any) []string {
 	if len(g.ParamNames) == 0 {
 		return nil
 	}

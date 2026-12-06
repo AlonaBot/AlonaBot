@@ -26,7 +26,7 @@ func Check(ctx context.Context, options generate.Options) error {
 	return err
 }
 
-// projectScan 持有同一次校验所使用的作者 manifest、资源与生成源码。
+// projectScan 持有同一次校验所使用的作者 manifest、资源与资源绑定。
 type projectScan struct {
 	project        *manifest.Result
 	generated      *generate.Result
@@ -35,7 +35,26 @@ type projectScan struct {
 	files          map[string][]byte
 }
 
-func scanProject(ctx context.Context, options generate.Options) (*projectScan, error) {
+// scanProject 校验工程资源，在临时模块视图中扫描进程入口。
+func scanProject(ctx context.Context, options generate.Options) (_ *projectScan, err error) {
+	snapshot, err := readProject(ctx, options)
+	if err != nil || snapshot.staticManifest != nil {
+		return snapshot, err
+	}
+	staging, err := os.MkdirTemp("", ".alonabot-check-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
+	options, err = moduleView(ctx, options, staging, false)
+	if err != nil {
+		return nil, err
+	}
+	return snapshot, snapshot.scan(ctx, options)
+}
+
+// readProject 读取和校验作者工程的包资源；静态 WebUI 在此生成归档清单。
+func readProject(ctx context.Context, options generate.Options) (*projectScan, error) {
 	raw, err := os.ReadFile(filepath.Join(options.Dir, projectFile))
 	if err != nil {
 		return nil, err
@@ -63,21 +82,27 @@ func scanProject(ctx context.Context, options generate.Options) (*projectScan, e
 		}
 		return snapshot, nil
 	}
+	return snapshot, nil
+}
+
+// scan 收集组件绑定，并让归档资源采用同一次扫描的规范 Schema。
+func (snapshot *projectScan) scan(ctx context.Context, options generate.Options) error {
+	files := snapshot.files
 	options.Resources = maps.Clone(files)
-	options.Resources[projectFile] = raw
+	options.Resources[projectFile] = snapshot.manifest
 	result, err := generate.Scan(ctx, options)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(result.Diagnostics) != 0 {
 		diagnostics := make([]string, 0, len(result.Diagnostics))
 		for _, d := range result.Diagnostics {
 			diagnostics = append(diagnostics, d.Pos+": "+d.Message)
 		}
-		return nil, errors.New(strings.Join(diagnostics, "\n"))
+		return errors.New(strings.Join(diagnostics, "\n"))
 	}
-	if len(result.Source) == 0 {
-		return nil, errors.New("entry package must declare a component constructor")
+	if result.Binding == nil {
+		return errors.New("entry package must declare a component constructor")
 	}
 	snapshot.generated = result
 	// 包资源与生成代码均采用同一份规范 schema。
@@ -87,17 +112,17 @@ func scanProject(ctx context.Context, options generate.Options) (*projectScan, e
 	if raw, ok := files["adapter_config_schema.json"]; ok {
 		schema, problems := configschema.Parse(raw)
 		if len(problems) > 0 {
-			return nil, fmt.Errorf("adapter schema: %v", problems)
+			return fmt.Errorf("adapter schema: %v", problems)
 		}
 		files["adapter_config_schema.json"] = schema.Canonical()
 	}
-	return snapshot, nil
+	return nil
 }
 
 // webUIHasSource 使用目标工具链选文件；静态工程可以没有 Go module。
 func webUIHasSource(ctx context.Context, options generate.Options) (bool, error) {
 	var stderr bytes.Buffer
-	cmd := targetGo(ctx, options, &stderr, "list", "-e", "-find", "-json", ".")
+	cmd := options.Command(ctx, options.Dir, &stderr, "list", "-e", "-find", "-json", ".")
 	cmd.Env = append(cmd.Env, "GO111MODULE=off")
 	raw, err := cmd.Output()
 	if err != nil {

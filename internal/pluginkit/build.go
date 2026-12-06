@@ -19,7 +19,6 @@ import (
 	"go/token"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -27,17 +26,17 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
 
 const (
-	projectFile      = "plugin.yaml"
-	registrationFile = "alonabot_resources.go"
-	entryFile        = "alonabot_main.go"
-	entryDir         = ".alonabot-dev"
-	sdkPath          = "github.com/AlonaBot/AlonaBot/sdk"
-	privateMode      = 0o700
-	fileMode         = 0o600
+	projectFile = "plugin.yaml"
+	entryFile   = "alonabot_main.go"
+	entryDir    = ".alonabot-dev"
+	sdkPath     = "github.com/AlonaBot/AlonaBot/sdk"
+	privateMode = 0o700
+	fileMode    = 0o600
 )
 
 // Build 保存可执行文件、工程 manifest 原文与组件身份。
@@ -60,6 +59,7 @@ func Compile(ctx context.Context, options generate.Options, outDir string) (Buil
 	return buildComponent(ctx, options, outDir, false, nil)
 }
 
+// buildComponent 扫描与链接同一目标，成功后发布可执行文件和本次资源。
 func buildComponent(ctx context.Context, options generate.Options, outDir string, development bool, snapshot *projectScan) (build Build, err error) {
 	dir := options.Dir
 
@@ -92,12 +92,12 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		options.GOARCH = targetParts[1]
 	}
 	if snapshot == nil {
-		snapshot, err = scanProject(ctx, options)
+		snapshot, err = readProject(ctx, options)
 		if err != nil {
 			return build, err
 		}
 	}
-	project, result := snapshot.project, snapshot.generated
+	project := snapshot.project
 	build.Manifest = snapshot.manifest
 	build.Role, build.ID, build.AdapterID = project.Manifest.Role, project.Manifest.ID, project.Manifest.AdapterID
 	if outDir == "" {
@@ -119,7 +119,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return build, statErr
 	}
-	if build.Role == manifest.RoleWebUI && result == nil {
+	if snapshot.staticManifest != nil {
 		if development {
 			return build, errors.New("webui projects have no development executable")
 		}
@@ -133,9 +133,8 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		err = os.WriteFile(filepath.Join(outDir, projectFile), build.PackageManifest, fileMode)
 		return build, err
 	}
-	runGo := func(args ...string) ([]byte, error) { return targetGoCommand(ctx, options, development, args...) }
 
-	// 2. 生成文件放在数据目录；overlay 的虚拟路径保持工程内的导入语义。
+	// 2. 在临时模块视图选择 SDK 和入口，再扫描本次构建所需的资源。
 	if err := os.MkdirAll(outDir, privateMode); err != nil {
 		return build, err
 	}
@@ -144,63 +143,46 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
-	replacements := make(map[string]string)
-	write := func(virtual, name string, content []byte) error {
-		path := filepath.Join(staging, name)
-		if err := os.WriteFile(path, content, fileMode); err != nil {
-			return err
-		}
-		replacements[virtual] = path
-		return nil
-	}
-	if err := write(filepath.Join(dir, registrationFile), registrationFile, result.Source); err != nil {
-		return build, err
-	}
-	overlayPath := filepath.Join(staging, "overlay.json")
-	writeOverlay := func() error {
-		overlay, err := json.Marshal(map[string]any{"Replace": replacements})
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(overlayPath, overlay, fileMode)
-	}
-	if err := writeOverlay(); err != nil {
-		return build, err
-	}
-	goModRaw, err := goCommand(ctx, options.Toolchain, dir, "env", "GOMOD")
+	options, err = moduleView(ctx, options, staging, false)
 	if err != nil {
 		return build, err
 	}
-	goMod := strings.TrimSpace(string(goModRaw))
-	// 薄入口额外导入 SDK；允许 Go 在临时 module 文件中补齐其间接依赖。
-	modFile := filepath.Join(staging, "project.mod")
-	for _, pair := range [][2]string{{goMod, modFile}, {strings.TrimSuffix(goMod, ".mod") + ".sum", filepath.Join(staging, "project.sum")}} {
-		content, err := os.ReadFile(pair[0])
-		if errors.Is(err, os.ErrNotExist) && strings.HasSuffix(pair[0], ".sum") {
-			continue
-		}
-		if err != nil {
-			return build, err
-		}
-		if err := os.WriteFile(pair[1], content, fileMode); err != nil {
-			return build, err
-		}
+	virtual, err := resourceOverlay(ctx, options, staging)
+	if err != nil {
+		return build, err
+	}
+	if err := snapshot.scan(ctx, options); err != nil {
+		return build, err
+	}
+	result := snapshot.generated
+	binding := *result.Binding
+
+	replacements := make(map[string]string)
+	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, replacements); err != nil {
+		return build, err
 	}
 	var entry struct {
 		Name, ImportPath string
 		GoFiles          []string
-		Module           struct{ GoMod string }
 	}
-	listed, err := runGo("list", "-modfile", modFile, "-mod=mod", "-overlay", overlayPath, "-json", ".")
+	listed, err := targetGoCommand(ctx, options, "list", "-json", ".")
 	if err != nil {
 		return build, err
 	}
 	if err := json.Unmarshal(listed, &entry); err != nil {
 		return build, fmt.Errorf("decode entry package: %w", err)
 	}
-	mode, effects, err := migrationMode(ctx, options, overlayPath, modFile, development)
+	mode, effects, err := migrationMode(ctx, options, development)
 	if err != nil {
 		return build, err
+	}
+	write := func(virtual string, source string) error {
+		path := filepath.Join(staging, entryFile)
+		if err := os.WriteFile(path, []byte(source), fileMode); err != nil {
+			return err
+		}
+		replacements[virtual] = path
+		return nil
 	}
 	target := "."
 	if entry.Name != "main" {
@@ -209,7 +191,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 			call = "RunAdapter"
 		}
 		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.%s(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, entry.ImportPath, call)
-		if err := write(filepath.Join(dir, entryDir, entryFile), entryFile, []byte(source)); err != nil {
+		if err := write(filepath.Join(dir, entryDir, entryFile), source); err != nil {
 			return build, err
 		}
 		target = "./" + entryDir
@@ -224,12 +206,13 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 				call = "RunAdapter"
 			}
 			source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.%s(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, call)
-			if err := write(filepath.Join(dir, entryFile), entryFile, []byte(source)); err != nil {
+			if err := write(filepath.Join(dir, entryFile), source); err != nil {
 				return build, err
 			}
 		}
 	}
-	if err := writeOverlay(); err != nil {
+	overlayPath := filepath.Join(staging, "overlay.json")
+	if err := writeBuildOverlay(overlayPath, replacements); err != nil {
 		return build, err
 	}
 
@@ -242,7 +225,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		name += ".exe"
 	}
 	major := uint32(validate.ProtocolMajor)
-	capabilities, err := requiredCapabilities(ctx, options, overlayPath, modFile, development, result.HTTP)
+	capabilities, err := requiredCapabilities(ctx, options, overlayPath, result.HTTP)
 	if err != nil {
 		return build, err
 	}
@@ -270,7 +253,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	executable := filepath.Join(staging, name)
-	if _, err := runGo("build", "-trimpath", "-buildvcs=false", "-modfile", modFile, "-mod=mod", "-overlay", overlayPath, "-o", executable, target); err != nil {
+	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-overlay", overlayPath, "-o", executable, target); err != nil {
 		return build, err
 	}
 	if !development {
@@ -300,6 +283,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	return build, nil
 }
 
+// writeProjectResources 保持相对路径发布随包资源。
 func writeProjectResources(dir string, files map[string][]byte) error {
 	for name, raw := range files {
 		path := filepath.Join(dir, filepath.FromSlash(name))
@@ -314,8 +298,8 @@ func writeProjectResources(dir string, files map[string][]byte) error {
 }
 
 // migrationMode 检查参与构建的本 module 中的 SDK 函数引用，包含别名和传参。
-func migrationMode(ctx context.Context, options generate.Options, overlay, modFile string, development bool) (string, string, error) {
-	listed, err := targetGoCommand(ctx, options, development, "list", "-modfile", modFile, "-mod=mod", "-overlay", overlay, "-deps", "-json", ".")
+func migrationMode(ctx context.Context, options generate.Options, development bool) (string, string, error) {
+	listed, err := targetGoCommand(ctx, options, "list", "-deps", "-json", ".")
 	if err != nil {
 		return "", "", err
 	}
@@ -344,9 +328,6 @@ func migrationMode(ctx context.Context, options generate.Options, overlay, modFi
 			continue
 		}
 		for _, name := range pkg.GoFiles {
-			if name == registrationFile {
-				continue
-			}
 			file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), nil, 0)
 			if err != nil {
 				return "", "", err
@@ -397,6 +378,7 @@ func migrationMode(ctx context.Context, options generate.Options, overlay, modFi
 	return string(mode), string(effects), nil
 }
 
+// goCommand 执行不接受构建选项的工具链子命令并保留诊断。
 func goCommand(ctx context.Context, toolchain generate.Toolchain, dir string, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
 	output, err := toolchain.Output(ctx, toolchain.Command(ctx, dir, &stderr, args...), &stderr)
@@ -406,11 +388,9 @@ func goCommand(ctx context.Context, toolchain generate.Toolchain, dir string, ar
 	return output, nil
 }
 
+// declaresMain 判断入口包是否已由作者声明 main。
 func declaresMain(dir string, files []string) (bool, error) {
 	for _, name := range files {
-		if name == registrationFile {
-			continue // 资源登记由 overlay 提供，入口只检查作者源码。
-		}
 		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, 0)
 		if err != nil {
 			return false, err
@@ -424,31 +404,13 @@ func declaresMain(dir string, files []string) (bool, error) {
 	return false, nil
 }
 
-func targetGoCommand(ctx context.Context, options generate.Options, development bool, args ...string) ([]byte, error) {
-	if options.CGOEnabled == "" && !development {
-		options.CGOEnabled = "0"
-	}
+// targetGoCommand 执行指定目标和模块视图下的 Go 构建命令。
+func targetGoCommand(ctx context.Context, options generate.Options, action string, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
-	output, err := options.Toolchain.Output(ctx, targetGo(ctx, options, &stderr, args...), &stderr)
+	command := options.Command(ctx, options.Dir, &stderr, action, args...)
+	output, err := options.Toolchain.Output(ctx, command, &stderr)
 	if err != nil {
-		return output, fmt.Errorf("go %s: %w\n%s%s", strings.Join(args, " "), err, output, stderr.String())
+		return output, fmt.Errorf("go %s %s: %w\n%s%s", action, strings.Join(args, " "), err, output, stderr.String())
 	}
 	return output, nil
-}
-
-func targetGo(ctx context.Context, options generate.Options, stderr *bytes.Buffer, args ...string) *exec.Cmd {
-	if len(options.Tags) > 0 {
-		args = append([]string{args[0], "-tags", strings.Join(options.Tags, ",")}, args[1:]...)
-	}
-	command := options.Toolchain.Command(ctx, options.Dir, stderr, args...)
-	if options.GOOS != "" {
-		command.Env = append(command.Env, "GOOS="+options.GOOS)
-	}
-	if options.GOARCH != "" {
-		command.Env = append(command.Env, "GOARCH="+options.GOARCH)
-	}
-	if options.CGOEnabled != "" {
-		command.Env = append(command.Env, "CGO_ENABLED="+options.CGOEnabled)
-	}
-	return command
 }

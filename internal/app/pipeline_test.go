@@ -23,6 +23,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
@@ -31,7 +32,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -70,23 +71,31 @@ func TestMain(m *testing.M) {
 	if strings.HasPrefix(mode, "t11-") {
 		err = t11Process(mode)
 	} else if strings.HasPrefix(mode, "tasks-sdk") {
-		err = sdk.Run(schedulerSDKPlugin(mode))
+		err = runPipelinePlugin(schedulerSDKPlugin(mode), componentresources.Resources{})
 	} else if strings.HasPrefix(mode, "tasks") {
 		err = persistentTaskProcess(mode)
 	} else if mode == "adapter" {
 		a := &pipelineAdapter{}
-		genresources.Bind(a, genresources.Resources{})
-		err = sdk.RunAdapter(a)
+		err = inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 	} else if mode == messageFilterMode {
-		err = sdk.Run(messageFilterPlugin())
+		err = runPipelinePlugin(messageFilterPlugin(), messageFilterResources())
 	} else {
-		err = sdk.Run(pipelinePlugin(mode))
+		var resources componentresources.Resources
+		if mode == "service-chain" || mode == chainBackgroundMode {
+			resources = serviceChainResources()
+		}
+		err = runPipelinePlugin(pipelinePlugin(mode), resources)
 	}
 	if err != nil {
 		slog.Error("pipeline process failed", "error", err)
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+// runPipelinePlugin 以对应场景的资源启动真实 SDK 进程。
+func runPipelinePlugin(p *sdk.Plugin, resources componentresources.Resources) error {
+	return inproc.PluginProcess(p, componentresources.Binding{Entry: inproc.PluginEntry(p), Resources: resources})
 }
 
 type pipelineRecord struct {
@@ -143,7 +152,6 @@ func pipelineObserve(stage, route string, c interface{ Event() *message.Event })
 // pipelinePlugin 按模式构造流水线场景的测试插件，登记对应的路由和观察入口。
 func pipelinePlugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
 
 	switch mode {
 	case "after-send":

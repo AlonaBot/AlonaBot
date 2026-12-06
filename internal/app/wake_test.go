@@ -19,6 +19,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
@@ -27,7 +28,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -87,9 +87,9 @@ func TestWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	loop := &pipelineAdapter{}
-	genresources.Bind(loop, genresources.Resources{Manifest: []byte("id: wake-loop\nname: Wake loop\nversion: 0.1.0\nsource: test/wake-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)})
+	resources := componentresources.Resources{Manifest: []byte("id: wake-loop\nname: Wake loop\nversion: 0.1.0\nsource: test/wake-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	coreContext, cancelCore := context.WithCancel(ctx)
-	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop)}})
+	core, err = Start(coreContext, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources})}})
 	if err != nil {
 		cancelCore()
 		t.Fatal(err)

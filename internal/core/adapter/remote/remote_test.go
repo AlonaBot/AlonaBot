@@ -33,6 +33,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
@@ -46,7 +47,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -74,15 +75,18 @@ func TestMain(m *testing.M) {
 	}
 	var err error
 	if mode == "plugin" || mode == "command-plugin" || mode == "stream-plugin" || mode == "names-plugin" {
-		err = sdk.Run(newLoopPlugin())
+		var resources componentresources.Resources
+		if mode == "command-plugin" {
+			resources.I18n = commandCatalog()
+		}
+		err = runFixturePlugin(newLoopPlugin(), resources)
 	} else if mode == "plugin-object" {
-		err = sdk.Run(newObjectPlugin())
+		err = runFixturePlugin(newObjectPlugin(), componentresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
 	} else if mode == "options-plugin" {
-		err = sdk.Run(newOptionsPlugin())
+		err = runFixturePlugin(newOptionsPlugin(), componentresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
 	} else if mode == "http-upgrade" {
 		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
-		genresources.Bind(a, genresources.Resources{})
-		err = sdk.RunAdapter(a)
+		err = inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 	} else {
 		switch mode {
 		case "actions", "delete-adapter":
@@ -104,12 +108,14 @@ func TestMain(m *testing.M) {
 	os.Exit(0)
 }
 
+// runFixturePlugin 启动复用当前测试二进制的插件进程，并显式提供资源。
+func runFixturePlugin(p *sdk.Plugin, resources componentresources.Resources) error {
+	return inproc.PluginProcess(p, componentresources.Binding{Entry: inproc.PluginEntry(p), Resources: resources})
+}
+
+// newLoopPlugin 构造协议夹具的命令和事件入口。
 func newLoopPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
-	if os.Getenv(helperEnv) == "command-plugin" {
-		genresources.Bind(p, genresources.Resources{I18n: commandCatalog()})
-	}
 	registerLoopEvents(p)
 	registerLoopCommands(p)
 	return p
@@ -246,8 +252,7 @@ type loopAdapter[I loopPlatformInstance] struct{ create func(*loopInstance) I }
 // runLoopAdapter 运行指定方法集的真实 SDK 子进程，并绑定测试构建资源。
 func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error {
 	a := &loopAdapter[I]{create: create}
-	genresources.Bind(a, genresources.Resources{})
-	return sdk.RunAdapter(a)
+	return inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 }
 
 const httpPlatformToken = "loop-platform-test-token"
@@ -1767,7 +1772,6 @@ func objectI18n() map[string][]byte {
 // newObjectPlugin 让结构体命令同时读取插件与子插件配置，并用本地化文案返回绑定参数。
 func newObjectPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(objectConfigSchema), I18n: objectI18n()})
 	sub := p.Sub("part").Permission(permissionapi.Anyone)
 	values := sub.Config()
 
@@ -1879,9 +1883,9 @@ func TestPluginObjectCommand(t *testing.T) {
 
 const optionsConfigSchema = `{"selection":{"type":"object","items":{"choice":{"type":"string","options_from":{"source":"options-plugin/choices","filter":{"group":"all"}}}}}}`
 
+// newOptionsPlugin 声明供配置页面查询的测试选项。
 func newOptionsPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
 	optionsapi.Serve(p, "choices", func(_ context.Context, q optionsapi.Query) (optionsapi.Page, error) {
 		if q.Filter["group"] != "all" {
 			return optionsapi.Page{}, fmt.Errorf("missing schema filter")

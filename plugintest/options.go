@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -21,6 +22,7 @@ type options struct {
 	behavior       Behavior
 	t              testing.TB
 	plugins        []*sdk.Plugin
+	bindings       map[*sdk.Plugin]componentresources.Binding // 显式资源留在本次套件内。
 	configs        map[*sdk.Plugin]string
 	admins         []string
 	platformAdmins []string

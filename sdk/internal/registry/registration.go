@@ -8,7 +8,7 @@ import (
 	"context"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -46,19 +46,17 @@ func For[S, B, T, E, C any, P interface{ Names() []string }](owner Owner[S, B, T
 // ServiceScope 关联服务注册器和组件归属，也作为其他类别共享的资源入口。
 type ServiceScope[C any, P interface{ Names() []string }] struct {
 	Plugin   any
+	Binding  *componentresources.Binding
 	SubID    string
 	Services *Services[C, P]
 	Check    func()
 }
 
-// Entry 返回插件构造时记录的入口包。
-func (s *ServiceScope[C, P]) Entry() string { pkg, _ := generated.Entry(s.Plugin); return pkg }
+// Entry 返回本次启动选定的组件入口。
+func (s *ServiceScope[C, P]) Entry() string { return s.Binding.Entry }
 
-// Resources 按对象与入口包读取同一份生成资源。
-func (s *ServiceScope[C, P]) Resources() generated.Resources {
-	r, _ := generated.Lookup(s.Plugin, s.Entry())
-	return r
-}
+// Resources 返回本次启动的只读构建资源。
+func (s *ServiceScope[C, P]) Resources() componentresources.Resources { return s.Binding.Resources }
 
 // Services 保存按登记顺序构建的服务和 Schema。
 type Services[C any, P interface{ Names() []string }] struct {

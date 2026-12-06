@@ -22,8 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
 
 // TestAdminSessionAndUploads 经真实 Core、SQLite、插件进程与文件系统验证浏览器管理流程。
@@ -256,14 +258,14 @@ func adminInstalled(t *testing.T, h *webUIHarness) manage.Package {
 	return manage.Package{}
 }
 
+// adminBundle 构建带版本化 SQLite 写入的插件，并发布供上传测试使用的归档。
 func adminBundle(t *testing.T, h *webUIHarness, version string) manage.InstallRequest {
 	t.Helper()
 	// 复用 WebUI 测试的归档装配，只替换真实插件二进制与版本。
 	request := h.bundle("upload_demo", "plugin", "", 1)
 	project := t.TempDir()
 	source := `package main
-import("context";"database/sql";"fmt";"log/slog";"os";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/sqlitedb";"github.com/AlonaBot/AlonaBot/sdk/genimpl")
-func init(){ genimpl.Register("main",genimpl.Resources{Manifest:[]byte(fmt.Sprintf("id: upload_demo\nname: WebUI Fixture\nversion: %s\nsource: github.com/example/upload_demo\n",` + fmt.Sprintf("%q", version) + `))}) }
+import("context";"database/sql";"log/slog";"os";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/sqlitedb")
 func New()*sdk.Plugin{
  p:=sdk.NewPlugin()
  sqlitedb.Migrate(p,func(ctx context.Context,db *sql.DB)error{
@@ -288,7 +290,26 @@ func main(){if err:=sdk.Run(New());err!=nil{slog.Error("fixture failed","error",
 			}
 		}
 	}
-	if output, err := exec.Command("go", append(args, "-o", executable, name)...).CombinedOutput(); err != nil {
+	author := fmt.Sprintf("id: upload_demo\nname: WebUI Fixture\nversion: %s\nsource: github.com/example/upload_demo\n", version)
+	resources, err := generate.ResourceSource([]componentresources.Binding{{Entry: "main", Resources: componentresources.Resources{Manifest: []byte(author)}}}, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := filepath.Abs("../../internal/componentresources/lookup.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	generated, overlay := filepath.Join(project, "resources.go"), filepath.Join(project, "overlay.json")
+	replacements, err := json.Marshal(map[string]map[string]string{"Replace": {original: generated}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, content := range map[string][]byte{generated: resources, overlay: replacements} {
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if output, err := exec.Command("go", append(args, "-overlay", overlay, "-o", executable, name)...).CombinedOutput(); err != nil {
 		t.Fatalf("build upload plugin: %v\n%s", err, output)
 	}
 	info, err := buildinfo.ReadFile(executable)

@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -32,7 +32,7 @@ func TestServiceExtensions(t *testing.T) {
 	const partialModel, rejectedModel = "partial", "reject-delta"
 	const partialMessage = "provider returned a partial result"
 	cancelled := make(chan error, 1)
-	agent := agentServicePeer(t, agentID)
+	agent := agentServicePeer(agentID)
 	plugin := sdk.NewPlugin()
 	deltaSchema, err := jsonschema.For[llm.Delta](nil)
 	if err != nil {
@@ -43,13 +43,14 @@ func TestServiceExtensions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const deltaID = "github.com/AlonaBot/AlonaBot/sdk/llm.Delta"
+	var components []Component
 	for _, entry := range []struct {
 		plugin   *sdk.Plugin
 		id, role string
 	}{{agent, agentID, "agent"}, {plugin, pluginID, "plugin"}} {
 		resources := agentServiceResources(t, entry.id, entry.role)
 		resources.ServiceSchemas[deltaID] = deltaJSON
-		genresources.Bind(entry.plugin, resources)
+		components = append(components, PluginComponent(entry.plugin).WithResources(componentresources.Binding{Resources: resources}))
 	}
 	echo := rpc.JSON[llm.Request, llm.Response](pluginID + "/echo")
 	stream := rpc.StreamJSON[llm.Request, llm.Delta, llm.Response](pluginID + "/stream")
@@ -186,7 +187,7 @@ func TestServiceExtensions(t *testing.T) {
 		})
 	listen := "127.0.0.1:0"
 	ctx, cancel := context.WithCancel(t.Context())
-	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []Component{PluginComponent(agent), PluginComponent(plugin)}})
+	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: components})
 	if err != nil {
 		cancel()
 		t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -18,27 +19,20 @@ import (
 
 // runInProcess 使用 Core 显式提供的参数运行插件；环境变量、工作目录与默认 Logger 保持进程级含义。
 func runInProcess(root *Plugin, l *inproc.Launch) error {
-	if err := requireResources(root); err != nil {
-		return err
-	}
-	root.freeze()
 	launch, err := inProcessLaunch(l)
 	if err != nil {
 		return err
 	}
-	return run(root, launch)
+	return run(root, launch, l.Binding)
 }
 
 // runAdapterInProcess 使用显式参数运行 Adapter，复用独立进程入口的握手、激活与停止流程。
 func runAdapterInProcess(a adapterBinding, l *inproc.Launch) error {
-	if err := requireResources(a.Owner()); err != nil {
-		return err
-	}
 	launch, err := inProcessLaunch(l)
 	if err != nil {
 		return err
 	}
-	return runAdapterSession(a, launch, l.AdapterFixture)
+	return runAdapterSession(a, launch, l.Binding, l.AdapterFixture)
 }
 
 func inProcessLaunch(l *inproc.Launch) (launch, error) {
@@ -73,6 +67,10 @@ var defaultSession atomic.Pointer[componentSession]
 // init 将进程内启动入口和分类包所需的组件运行态接入共享登记表。
 func init() {
 	inproc.Plugin = func(plugin any, l *inproc.Launch) error { return runInProcess(plugin.(*Plugin), l) }
+	inproc.PluginEntry = func(plugin any) string { return plugin.(*Plugin).entry }
+	inproc.PluginProcess = func(plugin any, binding componentresources.Binding) error {
+		return runProcess(plugin.(*Plugin), binding)
+	}
 	inproc.Adapter = adapterRunner{}
 	dbhook.Logger = componentLogger
 
@@ -106,6 +104,11 @@ type adapterRunner struct{}
 // Run 将内部桥接调用交给同进程 Adapter 生命周期。
 func (adapterRunner) Run(a any, l *inproc.Launch) error {
 	return runAdapterInProcess(a.(adapterBinding), l)
+}
+
+// RunProcess 启动使用显式资源的测试 Adapter 独立进程。
+func (adapterRunner) RunProcess(a any, binding componentresources.Binding) error {
+	return runAdapterProcess(a.(adapterBinding), binding)
 }
 
 func newComponentSession(inProcess bool) *componentSession {

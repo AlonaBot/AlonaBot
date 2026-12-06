@@ -21,8 +21,8 @@ import (
 
 // requiredCapabilities 读取实际链接 SDK 的声明，避免 CLI 自身版本替目标 SDK 声明能力。
 // 这里只检查声明和常量，不运行目标程序，也不为读取私有 sdkOffer 增加 SDK API。
-func requiredCapabilities(ctx context.Context, options generate.Options, overlay, modFile string, development, http bool) ([]manifest.Capability, error) {
-	listed, err := targetGoCommand(ctx, options, development, "list", "-modfile", modFile, "-mod=mod", "-overlay", overlay, "-deps", "-export", "-json", sdkPath)
+func requiredCapabilities(ctx context.Context, options generate.Options, overlay string, http bool) ([]manifest.Capability, error) {
+	listed, err := targetGoCommand(ctx, options, "list", "-overlay", overlay, "-deps", "-export", "-json", sdkPath)
 	if err != nil {
 		return nil, err
 	}

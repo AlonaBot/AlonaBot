@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -76,25 +77,26 @@ type adapterCore struct {
 
 // RunAdapter 作为 Adapter 进程的 main 入口，复用插件的锁、握手、激活与停止状态机。
 func RunAdapter[I adapter.Instance](a adapter.Adapter[I]) error {
-	if err := requireResources(a); err != nil {
-		return err
+	binding, ok := componentresources.Standalone()
+	if !ok {
+		return missingResources(inproc.AdapterEntry(a))
 	}
+	return runAdapterProcess(adapter.Bind(a), binding)
+}
+
+// runAdapterProcess 从独立进程的启动环境取得连接参数，使用已选定的资源绑定。
+func runAdapterProcess(a adapterBinding, binding componentresources.Binding) error {
 	setupLogging()
 	l, err := readLaunch()
 	if err != nil {
 		return err
 	}
-	return runAdapter(adapter.Bind(a), l)
-}
-
-// runAdapter 为绑定的平台注册表启动独立 Session。
-func runAdapter(a adapterBinding, l launch) error {
-	return runAdapterSession(a, l, nil)
+	return runAdapterSession(a, l, binding, nil)
 }
 
 // runAdapterSession 冻结本次声明和分发，再准备配置、注册并服务到停止；fixture 仅补充测试声明。
 // 冻结或编码失败时认证后回报注册诊断，在运行锁与业务准备之前结束。
-func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixture) (err error) {
+func runAdapterSession(a adapterBinding, l launch, binding componentresources.Binding, fixture *inproc.AdapterFixture) (err error) {
 	// 1. 冻结并编码 Session 声明，失败时仅认证并报告注册错误。
 	if fixture != nil && fixture.Declarations != nil {
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
@@ -126,8 +128,7 @@ func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixtur
 	} else {
 		configuration = NewPlugin()
 	}
-	resources, _, _ := componentResources(owner)
-	configuration.resources = &resources
+	configuration.bindResources(binding)
 
 	routes := registry.NewAdapterHTTPState()
 	if registrar, ok := owner.(interface{ RegisterHTTP(registry.HTTPOwner) }); ok {
@@ -230,7 +231,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
-	reg := buildRegister(&registration{}, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
+	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
 		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old)})

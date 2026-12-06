@@ -25,8 +25,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/embedded"
+	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -166,12 +167,25 @@ func Start(t testing.TB, opts ...Option) *Harness {
 
 	// 1. 身份来自生成 manifest，配置按开发组件的目录规则写入。
 	dir := t.TempDir()
+	scanned := make(map[string]componentresources.Binding)
+	bindingFor := func(p *sdk.Plugin) componentresources.Binding {
+		if binding, ok := o.bindings[p]; ok {
+			return binding
+		}
+		entry := inproc.PluginEntry(p)
+		binding, ok := scanned[entry]
+		if !ok {
+			binding = scanResources(t, entry)
+			scanned[entry] = binding
+		}
+		return binding
+	}
 	pluginID := func(p *sdk.Plugin) string {
 		if p == nil {
 			t.Fatal("plugin has no generated project manifest")
 		}
-		resources := scanResources(t, p)
-		parsed, err := manifest.ParseProject(resources.Manifest)
+		binding := bindingFor(p)
+		parsed, err := manifest.ParseProject(binding.Resources.Manifest)
 		if err != nil {
 			t.Fatalf("parse plugin manifest: %v", err)
 		}
@@ -181,7 +195,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	packageDirs := make(map[string]string)
 	for _, p := range o.plugins {
 		id := pluginID(p)
-		pkgPath, _ := generated.Entry(p)
+		pkgPath := inproc.PluginEntry(p)
 		var stderr bytes.Buffer
 		options := scanOptions("", pkgPath)
 		args := []string{"list", "-f", "{{.Dir}}"}
@@ -195,7 +209,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 			t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
 		}
 		packageDirs[id] = strings.TrimSpace(string(project))
-		rootOptions = append(rootOptions, embedded.Plugin(p))
+		rootOptions = append(rootOptions, componentOption(app.PluginComponent(p).WithResources(bindingFor(p))))
 	}
 	for p, config := range o.configs {
 		path := filepath.Join(dir, "plugins", pluginID(p))
@@ -267,8 +281,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	}
 	for id, descriptor := range descriptors {
 		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
-		test.bindResources()
-		rootOptions = append(rootOptions, embedded.Adapter(test))
+		rootOptions = append(rootOptions, componentOption(app.AdapterComponent(test).WithResources(test.resources())))
 		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
 		for instanceID, config := range instanceMap {
 			if config.AdapterID == id {
@@ -454,20 +467,14 @@ type dispatchResult struct {
 	dispatch inproc.Dispatch
 }
 
-// resourceScanMu 保证并行 Harness 只扫描并登记同一入口包一次。
-var resourceScanMu sync.Mutex
+// componentOption 将带资源的内部组件追加到 embedded.Start 的装配选项。
+func componentOption(component app.Component) embedded.Option {
+	return func(o *app.Options) { o.Components = append(o.Components, component) }
+}
 
-func scanResources(t testing.TB, p *sdk.Plugin) generated.Resources {
+// scanResources 扫描 Harness 中一个组件入口的构建资源。
+func scanResources(t testing.TB, pkgPath string) componentresources.Binding {
 	t.Helper()
-	pkgPath, _ := generated.Entry(p)
-	if resources, ok := generated.Lookup(p, pkgPath); ok {
-		return resources
-	}
-	resourceScanMu.Lock()
-	defer resourceScanMu.Unlock()
-	if resources, ok := generated.Lookup(p, pkgPath); ok {
-		return resources
-	}
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -484,8 +491,10 @@ func scanResources(t testing.TB, p *sdk.Plugin) generated.Resources {
 		}
 		t.Fatalf("scan entry package %q:\n%s", pkgPath, strings.Join(diagnostics, "\n"))
 	}
-	generated.Register(pkgPath, result.Generated)
-	return result.Generated
+	if result.Binding == nil {
+		t.Fatalf("entry package %q has no component constructor", pkgPath)
+	}
+	return *result.Binding
 }
 
 func scanOptions(dir, pkgPath string) generate.Options {

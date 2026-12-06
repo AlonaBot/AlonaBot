@@ -72,7 +72,7 @@ func packTargets(ctx context.Context, options generate.Options, targets []manife
 	outputs := map[string][]byte{}
 	for i, target := range targets {
 		options.GOOS, options.GOARCH = target.OS, target.Arch
-		snapshot, err := scanProject(ctx, options)
+		snapshot, err := readProject(ctx, options)
 		if err != nil {
 			return nil, err
 		}

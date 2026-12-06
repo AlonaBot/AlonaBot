@@ -36,7 +36,8 @@ def fixture_source(source):
     return (
         '//go:build unix\n\npackage main\nimport ("fmt"; "os"; '
         '"path/filepath"; "runtime"; "strings"; "testing"; '
-        '"github.com/AlonaBot/AlonaBot/contracts/validate")\n\n'
+        '"github.com/AlonaBot/AlonaBot/contracts/validate"; '
+        '"github.com/AlonaBot/AlonaBot/internal/componentresources")\n\n'
         + function
         + '\tfor _, version := range []string{"1.0.0", "2.0.0", "3.0.0"} {\n'
         + '\t\tt.Logf("built fixture %s", packageAt(version))\n\t}\n}\n'
@@ -60,7 +61,7 @@ def management_source(source):
         'os.Getenv("ALONABOT_SCENARIO_PACKAGE_2"), os.Getenv("ALONABOT_SCENARIO_PACKAGE_3")',
     )
     source = replace_once(source, "\tdir := t.TempDir()", '\tdir := os.Getenv("ALONABOT_SCENARIO_DATA_DIR")')
-    for package in ("fmt", "runtime", "github.com/AlonaBot/AlonaBot/contracts/validate"):
+    for package in ("fmt", "runtime", "github.com/AlonaBot/AlonaBot/contracts/validate", "github.com/AlonaBot/AlonaBot/internal/componentresources"):
         source = replace_once(source, f'\t"{package}"\n', "")
     source = replace_once(
         source,

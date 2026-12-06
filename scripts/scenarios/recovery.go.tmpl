@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -373,7 +374,6 @@ func scenarioRecoveryFaultFixture(t *testing.T, dir string) (string, string, str
 	source = strings.Replace(source, "func main() {", `type gateArgs struct{}
 func observe(kind string)error{f,err:=os.OpenFile("requests",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{return err};_,err=fmt.Fprintf(f,"%d %s\n",os.Getpid(),kind);closeErr:=f.Close();if err!=nil{return err};return closeErr}
 func main() {`, 1)
-	source = strings.Replace(source, "genimpl.Resources{}", `genimpl.Resources{ServiceSchemas:map[string][]byte{"main.gateArgs":[]byte("{\"type\":\"object\"}")}}`, 1)
 	source = strings.Replace(source, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  p.Command("gate").Handle(func(*sdk.CommandContext)error{return observe("command")})
  p.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(*sdk.EventContext)error{return observe("event")})
@@ -392,8 +392,13 @@ func main() {`, 1)
 	probeFile := filepath.Join(dir, "probe.go")
 	scenarioRecoveryWrite(t, probeFile, scenarioRecoveryProbeSource)
 	coreBinary, pluginBinary, probeBinary := filepath.Join(dir, "fault-core"), filepath.Join(dir, "observed-plugin"), filepath.Join(dir, "probe")
+	resources := componentresources.Resources{ServiceSchemas: map[string][]byte{"main.gateArgs": []byte(`{"type":"object"}`)}}
+	resourceOverlay, err := fixtureResourceOverlay(filepath.Join(dir, "gate-overlay.json"), resources, overlay.Replace)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, build := range [][2]string{{coreBinary, "./cmd/alonabot"}, {pluginBinary, pluginFile}, {probeBinary, probeFile}} {
-		command := fixtureBuildCommand("-overlay", path, "-o", build[0], build[1])
+		command := fixtureBuildCommand("-overlay", resourceOverlay, "-o", build[0], build[1])
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("build fault fixture: %v\n%s", err, output)
 		}
@@ -402,9 +407,8 @@ func main() {`, 1)
 }
 
 const scenarioRecoveryProbeSource = `package main
-import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/genimpl";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub";"github.com/AlonaBot/AlonaBot/sdk/web")
+import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub";"github.com/AlonaBot/AlonaBot/sdk/web")
 type gateArgs struct{}
-func init(){genimpl.Register("main",genimpl.Resources{ServiceSchemas:map[string][]byte{"main.gateArgs":[]byte("{\"type\":\"object\"}")}})}
 func main(){p:=sdk.NewPlugin()
  p.Every("clock",time.Second).Handle(func(*sdk.TaskContext)error{if err:=os.WriteFile("clock.next",[]byte(fmt.Sprint(time.Now().UnixMilli())),0600);err!=nil{return err};return os.Rename("clock.next","clock")})
  for _,action:=range []string{"service","bus"}{web.Register(p, web.Route{Method: "POST", Path: "/"+action, Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
@@ -603,9 +607,12 @@ func scenarioRecoveryBuild(t *testing.T) {
 	adapterFile := filepath.Join(dir, "adapter.go")
 	scenarioRecoveryWrite(t, adapterFile, adapterFixtureSource)
 	adapterBinary := filepath.Join(dir, "adapter")
-	command := fixtureBuildCommand("-overlay", filepath.Join(dir, "fault-overlay.json"), "-o", adapterBinary, adapterFile)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build adapter: %v\n%s", err, output)
+	var fault struct{ Replace map[string]string }
+	if err := json.Unmarshal(scenarioRecoveryRead(t, filepath.Join(dir, "fault-overlay.json")), &fault); err != nil {
+		t.Fatal(err)
+	}
+	if err := buildResourceFixture(adapterBinary, adapterFile, componentresources.Resources{}, fault.Replace); err != nil {
+		t.Fatal(err)
 	}
 	adapterDir := filepath.Join(dir, "adapter-package")
 	if err := os.Mkdir(adapterDir, 0o700); err != nil {

@@ -17,7 +17,7 @@ import (
 
 // collectTools 向本次注册写入冻结工具及其子插件归属，返回全部声明错误。
 func collectTools(root *Plugin, reg *registration) error {
-	schemas := generatedFor(root).ServiceSchemas
+	schemas := root.binding.Resources.ServiceSchemas
 	seen := make(map[string]bool, len(root.tools))
 	var failures []error
 

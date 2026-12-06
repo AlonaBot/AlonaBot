@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -21,10 +21,11 @@ type testAdapter struct {
 	actions    []adapter.ActionBinding[*testInstance]
 }
 
-func (a *testAdapter) bindResources() {
+// resources 返回本套件 Adapter 的合成 manifest 和实例 Schema。
+func (a *testAdapter) resources() componentresources.Binding {
 	// %q 保留用户指定 ID 的边界；工程身份仍由正式 manifest 解析器校验。
 	project := fmt.Sprintf("id: %s\nname: Plugin test adapter\nversion: 0.1.0\nauthor: AlonaBot\nrole: adapter\nadapter_id: %q\ndescription: Loopback test adapter\nsource: github.com/AlonaBot/AlonaBot\n", adapterComponentID+"_"+a.descriptor.AdapterID, a.descriptor.AdapterID)
-	generated.Bind(a, generated.Resources{Manifest: []byte(project), AdapterConfigSchema: []byte(`{}`)})
+	return componentresources.Binding{Resources: componentresources.Resources{Manifest: []byte(project), AdapterConfigSchema: []byte(`{}`)}}
 }
 
 // Registry 绑定套件真实 Session 的平台定义和按账号配置的组合检查。

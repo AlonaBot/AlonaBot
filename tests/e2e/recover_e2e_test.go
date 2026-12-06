@@ -4,7 +4,6 @@ package main
 
 import (
 	"bufio"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -392,12 +392,8 @@ func recoveryCheckpoint(phase string) {
 		}
 		replacements[original] = modified
 	}
-	raw, err := json.Marshal(map[string]any{"Replace": replacements})
+	overlay, err := fixtureResourceOverlay(filepath.Join(dir, "overlay.json"), componentresources.Resources{}, replacements)
 	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	pluginSource := filepath.Join(dir, "plugin.go")
@@ -434,11 +430,9 @@ import (
  "net/http"
  "os"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
  "github.com/AlonaBot/AlonaBot/sdk/web"
 )
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main() {
  p:=sdk.NewPlugin()
  p.OnStart(func(ctx context.Context)error{

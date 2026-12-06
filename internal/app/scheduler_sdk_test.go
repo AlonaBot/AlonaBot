@@ -10,7 +10,6 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -31,7 +30,6 @@ type schedulerSDKArgs struct {
 // schedulerSDKPlugin 经公开作者 API 操作真实 Core，审计只保存调用结果。
 func schedulerSDKPlugin(mode string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{})
 	task := taskapi.Define[schedulerSDKArgs]("remind")
 	checkGate := func(ctx context.Context) error {
 		_, err := task.List(ctx)

@@ -30,6 +30,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/gc"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
@@ -45,7 +46,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -240,7 +240,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 		if err != nil {
 			return fail(err)
 		}
-		genresources.Bind(entry.adapter.Owner(), genresources.Resources{Manifest: raw, AdapterConfigSchema: []byte(emptyConfig)})
+		*entry = entry.WithResources(componentresources.Binding{Resources: componentresources.Resources{Manifest: raw, AdapterConfigSchema: []byte(emptyConfig)}})
 	}
 	if err := validateComponents(components, installs); err != nil {
 		if len(o.RuntimeAdapters) != 0 {
@@ -984,7 +984,7 @@ func (c *Core) RestartInstance(ctx context.Context, adapterID, instanceID string
 				if running == nil || running.id != entry.manifest.ID || running.remote == nil {
 					continue
 				}
-				schema, problems := configschema.Parse(entry.resources.AdapterConfigSchema)
+				schema, problems := configschema.Parse(entry.binding.Resources.AdapterConfigSchema)
 				if len(problems) != 0 {
 					return fmt.Errorf("adapter instance schema: %v", problems)
 				}

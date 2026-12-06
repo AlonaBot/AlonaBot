@@ -23,6 +23,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/clock"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
@@ -50,7 +51,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -78,7 +78,8 @@ type Component struct {
 	adapterSession  func() any
 	role            state.Role
 	manifest        *manifest.Manifest
-	resources       genresources.Resources
+	binding         componentresources.Binding
+	explicitBinding bool
 	executable      string
 	packageDir      string // 独立开发进程的工程目录。
 	packageManifest []byte
@@ -100,6 +101,12 @@ func AdapterComponent[I adapter.Instance](a adapter.Adapter[I]) Component {
 	}
 }
 
+// WithResources 为组件装配显式指定构建资源；空入口沿用组件自身的入口。
+func (c Component) WithResources(binding componentresources.Binding) Component {
+	c.binding, c.explicitBinding = binding, true
+	return c
+}
+
 // ExecutableComponent 复制包 manifest，启动时按 manifest 确定开发组件的角色。
 func ExecutableComponent(path string, packageManifest []byte, packageDir string) Component {
 	return Component{executable: path, packageManifest: append([]byte(nil), packageManifest...), packageDir: packageDir}
@@ -112,7 +119,7 @@ func validateComponents(components []Component, installs []state.Install) error 
 	agent := false
 	for i := range components {
 		entry := &components[i]
-		var generated genresources.Resources
+		var generated componentresources.Resources
 		var m *manifest.Manifest
 		var warnings []string
 		if entry.executable != "" {
@@ -129,7 +136,7 @@ func validateComponents(components []Component, installs []state.Install) error 
 			if err := entry.loadExecutableResources(); err != nil {
 				return err
 			}
-			generated = entry.resources
+			generated = entry.binding.Resources
 		} else {
 			var object any = entry.root
 			if entry.role == state.RoleAdapter {
@@ -138,19 +145,26 @@ func validateComponents(components []Component, installs []state.Install) error 
 			if object == nil || (reflect.ValueOf(object).Kind() == reflect.Pointer && reflect.ValueOf(object).IsNil()) {
 				return fmt.Errorf("component %T is nil", object)
 			}
-			pkgPath, _ := genresources.Entry(object)
+			var pkgPath string
 			if entry.role == state.RoleAdapter {
-				typ := reflect.TypeOf(object)
-				if typ.Kind() == reflect.Pointer {
-					typ = typ.Elem()
+				pkgPath = inproc.AdapterEntry(object)
+			} else {
+				pkgPath = inproc.PluginEntry(object)
+			}
+
+			binding := entry.binding
+			if !entry.explicitBinding {
+				var found bool
+				binding, found = componentresources.Lookup(pkgPath)
+				if !found {
+					return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
 				}
-				pkgPath = typ.PkgPath()
 			}
-			var found bool
-			generated, found = genresources.Lookup(object, pkgPath)
-			if !found {
-				return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
+			if binding.Entry == "" {
+				binding.Entry = pkgPath
 			}
+			entry.binding = binding
+			generated = binding.Resources
 			if len(generated.Manifest) == 0 {
 				return fmt.Errorf("component %T has no project manifest", object)
 			}
@@ -205,7 +219,7 @@ func validateComponents(components []Component, installs []state.Install) error 
 				return fmt.Errorf("agent conflicts with installed component %s", installed.PluginID)
 			}
 		}
-		entry.manifest, entry.resources = m, generated
+		entry.manifest = m
 	}
 	return nil
 }
@@ -434,6 +448,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 	return a, nil
 }
 
+// optionSchema 从组件本次资源或持久安装读取指定类别的配置 Schema。
 func (a *assembly) optionSchema(componentID string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
 	ctx := context.Background()
 	active, err := a.store.Active(ctx, componentID)
@@ -469,9 +484,9 @@ func (a *assembly) optionSchema(componentID string, kind coreoptions.SchemaKind)
 		for _, entry := range a.core.development {
 			if entry.manifest.ID == componentID {
 				if kind == coreoptions.ConfigSchema {
-					raw = entry.resources.ConfigSchema
+					raw = entry.binding.Resources.ConfigSchema
 				} else {
-					raw = entry.resources.AdapterConfigSchema
+					raw = entry.binding.Resources.AdapterConfigSchema
 				}
 				break
 			}
@@ -494,7 +509,8 @@ func (a *assembly) optionSchema(componentID string, kind coreoptions.SchemaKind)
 	return schema, len(problems) == 0
 }
 
-func optionSchemas(resources genresources.Resources) (componentOptionSchemas, error) {
+// optionSchemas 解析配置资源，保留组件和 Adapter 实例各自的 Schema。
+func optionSchemas(resources componentresources.Resources) (componentOptionSchemas, error) {
 	var result componentOptionSchemas
 	for _, entry := range []struct {
 		name   string
@@ -668,8 +684,8 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	}
 	var secretPaths []string
 	var secretPatterns [][]string
-	if len(entry.resources.ConfigSchema) != 0 {
-		schema, problems := configschema.Parse(entry.resources.ConfigSchema)
+	if len(entry.binding.Resources.ConfigSchema) != 0 {
+		schema, problems := configschema.Parse(entry.binding.Resources.ConfigSchema)
 		if len(problems) != 0 {
 			return fmt.Errorf("component %s config schema: %v", id, problems)
 		}
@@ -700,7 +716,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	}
 	boot.LogLevel = logging.ProtoLevel(c.output.Levels().Source(id))
 
-	schemas, err := optionSchemas(entry.resources)
+	schemas, err := optionSchemas(entry.binding.Resources)
 	if err != nil {
 		return fmt.Errorf("component %s options schema: %w", id, err)
 	}
@@ -781,7 +797,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		running.process, err = supervisor.Launch(ctx, c.store, supervisor.Spec{
 			Role: entry.role, AdapterID: entry.manifest.AdapterID, PluginID: id, PluginDir: pluginDir,
 			Executable: entry.executable, BuildDigest: digest, GenerationID: generation, Bootstrap: boot,
-			ConfigSchema: entry.resources.ConfigSchema, I18n: entry.resources.I18n,
+			ConfigSchema: entry.binding.Resources.ConfigSchema, I18n: entry.binding.Resources.I18n,
 			Development: true, NewCandidate: active == "", Stdio: entry.stdio,
 			DefaultLocale: current.DefaultLocale, Handler: c.assembly.handler(running, install), Global: c.assembly.global,
 			Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(id, generation, componentLogAttrs(install)...),
@@ -795,7 +811,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		if err := c.assembly.attach(ctx, running); err != nil {
 			return err
 		}
-		if err := c.startInstances(ctx, running, entry.resources.AdapterConfigSchema); err != nil {
+		if err := c.startInstances(ctx, running, entry.binding.Resources.AdapterConfigSchema); err != nil {
 			return err
 		}
 		mode := "restart"
@@ -823,7 +839,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 		running.adapterFixture = harness.AdapterFixtures[id]
 	}
 	c.components = append(c.components, running)
-	l := &inproc.Launch{PluginID: id, Secret: make([]byte, launchRandomBytes), Addr: listener.Addr().String(), BuildDigest: digest, RuntimeLockPath: filepath.Join(pluginDir, wire.RuntimeLockFile), AdapterFixture: running.adapterFixture, Log: c.output.Component(id, generation, componentLogAttrs(install)...)}
+	l := &inproc.Launch{PluginID: id, Binding: entry.binding, Secret: make([]byte, launchRandomBytes), Addr: listener.Addr().String(), BuildDigest: digest, RuntimeLockPath: filepath.Join(pluginDir, wire.RuntimeLockFile), AdapterFixture: running.adapterFixture, Log: c.output.Component(id, generation, componentLogAttrs(install)...)}
 	rand.Read(l.Secret)
 	go func() {
 		if entry.role == state.RoleAdapter {
@@ -849,7 +865,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	running.conn = wire.NewStreamConn(conn)
 	limits := host.NewLimits(c.values)
 	boot.DefaultLocale = current.DefaultLocale
-	messages, problems := i18n.Parse(entry.resources.I18n)
+	messages, problems := i18n.Parse(entry.binding.Resources.I18n)
 	if len(problems) != 0 {
 		return fmt.Errorf("component %s messages: %v", id, problems)
 	}
@@ -878,7 +894,7 @@ func (c *Core) startDevelopment(ctx context.Context, dir string, entry *Componen
 	if err := c.assembly.attach(ctx, running); err != nil {
 		return err
 	}
-	if err := c.startInstances(ctx, running, entry.resources.AdapterConfigSchema); err != nil {
+	if err := c.startInstances(ctx, running, entry.binding.Resources.AdapterConfigSchema); err != nil {
 		return err
 	}
 	if err := c.store.SetEnabled(ctx, id, true); err != nil {
@@ -1336,13 +1352,14 @@ func (a *assembly) componentDescriptor(id string) *pb.AdapterDescriptor {
 	return instance.Adapter
 }
 
+// instanceSchema 生成实例配置 Schema 的查询入口，开发组件优先读取当前绑定。
 func (c *Core) instanceSchema(components []Component) func(context.Context, string) (*configschema.Schema, error) {
 	return func(ctx context.Context, id string) (*configschema.Schema, error) {
 		var raw []byte
 		c.developmentMu.RLock()
 		for _, entry := range components {
 			if entry.manifest.ID == id {
-				raw = entry.resources.AdapterConfigSchema
+				raw = entry.binding.Resources.AdapterConfigSchema
 				break
 			}
 		}
@@ -1416,8 +1433,9 @@ func (c *Core) startInstances(ctx context.Context, running *runningComponent, ra
 	return nil
 }
 
-func packageResources(dir string) (genresources.Resources, error) {
-	g := genresources.Resources{I18n: make(map[string][]byte)}
+// packageResources 从安装目录读取规范配置 Schema 和文案资源。
+func packageResources(dir string) (componentresources.Resources, error) {
+	g := componentresources.Resources{I18n: make(map[string][]byte)}
 	raw, err := os.ReadFile(filepath.Join(dir, "plugin_config_schema.json"))
 	if err == nil {
 		schema, problems := configschema.Parse(raw)
@@ -1470,7 +1488,7 @@ func (entry *Component) loadExecutableResources() error {
 	}
 	digest := sha512.Sum512_256(content)
 	raw, err := os.ReadFile(fmt.Sprintf("%s.%x.json", path, digest[:]))
-	resources := genresources.Resources{}
+	resources := componentresources.Resources{}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -1488,7 +1506,7 @@ func (entry *Component) loadExecutableResources() error {
 		}
 		entry.manifest = m
 	}
-	entry.executable, entry.digest, entry.resources = path, digest[:], resources
+	entry.executable, entry.digest, entry.binding.Resources = path, digest[:], resources
 	return nil
 }
 
@@ -1500,12 +1518,13 @@ func componentLogAttrs(install state.Install) []slog.Attr {
 	return nil
 }
 
+// developmentConfig 返回开发组件当前配置 Schema 与文案资源。
 func (c *Core) developmentConfig(id string) (json.RawMessage, map[string][]byte, error) {
 	c.developmentMu.RLock()
 	defer c.developmentMu.RUnlock()
 	for _, entry := range c.development {
 		if entry.manifest.ID == id {
-			return entry.resources.ConfigSchema, entry.resources.I18n, nil
+			return entry.binding.Resources.ConfigSchema, entry.binding.Resources.I18n, nil
 		}
 	}
 	return nil, nil, fmt.Errorf("component %s is not a development component", id)

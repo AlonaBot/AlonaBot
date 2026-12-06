@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -323,19 +324,14 @@ writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToS
 if err := errors.Join(writeErr, file.Close()); err != nil { return nil, err }
 `+marker, 1)
 	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"", 1)
-	modified, overlay, input, binary := filepath.Join(dir, "session.go"), filepath.Join(dir, "manual-overlay.json"), filepath.Join(dir, "manual-plugin.go"), filepath.Join(dir, "manual-plugin")
-	replacement, err := json.Marshal(map[string]any{"Replace": map[string]string{original: modified}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, contents := range map[string][]byte{modified: []byte(source), overlay: replacement, input: []byte(manualMigrationSource)} {
-		if err := os.WriteFile(name, contents, 0o600); err != nil {
+	modified, input, binary := filepath.Join(dir, "session.go"), filepath.Join(dir, "manual-plugin.go"), filepath.Join(dir, "manual-plugin")
+	for name, contents := range map[string]string{modified: source, input: manualMigrationSource} {
+		if err := os.WriteFile(name, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	command := fixtureBuildCommand("-overlay", overlay, "-o", binary, input)
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("build external plugin: %v\n%s", err, output)
+	if err := buildResourceFixture(binary, input, componentresources.Resources{}, map[string]string{original: modified}); err != nil {
+		t.Fatal(err)
 	}
 	return binary
 }
@@ -350,11 +346,9 @@ import (
  "net/http"
  "os"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
  "github.com/AlonaBot/AlonaBot/sdk/web"
 )
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
  p:=sdk.NewPlugin()
  sqlitedb.Migrate(p,func(ctx context.Context,db *sql.DB)error{

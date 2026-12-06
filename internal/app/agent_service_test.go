@@ -11,9 +11,9 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -34,7 +34,6 @@ func TestAgentServiceRouting(t *testing.T) {
 	previous := slog.Default()
 	t.Cleanup(func() { slog.SetDefault(previous) })
 	caller := sdk.NewPlugin()
-	genresources.Bind(caller, agentServiceResources(t, serviceCallerID, "plugin"))
 	rpc.Register(caller, rpc.JSON[llm.Request, llm.Response](serviceCallerID+"/"+serviceGenerate)).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Generate(c.Context(), req)
 	})
@@ -46,7 +45,8 @@ func TestAgentServiceRouting(t *testing.T) {
 	listen := "127.0.0.1:0"
 	ctx, cancel := context.WithCancel(t.Context())
 	core, err := Start(ctx, Options{DataDir: t.TempDir(), Listen: &listen, Components: []Component{
-		PluginComponent(agentServicePeer(t, firstID)), PluginComponent(caller),
+		PluginComponent(agentServicePeer(firstID)).WithResources(componentresources.Binding{Resources: agentServiceResources(t, firstID, "agent")}),
+		PluginComponent(caller).WithResources(componentresources.Binding{Resources: agentServiceResources(t, serviceCallerID, "plugin")}),
 	}})
 	if err != nil {
 		cancel()
@@ -80,7 +80,7 @@ func TestAgentServiceRouting(t *testing.T) {
 
 	// 2. 替换 Agent 后，同一调用方和配置声明立即定位新角色所有者。
 	const replacementID = "replacement_agent"
-	replacement := agentServicePeer(t, replacementID)
+	replacement := agentServicePeer(replacementID)
 	if err := core.operation(t.Context(), func(ctx context.Context) error {
 		if err := core.stopManaged(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
@@ -92,7 +92,7 @@ func TestAgentServiceRouting(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		entries := []Component{PluginComponent(replacement)}
+		entries := []Component{PluginComponent(replacement).WithResources(componentresources.Binding{Resources: agentServiceResources(t, replacementID, "agent")})}
 		if err := validateComponents(entries, installed); err != nil {
 			return err
 		}
@@ -104,10 +104,8 @@ func TestAgentServiceRouting(t *testing.T) {
 }
 
 // agentServicePeer 登记回显可信调用方的模型 RPC，并提供私有配置选项。
-func agentServicePeer(t *testing.T, id string) *sdk.Plugin {
-	t.Helper()
+func agentServicePeer(id string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, agentServiceResources(t, id, "agent"))
 	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return llm.Response{Text: c.Caller() + ":" + req.Messages[0].Text, Model: id}, nil
 	})
@@ -117,7 +115,7 @@ func agentServicePeer(t *testing.T, id string) *sdk.Plugin {
 	return p
 }
 
-func agentServiceResources(t *testing.T, id, role string) genresources.Resources {
+func agentServiceResources(t *testing.T, id, role string) componentresources.Resources {
 	t.Helper()
 	input, err := jsonschema.For[llm.Request](nil)
 	if err != nil {
@@ -146,7 +144,7 @@ func agentServiceResources(t *testing.T, id, role string) genresources.Resources
 		}
 		schemas[name] = raw
 	}
-	return genresources.Resources{
+	return componentresources.Resources{
 		Manifest:       []byte(fmt.Sprintf("id: %s\nname: Service test\nversion: 1.0.0\nsource: test/services\nrole: %s\n", id, role)),
 		ServiceSchemas: schemas,
 		ConfigSchema:   []byte(fmt.Sprintf(`{"model":{"type":"string","options_from":{"source":%q}}}`, serviceSource)),

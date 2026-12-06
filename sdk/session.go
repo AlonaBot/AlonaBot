@@ -315,7 +315,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error(), err)
 	}
-	registration := buildRegister(reg, string(preparedConfig.JSON), generatedFor(root).ConfigSchema)
+	registration := buildRegister(reg, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
 	for _, correction := range preparedConfig.Corrections {
 		registration.ConfigCorrections = append(registration.ConfigCorrections, &pb.ConfigCorrection{
 			Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old),

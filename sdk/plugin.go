@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
@@ -50,7 +49,8 @@ type Plugin struct {
 	onConfigLoad    config.Loader
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
-	resources       *generated.Resources           // Adapter 的配置对象沿用 Adapter 入口资源。
+	entry           string
+	binding         componentresources.Binding     // 在运行锁内填入，根和子插件共用。
 	configState     atomic.Pointer[configSnapshot] // 基础值、覆盖与修订一次发布。
 	configMu        sync.Mutex                     // 串行化配置与 Profile 写入，读取通过快照完成。
 	configUpdates   map[string]*configUpdate
@@ -75,8 +75,7 @@ type pluginContextKey struct{}
 func NewPlugin() *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
-	p := &Plugin{callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
-	generated.SetEntry(p, pkgPath)
+	p := &Plugin{entry: pkgPath, callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
 	p.commands.plugin = p
 	p.events.plugin = p
 	p.schedules.plugin = p
@@ -219,44 +218,18 @@ func (r *Plugin) Cron(jobID, expr string) *ScheduleBuilder {
 	return r.scope.cron(jobID, expr)
 }
 
-func entryPackage(p *Plugin) string {
-	pkgPath, _ := generated.Entry(p)
-	return pkgPath
-}
+// bindResources 将本次启动的资源值交给根插件及已构造的登记作用域。
+func (p *Plugin) bindResources(binding componentresources.Binding) { p.binding = binding }
 
-func generatedFor(p *Plugin) generated.Resources {
-	if p.resources != nil {
-		return *p.resources
-	}
-	r, _ := generated.Lookup(p, entryPackage(p))
-	return r
-}
-
-func componentResources(component any) (generated.Resources, string, bool) {
-	pkgPath, ok := generated.Entry(component)
-	if !ok {
-		typ := reflect.TypeOf(component)
-		if typ.Kind() == reflect.Pointer {
-			typ = typ.Elem()
-		}
-		pkgPath = typ.PkgPath()
-	}
-	r, ok := generated.Lookup(component, pkgPath)
-	return r, pkgPath, ok
-}
-
-func requireResources(component any) error {
-	_, pkgPath, ok := componentResources(component)
-	if !ok {
-		return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
-	}
-	return nil
+// missingResources 报告组件缺少构建资源，并给出生成资源的命令。
+func missingResources(entry string) error {
+	return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", entry)
 }
 
 // sharedScope 生成类型化登记器的作用域，沿用根插件的注册表并记录子插件归属。
 func (p *Plugin) sharedScope(subID string) registrationScope {
 	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
-		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, SubID: subID, Services: &p.services, Check: p.checkRegistration},
+		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, Binding: &p.binding, SubID: subID, Services: &p.services, Check: p.checkRegistration},
 		Tools:        &p.tools, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
 		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,

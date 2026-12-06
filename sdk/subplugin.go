@@ -47,6 +47,7 @@ func (s *SubPlugin) Config() config.Values {
 	return values
 }
 
+// checkSubPlugins 核对逻辑子插件的唯一 ID 和所声明配置视图。
 func (p *Plugin) checkSubPlugins() error {
 	var errs []error
 	seen := make(map[string]bool)
@@ -69,8 +70,8 @@ func (p *Plugin) checkSubPlugins() error {
 		seen[id] = true
 
 		if s.usesConfig {
-			if schema == nil && len(generatedFor(p).ConfigSchema) != 0 {
-				if err := json.Unmarshal(generatedFor(p).ConfigSchema, &schema); err != nil {
+			if schema == nil && len(p.binding.Resources.ConfigSchema) != 0 {
+				if err := json.Unmarshal(p.binding.Resources.ConfigSchema, &schema); err != nil {
 					errs = append(errs, fmt.Errorf("sub-plugin %q config schema: %w", id, err))
 					continue
 				}

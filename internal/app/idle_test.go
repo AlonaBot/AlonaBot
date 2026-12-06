@@ -19,6 +19,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
@@ -26,7 +27,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"google.golang.org/protobuf/proto"
 )
@@ -193,6 +193,7 @@ func TestIdle(t *testing.T) {
 	}
 }
 
+// startIdleProbe 启动真实 Core 与回环 Adapter，并安装供休眠测试的插件。
 func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*webUIHarness, *Core) {
 	t.Helper()
 	project, out := t.TempDir(), t.TempDir()
@@ -237,10 +238,10 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 		t.Fatal(err)
 	}
 	loop := &pipelineAdapter{}
-	genresources.Bind(loop, genresources.Resources{Manifest: []byte("id: idle-loop\nname: Idle loop\nversion: 0.1.0\nsource: test/idle-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)})
+	resources := componentresources.Resources{Manifest: []byte("id: idle-loop\nname: Idle loop\nversion: 0.1.0\nsource: test/idle-loop\nrole: adapter\nadapter_id: loop\n"), AdapterConfigSchema: []byte(`{}`)}
 	ctx, cancel := context.WithCancel(t.Context())
 	args = append([]string{"SLEEP_MIN_UPTIME=50ms,SLEEP_COLD_START_WINDOW=1h,SLEEP_COLD_START_MAX=100"}, args...)
-	core, err := Start(ctx, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop)}, Args: args})
+	core, err := Start(ctx, Options{DataDir: h.dir, Components: []Component{AdapterComponent(loop).WithResources(componentresources.Binding{Resources: resources})}, Args: args})
 	if err != nil {
 		cancel()
 		t.Fatal(err)

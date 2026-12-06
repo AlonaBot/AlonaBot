@@ -1,9 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"golang.org/x/sys/windows"
 	"os"
 	"os/exec"
@@ -143,12 +143,8 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 		}
 		replacements[original] = modified
 	}
-	raw, err := json.Marshal(map[string]any{"Replace": replacements})
+	overlay, err := fixtureResourceOverlay(filepath.Join(dir, "overlay.json"), componentresources.Resources{}, replacements)
 	if err != nil {
-		t.Fatal(err)
-	}
-	overlay := filepath.Join(dir, "overlay.json")
-	if err := os.WriteFile(overlay, raw, 0600); err != nil {
 		t.Fatal(err)
 	}
 	pluginSource := filepath.Join(dir, "plugin.go")

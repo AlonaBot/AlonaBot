@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
@@ -28,8 +29,8 @@ func TestWebHTTPRouteContract(t *testing.T) {
 	if err := os.WriteFile(source, []byte(webHTTPFixtureSource), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := fixtureBuildCommand("-o", executable, source).CombinedOutput(); err != nil {
-		t.Fatalf("build HTTP fixture: %v\n%s", err, output)
+	if err := buildResourceFixture(executable, source, componentresources.Resources{}, nil); err != nil {
+		t.Fatal(err)
 	}
 	archive, err := writeTestPackage(fixture, id, "plugin", "", "github.com/example/web-contract", "1.0.0", executable, "", nil)
 	if err != nil {
@@ -161,12 +162,10 @@ import (
 	"net/http"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/genimpl"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // init 绑定独立测试程序的生成资源。
-func init() { genimpl.Register("main", genimpl.Resources{}) }
 
 // main 登记用于真实代理联验的私有、静态和流式路由。
 func main() {

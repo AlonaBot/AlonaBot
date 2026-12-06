@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"google.golang.org/protobuf/proto"
@@ -28,8 +29,7 @@ func TestT09ManagementFlow(t *testing.T) {
 	packageAt := func(version string) string {
 		t.Helper()
 		dir := t.TempDir()
-		pluginSource := strings.Replace(recoveryFixtureSource, "genimpl.Resources{}", fmt.Sprintf("genimpl.Resources{ConfigSchema:[]byte(%q)}", schema), 1)
-		pluginSource = strings.Replace(pluginSource, "p:=sdk.NewPlugin()", fmt.Sprintf(`p:=sdk.NewPlugin()
+		pluginSource := strings.Replace(recoveryFixtureSource, "p:=sdk.NewPlugin()", fmt.Sprintf(`p:=sdk.NewPlugin()
  web.Register(p, web.Route{Method: "GET", Path: "/info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprintf(w,"%%s %%s",%q,p.Config().String("label"))})})`, version), 1)
 		pluginSource = strings.Replace(pluginSource, "p.OnReady(func(context.Context)error{", `p.OnReady(func(context.Context)error{slog.Info("OnReady");`, 1)
 		name := filepath.Join(dir, "main.go")
@@ -37,9 +37,8 @@ func TestT09ManagementFlow(t *testing.T) {
 			t.Fatal(err)
 		}
 		executable := filepath.Join(dir, "plugin")
-		command := fixtureBuildCommand("-o", executable, name)
-		if output, err := command.CombinedOutput(); err != nil {
-			t.Fatalf("build management fixture: %v\n%s", err, output)
+		if err := buildResourceFixture(executable, name, componentresources.Resources{ConfigSchema: []byte(schema)}, nil); err != nil {
+			t.Fatal(err)
 		}
 		manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Management Fixture\nversion: %s\nsource: %s\nrole: plugin\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\nmigration_mode: none\nprepare_effects: managed_db\nos: %s\narch: %s\n", id, version, source, validate.ProtocolMajor, validate.ProtocolMajor, runtime.GOOS, runtime.GOARCH)
 		archive, err := writeTestPackage(dir, id, "plugin", "", source, version, executable, "", map[string][]byte{

@@ -317,6 +317,7 @@ func (r *CommandGroup) collect() {
 	}
 }
 
+// register 解析 Handler 签名与参数名，向命令组发布路由或登记诊断。
 func (r *CommandGroup) register(c command, options routeOptions) {
 	// 1. 从真实函数签名取得参数类型，选项仅描述名称与缺失时的行为。
 	mode, structure, params, err := checkHandler(c.Handler, c.continuation)
@@ -336,7 +337,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	spec.UsageMode, spec.UsageKey, spec.IgnoreCase = options.usageMode, options.usageKey, options.ignoreCase
 	spec.Params = params
 	if !options.argsSet && structure == nil {
-		options.names = handlerParamNames(generatedFor(r.plugin), c.Handler)
+		options.names = handlerParamNames(r.plugin.binding.Resources, c.Handler)
 	}
 	if options.argsSet && len(options.names) != len(params) {
 		r.errs = append(r.errs, invalidCommand("command %q has %d argument names for %d parameters", commandRouteID(c), len(options.names), len(params)))

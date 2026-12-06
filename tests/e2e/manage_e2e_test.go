@@ -31,6 +31,7 @@ import (
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -50,8 +51,8 @@ func prepareTestPackages() error {
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
-		if output, err := fixtureBuildCommand("-o", filepath.Join(binDir, name), file).CombinedOutput(); err != nil {
-			return fmt.Errorf("build fixture %s: %w: %s", name, err, output)
+		if err := buildResourceFixture(filepath.Join(binDir, name), file, componentresources.Resources{}, nil); err != nil {
+			return err
 		}
 	}
 	return buildCommandFixture()
@@ -104,6 +105,46 @@ func fixtureBuildCommand(args ...string) *exec.Cmd {
 	command := exec.Command("go", append(build, args...)...)
 	command.Dir = "../.."
 	return command
+}
+
+// fixtureResourceOverlay 将显式资源与已有故障替换合并到同一 Go overlay。
+func fixtureResourceOverlay(path string, resources componentresources.Resources, replacements map[string]string) (string, error) {
+	source, err := generate.ResourceSource([]componentresources.Binding{{Entry: "main", Resources: resources}}, "main")
+	if err != nil {
+		return "", err
+	}
+	original, err := filepath.Abs("../../internal/componentresources/lookup.go")
+	if err != nil {
+		return "", err
+	}
+	generated := strings.TrimSuffix(path, ".json") + "-resources.go"
+	if err := os.WriteFile(generated, source, 0o600); err != nil {
+		return "", err
+	}
+
+	paths := make(map[string]string, len(replacements)+1)
+	for from, to := range replacements {
+		paths[from] = to
+	}
+	paths[original] = generated
+	raw, err := json.Marshal(map[string]map[string]string{"Replace": paths})
+	if err != nil {
+		return "", err
+	}
+	return path, os.WriteFile(path, raw, 0o600)
+}
+
+// buildResourceFixture 按外层测试的构建选项链接带资源的独立协议协作进程。
+func buildResourceFixture(executable, source string, resources componentresources.Resources, replacements map[string]string) error {
+	overlay, err := fixtureResourceOverlay(executable+"-overlay.json", resources, replacements)
+	if err != nil {
+		return err
+	}
+	output, err := fixtureBuildCommand("-overlay", overlay, "-o", executable, source).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("build fixture %s: %w\n%s", executable, err, output)
+	}
+	return nil
 }
 
 // 本切片首次接通管理 CLI、依赖、替换和设置写回，以下场景需要多个端到端入口。
@@ -1578,10 +1619,8 @@ import (
  "sync/atomic"
  "time"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/web"
 )
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
  p:=sdk.NewPlugin()
  var lastRun atomic.Int64
@@ -1600,7 +1639,6 @@ import (
  "os"
  "sync"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/adapter"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -1657,7 +1695,6 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  })})
 }
-func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
 `
 
@@ -1730,28 +1767,26 @@ func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, sou
 func weatherProfilePackage(t *testing.T, schema, version string) string {
 	t.Helper()
 	dir := t.TempDir()
-	source := fmt.Sprintf(`package main
+	source := `package main
 import (
  "context"
  "log/slog"
  "os"
  "github.com/AlonaBot/AlonaBot/sdk"
- "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/message"
 )
-func init(){genimpl.Register("main",genimpl.Resources{ConfigSchema:[]byte(%q)})}
 func main(){
  p:=sdk.NewPlugin()
  p.OnReady(func(context.Context)error{slog.Info("OnReady");return nil})
  p.Command("city").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(c.Config().String("city"))},nil})
  if err:=sdk.Run(p);err!=nil{slog.Error("weather fixture failed","error",err);os.Exit(1)}}
-`, schema)
+`
 	file, binary := filepath.Join(dir, "main.go"), filepath.Join(dir, "weather")
 	if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if output, err := fixtureBuildCommand("-o", binary, file).CombinedOutput(); err != nil {
-		t.Fatalf("build weather fixture: %v: %s", err, output)
+	if err := buildResourceFixture(binary, file, componentresources.Resources{ConfigSchema: []byte(schema)}, nil); err != nil {
+		t.Fatal(err)
 	}
 	archive, err := writeTestPackage(dir, "weather", "plugin", "", "github.com/example/weather", version, binary, "", map[string][]byte{"plugin_config_schema.json": []byte(schema)})
 	if err != nil {

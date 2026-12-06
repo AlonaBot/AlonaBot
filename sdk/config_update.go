@@ -36,11 +36,11 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.
 	}
 	// 开发代次重新读取编辑文件；普通恢复须保持已确认配置。
 	restart := boot.GetDatabaseDescriptor().GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME && !strings.HasPrefix(boot.GetGenerationId(), "dev:")
-	prepared, err := config.Prepare(ctx, loader, generatedFor(root).ConfigSchema, []byte(boot.GetCandidateConfigJson()), restart)
+	prepared, err := config.Prepare(ctx, loader, root.binding.Resources.ConfigSchema, []byte(boot.GetCandidateConfigJson()), restart)
 	if err != nil {
 		return prepared, err
 	}
-	declaration, _ := configschema.Parse(generatedFor(root).ConfigSchema)
+	declaration, _ := configschema.Parse(root.binding.Resources.ConfigSchema)
 	if declaration != nil && declaration.HasHot() && root.onConfigChanged == nil {
 		return prepared, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "hot config fields require OnConfigChanged"}
 	}
@@ -78,7 +78,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 		if current.revision != request.BaseRevision || request.Revision != request.BaseRevision+1 {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "base revision is not the current config revision")
 		}
-		schema := generatedFor(p).ConfigSchema
+		schema := p.binding.Resources.ConfigSchema
 		if len(schema) == 0 {
 			schema = []byte("{}")
 		}

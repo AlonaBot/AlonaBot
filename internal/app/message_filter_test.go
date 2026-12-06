@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	genresources "github.com/AlonaBot/AlonaBot/internal/generated"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
@@ -30,7 +30,6 @@ const messageFilterSchema = `{
 // messageFilterPlugin 同时登记普通事件路由与带 Core 过滤、SDK Rule 的事件路由，以对照派发结果。
 func messageFilterPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	genresources.Bind(p, genresources.Resources{ConfigSchema: []byte(messageFilterSchema)})
 
 	p.Command("ping").Handle(func(c *sdk.CommandContext) error { return pipelineObserve("handler", "cmd.ping", c) })
 	p.On(eventapi.MessageCreated).ID("filtered").
@@ -122,4 +121,9 @@ func TestMessageFilter(t *testing.T) {
 			}
 		})
 	}
+}
+
+// messageFilterResources 返回该进程夹具的显式构建资源。
+func messageFilterResources() componentresources.Resources {
+	return componentresources.Resources{ConfigSchema: []byte(messageFilterSchema)}
 }
