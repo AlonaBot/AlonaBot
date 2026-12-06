@@ -3,6 +3,7 @@
 package remote_test
 
 import (
+	"strconv"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 
 // TestBoundPlatformAction 经真实 Adapter 和 SQLite 验证动作回执、许可撤销、作用域与可信默认目标。
 func TestBoundPlatformAction(t *testing.T) {
+	// 1. 启动两个场景共用的 Adapter，验证实际发送到实例的动作数。
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	spec.ExtraEnv[helperEnv] = "actions"
@@ -49,6 +51,27 @@ func TestBoundPlatformAction(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	actionCount := func(t *testing.T, id string) int {
+		t.Helper()
+		instance, _ := registry.Get(id)
+		result, safe := instance.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, ChatId: "chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "action-count"}}}}})
+		if safe != nil || len(result.GetPlatformMessageIds()) != 1 {
+			t.Fatalf("instance=%s result=%v error=%v", id, result, safe)
+		}
+		count, err := strconv.Atoi(result.PlatformMessageIds[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	assertActionDelta := func(t *testing.T, id string, before, want int) {
+		t.Helper()
+		if got := actionCount(t, id) - before; got != want {
+			t.Fatalf("instance=%s action count delta=%d want=%d", id, got, want)
+		}
+	}
+
+	// 2. 验证默认实例成功接收动作，撤销权限后同一请求不再送达。
 	t.Run("default instance and permission revocation", func(t *testing.T) {
 		registry.SetDefaults(map[string]string{"loop": "one"})
 		const pluginID = "action-caller"
@@ -66,14 +89,7 @@ func TestBoundPlatformAction(t *testing.T) {
 			}
 			return handler(ctx, &wire.Inbound{Target: wire.ServiceAction, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
 		}
-		count := func(want string) {
-			t.Helper()
-			instance, _ := registry.Get("one")
-			result, safe := instance.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "action-count"}}}}})
-			if safe != nil || len(result.GetPlatformMessageIds()) != 1 || result.PlatformMessageIds[0] != want {
-				t.Fatalf("adapter action count=%v error=%v want=%s", result, safe, want)
-			}
-		}
+		before := actionCount(t, "one")
 		response := call(`{"value":"ok"}`)
 		if response.Err != nil {
 			t.Fatal(response.Err)
@@ -85,81 +101,82 @@ func TestBoundPlatformAction(t *testing.T) {
 		if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil || result.ResultJson != ` {"value": "ok", "platform_extra": true} ` {
 			t.Fatalf("result=%v error=%v", result, err)
 		}
-		count("1")
+		assertActionDelta(t, "one", before, 1)
 		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		if response := call(`{"value":"ok"}`); response.Err.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 			t.Fatalf("revoked permission error=%v", response.Err)
 		}
-		count("1")
+		assertActionDelta(t, "one", before, 1)
 	})
 
-	if err := process.StartInstance(ctx, "two", []byte(`{"account":"b"}`)); err != nil {
-		t.Fatal(err)
-	}
-	registry.SetDefaults(map[string]string{"loop": "two"})
-	const pluginID = "bound-caller"
-	if err := store.AddInstall(ctx, state.Install{PluginID: pluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
-		t.Fatal(err)
-	}
-	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}
-	parent := &router.Invocation{PluginID: pluginID, DefaultTarget: target}
-	handler := mux.For(router.NewCaller(pluginID, "gen"))
-	call := func(name, instance string, automatic bool, to *pb.Target, parent *router.Invocation, version uint32, params string) wire.Response {
-		t.Helper()
-		request := &pb.ActionRequest{To: to, AdapterInstanceId: instance, Name: name, Version: version, ParamsJson: params, UseDefaultTarget: automatic}
-		encoded, err := proto.Marshal(request)
-		if err != nil {
+	// 3. 验证绑定目标的权限范围与显式授权，与默认实例场景独立运行。
+	t.Run("bound target", func(t *testing.T) {
+		if err := process.StartInstance(ctx, "two", []byte(`{"account":"b"}`)); err != nil {
 			t.Fatal(err)
 		}
-		return handler(ctx, &wire.Inbound{Target: wire.ServiceAction, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
-	}
-	for _, tc := range []struct {
-		name, action, instance string
-		automatic              bool
-		to                     *pb.Target
-		parent                 *router.Invocation
-		version                uint32
-		params                 string
-		code                   pb.ErrorCode
-	}{
-		{"chat", "loop.echo", "one", true, nil, parent, 1, `{"value":"ok"}`, 0},
-		{"account", "loop.account", "one", true, nil, parent, 1, `{"value":"ok"}`, 0},
-		{"account event", "loop.account", "one", true, nil, &router.Invocation{PluginID: pluginID, Event: &pb.Event{AdapterInstanceId: proto.String("one")}}, 1, `{"value":"ok"}`, 0},
-		{"other instance", "loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
-		{"other chat", "loop.echo", "", false, &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", ChatId: "other"}, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
-		{"old account", "loop.account", "one", false, nil, parent, 1, `{"value":"ok"}`, 0},
-		{"explicit chat", "loop.echo", "", false, target, parent, 1, `{"value":"ok"}`, 0},
-		{"hook", "loop.echo", "one", true, nil, &router.Invocation{PluginID: pluginID, DefaultTarget: target, SendForbidden: true}, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			response := call(tc.action, tc.instance, tc.automatic, tc.to, tc.parent, tc.version, tc.params)
-			if response.Err.GetCode() != tc.code {
-				t.Fatalf("error=%v want=%v", response.Err, tc.code)
-			}
-			if tc.code == 0 {
-				result := &pb.ActionResponse{}
-				if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil || result.ResultJson != ` {"value": "ok", "platform_extra": true} ` {
-					t.Fatalf("result=%v error=%v", result, err)
-				}
-			}
-		})
-	}
-	if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, []string{"two"}); err != nil {
-		t.Fatal(err)
-	}
-	if response := call("loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`); response.Err != nil {
-		t.Fatal(response.Err)
-	}
-	for id, want := range map[string]string{"one": "6", "two": "1"} {
-		instance, _ := registry.Get(id)
-		result, safe := instance.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, ChatId: "chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "action-count"}}}}})
-		if safe != nil || len(result.GetPlatformMessageIds()) != 1 || result.PlatformMessageIds[0] != want {
-			t.Fatalf("instance=%s result=%v error=%v want=%s", id, result, safe, want)
+		registry.SetDefaults(map[string]string{"loop": "two"})
+		const pluginID = "bound-caller"
+		if err := store.AddInstall(ctx, state.Install{PluginID: pluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
+			t.Fatal(err)
 		}
-	}
+		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}
+		parent := &router.Invocation{PluginID: pluginID, DefaultTarget: target}
+		handler := mux.For(router.NewCaller(pluginID, "gen"))
+		call := func(name, instance string, automatic bool, to *pb.Target, parent *router.Invocation, version uint32, params string) wire.Response {
+			t.Helper()
+			request := &pb.ActionRequest{To: to, AdapterInstanceId: instance, Name: name, Version: version, ParamsJson: params, UseDefaultTarget: automatic}
+			encoded, err := proto.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return handler(ctx, &wire.Inbound{Target: wire.ServiceAction, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+		}
+		beforeOne, beforeTwo := actionCount(t, "one"), actionCount(t, "two")
+		var wantOne int
+		for _, tc := range []struct {
+			name, action, instance string
+			automatic              bool
+			to                     *pb.Target
+			parent                 *router.Invocation
+			version                uint32
+			params                 string
+			code                   pb.ErrorCode
+		}{
+			{"chat", "loop.echo", "one", true, nil, parent, 1, `{"value":"ok"}`, 0},
+			{"account", "loop.account", "one", true, nil, parent, 1, `{"value":"ok"}`, 0},
+			{"account event", "loop.account", "one", true, nil, &router.Invocation{PluginID: pluginID, Event: &pb.Event{AdapterInstanceId: proto.String("one")}}, 1, `{"value":"ok"}`, 0},
+			{"other instance", "loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
+			{"other chat", "loop.echo", "", false, &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", ChatId: "other"}, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
+			{"old account", "loop.account", "one", false, nil, parent, 1, `{"value":"ok"}`, 0},
+			{"explicit chat", "loop.echo", "", false, target, parent, 1, `{"value":"ok"}`, 0},
+			{"hook", "loop.echo", "one", true, nil, &router.Invocation{PluginID: pluginID, DefaultTarget: target, SendForbidden: true}, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				response := call(tc.action, tc.instance, tc.automatic, tc.to, tc.parent, tc.version, tc.params)
+				if response.Err.GetCode() != tc.code {
+					t.Fatalf("error=%v want=%v", response.Err, tc.code)
+				}
+				if tc.code == 0 {
+					wantOne++
+					result := &pb.ActionResponse{}
+					if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil || result.ResultJson != ` {"value": "ok", "platform_extra": true} ` {
+						t.Fatalf("result=%v error=%v", result, err)
+					}
+				}
+			})
+		}
+		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, []string{"two"}); err != nil {
+			t.Fatal(err)
+		}
+		if response := call("loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`); response.Err != nil {
+			t.Fatal(response.Err)
+		}
+		assertActionDelta(t, "one", beforeOne, wantOne)
+		assertActionDelta(t, "two", beforeTwo, 1)
+	})
 }
