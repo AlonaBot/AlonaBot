@@ -36,6 +36,8 @@
 
 ### Changed
 
+- **SDK 错误处理迁移**。发送等操作返回的本地消息编码错误现在保留原始原因。将 `err.(*errcode.Error)` 直接断言改为 `errcode.Of(err)` 查询错误码。如需错误详情，声明 `var sdkErr *errcode.Error` 后调用 `errors.As(err, &sdkErr)`。原始原因可通过 `errors.Is` 或 `errors.As` 查询。
+
 - **RPC 源码接口变更**。类型化 RPC 迁入 `sdk/rpc`，原 `sdk/service` 已移除。普通 RPC 使用 `rpc.Register` 注册，流式 RPC 使用 `rpc.RegisterStream` 注册，两者的 Handler 均改用 `*sdk.RPCContext`。完成迁移后，使用配套 SDK 重新构建组件。
 
 - **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `tool.Register`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `rpc.Register` 注册。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。

@@ -36,6 +36,8 @@
 
 ### Changed
 
+- **SDK error handling migration.** Local message encoding errors from operations such as send now retain their original cause. Replace direct `err.(*errcode.Error)` assertions with `errcode.Of(err)` to read the error code. For error details, declare `var sdkErr *errcode.Error` and call `errors.As(err, &sdkErr)`. Use `errors.Is` or `errors.As` to inspect the original cause.
+
 - **Breaking RPC source API change.** Typed RPCs move to `sdk/rpc`, and `sdk/service` has been removed. Register unary RPCs with `rpc.Register` and streaming RPCs with `rpc.RegisterStream`. Both handler types now receive `*sdk.RPCContext`. After migrating, rebuild affected components with the matching SDK.
 
 - **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `tool.Register` with a `*sdk.ToolContext` handler. If the same capability also needs an RPC endpoint, register it separately with `rpc.Register`. Tool policies retain their `plugin_id/name` identity, and existing route snapshots remain readable.
