@@ -13,6 +13,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 )
 
 // ErrNeedsConfirm 列出需要管理员显式确认的受影响对象。
@@ -225,6 +226,14 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	}))
 }
 
+// managementErrorBody 保留管理错误的安全消息，以及已提交的配置文件操作结果。
+type managementErrorBody struct {
+	Code      string `json:"code"`
+	Message   string `json:"safe_message"`
+	Committed bool   `json:"committed,omitempty"`
+	Result    any    `json:"result,omitempty"`
+}
+
 // errorResponse 把管理错误映射为 HTTP 状态与 JSON 错误体，需要确认时为 409 与 {"affected":[…]}。
 func errorResponse(err error) (status int, result any) {
 	var confirmation *ErrNeedsConfirm
@@ -260,16 +269,18 @@ func errorResponse(err error) (status int, result any) {
 	if errors.As(err, &lifecycleBusy) {
 		status = http.StatusConflict
 	}
-	// 只省略单条 typed 错误的重复错误码，保留包装与聚合的完整上下文。
-	message := err.Error()
-	if message == detail.Error() {
-		message = detail.Message
+	return status, managementErrorBody{
+		Code:    strings.TrimPrefix(detail.Code.String(), "ERROR_CODE_"),
+		Message: managementSafeMessage(err, detail),
 	}
-	result = struct {
-		Code    string `json:"code"`
-		Message string `json:"safe_message"`
-	}{strings.TrimPrefix(detail.Code.String(), "ERROR_CODE_"), message}
-	return status, result
+}
+
+// managementSafeMessage 省略单条类型化错误的重复错误码，保留包装与聚合中的完整原因。
+func managementSafeMessage(err error, detail *validate.Error) string {
+	if message := err.Error(); message != detail.Error() {
+		return message
+	}
+	return detail.Message
 }
 
 func decode(r *http.Request, target any) error {
@@ -284,10 +295,17 @@ func decode(r *http.Request, target any) error {
 	return nil
 }
 
+// respond 写入管理结果或错误；配置文件写入已提交时在错误体中保留结果。
 func respond(w http.ResponseWriter, result any, err error) {
 	status := http.StatusOK
 	if err != nil {
-		status, result = errorResponse(err)
+		code, body := errorResponse(err)
+		var committed *profile.CommittedError
+		if detail, ok := body.(managementErrorBody); ok && errors.As(err, &committed) {
+			detail.Committed, detail.Result = true, result
+			body = detail
+		}
+		status, result = code, body
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

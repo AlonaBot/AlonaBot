@@ -81,7 +81,7 @@ func (s *Service) Assign(ctx context.Context, instance, session string, profileI
 	if err := s.opt.Store.AssignProfile(ctx, instance, session, id); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }
 
 func validateSession(session, adapterID string) error {

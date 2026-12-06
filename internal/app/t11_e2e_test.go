@@ -453,7 +453,7 @@ func t11ConfirmationBindings(t *testing.T) {
 	// 2. 从真实探针 RPC 继承 Actor、线程、配置文件、权限范围、禁发标志和 trace。
 	const profileID = "tools-bound"
 	ctx := t.Context()
-	if err := h.store.CreateProfile(ctx, state.Profile{ID: profileID, Name: profileID}, ""); err != nil {
+	if err := h.store.CreateProfile(ctx, state.Profile{ID: profileID, Name: profileID}, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	profileTool := state.ProfileTool{ProfileID: profileID, PluginID: t11Provider, Name: "run", Policy: "allow"}

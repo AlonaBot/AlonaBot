@@ -97,5 +97,5 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	if err := s.opt.Store.PutProfilePlatform(ctx, state.ProfilePlatform{ProfileID: id, Settings: string(raw)}); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }

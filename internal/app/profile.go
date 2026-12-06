@@ -117,7 +117,7 @@ func (a *assembly) bootstrapProfiles(ctx context.Context, id string, schema *con
 	return nil
 }
 
-// notifyProfileOverrides 从新快照通知当前在线 Session；失败关闭原 Session，交还既有退出路径。
+// notifyProfileOverrides 从新快照通知在线 Session；失败时先让同一 Session 的在途请求写出响应，再关闭。
 func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err error) {
 	plugin, online := a.router.Plugin(id)
 	if !online || !plugin.Activated() {
@@ -129,7 +129,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, current.Session.Close())
+			current.Session.CloseAfterResponse(ctx, err)
 		}
 	}()
 
@@ -153,7 +153,7 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	}
 
 	// 2. 等待完整替换确认；任何发送、业务或协议错误沿原 Session 退出路径处理。
-	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, RejectOversize: true, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
 	if err != nil {
 		return err
 	}

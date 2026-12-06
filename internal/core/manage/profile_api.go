@@ -35,6 +35,7 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 	}})
 }
 
+// profileSchema 读取插件 Active 对应的 Schema；无 Active 或声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
 	active, err := s.opt.Store.Active(ctx, id)
 	if err != nil {
@@ -54,6 +55,7 @@ func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.S
 	return schema, nil
 }
 
+// profileRoutes 注册配置文件管理入口，并与安装和实例管理共用锁顺序。
 func (s *Service) profileRoutes(mux *http.ServeMux) {
 	register := func(pattern string, action func(*profile.Service, http.ResponseWriter, *http.Request)) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
@@ -218,6 +220,7 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 	})
 }
 
+// profileAssignmentID 解析指定的配置文件 ID，JSON null 清除指定。
 func profileAssignmentID(raw json.RawMessage) (*string, error) {
 	if len(raw) == 0 {
 		return nil, invalid("profile is required")
@@ -236,6 +239,7 @@ func (s *Service) RegisterProfiles(mux *router.Mux) {
 	}
 }
 
+// callProfile 执行固定配置文件服务；提交后失败时在同一响应中返回结果载荷和错误。
 func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 固定服务使用各自的 Protobuf 载荷，先校验元数据再解码。
 	var request proto.Message
@@ -254,7 +258,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	fail := func(err error) wire.Response {
 		var detail *validate.Error
 		if errors.As(err, &detail) {
-			return wire.Response{Err: &pb.ErrorInfo{Code: detail.Code, SafeMessage: detail.Message}}
+			return wire.Response{Err: &pb.ErrorInfo{Code: detail.Code, SafeMessage: managementSafeMessage(err, detail)}}
 		}
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 	}
@@ -365,8 +369,10 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 		if request.ProfileId != "" {
 			id = &request.ProfileId
 		}
-		if err := profiles.Assign(ctx, parent.DefaultTarget.GetAdapterInstanceId(), profile.TargetSession(parent.DefaultTarget), id); err != nil {
-			return fail(err)
+		partialErr = profiles.Assign(ctx, parent.DefaultTarget.GetAdapterInstanceId(), profile.TargetSession(parent.DefaultTarget), id)
+		var committed *profile.CommittedError
+		if partialErr != nil && !errors.As(partialErr, &committed) {
+			return fail(partialErr)
 		}
 		if s.opt.Router != nil {
 			s.opt.Router.CommandsChanged()
@@ -386,6 +392,11 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 				return fail(err)
 			}
 		}
+		current, err := summary()
+		if err != nil {
+			return fail(err)
+		}
+
 		reloading := selected.ID == profile.Default
 		if reloading {
 			configurations := s.configurations()
@@ -438,18 +449,13 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 				}()
 			})
 		} else {
-			if err := profiles.PatchPlugin(ctx, selected.ID, caller.PluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}}); err != nil {
-				return fail(err)
+			partialErr = s.changeProfileOverrides(ctx, profiles, caller.PluginID, func() error {
+				return profiles.PatchPlugin(ctx, selected.ID, caller.PluginID, profile.PluginPatch{Overrides: map[string]json.RawMessage{request.Path: value}})
+			})
+			var committed *profile.CommittedError
+			if partialErr != nil && !errors.As(partialErr, &committed) {
+				return fail(partialErr)
 			}
-			if s.opt.NotifyProfileOverrides != nil {
-				if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
-					return fail(err)
-				}
-			}
-		}
-		current, err := summary()
-		if err != nil {
-			return fail(err)
 		}
 		response = &pb.ProfileSetResponse{Profile: current, Reloading: reloading}
 	case *pb.ProfileReplaceFieldRequest:
@@ -486,37 +492,35 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			snapshot.Pending = pending
 			previous = &snapshot
 		}
-		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw, previous)
+		all, err := profiles.List(ctx)
 		if err != nil {
 			return fail(err)
 		}
-		if len(rewritten.UpdatedProfileIDs) > 0 && s.opt.NotifyProfileOverrides != nil {
-			if err := s.opt.NotifyProfileOverrides(ctx, caller.PluginID); err != nil {
-				partialErr = errors.Join(partialErr, err)
-			}
-		}
-		result := &pb.ProfileReplaceFieldResponse{
-			UpdatedBase:    false,
-			UpdatedPending: rewritten.UpdatedPending,
-		}
-		if len(rewritten.UpdatedProfileIDs) > 0 {
-			all, err := profiles.List(ctx)
-			if err != nil {
-				return fail(err)
-			}
-			byID := make(map[string]profile.Summary, len(all))
-			for _, item := range all {
-				byID[item.ID] = item
-			}
-			for _, id := range rewritten.UpdatedProfileIDs {
-				if item, ok := byID[id]; ok {
-					result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: item.ID, Name: item.Name, Sessions: uint64(item.Sessions)})
-				}
-			}
+		byID := make(map[string]profile.Summary, len(all))
+		for _, item := range all {
+			byID[item.ID] = item
 		}
 
+		rewritten, err := s.opt.Store.RewriteProfileFieldReferences(ctx, caller.PluginID, request.Path, oldRaw, newRaw, previous, profile.OverrideValidator(caller.PluginID, schema))
+		if err != nil {
+			return fail(err)
+		}
+		result := &pb.ProfileReplaceFieldResponse{
+			UpdatedPending: rewritten.UpdatedPending,
+		}
+		for _, id := range rewritten.UpdatedProfileIDs {
+			item := byID[id]
+			result.UpdatedProfiles = append(result.UpdatedProfiles, &pb.ProfileSummary{Id: id, Name: item.Name, Sessions: uint64(item.Sessions)})
+		}
+
+		if len(rewritten.UpdatedProfileIDs) > 0 {
+			partialErr = s.notifyProfileOverrides(ctx, caller.PluginID)
+		}
 		if rewritten.UpdatedBase || previous != nil {
 			applied, err := s.publishRewrittenBase(ctx, caller.PluginID, request.AdminGrant, rewritten)
+			if err != nil && len(rewritten.UpdatedProfileIDs) == 0 && !rewritten.UpdatedPending {
+				return fail(err)
+			}
 			result.UpdatedBase = applied && rewritten.UpdatedBase
 			partialErr = errors.Join(partialErr, err)
 		}
@@ -535,9 +539,12 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	return result
 }
 
+// changeProfileOverrides 在写入提交后刷新命令与在线覆盖，并汇总提交后发生的错误。
 func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.Service, pluginID string, change func() error) error {
+	// 1. 全局编辑需要比较各插件的有效覆盖，单插件编辑直接通知目标。
 	ids := []string{pluginID}
-	if pluginID == "" {
+	before := make(map[string]map[string]map[string]json.RawMessage)
+	if pluginID == "" && s.opt.NotifyProfileOverrides != nil {
 		plugins, err := profiles.Plugins(profile.Default)
 		if err != nil {
 			return err
@@ -545,26 +552,42 @@ func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.
 		ids = nil
 		for _, plugin := range plugins {
 			ids = append(ids, plugin.PluginID)
+			before[plugin.PluginID] = profiles.Overrides(plugin.PluginID)
 		}
 	}
-	before := make(map[string]map[string]map[string]json.RawMessage, len(ids))
-	for _, id := range ids {
-		before[id] = profiles.Overrides(id)
-	}
-	if err := change(); err != nil {
-		return err
+
+	// 2. 写入失败直接返回，已提交的写入继续发布在线状态。
+	changeErr := change()
+	var committed *profile.CommittedError
+	if changeErr != nil && !errors.As(changeErr, &committed) {
+		return changeErr
 	}
 	if s.opt.Router != nil {
 		s.opt.Router.CommandsChanged()
 	}
 	if s.opt.NotifyProfileOverrides == nil {
-		return nil
+		return changeErr
 	}
+
+	// 3. 刷新失败时跳过旧快照比较，在线通知会重新读取已提交的覆盖。
 	var failures []error
 	for _, id := range ids {
-		if pluginID != "" || !reflect.DeepEqual(before[id], profiles.Overrides(id)) {
-			failures = append(failures, s.opt.NotifyProfileOverrides(ctx, id))
+		if changeErr != nil || pluginID != "" || !reflect.DeepEqual(before[id], profiles.Overrides(id)) {
+			failures = append(failures, s.notifyProfileOverrides(ctx, id))
 		}
 	}
-	return errors.Join(failures...)
+	if err := errors.Join(failures...); err != nil {
+		return &profile.CommittedError{Err: errors.Join(changeErr, err)}
+	}
+	return changeErr
+}
+
+// notifyProfileOverrides 交付已提交的覆盖更新，并保留通知错误及其插件身份。
+func (s *Service) notifyProfileOverrides(ctx context.Context, pluginID string) error {
+	if s.opt.NotifyProfileOverrides != nil {
+		if err := s.opt.NotifyProfileOverrides(ctx, pluginID); err != nil {
+			return fmt.Errorf("notify profile overrides for %s: %w", pluginID, err)
+		}
+	}
+	return nil
 }

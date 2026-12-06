@@ -126,5 +126,5 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	if err := s.opt.Store.PutProfileTools(ctx, rows); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }

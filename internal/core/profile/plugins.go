@@ -5,9 +5,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -35,8 +37,8 @@ type PluginPatch struct {
 	Overrides map[string]json.RawMessage `json:"overrides"`
 }
 
-func (s *Service) invalidReason(pluginID, path string, value json.RawMessage) string {
-	schema := s.schemas[pluginID]
+// invalidReason 返回覆盖与当前 Schema 不符的原因，空串表示覆盖有效。
+func invalidReason(schema *configschema.Schema, path string, value json.RawMessage) string {
 	if schema == nil {
 		return "schema unavailable"
 	}
@@ -51,10 +53,15 @@ func (s *Service) invalidReason(pluginID, path string, value json.RawMessage) st
 
 // Overrides 返回全部配置文件中仍符合 Active schema 的覆盖值副本。
 func (s *Service) Overrides(pluginID string) map[string]map[string]json.RawMessage {
+	return effectiveOverrides(s.schemas[pluginID], pluginID, s.snapshot.Overrides)
+}
+
+// effectiveOverrides 投影指定插件实际下发的非默认配置文件覆盖，省略空配置文件。
+func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []state.ProfileOverride) map[string]map[string]json.RawMessage {
 	result := map[string]map[string]json.RawMessage{}
-	for _, row := range s.snapshot.Overrides {
+	for _, row := range rows {
 		value := json.RawMessage(row.Value)
-		if row.PluginID != pluginID || row.ProfileID == Default || s.invalidReason(pluginID, row.Path, value) != "" {
+		if row.PluginID != pluginID || row.ProfileID == Default || invalidReason(schema, row.Path, value) != "" {
 			continue
 		}
 		if result[row.ProfileID] == nil {
@@ -63,6 +70,27 @@ func (s *Service) Overrides(pluginID string) map[string]map[string]json.RawMessa
 		result[row.ProfileID][row.Path] = bytes.Clone(value)
 	}
 	return result
+}
+
+// OverrideValidator 绑定当前 Schema，返回只读取候选覆盖行的插件预算校验回调。
+func OverrideValidator(pluginID string, schema *configschema.Schema) state.ProfileOverrideValidator {
+	return func(rows []state.ProfileOverride) error {
+		return checkOverridesLimit(effectiveOverrides(schema, pluginID, rows))
+	}
+}
+
+// validateCopiedOverrides 按插件校验事务中实际复制后的覆盖全集。
+func (s *Service) validateCopiedOverrides(rows []state.ProfileOverride) error {
+	byPlugin := make(map[string][]state.ProfileOverride)
+	for _, row := range rows {
+		byPlugin[row.PluginID] = append(byPlugin[row.PluginID], row)
+	}
+	for pluginID, schema := range s.schemas {
+		if err := OverrideValidator(pluginID, schema)(byPlugin[pluginID]); err != nil {
+			return fmt.Errorf("validate copied overrides for %s: %w", pluginID, err)
+		}
+	}
+	return nil
 }
 
 // Plugins 列出已安装插件与 Agent，另列失效覆盖；秘密及 schema 不可用时的原值不公开。
@@ -91,7 +119,7 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 					if s.publicOverride(in.PluginID, row.Path) {
 						plugin.Overrides[row.Path] = value
 					}
-					if reason := s.invalidReason(in.PluginID, row.Path, value); reason != "" {
+					if reason := invalidReason(s.schemas[in.PluginID], row.Path, value); reason != "" {
 						plugin.Invalid = append(plugin.Invalid, Invalid{row.Path, reason})
 					}
 				}
@@ -125,7 +153,7 @@ func (s *Service) publicOverride(pluginID, path string) bool {
 	return true
 }
 
-// PatchPlugin 先校验全部覆盖与序列化集合大小，再原子写入开关与覆盖。
+// PatchPlugin 校验新值并原子提交开关与覆盖；更新后的插件覆盖集合超限时回滚。
 func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch PluginPatch) error {
 	if _, err := s.find(id); err != nil {
 		return err
@@ -138,48 +166,34 @@ func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch Pl
 	}
 
 	// 1. null 允许移除已失效的旧字段；新覆盖必须按 Active schema 校验。
-	all := s.Overrides(pluginID)
-	for path, value := range patch.Overrides {
-		if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			delete(all[id], path)
-			continue
-		}
-		schema := s.schemas[pluginID]
-		if schema == nil {
-			return invalid("profile validation failed at " + path + ": active schema is unavailable")
-		}
-		if err := schema.ValidateProfileValue(path, value); err != nil {
-			return err
-		}
-		if all[id] == nil {
-			all[id] = map[string]json.RawMessage{}
-		}
-		all[id][path] = value
-	}
-
-	// 2. 每个插件的全部配置文件共用同一 4 MiB 覆盖集合预算。
-	for profile, values := range all {
-		if len(values) == 0 {
-			delete(all, profile)
-		}
-	}
-	if err := checkOverridesLimit(all); err != nil {
-		return err
-	}
+	schema := s.schemas[pluginID]
 	normalized := make(map[string]json.RawMessage, len(patch.Overrides))
 	for path, value := range patch.Overrides {
+		if !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			if schema == nil {
+				return invalid("profile validation failed at " + path + ": active schema is unavailable")
+			}
+			if err := schema.ValidateProfileValue(path, value); err != nil {
+				return err
+			}
+		}
 		var compact bytes.Buffer
 		if err := json.Compact(&compact, value); err != nil {
 			return err
 		}
 		normalized[path] = compact.Bytes()
 	}
-	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, patch.Enabled, normalized); err != nil {
+
+	// 2. 与开关一起提交覆盖，并在事务内校验插件的完整有效集合。
+	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, patch.Enabled, normalized, OverrideValidator(pluginID, schema)); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+
+	// 3. 刷新读快照，保留已提交写入的状态。
+	return s.refreshAfterCommit(ctx)
 }
 
+// checkOverridesLimit 用下发 JSON 的完整字节数校验一个插件的覆盖预算。
 func checkOverridesLimit(all map[string]map[string]json.RawMessage) error {
 	raw, err := json.Marshal(all)
 	if err != nil {
@@ -191,7 +205,7 @@ func checkOverridesLimit(all map[string]map[string]json.RawMessage) error {
 	return nil
 }
 
-// Prune 只删除此快照中列为失效的覆盖，返回实际删除的路径。
+// Prune 删除此快照中失效的覆盖，提交后的刷新失败仍返回已删除路径。
 func (s *Service) Prune(ctx context.Context, id, pluginID string) ([]string, error) {
 	plugins, err := s.Plugins(id)
 	if err != nil {
@@ -210,8 +224,8 @@ func (s *Service) Prune(ctx context.Context, id, pluginID string) ([]string, err
 			}
 		}
 	}
-	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, nil, values); err != nil {
+	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, nil, values, nil); err != nil {
 		return nil, err
 	}
-	return removed, s.refresh(ctx)
+	return removed, s.refreshAfterCommit(ctx)
 }

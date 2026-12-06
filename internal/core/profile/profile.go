@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -37,6 +38,17 @@ type Summary struct {
 	Profile
 	Sessions int `json:"sessions"`
 }
+
+// CommittedError 保留配置文件写入已提交后发生的错误。
+type CommittedError struct {
+	Err error
+}
+
+// Error 返回提交后失败的完整原因。
+func (e *CommittedError) Error() string { return e.Err.Error() }
+
+// Unwrap 交还提交后的原始错误。
+func (e *CommittedError) Unwrap() error { return e.Err }
 
 // Options 绑定同一个 Core 的状态、设置与 Active schema 读取入口。
 type Options struct {
@@ -77,6 +89,7 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	return s, nil
 }
 
+// refresh 读取状态库的新快照；读取失败时保留原快照。
 func (s *Service) refresh(ctx context.Context) error {
 	snapshot, err := s.opt.Store.Profiles(ctx)
 	if err != nil {
@@ -84,6 +97,14 @@ func (s *Service) refresh(ctx context.Context) error {
 	}
 	slices.SortFunc(snapshot.Profiles, func(a, b state.Profile) int { return cmp.Compare(a.Sequence, b.Sequence) })
 	s.snapshot = snapshot
+	return nil
+}
+
+// refreshAfterCommit 刷新已提交写入的快照，读取失败时保留提交状态和错误。
+func (s *Service) refreshAfterCommit(ctx context.Context) error {
+	if err := s.refresh(ctx); err != nil {
+		return &CommittedError{Err: fmt.Errorf("refresh profile snapshot: %w", err)}
+	}
 	return nil
 }
 
@@ -150,8 +171,9 @@ func (s *Service) uniqueName(name, except string) error {
 	return nil
 }
 
-// Create 新建配置文件，可复制已有设置，保留来源配置文件的会话指定。
+// Create 新建配置文件，可复制已有设置，保留来源配置文件的会话指定。提交后的刷新失败仍返回新配置文件。
 func (s *Service) Create(ctx context.Context, name, color, copyFrom string) (Profile, error) {
+	// 1. 校验显示属性和复制来源。
 	name, err := validName(name)
 	if err != nil {
 		return Profile{}, err
@@ -167,22 +189,15 @@ func (s *Service) Create(ctx context.Context, name, color, copyFrom string) (Pro
 			return Profile{}, err
 		}
 	}
+
+	// 2. 用新 ID 提交创建，任一插件的复制结果超限即回滚。
 	row := state.Profile{ID: rand.Text(), Name: name, Color: color}
-	if copyFrom != "" {
-		for pluginID := range s.schemas {
-			all := s.Overrides(pluginID)
-			if values := all[copyFrom]; len(values) > 0 {
-				all[row.ID] = values
-			}
-			if err := checkOverridesLimit(all); err != nil {
-				return Profile{}, err
-			}
-		}
-	}
-	if err := s.opt.Store.CreateProfile(ctx, row, copyFrom); err != nil {
+	if err := s.opt.Store.CreateProfile(ctx, row, copyFrom, s.validateCopiedOverrides); err != nil {
 		return Profile{}, err
 	}
-	return Profile{row.ID, row.Name, row.Color}, s.refresh(ctx)
+
+	// 3. 返回已提交的配置文件，供调用方处理快照刷新失败。
+	return Profile{row.ID, row.Name, row.Color}, s.refreshAfterCommit(ctx)
 }
 
 // Rename 修改给出的名称或颜色，省略的项保持原值。
@@ -208,7 +223,7 @@ func (s *Service) Rename(ctx context.Context, id string, name, color *string) er
 	if err := s.opt.Store.UpdateProfile(ctx, id, name, color); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }
 
 // Delete 删除配置文件及其指定，使会话回到下一级选择；default 返回 INVALID_ARGUMENT。
@@ -222,7 +237,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if err := s.opt.Store.DeleteProfile(ctx, id); err != nil {
 		return err
 	}
-	return s.refresh(ctx)
+	return s.refreshAfterCommit(ctx)
 }
 
 func (s *Service) plugin(id string) (state.Install, error) {
