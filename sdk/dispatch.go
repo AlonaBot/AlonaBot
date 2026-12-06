@@ -229,12 +229,15 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 // Match 返回本次 Regex 的捕获组，包含下标 0 的整体匹配；其他路由返回 nil。
 func (c *invocation) Match() []string { return c.match }
 
+// commandArguments 根据已登记签名把协议参数解码为反射实参，保留首个参数错误。
 func commandArguments(command command, invocation *pb.CommandInvocation, target *pb.Target) ([]reflect.Value, error) {
 	// 1. 在协议边界核对载荷与注册描述；Handler 签名已在 collect 时检查。
 	params := command.spec.GetParams()
 	if invocation == nil || len(invocation.GetArgs()) != len(params) {
 		return nil, errors.New("command arguments or handler do not match the registered signature")
 	}
+
+	// 2. 按签名创建位置实参或结构体实参，再写入 Core 已解析的参数值。
 	handlerType := reflect.TypeOf(command.Handler)
 	args := make([]reflect.Value, handlerType.NumIn())
 	if command.structure != nil {
@@ -252,7 +255,6 @@ func commandArguments(command command, invocation *pb.CommandInvocation, target 
 			typ = handlerType.In(i + 1)
 		}
 
-		// 2. 只赋入 Core 已解析的值；缺失的可选指针保持 nil。
 		value, err := commandArgument(arg, param, typ, target)
 		if err != nil {
 			return nil, err
@@ -266,6 +268,7 @@ func commandArguments(command command, invocation *pb.CommandInvocation, target 
 	return args, nil
 }
 
+// commandArgument 校对单个已解析参数并转换为 Handler 类型，缺少可选值时返回该类型的零值。
 func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type, target *pb.Target) (reflect.Value, error) {
 	if arg.GetValue() == nil {
 		if param.GetRequired() || param.DefaultValue != nil {
@@ -314,6 +317,7 @@ func decodeInvocation(payload wire.Payload, message proto.Message) error {
 	return nil
 }
 
+// dispatchError 以指定错误码与安全文案构造无载荷的分发响应。
 func dispatchError(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }

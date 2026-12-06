@@ -89,8 +89,10 @@ func registerCommands(p *sdk.Plugin) {
 	})
 }
 
+// echoText 用当前命令的默认会话回复传入的文本。
 func echoText(c *sdk.CommandContext, text string) error { return c.Reply(text) }
 
+// add 追加一条笔记并回复确认，即使回复失败也保留笔记。
 func (b *notebook) add(c *sdk.CommandContext, text string) error {
 	b.mu.Lock()
 	b.notes = append(b.notes, text)
@@ -98,14 +100,17 @@ func (b *notebook) add(c *sdk.CommandContext, text string) error {
 	return c.Reply(c.T("echo.added"))
 }
 
+// snapshot 在持锁期间复制当前笔记，返回与内部切片分离的快照。
 func (b *notebook) snapshot() NotesSnapshot {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return NotesSnapshot{Notes: append([]string{}, b.notes...)}
 }
 
+// list 回复当前笔记快照，列表为空时发送本地化提示。
 func (b *notebook) list(c *sdk.CommandContext) error { return replyNotes(c, b.snapshot().Notes) }
 
+// listPublished 回复最近一次已发布的笔记快照。
 func (b *notebook) listPublished(c *sdk.CommandContext) error {
 	b.mu.Lock()
 	notes := slices.Clone(b.published)
@@ -113,6 +118,7 @@ func (b *notebook) listPublished(c *sdk.CommandContext) error {
 	return replyNotes(c, notes)
 }
 
+// replyNotes 逐行回复笔记，无笔记时回复本地化的空列表提示。
 func replyNotes(c *sdk.CommandContext, notes []string) error {
 	if len(notes) == 0 {
 		return c.Reply(c.T("echo.empty"))
@@ -120,6 +126,7 @@ func replyNotes(c *sdk.CommandContext, notes []string) error {
 	return c.Reply(strings.Join(notes, "\n"))
 }
 
+// calculate 返回两个参数的整数和，超出 int64 范围时返回 InvalidArgument。
 func calculate(c *sdk.CommandContext, args Calculation) (message.Content, error) {
 	if args.B > 0 && args.A > math.MaxInt64-args.B || args.B < 0 && args.A < math.MinInt64-args.B {
 		return nil, errcode.InvalidArgument.New("sum overflows int64")
@@ -127,6 +134,7 @@ func calculate(c *sdk.CommandContext, args Calculation) (message.Content, error)
 	return message.Text(strconv.FormatInt(args.A+args.B, 10)), nil
 }
 
+// ask 发送本地化提示，等待续接事件后将答案填入回复。
 func ask(c *sdk.ContinuationContext) error {
 	if err := c.Reply(c.T("echo.question")); err != nil {
 		return err

@@ -158,6 +158,7 @@ func (v Values) WithOverrides(overrides map[string]json.RawMessage) (Values, err
 	return values, err
 }
 
+// entry 从当前配置视图读取已声明字段，缺少声明时以完整路径触发 panic。
 func (v Values) entry(key string) valueEntry {
 	if resolved, ok := dbhook.ResolveConfig(&v); ok {
 		return resolved.entry(key)
@@ -169,6 +170,7 @@ func (v Values) entry(key string) valueEntry {
 	return entry
 }
 
+// get 返回已声明且类型匹配的值，缺少声明或类型不匹配时触发 panic。
 func (v Values) get(key, typ string) any {
 	entry := v.entry(key)
 	if entry.typ != typ {
@@ -177,6 +179,7 @@ func (v Values) get(key, typ string) any {
 	return entry.value
 }
 
+// wrongType 以已解析配置视图的完整字段路径报告实际类型和期望类型，并触发 panic。
 func (v Values) wrongType(key, actual, want string) {
 	if resolved, ok := dbhook.ResolveConfig(&v); ok {
 		resolved.wrongType(key, actual, want)
@@ -185,6 +188,7 @@ func (v Values) wrongType(key, actual, want string) {
 	panic(fmt.Sprintf("config key %q is %s, not %s", valuePath(v.path, key), actual, want))
 }
 
+// valuePath 将字段名追加到点分隔路径，根部不加分隔符。
 func valuePath(parent, key string) string {
 	if parent == "" {
 		return key
@@ -215,6 +219,7 @@ func newValues(schema, raw []byte) (Values, error) {
 	return decodeValues(fields, raw, "", &valueSource{schema: description, raw: bytes.Clone(raw)})
 }
 
+// decodeValues 按声明解码对象字段，任一字段失败时返回零值及完整字段路径。
 func decodeValues(declarations map[string]valueDeclaration, raw []byte, path string, source *valueSource) (Values, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
@@ -231,6 +236,7 @@ func decodeValues(declarations map[string]valueDeclaration, raw []byte, path str
 	return values, nil
 }
 
+// decodeValue 按已校验的字段声明解码一个配置值，为嵌套视图传递路径和配置来源。
 func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (valueEntry, error) {
 	entry := valueEntry{typ: declaration.Type}
 	var err error
@@ -292,6 +298,7 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 	return entry, err
 }
 
+// decodeTemplate 解码已选模板的配置并记录模板键，未选模板时只保留配置路径和来源。
 func decodeTemplate(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (Template, error) {
 	if len(raw) == 0 {
 		return Template{Values: Values{path: path, source: source}}, nil

@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
+// TestShowcase 验证示例配置、命令参数与用法、提醒投递和取消后的持久状态。
 func TestShowcase(t *testing.T) {
 	p := New()
 	var ctx context.Context

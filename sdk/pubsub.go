@@ -19,6 +19,7 @@ import (
 type subscriptionRegistry = registry.Subscriptions[*SubscriptionContext]
 type subscriptionRoute = registry.Subscription[*SubscriptionContext]
 
+// collectSubscriptions 清空本轮订阅登记和错误后重放构建器，将已完成的订阅写入注册快照并返回聚合错误。
 func collectSubscriptions(root *Plugin, reg *registration) error {
 	r := &root.subscriptions
 	r.Subscriptions = nil
@@ -33,6 +34,7 @@ func collectSubscriptions(root *Plugin, reg *registration) error {
 	return errors.Join(r.Errs...)
 }
 
+// appendSubscriptionRoutes 将订阅描述的副本追加到注册载荷的 Routes，保留已有路由。
 func appendSubscriptionRoutes(reg *registration, registration *pb.Register) {
 	for _, sub := range reg.subscriptions {
 		registration.Routes = append(registration.Routes, proto.Clone(sub.Descriptor).(*pb.RouteDescriptor))
@@ -130,6 +132,7 @@ func subscriptionEvents(a *activation, reg *registration) func(*pb.Envelope, fun
 	}
 }
 
+// invokeSubscription 在 Session 生命周期内分发 Bus 事件，退出时释放投递额度且不发送响应。
 func invokeSubscription(a *activation, routes map[string]subscriptionRoute, delivery subscriptionDelivery) {
 	defer delivery.release()
 	if !a.l.runtime.beginCallback() {

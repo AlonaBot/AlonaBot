@@ -88,6 +88,7 @@ func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	return r
 }
 
+// owner 返回所有命令分组共用的根命令登记对象。
 func (r *CommandGroup) owner() *CommandGroup {
 	return &r.plugin.commands
 }
@@ -134,10 +135,12 @@ func (r *CommandGroup) On(eventType eventapi.Type) *EventBuilder {
 	return b
 }
 
+// text 用已构造的文本匹配描述开启当前分组的命令登记。
 func (r *CommandGroup) text(spec *pb.CommandSpec) *commandBuilder {
 	return r.start(command{spec: spec}, false)
 }
 
+// start 将命令及其所属子插件写入新构建器，加入根登记对象等待收集。
 func (r *CommandGroup) start(c command, invalid bool) *commandBuilder {
 	r.plugin.checkRegistration()
 	c.subID = r.subID
@@ -158,6 +161,7 @@ type commandBuilder struct {
 	idSet       bool // 显式空 ID 仍交给注册校验拒绝。
 }
 
+// touch 检查构建器仍可登记，记录在 Handle 后继续修改的无效顺序。
 func (b *commandBuilder) touch() {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
@@ -407,6 +411,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	r.add(c)
 }
 
+// defaultCommandRouteID 按匹配方式及表达式或样式生成缺省路由 ID。
 func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	switch spec.GetMatch() {
 	case pb.CommandMatch_COMMAND_MATCH_REGEX:
@@ -419,6 +424,7 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	}
 }
 
+// invalidCommand 使用给定文案构造 InvalidArgument 命令错误。
 func invalidCommand(format string, args ...any) *Error {
 	return &Error{Code: errcode.InvalidArgument, Message: fmt.Sprintf(format, args...)}
 }
@@ -514,6 +520,7 @@ type scheduleRegistry struct {
 	errs     []error
 }
 
+// Every 创建固定间隔任务的构建器并登记到当前插件。
 func (r *scheduleRegistry) Every(jobID string, d time.Duration) *ScheduleBuilder {
 	r.plugin.checkRegistration()
 	b := &ScheduleBuilder{registry: r, every: true, schedule: schedule{JobID: jobID, Interval: d}}
@@ -521,6 +528,7 @@ func (r *scheduleRegistry) Every(jobID string, d time.Duration) *ScheduleBuilder
 	return b
 }
 
+// Cron 创建 cron 任务的构建器并登记到当前插件。
 func (r *scheduleRegistry) Cron(jobID, expr string) *ScheduleBuilder {
 	r.plugin.checkRegistration()
 	b := &ScheduleBuilder{registry: r, schedule: schedule{JobID: jobID, Cron: expr}}
@@ -528,6 +536,7 @@ func (r *scheduleRegistry) Cron(jobID, expr string) *ScheduleBuilder {
 	return b
 }
 
+// collect 清空已收集任务与错误，重新验证构建器并登记合法任务。
 func (r *scheduleRegistry) collect() {
 	r.jobs, r.errs = nil, nil
 	for _, b := range r.builders {

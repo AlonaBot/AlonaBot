@@ -377,10 +377,16 @@ func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callbac
 // preparationInterrupted 保留断链原因，同时标识它已取消准备期 lifetime。
 type preparationInterrupted struct{ cause error }
 
-func (e *preparationInterrupted) Error() string        { return e.cause.Error() }
-func (e *preparationInterrupted) Unwrap() error        { return e.cause }
+// Error 保留准备阶段被打断的底层错误文案。
+func (e *preparationInterrupted) Error() string { return e.cause.Error() }
+
+// Unwrap 返回导致准备阶段被打断的原始错误。
+func (e *preparationInterrupted) Unwrap() error { return e.cause }
+
+// Is 将准备阶段被打断也识别为 context.Canceled。
 func (e *preparationInterrupted) Is(target error) bool { return target == context.Canceled }
 
+// readPrepared 校验 Core 的准备结果并返回 PREPARED，收到拒绝或身份无效时关闭连接。
 func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, error) {
 	env, err := conn.ReadFrame()
 	if err != nil {
@@ -404,6 +410,7 @@ func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, er
 	return nil, fmt.Errorf("unexpected %s during preparation", env.GetKind())
 }
 
+// prepareMigrations 等待声明的迁移结果，同代次恢复时沿用已应用记录；到期后在途回调仍由 Session 跟踪。
 func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.DatabaseDescriptor) (*pb.MigrationState, error) {
 	type result struct {
 		state *pb.MigrationState
@@ -479,6 +486,7 @@ var streamSessions = struct {
 	targets map[*wire.Session]map[streamTarget]*streamThrottle
 }{targets: make(map[*wire.Session]map[streamTarget]*streamThrottle)}
 
+// sessionStreamThrottle 取得同一 Session 和完整目标共用的编辑节流器，Session 结束后清理其全部目标。
 func sessionStreamThrottle(session *wire.Session, target *pb.Target) *streamThrottle {
 	key := streamTarget{target.AdapterId, target.AdapterInstanceId, target.AccountId, target.ChatId, target.GetThreadId(), target.ThreadId != nil}
 	streamSessions.Lock()
@@ -504,6 +512,7 @@ func sessionStreamThrottle(session *wire.Session, target *pb.Target) *streamThro
 	return throttle
 }
 
+// acquire 为一次流式编辑占用令牌，按 wait 决定等待或立即返回 false。只有成功占用后才须调用 release。
 func (s *streamThrottle) acquire(ctx context.Context, done <-chan struct{}, wait bool) (bool, error) {
 	// 排队与间隔等待都监听取消；未到刷新时机的增量留在调用者缓存中。
 	if wait {
@@ -552,6 +561,7 @@ func (s *streamThrottle) acquire(ctx context.Context, done <-chan struct{}, wait
 	return true, nil
 }
 
+// release 记录本次编辑完成时间并归还令牌，从完成时刻计算下一次编辑间隔。
 func (s *streamThrottle) release() {
 	// 从 RPC 完成时计时，确保阻塞或调度延迟也不会缩短实际 Edit 发起间隔。
 	s.last = time.Now()

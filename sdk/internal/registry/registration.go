@@ -93,9 +93,9 @@ type Tool struct {
 type Access int
 
 const (
-	AccessPrivate Access = iota
-	AccessAllowlist
-	AccessPublic
+	AccessPrivate   Access = iota // 仅允许所属插件调用。
+	AccessAllowlist               // 允许所属插件及明确准入的调用者。
+	AccessPublic                  // 允许任意通过协议准入的插件调用。
 )
 
 // ServiceBuilder 保存收集前可修改的服务声明。

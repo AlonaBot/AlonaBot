@@ -46,6 +46,7 @@ func Install(ctx context.Context, source string) (Info, []string, error) {
 	return fromProto(result.GetPackage()), result.GetAffected(), err
 }
 
+// fromProto 将协议包记录转换为公开 SDK 查询结果。
 func fromProto(info *pb.PackageInfo) Info {
 	return Info{ID: info.GetId(), Name: info.GetName(), Version: info.GetVersion(), Role: manifest.Role(info.GetRole()), Enabled: info.GetEnabled(), Source: info.GetSource()}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// optional 为非零值分配协议可选字段，零值返回 nil。
 func optional[T comparable](value T) *T {
 	var zero T
 	if value == zero {
@@ -23,12 +24,16 @@ func optional[T comparable](value T) *T {
 	}
 	return &value
 }
+
+// timestamp 将非零 Unix 毫秒转成时间，零值表示未提供时间。
 func timestamp(ms int64) time.Time {
 	if ms == 0 {
 		return time.Time{}
 	}
 	return time.UnixMilli(ms)
 }
+
+// milliseconds 将已知时间转成 Unix 毫秒，零时间返回 0。
 func milliseconds(t time.Time) int64 {
 	if t.IsZero() {
 		return 0

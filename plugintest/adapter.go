@@ -141,10 +141,12 @@ func (a *testInstance) record(ctx context.Context, op string, to string, edited 
 	return result, safe
 }
 
+// call 用实例身份、目标和当前 trace 构造平台调用记录。
 func (a *testInstance) call(ctx context.Context, operation, to string) Call {
 	return Call{Operation: operation, AdapterID: a.config.AdapterID, InstanceID: a.config.InstanceID, AccountID: a.config.AccountID, To: to, TraceID: wire.TraceID(ctx)}
 }
 
+// capture 递归读取消息中的媒体，失败时返回已经收集的媒体与原始错误。
 func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Media, error) {
 	var result []Media
 	for _, segment := range chain {

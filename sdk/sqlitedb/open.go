@@ -74,6 +74,7 @@ func OpenFile(ctx context.Context, path string) (*sql.DB, error) {
 	return openFile(ctx, path, true)
 }
 
+// openFile 打开或按许可创建 SQLite 文件，校验连接设置，失败时关闭已打开的数据库。
 func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 	// 1. 将文件路径编码为 URI，mode=rw 在 SQLite 打开时阻止丢失文件被重新创建。
 	if path == "" || strings.ContainsAny(path, "?#") {
@@ -126,6 +127,7 @@ func ReadPragmas(ctx context.Context, db *sql.DB) (PragmaValues, error) {
 	return values, err
 }
 
+// checkPragmas 核对已生效的 SQLite 设置和受管数据库要求是否一致。
 func checkPragmas(ctx context.Context, db *sql.DB) error {
 	values, err := ReadPragmas(ctx, db)
 	if err != nil {

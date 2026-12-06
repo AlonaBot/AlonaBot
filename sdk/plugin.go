@@ -100,6 +100,7 @@ func (p *Plugin) checkRegistration() {
 	}
 }
 
+// callback 记录生命周期回调的登记，重复登记时追加收集错误。
 func (p *Plugin) callback(name string) {
 	p.checkRegistration()
 	if p.callbacks[name] {
@@ -144,6 +145,7 @@ func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) 
 	p.onConfigChanged = fn
 }
 
+// setConfig 发布指定修订的基础配置，丢弃先前的配置操作及全部 Profile 覆盖。
 func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 	p.configUpdates = nil
 	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
@@ -157,12 +159,14 @@ func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder 
 	return b
 }
 
+// every 登记固定间隔任务的构建器，并记录任务归属的子插件 ID。
 func (r *pluginScope) every(jobID string, d time.Duration) *ScheduleBuilder {
 	b := r.plugin.schedules.Every(jobID, d)
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
+// cron 登记 cron 任务的构建器，并记录任务归属的子插件 ID。
 func (r *pluginScope) cron(jobID, expr string) *ScheduleBuilder {
 	b := r.plugin.schedules.Cron(jobID, expr)
 	r.plugin.jobSubPlugins[jobID] = r.subID

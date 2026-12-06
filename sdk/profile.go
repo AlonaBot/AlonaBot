@@ -19,6 +19,7 @@ type configSnapshot struct {
 	overrides map[string]map[string]json.RawMessage
 }
 
+// setProfileOverrides 校验覆盖全集并原子发布，失败时继续使用原配置快照。
 func (p *Plugin) setProfileOverrides(raw string) error {
 	var overrides map[string]map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
@@ -38,6 +39,7 @@ func (p *Plugin) setProfileOverrides(raw string) error {
 	return nil
 }
 
+// withOverrides 依据输入覆盖构造独立视图，沿用基础配置、原始 JSON 和修订号。
 func (current *configSnapshot) withOverrides(overrides map[string]map[string]json.RawMessage) (*configSnapshot, error) {
 	views := &configSnapshot{base: current.base, raw: current.raw, revision: current.revision,
 		overrides: overrides, values: make(map[string]config.Values, len(overrides))}
@@ -58,6 +60,7 @@ func (current *configSnapshot) withOverrides(overrides map[string]map[string]jso
 	return views, nil
 }
 
+// changeProfileOverrides 解码 Core 发来的覆盖全集并尝试替换当前 Profile 视图。
 func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
 	request := &pb.ProfileSetOverridesRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
@@ -69,6 +72,7 @@ func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
 	return adapterResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
+// freezeProfile 固定本次调用的 profileID、config 与 configRevision，后续更新只影响新调用。
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
 	views := c.plugin.configState.Load()

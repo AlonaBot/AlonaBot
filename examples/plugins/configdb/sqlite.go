@@ -48,6 +48,7 @@ func saveStartup(ctx context.Context, value string) error {
 	return err
 }
 
+// saveNote 在受管 SQLite 数据库中创建或覆盖指定笔记。
 func saveNote(ctx context.Context, key, value string) error {
 	db, err := sqlitedb.Open(ctx)
 	if err != nil {
@@ -57,6 +58,7 @@ func saveNote(ctx context.Context, key, value string) error {
 	return err
 }
 
+// readNote 从受管 SQLite 数据库读取指定笔记，保留查找错误。
 func readNote(ctx context.Context, key string) (string, error) {
 	db, err := sqlitedb.Open(ctx)
 	if err != nil {
@@ -67,6 +69,7 @@ func readNote(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
+// deleteNote 从受管 SQLite 数据库删除指定键的笔记。
 func deleteNote(ctx context.Context, key string) error {
 	db, err := sqlitedb.Open(ctx)
 	if err != nil {

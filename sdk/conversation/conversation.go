@@ -51,6 +51,7 @@ func Clear(ctx context.Context, key string) error {
 	return callConversation(ctx, wire.ServiceConversationClear, &pb.ConversationClearRequest{ConversationKey: key}, &pb.ConversationClearResponse{})
 }
 
+// callConversation 以插件身份调用固定会话服务，只在 Core 成功时解码响应。
 func callConversation(ctx context.Context, target string, request, result proto.Message) error {
 	// 1. 复用就绪门禁；会话请求只需要插件身份，不设置父调用链。
 	session, err := registry.Session(ctx)

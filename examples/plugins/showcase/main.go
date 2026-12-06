@@ -219,6 +219,7 @@ func (p *Demo) CancelReminder(c *sdk.CommandContext, key string) (message.Conten
 	return message.Text(key), nil
 }
 
+// reminderKey 生成带用户和会话作用域的任务键，超过 128 字节时返回 InvalidArgument。
 func reminderKey(c *sdk.CommandContext, key string) (string, error) {
 	user, session := c.User(), c.Session()
 	// 长度前缀保留各段边界，用户 key 中的分隔符也无法改变身份作用域。

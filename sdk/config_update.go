@@ -47,12 +47,14 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.
 	return prepared, nil
 }
 
+// configUpdate 保留操作的原始输入、候选值和最新响应，由 Plugin.configMu 保护。
 type configUpdate struct {
 	request  *pb.ConfigUpdateRequest
 	prepared config.Prepared
 	result   *pb.ConfigUpdateResponse
 }
 
+// updateConfig 串行执行 Session 内的配置准备、应用、丢弃与查询，同一操作 ID 保留处理结果。
 func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.ConfigUpdateRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
@@ -61,6 +63,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 	if request.OperationId == "" {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "operation_id is required")
 	}
+
 	p.configMu.Lock()
 	defer p.configMu.Unlock()
 	if p.configUpdates == nil {

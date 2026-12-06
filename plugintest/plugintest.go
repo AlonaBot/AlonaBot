@@ -109,7 +109,7 @@ const (
 type Diagnostic = sdkdebug.Diagnostic
 
 // Result 汇总一次注入的发送、实际 Handler 结果与调用前诊断。
-// RequireReply 继续只检查 Handler 结果和回复；解析与准入错误通过 Diagnostics 断言。
+// Diagnostics 保存解析与准入错误，独立于 RequireReply 检查的 Handler 结果和回复。
 type Result struct {
 	TraceIDs    []string
 	Calls       []Call
@@ -370,6 +370,7 @@ func (h *Harness) Event(chat Chat, from User, event eventapi.Type, payload any) 
 	return h.deliver(chat, from, event.Name(), &message.AdapterEventPayload{Version: event.Version(), PayloadJSON: string(raw)})
 }
 
+// deliver 将会话与发送者转换为实例事件，并等待此次分发结束或进入等待。
 func (h *Harness) deliver(chat Chat, from User, eventType string, payload message.Payload) Result {
 	h.t.Helper()
 	config := h.selectInstance(chat)
@@ -377,6 +378,7 @@ func (h *Harness) deliver(chat Chat, from User, eventType string, payload messag
 		Session: message.SID(config.AdapterID, chat.id, ""), ChatType: chat.chatType, Payload: payload})
 }
 
+// deliverEvent 提交指定事件并等待分发通知，Harness 关闭或投递失败时终止测试。
 func (h *Harness) deliverEvent(from User, ev *message.Event) Result {
 	result, err := h.submitEvent(from, ev).Wait(h.ctx)
 	if err != nil {
@@ -385,6 +387,7 @@ func (h *Harness) deliverEvent(from User, ev *message.Event) Result {
 	return result
 }
 
+// submitEvent 写入事件身份、时间与 actor，登记异步等待者并提交给实例；拒绝交付时终止测试。
 func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	h.t.Helper()
 	id := strconv.FormatUint(atomic.AddUint64(&h.sequence, 1), 10)
@@ -402,7 +405,6 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	ev.Actor = &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: ev.AdapterInstanceID, DisplayName: from.Name, Permissions: permissions}
 	receiver := make(chan dispatchResult, 1)
 	h.mu.Lock()
-
 	h.pending[id] = receiver
 	core := h.cores[ev.AdapterInstanceID]
 	h.mu.Unlock()
@@ -426,6 +428,7 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	return pending
 }
 
+// result 组装通知对应的结果，消费该归属的发送和 trace 关联，并保留平台调用历史。
 func (h *Harness) result(notification dispatchResult) Result {
 	d := notification.dispatch
 	result := Result{Waiting: d.Waiting}
@@ -514,6 +517,7 @@ func scanResources(t testing.TB, pkgPath string) componentresources.Binding {
 	return componentresources.Binding{Entry: pkgPath, Resources: result.Binding.Resources}
 }
 
+// scanOptions 从测试二进制的构建信息继承平台与构建标签。
 func scanOptions(dir, pkgPath string) generate.Options {
 	options := generate.Options{Dir: dir, Package: pkgPath}
 	if build, ok := debug.ReadBuildInfo(); ok {
@@ -531,6 +535,7 @@ func scanOptions(dir, pkgPath string) generate.Options {
 	return options
 }
 
+// selectInstance 选择会话指定的测试实例，未指定时使用默认 ID；未知 ID 终止测试。
 func (h *Harness) selectInstance(chat Chat) InstanceConfig {
 	id := chat.instanceID
 	if id == "" {

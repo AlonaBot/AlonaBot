@@ -14,6 +14,7 @@ const taskRoutePrefix = "task."
 type taskRegistry = registry.Tasks[*TaskContext]
 type taskRoute = registry.Task[*TaskContext]
 
+// collectTasks 重建已收集的动态任务并更新对应路由的子插件归属，汇总登记和协议校验错误。
 func collectTasks(root *Plugin, reg *registration) error {
 	reg.tasks = nil
 	var errs []error

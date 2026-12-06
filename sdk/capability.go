@@ -7,8 +7,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
+// init 将根 SDK 的协议能力门禁绑定给分类客户端。
 func init() { registry.RequireCapability = requireCapability }
 
+// requireCapability 要求所属 Session 已就绪且协商出指定的 v1 能力。
 func requireCapability(ctx context.Context, name string) error {
 	if _, err := currentSession(ctx); err != nil {
 		return err

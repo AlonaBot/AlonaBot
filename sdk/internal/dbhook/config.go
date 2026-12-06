@@ -3,6 +3,7 @@ package dbhook
 // ConfigView 随 Values 按值保存解析函数；准备完成前由插件拒绝读取。
 type ConfigView[T any] struct{ resolve func() T }
 
+// configView 让配置读取和发布找到同一配置视图对象。
 func (s *ConfigView[T]) configView() *ConfigView[T] { return s }
 
 type configOwner[T any] interface{ configView() *ConfigView[T] }

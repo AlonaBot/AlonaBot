@@ -220,6 +220,7 @@ func serve(sess *wire.Session, a *activation) error {
 	return fmt.Errorf("connection to Core lost: %w", sess.Err())
 }
 
+// currentSession 返回所属组件已激活且未关闭的 Session，不可用时返回 FailedPrecondition。
 func currentSession(ctx context.Context) (*wire.Session, error) {
 	runtime := componentFor(ctx)
 	if runtime == nil {
@@ -305,6 +306,7 @@ func runStopCallback(ctx context.Context, phase string, fn func(context.Context)
 	}
 }
 
+// checkServiceCapabilities 核对已注册 Service 所需的 v1 协议能力，缺少任一能力时拒绝激活。
 func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
 	for _, service := range reg.services {
 		required := []string{}

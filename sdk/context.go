@@ -245,15 +245,26 @@ func (c outboundContext) IsChannel() bool { return c.call.IsChannel() }
 // Has 检查继承触发者的权限。
 func (c outboundContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
 
-func (c *invocation) messages() messageContext          { return messageContext{callContext{c}} }
+// messages 构造共享本次调用状态的消息上下文。
+func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }
+
+// conversation 构造共享本次调用状态并可读取会话的上下文。
 func (c *invocation) conversation() conversationContext { return conversationContext{c.messages()} }
-func (c *invocation) eventView() eventContext           { return eventContext{c.conversation()} }
+
+// eventView 构造共享本次调用状态并可读取事件的上下文。
+func (c *invocation) eventView() eventContext { return eventContext{c.conversation()} }
+
+// commandView 构造命令 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) commandView() *CommandContext {
 	return &CommandContext{handlerContext{c.eventView()}}
 }
+
+// continuationView 构造延续 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) continuationView() *ContinuationContext {
 	return &ContinuationContext{c.eventView()}
 }
+
+// eventHandlerView 按调用是否为延续构造 ContinuationContext 或 EventContext。
 func (c *invocation) eventHandlerView() any {
 	if c.continuation {
 		return c.continuationView()

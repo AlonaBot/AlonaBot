@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/examples/devbot/plugin"
 )
 
+// main 启动内嵌 Adapter 与插件的开发示例，等待退出信号并报告停止错误。
 func main() {
 	dir := flag.String("data-dir", "data", "Core data directory")
 	flag.Parse()

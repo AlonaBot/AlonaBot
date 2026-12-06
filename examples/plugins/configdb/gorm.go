@@ -83,6 +83,7 @@ func saveStartup(ctx context.Context, value string) error {
 	})
 }
 
+// saveNote 在受管 GORM 数据库的事务中创建或覆盖指定笔记。
 func saveNote(ctx context.Context, key, value string) error {
 	db, err := gormdb.Open(ctx)
 	if err != nil {
@@ -93,6 +94,7 @@ func saveNote(ctx context.Context, key, value string) error {
 	})
 }
 
+// readNote 按主键从受管 GORM 数据库读取笔记，保留查找错误。
 func readNote(ctx context.Context, key string) (string, error) {
 	db, err := gormdb.Open(ctx)
 	if err != nil {
@@ -103,6 +105,7 @@ func readNote(ctx context.Context, key string) (string, error) {
 	return stored.Value, err
 }
 
+// deleteNote 从受管 GORM 数据库删除指定主键的笔记。
 func deleteNote(ctx context.Context, key string) error {
 	db, err := gormdb.Open(ctx)
 	if err != nil {

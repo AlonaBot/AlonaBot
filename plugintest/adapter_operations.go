@@ -102,6 +102,7 @@ type menuLocation struct {
 	language string
 }
 
+// menu 通过自定义行为或内存菜单执行操作，并记录调用与菜单位置。
 func (a *testInstance) menu(ctx context.Context, operation string, menu adapter.CommandMenu) ([]adapter.CommandMenuEntry, *errcode.Error) {
 	call := a.call(ctx, "command.menu."+operation, "")
 	call.Menu = menu

@@ -98,6 +98,7 @@ func Sync(ctx context.Context, instanceID string) error {
 	return err
 }
 
+// menuCall 以当前调用身份向 Core 提交实例菜单操作，返回完整协议响应。
 func menuCall(ctx context.Context, instanceID, operation string, menu Menu) (*pb.CommandMenuResponse, error) {
 	return registry.Proto[*pb.CommandMenuRequest, *pb.CommandMenuResponse](wire.ServiceCommandMenu).Call(ctx, &pb.CommandMenuRequest{InstanceId: instanceID, Operation: operation, Menu: convert.MenuToProto(menu)})
 }

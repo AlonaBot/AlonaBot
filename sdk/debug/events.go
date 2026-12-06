@@ -111,6 +111,7 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 	return result, nil
 }
 
+// eventError 从调试错误明细恢复 SDK 安全错误，缺少错误时返回 nil。
 func eventError(failure *debugapi.Error) (*errcode.Error, error) {
 	if failure == nil {
 		return nil, nil

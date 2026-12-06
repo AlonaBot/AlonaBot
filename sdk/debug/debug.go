@@ -80,6 +80,7 @@ func (c *Client) Invoke(ctx context.Context, call Call) (Result, error) {
 	return result, nil
 }
 
+// request 向指定调试端点发送经认证的 HTTP 请求，读取响应并保留服务返回的错误。
 func (c *Client) request(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	var reader io.Reader
 	if body != nil {

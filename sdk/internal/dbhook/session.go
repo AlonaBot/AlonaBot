@@ -48,6 +48,7 @@ func (s *Session) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, sessionContextKey{}, s)
 }
 
+// sessionFor 优先读取 context 绑定的数据库 Session，否则使用独立进程的默认 Session。
 func sessionFor(ctx context.Context) *Session {
 	if s, ok := ctx.Value(sessionContextKey{}).(*Session); ok {
 		return s

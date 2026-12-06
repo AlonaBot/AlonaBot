@@ -44,6 +44,7 @@ func (c *invocation) Continue(fn func(*ContinuationContext) error) error {
 	return err
 }
 
+// discardContinuation 删除本次调用登记的延续函数，其余调用的登记保持原值。
 func (c *invocation) discardContinuation() {
 	if c.continuations == nil {
 		return

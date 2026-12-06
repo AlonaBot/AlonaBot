@@ -94,10 +94,12 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 	return Prepared{JSON: canonical, Corrections: corrections, Values: values}, nil
 }
 
+// prepareError 用协议错误码和安全消息构造配置准备失败。
 func prepareError(code pb.ErrorCode, message string) error {
 	return &validate.Error{Code: code, Message: message}
 }
 
+// prepareContextError 将准备期限到达映射为 DeadlineExceeded，其余上下文结束映射为 Cancelled。
 func prepareContextError(err error) error {
 	code := pb.ErrorCode_ERROR_CODE_CANCELLED
 	if err == context.DeadlineExceeded {
@@ -119,6 +121,7 @@ func prepareObject(raw []byte) (map[string]any, error) {
 	return object, nil
 }
 
+// prepareJSON 保留 JSON 数值的原始精度，只接受一个完整的 JSON 值。
 func prepareJSON(raw []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

@@ -55,6 +55,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 	return mode, nil, params, nil
 }
 
+// parameterType 将支持的 Go 参数类型映射为协议类型，拒绝不支持的类型。
 func parameterType(t reflect.Type) (pb.ParamType, error) {
 	switch t {
 	case reflect.TypeFor[UserID]():
@@ -80,6 +81,7 @@ func parameterType(t reflect.Type) (pb.ParamType, error) {
 	}
 }
 
+// structParameters 按字段声明顺序构造命令参数，拒绝不合法的字段、标签或重复参数名。
 func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 	var params []*pb.CommandParam
 	seen := make(map[string]bool, t.NumField())
@@ -121,6 +123,7 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 	return params, nil
 }
 
+// argumentName 将默认参数名的首字母或开头的缩写转成小写。
 func argumentName(name string) string {
 	letters := []rune(name)
 	end := 0

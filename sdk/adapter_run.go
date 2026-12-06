@@ -276,8 +276,9 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	}
 }
 
-// OnStop 依次停止全部实例，在 activation 提供的停止预算内回收平台资源。
+// OnStop 拒绝新实例启动，锁存已登记实例的停止标记，依次请求平台停止并汇总错误。
 func (r *adapterRuntime) OnStop(ctx context.Context) error {
+	// 1. 先禁止新的启动和交付，取得当前实例快照。
 	r.mu.Lock()
 	r.stopping = true
 	entries := make([]*adapterEntry, 0, len(r.instances))
@@ -288,6 +289,8 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 		entries = append(entries, entry)
 	}
 	r.mu.Unlock()
+
+	// 2. 在全局锁外逐个停止实例，让各实例自行排空正在运行的菜单回调。
 	var errs []error
 	for _, entry := range entries {
 		if err := r.stopEntry(ctx, entry); err != nil {
@@ -297,8 +300,10 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// stopEntry 先关闭交付入口，再在本实例的生命周期锁内停止平台接收。
+// stopEntry 在实例生命周期锁内关闭交付入口并停止平台。失败时恢复 busy，
+// 保留 instance 与 config 供再次停止；成功时清除这两项，core 和 capabilities 保留原值。
 func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) error {
+	// 1. 在状态锁内取得实例并关闭本次交付，再释放全局锁。
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -312,10 +317,13 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	core := entry.core
 	config := entry.config
 	r.mu.Unlock()
-	// 菜单写入排空后才能停止并重建实例，防止旧回调覆盖新模式的菜单。
+
+	// 2. 停止前等菜单回调实际结束，避免旧回调覆盖重建实例的菜单。
 	core.commandSync.Lock()
 	defer core.commandSync.Unlock()
 	err := instance.Stop(ctx)
+
+	// 3. 按停止结果更新登记，平台错误脱敏后返回。
 	r.mu.Lock()
 	entry.busy = false
 	if err == nil {
@@ -763,6 +771,7 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	return decodeInvocation(result.Payload, response)
 }
 
+// Deliver 向 Core 交付实例事件和可选游标，返回事件是否被接纳。停止后返回 FailedPrecondition。
 func (c *adapterCore) Deliver(ctx context.Context, ev *message.Event, cursor []byte) (bool, error) {
 	if c.stopped.Load() {
 		return false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -776,6 +785,7 @@ func (c *adapterCore) Deliver(ctx context.Context, ev *message.Event, cursor []b
 	return response.Accepted, err
 }
 
+// SaveCursor 为当前实例提交游标，不交付事件。停止后返回 FailedPrecondition。
 func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	if c.stopped.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -783,6 +793,7 @@ func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	return c.call(ctx, wire.ServiceCoreAdapterCursor, &pb.AdapterCursorRequest{InstanceId: c.instanceID, Cursor: cursor}, &pb.AdapterCursorResponse{})
 }
 
+// ReadMedia 读取 Core 媒体的一段数据，返回下一偏移及结束标记。停止后返回 FailedPrecondition。
 func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
 	if c.stopped.Load() {
 		return nil, 0, false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
@@ -794,11 +805,13 @@ func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64
 	return response.Data, response.NextOffset, response.Eof, nil
 }
 
+// ReportFailure 锁存实例的停止标记并报告安全错误，即使报告失败也保持交付关闭。
 func (c *adapterCore) ReportFailure(ctx context.Context, safe *errcode.Error) error {
 	c.stopped.Store(true)
 	return c.call(ctx, wire.ServiceCoreAdapterStatus, &pb.AdapterStatusRequest{InstanceId: c.instanceID, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED, SafeError: convert.ErrorToProto(safe)}, &pb.AdapterStatusResponse{})
 }
 
+// MediaURL 为当前实例申请可访问的媒体 URL，返回有效期。停止后返回 FailedPrecondition。
 func (c *adapterCore) MediaURL(ctx context.Context, token, baseURL string) (string, time.Time, error) {
 	if c.stopped.Load() {
 		return "", time.Time{}, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}

@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
 
+// TestLibraryLifecycle 验证内嵌 Core 示例的启动、重启后数据库内容与 SIGTERM 停止。
 func TestLibraryLifecycle(t *testing.T) {
 	const startupTimeout = time.Minute
 	temp := t.TempDir()

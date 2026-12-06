@@ -113,6 +113,7 @@ func (c *invocation) Session() string {
 // Instance 返回当前事件目标或继承的默认目标的实例名；没有目标时为空。
 func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
 
+// target 返回本次事件的目标，无事件时返回调用的默认目标。
 func (c *invocation) target() *pb.Target {
 	target := c.defaultTarget
 	if c.event != nil {
