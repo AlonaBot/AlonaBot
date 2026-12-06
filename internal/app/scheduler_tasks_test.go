@@ -9,12 +9,9 @@ import (
 	"context"
 	"debug/buildinfo"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,13 +22,8 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -187,72 +179,13 @@ func taskProcessResponse(message proto.Message) wire.Response {
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: 1, Bytes: b}}
 }
 
-// taskPipelineAt 复用生产装配和 pipelineHarness 的进程/观察入口，让两个测试阶段重开同一个 data_dir。
-func taskPipelineAt(t *testing.T, dir string) *pipelineHarness {
-	t.Helper()
-	store, err := state.Open(t.Context(), filepath.Join(dir, "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &pipelineHarness{t: t, dir: dir, store: store, values: tune.Defaults(), changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*pipelineComponent)}
-	h.values.StopDrain = pipelineStopDrain
-	h.values.TaskConcurrency = 1
-	file, err := settings.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.assembly, err = assembleWithMessageConfig(store, dir, h.values, file, nil, coreruntime.Options{Lifetime: t.Context()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var record pipelineRecord
-		if err := json.NewDecoder(r.Body).Decode(&record); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		h.mu.Lock()
-		h.records = append(h.records, record)
-		h.mu.Unlock()
-		select {
-		case h.changed <- struct{}{}:
-		default:
-		} // 审计只负责唤醒，断言读取完整快照。
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	h.assembly.http = httpproxy.New(nil)
-	h.assembly.router.Start()
-	t.Cleanup(func() {
-		for _, component := range h.components {
-			h.stop(component)
-		}
-		h.assembly.scheduler.Close()
-		ctx, cancel := context.WithTimeout(context.Background(), pipelineTimeout)
-		defer cancel()
-		if err := h.assembly.router.Close(ctx); err != nil {
-			t.Error(err)
-		}
-		if err := h.assembly.hooks.Close(ctx); err != nil {
-			t.Error(err)
-		}
-		if err := h.assembly.messages.Close(); err != nil {
-			t.Error(err)
-		}
-		h.server.Close()
-		if err := store.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return h
-}
-
 // taskCall 从指定测试调用方访问任务服务。
 func taskCall(t *testing.T, c *pipelineComponent, name string, in, out proto.Message) {
 	t.Helper()
 	payload := taskProcessResponse(in).Payload
 	ctx, cancel := context.WithTimeout(t.Context(), pipelineTimeout)
 	defer cancel()
-	r, err := c.instance.Session.Call(ctx, wire.Request{Target: "svc.probe." + name, Payload: payload})
+	r, err := c.endpoint.Call(ctx, wire.Request{Target: "svc.probe." + name, Payload: payload})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,26 +271,6 @@ func taskArchive(t *testing.T, id string) manage.InstallRequest {
 	return manage.InstallRequest{Archive: archivePath, Confirm: true}
 }
 
-// taskManager 查询任务管理视图并返回解码后的结果。
-func taskManager(h *pipelineHarness) *manage.Service {
-	return manage.New(manage.Options{Store: h.store, Settings: h.assembly.settings, Policy: h.assembly.policy, Adapters: h.assembly.adapters, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.values),
-		State: func(id string) string {
-			if h.components[id] != nil {
-				return "Activated"
-			}
-			return ""
-		},
-		Stop: func(ctx context.Context, id string, _ pb.StopReason) error {
-			if component := h.components[id]; component != nil {
-				err := h.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_DISABLE)
-				delete(h.components, id)
-				return err
-			}
-			return nil
-		},
-	})
-}
-
 // TestPersistentTasks 经真实原始协议进程、Core 装配与 SQLite 验证任务的持久化、取消和卸载清理。
 func TestPersistentTasks(t *testing.T) {
 	dir := t.TempDir()
@@ -367,8 +280,8 @@ func TestPersistentTasks(t *testing.T) {
 
 	// 1. 创建/替换、完整参数、无 Actor 和已派发 at 的协作取消。
 	t.Run("create_replace_cancel", func(t *testing.T) {
-		h := taskPipelineAt(t, dir)
-		if _, err := taskManager(h).Install(t.Context(), installation); err != nil {
+		h := newPipelineAt(t, dir, false, "TASK_CONCURRENCY=1")
+		if _, err := h.management.Install(t.Context(), installation); err != nil {
 			t.Fatal(err)
 		}
 		if err := h.store.AddGeneration(t.Context(), id, pipelineGeneration+":"+id, "{}"); err != nil {
@@ -429,7 +342,7 @@ func TestPersistentTasks(t *testing.T) {
 	// Core 完全停止期间越过一次性时刻与周期 tick；下一阶段重新 Open 同一状态库。
 	time.Sleep(2200 * time.Millisecond)
 	t.Run("reopen_resume_and_uninstall", func(t *testing.T) {
-		h := taskPipelineAt(t, dir)
+		h := newPipelineAt(t, dir, false, "TASK_CONCURRENCY=1")
 		c := h.launch(id, "tasks", 0)
 		tasks, err := h.store.Tasks(t.Context(), id, "remind")
 		if err != nil || len(tasks) != 1 || !tasks[0].Anchor.Equal(anchor) {
@@ -455,7 +368,7 @@ func TestPersistentTasks(t *testing.T) {
 		h.await(func(r []pipelineRecord) bool {
 			return hasTaskRecord(r, "completed", "cycle") && hasTaskRecord(r, "static", "")
 		})
-		manager := taskManager(h)
+		manager := h.management
 		for _, scope := range []manage.PurgeScope{manage.PurgeNone, manage.PurgeData, manage.PurgeAll} {
 			c = h.components[id]
 			taskCall(t, c, "task.set", taskEvery("cycle"), &pb.TaskSetResponse{})

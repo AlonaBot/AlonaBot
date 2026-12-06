@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -103,8 +102,8 @@ type assembly struct {
 	settings *settings.File
 }
 
-// assembleWithMessageConfig 装配 Core 运行服务与固定路由；messageConfig 为 nil 时按适用的 Profile 读取消息配置，装配失败时返回错误。
-func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, file *settings.File, messageConfig func(context.Context, string, *pb.Event) (json.RawMessage, error), runtimeOptions runtime.Options) (*assembly, error) {
+// assemble 装配 Core 运行服务与固定路由，消息配置按适用的 Profile 读取。
+func assemble(store *state.Store, dir string, v tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
 	// 1. 建立共享资源、策略和按钮服务，供后续路由使用。
 	a := &assembly{dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(v.CoreMaxPayload), metrics: &metrics.Counters{}}
 	var err error
@@ -113,9 +112,6 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 		return nil, err
 	}
 	a.media.SetActivity(a.acquireActivity)
-	if messageConfig == nil {
-		messageConfig = a.profileMessageConfig
-	}
 	p := policy.New(store)
 	a.policy = p
 	var admins []policy.Admin
@@ -166,7 +162,7 @@ func assembleWithMessageConfig(store *state.Store, dir string, v tune.Values, fi
 			harness.Dispatched(result)
 		}
 	}
-	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: dispatched, MessageConfig: messageConfig, Profile: a.resolveProfile, EnsureActive: a.ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: dispatched, MessageConfig: a.profileMessageConfig, Profile: a.resolveProfile, EnsureActive: a.ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: p, CommandState: p.CommandState, Prefixes: a.commandPrefixes, CommandNames: p.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {

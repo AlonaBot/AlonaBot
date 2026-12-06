@@ -298,7 +298,7 @@ func Start(ctx context.Context, o Options) (*Core, error) {
 	}
 
 	// 3. 装配运行服务，应用配置并登记开发组件与运行期权限。
-	c.assembly, err = assembleWithMessageConfig(store, dir, values, file, nil, runtime.Options{
+	c.assembly, err = assemble(store, dir, values, file, runtime.Options{
 		Lifetime: ctx, Stopping: c.stopping, Output: output, Environment: environment,
 		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters,
 	})

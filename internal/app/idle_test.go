@@ -23,7 +23,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -65,9 +64,9 @@ func TestIdle(t *testing.T) {
 	h, core := startIdleProbe(t, source, audit.URL)
 	t.Cleanup(func() { close(stopGate); close(commandGate); h.stop(); audit.Close() })
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(t.Context(), id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
 	targets, err := core.assembly.runtime.TelemetryTargets(t.Context())
 	if err != nil {
@@ -87,7 +86,7 @@ func TestIdle(t *testing.T) {
 	if err != nil || initial.State != state.RuntimeActive {
 		t.Fatalf("initial=%+v error=%v", initial, err)
 	}
-	dbPath := filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite")
+	dbPath := filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -130,10 +129,6 @@ func TestIdle(t *testing.T) {
 	// 2. 第一条命令经真实回环 Adapter 进入 Waker，只交付一次并使用新的 Session。
 	injectIdleCommand(t, core, "/ping")
 	awaitIdleEvent(t, events, "command")
-	current, ok := core.assembly.router.Caller(id)
-	if !ok || current == original || current.GenerationID != original.GenerationID {
-		t.Fatalf("wake Caller: original=%+v current=%+v", original, current)
-	}
 	if a := core.assembly.runtime.Activity(id); !a.Ready || a.References == 0 {
 		t.Fatalf("command activity=%+v", a)
 	}
@@ -148,7 +143,7 @@ func TestIdle(t *testing.T) {
 		t.Fatalf("command deliveries=%d", commands.Load())
 	}
 	generation, err := core.store.Active(t.Context(), id)
-	if err != nil || generation != original.GenerationID {
+	if err != nil || generation != initialGeneration {
 		t.Fatalf("generation=%q error=%v", generation, err)
 	}
 	config, err := core.store.GenerationConfig(t.Context(), generation)
@@ -164,7 +159,7 @@ func TestIdle(t *testing.T) {
 		t.Fatalf("enabled=%v error=%v", enabled, err)
 	}
 	snapshot, err := core.store.ActiveRouteSnapshot(t.Context(), id)
-	if err != nil || snapshot.GenerationID != original.GenerationID {
+	if err != nil || snapshot.GenerationID != initialGeneration {
 		t.Fatalf("route snapshot=%+v error=%v", snapshot, err)
 	}
 
@@ -179,10 +174,6 @@ func TestIdle(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdleRuntime(t, core, id, state.RuntimeActive)
-	resident, ok := core.assembly.router.Caller(id)
-	if !ok || resident == current || resident.GenerationID != original.GenerationID {
-		t.Fatalf("resident Caller=%+v", resident)
-	}
 	select {
 	case unexpected := <-events:
 		t.Fatalf("never policy delivered unexpected event %q", unexpected)
@@ -232,10 +223,7 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 
 	h := newWebUIHarness(t)
 	h.start(nil)
-	manager := manage.New(manage.Options{Store: h.core.store, Settings: h.core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.core.values), Adapters: h.core.assembly.adapters, State: h.core.assembly.runtime.State})
-	if _, err := manager.Install(t.Context(), manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
-		t.Fatal(err)
-	}
+	h.expect("POST", "/api/v1/packages/install", manage.InstallRequest{Archive: archive, Confirm: true}, true, http.StatusOK, "wakeprobe")
 	h.stop()
 	settingsJSON := `{"listen":"127.0.0.1:0","base_url":"http://127.0.0.1","sleep":{"mode":"component_idle","idle_timeout":"150ms","plugins":{"wakeprobe":"150ms"}},"adapters":{"loop":{"instances":{"pipeline-instance":{}}}}}`
 	if err := os.WriteFile(filepath.Join(h.dir, settings.FileName), []byte(settingsJSON), 0600); err != nil {

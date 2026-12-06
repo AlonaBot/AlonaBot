@@ -3,16 +3,14 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sync/atomic"
 	"testing"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
@@ -22,8 +20,8 @@ const messageFilterMode = "message-filter"
 
 const messageFilterSchema = `{
   "chat": {"type":"object", "items":{
-    "triggers":{"type":"list", "options":["mention", "private", "wake_word"]},
-    "words":{"type":"list"}
+    "triggers":{"type":"list","profile":true, "options":["mention", "private", "wake_word"]},
+    "words":{"type":"list","profile":true}
   }}
 }`
 
@@ -39,29 +37,37 @@ func messageFilterPlugin() *sdk.Plugin {
 	return p
 }
 
-// TestMessageFilter 验证真实 stdio Session 的注册与 Handler REQUEST，以及注入快照的会话隔离。
+// TestMessageFilter 验证真实 stdio 组件的过滤声明和会话 Profile 对 Handler 派发的影响。
 func TestMessageFilter(t *testing.T) {
 	const pluginID = "filtered-plugin"
-	var useOverride atomic.Bool
-	h := newPipelineWithMessageConfig(t, t.TempDir(), tune.Defaults(), true, func(_ context.Context, id string, ev *pb.Event) (json.RawMessage, error) {
-		if id != pluginID {
-			return nil, fmt.Errorf("unexpected plugin %q", id)
-		}
-		switch ev.GetTarget().GetChatId() {
-		case "first":
-			if useOverride.Load() {
-				return json.RawMessage(`{"chat":{"triggers":["wake_word"],"words":["silver"]}}`), nil
-			}
-			return json.RawMessage(`{"chat":{"triggers":["wake_word"],"words":["amber", "ping"]}}`), nil
-		case "second":
-			return json.RawMessage(`{"chat":{"triggers":["mention"],"words":["amber"]}}`), nil
-		default:
-			return nil, fmt.Errorf("unexpected chat %q", ev.GetTarget().GetChatId())
-		}
-	})
+
+	// 1. 启动组件并为两个会话配置独立的 Profile。
+	h := newPipeline(t, true)
 	h.install(pluginID, messageFilterMode)
 	c := h.launch(pluginID, messageFilterMode, 0)
-	routes := c.instance.Routes
+	setFilter := func(id, trigger, words string) {
+		t.Helper()
+		values := map[string]json.RawMessage{
+			"chat.triggers": json.RawMessage(trigger),
+			"chat.words":    json.RawMessage(words),
+		}
+		if err := h.store.PatchProfilePlugin(t.Context(), id, pluginID, nil, values, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, chat := range []string{"first", "second"} {
+		if err := h.store.CreateProfile(t.Context(), state.Profile{ID: chat, Name: chat}, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.store.AssignProfile(t.Context(), pipelineInstanceID, "loop:"+chat, chat); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setFilter("first", `["wake_word"]`, `["amber","ping"]`)
+	setFilter("second", `["mention"]`, `["amber"]`)
+
+	// 2. 核对组件公开的路由声明及各会话实际收到的请求。
+	routes := c.endpoint.Routes()
 	i := slices.IndexFunc(routes, func(route *pb.RouteDescriptor) bool { return route.GetRouteId() == "filtered" })
 	if i < 0 || routes[i].GetEvent().GetMessageFilter().GetTriggersConfig() != "chat.triggers" ||
 		routes[i].GetEvent().GetMessageFilter().GetWakeWordsConfig() != "chat.words" || !routes[i].GetEvent().GetRule().GetHasCustomRule() {
@@ -81,7 +87,9 @@ func TestMessageFilter(t *testing.T) {
 		{"override matches new word", "first", "silver", false, true, []string{"filtered", "plain"}, []string{"filtered", "plain"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			useOverride.Store(tc.override)
+			if tc.override {
+				setFilter("first", `["wake_word"]`, `["silver"]`)
+			}
 			eventID := fmt.Sprintf("filter-%d", n)
 			chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: tc.text}}}}}
 			ev := &pb.Event{EventId: eventID, EventType: "message.created", ChatType: pb.ChatType_CHAT_TYPE_GROUP,

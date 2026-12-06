@@ -158,7 +158,7 @@ func schedulerSDKPlugin(mode string) *sdk.Plugin {
 
 // TestSchedulerSDK 守住作者 API→协议→SQLite/Core 调度→类型化 Handler 的真实进程主路径。
 func TestSchedulerSDK(t *testing.T) {
-	h := newPipeline(t)
+	h := newPipeline(t, false)
 	h.assembly.adapters.SetDefaults(map[string]string{"loop": pipelineInstanceID})
 	h.install("platform", "adapter")
 	h.launch("platform", "adapter", 0)

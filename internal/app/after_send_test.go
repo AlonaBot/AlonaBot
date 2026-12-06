@@ -12,7 +12,6 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -82,9 +81,7 @@ func afterSendPlugin() *sdk.Plugin {
 func TestAfterSendReceipt(t *testing.T) {
 	for _, stdio := range []bool{false, true} {
 		t.Run(fmt.Sprint("stdio=", stdio), func(t *testing.T) {
-			values := tune.Defaults()
-			values.AfterSendConcurrency, values.AfterSendCapacity = 1, 2
-			h := newPipelineAt(t, t.TempDir(), values, stdio)
+			h := newPipelineAt(t, t.TempDir(), stdio, "AFTER_SEND_CONCURRENCY=1", "AFTER_SEND_CAPACITY=2")
 			h.install("platform", "adapter")
 			h.launch("platform", "adapter", 0)
 			h.install("observers", "after-send")

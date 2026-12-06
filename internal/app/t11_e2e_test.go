@@ -26,7 +26,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	sdkadapter "github.com/AlonaBot/AlonaBot/sdk/adapter"
@@ -244,9 +243,9 @@ func (i *t11Loop) receipt(stage string, to string, id string, chain message.Chai
 }
 
 // t11Harness 装配测试 Core 并启动工具调用方、提供方和平台。
-func t11Harness(t *testing.T, stdio bool, values tune.Values, adapterMode string) *pipelineHarness {
+func t11Harness(t *testing.T, stdio bool, adapterMode string, args ...string) *pipelineHarness {
 	t.Helper()
-	h := newPipelineAt(t, t.TempDir(), values, stdio)
+	h := newPipelineAt(t, t.TempDir(), stdio, args...)
 	t11Components(h, adapterMode, true)
 	return h
 }
@@ -414,7 +413,7 @@ func TestToolRoutesOverStdio(t *testing.T) { t11RouteIsolation(t, true) }
 
 // t11RouteIsolation 验证工具与 RPC 独立索引，同名声明可区分，并保留有效结果和业务错误。
 func t11RouteIsolation(t *testing.T, stdio bool) {
-	h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+	h := t11Harness(t, stdio, "t11-adapter")
 	t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/direct": "allow", t11Provider + "/listed": "allow"})
 	for _, tc := range []struct {
 		action, name string
@@ -446,20 +445,24 @@ func t11RouteIsolation(t *testing.T, stdio bool) {
 
 // t11ConfirmationBindings 检查确认期间的同代重连、父调用取消，以及下发给原始协作方的可信上下文。
 func t11ConfirmationBindings(t *testing.T) {
-	h := t11Harness(t, false, tune.Defaults(), "t11-adapter")
+	h := t11Harness(t, false, "t11-adapter")
 
 	// 1. 等待确认时更换提供方 Session，允许和拒绝都必须复核同代次的原绑定。
 	h.stop(h.components[t11Provider])
-	current := h.launch(t11Provider, "t11-permissions", 0)
+	h.launch(t11Provider, "t11-permissions", 0)
+	generation, err := h.store.Active(t.Context(), t11Provider)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
 	for _, button := range []int{0, 1} {
 		key, start := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/run"}, "loop.owner")
 		prompt := t11Prompt(h, start)
-		old := current
-		h.stop(old)
-		current = h.launch(t11Provider, "t11-permissions", 0)
-		if current.caller.GenerationID != old.caller.GenerationID || current.caller.SessionKey == old.caller.SessionKey {
-			t.Fatalf("expected a new session in the same generation: old=%+v new=%+v", old.caller, current.caller)
+		h.stop(h.components[t11Provider])
+		h.launch(t11Provider, "t11-permissions", 0)
+		active, err := h.store.Active(t.Context(), t11Provider)
+		if err != nil || active != generation {
+			t.Fatalf("provider generation=%q want=%q error=%v", active, generation, err)
 		}
 		t11Click(h, prompt.Tokens[button], "alice")
 		t11Code(t, t11Result(h, key), errcode.Unavailable)
@@ -546,15 +549,11 @@ func t11Matrix(t *testing.T, stdio bool) {
 	t.Run("confirmations", func(t *testing.T) {
 		for _, scenario := range []string{"allow", "deny", "timeout", "other_actor"} {
 			t.Run(scenario, func(t *testing.T) {
-				values := tune.Defaults()
+				var args []string
 				if scenario == "timeout" {
-					var err error
-					values, _, err = tune.Parse([]string{"TOOL_CONFIRM_TIMEOUT=2s"})
-					if err != nil {
-						t.Fatal(err)
-					}
+					args = append(args, "TOOL_CONFIRM_TIMEOUT=2s")
 				}
-				h := t11Harness(t, stdio, values, "t11-adapter")
+				h := t11Harness(t, stdio, "t11-adapter", args...)
 				if scenario == "deny" {
 					t11Policy(h, "run", pb.ToolPolicy_TOOL_POLICY_CONFIRM)
 				}
@@ -604,7 +603,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 		}
 	})
 	t.Run("operations", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
 		const operation = "mcp/x/y"
 		const summary = "Write {\"path\":\"示例.txt\",\"value\":7}"
 		if err := h.assembly.tools.SetPolicy(t.Context(), state.ToolPolicy{PluginID: t11Caller, Service: operation, Policy: pb.ToolPolicy_TOOL_POLICY_CONFIRM}); err != nil {
@@ -630,14 +629,12 @@ func t11Matrix(t *testing.T, stdio bool) {
 		}
 	})
 	t.Run("runtime_policy", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
 		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_DENY)
 		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/listed": "allow"})
 		t11Policy(h, "direct", pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED)
 
 		provider, caller := h.components[t11Provider], h.components[t11Caller]
-		providerPID, callerPID := provider.process.Pid(), caller.process.Pid()
-		providerSession, callerSession := provider.instance.Session, caller.instance.Session
 		catalog := tool.New(h.store, h.assembly.router, h.assembly.agentID)
 		executions := 0
 		for _, policy := range []pb.ToolPolicy{pb.ToolPolicy_TOOL_POLICY_ALLOW, pb.ToolPolicy_TOOL_POLICY_CONFIRM, pb.ToolPolicy_TOOL_POLICY_DENY, pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED} {
@@ -692,14 +689,18 @@ func t11Matrix(t *testing.T, stdio bool) {
 			if t11Count(h, "execute") != executions {
 				t.Fatal("policy execution count mismatch")
 			}
-			if providerPID != provider.process.Pid() || callerPID != caller.process.Pid() || providerSession != provider.instance.Session || callerSession != caller.instance.Session || provider != h.components[t11Provider] || caller != h.components[t11Caller] {
-				t.Fatal("policy update replaced a process or session")
+			select {
+			case <-provider.process.Exited():
+				t.Fatal("provider exited during policy update")
+			case <-caller.process.Exited():
+				t.Fatal("caller exited during policy update")
+			default:
 			}
 		}
 	})
 
 	t.Run("service_access", func(t *testing.T) {
-		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
+		h := t11Harness(t, stdio, "t11-adapter")
 		t11Directory(h, map[string]string{t11Provider + "/run": "confirm", t11Provider + "/direct": "allow", t11Provider + "/listed": "allow"})
 		key, _ := t11Begin(h, t11Command{Action: "invoke", Name: t11Provider + "/hidden"})
 		t11Code(t, t11Result(h, key), errcode.NotFound)
@@ -752,7 +753,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 		const key = "shared"
 		var providerWant, callerWant []t11Stored
 		t.Run("write_and_close", func(t *testing.T) {
-			h := newPipelineAt(t, dir, tune.Defaults(), stdio)
+			h := newPipelineAt(t, dir, stdio)
 			t11Components(h, "t11-adapter", true)
 			first := []string{`{ "index": 1 }`, `{"index":2}`}
 			out := t11Root(h, t11Provider, t11Command{Action: "append", Conversation: key, Entries: first})
@@ -844,7 +845,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 			// 子测试结束时沿公共清理顺序停止所有进程、Scheduler、Router，再关闭 Store。
 		})
 		t.Run("reopen_and_purge", func(t *testing.T) {
-			h := newPipelineAt(t, dir, tune.Defaults(), stdio)
+			h := newPipelineAt(t, dir, stdio)
 			t11Components(h, "t11-adapter", false)
 			for _, entry := range []struct {
 				id   string

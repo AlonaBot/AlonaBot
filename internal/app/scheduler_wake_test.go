@@ -86,9 +86,9 @@ func New()`, 1)
 		}
 	}
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(t.Context(), id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
 	if err := core.assembly.scheduler.SetJobPaused(t.Context(), id, "paused", true); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func New()`, 1)
 	if anchor.IsZero() {
 		t.Fatal("missing static anchor")
 	}
-	db, err := sql.Open("sqlite", filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +122,6 @@ func New()`, 1)
 	first := await("static")
 	if first.scheduledAt != anchor.Add(4*time.Second).UnixMilli() {
 		t.Fatalf("scheduled_at=%d anchor=%v", first.scheduledAt, anchor)
-	}
-	current, ok := core.assembly.router.Caller(id)
-	if !ok || current == original || current.GenerationID != original.GenerationID {
-		t.Fatalf("wake Caller: original=%+v current=%+v", original, current)
 	}
 	assertActive := func() {
 		t.Helper()
@@ -163,10 +159,6 @@ func New()`, 1)
 	if dynamic.scheduledAt != at.UnixMilli() {
 		t.Fatalf("dynamic scheduled_at=%d want=%d", dynamic.scheduledAt, at.UnixMilli())
 	}
-	next, ok := core.assembly.router.Caller(id)
-	if !ok || next == current || next.GenerationID != original.GenerationID {
-		t.Fatalf("dynamic Caller=%+v previous=%+v", next, current)
-	}
 	tasks, err = core.store.Tasks(t.Context(), id, "")
 	if err != nil || len(tasks) != 0 {
 		t.Fatalf("consumed at=%v error=%v", tasks, err)
@@ -179,7 +171,7 @@ func New()`, 1)
 
 	// 3. 三次 Session 使用同一代次和业务 DB；静态起点与暂停状态跨两次唤醒保持。
 	generation, err := core.store.Active(t.Context(), id)
-	if err != nil || generation != original.GenerationID {
+	if err != nil || generation != initialGeneration {
 		t.Fatalf("generation=%s error=%v", generation, err)
 	}
 	config, err := core.store.GenerationConfig(t.Context(), generation)

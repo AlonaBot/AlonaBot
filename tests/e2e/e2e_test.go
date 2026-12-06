@@ -102,8 +102,18 @@ func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *c
 // startEmptyCore 使用给定目录启动无组件的测试 Core。
 func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	t.Helper()
+	return startCoreProcess(t, filepath.Join(binDir, "alonabot"), dataDir, nil, extra...)
+}
+
+// startCoreProcess 执行 CLI 启动入口，收集日志并在测试结束时回收进程。
+func startCoreProcess(t *testing.T, binary, dataDir string, environment []string, extra ...string) *core {
+	t.Helper()
+
+	// 1. 用测试指定的二进制和环境启动 Core，保留实际监听地址的日志。
 	args := append([]string{"run", "--data-dir", dataDir, "--listen", "127.0.0.1:0", "--log-format", "json"}, extra...)
-	c := &core{t: t, cmd: exec.Command(filepath.Join(binDir, "alonabot"), args...), added: make(chan struct{}, 1), done: make(chan struct{})}
+	command := exec.Command(binary, args...)
+	command.Env = append(os.Environ(), environment...)
+	c := &core{t: t, cmd: command, added: make(chan struct{}, 1), done: make(chan struct{})}
 	stderr, err := c.cmd.StderrPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +121,8 @@ func startEmptyCore(t *testing.T, dataDir string, extra ...string) *core {
 	if err := c.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+
+	// 2. 等待日志读取结束后回收进程，退出信号向观察方发布完整日志。
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		for sc.Scan() {

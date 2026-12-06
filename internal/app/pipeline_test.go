@@ -21,21 +21,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
-	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/action"
@@ -372,24 +370,21 @@ func (p *pipelineObserver) Call(ctx context.Context, request wire.Request) (wire
 	return response, err
 }
 
-// pipelineHarness 拥有生产装配、子进程与审计端点；清理先停进程，再关闭端点和状态库。
-// pipelineComponent 保存测试对进程和协议 Session 的观察引用。
+// pipelineComponent 保存组件的调用身份和供退出场景操作的子进程。
 type pipelineComponent struct {
 	id       string
 	caller   router.Caller
-	instance *host.Instance
+	endpoint router.Plugin
 	process  *process.Process
 }
 
+// pipelineHarness 经 Start 运行 Core，并收集真实进程的审计与协议结果。
 type pipelineHarness struct {
+	*Core
 	t          *testing.T
-	store      *state.Store
-	assembly   *assembly
-	values     tune.Values
 	dir        string
 	server     *httptest.Server
 	mu         sync.Mutex // 保护 HTTP 审计与 Session 观察者的共同记录。
-	logs       []byte     // Core 日志由 slog 写入，与审计共用锁。
 	records    []pipelineRecord
 	outcomes   []pipelineOutcome
 	decodeErr  error
@@ -399,40 +394,31 @@ type pipelineHarness struct {
 	stdio      bool
 }
 
-// newPipeline 初始化指定传输的端到端链路夹具。
-func newPipeline(t *testing.T, stdio ...bool) *pipelineHarness {
+// newPipeline 在独立目录启动指定传输的 Core。
+func newPipeline(t *testing.T, stdio bool) *pipelineHarness {
 	t.Helper()
-	useStdio := len(stdio) > 0 && stdio[0]
-	return newPipelineAt(t, t.TempDir(), tune.Defaults(), useStdio)
+	return newPipelineAt(t, t.TempDir(), stdio)
 }
 
-// newPipelineAt 在装配前确定调优值，并允许完整清理后重开同一数据目录。
-func newPipelineAt(t *testing.T, dir string, values tune.Values, stdio bool) *pipelineHarness {
-	return newPipelineWithMessageConfig(t, dir, values, stdio, nil)
-}
-
-// newPipelineWithMessageConfig 装配测试链路，允许为消息调用注入配置读取逻辑。
-func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, stdio bool, readConfig func(context.Context, string, *pb.Event) (json.RawMessage, error)) *pipelineHarness {
+// newPipelineAt 经公开入口启动 Core；停止后允许测试重开同一数据目录。
+func newPipelineAt(t *testing.T, dir string, stdio bool, args ...string) *pipelineHarness {
 	t.Helper()
-	store, err := state.Open(t.Context(), filepath.Join(dir, "data"))
+
+	// 1. 通过生产入口打开状态库并运行恢复。
+	previous := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	ctx, cancel := context.WithCancel(context.Background())
+	listen := "127.0.0.1:0"
+	core, err := Start(ctx, Options{DataDir: dir, Listen: &listen, Stdio: stdio,
+		Args: append([]string{"STOP_DRAIN=" + pipelineStopDrain.String()}, args...)})
 	if err != nil {
+		cancel()
 		t.Fatal(err)
 	}
-	h := &pipelineHarness{t: t, store: store, dir: dir, values: values, changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*pipelineComponent)}
-	h.stdio = stdio
-	h.values.StopDrain = pipelineStopDrain
-	file, err := settings.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if readConfig == nil {
-		readConfig = activeMessageConfig(store)
-	}
-	h.assembly, err = assembleWithMessageConfig(store, dir, h.values, file, readConfig, runtime.Options{Lifetime: t.Context()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.assembly.http = httpproxy.New(nil) // 测试不经管理认证，与 Start 中的 HTTP 入口分开。
+	h := &pipelineHarness{Core: core, t: t, dir: dir, stdio: stdio, changed: make(chan struct{}, 1),
+		release: make(chan struct{}, 1), components: make(map[string]*pipelineComponent)}
+
+	// 2. 收集真实进程的审计，停机时保留端点直到已接纳的回调退出。
 	h.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/release" {
 			select {
@@ -457,36 +443,22 @@ func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, 
 		} // 多条审计合并唤醒，断言每次读取完整快照。
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	h.assembly.router.Start()
 	t.Cleanup(func() {
 		select {
 		case h.release <- struct{}{}:
 		default:
-		} // 清理失败路径时唤醒尚在等待的测试 Handler。
-		h.assembly.scheduler.Close()
-		for _, component := range h.components {
-			h.stop(component)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), pipelineTimeout)
-		defer cancel()
-		if err := h.assembly.router.Close(ctx); err != nil {
-			t.Error(err)
-		}
-		if err := h.assembly.hooks.Close(ctx); err != nil {
-			t.Error(err)
-		}
-		if err := h.assembly.messages.Close(); err != nil {
+		} // 唤醒仍在等待测试放行的 Handler。
+
+		cancel()
+		if err := core.Wait(); err != nil {
 			t.Error(err)
 		}
 		h.server.Close()
+
 		h.mu.Lock()
-		decodeErr := h.decodeErr
-		h.mu.Unlock()
-		if decodeErr != nil {
-			t.Error(decodeErr)
-		}
-		if err := store.Close(); err != nil {
-			t.Error(err)
+		defer h.mu.Unlock()
+		if h.decodeErr != nil {
+			t.Error(h.decodeErr)
 		}
 	})
 	return h
@@ -538,7 +510,19 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 	if mode == messageFilterMode {
 		spec.ConfigSchema = []byte(messageFilterSchema)
 	}
-	c.caller, c.process, err = h.assembly.runtime.LaunchNative(h.t.Context(), install, spec, nil, nil)
+	var schema *configschema.Schema
+	if len(spec.ConfigSchema) > 0 {
+		var problems []configschema.Problem
+		schema, problems = configschema.Parse(spec.ConfigSchema)
+		if len(problems) != 0 {
+			h.t.Fatal(problems)
+		}
+	}
+	err = h.operation(h.t.Context(), func(ctx context.Context) error {
+		var err error
+		c.caller, c.process, err = h.assembly.runtime.LaunchNative(ctx, install, spec, schema, nil)
+		return err
+	})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -549,9 +533,9 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 		transport = wire.TransportStdio
 	}
 	h.t.Logf("plugin=%s pid=%d transport=%s command=%s mode=%s", id, c.process.Pid(), transport, os.Args[0], mode)
-	c.instance = h.assembly.runtime.Instance(id)
+	c.endpoint, _ = h.assembly.router.Plugin(id)
 	h.components[id] = c
-	observed := &pipelineObserver{Plugin: router.FromInstance(c.instance), harness: h}
+	observed := &pipelineObserver{Plugin: c.endpoint, harness: h}
 	h.assembly.router.Attach(observed, c.caller)
 	if mode == "adapter" || strings.HasPrefix(mode, "t11-adapter") {
 		if err := h.assembly.runtime.StartInstance(h.t.Context(), id, pipelineInstanceID, []byte(`{}`)); err != nil {
@@ -573,14 +557,6 @@ func (h *pipelineHarness) stop(c *pipelineComponent) {
 // Line 将子进程日志交给当前测试保留完整诊断。
 func (h *pipelineHarness) Line(id, stream string, line []byte) {
 	h.t.Logf("%s %s: %s", id, stream, line)
-}
-
-// Write 保存 Core 的结构化日志，供失败链断言检查 WARN 与错误码。
-func (h *pipelineHarness) Write(data []byte) (int, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.logs = append(h.logs, data...)
-	return len(data), nil
 }
 
 // SetSession 满足 Supervisor 日志接口；当前记录按插件 ID 区分。
@@ -652,7 +628,7 @@ func TestPipeline(t *testing.T) {
 	t.Run("priority", func(t *testing.T) {
 		for _, order := range [][]string{{"beta", "alpha", "early"}, {"early", "alpha", "beta"}} {
 			t.Run(order[0], func(t *testing.T) {
-				h := newPipeline(t)
+				h := newPipeline(t, false)
 				for _, id := range order {
 					h.install(id, "order")
 				}
@@ -681,7 +657,7 @@ func TestPipeline(t *testing.T) {
 		}
 	})
 	t.Run("rules", func(t *testing.T) {
-		h := newPipeline(t)
+		h := newPipeline(t, false)
 		h.install("platform", "adapter")
 		h.launch("platform", "adapter", 0)
 		h.install("rules", "rules")
@@ -749,7 +725,7 @@ func TestPipeline(t *testing.T) {
 	t.Run("scheduled", pipelineScheduledTest)
 
 	t.Run("handlers", func(t *testing.T) {
-		h := newPipeline(t)
+		h := newPipeline(t, false)
 		h.install("platform", "adapter")
 		h.launch("platform", "adapter", 0)
 		h.install("handlers", "handlers")
@@ -938,7 +914,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 // pipelineWithPlugin 启动测试平台与用例需要的插件。
 func pipelineWithPlugin(t *testing.T, mode string) *pipelineHarness {
 	t.Helper()
-	h := newPipeline(t)
+	h := newPipeline(t, false)
 	h.install("platform", "adapter")
 	h.launch("platform", "adapter", 0)
 	h.install("pipeline", mode)
@@ -1070,7 +1046,7 @@ func pipelineScheduledTest(t *testing.T) {
 		t.Fatalf("forged scheduled error=%v", safe)
 	}
 	c := h.components["pipeline"]
-	if err := h.assembly.scheduler.Attach(t.Context(), &pipelineObserver{Plugin: router.FromInstance(c.instance), harness: h}, time.Now()); err != nil {
+	if err := h.assembly.scheduler.Attach(t.Context(), &pipelineObserver{Plugin: c.endpoint, harness: h}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	h.await(func(records []pipelineRecord) bool { return len(pipelineStages(records, "tick")) > 0 })
@@ -1269,7 +1245,7 @@ func pipelineControlTest(t *testing.T) {
 	defer cancel()
 	finished := make(chan error, 1)
 	go func() {
-		_, err := h.components["pipeline"].instance.Session.Call(ctx, wire.Request{Target: "cancel", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+		_, err := h.components["pipeline"].endpoint.Call(ctx, wire.Request{Target: "cancel", Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
 		finished <- err
 	}()
 	h.await(func(records []pipelineRecord) bool { return len(pipelineStages(records, "cancel-start")) == 1 })

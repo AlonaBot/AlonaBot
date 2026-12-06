@@ -245,7 +245,7 @@ func newServiceChain(t *testing.T, stdio bool) (*pipelineHarness, map[string]*ch
 	for _, id := range []string{"a", "b", "c"} {
 		h.install(id, chainMode)
 		c := h.launch(id, chainMode, 0)
-		observer := &chainObserver{Plugin: router.FromInstance(c.instance)}
+		observer := &chainObserver{Plugin: c.endpoint}
 		h.assembly.router.Attach(observer, c.caller)
 		observers[id] = observer
 	}
@@ -452,12 +452,12 @@ func TestServiceChain(t *testing.T) {
 				chainAwait(h, "cancelled", "c", "background-stop", 1)
 				chainAwait(h, "background-result", "b", "", 1)
 				chainEventually(t, func() bool { return h.assembly.global.Used() == initial })
-				if b.instance.State() != host.StateStopping {
-					t.Fatalf("background cancellation state=%s", b.instance.State())
+				if h.assembly.runtime.State(b.id) != host.StateStopping.String() {
+					t.Fatalf("background cancellation state=%s", h.assembly.runtime.State(b.id))
 				}
 				select {
-				case <-b.instance.Session.Done():
-					t.Fatal("background root waited for session close")
+				case err := <-stopped:
+					t.Fatalf("background root waited for the component to stop: %v", err)
 				default:
 				} // OnStop 保持连接开放，确认取消发生在 STOPPING。
 				for _, record := range h.snapshot() {
@@ -468,7 +468,7 @@ func TestServiceChain(t *testing.T) {
 				if chainCount(h, "service", "c", "background-stop") != 1 || h.assembly.metrics.Snapshot()["c"]["service"]["cancelled"] != 1 {
 					t.Fatal("background root repeated or cancellation count missing")
 				}
-				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Pid(), b.instance.State(), chainTransport(stdio), h.assembly.global.Used())
+				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Pid(), h.assembly.runtime.State(b.id), chainTransport(stdio), h.assembly.global.Used())
 				h.release <- struct{}{}
 				if err := <-stopped; err != nil {
 					t.Fatal(err)
@@ -593,7 +593,7 @@ func TestServiceChain(t *testing.T) {
 				if err := old.process.KillTree(); err != nil {
 					t.Fatal(err)
 				}
-				<-old.instance.Session.Done()
+				<-old.process.Exited()
 				if err := h.assembly.runtime.Stop(old.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 					t.Fatal(err)
 				}
@@ -638,7 +638,7 @@ func TestServiceChain(t *testing.T) {
 				stopped := make(chan error, 1)
 				b := h.components["b"]
 				go func() { stopped <- h.assembly.runtime.Stop(b.id, pb.StopReason_STOP_REASON_DISABLE) }()
-				chainEventually(t, func() bool { return b.instance.State() == host.StateDraining })
+				chainEventually(t, func() bool { return h.assembly.runtime.State(b.id) == host.StateDraining.String() })
 				chainAssertCode(t, chainCall(h, t.Context(), "b/run", chainInput{Key: "frozen"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				if chainCount(h, "service", "b", "frozen") != 0 || h.assembly.metrics.Snapshot()["b"]["service"]["offline"] != 1 {
 					t.Fatal("draining admitted a new call")
@@ -652,7 +652,7 @@ func TestServiceChain(t *testing.T) {
 				h.launch("b", chainMode, 0)
 				chainAssertCode(t, chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "crash", Key: "crash-c"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				c := h.components["c"]
-				<-c.instance.Session.Done()
+				<-c.process.Exited()
 				if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 					t.Fatal(err)
 				}

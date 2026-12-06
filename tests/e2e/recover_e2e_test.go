@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"net/http"
@@ -318,34 +317,13 @@ func recoveryCommand(t *testing.T, c *core, dir string, args ...string) *exec.Cm
 	return command
 }
 
-// startRecoveryCore 启动恢复场景使用的 Core 进程并等待就绪。
+// startRecoveryCore 用指定产物启动 CLI，并将故障窗口传给临时 overlay 构建。
 func startRecoveryCore(t *testing.T, binary, dir, phase string) *core {
 	t.Helper()
-	c := &core{t: t, cmd: exec.Command(binary, "run", "--data-dir", dir, "--listen", "127.0.0.1:0", "--log-format", "json"), added: make(chan struct{}, 1), done: make(chan struct{})}
-	c.cmd.Env = append(os.Environ(), "ALONABOT_TEST_CRASH_PHASE="+phase, "ALONABOT_TEST_CHECKPOINT="+filepath.Join(dir, "checkpoint"))
-	stderr, err := c.cmd.StderrPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	go func() {
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			c.mu.Lock()
-			c.lines = append(c.lines, scanner.Text())
-			c.mu.Unlock()
-			select {
-			case c.added <- struct{}{}:
-			default:
-			}
-		}
-		_ = c.cmd.Wait()
-		close(c.done)
-	}()
-	t.Cleanup(func() { _ = c.cmd.Process.Kill(); <-c.done })
-	return c
+	return startCoreProcess(t, binary, dir, []string{
+		"ALONABOT_TEST_CRASH_PHASE=" + phase,
+		"ALONABOT_TEST_CHECKPOINT=" + filepath.Join(dir, "checkpoint"),
+	})
 }
 
 // buildRecoveryFixture 通过 Go overlay 注入精确崩溃节点与不释放旧进程锁的测试钩子。

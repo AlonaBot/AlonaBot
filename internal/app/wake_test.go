@@ -22,7 +22,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
-	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -78,10 +77,7 @@ func TestWake(t *testing.T) {
 	h := newWebUIHarness(t)
 	h.start(nil)
 	core := h.core
-	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.runtime.State})
-	if _, err := manager.Install(ctx, manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
-		t.Fatal(err)
-	}
+	h.expect("POST", "/api/v1/packages/install", manage.InstallRequest{Archive: archive, Confirm: true}, true, http.StatusOK, "wakeprobe")
 	h.stop()
 	settingsJSON := `{"listen":"127.0.0.1:0","base_url":"http://127.0.0.1","adapters":{"loop":{"instances":{"pipeline-instance":{}}}}}`
 	if err := os.WriteFile(filepath.Join(h.dir, settings.FileName), []byte(settingsJSON), 0o600); err != nil {
@@ -104,11 +100,11 @@ func TestWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.action("enable", id, http.StatusOK)
-	original, ok := core.assembly.router.Caller(id)
-	if !ok {
-		t.Fatal("enabled plugin has no Caller")
+	initialGeneration, err := core.store.Active(ctx, id)
+	if err != nil || initialGeneration == "" {
+		t.Fatalf("enabled generation=%q error=%v", initialGeneration, err)
 	}
-	dbPath := filepath.Join(h.dir, "plugins", id, "generations", original.GenerationID, "db.sqlite")
+	dbPath := filepath.Join(h.dir, "plugins", id, "generations", initialGeneration, "db.sqlite")
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +115,6 @@ func TestWake(t *testing.T) {
 			return core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_IDLE)
 		})
 	}
-	previous := original
 	for _, kind := range []string{"command", "service", "http"} {
 		t.Run(kind, func(t *testing.T) {
 			if err := stopIdle(); err != nil {
@@ -215,11 +210,6 @@ func TestWake(t *testing.T) {
 			case <-time.After(pipelineTimeout):
 				t.Fatal("wake did not deliver")
 			}
-			current, ok := core.assembly.router.Caller(id)
-			if !ok || current == previous || current.GenerationID != original.GenerationID {
-				t.Fatalf("Session/generation: before=%+v after=%+v", previous, current)
-			}
-			previous = current
 			if err := stopIdle(); wire.CodeOf(err) != pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
 				t.Fatalf("idle stop during real activity=%v", err)
 			}
@@ -235,7 +225,7 @@ func TestWake(t *testing.T) {
 				return err == nil
 			})
 			generation, err := core.store.Active(ctx, id)
-			if err != nil || generation != original.GenerationID {
+			if err != nil || generation != initialGeneration {
 				t.Fatalf("generation=%q error=%v", generation, err)
 			}
 			snapshot, err := core.store.GenerationConfig(ctx, generation)

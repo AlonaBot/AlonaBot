@@ -53,10 +53,14 @@ def main():
         source = source.replace('\tscenarioRecoveryReleasePipe(t, dir)\n', '')
         source = source.replace('Path: name, RawQuery: "mode=ro"', 'Path: "/"+filepath.ToSlash(name), RawQuery: "mode=ro"')
         sources["flow.go"] = source
+    sources["e2e_test.go"] = scenario.replace_once(
+        sources["e2e_test.go"],
+        'if err := c.cmd.Start(); err != nil {',
+        'platformPrepare(c.cmd)\n\tif err := c.cmd.Start(); err != nil {',
+    )
     for name, source in sources.items():
         source = source.replace('filepath.Join(binDir, "alonabot")', 'os.Getenv("ALONABOT_PLATFORM_CORE")')
         source = source.replace('filepath.Join(binDir,"alonabot")', 'os.Getenv("ALONABOT_PLATFORM_CORE")')
-        source = source.replace('if err := c.cmd.Start(); err != nil {', 'platformPrepare(c.cmd)\n\tif err := c.cmd.Start(); err != nil {')
         for executable in ("core", "plugin", "fault-core", "observed-plugin", "probe", "adapter"):
             source = source.replace(f'filepath.Join(dir, "{executable}")', f'filepath.Join(dir, "{executable}.exe")')
         sources[name] = source.replace("bin/component", "bin/component.exe")

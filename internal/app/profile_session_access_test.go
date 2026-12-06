@@ -10,18 +10,16 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
-	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/development"
@@ -35,21 +33,21 @@ import (
 func TestProfileSessionAccess(t *testing.T) {
 	h := pipelineWithPlugin(t, "session-access")
 	ctx := t.Context()
-	token, err := adminauth.InitToken(ctx, h.store, h.dir)
+	raw, err := os.ReadFile(filepath.Join(h.dir, adminauth.FirstTokenFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := adminauth.New(h.store, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, h.dir)
-	handler := manage.New(manage.Options{Store: h.store, Settings: h.assembly.settings, Router: h.assembly.router}).Handler(auth)
+	admin := &webUIHarness{t: t, core: h.Core, client: http.DefaultClient, token: strings.TrimSpace(string(raw))}
 	const path = "/api/v1/profiles/limited/session-access"
 	request := func(method, body, want string) {
 		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
-		if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != want {
-			t.Fatalf("%s %s: got %d %s, want 200 %s", method, path, w.Code, w.Body.String(), want)
+		var input any
+		if body != "" {
+			input = json.RawMessage(body)
+		}
+		_, raw := admin.expect(method, path, input, true, http.StatusOK, "")
+		if strings.TrimSpace(string(raw)) != want {
+			t.Fatalf("%s %s: got %s, want %s", method, path, raw, want)
 		}
 	}
 	if err := h.store.CreateProfile(ctx, state.Profile{ID: "limited", Name: "Limited", Color: "red"}, "", nil); err != nil {
