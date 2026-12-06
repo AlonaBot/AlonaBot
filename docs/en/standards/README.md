@@ -2,12 +2,12 @@
 
 [简体中文](../../zh-CN/standards/README.md)
 
-Coding and test-submission rules for Core, SDK, protocol and example code; PR review checks against this document. See [contributing](../../../CONTRIBUTING.md) for the workflow and [architecture](../../zh-CN/architecture/README.md) for module boundaries.
+Coding and test-submission rules for Core, SDK, protocol and example code. The [Simplified Chinese standards](../../zh-CN/standards/README.md) are the sole authoritative basis for PR review. See [contributing](../../../CONTRIBUTING.md) for the workflow and [architecture](../../zh-CN/architecture/README.md) for module boundaries.
 
 ## Style baseline
 
 - Follow [Google Go Style Guide](https://google.github.io/styleguide/go/), including [Style Decisions](https://google.github.io/styleguide/go/decisions) and [Best Practices](https://google.github.io/styleguide/go/best-practices). Load go-google-style-guide/go-google-style-decisions/go-google-best-practices when available.
-- Follow code-commenting: explain what names/structure cannot, and use step comments for stages. These standards take priority, chiefly requiring Simplified Chinese code comments.
+- Follow [package docs and comments](comments.md) and write comments in Simplified Chinese. Every named function and method, including private ones, needs an accurate responsibility comment. Anonymous callbacks need local explanations only as appropriate, without separate doc comments. Use step comments for meaningful multi-stage flows.
 - Write for engineers with basic Go: clarity before brevity, no clever tricks or abstractions for hypothetical needs.
 - Use the Go version in go.mod and gofmt.
 

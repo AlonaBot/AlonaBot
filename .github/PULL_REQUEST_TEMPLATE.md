@@ -1,4 +1,6 @@
 <!--
+PR 标题采用 type(scope): 中文摘要；破坏性变更采用 type(scope)!: 中文摘要，并在下方兼容性段落写独立的 BREAKING CHANGE: 说明。
+PR titles use type(scope): 中文摘要; breaking titles use type(scope)!: 中文摘要 with a separate BREAKING CHANGE: explanation in the compatibility section below.
 提交前确认：不含凭据、真实用户数据、私有地址或本地临时文件。
 Before submitting: no credentials, real user data, private URLs, or local temporary files.
 -->

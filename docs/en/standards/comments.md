@@ -1,5 +1,7 @@
 # Package docs and comments
 
+The [Simplified Chinese standard](../../zh-CN/standards/comments.md) is authoritative for repository maintenance.
+
 ## Package documentation
 
 Write package documentation once, usually doc.go/main package file directly above package. Follow standard Go: begin “Package x” explaining responsibility, then blank // paragraphs for scope/exclusions/relevant behavior. Git owns author/date metadata.
@@ -24,7 +26,11 @@ package wire
 
 ### Documentation comments
 
-Document exported types/functions/methods/constants/variables. Begin with the identifier, then behavior/guarantees and needed side effects/errors/cancellation/concurrency/zero semantics.
+Document exported types, functions, methods, constants and variables, as well as every named private function and method. Place the comment immediately above its declaration, begin with its exact identifier, and state its responsibility in complete Simplified Chinese sentences. One sentence is enough for a simple function. Anonymous callbacks only need local explanations as appropriate, without separate doc comments.
+
+Record the applicable caller contract: preconditions, zero/nil/empty semantics, results, side effects, errors and partial-success state, cancellation, concurrency, ownership and lifetime. For in-place updates, name the fields or elements directly modified, whether other fields are preserved or reset, and required non-nil inputs. Document fields modified internally by callees at those callees. Include only relevant facts supported by the code.
+
+Keep implementation stages, ordering reasons and branch details next to their code. Explain shared protocol/domain rules at their authoritative definition. Avoid vague descriptions such as “handle” or “fill relevant fields”, literal identifier translations and stacked modifiers.
 
 ```go
 // Budget 限制所有 Session 合计的在途载荷字节数。
@@ -41,7 +47,12 @@ Function and method comments describe behavior, not a definitional “X is…”
 // 用于占用预算。                 ← 不这样写
 ```
 
-Private names/signatures need no redundant comments; explain preconditions/order/nonobvious tradeoffs when present.
+An in-place update's documentation first states its business purpose and decision criteria, followed by its write scope and input requirements:
+
+```go
+// setBootstrapDatabase 根据组件角色和安装包声明，设置本次启动的数据库后端与迁移模式。
+// 仅修改 database.Backend 与 database.MigrationMode，其余字段保持不变；database 与 declaration 必须非 nil。
+```
 
 ### Types and fields
 
@@ -63,25 +74,32 @@ type Budget struct {
 
 ### Step comments
 
-For distinct stages, put // 1., // 2. immediately before the relevant stage to explain purpose/order. Number stages rather than statements; skip simple functions/getters/forwarders. Avoid opening tables of contents; update numbering with logic. Numbers start at 1 and increase by one; a branch or callback that starts its own sequence restarts at 1, and a callback may also continue the outer numbering, such as later steps inside a transaction callback.
+For meaningful stages, put `// 1.`, `// 2.` immediately before the relevant block. Keep stages at the same abstraction level, with one or two sentences describing actual inputs, outcomes or handoffs and any necessary ordering reason. Leave independent assignments, routine guards and error checks, simple functions, getters and forwarders unnumbered. Avoid opening tables of contents; update numbering with logic.
+
+Numbers start at 1 and increase by one; prefer a flat sequence. A branch or callback with a genuinely independent multi-stage workflow may restart at 1. A callback may also continue outer numbering, such as later steps inside a transaction callback. Routine guards and `if` branches do not receive their own steps or nested numbering such as `// 2.1`.
 
 ```go
+// Call 通过 Session 发送请求并等待响应；准入预算不足或调用期限到达时返回错误。
 func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
-	// 1. 计算有效期限：取请求期限与 ctx 期限中较早者。
+	// 1. 根据请求期限（未指定时用默认期限）与 ctx 期限，计算本次调用的期限。
 	...
 
 	// 2. 先占准入预算，不足时立即失败，不排队等待。
 	...
 
-	// 3. 等待响应；ctx 结束时先返回，再尽力通知对端取消。
-	select { // 两个分支谁先到就用谁
+	// 3. 将请求登记为在途并放入发送队列。
 	...
+
+	// 4. 等待响应、计时器或 ctx 结束，返回相应结果。
+	select {
+		...
+	}
 }
 ```
 
 ### Blank lines and blocks
 
-- Separate statement groups that do different things with one blank line, with or without a comment; keep the statements of one task together, such as an assignment and its `if err != nil`.
+- Separate distinct logical blocks with one blank line, with or without a comment. Keep an assignment and its `if err != nil`, sibling guards without individual comments, and a final assignment and immediate return together. Separate a guard group from the subsequent happy-path block.
 - Step comments and comments that introduce code sit directly on that code with no blank line between them. Put one blank line before the comment, except when the previous line ends with `{`, `(` or a label colon (`case`, `default` or a goto label).
 - A large group of top-level declarations with one purpose may be wrapped in `//region <summary>` and `//endregion` for IDE folding; the summary states what the group covers. Keep a blank line between a marker and any doc comment or declaration so it is not read as documentation. Inside functions, use step comments rather than regions.
 
@@ -90,6 +108,7 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 - Briefly explain nonobvious select/channel closure/atomic/lock order/goroutine handover choices beside the code.
 - Complex state machines/call engines/recovery get a multiline package/type overview: states, ownership and order. Avoid repeating it locally.
 - Omit line-by-line restatements and comments on every assignment/if err/return.
+- Summarize a group of guards once when useful. Leave routine nil, empty, identity and error-propagation checks uncommented; explain business exceptions, protocol requirements or subtle reset/ordering invariants next to their actual branches. Match every claim's conditions, scope and order to the implementation.
 - Promise only implemented concurrency/atomicity/idempotence/retry guarantees.
 - A comment that introduces a block (including a step comment) first states what the block achieves, then the caveats: failure behavior, ordering requirements, concurrency or cancellation effects. State the result, such as “delete this candidate's generation and database”, not a statement-by-statement restatement.
 - Nouns in comments use the [glossary](../concepts/glossary.md) terms. For a concept not in it, use plain wording a developer new to the project can follow instead of a coinage only the author understands; add a recurring concept to the glossary. Authors forget their own context within months, so write for a new developer.
