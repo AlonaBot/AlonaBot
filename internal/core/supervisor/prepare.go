@@ -194,7 +194,7 @@ func (p *Prepared) activationFailed(ctx context.Context, in *host.Instance, caus
 		p.released = true
 		return p.running, err
 	}
-	closeErr := p.close()
+	closeErr := p.close(time.Now().Add(p.spec.Stop.Total))
 	if p.released {
 		p.runtime.release()
 	}
@@ -213,10 +213,23 @@ func (p *Prepared) makeRunning(in *host.Instance) *Running {
 func (p *Prepared) Close() error {
 	unlock := p.store.LockPlugin(p.spec.PluginID)
 	defer unlock()
+	return p.closeAndRecord(time.Now().Add(p.spec.Stop.Total))
+}
+
+// CloseBy 按调用方的绝对截止关闭候选，共用本次停止的进程退出和日志排空预算。
+func (p *Prepared) CloseBy(deadline time.Time) error {
+	unlock := p.store.LockPlugin(p.spec.PluginID)
+	defer unlock()
+	return p.closeAndRecord(deadline)
+}
+
+// closeAndRecord 在逐插件锁内清理候选并记录中止状态，清理失败时保留所有权。
+func (p *Prepared) closeAndRecord(deadline time.Time) error {
 	if p.released {
 		return nil
 	}
-	err := p.close()
+
+	err := p.close(deadline)
 	stateErr := p.runtime.writeIfCurrent(context.Background(), state.RuntimeFailed, "candidate preparation aborted")
 	if p.released {
 		p.runtime.release()
@@ -234,11 +247,11 @@ func (p *Prepared) Process() *process.Process { return p.process }
 func (p *Prepared) CleanupError() error { return p.cleanupErr }
 
 // close 关闭准备连接并核对退出；仅在资源交回后放弃准备句柄。
-func (p *Prepared) close() error {
+func (p *Prepared) close(deadline time.Time) error {
 	if p.released || p.releaseErr != nil {
 		return p.releaseErr
 	}
-	deadline := time.Now().Add(p.spec.Stop.Total)
+
 	var closeErr error
 	if p.conn != nil {
 		closeErr = p.conn.Close()

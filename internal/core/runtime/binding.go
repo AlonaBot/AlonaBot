@@ -37,8 +37,9 @@ type runningComponent struct {
 	startedAt      time.Time
 	prepared       *supervisor.Prepared
 	watched        bool
-	bound          bool // 已发布的业务绑定由本槽直接撤销。
-	stopping       bool // 显式停止已经接纳。
+	exitCleanup    *exitCleanup // 队列登记的退出清理，显式停止可接收同一结果。
+	bound          bool         // 已发布的业务绑定由本槽直接撤销。
+	stopping       bool         // 显式停止已经接纳。
 	stopReason     pb.StopReason
 	committed      bool // 本次 Journal 已提交，即使同步编辑快照失败也交回本代次。
 	view           atomic.Pointer[projection]

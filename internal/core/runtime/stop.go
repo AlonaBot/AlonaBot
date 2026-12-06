@@ -43,14 +43,23 @@ func (c *Runtime) StopManaged(ctx context.Context, id string, reason pb.StopReas
 
 // stop 按当前资源种类等待退出，落盘失败随结果返回，资源归还由清理结果决定。
 func (c *Runtime) stop(r *runningComponent, t0 time.Time, timing host.StopTiming, reason pb.StopReason, lastActivityAt *time.Time) error {
+	var preparationErr error
+	if cleanup := r.exitCleanup; cleanup != nil {
+		if lastActivityAt != nil {
+			return nil // 已进入退出清理的槽不再发起休眠停止。
+		}
+		<-cleanup.done
+		r.exitCleanup = nil
+		preparationErr = cleanup.preparationErr
+	}
+
 	if r.prepared != nil {
-		var err error
 		if r.prepared.Pending() {
-			err = r.prepared.Close()
+			preparationErr = errors.Join(preparationErr, r.prepared.CloseBy(t0.Add(timing.Total)))
 		}
 		c.settlePreparation(r)
-		if err != nil {
-			return fmt.Errorf("component %s: %w", r.id, err)
+		if preparationErr != nil {
+			return fmt.Errorf("component %s: %w", r.id, preparationErr)
 		}
 		return nil
 	}

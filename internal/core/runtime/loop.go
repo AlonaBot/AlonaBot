@@ -8,8 +8,8 @@ import (
 	"reflect"
 	"time"
 
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
 // operation 保存请求上下文和接纳后必须归还的结果。
@@ -46,10 +46,18 @@ func (c *Runtime) Do(ctx context.Context, apply func(context.Context) error) err
 	return result.err
 }
 
-// componentExit 携带触发信号对应的槽和 Session 身份；观察者不修改槽。
+// componentExit 携带初次退出信号或清理结果，以及对应的槽和 Session 身份。
 type componentExit struct {
 	running    *runningComponent
 	sessionKey string
+	cleanup    *exitCleanup
+}
+
+// exitCleanup 在关闭 done 后发布 Supervisor 的清理结果；运行槽由队列裁决。
+type exitCleanup struct {
+	done           chan struct{}
+	preparationErr error
+	process        supervisor.ExitResult
 }
 
 // observeNewSlots 为每个已交接的资源登记一次退出观察。
@@ -159,39 +167,77 @@ func (c *Runtime) handleExit(ctx context.Context, event componentExit) error {
 	if c.current(r.id) != r || event.sessionKey != r.caller.SessionKey {
 		return nil
 	}
-	if r.prepared != nil {
-		if err := c.stop(r, time.Now(), host.NewStopTiming(c.values), pb.StopReason_STOP_REASON_DISABLE, nil); err != nil {
-			slog.Error(fmt.Sprintf("Failed to clear startup resources for component %s: %v", r.id, err), "plugin_id", r.id, "error", err)
+	if event.cleanup != nil {
+		if r.exitCleanup == event.cleanup {
+			r.exitCleanup = nil
+			if r.prepared != nil {
+				c.settlePreparation(r)
+				if err := event.cleanup.preparationErr; err != nil {
+					slog.Error(fmt.Sprintf("Failed to clear startup resources for component %s: %v", r.id, err), "plugin_id", r.id, "error", err)
+				}
+			} else {
+				c.finishProcessExit(ctx, r, event.cleanup.process)
+			}
 		}
 		return nil
 	}
-	if r.process == nil {
-		if !r.stopping {
-			return fmt.Errorf("component %s exited before core shutdown", r.id)
-		}
-		select {
-		case <-r.finished:
-			if err := c.finishInProcess(r, r.stopReason); err != nil {
-				slog.Error(fmt.Sprintf("Failed to finish stopping component %s: %v", r.id, err), "plugin_id", r.id, "error", err)
-			}
-		default:
-		}
+	if r.prepared != nil || r.process != nil {
+		c.cleanExternalExit(event)
 		return nil
+	}
+	if !r.stopping {
+		return fmt.Errorf("component %s exited before core shutdown", r.id)
 	}
 
-	result := r.process.ObserveExit()
+	select {
+	case <-r.finished:
+		if err := c.finishInProcess(r, r.stopReason); err != nil {
+			slog.Error(fmt.Sprintf("Failed to finish stopping component %s: %v", r.id, err), "plugin_id", r.id, "error", err)
+		}
+	default:
+	}
+	return nil
+}
+
+// cleanExternalExit 在队列内撤销业务绑定，逐插件锁和进程树清理由观察者负责。
+func (c *Runtime) cleanExternalExit(event componentExit) {
+	r := event.running
+	prepared, process := r.prepared, r.process
+	cleanup := &exitCleanup{done: make(chan struct{})}
+	r.exitCleanup, event.cleanup = cleanup, cleanup
+	deadline := time.Now().Add(c.values.StopTotal)
+
+	if process != nil {
+		_ = r.instance.Session.Close()
+		c.detach(r)
+	}
+
+	// 显式停止可能已经接管当前槽，先发布清理结果，再尝试通知队列。
+	c.monitors.Go(func() {
+		if prepared != nil {
+			cleanup.preparationErr = prepared.CloseBy(deadline)
+		} else {
+			cleanup.process = process.ObserveExit(nil)
+		}
+		close(cleanup.done)
+		c.sendExit(event)
+	})
+}
+
+// finishProcessExit 发布清理失败或归还当前槽，再应用原有的异常重启策略。
+func (c *Runtime) finishProcessExit(ctx context.Context, r *runningComponent, result supervisor.ExitResult) {
 	r.cleanupErr = result.CleanupErr
 	if result.CleanupErr != nil {
 		c.publish(r)
 		slog.Error(fmt.Sprintf("Component %s still owns runtime resources: %v", r.id, result.CleanupErr), "plugin_id", r.id, "error", result.CleanupErr)
-		return nil
+		return
 	}
 	c.release(r)
 	if result.StateErr != nil {
 		slog.Error(fmt.Sprintf("Failed to record the exit of component %s: %v", r.id, result.StateErr), "plugin_id", r.id, "error", result.StateErr)
 	}
 	if r.stopping || r.failure != nil {
-		return nil
+		return
 	}
 	if result.RunErr != nil {
 		slog.Error(fmt.Sprintf("Component %s exited abnormally: %v", r.id, result.RunErr), "plugin_id", r.id, "state", result.State, "error", result.RunErr)
@@ -199,7 +245,6 @@ func (c *Runtime) handleExit(ctx context.Context, event componentExit) error {
 		slog.Info(fmt.Sprintf("Component %s exited with state %s", r.id, result.State), "plugin_id", r.id, "state", result.State)
 	}
 	c.afterProcessExit(ctx, r.id, result.Abnormal)
-	return nil
 }
 
 // afterProcessExit 应用原异常重启窗口，超过上限时持久化停用。

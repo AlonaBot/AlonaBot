@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -67,13 +68,18 @@ func (s *Service) dataRoutes(mux *http.ServeMux) {
 	}
 }
 
+// dataHandler 在生命周期锁内选取代次并执行数据操作，已生成的临时归档在锁外发送。
 func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// 选路径、访问文件和提交事务共用生命周期锁，避免代次被中途替换或回收。
 		unlock := s.lock(r.PathValue("id"))
-		defer unlock()
 		release := s.opt.Store.LockPlugin(r.PathValue("id"))
-		defer release()
+		unlockData := sync.OnceFunc(func() {
+			release()
+			unlock()
+		})
+		defer unlockData()
+
 		selected, err := s.selectData(r)
 		var result any
 		if err == nil {
@@ -84,6 +90,9 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 		}
 		if download, ok := result.(*dataDownload); ok {
 			if err == nil {
+				if download.cleanup != nil {
+					unlockData()
+				}
 				download.serve(w, r)
 				return
 			}

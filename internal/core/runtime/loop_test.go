@@ -13,7 +13,7 @@ func TestLateExitKeepsReplacement(t *testing.T) {
 	runtime := &Runtime{}
 	old := &runningComponent{id: id, install: state.Install{PluginID: id}, caller: router.NewCaller(id, generation)}
 	runtime.reserve(old)
-	late := componentExit{running: old, sessionKey: old.caller.SessionKey}
+	late := componentExit{running: old, sessionKey: old.caller.SessionKey, cleanup: &exitCleanup{}}
 	runtime.release(old)
 	current := &runningComponent{id: id, install: old.install, caller: router.NewCaller(id, generation), bound: true}
 	runtime.reserve(current)
@@ -21,7 +21,10 @@ func TestLateExitKeepsReplacement(t *testing.T) {
 	if err := runtime.handleExit(t.Context(), late); err != nil {
 		t.Fatal(err)
 	}
-	if err := runtime.handleExit(t.Context(), componentExit{running: current, sessionKey: late.sessionKey}); err != nil {
+	if err := runtime.handleExit(t.Context(), componentExit{running: current, sessionKey: late.sessionKey, cleanup: late.cleanup}); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.handleExit(t.Context(), componentExit{running: current, sessionKey: current.caller.SessionKey, cleanup: late.cleanup}); err != nil {
 		t.Fatal(err)
 	}
 	if runtime.current(id) != current || !current.bound {

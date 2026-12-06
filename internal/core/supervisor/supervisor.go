@@ -135,7 +135,7 @@ func Launch(ctx context.Context, store *state.Store, spec Spec) (*Running, error
 	p, err := prepare(ctx, store, spec)
 	if err != nil {
 		if spec.Acquired == nil && p != nil {
-			err = errors.Join(err, p.close())
+			err = errors.Join(err, p.close(time.Now().Add(spec.Stop.Total)))
 			if p.released {
 				p.runtime.release()
 			}
@@ -354,7 +354,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		if sessionID != nil {
 			attrs = append(attrs, "session_id", hex.EncodeToString(sessionID))
 		}
-		err = errors.Join(err, p.close())
+		err = errors.Join(err, p.close(time.Now().Add(spec.Stop.Total)))
 		p.logStartupFailure(err, stage, attrs...)
 		if !p.released {
 			return p, err
@@ -526,6 +526,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 	if r.released || r.treeExited {
 		res := r.stopResult
 		res.Cancelled, res.Exited, res.CleanupErr = lastActivityAt != nil, r.treeExited, r.cleanupErr
+		res.StateErr = r.exit.StateErr
 		res.Err = errors.Join(res.CleanupErr, res.StateErr)
 		return res
 	}
@@ -558,7 +559,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 			}
 		},
 		Stopping: func() {
-			r.detach()
+			r.detach(r.onDetach)
 			if r.commandsChanged != nil {
 				r.commandsChanged()
 			}
@@ -606,12 +607,13 @@ func (r *Running) WaitExit() (abnormal bool, exitState string, err error) {
 	case <-r.Instance.Session.Done():
 	case <-r.Process.Exited():
 	}
-	result := r.ObserveExit()
+	result := r.ObserveExit(r.onDetach)
 	return result.Abnormal, result.State, errors.Join(result.CleanupErr, result.StateErr)
 }
 
 // ObserveExit 撤销断开的 Session，确认领头进程和整棵树退出后归还资源。
-func (r *Running) ObserveExit() ExitResult {
+// onDetach 可由调用方在运行队列内先执行；此时传 nil。
+func (r *Running) ObserveExit(onDetach func()) ExitResult {
 	total := time.Now().Add(r.timing.Total)
 	unlock := r.store.LockPlugin(r.pluginID)
 	defer unlock()
@@ -626,7 +628,7 @@ func (r *Running) ObserveExit() ExitResult {
 	if r.waker != nil {
 		r.waker.stopping(r, false, nil)
 	}
-	r.detach()
+	r.detach(onDetach)
 	if r.commandsChanged != nil {
 		r.commandsChanged()
 	}
@@ -677,14 +679,14 @@ func (r *Running) publishRelease(err error) {
 }
 
 // detach 撤销本实例的注册；由 Stop 或 WaitExit 中取得清理权的一方调用。
-func (r *Running) detach() {
+func (r *Running) detach(onDetach func()) {
 	if r.detached {
 		return
 	}
 	r.detached = true
 	closeListener(r.listener)
-	if r.onDetach != nil {
-		r.onDetach()
+	if onDetach != nil {
+		onDetach()
 	}
 	if r.http != nil {
 		r.http.Unbind(r.pluginID, r.Instance.GenerationID, r.Instance.HTTPProxyToken)
