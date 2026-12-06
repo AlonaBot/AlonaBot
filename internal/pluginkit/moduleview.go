@@ -19,37 +19,67 @@ import (
 const (
 	resourcePackage = modulePath + "/internal/componentresources"
 	resourceFile    = "lookup.go"
+	overlayFile     = "overlay.json"
 )
 
 // moduleView 隔离 Go 对模块配置的写入；应用构建沿用调用方的 vendor 选择。
 func moduleView(ctx context.Context, options generate.Options, staging string, app bool) (generate.Options, error) {
-	raw, err := goCommand(ctx, options.Toolchain, options.Dir, "env", "-json", "GOMOD", "GOWORK")
+	// 1. 用构建命令的优先级选取作者配置，保留 overlay 中的文件替换和删除。
+	dir, err := filepath.Abs(options.Dir)
 	if err != nil {
 		return options, err
 	}
-	var env struct{ GOMOD, GOWORK string }
+	options.Dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return options, err
+	}
+	raw, err := goCommand(ctx, options.Toolchain, options.Dir, "env", "-json", "GOMOD", "GOWORK", "GOFLAGS")
+	if err != nil {
+		return options, err
+	}
+	var env struct{ GOMOD, GOWORK, GOFLAGS string }
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return options, fmt.Errorf("decode Go module environment: %w", err)
 	}
-
-	if env.GOWORK != "" && env.GOWORK != "off" {
-		options.WorkFile, err = stageWorkspace(ctx, options, env.GOWORK, staging)
+	modFile, overlay, err := buildFlagFiles(env.GOFLAGS, options)
+	if err != nil {
 		return options, err
 	}
-	if env.GOMOD == "" || env.GOMOD == os.DevNull {
-		return options, errors.New("component build requires a Go module")
+	options.SourceOverlay, err = readBuildOverlay(options.Dir, overlay)
+	if err != nil {
+		return options, err
 	}
-	options.ModFile = filepath.Join(staging, "project.mod")
-	if !app {
-		options.ModMode = "mod"
+
+	// 2. 暂存模块配置及校验文件，后续的模块解析只更新此次副本。
+	if env.GOWORK != "" && env.GOWORK != "off" {
+		options.WorkFile, err = stageWorkspace(ctx, options, env.GOWORK, staging)
+	} else {
+		if env.GOMOD == "" || env.GOMOD == os.DevNull {
+			return options, errors.New("component build requires a Go module")
+		}
+		if modFile == "" {
+			modFile = env.GOMOD
+		} else if !strings.HasSuffix(modFile, ".mod") {
+			return options, fmt.Errorf("modfile %q does not have .mod extension", modFile)
+		}
+		options.ModFile = filepath.Join(staging, "project.mod")
+		if !app {
+			options.ModMode = "mod"
+		}
+		err = copyModuleFiles(viewPath(options.Dir, modFile), options.ModFile, ".mod", options.SourceOverlay)
 	}
-	return options, copyModuleFiles(env.GOMOD, options.ModFile, ".mod")
+	if err != nil {
+		return options, err
+	}
+	overlay = filepath.Join(staging, overlayFile)
+	options.BuildFlags = append(slices.Clone(options.BuildFlags), "-overlay", overlay)
+	return options, writeBuildOverlay(overlay, options.SourceOverlay)
 }
 
 // copyModuleFiles 复制模块配置和已有的配对校验文件。
-func copyModuleFiles(from, to, suffix string) error {
+func copyModuleFiles(from, to, suffix string, overlay generate.Overlay) error {
 	for _, pair := range [][2]string{{from, to}, {strings.TrimSuffix(from, suffix) + ".sum", strings.TrimSuffix(to, suffix) + ".sum"}} {
-		raw, err := os.ReadFile(pair[0])
+		raw, err := overlay.ReadFile(pair[0])
 		if errors.Is(err, os.ErrNotExist) && pair[0] != from {
 			continue
 		}
@@ -77,10 +107,10 @@ func (m moduleVersion) spec() string {
 func stageWorkspace(ctx context.Context, options generate.Options, original, staging string) (string, error) {
 	// 1. 读取 Go 已解析的工作区，把相对路径定位到原目录。
 	path := filepath.Join(staging, "go.work")
-	if err := copyModuleFiles(original, path, ""); err != nil {
+	if err := copyModuleFiles(original, path, "", options.SourceOverlay); err != nil {
 		return "", err
 	}
-	raw, err := goCommand(ctx, options.Toolchain, options.Dir, "work", "edit", "-json", original)
+	raw, err := goCommand(ctx, options.Toolchain, options.Dir, "work", "edit", "-json", path)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +123,7 @@ func stageWorkspace(ctx context.Context, options generate.Options, original, sta
 	}
 
 	root := filepath.Dir(original)
-	args := []string{"work", "edit"}
+	var edits []string
 	for _, use := range workspace.Use {
 		directory := use.DiskPath
 		if !filepath.IsAbs(directory) {
@@ -105,7 +135,7 @@ func stageWorkspace(ctx context.Context, options generate.Options, original, sta
 			return "", fmt.Errorf("resolve workspace module %s: %w", use.DiskPath, err)
 		}
 		if directory != use.DiskPath {
-			args = append(args, "-dropuse="+use.DiskPath, "-use="+directory)
+			edits = append(edits, "-dropuse="+use.DiskPath, "-use="+directory)
 		}
 	}
 	workReplacements := make(map[string]bool)
@@ -113,18 +143,21 @@ func stageWorkspace(ctx context.Context, options generate.Options, original, sta
 		old := replacement.Old.spec()
 		workReplacements[old] = true
 		if replacement.New.Version == "" && !filepath.IsAbs(replacement.New.Path) {
-			args = append(args, "-replace="+old+"="+filepath.Join(root, replacement.New.Path))
+			edits = append(edits, "-replace="+old+"="+filepath.Join(root, replacement.New.Path))
 		}
 	}
-	args = append(args, path)
-	if _, err := goCommand(ctx, options.Toolchain, options.Dir, args...); err != nil {
-		return "", err
+	if len(edits) != 0 {
+		args := append(append([]string{"work", "edit"}, edits...), path)
+		if _, err := goCommand(ctx, options.Toolchain, options.Dir, args...); err != nil {
+			return "", err
+		}
 	}
 
 	// 2. Go 从工作区目录选择 vendor；同时重定位它记录的相对替换路径。
 	if err := stageWorkspaceVendor(root, staging, workReplacements); err != nil {
 		return "", err
 	}
+	relocateOverlay(options.SourceOverlay, filepath.Join(root, "vendor"), filepath.Join(staging, "vendor"))
 	return path, nil
 }
 
@@ -150,9 +183,8 @@ func stageWorkspaceVendor(root, staging string, workReplacements map[string]bool
 	}
 	lines := strings.Split(string(raw), "\n")
 	for i, line := range lines {
-		module, replacement, found := strings.Cut(line, " => ")
-		relative := replacement == "." || replacement == ".." || strings.HasPrefix(replacement, "./") || strings.HasPrefix(replacement, "../")
-		if !found || !strings.HasPrefix(module, "# ") || !relative {
+		module, replacement, found := strings.Cut(strings.TrimSuffix(line, "\r"), " => ")
+		if !found || !strings.HasPrefix(module, "# ") || !isGoDirectoryPath(replacement) || filepath.IsAbs(replacement) {
 			continue
 		}
 		fields := strings.Fields(strings.TrimPrefix(module, "# "))
@@ -167,15 +199,22 @@ func stageWorkspaceVendor(root, staging string, workReplacements map[string]bool
 		replacement = filepath.Join(root, replacement)
 		if !workReplacements[old.spec()] && !workReplacements[old.Path] {
 			if relative, err := filepath.Rel(staging, replacement); err == nil {
-				replacement = filepath.ToSlash(relative)
-				if !strings.HasPrefix(replacement, "../") {
-					replacement = "./" + replacement
+				replacement = relative
+				if !isGoDirectoryPath(replacement) {
+					replacement = "./" + filepath.ToSlash(replacement)
 				}
 			}
 		}
 		lines[i] = module + " => " + replacement
 	}
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")), fileMode)
+}
+
+// isGoDirectoryPath 匹配 Go 对本地替换路径的识别规则，兼容两种分隔符。
+func isGoDirectoryPath(path string) bool {
+	return path == "." || path == ".." || strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") ||
+		strings.HasPrefix(path, `.\`) || strings.HasPrefix(path, `..\`) || strings.HasPrefix(path, "/") || strings.HasPrefix(path, `\`) ||
+		len(path) >= 2 && path[1] == ':' && ('A' <= path[0] && path[0] <= 'Z' || 'a' <= path[0] && path[0] <= 'z')
 }
 
 // resourceOverlay 定位实际选中的 SDK；缓存中的 SDK 暂存后再替换其资源入口。
@@ -205,6 +244,11 @@ func resourceOverlay(ctx context.Context, options generate.Options, staging stri
 	}
 	if _, err := goCommand(ctx, options.Toolchain, options.Dir, command, "edit", "-replace="+pkg.Module.spec()+"="+copyDir, configuration); err != nil {
 		return "", err
+	}
+	if relocateOverlay(options.SourceOverlay, pkg.Module.Dir, copyDir) {
+		if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {
+			return "", err
+		}
 	}
 	pkg, err = selectedResourcePackage(ctx, options)
 	if err != nil {
@@ -266,7 +310,7 @@ func selectedResourcePackage(ctx context.Context, options generate.Options) (sel
 }
 
 // writeResourceOverlay 写入共享生成文件并登记其实际 Go 包路径。
-func writeResourceOverlay(staging, virtual string, bindings []componentresources.Binding, standalone string, replacements map[string]string) error {
+func writeResourceOverlay(staging, virtual string, bindings []componentresources.Binding, standalone string, replacements generate.Overlay) error {
 	source, err := generate.ResourceSource(bindings, standalone)
 	if err != nil {
 		return err
@@ -279,9 +323,64 @@ func writeResourceOverlay(staging, virtual string, bindings []componentresources
 	return nil
 }
 
+// viewPath 将 overlay 中的相对路径解释为 Go 构建目录下的路径。
+func viewPath(dir, path string) string {
+	if path == "" || filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	if volume := filepath.VolumeName(dir); volume != "" && os.IsPathSeparator(path[0]) {
+		return filepath.Join(volume, path)
+	}
+	return filepath.Join(dir, path)
+}
+
+// readBuildOverlay 将 Go 的路径替换表规范化，保留空值代表的删除。
+func readBuildOverlay(dir, path string) (generate.Overlay, error) {
+	replacements := make(generate.Overlay)
+	if path == "" {
+		return replacements, nil
+	}
+	raw, err := os.ReadFile(viewPath(dir, path))
+	if err != nil {
+		return nil, fmt.Errorf("read Go overlay: %w", err)
+	}
+	var overlay struct{ Replace generate.Overlay }
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return nil, fmt.Errorf("decode Go overlay: %w", err)
+	}
+	for from, to := range overlay.Replace {
+		if from == "" {
+			return nil, errors.New("empty path in Go overlay")
+		}
+		from = viewPath(dir, from)
+		if _, exists := replacements[from]; exists {
+			return nil, fmt.Errorf("duplicate path %q in Go overlay", from)
+		}
+		if to != "" {
+			to = viewPath(dir, to)
+		}
+		replacements[from] = to
+	}
+	return replacements, nil
+}
+
+// relocateOverlay 将替换表中的虚拟路径转到对应的暂存副本，保留原始后备文件。
+func relocateOverlay(replacements generate.Overlay, from, to string) bool {
+	changed := false
+	for path, replacement := range replacements {
+		relative, err := filepath.Rel(from, path)
+		if err == nil && filepath.IsLocal(relative) {
+			delete(replacements, path)
+			replacements[filepath.Join(to, relative)] = replacement
+			changed = true
+		}
+	}
+	return changed
+}
+
 // writeBuildOverlay 保存本次构建使用的路径替换表。
-func writeBuildOverlay(path string, replacements map[string]string) error {
-	raw, err := json.Marshal(map[string]map[string]string{"Replace": replacements})
+func writeBuildOverlay(path string, replacements generate.Overlay) error {
+	raw, err := json.Marshal(struct{ Replace generate.Overlay }{replacements})
 	if err != nil {
 		return err
 	}

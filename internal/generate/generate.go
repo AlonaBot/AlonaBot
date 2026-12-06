@@ -48,6 +48,7 @@ type Options struct {
 	ModMode                   string            // 空值保留工具链的模块解析模式。
 	WorkFile                  string            // 临时 go.work；空值沿用工具链环境。
 	BuildFlags                []string          // 与扫描共用的 Go 构建选项。
+	SourceOverlay             Overlay           // Go 构建选项选择的源码替换表，键为绝对路径。
 	Toolchain                 Toolchain         // 零值使用 PATH 中的 go 与当前进程环境。
 }
 
@@ -91,13 +92,13 @@ func (o Options) Command(ctx context.Context, dir string, stderr *bytes.Buffer, 
 	if len(o.Tags) != 0 {
 		flags = append(flags, "-tags", strings.Join(o.Tags, ","))
 	}
-	if o.ModFile != "" {
-		flags = append(flags, "-modfile", o.ModFile)
-	}
 	if o.ModMode != "" {
 		flags = append(flags, "-mod", o.ModMode)
 	}
 	flags = append(flags, o.BuildFlags...)
+	if o.ModFile != "" {
+		flags = append(flags, "-modfile", o.ModFile)
+	}
 	cmd := o.Toolchain.Command(ctx, dir, stderr, append(flags, args...)...)
 	for _, pair := range [][2]string{{"GOOS", o.GOOS}, {"GOARCH", o.GOARCH}, {"CGO_ENABLED", o.CGOEnabled}, {"GOWORK", o.WorkFile}} {
 		if pair[1] != "" {
@@ -145,6 +146,7 @@ type declaration struct {
 
 type scan struct {
 	resources                 map[string][]byte
+	overlay                   Overlay
 	result                    Result
 	files                     *token.FileSet
 	dir                       string
@@ -175,9 +177,9 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve plugin directory links: %w", err)
 	}
-	s := &scan{files: token.NewFileSet(), dir: dir, resources: opt.Resources, requireAdapterConstructor: opt.RequireAdapterConstructor, syntax: make(map[string][]*ast.File)}
+	s := &scan{files: token.NewFileSet(), dir: dir, resources: opt.Resources, overlay: opt.SourceOverlay, requireAdapterConstructor: opt.RequireAdapterConstructor, syntax: make(map[string][]*ast.File)}
 	if opt.Package == "" {
-		hasSource, err := hasBuildSource(dir)
+		hasSource, err := s.hasBuildSource()
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +231,6 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return nil, fmt.Errorf("go list did not return an entry package in %s", dir)
 	}
 	s.dir = s.entry.Dir
-	dir = s.dir
 	if err := s.readProject(); err != nil {
 		return nil, err
 	}
@@ -245,7 +246,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return &s.result, nil
 	}
 	if instanceSchema {
-		hasSource, err := hasBuildSource(dir)
+		hasSource, err := s.hasBuildSource()
 		if err != nil {
 			return nil, err
 		}
@@ -318,8 +319,9 @@ func (s *scan) diagnostic(pos token.Pos, message string) {
 	s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{s.position(pos), message})
 }
 
+// parseFile 读取构建视图中的源码，诊断沿用作者工程中的文件名。
 func (s *scan) parseFile(path string) (*ast.File, error) {
-	source, err := os.ReadFile(path)
+	source, err := s.overlay.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}

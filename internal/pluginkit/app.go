@@ -41,7 +41,7 @@ func CompileApp(ctx context.Context, options generate.Options, outDir string, go
 		return "", err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
-	options, overlay, err := appOverlay(ctx, options, staging)
+	options, err = appOverlay(ctx, options, staging)
 	if err != nil {
 		return "", err
 	}
@@ -53,7 +53,7 @@ func CompileApp(ctx context.Context, options generate.Options, outDir string, go
 	}
 	executable = filepath.Join(outDir, name)
 	temporary := filepath.Join(staging, name)
-	if _, err := targetGoCommand(ctx, options, "build", "-buildvcs=false", "-overlay", overlay, "-o", temporary, "."); err != nil {
+	if _, err := targetGoCommand(ctx, options, "build", "-buildvcs=false", "-o", temporary, "."); err != nil {
 		return "", err
 	}
 	if err := os.Rename(temporary, executable); err != nil {
@@ -73,7 +73,7 @@ func CheckApp(ctx context.Context, options generate.Options) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
-	_, _, err = appOverlay(ctx, options, staging)
+	_, err = appOverlay(ctx, options, staging)
 	return err
 }
 
@@ -103,10 +103,10 @@ func appTarget(ctx context.Context, options generate.Options) (generate.Options,
 }
 
 // appOverlay 扫描库应用引用的组件并生成绑定资源，返回同一模块视图中的构建选项。
-func appOverlay(ctx context.Context, options generate.Options, staging string) (generate.Options, string, error) {
+func appOverlay(ctx context.Context, options generate.Options, staging string) (generate.Options, error) {
 	options, err := moduleView(ctx, options, staging, true)
 	if err != nil {
-		return options, "", err
+		return options, err
 	}
 
 	// 1. 由同一模块视图选择 SDK 与组件依赖，按入口合并资源。
@@ -116,22 +116,22 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 	}
 	raw, err := targetGoCommand(ctx, options, "list", "-json", ".")
 	if err != nil {
-		return options, "", err
+		return options, err
 	}
 	var entry listedPackage
 	if err := json.Unmarshal(raw, &entry); err != nil {
-		return options, "", fmt.Errorf("decode application entry: %w", err)
+		return options, fmt.Errorf("decode application entry: %w", err)
 	}
 	if entry.Name != "main" || !slices.Contains(entry.Imports, embeddedPath) {
-		return options, "", errors.New("directory must contain plugin.yaml or a main package importing " + embeddedPath)
-	}
-	virtual, err := resourceOverlay(ctx, options, staging)
-	if err != nil {
-		return options, "", err
+		return options, errors.New("directory must contain plugin.yaml or a main package importing " + embeddedPath)
 	}
 	listed, err := targetGoCommand(ctx, options, "list", "-deps", "-json", ".")
 	if err != nil {
-		return options, "", err
+		return options, err
+	}
+	virtual, err := resourceOverlay(ctx, options, staging)
+	if err != nil {
+		return options, err
 	}
 	var bindings []componentresources.Binding
 	decoder := json.NewDecoder(bytes.NewReader(listed))
@@ -140,7 +140,7 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 		if err := decoder.Decode(&pkg); err == io.EOF {
 			break
 		} else if err != nil {
-			return options, "", fmt.Errorf("decode application dependencies: %w", err)
+			return options, fmt.Errorf("decode application dependencies: %w", err)
 		}
 
 		_, err := os.Stat(filepath.Join(pkg.Dir, projectFile))
@@ -148,35 +148,30 @@ func appOverlay(ctx context.Context, options generate.Options, staging string) (
 			continue
 		}
 		if err != nil {
-			return options, "", err
+			return options, err
 		}
 		componentOptions := options
 		componentOptions.Package = pkg.ImportPath
 		result, err := generate.Scan(ctx, componentOptions)
 		if err != nil {
-			return options, "", fmt.Errorf("scan component %s: %w", pkg.ImportPath, err)
+			return options, fmt.Errorf("scan component %s: %w", pkg.ImportPath, err)
 		}
 		if len(result.Diagnostics) != 0 {
 			var diagnostics []string
 			for _, d := range result.Diagnostics {
 				diagnostics = append(diagnostics, d.Pos+": "+d.Message)
 			}
-			return options, "", fmt.Errorf("scan component %s:\n%s", pkg.ImportPath, strings.Join(diagnostics, "\n"))
+			return options, fmt.Errorf("scan component %s:\n%s", pkg.ImportPath, strings.Join(diagnostics, "\n"))
 		}
 		if result.Binding == nil {
-			return options, "", fmt.Errorf("entry package %q has no component constructor", pkg.ImportPath)
+			return options, fmt.Errorf("entry package %q has no component constructor", pkg.ImportPath)
 		}
 		bindings = append(bindings, *result.Binding)
 	}
 
 	// 2. 在临时目录生成资源 overlay，供检查和链接共用。
-	replacements := make(map[string]string)
-	if err := writeResourceOverlay(staging, virtual, bindings, "", replacements); err != nil {
-		return options, "", err
+	if err := writeResourceOverlay(staging, virtual, bindings, "", options.SourceOverlay); err != nil {
+		return options, err
 	}
-	overlay := filepath.Join(staging, "overlay.json")
-	if err := writeBuildOverlay(overlay, replacements); err != nil {
-		return options, "", err
-	}
-	return options, overlay, nil
+	return options, writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay)
 }

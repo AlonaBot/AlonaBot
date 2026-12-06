@@ -134,7 +134,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 
-	// 2. 在临时模块视图选择 SDK 和入口，再扫描本次构建所需的资源。
+	// 2. 在临时模块视图解析目标依赖，再定位最终选中的 SDK 并扫描资源。
 	if err := os.MkdirAll(outDir, privateMode); err != nil {
 		return build, err
 	}
@@ -147,6 +147,9 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	if err != nil {
 		return build, err
 	}
+	if _, err := targetGoCommand(ctx, options, "list", "-deps", ".", sdkPath); err != nil {
+		return build, err
+	}
 	virtual, err := resourceOverlay(ctx, options, staging)
 	if err != nil {
 		return build, err
@@ -157,10 +160,6 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	result := snapshot.generated
 	binding := *result.Binding
 
-	replacements := make(map[string]string)
-	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, replacements); err != nil {
-		return build, err
-	}
 	var entry struct {
 		Name, ImportPath string
 		GoFiles          []string
@@ -181,7 +180,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		if err := os.WriteFile(path, []byte(source), fileMode); err != nil {
 			return err
 		}
-		replacements[virtual] = path
+		options.SourceOverlay[virtual] = path
 		return nil
 	}
 	target := "."
@@ -196,7 +195,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		}
 		target = "./" + entryDir
 	} else {
-		hasMain, err := declaresMain(dir, entry.GoFiles)
+		hasMain, err := declaresMain(dir, entry.GoFiles, options.SourceOverlay)
 		if err != nil {
 			return build, err
 		}
@@ -211,8 +210,10 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 			}
 		}
 	}
-	overlayPath := filepath.Join(staging, "overlay.json")
-	if err := writeBuildOverlay(overlayPath, replacements); err != nil {
+	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, options.SourceOverlay); err != nil {
+		return build, err
+	}
+	if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {
 		return build, err
 	}
 
@@ -225,7 +226,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		name += ".exe"
 	}
 	major := uint32(validate.ProtocolMajor)
-	capabilities, err := requiredCapabilities(ctx, options, overlayPath, result.HTTP)
+	capabilities, err := requiredCapabilities(ctx, options, result.HTTP)
 	if err != nil {
 		return build, err
 	}
@@ -253,7 +254,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	executable := filepath.Join(staging, name)
-	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-overlay", overlayPath, "-o", executable, target); err != nil {
+	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-o", executable, target); err != nil {
 		return build, err
 	}
 	if !development {
@@ -328,7 +329,7 @@ func migrationMode(ctx context.Context, options generate.Options, development bo
 			continue
 		}
 		for _, name := range pkg.GoFiles {
-			file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), nil, 0)
+			file, err := parseBuildFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), options.SourceOverlay)
 			if err != nil {
 				return "", "", err
 			}
@@ -389,9 +390,9 @@ func goCommand(ctx context.Context, toolchain generate.Toolchain, dir string, ar
 }
 
 // declaresMain 判断入口包是否已由作者声明 main。
-func declaresMain(dir string, files []string) (bool, error) {
+func declaresMain(dir string, files []string, overlay generate.Overlay) (bool, error) {
 	for _, name := range files {
-		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, name), nil, 0)
+		file, err := parseBuildFile(token.NewFileSet(), filepath.Join(dir, name), overlay)
 		if err != nil {
 			return false, err
 		}
@@ -402,6 +403,15 @@ func declaresMain(dir string, files []string) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// parseBuildFile 解析 Go 实际选用的源码，以虚拟路径报告语法错误。
+func parseBuildFile(files *token.FileSet, path string, overlay generate.Overlay) (*ast.File, error) {
+	source, err := overlay.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return parser.ParseFile(files, path, source, 0)
 }
 
 // targetGoCommand 执行指定目标和模块视图下的 Go 构建命令。
