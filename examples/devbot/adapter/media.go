@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // MediaCard 保存回环平台原生图文卡片，图片始终采用通用媒体来源。
@@ -27,8 +27,8 @@ var ImageCard = message.DefineExtension[MediaCard]("devloop.image_card", 1)
 var MediaReceived = event.Define[MediaCard]("devloop.media_received", 1)
 
 // mediaRoute 提供开发用媒体注入路由，登记实例文件并交付带入站引用的扩展事件。
-func (a *loopback) mediaRoute() adapter.HTTPRoute {
-	return adapter.HTTPRoute{Method: http.MethodPost, Path: "/inject-media", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func (a *loopback) mediaRoute() web.Route {
+	return web.Route{Method: http.MethodPost, Path: "/inject-media", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. 读取注入内容及 MIME，文件编号由示例平台分配。
 		id := r.URL.Query().Get("instance")
 		content, err := io.ReadAll(r.Body)

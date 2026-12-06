@@ -544,7 +544,10 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 
 		// 2. 同一管理源的后台路由先拒绝匿名请求，再接受真实登录 Cookie。
-		send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusUnauthorized)
+		denied, _ := send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusUnauthorized)
+		if got := denied.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+			t.Errorf("unauthenticated WebUI Cache-Control = %q, want no-store", got)
+		}
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 		if err != nil {
 			t.Fatal(err)
@@ -565,6 +568,9 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		cookie, csrf = response.Cookies()[0], login.CSRFToken
 		response, _ = send(http.MethodGet, "/plugins/alonabot-webui-fixture/status", "", http.StatusOK)
+		if got := response.Header.Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+			t.Errorf("authenticated WebUI Cache-Control = %q, want no-store", got)
+		}
 		if strings.Contains(response.Header.Get("Content-Security-Policy"), "sandbox") {
 			t.Fatal("WebUI backend was isolated from its management origin")
 		}
@@ -1040,6 +1046,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 func New() *sdk.Plugin {
@@ -1052,14 +1059,15 @@ func New() *sdk.Plugin {
 		received = append(received, *payload)
 		return nil
 	})
-	p.Route(http.MethodGet, "/status").Public(sdk.AuthCallbackState).HandleFunc(func(w http.ResponseWriter, _ *http.Request) {
+	web.Register(p, web.Route{Method: http.MethodGet, Path: "/status", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "public, max-age=60")
 		if err := json.NewEncoder(w).Encode(received); err != nil {
 			slog.Error("write command invocation results failed", "error", err)
 		}
-	})
+	})})
 	return p
 }
 `
@@ -1495,6 +1503,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/permission"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type toolArguments struct{}
 type argumentsAlias = toolArguments
@@ -1506,14 +1515,14 @@ func New() *sdk.Plugin {
  var mu sync.Mutex
  var hooks []message.Chain
  p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
- p.Route(http.MethodGet,"/reply-hooks").HandleFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/reply-hooks", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})})
  p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
   result,err:=c.Send(message.Text("manual"));if err!=nil{return nil,err}
   if _,err:=c.Edit(result.Ref(),message.Text("edited"));err!=nil{return nil,err}
   return message.Text("automatic"),nil
  })
  var calls atomic.Int64
- p.Route("GET","/calls").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})
+ web.Register(p, web.Route{Method: "GET", Path: "/calls", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})})
  p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
  p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
@@ -1544,6 +1553,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type toolResult struct { Code,Error,Result string; Tools []tool.Info }
 func New()*sdk.Plugin{
@@ -1554,7 +1564,7 @@ func New()*sdk.Plugin{
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
  })
- p.Route("GET","/results").HandleFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})
+ web.Register(p, web.Route{Method: "GET", Path: "/results", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})})
  return p
 }
 `
@@ -1569,13 +1579,14 @@ import (
  "time"
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/genimpl"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
  p:=sdk.NewPlugin()
  var lastRun atomic.Int64
  p.Every("pulse",time.Second).Handle(func(c *sdk.TaskContext)error{lastRun.Store(c.Event().OccurredAt.UnixMilli());return nil})
- p.Route(http.MethodGet,"/runs").HandleFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/runs", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `
@@ -1594,6 +1605,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
  example "github.com/AlonaBot/AlonaBot/examples/devbot/adapter"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type operation struct{Operation,Instance,Session,ID string;Chain message.Chain}
 type platform struct {adapter.Adapter[*example.Instance]; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
@@ -1627,21 +1639,23 @@ func(i *instance) Stop(ctx context.Context)error{
 func(p *platform) Registry()*adapter.Registry[*instance]{
  return adapter.NewRegistry[*instance]("devloop").Support(message.StandardButtons.Key(),adapter.FormatPolicy{}).Support(message.StandardQuote.Key(),adapter.FormatPolicy{})
 }
-func(p *platform) HTTP()[]adapter.HTTPRoute{
- return []adapter.HTTPRoute{{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+// RegisterHTTP 登记测试用的事件交付与消息观察路由。
+func(p *platform) RegisterHTTP(routes web.Registrar){
+ web.Register(routes, web.Route{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop",chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })}, {Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})},
- {Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})},
- {Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})},
- {Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ })})
+ web.Register(routes, web.Route{Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})})
+ web.Register(routes, web.Route{Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop","chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })}}
+ })})
 }
 func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}

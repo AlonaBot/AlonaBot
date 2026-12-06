@@ -352,6 +352,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func init(){genimpl.Register("main",genimpl.Resources{})}
 func main(){
@@ -365,7 +366,7 @@ func main(){
   _,err=db.ExecContext(ctx,"CREATE TABLE IF NOT EXISTS value (n INTEGER)");return err
  })
  p.OnReady(func(context.Context)error{if _,err:=os.Stat("fail-ready");err==nil{return fmt.Errorf("fixture ready failed")}else if !os.IsNotExist(err){return err};return nil})
- p.Route("GET","/value").HandleFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,"active")})
+ web.Register(p, web.Route{Method: "GET", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,"active")})})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `

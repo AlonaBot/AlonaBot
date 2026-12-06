@@ -271,6 +271,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/rule"
  "github.com/AlonaBot/AlonaBot/sdk/rpc"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func observe(kind string) error {
  response, err := http.Get("AUDIT_URL/"+kind)
@@ -296,9 +297,9 @@ func New() *sdk.Plugin {
  rpc.Register(p, rpc.Proto[*pb.PublishRequest,*pb.PublishResponse]("wakeprobe/probe")).Handle(func(_ *sdk.RPCContext, in *pb.PublishRequest) (*pb.PublishResponse,error) {
   if err := observe("service"); err != nil { return nil,err }; return &pb.PublishResponse{EventId:in.EventName},nil
  })
- p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request) {
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   if err := observe("http"); err != nil { http.Error(w,err.Error(),500); return }; io.WriteString(w,"once")
- })
+ })})
  return p
 }
 func main() { if err := sdk.Run(New()); err != nil { panic(err) } }

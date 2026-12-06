@@ -5,7 +5,7 @@
 // [Registry.WithCheck] 登记只读平台组合检查。
 // [Core] 将事件与游标交给宿主，并读取出站媒体。
 // 实例配置只在启动请求中传递；生命周期由 sdk.RunAdapter 管理。
-// 包级 HTTP 路由由 [HTTPProvider] 声明，Listener 随 Session 托管。
+// 包级 HTTP 路由由 [HTTPRegistrar] 声明，Listener 随 Session 托管。
 package adapter
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // Account 保存已经平台验证的账号身份。
@@ -65,8 +66,12 @@ type Adapter[I Instance] interface {
 	Start(ctx context.Context, req StartRequest, core Core) (I, error)
 }
 
-// HTTPProvider 声明随 Session 托管的路由与配置页面。
-type HTTPProvider interface{ HTTP() []HTTPRoute }
+// HTTPRegistrar 声明随 Session 托管的路由与配置页面。
+// SDK 在每次启动时调用一次，方法返回后登记器即冻结。
+type HTTPRegistrar interface {
+	// RegisterHTTP 同步登记本次 Session 的 HTTP 路由。
+	RegisterHTTP(web.Registrar)
+}
 
 // NodesReader 读取合并转发资源或同会话消息引用，返回完整递归节点及部分错误。
 type NodesReader interface {

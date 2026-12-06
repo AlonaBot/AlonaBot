@@ -44,7 +44,7 @@
 
 - 共享类型化事件与权限定义迁入 `sdk/event.Define` 与 `sdk/permission.Define`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
 
-- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `HTTPProvider` 提供托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
+- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `adapter.HTTPRegistrar` 和 `web.Register` 声明托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/zh-CN/reference/agent/outbound-messages.md#注册-adapter-实现)。
 - Core 与 Adapter 需用配套源码构建。通用 Markdown 与回复前缀由 Core 统一渲染；新增可选 `TextSegment.core_markdown` 格式归属，Hook 继续接收渲染后的文本及回复前缀。Core 在消息入口清除外部归属，并在每次 Hook 后从可追溯原文恢复；新增 Markdown 由 Core 渲染，标准操作目录隐藏内部归属字段。
 
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/zh-CN/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。

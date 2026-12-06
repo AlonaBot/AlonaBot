@@ -324,18 +324,20 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/adapter"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
  "github.com/AlonaBot/AlonaBot/sdk/message"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 type Loopback struct { mu sync.Mutex; clients map[string]adapter.Core; sequence atomic.Uint64 }
 func New() *Loopback { return &Loopback{clients: map[string]adapter.Core{}} }
 func (a *Loopback) Registry()*adapter.Registry[*instance]{return adapter.NewRegistry[*instance]("loopback")}
-func (a *Loopback) HTTP() []adapter.HTTPRoute {
- return  []adapter.HTTPRoute{{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+// RegisterHTTP 登记向回环账号交付命令的私有路由。
+func (a *Loopback) RegisterHTTP(routes web.Registrar) {
+ web.Register(routes, web.Route{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
   _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID("loopback","chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
- })}}
+ })})
 }
 type instance struct { owner *Loopback; id, output string }
 func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*instance,error) {

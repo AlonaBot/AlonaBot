@@ -215,6 +215,7 @@ func Run(root *Plugin) error {
 	return run(root, l)
 }
 
+// run 在运行锁内收集插件声明、启动 Session，并在退出时释放运行资源。
 func run(root *Plugin, l launch) (err error) {
 	// 1. 先取 runtime.lock，防止旧实例仍在执行用户代码。
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
@@ -234,7 +235,7 @@ func run(root *Plugin, l launch) (err error) {
 	l.entryPackage = entryPackage(root)
 
 	// 3. 连接 Core 并依次完成握手、准备与激活，然后进入服务循环。
-	l.http = root.http.newRuntime(reg.HTTP, l.runtime)
+	l.http = newHTTPListener(reg.HTTP, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 	conn, err := dial(l)
 	if err != nil {
@@ -262,7 +263,7 @@ type registration struct {
 	subPlugins    map[string]string
 	Commands      []command
 	Events        []eventRoute
-	HTTP          []httpRoute
+	HTTP          []registry.HTTPRoute
 	Schedules     []schedule
 	services      []serviceRoute
 	tools         []registry.Tool
@@ -277,8 +278,10 @@ func collect(root *Plugin) (*registration, error) {
 	if root == nil {
 		return nil, errors.New("plugin is nil")
 	}
-	cmds, events, routes, jobs := &root.commands, &root.events, &root.http, &root.schedules
-	routes.collect()
+
+	// 1. 收集组件和子插件声明，并汇总各登记器的错误。
+	cmds, events, jobs := &root.commands, &root.events, &root.schedules
+	routes, httpErr := registry.CollectHTTP(root)
 	jobs.collect()
 	cmds.collect()
 	events.seen = make(map[string]bool)
@@ -286,18 +289,16 @@ func collect(root *Plugin) (*registration, error) {
 		events.seen[commandRouteID(command)] = true
 	}
 	events.collect()
-	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes.routes, Schedules: jobs.jobs}
-	errs := slices.Concat(root.errs, cmds.errs, events.errs, routes.errs, jobs.errs)
-	errs = append(errs, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
+	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes, Schedules: jobs.jobs}
+	errs := slices.Concat(root.errs, cmds.errs, events.errs, jobs.errs)
+	errs = append(errs, httpErr, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
 	errs = append(errs, collectTools(root, reg))
 	errs = append(errs, collectHooks(root, reg))
 	errs = append(errs, collectTasks(root, reg))
-	// HTTP Listener 在准备阶段创建；这里只核对所有种类共享的 route_id。
+
+	// 2. 核对不同种类共用的 route_id，并关联需要子插件配置视图的路由。
 	seen := make(map[string]bool)
 	for _, route := range buildRegister(reg, "{}", nil).GetRoutes() {
-		if spec := route.GetHttp(); spec.GetAuthMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN {
-			errs = append(errs, fmt.Errorf("HTTP route %s %s: platform token authentication is only available to adapters", spec.GetMethod(), spec.GetPath()))
-		}
 		id := route.GetRouteId()
 		if seen[id] {
 			errs = append(errs, fmt.Errorf("route %q registered twice; use .ID to distinguish routes", id))

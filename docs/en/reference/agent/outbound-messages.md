@@ -156,7 +156,7 @@ The protocol version is **2.0**. Build Core, plugins, Adapters, Agent, and WebUI
 
 ## Register Adapter implementations
 
-`Adapter[I].Registry()` returns `Registry[I]`, and `Start` returns that instance type. Instances implement standard Senders; `ChainSender` handles complete chains. Enable Markdown explicitly with `Support(message.StandardMarkdown.Key(), policy)` and implement `TextSender`. Quotes and buttons also require `ChainSender`. `Support` accepts version 1 standard format keys; unknown names or versions fail during freezing. Use `WithCombinations` for descriptions, `WithCheck` for read-only checks, and `HTTPProvider.HTTP()` for hosted routes.
+`Adapter[I].Registry()` returns `Registry[I]`, and `Start` returns that instance type. Instances implement standard Senders; `ChainSender` handles complete chains. Enable Markdown explicitly with `Support(message.StandardMarkdown.Key(), policy)` and implement `TextSender`. Quotes and buttons also require `ChainSender`. `Support` accepts version 1 standard format keys; unknown names or versions fail during freezing. Use `WithCombinations` for descriptions, `WithCheck` for read-only checks, and implement `adapter.HTTPRegistrar` to declare hosted routes with `web.Register` at each Session startup.
 
 `I` may be an interface; freezing uses its static method set. `CommandSynchronizer` and `CommandMenuController` share the `commands.sync` capability name. Discovery, menu configuration and direct RPCs each require the frozen eligibility of the corresponding interface.
 

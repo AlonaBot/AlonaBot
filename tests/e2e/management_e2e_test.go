@@ -30,7 +30,7 @@ func TestT09ManagementFlow(t *testing.T) {
 		dir := t.TempDir()
 		pluginSource := strings.Replace(recoveryFixtureSource, "genimpl.Resources{}", fmt.Sprintf("genimpl.Resources{ConfigSchema:[]byte(%q)}", schema), 1)
 		pluginSource = strings.Replace(pluginSource, "p:=sdk.NewPlugin()", fmt.Sprintf(`p:=sdk.NewPlugin()
- p.Route("GET","/info").HandleFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprintf(w,"%%s %%s",%q,p.Config().String("label"))})`, version), 1)
+ web.Register(p, web.Route{Method: "GET", Path: "/info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprintf(w,"%%s %%s",%q,p.Config().String("label"))})})`, version), 1)
 		pluginSource = strings.Replace(pluginSource, "p.OnReady(func(context.Context)error{", `p.OnReady(func(context.Context)error{slog.Info("OnReady");`, 1)
 		name := filepath.Join(dir, "main.go")
 		if err := os.WriteFile(name, []byte(pluginSource), 0o600); err != nil {

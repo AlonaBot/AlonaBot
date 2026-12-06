@@ -436,6 +436,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/genimpl"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func init(){genimpl.Register("main",genimpl.Resources{})}
 func main() {
@@ -448,14 +449,14 @@ func main() {
   _,writeErr:=fmt.Fprintln(file,os.Getpid());closeErr:=file.Close();if writeErr!=nil{return writeErr};return closeErr
  })
  p.OnReady(func(context.Context)error{if _,err:=os.Stat("fail-ready");err==nil{return fmt.Errorf("fixture ready failed")};return nil})
- p.Route("GET","/value").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: "GET", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   db,err:=sqlitedb.Open(r.Context());if err!=nil{http.Error(w,err.Error(),500);return}
   var n int;if err:=db.QueryRowContext(r.Context(),"SELECT n FROM value WHERE id=1").Scan(&n);err!=nil{http.Error(w,err.Error(),500);return}
   fmt.Fprint(w,n)
- })
- p.Route("PUT","/value").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ })})
+ web.Register(p, web.Route{Method: "PUT", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   db,err:=sqlitedb.Open(r.Context());if err==nil{_,err=db.ExecContext(r.Context(),"UPDATE value SET n=? WHERE id=1",r.URL.Query().Get("n"))};if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
- })
+ })})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `

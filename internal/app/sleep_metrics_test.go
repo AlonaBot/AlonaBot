@@ -340,6 +340,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
  "github.com/AlonaBot/AlonaBot/sdk/task"
+ "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 func observe(event string) error {
  response,err:=http.Get("AUDIT_URL/"+event);if err!=nil{return err}
@@ -371,11 +372,11 @@ func New() *sdk.Plugin {
   if _,err:=reminder.At(c,time.Now().Add(time.Hour),ReminderArgs{Marker:"keep-args"},task.Key("once"));err!=nil{return err}
   return observe("armed")
  })
- p.Route(http.MethodGet,"/probe").HandleFunc(func(w http.ResponseWriter,r *http.Request){
+ web.Register(p, web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   index:=r.URL.Query().Get("index")
   if err:=observe("http?index="+index);err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError);return}
   io.WriteString(w,index)
- })
+ })})
  return p
 }
 func main(){if err:=sdk.Run(New());err!=nil{panic(err)}}

@@ -57,6 +57,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
 )
@@ -253,9 +254,9 @@ const httpPlatformToken = "loop-platform-test-token"
 
 type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
-// HTTP 声明公开平台凭证入口；最小 WebSocket echo 只收发四字节文本帧。
-func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
-	return []sdkadapter.HTTPRoute{{Method: "GET", Path: "/ws", Auth: sdkadapter.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// RegisterHTTP 登记验证平台凭证的 WebSocket 回环路由，回显四字节文本帧。
+func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
+	web.Register(routes, web.Route{Method: http.MethodGet, Path: "/ws", Auth: web.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Header.Get("Authorization") == "" {
 			token = r.URL.Query().Get("access_token")
@@ -302,7 +303,7 @@ func (a *httpUpgradeAdapter) HTTP() []sdkadapter.HTTPRoute {
 				return
 			}
 		}
-	})}}
+	})})
 }
 
 func remoteHTTPUpgrade(t *testing.T, address, target, authorization string) (net.Conn, *bufio.Reader) {

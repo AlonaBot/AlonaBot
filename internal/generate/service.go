@@ -109,7 +109,15 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 			continue
 		}
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
-		if !slices.Contains(pkg.Imports, sdkPath) && !slices.Contains(pkg.Imports, toolPath) && !slices.Contains(pkg.Imports, rpcPath) && !slices.ContainsFunc(pkg.Imports, func(path string) bool { _, source := s.syntax[path]; return source }) {
+		if !slices.ContainsFunc(pkg.Imports, func(path string) bool {
+			switch path {
+			case sdkPath, toolPath, rpcPath, webPath:
+				return true
+			default:
+				_, source := s.syntax[path]
+				return source
+			}
+		}) {
 			continue
 		}
 		for _, name := range pkg.CompiledGoFiles {
@@ -181,7 +189,7 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 	} else {
 		s.checkConstructor(importer.checked[s.entry.ImportPath])
 	}
-	s.httpCalls(importer.info, paths)
+	s.httpCalls(importer)
 	s.handlerParamNames(importer.info, paths)
 	s.migrationCalls(importer.info, paths)
 	s.translationCalls(importer.info, paths)

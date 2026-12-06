@@ -24,18 +24,20 @@ type migrationState = dbhook.State
 
 type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 
+type httpRegistrationState = registry.HTTPState
+
 // Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
 // Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
 type Plugin struct {
 	migrationState
 	registrationScope
+	httpRegistrationState
 	commands        CommandGroup
 	hooks           []*hookRoute
 	events          eventRegistry
 	services        serviceRegistry
 	tools           []registry.ToolDeclaration
 	subscriptions   subscriptionRegistry
-	http            httpRegistry
 	schedules       scheduleRegistry
 	tasks           taskRegistry
 	scope           pluginScope
@@ -77,23 +79,25 @@ func NewPlugin() *Plugin {
 	generated.SetEntry(p, pkgPath)
 	p.commands.plugin = p
 	p.events.plugin = p
-	p.http.plugin = p
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
 	p.registrationScope = p.sharedScope("")
 	return p
 }
 
+// freeze 关闭插件及子插件的声明入口，固定本次运行使用的登记与迁移。
 func (p *Plugin) freeze() {
 	if p != nil {
+		registry.FreezeHTTP(p)
 		p.running.Store(true)
 		dbhook.Freeze(p)
 	}
 }
 
+// checkRegistration 拒绝 Run 开始后的插件声明。
 func (p *Plugin) checkRegistration() {
 	if p.running.Load() {
-		panic("plugin registration is closed after Run starts")
+		panic(registry.PluginRegistrationClosed)
 	}
 }
 
@@ -203,11 +207,6 @@ func (r *Plugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
 // On 开始登记事件路由。
 func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
-}
-
-// Route 开始构建 method+path 的 HTTP 路由。
-func (r *Plugin) Route(method, path string) *RouteBuilder {
-	return r.scope.plugin.http.Route(method, path)
 }
 
 // Every 开始构建固定间隔任务。

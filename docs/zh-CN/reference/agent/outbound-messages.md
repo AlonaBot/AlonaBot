@@ -156,7 +156,7 @@ Send、Edit 与 CheckMessage 都按目标实例的冻结定义处理资源。每
 
 ## 注册 Adapter 实现
 
-`Adapter[I].Registry()` 返回 `Registry[I]`，`Start` 返回该实例类型。实例可实现标准 Sender；`ChainSender` 接管整链。Markdown 通过 `Support(message.StandardMarkdown.Key(), policy)` 显式启用并依赖 `TextSender`；引用和按钮还要求 `ChainSender`。`Support` 只接受版本 1 的标准格式键，未知名称或版本在冻结时报告。组合说明与只读判定分别使用 `WithCombinations` 和 `WithCheck`；HTTP 路由由 `HTTPProvider.HTTP()` 提供。
+`Adapter[I].Registry()` 返回 `Registry[I]`，`Start` 返回该实例类型。实例可实现标准 Sender；`ChainSender` 接管整链。Markdown 通过 `Support(message.StandardMarkdown.Key(), policy)` 显式启用并依赖 `TextSender`；引用和按钮还要求 `ChainSender`。`Support` 只接受版本 1 的标准格式键，未知名称或版本在冻结时报告。组合说明与只读判定分别使用 `WithCombinations` 和 `WithCheck`；Adapter 实现 `adapter.HTTPRegistrar` 后，每次 Session 启动时可用 `web.Register` 登记包级 HTTP 路由。
 
 `I` 可为接口，冻结采用其静态方法集。`CommandSynchronizer` 与 `CommandMenuController` 共用 `commands.sync` 能力名称；操作目录、菜单配置及直接 RPC 分别按对应接口的冻结资格准入。
 

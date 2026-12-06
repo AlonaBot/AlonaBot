@@ -84,4 +84,4 @@ WebUI 商店每个远端 HTTP 请求的期限为 20 秒，覆盖响应体；串�
 
 ## Profile 字段批量替换
 
-`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。Core 管理认证通过后，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `sdk.AdminGrant(r)` 读取并传入，请求返回即注销。凭证绑定插件与 Session 代次，公开路由和 WebUI 转发均不签发。`updated_base` 表示基础配置已通过 Replace 发布，组件将在本次管理页请求结束、凭证注销后异步重载。同一请求内多次替换只触发一次 Reload；重载后对齐原 Pending 草稿的代次与修订，重载或对齐失败的完整错误写入 Core 日志。
+`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。Core 管理认证通过后，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。凭证绑定插件与 Session 代次，公开路由和 WebUI 转发均不签发。`updated_base` 表示基础配置已通过 Replace 发布，组件将在本次管理页请求结束、凭证注销后异步重载。同一请求内多次替换只触发一次 Reload；重载后对齐原 Pending 草稿的代次与修订，重载或对齐失败的完整错误写入 Core 日志。

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -119,51 +118,24 @@ func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixtur
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 
-	// HTTP 每次启动重新收集；配置对象可由 Adapter 构造期持有并在 Start 中读取。
-	routes := NewPlugin()
-	configuration := routes
-	if configurable, ok := a.Owner().(AdapterConfig); ok {
+	// 配置对象可由 Adapter 构造期持有并在 Start 中读取。
+	owner := a.Owner()
+	var configuration *Plugin
+	if configurable, ok := owner.(AdapterConfig); ok {
 		configuration = configurable.PluginConfig()
+	} else {
+		configuration = NewPlugin()
 	}
-	resources, _, _ := componentResources(a.Owner())
+	resources, _, _ := componentResources(owner)
 	configuration.resources = &resources
-	hasInstanceConfig := false
-	var httpRoutes []adapter.HTTPRoute
-	if provider, ok := a.Owner().(adapter.HTTPProvider); ok {
-		httpRoutes = provider.HTTP()
+
+	routes := registry.NewAdapterHTTPState()
+	if registrar, ok := owner.(interface{ RegisterHTTP(registry.HTTPOwner) }); ok {
+		registrar.RegisterHTTP(routes)
 	}
-	for _, route := range httpRoutes {
-		builder := routes.http.Route(route.Method, route.Path)
-		if page := route.Page; page != nil {
-			switch page.Purpose {
-			case "":
-			case adapter.PageInstanceConfig:
-				if strings.TrimSpace(page.Title) == "" || route.Method != http.MethodGet || route.Auth != 0 {
-					return fmt.Errorf("adapter route %q: instance_config page requires a title, GET, and Core session authentication", route.Path)
-				}
-				if hasInstanceConfig {
-					return errors.New("an adapter can declare only one instance_config page")
-				}
-				hasInstanceConfig = true
-			default:
-				return fmt.Errorf("adapter route %q has unknown page purpose %q", route.Path, page.Purpose)
-			}
-			builder.Page(page.Title)
-			builder.route.PagePurpose = string(page.Purpose)
-		}
-		switch route.Auth {
-		case 0:
-		case adapter.AuthPlatformToken:
-			builder.Public(AuthPlatformToken)
-		case adapter.AuthStatic:
-			builder.Public(AuthStatic)
-		default:
-			return fmt.Errorf("invalid adapter HTTP authentication: %d", route.Auth)
-		}
-		builder.Handle(route.Handler)
-	}
-	routes.http.collect()
-	if err := errors.Join(routes.http.errs...); err != nil {
+	registry.FreezeHTTP(routes)
+	httpRoutes, err := registry.CollectHTTP(routes)
+	if err != nil {
 		return fmt.Errorf("invalid adapter HTTP registration: %w", err)
 	}
 	if err := errors.Join(configuration.errs...); err != nil {
@@ -171,7 +143,7 @@ func runAdapterSession(a adapterBinding, l launch, fixture *inproc.AdapterFixtur
 	}
 	configuration.freeze()
 
-	l.http = newHTTPListener(routes.http.routes, l.runtime)
+	l.http = newHTTPListener(httpRoutes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 
 	// 3. 正常路径完成认证握手，再准备配置与注册，由 Core 确认准备结果。
@@ -267,7 +239,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER, pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare HTTP listener failed", err)
 	}
 	if l.http != nil {
-		appendHTTPRoutes(reg, l.http.registrations())
+		appendHTTPRoutes(reg, l.http.routes)
 		l.reportHTTP(reg)
 	}
 	frame, err := wire.ControlEnvelope(ack.SessionId, ack.ChosenMinor, l.pluginID, pb.FrameKind_FRAME_KIND_REGISTER, reg)
