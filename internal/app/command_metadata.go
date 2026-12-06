@@ -1,26 +1,25 @@
 package app
 
-import "context"
+import (
+	"context"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+)
+
+// commandMetadata 返回当前开发描述或已安装清单的名称和简介。
 func (a *assembly) commandMetadata(ctx context.Context, id string) (string, string, error) {
-	a.core.developmentMu.RLock()
-	for _, entry := range a.core.development {
-		if entry.manifest.ID == id {
-			name, description := entry.manifest.Name, entry.manifest.Description
-			a.core.developmentMu.RUnlock()
-			return name, description, nil
-		}
+	if entry, ok := a.runtime.Development(id); ok {
+		return entry.Manifest.Name, entry.Manifest.Description, nil
 	}
-	a.core.developmentMu.RUnlock()
 	in, err := a.store.GetInstall(ctx, id)
 	if err != nil {
 		return "", "", err
 	}
-	dir, err := installedDirectory(a.dir, in)
+	dir, err := runtime.InstalledDirectory(a.dir, in)
 	if err != nil {
 		return "", "", err
 	}
-	parsed, err := installedManifest(in, dir)
+	parsed, err := runtime.InstalledManifest(in, dir)
 	if err != nil {
 		return "", "", err
 	}

@@ -648,7 +648,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 	t.Run("runtime_policy", func(t *testing.T) {
 		h := t11Harness(t, stdio, tune.Defaults(), "t11-adapter")
 		provider, caller := h.components[t11Provider], h.components[t11Caller]
-		providerPID, callerPID := provider.process.Process.Pid(), caller.process.Process.Pid()
+		providerPID, callerPID := provider.process.Pid(), caller.process.Pid()
 		providerSession, callerSession := provider.instance.Session, caller.instance.Session
 		catalog := tool.New(h.store, h.assembly.router, h.assembly.agentID)
 		executions := 0
@@ -691,7 +691,7 @@ func t11Matrix(t *testing.T, stdio bool) {
 			if t11Count(h, "execute") != executions {
 				t.Fatal("policy execution count mismatch")
 			}
-			if providerPID != provider.process.Process.Pid() || callerPID != caller.process.Process.Pid() || providerSession != provider.instance.Session || callerSession != caller.instance.Session || provider != h.components[t11Provider] || caller != h.components[t11Caller] {
+			if providerPID != provider.process.Pid() || callerPID != caller.process.Pid() || providerSession != provider.instance.Session || callerSession != caller.instance.Session || provider != h.components[t11Provider] || caller != h.components[t11Caller] {
 				t.Fatal("policy update replaced a process or session")
 			}
 		}

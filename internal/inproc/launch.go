@@ -1,4 +1,4 @@
-// Package inproc 在 internal/app 与 SDK 之间传递同进程组件的显式启动参数。
+// Package inproc 在 Core 运行时与 SDK 之间传递同进程组件的显式启动参数。
 //
 // 参数仅描述一次经 loopback TCP 建立的 Session，携带组件本次使用的构建资源。
 package inproc

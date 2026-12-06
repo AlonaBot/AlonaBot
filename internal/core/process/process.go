@@ -245,6 +245,13 @@ func (p *Process) ExitState() *os.ProcessState {
 	return p.state
 }
 
+// ExitError 返回 cmd.Wait 发布的原始错误；领头进程退出前返回 nil。
+func (p *Process) ExitError() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.err
+}
+
 // WaitLogs 等待日志管道读完（所有持有写端的进程都已退出或关闭了输出）。
 func (p *Process) WaitLogs() { p.logs.Wait() }
 

@@ -73,6 +73,7 @@ type Options struct {
 	Spec     func(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error)
 	Stop     func(ctx context.Context, id string, reason pb.StopReason) error
 	Resume   func(ctx context.Context, id string) error
+	Blocked  func(id string) bool // 仍由当前 Core 持有未交回的进程资源。
 }
 
 // Orchestrator 持有候选准备所需入口与逐包操作互斥。
@@ -277,7 +278,7 @@ func (o *Orchestrator) prepare(ctx context.Context, pluginID string, kind Kind, 
 		}
 	}
 
-	// 3. 原停止链负责冻结、排空与撤销 Session；返回后再核对跨代次系统锁。
+	// 3. 运行槽确认旧写入者退出并归还资源后，再核对跨代次系统锁。
 	r.stopAttempted = true
 	if err := o.opt.Stop(ctx, pluginID, stopReason(kind)); err != nil {
 		return r, err

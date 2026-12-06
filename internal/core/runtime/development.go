@@ -1,0 +1,310 @@
+package runtime
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/contracts/i18n"
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+)
+
+// Development 描述开发组件本次启动所需的构建产物或 SDK 入口。
+type Development struct {
+	Manifest               *manifest.Manifest
+	Binding                componentresources.Binding
+	Executable, PackageDir string
+	Digest                 []byte
+	Stdio                  bool
+	RunInProcess           func(*inproc.Launch) error
+}
+
+// StartDevelopment 为开发组件创建独立 Session，准备资源与配置后启动实际进程或 SDK 生命周期。
+func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err error) {
+	dir, id := c.dir, entry.Manifest.ID
+	if err := c.startGate(id); err != nil {
+		return err
+	}
+	const configFile = "config.json"
+	const databaseFile = "dev.sqlite"
+
+	// 1. 每次启动读取原配置，SDK 随后按首装顺序准备；文件内容保持原样。
+	pluginDir := filepath.Join(dir, "plugins", id)
+	configPath := filepath.Join(pluginDir, configFile)
+	configJSON, err := os.ReadFile(configPath)
+	if errors.Is(err, os.ErrNotExist) {
+		configJSON = []byte(emptyConfig)
+	} else if err != nil {
+		return fmt.Errorf("read %s: %w", configPath, err)
+	}
+	if !validate.IsJSONObject(configJSON) {
+		return fmt.Errorf("config %s must be a JSON object", configPath)
+	}
+	var secretPaths []string
+	var secretPatterns [][]string
+	if len(entry.Binding.Resources.ConfigSchema) != 0 {
+		schema, problems := configschema.Parse(entry.Binding.Resources.ConfigSchema)
+		if len(problems) != 0 {
+			return fmt.Errorf("component %s config schema: %v", id, problems)
+		}
+		secretPatterns = schema.SecretPaths()
+		for _, path := range secretPatterns {
+			secretPaths = append(secretPaths, strings.Join(path, "."))
+		}
+	}
+	generation := devGenerationPrefix + id
+	boot := Bootstrap(generation)
+	boot.CandidateConfigJson = string(configJSON)
+	if entry.Manifest.Role != state.RoleAdapter {
+		path := filepath.Join(pluginDir, databaseFile)
+		reason := pb.ActivationReason_ACTIVATION_REASON_RESUME
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			reason = pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL
+		} else if err != nil {
+			return fmt.Errorf("stat %s: %w", path, err)
+		}
+		boot.DatabaseDescriptor = &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_SQLITE,
+			SqlitePath: path, ActivationReason: reason, MigrationMode: pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED}
+	}
+	current := c.settings.Settings()
+	if _, explicit := current.LogSources[id]; !explicit {
+		c.output.Levels().SetSource(id, slog.LevelDebug)
+	} else if current.LogSources[id] == "inherit" {
+		c.output.Levels().InheritSource(id)
+	}
+	boot.LogLevel = logging.ProtoLevel(c.output.Levels().Source(id))
+
+	schemas, err := optionSchemas(entry.Binding.Resources)
+	if err != nil {
+		return fmt.Errorf("component %s options schema: %w", id, err)
+	}
+
+	// 2. 保留固定代次与已有安装身份，本次启动刷新版本与构建摘要。
+	digest := entry.Digest
+	if entry.Executable == "" {
+		digest = make([]byte, launchRandomBytes)
+		rand.Read(digest)
+	}
+	install, err := c.store.GetInstall(ctx, id)
+	if errors.Is(err, state.ErrNotFound) {
+		install = state.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: devSource, BuildDigest: digest, Version: entry.Manifest.Version}
+		err = c.store.AddInstall(ctx, install)
+	} else if err == nil {
+		err = c.store.SetDevBuild(ctx, id, entry.Manifest.Version, digest)
+		install.Version = entry.Manifest.Version
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, state.RuntimeFailed, "development startup failed"))
+		}
+	}()
+	if harness := inproc.HarnessFor(dir); harness != nil {
+		boot.PackageDir = harness.PackageDirs[id]
+		if instances, restricted := harness.AllowedInstances[id]; restricted {
+			if err := c.store.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {
+				return err
+			}
+		}
+	}
+	active, err := c.store.Active(ctx, id)
+	if err != nil {
+		return err
+	}
+	currentConfig, err := c.store.CurrentConfig(ctx, id)
+	if err != nil {
+		return err
+	}
+	boot.ConfigRevision = currentConfig.Revision + 1
+	if active != "" && active != generation {
+		return fmt.Errorf("dev component %s has unexpected active generation %s", id, active)
+	}
+	snapshots, err := c.store.PluginGenerationConfigs(ctx, id)
+	if err != nil {
+		return err
+	}
+	if _, exists := snapshots[generation]; !exists {
+		if err := c.store.AddGeneration(ctx, id, generation, emptyConfig); err != nil {
+			return err
+		}
+	}
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		return err
+	}
+	boot.PluginDataDir, err = preparePluginDataDir(dir, id)
+	if err != nil {
+		return err
+	}
+	if err := c.bootstrapProfiles(ctx, id, schemas.config, boot); err != nil {
+		return err
+	}
+
+	// 3. 独立进程与同进程共用开发配置、数据库和固定代次。
+	defer func() {
+		if err != nil && c.current(id) != nil {
+			err = errors.Join(err, c.Stop(id, pb.StopReason_STOP_REASON_DISABLE))
+		}
+	}()
+
+	if entry.Executable != "" {
+		boot.PackageDir = entry.PackageDir
+		boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
+		switch entry.Manifest.MigrationMode {
+		case manifest.MigrationSelf:
+			boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
+		case manifest.MigrationVersioned:
+			boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
+		}
+		_, process, err := c.LaunchNative(ctx, install, supervisor.Spec{
+			Role: entry.Manifest.Role, AdapterID: entry.Manifest.AdapterID, PluginID: id, PluginDir: pluginDir,
+			Executable: entry.Executable, BuildDigest: digest, GenerationID: generation, Bootstrap: boot,
+			ConfigSchema: entry.Binding.Resources.ConfigSchema, I18n: entry.Binding.Resources.I18n,
+			Development: true, NewCandidate: active == "", Stdio: entry.Stdio,
+			DefaultLocale: current.DefaultLocale, Global: c.global,
+			Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(id, generation, componentLogAttrs(install)...),
+			Scheduler: c.scheduler, HTTP: c.http, MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
+		}, schemas.config, schemas.adapter)
+		if err != nil {
+			return err
+		}
+		if err := c.startInstances(ctx, c.current(id), entry.Binding.Resources.AdapterConfigSchema); err != nil {
+			return err
+		}
+		mode := "restart"
+		if active == "" {
+			mode = "new"
+		}
+		if err := c.store.SetEnabled(ctx, id, true); err != nil {
+			return err
+		}
+		logComponentStarted(install, generation, mode, process.Pid())
+		return nil
+	}
+
+	// 4. 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
+	if err := c.recordRuntime(ctx, install, state.RuntimeWaking, "starting"); err != nil {
+		return err
+	}
+	listener, err := wire.ListenLoopback()
+	if err != nil {
+		return err
+	}
+	running := &runningComponent{id: id, install: install, caller: router.NewCaller(id, generation), listener: listener, startedAt: time.Now().UTC(), finished: make(chan struct{}), schemas: schemas}
+	if harness := inproc.HarnessFor(dir); harness != nil {
+		running.adapterFixture = harness.AdapterFixtures[id]
+	}
+	c.reserve(running)
+	l := &inproc.Launch{PluginID: id, Binding: entry.Binding, Secret: make([]byte, launchRandomBytes), Addr: listener.Addr().String(), BuildDigest: digest, RuntimeLockPath: filepath.Join(pluginDir, wire.RuntimeLockFile), AdapterFixture: running.adapterFixture, Log: c.output.Component(id, generation, componentLogAttrs(install)...)}
+	rand.Read(l.Secret)
+	go func() {
+		running.runErr = entry.RunInProcess(l)
+		_ = listener.Close() // 入口若在拨号前返回，解除 Accept 的等待。
+		close(running.finished)
+	}()
+	stopAccept := context.AfterFunc(ctx, func() { _ = listener.Close() })
+	defer stopAccept()
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(c.values.PhaseHello)); err != nil {
+		return err
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		return fmt.Errorf("accept %s: %w", id, err)
+	}
+	_ = listener.Close()
+	running.conn = wire.NewStreamConn(conn)
+	limits := host.NewLimits(c.values)
+	boot.DefaultLocale = current.DefaultLocale
+	messages, problems := i18n.Parse(entry.Binding.Resources.I18n)
+	if len(problems) != 0 {
+		return fmt.Errorf("component %s messages: %v", id, problems)
+	}
+	prep, err := host.Prepare(ctx, running.conn, host.Expect{Role: entry.Manifest.Role, AdapterID: entry.Manifest.AdapterID, PluginID: id, Secret: l.Secret, BuildDigest: digest,
+		Offer: validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor}, SecretPaths: secretPatterns, ConfigSchema: schemas.config}, boot, limits)
+	if err != nil {
+		return err
+	}
+	if err := c.store.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
+		return err
+	}
+	for _, correction := range prep.Corrections {
+		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, id, correction.Reason), "plugin_id", id, "path", correction.Path, "reason", correction.Reason)
+	}
+	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), Global: c.global, Limits: limits, Messages: messages}
+	if active == "" {
+		activation.Commit = func(ctx context.Context) error { return c.store.CommitActive(ctx, id, "", generation) }
+	}
+	running.instance, err = host.Activate(ctx, running.conn, prep, activation)
+	c.publish(running)
+	if err != nil {
+		return err
+	}
+	if err := c.recordRuntime(ctx, install, state.RuntimeActive, "activated"); err != nil {
+		return err
+	}
+	if err := c.attach(ctx, running); err != nil {
+		return err
+	}
+	if err := c.startInstances(ctx, running, entry.Binding.Resources.AdapterConfigSchema); err != nil {
+		return err
+	}
+	if err := c.store.SetEnabled(ctx, id, true); err != nil {
+		return err
+	}
+	mode := "restart"
+	if active == "" {
+		mode = "new"
+	}
+	logComponentStarted(install, generation, mode, os.Getpid())
+	return nil
+}
+
+// StartupCleanupError 从启动错误链中移除取消，保留真实的启动与资源清理失败。
+func StartupCleanupError(err error) error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var remaining []error
+		for _, cause := range joined.Unwrap() {
+			remaining = append(remaining, StartupCleanupError(cause))
+		}
+		return errors.Join(remaining...)
+	}
+	// 单一包装链里也可能包含合并错误；有其他失败时保留整个包装及原始说明。
+	for cause := errors.Unwrap(err); cause != nil; cause = errors.Unwrap(cause) {
+		if _, ok := cause.(interface{ Unwrap() []error }); ok && StartupCleanupError(cause) != nil {
+			return err
+		}
+	}
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
+	var failure *validate.Error
+	if errors.As(err, &failure) && failure.Code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+		return nil
+	}
+	return err
+}
+
+// Bootstrap 提供普通组件启动所需的空配置与数据库描述。
+func Bootstrap(generation string) *pb.Bootstrap {
+	return &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: generation, CandidateConfigJson: emptyConfig, DefaultLocale: defaultLocale,
+		DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}, LogLevel: pb.LogLevel_LOG_LEVEL_INFO}
+}

@@ -87,6 +87,7 @@ type Spec struct {
 	HTTP            *httpproxy.Server    // 可选；只绑定已激活 Session 的端点
 	CommandsChanged func()               // 可选；激活与撤销后在状态锁外通知命令菜单。
 	Detach          func()               // 可选；STOPPING 或断链时撤销装配层的本次 Session 绑定。
+	Acquired        func(*Prepared)      // 可选；监听器或进程取得后，发布同一准备句柄。
 	Waker           *Waker               // 已安装独立插件的 Core 活动所有者；开发组件不设置。
 }
 
@@ -118,7 +119,14 @@ type Running struct {
 	// released 与 cleanupErr 由逐插件锁保护；进程资源只释放一次。
 	released           bool
 	schedulerSuspended bool  // 由逐插件锁保护；正常 IDLE 的撤销回调保留调度计划。
-	cleanupErr         error // Stop 或 WaitExit 清理进程树时的错误，供随后的 Stop 返回
+	cleanupErr         error // 持有逐插件锁的清理方保存资源门禁。
+	exit               ExitResult
+	stopResult         host.StopResult
+	stopping           bool  // 显式停止已接纳，迟到的断链不触发重启。
+	degraded           bool  // 激活或绑定失败需保留管理诊断。
+	treeExited         bool  // 已取得 cmd.Wait 与整棵树退出的证据。
+	releaseErr         error // 已完成进程树核验后发生的句柄释放错误。
+	detached           bool
 }
 
 // Launch 启动插件并完成准备与激活；保持启动期间的逐插件锁。
@@ -127,8 +135,11 @@ func Launch(ctx context.Context, store *state.Store, spec Spec) (*Running, error
 	defer unlock()
 	p, err := prepare(ctx, store, spec)
 	if err != nil {
-		if p != nil {
+		if spec.Acquired == nil && p != nil {
 			err = errors.Join(err, p.close())
+			if p.released {
+				p.runtime.release()
+			}
 		}
 		return nil, err
 	}
@@ -188,7 +199,9 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 				return
 			}
 			err = errors.Join(err, runtime.write(statusCtx, state.RuntimeFailed, err.Error()))
-			runtime.release()
+			if prepared == nil {
+				runtime.release()
+			}
 		}()
 	}
 
@@ -314,14 +327,21 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	p := &Prepared{store: store, spec: spec, listener: ln, messages: messages, snapshotRoutes: snapshotRoutes, runtime: runtime}
 	startedAt := time.Now()
 	p.startedAt = startedAt
+	if ln != nil && spec.Acquired != nil {
+		spec.Acquired(p)
+	}
 	proc, err := process.Start(process.Spec{PluginID: spec.PluginID, Path: spec.Executable, Dir: pluginDir,
 		Args: spec.Args, Env: env, Stdio: spec.Stdio}, spec.Log.Line)
 	if err != nil {
 		p.logStartupFailure(err, "process_start")
 		closeListener(ln)
+		p.released = true
 		return nil, err
 	}
 	p.process = proc
+	if spec.Acquired != nil {
+		spec.Acquired(p)
+	}
 	if spec.Waker != nil {
 		spec.Waker.started(spec.PluginID, startedAt)
 	}
@@ -443,6 +463,10 @@ func connect(ln net.Listener, proc *process.Process, spec Spec) (*wire.Conn, err
 		}
 		return wire.NewStreamConn(a.c), nil
 	case <-proc.Exited():
+		closeListener(ln)
+		if a := <-ch; a.c != nil {
+			_ = a.c.Close()
+		}
 		return nil, fmt.Errorf("plugin process exited before connecting: %v", proc.ExitState())
 	}
 }
@@ -499,35 +523,33 @@ func (r *Running) StopIdle(t0 time.Time, lastActivityAt time.Time) host.StopResu
 	return r.stop(t0, pb.StopReason_STOP_REASON_IDLE, &lastActivityAt)
 }
 
+// stop 接纳显式停止，复用同一进程树已经取得的退出证据和资源结果。
 func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.Time) host.StopResult {
-	// 1. 接管清理；WaitExit 已经清理过时不再触碰已释放的进程树句柄。
-	if r.released {
+	if r.released || r.treeExited {
+		res := r.stopResult
+		res.Cancelled, res.Exited, res.CleanupErr = lastActivityAt != nil, r.treeExited, r.cleanupErr
+		res.Err = errors.Join(res.CleanupErr, res.StateErr)
+		return res
+	}
+	if r.waker != nil && !r.waker.stopping(r, reason == pb.StopReason_STOP_REASON_IDLE, lastActivityAt) {
 		if lastActivityAt != nil {
-			return host.StopResult{Cancelled: true, Err: r.cleanupErr}
+			return host.StopResult{Cancelled: true}
 		}
-		return host.StopResult{Err: r.cleanupErr}
+		return host.StopResult{Err: wakeError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin still has active work")}
 	}
-	if r.waker != nil {
-		if !r.waker.stopping(r, reason == pb.StopReason_STOP_REASON_IDLE, lastActivityAt) {
-			if lastActivityAt != nil {
-				return host.StopResult{Cancelled: true}
-			}
-			return host.StopResult{Err: wakeError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin still has active work")}
-		}
-	}
-	// 活动门禁已交出停止权；先保留到期入口，再让宿主离开 Activated。
+	r.stopping = true
+	r.degraded = r.degraded || r.Instance.State() == host.StateDegraded
 	r.schedulerSuspended = r.scheduler != nil && reason == pb.StopReason_STOP_REASON_IDLE
 	if r.schedulerSuspended {
 		r.scheduler.Suspend(r.pluginID)
 	}
 
-	// 2. 冻结、排空、STOPPING，并等待整棵进程树清空或在总截止终止它。
+	// 1. 仅在活动门禁允许时冻结业务并沿用 Session 停止预算。
 	ctx := context.Background()
 	var runtimeErr error
-	activationFailed := r.Instance.State() == host.StateDegraded
 	res := r.Instance.Stop(t0, reason, r.Process, r.timing, host.StopHooks{
 		Frozen: func(deadline time.Time) {
-			if !activationFailed {
+			if !r.degraded {
 				runtimeErr = r.runtime.writeIfCurrent(ctx, state.RuntimeQuiescing, reason.String())
 			}
 			if r.scheduler != nil && !r.schedulerSuspended {
@@ -545,12 +567,13 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 		},
 	})
 
-	// 3. 进程树处理完后读完插件的最后输出，再释放 Listener 与进程资源；读取受同一总截止约束。
-	drainLogs(r.Process, t0.Add(r.timing.Total))
-	r.cleanupErr = res.Err
-	if failure := errors.Join(res.Err, runtimeErr); failure != nil {
+	// 2. 先确认退出并交回进程资源，再发布可唤醒的持久状态。
+	r.treeExited, r.cleanupErr = res.Exited, res.CleanupErr
+	r.release(t0.Add(r.timing.Total))
+	res.CleanupErr = r.cleanupErr
+	if failure := errors.Join(res.CleanupErr, runtimeErr); failure != nil {
 		runtimeErr = errors.Join(runtimeErr, r.runtime.writeIfCurrent(ctx, state.RuntimeFailed, failure.Error()))
-	} else if !activationFailed {
+	} else if !r.degraded {
 		next := state.RuntimeStopped
 		if reason == pb.StopReason_STOP_REASON_IDLE {
 			next = state.RuntimeSuspended
@@ -559,90 +582,109 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 			runtimeErr = errors.Join(err, r.runtime.writeIfCurrent(ctx, state.RuntimeFailed, err.Error()))
 		}
 	}
-	res.Err = errors.Join(res.Err, runtimeErr)
-	if res.Err != nil && r.scheduler != nil {
+	res.StateErr, res.Err = runtimeErr, errors.Join(res.CleanupErr, runtimeErr)
+	if res.Err != nil && r.schedulerSuspended {
 		r.schedulerSuspended = false
 		r.scheduler.Detach(r.pluginID)
 	}
-	if r.cleanupErr == nil {
-		r.release()
+	r.publishRelease(res.Err)
+	r.stopResult = res
+	r.exit = ExitResult{State: fmt.Sprint(r.Process.ExitState()), CleanupErr: res.CleanupErr, StateErr: res.StateErr}
+	return res
+}
+
+// ExitResult 区分进程退出状态、资源交回和持久状态错误。
+type ExitResult struct {
+	Abnormal   bool
+	State      string
+	RunErr     error
+	CleanupErr error
+	StateErr   error
+}
+
+// WaitExit 等待退出触发信号并清理，返回进程状态和清理或落盘错误。
+func (r *Running) WaitExit() (abnormal bool, exitState string, err error) {
+	select {
+	case <-r.Instance.Session.Done():
+	case <-r.Process.Exited():
+	}
+	result := r.ObserveExit()
+	return result.Abnormal, result.State, errors.Join(result.CleanupErr, result.StateErr)
+}
+
+// ObserveExit 撤销断开的 Session，确认领头进程和整棵树退出后归还资源。
+func (r *Running) ObserveExit() ExitResult {
+	total := time.Now().Add(r.timing.Total)
+	unlock := r.store.LockPlugin(r.pluginID)
+	defer unlock()
+	if r.released {
+		return r.exit
+	}
+	r.degraded = r.degraded || r.Instance.State() == host.StateDegraded
+
+	// 1. 使当前 Session 立即失效，保留运行槽直至树与句柄都已交回。
+	_ = r.Instance.Session.Close()
+	r.Instance.ObserveExit(false)
+	if r.waker != nil {
+		r.waker.stopping(r, false, nil)
+	}
+	r.detach()
+	if r.commandsChanged != nil {
+		r.commandsChanged()
+	}
+
+	// 2. 取得真实退出状态后才能释放句柄，已取得的退出证据无需重复查询进程组。
+	if !r.treeExited {
+		empty, err := r.Process.WaitTree(total)
+		if err == nil && !empty {
+			err = r.Process.KillTree()
+		}
+		r.cleanupErr = err
+		if err == nil {
+			<-r.Process.Exited()
+			r.treeExited = true
+			r.Instance.ObserveExit(true)
+		}
+	}
+	r.release(total)
+	st := r.Process.ExitState()
+	result := ExitResult{State: fmt.Sprint(st), CleanupErr: r.cleanupErr}
+	if runErr := r.Process.ExitError(); !r.stopping && runErr != nil {
+		result.Abnormal = true
+		result.RunErr = fmt.Errorf("component %s exited: %w", r.pluginID, runErr)
+	}
+	if !r.degraded {
+		next, reason := state.RuntimeStopped, result.State
+		if failure := errors.Join(result.RunErr, result.CleanupErr); failure != nil {
+			next, reason = state.RuntimeFailed, failure.Error()
+		}
+		result.StateErr = r.runtime.writeIfCurrent(context.Background(), next, reason)
+	}
+	r.publishRelease(errors.Join(result.CleanupErr, result.StateErr))
+	r.exit = result
+	return result
+}
+
+// publishRelease 发布本次清理门禁和唤醒失败；调用方持有逐插件锁。
+func (r *Running) publishRelease(err error) {
+	if r.released {
 		r.runtime.release()
 		if r.waker != nil {
 			r.waker.released(r)
 		}
 	}
-	if r.waker != nil && res.Err != nil {
-		r.waker.failed(r.pluginID, res.Err)
-	}
-	return res
-}
-
-// WaitExit 在 Session 断开或进程退出时撤销业务入口，再等待并清理旧进程树。
-// 未经 Stop 且退出失败才算异常；err 保留清理或状态持久化错误。
-func (r *Running) WaitExit() (abnormal bool, exitState string, err error) {
-	// 1. 断链立即撤销入口，保留尚存进程的运行槽，不等待进程先自行退出。
-	select {
-	case <-r.Instance.Session.Done():
-	case <-r.Process.Exited():
-	}
-	total := time.Now().Add(r.timing.Total)
-	_ = r.Instance.Session.Close() // 进程退出也立即撤销 Session，菜单与派发共用同一就绪状态。
-	if r.commandsChanged != nil {
-		r.commandsChanged()
-	}
-
-	unlock := r.store.LockPlugin(r.pluginID)
-	defer unlock()
-	if r.released {
-		return false, fmt.Sprint(r.Process.ExitState()), r.cleanupErr
-	}
-	if r.waker != nil {
-		r.waker.stopping(r, false, nil)
-		defer func() {
-			if r.cleanupErr == nil {
-				r.waker.released(r)
-			}
-		}()
-	}
-	r.detach()
-
-	// 2. 合作退出与日志收尾共用同一个总截止；到期仍存活才终止树内余留进程。
-	// 组内已没有进程时不再发信号，避免进程组号被复用后误杀无关进程。
-	if empty, err := r.Process.WaitTree(total); err != nil {
-		r.cleanupErr = err
-	} else if !empty {
-		r.cleanupErr = r.Process.KillTree()
-	}
-	if r.cleanupErr == nil {
-		<-r.Process.Exited() // 树清空后仍要取得 cmd.Wait 发布的真实退出状态。
-	}
-	drainLogs(r.Process, total)
-	if r.cleanupErr == nil {
-		r.release()
-		defer r.runtime.release()
-	}
-	st := r.Process.ExitState()
-	abnormal = r.cleanupErr != nil || !st.Success()
-	if r.Instance.State() == host.StateDegraded {
-		return abnormal, fmt.Sprint(st), r.cleanupErr // 保留已记录的激活失败。
-	}
-	next := state.RuntimeStopped
-	if abnormal {
-		next = state.RuntimeFailed
-	}
-	reason := fmt.Sprint(st)
-	if r.cleanupErr != nil {
-		reason = r.cleanupErr.Error()
-	}
-	err = errors.Join(r.cleanupErr, r.runtime.writeIfCurrent(context.Background(), next, reason))
 	if r.waker != nil && err != nil {
 		r.waker.failed(r.pluginID, err)
 	}
-	return abnormal, fmt.Sprint(st), err
 }
 
 // detach 撤销本实例的注册；由 Stop 或 WaitExit 中取得清理权的一方调用。
 func (r *Running) detach() {
+	if r.detached {
+		return
+	}
+	r.detached = true
+	closeListener(r.listener)
 	if r.onDetach != nil {
 		r.onDetach()
 	}
@@ -661,15 +703,23 @@ func drainLogs(proc *process.Process, deadline time.Time) {
 	}
 }
 
-// release 关闭 Listener 并释放进程资源；调用方持有逐插件锁，重复调用无副作用。
-func (r *Running) release() {
-	if r.released {
+// release 依据已确认的退出证据归还资源；调用方持有逐插件锁。
+func (r *Running) release(deadline time.Time) {
+	if !r.treeExited || r.released {
+		return
+	}
+	drainLogs(r.Process, deadline)
+	closeListener(r.listener)
+	if r.releaseErr != nil {
+		return
+	}
+	r.releaseErr = r.Process.Release()
+	r.cleanupErr = r.releaseErr
+	if r.cleanupErr != nil {
 		return
 	}
 	r.released = true
-	if r.cleanupErr == nil && r.scheduler != nil {
+	if r.scheduler != nil {
 		r.scheduler.Released(r.pluginID)
 	}
-	closeListener(r.listener)
-	_ = r.Process.Release()
 }

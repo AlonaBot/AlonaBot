@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,17 +68,19 @@ func TestIdle(t *testing.T) {
 	if !ok {
 		t.Fatal("enabled plugin has no Caller")
 	}
-	var first *runningComponent
-	if err := core.operation(t.Context(), func(context.Context) error {
-		for _, r := range core.components {
-			if r != nil && r.id == id {
-				first = r
-				return nil
-			}
-		}
-		return errors.New("plugin missing")
-	}); err != nil {
+	targets, err := core.assembly.runtime.TelemetryTargets(t.Context())
+	if err != nil {
 		t.Fatal(err)
+	}
+	var first *process.Process
+	for _, target := range targets {
+		if target.ID == id {
+			first = target.Process
+			break
+		}
+	}
+	if first == nil {
+		t.Fatal("plugin process missing")
 	}
 	initial, err := core.store.RuntimeStatus(t.Context(), id)
 	if err != nil || initial.State != state.RuntimeActive {
@@ -100,7 +103,7 @@ func TestIdle(t *testing.T) {
 	if err != nil || status.State != state.RuntimeQuiescing || !status.LastWakeAt.Equal(initial.LastWakeAt) {
 		t.Fatalf("quiescing=%+v error=%v", status, err)
 	}
-	if core.assembly.waker.Activity(id).Ready {
+	if core.assembly.runtime.Activity(id).Ready {
 		t.Fatal("quiescing still accepts new work")
 	}
 	stopGate <- struct{}{}
@@ -109,10 +112,10 @@ func TestIdle(t *testing.T) {
 	if err != nil || status.Reason != pb.StopReason_STOP_REASON_IDLE.String() || status.LastSuspendAt.IsZero() {
 		t.Fatalf("suspended=%+v error=%v", status, err)
 	}
-	if empty, err := first.process.Process.WaitTree(time.Now()); err != nil || !empty {
+	if empty, err := first.WaitTree(time.Now()); err != nil || !empty {
 		t.Fatalf("old tree: empty=%v error=%v", empty, err)
 	}
-	if err := syscall.Kill(first.process.Process.Pid(), 0); !errors.Is(err, syscall.ESRCH) {
+	if err := syscall.Kill(first.Pid(), 0); !errors.Is(err, syscall.ESRCH) {
 		t.Fatalf("old process still exists: %v", err)
 	}
 	lock, err := process.LockRuntime(filepath.Join(h.dir, "plugins", id))
@@ -130,12 +133,12 @@ func TestIdle(t *testing.T) {
 	if !ok || current == original || current.GenerationID != original.GenerationID {
 		t.Fatalf("wake Caller: original=%+v current=%+v", original, current)
 	}
-	if a := core.assembly.waker.Activity(id); !a.Ready || a.References == 0 {
+	if a := core.assembly.runtime.Activity(id); !a.Ready || a.References == 0 {
 		t.Fatalf("command activity=%+v", a)
 	}
 	commandGate <- struct{}{}
 	waitTaskState(t, func() bool {
-		return core.assembly.waker.Activity(id).References == 0 && core.assembly.router.Stats().Running == 0
+		return core.assembly.runtime.Activity(id).References == 0 && core.assembly.router.Stats().Running == 0
 	})
 	awaitIdleEvent(t, events, "stop")
 	stopGate <- struct{}{}
@@ -171,7 +174,7 @@ func TestIdle(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := core.applySleep(t.Context()); err != nil {
+	if err := core.assembly.runtime.ApplySleep(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	waitIdleRuntime(t, core, id, state.RuntimeActive)
@@ -182,7 +185,7 @@ func TestIdle(t *testing.T) {
 	select {
 	case unexpected := <-events:
 		t.Fatalf("never policy delivered unexpected event %q", unexpected)
-	case <-time.After(2*idleCheckInterval + 50*time.Millisecond):
+	case <-time.After(2*coreruntime.IdleCheckInterval + 50*time.Millisecond):
 	}
 	status, err = core.store.RuntimeStatus(t.Context(), id)
 	if err != nil || status.State != state.RuntimeActive || core.assembly.settings.Settings().Sleep.Plugins[id] != "never" {
@@ -228,7 +231,7 @@ func startIdleProbe(t *testing.T, source, auditURL string, args ...string) (*web
 
 	h := newWebUIHarness(t)
 	h.start(nil)
-	manager := manage.New(manage.Options{Store: h.core.store, Settings: h.core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.core.values), Adapters: h.core.assembly.adapters, State: h.core.assembly.componentState})
+	manager := manage.New(manage.Options{Store: h.core.store, Settings: h.core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(h.core.values), Adapters: h.core.assembly.adapters, State: h.core.assembly.runtime.State})
 	if _, err := manager.Install(t.Context(), manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
 		t.Fatal(err)
 	}

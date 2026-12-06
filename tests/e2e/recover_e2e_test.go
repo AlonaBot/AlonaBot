@@ -353,7 +353,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 			{"running, err := o.commit(ctx, r, &committed)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.commit(ctx, r, &committed)"},
 			{"*committed = true", "recoveryCheckpoint(\"committed\")\n\t\t*committed = true"},
 		},
-		"internal/core/journal/journal.go": {{"// 3. 原停止链", "recoveryCheckpoint(\"started\")\n\t// 3. 原停止链"}},
+		"internal/core/journal/journal.go": {{"// 3. 运行槽确认旧写入者退出", "recoveryCheckpoint(\"started\")\n\t// 3. 运行槽确认旧写入者退出"}},
 		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {
  if err != nil { if _, statErr := os.Stat("hold-runtime"); statErr == nil {
   if writeErr := os.WriteFile("runtime-held", []byte(fmt.Sprint(os.Getpid())), 0600); writeErr != nil { panic(writeErr) }

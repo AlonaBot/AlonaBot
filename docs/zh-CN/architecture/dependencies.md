@@ -17,14 +17,14 @@
 | `sdk/... -> contracts`、`sdk/... -> internal/wire`、`sdk/... -> internal/oslock` | 插件侧复用同一协议实现与 runtime.lock（Go 允许本 module 的 `sdk` import `internal`） |
 | `internal/core/... -> contracts`、`internal/core/... -> internal/wire`、`internal/core/... -> internal/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
 | `internal/core/manage -> internal/core/profile`、`internal/core/router -> internal/core/profile`、`internal/core/tool -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | 管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关；状态库存指定与覆盖、Core 设置存 `default` 平台设置、Active schema 校验覆盖值，覆盖集合预算沿用 `wire.MaxFrame` |
-| `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app -> internal/core/idle` | 只读策略准入、活动与运行状态快照、调优值；Core 装配控制器并持有生命周期所有权 |
+| `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
-| `internal/app -> internal/core/adapter/remote` | 装配 Adapter 实例运行状态查询，登记配置失败并在实例配置变更时清除旧快照 |
+| `internal/core/runtime -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |
 | `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数（只在内存中，管理面在 T-09.14 读取） |
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
@@ -43,7 +43,8 @@
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
 | `internal/app -> internal/core/...`、`-> sdk/...`、`-> contracts`、`-> internal/wire` | 在同一进程中装配 Core 与开发中的组件 |
-| `internal/app -> internal/inproc`、`sdk/... -> internal/inproc` | 库模式把同进程组件的启动参数及本次资源绑定从 `internal/app` 交给 SDK，SDK 在 init 中向它登记运行入口供 `internal/app` 调用；`internal` 保证外部模块无法构造这些参数 |
+| `internal/app`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | app 提供 SDK 启动回调，runtime 为本次 Session 传入认证参数与构建资源，SDK 执行回调 |
+| `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
 | `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |
 | `internal/generate -> internal/core/process` | 受管 Go 构建复用进程组／Job 的取消与回收，确认编译后代退出后归还构建锁及临时目录 |
 | `internal/pluginkit`、`plugintest -> internal/generate`；`internal/generate`、`internal/pluginkit`、`sdk`、`sdk/internal/registry`、`internal/inproc`、`internal/app`、`plugintest -> internal/componentresources`；仓内相关测试 `-> internal/componentresources`、`-> internal/generate` | CLI 与测试复用扫描和生成。资源包只依赖标准库，启动参数将入口绑定交给本次 Session |

@@ -188,7 +188,7 @@ func testCommittedRouteSnapshot(t *testing.T) {
 	h.start(nil)
 	core := h.core
 	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"),
-		Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.componentState})
+		Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.runtime.State})
 	if _, err := manager.Install(ctx, manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -202,9 +202,9 @@ func testCommittedRouteSnapshot(t *testing.T) {
 	h.action("enable", id, 200)
 	var stopped state.RouteSnapshot
 	if err := core.operation(ctx, func(ctx context.Context) error {
-		instance := core.components[0].instance
+		instance := core.assembly.runtime.Instance(id)
 		wantRoutes := instance.Routes
-		if err := core.stopManaged(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
+		if err := core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 			return err
 		}
 		stopped, err = core.store.ActiveRouteSnapshot(ctx, id)

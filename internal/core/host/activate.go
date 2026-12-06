@@ -64,7 +64,9 @@ type Instance struct {
 	Messages       *i18n.Catalog            // 当前包的文案目录；无资源时为 nil，激活后只读
 	DefaultLocale  string                   // 本 Session 的 Bootstrap 默认语言快照，激活后只读
 
-	state atomic.Int32 // State，读循环与停止流程并发访问
+	state      atomic.Int32 // State，读循环与停止流程并发访问
+	stopMu     sync.Mutex   // 保护 stopResult 及停止消息的发送权。
+	stopResult StopResult
 	// activated 在读循环应用 ACTIVATED 时关闭。
 	activated chan struct{}
 	// failOnce 保证只记录第一个失败原因。

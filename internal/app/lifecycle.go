@@ -66,7 +66,7 @@ func (c *Core) requestLifecycleAction(action LifecycleAction) error {
 	}
 	c.lifecycleAction = action
 	// 只有首次接纳的动作占用容量为 1 的通道，投递无需等待主循环或管理任务排空。
-	c.lifecycleSignal <- action
+	c.lifecycleSignal <- struct{}{}
 	return nil
 }
 

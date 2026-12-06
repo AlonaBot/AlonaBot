@@ -5,13 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -27,44 +24,9 @@ func (a *assembly) profileSchema(ctx context.Context, id string) (*configschema.
 	return a.profileSchemaAt(ctx, id, active)
 }
 
+// profileSchemaAt 读取本次 Profile 操作已冻结的代次声明。
 func (a *assembly) profileSchemaAt(ctx context.Context, id, active string) (*configschema.Schema, error) {
-	if active == "" {
-		return nil, nil
-	}
-	a.schemaMu.RLock()
-	schemas := a.schemas[id]
-	a.schemaMu.RUnlock()
-	if schemas.generation == active {
-		return schemas.config, nil
-	}
-	installed, err := a.store.GetInstall(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	var raw []byte
-	if installed.Source == devSource {
-		raw, _, err = a.core.developmentConfig(id)
-	} else {
-		directory, directoryErr := installedDirectory(a.dir, installed)
-		if directoryErr != nil {
-			return nil, directoryErr
-		}
-		raw, err = os.ReadFile(filepath.Join(directory, "plugin_config_schema.json"))
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-	}
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	schema, problems := configschema.Parse(raw)
-	if len(problems) > 0 {
-		return nil, fmt.Errorf("invalid active config schema for %s: %v", id, problems)
-	}
-	return schema, nil
+	return a.runtime.ProfileSchema(ctx, id, active)
 }
 
 func (a *assembly) profiles(ctx context.Context, candidateID string, candidate *configschema.Schema) (*profile.Service, error) {
@@ -141,6 +103,7 @@ func (a *assembly) profileView(ctx context.Context, id string, target *pb.Target
 	})
 }
 
+// bootstrapProfiles 将候选声明支持的 Profile 覆盖写入本次 Bootstrap。
 func (a *assembly) bootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
 	profiles, err := a.profiles(ctx, id, schema)
 	if err != nil {
@@ -160,11 +123,10 @@ func (a *assembly) notifyProfileOverrides(ctx context.Context, id string) (err e
 	if !online || !plugin.Activated() {
 		return nil
 	}
-	instance, ok := a.components.Load(id)
-	if !ok {
+	current := a.runtime.Instance(id)
+	if current == nil {
 		return nil
 	}
-	current := instance.(*host.Instance)
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, current.Session.Close())

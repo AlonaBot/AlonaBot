@@ -38,10 +38,10 @@ def main():
     if args.mode in ("build-recovery", "recovery", "survivor"):
         source = sources["flow.go"]
         start = source.index('\tpatch("internal/core/journal/commit.go", " select {}",')
-        end = source.index('\tpatch("internal/app/assembly.go",', start)
+        end = source.index('\tpatch("internal/core/runtime/candidate.go",', start)
         source = source[:start] + '''\tpatch("internal/core/journal/commit.go", " select {}", `
  if _,err:=windows.WaitForSingleObject(event,windows.INFINITE);err!=nil{panic(err)}`)
- patch("internal/app/assembly.go", "import (", "import (\\n \\\"golang.org/x/sys/windows\\\"")
+ patch("internal/core/runtime/candidate.go", "import (", "import (\\n \\\"golang.org/x/sys/windows\\\"")
 ''' + source[end:]
         source = scenario.replace_once(source,
             'name:=os.Getenv("ALONABOT_TEST_CHECKPOINT");if err:=os.WriteFile(name,[]byte("binding"),0600);err!=nil{panic(err)}\n  if _,err:=os.ReadFile(name+".release");err!=nil{panic(err)}',

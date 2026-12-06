@@ -4,6 +4,7 @@ package app
 
 import (
 	"database/sql"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -128,13 +129,13 @@ func New()`, 1)
 	}
 	assertActive := func() {
 		t.Helper()
-		if a := core.assembly.waker.Activity(id); !a.Ready || a.References == 0 {
+		if a := core.assembly.runtime.Activity(id); !a.Ready || a.References == 0 {
 			t.Fatalf("activity=%+v", a)
 		}
 		select {
 		case unexpected := <-events:
 			t.Fatalf("running task received %+v", unexpected)
-		case <-time.After(2*idleCheckInterval + 50*time.Millisecond):
+		case <-time.After(2*coreruntime.IdleCheckInterval + 50*time.Millisecond):
 		}
 		status, err := core.store.RuntimeStatus(t.Context(), id)
 		if err != nil || status.State != state.RuntimeActive {

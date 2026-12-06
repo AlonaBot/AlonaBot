@@ -28,7 +28,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
@@ -368,6 +370,14 @@ func (p *pipelineObserver) Call(ctx context.Context, request wire.Request) (wire
 }
 
 // pipelineHarness 拥有生产装配、子进程与审计端点；清理先停进程，再关闭端点和状态库。
+// pipelineComponent 保存测试对进程和协议 Session 的观察引用。
+type pipelineComponent struct {
+	id       string
+	caller   router.Caller
+	instance *host.Instance
+	process  *process.Process
+}
+
 type pipelineHarness struct {
 	t          *testing.T
 	store      *state.Store
@@ -382,7 +392,7 @@ type pipelineHarness struct {
 	decodeErr  error
 	changed    chan struct{}
 	release    chan struct{}
-	components map[string]*runningComponent
+	components map[string]*pipelineComponent
 	stdio      bool
 }
 
@@ -403,7 +413,7 @@ func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &pipelineHarness{t: t, store: store, dir: dir, values: values, changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*runningComponent)}
+	h := &pipelineHarness{t: t, store: store, dir: dir, values: values, changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*pipelineComponent)}
 	h.stdio = stdio
 	h.values.StopDrain = pipelineStopDrain
 	file, err := settings.Load(dir)
@@ -413,7 +423,7 @@ func newPipelineWithMessageConfig(t *testing.T, dir string, values tune.Values, 
 	if readConfig == nil {
 		readConfig = activeMessageConfig(store)
 	}
-	h.assembly, err = assembleWithMessageConfig(store, dir, h.values, file, readConfig)
+	h.assembly, err = assembleWithMessageConfig(store, dir, h.values, file, readConfig, runtime.Options{Lifetime: t.Context()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +501,7 @@ func (h *pipelineHarness) install(id, mode string) {
 		h.t.Fatal(err)
 	}
 }
-func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponent {
+func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineComponent {
 	h.t.Helper()
 
 	// 1. 复用持久化安装身份和代次，准备进程目录。
@@ -507,20 +517,19 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponen
 	if err := os.MkdirAll(pluginDir, 0700); err != nil {
 		h.t.Fatal(err)
 	}
-	c := &runningComponent{id: id, install: install, caller: router.NewCaller(id, pipelineGeneration+":"+id)}
+	c := &pipelineComponent{id: id}
 
 	// 2. 通过生产 Handler 绑定启动真实插件或 Adapter。
-	handler := h.assembly.handler(c, install)
 	spec := supervisor.Spec{PluginID: id, Role: install.Role, AdapterID: install.AdapterID, PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: install.BuildDigest, GenerationID: pipelineGeneration + ":" + id,
-		Bootstrap: bootstrap(pipelineGeneration + ":" + id), NewCandidate: active == "", Limits: host.NewLimits(h.values), Stop: host.NewStopTiming(h.values), Log: h, Handler: handler, Global: h.assembly.global, Stdio: h.stdio,
-		ExtraEnv: map[string]string{pipelineModeEnv: mode, pipelineIDEnv: id, pipelinePriorityEnv: strconv.Itoa(priority), pipelineAuditEnv: h.server.URL, "GORACE": "atexit_sleep_ms=0"}, Detach: func() { h.assembly.detach(c) }}
+		Bootstrap: runtime.Bootstrap(pipelineGeneration + ":" + id), NewCandidate: active == "", Limits: host.NewLimits(h.values), Stop: host.NewStopTiming(h.values), Log: h, Global: h.assembly.global, Stdio: h.stdio,
+		ExtraEnv: map[string]string{pipelineModeEnv: mode, pipelineIDEnv: id, pipelinePriorityEnv: strconv.Itoa(priority), pipelineAuditEnv: h.server.URL, "GORACE": "atexit_sleep_ms=0"}}
 	if strings.HasPrefix(mode, "tasks") {
 		spec.Scheduler = h.assembly.scheduler
 	}
 	if mode == messageFilterMode {
 		spec.ConfigSchema = []byte(messageFilterSchema)
 	}
-	c.process, err = supervisor.Launch(h.t.Context(), h.store, spec)
+	c.caller, c.process, err = h.assembly.runtime.LaunchNative(h.t.Context(), install, spec, nil, nil)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -530,26 +539,22 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *runningComponen
 	if h.stdio {
 		transport = wire.TransportStdio
 	}
-	h.t.Logf("plugin=%s pid=%d transport=%s command=%s mode=%s", id, c.process.Process.Pid(), transport, os.Args[0], mode)
-	c.instance = c.process.Instance
+	h.t.Logf("plugin=%s pid=%d transport=%s command=%s mode=%s", id, c.process.Pid(), transport, os.Args[0], mode)
+	c.instance = h.assembly.runtime.Instance(id)
 	h.components[id] = c
-	if err := h.assembly.attach(h.t.Context(), c); err != nil {
-		h.t.Fatal(err)
-	}
 	observed := &pipelineObserver{Plugin: router.FromInstance(c.instance), harness: h}
 	h.assembly.router.Attach(observed, c.caller)
 	if mode == "adapter" || strings.HasPrefix(mode, "t11-adapter") {
-		if err := c.remote.StartInstance(h.t.Context(), pipelineInstanceID, []byte(`{}`)); err != nil {
+		if err := h.assembly.runtime.StartInstance(h.t.Context(), id, pipelineInstanceID, []byte(`{}`)); err != nil {
 			h.t.Fatal(err)
 		}
 		h.idle()
 	}
 	return c
 }
-func (h *pipelineHarness) stop(c *runningComponent) {
-	h.assembly.detach(c)
-	if result := c.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE); result.Err != nil {
-		h.t.Error(result.Err)
+func (h *pipelineHarness) stop(c *pipelineComponent) {
+	if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+		h.t.Error(err)
 	}
 	delete(h.components, c.id)
 }

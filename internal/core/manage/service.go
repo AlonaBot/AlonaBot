@@ -73,6 +73,7 @@ type Options struct {
 	RestartDevelopment     func(context.Context, string) error                         // 配置落盘后沿 Core 运行循环重启。
 	Start                  func(context.Context, string) error
 	Stop                   func(context.Context, string, pb.StopReason) error
+	Restart                func(context.Context, string) error // 在同一次运行操作内交接两次 Session。
 	StartInstance          func(context.Context, string, string, json.RawMessage) error
 	StopInstance           func(context.Context, string, string) error // 与组件恢复串行，并保留本次 Core 运行的停用选择。
 	ForgetInstance         func(context.Context, string, string) error // 配置创建、删除成功后清除该实例的运行期选择。

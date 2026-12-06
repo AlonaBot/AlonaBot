@@ -31,6 +31,10 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 		if slices.Contains(blocked, record.PluginID) {
 			continue
 		}
+		if o.opt.Blocked != nil && o.opt.Blocked(record.PluginID) {
+			blocked = append(blocked, record.PluginID)
+			continue
+		}
 		if err := o.recoverOperation(ctx, record); err != nil {
 			if errors.Is(err, oslock.ErrLocked) {
 				blocked = append(blocked, record.PluginID)

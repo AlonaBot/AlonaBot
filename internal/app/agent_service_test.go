@@ -82,7 +82,7 @@ func TestAgentServiceRouting(t *testing.T) {
 	const replacementID = "replacement_agent"
 	replacement := agentServicePeer(replacementID)
 	if err := core.operation(t.Context(), func(ctx context.Context) error {
-		if err := core.stopManaged(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+		if err := core.assembly.runtime.Stop(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
 		if err := core.store.Uninstall(ctx, firstID, false, false); err != nil {
@@ -96,7 +96,7 @@ func TestAgentServiceRouting(t *testing.T) {
 		if err := validateComponents(entries, installed); err != nil {
 			return err
 		}
-		return core.startDevelopment(ctx, core.dir, &entries[0])
+		return core.assembly.runtime.StartDevelopment(ctx, entries[0].launchDescription())
 	}); err != nil {
 		t.Fatal(err)
 	}

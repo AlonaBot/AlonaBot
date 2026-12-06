@@ -423,8 +423,8 @@ func TestServiceChain(t *testing.T) {
 				initial := h.assembly.global.Used()
 				chainAssertValue(t, chainCall(h, t.Context(), "b/background", chainInput{}), "b")
 				chainAwait(h, "service", "c", "background-stop", 1)
-				stopped := make(chan host.StopResult, 1)
-				go func() { stopped <- b.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+				stopped := make(chan error, 1)
+				go func() { stopped <- h.assembly.runtime.Stop(b.id, pb.StopReason_STOP_REASON_DISABLE) }()
 				chainAwait(h, "on-stop", "b", "", 1)
 				chainAwait(h, "cancelled", "c", "background-stop", 1)
 				chainAwait(h, "background-result", "b", "", 1)
@@ -445,10 +445,10 @@ func TestServiceChain(t *testing.T) {
 				if chainCount(h, "service", "c", "background-stop") != 1 || h.assembly.metrics.Snapshot()["c"]["service"]["cancelled"] != 1 {
 					t.Fatal("background root repeated or cancellation count missing")
 				}
-				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Process.Pid(), b.instance.State(), chainTransport(stdio), h.assembly.global.Used())
+				t.Logf("caller=b pid=%d state=%s transport=%s; background target=c cancelled; budget=%d", b.process.Pid(), b.instance.State(), chainTransport(stdio), h.assembly.global.Used())
 				h.release <- struct{}{}
-				if result := <-stopped; result.Err != nil {
-					t.Fatal(result.Err)
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
 				}
 				delete(h.components, "b")
 			})
@@ -567,12 +567,11 @@ func TestServiceChain(t *testing.T) {
 				}()
 				chainAwait(h, "service", "c", "exit", 1)
 				old := h.components["b"]
-				if err := old.process.Process.KillTree(); err != nil {
+				if err := old.process.KillTree(); err != nil {
 					t.Fatal(err)
 				}
 				<-old.instance.Session.Done()
-				h.assembly.detach(old)
-				if _, _, err := old.process.WaitExit(); err != nil {
+				if err := h.assembly.runtime.Stop(old.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "b")
@@ -613,9 +612,9 @@ func TestServiceChain(t *testing.T) {
 					done <- chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "barrier", Key: "drain"})
 				}()
 				chainAwait(h, "service", "c", "drain", 1)
-				stopped := make(chan host.StopResult, 1)
+				stopped := make(chan error, 1)
 				b := h.components["b"]
-				go func() { stopped <- b.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+				go func() { stopped <- h.assembly.runtime.Stop(b.id, pb.StopReason_STOP_REASON_DISABLE) }()
 				chainEventually(t, func() bool { return b.instance.State() == host.StateDraining })
 				chainAssertCode(t, chainCall(h, t.Context(), "b/run", chainInput{Key: "frozen"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				if chainCount(h, "service", "b", "frozen") != 0 || h.assembly.metrics.Snapshot()["b"]["service"]["offline"] != 1 {
@@ -623,17 +622,15 @@ func TestServiceChain(t *testing.T) {
 				}
 				h.release <- struct{}{}
 				chainAssertValue(t, chainReceive(t, done), "a>b>c")
-				if result := <-stopped; result.Err != nil {
-					t.Fatal(result.Err)
+				if err := <-stopped; err != nil {
+					t.Fatal(err)
 				}
-				h.assembly.detach(b)
 				delete(h.components, "b")
 				h.launch("b", chainMode, 0)
 				chainAssertCode(t, chainCall(h, t.Context(), "a/run", chainInput{Path: []string{"b", "c"}, Mode: "crash", Key: "crash-c"}), pb.ErrorCode_ERROR_CODE_UNAVAILABLE)
 				c := h.components["c"]
 				<-c.instance.Session.Done()
-				h.assembly.detach(c)
-				if _, _, err := c.process.WaitExit(); err != nil {
+				if err := h.assembly.runtime.Stop(c.id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 					t.Fatal(err)
 				}
 				delete(h.components, "c")

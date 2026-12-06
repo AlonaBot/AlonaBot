@@ -33,7 +33,11 @@ type Prepared struct {
 	listener       net.Listener
 	messages       *i18n.Catalog
 	snapshotRoutes bool
-	released       bool // 进程资源已释放或已移交 Running。
+	running        *Running // HTTP 和调度开始绑定后，与 Waker 共用同一个运行实例。
+	released       bool     // 进程资源已释放或已移交 Running。
+	treeExited     bool     // 领头进程与整棵树均已退出。
+	cleanupErr     error
+	releaseErr     error
 	runtime        *runtimeRecord
 	startedAt      time.Time     // process.Start 前的单调起点，跨准备与激活阶段保留。
 	prepareElapsed time.Duration // host.Prepare 的实际调用区间。
@@ -109,7 +113,8 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 
 	// ACTIVATED 已应用后才开放 HTTP 与定时任务，绑定顺序保证首个 tick 可以访问 HTTP。
 	activatedAt := time.Now()
-	running := p.running(in)
+	running := p.makeRunning(in)
+	p.running = running
 	plugin := router.FromInstance(in)
 	if spec.Waker != nil {
 		spec.Waker.register(running, activity)
@@ -120,9 +125,6 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 	}
 	if spec.Scheduler != nil {
 		if err := spec.Scheduler.Attach(ctx, plugin, activatedAt); err != nil {
-			if spec.Waker != nil {
-				spec.Waker.released(running)
-			}
 			if spec.HTTP != nil && in.HTTPListener != nil {
 				spec.HTTP.Unbind(spec.PluginID, in.GenerationID, in.HTTPProxyToken)
 			}
@@ -186,14 +188,21 @@ func (p *Prepared) activationFailed(ctx context.Context, in *host.Instance, caus
 		if in == nil {
 			return nil, err
 		}
+		if p.running == nil {
+			p.running = p.makeRunning(in)
+		}
 		p.released = true
-		return p.running(in), err
+		return p.running, err
 	}
-	p.runtime.release()
-	return nil, errors.Join(err, p.close())
+	closeErr := p.close()
+	if p.released {
+		p.runtime.release()
+	}
+	return nil, errors.Join(err, closeErr)
 }
 
-func (p *Prepared) running(in *host.Instance) *Running {
+// makeRunning 装配准备资源与当前 Session 的交接句柄。
+func (p *Prepared) makeRunning(in *host.Instance) *Running {
 	spec := p.spec
 	return &Running{Instance: in, Process: p.process, StartedAt: p.startedAt.UTC(), store: p.store, pluginID: spec.PluginID, listener: p.listener, timing: spec.Stop,
 		scheduler: spec.Scheduler, http: spec.HTTP, commandsChanged: spec.CommandsChanged, onDetach: spec.Detach, runtime: p.runtime, waker: spec.Waker}
@@ -207,13 +216,27 @@ func (p *Prepared) Close() error {
 	if p.released {
 		return nil
 	}
-	defer p.runtime.release()
-	return errors.Join(p.close(), p.runtime.writeIfCurrent(context.Background(), state.RuntimeFailed, "candidate preparation aborted"))
+	err := p.close()
+	stateErr := p.runtime.writeIfCurrent(context.Background(), state.RuntimeFailed, "candidate preparation aborted")
+	if p.released {
+		p.runtime.release()
+	}
+	return errors.Join(err, stateErr)
 }
 
+// Pending 返回准备句柄是否还持有资源。启动或交接操作归还后才读取。
+func (p *Prepared) Pending() bool { return !p.released }
+
+// Process 返回启动的进程；取得监听器但尚未取得进程时为 nil。
+func (p *Prepared) Process() *process.Process { return p.process }
+
+// CleanupError 返回未能归还准备资源的原因；调用方在当前运行操作内读取。
+func (p *Prepared) CleanupError() error { return p.cleanupErr }
+
+// close 关闭准备连接并核对退出；仅在资源交回后放弃准备句柄。
 func (p *Prepared) close() error {
-	if p.released {
-		return nil
+	if p.released || p.releaseErr != nil {
+		return p.releaseErr
 	}
 	deadline := time.Now().Add(p.spec.Stop.Total)
 	var closeErr error
@@ -223,24 +246,30 @@ func (p *Prepared) close() error {
 			closeErr = nil
 		}
 	}
-	empty, treeErr := p.process.WaitTree(deadline)
-	if treeErr == nil && !empty {
-		treeErr = p.process.KillTree()
+	closeListener(p.listener)
+	if !p.treeExited {
+		empty, treeErr := p.process.WaitTree(deadline)
+		if treeErr == nil && !empty {
+			treeErr = p.process.KillTree()
+		}
+		p.cleanupErr = treeErr
+		if treeErr != nil {
+			return errors.Join(closeErr, treeErr)
+		}
+		<-p.process.Exited()
+		p.treeExited = true
 	}
-	if treeErr != nil {
-		return errors.Join(closeErr, treeErr)
-	}
-	<-p.process.Exited() // 树已清空，等待 cmd.Wait 发布真实退出状态。
 	drainLogs(p.process, deadline)
-	if p.listener != nil {
-		err := p.listener.Close()
-		if !errors.Is(err, net.ErrClosed) {
-			closeErr = errors.Join(closeErr, err)
+	p.releaseErr = p.process.Release()
+	p.cleanupErr = p.releaseErr
+	p.released = p.cleanupErr == nil
+	if p.released && p.running != nil {
+		if p.spec.Scheduler != nil {
+			p.spec.Scheduler.Released(p.spec.PluginID)
+		}
+		if p.spec.Waker != nil {
+			p.spec.Waker.released(p.running)
 		}
 	}
-	releaseErr := p.process.Release()
-	if releaseErr == nil {
-		p.released = true
-	}
-	return errors.Join(closeErr, releaseErr)
+	return errors.Join(closeErr, p.cleanupErr)
 }

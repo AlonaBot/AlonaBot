@@ -120,6 +120,9 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 	if !enabled || active == "" {
 		return precondition("restart requires an enabled component with an active generation")
 	}
+	if s.opt.Restart != nil {
+		return s.opt.Restart(ctx, id)
+	}
 	if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 		return err
 	}

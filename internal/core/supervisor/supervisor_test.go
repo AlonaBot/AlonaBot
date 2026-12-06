@@ -538,9 +538,15 @@ func TestLeftoverChildReapedBeforeReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		pid := orphanPid(t, logs)
-		res := r.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
-		if res.Err != nil || !res.Killed {
-			t.Fatalf("leader exited normally but the child is still alive at the total deadline; the tree should be killed: %+v", res)
+		stopped := make(chan host.StopResult, 1)
+		go func() { stopped <- r.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+		<-r.Process.Exited()
+		if !alive(pid) || r.Instance.State() != host.StateStopping {
+			t.Fatalf("leader reaped with child %d and state %s, want a live child and Stopping", pid, r.Instance.State())
+		}
+		res := <-stopped
+		if res.Err != nil || !res.Exited || !res.Killed {
+			t.Fatalf("the whole tree must be reaped before returning a successful stop: %+v", res)
 		}
 		if alive(pid) {
 			t.Fatalf("child %d still alive when Stop returned", pid)

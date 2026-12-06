@@ -21,7 +21,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreadapter "github.com/AlonaBot/AlonaBot/internal/core/adapter"
-	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -77,7 +76,7 @@ func TestWake(t *testing.T) {
 	h := newWebUIHarness(t)
 	h.start(nil)
 	core := h.core
-	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.componentState})
+	manager := manage.New(manage.Options{Store: core.store, Settings: core.assembly.settings, Packages: filepath.Join(h.dir, "packages"), Limits: packages.NewLimits(core.values), Adapters: core.assembly.adapters, State: core.assembly.runtime.State})
 	if _, err := manager.Install(ctx, manage.InstallRequest{Archive: archive, Confirm: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -115,12 +114,7 @@ func TestWake(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	stopIdle := func() error {
 		return core.operation(ctx, func(context.Context) error {
-			for _, r := range core.components {
-				if r != nil && r.id == id {
-					return core.stopComponent(r, time.Now(), host.NewStopTiming(core.values), pb.StopReason_STOP_REASON_IDLE)
-				}
-			}
-			return errors.New("plugin component missing")
+			return core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_IDLE)
 		})
 	}
 	previous := original

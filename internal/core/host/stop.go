@@ -38,8 +38,11 @@ type StopResult struct {
 	StoppingSentAt time.Time // 发出 STOPPING 的时刻（零值表示 Session 已关闭、未发送）
 	StopDeadline   time.Time // STOPPING 携带的绝对截止
 	Killed         bool      // 到总截止进程树仍未清空，终止了进程树
-	// 终止或确认进程树时的错误；非 nil 表示旧进程树未确认清空，不能启动替代实例。
-	Err error
+	// Err 保留清理和状态落盘的错误。
+	Err        error
+	CleanupErr error // 清理错误独立于状态落盘错误，保留旧运行槽。
+	StateErr   error
+	Exited     bool // 已取得运行入口返回或整棵进程树退出的证据。
 }
 
 // StopHooks 把其他业务入口接入同一次冻结与停止，回调共用本次停止预算。
@@ -51,65 +54,85 @@ type StopHooks struct {
 
 // Stop 停用一个插件实例：从 t0 起冻结新根调用 → 最多排空 Drain → 取消剩余调用并发送唯一 STOPPING
 // （截止为 min(t0+Total, 发送时刻+OnStopAt)）→ 等待整棵进程树退出，到 t0+Total 仍未清空则终止进程树。
-// 只在确认进程树清空之后返回；无法确认时 StopResult.Err 非 nil。
+// 清空后发布 Stopped；无法确认时保留 Stopping，StopResult.CleanupErr 给出原因。
 func (in *Instance) Stop(t0 time.Time, reason pb.StopReason, tree Tree, timing StopTiming, hooks StopHooks) StopResult {
-	var res StopResult
+	in.stopMu.Lock()
+	defer in.stopMu.Unlock()
+	if in.stopResult.Exited {
+		return in.stopResult
+	}
+	res := in.stopResult
 
-	// 1. 冻结：从 t0 起拒绝新根调用，已接纳调用链的子调用仍可完成。
-	if !in.state.CompareAndSwap(int32(StateActivated), int32(StateDraining)) {
-		in.state.Store(int32(StateDraining)) // Activating/Degraded 等状态同样不再接单
-	}
-	drainDeadline := t0.Add(timing.Drain)
-	if hooks.Frozen != nil {
-		hooks.Frozen(drainDeadline)
-	}
-
-	// 2. 最多排空 Drain，等待两个方向的在途调用完成。
-	total := t0.Add(timing.Total)
-	drainCtx, cancel := context.WithDeadline(context.Background(), drainDeadline)
-	res.Drained = in.Session.WaitIdle(drainCtx) == nil
-	cancel()
-	if hooks.BeforeStopping != nil && !hooks.BeforeStopping() {
-		in.state.CompareAndSwap(int32(StateDraining), int32(StateActivated))
-		res.Cancelled = true
-		return res
-	}
-
-	// 3. 取消剩余调用，发送唯一 STOPPING，截止为 min(t0+Total, 发送时刻+OnStopAt)。
-	in.Session.CancelOutbound(pb.CancelReason_CANCEL_REASON_SESSION_STOPPING)
-	in.state.Store(int32(StateStopping))
-	if hooks.Stopping != nil {
-		hooks.Stopping()
-	}
-	now := time.Now()
-	deadline := now.Add(timing.OnStopAt)
-	if total.Before(deadline) {
-		deadline = total
-	}
-	if err := in.Session.SendControl(pb.FrameKind_FRAME_KIND_STOPPING,
-		&pb.Stopping{DeadlineUnixMs: deadline.UnixMilli(), Reason: reason}); err == nil {
-		res.StoppingSentAt, res.StopDeadline = now, deadline
-	}
-
-	// 4. 领头进程与它留在树内的其他进程共用同一个总截止；到期仍未清空则终止整棵树并确认消失，
-	// 不能用 sleep 或猜测代替。
-	timer := time.NewTimer(time.Until(total))
-	defer timer.Stop()
-	select {
-	case <-tree.Exited():
-		var empty bool
-		if empty, res.Err = tree.WaitTree(total); res.Err == nil && !empty {
-			res.Killed, res.Err = true, tree.KillTree()
+	if in.State() != StateStopping {
+		// 1. 冻结：从 t0 起拒绝新根调用，已接纳调用链的子调用仍可完成。
+		if !in.state.CompareAndSwap(int32(StateActivated), int32(StateDraining)) {
+			in.state.Store(int32(StateDraining)) // Activating/Degraded 等状态同样不再接单
 		}
-	case <-timer.C:
-		res.Killed = true
-		if res.Err = tree.KillTree(); res.Err == nil {
-			<-tree.Exited()
+		drainDeadline := t0.Add(timing.Drain)
+		if hooks.Frozen != nil {
+			hooks.Frozen(drainDeadline)
+		}
+
+		// 2. 最多排空 Drain，等待两个方向的在途调用完成。
+		total := t0.Add(timing.Total)
+		drainCtx, cancel := context.WithDeadline(context.Background(), drainDeadline)
+		res.Drained = in.Session.WaitIdle(drainCtx) == nil
+		cancel()
+		if hooks.BeforeStopping != nil && !hooks.BeforeStopping() {
+			in.state.CompareAndSwap(int32(StateDraining), int32(StateActivated))
+			res.Cancelled = true
+			return res
+		}
+
+		// 3. 取消剩余调用，发送唯一 STOPPING，截止为 min(t0+Total, 发送时刻+OnStopAt)。
+		in.Session.CancelOutbound(pb.CancelReason_CANCEL_REASON_SESSION_STOPPING)
+		in.state.Store(int32(StateStopping))
+		if hooks.Stopping != nil {
+			hooks.Stopping()
+		}
+		now := time.Now()
+		deadline := now.Add(timing.OnStopAt)
+		if total.Before(deadline) {
+			deadline = total
+		}
+		if err := in.Session.SendControl(pb.FrameKind_FRAME_KIND_STOPPING,
+			&pb.Stopping{DeadlineUnixMs: deadline.UnixMilli(), Reason: reason}); err == nil {
+			res.StoppingSentAt, res.StopDeadline = now, deadline
 		}
 	}
-	_ = in.Session.Close() // 旧 Session 立即失效
-	in.state.Store(int32(StateStopped))
+
+	// 4. 运行端与余留进程共用总截止；退出判定同时等待整棵树消失和领头进程回收。
+	empty, err := tree.WaitTree(t0.Add(timing.Total))
+	if err == nil && !empty {
+		res.Killed, err = true, tree.KillTree()
+	}
+	if err == nil {
+		<-tree.Exited()
+	}
+	res.Err = err
+	_ = in.Session.Close()
+	res.CleanupErr, res.Exited = res.Err, res.Err == nil
+	if res.Exited {
+		in.state.Store(int32(StateStopped))
+	}
+	in.stopResult = res
 	return res
+}
+
+// ObserveExit 关闭断开的实例入口，只有退出证据成立时才发布 Stopped。
+func (in *Instance) ObserveExit(exited bool) {
+	in.stopMu.Lock()
+	defer in.stopMu.Unlock()
+	if in.State() == StateDegraded {
+		return
+	}
+	if exited {
+		in.stopResult.Exited = true
+		in.stopResult.Err, in.stopResult.CleanupErr = nil, nil
+		in.state.Store(int32(StateStopped))
+	} else if !in.stopResult.Exited {
+		in.state.Store(int32(StateStopping))
+	}
 }
 
 // StopAll 并行停止多个实例（Core Shutdown），共享同一个 t0 与总截止，不逐个累加预算。

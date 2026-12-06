@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"io"
 	"log/slog"
 	"net/http"
@@ -83,7 +84,7 @@ func TestSleepMetrics(t *testing.T) {
 	if !ok {
 		t.Fatal("enabled plugin has no Caller")
 	}
-	firstSession := core.assembly.waker.Activity(id).Session
+	firstSession := core.assembly.runtime.Activity(id).Session
 	injectIdleCommand(t, core, "/arm")
 	select {
 	case <-armed:
@@ -239,10 +240,10 @@ func TestSleepMetrics(t *testing.T) {
 		return len(deliveries) == requests
 	})
 	current, ok := core.assembly.router.Caller(id)
-	if !ok || current == original || current.GenerationID != original.GenerationID || core.assembly.waker.Activity(id).Session == firstSession {
+	if !ok || current == original || current.GenerationID != original.GenerationID || core.assembly.runtime.Activity(id).Session == firstSession {
 		t.Fatalf("shared wake Caller=%+v original=%+v", current, original)
 	}
-	secondSession := core.assembly.waker.Activity(id).Session
+	secondSession := core.assembly.runtime.Activity(id).Session
 	assertCounts(2, 1)
 	deliveryOpen.Do(func() { close(deliveryGate) })
 	for range requests {
@@ -263,10 +264,10 @@ func TestSleepMetrics(t *testing.T) {
 	h.expect("PUT", "/api/v1/core/sleep", map[string]string{"mode": "always_on", "idle_timeout": "150ms"}, true, http.StatusOK, "")
 	waitIdleRuntime(t, core, id, state.RuntimeActive)
 	resident, ok := core.assembly.router.Caller(id)
-	if !ok || resident == current || resident.GenerationID != original.GenerationID || core.assembly.waker.Activity(id).Session == secondSession {
+	if !ok || resident == current || resident.GenerationID != original.GenerationID || core.assembly.runtime.Activity(id).Session == secondSession {
 		t.Fatalf("always_on Caller=%+v previous=%+v", resident, current)
 	}
-	time.Sleep(2*idleCheckInterval + 150*time.Millisecond)
+	time.Sleep(2*coreruntime.IdleCheckInterval + 150*time.Millisecond)
 	h.expect("GET", "/api/v1/plugins/"+id+"/runtime", nil, true, http.StatusOK, `"state":"ACTIVE"`)
 	h.expect("GET", "/api/v1/core/sleep", nil, true, http.StatusOK, `"mode":"always_on"`)
 	assertPreserved()

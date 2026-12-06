@@ -28,6 +28,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
+	coreruntime "github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
@@ -189,14 +190,14 @@ func taskPipelineAt(t *testing.T, dir string) *pipelineHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &pipelineHarness{t: t, dir: dir, store: store, values: tune.Defaults(), changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*runningComponent)}
+	h := &pipelineHarness{t: t, dir: dir, store: store, values: tune.Defaults(), changed: make(chan struct{}, 1), release: make(chan struct{}, 1), components: make(map[string]*pipelineComponent)}
 	h.values.StopDrain = pipelineStopDrain
 	h.values.TaskConcurrency = 1
 	file, err := settings.Load(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.assembly, err = assemble(store, dir, h.values, file)
+	h.assembly, err = assembleWithMessageConfig(store, dir, h.values, file, nil, coreruntime.Options{Lifetime: t.Context()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +241,7 @@ func taskPipelineAt(t *testing.T, dir string) *pipelineHarness {
 	})
 	return h
 }
-func taskCall(t *testing.T, c *runningComponent, name string, in, out proto.Message) {
+func taskCall(t *testing.T, c *pipelineComponent, name string, in, out proto.Message) {
 	t.Helper()
 	payload := taskProcessResponse(in).Payload
 	ctx, cancel := context.WithTimeout(t.Context(), pipelineTimeout)
@@ -333,10 +334,9 @@ func taskManager(h *pipelineHarness) *manage.Service {
 		},
 		Stop: func(ctx context.Context, id string, _ pb.StopReason) error {
 			if component := h.components[id]; component != nil {
-				h.assembly.detach(component)
-				result := component.process.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
+				err := h.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_DISABLE)
 				delete(h.components, id)
-				return result.Err
+				return err
 			}
 			return nil
 		},

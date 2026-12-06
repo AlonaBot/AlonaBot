@@ -1,0 +1,132 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/process"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
+)
+
+// projection 保存运行槽对加锁队列外读者发布的只读引用。
+type projection struct {
+	role      state.Role
+	instance  *host.Instance
+	process   *process.Process
+	startedAt time.Time
+	phase     string
+}
+
+// publish 发布本次资源及 Session 的只读投影。
+func (c *Runtime) publish(r *runningComponent) {
+	v := &projection{role: r.install.Role, instance: r.instance, startedAt: r.startedAt, phase: "Preparing"}
+	switch {
+	case r.process != nil:
+		v.process, v.startedAt = r.process.Process, r.process.StartedAt
+	case r.prepared != nil:
+		v.process = r.prepared.Process()
+	}
+	if r.cleanupErr != nil {
+		v.phase = host.StateStopping.String()
+	}
+	r.view.Store(v)
+}
+
+// State 返回当前生命周期阶段，已经清理的提交失败继续显示 Degraded。
+func (c *Runtime) State(id string) string {
+	if running := c.current(id); running != nil {
+		return running.view.Load().state()
+	}
+	if _, failed := c.failures.Load(id); failed {
+		return host.StateDegraded.String()
+	}
+	return ""
+}
+
+// state 读取宿主状态和传输状态；断链后的运行端仍在等待退出证据。
+func (v *projection) state() string {
+	if v.instance == nil {
+		return v.phase
+	}
+	if current := v.instance.State(); current != host.StateActivated {
+		return current.String()
+	}
+	if !router.FromInstance(v.instance).Activated() {
+		return host.StateStopping.String()
+	}
+	return host.StateActivated.String()
+}
+
+// Instance 返回当前槽发布的 Session，可在队列外读取其不可变声明。
+func (c *Runtime) Instance(id string) *host.Instance {
+	if running := c.current(id); running != nil {
+		return running.view.Load().instance
+	}
+	return nil
+}
+
+// Descriptor 返回当前可用 Adapter 的能力声明。
+func (c *Runtime) Descriptor(id string) *pb.AdapterDescriptor {
+	if in := c.Instance(id); in != nil && router.FromInstance(in).Activated() {
+		return in.Adapter
+	}
+	return nil
+}
+
+// target 读取当前资源，即使其 Session 已断开仍报告尚待交回的实例。
+func (v *projection) target(id string) telemetry.Target {
+	return telemetry.Target{ID: id, Role: v.role, State: v.state(), Process: v.process,
+		InProcess: v.process == nil, StartedAt: v.startedAt, Running: true}
+}
+
+// schemaFor 返回本次绑定已发布的选项声明。
+func (c *Runtime) schemaFor(id string) componentOptionSchemas {
+	value, _ := c.schemas.Load(id)
+	schema, _ := value.(componentOptionSchemas)
+	return schema
+}
+
+// DevelopmentConfig 返回当前开发描述中的配置声明与文案。
+func (c *Runtime) DevelopmentConfig(id string) (json.RawMessage, map[string][]byte, error) {
+	entry, ok := c.Development(id)
+	if !ok {
+		return nil, nil, fmt.Errorf("component %s is not a development component", id)
+	}
+	return entry.Binding.Resources.ConfigSchema, entry.Binding.Resources.I18n, nil
+}
+
+// InstanceSchema 返回 Adapter 当前开发描述或已安装包的实例配置声明。
+func (c *Runtime) InstanceSchema(ctx context.Context, id string) (*configschema.Schema, error) {
+	var raw []byte
+	if entry, ok := c.Development(id); ok {
+		raw = entry.Binding.Resources.AdapterConfigSchema
+	}
+	if raw == nil {
+		install, err := c.store.GetInstall(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		directory, err := InstalledDirectory(c.dir, install)
+		if err != nil {
+			return nil, err
+		}
+		raw, err = os.ReadFile(filepath.Join(directory, "adapter_config_schema.json"))
+		if err != nil {
+			return nil, err
+		}
+	}
+	schema, problems := configschema.Parse(raw)
+	if len(problems) != 0 {
+		return nil, fmt.Errorf("adapter instance schema: %v", problems)
+	}
+	return schema, nil
+}
