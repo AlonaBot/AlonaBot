@@ -67,6 +67,8 @@ Core CLI 端到端测试运行 `uv run --no-project python scripts/integration.p
 
 每个组件仓库的同版本 Release 只上传各平台 tar.gz，源码压缩包由 GitHub 自动提供。来源、组件 ID、版本、平台和归档名必须与包内声明一致；用 `alonabot install --source AlonaBot/<组件仓库>` 验证公开下载与后续更新。
 
+Core Release 工作流只接受 `vX.Y.Z` 格式的正式标签。推送 `v0.6.0-dev.0` 等开发源码锚点时跳过发行，手动运行时门禁会在质量检查前拦截这类标签。
+
 需要随 Core 交付组件变更时，先发布这些组件；仅发布 Core 时直接从第 3 步开始：
 
 1. 将待发布组件的 SDK 固定到已审查的 Core 提交；验证并合并组件 PR。
