@@ -131,8 +131,22 @@ func ChainToProto(c message.Chain, target *pb.Target) (*pb.MessageChain, error) 
 	return chainToProto(c, target, false)
 }
 
+// chainEncodingError 保留 SDK 错误的显示文本及产生它的本地错误。
+type chainEncodingError struct {
+	public *errcode.Error
+	cause  error
+}
+
+// Error 返回 SDK 错误的既有文案。
+func (e chainEncodingError) Error() string { return e.public.Error() }
+
+// Unwrap 先交付 SDK 错误，再交付原始原因。
+func (e chainEncodingError) Unwrap() []error {
+	return []error{e.public, e.cause}
+}
+
 // chainToProto 保留 absent 链并映射共享编码错误，出站时先拒绝 Core 专属来源，再检查标准转发。
-// c 保持原值；任一片段失败时返回具体 SDK 错误，不交付部分协议链。
+// 任一片段失败时不交付部分协议链，转换后的 SDK 错误与本地原因均可沿错误链读取。
 func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
 	// 1. 公共发送边界在 Session/RPC 前拒绝标准链内的已准备平台文件。
 	if outbound {
@@ -144,7 +158,7 @@ func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.Messag
 	// 2. 由共享模型编码片段，保留 SDK 既有的具体错误类型与文案。
 	out, err := native.EncodeChain(c, target, outbound)
 	if err != nil {
-		return nil, errcode.InvalidArgument.New(err.Error())
+		return nil, chainEncodingError{public: errcode.InvalidArgument.New(err.Error()), cause: err}
 	}
 
 	// 3. 出站标准转发继续校验递归结构；扩展 JSON 沿声明契约交给 Core。
@@ -154,7 +168,7 @@ func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.Messag
 				if err := validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{segment}}); err != nil {
 					var validation *validate.Error
 					if errors.As(err, &validation) {
-						return nil, errcode.Code(validation.Code).New(validation.Message)
+						return nil, chainEncodingError{public: errcode.Code(validation.Code).New(validation.Message), cause: err}
 					}
 					return nil, err
 				}

@@ -213,7 +213,10 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	if err == nil && autoReply && len(convert.ContentChain(chain)) != 0 {
 		encoded, err := convert.ContentToProto(chain, event.GetTarget())
 		if err != nil {
-			failure := err.(*Error)
+			var failure *Error
+			if !errors.As(err, &failure) {
+				panic(err) // 转换无法提供 SDK 错误时沿用 Handler 的异常恢复。
+			}
 			response.Err = convert.ErrorToProto(failure)
 		} else {
 			outcome.Chain = encoded

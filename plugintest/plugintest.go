@@ -225,44 +225,11 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	for p, instances := range o.allowed {
 		allowed[pluginID(p)] = slices.Clone(instances)
 	}
-	admins := slices.Clone(o.platformAdmins)
-	for _, userID := range o.admins {
-		admins = append(admins, o.adapterID+":"+userID)
-	}
-	instances := o.instances
-	if len(instances) == 0 {
-		instances = []InstanceConfig{{AdapterID: o.adapterID, InstanceID: InstanceID, AccountID: AccountID, Capabilities: o.capabilities, Behavior: o.behavior}}
-	}
-	groups := map[string]any{}
-	descriptors := map[string]adapter.Descriptor{}
-	instanceMap := map[string]InstanceConfig{}
-	for _, config := range instances {
-		if config.AdapterID == "" || config.InstanceID == "" || config.AccountID == "" {
-			t.Fatal("instance requires adapter, instance and account IDs")
-		}
-		if _, exists := instanceMap[config.InstanceID]; exists {
-			t.Fatalf("duplicate test instance %q", config.InstanceID)
-		}
-		o.configureFixture(&config)
-		descriptors[config.AdapterID] = mergeFixture(t, descriptors[config.AdapterID], config.Descriptor)
-		instanceMap[config.InstanceID] = config
-		group, ok := groups[config.AdapterID].(map[string]any)
-		if !ok {
-			group = map[string]any{"package": adapterComponentID + "_" + config.AdapterID, "instances": map[string]any{}, "default_instance": o.defaults[config.AdapterID]}
-			groups[config.AdapterID] = group
-		}
-		group["instances"].(map[string]any)[config.InstanceID] = map[string]any{}
 
-	}
-	configuration, err := json.Marshal(map[string]any{"admins": admins, "adapters": groups})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, coreConfigFile), configuration, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// 2. 按 Adapter 汇总测试实例并写入 Core 配置。
+	instanceMap, descriptors := o.writeCoreConfig(t, dir)
 
-	// 2. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
+	// 3. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Harness{traceOwners: map[string]string{}, instances: instanceMap, cores: map[string]adapter.Core{}, fixtures: map[string]map[string]Media{}, changed: make(chan struct{}), t: t, ctx: ctx, pending: make(map[string]chan dispatchResult), plugins: make(map[*sdk.Plugin]string)}
 	for _, p := range o.plugins {
@@ -301,7 +268,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	}
 	h.debugClient = &sdkdebug.Client{URL: h.bridge.DebugURL, Host: h.bridge.DebugHost, Token: h.bridge.DebugToken}
 
-	// 3. Wait 完成后再注销，保留停止期间的桥接生命周期。
+	// 4. Wait 完成后再注销，保留停止期间的桥接生命周期。
 	h.close = sync.OnceValue(func() error { cancel(); err := core.Wait(); unregister(); return err })
 	t.Cleanup(func() {
 		if err := h.Close(); err != nil {
@@ -311,6 +278,54 @@ func Start(t testing.TB, opts ...Option) *Harness {
 	return h
 }
 
+// writeCoreConfig 汇总测试实例及其声明，写入 Core 配置并返回按实例 ID 与 Adapter ID 索引的两张表。
+func (o *options) writeCoreConfig(t testing.TB, dir string) (map[string]InstanceConfig, map[string]adapter.Descriptor) {
+	t.Helper()
+
+	// 1. 合并显式平台管理员与缺省 Adapter 的管理员。
+	admins := slices.Clone(o.platformAdmins)
+	for _, userID := range o.admins {
+		admins = append(admins, o.adapterID+":"+userID)
+	}
+
+	// 2. 按实例索引测试配置，按 Adapter 合并实例能力和平台声明。
+	instances := o.instances
+	if len(instances) == 0 {
+		instances = []InstanceConfig{{AdapterID: o.adapterID, InstanceID: InstanceID, AccountID: AccountID, Capabilities: o.capabilities, Behavior: o.behavior}}
+	}
+	groups := map[string]any{}
+	descriptors := map[string]adapter.Descriptor{}
+	instanceMap := map[string]InstanceConfig{}
+	for _, config := range instances {
+		if config.AdapterID == "" || config.InstanceID == "" || config.AccountID == "" {
+			t.Fatal("instance requires adapter, instance and account IDs")
+		}
+		if _, exists := instanceMap[config.InstanceID]; exists {
+			t.Fatalf("duplicate test instance %q", config.InstanceID)
+		}
+		o.configureFixture(&config)
+		descriptors[config.AdapterID] = mergeFixture(t, descriptors[config.AdapterID], config.Descriptor)
+		instanceMap[config.InstanceID] = config
+		group, ok := groups[config.AdapterID].(map[string]any)
+		if !ok {
+			group = map[string]any{"package": adapterComponentID + "_" + config.AdapterID, "instances": map[string]any{}, "default_instance": o.defaults[config.AdapterID]}
+			groups[config.AdapterID] = group
+		}
+		group["instances"].(map[string]any)[config.InstanceID] = map[string]any{}
+	}
+
+	// 3. 在启动 Core 前写入配置，确保文件与本次桥接使用同一批实例。
+	configuration, err := json.Marshal(map[string]any{"admins": admins, "adapters": groups})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, coreConfigFile), configuration, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return instanceMap, descriptors
+}
+
+// dispatched 为待完成事件关联 trace，并把非开始通知交给对应等待者。
 func (h *Harness) dispatched(d inproc.Dispatch) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
