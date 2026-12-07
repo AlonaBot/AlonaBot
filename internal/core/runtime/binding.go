@@ -90,6 +90,7 @@ func (r *runningComponent) KillTree() error {
 
 // handler 为当前 Session 装配共享服务和 Adapter 私有服务，并绑定其真实进程状态。
 func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handler {
+	// 1. 为共享服务绑定 Session 身份，在需要装配结果的入口等待发布信号。
 	r.attached = make(chan struct{})
 	bound := a.mux.For(r.caller)
 	shared := func(ctx context.Context, in *wire.Inbound) wire.Response {
@@ -103,6 +104,7 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 				return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin Session could not attach"}}
 			}
 		}
+
 		switch in.Target {
 		case wire.ServiceTaskSet, wire.ServiceTaskCancel, wire.ServiceTaskList, wire.ServiceJobPause, wire.ServiceJobResume, wire.ServiceJobStatus:
 			// ACTIVATED 后读循环立即接纳请求；等待本 Session 装配，避免首请求越过发布。
@@ -121,15 +123,17 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 		}
 		return bound(ctx, in)
 	}
+
+	// 2. 仅 Adapter Session 增设私有 Mux，避免固定服务名重复登记或交给其他 Session。
 	if install.Role != state.RoleAdapter {
 		return shared
 	}
 	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,
 		StartCommandSync: a.router.StartCommandSync, StopCommandSync: a.router.StopCommandSync})
-	// Adapter 私有服务按 Session 建独立 Mux，多个 Adapter 不会重复登记固定服务名。
 	local := router.NewMux()
 	r.remote.Services(local)
 	private := local.For(r.caller)
+
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		switch in.Target {
 		case wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus:
@@ -142,12 +146,15 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 
 // attach 将本次 Session 发布到业务分发表。
 func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
+	// 1. 登记装配结果的发布动作，只有成功装配的活动进程才向唤醒方报就绪。
 	defer func() {
 		r.completeAttachment(err)
 		if err == nil && r.activity {
 			a.waker.Ready(r.process)
 		}
 	}()
+
+	// 2. 发布运行槽和本代次的 Schema，并绑定分发与订阅入口。
 	r.bound = true
 	a.publish(r)
 	plugin := router.FromInstance(r.instance)
@@ -159,6 +166,8 @@ func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
 	a.schemas.Store(r.id, r.schemas)
 	a.router.Attach(plugin, r.caller)
 	a.pubsub.Attach(plugin, r.caller)
+
+	// 3. 同进程组件需在此绑定 HTTP 与调度；Adapter 最后恢复实例绑定。
 	if r.process == nil {
 		if a.http != nil && r.instance.HTTPListener != nil {
 			a.http.Bind(r.id, r.instance.GenerationID, r.instance.HTTPListener, r.instance.HTTPProxyToken, r.instance.Routes, r.install.Role)
@@ -168,6 +177,7 @@ func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
 			return fmt.Errorf("attach scheduler: %w", err)
 		}
 	}
+
 	if r.remote != nil {
 		return r.remote.Bind(ctx, r.instance, r.caller)
 	}

@@ -283,6 +283,7 @@ func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterIn
 
 // validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
 func validateComponents(components []runtime.Development, installs []state.Install) error {
+	// 1. 对本次开发描述检查组件 ID、Adapter ID 和 Agent 的唯一性。
 	ids := make(map[string]bool)
 	adapters := make(map[string]bool)
 	agent := false
@@ -292,18 +293,22 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 			return fmt.Errorf("duplicate component ID %s", m.ID)
 		}
 		ids[m.ID] = true
+
 		if m.Role == state.RoleAgent {
 			if agent {
 				return fmt.Errorf("duplicate agent component %s", m.ID)
 			}
 			agent = true
 		}
+
 		if m.AdapterID != "" {
 			if adapters[m.AdapterID] {
 				return fmt.Errorf("duplicate adapter_id %s", m.AdapterID)
 			}
 			adapters[m.AdapterID] = true
 		}
+
+		// 2. 与未卸载的安装记录核对身份；已有同 ID 的开发组件须保留角色和 Adapter ID。
 		for _, installed := range installs {
 			if installed.Uninstalled {
 				continue
@@ -319,6 +324,7 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 			}
 		}
 	}
+
 	return nil
 }
 

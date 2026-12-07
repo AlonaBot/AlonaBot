@@ -87,6 +87,7 @@ func Chain(chain *pb.MessageChain) string {
 			remaining--
 		}
 	}
+
 	for _, segment := range chain.GetSegments() {
 		switch value := segment.GetData().(type) {
 		case *pb.Segment_Text:
@@ -147,6 +148,7 @@ func Event(event *pb.Event, chatType, title string) string {
 	actor := event.GetActor()
 	actorID, actorName := actor.GetExternalUserId(), actor.GetDisplayName()
 	payload := event.GetEventPayload()
+
 	// 成员事件的 Actor 可能是邀请者或操作者，加入与离开的主体取载荷。
 	member := payload.GetMemberJoined()
 	if member == nil {
@@ -155,6 +157,7 @@ func Event(event *pb.Event, chatType, title string) string {
 	if member != nil && member.GetMemberExternalUserId() != actorID {
 		actorID, actorName = member.GetMemberExternalUserId(), ""
 	}
+
 	if actorID != "" && chatType != "private" {
 		if prefix != "" {
 			prefix += " · " + identity(actorName, actorID)
@@ -162,6 +165,7 @@ func Event(event *pb.Event, chatType, title string) string {
 			prefix = identity(actorName, actorID)
 		}
 	}
+
 	var action string
 	switch event.GetEventType() {
 	case "message.created":
@@ -189,5 +193,6 @@ func Event(event *pb.Event, chatType, title string) string {
 	default:
 		action = "Event " + Clean(event.GetEventType())
 	}
+
 	return strings.TrimSpace(prefix + " " + action)
 }

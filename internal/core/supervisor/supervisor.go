@@ -221,83 +221,15 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	}
 
 	// 3. 读取上一快照和路径；restart 的配置以已提交代次为准，新候选使用调用方提供的 Pending 快照。
-	secrets := spec.Secrets
-	if secrets == nil {
-		secrets = secret.New(store)
-	}
-	previousID := spec.ExpectedOld
-	if !spec.NewCandidate {
-		previousID = spec.GenerationID
-	}
-	var previous []byte
-	keptPaths := append([]string(nil), spec.KeptSecretPaths...)
-	if previousID != "" {
-		snapshot, err := store.EffectiveGenerationConfig(ctx, previousID)
-		if err != nil {
-			return nil, err
-		}
-		previous = []byte(snapshot)
-		paths, err := store.EffectiveGenerationSecretPaths(ctx, previousID)
-		if err != nil {
-			return nil, err
-		}
-		keptPaths = append(keptPaths, paths...)
-	}
-	boot := proto.Clone(spec.Bootstrap).(*pb.Bootstrap)
-	currentConfig, err := store.CurrentConfig(ctx, spec.PluginID)
+	boot, secrets, previous, keptPaths, err := startupBootstrap(ctx, store, spec)
 	if err != nil {
 		return nil, err
 	}
-	boot.ConfigRevision = currentConfig.Revision
-	if spec.NewCandidate || spec.Development {
-		boot.ConfigRevision++
-	}
-	boot.DefaultLocale = spec.DefaultLocale
-	if boot.DefaultLocale == "" {
-		boot.DefaultLocale = defaultLocale
-	}
-	input := []byte(boot.GetCandidateConfigJson())
-	if !spec.NewCandidate && !spec.Development {
-		input = previous
-	}
-	plaintext := input
-	if !spec.Development {
-		var err error
-		plaintext, err = secrets.Resolve(ctx, spec.PluginID, input)
-		if err != nil {
-			return nil, err
-		}
-	}
-	boot.CandidateConfigJson = string(plaintext)
 
 	// 4. 从同一绝对目录生成工作目录和 runtime.lock 路径，避免子进程 cwd 改变相对路径含义。
-	pluginDir, err := filepath.Abs(spec.PluginDir)
+	pluginDir, sessionSecret, env, err := startupProcessEnvironment(spec, boot)
 	if err != nil {
 		return nil, err
-	}
-	if database := boot.GetDatabaseDescriptor(); database.GetBackend() == pb.DatabaseBackend_DATABASE_BACKEND_SQLITE && database.GetSqlitePath() == "" {
-		database.SqlitePath = candidate.DatabasePath(pluginDir, spec.GenerationID)
-		if spec.NewCandidate {
-			if err := os.MkdirAll(filepath.Dir(database.SqlitePath), generationDirectoryMode); err != nil {
-				return nil, err
-			}
-		}
-	}
-	sessionSecret, err := process.NewSecret()
-	if err != nil {
-		return nil, err
-	}
-	env := map[string]string{
-		wire.EnvPluginID: spec.PluginID, wire.EnvSecret: sessionSecret,
-		wire.EnvBuildDigest: hex.EncodeToString(spec.BuildDigest),
-		wire.EnvRuntimeLock: filepath.Join(pluginDir, wire.RuntimeLockFile),
-		wire.EnvTransport:   wire.TransportTCP,
-	}
-	for k, v := range spec.ExtraEnv {
-		env[k] = v
-	}
-	if spec.MemorySoftLimit > 0 {
-		env[memoryLimitEnv] = strconv.FormatInt(spec.MemorySoftLimit, 10)
 	}
 
 	// 5. TCP 传输先持有 loopback Listener，再把地址交给插件。
@@ -358,6 +290,126 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		return fail(err)
 	}
 	p.conn = conn
+	exp, err := startupExpectation(ctx, store, spec, schema, secrets, sessionSecret, previous, keptPaths)
+	if err != nil {
+		return fail(err)
+	}
+
+	stage = "prepare"
+	prepareStartedAt := time.Now()
+	prep, err := host.Prepare(ctx, conn, exp, boot, spec.Limits)
+	p.prepareElapsed, prepareCalled = time.Since(prepareStartedAt), true
+	if err != nil {
+		return fail(err)
+	}
+	sessionID = prep.SessionID
+	for _, correction := range prep.Corrections {
+		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, spec.PluginID, correction.Reason), "plugin_id", spec.PluginID, "path", correction.Path, "reason", correction.Reason)
+	}
+	spec.Log.SetSession(prep.SessionID)
+	if snapshotRoutes && !bytes.Equal(prep.Register.GetConfigSchemaHash(), boot.GetConfigSchemaHash()) {
+		return fail(&validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "registered config schema hash differs from installed package"})
+	}
+	if spec.NewCandidate && snapshotRoutes {
+		snapshot := state.RouteSnapshot{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Routes: prep.Register.GetRoutes(),
+			RouteHash: prep.RouteHash, BuildDigest: spec.BuildDigest}
+		if err := store.SaveRouteSnapshot(ctx, snapshot); err != nil {
+			return fail(fmt.Errorf("save candidate route snapshot: %w", err))
+		}
+	}
+	p.Registration = prep
+	return p, nil
+}
+
+// startupBootstrap 克隆启动载荷并解析本次输入配置，保留旧快照与秘密路径供准备结果校验。
+func startupBootstrap(ctx context.Context, store *state.Store, spec Spec) (boot *pb.Bootstrap, secrets *secret.Store, previousConfig []byte, keptSecretPaths []string, err error) {
+	secrets = spec.Secrets
+	if secrets == nil {
+		secrets = secret.New(store)
+	}
+	previousID := spec.ExpectedOld
+	if !spec.NewCandidate {
+		previousID = spec.GenerationID
+	}
+	keptSecretPaths = append([]string(nil), spec.KeptSecretPaths...)
+	if previousID != "" {
+		snapshot, err := store.EffectiveGenerationConfig(ctx, previousID)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		previousConfig = []byte(snapshot)
+		paths, err := store.EffectiveGenerationSecretPaths(ctx, previousID)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		keptSecretPaths = append(keptSecretPaths, paths...)
+	}
+	boot = proto.Clone(spec.Bootstrap).(*pb.Bootstrap)
+	currentConfig, err := store.CurrentConfig(ctx, spec.PluginID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	boot.ConfigRevision = currentConfig.Revision
+	if spec.NewCandidate || spec.Development {
+		boot.ConfigRevision++
+	}
+	boot.DefaultLocale = spec.DefaultLocale
+	if boot.DefaultLocale == "" {
+		boot.DefaultLocale = defaultLocale
+	}
+	input := []byte(boot.GetCandidateConfigJson())
+	if !spec.NewCandidate && !spec.Development {
+		input = previousConfig
+	}
+	plaintext := input
+	if !spec.Development {
+		var err error
+		plaintext, err = secrets.Resolve(ctx, spec.PluginID, input)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+	}
+	boot.CandidateConfigJson = string(plaintext)
+
+	return boot, secrets, previousConfig, keptSecretPaths, nil
+}
+
+// startupProcessEnvironment 从绝对插件目录准备数据库路径、进程凭据和基础环境。
+func startupProcessEnvironment(spec Spec, boot *pb.Bootstrap) (pluginDir, sessionSecret string, env map[string]string, err error) {
+	pluginDir, err = filepath.Abs(spec.PluginDir)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if database := boot.GetDatabaseDescriptor(); database.GetBackend() == pb.DatabaseBackend_DATABASE_BACKEND_SQLITE && database.GetSqlitePath() == "" {
+		database.SqlitePath = candidate.DatabasePath(pluginDir, spec.GenerationID)
+		if spec.NewCandidate {
+			if err := os.MkdirAll(filepath.Dir(database.SqlitePath), generationDirectoryMode); err != nil {
+				return "", "", nil, err
+			}
+		}
+	}
+	sessionSecret, err = process.NewSecret()
+	if err != nil {
+		return "", "", nil, err
+	}
+	env = map[string]string{
+		wire.EnvPluginID: spec.PluginID, wire.EnvSecret: sessionSecret,
+		wire.EnvBuildDigest: hex.EncodeToString(spec.BuildDigest),
+		wire.EnvRuntimeLock: filepath.Join(pluginDir, wire.RuntimeLockFile),
+		wire.EnvTransport:   wire.TransportTCP,
+	}
+	for k, v := range spec.ExtraEnv {
+		env[k] = v
+	}
+	if spec.MemorySoftLimit > 0 {
+		env[memoryLimitEnv] = strconv.FormatInt(spec.MemorySoftLimit, 10)
+	}
+
+	return pluginDir, sessionSecret, env, nil
+}
+
+// startupExpectation 绑定握手身份与配置快照规则，候选写入新代次，正式组件重启只核对旧快照。
+func startupExpectation(ctx context.Context, store *state.Store, spec Spec, schema *configschema.Schema, secrets *secret.Store, sessionSecret string, previous []byte, keptPaths []string) (host.Expect, error) {
 	secretBytes, _ := hex.DecodeString(sessionSecret)
 	exp := host.Expect{Role: spec.Role, AdapterID: spec.AdapterID, PluginID: spec.PluginID, Secret: secretBytes, BuildDigest: spec.BuildDigest,
 		Offer: validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor}, ConfigSchema: schema}
@@ -366,7 +418,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 	}
 	correctedPaths, err := correctedSecretPaths(spec.ConfigSchema, keptPaths)
 	if err != nil {
-		return fail(fmt.Errorf("map config secret paths: %w", err))
+		return host.Expect{}, fmt.Errorf("map config secret paths: %w", err)
 	}
 	// 校正记录可能指向原结构或新结构，两组秘密路径都参与原值脱敏。
 	for _, paths := range [][]string{keptPaths, correctedPaths} {
@@ -400,30 +452,8 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		}
 		return snapshot, nil
 	}
-	stage = "prepare"
-	prepareStartedAt := time.Now()
-	prep, err := host.Prepare(ctx, conn, exp, boot, spec.Limits)
-	p.prepareElapsed, prepareCalled = time.Since(prepareStartedAt), true
-	if err != nil {
-		return fail(err)
-	}
-	sessionID = prep.SessionID
-	for _, correction := range prep.Corrections {
-		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, spec.PluginID, correction.Reason), "plugin_id", spec.PluginID, "path", correction.Path, "reason", correction.Reason)
-	}
-	spec.Log.SetSession(prep.SessionID)
-	if snapshotRoutes && !bytes.Equal(prep.Register.GetConfigSchemaHash(), boot.GetConfigSchemaHash()) {
-		return fail(&validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "registered config schema hash differs from installed package"})
-	}
-	if spec.NewCandidate && snapshotRoutes {
-		snapshot := state.RouteSnapshot{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Routes: prep.Register.GetRoutes(),
-			RouteHash: prep.RouteHash, BuildDigest: spec.BuildDigest}
-		if err := store.SaveRouteSnapshot(ctx, snapshot); err != nil {
-			return fail(fmt.Errorf("save candidate route snapshot: %w", err))
-		}
-	}
-	p.Registration = prep
-	return p, nil
+
+	return exp, nil
 }
 
 // startupCatalogs 在读取候选资源前编译包内文案和配置 Schema。缺少 Schema 时返回 nil Schema。
@@ -449,9 +479,12 @@ func startupCatalogs(spec Spec) (*i18n.Catalog, *configschema.Schema, error) {
 
 // connect 在握手期限内建立与插件的连接：TCP 等待插件拨入（进程提前退出则放弃），stdio 直接使用管道。
 func connect(ln net.Listener, proc *process.Process, spec Spec) (*wire.Conn, error) {
+	// 1. stdio 直接使用子进程的双向管道，无需等待拨号。
 	if spec.Stdio {
 		return wire.NewConn(proc.Stdout, proc.Stdin, closers{proc.Stdin, proc.Stdout}), nil
 	}
+
+	// 2. TCP 在握手期限内等待连接；进程先退出时关闭监听并关闭同时拨入的连接。
 	// accepted 记录一次 Accept 的结果。
 	type accepted struct {
 		c   net.Conn // 插件拨入的连接
@@ -462,6 +495,7 @@ func connect(ln net.Listener, proc *process.Process, spec Spec) (*wire.Conn, err
 		_ = tl.SetDeadline(time.Now().Add(spec.Limits.Handshake))
 	}
 	go func() { c, err := ln.Accept(); ch <- accepted{c, err} }()
+
 	select {
 	case a := <-ch:
 		if a.err != nil {

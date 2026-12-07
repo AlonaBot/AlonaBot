@@ -21,11 +21,13 @@ func profileCommand(code *int) *cobra.Command {
 	options := &managementOptions{}
 	command := &cobra.Command{Use: "profile", Short: "Manage conversation profiles", Args: cobra.NoArgs}
 	options.flags(command)
+
 	list := func(cmd *cobra.Command, _ []string) error {
 		return managementCall(cmd, code, options, http.MethodGet, "/api/v1/profiles", nil)
 	}
 	command.RunE = list
 	command.AddCommand(&cobra.Command{Use: "list", Short: "List profiles and session counts", Args: cobra.NoArgs, RunE: list})
+
 	var from string
 	create := &cobra.Command{Use: "create <name>", Short: "Create a profile", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		return managementCall(cmd, code, options, http.MethodPost, "/api/v1/profiles", struct {
@@ -36,14 +38,17 @@ func profileCommand(code *int) *cobra.Command {
 	}}
 	create.Flags().StringVar(&from, "from", "", "profile ID to copy")
 	command.AddCommand(create)
+
 	command.AddCommand(&cobra.Command{Use: "rename <id> <name>", Short: "Rename a profile", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
 		return managementCall(cmd, code, options, http.MethodPatch, "/api/v1/profiles/"+url.PathEscape(args[0]), struct {
 			Name string `json:"name"`
 		}{args[1]})
 	}})
+
 	command.AddCommand(&cobra.Command{Use: "delete <id>", Short: "Delete a profile", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		return managementCall(cmd, code, options, http.MethodDelete, "/api/v1/profiles/"+url.PathEscape(args[0]), nil)
 	}})
+
 	for _, assign := range []bool{true, false} {
 		use, short := "unassign <instance> [session]", "Remove a profile assignment"
 		args := cobra.RangeArgs(1, 2)
@@ -57,6 +62,7 @@ func profileCommand(code *int) *cobra.Command {
 				id = &args[0]
 				args = args[1:]
 			}
+
 			if len(args) == 1 {
 				return managementCall(cmd, code, options, http.MethodPut, "/api/v1/profiles/assignments/instances/"+url.PathEscape(args[0]), struct {
 					Profile *string `json:"profile"`
@@ -69,6 +75,7 @@ func profileCommand(code *int) *cobra.Command {
 			}{args[0], args[1], id})
 		}})
 	}
+
 	for _, unset := range []bool{false, true} {
 		use, short := "set <id> <plugin-id> <field-path> <json-value>", "Set a profile field override"
 		args := cobra.ExactArgs(4)
@@ -84,6 +91,7 @@ func profileCommand(code *int) *cobra.Command {
 					return errors.New("field value must contain one valid JSON value")
 				}
 			}
+
 			if args[0] == defaultProfileID {
 				return profilePending(cmd, code, options, args[1], args[2], value)
 			}
@@ -97,6 +105,7 @@ func profileCommand(code *int) *cobra.Command {
 
 // profilePending 读取待生效覆盖，更新一个字段后提交完整覆盖。
 func profilePending(cmd *cobra.Command, code *int, options *managementOptions, pluginID, path string, value json.RawMessage) error {
+	// 1. 读取组件 Active 代次及其 Schema，供后续校验与 Pending 请求共同使用。
 	client, err := options.client(true)
 	if err != nil {
 		return err
@@ -107,6 +116,7 @@ func profilePending(cmd *cobra.Command, code *int, options *managementOptions, p
 	if err != nil {
 		return err
 	}
+
 	var current struct {
 		ActiveGeneration string          `json:"active_generation"`
 		Schema           json.RawMessage `json:"schema"`
@@ -114,6 +124,8 @@ func profilePending(cmd *cobra.Command, code *int, options *managementOptions, p
 	if err := json.Unmarshal(raw, &current); err != nil {
 		return err
 	}
+
+	// 2. 按 Active Schema 检查字段是否可覆盖，null 仅用于删除。
 	schema, problems := configschema.Parse(current.Schema)
 	if len(problems) != 0 {
 		return fmt.Errorf("invalid active config schema: %v", problems)
@@ -126,7 +138,8 @@ func profilePending(cmd *cobra.Command, code *int, options *managementOptions, p
 			return err
 		}
 	}
-	// 按 object 路径构造 Merge Patch，沿用配置 API 的 Pending 与秘密字段处理。
+
+	// 3. 按 object 路径构造 Merge Patch，以读取到的代次提交，沿用配置 API 的 Pending 与秘密字段处理。
 	var patch any = value
 	parts := strings.Split(path, ".")
 	for i := len(parts) - 1; i >= 0; i-- {
@@ -139,6 +152,7 @@ func profilePending(cmd *cobra.Command, code *int, options *managementOptions, p
 	if err != nil {
 		return err
 	}
+
 	_, err = fmt.Fprintln(cmd.OutOrStdout(), string(result))
 	return err
 }

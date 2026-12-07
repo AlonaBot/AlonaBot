@@ -40,8 +40,14 @@ func WebUI(fsys fs.FS) Option {
 // DataDir 指定 Core 数据目录，缺省为当前工作目录下的 data。
 func DataDir(dir string) Option { return func(o *app.Options) { o.DataDir = dir } }
 
-// Listen 覆盖本次运行的 HTTP 监听地址，安全条件与 core_config.json 相同。
-func Listen(addr string) Option { return func(o *app.Options) { o.Listen = &addr } }
+// Listen 覆盖 core_config.json 的 listen，地址格式为 host:port，端口可为 0。
+// 监听非回环地址（含空 host）要求 base_url 使用 HTTPS，或 trusted_proxies 至少有一条记录。
+// 回环地址包括回环 IP 和 localhost（忽略大小写及末尾的点）。
+// ALONABOT_CONTAINER=1 且 base_url 为回环 HTTP 地址时也允许非回环监听。
+// 重载设置不会重新绑定监听地址，本次运行继续使用启动时的地址。
+func Listen(addr string) Option {
+	return func(o *app.Options) { o.Listen = &addr }
+}
 
 // LogLevel 覆盖本次运行的全局日志级别，设置重载后仍优先。缺省跟随 core_config.json。
 func LogLevel(level slog.Level) Option { return func(o *app.Options) { o.LogLevel = &level } }
@@ -58,10 +64,13 @@ func Args(values ...string) Option {
 // Core 持有已装配的运行资源；取消 Start 的 context 后调用 Wait 等待停止结果。
 type Core struct{ core *app.Core }
 
-// Run 启动 Core，并等待 SIGINT、SIGTERM 或开发组件异常后完成停止。
+// Run 启动 Core，收到 SIGINT、SIGTERM 或同进程开发组件提前退出时进入停止流程。
+// 启动返回 context.Canceled 时返回 nil；启动成功后等待 Core 发布停止结果，
+// 正常停止返回 nil，运行或停止出错时返回错误。
 func Run(opts ...Option) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
 	core, err := Start(ctx, opts...)
 	if err == context.Canceled {
 		return nil
@@ -69,6 +78,7 @@ func Run(opts ...Option) error {
 	if err != nil {
 		return err
 	}
+
 	return core.Wait()
 }
 

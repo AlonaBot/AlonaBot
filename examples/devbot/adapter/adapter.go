@@ -38,12 +38,14 @@ func New() adapter.Adapter[*Instance] {
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	web.Register(routes, web.Route{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 1. 验证请求参数并取得目标实例的 Core 连接，锁仅覆盖实例表读取。
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
 			http.Error(w, "instance and text are required", http.StatusBadRequest)
 			return
 		}
+
 		a.mu.Lock()
 		core := a.clients[id]
 		a.mu.Unlock()
@@ -51,6 +53,8 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 			http.Error(w, "instance unavailable", http.StatusServiceUnavailable)
 			return
 		}
+
+		// 2. 向 Core 投递模拟入站消息，根据回执返回状态。
 		number := fmt.Sprint(a.sequence.Add(1))
 		chain := message.Chain{message.Text(text)}
 		accepted, err := core.Deliver(r.Context(), &message.Event{
@@ -65,12 +69,14 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+
 		if !accepted {
 			http.Error(w, "event not accepted: dispatch queue full", http.StatusServiceUnavailable)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})})
+
 	web.Register(routes, a.mediaRoute())
 }
 

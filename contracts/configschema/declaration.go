@@ -13,6 +13,7 @@ import (
 func parseFields(object orderedObject, path string, root bool, problems *[]Problem) []*Field {
 	var fields []*Field
 	for _, p := range object {
+		// 1. 先检查字段键、描述形状与类型；跳过无法建立字段的声明。
 		fieldPath := joinPath(path, p.name)
 		if !validKey(p.name) {
 			*problems = append(*problems, Problem{fieldPath, "expected a nonempty ASCII field key using letters, digits, '_' or '-'"})
@@ -28,6 +29,8 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 			*problems = append(*problems, Problem{joinPath(fieldPath, "type"), "expected a supported field type"})
 			continue
 		}
+
+		// 2. 采集当前字段的属性问题，再解析同一声明中的子字段与模板。
 		f := &Field{name: p.name, typ: typ, attributes: attributes}
 		checkAttributes(f, fieldPath, problems)
 		if attributes.has("items") {
@@ -35,6 +38,7 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 				f.items = parseFields(items, joinPath(fieldPath, "items"), false, problems)
 			}
 		}
+
 		if templates, ok := attributes.get("templates").(orderedObject); ok && (typ == typeTemplate || typ == typeTemplateList) {
 			for _, t := range templates {
 				templatePath := joinPath(joinPath(fieldPath, "templates"), t.name)
@@ -47,6 +51,7 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 					*problems = append(*problems, Problem{templatePath, "expected a template description object"})
 					continue
 				}
+
 				checkTemplate(attributes, templatePath, problems)
 				template := schemaTemplate{name: t.name, attributes: attributes}
 				if items, ok := attributes.get("items").(orderedObject); ok {
@@ -55,6 +60,7 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 				f.templates = append(f.templates, template)
 			}
 		}
+
 		fields = append(fields, f)
 	}
 	return fields
@@ -213,6 +219,8 @@ func checkSlider(f *Field, slider orderedObject, path string, problems *[]Proble
 func checkFields(fields []*Field, path string, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(path, f.name)
+
+		// 1. 按字段约束校验补全后的默认值，以及条件引用的同级字段值。
 		if f.attributes.has("default") {
 			value := plainValue(f.attributes.get("default"))
 			completeValue(f, value)
@@ -220,6 +228,7 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 				*problems = append(*problems, *problem)
 			}
 		}
+
 		if condition, ok := f.attributes.get("condition").(orderedObject); ok {
 			for _, expected := range condition {
 				conditionPath := joinPath(joinPath(fieldPath, "condition"), expected.name)
@@ -228,6 +237,7 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 					*problems = append(*problems, Problem{conditionPath, "condition references an undeclared sibling field"})
 					continue
 				}
+
 				value := plainValue(expected.value)
 				typed := conditionField(sibling)
 				completeValue(typed, value)
@@ -236,10 +246,13 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 				}
 			}
 		}
+
+		// 2. 递归检查子字段；模板的展示字段路径须在该模板的对象层级中解析。
 		checkFields(f.items, joinPath(fieldPath, "items"), problems)
 		for _, template := range f.templates {
 			templatePath := joinPath(joinPath(fieldPath, "templates"), template.name)
 			checkFields(template.items, joinPath(templatePath, "items"), problems)
+
 			if display, ok := template.attributes.get("display_item").(string); ok {
 				current := template.items
 				var selected *Field

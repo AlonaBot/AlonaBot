@@ -107,22 +107,27 @@ func packTargets(ctx context.Context, options generate.Options, targets []manife
 
 // packArchive 以安装包的相对路径把产物写入归档。
 func packArchive(ctx context.Context, options generate.Options, snapshot *projectScan, buildDir string) (string, []byte, error) {
-	files := snapshot.files
+	// 1. 生成包清单与构建产物，确认项目资源未占用生成文件名。有进程的组件才构建入口。
 	// 归档资源取同一次构建的规范副本，薄入口与临时 module 信息不进入包。
+	files := snapshot.files
 	build, err := buildComponent(ctx, options, buildDir, false, snapshot)
 	if err != nil {
 		return "", nil, err
 	}
+
 	parsed, err := manifest.Parse(build.PackageManifest)
 	if err != nil {
 		return "", nil, err
 	}
 	m := parsed.Manifest
+
 	for _, reserved := range []string{projectFile, "build-info", m.Entrypoint} {
 		if _, exists := files[reserved]; exists {
 			return "", nil, fmt.Errorf("resource %q conflicts with a generated package file", reserved)
 		}
 	}
+
+	// 2. 将构建产物与包清单写入归档文件集合，沿用清单确定的入口。
 	name := release.ArchiveName(m)
 	if m.Entrypoint != "" {
 		files[m.Entrypoint], err = os.ReadFile(build.Executable)
@@ -135,6 +140,7 @@ func packArchive(ctx context.Context, options generate.Options, snapshot *projec
 		}
 		files["build-info"] = []byte(info.String())
 	}
+
 	files[projectFile] = build.PackageManifest
 	compressed, err := archiveFiles(files, m.Entrypoint)
 	if err != nil {
@@ -145,6 +151,7 @@ func packArchive(ctx context.Context, options generate.Options, snapshot *projec
 
 // archiveFiles 遍历并收集可随组件归档的文件。
 func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
+	// 1. 按路径顺序检查条目并写入 tar，只有入口文件带执行权限。
 	var output bytes.Buffer
 	compressed := gzip.NewWriter(&output)
 	archive := tar.NewWriter(compressed)
@@ -163,6 +170,7 @@ func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
 			}
 			seen[folded] = parent
 		}
+
 		mode := int64(0o644)
 		if name == executable {
 			mode = 0o755
@@ -174,6 +182,8 @@ func archiveFiles(files map[string][]byte, executable string) ([]byte, error) {
 			return nil, err
 		}
 	}
+
+	// 2. 先结束 tar，再结束外层 gzip；两次关闭的错误一并返回。
 	if err := errors.Join(archive.Close(), compressed.Close()); err != nil {
 		return nil, err
 	}

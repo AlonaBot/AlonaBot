@@ -50,6 +50,8 @@ func resourcePointer(root map[string]any, ref string) (map[string]any, string, e
 	if !strings.HasPrefix(ref, "#") || uri.Fragment != "" && !strings.HasPrefix(uri.Fragment, "/") {
 		return nil, "", fmt.Errorf("resource schema reference %q must be a local JSON Pointer", ref)
 	}
+
+	// 1. 从定义根解析本地 JSON Pointer，并同步累积规范化路径。
 	var value any = root
 	var path strings.Builder
 	path.WriteByte('#')
@@ -71,6 +73,8 @@ func resourcePointer(root map[string]any, ref string) (map[string]any, string, e
 			}
 		}
 	}
+
+	// 2. 仅将对象或布尔节点识别为 Schema；布尔节点只返回路径。
 	switch schema := value.(type) {
 	case map[string]any:
 		return schema, path.String(), nil

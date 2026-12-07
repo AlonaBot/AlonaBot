@@ -17,6 +17,7 @@ type menuReadyKey struct {
 
 // notifyMenuReady 比较当前准入与已通知 Session，让晚启动、重获许可和新聊天各收到一次通知。
 func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error {
+	// 1. 固定有路由的组件，以及账号级和活跃聊天级通知范围。
 	r.mu.Lock()
 	sources := r.routeSourcesLocked()
 	r.mu.Unlock()
@@ -25,6 +26,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 		pluginIDs = append(pluginIDs, id)
 	}
 	slices.Sort(pluginIDs)
+
 	chatIDs := []string{""}
 	for id, chat := range worker.chats {
 		if chat.Active {
@@ -32,6 +34,8 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 		}
 	}
 	slices.Sort(chatIDs)
+
+	// 2. 向当前符合准入且未通知的组件交付事件；身份优先采用 Session 键。
 	current := make(map[menuReadyKey]bool)
 	for _, pluginID := range pluginIDs {
 		source := sources[pluginID]
@@ -44,6 +48,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 		if source.session != nil {
 			identity = source.session.caller.SessionKey
 		}
+
 		for _, chatID := range chatIDs {
 			allowed, err := r.menuOwnerAllowed(ctx, worker, pluginID, chatID)
 			if err != nil {
@@ -57,6 +62,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 			if worker.notified[key] {
 				continue
 			}
+
 			id := make([]byte, traceIDBytes)
 			rand.Read(id)
 			event := &pb.Event{EventId: hex.EncodeToString(id), EventType: menuReadyEvent, OccurredAtUnixMs: time.Now().UnixMilli(), SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER,
@@ -71,6 +77,8 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 			worker.notified[key] = true
 		}
 	}
+
+	// 3. 移除已失去资格的通知记录，使重新取得权限的组件可以再次收到事件。
 	worker.notified = current
 	return nil
 }

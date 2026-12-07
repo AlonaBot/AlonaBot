@@ -28,6 +28,7 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 		if f == nil {
 			return OptionsFrom{}, false
 		}
+
 		if i == len(parts)-1 {
 			from, ok := f.attributes.get("options_from").(orderedObject)
 			if !ok {
@@ -42,6 +43,7 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 			}
 			return result, true
 		}
+
 		fields = f.items
 		if f.typ == typeTemplate || f.typ == typeTemplateList {
 			i++
@@ -69,6 +71,7 @@ func checkOptionsFrom(from orderedObject, path string, problems *[]Problem) {
 	if !ok || !validSource {
 		*problems = append(*problems, Problem{joinPath(path, "source"), "expected a known Core source or component_id/service_name"})
 	}
+
 	for _, p := range from {
 		switch p.name {
 		case "source":

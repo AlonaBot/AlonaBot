@@ -21,6 +21,7 @@ type debugObservation struct {
 
 // DebugEvent 注入标准 Adapter 事件，沿用真实实例的入站验证和路由；取消仅结束本次观察。
 func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.EventResult, error) {
+	// 1. 固定注入所用的真实 Adapter 实例，确认实例提供调试注入入口。
 	ctx, instance, ok := r.adapters.Pin(ctx, event.GetAdapterInstanceId())
 	if !ok {
 		return debugapi.EventResult{}, fmt.Errorf("adapter instance is unavailable")
@@ -31,6 +32,8 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 	if !ok {
 		return debugapi.EventResult{}, fmt.Errorf("adapter instance does not support event injection")
 	}
+
+	// 2. 按源事件 ID 提前登记观测，避免漏掉注入后立即产生的回执。
 	source := event.GetSourceEventId()
 	observation := &debugObservation{traces: map[string]bool{}, done: make(chan Dispatch, 1)}
 	r.mu.Lock()
@@ -44,9 +47,12 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 	r.debugEvents[source] = observation
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(r.debugEvents, source); r.mu.Unlock() }()
+
+	// 3. 注入后等待实际分发，返回执行结果、诊断和已收到的回复。
 	if err := injector.Inject(ctx, event); err != nil {
 		return debugapi.EventResult{}, err
 	}
+
 	select {
 	case d := <-observation.done:
 		result := debugapi.EventResult{TraceIDs: d.TraceIDs, Waiting: d.Waiting}

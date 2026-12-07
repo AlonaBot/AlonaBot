@@ -220,6 +220,7 @@ func taskTrigger(task state.Task) *pb.TaskTrigger {
 
 // list 按完整 protobuf 和 RESPONSE Envelope 的真实编码大小分页，游标只在还有数据时出现。
 func (s *Scheduler) list(ctx context.Context, pluginID string, plugin *pluginJobs, in *wire.Inbound) wire.Response {
+	// 1. 解码任务名和可选游标，读取并按键排序，排除已经翻过的记录。
 	request := &pb.TaskListRequest{}
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -227,12 +228,15 @@ func (s *Scheduler) list(ctx context.Context, pluginID string, plugin *pluginJob
 	if request.TaskName == "" || (request.AfterKey != nil && !validKey(*request.AfterKey)) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "task name and valid cursor are required")
 	}
+
 	tasks, err := s.store.Tasks(ctx, pluginID, request.TaskName)
 	if err != nil {
 		return storageFailure(pluginID, err)
 	}
 	slices.SortFunc(tasks, func(a, b state.Task) int { return strings.Compare(a.Key, b.Key) })
 	tasks = slices.DeleteFunc(tasks, func(t state.Task) bool { return request.AfterKey != nil && t.Key <= *request.AfterKey })
+
+	// 2. 按帧大小分页。试加非末条实例时为游标计入空间，实际截页才返回游标。
 	result := &pb.TaskListResponse{}
 	base := proto.Size(&pb.Envelope{ProtocolMajor: validate.ProtocolMajor, ProtocolMinor: validate.ProtocolMinor, SessionId: make([]byte, validate.SessionIDLen), Kind: pb.FrameKind_FRAME_KIND_RESPONSE, InitiatorSide: pb.InitiatorSide_INITIATOR_SIDE_PLUGIN, CallId: in.CallID, PayloadEncoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaId: validate.SchemaID(result), SchemaVersion: handlerSchemaVersion})
 	size := 0
@@ -241,6 +245,7 @@ func (s *Scheduler) list(ctx context.Context, pluginID string, plugin *pluginJob
 		if registered := plugin.current.tasks[taskKey{task.Name, task.Key}]; registered != nil && !registered.next.IsZero() {
 			instance.NextAtUnixMs = proto.Int64(registered.next.UnixMilli())
 		}
+
 		itemSize := protowire.SizeTag(1) + protowire.SizeBytes(proto.Size(instance))
 		candidate := size + itemSize
 		if i+1 < len(tasks) {

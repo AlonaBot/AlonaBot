@@ -132,7 +132,7 @@ func (s *Service) downloadGo(ctx context.Context, version string, log io.Writer)
 		}
 	}
 	if want == nil {
-		return fmt.Errorf("Go download list %s has no %s", listing, name)
+		return fmt.Errorf("no %s in Go download list %s", name, listing)
 	}
 
 	// 2. 下载到工具链目录下的临时文件，核对后解压到临时目录，最后整体替换。
@@ -242,8 +242,10 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 		result, err := s.buildEnvironment()
 		respond(w, result, err)
 	})
+
 	// part=toolchain 或 cache 只删除一部分，省略时两者都删除；源码构建运行时返回 412。
 	mux.HandleFunc("DELETE /api/v1/core/build-environment", func(w http.ResponseWriter, r *http.Request) {
+		// 1. 由 part 决定要清理的目录，省略时选择工具链和构建缓存。
 		parts := []string{toolchainDirectory, cacheDirectory}
 		switch part := r.URL.Query().Get("part"); part {
 		case "":
@@ -253,6 +255,8 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("part must be toolchain or cache"))
 			return
 		}
+
+		// 2. 持有构建锁时才删除所选目录；有源码构建运行时立即返回。
 		doneWork, err := s.lifecycle.tryBeginWork()
 		if err != nil {
 			respond(w, nil, err)
@@ -263,6 +267,7 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 			respond(w, nil, precondition("a source build is running"))
 			return
 		}
+
 		var removeErr error
 		for _, part := range parts {
 			removeErr = errors.Join(removeErr, os.RemoveAll(filepath.Join(s.dataDirectory(), part)))
@@ -272,6 +277,8 @@ func (s *Service) buildEnvironmentRoutes(mux *http.ServeMux) {
 			respond(w, nil, removeErr)
 			return
 		}
+
+		// 3. 删除成功后读取清理后的构建环境，作为响应返回。
 		result, err := s.buildEnvironment()
 		respond(w, result, err)
 	})

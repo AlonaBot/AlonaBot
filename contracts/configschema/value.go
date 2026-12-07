@@ -83,6 +83,7 @@ func valueProblem(f *Field, value any, path string) *Problem {
 		}
 		valid = true
 	}
+
 	if !valid {
 		return &Problem{path, "value does not match the declared type or constraints"}
 	}

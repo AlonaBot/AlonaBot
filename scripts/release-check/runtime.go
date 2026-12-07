@@ -40,11 +40,13 @@ func (e *cliEvidenceError) Unwrap() error { return e.err }
 
 // startRuntime 启动隔离的发行 Core，并记录本次进程输出及地址。
 func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*runtimeHost, error) {
+	// 1. 启动 Core 并打开证据文件。调用方负责停机，日志 goroutine 负责 Wait 和关闭文件。
 	h := &runtimeHost{ctx: ctx, binary: binary, cwd: cwd, data: data, evidence: evidence, done: make(chan struct{})}
 	// 环境只保留平台运行所需变量，排除调用者的 token、调参及开发注入。
 	h.command = exec.Command(binary, "run", "--data-dir", data, "--listen", "127.0.0.1:0", "--console=false", "--log-format", "json")
 	h.command.Dir, h.command.Env = cwd, runtimeEnvironment()
 	prepareRuntime(h.command)
+
 	output, err := os.OpenFile(filepath.Join(evidence, "core.stdout.log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	if err != nil {
 		return nil, err
@@ -53,6 +55,7 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 	if err != nil {
 		return nil, errors.Join(err, output.Close())
 	}
+
 	h.command.Stdout = output
 	stderr, err := h.command.StderrPipe()
 	if err != nil {
@@ -61,6 +64,8 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 	if err := h.command.Start(); err != nil {
 		return nil, errors.Join(err, stderr.Close(), output.Close(), log.Close())
 	}
+
+	// 2. 持续保存 stderr 并提取启动事件；读完后再 Wait 和关闭证据文件。
 	ready := make(chan string, 1)
 	go func() {
 		reader := bufio.NewReader(io.TeeReader(stderr, log))
@@ -85,6 +90,7 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 					announced = true
 				}
 			}
+
 			if err != nil {
 				if !errors.Is(err, io.EOF) {
 					readErr = err
@@ -92,9 +98,12 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 				break
 			}
 		}
+
 		h.waitErr = errors.Join(readErr, h.command.Wait(), output.Close(), log.Close())
 		close(h.done)
 	}()
+
+	// 3. 用就绪事件返回管理地址；提前退出或取消时一并返回已有进程，交由调用方回收。
 	select {
 	case address := <-ready:
 		if _, _, err := net.SplitHostPort(address); err != nil {
@@ -103,7 +112,7 @@ func startRuntime(ctx context.Context, binary, cwd, data, evidence string) (*run
 		h.adminURL = "http://" + address
 		return h, nil
 	case <-h.done:
-		return h, fmt.Errorf("Core exited before readiness: %w", errors.Join(errors.New("missing Core started event"), h.waitErr))
+		return h, fmt.Errorf("core exited before readiness: %w", errors.Join(errors.New("missing Core started event"), h.waitErr))
 	case <-ctx.Done():
 		return h, ctx.Err()
 	}
@@ -124,7 +133,7 @@ func runtimeEnvironment() []string {
 func (h *runtimeHost) stop() error {
 	select {
 	case <-h.done:
-		return errors.Join(errors.New("Core exited before requested shutdown"), h.waitErr)
+		return errors.Join(errors.New("core exited before requested shutdown"), h.waitErr)
 	default:
 	}
 	signalErr := interruptRuntime(h.command.Process)
@@ -173,6 +182,7 @@ func (h *runtimeHost) authenticate() error {
 
 // serveManagement 复用候选的随机监听端口，Host 与 Origin 仍遵守实际 base_url。
 func (h *runtimeHost) serveManagement() (func() error, error) {
+	// 1. 从 Core 设置读取外部 Host 和 Origin，并保存当前监听地址作为转发目标。
 	raw, err := os.ReadFile(filepath.Join(h.data, "core_config.json"))
 	if err != nil {
 		return nil, err
@@ -190,14 +200,22 @@ func (h *runtimeHost) serveManagement() (func() error, error) {
 	if base.Scheme != "http" || base.Host == "" {
 		return nil, fmt.Errorf("unexpected initial base_url %q", settings.BaseURL)
 	}
+
 	target, err := url.Parse(h.adminURL)
 	if err != nil {
 		return nil, err
 	}
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = &http.Transport{Proxy: nil}
-	director := proxy.Director
-	proxy.Director = func(r *http.Request) { director(r); r.Host = base.Host; r.Header.Set("Origin", base.String()) }
+
+	// 2. 启动本地代理，使用 Core 管理入口要求的 Host 和 Origin。
+	proxy := &httputil.ReverseProxy{
+		Transport: &http.Transport{Proxy: nil},
+		Rewrite: func(request *httputil.ProxyRequest) {
+			request.SetURL(target)
+			request.Out.Host = base.Host
+			request.Out.Header.Set("Origin", base.String())
+		},
+	}
+
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
@@ -205,9 +223,12 @@ func (h *runtimeHost) serveManagement() (func() error, error) {
 	server := &http.Server{Handler: proxy}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
+
+	// 3. 将后续管理请求切到代理地址，返回关闭代理及两侧空闲连接的操作。
 	h.adminURL = "http://" + listener.Addr().String()
 	transport := &http.Transport{Proxy: nil}
 	h.client = &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
 	return func() error {
 		closeErr := server.Close()
 		serveErr := <-done
@@ -222,12 +243,15 @@ func (h *runtimeHost) serveManagement() (func() error, error) {
 
 // cli 经本次管理会话运行真实 CLI，并记录命令结果。
 func (h *runtimeHost) cli(name string, args ...string) ([]byte, error) {
+	// 1. 使用本次运行的目录和管理地址执行真实 CLI，并捕获两路输出。
 	args = append(args, "--data-dir", h.data, "--admin-url", h.adminURL)
 	command := exec.CommandContext(h.ctx, h.binary, args...)
 	command.Dir, command.Env = h.cwd, runtimeEnvironment()
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
+
+	// 2. 记录命令、退出码和输出；保存证据的失败单独标记并与命令错误合并。
 	h.sequence++
 	prefix := filepath.Join(h.evidence, fmt.Sprintf("%02d-%s", h.sequence, name))
 	writeErr := errors.Join(os.WriteFile(prefix+".stdout.json", stdout.Bytes(), fileMode), os.WriteFile(prefix+".stderr.log", stderr.Bytes(), fileMode))
@@ -246,6 +270,7 @@ func (h *runtimeHost) cli(name string, args ...string) ([]byte, error) {
 	if writeErr != nil {
 		writeErr = &cliEvidenceError{err: writeErr}
 	}
+
 	var commandErr error
 	if err != nil {
 		commandErr = fmt.Errorf("%s: %w; stderr: %s; stdout: %s", name, err, stderr.String(), stdout.String())

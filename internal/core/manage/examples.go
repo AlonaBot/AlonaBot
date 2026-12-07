@@ -24,6 +24,7 @@ func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
 	file, err := s.exampleContent(r.Context(), id, name)
 	if errors.Is(err, errStaticNotFound) {
 		http.NotFound(w, r)
@@ -34,6 +35,7 @@ func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.close()
+
 	contentType := ""
 	switch path.Ext(name) {
 	case ".png":

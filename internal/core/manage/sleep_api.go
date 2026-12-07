@@ -46,6 +46,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 			Plugins     map[string]string `json:"plugins"`
 		}{sleep.Mode, sleep.IdleTimeout.String(), sleep.Plugins}, nil)
 	})
+
 	mux.HandleFunc("PUT /api/v1/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Mode        *string `json:"mode"`
@@ -59,6 +60,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("mode and idle_timeout are required"))
 			return
 		}
+
 		err := s.opt.Settings.Update(func(doc *settings.Document) error {
 			if err := doc.SetSleep(*request.Mode, *request.IdleTimeout); err != nil {
 				return invalid(err.Error())
@@ -67,6 +69,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		})
 		respond(w, struct{}{}, err)
 	})
+
 	mux.HandleFunc("GET /api/v1/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 		in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 		if err != nil {
@@ -80,6 +83,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		policy, err := s.opt.SleepPolicy(r.Context(), in)
 		respond(w, policy, err)
 	})
+
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
 		mux.HandleFunc(method+" /api/v1/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 			in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
@@ -87,6 +91,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 				respond(w, nil, err)
 				return
 			}
+
 			var request struct {
 				Policy *string `json:"policy"`
 			}
@@ -100,6 +105,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 					return
 				}
 			}
+
 			// Update 的发布者在文件锁和生命周期循环外等待恢复，此处也不持逐包锁。
 			err = s.opt.Settings.Update(func(doc *settings.Document) error {
 				if err := doc.SetSleepPolicy(in.PluginID, request.Policy); err != nil {
@@ -110,6 +116,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 			respond(w, struct{}{}, err)
 		})
 	}
+
 	mux.HandleFunc("GET /api/v1/plugins/{id}/runtime", s.sleepRuntime)
 }
 
@@ -147,6 +154,7 @@ func (s *Service) sleepRuntime(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
+
 	result := sleepRuntime{Enabled: enabled, GenerationID: generation, State: status.State, Reason: status.Reason, ChangedAt: status.ChangedAt.UTC().Format(time.RFC3339)}
 	if !status.LastWakeAt.IsZero() {
 		result.LastWake = &sleepEvent{Reason: status.LastWakeReason, At: status.LastWakeAt.UTC().Format(time.RFC3339)}

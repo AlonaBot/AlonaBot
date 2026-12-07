@@ -25,8 +25,9 @@ const (
 	packageNotInstalled = "not_installed"
 )
 
-// listInstances 汇总已配置 Adapter 实例的归属、公开账号与运行状态。
+// listInstances 汇总已配置 Adapter 实例的组件归属、默认选择和运行状态。
 func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
+	// 1. 在实例锁内读取安装记录和配置快照，供按平台核对实例归属与默认选择。
 	s.instances.Lock()
 	defer s.instances.Unlock()
 	installs, err := s.opt.Store.Installs(r.Context())
@@ -37,6 +38,8 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 	result := make([]instanceSummary, 0)
 	settings := s.opt.Settings.Settings()
 	defaults := settings.DefaultInstances()
+
+	// 2. 为各平台解析所属组件，查询组件和实例的状态，再汇总到响应列表。
 	for adapterID, group := range settings.Adapters {
 		owner := group.Package
 		if owner == "" {
@@ -47,6 +50,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+
 		packageState := packageNotInstalled
 		for _, in := range installs {
 			if in.PluginID == owner && !in.Uninstalled {
@@ -61,6 +65,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+
 		for id := range group.Instances {
 			item := instanceSummary{InstanceID: id, AdapterID: adapterID, PackageID: owner, PackageState: packageState, State: "stopped", Default: defaults[adapterID] == id}
 			if s.opt.InstanceStatus != nil {
@@ -75,6 +80,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 			result = append(result, item)
 		}
 	}
+
 	slices.SortFunc(result, func(a, b instanceSummary) int { return strings.Compare(a.InstanceID, b.InstanceID) })
 	respond(w, struct {
 		Instances []instanceSummary `json:"instances"`

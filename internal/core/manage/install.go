@@ -107,48 +107,10 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, err
 	}
 
-	// 3. 收集替换影响及来源信任要求，取得确认后才改变已安装组件。
-	installs, err := s.opt.Store.Installs(ctx)
+	// 3. 预览替换影响和来源信任要求。确认并通过依赖环检查后才改动已安装组件。
+	replaced, confirmation, err := s.planInstallReplacement(ctx, in, req.Replace)
 	if err != nil {
 		return result, err
-	}
-	var replaced []string
-	var confirmation []string
-	trusted := trust.MatchesSource(m.ID, m.Source)
-	for _, old := range installs {
-		if old.Source == in.Source {
-			trusted = true
-		}
-		if old.Uninstalled || old.Role != in.Role {
-			continue
-		}
-		if in.Role != state.RoleAgent && in.Role != state.RoleWebUI && !(in.Role == state.RoleAdapter && old.AdapterID == in.AdapterID) {
-			continue
-		}
-		if !req.Replace {
-			return result, exists("component of the same kind is already installed: " + old.PluginID)
-		}
-		if old.Source == state.DevelopmentSource {
-			return result, developmentError(old.PluginID)
-		}
-		replaced = append(replaced, old.PluginID)
-		confirmation = append(confirmation, old.PluginID)
-		if old.Role == state.RoleAdapter {
-			group := s.opt.Settings.Settings().Adapters[old.AdapterID]
-			if group.Package == "" || group.Package == old.PluginID {
-				for id := range group.Instances {
-					confirmation = append(confirmation, "adapter instance (retained, not migrated): "+id)
-				}
-			}
-		}
-		affected, err := s.affected(ctx, old, "")
-		if err != nil {
-			return result, err
-		}
-		confirmation = append(confirmation, affected...)
-	}
-	if !trusted {
-		confirmation = append(confirmation, "trust source: "+in.Source)
 	}
 	result.Affected = confirmation
 	if len(confirmation) != 0 && !req.Confirm {
@@ -191,6 +153,54 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	result.Affected = confirmation
 	result.Warnings = staged.Warnings
 	return result, err
+}
+
+// planInstallReplacement 列出安装前需卸载的同类组件，以及确认时要展示的依赖、实例和来源影响。
+// allowReplace 为 false 时拒绝替换；开发组件始终拒绝替换。失败时不返回部分计划。
+func (s *Service) planInstallReplacement(ctx context.Context, in state.Install, allowReplace bool) (replaced, confirmation []string, err error) {
+	installs, err := s.opt.Store.Installs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	trusted := trust.MatchesSource(in.PluginID, in.Source)
+	for _, old := range installs {
+		if old.Source == in.Source {
+			trusted = true
+		}
+		if old.Uninstalled || old.Role != in.Role {
+			continue
+		}
+		if in.Role != state.RoleAgent && in.Role != state.RoleWebUI && (in.Role != state.RoleAdapter || old.AdapterID != in.AdapterID) {
+			continue
+		}
+		if !allowReplace {
+			return nil, nil, exists("component of the same kind is already installed: " + old.PluginID)
+		}
+		if old.Source == state.DevelopmentSource {
+			return nil, nil, developmentError(old.PluginID)
+		}
+		replaced = append(replaced, old.PluginID)
+		confirmation = append(confirmation, old.PluginID)
+		if old.Role == state.RoleAdapter {
+			group := s.opt.Settings.Settings().Adapters[old.AdapterID]
+			if group.Package == "" || group.Package == old.PluginID {
+				for id := range group.Instances {
+					confirmation = append(confirmation, "adapter instance (retained, not migrated): "+id)
+				}
+			}
+		}
+
+		affected, err := s.affected(ctx, old, "")
+		if err != nil {
+			return nil, nil, err
+		}
+		confirmation = append(confirmation, affected...)
+	}
+
+	if !trusted {
+		confirmation = append(confirmation, "trust source: "+in.Source)
+	}
+	return replaced, confirmation, nil
 }
 
 // lock 获取安装所需的管理锁，来自插件调用时仅尝试加锁以免阻塞父调用。

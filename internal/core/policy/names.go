@@ -113,6 +113,7 @@ func (p *Policy) DeleteCommandNames(ctx context.Context, pluginID, routeID strin
 
 // saveCommandNames 在同插件路由间检查命令名冲突，持久化成功后更新内存快照；nil 移除覆盖。
 func (p *Policy) saveCommandNames(ctx context.Context, pluginID, routeID string, names [][]string) error {
+	// 1. 在写锁内核对本插件的其他路由，命令名冲突时保留原配置。
 	p.namesMu.Lock()
 	defer p.namesMu.Unlock()
 	for otherID, otherNames := range p.names[pluginID] {
@@ -125,10 +126,13 @@ func (p *Policy) saveCommandNames(ctx context.Context, pluginID, routeID string,
 			}
 		}
 	}
+
+	// 2. 先保存覆盖记录，成功后更新同一锁保护的内存快照。
 	key := scopeKey(Scope{Kind: ScopeRoute, RouteID: routeID})
 	if err := p.store.PutCommandNames(ctx, pluginID, key, names); err != nil {
 		return err
 	}
+
 	if names == nil {
 		delete(p.names[pluginID], routeID)
 		return nil

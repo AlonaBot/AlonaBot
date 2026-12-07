@@ -16,11 +16,13 @@ const source = manifest.ChangelogLocale + manifest.ChangelogExtension
 
 // CheckPackage 核对包内变更日志布局、版本、语言文件及 UTF-8 编码。
 func CheckPackage(dir, version string) error {
+	// 1. 判定包采用单文件还是按版本组织的发行说明，拒绝两者并存。
 	single, err := os.Lstat(filepath.Join(dir, manifest.ChangelogFile))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	hasSingle := err == nil
+
 	directory, err := os.Lstat(filepath.Join(dir, manifest.ChangelogDirectory))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -29,6 +31,7 @@ func CheckPackage(dir, version string) error {
 	if hasSingle && hasDirectory {
 		return fmt.Errorf("%s and %s must not both exist", manifest.ChangelogFile, manifest.ChangelogDirectory)
 	}
+
 	read := func(name string) error {
 		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
@@ -39,6 +42,8 @@ func CheckPackage(dir, version string) error {
 		}
 		return nil
 	}
+
+	// 2. 单文件直接校验；按版本组织时须同时核对版本范围、语言文件和源文。
 	if hasSingle {
 		if !single.Mode().IsRegular() {
 			return fmt.Errorf("%s: expected a regular file", manifest.ChangelogFile)
@@ -51,6 +56,7 @@ func CheckPackage(dir, version string) error {
 	if !directory.IsDir() {
 		return fmt.Errorf("%s: expected a directory", manifest.ChangelogDirectory)
 	}
+
 	versions, err := os.ReadDir(filepath.Join(dir, manifest.ChangelogDirectory))
 	if err != nil {
 		return err
@@ -63,6 +69,7 @@ func CheckPackage(dir, version string) error {
 		if manifest.CompareChangelogVersions(entry.Name(), version) > 0 {
 			return fmt.Errorf("%s: version exceeds manifest version %s", name, version)
 		}
+
 		files, err := os.ReadDir(filepath.Join(dir, name))
 		if err != nil {
 			return err
@@ -80,6 +87,7 @@ func CheckPackage(dir, version string) error {
 			}
 			hasSource = hasSource || file.Name() == source
 		}
+
 		if !hasSource {
 			return fmt.Errorf("%s: source changelog is missing", filepath.Join(name, source))
 		}
@@ -113,6 +121,7 @@ var changelogGrandfathered = map[string]string{
 // canonicalChangelogLocale 检查 BCP 47 语法并按 language/script/region 规范大小写；
 // extension 与 private-use 保持小写，规则与 Actor.locale 的大小写约定一致。
 func canonicalChangelogLocale(locale string) (string, error) {
+	// 1. 优先返回历史标签映射，再检查普通标签语法；纯私有标签只统一为小写。
 	lower := strings.ToLower(locale)
 	if tag, exists := changelogGrandfathered[lower]; exists {
 		return tag, nil
@@ -120,10 +129,13 @@ func canonicalChangelogLocale(locale string) (string, error) {
 	if !changelogTagSyntax.MatchString(locale) {
 		return "", fmt.Errorf("invalid BCP 47 tag %q", locale)
 	}
+
 	parts := strings.Split(lower, "-")
 	if parts[0] == "x" {
 		return lower, nil
 	}
+
+	// 2. 按扩展边界检查变体与单字符扩展，并统一 Script、Region 的大小写。
 	variants := make(map[string]bool)
 	singletons := make(map[string]bool)
 	extension := false
@@ -142,6 +154,7 @@ func canonicalChangelogLocale(locale string) (string, error) {
 		if extension {
 			continue
 		}
+
 		if len(part) >= 5 || len(part) == 4 && part[0] >= '0' && part[0] <= '9' {
 			if variants[part] {
 				return "", fmt.Errorf("duplicate variant %q in BCP 47 tag %q", part, locale)
@@ -153,5 +166,6 @@ func canonicalChangelogLocale(locale string) (string, error) {
 			parts[i] = strings.ToUpper(part)
 		}
 	}
+
 	return strings.Join(parts, "-"), nil
 }

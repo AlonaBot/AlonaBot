@@ -38,10 +38,12 @@ func (s *Store) AddURLService(m *router.Mux, baseURL *url.URL) {
 
 // mediaURL 为本 Session 持有的平台租约签发绑定主机名的媒体下载地址。
 func (s *Store) mediaURL(_ context.Context, c router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 解码请求并确定下载地址的前缀，显式覆盖需为绝对 HTTP(S) URL。
 	request := &pb.MediaURLRequest{}
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err)
 	}
+
 	prefix := s.baseURL
 	if request.BaseUrl != "" {
 		parsed, err := url.Parse(request.BaseUrl)
@@ -50,6 +52,8 @@ func (s *Store) mediaURL(_ context.Context, c router.Caller, in *wire.Inbound) w
 		}
 		prefix = parsed
 	}
+
+	// 2. 确认消费租约归本 Session 所有，再登记绑定主机名的下载授权。
 	// 签发与撤销共用回收锁，URL 始终绑定同一消费租约。
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -58,11 +62,13 @@ func (s *Store) mediaURL(_ context.Context, c router.Caller, in *wire.Inbound) w
 	if e == nil || e.owner != c.SessionKey || e.lease == nil || e.file.Path == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, errors.New("send media token not found"))
 	}
+
 	random := make([]byte, urlTokenBytes)
 	rand.Read(random)
 	id := base64.RawURLEncoding.EncodeToString(random)
 	s.urls[id] = urlGrant{entry: e, host: prefix.Hostname()}
 	e.lease.urls = append(e.lease.urls, id)
+
 	address := *prefix
 	address.Path = strings.TrimRight(address.Path, "/") + mediaPrefix + id
 	address.RawPath, address.RawQuery, address.Fragment, address.RawFragment = "", "", "", ""

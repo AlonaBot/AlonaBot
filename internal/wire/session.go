@@ -267,10 +267,12 @@ func New(conn *Conn, opt Options) *Session {
 	if opt.DefaultDeadline == 0 {
 		opt.DefaultDeadline = defaults.RequestTimeout
 	}
+
 	peer := pb.InitiatorSide_INITIATOR_SIDE_CORE
 	if opt.Local == pb.InitiatorSide_INITIATOR_SIDE_CORE {
 		peer = pb.InitiatorSide_INITIATOR_SIDE_PLUGIN
 	}
+
 	s := &Session{
 		conn: conn, opt: opt, peer: peer,
 		priority: make(chan priorityFrame, opt.PriorityFrames),
@@ -931,12 +933,14 @@ func (s *Session) readLoop() {
 
 // dispatch 校验一帧并按种类分流；返回错误时读循环关闭 Session。
 func (s *Session) dispatch(env *pb.Envelope) error {
+	// 1. 校验帧结构与对端身份。可回复的请求载荷错误留给请求处理，身份仍须通过校验。
 	var payloadError *validate.Error
 	if err := validate.Envelope(env); err != nil {
 		if env.GetKind() != pb.FrameKind_FRAME_KIND_REQUEST || !errors.As(err, &payloadError) || payloadError.Code != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
 			return err
 		}
 	}
+
 	peerID := "" // 对端为 Core 时帧上不带插件来源
 	if s.opt.Local == pb.InitiatorSide_INITIATOR_SIDE_CORE {
 		peerID = s.opt.SourcePluginID
@@ -944,6 +948,8 @@ func (s *Session) dispatch(env *pb.Envelope) error {
 	if err := CheckPeer(env, s.opt.SessionID, s.opt.ProtocolMinor, peerID); err != nil {
 		return err
 	}
+
+	// 2. 将已校验的帧交给对应处理函数，其余帧走可选的控制回调。
 	switch env.GetKind() {
 	case pb.FrameKind_FRAME_KIND_REQUEST:
 		return s.onRequest(env, payloadError)
@@ -957,6 +963,7 @@ func (s *Session) dispatch(env *pb.Envelope) error {
 			return nil
 		}
 	}
+
 	if s.opt.Control == nil {
 		return fmt.Errorf("unhandled frame kind %s", env.GetKind())
 	}

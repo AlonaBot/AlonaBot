@@ -40,6 +40,7 @@ type binarySection struct {
 
 // linkedStrings 从实际加载节与符号读取 -X 注入值，检查器无需安装 Go 工具链。
 func linkedStrings(filename, goos string, names ...string) (map[string][]byte, error) {
+	// 1. 打开目标二进制，按文件格式收集可读节、链接符号和字节序。
 	file, err := os.Open(filename)
 	if err != nil {
 		return nil, err
@@ -49,6 +50,7 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 	if err != nil {
 		return nil, err
 	}
+
 	var sections []binarySection
 	addresses := map[string]uint64{}
 	var order binary.ByteOrder = binary.LittleEndian
@@ -64,6 +66,7 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 				sections = append(sections, binarySection{section.Addr, section.Size, section.Offset})
 			}
 		}
+
 		symbols, err := image.Symbols()
 		if err != nil {
 			return nil, err
@@ -80,6 +83,7 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 		for _, section := range image.Sections {
 			sections = append(sections, binarySection{section.Addr, section.Size, uint64(section.Offset)})
 		}
+
 		if image.Symtab == nil {
 			return nil, fmt.Errorf("Mach-O has no symbol table: %s", filename)
 		}
@@ -95,6 +99,7 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 		if !ok {
 			return nil, fmt.Errorf("PE is not 64-bit: %s", filename)
 		}
+
 		for _, section := range image.Sections {
 			sections = append(sections, binarySection{header.ImageBase + uint64(section.VirtualAddress), uint64(section.Size), uint64(section.Offset)})
 		}
@@ -104,6 +109,8 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 			}
 		}
 	}
+
+	// 2. 将符号地址映射成文件偏移，并限制读取范围在对应节及文件以内。
 	read := func(address, size uint64) ([]byte, error) {
 		for _, section := range sections {
 			if address >= section.address && address-section.address <= section.size && size <= section.size-(address-section.address) {
@@ -118,6 +125,8 @@ func linkedStrings(filename, goos string, names ...string) (map[string][]byte, e
 		}
 		return nil, fmt.Errorf("binary address %#x size %d is outside file-backed sections", address, size)
 	}
+
+	// 3. 先读取 Go 字符串头，再按其中的地址和长度读取值。
 	values := map[string][]byte{}
 	for _, name := range names {
 		address, exists := addresses[name]

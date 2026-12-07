@@ -34,11 +34,13 @@ func New(opt Options) *Host { return &Host{opt: opt} }
 
 // ServeHTTP 分派媒体取件与受控主机名下的管理、插件请求。
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// 媒体处理器按令牌校验签发主机，允许协议端使用独立的容器取件地址。
+	// 1. 媒体处理器按令牌校验签发主机，允许协议端使用独立的容器取件地址。
 	if strings.HasPrefix(r.URL.Path, "/media/") && h.opt.Media != nil {
 		h.opt.Media.ServeHTTP(w, r)
 		return
 	}
+
+	// 2. 其他请求必须与管理入口主机名一致，插件路径的错误响应也经过隔离。
 	pluginPath := strings.HasPrefix(r.URL.Path, pluginPrefix)
 	if !strings.EqualFold(requestHostname(r.Host), h.opt.BaseURL.Hostname()) {
 		if pluginPath {
@@ -47,6 +49,8 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMisdirectedRequest), http.StatusMisdirectedRequest)
 		return
 	}
+
+	// 3. 将通过主机校验的请求交给插件代理或管理入口；未配置的媒体入口返回 404。
 	if pluginPath {
 		h.opt.Proxy.ServeWithIsolation(w, r, func(w http.ResponseWriter) (http.ResponseWriter, func()) {
 			plugin := h.pluginWriter(w, r)
@@ -54,6 +58,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
 	if strings.HasPrefix(r.URL.Path, "/media/") {
 		http.NotFound(w, r)
 		return

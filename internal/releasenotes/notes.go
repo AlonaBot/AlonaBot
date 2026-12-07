@@ -19,6 +19,7 @@ func Render(root, version string) ([]byte, error) {
 	if !manifest.ValidVersion(strings.TrimPrefix(version, "v")) {
 		return nil, fmt.Errorf("invalid release version %q", version)
 	}
+
 	var sections []string
 	for _, locale := range []string{"en", "zh-CN"} {
 		filename := filepath.Join(root, version, locale+".md")
@@ -29,6 +30,7 @@ func Render(root, version string) ([]byte, error) {
 		if !utf8.Valid(raw) {
 			return nil, fmt.Errorf("release notes must be UTF-8: %s", filename)
 		}
+
 		text := strings.TrimSpace(comments.ReplaceAllString(string(raw), ""))
 		heading, body, _ := strings.Cut(text, "\n")
 		if strings.HasPrefix(heading, "## ["+strings.TrimPrefix(version, "v")+"] - ") {
@@ -37,11 +39,13 @@ func Render(root, version string) ([]byte, error) {
 		if text == "" {
 			return nil, fmt.Errorf("release notes are empty: %s", filename)
 		}
+
 		language := "English"
 		if locale == "zh-CN" {
 			language = "简体中文"
 		}
 		sections = append(sections, "## "+language+"\n\n"+text)
 	}
+
 	return []byte(strings.Join(sections, "\n\n---\n\n") + "\n"), nil
 }

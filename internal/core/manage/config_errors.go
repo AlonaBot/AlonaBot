@@ -15,6 +15,7 @@ import (
 func (s *Service) saveConfigOperation(ctx context.Context, operation state.ConfigOperation) error {
 	operation.PublicErrorMessage = ""
 	if operation.ErrorMessage != "" {
+		// 1. 收集秘密存储及当前、待应用配置中的值，覆盖仍可能出现在原始错误中的明文。
 		secrets, err := s.opt.Store.ListSecrets(ctx, operation.PluginID)
 		if err != nil {
 			return err
@@ -25,6 +26,7 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 				values = append(values, string(secret.Value))
 			}
 		}
+
 		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {
 			return err
@@ -42,6 +44,8 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 				collectConfigErrorSecrets(object, strings.Split(path, "."), &values)
 			}
 		}
+
+		// 2. 优先替换较长的秘密，避免替换短值时留下长值的片段，再按诊断规则脱敏。
 		slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
 		text := operation.ErrorMessage
 		for _, value := range values {
@@ -49,6 +53,7 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 		}
 		operation.PublicErrorMessage = diagnostics.RedactText(text)
 	}
+
 	return s.opt.Store.SaveConfigOperation(ctx, operation)
 }
 

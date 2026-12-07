@@ -62,17 +62,21 @@ func parseNode(content []byte, path string) (*node, error) {
 
 // readNode 递归读取带来源位置的 JSON 节点，拒绝重复对象字段。
 func readNode(decoder *json.Decoder, content []byte, path string) (*node, error) {
+	// 1. 读取当前 token 并保存诊断位置；标量无需继续读取子节点。
 	start := nextOffset(content, decoder.InputOffset())
 	token, err := decoder.Token()
 	if err != nil {
 		return nil, jsonLocation(content, start, path, err)
 	}
+
 	prefix := content[:start]
 	n := &node{value: token, path: path, line: bytes.Count(prefix, []byte{'\n'}) + 1, column: int(start) - bytes.LastIndexByte(prefix, '\n')}
 	delimiter, ok := token.(json.Delim)
 	if !ok {
 		return n, nil
 	}
+
+	// 2. 递归读取容器成员，验证对象键唯一性并消费容器结束符。
 	n.delimiter = delimiter
 	switch delimiter {
 	case '{':
@@ -92,10 +96,12 @@ func readNode(decoder *json.Decoder, content []byte, path string) (*node, error)
 				return nil, jsonLocation(content, keyOffset, childPath, errors.New("duplicate key"))
 			}
 			seen[key] = true
+
 			child, err := readNode(decoder, content, childPath)
 			if err != nil {
 				return nil, err
 			}
+
 			// 对象字段的诊断指向键，数组元素仍指向值。
 			prefix := content[:keyOffset]
 			child.line = bytes.Count(prefix, []byte{'\n'}) + 1
@@ -113,6 +119,7 @@ func readNode(decoder *json.Decoder, content []byte, path string) (*node, error)
 	default:
 		return nil, n.fail(errors.New("unexpected closing delimiter"))
 	}
+
 	if _, err := decoder.Token(); err != nil {
 		return nil, jsonLocation(content, decoder.InputOffset(), path, err)
 	}

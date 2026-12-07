@@ -29,6 +29,7 @@ func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []
 	if value, ok := s.Plugins[m.ID]; ok {
 		p.Policy = &value
 	}
+
 	switch {
 	case s.Mode == "always_on":
 		p.Reason = "always_on"
@@ -48,6 +49,7 @@ func Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []
 				p.Warnings = append(p.Warnings, fmt.Sprintf("route %s: %s may cause frequent wakeups", route.GetRouteId(), reason))
 			}
 		}
+
 		p.Eligible = true
 		p.EffectivePolicy = s.IdleTimeout.String()
 		if p.Policy != nil {

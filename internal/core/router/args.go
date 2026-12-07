@@ -110,11 +110,13 @@ func textMention(text *pb.TextSegment, start int) (argumentToken, int, bool) {
 			return argumentToken{}, 0, false
 		}
 	}
+
 	startUTF16 := utf16Length(value[:start])
 	for _, entity := range text.GetEntities() {
 		if entity.GetType() != pb.EntityType_ENTITY_TYPE_TEXT_MENTION || int(entity.GetOffsetUtf16()) != startUTF16 {
 			continue
 		}
+
 		end, length := start, 0
 		for _, r := range value[start:] {
 			if length >= int(entity.GetLengthUtf16()) {
@@ -126,6 +128,7 @@ func textMention(text *pb.TextSegment, start int) (argumentToken, int, bool) {
 		if length != int(entity.GetLengthUtf16()) {
 			continue
 		}
+
 		if end < len(value) {
 			next, _ := utf8.DecodeRuneInString(value[end:])
 			if !unicode.IsSpace(next) {
@@ -157,16 +160,20 @@ func (c *argumentCursor) rawTail() (string, error) {
 
 // messageTail 返回剩余消息片段，首片段有偏移时复制并调整其内容与实体。
 func (c *argumentCursor) messageTail() *pb.MessageChain {
+	// 1. 跳过前导空白，确定要交给命令的剩余片段。
 	c.trimSpace()
 	if c.segment == len(c.segments) {
 		return nil
 	}
+
+	// 2. 仅在首片段被截断时复制该片段，修正 UTF-16 实体位置以保留原消息。
 	segments := append([]*pb.Segment(nil), c.segments[c.segment:]...)
 	if c.offset != 0 {
 		segments[0] = proto.CloneOf(segments[0])
 		text := segments[0].GetText()
 		removed := uint32(utf16Length(text.Text[:c.offset]))
 		text.Text = text.Text[c.offset:]
+
 		var entities []*pb.TextEntity
 		for _, entity := range text.Entities {
 			end := entity.OffsetUtf16 + entity.LengthUtf16
@@ -186,6 +193,8 @@ func (c *argumentCursor) messageTail() *pb.MessageChain {
 		}
 		text.Entities = entities
 	}
+
+	// 3. 把游标推进到末尾，避免剩余消息被重复消费。
 	c.segment = len(c.segments)
 	c.offset = 0
 	return &pb.MessageChain{Segments: segments}
@@ -268,6 +277,7 @@ func nextArgument(text string) (value, rest string, present bool, err error) {
 	if text == "" {
 		return "", "", false, nil
 	}
+
 	var decoded strings.Builder
 	var quote rune
 	escaped := false
@@ -298,6 +308,7 @@ func nextArgument(text string) (value, rest string, present bool, err error) {
 			decoded.WriteRune(r)
 		}
 	}
+
 	if escaped {
 		return "", "", false, errors.New("trailing escape in argument")
 	}

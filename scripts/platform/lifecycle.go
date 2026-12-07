@@ -71,6 +71,7 @@ func (r *report) lifecycle(ctx context.Context, opt options, session *adminSessi
 
 // lifecycleRun 运行一次指定停机方式的生命周期验证。
 func (r *report) lifecycleRun(ctx context.Context, opt options, original *adminSession, ids []string, baseline map[string]string, purpose string, cycle int, crash bool) (err error) {
+	// 1. 启动本轮 Core 并登记清理；已有进程时即使启动失败也要清理。
 	core, startErr := r.startCore(ctx, opt)
 	if core == nil {
 		return startErr
@@ -85,16 +86,21 @@ func (r *report) lifecycleRun(ctx context.Context, opt options, original *adminS
 	if startErr != nil {
 		return startErr
 	}
+
+	// 2. 复用管理会话核对组件恢复和 Active 代次，再选择本轮退出方式。
 	session := *original
 	session.core = core
 	if err := session.ready(ctx, ids, baseline); err != nil {
 		return err
 	}
+
 	if !crash {
 		err = r.stopAndRelease(ctx, core, ids)
 		finished = true
 		return err
 	}
+
+	// 3. 强杀等待进程结束后再读取退出证据，并验证资源已释放。
 	if err := r.step("core_force_kill", func(step *stepResult) error {
 		if err := core.command.Process.Kill(); err != nil {
 			return err
@@ -104,18 +110,20 @@ func (r *report) lifecycleRun(ctx context.Context, opt options, original *adminS
 		step.Output, step.ExitCode = core.run.ExitError, core.run.ExitCode
 		var exit *exec.ExitError
 		if !errors.As(core.err, &exit) || !killedState(exit.ProcessState) {
-			return errors.Join(errors.New("Core did not exit from the requested force kill"), core.err)
+			return errors.Join(errors.New("core did not exit from the requested force kill"), core.err)
 		}
 		return core.snapshot()
 	}); err != nil {
 		return err
 	}
+
 	return r.resourceCheck(ctx, core, ids, false)
 }
 
 // ready 等待待验证的组件进入就绪状态，并核对恢复后的代次。
 // baseline 为空时填入首次观测的 Active，后续调用只读该快照。
 func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[string]string) error {
+	// 1. 等待日志出现预期数量的激活记录，供管理状态和 PID 核对。
 	if err := s.report.step("components_ready", func(_ *stepResult) error {
 		return observe(ctx, s.core, func() (bool, error) {
 			if err := s.core.snapshot(); err != nil {
@@ -126,11 +134,14 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 	}); err != nil {
 		return err
 	}
-	// 重新读取正式管理状态，证明进程已激活且恢复的是同一 Active。
+
+	// 2. 确认管理接口报告各组件已激活，并按组件 ID 和代次匹配带有效 PID 的日志记录。
+	// 首次建立 Active 基线，后续确认恢复的是同一 Active。
 	raw, err := s.request(ctx, "persistent_active", http.MethodGet, "/api/v1/packages", nil, http.StatusOK, false)
 	if err != nil {
 		return err
 	}
+
 	if err := s.report.step("active_unchanged", func(_ *stepResult) error {
 		var installed []struct {
 			ID, Active, State string
@@ -139,6 +150,7 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 		if err := json.Unmarshal(raw, &installed); err != nil {
 			return err
 		}
+
 		current := make(map[string]string)
 		for _, id := range ids {
 			for _, item := range installed {
@@ -149,6 +161,7 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 			if current[id] == "" {
 				return fmt.Errorf("component %s is not activated: %s", id, raw)
 			}
+
 			found := false
 			for _, activated := range s.core.run.Activations {
 				if activated.ID == id && activated.Generation == current[id] && activated.PID > 0 {
@@ -159,21 +172,25 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 				return fmt.Errorf("component %s has no matching activation PID: %s", id, raw)
 			}
 		}
+
 		if len(baseline) == 0 {
 			for id, active := range current {
 				baseline[id] = active
 			}
 		} else if !maps.Equal(current, baseline) {
-			return fmt.Errorf("Active changed: got %v, want %v", current, baseline)
+			return fmt.Errorf("active generations changed: got %v, want %v", current, baseline)
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
+
+	// 3. 核对协作进程树的父进程属于刚激活的组件。
 	raw, err = s.request(ctx, "cooperative_tree", http.MethodGet, "/plugins/"+treePackageID+"/state", nil, http.StatusOK, false)
 	if err != nil {
 		return err
 	}
+
 	if err := s.report.step("tree_identity", func(_ *stepResult) error {
 		var tree treeState
 		if err := json.Unmarshal(raw, &tree); err != nil {
@@ -183,6 +200,7 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 		if tree.ChildPID <= 0 || tree.ChildPID == tree.ParentPID || tree.Address == "" {
 			return fmt.Errorf("invalid cooperative tree: %s", raw)
 		}
+
 		for _, activated := range s.core.run.Activations {
 			if activated.ID == treePackageID && activated.PID == tree.ParentPID {
 				return nil
@@ -192,6 +210,8 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 	}); err != nil {
 		return err
 	}
+
+	// 4. 核对运行态资源仍由本轮进程持有。
 	return s.report.resourceCheck(ctx, s.core, ids, true)
 }
 

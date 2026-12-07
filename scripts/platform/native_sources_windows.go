@@ -15,6 +15,7 @@ import (
 // nativeHarness 只保留场景入口实际引用的声明，排除 Unix 测试及其平台 API。
 // 原有断言按完整 AST 声明复用，native.go 中的同名声明拥有平台资源的替换权。
 func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
+	// 1. 解析输入源码并建立声明索引，原生实现覆盖同名声明。
 	files := token.NewFileSet()
 	type declaration struct {
 		node    ast.Decl
@@ -28,16 +29,20 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
+
 	// native.go 最后登记，让原生实现替换同名的 Unix 所有者。
 	names = append(slices.DeleteFunc(names, func(name string) bool { return name == "native.go" }), "native.go")
+
 	for _, name := range names {
 		file, err := parser.ParseFile(files, name, sources[name], 0)
 		if err != nil {
 			return nil, err
 		}
+
 		for _, object := range file.Scope.Objects {
 			globals[object] = true
 		}
+
 		imports := make(map[string]*ast.ImportSpec)
 		for _, spec := range file.Imports {
 			value, err := strconv.Unquote(spec.Path.Value)
@@ -50,6 +55,7 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 			}
 			imports[alias] = spec
 		}
+
 		for _, node := range file.Decls {
 			if gen, ok := node.(*ast.GenDecl); ok && gen.Tok == token.IMPORT {
 				continue
@@ -72,6 +78,7 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 					}
 				}
 			}
+
 			for _, identifier := range identifiers {
 				if name == "native.go" {
 					byName[identifier] = nil
@@ -80,7 +87,8 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 			}
 		}
 	}
-	// 依赖闭包保留声明的完整函数体，导入按实际使用的包标识符选择。
+
+	// 2. 从场景入口求依赖闭包，保留声明的完整函数体，导入按实际使用的包标识符选择。
 	selected := make(map[*declaration]bool)
 	imports := make(map[string]*ast.ImportSpec)
 	var selectName func(string)
@@ -105,12 +113,15 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 			})
 		}
 	}
+
 	for _, root := range roots {
 		if len(byName[root]) == 0 {
 			return nil, fmt.Errorf("missing native scenario declaration %s", root)
 		}
 		selectName(root)
 	}
+
+	// 3. 按稳定顺序输出依赖闭包和实际用到的导入，最后统一格式。
 	var output bytes.Buffer
 	output.WriteString("package main\nimport (\n")
 	paths := make([]string, 0, len(imports))
@@ -125,6 +136,7 @@ func nativeHarness(sources map[string]string, roots []string) ([]byte, error) {
 		output.WriteByte('\n')
 	}
 	output.WriteString(")\n")
+
 	for _, decl := range declarations {
 		if !selected[decl] {
 			continue

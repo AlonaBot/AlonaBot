@@ -11,6 +11,7 @@ import (
 
 // job 解码定时作业管理请求并读取或更新当前注册的暂停状态。
 func (s *Scheduler) job(ctx context.Context, pluginID string, plugin *pluginJobs, in *wire.Inbound) wire.Response {
+	// 1. 按服务入口解码，取得要操作的静态作业 ID。
 	var request proto.Message
 	var id string
 	switch in.Target {
@@ -32,6 +33,8 @@ func (s *Scheduler) job(ctx context.Context, pluginID string, plugin *pluginJobs
 	case *pb.JobStatusRequest:
 		id = r.JobId
 	}
+
+	// 2. 只在当前注册中查找作业，避免旧代次的作业被修改。
 	var job *registeredJob
 	for _, j := range plugin.current.jobs {
 		if j.jobID == id {
@@ -42,6 +45,8 @@ func (s *Scheduler) job(ctx context.Context, pluginID string, plugin *pluginJobs
 	if job == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "static job is not registered")
 	}
+
+	// 3. 状态查询返回当前暂停与调度时间，写操作提交暂停或恢复。
 	if in.Target == wire.ServiceJobStatus {
 		result := &pb.JobStatusResponse{Paused: job.saved.Paused}
 		if !job.state.lastAt.IsZero() {
@@ -52,6 +57,7 @@ func (s *Scheduler) job(ctx context.Context, pluginID string, plugin *pluginJobs
 		}
 		return response(result)
 	}
+
 	paused := in.Target == wire.ServiceJobPause
 	if err := s.setJobPaused(ctx, pluginID, plugin.current, job, paused); err != nil {
 		return storageFailure(pluginID, err)

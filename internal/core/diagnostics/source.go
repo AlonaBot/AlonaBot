@@ -72,6 +72,7 @@ type snapshot struct {
 
 // load 从运行中的 Core 获取诊断快照，按请求补充有效配置与 secret 路径。
 func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
+	// 1. 绑定运行中的 Schema 与秘密读取入口；只采集日志时无需读取安装记录。
 	result := snapshot{Directory: s.Directory, components: []component{}, secret: s.Store.GetSecret, close: func() error { return nil }}
 	result.schema = func(ctx context.Context, c component, instance bool) ([]byte, error) {
 		return s.Schema(ctx, c.ID, instance)
@@ -79,6 +80,8 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 	if !opts.Settings && !opts.Components {
 		return result, nil
 	}
+
+	// 2. 从未卸载的组件逐一收集启用意图、Active 和运行状态。
 	installs, err := s.Store.Installs(ctx)
 	if err != nil {
 		return result, err
@@ -96,6 +99,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 		if err != nil {
 			return result, err
 		}
+
 		if current := s.State(c.ID); current != "" {
 			c.State = current
 		} else if c.Enabled && c.Role == contractmanifest.RoleWebUI {
@@ -105,6 +109,8 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 		} else if c.Enabled {
 			c.State = "Degraded"
 		}
+
+		// 3. 请求设置时，仅为有 Active 的非 WebUI 组件读取有效配置和秘密路径。
 		if opts.Settings && c.active != "" && install.Role != state.RoleWebUI {
 			raw, err := s.Store.EffectiveGenerationConfig(ctx, c.active)
 			if err != nil {
@@ -116,6 +122,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 				return result, err
 			}
 		}
+
 		result.components = append(result.components, c)
 	}
 	return result, nil
@@ -224,6 +231,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 
 // loadComponents 将离线状态库中的组件加入快照。出错时保留已经加入的条目。
 func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, includeSettings bool) error {
+	// 1. 读取安装清单和状态库版本，供后续按对应格式读取配置。
 	var installs []state.Install
 	if err := db.WithContext(ctx).Table("install").Order("install_seq").Find(&installs).Error; err != nil {
 		return err
@@ -232,6 +240,8 @@ func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, include
 	if err := db.WithContext(ctx).Table("schema_version").Take(&version).Error; err != nil {
 		return err
 	}
+
+	// 2. 按安装顺序装入组件，按需附上 Active 配置；失败时保留已装入的条目。
 	for _, install := range installs {
 		if install.Uninstalled {
 			continue
@@ -245,6 +255,7 @@ func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, include
 			return err
 		}
 		c.Enabled, c.active = current.Enabled, current.ActiveGeneration.String
+
 		if includeSettings && c.active != "" && install.Role != state.RoleWebUI {
 			if err := loadOfflineConfig(ctx, db, version.Version, &c); err != nil {
 				return err

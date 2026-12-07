@@ -104,6 +104,7 @@ func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string
 
 // readGitHubAPI 读取受限的 GitHub API 响应，保留 HTTP 状态供调用方解释 404。
 func (s *Service) readGitHubAPI(ctx context.Context, address, accept string) ([]byte, int, error) {
+	// 1. 在安装下载期限内发出带 Accept 的 HTTPS 请求，保留失败响应的 HTTP 状态。
 	ctx, cancel := context.WithTimeout(ctx, s.opt.Tuning.InstallDownloadTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -121,6 +122,8 @@ func (s *Service) readGitHubAPI(ctx context.Context, address, accept string) ([]
 	if response.StatusCode != http.StatusOK {
 		return nil, response.StatusCode, s.githubHTTPError(address, response)
 	}
+
+	// 2. 读取大小受限的元数据；恰好达到上限时，探测额外一字节以区别完整响应和超限。
 	limited := &io.LimitedReader{R: response.Body, N: s.opt.Tuning.InstallMaxReleaseJSON}
 	raw, readErr := io.ReadAll(limited)
 	if readErr == nil && limited.N == 0 {
@@ -188,11 +191,13 @@ type githubSettings struct {
 // githubRoutes 注册 GitHub 发布预览与下载设置入口。
 func (s *Service) githubRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/core/github/release", s.githubReleasePreview)
+
 	mux.HandleFunc("GET /api/v1/core/github", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, githubSettings{current.GitHubAPIBase, current.GitHubDownloadPrefix}, nil)
 	})
+
 	mux.HandleFunc("PUT /api/v1/core/github", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			APIBase        *string `json:"github_api_base"`
@@ -214,6 +219,7 @@ func (s *Service) githubRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("github_download_prefix: "+err.Error()))
 			return
 		}
+
 		err := s.opt.Settings.Update(func(doc *settings.Document) error {
 			if err := doc.Set([]string{"github_api_base"}, *request.APIBase); err != nil {
 				return err

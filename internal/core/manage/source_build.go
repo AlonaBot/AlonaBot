@@ -183,6 +183,7 @@ func stampCommit(name, commit string) (string, error) {
 // 只接受目录与普通文件，跳过 pax 全局头；路径须是规范相对路径。条目数与普通文件总字节数超过上限时失败。
 // 失败时 dest 可能留有部分文件，由调用方删除。
 func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error {
+	// 1. 打开源码归档并创建空的目标目录，供解包写入。
 	archive, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -197,6 +198,8 @@ func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error 
 	if err := os.Mkdir(dest, 0o700); err != nil {
 		return err
 	}
+
+	// 2. 逐条校验条目，在同一顶层目录内剥离该目录名，再按条目和展开大小限制写入。
 	top := ""
 	entries, expanded := 0, int64(0)
 	for {
@@ -213,6 +216,7 @@ func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error 
 		if entries++; entries > maxEntries {
 			return errors.New("archive has too many entries")
 		}
+
 		name := strings.TrimSuffix(header.Name, "/")
 		first, rest, _ := strings.Cut(name, "/")
 		if top == "" {
@@ -224,6 +228,7 @@ func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error 
 		if rest == "" {
 			continue
 		}
+
 		target := filepath.Join(dest, filepath.FromSlash(rest))
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -234,6 +239,7 @@ func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error 
 			if expanded += header.Size; expanded > maxBytes {
 				return errors.New("archive expanded size exceeds the limit")
 			}
+
 			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				return err
 			}
@@ -245,6 +251,7 @@ func unpackFile(archivePath, dest string, maxEntries int, maxBytes int64) error 
 			if err != nil {
 				return err
 			}
+
 			_, copyErr := io.Copy(file, reader)
 			if err := errors.Join(copyErr, file.Close()); err != nil {
 				return err

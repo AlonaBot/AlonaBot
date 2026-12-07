@@ -99,6 +99,7 @@ func (s *Schema) ApplyProfile(raw json.RawMessage, overrides map[string]json.Raw
 			object[path[0]] = value
 			return nil
 		}
+
 		child := map[string]json.RawMessage{}
 		if previous, ok := object[path[0]]; ok {
 			if err := json.Unmarshal(previous, &child); err != nil {
@@ -108,6 +109,7 @@ func (s *Schema) ApplyProfile(raw json.RawMessage, overrides map[string]json.Raw
 		if err := replace(child, path[1:], value); err != nil {
 			return err
 		}
+
 		encoded, err := json.Marshal(child)
 		if err != nil {
 			return err
@@ -115,10 +117,14 @@ func (s *Schema) ApplyProfile(raw json.RawMessage, overrides map[string]json.Raw
 		object[path[0]] = encoded
 		return nil
 	}
+
+	// 1. 先把原始配置解码为可更新的对象，输入 JSON 保持原样。
 	object := map[string]json.RawMessage{}
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return nil, err
 	}
+
+	// 2. 逐条验证覆盖值并写入属性路径，全部成功后才编码结果。
 	for path, value := range overrides {
 		if err := s.ValidateProfileValue(path, value); err != nil {
 			return nil, err
@@ -127,6 +133,7 @@ func (s *Schema) ApplyProfile(raw json.RawMessage, overrides map[string]json.Raw
 			return nil, err
 		}
 	}
+
 	return json.Marshal(object)
 }
 
@@ -135,11 +142,13 @@ func (s *Schema) fieldAt(path []string) *Field {
 	if len(path) == 0 {
 		return nil
 	}
+
 	current := findField(s.fields, path[0])
 	for _, part := range path[1:] {
 		if current == nil {
 			return nil
 		}
+
 		switch current.typ {
 		case typeObject:
 			current = findField(current.items, part)
@@ -147,6 +156,7 @@ func (s *Schema) fieldAt(path []string) *Field {
 			if part != "*" {
 				return nil
 			}
+
 			if current.attributes.has("items") {
 				current = &Field{typ: typeObject, items: current.items}
 			} else {
@@ -160,6 +170,7 @@ func (s *Schema) fieldAt(path []string) *Field {
 			if part != "*" {
 				return nil
 			}
+
 			current = &Field{typ: typeTemplate, templates: current.templates}
 		case typeTemplate:
 			var selected *Field
@@ -169,6 +180,7 @@ func (s *Schema) fieldAt(path []string) *Field {
 					break
 				}
 			}
+
 			current = selected
 		default:
 			return nil

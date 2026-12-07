@@ -88,6 +88,7 @@ type cleanupObject struct {
 
 // cleanupObjects 集中列出卸载清理对象；数据与配置的删除、预览使用同一份清单。
 func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
+	// 1. 读取本组件的代次和 Journal；发现待恢复操作时拒绝清理。
 	owned := clause.Eq{Column: columnPluginID, Value: id}
 	var generations []generation
 	if err := db.Where(owned).Find(&generations).Error; err != nil {
@@ -102,6 +103,8 @@ func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
 			return nil, journalPrecondition("candidate operation " + record.OpID + " requires recovery before purge")
 		}
 	}
+
+	// 2. 收集运行关联和角色专属对象，代次引用排在代次本身之前。
 	objects := []cleanupObject{{&activeConfig{}, owned}, {&ConfigOperation{}, owned}, {&ConfigRevision{}, owned}, {&journalRecord{}, owned}, {&routeSnapshotRecord{}, owned}, {&ButtonToken{}, owned}, {&conversationEntry{}, owned}, {&adapterCursor{}, owned}, {&dynamicTask{}, owned}, {&scheduledJob{}, owned}}
 	var installed installation
 	if err := db.Where(owned).Take(&installed).Error; err != nil {
@@ -110,10 +113,13 @@ func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
 	if installed.Role == RoleAdapter {
 		objects = append(objects, cleanupObject{&chatRecord{}, clause.Eq{Column: "adapter_id", Value: installed.AdapterID}})
 	}
+
 	for _, row := range generations {
 		objects = append(objects, cleanupObject{&generationSecretPath{}, clause.Eq{Column: columnGenerationID, Value: row.GenerationID}})
 	}
 	objects = append(objects, cleanupObject{&generation{}, owned})
+
+	// 3. 完全清理还纳入保留的配置、秘密与权限。
 	if all {
 		objects = append(objects, cleanupObject{&pendingConfig{}, owned}, cleanupObject{&Secret{}, owned},
 			cleanupObject{&CommandPolicy{}, owned}, cleanupObject{&ToolPolicy{}, owned},
@@ -149,6 +155,7 @@ func (s *Store) PurgeObjects(ctx context.Context, id string, all bool) ([]string
 // data 清除全部代次与运行数据；all 还清除配置和安装绑定。
 func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error {
 	return s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 在事务内停用组件；清理数据时先解除 Active 引用。
 		var installed installation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&installed).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -160,6 +167,7 @@ func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error 
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&current).Error; err != nil {
 			return err
 		}
+
 		current.Enabled = false
 		if data || all {
 			current.ActiveGeneration = sql.NullString{}
@@ -167,6 +175,8 @@ func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error 
 		if err := tx.Save(&current).Error; err != nil {
 			return err
 		}
+
+		// 2. 按选定范围清理状态对象，保留任何失败并回滚事务。
 		if data || all {
 			objects, err := cleanupObjects(tx, id, all)
 			if err != nil {
@@ -178,6 +188,8 @@ func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error 
 				}
 			}
 		}
+
+		// 3. 完全清理删除安装身份；其余模式保留安装记录并标记已卸载。
 		if all {
 			if err := tx.Delete(&pluginRuntime{PluginID: id}).Error; err != nil {
 				return err
@@ -187,6 +199,7 @@ func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error 
 			}
 			return tx.Delete(&installed).Error
 		}
+
 		if installed.Role == RolePlugin || installed.Role == RoleAgent {
 			if err := tx.Model(&pluginRuntime{PluginID: id}).Select("*").Updates(stoppedRuntime("uninstalled")).Error; err != nil {
 				return err

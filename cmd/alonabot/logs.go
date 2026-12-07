@@ -38,7 +38,9 @@ func logCommands(code *int) []*cobra.Command {
 	logs.Flags().StringVar(&trace, "trace", "", "trace ID (history: first eight digits)")
 	logs.Flags().StringVar(&date, "date", "", "log file date: YYYY-MM-DD")
 	logs.Flags().BoolVar(&follow, "follow", false, "follow live logs, including the initial snapshot")
+
 	logs.RunE = func(cmd *cobra.Command, _ []string) error {
+		// 1. 根据历史或实时模式选择日志端点及查询条件。
 		if date != "" && follow {
 			return errors.New("--date and --follow are mutually exclusive")
 		}
@@ -47,6 +49,7 @@ func logCommands(code *int) []*cobra.Command {
 		if err != nil {
 			return err
 		}
+
 		query := url.Values{}
 		for key, value := range map[string]string{"source": source, "level": level, "trace": trace, "date": date} {
 			if value != "" {
@@ -60,6 +63,8 @@ func logCommands(code *int) []*cobra.Command {
 		if follow {
 			endpoint = "stream"
 		}
+
+		// 2. 绑定终止信号并打开输出，持续读取时由同一上下文取消。
 		ctx, cancel := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		output, err := logging.Open(logging.Options{Format: logging.FormatText, Level: slog.LevelDebug, Stderr: cmd.OutOrStdout(), BufferRecords: 1})
@@ -67,6 +72,8 @@ func logCommands(code *int) []*cobra.Command {
 			return err
 		}
 		defer output.Close()
+
+		// 3. 将流式记录或完整快照写到终端，历史记录使用文件日志的格式。
 		path := logsPath + endpoint + "?" + query.Encode()
 		if follow {
 			return followLogs(ctx, client, path, func(record logging.Record) error { return printLogRecord(ctx, output, record) }, cmd.ErrOrStderr())
@@ -75,6 +82,7 @@ func logCommands(code *int) []*cobra.Command {
 		if err != nil {
 			return err
 		}
+
 		var records []logging.Record
 		if err := json.Unmarshal(raw, &records); err != nil {
 			return fmt.Errorf("decode logs: %w", err)
@@ -90,15 +98,18 @@ func logCommands(code *int) []*cobra.Command {
 		}
 		return nil
 	}
+
 	levelOptions := &managementOptions{}
 	change := &cobra.Command{Use: "log-level [ID] [LEVEL]", Short: "Inspect or update output levels (ID global selects Core)", Args: cobra.MaximumNArgs(2)}
 	levelOptions.flags(change)
+
 	change.RunE = func(cmd *cobra.Command, args []string) error {
 		*code = exitFailure
 		client, err := levelOptions.client(true)
 		if err != nil {
 			return err
 		}
+
 		method := http.MethodGet
 		var body any
 		if len(args) == 2 {
@@ -109,6 +120,7 @@ func logCommands(code *int) []*cobra.Command {
 				body = map[string]any{"sources": map[string]string{args[0]: args[1]}}
 			}
 		}
+
 		raw, err := client.request(cmd.Context(), method, logsPath+"levels", body)
 		if err != nil {
 			return err
@@ -117,6 +129,7 @@ func logCommands(code *int) []*cobra.Command {
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
 			return err
 		}
+
 		var levels logLevelSettings
 		if err := json.Unmarshal(raw, &levels); err != nil {
 			return err
@@ -128,6 +141,7 @@ func logCommands(code *int) []*cobra.Command {
 				value = "inherit"
 			}
 		}
+
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), value)
 		return err
 	}
@@ -136,6 +150,7 @@ func logCommands(code *int) []*cobra.Command {
 
 // followLogs 从管理连接读取日志流，把完整记录交给 print，退出时关闭响应体。
 func followLogs(ctx context.Context, client *managementClient, path string, print func(logging.Record) error, diagnostic io.Writer) (err error) {
+	// 1. 打开并确认响应为 SSE，后续读取结束时一并返回关闭错误。
 	response, err := client.open(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -147,6 +162,8 @@ func followLogs(ctx context.Context, client *managementClient, path string, prin
 	if content, _, _ := strings.Cut(response.Header.Get("Content-Type"), ";"); content != "text/event-stream" {
 		return fmt.Errorf("expected text/event-stream, got %q", content)
 	}
+
+	// 2. 逐行累积 SSE 事件，在空行到达时输出完整记录或报告溢出。
 	reader := bufio.NewReader(response.Body)
 	var event string
 	var data []string
@@ -161,6 +178,7 @@ func followLogs(ctx context.Context, client *managementClient, path string, prin
 			}
 			return fmt.Errorf("read log stream: %w", readErr)
 		}
+
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		if line == "" {
 			switch event {
@@ -182,6 +200,7 @@ func followLogs(ctx context.Context, client *managementClient, path string, prin
 			data = nil
 			continue
 		}
+
 		key, value, _ := strings.Cut(line, ":")
 		value = strings.TrimPrefix(value, " ")
 		switch key {

@@ -123,17 +123,20 @@ func (s *Store) readChunk(ctx context.Context, c router.Caller, request *pb.Read
 
 // fetchIncoming 将平台媒体写入独占文件，返回实际大小和摘要。失败时删除不完整文件。
 func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingObject, reader adapter.MediaReader, reserved int64) (result File, err error) {
+	// 1. 为本次取件独占目标文件；退出时关闭文件，失败则删除未发布的结果。
 	path := filepath.Join(s.dir, id)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
 	if err != nil {
 		slog.Error(fmt.Sprintf("Failed to store media at %s: %v", path, err), "path", path, "err", err)
 		return File{}, mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "media storage failed")
 	}
+
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {
 			slog.Error(fmt.Sprintf("Failed to store media at %s: %v", path, closeErr), "path", path, "err", closeErr)
 			err = errors.Join(err, mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "media storage failed"))
 		}
+
 		// 最后一块返回或文件关闭期间也可能到期，成功结果发布前仍须遵守取件期限。
 		if ctxErr := ctx.Err(); err == nil && ctxErr != nil {
 			err = incomingFailure(ctxErr)
@@ -142,6 +145,8 @@ func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingOb
 			s.remove(path)
 		}
 	}()
+
+	// 2. 按偏移读取 Adapter 的媒体分块，验证边界后才写文件并累计摘要。
 	digest := sha256.New()
 	writer := io.MultiWriter(f, digest)
 	var offset uint64
@@ -149,6 +154,7 @@ func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingOb
 		if err := ctx.Err(); err != nil {
 			return File{}, incomingFailure(err)
 		}
+
 		data, next, eof, readErr := reader.ReadMedia(ctx, object.source.fileID, offset, wire.MaxMediaChunk)
 		if readErr != nil {
 			return File{}, incomingFailure(readErr)
@@ -159,6 +165,7 @@ func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingOb
 		if next > uint64(reserved) {
 			return File{}, mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "media content exceeds reserved size")
 		}
+
 		if _, err := writer.Write(data); err != nil {
 			slog.Error(fmt.Sprintf("Failed to store media at %s: %v", path, err), "path", path, "err", err)
 			return File{}, mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "media storage failed")
@@ -168,9 +175,12 @@ func (s *Store) fetchIncoming(ctx context.Context, id string, object *incomingOb
 			break
 		}
 	}
+
+	// 3. 按声明大小核对完整文件，返回实际大小、摘要和可用的 MIME。
 	if object.size != nil && offset != *object.size {
 		return File{}, mediaCallError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, fmt.Sprintf("media size mismatch: received %d, expected %d", offset, *object.size))
 	}
+
 	result = File{Path: path, Size: offset, SHA256: digest.Sum(nil)}
 	if object.mime != nil {
 		result.MIME = *object.mime

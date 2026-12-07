@@ -141,6 +141,7 @@ func encodeFile(files map[string][]byte, name string, value any) error {
 
 // settings 收集 Core 设置和各组件的有效配置，按请求遮盖凭证后加入归档。
 func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact bool) error {
+	// 1. 收集可选的 Core 设置文件，去掉 github_download_prefix 的查询参数。
 	raw, err := os.ReadFile(filepath.Join(s.DataDir, "core_config.json"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -150,11 +151,14 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 		if err != nil {
 			return fmt.Errorf("read Core settings: %w", err)
 		}
+
 		root, _ := value.(map[string]any)
 		if prefix, ok := root["github_download_prefix"].(string); ok {
 			base, _, _ := strings.Cut(prefix, "?")
 			root["github_download_prefix"] = base
 		}
+
+		// 脱敏模式下遮盖凭证和 Adapter 实例设置中的秘密。
 		if redact {
 			maskCredentials(value)
 			adapters, _ := root["adapters"].(map[string]any)
@@ -179,10 +183,13 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 				}
 			}
 		}
+
 		if err := encodeFile(files, "settings/core_config.json", value); err != nil {
 			return err
 		}
 	}
+
+	// 2. 收集组件有效配置。脱敏时遮盖秘密引用，否则读取引用的原值。
 	for _, c := range s.components {
 		if c.config == nil {
 			continue
@@ -195,6 +202,8 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 		if err != nil {
 			return err
 		}
+
+		// 仅在脱敏模式下按 Schema 和已有秘密路径遮盖配置值。
 		if redact {
 			schema, err := s.schema(ctx, c, false)
 			if err != nil {
@@ -211,6 +220,7 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 				maskPath(value, parts)
 			}
 		}
+
 		if err := encodeFile(files, "settings/plugins/"+c.ID+".json", value); err != nil {
 			return err
 		}
@@ -220,6 +230,7 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 
 // logs 按指定日期和时间范围读取日志文件，并汇总组件最近错误。
 func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, error), opts Options, from, to time.Time) error {
+	// 1. 枚举日志目录；缺少目录表示无日志可归档。
 	dir := filepath.Join(s.DataDir, "logs")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -228,12 +239,15 @@ func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, erro
 	if err != nil {
 		return err
 	}
+
+	// 2. 按日期选择文件并流式读取，有需要时才创建归档条目，同时更新组件的最近错误时间。
 	lastErrors := make(map[string]time.Time)
 	for _, entry := range entries {
 		match := logName.FindStringSubmatch(entry.Name())
 		if match == nil || !entry.Type().IsRegular() {
 			continue
 		}
+
 		date, err := time.ParseInLocation(dateLayout, match[1], time.Local)
 		if err != nil {
 			return err
@@ -241,6 +255,7 @@ func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, erro
 		if date.After(to) || (!opts.Components && date.AddDate(0, 0, 1).Before(from)) {
 			continue
 		}
+
 		f, err := os.Open(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return err
@@ -257,6 +272,7 @@ func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, erro
 			_, err := io.WriteString(output, text)
 			return err
 		}
+
 		readErr := s.readLog(ctx, f, date, opts, from, to, lastErrors, appendLog)
 		if err := errors.Join(readErr, f.Close()); err != nil {
 			return fmt.Errorf("read log %s: %w", entry.Name(), err)
@@ -267,15 +283,18 @@ func (s snapshot) logs(ctx context.Context, create func(string) (io.Writer, erro
 
 // readLog 按时间范围输出日志，按选项脱敏，并在组件摘要中保留最近错误。
 func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts Options, from, to time.Time, lastErrors map[string]time.Time, appendLog func(string) error) error {
+	// 1. 准备整条日志的输出逻辑，让续行与首行共用时间、脱敏和归属。
 	reader := bufio.NewReader(r)
 	var record strings.Builder
 	var stamp time.Time
 	var structured *logging.Record
+
 	flush := func() error {
 		text := record.String()
 		if text == "" {
 			return nil
 		}
+
 		_, header, _ := strings.Cut(text, "] [")
 		label, body, _ := strings.Cut(header, "] ")
 		isError := strings.HasPrefix(body, "[ERRO]") || strings.HasPrefix(body, "[CRITICAL]")
@@ -290,9 +309,11 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 				text = string(encoded) + "\n"
 			}
 		}
+
 		if opts.Redact {
 			text = redactText(text)
 		}
+
 		if opts.Components && isError {
 			for i := range s.components {
 				c := &s.components[i]
@@ -309,15 +330,19 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 				}
 			}
 		}
+
 		if opts.Logs && !stamp.Before(from) && !stamp.After(to) {
 			if err := appendLog(text); err != nil {
 				return err
 			}
 		}
+
 		record.Reset()
 		structured = nil
 		return nil
 	}
+
+	// 2. 按首行切分记录；遇到下一条首行或文件结束时输出累积内容。
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -353,6 +378,7 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 			}
 			record.WriteString(line)
 		}
+
 		if errors.Is(readErr, io.EOF) {
 			return flush()
 		}
@@ -361,6 +387,7 @@ func (s snapshot) readLog(ctx context.Context, r io.Reader, date time.Time, opts
 
 // environment 统计数据目录大小，并将 Core 版本与运行环境写入归档。
 func (s snapshot) environment(ctx context.Context, files map[string][]byte) error {
+	// 1. 遍历数据目录，累计普通文件的字节数。
 	var size int64
 	err := filepath.WalkDir(s.DataDir, func(_ string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -381,6 +408,8 @@ func (s snapshot) environment(ctx context.Context, files map[string][]byte) erro
 	if err != nil {
 		return err
 	}
+
+	// 2. 综合环境变量和标记文件判断容器环境，再将结果与版本信息写入归档。
 	container := os.Getenv("container") != ""
 	for _, name := range []string{"/.dockerenv", "/run/.containerenv"} {
 		if _, err := os.Stat(name); err == nil {
@@ -389,6 +418,7 @@ func (s snapshot) environment(ctx context.Context, files map[string][]byte) erro
 			return err
 		}
 	}
+
 	return encodeFile(files, "environment.json", struct {
 		Version      string `json:"alonabot_version"`
 		OS           string `json:"os"`

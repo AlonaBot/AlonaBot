@@ -33,6 +33,7 @@ func (s *Schema) CheckI18n(config json.RawMessage) []Problem {
 
 // checkExampleTranslation 核对译文的示例结构和图片引用，并累计不符项。
 func (s *Schema) checkExampleTranslation(source, translated any, path string, problems *[]Problem) {
+	// 数组译文从源示例的对应下标开始递归校验。
 	if examples, ok := source.([]any); ok {
 		translations, ok := translated.([]any)
 		if !ok || len(translations) > len(examples) {
@@ -44,12 +45,14 @@ func (s *Schema) checkExampleTranslation(source, translated any, path string, pr
 		}
 		return
 	}
+
 	example, sourceOK := source.(orderedObject)
 	translation, ok := translated.(orderedObject)
 	if !sourceOK || !ok {
 		*problems = append(*problems, Problem{path, "example translation must match a declared example object"})
 		return
 	}
+
 	for _, attribute := range translation {
 		attributePath := joinPath(path, attribute.name)
 		switch attribute.name {
@@ -60,12 +63,14 @@ func (s *Schema) checkExampleTranslation(source, translated any, path string, pr
 				s.exampleText(attribute.value, attributePath, problems)
 				continue
 			}
+
 			segments := example.get("reply").([]any)
 			overrides, ok := attribute.value.([]any)
 			if !ok || len(overrides) > len(segments) {
 				*problems = append(*problems, Problem{attributePath, "reply translation must match the source segment array"})
 				continue
 			}
+
 			for i, override := range overrides {
 				segmentPath := fmt.Sprintf("%s[%d]", attributePath, i)
 				segment, ok := override.(orderedObject)
@@ -73,6 +78,7 @@ func (s *Schema) checkExampleTranslation(source, translated any, path string, pr
 					*problems = append(*problems, Problem{segmentPath, "expected a segment translation object"})
 					continue
 				}
+
 				sourceSegment := segments[i].(orderedObject)
 				for _, text := range segment {
 					location := joinPath(segmentPath, text.name)
@@ -108,6 +114,7 @@ func (s *Schema) checkFieldTranslations(fields []*Field, object orderedObject, p
 			*problems = append(*problems, Problem{fieldPath, "expected a field translation object"})
 			continue
 		}
+
 		for _, attribute := range attributes {
 			attributePath := joinPath(fieldPath, attribute.name)
 			switch attribute.name {
@@ -157,11 +164,13 @@ func (s *Schema) checkTemplateTranslations(templates []schemaTemplate, object or
 			*problems = append(*problems, Problem{templatePath, "translation references an undeclared template"})
 			continue
 		}
+
 		attributes, ok := p.value.(orderedObject)
 		if !ok {
 			*problems = append(*problems, Problem{templatePath, "expected a template translation object"})
 			continue
 		}
+
 		for _, attribute := range attributes {
 			attributePath := joinPath(templatePath, attribute.name)
 			switch attribute.name {

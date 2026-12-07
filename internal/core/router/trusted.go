@@ -50,6 +50,7 @@ func (e *trustedEvent) rebuild() *pb.Event {
 	ev := proto.CloneOf(e.retained)
 	bindings := ev.EventPayload
 	ev.EventPayload = proto.CloneOf(e.payload)
+
 	// 来源绑定按原分支恢复，零值也覆盖业务副本提供的同名字段。
 	switch p := bindings.GetKind().(type) {
 	case *pb.EventPayload_MessageCreated:

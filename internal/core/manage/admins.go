@@ -33,6 +33,7 @@ func (s *Service) Admins(ctx context.Context) []string {
 
 // editAdmin 校验平台与用户标识，再更新持久化的 Core Admin 名单。
 func (s *Service) editAdmin(ctx context.Context, user string, add bool) error {
+	// 1. 核对请求仍有效，并把管理员标识解析为可写入设置的平台和用户。
 	if err := ctx.Err(); err != nil {
 		return failure(err)
 	}
@@ -43,7 +44,8 @@ func (s *Service) editAdmin(ctx context.Context, user string, add bool) error {
 	if !validAdapterID(adapterID) {
 		return invalid("invalid admin adapter ID")
 	}
-	// 写回设置和更新内存列表共用一把锁，后来的管理请求只会读到成对状态。
+
+	// 2. 在管理员锁内从当前名单计算并写入新名单。写回设置和更新内存列表共用一把锁，后来的管理请求只会读到成对状态。
 	s.admins.Lock()
 	defer s.admins.Unlock()
 	users := make([]string, 0)
@@ -56,7 +58,8 @@ func (s *Service) editAdmin(ctx context.Context, user string, add bool) error {
 		users = slices.DeleteFunc(users, func(value string) bool { return value == user })
 	}
 	err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Set([]string{"admins"}, users) })
-	// Rename 后的目录同步错误仍会发布设置快照，因此总是按当前有效设置更新策略。
+
+	// 3. Rename 后的目录同步错误仍会发布设置快照，因此总是按当前有效设置更新策略，再报告写入结果。
 	admins := make([]policy.Admin, 0)
 	for _, admin := range s.opt.Settings.Settings().Admins {
 		admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})

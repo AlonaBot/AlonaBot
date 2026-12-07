@@ -182,32 +182,10 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 	payload := in.Payload
 
-	// 3. 父附件由 Core 保留；每次复制祖先链，防止独立并发调用修改同一底层切片。
-	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, TraceID: in.TraceID, Depth: 2}
-	trusted := &pb.InvocationContext{}
-	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
-		trusted.Actor = parent.Event.GetActor()
-		trusted.DefaultTarget = parent.DefaultTarget
-		trusted.ChatType = parent.Event.GetChatType()
-		invocation.Chain = slices.Clone(parent.Chain)
-		invocation.Scopes = slices.Clone(parent.Scopes)
-		invocation.SendForbidden = parent.SendForbidden
-		invocation.Event = parent.Event
-		invocation.DefaultTarget = parent.DefaultTarget
-		invocation.TraceID = parent.TraceID
-		invocation.Depth = parent.Depth + 1
-		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
-	}
-
-	invocation.Chain = append(invocation.Chain, c.PluginID)
-
-	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
-		b.metrics.Add(pluginID, "service", "cycle")
-		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "service call chain contains target plugin")
-	}
-	if invocation.Depth > b.maxDepth {
-		b.metrics.Add(pluginID, "service", "depth")
-		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "service call chain exceeds maximum depth")
+	// 3. 在唤醒目标前派生可信调用上下文，并拒绝超深或不允许重入的调用链。
+	invocation, trusted, rejected := b.serviceInvocation(c, pluginID, in, spec)
+	if rejected != nil {
+		return wire.Response{Err: rejected}
 	}
 
 	// 准入全部通过后才唤醒；等待不持转发表锁，也不占目标 Session 的业务槽。
@@ -244,29 +222,10 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		}
 	}
 
-	if invocation.ProfileID != "default" {
-		trusted.ProfileId = invocation.ProfileID
-	}
-	trusted.PluginChain = invocation.Chain
-	trusted.Scopes = invocation.Scopes
-	trusted.SendForbidden = invocation.SendForbidden
-	request := &pb.ServiceInvocation{RouteId: service.GetRouteId(), Context: trusted, Encoding: payload.Encoding, SchemaId: payload.SchemaID, SchemaVersion: payload.SchemaVersion, Payload: payload.Bytes}
-
-	// 4. 组装 ServiceInvocation。流式调用还要求目标 Session 已协商 service_stream，并写入 Core 分配的 stream_id 与服务声明的增量编码和 Schema。
-	if stream != nil {
-		if !b.router.SupportsCapability(destination, validate.CapabilityServiceStream, validate.ServiceCapabilityVersion) {
-			return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", validate.CapabilityServiceStream, validate.ServiceCapabilityVersion))
-		}
-		request.StreamId = stream.id
-		stream.encoding = spec.GetEncoding()
-		stream.schemaID = spec.GetDeltaSchemaId()
-		stream.schemaVersion = spec.GetDeltaSchemaVersion()
-	}
-
-	encoded, err := proto.Marshal(request)
-	if err != nil {
-		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service invocation failed")
+	// 4. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力。
+	outbound, rejected := b.encodeServiceInvocation(destination, service, stream, payload, invocation, trusted)
+	if rejected != nil {
+		return wire.Response{Err: rejected}
 	}
 
 	// 5. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
@@ -282,10 +241,73 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	defer finish()
 
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), TraceID: invocation.TraceID, Deadline: deadline, Attach: invocation,
-		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}})
+		Payload: outbound})
 
 	// 6. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
 	return b.serviceResult(pluginID, name, trace, service, response, err)
+}
+
+// serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
+// 每次复制祖先链和权限范围，防止独立并发调用修改同一底层切片。
+func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.Inbound, spec *pb.ServiceSpec) (*router.Invocation, *pb.InvocationContext, *pb.ErrorInfo) {
+	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, TraceID: in.TraceID, Depth: 2}
+	trusted := &pb.InvocationContext{}
+	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
+		trusted.Actor = parent.Event.GetActor()
+		trusted.DefaultTarget = parent.DefaultTarget
+		trusted.ChatType = parent.Event.GetChatType()
+		invocation.Chain = slices.Clone(parent.Chain)
+		invocation.Scopes = slices.Clone(parent.Scopes)
+		invocation.SendForbidden = parent.SendForbidden
+		invocation.Event = parent.Event
+		invocation.DefaultTarget = parent.DefaultTarget
+		invocation.TraceID = parent.TraceID
+		invocation.Depth = parent.Depth + 1
+		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
+	}
+
+	invocation.Chain = append(invocation.Chain, c.PluginID)
+
+	if !spec.GetReentrant() && slices.Contains(invocation.Chain, pluginID) {
+		b.metrics.Add(pluginID, "service", "cycle")
+		return nil, nil, failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "service call chain contains target plugin").Err
+	}
+	if invocation.Depth > b.maxDepth {
+		b.metrics.Add(pluginID, "service", "depth")
+		return nil, nil, failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "service call chain exceeds maximum depth").Err
+	}
+	return invocation, trusted, nil
+}
+
+// encodeServiceInvocation 为目标 Session 编码 ServiceInvocation；流式模式另写入增量契约。
+func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (wire.Payload, *pb.ErrorInfo) {
+	spec := service.GetService()
+	if invocation.ProfileID != "default" {
+		trusted.ProfileId = invocation.ProfileID
+	}
+	trusted.PluginChain = invocation.Chain
+	trusted.Scopes = invocation.Scopes
+	trusted.SendForbidden = invocation.SendForbidden
+	request := &pb.ServiceInvocation{RouteId: service.GetRouteId(), Context: trusted, Encoding: payload.Encoding, SchemaId: payload.SchemaID, SchemaVersion: payload.SchemaVersion, Payload: payload.Bytes}
+
+	// 流式调用要求目标 Session 已协商 service_stream，并写入 Core 分配的 stream_id 与服务声明的增量编码和 Schema。
+	if stream != nil {
+		if !b.router.SupportsCapability(destination, validate.CapabilityServiceStream, validate.ServiceCapabilityVersion) {
+			return wire.Payload{}, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", validate.CapabilityServiceStream, validate.ServiceCapabilityVersion)).Err
+		}
+		request.StreamId = stream.id
+		stream.encoding = spec.GetEncoding()
+		stream.schemaID = spec.GetDeltaSchemaId()
+		stream.schemaVersion = spec.GetDeltaSchemaVersion()
+	}
+
+	encoded, err := proto.Marshal(request)
+	if err != nil {
+		name, pluginID := spec.GetServiceName(), destination.PluginID
+		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
+		return wire.Payload{}, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service invocation failed").Err
+	}
+	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}, nil
 }
 
 // checkServiceInput 在唤醒前核对认证调用方的服务访问权、父调用权限和输入载荷。

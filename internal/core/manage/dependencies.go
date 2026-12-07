@@ -27,6 +27,7 @@ func DependencySnapshot(ctx context.Context, store *state.Store, descriptor func
 	if err != nil {
 		return manifest.Installed{}, failure(err)
 	}
+
 	in := manifest.Installed{Plugins: map[string]string{}, Adapters: map[string][]manifest.ExtensionRequirement{}, Actions: map[string][]manifest.ActionRequirement{}}
 	for _, installed := range installs {
 		if installed.Uninstalled {
@@ -39,6 +40,7 @@ func DependencySnapshot(ctx context.Context, store *state.Store, descriptor func
 		if !enabled {
 			continue
 		}
+
 		if installed.Role != state.RoleAdapter {
 			in.Plugins[installed.PluginID] = installed.Version
 			continue
@@ -78,6 +80,7 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 	if err != nil {
 		return nil, failure(err)
 	}
+
 	var affected []string
 	for _, in := range installs {
 		if in.Uninstalled || in.PluginID == target.PluginID {
@@ -90,16 +93,19 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 		if !enabled || in.Role == state.RoleAdapter || in.Role == state.RoleWebUI && in.Entrypoint == "" {
 			continue
 		}
+
 		m, err := s.manifest(ctx, in.PluginID)
 		if err != nil {
 			return nil, err
 		}
+
 		broken := false
 		for _, dependency := range m.AdapterDependencies {
 			if target.Role == state.RoleAdapter && version == "" && dependency.Required && dependency.AdapterID == target.AdapterID {
 				broken = true
 			}
 		}
+
 		for _, dependency := range m.PluginDependencies {
 			if dependency.PluginID != target.PluginID || !dependency.Required {
 				continue
@@ -113,16 +119,19 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 				broken = true
 			}
 		}
+
 		if broken {
 			affected = append(affected, in.PluginID)
 		}
 	}
+
 	slices.Sort(affected)
 	return affected, nil
 }
 
 // checkCycles 将候选声明并入现有依赖图，检查安装后是否形成环。
 func (s *Service) checkCycles(ctx context.Context, candidate *manifest.Manifest, replacing []string) error {
+	// 1. 构建安装后的依赖图，用候选声明覆盖当前版本，并排除将被替换的组件。
 	installs, err := s.opt.Store.Installs(ctx)
 	if err != nil {
 		return failure(err)
@@ -138,6 +147,8 @@ func (s *Service) checkCycles(ctx context.Context, candidate *manifest.Manifest,
 		}
 		graph[m.ID] = m
 	}
+
+	// 2. 沿必需的插件依赖深度优先遍历，遇到仍在当前访问路径上的节点时报告环路。
 	visited := map[string]int{}
 	var visit func(string, []string) error
 	visit = func(id string, path []string) error {
@@ -158,6 +169,7 @@ func (s *Service) checkCycles(ctx context.Context, candidate *manifest.Manifest,
 		visited[id] = 2
 		return nil
 	}
+
 	for id := range graph {
 		if err := visit(id, nil); err != nil {
 			return err

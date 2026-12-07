@@ -136,6 +136,7 @@ func readValue(decoder *json.Decoder, path string) (any, *Problem) {
 	if err != nil {
 		return nil, &Problem{path, "invalid JSON"}
 	}
+
 	switch token {
 	case json.Delim('{'):
 		object := orderedObject{}
@@ -148,12 +149,14 @@ func readValue(decoder *json.Decoder, path string) (any, *Problem) {
 			if object.has(name) {
 				return nil, &Problem{joinPath(path, name), "duplicate key"}
 			}
+
 			value, problem := readValue(decoder, joinPath(path, name))
 			if problem != nil {
 				return nil, problem
 			}
 			object = append(object, property{name, value})
 		}
+
 		if _, err := decoder.Token(); err != nil {
 			return nil, &Problem{path, "invalid object"}
 		}
@@ -167,6 +170,7 @@ func readValue(decoder *json.Decoder, path string) (any, *Problem) {
 			}
 			values = append(values, value)
 		}
+
 		if _, err := decoder.Token(); err != nil {
 			return nil, &Problem{path, "invalid array"}
 		}

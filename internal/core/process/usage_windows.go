@@ -97,6 +97,7 @@ func sampleSelfWindows() (TreeUsage, error) {
 
 // usage 汇总 Job Object 的 CPU 时长、活跃进程和各进程工作集；读取失败时保留部分数据。
 func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
+	// 1. 在读锁内取得 Job 的 CPU 和活跃进程数；已关闭的句柄返回空读数。
 	if err := ctx.Err(); err != nil {
 		return TreeUsage{}, err
 	}
@@ -106,6 +107,7 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 		// Job 句柄已由 release 关闭，进程树已结束。
 		return TreeUsage{}, nil
 	}
+
 	var accounting basicAccounting
 	if err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAccountingInformation,
 		uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil); err != nil {
@@ -119,7 +121,9 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 	if accounting.ActiveProcesses == 0 {
 		return usage, nil
 	}
-	// 查询 Job 内当前在途 PID 列表并汇总工作集内存；已读出的 CPU 与进程计数在后续失败时一并保留返回。
+
+	// 2. 查询 Job 内当前在途 PID 列表，为汇总工作集内存做准备。
+	// 已读出的 CPU 与进程计数在后续失败时一并保留返回。
 	capacity := max(uint32(16), accounting.ActiveProcesses+8)
 	headerBytes := unsafe.Sizeof(uint32(0)) * 2
 	ptrSize := unsafe.Sizeof(uintptr(0))
@@ -128,6 +132,8 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 		uintptr(unsafe.Pointer(&buf[0])), uint32(len(buf)), nil); err != nil {
 		return usage, fmt.Errorf("query job process list: %w", err)
 	}
+
+	// 3. 按仍存活的 PID 汇总工作集，保留局部读取失败及已有读数。
 	count := *(*uint32)(unsafe.Pointer(&buf[4]))
 	limit := min(count, capacity)
 	var errs []error
@@ -141,6 +147,7 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 		if pid == 0 {
 			continue
 		}
+
 		handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 		if err != nil {
 			// Windows 上 PID 在枚举后正常退出时 OpenProcess 返回 ERROR_INVALID_PARAMETER。
@@ -150,6 +157,7 @@ func (t *tree) usage(ctx context.Context) (TreeUsage, error) {
 			errs = append(errs, fmt.Errorf("open process %d: %w", pid, err))
 			continue
 		}
+
 		rss, memErr := processMemoryBytes(handle)
 		if memErr != nil {
 			var exitCode uint32

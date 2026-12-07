@@ -169,12 +169,14 @@ func (s *Schema) exampleField(reference string) *Field {
 		if secret, _ := f.attributes.get("secret").(bool); secret {
 			return nil
 		}
+
 		if i == len(parts)-1 {
 			if slices.Contains([]string{typeString, typeText, typeInt, typeFloat, typeBool}, f.typ) {
 				return f
 			}
 			return nil
 		}
+
 		switch f.typ {
 		case typeObject:
 			fields = f.items

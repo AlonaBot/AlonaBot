@@ -39,6 +39,7 @@ func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request) bool {
 
 // dataKVList 按键前缀与页参数从选定的受管库读取 KV 条目。
 func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, error) {
+	// 1. 核对页参数和 UTF-8 键前缀，供同一次读事务中的两个查询使用。
 	offset, limit, err := dataPage(r.URL.Query())
 	if err != nil {
 		return nil, err
@@ -47,6 +48,8 @@ func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, err
 	if !utf8.ValidString(prefix) {
 		return nil, invalid("KV prefix must be UTF-8")
 	}
+
+	// 2. 在同一数据库快照中按字节前缀计算总量、读取本页，再转换为管理响应。
 	return dataTransaction(r, selected, false, func(tx *sql.Tx) (any, error) {
 		const condition = " WHERE substr(CAST(key AS BLOB),1,?) = ?"
 		var total int64
@@ -57,6 +60,7 @@ func (s *Service) dataKVList(r *http.Request, selected *dataSelection) (any, err
 		if err != nil {
 			return nil, err
 		}
+
 		type entry struct {
 			Key       string    `json:"key"`
 			Size      int64     `json:"size"`
@@ -85,6 +89,7 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 	if err := kv.CheckKey(key); err != nil {
 		return nil, invalid(err.Error())
 	}
+
 	write := r.Method == "PUT" || r.Method == "DELETE"
 	return dataTransaction(r, selected, write, func(tx *sql.Tx) (any, error) {
 		switch r.Method {
@@ -93,6 +98,7 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 			if err := tx.QueryRowContext(r.Context(), "SELECT value FROM "+kv.Table+" WHERE key = ?", key).Scan(&value); err != nil {
 				return nil, err
 			}
+
 			response := struct {
 				ValueBase64 string  `json:"value_base64"`
 				Text        *string `json:"text,omitempty"`
@@ -102,6 +108,7 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 				response.Text = &text
 			}
 			return response, nil
+
 		case "PUT":
 			var request struct {
 				ValueBase64 *string `json:"value_base64"`
@@ -113,6 +120,7 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 			if (request.ValueBase64 == nil) == (request.Text == nil) {
 				return nil, invalid("provide exactly one of value_base64 or text")
 			}
+
 			var value []byte
 			if request.Text != nil {
 				value = []byte(*request.Text)
@@ -126,15 +134,18 @@ func (s *Service) dataKV(r *http.Request, selected *dataSelection) (any, error) 
 			if err := kv.CheckValue(value); err != nil {
 				return nil, invalid(err.Error())
 			}
+
 			if _, err := tx.ExecContext(r.Context(), "INSERT INTO "+kv.Table+" (key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", key, value, time.Now().UnixMilli()); err != nil {
 				return nil, err
 			}
+
 		case "DELETE":
 			result, err := tx.ExecContext(r.Context(), "DELETE FROM "+kv.Table+" WHERE key = ?", key)
 			if err := dataAffected(result, err); err != nil {
 				return nil, err
 			}
 		}
+
 		selected.audit = []any{"plugin_id", selected.id, "key", key}
 		return struct{}{}, nil
 	})

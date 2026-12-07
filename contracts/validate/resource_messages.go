@@ -152,6 +152,7 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 	if prepared {
 		check = AdapterFormats
 	}
+
 	extensions := slices.Concat(description.GetFormats(), description.GetExtensions())
 	return d.WalkChain(chain, target, ResourceVisitor{
 		Chain: func(chain *pb.MessageChain, _ *pb.Target) error {
@@ -165,12 +166,14 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 				if format.Name != extension.Name || format.Version != extension.Version {
 					continue
 				}
+
 				if format.Status == pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {
 					return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("adapter instance declares message format %q unsupported", format.Name)}
 				}
 				if len(format.Sources) == 0 && format.ButtonLabelLimit == nil {
 					return nil
 				}
+
 				_, err := d.rewrite(d.extensions[definitionKey{extension.Name, extension.Version}], extension.PayloadJson, target, ResourceVisitor{
 					Media: func(source *pb.MediaSource) error {
 						if safe := formatSource(format, source, prepared); safe != nil {
@@ -293,6 +296,7 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 	if bytes.Equal(before, after) {
 		return raw, nil
 	}
+
 	switch {
 	case raw[0] == '{' && before[0] == '{' && after[0] == '{':
 		var original, base, changed map[string]json.RawMessage
@@ -304,11 +308,13 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 				return nil, err
 			}
 		}
+
 		for name := range base {
 			if _, exists := changed[name]; !exists {
 				delete(original, name)
 			}
 		}
+
 		for name, next := range changed {
 			prior, exists := base[name]
 			if bytes.Equal(prior, next) {
@@ -334,6 +340,7 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 				return nil, err
 			}
 		}
+
 		if len(original) == len(base) && len(base) == len(changed) {
 			for i, next := range changed {
 				var err error

@@ -95,6 +95,7 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("message_content is required"))
 			return
 		}
+
 		s.logs.Lock()
 		defer s.logs.Unlock()
 		err := s.opt.Settings.UpdateAndApply(func(doc *settings.Document) error {
@@ -105,21 +106,25 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 		current := s.opt.Settings.Settings().LogMessageContent
 		respond(w, map[string]bool{"message_content": current}, err)
 	})
+
 	mux.HandleFunc("GET /api/v1/logs/recent", s.recentLogs)
 	mux.HandleFunc("GET /api/v1/logs/history", s.historyLogs)
 	mux.HandleFunc("GET /api/v1/logs/stream", s.streamLogs)
+
 	mux.HandleFunc("GET /api/v1/logs/levels", func(w http.ResponseWriter, r *http.Request) {
 		s.logs.Lock()
 		result := s.logLevels()
 		s.logs.Unlock()
 		respond(w, result, nil)
 	})
+
 	mux.HandleFunc("PUT /api/v1/logs/levels", func(w http.ResponseWriter, r *http.Request) {
 		var request logLevelUpdate
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
+
 		result, err := s.updateLogLevels(r.Context(), request)
 		respond(w, result, err)
 	})
@@ -155,11 +160,13 @@ func (s *Service) historyLogs(w http.ResponseWriter, r *http.Request) {
 
 // streamLogs 订阅并流式发送符合筛选条件的日志，请求结束时取消订阅。
 func (s *Service) streamLogs(w http.ResponseWriter, r *http.Request) {
+	// 1. 校验筛选条件，订阅日志并刷出 SSE 响应头；退出时取消订阅。
 	filter, err := logQuery(r)
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
+
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel() // handler 因停机或写入失败返回时，取消输出侧订阅。
 	stream := s.opt.Logs.Subscribe(ctx)
@@ -169,6 +176,8 @@ func (s *Service) streamLogs(w http.ResponseWriter, r *http.Request) {
 	if err := controller.Flush(); err != nil {
 		return
 	}
+
+	// 2. 发送匹配的记录，并保存最后一条已刷出记录的时间。
 	var last time.Time
 	for {
 		select {
@@ -178,6 +187,7 @@ func (s *Service) streamLogs(w http.ResponseWriter, r *http.Request) {
 			return
 		case record, ok := <-stream:
 			if !ok {
+				// 请求仍有效时发送回补提示。尚未刷出记录时，时间为零值。
 				if r.Context().Err() == nil {
 					encoded, err := json.Marshal(last)
 					if err != nil {
@@ -191,9 +201,11 @@ func (s *Service) streamLogs(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+
 			if !filter.match(record) {
 				continue
 			}
+
 			encoded, err := json.Marshal(record)
 			if err != nil {
 				slog.Error(fmt.Sprintf("Failed to encode a log stream record: %v", err), "error", err)
@@ -226,6 +238,7 @@ func (s *Service) logLevels() logLevels {
 
 // updateLogLevels 校验并保存级别设置，再同步实际运行级别。
 func (s *Service) updateLogLevels(ctx context.Context, request logLevelUpdate) (logLevels, error) {
+	// 1. 校验请求中的全局级别及来源覆盖，拒绝不合法的组件 ID 或级别。
 	if request.Global != nil {
 		if _, err := parseLogLevel(*request.Global, false); err != nil {
 			return logLevels{}, err
@@ -239,7 +252,9 @@ func (s *Service) updateLogLevels(ctx context.Context, request logLevelUpdate) (
 			return logLevels{}, err
 		}
 	}
-	s.logs.Lock() // 设置提交、内存阈值与一次通知共用顺序，防止后到的请求被旧通知覆盖。
+
+	// 2. 在同一日志锁内提交设置、更新内存阈值并发送通知，防止后到的请求被旧通知覆盖。
+	s.logs.Lock()
 	defer s.logs.Unlock()
 	before := s.opt.Settings.Settings()
 	saveErr := s.opt.Settings.Update(func(doc *settings.Document) error {
@@ -260,18 +275,22 @@ func (s *Service) updateLogLevels(ctx context.Context, request logLevelUpdate) (
 
 // applyLogLevels 根据设置的实际提交结果更新运行日志级别和来源覆盖，保留保存或同步错误。
 func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, before settings.Settings, saveErr error) (logLevels, error) {
+	// 1. 判断本次保存是否发布了设置。
 	current := s.opt.Settings.Settings()
+
 	// File.Update 的目录同步错误明确标示提交后失败；同值写回也可能提交并替换本次启动覆盖。
 	committed := saveErr == nil || strings.HasPrefix(saveErr.Error(), "settings saved but directory sync failed:")
 	if !committed && reflect.DeepEqual(before.LogSources, current.LogSources) && before.LogLevel == current.LogLevel {
 		return s.logLevels(), saveErr
 	}
+
+	// 2. 同步运行阈值。同一快照中的全部来源一起生效，保留未显式设置的开发来源 debug。
 	levels := s.opt.Logs.Levels()
 	globalChanged := request.Global != nil || before.LogLevel != current.LogLevel
 	if globalChanged {
 		levels.SetGlobal(current.LogLevel)
 	}
-	// 同一快照中的全部来源一起生效，保留未显式设置的开发来源 debug。
+
 	for id := range before.LogSources {
 		if _, exists := current.LogSources[id]; !exists {
 			levels.InheritSource(id)
@@ -290,6 +309,8 @@ func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, be
 			levels.SetSource(id, slog.LevelDebug)
 		}
 	}
+
+	// 3. 汇总并按 ID 排序可能受影响的来源，通知实际受影响的组件并保留各项错误。
 	installs, err := s.opt.Store.Installs(ctx)
 	resultErr := errors.Join(saveErr, err)
 	if err != nil {
@@ -312,15 +333,18 @@ func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, be
 		ordered = append(ordered, id)
 	}
 	slices.Sort(ordered)
+
 	for _, id := range ordered {
 		// 单独来源修改只通知该来源；全局更新只额外通知实际继承来源。
+		// 前后快照中配置发生变化的来源也须通知。
 		_, explicitlyChanged := request.Sources[id]
 		configured, explicit := current.LogSources[id]
 		_, development := s.opt.Development[id]
 		inherited := configured == "inherit" || (!explicit && !development)
-		if !explicitlyChanged && !(globalChanged && inherited) && before.LogSources[id] == configured {
+		if !explicitlyChanged && (!globalChanged || !inherited) && before.LogSources[id] == configured {
 			continue
 		}
+
 		if err := s.opt.NotifyLogLevel(ctx, id, logging.ProtoLevel(levels.Source(id))); err != nil {
 			slog.Error(fmt.Sprintf("Failed to notify component %s of its new log level: %v", id, err), "plugin_id", id, "error", err)
 			resultErr = errors.Join(resultErr, fmt.Errorf("notify log level for %s: %w", id, err))

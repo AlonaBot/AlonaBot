@@ -17,7 +17,7 @@ import (
 )
 
 // ErrQueueFull 表示 Core 的事件接纳队列已满。
-var ErrQueueFull = errors.New("Core event queue is full")
+var ErrQueueFull = errors.New("core event queue is full")
 
 // Sink 接纳事件而不等待 Handler；队列已满时返回 ErrQueueFull。
 type Sink interface {

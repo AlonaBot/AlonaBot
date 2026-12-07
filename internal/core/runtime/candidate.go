@@ -140,10 +140,13 @@ func (c *Runtime) RecoverJournal(ctx context.Context) ([]string, error) {
 // Reload 串行激活正式组件的 Pending；缺省导入快照，开发组件沿直接停止与启动路径执行。
 func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved bool, snapshotInput []byte) error {
 	return c.Do(ctx, func(ctx context.Context) error {
+		// 1. 在运行循环内读取目标安装身份，以区分正式候选与开发重启。
 		in, err := c.store.GetInstall(ctx, id)
 		if err != nil {
 			return err
 		}
+
+		// 2. 开发组件先把已有 Pending 写回编辑文件，再重启并丢弃已应用的 Pending。
 		if in.Source == state.DevelopmentSource {
 			configurations := config.New(c.store, c.dir)
 			pending, found, err := configurations.Pending(ctx, id)
@@ -157,6 +160,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 				if err != nil {
 					return err
 				}
+
 				_, writeErr := file.Write(pending.ConfigJSON)
 				if writeErr == nil {
 					writeErr = file.Sync()
@@ -169,17 +173,21 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 					return errors.Join(err, os.Remove(file.Name()))
 				}
 			}
+
 			if err := c.Stop(id, pb.StopReason_STOP_REASON_RELOAD); err != nil {
 				return err
 			}
 			if err := c.Start(ctx, id); err != nil {
 				return err
 			}
+
 			if found {
 				return configurations.Discard(ctx, id)
 			}
 			return nil
 		}
+
+		// 3. 正式组件走 Journal 的候选切换，沿用迁移许可与快照输入。
 		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalReload, PluginID: id,
 			ManualMigrationApproved: manualMigrationApproved, SnapshotInput: snapshotInput})
 	})

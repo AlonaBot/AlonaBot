@@ -9,6 +9,7 @@ import (
 
 // availableBuildMemory 优先取本进程 cgroup v2 到根的最小剩余额度，再回退到全局可用内存。
 func availableBuildMemory(root fs.FS) (int64, bool) {
+	// 1. 沿本进程的 cgroup v2 路径向根查找，取所有有效内存限制中的最小剩余额度。
 	const cgroups = "sys/fs/cgroup"
 	if membership, err := fs.ReadFile(root, "proc/self/cgroup"); err == nil {
 		for line := range strings.Lines(string(membership)) {
@@ -33,12 +34,15 @@ func availableBuildMemory(root fs.FS) (int64, bool) {
 					break
 				}
 			}
+
 			if found {
 				return available, true
 			}
 			break
 		}
 	}
+
+	// 2. 没有可用的 cgroup 限额时，从 proc/meminfo 读取全局可用内存。
 	if info, err := fs.ReadFile(root, "proc/meminfo"); err == nil {
 		for line := range strings.Lines(string(info)) {
 			if value, ok := strings.CutPrefix(line, "MemAvailable:"); ok {
@@ -48,5 +52,6 @@ func availableBuildMemory(root fs.FS) (int64, bool) {
 			}
 		}
 	}
+
 	return 0, false
 }

@@ -340,8 +340,9 @@ func (s *Store) AddInstall(ctx context.Context, in Install) error {
 	if in.Role == RoleAdapter && in.AdapterID == "" {
 		return errors.New("adapter installation requires adapter_id")
 	}
+
 	return s.tx(ctx, func(tx *gorm.DB) error {
-		// 2. 在单连接事务内核对平台类型唯一性并写入安装与启用状态。
+		// 2. 在单连接事务内核对平台类型唯一性，确认允许新装或以原绑定重装。
 		var rows []installation
 		if err := tx.Find(&rows).Error; err != nil {
 			return err
@@ -362,6 +363,8 @@ func (s *Store) AddInstall(ctx context.Context, in Install) error {
 				return fmt.Errorf("component %s of role %s is already installed", row.PluginID, in.Role)
 			}
 		}
+
+		// 3. 分配新的安装顺序，重装保留启用状态、代次和组件固定设置。
 		var last installation
 		err := tx.Order(clause.OrderByColumn{Column: clause.Column{Name: columnInstallSeq}, Desc: true}).Take(&last).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -373,6 +376,8 @@ func (s *Store) AddInstall(ctx context.Context, in Install) error {
 			previous.Install, previous.InstallSeq = in, sequence
 			return tx.Save(previous).Error
 		}
+
+		// 4. 首装同时创建安装记录、启用状态和需要跟踪的运行状态。
 		row := installation{Install: in, InstallSeq: sequence, CreatedAt: time.Now().UnixMilli()}
 		if err := tx.Create(&row).Error; err != nil {
 			return err

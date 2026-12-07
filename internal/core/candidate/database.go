@@ -162,6 +162,7 @@ func generationName(name string) bool {
 
 // backupDatabase 使用 SQLite Backup 将源数据库复制到候选路径，并保留关闭错误。
 func backupDatabase(ctx context.Context, source, destination string) (err error) {
+	// 1. 持有源库物理连接，为 SQLite Backup 提供独占的驱动连接。
 	db, err := sql.Open("sqlite", databaseURI(source))
 	if err != nil {
 		return err
@@ -171,6 +172,7 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 			err = errors.Join(err, closeErr)
 		}
 	}()
+
 	connection, err := db.Conn(ctx)
 	if err != nil {
 		return err
@@ -180,6 +182,8 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 			err = errors.Join(err, closeErr)
 		}
 	}()
+
+	// 2. 将源库完整复制到候选路径，完成备份并保留复制与收尾错误。
 	return connection.Raw(func(driverConnection any) error {
 		// 驱动固定为 modernc；Raw 保持物理连接独占，直到备份结束。
 		backup, err := driverConnection.(interface {
@@ -188,6 +192,7 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 		if err != nil {
 			return err
 		}
+
 		_, stepErr := backup.Step(-1)
 		finishErr := backup.Finish()
 		if stepErr != nil {
@@ -202,6 +207,7 @@ func backupDatabase(ctx context.Context, source, destination string) (err error)
 
 // checkIntegrity 核对 SQLite 完整性检查结果，保留读取与关闭错误。
 func checkIntegrity(ctx context.Context, path string) (err error) {
+	// 1. 打开候选库，并保留连接和查询游标的关闭错误。
 	db, err := sql.Open("sqlite", databaseURI(path))
 	if err != nil {
 		return err
@@ -211,6 +217,7 @@ func checkIntegrity(ctx context.Context, path string) (err error) {
 			err = errors.Join(err, closeErr)
 		}
 	}()
+
 	rows, err := db.QueryContext(ctx, "PRAGMA integrity_check")
 	if err != nil {
 		return err
@@ -220,6 +227,8 @@ func checkIntegrity(ctx context.Context, path string) (err error) {
 			err = errors.Join(err, closeErr)
 		}
 	}()
+
+	// 2. 读取完整结果；SQLite 仅返回一行 ok 时接受该候选库。
 	var results []string
 	for rows.Next() {
 		var result string
@@ -231,6 +240,7 @@ func checkIntegrity(ctx context.Context, path string) (err error) {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+
 	if len(results) != 1 || results[0] != integrityOK {
 		return fmt.Errorf("candidate integrity_check: %s", strings.Join(results, "\n"))
 	}

@@ -54,12 +54,14 @@ func (c *Runtime) checkIdle(ctx context.Context, now time.Time) error {
 
 // idleComponent 计算一次休眠资格，再用当前槽复核 Session 与代次。
 func (c *Runtime) idleComponent(ctx context.Context, in state.Install, sleep settings.Sleep, now time.Time) error {
+	// 1. 获取当前运行状态、活动快照以及适用的休眠策略。
 	runtime, err := c.store.RuntimeStatus(ctx, in.PluginID)
 	if err != nil {
 		return err
 	}
 	activity := c.waker.Activity(in.PluginID)
 	policy, snapshot := idle.Policy{}, state.RouteSnapshot{}
+
 	// 常驻、停用和已休眠插件也消费启动记录，避免无人参与空闲停止时积累历史。
 	if !in.Uninstalled && sleep.Mode != "always_on" && activity.Ready {
 		enabled, err := c.store.Enabled(ctx, in.PluginID)
@@ -73,11 +75,15 @@ func (c *Runtime) idleComponent(ctx context.Context, in state.Install, sleep set
 			}
 		}
 	}
+
+	// 2. 消费冷启动记录并计算是否允许停止。
 	canStop := c.idle.CanStop(in.PluginID, policy, runtime, activity, now)
 	c.waker.AcknowledgeColdStarts(in.PluginID, activity.ColdStartSequence)
 	if !canStop {
 		return nil
 	}
+
+	// 3. 只停止仍与活动快照和路由代次相符的运行槽。
 	running := c.current(in.PluginID)
 	if running != nil && running.activity && running.instance.Session == activity.Session && snapshot.GenerationID == running.instance.GenerationID {
 		return c.stop(running, time.Now(), host.NewStopTiming(c.values), pb.StopReason_STOP_REASON_IDLE, &activity.LastActivityAt)
@@ -88,12 +94,14 @@ func (c *Runtime) idleComponent(ctx context.Context, in state.Install, sleep set
 // ApplySleep 在运行循环中读取生效策略和运行状态，在循环外逐个等待原代次唤醒。
 // 保存成功后的部分唤醒失败一并返回，已保存设置继续生效。
 func (c *Runtime) ApplySleep(ctx context.Context) error {
+	// 1. 在运行循环内确定受新设置影响且需要唤醒的组件，保留逐项检查失败。
 	var wake []string
 	err := c.Do(ctx, func(ctx context.Context) error {
 		installs, err := c.store.Installs(ctx)
 		if err != nil {
 			return err
 		}
+
 		sleep := c.settings.Settings().Sleep
 		var result error
 		for _, in := range installs {
@@ -109,6 +117,8 @@ func (c *Runtime) ApplySleep(ctx context.Context) error {
 		}
 		return result
 	})
+
+	// 2. 离开运行循环后等待唤醒，以便唤醒流程可以使用运行循环。
 	for _, id := range wake {
 		release, wakeErr := c.waker.EnsureActive(ctx, id, 0)
 		if wakeErr != nil {

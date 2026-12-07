@@ -57,6 +57,7 @@ func hostMemoryBytesPlatform() (uint64, error) {
 
 // sampleTreesPlatform 读取 Linux procfs，汇总 Core 与各进程组的读数并保留部分采样错误。
 func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, map[*Process]TreeUsage, error) {
+	// 1. 按进程组索引待采样组件，并枚举 /proc。
 	result := make(map[*Process]TreeUsage, len(processes))
 	byPGID := make(map[int]*Process, len(processes))
 	for _, proc := range processes {
@@ -66,6 +67,7 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 		result[proc] = TreeUsage{}
 		byPGID[proc.tree.pgid] = proc
 	}
+
 	if err := ctx.Err(); err != nil {
 		return TreeUsage{}, result, err
 	}
@@ -73,12 +75,15 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 	if err != nil {
 		return TreeUsage{}, result, err
 	}
+
+	// 2. 读取各 PID 的 stat 判定进程组。采样中断时保留已有读数。
 	selfPID := os.Getpid()
 	hz, clockErr := linuxClockTicks()
 	var errs []error
 	if clockErr != nil {
 		errs = append(errs, clockErr)
 	}
+
 	var self TreeUsage
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -91,6 +96,7 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 		if err != nil || pid <= 0 {
 			continue
 		}
+
 		statRaw, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "stat"))
 		if err != nil {
 			// 退出与其他读取错误分别处理；未知归属的系统进程留给下一次枚举。
@@ -107,6 +113,8 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 		if pid != selfPID && target == nil {
 			continue
 		}
+
+		// 只为 Core 和目标进程组读取 status 并汇总读数。
 		statusRaw, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "status"))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -120,6 +128,7 @@ func sampleTreesPlatform(ctx context.Context, processes []*Process) (TreeUsage, 
 			// 先拆分整秒，避免长时间运行进程的累计 ticks 在乘纳秒时溢出。
 			cpuDuration = time.Duration(ticks/hz)*time.Second + time.Duration(ticks%hz)*time.Second/time.Duration(hz)
 		}
+
 		if pid == selfPID {
 			self = TreeUsage{CPUTime: cpuDuration, RSSBytes: rss, ProcessCount: 1}
 		}

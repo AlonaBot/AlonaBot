@@ -48,6 +48,7 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("operation_id, base_generation and base_revision are required"))
 			return
 		}
+
 		unlock := s.lock(r.PathValue("id"))
 		defer unlock()
 		operation, err := s.applyConfigLocked(r.Context(), r.PathValue("id"), request)
@@ -55,9 +56,11 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
+
 		result, err := s.configApplyResult(r.Context(), operation)
 		respond(w, result, err)
 	})
+
 	mux.HandleFunc("GET /api/v1/plugins/{id}/config/operations/{operation}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
@@ -74,6 +77,7 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
+
 		result, err := s.configApplyResult(r.Context(), operation)
 		respond(w, result, err)
 	})
@@ -332,6 +336,7 @@ func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperatio
 
 // acceptConfigResult 根据可信 Session 的结果发布有效配置或记录失败，保留尚待对账的状态。
 func (s *Service) acceptConfigResult(ctx context.Context, operation state.ConfigOperation, response *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
+	// 1. 将明确未应用的结果记为失败。状态、模式或修订不符时留待对账。
 	if response.State == "failed" {
 		return s.failConfig(ctx, operation, errors.New(response.ErrorMessage))
 	}
@@ -342,22 +347,28 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 		operation.State = "unknown"
 		return operation, s.saveConfigOperation(ctx, operation)
 	}
+
+	// 2. 先读取当前配置，再在插件状态锁内提交有效配置。
 	old, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
 	}
 	operation.ErrorMessage, operation.PublicErrorMessage = "", ""
 	unlock := s.opt.Store.LockPlugin(operation.PluginID)
+	// 提交事务沿用请求上下文的值，忽略请求取消。
 	err = s.opt.Store.CommitConfigOperation(context.WithoutCancel(ctx), operation)
 	unlock()
 	if err != nil {
 		return operation, err
 	}
+
+	// 3. 按组件来源同步配置文件；配置已提交时，把同步错误记录在已应用的操作中。
 	operation.State, operation.ErrorMessage = "applied", ""
 	in, err := s.installed(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
 	}
+
 	if in.Source == state.DevelopmentSource {
 		plain, resolveErr := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
 		if resolveErr != nil {
@@ -376,6 +387,7 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 
 // reconcileConfig 对未结束的配置操作重新读取运行结果并核对已提交状态。
 func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
+	// 1. 已结束的操作直接返回；其余操作须先获得生命周期的工作许可。
 	if operation.State == "applied" || operation.State == "failed" {
 		return operation, nil
 	}
@@ -384,6 +396,8 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 		return operation, err
 	}
 	defer doneWork()
+
+	// 2. 对重启类操作，用当前修订和配置内容判断是否已提交，再记录判定结果。
 	if operation.State == "restarting" || operation.State == "unknown" && operation.Mode == "restart" {
 		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {
@@ -396,6 +410,8 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 		}
 		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
 	}
+
+	// 3. 对 Session 内应用的操作，向原 Session 查询状态。原 Session 已结束时，只有确定尚未应用的操作记为失败。
 	plugin, caller, online := s.opt.Router.PluginSession(operation.PluginID)
 	if !online || caller.SessionKey != operation.SessionID {
 		if operation.State == "preparing" || operation.State == "prepared" {
@@ -412,6 +428,7 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 		operation.ErrorMessage = err.Error()
 		return operation, s.saveConfigOperation(context.WithoutCancel(ctx), operation)
 	}
+
 	return s.acceptConfigResult(ctx, operation, result)
 }
 

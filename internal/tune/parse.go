@@ -154,6 +154,7 @@ func (p parameter) parse(raw string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+
 	switch p.name {
 	case "SESSION_MAX_INFLIGHT", "SESSION_MAX_PAYLOAD":
 		if n > math.MaxUint32 {
@@ -170,11 +171,13 @@ func (p parameter) parse(raw string) (int64, error) {
 
 // ParseSize 解析带 B、KiB、MiB 或 GiB 后缀的非负十进制字节数，沿用 --args 的语法与错误提示。
 func ParseSize(raw string) (int64, error) {
+	// 1. 识别受支持的二进制单位，专门指出常见的十进制单位误用。
 	for _, suffix := range []string{"KB", "MB", "GB"} {
 		if strings.HasSuffix(raw, suffix) {
 			return 0, fmt.Errorf("use B, KiB, MiB or GiB instead of %s", suffix)
 		}
 	}
+
 	multiplier := int64(0)
 	digits := ""
 	for _, suffix := range []struct {
@@ -190,6 +193,8 @@ func ParseSize(raw string) (int64, error) {
 	if multiplier == 0 {
 		return 0, fmt.Errorf("expected a decimal integer with B, KiB, MiB or GiB suffix")
 	}
+
+	// 2. 解析数量并检查乘积范围，再返回字节数。
 	n, err := strconv.ParseInt(digits, 10, 64)
 	if err == nil {
 		if n < 0 {

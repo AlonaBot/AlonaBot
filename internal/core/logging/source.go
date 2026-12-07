@@ -53,13 +53,15 @@ func (s *Source) Line(_, stream string, line []byte) {
 }
 
 // parseRecord 把 SDK 写出的一行 JSON 记录转成 slog.Record：time、level、msg 必须存在且合法，
-// source 转成 *slog.Source 字段放在最前；其余字段按出现顺序保留，Core 补充的来源字段被丢弃。
+// source 转成 *slog.Source 字段放在最前；其余字段按出现顺序保留，Core 来源字段中只保留实例 ID。
 func parseRecord(line []byte) (slog.Record, bool) {
+	// 1. 逐字段解码 SDK 的 JSON 对象，保留自定义属性的出现顺序。
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.UseNumber()
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return slog.Record{}, false
 	}
+
 	var (
 		t                   time.Time
 		lv                  slog.Level
@@ -78,6 +80,7 @@ func parseRecord(line []byte) (slog.Record, bool) {
 		if err := dec.Decode(&raw); err != nil {
 			return slog.Record{}, false
 		}
+
 		switch key {
 		case slog.TimeKey:
 			var s string
@@ -115,6 +118,8 @@ func parseRecord(line []byte) (slog.Record, bool) {
 			}
 		}
 	}
+
+	// 2. 核对对象已结束且必填字段齐全，通过后组装 slog 记录。
 	// 对象之后不能再有内容。
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
 		return slog.Record{}, false
@@ -122,6 +127,7 @@ func parseRecord(line []byte) (slog.Record, bool) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) || !hasT || !hasLv || !hasMsg {
 		return slog.Record{}, false
 	}
+
 	r := slog.NewRecord(t, lv, msg, 0)
 	if src != nil {
 		r.AddAttrs(slog.Any(slog.SourceKey, src))

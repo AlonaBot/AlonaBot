@@ -79,17 +79,11 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if safe := s.checkEdit(ctx, request.Chain, instance); safe != nil {
 		return editRejected(target, safe)
 	}
-	supported := false
-	for _, capability := range instance.Capabilities() {
-		if capability.GetName() == editCapability && capability.GetSupported() {
-			supported = true
-			break
-		}
+	editor, safe := editingInstance(instance)
+	if safe != nil {
+		return editRejected(target, safe)
 	}
-	editor, ok := instance.(adapter.Editor)
-	if !supported || !ok {
-		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
-	}
+
 	// 自动回复修饰只延续文本正文；扩展正文保持其定义原生载荷。
 	if editText(request.Chain) {
 		chain, safe := s.preserveReply(caller, target, request.PlatformMessageId, request.Chain, instance)
@@ -103,41 +97,8 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 
 	// 5. 改写后仍须符合编辑片段限制，拒绝时不签发按钮、不调用平台。
-	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
-		if safe := s.checkEdit(ctx, chain, instance); safe != nil {
-			return safe
-		}
-		if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
-			return safe
-		}
-		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
-			return safe
-		}
-		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
-		if safe != nil {
-			return safe
-		}
-		return s.checkPreparation(ctx, instance, target, authorized, needed)
-	}
-	if s.hooks != nil {
-		previousHook := proto.CloneOf(request.Chain)
-		chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo {
-			if safe := s.completeReferences(instance, chain, target); safe != nil {
-				return safe
-			}
-			restoreEquivalentMarkdownOrigins(previousHook, chain)
-			if safe := check(chain); safe != nil {
-				return safe
-			}
-			previousHook = proto.CloneOf(chain)
-			return nil
-		})
-		if safe != nil {
-			return editRejected(target, safe)
-		}
-		if chain != nil {
-			request.Chain = chain
-		}
+	if safe := s.rewriteBeforeEdit(ctx, caller, target, instance, request, invocation); safe != nil {
+		return editRejected(target, safe)
 	}
 
 	// 6. 最终正文完成全部只读门禁后，再签发按钮并取得媒体消费租约。
@@ -187,6 +148,65 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		s.observe(in.TraceID, "edit", target, request.Chain, result, safe, time.Since(started))
 	}
 	return response(result, safe)
+}
+
+// editingInstance 返回同时声明编辑能力且实现编辑接口的实例。
+func editingInstance(instance adapter.Instance) (adapter.Editor, *pb.ErrorInfo) {
+	supported := false
+	for _, capability := range instance.Capabilities() {
+		if capability.GetName() == editCapability && capability.GetSupported() {
+			supported = true
+			break
+		}
+	}
+	editor, ok := instance.(adapter.Editor)
+	if !supported || !ok {
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support message editing"}
+	}
+	return editor, nil
+}
+
+// rewriteBeforeEdit 逐次校验出站 Hook 的编辑链，仅在 Hook 成功并返回链时替换 request.Chain。
+func (s *Service) rewriteBeforeEdit(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.EditRequest, invocation *router.Invocation) *pb.ErrorInfo {
+	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
+		if safe := s.checkEdit(ctx, chain, instance); safe != nil {
+			return safe
+		}
+		if safe := s.checkRenderedChain(ctx, chain, target, instance); safe != nil {
+			return safe
+		}
+		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
+			return safe
+		}
+		authorized, needed, safe := s.authorizeResources(ctx, caller, target, instance, chain)
+		if safe != nil {
+			return safe
+		}
+		return s.checkPreparation(ctx, instance, target, authorized, needed)
+	}
+	if s.hooks == nil {
+		return nil
+	}
+
+	previousHook := proto.CloneOf(request.Chain)
+	chain, safe := s.hooks.BeforeSend(ctx, pb.SendOperation_SEND_OPERATION_EDIT, request.PlatformMessageId, target, request.Chain, invocation, func(chain *pb.MessageChain) *pb.ErrorInfo {
+		if safe := s.completeReferences(instance, chain, target); safe != nil {
+			return safe
+		}
+		restoreEquivalentMarkdownOrigins(previousHook, chain)
+		if safe := check(chain); safe != nil {
+			return safe
+		}
+		previousHook = proto.CloneOf(chain)
+		return nil
+	})
+	if safe != nil {
+		return safe
+	}
+	if chain != nil {
+		request.Chain = chain
+	}
+	return nil
 }
 
 // checkEditChain 检查已渲染链恰有一条 text 或 extension 正文及可选按钮，入参保持原值。

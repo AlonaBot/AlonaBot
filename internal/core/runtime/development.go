@@ -110,47 +110,15 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, state.RuntimeFailed, "development startup failed"))
 		}
 	}()
-	if harness := inproc.HarnessFor(dir); harness != nil {
-		boot.PackageDir = harness.PackageDirs[id]
-		if instances, restricted := harness.AllowedInstances[id]; restricted {
-			if err := c.store.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {
-				return err
-			}
-		}
-	}
-	active, err := c.store.Active(ctx, id)
+
+	// 3. 为本次启动准备固定代次、配置修订与数据目录。
+	// 独立进程与同进程共用开发配置、数据库和固定代次。
+	active, err := c.prepareDevelopmentGeneration(ctx, id, generation, pluginDir, boot, schemas.config)
 	if err != nil {
-		return err
-	}
-	currentConfig, err := c.store.CurrentConfig(ctx, id)
-	if err != nil {
-		return err
-	}
-	boot.ConfigRevision = currentConfig.Revision + 1
-	if active != "" && active != generation {
-		return fmt.Errorf("dev component %s has unexpected active generation %s", id, active)
-	}
-	snapshots, err := c.store.PluginGenerationConfigs(ctx, id)
-	if err != nil {
-		return err
-	}
-	if _, exists := snapshots[generation]; !exists {
-		if err := c.store.AddGeneration(ctx, id, generation, emptyConfig); err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
-		return err
-	}
-	boot.PluginDataDir, err = preparePluginDataDir(dir, id)
-	if err != nil {
-		return err
-	}
-	if err := c.bootstrapProfiles(ctx, id, schemas.config, boot); err != nil {
 		return err
 	}
 
-	// 3. 独立进程与同进程共用开发配置、数据库和固定代次。
+	// 4. 后续启动失败且已有运行槽时尝试停止。随后为受跟踪组件记录运行失败。
 	defer func() {
 		if err != nil && c.current(id) != nil {
 			err = errors.Join(err, c.Stop(id, pb.StopReason_STOP_REASON_DISABLE))
@@ -158,41 +126,11 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}()
 
 	if entry.Executable != "" {
-		boot.PackageDir = entry.PackageDir
-		boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
-		switch entry.Manifest.MigrationMode {
-		case manifest.MigrationSelf:
-			boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
-		case manifest.MigrationVersioned:
-			boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
-		}
-		_, process, err := c.LaunchNative(ctx, install, supervisor.Spec{
-			Role: entry.Manifest.Role, AdapterID: entry.Manifest.AdapterID, PluginID: id, PluginDir: pluginDir,
-			Executable: entry.Executable, BuildDigest: digest, GenerationID: generation, Bootstrap: boot,
-			ConfigSchema: entry.Binding.Resources.ConfigSchema, I18n: entry.Binding.Resources.I18n,
-			Development: true, NewCandidate: active == "", Stdio: entry.Stdio,
-			DefaultLocale: current.DefaultLocale, Global: c.global,
-			Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(id, generation, componentLogAttrs(install)...),
-			Scheduler: c.scheduler, HTTP: c.http, MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
-		}, schemas.config, schemas.adapter)
-		if err != nil {
-			return err
-		}
-		if err := c.startInstances(ctx, c.current(id), entry.Binding.Resources.AdapterConfigSchema); err != nil {
-			return err
-		}
-		mode := "restart"
-		if active == "" {
-			mode = "new"
-		}
-		if err := c.store.SetEnabled(ctx, id, true); err != nil {
-			return err
-		}
-		logComponentStarted(install, generation, mode, process.Pid())
-		return nil
+		return c.startDevelopmentProcess(ctx, entry, install, boot, schemas, pluginDir, current.DefaultLocale, active == "")
 	}
 
-	// 4. 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
+	// 5. 为同进程 SDK 建立监听与运行槽，收到首个连接后再握手。
+	// 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
 	if err := c.recordRuntime(ctx, install, state.RuntimeWaking, "starting"); err != nil {
 		return err
 	}
@@ -212,6 +150,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		_ = listener.Close() // 入口若在拨号前返回，解除 Accept 的等待。
 		close(running.finished)
 	}()
+
 	stopAccept := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stopAccept()
 	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(c.values.PhaseHello)); err != nil {
@@ -223,6 +162,8 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	_ = listener.Close()
 	running.conn = wire.NewStreamConn(conn)
+
+	// 6. 握手完成后保存配置快照，再激活 Session。
 	limits := host.NewLimits(c.values)
 	boot.DefaultLocale = current.DefaultLocale
 	messages, problems := i18n.Parse(entry.Binding.Resources.I18n)
@@ -234,40 +175,145 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	if err != nil {
 		return err
 	}
+
 	if err := c.store.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
 		return err
 	}
 	for _, correction := range prep.Corrections {
 		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, id, correction.Reason), "plugin_id", id, "path", correction.Path, "reason", correction.Reason)
 	}
+
 	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), Global: c.global, Limits: limits, Messages: messages}
+	// 首次启动时，host.Activate 在发送 ACTIVATE 前提交 Active。
 	if active == "" {
 		activation.Commit = func(ctx context.Context) error { return c.store.CommitActive(ctx, id, "", generation) }
 	}
-	running.instance, err = host.Activate(ctx, running.conn, prep, activation)
+	return c.activateInProcessDevelopment(ctx, running, prep, activation, entry.Binding.Resources.AdapterConfigSchema)
+}
+
+// prepareDevelopmentGeneration 为固定开发代次准备 Bootstrap 的包目录、配置修订、数据目录及 Profile 覆盖。
+func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generation, pluginDir string, boot *pb.Bootstrap, schema *configschema.Schema) (string, error) {
+	// 1. 先应用进程内运行环境提供的包目录和实例许可。
+	if harness := inproc.HarnessFor(c.dir); harness != nil {
+		boot.PackageDir = harness.PackageDirs[id]
+		if instances, restricted := harness.AllowedInstances[id]; restricted {
+			if err := c.store.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {
+				return "", err
+			}
+		}
+	}
+
+	// 2. 读取本次配置修订，并在核对 Active 后登记缺失的固定开发代次。
+	active, err := c.store.Active(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	currentConfig, err := c.store.CurrentConfig(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	boot.ConfigRevision = currentConfig.Revision + 1
+	if active != "" && active != generation {
+		return "", fmt.Errorf("dev component %s has unexpected active generation %s", id, active)
+	}
+	snapshots, err := c.store.PluginGenerationConfigs(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if _, exists := snapshots[generation]; !exists {
+		if err := c.store.AddGeneration(ctx, id, generation, emptyConfig); err != nil {
+			return "", err
+		}
+	}
+
+	// 3. 准备数据目录和按本次 Schema 筛选的 Profile 覆盖，供 SDK 启动。
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		return "", err
+	}
+	boot.PluginDataDir, err = preparePluginDataDir(c.dir, id)
+	if err != nil {
+		return "", err
+	}
+	if err := c.bootstrapProfiles(ctx, id, schema, boot); err != nil {
+		return "", err
+	}
+
+	return active, nil
+}
+
+// startDevelopmentProcess 启动独立开发进程，实例启动流程返回成功后登记启用。
+func (c *Runtime) startDevelopmentProcess(ctx context.Context, entry Development, install state.Install, boot *pb.Bootstrap, schemas componentOptionSchemas, pluginDir, defaultLocale string, firstStart bool) error {
+	// 1. 用本次开发产物和迁移声明填写独立进程的启动参数。
+	boot.PackageDir = entry.PackageDir
+	boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
+	switch entry.Manifest.MigrationMode {
+	case manifest.MigrationSelf:
+		boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
+	case manifest.MigrationVersioned:
+		boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
+	}
+
+	// 2. 启动并发布 Native Session，再按配置恢复 Adapter 实例。
+	id, generation := install.PluginID, boot.GenerationId
+	_, process, err := c.LaunchNative(ctx, install, supervisor.Spec{
+		Role: entry.Manifest.Role, AdapterID: entry.Manifest.AdapterID, PluginID: id, PluginDir: pluginDir,
+		Executable: entry.Executable, BuildDigest: entry.Digest, GenerationID: generation, Bootstrap: boot,
+		ConfigSchema: entry.Binding.Resources.ConfigSchema, I18n: entry.Binding.Resources.I18n,
+		Development: true, NewCandidate: firstStart, Stdio: entry.Stdio,
+		DefaultLocale: defaultLocale, Global: c.global,
+		Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(id, generation, componentLogAttrs(install)...),
+		Scheduler: c.scheduler, HTTP: c.http, MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
+	}, schemas.config, schemas.adapter)
+	if err != nil {
+		return err
+	}
+	// 普通 Adapter 单个实例启动失败时只记录错误，组件仍可启用。
+	if err := c.startInstances(ctx, c.current(id), entry.Binding.Resources.AdapterConfigSchema); err != nil {
+		return err
+	}
+
+	mode := "restart"
+	if firstStart {
+		mode = "new"
+	}
+	if err := c.store.SetEnabled(ctx, id, true); err != nil {
+		return err
+	}
+	logComponentStarted(install, generation, mode, process.Pid())
+	return nil
+}
+
+// activateInProcessDevelopment 激活同进程 Session，发布运行槽并启动对应的 Adapter 实例。
+func (c *Runtime) activateInProcessDevelopment(ctx context.Context, running *runningComponent, prep *host.Prepared, activation host.ActivateOptions, adapterSchema []byte) error {
+	// 1. 发布激活结果；失败时唤醒等待装配的请求并交由调用方清理。
+	instance, err := host.Activate(ctx, running.conn, prep, activation)
+	running.instance = instance
 	c.publish(running)
 	if err != nil {
 		running.completeAttachment(err)
 		return err
 	}
-	if err := c.recordRuntime(ctx, install, state.RuntimeActive, "activated"); err != nil {
+	if err := c.recordRuntime(ctx, running.install, state.RuntimeActive, "activated"); err != nil {
 		running.completeAttachment(err)
 		return err
 	}
 	if err := c.attach(ctx, running); err != nil {
 		return err
 	}
-	if err := c.startInstances(ctx, running, entry.Binding.Resources.AdapterConfigSchema); err != nil {
+
+	// 2. 实例启动流程返回成功后登记启用。普通 Adapter 的单实例失败只记录错误。
+	if err := c.startInstances(ctx, running, adapterSchema); err != nil {
 		return err
 	}
-	if err := c.store.SetEnabled(ctx, id, true); err != nil {
+	if err := c.store.SetEnabled(ctx, activation.PluginID, true); err != nil {
 		return err
 	}
+
 	mode := "restart"
-	if active == "" {
+	if activation.Commit != nil {
 		mode = "new"
 	}
-	logComponentStarted(install, generation, mode, os.Getpid())
+	logComponentStarted(running.install, activation.GenerationID, mode, os.Getpid())
 	return nil
 }
 

@@ -152,16 +152,20 @@ func (o *Output) Recent(source string) []Record {
 // Subscribe 原子取得初始快照并订阅后续记录；ctx 取消或发送队列溢出时关闭返回的通道。
 // ctx 尚未取消时关闭表示 overflow，消费者应记录最后交付时间并重新读取 recent。
 func (o *Output) Subscribe(ctx context.Context) <-chan Record {
+	// 1. 同一把锁内取初始快照并登记订阅，避免漏掉交接时到达的记录。
 	b := o.buffer
 	sub := &subscription{queue: make(chan Record, b.limit), overflow: make(chan struct{})}
 	b.mu.Lock()
 	initial := b.recent("")
 	b.subscribers[sub] = struct{}{}
 	b.mu.Unlock()
+
+	// 2. 先交付初始记录，再从队列交付后续记录；仅此 goroutine 可以关闭输出。
 	out := make(chan Record)
 	go func() {
 		defer close(out) // 唯一发送者关闭通道，消费者无需与日志写入共用锁。
 		defer func() { b.mu.Lock(); delete(b.subscribers, sub); b.mu.Unlock() }()
+
 		send := func(record Record) bool {
 			select {
 			case <-sub.overflow:
@@ -177,11 +181,13 @@ func (o *Output) Subscribe(ctx context.Context) <-chan Record {
 				return true
 			}
 		}
+
 		for _, record := range initial {
 			if !send(record) {
 				return
 			}
 		}
+
 		for {
 			select {
 			case <-ctx.Done():

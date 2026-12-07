@@ -77,6 +77,7 @@ func (m *Manager) Register(mux *router.Mux) {
 
 // start 验证入站 Handler 身份，为同一调用登记一次延续。
 func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 只接受具备可信 Actor 和默认目标的入站 Handler 延续请求。
 	inv, ok := in.ParentAttach.(*router.Invocation)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "continuation requires an inbound Handler with an Actor and default Target")
@@ -84,6 +85,8 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	if err := decode(in, &pb.ContinuationStartRequest{}); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
+
+	// 2. 持锁核对 Session 与配额。配置了活动引用回调时，先取得引用再登记。
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.current(caller) {
@@ -95,6 +98,7 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	if _, exists := m.calls[inv]; exists {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "continuation already requested")
 	}
+
 	count := 0
 	for _, call := range m.calls {
 		if call.caller == caller {
@@ -104,6 +108,7 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	if count >= m.opt.Max {
 		return failure(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "continuation limit reached")
 	}
+
 	var release func()
 	if m.opt.AcquireActivity != nil {
 		var err error
@@ -112,6 +117,8 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, err.Error())
 		}
 	}
+
+	// 3. 将延续登记到原调用。
 	// 延续与原请求的有效期独立，只在释放或自身期限结束时取消。
 	lifetime, cancel := context.WithCancel(context.Background())
 	call := &continuation{caller: caller, parentID: in.ParentCallID, ctx: lifetime, cancel: cancel, release: release}
@@ -149,6 +156,7 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 
 // run 启动已登记的延续 Handler，并在结束时移除调用、取消上下文和释放保留的引用。
 func (m *Manager) run(inv *router.Invocation, call *continuation) {
+	// 1. 安排本次延续结束后的注销与引用释放，适用于未派发和派发失败。
 	defer func() {
 		call.cancel()
 		m.mu.Lock()
@@ -161,6 +169,8 @@ func (m *Manager) run(inv *router.Invocation, call *continuation) {
 			call.release()
 		}
 	}()
+
+	// 2. 在独立的延续期限内调用 Handler，失败日志只保留身份与错误码。
 	if call.ctx.Err() != nil {
 		return
 	}
@@ -169,6 +179,7 @@ func (m *Manager) run(inv *router.Invocation, call *continuation) {
 	defer cancel()
 	deadline, _ = ctx.Deadline()
 	result, err := m.opt.Call(ctx, inv, call.parentID, deadline)
+
 	// 日志只保留身份与错误码，插件参数和错误文本可能含业务数据。
 	if err != nil || result.Err != nil {
 		code := result.Err.GetCode()
@@ -259,6 +270,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 // Match 消费同一 Target 与 Actor 的下一条 message.created，并为等待 Session 准备事件。
 func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
+	// 1. 按消息类型、目标和 Actor 认领仍在当前 Session 的等待项。
 	if ev.GetEventType() != "message.created" || ev.GetActor() == nil || ev.GetTarget() == nil {
 		return false
 	}
@@ -278,11 +290,15 @@ func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 	if w == nil {
 		return false
 	}
+
+	// 2. 在锁外准备发送给等待方的事件，避免阻塞其他会话的登记。
 	prepared := ev
 	var prepareError error
 	if m.opt.Prepare != nil {
 		prepared, prepareError = m.opt.Prepare(ev, w.caller, definitions)
 	}
+
+	// 3. 持锁复查 Session。等待项仍归本次交付时，返回准备结果或对应错误。
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current := m.current(w.caller) // Prepare 在锁外执行，交付前再次复核替换与 Release 的窗口。

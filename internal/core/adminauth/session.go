@@ -9,6 +9,7 @@ import (
 
 // currentSession 返回 Cookie 会话的 CSRF、到期时间和本机首次领取状态，无有效会话时返回未认证。
 func (a *Auth) currentSession(w http.ResponseWriter, r *http.Request) {
+	// 1. 只接受当前凭证代次的有效 Cookie 会话。
 	credential, err := a.credential(r.Context())
 	if err != nil {
 		a.respondError(w, err)
@@ -23,11 +24,14 @@ func (a *Auth) currentSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+
+	// 2. 结合令牌确认状态与连接来源，向浏览器返回领取状态和会话信息。
 	confirmed, err := a.confirmed(credential.AuthGeneration)
 	if err != nil {
 		a.respondError(w, err)
 		return
 	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := json.NewEncoder(w).Encode(struct {

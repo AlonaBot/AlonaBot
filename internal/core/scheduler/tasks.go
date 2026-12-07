@@ -139,10 +139,12 @@ func (s *Scheduler) enqueue(reg *registration, queued *queuedTask) {
 
 // pump 只持锁操作库与运行记录；真正的 IPC 由新 goroutine 执行。
 func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
+	// 1. 确认当前注册仍可调度，并跳过被替换或已经在运行的排队项。
 	reg := plugin.current
 	if s.closed || reg == nil || !s.canSchedule(reg) {
 		return
 	}
+
 	for plugin.running < s.concurrency && len(reg.queue) > 0 {
 		queued := reg.queue[0]
 		reg.queue = slices.Delete(reg.queue, 0, 1)
@@ -152,7 +154,8 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 		if reg.tasks[key] != task || task.state.running != nil {
 			continue
 		}
-		// 一次性定义先事务删除；失败保留持久定义，记录错误并放弃本轮。
+
+		// 2. 一次性定义先事务删除；失败保留持久定义，记录错误并放弃本轮。
 		if !task.definition.At.IsZero() {
 			if err := s.store.DeleteTask(context.Background(), pluginID, key.name, key.key); err != nil {
 				slog.Error(fmt.Sprintf("Failed to delete one-time task %s of component %s before dispatch: %v", key.name, pluginID, err), "plugin_id", pluginID, "task_name", key.name, "key", key.key, "error", err)
@@ -164,6 +167,8 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 			}
 			delete(reg.tasks, key)
 		}
+
+		// 3. 占用运行槽并派发。
 		parent := queued.ctx
 		if parent == nil {
 			parent = context.Background()
@@ -177,7 +182,9 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 		}
 		task.state.running = run
 		plugin.running++
+
 		job := &registeredJob{routeID: "task." + key.name, jobID: "task." + key.name, state: task.state}
+
 		// 派发的时刻决定动态期限；排队时刻仍留在 ScheduledPayload。
 		go s.call(ctx, pluginID, reg, job, run, queued.scheduledAt, s.now(), &task.definition)
 	}

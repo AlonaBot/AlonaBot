@@ -84,6 +84,7 @@ func (t *task) view(withLog bool) taskView {
 // 若当前有 Core 级重启、停机或自更新在进行中，则立即返回 409 冲突而不创建任务。
 // [Service.Wait] 等待全部任务结束。
 func (s *Service) startTask(action string, run func(ctx context.Context, log io.Writer) (any, error)) (string, error) {
+	// 1. 取得生命周期工作许可并登记任务 ID，使详情和取消入口能找到任务。
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
 		return "", err
@@ -91,6 +92,8 @@ func (s *Service) startTask(action string, run func(ctx context.Context, log io.
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &task{id: rand.Text(), action: action, cancel: cancel, status: taskRunning, createdAt: time.Now()}
 	s.tasks.Store(t.id, t)
+
+	// 2. 在停机可等待的后台任务中调用 run，并用任务上下文接收取消或停机信号。
 	s.running.Go(func() {
 		defer doneWork()
 		defer cancel()
@@ -103,7 +106,10 @@ func (s *Service) startTask(action string, run func(ctx context.Context, log io.
 				}
 			}()
 		}
+
 		result, err := run(ctx, t)
+
+		// 3. 在任务锁内发布结束时间与结果，失败时保留执行错误。
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		t.finishedAt = time.Now()
@@ -135,6 +141,7 @@ func (s *Service) taskRoutes(mux *http.ServeMux) {
 			Tasks []taskView `json:"tasks"`
 		}{tasks}, nil)
 	})
+
 	mux.HandleFunc("GET /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		value, found := s.tasks.Load(r.PathValue("id"))
 		if !found {
@@ -144,6 +151,7 @@ func (s *Service) taskRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, value.(*task).view(true), nil)
 	})
+
 	// DELETE 取消运行中的任务，或移除已结束的任务记录。
 	mux.HandleFunc("DELETE /api/v1/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		value, found := s.tasks.Load(r.PathValue("id"))
@@ -151,6 +159,7 @@ func (s *Service) taskRoutes(mux *http.ServeMux) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "task not found"})
 			return
 		}
+
 		t := value.(*task)
 		t.cancel()
 		if t.view(false).Status != taskRunning {

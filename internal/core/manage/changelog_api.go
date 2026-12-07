@@ -135,7 +135,8 @@ func splitChangelog(markdown string) []changelogEntry {
 	var current *changelogEntry
 	start, offset := 0, 0
 	fence := ""
-	// 标题只在围栏代码块之外切分；正文切片保留原有换行与空白。
+
+	// 1. 扫描围栏代码块以外的版本标题，按原文偏移量切分，保留正文中的换行和空白。
 	for _, line := range strings.SplitAfter(markdown, "\n") {
 		text := strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		trimmed := strings.TrimLeft(text, " ")
@@ -156,6 +157,7 @@ func splitChangelog(markdown string) []changelogEntry {
 			offset += len(line)
 			continue
 		}
+
 		heading := changelogHeading.FindStringSubmatch(text)
 		if heading != nil && (heading[1] == "Unreleased" || manifest.ValidVersion(heading[1])) {
 			if current != nil {
@@ -170,10 +172,14 @@ func splitChangelog(markdown string) []changelogEntry {
 		}
 		offset += len(line)
 	}
+
+	// 2. 收集最后一条版本记录；末尾没有下一个标题触发切分。
 	if current != nil {
 		current.Markdown = markdown[start:]
 		entries = append(entries, *current)
 	}
+
+	// 3. 按版本倒序返回记录，同版本保持原来的顺序。
 	slices.SortStableFunc(entries, func(a, b changelogEntry) int { return -manifest.CompareChangelogVersions(a.Version, b.Version) })
 	return entries
 }

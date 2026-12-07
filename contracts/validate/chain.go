@@ -188,6 +188,7 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool
 	if typ == pb.EntityType_ENTITY_TYPE_UNSPECIFIED || !knownEnum(typ) {
 		return fmt.Errorf("unsupported entity type %d", int32(typ))
 	}
+
 	start, length := int(e.GetOffsetUtf16()), int(e.GetLengthUtf16())
 	end := start + length
 	switch {
@@ -198,6 +199,7 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool
 	case !boundary[start] || !boundary[end]:
 		return fmt.Errorf("range [%d,%d) splits a character (surrogate pair)", start, end)
 	}
+
 	isLink := typ == pb.EntityType_ENTITY_TYPE_TEXT_LINK
 	isMention := typ == pb.EntityType_ENTITY_TYPE_TEXT_MENTION
 	isPre := typ == pb.EntityType_ENTITY_TYPE_PRE
@@ -219,6 +221,7 @@ func media(src *pb.MediaSource, prepared bool) error {
 	if !prepared && src.GetMime() != "" {
 		return fmt.Errorf("media source mime is reserved for Core")
 	}
+
 	switch s := src.GetSource().(type) {
 	case *pb.MediaSource_MediaRef:
 		if s.MediaRef == "" {
@@ -299,6 +302,7 @@ func buttonRows(b *pb.ButtonsSegment) error {
 	if len(b.GetRows()) == 0 {
 		return fmt.Errorf("buttons has no rows")
 	}
+
 	for i, row := range b.GetRows() {
 		if len(row.GetButtons()) == 0 {
 			return fmt.Errorf("buttons row %d is empty", i)
@@ -338,6 +342,7 @@ func forward(f *pb.ForwardSegment, pos string, incoming, prepared bool) error {
 	if len(f.GetItems()) == 0 {
 		return fmt.Errorf("forward has no items")
 	}
+
 	for i, item := range f.GetItems() {
 		at := fmt.Sprintf("%s.forward.items[%d].", pos, i)
 		if item == nil {
@@ -352,6 +357,7 @@ func forward(f *pb.ForwardSegment, pos string, incoming, prepared bool) error {
 			}
 			continue
 		}
+
 		if err := chain(item.GetChain(), at, incoming, prepared); err != nil {
 			return err
 		}

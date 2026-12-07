@@ -40,16 +40,20 @@ type commandSync struct {
 
 // StartCommandSync 为声明支持菜单同步的运行实例发布一次菜单，并管理后续变化。
 func (r *Router) StartCommandSync(in adapter.Instance) {
+	// 1. 只为声明支持菜单同步的实例创建工作器。
 	if !slices.ContainsFunc(in.Capabilities(), func(capability *pb.Capability) bool {
 		return capability.GetName() == commandSyncCapability && capability.GetSupported()
 	}) {
 		return
 	}
+
 	ctx, cancel := context.WithCancel(r.ctx)
 	next := &commandSync{instance: in, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), operations: make(chan *menuOperation), chats: make(map[string]state.CommandMenuChat), published: make(map[string]*pb.CommandMenu), notified: make(map[menuReadyKey]bool), pending: make(map[string]bool), observed: make(map[string]bool)}
 	if controller, ok := in.(adapter.CommandMenuController); ok && controller.CommandMenuConfig() != nil {
 		next.controller = controller
 	}
+
+	// 2. 在锁内取消旧工作器并发布新工作器；相同实例的已有工作器可以继续使用。
 	r.mu.Lock()
 	if r.closed {
 		r.mu.Unlock()
@@ -67,8 +71,9 @@ func (r *Router) StartCommandSync(in adapter.Instance) {
 	}
 	r.commandSyncs[in.InstanceID()] = next
 	r.mu.Unlock()
+
+	// 3. 等旧工作器排空后再启动新一轮同步，避免跨 Session 的模式切换与写入重叠。
 	go func() {
-		// 实例替换也等待旧 worker 排空，避免跨 Session 的模式切换与写入重叠。
 		if previous != nil {
 			<-previous.done
 		}
@@ -122,11 +127,16 @@ func (r *Router) runCommandSync(state *commandSync) {
 		r.runManagedMenus(state)
 		return
 	}
+
+	// 1. 初次同步普通菜单；受管菜单由独立的对账循环维护。
 	r.syncCommands(state)
+
+	// 2. 依据调度期限更新菜单，无任务时等待唤醒或实例停止。
 	for {
 		r.mu.Lock()
 		due := state.due
 		r.mu.Unlock()
+
 		if due.IsZero() {
 			select {
 			case <-state.ctx.Done():
@@ -135,6 +145,7 @@ func (r *Router) runCommandSync(state *commandSync) {
 			}
 			continue
 		}
+
 		timer := time.NewTimer(time.Until(due))
 		select {
 		case <-state.ctx.Done():
@@ -142,6 +153,7 @@ func (r *Router) runCommandSync(state *commandSync) {
 			return
 		case <-timer.C:
 		}
+
 		r.mu.Lock()
 		state.due = time.Time{}
 		r.mu.Unlock()

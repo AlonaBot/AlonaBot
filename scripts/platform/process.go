@@ -51,6 +51,7 @@ type coreProcess struct {
 
 // startCore 启动候选 Core 并等待监听入口就绪。
 func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, error) {
+	// 1. 启动 Core 并登记日志与进程所有权，供就绪观察和后续回收。
 	var process *coreProcess
 	err := r.step("core_start", func(step *stepResult) error {
 		run := &coreRun{
@@ -60,6 +61,7 @@ func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, erro
 		r.Runs = append(r.Runs, run)
 		r.currentRun = run
 		step.Command, step.Directory = run.Command, run.Directory
+
 		file, err := os.OpenFile(run.Log, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 		if err != nil {
 			return err
@@ -70,6 +72,7 @@ func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, erro
 		if err := command.Start(); err != nil {
 			return errors.Join(err, file.Close())
 		}
+
 		run.PID = command.Process.Pid
 		process = &coreProcess{command: command, run: run, done: make(chan struct{})}
 		go func() {
@@ -87,6 +90,8 @@ func (r *report) startCore(ctx context.Context, opt options) (*coreProcess, erro
 	if err != nil {
 		return nil, err
 	}
+
+	// 2. 从日志等到监听地址；就绪失败时仍把已启动的进程交给调用方。
 	err = r.step("core_ready", func(_ *stepResult) error {
 		return observe(ctx, process, func() (bool, error) {
 			if err := process.snapshot(); err != nil {
@@ -104,6 +109,7 @@ func (c *coreProcess) snapshot() error {
 	if err != nil {
 		return err
 	}
+
 	var activations []activation
 	// 末尾尚未写完的一行留到下一次读取，完整行的解码失败直接报告。
 	lines := bytes.Split(raw, []byte("\n"))
@@ -122,6 +128,7 @@ func (c *coreProcess) snapshot() error {
 		if err := json.Unmarshal(line, &event); err != nil {
 			return fmt.Errorf("decode Core log %s: %w", c.run.Log, err)
 		}
+
 		switch {
 		case strings.HasPrefix(event.Message, "HTTP listener started"):
 			c.run.Address = event.Listen
@@ -129,6 +136,7 @@ func (c *coreProcess) snapshot() error {
 			activations = append(activations, activation{ID: event.PluginID, Generation: event.Generation, PID: event.PID})
 		}
 	}
+
 	c.run.Activations = activations
 	return nil
 }
@@ -151,7 +159,7 @@ func observe(ctx context.Context, core *coreProcess, condition func() (bool, err
 		select { // 按实际观测推进；Core 提前退出或观察期限到达立即结束。
 		case <-ticker.C:
 		case <-exited:
-			return errors.Join(fmt.Errorf("Core exited before observation completed; log: %s", core.run.Log), core.err)
+			return errors.Join(fmt.Errorf("observation ended early because Core exited; log: %s", core.run.Log), core.err)
 		case <-ctx.Done():
 			return fmt.Errorf("observation deadline: %w", ctx.Err())
 		}
@@ -178,6 +186,6 @@ func (c *coreProcess) stop() error {
 	case <-timer.C:
 		killErr := c.command.Process.Kill()
 		<-c.done
-		return errors.Join(fmt.Errorf("Core %d exceeded stop deadline; log: %s", c.run.PID, c.run.Log), killErr, c.err)
+		return errors.Join(fmt.Errorf("stop deadline exceeded by Core %d; log: %s", c.run.PID, c.run.Log), killErr, c.err)
 	}
 }

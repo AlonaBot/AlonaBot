@@ -71,6 +71,7 @@ func (r *renderer) children(n ast.Node) error {
 
 // node 将 Markdown 节点转换为平台可发送的文本和样式。
 func (r *renderer) node(n ast.Node) error {
+	// 1. 渲染能直接输出的节点，为内联样式记录子节点的起点。
 	start := r.units
 	var entity *pb.TextEntity
 	switch v := n.(type) {
@@ -146,33 +147,8 @@ func (r *renderer) node(n ast.Node) error {
 			r.entities = append(r.entities, &pb.TextEntity{Type: pb.EntityType_ENTITY_TYPE_TEXT_LINK, OffsetUtf16: start, LengthUtf16: r.units - start, Url: protoString(string(v.URL(r.source)))})
 		}
 		return nil
-	case *ast.FencedCodeBlock:
-		r.newline()
-		start = r.units
-		for i := 0; i < v.Lines().Len(); i++ {
-			s := v.Lines().At(i)
-			r.write(string(s.Value(r.source)))
-		}
-		if !r.plain && r.units > start {
-			e := &pb.TextEntity{Type: pb.EntityType_ENTITY_TYPE_PRE, OffsetUtf16: start, LengthUtf16: r.units - start}
-			if lang := v.Language(r.source); len(lang) > 0 {
-				e.Language = protoString(string(lang))
-			}
-			r.entities = append(r.entities, e)
-		}
-		r.newline()
-		return nil
-	case *ast.CodeBlock:
-		r.newline()
-		start = r.units
-		for i := 0; i < v.Lines().Len(); i++ {
-			s := v.Lines().At(i)
-			r.write(string(s.Value(r.source)))
-		}
-		if !r.plain && r.units > start {
-			r.entities = append(r.entities, &pb.TextEntity{Type: pb.EntityType_ENTITY_TYPE_PRE, OffsetUtf16: start, LengthUtf16: r.units - start})
-		}
-		r.newline()
+	case *ast.FencedCodeBlock, *ast.CodeBlock:
+		r.codeBlock(n)
 		return nil
 	case *ast.Heading:
 		r.newline()
@@ -186,28 +162,14 @@ func (r *renderer) node(n ast.Node) error {
 		r.newline()
 		return err
 	case *ast.ListItem:
-		r.newline()
-		list := v.Parent().(*ast.List)
-		marker := "- "
-		if list.IsOrdered() {
-			index := list.Start
-			for c := v.PreviousSibling(); c != nil; c = c.PreviousSibling() {
-				index++
-			}
-			marker = fmt.Sprintf("%d. ", index)
-		}
-		r.write(marker)
-		old := r.prefix
-		r.prefix += strings.Repeat(" ", len(marker))
-		err := r.children(n)
-		r.prefix = old
-		r.newline()
-		return err
+		return r.listItem(v)
 	case *ast.ThematicBreak:
 		r.newline()
 		r.write("---\n")
 		return nil
 	}
+
+	// 2. 输出容器的子节点，再按实际写入的 UTF-16 单位记录实体范围。
 	if err := r.children(n); err != nil {
 		return err
 	}
@@ -222,6 +184,8 @@ func (r *renderer) node(n ast.Node) error {
 			r.entities = append(r.entities, entity)
 		}
 	}
+
+	// 3. 完成实体范围后再写块分隔，使分隔符留在实体之外。
 	switch n.(type) {
 	case *ast.Paragraph, *ast.Heading:
 		r.newline()
@@ -232,6 +196,53 @@ func (r *renderer) node(n ast.Node) error {
 		r.newline()
 	}
 	return nil
+}
+
+// codeBlock 写出代码行及块分隔；实体模式另外登记非空代码的范围和围栏语言。
+func (r *renderer) codeBlock(n ast.Node) {
+	// 1. 在块分隔后记录实体起点，随后写入代码行和继承的前缀。
+	r.newline()
+	start := r.units
+	lines := n.Lines()
+	for i := 0; i < lines.Len(); i++ {
+		line := lines.At(i)
+		r.write(string(line.Value(r.source)))
+	}
+
+	// 2. 在写结尾分隔前记录代码范围；只有非空围栏代码实体才读取语言标记。
+	if !r.plain && r.units > start {
+		entity := &pb.TextEntity{Type: pb.EntityType_ENTITY_TYPE_PRE, OffsetUtf16: start, LengthUtf16: r.units - start}
+		if fence, ok := n.(*ast.FencedCodeBlock); ok {
+			if lang := fence.Language(r.source); len(lang) > 0 {
+				entity.Language = protoString(string(lang))
+			}
+		}
+		r.entities = append(r.entities, entity)
+	}
+	r.newline()
+}
+
+// listItem 写出列表项目标记，并仅在渲染其子节点期间使用对应缩进。
+func (r *renderer) listItem(v *ast.ListItem) error {
+	r.newline()
+	list := v.Parent().(*ast.List)
+	marker := "- "
+	if list.IsOrdered() {
+		index := list.Start
+		for c := v.PreviousSibling(); c != nil; c = c.PreviousSibling() {
+			index++
+		}
+		marker = fmt.Sprintf("%d. ", index)
+	}
+
+	r.write(marker)
+	old := r.prefix
+	r.prefix += strings.Repeat(" ", len(marker))
+	err := r.children(v)
+
+	r.prefix = old
+	r.newline()
+	return err
 }
 
 // protoString 返回字符串的地址，供可选 protobuf 字段登记存在性。

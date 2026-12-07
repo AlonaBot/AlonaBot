@@ -32,6 +32,7 @@ var grandfathered = map[string]string{
 // canonicalLocale 检查 BCP 47 语法并按 language/script/region 规范大小写；
 // extension 与 private-use 保持小写，规则与 Actor.locale 的大小写约定一致。
 func canonicalLocale(locale string) (string, error) {
+	// 1. 优先返回历史标签映射，再检查普通标签语法；纯私有标签只统一为小写。
 	lower := strings.ToLower(locale)
 	if tag, exists := grandfathered[lower]; exists {
 		return tag, nil
@@ -39,10 +40,13 @@ func canonicalLocale(locale string) (string, error) {
 	if !tagSyntax.MatchString(locale) {
 		return "", fmt.Errorf("invalid BCP 47 tag %q", locale)
 	}
+
 	parts := strings.Split(lower, "-")
 	if parts[0] == "x" {
 		return lower, nil
 	}
+
+	// 2. 按扩展边界区分变体与单字符扩展，校验重复项并统一 Script、Region 的大小写。
 	variants := make(map[string]bool)
 	singletons := make(map[string]bool)
 	extension := false
@@ -61,6 +65,7 @@ func canonicalLocale(locale string) (string, error) {
 		if extension {
 			continue
 		}
+
 		if len(part) >= 5 || len(part) == 4 && part[0] >= '0' && part[0] <= '9' {
 			if variants[part] {
 				return "", fmt.Errorf("duplicate variant %q in BCP 47 tag %q", part, locale)
@@ -72,5 +77,6 @@ func canonicalLocale(locale string) (string, error) {
 			parts[i] = strings.ToUpper(part)
 		}
 	}
+
 	return strings.Join(parts, "-"), nil
 }

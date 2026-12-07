@@ -109,12 +109,14 @@ func (f *File) Reload() (changed []string, err error) {
 
 // reload 从磁盘重新解析并发布配置，返回实际变更的设置键。
 func (f *File) reload() (changed []string, err error) {
+	// 1. 在文件锁内读取并验证磁盘配置，避免与 Update 的发布交错。
 	f.mu.Lock() // 文件读取与发布位于同一个锁区间，避免覆盖同时完成的 Update。
 	defer f.mu.Unlock()
 	content, err := os.ReadFile(f.name)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", f.name, err)
 	}
+
 	document, err := parseDocument(content)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.name, err)
@@ -123,6 +125,8 @@ func (f *File) reload() (changed []string, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.name, err)
 	}
+
+	// 2. 比较前后有效值并整理变更键，失败时保留原快照。
 	before, err := settingsValues(f.current)
 	if err != nil {
 		return nil, fmt.Errorf("compare current settings: %w", err)
@@ -137,6 +141,8 @@ func (f *File) reload() (changed []string, err error) {
 		}
 	}
 	slices.Sort(changed)
+
+	// 3. 发布新文档和有效设置，再输出校正记录。
 	f.document, f.current = document, current
 	logCorrections(current.Corrections)
 	return changed, nil

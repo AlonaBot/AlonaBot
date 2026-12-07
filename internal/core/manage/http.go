@@ -26,6 +26,7 @@ func (e *ErrNeedsConfirm) Error() string {
 
 // Handler 将管理端点全部放在相同的 Bearer 或 Cookie/CSRF 认证之后。
 func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
+	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
 	s.configRoutes(mux, auth)
 	s.debugRoutes(mux)
@@ -58,9 +59,12 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	s.packageRoutes(mux)
 	s.adminRoutes(mux)
 	s.instanceLifecycleRoutes(mux)
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
 	})
+
+	// 2. 统一认证后派发请求。依赖原始路径的入口先接管，其余请求通过路径校验后再交给 ServeMux。
 	return auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.dataKVRequest(w, r) {
 			return
@@ -71,6 +75,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 		if s.setJobPaused(w, r) {
 			return
 		}
+
 		// ServeMux 会清理路径并重定向；在此之前拒绝原始的越界或非规范路径。
 		if !validStaticPath(strings.TrimPrefix(r.URL.Path, "/")) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "management endpoint not found"})
@@ -88,11 +93,13 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 			respond(w, result, err)
 			return
 		}
+
 		var request InstallRequest
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
+
 		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v1/tasks/{id} 查询。
 		if request.Build {
 			taskID, err := s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
@@ -106,9 +113,11 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 			respondTask(w, taskID)
 			return
 		}
+
 		result, err := s.Install(r.Context(), request)
 		respond(w, result, err)
 	})
+
 	for _, action := range []string{"enable", "disable", "restart", "uninstall", "pin", "reload", "update", "rollback"} {
 		mux.HandleFunc("POST /api/v1/packages/"+action, func(w http.ResponseWriter, r *http.Request) {
 			if action == "update" && multipartUpload(r) {
@@ -116,6 +125,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 				respond(w, result, err)
 				return
 			}
+
 			var request struct {
 				ID                      string         `json:"id"`
 				ManualMigrationApproved bool           `json:"manual_migration_approved"`
@@ -133,6 +143,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 				respond(w, nil, invalid("manual_migration_approved requires reload, update or rollback"))
 				return
 			}
+
 			var err error
 			switch action {
 			case "enable":
@@ -161,6 +172,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 					respondTask(w, taskID)
 					return
 				}
+
 				result, err := s.Update(r.Context(), request.ID, request.Install, request.ManualMigrationApproved)
 				respond(w, result, err)
 				return
@@ -170,6 +182,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 			respond(w, struct{}{}, err)
 		})
 	}
+
 	mux.HandleFunc("GET /api/v1/packages", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.List(r.Context())
 		locales := pageLanguages(r.Header.Get("Accept-Language"))
@@ -218,6 +231,7 @@ func (s *Service) instanceLifecycleRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, s.CreateInstance(r.Context(), request.PackageID, request.InstanceID, request.Config, request.Confirm))
 	})
+
 	for _, action := range []string{"start", "stop", "delete"} {
 		mux.HandleFunc("POST /api/v1/adapter/instances/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
@@ -227,6 +241,7 @@ func (s *Service) instanceLifecycleRoutes(mux *http.ServeMux) {
 				respond(w, nil, err)
 				return
 			}
+
 			var err error
 			switch action {
 			case "start":

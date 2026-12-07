@@ -143,48 +143,12 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(staging)) }()
-	options, err = moduleView(ctx, options, staging, false)
+	prepared, err := prepareComponentBuild(ctx, options, staging, development, snapshot)
 	if err != nil {
 		return build, err
 	}
-	if _, err := targetGoCommand(ctx, options, "list", "-deps", ".", sdkPath); err != nil {
-		return build, err
-	}
-	virtual, err := resourceOverlay(ctx, options, staging)
-	if err != nil {
-		return build, err
-	}
-	if err := snapshot.scan(ctx, options); err != nil {
-		return build, err
-	}
+	options = prepared.options
 	result := snapshot.generated
-	binding := *result.Binding
-
-	var entry struct {
-		Name, ImportPath string
-		GoFiles          []string
-	}
-	listed, err := targetGoCommand(ctx, options, "list", "-json", ".")
-	if err != nil {
-		return build, err
-	}
-	if err := json.Unmarshal(listed, &entry); err != nil {
-		return build, fmt.Errorf("decode entry package: %w", err)
-	}
-	mode, effects, err := migrationMode(ctx, options, development)
-	if err != nil {
-		return build, err
-	}
-	target, err := overlayEntrypoint(dir, staging, entry.Name, entry.ImportPath, entry.GoFiles, build.Role, options.SourceOverlay)
-	if err != nil {
-		return build, err
-	}
-	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, options.SourceOverlay); err != nil {
-		return build, err
-	}
-	if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {
-		return build, err
-	}
 
 	// 3. 链接到临时路径，避免编译失败或运行中的旧二进制受到写入影响。
 	name := build.ID
@@ -202,7 +166,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	build.PackageManifest, err = manifest.Generate(project.Manifest, manifest.BuildInfo{
 		ManifestVersion: 1, ProtocolMinMajor: &major, ProtocolMaxMajor: &major,
 		RequiredCapabilities: &capabilities, OS: options.GOOS, Arch: options.GOARCH,
-		Entrypoint: name, MigrationMode: manifest.MigrationMode(mode), PrepareEffects: manifest.PrepareEffects(effects),
+		Entrypoint: name, MigrationMode: manifest.MigrationMode(prepared.migrationMode), PrepareEffects: manifest.PrepareEffects(prepared.prepareEffects),
 	})
 	if err != nil {
 		return build, err
@@ -223,9 +187,11 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 	executable := filepath.Join(staging, name)
-	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-o", executable, target); err != nil {
+	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-o", executable, prepared.target); err != nil {
 		return build, err
 	}
+
+	// 4. 正式构建写入包清单，WebUI 同时写入项目资源。最后发布摘要资源和入口。
 	if !development {
 		if build.Role == manifest.RoleWebUI {
 			if err := writeProjectResources(outDir, snapshot.files); err != nil {
@@ -237,20 +203,88 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		}
 	}
 	build.Executable = filepath.Join(outDir, name)
+	err = publishComponentExecutable(&build, executable, metadataPath)
+	return build, err
+}
+
+// publishComponentExecutable 保存与二进制摘要对应的资源，再发布已编译的入口。
+// build.Executable 由调用者设定；读取入口成功后更新 build.Digest，即使后续发布失败也保留该摘要。
+func publishComponentExecutable(build *Build, executable, metadataPath string) error {
 	content, err := os.ReadFile(executable)
 	if err != nil {
-		return build, err
+		return err
 	}
 	digest := sha512.Sum512_256(content)
 	build.Digest = digest[:]
 	// 资源按摘要保存，旧进程使用的资源在新构建发布期间仍然可读。
 	if err := os.Rename(metadataPath, fmt.Sprintf("%s.%x.json", build.Executable, build.Digest)); err != nil {
-		return build, err
+		return err
 	}
 	if err := os.Rename(executable, build.Executable); err != nil {
-		return build, fmt.Errorf("publish development executable: %w", err)
+		return fmt.Errorf("publish development executable: %w", err)
 	}
-	return build, nil
+	return nil
+}
+
+// componentBuildInputs 保存链接组件及生成包清单所需的临时构建输入。
+type componentBuildInputs struct {
+	options        generate.Options
+	target         string
+	migrationMode  string
+	prepareEffects string
+}
+
+// prepareComponentBuild 准备依赖、资源与入口覆盖项，由调用者负责清理 staging。
+func prepareComponentBuild(ctx context.Context, options generate.Options, staging string, development bool, snapshot *projectScan) (componentBuildInputs, error) {
+	// 1. 在临时模块视图解析目标依赖，再扫描当前 SDK 对应的资源。
+	directory := options.Dir
+	options, err := moduleView(ctx, options, staging, false)
+	if err != nil {
+		return componentBuildInputs{}, err
+	}
+	if _, err := targetGoCommand(ctx, options, "list", "-deps", ".", sdkPath); err != nil {
+		return componentBuildInputs{}, err
+	}
+	virtual, err := resourceOverlay(ctx, options, staging)
+	if err != nil {
+		return componentBuildInputs{}, err
+	}
+	if err := snapshot.scan(ctx, options); err != nil {
+		return componentBuildInputs{}, err
+	}
+	result := snapshot.generated
+	binding := *result.Binding
+
+	// 2. 按目标入口包和迁移声明生成构建 overlay。
+	var entry struct {
+		Name, ImportPath string
+		GoFiles          []string
+	}
+	listed, err := targetGoCommand(ctx, options, "list", "-json", ".")
+	if err != nil {
+		return componentBuildInputs{}, err
+	}
+	if err := json.Unmarshal(listed, &entry); err != nil {
+		return componentBuildInputs{}, fmt.Errorf("decode entry package: %w", err)
+	}
+	mode, effects, err := migrationMode(ctx, options, development)
+	if err != nil {
+		return componentBuildInputs{}, err
+	}
+	target, err := overlayEntrypoint(directory, staging, entry.Name, entry.ImportPath, entry.GoFiles, snapshot.project.Manifest.Role, options.SourceOverlay)
+	if err != nil {
+		return componentBuildInputs{}, err
+	}
+
+	// 3. 汇总入口与资源覆盖项，供后续 go build 读取。
+	if err := writeResourceOverlay(staging, virtual, []componentresources.Binding{binding}, binding.Entry, options.SourceOverlay); err != nil {
+		return componentBuildInputs{}, err
+	}
+	if err := writeBuildOverlay(filepath.Join(staging, overlayFile), options.SourceOverlay); err != nil {
+		return componentBuildInputs{}, err
+	}
+
+	return componentBuildInputs{options: options, target: target, migrationMode: mode, prepareEffects: effects}, nil
 }
 
 // overlayEntrypoint 选择构建入口，缺少 main 时生成引导代码；只在写入成功后更新 overlay。
@@ -305,10 +339,13 @@ func writeProjectResources(dir string, files map[string][]byte) error {
 
 // migrationMode 检查参与构建的本 module 中的 SDK 函数引用，包含别名和传参。
 func migrationMode(ctx context.Context, options generate.Options, development bool) (string, string, error) {
+	// 1. 根据目标构建环境枚举依赖与当前模块源码。
 	listed, err := targetGoCommand(ctx, options, "list", "-deps", "-json", ".")
 	if err != nil {
 		return "", "", err
 	}
+
+	// 2. 按依赖条目检查独立组件的导入边，并从本模块的数据库引用推导迁移声明。
 	decoder := json.NewDecoder(bytes.NewReader(listed))
 	mode, effects := manifest.MigrationNone, manifest.EffectsNone
 	var self, versioned bool
@@ -324,6 +361,7 @@ func migrationMode(ctx context.Context, options generate.Options, development bo
 		} else if err != nil {
 			return "", "", err
 		}
+
 		if !development && (pkg.ImportPath == embeddedPath || strings.HasPrefix(pkg.ImportPath, modulePath+"/internal/core/")) {
 			return "", "", fmt.Errorf("independent component imports Core package %q", pkg.ImportPath)
 		}
@@ -333,11 +371,13 @@ func migrationMode(ctx context.Context, options generate.Options, development bo
 		if pkg.Module == nil || !pkg.Module.Main {
 			continue
 		}
+
 		for _, name := range pkg.GoFiles {
 			file, err := parseBuildFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), options.SourceOverlay)
 			if err != nil {
 				return "", "", err
 			}
+
 			aliases := map[string]bool{}
 			for _, imported := range file.Imports {
 				path, err := strconv.Unquote(imported.Path.Value)
@@ -352,6 +392,7 @@ func migrationMode(ctx context.Context, options generate.Options, development bo
 					aliases[alias] = true
 				}
 			}
+
 			ast.Inspect(file, func(node ast.Node) bool {
 				var name string
 				switch fun := node.(type) {
@@ -378,8 +419,10 @@ func migrationMode(ctx context.Context, options generate.Options, development bo
 			})
 		}
 	}
+
+	// 3. 扫描完成后拒绝同时声明两种迁移模式的组件。
 	if self && versioned {
-		return "", "", errors.New("Migrate and Migrations registrations are mutually exclusive")
+		return "", "", errors.New("registrations for Migrate and Migrations are mutually exclusive")
 	}
 	return string(mode), string(effects), nil
 }

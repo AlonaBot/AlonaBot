@@ -31,6 +31,7 @@ var unescapeChat = strings.NewReplacer("%25", "%", "%23", "#")
 // settingsRoutes 注册 Core 设置、下载来源与全局拒绝名单的管理入口。
 func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	s.githubRoutes(mux)
+
 	mux.HandleFunc("GET /api/v1/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
@@ -39,10 +40,12 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 			Unknown     []string                  `json:"unknown"`
 		}{current.Corrections, current.Unknown}, nil)
 	})
+
 	mux.HandleFunc("POST /api/v1/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.admins.Lock() // Update 会重读磁盘，策略跟随同一次发布的管理员快照。
 		defer s.admins.Unlock()
 		err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Prune() })
+
 		admins := make([]policy.Admin, 0)
 		for _, admin := range s.opt.Settings.Settings().Admins {
 			admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
@@ -50,6 +53,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		s.opt.Policy.SetAdmins(admins)
 		respond(w, struct{}{}, err)
 	})
+
 	mux.HandleFunc("GET /api/v1/core/admins", func(w http.ResponseWriter, r *http.Request) { respond(w, s.Admins(r.Context()), nil) })
 	for _, method := range []string{"PUT", "DELETE"} {
 		mux.HandleFunc(method+" /api/v1/core/admins", func(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +65,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 			respond(w, struct{}{}, s.updateAdmins(users, method == "DELETE"))
 		})
 	}
+
 	mux.HandleFunc("GET /api/v1/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct {
 			Locale string `json:"default_locale"`
@@ -78,6 +83,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("default_locale is required"))
 			return
 		}
+
 		expanded, err := expandConfiguration(*request.Locale)
 		if err != nil {
 			respond(w, nil, err)
@@ -87,9 +93,11 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("default_locale must not be empty"))
 			return
 		}
+
 		err = s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Set([]string{"default_locale"}, *request.Locale) })
 		respond(w, struct{}{}, err)
 	})
+
 	mux.HandleFunc("GET /api/v1/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		respond(w, downloadSettings{&current.GoDownloadBase, &current.GoProxy, &current.Proxy}, nil)
@@ -102,6 +110,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, s.updateDownloads(request))
 	})
+
 	mux.HandleFunc("GET /api/v1/core/denies", func(w http.ResponseWriter, r *http.Request) {
 		denies, err := s.readDenies(r.Context())
 		respond(w, denies, err)
@@ -137,6 +146,8 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 		{"goproxy", request.GoProxy, settings.ValidateGoProxy},
 		{"proxy", request.Proxy, settings.ValidateProxy},
 	}
+
+	// 1. 对本次提供的字段展开环境变量，并用各自的规则校验展开值。
 	for _, field := range fields {
 		if field.value == nil {
 			continue
@@ -149,6 +160,8 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 			return invalid(field.key + ": " + err.Error())
 		}
 	}
+
+	// 2. 只写入本次提供的字段，保存请求原文以保留环境变量引用。
 	return s.opt.Settings.Update(func(doc *settings.Document) error {
 		for _, field := range fields {
 			if field.value != nil {
@@ -161,8 +174,9 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 	})
 }
 
-// updateAdmins 解析并校验管理员列表，再按请求追加或移除成员。
+// updateAdmins 校验管理员身份，按 remove 替换名单或从现有名单删除指定成员。
 func (s *Service) updateAdmins(users []string, remove bool) error {
+	// 1. 展开并校验请求中的管理员身份，整份替换时拒绝重复身份。
 	if users == nil {
 		return invalid("admins must be a string array")
 	}
@@ -181,7 +195,8 @@ func (s *Service) updateAdmins(users []string, remove bool) error {
 		}
 		resolved = append(resolved, identity)
 	}
-	// 同 CLI 的增删共用管理员锁；整份替换也由同一个设置文件与策略发布。
+
+	// 2. 同 CLI 的增删共用管理员锁；整份替换也由同一个设置文件与策略发布。
 	s.admins.Lock()
 	defer s.admins.Unlock()
 	if remove {
@@ -196,6 +211,7 @@ func (s *Service) updateAdmins(users []string, remove bool) error {
 		if err := json.Unmarshal(raw, &document); err != nil {
 			return err
 		}
+
 		remaining := make([]string, 0, len(document.Admins))
 		for _, original := range document.Admins {
 			expanded, err := expandConfiguration(original)
@@ -208,6 +224,8 @@ func (s *Service) updateAdmins(users []string, remove bool) error {
 		}
 		users = remaining
 	}
+
+	// 3. 写回名单，再按实际生效的设置刷新内存策略，即使目录同步失败也采用已发布快照。
 	err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Set([]string{"admins"}, users) })
 	admins := make([]policy.Admin, 0)
 	for _, admin := range s.opt.Settings.Settings().Admins {
@@ -255,6 +273,7 @@ func parseSubject(value string, chat bool) (string, string, error) {
 
 // updateDenies 校验用户和会话列表后，写入全局拒绝名单的增删。
 func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove bool) error {
+	// 1. 将用户和会话标识解析为全局拒绝项，全部校验通过后才修改策略。
 	if request.Users == nil || request.Chats == nil {
 		return invalid("users and chats arrays are required")
 	}
@@ -271,6 +290,8 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 			wanted = append(wanted, policy.Deny{Kind: group.kind, AdapterID: adapter, SubjectID: subject})
 		}
 	}
+
+	// 2. 在管理锁内删除指定项或替换全量名单。
 	s.admins.Lock()
 	defer s.admins.Unlock()
 	if remove {
@@ -281,6 +302,7 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 		}
 		return nil
 	}
+
 	// 先增加限制再解除旧项；任一持久化错误立即返回，保留已经提交的实际状态。
 	current, err := s.opt.Policy.Denies(ctx)
 	if err != nil {
@@ -291,6 +313,7 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 			return err
 		}
 	}
+
 	for _, entry := range current {
 		if !slices.Contains(wanted, entry) {
 			if err := s.opt.Policy.Undeny(ctx, entry.Kind, entry.AdapterID, entry.SubjectID); err != nil {
@@ -316,6 +339,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}
 		respond(w, json.RawMessage(schema.Canonical()), nil)
 	})
+
 	mux.HandleFunc("GET /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
@@ -331,6 +355,8 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 			return
 		}
+
+		// 1. 确认实例存在后，用所属组件的 Schema 准备配置与修正记录。
 		schema, err := s.opt.InstanceSchema(r.Context(), owner)
 		if err != nil {
 			respond(w, nil, err)
@@ -341,6 +367,8 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
+
+		// 2. 从准备后的设置快照读取该实例的配置和修正记录，遮盖秘密后返回。
 		group = s.opt.Settings.Settings().Adapters[adapterID]
 		raw := group.Configurations[instanceID]
 		var value map[string]any
@@ -358,6 +386,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			Unknown     []string                  `json:"unknown"`
 		}{value, group.Corrections[instanceID], group.Unknown[instanceID]}, nil)
 	})
+
 	mux.HandleFunc("POST /api/v1/adapters/{adapter_id}/instances/{instance_id}/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
@@ -371,6 +400,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 			return
 		}
+
 		unlock := s.lock(owner)
 		defer unlock()
 		schema, err := s.opt.InstanceSchema(r.Context(), owner)
@@ -381,6 +411,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		err = s.opt.Settings.Update(func(doc *settings.Document) error { return doc.PruneInstance(adapterID, instanceID, schema) })
 		respond(w, struct{}{}, err)
 	})
+
 	mux.HandleFunc("PUT /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Config json.RawMessage `json:"config"`
@@ -391,6 +422,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, s.writeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id"), request.Config))
 	})
+
 	mux.HandleFunc("DELETE /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct{}{}, s.removeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id")))
 	})
@@ -549,6 +581,7 @@ func redactSecretPath(value any, path []string) {
 	if len(path) == 0 {
 		return
 	}
+
 	if array, ok := value.([]any); ok {
 		for index, child := range array {
 			if path[0] == "*" || path[0] == strconv.Itoa(index) {
@@ -561,6 +594,7 @@ func redactSecretPath(value any, path []string) {
 		}
 		return
 	}
+
 	object, ok := value.(map[string]any)
 	if !ok {
 		return
@@ -569,6 +603,7 @@ func redactSecretPath(value any, path []string) {
 	if !found {
 		return
 	}
+
 	if len(path) == 1 {
 		object[path[0]] = secretState(child)
 		return

@@ -29,7 +29,8 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if len(instanceID) > validate.MaxPluginIDLen || !instanceName.MatchString(instanceID) {
 		return invalid("invalid adapter instance name")
 	}
-	// 实例名跨 Adapter 唯一，先串行化实例编辑，再取得包锁；删除沿用同一顺序。
+
+	// 1. 实例名跨 Adapter 唯一，先串行化实例编辑，再取得包锁；删除沿用同一顺序。
 	s.instances.Lock()
 	defer s.instances.Unlock()
 	unlock := s.lock(adapterPackageID)
@@ -41,6 +42,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if installed.Role != state.RoleAdapter || installed.Uninstalled {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "component is not an installed adapter"}
 	}
+
 	groups := s.opt.Settings.Settings().Adapters
 	group := groups[installed.AdapterID]
 	replacing := group.Package != "" && group.Package != adapterPackageID
@@ -52,6 +54,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 		slices.Sort(affected)
 		return &ErrNeedsConfirm{Affected: affected}
 	}
+
 	for adapterID, group := range groups {
 		if replacing && adapterID == installed.AdapterID {
 			continue
@@ -60,6 +63,8 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, Message: "adapter instance already exists"}
 		}
 	}
+
+	// 2. 补全配置并用展开环境变量后的值校验；保留未展开的配置供写回设置。
 	schema, err := s.opt.InstanceSchema(ctx, adapterPackageID)
 	if err != nil {
 		return failure(err)
@@ -74,6 +79,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if err := decoder.Decode(&original); err != nil {
 		return failure(err)
 	}
+
 	schema.Complete(original)
 	expanded, err := expandConfiguration(original)
 	if err != nil {
@@ -82,7 +88,8 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if err := schema.Validate(expanded.(map[string]any)); err != nil {
 		return err
 	}
-	// 创建新实例前检查已有实例，保留既有的显式修订入口。
+
+	// 3. 保留现有配置块时先检查已有实例；同一批实例仍有配置问题时，要求通过原有修订入口处理。
 	if !replacing {
 		_, problems, err := s.opt.Settings.PrepareInstances(installed.AdapterID, schema)
 		if err != nil {
@@ -92,6 +99,8 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: fmt.Sprintf("adapter instances require attention: %v", problems)}
 		}
 	}
+
+	// 4. 写入所属组件和新实例，再按已发布的配置刷新默认选择。
 	err = s.opt.Settings.Update(func(doc *settings.Document) error {
 		if replacing {
 			if err := doc.Delete([]string{"adapters", installed.AdapterID}); err != nil {
@@ -109,7 +118,8 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if err != nil && (!created || current.Package != adapterPackageID) {
 		return failure(err)
 	}
-	// Rename 后即使目录同步报错，也必须按已发布快照完成清理并保留原错误。
+
+	// 5. 清理旧运行登记，再启用组件或启动新实例。Rename 后即使目录同步报错，也必须按已发布快照完成清理并保留原错误。
 	ctx = context.WithoutCancel(ctx)
 	if replacing {
 		instances := make([]string, 0, len(group.Instances))
@@ -119,6 +129,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 		err = errors.Join(err, s.forgetInstances(ctx, group.Package, instances))
 	}
 	err = errors.Join(err, s.opt.ForgetInstance(ctx, adapterPackageID, instanceID))
+
 	enabled, readErr := s.opt.Store.Enabled(ctx, adapterPackageID)
 	if readErr != nil {
 		return failure(errors.Join(err, readErr))
@@ -142,11 +153,13 @@ func (s *Service) DeleteInstance(ctx context.Context, instanceID string) error {
 
 // removeInstance 从设置和运行登记移除指定实例，检查请求的平台归属。
 func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID string) error {
+	// 1. 查找实例归属并核对请求中的平台。
 	s.instances.Lock()
 	defer s.instances.Unlock()
 	owner, actual, err := s.instanceOwner(ctx, instanceID)
 	if err != nil {
 		var typed *validate.Error
+
 		if instanceID != "" && errors.As(err, &typed) && typed.Code == pb.ErrorCode_ERROR_CODE_NOT_FOUND {
 			// 删除可重入：设置已消失时，重试仍可清除遗留指定，并保持 404 响应。
 			if cleanupErr := s.opt.Store.DeleteInstanceState(context.WithoutCancel(ctx), []string{instanceID}); cleanupErr != nil {
@@ -158,6 +171,8 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 	if adapterID != "" && actual != adapterID {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
 	}
+
+	// 2. 锁定所属组件并停止正在运行的实例，停止失败时保留其配置。
 	adapterID = actual
 	unlock := s.lock(owner)
 	defer unlock()
@@ -166,6 +181,8 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 			return err
 		}
 	}
+
+	// 3. 删除实例及对应的默认选择，按实际发布的设置判断是否清理剩余状态。
 	defaultInstance := s.opt.Settings.Settings().Adapters[adapterID].DefaultInstance
 	err = s.opt.Settings.Update(func(doc *settings.Document) error {
 		if err := doc.Delete([]string{"adapters", adapterID, "instances", instanceID}); err != nil {
@@ -176,6 +193,7 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 		}
 		return nil
 	})
+
 	s.opt.Adapters.SetDefaults(s.opt.Settings.Settings().DefaultInstances())
 	_, retained := s.opt.Settings.Settings().Adapters[adapterID].Instances[instanceID]
 	if err != nil && retained {
@@ -196,6 +214,7 @@ func (s *Service) forgetInstances(ctx context.Context, owner string, instances [
 
 // StartInstance 通过当前配置和 schema 启动实例，只影响本次运行。
 func (s *Service) StartInstance(ctx context.Context, instanceID string) (err error) {
+	// 1. 在实例锁和组件锁内核对所属 Adapter 已激活且实例尚未运行。
 	defer finish(&err)
 	s.instances.Lock()
 	defer s.instances.Unlock()
@@ -211,6 +230,8 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	if _, exists := s.opt.Adapters.Get(instanceID); exists {
 		return existsInstance(instanceID)
 	}
+
+	// 2. 按当前 Schema 准备实例配置。发现目标实例的配置诊断时拒绝启动，并按需记录失败。
 	schema, err := s.opt.InstanceSchema(ctx, owner)
 	if err != nil {
 		return err
@@ -228,6 +249,7 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 			return err
 		}
 	}
+
 	return s.opt.StartInstance(ctx, owner, instanceID, instances[instanceID])
 }
 

@@ -53,9 +53,11 @@ func defaultGateway(table []byte) (netip.Addr, error) {
 	return netip.Addr{}, errors.New("no IPv4 default route")
 }
 
-// bootstrapConnection 只接受来自本机的直连请求。容器内宿主机经端口发布到达时，
-// 来源是容器的默认网关，因此 ALONABOT_CONTAINER=1 时额外接受该地址；Host、Origin 与转发头检查不变。
+// bootstrapConnection 检查当前连接的来源地址、请求 Host 和转发头。
+// ALONABOT_CONTAINER=1 时额外接受容器默认网关地址，以支持宿主机经端口发布访问。
+// Origin 仍由 localBootstrap 核对。
 func (a *Auth) bootstrapConnection(r *http.Request) bool {
+	// 1. 接受回环来源。容器模式下也接受默认网关地址。
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
@@ -78,6 +80,8 @@ func (a *Auth) bootstrapConnection(r *http.Request) bool {
 			return false
 		}
 	}
+
+	// 2. 请求 Host 必须是回环地址，主机名和端口还须匹配管理入口。
 	target := a.baseURL
 	target.Host = r.Host
 	if !strings.EqualFold(target.Hostname(), "localhost") && !net.ParseIP(target.Hostname()).IsLoopback() {
@@ -86,11 +90,14 @@ func (a *Auth) bootstrapConnection(r *http.Request) bool {
 	if !strings.EqualFold(target.Hostname(), a.baseURL.Hostname()) || originPort(&target) != originPort(&a.baseURL) {
 		return false
 	}
+
+	// 3. 拒绝 Forwarded、X-Forwarded-* 和 X-Real-IP 请求头。
 	for name := range r.Header {
 		if strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "x-forwarded-") || strings.EqualFold(name, "X-Real-IP") {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -101,11 +108,14 @@ func (a *Auth) localBootstrap(r *http.Request) bool {
 
 // bootstrap 向本机同源浏览器返回尚未确认的管理令牌，同时创建与当前凭证代次绑定的会话。
 func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
+	// 1. 仅同源本机请求可领取，响应不允许缓存。
 	w.Header().Set("Cache-Control", "no-store")
 	if !a.localBootstrap(r) {
 		http.Error(w, "local same-origin connection required", http.StatusForbidden)
 		return
 	}
+
+	// 2. 持有凭证锁核对代次与令牌文件，防止并发重置后发布旧令牌。
 	a.credentials.Lock()
 	defer a.credentials.Unlock()
 	credential, err := a.credential(r.Context())
@@ -122,6 +132,7 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "admin token already confirmed", http.StatusConflict)
 		return
 	}
+
 	raw, err := os.ReadFile(a.firstTokenPath)
 	if err != nil {
 		a.respondError(w, fmt.Errorf("read admin token; run admin-token reset if missing: %w", err))
@@ -132,12 +143,15 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 		a.respondError(w, fmt.Errorf("admin token file does not match current credential; run admin-token reset"))
 		return
 	}
+
+	// 3. 先保存凭证代次绑定的会话，再下发 Cookie、令牌和 CSRF。
 	now := a.now()
 	session := state.AdminSession{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(sessionLifetime).UnixMilli()}
 	if err := a.store.CreateAdminSession(r.Context(), session, now.UnixMilli()); err != nil {
 		a.respondError(w, err)
 		return
 	}
+
 	cookie := a.cookie(session.SessionID)
 	cookie.Expires = time.UnixMilli(session.ExpiresAt)
 	http.SetCookie(w, cookie)
