@@ -192,6 +192,7 @@ jobs:
             case "$path" in
               contracts/*) printf '%s\n' contracts >> "$RUNNER_TEMP/root-test-dirs" ;;
               internal/core/trust/official.yaml) printf '%s\n' internal/core/manage >> "$RUNNER_TEMP/root-test-dirs" ;;
+              internal/app/*.go) printf '%s\n' internal/app/integration >> "$RUNNER_TEMP/root-test-dirs" ;;
             esac
           done < "$RUNNER_TEMP/affected-paths"
 
@@ -385,7 +386,7 @@ jobs:
 
           for mode in build build-recovery management recovery survivor; do
             case "$mode" in
-              build|management) root=TestT09ManagementFlow ;;
+              build|management) root=TestManagementFlow ;;
               build-recovery|recovery) root=TestScenarioRecovery ;;
               survivor) root=TestRecoveryEndToEnd ;;
             esac

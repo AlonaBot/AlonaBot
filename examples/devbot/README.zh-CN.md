@@ -138,4 +138,4 @@ go run ./cmd/alonabot check examples/devbot/adapter
 go run ./cmd/alonabot test examples/devbot/plugin
 ```
 
-创建外部工程时，目标目录已有 Go module 就复用；否则 module 缺省取目录名，也可用 `--module` 指定，SDK 版本来源及 `init → build → check → test → pack` 完整步骤见 [开发文档](https://alonabot.github.io/docs/reference/cli#alonabot-init)。管理界面的开发配置写回与重启由 T-09.14 承接。
+创建外部工程时，目标目录已有 Go module 就复用；否则 module 缺省取目录名，也可用 `--module` 指定，SDK 版本来源及 `init → build → check → test → pack` 完整步骤见 [开发文档](https://alonabot.github.io/docs/reference/cli#alonabot-init)。通过管理 API 保存开发组件配置时，Core 将配置写回磁盘并重启该组件；请求携带配置修订且只修改声明了 `reload: hot` 的字段时，直接应用到运行中的组件。

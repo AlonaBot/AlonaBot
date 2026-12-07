@@ -20,7 +20,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
 | `internal/componentresources/` | 组件构建资源：按入口查找 manifest 原文、配置与实例 Schema、工具与 Service 的 JSON Schema、i18n 与 Handler 参数名。每个 Session 显式绑定本次所选资源 | 扫描与生成（归 `internal/generate`） |
 | `embedded/` | 库模式选项及 Start、Run、Wait；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
-| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`，～D-61）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
+| [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |
 | `plugintest/` | 插件测试套件：在 `go test` 中用 `embedded.Start` 启动真实 Core、测试 Adapter 与被测插件，每个 Harness 在自身范围按入口复用扫描结果，将绑定和测试 Adapter 的显式资源交给本次 Core。配置多平台账号与操作结果，按 trace 归属并行事件和媒体取件记录；Connect 经 sdk/debug 连接运行中的 Core | Core 的检查与派发（照常由 Core 执行，不另建路径） |

@@ -17,12 +17,12 @@ import (
 // TestAdapterResourcesAcrossProcesses 验证原生扩展资源经真实 Core、Adapter 和插件完成授权与读取。
 func TestAdapterResourcesAcrossProcesses(t *testing.T) {
 	// 1. 原样示例 Adapter 声明媒体格式、媒体事件及平台读取能力。
-	plugin, adapter, dir := t13Example(t)
+	plugin, adapter, dir := prepareDevbotExample(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), resourceProbe)
 	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
-	t13AdapterSession(t, c)
+	devbotAdapterSession(t, c)
 
 	// 2. 真实平台输入先登记对象，插件通过逐 Session 授权的令牌读取内容并类型化回复。
 	content := []byte("native extension media")
@@ -42,7 +42,7 @@ func TestAdapterResourcesAcrossProcesses(t *testing.T) {
 	if readErr != nil || closeErr != nil || response.StatusCode != http.StatusNoContent {
 		t.Fatalf("inject media: %d %s %v %v\n%s", response.StatusCode, body, readErr, closeErr, c.log())
 	}
-	_, status, body := t13Request(t, c, dir, http.MethodGet, "/plugins/alonabot-plugin-devbot/resource-result")
+	_, status, body := devbotRequest(t, c, dir, http.MethodGet, "/plugins/alonabot-plugin-devbot/resource-result")
 	var report struct {
 		Text, Token, Error string
 		Result             *message.SendResult

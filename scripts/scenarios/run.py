@@ -27,7 +27,7 @@ def replace_once(source, old, new):
 # fixture_source 保留管理验收的组件构建片段，改为把归档写入调用方指定的目录。
 def fixture_source(source):
     # 包构建辅助保留原实现；只把输出从 t.TempDir 改为调用者指定的目录。
-    function = source[source.index("func TestT09ManagementFlow(") :]
+    function = source[source.index("func TestManagementFlow(") :]
     function = function[: function.index("\tfirstPackage, secondPackage, thirdPackage :=")]
     function = replace_once(
         function,
@@ -210,7 +210,7 @@ def run(args):
     source = TEST.read_text()
     harness = HARNESS.read_text()
     packages = []
-    selected = "^TestT09ManagementFlow$"
+    selected = "^TestManagementFlow$"
     if args.scenario in ("build-recovery", "recovery", "survivor"):
         source = RECOVERY_TEMPLATE.read_text() + EVIDENCE_HELPERS
         selected = "^TestScenarioRecovery$"

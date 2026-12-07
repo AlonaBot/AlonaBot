@@ -26,7 +26,7 @@ import (
 
 const (
 	externalResourceSDK     = "github.com/AlonaBot/AlonaBot"
-	externalResourceVersion = "v0.0.0-t13"
+	externalResourceVersion = "v0.0.0-resource-fixture"
 )
 
 // TestExternalResourceBuild 验证外部工程用缓存 SDK 与工作区 SDK 构建和启动组件。
@@ -102,7 +102,7 @@ func TestExternalResourceBuild(t *testing.T) {
 	c := startDevelopmentCore(t, data, standalone, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
-	t13Reply(t, c, data, "/stream sample", "Hello from devbot!:sample:sample")
+	waitDevbotReply(t, c, data, "/stream sample", "Hello from devbot!:sample:sample")
 	stopTestCore(t, c)
 
 	pack := t.TempDir()

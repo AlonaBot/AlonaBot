@@ -66,7 +66,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 		run := &scenarioRun{Name: name, Directory: directory}
 		fixtures.Runs = append(fixtures.Runs, run)
 		args := []string{name, "--alonabot", opt.core, "--data-dir", directory}
-		tests := []string{"TestT09ManagementFlow"}
+		tests := []string{"TestManagementFlow"}
 		if name == "management" {
 			for _, version := range []string{"1.0.0", "2.0.0", "3.0.0"} {
 				args = append(args, filepath.Join(packages, version, "package.tar.gz"))

@@ -138,4 +138,4 @@ go run ./cmd/alonabot check examples/devbot/adapter
 go run ./cmd/alonabot test examples/devbot/plugin
 ```
 
-An external project reuses an existing Go module in the target directory; otherwise the module defaults to the directory name, or can be set with `--module`. See the [development guide](https://alonabot.github.io/en/docs/reference/cli#alonabot-init) for SDK version selection and the full `init → build → check → test → pack` flow. T-09.14 covers development configuration writeback and restarts through the management UI.
+An external project reuses an existing Go module in the target directory; otherwise the module defaults to the directory name, or can be set with `--module`. See the [development guide](https://alonabot.github.io/en/docs/reference/cli#alonabot-init) for SDK version selection and the full `init → build → check → test → pack` flow. The management API writes development component configuration to disk and restarts the component when saved; when the request carries the config revision and changes only fields declared with `reload: hot`, they are applied to the running component.

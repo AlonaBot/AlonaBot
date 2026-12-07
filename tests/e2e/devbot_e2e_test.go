@@ -19,45 +19,45 @@ import (
 
 // TestDevelopmentExample 验证真实示例的翻译热部署与开发、安装组件混合运行的连续性。
 func TestDevelopmentExample(t *testing.T) {
-	plugin, adapter, dir := t13Example(t)
+	plugin, adapter, dir := prepareDevbotExample(t)
 	c := startDevelopmentCore(t, dir, plugin, adapter, "--reload", "--log-format", "json", "--args", "DEV_RELOAD_POLL=50ms")
 	pluginPID := c.waitActivation("alonabot-plugin-devbot").PID
 	adapterPID := c.waitActivation("alonabot-adapter-devbot").PID
 	corePID := c.cmd.Process.Pid
-	adapterSession := t13AdapterSession(t, c)
-	t13Reply(t, c, dir, "/hello", "Hello from devbot!")
+	adapterSession := devbotAdapterSession(t, c)
+	waitDevbotReply(t, c, dir, "/hello", "Hello from devbot!")
 
 	// 1. 通过管理 CLI 启用真实签名包，保留其进程与 Session 的观察依据。
 	c.management(t, dir, "", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
 	c.management(t, dir, "", "enable", "demo")
 	installedPID := c.waitActivation("demo").PID
 	installedSession := lastSession(t, c)
-	pageState := t13Page(t, c, dir)
-	t13Reply(t, c, dir, "/ping", "pong")
+	pageState := installedDemoPageState(t, c, dir)
+	waitDevbotReply(t, c, dir, "/ping", "pong")
 
 	// 2. 只改翻译资源，回复与开发插件 PID 必须变化，其他组件保持连续。
 	path := filepath.Join(plugin, "i18n", "en-US.json")
 	developmentWrite(t, path, strings.ReplaceAll(string(developmentRead(t, path)), "Hello from devbot!", "Reloaded translation!"))
-	t13Reply(t, c, dir, "/hello", "Reloaded translation!")
+	waitDevbotReply(t, c, dir, "/hello", "Reloaded translation!")
 	if c.waitActivation("alonabot-plugin-devbot").PID == pluginPID {
 		t.Fatal("translation change did not replace plugin process")
 	}
 	if c.cmd.Process.Pid != corePID || c.waitActivation("alonabot-adapter-devbot").PID != adapterPID || c.waitActivation("demo").PID != installedPID {
 		t.Fatalf("translation change restarted an unrelated process:\n%s", c.log())
 	}
-	if t13AdapterSession(t, c) != adapterSession || strings.Count(c.log(), "loopback instance started") != 1 {
+	if devbotAdapterSession(t, c) != adapterSession || strings.Count(c.log(), "loopback instance started") != 1 {
 		t.Fatalf("Adapter Session or instance restarted:\n%s", c.log())
 	}
-	if got := t13Page(t, c, dir); got != pageState || lastSession(t, c) != installedSession {
+	if got := installedDemoPageState(t, c, dir); got != pageState || lastSession(t, c) != installedSession {
 		t.Fatal("installed plugin Session changed")
 	}
-	t13Reply(t, c, dir, "/ping", "pong")
+	waitDevbotReply(t, c, dir, "/ping", "pong")
 	t.Logf("Core PID=%d; Adapter PID=%d Session=%s; installed PID=%d Session=%s; translation plugin PID=%d -> %d", corePID, adapterPID, adapterSession, installedPID, installedSession, pluginPID, c.waitActivation("alonabot-plugin-devbot").PID)
 	stopTestCore(t, c)
 }
 
-// t13Example 定位库模式示例并准备本地构建与运行。
-func t13Example(t *testing.T) (string, string, string) {
+// prepareDevbotExample 定位库模式示例并准备本地构建与运行。
+func prepareDevbotExample(t *testing.T) (string, string, string) {
 	t.Helper()
 	repository, err := filepath.Abs("../..")
 	if err != nil {
@@ -99,8 +99,8 @@ func t13Example(t *testing.T) (string, string, string) {
 	return filepath.Join(project, "plugin"), filepath.Join(project, "adapter"), dir
 }
 
-// t13Request 向示例 Core 发送测试用 HTTP 请求。
-func t13Request(t *testing.T, c *core, dir, method, path string) (http.Header, int, []byte) {
+// devbotRequest 向示例 Core 发送测试用 HTTP 请求。
+func devbotRequest(t *testing.T, c *core, dir, method, path string) (http.Header, int, []byte) {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), method, "http://"+c.address()+path, nil)
 	if err != nil {
@@ -120,8 +120,8 @@ func t13Request(t *testing.T, c *core, dir, method, path string) (http.Header, i
 	return response.Header, response.StatusCode, body
 }
 
-// t13Reply 等待示例组件回送对应的消息。
-func t13Reply(t *testing.T, c *core, dir, text, want string) {
+// waitDevbotReply 等待示例组件回送对应的消息。
+func waitDevbotReply(t *testing.T, c *core, dir, text, want string) {
 	t.Helper()
 	path := filepath.Join(dir, "sent-one")
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -129,7 +129,7 @@ func t13Reply(t *testing.T, c *core, dir, text, want string) {
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		_, status, body := t13Request(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-devbot/inject?instance=one&text="+url.QueryEscape(text))
+		_, status, body := devbotRequest(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-devbot/inject?instance=one&text="+url.QueryEscape(text))
 		if status != http.StatusNoContent {
 			t.Fatalf("inject: %d %s\n%s", status, body, c.log())
 		}
@@ -147,8 +147,8 @@ func t13Reply(t *testing.T, c *core, dir, text, want string) {
 	}
 }
 
-// t13AdapterSession 在管理输出中查找示例内置 Adapter 实例。
-func t13AdapterSession(t *testing.T, c *core) string {
+// devbotAdapterSession 在管理输出中查找示例内置 Adapter 实例。
+func devbotAdapterSession(t *testing.T, c *core) string {
 	t.Helper()
 	c.waitFor(`"msg":"loopback instance started"`)
 	var session string
@@ -168,10 +168,10 @@ func t13AdapterSession(t *testing.T, c *core) string {
 	return session
 }
 
-// t13Page 请求示例插件的页面，核对响应后返回生命周期回调状态。
-func t13Page(t *testing.T, c *core, dir string) string {
+// installedDemoPageState 请求示例插件的页面，核对响应后返回生命周期回调状态。
+func installedDemoPageState(t *testing.T, c *core, dir string) string {
 	t.Helper()
-	header, status, body := t13Request(t, c, dir, http.MethodGet, "/plugins/demo/page")
+	header, status, body := devbotRequest(t, c, dir, http.MethodGet, "/plugins/demo/page")
 	state := header.Get("X-Lifecycle-Callback-State")
 	if status != http.StatusOK || !strings.Contains(string(body), "Lifecycle") || state == "" {
 		t.Fatalf("installed page: %d %s %v", status, body, header)
