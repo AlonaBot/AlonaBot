@@ -185,12 +185,13 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.media.AddReadServices(a.mux, a.adapters, a.router, a.store.AdapterInstanceAllowed)
 }
 
-// assembleServices 登记会话、工具和事件总线的固定 RPC，并让工具调用和其余请求共享 Broker。
+// assembleServices 登记会话、渲染设置、工具和事件总线的固定 RPC，并让工具调用和其余请求共享 Broker。
 func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	acquireActivity func(router.Caller) (func(), error), ensureActive func(context.Context, string, int64) (func(), error),
 ) {
-	// 1. 登记会话、工具目录与事件总线的固定 RPC。
+	// 1. 登记只有 Core 能提供的固定服务。
 	conversation.New(a.store).Register(a.mux)
+	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, a.agentID)
 	a.tools.SetProfile(profiles.ToolProfile)
 	a.tools.Register(a.mux)
@@ -202,6 +203,19 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
 		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
 	a.mux.Forward(a.broker.Call)
+}
+
+// renderSettings 将当前渲染设置交给已通过业务门禁的真实组件 Session。
+func (a *assembly) renderSettings(_ context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	if caller.SessionKey == "" || caller.PluginID == router.DebugCallerID {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "render settings require a component session"}}
+	}
+	if in.Payload.SchemaID != "" {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "render settings request takes no payload"}}
+	}
+
+	endpoint, token := a.settings.RenderSettings()
+	return wire.Response{Payload: wire.RenderSettingsPayload(endpoint, token)}
 }
 
 // assembleOptions 构造动态选项服务，查询时读取当前 runtime 的 Schema 和已配置实例。

@@ -15,6 +15,7 @@
 - [验证改动](verification.md)：提交前钩子与按改动选择的检查
 - [GitHub Actions](github-actions.md)：CI 工作流与各项检查
 - [开发运行与热部署](dev-run.md)：构建、开发运行与热部署
+- [渲染图片](rendering.md)：从 HTML、Markdown 和模板生成图片，交给媒体 SDK 发送
 - [登记命令、消息匹配和定时任务](route-registration.md)：参数推导、回调类型与迁移
 - [按回调选择 Context](contexts.md)：各回调的 Context 类型与可用操作
 - [协议与会话行为](protocol-behavior.md)：协议版本、帧、会话与调用行为

@@ -54,3 +54,7 @@ go run ./cmd/alonabot build examples/plugins/media --out /tmp/alonabot-media
 ```
 
 `New()` only registers behavior, with every registration explicit. The original `/media` uses `c.Send` for the full `SendResult`, saves the editable text handle, then handles button clicks. `/caption` demonstrates struct arguments and subplugins without retaining send receipts. English and Chinese button labels and prompts come from i18n resources.
+
+## Render a text card
+
+Configure the [Core rendering service](../../../docs/agent/reference/management/settings.md#渲染服务) and send `/render Hello`. The plugin escapes the text with `html/template`, sends the styles and image from `embed.FS`, and replies with the rendered card. If the service is not configured or the token is wrong, the command asks you to check the Core settings.

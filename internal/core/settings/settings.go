@@ -82,6 +82,8 @@ type Settings struct {
 	GitHubDownloadPrefix string
 	GoDownloadBase       string // Go 发行版目录，以 / 结尾。
 	GoProxy              string // 源码构建使用的 GOPROXY。
+	renderEndpoint       string
+	renderToken          *string // 间接保存凭据，格式化设置快照时只显示指针。
 	Admins               []Admin
 	CommandPrefixes      []string
 	Reply                Reply
@@ -212,6 +214,7 @@ func defaultDocument() ([]byte, error) {
 		"trusted_proxies": []string{}, "proxy": s.Proxy, "admins": []string{},
 		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
+		"render":           map[string]string{"endpoint": s.renderEndpoint, "token": ""},
 		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
@@ -304,7 +307,7 @@ func readCorrectedMapping(root, defaults *node, fields map[string]configField, p
 		if path != "" {
 			name = path + "." + name
 		}
-		if name == "log" || name == "log.file" || name == "sleep" {
+		if name == "log" || name == "log.file" || name == "sleep" || name == "render" {
 			if err := readCorrectedMapping(field.value, defaults, declaration.Items, name, s); err != nil {
 				return err
 			}
@@ -330,10 +333,10 @@ func resetCoreValue(root, defaults *node, path string, s *Settings) {
 	resetCoreNode(root, defaults, path, s)
 }
 
-// resetCoreNode 替换指定节点并将默认值写入运行设置；代理原值不进入校正记录。
+// resetCoreNode 替换指定节点并将默认值写入运行设置；可能携带凭据的地址原值不进入校正记录。
 func resetCoreNode(old, defaults *node, path string, s *Settings) {
 	record := configschema.Correction{Path: "$." + path, Reason: configschema.CorrectionReset}
-	if path != "proxy" {
+	if path != "proxy" && path != "render.endpoint" {
 		record.Old = old.encode()
 	}
 	s.Corrections = append(s.Corrections, record)
@@ -414,7 +417,7 @@ func readValue(n *node, key string, s *Settings) error {
 		s.LogFile.MaxAgeDays = days
 		return nil
 	case "listen", "base_url", "log.level", "log.format", "log.file.max_size", "log.file.max_total", "proxy", "default_locale",
-		"github_api_base", "github_download_prefix", "go_download_base", "goproxy":
+		"github_api_base", "github_download_prefix", "go_download_base", "goproxy", "render.endpoint", "render.token":
 		value, err := n.text()
 		if err != nil {
 			return err
@@ -664,6 +667,13 @@ func readString(value, key string, s *Settings) error {
 			return err
 		}
 		s.GoProxy = value
+	case "render.endpoint":
+		if err := ValidateRenderEndpoint(value); err != nil {
+			return err
+		}
+		s.renderEndpoint = value
+	case "render.token":
+		s.renderToken = &value
 	}
 	return nil
 }

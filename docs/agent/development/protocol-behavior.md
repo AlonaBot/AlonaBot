@@ -12,6 +12,8 @@ TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope
 
 激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用。SDK 写完 ACTIVATED 并打开本地业务门禁后异步执行 `OnActivated`，停止或断链时取消其 context，在现有停止截止内等待回调返回。协议 major 必须相同，协商 minor 取双方支持的较小值；required capabilities 必须双方支持，`http_listener` 版本为 1。注册与生命周期载荷见 [control.proto](../../../contracts/proto/alonabot/v1/control.proto) 和 [route.proto](../../../contracts/proto/alonabot/v1/route.proto)。
 
+`core.render.settings` 接受已就绪组件的无载荷请求，允许沿在途父调用发起，也允许后台根调用。成功载荷使用 JSON schema ID `alonabot.render.settings.v1`、版本 1，包含 `endpoint` 与 `token` 两个字符串。请求走固定服务门禁并拒绝管理调试身份。该服务沿用现有协议协商，旧 Core 返回 `NOT_FOUND`。凭据载荷留在经过认证的组件 Session，图片和素材沿组件到渲染服务的 HTTP 传输。
+
 调用按 `(session_id, initiator_side, call_id)` 匹配。call ID 非零、按方向单调递增，在同一 Session 内不复用。父调用须为同一 Session 中仍在途的 Core 发起调用。deadline 为绝对 UTC 毫秒，子调用沿用或缩短父期限。取消为协作式，已完成的副作用保留。载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求默认超时为 30 秒。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
 
 用 `alonabot tune list` 查看完整的当前调优表，包括名称、单位、默认值、生效值、约束与来源；`--args NAME=value` 使用同样的校验。[internal/tune/params.go](../../../internal/tune/params.go) 定义数值，[插件休眠](../reference/management/hibernation.md#插件休眠) 说明唤醒预算，[插件指南](https://alonabot.github.io/docs/tutorial/project) 说明延续、存储与任务。帧上限固定为 4 MiB。阶段预算默认 HELLO 10s、配置 60s、迁移 15m、OnStart 60s、OnReady 30s；停止总预算 10s，其中排空 6s、OnStop 4s。崩溃恢复窗口为五分钟，最多三次。组件自己的 Handler 与后台活动须响应取消。

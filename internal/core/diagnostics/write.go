@@ -20,6 +20,7 @@ import (
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
 const (
@@ -153,6 +154,18 @@ func (s snapshot) settings(ctx context.Context, files map[string][]byte, redact 
 		}
 
 		root, _ := value.(map[string]any)
+		if rawRender, exists := root["render"]; exists {
+			if render, ok := rawRender.(map[string]any); ok {
+				delete(render, "token")
+				if endpoint, exists := render["endpoint"]; exists {
+					if address, ok := endpoint.(string); !ok || settings.ValidateRenderEndpoint(address) != nil {
+						render["endpoint"] = redacted
+					}
+				}
+			} else {
+				root["render"] = redacted
+			}
+		}
 		if prefix, ok := root["github_download_prefix"].(string); ok {
 			base, _, _ := strings.Cut(prefix, "?")
 			root["github_download_prefix"] = base

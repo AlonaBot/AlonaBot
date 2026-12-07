@@ -31,6 +31,7 @@ var escapeChat = strings.NewReplacer("%", "%25", "#", "%23")
 // settingsRoutes 注册 Core 设置、下载来源与全局拒绝名单的管理入口。
 func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	s.githubRoutes(mux)
+	s.renderRoutes(mux)
 
 	mux.HandleFunc("GET /api/v2/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()

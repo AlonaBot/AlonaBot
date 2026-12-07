@@ -16,6 +16,7 @@
 | 后台任务 | `GET /api/v2/tasks`、`GET`/`DELETE /api/v2/tasks/{id}` |
 | 构建环境 | `GET`/`DELETE /api/v2/core/build-environment`，DELETE 可带 `?part=toolchain\|cache` |
 | Go 下载与网络代理 | `GET`/`PUT /api/v2/core/downloads`，`{"go_download_base":"https://go.dev/dl/","goproxy":"https://proxy.golang.org,direct","proxy":""}`；PUT 只更新给出的字段，非法值返回 400 |
+| 渲染服务 | `GET`/`PUT /api/v2/core/render`。GET 返回 `{"endpoint":"http://renderer:8999","token":{"$secret_set":true}}`。PUT 返回 `{}`。省略字段即保留，`endpoint: null` 也保留地址。token 接受字符串或完整环境变量引用，显式 `null` 或空串清除。非法地址和提交占位对象返回 400。保存后下一次渲染生效 |
 | 启用、停用、重启、重载 | `POST /api/v2/packages/{action}`，`{"id":"demo"}`；disable 可能要求 `confirm` |
 | 更新 | `POST /api/v2/packages/update`，`{"id":"demo","confirm":false,"install":{"Source":"owner/repo"}}` |
 | 回退 | `POST /api/v2/packages/rollback`，`{"id":"demo","generation":"retained-generation","confirm":false}` |

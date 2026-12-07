@@ -16,6 +16,9 @@ const (
 // ServiceSend 指定 Core 的消息发送服务；固定服务名不含 /，与插件路由目标分离。
 const ServiceSend = "core.send"
 
+// ServiceRenderSettings 查询当前 Session 可用的渲染服务设置。
+const ServiceRenderSettings = "core.render.settings"
+
 const (
 	// ServiceAdapterInstanceStart 启动一个账号实例。
 	ServiceAdapterInstanceStart = "adapter.instance.start"
