@@ -1,10 +1,14 @@
 # 协议与会话行为
 
-组件协议版本 **2.0** 与产品版本 **0.3.0** 独立。当前消息类型与字段号由 [contracts/proto/alonabot/v1](../../../contracts/proto/alonabot/v1) 定义，[wire 运行时](../../../internal/wire) 实现分帧与 Session 调用。修改 `.proto` 源文件后重新生成 Go 产物。保留已发布的字段号与枚举值；删除的名称和编号须 reserved，已有字段类型保持兼容。[协议编号检查](../../../contracts/wirespec_test.go) 保护这些标识。
+组件协议版本 **2.0** 与产品版本独立。当前消息类型与字段号由 [contracts/proto/alonabot/v1](../../../contracts/proto/alonabot/v1) 定义，[wire 运行时](../../../internal/wire) 实现分帧与 Session 调用。修改 `.proto` 源文件后重新生成 Go 产物。保留已发布的字段号与枚举值；删除的名称和编号须 reserved，已有字段类型保持兼容。[协议编号检查](../../../contracts/wirespec_test.go) 保护这些标识。
 
 认证后的旧主版本握手返回 `FAILED_PRECONDITION: protocol major version mismatch`，拒绝帧采用对端主版本以供旧 SDK 解码；已建立 Session 的主版本校验保持严格。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，Core 和所有组件须配套构建。
 
+打包从目标构建所用 SDK 的 `sdkOffer` 提取主版本和必需能力。Core 在进程启动和读取路由快照前校验包清单的声明，Session 握手继续核对双方实际支持的版本与能力。升级及拒绝行为见[组件协议与升级](../reference/management/install.md#组件协议与升级)。
+
 TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope。长度不含前缀，须为 1～4,194,304 字节。零长度、超限、截断或无法解码的帧使 Session 失败，读取端不猜测下一帧边界。每条连接只有一个 writer。Core 持有回环 TCP listener（`127.0.0.1:0`）直到结束。每次启动组件创建新 Session 与 32 字节 secret；认证恒时核对 secret，并核对身份、digest 和协议版本。stdio 的 stdin/stdout 传输协议帧，stderr 输出日志。Bootstrap 中的秘密、配置、数据库及 HTTP 凭据须留在日志之外。
+
+协议删除了 `Heartbeat` 消息，在 `FrameKind` 中保留编号 12 和名称 `FRAME_KIND_HEARTBEAT`。
 
 激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用。SDK 写完 ACTIVATED 并打开本地业务门禁后异步执行 `OnActivated`，停止或断链时取消其 context，在现有停止截止内等待回调返回。协议 major 必须相同，协商 minor 取双方支持的较小值；required capabilities 必须双方支持，`http_listener` 版本为 1。注册与生命周期载荷见 [control.proto](../../../contracts/proto/alonabot/v1/control.proto) 和 [route.proto](../../../contracts/proto/alonabot/v1/route.proto)。
 
@@ -38,7 +42,7 @@ Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`Text
 
 ## 工具注册与调用
 
-工具通过 `ROUTE_KIND_TOOL = 9` 注册。`RouteDescriptor.tool = 21` 携带名称、说明、缺省策略、副作用、访问范围及允许名单、重入开关和对象输入 Schema。`RouteDescriptor` 的公共字段 6～9 携带输入输出 Schema ID 和版本。工具独占 `tool.<name>` 路由，普通 RPC 使用 `svc.<name>`，二者可以使用相同短名。工具的持久身份为 `plugin_id/name`。`ServiceSpec.tool = 5` 保留原消息类型及 deprecated 标记以读取旧路由快照，服务仍按普通 RPC 处理。
+工具通过 `ROUTE_KIND_TOOL = 9` 注册。`RouteDescriptor.tool = 21` 携带名称、说明、缺省策略、副作用、访问范围及允许名单、重入开关和对象输入 Schema。`RouteDescriptor` 的公共字段 6～9 携带输入输出 Schema ID 和版本。工具独占 `tool.<name>` 路由，普通 RPC 使用 `svc.<name>`，二者可以使用相同短名。工具的持久身份为 `plugin_id/name`。`ServiceSpec` 保留已删除字段的编号 5 和名称 `tool`。
 
 Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码、`alonabot.tool_invocation.v1` 和版本 1。[`ToolInvocation`](../../../contracts/proto/alonabot/v1/invocation.proto) 携带工具路由 ID、可信调用上下文、输入 Schema ID 和版本、原始 JSON 参数及直接调用方插件 ID。提供方用声明的输出 Schema ID 和版本回复 JSON。有效结果可以与业务错误同帧返回。
 

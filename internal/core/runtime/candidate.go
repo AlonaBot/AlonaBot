@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,11 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	id := operation.PluginID
 	var running *runningComponent
 	operation.BuildSpec = func(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error) {
-		spec, candidate, err := c.installedSpec(ctx, in, packageDir, boot)
+		parsed, err := InstalledManifest(in, packageDir)
+		if err != nil {
+			return supervisor.Spec{}, err
+		}
+		spec, candidate, err := c.installedSpec(ctx, in, packageDir, parsed, boot)
 		running = candidate
 		return spec, err
 	}
@@ -66,7 +71,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	c.handoff(running, process)
 	running.committed = true
 	if running.install.UsesRouteSnapshot() {
-		if kind == state.JournalFirstInstall || r.WasEnabled() {
+		if keepRunning || r.WasEnabled() {
 			c.router.SetRouteSnapshot(id, r.Generation, process.Instance.Routes)
 		} else {
 			c.router.RemoveRouteSnapshot(id)
@@ -121,10 +126,42 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	return running, err
 }
 
+// startReinstalled 在启用更换过程序包的重装组件时，从保留代次准备新快照。
+// 与原代次程序相同的重装按普通启动恢复。
+func (c *Runtime) startReinstalled(ctx context.Context, in state.Install) (bool, error) {
+	if !in.UsesRouteSnapshot() {
+		return false, nil
+	}
+	enabled, err := c.store.Enabled(ctx, in.PluginID)
+	if err != nil || enabled {
+		return false, err
+	}
+	active, err := c.store.Active(ctx, in.PluginID)
+	if err != nil || active == "" {
+		return false, err
+	}
+
+	records, err := c.store.Journals(ctx, in.PluginID)
+	if err != nil {
+		return false, err
+	}
+	for _, record := range records {
+		if record.Phase == state.JournalCommitted && record.NewGeneration == active && !bytes.Equal(record.BuildDigest, in.BuildDigest) {
+			return true, c.applyCandidate(ctx, journal.Operation{Type: state.JournalUpdate, PluginID: in.PluginID, EnableReinstalled: true})
+		}
+	}
+	return false, nil
+}
+
 // journalOptions 保留当前操作内的停止与恢复路径，避免再入队列。
 func (c *Runtime) journalOptions() journal.Options {
 	return journal.Options{Store: c.store, Secrets: secret.New(c.store), Config: config.New(c.store, c.dir),
-		Settings: c.settings, DataDir: c.dir, State: c.State,
+		Settings: c.settings, DataDir: c.dir, SessionState: func(id string) string {
+			if running := c.current(id); running != nil {
+				return running.view.Load().state()
+			}
+			return ""
+		},
 		Stop:   func(_ context.Context, id string, reason pb.StopReason) error { return c.Stop(id, reason) },
 		Resume: c.Start, Blocked: func(id string) bool {
 			running := c.current(id)

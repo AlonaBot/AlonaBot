@@ -242,6 +242,9 @@ func (c *Runtime) Start(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
+	if started, err := c.startReinstalled(ctx, in); started || err != nil {
+		return err
+	}
 	return c.Restore(ctx, in, false)
 }
 
@@ -259,6 +262,9 @@ func (c *Runtime) Restore(ctx context.Context, in state.Install, retainFailure b
 
 // Restart 停止旧开发实例，资源归还后发布并启动已核对的新描述。
 func (c *Runtime) Restart(ctx context.Context, entry Development) error {
+	if err := checkDevelopmentProtocol(entry); err != nil {
+		return err
+	}
 	if err := c.Stop(entry.Manifest.ID, pb.StopReason_STOP_REASON_RESTART); err != nil {
 		return err
 	}

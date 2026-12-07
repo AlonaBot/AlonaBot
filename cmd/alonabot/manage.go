@@ -137,7 +137,10 @@ func packageActionCommands(code *int) []*cobra.Command {
 		var source, archive string
 		command := &cobra.Command{Use: action + " <id>", Short: "Manage installed components", Args: cobra.ExactArgs(1)}
 		options.flags(command)
-		command.Flags().BoolVar(&yes, "yes", false, "confirm the operation and its affected objects")
+		switch action {
+		case "install", "disable", "uninstall", "update", "rollback":
+			command.Flags().BoolVar(&yes, "yes", false, "confirm the operation and its affected objects")
+		}
 		if action == "install" || action == "update" {
 			installMirrorFlags(command)
 			command.Flags().StringVar(&source, "source", "", "GitHub repository owner/repo")
@@ -168,7 +171,10 @@ func packageActionCommands(code *int) []*cobra.Command {
 
 		// 2. 构造管理请求；安装和更新还需从参数解析候选来源。
 		command.RunE = func(cmd *cobra.Command, args []string) error {
-			request := map[string]any{"confirm": yes}
+			request := make(map[string]any)
+			if yes {
+				request["confirm"] = true
+			}
 			if manualMigrationApproved {
 				request["manual_migration_approved"] = true
 			}

@@ -91,7 +91,6 @@ var controlPayload = map[pb.FrameKind]func() proto.Message{
 	pb.FrameKind_FRAME_KIND_CANCEL:        func() proto.Message { return &pb.Cancel{} },
 	pb.FrameKind_FRAME_KIND_EVENT:         func() proto.Message { return &pb.BusEvent{} },
 	pb.FrameKind_FRAME_KIND_STOPPING:      func() proto.Message { return &pb.Stopping{} },
-	pb.FrameKind_FRAME_KIND_HEARTBEAT:     func() proto.Message { return &pb.Heartbeat{} },
 	pb.FrameKind_FRAME_KIND_SESSION_ERROR: func() proto.Message { return &pb.SessionError{} },
 }
 

@@ -93,6 +93,14 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 	}
 	var snapshotInput []byte
 	if in.Source != state.DevelopmentSource {
+		m, err := s.manifest(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := packages.CheckProtocol(m); err != nil {
+			return err
+		}
+
 		if _, found, err := s.configurations().Pending(ctx, id); err != nil {
 			return err
 		} else if !found {
@@ -313,6 +321,9 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 		}
 		parsed, err := manifest.Parse(raw)
 		if err != nil {
+			return nil, err
+		}
+		if err := packages.CheckProtocol(parsed.Manifest); err != nil {
 			return nil, err
 		}
 		return parsed.Manifest, nil

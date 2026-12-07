@@ -122,7 +122,7 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 
 // startInstalled 恢复当前代次或准备首装，将本次取得的资源交给运行槽。
 func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (running *runningComponent, err error) {
-	// 1. 检查启动门禁并确定代次；没有 Active 时走首装候选。
+	// 1. 检查启动门禁并确定代次。
 	if err := c.startGate(install.PluginID); err != nil {
 		return nil, err
 	}
@@ -137,12 +137,8 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err != nil {
 		return nil, err
 	}
-	if generation == "" {
-		return c.prepareCandidate(ctx, journal.Operation{Type: state.JournalFirstInstall, PluginID: install.PluginID})
-	}
 
-	// 2. 准备可执行文件和启动资源。使用路由快照时先校验 Active 快照。
-	var snapshot state.RouteSnapshot
+	// 2. 核对包清单后才允许读取当前代次的路由快照。
 	indexed := install.UsesRouteSnapshot()
 	verified := false
 	if indexed {
@@ -157,23 +153,45 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 				c.router.RemoveRouteSnapshot(install.PluginID)
 			}
 		}()
-		snapshot, err = c.store.ActiveRouteSnapshot(ctx, install.PluginID)
-		if err != nil {
-			return nil, fmt.Errorf("load active route snapshot: %w", err)
-		}
 	}
 
 	packageDir, err := InstalledDirectory(dir, install)
 	if err != nil {
 		return nil, err
 	}
+	parsed, err := InstalledManifest(install, packageDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
+		if generation == "" || !indexed {
+			c.failures.Store(install.PluginID, err)
+		}
+		if !tracksRuntime(install.Role) {
+			slog.Error(fmt.Sprintf("Failed to start component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
+		}
+		return nil, err
+	}
+	if generation == "" {
+		return c.prepareCandidate(ctx, journal.Operation{Type: state.JournalFirstInstall, PluginID: install.PluginID})
+	}
+
+	var snapshot state.RouteSnapshot
+	if indexed {
+		snapshot, err = c.store.ActiveRouteSnapshot(ctx, install.PluginID)
+		if err != nil {
+			return nil, fmt.Errorf("load active route snapshot: %w", err)
+		}
+	}
+
+	// 3. 构造已经核对协议与快照的进程启动资源。
 	pluginDir := filepath.Join(dir, "plugins", install.PluginID)
 	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
 		return nil, err
 	}
 	boot := Bootstrap(generation)
 	boot.DatabaseDescriptor.ActivationReason = pb.ActivationReason_ACTIVATION_REASON_RESUME
-	spec, running, err := c.installedSpec(ctx, install, packageDir, boot)
+	spec, running, err := c.installedSpec(ctx, install, packageDir, parsed, boot)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +201,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 		verified = true
 	}
 
-	// 3. 启动并发布 Session，成功后再用包内 Schema 启动 Adapter 实例。
+	// 4. 启动并发布 Session，成功后再用包内 Schema 启动 Adapter 实例。
 	err = c.launch(ctx, running, spec)
 	if err != nil {
 		return nil, err
@@ -210,13 +228,9 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 
 // installedSpec 在停机前构造完整启动输入并准备数据目录；调用方决定准备或直接启动。
 // 返回的运行上下文与 Handler/Detach 共用 Caller，启动后由调用方附加 Instance。
-func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, *runningComponent, error) {
-	// 1. 按安装身份读取 Manifest、入口、Schema 和文案，完成启动前验证。
+func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDir string, parsed *manifest.Result, boot *pb.Bootstrap) (supervisor.Spec, *runningComponent, error) {
+	// 1. 使用已核对的清单，完成入口、Schema 和文案的启动前检查。
 	boot.PackageDir = packageDir
-	parsed, err := InstalledManifest(in, packageDir)
-	if err != nil {
-		return supervisor.Spec{}, nil, err
-	}
 	m := parsed.Manifest
 	for _, warning := range parsed.Warnings {
 		slog.Warn(fmt.Sprintf("Component %s has an installed manifest warning: %s", m.ID, warning), "plugin_id", m.ID, "warning", warning)

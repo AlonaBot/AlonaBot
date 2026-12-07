@@ -1,6 +1,7 @@
 package journal
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -21,6 +23,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+const manualMigrationRequired = "NEEDS_MANUAL_MIGRATION: disable the component, back up external data, then explicitly approve this candidate"
+
 // Prepare 完成静态检查并准备候选 Session，停在 PREPARED。
 // started 落盘后的错误会返回候选，调用方须用 Abort 归还资源。
 func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*PreparedCandidate, error) {
@@ -28,7 +32,8 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	staged, sourceGeneration := operation.Staged, operation.RollbackGeneration
 
 	// 1. 静态检查全部在 Journal 与停机之前，旧配置交给 SDK 迁移。
-	if (operationType != state.JournalFirstInstall && operationType != state.JournalReload && operationType != state.JournalUpdate && operationType != state.JournalRollback) || (operationType == state.JournalUpdate) != (staged != nil) {
+	if (operationType != state.JournalFirstInstall && operationType != state.JournalReload && operationType != state.JournalUpdate && operationType != state.JournalRollback) ||
+		(operationType == state.JournalUpdate) != (staged != nil || operation.EnableReinstalled) {
 		return nil, precondition("candidate kind and staged package do not match")
 	}
 	in, err := o.opt.Store.GetInstall(ctx, pluginID)
@@ -71,12 +76,12 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	if err != nil {
 		return nil, err
 	}
-	oldManifest, err := readManifest(packageDir)
+	installedManifest, err := readManifest(filepath.Join(packageDir, "plugin.yaml"))
 	if err != nil {
 		return nil, err
 	}
 	target := in
-	m := oldManifest
+	m := installedManifest
 	if staged != nil {
 		packageDir = staged.Dir
 		m = staged.Manifest
@@ -94,21 +99,39 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		if err != nil {
 			return nil, err
 		}
-		m, err = readManifest(packageDir)
+		m, err = readManifest(filepath.Join(packageDir, "plugin.yaml"))
 		if err != nil {
 			return nil, err
 		}
 	} else {
 		sourceGeneration = active
 	}
-	external := oldManifest.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal
+	if staged == nil {
+		// 暂存更新包已经过预检；其余操作从已登记的目标包读取协议。
+		if err := packages.CheckProtocol(m); err != nil {
+			return nil, err
+		}
+	}
+
+	previousEffects, err := o.activePrepareEffects(in, active, records, installedManifest.PrepareEffects)
+	if errors.Is(err, os.ErrNotExist) {
+		// 旧版卸载可能没有留下清单，只有明确同意外部迁移才允许继续。
+		if !operation.ManualMigrationApproved {
+			return nil, errors.Join(precondition(manualMigrationRequired), err)
+		}
+		previousEffects = manifest.EffectsExternal
+	} else if err != nil {
+		return nil, err
+	}
+	external := previousEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal
+	sessionState := o.opt.SessionState(pluginID)
 	if operation.ManualMigrationApproved {
 		// 运行循环内复核停用意图；许可只交给本次候选，不进入持久恢复状态。
-		if !external || active == "" || wasEnabled || o.opt.State(pluginID) != "" {
+		if !external || active == "" || wasEnabled || sessionState != "" {
 			return nil, precondition("manual migration requires a disabled external component with an active generation and no running session")
 		}
 	} else if operationType != state.JournalFirstInstall && external {
-		return nil, precondition("NEEDS_MANUAL_MIGRATION: disable the component, back up external data, then explicitly approve this candidate")
+		return nil, precondition(manualMigrationRequired)
 	}
 	if in.Role == state.RoleAdapter {
 		if err := o.trialInstances(in, packageDir); err != nil {
@@ -140,7 +163,8 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 
 	// 2. 记录操作身份，再取得新包的清理所有权；安装记录始终保持旧程序身份。
-	r := &PreparedCandidate{OpID: "op-" + rand.Text(), Generation: boot.GenerationId, pluginDir: pluginDir, snapshotInput: operation.SnapshotInput}
+	r := &PreparedCandidate{OpID: "op-" + rand.Text(), Generation: boot.GenerationId, pluginDir: pluginDir,
+		snapshotInput: operation.SnapshotInput, enableReinstalled: operation.EnableReinstalled}
 	if resourceOperation == state.JournalFirstInstall {
 		r.snapshotInput = configuration
 	}
@@ -153,7 +177,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 	r.record = state.Journal{OpID: r.OpID, PluginID: pluginID, Kind: string(operationType), ExpectedOld: active, NewGeneration: r.Generation, Phase: state.JournalStarted,
 		PackageDir: packageDir, Entrypoint: target.Entrypoint, Version: target.Version, PublisherKeyID: target.PublisherKeyID, BuildDigest: target.BuildDigest,
-		WasRunning: o.opt.State(pluginID) != "", WasEnabled: wasEnabled}
+		WasRunning: sessionState == "Activated", WasEnabled: wasEnabled}
 	if err := o.opt.Store.CreateJournal(ctx, r.record); err != nil {
 		return nil, err
 	}
@@ -285,9 +309,36 @@ func (o *Orchestrator) installedPackage(in state.Install) (string, error) {
 	return filepath.Join(dir, "packages", in.PluginID, packages.DirectoryName(in.Version, in.BuildDigest)), nil
 }
 
-// readManifest 读取程序包的 manifest 声明。
-func readManifest(dir string) (*manifest.Manifest, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, "plugin.yaml"))
+// activePrepareEffects 从 Active 代次程序清单读取副作用声明，重装后按保留的清单回查。
+func (o *Orchestrator) activePrepareEffects(in state.Install, active string, records []state.Journal, installed manifest.PrepareEffects) (manifest.PrepareEffects, error) {
+	if !in.UsesRouteSnapshot() || active == "" {
+		return installed, nil
+	}
+	for _, record := range records {
+		if record.Phase != state.JournalCommitted || record.NewGeneration != active || bytes.Equal(record.BuildDigest, in.BuildDigest) {
+			continue
+		}
+		previous := in
+		previous.Version, previous.BuildDigest = record.Version, record.BuildDigest
+		directory, err := o.installedPackage(previous)
+		if err != nil {
+			return "", err
+		}
+		old, err := readManifest(filepath.Join(directory, "plugin.yaml"))
+		if errors.Is(err, os.ErrNotExist) {
+			old, err = readManifest(filepath.Join(o.opt.DataDir, "plugins", in.PluginID, candidate.GenerationsDirectory, active, candidate.RetainedManifestFile))
+		}
+		if err != nil {
+			return "", fmt.Errorf("read package manifest for active generation %s: %w", active, err)
+		}
+		return old.PrepareEffects, nil
+	}
+	return installed, nil
+}
+
+// readManifest 读取程序包或保留代次的 manifest 声明。
+func readManifest(name string) (*manifest.Manifest, error) {
+	raw, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}

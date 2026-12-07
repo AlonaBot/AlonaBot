@@ -1454,61 +1454,6 @@ func (x *Stopping) GetReason() StopReason {
 	return StopReason_STOP_REASON_UNSPECIFIED
 }
 
-// Heartbeat 承载 HEARTBEAT（双向）的载荷，仅用于诊断；monotonic_ns 只与同一端的值比较。
-type Heartbeat struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 发送端递增的序号。
-	Seq uint64 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	// 发送端的单调时钟读数（纳秒）。
-	MonotonicNs   uint64 `protobuf:"varint,2,opt,name=monotonic_ns,json=monotonicNs,proto3" json:"monotonic_ns,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Heartbeat) Reset() {
-	*x = Heartbeat{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[14]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Heartbeat) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Heartbeat) ProtoMessage() {}
-
-func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[14]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
-func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{14}
-}
-
-func (x *Heartbeat) GetSeq() uint64 {
-	if x != nil {
-		return x.Seq
-	}
-	return 0
-}
-
-func (x *Heartbeat) GetMonotonicNs() uint64 {
-	if x != nil {
-		return x.MonotonicNs
-	}
-	return 0
-}
-
 // SessionError 承载 SESSION_ERROR（双向）的载荷；ErrorInfo 放在 Envelope.error。
 type SessionError struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1522,7 +1467,7 @@ type SessionError struct {
 
 func (x *SessionError) Reset() {
 	*x = SessionError{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[15]
+	mi := &file_alonabot_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1534,7 +1479,7 @@ func (x *SessionError) String() string {
 func (*SessionError) ProtoMessage() {}
 
 func (x *SessionError) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[15]
+	mi := &file_alonabot_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1547,7 +1492,7 @@ func (x *SessionError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionError.ProtoReflect.Descriptor instead.
 func (*SessionError) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SessionError) GetFailedPhase() SessionPhase {
@@ -1574,7 +1519,7 @@ type LogSetLevelRequest struct {
 
 func (x *LogSetLevelRequest) Reset() {
 	*x = LogSetLevelRequest{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[16]
+	mi := &file_alonabot_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1586,7 +1531,7 @@ func (x *LogSetLevelRequest) String() string {
 func (*LogSetLevelRequest) ProtoMessage() {}
 
 func (x *LogSetLevelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[16]
+	mi := &file_alonabot_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1599,7 +1544,7 @@ func (x *LogSetLevelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSetLevelRequest.ProtoReflect.Descriptor instead.
 func (*LogSetLevelRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{16}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *LogSetLevelRequest) GetLevel() LogLevel {
@@ -1618,7 +1563,7 @@ type LogSetLevelResponse struct {
 
 func (x *LogSetLevelResponse) Reset() {
 	*x = LogSetLevelResponse{}
-	mi := &file_alonabot_v1_control_proto_msgTypes[17]
+	mi := &file_alonabot_v1_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1630,7 +1575,7 @@ func (x *LogSetLevelResponse) String() string {
 func (*LogSetLevelResponse) ProtoMessage() {}
 
 func (x *LogSetLevelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_control_proto_msgTypes[17]
+	mi := &file_alonabot_v1_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1643,7 +1588,7 @@ func (x *LogSetLevelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogSetLevelResponse.ProtoReflect.Descriptor instead.
 func (*LogSetLevelResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{17}
+	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{16}
 }
 
 var File_alonabot_v1_control_proto protoreflect.FileDescriptor
@@ -1723,10 +1668,7 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"\x06reason\x18\x01 \x01(\x0e2\x19.alonabot.v1.CancelReasonR\x06reason\"e\n" +
 	"\bStopping\x12(\n" +
 	"\x10deadline_unix_ms\x18\x01 \x01(\x03R\x0edeadlineUnixMs\x12/\n" +
-	"\x06reason\x18\x02 \x01(\x0e2\x17.alonabot.v1.StopReasonR\x06reason\"@\n" +
-	"\tHeartbeat\x12\x10\n" +
-	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12!\n" +
-	"\fmonotonic_ns\x18\x02 \x01(\x04R\vmonotonicNs\"\x85\x01\n" +
+	"\x06reason\x18\x02 \x01(\x0e2\x17.alonabot.v1.StopReasonR\x06reason\"\x85\x01\n" +
 	"\fSessionError\x12<\n" +
 	"\ffailed_phase\x18\x01 \x01(\x0e2\x19.alonabot.v1.SessionPhaseR\vfailedPhase\x127\n" +
 	"\vfailed_kind\x18\x02 \x01(\x0e2\x16.alonabot.v1.FrameKindR\n" +
@@ -1798,7 +1740,7 @@ func file_alonabot_v1_control_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_alonabot_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_alonabot_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_alonabot_v1_control_proto_goTypes = []any{
 	(LogLevel)(0),               // 0: alonabot.v1.LogLevel
 	(DatabaseBackend)(0),        // 1: alonabot.v1.DatabaseBackend
@@ -1821,11 +1763,10 @@ var file_alonabot_v1_control_proto_goTypes = []any{
 	(*Activated)(nil),           // 18: alonabot.v1.Activated
 	(*Cancel)(nil),              // 19: alonabot.v1.Cancel
 	(*Stopping)(nil),            // 20: alonabot.v1.Stopping
-	(*Heartbeat)(nil),           // 21: alonabot.v1.Heartbeat
-	(*SessionError)(nil),        // 22: alonabot.v1.SessionError
-	(*LogSetLevelRequest)(nil),  // 23: alonabot.v1.LogSetLevelRequest
-	(*LogSetLevelResponse)(nil), // 24: alonabot.v1.LogSetLevelResponse
-	(FrameKind)(0),              // 25: alonabot.v1.FrameKind
+	(*SessionError)(nil),        // 21: alonabot.v1.SessionError
+	(*LogSetLevelRequest)(nil),  // 22: alonabot.v1.LogSetLevelRequest
+	(*LogSetLevelResponse)(nil), // 23: alonabot.v1.LogSetLevelResponse
+	(FrameKind)(0),              // 24: alonabot.v1.FrameKind
 }
 var file_alonabot_v1_control_proto_depIdxs = []int32{
 	7,  // 0: alonabot.v1.Hello.supported_capabilities:type_name -> alonabot.v1.ProtocolCapability
@@ -1843,7 +1784,7 @@ var file_alonabot_v1_control_proto_depIdxs = []int32{
 	4,  // 12: alonabot.v1.Cancel.reason:type_name -> alonabot.v1.CancelReason
 	5,  // 13: alonabot.v1.Stopping.reason:type_name -> alonabot.v1.StopReason
 	6,  // 14: alonabot.v1.SessionError.failed_phase:type_name -> alonabot.v1.SessionPhase
-	25, // 15: alonabot.v1.SessionError.failed_kind:type_name -> alonabot.v1.FrameKind
+	24, // 15: alonabot.v1.SessionError.failed_kind:type_name -> alonabot.v1.FrameKind
 	0,  // 16: alonabot.v1.LogSetLevelRequest.level:type_name -> alonabot.v1.LogLevel
 	17, // [17:17] is the sub-list for method output_type
 	17, // [17:17] is the sub-list for method input_type
@@ -1864,7 +1805,7 @@ func file_alonabot_v1_control_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_control_proto_rawDesc), len(file_alonabot_v1_control_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   18,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

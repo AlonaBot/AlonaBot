@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
 
@@ -34,8 +36,9 @@ type testEntry struct {
 
 // manifestYAML 为测试归档构造指定平台和入口的 Manifest。
 func manifestYAML(id, version, source, osName, arch, entrypoint string) string {
+	major := strconv.FormatUint(uint64(validate.ProtocolMajor), 10)
 	return "manifest_version: 1\nname: Demo\nid: " + id + "\nversion: " + version +
-		"\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nos: " + osName +
+		"\nprotocol_min_major: " + major + "\nprotocol_max_major: " + major + "\nrequired_capabilities: []\nos: " + osName +
 		"\narch: " + arch + "\nentrypoint: " + entrypoint + "\nsource: " + source +
 		"\nmigration_mode: none\nprepare_effects: none\n"
 }
@@ -149,10 +152,10 @@ func TestProjectManifestPreflight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	one := uint32(1)
+	major := validate.ProtocolMajor
 	capabilities := []manifest.Capability{}
 	data, err := manifest.Generate(parsed.Manifest, manifest.BuildInfo{
-		ManifestVersion: 1, ProtocolMinMajor: &one, ProtocolMaxMajor: &one,
+		ManifestVersion: 1, ProtocolMinMajor: &major, ProtocolMaxMajor: &major,
 		RequiredCapabilities: &capabilities, OS: testOS, Arch: testArch,
 		Entrypoint: "bin/plugin", MigrationMode: manifest.MigrationNone, PrepareEffects: manifest.EffectsNone,
 	})

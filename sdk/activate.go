@@ -89,8 +89,6 @@ func (a *activation) control(env *pb.Envelope) error {
 		a.readyMu.Unlock()
 		go a.shutdown(time.UnixMilli(m.GetDeadlineUnixMs()), m.GetReason())
 		return nil
-	case *pb.Heartbeat:
-		return nil
 	}
 	return fmt.Errorf("unexpected %s during activation", env.GetKind())
 }

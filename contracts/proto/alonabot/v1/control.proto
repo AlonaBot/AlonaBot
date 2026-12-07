@@ -241,14 +241,6 @@ message Stopping {
   StopReason reason = 2;
 }
 
-// Heartbeat 承载 HEARTBEAT（双向）的载荷，仅用于诊断；monotonic_ns 只与同一端的值比较。
-message Heartbeat {
-  // 发送端递增的序号。
-  uint64 seq = 1;
-  // 发送端的单调时钟读数（纳秒）。
-  uint64 monotonic_ns = 2;
-}
-
 // SessionPhase 列出 Session 生命周期的阶段，用于报告失败发生在哪一步。
 enum SessionPhase {
   SESSION_PHASE_UNSPECIFIED = 0;

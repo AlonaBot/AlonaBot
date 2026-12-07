@@ -1613,10 +1613,6 @@ type ServiceSpec struct {
 	AllowlistPluginIds []string `protobuf:"bytes,3,rep,name=allowlist_plugin_ids,json=allowlistPluginIds,proto3" json:"allowlist_plugin_ids,omitempty"`
 	// 请求与响应载荷的编码。
 	Encoding PayloadEncoding `protobuf:"varint,4,opt,name=encoding,proto3,enum=alonabot.v1.PayloadEncoding" json:"encoding,omitempty"`
-	// 仅保留以读取旧路由快照；服务按普通 RPC 处理。
-	//
-	// Deprecated: Marked as deprecated in alonabot/v1/route.proto.
-	Tool *ToolSpec `protobuf:"bytes,5,opt,name=tool,proto3" json:"tool,omitempty"`
 	// 固定 Schema、仅 Core 与本组件可调用的配置选项来源。
 	OptionsSource bool `protobuf:"varint,6,opt,name=options_source,json=optionsSource,proto3" json:"options_source,omitempty"`
 	// 显式允许受控回调重入，须协商 service_reentrant@1。
@@ -1686,14 +1682,6 @@ func (x *ServiceSpec) GetEncoding() PayloadEncoding {
 		return x.Encoding
 	}
 	return PayloadEncoding_PAYLOAD_ENCODING_UNSPECIFIED
-}
-
-// Deprecated: Marked as deprecated in alonabot/v1/route.proto.
-func (x *ServiceSpec) GetTool() *ToolSpec {
-	if x != nil {
-		return x.Tool
-	}
-	return nil
 }
 
 func (x *ServiceSpec) GetOptionsSource() bool {
@@ -2127,19 +2115,18 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0ftriggers_config\x18\x04 \x01(\tR\x0etriggersConfig\"d\n" +
 	"\bHookSpec\x12,\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x16.alonabot.v1.HookPhaseR\x05phase\x12*\n" +
-	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\xba\x03\n" +
+	"\x11event_type_filter\x18\x02 \x03(\tR\x0feventTypeFilter\"\x97\x03\n" +
 	"\vServiceSpec\x12!\n" +
 	"\fservice_name\x18\x01 \x01(\tR\vserviceName\x122\n" +
 	"\x06access\x18\x02 \x01(\x0e2\x1a.alonabot.v1.ServiceAccessR\x06access\x120\n" +
 	"\x14allowlist_plugin_ids\x18\x03 \x03(\tR\x12allowlistPluginIds\x128\n" +
-	"\bencoding\x18\x04 \x01(\x0e2\x1c.alonabot.v1.PayloadEncodingR\bencoding\x12-\n" +
-	"\x04tool\x18\x05 \x01(\v2\x15.alonabot.v1.ToolSpecB\x02\x18\x01R\x04tool\x12%\n" +
+	"\bencoding\x18\x04 \x01(\x0e2\x1c.alonabot.v1.PayloadEncodingR\bencoding\x12%\n" +
 	"\x0eoptions_source\x18\x06 \x01(\bR\roptionsSource\x12\x1c\n" +
 	"\treentrant\x18\a \x01(\bR\treentrant\x12&\n" +
 	"\x0fdelta_schema_id\x18\b \x01(\tR\rdeltaSchemaId\x120\n" +
 	"\x14delta_schema_version\x18\t \x01(\rR\x12deltaSchemaVersion\x12\x1a\n" +
 	"\boptional\x18\n" +
-	" \x01(\bR\boptional\"\xad\x01\n" +
+	" \x01(\bR\boptionalJ\x04\b\x05\x10\x06R\x04tool\"\xad\x01\n" +
 	"\fScheduleSpec\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x04cron\x18\x02 \x01(\tH\x00R\x04cron\x12!\n" +
@@ -2295,13 +2282,12 @@ var file_alonabot_v1_route_proto_depIdxs = []int32{
 	5,  // 27: alonabot.v1.HookSpec.phase:type_name -> alonabot.v1.HookPhase
 	6,  // 28: alonabot.v1.ServiceSpec.access:type_name -> alonabot.v1.ServiceAccess
 	29, // 29: alonabot.v1.ServiceSpec.encoding:type_name -> alonabot.v1.PayloadEncoding
-	27, // 30: alonabot.v1.ServiceSpec.tool:type_name -> alonabot.v1.ToolSpec
-	7,  // 31: alonabot.v1.HttpRouteSpec.auth_mode:type_name -> alonabot.v1.HttpAuthMode
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	7,  // 30: alonabot.v1.HttpRouteSpec.auth_mode:type_name -> alonabot.v1.HttpAuthMode
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_route_proto_init() }

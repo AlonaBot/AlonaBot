@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- Rolling back an enabled component that failed to start now starts the target generation instead of leaving it stopped.
 - Regex handlers receive the full match and capture groups in independent continuations. `Wait` now returns a view with the same configuration revision as the continuation.
 
 - Edit checks final formats and limits after the last Hook. Send and explicit preflight share unsigned buttons and stored media metadata; unreadable media across instances or same-identity replacements and confirmations in outbound Hooks are rejected before side effects. Equivalent Hook round trips complete references before restoring Markdown attribution, including repeated text. Reply-prefix bookkeeping covers text inserted by Hooks.
@@ -54,9 +55,11 @@
 
 - **Breaking RPC source API change.** Typed RPCs move to `sdk/rpc`, and `sdk/service` has been removed. Register unary RPCs with `p.RPC(method).Handle(fn)` and streaming RPCs with `p.RPCStream(stream).Handle(fn)`. Both handler types now receive `*sdk.RPCContext`. After migrating, rebuild affected components with the matching SDK.
 
-- **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `p.Tool(descriptor).Handle(fn)` with a `*sdk.ToolContext` handler. If the same capability also needs an RPC endpoint, register it separately with `p.RPC(method).Handle(fn)`. Tool policies retain their `plugin_id/name` identity, and existing route snapshots remain readable.
+- **SDK source compatibility change.** Migrate tools declared with `service.Builder.Tool` and `Effect` to `p.Tool(descriptor).Handle(fn)` with a `*sdk.ToolContext` handler. If the same capability also needs an RPC endpoint, register it separately with `p.RPC(method).Handle(fn)`. Tool policies retain their `plugin_id/name` identity.
 
-- **Protocol upgraded to 2.0**. Rebuild Core, plugins, Adapters, Agent, and WebUI with matching SDK sources. Authenticated older-major peers receive `FAILED_PRECONDITION: protocol major version mismatch`. Protobuf package paths and existing payload Schema versions remain unchanged. Edits also accept one declared extension with optional buttons, preserving one Editor call, complete receipts/errors, and lease cleanup on failure.
+- **Protocol upgraded to 2.0.** After upgrading from Core 0.5, update protocol 1 plugins, Adapters, Agents, and WebUI components with an entrypoint. Before replacement confirmation, route snapshot loading, or process startup, Core reports `FAILED_PRECONDITION` with the component's supported range and the Core protocol major. Core and other components continue running if an incompatible component fails to start. Updating preserves data. Static WebUI packages continue to use the Admin API version check. See [component protocol and upgrades](../../docs/agent/reference/management/install.md#组件协议与升级).
+- Development startup, offline testing, and hot reload reject incompatible builds before launching them. Hot reload keeps the running development process. If a data-preserving reinstall requires external migration approval, back up the external data, run `reload --manual-migration-approved`, and then enable the component.
+- Edits accept one declared extension with optional buttons, preserving one Editor call, complete receipts and errors, and lease cleanup on failure.
 
 - Shared typed event and permission definitions move to `sdk/event.Event` and `sdk/permission.Platform`, keeping shared packages independent of the root runtime. Constructor filters read registry IDs with inferred instance types; combine heterogeneous constructors through separate `rule.FromAdapters` calls and `rule.Any`.
 
@@ -66,3 +69,9 @@
 - **SDK source API change**: renamed `sdk/bus` and the matching Core package to `pubsub`; split `sdk.Context` by command, event, rule, service, task, subscription, hook, and continuation. Update callback parameters and use `ContinuationContext` to wait for messages; see [migration examples](../../docs/agent/development/contexts.md#按回调选择-context). Wire names and delivery semantics remain unchanged ([#354](https://github.com/AlonaBot/AlonaBot/pull/354)).
 - Support field-level hot/restart configuration application with independent revisions, idempotent operations, and reconciliation; preserve immediate Profile overrides and original generation rollback ([#358](https://github.com/AlonaBot/AlonaBot/pull/358)).
 - **Library-mode API change**: the library-mode entry moved from the module root package `github.com/AlonaBot/AlonaBot` to `github.com/AlonaBot/AlonaBot/embedded`; functions, options and behavior are unchanged. Host programs change the import to `github.com/AlonaBot/AlonaBot/embedded` and replace references such as `alonabot.Run`, `alonabot.Start`, `alonabot.Plugin`, `alonabot.DataDir` and `*alonabot.Core` with the `embedded.` prefix. `alonabot build` now detects library applications by a main package importing that package. `plugintest` usage is unchanged ([#376](https://github.com/AlonaBot/AlonaBot/pull/376)).
+
+### Removed
+
+- The protocol reserves the numbers and names of the removed `ServiceSpec.tool` field and `HEARTBEAT` frame. If an unreleased development build left an unknown field in a route snapshot, update or reinstall a matching component package with data retained, then enable the component.
+- Remove `--yes` from scripts that call `enable`, `restart`, `pin`, or `reload`. Use `--manual-migration-approved` to approve external migrations.
+- The `GET`, `PUT`, and `DELETE /api/v1/core/admins` endpoints were removed. List administrators with `GET /api/v1/admins` and edit membership with `POST /api/v1/admins/add` and `POST /api/v1/admins/remove`.

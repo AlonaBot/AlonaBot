@@ -9,6 +9,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/idle"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -26,6 +27,10 @@ func (c *Runtime) SleepPolicy(ctx context.Context, in state.Install, sleep setti
 	if err != nil {
 		return idle.Policy{}, state.RouteSnapshot{}, err
 	}
+	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
+		return idle.Policy{}, state.RouteSnapshot{}, err
+	}
+
 	snapshot, err := c.store.ActiveRouteSnapshot(ctx, in.PluginID)
 	if err != nil {
 		return idle.Policy{}, state.RouteSnapshot{}, err

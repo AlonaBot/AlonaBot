@@ -1,8 +1,10 @@
 package manage
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -248,7 +250,13 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		return &ErrNeedsConfirm{Affected: affected}
 	}
 
-	// 3. 固定 Adapter 实例的归属并停止组件；完全清理时删除对应实例设置和运行登记。
+	// 3. 保留迁移所需的旧清单，再固定 Adapter 实例归属并停止组件。
+	if purge == PurgeNone && in.UsesRouteSnapshot() && len(packagePaths) != 0 {
+		if err := s.retainActiveManifest(ctx, in, pluginDir, packageDir, journals); err != nil {
+			return err
+		}
+	}
+
 	if ownsInstances {
 		if _, err := s.opt.Settings.BindAdapter(in.AdapterID, id); err != nil {
 			return err
@@ -295,6 +303,32 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		if err := os.RemoveAll(path); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// retainActiveManifest 在移除程序包前保存 Active 代次的清单，重装后仍能核对迁移权限。
+func (s *Service) retainActiveManifest(ctx context.Context, in state.Install, pluginDir, packageDir string, journals []state.Journal) error {
+	active, err := s.opt.Store.Active(ctx, in.PluginID)
+	if err != nil || active == "" {
+		return err
+	}
+	for _, record := range journals {
+		if record.PluginID != in.PluginID || record.Phase != state.JournalCommitted || record.NewGeneration != active || !bytes.Equal(record.BuildDigest, in.BuildDigest) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(packageDir, "plugin.yaml"))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil // 旧程序包已缺失，后续准备须显式批准未知的外部影响。
+		}
+		if err != nil {
+			return fmt.Errorf("read active package manifest for uninstall: %w", err)
+		}
+		directory := filepath.Join(pluginDir, candidate.GenerationsDirectory, active)
+		if err := os.MkdirAll(directory, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(directory, candidate.RetainedManifestFile), raw, 0o600)
 	}
 	return nil
 }

@@ -125,8 +125,6 @@ func (in *Instance) control(env *pb.Envelope) error {
 	case *pb.SessionError:
 		in.Degrade(&PhaseError{Phase: m.GetFailedPhase(), Code: validate.PublicCode(env.GetError().GetCode()), Message: env.GetError().GetSafeMessage()})
 		return errors.New("plugin reported SESSION_ERROR")
-	case *pb.Heartbeat:
-		return nil
 	}
 	return fmt.Errorf("unexpected %s after activation", env.GetKind())
 }

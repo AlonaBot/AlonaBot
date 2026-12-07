@@ -33,7 +33,8 @@ const (
 type Operation struct {
 	Type                    OperationType
 	PluginID                string
-	Staged                  *packages.Staged // 仅更新提供暂存包。
+	Staged                  *packages.Staged // 提供尚未登记的更新包。
+	EnableReinstalled       bool             // 更新到已登记的重装包，并保留本次启用的 Session。
 	RollbackGeneration      string           // 仅回退提供保留代次。
 	ManualMigrationApproved bool             // 只传给本次候选 Session。
 	SnapshotInput           []byte           // 重载实际导入的编辑快照，应用已有 Pending 时为 nil。
@@ -43,15 +44,15 @@ type Operation struct {
 // Options 绑定同一 Core 的状态、配置和运行循环入口。
 // Stop/Resume 直接在操作所有者内执行，回调不再排入 Core 的操作队列。
 type Options struct {
-	Store    *state.Store
-	Secrets  *secret.Store
-	Config   *config.Service
-	Settings *settings.File
-	DataDir  string
-	State    func(id string) string
-	Stop     func(ctx context.Context, id string, reason pb.StopReason) error
-	Resume   func(ctx context.Context, id string) error
-	Blocked  func(id string) bool // 仍由当前 Core 持有未交回的进程资源。
+	Store        *state.Store
+	Secrets      *secret.Store
+	Config       *config.Service
+	Settings     *settings.File
+	DataDir      string
+	SessionState func(id string) string // 无运行槽时为空，包括只保留错误诊断的组件。
+	Stop         func(ctx context.Context, id string, reason pb.StopReason) error
+	Resume       func(ctx context.Context, id string) error
+	Blocked      func(id string) bool // 仍由当前 Core 持有未交回的进程资源。
 }
 
 // Orchestrator 持有准备与恢复使用的依赖，运行所有者串行调用。
@@ -61,23 +62,24 @@ type Orchestrator struct {
 
 // PreparedCandidate 交接同一候选代次和 PREPARED Session，内部保存清理与恢复所有权。
 type PreparedCandidate struct {
-	OpID, Generation string
-	Database         *candidate.Prepared // Prepare 对 NONE 后端留空；恢复时由代次推导清理路径。
-	Session          *supervisor.Prepared
-	record           state.Journal
-	pluginDir        string
-	stopAttempted    bool
-	oldStopped       bool
-	resumed          bool
-	generationOwned  bool
-	cause            error  // Abort 重入保留首次失败。
-	snapshotInput    []byte // 本次首装或重载实际应用的编辑快照，供提交后核对。
+	OpID, Generation  string
+	Database          *candidate.Prepared // Prepare 对 NONE 后端留空；恢复时由代次推导清理路径。
+	Session           *supervisor.Prepared
+	record            state.Journal
+	pluginDir         string
+	stopAttempted     bool
+	oldStopped        bool
+	resumed           bool
+	generationOwned   bool
+	enableReinstalled bool
+	cause             error  // Abort 重入保留首次失败。
+	snapshotInput     []byte // 本次首装或重载实际应用的编辑快照，供提交后核对。
 }
 
-// KeepRunning 决定提交后是否保留候选 Session。更新按原启用意图启动新代次，即使旧 Session 已丢失。
+// KeepRunning 决定提交后是否保留候选 Session。更新与回退按原启用意图启动新代次，即使旧 Session 已失败。
 func (r *PreparedCandidate) KeepRunning() bool {
-	return r.record.Kind == state.JournalFirstInstall || r.record.WasEnabled &&
-		(r.record.Kind == state.JournalUpdate || r.record.WasRunning || r.record.ExpectedOld == "")
+	return r.record.Kind == state.JournalFirstInstall || r.enableReinstalled || r.record.WasEnabled &&
+		(r.record.Kind != state.JournalReload || r.record.WasRunning || r.record.ExpectedOld == "")
 }
 
 // WasEnabled 报告开始操作时持久化的组件启用意图。

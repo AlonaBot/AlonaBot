@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"debug/buildinfo"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk"
 )
@@ -57,7 +59,8 @@ func nativePackage(t *testing.T, id, version string, lines ...string) string {
 // nativeFiles 返回插件安装包的文件，供用例补充图标等资源。
 func nativeFiles(id, version string, lines ...string) map[string][]byte {
 	fields := []string{"manifest_version: 1", "os: " + runtime.GOOS, "arch: " + runtime.GOARCH, "entrypoint: bin/component",
-		"protocol_min_major: 1", "protocol_max_major: 1", "required_capabilities: []"}
+		fmt.Sprintf("protocol_min_major: %d", validate.ProtocolMajor), fmt.Sprintf("protocol_max_major: %d", validate.ProtocolMajor),
+		"required_capabilities: []"}
 	if !slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "migration_mode:") }) {
 		fields = append(fields, "migration_mode: none", "prepare_effects: none")
 	}
