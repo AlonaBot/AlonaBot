@@ -83,6 +83,7 @@
 
 ### Removed
 
+- Removed `message.FormatMarkdown`, `message.FormatPlain`, `message.TextFormat` and `TextSegment.Format`. Replace explicit plain-text formatting with `message.Text("text")` and use `message.Markdown("**text**")` for portable Markdown. Send dialects such as Telegram MarkdownV2 through the corresponding adapter's Action. Existing native chain JSON and binary Protobuf still decode, preserving the text and ignoring the old field.
 - Removed `ConfigRevision()` from plugins and contexts. Use `Config()` to read configuration and `OnConfigChanged` to respond to hot updates. Removed `rpc.Descriptor.Encoding`. Filter services by schema and select the RPC codec from the service contract. See [configuration changes](../../docs/agent/development/config-changes.md) and [service discovery](../../docs/agent/reference/agent/service-protocol.md#服务发现).
 - The protocol reserves the numbers and names of the removed `ServiceSpec.tool` field and `HEARTBEAT` frame. If an unreleased development build left an unknown field in a route snapshot, update or reinstall a matching component package with data retained, then enable the component.
 - Remove `--yes` from scripts that call `enable`, `restart`, `pin`, or `reload`. Use `--manual-migration-approved` to approve external migrations.

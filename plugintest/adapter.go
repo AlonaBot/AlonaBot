@@ -257,10 +257,6 @@ func (a *testInstance) checkCapabilities(chain message.Chain) *errcode.Error {
 			continue
 		case message.MarkdownSegment:
 			required = append(required, "message.markdown")
-		case message.TextSegment:
-			if data.Format == message.FormatMarkdown {
-				required = append(required, "message.markdown")
-			}
 		case message.ForwardSegment:
 			required = append(required, "message.forward")
 			for _, item := range data.Items {

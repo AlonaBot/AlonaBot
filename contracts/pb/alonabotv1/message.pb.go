@@ -126,56 +126,6 @@ func (ChatType) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{1}
 }
 
-// TextFormat 列出文本的标记格式。
-type TextFormat int32
-
-const (
-	TextFormat_TEXT_FORMAT_UNSPECIFIED TextFormat = 0
-	TextFormat_TEXT_FORMAT_PLAIN       TextFormat = 1
-	TextFormat_TEXT_FORMAT_MARKDOWN    TextFormat = 2
-)
-
-// Enum value maps for TextFormat.
-var (
-	TextFormat_name = map[int32]string{
-		0: "TEXT_FORMAT_UNSPECIFIED",
-		1: "TEXT_FORMAT_PLAIN",
-		2: "TEXT_FORMAT_MARKDOWN",
-	}
-	TextFormat_value = map[string]int32{
-		"TEXT_FORMAT_UNSPECIFIED": 0,
-		"TEXT_FORMAT_PLAIN":       1,
-		"TEXT_FORMAT_MARKDOWN":    2,
-	}
-)
-
-func (x TextFormat) Enum() *TextFormat {
-	p := new(TextFormat)
-	*p = x
-	return p
-}
-
-func (x TextFormat) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (TextFormat) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[2].Descriptor()
-}
-
-func (TextFormat) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[2]
-}
-
-func (x TextFormat) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use TextFormat.Descriptor instead.
-func (TextFormat) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{2}
-}
-
 // EntityType 列出富文本实体的类型。
 type EntityType int32
 
@@ -231,11 +181,11 @@ func (x EntityType) String() string {
 }
 
 func (EntityType) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[3].Descriptor()
+	return file_alonabot_v1_message_proto_enumTypes[2].Descriptor()
 }
 
 func (EntityType) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[3]
+	return &file_alonabot_v1_message_proto_enumTypes[2]
 }
 
 func (x EntityType) Number() protoreflect.EnumNumber {
@@ -244,7 +194,7 @@ func (x EntityType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use EntityType.Descriptor instead.
 func (EntityType) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{3}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{2}
 }
 
 // SendStatus 列出一次逻辑发送的整体状态。
@@ -287,11 +237,11 @@ func (x SendStatus) String() string {
 }
 
 func (SendStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[4].Descriptor()
+	return file_alonabot_v1_message_proto_enumTypes[3].Descriptor()
 }
 
 func (SendStatus) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[4]
+	return &file_alonabot_v1_message_proto_enumTypes[3]
 }
 
 func (x SendStatus) Number() protoreflect.EnumNumber {
@@ -300,7 +250,7 @@ func (x SendStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SendStatus.Descriptor instead.
 func (SendStatus) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{4}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{3}
 }
 
 // PartStatus 列出一次物理平台操作的状态。
@@ -344,11 +294,11 @@ func (x PartStatus) String() string {
 }
 
 func (PartStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[5].Descriptor()
+	return file_alonabot_v1_message_proto_enumTypes[4].Descriptor()
 }
 
 func (PartStatus) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[5]
+	return &file_alonabot_v1_message_proto_enumTypes[4]
 }
 
 func (x PartStatus) Number() protoreflect.EnumNumber {
@@ -357,7 +307,7 @@ func (x PartStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PartStatus.Descriptor instead.
 func (PartStatus) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{5}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{4}
 }
 
 // BotOfflineReason 标记实例离开运行状态的原因。
@@ -397,11 +347,11 @@ func (x BotOfflineReason) String() string {
 }
 
 func (BotOfflineReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[6].Descriptor()
+	return file_alonabot_v1_message_proto_enumTypes[5].Descriptor()
 }
 
 func (BotOfflineReason) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[6]
+	return &file_alonabot_v1_message_proto_enumTypes[5]
 }
 
 func (x BotOfflineReason) Number() protoreflect.EnumNumber {
@@ -410,7 +360,7 @@ func (x BotOfflineReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BotOfflineReason.Descriptor instead.
 func (BotOfflineReason) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{6}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{5}
 }
 
 // SupportStatus 区分已知支持、明确拒绝与缺少声明或元数据。
@@ -450,11 +400,11 @@ func (x SupportStatus) String() string {
 }
 
 func (SupportStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_message_proto_enumTypes[7].Descriptor()
+	return file_alonabot_v1_message_proto_enumTypes[6].Descriptor()
 }
 
 func (SupportStatus) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_message_proto_enumTypes[7]
+	return &file_alonabot_v1_message_proto_enumTypes[6]
 }
 
 func (x SupportStatus) Number() protoreflect.EnumNumber {
@@ -463,7 +413,7 @@ func (x SupportStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SupportStatus.Descriptor instead.
 func (SupportStatus) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{7}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{6}
 }
 
 // Event 描述 Core 标准化后的入站事件。
@@ -1976,8 +1926,6 @@ type TextSegment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 文本内容。
 	Text string `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
-	// absent 表示 plain；与 entities 不同时指定。
-	Format *TextFormat `protobuf:"varint,2,opt,name=format,proto3,enum=alonabot.v1.TextFormat,oneof" json:"format,omitempty"`
 	// 富文本实体。
 	Entities []*TextEntity `protobuf:"bytes,3,rep,name=entities,proto3" json:"entities,omitempty"`
 	// Core 渲染通用 Markdown 后保留的格式归属，供 Hook 往返及 Adapter 策略校验。
@@ -2022,13 +1970,6 @@ func (x *TextSegment) GetText() string {
 		return x.Text
 	}
 	return ""
-}
-
-func (x *TextSegment) GetFormat() TextFormat {
-	if x != nil && x.Format != nil {
-		return *x.Format
-	}
-	return TextFormat_TEXT_FORMAT_UNSPECIFIED
 }
 
 func (x *TextSegment) GetEntities() []*TextEntity {
@@ -4343,13 +4284,11 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\bmarkdown\x18\v \x01(\v2\x1c.alonabot.v1.MarkdownSegmentH\x00R\bmarkdownB\x06\n" +
 	"\x04data\"+\n" +
 	"\x0fMarkdownSegment\x12\x18\n" +
-	"\acontent\x18\x01 \x01(\tR\acontent\"\xbc\x01\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\"\x89\x01\n" +
 	"\vTextSegment\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\x124\n" +
-	"\x06format\x18\x02 \x01(\x0e2\x17.alonabot.v1.TextFormatH\x00R\x06format\x88\x01\x01\x123\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x123\n" +
 	"\bentities\x18\x03 \x03(\v2\x17.alonabot.v1.TextEntityR\bentities\x12#\n" +
-	"\rcore_markdown\x18\x04 \x01(\bR\fcoreMarkdownB\t\n" +
-	"\a_format\"\x90\x02\n" +
+	"\rcore_markdown\x18\x04 \x01(\bR\fcoreMarkdownJ\x04\b\x02\x10\x03R\x06format\"\x90\x02\n" +
 	"\n" +
 	"TextEntity\x12+\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x17.alonabot.v1.EntityTypeR\x04type\x12!\n" +
@@ -4548,12 +4487,7 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\x15CHAT_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CHAT_TYPE_PRIVATE\x10\x01\x12\x13\n" +
 	"\x0fCHAT_TYPE_GROUP\x10\x02\x12\x15\n" +
-	"\x11CHAT_TYPE_CHANNEL\x10\x03*Z\n" +
-	"\n" +
-	"TextFormat\x12\x1b\n" +
-	"\x17TEXT_FORMAT_UNSPECIFIED\x10\x00\x12\x15\n" +
-	"\x11TEXT_FORMAT_PLAIN\x10\x01\x12\x18\n" +
-	"\x14TEXT_FORMAT_MARKDOWN\x10\x02*\x8e\x02\n" +
+	"\x11CHAT_TYPE_CHANNEL\x10\x03*\x8e\x02\n" +
 	"\n" +
 	"EntityType\x12\x1b\n" +
 	"\x17ENTITY_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -4602,157 +4536,155 @@ func file_alonabot_v1_message_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_message_proto_rawDescData
 }
 
-var file_alonabot_v1_message_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_alonabot_v1_message_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
 var file_alonabot_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_alonabot_v1_message_proto_goTypes = []any{
 	(EventSourceKind)(0),            // 0: alonabot.v1.EventSourceKind
 	(ChatType)(0),                   // 1: alonabot.v1.ChatType
-	(TextFormat)(0),                 // 2: alonabot.v1.TextFormat
-	(EntityType)(0),                 // 3: alonabot.v1.EntityType
-	(SendStatus)(0),                 // 4: alonabot.v1.SendStatus
-	(PartStatus)(0),                 // 5: alonabot.v1.PartStatus
-	(BotOfflineReason)(0),           // 6: alonabot.v1.BotOfflineReason
-	(SupportStatus)(0),              // 7: alonabot.v1.SupportStatus
-	(*Event)(nil),                   // 8: alonabot.v1.Event
-	(*PlatformMessage)(nil),         // 9: alonabot.v1.PlatformMessage
-	(*EventPayload)(nil),            // 10: alonabot.v1.EventPayload
-	(*CommandMenuReadyPayload)(nil), // 11: alonabot.v1.CommandMenuReadyPayload
-	(*CommandInvokedPayload)(nil),   // 12: alonabot.v1.CommandInvokedPayload
-	(*AdapterEventPayload)(nil),     // 13: alonabot.v1.AdapterEventPayload
-	(*MessageCreatedPayload)(nil),   // 14: alonabot.v1.MessageCreatedPayload
-	(*MessageEditedPayload)(nil),    // 15: alonabot.v1.MessageEditedPayload
-	(*MessageDeletedPayload)(nil),   // 16: alonabot.v1.MessageDeletedPayload
-	(*ButtonClickedPayload)(nil),    // 17: alonabot.v1.ButtonClickedPayload
-	(*MemberPayload)(nil),           // 18: alonabot.v1.MemberPayload
-	(*ReactionAddedPayload)(nil),    // 19: alonabot.v1.ReactionAddedPayload
-	(*ScheduledPayload)(nil),        // 20: alonabot.v1.ScheduledPayload
-	(*MessageChain)(nil),            // 21: alonabot.v1.MessageChain
-	(*Segment)(nil),                 // 22: alonabot.v1.Segment
-	(*MarkdownSegment)(nil),         // 23: alonabot.v1.MarkdownSegment
-	(*TextSegment)(nil),             // 24: alonabot.v1.TextSegment
-	(*TextEntity)(nil),              // 25: alonabot.v1.TextEntity
-	(*MediaSource)(nil),             // 26: alonabot.v1.MediaSource
-	(*ImageSegment)(nil),            // 27: alonabot.v1.ImageSegment
-	(*VideoSegment)(nil),            // 28: alonabot.v1.VideoSegment
-	(*VoiceSegment)(nil),            // 29: alonabot.v1.VoiceSegment
-	(*FileSegment)(nil),             // 30: alonabot.v1.FileSegment
-	(*MentionSegment)(nil),          // 31: alonabot.v1.MentionSegment
-	(*ReferenceSegment)(nil),        // 32: alonabot.v1.ReferenceSegment
-	(*ButtonsSegment)(nil),          // 33: alonabot.v1.ButtonsSegment
-	(*ButtonRow)(nil),               // 34: alonabot.v1.ButtonRow
-	(*Button)(nil),                  // 35: alonabot.v1.Button
-	(*ForwardSegment)(nil),          // 36: alonabot.v1.ForwardSegment
-	(*ForwardItem)(nil),             // 37: alonabot.v1.ForwardItem
-	(*ForwardSource)(nil),           // 38: alonabot.v1.ForwardSource
-	(*SendRequest)(nil),             // 39: alonabot.v1.SendRequest
-	(*SendResult)(nil),              // 40: alonabot.v1.SendResult
-	(*PartResult)(nil),              // 41: alonabot.v1.PartResult
-	(*BotOnlinePayload)(nil),        // 42: alonabot.v1.BotOnlinePayload
-	(*BotOfflinePayload)(nil),       // 43: alonabot.v1.BotOfflinePayload
-	(*EditRequest)(nil),             // 44: alonabot.v1.EditRequest
-	(*ExtensionSegment)(nil),        // 45: alonabot.v1.ExtensionSegment
-	(*DeleteRequest)(nil),           // 46: alonabot.v1.DeleteRequest
-	(*DeleteItemResult)(nil),        // 47: alonabot.v1.DeleteItemResult
-	(*DeleteResult)(nil),            // 48: alonabot.v1.DeleteResult
-	(*ReadNodesRequest)(nil),        // 49: alonabot.v1.ReadNodesRequest
-	(*ReadNodesResponse)(nil),       // 50: alonabot.v1.ReadNodesResponse
-	(*MessageFormat)(nil),           // 51: alonabot.v1.MessageFormat
-	(*MessageCombination)(nil),      // 52: alonabot.v1.MessageCombination
-	(*MessageDescription)(nil),      // 53: alonabot.v1.MessageDescription
-	(*DescribeMessageRequest)(nil),  // 54: alonabot.v1.DescribeMessageRequest
-	(*CheckMessageResponse)(nil),    // 55: alonabot.v1.CheckMessageResponse
-	(*Target)(nil),                  // 56: alonabot.v1.Target
-	(*Actor)(nil),                   // 57: alonabot.v1.Actor
-	(*Capability)(nil),              // 58: alonabot.v1.Capability
-	(*IncomingMedia)(nil),           // 59: alonabot.v1.IncomingMedia
-	(*ErrorInfo)(nil),               // 60: alonabot.v1.ErrorInfo
-	(*TextLimit)(nil),               // 61: alonabot.v1.TextLimit
+	(EntityType)(0),                 // 2: alonabot.v1.EntityType
+	(SendStatus)(0),                 // 3: alonabot.v1.SendStatus
+	(PartStatus)(0),                 // 4: alonabot.v1.PartStatus
+	(BotOfflineReason)(0),           // 5: alonabot.v1.BotOfflineReason
+	(SupportStatus)(0),              // 6: alonabot.v1.SupportStatus
+	(*Event)(nil),                   // 7: alonabot.v1.Event
+	(*PlatformMessage)(nil),         // 8: alonabot.v1.PlatformMessage
+	(*EventPayload)(nil),            // 9: alonabot.v1.EventPayload
+	(*CommandMenuReadyPayload)(nil), // 10: alonabot.v1.CommandMenuReadyPayload
+	(*CommandInvokedPayload)(nil),   // 11: alonabot.v1.CommandInvokedPayload
+	(*AdapterEventPayload)(nil),     // 12: alonabot.v1.AdapterEventPayload
+	(*MessageCreatedPayload)(nil),   // 13: alonabot.v1.MessageCreatedPayload
+	(*MessageEditedPayload)(nil),    // 14: alonabot.v1.MessageEditedPayload
+	(*MessageDeletedPayload)(nil),   // 15: alonabot.v1.MessageDeletedPayload
+	(*ButtonClickedPayload)(nil),    // 16: alonabot.v1.ButtonClickedPayload
+	(*MemberPayload)(nil),           // 17: alonabot.v1.MemberPayload
+	(*ReactionAddedPayload)(nil),    // 18: alonabot.v1.ReactionAddedPayload
+	(*ScheduledPayload)(nil),        // 19: alonabot.v1.ScheduledPayload
+	(*MessageChain)(nil),            // 20: alonabot.v1.MessageChain
+	(*Segment)(nil),                 // 21: alonabot.v1.Segment
+	(*MarkdownSegment)(nil),         // 22: alonabot.v1.MarkdownSegment
+	(*TextSegment)(nil),             // 23: alonabot.v1.TextSegment
+	(*TextEntity)(nil),              // 24: alonabot.v1.TextEntity
+	(*MediaSource)(nil),             // 25: alonabot.v1.MediaSource
+	(*ImageSegment)(nil),            // 26: alonabot.v1.ImageSegment
+	(*VideoSegment)(nil),            // 27: alonabot.v1.VideoSegment
+	(*VoiceSegment)(nil),            // 28: alonabot.v1.VoiceSegment
+	(*FileSegment)(nil),             // 29: alonabot.v1.FileSegment
+	(*MentionSegment)(nil),          // 30: alonabot.v1.MentionSegment
+	(*ReferenceSegment)(nil),        // 31: alonabot.v1.ReferenceSegment
+	(*ButtonsSegment)(nil),          // 32: alonabot.v1.ButtonsSegment
+	(*ButtonRow)(nil),               // 33: alonabot.v1.ButtonRow
+	(*Button)(nil),                  // 34: alonabot.v1.Button
+	(*ForwardSegment)(nil),          // 35: alonabot.v1.ForwardSegment
+	(*ForwardItem)(nil),             // 36: alonabot.v1.ForwardItem
+	(*ForwardSource)(nil),           // 37: alonabot.v1.ForwardSource
+	(*SendRequest)(nil),             // 38: alonabot.v1.SendRequest
+	(*SendResult)(nil),              // 39: alonabot.v1.SendResult
+	(*PartResult)(nil),              // 40: alonabot.v1.PartResult
+	(*BotOnlinePayload)(nil),        // 41: alonabot.v1.BotOnlinePayload
+	(*BotOfflinePayload)(nil),       // 42: alonabot.v1.BotOfflinePayload
+	(*EditRequest)(nil),             // 43: alonabot.v1.EditRequest
+	(*ExtensionSegment)(nil),        // 44: alonabot.v1.ExtensionSegment
+	(*DeleteRequest)(nil),           // 45: alonabot.v1.DeleteRequest
+	(*DeleteItemResult)(nil),        // 46: alonabot.v1.DeleteItemResult
+	(*DeleteResult)(nil),            // 47: alonabot.v1.DeleteResult
+	(*ReadNodesRequest)(nil),        // 48: alonabot.v1.ReadNodesRequest
+	(*ReadNodesResponse)(nil),       // 49: alonabot.v1.ReadNodesResponse
+	(*MessageFormat)(nil),           // 50: alonabot.v1.MessageFormat
+	(*MessageCombination)(nil),      // 51: alonabot.v1.MessageCombination
+	(*MessageDescription)(nil),      // 52: alonabot.v1.MessageDescription
+	(*DescribeMessageRequest)(nil),  // 53: alonabot.v1.DescribeMessageRequest
+	(*CheckMessageResponse)(nil),    // 54: alonabot.v1.CheckMessageResponse
+	(*Target)(nil),                  // 55: alonabot.v1.Target
+	(*Actor)(nil),                   // 56: alonabot.v1.Actor
+	(*Capability)(nil),              // 57: alonabot.v1.Capability
+	(*IncomingMedia)(nil),           // 58: alonabot.v1.IncomingMedia
+	(*ErrorInfo)(nil),               // 59: alonabot.v1.ErrorInfo
+	(*TextLimit)(nil),               // 60: alonabot.v1.TextLimit
 }
 var file_alonabot_v1_message_proto_depIdxs = []int32{
 	0,  // 0: alonabot.v1.Event.source_kind:type_name -> alonabot.v1.EventSourceKind
-	56, // 1: alonabot.v1.Event.target:type_name -> alonabot.v1.Target
-	57, // 2: alonabot.v1.Event.actor:type_name -> alonabot.v1.Actor
-	9,  // 3: alonabot.v1.Event.message:type_name -> alonabot.v1.PlatformMessage
-	10, // 4: alonabot.v1.Event.event_payload:type_name -> alonabot.v1.EventPayload
-	58, // 5: alonabot.v1.Event.capabilities:type_name -> alonabot.v1.Capability
+	55, // 1: alonabot.v1.Event.target:type_name -> alonabot.v1.Target
+	56, // 2: alonabot.v1.Event.actor:type_name -> alonabot.v1.Actor
+	8,  // 3: alonabot.v1.Event.message:type_name -> alonabot.v1.PlatformMessage
+	9,  // 4: alonabot.v1.Event.event_payload:type_name -> alonabot.v1.EventPayload
+	57, // 5: alonabot.v1.Event.capabilities:type_name -> alonabot.v1.Capability
 	1,  // 6: alonabot.v1.Event.chat_type:type_name -> alonabot.v1.ChatType
-	21, // 7: alonabot.v1.PlatformMessage.chain:type_name -> alonabot.v1.MessageChain
-	14, // 8: alonabot.v1.EventPayload.message_created:type_name -> alonabot.v1.MessageCreatedPayload
-	15, // 9: alonabot.v1.EventPayload.message_edited:type_name -> alonabot.v1.MessageEditedPayload
-	16, // 10: alonabot.v1.EventPayload.message_deleted:type_name -> alonabot.v1.MessageDeletedPayload
-	17, // 11: alonabot.v1.EventPayload.button_clicked:type_name -> alonabot.v1.ButtonClickedPayload
-	18, // 12: alonabot.v1.EventPayload.member_joined:type_name -> alonabot.v1.MemberPayload
-	18, // 13: alonabot.v1.EventPayload.member_left:type_name -> alonabot.v1.MemberPayload
-	19, // 14: alonabot.v1.EventPayload.reaction_added:type_name -> alonabot.v1.ReactionAddedPayload
-	20, // 15: alonabot.v1.EventPayload.scheduled:type_name -> alonabot.v1.ScheduledPayload
-	42, // 16: alonabot.v1.EventPayload.bot_online:type_name -> alonabot.v1.BotOnlinePayload
-	43, // 17: alonabot.v1.EventPayload.bot_offline:type_name -> alonabot.v1.BotOfflinePayload
-	13, // 18: alonabot.v1.EventPayload.adapter_event:type_name -> alonabot.v1.AdapterEventPayload
-	12, // 19: alonabot.v1.EventPayload.command_invoked:type_name -> alonabot.v1.CommandInvokedPayload
-	11, // 20: alonabot.v1.EventPayload.command_menu_ready:type_name -> alonabot.v1.CommandMenuReadyPayload
-	21, // 21: alonabot.v1.MessageCreatedPayload.chain:type_name -> alonabot.v1.MessageChain
-	21, // 22: alonabot.v1.MessageEditedPayload.chain:type_name -> alonabot.v1.MessageChain
-	21, // 23: alonabot.v1.MessageEditedPayload.old_chain:type_name -> alonabot.v1.MessageChain
-	22, // 24: alonabot.v1.MessageChain.segments:type_name -> alonabot.v1.Segment
-	24, // 25: alonabot.v1.Segment.text:type_name -> alonabot.v1.TextSegment
-	27, // 26: alonabot.v1.Segment.image:type_name -> alonabot.v1.ImageSegment
-	28, // 27: alonabot.v1.Segment.video:type_name -> alonabot.v1.VideoSegment
-	30, // 28: alonabot.v1.Segment.file:type_name -> alonabot.v1.FileSegment
-	31, // 29: alonabot.v1.Segment.mention:type_name -> alonabot.v1.MentionSegment
-	32, // 30: alonabot.v1.Segment.reference:type_name -> alonabot.v1.ReferenceSegment
-	33, // 31: alonabot.v1.Segment.buttons:type_name -> alonabot.v1.ButtonsSegment
-	36, // 32: alonabot.v1.Segment.forward:type_name -> alonabot.v1.ForwardSegment
-	45, // 33: alonabot.v1.Segment.extension:type_name -> alonabot.v1.ExtensionSegment
-	29, // 34: alonabot.v1.Segment.voice:type_name -> alonabot.v1.VoiceSegment
-	23, // 35: alonabot.v1.Segment.markdown:type_name -> alonabot.v1.MarkdownSegment
-	2,  // 36: alonabot.v1.TextSegment.format:type_name -> alonabot.v1.TextFormat
-	25, // 37: alonabot.v1.TextSegment.entities:type_name -> alonabot.v1.TextEntity
-	3,  // 38: alonabot.v1.TextEntity.type:type_name -> alonabot.v1.EntityType
-	59, // 39: alonabot.v1.MediaSource.incoming_ref:type_name -> alonabot.v1.IncomingMedia
-	26, // 40: alonabot.v1.ImageSegment.source:type_name -> alonabot.v1.MediaSource
-	26, // 41: alonabot.v1.VideoSegment.source:type_name -> alonabot.v1.MediaSource
-	26, // 42: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
-	26, // 43: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
-	56, // 44: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
-	37, // 45: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
-	34, // 46: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
-	35, // 47: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
-	37, // 48: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
-	38, // 49: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
-	21, // 50: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
-	56, // 51: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
-	21, // 52: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
-	4,  // 53: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
-	56, // 54: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
-	58, // 55: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
-	41, // 56: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
-	5,  // 57: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
-	60, // 58: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
-	6,  // 59: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
-	60, // 60: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
-	56, // 61: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
-	21, // 62: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
-	56, // 63: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
-	5,  // 64: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
-	60, // 65: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
-	56, // 66: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
-	47, // 67: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
-	56, // 68: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
-	36, // 69: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	37, // 70: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
-	7,  // 71: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
-	61, // 72: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
-	61, // 73: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
-	51, // 74: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
-	51, // 75: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
-	52, // 76: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
-	56, // 77: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
-	7,  // 78: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
-	79, // [79:79] is the sub-list for method output_type
-	79, // [79:79] is the sub-list for method input_type
-	79, // [79:79] is the sub-list for extension type_name
-	79, // [79:79] is the sub-list for extension extendee
-	0,  // [0:79] is the sub-list for field type_name
+	20, // 7: alonabot.v1.PlatformMessage.chain:type_name -> alonabot.v1.MessageChain
+	13, // 8: alonabot.v1.EventPayload.message_created:type_name -> alonabot.v1.MessageCreatedPayload
+	14, // 9: alonabot.v1.EventPayload.message_edited:type_name -> alonabot.v1.MessageEditedPayload
+	15, // 10: alonabot.v1.EventPayload.message_deleted:type_name -> alonabot.v1.MessageDeletedPayload
+	16, // 11: alonabot.v1.EventPayload.button_clicked:type_name -> alonabot.v1.ButtonClickedPayload
+	17, // 12: alonabot.v1.EventPayload.member_joined:type_name -> alonabot.v1.MemberPayload
+	17, // 13: alonabot.v1.EventPayload.member_left:type_name -> alonabot.v1.MemberPayload
+	18, // 14: alonabot.v1.EventPayload.reaction_added:type_name -> alonabot.v1.ReactionAddedPayload
+	19, // 15: alonabot.v1.EventPayload.scheduled:type_name -> alonabot.v1.ScheduledPayload
+	41, // 16: alonabot.v1.EventPayload.bot_online:type_name -> alonabot.v1.BotOnlinePayload
+	42, // 17: alonabot.v1.EventPayload.bot_offline:type_name -> alonabot.v1.BotOfflinePayload
+	12, // 18: alonabot.v1.EventPayload.adapter_event:type_name -> alonabot.v1.AdapterEventPayload
+	11, // 19: alonabot.v1.EventPayload.command_invoked:type_name -> alonabot.v1.CommandInvokedPayload
+	10, // 20: alonabot.v1.EventPayload.command_menu_ready:type_name -> alonabot.v1.CommandMenuReadyPayload
+	20, // 21: alonabot.v1.MessageCreatedPayload.chain:type_name -> alonabot.v1.MessageChain
+	20, // 22: alonabot.v1.MessageEditedPayload.chain:type_name -> alonabot.v1.MessageChain
+	20, // 23: alonabot.v1.MessageEditedPayload.old_chain:type_name -> alonabot.v1.MessageChain
+	21, // 24: alonabot.v1.MessageChain.segments:type_name -> alonabot.v1.Segment
+	23, // 25: alonabot.v1.Segment.text:type_name -> alonabot.v1.TextSegment
+	26, // 26: alonabot.v1.Segment.image:type_name -> alonabot.v1.ImageSegment
+	27, // 27: alonabot.v1.Segment.video:type_name -> alonabot.v1.VideoSegment
+	29, // 28: alonabot.v1.Segment.file:type_name -> alonabot.v1.FileSegment
+	30, // 29: alonabot.v1.Segment.mention:type_name -> alonabot.v1.MentionSegment
+	31, // 30: alonabot.v1.Segment.reference:type_name -> alonabot.v1.ReferenceSegment
+	32, // 31: alonabot.v1.Segment.buttons:type_name -> alonabot.v1.ButtonsSegment
+	35, // 32: alonabot.v1.Segment.forward:type_name -> alonabot.v1.ForwardSegment
+	44, // 33: alonabot.v1.Segment.extension:type_name -> alonabot.v1.ExtensionSegment
+	28, // 34: alonabot.v1.Segment.voice:type_name -> alonabot.v1.VoiceSegment
+	22, // 35: alonabot.v1.Segment.markdown:type_name -> alonabot.v1.MarkdownSegment
+	24, // 36: alonabot.v1.TextSegment.entities:type_name -> alonabot.v1.TextEntity
+	2,  // 37: alonabot.v1.TextEntity.type:type_name -> alonabot.v1.EntityType
+	58, // 38: alonabot.v1.MediaSource.incoming_ref:type_name -> alonabot.v1.IncomingMedia
+	25, // 39: alonabot.v1.ImageSegment.source:type_name -> alonabot.v1.MediaSource
+	25, // 40: alonabot.v1.VideoSegment.source:type_name -> alonabot.v1.MediaSource
+	25, // 41: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
+	25, // 42: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
+	55, // 43: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
+	36, // 44: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
+	33, // 45: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
+	34, // 46: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
+	36, // 47: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
+	37, // 48: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
+	20, // 49: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
+	55, // 50: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
+	20, // 51: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
+	3,  // 52: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
+	55, // 53: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
+	57, // 54: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
+	40, // 55: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
+	4,  // 56: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
+	59, // 57: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
+	5,  // 58: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
+	59, // 59: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
+	55, // 60: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
+	20, // 61: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
+	55, // 62: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
+	4,  // 63: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
+	59, // 64: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
+	55, // 65: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
+	46, // 66: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
+	55, // 67: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
+	35, // 68: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	36, // 69: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
+	6,  // 70: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
+	60, // 71: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
+	60, // 72: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
+	50, // 73: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
+	50, // 74: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
+	51, // 75: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
+	55, // 76: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
+	6,  // 77: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
+	78, // [78:78] is the sub-list for method output_type
+	78, // [78:78] is the sub-list for method input_type
+	78, // [78:78] is the sub-list for extension type_name
+	78, // [78:78] is the sub-list for extension extendee
+	0,  // [0:78] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_message_proto_init() }
@@ -4794,7 +4726,6 @@ func file_alonabot_v1_message_proto_init() {
 		(*Segment_Voice)(nil),
 		(*Segment_Markdown)(nil),
 	}
-	file_alonabot_v1_message_proto_msgTypes[16].OneofWrappers = []any{}
 	file_alonabot_v1_message_proto_msgTypes[17].OneofWrappers = []any{}
 	file_alonabot_v1_message_proto_msgTypes[18].OneofWrappers = []any{
 		(*MediaSource_MediaRef)(nil),
@@ -4819,7 +4750,7 @@ func file_alonabot_v1_message_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_message_proto_rawDesc), len(file_alonabot_v1_message_proto_rawDesc)),
-			NumEnums:      8,
+			NumEnums:      7,
 			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   0,

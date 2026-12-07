@@ -240,21 +240,15 @@ func replyMessageID(event *pb.Event) string {
 	return payload.GetMessageCreated().GetPlatformMessageId()
 }
 
-// applyReplyPrefix 在 chain 的首个文本添加 prefix 并平移实体，必要时插入独立文本片段。
-// chain 须已渲染通用 Markdown；返回新增片段的位置，只改已有文本或 prefix 为空时返回 -1。
+// applyReplyPrefix 在 chain 的首个文本添加 prefix 并平移实体，无文本时新增首段。
+// chain 须已渲染通用 Markdown；新增首段时返回 0，只改已有文本或 prefix 为空时返回 -1。
 func applyReplyPrefix(chain *pb.MessageChain, prefix string) int {
 	if prefix == "" {
 		return -1
 	}
 
-	for i, segment := range chain.Segments {
-		text := segment.GetText()
-		if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
-			// 平台原生 Markdown 的前缀独立发送。
-			chain.Segments = slices.Insert(chain.Segments, i, &pb.Segment{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: prefix}}})
-			return i
-		}
-		if text != nil {
+	for _, segment := range chain.Segments {
+		if text := segment.GetText(); text != nil {
 			text.Text = prefix + text.Text
 			shiftEntities(text, uint32(utf16Units(prefix)))
 			return -1
@@ -516,22 +510,15 @@ func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id stri
 	}
 
 	if mention := decoration.mention; mention != nil && !mentionsUser(modified, mention.GetExternalUserId()) {
-		if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
-			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "automatic reply mention cannot be combined with markdown editing"}
-		}
-		text.Format = nil // plain 与 entities 表达相同文本，格式字段和实体按契约互斥。
 		units := uint32(utf16Units(mention.GetDisplay()))
 		text.Text = mention.GetDisplay() + text.Text
 		shiftEntities(text, units)
 		text.Entities = append([]*pb.TextEntity{{Type: pb.EntityType_ENTITY_TYPE_TEXT_MENTION, LengthUtf16: units, ExternalUserId: proto.String(mention.GetExternalUserId())}}, text.Entities...)
 	}
 
-	// 3. 按平台限长及 Markdown 编辑约束返回修饰结果，超长时回退到输入链。
+	// 3. 按平台限长检查修饰结果，超长时回退到输入链。
 	if replyTooLong(instance, modified) {
 		return chain, nil
-	}
-	if decoration.prefix != "" && text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "automatic reply prefix cannot be combined with markdown editing"}
 	}
 	return modified, nil
 }

@@ -13,3 +13,7 @@
 | `<data_dir>/toolchain/`、`<data_dir>/cache/`（源码构建的 Go 工具链与 GOCACHE、GOMODCACHE 等缓存） | `internal/core/manage` |
 | `<data_dir>/plugin_data/<id>/` | `internal/core/runtime` 在启动时创建并下发路径（离线 `test` 由 CLI 准备临时目录），`internal/core/manage` 清理；文件由插件管理 |
 | 插件自管的外部数据（外部数据库、框架外文件） | 插件；Core 不创建、不校验、不备份 |
+
+Core 的事件队列在内存中，日志保存消息摘要，运行期回复数据库保存消息键、前缀和提及。Core 不维护完整消息链历史。`state.sqlite` 中的组件会话历史按原文保存和返回组件提交的 JSON，对其中自存的消息链不做迁移。组件自管的 SQLite、KV 或文件也可能保存消息链。
+
+升级后，SDK 读取旧的原生链 JSON（`type/value`）时会忽略文本中的 `Format` 字段并保留正文、实体和嵌套片段。旧二进制 Protobuf 链同样保留其余字段，原先由平台解析的正文按字面文本读取。重发保存过的类型化扩展时，先用扩展定义的 `Decode` 读取，再用 `Segment` 按当前 Schema 编码。组件若另存了 Protobuf JSON，需要在严格解码前移除旧 `format` 属性。

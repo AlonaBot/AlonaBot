@@ -16,16 +16,13 @@ type Segment = native.Segment
 // GetSegments filters the chain locally and returns an empty slice if no segments match.
 type Chain = native.Chain
 
-// TextFormat 指定文本的标记格式，零值表示未指定。
-type TextFormat = native.TextFormat
-
 // EntityType 指定富文本实体的语义。
 type EntityType = native.EntityType
 
 // TextEntity 指定 UTF-16 码元区间及该实体需要的可选属性。
 type TextEntity = native.TextEntity
 
-// TextSegment 保存普通文本或带实体、标记格式的文本。
+// TextSegment holds text with optional rich-text entities.
 type TextSegment = native.TextSegment
 
 // ImageSegment 保存图片来源及可选说明。
@@ -55,14 +52,10 @@ type ForwardItem = native.ForwardItem
 // ForwardSegment 保存有序转发条目，或入站的平台转发标识。
 type ForwardSegment = native.ForwardSegment
 
-// MarkdownSegment 保存通用 CommonMark 与删除线正文。
+// MarkdownSegment holds CommonMark content with support for strikethrough.
 type MarkdownSegment = native.MarkdownSegment
 
 const (
-	// FormatPlain 指定普通文本格式。
-	FormatPlain = native.FormatPlain
-	// FormatMarkdown 指定平台原生 Markdown 格式。
-	FormatMarkdown = native.FormatMarkdown
 	// EntityBold 标记粗体。
 	EntityBold = native.EntityBold
 	// EntityItalic 标记斜体。
@@ -143,5 +136,11 @@ func VoiceURL(httpsURL string) VoiceSegment { return native.VoiceURL(httpsURL) }
 //	forward := message.Forward(message.ForwardItem{Chain: message.Chain{message.Text("Hello")}})
 func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items...) }
 
-// Markdown 构造通用 Markdown 片段。
+// Markdown creates a CommonMark segment with support for strikethrough.
+//
+//	content := message.Markdown("**Ready**")
+//
+// Sending or editing requires a target instance that supports message.markdown.
+// Core renders the content to rich text and rejects content it cannot represent
+// with text entities, such as Markdown images or raw HTML.
 func Markdown(content string) MarkdownSegment { return native.Markdown(content) }

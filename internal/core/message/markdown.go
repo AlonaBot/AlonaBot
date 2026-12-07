@@ -11,29 +11,28 @@ import (
 
 const markdownCapability = "message.markdown"
 
-// renderMarkdown 按原格式检查通用 Markdown，再渲染为带格式归属的文本；入参保持原值。
-func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
-	// 1. 递归识别通用与原生格式，普通文本沿用原链，混用时拒绝。
-	var generic, native bool
-	var scan func(*pb.MessageChain)
-	scan = func(c *pb.MessageChain) {
-		for _, segment := range c.GetSegments() {
-			generic = generic || segment.GetMarkdown() != nil || segment.GetText().GetCoreMarkdown()
-			native = native || segment.GetText().GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN
-			for _, item := range segment.GetForward().GetItems() {
-				scan(item.GetChain())
+// hasMarkdown 递归检查链中是否含通用 Markdown 片段或 Core 渲染后的归属。
+func hasMarkdown(chain *pb.MessageChain) bool {
+	for _, segment := range chain.GetSegments() {
+		if segment.GetMarkdown() != nil || segment.GetText().GetCoreMarkdown() {
+			return true
+		}
+		for _, item := range segment.GetForward().GetItems() {
+			if hasMarkdown(item.GetChain()) {
+				return true
 			}
 		}
 	}
-	scan(chain)
-	if !generic {
+	return false
+}
+
+// renderMarkdown 按原格式检查通用 Markdown，再渲染为带格式归属的文本；入参保持原值。
+func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
+	if !hasMarkdown(chain) {
 		return chain, nil
 	}
-	if native {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "generic Markdown and platform-native Markdown cannot be mixed"}
-	}
 
-	// 2. 核对已解析实例的 Markdown 能力及专属策略。
+	// 1. 核对已解析实例的 Markdown 能力及专属策略。
 	supported := false
 	for _, capability := range instance.Capabilities() {
 		if capability.Name == markdownCapability && capability.Supported {
@@ -61,7 +60,7 @@ func (s *Service) renderMarkdown(ctx context.Context, chain *pb.MessageChain, in
 		return nil, safe
 	}
 
-	// 3. Core 实际渲染新增 Markdown 并写入归属，已渲染文本保持原值。
+	// 2. Core 实际渲染新增 Markdown 并写入归属，已渲染文本保持原值。
 	rendered, err := markdown.RichChain(chain)
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: err.Error()}
@@ -87,7 +86,7 @@ func clearMarkdownOrigins(chain *pb.MessageChain) {
 }
 
 // restoreEquivalentMarkdownOrigins 清除 current 的外部格式归属，再从 previous 恢复可追溯的原文本归属。
-// 整链等值时按原位置恢复；改链后只恢复两侧均唯一且内容、格式和实体完全相同的文本，其余字段保持原值。
+// 整链等值时按原位置恢复；改链后只恢复两侧均唯一且内容和实体完全相同的文本，其余字段保持原值。
 func restoreEquivalentMarkdownOrigins(previous, current *pb.MessageChain) {
 	// 1. 每份 Hook 回包都重新建立归属，先移除外部标记并收集原始文本。
 	before := proto.CloneOf(previous)

@@ -248,19 +248,12 @@ message MarkdownSegment {
   string content = 1;
 }
 
-// TextFormat 列出文本的标记格式。
-enum TextFormat {
-  TEXT_FORMAT_UNSPECIFIED = 0;
-  TEXT_FORMAT_PLAIN = 1;
-  TEXT_FORMAT_MARKDOWN = 2;
-}
-
 // TextSegment 描述一段文本。
 message TextSegment {
+  reserved 2;
+  reserved "format";
   // 文本内容。
   string text = 1;
-  // absent 表示 plain；与 entities 不同时指定。
-  optional TextFormat format = 2;
   // 富文本实体。
   repeated TextEntity entities = 3;
   // Core 渲染通用 Markdown 后保留的格式归属，供 Hook 往返及 Adapter 策略校验。

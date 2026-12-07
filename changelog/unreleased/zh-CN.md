@@ -83,6 +83,7 @@
 
 ### Removed
 
+- 移除 `message.FormatMarkdown`、`message.FormatPlain`、`message.TextFormat` 和 `TextSegment.Format`。原先显式指定普通文本的写法改用 `message.Text("原文")`，通用 Markdown 改用 `message.Markdown("**原文**")`。Telegram MarkdownV2 等平台方言通过对应 Adapter 的 Action 发送。旧原生链 JSON 和二进制 Protobuf 仍可读取，正文保留，旧字段不再影响格式。
 - 移除插件和各 Context 的 `ConfigRevision()`。用 `Config()` 读取配置，用 `OnConfigChanged` 响应热更新。移除 `rpc.Descriptor.Encoding`，调用方依据服务 Schema 筛选，按服务声明选择 RPC 编解码器。见[配置变更](../../docs/agent/development/config-changes.md)和[服务发现](../../docs/agent/reference/agent/service-protocol.md#服务发现)。
 - 协议移除了 `ServiceSpec.tool` 和 `HEARTBEAT`，并保留原字段与帧的编号和名称。使用未发布开发版本写过该字段的组件如果报告旧快照包含未知字段，可更新或保留数据重装配套版本后启用。
 - 脚本中 `enable`、`restart`、`pin` 和 `reload` 去掉 `--yes`。批准外部迁移仍使用 `--manual-migration-approved`。

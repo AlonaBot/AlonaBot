@@ -47,14 +47,6 @@ func (c Chain) GetSegments[T Segment]() []T {
 	return segments
 }
 
-// TextFormat 指定文本的标记格式，零值表示未指定。
-type TextFormat int
-
-const (
-	FormatPlain    TextFormat = iota + 1 // 普通文本。
-	FormatMarkdown                       // Markdown 文本。
-)
-
 // EntityType 指定富文本实体的语义。
 type EntityType int
 
@@ -80,12 +72,11 @@ type TextEntity struct {
 // MarkdownOrigin 保存 Core 写入的格式归属；零值表示普通文本。
 type MarkdownOrigin struct{ coreMarkdown bool }
 
-// TextSegment 保存普通文本或带实体、标记格式的文本。
+// TextSegment 保存文本及可选的富文本实体。
 type TextSegment struct {
 	MarkdownOrigin `json:"-"` // 由 Core 渲染后随 protobuf 往返，不对原生 JSON 暴露。
 
 	Text     string
-	Format   TextFormat
 	Entities []TextEntity
 }
 
