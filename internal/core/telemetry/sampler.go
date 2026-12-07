@@ -7,7 +7,7 @@
 // 包的组成：
 //   - [Sampler] 负责定时采样、CPU 差值归一化与内存环形缓冲；
 //   - [Target] 描述一次采样中由调用方提供的组件运行态快照；
-//   - [Report] 与 [HistoryPoint] 定义 `GET /api/v1/core/telemetry` 的响应载荷；
+//   - [Report] 与 [HistoryPoint] 定义 `GET /api/v2/core/telemetry` 的响应载荷；
 //   - [ParseWindow] 校验 `5m` / `15m` / `30m` 历史窗口参数。
 package telemetry
 
@@ -145,7 +145,7 @@ type HistoryPoint struct {
 	WebUIRSSBytes   uint64  `json:"webui_rss_bytes"`
 }
 
-// Report 封装 GET /api/v1/core/telemetry 的响应载荷，包含宿主机基线、进程汇总与历史趋势。
+// Report 封装 GET /api/v2/core/telemetry 的响应载荷，包含宿主机基线、进程汇总与历史趋势。
 type Report struct {
 	SampledAt       string                        `json:"sampled_at"`
 	Error           string                        `json:"error,omitempty"` // 当前采样错误；其余字段保留已采集的读数。

@@ -239,7 +239,7 @@ func (b *bot) toolPolicy(plugin, service string) toolPolicyEntry {
 	b.t.Helper()
 	var found toolPolicyEntry
 	eventually(b.t, "tool policy "+service, func() bool {
-		entries := read[struct{ Policies []toolPolicyEntry }](b, "/api/v1/tools/policies").Policies
+		entries := read[struct{ Policies []toolPolicyEntry }](b, "/api/v2/tools/policies").Policies
 		index := slices.IndexFunc(entries, func(entry toolPolicyEntry) bool { return entry.PluginID == plugin && entry.Service == service })
 		if index >= 0 {
 			found = entries[index]
@@ -255,7 +255,7 @@ func TestToolPolicy(t *testing.T) {
 	b := boot(t, setup{components: []development.Component{toolProvider(&calls), toolCaller(nil)}})
 	set := func(plugin, service, policy string) {
 		t.Helper()
-		b.admin(http.MethodPut, "/api/v1/tools/policies", map[string]any{"plugin_id": plugin, "service": service, "policy": policy}, http.StatusOK)
+		b.admin(http.MethodPut, "/api/v2/tools/policies", map[string]any{"plugin_id": plugin, "service": service, "policy": policy}, http.StatusOK)
 	}
 
 	// 1. 全局策略改变目录和调用，恢复继承后回到组件声明。
@@ -280,7 +280,7 @@ func TestToolPolicy(t *testing.T) {
 	// 2. 会话配置文件优先于全局策略，其他会话不受影响。
 	profile := createProfile(b, "tools")
 	assignSession(b, loopSession, profile)
-	b.admin(http.MethodPut, "/api/v1/profiles/"+profile+"/tools", map[string]any{"items": []map[string]string{{"tool": "provider/direct", "policy": "allow"}}}, http.StatusOK)
+	b.admin(http.MethodPut, "/api/v2/profiles/"+profile+"/tools", map[string]any{"items": []map[string]string{{"tool": "provider/direct", "policy": "allow"}}}, http.StatusOK)
 	b.expect("alice", "/invoke direct three", "three!")
 	other := incoming("alice", "/invoke direct four")
 	other.Session = "main:group:other"

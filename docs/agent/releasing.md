@@ -26,7 +26,7 @@ go run ./scripts/dist --version 0.1.0 --out ./dist
 
 每个平台生成 `alonabot-<version>-<os>-<arch>.tar.gz`，Windows 为 `.zip`；默认归档仅含 Core 可执行文件、MIT 许可证与记录源码版本的 `source.json`。`--bundle` 额外收录 `packages/<组件ID>/`，每个组件目录含本平台组件归档，`source.json` 的 `components` 以组件 ID 为键列出实际整合的组件与版本。WebUI 包包含后台进程和同一份前端产物。
 
-整合模式的 `<输出目录>/packages/<组件ID>/` 汇集所选平台归档。同次整合构建的所有目标平台使用同一组组件 tag；重新构建时会再次查询正式 Release。需要复用已经验收的内容时，使用原构建归档。Core 版本由 `--version` 注入，并通过 `GET /api/v1/core` 读取。
+整合模式的 `<输出目录>/packages/<组件ID>/` 汇集所选平台归档。同次整合构建的所有目标平台使用同一组组件 tag；重新构建时会再次查询正式 Release。需要复用已经验收的内容时，使用原构建归档。Core 版本由 `--version` 注入，并通过 `GET /api/v2/core` 读取。
 
 纯 Core 归档可以先构建；内部整合归档与 Compose 镜像需要预装清单中各组件的最新正式 Release 提供目标平台归档。商店正式验收使用匿名可读的公开索引和已发布的 WebUI；商店接口与收录流程见[商店操作](reference/management/api.md#组件商店)。
 

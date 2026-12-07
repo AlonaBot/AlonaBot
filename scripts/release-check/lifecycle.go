@@ -151,7 +151,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wrongSource *runtimeCandidate) error {
 	// 1. 核对运行中的 Core 版本和空安装列表，为后续变更建立初始状态。
 	if err := r.perform("runtime/preinstalled", func() error {
-		raw, err := host.api("core-version", http.MethodGet, "/api/v1/core", "")
+		raw, err := host.api("core-version", http.MethodGet, "/api/v2/core", "")
 		if err != nil {
 			return err
 		}
@@ -194,7 +194,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		if err := checkActive(active, initial.publication); err != nil {
 			return err
 		}
-		if _, err := host.api("seed-database", http.MethodPost, "/api/v1/plugins/"+id+"/data/tables/configdb_note/rows", `{"values":{"key":"release-check","value":"preserved-through-update-and-reinstall"}}`); err != nil {
+		if _, err := host.api("seed-database", http.MethodPost, "/api/v2/plugins/"+id+"/data/tables/configdb_note/rows", `{"values":{"key":"release-check","value":"preserved-through-update-and-reinstall"}}`); err != nil {
 			return err
 		}
 		return host.checkDatabase("installed", id)
@@ -449,7 +449,7 @@ func (h *runtimeHost) checkDatabase(name, id string) error {
 		{"configdb_note", "release-check", "preserved-through-update-and-reinstall"},
 		{"configdb_startup", "startup", "Hello"},
 	} {
-		raw, err := h.api(name+"-"+table.table, http.MethodGet, "/api/v1/plugins/"+id+"/data/tables/"+table.table+"/rows?where.key="+table.key, "")
+		raw, err := h.api(name+"-"+table.table, http.MethodGet, "/api/v2/plugins/"+id+"/data/tables/"+table.table+"/rows?where.key="+table.key, "")
 		if err != nil {
 			return err
 		}

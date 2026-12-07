@@ -8,29 +8,31 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
 type debugObservation struct {
 	traces  map[string]bool
-	replies []debugapi.Reply
+	replies []adminapi.EventReply
 	done    chan Dispatch
 }
 
 // DebugEvent 注入标准 Adapter 事件，沿用真实实例的入站验证和路由；取消仅结束本次观察。
-func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.EventResult, error) {
+func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (adminapi.EventResult, error) {
 	// 1. 固定注入所用的真实 Adapter 实例，确认实例提供调试注入入口。
 	ctx, instance, ok := r.adapters.Pin(ctx, event.GetAdapterInstanceId())
 	if !ok {
-		return debugapi.EventResult{}, fmt.Errorf("adapter instance is unavailable")
+		return adminapi.EventResult{}, fmt.Errorf("adapter instance is unavailable")
 	}
 	injector, ok := instance.(interface {
 		Inject(context.Context, *pb.Event) error
 	})
 	if !ok {
-		return debugapi.EventResult{}, fmt.Errorf("adapter instance does not support event injection")
+		return adminapi.EventResult{}, fmt.Errorf("adapter instance does not support event injection")
 	}
 
 	// 2. 按源事件 ID 提前登记观测，避免漏掉注入后立即产生的回执。
@@ -42,7 +44,7 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 	}
 	if _, exists := r.debugEvents[source]; exists {
 		r.mu.Unlock()
-		return debugapi.EventResult{}, fmt.Errorf("source event is already being observed")
+		return adminapi.EventResult{}, fmt.Errorf("source event is already being observed")
 	}
 	r.debugEvents[source] = observation
 	r.mu.Unlock()
@@ -50,14 +52,14 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 
 	// 3. 注入后等待实际分发，返回执行结果、诊断和已收到的回复。
 	if err := injector.Inject(ctx, event); err != nil {
-		return debugapi.EventResult{}, err
+		return adminapi.EventResult{}, err
 	}
 
 	select {
 	case d := <-observation.done:
-		result := debugapi.EventResult{TraceIDs: d.TraceIDs, Waiting: d.Waiting}
+		result := adminapi.EventResult{EventResult: debugapi.EventResult{TraceIDs: d.TraceIDs, Waiting: d.Waiting}}
 		r.mu.Lock()
-		result.Replies = append([]debugapi.Reply(nil), observation.replies...)
+		result.Replies = append([]adminapi.EventReply(nil), observation.replies...)
 		r.mu.Unlock()
 		for _, o := range d.Outcomes {
 			result.Outcomes = append(result.Outcomes, debugapi.Outcome{TraceID: o.TraceID, PluginID: o.PluginID, RouteID: o.RouteID, Waiting: o.Waiting, Error: debugError(o.Err)})
@@ -67,9 +69,9 @@ func (r *Router) DebugEvent(ctx context.Context, event *pb.Event) (debugapi.Even
 		}
 		return result, nil
 	case <-ctx.Done():
-		return debugapi.EventResult{}, ctx.Err()
+		return adminapi.EventResult{}, ctx.Err()
 	case <-r.ctx.Done():
-		return debugapi.EventResult{}, r.ctx.Err()
+		return adminapi.EventResult{}, r.ctx.Err()
 	}
 }
 
@@ -109,12 +111,17 @@ func (r *Router) ObserveReply(trace []byte, operation string, target *pb.Target,
 		if !observer.traces[id] {
 			continue
 		}
-		to, _ := protojson.Marshal(target)
 		content, _ := protojson.Marshal(chain)
 		var result []byte
 		if receipt != nil {
 			result, _ = protojson.Marshal(proto.CloneOf(receipt))
 		}
-		observer.replies = append(observer.replies, debugapi.Reply{TraceID: id, Operation: operation, To: to, Chain: content, Result: result, Error: debugError(safe)})
+		observer.replies = append(observer.replies, adminapi.EventReply{
+			Reply: debugapi.Reply{
+				TraceID: id, Operation: operation, Session: message.SessionFromProto(target),
+				Chain: content, Result: result, Error: debugError(safe),
+			},
+			AdapterID: target.GetAdapterId(), AccountID: target.GetAccountId(),
+		})
 	}
 }

@@ -68,7 +68,7 @@ func TestConfigApply(t *testing.T) {
 	}
 	read := func() snapshot {
 		t.Helper()
-		status, raw := fixtureHTTP(t, c, dir, "GET", "/api/v1/plugins/recovery/config")
+		status, raw := fixtureHTTP(t, c, dir, "GET", "/api/v2/plugins/recovery/config")
 		var value snapshot
 		if err := json.Unmarshal(raw, &value); err != nil || status != 200 {
 			t.Fatalf("read config: %d %s %v", status, raw, err)
@@ -77,14 +77,14 @@ func TestConfigApply(t *testing.T) {
 	}
 	patch := func(base snapshot, value string, status int) {
 		t.Helper()
-		code, raw := fixtureHTTP(t, c, dir, "PATCH", "/api/v1/plugins/recovery/config/pending", fmt.Sprintf(`{"base_generation":%q,"base_revision":%d,"patch":%s}`, base.Generation, base.Revision, value))
+		code, raw := fixtureHTTP(t, c, dir, "PATCH", "/api/v2/plugins/recovery/config/pending", fmt.Sprintf(`{"base_generation":%q,"base_revision":%d,"patch":%s}`, base.Generation, base.Revision, value))
 		if code != status {
 			t.Fatalf("save pending: %d %s; want %d", code, raw, status)
 		}
 	}
 	apply := func(base snapshot, operation string) result {
 		t.Helper()
-		code, raw := fixtureHTTP(t, c, dir, "POST", "/api/v1/plugins/recovery/config/apply", fmt.Sprintf(`{"operation_id":%q,"base_generation":%q,"base_revision":%d}`, operation, base.Generation, base.Revision))
+		code, raw := fixtureHTTP(t, c, dir, "POST", "/api/v2/plugins/recovery/config/apply", fmt.Sprintf(`{"operation_id":%q,"base_generation":%q,"base_revision":%d}`, operation, base.Generation, base.Revision))
 		var value result
 		if err := json.Unmarshal(raw, &value); err != nil || code != 200 || strings.Contains(string(raw), "fixture-token") {
 			t.Fatalf("apply config: %d %s %v", code, raw, err)
@@ -145,18 +145,18 @@ func TestConfigApply(t *testing.T) {
 		t.Fatalf("callback rejection: %+v", failed)
 	}
 	info("updated", "first", hot.Revision, 1, true)
-	fixtureHTTP(t, c, dir, "DELETE", "/api/v1/plugins/recovery/config/pending")
+	fixtureHTTP(t, c, dir, "DELETE", "/api/v2/plugins/recovery/config/pending")
 	checkRuntimeRevision("after-rejection", "updated")
 	c.management(t, dir, "", "restart", id)
 	info("updated", "first", hot.Revision, 0, true)
 	checkRuntimeRevision("after-restart", "updated")
 	c.management(t, dir, "", "sleep-policy", id, "100ms")
-	if status, raw := fixtureHTTP(t, c, dir, "PUT", "/api/v1/core/sleep", `{"mode":"component_idle","idle_timeout":"100ms"}`); status != http.StatusOK {
+	if status, raw := fixtureHTTP(t, c, dir, "PUT", "/api/v2/core/sleep", `{"mode":"component_idle","idle_timeout":"100ms"}`); status != http.StatusOK {
 		t.Fatalf("enable idle sleep: %d %s", status, raw)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		status, raw := fixtureHTTP(t, c, dir, "GET", "/api/v1/plugins/recovery/runtime")
+		status, raw := fixtureHTTP(t, c, dir, "GET", "/api/v2/plugins/recovery/runtime")
 		var runtime struct{ State string }
 		if err := json.Unmarshal(raw, &runtime); err != nil || status != http.StatusOK {
 			t.Fatalf("read idle runtime: %d %s %v", status, raw, err)

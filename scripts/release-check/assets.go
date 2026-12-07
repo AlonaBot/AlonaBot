@@ -16,6 +16,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/release"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 )
 
@@ -238,6 +239,9 @@ func verifyBundledAssets(opt options, r *report, publications map[string]*manife
 				m := parsed.Manifest
 				if release.ArchiveName(m) != asset.Name {
 					return errors.New("archive name differs from package manifest")
+				}
+				if err := packages.CheckWebUIVersion(m); err != nil {
+					return err
 				}
 				if previous, ok := publications[c.id]; ok && previous.Version != m.Version {
 					return errors.New("component platform versions differ")

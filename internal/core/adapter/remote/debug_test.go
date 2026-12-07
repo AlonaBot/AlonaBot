@@ -104,16 +104,16 @@ func TestDebugAdapter(t *testing.T) {
 	if _, err := unauthorized.Operations(ctx, "one", ""); err == nil {
 		t.Fatal("invalid admin token was accepted")
 	}
-	result, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "loop.echo", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"value":"ok"}`)})
+	result, err := client.Invoke(ctx, debug.Call{Name: "loop.echo", Version: 1, To: "one:other:chat", Params: json.RawMessage(`{"value":"ok"}`)})
 	if err != nil || len(result.TraceID) != 32 || string(result.Payload) != `{"value":"ok","platform_extra":true}` {
 		t.Fatalf("action result=%+v error=%v", result, err)
 	}
-	sent, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.send", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"chain":{"segments":[{"text":{"text":"send-count"}}]}}`)})
+	sent, err := client.Invoke(ctx, debug.Call{Name: "sdk/message.send", Version: 1, To: "one:other:chat", Params: json.RawMessage(`{"chain":{"segments":[{"text":{"text":"send-count"}}]}}`)})
 	if err != nil || len(sent.Payload) == 0 {
 		t.Fatalf("send result=%+v error=%v", sent, err)
 	}
 
-	partial, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.delete", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"platformMessageIds":["first","reject","last"]}`)})
+	partial, err := client.Invoke(ctx, debug.Call{Name: "sdk/message.delete", Version: 1, To: "one:other:chat", Params: json.RawMessage(`{"platformMessageIds":["first","reject","last"]}`)})
 	if err == nil || partial.Error == nil || len(partial.Payload) == 0 || partial.TraceID == "" {
 		t.Fatalf("partial result=%+v error=%v", partial, err)
 	}

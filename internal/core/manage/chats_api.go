@@ -2,6 +2,7 @@ package manage
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,9 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	end := start + min(limit, len(chats)-start)
 	result := make([]chatSummary, 0, end-start)
 	for _, chat := range chats[start:end] {
-		result = append(result, chatSummary{message.SessionFromProto(&pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID}), chat.Title, chat.ChatType, chat.InstanceID, chat.LastSeen})
+		target := &pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID}
+		chatType, _, _ := strings.Cut(target.ChatId, ":")
+		result = append(result, chatSummary{message.SessionFromProto(target), chat.Title, chatType, target.AdapterInstanceId, chat.LastSeen})
 	}
 	respond(w, struct {
 		Chats []chatSummary `json:"chats"`
@@ -70,32 +73,25 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 
 // deleteChat 删除指定会话的单独配置文件绑定及聊天目录记录，保留实例缺省绑定。
 func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
-	session := strings.TrimSpace(r.URL.Query().Get("session"))
-	instance := strings.TrimSpace(r.URL.Query().Get("instance"))
-	if session == "" {
-		respond(w, nil, invalid("session is required"))
-		return
-	}
-	owner, _, chatID, _, err := message.ParseSID(session)
+	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		respond(w, nil, invalid(err.Error()))
+		respond(w, nil, invalid("invalid query: "+err.Error()))
 		return
 	}
-	if instance != "" && instance != owner {
-		respond(w, nil, invalid("session does not match the instance"))
+	if len(query) != 1 || len(query["session"]) != 1 {
+		respond(w, nil, invalid("provide only one session query parameter; it includes the instance"))
 		return
 	}
-	_, rest, _ := strings.Cut(session, ":")
-	chatType, _, _ := strings.Cut(rest, ":")
 
-	// 1. 先解除该会话的单独配置文件绑定，以免留下孤立配置。
-	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), owner, session); err != nil {
+	session := query.Get("session")
+	target, err := sessionTarget(session)
+	if err != nil {
 		respond(w, nil, err)
 		return
 	}
 
-	// 2. 移除聊天目录条目并刷新命令。此步失败时，已删除的绑定不恢复。
-	if err := s.opt.Store.DeleteChat(r.Context(), state.ChatKey{InstanceID: owner, ChatID: chatType + ":" + chatID}); err != nil {
+	key := state.ChatKey{InstanceID: target.AdapterInstanceId, ChatID: target.ChatId}
+	if err := s.opt.Store.DeleteChat(r.Context(), key, session); err != nil {
 		respond(w, nil, err)
 		return
 	}

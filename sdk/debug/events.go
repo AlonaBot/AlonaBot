@@ -7,13 +7,14 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// Reply 保留真实 Adapter 的发送或编辑结果。
+// Reply contains an actual Adapter send or edit result.
 type Reply struct {
 	TraceID, Operation, InstanceID, AccountID, Session string
 	Chain                                              message.Chain
@@ -21,7 +22,7 @@ type Reply struct {
 	Err                                                *errcode.Error
 }
 
-// Outcome 保存实际调用的 Handler 结果，包括 Handler 返回的业务错误。
+// Outcome contains a handler result, including any business error.
 type Outcome struct {
 	TraceID           string
 	PluginID, RouteID string
@@ -30,20 +31,20 @@ type Outcome struct {
 }
 
 const (
-	// PhaseAdmission 标识 Handler 调用前的权限、生命周期和路由准入检查。
+	// PhaseAdmission identifies the permission, lifecycle and routing checks before a handler call.
 	PhaseAdmission = debugapi.PhaseAdmission
-	// PhaseArguments 标识 Handler 调用前的命令参数解析。
+	// PhaseArguments identifies command argument parsing before a handler call.
 	PhaseArguments = debugapi.PhaseArguments
 )
 
-// Diagnostic 保留 Handler 调用前的失败；Phase 为 PhaseAdmission 或 PhaseArguments。
+// Diagnostic describes a failure before a handler call, in PhaseAdmission or PhaseArguments.
 type Diagnostic struct {
 	Phase                      debugapi.Phase
 	TraceID, PluginID, RouteID string
 	Err                        *errcode.Error
 }
 
-// EventResult 保存标准事件的 trace、回复、Handler 结果与调用前诊断。
+// EventResult contains the traces, replies, handler outcomes and pre-call diagnostics of an event.
 type EventResult struct {
 	TraceIDs    []string
 	Waiting     bool
@@ -52,7 +53,12 @@ type EventResult struct {
 	Diagnostics []Diagnostic
 }
 
-// Inject 使用管理认证注入标准事件；消息匹配和权限判断由运行中的 Core 执行。
+// Inject submits a standard event to Core for its normal routing and permission checks.
+//
+//	result, err := client.Inject(ctx, event)
+//
+// The event must identify a running instance. Replies identify their destination
+// by session string. If decoding fails, Inject returns the results decoded so far.
 func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult, error) {
 	encoded, err := convert.EventToProto(event)
 	if err != nil {
@@ -62,11 +68,11 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 	if err != nil {
 		return EventResult{}, err
 	}
-	raw, err = c.request(ctx, http.MethodPost, "/api/v1/debug/events", debugapi.EventRequest{Event: raw})
+	raw, err = c.request(ctx, http.MethodPost, "/api/v2/debug/events", debugapi.EventRequest{Event: raw})
 	if err != nil {
 		return EventResult{}, err
 	}
-	var response debugapi.EventResult
+	var response adminapi.EventResult
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return EventResult{}, err
 	}
@@ -86,11 +92,13 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 		result.Diagnostics = append(result.Diagnostics, Diagnostic{Phase: diagnostic.Phase, TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, Err: failure})
 	}
 	for _, reply := range response.Replies {
-		target := &pb.Target{}
-		chain := &pb.MessageChain{}
-		if err := protojson.Unmarshal(reply.To, target); err != nil {
+		target, err := convert.TargetToProto(reply.Session)
+		if err != nil {
 			return result, err
 		}
+		target.AdapterId, target.AccountId = reply.AdapterID, reply.AccountID
+
+		chain := &pb.MessageChain{}
 		if err := protojson.Unmarshal(reply.Chain, chain); err != nil {
 			return result, err
 		}
@@ -106,12 +114,12 @@ func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult,
 		if err != nil {
 			return result, err
 		}
-		result.Replies = append(result.Replies, Reply{TraceID: reply.TraceID, Operation: reply.Operation, InstanceID: target.AdapterInstanceId, AccountID: target.AccountId, Session: convert.SessionFromProto(target), Chain: convert.ChainFromProto(chain, target), Result: receipt, Err: failure})
+		result.Replies = append(result.Replies, Reply{TraceID: reply.TraceID, Operation: reply.Operation, InstanceID: target.AdapterInstanceId, AccountID: reply.AccountID, Session: reply.Session, Chain: convert.ChainFromProto(chain, target), Result: receipt, Err: failure})
 	}
 	return result, nil
 }
 
-// eventError 从调试错误明细恢复 SDK 安全错误，缺少错误时返回 nil。
+// eventError decodes the structured SDK error, or returns nil when absent.
 func eventError(failure *debugapi.Error) (*errcode.Error, error) {
 	if failure == nil {
 		return nil, nil

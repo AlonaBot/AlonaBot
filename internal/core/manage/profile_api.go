@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
@@ -76,12 +77,12 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	register("GET /api/v1/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		result, err := p.List(r.Context())
 		respond(w, result, err)
 	})
 
-	register("POST /api/v1/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/profiles", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Name     string `json:"name"`
 			Color    string `json:"color"`
@@ -102,7 +103,7 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 		}{result.ID}, err)
 	})
 
-	register("PATCH /api/v1/profiles/{id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PATCH /api/v2/profiles/{id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Name  *string `json:"name"`
 			Color *string `json:"color"`
@@ -114,16 +115,16 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, p.Rename(r.Context(), r.PathValue("id"), request.Name, request.Color))
 	})
 
-	register("DELETE /api/v1/profiles/{id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("DELETE /api/v2/profiles/{id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		respond(w, struct{}{}, s.changeProfileOverrides(r.Context(), p, "", func() error { return p.Delete(r.Context(), r.PathValue("id")) }))
 	})
 
-	register("GET /api/v1/profiles/{id}/session-access", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/profiles/{id}/session-access", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		result, err := p.SessionAccess(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
 
-	register("PUT /api/v1/profiles/{id}/session-access", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/profiles/{id}/session-access", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request profile.SessionAccess
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -134,14 +135,14 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 
 	profileAssignmentRoutes(register)
 	s.profileOverrideRoutes(register)
-	mux.HandleFunc("PUT /api/v1/profiles/"+profile.Default+"/tools", s.putDefaultProfileTools)
+	mux.HandleFunc("PUT /api/v2/profiles/"+profile.Default+"/tools", s.putDefaultProfileTools)
 }
 
 // profileAssignmentRoutes 注册实例和会话的配置文件分配，沿用配置文件管理的请求锁。
 func profileAssignmentRoutes(register func(string, func(*profile.Service, http.ResponseWriter, *http.Request))) {
-	register("GET /api/v1/profiles/assignments", func(p *profile.Service, w http.ResponseWriter, r *http.Request) { respond(w, p.Assignments(), nil) })
+	register("GET /api/v2/profiles/assignments", func(p *profile.Service, w http.ResponseWriter, r *http.Request) { respond(w, p.Assignments(), nil) })
 
-	register("PUT /api/v1/profiles/assignments/instances/{instance}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/profiles/assignments/instances/{instance}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request *struct {
 			Profile json.RawMessage `json:"profile"`
 		}
@@ -161,18 +162,18 @@ func profileAssignmentRoutes(register func(string, func(*profile.Service, http.R
 		respond(w, struct{}{}, p.Assign(r.Context(), r.PathValue("instance"), "", id))
 	})
 
-	register("PUT /api/v1/profiles/assignments/sessions", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/profiles/assignments/sessions", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Instance string          `json:"instance"`
-			Session  string          `json:"session"`
-			Profile  json.RawMessage `json:"profile"`
+			Session string          `json:"session"`
+			Profile json.RawMessage `json:"profile"`
 		}
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
-		if request.Session == "" {
-			respond(w, nil, invalid("session is required"))
+		instance, _, _, _, err := message.ParseSID(request.Session)
+		if err != nil {
+			respond(w, nil, invalid(err.Error()))
 			return
 		}
 		id, err := profileAssignmentID(request.Profile)
@@ -180,18 +181,18 @@ func profileAssignmentRoutes(register func(string, func(*profile.Service, http.R
 			respond(w, nil, err)
 			return
 		}
-		respond(w, struct{}{}, p.Assign(r.Context(), request.Instance, request.Session, id))
+		respond(w, struct{}{}, p.Assign(r.Context(), instance, request.Session, id))
 	})
 }
 
 // profileOverrideRoutes 注册配置文件下的插件、平台和工具覆盖入口。
 func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Service, http.ResponseWriter, *http.Request))) {
-	register("GET /api/v1/profiles/{id}/plugins", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/profiles/{id}/plugins", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		result, err := p.Plugins(r.PathValue("id"))
 		respond(w, result, err)
 	})
 
-	register("PATCH /api/v1/profiles/{id}/plugins/{plugin_id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PATCH /api/v2/profiles/{id}/plugins/{plugin_id}", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request profile.PluginPatch
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -200,7 +201,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 		respond(w, struct{}{}, s.changeProfileOverrides(r.Context(), p, r.PathValue("plugin_id"), func() error { return p.PatchPlugin(r.Context(), r.PathValue("id"), r.PathValue("plugin_id"), request) }))
 	})
 
-	register("POST /api/v1/profiles/{id}/plugins/{plugin_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("POST /api/v2/profiles/{id}/plugins/{plugin_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var removed []string
 		err := s.changeProfileOverrides(r.Context(), p, r.PathValue("plugin_id"), func() error {
 			var err error
@@ -212,12 +213,12 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 		}{removed}, err)
 	})
 
-	register("GET /api/v1/profiles/{id}/platform", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/profiles/{id}/platform", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		result, err := p.Platform(r.PathValue("id"))
 		respond(w, result, err)
 	})
 
-	register("PUT /api/v1/profiles/{id}/platform", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/profiles/{id}/platform", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request profile.Platform
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -226,7 +227,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 		respond(w, struct{}{}, p.PutPlatform(r.Context(), r.PathValue("id"), request))
 	})
 
-	register("GET /api/v1/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("GET /api/v2/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if id == profile.Default {
 			result, err := s.defaultProfileTools(r.Context())
@@ -238,7 +239,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 		respond(w, result, err)
 	})
 
-	register("PUT /api/v1/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+	register("PUT /api/v2/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		var request profile.ToolPolicies
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)

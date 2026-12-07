@@ -2,10 +2,11 @@ package profile
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -18,8 +19,8 @@ const (
 
 // SessionAccess 是配置文件的会话访问模式与完整列表。
 type SessionAccess struct {
-	Mode     string                 `json:"mode"`
-	Sessions []state.ProfileSession `json:"sessions"`
+	Mode     string   `json:"mode"`
+	Sessions []string `json:"sessions"`
 }
 
 // SessionAccess 读取指定配置文件的设置，缺省时返回 all 和空列表。
@@ -32,9 +33,14 @@ func (s *Service) SessionAccess(ctx context.Context, id string) (SessionAccess, 
 		return SessionAccess{}, err
 	}
 	if row.Mode == "" {
-		return SessionAccess{Mode: sessionAccessAll, Sessions: []state.ProfileSession{}}, nil
+		row.Mode = sessionAccessAll
 	}
-	return SessionAccess{Mode: row.Mode, Sessions: row.Sessions}, nil
+
+	sessions := make([]string, 0, len(row.Sessions))
+	for _, entry := range row.Sessions {
+		sessions = append(sessions, entry.Session)
+	}
+	return SessionAccess{Mode: row.Mode, Sessions: sessions}, nil
 }
 
 // PutSessionAccess 校验并替换指定配置文件的模式和列表，保留条目的原顺序。
@@ -49,24 +55,25 @@ func (s *Service) PutSessionAccess(ctx context.Context, id string, access Sessio
 		return invalid("mode must be all, allow or deny")
 	}
 	if len(access.Sessions) > maxAccessSessions {
-		return invalid("sessions must contain at most 1000 entries")
+		return invalid(fmt.Sprintf("received %d sessions; submit at most %d", len(access.Sessions), maxAccessSessions))
 	}
 
 	// 2. 校验条目并按首次出现的顺序去重，形成完整替换列表。
-	unique := make(map[state.ProfileSession]bool, len(access.Sessions))
+	unique := make(map[string]bool, len(access.Sessions))
 	sessions := make([]state.ProfileSession, 0, len(access.Sessions))
 	settings := s.opt.Settings.Settings()
-	for _, entry := range access.Sessions {
-		if err := validateSession(entry.Session, entry.Instance); err != nil {
-			return err
+	for _, session := range access.Sessions {
+		instance, _, _, _, err := message.ParseSID(session)
+		if err != nil {
+			return invalid(err.Error())
 		}
-		if !settings.HasInstance(entry.Instance) {
-			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found: " + entry.Instance}
+		if !settings.HasInstance(instance) {
+			return missingInstance(instance)
 		}
 
-		if !unique[entry] {
-			sessions = append(sessions, entry)
-			unique[entry] = true
+		if !unique[session] {
+			sessions = append(sessions, state.ProfileSession{Instance: instance, Session: session})
+			unique[session] = true
 		}
 	}
 

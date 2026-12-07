@@ -32,7 +32,7 @@ var escapeChat = strings.NewReplacer("%", "%25", "#", "%23")
 func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	s.githubRoutes(mux)
 
-	mux.HandleFunc("GET /api/v1/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, struct {
@@ -41,7 +41,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		}{current.Corrections, current.Unknown}, nil)
 	})
 
-	mux.HandleFunc("POST /api/v1/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v2/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.admins.Lock() // Update 会重读磁盘，策略跟随同一次发布的管理员快照。
 		defer s.admins.Unlock()
 		err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Prune() })
@@ -54,12 +54,12 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v1/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct {
 			Locale string `json:"default_locale"`
 		}{s.opt.Settings.Settings().DefaultLocale}, nil)
 	})
-	mux.HandleFunc("PUT /api/v1/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/v2/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Locale *string `json:"default_locale"`
 		}
@@ -86,11 +86,11 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v1/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		respond(w, downloadSettings{&current.GoDownloadBase, &current.GoProxy, &current.Proxy}, nil)
 	})
-	mux.HandleFunc("PUT /api/v1/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/v2/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		var request downloadSettings
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -99,12 +99,12 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, s.updateDownloads(request))
 	})
 
-	mux.HandleFunc("GET /api/v1/core/denies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/denies", func(w http.ResponseWriter, r *http.Request) {
 		denies, err := s.readDenies(r.Context())
 		respond(w, denies, err)
 	})
 	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" /api/v1/core/denies", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" /api/v2/core/denies", func(w http.ResponseWriter, r *http.Request) {
 			var request globalDenies
 			if err := decode(r, &request); err != nil {
 				respond(w, nil, err)
@@ -254,7 +254,7 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 
 // instanceRoutes 注册 Adapter Schema 查询与实例配置管理入口。
 func (s *Service) instanceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
 		owner, err := s.adapterPackage(r.Context(), r.PathValue("adapter_id"))
 		if err != nil {
 			respond(w, nil, err)
@@ -268,7 +268,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		respond(w, json.RawMessage(schema.Canonical()), nil)
 	})
 
-	mux.HandleFunc("GET /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
 		adapterID, instanceID := r.PathValue("adapter_id"), r.PathValue("instance_id")
@@ -315,7 +315,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}{value, group.Corrections[instanceID], group.Unknown[instanceID]}, nil)
 	})
 
-	mux.HandleFunc("POST /api/v1/adapters/{adapter_id}/instances/{instance_id}/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v2/adapters/{adapter_id}/instances/{instance_id}/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
 		adapterID, instanceID := r.PathValue("adapter_id"), r.PathValue("instance_id")
@@ -340,7 +340,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("PUT /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Config json.RawMessage `json:"config"`
 		}
@@ -351,7 +351,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, s.writeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id"), request.Config))
 	})
 
-	mux.HandleFunc("DELETE /api/v1/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct{}{}, s.removeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id")))
 	})
 }

@@ -599,8 +599,7 @@ func (s *startup) collectAndOpenWrites(ctx context.Context) error {
 func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, blocked []string, recovery []state.Journal, configuredAdapters map[string]bool) error {
 	componentsRuntime := c.assembly.runtime
 	for _, install := range installs {
-		staticWebUI := install.Role == state.RoleWebUI && install.Entrypoint == ""
-		if install.Source == state.DevelopmentSource || install.Uninstalled || staticWebUI {
+		if install.Source == state.DevelopmentSource || install.Uninstalled {
 			continue
 		}
 		enabled, err := c.store.Enabled(ctx, install.PluginID)
@@ -632,6 +631,10 @@ func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, b
 		}
 		recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
 		err = componentsRuntime.Restore(ctx, install, recoverFailure)
+		if err != nil && install.Role == state.RoleWebUI && install.Entrypoint == "" {
+			slog.Error(fmt.Sprintf("Failed to restore WebUI component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
+			continue
+		}
 		if err != nil && recoverFailure {
 			slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
 			continue

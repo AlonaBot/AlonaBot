@@ -224,7 +224,7 @@ func TestManagementFlow(t *testing.T) {
 	expectState("3.0.0", "reloaded", "99")
 
 	// 5. 从管理 API 的真实保留列表选择旧快照，显式回退得到新代次及独立 DB。
-	status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/plugins/"+id+"/generations")
+	status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/plugins/"+id+"/generations")
 	var generations struct {
 		Generations []struct {
 			ID      string `json:"id"`

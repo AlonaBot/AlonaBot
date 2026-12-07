@@ -16,11 +16,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
-
-// AdminAPIMajor 标识当前管理 HTTP 契约的主版本。
-const AdminAPIMajor uint32 = 1
 
 const (
 	webUIIndex = "index.html"
@@ -45,14 +43,6 @@ func (f *staticFile) close() {
 	if err := f.file.Close(); err != nil {
 		slog.Error(fmt.Sprintf("Failed to close a component static file: %v", err), "error", err)
 	}
-}
-
-// checkWebUIVersion 核对 WebUI 声明支持当前 Core Admin API 主版本。
-func checkWebUIVersion(m *manifest.Manifest) error {
-	if m.Role == manifest.RoleWebUI && (AdminAPIMajor < m.AdminAPIMinMajor || AdminAPIMajor > m.AdminAPIMaxMajor) {
-		return precondition(fmt.Sprintf("Core Admin API major %d is outside WebUI supported range [%d, %d]", AdminAPIMajor, m.AdminAPIMinMajor, m.AdminAPIMaxMajor))
-	}
-	return nil
 }
 
 // WebUI 提供本次运行的开发静态根目录，或每次请求时选中的已启用 WebUI 包。
@@ -154,7 +144,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		if m.Role != state.RoleWebUI {
 			return nil, errors.New("installed WebUI manifest has a different role")
 		}
-		if err := checkWebUIVersion(m); err != nil {
+		if err := packages.CheckWebUIVersion(m); err != nil {
 			return nil, err
 		}
 

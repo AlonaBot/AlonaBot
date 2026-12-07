@@ -95,7 +95,7 @@ func writeDiagnosticFile(ctx context.Context, name string, client *managementCli
 		Components bool   `json:"components"`
 		Redact     bool   `json:"redact"`
 	}{opts.Since.String(), opts.Logs, opts.Settings, opts.Components, opts.Redact}
-	response, requestErr := client.open(ctx, http.MethodPost, "/api/v1/diagnostics", request)
+	response, requestErr := client.open(ctx, http.MethodPost, "/api/v2/diagnostics", request)
 	if requestErr != nil {
 		if !errors.Is(requestErr, syscall.ECONNREFUSED) && (runtime.GOOS != "windows" || !errors.Is(requestErr, winsockConnectionRefused)) {
 			return requestErr

@@ -99,7 +99,7 @@ func (b *bot) waitRuntime(id, state string) sleepState {
 	b.t.Helper()
 	var current sleepState
 	eventually(b.t, id+" to become "+state, func() bool {
-		current = read[sleepState](b, "/api/v1/plugins/"+id+"/runtime")
+		current = read[sleepState](b, "/api/v2/plugins/"+id+"/runtime")
 		return current.State == state
 	})
 	return current
@@ -129,7 +129,7 @@ func TestComponentSleep(t *testing.T) {
 		components: []development.Component{native("caller", caller, noteResources())}})
 	policy := func(value string) {
 		t.Helper()
-		b.admin(http.MethodPut, "/api/v1/plugins/"+sleeperID+"/sleep-policy", map[string]any{"policy": value}, http.StatusOK)
+		b.admin(http.MethodPut, "/api/v2/plugins/"+sleeperID+"/sleep-policy", map[string]any{"policy": value}, http.StatusOK)
 	}
 	b.install(sleeperID, nativePackage(t, sleeperID, "1.0.0", "migration_mode: self", "prepare_effects: managed_db"))
 	policy("150ms")
@@ -209,6 +209,6 @@ func TestComponentSleep(t *testing.T) {
 	}
 	policy("150ms")
 	asleep()
-	b.admin(http.MethodPut, "/api/v1/core/sleep", map[string]any{"mode": "always_on", "idle_timeout": "150ms"}, http.StatusOK)
+	b.admin(http.MethodPut, "/api/v2/core/sleep", map[string]any{"mode": "always_on", "idle_timeout": "150ms"}, http.StatusOK)
 	b.waitRuntime(sleeperID, "ACTIVE")
 }

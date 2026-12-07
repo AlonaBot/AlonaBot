@@ -7,7 +7,18 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 )
+
+// CheckWebUIVersion 要求 WebUI 清单声明的范围覆盖当前 Admin API 主版本。
+func CheckWebUIVersion(m *manifest.Manifest) error {
+	if m.Role == manifest.RoleWebUI && (adminapi.Major < m.AdminAPIMinMajor || adminapi.Major > m.AdminAPIMaxMajor) {
+		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, fmt.Sprintf(
+			"WebUI %s supports Admin API major versions %d–%d (Core uses %d); update the WebUI to a version compatible with this Core",
+			m.ID, m.AdminAPIMinMajor, m.AdminAPIMaxMajor, adminapi.Major))
+	}
+	return nil
+}
 
 // CheckProtocol 校验已解析的进程包能否与本 Core 建立 Session；静态 WebUI 无需协商。
 func CheckProtocol(m *manifest.Manifest) error {

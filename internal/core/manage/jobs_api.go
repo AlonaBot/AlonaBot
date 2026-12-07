@@ -17,7 +17,7 @@ type jobSummary struct {
 
 // jobRoutes 注册已安装组件的任务列表查询。
 func (s *Service) jobRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/plugins/{id}/jobs", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.installed(r.Context(), id); err != nil {
 			respond(w, nil, err)
@@ -46,7 +46,7 @@ func (s *Service) setJobPaused(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "plugins" || parts[4] != "jobs" || (parts[6] != "pause" && parts[6] != "resume") {
+	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "jobs" || (parts[6] != "pause" && parts[6] != "resume") {
 		return false
 	}
 	id, err := url.PathUnescape(parts[3])

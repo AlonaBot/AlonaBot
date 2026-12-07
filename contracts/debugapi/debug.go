@@ -22,12 +22,12 @@ type Operation struct {
 	ResultSchema json.RawMessage `json:"result_schema"`
 }
 
-// Call 指定实例、操作版本、会话与原始 JSON 参数；To 使用 Target 的 protobuf JSON。
+// Call 指定操作版本与原始 JSON 参数；账号操作填写 Instance，会话操作在 To 中填写 sid。
 type Call struct {
-	Instance string          `json:"instance"`
+	Instance string          `json:"instance,omitempty"`
 	Name     string          `json:"name"`
 	Version  uint32          `json:"version"`
-	To       json.RawMessage `json:"to,omitempty"`
+	To       string          `json:"to,omitempty"`
 	Params   json.RawMessage `json:"params"`
 }
 
@@ -57,7 +57,7 @@ type EventRequest struct {
 type Reply struct {
 	TraceID   string          `json:"trace_id"`
 	Operation string          `json:"operation"`
-	To        json.RawMessage `json:"to"`
+	Session   string          `json:"session"`
 	Chain     json.RawMessage `json:"chain"`
 	Result    json.RawMessage `json:"result,omitempty"`
 	Error     *Error          `json:"error,omitempty"`

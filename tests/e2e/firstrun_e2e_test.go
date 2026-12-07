@@ -107,7 +107,7 @@ func TestFirstRunDistribution(t *testing.T) {
 		return output
 	}
 	var api, listed []manage.Package
-	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
+	if err := json.Unmarshal(call(http.MethodGet, "/api/v2/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(cli("list"), &listed); err != nil {
@@ -133,7 +133,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	c = startRecoveryCore(t, binary, data, "")
 	c.waitFor(`"msg":"Core started"`)
 	// 重启改变实际监听地址，API 直接读取新 Core。
-	if err := json.Unmarshal(call(http.MethodGet, "/api/v1/packages", ""), &api); err != nil {
+	if err := json.Unmarshal(call(http.MethodGet, "/api/v2/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}
 	if len(api) != 0 {

@@ -17,7 +17,7 @@ type conversationSummary struct {
 
 // conversationRoutes 注册已安装插件的会话目录与条目查询。
 func (s *Service) conversationRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.installed(r.Context(), id); err != nil {
 			respond(w, nil, err)
@@ -39,7 +39,7 @@ func (s *Service) deleteConversation(w http.ResponseWriter, r *http.Request) boo
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	if len(parts) != 6 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "plugins" || parts[4] != "conversations" {
+	if len(parts) != 6 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "conversations" {
 		return false
 	}
 

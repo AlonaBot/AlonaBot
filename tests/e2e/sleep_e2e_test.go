@@ -48,17 +48,17 @@ func TestSleepPolicyManagement(t *testing.T) {
 		}
 		return raw
 	}
-	path := "/api/v1/plugins/" + id
+	path := "/api/v2/plugins/" + id
 	var sleep struct {
 		Mode        string            `json:"mode"`
 		IdleTimeout string            `json:"idle_timeout"`
 		Plugins     map[string]string `json:"plugins"`
 	}
-	if raw := api("GET", "/api/v1/core/sleep", ""); json.Unmarshal(raw, &sleep) != nil || sleep.Mode != "always_on" || sleep.IdleTimeout != "15m0s" || sleep.Plugins["future"] != "never" {
+	if raw := api("GET", "/api/v2/core/sleep", ""); json.Unmarshal(raw, &sleep) != nil || sleep.Mode != "always_on" || sleep.IdleTimeout != "15m0s" || sleep.Plugins["future"] != "never" {
 		t.Fatalf("default sleep: %s", raw)
 	}
 	c.management(t, dir, "", "install", archive, "--yes")
-	api("PUT", "/api/v1/core/sleep", `{"mode":"component_idle","idle_timeout":"300ms"}`)
+	api("PUT", "/api/v2/core/sleep", `{"mode":"component_idle","idle_timeout":"300ms"}`)
 	c.management(t, dir, "", "enable", id)
 	first := findPackage(t, c, dir, id)
 	if first.Active == "" || !first.Enabled {
@@ -111,7 +111,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if raw := api("GET", path+"/sleep-policy", ""); json.Unmarshal(raw, &policy) != nil || policy.Policy != nil || !policy.SleepCapable || !policy.Eligible || policy.EffectivePolicy != "300ms" || policy.Reason != "" {
 		t.Fatalf("sleep policy: %s", raw)
 	}
-	api("GET", "/api/v1/core/sleep", "")
+	api("GET", "/api/v2/core/sleep", "")
 	var listed struct {
 		Sleep   json.RawMessage `json:"sleep"`
 		Plugins []sleepPlugin   `json:"plugins"`
@@ -148,7 +148,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 		t.Fatalf("auto kept override: %s", raw)
 	}
 	waitRuntime(state.RuntimeSuspended)
-	api("PUT", "/api/v1/core/sleep", `{"mode":"always_on","idle_timeout":"300ms"}`)
+	api("PUT", "/api/v2/core/sleep", `{"mode":"always_on","idle_timeout":"300ms"}`)
 	waitRuntime(state.RuntimeActive)
 	if lastSession(t, c) == secondSession || runtime.GenerationID != first.Active || strings.Count(c.log(), `"msg":"OnReady"`) != 3 {
 		t.Fatalf("always_on restore: %+v\n%s", runtime, c.log())

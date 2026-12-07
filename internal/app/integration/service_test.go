@@ -155,7 +155,7 @@ func TestServiceChain(t *testing.T) {
 	assignSession(b, loopSession, profile)
 	override := func(value string) {
 		t.Helper()
-		b.admin(http.MethodPatch, "/api/v1/profiles/"+profile+"/plugins/last", map[string]any{"overrides": map[string]any{"marker": value}}, http.StatusOK)
+		b.admin(http.MethodPatch, "/api/v2/profiles/"+profile+"/plugins/last", map[string]any{"overrides": map[string]any{"marker": value}}, http.StatusOK)
 	}
 	marker := func(done <-chan sdkdebug.EventResult) string {
 		t.Helper()
@@ -300,7 +300,7 @@ func TestAgentServiceRouting(t *testing.T) {
 		ServiceSchemas: serviceSchemas(), ConfigSchema: []byte(`{"model":{"type":"string","options_from":{"source":"@agent/models"}}}`),
 	})}})
 	for _, id := range []string{originalAgentID, replacementAgentID} {
-		b.admin(http.MethodPost, "/api/v1/packages/install", map[string]any{"Archive": nativePackage(t, id, "1.0.0", "role: agent"), "Confirm": true, "Replace": id == replacementAgentID}, http.StatusOK)
+		b.admin(http.MethodPost, "/api/v2/packages/install", map[string]any{"Archive": nativePackage(t, id, "1.0.0", "role: agent"), "Confirm": true, "Replace": id == replacementAgentID}, http.StatusOK)
 		b.packageAction("enable", id, nil)
 		b.expect("alice", "/generate", id+" answers caller: hello")
 		b.expect("alice", "/options", "ERROR_CODE_PERMISSION_DENIED")
@@ -308,7 +308,7 @@ func TestAgentServiceRouting(t *testing.T) {
 			Options []struct {
 				Value string `json:"value"`
 			} `json:"options"`
-		}](b, "/api/v1/plugins/caller/config/options?path=model")
+		}](b, "/api/v2/plugins/caller/config/options?path=model")
 		if len(page.Options) != 1 || page.Options[0].Value != id {
 			t.Fatalf("model options = %+v, want %s", page, id)
 		}

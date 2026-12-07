@@ -43,19 +43,19 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	s.dataRoutes(mux)
 	s.taskRoutes(mux)
 	s.buildEnvironmentRoutes(mux)
-	mux.HandleFunc("GET /api/v1/plugins/{id}/generations", s.generations)
-	mux.HandleFunc("GET /api/v1/adapter/instances", s.listInstances)
-	mux.HandleFunc("GET /api/v1/chats", s.chats)
-	mux.HandleFunc("DELETE /api/v1/chats", s.deleteChat)
+	mux.HandleFunc("GET /api/v2/plugins/{id}/generations", s.generations)
+	mux.HandleFunc("GET /api/v2/adapter/instances", s.listInstances)
+	mux.HandleFunc("GET /api/v2/chats", s.chats)
+	mux.HandleFunc("DELETE /api/v2/chats", s.deleteChat)
 	s.profileRoutes(mux)
-	mux.HandleFunc("POST /api/v1/diagnostics", s.diagnostics)
-	mux.HandleFunc("GET /api/v1/core", s.coreInfo)
-	mux.HandleFunc("GET /api/v1/core/telemetry", s.coreTelemetry)
+	mux.HandleFunc("POST /api/v2/diagnostics", s.diagnostics)
+	mux.HandleFunc("GET /api/v2/core", s.coreInfo)
+	mux.HandleFunc("GET /api/v2/core/telemetry", s.coreTelemetry)
 	s.coreLifecycleRoutes(mux)
-	mux.HandleFunc("GET /api/v1/core/changelog", s.coreChangelog)
-	mux.HandleFunc("GET /api/v1/packages/{id}/changelog", s.packageChangelog)
-	mux.HandleFunc("GET /api/v1/packages/{id}/icon", s.icon)
-	mux.HandleFunc("GET /api/v1/packages/{id}/examples/{path...}", s.example)
+	mux.HandleFunc("GET /api/v2/core/changelog", s.coreChangelog)
+	mux.HandleFunc("GET /api/v2/packages/{id}/changelog", s.packageChangelog)
+	mux.HandleFunc("GET /api/v2/packages/{id}/icon", s.icon)
+	mux.HandleFunc("GET /api/v2/packages/{id}/examples/{path...}", s.example)
 	s.packageRoutes(mux)
 	s.adminRoutes(mux)
 	s.instanceLifecycleRoutes(mux)
@@ -87,7 +87,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 
 // packageRoutes 注册程序包列表、安装与生命周期操作；源码构建通过后台任务返回结果。
 func (s *Service) packageRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/packages/install", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v2/packages/install", func(w http.ResponseWriter, r *http.Request) {
 		if multipartUpload(r) {
 			result, err := s.uploadPackage(r, false)
 			respond(w, result, err)
@@ -100,7 +100,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v1/tasks/{id} 查询。
+		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v2/tasks/{id} 查询。
 		if request.Build {
 			taskID, err := s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
 				request.log = log
@@ -119,7 +119,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 	})
 
 	for _, action := range []string{"enable", "disable", "restart", "uninstall", "pin", "reload", "update", "rollback"} {
-		mux.HandleFunc("POST /api/v1/packages/"+action, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST /api/v2/packages/"+action, func(w http.ResponseWriter, r *http.Request) {
 			if action == "update" && multipartUpload(r) {
 				result, err := s.uploadPackage(r, true)
 				respond(w, result, err)
@@ -183,7 +183,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	mux.HandleFunc("GET /api/v1/packages", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/packages", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.List(r.Context())
 		locales := pageLanguages(r.Header.Get("Accept-Language"))
 		for i := range result {
@@ -195,9 +195,9 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 
 // adminRoutes 注册 Core Admin 列表与增删操作。
 func (s *Service) adminRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/admins", func(w http.ResponseWriter, r *http.Request) { respond(w, s.Admins(r.Context()), nil) })
+	mux.HandleFunc("GET /api/v2/admins", func(w http.ResponseWriter, r *http.Request) { respond(w, s.Admins(r.Context()), nil) })
 	for _, action := range []string{"add", "remove"} {
-		mux.HandleFunc("POST /api/v1/admins/"+action, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST /api/v2/admins/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				User string `json:"user"`
 			}
@@ -218,7 +218,7 @@ func (s *Service) adminRoutes(mux *http.ServeMux) {
 
 // instanceLifecycleRoutes 注册 Adapter 实例的创建、启动、停止和删除操作。
 func (s *Service) instanceLifecycleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/adapter/instances/create", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v2/adapter/instances/create", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			PackageID  string          `json:"package_id"`
 			InstanceID string          `json:"instance_id"`
@@ -233,7 +233,7 @@ func (s *Service) instanceLifecycleRoutes(mux *http.ServeMux) {
 	})
 
 	for _, action := range []string{"start", "stop", "delete"} {
-		mux.HandleFunc("POST /api/v1/adapter/instances/"+action, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc("POST /api/v2/adapter/instances/"+action, func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				InstanceID string `json:"instance_id"`
 			}

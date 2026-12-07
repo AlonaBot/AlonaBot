@@ -138,7 +138,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 		return nil, err
 	}
 
-	// 2. 核对包清单后才允许读取当前代次的路由快照。
+	// 2. 核对包清单后才允许提供 WebUI 或读取当前代次的路由快照。
 	indexed := install.UsesRouteSnapshot()
 	verified := false
 	if indexed {
@@ -163,6 +163,18 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err != nil {
 		return nil, err
 	}
+	staticWebUI := install.Role == state.RoleWebUI && install.Entrypoint == ""
+	if err := packages.CheckWebUIVersion(parsed.Manifest); err != nil {
+		if !staticWebUI {
+			c.failures.Store(install.PluginID, err)
+			slog.Error(fmt.Sprintf("Failed to start component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
+		}
+		return nil, err
+	}
+	if staticWebUI {
+		return nil, nil
+	}
+
 	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
 		if generation == "" || !indexed {
 			c.failures.Store(install.PluginID, err)
