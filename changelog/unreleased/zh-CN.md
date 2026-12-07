@@ -4,18 +4,18 @@
 
 - 组件可在 `Plugin.OnActivated` 后同步托管操作，通过 `tool.OperationPolicies` 获取当前会话策略并过滤已拒绝的操作。组件撤回操作后，即使该操作曾被确认，也会从工具策略目录中移除。目录仍保留仅通过确认发现的操作和管理员保存的策略覆盖。命令和工具查询保留休眠声明，工具完成授权与确认后才唤醒。采用新接口的组件须与 Core 一起升级。
 
-- 扩展格式和扩展事件直接携带媒体、引用、按钮与消息链资源，定义 Schema 的 `x-alonabot-resource` 注解供 Core/SDK 共用；`message.FromFormat` 与类型化编码使用相同原生 JSON，Chain JSON 通过 `type/value` 保留片段身份。发送、编辑和预检统一处理资源，入站及 Hook 按接收 Session 快照逐插件授权，重载后排队事件保留原定义。见[原生扩展资源](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源)。
+- 扩展格式和扩展事件直接携带媒体、引用、按钮与消息链资源，定义 Schema 的 `x-alonabot-resource` 注解供 Core/SDK 共用；类型化扩展沿用原生 JSON，Chain JSON 通过 `type/value` 保留片段身份。发送、编辑和预检统一处理资源，入站及 Hook 按接收 Session 快照逐插件授权，重载后排队事件保留原定义。见[原生扩展资源](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源)。
 
-- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在业务准备前汇总声明错误，失败经认证握手后向 Core 回传注册阶段诊断。升级共享定义包可改用 `message.DefineExtension`、`event.Define`、`action.Define`、`permission.Define`，扩展通过 `adapter.ExtensionFrom` 直接注册同一份共享定义，原 `adapter.Extension` 入口继续可用；动作调用保留 JSON 原文、类型化结果及安全错误。用法见[类型化定义](../../docs/agent/reference/agent/outbound-messages.md#在共享包定义平台功能)。
-- SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包，原顶层入口保留兼容别名和薄包装。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
+- 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在业务准备前汇总声明错误，失败经认证握手后向 Core 回传注册阶段诊断。升级共享定义包可改用 `message.ExtensionFormat`、`event.Event`、`action.Action`、`permission.Platform`，扩展通过 `adapter.Handle` 登记并绑定共享定义；动作调用保留 JSON 原文、类型化结果及安全错误。用法见[类型化定义](../../docs/agent/reference/agent/outbound-messages.md#在共享包定义平台功能)。
+- SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
 
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
 - 新增 Core 生命周期管理与原子自更新端点：`GET /api/v1/core/lifecycle`、`POST /api/v1/core/lifecycle/restart`、`POST /api/v1/core/lifecycle/shutdown`、`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。
-- 富消息发送可通过 `sdk.RequireOriginalSegmentIndexes()` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
-- 插件可按目标实例查询出站格式、扩展用途与例子及组合规则，并通过 `sdk.DescribeMessage`、`sdk.CheckMessage` 或对应 Context 方法执行只读查询和预检。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- 富消息发送可通过 `send.RequireOriginalSegmentIndexes()` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- 插件可按目标实例查询出站格式、扩展用途与例子及组合规则，并通过 `send.DescribeMessage`、`send.CheckMessage` 或对应 Context 方法执行只读查询和预检。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - Adapter 预检保留来源类别并使用 Core 授权后的可信 MIME，全程只读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
-- `sdk/tool.ConfirmRequired` 可在操作策略为 `allow` 时要求可信交互用户确认；`deny` 优先拒绝，原 `Confirm` 和发送入口保持现行策略语义 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- `sdk/tool.RequireConfirmation` 可在操作策略为 `allow` 时要求可信交互用户确认；`deny` 优先拒绝，原 `Authorize` 和发送入口保持现行策略语义 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Fixed
 
@@ -30,7 +30,7 @@
 - Core 在推进接收游标前校验普通入站消息链，并复检 PreEvent 返回的消息结构，防止畸形实体范围进入插件 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 平台发送部分失败且回复关联写入同时失败时，调用方收到两个错误原因和已有回执，保留原平台错误码与 trace ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 取消源码构建或停止 Core 时回收受管 Go 命令及编译后代，确认进程树清空后才释放构建锁和暂存目录 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
-- 异步安装／更新任务在失败时保留受影响组件与 warning；`command.Get` 同时返回有效菜单条目与原错误 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
+- 异步安装／更新任务在失败时保留受影响组件与 warning；`command.GetMenu` 同时返回有效菜单条目与原错误 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - AI Hook 的空观察者在注册时报告 `handler is nil`，避免执行时才触发空函数 panic ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - `plugintest.Connect` 按实际发送的会话记录 Adapter 身份，跨平台发送时与实例、账号保持一致 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
 - 管理与恢复场景可以再次构建当前版本的测试包和 Core；场景或 CI 脚本变动时会实际构建夹具，单独修改官方源清单也会执行初始化检查 ([#355](https://github.com/AlonaBot/AlonaBot/pull/355))。
@@ -40,6 +40,10 @@
 
 ### Changed
 
+- **SDK 源码接口变更**。旧根包别名与包装改用对应子包，事件声明直接交给登记方法。修改阶段和 Goal Checker 通过 `AgentHook` 登记时固定允许 `@agent` 并启用受控重入。需要其他 RPC 选项的 Checker 用 `p.RPC(goal.Checker(id))` 并显式设置访问范围与重入。见[登记迁移](../../docs/agent/development/route-registration.md#替换旧根包入口)。
+
+- **SDK 源码接口变更**。按钮、动态任务、订阅、RPC、工具、HTTP、配置选项和 Agent 钩子改在插件或子插件上登记。更新声明函数和操作名称后重新构建组件。旧写法与新写法见[登记迁移](../../docs/agent/development/route-registration.md#迁移分类包的登记入口)。
+
 - **SDK 源码接口变更**。事件和 PreEvent 回调在编译时核对 Context 与载荷。消息过滤改用 `OnMessage().Filter(...)`，账号事件改用 `OnAccount`，按钮点击回调改用 `ButtonContext`。消息删除和按钮点击的 PreEvent 回调只返回错误。移除 `event.Scheduled` 和 `sdk.Scheduled` 订阅声明，任务仍可读取调度载荷。动态操作缺省策略改用 `tool.DefaultAllow` 或 `tool.DefaultConfirm`。见[事件迁移指南](../../docs/agent/development/route-registration.md#事件与入站-hook-迁移)。
 
 - `default` 配置文件与全局工具策略共用覆盖。升级自动迁移存量默认覆盖，同名工具与操作取更严格的策略。命令策略只作用于命令路由。
@@ -48,15 +52,15 @@
 
 - **SDK 错误处理迁移**。发送等操作返回的本地消息编码错误现在保留原始原因。将 `err.(*errcode.Error)` 直接断言改为 `errcode.Of(err)` 查询错误码。如需错误详情，声明 `var sdkErr *errcode.Error` 后调用 `errors.As(err, &sdkErr)`。原始原因可通过 `errors.Is` 或 `errors.As` 查询。
 
-- **RPC 源码接口变更**。类型化 RPC 迁入 `sdk/rpc`，原 `sdk/service` 已移除。普通 RPC 使用 `rpc.Register` 注册，流式 RPC 使用 `rpc.RegisterStream` 注册，两者的 Handler 均改用 `*sdk.RPCContext`。完成迁移后，使用配套 SDK 重新构建组件。
+- **RPC 源码接口变更**。类型化 RPC 迁入 `sdk/rpc`，原 `sdk/service` 已移除。普通 RPC 用 `p.RPC(method).Handle(fn)` 登记，流式 RPC 用 `p.RPCStream(stream).Handle(fn)` 登记，两者的 Handler 均改用 `*sdk.RPCContext`。完成迁移后，使用配套 SDK 重新构建组件。
 
-- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `tool.Register`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `rpc.Register` 注册。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
+- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `p.Tool(descriptor).Handle(fn)`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `p.RPC(method).Handle(fn)` 登记。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
 
 - **协议升级至 2.0**。Core、插件、Adapter、Agent 和 WebUI 须配套 SDK 重新构建；旧主版本认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径和既有载荷 Schema 版本保留。编辑正文新增单条已声明扩展及可选按钮，沿用一次 Editor 调用、完整回执错误与失败租约回收。
 
-- 共享类型化事件与权限定义迁入 `sdk/event.Define` 与 `sdk/permission.Define`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
+- 共享类型化事件与权限定义迁入 `sdk/event.Event` 与 `sdk/permission.Platform`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
 
-- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并通过 `adapter.HTTPRegistrar` 和 `web.Register` 声明托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/agent/reference/agent/outbound-messages.md#注册-adapter-实现)。
+- **Adapter SDK 源码接口变更**。通过 `Registry[I]` 绑定定义，`Adapter[I].Start` 返回 I，I 可为具体类型或接口。将 `Instance.Send` 迁移到标准 Sender 或 `ChainSender`，将手写预检和动作迁移到 `WithCheck` 和 `HandleAction`，并在 `adapter.HTTPRegistrar` 的启动回调中用 `routes.HTTP(route)` 登记托管路由。SDK 每次启动冻结一个快照，逐段发送自动汇总回执。Core 在签发按钮和创建媒体租约前校验 Hook 改写的最终链。见[注册 Adapter 实现](../../docs/agent/reference/agent/outbound-messages.md#注册-adapter-实现)。
 - Core 与 Adapter 需用配套源码构建。通用 Markdown 与回复前缀由 Core 统一渲染；新增可选 `TextSegment.core_markdown` 格式归属，Hook 继续接收渲染后的文本及回复前缀。Core 在消息入口清除外部归属，并在每次 Hook 后从可追溯原文恢复；新增 Markdown 由 Core 渲染，标准操作目录隐藏内部归属字段。
 
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/agent/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。

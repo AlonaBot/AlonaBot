@@ -27,13 +27,13 @@ type TaskArgs struct {
 // registerScenarios 登记按钮、消息发送和任务场景，供测试通过真实 SDK 入口触发。
 func registerScenarios(p *sdk.Plugin) {
 	// 1. 登记按钮和生成按钮菜单的命令，分开观察普通点击和管理员点击。
-	first, second, admin := button.Define[string]("first"), button.Define[string]("second"), button.Define[string]("admin")
+	first, second, admin := button.Button[string]("first"), button.Button[string]("second"), button.Button[string]("admin")
 	click := func(c *sdk.ButtonContext, value string) error {
 		return c.Reply(c.T("choice", "value", value, "user", c.User()))
 	}
-	button.On(p, first).Handle(click)
-	button.On(p, second).Handle(click)
-	button.On(p, admin).Permission(permissionapi.Admin).Handle(click)
+	p.OnButton(first).Handle(click)
+	p.OnButton(second).Handle(click)
+	p.OnButton(admin).Permission(permissionapi.Admin).Handle(click)
 	p.Command("menu").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return message.Chain{message.Text(c.T("buttons")), message.Buttons([]message.Button{
 			first.Button(c.T("first"), "one"), second.Button(c.T("second"), "two"),
@@ -55,8 +55,8 @@ func registerScenarios(p *sdk.Plugin) {
 		_, err := c.SendTo(message.SID("plugintest", "private:alice", ""), message.Text(c.T("tick")))
 		return err
 	})
-	task := taskapi.Define[TaskArgs]("remind")
-	taskapi.On(p, task).Handle(func(c *sdk.TaskContext, args TaskArgs) error {
+	task := taskapi.Task[TaskArgs]("remind")
+	p.OnTask(task).Handle(func(c *sdk.TaskContext, args TaskArgs) error {
 		_, err := c.SendTo(args.Session, message.Text(args.Text))
 		return err
 	})

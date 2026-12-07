@@ -51,8 +51,8 @@ func businessHandler(reg *registration) wire.Handler {
 			return reg.plugin.changeProfileOverrides(in)
 		}
 		ctx = context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: reg.plugin, subID: reg.subPlugins[in.Target]})
-		if in.Target == wire.ServiceStreamDelta && registry.StreamReceiver != nil {
-			return registry.StreamReceiver(ctx, in)
+		if in.Target == wire.ServiceStreamDelta {
+			return registry.ReceiveStream(ctx, in)
 		}
 		if response, ok := services(ctx, in); ok {
 			return response

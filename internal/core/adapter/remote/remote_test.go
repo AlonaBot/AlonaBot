@@ -219,7 +219,7 @@ func registerLoopEvents(r *sdk.Plugin) {
 		return
 	}
 	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
-	r.On(eventapi.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(eventapi.Event[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
 	r.On(eventapi.MessageDeleted).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
@@ -260,7 +260,7 @@ type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
 // RegisterHTTP 登记验证平台凭证的 WebSocket 回环路由，回显四字节文本帧。
 func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
-	web.Register(routes, web.Route{Method: http.MethodGet, Path: "/ws", Auth: web.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.HTTP(web.Route{Method: http.MethodGet, Path: "/ws", Auth: web.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Header.Get("Authorization") == "" {
 			token = r.URL.Query().Get("access_token")
@@ -392,14 +392,14 @@ type loopPlatformInstance interface {
 	sdkadapter.ChainSender
 }
 
-var loopEcho = action.Define[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
-var loopAccount = action.Define[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
+var loopEcho = action.Action[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
+var loopAccount = action.Action[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
 
 // Registry 将当前静态实例类型的方法集与共享定义冻结到同一 Session。
 func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 	r := sdkadapter.NewRegistry[I]("loop").
-		Permissions(permissionapi.Define("loop.owner").Implies(permissionapi.Define("loop.admin")).LabelKey("permissions.owner"), permissionapi.Define("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
-		Events(eventapi.Define[poke]("loop.poke", 1)).
+		Permissions(permissionapi.Platform("loop.owner").Implies(permissionapi.Platform("loop.admin")).LabelKey("permissions.owner"), permissionapi.Platform("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
+		Events(eventapi.Event[poke]("loop.poke", 1)).
 		Support(message.StandardMarkdown.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
@@ -1927,7 +1927,7 @@ const optionsConfigSchema = `{"selection":{"type":"object","items":{"choice":{"t
 // newOptionsPlugin 声明供配置页面查询的测试选项。
 func newOptionsPlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
-	optionsapi.Serve(p, "choices", func(_ context.Context, q optionsapi.Query) (optionsapi.Page, error) {
+	p.ConfigOptions("choices", func(_ context.Context, q optionsapi.Query) (optionsapi.Page, error) {
 		if q.Filter["group"] != "all" {
 			return optionsapi.Page{}, fmt.Errorf("missing schema filter")
 		}

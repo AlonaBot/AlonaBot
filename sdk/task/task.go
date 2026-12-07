@@ -1,4 +1,4 @@
-// Package task 声明、登记与管理带 JSON 对象参数的动态任务，也控制静态任务状态。
+// Package task declares and manages dynamic JSON tasks and controls static jobs.
 package task
 
 import (
@@ -6,85 +6,29 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"reflect"
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	internaldecl "github.com/AlonaBot/AlonaBot/sdk/internal/declaration"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
-const (
-	taskRoutePrefix = "task."
-	taskKeyBytes    = 16 // 十六进制编码后为 32 字节，符合 Core 的 key 约束。
-)
+const taskKeyBytes = 16 // Encodes as 32 hexadecimal characters to satisfy the Core key contract.
 
-// Type 绑定任务名与参数类型；零值无效。
-type Type[T any] struct{ name string }
+// Type binds a task name to its parameter type. The zero value is invalid.
+type Type[T any] internaldecl.Task[T]
 
-// Define 声明带 JSON 对象参数的任务，类型规则由生成器与 Service 共用。
-func Define[T any](name string) Type[T] { return Type[T]{name: name} }
-
-// Builder 收集类型化任务；Handle 结束登记。
-type Builder[T any] struct {
-	scope   *registry.Scope[*sdk.RPCContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.ButtonContext, *sdk.ContinuationContext, permissionapi.Permission]
-	handles int
-	handler func(*sdk.TaskContext, T) error
-}
-
-var _ sdk.Builder[func(*sdk.TaskContext, struct{}) error] = (*Builder[struct{}])(nil)
-
-// On 开始在插件或子插件上登记任务，任务名在整个插件内共享。
-func On[T any](r sdk.Registrar, t Type[T]) *Builder[T] {
-	scope := registry.For(r)
-	scope.Check()
-	b := &Builder[T]{scope: scope}
-	scope.Tasks.Pending = append(scope.Tasks.Pending, func() (registry.Task[*sdk.TaskContext], error) {
-		route := registry.Task[*sdk.TaskContext]{Name: t.name, SubID: scope.SubID}
-		if b.handles != 1 || b.handler == nil {
-			return route, fmt.Errorf("task %q requires exactly one non-nil Handle", t.name)
-		}
-		if _, _, err := registry.JSONType[T](); err != nil {
-			return route, fmt.Errorf("task %q: %w", t.name, err)
-		}
-		typ := reflect.TypeFor[T]()
-		if typ.Kind() != reflect.Struct && typ.Kind() != reflect.Map {
-			return route, fmt.Errorf("task %q parameters must encode a JSON object", t.name)
-		}
-		handler := b.handler // 注册收集阶段固定本次 Session 的处理函数。
-		route.Invoke = func(c *sdk.TaskContext) error {
-			// 协议边界核对任务身份，解码成功后才进入用户函数。
-			event, inbound := scope.TaskContext(c)
-			payload := event.GetEventPayload().GetScheduled()
-			if event.GetEventType() != "scheduled" || payload == nil || payload.GetTaskName() != t.name || payload.GetJobId() != taskRoutePrefix+t.name || inbound.Target != taskRoutePrefix+t.name {
-				c.Logger().Warn("task invocation does not match registered task", "task_name", t.name)
-				return errcode.InvalidArgument.Errorf("task %q invocation does not match registered task", t.name)
-			}
-			var args T
-			if err := decodeTaskArgs(payload.GetTaskPayloadJson(), &args); err != nil {
-				c.Logger().Warn("decode task payload failed", "task_name", t.name, "error", err)
-				return errcode.InvalidArgument.Errorf("task %q payload: %v", t.name, err)
-			}
-			return handler(c, args)
-		}
-		return route, nil
-	})
-	return b
-}
-
-// Handle 结束任务登记；缺失、重复或 nil 函数在 Run 收集注册时报错。
-func (b *Builder[T]) Handle(fn func(*sdk.TaskContext, T) error) {
-	b.scope.Check()
-	b.handles++
-	b.handler = fn
-}
+// Task declares a named task with JSON object parameters.
+//
+//	reminder := task.Task[Reminder]("reminder")
+//
+// T must be a named package-level type that encodes a JSON object.
+func Task[T any](name string) Type[T] { return Type[T](internaldecl.NewTask[T](name)) }
 
 // cronOption configures a key or time zone for a cron instance.
 type cronOption interface{ apply(*taskOptions) }
@@ -167,25 +111,26 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, optio
 	if _, err := registry.Session(ctx); err != nil {
 		return "", err
 	}
+	name := internaldecl.Task[T](t).Name()
 	trigger.Timezone = options.timezone
 	encoded, err := json.Marshal(args)
 	if err != nil {
-		return "", errcode.InvalidArgument.Errorf("encode task %q parameters: %v", t.name, err)
+		return "", errcode.InvalidArgument.Errorf("encode task %q parameters: %v", name, err)
 	}
 	if !validate.IsJSONObject(encoded) {
-		return "", errcode.InvalidArgument.Errorf("task %q parameters must encode a JSON object", t.name)
+		return "", errcode.InvalidArgument.Errorf("task %q parameters must encode a JSON object", name)
 	}
 	if !options.keySet {
 		var random [taskKeyBytes]byte
 		if _, err := io.ReadFull(rand.Reader, random[:]); err != nil {
-			return "", fmt.Errorf("generate task %q key: %w", t.name, err)
+			return "", fmt.Errorf("generate task %q key: %w", name, err)
 		}
 		options.key = hex.EncodeToString(random[:])
 	}
 
 	// 2. Submit through the fixed service to retain parent identity and Core errors.
 	_, err = registry.Proto[*pb.TaskSetRequest, *pb.TaskSetResponse](wire.ServiceTaskSet).Call(ctx, &pb.TaskSetRequest{
-		TaskName: t.name, Key: options.key, Trigger: trigger, PayloadJson: string(encoded),
+		TaskName: name, Key: options.key, Trigger: trigger, PayloadJson: string(encoded),
 	})
 	if err != nil {
 		return "", err
@@ -195,7 +140,7 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, optio
 
 // Cancel 删除实例并协作取消其在途调用，保留 Core 的错误码。
 func (t Type[T]) Cancel(ctx context.Context, key string) error {
-	_, err := registry.Proto[*pb.TaskCancelRequest, *pb.TaskCancelResponse](wire.ServiceTaskCancel).Call(ctx, &pb.TaskCancelRequest{TaskName: t.name, Key: key})
+	_, err := registry.Proto[*pb.TaskCancelRequest, *pb.TaskCancelResponse](wire.ServiceTaskCancel).Call(ctx, &pb.TaskCancelRequest{TaskName: internaldecl.Task[T](t).Name(), Key: key})
 	return err
 }
 
@@ -211,7 +156,8 @@ type Instance[T any] struct {
 
 // List 按 Core 的 key 顺序读取全部分页；任一页失败返回错误。
 func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
-	request := &pb.TaskListRequest{TaskName: t.name}
+	name := internaldecl.Task[T](t).Name()
+	request := &pb.TaskListRequest{TaskName: name}
 	var instances []Instance[T]
 	for {
 		response, err := registry.Proto[*pb.TaskListRequest, *pb.TaskListResponse](wire.ServiceTaskList).Call(ctx, request)
@@ -220,8 +166,8 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 		}
 		for _, value := range response.Instances {
 			instance := Instance[T]{Key: value.Key, NextAt: optionalTaskTime(value.NextAtUnixMs)}
-			if err := decodeTaskArgs(value.PayloadJson, &instance.Args); err != nil {
-				return nil, errcode.InvalidArgument.Errorf("decode task %q instance %q: %v", t.name, value.Key, err)
+			if err := registry.DecodeTaskArgs(value.PayloadJson, &instance.Args); err != nil {
+				return nil, errcode.InvalidArgument.Errorf("decode task %q instance %q: %v", name, value.Key, err)
 			}
 			switch trigger := value.GetTrigger().GetTrigger().(type) {
 			case *pb.TaskTrigger_AtUnixMs:
@@ -231,7 +177,7 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 			case *pb.TaskTrigger_Cron:
 				instance.Cron, instance.Timezone = trigger.Cron, value.Trigger.Timezone
 			default:
-				return nil, errcode.Internal.Errorf("task %q instance %q has no trigger", t.name, value.Key)
+				return nil, errcode.Internal.Errorf("task %q instance %q has no trigger", name, value.Key)
 			}
 			instances = append(instances, instance)
 		}
@@ -242,14 +188,6 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 	}
 }
 
-// decodeTaskArgs 在目标参数对象中解码 JSON，拒绝非对象载荷。
-func decodeTaskArgs[T any](payload string, args *T) error {
-	if !validate.IsJSONObject([]byte(payload)) {
-		return errors.New("parameters must be a JSON object")
-	}
-	return json.Unmarshal([]byte(payload), args)
-}
-
 // optionalTaskTime 转换可选 Unix 毫秒时间，未提供时返回 nil。
 func optionalTaskTime(ms *int64) *time.Time {
 	if ms == nil {
@@ -258,5 +196,3 @@ func optionalTaskTime(ms *int64) *time.Time {
 	value := time.UnixMilli(*ms)
 	return &value
 }
-
-var _ sdk.Builder[func(*sdk.TaskContext, int) error] = (*Builder[int])(nil)

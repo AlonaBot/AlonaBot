@@ -7,7 +7,7 @@ import (
 
 const webPath = sdkPath + "/web"
 
-// httpCalls 在已检查的工程及依赖源码中识别 web.Register 调用，并设置 s.result.HTTP。
+// httpCalls 识别插件、子插件和 Adapter 登记器上的 HTTP 方法，并设置 s.result.HTTP。
 // shortcut: 经函数值或反射间接登记的路由不识别，需要覆盖这些写法时扩展静态分析。
 func (s *scan) httpCalls(importer *schemaImporter) {
 	for path := range importer.checked {
@@ -17,21 +17,28 @@ func (s *scan) httpCalls(importer *schemaImporter) {
 				if !ok {
 					continue
 				}
-				var ident *ast.Ident
-				switch function := ast.Unparen(call.Fun).(type) {
-				case *ast.Ident:
-					ident = function
-				case *ast.SelectorExpr:
-					ident = function.Sel
-				default:
+				selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+				if !ok {
 					continue
 				}
-				function, ok := importer.info.Uses[ident].(*types.Func)
-				if ok && function.Pkg() != nil && function.Pkg().Path() == webPath && function.Name() == "Register" && function.Signature().Recv() == nil {
+				method, ok := importer.info.Uses[selector.Sel].(*types.Func)
+				if !ok || method.Name() != "HTTP" || method.Signature().Recv() == nil {
+					continue
+				}
+				receiver := method.Signature().Recv().Type()
+				if declarationReceiver(receiver, sdkPath, "Plugin") || declarationReceiver(receiver, sdkPath, "SubPlugin") || declarationReceiver(receiver, webPath, "Registrar") {
 					s.result.HTTP = true
 					return
 				}
 			}
 		}
 	}
+}
+
+// declarationReceiver 按声明包和名称匹配指针或值接收者。
+func declarationReceiver(receiver types.Type, path, name string) bool {
+	if pointer, ok := types.Unalias(receiver).(*types.Pointer); ok {
+		receiver = pointer.Elem()
+	}
+	return namedType(receiver, path, name) != nil
 }

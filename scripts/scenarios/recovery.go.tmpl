@@ -387,8 +387,8 @@ func main() {`, 1)
 	source = strings.Replace(source, "p:=sdk.NewPlugin()", `p:=sdk.NewPlugin()
  p.Command("gate").Handle(func(*sdk.CommandContext)error{return observe("command")})
  p.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(*sdk.EventContext)error{return observe("event")})
- rpc.Register(p,rpc.JSON[gateArgs,gateArgs]("recovery/gate")).Access(rpc.AccessPublic).Handle(func(*sdk.RPCContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
- pubsub.Subscribe(p,pubsub.Define[gateArgs]("gateprobe/pulse")).Handle(func(*sdk.SubscriptionContext,gateArgs)error{return observe("bus")})
+ p.RPC(rpc.JSON[gateArgs,gateArgs]("recovery/gate")).Access(rpc.AccessPublic).Handle(func(*sdk.RPCContext,gateArgs)(gateArgs,error){return gateArgs{},observe("service")})
+ p.Subscribe(pubsub.Topic[gateArgs]("gateprobe/pulse")).Handle(func(*sdk.SubscriptionContext,gateArgs)error{return observe("bus")})
  p.Every("gate",time.Second).Handle(func(*sdk.TaskContext)error{return observe("job")})
 `, 1)
 	source = strings.Replace(source, "file,err:=os.OpenFile(\"starts\"", `if raw,err:=os.ReadFile("candidate-value");err==nil{if _,err=db.ExecContext(ctx,"UPDATE value SET n=? WHERE id=1",string(raw));err!=nil{return err}}else if !os.IsNotExist(err){return err}
@@ -421,9 +421,9 @@ import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/Alona
 type gateArgs struct{}
 func main(){p:=sdk.NewPlugin()
  p.Every("clock",time.Second).Handle(func(*sdk.TaskContext)error{if err:=os.WriteFile("clock.next",[]byte(fmt.Sprint(time.Now().UnixMilli())),0600);err!=nil{return err};return os.Rename("clock.next","clock")})
- for _,action:=range []string{"service","bus"}{web.Register(p, web.Route{Method: "POST", Path: "/"+action, Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ for _,action:=range []string{"service","bus"}{p.HTTP(web.Route{Method: "POST", Path: "/"+action, Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   f,err:=os.OpenFile("attempts",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{http.Error(w,err.Error(),500);return};_,err=fmt.Fprintln(f,action);closeErr:=f.Close();if err!=nil{http.Error(w,err.Error(),500);return};if closeErr!=nil{http.Error(w,closeErr.Error(),500);return}
-  if action=="service"{_,err=rpc.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Define[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
+  if action=="service"{_,err=rpc.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Topic[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
   result:="";if err!=nil{result=err.Error()};if err:=json.NewEncoder(w).Encode(map[string]string{"error":result});err!=nil{slog.Error("write probe","error",err)}
  })})}
  if err:=sdk.Run(p);err!=nil{slog.Error("probe failed","error",err);os.Exit(1)}

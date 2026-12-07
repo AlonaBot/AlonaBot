@@ -1,11 +1,9 @@
-// Package sqlitedb 提供受管 SQLite 的标准库 database/sql 入口。
+// Package sqlitedb exposes managed SQLite through database/sql.
 //
-// [Open] 返回当前 Session 复用的连接，由 SDK 在停止或准备失败时关闭。
-// [OpenFile] 打开独立文件，由调用方关闭。[ReadPragmas] 回读连接实际生效的设置。
-// 两个入口均采用单连接、WAL、FULL、外键和 5 秒忙等待。
-//
-// 包的组成：[Migrate] 登记自行管理的迁移，[Migrations] 登记逐步迁移；
-// [RunVersioned] 与 [AppliedMigrations] 执行迁移并查询与 GORM 入口共用的账本。
+// [Open] returns the current session's connection. The SDK closes it at shutdown
+// or if preparation fails. [OpenFile] opens an independent database owned by the caller.
+// Both use a single connection with WAL, FULL synchronization, foreign keys and a five-second busy timeout.
+// [Migrate] registers a self-managed migration. [Migrations] registers versioned steps.
 package sqlitedb
 
 import (
@@ -107,17 +105,17 @@ func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 	return db, nil
 }
 
-// PragmaValues 记录受管 SQLite 连接实际生效的设置。
-type PragmaValues struct {
+// pragmaValues records the effective settings of a managed SQLite connection.
+type pragmaValues struct {
 	JournalMode string // wal
-	Synchronous int    // 2（FULL）
-	ForeignKeys int    // 1（开启）
-	BusyTimeout int    // 忙等待毫秒数，5000
+	Synchronous int    // 2 selects FULL synchronization.
+	ForeignKeys int    // 1 enables foreign keys.
+	BusyTimeout int    // Milliseconds to wait for a lock.
 }
 
-// ReadPragmas 回读 db 上实际生效的 PRAGMA 值，并保留所有查询错误。
-func ReadPragmas(ctx context.Context, db *sql.DB) (PragmaValues, error) {
-	var values PragmaValues
+// readPragmas reads the effective settings and returns all query errors.
+func readPragmas(ctx context.Context, db *sql.DB) (pragmaValues, error) {
+	var values pragmaValues
 	err := errors.Join(
 		db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&values.JournalMode),
 		db.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&values.Synchronous),
@@ -129,11 +127,11 @@ func ReadPragmas(ctx context.Context, db *sql.DB) (PragmaValues, error) {
 
 // checkPragmas 核对已生效的 SQLite 设置和受管数据库要求是否一致。
 func checkPragmas(ctx context.Context, db *sql.DB) error {
-	values, err := ReadPragmas(ctx, db)
+	values, err := readPragmas(ctx, db)
 	if err != nil {
 		return err
 	}
-	want := PragmaValues{JournalMode: journalModeWAL, Synchronous: synchronousFull, ForeignKeys: foreignKeysOn, BusyTimeout: busyTimeoutMillis}
+	want := pragmaValues{JournalMode: journalModeWAL, Synchronous: synchronousFull, ForeignKeys: foreignKeysOn, BusyTimeout: busyTimeoutMillis}
 	if values != want {
 		return fmt.Errorf("SQLite settings not applied: got %+v, want %+v", values, want)
 	}

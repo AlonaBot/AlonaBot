@@ -215,11 +215,12 @@ func (b *commandRoute[C]) UsageKey(key string) *commandRoute[C] {
 	return b
 }
 
-// Silent suppresses the usage reply when command arguments are invalid.
+// NoUsage suppresses the usage reply when command arguments are invalid.
+// Replies from the handler still work normally.
 //
-//	p.Command("set").Silent().Handle(set)
-func (b *commandRoute[C]) Silent() *commandRoute[C] {
-	b.state.Silent()
+//	p.Command("set").NoUsage().Handle(set)
+func (b *commandRoute[C]) NoUsage() *commandRoute[C] {
+	b.state.noUsage()
 	return b
 }
 
@@ -352,10 +353,9 @@ func (b *regexContinuation) Handle[H regexContinuationHandler](handler H) {
 }
 
 // Scope shares non-generic registration and configuration on Plugin and SubPlugin.
-// Use a concrete *Plugin or *SubPlugin for helpers that call On, OnAccount, or PreEvent.
+// Use a concrete *Plugin or *SubPlugin for helpers that call generic registration methods.
 type Scope interface {
 	Router
-	Registrar
 	Every(jobID string, interval time.Duration) *IntervalBuilder
 	Cron(jobID, expr string) *CronBuilder
 	OnMessage() *MessageBuilder

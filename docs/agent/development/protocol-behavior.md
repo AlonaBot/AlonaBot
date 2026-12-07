@@ -42,7 +42,7 @@ Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`Text
 
 Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码、`alonabot.tool_invocation.v1` 和版本 1。[`ToolInvocation`](../../../contracts/proto/alonabot/v1/invocation.proto) 携带工具路由 ID、可信调用上下文、输入 Schema ID 和版本、原始 JSON 参数及直接调用方插件 ID。提供方用声明的输出 Schema ID 和版本回复 JSON。有效结果可以与业务错误同帧返回。
 
-`ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.ConfirmRequired` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。既有 Confirm 不设置该字段，沿原策略执行。
+`ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.RequireConfirmation` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。`tool.Authorize` 按操作策略决定是否进入确认链。
 
 工具固定服务使用下列 Protobuf 请求与响应，Schema 版本均为 1。字段编号与载荷定义见 [tool.proto](../../../contracts/proto/alonabot/v1/tool.proto)。
 

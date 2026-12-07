@@ -69,7 +69,7 @@ func registerCommands(r *sdk.Plugin) {
 // registerHTTP 注册私有页面、请求头回显与以随机 state 校验的公开回调。
 func registerHTTP(r *sdk.Plugin) {
 	state := rand.Text()
-	web.Register(r, web.Route{Method: http.MethodGet, Path: "/page", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	r.HTTP(web.Route{Method: http.MethodGet, Path: "/page", Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
 		w.Header().Set("X-Content-Type-Options", "plugin-value")
@@ -80,13 +80,13 @@ func registerHTTP(r *sdk.Plugin) {
 			slog.Error("write plugin page", "err", err)
 		}
 	})})
-	web.Register(r, web.Route{Method: http.MethodPost, Path: "/echo", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	r.HTTP(web.Route{Method: http.MethodPost, Path: "/echo", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(r.Header); err != nil {
 			slog.Error("write request headers", "err", err)
 		}
 	})})
-	web.Register(r, web.Route{Method: http.MethodPost, Path: "/callback", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	r.HTTP(web.Route{Method: http.MethodPost, Path: "/callback", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get(callbackStateHeader)), []byte(state)) != 1 {
 			http.Error(w, "invalid callback state", http.StatusForbidden)
 			return

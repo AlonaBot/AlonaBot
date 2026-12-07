@@ -1,18 +1,19 @@
 # AI 钩子、提示词与响应修改
 
-公共注册入口放在 `sdk/agent/hook`，接受 `sdk.Registrar`，适用于插件与子插件。
-
-注册形式：
+插件和子插件用 `AgentHook` 登记修改阶段，用 `AgentObserver` 登记观察阶段。阶段由 `sdk/agent/hook` 声明。
 
 ```go
-hook.BeforeRequest(p, "weather").
+p.AgentHook(hook.BeforeRequest, "weather").
     Priority(10).
     Handle(func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
-        // 返回本插件的修改。
+        return hook.RequestPatch{Injections: []hook.InjectionChange{{
+            Op: hook.Upsert, Key: "forecast", Scope: hook.Request,
+            Text: "Give temperatures in degrees Celsius.",
+        }}}, nil
     })
 ```
 
-所有注册函数要求插件内稳定 ID，提供 `Priority(int32)` 和类型化 `Handle`。内部登记为普通 Service，附带通用重入声明和当前 `@agent` 调用授权。
+每项登记要求插件内稳定 ID，提供 `Priority(int32)` 和类型化 `Handle`。内部登记为普通 Service，附带通用重入声明和当前 `@agent` 调用授权。
 
 Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小越先。
 

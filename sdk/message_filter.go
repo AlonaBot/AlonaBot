@@ -10,11 +10,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// MessageFilter 保留消息过滤声明的类型身份。
-//
-// Deprecated: 使用 event.MessageFilter。
-type MessageFilter = event.MessageFilter
-
 // Filter adds Core message filtering before the SDK runs the route rules.
 //
 //	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)

@@ -12,16 +12,12 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 type migrationState = dbhook.State
-
-type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]
 
 type httpRegistrationState = registry.HTTPState
 
@@ -60,13 +56,12 @@ type httpRegistrationState = registry.HTTPState
 // [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 type Plugin struct {
 	migrationState
-	registrationScope
 	httpRegistrationState
 	commands        CommandGroup
 	hooks           []*hookRoute
 	events          eventRegistry
 	services        serviceRegistry
-	tools           []registry.ToolDeclaration
+	tools           []toolDeclaration
 	subscriptions   subscriptionRegistry
 	schedules       scheduleRegistry
 	tasks           taskRegistry
@@ -88,12 +83,6 @@ type Plugin struct {
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error
-}
-
-// Registrar is implemented by [*Plugin] and [*SubPlugin]. Packages such as rpc,
-// tool, pubsub, button and task accept it to register typed handlers.
-type Registrar interface {
-	registry.Owner[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]
 }
 
 type pluginScope struct {
@@ -125,7 +114,6 @@ func NewPlugin() *Plugin {
 	p.commands.plugin = p
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
-	p.registrationScope = p.sharedScope("")
 	return p
 }
 
@@ -174,8 +162,8 @@ func (p *Plugin) callback(name string) {
 // it for background work.
 func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart"); p.onStart = fn }
 
-// OnReady registers fn to run after [Plugin.OnStart], just before the plugin starts
-// receiving messages.
+// OnReady registers fn to run after [Plugin.OnStart], before the plugin becomes
+// ready to receive messages.
 //
 //	var stop context.CancelFunc
 //	p.OnReady(func(context.Context) error {
@@ -527,15 +515,4 @@ func (p *Plugin) bindResources(binding componentresources.Binding) { p.binding =
 // names the commands that generate them.
 func missingResources(entry string) error {
 	return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", entry)
-}
-
-// sharedScope returns the scope used by typed registration. It shares the root
-// plugin's registries and records the owning subplugin.
-func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]{
-		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, Binding: &p.binding, SubID: subID, Services: &p.services, Check: p.checkRegistration},
-		Tools:        &p.tools, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
-		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },
-		Button:      (&pluginScope{plugin: p, subID: subID}).buttonBuilder,
-	})
 }

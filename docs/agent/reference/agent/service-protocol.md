@@ -2,7 +2,7 @@
 
 Core 已实现下列通用运行时，通过认证 Session 的能力交集检查发现与流式请求。
 
-使用 `rpc.JSON[In, Out](target)` 或 `rpc.Proto[In, Out](target)` 声明普通方法，提供方通过 `rpc.Register(owner, method).Handle(handler)` 登记，调用方通过 `method.Call(ctx, in)` 获取结果。Handler 接收 `*sdk.RPCContext`，传入 `c` 或 `c.Context()` 都可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
+使用 `rpc.JSON[In, Out](target)` 或 `rpc.Proto[In, Out](target)` 声明普通方法，提供方通过 `owner.RPC(method).Handle(handler)` 登记，调用方通过 `method.Call(ctx, in)` 获取结果。Handler 接收 `*sdk.RPCContext`，传入 `c` 或 `c.Context()` 都可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
 
 ## 服务发现
 
@@ -19,9 +19,9 @@ AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
 ## 受控回调重入
 
 ```text
-rpc.Builder.Reentrant()
-rpc.Builder.Priority(int32)
-rpc.Builder.Optional()
+owner.RPC(method).Reentrant().Handle(handler)
+owner.RPC(method).Priority(10).Handle(handler)
+owner.RPC(method).Optional().Handle(handler)
 RPCContext.Reentrant() bool
 ```
 
@@ -38,7 +38,7 @@ RPCContext.Reentrant() bool
 
 ```text
 rpc.StreamJSON[In, Delta, Out](target)
-rpc.RegisterStream(owner, declaration)
+owner.RPCStream(declaration)
 declaration.Call(ctx, in, onDelta)
 ```
 

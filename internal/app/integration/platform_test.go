@@ -24,7 +24,7 @@ const (
 )
 
 // loopOwner 是回环平台声明的群主权限，蕴含标准群管理员。
-var loopOwner = permissionapi.Define("loop.owner").Implies(permissionapi.ChatAdmin).LabelKey("permissions.owner")
+var loopOwner = permissionapi.Platform("loop.owner").Implies(permissionapi.ChatAdmin).LabelKey("permissions.owner")
 
 // sent 保存平台实际收到的一次发送或编辑。
 type sent struct {

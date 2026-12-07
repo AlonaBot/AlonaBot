@@ -196,8 +196,8 @@ func (b *commandBuilder) UsageKey(key string) *commandBuilder {
 	return b
 }
 
-// Silent 关闭参数错误回复。
-func (b *commandBuilder) Silent() *commandBuilder {
+// noUsage disables the usage reply for invalid arguments.
+func (b *commandBuilder) noUsage() *commandBuilder {
 	b.touch()
 	b.options.usageMode = pb.UsageMode_USAGE_MODE_SILENT
 	b.options.usageKey = ""
@@ -266,13 +266,13 @@ func (r *CommandGroup) collect() {
 			continue
 		}
 
-		// 2. 取最近的显式权限；未指定时读取根包的兼容默认值。
+		// 2. Use the nearest explicit permission or require a trusted actor by default.
 		p := b.permission
 		for g := b.registry; p == nil && g != nil; g = g.parent {
 			p = g.permission
 		}
 		if p == nil {
-			p = &User
+			p = &permissionapi.User
 		}
 		if err := checkPermission(*p); err != nil {
 			r.errs = append(r.errs, invalidCommand("route %q: %v", id, err))

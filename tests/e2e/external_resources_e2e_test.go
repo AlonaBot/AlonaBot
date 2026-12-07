@@ -342,9 +342,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
-func Register[In, Delta, Out any](p *sdk.Plugin, handler rpc.StreamHandler[In, Delta, Out]) {
+func Register[In, Delta, Out any](p *sdk.Plugin, handler func(*sdk.RPCContext, In, func(Delta) error) (Out, error)) {
 	decl := rpc.StreamJSON[In, Delta, Out]("/probe")
-	rpc.RegisterStream(p, decl).Access(rpc.AccessPublic).Reentrant().Handle(handler)
+	p.RPCStream(decl).Access(rpc.AccessPublic).Reentrant().Handle(handler)
 }
 `
 

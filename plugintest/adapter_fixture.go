@@ -37,9 +37,6 @@ func (fixtureAction) DecodeParams(raw json.RawMessage) (json.RawMessage, error) 
 // EncodeResult 原样转交套件的动作结果 JSON。
 func (fixtureAction) EncodeResult(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
 
-// DecodeResult 原样保留套件的动作结果 JSON。
-func (fixtureAction) DecodeResult(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
-
 // configureFixture 补入 config 的默认能力并合并平台声明，显式描述优先；config 必须非 nil。
 func (o *options) configureFixture(config *InstanceConfig) {
 	if config.Capabilities == nil {

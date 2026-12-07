@@ -9,7 +9,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"google.golang.org/protobuf/proto"
@@ -72,7 +71,7 @@ func List(ctx context.Context) ([]Info, error) {
 		case pb.ToolPolicy_TOOL_POLICY_CONFIRM:
 			policy = PolicyConfirm
 		default:
-			return nil, &sdk.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected tool policy %d for %q", entry.GetPolicy(), entry.GetName())}
+			return nil, &errcode.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected tool policy %d for %q", entry.GetPolicy(), entry.GetName())}
 		}
 		tools = append(tools, Info{Name: entry.GetName(), Description: entry.GetDescription(), InputSchema: json.RawMessage(entry.GetInputSchemaJson()), Policy: policy, Effect: Effect(entry.GetEffect())})
 	}
@@ -87,16 +86,25 @@ func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.R
 	return json.RawMessage(result.GetResultJson()), err
 }
 
-// Confirm 在当前父调用链中请求用户确认操作，允许时返回 nil。
-func Confirm(ctx context.Context, operation, summary string, effect Effect) error {
+// Authorize permits an operation according to the current policy.
+//
+//	err := tool.Authorize(c, "mcp/files/write", "Write example.txt", tool.Write)
+//
+// Allow returns nil, deny returns an error, and confirm asks the current user
+// for approval. The call requires an active parent invocation.
+func Authorize(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
 	}
 	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect)}, &pb.ToolConfirmResponse{})
 }
 
-// ConfirmRequired 要求可信交互用户确认，即使当前操作策略为 allow；deny 仍优先拒绝。
-func ConfirmRequired(ctx context.Context, operation, summary string, effect Effect) error {
+// RequireConfirmation asks the current user for approval even when the operation is allowed.
+//
+//	err := tool.RequireConfirmation(c, "mcp/files/write", "Write example.txt", tool.Write)
+//
+// A deny policy rejects the operation before asking. The call requires an active parent invocation.
+func RequireConfirmation(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
 	}
@@ -160,7 +168,7 @@ func OperationPolicies(ctx context.Context) (map[string]Policy, error) {
 		case pb.ToolPolicy_TOOL_POLICY_DENY:
 			policies[entry.GetName()] = PolicyDeny
 		default:
-			return nil, &sdk.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected operation policy %d for %q", entry.GetPolicy(), entry.GetName())}
+			return nil, &errcode.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected operation policy %d for %q", entry.GetPolicy(), entry.GetName())}
 		}
 	}
 	return policies, nil
@@ -189,7 +197,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 	var publicError error
 	if callError != nil {
 		info := callError.(*wire.CallError).ErrorInfo
-		publicError = &sdk.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
+		publicError = &errcode.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
 	}
 
 	// 3. 错误可能同时携带工具结果，先解码有效载荷再保留原始业务错误。

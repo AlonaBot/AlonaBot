@@ -12,10 +12,6 @@ import (
 const (
 	// CapabilityDiscover 标识身份过滤的服务发现协议。
 	CapabilityDiscover = validate.CapabilityServiceDiscover
-	// CapabilityRoleAccess 标识 allowlist 中的角色别名授权。
-	CapabilityRoleAccess = validate.CapabilityServiceRoleAccess
-	// CapabilityReentrant 标识受控回调重入。
-	CapabilityReentrant = validate.CapabilityServiceReentrant
 	// CapabilityStream 标识有背压的服务增量传输。
 	CapabilityStream = validate.CapabilityServiceStream
 )
@@ -42,7 +38,7 @@ type Descriptor struct {
 	DeltaSchemaID       string
 	DeltaSchemaVersion  uint32
 	Reentrant           bool
-	Optional            bool // 声明调用级错误时可被调用方跳过，见 [Builder.Optional]。
+	Optional            bool // Marks a service that callers may skip on a call-level error.
 }
 
 // Discover 按当前调用身份与 Schema 查询服务，含可唤醒快照且不触发唤醒。

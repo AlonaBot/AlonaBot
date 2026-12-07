@@ -21,10 +21,10 @@ type MediaCard struct {
 }
 
 // ImageCard 定义回环平台原生图文格式。
-var ImageCard = message.DefineExtension[MediaCard]("devloop.image_card", 1)
+var ImageCard = message.ExtensionFormat[MediaCard]("devloop.image_card", 1)
 
 // MediaReceived 定义带有可读取图片的原生入站事件。
-var MediaReceived = event.Define[MediaCard]("devloop.media_received", 1)
+var MediaReceived = event.Event[MediaCard]("devloop.media_received", 1)
 
 // mediaRoute 提供开发用媒体注入路由，登记实例文件并交付带入站引用的扩展事件。
 func (a *loopback) mediaRoute() web.Route {

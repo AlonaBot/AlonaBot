@@ -50,8 +50,8 @@ type ReminderArgs struct {
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 
-	demo := &Demo{plugin: p, reminder: task.Define[ReminderArgs]("remind")}
-	task.On(p, demo.reminder).Handle(demo.Remind)
+	demo := &Demo{plugin: p, reminder: task.Task[ReminderArgs]("remind")}
+	p.OnTask(demo.reminder).Handle(demo.Remind)
 	p.OnConfigLoad(demo.OnConfigLoad)
 	p.OnStart(demo.OnStart)
 	g := p.Group("demo")
@@ -59,14 +59,14 @@ func New() *sdk.Plugin {
 	g.Command("echo").Handle(demo.Echo)
 	g.Command("remind").Handle(demo.CreateReminder)
 	g.Command("cancel").Handle(demo.CancelReminder)
-	web.Register(p, web.Route{
+	p.HTTP(web.Route{
 		Method: http.MethodGet,
 		Path:   "/status",
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("ok"))
 		}),
 	})
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/page", PageTitle: "Showcase", Handler: http.HandlerFunc(demo.Page)})
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/page", PageTitle: "Showcase", Handler: http.HandlerFunc(demo.Page)})
 	p.Every("tick", time.Minute).Handle(func(*sdk.TaskContext) error { return nil })
 	return p
 }

@@ -1,7 +1,7 @@
-// Package command 查询可用路径命令并管理平台命令菜单。
+// Package command lists available commands and manages platform command menus.
 //
-// List 接收 Handler 的 Context，返回 Core 筛选并本地化的 Entry。
-// Set、Get、Delete、Status 与 Sync 按实例和聊天位置管理菜单。
+// [List] returns entries Core filters and localizes for the current handler.
+// [SetMenu], [GetMenu], [DeleteMenu], [MenuStatus] and [SyncMenu] manage menus by instance.
 package command
 
 import (
@@ -24,10 +24,11 @@ type Entry struct {
 	Params                        []Param
 }
 
-// Param 保存 REGISTER 声明的参数名、可选性及剩余原文参数标记。
+// Param describes a declared command argument.
 type Param struct {
-	Name               string
-	Optional, Variadic bool
+	Name     string
+	Optional bool
+	RawTail  bool // Receives the remaining text as declared by the builder's RawTail method.
 }
 
 // List 返回当前 Actor 在默认 Target 中可用的命令，按主名字典序排列。
@@ -44,7 +45,7 @@ func List(ctx context.Context) ([]Entry, error) {
 	for _, info := range result.GetCommands() {
 		entry := Entry{PluginID: info.GetPluginId(), RouteID: info.GetRouteId(), Path: info.GetPath(), Description: info.GetDescription(), PluginName: info.GetPluginName(), PluginDescription: info.GetPluginDescription()}
 		for _, param := range info.GetParams() {
-			entry.Params = append(entry.Params, Param{Name: param.GetName(), Optional: param.GetOptional(), Variadic: param.GetVariadic()})
+			entry.Params = append(entry.Params, Param{Name: param.GetName(), Optional: param.GetOptional(), RawTail: param.GetVariadic()})
 		}
 		for _, alias := range info.GetAliases() {
 			entry.Aliases = append(entry.Aliases, alias.GetPath())

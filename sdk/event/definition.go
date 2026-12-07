@@ -3,6 +3,7 @@ package event
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -14,13 +15,13 @@ type Declaration = convert.EventDeclaration
 // Definition binds an adapter event name and version to its Go payload type.
 type Definition[T any] struct{ rewriteEvent[*T] }
 
-// Define declares an adapter event with payload T.
+// Event declares an adapter event with a struct payload T. Callbacks receive *T.
 //
-//	receipt := event.Define[Receipt]("shop.receipt", 1)
+//	receipt := event.Event[Receipt]("shop.receipt", 1)
 //
 // Registration requires a valid event name, a nonzero version, and a struct payload.
-func Define[T any](name string, version uint32) Definition[T] {
-	return AdapterEvent[T](name, version)
+func Event[T any](name string, version uint32) Definition[T] {
+	return Definition[T]{rewriteEvent[*T]{conversation[*T]{definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}}}}
 }
 
 // Declaration builds the event declaration used by the adapter registry.
@@ -29,11 +30,6 @@ func Define[T any](name string, version uint32) Definition[T] {
 func (d Definition[T]) Declaration() Declaration {
 	return convert.DeclareEvent[T](d.name, d.version)
 }
-
-// Subscription returns the typed declaration for On or PreEvent.
-//
-//	p.On(receipt.Subscription()).Handle(handleReceipt)
-func (d Definition[T]) Subscription() Definition[T] { return d }
 
 // New returns a copy of base with the declared event name and encoded payload.
 //

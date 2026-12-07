@@ -9,7 +9,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	i18napi "github.com/AlonaBot/AlonaBot/sdk/i18n"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
@@ -56,12 +55,6 @@ func (c *invocation) T(key string, args ...any) string {
 	}
 	return translate(c.ctx, actor.GetLocale(), key, args)
 }
-
-// T 从 Core 默认语言开始选择文案，供没有 Actor 的后台调用使用。
-// args 为交替的字符串名字与值；格式化在本地完成，无需业务 RPC 就绪。
-//
-// Deprecated: 使用 i18n.T。
-func T(ctx context.Context, key string, args ...any) string { return i18napi.T(ctx, key, args...) }
 
 // translateDefault 按 Core 默认语言选择文案，供未指定 Actor 语言的入口调用。
 func translateDefault(ctx context.Context, key string, args ...any) string {

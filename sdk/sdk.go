@@ -144,23 +144,6 @@ func (c *invocation) StopPropagation() {
 	}
 }
 
-// SendOption 保留发送选项的类型身份。
-//
-// Deprecated: 使用 send.Option。
-type SendOption = send.Option
-
-// Via selects the adapter instance for a send, action, or query.
-//
-//	result, err := sdk.Send(ctx, session, message.Text("hello"), sdk.Via("bot"))
-//
-// Deprecated: Use send.Via.
-func Via(instanceID string) send.TargetOption { return send.Via(instanceID) }
-
-// RequireOriginalSegmentIndexes 要求原始片段回执。
-//
-// Deprecated: 使用 send.RequireOriginalSegmentIndexes。
-func RequireOriginalSegmentIndexes() send.Option { return send.RequireOriginalSegmentIndexes() }
-
 // Send 向当前事件的默认会话发送内容，保留已确认的部分结果。
 func (c *invocation) Send(m message.Content, opts ...send.Option) (*message.SendResult, error) {
 	if !c.active.Load() {
@@ -270,7 +253,7 @@ type registration struct {
 	HTTP          []registry.HTTPRoute
 	Schedules     []schedule
 	services      []serviceRoute
-	tools         []registry.Tool
+	tools         []toolRoute
 	subscriptions []subscriptionRoute
 	hooks         []hookRoute
 	tasks         []taskRoute

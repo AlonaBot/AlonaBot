@@ -53,7 +53,7 @@ func appendToolRoutes(reg *registration, registration *pb.Register) {
 
 // toolHandler 索引工具路由，命中时解包并执行工具回调。
 func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
-	routes := make(map[string]registry.Tool, len(reg.tools))
+	routes := make(map[string]toolRoute, len(reg.tools))
 	for _, tool := range reg.tools {
 		routes[tool.Descriptor.GetRouteId()] = tool
 	}
@@ -68,7 +68,7 @@ func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.R
 }
 
 // invokeTool 验证独立的工具载荷，并在有效父调用内执行回调；支持有效 JSON 结果和业务错误同帧返回。
-func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool registry.Tool) (response wire.Response) {
+func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool toolRoute) (response wire.Response) {
 	// 1. 只有与当前路由及其输入契约一致的 Core 请求可以进入工具。
 	request := &pb.ToolInvocation{}
 	if err := decodeInvocation(in.Payload, request); err != nil {

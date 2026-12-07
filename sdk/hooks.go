@@ -219,8 +219,8 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 
 type editingContextKey struct{}
 
-// Editing returns the edited message reference, or an empty string outside an edit hook.
-func (c *invocation) Editing() string {
+// editingRef returns the edited message reference, or an empty string outside an edit hook.
+func (c *invocation) editingRef() string {
 	ref, _ := c.ctx.Value(editingContextKey{}).(string)
 	return ref
 }

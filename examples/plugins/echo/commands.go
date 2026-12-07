@@ -38,7 +38,7 @@ type NotesSnapshot struct {
 
 var (
 	notesService   = rpc.JSON[NotesQuery, NotesSnapshot]("echo/notes")
-	notesPublished = pubsub.Define[NotesSnapshot]("echo/notes_published")
+	notesPublished = pubsub.Topic[NotesSnapshot]("echo/notes_published")
 )
 
 type notebook struct {
@@ -78,10 +78,10 @@ func registerCommands(p *sdk.Plugin) {
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
 	// 2. 暴露当前快照，并让订阅维护最近一次接收的快照。
-	rpc.Register(p, notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (NotesSnapshot, error) {
+	p.RPC(notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (NotesSnapshot, error) {
 		return book.snapshot(), nil
 	})
-	pubsub.Subscribe(p, notesPublished).Handle(func(_ *sdk.SubscriptionContext, snapshot NotesSnapshot) error {
+	p.Subscribe(notesPublished).Handle(func(_ *sdk.SubscriptionContext, snapshot NotesSnapshot) error {
 		book.mu.Lock()
 		defer book.mu.Unlock()
 		book.published = slices.Clone(snapshot.Notes)

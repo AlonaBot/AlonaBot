@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const httpCapabilityVersion = validate.HTTPListenerVersion
@@ -238,3 +239,35 @@ func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 
 // activate 发布本次 Session 的回调准入门禁。
 func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
+
+// HTTP registers a route on the plugin's component prefix.
+//
+//	p.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+//
+// Route errors are reported during collection. Registration after startup panics.
+func (p *Plugin) HTTP(route web.Route) { registerHTTP(p, route) }
+
+// HTTP registers a route on the parent plugin's component prefix.
+//
+//	sub.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+//
+// Route errors are reported during collection. Registration after startup panics.
+func (s *SubPlugin) HTTP(route web.Route) { registerHTTP(s, route) }
+
+// adapterHTTPRegistration registers routes only for the current Adapter startup.
+type adapterHTTPRegistration struct{ *registry.HTTPState }
+
+// HTTP registers a route during the current Adapter startup callback.
+//
+//	routes.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+//
+// Route errors are reported at startup. Registration after RegisterHTTP returns panics.
+func (r *adapterHTTPRegistration) HTTP(route web.Route) { registerHTTP(r, route) }
+
+// registerHTTP translates the public route before the shared registration checks.
+func registerHTTP(owner registry.HTTPOwner, route web.Route) {
+	registry.RegisterHTTP(owner, registry.HTTPRoute{
+		Method: route.Method, Path: route.Path, Handler: route.Handler,
+		Auth: pb.HttpAuthMode(route.Auth), PageTitle: route.PageTitle, PagePurpose: string(route.PagePurpose),
+	})
+}

@@ -13,7 +13,6 @@ import (
 
 // SubPlugin 提供一层逻辑路由分组、命令与 Hook 的缺省权限和同名配置视图。
 type SubPlugin struct {
-	registrationScope
 	*httpRegistrationState
 	scope      pluginScope
 	commands   CommandGroup
@@ -23,7 +22,7 @@ type SubPlugin struct {
 // Sub 创建逻辑子插件；ID 和重复声明在 Run 收集注册时检查。
 func (p *Plugin) Sub(id string) *SubPlugin {
 	p.checkRegistration()
-	s := &SubPlugin{registrationScope: p.sharedScope(id), httpRegistrationState: &p.httpRegistrationState}
+	s := &SubPlugin{httpRegistrationState: &p.httpRegistrationState}
 	s.commands = CommandGroup{plugin: p, subID: id}
 	s.scope = pluginScope{plugin: p, subID: id, commands: &s.commands}
 	p.subs = append(p.subs, s)

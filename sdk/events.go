@@ -390,65 +390,6 @@ func commandRouteID(command command) string {
 	return commandRoutePrefix + strings.Join(command.Path, ".")
 }
 
-// EventType 保留事件声明的类型身份。
-//
-// Deprecated: 使用 event.Type。
-type EventType = event.Type
-
-var (
-	// MessageCreated 绑定标准事件。
-	//
-	// Deprecated: 使用 event.MessageCreated。
-	MessageCreated = event.MessageCreated
-	// MessageEdited 绑定标准事件。
-	//
-	// Deprecated: 使用 event.MessageEdited。
-	MessageEdited = event.MessageEdited
-	// MessageDeleted 绑定标准事件。
-	//
-	// Deprecated: 使用 event.MessageDeleted。
-	MessageDeleted = event.MessageDeleted
-	// ButtonClicked 绑定标准事件。
-	//
-	// Deprecated: 使用 event.ButtonClicked。
-	ButtonClicked = event.ButtonClicked
-	// MemberJoined 绑定标准事件。
-	//
-	// Deprecated: 使用 event.MemberJoined。
-	MemberJoined = event.MemberJoined
-	// MemberLeft 绑定标准事件。
-	//
-	// Deprecated: 使用 event.MemberLeft。
-	MemberLeft = event.MemberLeft
-	// ReactionAdded 绑定标准事件。
-	//
-	// Deprecated: 使用 event.ReactionAdded。
-	ReactionAdded = event.ReactionAdded
-	// BotOnline 绑定标准事件。
-	//
-	// Deprecated: 使用 event.BotOnline。
-	BotOnline = event.BotOnline
-	// BotOffline 绑定标准事件。
-	//
-	// Deprecated: 使用 event.BotOffline。
-	BotOffline = event.BotOffline
-	// CommandInvoked 绑定标准事件。
-	//
-	// Deprecated: 使用 event.CommandInvoked。
-	CommandInvoked = event.CommandInvoked
-	// CommandMenuReady 绑定标准事件。
-	//
-	// Deprecated: 使用 event.CommandMenuReady。
-	CommandMenuReady = event.CommandMenuReady
-)
-
-// AdapterEvent declares an adapter extension and its payload type.
-//
-// Deprecated: Use [event.AdapterEvent].
-func AdapterEvent[T any](name string, version uint32) event.Definition[T] {
-	return event.AdapterEvent[T](name, version)
-}
-
 // OnMessage starts a new-message route, with optional Core filtering.
 //
 //	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)

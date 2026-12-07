@@ -106,21 +106,17 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 					return true
 				}
 				function, ok := info.Uses[ident].(*types.Func)
-				if !ok || function.Pkg() == nil || !slices.Contains([]string{sdkPath, sdkPath + "/i18n"}, function.Pkg().Path()) || function.Name() != "T" {
+				if !ok || function.Pkg() == nil || function.Name() != "T" {
 					return true
 				}
-				if receiver := function.Signature().Recv(); receiver == nil {
+				receiver := function.Signature().Recv()
+				switch {
+				case receiver == nil && function.Pkg().Path() == sdkPath+"/i18n":
 					keyIndex++ // 包级 T 的第一个实参是 context.Context。
-				} else {
-					receiverType := types.Unalias(receiver.Type())
-					if pointer, ok := receiverType.(*types.Pointer); ok {
-						receiverType = types.Unalias(pointer.Elem())
-					}
-					named, ok := receiverType.(*types.Named)
-					if !ok || named.Obj().Name() != "callContext" {
-						return true
-					}
-
+				case receiver != nil && declarationReceiver(receiver.Type(), sdkPath, "callContext"):
+					// Context 方法沿用上面计算的键位置。
+				default:
+					return true
 				}
 				s.translationCall(info, call, keyIndex, source.Messages)
 				return true

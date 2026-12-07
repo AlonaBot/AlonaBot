@@ -45,8 +45,8 @@ func (h *Harness) Submit(chat Chat, from User, content message.Content) *Pending
 	return h.submitEvent(from, &message.Event{Type: "message.created", AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID, Session: message.SID(config.AdapterID, chat.id, ""), ChatType: chat.chatType, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}})
 }
 
-// WaitBackground 等待至少 count 条未归属事件的发送，随后按顺序消费。
-func (h *Harness) WaitBackground(ctx context.Context, count int) ([]Sent, error) {
+// WaitBackgroundSends 等待至少 count 条未归属事件的发送，随后按顺序消费。
+func (h *Harness) WaitBackgroundSends(ctx context.Context, count int) ([]Sent, error) {
 	for {
 		h.mu.Lock()
 		var background []Sent
@@ -58,7 +58,7 @@ func (h *Harness) WaitBackground(ctx context.Context, count int) ([]Sent, error)
 		changed := h.changed
 		h.mu.Unlock()
 		if len(background) >= count {
-			return h.Background(), nil
+			return h.TakeBackgroundSends(), nil
 		}
 		select {
 		case <-changed:

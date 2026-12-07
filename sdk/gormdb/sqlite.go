@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
-	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -25,21 +24,6 @@ func newGormLogger(l *slog.Logger) logger.Interface {
 		LogLevel:             logger.Warn,
 		ParameterizedQueries: true,
 	})
-}
-
-// OpenSQLite 以受管默认值打开 path 处的 SQLite：单连接、WAL、synchronous=FULL、外键开启、
-// busy_timeout=5000，并回读核对实际生效值。返回连接由调用方关闭。
-// 事务回调必须使用传入的 tx：单连接池下在事务里等待另一条独立查询会自锁。
-func OpenSQLite(ctx context.Context, path string) (*gorm.DB, error) {
-	db, err := sqlitedb.OpenFile(ctx, path)
-	if err != nil {
-		return nil, err
-	}
-	wrapped, err := wrap(ctx, db)
-	if err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	return wrapped, nil
 }
 
 // wrap 为受管 SQLite 连接池初始化 GORM，初始化失败时保留错误及专用连接归还错误。

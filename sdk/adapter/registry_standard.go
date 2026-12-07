@@ -113,7 +113,7 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		adapterops.CheckMessageRPC: true,
 		adapterops.EditRPC:         instance.Implements(reflect.TypeFor[Editor]()),
 		adapterops.DeleteRPC:       instance.Implements(reflect.TypeFor[Deleter]()),
-		adapterops.MediaReadRPC:    instance.Implements(reflect.TypeFor[MediaSource]()),
+		adapterops.MediaReadRPC:    instance.Implements(reflect.TypeFor[PlatformFileReader]()),
 		adapterops.NodesRPC:        instance.Implements(reflect.TypeFor[NodesReader]()),
 		adapterops.SyncRPC:         instance.Implements(reflect.TypeFor[CommandSynchronizer]()),
 		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),

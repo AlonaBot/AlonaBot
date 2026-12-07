@@ -1,11 +1,12 @@
-// Package adapter 定义独立 Adapter 进程的平台接入接口。
+// Package adapter defines the platform integration interfaces for standalone adapter processes.
 //
-// [Adapter] 创建账号实例，[Registry] 冻结声明与分发，[MediaSource] 提供可选的平台文件读取。
-// [Editor] 提供可选的消息编辑入口，[CommandSynchronizer] 提供命令菜单同步，
-// [Registry.WithCheck] 登记只读平台组合检查。
-// [Core] 将事件与游标交给宿主，并读取出站媒体。
-// 实例配置只在启动请求中传递；生命周期由 sdk.RunAdapter 管理。
-// 包级 HTTP 路由由 [HTTPRegistrar] 声明，Listener 随 Session 托管。
+// [Adapter] creates account instances, [Registry] freezes declarations and dispatch,
+// and [PlatformFileReader] provides optional access to platform files.
+// [Editor] supports optional message editing, [CommandSynchronizer] synchronizes command menus,
+// and [Registry.WithCheck] registers read-only checks for message combinations.
+// [Core] delivers events and cursors to the host and reads outbound media.
+// Instance configuration is supplied at startup. sdk.RunAdapter owns the lifecycle.
+// [HTTPRegistrar] declares component HTTP routes whose listener is managed by the session.
 package adapter
 
 import (
@@ -45,9 +46,9 @@ type Core interface {
 	MediaURL(ctx context.Context, token, baseURL string) (url string, expiresAt time.Time, err error)
 }
 
-// MediaSource 提供实例可选的平台文件读取能力，length 为 1～1 MiB。
-// 未实现此接口的实例在收到 adapter.media.read 时返回 UNSUPPORTED。
-type MediaSource interface {
+// PlatformFileReader optionally reads a file from the platform, in chunks of 1 byte to 1 MiB.
+// The SDK returns UNSUPPORTED for adapter.media.read on instances without this interface.
+type PlatformFileReader interface {
 	ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error)
 }
 

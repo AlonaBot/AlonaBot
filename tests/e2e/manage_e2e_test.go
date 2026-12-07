@@ -1100,7 +1100,7 @@ func New() *sdk.Plugin {
 		received = append(received, *payload)
 		return nil
 	})
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/status", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/status", Auth: web.AuthCallbackState, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -1561,28 +1561,26 @@ import (
 type toolArguments struct{}
 type argumentsAlias = toolArguments
 // register 将声明转发到另一个包的注册入口。
-func register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { registertool.Register(owner,declaration) }
+func register[In,Out any](owner *sdk.Plugin, descriptor tool.Descriptor, fn func(*sdk.ToolContext, In)(Out,error)) { registertool.Register(owner,descriptor,fn) }
 // New 登记命令、工具与测试观测入口。
 func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  var mu sync.Mutex
  var hooks []message.Chain
  p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
- web.Register(p, web.Route{Method: http.MethodGet, Path: "/reply-hooks", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})})
+ p.HTTP(web.Route{Method: http.MethodGet, Path: "/reply-hooks", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})})
  p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
   result,err:=c.Send(message.Text("manual"));if err!=nil{return nil,err}
   if _,err:=c.Edit(result.Ref(),message.Text("edited"));err!=nil{return nil,err}
   return message.Text("automatic"),nil
  })
  var calls atomic.Int64
- web.Register(p, web.Route{Method: "GET", Path: "/calls", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})})
+ p.HTTP(web.Route{Method: "GET", Path: "/calls", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}})})
  p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
  p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
-  register(p,tool.Tool[argumentsAlias,argumentsAlias]{
-   Descriptor: tool.Descriptor{Name:entry.name,Description:"Fixture tool",Access:tool.AccessPublic,DefaultPolicy:tool.DefaultConfirm,Effect:entry.effect},
-   Handler: func(*sdk.ToolContext,argumentsAlias)(argumentsAlias,error){calls.Add(1);return argumentsAlias{},nil},
-  })
+  register(p,tool.Descriptor{Name:entry.name,Description:"Fixture tool",Access:tool.AccessPublic,DefaultPolicy:tool.DefaultConfirm,Effect:entry.effect},
+   func(*sdk.ToolContext,argumentsAlias)(argumentsAlias,error){calls.Add(1);return argumentsAlias{},nil})
  }
  return p
 }
@@ -1594,7 +1592,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 // Register 将组件的工具声明交给 SDK。
-func Register[In,Out any](owner sdk.Registrar, declaration tool.Tool[In,Out]) { tool.Register(owner,declaration) }
+func Register[In,Out any](owner *sdk.Plugin, descriptor tool.Descriptor, fn func(*sdk.ToolContext, In)(Out,error)) { owner.Tool(descriptor).Handle(fn) }
 `
 
 const profileToolCallerSource = `package fixture
@@ -1617,7 +1615,7 @@ func New()*sdk.Plugin{
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
  })
- web.Register(p, web.Route{Method: "GET", Path: "/results", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})})
+ p.HTTP(web.Route{Method: "GET", Path: "/results", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(results);err!=nil{slog.Error("write tool results failed","error",err)}})})
  return p
 }
 `
@@ -1637,7 +1635,7 @@ func main(){
  p:=sdk.NewPlugin()
  var lastRun atomic.Int64
  p.Every("pulse",time.Second).Handle(func(c *sdk.TaskContext)error{lastRun.Store(c.Event().OccurredAt.UnixMilli());return nil})
- web.Register(p, web.Route{Method: http.MethodGet, Path: "/runs", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})})
+ p.HTTP(web.Route{Method: http.MethodGet, Path: "/runs", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(lastRun.Load());err!=nil{slog.Error("write runs","error",err)}})})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `
@@ -1693,17 +1691,17 @@ func(p *platform) Registry()*adapter.Registry[*instance]{
 
 // RegisterHTTP 登记测试用的事件交付与消息观察路由。
 func(p *platform) RegisterHTTP(routes web.Registrar){
- web.Register(routes, web.Route{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ routes.HTTP(web.Route{Method:"POST",Path:"/deliver",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop",chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  })})
- web.Register(routes, web.Route{Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})})
- web.Register(routes, web.Route{Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})})
- web.Register(routes, web.Route{Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})})
- web.Register(routes, web.Route{Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ routes.HTTP(web.Route{Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})})
+ routes.HTTP(web.Route{Method:"GET",Path:"/reply-records",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.records);err!=nil{slog.Error("write records failed","error",err)}})})
+ routes.HTTP(web.Route{Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})})
+ routes.HTTP(web.Route{Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
   _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop","chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
