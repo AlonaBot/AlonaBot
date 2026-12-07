@@ -18,7 +18,7 @@ uv run --no-project python scripts/integration.py
 # 按改动选择 CLI 测试：
 uv run --no-project python scripts/integration.py --run '^TestDevelopmentConsole$' --race
 # Core 的 Agent 角色路由与选项来源：
-go test -race ./internal/app -run '^TestAgentServiceRouting$'
+go test -race ./internal/app/integration -run '^TestAgentServiceRouting$'
 ```
 
-整合入口运行 `tests/e2e`，协作方来自本仓示例和测试源码。Core 装配集成测试直接通过 `go test ./internal/app` 运行，Agent 角色测试使用最小协议协作方验证别名定位、调用身份和私有选项。整合发行单独选用正式组件资产；`cmd/alonabot` 只保留正式命令。
+整合入口运行 `tests/e2e`，协作方来自本仓示例和测试源码。Core 装配集成测试直接通过 `go test ./internal/app/integration` 运行，Agent 角色测试使用最小 SDK 组件验证别名定位、调用身份和私有选项。整合发行单独选用正式组件资产；`cmd/alonabot` 只保留正式命令。

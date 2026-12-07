@@ -21,8 +21,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TestT09ManagementFlow 通过真实管理入口核对版本、配置与业务数据跨完整安装流程的连续性。
-func TestT09ManagementFlow(t *testing.T) {
+// TestManagementFlow 通过真实管理入口核对版本、配置与业务数据跨完整安装流程的连续性。
+func TestManagementFlow(t *testing.T) {
 	// 1. 复用恢复插件的 SQLite 读写，只给临时产物补充程序版本与配置的观测入口。
 	const id, source = "recovery", "github.com/example/recovery"
 	const schema = `{"label":{"type":"string","default":"initial"},"token":{"type":"string","secret":true}}`

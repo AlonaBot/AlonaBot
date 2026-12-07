@@ -38,7 +38,7 @@ func (r *report) runScenarios(ctx context.Context, opt options) error {
 		if err := r.nativeCommand(ctx, "scenario_"+name+"_sources", command); err != nil {
 			return err
 		}
-		root, selection, tests := "TestT09ManagementFlow", "^TestT09ManagementFlow$", []string{"TestT09ManagementFlow"}
+		root, selection, tests := "TestManagementFlow", "^TestManagementFlow$", []string{"TestManagementFlow"}
 		if name == "build-recovery" || name == "recovery" {
 			root, selection, tests = "TestScenarioRecovery", "^TestScenarioRecovery$", []string{"TestScenarioRecovery"}
 			if name == "recovery" {

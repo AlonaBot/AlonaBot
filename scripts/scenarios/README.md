@@ -1,10 +1,10 @@
 # 可重复执行的管理与恢复场景
 
-这里的场景供 T-10 使用指定的二进制、临时 `data_dir` 和测试包验收正式管理流程、崩溃恢复与残存写入者。正式流程复用 [管理集成测试](../../tests/e2e/management_e2e_test.go) 的全部断言，残存场景复用 [恢复集成测试](../../tests/e2e/recover_e2e_test.go) 的 `started` 子项，额外恢复与门禁断言位于 [场景模板](recovery.go.tmpl)。临时 Go overlay 替换输入、增加取证；管理动作始终调用 `--alonabot` 指定的程序。
+这里的场景使用指定的二进制、临时 `data_dir` 和测试包验收正式管理流程、崩溃恢复与残存写入者。正式流程复用 [管理集成测试](../../tests/e2e/management_e2e_test.go) 的全部断言，残存场景复用 [恢复集成测试](../../tests/e2e/recover_e2e_test.go) 的 `started` 子项，额外恢复与门禁断言位于 [场景模板](recovery.go.tmpl)。临时 Go overlay 替换输入、增加取证；管理动作始终调用 `--alonabot` 指定的程序。
 
 ## 构建三版测试包并执行正式流程
 
-在待验收版本的仓库根目录使用项目要求的 Go 工具链和 `uv`。入口只使用 Python 标准库与仓库已有 Go 依赖。当前支持 macOS、Linux 等 Unix 平台，与原集成测试的 `unix` build tag 一致；其他平台的实际运行由 T-10 单独取证。
+在待验收版本的仓库根目录使用项目要求的 Go 工具链和 `uv`。入口只使用 Python 标准库与仓库已有 Go 依赖。当前支持 macOS、Linux 等 Unix 平台，与原集成测试的 `unix` build tag 一致；Windows 使用[平台验收程序](../platform/README.md)的原生场景入口单独取证。
 
 以下为 fish 命令。`artifacts` 存放本次独立构建的 Core、夹具源码、安装包与原始日志；也可以把 `--alonabot` 换成待验收 Core 的绝对路径。
 
@@ -90,7 +90,7 @@ Core 使用 `ALONABOT_TEST_CRASH_PHASE` 与 `ALONABOT_TEST_CHECKPOINT=<子目录
 
 `survivor` 使用 `<data_dir>/started/`。在 Journal started 后、停旧进程前持有检查点，杀 Core；临时 SDK overlay 在断链退出时写入 `runtime-held` 并阻塞于 `hold-runtime` FIFO，旧插件继续持有真实 `runtime.lock`。重启 Core 后要求 Degraded、Active 不变、启动计数不增、DB=41；随后终止该自建旧进程，等实际锁释放，再经 CLI restart 恢复相同 Active/DB。未提交 Journal 变为 cleaned，候选目录回收，新 Session 仅激活一次。
 
-故障进程、FIFO 与系统运行锁场景使用 Unix API，入口支持 macOS/Linux；其他目标平台的运行证据由 T-10 取证。临时 Core 与 SDK 检查点供本场景使用，构建和运行位置均写入证据。
+故障进程、FIFO 与系统运行锁场景使用 Unix API，入口支持 macOS/Linux；Windows 原生场景由[平台验收程序](../platform/README.md)收集运行证据。临时 Core 与 SDK 检查点供本场景使用，构建和运行位置均写入证据。
 
 ## 读取执行证据
 

@@ -2,7 +2,7 @@
 
 仓库里只提交**集成测试**和**协议编号检查**；其余测试在本地写、本地跑，不提交。提交的测试是长期的维护成本，只用来守住主路径和跨进程、跨组件才会暴露的失败，不追求覆盖面。
 
-- **集成测试**通过公开入口驱动本仓真实实现，例如 Core、SDK Session、SQLite、文件系统和系统锁。可复用本仓示例或最小协议协作方验证宿主契约；协作方只声明被测能力，不复制上层业务。
+- **集成测试**通过公开入口驱动本仓真实实现，例如 Core、SDK Session、SQLite、文件系统和系统锁。可复用本仓示例或最小协议协作方验证宿主契约；协作方只声明被测能力，不复制上层业务。从 `app.Start` 启动完整 Core 的测试放在 `internal/app/integration/`，共用其中的启动与断言辅助函数。
 - **依赖方向**：测试、fixture、overlay、CI 与发行验收均遵循[架构地图](../architecture/dependencies.md#依赖方向)。上层应用的业务测试在各自仓库维护。
 - **协议编号检查**只有 `contracts/wirespec_test.go`，用来防止误改协议字段号和枚举值。
 - **不提交绑定 SDK API 的测试**：`sdk/` 不提交测试；`internal/core/supervisor/` 只保留 `supervisor_test.go`，其中不依赖 SDK API；不新增 `testdata` 测试插件。这些验证写在 `*_local_test.go`，结果写进 PR。

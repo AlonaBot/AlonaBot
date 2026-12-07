@@ -28,7 +28,7 @@
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
 | `internal/core/runtime -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |
-| `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数（只在内存中，管理面在 T-09.14 读取） |
+| `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数，仅在 Core 内存中维护，可通过计数器快照读取 |
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
 | `sdk -> sdk/permission`、`-> sdk/event`、`-> sdk/send`、`-> sdk/i18n`、`-> sdk/component`、`-> sdk/config`、`-> sdk/internal/rules`；`sdk/rule -> sdk`、`-> sdk/adapter`、`-> sdk/event`、`-> sdk/internal/rules`、`-> contracts/manifest` | 根包共享权限、事件和发送选项的底层身份；Rule 的通用组合在最小内部包中复用，Adapter 构造及描述仅在创建条件时执行 |
@@ -45,7 +45,8 @@
 | `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 共用载荷 Schema 推导和资源注解，转交消息编码错误，避免 message 与 convert 循环依赖 |
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
-| `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime；装配测试可从 development 构造组件 |
+| `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime |
+| `internal/app/integration`（仅测试代码）`-> internal/app`、`-> internal/{development,componentresources,inproc,clock,wire}`、`-> contracts`、`-> sdk/...` | 从公开启动入口运行真实 Core，用 SDK 组件、平台消息和管理 API 验证跨模块行为；不 import `internal/core/...` |
 | `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 构造 SDK 启动回调，runtime 提供本次 Session 的认证参数与构建资源，app 接入测试套件 |
 | `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
 | `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |

@@ -25,19 +25,19 @@ type registryReport struct {
 // TestAdapterRegistryAcrossProcesses 验证示例 Adapter 的分发、声明和 Core 的签发前检查。
 func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 	// 1. 使用原样的示例 Adapter，与独立运行的测试插件经 Core 通信。
-	plugin, adapter, dir := t13Example(t)
+	plugin, adapter, dir := prepareDevbotExample(t)
 	developmentWrite(t, filepath.Join(plugin, "plugin.go"), registryProbe)
 	c := startDevelopmentCore(t, dir, plugin, adapter)
 	c.waitActivation("alonabot-plugin-devbot")
 	c.waitActivation("alonabot-adapter-devbot")
-	t13AdapterSession(t, c)
+	devbotAdapterSession(t, c)
 
 	// 2. 触发真实入站事件，并通过插件的同步结果入口读取各次调用结果。
-	_, status, body := t13Request(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-devbot/inject?instance=one&text=/hello")
+	_, status, body := devbotRequest(t, c, dir, http.MethodPost, "/plugins/alonabot-adapter-devbot/inject?instance=one&text=/hello")
 	if status != http.StatusNoContent {
 		t.Fatalf("inject registry probe: %d %s\n%s", status, body, c.log())
 	}
-	_, status, body = t13Request(t, c, dir, http.MethodGet, "/plugins/alonabot-plugin-devbot/registry-result")
+	_, status, body = devbotRequest(t, c, dir, http.MethodGet, "/plugins/alonabot-plugin-devbot/registry-result")
 	var report registryReport
 	if status != http.StatusOK {
 		t.Fatalf("registry probe response: %d %s\n%s", status, body, c.log())
