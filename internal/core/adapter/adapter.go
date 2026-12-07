@@ -12,6 +12,7 @@ import (
 	"maps"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"google.golang.org/protobuf/proto"
 )
@@ -78,42 +79,21 @@ func (r *Registry) SetDefaults(defaults map[string]string) {
 	r.defaults = maps.Clone(defaults)
 }
 
-// Complete 按在途会话或缺省实例补齐目标的空字段，返回副本且保留已有字段。
-// inflight 可以为空；未登记的实例留给调用方按原有准入顺序检查。
-func (r *Registry) Complete(target, inflight *pb.Target) (*pb.Target, *pb.ErrorInfo) {
-	// 1. 插件输入须包含会话及至少一种 Adapter 标识。
-	if target.GetChatId() == "" {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "chat_id"}
-	}
-	if target.GetAdapterId() == "" && target.GetAdapterInstanceId() == "" {
-		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "adapter_id, adapter_instance_id"}
+// Complete 核对类型化会话并从显式实例补齐平台和账号，保留调用方填写的字段供准入检查。
+func (r *Registry) Complete(target *pb.Target) (*pb.Target, *pb.ErrorInfo) {
+	if _, _, _, _, err := message.ParseSID(message.SessionFromProto(target)); err != nil {
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: err.Error()}
 	}
 	completed := proto.CloneOf(target)
-
-	// 2. 同一锁内选择实例并读取登记快照，避免默认表与实例表交错更新。
-	r.mu.RLock()
-	if completed.AdapterInstanceId == "" {
-		if inflight != nil && inflight.GetAdapterId() == completed.AdapterId && inflight.GetChatId() == completed.ChatId {
-			completed.AdapterInstanceId = inflight.GetAdapterInstanceId()
-		} else {
-			completed.AdapterInstanceId = r.defaults[completed.AdapterId]
-		}
-		if completed.AdapterInstanceId == "" {
-			r.mu.RUnlock()
-			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "no adapter instance selected; specify one or set default_instance"}
-		}
+	instance, ok := r.Get(completed.AdapterInstanceId)
+	if !ok {
+		return completed, nil
 	}
-	instance, ok := r.instances[completed.AdapterInstanceId]
-	r.mu.RUnlock()
-
-	// 3. 身份由实例提供，锁外读取，已给出的字段由调用方执行绑定检查。
-	if ok {
-		if completed.AdapterId == "" {
-			completed.AdapterId = instance.AdapterID()
-		}
-		if completed.AccountId == "" {
-			completed.AccountId = instance.AccountID()
-		}
+	if completed.AdapterId == "" {
+		completed.AdapterId = instance.AdapterID()
+	}
+	if completed.AccountId == "" {
+		completed.AccountId = instance.AccountID()
 	}
 	return completed, nil
 }

@@ -36,6 +36,17 @@ func (c Chain) Text() string {
 	return out.String()
 }
 
+// GetSegments 按原顺序筛选指定类型的片段，返回独立切片；没有匹配时返回空切片。
+func (c Chain) GetSegments[T Segment]() []T {
+	segments := make([]T, 0)
+	for _, segment := range c {
+		if value, ok := segment.(T); ok {
+			segments = append(segments, value)
+		}
+	}
+	return segments
+}
+
 // TextFormat 指定文本的标记格式，零值表示未指定。
 type TextFormat int
 

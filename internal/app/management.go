@@ -114,6 +114,9 @@ func (c *Core) managementSettings(ctx context.Context, managementReady <-chan st
 func (c *Core) bindManagementDebug(options *manage.Options) {
 	options.DebugEvent = c.assembly.router.DebugEvent
 	options.DebugCall = func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+		if in.Target == wire.ServiceAdapterCheckMessage {
+			return c.assembly.messages.CheckForDebug(ctx, caller, in)
+		}
 		return c.assembly.mux.For(caller)(ctx, in)
 	}
 	options.DebugRelease = func(caller router.Caller) {

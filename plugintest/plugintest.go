@@ -63,10 +63,10 @@ type Chat struct {
 }
 
 // Private 创建 chat_id 为 private:<userID> 的私聊。
-func Private(userID string) Chat { return Chat{id: "private:" + userID, chatType: message.ChatPrivate} }
+func Private(userID string) Chat { return Chat{id: userID, chatType: message.ChatPrivate} }
 
 // Group 创建 chat_id 为 group:<chatID> 的群聊。
-func Group(chatID string) Chat { return Chat{id: "group:" + chatID, chatType: message.ChatGroup} }
+func Group(chatID string) Chat { return Chat{id: chatID, chatType: message.ChatGroup} }
 
 // User 提供会话中的用户与平台权限。
 type User struct {
@@ -375,7 +375,7 @@ func (h *Harness) deliver(chat Chat, from User, eventType string, payload messag
 	h.t.Helper()
 	config := h.selectInstance(chat)
 	return h.deliverEvent(from, &message.Event{Type: eventType, AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID,
-		Session: message.SID(config.AdapterID, chat.id, ""), ChatType: chat.chatType, Payload: payload})
+		Session: message.SID(config.InstanceID, chat.chatType, chat.id, ""), ChatType: chat.chatType, Payload: payload})
 }
 
 // deliverEvent 提交指定事件并等待分发通知，Harness 关闭或投递失败时终止测试。

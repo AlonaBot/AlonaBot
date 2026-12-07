@@ -11,8 +11,8 @@ import (
 )
 
 // sendSegments 依次执行独立片段，保留每次回执；错误、取消或未完全接受后，其余片段标为未尝试。
-func sendSegments[I Instance](instance I, ctx context.Context, to, instanceID string, operations []sendSegment[I]) (*message.SendResult, *errcode.Error) {
-	receipt := NewReceipt(to, instanceID)
+func sendSegments[I Instance](instance I, ctx context.Context, to string, operations []sendSegment[I]) (*message.SendResult, *errcode.Error) {
+	receipt := NewReceipt(to)
 	var acceptedAt time.Time
 	var capabilities []message.Capability
 	var firstError *errcode.Error

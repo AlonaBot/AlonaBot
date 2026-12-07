@@ -239,8 +239,14 @@ var configRevisionSchema string
 //go:embed default_profile_tools.sql
 var defaultProfileToolsSchema string
 
+//go:embed session_address.sql
+var sessionAddressSchema string
+
+//go:embed session_address_finish.sql
+var sessionAddressFinish string
+
 // migrations 保留已发布的初始迁移，后续结构按下标顺序追加。
-var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema, configRevisionSchema, defaultProfileToolsSchema}
+var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema, configRevisionSchema, defaultProfileToolsSchema, sessionAddressSchema}
 
 // migrate 只在全新文件上从版本 0 开始；已有文件的 schema_version 表已由 verify 确认存在。
 func (s *Store) migrate(ctx context.Context, fresh bool) error {
@@ -255,16 +261,30 @@ func (s *Store) migrate(ctx context.Context, fresh bool) error {
 	if current > len(migrations) {
 		return fmt.Errorf("state database schema version %d is newer than supported version %d", current, len(migrations))
 	}
-	for v := current; v < len(migrations); v++ {
-		err := s.tx(ctx, func(tx *gorm.DB) error {
+	if current == len(migrations) {
+		return nil
+	}
+	var warnings []slog.Attr
+	err := s.tx(ctx, func(tx *gorm.DB) error {
+		for v := current; v < len(migrations); v++ {
 			if err := tx.Exec(migrations[v]).Error; err != nil {
-				return err
+				return fmt.Errorf("migrate state database to version %d: %w", v+1, err)
 			}
-			return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Model(&schemaVersion{}).Updates(&schemaVersion{Version: v + 1}).Error
-		})
-		if err != nil {
-			return fmt.Errorf("migrate state database to version %d: %w", v+1, err)
+			if migrations[v] == sessionAddressSchema {
+				var err error
+				warnings, err = migrateSessionAddresses(tx)
+				if err != nil {
+					return fmt.Errorf("migrate state database to version %d: %w", v+1, err)
+				}
+			}
 		}
+		return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Model(&schemaVersion{}).Update("version", len(migrations)).Error
+	})
+	if err != nil {
+		return err
+	}
+	for _, warning := range warnings {
+		slog.LogAttrs(ctx, slog.LevelWarn, "Migrated a conversation with unknown chat type. Review the converted entry and remove unnecessary records.", warning)
 	}
 	return nil
 }

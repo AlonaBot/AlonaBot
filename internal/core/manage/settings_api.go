@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
@@ -26,7 +27,6 @@ type globalDenies struct {
 }
 
 var escapeChat = strings.NewReplacer("%", "%25", "#", "%23")
-var unescapeChat = strings.NewReplacer("%25", "%", "%23", "#")
 
 // settingsRoutes 注册 Core 设置、下载来源与全局拒绝名单的管理入口。
 func (s *Service) settingsRoutes(mux *http.ServeMux) {
@@ -186,14 +186,15 @@ func parseSubject(value string, chat bool) (string, string, error) {
 		return "", "", invalid("invalid subject adapter ID")
 	}
 	if chat {
-		if strings.Contains(subject, "#") {
+		_, _, id, thread, err := message.ParseSID(value)
+		if err != nil {
+			return "", "", invalid(err.Error())
+		}
+		if thread != "" {
 			return "", "", invalid("chat deny must not contain a thread")
 		}
-		decoded := unescapeChat.Replace(subject)
-		if escapeChat.Replace(decoded) != subject {
-			return "", "", invalid("invalid chat string encoding")
-		}
-		subject = decoded
+		chatType, _, _ := strings.Cut(subject, ":")
+		subject = chatType + ":" + id
 	}
 	return adapterID, subject, nil
 }

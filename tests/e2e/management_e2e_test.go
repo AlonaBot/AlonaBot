@@ -168,7 +168,7 @@ func TestManagementFlow(t *testing.T) {
 		})
 	}
 	buttonService := newButtons()
-	target := &pb.Target{AdapterId: "test", AdapterInstanceId: "instance", AccountId: "account", ChatId: "chat"}
+	target := &pb.Target{AdapterId: "test", AdapterInstanceId: "instance", AccountId: "account", ChatId: "other:chat"}
 	chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Buttons{Buttons: &pb.ButtonsSegment{Rows: []*pb.ButtonRow{{Buttons: []*pb.Button{{ActionId: "check", Value: proto.String(`{}`)}}}}}}}}}
 	if err := buttonService.Issue(t.Context(), router.NewCaller(id, updated.Active), target, chain); err != nil {
 		t.Fatal(err)

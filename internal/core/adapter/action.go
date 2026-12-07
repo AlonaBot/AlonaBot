@@ -26,6 +26,7 @@ func (r *Registry) CompleteAccount(adapterID, instanceID string) (*pb.Target, *p
 	}
 	target := &pb.Target{AdapterId: adapterID, AdapterInstanceId: instanceID}
 	if exists {
+		target.AdapterId = instance.AdapterID()
 		target.AccountId = instance.AccountID()
 	}
 	return target, nil

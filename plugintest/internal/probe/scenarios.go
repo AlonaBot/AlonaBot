@@ -52,7 +52,7 @@ func registerScenarios(p *sdk.Plugin) {
 
 	// 3. 登记静态任务，以及可创建和查询的动态提醒。
 	p.Every("tick", scheduleInterval).Handle(func(c *sdk.TaskContext) error {
-		_, err := c.SendTo(message.SID("plugintest", "private:alice", ""), message.Text(c.T("tick")))
+		_, err := c.SendTo(message.SID("test", message.ChatPrivate, "alice", ""), message.Text(c.T("tick")))
 		return err
 	})
 	task := taskapi.Task[TaskArgs]("remind")

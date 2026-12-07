@@ -42,7 +42,7 @@ func (h *Harness) Submit(chat Chat, from User, content message.Content) *Pending
 			toMe = true
 		}
 	}
-	return h.submitEvent(from, &message.Event{Type: "message.created", AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID, Session: message.SID(config.AdapterID, chat.id, ""), ChatType: chat.chatType, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}})
+	return h.submitEvent(from, &message.Event{Type: "message.created", AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID, Session: message.SID(config.InstanceID, chat.chatType, chat.id, ""), ChatType: chat.chatType, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}})
 }
 
 // WaitBackgroundSends 等待至少 count 条未归属事件的发送，随后按顺序消费。

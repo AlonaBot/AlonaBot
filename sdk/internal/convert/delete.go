@@ -15,7 +15,6 @@ func DeleteRequestToProto(refs []string) (*pb.DeleteRequest, error) {
 	}
 	request := &pb.DeleteRequest{}
 	var session string
-	var instance string
 	for i, ref := range refs {
 		target, id, err := RefToProto(ref)
 		if err != nil {
@@ -23,8 +22,8 @@ func DeleteRequestToProto(refs []string) (*pb.DeleteRequest, error) {
 		}
 		current := SessionFromProto(target)
 		if i == 0 {
-			request.To, session, instance = target, current, target.AdapterInstanceId
-		} else if current != session || target.AdapterInstanceId != instance {
+			request.To, session = target, current
+		} else if current != session {
 			return nil, errcode.InvalidArgument.New("delete references must share the same session and adapter instance")
 		}
 		request.PlatformMessageIds = append(request.PlatformMessageIds, id)
@@ -34,7 +33,7 @@ func DeleteRequestToProto(refs []string) (*pb.DeleteRequest, error) {
 
 // DeleteResultFromProto 转换逐项状态与错误，保留顺序和实际目标。
 func DeleteResultFromProto(in *pb.DeleteResult) *message.DeleteResult {
-	out := &message.DeleteResult{Session: SessionFromProto(in.Target), AdapterInstanceID: in.GetTarget().GetAdapterInstanceId()}
+	out := &message.DeleteResult{Session: SessionFromProto(in.Target)}
 	for _, item := range in.Items {
 		out.Items = append(out.Items, message.DeleteItemResult{PlatformMessageID: item.GetPlatformMessageId(), Status: message.PartStatus(item.GetStatus()), Error: ErrorFromProto(item.GetError())})
 	}

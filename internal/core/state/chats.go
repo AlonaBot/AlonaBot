@@ -18,8 +18,8 @@ type Chat struct {
 	FirstSeen, LastSeen time.Time // Core 接纳事件的时刻，精确到毫秒。
 }
 
-// ChatKey 指定平台内唯一的聊天，省略实例与话题。
-type ChatKey struct{ AdapterID, ChatID string }
+// ChatKey 指定实例内唯一的类型化聊天，省略话题。
+type ChatKey struct{ InstanceID, ChatID string }
 
 // ChatQuery 指定搜索、筛选或精确聊天键，以及返回条数。
 type ChatQuery struct {
@@ -29,19 +29,19 @@ type ChatQuery struct {
 }
 
 type chatRecord struct {
-	AdapterID                   string `gorm:"primaryKey"`
-	ChatID                      string `gorm:"primaryKey"`
-	ChatType, Title, InstanceID string
-	FirstSeen, LastSeen         int64
+	InstanceID                 string `gorm:"primaryKey"`
+	ChatID                     string `gorm:"primaryKey"`
+	ChatType, Title, AdapterID string
+	FirstSeen, LastSeen        int64
 }
 
 // TableName 返回会话目录迁移定义的表名。
 func (chatRecord) TableName() string { return "chat" }
 
-// Chat 按平台与会话 ID 读取目录；未见过的会话返回 found=false。
+// Chat 按实例与会话 ID 读取目录；未见过的会话返回 found=false。
 func (s *Store) Chat(ctx context.Context, key ChatKey) (chat Chat, found bool, err error) {
 	var row chatRecord
-	err = s.db.WithContext(ctx).Where(&chatRecord{AdapterID: key.AdapterID, ChatID: key.ChatID}).Take(&row).Error
+	err = s.db.WithContext(ctx).Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return Chat{}, false, nil
 	}
@@ -54,7 +54,7 @@ func (s *Store) Chat(ctx context.Context, key ChatKey) (chat Chat, found bool, e
 
 // putChat 新增或刷新会话记录，保留首次看到的时间以及本次未提供的名称和类型。
 func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
-	columns := []string{"instance_id", "last_seen"}
+	columns := []string{"last_seen"}
 	if chat.Title != "" {
 		columns = append(columns, "title")
 	}
@@ -62,7 +62,7 @@ func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
 		columns = append(columns, "chat_type")
 	}
 	return tx.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "adapter_id"}, {Name: "chat_id"}},
+		Columns:   []clause.Column{{Name: "instance_id"}, {Name: "chat_id"}},
 		DoUpdates: clause.AssignmentColumns(columns),
 	}).Create(&chatRecord{AdapterID: chat.AdapterID, ChatID: chat.ChatID, ChatType: chat.ChatType, Title: chat.Title, InstanceID: chat.InstanceID, FirstSeen: now.UnixMilli(), LastSeen: now.UnixMilli()}).Error
 }
@@ -76,21 +76,21 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 		if len(q.Keys) == 0 {
 			return nil, false, nil
 		}
-		keys := make([][]any, 0, len(q.Keys))
+		keys := make([]any, 0, len(q.Keys))
 		for _, key := range q.Keys {
-			keys = append(keys, []any{key.AdapterID, key.ChatID})
+			keys = append(keys, []any{key.InstanceID, key.ChatID})
 		}
-		query = query.Where("(adapter_id, chat_id) IN ?", keys)
+		query = query.Where(clause.IN{Column: []clause.Column{{Name: "instance_id"}, {Name: "chat_id"}}, Values: keys})
 		q.Search = ""
 	} else {
 		if q.AdapterID != "" {
-			query = query.Where("adapter_id = ?", q.AdapterID)
+			query = query.Where(clause.Eq{Column: "adapter_id", Value: q.AdapterID})
 		}
 		if q.ChatType != "" {
-			query = query.Where("chat_type = ?", q.ChatType)
+			query = query.Where(clause.Eq{Column: "chat_type", Value: q.ChatType})
 		}
 	}
-	query = query.Order("last_seen DESC, adapter_id, chat_id")
+	query = query.Order("last_seen DESC, instance_id, chat_id")
 	if q.Search == "" && q.Limit > 0 {
 		query = query.Limit(q.Limit + 1)
 	}
@@ -120,5 +120,5 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 
 // DeleteChat 从聊天目录删除指定会话条目；不存在时幂等返回 nil。
 func (s *Store) DeleteChat(ctx context.Context, key ChatKey) error {
-	return s.db.WithContext(ctx).Where(&chatRecord{AdapterID: key.AdapterID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
+	return s.db.WithContext(ctx).Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
 }

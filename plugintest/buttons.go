@@ -1,8 +1,6 @@
 package plugintest
 
 import (
-	"strings"
-
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -30,20 +28,14 @@ func (h *Harness) Click(from User, sent Sent, actionID string) Result {
 					h.t.Fatalf("action %q is not a sent callback button", actionID)
 				}
 
-				adapterID, chatID, _, err := message.ParseSID(sent.To)
+				instance, chatType, _, _, err := message.ParseSID(sent.To)
 				if err != nil {
 					h.t.Fatalf("invalid button session %q", sent.To)
 				}
-				chatType := message.ChatUnspecified
-				switch {
-				case strings.HasPrefix(chatID, "private:"):
-					chatType = message.ChatPrivate
-				case strings.HasPrefix(chatID, "group:"):
-					chatType = message.ChatGroup
-				}
+				account := h.instances[instance]
 
-				return h.deliverEvent(from, &message.Event{Type: "button.clicked", AdapterID: adapterID,
-					AdapterInstanceID: sent.Result.AdapterInstanceID, AccountID: h.instances[sent.Result.AdapterInstanceID].AccountID, Session: sent.To, ChatType: chatType,
+				return h.deliverEvent(from, &message.Event{Type: "button.clicked", AdapterID: account.AdapterID,
+					AdapterInstanceID: instance, AccountID: account.AccountID, Session: sent.To, ChatType: chatType,
 					Payload: &message.ButtonClickedPayload{Value: button.CoreToken, OriginPlatformMessageID: sent.Result.PrimaryPlatformMessageID}})
 			}
 		}

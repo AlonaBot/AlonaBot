@@ -9,25 +9,31 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // platformAction executes an action with the handler’s parent call and deadline.
-func (c *invocation) platformAction(to, name string, version uint32, params any, defaultTarget bool, opts ...sendapi.TargetOption) (json.RawMessage, error) {
+func (c *invocation) platformAction(to, name string, version uint32, params any) (json.RawMessage, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	return callAction(c.ctx, c.inbound, to, name, version, params, defaultTarget, opts...)
+	instance := c.target().GetAdapterInstanceId()
+	if instance == "" {
+		instance = c.event.GetAdapterInstanceId()
+	}
+	return callAction(c.ctx, c.inbound, to, name, version, params, instance)
 }
 
 // callAction uses the active session to execute an action, preserving parent identity and partial results.
-func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, defaultTarget bool, opts ...sendapi.TargetOption) (json.RawMessage, error) {
+func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, instance string) (json.RawMessage, error) {
 	// 1. Resolve and encode the action's target and parameters.
-	request, err := convert.ActionRequestToProto(to, name, version, params, registry.TargetInstance(opts))
+	request, err := convert.ActionRequestToProto(to, name, version, params)
 	if err != nil {
 		return nil, err
 	}
-	request.UseDefaultTarget = defaultTarget
+	if to == "" && instance != "" {
+		request.AdapterInstanceId = instance
+		request.UseDefaultTarget = true
+	}
 	session, err := currentSession(ctx)
 	if err != nil {
 		return nil, err

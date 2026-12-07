@@ -19,7 +19,7 @@ func (r *Router) summaryChat(ctx context.Context, target *pb.Target) (string, st
 	if r.menuStore == nil || target == nil {
 		return "", ""
 	}
-	chat, _, err := r.menuStore.Chat(ctx, state.ChatKey{AdapterID: target.GetAdapterId(), ChatID: target.GetChatId()})
+	chat, _, err := r.menuStore.Chat(ctx, state.ChatKey{InstanceID: target.GetAdapterInstanceId(), ChatID: target.GetChatId()})
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to read the conversation name for %s/%s: %v", target.GetAdapterId(), target.GetChatId(), err), "error", err)
 	}

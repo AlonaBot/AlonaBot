@@ -54,7 +54,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	actionCount := func(t *testing.T, id string) int {
 		t.Helper()
 		instance, _ := registry.Get(id)
-		result, safe := instance.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, ChatId: "chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "action-count"}}}}})
+		result, safe := instance.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, ChatId: "other:chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "action-count"}}}}})
 		if safe != nil || len(result.GetPlatformMessageIds()) != 1 {
 			t.Fatalf("instance=%s result=%v error=%v", id, result, safe)
 		}
@@ -71,15 +71,15 @@ func TestBoundPlatformAction(t *testing.T) {
 		}
 	}
 
-	// 2. 验证默认实例成功接收动作，撤销权限后同一请求不再送达。
-	t.Run("default instance and permission revocation", func(t *testing.T) {
+	// 2. 验证会话实例成功接收动作，撤销权限后同一请求不再送达。
+	t.Run("explicit session and permission revocation", func(t *testing.T) {
 		registry.SetDefaults(map[string]string{"loop": "one"})
 		const pluginID = "action-caller"
 		if err := store.AddInstall(ctx, state.Install{PluginID: pluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 			t.Fatal(err)
 		}
 		handler := mux.For(router.NewCaller(pluginID, "gen"))
-		target := &pb.Target{AdapterId: "loop", ChatId: "chat"}
+		target := &pb.Target{AdapterInstanceId: "one", ChatId: "other:chat"}
 		call := func(params string) wire.Response {
 			t.Helper()
 			request := &pb.ActionRequest{To: target, Name: "loop.echo", Version: 1, ParamsJson: params}
@@ -124,7 +124,7 @@ func TestBoundPlatformAction(t *testing.T) {
 		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
 			t.Fatal(err)
 		}
-		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}
+		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}
 		parent := &router.Invocation{PluginID: pluginID, DefaultTarget: target}
 		handler := mux.For(router.NewCaller(pluginID, "gen"))
 		call := func(name, instance string, automatic bool, to *pb.Target, parent *router.Invocation, version uint32, params string) wire.Response {
@@ -151,7 +151,7 @@ func TestBoundPlatformAction(t *testing.T) {
 			{"account", "loop.account", "one", true, nil, parent, 1, `{"value":"ok"}`, 0},
 			{"account event", "loop.account", "one", true, nil, &router.Invocation{PluginID: pluginID, Event: &pb.Event{AdapterInstanceId: proto.String("one")}}, 1, `{"value":"ok"}`, 0},
 			{"other instance", "loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
-			{"other chat", "loop.echo", "", false, &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", ChatId: "other"}, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
+			{"other chat", "loop.echo", "", false, &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", ChatId: "other:other"}, parent, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED},
 			{"old account", "loop.account", "one", false, nil, parent, 1, `{"value":"ok"}`, 0},
 			{"explicit chat", "loop.echo", "", false, target, parent, 1, `{"value":"ok"}`, 0},
 			{"hook", "loop.echo", "one", true, nil, &router.Invocation{PluginID: pluginID, DefaultTarget: target, SendForbidden: true}, 1, `{"value":"ok"}`, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION},

@@ -1,25 +1,18 @@
 # 按目标查询与预检出站消息
 
-交互回合使用当前 Handler 查询目标，随后沿同一 Context 发送；定时任务使用已保存的会话和实例，通过包级函数查询及发送。所有查询都执行当前的会话与发信准入；Context 方法保留可信父调用、Actor 和原目标回复许可。
+交互回合用当前 Handler 的 Context 查询目标并发送。定时任务使用已保存的 SID，通过包级入口独立查询或发送。两种查询都沿用发送权限。Context 方法保留可信父调用、Actor 和原目标回复许可。
 
 ```go
-description, err := c.DescribeMessage(c.Session(), send.Via(c.Instance()))
+description, err := c.GetMessageFormats(c.Session())
 if err != nil {
     return err
 }
-// description.Formats、Extensions 和 Combinations 供本轮工具描述与格式查询使用。
-status, err := c.CheckMessage(c.Session(), content, send.Via(c.Instance()))
-if err != nil {
-    return err
-}
-if status == message.SupportUnsupported {
-    return errcode.Unsupported.New("message is unsupported")
-}
-_, err = c.Send(content)
+// description.Formats、Extensions 和 Combinations 可供本轮工具描述使用。
+_, err = c.Send(content, send.Options{ReplyConfig: true})
 return err
 ```
 
-包级签名为 `send.DescribeMessage(ctx, to, opts...) (*message.OutboundDescription, error)` 和 `send.CheckMessage(ctx, to, content, opts...) (message.SupportStatus, error)`，`opts` 使用现有 `send.Via(instanceID)`。`to` 使用会话 SID；实例单独由 Via 指定。包级入口沿用 `send.Send` 的独立调用许可，交互回复使用 Context 方法。
+包级格式查询用 `send.GetMessageFormats(ctx, sid)`。发送的格式和组合检查由 Core 与 Adapter 的冻结注册表执行。检查拒绝时读取发送返回的错误及已有回执。
 
 `message.StandardFormats()` 定义 text、markdown、image、video、voice、file、mention、quote、forward、buttons 的字段 Schema 和完整 `send_message` 例子。详情的标准 part 字段为 `text/entities`、`content`、`source/caption`（file 另带 `filename/mime`）、`user_id/display`、`message_ref`、`nodes`、`rows`；完整 Schema 与递归节点以 SDK 返回为准。实体的偏移和长度以 UTF-16 码元计，实体类别沿用 SDK 的数值枚举。forward 节点选择自编 `parts` 或同目标、同实例的确认 `message_ref`；选项按钮只公开 `label`。
 
@@ -29,11 +22,11 @@ return err
 
 预检复用发送的目标授权、结构、格式策略和扩展 Schema 检查。媒体 Store 核对来源 Session、期限与完整目标授权，以 Store 快照替换 MIME 及 Incoming 的大小、有效期和可读状态，保留原来源类别和授权 token。已知不可读的 Incoming 在跨实例取件前拒绝，同实例平台文件复用保持可用。平台预检收到 CoreToken 已清空的签发前按钮。缺少决定性元数据时返回 `unknown`，确定违规时返回 `unsupported`。预检保留状态和具体错误，全程只读。
 
-普通 BeforeSend 接收已渲染的富文本及已加入的回复前缀。Core 每次收到 Hook 回包都会清除外部 `core_markdown`，仅为等值往返或唯一匹配的原文本恢复通用 Markdown 归属；正文改写后若仍需 Markdown 策略，Hook 返回显式 `message.Markdown(...)` 让 Core 重新渲染。平台原生 `Text.Format` 继续表示由平台解析的 Markdown。发送和编辑在最后一次 BeforeSend 改写后检查最终链的实例格式及限额；发送还核对全部媒体来源。链有按钮或需租约的媒体时，Core 在签发和租约前调用 Adapter 的只读预检；纯文本沿用一次平台发送 RPC。
+普通 BeforeSend 接收已渲染的富文本及已加入的回复前缀。Core 每次收到 Hook 回包都会清除外部 `core_markdown`，仅为等值往返或唯一匹配的原文本恢复通用 Markdown 归属；正文改写后若仍需 Markdown 策略，Hook 返回显式 `message.Markdown(...)` 让 Core 重新渲染。平台原生 `Text.Format` 继续表示由平台解析的 Markdown。发送和编辑在最后一次 BeforeSend 改写后检查最终链的实例格式及限额。发送还核对全部媒体来源。有按钮或需租约的媒体时，Core 在签发和租约前调用 Adapter 的只读检查。其他链由 SDK 冻结注册表在第一次平台发送前检查组合。
 
-需要将物理回执关联回原始 parts 时，交互发送调用 `c.Send(content, send.RequireOriginalSegmentIndexes())` 或 `c.SendTo(to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`，定时发送调用 `send.Send(ctx, to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`。`DescribeMessage`、`CheckMessage`、`ReadNodes` 和平台动作只接受 `send.TargetOption`。将传入这些调用的 `[]send.Option` 改为 `[]send.TargetOption`，元素使用 `send.Via(instanceID)`。编译器会拒绝在这些调用中传入 `send.RequireOriginalSegmentIndexes()`。
+需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ReplyConfig: true})` 保留回复配置，定时发送用 `send.Send(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
 
-启用 `RequireOriginalSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
+启用 `KeepSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
 
 Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验，再立即比较消息链。等值回传与无 Hook 路径保留原下标映射；首次非等值改链（包括仅改 caption）返回 FAILED_PRECONDITION：`rich receipt attribution unavailable after BeforeSend rewrite`，在按钮签发、媒体租约和平台投递前终止，并返回 REJECTED 回执。多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。普通 Send、SendTo、SendText 和 Stream 保持现有调用前提和 Hook 改链行为；需要原始 parts 回执的富消息发送须显式传入此选项。
 
@@ -147,7 +140,7 @@ var MediaReceived = event.Event[MediaCard]("sample.media_received", 1)
 
 资源定位沿 `properties`、`items`、`prefixItems`、`additionalProperties` 和指向本地 JSON Pointer 的 `$ref` 到资源节点，节点内部由对应资源模型处理。同一载荷位置的同类资源声明合并后只交接一次，冲突声明在编译期报告具体位置。注册拒绝同一载荷位置的静态引用环；锚点引用、动态引用和嵌套 Schema ID 的定位限制只作用于资源及通往资源的路径，普通分支继续使用共享解析器认可的引用语法与动态作用域。资源外的 `oneOf`、`anyOf`、`allOf` 在注册边界拒绝；chain 内的片段联合及嵌套扩展由链处理流程解释。定义形状变化须增加版本。
 
-Send、Edit 与 CheckMessage 都按目标实例的冻结定义处理资源。每次 BeforeSend 返回后及最终副作用前，Core 补齐引用、校验结构和格式/来源策略，授权全部媒体并提供可信 MIME，必要时执行只读组合预检。实际发送与编辑才签发按钮和准备媒体租约；失败或取消释放已取得租约。Adapter 收到同一原生 JSON 中的已准备来源和按钮 token。公开 Sources 描述调用者可用来源；Core 为本次操作解析出的 `platform_file` 保留其既有授权。
+发送、编辑及 Adapter 的只读组合检查按目标实例的冻结定义处理资源。每次 BeforeSend 返回后及最终副作用前，Core 补齐引用、校验结构和格式/来源策略，授权全部媒体并提供可信 MIME，必要时执行只读组合预检。实际发送与编辑才签发按钮和准备媒体租约；失败或取消释放已取得租约。Adapter 收到同一原生 JSON 中的已准备来源和按钮 token。公开 Sources 描述调用者可用来源；Core 为本次操作解析出的 `platform_file` 保留其既有授权。
 
 编辑正文须恰为一条 text 或一条已声明 extension，可附既有 buttons；文本编辑的原消息 ID、实例编辑能力与回复修饰条件保持原样。Core 完成资源门禁和准备后调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
 

@@ -995,6 +995,7 @@ type CommandMenuReadyPayload struct {
 	AdapterInstanceId string                 `protobuf:"bytes,2,opt,name=adapter_instance_id,json=adapterInstanceId,proto3" json:"adapter_instance_id,omitempty"`
 	AccountId         string                 `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
 	// 空值表示实例就绪；非空表示已知聊天首次可用或重新获准。
+	// 类型:会话ID；账号级通知为空。
 	ChatId        string `protobuf:"bytes,4,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3031,9 +3032,19 @@ type SendRequest struct {
 	// 要发送的消息链。
 	Chain *MessageChain `protobuf:"bytes,2,opt,name=chain,proto3" json:"chain,omitempty"`
 	// 要求回执关联调用方原始片段；BeforeSend 非等值改链时在平台副作用前拒绝。
-	RequireOriginalSegmentIndexes bool `protobuf:"varint,3,opt,name=require_original_segment_indexes,json=requireOriginalSegmentIndexes,proto3" json:"require_original_segment_indexes,omitempty"`
-	unknownFields                 protoimpl.UnknownFields
-	sizeCache                     protoimpl.SizeCache
+	KeepSegmentIndexes bool `protobuf:"varint,3,opt,name=keep_segment_indexes,json=keepSegmentIndexes,proto3" json:"keep_segment_indexes,omitempty"`
+	// 在可信原消息的会话套用回复配置；缺省时直接发送。
+	ReplyConfig bool `protobuf:"varint,4,opt,name=reply_config,json=replyConfig,proto3" json:"reply_config,omitempty"`
+	// 提及可信调用中的消息发送者。
+	Mention bool `protobuf:"varint,5,opt,name=mention,proto3" json:"mention,omitempty"`
+	// 引用可信调用中的原消息。
+	Quote bool `protobuf:"varint,6,opt,name=quote,proto3" json:"quote,omitempty"`
+	// 显式添加在内容前的文本。
+	Prefix string `protobuf:"bytes,7,opt,name=prefix,proto3" json:"prefix,omitempty"`
+	// 文本超过此 Unicode 码点数时使用合并转发；零值不设置阈值。
+	ForwardThreshold int64 `protobuf:"varint,8,opt,name=forward_threshold,json=forwardThreshold,proto3" json:"forward_threshold,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SendRequest) Reset() {
@@ -3080,11 +3091,46 @@ func (x *SendRequest) GetChain() *MessageChain {
 	return nil
 }
 
-func (x *SendRequest) GetRequireOriginalSegmentIndexes() bool {
+func (x *SendRequest) GetKeepSegmentIndexes() bool {
 	if x != nil {
-		return x.RequireOriginalSegmentIndexes
+		return x.KeepSegmentIndexes
 	}
 	return false
+}
+
+func (x *SendRequest) GetReplyConfig() bool {
+	if x != nil {
+		return x.ReplyConfig
+	}
+	return false
+}
+
+func (x *SendRequest) GetMention() bool {
+	if x != nil {
+		return x.Mention
+	}
+	return false
+}
+
+func (x *SendRequest) GetQuote() bool {
+	if x != nil {
+		return x.Quote
+	}
+	return false
+}
+
+func (x *SendRequest) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *SendRequest) GetForwardThreshold() int64 {
+	if x != nil {
+		return x.ForwardThreshold
+	}
+	return 0
 }
 
 // SendResult 描述一次逻辑发送的结果；出错时仍保留已确认的部分。
@@ -4132,60 +4178,6 @@ func (x *DescribeMessageRequest) GetTo() *Target {
 	return nil
 }
 
-// CheckMessageRequest 提交只读预检。
-type CheckMessageRequest struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 省略时使用可信父目标；独立调用须显式提供。
-	To            *Target       `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
-	Chain         *MessageChain `protobuf:"bytes,2,opt,name=chain,proto3" json:"chain,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *CheckMessageRequest) Reset() {
-	*x = CheckMessageRequest{}
-	mi := &file_alonabot_v1_message_proto_msgTypes[47]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *CheckMessageRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*CheckMessageRequest) ProtoMessage() {}
-
-func (x *CheckMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_message_proto_msgTypes[47]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use CheckMessageRequest.ProtoReflect.Descriptor instead.
-func (*CheckMessageRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{47}
-}
-
-func (x *CheckMessageRequest) GetTo() *Target {
-	if x != nil {
-		return x.To
-	}
-	return nil
-}
-
-func (x *CheckMessageRequest) GetChain() *MessageChain {
-	if x != nil {
-		return x.Chain
-	}
-	return nil
-}
-
 // CheckMessageResponse 保留预检状态，可以与具体错误同时返回。
 type CheckMessageResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4196,7 +4188,7 @@ type CheckMessageResponse struct {
 
 func (x *CheckMessageResponse) Reset() {
 	*x = CheckMessageResponse{}
-	mi := &file_alonabot_v1_message_proto_msgTypes[48]
+	mi := &file_alonabot_v1_message_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4208,7 +4200,7 @@ func (x *CheckMessageResponse) String() string {
 func (*CheckMessageResponse) ProtoMessage() {}
 
 func (x *CheckMessageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_message_proto_msgTypes[48]
+	mi := &file_alonabot_v1_message_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4221,7 +4213,7 @@ func (x *CheckMessageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckMessageResponse.ProtoReflect.Descriptor instead.
 func (*CheckMessageResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{48}
+	return file_alonabot_v1_message_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CheckMessageResponse) GetStatus() SupportStatus {
@@ -4446,11 +4438,16 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\fdisplay_name\x18\x01 \x01(\tH\x00R\vdisplayName\x88\x01\x01\x12-\n" +
 	"\x10external_user_id\x18\x02 \x01(\tH\x01R\x0eexternalUserId\x88\x01\x01B\x0f\n" +
 	"\r_display_nameB\x13\n" +
-	"\x11_external_user_id\"\xac\x01\n" +
+	"\x11_external_user_id\"\xcf\x02\n" +
 	"\vSendRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12/\n" +
-	"\x05chain\x18\x02 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\x12G\n" +
-	" require_original_segment_indexes\x18\x03 \x01(\bR\x1drequireOriginalSegmentIndexes\"\xee\x03\n" +
+	"\x05chain\x18\x02 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\x120\n" +
+	"\x14keep_segment_indexes\x18\x03 \x01(\bR\x12keepSegmentIndexes\x12!\n" +
+	"\freply_config\x18\x04 \x01(\bR\vreplyConfig\x12\x18\n" +
+	"\amention\x18\x05 \x01(\bR\amention\x12\x14\n" +
+	"\x05quote\x18\x06 \x01(\bR\x05quote\x12\x16\n" +
+	"\x06prefix\x18\a \x01(\tR\x06prefix\x12+\n" +
+	"\x11forward_threshold\x18\b \x01(\x03R\x10forwardThresholdR require_original_segment_indexes\"\xee\x03\n" +
 	"\n" +
 	"SendResult\x12/\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x17.alonabot.v1.SendStatusR\x06status\x12+\n" +
@@ -4540,10 +4537,7 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"extensions\x12C\n" +
 	"\fcombinations\x18\x03 \x03(\v2\x1f.alonabot.v1.MessageCombinationR\fcombinations\"=\n" +
 	"\x16DescribeMessageRequest\x12#\n" +
-	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\"k\n" +
-	"\x13CheckMessageRequest\x12#\n" +
-	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12/\n" +
-	"\x05chain\x18\x02 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\"J\n" +
+	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\"J\n" +
 	"\x14CheckMessageResponse\x122\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1a.alonabot.v1.SupportStatusR\x06status*t\n" +
 	"\x0fEventSourceKind\x12!\n" +
@@ -4609,7 +4603,7 @@ func file_alonabot_v1_message_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_message_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_alonabot_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 49)
+var file_alonabot_v1_message_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_alonabot_v1_message_proto_goTypes = []any{
 	(EventSourceKind)(0),            // 0: alonabot.v1.EventSourceKind
 	(ChatType)(0),                   // 1: alonabot.v1.ChatType
@@ -4666,22 +4660,21 @@ var file_alonabot_v1_message_proto_goTypes = []any{
 	(*MessageCombination)(nil),      // 52: alonabot.v1.MessageCombination
 	(*MessageDescription)(nil),      // 53: alonabot.v1.MessageDescription
 	(*DescribeMessageRequest)(nil),  // 54: alonabot.v1.DescribeMessageRequest
-	(*CheckMessageRequest)(nil),     // 55: alonabot.v1.CheckMessageRequest
-	(*CheckMessageResponse)(nil),    // 56: alonabot.v1.CheckMessageResponse
-	(*Target)(nil),                  // 57: alonabot.v1.Target
-	(*Actor)(nil),                   // 58: alonabot.v1.Actor
-	(*Capability)(nil),              // 59: alonabot.v1.Capability
-	(*IncomingMedia)(nil),           // 60: alonabot.v1.IncomingMedia
-	(*ErrorInfo)(nil),               // 61: alonabot.v1.ErrorInfo
-	(*TextLimit)(nil),               // 62: alonabot.v1.TextLimit
+	(*CheckMessageResponse)(nil),    // 55: alonabot.v1.CheckMessageResponse
+	(*Target)(nil),                  // 56: alonabot.v1.Target
+	(*Actor)(nil),                   // 57: alonabot.v1.Actor
+	(*Capability)(nil),              // 58: alonabot.v1.Capability
+	(*IncomingMedia)(nil),           // 59: alonabot.v1.IncomingMedia
+	(*ErrorInfo)(nil),               // 60: alonabot.v1.ErrorInfo
+	(*TextLimit)(nil),               // 61: alonabot.v1.TextLimit
 }
 var file_alonabot_v1_message_proto_depIdxs = []int32{
 	0,  // 0: alonabot.v1.Event.source_kind:type_name -> alonabot.v1.EventSourceKind
-	57, // 1: alonabot.v1.Event.target:type_name -> alonabot.v1.Target
-	58, // 2: alonabot.v1.Event.actor:type_name -> alonabot.v1.Actor
+	56, // 1: alonabot.v1.Event.target:type_name -> alonabot.v1.Target
+	57, // 2: alonabot.v1.Event.actor:type_name -> alonabot.v1.Actor
 	9,  // 3: alonabot.v1.Event.message:type_name -> alonabot.v1.PlatformMessage
 	10, // 4: alonabot.v1.Event.event_payload:type_name -> alonabot.v1.EventPayload
-	59, // 5: alonabot.v1.Event.capabilities:type_name -> alonabot.v1.Capability
+	58, // 5: alonabot.v1.Event.capabilities:type_name -> alonabot.v1.Capability
 	1,  // 6: alonabot.v1.Event.chat_type:type_name -> alonabot.v1.ChatType
 	21, // 7: alonabot.v1.PlatformMessage.chain:type_name -> alonabot.v1.MessageChain
 	14, // 8: alonabot.v1.EventPayload.message_created:type_name -> alonabot.v1.MessageCreatedPayload
@@ -4715,53 +4708,51 @@ var file_alonabot_v1_message_proto_depIdxs = []int32{
 	2,  // 36: alonabot.v1.TextSegment.format:type_name -> alonabot.v1.TextFormat
 	25, // 37: alonabot.v1.TextSegment.entities:type_name -> alonabot.v1.TextEntity
 	3,  // 38: alonabot.v1.TextEntity.type:type_name -> alonabot.v1.EntityType
-	60, // 39: alonabot.v1.MediaSource.incoming_ref:type_name -> alonabot.v1.IncomingMedia
+	59, // 39: alonabot.v1.MediaSource.incoming_ref:type_name -> alonabot.v1.IncomingMedia
 	26, // 40: alonabot.v1.ImageSegment.source:type_name -> alonabot.v1.MediaSource
 	26, // 41: alonabot.v1.VideoSegment.source:type_name -> alonabot.v1.MediaSource
 	26, // 42: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
 	26, // 43: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
-	57, // 44: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
+	56, // 44: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
 	37, // 45: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
 	34, // 46: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
 	35, // 47: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
 	37, // 48: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
 	38, // 49: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
 	21, // 50: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
-	57, // 51: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
+	56, // 51: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
 	21, // 52: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
 	4,  // 53: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
-	57, // 54: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
-	59, // 55: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
+	56, // 54: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
+	58, // 55: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
 	41, // 56: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
 	5,  // 57: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
-	61, // 58: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
+	60, // 58: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
 	6,  // 59: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
-	61, // 60: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
-	57, // 61: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
+	60, // 60: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
+	56, // 61: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
 	21, // 62: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
-	57, // 63: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
+	56, // 63: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
 	5,  // 64: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
-	61, // 65: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
-	57, // 66: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
+	60, // 65: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
+	56, // 66: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
 	47, // 67: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
-	57, // 68: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
+	56, // 68: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
 	36, // 69: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
 	37, // 70: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
 	7,  // 71: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
-	62, // 72: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
-	62, // 73: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
+	61, // 72: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
+	61, // 73: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
 	51, // 74: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
 	51, // 75: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
 	52, // 76: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
-	57, // 77: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
-	57, // 78: alonabot.v1.CheckMessageRequest.to:type_name -> alonabot.v1.Target
-	21, // 79: alonabot.v1.CheckMessageRequest.chain:type_name -> alonabot.v1.MessageChain
-	7,  // 80: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
-	81, // [81:81] is the sub-list for method output_type
-	81, // [81:81] is the sub-list for method input_type
-	81, // [81:81] is the sub-list for extension type_name
-	81, // [81:81] is the sub-list for extension extendee
-	0,  // [0:81] is the sub-list for field type_name
+	56, // 77: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
+	7,  // 78: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
+	79, // [79:79] is the sub-list for method output_type
+	79, // [79:79] is the sub-list for method input_type
+	79, // [79:79] is the sub-list for extension type_name
+	79, // [79:79] is the sub-list for extension extendee
+	0,  // [0:79] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_message_proto_init() }
@@ -4829,7 +4820,7 @@ func file_alonabot_v1_message_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_message_proto_rawDesc), len(file_alonabot_v1_message_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   49,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

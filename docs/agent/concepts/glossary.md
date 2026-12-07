@@ -9,6 +9,7 @@
 | Session | Core 与一个插件进程之间的一次认证连接 |
 | Generation（代次） | 插件程序、配置与数据的一次已提交组合 |
 | 官方组件、预装组件 | ID 与独立仓库来源登记在 `official.yaml` 的组件 / 其中登记在 `preinstall.yaml`、随整合发行收录并在首次启动时安装启用的组件 |
+| SID | 会话字符串，格式为 `实例:类型:会话ID[#话题]`。 |
 | Target、Actor | 发送目标 / 事件触发者，定义见 [identity.proto](../../../contracts/proto/alonabot/v1/identity.proto) |
 | Route、Handler、Hook | 插件注册的路由 / 处理函数 / 收发前后的拦截点 |
 | MessageChain、Segment | 一次逻辑发送的消息 / 其中的片段 |

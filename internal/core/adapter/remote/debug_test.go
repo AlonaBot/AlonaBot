@@ -104,16 +104,16 @@ func TestDebugAdapter(t *testing.T) {
 	if _, err := unauthorized.Operations(ctx, "one", ""); err == nil {
 		t.Fatal("invalid admin token was accepted")
 	}
-	result, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "loop.echo", Version: 1, To: json.RawMessage(`{"chatId":"chat"}`), Params: json.RawMessage(`{"value":"ok"}`)})
+	result, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "loop.echo", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"value":"ok"}`)})
 	if err != nil || len(result.TraceID) != 32 || string(result.Payload) != `{"value":"ok","platform_extra":true}` {
 		t.Fatalf("action result=%+v error=%v", result, err)
 	}
-	sent, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.send", Version: 1, To: json.RawMessage(`{"chatId":"chat"}`), Params: json.RawMessage(`{"chain":{"segments":[{"text":{"text":"send-count"}}]}}`)})
+	sent, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.send", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"chain":{"segments":[{"text":{"text":"send-count"}}]}}`)})
 	if err != nil || len(sent.Payload) == 0 {
 		t.Fatalf("send result=%+v error=%v", sent, err)
 	}
 
-	partial, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.delete", Version: 1, To: json.RawMessage(`{"chatId":"chat"}`), Params: json.RawMessage(`{"platformMessageIds":["first","reject","last"]}`)})
+	partial, err := client.Invoke(ctx, debug.Call{Instance: "one", Name: "sdk/message.delete", Version: 1, To: json.RawMessage(`{"chatId":"other:chat"}`), Params: json.RawMessage(`{"platformMessageIds":["first","reject","last"]}`)})
 	if err == nil || partial.Error == nil || len(partial.Payload) == 0 || partial.TraceID == "" {
 		t.Fatalf("partial result=%+v error=%v", partial, err)
 	}
@@ -150,13 +150,13 @@ func TestDebugAdapter(t *testing.T) {
 	if err != nil || len(operations) != 0 {
 		t.Fatalf("old catalog survived replacement: %+v %v", operations, err)
 	}
-	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "b", ChatId: "chat"}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "b", ChatId: "other:chat"}
 	chain := &pb.MessageChain{Segments: []*pb.Segment{
 		{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "media-created"}}},
 		{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: &pb.IncomingMedia{Token: "platform-file"}}}}}},
 	}}
 	// 在真实 Session 里重放旧代次，模拟该调用在 SDK 查表前遇上重启。
-	stale := &pb.AdapterSendRequest{InstanceId: "one", InstanceGeneration: 1, Target: &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}, Chain: chain}
+	stale := &pb.AdapterSendRequest{InstanceId: "one", InstanceGeneration: 1, Target: &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}, Chain: chain}
 	encoded, err := proto.Marshal(stale)
 	if err != nil {
 		t.Fatal(err)

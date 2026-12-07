@@ -58,29 +58,41 @@ func replyRoot(inv *router.Invocation, target *pb.Target) *router.Invocation {
 		return nil
 	}
 	root := inv.Root
-	// 路由根由 Router 保存；PreEvent、后台 Service 和定时调用均没有消息路由根。
+	// 入站路由和 PreEvent 保留原消息；后台调用没有可信消息来源。
 	if root.RouteID == "" || root.Event.GetEventType() != "message.created" || root.Event.GetSourceKind() != pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER || !proto.Equal(root.DefaultTarget, target) || !proto.Equal(root.Event.GetTarget(), target) {
 		return nil
 	}
 	return root
 }
 
-// prepareReply 取得根调用的首条回复资格，返回修饰后的链及原片段映射；跳过回复处理时映射为 nil。
-// chain 须已渲染通用 Markdown；首条资格在 replyRoots 登记，超限时舍弃前缀与提及。
-func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, chain *pb.MessageChain) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
-	// 1. 只处理同目标消息根的回复。
+// prepareReply 按发送请求修饰已渲染消息，返回原片段映射和供编辑使用的修饰。
+// 只有明确使用管理员配置的请求占用可信消息根的首条资格。
+func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *router.Invocation, target *pb.Target, instance adapter.Instance, request *pb.SendRequest) (*pb.MessageChain, replyDecoration, *replySession, replySources, error) {
+	// 1. 确定修饰的消息来源；直接发送不读取配置或占用首条资格。
+	chain := request.Chain
 	root := replyRoot(inv, target)
-	if root == nil {
+	configured := request.ReplyConfig && root != nil
+	manual := request.Mention || request.Quote || request.Prefix != "" || request.ForwardThreshold != 0
+	if !configured && !manual {
 		return chain, replyDecoration{}, nil, nil, nil
 	}
+	var source *pb.Event
+	if root != nil {
+		source = root.Event
+	} else if inv != nil {
+		source = inv.Event
+	}
+	actor := source.GetActor()
+	messageID := replyMessageID(source)
+
+	// 2. 固定 Session 标记；读取配置后复核，以排除已释放 Session 的迟到结果。
 	s.replyMu.Lock()
 	resolve := s.resolveReply
-	if resolve == nil {
+	configured = configured && resolve != nil
+	if !configured && !manual {
 		s.replyMu.Unlock()
 		return chain, replyDecoration{}, nil, nil, nil
 	}
-
-	// 2. 配置读取前固定 Session 标记，Release 后的迟到结果通过标记复核排除。
 	if s.replySessions == nil {
 		s.replySessions = make(map[router.Caller]*replySession)
 	}
@@ -90,40 +102,62 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 		s.replySessions[caller] = session
 	}
 	s.replyMu.Unlock()
-	reply, err := resolve(ctx, target)
-	if err != nil {
-		return nil, replyDecoration{}, nil, nil, err
+	var reply settings.Reply
+	if configured {
+		var err error
+		reply, err = resolve(ctx, target)
+		if err != nil {
+			return nil, replyDecoration{}, nil, nil, err
+		}
 	}
 
-	// 3. 复核 Session 并占用根首条；配置读取、根结束通知和平台 I/O 都在锁外。
+	// 3. 复核 Session，只校验本次生效的显式修饰，校验通过后占用首条资格。
 	s.replyMu.Lock()
 	if s.replySessions[caller] != session {
 		s.replyMu.Unlock()
 		return chain, replyDecoration{}, nil, nil, nil
 	}
-	if s.replyRoots == nil {
-		s.replyRoots = make(map[*router.Invocation]struct{})
-	}
 	_, claimed := s.replyRoots[root]
-	if !claimed {
+	first := configured && !claimed
+	explicit := !configured || first
+	if explicit && (request.Mention && actor == nil || request.Quote && messageID == "") {
+		s.replyMu.Unlock()
+		return nil, replyDecoration{}, nil, nil, &wire.CallError{ErrorInfo: &pb.ErrorInfo{
+			Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "mention or quote requires the original message",
+		}}
+	}
+	if first {
+		if s.replyRoots == nil {
+			s.replyRoots = make(map[*router.Invocation]struct{})
+		}
 		s.replyRoots[root] = struct{}{}
-	} else {
-		session = nil
+	} else if configured {
+		reply.MentionSender, reply.Quote, reply.Prefix = false, false, ""
 	}
 	s.replyMu.Unlock()
-
-	// 4. 首条回复添加修饰，同步插入空来源；超长时一起舍弃前缀和提及。
-	var decoration replyDecoration
-	sources := newReplySources(chain)
-	if !claimed {
+	if first {
 		root.AfterFinished(func() {
 			s.replyMu.Lock()
 			delete(s.replyRoots, root)
 			s.replyMu.Unlock()
 		})
+	}
+
+	// 4. 应用本次修饰和原下标映射；正文超限时放弃前缀和提及。
+	mention := reply.MentionSender && source.GetChatType() == pb.ChatType_CHAT_TYPE_GROUP
+	quote := reply.Quote
+	if explicit {
+		if request.Prefix != "" {
+			reply.Prefix = request.Prefix
+		}
+		mention = mention || request.Mention
+		quote = quote || request.Quote
+	}
+	var decoration replyDecoration
+	sources := newReplySources(chain)
+	if mention || quote || reply.Prefix != "" {
 		decoration.prefix = reply.Prefix
-		actor := root.Event.GetActor()
-		if reply.MentionSender && root.Event.GetChatType() == pb.ChatType_CHAT_TYPE_GROUP && actor != nil && !mentionsUser(chain, actor.GetExternalUserId()) {
+		if mention && actor != nil && !mentionsUser(chain, actor.GetExternalUserId()) {
 			display := actor.GetDisplayName()
 			if display == "" {
 				display = actor.GetExternalUserId()
@@ -170,24 +204,40 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 			chain = modified
 			sources = modifiedSources
 		}
-		if reply.Quote && !hasReference(chain) {
+		if quote && !hasReference(chain) {
 			sources = sources.insert(0)
-			chain.Segments = append([]*pb.Segment{{Data: &pb.Segment_Reference{Reference: &pb.ReferenceSegment{OriginalPlatformMessageId: root.Event.GetEventPayload().GetMessageCreated().GetPlatformMessageId(), Target: proto.CloneOf(target)}}}}, chain.Segments...)
+			chain.Segments = append([]*pb.Segment{{Data: &pb.Segment_Reference{Reference: &pb.ReferenceSegment{OriginalPlatformMessageId: messageID, Target: proto.CloneOf(target)}}}}, chain.Segments...)
 		}
+	}
+	if decoration.mention == nil && decoration.prefix == "" {
+		session = nil
 	}
 
 	// 5. 超过转发阈值时，把被封装的原片段来源合并到唯一顶层片段。
-	if reply.ForwardThreshold > 0 && supportsReplyForward(instance) {
-		count := 0
+	threshold := request.ForwardThreshold
+	if threshold == 0 {
+		threshold = int64(reply.ForwardThreshold)
+	}
+	if threshold > 0 && supportsReplyForward(instance) {
+		var count int64
 		for _, segment := range chain.Segments {
-			count += utf8.RuneCountInString(segment.GetText().GetText())
+			count += int64(utf8.RuneCountInString(segment.GetText().GetText()))
 		}
-		if count > reply.ForwardThreshold {
+		if count > threshold {
 			sources = sources.forward()
 			chain = &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: &pb.ForwardSegment{Items: []*pb.ForwardItem{{Source: &pb.ForwardSource{ExternalUserId: proto.String(target.GetAccountId())}, Chain: chain}}}}}}}
 		}
 	}
 	return chain, decoration, session, sources, nil
+}
+
+// replyMessageID 读取触发消息的标识，供显式引用和管理员的自动引用共用。
+func replyMessageID(event *pb.Event) string {
+	payload := event.GetEventPayload()
+	if edited := payload.GetMessageEdited(); edited != nil {
+		return edited.GetPlatformMessageId()
+	}
+	return payload.GetMessageCreated().GetPlatformMessageId()
 }
 
 // applyReplyPrefix 在 chain 的首个文本添加 prefix 并平移实体，必要时插入独立文本片段。

@@ -60,7 +60,7 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 		accepted, err := core.Deliver(r.Context(), &message.Event{
 			ID: number, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
 			AdapterID: adapterID, AdapterInstanceID: id, AccountID: id,
-			Session: message.SID(adapterID, "chat", ""), ChatType: message.ChatPrivate,
+			Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate,
 			Actor:   &message.Actor{ExternalUserID: "user", AdapterInstanceID: id},
 			Message: &message.PlatformMessage{PlatformMessageID: number, Chain: chain},
 			Payload: &message.CreatedPayload{PlatformMessageID: number, Chain: chain, ToMe: true},
@@ -124,7 +124,7 @@ func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*mes
 
 	// 2. 为本次操作分配消息 ID，记录原片段与平台确认时间。
 	number := fmt.Sprint(i.owner.sequence.Add(1))
-	receipt := adapter.NewReceipt(to, i.account)
+	receipt := adapter.NewReceipt(to)
 	receipt.Add(message.PartResult{SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{number}})
 	return receipt.Result(time.Now(), nil)
 }

@@ -334,6 +334,6 @@ func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.Sen
 	c.defaultTarget = invocation.GetDefaultTarget()
 	c.chatType = invocation.GetChatType()
 	if op == pb.SendOperation_SEND_OPERATION_EDIT {
-		c.ctx = context.WithValue(c.ctx, editingContextKey{}, message.Ref(convert.SessionFromProto(target), edited, target.GetAdapterInstanceId()))
+		c.ctx = context.WithValue(c.ctx, editingContextKey{}, message.Ref(convert.SessionFromProto(target), edited))
 	}
 }

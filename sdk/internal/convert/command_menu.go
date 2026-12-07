@@ -22,7 +22,7 @@ const (
 // CommandMenuScope 定位聊天、管理员或指定成员的菜单；default 仅由 Core 管理。
 type CommandMenuScope struct {
 	Type   CommandMenuScopeType
-	ChatID string
+	ChatID string // Type-qualified chat ID without a topic.
 	UserID string
 }
 

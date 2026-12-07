@@ -283,7 +283,7 @@ func TestToolPolicy(t *testing.T) {
 	b.admin(http.MethodPut, "/api/v1/profiles/"+profile+"/tools", map[string]any{"items": []map[string]string{{"tool": "provider/direct", "policy": "allow"}}}, http.StatusOK)
 	b.expect("alice", "/invoke direct three", "three!")
 	other := incoming("alice", "/invoke direct four")
-	other.Session = "loop:other"
+	other.Session = "main:group:other"
 	if got := replies(b.inject(other)); !slices.Equal(got, []string{"ERROR_CODE_PERMISSION_DENIED!"}) {
 		t.Fatalf("other session replies = %q", got)
 	}

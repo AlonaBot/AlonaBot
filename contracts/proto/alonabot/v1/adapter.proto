@@ -243,6 +243,7 @@ message CommandMenuConfig {
 message CommandMenuScope {
   // default、chat、chat_administrators、chat_member。
   string type = 1;
+  // 类型:会话ID；账号缺省位置省略，话题不参与菜单定位。
   string chat_id = 2;
   string user_id = 3;
 }

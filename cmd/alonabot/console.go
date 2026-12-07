@@ -141,7 +141,7 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 	for n := range chain {
 		indexes[n] = uint32(n)
 	}
-	return &message.SendResult{Status: message.SendAccepted, Session: to, AdapterInstanceID: consoleInstanceID,
+	return &message.SendResult{Status: message.SendAccepted, Session: to,
 		PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id},
 		PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartAccepted, PlatformMessageIDs: []string{id}}}}, nil
 }
@@ -218,7 +218,7 @@ func (i *consoleInstance) deliver(line string) error {
 	id := "input-" + strconv.FormatUint(i.sequence, 10)
 	event := &message.Event{ID: id, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
 		AdapterID: consoleAdapterID, AdapterInstanceID: consoleInstanceID, AccountID: consoleAccountID,
-		Session: message.SID(consoleAdapterID, consoleUserID, ""), ChatType: message.ChatPrivate,
+		Session: message.SID(consoleInstanceID, message.ChatPrivate, consoleUserID, ""), ChatType: message.ChatPrivate,
 		Actor: &message.Actor{ExternalUserID: consoleUserID, AdapterInstanceID: consoleInstanceID}}
 	if strings.HasPrefix(line, "#") && len(line) > 1 && strings.Trim(line[1:], "0123456789") == "" {
 		n, err := strconv.Atoi(line[1:])

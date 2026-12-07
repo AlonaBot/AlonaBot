@@ -104,7 +104,7 @@ func (b *PreEventBuilder[P, R, O, A]) Handle[H preEventCallback[P, R, O, A]](h H
 
 // preEventView exposes conversation operations and the current payload before routing.
 func (c *invocation) preEventView() *PreEventContext {
-	return &PreEventContext{c.eventView(), incomingText{c}}
+	return &PreEventContext{c.eventView(), incomingMessage{incomingText{c}}}
 }
 
 // accountPreEventView exposes the account and propagation control without a conversation.
@@ -158,7 +158,7 @@ func bindPreEventRewrite[C, P any](decl event.Type, view func(*invocation) C, ha
 			rewritten = any(replacement).(message.Payload)
 		}
 
-		event, err := convert.EventToProto(&message.Event{Type: decl.Name(), Session: c.Session(), AdapterInstanceID: c.event.GetAdapterInstanceId(), Payload: rewritten})
+		event, err := convert.EventToProto(&message.Event{Type: decl.Name(), Session: c.Session(), ChatType: c.ChatType(), AdapterID: c.event.GetAdapterId(), AdapterInstanceID: c.event.GetAdapterInstanceId(), AccountID: c.event.GetAccountId(), Payload: rewritten})
 		if err != nil {
 			return nil, err
 		}

@@ -10,7 +10,7 @@
     "adapterId": "telegram",
     "adapterInstanceId": "dispatch-instance",
     "accountId": "dispatch-bot",
-    "chatId": "dispatch-chat",
+    "chatId": "other:dispatch-chat",
     "threadId": "dispatch-thread"
   },
   "actor": {

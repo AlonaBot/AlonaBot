@@ -140,14 +140,14 @@ SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 | `sdk.NotCommand` | `rule.NotCommand` |
 | `sdk.Send` | `send.Send` |
 | `sdk.SendText` | `send.SendText` |
-| `sdk.SendOption` | `send.Option` |
-| `sdk.Via` | `send.Via` |
-| `sdk.RequireOriginalSegmentIndexes` | `send.RequireOriginalSegmentIndexes` |
+| `sdk.SendOption`、`send.Option` | `send.Options` |
+| `sdk.Via`、`send.Via`、`send.TargetOption` | 把实例写进会话 SID。账号动作用实例名作目标 |
+| `sdk.RequireOriginalSegmentIndexes()`、`send.RequireOriginalSegmentIndexes()` | `send.Options{KeepSegmentIndexes: true}` |
 | `sdk.Edit` | `send.Edit` |
 | `sdk.Delete` | `send.Delete` |
-| `sdk.ReadNodes` | `send.ReadNodes` |
-| `sdk.DescribeMessage` | `send.DescribeMessage` |
-| `sdk.CheckMessage` | `send.CheckMessage` |
+| `sdk.ReadNodes`、`send.ReadNodes`、`c.ReadNodes` | `c.GetSegments[message.ForwardSegment]()` 或 `c.GetSegments[message.ReferenceSegment]()` |
+| `sdk.DescribeMessage`、`send.DescribeMessage`、`c.DescribeMessage` | `send.GetMessageFormats(ctx, sid)` 或 `c.GetMessageFormats(sid)` |
+| `sdk.CheckMessage`、`send.CheckMessage`、`c.CheckMessage` | 直接发送并处理回执和错误 |
 | `sdk.PluginDataDir` | `component.DataDir` |
 | `sdk.PackageDir` | `component.PackageDir` |
 | `sdk.ProfileOverrides` | `config.ProfileOverrides` |

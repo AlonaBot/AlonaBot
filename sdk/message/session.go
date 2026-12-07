@@ -2,36 +2,54 @@ package message
 
 import (
 	native "github.com/AlonaBot/AlonaBot/contracts/message"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// SID 拼接会话字符串，转义聊天和话题中的保留字符。
-func SID(adapterID, chatID, threadID string) string { return native.SID(adapterID, chatID, threadID) }
-
-// ParseSID 拆分会话并校验 Adapter 身份，格式错误返回 INVALID_ARGUMENT。
-func ParseSID(sid string) (adapterID, chatID, threadID string, err error) {
-	adapterID, chatID, threadID, err = native.ParseSID(sid)
-	if err != nil {
-		return "", "", "", errcode.InvalidArgument.New("invalid session string")
+// SID identifies a conversation on one adapter instance.
+//
+//	to := message.SID(c.Instance(), message.ChatPrivate, userID, "")
+//
+// chatID is the platform conversation ID. QQ group member_openid values may
+// differ from the user_openid required for private messages.
+// An unrecognized chat type yields a malformed session, which ParseSID rejects.
+func SID(instance string, chatType ChatType, chatID, threadID string) string {
+	wireType := pb.ChatType(chatType)
+	if ChatType(wireType) != chatType {
+		return instance + ":"
 	}
-	return adapterID, chatID, threadID, nil
+	return native.SID(instance, wireType, chatID, threadID)
 }
 
-// Ref 拼接消息句柄并转义消息 ID 的保留字符。
-func Ref(sid, platformMessageID, instance string) string {
-	return native.Ref(sid, platformMessageID, instance)
+// ParseSID returns the instance, chat type, chat ID and optional topic.
+//
+//	instance, chatType, chat, topic, err := message.ParseSID(sid)
+//
+// Malformed session strings return INVALID_ARGUMENT.
+func ParseSID(sid string) (string, ChatType, string, string, error) {
+	instance, chatType, chatID, threadID, err := native.ParseSID(sid)
+	if err != nil {
+		return "", 0, "", "", errcode.InvalidArgument.New(err.Error())
+	}
+	return instance, ChatType(chatType), chatID, threadID, nil
 }
 
-// ParseRef 拆分消息句柄并校验内嵌会话，格式错误返回 INVALID_ARGUMENT。
-func ParseRef(ref string) (sid, platformMessageID, instance string, err error) {
-	sid, platformMessageID, instance, err = native.ParseRef(ref)
-	if err == nil {
-		_, _, _, err = ParseSID(sid)
-	}
+// Ref builds a message reference from a session and a platform message ID.
+//
+//	ref := message.Ref(c.Session(), platformMessageID)
+func Ref(sid, platformMessageID string) string { return native.Ref(sid, platformMessageID) }
+
+// ParseRef returns the session and platform message ID.
+//
+//	sid, id, err := message.ParseRef(ref)
+//
+// Malformed message references return INVALID_ARGUMENT.
+func ParseRef(ref string) (string, string, error) {
+	sid, id, err := native.ParseRef(ref)
 	if err != nil {
-		return "", "", "", errcode.InvalidArgument.New("invalid message reference string")
+		return "", "", errcode.InvalidArgument.New(err.Error())
 	}
-	return sid, platformMessageID, instance, nil
+	return sid, id, nil
 }
 
 // UID 拼接平台用户身份，保留用户 ID 中的冒号。

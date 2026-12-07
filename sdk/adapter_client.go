@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // AdapterClient 绑定 Handler 的可信平台身份；动作沿用父调用的权限、取消与期限。
@@ -57,10 +56,7 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 //	body, err := client.CallAction("", "example", 1, params)
 //
 // An empty target selects the default session or account according to the action
-// declaration. Via overrides the bound instance, subject to the usual permissions.
-func (a *AdapterClient) CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
-	if len(opts) == 0 {
-		opts = []sendapi.TargetOption{sendapi.Via(a.instanceID)}
-	}
-	return a.context.platformAction(to, name, version, params, to == "", opts...)
+// declaration. A nonempty target specifies a session or instance name.
+func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
+	return a.context.platformAction(to, name, version, params)
 }

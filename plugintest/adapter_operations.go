@@ -28,7 +28,7 @@ func (a *testInstance) action(ctx context.Context, to, name string, version uint
 func (a *testInstance) Delete(ctx context.Context, to string, ids []string) (*message.DeleteResult, *errcode.Error) {
 	call := a.call(ctx, "message.delete", to)
 	call.MessageIDs = slices.Clone(ids)
-	result := &message.DeleteResult{Session: to, AdapterInstanceID: a.config.InstanceID}
+	result := &message.DeleteResult{Session: to}
 	for _, id := range ids {
 		result.Items = append(result.Items, message.DeleteItemResult{PlatformMessageID: id, Status: message.PartAccepted})
 	}

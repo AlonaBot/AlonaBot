@@ -1,39 +1,54 @@
-// Package send 通过组件 Session 独立执行消息操作，保留取消、期限及部分结果。
-// Handler 的 Context 方法沿可信父调用执行；本包函数始终发起独立调用。
+// Package send delivers and manages messages through the component's Session.
+// The package functions start independent calls and preserve deadlines and partial results.
 package send
 
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Option configures a message send.
-type Option = registry.SendOption
-
-// TargetOption selects an adapter instance for a send, platform action, or query.
-type TargetOption = registry.TargetOption
-
-// Via selects the adapter instance. An empty ID uses the default instance.
+// Options specifies explicit message decorations and receipt requirements.
 //
-//	result, err := send.Send(ctx, session, message.Text("hello"), send.Via("bot"))
-func Via(instanceID string) TargetOption { return registry.Via(instanceID) }
-
-// RequireOriginalSegmentIndexes requires receipts to identify the original segments.
+//	result, err := c.Send(content, send.Options{Mention: true, Quote: true})
 //
-//	result, err := send.Send(ctx, session, chain, send.RequireOriginalSegmentIndexes())
-//
-// Core rejects the send before dispatch when a BeforeSend hook changes the chain.
-func RequireOriginalSegmentIndexes() Option { return registry.OriginalSegmentIndexes{} }
-
-// Send 独立发送到指定会话，保留部分成功与错误。
-func Send(ctx context.Context, sid string, content message.Content, opts ...Option) (*message.SendResult, error) {
-	return registry.Send(ctx, sid, content, opts...)
+// The zero value sends content directly. Mention, Quote, and ReplyConfig require the
+// original session. ForwardThreshold counts Unicode code points, and zero disables
+// the explicit threshold. KeepSegmentIndexes rejects a BeforeSend rewrite that would
+// make the original segment indexes unavailable.
+type Options struct {
+	Mention            bool
+	Quote              bool
+	Prefix             string
+	ForwardThreshold   int
+	ReplyConfig        bool
+	KeepSegmentIndexes bool
 }
 
-// SendText 独立发送文本并丢弃发送回执。
-func SendText(ctx context.Context, sid, text string, opts ...Option) error {
+// Send delivers content to sid and preserves an available receipt with any error.
+//
+//	result, err := send.Send(ctx, session, message.Text("hello"))
+//
+// Pass at most one options value. Use a handler's Send for reply options.
+func Send(ctx context.Context, sid string, content message.Content, opts ...Options) (*message.SendResult, error) {
+	var options Options
+	if len(opts) > 1 {
+		return nil, errcode.InvalidArgument.New("send accepts at most one options value")
+	}
+	if len(opts) == 1 {
+		options = opts[0]
+	}
+	return registry.Send(ctx, sid, content, registry.SendOptions(options))
+}
+
+// SendText delivers plain text and returns the send error.
+//
+//	err := send.SendText(ctx, session, "hello")
+//
+// sid and opts use the same policy as Send.
+func SendText(ctx context.Context, sid, text string, opts ...Options) error {
 	_, err := Send(ctx, sid, message.Text(text), opts...)
 	return err
 }
@@ -56,25 +71,12 @@ func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) 
 	return registry.Delete(ctx, refs...)
 }
 
-// ReadNodes reads the forward nodes for a session and preserves any partial result.
+// GetMessageFormats queries the outbound formats supported by the target session.
 //
-//	nodes, err := send.ReadNodes(ctx, session, forward, send.Via("bot"))
+//	description, err := send.GetMessageFormats(ctx, session)
 //
-// Among the official adapters, only OneBot 11 supports this query.
-func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...TargetOption) ([]message.ForwardItem, error) {
-	return registry.ReadNodes(ctx, sid, segment, opts...)
-}
-
-// DescribeMessage reads the outbound formats supported by the target instance.
-//
-//	description, err := send.DescribeMessage(ctx, session, send.Via("bot"))
-func DescribeMessage(ctx context.Context, to string, opts ...TargetOption) (*message.OutboundDescription, error) {
-	return registry.DescribeMessage(ctx, to, opts...)
-}
-
-// CheckMessage checks a message against the target's capabilities and preserves its status on failure.
-//
-//	status, err := send.CheckMessage(ctx, session, message.Text("hello"), send.Via("bot"))
-func CheckMessage(ctx context.Context, to string, content message.Content, opts ...TargetOption) (message.SupportStatus, error) {
-	return registry.CheckMessage(ctx, to, content, opts...)
+// The result includes platform extensions and combination rules. The query uses
+// the caller's independent send permissions.
+func GetMessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
+	return registry.GetMessageFormats(ctx, sid)
 }

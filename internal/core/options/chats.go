@@ -6,13 +6,10 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
-
-// Core 使用统一的会话编码；SDK 的类型留在 SDK 模块内。
-var chatEscape = strings.NewReplacer("%", "%25", "#", "%23")
-var chatUnescape = strings.NewReplacer("%25", "%", "%23", "#")
 
 // chats 以筛选条件或存储值查找会话，并将结果投影为选项。
 func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Query) (Page, error) {
@@ -36,29 +33,20 @@ func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Qu
 	for _, chat := range chats {
 		label := chat.Title
 		if label == "" {
-			label = chat.ChatID
+			_, label, _ = strings.Cut(chat.ChatID, ":")
 		}
-		page.Options = append(page.Options, Option{Value: chat.AdapterID + ":" + chatEscape.Replace(chat.ChatID), Label: label, Description: strings.TrimSpace(chat.AdapterID + " " + chat.ChatType)})
+		page.Options = append(page.Options, Option{Value: message.SessionFromProto(&pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID}), Label: label, Description: strings.TrimSpace(chat.AdapterID + " " + chat.ChatType)})
 	}
 	return page, nil
 }
 
-// chatKey 解码规范会话选项值，拒绝话题和无法原样往返的编码。
+// chatKey 解析新会话值，目录只按实例和聊天查询。
 func chatKey(value string) (state.ChatKey, bool) {
-	adapterID, encoded, found := strings.Cut(value, ":")
-	if !found || encoded == "" || strings.Contains(encoded, "#") {
+	instance, _, chatID, thread, err := message.ParseSID(value)
+	if err != nil || thread != "" {
 		return state.ChatKey{}, false
 	}
-	name := adapterID
-	if strings.HasPrefix(name, validate.MarketPrefix) {
-		name = strings.Replace(name, "-", "_", 1)
-	}
-	if _, err := validate.PluginID(name); err != nil {
-		return state.ChatKey{}, false
-	}
-	chatID := chatUnescape.Replace(encoded)
-	if chatEscape.Replace(chatID) != encoded {
-		return state.ChatKey{}, false
-	}
-	return state.ChatKey{AdapterID: adapterID, ChatID: chatID}, true
+	_, rest, _ := strings.Cut(value, ":")
+	chatType, _, _ := strings.Cut(rest, ":")
+	return state.ChatKey{InstanceID: instance, ChatID: chatType + ":" + chatID}, true
 }

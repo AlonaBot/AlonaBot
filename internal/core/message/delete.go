@@ -52,7 +52,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 	if target == nil {
 		target = defaultTarget
 	} else {
-		completed, safe := s.adapters.Complete(target, defaultTarget)
+		completed, safe := s.adapters.Complete(target)
 		if safe != nil {
 			return wire.Response{Err: safe}
 		}

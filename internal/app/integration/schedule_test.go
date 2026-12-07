@@ -13,7 +13,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 )
 
@@ -41,7 +40,7 @@ func scheduler(fired *journal, steps <-chan func(context.Context) error) develop
 			fired.add("hold cancelled")
 			return nil
 		}
-		_, err := c.SendTo(loopSession, message.Text(args.Text), sendapi.Via(loopInstance))
+		_, err := c.SendTo(loopSession, message.Text(args.Text))
 		return err
 	})
 	p.Command("step").Handle(func(c *sdk.CommandContext) error { return (<-steps)(c) })

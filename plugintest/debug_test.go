@@ -60,7 +60,7 @@ func TestDebugHarness(t *testing.T) {
 	}
 	behavior := plugintest.Behavior{
 		Send: func(_ context.Context, c plugintest.Call) (*message.SendResult, *errcode.Error) {
-			result := &message.SendResult{Status: message.SendAccepted, Session: c.To, AdapterInstanceID: c.InstanceID, PlatformMessageIDs: c.MessageIDs, PrimaryPlatformMessageID: c.MessageIDs[0]}
+			result := &message.SendResult{Status: message.SendAccepted, Session: c.To, PlatformMessageIDs: c.MessageIDs, PrimaryPlatformMessageID: c.MessageIDs[0]}
 			if c.Chain.Text() == "partial" {
 				result.Status = message.SendPartial
 				return result, errcode.Unavailable.New("platform accepted only part")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // Check the configuration and create a client on start, and release it on stop.
@@ -24,5 +25,20 @@ func ExamplePlugin_OnStart() {
 	p.OnStop(func(ctx context.Context) error {
 		client.CloseIdleConnections()
 		return nil
+	})
+}
+
+// ExampleMessageContext_GetSegments reads inline images from the current message.
+func ExampleMessageContext_GetSegments() {
+	p := sdk.NewPlugin()
+	p.OnMessage().Handle(func(c *sdk.MessageContext) error {
+		images, err := c.GetSegments[message.ImageSegment]()
+		if err != nil {
+			return err
+		}
+		if len(images) == 0 {
+			return nil
+		}
+		return c.Reply(c.Text(), images[0])
 	})
 }

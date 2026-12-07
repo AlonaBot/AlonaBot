@@ -49,7 +49,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	var target *pb.Target
 	var safe *pb.ErrorInfo
 	if request.To != nil {
-		target, safe = s.adapters.Complete(request.To, defaultTarget)
+		target, safe = s.adapters.Complete(request.To)
 		if safe == nil {
 			safe = s.policy.CheckSend(ctx, caller.PluginID, invocation, target)
 		}
@@ -88,7 +88,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 			request.To.AdapterInstanceId = target.AdapterInstanceId
 			request.To.AccountId = target.AccountId
 		}
-		target, safe = s.adapters.Complete(request.To, defaultTarget)
+		target, safe = s.adapters.Complete(request.To)
 		if safe == nil {
 			safe = s.policy.CheckSend(ctx, caller.PluginID, invocation, target)
 		}

@@ -54,10 +54,14 @@ func Target(target *pb.Target, chatType, title string) string {
 	if target == nil {
 		return ""
 	}
+	typeName, chatID, _ := strings.Cut(target.GetChatId(), ":")
 	if chatType == "" {
+		chatType = typeName
+	}
+	if chatType == "" || chatType == "other" {
 		chatType = "chat"
 	}
-	text := chatType + " " + identity(title, target.GetChatId())
+	text := chatType + " " + identity(title, chatID)
 	if target.GetThreadId() != "" {
 		text += " · thread " + Clean(target.GetThreadId())
 	}

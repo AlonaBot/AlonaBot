@@ -3,9 +3,9 @@ package profile
 import (
 	"context"
 	"slices"
-	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -55,14 +55,13 @@ func (s *Service) PutSessionAccess(ctx context.Context, id string, access Sessio
 	// 2. 校验条目并按首次出现的顺序去重，形成完整替换列表。
 	unique := make(map[state.ProfileSession]bool, len(access.Sessions))
 	sessions := make([]state.ProfileSession, 0, len(access.Sessions))
+	settings := s.opt.Settings.Settings()
 	for _, entry := range access.Sessions {
-		adapterID, rest, _ := strings.Cut(entry.Session, ":")
-		chat, _, _ := strings.Cut(rest, "#")
-		if strings.TrimSpace(entry.Instance) == "" || strings.TrimSpace(adapterID) == "" || strings.TrimSpace(chat) == "" {
-			return invalid("each entry requires a nonempty instance and session")
-		}
-		if err := validateSession(entry.Session, adapterID); err != nil {
+		if err := validateSession(entry.Session, entry.Instance); err != nil {
 			return err
+		}
+		if !settings.HasInstance(entry.Instance) {
+			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found: " + entry.Instance}
 		}
 
 		if !unique[entry] {
@@ -80,8 +79,7 @@ func SessionDenied(ctx context.Context, store *state.Store, target *pb.Target) (
 	if target.GetChatId() == "" {
 		return false, nil
 	}
-	// 显式空话题和未带话题访问同一个聊天。
-	entry := state.ProfileSession{Instance: target.GetAdapterInstanceId(), Session: strings.TrimSuffix(TargetSession(target), "#")}
+	entry := state.ProfileSession{Instance: target.GetAdapterInstanceId(), Session: TargetSession(target)}
 	access, err := store.SessionProfileAccess(ctx, entry.Instance, entry.Session, Default)
 	if err != nil {
 		return false, err

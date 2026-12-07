@@ -71,10 +71,13 @@ func (s *Service) issueResources(ctx context.Context, caller router.Caller, targ
 // checkReference 补齐并检查非 nil 引用的 Target；结构失败时保留已补齐的目标。
 func (s *Service) checkReference(reference *pb.ReferenceSegment, target *pb.Target) error {
 	// 原生 JSON 引用中的句柄没有账号字段；解码成协议目标后在同一次遍历补齐。
-	if reference.Target != nil && reference.Target.AccountId == "" {
-		completed, safe := s.adapters.Complete(reference.Target, target)
+	if reference.Target != nil && (reference.Target.AccountId == "" || reference.Target.AdapterId == "") {
+		completed, safe := s.adapters.Complete(reference.Target)
 		if safe != nil {
 			return resourceError(safe)
+		}
+		if completed.GetAdapterId() == "" || completed.GetAccountId() == "" {
+			return resourceError(&pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "reference target instance is unavailable"})
 		}
 		reference.Target = completed
 	}

@@ -554,7 +554,7 @@ func (i *deletingLoop) Delete(ctx context.Context, target string, ids []string) 
 	if err := errors.Join(writeError, file.Close()); err != nil {
 		return nil, errcode.Internal.New(err.Error())
 	}
-	result := &message.DeleteResult{Session: target, AdapterInstanceID: i.id}
+	result := &message.DeleteResult{Session: target}
 	var safe *errcode.Error
 	for _, id := range ids {
 		item := message.DeleteItemResult{PlatformMessageID: id, Status: message.PartAccepted}
@@ -626,13 +626,12 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 	}
 	i.sequence++
 	ev := &message.Event{ID: "adapter-forged-id", Type: "message.created", AdapterID: "loop", AdapterInstanceID: i.id, AccountID: i.account, Session: target, Payload: &message.CreatedPayload{Chain: chain, PlatformMessageID: strconv.Itoa(i.sequence)}}
+	_, ev.ChatType, _, _, _ = message.ParseSID(target)
 	switch text {
 	case "chat-directory-group":
 		ev.ChatType, ev.ChatTitle = message.ChatGroup, "Garden Group"
 	case "chat-directory-private":
 		ev.ChatType, ev.ChatTitle = message.ChatPrivate, "Garden Person"
-	case "segments":
-		ev.ChatType = message.ChatGroup
 	case "media-created":
 		ev.Message = &message.PlatformMessage{Chain: chain}
 	case "media-edited":
@@ -789,7 +788,7 @@ func TestRemoteLifecycle(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing instance %s", id)
 		}
-		return in.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: in.AccountID(), ChatId: "chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}})
+		return in.Send(ctx, &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: in.AccountID(), ChatId: "other:chat"}, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}})
 	}
 	mustSend := func(id, text string) *pb.SendResult {
 		t.Helper()
@@ -1041,7 +1040,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	}
 
 	// 1. 真实交付先登记对象，所有消息链和转发条目均改写，接纳期间不下载。
-	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "readable", AccountId: in.AccountID(), ChatId: "chat"}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "readable", AccountId: in.AccountID(), ChatId: "other:chat"}
 	chain := func(command, token string) *pb.MessageChain {
 		source := func() *pb.MediaSource {
 			return &pb.MediaSource{Source: &pb.MediaSource_IncomingRef{IncomingRef: &pb.IncomingMedia{Token: token, Size: proto.Uint64(11), Mime: proto.String("application/octet-stream")}}}
@@ -1293,7 +1292,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 				}
 			}
 			instance, _ := registry.Get("one")
-			target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}
+			target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}
 			for _, tc := range []struct {
 				name   string
 				routes []string
@@ -1523,7 +1522,7 @@ func (i *loopInstance) streamReceipt(operation string, target string, id, text s
 	if err = errors.Join(err, file.Close()); err != nil {
 		return nil, errcode.Internal.New(err.Error())
 	}
-	return &message.SendResult{Status: message.SendAccepted, Session: target, AdapterInstanceID: i.id,
+	return &message.SendResult{Status: message.SendAccepted, Session: target,
 		PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id}, ProviderAcceptedAt: time.UnixMilli(1234), CapabilitiesUsed: streamCapabilities(),
 		PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{id}}}}, nil
 }
@@ -1605,7 +1604,7 @@ func TestRemoteStream(t *testing.T) {
 	defer plugin.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 	dispatch.Attach(router.FromInstance(plugin.Instance), observerCaller)
 	instance, _ := registry.Get("one")
-	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat", ThreadId: proto.String("topic")}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat", ThreadId: proto.String("topic")}
 	_, safe := instance.Send(ctx, target, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: streamFixtureTrigger}}}}})
 	if safe != nil {
 		t.Fatal(safe)
@@ -1657,10 +1656,10 @@ func TestRemoteStream(t *testing.T) {
 	}
 	for index, call := range observed {
 		result := report.Results[index]
-		if call.Operation != wantOperations[index] || call.Text != wantText[index] || call.Session != message.SID("loop", "chat", "topic") {
+		if call.Operation != wantOperations[index] || call.Text != wantText[index] || call.Session != message.SID("one", message.ChatUnspecified, "chat", "topic") {
 			t.Fatalf("request %d=%+v", index, call)
 		}
-		if result.PrimaryPlatformMessageID != call.ID || !reflect.DeepEqual(result.PlatformMessageIDs, []string{call.ID}) || result.Ref() != message.Ref(call.Session, call.ID, "one") || result.ProviderAcceptedAt.UnixMilli() != 1234 || !reflect.DeepEqual(result.CapabilitiesUsed, streamCapabilities()) || len(result.PartResults) != 1 || result.PartResults[0].PlatformMessageIDs[0] != call.ID {
+		if result.PrimaryPlatformMessageID != call.ID || !reflect.DeepEqual(result.PlatformMessageIDs, []string{call.ID}) || result.Ref() != message.Ref(call.Session, call.ID) || result.ProviderAcceptedAt.UnixMilli() != 1234 || !reflect.DeepEqual(result.CapabilitiesUsed, streamCapabilities()) || len(result.PartResults) != 1 || result.PartResults[0].PlatformMessageIDs[0] != call.ID {
 			t.Fatalf("receipt %d=%+v", index, result)
 		}
 	}
@@ -1751,7 +1750,7 @@ func TestCommandNameOverride(t *testing.T) {
 		if ok != matched || matched && entry.RouteID != "cmd.echo" {
 			t.Fatalf("lookup %s=%+v matched=%v", name, entry, ok)
 		}
-		event := &pb.Event{EventId: name, EventType: "message.created", SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER, AdapterId: proto.String("loop"), AdapterInstanceId: proto.String("one"), AccountId: proto.String("a"), Actor: &pb.Actor{ExternalUserId: "user"}, Target: &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageCreated{MessageCreated: &pb.MessageCreatedPayload{Chain: &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "/" + name + ` "hello world"`}}}}}}}}}
+		event := &pb.Event{EventId: name, EventType: "message.created", SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER, AdapterId: proto.String("loop"), AdapterInstanceId: proto.String("one"), AccountId: proto.String("a"), Actor: &pb.Actor{ExternalUserId: "user"}, Target: &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageCreated{MessageCreated: &pb.MessageCreatedPayload{Chain: &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "/" + name + ` "hello world"`}}}}}}}}}
 		if err := dispatch.Deliver(ctx, event); err != nil {
 			t.Fatal(err)
 		}
@@ -1901,7 +1900,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	defer plugin.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 	dispatch.Attach(router.FromInstance(plugin.Instance), pluginCaller)
 	instance, _ := registry.Get("one")
-	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "chat"}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}
 	input := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "/object Ada 3 raw tail"}}}}}
 	if _, safe := instance.Send(ctx, target, input); safe != nil {
 		t.Fatal(safe)
@@ -1990,8 +1989,8 @@ func TestChatDirectory(t *testing.T) {
 			t.Fatal(safe)
 		}
 	}
-	send("group#%", "chat-directory-group")
-	send("person", "chat-directory-private")
+	send("group:group#%", "chat-directory-group")
+	send("private:person", "chat-directory-private")
 	schema, problems := configschema.Parse([]byte(`{
 		"all":{"type":"string","options_from":{"source":"core.chats"}},
 		"group":{"type":"string","options_from":{"source":"core.chats","filter":{"chat_type":"group"}}},
@@ -2006,7 +2005,7 @@ func TestChatDirectory(t *testing.T) {
 	check := func(field, search, chatID, title, chatType string) {
 		t.Helper()
 		page, err := service.Query(ctx, spec.PluginID, options.ConfigSchema, field, options.Query{Search: search})
-		want := options.Option{Value: string(message.SID("loop", chatID, "")), Label: title, Description: "loop " + chatType}
+		want := options.Option{Value: string(message.SID("one", map[string]message.ChatType{"group": message.ChatGroup, "private": message.ChatPrivate}[chatType], chatID, "")), Label: title, Description: "loop " + chatType}
 		if err != nil || page.More || !reflect.DeepEqual(page.Options, []options.Option{want}) {
 			t.Fatalf("field=%s search=%s page=%+v error=%v", field, search, page, err)
 		}
@@ -2015,7 +2014,7 @@ func TestChatDirectory(t *testing.T) {
 	check("all", "garden person", "person", "Garden Person", "private")
 	check("group", "garden", "group#%", "Garden Group", "group")
 	check("private", "garden", "person", "Garden Person", "private")
-	send("group#%", "without-title")
+	send("group:group#%", "without-title")
 	check("all", "garden group", "group#%", "Garden Group", "group")
 }
 

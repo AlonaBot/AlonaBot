@@ -7,7 +7,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
-	"github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Scope 指定动作针对会话或账号。
@@ -61,10 +60,10 @@ func (d Definition[P, R]) EncodeResult(result R) (json.RawMessage, error) {
 
 // Call executes the action and preserves its raw result, decoded value, and any error.
 //
-//	result, err := definition.Call(c, session, params, send.Via("bot"))
-func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.TargetOption) (*Result[R], error) {
+//	result, err := definition.Call(c, session, params)
+func (d Definition[P, R]) Call(caller Caller, to string, params P) (*Result[R], error) {
 	// 1. Keep any result returned alongside a platform error.
-	raw, callErr := d.callRaw(caller, to, params, opts...)
+	raw, callErr := d.callRaw(caller, to, params)
 	if len(raw) == 0 {
 		return nil, callErr
 	}
@@ -75,7 +74,7 @@ func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.
 }
 
 // callRaw executes the action and preserves its raw JSON result and any error.
-func (d Definition[P, R]) callRaw(caller Caller, to string, params P, opts ...send.TargetOption) (json.RawMessage, error) {
+func (d Definition[P, R]) callRaw(caller Caller, to string, params P) (json.RawMessage, error) {
 	// 1. Encode the typed action parameters before calling the platform.
 	raw, err := d.EncodeParams(params)
 	if err != nil {
@@ -83,7 +82,7 @@ func (d Definition[P, R]) callRaw(caller Caller, to string, params P, opts ...se
 	}
 
 	// 2. Return the platform response with any error.
-	return caller.CallAction(to, d.name, d.version, raw, opts...)
+	return caller.CallAction(to, d.name, d.version, raw)
 }
 
 // Value 构造只有类型化值的动作结果。

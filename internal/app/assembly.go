@@ -180,7 +180,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.mux.Handle(wire.ServiceAction, messages.Action)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
-	a.mux.Handle(wire.ServiceCheckMessage, messages.CheckMessage)
+
 	a.media.AddServices(a.mux)
 	a.media.AddReadServices(a.mux, a.adapters, a.router, a.store.AdapterInstanceAllowed)
 }

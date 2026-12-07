@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -146,8 +148,17 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 	if !adapterEventPayload(ev) && validate.IsEventType(ev.GetEventType()) {
 		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unsupported adapter event type or mismatched payload")
 	}
-	if target := ev.Target; target != nil && (target.AdapterId != p.opt.AdapterID || target.AdapterInstanceId != id || target.AccountId != entry.account) {
-		return invalid()
+	if target := ev.Target; target != nil {
+		if target.AdapterId != p.opt.AdapterID || target.AdapterInstanceId != id || target.AccountId != entry.account {
+			return invalid()
+		}
+		_, chatType, _, _, err := message.ParseSID(message.SessionFromProto(target))
+		if err != nil {
+			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+		}
+		if chatType != ev.ChatType {
+			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target chat type does not match the event")
+		}
 	}
 	if actor := ev.Actor; actor != nil && actor.GetAdapterInstanceId() != id {
 		return invalid()
@@ -168,14 +179,7 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 	var chat *state.Chat
 	if ev.Target != nil {
 		chat = &state.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: id}
-		switch ev.ChatType {
-		case pb.ChatType_CHAT_TYPE_PRIVATE:
-			chat.ChatType = "private"
-		case pb.ChatType_CHAT_TYPE_GROUP:
-			chat.ChatType = "group"
-		case pb.ChatType_CHAT_TYPE_CHANNEL:
-			chat.ChatType = "channel"
-		}
+		chat.ChatType, _, _ = strings.Cut(ev.Target.ChatId, ":")
 	}
 	var menu *state.CommandMenuChat
 	var membership *bool

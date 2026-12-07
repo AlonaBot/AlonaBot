@@ -2,6 +2,7 @@ package plugintest
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -49,11 +50,30 @@ func (c *Connection) Event(ctx context.Context, event *message.Event) (Result, e
 		result.Outcomes = append(result.Outcomes, Outcome{TraceID: o.TraceID, PluginID: o.PluginID, RouteID: o.RouteID, Waiting: o.Waiting, Err: o.Err})
 	}
 	result.Diagnostics = response.Diagnostics
+	adapters := map[string]string{c.identity.InstanceID: c.identity.AdapterID}
 	for _, s := range response.Replies {
-		adapterID, _, _, parseErr := message.ParseSID(s.Session)
-		if parseErr != nil {
-			return result, errors.Join(err, parseErr)
+		if adapters[s.InstanceID] == "" {
+			instances, listErr := c.Client.Instances(ctx)
+			if listErr != nil {
+				return result, errors.Join(err, listErr)
+			}
+			var directory struct {
+				Instances []struct {
+					InstanceID string `json:"instance_id"`
+					AdapterID  string `json:"adapter_id"`
+				} `json:"instances"`
+			}
+			if decodeErr := json.Unmarshal(instances, &directory); decodeErr != nil {
+				return result, errors.Join(err, decodeErr)
+			}
+			for _, entry := range directory.Instances {
+				adapters[entry.InstanceID] = entry.AdapterID
+			}
+			if adapters[s.InstanceID] == "" {
+				return result, errors.Join(err, fmt.Errorf("reply instance %q missing from the Core directory", s.InstanceID))
+			}
 		}
+		adapterID := adapters[s.InstanceID]
 		result.Sends = append(result.Sends, Sent{AdapterID: adapterID, InstanceID: s.InstanceID, AccountID: s.AccountID, TraceID: s.TraceID, Op: s.Operation, To: s.Session, Chain: s.Chain, Result: s.Result, Err: s.Err})
 	}
 	return result, err
@@ -80,7 +100,7 @@ func (c *Connection) Message(ctx context.Context, chat Chat, from User, content 
 			toMe = true
 		}
 	}
-	event := &message.Event{Type: "message.created", AdapterID: identity.AdapterID, AdapterInstanceID: identity.InstanceID, AccountID: identity.AccountID, ChatType: chat.chatType, Session: message.SID(identity.AdapterID, chat.id, ""), Actor: &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: identity.InstanceID, DisplayName: from.Name}, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}}
+	event := &message.Event{Type: "message.created", AdapterID: identity.AdapterID, AdapterInstanceID: identity.InstanceID, AccountID: identity.AccountID, ChatType: chat.chatType, Session: message.SID(identity.InstanceID, chat.chatType, chat.id, ""), Actor: &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: identity.InstanceID, DisplayName: from.Name}, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}}
 	for _, permission := range from.Permissions {
 		event.Actor.Permissions = append(event.Actor.Permissions, permission.Names()...)
 	}

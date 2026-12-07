@@ -109,7 +109,6 @@ import (
 
 	example "example.com/devbot/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -156,7 +155,7 @@ func New() *sdk.Plugin {
 			return err
 		}
 		r.Echo = echo.Value.Text
-		desc, err := c.DescribeMessage(c.Session(), send.Via(c.Instance()))
+		desc, err := c.GetMessageFormats(c.Session())
 		if err != nil {
 			return err
 		}
