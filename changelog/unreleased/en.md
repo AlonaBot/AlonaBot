@@ -2,7 +2,7 @@
 
 ### Added
 
-- Components can synchronize managed operations from `Plugin.OnActivated` and use `tool.OperationPolicies` to filter denied operations for the current conversation. Command and tool discovery includes suspended declarations, and a tool wakes its provider only after authorization and confirmation. Upgrade Core alongside components using the new APIs.
+- Components can synchronize managed operations from `Plugin.OnActivated` and use `tool.OperationPolicies` to filter denied operations for the current conversation. Withdrawing a declaration removes the operation from the tool policy catalog even if it was previously confirmed. The catalog still lists operations discovered only through confirmation and policy overrides saved by administrators. Command and tool discovery includes suspended declarations, and a tool wakes its provider only after authorization and confirmation. Upgrade Core alongside components using the new APIs.
 
 - Extension formats and Adapter events directly carry media, references, buttons, and chains using shared `x-alonabot-resource` definition Schema annotations. `message.FromFormat` shares native JSON with typed encoding; Chain JSON retains segment identity with `type/value`. Send, edit, and preflight process resources consistently. Inbound events and Hooks use the receiving Session snapshot for per-plugin authorization, including queued events after reload. See [native extension resources](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源).
 

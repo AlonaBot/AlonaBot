@@ -11,7 +11,8 @@ type operationDirectory struct {
 	observed map[string]pb.ToolEffect
 }
 
-// SetOperations 替换当前活跃 Session 的整份声明；调用方交出声明的所有权。
+// SetOperations 替换当前活跃 Session 的整份声明，调用方交出声明的所有权。
+// 清除上一份或本次声明所列操作的确认记录，保留仅通过确认发现的操作和管理员保存的策略覆盖。
 func (r *Router) SetOperations(caller Caller, declared map[string]*pb.ToolOperationSpec) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -21,10 +22,13 @@ func (r *Router) SetOperations(caller Caller, declared map[string]*pb.ToolOperat
 		return false
 	}
 
-	directory.declared = declared
+	for name := range directory.declared {
+		delete(directory.observed, name)
+	}
 	for name := range declared {
 		delete(directory.observed, name)
 	}
+	directory.declared = declared
 
 	return true
 }

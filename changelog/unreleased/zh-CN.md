@@ -2,7 +2,7 @@
 
 ### Added
 
-- 组件可在 `Plugin.OnActivated` 后同步托管操作，通过 `tool.OperationPolicies` 获取当前会话策略并过滤已拒绝的操作。命令和工具查询保留休眠声明，工具完成授权与确认后才唤醒。采用新接口的组件须与 Core 一起升级。
+- 组件可在 `Plugin.OnActivated` 后同步托管操作，通过 `tool.OperationPolicies` 获取当前会话策略并过滤已拒绝的操作。组件撤回操作后，即使该操作曾被确认，也会从工具策略目录中移除。目录仍保留仅通过确认发现的操作和管理员保存的策略覆盖。命令和工具查询保留休眠声明，工具完成授权与确认后才唤醒。采用新接口的组件须与 Core 一起升级。
 
 - 扩展格式和扩展事件直接携带媒体、引用、按钮与消息链资源，定义 Schema 的 `x-alonabot-resource` 注解供 Core/SDK 共用；`message.FromFormat` 与类型化编码使用相同原生 JSON，Chain JSON 通过 `type/value` 保留片段身份。发送、编辑和预检统一处理资源，入站及 Hook 按接收 Session 快照逐插件授权，重载后排队事件保留原定义。见[原生扩展资源](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源)。
 
