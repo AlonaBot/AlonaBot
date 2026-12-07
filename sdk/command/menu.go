@@ -60,31 +60,43 @@ type State struct {
 	Positions              []Position
 }
 
-// Set replaces the entire menu and makes the current plugin its owner on success.
+// SetMenu replaces the entire menu and makes the current plugin its owner on success.
 //
-//	err := command.Set(ctx, instanceID, menu)
+//	err := command.SetMenu(ctx, instanceID, menu)
 //
 // Only Telegram supports manual command menus among the official adapters.
 // Core rejects writes while the instance is in automatic mode.
-func Set(ctx context.Context, instanceID string, menu Menu) error {
+func SetMenu(ctx context.Context, instanceID string, menu Menu) error {
 	_, err := menuCall(ctx, instanceID, "set", menu)
 	return err
 }
 
-// Get 读取平台当前菜单，同时保留部分条目与平台、传输错误。
-func Get(ctx context.Context, instanceID string, scope Scope, languageCode string) ([]Item, error) {
+// GetMenu reads the platform's current command menu and preserves any partial entries with the error.
+//
+//	items, err := command.GetMenu(ctx, instanceID, command.Scope{}, "")
+//
+// An empty languageCode selects the platform default.
+func GetMenu(ctx context.Context, instanceID string, scope Scope, languageCode string) ([]Item, error) {
 	response, err := menuCall(ctx, instanceID, "get", Menu{Scope: scope, LanguageCode: languageCode})
 	return convert.MenuFromProto(&pb.CommandMenu{Commands: response.GetCommands()}).Commands, err
 }
 
-// Delete 删除明确指定的 scope 与 language；仅手动模式允许。
-func Delete(ctx context.Context, instanceID string, scope Scope, languageCode string) error {
+// DeleteMenu deletes the platform command menu at the given scope and language.
+//
+//	err := command.DeleteMenu(ctx, instanceID, command.Scope{}, "")
+//
+// Core permits deletion in manual mode only. An empty languageCode selects the platform default.
+func DeleteMenu(ctx context.Context, instanceID string, scope Scope, languageCode string) error {
 	_, err := menuCall(ctx, instanceID, "delete", Menu{Scope: scope, LanguageCode: languageCode})
 	return err
 }
 
-// Status 读取 Core 保存的状态，不查询远端或启动额外同步。
-func Status(ctx context.Context, instanceID string) (State, error) {
+// MenuStatus reads the persisted platform command menu state.
+//
+//	status, err := command.MenuStatus(ctx, instanceID)
+//
+// It reads Core's snapshot without querying the platform or triggering a sync.
+func MenuStatus(ctx context.Context, instanceID string) (State, error) {
 	response, err := menuCall(ctx, instanceID, "status", Menu{})
 	if err != nil {
 		return State{}, err
@@ -97,8 +109,13 @@ func Status(ctx context.Context, instanceID string) (State, error) {
 	return out, nil
 }
 
-// Sync 在自动模式全量重建活跃聊天及受管 default 菜单；手动模式重新处理清理与就绪通知。
-func Sync(ctx context.Context, instanceID string) error {
+// SyncMenu resynchronizes platform command menus for an instance.
+//
+//	err := command.SyncMenu(ctx, instanceID)
+//
+// Automatic mode rebuilds active chat and managed default menus. Manual mode revisits
+// cleanup and emits the ready notification.
+func SyncMenu(ctx context.Context, instanceID string) error {
 	_, err := menuCall(ctx, instanceID, "sync", Menu{})
 	return err
 }

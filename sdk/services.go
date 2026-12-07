@@ -13,12 +13,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
-
-type serviceRegistry = registry.Services[*RPCContext, permissionapi.Permission]
-type serviceRoute = registry.Service[*RPCContext]
 
 // collectServices 重建根插件的服务、Schema 和诊断，写入 reg.services；返回全部登记错误。
 func collectServices(root *Plugin, reg *registration) error {
@@ -127,7 +123,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	// 2. 将父请求绑定到 Handler 有效期；恢复 panic 时记录完整堆栈。
 	ctx = registry.WithStreamID(ctx, request.GetStreamId())
 	ctx, cancel := context.WithCancel(ctx)
-	c := &invocation{plugin: service.Plugin.(*Plugin), subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
+	c := &invocation{plugin: service.Plugin, subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
 	c.freezeProfile(request.GetContext())
 	chain := request.GetContext().GetPluginChain()
 	pluginID, _, _ := registry.Runtime(ctx)

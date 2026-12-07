@@ -28,7 +28,7 @@ goal.Cancel(ctx, id string) (Goal, error)
 - 默认每次 Run 结束后，由独立模型评估条件和已记录的执行证据。
 - 评估结果为 `NotMet`、`Met`、`Impossible`，均包含原因；`NotMet` 的原因作为下一次 Run 的指导。
 - 指定 Checker 时，由其结果决定验收。
-- Checker 注册函数接受 `sdk.Registrar`，输入包含 Goal 条件及已记录的执行步骤，返回同一评估结构。
+- 用 `p.AgentHook(goal.Checker, id).Handle(check)` 登记 Checker。回调接收 Goal 条件与已记录的步骤，返回同一评估结构。需要自定义访问范围、权限或重入时，用 `p.RPC(goal.Checker(id))` 登记并显式设置所需选项。
 - 运行或评估发生操作错误时暂停并保存原因，等待恢复。
 - `Pause` 协作取消当前 Run并保存已确认步骤；`Cancel` 进入终态。
 - 管理服务按真实创建者插件归属鉴权；Agent 的交互管理入口使用可信用户权限。
@@ -41,7 +41,7 @@ goal.Cancel(ctx, id string) (Goal, error)
 
 ## 对话上下文、投递与 Embedding
 
-钩子的 Builder 与 ObserverBuilder 均提供链式 Optional()，转交 rpc.Builder.Optional()；缺省为 required，声明通过 Descriptor.Optional 回读。
+修改与观察钩子都可用 `.Optional()` 标记为可选。缺省为 required，发现服务时通过 `Descriptor.Optional` 读取。
 
 Meta 追加 Session string（json: session,omitempty，会话 SID，仅对话轮次与定时任务有值）、HistoryKey string（history_key,omitempty，Agent 历史键，仅对话轮次有值）、Persona string（persona,omitempty，本轮人格名，内置缺省提示时为空）。
 

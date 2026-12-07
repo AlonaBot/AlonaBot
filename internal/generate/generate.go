@@ -33,7 +33,6 @@ import (
 )
 
 const sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
-const toolPath = sdkPath + "/tool"
 
 // Options 指定构建入口和目标环境。
 type Options struct {

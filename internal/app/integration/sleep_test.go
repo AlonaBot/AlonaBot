@@ -47,12 +47,12 @@ func sleeperPlugin() *sdk.Plugin {
 		time.Sleep(1500 * time.Millisecond) // 跨过一次空闲检查，处理中的组件不应休眠。
 		return message.Text("nudged"), record(c, "command")
 	})
-	rpc.Register(p, rpc.JSON[note, note](sleeperID+"/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in note) (note, error) {
+	p.RPC(rpc.JSON[note, note](sleeperID + "/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in note) (note, error) {
 		return in, record(c, "service")
 	})
-	toolapi.Register(p, toolapi.Tool[note, note]{Descriptor: toolapi.Descriptor{Name: "echo", Description: "Echo the value", Access: toolapi.AccessPublic},
-		Handler: func(c *sdk.ToolContext, in note) (note, error) { return in, record(c, "tool") }})
-	taskapi.On(p, remind).Handle(func(c *sdk.TaskContext, args reminder) error {
+	p.Tool(toolapi.Descriptor{Name: "echo", Description: "Echo the value", Access: toolapi.AccessPublic}).
+		Handle(func(c *sdk.ToolContext, in note) (note, error) { return in, record(c, "tool") })
+	p.OnTask(remind).Handle(func(c *sdk.TaskContext, args reminder) error {
 		if err := record(c, "task"); err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func sleeperPlugin() *sdk.Plugin {
 		err = db.QueryRowContext(c, "SELECT count(*), count(DISTINCT kind) FROM events WHERE kind GLOB ?", kind).Scan(&count, &distinct)
 		return message.Text(fmt.Sprintf("%d of %d", count, distinct)), err
 	})
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		index := r.URL.Query().Get("index")
 		if err := record(r.Context(), "http "+index); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

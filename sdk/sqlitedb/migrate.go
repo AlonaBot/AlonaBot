@@ -21,9 +21,6 @@ type Migration struct {
 	Up func(context.Context, *sql.Tx) error
 }
 
-// LedgerTable 指定框架保留的迁移完成表名。
-const LedgerTable = dbhook.LedgerTable
-
 // checkMigrations 要求迁移 ID 非零且严格递增，并且每项都登记 Up 回调。
 func checkMigrations(migrations []Migration) error {
 	var last uint32
@@ -36,16 +33,16 @@ func checkMigrations(migrations []Migration) error {
 	return nil
 }
 
-// AppliedMigrations 返回账本中全部已完成 ID，按升序排列；账本不存在时返回空。
-func AppliedMigrations(ctx context.Context, db *sql.DB) ([]uint32, error) {
+// appliedMigrations lists completed IDs in ascending order. A missing ledger returns no IDs.
+func appliedMigrations(ctx context.Context, db *sql.DB) ([]uint32, error) {
 	var exists bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)", LedgerTable).Scan(&exists); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?)", dbhook.LedgerTable).Scan(&exists); err != nil {
 		return nil, err
 	}
 	if !exists {
 		return nil, nil
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id FROM "+LedgerTable+" ORDER BY id")
+	rows, err := db.QueryContext(ctx, "SELECT id FROM "+dbhook.LedgerTable+" ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -61,10 +58,10 @@ func AppliedMigrations(ctx context.Context, db *sql.DB) ([]uint32, error) {
 	return ids, rows.Err()
 }
 
-// RunVersioned 依次执行未完成的步骤，返回本次新完成的 ID。
-// 每步 Up 与账本记录在同一事务提交，失败即回滚该步并停止。
-// Up 须使用传入的 tx，在事务内等待此单连接池的独立查询会自锁。
-func RunVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]uint32, error) {
+// runVersioned executes pending steps in order and returns the IDs completed in this run.
+// Each Up function and ledger entry share a transaction. A failed step rolls back and stops later steps.
+// Up must use the supplied transaction to avoid waiting on the same dedicated connection.
+func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]uint32, error) {
 	// 1. 校验全部声明后建立账本并读取已完成的 ID。
 	if err := checkMigrations(migrations); err != nil {
 		return nil, err
@@ -72,7 +69,7 @@ func RunVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]ui
 	if _, err := db.ExecContext(ctx, dbhook.LedgerDDL); err != nil {
 		return nil, fmt.Errorf("create migration ledger: %w", err)
 	}
-	applied, err := AppliedMigrations(ctx, db)
+	applied, err := appliedMigrations(ctx, db)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +107,7 @@ func runMigration(ctx context.Context, db *sql.DB, migration Migration) (err err
 	if err := migration.Up(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO "+LedgerTable+" (id, applied_at) VALUES (?, ?)", migration.ID, time.Now().UnixMilli()); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO "+dbhook.LedgerTable+" (id, applied_at) VALUES (?, ?)", migration.ID, time.Now().UnixMilli()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -143,10 +140,10 @@ func Migrations(p *sdk.Plugin, list []Migration) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := RunVersioned(ctx, db, list); err != nil {
+		if _, err := runVersioned(ctx, db, list); err != nil {
 			return nil, err
 		}
-		ids, err := AppliedMigrations(ctx, db)
+		ids, err := appliedMigrations(ctx, db)
 		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED, CompletedMigrationIds: ids}, err
 	}})
 }

@@ -92,7 +92,7 @@ func New()*sdk.Plugin{
  p:=sdk.NewPlugin()
  p.Command("hello").Description("Probe native media resources").Handle(func(*sdk.CommandContext)error{return nil})
  reports:=make(chan resourceReport,1)
- p.On(example.MediaReceived.Subscription()).Handle(func(c *sdk.EventContext,payload *example.MediaCard)(err error){
+ p.On(example.MediaReceived).Handle(func(c *sdk.EventContext,payload *example.MediaCard)(err error){
   var report resourceReport
   defer func(){if err!=nil{report.Error=err.Error()};reports<-report}()
   report.Token=payload.Image.Incoming.Token
@@ -103,7 +103,7 @@ func New()*sdk.Plugin{
   report.Result,err=c.Send(example.ImageCard.Segment(*payload))
   return err
  })
- web.Register(p, web.Route{Method: http.MethodGet, Path: "/resource-result", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ p.HTTP(web.Route{Method: http.MethodGet, Path: "/resource-result", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   select{case result:=<-reports:if err:=json.NewEncoder(w).Encode(result);err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError)};case <-r.Context().Done():return}
  })})
  return p

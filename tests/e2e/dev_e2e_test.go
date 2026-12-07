@@ -356,7 +356,7 @@ func New() *Loopback { return &Loopback{clients: map[string]adapter.Core{}} }
 func (a *Loopback) Registry()*adapter.Registry[*instance]{return adapter.NewRegistry[*instance]("loopback")}
 // RegisterHTTP 登记向回环账号交付命令的私有路由。
 func (a *Loopback) RegisterHTTP(routes web.Registrar) {
- web.Register(routes, web.Route{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+ routes.HTTP(web.Route{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))

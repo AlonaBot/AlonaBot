@@ -96,8 +96,8 @@ func ledgerPlugin() *sdk.Plugin {
 		tasks, err := remind.List(c)
 		return message.Text(fmt.Sprintf("%s history=%d tasks=%d token=%s", content, len(history), len(tasks), p.Config().String("token"))), err
 	})
-	taskapi.On(p, remind).Handle(func(*sdk.TaskContext, reminder) error { return nil })
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/show", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.OnTask(remind).Handle(func(*sdk.TaskContext, reminder) error { return nil })
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/show", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, err := show(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

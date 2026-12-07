@@ -11,8 +11,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Registrar 接受插件、子插件和 Adapter 启动回调收到的登记器。
-type Registrar = registry.HTTPOwner
+// Registrar registers HTTP routes for a plugin or an Adapter startup callback.
+type Registrar interface {
+	registry.HTTPOwner
+	HTTP(route Route)
+}
 
 // Auth 指定 HTTP 路由的认证方式；零值使用 Core 会话认证。
 type Auth int32
@@ -46,14 +49,6 @@ type Route struct {
 	Auth        Auth
 	PageTitle   string // 非空时显示在页面目录，并为翻译提供英文缺省值。
 	PagePurpose PagePurpose
-}
-
-// Register 按值登记路由，声明错误在组件启动时汇总；owner 冻结后登记会 panic。
-func Register(owner Registrar, route Route) {
-	registry.RegisterHTTP(owner, registry.HTTPRoute{
-		Method: route.Method, Path: route.Path, Handler: route.Handler,
-		Auth: pb.HttpAuthMode(route.Auth), PageTitle: route.PageTitle, PagePurpose: string(route.PagePurpose),
-	})
 }
 
 // AdminGrant 读取请求携带的管理凭证，供当前 Handler 调用管理服务；头缺失时返回空串。

@@ -361,7 +361,7 @@ func main(){
   _,err=db.ExecContext(ctx,"CREATE TABLE IF NOT EXISTS value (n INTEGER)");return err
  })
  p.OnReady(func(context.Context)error{if _,err:=os.Stat("fail-ready");err==nil{return fmt.Errorf("fixture ready failed")}else if !os.IsNotExist(err){return err};return nil})
- web.Register(p, web.Route{Method: "GET", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,"active")})})
+ p.HTTP(web.Route{Method: "GET", Path: "/value", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){fmt.Fprint(w,"active")})})
  if err:=sdk.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}
 }
 `

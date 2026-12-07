@@ -130,8 +130,8 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	}
 	configuration.bindResources(binding)
 
-	routes := registry.NewAdapterHTTPState()
-	if registrar, ok := owner.(interface{ RegisterHTTP(registry.HTTPOwner) }); ok {
+	routes := &adapterHTTPRegistration{registry.NewAdapterHTTPState()}
+	if registrar, ok := owner.(adapter.HTTPRegistrar); ok {
 		registrar.RegisterHTTP(routes)
 	}
 	registry.FreezeHTTP(routes)
@@ -509,7 +509,7 @@ func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound
 		r.mu.Unlock()
 		return wire.Response{Err: safe}
 	}
-	source, supported := entry.instance.(adapter.MediaSource)
+	source, supported := entry.instance.(adapter.PlatformFileReader)
 	config := entry.config
 	r.mu.Unlock()
 	if !supported {
@@ -741,7 +741,7 @@ func (r *adapterRuntime) instanceCapabilities(id string, instance adapter.Instan
 		}
 		capabilities = append(capabilities, capability)
 	}
-	if _, ok := instance.(adapter.MediaSource); ok {
+	if _, ok := instance.(adapter.PlatformFileReader); ok {
 		capabilities = append(capabilities, &pb.Capability{Name: adapterops.MediaCapability, Version: adapterops.Version, Supported: true})
 	}
 	return capabilities

@@ -51,7 +51,7 @@ func newChainProbe() *chainProbe {
 // node 登记一个服务节点；中间节点继续调用，终点执行探针动作。
 func (p *chainProbe) node(id string) development.Component {
 	plugin := sdk.NewPlugin()
-	rpc.Register(plugin, rpc.JSON[hop, hopResult](id+"/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in hop) (hopResult, error) {
+	plugin.RPC(rpc.JSON[hop, hopResult](id + "/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in hop) (hopResult, error) {
 		out, err := p.next(c, c, in)
 		deadline, _ := c.Deadline()
 		out.Seen = append(out.Seen, fmt.Sprintf("%s from %s for %s in %s until %d", id, c.Caller(), c.User(), c.Session(), deadline.UnixMilli()))
@@ -197,7 +197,7 @@ const remoteID = "remote"
 func remotePlugin() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	var calls atomic.Int32
-	rpc.Register(p, rpc.JSON[note, note](remoteID+"/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in note) (note, error) {
+	p.RPC(rpc.JSON[note, note](remoteID + "/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in note) (note, error) {
 		call := calls.Add(1)
 		switch in.Value {
 		case "relay":
@@ -216,7 +216,7 @@ func TestServiceProcess(t *testing.T) {
 		t.Run(fmt.Sprintf("stdio=%v", stdio), func(t *testing.T) {
 			entered, ended := make(chan struct{}, 1), make(chan struct{}, 1)
 			caller := sdk.NewPlugin()
-			rpc.Register(caller, rpc.JSON[note, note]("caller/hold")).Access(rpc.AccessPublic).Reentrant().Handle(func(c *sdk.RPCContext, _ note) (note, error) {
+			caller.RPC(rpc.JSON[note, note]("caller/hold")).Access(rpc.AccessPublic).Reentrant().Handle(func(c *sdk.RPCContext, _ note) (note, error) {
 				entered <- struct{}{}
 				<-c.Done()
 				ended <- struct{}{}
@@ -276,10 +276,10 @@ const (
 // agentPlugin 回显可信调用方，并提供只开放给 Core 的模型选项。
 func agentPlugin(id string) *sdk.Plugin {
 	p := sdk.NewPlugin()
-	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
+	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 		return llm.Response{Text: id + " answers " + c.Caller() + ": " + request.Messages[0].Text}, nil
 	})
-	optionsapi.Serve(p, "models", func(context.Context, optionsapi.Query) (optionsapi.Page, error) {
+	p.ConfigOptions("models", func(context.Context, optionsapi.Query) (optionsapi.Page, error) {
 		return optionsapi.Page{Options: []optionsapi.Option{{Value: id, Label: id}}}, nil
 	})
 	return p
@@ -325,14 +325,14 @@ func TestServiceExtensions(t *testing.T) {
 	relay := rpc.JSON[llm.Request, llm.Response]("@agent/relay")
 
 	// 1. 插件回调 Agent，Agent 再次进入同一插件；两侧都标记重入。
-	rpc.Register(plugin, rpc.JSON[llm.Request, llm.Response]("/echo")).Access(rpc.AccessAllowlist, "@agent").Reentrant().Optional().Priority(5).
+	plugin.RPC(rpc.JSON[llm.Request, llm.Response]("/echo")).Access(rpc.AccessAllowlist, "@agent").Reentrant().Optional().Priority(5).
 		Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 			if c.Reentrant() {
 				return llm.Response{Text: "reentered by " + c.Caller()}, nil
 			}
 			return relay.Call(c, request)
 		})
-	rpc.Register(agent, rpc.JSON[llm.Request, llm.Response]("/relay")).Access(rpc.AccessPublic).Reentrant().
+	agent.RPC(rpc.JSON[llm.Request, llm.Response]("/relay")).Access(rpc.AccessPublic).Reentrant().
 		Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
 			if !c.Reentrant() {
 				return llm.Response{}, errors.New("agent callback did not report reentry")
@@ -342,7 +342,7 @@ func TestServiceExtensions(t *testing.T) {
 
 	// 2. 流式服务可返回完整结果、带业务错误的结果，或在接收方拒收后取消。
 	parts := []string{"one", "two", "three"}
-	rpc.RegisterStream(plugin, rpc.StreamJSON[llm.Request, llm.Delta, llm.Response]("/stream")).Access(rpc.AccessAllowlist, "@agent").
+	plugin.RPCStream(rpc.StreamJSON[llm.Request, llm.Delta, llm.Response]("/stream")).Access(rpc.AccessAllowlist, "@agent").
 		Handle(func(c *sdk.RPCContext, request llm.Request, emit func(llm.Delta) error) (llm.Response, error) {
 			for index, text := range parts {
 				if err := emit(llm.Delta{RequestID: "extensions", Sequence: uint64(index), Text: text}); err != nil {

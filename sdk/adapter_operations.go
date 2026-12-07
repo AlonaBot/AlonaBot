@@ -68,7 +68,7 @@ func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabiliti
 	case adapterops.DeleteRPC:
 		_, supported = instance.(adapter.Deleter)
 	case adapterops.MediaReadRPC:
-		_, supported = instance.(adapter.MediaSource)
+		_, supported = instance.(adapter.PlatformFileReader)
 	case adapterops.NodesRPC:
 		_, supported = instance.(adapter.NodesReader)
 	case adapterops.SyncRPC:

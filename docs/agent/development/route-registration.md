@@ -1,4 +1,4 @@
-# 登记命令、消息、事件和定时任务
+# 在插件上登记回调和服务
 
 命令的参数类型及顺序由回调函数决定，参数名默认取自回调，也可用 `Args` 指定。命令回调的 Context 写错时，`alonabot check` 和 `alonabot build` 报出文件与行号。文本匹配、正则、Raw 和定时任务写错时编译不过。
 
@@ -43,15 +43,15 @@ p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.RegexContext) error {
 | `p.On(event.MessageCreated)` 的回调调用 `c.Text()` | 保留登记入口，接收 `*message.CreatedPayload` 并读取 `e.Chain.Text()`，或改用 `OnMessage` |
 | 事件和延续回调调用 `c.CommandConsumed()` | 用 `.Rule(rule.NotCommand())` 只匹配尚未被命令层消费的消息。自定义 Rule 仍可读取 `c.CommandConsumed()` |
 | `p.On(event.BotOnline)`、`p.On(event.BotOffline)`、`p.On(event.CommandMenuReady)` | 在 `p.OnAccount(...)` 上登记，使用 `*sdk.AccountContext` |
-| `p.On(event.ButtonClicked)` | 用 `button.On(p, action)` 登记签发动作对应的点击回调 |
+| `p.On(event.ButtonClicked)` | 用 `p.OnButton(action)` 登记签发动作对应的点击回调 |
 | `button.On(p, action)` 回调使用 `*sdk.EventContext` | 使用 `*sdk.ButtonContext`，删去 `.Priority(...)` 和 `c.StopPropagation()`。按钮仍可开启延续 |
 | `p.PreEvent(event.MessageDeleted)` 或 `p.PreEvent(event.ButtonClicked)` 的回调返回载荷 | 回调只返回 `error`。用 `c.StopPropagation()` 拦截 |
 | PreEvent 调用 `c.CommandConsumed()` | 删去该判断，PreEvent 执行时命令尚未匹配 |
 | `p.PreEvent(event.BotOnline)` 或 `p.PreEvent(event.BotOffline)` 回调使用 `*sdk.PreEventContext` | 改用 `*sdk.AccountPreEventContext`。用返回值改写载荷，返回 nil 载荷沿用当前内容 |
-| `event.Scheduled`、`sdk.Scheduled` | 用 `Every`、`Cron` 或 `task.On` 登记任务，通过 `TaskContext.Event()` 读取调度载荷 |
+| `event.Scheduled`、`sdk.Scheduled` | 用 `Every`、`Cron` 或 `p.OnTask(task)` 登记任务，通过 `TaskContext.Event()` 读取调度载荷 |
 | `OperationSpec.DefaultPolicy: tool.PolicyConfirm` 或 `tool.PolicyAllow` | 使用 `tool.DefaultConfirm` 或 `tool.DefaultAllow`。读取生效策略时继续比较 `tool.PolicyConfirm` 或 `tool.PolicyAllow` |
 
-普通事件回调可以省略载荷形参。对会话事件的组装器调用 `Continue()` 后，回调的第一个参数改为 `*sdk.ContinuationContext`，载荷类型保留。将事件保存在变量中时让 Go 推导事件声明的具体类型。`event.Type` 和兼容别名 `sdk.EventType` 可保存事件的通用描述，登记需要具体声明上的载荷类型。`event.Define[T]` 的结果及其 `Subscription()` 都可用于 `On` 和 `PreEvent`。
+普通事件回调可以省略载荷形参。对会话事件的组装器调用 `Continue()` 后，回调的第一个参数改为 `*sdk.ContinuationContext`，载荷类型保留。将事件保存在变量中时让 Go 推导事件声明的具体类型。`event.Type` 可保存事件的通用描述，登记需要具体声明上的载荷类型。`event.Event[T]` 的结果可直接用于 `On` 和 `PreEvent`。
 
 账号事件没有触发者，给旧路由设置非空权限会一直拒绝回调。迁移到 `OnAccount` 时删去 `.Permission(...)`，平台筛选继续使用 `.Rule(rule.FromAdapterIDs(...))`。账号回调在当前调用内执行，移除旧的 `.Continue()`。需要向会话发消息时，用 `c.SendTo(session, content)` 显式指定目标。会话事件的扩展载荷可省略目标，此时 `Reply` 返回 `NO_DEFAULT_TARGET`。
 
@@ -73,4 +73,110 @@ p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.
 })
 ```
 
-`Scope` 可复用插件和子插件的命令、消息、定时、出站 Hook、配置和分类包登记入口。辅助函数要调用泛型方法 `On`、`OnAccount` 或 `PreEvent` 时，接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。
+`Scope` 可复用插件和子插件的命令、消息、定时、出站 Hook 和配置。需要调用泛型方法的辅助函数接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。
+
+## 迁移分类包的登记入口
+
+从插件或子插件调用登记方法。泛型参数由声明的静态类型推断，工具的输入和输出由 `Handle` 参数推断。声明仍可保存到变量中。
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `button.On(p, action).Handle(fn)` | `p.OnButton(action).Handle(fn)` |
+| `task.On(p, t).Handle(fn)` | `p.OnTask(t).Handle(fn)` |
+| `pubsub.Subscribe(p, e).Handle(fn)` | `p.Subscribe(e).Handle(fn)` |
+| `rpc.Register(p, method).Handle(fn)` | `p.RPC(method).Handle(fn)` |
+| `rpc.RegisterStream(p, stream).Handle(fn)` | `p.RPCStream(stream).Handle(fn)` |
+| `tool.Register(p, tool.Tool[In, Out]{Descriptor: d, Handler: fn})` | `p.Tool(d).Handle(fn)` |
+| `web.Register(p, route)` | `p.HTTP(route)`。Adapter 在 `RegisterHTTP(routes web.Registrar)` 内用 `routes.HTTP(route)` |
+| `options.Serve(p, name, fn)` | `p.ConfigOptions(name, fn)` |
+| `hook.BeforeRun(p, id).Handle(fn)` 等修改阶段 | `p.AgentHook(hook.BeforeRun, id).Handle(fn)`，其他阶段依此类推 |
+| `hook.OnResponse(p, id).Handle(fn)`、`hook.AfterRun(p, id).Handle(fn)` | `p.AgentObserver(hook.OnResponse, id).Handle(fn)` 或 `p.AgentObserver(hook.AfterRun, id).Handle(fn)` |
+| `goal.Checker(p, id).Handle(fn)` | `p.AgentHook(goal.Checker, id).Handle(fn)` |
+
+修改阶段和 Goal Checker 通过 `AgentHook` 登记时，使用 `Priority`、`Optional`、`Handle`，固定允许 `@agent` 并启用受控重入。需要自定义 RPC 选项时，用 `p.RPC(goal.Checker(id)).Handle(fn)` 登记，并按需显式设置 `.Access(rpc.AccessAllowlist, "@agent")` 和 `.Reentrant()`。
+
+工具组装器需要一个处理函数来推断输入和输出。省略旧声明中的 `Handler` 或把它写成无类型的 `nil` 的写法不再适用。普通和流式 RPC 回调分别沿用 `func(*sdk.RPCContext, In) (Out, error)` 与 `func(*sdk.RPCContext, In, func(Delta) error) (Out, error)`。
+
+SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
+
+### 声明函数改名
+
+| 旧名称 | 新名称 |
+| --- | --- |
+| `button.Define[T]` | `button.Button[T]` |
+| `task.Define[T]` | `task.Task[T]` |
+| `action.Define[P, R]` | `action.Action[P, R]` |
+| `event.Define[T]` | `event.Event[T]` |
+| `pubsub.Define[T]` | `pubsub.Topic[T]` |
+| `permission.Define` | `permission.Platform` |
+| `message.DefineExtension[T]` | `message.ExtensionFormat[T]` |
+
+### 替换旧根包入口
+
+| 旧入口 | 替代入口 |
+| --- | --- |
+| `sdk.Permission` | `permission.Permission` |
+| `sdk.Anyone` | `permission.Anyone` |
+| `sdk.User` | `permission.User` |
+| `sdk.Admin` | `permission.Admin` |
+| `sdk.ChatAdmin` | `permission.ChatAdmin` |
+| `sdk.PermissionName` | `permission.PermissionName` |
+| `sdk.EventType` | `event.Type` |
+| `sdk.MessageFilter` | `event.MessageFilter` |
+| `sdk.MessageCreated` | `event.MessageCreated` |
+| `sdk.MessageEdited` | `event.MessageEdited` |
+| `sdk.MessageDeleted` | `event.MessageDeleted` |
+| `sdk.ButtonClicked` | `event.ButtonClicked` |
+| `sdk.MemberJoined` | `event.MemberJoined` |
+| `sdk.MemberLeft` | `event.MemberLeft` |
+| `sdk.ReactionAdded` | `event.ReactionAdded` |
+| `sdk.BotOnline` | `event.BotOnline` |
+| `sdk.BotOffline` | `event.BotOffline` |
+| `sdk.CommandInvoked` | `event.CommandInvoked` |
+| `sdk.CommandMenuReady` | `event.CommandMenuReady` |
+| `sdk.AdapterEvent` | `event.Event` |
+| `sdk.Any` | `rule.Any` |
+| `sdk.ToMe` | `rule.ToMe` |
+| `sdk.NotCommand` | `rule.NotCommand` |
+| `sdk.Send` | `send.Send` |
+| `sdk.SendText` | `send.SendText` |
+| `sdk.SendOption` | `send.Option` |
+| `sdk.Via` | `send.Via` |
+| `sdk.RequireOriginalSegmentIndexes` | `send.RequireOriginalSegmentIndexes` |
+| `sdk.Edit` | `send.Edit` |
+| `sdk.Delete` | `send.Delete` |
+| `sdk.ReadNodes` | `send.ReadNodes` |
+| `sdk.DescribeMessage` | `send.DescribeMessage` |
+| `sdk.CheckMessage` | `send.CheckMessage` |
+| `sdk.PluginDataDir` | `component.DataDir` |
+| `sdk.PackageDir` | `component.PackageDir` |
+| `sdk.ProfileOverrides` | `config.ProfileOverrides` |
+| `sdk.T` | `i18n.T` |
+
+### 其他接口改名
+
+| 旧名称 | 新名称与用途 |
+| --- | --- |
+| `tool.Confirm` | `tool.Authorize`。策略允许时返回 nil，拒绝时报错，要求确认时询问用户 |
+| `tool.ConfirmRequired` | `tool.RequireConfirmation`。即使策略允许也询问用户，拒绝优先 |
+| `command.Set`、`command.Get`、`command.Delete`、`command.Status`、`command.Sync` | `command.SetMenu`、`command.GetMenu`、`command.DeleteMenu`、`command.MenuStatus`、`command.SyncMenu`。操作平台命令菜单 |
+| `CommandBuilder.Silent()` | `CommandBuilder.NoUsage()`。关闭参数错误时的用法回复，处理函数的回复照常发送 |
+| `c.Editing()` | `c.EditingRef()`。返回正在编辑的消息句柄，发送时返回空串 |
+| `command.Param.Variadic` | `command.Param.RawTail`。标记接收剩余原文的参数，对应组装器的 `RawTail()` |
+| `adapter.MediaSource` | `adapter.PlatformFileReader`。读取平台文件的可选 Adapter 接口 |
+| `Harness.Background()`、`Harness.WaitBackground(...)` | `Harness.TakeBackgroundSends()`、`Harness.WaitBackgroundSends(...)`。取走后台发送记录，之后的调用只返回尚未取走的记录 |
+
+### 移除的接口
+
+| 旧入口 | 迁移方式 |
+| --- | --- |
+| `sdk.Registrar` | 仅需共用非泛型入口时使用 `sdk.Scope`。调用泛型登记方法时接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。Adapter 的 HTTP 回调仍接收 `web.Registrar` |
+| `event.AdapterEvent`、`Definition.Subscription()` | 用 `event.Event[T]` 声明，直接将结果交给 `On` 或 `PreEvent` |
+| `action.Definition.DecodeResult`、`action.Definition.CallRaw`、`action.FromRaw` | 用 `Definition.Call` 获取 `Result.Value` 和 `Result.Raw` |
+| `message.FromFormat`、`adapter.ExtensionFrom` | 用共享定义的 `Segment` 方法构造片段，用 `adapter.Handle` 登记并绑定扩展 |
+| `gormdb.OpenSQLite` | 通过 `gormdb.Open` 访问受管连接 |
+| `sqlitedb`、`gormdb` 的 `RunVersioned`、`AppliedMigrations`、`LedgerTable` | 用各自的 `Migrations` 登记迁移，SDK 管理执行和账本 |
+| `sqlitedb.ReadPragmas`、`PragmaValues` | SDK 在打开连接时回读并核对设置 |
+| `gormdb.ModeNone`、`ModeSelf`、`ModeVersioned` | 在 manifest 的 `migration_mode` 中使用 `none`、`self` 或 `versioned` |
+| `adapter.MenuScopeType`、`MenuDefault`、`MenuChat`、`MenuAdministrators`、`MenuMember` | 使用 `command` 包的同名类型和常量 |
+| `rpc.CapabilityRoleAccess`、`rpc.CapabilityReentrant` | SDK 在登记和调用时协商所需能力 |

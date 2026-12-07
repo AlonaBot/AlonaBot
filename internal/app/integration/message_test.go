@@ -114,7 +114,7 @@ func TestSendHooks(t *testing.T) {
 				observed.add(fmt.Sprintf("%s %v", id, errcode.Of(err)))
 				return nil
 			}
-			observed.add(fmt.Sprintf("%s %s editing=%q", id, result.PrimaryPlatformMessageID, c.Editing()))
+			observed.add(fmt.Sprintf("%s %s editing=%q", id, result.PrimaryPlatformMessageID, c.EditingRef()))
 			return errors.New("observer diagnostics do not affect the send")
 		})
 	}
@@ -178,14 +178,14 @@ func TestButtonClick(t *testing.T) {
 	type choice struct {
 		Value string `json:"value"`
 	}
-	action := buttonapi.Define[choice]("choose")
+	action := buttonapi.Button[choice]("choose")
 	var clicks journal
 	plugin := func(id string) development.Component {
 		p := sdk.NewPlugin()
 		p.Command("menu-" + id).Handle(func(*sdk.CommandContext) (message.Content, error) {
 			return message.Chain{message.Text("menu"), message.Buttons([]message.Button{action.Button("Choose", choice{Value: "kept"})})}, nil
 		})
-		buttonapi.On(p, action).Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.ButtonContext, value choice) error {
+		p.OnButton(action).Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.ButtonContext, value choice) error {
 			clicks.add(id + ":" + c.Event().Actor.ExternalUserID + ":" + value.Value)
 			return nil
 		})

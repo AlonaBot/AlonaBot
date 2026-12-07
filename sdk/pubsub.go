@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -12,12 +13,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	internaldecl "github.com/AlonaBot/AlonaBot/sdk/internal/declaration"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/pubsub"
 	"google.golang.org/protobuf/proto"
 )
-
-type subscriptionRegistry = registry.Subscriptions[*SubscriptionContext]
-type subscriptionRoute = registry.Subscription[*SubscriptionContext]
 
 // collectSubscriptions 清空本轮订阅登记和错误后重放构建器，将已完成的订阅写入注册快照并返回聚合错误。
 func collectSubscriptions(root *Plugin, reg *registration) error {
@@ -164,7 +164,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 
 	// 2. 回调没有入站 Event/Actor、默认 Target 或父调用编号，后续调用仅带订阅插件身份。
 	ctx, cancel := context.WithCancel(a.lifetime)
-	c := &invocation{plugin: sub.Plugin.(*Plugin), subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}
+	c := &invocation{plugin: sub.Plugin, subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}
 	c.freezeProfile(nil)
 	bindServiceContext(c)
 	c.active.Store(true)
@@ -179,3 +179,89 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		c.Logger().Error("subscription callback returned an error", "error", err)
 	}
 }
+
+// Subscribe starts registering a serial callback for a typed topic.
+//
+//	p.Subscribe(notes).Handle(onNote)
+func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
+	return registerSubscription[T](&p.scope, topic)
+}
+
+// Subscribe starts registering a serial callback for a typed topic.
+//
+//	sub.Subscribe(notes).Handle(onNote)
+func (s *SubPlugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
+	return registerSubscription[T](&s.scope, topic)
+}
+
+// subscriptionBuilder collects a typed subscription.
+type subscriptionBuilder[T any] struct {
+	scope       *pluginScope
+	routeID     string
+	eventName   string
+	handles     int
+	afterHandle bool
+	handler     func(*SubscriptionContext, T) error
+}
+
+// registerSubscription preserves registration order and uses the full event name as the default route ID.
+func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscriptionBuilder[T] {
+	scope.plugin.checkRegistration()
+	r := &scope.plugin.subscriptions
+	name := internaldecl.Topic[T](e).Name()
+	s := &subscriptionBuilder[T]{scope: scope, routeID: name, eventName: name}
+	r.Pending = append(r.Pending, func() error {
+		if s.handles != 1 || s.afterHandle {
+			return fmt.Errorf("subscription route %q has invalid Handle sequence", s.routeID)
+		}
+		if s.handler == nil {
+			return fmt.Errorf("handler for subscription route %q is nil", s.routeID)
+		}
+		handler := s.handler // Freeze the callback for this session.
+		id, version, err := registry.JSONType[T]()
+		if err != nil {
+			return fmt.Errorf("subscription route %q: %w", s.routeID, err)
+		}
+		id = registry.SchemaID(scope.plugin.binding.Resources.ServiceSchemas, scope.plugin.binding.Entry, id)
+		r.Subscriptions = append(r.Subscriptions, subscriptionRoute{Plugin: scope.plugin, SubID: scope.subID, Descriptor: &pb.RouteDescriptor{
+			RouteId: s.routeID, Kind: pb.RouteKind_ROUTE_KIND_BUS_SUBSCRIPTION, DefaultEnabled: true,
+			Spec: &pb.RouteDescriptor_BusSubscription{BusSubscription: &pb.BusSubscriptionSpec{EventName: s.eventName, SchemaId: id, SchemaVersion: version, CallbackRouteId: s.routeID}},
+		}, Invoke: func(c *SubscriptionContext, payload []byte) error {
+			var input T
+			if err := json.Unmarshal(payload, &input); err != nil {
+				c.Logger().Warn("decode bus event payload failed", "error", err)
+				return nil
+			}
+			return handler(c, input)
+		}})
+		return nil
+	})
+	return s
+}
+
+// ID overrides the route ID, which defaults to the full event name.
+//
+//	p.Subscribe(notes).ID("log-notes").Handle(onNote)
+//
+// Call ID before Handle. Run reports changes made after Handle.
+func (s *subscriptionBuilder[T]) ID(routeID string) *subscriptionBuilder[T] {
+	s.scope.plugin.checkRegistration()
+	if s.handles != 0 {
+		s.afterHandle = true
+	}
+	s.routeID = routeID
+	return s
+}
+
+// Handle binds the callback and ends registration. An invocation has no actor or default target.
+//
+//	p.Subscribe(notes).Handle(onNote)
+//
+// Run rejects missing, repeated and nil callbacks.
+func (s *subscriptionBuilder[T]) Handle(h func(*SubscriptionContext, T) error) {
+	s.scope.plugin.checkRegistration()
+	s.handles++
+	s.handler = h
+}
+
+var _ Builder[func(*SubscriptionContext, int) error] = (*subscriptionBuilder[int])(nil)

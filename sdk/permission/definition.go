@@ -15,8 +15,10 @@ type Reference interface{ Names() []string }
 // Definition 绑定平台权限名称、隐含关系与文案键。
 type Definition struct{ declaration Declaration }
 
-// Define 定义平台权限，默认以完整权限名作为文案键。
-func Define(name string) Definition {
+// Platform declares a platform permission and uses its full name as the default label key.
+//
+//	moderator := permission.Platform("example.moderator").Implies(permission.ChatAdmin)
+func Platform(name string) Definition {
 	return Definition{declaration: Declaration{Name: name, LabelKey: name}}
 }
 

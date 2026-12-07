@@ -8,13 +8,12 @@ type ActionResult[R any] struct {
 	Raw   json.RawMessage
 }
 
-// ActionDefinition 提供动作声明与双向类型化编解码。
+// ActionDefinition declares a platform action, its parameter codec, and its result encoder.
 type ActionDefinition[P, R any] interface {
 	Declaration() ActionDeclaration
 	EncodeParams(params P) (json.RawMessage, error)
 	DecodeParams(data json.RawMessage) (P, error)
 	EncodeResult(result R) (json.RawMessage, error)
-	DecodeResult(data json.RawMessage) (R, error)
 }
 
 // EventDefinition 提供扩展事件的注册声明。

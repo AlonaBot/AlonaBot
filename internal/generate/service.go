@@ -117,7 +117,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
 		if !slices.ContainsFunc(pkg.Imports, func(path string) bool {
 			switch path {
-			case sdkPath, toolPath, rpcPath, webPath:
+			case sdkPath, rpcPath, taskPath, webPath:
 				return true
 			default:
 				_, source := s.syntax[path]
@@ -189,6 +189,7 @@ func checkExportToolchain(cliVersion, projectVersion string) error {
 }
 
 const rpcPath = sdkPath + "/rpc"
+const taskPath = sdkPath + "/task"
 
 const serviceSchemaDraft = "https://json-schema.org/draft/2020-12/schema"
 
@@ -237,7 +238,7 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 	}
 
 	// 2. 从构造器沿实际引用生成 RPC Schema；Tool 与 Task/PubSub 保留独立类型规则。
-	if err := b.rpcSchemasFrom(importer.info, paths); err != nil {
+	if err := b.rpcSchemasFrom(importer, paths); err != nil {
 		return err
 	}
 	b.checkMessageDeclarations(importer.info, paths)
@@ -246,7 +247,6 @@ func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) erro
 
 // checkMessageDeclarations 保留 Task 与 PubSub 的具名类型检查；Task 另要求参数编码为对象。
 func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []string) {
-	const taskPath = sdkPath + "/task"
 	const pubsubPath = sdkPath + "/pubsub"
 
 	// 1. 收集本模块引用的 Task 类型，使依赖模块的对应声明进入同一检查范围。
@@ -274,15 +274,17 @@ func (b *serviceBuilder) checkMessageDeclarations(info *types.Info, paths []stri
 		}
 	}
 
-	// 2. 按源码位置校验实际的 Define 实例；两类声明均无需生成资源。
+	// 2. 按源码位置校验实际的声明函数实例；两类声明均无需生成资源。
 	instances := slices.SortedFunc(maps.Keys(info.Instances), func(a, b *ast.Ident) int { return int(a.Pos() - b.Pos()) })
 	for _, ident := range instances {
 		fn, ok := info.Uses[ident].(*types.Func)
-		if !ok || fn.Pkg() == nil || fn.Name() != "Define" {
+		if !ok || fn.Pkg() == nil {
 			continue
 		}
 		path := fn.Pkg().Path()
-		if path != taskPath && path != pubsubPath {
+		switch {
+		case path == taskPath && fn.Name() == "Task", path == pubsubPath && fn.Name() == "Topic":
+		default:
 			continue
 		}
 		instance := info.Instances[ident]
@@ -318,16 +320,17 @@ type rpcSchemaWalker struct {
 }
 
 // rpcSchemasFrom 索引构建视图中的声明，从本模块展开 RPC 构造器的实际来源。
-func (b *serviceBuilder) rpcSchemasFrom(info *types.Info, paths []string) error {
+func (b *serviceBuilder) rpcSchemasFrom(importer *schemaImporter, paths []string) error {
+	info := importer.info
 	walker := rpcSchemaWalker{builder: b, info: info, declarations: make(map[types.Object][]ast.Node), visited: make(map[types.Object][][]types.Type)}
 
 	// 1. 先索引全部函数体与包级初始值，使 init 能找到其他文件中的辅助函数。
 	var initializers []*types.Func
-	for path, files := range b.scan.syntax {
-		if path == rpcPath {
+	for path := range importer.checked {
+		if path == sdkPath || path == rpcPath {
 			continue // RPC 公开入口由声明身份识别，库内编解码细节无需展开。
 		}
-		for _, file := range files {
+		for _, file := range b.scan.syntax[path] {
 			for _, declaration := range file.Decls {
 				switch declaration := declaration.(type) {
 				case *ast.FuncDecl:
@@ -355,9 +358,10 @@ func (b *serviceBuilder) rpcSchemasFrom(info *types.Info, paths []string) error 
 		walker.indexInitAssignments(function, visited)
 	}
 
-	// 3. 本模块的非泛型函数与包级初始化是扫描入口，外部声明按引用展开。
+	// 3. 本模块的组件源码和显式引入的 SDK 声明是扫描入口，库内登记实现不生成组件资源。
+	roots := rpcSchemaRoots(importer, paths)
 	for _, path := range paths {
-		if path == rpcPath {
+		if path == rpcPath || !roots[path] {
 			continue
 		}
 		for _, file := range b.scan.syntax[path] {
@@ -379,6 +383,28 @@ func (b *serviceBuilder) rpcSchemasFrom(info *types.Info, paths []string) error 
 		}
 	}
 	return nil
+}
+
+// rpcSchemaRoots 排除仅因根 SDK 链接而出现的库包，保留组件直接或经依赖引用的 SDK 声明。
+func rpcSchemaRoots(importer *schemaImporter, paths []string) map[string]bool {
+	roots := make(map[string]bool)
+	var visit func(*types.Package)
+	visit = func(pkg *types.Package) {
+		path := pkg.Path()
+		if path == sdkPath || roots[path] {
+			return
+		}
+		roots[path] = true
+		for _, dependency := range pkg.Imports() {
+			visit(dependency)
+		}
+	}
+	for _, path := range paths {
+		if path != sdkPath && !strings.HasPrefix(path, sdkPath+"/") {
+			visit(importer.checked[path])
+		}
+	}
+	return roots
 }
 
 // indexInitAssignments 沿 init 可达的同包函数记录变量赋值；visited 避免重复索引和递归环。
@@ -523,9 +549,6 @@ func (w *rpcSchemaWalker) inspect(source ast.Node, params *types.TypeParamList, 
 func (w *rpcSchemaWalker) constructor(fn *types.Func, ident *ast.Ident, params *types.TypeParamList, args []types.Type) error {
 	instance := w.info.Instances[ident]
 	switch fn.Origin().Name() {
-	case "Register", "RegisterStream":
-		// inspect 会继续访问实参，沿实际声明值追溯编码。
-		return nil
 	case "JSON", "Proto", "StreamJSON":
 	default:
 		return nil
@@ -712,7 +735,7 @@ func (b *serviceBuilder) toolSchemasFrom(info *types.Info) error {
 		}
 	}
 
-	// 2. 将每次调用的实参传入包装模板，展开到 Register 或 Tool 的具体类型。
+	// 2. 将每次调用的实参传入包装模板，展开到工具 Handle 的具体类型。
 	visited := make(map[*types.Func][][]types.Type)
 	for index := 0; index < len(roots); index++ {
 		use := roots[index]
@@ -830,32 +853,21 @@ func toolMethodInstance(method *types.Func, pos token.Pos) (toolInstantiation, b
 	return toolInstantiation{}, false
 }
 
-// toolSchemaInstance 按原始包与声明身份区分工具类型、注册函数和可展开的泛型函数。
+// toolSchemaInstance 读取工具 Handle 推断的类型，以及普通泛型包装函数的实参。
 func toolSchemaInstance(object types.Object, instance types.Instance, pos token.Pos) (toolInstantiation, bool) {
-	switch object := object.(type) {
-	case *types.TypeName:
-		named, ok := types.Unalias(instance.Type).(*types.Named)
-		if !ok {
-			break
-		}
-		origin := named.Origin().Obj()
-		if origin.Pkg() != nil && origin.Pkg().Path() == toolPath && origin.Name() == "Tool" {
-			return toolInstantiation{args: slices.Collect(named.TypeArgs().Types()), pos: pos}, true
-		}
-	case *types.Func:
-		// 方法用 SelectorExpr 读取接收者实参，泛型方法自身的实参不代表接收者。
-		if object.Signature().Recv() != nil {
-			return toolInstantiation{}, false
-		}
-
-		origin := object.Origin()
-		args := slices.Collect(instance.TypeArgs.Types())
-		if origin.Pkg() != nil && origin.Pkg().Path() == toolPath && origin.Name() == "Register" {
+	function, ok := object.(*types.Func)
+	if !ok {
+		return toolInstantiation{}, false
+	}
+	origin := function.Origin()
+	args := slices.Collect(instance.TypeArgs.Types())
+	if receiver := origin.Signature().Recv(); receiver != nil {
+		if origin.Name() == "Handle" && declarationReceiver(receiver.Type(), sdkPath, "toolBuilder") {
 			return toolInstantiation{args: args, pos: pos}, true
 		}
-		return toolInstantiation{function: origin, args: args, pos: pos}, true
+		return toolInstantiation{}, false
 	}
-	return toolInstantiation{}, false
+	return toolInstantiation{function: origin, args: args, pos: pos}, true
 }
 
 // publishToolSchemas 按输入、输出顺序生成具名 JSON 契约，并要求输入根类型为 object。

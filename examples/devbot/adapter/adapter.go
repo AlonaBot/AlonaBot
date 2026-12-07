@@ -37,7 +37,7 @@ func New() adapter.Adapter[*Instance] {
 
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
-	web.Register(routes, web.Route{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.HTTP(web.Route{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. 验证请求参数并取得目标实例的 Core 连接，锁仅覆盖实例表读取。
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
@@ -77,7 +77,7 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 		w.WriteHeader(http.StatusNoContent)
 	})})
 
-	web.Register(routes, a.mediaRoute())
+	routes.HTTP(a.mediaRoute())
 }
 
 // Start 打开回环账号并登记交付入口。
@@ -150,7 +150,7 @@ type EchoResult struct {
 }
 
 // Echo 定义开发回环平台的会话动作。
-var Echo = action.Define[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
+var Echo = action.Action[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
 
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {

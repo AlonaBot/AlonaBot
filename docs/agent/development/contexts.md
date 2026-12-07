@@ -33,9 +33,9 @@ p.Command("hello").Handle(func(c *sdk.CommandContext) error {
 
 ```go
 type Note struct { Session, Text string }
-var notes = pubsub.Define[Note]("notes/published")
+var notes = pubsub.Topic[Note]("notes/published")
 
-pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
+p.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
     _, err := c.SendTo(note.Session, message.Text(note.Text))
     return err
 })
@@ -46,7 +46,7 @@ pubsub.Subscribe(p, notes).Handle(func(c *sdk.SubscriptionContext, note Note) er
 RPC Handler 支持直接回复，并接收继承的可信用户与会话：
 
 ```go
-rpc.Register(p, rpc.JSON[Note, Note]("/echo")).Handle(
+p.RPC(rpc.JSON[Note, Note]("/echo")).Handle(
     func(c *sdk.RPCContext, note Note) (Note, error) {
         c.Logger().Info("echo requested", "caller", c.Caller())
         return note, nil
@@ -70,14 +70,14 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 
 ## 按能力选择 SDK 包
 
-根包 `sdk` 保留 `Plugin`、`Registrar`、`NewPlugin`、`Run`、`RunAdapter`、各 Context、`Rule`、注册 builder 和生命周期方法。按功能导入下面的包，Context 上的常用方法继续使用原名。
+根包 `sdk` 提供 `Plugin`、`SubPlugin`、`Scope`、`NewPlugin`、`Run`、`RunAdapter`、各 Context、`Rule`、注册 builder 和生命周期方法。按功能导入下面的包，Context 上的常用方法继续使用原名。
 
 | 包 | 公开入口 |
 | --- | --- |
-| `sdk/rpc` | `JSON` / `Proto` / `StreamJSON`, `Register` / `RegisterStream`, `Call`, `Discover` |
+| `sdk/rpc` | `JSON`、`Proto`、`StreamJSON`、`Call`、`Discover`。在插件上用 `RPC` 或 `RPCStream` 登记 |
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
-| `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`OnAccount`、`PreEvent` 和 `MessageBuilder.Filter` |
+| `sdk/event` | `Type`、标准事件名、`Event[T]`、`MessageFilter`；用于 `On`、`OnAccount`、`PreEvent` 和 `MessageBuilder.Filter` |
 | `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`TargetOption`、`Via`、`RequireOriginalSegmentIndexes` |
 | `sdk/i18n` | 包级 `T(ctx, key, args...)`；Handler 继续用 `c.T` 按 Actor 语言翻译 |
 | `sdk/component` | `DataDir(ctx)`、`PackageDir(ctx)` |
@@ -107,6 +107,6 @@ SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Cor
 
 `component` 目录入口要求所属组件已就绪；提前调用会 panic，库模式的 `PackageDir` 返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
 
-旧的根包类型和函数继续作为带 `Deprecated` 注释的别名或薄包装提供。`sdk.Permission` 与 `permission.Permission`、`sdk.EventType` 与 `event.Type`、`sdk.MessageFilter` 与 `event.MessageFilter`、`sdk.SendOption` 与 `send.Option` 可直接互相赋值。新代码使用分类入口；现有调用可逐步迁移。
+旧根包入口改用对应子包，见[替换旧根包入口](route-registration.md#替换旧根包入口)。
 
 按钮事件改用 `ButtonClickedPayload.CallbackID`。编辑事件可读 `EditedPayload.Chain`，需要对照原文时由插件保存。`sdk.ErrNotImplemented` 已移除，自有入口可用 `errcode.Unsupported.New(...)` 返回不支持错误。

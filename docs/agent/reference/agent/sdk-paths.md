@@ -4,13 +4,13 @@
 |---|---|
 | `sdk/llm` | `Generate` → `@agent/llm.generate`；`GenerateStream` → `@agent/llm.generate.stream` |
 | `sdk/agent` | `Run` → `@agent/agent.run`；`RunStream` → `@agent/agent.run.stream` |
-| `sdk/agent/hook` | 八个注册函数 → 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
+| `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记八个阶段 → 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
 | `sdk/agent/goal` | `Create/Get/List/Pause/Resume/Cancel` → `@agent/goal.create/get/list/pause/resume/cancel` |
-| `sdk/agent/goal` | `Checker(owner,id)` → 本插件 `goal.checker.<id>` |
+| `sdk/agent/goal` | `p.AgentHook(goal.Checker, id)` → 本插件 `goal.checker.<id>` |
 | `sdk/rpc` | `Discover` → `core.service.discover`；流式初始调用 → `core.service.stream.call`；提供方增量 → `core.service.stream.emit`；接收方回调 → `sdk.service.stream.delta` |
-| `sdk/tool` | `List` → `core.tool.list`；`Invoke` → `core.tool.invoke`；`Confirm`、`ConfirmRequired` → `core.tool.confirm`；`SyncOperations` → `core.tool.sync_operations`；`OperationPolicies` → `core.tool.operation_policies` |
+| `sdk/tool` | `List` → `core.tool.list`；`Invoke` → `core.tool.invoke`；`Authorize`、`RequireConfirmation` → `core.tool.confirm`；`SyncOperations` → `core.tool.sync_operations`；`OperationPolicies` → `core.tool.operation_policies` |
 
-`rpc.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`rpc.RegisterStream` 的 Handler 需要流式调用上下文。
+`rpc.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`p.RPCStream(stream)` 的 Handler 需要流式调用上下文。
 
 Service 调用通过 `InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`（编号为 8）。Service Handler 通过 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取这些字段。没有真实入站事件时，`c.ChatType()` 返回 `message.ChatUnspecified`。
 

@@ -1,46 +1,16 @@
 package sdk
 
 import (
+	"encoding/json"
+
+	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
+	internaldecl "github.com/AlonaBot/AlonaBot/sdk/internal/declaration"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
 const buttonRoutePrefix = "button."
-
-// buttonRegistration exposes the shared event settings that apply to single-route clicks.
-type buttonRegistration struct{ state *eventBuilder }
-
-// Permission sets the permissions accepted by this button route.
-func (b buttonRegistration) Permission(p permission.Permission) {
-	b.state.touch()
-	b.state.route.permission = p
-}
-
-// Rule appends checks in their registration order.
-func (b buttonRegistration) Rule(rules ...Rule) {
-	b.state.touch()
-	b.state.route.rules = append(b.state.route.rules, rules...)
-}
-
-// Continue defers the button callback to a separate continuation.
-func (b buttonRegistration) Continue() { b.state.continueRoute() }
-
-// buttonBuilder registers a button action and binds its ordinary or continuation callback.
-func (r *pluginScope) buttonBuilder(name string, version uint32) (any, func(func(string) (any, error), func(*ButtonContext, any) error), func(func(string) (any, error), func(*ContinuationContext, any) error)) {
-	state := r.on(buttonRoutePrefix+name, event.ButtonClicked)
-	state.route.actionID, state.route.actionVersion = name, version
-	state.button = true
-
-	set := func(decode func(string) (any, error), handle func(*ButtonContext, any) error) {
-		bindButtonHandler(state, decode, handle, false, (*invocation).buttonView)
-	}
-	setContinuation := func(decode func(string) (any, error), handle func(*ContinuationContext, any) error) {
-		bindButtonHandler(state, decode, handle, true, (*invocation).continuationView)
-	}
-
-	return buttonRegistration{state}, set, setContinuation
-}
 
 // buttonView exposes the conversation and continuation without propagation control.
 func (c *invocation) buttonView() *ButtonContext {
@@ -48,7 +18,7 @@ func (c *invocation) buttonView() *ButtonContext {
 }
 
 // bindButtonHandler checks the signed click payload before handing the decoded value to the button callback.
-func bindButtonHandler[C any](state *eventBuilder, decode func(string) (any, error), handle func(C, any) error, continuation bool, view func(*invocation) C) {
+func bindButtonHandler[C, T any](state *eventBuilder, handle func(C, T) error, continuation bool, view func(*invocation) C) {
 	var invoke func(*invocation, string) error
 	if handle != nil {
 		invoke = func(c *invocation, routeID string) error {
@@ -56,8 +26,8 @@ func bindButtonHandler[C any](state *eventBuilder, decode func(string) (any, err
 			if !ok || button == nil {
 				return logEventPayloadMismatch(c)
 			}
-			decoded, err := decode(button.Value)
-			if err != nil {
+			var decoded T
+			if err := json.Unmarshal([]byte(button.Value), &decoded); err != nil {
 				c.Logger().Warn("decode button value", "route_id", routeID, "error", err)
 				return nil
 			}
@@ -66,3 +36,98 @@ func bindButtonHandler[C any](state *eventBuilder, decode func(string) (any, err
 	}
 	state.handle(invoke, continuation)
 }
+
+// OnButton starts registering the signed click route for an action.
+//
+//	p.OnButton(action).Handle(onClick)
+func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
+	return registerButton[T](&p.scope, action)
+}
+
+// OnButton starts registering the signed click route for an action.
+//
+//	sub.OnButton(action).Handle(onClick)
+func (s *SubPlugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
+	return registerButton[T](&s.scope, action)
+}
+
+// registerButton binds the click route to the action's declared name and version.
+func registerButton[T any](scope *pluginScope, action button.Action[T]) *buttonBuilder[T] {
+	declaration := internaldecl.Button[T](action)
+	name, version := declaration.Name(), declaration.Version()
+	state := scope.on(buttonRoutePrefix+name, event.ButtonClicked)
+	state.route.actionID, state.route.actionVersion = name, version
+	state.button = true
+	return &buttonBuilder[T]{state: state}
+}
+
+// buttonBuilder collects a typed signed-click callback.
+type buttonBuilder[T any] struct{ state *eventBuilder }
+
+// Permission sets the permissions accepted by the click route.
+//
+//	p.OnButton(action).Permission(permission.Admin).Handle(onClick)
+func (b *buttonBuilder[T]) Permission(required permission.Permission) *buttonBuilder[T] {
+	b.state.touch()
+	b.state.route.permission = required
+	return b
+}
+
+// Rule appends click checks in registration order.
+//
+//	p.OnButton(action).Rule(canClick).Handle(onClick)
+func (b *buttonBuilder[T]) Rule(rules ...Rule) *buttonBuilder[T] {
+	b.state.touch()
+	b.state.route.rules = append(b.state.route.rules, rules...)
+	return b
+}
+
+// Continue runs the click callback in a separate continuation.
+//
+//	p.OnButton(action).Continue().Handle(onContinuedClick)
+func (b *buttonBuilder[T]) Continue() *continuedButtonBuilder[T] {
+	b.state.continueRoute()
+	return &continuedButtonBuilder[T]{buttonBuilder: b}
+}
+
+// Handle binds the signed click's context and decoded value.
+//
+//	p.OnButton(action).Handle(func(c *sdk.ButtonContext, value string) error { return c.Reply(value) })
+//
+// Run rejects a nil handler or repeated registrations for the same action.
+func (b *buttonBuilder[T]) Handle(h func(*ButtonContext, T) error) {
+	bindButtonHandler(b.state, h, false, (*invocation).buttonView)
+}
+
+// continuedButtonBuilder binds a typed button callback in a continuation.
+type continuedButtonBuilder[T any] struct{ *buttonBuilder[T] }
+
+// Permission sets the permissions checked before starting the continuation.
+//
+//	p.OnButton(action).Continue().Permission(permission.Admin).Handle(onContinuedClick)
+func (b *continuedButtonBuilder[T]) Permission(required permission.Permission) *continuedButtonBuilder[T] {
+	b.buttonBuilder.Permission(required)
+	return b
+}
+
+// Rule appends checks performed before the continuation starts.
+//
+//	p.OnButton(action).Continue().Rule(canClick).Handle(onContinuedClick)
+func (b *continuedButtonBuilder[T]) Rule(rules ...Rule) *continuedButtonBuilder[T] {
+	b.buttonBuilder.Rule(rules...)
+	return b
+}
+
+// Handle binds the continuation context and the decoded button value.
+//
+//	p.OnButton(action).Continue().Handle(onContinuedClick)
+//
+// Run rejects a nil handler or repeated registrations for the same action.
+func (b *continuedButtonBuilder[T]) Handle(h func(*ContinuationContext, T) error) {
+	bindButtonHandler(b.state, h, true, (*invocation).continuationView)
+}
+
+var (
+	_ Builder[func(*ButtonContext, int) error]       = (*buttonBuilder[int])(nil)
+	_ Builder[func(*ContinuationContext, int) error] = (*continuedButtonBuilder[int])(nil)
+)

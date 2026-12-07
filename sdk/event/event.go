@@ -36,7 +36,7 @@ func (e definition) Name() string { return e.name }
 
 // Version returns the adapter extension version, or zero for a standard event.
 //
-//	version := event.AdapterEvent[Receipt]("shop.receipt", 1).Version()
+//	version := event.Event[Receipt]("shop.receipt", 1).Version()
 func (e definition) Version() uint32 { return e.version }
 
 // Check validates the event name, version, and payload type for SDK registration.
@@ -161,13 +161,3 @@ var (
 	// CommandMenuReady reports menu availability through [message.CommandMenuReadyPayload].
 	CommandMenuReady = accountEvent[*message.CommandMenuReadyPayload]{standard[*message.CommandMenuReadyPayload]("bot.command_menu_ready")}
 )
-
-// AdapterEvent declares an adapter event with a struct payload T. Callbacks receive *T.
-//
-//	receipt := event.AdapterEvent[Receipt]("shop.receipt", 1)
-//	p.On(receipt).Handle(handleReceipt)
-//
-// Registration rejects invalid names, version zero, and non-struct payloads.
-func AdapterEvent[T any](name string, version uint32) Definition[T] {
-	return Definition[T]{rewriteEvent[*T]{conversation[*T]{definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}}}}
-}

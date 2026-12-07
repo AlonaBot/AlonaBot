@@ -23,7 +23,7 @@ func TestPluginHarness(t *testing.T) {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Admin("root"), plugintest.Adapter(plugintest.AdapterID, permissionapi.Define("plugintest.moderator").Implies(permissionapi.ChatAdmin).LabelKey("moderator")))
+		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Admin("root"), plugintest.Adapter(plugintest.AdapterID, permissionapi.Platform("plugintest.moderator").Implies(permissionapi.ChatAdmin).LabelKey("moderator")))
 		result := h.Text(chat, user, "/ping")
 		result.RequireReply(t, "pong")
 		if result.Sends[0].To != message.SID(plugintest.AdapterID, "private:alice", "") {
@@ -114,7 +114,7 @@ func TestPluginHarness(t *testing.T) {
 			t.Fatalf("dynamic result = %+v", dynamic)
 		}
 		h.Text(chat, user, "/tasks").RequireReply(t, "0")
-		if records := h.Background(); len(records) != 0 {
+		if records := h.TakeBackgroundSends(); len(records) != 0 {
 			t.Fatalf("consumed records = %+v", records)
 		}
 	})
@@ -144,11 +144,11 @@ func TestPluginHarness(t *testing.T) {
 		}
 		h.Text(chat, user, "/ping").RequireReply(t, "pong")
 		h.Trigger(p, "tick").RequireReply(t, "tick")
-		records := h.Background()
+		records := h.TakeBackgroundSends()
 		if len(records) != 1 || records[0].Text() != "background" {
 			t.Fatalf("background = %+v", records)
 		}
-		if records := h.Background(); len(records) != 0 {
+		if records := h.TakeBackgroundSends(); len(records) != 0 {
 			t.Fatalf("duplicate background = %+v", records)
 		}
 	})

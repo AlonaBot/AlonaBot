@@ -3,7 +3,6 @@ package goal
 
 import (
 	"context"
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/agent"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
@@ -158,11 +157,11 @@ func Cancel(ctx context.Context, id string) (Goal, error) {
 	return CancelService.Call(ctx, IDRequest{ID: id})
 }
 
-// Checker 注册当前 Agent 可访问、允许受控重入的确定性验收服务。
-func Checker(owner sdk.Registrar, id string) *rpc.Builder[CheckerInput, Evaluation] {
+// Checker declares the deterministic evaluation service for a goal. Pass it to Plugin.AgentHook.
+func Checker(id string) rpc.Method[CheckerInput, Evaluation] {
 	target := "/goal.checker." + id
 	if id == "" {
 		target = "/"
 	}
-	return rpc.Register(owner, rpc.JSON[CheckerInput, Evaluation](target)).Access(rpc.AccessAllowlist, "@agent").Reentrant()
+	return rpc.JSON[CheckerInput, Evaluation](target)
 }

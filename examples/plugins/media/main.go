@@ -36,7 +36,7 @@ func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 
 	p.Sub("captions").Permission(permissionapi.User).Command("caption").Menu().Handle(caption)
-	edit := buttonapi.Define[string]("media.edit")
+	edit := buttonapi.Button[string]("media.edit")
 	var mu sync.Mutex
 	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {
 		_, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS messages (button_key TEXT PRIMARY KEY, ref TEXT NOT NULL)")
@@ -76,7 +76,7 @@ func New() *sdk.Plugin {
 		_, err = db.ExecContext(c, "INSERT INTO messages (button_key, ref) VALUES (?, ?)", key, string(messages[len(messages)-1]))
 		return err
 	})
-	buttonapi.On(p, edit).Handle(func(c *sdk.ButtonContext, key string) error {
+	p.OnButton(edit).Handle(func(c *sdk.ButtonContext, key string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		db, err := sqlitedb.Open(c)

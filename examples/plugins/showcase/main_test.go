@@ -56,7 +56,7 @@ func TestShowcase(t *testing.T) {
 	}
 	check(h.Text(chat, user, "/demo remind lunch 3600 soup"), "lunch", 1)
 	check(h.Text(chat, user, "/demo cancel lunch"), "lunch", 1)
-	instances, err := task.Define[ReminderArgs]("remind").List(ctx)
+	instances, err := task.Task[ReminderArgs]("remind").List(ctx)
 	if err != nil || len(instances) != 0 {
 		t.Fatalf("cancelled instances = %+v, error = %v", instances, err)
 	}

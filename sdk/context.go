@@ -348,8 +348,8 @@ func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext,
 	return c.call.Wait(timeout)
 }
 
-// Editing 返回本次出站 Hook 的编辑句柄，发送操作返回空串。
-func (c outboundContext) Editing() string { return c.call.Editing() }
+// EditingRef returns the message reference being edited, or an empty string for a send.
+func (c outboundContext) EditingRef() string { return c.call.editingRef() }
 
 // messages 构造共享本次调用状态的消息上下文。
 func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }

@@ -58,8 +58,12 @@ type ExtensionDefinition[T any] struct {
 	exampleError error           // 保留 Describe 时的原始编码错误。
 }
 
-// DefineExtension 定义带 Adapter ID 前缀的完整扩展名与版本；T 须为结构体。
-func DefineExtension[T any](name string, version uint32) ExtensionDefinition[T] {
+// ExtensionFormat declares a platform-prefixed message format and its schema version.
+//
+//	receipt := message.ExtensionFormat[Receipt]("shop.receipt", 1)
+//
+// T must be a struct.
+func ExtensionFormat[T any](name string, version uint32) ExtensionDefinition[T] {
 	return ExtensionDefinition[T]{key: FormatKey{Name: name, Version: version}}
 }
 

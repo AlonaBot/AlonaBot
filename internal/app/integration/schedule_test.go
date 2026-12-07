@@ -23,13 +23,13 @@ type reminder struct {
 }
 
 // remind 是调度用例共用的动态任务。
-var remind = taskapi.Define[reminder]("remind")
+var remind = taskapi.Task[reminder]("remind")
 
 // scheduler 登记静态和动态任务，并把测试步骤放进命令执行。
 func scheduler(fired *journal, steps <-chan func(context.Context) error) development.Component {
 	p := sdk.NewPlugin()
 	p.Every("pulse", time.Minute).Handle(func(*sdk.TaskContext) error { fired.add("pulse"); return nil })
-	taskapi.On(p, remind).Handle(func(c *sdk.TaskContext, args reminder) error {
+	p.OnTask(remind).Handle(func(c *sdk.TaskContext, args reminder) error {
 		event := c.Event()
 		payload := event.Payload.(*message.ScheduledPayload)
 		if event.Actor != nil || event.Session != "" || payload.RunID == "" {

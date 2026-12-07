@@ -20,14 +20,14 @@ func TestPubSubDelivery(t *testing.T) {
 	for p, id := range map[*sdk.Plugin]string{publisher: "note-publisher", subscriber: "note-subscriber"} {
 		bindings[p] = componentresources.Binding{Resources: componentresources.Resources{Manifest: []byte(fmt.Sprintf("id: %s\nname: %s\nversion: 0.1.0\nauthor: AlonaBot\nrole: plugin\nsource: github.com/AlonaBot/AlonaBot\n", id, id))}}
 	}
-	notes := pubsub.Define[publishedNote]("note-publisher/note")
+	notes := pubsub.Topic[publishedNote]("note-publisher/note")
 	type delivery struct {
 		call *sdk.SubscriptionContext
 		note publishedNote
 		err  error
 	}
 	done := make(chan delivery, 1)
-	pubsub.Subscribe(subscriber, notes).Handle(func(c *sdk.SubscriptionContext, note publishedNote) error {
+	subscriber.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note publishedNote) error {
 		_, err := c.SendTo(note.Session, message.Text(note.Text))
 		done <- delivery{call: c, note: note, err: err}
 		return err
@@ -63,7 +63,7 @@ func TestPubSubDelivery(t *testing.T) {
 	case <-t.Context().Done():
 		t.Fatal(t.Context().Err())
 	}
-	sends := h.Background()
+	sends := h.TakeBackgroundSends()
 	if len(sends) != 1 || sends[0].Text() != got.note.Text || sends[0].To != got.note.Session {
 		t.Fatalf("subscription send = %+v, delivery = %+v", sends, got.note)
 	}

@@ -109,6 +109,7 @@ import (
 
 	example "example.com/devbot/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -126,8 +127,8 @@ type report struct {
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	reports := make(chan report, 1)
-	submit := button.Define[struct{}]("apply")
-	button.On(p, submit).Handle(func(*sdk.ButtonContext, struct{}) error { return nil })
+	submit := button.Button[struct{}]("apply")
+	p.OnButton(submit).Handle(func(*sdk.ButtonContext, struct{}) error { return nil })
 	p.BeforeSend().ID("rewrite").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
 		if chain.Text() != "rewrite" {
 			return nil, nil
@@ -155,7 +156,7 @@ func New() *sdk.Plugin {
 			return err
 		}
 		r.Echo = echo.Value.Text
-		desc, err := c.DescribeMessage(c.Session(), sdk.Via(c.Instance()))
+		desc, err := c.DescribeMessage(c.Session(), send.Via(c.Instance()))
 		if err != nil {
 			return err
 		}
@@ -164,7 +165,7 @@ func New() *sdk.Plugin {
 		r.Code = errcode.Of(err)
 		return nil
 	})
-	web.Register(p, web.Route{Method: http.MethodGet, Path: "/registry-result", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(web.Route{Method: http.MethodGet, Path: "/registry-result", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case result := <-reports:
 			if err := json.NewEncoder(w).Encode(result); err != nil {

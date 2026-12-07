@@ -45,7 +45,7 @@ func verifyServiceInvocationContext(t *testing.T, reply string) {
 	binding.Resources.ConfigSchema = []byte(fmt.Sprintf(`{"reply":{"type":"string","options":[%q],"required":true}}`, reply))
 	bindings[caller] = binding
 	declaration := rpc.JSON[serviceContextInfo, serviceContextInfo]("context-provider/conversation.reset")
-	rpc.Register(provider, declaration).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
+	provider.RPC(declaration).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ serviceContextInfo) (serviceContextInfo, error) {
 		return serviceContextInfo{ChatType: c.ChatType(), User: c.User(), Session: c.Session()}, nil
 	})
 	caller.Command("new").Handle(func(c *sdk.CommandContext) (message.Content, error) {

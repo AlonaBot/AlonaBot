@@ -33,7 +33,7 @@ func noteResources() componentresources.Resources {
 // toolProvider 登记访问范围、权限和缺省策略各不相同的工具。
 func toolProvider(calls *journal) development.Component {
 	p := sdk.NewPlugin()
-	rpc.Register(p, rpc.JSON[note, note]("provider/direct")).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, in note) (note, error) {
+	p.RPC(rpc.JSON[note, note]("provider/direct")).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, in note) (note, error) {
 		return note{Value: "rpc " + in.Value}, nil
 	})
 	for _, descriptor := range []toolapi.Descriptor{
@@ -44,13 +44,13 @@ func toolProvider(calls *journal) development.Component {
 		{Name: "asked", Access: toolapi.AccessPublic, DefaultPolicy: toolapi.DefaultConfirm},
 	} {
 		descriptor.Description = "Echo the value"
-		toolapi.Register(p, toolapi.Tool[note, note]{Descriptor: descriptor, Handler: func(c *sdk.ToolContext, in note) (note, error) {
+		p.Tool(descriptor).Handle(func(c *sdk.ToolContext, in note) (note, error) {
 			calls.add(strings.Join([]string{descriptor.Name, in.Value, c.Caller(), c.User(), c.Session()}, " "))
 			if in.Value == "partial" {
 				return note{Value: "kept"}, errcode.FailedPrecondition.New("tool stopped early")
 			}
 			return in, nil
-		}})
+		})
 	}
 	return native("provider", p, noteResources())
 }
@@ -104,7 +104,7 @@ func toolCaller(cancel <-chan struct{}) development.Component {
 		_ = toolapi.SyncOperations(ctx, []toolapi.OperationSpec{{Name: "mcp/files/write", DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Write}})
 	})
 	p.Command("operate").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		return answer("written", toolapi.Confirm(c, "mcp/files/write", "Write example.txt", toolapi.Write))
+		return answer("written", toolapi.Authorize(c, "mcp/files/write", "Write example.txt", toolapi.Write))
 	})
 	p.Command("operations").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		policies, err := toolapi.OperationPolicies(c)

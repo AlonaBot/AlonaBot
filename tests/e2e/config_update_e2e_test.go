@@ -32,7 +32,7 @@ func TestConfigApply(t *testing.T) {
   if change.New.String("greeting")=="reject"{return fmt.Errorf("rejected config with token %s",change.New.String("token"))}
   cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
- web.Register(p, web.Route{Method: "GET", Path: "/config-info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ p.HTTP(web.Route{Method: "GET", Path: "/config-info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   fmt.Fprintf(w,"%d %d %s %s %d %v %s",os.Getpid(),p.ConfigRevision(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
  })})`, 1)
 	pluginSource = strings.Replace(pluginSource, "p.OnStart(func(ctx context.Context)error{", "p.OnStart(func(ctx context.Context)error{\n cached.Store(p.Config().String(\"greeting\"))", 1)

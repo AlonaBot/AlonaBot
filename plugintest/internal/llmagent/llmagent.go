@@ -20,7 +20,7 @@ func New() *sdk.Plugin {
 
 // Handle 登记生成服务，将本次 Service 的上下文与请求交给 handler。
 func Handle(p *sdk.Plugin, handler func(context.Context, llm.Request) (llm.Response, error)) {
-	rpc.Register(p, llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
+	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return handler(c.Context(), req)
 	})
 }
