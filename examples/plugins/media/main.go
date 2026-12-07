@@ -36,6 +36,7 @@ func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 
 	p.Sub("captions").Permission(permissionapi.User).Command("caption").Menu().Handle(caption)
+	p.Command("render").Handle(renderCard)
 	edit := buttonapi.Button[string]("media.edit")
 	var mu sync.Mutex
 	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {

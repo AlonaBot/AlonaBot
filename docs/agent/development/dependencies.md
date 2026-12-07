@@ -6,6 +6,7 @@ Core 使用 `go.mod`、`go.sum` 中的锁定版本；官方组件各自维护 mo
 | --- | --- |
 | protobuf、x/sys、google/jsonschema-go | 协议、操作系统能力及 Schema；SDK 根包还通过消息模型链接下述 Goldmark |
 | github.com/yuin/goldmark v1.7.16 | 已批准用于 `contracts/markdown` 的 CommonMark 与删除线解析，供 Core 发送/编辑和 SDK `MarkdownSegment.PlainText()` 共用 |
+| github.com/AlonaBot/htmlrender v0.1.0、github.com/yuin/goldmark/v2 v2.1.16 | 只由显式导入 `sdk/render` 的组件链接，供 HTTP 请求和素材装配使用。Core、SDK 根包和普通插件的链接范围保持原样 |
 | modernc.org/sqlite、libtnb/sqlite、GORM | Core 状态库与按需导入的 SQLite/GORM SDK 包 |
 | go.yaml.in/yaml/v3 | manifest、技能元数据等 YAML |
 | Cobra、pflag、go-isatty；Windows 的 mousetrap | CLI、终端识别 |

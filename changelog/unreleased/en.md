@@ -2,6 +2,8 @@
 
 ### Added
 
+- Plugins can use `sdk/render.Image` to render HTML, Markdown, or a template and send the result with `media.Image`. Use Core v0.6.0 or a development build that provides the rendering settings service. Configure the standalone renderer in Core settings once. Changes take effect on the next render. Plugins can migrate from their own clients to the [SDK rendering API](../../docs/agent/development/rendering.md).
+
 - Components can synchronize managed operations from `Plugin.OnActivated` and use `tool.OperationPolicies` to filter denied operations for the current conversation. Withdrawing a declaration removes the operation from the tool policy catalog even if it was previously confirmed. The catalog still lists operations discovered only through confirmation and policy overrides saved by administrators. Command and tool discovery includes suspended declarations, and a tool wakes its provider only after authorization and confirmation. Upgrade Core alongside components using the new APIs.
 
 - Extension formats and Adapter events directly carry media, references, buttons, and chains using shared `x-alonabot-resource` definition Schema annotations. Typed extensions use native JSON, and Chain JSON retains segment identity with `type/value`. Send, edit, and preflight process resources consistently. Inbound events and Hooks use the receiving Session snapshot for per-plugin authorization, including queued events after reload. See [native extension resources](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源).

@@ -31,6 +31,8 @@ Adapter 实现 `adapter.HTTPRegistrar`，在 `RegisterHTTP(routes web.Registrar)
 
 `go_download_base`（缺省 `https://go.dev/dl/`，可填 `https://golang.google.cn/dl/`）与 `goproxy`（缺省 `https://proxy.golang.org,direct`）只用于[源码构建](install.md#源码构建)。`go_download_base` 须使用以 `/` 结尾的 HTTPS 地址；两项修改均从下一次下载生效，无需重启。`GET`/`PUT /api/v2/core/downloads` 读写这两项以及网络代理 `proxy`；修改 `proxy` 后要重启 Core。GitHub API 与归档地址见[组件下载镜像](mirrors.md#组件下载镜像)。
 
+由插件进程直接发起的图片渲染见[渲染服务](#渲染服务)。
+
 首次启动统一以 0600 权限持久保存 `<data_dir>/admin_token`，仅输出管理地址和文件路径。本机 WebUI 自动展示待确认的 token；复制保存后点击“我已保存”。远程浏览器可显式读取：
 ```fish
 alonabot admin-token show --data-dir ./data
@@ -62,3 +64,15 @@ alonabot run --data-dir ./data --args REQUEST_TIMEOUT=2s --args ./tuning.txt
 先保持宿主端口绑定 `127.0.0.1`，在本机完成首次令牌确认后，再改为绑定 `0.0.0.0` 或其他非回环地址。Docker 的 `userland-proxy` 可能让局域网请求也显示为网关来源；确认前，能访问该端口的人可能领取令牌并取得完整管理权限。
 
 首次领取接口 `POST /api/auth/bootstrap` 接受本机直连。`ALONABOT_CONTAINER=1` 时，也接受经 Docker 网桥访问、来源为 `/proc/net/route` 中 IPv4 默认网关的请求。Host 与 Origin 仍须匹配 `base_url` 的本机地址；带 `Forwarded`、`X-Forwarded-*` 或 `X-Real-IP` 的请求会被拒绝。确认后接口停止返回令牌。
+
+## 渲染服务
+
+按 [htmlrender 部署指南](https://github.com/AlonaBot/htmlrender/blob/v0.1.0/docs/deployment.zh-CN.md) 启动服务。在 Core 的 `core_config.json` 填入插件进程可访问的地址：
+
+```json
+{"render":{"endpoint":"http://127.0.0.1:8999","token":"${RENDER_TOKEN}"}}
+```
+
+两个字段缺省均为空。空地址停用渲染，空 token 适用于无需鉴权的服务。地址须为带主机的 HTTP(S) 基址，省略用户名、密码、查询和片段。手工文件中的无效地址在运行时校正为空，管理接口写入无效地址时返回 400。token 支持完整的环境变量引用。使用 [管理接口](api.md#管理-api) 更新设置，或编辑文件后重读 Core 设置，下一次渲染立即使用新值。
+
+插件直接向受信任的服务发出 HTTP 请求。跨容器部署时填写插件容器可访问的服务名。HTTP 客户端沿用进程的 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`，局域网渲染地址需直连时加入 `NO_PROXY`。Core 只向已就绪的组件提供设置。图片、素材和文档内容由插件与渲染服务直接交换。插件用法见 [渲染图片](../../development/rendering.md)。

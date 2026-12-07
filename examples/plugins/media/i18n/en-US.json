@@ -3,6 +3,7 @@
     "media.caption": "Uploaded sample image",
     "media.prompt": "Click to edit this text.",
     "media.button": "Edit text",
-    "media.edited": "Text edited."
+    "media.edited": "Text edited.",
+    "media.render_settings": "Cannot create the image. Check the rendering service endpoint and token in Core settings."
   }
 }

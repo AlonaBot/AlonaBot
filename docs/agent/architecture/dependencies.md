@@ -37,6 +37,7 @@
 | `sdk/permission ->` 标准库；`sdk/event -> sdk/message`、`-> sdk/internal/convert`、`-> contracts/validate`；`sdk/adapter -> sdk/event`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包；标准事件的不可变名称由 event 拥有，订阅与 Adapter 构造共用；SDK 收集阶段仍校验注册与 Handler 签名 |
 | `sdk/send -> sdk/internal/registry`、`-> sdk/message`；`sdk/i18n`、`sdk/component`、`sdk/config -> sdk/internal/registry`；`sdk/internal/registry -> sdk/internal/convert`、`-> sdk/message`、`-> sdk/errcode`、`-> contracts/i18n`、`-> contracts/configschema`、`-> contracts/message` | 分类入口通过既有 registry 共享消息实现与运行态；独立消息函数显式使用空父调用，Context 方法保留 inbound；目录、翻译和 Profile 继续读取同一 Session 快照，配置读取用 Schema 定位需重选的会话选项 |
 | `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/wire` | 包查询与安装沿固定服务保留父调用及部分结果，管理员判定与安装归 Core |
+| `sdk/render -> sdk/errcode`、`-> sdk/internal/registry`、`-> internal/wire`；`internal/core/diagnostics -> internal/core/settings` | SDK 按已就绪 Session 取得渲染设置，直接使用 htmlrender 客户端。诊断归档沿用地址校验，遮盖手工文件中的非法地址和凭据 |
 | `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
 | `sdk/agent`、`sdk/agent/hook`、`sdk/agent/goal`、`sdk/llm -> sdk/rpc` | Agent、钩子、Goal 与模型客户端声明并调用各自的 RPC |

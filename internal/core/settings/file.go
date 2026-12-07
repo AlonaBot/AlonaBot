@@ -200,6 +200,7 @@ func settingsValues(s Settings) (map[string]any, error) {
 		"trusted_proxies": s.TrustedProxies, "proxy": s.Proxy, "admins": s.Admins,
 		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
+		"render":           map[string]any{"endpoint": s.renderEndpoint, "token": s.renderToken},
 		"command_prefixes": s.CommandPrefixes,
 		"reply":            s.Reply,
 		"sleep":            s.Sleep,
