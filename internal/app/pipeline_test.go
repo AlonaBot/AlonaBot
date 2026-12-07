@@ -518,7 +518,7 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 			h.t.Fatal(problems)
 		}
 	}
-	err = h.operation(h.t.Context(), func(ctx context.Context) error {
+	err = h.assembly.runtime.Do(h.t.Context(), func(ctx context.Context) error {
 		var err error
 		c.caller, c.process, err = h.assembly.runtime.LaunchNative(ctx, install, spec, schema, nil)
 		return err
@@ -538,7 +538,7 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 	observed := &pipelineObserver{Plugin: c.endpoint, harness: h}
 	h.assembly.router.Attach(observed, c.caller)
 	if mode == "adapter" || strings.HasPrefix(mode, "t11-adapter") {
-		if err := h.operation(h.t.Context(), func(ctx context.Context) error {
+		if err := h.assembly.runtime.Do(h.t.Context(), func(ctx context.Context) error {
 			return h.assembly.runtime.StartInstance(ctx, id, pipelineInstanceID, []byte(`{}`))
 		}); err != nil {
 			h.t.Fatal(err)
@@ -550,7 +550,7 @@ func (h *pipelineHarness) launch(id, mode string, priority int) *pipelineCompone
 
 // stopComponent 通过管理队列停止组件，与退出观察器串行归还运行槽。
 func (h *pipelineHarness) stopComponent(id string) error {
-	return h.operation(h.t.Context(), func(context.Context) error {
+	return h.assembly.runtime.Do(h.t.Context(), func(context.Context) error {
 		return h.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_DISABLE)
 	})
 }
