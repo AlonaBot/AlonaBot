@@ -1,10 +1,19 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/host"
+	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 )
 
 // LifecycleAction 标识管理端向 Core 主循环发出的进程级生命周期动作。
@@ -108,4 +117,154 @@ func resolveExecutablePath() string {
 		return abs
 	}
 	return executable
+}
+
+// startLoop 启动后台采样和运行循环，采样在停止接纳后取消并由 shutdown 等待退出。
+func (c *Core) startLoop(ctx context.Context) {
+	if c.telemetry != nil {
+		telemetryCtx, cancelTelemetry := context.WithCancel(context.WithoutCancel(ctx))
+		go func() {
+			<-c.stopping
+			cancelTelemetry()
+		}()
+		c.monitors.Go(func() {
+			c.telemetry.Run(telemetryCtx)
+		})
+	}
+
+	go c.run(ctx)
+}
+
+// Wait 等待 Core 停止；组件停止超时或开发组件异常退出时返回含组件 ID 的错误。
+func (c *Core) Wait() error { <-c.done; return c.err }
+
+// run 等待 runtime 交还队列，再发布 Core 的停机结果。
+func (c *Core) run(ctx context.Context) {
+	c.err = c.assembly.runtime.Loop(ctx, c.lifecycleSignal, c.httpErrors)
+	c.err = errors.Join(c.err, c.shutdown())
+	close(c.done)
+}
+
+// RestartDevelopment 用当前描述重启，或在身份、依赖核对后原子切换到已构建的描述。
+func (c *Core) RestartDevelopment(ctx context.Context, id string, replacement *runtime.Development) error {
+	return c.assembly.runtime.Do(ctx, func(ctx context.Context) error {
+		entry, ok := c.assembly.runtime.Development(id)
+		if !ok {
+			return fmt.Errorf("component %s is not a development component", id)
+		}
+		if replacement != nil {
+			next := replacement.Manifest
+			if next.ID != id || next.Role != entry.Manifest.Role || next.AdapterID != entry.Manifest.AdapterID {
+				return fmt.Errorf("development component identity changed: %s", id)
+			}
+			entry = *replacement
+			entry.Stdio = c.stdio
+		}
+		// 运行依赖通过后，才允许 runtime 停止旧 Session。
+		snapshot, err := manage.DependencySnapshot(ctx, c.store, c.assembly.runtime.Descriptor)
+		if err != nil {
+			return err
+		}
+		if err := manage.CheckDependencies(entry.Manifest, snapshot); err != nil {
+			return err
+		}
+		return c.assembly.runtime.Restart(ctx, entry)
+	})
+}
+
+// RestartInstance 只重新准备并启动开发 Adapter 的指定实例。
+func (c *Core) RestartInstance(ctx context.Context, adapterID, instanceID string) error {
+	return c.assembly.runtime.Do(ctx, func(ctx context.Context) error {
+		id, ok := c.developmentAdapters[adapterID]
+		if !ok {
+			return fmt.Errorf("adapter %s is not a development component", adapterID)
+		}
+		if err := c.reloadSettings(); err != nil {
+			return err
+		}
+		return c.assembly.runtime.RestartInstance(ctx, id, instanceID)
+	})
+}
+
+// shutdown 停止管理接纳并等待运行槽归还，再释放 Core 的公共资源。
+func (c *Core) shutdown() error {
+	c.lifecycleMu.Lock()
+	close(c.stopping)
+	c.lifecycleMu.Unlock()
+	var result, listenerErr error
+	if c.http != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), c.values.StopTotal)
+		result = c.http.Shutdown(ctx)
+		cancel()
+		listenerErr = c.http.Close()
+		result = errors.Join(result, listenerErr)
+	}
+	if c.management != nil {
+		c.management.Wait() // stopping 已关闭，任务随之取消。
+	}
+	t0 := time.Now()
+	timing := host.NewStopTiming(c.values)
+	var pending bool
+
+	// 1. 全部业务和组件共用停机起点，先等待已接纳的事件与观察回调。
+	if c.assembly != nil {
+		ctx, cancel := context.WithDeadline(context.Background(), t0.Add(timing.Drain))
+		if err := c.assembly.router.Close(ctx); err != nil {
+			slog.Warn(fmt.Sprintf("Stopped waiting for event handlers to drain: %v", err), "error", err)
+		}
+		if err := c.assembly.hooks.Close(ctx); err != nil {
+			slog.Warn(fmt.Sprintf("Stopped waiting for after-send observers to drain: %v", err), "error", err)
+		}
+		cancel()
+		var stopErr error
+		pending, stopErr = c.assembly.runtime.StopAll(t0, timing)
+		result = errors.Join(result, stopErr)
+		c.assembly.scheduler.Close()
+	}
+	c.monitors.Wait()
+
+	if c.output != nil {
+		if err := errors.Join(c.err, result); err != nil {
+			slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Core stopped with an error: %v", err), "err", err)
+		} else {
+			slog.Info("Core stopped")
+		}
+	}
+
+	// 2. 只有运行槽和公共资源均交回后才开放原地重启。
+	if pending {
+		go func() {
+			released, err := c.assembly.runtime.FinishShutdown()
+			if err != nil {
+				slog.Error(fmt.Sprintf("Failed to finish stopping a component: %v", err), "error", err)
+			}
+			if released {
+				_ = c.close() // Wait 已发布超时，原启动入口仍不得重启。
+			}
+		}()
+		return result
+	}
+	closeErr := c.close()
+	if closeErr == nil && listenerErr == nil {
+		c.lifecycleMu.Lock()
+		c.locksReleased = true
+		c.lifecycleMu.Unlock()
+	}
+	return errors.Join(result, closeErr)
+}
+
+// close 关闭共享消息存储、状态库及日志输出，保留各自的错误。
+func (c *Core) close() error {
+	var err error
+	if c.assembly != nil {
+		err = c.assembly.messages.Close()
+	}
+	err = errors.Join(err, c.store.Close())
+	if c.output != nil {
+		err = errors.Join(err, c.output.Close())
+	}
+	if err != nil {
+		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to close Core resources: %v", err), "error", err)
+	}
+	return err
 }

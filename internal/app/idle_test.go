@@ -165,7 +165,7 @@ func TestIdle(t *testing.T) {
 
 	// 3. 在运行循环保存策略，在循环外应用，唤醒沿用原代次且后续检查保持 ACTIVE。
 	never := "never"
-	if err := core.operation(t.Context(), func(context.Context) error {
+	if err := core.assembly.runtime.Do(t.Context(), func(context.Context) error {
 		return core.assembly.settings.Update(func(d *settings.Document) error { return d.SetSleepPolicy(id, &never) })
 	}); err != nil {
 		t.Fatal(err)

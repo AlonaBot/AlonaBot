@@ -83,7 +83,7 @@ func TestAgentServiceRouting(t *testing.T) {
 	// 2. 替换 Agent 后，同一调用方和配置声明立即定位新角色所有者。
 	const replacementID = "replacement_agent"
 	replacement := agentServicePeer(replacementID)
-	if err := core.operation(t.Context(), func(ctx context.Context) error {
+	if err := core.assembly.runtime.Do(t.Context(), func(ctx context.Context) error {
 		if err := core.assembly.runtime.Stop(firstID, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}

@@ -210,7 +210,7 @@ func testCommittedRouteSnapshot(t *testing.T) {
 
 	// 2. 停止组件后核对路由索引与 SQLite 中的持久快照。
 	var stopped state.RouteSnapshot
-	if err := core.operation(ctx, func(ctx context.Context) error {
+	if err := core.assembly.runtime.Do(ctx, func(ctx context.Context) error {
 		if err := core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 			return err
 		}

@@ -1,0 +1,60 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
+)
+
+// NotifyProfileOverrides 从新快照读取有效覆盖并通知在线 Session。
+// 失败时，只有 ctx 对应该 Session 上仍在途的请求，才等该请求的响应写出后关闭。
+// 其他情况立即关闭，例如由 HTTP 管理请求触发的更新。
+func (a *Runtime) NotifyProfileOverrides(ctx context.Context, id string) (err error) {
+	plugin, online := a.router.Plugin(id)
+	if !online || !plugin.Activated() {
+		return nil
+	}
+	current := a.Instance(id)
+	if current == nil {
+		return nil
+	}
+	defer func() {
+		if err != nil {
+			current.Session.CloseAfterResponse(ctx, err)
+		}
+	}()
+
+	// 1. 读取同一次操作的有效集合，离线插件在下次 Bootstrap 接收。
+	schema, err := profile.ReadActiveSchema(ctx, a.store, id, a.ProfileSchema)
+	if err != nil {
+		return err
+	}
+	raw, err := profile.ReadOverridesJSON(ctx, a.store, a.settings, id, schema)
+	if err != nil {
+		return err
+	}
+	request := &pb.ProfileSetOverridesRequest{ProfileOverridesJson: string(raw)}
+	encoded, err := proto.Marshal(request)
+	if err != nil {
+		return err
+	}
+
+	// 2. 等待完整替换确认；任何发送、业务或协议错误沿原 Session 退出路径处理。
+	response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceProfileSetOverrides, RejectOversize: true, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
+	if err != nil {
+		return err
+	}
+	if response.Err != nil {
+		return &wire.CallError{ErrorInfo: response.Err}
+	}
+	reply := &pb.ProfileSetOverridesResponse{}
+	if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(reply) || response.Payload.SchemaVersion != 1 {
+		return errors.New("invalid profile overrides response metadata")
+	}
+	return proto.Unmarshal(response.Payload.Bytes, reply)
+}

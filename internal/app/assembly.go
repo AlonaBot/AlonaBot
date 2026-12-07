@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/pubsub"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
@@ -35,6 +36,250 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
+
+// assembly 保存供运行和停机共用的 Core 服务。
+type assembly struct {
+	runtime *runtime.Runtime
+	dir     string
+
+	adapters  *coreadapter.Registry
+	router    *router.Router
+	mux       *router.Mux
+	media     *media.Store
+	buttons   *buttons.Service
+	pubsub    *pubsub.Bus
+	broker    *broker.Broker
+	messages  *message.Service
+	hooks     *hook.Runner
+	scheduler *scheduler.Scheduler
+	http      *httpproxy.Server
+	global    *wire.Budget
+	metrics   *metrics.Counters
+	store     *state.Store
+	policy    *policy.Policy
+
+	options  *coreoptions.Service
+	tools    *tool.Catalog
+	settings *settings.File
+}
+
+// assemble 装配 Core 运行服务与固定路由，消息配置按适用的配置文件读取。
+func assemble(store *state.Store, dir string, values tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
+	// 1. 构造共享资源。业务回调只在 runtime 获得全部服务后执行，此处延迟读取接收者。
+	a := &assembly{dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
+	acquireActivity := func(caller router.Caller) (func(), error) {
+		return a.runtime.AcquireActivity(caller)
+	}
+	ensureActive := func(ctx context.Context, id string, bytes int64) (func(), error) {
+		return a.runtime.EnsureActive(ctx, id, bytes)
+	}
+	if err := a.assembleShared(values, acquireActivity); err != nil {
+		return nil, err
+	}
+
+	// 2. 路由与消息先共用一套配置文件读取和时钟，再把这些入口交给公开服务。
+	var runtimeClock clock.Clock = clock.Real{}
+	if harness := inproc.HarnessFor(dir); harness != nil && harness.Now != nil {
+		runtimeClock = harnessClock{harness}
+	}
+	profiles := profile.Reader{Store: store, Settings: file, SchemaAt: func(ctx context.Context, id, active string) (*configschema.Schema, error) {
+		return a.runtime.ProfileSchema(ctx, id, active)
+	}}
+	a.assembleMessageRoutes(values, runtimeClock, profiles, acquireActivity, ensureActive)
+	a.assembleServices(values, profiles, acquireActivity, ensureActive)
+
+	// 3. 动态选项复用 Broker，调度器沿用业务路由和唤醒入口。
+	a.assembleOptions(values)
+	a.assembleScheduler(values, runtimeClock, ensureActive)
+
+	// 4. 已绑定的业务服务交给 runtime，返回前打开回复记录库。
+	a.assembleRuntime(values, runtimeOptions, profiles)
+	if err := a.messages.OpenReplyStore(filepath.Join(dir, "runtime")); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+// assembleShared 打开媒体存储，并准备路由依赖的初始权限、默认实例和按钮服务。
+func (a *assembly) assembleShared(values tune.Values, acquireActivity func(router.Caller) (func(), error)) error {
+	// 1. 媒体操作沿用 runtime 的活动引用，阻止进行中的会话休眠。
+	var err error
+	a.media, err = media.Open(filepath.Join(a.dir, "media"), media.NewLimits(values), time.Now)
+	if err != nil {
+		return err
+	}
+	a.media.SetActivity(acquireActivity)
+
+	// 2. 权限和实例缺省值先于 Router 加载，使菜单和分发读取同一份初始状态。
+	p := policy.New(a.store)
+	a.policy = p
+
+	var admins []policy.Admin
+	for _, admin := range a.settings.Settings().Admins {
+		admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
+	}
+	p.SetAdmins(admins)
+	a.adapters.SetDefaults(a.settings.Settings().DefaultInstances())
+	if err := p.LoadCommandNames(context.Background()); err != nil {
+		return fmt.Errorf("load command names: %w", err)
+	}
+
+	// 3. 按钮在实际请求时读取 Router，优先使用已提交路由快照。
+	a.buttons = buttons.New(a.store, time.Now, values.ButtonTokenTTL, func(id string) (string, []*pb.RouteDescriptor, bool) {
+		if generation, routes, ok := a.router.RouteSnapshot(id); ok {
+			return generation, routes, true
+		}
+		plugin, ok := a.router.Plugin(id)
+		if !ok || !plugin.Activated() {
+			return "", nil, false
+		}
+		caller, ok := a.router.Caller(id)
+		return caller.GenerationID, plugin.Routes(), ok
+	})
+	return nil
+}
+
+// assembleMessageRoutes 绑定事件、Hook、消息和媒体入口；事件进入时才读取互相引用的服务。
+func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock, profiles profile.Reader,
+	acquireActivity func(router.Caller) (func(), error), ensureActive func(context.Context, string, int64) (func(), error),
+) {
+	// 1. Router 先接入延续和准入，延续回调在实际调用时读取 Router。
+	continuations := continuation.New(continuation.Options{Clock: runtimeClock, Max: v.ContinuationMax, Timeout: v.ContinuationTimeout, Prepare: a.media.PrepareIncoming, AcquireActivity: acquireActivity,
+		Caller: func(id string) (router.Caller, bool) { return a.router.Caller(id) },
+		Call: func(ctx context.Context, inv *router.Invocation, parent uint64, deadline time.Time) (wire.Response, error) {
+			return a.router.CallContinuation(ctx, inv, parent, deadline)
+		}})
+
+	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, Prefixes: profiles.CommandPrefixes, CommandNames: a.policy.CommandNames,
+		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
+		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
+			return a.messages.Send(ctx, c, in)
+		},
+		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
+			return a.hooks.PreEvent(ctx, ev)
+		}})
+	a.router.RegisterCommandList(a.mux)
+
+	// 2. 完成 Router 回调的目标，随后由消息服务拥有出站与回复观察。
+	hooks := hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: acquireActivity})
+	a.hooks = hooks
+	messages := message.New(a.adapters, a.policy, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
+	messages.SetObserver(a.router.ObserveReply)
+	messages.SetReply(profiles.ReplySettings)
+	messages.SetIncomingChain(a.media.PrepareIncomingChain)
+	messages.SetCheckSource(a.media.PrepareSendSource)
+	a.messages = messages
+	a.policy.SetCommandsChanged(a.router.CommandsChanged)
+
+	// 3. 统一登记消息、延续和媒体 RPC，之后才会有组件调用。
+	continuations.Register(a.mux)
+	a.mux.Handle(wire.ServiceSend, messages.Send)
+	a.mux.Handle(wire.ServiceEdit, messages.Edit)
+	a.mux.Handle(wire.ServiceDelete, messages.Delete)
+	a.mux.Handle(wire.ServiceAction, messages.Action)
+	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
+	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
+	a.mux.Handle(wire.ServiceCheckMessage, messages.CheckMessage)
+	a.media.AddServices(a.mux)
+	a.media.AddReadServices(a.mux, a.adapters, a.router, a.store.AdapterInstanceAllowed)
+}
+
+// assembleServices 登记会话、工具和事件总线的固定 RPC，并让工具调用和其余请求共享 Broker。
+func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
+	acquireActivity func(router.Caller) (func(), error), ensureActive func(context.Context, string, int64) (func(), error),
+) {
+	// 1. 登记会话、工具目录与事件总线的固定 RPC。
+	conversation.New(a.store).Register(a.mux)
+	a.tools = tool.New(a.store, a.router, a.agentID)
+	a.tools.SetProfile(profiles.ToolProfile)
+	a.tools.Register(a.mux)
+	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: acquireActivity})
+	a.pubsub.Register(a.mux)
+
+	// 2. 让工具调用与请求转发共用 Broker 的调用链。
+	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: ensureActive})
+	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
+		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
+	a.mux.Forward(a.broker.Call)
+}
+
+// assembleOptions 构造动态选项服务，查询时读取当前 runtime 的 Schema 和已配置实例。
+func (a *assembly) assembleOptions(v tune.Values) {
+	a.options = coreoptions.New(coreoptions.Options{Schema: func(id string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
+		return a.runtime.OptionSchema(id, kind)
+	}, Router: a.router, Broker: a.broker, Chats: a.store.Chats, Page: v.OptionsPage, Agent: a.agentID, Instances: a.optionInstances})
+}
+
+// assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给已登记的同进程套件。
+func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, ensureActive func(context.Context, string, int64) (func(), error)) {
+	// 1. 沿用业务路由使用的时钟和唤醒入口，登记调度服务。
+	var onRun func(string, string, bool)
+	if harness := inproc.HarnessFor(a.dir); harness != nil {
+		onRun = harness.Scheduled
+	}
+	a.scheduler = scheduler.New(scheduler.Options{OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
+	a.scheduler.Services(a.mux, a.router.PluginFor)
+
+	// 2. 调度服务就绪后，再让同进程套件触发任务。
+	if harness := inproc.HarnessFor(a.dir); harness != nil {
+		a.bindHarnessScheduler(harness)
+	}
+}
+
+// assembleRuntime 在固定分发表与调度器就绪后创建运行槽及组件启动回调。
+func (a *assembly) assembleRuntime(v tune.Values, runtimeOptions runtime.Options, profiles profile.Reader) {
+	runtimeOptions.Store, runtimeOptions.Settings = a.store, a.settings
+	runtimeOptions.Directory, runtimeOptions.Values = a.dir, v
+	runtimeOptions.Router, runtimeOptions.Mux, runtimeOptions.Adapters = a.router, a.mux, a.adapters
+	runtimeOptions.Broker, runtimeOptions.Media, runtimeOptions.Messages = a.broker, a.media, a.messages
+	runtimeOptions.PubSub, runtimeOptions.Scheduler, runtimeOptions.Global = a.pubsub, a.scheduler, a.global
+	runtimeOptions.BootstrapProfiles = profiles.BootstrapProfiles
+	runtimeOptions.CountWake = func(id, reason string) { a.metrics.Add(id, metrics.Kind("wake"), metrics.Reason(reason)) }
+	a.runtime = runtime.New(runtimeOptions)
+}
+
+// dispatchObserver 将分发结果交给已登记的同进程套件；没有观察者时返回 nil。
+func (a *assembly) dispatchObserver() func(router.Dispatch) {
+	if harness := inproc.HarnessFor(a.dir); harness != nil && harness.Dispatched != nil {
+		return func(d router.Dispatch) {
+			result := inproc.Dispatch{Started: d.Started, TraceIDs: d.TraceIDs, InstanceID: d.InstanceID, SourceEventID: d.SourceEventID, Waiting: d.Waiting}
+			for _, outcome := range d.Outcomes {
+				result.Outcomes = append(result.Outcomes, inproc.Outcome{TraceID: outcome.TraceID, PluginID: outcome.PluginID, RouteID: outcome.RouteID, ErrorCode: int32(outcome.Err.GetCode()), SafeMessage: outcome.Err.GetSafeMessage(), Waiting: outcome.Waiting})
+			}
+			for _, diagnostic := range d.Diagnostics {
+				result.Diagnostics = append(result.Diagnostics, inproc.Diagnostic{Phase: string(diagnostic.Phase), TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, ErrorCode: int32(diagnostic.Err.GetCode()), SafeMessage: diagnostic.Err.GetSafeMessage()})
+			}
+			harness.Dispatched(result)
+		}
+	}
+	return nil
+}
+
+// optionInstances 列出已由当前安装组件拥有的配置实例。
+func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterInstance, error) {
+	installed, err := a.store.Installs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owners := make(map[string]string)
+	for _, in := range installed {
+		if in.Role == state.RoleAdapter && !in.Uninstalled {
+			owners[in.AdapterID] = in.PluginID
+		}
+	}
+	var instances []coreoptions.AdapterInstance
+	for adapterID, configured := range a.settings.Settings().Adapters {
+		owner := owners[adapterID]
+		if owner == "" || configured.Package != "" && configured.Package != owner {
+			continue
+		}
+		for instanceID := range configured.Instances {
+			instances = append(instances, coreoptions.AdapterInstance{InstanceID: instanceID, AdapterID: adapterID})
+		}
+	}
+	return instances, nil
+}
 
 // validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
 func validateComponents(components []runtime.Development, installs []state.Install) error {
@@ -77,181 +322,38 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 	return nil
 }
 
-type assembly struct {
-	runtime *runtime.Runtime
-	dir     string
-
-	adapters  *coreadapter.Registry
-	router    *router.Router
-	mux       *router.Mux
-	media     *media.Store
-	buttons   *buttons.Service
-	pubsub    *pubsub.Bus
-	broker    *broker.Broker
-	messages  *message.Service
-	hooks     *hook.Runner
-	scheduler *scheduler.Scheduler
-	http      *httpproxy.Server
-	global    *wire.Budget
-	metrics   *metrics.Counters
-	store     *state.Store
-	policy    *policy.Policy
-
-	options  *coreoptions.Service
-	tools    *tool.Catalog
-	settings *settings.File
+// agentID 返回首个尚未卸载的 Agent 组件 ID，没有 Agent 时返回空串。
+func (a *assembly) agentID(ctx context.Context) (string, error) {
+	installed, err := a.store.Installs(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, component := range installed {
+		if component.Role == state.RoleAgent && !component.Uninstalled {
+			return component.PluginID, nil
+		}
+	}
+	return "", nil
 }
 
-// assemble 装配 Core 运行服务与固定路由，消息配置按适用的 Profile 读取。
-func assemble(store *state.Store, dir string, v tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
-	// 1. 建立共享资源、策略和按钮服务，供后续路由使用。
-	a := &assembly{dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(v.CoreMaxPayload), metrics: &metrics.Counters{}}
-	var err error
-	a.media, err = media.Open(filepath.Join(dir, "media"), media.NewLimits(v), time.Now)
+// commandMetadata 返回当前开发描述或已安装清单的名称和简介。
+func (a *assembly) commandMetadata(ctx context.Context, id string) (string, string, error) {
+	if entry, ok := a.runtime.Development(id); ok {
+		return entry.Manifest.Name, entry.Manifest.Description, nil
+	}
+	in, err := a.store.GetInstall(ctx, id)
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
-	a.media.SetActivity(a.acquireActivity)
-	p := policy.New(store)
-	a.policy = p
-	var admins []policy.Admin
-	for _, admin := range a.settings.Settings().Admins {
-		admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
+	dir, err := runtime.InstalledDirectory(a.dir, in)
+	if err != nil {
+		return "", "", err
 	}
-	p.SetAdmins(admins)
-	a.adapters.SetDefaults(a.settings.Settings().DefaultInstances())
-	if err := p.LoadCommandNames(context.Background()); err != nil {
-		return nil, fmt.Errorf("load command names: %w", err)
+	parsed, err := runtime.InstalledManifest(in, dir)
+	if err != nil {
+		return "", "", err
 	}
-	a.buttons = buttons.New(store, time.Now, v.ButtonTokenTTL, func(id string) (string, []*pb.RouteDescriptor, bool) {
-		if generation, routes, ok := a.router.RouteSnapshot(id); ok {
-			return generation, routes, true
-		}
-		plugin, ok := a.router.Plugin(id)
-		if !ok || !plugin.Activated() {
-			return "", nil, false
-		}
-		caller, ok := a.router.Caller(id)
-		return caller.GenerationID, plugin.Routes(), ok
-	})
-
-	// 2. 装配事件路由和消息链路，回调在服务全部绑定后才使用转发目标。
-	// Router、Hook Runner 与消息服务互相引用：Router 先建，Send 与 PreEvent 在调用时才读取之后赋值的变量。
-	var messages *message.Service
-	var hooks *hook.Runner
-	// 延续调用的 Manager 先于 Router 创建，回调在调用时才读取 a.router。
-	var runtimeClock clock.Clock = clock.Real{}
-	if harness := inproc.HarnessFor(dir); harness != nil && harness.Now != nil {
-		runtimeClock = harnessClock{harness}
-	}
-	continuations := continuation.New(continuation.Options{Clock: runtimeClock, Max: v.ContinuationMax, Timeout: v.ContinuationTimeout, Prepare: a.media.PrepareIncoming, AcquireActivity: a.acquireActivity,
-		Caller: func(id string) (router.Caller, bool) { return a.router.Caller(id) },
-		Call: func(ctx context.Context, inv *router.Invocation, parent uint64, deadline time.Time) (wire.Response, error) {
-			return a.router.CallContinuation(ctx, inv, parent, deadline)
-		}})
-	var dispatched func(router.Dispatch)
-	if harness := inproc.HarnessFor(dir); harness != nil && harness.Dispatched != nil {
-		dispatched = func(d router.Dispatch) {
-			result := inproc.Dispatch{Started: d.Started, TraceIDs: d.TraceIDs, InstanceID: d.InstanceID, SourceEventID: d.SourceEventID, Waiting: d.Waiting}
-			for _, outcome := range d.Outcomes {
-				result.Outcomes = append(result.Outcomes, inproc.Outcome{TraceID: outcome.TraceID, PluginID: outcome.PluginID, RouteID: outcome.RouteID, ErrorCode: int32(outcome.Err.GetCode()), SafeMessage: outcome.Err.GetSafeMessage(), Waiting: outcome.Waiting})
-			}
-			for _, diagnostic := range d.Diagnostics {
-				result.Diagnostics = append(result.Diagnostics, inproc.Diagnostic{Phase: string(diagnostic.Phase), TraceID: diagnostic.TraceID, PluginID: diagnostic.PluginID, RouteID: diagnostic.RouteID, ErrorCode: int32(diagnostic.Err.GetCode()), SafeMessage: diagnostic.Err.GetSafeMessage()})
-			}
-			harness.Dispatched(result)
-		}
-	}
-	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: dispatched, MessageConfig: a.profileMessageConfig, Profile: a.resolveProfile, EnsureActive: a.ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
-		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: p, CommandState: p.CommandState, Prefixes: a.commandPrefixes, CommandNames: p.CommandNames,
-		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
-		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-			return messages.Send(ctx, c, in)
-		},
-		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
-			return hooks.PreEvent(ctx, ev)
-		}})
-	a.router.RegisterCommandList(a.mux)
-	hooks = hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: a.acquireActivity})
-	a.hooks = hooks
-	messages = message.New(a.adapters, p, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
-	messages.SetObserver(a.router.ObserveReply)
-	messages.SetReply(a.replySettings)
-	messages.SetIncomingChain(a.media.PrepareIncomingChain)
-	messages.SetCheckSource(a.media.PrepareSendSource)
-	a.messages = messages
-	p.SetCommandsChanged(a.router.CommandsChanged)
-	continuations.Register(a.mux)
-	a.mux.Handle(wire.ServiceSend, messages.Send)
-	a.mux.Handle(wire.ServiceEdit, messages.Edit)
-	a.mux.Handle(wire.ServiceDelete, messages.Delete)
-	a.mux.Handle(wire.ServiceAction, messages.Action)
-	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
-	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
-	a.mux.Handle(wire.ServiceCheckMessage, messages.CheckMessage)
-	a.media.AddServices(a.mux)
-	a.media.AddReadServices(a.mux, a.adapters, a.router, store.AdapterInstanceAllowed)
-
-	// 3. 登记公开服务并接入调度器及同进程观测入口。
-	conversation.New(store).Register(a.mux)
-	a.tools = tool.New(store, a.router, a.agentID)
-	a.tools.SetProfile(a.toolProfile)
-	a.tools.Register(a.mux)
-	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: a.acquireActivity})
-	a.pubsub.Register(a.mux)
-	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: a.ensureActive})
-	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: a.ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: p.CheckSessionAccess,
-		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
-	a.mux.Forward(a.broker.Call)
-	a.options = coreoptions.New(coreoptions.Options{Schema: func(id string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
-		return a.runtime.OptionSchema(id, kind)
-	}, Router: a.router, Broker: a.broker, Chats: store.Chats, Page: v.OptionsPage, Agent: a.agentID, Instances: func(ctx context.Context) ([]coreoptions.AdapterInstance, error) {
-		installed, err := store.Installs(ctx)
-		if err != nil {
-			return nil, err
-		}
-		owners := make(map[string]string)
-		for _, in := range installed {
-			if in.Role == state.RoleAdapter && !in.Uninstalled {
-				owners[in.AdapterID] = in.PluginID
-			}
-		}
-		var instances []coreoptions.AdapterInstance
-		for adapterID, configured := range a.settings.Settings().Adapters {
-			owner := owners[adapterID]
-			if owner == "" || configured.Package != "" && configured.Package != owner {
-				continue
-			}
-			for instanceID := range configured.Instances {
-				instances = append(instances, coreoptions.AdapterInstance{InstanceID: instanceID, AdapterID: adapterID})
-			}
-		}
-		return instances, nil
-	}})
-	var onRun func(string, string, bool)
-	if harness := inproc.HarnessFor(dir); harness != nil {
-		onRun = harness.Scheduled
-	}
-	a.scheduler = scheduler.New(scheduler.Options{OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: a.ensureActive})
-	a.scheduler.Services(a.mux, a.router.PluginFor)
-	if harness := inproc.HarnessFor(dir); harness != nil {
-		a.bindHarnessScheduler(harness)
-	}
-
-	// 4. 将服务交给 runtime，并打开回复记录库。
-	runtimeOptions.Store, runtimeOptions.Settings = store, file
-	runtimeOptions.Directory, runtimeOptions.Values = dir, v
-	runtimeOptions.Router, runtimeOptions.Mux, runtimeOptions.Adapters = a.router, a.mux, a.adapters
-	runtimeOptions.Broker, runtimeOptions.Media, runtimeOptions.Messages = a.broker, a.media, a.messages
-	runtimeOptions.PubSub, runtimeOptions.Scheduler, runtimeOptions.Global = a.pubsub, a.scheduler, a.global
-	runtimeOptions.BootstrapProfiles = a.bootstrapProfiles
-	runtimeOptions.CountWake = func(id, reason string) { a.metrics.Add(id, metrics.Kind("wake"), metrics.Reason(reason)) }
-	a.runtime = runtime.New(runtimeOptions)
-
-	if err := messages.OpenReplyStore(filepath.Join(dir, "runtime")); err != nil {
-		return nil, err
-	}
-	return a, nil
+	return parsed.Manifest.Name, parsed.Manifest.Description, nil
 }
 
 // bindHarnessScheduler 将手动触发入口交给同进程套件，并把调度回包转换成分发结果。

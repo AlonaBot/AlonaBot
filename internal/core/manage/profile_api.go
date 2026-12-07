@@ -38,22 +38,14 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 
 // profileSchema 读取插件 Active 对应的 Schema；无 Active 或声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
-	active, err := s.opt.Store.Active(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if active == "" {
-		return nil, nil
-	}
-	raw, _, _, err := s.configResources(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	schema, _ := configschema.Parse(raw) // configResources 已校验声明。
-	return schema, nil
+	return profile.ReadActiveSchema(ctx, s.opt.Store, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
+		raw, _, _, err := s.configResources(ctx, id)
+		if err != nil || len(raw) == 0 {
+			return nil, err
+		}
+		schema, _ := configschema.Parse(raw) // configResources 已校验声明。
+		return schema, nil
+	})
 }
 
 // profileRoutes 注册配置文件管理入口，并与安装和实例管理共用锁顺序。
@@ -374,12 +366,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			return fail(err)
 		}
 	}
-	profiles, err := profile.New(ctx, profile.Options{Store: s.opt.Store, Settings: s.opt.Settings, Schema: func(_ context.Context, id string) (*configschema.Schema, error) {
-		if id == lockedID {
-			return schema, nil
-		}
-		return nil, nil
-	}})
+	profiles, err := profile.NewScoped(ctx, s.opt.Store, s.opt.Settings, lockedID, schema)
 	if err != nil {
 		return fail(err)
 	}

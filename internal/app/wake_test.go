@@ -116,7 +116,7 @@ func TestWake(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	stopIdle := func() error {
-		return core.operation(ctx, func(context.Context) error {
+		return core.assembly.runtime.Do(ctx, func(context.Context) error {
 			return core.assembly.runtime.Stop(id, pb.StopReason_STOP_REASON_IDLE)
 		})
 	}
