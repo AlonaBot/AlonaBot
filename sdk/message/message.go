@@ -83,41 +83,65 @@ const (
 	EntityTextMention = native.EntityTextMention
 )
 
-// Text 构造普通文本片段。
-func Text(s string) Segment { return native.Text(s) }
+// Text creates a plain-text segment.
+//
+//	text := message.Text("Hello")
+func Text(s string) TextSegment { return native.Text(s) }
 
-// ImageURL 构造 HTTPS 图片片段。
-func ImageURL(httpsURL string) Segment { return native.ImageURL(httpsURL) }
+// ImageURL creates an image segment from an HTTPS URL.
+//
+//	image := message.ImageURL("https://example.com/photo.png")
+func ImageURL(httpsURL string) ImageSegment { return native.ImageURL(httpsURL) }
 
-// VideoURL 构造 HTTPS 视频片段。
-func VideoURL(httpsURL string) Segment { return native.VideoURL(httpsURL) }
+// VideoURL creates a video segment from an HTTPS URL.
+//
+//	video := message.VideoURL("https://example.com/clip.mp4")
+func VideoURL(httpsURL string) VideoSegment { return native.VideoURL(httpsURL) }
 
-// FileURL 构造 HTTPS 文件片段。
-func FileURL(httpsURL, filename string) Segment { return native.FileURL(httpsURL, filename) }
+// FileURL creates a file segment from an HTTPS URL and a display filename.
+//
+//	file := message.FileURL("https://example.com/guide.pdf", "guide.pdf")
+func FileURL(httpsURL, filename string) FileSegment { return native.FileURL(httpsURL, filename) }
 
-// Image 构造指定来源的图片片段。
-func Image(src MediaSource) Segment { return native.Image(src) }
+// Image creates an image segment from a media source.
+//
+//	image := message.Image(message.MediaSource{HTTPSURL: "https://example.com/photo.png"})
+func Image(src MediaSource) ImageSegment { return native.Image(src) }
 
-// Video 构造指定来源的视频片段。
-func Video(src MediaSource) Segment { return native.Video(src) }
+// Video creates a video segment from a media source.
+//
+//	video := message.Video(message.MediaSource{HTTPSURL: "https://example.com/clip.mp4"})
+func Video(src MediaSource) VideoSegment { return native.Video(src) }
 
-// File 构造指定来源和展示名称的文件片段。
-func File(src MediaSource, filename string) Segment { return native.File(src, filename) }
+// File creates a file segment from a media source and a display filename.
+//
+//	file := message.File(message.MediaSource{HTTPSURL: "https://example.com/guide.pdf"}, "guide.pdf")
+func File(src MediaSource, filename string) FileSegment { return native.File(src, filename) }
 
-// Mention 构造用户提及片段。
-func Mention(externalUserID string) Segment { return native.Mention(externalUserID) }
+// Mention creates a mention of a platform user.
+//
+//	mention := message.Mention("12345")
+func Mention(externalUserID string) MentionSegment { return native.Mention(externalUserID) }
 
-// Quote 构造引用指定消息的片段。
-func Quote(ref string) Segment { return native.Quote(ref) }
+// Quote creates a reference to the message identified by ref.
+//
+//	quote := message.Quote(ref)
+func Quote(ref string) ReferenceSegment { return native.Quote(ref) }
 
-// Voice 构造指定来源的语音片段。
-func Voice(src MediaSource) Segment { return native.Voice(src) }
+// Voice creates a voice segment from a media source.
+//
+//	voice := message.Voice(message.MediaSource{HTTPSURL: "https://example.com/note.ogg"})
+func Voice(src MediaSource) VoiceSegment { return native.Voice(src) }
 
-// VoiceURL 构造 HTTPS 语音片段。
-func VoiceURL(httpsURL string) Segment { return native.VoiceURL(httpsURL) }
+// VoiceURL creates a voice segment from an HTTPS URL.
+//
+//	voice := message.VoiceURL("https://example.com/note.ogg")
+func VoiceURL(httpsURL string) VoiceSegment { return native.VoiceURL(httpsURL) }
 
-// Forward 按顺序构造合并转发片段。
-func Forward(items ...ForwardItem) Segment { return native.Forward(items...) }
+// Forward creates a combined forward in the order of items.
+//
+//	forward := message.Forward(message.ForwardItem{Chain: message.Chain{message.Text("Hello")}})
+func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items...) }
 
 // Markdown 构造通用 Markdown 片段。
 func Markdown(content string) MarkdownSegment { return native.Markdown(content) }

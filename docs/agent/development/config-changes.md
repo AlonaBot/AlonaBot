@@ -1,8 +1,10 @@
 # 运行中的配置变更
 
-字段声明 `"reload":"hot"` 后，组件须在启动前登记 `OnConfigChanged`；配置声明与回调在准备阶段一起检查。处理器直接读取 `c.Config()` 时使用本次调用冻结的完整配置，`c.ConfigRevision()` 返回同一快照的基础修订。插件级 `p.Config()` 与 `p.ConfigRevision()` 读取当前基础配置；先前取得的 `Values` 保留原值。
+字段声明 `"reload":"hot"` 后，组件须在启动前登记 `OnConfigChanged`；配置声明与回调在准备阶段一起检查。处理器用 `c.Config()` 读取本次调用冻结的完整配置。插件用 `p.Config()` 读取当前基础配置；先前取得的 `Values` 保留原值。
 
-Adapter 可实现 `sdk.AdapterConfig`，通过 `PluginConfig() *sdk.Plugin` 返回持有的配置对象。构造期在该对象上登记 `OnConfigLoad` 与 `OnConfigChanged`，`Adapter.Start` 直接读取已准备的 `Config()` 和 `ConfigRevision()`。SDK 从 Adapter 自身资源读取 `plugin_config_schema.json`，复用相同更新协议；账号配置继续通过 `adapter.StartRequest.ConfigJSON` 提供。
+Adapter 可实现 `sdk.AdapterConfig`，通过 `PluginConfig() *sdk.Plugin` 返回持有的配置对象。构造期在该对象上登记 `OnConfigLoad` 与 `OnConfigChanged`，`Adapter.Start` 直接读取已准备的 `Config()`。SDK 从 Adapter 自身资源读取 `plugin_config_schema.json`，复用相同更新协议；账号配置继续通过 `adapter.StartRequest.ConfigJSON` 提供。
+
+迁移时，移除通过 `p.ConfigRevision()` 或 `c.ConfigRevision()` 轮询修订的代码。使用 `Config()` 读取值，在 `OnConfigChanged` 中通过 `change.Old`、`change.New` 更新派生状态。热更新回调仍可用 `change.PreviousRevision` 与 `change.Revision` 关联本次变更。管理客户端通过配置 API 的 `active_revision` 检查并发编辑。
 
 回调通过 `change.New` 准备新资源，`change.Old` 与回调执行期间的 `p.Config()` 保留旧值。成功返回后 SDK 原子发布基础值、Profile 视图和修订；报错时组件须保留旧资源及运行态。缓存、客户端与后台工作的同步由组件负责，热更新沿用组件自己的并发措施。使用 `sdk/config` 的 `Change`，例如刷新一个由 `sync/atomic` 管理的派生值：
 

@@ -20,11 +20,11 @@ import (
 //
 // Data up to 1 MiB is embedded in the message. Larger data goes through [Upload]
 // first, so its limits and errors apply. Empty data fails with
-// [errcode.InvalidArgument].
-func Image(ctx context.Context, data []byte) (message.Segment, error) {
+// [errcode.InvalidArgument]. On error it returns a zero image segment.
+func Image(ctx context.Context, data []byte) (message.ImageSegment, error) {
 	source, err := bytesSource(ctx, data, "")
 	if err != nil {
-		return nil, err
+		return message.ImageSegment{}, err
 	}
 	return message.Image(source), nil
 }
@@ -35,11 +35,11 @@ func Image(ctx context.Context, data []byte) (message.Segment, error) {
 //
 // Data up to 1 MiB is embedded in the message. Larger data goes through [Upload]
 // first, so its limits and errors apply. Empty data fails with
-// [errcode.InvalidArgument].
-func Video(ctx context.Context, data []byte) (message.Segment, error) {
+// [errcode.InvalidArgument]. On error it returns a zero video segment.
+func Video(ctx context.Context, data []byte) (message.VideoSegment, error) {
 	source, err := bytesSource(ctx, data, "")
 	if err != nil {
-		return nil, err
+		return message.VideoSegment{}, err
 	}
 	return message.Video(source), nil
 }
@@ -50,12 +50,14 @@ func Video(ctx context.Context, data []byte) (message.Segment, error) {
 //
 // filename is the name shown to recipients, and mime is the content type recorded
 // on the segment. Size handling and errors are the same as for [Image].
-func File(ctx context.Context, data []byte, filename, mime string) (message.Segment, error) {
+// On error it returns a zero file segment.
+func File(ctx context.Context, data []byte, filename, mime string) (message.FileSegment, error) {
 	source, err := bytesSource(ctx, data, mime)
 	if err != nil {
-		return nil, err
+		return message.FileSegment{}, err
 	}
-	file := message.File(source, filename).(message.FileSegment)
+
+	file := message.File(source, filename)
 	file.MIME = mime
 	return file, nil
 }

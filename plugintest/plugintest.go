@@ -359,23 +359,19 @@ func (h *Harness) Text(chat Chat, from User, text string) Result {
 	return h.Message(chat, from, message.Text(text))
 }
 
-// Event 经测试实例注入声明过的扩展事件，载荷由 Core 按 Adapter Schema 检查。
-func (h *Harness) Event(chat Chat, from User, event eventapi.Type, payload any) Result {
+// Event 经测试实例注入扩展事件。definition 决定 payload 的类型，Core 按 Adapter Schema 检查编码后的载荷。
+// 标准消息和按钮点击分别使用 [Harness.Message] 与 [Harness.Click]。
+func (h *Harness) Event[T any](chat Chat, from User, definition eventapi.Definition[T], payload T) Result {
 	h.t.Helper()
 
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		h.t.Fatalf("encode adapter event: %v", err)
-	}
-	return h.deliver(chat, from, event.Name(), &message.AdapterEventPayload{Version: event.Version(), PayloadJSON: string(raw)})
-}
-
-// deliver 将会话与发送者转换为实例事件，并等待此次分发结束或进入等待。
-func (h *Harness) deliver(chat Chat, from User, eventType string, payload message.Payload) Result {
-	h.t.Helper()
 	config := h.selectInstance(chat)
-	return h.deliverEvent(from, &message.Event{Type: eventType, AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID,
-		Session: message.SID(config.InstanceID, chat.chatType, chat.id, ""), ChatType: chat.chatType, Payload: payload})
+	event, err := definition.New(message.Event{AdapterID: config.AdapterID, AdapterInstanceID: config.InstanceID, AccountID: config.AccountID,
+		Session: message.SID(config.InstanceID, chat.chatType, chat.id, ""), ChatType: chat.chatType}, payload)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+
+	return h.deliverEvent(from, event)
 }
 
 // deliverEvent 提交指定事件并等待分发通知，Harness 关闭或投递失败时终止测试。

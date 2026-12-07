@@ -42,6 +42,9 @@
 
 ### Changed
 
+- **Breaking SDK source API change.** Message and byte-media constructors return concrete segments. Remove assertions on their results and declare variables as `message.Segment` when they hold different segment types. Check media-construction errors before using the resulting segment, which is zero-valued on failure. See [outbound messages](../../docs/agent/reference/agent/outbound-messages.md).
+- `plugintest.Harness.Event` infers the payload type from `event.Definition[T]`. Keep the concrete declaration returned by the constructor and pass a value of type `T`. Use `Harness.Message` and `Harness.Click` for standard messages and button clicks. `sdk.Scope` includes `HTTP` and `ConfigOptions`, with implementations provided by SDK plugins and subplugins. See [development runs](../../docs/agent/development/dev-run.md) and [route registration](../../docs/agent/development/route-registration.md).
+
 - **Breaking session format and SDK source change.** Sessions now use `instance:type:chatID[#thread]`, and message references use `sid/messageID`. Replace `Via` with an instance-qualified session or, for account actions, pass the instance name as the target. Use `adapter.NewReceipt(sid)` and parse the receipt session for its instance. Core migrates its stored conversation policies and reports ambiguous chat types. Component authors should migrate their own saved sessions, references, and task keys, and ask administrators to reselect old `core.chats` values. See [session migration](../../docs/agent/reference/management/api.md#从-v050-升级会话记录).
 - Send messages directly and handle the returned receipt and error in place of the removed standalone preflight. The Adapter still checks combinations before platform delivery.
 - **Send behavior change.** `Send` and `SendTo` deliver content directly by default. Use `Reply` or `c.Send(content, send.Options{ReplyConfig: true})` to apply the administrator's reply settings. Automatic and streaming replies also apply these settings.
@@ -78,6 +81,7 @@
 
 ### Removed
 
+- Removed `ConfigRevision()` from plugins and contexts. Use `Config()` to read configuration and `OnConfigChanged` to respond to hot updates. Removed `rpc.Descriptor.Encoding`. Filter services by schema and select the RPC codec from the service contract. See [configuration changes](../../docs/agent/development/config-changes.md) and [service discovery](../../docs/agent/reference/agent/service-protocol.md#服务发现).
 - The protocol reserves the numbers and names of the removed `ServiceSpec.tool` field and `HEARTBEAT` frame. If an unreleased development build left an unknown field in a route snapshot, update or reinstall a matching component package with data retained, then enable the component.
 - Remove `--yes` from scripts that call `enable`, `restart`, `pin`, or `reload`. Use `--manual-migration-approved` to approve external migrations.
 - The `GET`, `PUT`, and `DELETE /api/v1/core/admins` endpoints were removed. List administrators with `GET /api/v1/admins` and edit membership with `POST /api/v1/admins/add` and `POST /api/v1/admins/remove`.

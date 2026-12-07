@@ -42,6 +42,9 @@
 
 ### Changed
 
+- **SDK 源码接口变更**。消息和字节媒体构造函数直接返回具体片段。去掉构造后的类型断言。同一变量需要保存不同片段时，声明为 `message.Segment`。媒体构造出错时返回零值片段，请先检查 `err`。见[出站消息](../../docs/agent/reference/agent/outbound-messages.md)。
+- `plugintest.Harness.Event` 从 `event.Definition[T]` 推导载荷类型。保留构造器返回的具体声明并传入 `T`，注入标准消息和按钮点击时分别使用 `Harness.Message` 和 `Harness.Click`。`sdk.Scope` 包含 `HTTP` 和 `ConfigOptions`，实现由 SDK 的插件和子插件提供。见[开发运行](../../docs/agent/development/dev-run.md)和[登记指南](../../docs/agent/development/route-registration.md)。
+
 - **会话格式与 SDK 源码接口变更**。会话改用 `实例:类型:会话ID[#话题]`，消息句柄改用 `sid/消息ID`。将 `Via` 改为会话内的实例，账号动作直接传实例名。Adapter 用 `NewReceipt(sid)` 创建回执，需要实例时从回执的会话解析。Core 事务迁移会话策略，类型未知时告警。组件作者须迁移自有会话键、消息句柄和定时目标，并为旧 `core.chats` 配置提供重选流程。见[会话数据迁移](../../docs/agent/reference/management/api.md#从-v050-升级会话记录)。
 - 移除独立出站预检入口。插件直接发送并处理回执与错误，Adapter 在平台投递前仍检查消息组合。
 - **发送行为变更**。`Send` 和 `SendTo` 默认直接发送。用 `Reply` 或 `c.Send(content, send.Options{ReplyConfig: true})` 套用管理员回复配置。自动回复和流式回复也使用这份配置。
@@ -78,6 +81,7 @@
 
 ### Removed
 
+- 移除插件和各 Context 的 `ConfigRevision()`。用 `Config()` 读取配置，用 `OnConfigChanged` 响应热更新。移除 `rpc.Descriptor.Encoding`，调用方依据服务 Schema 筛选，按服务声明选择 RPC 编解码器。见[配置变更](../../docs/agent/development/config-changes.md)和[服务发现](../../docs/agent/reference/agent/service-protocol.md#服务发现)。
 - 协议移除了 `ServiceSpec.tool` 和 `HEARTBEAT`，并保留原字段与帧的编号和名称。使用未发布开发版本写过该字段的组件如果报告旧快照包含未知字段，可更新或保留数据重装配套版本后启用。
 - 脚本中 `enable`、`restart`、`pin` 和 `reload` 去掉 `--yes`。批准外部迁移仍使用 `--manual-migration-approved`。
 - 移除 `GET`、`PUT` 和 `DELETE /api/v1/core/admins`。查询改用 `GET /api/v1/admins`，修改改用 `POST /api/v1/admins/add` 和 `POST /api/v1/admins/remove`。

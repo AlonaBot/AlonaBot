@@ -12,7 +12,9 @@ rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
 
 `Filter` 按输入／输出 Schema ID 及版本筛选。
 
-`Descriptor` 包含完整服务目标、插件 ID、route ID、priority、编解码方式、输入／输出 Schema 和流式／重入／optional 声明。发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照；排除停用或未安装插件，发现过程不唤醒插件。结果按 `(priority, plugin_id, route_id)` 排序。
+`Descriptor` 包含完整服务目标、插件 ID、route ID、priority、输入／输出 Schema 和流式／重入／optional 声明。发现结果限定为当前调用身份可访问的有效服务，并覆盖可被按需唤醒的注册快照；排除停用或未安装插件，发现过程不唤醒插件。结果按 `(priority, plugin_id, route_id)` 排序。
+
+原来读取 `descriptor.Encoding` 的调用方应按已知输入与输出 Schema 选择服务，并用匹配该服务契约的 `rpc.JSON` 或 `rpc.Proto` 声明调用。
 
 AI 阶段通过共享 Schema 识别，阶段定义保存在 Agent 契约中。
 

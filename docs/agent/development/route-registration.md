@@ -170,7 +170,7 @@ SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 
 | 旧入口 | 迁移方式 |
 | --- | --- |
-| `sdk.Registrar` | 仅需共用非泛型入口时使用 `sdk.Scope`。调用泛型登记方法时接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。Adapter 的 HTTP 回调仍接收 `web.Registrar` |
+| `sdk.Registrar` | 共用非泛型登记入口时使用 `sdk.Scope`，其中包括 `HTTP` 和 `ConfigOptions`。传入 SDK 提供的 `*sdk.Plugin` 或 `*sdk.SubPlugin`，自定义登记器使用自己的接口。调用泛型登记方法时接收具体类型。Adapter 的 HTTP 回调仍接收 `web.Registrar` |
 | `event.AdapterEvent`、`Definition.Subscription()` | 用 `event.Event[T]` 声明，直接将结果交给 `On` 或 `PreEvent` |
 | `action.Definition.DecodeResult`、`action.Definition.CallRaw`、`action.FromRaw` | 用 `Definition.Call` 获取 `Result.Value` 和 `Result.Raw` |
 | `message.FromFormat`、`adapter.ExtensionFrom` | 用共享定义的 `Segment` 方法构造片段，用 `adapter.Handle` 登记并绑定扩展 |

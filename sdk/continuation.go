@@ -67,7 +67,7 @@ func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	if err := c.callContinuation(wire.ServiceWait, &pb.WaitRequest{TimeoutMs: uint32(millis)}, result); err != nil {
 		return nil, err
 	}
-	next := &invocation{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, configRevision: c.configRevision, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
+	next := &invocation{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
 	next.active.Store(true)
 	// The matched event supplies the new actor and target. Child requests retain the continuation as their parent.
 	context.AfterFunc(c.ctx, func() { next.active.Store(false) })
