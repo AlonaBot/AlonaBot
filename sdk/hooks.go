@@ -307,7 +307,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	case *pb.BeforeSendRequest:
 		bindOutboundHook(c, request.Context, request.Operation, request.Target, request.GetEditedPlatformMessageId())
 		var chain message.Chain
-		chain, err = route.handler.(func(*BeforeSendContext, string, message.Chain) (message.Chain, error))(&BeforeSendContext{outboundContext{callContext{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
+		chain, err = route.handler.(func(*BeforeSendContext, string, message.Chain) (message.Chain, error))(&BeforeSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
 		out := &pb.BeforeSendResult{}
 		if err == nil && chain != nil {
 			out.Chain, err = convert.ChainToProto(chain, request.Target)
@@ -319,7 +319,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		if request.Error != nil {
 			sendErr = convert.ErrorFromProto(request.Error)
 		}
-		err = route.handler.(func(*AfterSendContext, string, *message.SendResult, error) error)(&AfterSendContext{outboundContext{callContext{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
+		err = route.handler.(func(*AfterSendContext, string, *message.SendResult, error) error)(&AfterSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
 		result = &pb.AfterSendResult{}
 	}
 
@@ -393,6 +393,10 @@ func invokePreEvent(c *invocation, route hookRoute) (*pb.EventPayload, error) {
 	event, err := convert.EventToProto(&message.Event{Type: route.event.Name(), Session: c.Session(), AdapterInstanceID: c.event.GetAdapterInstanceId(), Payload: rewritten})
 	if err != nil {
 		return nil, err
+	}
+	if edited := event.GetEventPayload().GetMessageEdited(); edited != nil {
+		// An edited-message rewrite preserves the legacy wire field outside the SDK payload.
+		edited.OldChain = c.event.GetEventPayload().GetMessageEdited().GetOldChain()
 	}
 	return event.EventPayload, nil
 }

@@ -18,9 +18,9 @@ const (
 	MenuDefault = convert.MenuDefault
 	// MenuChat 定位聊天菜单。
 	MenuChat = convert.MenuChat
-	// MenuAdministrators 定位管理员菜单。
+	// MenuAdministrators targets the chat administrator menu. Only Telegram supports this scope among the official adapters.
 	MenuAdministrators = convert.MenuAdministrators
-	// MenuMember 定位成员菜单。
+	// MenuMember targets a specific chat member. Only Telegram supports this scope among the official adapters.
 	MenuMember = convert.MenuMember
 )
 
@@ -60,7 +60,12 @@ type State struct {
 	Positions              []Position
 }
 
-// Set 覆盖整份菜单，成功后当前插件成为该位置的所有者；仅手动模式允许。
+// Set replaces the entire menu and makes the current plugin its owner on success.
+//
+//	err := command.Set(ctx, instanceID, menu)
+//
+// Only Telegram supports manual command menus among the official adapters.
+// Core rejects writes while the instance is in automatic mode.
 func Set(ctx context.Context, instanceID string, menu Menu) error {
 	_, err := menuCall(ctx, instanceID, "set", menu)
 	return err

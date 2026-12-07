@@ -1,129 +1,342 @@
 package sdk
 
-import permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+import (
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+)
 
-// CommandBuilder 按匹配类型提供可用的注册选项。
-type CommandBuilder struct{ state *commandBuilder }
+// Builder ends a registration with a handler of the required type.
+type Builder[Handler any] interface{ Handle(handler Handler) }
 
-// Permission 设置当前路由的 Permission 选项。
-func (b *CommandBuilder) Permission(p permissionapi.Permission) *CommandBuilder {
+// RouteBuilder shares the options available to message and conversation event routes.
+// Self carries the concrete builder through a chain of options.
+type RouteBuilder[Self any] interface {
+	Permission(p permissionapi.Permission) Self
+	Priority(p int32) Self
+	Rule(rules ...Rule) Self
+}
+
+// Router registers commands and text matches on a plugin or subplugin.
+type Router interface {
+	Command(path ...string) *CommandBuilder
+	Keyword(patterns ...string) *TextBuilder
+	StartsWith(patterns ...string) *TextBuilder
+	EndsWith(patterns ...string) *TextBuilder
+	FullMatch(patterns ...string) *TextBuilder
+	Regex(expr string) *RegexBuilder
+	Raw() *RawBuilder
+	Group(name string) *CommandGroup
+}
+
+var (
+	_ Router                                            = (*Plugin)(nil)
+	_ Router                                            = (*SubPlugin)(nil)
+	_ RouteBuilder[*EventBuilder]                       = (*EventBuilder)(nil)
+	_ Builder[func(*TaskContext) error]                 = (*IntervalBuilder)(nil)
+	_ Builder[func(*TaskContext) error]                 = (*CronBuilder)(nil)
+	_ RouteBuilder[*CommandBuilder]                     = (*CommandBuilder)(nil)
+	_ RouteBuilder[*commandRoute[*ContinuationContext]] = (*commandRoute[*ContinuationContext])(nil)
+	_ RouteBuilder[*TextBuilder]                        = (*TextBuilder)(nil)
+	_ RouteBuilder[*textRoute[*ContinuationContext]]    = (*textRoute[*ContinuationContext])(nil)
+	_ RouteBuilder[*RegexBuilder]                       = (*RegexBuilder)(nil)
+	_ RouteBuilder[*regexContinuation]                  = (*regexContinuation)(nil)
+	_ RouteBuilder[*RawBuilder]                         = (*RawBuilder)(nil)
+	_ RouteBuilder[*rawRoute[*ContinuationContext]]     = (*rawRoute[*ContinuationContext])(nil)
+)
+
+// commandRouteContext identifies the context selected for a path command.
+type commandRouteContext interface {
+	*CommandContext | *ContinuationContext
+}
+
+// messageRouteContext identifies the context selected for a text or raw match.
+type messageRouteContext interface {
+	*MessageContext | *ContinuationContext
+}
+
+// matchHandler accepts either manual or automatic replies for one callback context.
+type matchHandler[C any] interface {
+	~func(C) error | ~func(C) (message.Content, error)
+}
+
+// regexContinuationHandler accepts manual and automatic replies, with optional submatches.
+type regexContinuationHandler interface {
+	~func(*ContinuationContext) error | ~func(*ContinuationContext) (message.Content, error) |
+		~func(*ContinuationContext, []string) error | ~func(*ContinuationContext, []string) (message.Content, error)
+}
+
+// routeSettings shares the registration state and keeps chain options on the concrete builder.
+type routeSettings[Self any] struct {
+	state        *commandBuilder
+	self         Self
+	continuation bool
+}
+
+// bindRouteSettings binds options to the concrete builder and its selected callback context.
+func bindRouteSettings[Self any](state *commandBuilder, self Self) routeSettings[Self] {
+	return routeSettings[Self]{state: state, self: self, continuation: state.command.continuation}
+}
+
+// Permission overrides the inherited route permission.
+//
+//	b.Permission(permission.Admin)
+func (b *routeSettings[Self]) Permission(p permissionapi.Permission) Self {
 	b.state.Permission(p)
+	return b.self
+}
+
+// Priority orders routes within the same dispatch stage. Lower values run first.
+//
+//	b.Priority(-1)
+func (b *routeSettings[Self]) Priority(p int32) Self {
+	b.state.Priority(p)
+	return b.self
+}
+
+// Rule appends conditions in call order. Every condition must match.
+//
+//	b.Rule(rule.ToMe())
+func (b *routeSettings[Self]) Rule(rules ...Rule) Self {
+	b.state.Rule(rules...)
+	return b.self
+}
+
+// handleMatch records a typed handler and rejects callbacks registered on a superseded builder.
+func (b *routeSettings[Self]) handleMatch(handler any) {
+	b.state.Handle(handler)
+	b.state.invalid = b.state.invalid || b.continuation != b.state.command.continuation
+}
+
+// matchSettings shares the stable route ID option among text and raw routes.
+type matchSettings[Self any] struct{ routeSettings[Self] }
+
+// ID sets a route ID unique within the plugin. An empty value fails registration.
+//
+//	b.ID("greeting")
+func (b *matchSettings[Self]) ID(id string) Self {
+	b.state.ID(id)
+	return b.self
+}
+
+// CommandBuilder starts a path command with a [CommandContext] handler.
+type CommandBuilder = commandRoute[*CommandContext]
+
+// commandRoute registers a path command.
+type commandRoute[C commandRouteContext] struct {
+	routeSettings[*commandRoute[C]]
+}
+
+// newCommandRoute binds the builder to its registration.
+func newCommandRoute[C commandRouteContext](state *commandBuilder) *commandRoute[C] {
+	b := &commandRoute[C]{}
+	b.routeSettings = bindRouteSettings(state, b)
 	return b
 }
 
-// Priority 设置当前路由的 Priority 选项。
-func (b *CommandBuilder) Priority(p int32) *CommandBuilder { b.state.Priority(p); return b }
+// Continue registers the callback to run in a separate continuation.
+//
+//	p.Command("set").Continue().Handle(handle)
+func (b *commandRoute[C]) Continue() *commandRoute[*ContinuationContext] {
+	b.state.Continue()
+	return newCommandRoute[*ContinuationContext](b.state)
+}
 
-// Rule 设置当前路由的 Rule 选项。
-func (b *CommandBuilder) Rule(rules ...Rule) *CommandBuilder { b.state.Rule(rules...); return b }
+// Menu lists a single-word command in the platform menu without changing its permission.
+//
+//	p.Command("help").Menu().Handle(help)
+//
+// Telegram supports command menus.
+func (b *commandRoute[C]) Menu() *commandRoute[C] {
+	b.state.Menu()
+	return b
+}
 
-// Continue 设置当前路由的 Continue 选项。
-func (b *CommandBuilder) Continue() *CommandBuilder { b.state.Continue(); return b }
+// Alias adds a complete alias path independent of the command group prefix.
+//
+//	p.Group("notes").Command("list").Alias("ls").Handle(list)
+func (b *commandRoute[C]) Alias(path ...string) *commandRoute[C] {
+	b.state.Alias(path...)
+	return b
+}
 
-// Menu 设置当前路由的 Menu 选项。
-func (b *CommandBuilder) Menu() *CommandBuilder { b.state.Menu(); return b }
+// Args sets the command parameter names in handler argument order.
+//
+//	p.Command("say").Args("text").Handle(say)
+//
+// Run checks that the names match the handler signature.
+func (b *commandRoute[C]) Args(names ...string) *commandRoute[C] {
+	b.state.Args(names...)
+	return b
+}
 
-// Alias 设置当前路由的 Alias 选项。
-func (b *CommandBuilder) Alias(path ...string) *CommandBuilder { b.state.Alias(path...); return b }
-
-// Args 设置当前路由的 Args 选项。
-func (b *CommandBuilder) Args(names ...string) *CommandBuilder { b.state.Args(names...); return b }
-
-// Optional 设置当前路由的 Optional 选项。
-func (b *CommandBuilder) Optional(name string, def ...string) *CommandBuilder {
+// Optional uses a supplied default or the zero value when the argument is omitted.
+//
+//	p.Command("count").Args("times").Optional("times", "1").Handle(count)
+//
+// Run rejects an undeclared name, more than one default, or an invalid default.
+func (b *commandRoute[C]) Optional(name string, def ...string) *commandRoute[C] {
 	b.state.Optional(name, def...)
 	return b
 }
 
-// RawTail 设置当前路由的 RawTail 选项。
-func (b *CommandBuilder) RawTail() *CommandBuilder { b.state.RawTail(); return b }
+// RawTail passes the remaining text unchanged to the last parameter.
+//
+//	p.Command("say").RawTail().Handle(say)
+//
+// Run requires the last parameter to accept raw text.
+func (b *commandRoute[C]) RawTail() *commandRoute[C] {
+	b.state.RawTail()
+	return b
+}
 
-// Description 设置当前路由的 Description 选项。
-func (b *CommandBuilder) Description(text string) *CommandBuilder {
+// Description sets English text for menus and help. An empty string removes it.
+//
+//	p.Command("help").Description("Show help").Handle(help)
+func (b *commandRoute[C]) Description(text string) *commandRoute[C] {
 	b.state.Description(text)
 	return b
 }
 
-// UsageKey 设置当前路由的 UsageKey 选项。
-func (b *CommandBuilder) UsageKey(key string) *CommandBuilder { b.state.UsageKey(key); return b }
-
-// Silent 设置当前路由的 Silent 选项。
-func (b *CommandBuilder) Silent() *CommandBuilder { b.state.Silent(); return b }
-
-// Handle 完成路由登记并保留既有签名校验。
-func (b *CommandBuilder) Handle(handler any) { b.state.Handle(handler) }
-
-// TextBuilder 按匹配类型提供可用的注册选项。
-type TextBuilder struct{ state *commandBuilder }
-
-// Permission 设置当前路由的 Permission 选项。
-func (b *TextBuilder) Permission(p permissionapi.Permission) *TextBuilder {
-	b.state.Permission(p)
+// UsageKey uses the given translation key for invalid command arguments.
+//
+//	p.Command("set").UsageKey("commands.set.usage").Handle(set)
+func (b *commandRoute[C]) UsageKey(key string) *commandRoute[C] {
+	b.state.UsageKey(key)
 	return b
 }
 
-// Priority 设置当前路由的 Priority 选项。
-func (b *TextBuilder) Priority(p int32) *TextBuilder { b.state.Priority(p); return b }
-
-// Rule 设置当前路由的 Rule 选项。
-func (b *TextBuilder) Rule(rules ...Rule) *TextBuilder { b.state.Rule(rules...); return b }
-
-// Continue 设置当前路由的 Continue 选项。
-func (b *TextBuilder) Continue() *TextBuilder { b.state.Continue(); return b }
-
-// ID 设置当前路由的 ID 选项。
-func (b *TextBuilder) ID(id string) *TextBuilder { b.state.ID(id); return b }
-
-// IgnoreCase 设置当前路由的 IgnoreCase 选项。
-func (b *TextBuilder) IgnoreCase() *TextBuilder { b.state.IgnoreCase(); return b }
-
-// Handle 完成路由登记并保留既有签名校验。
-func (b *TextBuilder) Handle(handler any) { b.state.Handle(handler) }
-
-// RegexBuilder 按匹配类型提供可用的注册选项。
-type RegexBuilder struct{ state *commandBuilder }
-
-// Permission 设置当前路由的 Permission 选项。
-func (b *RegexBuilder) Permission(p permissionapi.Permission) *RegexBuilder {
-	b.state.Permission(p)
+// Silent suppresses the usage reply when command arguments are invalid.
+//
+//	p.Command("set").Silent().Handle(set)
+func (b *commandRoute[C]) Silent() *commandRoute[C] {
+	b.state.Silent()
 	return b
 }
 
-// Priority 设置当前路由的 Priority 选项。
-func (b *RegexBuilder) Priority(p int32) *RegexBuilder { b.state.Priority(p); return b }
+// Handle registers a path command callback and infers its arguments and reply mode.
+//
+//	p.Command("set").Handle(func(c *sdk.CommandContext, key string) error {
+//		return c.Reply(key)
+//	})
+//
+// Return error for a manual reply or (message.Content, error) for an automatic
+// reply. Run reports invalid signatures and registration sequences.
+func (b *commandRoute[C]) Handle(handler any) { b.state.Handle(handler) }
 
-// Rule 设置当前路由的 Rule 选项。
-func (b *RegexBuilder) Rule(rules ...Rule) *RegexBuilder { b.state.Rule(rules...); return b }
+// TextBuilder starts a keyword, prefix, suffix, or full match with a [MessageContext] handler.
+type TextBuilder = textRoute[*MessageContext]
 
-// Continue 设置当前路由的 Continue 选项。
-func (b *RegexBuilder) Continue() *RegexBuilder { b.state.Continue(); return b }
+// textRoute registers a keyword, prefix, suffix, or full match.
+type textRoute[C messageRouteContext] struct{ matchSettings[*textRoute[C]] }
 
-// ID 设置当前路由的 ID 选项。
-func (b *RegexBuilder) ID(id string) *RegexBuilder { b.state.ID(id); return b }
-
-// Handle 完成路由登记并保留既有签名校验。
-func (b *RegexBuilder) Handle(handler any) { b.state.Handle(handler) }
-
-// RawBuilder 按匹配类型提供可用的注册选项。
-type RawBuilder struct{ state *commandBuilder }
-
-// Permission 设置当前路由的 Permission 选项。
-func (b *RawBuilder) Permission(p permissionapi.Permission) *RawBuilder {
-	b.state.Permission(p)
+// newTextRoute binds the builder to its registration.
+func newTextRoute[C messageRouteContext](state *commandBuilder) *textRoute[C] {
+	b := &textRoute[C]{}
+	b.routeSettings = bindRouteSettings(state, b)
 	return b
 }
 
-// Priority 设置当前路由的 Priority 选项。
-func (b *RawBuilder) Priority(p int32) *RawBuilder { b.state.Priority(p); return b }
+// Continue registers the callback to run in a separate continuation.
+//
+//	p.Keyword("hello").Continue().Handle(handle)
+func (b *textRoute[C]) Continue() *textRoute[*ContinuationContext] {
+	b.state.Continue()
+	return newTextRoute[*ContinuationContext](b.state)
+}
 
-// Rule 设置当前路由的 Rule 选项。
-func (b *RawBuilder) Rule(rules ...Rule) *RawBuilder { b.state.Rule(rules...); return b }
+// IgnoreCase matches patterns using Unicode case folding.
+//
+//	p.Keyword("hello").IgnoreCase().Handle(handle)
+func (b *textRoute[C]) IgnoreCase() *textRoute[C] {
+	b.state.IgnoreCase()
+	return b
+}
 
-// Continue 设置当前路由的 Continue 选项。
-func (b *RawBuilder) Continue() *RawBuilder { b.state.Continue(); return b }
+// Handle registers a manual or automatic reply callback for a matching message.
+//
+//	p.Keyword("hello").Handle(handle)
+//
+// Run reports a missing, nil, or repeated handler during registration.
+func (b *textRoute[C]) Handle[H matchHandler[C]](handler H) {
+	b.handleMatch(handler)
+}
 
-// ID 设置当前路由的 ID 选项。
-func (b *RawBuilder) ID(id string) *RawBuilder { b.state.ID(id); return b }
+// RawBuilder starts a message handler at the final command dispatch stage with a [MessageContext] handler.
+type RawBuilder = rawRoute[*MessageContext]
 
-// Handle 完成路由登记并保留既有签名校验。
-func (b *RawBuilder) Handle(handler any) { b.state.Handle(handler) }
+// rawRoute registers a message handler at the final command dispatch stage.
+type rawRoute[C messageRouteContext] struct{ matchSettings[*rawRoute[C]] }
+
+// newRawRoute binds the builder to its registration.
+func newRawRoute[C messageRouteContext](state *commandBuilder) *rawRoute[C] {
+	b := &rawRoute[C]{}
+	b.routeSettings = bindRouteSettings(state, b)
+	return b
+}
+
+// Continue registers the callback to run in a separate continuation.
+//
+//	p.Raw().Continue().Handle(handle)
+func (b *rawRoute[C]) Continue() *rawRoute[*ContinuationContext] {
+	b.state.Continue()
+	return newRawRoute[*ContinuationContext](b.state)
+}
+
+// Handle registers a manual or automatic reply callback for a matching message.
+//
+//	p.Raw().Handle(handle)
+//
+// Run reports a missing, nil, or repeated handler during registration.
+func (b *rawRoute[C]) Handle[H matchHandler[C]](handler H) {
+	b.handleMatch(handler)
+}
+
+// RegexBuilder starts a regular expression route with a [RegexContext] handler.
+type RegexBuilder = regexRoute
+
+// regexRoute registers a Go regular expression match.
+type regexRoute struct{ matchSettings[*regexRoute] }
+
+// newRegexRoute binds an ordinary regex handler to its registration.
+func newRegexRoute(state *commandBuilder) *RegexBuilder {
+	b := &regexRoute{}
+	b.routeSettings = bindRouteSettings(state, b)
+	return b
+}
+
+// Continue registers the regex handler to run with a [ContinuationContext].
+//
+//	p.Regex("^(hi)$").Continue().Handle(handle)
+func (b *regexRoute) Continue() *regexContinuation {
+	b.state.Continue()
+	next := &regexContinuation{}
+	next.routeSettings = bindRouteSettings(b.state, next)
+	return next
+}
+
+// Handle registers a regex callback that can read captures with [RegexContext.Match].
+//
+//	p.Regex("^(hi)$").Handle(func(c *sdk.RegexContext) error {
+//		return c.Reply(c.Match()[1])
+//	})
+//
+// Run reports a missing, nil, or repeated handler during registration.
+func (b *regexRoute) Handle[H matchHandler[*RegexContext]](handler H) {
+	b.handleMatch(handler)
+}
+
+// regexContinuation registers a regex callback that runs in an independent invocation.
+type regexContinuation struct {
+	matchSettings[*regexContinuation]
+}
+
+// Handle registers a manual or automatic reply callback with optional match data.
+//
+//	p.Regex("^(hi)$").Continue().Handle(func(c *sdk.ContinuationContext, match []string) error {
+//		return c.Reply(match[1])
+//	})
+//
+// Match index 0 contains the full match. Run rejects missing, nil, or repeated handlers.
+func (b *regexContinuation) Handle[H regexContinuationHandler](handler H) {
+	b.handleMatch(handler)
+}

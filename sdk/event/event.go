@@ -43,17 +43,17 @@ const (
 var (
 	// MessageCreated 绑定新消息事件与 [message.CreatedPayload]。
 	MessageCreated = Type{name: MessageCreatedName, payload: reflect.TypeFor[*message.CreatedPayload]()}
-	// MessageEdited 绑定消息编辑事件与 [message.EditedPayload]。
+	// MessageEdited binds the edited-message event to [message.EditedPayload]. Only Telegram emits it among the official adapters.
 	MessageEdited = Type{name: MessageEditedName, payload: reflect.TypeFor[*message.EditedPayload]()}
-	// MessageDeleted 绑定消息删除事件与 [message.DeletedPayload]。
+	// MessageDeleted binds the deletion event to [message.DeletedPayload]. Only OneBot 11 emits it among the official adapters.
 	MessageDeleted = Type{name: MessageDeletedName, payload: reflect.TypeFor[*message.DeletedPayload]()}
 	// ButtonClicked 绑定按钮点击事件与 [message.ButtonClickedPayload]。
 	ButtonClicked = Type{name: ButtonClickedName, payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
-	// MemberJoined 绑定成员加入事件与 [message.MemberPayload]。
+	// MemberJoined binds the join event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
 	MemberJoined = Type{name: MemberJoinedName, payload: reflect.TypeFor[*message.MemberPayload]()}
-	// MemberLeft 绑定成员离开事件与 [message.MemberPayload]。
+	// MemberLeft binds the departure event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
 	MemberLeft = Type{name: MemberLeftName, payload: reflect.TypeFor[*message.MemberPayload]()}
-	// ReactionAdded 绑定消息回应事件与 [message.ReactionAddedPayload]。
+	// ReactionAdded binds the new-reaction event to [message.ReactionAddedPayload]. Only Telegram emits it among the official adapters.
 	ReactionAdded = Type{name: ReactionAddedName, payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
 	// Scheduled 绑定定时任务事件与 [message.ScheduledPayload]。
 	Scheduled = Type{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}

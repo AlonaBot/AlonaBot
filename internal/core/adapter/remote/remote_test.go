@@ -242,7 +242,7 @@ func registerLoopCommands(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "stream-plugin" {
 		return
 	}
-	r.Raw().Handle(func(c *sdk.CommandContext) error { return observe("raw", c, nil) })
+	r.Raw().Handle(func(c *sdk.MessageContext) error { return observe("raw", c, nil) })
 }
 
 // loopAdapter 用静态实例类型为每个真实测试 Session 固定能力。
@@ -638,7 +638,7 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 	case "media-edited":
 		ev.Message = &message.PlatformMessage{Chain: chain}
 		ev.Type = "message.edited"
-		ev.Payload = &message.EditedPayload{Chain: chain, OldChain: chain}
+		ev.Payload = &message.EditedPayload{Chain: chain}
 	}
 	if text == "permissions" || text == "extension" {
 		ev.Actor = &message.Actor{ExternalUserID: "external-7", AdapterInstanceID: i.id, Permissions: []string{"loop.owner"}}
@@ -964,7 +964,28 @@ func TestRemoteMediaRead(t *testing.T) {
 	})
 	mediaStore.AddReadServices(mux, registry, dispatch, store.AdapterInstanceAllowed)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
-	spec.Handler = mux.For(caller)
+	handle := mux.For(caller)
+	spec.Handler = func(ctx context.Context, inbound *wire.Inbound) wire.Response {
+		if inbound.Target == wire.ServiceCoreAdapterDeliver {
+			var request pb.AdapterDeliverRequest
+			if err := proto.Unmarshal(inbound.Payload.Bytes, &request); err != nil {
+				t.Errorf("decode fixture delivery: %v", err)
+				return handle(ctx, inbound)
+			}
+
+			// 旧版 Adapter 从协议直接提交旧消息链，保留 Core 对该字段的媒体归属检查。
+			if edited := request.GetEvent().GetEventPayload().GetMessageEdited(); edited != nil {
+				edited.OldChain = proto.CloneOf(edited.Chain)
+				encoded, err := proto.Marshal(&request)
+				if err != nil {
+					t.Errorf("encode fixture delivery: %v", err)
+					return handle(ctx, inbound)
+				}
+				inbound.Payload.Bytes = encoded
+			}
+		}
+		return handle(ctx, inbound)
+	}
 	running, err := supervisor.Launch(ctx, store, spec)
 	if err != nil {
 		t.Fatal(err)

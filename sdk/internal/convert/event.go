@@ -24,12 +24,12 @@ func EventFromProto(e *pb.Event) *message.Event {
 	case *pb.EventPayload_MessageCreated:
 		out.Payload = &message.CreatedPayload{PlatformMessageID: p.MessageCreated.PlatformMessageId, Chain: ChainFromProto(p.MessageCreated.Chain, e.Target), ToMe: p.MessageCreated.ToMe}
 	case *pb.EventPayload_MessageEdited:
-		out.Payload = &message.EditedPayload{PlatformMessageID: p.MessageEdited.PlatformMessageId, Chain: ChainFromProto(p.MessageEdited.Chain, e.Target), OldChain: ChainFromProto(p.MessageEdited.OldChain, e.Target)}
+		out.Payload = &message.EditedPayload{PlatformMessageID: p.MessageEdited.PlatformMessageId, Chain: ChainFromProto(p.MessageEdited.Chain, e.Target)}
 	case *pb.EventPayload_MessageDeleted:
 		out.Payload = &message.DeletedPayload{PlatformMessageIDs: slices.Clone(p.MessageDeleted.PlatformMessageIds)}
 	case *pb.EventPayload_ButtonClicked:
 		v := p.ButtonClicked
-		out.Payload = &message.ButtonClickedPayload{ActionID: v.ActionId, ActionSchemaVersion: v.ActionSchemaVersion, Value: v.Value, CallbackQueryID: v.CallbackQueryId, OriginPlatformMessageID: v.GetOriginPlatformMessageId()}
+		out.Payload = &message.ButtonClickedPayload{ActionID: v.ActionId, ActionSchemaVersion: v.ActionSchemaVersion, Value: v.Value, CallbackID: v.CallbackQueryId, OriginPlatformMessageID: v.GetOriginPlatformMessageId()}
 	case *pb.EventPayload_MemberJoined:
 		out.Payload = &message.MemberPayload{MemberExternalUserID: p.MemberJoined.MemberExternalUserId}
 	case *pb.EventPayload_MemberLeft:
@@ -94,15 +94,11 @@ func EventToProto(e *message.Event) (*pb.Event, error) {
 		if err != nil {
 			return nil, err
 		}
-		old, err := ChainToProto(p.OldChain, out.Target)
-		if err != nil {
-			return nil, err
-		}
-		payload.Kind = &pb.EventPayload_MessageEdited{MessageEdited: &pb.MessageEditedPayload{PlatformMessageId: p.PlatformMessageID, Chain: chain, OldChain: old}}
+		payload.Kind = &pb.EventPayload_MessageEdited{MessageEdited: &pb.MessageEditedPayload{PlatformMessageId: p.PlatformMessageID, Chain: chain}}
 	case *message.DeletedPayload:
 		payload.Kind = &pb.EventPayload_MessageDeleted{MessageDeleted: &pb.MessageDeletedPayload{PlatformMessageIds: slices.Clone(p.PlatformMessageIDs)}}
 	case *message.ButtonClickedPayload:
-		payload.Kind = &pb.EventPayload_ButtonClicked{ButtonClicked: &pb.ButtonClickedPayload{ActionId: p.ActionID, ActionSchemaVersion: p.ActionSchemaVersion, Value: p.Value, CallbackQueryId: p.CallbackQueryID, OriginPlatformMessageId: optional(p.OriginPlatformMessageID)}}
+		payload.Kind = &pb.EventPayload_ButtonClicked{ButtonClicked: &pb.ButtonClickedPayload{ActionId: p.ActionID, ActionSchemaVersion: p.ActionSchemaVersion, Value: p.Value, CallbackQueryId: p.CallbackID, OriginPlatformMessageId: optional(p.OriginPlatformMessageID)}}
 	case *message.MemberPayload:
 		member := &pb.MemberPayload{MemberExternalUserId: p.MemberExternalUserID}
 		if e.Type == "member.joined" {

@@ -46,9 +46,6 @@ import (
 // Error 携带协议错误码，供插件判断失败原因。
 type Error = errcode.Error
 
-// ErrNotImplemented 表示该入口的运行行为尚未实现。
-var ErrNotImplemented = &Error{Code: errcode.Unsupported, Message: "SDK runtime is not implemented yet"}
-
 // invocation 持有一次调用的私有状态，由各公开 Context 视图共享。
 type invocation struct {
 	plugin          *Plugin
@@ -152,10 +149,12 @@ func (c *invocation) StopPropagation() {
 // Deprecated: 使用 send.Option。
 type SendOption = send.Option
 
-// Via 指定机器人实例。
+// Via selects the adapter instance for a send, action, or query.
 //
-// Deprecated: 使用 send.Via。
-func Via(instanceID string) send.Option { return send.Via(instanceID) }
+//	result, err := sdk.Send(ctx, session, message.Text("hello"), sdk.Via("bot"))
+//
+// Deprecated: Use send.Via.
+func Via(instanceID string) send.TargetOption { return send.Via(instanceID) }
 
 // RequireOriginalSegmentIndexes 要求原始片段回执。
 //
@@ -170,10 +169,7 @@ func (c *invocation) Send(m message.Content, opts ...send.Option) (*message.Send
 	if c.target() == nil {
 		return nil, errcode.NoDefaultTarget.New("no default target")
 	}
-	options := &registry.SendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
+	options := registry.SendingOptions(opts)
 	var target *pb.Target
 	if options.Via != "" {
 		var err error
@@ -190,10 +186,7 @@ func (c *invocation) SendTo(sid string, m message.Content, opts ...send.Option) 
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	options := &registry.SendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
+	options := registry.SendingOptions(opts)
 	target, err := convert.TargetToProto(sid, options.Via)
 	if err != nil {
 		return nil, err

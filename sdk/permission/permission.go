@@ -15,7 +15,7 @@ var (
 	User = PermissionName("user")
 	// Admin 要求 Core 管理员权限。
 	Admin = PermissionName("admin")
-	// ChatAdmin 要求会话管理员权限。
+	// ChatAdmin requires the platform to identify the user as a chat administrator. Telegram and OneBot 11 support it.
 	ChatAdmin = PermissionName("chat_admin")
 )
 

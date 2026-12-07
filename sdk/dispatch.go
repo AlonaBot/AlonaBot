@@ -85,10 +85,18 @@ func businessHandler(reg *registration) wire.Handler {
 				groups = request.GetCommand().GetRegexGroups()
 			}
 			return invokeHandler(ctx, in, request, command.mode == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY, groups, command.rules, functions, command.continuation, func(c *invocation) (message.Content, error) {
-				if c.continuation {
+				switch {
+				case c.continuation:
 					args[0] = reflect.ValueOf(c.continuationView())
-				} else {
+					if command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_REGEX && len(args) == 2 {
+						args[1] = reflect.ValueOf(groups)
+					}
+				case command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH:
 					args[0] = reflect.ValueOf(c.commandView())
+				case command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_REGEX:
+					args[0] = reflect.ValueOf(&RegexContext{handlerContext{c.eventView()}})
+				default:
+					args[0] = reflect.ValueOf(&MessageContext{handlerContext{c.eventView()}})
 				}
 				values := reflect.ValueOf(command.Handler).Call(args)
 				var result message.Content
@@ -179,7 +187,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	}
 
 	for _, rule := range rules {
-		matched, err = rule(&RuleContext{c.eventView()})
+		matched, err = rule(&RuleContext{callContext{c}, sessionView{c}, eventView{c}})
 		if err != nil || !matched {
 			break
 		}
@@ -229,15 +237,15 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 // Match 返回本次 Regex 的捕获组，包含下标 0 的整体匹配；其他路由返回 nil。
 func (c *invocation) Match() []string { return c.match }
 
-// commandArguments 根据已登记签名把协议参数解码为反射实参，保留首个参数错误。
+// commandArguments decodes wire arguments into the registered handler types and returns the first error.
 func commandArguments(command command, invocation *pb.CommandInvocation, target *pb.Target) ([]reflect.Value, error) {
-	// 1. 在协议边界核对载荷与注册描述；Handler 签名已在 collect 时检查。
+	// 1. Check that the invocation matches the registered parameter count.
 	params := command.spec.GetParams()
 	if invocation == nil || len(invocation.GetArgs()) != len(params) {
 		return nil, errors.New("command arguments or handler do not match the registered signature")
 	}
 
-	// 2. 按签名创建位置实参或结构体实参，再写入 Core 已解析的参数值。
+	// 2. Bind Core-parsed values to the positional arguments or struct fields.
 	handlerType := reflect.TypeOf(command.Handler)
 	args := make([]reflect.Value, handlerType.NumIn())
 	if command.structure != nil {

@@ -4,15 +4,17 @@
 
 | 回调 | Context | 专属操作或信息 |
 | --- | --- | --- |
-| 命令、文本匹配 | `CommandContext` | `Match`、回复、停止传播、发起延续 |
-| 平台事件、按钮 | `EventContext` | 平台事件、回复、停止传播、发起延续 |
-| 条件判断 | `RuleContext` | 事件、匹配、命令消费信息和传播控制 |
+| 路径命令 | `CommandContext` | 命令参数、回复、停止传播、发起延续 |
+| 文本匹配、Raw | `MessageContext` | 消息、回复、停止传播、发起延续 |
+| 正则 | `RegexContext` | `Match`、回复、停止传播、发起延续 |
+| 平台事件、按钮 | `EventContext` | 平台事件、命令消费信息、回复、停止传播、发起延续 |
+| 条件判断 | `RuleContext` | 只读事件、匹配、权限和命令消费信息 |
 | 普通 RPC、流式 RPC | `RPCContext` | `Caller`、继承的用户与会话、回复 |
 | 静态与动态任务 | `TaskContext` | 调度事件、显式目标发送与动作 |
 | 发布订阅 | `SubscriptionContext` | 显式目标发送与动作 |
 | 入站 Hook | `PreEventContext` | 事件、传播控制，返回改写后的载荷 |
 | 出站 Hook | `BeforeSendContext`、`AfterSendContext` | 调用身份、`Editing`，处理消息链或发送结果 |
-| 延续 | `ContinuationContext` | 平台事件、回复、`Wait` |
+| 延续 | `ContinuationContext` | 平台事件、命令消费信息、回复、`Wait` |
 
 命令、平台事件与服务保留默认目标发送；缺少目标时返回 `NO_DEFAULT_TARGET`。任务和订阅使用 `SendTo`、`Edit`、`Delete` 或显式平台动作。出站 Hook 的写操作由 Core 按既有规则拒绝。回调结束后，其 Context 和绑定的平台客户端共同失效。
 
@@ -59,6 +61,8 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 })
 ```
 
+`Wait` 返回下一条消息的事件与会话视图，继续使用当前延续的配置快照和 `ConfigRevision()`。命令消费状态供事件、Rule 和延续回调使用。文本和 Raw 回调的 `*sdk.CommandContext` 改为 `*sdk.MessageContext`，正则回调改为 `*sdk.RegexContext`。Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。原来的 `c.IsChannel()` 改为 `c.ChatType() == message.ChatChannel`。
+
 从旧接口迁移时，将 `sdk/bus` 改为 `sdk/pubsub`，并按上表修改回调和共享函数的参数。共享函数按实际所需方法定义小接口或接收明确的数据；生命周期与 HTTP 保持标准 Go 接口。协议名称和投递语义保持原样。
 
 ## 按能力选择 SDK 包
@@ -71,7 +75,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
 | `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`PreEvent` 和 `EventBuilder.Filter` |
-| `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`Via`、`RequireOriginalSegmentIndexes` |
+| `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`TargetOption`、`Via`、`RequireOriginalSegmentIndexes` |
 | `sdk/i18n` | 包级 `T(ctx, key, args...)`；Handler 继续用 `c.T` 按 Actor 语言翻译 |
 | `sdk/component` | `DataDir(ctx)`、`PackageDir(ctx)` |
 | `sdk/config` | `ProfileOverrides(ctx)`，读取当前覆盖的深拷贝 |
@@ -96,8 +100,10 @@ p.On(event.MessageCreated).
 
 SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`EventBuilder.Filter` 仍由 Core 在调用事件路由前检查。
 
-`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；二者共享 `send.Option`。部分成功仍同时返回有效结果与完整错误。平台动作继续使用 `sdk/action`，`action.Caller` 和 `AdapterClient` 接受同一选项类型。
+`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；发送使用 `send.Option`，部分成功仍同时返回有效结果与完整错误。平台动作和只读消息查询使用 `send.TargetOption`，`send.Via(instanceID)` 可直接传给这两类调用和发送。原来给动作或查询封装的 `[]send.Option` 参数改为 `[]send.TargetOption`，并从其中移除 `send.RequireOriginalSegmentIndexes()`。该选项由编译器限定给发送使用。
 
 `component` 目录入口要求所属组件已就绪；提前调用会 panic，库模式的 `PackageDir` 返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
 
 旧的根包类型和函数继续作为带 `Deprecated` 注释的别名或薄包装提供。`sdk.Permission` 与 `permission.Permission`、`sdk.EventType` 与 `event.Type`、`sdk.MessageFilter` 与 `event.MessageFilter`、`sdk.SendOption` 与 `send.Option` 可直接互相赋值。新代码使用分类入口；现有调用可逐步迁移。
+
+按钮事件改用 `ButtonClickedPayload.CallbackID`。编辑事件可读 `EditedPayload.Chain`，需要对照原文时由插件保存。`sdk.ErrNotImplemented` 已移除，自有入口可用 `errcode.Unsupported.New(...)` 返回不支持错误。

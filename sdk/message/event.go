@@ -51,14 +51,14 @@ const (
 	ChatUnspecified ChatType = iota // 平台未提供会话类型。
 	ChatPrivate                     // 私聊。
 	ChatGroup                       // 群聊。
-	ChatChannel                     // 频道。
+	ChatChannel                     // A Telegram broadcast channel or a QQ channel chat with multiple participants.
 )
 
 // PlatformMessage 保存与事件关联的平台消息。
 type PlatformMessage struct {
 	PlatformMessageID string
 	Chain             Chain
-	MediaGroupID      string
+	MediaGroupID      string // Album identifier supplied only by Telegram among the official adapters. Empty when absent.
 }
 
 // Payload 限定标准事件和 Adapter 事件的载荷类型。
@@ -108,26 +108,26 @@ type CreatedPayload struct {
 	ToMe              bool
 }
 
-// EditedPayload 保存新旧消息内容，OldChain 为 nil 表示平台未提供。
+// EditedPayload contains the edited message. Telegram supports this event.
 type EditedPayload struct {
 	PlatformMessageID string
-	Chain, OldChain   Chain
+	Chain             Chain
 }
 
-// DeletedPayload 保存已删除的平台消息 ID。
+// DeletedPayload lists the deleted message IDs. OneBot 11 supports this event.
 type DeletedPayload struct{ PlatformMessageIDs []string }
 
-// ButtonClickedPayload 保存 Core 验证后的按钮绑定与平台回调信息。
+// ButtonClickedPayload carries the Core-validated button binding and the platform callback identifier.
 type ButtonClickedPayload struct {
-	ActionID                                        string
-	ActionSchemaVersion                             uint32
-	Value, CallbackQueryID, OriginPlatformMessageID string
+	ActionID                                   string
+	ActionSchemaVersion                        uint32
+	Value, CallbackID, OriginPlatformMessageID string
 }
 
-// MemberPayload 保存加入或离开的成员，通过 Event.Type 区分动作。
+// MemberPayload identifies the member who joined or left. Telegram and OneBot 11 support these events.
 type MemberPayload struct{ MemberExternalUserID string }
 
-// ReactionAddedPayload 保存被回应的消息及回应内容。
+// ReactionAddedPayload identifies the message and its new reaction. Telegram supports this event.
 type ReactionAddedPayload struct{ PlatformMessageID, Reaction string }
 
 // CommandResult 记录命令调用的执行结果。

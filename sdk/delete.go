@@ -17,9 +17,13 @@ func (c *invocation) Delete(refs ...string) (*message.DeleteResult, error) {
 	return registry.CallDelete(c.ctx, refs, c.inbound)
 }
 
-// Delete 通过已激活的 Session 独立撤回句柄所指的消息。
+// Delete retracts the referenced messages and preserves per-message results.
 //
-// Deprecated: 使用 send.Delete。
+//	result, err := sdk.Delete(ctx, ref)
+//
+// Among the official adapters, Telegram and OneBot 11 support deletion.
+//
+// Deprecated: Use send.Delete.
 func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) {
 	return sendapi.Delete(ctx, refs...)
 }

@@ -15,7 +15,7 @@
 
 **路由种类**：命令、事件、Hook、服务、定时任务、HTTP 和 Bus 订阅（[`route.proto`](../../../contracts/proto/alonabot/v1/route.proto)）。命令层返回 `STOP` 时整条分发链终止；事件路由逐个执行，Handler 可以选择继续传播或停止。
 
-**命令消费与传播**：已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可通过 `rule.NotCommand()` 跳过它们。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent 的路由会从其余事件候选中移除。Agent 的事件 Handler 可在成功登记对话续接后调用 `StopPropagation()`，结束原消息的分发。其他事件类型沿用各自的分发顺序。
+**命令消费与传播**：已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可在事件路由通过 `rule.NotCommand()` 跳过它们。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent 的路由会从其余事件候选中移除。Agent 的事件 Handler 可在成功登记对话续接后调用 `StopPropagation()`，结束原消息的分发。其他事件类型沿用各自的分发顺序。
 
 **Hook 的边界**：PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
 
@@ -30,7 +30,7 @@
 
 ## 匹配器注册
 
-`Plugin`、`SubPlugin` 和 `CommandGroup` 通过以下入口注册匹配器。[各 builder](../../../sdk/builders.go) 共用内部注册状态，均提供 `Permission`、`Priority`、`Rule`、`Continue`，链式调用保留各自类型。`Handle` 完成注册并保留 Handler 签名校验。
+`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 组织路径命令，提供 `Command`、`Group` 和 `Permission`。原先在组上登记的其他路由见[迁移说明](../development/route-registration.md)。[各 builder](../../../sdk/builders.go) 共用内部注册状态。`Permission`、`Priority` 和 `Rule` 保留当前组装器类型。`Continue()` 返回对应的延续组装器，随后用 `Handle` 登记回调。
 
 | 注册入口 | 返回类型 | 其他选项 |
 | --- | --- | --- |

@@ -34,7 +34,7 @@ func TestDebugHarness(t *testing.T) {
 	})
 	p.Command("echo").Args("text").Handle(func(c *sdk.CommandContext, text string) (message.Content, error) { return message.Text(text), nil })
 	p.Command("invalidhandler").Handle(func(c *sdk.CommandContext) error { return errcode.InvalidArgument.New("handler rejected input") })
-	p.FullMatch("media").Handle(func(c *sdk.CommandContext) error {
+	p.FullMatch("media").Handle(func(c *sdk.MessageContext) error {
 		source := c.Event().Payload.(*message.CreatedPayload).Chain[1].(message.FileSegment).Source
 		reader, err := media.Open(c, source)
 		if err != nil {

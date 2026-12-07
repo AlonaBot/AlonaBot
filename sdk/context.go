@@ -12,22 +12,53 @@ import (
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
-// callContext 共享调用有效期和配置；公开视图不嵌入完整 invocation。
+// callContext provides the lifetime and configuration shared by the callback views.
 type callContext struct{ call *invocation }
-type messageContext struct{ callContext }
-type conversationContext struct{ messageContext }
-type eventContext struct{ conversationContext }
-type handlerContext struct{ eventContext }
-type outboundContext struct{ callContext }
 
-// CommandContext 提供命令与文本匹配的回复、捕获组和延续操作。
+// sessionView shares the trusted identity and permission accessors.
+type sessionView struct{ source *invocation }
+
+// eventView exposes the incoming event and its text.
+type eventView struct{ source *invocation }
+
+type messageContext struct{ callContext }
+
+type conversationContext struct {
+	messageContext
+	sessionView
+}
+
+type eventContext struct {
+	conversationContext
+	eventView
+}
+
+type handlerContext struct{ eventContext }
+
+type outboundContext struct {
+	callContext
+	sessionView
+}
+
+// CommandContext exposes the incoming path command, replies, and continuation registration.
 type CommandContext struct{ handlerContext }
 
-// EventContext 提供平台事件与按钮的回复、传播和延续操作。
+// MessageContext exposes the message, replies, and continuation registration for a text or raw match.
+type MessageContext struct{ handlerContext }
+
+// RegexContext exposes message operations and the captures from a regex match.
+type RegexContext struct{ handlerContext }
+
+// EventContext exposes a platform event or button click, replies, and propagation and continuation registration.
 type EventContext struct{ handlerContext }
 
-// RuleContext 提供条件判断期间的事件、匹配和传播操作。
-type RuleContext struct{ eventContext }
+// RuleContext exposes the incoming event, session, and match to route predicates.
+// Rules should not produce side effects.
+type RuleContext struct {
+	callContext
+	sessionView
+	eventView
+}
 
 // RPCContext 提供可信直接调用方、继承身份与会话操作，父调用绑定仅在 Handler 内有效。
 type RPCContext struct{ conversationContext }
@@ -55,6 +86,8 @@ type ContinuationContext struct{ eventContext }
 
 var (
 	_ context.Context = (*CommandContext)(nil)
+	_ context.Context = (*MessageContext)(nil)
+	_ context.Context = (*RegexContext)(nil)
 	_ context.Context = (*EventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
@@ -99,19 +132,31 @@ func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Op
 	return c.call.SendTo(sid, m, opts...)
 }
 
-// Edit 编辑消息句柄指定的消息。
+// Edit updates the message identified by ref and preserves any partial result.
+//
+//	result, err := c.Edit(ref, message.Text("updated"))
+//
+// Among the official adapters, only Telegram supports editing.
 func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult, error) {
 	return c.call.Edit(ref, m)
 }
 
-// Delete 撤回消息句柄指定的消息。
+// Delete retracts the referenced messages and preserves per-message results.
+//
+//	result, err := c.Delete(ref)
+//
+// Among the official adapters, Telegram and OneBot 11 support deletion.
 func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
 }
 
-// CallAction 对显式目标执行平台动作，账号动作传空会话。
-func (c messageContext) CallAction(to, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
-	return c.call.CallAction(to, name, version, params, opts...)
+// CallAction executes a platform action on the specified session and retains partial results.
+//
+//	body, err := c.CallAction(session, "example", 1, params, send.Via("bot"))
+//
+// Pass an empty session for an account action.
+func (c messageContext) CallAction(to, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
+	return c.call.platformAction(to, name, version, params, false, opts...)
 }
 
 // Reply 将文本与片段回复到默认会话；缺少目标时返回 NO_DEFAULT_TARGET。
@@ -130,56 +175,98 @@ func (c conversationContext) Stream(next func(context.Context) (string, error)) 
 	return c.call.Stream(next)
 }
 
-// ReadNodes 沿可信父调用查询默认会话中的转发节点。
+// ReadNodes reads the forward nodes in the default session and preserves any partial result.
+//
+//	nodes, err := c.ReadNodes(forward)
+//
+// Among the official adapters, only OneBot 11 supports this query.
 func (c conversationContext) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
 	return c.call.ReadNodes(segment)
 }
 
-// DescribeMessage 沿可信父调用查询目标实例的出站描述。
-func (c conversationContext) DescribeMessage(to string, opts ...sendapi.Option) (*message.OutboundDescription, error) {
+// DescribeMessage reads the target's outbound formats using the current call's permissions.
+//
+//	description, err := c.DescribeMessage(session, send.Via("bot"))
+func (c conversationContext) DescribeMessage(to string, opts ...sendapi.TargetOption) (*message.OutboundDescription, error) {
 	return c.call.DescribeMessage(to, opts...)
 }
 
-// CheckMessage 沿可信父调用只读预检消息，保留原会话回复许可。
-func (c conversationContext) CheckMessage(to string, content message.Content, opts ...sendapi.Option) (message.SupportStatus, error) {
+// CheckMessage checks a message using the current call's permissions and returns its support status.
+//
+//	status, err := c.CheckMessage(session, message.Text("hello"), send.Via("bot"))
+func (c conversationContext) CheckMessage(to string, content message.Content, opts ...sendapi.TargetOption) (message.SupportStatus, error) {
 	return c.call.CheckMessage(to, content, opts...)
 }
 
 // Adapter 返回绑定可信平台身份的客户端。
 func (c conversationContext) Adapter() (*AdapterClient, error) { return c.call.Adapter() }
 
-// User 返回可信触发者，没有 Actor 时为空。
-func (c conversationContext) User() string { return c.call.User() }
+// User returns the trusted user ID, or an empty string when the call has no actor.
+//
+//	user := c.User()
+func (c sessionView) User() string { return c.source.User() }
 
-// Session 返回默认会话，没有目标时为空。
-func (c conversationContext) Session() string { return c.call.Session() }
+// Session returns the trusted default session, or an empty string when the call has no target.
+//
+//	session := c.Session()
+func (c sessionView) Session() string { return c.source.Session() }
 
-// Instance 返回默认平台实例，没有目标时为空。
-func (c conversationContext) Instance() string { return c.call.Instance() }
+// Instance returns the trusted default adapter instance, or an empty string when the call has no target.
+//
+//	instance := c.Instance()
+func (c sessionView) Instance() string { return c.source.Instance() }
 
-// ChatType 返回可信会话类型，缺省为 ChatUnspecified。
-func (c conversationContext) ChatType() message.ChatType { return c.call.ChatType() }
+// ChatType returns the trusted chat type, or message.ChatUnspecified when it is absent.
+//
+//	isChannel := c.ChatType() == message.ChatChannel
+func (c sessionView) ChatType() message.ChatType { return c.source.ChatType() }
 
-// IsPrivate 报告本次调用是否来自私聊。
-func (c conversationContext) IsPrivate() bool { return c.call.IsPrivate() }
+// IsPrivate reports whether the trusted chat type is private.
+//
+//	private := c.IsPrivate()
+func (c sessionView) IsPrivate() bool { return c.source.IsPrivate() }
 
-// IsGroup 报告本次调用是否来自群聊。
-func (c conversationContext) IsGroup() bool { return c.call.IsGroup() }
+// IsGroup reports whether the trusted chat type is group.
+//
+//	group := c.IsGroup()
+func (c sessionView) IsGroup() bool { return c.source.IsGroup() }
 
-// IsChannel 报告本次调用是否来自频道。
-func (c conversationContext) IsChannel() bool { return c.call.IsChannel() }
+// Has checks the trusted actor against the given permission.
+//
+//	admin := c.Has(permission.Admin)
+func (c sessionView) Has(p permissionapi.Permission) bool { return c.source.Has(p) }
 
-// Has 检查触发者是否具有指定权限。
-func (c conversationContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
+// Event returns the event in the current callback view.
+//
+//	event := c.Event()
+func (c eventView) Event() *message.Event { return c.source.Event() }
 
-// Event 返回当前平台事件。
-func (c eventContext) Event() *message.Event { return c.call.Event() }
+// Text returns the text of a message.created event and an empty string for other events.
+//
+//	text := c.Text()
+func (c eventView) Text() string { return c.source.Text() }
 
-// Text 返回 message.created 的纯文本，其他事件为空。
-func (c eventContext) Text() string { return c.call.Text() }
+// CommandConsumed reports whether the command stage consumed the event.
+//
+//	consumed := c.CommandConsumed()
+func (c EventContext) CommandConsumed() bool { return c.call.CommandConsumed() }
 
-// CommandConsumed 返回本条消息的命令消费结果。
-func (c eventContext) CommandConsumed() bool { return c.call.CommandConsumed() }
+// CommandConsumed reports whether the command stage consumed the event seen by the rule.
+//
+//	consumed := c.CommandConsumed()
+func (c RuleContext) CommandConsumed() bool { return c.call.CommandConsumed() }
+
+// CommandConsumed reports whether the original event was consumed by the command stage.
+//
+//	consumed := c.CommandConsumed()
+//
+// Wait returns a new event before its command stage.
+func (c ContinuationContext) CommandConsumed() bool { return c.call.CommandConsumed() }
+
+// CommandConsumed reports the consumption flag while the pre-event hook is running.
+//
+//	consumed := c.CommandConsumed()
+func (c PreEventContext) CommandConsumed() bool { return c.call.CommandConsumed() }
 
 // StopPropagation 锁存当前原始 Handler 的停止传播标记。
 func (c handlerContext) StopPropagation() { c.call.StopPropagation() }
@@ -189,14 +276,17 @@ func (c handlerContext) Continue(fn func(*ContinuationContext) error) error {
 	return c.call.Continue(fn)
 }
 
-// Match 返回 Regex 捕获组，其他匹配方式返回 nil。
-func (c *CommandContext) Match() []string { return c.call.Match() }
+// Match returns the entire regex match at index 0 followed by its capture groups.
+//
+//	match := c.Match()
+func (c *RegexContext) Match() []string { return c.call.Match() }
 
-// Match 返回当前命令的 Regex 捕获组，事件条件返回 nil。
+// Match returns the entire regex match at index 0 followed by its capture groups.
+//
+//	groups := c.Match()
+//
+// For other routes it returns nil.
 func (c *RuleContext) Match() []string { return c.call.Match() }
-
-// StopPropagation 锁存条件判断期间的停止传播标记。
-func (c *RuleContext) StopPropagation() { c.call.StopPropagation() }
 
 // StopPropagation 终止当前入站事件的后续分发。
 func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
@@ -213,7 +303,12 @@ func (c *ToolContext) Reentrant() bool { return c.call.Reentrant() }
 // Event 返回本次任务的调度事件。
 func (c *TaskContext) Event() *message.Event { return c.call.Event() }
 
-// Wait 等待原会话中同用户的下一条消息，返回视图与当前延续共同失效。
+// Wait waits for the next message from the same user and session.
+//
+//	next, err := c.Wait(time.Minute)
+//
+// It returns a view of the new event with the current configuration revision and
+// lifetime. A timeout or cancellation returns an error.
 func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	return c.call.Wait(timeout)
 }
@@ -221,38 +316,18 @@ func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext,
 // Editing 返回本次出站 Hook 的编辑句柄，发送操作返回空串。
 func (c outboundContext) Editing() string { return c.call.Editing() }
 
-// User 返回继承的可信触发者，没有 Actor 时为空。
-func (c outboundContext) User() string { return c.call.User() }
-
-// Session 返回继承的默认会话，没有目标时为空。
-func (c outboundContext) Session() string { return c.call.Session() }
-
-// Instance 返回继承的默认实例，没有目标时为空。
-func (c outboundContext) Instance() string { return c.call.Instance() }
-
-// ChatType 返回继承的可信会话类型。
-func (c outboundContext) ChatType() message.ChatType { return c.call.ChatType() }
-
-// IsPrivate 报告原调用是否来自私聊。
-func (c outboundContext) IsPrivate() bool { return c.call.IsPrivate() }
-
-// IsGroup 报告原调用是否来自群聊。
-func (c outboundContext) IsGroup() bool { return c.call.IsGroup() }
-
-// IsChannel 报告原调用是否来自频道。
-func (c outboundContext) IsChannel() bool { return c.call.IsChannel() }
-
-// Has 检查继承触发者的权限。
-func (c outboundContext) Has(p permissionapi.Permission) bool { return c.call.Has(p) }
-
 // messages 构造共享本次调用状态的消息上下文。
 func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }
 
-// conversation 构造共享本次调用状态并可读取会话的上下文。
-func (c *invocation) conversation() conversationContext { return conversationContext{c.messages()} }
+// conversation adds the trusted session view to message and call operations.
+func (c *invocation) conversation() conversationContext {
+	return conversationContext{c.messages(), sessionView{c}}
+}
 
-// eventView 构造共享本次调用状态并可读取事件的上下文。
-func (c *invocation) eventView() eventContext { return eventContext{c.conversation()} }
+// eventView adds the incoming event view to the current conversation.
+func (c *invocation) eventView() eventContext {
+	return eventContext{c.conversation(), eventView{c}}
+}
 
 // commandView 构造命令 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) commandView() *CommandContext {

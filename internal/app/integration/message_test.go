@@ -59,12 +59,12 @@ func TestEventRouting(t *testing.T) {
 		calls.add("rejected")
 		return nil
 	})
-	rules.Keyword("broken").Rule(func(*sdk.RuleContext) (bool, error) { return false, errors.New("rule failed") }).Handle(func(*sdk.CommandContext) error {
+	rules.Keyword("broken").Rule(func(*sdk.RuleContext) (bool, error) { return false, errors.New("rule failed") }).Handle(func(*sdk.MessageContext) error {
 		calls.add("broken")
 		return nil
 	})
 	rules.Command("stop").Handle(func(c *sdk.CommandContext) error { c.StopPropagation(); return nil })
-	rules.Raw().Handle(func(c *sdk.CommandContext) error { calls.add("raw:" + c.Text()); return nil })
+	rules.Raw().Handle(func(c *sdk.MessageContext) error { calls.add("raw:" + c.Text()); return nil })
 
 	b := boot(t, setup{components: []development.Component{plugin("beta", 0), plugin("alpha", 0), plugin("early", -1), native("rules", rules, componentresources.Resources{})}})
 	everyone := []string{"early/a", "early/z", "alpha/a", "alpha/z", "beta/a", "beta/z"}
@@ -189,7 +189,7 @@ func TestButtonClick(t *testing.T) {
 			clicks.add(id + ":" + c.Event().Actor.ExternalUserID + ":" + value.Value)
 			return nil
 		})
-		p.Raw().Handle(func(*sdk.CommandContext) error { clicks.add(id + ":raw"); return nil })
+		p.Raw().Handle(func(*sdk.MessageContext) error { clicks.add(id + ":raw"); return nil })
 		return native(id, p, componentresources.Resources{})
 	}
 	b := boot(t, setup{components: []development.Component{plugin("first"), plugin("second")}})
@@ -237,7 +237,7 @@ func TestConversationWait(t *testing.T) {
 	}
 	p.Command("ask").Handle(ask(waitLimit))
 	p.Command("hurry").Handle(ask(20 * time.Millisecond))
-	p.Raw().Handle(func(c *sdk.CommandContext) (message.Content, error) { return message.Text("raw " + c.Text()), nil })
+	p.Raw().Handle(func(c *sdk.MessageContext) (message.Content, error) { return message.Text("raw " + c.Text()), nil })
 	b := boot(t, setup{components: []development.Component{native("waiting", p, componentresources.Resources{})}})
 
 	// 1. 两个用户交错等待，各自只取得自己的下一条消息。

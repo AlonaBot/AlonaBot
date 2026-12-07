@@ -15,10 +15,7 @@ import (
 
 // Send 独立执行消息操作，保留原有校验与 Session 就绪门禁。
 func Send(ctx context.Context, sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
-	options := &SendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
+	options := SendingOptions(opts)
 	target, err := convert.TargetToProto(sid, options.Via)
 	if err != nil {
 		return nil, err
@@ -136,7 +133,7 @@ func CallDelete(ctx context.Context, refs []string, parent *wire.Inbound) (*mess
 }
 
 // ReadNodes 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...SendOption) ([]message.ForwardItem, error) {
+func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...TargetOption) ([]message.ForwardItem, error) {
 	target, err := MessageTarget(sid, opts)
 	if err != nil {
 		return nil, err
@@ -194,7 +191,7 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 }
 
 // DescribeMessage 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func DescribeMessage(ctx context.Context, to string, opts ...SendOption) (*message.OutboundDescription, error) {
+func DescribeMessage(ctx context.Context, to string, opts ...TargetOption) (*message.OutboundDescription, error) {
 	target, err := MessageTarget(to, opts)
 	if err != nil {
 		return nil, err
@@ -203,7 +200,7 @@ func DescribeMessage(ctx context.Context, to string, opts ...SendOption) (*messa
 }
 
 // CheckMessage 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func CheckMessage(ctx context.Context, to string, content message.Content, opts ...SendOption) (message.SupportStatus, error) {
+func CheckMessage(ctx context.Context, to string, content message.Content, opts ...TargetOption) (message.SupportStatus, error) {
 	target, err := MessageTarget(to, opts)
 	if err != nil {
 		return message.SupportUnknown, err
@@ -211,17 +208,9 @@ func CheckMessage(ctx context.Context, to string, content message.Content, opts 
 	return CallCheckMessage(ctx, target, content, nil)
 }
 
-// MessageTarget 解析消息查询的会话目标，发送选项只接受 Via。
-func MessageTarget(to string, opts []SendOption) (*pb.Target, error) {
-	options := &SendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
-
-	if options.RequireOriginalSegmentIndexes {
-		return nil, errcode.InvalidArgument.New("message queries only accept Via")
-	}
-	return convert.TargetToProto(to, options.Via)
+// MessageTarget parses the session using the selected adapter instance.
+func MessageTarget(to string, opts []TargetOption) (*pb.Target, error) {
+	return convert.TargetToProto(to, TargetInstance(opts))
 }
 
 // CallDescribeMessage 沿指定父调用执行消息操作，保留有效结果与错误。

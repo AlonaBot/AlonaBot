@@ -16,7 +16,7 @@
 
 ## Matcher builder
 
-`Plugin`、`SubPlugin`、`CommandGroup` 统一提供以下返回类型：
+`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 提供路径命令的 `Command`、`Group` 和 `Permission`。原先在组上登记的其他路由见[迁移说明](../../development/route-registration.md)。
 
 | 入口 | 返回类型 |
 |---|---|
@@ -35,7 +35,7 @@
 | `ID` | | ✓ | ✓ | ✓ |
 | `IgnoreCase` | | ✓ | | |
 
-共享私有注册状态，各链式方法返回自身 builder 类型。正则大小写通过表达式 `(?i)` 控制。
+组装器共享私有注册状态。`Continue()` 返回对应的延续组装器，其他链式选项保留当前组装器类型。正则大小写通过表达式 `(?i)` 控制。
 
 `message.created` 依次经过路径命令、上述五种文本匹配、Agent 消息事件、Raw 和其余消息事件，各阶段内按优先级排序。已识别的路径命令保留对后续文本匹配及 Raw 的屏蔽；通过 Rule 的文本命令设置命令消费状态，`NotCommand()` 据此跳过。Agent 的事件 Handler 可在成功登记对话延续后调用 `StopPropagation()`，结束原消息的后续分发。
 

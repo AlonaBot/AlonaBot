@@ -20,9 +20,13 @@ func (c *invocation) ReadNodes(segment message.ForwardSegment) ([]message.Forwar
 	return registry.CallReadNodes(c.ctx, nil, c.target(), segment, c.inbound)
 }
 
-// ReadNodes 经已激活 Session 查询指定会话，Via 选择实例。
+// ReadNodes reads the forward nodes for a session and preserves any partial result.
 //
-// Deprecated: 使用 send.ReadNodes。
-func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...sendapi.Option) ([]message.ForwardItem, error) {
+//	nodes, err := sdk.ReadNodes(ctx, session, forward, sdk.Via("bot"))
+//
+// Among the official adapters, only OneBot 11 supports this query.
+//
+// Deprecated: Use send.ReadNodes.
+func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...sendapi.TargetOption) ([]message.ForwardItem, error) {
 	return sendapi.ReadNodes(ctx, sid, segment, opts...)
 }

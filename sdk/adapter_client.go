@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
@@ -53,12 +52,15 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 	return a.CallAction("", name, version, params)
 }
 
-// CallAction 实现 action.Caller；空 to 按声明选择当前会话或账号，显式 to 沿用发信许可。
-// 默认使用绑定实例，Via 可显式选择其他实例并接受原有权限检查。
-func (a *AdapterClient) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
-	options := append([]sendapi.Option{sendapi.Via(a.instanceID)}, opts...)
-	if to == "" {
-		options = append(options, func(o *registry.SendOptions) { o.ActionDefaultTarget = true })
+// CallAction executes an action using the bound adapter and preserves partial results.
+//
+//	body, err := client.CallAction("", "example", 1, params)
+//
+// An empty target selects the default session or account according to the action
+// declaration. Via overrides the bound instance, subject to the usual permissions.
+func (a *AdapterClient) CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
+	if len(opts) == 0 {
+		opts = []sendapi.TargetOption{sendapi.Via(a.instanceID)}
 	}
-	return a.context.CallAction(to, name, version, params, options...)
+	return a.context.platformAction(to, name, version, params, to == "", opts...)
 }
