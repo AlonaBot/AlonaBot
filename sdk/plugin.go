@@ -25,8 +25,39 @@ type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *Task
 
 type httpRegistrationState = registry.HTTPState
 
-// Plugin 持有一次构造的路由、配置、生成资源和生命周期回调。
-// Run 开始后登记状态固定；每次 NewPlugin 返回独立的对象。
+// Plugin collects the commands, event handlers, scheduled tasks and lifecycle
+// callbacks of one plugin. Create it with [NewPlugin].
+//
+// # Registration
+//
+// Register everything before returning the Plugin from New; registering after
+// the plugin has started panics. Most registration methods return a builder that
+// takes further options and must end with exactly one call to its Handle method.
+// Mistakes such as a missing Handle, a duplicate route or an invalid pattern are
+// collected and reported together when the plugin starts.
+//
+// # Message routing
+//
+// A new message goes through these stages in order:
+//
+//  1. Commands, registered with [Plugin.Command] and [Plugin.Group].
+//  2. Text matches: [Plugin.FullMatch], [Plugin.StartsWith], [Plugin.EndsWith],
+//     [Plugin.Keyword] and [Plugin.Regex].
+//  3. The message handlers of the Agent.
+//  4. Catch-all routes, registered with [Plugin.Raw].
+//  5. Other event handlers, registered with [Plugin.On].
+//
+// A message recognized as a command skips stages 2 and 4. A route can also end
+// the processing of a message early.
+//
+// # Lifecycle
+//
+// [Plugin.OnConfigLoad], [Plugin.OnStart], [Plugin.OnReady] and
+// [Plugin.OnActivated] run in this order on every start, [Plugin.OnSleep] and
+// [Plugin.OnStop] on shutdown. Each callback can be registered once. See
+// [Lifecycle callbacks].
+//
+// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 type Plugin struct {
 	migrationState
 	registrationScope
@@ -51,15 +82,16 @@ type Plugin struct {
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
 	entry           string
-	binding         componentresources.Binding     // 在运行锁内填入，根和子插件共用。
-	configState     atomic.Pointer[configSnapshot] // 基础值、覆盖与修订一次发布。
-	configMu        sync.Mutex                     // 串行化配置与 Profile 写入，读取通过快照完成。
+	binding         componentresources.Binding     // set under the runtime lock; shared by the root plugin and its subplugins
+	configState     atomic.Pointer[configSnapshot] // publishes base values, overrides and revision together
+	configMu        sync.Mutex                     // serializes config and profile writes; reads use the snapshot
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error
 }
 
-// Registrar 约束类型化服务、工具、订阅、按钮和任务只能登记到插件或子插件。
+// Registrar is implemented by [*Plugin] and [*SubPlugin]. Packages such as rpc,
+// tool, pubsub, button and task accept it to register typed handlers.
 type Registrar interface {
 	registry.Owner[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
 }
@@ -72,7 +104,20 @@ type pluginScope struct {
 
 type pluginContextKey struct{}
 
-// NewPlugin 创建一个独立的插件对象。
+// NewPlugin returns an empty plugin, ready for registration.
+//
+//	func New() *sdk.Plugin {
+//		p := sdk.NewPlugin()
+//		p.Command("ping").Handle(func(c *sdk.CommandContext) error {
+//			return c.Reply("pong")
+//		})
+//		return p
+//	}
+//
+// Call it from the plugin package's exported New function and return a fresh
+// Plugin each time. See [The New function].
+//
+// [The New function]: https://alonabot.github.io/en/docs/tutorial/project#the-new-function
 func NewPlugin() *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
@@ -85,7 +130,8 @@ func NewPlugin() *Plugin {
 	return p
 }
 
-// freeze 关闭插件及子插件的声明入口，固定本次运行使用的登记与迁移。
+// freeze closes registration for the plugin and its subplugins, and fixes the
+// routes and migrations used by this run.
 func (p *Plugin) freeze() {
 	if p != nil {
 		registry.FreezeHTTP(p)
@@ -94,14 +140,15 @@ func (p *Plugin) freeze() {
 	}
 }
 
-// checkRegistration 拒绝 Run 开始后的插件声明。
+// checkRegistration panics if the plugin is already running.
 func (p *Plugin) checkRegistration() {
 	if p.running.Load() {
 		panic(registry.PluginRegistrationClosed)
 	}
 }
 
-// callback 记录生命周期回调的登记，重复登记时追加收集错误。
+// callback records that a lifecycle callback was registered. A second registration
+// adds an error that is reported at startup.
 func (p *Plugin) callback(name string) {
 	p.checkRegistration()
 	if p.callbacks[name] {
@@ -110,31 +157,126 @@ func (p *Plugin) callback(name string) {
 	p.callbacks[name] = true
 }
 
-// OnStart 登记配置及数据库准备完成后、REGISTER 之前执行的回调。
+// OnStart registers fn to run on every start, once the configuration and database
+// are ready and before the plugin receives messages.
+//
+//	p.OnStart(func(ctx context.Context) error {
+//		if p.Config().String("api_key") == "" {
+//			return errors.New("api_key is required")
+//		}
+//		return nil
+//	})
+//
+// Use it to validate configuration, load data and open connections. An error or a
+// timeout makes the start fail; during an update, the previous version stays
+// active.
+//
+// Sending messages is not possible yet. ctx ends when fn returns, so do not keep
+// it for background work.
 func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart"); p.onStart = fn }
 
-// OnReady 登记 ACTIVATE 后、ACTIVATED 之前执行的回调。
+// OnReady registers fn to run after [Plugin.OnStart], just before the plugin starts
+// receiving messages.
+//
+//	var stop context.CancelFunc
+//	p.OnReady(func(context.Context) error {
+//		ctx, cancel := context.WithCancel(context.Background())
+//		stop = cancel
+//		go watch(ctx)
+//		return nil
+//	})
+//	p.OnStop(func(context.Context) error {
+//		stop()
+//		return nil
+//	})
+//
+// Use it to start background goroutines, and stop them in [Plugin.OnStop]. At this
+// point an update is already committed, so an error does not restore the previous
+// version.
+//
+// As in OnStart, sending messages is not possible yet and ctx ends when fn
+// returns. See [Background goroutines].
+//
+// [Background goroutines]: https://alonabot.github.io/en/docs/advanced/hooks#background-goroutines
 func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady"); p.onReady = fn }
 
-// OnActivated 登记 ACTIVATED 写出且 Session 就绪后异步执行的回调。Session 停止或断链时取消回调的 context，并等到回调返回或本次停止截止。
+// OnActivated registers fn to run in the background on every start, once the
+// plugin receives messages and can call Core.
+//
+//	p.OnActivated(func(ctx context.Context) {
+//		err := tool.SyncOperations(ctx, []tool.OperationSpec{
+//			{Name: "delete_file", DefaultPolicy: tool.PolicyConfirm, Effect: tool.Destructive},
+//		})
+//		if err != nil {
+//			slog.ErrorContext(ctx, "Failed to sync operations", "err", err)
+//		}
+//	})
+//
+// Use it for startup work that calls Core, which [Plugin.OnStart] and
+// [Plugin.OnReady] cannot do yet. Handlers may already run at the same time.
+//
+// ctx is canceled when the plugin shuts down or loses its connection to Core.
+// Shutdown then waits for fn to return, until the shutdown deadline, before it
+// calls [Plugin.OnSleep] and [Plugin.OnStop].
 func (p *Plugin) OnActivated(fn func(context.Context)) {
 	p.callback("OnActivated")
 	p.onActivated = fn
 }
 
-// OnSleep 登记 IDLE 停止时先于 OnStop 执行的回调，共享停止截止。
+// OnSleep registers fn to run when an idle plugin is about to hibernate, before
+// [Plugin.OnStop]. Any other shutdown skips it.
+//
+// Both callbacks share one deadline, carried by ctx. An error is logged and does
+// not prevent hibernation. On wake-up, OnStart, OnReady and
+// OnActivated run again.
 func (p *Plugin) OnSleep(fn func(context.Context) error) { p.callback("OnSleep"); p.onSleep = fn }
 
-// OnStop 登记停止预算内执行的资源关闭回调。
+// OnStop registers fn to run when the plugin shuts down.
+//
+//	p.OnStop(func(ctx context.Context) error {
+//		client.CloseIdleConnections()
+//		return nil
+//	})
+//
+// Use it to stop background goroutines and close connections; the SDK closes the
+// managed database itself. ctx carries the shutdown deadline, after which the SDK
+// stops waiting for fn. An error is logged and shutdown continues.
 func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); p.onStop = fn }
 
-// OnConfigLoad 登记补值与校正之前执行的纯配置变换。
+// OnConfigLoad registers fn to rewrite the stored configuration before the SDK
+// fills in defaults and validates it, for example to rename an old field.
+//
+//	p.OnConfigLoad(func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+//		var values map[string]json.RawMessage
+//		if err := json.Unmarshal(raw, &values); err != nil {
+//			return nil, err
+//		}
+//		if old, ok := values["max"]; ok { // renamed to "limit"
+//			values["limit"] = old
+//			delete(values, "max")
+//		}
+//		return json.Marshal(values)
+//	})
+//
+// fn receives the complete configuration as a JSON object and returns the object
+// to use instead. It can run many times on the same input, so it must be a pure
+// transformation without side effects. An error rejects the configuration.
+//
+// [Plugin.Config] is not available inside fn.
 func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.RawMessage, error)) {
 	p.callback("OnConfigLoad")
 	p.onConfigLoad = fn
 }
 
-// Config 返回整个插件的只读配置；准备完成前读取会 panic。
+// Config returns the plugin's current base configuration, which is read-only.
+//
+//	limit := p.Config().Int("limit")
+//
+// It is available from [Plugin.OnStart] on and panics before that. Inside a
+// handler, use the Config method of the handler's context instead: it also applies
+// the overrides of the current chat's profile. See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 func (p *Plugin) Config() config.Values {
 	snapshot := p.configState.Load()
 	if snapshot == nil {
@@ -143,101 +285,230 @@ func (p *Plugin) Config() config.Values {
 	return snapshot.base
 }
 
-// ConfigRevision 返回当前基础配置的有效修订。
+// ConfigRevision returns the revision of the configuration that [Plugin.Config]
+// returns. Like Config, it panics before the configuration is ready.
 func (p *Plugin) ConfigRevision() uint64 { p.Config(); return p.configState.Load().revision }
 
-// OnConfigChanged 登记热更新回调；报错时组件须保留旧运行态，成功后 SDK 发布新快照。
+// OnConfigChanged registers fn to apply a configuration change without restarting
+// the plugin.
+//
+//	var limit atomic.Int64
+//	p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
+//		limit.Store(change.New.Int("limit"))
+//		return nil
+//	})
+//
+// It runs only when every changed field declares "reload": "hot" in
+// plugin_config_schema.json; any other change restarts the plugin. A schema with
+// hot fields requires this callback.
+//
+// Update running resources from the New values of the [config.Change].
+// [Plugin.Config] returns them only after fn succeeds. If fn returns an error, the old configuration stays in
+// effect, so fn must leave the old resources working. See
+// [Apply changes without restarting].
+//
+// [Apply changes without restarting]: https://alonabot.github.io/en/docs/tutorial/config#apply-changes-without-restarting
 func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) {
 	p.callback("OnConfigChanged")
 	p.onConfigChanged = fn
 }
 
-// setConfig 发布指定修订的基础配置，丢弃先前的配置操作及全部 Profile 覆盖。
+// setConfig publishes the base configuration at the given revision, dropping earlier
+// config operations and all profile overrides.
 func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 	p.configUpdates = nil
 	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
 		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
 }
 
-// on 开始登记事件路由，并记录所属子插件。
+// on starts an event route and records the subplugin that owns it.
 func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder {
 	b := r.plugin.events.On(routeID, eventType)
 	b.route.subID = r.subID
 	return b
 }
 
-// every 登记固定间隔任务的构建器，并记录任务归属的子插件 ID。
+// every starts an interval job and records the subplugin that owns it.
 func (r *pluginScope) every(jobID string, d time.Duration) *ScheduleBuilder {
 	b := r.plugin.schedules.Every(jobID, d)
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
-// cron 登记 cron 任务的构建器，并记录任务归属的子插件 ID。
+// cron starts a cron job and records the subplugin that owns it.
 func (r *pluginScope) cron(jobID, expr string) *ScheduleBuilder {
 	b := r.plugin.schedules.Cron(jobID, expr)
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
-// Group 返回本作用域下共享路径与权限的命令组。
+// Group returns the command group called name, whose commands share a path prefix
+// and a default permission.
+//
+//	todo := p.Group("todo")
+//	todo.Command("add").Handle(add)   // /todo add
+//	todo.Command("list").Handle(list) // /todo list
+//
+// For example, p.Group("todo").Command("add") handles "/todo add". Calling Group
+// again with the same name returns the same group.
 func (r *Plugin) Group(name string) *CommandGroup { return r.scope.commands.Group(name) }
 
-// Command 开始登记相对于本作用域路径的命令。
+// Command starts registering a command that users call by its path.
+//
+//	// "/todo done 2" replies "Item 2 done."
+//	p.Command("todo", "done").Handle(func(c *sdk.CommandContext, number int) error {
+//		return c.Reply(fmt.Sprintf("Item %d done.", number))
+//	})
+//
+// Each element of path is one case-sensitive word. The leading "/" is the command
+// prefix configured for the chat and is not part of path.
+//
+// Handle accepts a function that takes a [*CommandContext] followed by the
+// command's arguments, which Core parses according to their Go types. See
+// [Argument binding] for the supported types.
+//
+// [Argument binding]: https://alonabot.github.io/en/docs/tutorial/commands#argument-binding
 func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.commands.Command(path...) }
 
-// Regex 开始登记 Go regexp 文本匹配。
+// Regex starts registering a handler for messages whose text matches expr, in the
+// syntax of package [regexp].
+//
+//	// "remind me in 10 minutes" replies "OK, in 10 minutes."
+//	p.Regex(`^remind me in (\d+) minutes$`).Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("OK, in " + c.Match()[1] + " minutes.")
+//	})
+//
+// The match is unanchored: use ^ and $ to match the whole text, and (?i) to ignore
+// case. In the handler, [CommandContext.Match] returns the full match followed by
+// the captured groups. See [Regular expressions].
+//
+// [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#regular-expressions
 func (r *Plugin) Regex(expr string) *RegexBuilder {
 	return r.scope.commands.Regex(expr)
 }
 
-// Keyword 开始登记包含文本匹配。
+// Keyword starts registering a handler for messages whose text contains any of
+// patterns.
+//
+//	p.Keyword("good morning", "good night").IgnoreCase().Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("You too!")
+//	})
+//
+// The text of a message is all its text segments joined together, without trimming
+// spaces. Matching is case-sensitive unless the builder's IgnoreCase is set. See
+// [Match content].
+//
+// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 	return r.scope.commands.Keyword(patterns...)
 }
 
-// StartsWith 开始登记开头文本匹配。
+// StartsWith starts registering a handler for messages whose text starts with any of
+// patterns.
+//
+//	p.StartsWith("translate ").Handle(translate)
+//
+// Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 	return r.scope.commands.StartsWith(patterns...)
 }
 
-// EndsWith 开始登记结尾文本匹配。
+// EndsWith starts registering a handler for messages whose text ends with any of
+// patterns.
+//
+//	p.EndsWith("?").Handle(answer)
+//
+// Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 	return r.scope.commands.EndsWith(patterns...)
 }
 
-// FullMatch 开始登记完整文本匹配。
+// FullMatch starts registering a handler for messages whose text equals any of
+// patterns.
+//
+//	p.FullMatch("hi", "hello").IgnoreCase().Handle(greet)
+//
+// Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 	return r.scope.commands.FullMatch(patterns...)
 }
 
-// Raw 开始登记原始消息路由。
+// Raw starts registering a catch-all handler for messages that are not recognized
+// as a command.
+//
+//	p.Raw().Handle(func(c *sdk.CommandContext) error {
+//		slog.Info("unhandled message", "session", c.Session())
+//		return nil
+//	})
+//
+// It runs after text matches and the Agent, and only if none of them ended the
+// processing of the message.
 func (r *Plugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
 
-// On 开始登记事件路由。
+// On starts registering a handler for a platform event, such as a new member or an
+// edited message. Package event defines the standard event types.
+//
+//	p.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//		return c.Reply("Welcome!", message.Mention(e.MemberExternalUserID))
+//	})
+//
+// Handle accepts a function that takes an [*EventContext], optionally followed by
+// the payload of eventType.
+//
+// Two handlers for the same event need different route IDs, set with
+// [EventBuilder.ID]; otherwise the plugin fails to start. See [Other events] for
+// the payload of each event.
+//
+// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
 func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
 }
 
-// Every 开始构建固定间隔任务。
+// Every starts registering a job that runs at a fixed interval.
+//
+//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
+//		return kv.Delete(c, "cache")
+//	})
+//
+// jobID identifies the job and must be unique within the plugin. d must be at least
+// one second. See [Plugin.Cron] for how runs behave.
 func (r *Plugin) Every(jobID string, d time.Duration) *ScheduleBuilder {
 	return r.scope.every(jobID, d)
 }
 
-// Cron 开始构建五字段 cron 任务。
+// Cron starts registering a job that runs on a cron schedule.
+//
+//	// Every day at 9:00.
+//	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
+//		_, err := c.SendTo("telegram:-100123456", message.Text("Good morning!"))
+//		return err
+//	})
+//
+// jobID identifies the job and must be unique within the plugin. expr has five
+// fields: minute, hour, day of month, month and day of week. Times are in UTC unless
+// [ScheduleBuilder.Timezone] sets another zone.
+//
+// A run is skipped while the previous one is still active, and runs missed while the
+// plugin was stopped are not made up. A job has no current chat, so it sends with
+// SendTo. See [Fixed tasks].
+//
+// [Fixed tasks]: https://alonabot.github.io/en/docs/advanced/schedule#fixed-tasks
 func (r *Plugin) Cron(jobID, expr string) *ScheduleBuilder {
 	return r.scope.cron(jobID, expr)
 }
 
-// bindResources 将本次启动的资源值交给根插件及已构造的登记作用域。
+// bindResources hands the resources of this start to the plugin and the registration
+// scopes already created from it.
 func (p *Plugin) bindResources(binding componentresources.Binding) { p.binding = binding }
 
-// missingResources 报告组件缺少构建资源，并给出生成资源的命令。
+// missingResources reports that the component was built without its resources and
+// names the commands that generate them.
 func missingResources(entry string) error {
 	return fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", entry)
 }
 
-// sharedScope 生成类型化登记器的作用域，沿用根插件的注册表并记录子插件归属。
+// sharedScope returns the scope used by typed registration. It shares the root
+// plugin's registries and records the owning subplugin.
 func (p *Plugin) sharedScope(subID string) registrationScope {
 	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
 		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, Binding: &p.binding, SubID: subID, Services: &p.services, Check: p.checkRegistration},

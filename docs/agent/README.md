@@ -35,7 +35,7 @@
   - [版本与兼容性](standards/compatibility.md)：状态库迁移与公开接口的版本规则
   - [Core 状态库不写 SQL](standards/state-store.md)：Core 状态库经 GORM 读写，DDL 用 go:embed 读入
   - [包文档与注释](standards/comments.md)：包文档、文档注释、step 注释与空行
-  - [测试提交规则](standards/tests.md)：只提交集成测试与协议编号检查
+  - [测试提交规则](standards/tests.md)：只提交集成测试、协议编号检查与 SDK 的 `Example`
 
 - [参考](reference/README.md)
   - [Core 管理 API 与运行机制](reference/management/README.md)

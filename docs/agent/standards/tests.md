@@ -1,11 +1,11 @@
 # 测试提交规则
 
-仓库里只提交**集成测试**和**协议编号检查**；其余测试在本地写、本地跑，不提交。提交的测试是长期的维护成本，只用来守住主路径和跨进程、跨组件才会暴露的失败，不追求覆盖面。
+仓库里只提交**集成测试**、**协议编号检查**和 **SDK 的 `Example`**；其余测试在本地写、本地跑，不提交。提交的测试是长期的维护成本，只用来守住主路径和跨进程、跨组件才会暴露的失败，不追求覆盖面。
 
 - **集成测试**通过公开入口驱动本仓真实实现，例如 Core、SDK Session、SQLite、文件系统和系统锁。可复用本仓示例或最小协议协作方验证宿主契约；协作方只声明被测能力，不复制上层业务。从 `app.Start` 启动完整 Core 的测试放在 `internal/app/integration/`，共用其中的启动与断言辅助函数。
 - **依赖方向**：测试、fixture、overlay、CI 与发行验收均遵循[架构地图](../architecture/dependencies.md#依赖方向)。上层应用的业务测试在各自仓库维护。
 - **协议编号检查**只有 `contracts/wirespec_test.go`，用来防止误改协议字段号和枚举值。
-- **不提交绑定 SDK API 的测试**：`sdk/` 不提交测试；`internal/core/supervisor/` 只保留 `supervisor_test.go`，其中不依赖 SDK API；不新增 `testdata` 测试插件。这些验证写在 `*_local_test.go`，结果写进 PR。
+- **不提交绑定 SDK API 的测试**：`sdk/` 只提交 `example_test.go`，其中只放作为 API 文档的 `Example` 函数，写法见 [SDK 注释](comments.md#sdk-注释)；`internal/core/supervisor/` 只保留 `supervisor_test.go`，其中不依赖 SDK API；不新增 `testdata` 测试插件。这些验证写在 `*_local_test.go`，结果写进 PR。
 - **取舍**：根据规格要求、实际行为风险和已有有效证据判断是否需要新增测试。已有覆盖足够时无需新增。确需新增集成测试时，一个 PR 默认只提交一个覆盖主路径的集成测试，范围限于规格要求的主路径和只有跨进程才会暴露的失败；多列测试时在 PR 正文写明理由。其余分项用本地测试取证，按[开发指南](../development/verification.md#验证改动)记录实际输入、命令、平台与结果。
 - 单元测试、边界穷举、回归复现和临时测试，写在包目录下以 `_local_test.go` 结尾的文件里。这类文件已被 `.gitignore` 忽略，写多少都可以，不会被提交。不在 Go 包内的一次性脚本放在 `tmp/test/`。
 - **前端**：CI 不跑前端，提交的前端测试没有门禁。纯函数的测试（Schema 解析、patch 构造、API 客户端的请求格式）写在以 `.local.test.ts` 或 `.local.test.tsx` 结尾的文件里，它们已被 `.gitignore` 忽略，vitest 的默认匹配也能运行它们。`npm run test` 使用 `vitest run --passWithNoTests`，没有本地测试的检出也能通过。

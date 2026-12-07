@@ -24,7 +24,7 @@ package wire
 
 ### 文档注释
 
-导出的类型、函数、方法、常量和变量，以及所有私有具名函数和方法，都写文档注释。注释紧贴声明，以原标识符开头，用完整的简体中文句子直接说明职责。简单函数一句话即可。匿名回调按需写局部说明，无需独立文档注释。
+导出的类型、函数、方法、常量和变量，以及所有私有具名函数和方法，都写文档注释。注释紧贴声明，以原标识符开头，用完整的句子直接说明职责；`sdk/` 用英文，其他目录用简体中文，见 [SDK 注释](#sdk-注释)。简单函数一句话即可。匿名回调按需写局部说明，无需独立文档注释。
 
 按实际契约补充调用者需要知道的事实，例如前置条件、零值、nil 或空结果的含义、返回值、副作用、失败或部分成功后的状态、取消、并发、所有权和生命周期。有原地更新行为时，写明直接修改的字段或元素、其余字段是否保留或重置，以及哪些输入必须非 nil。调用的其他函数内部修改的字段由各自的注释说明。只在相关且有代码依据时写这些内容。
 
@@ -51,6 +51,38 @@ func (b *Budget) Reserve(n int64) bool
 // setBootstrapDatabase 根据组件角色和安装包声明，设置本次启动的数据库后端与迁移模式。
 // 仅修改 database.Backend 与 database.MigrationMode，其余字段保持不变；database 与 declaration 必须非 nil。
 ```
+
+### SDK 注释
+
+`sdk/` 是组件开发者直接阅读的 API 文档，IDE 悬停、`go doc` 和 pkg.go.dev 都显示这些注释。`sdk/` 下的全部注释用英文，包括 `sdk/internal`、函数体内的注释和 `Example`；其他目录用简体中文。本页其他规则同样适用。格式遵循 [Go Doc Comments](https://go.dev/doc/comment)。
+
+导出函数和方法的注释按以下顺序写，没有内容的部分省略：
+
+1. 一句话说明它做什么，以标识符开头，用第三人称动词，例如 `List returns …`。
+2. 一段能照抄的简短用法。
+3. 参数的约束和零值含义、返回值、调用方可以判断的错误码，以及取消、并发和所有权。在句子里直接写参数名，Go 没有 `@param` 这类标签。错误码对照实现核实后再写。
+4. 文档站链接。文档站有对应章节时才写。
+
+```go
+// List returns up to limit keys that start with prefix, in byte order.
+//
+//	page, err := kv.List(c, "subscription/", "", 100)
+//	// page.Keys holds the first 100 keys; pass page.Next to get the next ones.
+//
+// prefix matches literally; an empty prefix matches every key. Pass an empty
+// cursor for the first page and the previous [Page.Next] for each later one.
+// limit must be positive.
+//
+// An invalid prefix, cursor or limit fails with [errcode.InvalidArgument].
+func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err error)
+```
+
+- **用法代码**：用 `//` 加一个 Tab 缩进，前后各留一行 `//`；Go 文档注释把三个反引号当普通文字。开发者会直接调用的入口都写，能用一行说清就只写一行；getter 和一句话已经说清的函数省略。`go test` 不编译注释里的代码，新增或修改后把它放进 `*_local_test.go` 编译，注册类代码还要通过 SDK 的注册校验。
+- **`Example` 函数**：步骤较多、放进注释会太长的用法写在包目录的 `example_test.go`，内容与注释里的代码不重复。
+- **链接**：用 `[Name]`、`[Type.Method]`、`[pkg.Name]` 链接符号。文档站链接指向英文页 `https://alonabot.github.io/en/docs/…`，尽量带章节锚点；链接目标 `[Title]: URL` 写在同一条注释的末尾，提交前确认页面和锚点存在。
+- **包文档与主要类型**：内容较多时用 `# Heading` 分节。多个方法共用的规则写在包文档或类型注释里，各方法链接过去。
+
+完整样例见 [`sdk/kv`](../../../sdk/kv/kv.go)、[`sdk/media`](../../../sdk/media/media.go) 和 [`sdk.Plugin`](../../../sdk/plugin.go)。
 
 ### 类型与字段
 

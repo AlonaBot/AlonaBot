@@ -1,5 +1,5 @@
 # 本文件提供技能选择界面的名称、简述及入口提示。
 interface:
   display_name: "AlonaBot 注释"
-  short_description: "为所有具名函数和方法写中文职责注释，维护包文档、字段与 step 注释，保留编译与生成指令。"
+  short_description: "为所有具名函数和方法写职责注释，sdk/ 用英文并附用法代码，其他目录用中文，维护包文档、字段与 step 注释，保留编译与生成指令。"
   default_prompt: "使用 $alonabot-code-commenting 完成本次 AlonaBot 项目任务。"

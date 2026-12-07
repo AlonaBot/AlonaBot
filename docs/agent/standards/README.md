@@ -5,7 +5,7 @@
 ## 风格基线
 
 - Go 代码遵循 [Google Go Style Guide](https://google.github.io/styleguide/go/)，包括 [Style Decisions](https://google.github.io/styleguide/go/decisions) 和 [Best Practices](https://google.github.io/styleguide/go/best-practices)。可用时加载 `go-google-style-guide`、`go-google-style-decisions` 和 `go-google-best-practices` 技能。
-- 注释以[包文档与注释](comments.md)为准，使用简体中文。所有具名函数和方法（含私有）都写准确的职责注释，匿名回调按需写局部说明，无需独立文档注释。有意义的多阶段流程写 step 注释。
+- 注释以[包文档与注释](comments.md)为准，`sdk/` 使用英文，其他目录使用简体中文。所有具名函数和方法（含私有）都写准确的职责注释，匿名回调按需写局部说明，无需独立文档注释。有意义的多阶段流程写 step 注释。
 - 代码要让只有 Go 基础的工程师也能读懂：清楚优先于简短，不炫技，不为将来可能的需求预留抽象。
 - 使用 `go.mod` 指定的 Go 版本和 `gofmt`。
 
@@ -22,5 +22,5 @@
 - [日志与程序输出](logging-output.md)：slog 默认 Logger 与英文程序输出
 - [版本与兼容性](compatibility.md)：状态库迁移与公开接口的版本规则
 - [Core 状态库不写 SQL](state-store.md)：Core 状态库经 GORM 读写，DDL 用 go:embed 读入
-- [包文档与注释](comments.md)：包文档、文档注释、step 注释与空行
-- [测试提交规则](tests.md)：只提交集成测试与协议编号检查
+- [包文档与注释](comments.md)：包文档、文档注释、SDK 英文注释与用法代码、step 注释与空行
+- [测试提交规则](tests.md)：只提交集成测试、协议编号检查与 SDK 的 `Example`
