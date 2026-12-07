@@ -1,28 +1,36 @@
-// Package permission 声明路由所需的权限集合。
+// Package permission declares the actor permissions accepted by routes.
 package permission
 
-import (
-	"slices"
-)
+import "slices"
 
-// Permission 保存不可变的权限名集合；零值不要求 Actor。
+// Permission holds an immutable set of accepted permission names.
+// An empty set has no actor permission requirement. A nonempty set requires any one name.
 type Permission struct{ names []string }
 
 var (
-	// Anyone 允许没有 Actor 的事件。
+	// Anyone imposes no actor permission requirement.
 	Anyone Permission
-	// User 要求可信 Actor。
+	// User requires a trusted actor.
 	User = PermissionName("user")
-	// Admin 要求 Core 管理员权限。
+	// Admin requires Core administrator permission.
 	Admin = PermissionName("admin")
 	// ChatAdmin requires the platform to identify the user as a chat administrator. Telegram and OneBot 11 support it.
 	ChatAdmin = PermissionName("chat_admin")
 )
 
-// PermissionName 构造权限名；路由收集时检查名称格式。
+// PermissionName accepts a single permission by its name.
+//
+//	moderator := permission.PermissionName("example.moderator")
+//
+// Registration rejects invalid names.
 func PermissionName(name string) Permission { return Permission{names: []string{name}} }
 
-// Or 返回排序去重后的权限并集。
+// Or returns the union of the permission names as a sorted set.
+//
+//	required := permission.Anyone.Or(permission.Admin) // Only Core administrators qualify.
+//
+// Empty sets contribute no names. The result has no actor permission
+// requirement only if every input set is empty.
 func (p Permission) Or(others ...Permission) Permission {
 	names := p.Names()
 	for _, other := range others {
@@ -32,5 +40,5 @@ func (p Permission) Or(others ...Permission) Permission {
 	return Permission{names: slices.Compact(names)}
 }
 
-// Names 返回权限名的副本。
+// Names returns an independent copy of the permission names.
 func (p Permission) Names() []string { return slices.Clone(p.names) }

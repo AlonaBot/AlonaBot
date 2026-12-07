@@ -609,15 +609,23 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 	return false
 }
 
-// permitted 判断 Actor 是否满足路由权限声明；多个声明按任一匹配准入。
-func (r *Router) permitted(c candidate, ev *pb.Event) bool {
-	if len(c.route.GetRequiredPermissions()) == 0 {
+// HasRequiredPermission 在没有权限要求或 Actor 持有任意一项所需权限时放行。
+func HasRequiredPermission(required, granted []string) bool {
+	if len(required) == 0 {
 		return true
 	}
-	for _, required := range c.route.GetRequiredPermissions() {
-		if slices.Contains(ev.GetActor().GetPermissions(), required) {
+	for _, name := range required {
+		if slices.Contains(granted, name) {
 			return true
 		}
+	}
+	return false
+}
+
+// permitted 判断 Actor 是否满足路由权限声明，拒绝时记录日志并计数。
+func (r *Router) permitted(c candidate, ev *pb.Event) bool {
+	if HasRequiredPermission(c.route.GetRequiredPermissions(), ev.GetActor().GetPermissions()) {
+		return true
 	}
 	slog.Debug(fmt.Sprintf("Skipped route %s of component %s because the actor lacks a required permission", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId())
 	r.metrics.Add(c.pluginID, "event", "denied")

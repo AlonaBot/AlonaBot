@@ -42,6 +42,8 @@
 
 ### Changed
 
+- **Button permission behavior change.** Buttons now inherit their subplugin's default permission when none is set, including buttons that start continuations. This can restrict buttons that previously accepted clicks from anyone. To keep a button open to everyone, set `.Permission(permission.Anyone)` on its builder. See [subplugin default permissions](../../docs/agent/development/route-registration.md#子插件的缺省权限).
+
 - **Admin API major version 2** (`admin_api_major: 2`). Use `/api/v2/` for management requests and `/api/auth/` for login. Profile assignments, access lists, and chat directory deletion use a single session ID. Pass that ID as the final argument to `profile assign` and `profile unassign`, or as `--to '<sid>'` to `adapter call <operation>`. Account operations still take an instance. [Update older WebUI packages with the CLI](../../docs/agent/reference/management/install.md#更新旧-webui) and see the [request migration examples](../../docs/agent/reference/management/api.md#管理会话与迁移到-v2).
 
 - **Breaking SDK source API change.** Message and byte-media constructors return concrete segments. Remove assertions on their results and declare variables as `message.Segment` when they hold different segment types. Check media-construction errors before using the resulting segment, which is zero-valued on failure. See [outbound messages](../../docs/agent/reference/agent/outbound-messages.md).

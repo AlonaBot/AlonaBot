@@ -42,11 +42,12 @@ type eventRegistry struct {
 type eventBuilder struct {
 	plugin      *Plugin
 	route       eventRoute
+	permission  *permissionapi.Permission
+	buttonGroup *CommandGroup // Only button routes consult their scope for a default.
 	handles     int
 	afterHandle bool
 	filterAgain bool
 	idSet       bool
-	button      bool
 }
 
 // on starts an event route in the owning plugin or subplugin.
@@ -119,7 +120,7 @@ type conversationEventSettings[Self any] struct{ eventSettings[Self] }
 //	p.On(event.MemberJoined).Permission(permission.User).Handle(greet)
 func (b *conversationEventSettings[Self]) Permission(permission permissionapi.Permission) Self {
 	b.state.touch()
-	b.state.route.permission = permission
+	b.state.permission = &permission
 	return b.self
 }
 
@@ -327,12 +328,20 @@ func (r *eventRegistry) collect() {
 		if route.RouteID == "" && !b.idSet {
 			route.RouteID = route.EventType.Name()
 		}
-		if b.handles != 1 || b.afterHandle || (strings.HasPrefix(route.RouteID, buttonRoutePrefix) && !b.button) || (b.button && (route.actionID == "" || route.actionVersion == 0)) {
+		button := b.buttonGroup != nil
+		if b.handles != 1 || b.afterHandle || (strings.HasPrefix(route.RouteID, buttonRoutePrefix) && !button) || (button && (route.actionID == "" || route.actionVersion == 0)) {
 			r.errs = append(r.errs, fmt.Errorf("event route %q has invalid Handle sequence", route.RouteID))
 			continue
 		}
 
 		// 2. Validate policies and filters before freezing the route.
+		required := b.permission
+		if button {
+			required = b.buttonGroup.resolvePermission(required)
+		}
+		if required != nil {
+			route.permission = *required
+		}
 		if err := checkPermission(route.permission); err != nil {
 			r.errs = append(r.errs, fmt.Errorf("event route %q: %w", route.RouteID, err))
 			continue

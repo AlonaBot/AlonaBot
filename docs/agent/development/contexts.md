@@ -103,7 +103,9 @@ p.OnMessage().Filter(event.MessageFilter{ToMe: true}).
 
 多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。
 
-SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`MessageBuilder.Filter` 仍由 Core 在调用事件路由前检查。
+Core 在调用事件路由前判断 `MessageBuilder.Filter`，插件进程在执行 Handler 前检查 Rule。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在插件检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。
+
+权限集合为空时无需 Actor 权限，非空时匹配其中任意一个名称。`Anyone` 是空集合，`permission.Anyone.Or(permission.Admin)` 合并后只包含管理员权限。
 
 `send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`GetMessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
 

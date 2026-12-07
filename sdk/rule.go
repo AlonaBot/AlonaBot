@@ -4,8 +4,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/rules"
 )
 
-// Rule 在本次调用中判断是否执行 Handler，错误交由调用边界处理。
+// Rule runs in the plugin process to decide whether a Handler should run.
+// It reads the invocation through RuleContext and should have no side effects.
 type Rule func(*RuleContext) (bool, error)
 
-// checkRules 拒绝 nil Rule，并报告首个无效条件在注册链中的位置。
+// checkRules rejects nil rules and reports the position of the first one.
 func checkRules(values []Rule) error { return rules.Check(values) }

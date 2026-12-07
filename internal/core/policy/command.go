@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
@@ -181,13 +182,8 @@ func (p *Policy) CheckCommand(ctx context.Context, pluginID string, route *pb.Ro
 	}
 
 	// 3. 最近的显式权限集合按交集判定；空集合也允许无 Actor 的命令。
-	if len(permissions) == 0 {
+	if router.HasRequiredPermission(permissions, actor.GetPermissions()) {
 		return nil
-	}
-	for _, permission := range permissions {
-		if slices.Contains(actor.GetPermissions(), permission) {
-			return nil
-		}
 	}
 	return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "command permission is required"}
 }

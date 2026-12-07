@@ -47,6 +47,8 @@ func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 // OnButton starts registering the signed click route for an action.
 //
 //	sub.OnButton(action).Handle(onClick)
+//
+// With no explicit permission, the click route inherits the subplugin's final default at registration.
 func (s *SubPlugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 	return registerButton[T](&s.scope, action)
 }
@@ -57,7 +59,7 @@ func registerButton[T any](scope *pluginScope, action button.Action[T]) *buttonB
 	name, version := declaration.Name(), declaration.Version()
 	state := scope.on(buttonRoutePrefix+name, event.ButtonClicked)
 	state.route.actionID, state.route.actionVersion = name, version
-	state.button = true
+	state.buttonGroup = scope.commands
 	return &buttonBuilder[T]{state: state}
 }
 
@@ -67,9 +69,11 @@ type buttonBuilder[T any] struct{ state *eventBuilder }
 // Permission sets the permissions accepted by the click route.
 //
 //	p.OnButton(action).Permission(permission.Admin).Handle(onClick)
+//
+// An explicit [permission.Anyone] clears the inherited requirement.
 func (b *buttonBuilder[T]) Permission(required permission.Permission) *buttonBuilder[T] {
 	b.state.touch()
-	b.state.route.permission = required
+	b.state.permission = &required
 	return b
 }
 
@@ -105,6 +109,8 @@ type continuedButtonBuilder[T any] struct{ *buttonBuilder[T] }
 // Permission sets the permissions checked before starting the continuation.
 //
 //	p.OnButton(action).Continue().Permission(permission.Admin).Handle(onContinuedClick)
+//
+// An explicit [permission.Anyone] clears the inherited requirement.
 func (b *continuedButtonBuilder[T]) Permission(required permission.Permission) *continuedButtonBuilder[T] {
 	b.buttonBuilder.Permission(required)
 	return b
