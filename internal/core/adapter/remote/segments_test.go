@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
 )
@@ -120,7 +121,7 @@ func TestMessageSegments(t *testing.T) {
 		}
 	}
 	// 以最后一条屏障记录确认所有事件 Handler 已写完。
-	if err := dispatch.Deliver(ctx, &pb.Event{EventType: "scheduled", SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_SCHEDULER, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_Scheduled{Scheduled: &pb.ScheduledPayload{}}}}); err != nil {
+	if err := dispatch.Deliver(ctx, &pb.Event{EventType: eventapi.MessageDeletedName, SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageDeleted{MessageDeleted: &pb.MessageDeletedPayload{}}}}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Second)

@@ -843,6 +843,11 @@ func toolSchemaInstance(object types.Object, instance types.Instance, pos token.
 			return toolInstantiation{args: slices.Collect(named.TypeArgs().Types()), pos: pos}, true
 		}
 	case *types.Func:
+		// 方法用 SelectorExpr 读取接收者实参，泛型方法自身的实参不代表接收者。
+		if object.Signature().Recv() != nil {
+			return toolInstantiation{}, false
+		}
+
 		origin := object.Origin()
 		args := slices.Collect(instance.TypeArgs.Types())
 		if origin.Pkg() != nil && origin.Pkg().Path() == toolPath && origin.Name() == "Register" {

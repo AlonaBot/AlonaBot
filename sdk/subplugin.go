@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
@@ -172,9 +171,11 @@ func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 //	})
 func (r *SubPlugin) Raw() *RawBuilder { return r.scope.raw() }
 
-// On 开始登记事件路由。
-func (r *SubPlugin) On(eventType eventapi.Type) *EventBuilder {
-	return r.scope.on("", eventType)
+// On registers a typed conversation event in this subplugin. See [Plugin.On].
+//
+//	sub.On(event.MemberJoined).Handle(greet)
+func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
+	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }
 
 // Every returns an [IntervalBuilder] for a job with a fixed interval.

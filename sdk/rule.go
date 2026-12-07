@@ -1,7 +1,6 @@
 package sdk
 
 import (
-	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/rules"
 )
 
@@ -17,7 +16,7 @@ func Any(values ...Rule) Rule { return rules.Any(values...) }
 //
 // Deprecated: 使用 rule.ToMe。
 func ToMe() Rule {
-	return rules.ToMe[*RuleContext](func() event.Type { return MessageCreated })
+	return rules.ToMe[*RuleContext](func() string { return MessageCreated.Name() })
 }
 
 // NotCommand 匹配尚未被命令层消费的消息。

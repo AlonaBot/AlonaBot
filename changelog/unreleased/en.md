@@ -40,6 +40,8 @@
 
 ### Changed
 
+- **SDK source compatibility change.** Event and PreEvent callbacks check context and payload types at compile time. Move message filters to `OnMessage().Filter(...)`, register account events with `OnAccount`, and use `ButtonContext` for click handlers. PreEvent handlers for deletions and clicks return only an error. The `event.Scheduled` and `sdk.Scheduled` subscriptions are removed, while task callbacks still receive the scheduling payload. Use `tool.DefaultAllow` or `tool.DefaultConfirm` for dynamic operation defaults. See the [event migration guide](../../docs/agent/development/route-registration.md#事件与入站-hook-迁移).
+
 - The `default` profile shares global tool policy overrides. Upgrade migrates stored default overrides, keeping the stricter policy when a tool and operation share a name. Command policy applies only to command routes.
 
 - **SDK source compatibility change.** Use `*sdk.MessageContext` for text and raw routes and `*sdk.RegexContext` for regex routes with `Match()`. Continuations still use `*sdk.ContinuationContext`; regex continuations can take `match []string`. Remove empty struct parameters from these handlers. Move non-path routes from command groups to the plugin or subplugin and set permissions where needed. Rules expose read-only operations, time zones apply to cron triggers, and actions and read-only queries use `send.TargetOption`. See [the migration guide](../../docs/agent/development/route-registration.md) for other context, task, and event payload changes.

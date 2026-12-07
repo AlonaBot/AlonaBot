@@ -25,7 +25,7 @@ func businessHandler(reg *registration) wire.Handler {
 	functions := &continuationFunctions{functions: make(map[uint64]continuationFunction)}
 	for _, route := range reg.Events {
 		route := route
-		handlers[route.RouteID] = func(c *invocation) error { return invokeEvent(c, route) }
+		handlers[route.RouteID] = func(c *invocation) error { return route.invoke(c, route.RouteID) }
 		rules[route.RouteID] = route.rules
 		deferredRoutes[route.RouteID] = route.continuation
 	}
@@ -94,9 +94,9 @@ func businessHandler(reg *registration) wire.Handler {
 				case command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH:
 					args[0] = reflect.ValueOf(c.commandView())
 				case command.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_REGEX:
-					args[0] = reflect.ValueOf(&RegexContext{handlerContext{c.eventView()}})
+					args[0] = reflect.ValueOf(&RegexContext{c.handlerView()})
 				default:
-					args[0] = reflect.ValueOf(&MessageContext{handlerContext{c.eventView()}})
+					args[0] = reflect.ValueOf(&MessageContext{c.handlerView()})
 				}
 				values := reflect.ValueOf(command.Handler).Call(args)
 				var result message.Content
@@ -187,7 +187,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	}
 
 	for _, rule := range rules {
-		matched, err = rule(&RuleContext{callContext{c}, sessionView{c}, eventView{c}})
+		matched, err = rule(&RuleContext{callContext{c}, sessionView{c}, eventView{c}, incomingText{c}})
 		if err != nil || !matched {
 			break
 		}

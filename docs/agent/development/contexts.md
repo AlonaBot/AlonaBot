@@ -5,18 +5,21 @@
 | 回调 | Context | 专属操作或信息 |
 | --- | --- | --- |
 | 路径命令 | `CommandContext` | 命令参数、回复、停止传播、发起延续 |
-| 文本匹配、Raw | `MessageContext` | 消息、回复、停止传播、发起延续 |
+| 文本匹配、Raw、新消息订阅 | `MessageContext` | 消息、回复、停止传播、发起延续 |
 | 正则 | `RegexContext` | `Match`、回复、停止传播、发起延续 |
-| 平台事件、按钮 | `EventContext` | 平台事件、命令消费信息、回复、停止传播、发起延续 |
+| 会话事件 | `EventContext` | 事件、回复、停止传播、发起延续 |
+| 签发的按钮点击 | `ButtonContext` | 点击、回复、发起延续 |
+| 账号事件 | `AccountContext` | 账号实例、事件、显式目标发送与动作 |
 | 条件判断 | `RuleContext` | 只读事件、匹配、权限和命令消费信息 |
 | 普通 RPC、流式 RPC | `RPCContext` | `Caller`、继承的用户与会话、回复 |
 | 静态与动态任务 | `TaskContext` | 调度事件、显式目标发送与动作 |
 | 发布订阅 | `SubscriptionContext` | 显式目标发送与动作 |
-| 入站 Hook | `PreEventContext` | 事件、传播控制，返回改写后的载荷 |
+| 会话入站 Hook | `PreEventContext` | 事件、传播控制。可改写的事件通过返回值替换载荷 |
+| 账号入站 Hook | `AccountPreEventContext` | 账号实例、显式目标操作、传播控制和载荷改写 |
 | 出站 Hook | `BeforeSendContext`、`AfterSendContext` | 调用身份、`Editing`，处理消息链或发送结果 |
-| 延续 | `ContinuationContext` | 平台事件、命令消费信息、回复、`Wait` |
+| 延续 | `ContinuationContext` | 事件、回复、`Wait` |
 
-命令、平台事件与服务保留默认目标发送；缺少目标时返回 `NO_DEFAULT_TARGET`。任务和订阅使用 `SendTo`、`Edit`、`Delete` 或显式平台动作。出站 Hook 的写操作由 Core 按既有规则拒绝。回调结束后，其 Context 和绑定的平台客户端共同失效。
+命令、平台事件与服务保留默认目标发送；缺少目标时返回 `NO_DEFAULT_TARGET`。账号事件、任务和订阅使用 `SendTo`、`Edit`、`Delete` 或显式平台动作。出站 Hook 的写操作由 Core 按既有规则拒绝。回调结束后，其 Context 和绑定的平台客户端共同失效。
 
 以下示例使用已创建的插件 `p`：
 
@@ -61,7 +64,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 })
 ```
 
-`Wait` 返回下一条消息的事件与会话视图，继续使用当前延续的配置快照和 `ConfigRevision()`。命令消费状态供事件、Rule 和延续回调使用。文本和 Raw 回调的 `*sdk.CommandContext` 改为 `*sdk.MessageContext`，正则回调改为 `*sdk.RegexContext`。Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。原来的 `c.IsChannel()` 改为 `c.ChatType() == message.ChatChannel`。
+`Wait` 返回下一条消息的事件与会话视图，继续使用当前延续的配置快照和 `ConfigRevision()`。消息路由用 `rule.NotCommand()` 只匹配尚未被命令层消费的消息。自定义 Rule 可直接读取命令消费状态。文本和 Raw 回调的 `*sdk.CommandContext` 改为 `*sdk.MessageContext`，正则回调改为 `*sdk.RegexContext`。Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。原来的 `c.IsChannel()` 改为 `c.ChatType() == message.ChatChannel`。
 
 从旧接口迁移时，将 `sdk/bus` 改为 `sdk/pubsub`，并按上表修改回调和共享函数的参数。共享函数按实际所需方法定义小接口或接收明确的数据；生命周期与 HTTP 保持标准 Go 接口。协议名称和投递语义保持原样。
 
@@ -74,7 +77,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 | `sdk/rpc` | `JSON` / `Proto` / `StreamJSON`, `Register` / `RegisterStream`, `Call`, `Discover` |
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
-| `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`PreEvent` 和 `EventBuilder.Filter` |
+| `sdk/event` | `Type`、标准事件名、`AdapterEvent[T]`、`MessageFilter`；用于 `On`、`OnAccount`、`PreEvent` 和 `MessageBuilder.Filter` |
 | `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`TargetOption`、`Via`、`RequireOriginalSegmentIndexes` |
 | `sdk/i18n` | 包级 `T(ctx, key, args...)`；Handler 继续用 `c.T` 按 Actor 语言翻译 |
 | `sdk/component` | `DataDir(ctx)`、`PackageDir(ctx)` |
@@ -88,17 +91,17 @@ import (
     "github.com/AlonaBot/AlonaBot/sdk/rule"
 )
 
-p.On(event.MessageCreated).
+p.OnMessage().Filter(event.MessageFilter{ToMe: true}).
     Permission(permission.User).
     Rule(rule.FromAdapterIDs("onebot11", "telegram"), rule.NotCommand()).
-    Handle(func(c *sdk.EventContext) error { return c.Reply("hello") })
+    Handle(func(c *sdk.MessageContext) error { return c.Reply("hello") })
 ```
 
 已依赖 Adapter 包时可写 `rule.FromAdapters(onebot11.New)`。签名为 `FromAdapters[I adapter.Instance](...func() adapter.Adapter[I]) sdk.Rule`；Go 从构造器返回类型推导 `I`，普通调用无需填写实例类型。每个构造和 `Registry()` 在创建 Rule 时各执行一次，只读取固定平台 ID，账号实例保持未启动。具有相同实例类型的多个构造器可同传；不同平台的实例类型通常不同，使用 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapters(telegram.New))` 组合。Go 函数类型按返回类型区分，异构构造器分组保持静态类型检查。字符串形式 `FromAdapterIDs(...string)` 复制输入，适合仅持有平台 ID 或空列表的调用。需要混合时写 `rule.Any(rule.FromAdapters(onebot11.New), rule.FromAdapterIDs("telegram"))`。
 
 多个 `.Rule` 及其参数按 AND 顺序短路；`rule.Any` 按 OR 顺序短路，并保留匹配值与错误。nil 构造、nil 对象或描述、非法 ID 生成无效 Rule，由 SDK 收集注册时统一报错；构造或描述的 panic 原样传播。
 
-SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`EventBuilder.Filter` 仍由 Core 在调用事件路由前检查。
+SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`MessageBuilder.Filter` 仍由 Core 在调用事件路由前检查。
 
 `send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；发送使用 `send.Option`，部分成功仍同时返回有效结果与完整错误。平台动作和只读消息查询使用 `send.TargetOption`，`send.Via(instanceID)` 可直接传给这两类调用和发送。原来给动作或查询封装的 `[]send.Option` 参数改为 `[]send.TargetOption`，并从其中移除 `send.RequireOriginalSegmentIndexes()`。该选项由编译器限定给发送使用。
 

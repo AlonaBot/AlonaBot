@@ -10,7 +10,6 @@ import (
 	_ "embed"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
@@ -41,7 +40,7 @@ func New() *sdk.Plugin {
 	p.Command("hello").Menu().Description("Show a translated greeting").Handle(func(c *sdk.CommandContext) error {
 		return c.Reply(c.T("hello"))
 	})
-	p.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext, e *message.CreatedPayload) error {
+	p.OnMessage().Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext, e *message.CreatedPayload) error {
 		_, err := c.Send(e.Chain)
 		return err
 	})

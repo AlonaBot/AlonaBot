@@ -2,10 +2,8 @@ package sdk
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"runtime/debug"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -25,13 +23,15 @@ type hookRoute struct {
 	phase       pb.HookPhase
 	event       eventapi.Type
 	priority    int32
-	handler     any
+	preEvent    func(*invocation) (*pb.EventPayload, error)
+	beforeSend  func(*BeforeSendContext, string, message.Chain) (message.Chain, error)
+	afterSend   func(*AfterSendContext, string, *message.SendResult, error) error
 	handles     int
 	afterHandle bool
 	idSet       bool
 }
 
-// addHook 在注册期追加当前作用域的 Hook，留待收集阶段校验。
+// addHook records a pending hook in the plugin or subplugin's registration scope.
 func (r *pluginScope) addHook(id string, phase pb.HookPhase, event eventapi.Type) *hookRoute {
 	r.plugin.checkRegistration()
 	route := &hookRoute{scope: r, id: id, phase: phase, event: event}
@@ -39,7 +39,7 @@ func (r *pluginScope) addHook(id string, phase pb.HookPhase, event eventapi.Type
 	return route
 }
 
-// touch 检查钩子仍可登记，且记录 Handle 后继续设定的无效调用顺序。
+// touch marks options applied after Handle as invalid while registration is open.
 func (r *hookRoute) touch() {
 	r.scope.plugin.checkRegistration()
 	if r.handles != 0 {
@@ -47,55 +47,26 @@ func (r *hookRoute) touch() {
 	}
 }
 
-// PreEvent 开始登记一种事件的业务载荷改写 Hook。
-func (p *Plugin) PreEvent(event eventapi.Type) *PreEventBuilder {
-	return &PreEventBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
-}
-
-// PreEvent 开始登记子插件的业务载荷改写 Hook。
-func (s *SubPlugin) PreEvent(event eventapi.Type) *PreEventBuilder {
-	return &PreEventBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
-}
-
-// PreEventBuilder 构建 PreEvent Hook，Handle 的输入和输出载荷类型均须与事件一致。
-type PreEventBuilder struct{ route *hookRoute }
-
-// ID 设置 Hook 路由的稳定身份。
-func (b *PreEventBuilder) ID(routeID string) *PreEventBuilder {
-	b.route.touch()
-	b.route.id = routeID
-	b.route.idSet = true
-	return b
-}
-
-// Priority 设置 Hook 优先级，数值越小越先执行。
-func (b *PreEventBuilder) Priority(p int32) *PreEventBuilder {
-	b.route.touch()
-	b.route.priority = p
-	return b
-}
-
-// Handle 设置 func(*PreEventContext, P) (P, error)，返回 nil 载荷时保留当前内容。
-func (b *PreEventBuilder) Handle(h any) {
-	b.route.scope.plugin.checkRegistration()
-	b.route.handles++
-	b.route.handler = h
-}
-
-// BeforeSend 开始注册消息链改写 Hook。
+// BeforeSend starts a hook that can rewrite or reject an outgoing message.
+//
+//	p.BeforeSend().Handle(rewrite)
 func (p *Plugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, eventapi.Type{})}
+	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
 
-// BeforeSend 开始登记子插件的消息链改写 Hook。
+// BeforeSend starts an outgoing message hook in the subplugin's configuration scope.
+//
+//	sub.BeforeSend().Handle(rewrite)
 func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
-	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, eventapi.Type{})}
+	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
 
-// BeforeSendBuilder 构建发送前的改链或拒绝 Hook。
+// BeforeSendBuilder registers a hook that can rewrite or reject an outgoing message.
 type BeforeSendBuilder struct{ route *hookRoute }
 
-// ID 设置 Hook 路由的稳定身份。
+// ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
+//
+//	p.BeforeSend().ID("rewrite").Handle(rewrite)
 func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
@@ -103,34 +74,49 @@ func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
 	return b
 }
 
-// Priority 设置 Hook 优先级，数值越小越先执行。
+// Priority sets hook order. Lower values run first.
+//
+//	p.BeforeSend().Priority(-1).Handle(rewrite)
 func (b *BeforeSendBuilder) Priority(p int32) *BeforeSendBuilder {
 	b.route.touch()
 	b.route.priority = p
 	return b
 }
 
-// Handle 设置改链函数；返回 nil Chain 保留当前内容，返回错误拒绝本次操作。
+// Handle registers a callback to inspect or rewrite an outgoing chain.
+//
+//	p.BeforeSend().Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//		return append(chain, message.Text("!")), nil
+//	})
+//
+// Returning a nil chain preserves the current content. An error rejects the operation.
+// Registration requires a single non-nil callback.
 func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m message.Chain) (message.Chain, error)) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
-	b.route.handler = h
+	b.route.beforeSend = h
 }
 
-// AfterSend 开始注册发送结果观察 Hook。
+// AfterSend starts a hook that observes the result of an outgoing operation.
+//
+//	p.AfterSend().Handle(observe)
 func (p *Plugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, eventapi.Type{})}
+	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }
 
-// AfterSend 开始登记子插件的发送结果观察 Hook。
+// AfterSend starts an outgoing result hook in the subplugin's configuration scope.
+//
+//	sub.AfterSend().Handle(observe)
 func (s *SubPlugin) AfterSend() *AfterSendBuilder {
-	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, eventapi.Type{})}
+	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }
 
-// AfterSendBuilder 构建观察最终发送结果的 Hook。
+// AfterSendBuilder registers a hook that observes an outgoing result.
 type AfterSendBuilder struct{ route *hookRoute }
 
-// ID 设置 Hook 路由的稳定身份。
+// ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
+//
+//	p.AfterSend().ID("observe").Handle(observe)
 func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
@@ -138,29 +124,41 @@ func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 	return b
 }
 
-// Priority 设置 Hook 优先级，数值越小越先执行。
+// Priority sets hook order. Lower values run first.
+//
+//	p.AfterSend().Priority(-1).Handle(observe)
 func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 	b.route.touch()
 	b.route.priority = p
 	return b
 }
 
-// Handle 设置观察函数；其错误由 Core 记录，不改变原发送结果。
+// Handle registers a callback that observes the final result and error.
+//
+//	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//		if sendErr != nil {
+//			c.Logger().Warn("The outgoing operation failed", "session", to, "error", sendErr)
+//		}
+//		return nil
+//	})
+//
+// Core logs errors returned by the callback and preserves the original result.
+// Registration requires a single non-nil callback.
 func (b *AfterSendBuilder) Handle(h func(c *AfterSendContext, to string, res *message.SendResult, sendErr error) error) {
 	b.route.scope.plugin.checkRegistration()
 	b.route.handles++
-	b.route.handler = h
+	b.route.afterSend = h
 }
 
-// collectHooks 登记有效的 Hook 及所属子插件，并汇总签名、路由 ID 与权限错误。
+// collectHooks freezes hooks and their owning scopes, reporting invalid declarations and conflicts.
 func collectHooks(root *Plugin, reg *registration) error {
-	// 1. 预先登记已有路由的 ID，防止 Hook 与其他类型的路由冲突。
+	// 1. Reserve existing route IDs before collecting hooks.
 	seen := make(map[string]bool)
 	for _, route := range buildRegister(reg, "{}", nil).Routes {
 		seen[route.GetRouteId()] = true
 	}
 
-	// 2. 检查候选 Hook 后，将有效项及其作用域写入注册结果。
+	// 2. Validate pending hooks before freezing their route and subplugin scope.
 	var errs []error
 	for _, pending := range root.hooks {
 		route := *pending
@@ -175,24 +173,15 @@ func collectHooks(root *Plugin, reg *registration) error {
 			}
 		}
 
-		expected := "func(*sdk.BeforeSendContext, string, message.Chain) (message.Chain, error)"
-		if route.phase == pb.HookPhase_HOOK_PHASE_AFTER_SEND {
-			expected = "func(*sdk.AfterSendContext, string, *message.SendResult, error) error"
-		} else if route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			expected = fmt.Sprintf("func(*sdk.PreEventContext, %s) (%s, error)", route.event.PayloadType(), route.event.PayloadType())
+		if route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
 			if err := route.event.Check(); err != nil {
-				errs = append(errs, fmt.Errorf("hook route %q: expected %s: %w", route.id, expected, err))
+				errs = append(errs, fmt.Errorf("hook route %q: %w", route.id, err))
 				continue
 			}
 		}
 
-		t := reflect.TypeOf(route.handler)
-		valid := route.handles == 1 && !route.afterHandle && t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.handler).IsNil()
-		if valid && route.phase == pb.HookPhase_HOOK_PHASE_PRE_EVENT {
-			valid = !t.IsVariadic() && t.NumIn() == 2 && t.In(0) == preEventContextType && t.In(1) == route.event.PayloadType() && t.NumOut() == 2 && t.Out(0) == route.event.PayloadType() && t.Out(1) == errorType
-		}
-		if !valid {
-			errs = append(errs, fmt.Errorf("hook route %q: expected exactly one Handle with %s; got %T (%d calls)", route.id, expected, route.handler, route.handles))
+		if route.handles != 1 || route.afterHandle || (route.preEvent == nil && route.beforeSend == nil && route.afterSend == nil) {
+			errs = append(errs, fmt.Errorf("hook route %q: expected exactly one Handle with a non-nil callback (%d calls)", route.id, route.handles))
 			continue
 		}
 		if route.id == "" || seen[route.id] {
@@ -216,7 +205,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 	return errors.Join(errs...)
 }
 
-// appendHookRoutes 把已收集的 Hook 加入 REGISTER，只有 PreEvent 声明事件类型筛选。
+// appendHookRoutes adds collected hooks to REGISTER, including event filters for PreEvent hooks.
 func appendHookRoutes(reg *registration, registration *pb.Register) {
 	for _, route := range reg.hooks {
 		spec := &pb.HookSpec{Phase: route.phase}
@@ -230,13 +219,13 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 
 type editingContextKey struct{}
 
-// Editing 返回出站 Hook 本次编辑的消息句柄；发送与其他 Handler 返回空串。
+// Editing returns the edited message reference, or an empty string outside an edit hook.
 func (c *invocation) Editing() string {
 	ref, _ := c.ctx.Value(editingContextKey{}).(string)
 	return ref
 }
 
-// hookHandler 按冻结的路由 ID 分派钩子，未匹配时返回 false。
+// hookHandler dispatches by frozen route ID and returns false for an unknown route.
 func hookHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]hookRoute, len(reg.hooks))
 	for _, route := range reg.hooks {
@@ -251,9 +240,9 @@ func hookHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.R
 	}
 }
 
-// invokeHook 执行目标阶段的 Hook，并将该阶段的结果或安全错误交回 Core。
+// invokeHook runs the requested hook and returns its result or safe error to Core.
 func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (response wire.Response) {
-	// 1. 按 route_id 对应的阶段解码，并建立本次 Hook 的有效调用上下文。
+	// 1. Decode the phase-specific request and open the hook's invocation lifetime.
 	var request proto.Message
 	switch route.phase {
 	case pb.HookPhase_HOOK_PHASE_PRE_EVENT:
@@ -286,7 +275,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		}
 	}()
 
-	// 2. 插件只回传当前阶段允许改写的数据；出站上下文包含本次编辑句柄。
+	// 2. Expose the context for this phase and encode any replacement the phase permits.
 	var result proto.Message
 	var err error
 	switch request := request.(type) {
@@ -296,7 +285,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "pre-event type does not match registered filter")
 		}
 		out := &pb.PreEventResult{Propagation: pb.Propagation_PROPAGATION_CONTINUE}
-		out.EventPayload, err = invokePreEvent(c, route)
+		out.EventPayload, err = route.preEvent(c)
 		c.propagationMu.Lock()
 		if c.stopped {
 			out.Propagation = pb.Propagation_PROPAGATION_STOP
@@ -307,7 +296,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	case *pb.BeforeSendRequest:
 		bindOutboundHook(c, request.Context, request.Operation, request.Target, request.GetEditedPlatformMessageId())
 		var chain message.Chain
-		chain, err = route.handler.(func(*BeforeSendContext, string, message.Chain) (message.Chain, error))(&BeforeSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
+		chain, err = route.beforeSend(&BeforeSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.ChainFromProto(request.Chain, request.Target))
 		out := &pb.BeforeSendResult{}
 		if err == nil && chain != nil {
 			out.Chain, err = convert.ChainToProto(chain, request.Target)
@@ -319,11 +308,11 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		if request.Error != nil {
 			sendErr = convert.ErrorFromProto(request.Error)
 		}
-		err = route.handler.(func(*AfterSendContext, string, *message.SendResult, error) error)(&AfterSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
+		err = route.afterSend(&AfterSendContext{outboundContext{callContext{c}, sessionView{c}}}, convert.SessionFromProto(request.Target), convert.SendResultFromProto(request.Result), sendErr)
 		result = &pb.AfterSendResult{}
 	}
 
-	// 3. 将 Handler 错误转换为安全错误，成功时编码本阶段的结果。
+	// 3. Return a safe callback error or encode the phase result.
 	if err != nil {
 		var public *Error
 		if errors.As(err, &public) {
@@ -339,7 +328,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	return wire.Response{Payload: payload}
 }
 
-// bindOutboundHook 写入出站钩子的 actor、defaultTarget 和 chatType；仅编辑调用另外绑定 ctx 中的原消息句柄。
+// bindOutboundHook binds the trusted actor, target, and chat type, including the message reference for edits.
 func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.SendOperation, target *pb.Target, edited string) {
 	c.actor = invocation.GetActor()
 	c.defaultTarget = invocation.GetDefaultTarget()
@@ -347,56 +336,4 @@ func bindOutboundHook(c *invocation, invocation *pb.InvocationContext, op pb.Sen
 	if op == pb.SendOperation_SEND_OPERATION_EDIT {
 		c.ctx = context.WithValue(c.ctx, editingContextKey{}, message.Ref(convert.SessionFromProto(target), edited, target.GetAdapterInstanceId()))
 	}
-}
-
-// invokePreEvent 调用 PreEvent Handler 并编码替换载荷；nil 结果表示保留原载荷。
-func invokePreEvent(c *invocation, route hookRoute) (*pb.EventPayload, error) {
-	// 1. 校验标准载荷类型，或按登记的版本解码 Adapter 扩展载荷。
-	var payload reflect.Value
-	if route.event.IsAdapter() {
-		raw, ok := c.Event().Payload.(*message.AdapterEventPayload)
-		if !ok || raw.Version != route.event.Version() {
-			return nil, fmt.Errorf("adapter event payload does not match registered version %d", route.event.Version())
-		}
-		payload = reflect.New(route.event.PayloadType().Elem())
-		if err := json.Unmarshal([]byte(raw.PayloadJSON), payload.Interface()); err != nil {
-			return nil, fmt.Errorf("decode adapter event payload: %w", err)
-		}
-	} else {
-		payload = reflect.ValueOf(c.Event().Payload)
-		if !payload.IsValid() || payload.Type() != route.event.PayloadType() || payload.IsNil() {
-			return nil, errors.New("pre-event payload type mismatch")
-		}
-	}
-
-	// 2. 执行 Handler，只在成功且返回非 nil 时生成替换载荷。
-	values := reflect.ValueOf(route.handler).Call([]reflect.Value{reflect.ValueOf(&PreEventContext{c.eventView()}), payload})
-	if !values[1].IsNil() {
-		return nil, values[1].Interface().(error)
-	}
-	if values[0].IsNil() {
-		return nil, nil
-	}
-
-	// 3. 按原事件类型编码替换载荷。
-	var rewritten message.Payload
-	if route.event.IsAdapter() {
-		encoded, err := json.Marshal(values[0].Interface())
-		if err != nil {
-			return nil, fmt.Errorf("encode adapter event payload: %w", err)
-		}
-		rewritten = &message.AdapterEventPayload{Version: route.event.Version(), PayloadJSON: string(encoded)}
-	} else {
-		rewritten = values[0].Interface().(message.Payload)
-	}
-
-	event, err := convert.EventToProto(&message.Event{Type: route.event.Name(), Session: c.Session(), AdapterInstanceID: c.event.GetAdapterInstanceId(), Payload: rewritten})
-	if err != nil {
-		return nil, err
-	}
-	if edited := event.GetEventPayload().GetMessageEdited(); edited != nil {
-		// An edited-message rewrite preserves the legacy wire field outside the SDK payload.
-		edited.OldChain = c.event.GetEventPayload().GetMessageEdited().GetOldChain()
-	}
-	return event.EventPayload, nil
 }
