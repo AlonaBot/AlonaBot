@@ -21,10 +21,12 @@ import (
 // requiredCapabilities 读取实际链接 SDK 的声明，避免 CLI 自身版本替目标 SDK 声明能力。
 // 这里只检查声明和常量，不运行目标程序，也不为读取私有 sdkOffer 增加 SDK API。
 func requiredCapabilities(ctx context.Context, options generate.Options, http bool) ([]manifest.Capability, error) {
+	// 1. 枚举目标 SDK 和依赖导出文件，按构建 overlay 解析 SDK 源文件。
 	listed, err := targetGoCommand(ctx, options, "list", "-deps", "-export", "-json", sdkPath)
 	if err != nil {
 		return nil, err
 	}
+
 	exports := make(map[string]string)
 	var files []*ast.File
 	fset := token.NewFileSet()
@@ -43,6 +45,7 @@ func requiredCapabilities(ctx context.Context, options generate.Options, http bo
 		if pkg.ImportPath != sdkPath {
 			continue
 		}
+
 		for _, name := range pkg.GoFiles {
 			file, err := parseBuildFile(fset, filepath.Join(pkg.Dir, name), options.SourceOverlay)
 			if err != nil {
@@ -51,6 +54,8 @@ func requiredCapabilities(ctx context.Context, options generate.Options, http bo
 			files = append(files, file)
 		}
 	}
+
+	// 2. 用同一平台的编译类型和依赖加载 SDK 声明，供静态求值。
 	info := &types.Info{Types: make(map[ast.Expr]types.TypeAndValue)}
 	config := types.Config{IgnoreFuncBodies: true, Sizes: types.SizesFor("gc", options.GOARCH), Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
 		return os.Open(exports[path])
@@ -59,6 +64,8 @@ func requiredCapabilities(ctx context.Context, options generate.Options, http bo
 	if err != nil {
 		return nil, fmt.Errorf("check SDK capability declarations: %w", err)
 	}
+
+	// 3. 读取 sdkOffer 的必需能力；HTTP 入口另从 SDK 和 wire 的声明追加 Listener 能力。
 	var capabilities []manifest.Capability
 	for _, file := range files {
 		for _, declaration := range file.Decls {
@@ -83,6 +90,7 @@ func requiredCapabilities(ctx context.Context, options generate.Options, http bo
 	if capabilities == nil {
 		return nil, fmt.Errorf("SDK sdkOffer declaration was not found")
 	}
+
 	if http {
 		version := sdk.Scope().Lookup("httpCapabilityVersion").(*types.Const).Val()
 		for _, dependency := range sdk.Imports() {
@@ -104,6 +112,7 @@ func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability,
 	if !ok {
 		return nil, fmt.Errorf("SDK sdkOffer must be a static offer literal")
 	}
+
 	capabilities := []manifest.Capability{}
 	for _, element := range literal.Elts {
 		field := element.(*ast.KeyValueExpr)
@@ -114,6 +123,7 @@ func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability,
 		if !ok {
 			return nil, fmt.Errorf("SDK sdkOffer.Required must be a static capability list")
 		}
+
 		for _, item := range list.Elts {
 			if pointer, ok := item.(*ast.UnaryExpr); ok {
 				item = pointer.X
@@ -122,6 +132,7 @@ func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability,
 			if !ok {
 				return nil, fmt.Errorf("SDK required capability must be a static literal")
 			}
+
 			var capability manifest.Capability
 			for _, element := range entry.Elts {
 				field := element.(*ast.KeyValueExpr)
@@ -137,6 +148,7 @@ func offerCapabilities(offer ast.Expr, info *types.Info) ([]manifest.Capability,
 					capability.Version = uint32(number)
 				}
 			}
+
 			capabilities = append(capabilities, capability)
 		}
 	}

@@ -128,6 +128,8 @@ func Defaults() Settings {
 func (f *File) Settings() Settings {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
+
+	// 1. 在读锁内复制 Core 设置以及共享配置和校正记录的可变数据。
 	s := f.current
 	s.Corrections = slices.Clone(s.Corrections)
 	for i := range s.Corrections {
@@ -139,12 +141,15 @@ func (f *File) Settings() Settings {
 	s.Sleep.Plugins = maps.Clone(s.Sleep.Plugins)
 	s.Admins = slices.Clone(s.Admins)
 	s.CommandPrefixes = slices.Clone(s.CommandPrefixes)
+
+	// 2. 深复制每组 Adapter 的实例原文、有效配置和诊断，解除与文件快照的引用共享。
 	s.Adapters = maps.Clone(s.Adapters)
 	for id, adapter := range s.Adapters {
 		adapter.Instances = maps.Clone(adapter.Instances)
 		for instance, raw := range adapter.Instances {
 			adapter.Instances[instance] = slices.Clone(raw)
 		}
+
 		adapter.Corrections = maps.Clone(adapter.Corrections)
 		for instance, records := range adapter.Corrections {
 			records = slices.Clone(records)
@@ -153,10 +158,12 @@ func (f *File) Settings() Settings {
 			}
 			adapter.Corrections[instance] = records
 		}
+
 		adapter.Unknown = maps.Clone(adapter.Unknown)
 		for instance, paths := range adapter.Unknown {
 			adapter.Unknown[instance] = slices.Clone(paths)
 		}
+
 		adapter.Configurations = maps.Clone(adapter.Configurations)
 		for instance, raw := range adapter.Configurations {
 			adapter.Configurations[instance] = slices.Clone(raw)
@@ -464,18 +471,21 @@ func readAdmins(n *node, s *Settings) error {
 
 // readAdapters 重新构建 Adapter 配置分组，保留实例原始配置供各自 Schema 读取。
 func readAdapters(n *node, s *Settings) error {
+	// 1. 加载 Adapter 分组 Schema，准备替换有效设置中的 Adapter 分组。
 	schema, problems := configschema.Parse([]byte(adapterGroupDeclaration))
 	if len(problems) != 0 {
 		return fmt.Errorf("invalid Adapter group schema: %v", problems)
 	}
 	s.Adapters = make(map[string]AdapterSettings)
 	return n.object(func(id string, value *node) error {
+		// 2. 按分组 Schema 校正输入，实例原文留给各自的 Schema，诊断以该组路径为前缀。
 		path := fmt.Sprintf("$.adapters[%q]", id)
 		raw := value.encode()
 		if value.delimiter != '{' {
 			s.Corrections = append(s.Corrections, configschema.Correction{Path: path, Reason: configschema.CorrectionReset})
 			raw = []byte("{}")
 		}
+
 		var fields map[string]configField
 		if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
 			return err
@@ -487,6 +497,7 @@ func readAdapters(n *node, s *Settings) error {
 		if err != nil {
 			return err
 		}
+
 		for i := range records {
 			records[i].Path = path + strings.TrimPrefix(records[i].Path, "$")
 			if records[i].Path == path+".instances" {
@@ -497,6 +508,8 @@ func readAdapters(n *node, s *Settings) error {
 		for _, fieldPath := range unknown {
 			s.Unknown = append(s.Unknown, path+strings.TrimPrefix(fieldPath, "$"))
 		}
+
+		// 3. 核对包绑定和缺省实例引用，再登记该组的有效设置。
 		var group struct {
 			Package         string                     `json:"package"`
 			DefaultInstance string                     `json:"default_instance"`
@@ -505,6 +518,7 @@ func readAdapters(n *node, s *Settings) error {
 		if err := json.Unmarshal(corrected, &group); err != nil {
 			return err
 		}
+
 		if group.Package != "" {
 			if _, err := validate.PluginID(group.Package); err != nil {
 				old, _ := json.Marshal(group.Package)
@@ -519,6 +533,7 @@ func readAdapters(n *node, s *Settings) error {
 				group.DefaultInstance = ""
 			}
 		}
+
 		s.Adapters[id] = AdapterSettings{Package: group.Package, DefaultInstance: group.DefaultInstance, Instances: group.Instances}
 		return nil
 	})

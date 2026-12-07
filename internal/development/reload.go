@@ -38,6 +38,7 @@ type Reloader interface {
 
 // Poll 比较工程与设置快照，提交重建、设置重读及指定实例重启，直至 ctx 结束。
 func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Duration) {
+	// 1. 建立轮询节奏与 Core 设置快照，作为实例差异比较的起点。
 	projects, dataDir := p.projects, p.dataDir
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -45,17 +46,21 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 	if err != nil {
 		slog.Error("read development settings", "error", err)
 	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+
+		// 2. 先读取并比较工程源码与配置；需要新产物时构建成功才请求组件重启。
 		for i := range projects {
 			project := &projects[i]
 			if !project.native {
 				continue
 			}
+
 			sources, err := developmentSources(project.dir, dataDir)
 			if err != nil {
 				slog.Error("scan development project", "plugin_id", project.manifest.ID, "error", err)
@@ -66,6 +71,7 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 				slog.Error("read development config", "plugin_id", project.manifest.ID, "error", err)
 				continue
 			}
+
 			var replacement *runtime.Development
 			if !reflect.DeepEqual(sources, project.sources) {
 				project.sources = sources
@@ -76,6 +82,7 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 				}
 				replacement = &next
 			}
+
 			if replacement != nil || configuration != project.config {
 				project.config = configuration
 				if err := core.RestartDevelopment(ctx, project.manifest.ID, replacement); err != nil {
@@ -83,11 +90,14 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 				}
 			}
 		}
+
+		// 3. 再核对 Core 设置和实例覆盖，分别发布设置或重启受影响的实例。
 		next, err := developmentSettings(dataDir, projects)
 		if err != nil {
 			slog.Error("read development settings", "error", err)
 			continue
 		}
+
 		// Core 设置先发布，实例在同一轮重启时即可读取新的管理员、前缀与语言。
 		if next.core != settings.core {
 			if err := core.ReloadSettings(ctx); err != nil {
@@ -95,11 +105,13 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 				continue
 			}
 		}
+
 		for _, project := range projects {
 			id := project.manifest.AdapterID
 			if id == "" {
 				continue
 			}
+
 			keys := make(map[string]bool)
 			for instance := range settings.instances[id] {
 				keys[instance] = true
@@ -107,6 +119,7 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 			for instance := range next.instances[id] {
 				keys[instance] = true
 			}
+
 			for instance := range keys {
 				if next.instances[id][instance] != settings.instances[id][instance] {
 					if err := core.RestartInstance(ctx, id, instance); err != nil {
@@ -115,6 +128,7 @@ func (p *Projects) Poll(ctx context.Context, core Reloader, interval time.Durati
 				}
 			}
 		}
+
 		settings = next
 	}
 }
@@ -126,17 +140,20 @@ type developmentSettingsSnapshot struct {
 
 // developmentSettings 分别记录可独立重启的实例和其余 Core 设置。
 func developmentSettings(dataDir string, projects []project) (developmentSettingsSnapshot, error) {
+	// 1. 读取整份 Core 配置，确认文件只含一个 JSON 值并保留数字精度。
 	result := developmentSettingsSnapshot{instances: make(map[string]map[string]string)}
 	raw, err := os.ReadFile(filepath.Join(dataDir, "core_config.json"))
 	if err != nil {
 		return result, err
 	}
+
 	var document map[string]any
 	decoder := json.NewDecoder(strings.NewReader(string(raw)))
 	decoder.UseNumber()
 	if err := decoder.Decode(&document); err != nil {
 		return result, err
 	}
+
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
@@ -144,6 +161,8 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 		}
 		return result, err
 	}
+
+	// 2. 将开发 Adapter 的实例配置单独快照，供实例级变更比较。
 	adapters := make(map[string]any)
 	if value, exists := document["adapters"]; exists {
 		var ok bool
@@ -152,6 +171,7 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 			return result, errors.New("adapters must be an object")
 		}
 	}
+
 	for _, project := range projects {
 		id := project.manifest.AdapterID
 		if id == "" {
@@ -165,6 +185,7 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 		if !ok {
 			return result, fmt.Errorf("adapters.%s must be an object", id)
 		}
+
 		value, exists = group["instances"]
 		if !exists {
 			continue
@@ -173,6 +194,7 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 		if !ok {
 			return result, fmt.Errorf("adapters.%s.instances must be an object", id)
 		}
+
 		result.instances[id] = make(map[string]string)
 		for instance, value := range instances {
 			canonical, err := json.Marshal(value)
@@ -181,8 +203,11 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 			}
 			result.instances[id][instance] = string(canonical)
 		}
+
 		delete(group, "instances")
 	}
+
+	// 3. 编码移除开发实例后的配置，以便独立判断其余 Core 设置的变化。
 	canonical, err := json.Marshal(document)
 	result.core = string(canonical)
 	return result, err
@@ -190,6 +215,7 @@ func developmentSettings(dataDir string, projects []project) (developmentSetting
 
 // developmentSources 按工程目录保存输入原文；比较内容可识别同大小、同时间戳的替换。
 func developmentSources(dir, dataDir string) (map[string]string, error) {
+	// 1. 枚举工程文件并收集 go:embed 模式，为后续保留非 Go 资源建立依据。
 	files := make(map[string]string)
 	var embeds []string
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -203,11 +229,13 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 			}
 			return nil
 		}
+
 		relative, err := filepath.Rel(dir, path)
 		if err != nil {
 			return err
 		}
 		files[filepath.ToSlash(relative)] = path
+
 		if strings.HasSuffix(name, ".go") {
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -223,6 +251,7 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 					if !ok || patterns == "" || (patterns[0] != ' ' && patterns[0] != '\t') {
 						continue
 					}
+
 					for patterns != "" {
 						patterns = strings.TrimSpace(patterns)
 						if patterns == "" {
@@ -250,6 +279,7 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 							pattern = fields[0]
 							patterns = patterns[len(pattern):]
 						}
+
 						pattern = strings.TrimPrefix(pattern, "all:")
 						embeds = append(embeds, filepath.ToSlash(filepath.Join(filepath.Dir(relative), pattern)))
 					}
@@ -261,6 +291,8 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// 2. 只读取参与构建或嵌入的文件内容，用于比较源码快照。
 	for name := range files {
 		keep := strings.HasSuffix(name, ".go") || name == "go.mod" || name == "go.sum" || name == "plugin.yaml" || name == "plugin_config_schema.json" || name == "adapter_config_schema.json" || strings.HasPrefix(name, "i18n/")
 		for _, pattern := range embeds {
@@ -272,10 +304,12 @@ func developmentSources(dir, dataDir string) (map[string]string, error) {
 				keep = keep || matched
 			}
 		}
+
 		if !keep {
 			delete(files, name)
 			continue
 		}
+
 		raw, err := os.ReadFile(files[name])
 		if err != nil {
 			return nil, err

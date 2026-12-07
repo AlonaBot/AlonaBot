@@ -42,6 +42,7 @@ func (s *Schema) HasHot() bool {
 // Changes 比较已准备且已解析秘密的有效配置，返回应用方式和排序后的字段路径。
 // 对象忽略键顺序，数字按数值比较，集合保留顺序；未知字段变化要求重启。
 func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
+	// 1. 解码两份配置并保留数字精度，供等价比较。
 	decode := func(raw []byte) (map[string]any, error) {
 		var object map[string]any
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -54,6 +55,7 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 		}
 		return object, nil
 	}
+
 	before, err := decode(old)
 	if err != nil {
 		return ReloadNone, nil, err
@@ -62,6 +64,8 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 	if err != nil {
 		return ReloadNone, nil, err
 	}
+
+	// 2. 按 Schema 遍历变化字段，递归展开对象和同一模板，取影响最强的重载模式。
 	mode, paths := ReloadNone, []string{}
 	var visit func([]*Field, map[string]any, map[string]any, string)
 	visit = func(fields []*Field, a, b map[string]any, parent string) {
@@ -72,12 +76,14 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 		for k := range b {
 			keys[k] = true
 		}
+
 		for key := range keys {
 			x, oldOK := a[key]
 			y, newOK := b[key]
 			if oldOK == newOK && equalConfig(x, y) {
 				continue
 			}
+
 			path, f := joinPath(parent, key), findField(fields, key)
 			if f != nil && oldOK && newOK {
 				left, lok := x.(map[string]any)
@@ -102,6 +108,7 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 					}
 				}
 			}
+
 			paths = append(paths, path)
 			if f == nil || f.attributes.get("reload") != "hot" {
 				mode = ReloadRestart
@@ -111,6 +118,8 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 		}
 	}
 	visit(s.fields, before, after, "")
+
+	// 3. 排序变化路径后返回，消除 map 遍历顺序对结果的影响。
 	slices.Sort(paths)
 	return mode, paths, nil
 }
@@ -121,12 +130,14 @@ func equalConfig(a, b any) bool {
 		y, ok := b.(json.Number)
 		return ok && compareNumbers(x, y) == 0
 	}
+
 	switch x := a.(type) {
 	case map[string]any:
 		y, ok := b.(map[string]any)
 		if !ok || len(x) != len(y) {
 			return false
 		}
+
 		for k, v := range x {
 			other, found := y[k]
 			if !found || !equalConfig(v, other) {
@@ -139,6 +150,7 @@ func equalConfig(a, b any) bool {
 		if !ok || len(x) != len(y) {
 			return false
 		}
+
 		for i, v := range x {
 			if !equalConfig(v, y[i]) {
 				return false

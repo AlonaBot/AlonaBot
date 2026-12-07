@@ -11,6 +11,7 @@ import (
 
 // dataRenameAt 在 Windows 上固定源和目标的目录路径后执行独占重命名。
 func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (err error) {
+	// 1. 固定源和目标目录路径，已取得的句柄保留到重命名返回。
 	var guards []*os.File
 	defer func() {
 		for _, file := range guards {
@@ -27,6 +28,8 @@ func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (e
 	if err != nil {
 		return err
 	}
+
+	// 2. 将两个完整路径编码为 Windows 调用所需的 UTF-16。
 	oldPath, err := windows.UTF16PtrFromString(filepath.Join(source, fromName))
 	if err != nil {
 		return err
@@ -35,7 +38,10 @@ func dataRenameAt(from *os.File, fromName string, to *os.File, toName string) (e
 	if err != nil {
 		return err
 	}
+
+	// 3. 执行禁止覆盖的移动。
 	err = windows.MoveFileEx(oldPath, newPath, 0)
+
 	// Windows 对已存在的目标目录可能返回 ACCESS_DENIED，同样按名称冲突处理。
 	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		if _, statErr := windows.GetFileAttributes(newPath); statErr == nil {

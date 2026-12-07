@@ -104,6 +104,8 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 	if !r.generationOwned && r.Database == nil {
 		return nil
 	}
+
+	// 1. 从其他未清理的 Journal 检查代次和数据库引用，仍有引用时禁止回收。
 	records, err := o.opt.Store.Journals(ctx, "")
 	if err != nil {
 		return err
@@ -116,6 +118,8 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 			return precondition("candidate resources are referenced by journal " + record.OpID)
 		}
 	}
+
+	// 2. 回收本操作的候选资源；无数据库时直接清理状态库代次及秘密引用。
 	if r.Database != nil {
 		if err := candidate.Discard(ctx, o.opt.Store, o.opt.Secrets, r.Database); err != nil {
 			return err
@@ -129,6 +133,8 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 			return err
 		}
 	}
+
+	// 3. 资源清理成功后解除 Journal 的所有权并记录失败状态。
 	r.generationOwned = false
 	r.Database = nil
 	r.record.DatabasePath = ""
@@ -140,11 +146,15 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 	if !r.record.OwnsPackage {
 		return nil
 	}
+
+	// 1. 用 Journal 中的包目录名定位当前 data_dir 下的程序包。
 	// Journal 中的历史绝对路径只取包目录身份，清理始终定位当前 data_dir。
 	directory, err := filepath.Abs(filepath.Join(o.opt.DataDir, "packages", r.record.PluginID, filepath.Base(r.record.PackageDir)))
 	if err != nil {
 		return err
 	}
+
+	// 2. 查找安装和其他未清理的 Journal 是否仍持有该目录。
 	installs, err := o.opt.Store.Installs(ctx)
 	if err != nil {
 		return err
@@ -162,6 +172,7 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 			protected = true
 		}
 	}
+
 	records, err := o.opt.Store.Journals(ctx, "")
 	if err != nil {
 		return err
@@ -171,11 +182,14 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 			protected = true
 		}
 	}
+
+	// 3. 删除无人引用的目录。目录受保护或删除成功后，清除本操作的包引用。
 	if !protected {
 		if err := os.RemoveAll(directory); err != nil {
 			return fmt.Errorf("remove candidate package: %w", err)
 		}
 	}
+
 	r.record.OwnsPackage = false
 	r.record.PackageDir = ""
 	return o.save(ctx, r, state.JournalFailed)

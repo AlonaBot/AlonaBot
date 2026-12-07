@@ -208,6 +208,7 @@ func parseRange(part string, min, max int) (start, end, step int, err error) {
 			return 0, 0, 0, errors.New("step must be a positive integer")
 		}
 	}
+
 	if base == "*" {
 		return min, max, step, nil
 	}
@@ -219,12 +220,14 @@ func parseRange(part string, min, max int) (start, end, step int, err error) {
 		}
 		high = low
 	}
+
 	if start, err = strconv.Atoi(low); err != nil {
 		return 0, 0, 0, fmt.Errorf("unsupported value %q: names and macros are not supported", low)
 	}
 	if end, err = strconv.Atoi(high); err != nil {
 		return 0, 0, 0, fmt.Errorf("unsupported value %q: names and macros are not supported", high)
 	}
+
 	if start < min || end > max || start > end {
 		return 0, 0, 0, fmt.Errorf("range %q is out of bounds or reversed", base)
 	}

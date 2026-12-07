@@ -22,6 +22,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 	options := &managementOptions{}
 	command := &cobra.Command{Use: "sleep-policy [ID] [never|auto|duration]", Short: "Read or change plugin sleep policies", Long: "Read or change plugin/agent sleep policies. Omitted sleep_capable defaults to true; explicit false requires residency. Automatic admission also checks routes and activity. A positive per-component duration overrides resident-route restrictions with warnings.", Args: cobra.RangeArgs(0, 2)}
 	options.flags(command)
+
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 {
 			path := "/api/v1/plugins/" + url.PathEscape(args[0]) + "/sleep-policy"
@@ -32,11 +33,13 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 				Policy string `json:"policy"`
 			}{args[1]})
 		}
+
 		client, err := options.client(true)
 		if err != nil {
 			return err
 		}
 		*code = exitFailure
+
 		if len(args) == 1 {
 			plugin, err := client.sleepPlugin(cmd.Context(), args[0])
 			if err != nil {
@@ -44,6 +47,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(plugin)
 		}
+
 		// 全部请求成功后才输出，避免部分列表被误读为完整结果。
 		sleep, err := client.request(cmd.Context(), http.MethodGet, "/api/v1/core/sleep", nil)
 		if err != nil {
@@ -53,10 +57,12 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 		if err != nil {
 			return err
 		}
+
 		var packages []manage.Package
 		if err := json.Unmarshal(raw, &packages); err != nil {
 			return err
 		}
+
 		plugins := make([]sleepPlugin, 0)
 		for _, in := range packages {
 			if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
@@ -68,6 +74,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 			}
 			plugins = append(plugins, plugin)
 		}
+
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(struct {
 			Sleep   json.RawMessage `json:"sleep"`
 			Plugins []sleepPlugin   `json:"plugins"`

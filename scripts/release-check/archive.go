@@ -23,6 +23,7 @@ type archiveEntry struct {
 
 // extractArchive 只写入调用者新建的目录，保留失败现场，拒绝链接及不安全路径。
 func extractArchive(archive, destination string) ([]string, error) {
+	// 1. 建立解包目录和路径登记表，让 zip 与 tar 共用同一套条目校验。
 	if err := os.Mkdir(destination, directoryMode); err != nil {
 		return nil, err
 	}
@@ -39,6 +40,7 @@ func extractArchive(archive, destination string) ([]string, error) {
 		if !directory && !mode.IsRegular() {
 			return fmt.Errorf("unsupported archive entry %q: %s", name, mode)
 		}
+
 		// 父目录也登记大小写，避免不同平台对同一资产作出不同解释。
 		parts := strings.Split(name, "/")
 		for i := range parts {
@@ -52,6 +54,7 @@ func extractArchive(archive, destination string) ([]string, error) {
 			}
 			seen[key] = archiveEntry{prefix, isDir, previous.header || last}
 		}
+
 		dest := filepath.Join(destination, filepath.FromSlash(name))
 		if directory {
 			return os.MkdirAll(dest, directoryMode)
@@ -59,6 +62,7 @@ func extractArchive(archive, destination string) ([]string, error) {
 		if err := os.MkdirAll(filepath.Dir(dest), directoryMode); err != nil {
 			return err
 		}
+
 		permissions := os.FileMode(fileMode)
 		if mode.Perm()&0o111 != 0 {
 			permissions = executableMode
@@ -74,6 +78,8 @@ func extractArchive(archive, destination string) ([]string, error) {
 		files = append(files, name)
 		return nil
 	}
+
+	// 2. 按格式读取归档，将条目交给同一写入逻辑。
 	if strings.HasSuffix(archive, ".zip") {
 		reader, err := zip.OpenReader(archive)
 		if err != nil {
@@ -96,6 +102,7 @@ func extractArchive(archive, destination string) ([]string, error) {
 			return nil, err
 		}
 		defer file.Close()
+
 		compressed, err := gzip.NewReader(file)
 		if err != nil {
 			return nil, err
@@ -117,11 +124,14 @@ func extractArchive(archive, destination string) ([]string, error) {
 				return nil, err
 			}
 		}
+
 		// tar EOF 可以早于 gzip 尾部，继续读完以检查压缩流的 CRC。
 		if _, err := io.Copy(io.Discard, compressed); err != nil {
 			return nil, err
 		}
 	}
+
+	// 3. 所有条目校验通过后，返回按名称排序的文件清单。
 	slices.Sort(files)
 	return files, nil
 }

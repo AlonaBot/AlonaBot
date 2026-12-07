@@ -91,77 +91,94 @@ func Register(r *pb.Register) error {
 
 // register 区分组件角色并检查整份声明，失败时返回首个协议错误。
 func register(r *pb.Register, isAdapter bool) error {
-	// 1. 先检查描述身份、分支与注册公共字段。
+	// 1. 核对组件角色和公共注册字段，收齐本次声明的路由 ID。
 	if !isAdapter && r.GetAdapter() != nil {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "plugin registration contains adapter descriptor")
 	}
+	seen, err := registerRouteHeaders(r, isAdapter)
+	if err != nil {
+		return err
+	}
+
+	// 2. 收齐路由 ID 后再核对各类型描述，使 Bus 可引用后声明的路由。
+	return registerRouteSpecs(r, isAdapter, seen)
+}
+
+// registerRouteHeaders 校验路由身份和公共注册字段，成功后返回完整路由 ID 集合。
+func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, error) {
 	seen := make(map[string]bool, len(r.GetRoutes()))
 	hasHTTP, hasInstanceConfig := false, false
 	for i, rd := range r.GetRoutes() {
 		id := rd.GetRouteId()
 		switch {
 		case id == "":
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "routes[%d] is missing route_id", i)
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "routes[%d] is missing route_id", i)
 		case seen[id]:
-			return errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate route_id %q", id)
+			return nil, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "duplicate route_id %q", id)
 		case rd.GetKind() == pb.RouteKind_ROUTE_KIND_UNSPECIFIED || !knownEnum(rd.GetKind()):
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has an invalid kind", id)
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has an invalid kind", id)
 		case routeKindOf(rd) != rd.GetKind():
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has kind %s, which does not match its spec", id, rd.GetKind())
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has kind %s, which does not match its spec", id, rd.GetKind())
 		}
 		switch rd.GetPagePurpose() {
 		case "":
 		case "instance_config":
 			switch {
 			case !isAdapter:
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config pages require an adapter component", id)
+				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config pages require an adapter component", id)
 			case strings.TrimSpace(rd.GetPageTitle()) == "":
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires page_title", id)
+				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires page_title", id)
 			case rd.GetHttp().GetMethod() != http.MethodGet:
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires HTTP GET", id)
+				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires HTTP GET", id)
 			case rd.GetHttp().GetIsPublic():
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires Core session authentication", id)
+				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires Core session authentication", id)
 			case hasInstanceConfig:
-				return errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "an adapter can declare only one instance_config page")
+				return nil, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "an adapter can declare only one instance_config page")
 			}
 			hasInstanceConfig = true
 		default:
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has unknown page_purpose %q", id, rd.GetPagePurpose())
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has unknown page_purpose %q", id, rd.GetPagePurpose())
 		}
 		if strings.HasPrefix(id, taskRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TASK {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved task prefix", id)
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved task prefix", id)
 		}
 		if strings.HasPrefix(id, ToolRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved tool prefix", id)
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved tool prefix", id)
 		}
 		permissions := make(map[string]bool, len(rd.GetRequiredPermissions()))
 		for _, permission := range rd.GetRequiredPermissions() {
 			if !IsPermissionName(permission) || permissions[permission] {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has invalid or duplicate required permission %q", id, permission)
+				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has invalid or duplicate required permission %q", id, permission)
 			}
 			permissions[permission] = true
 		}
 		seen[id] = true
 		hasHTTP = hasHTTP || rd.GetKind() == pb.RouteKind_ROUTE_KIND_HTTP
 	}
+
 	if !IsJSONObject([]byte(r.GetCandidateConfigJson())) {
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "candidate_config_json is not a JSON object")
+		return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "candidate_config_json is not a JSON object")
 	}
 	if hasHTTP != (r.GetHttpListener() != nil) {
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP routes and HTTP listener must be registered together")
+		return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP routes and HTTP listener must be registered together")
 	}
 	if l := r.GetHttpListener(); l != nil {
 		ip := net.ParseIP(l.GetHost())
 		if (l.GetHost() != LoopbackIPv4 && l.GetHost() != LoopbackIPv6) || ip == nil || l.GetPort() == 0 || l.GetPort() > 65535 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP listener must be 127.0.0.1 or ::1 with a non-zero port")
+			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP listener must be 127.0.0.1 or ::1 with a non-zero port")
 		}
 	}
+	return seen, nil
+}
 
-	// 2. 按路由类型检查描述；共享路径表覆盖全部命令及其别名，HTTP 按 method/path 检查冲突，Bus 回调可引用后面的路由。
+// registerRouteSpecs 按类型检查路由描述，并核对同一注册集内的冲突与回调引用。
+func registerRouteSpecs(r *pb.Register, isAdapter bool, seen map[string]bool) error {
+	// 共享路径表覆盖全部命令及其别名，HTTP 按 method/path 检查冲突。
 	paths := make(map[string]string)
 	httpRoutes := make(map[[2]string]string)
 	actions := make(map[string]string)
 	tasks := make(map[string]bool)
+
 	for _, route := range r.GetRoutes() {
 		switch route.GetKind() {
 		case pb.RouteKind_ROUTE_KIND_COMMAND:
@@ -172,6 +189,7 @@ func register(r *pb.Register, isAdapter bool) error {
 			if command.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH && len(command.GetPath()) == 0 {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "command route %q has an empty path", route.GetRouteId())
 			}
+
 			if len(command.GetPath()) != 0 {
 				if err := registerCommandPath(paths, command.GetPath(), route.GetRouteId()); err != nil {
 					return err
@@ -255,6 +273,7 @@ func register(r *pb.Register, isAdapter bool) error {
 			if err := registerMessageFilter(route.GetRouteId(), event); err != nil {
 				return err
 			}
+
 			if seenEvents["button.clicked"] {
 				action := event.GetActionId()
 				if action == "" || event.GetActionSchemaVersion() == 0 {
@@ -425,6 +444,7 @@ func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, i
 	default:
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP route %q has invalid method %q", route.GetRouteId(), method)
 	}
+
 	canonical := path.Clean(rawPath)
 	if strings.HasSuffix(rawPath, "/") && canonical != "/" {
 		canonical += "/"
@@ -432,6 +452,7 @@ func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, i
 	if !strings.HasPrefix(rawPath, "/") || canonical != rawPath || strings.ContainsAny(rawPath, "?#") || strings.Contains(rawPath, "..") {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP route %q has invalid path %q", route.GetRouteId(), rawPath)
 	}
+
 	if spec.GetIsPublic() {
 		switch mode := spec.GetAuthMode(); {
 		case mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
@@ -446,6 +467,7 @@ func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, i
 	} else if spec.GetAuthMode() != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "private HTTP route %q must use Core session authentication", route.GetRouteId())
 	}
+
 	key := [2]string{method, rawPath}
 	if previous, exists := routes[key]; exists {
 		return errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "HTTP %s %s conflicts between routes %q and %q", method, rawPath, previous, route.GetRouteId())
@@ -467,6 +489,7 @@ func registerService(route *pb.RouteDescriptor) error {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid options source declaration", name)
 		}
 	}
+
 	if !IsServiceName(name) || route.GetRouteId() != "svc."+name {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service route %q has invalid name or route_id", route.GetRouteId())
 	}
@@ -479,6 +502,7 @@ func registerService(route *pb.RouteDescriptor) error {
 	if (service.GetDeltaSchemaId() == "") != (service.GetDeltaSchemaVersion() == 0) {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has incomplete delta schema", name)
 	}
+
 	switch service.GetAccess() {
 	case pb.ServiceAccess_SERVICE_ACCESS_PRIVATE, pb.ServiceAccess_SERVICE_ACCESS_PUBLIC:
 		if len(service.GetAllowlistPluginIds()) != 0 {

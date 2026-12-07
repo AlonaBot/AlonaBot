@@ -147,15 +147,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 
 	// 6. 按冻结定义核对最终格式和可信资源，再做签发前的只读组合预检。
-	if safe := s.validateResources(ctx, target, instance, request.Chain); safe != nil {
-		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
-	}
-	authorized, needsPreparation, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
-	if safe != nil {
-		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
-	}
-	request.Chain = authorized
-	if safe := s.checkPreparation(ctx, instance, target, request.Chain, needsPreparation); safe != nil {
+	if safe := s.checkSendResources(ctx, caller, target, instance, request); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 	if err := ctx.Err(); err != nil {
@@ -221,6 +213,19 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 	return response(mapped, sendError)
+}
+
+// checkSendResources 核对最终链的格式和资源权限，以授权链替换 request.Chain 后完成组合预检。
+func (s *Service) checkSendResources(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.SendRequest) *pb.ErrorInfo {
+	if safe := s.validateResources(ctx, target, instance, request.Chain); safe != nil {
+		return safe
+	}
+	authorized, needsPreparation, safe := s.authorizeResources(ctx, caller, target, instance, request.Chain)
+	if safe != nil {
+		return safe
+	}
+	request.Chain = authorized
+	return s.checkPreparation(ctx, instance, target, request.Chain, needsPreparation)
 }
 
 // rewriteBeforeSend 校验逐个 Hook 的改写，成功后以返回链更新 request.Chain。

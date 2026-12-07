@@ -22,6 +22,7 @@ var historyField = regexp.MustCompile(`(?:^| )([^\s=]+)=`)
 // Query 按 Core 本地日期、来源、最低级别及 trace 前缀读取 JSON 或旧版文本日志。
 // 旧版 Message 保留来源标签之后的原文；文件中省略的身份与精度不会被补造。
 func Query(dir string, date time.Time, source string, level slog.Level, traceID string) ([]Record, error) {
+	// 1. 枚举可查询的日志文件；目录缺失时返回空列表。
 	writer := &fileWriter{opt: FileOptions{Dir: dir}}
 	files, err := writer.list()
 	if errors.Is(err, os.ErrNotExist) {
@@ -30,12 +31,15 @@ func Query(dir string, date time.Time, source string, level slog.Level, traceID 
 	if err != nil {
 		return nil, fmt.Errorf("list log files: %w", err)
 	}
+
+	// 2. 读取本地日期匹配的文件，以来源、级别和 trace 前缀筛选记录。
 	records := make([]Record, 0)
 	day := date.In(time.Local).Format(dateLayout)
 	for _, file := range files {
 		if file.day != day {
 			continue
 		}
+
 		name := filepath.Join(dir, file.name)
 		f, err := os.Open(name)
 		if err != nil {
@@ -45,6 +49,7 @@ func Query(dir string, date time.Time, source string, level slog.Level, traceID 
 		if err := errors.Join(readErr, f.Close()); err != nil {
 			return nil, fmt.Errorf("read %s: %w", name, err)
 		}
+
 		for _, record := range rows {
 			trace := traceID
 			if len(record.TraceID) == traceDigits {
@@ -60,6 +65,7 @@ func Query(dir string, date time.Time, source string, level slog.Level, traceID 
 
 // readHistory 从历史日志读取完整记录，将续行保留在前一条记录内。
 func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
+	// 1. 准备按完整记录解码，保留附着于首行的所有续行。
 	input := bufio.NewReader(reader) // ReadString 保留任意长度的普通记录和多行字段。
 	records := make([]Record, 0)
 	var current string
@@ -74,6 +80,8 @@ func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
 		records = append(records, record)
 		return nil
 	}
+
+	// 2. 逐行合并；遇到下一条首行或 EOF 时结束上一条记录。
 	for lineNumber := 1; ; lineNumber++ {
 		line, err := input.ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {
@@ -93,10 +101,12 @@ func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
 		} else if err == nil {
 			return nil, fmt.Errorf("line %d: empty log line", lineNumber)
 		}
+
 		if errors.Is(err, io.EOF) {
 			break
 		}
 	}
+
 	if err := flush(); err != nil {
 		return nil, err
 	}
@@ -105,6 +115,7 @@ func readHistory(reader io.Reader, date time.Time) ([]Record, error) {
 
 // parseHistory 解析结构化记录或旧格式的一条记录，旧格式用日志日期补足时间。
 func parseHistory(raw string, date time.Time) (Record, error) {
+	// 1. JSON 记录直接解码，要求整条输入仅包含一个值。
 	if strings.HasPrefix(raw, "{") {
 		var record Record
 		decoder := json.NewDecoder(strings.NewReader(raw))
@@ -118,6 +129,8 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 		}
 		return record, nil
 	}
+
+	// 2. 旧格式先解析首行的时间、组件来源和源码位置。
 	first, _, _ := strings.Cut(raw, "\n")
 	m := historyHeader.FindStringSubmatch(first)
 	if m == nil {
@@ -127,6 +140,7 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 	if err != nil {
 		return Record{}, fmt.Errorf("invalid log time: %w", err)
 	}
+
 	level := map[string]slog.Level{"DBUG": slog.LevelDebug, "INFO": slog.LevelInfo, "WARN": slog.LevelWarn, "ERRO": slog.LevelError, "CRITICAL": LevelCritical}[m[4]]
 	source := strings.TrimPrefix(strings.TrimPrefix(m[2], "Plug:"), "Adpt:")
 	attrs := map[string]any{}
@@ -145,6 +159,7 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 			attrs[KeyInstanceID] = instance
 		}
 	}
+
 	if m[5] != "" {
 		position := m[5]
 		if strings.HasPrefix(position, "\"") {
@@ -165,6 +180,8 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 		}
 		attrs[slog.SourceKey] = map[string]any{"file": file, "line": number}
 	}
+
+	// 3. 解析包含续行的属性，保留组件身份并归一化 trace。
 	suffix := strings.TrimPrefix(raw, first) // 多行字段继续属于同一条原始记录。
 	body := m[6] + suffix
 	fields := historyAttrs(body)
@@ -173,11 +190,13 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 			attrs[key] = value
 		}
 	}
+
 	trace, _ := fields["trace"].(string)
 	if trace != "" {
 		attrs[KeyTraceID] = trace
 		delete(attrs, "trace")
 	}
+
 	start := strings.Index(raw, "] ["+m[2]+"]") + len("] ["+m[2]+"]")
 	return Record{Time: stamp, Level: level, Source: source, Message: raw[start:], Attrs: attrs, TraceID: trace}, nil
 }
@@ -185,6 +204,7 @@ func parseHistory(raw string, date time.Time) (Record, error) {
 // historyAttrs 解析旧格式键值属性，跳过消息和字段中的引号内容。
 func historyAttrs(body string) map[string]any {
 	attrs := map[string]any{}
+
 	// 跳过消息和字段中的引号内容，避免把其中的 key=value 误判为另一个属性。
 	for offset := 0; offset < len(body); {
 		if body[offset] == '"' {
@@ -192,6 +212,7 @@ func historyAttrs(body string) map[string]any {
 			offset += end
 			continue
 		}
+
 		m := historyField.FindStringSubmatchIndex(body[offset:])
 		if m == nil {
 			break
@@ -201,6 +222,7 @@ func historyAttrs(body string) map[string]any {
 			offset += quote
 			continue
 		}
+
 		key := body[offset+m[2] : offset+m[3]]
 		offset += m[1]
 		switch {

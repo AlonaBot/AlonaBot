@@ -22,6 +22,7 @@ const (
 
 // checkMenu 按读写操作核验菜单作用域和条目，默认菜单只允许 Core 使用。
 func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
+	// 1. 核对菜单作用域和语言；读取与删除无需提交条目。
 	invalid := func(message string) error { return menuError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, message) }
 	scope := menu.GetScope()
 	switch command.MenuScopeType(scope.GetType()) {
@@ -40,6 +41,7 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 	default:
 		return invalid("invalid command menu scope")
 	}
+
 	language := menu.GetLanguageCode()
 	if language != "" && (len(language) != 2 || language[0] < 'a' || language[0] > 'z' || language[1] < 'a' || language[1] > 'z') {
 		return invalid("menu language_code must be empty or two lowercase ASCII letters")
@@ -47,6 +49,8 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 	if !writing {
 		return nil
 	}
+
+	// 2. 写入前检查整组条目，包括名称字符、重复项与描述长度。
 	if len(menu.Commands) > maxMenuCommands {
 		return invalid(fmt.Sprintf("command menu has %d commands; maximum is %d", len(menu.Commands), maxMenuCommands))
 	}
@@ -57,10 +61,11 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 			return invalid(fmt.Sprintf("invalid menu command name %q", name))
 		}
 		for _, c := range name {
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
 				return invalid(fmt.Sprintf("invalid menu command name %q", name))
 			}
 		}
+
 		if names[name] {
 			return invalid(fmt.Sprintf("duplicate menu command %q", name))
 		}
@@ -75,6 +80,7 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 
 // localizedMenus 在平台写入前完成 locale 映射、冲突与整份菜单检查。
 func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) ([]*pb.CommandMenu, error) {
+	// 1. 将各命令的 locale 折叠为平台语言，遇到同语言不同描述时报错。
 	languages := map[string]bool{"": true}
 	translations := make([]map[string]string, len(commands))
 	for i, command := range commands {
@@ -95,11 +101,14 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 			languages[language] = true
 		}
 	}
+
+	// 2. 按语言顺序构造整份菜单，按需选用英文描述或命令名。
 	ordered := make([]string, 0, len(languages))
 	for language := range languages {
 		ordered = append(ordered, language)
 	}
 	slices.Sort(ordered)
+
 	var menus []*pb.CommandMenu
 	for _, language := range ordered {
 		menu := &pb.CommandMenu{Scope: proto.CloneOf(scope), LanguageCode: language}
@@ -113,6 +122,7 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 			}
 			menu.Commands = append(menu.Commands, &pb.CommandMenuEntry{Name: command.Name, Description: description})
 		}
+
 		if err := checkMenu(menu, true, false); err != nil {
 			return nil, err
 		}

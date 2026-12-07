@@ -65,6 +65,7 @@ func ResetToken(ctx context.Context, st *state.Store, dataDir string) (string, e
 // persistToken 先准备可恢复的文件，再提交数据库；失败时原子恢复旧文件。
 // 调用方持有实例锁，在线更新还持有 credentials 锁。
 func persistToken(dataDir string, save func(string) error) (result string, err error) {
+	// 1. 在数据目录写入并同步新令牌，拒绝替换非常规文件。
 	token := randomToken()
 	name := filepath.Join(dataDir, FirstTokenFile)
 	if info, err := os.Lstat(name); err == nil {
@@ -74,6 +75,7 @@ func persistToken(dataDir string, save func(string) error) (result string, err e
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("inspect admin token file: %w", err)
 	}
+
 	file, err := os.CreateTemp(dataDir, ".admin-token-*")
 	if err != nil {
 		return "", fmt.Errorf("prepare admin token: %w", err)
@@ -85,7 +87,9 @@ func persistToken(dataDir string, save func(string) error) (result string, err e
 	if err := errors.Join(writeErr, syncErr, file.Close()); err != nil {
 		return "", fmt.Errorf("write admin token: %w", err)
 	}
-	// 保留旧 inode，以便数据库拒绝更新时恢复，文件缺失的旧实例也可显式 reset。
+
+	// 2. 保留旧 inode，以便数据库拒绝更新时恢复，文件缺失的旧实例也可显式 reset。
+	// 原路径缺失时，恢复操作删除新文件。
 	backup := temp + ".previous"
 	hadPrevious := true
 	if err := os.Rename(name, backup); errors.Is(err, os.ErrNotExist) {
@@ -103,12 +107,16 @@ func persistToken(dataDir string, save func(string) error) (result string, err e
 		}
 		return err
 	}
+
+	// 3. 文件就位后更新数据库，任一步失败都尝试恢复原路径。
 	if err := os.Rename(temp, name); err != nil {
 		return "", errors.Join(err, restore())
 	}
 	if err := save(token); err != nil {
 		return "", errors.Join(err, restore())
 	}
+
+	// 4. 数据库更新成功后删除备份；清理失败时同时返回新令牌和错误。
 	if hadPrevious {
 		if err := os.Remove(backup); err != nil {
 			return token, fmt.Errorf("remove previous admin token: %w", err)

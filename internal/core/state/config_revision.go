@@ -384,6 +384,7 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 
 // rewriteJSONPath 改写配置对象中的匹配字段并报告是否命中；删除时保留父对象。
 func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string, bool, error) {
+	// 1. 解码现有配置，空输入或 JSON null 保留原文。
 	if strings.TrimSpace(raw) == "" {
 		return raw, false, nil
 	}
@@ -394,6 +395,8 @@ func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string,
 	if root == nil {
 		return raw, false, nil
 	}
+
+	// 2. 沿对象路径定位目标字段，仅当现值匹配旧值时继续。
 	parts := strings.Split(path, ".")
 	current := root
 	for i := 0; i < len(parts)-1; i++ {
@@ -408,11 +411,14 @@ func rewriteJSONPath(raw, path string, oldVal, newVal any, remove bool) (string,
 	if !ok || !reflect.DeepEqual(existing, oldVal) {
 		return raw, false, nil
 	}
+
+	// 3. 替换或删除命中的字段，再编码同一个根对象。
 	if remove {
 		delete(current, last)
 	} else {
 		current[last] = newVal
 	}
+
 	encoded, err := json.Marshal(root)
 	if err != nil {
 		return "", false, err

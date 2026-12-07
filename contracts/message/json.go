@@ -15,11 +15,13 @@ func (c Chain) MarshalJSON() ([]byte, error) {
 	if c == nil {
 		return []byte("null"), nil
 	}
+
 	segments := make([]jsonSegment, 0, len(c))
 	for _, segment := range c {
 		if err := Error(segment); err != nil {
 			return nil, err
 		}
+
 		name := ""
 		switch segment.(type) {
 		case TextSegment:
@@ -47,6 +49,7 @@ func (c Chain) MarshalJSON() ([]byte, error) {
 		default:
 			return nil, fmt.Errorf("missing native message segment")
 		}
+
 		raw, err := json.Marshal(segment)
 		if err != nil {
 			return nil, err

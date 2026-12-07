@@ -59,7 +59,7 @@ func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err e
 
 // readUpload 解析上传归档与安装参数，保留截断的 multipart 错误。
 func (s *Service) readUpload(r *http.Request, directory string, update bool) (request InstallRequest, id string, err error) {
-	// multipart 会把新 part 头部读到的裸 EOF 也当作正常结束。用独立错误区分它；
+	// 1. multipart 会把新 part 头部读到的裸 EOF 也当作正常结束。用独立错误区分它；
 	// 补一行结尾仍允许合法的、末尾没有 CRLF 的最终边界，文件 part 的字节保持原样。
 	framed := *r
 	framed.Body = io.NopCloser(uploadEOFReader{io.MultiReader(r.Body, strings.NewReader("\r\n"))})
@@ -67,6 +67,8 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 	if err != nil {
 		return request, id, fmt.Errorf("%w: %w", invalid("invalid multipart request"), err)
 	}
+
+	// 2. 按安装或更新允许的字段读各段。文件原样写入暂存目录，文本转换为请求参数。
 	seen := make(map[string]bool)
 	for {
 		// NextRawPart 保留文件原始字节，避免按 Content-Transfer-Encoding 改写归档内容。
@@ -77,6 +79,7 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 		if err != nil {
 			return request, id, fmt.Errorf("%w: %w", invalid("read multipart part"), err)
 		}
+
 		disposition, parameters, err := mime.ParseMediaType(part.Header.Get("Content-Disposition"))
 		if err != nil {
 			return request, id, fmt.Errorf("%w: %w", invalid("invalid multipart disposition"), err)
@@ -97,6 +100,7 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 		if _, hasFilename := parameters["filename"]; hasFilename != file {
 			return request, id, invalid("incorrect multipart file or text part: " + name)
 		}
+
 		if name == "archive" {
 			request.Archive, err = writeUploadArchive(part, directory, s.opt.Limits.MaxArchiveBytes)
 			if err != nil {
@@ -123,6 +127,8 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 			}
 		}
 	}
+
+	// 3. 返回前核对必填段；更新还须提供非空组件 ID。
 	if !seen["archive"] || (update && id == "") {
 		return request, id, invalid("archive and an update id are required")
 	}

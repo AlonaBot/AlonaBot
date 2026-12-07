@@ -95,7 +95,7 @@ func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
 func matchRoute(routes []route, method, path string) (selected *route, pathExists bool) {
 	for i := range routes {
 		candidate := &routes[i]
-		if path != candidate.path && !(strings.HasSuffix(candidate.path, "/") && strings.HasPrefix(path, candidate.path)) {
+		if path != candidate.path && (!strings.HasSuffix(candidate.path, "/") || !strings.HasPrefix(path, candidate.path)) {
 			continue
 		}
 		pathExists = true
@@ -109,6 +109,7 @@ func matchRoute(routes []route, method, path string) (selected *route, pathExist
 // Bind 用已通过注册校验、且已激活的 Session 替换插件的旧映射。
 // 角色、端点、凭证与路由组成该 Session 的不可变快照。
 func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, token []byte, routes []*pb.RouteDescriptor, role state.Role) {
+	// 1. 从新 Session 的监听地址、路由和凭证构造可独立使用的代理绑定。
 	host := net.JoinHostPort(endpoint.GetHost(), strconv.FormatUint(uint64(endpoint.GetPort()), 10))
 	auth := hex.EncodeToString(token)
 	prefix := pluginPrefix + pluginID
@@ -122,6 +123,7 @@ func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, 
 			request.Out.URL.Scheme = "http"
 			request.Out.URL.Host = host
 			request.Out.Host = host
+
 			// 与准入匹配使用同一份未清理 Path；重新编码剥前缀后的路径，避免残留完整 RawPath。
 			request.Out.URL.Path = strings.TrimPrefix(request.In.URL.Path, prefix)
 			request.Out.URL.RawPath = ""
@@ -136,10 +138,13 @@ func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, 
 			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
 		},
 	}
+
+	// 2. 在锁内发布新绑定，再在锁外关闭旧绑定的升级连接。
 	s.mu.Lock()
 	previous := s.mappings[pluginID]
 	s.mappings[pluginID] = current
 	s.mu.Unlock()
+
 	if previous != nil {
 		previous.closeUpgrades()
 	}

@@ -39,7 +39,7 @@ func identifier(name string) bool {
 			return false
 		}
 		for _, char := range part {
-			if !(char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || char == '_') {
+			if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '_' {
 				return false
 			}
 		}
@@ -58,11 +58,13 @@ func compile(message string) ([]fragment, error) {
 			i++
 			continue
 		}
+
 		if i+1 < len(message) && message[i+1] == char {
 			literal.WriteByte(char)
 			i += 2
 			continue
 		}
+
 		if char == '}' {
 			return nil, fmt.Errorf("unmatched closing brace at byte %d", i)
 		}
@@ -74,6 +76,7 @@ func compile(message string) ([]fragment, error) {
 		if !identifier(name) {
 			return nil, fmt.Errorf("invalid placeholder %q at byte %d", name, i)
 		}
+
 		if literal.Len() != 0 {
 			fragments = append(fragments, fragment{text: literal.String()})
 			literal.Reset()
@@ -81,6 +84,7 @@ func compile(message string) ([]fragment, error) {
 		fragments = append(fragments, fragment{name: name})
 		i += end + 2
 	}
+
 	if literal.Len() != 0 {
 		fragments = append(fragments, fragment{text: literal.String()})
 	}

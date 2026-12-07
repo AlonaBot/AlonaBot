@@ -59,6 +59,7 @@ func checkWebUIVersion(m *manifest.Manifest) error {
 // 静态资源允许登录前读取，管理 API 与图标使用 Handler 的认证入口。
 func (s *Service) WebUI() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 1. 拒绝保留路径和非法路径，仅接受 GET 请求访问静态资源。
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if reservedStaticPath(r.URL.Path) || !validStaticPath(name) {
 			http.NotFound(w, r)
@@ -69,6 +70,8 @@ func (s *Service) WebUI() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+
+		// 2. 打开选定的内容，将目录和读取错误映射为 HTTP 响应；成功时从已打开的句柄提供文件。
 		file, err := s.webUIContent(r.Context(), name)
 		if err != nil {
 			var detail *validate.Error
@@ -91,6 +94,7 @@ func (s *Service) WebUI() http.Handler {
 			}
 			return
 		}
+
 		defer file.close()
 		http.ServeContent(w, r, file.info.Name(), file.info.ModTime(), file.content)
 	})
@@ -119,7 +123,9 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 	if s.opt.DevelopmentWebUI != nil {
 		return staticContent(s.opt.DevelopmentWebUI, "", name)
 	}
-	// 安装与替换共用 catalog → 包锁顺序，选包并打开文件后释放，响应始终读取同一句柄。
+
+	// 1. 采用安装和替换共用的目录锁、组件锁顺序，选定首个已启用的安装版 WebUI。
+	// 选包并打开文件后释放，响应始终读取同一句柄。
 	s.catalog.Lock()
 	defer s.catalog.Unlock()
 	installs, err := s.opt.Store.Installs(ctx)
@@ -139,6 +145,8 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		if !enabled {
 			continue
 		}
+
+		// 2. 核对选定安装包的声明及 Admin API 兼容性，再打开其资源目录。
 		m, err := s.manifest(ctx, in.PluginID)
 		if err != nil {
 			return nil, fmt.Errorf("read WebUI manifest: %w", err)
@@ -149,11 +157,14 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		if err := checkWebUIVersion(m); err != nil {
 			return nil, err
 		}
+
 		root, err := os.OpenRoot(s.directory(in))
 		if err != nil {
 			return nil, err
 		}
 		defer root.Close()
+
+		// 3. 先核对已安装的入口文件，再打开请求的资源。
 		// 已安装入口损坏应报告安装故障，避免资源请求把缺失静态根当作普通 404。
 		index, err := staticStat(root.FS(), m.Assets+"/"+webUIIndex)
 		if err != nil {
@@ -164,6 +175,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		}
 		return staticContent(root.FS(), m.Assets+"/", name)
 	}
+
 	return nil, errNoWebUI
 }
 
@@ -270,6 +282,7 @@ func (s *Service) icon(w http.ResponseWriter, r *http.Request) {
 
 // iconContent 在组件锁内按声明打开图标，并确定 HTTP 内容类型。
 func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, string, error) {
+	// 1. 在组件锁内核对安装记录和图标声明，根据声明的扩展名确定内容类型。
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.opt.Store.GetInstall(ctx, id)
@@ -279,10 +292,12 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	if err != nil {
 		return nil, "", err
 	}
+
 	m, err := s.manifest(ctx, id)
 	if err != nil {
 		return nil, "", err
 	}
+
 	contentType := ""
 	switch path.Ext(m.Icon) {
 	case ".svg":
@@ -294,6 +309,8 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	default:
 		return nil, "", errStaticNotFound
 	}
+
+	// 2. 从受限的安装目录打开图标，只对存在且为普通文件的图标返回句柄。
 	root, err := os.OpenRoot(s.directory(in))
 	if err != nil {
 		return nil, "", err

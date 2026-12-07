@@ -84,10 +84,12 @@ func goFiles(args []string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
+
 		if !info.IsDir() {
 			files = append(files, arg)
 			continue
 		}
+
 		err = filepath.WalkDir(arg, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -439,6 +441,7 @@ func declarationDocs(file *ast.File) []declarationDoc {
 			docs = append(docs, declarationDoc{name: name.Name, exported: name.IsExported(), function: function, comment: comment})
 		}
 	}
+
 	for _, decl := range file.Decls {
 		switch decl := decl.(type) {
 		case *ast.FuncDecl:

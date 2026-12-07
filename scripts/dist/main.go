@@ -251,17 +251,22 @@ func collectComponent(ctx context.Context, component component, version, out str
 		return err
 	}
 	defer os.RemoveAll(staging)
+
 	for _, target := range targets {
+		// 1. 下载指定平台的归档并写入暂存路径，供安装预检读取。
 		goos, goarch, _ := strings.Cut(target, "/")
 		name := fmt.Sprintf("%s-%s-%s-%s.tar.gz", component.id, strings.TrimPrefix(version, "v"), goos, goarch)
 		raw, err := download(ctx, "https://"+component.module+"/releases/download/"+version+"/"+name)
 		if err != nil {
 			return err
 		}
+
 		archive := filepath.Join(staging, name)
 		if err := os.WriteFile(archive, raw, fileMode); err != nil {
 			return err
 		}
+
+		// 2. 用安装预检核对来源与身份，并清理预检产物后确认归档名。
 		staged, err := packages.Preflight(packages.Input{ID: component.id, Version: strings.TrimPrefix(version, "v"), Source: component.module, OS: goos, Arch: goarch, ArchivePath: archive}, staging, packages.NewLimits(tune.Defaults()))
 		if err != nil {
 			return err
@@ -273,6 +278,8 @@ func collectComponent(ctx context.Context, component component, version, out str
 		if expected != name {
 			return fmt.Errorf("component archive name %q differs from manifest %q", name, expected)
 		}
+
+		// 3. 通过预检后将同一归档写入外部组件目录和整合发行目录。
 		for _, root := range []string{out, roots[target]} {
 			destination := filepath.Join(root, "packages", component.id)
 			if err := os.MkdirAll(destination, directoryMode); err != nil {

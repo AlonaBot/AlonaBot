@@ -55,6 +55,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), opt.runtimeTimeout)
 	defer cancel()
+
+	// 1. 校验初始、更新与异源候选的身份和版本。
 	var initial, updated, wrongSource *runtimeCandidate
 	if err := r.perform("runtime/inputs", func() error {
 		for _, input := range []struct {
@@ -83,7 +85,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		return err
 	}
 
-	// 1. 从同一发行归档再次解包到系统临时目录，运行 cwd/data_dir 均为新目录。
+	// 2. 从同一发行归档再次解包到系统临时目录，运行 cwd/data_dir 均为新目录。
 	rootName := fmt.Sprintf("alonabot-%s-%s-%s", opt.version, runtime.GOOS, runtime.GOARCH)
 	extension, executable := ".tar.gz", "alonabot"
 	if runtime.GOOS == "windows" {
@@ -140,6 +142,14 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, closeManagement()) }()
+
+	// 3. 在已认证会话中核对初始状态，并验证安装、更新、卸载和重装。
+	return host.verifyPackageLifecycle(r, initial, updated, wrongSource)
+}
+
+// verifyPackageLifecycle 在已认证的管理会话中验证发行组件的完整安装生命周期。
+func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wrongSource *runtimeCandidate) error {
+	// 1. 核对运行中的 Core 版本和空安装列表，为后续变更建立初始状态。
 	if err := r.perform("runtime/preinstalled", func() error {
 		raw, err := host.api("core-version", http.MethodGet, "/api/v1/core", "")
 		if err != nil {
@@ -151,8 +161,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		if err := json.Unmarshal(raw, &core); err != nil {
 			return err
 		}
-		if core.Version != opt.version {
-			return fmt.Errorf("HTTP Core version %q; want %q", core.Version, opt.version)
+		if core.Version != r.Version {
+			return fmt.Errorf("HTTP Core version %q; want %q", core.Version, r.Version)
 		}
 		packages, err := host.list("preinstalled")
 		if err != nil {
@@ -165,6 +175,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
+
+	// 2. 安装并启用初始候选，再写入用于更新和重装验证的数据库记录。
 	id := initial.publication.ID
 	var active packageState
 	if err := r.perform("runtime/install-and-seed", func() error {
@@ -190,8 +202,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		return err
 	}
 
-	// 2. 每次拒绝均核对完整身份/Active 快照和真实 SQLite 内容。
-	badArchive := filepath.Join(workspace, "invalid-package.tar.gz")
+	// 3. 验证坏归档、异源和 pin 拒绝更新，逐次核对身份、Active 和 SQLite 内容。
+	badArchive := filepath.Join(r.Runtime.Workspace, "invalid-package.tar.gz")
 	if err := os.WriteFile(badArchive, []byte("invalid gzip archive"), fileMode); err != nil {
 		return err
 	}
@@ -217,6 +229,8 @@ func verifyLifecycle(opt options, r *report) (err error) {
 	}); err != nil {
 		return err
 	}
+
+	// 4. 解除 pin 后更新，核对新 Active 和数据库内容。
 	if err := r.perform("runtime/update", func() error {
 		if _, err := host.cli("unpin", "pin", id, "--yes"); err != nil {
 			return err
@@ -240,7 +254,7 @@ func verifyLifecycle(opt options, r *report) (err error) {
 		return err
 	}
 
-	// 3. 验证普通卸载、异源拒绝和同源重装对 Active 与数据的影响。
+	// 5. 验证普通卸载、异源拒绝和同源重装对 Active 与数据的影响。
 	return host.verifyReinstall(r, id, active, updated, wrongSource)
 }
 
@@ -296,6 +310,7 @@ func (host *runtimeHost) verifyReinstall(r *report, id string, active packageSta
 
 // prepareRuntimeCandidate 核对供生命周期验证使用的组件发行目录，并将候选资产拷入工作区。
 func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error) {
+	// 1. 从输入目录选择本机平台的归档，并复制到本次验证目录。
 	if err := os.Mkdir(destination, directoryMode); err != nil {
 		return nil, err
 	}
@@ -313,6 +328,7 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 	if err != nil {
 		return nil, err
 	}
+
 	raw, err := readRegular(filepath.Join(dir, asset.Name))
 	if err != nil {
 		return nil, err
@@ -321,11 +337,14 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 	if err := os.WriteFile(archive, raw, fileMode); err != nil {
 		return nil, err
 	}
+
+	// 2. 从副本解包读取清单，按包名和实际入口核对候选身份。
 	unpacked := filepath.Join(destination, "unpacked")
 	files, err := extractArchive(archive, unpacked)
 	if err != nil {
 		return nil, err
 	}
+
 	raw, err = readRegular(filepath.Join(unpacked, "plugin.yaml"))
 	if err != nil {
 		return nil, err
@@ -338,6 +357,7 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 	if release.ArchiveName(m) != asset.Name {
 		return nil, errors.New("runtime asset name differs from package manifest")
 	}
+
 	if _, err := checkPackage(unpacked, files, component{m.ID, manifest.RolePlugin, m.Source}, m.Version, runtime.GOOS, runtime.GOARCH); err != nil {
 		return nil, err
 	}
@@ -451,11 +471,13 @@ func (h *runtimeHost) checkDatabase(name, id string) error {
 
 // compareSemVer 只接收 manifest.Parse 已验证的版本，忽略 build metadata。
 func compareSemVer(a, b string) int {
+	// 1. 忽略构建元数据，先比较核心版本数字；用位数与字典序避免整数溢出。
 	parts := func(value string) ([]string, string) {
 		value, _, _ = strings.Cut(value, "+")
 		base, pre, _ := strings.Cut(value, "-")
 		return strings.Split(base, "."), pre
 	}
+
 	aBase, aPre := parts(a)
 	bBase, bPre := parts(b)
 	numeric := func(a, b string) int {
@@ -464,11 +486,14 @@ func compareSemVer(a, b string) int {
 		}
 		return strings.Compare(a, b)
 	}
+
 	for i := range aBase {
 		if c := numeric(aBase[i], bBase[i]); c != 0 {
 			return c
 		}
 	}
+
+	// 2. 核心版本相同才比较预发布标识；正式版本优先级高于预发布版本。
 	if aPre == bPre {
 		return 0
 	}
@@ -478,6 +503,7 @@ func compareSemVer(a, b string) int {
 	if bPre == "" {
 		return -1
 	}
+
 	aParts, bParts := strings.Split(aPre, "."), strings.Split(bPre, ".")
 	for i := 0; i < min(len(aParts), len(bParts)); i++ {
 		x, y := aParts[i], bParts[i]

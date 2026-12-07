@@ -30,6 +30,7 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 	if err != nil {
 		return nil, err
 	}
+
 	// 已删除资源都位于 packagesDir 的父目录下；返回时一并记录部分成功的结果。
 	defer func() {
 		for _, path := range removed {
@@ -38,6 +39,8 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 			slog.Info(fmt.Sprintf("Removed unreferenced resource %s", relative), "path", path)
 		}
 	}()
+
+	// 1. 逐个清理安装记录下的未引用资源，并记录存在安装记录的目录。
 	installs, err := st.Installs(ctx)
 	if err != nil {
 		return nil, err
@@ -53,6 +56,8 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 			return removed, fmt.Errorf("collect plugin %s: %w", in.PluginID, collectErr)
 		}
 	}
+
+	// 2. 清理无安装记录的程序包目录；前一步的结果在目录读取失败时仍返回。
 	entries, err := os.ReadDir(packagesDir)
 	if errors.Is(err, os.ErrNotExist) {
 		return removed, nil

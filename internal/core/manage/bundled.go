@@ -42,6 +42,7 @@ func BundledPackage(dir, id string) (InstallRequest, error) {
 
 // bundledUpdate 只选择仍绑定官方来源的更高版本，和正式更新共用完整预检。
 func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequest, version string, err error) {
+	// 1. 核对组件的官方来源绑定，并确认发行目录中有该组件。
 	if s.opt.BundledPackages == "" {
 		return req, "", nil
 	}
@@ -57,6 +58,8 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	} else if err != nil {
 		return req, "", err
 	}
+
+	// 2. 取得随附归档并执行正式安装预检，确保比较的是归档声明中的版本。
 	req, err = BundledPackage(s.opt.BundledPackages, id)
 	if err != nil {
 		return req, "", err
@@ -66,6 +69,7 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 		return req, "", err
 	}
 	defer func() { err = errors.Join(err, staged.Discard()) }()
+
 	m := staged.Manifest
 	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Source != in.Source {
 		return req, "", denied("bundled update identity differs from installed binding")
@@ -73,14 +77,17 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	if err := checkWebUIVersion(m); err != nil {
 		return req, "", err
 	}
+
+	// 3. 仅将身份一致且高于已安装版本的归档作为更新来源返回。
 	if compareBundledVersions(m.Version, in.Version) <= 0 {
 		return req, "", nil
 	}
 	return req, m.Version, nil
 }
 
-// compareBundledVersions 的输入都已通过 SemVer 校验；数字先比位数以免溢出。
+// compareBundledVersions 按 SemVer 优先级比较两个已校验的版本，忽略构建元数据。
 func compareBundledVersions(a, b string) int {
+	// 1. 比较主、次和补丁版本。数字先比位数，避免转换超长数字时溢出。
 	a, _, _ = strings.Cut(a, "+")
 	b, _, _ = strings.Cut(b, "+")
 	left, leftPre, _ := strings.Cut(a, "-")
@@ -91,6 +98,8 @@ func compareBundledVersions(a, b string) int {
 			return order
 		}
 	}
+
+	// 2. 主、次和补丁版本相同时，正式版本优先于预发行版本。
 	if leftPre == rightPre {
 		return 0
 	}
@@ -100,6 +109,8 @@ func compareBundledVersions(a, b string) int {
 	if rightPre == "" {
 		return -1
 	}
+
+	// 3. 逐段比较预发行标识；共同前缀相同时，由标识段数决定优先级。
 	leftParts, rightParts = strings.Split(leftPre, "."), strings.Split(rightPre, ".")
 	for i := range min(len(leftParts), len(rightParts)) {
 		l, r := leftParts[i], rightParts[i]

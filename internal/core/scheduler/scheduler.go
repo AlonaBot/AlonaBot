@@ -387,6 +387,7 @@ func (s *Scheduler) arm(pluginID string, reg *registration, job *registeredJob, 
 
 // tick 忽略已经失效的定时作业回调，安排下次运行并在本轮仍有效时尝试占用运行槽。
 func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob, scheduledAt time.Time) {
+	// 1. 在锁内排除旧注册或已暂停的回调，为有效注册安排下一轮。
 	s.mu.Lock()
 	if s.closed || s.plugins[pluginID].current != reg || job.saved.Paused || !job.next.Equal(scheduledAt) {
 		s.mu.Unlock()
@@ -394,6 +395,8 @@ func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob,
 	}
 	now := s.now()
 	s.arm(pluginID, reg, job, now)
+
+	// 2. 为仍可执行的当前轮次登记运行槽。
 	// 后续轮次已到或本轮期限已过时，旧回调只安排未来 tick，避免补跑和空占槽。
 	next := job.trigger.Next(job.saved.Anchor, scheduledAt)
 	if (!next.IsZero() && !now.Before(next)) || !now.Before(scheduledAt.Add(s.jobTimeout)) {
@@ -409,12 +412,14 @@ func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob,
 		s.mu.Unlock()
 		return
 	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &jobRun{cancel: cancel}
 	job.state.running = run
 	job.state.stats.Runs++
 	s.mu.Unlock()
-	// RPC 不占调度锁，不同 job 的用户函数可以并发执行。
+
+	// 3. 释放调度锁后启动 RPC，允许不同作业并发执行。
 	go s.call(ctx, pluginID, reg, job, run, scheduledAt, now, nil)
 }
 

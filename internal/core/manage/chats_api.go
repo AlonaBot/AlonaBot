@@ -25,6 +25,7 @@ type chatSummary struct {
 
 // chats 按查询条件分页返回已观察到的平台会话。
 func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
+	// 1. 解析分页和会话类型，按 Core 配置限制每页会话数量。
 	query := r.URL.Query()
 	offset, limit := 0, defaultChatLimit
 	for _, parameter := range []struct {
@@ -40,18 +41,22 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 			*parameter.value = value
 		}
 	}
+
 	chatType := query.Get("chat_type")
 	if chatType != "" && chatType != "private" && chatType != "group" && chatType != "channel" {
 		respond(w, nil, invalid("unknown chat_type"))
 		return
 	}
 	limit = min(limit, s.opt.Options.PageSize()*chatPageMultiplier)
-	// 全量匹配提供精确 total，Unicode 搜索和排序沿用状态库的同一查询。
+
+	// 2. 使用状态库的 Unicode 搜索和排序取得全部匹配，以便报告准确的 Total。
 	chats, _, err := s.opt.Store.Chats(r.Context(), state.ChatQuery{Search: query.Get("q"), AdapterID: query.Get("adapter_id"), ChatType: chatType})
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
+
+	// 3. 在匹配结果上取当前页，并为每个会话构造可返回的标识。
 	start := min(offset, len(chats))
 	end := start + min(limit, len(chats)-start)
 	result := make([]chatSummary, 0, end-start)

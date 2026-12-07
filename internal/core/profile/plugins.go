@@ -98,6 +98,7 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 	if _, err := s.find(id); err != nil {
 		return nil, err
 	}
+
 	result := []Plugin{}
 	for _, in := range s.installs {
 		if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
@@ -107,11 +108,13 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 		if schema := s.schemas[in.PluginID]; schema != nil {
 			plugin.Fields = schema.ProfilePaths()
 		}
+
 		for _, row := range s.snapshot.Plugins {
 			if row.ProfileID == id && row.PluginID == in.PluginID {
 				plugin.Enabled = row.Enabled
 			}
 		}
+
 		if id != Default {
 			for _, row := range s.snapshot.Overrides {
 				if row.ProfileID == id && row.PluginID == in.PluginID {
@@ -125,6 +128,7 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 				}
 			}
 		}
+
 		slices.SortFunc(plugin.Invalid, func(a, b Invalid) int { return cmp.Compare(a.Path, b.Path) })
 		result = append(result, plugin)
 	}

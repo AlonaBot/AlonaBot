@@ -35,6 +35,7 @@ func AdapterFormats(description *pb.MessageDescription, chain *pb.MessageChain) 
 // declaredFormats 递归检查声明的格式、来源与文本限额；prepared 时受管来源沿用 Core 已完成的准入。
 func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain, prepared bool) *Error {
 	for _, segment := range chain.GetSegments() {
+		// 1. 从当前片段提取格式名、媒体来源和适用文字。
 		name := ""
 		text := ""
 		var source *pb.MediaSource
@@ -73,6 +74,8 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 		case *pb.Segment_Buttons:
 			name = "buttons"
 		}
+
+		// 2. 按 Adapter 声明核对当前片段的格式和内容限制。
 		for _, format := range description.GetFormats() {
 			if format.Name != name {
 				continue
@@ -94,6 +97,8 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 				}
 			}
 		}
+
+		// 3. 当前片段通过后递归核对转发中的消息链。
 		for _, item := range segment.GetForward().GetItems() {
 			if safe := declaredFormats(description, item.GetChain(), prepared); safe != nil {
 				return safe

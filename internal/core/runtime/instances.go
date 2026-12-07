@@ -15,11 +15,14 @@ import (
 
 // startInstances 按本次 Adapter 声明启动有权接管的实例。
 func (c *Runtime) startInstances(ctx context.Context, running *runningComponent, raw []byte) error {
+	// 1. 只为已绑定远程服务的 Adapter 启动实例，持逐插件锁协调实例归属。
 	if running.remote == nil {
 		return nil
 	}
 	unlock := c.store.LockPlugin(running.id)
 	defer unlock()
+
+	// 2. 内置 Adapter 使用运行时配置并直接启动实例。
 	if group, exists := c.runtimeAdapters[running.install.AdapterID]; exists {
 		c.SetAdapterDefaults()
 		for id, configuration := range group.Instances {
@@ -29,10 +32,13 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 		}
 		return nil
 	}
+
+	// 3. 其他 Adapter 先绑定所选组件，再按实例 Schema 读取和校正磁盘配置。
 	owned, err := c.settings.BindAdapter(running.install.AdapterID, running.id)
 	if err != nil || !owned {
 		return err
 	}
+
 	schema, problems := configschema.Parse(raw)
 	if len(problems) != 0 {
 		return fmt.Errorf("adapter instance schema: %v", problems)
@@ -41,6 +47,8 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 	if err != nil {
 		return err
 	}
+
+	// 4. 记录配置诊断并发布缺省实例，再启动当前仍允许启动的实例。
 	for _, problem := range diagnostics {
 		slog.Error(fmt.Sprintf("Invalid configuration at %s for instance %s of component %s: %s", problem.Path, problem.InstanceID, running.id, problem.Reason), "plugin_id", running.id, "instance_id", problem.InstanceID, "path", problem.Path, "reason", problem.Reason)
 		for id := range c.settings.Settings().Adapters[running.install.AdapterID].Instances {
@@ -49,6 +57,7 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 			}
 		}
 	}
+
 	c.SetAdapterDefaults()
 	for id, configuration := range instances {
 		if c.stoppedInstances[[2]string{running.id, id}] {

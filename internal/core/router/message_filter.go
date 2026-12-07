@@ -16,12 +16,16 @@ func (r *Router) matchMessageFilter(ctx context.Context, pluginID string, filter
 	if filter == nil {
 		return true, nil
 	}
+
+	// 1. 计算静态匹配；未声明词表路径时直接返回。
 	chatType := ev.GetChatType()
 	static := filter.GetToMe() && toMe || slices.Contains(filter.GetChatTypes(), chatType)
 	wakePath, triggersPath := filter.GetWakeWordsConfig(), filter.GetTriggersConfig()
 	if wakePath == "" {
 		return static, nil
 	}
+
+	// 2. 读取并解码组件在目标会话的有效配置。
 	if r.messageConfig == nil {
 		return false, errors.New("message filter config reader is unavailable")
 	}
@@ -33,7 +37,8 @@ func (r *Router) matchMessageFilter(ctx context.Context, pluginID string, filter
 	if err := json.Unmarshal(snapshot, &config); err != nil {
 		return false, fmt.Errorf("decode message filter config: %w", err)
 	}
-	// 选择器决定需要检查哪些条件；没选 wake_word 时不访问词表路径。
+
+	// 3. 先核对触发条件，再按需读取词表。选择器已决定结果时直接返回。
 	if triggersPath != "" {
 		triggers, err := messageConfigList(config, triggersPath)
 		if err != nil {
@@ -47,6 +52,7 @@ func (r *Router) matchMessageFilter(ctx context.Context, pluginID string, filter
 			return false, nil
 		}
 	}
+
 	words, err := messageConfigList(config, wakePath)
 	if err != nil {
 		return false, err

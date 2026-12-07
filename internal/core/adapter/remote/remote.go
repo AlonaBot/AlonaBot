@@ -86,18 +86,22 @@ func New(opt Options) *Process {
 // Bind 绑定已激活的新 Session，并按保存的配置恢复全部已启用实例。
 // caller 必须与为该 Session 装配 Mux.For 时使用的身份相同。
 func (p *Process) Bind(ctx context.Context, in *host.Instance, caller router.Caller) error {
+	// 1. 串行化实例操作并编译新 Session 的声明；编译失败时保留原绑定。
 	p.operations.Lock()
 	defer p.operations.Unlock()
 	declarations, err := compileDeclarations(in.Adapter)
 	if err != nil {
 		return err
 	}
+
+	// 2. 解绑旧 Session 后发布新身份与声明，并记录需要恢复的启用实例。
 	p.mu.Lock()
 	previous := p.session
 	p.mu.Unlock()
 	if previous != nil && previous != in {
 		p.unbind()
 	}
+
 	p.mu.Lock()
 	p.session = in
 	p.caller = caller
@@ -109,9 +113,12 @@ func (p *Process) Bind(ctx context.Context, in *host.Instance, caller router.Cal
 		}
 	}
 	p.mu.Unlock()
+
 	if previous != in {
 		go p.watchSession(in)
 	}
+
+	// 3. 用新绑定启动所有已启用实例，汇总各实例的启动失败。
 	var errs []error
 	for _, entry := range enabled {
 		errs = append(errs, p.start(ctx, entry.id, entry.config))
@@ -269,6 +276,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 
 // StopInstance 停用单个实例；实例保留为未启用，下次 Bind 跳过它。
 func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
+	// 1. 串行化实例操作，在锁内确认停止请求应交给哪个已绑定的 Session。
 	p.operations.Lock()
 	defer p.operations.Unlock()
 	p.mu.Lock()
@@ -279,6 +287,8 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	if !ok {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "adapter instance not found")
 	}
+
+	// 2. 对当前 Session 的实例执行停止。
 	var stopErr error
 	if cleanup {
 		// 先取消菜单回调，再等待 SDK 排空；反向顺序会让 stop 等待仍在途的菜单。
@@ -289,6 +299,8 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 		}
 		stopErr = call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: instanceID}, &pb.AdapterInstanceStopResponse{})
 	}
+
+	// 3. 记录停用意图并发布离线；停止失败时保留待清理状态。
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	entry.enabled = false
@@ -298,6 +310,7 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	if cleanup && stopErr == nil {
 		entry.needsStop = false
 	}
+
 	if entry.running {
 		return errors.Join(stopErr, p.offline(ctx, entry, pb.BotOfflineReason_BOT_OFFLINE_REASON_STOPPED, nil))
 	}

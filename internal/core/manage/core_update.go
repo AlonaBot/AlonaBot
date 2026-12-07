@@ -52,6 +52,7 @@ func (s *Service) handleCoreUpdateStatus(w http.ResponseWriter, _ *http.Request)
 
 // handleCoreUpdateApply 校验目标版本并取得操作权，将升级交给后台执行。
 func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) {
+	// 1. 解析升级请求并核对环境是否支持自更新。
 	var request struct {
 		TargetVersion string `json:"target_version"`
 	}
@@ -68,6 +69,8 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 		respond(w, nil, precondition(reason))
 		return
 	}
+
+	// 2. 规范化当前版本和可选的目标版本；当前版本可比较时，拒绝同版及降版。
 	rawCurrentVersion := ""
 	if s.opt.CoreInfo != nil {
 		rawCurrentVersion, _, _ = s.opt.CoreInfo()
@@ -84,6 +87,8 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+
+	// 3. 独占生命周期操作并发布升级初始状态。
 	if err := s.acquireCoreLifecycle("update"); err != nil {
 		respond(w, nil, err)
 		return
@@ -95,6 +100,7 @@ func (s *Service) handleCoreUpdateApply(w http.ResponseWriter, r *http.Request) 
 		StartedAt:      time.Now().UTC().Format(time.RFC3339),
 	}
 	s.lifecycle.setUpdateStatus(initial)
+
 	// 在响应可能阻塞前登记资源所有权，停机先排空更新；重启只向主循环投递信号。
 	s.running.Go(func() { s.runCoreUpdate(initial, capabilities.ExecutablePath) })
 	respondAccepted(w, initial)
@@ -286,7 +292,7 @@ func parseReleaseAdminAPIMajor(body string) (uint32, bool) {
 	return uint32(parsed), true
 }
 
-// enabledWebUIAdminAPIMaxMajor 读取已启用 WebUI 声明的最高 Admin API 主版本。
+// enabledWebUIAdminAPIMaxMajor 返回首个已启用且声明了 Admin API 主版本上限的 WebUI 所声明的上限。
 func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, bool, error) {
 	if s.opt.Store == nil {
 		return 0, false, nil
@@ -295,6 +301,7 @@ func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, boo
 	if err != nil {
 		return 0, false, fmt.Errorf("list installed components: %w", err)
 	}
+
 	for _, install := range installs {
 		if install.Role != state.RoleWebUI || install.Uninstalled {
 			continue
@@ -306,6 +313,7 @@ func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, boo
 		if !enabled {
 			continue
 		}
+
 		parsed, err := s.manifest(ctx, install.PluginID)
 		if err != nil {
 			return 0, false, fmt.Errorf("read manifest for WebUI %s: %w", install.PluginID, err)
@@ -315,6 +323,7 @@ func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, boo
 		}
 		return parsed.AdminAPIMaxMajor, true, nil
 	}
+
 	return 0, false, nil
 }
 
@@ -365,6 +374,7 @@ func (p *progressWriter) Write(chunk []byte) (int, error) {
 
 // downloadCoreArchive 下载 Core 归档到临时文件，核对发布摘要并返回路径与大小。
 func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPrefix string, asset release.Download, expectedDigest []byte) (_ string, _ int64, err error) {
+	// 1. 按发行资产后缀创建临时归档，下载或验收失败时清理该路径。
 	pattern := ".alonabot-update-archive-*.tar.gz"
 	if strings.HasSuffix(asset.Name, ".zip") {
 		pattern = ".alonabot-update-archive-*.zip"
@@ -378,6 +388,8 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 			err = errors.Join(err, os.Remove(file.Name()))
 		}
 	}()
+
+	// 2. 写入归档并报告下载进度；有预期摘要时同时累积校验值，关闭文件后才验收。
 	hasher := sha256.New()
 	tracker := &progressWriter{onUpdate: s.lifecycle.updateProgress}
 	writers := []io.Writer{file, tracker}
@@ -388,6 +400,8 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 	if err = errors.Join(copyErr, file.Close()); err != nil {
 		return "", written, err
 	}
+
+	// 3. 有预期摘要或正数大小时分别核对。通过后交付临时路径和已写字节数。
 	if expectedDigest != nil && !bytes.Equal(expectedDigest, hasher.Sum(nil)) {
 		return "", written, denied("Core archive digest does not match the GitHub asset")
 	}
@@ -539,8 +553,9 @@ func extractCoreBinaryFromZip(archivePath, targetDir, expectedEntry string) (_ s
 	return stagedPath, nil
 }
 
-// writeStagedCoreBinary 将 Core 二进制写入目标目录的临时文件，同步后交给调用方。
+// writeStagedCoreBinary 在目标目录写出临时 Core 可执行文件，成功关闭后返回路径。
 func writeStagedCoreBinary(targetDir string, source io.Reader, goos string) (_ string, err error) {
+	// 1. 创建目标目录中的临时文件，失败时清理该路径。
 	pattern := ".alonabot-update-bin-*"
 	if goos == "windows" {
 		pattern += ".exe"
@@ -554,6 +569,8 @@ func writeStagedCoreBinary(targetDir string, source io.Reader, goos string) (_ s
 			err = errors.Join(err, os.Remove(file.Name()))
 		}
 	}()
+
+	// 2. 写入二进制，多读取一字节以识别超限。通过检查后设置执行权限（Windows 除外），关闭成功后交给调用方。
 	written, copyErr := io.Copy(file, io.LimitReader(source, coreUpdateMaxBinaryBytes+1))
 	if copyErr != nil {
 		return "", errors.Join(copyErr, file.Close())
@@ -561,6 +578,7 @@ func writeStagedCoreBinary(targetDir string, source io.Reader, goos string) (_ s
 	if written > coreUpdateMaxBinaryBytes {
 		return "", errors.Join(&validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "extracted Core binary exceeds the size limit"}, file.Close())
 	}
+
 	if goos != "windows" {
 		if chmodErr := file.Chmod(0o755); chmodErr != nil {
 			return "", errors.Join(chmodErr, file.Close())

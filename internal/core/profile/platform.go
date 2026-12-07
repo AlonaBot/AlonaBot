@@ -69,6 +69,7 @@ func (s *Service) EffectivePlatform(id string) (prefixes []string, reply setting
 
 // PutPlatform 整体替换平台覆盖；default 的完整设置写回 core_config.json。
 func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform) error {
+	// 1. 核对 Profile 与平台字段，以相同输入约束处理默认和非默认 Profile。
 	if _, err := s.find(id); err != nil {
 		return err
 	}
@@ -78,6 +79,8 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	if threshold := platform.Reply.ForwardThreshold; threshold != nil && *threshold < 0 {
 		return invalid("reply.forward_threshold must not be negative")
 	}
+
+	// 2. default 须提供完整平台设置，通过设置文件更新生效值。
 	if id == Default {
 		reply := platform.Reply
 		if platform.CommandPrefixes == nil || reply.MentionSender == nil || reply.Quote == nil || reply.Prefix == nil || reply.ForwardThreshold == nil {
@@ -90,6 +93,8 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 			return doc.Set([]string{"reply"}, settings.Reply{MentionSender: *reply.MentionSender, Quote: *reply.Quote, Prefix: *reply.Prefix, ForwardThreshold: *reply.ForwardThreshold})
 		})
 	}
+
+	// 3. 其他 Profile 只保存自己的覆盖，提交后回读快照。
 	raw, err := json.Marshal(platform)
 	if err != nil {
 		return err
@@ -97,5 +102,6 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	if err := s.opt.Store.PutProfilePlatform(ctx, state.ProfilePlatform{ProfileID: id, Settings: string(raw)}); err != nil {
 		return err
 	}
+
 	return s.refreshAfterCommit(ctx)
 }

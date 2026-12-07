@@ -85,6 +85,7 @@ func main() {
 
 // run 解析发行验证参数，执行资产和可选的本机运行检查。
 func run(args []string, stdout, stderr io.Writer) (err error) {
+	// 1. 登记 CLI 参数和报告出口，使解析失败也能输出 JSON。
 	var opt options
 	flags := flag.NewFlagSet("release-check", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -97,6 +98,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	flags.StringVar(&opt.updateCandidate, "update-candidate", "", "same-source package with a higher component SemVer")
 	flags.StringVar(&opt.wrongSource, "wrong-source-candidate", "", "valid package with the same ID but a different source")
 	flags.DurationVar(&opt.runtimeTimeout, "runtime-timeout", 0, "required overall deadline for runtime checks, including process shutdown (e.g. 2m)")
+
 	r := report{Scope: "asset-integrity", RuntimeChecks: "not_run", Status: "fail", Checks: []check{}, Components: []componentResult{}, Distributions: []distributionResult{}}
 	outCreated := false
 	// 参数错误也输出 JSON；已有证据目录始终保持原样。
@@ -127,12 +129,15 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 		_, writeErr := stdout.Write(raw)
 		err = errors.Join(err, writeErr)
 	}()
+
+	// 2. 校验参数组合与平台列表。
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || opt.candidate == "" || opt.version == "" || opt.out == "" {
 		return errors.New("--candidate, --version and --out are required; positional arguments are not accepted")
 	}
+
 	runtimeRequested := opt.installCandidate != "" || opt.updateCandidate != "" || opt.wrongSource != "" || opt.runtimeTimeout != 0
 	if opt.bundle && runtimeRequested {
 		return errors.New("runtime checks require Core-only archives; --bundle supports static asset checks")
@@ -143,6 +148,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	if strings.ContainsAny(opt.version, "/\\\x00 \t\r\n") || opt.version == "." || opt.version == ".." {
 		return errors.New("version must be a single path component")
 	}
+
 	r.Version = opt.version
 	r.Platforms = strings.Split(opt.platforms, ",")
 	slices.Sort(r.Platforms)
@@ -154,6 +160,8 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 			return fmt.Errorf("duplicate platform %q", target)
 		}
 	}
+
+	// 3. 解析候选和输出目录的真实路径，按文件身份确认输出位于候选目录之外。
 	opt.candidate, err = filepath.Abs(opt.candidate)
 	if err != nil {
 		return err
@@ -162,6 +170,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
+
 	opt.out, err = filepath.Abs(opt.out)
 	if err != nil {
 		return err
@@ -171,6 +180,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 		return fmt.Errorf("resolve output parent: %w", err)
 	}
 	opt.out = filepath.Join(parent, filepath.Base(opt.out))
+
 	candidateInfo, err := os.Stat(opt.candidate)
 	if err != nil {
 		return err
@@ -178,6 +188,7 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 	if !candidateInfo.IsDir() {
 		return errors.New("candidate must be a directory")
 	}
+
 	// 用文件身份覆盖 macOS 大小写别名；输出不得写回任何候选子目录。
 	for dir := parent; ; dir = filepath.Dir(dir) {
 		info, err := os.Stat(dir)
@@ -191,14 +202,18 @@ func run(args []string, stdout, stderr io.Writer) (err error) {
 			break
 		}
 	}
+
+	// 4. 创建证据目录并验证发行资产；静态核对成功后才按需启动生命周期验收。
 	r.Candidate = opt.candidate
 	if err := os.Mkdir(opt.out, directoryMode); err != nil {
 		return fmt.Errorf("create evidence directory: %w", err)
 	}
 	outCreated = true
+
 	if err := verifyAssets(opt, &r); err != nil {
 		return err
 	}
+
 	if runtimeRequested {
 		r.Scope, r.RuntimeChecks = "asset-integrity-and-lifecycle", "fail"
 		if err := verifyLifecycle(opt, &r); err != nil {

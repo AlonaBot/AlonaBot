@@ -228,6 +228,7 @@ func (w *Waker) start(ctx context.Context, id string, p *wakePlugin) {
 func (w *Waker) count(id, reason string) {
 	if w.opt.Count != nil {
 		w.opt.Count(id, reason)
+
 		var message string
 		switch reason {
 		case "cold_start":
@@ -253,6 +254,7 @@ func (w *Waker) count(id, reason string) {
 		case "dropped_other":
 			message = "released a waiting request after its admission failed"
 		}
+
 		slog.Debug(fmt.Sprintf("Wake activity for component %s: %s", id, message), "plugin_id", id, "reason", reason)
 	}
 }

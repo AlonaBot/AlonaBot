@@ -25,12 +25,14 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
+
 		all, instances, err := s.opt.Store.AdapterInstanceAccess(r.Context(), id)
 		if instances == nil {
 			instances = []string{}
 		}
 		respond(w, instanceAccess{all, instances}, err)
 	})
+
 	mux.HandleFunc("PUT /api/v1/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		request := instanceAccess{All: true}
 		if err := decode(r, &request); err != nil {
@@ -43,6 +45,7 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 				return
 			}
 		}
+
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
@@ -50,6 +53,7 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 		if err == nil {
 			err = s.opt.Store.SetAdapterInstanceAccess(r.Context(), id, request.All, request.Instances)
 		}
+
 		if err == nil && s.opt.Router != nil {
 			s.opt.Router.CommandsChanged()
 		}
@@ -110,12 +114,14 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 		result, err := s.readPolicies(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
+
 	mux.HandleFunc("PUT /api/v1/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request commandOverride
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
+
 		scope := policy.Scope{Group: request.Scope.Group, RouteID: request.Scope.RouteID}
 		switch request.Scope.Kind {
 		case "plugin":
@@ -128,6 +134,7 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid("unknown command scope kind"))
 			return
 		}
+
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
@@ -137,6 +144,7 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, err)
 	})
+
 	for _, method := range []string{"PUT", "DELETE"} {
 		mux.HandleFunc(method+" /api/v1/plugins/{id}/commands/{route_id}/names", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
@@ -148,6 +156,7 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 					return
 				}
 			}
+
 			id, routeID := r.PathValue("id"), r.PathValue("route_id")
 			unlock := s.lock(id)
 			defer unlock()

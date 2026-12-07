@@ -69,6 +69,8 @@ func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err err
 		return err
 	}
 	defer doneWork()
+
+	// 1. 在组件锁内查找受影响的依赖方。有影响且未确认时返回确认要求。
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -82,6 +84,8 @@ func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err err
 	if len(affected) != 0 && !confirm {
 		return &ErrNeedsConfirm{Affected: affected}
 	}
+
+	// 2. 停止有进程的组件后写入停用状态，再移除运行路由快照。
 	if in.Role != state.RoleWebUI || in.Entrypoint != "" {
 		if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
@@ -104,6 +108,8 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 		return err
 	}
 	defer doneWork()
+
+	// 1. 锁定组件，排除静态 WebUI，并确认组件已启用且有 Active 代次。
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.installed(ctx, id)
@@ -124,6 +130,8 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 	if !enabled || active == "" {
 		return precondition("restart requires an enabled component with an active generation")
 	}
+
+	// 2. 使用宿主重启入口；未配置时沿用先停后启的路径。
 	if s.opt.Restart != nil {
 		return s.opt.Restart(ctx, id)
 	}
@@ -165,6 +173,7 @@ func (s *Service) Uninstall(ctx context.Context, id string, purge PurgeScope, co
 
 // uninstall 检查依赖和确认条件，卸载组件并按请求清理持久数据。
 func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
+	// 1. 核对组件身份并计算卸载影响。未结束的 Journal 引用安装包时保留程序文件供恢复。
 	in, err := s.opt.Store.GetInstall(ctx, id)
 	if err != nil {
 		return err
@@ -176,6 +185,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 	if err != nil {
 		return err
 	}
+
 	pluginDir := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id)
 	group, configured := s.opt.Settings.Settings().Adapters[in.AdapterID]
 	ownsInstances := configured && in.Role == state.RoleAdapter && (group.Package == id || group.Package == "" && !in.Uninstalled)
@@ -191,6 +201,8 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			break
 		}
 	}
+
+	// 2. 按请求的清理范围列出受管理的状态和路径，在修改前向调用方确认实际影响。
 	var paths []string
 	if purge != PurgeNone {
 		objects, err := s.opt.Store.PurgeObjects(ctx, id, purge == PurgeAll)
@@ -207,6 +219,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		for _, object := range objects {
 			affected = append(affected, id+":"+object)
 		}
+
 		// 预览与删除共用受管路径清单，插件工作目录中的其余文件归作者管理。
 		paths = append(paths, filepath.Join(pluginDir, candidate.GenerationsDirectory), filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id))
 		if purge == PurgeAll {
@@ -229,10 +242,13 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			affected = append(affected, id+":managed data (empty)")
 		}
 	}
+
 	slices.Sort(affected)
 	if len(affected) > 0 && !confirm {
 		return &ErrNeedsConfirm{Affected: affected}
 	}
+
+	// 3. 固定 Adapter 实例的归属并停止组件；完全清理时删除对应实例设置和运行登记。
 	if ownsInstances {
 		if _, err := s.opt.Settings.BindAdapter(in.AdapterID, id); err != nil {
 			return err
@@ -243,6 +259,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			return err
 		}
 	}
+
 	if purge == PurgeAll && ownsInstances {
 		saveErr := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Delete([]string{"adapters", in.AdapterID}) })
 		s.opt.Adapters.SetDefaults(s.opt.Settings.Settings().DefaultInstances())
@@ -260,6 +277,8 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			return err
 		}
 	}
+
+	// 4. 先删受管数据，再写入卸载状态并移除路由，最后删除未被恢复流程引用的程序文件。
 	for _, path := range paths {
 		if err := os.RemoveAll(path); err != nil {
 			return err
@@ -271,6 +290,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 	if s.opt.Router != nil {
 		s.opt.Router.RemoveRouteSnapshot(id)
 	}
+
 	for _, path := range packagePaths {
 		if err := os.RemoveAll(path); err != nil {
 			return err

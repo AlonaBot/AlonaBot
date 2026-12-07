@@ -262,6 +262,7 @@ func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 			continue
 		}
 		limit := capability.TextLimit
+
 		var length uint64
 		for _, segment := range chain.Segments {
 			if segment.GetMarkdown() != nil || segment.GetText().GetCoreMarkdown() {
@@ -274,6 +275,7 @@ func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 					text = mention.GetExternalUserId()
 				}
 			}
+
 			switch limit.Unit {
 			case pb.TextUnit_TEXT_UNIT_UTF16_CODE_UNITS:
 				length += uint64(utf16Units(text))
@@ -301,6 +303,7 @@ func supportsReplyForward(instance adapter.Instance) bool {
 // rememberReply 按主平台 ID 的已接受片段保存实际保留的前缀和提及，供同 Session 后续编辑恢复。
 // 部分成功仍可提供可编辑 ID；result 和 chain 保持原值，持久化错误完整返回。
 func (s *Service) rememberReply(caller router.Caller, session *replySession, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, decoration replyDecoration) error {
+	// 1. 找到本 Session 可关联的主平台消息 ID；没有该 ID 时跳过记账。
 	if session == nil {
 		return nil
 	}
@@ -311,7 +314,8 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 	if id == "" {
 		return nil
 	}
-	// 只把该平台 ID 已确认接受的片段关联到它，后续失败或未尝试部分不计入。
+
+	// 2. 从平台回执选出这个 ID 已接受的片段；单条转发的回执映射到其首条内层消息。
 	confirmed := make(map[uint32]bool)
 	for _, part := range result.GetPartResults() {
 		if part.GetStatus() == pb.PartStatus_PART_STATUS_ACCEPTED && slices.Contains(part.GetPlatformMessageIds(), id) {
@@ -320,6 +324,7 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			}
 		}
 	}
+
 	if len(chain.Segments) == 1 && chain.Segments[0].GetForward() != nil {
 		accepted := confirmed[0]
 		chain = chain.Segments[0].GetForward().GetItems()[0].GetChain()
@@ -330,6 +335,8 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			}
 		}
 	}
+
+	// 3. 从已接受片段恢复实际呈现的提及与前缀，供编辑复用。
 	if decoration.mention != nil {
 		id := decoration.mention.GetExternalUserId()
 		decoration.mention = nil
@@ -354,6 +361,7 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			}
 		}
 	}
+
 	prefix := decoration.prefix
 	decoration.prefix = ""
 	for i, segment := range chain.GetSegments() {
@@ -365,9 +373,12 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			}
 		}
 	}
+
 	if decoration.mention == nil && decoration.prefix == "" {
 		return nil
 	}
+
+	// 4. 编码修饰快照，确认 Session 仍有效后写入关联库。
 	row := storedReplyKey(caller, messageReplyKey(target, id))
 	row.Prefix = decoration.prefix
 	if decoration.mention != nil {
@@ -377,6 +388,7 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 			return fmt.Errorf("encode reply mention: %w", err)
 		}
 	}
+
 	s.replyMu.Lock()
 	defer s.replyMu.Unlock()
 	if s.replySessions[caller] == session {
@@ -399,6 +411,7 @@ func replyMentionEnd(text *pb.TextSegment, mention *pb.MentionSegment) (int, uin
 
 // preserveReply 为编辑消息恢复该 Session 保存的提及和前缀，有修饰时返回链副本。
 func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id string, chain *pb.MessageChain, instance adapter.Instance) (*pb.MessageChain, *pb.ErrorInfo) {
+	// 1. 在 Session 锁内读取并解码原消息的修饰；没有已保存修饰时沿用输入链。
 	s.replyMu.Lock()
 	var decoration replyDecoration
 	if session := s.replySessions[caller]; session != nil {
@@ -424,9 +437,12 @@ func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id stri
 		}
 	}
 	s.replyMu.Unlock()
+
 	if decoration.mention == nil && decoration.prefix == "" {
 		return chain, nil
 	}
+
+	// 2. 在首条文本的副本上恢复前缀和提及，保持 UTF-16 实体位置与新正文一致。
 	modified := proto.CloneOf(chain)
 	var text *pb.TextSegment
 	for _, segment := range modified.Segments {
@@ -435,6 +451,7 @@ func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id stri
 			break
 		}
 	}
+
 	// 编辑只接受一个 text；已有开头的自动提及单独定位，避免把前缀叠到它之前。
 	leadingBytes, leadingUnits := replyMentionEnd(text, decoration.mention)
 	if decoration.prefix != "" && !strings.HasPrefix(text.Text[leadingBytes:], decoration.prefix) {
@@ -447,6 +464,7 @@ func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id stri
 			}
 		}
 	}
+
 	if mention := decoration.mention; mention != nil && !mentionsUser(modified, mention.GetExternalUserId()) {
 		if text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN {
 			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "automatic reply mention cannot be combined with markdown editing"}
@@ -457,6 +475,8 @@ func (s *Service) preserveReply(caller router.Caller, target *pb.Target, id stri
 		shiftEntities(text, units)
 		text.Entities = append([]*pb.TextEntity{{Type: pb.EntityType_ENTITY_TYPE_TEXT_MENTION, LengthUtf16: units, ExternalUserId: proto.String(mention.GetExternalUserId())}}, text.Entities...)
 	}
+
+	// 3. 按平台限长及 Markdown 编辑约束返回修饰结果，超长时回退到输入链。
 	if replyTooLong(instance, modified) {
 		return chain, nil
 	}

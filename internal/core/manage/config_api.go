@@ -53,6 +53,7 @@ func (s *Service) configurations() *config.Service {
 // configRoutes 注册配置读取、编辑、应用和秘密值揭示入口。
 func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 	s.configApplyRoutes(mux)
+
 	mux.HandleFunc("GET /api/v1/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
@@ -61,6 +62,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		result, err := s.pruneConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
+
 	for _, method := range []string{"PUT", "PATCH"} {
 		mux.HandleFunc(method+" /api/v1/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
@@ -77,6 +79,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 				respond(w, nil, invalid("base_generation is required"))
 				return
 			}
+
 			raw := request.Config
 			if method == "PATCH" {
 				raw = request.Patch
@@ -85,6 +88,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 			respond(w, result, err)
 		})
 	}
+
 	mux.HandleFunc("DELETE /api/v1/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
@@ -95,6 +99,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		}
 		respond(w, struct{}{}, err)
 	})
+
 	mux.HandleFunc("POST /api/v1/plugins/{id}/reload", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct{}{}, s.Reload(r.Context(), r.PathValue("id"), false))
 	})
@@ -102,6 +107,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		result, err := s.writeConfig(r.Context(), r.PathValue("id"), nil, nil, false, nil)
 		respond(w, result, err)
 	})
+
 	mux.HandleFunc("POST /api/v1/secrets/{plugin}/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Token string `json:"token"`
@@ -114,6 +120,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 			respond(w, nil, denied("secret reauthentication failed"))
 			return
 		}
+
 		value, err := s.reveal(r.Context(), r.PathValue("plugin"), r.PathValue("path"))
 		if err == nil {
 			w.Header().Set("Cache-Control", "no-store")
@@ -127,6 +134,7 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 
 // configResources 从组件声明资源读取配置 Schema、翻译和消息示例。
 func (s *Service) configResources(ctx context.Context, id string) (json.RawMessage, map[string]json.RawMessage, map[string]json.RawMessage, error) {
+	// 1. 拒绝静态 WebUI，再从开发源或安装目录读取可选的 Schema 和本地化文件。
 	in, err := s.installed(ctx, id)
 	if err != nil {
 		return nil, nil, nil, err
@@ -134,6 +142,7 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 	if in.Role == state.RoleWebUI && in.Entrypoint == "" {
 		return nil, nil, nil, invalid("webui has no config")
 	}
+
 	var raw []byte
 	var files map[string][]byte
 	if in.Source == state.DevelopmentSource {
@@ -147,6 +156,7 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, nil, nil, err
 		}
+
 		files = make(map[string][]byte)
 		entries, err := os.ReadDir(filepath.Join(directory, "i18n"))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -163,6 +173,8 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 			files[entry.Name()] = content
 		}
 	}
+
+	// 2. 将存在的 Schema 校验并转换为标准形式，供下游读取声明。
 	var schema json.RawMessage
 	if len(raw) > 0 {
 		parsed, problems := configschema.Parse(raw)
@@ -171,6 +183,8 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 		}
 		schema = parsed.Canonical()
 	}
+
+	// 3. 按语言汇总本地化文件的 config 和 messages 字段。
 	translations := make(map[string]json.RawMessage)
 	messages := make(map[string]json.RawMessage)
 	for name, content := range files {
@@ -186,6 +200,7 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 			translations[tag] = config
 		}
 	}
+
 	return schema, translations, messages, nil
 }
 
@@ -218,6 +233,8 @@ func (s *Service) configSnapshot(ctx context.Context, id string) (active string,
 func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, error) {
 	unlock := s.lock(id)
 	defer unlock()
+
+	// 1. 在同一组件锁下读取配置声明和 Active、Pending 快照。
 	schema, translations, messages, err := s.configResources(ctx, id)
 	if err != nil {
 		return pluginConfig{}, err
@@ -226,6 +243,8 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	if err != nil {
 		return pluginConfig{}, err
 	}
+
+	// 2. 遮盖两份快照中的秘密，避免将待应用配置的秘密带入管理响应。
 	redacted, err := s.redactConfig(ctx, active, schema, snapshot)
 	if err != nil {
 		return pluginConfig{}, err
@@ -236,6 +255,8 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 			return pluginConfig{}, err
 		}
 	}
+
+	// 3. 返回 Active 的修正记录、有效配置中的未知路径和当前修订。
 	corrections := []configschema.Correction{}
 	if active != "" {
 		current, readErr := s.opt.Store.CurrentConfig(ctx, id)
@@ -247,6 +268,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 			return pluginConfig{}, err
 		}
 	}
+
 	_, unknown, err := unknownConfig(schema, snapshot, false)
 	if err != nil {
 		return pluginConfig{}, err
@@ -261,10 +283,13 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 
 // redactConfig 同时隐藏引用和旧导入入口尚未抽取的明文 Pending，保留旧代次的秘密路径。
 func (s *Service) redactConfig(ctx context.Context, active string, schema, snapshot []byte) ([]byte, error) {
+	// 1. 先用秘密存储的规则隐藏快照中的秘密引用。
 	redacted, err := secret.New(s.opt.Store).Redact(snapshot)
 	if err != nil {
 		return nil, err
 	}
+
+	// 2. 合并 Schema 和 Active 代次的秘密路径，旧代次中的路径也须遮盖。
 	var paths [][]string
 	if len(schema) != 0 {
 		parsed, _ := configschema.Parse(schema) // configResources 已校验安装包中的声明。
@@ -283,6 +308,8 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 			paths = append(paths, parts)
 		}
 	}
+
+	// 3. 对引用已遮盖的配置按去重后的路径隐藏剩余值，再编码为 JSON。
 	var value map[string]any
 	if err := decodeConfigObject(redacted, &value); err != nil {
 		return nil, err
@@ -532,6 +559,8 @@ func secretSubtree(value any) (any, bool) {
 func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 	unlock := s.lock(id)
 	defer unlock()
+
+	// 1. 在组件锁内选择当前可编辑的快照；存在 Pending 时优先取 Pending。
 	if _, err := s.installed(ctx, id); err != nil {
 		return "", err
 	}
@@ -542,17 +571,19 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 	if pending != nil {
 		snapshot = pending.Config
 	}
+
+	// 2. 按秘密路径定位 JSON 值。数组下标单独占一段，~1 和 ~0 分别还原点号和波浪线。
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(snapshot))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil {
 		return "", err
 	}
-	// 路径沿 secret 路径编码，数组下标占一段，~1 与 ~0 分别还原点号与波浪线。
 	parts := strings.Split(path, ".")
 	for index, part := range parts {
 		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "."), "~0", "~")
 		parts[index] = part
+
 		switch current := value.(type) {
 		case map[string]any:
 			value = current[part]
@@ -566,6 +597,8 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 			return "", invalid("invalid secret path")
 		}
 	}
+
+	// 3. 开发组件允许返回 Schema 声明位置的明文；声明中的通配段可匹配对应位置。
 	if _, development := s.opt.Development[id]; development {
 		schema, _, _, err := s.configResources(ctx, id)
 		if err != nil {
@@ -593,6 +626,8 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 			}
 		}
 	}
+
+	// 4. 其余值须为秘密引用，按组件和引用读取秘密存储中的值。
 	reference, ok := value.(map[string]any)
 	if !ok {
 		return "", invalid("path does not contain a secret")
@@ -601,6 +636,7 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 	if !ok {
 		return "", invalid("path does not contain a secret")
 	}
+
 	stored, err := s.opt.Store.GetSecret(ctx, id, ref)
 	return string(stored.Value), err
 }
@@ -612,12 +648,14 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 		if method == "POST" {
 			suffix = "/resolve"
 		}
+
 		mux.HandleFunc(method+" /api/v1/plugins/{id}/config/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
 			if _, err := s.installed(r.Context(), id); err != nil {
 				respond(w, nil, err)
 				return
 			}
+
 			path, q, err := s.optionQuery(r)
 			if err != nil {
 				respond(w, nil, err)
@@ -626,6 +664,7 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 			result, err := s.opt.Options.Query(r.Context(), id, options.ConfigSchema, path, q)
 			respond(w, resolveOptionsPage(r, q, result), err)
 		})
+
 		mux.HandleFunc(method+" /api/v1/adapters/{adapter_id}/instances/{instance_id}/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
 			adapterID := r.PathValue("adapter_id")
 			id, err := s.adapterPackage(r.Context(), adapterID)
@@ -637,6 +676,7 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 				respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 				return
 			}
+
 			path, q, err := s.optionQuery(r)
 			if err != nil {
 				respond(w, nil, err)
@@ -645,18 +685,21 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 			result, err := s.opt.Options.Query(r.Context(), id, options.AdapterInstanceSchema, path, q)
 			respond(w, resolveOptionsPage(r, q, result), err)
 		})
+
 		mux.HandleFunc(method+" /api/v1/core/options/{source}"+suffix, func(w http.ResponseWriter, r *http.Request) {
 			_, q, err := s.optionQuery(r)
 			if err != nil {
 				respond(w, nil, err)
 				return
 			}
+
 			filter := make(map[string]string)
 			for key, values := range r.URL.Query() {
 				if strings.HasPrefix(key, "filter[") && strings.HasSuffix(key, "]") {
 					filter[strings.TrimSuffix(strings.TrimPrefix(key, "filter["), "]")] = values[0]
 				}
 			}
+
 			result, err := s.opt.Options.QueryBuiltin(r.Context(), r.PathValue("source"), filter, q)
 			respond(w, resolveOptionsPage(r, q, result), err)
 		})

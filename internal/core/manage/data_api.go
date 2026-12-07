@@ -116,6 +116,8 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	if in.Uninstalled {
 		return nil, state.ErrNotFound
 	}
+
+	// 1. 从请求解析代次，缺省时使用 Active；其他代次须仍在保留列表内。
 	active, err := s.opt.Store.Active(r.Context(), id)
 	if err != nil {
 		return nil, err
@@ -131,6 +133,8 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	if generation != "" && generation != active && !slices.Contains(retained, generation) {
 		return nil, state.ErrNotFound
 	}
+
+	// 2. 返回组件的数据目录，并按代次设置受管数据库路径和写入许可。
 	selected := &dataSelection{id: id, readonly: generation != active, directory: filepath.Join(filepath.Dir(s.opt.Packages), "plugin_data", id)}
 	if generation != "" {
 		selected.database = s.generationDatabase(in, generation)
@@ -279,6 +283,7 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 
 // dataBackup 通过 SQLite Backup 将选定的受管数据库复制到导出路径。
 func dataBackup(r *http.Request, selected *dataSelection, destination string) (err error) {
+	// 1. 确认源数据库存在，取得只读事务及其物理连接。
 	if selected.database == "" {
 		return state.ErrNotFound
 	}
@@ -295,6 +300,7 @@ func dataBackup(r *http.Request, selected *dataSelection, destination string) (e
 		return err
 	}
 	defer func() { err = errors.Join(err, connection.Close()) }()
+
 	tx, err := connection.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
@@ -304,11 +310,14 @@ func dataBackup(r *http.Request, selected *dataSelection, destination string) (e
 			err = errors.Join(err, rollback)
 		}
 	}()
-	// 固定本请求的读取快照；Backup 与事务共用这一个物理连接。
+
+	// 2. 在该物理连接上执行一次查询，先固定备份要读取的事务快照。
 	var schemaCount int
 	if err := tx.QueryRowContext(r.Context(), "SELECT count(*) FROM sqlite_schema").Scan(&schemaCount); err != nil {
 		return err
 	}
+
+	// 3. 创建独占的导出文件后，在保持源快照的连接上完成 SQLite Backup，再提交读事务。
 	temporary, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -316,6 +325,7 @@ func dataBackup(r *http.Request, selected *dataSelection, destination string) (e
 	if err := temporary.Close(); err != nil {
 		return err
 	}
+
 	err = connection.Raw(func(driverConnection any) error {
 		destinationPath := filepath.ToSlash(destination)
 		if !strings.HasPrefix(destinationPath, "/") {

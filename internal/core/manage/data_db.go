@@ -37,6 +37,7 @@ func dataQuote(identifier string) string {
 
 // dataSchema 读取受管 SQLite 的用户表及列元数据，按表属性与代次决定是否可写。
 func dataSchema(r *http.Request, tx *sql.Tx, readonly bool, name string) ([]dataTable, error) {
+	// 1. 查询用户表，按代次和表类型计算可写资格，记下可候选的 rowid。
 	rows, err := tx.QueryContext(r.Context(), `SELECT name, type, wr FROM pragma_table_list WHERE schema='main' AND substr(name,1,7) != 'sqlite_' AND (? = '' OR name = ?) ORDER BY name`, name, name)
 	if err != nil {
 		return nil, err
@@ -58,6 +59,8 @@ func dataSchema(r *http.Request, tx *sql.Tx, readonly bool, name string) ([]data
 	if err := closeDataRows(rows, rows.Err()); err != nil {
 		return nil, err
 	}
+
+	// 2. 关闭表游标后读取列声明，找出未被同名列遮蔽的 rowid 别名；无可用别名时禁止写入。
 	for i := range tables {
 		table := &tables[i]
 		columns, err := tx.QueryContext(r.Context(), `SELECT name, type, pk != 0, "notnull", hidden FROM pragma_table_xinfo(?) ORDER BY cid`, table.Name)
@@ -77,6 +80,7 @@ func dataSchema(r *http.Request, tx *sql.Tx, readonly bool, name string) ([]data
 		if err := closeDataRows(columns, columns.Err()); err != nil {
 			return nil, err
 		}
+
 		if table.rowid != "" {
 			table.rowid = ""
 			for _, alias := range []string{"rowid", "_rowid_", "oid"} {
@@ -146,6 +150,7 @@ func (s *Service) dataRows(r *http.Request, selected *dataSelection) (any, error
 
 // dataReadRows 按表声明读取一页行值，返回 SQLite 值与可用的行标识。
 func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
+	// 1. 从表声明选出可见列，核对分页和过滤条件。查询参数中的列名须来自这些列。
 	offset, limit, err := dataPage(r.URL.Query())
 	if err != nil {
 		return nil, err
@@ -176,10 +181,13 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 	if len(conditions) > 0 {
 		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
+
+	// 2. 用同一过滤条件计算总行数，再按请求或 rowid 排序，查询当前页。
 	var total int64
 	if err := tx.QueryRowContext(r.Context(), "SELECT count(*) FROM "+dataQuote(table.Name)+where, arguments...).Scan(&total); err != nil {
 		return nil, err
 	}
+
 	order := ""
 	if column := query.Get("order"); column != "" {
 		if !slices.Contains(names, column) {
@@ -192,6 +200,7 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 	} else if table.rowid != "" {
 		order = " ORDER BY " + dataQuote(table.rowid)
 	}
+
 	columns := make([]string, 0, len(names)+1)
 	if table.rowid != "" {
 		columns = append(columns, dataQuote(table.rowid))
@@ -206,6 +215,8 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	// 3. 将各行编码为行标识和列值；BLOB 以 Base64 表示，保留游标读取或关闭错误。
 	type row struct {
 		RowID  any            `json:"rowid"`
 		Values map[string]any `json:"values"`
@@ -220,6 +231,7 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 		if err := rows.Scan(destinations...); err != nil {
 			return nil, closeDataRows(rows, err)
 		}
+
 		entry := row{RowID: values[0], Values: make(map[string]any, len(names))}
 		for i, name := range names {
 			value := values[i+1]
@@ -238,6 +250,7 @@ func dataReadRows(r *http.Request, tx *sql.Tx, table dataTable) (any, error) {
 
 // dataWriteRow 用已核对的列名和绑定值执行单行增删改，返回结果与行标识。
 func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, error) {
+	// 1. 从路径读取已有行的标识。删除只需要行标识，无需读取列值。
 	var rowid int64
 	var err error
 	if r.Method != "POST" {
@@ -246,10 +259,13 @@ func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, err
 			return nil, 0, invalid("invalid rowid")
 		}
 	}
+
 	if r.Method == "DELETE" {
 		result, err := tx.ExecContext(r.Context(), "DELETE FROM "+dataQuote(table.Name)+" WHERE "+dataQuote(table.rowid)+" = ?", rowid)
 		return struct{}{}, rowid, dataAffected(result, err)
 	}
+
+	// 2. 读取插入或更新的 Values，只允许普通列，并将值转换为绑定参数。
 	var request struct {
 		Values map[string]json.RawMessage `json:"values"`
 	}
@@ -274,6 +290,8 @@ func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, err
 		columns = append(columns, dataQuote(name))
 		arguments = append(arguments, value)
 	}
+
+	// 3. 插入时返回新行标识；更新时用路径中的行标识定位已有记录。
 	if r.Method == "POST" {
 		statement := "INSERT INTO " + dataQuote(table.Name) + " DEFAULT VALUES"
 		if len(columns) > 0 {
@@ -284,6 +302,7 @@ func dataWriteRow(r *http.Request, tx *sql.Tx, table dataTable) (any, int64, err
 			RowID int64 `json:"rowid"`
 		}{rowid}, rowid, err
 	}
+
 	if len(columns) == 0 {
 		return nil, 0, invalid("at least one column is required")
 	}
@@ -318,6 +337,7 @@ func dataValue(raw json.RawMessage) (any, error) {
 	if err := decoder.Decode(&value); err != nil {
 		return nil, invalid(err.Error())
 	}
+
 	switch v := value.(type) {
 	case map[string]any:
 		encoded, ok := v["$base64"].(string)

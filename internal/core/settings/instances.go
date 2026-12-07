@@ -58,6 +58,7 @@ func (f *File) BindAdapter(adapterID, packageID string) (bool, error) {
 // PrepareInstances 校正一个 Adapter 的运行副本，保存内存记录，不自动写回原文件。
 // replacement 是管理入口已经校验的显式编辑，经 Update 提交；失败实例独立列入 problems。
 func (f *File) PrepareInstances(adapterID string, schema *configschema.Schema, replacement ...map[string]json.RawMessage) (map[string]json.RawMessage, []InstanceProblem, error) {
+	// 1. 管理入口提供替换值时先在 Update 内试算，有实例问题则拒绝写入。
 	if len(replacement) != 0 {
 		var prepared instancePreparation
 		err := f.Update(func(doc *Document) error {
@@ -65,6 +66,7 @@ func (f *File) PrepareInstances(adapterID string, schema *configschema.Schema, r
 			if len(prepared.problems) != 0 {
 				return errNoInstanceWrite
 			}
+
 			for id, raw := range replacement[0] {
 				if err := doc.Set([]string{"adapters", adapterID, "instances", id}, raw); err != nil {
 					return err
@@ -79,17 +81,21 @@ func (f *File) PrepareInstances(adapterID string, schema *configschema.Schema, r
 			return prepared.ready, prepared.problems, err
 		}
 	}
+
+	// 2. 在文件锁内准备当前配置的运行副本，同时保存同一文档产生的诊断。
 	f.mu.Lock() // 记录和准备结果使用同一份原文，和 Update/Reload 串行。
 	defer f.mu.Unlock()
 	if _, found := f.current.Adapters[adapterID]; !found {
 		return map[string]json.RawMessage{}, nil, nil
 	}
+
 	prepared := prepareInstances(f.document, adapterID, schema, nil)
 	if group, found := f.current.Adapters[adapterID]; found {
 		group.Corrections, group.Unknown = prepared.corrections, prepared.unknown
 		group.Configurations = prepared.configurations
 		f.current.Adapters[adapterID] = group
 	}
+
 	for _, records := range prepared.corrections {
 		logCorrections(records)
 	}
@@ -105,6 +111,7 @@ func (f *File) TrialInstances(adapterID string, schema *configschema.Schema) []I
 
 // prepareInstances 按实例 Schema 校验配置并收集可用值与问题；有替换值时修改文档副本。
 func prepareInstances(document *Document, adapterID string, schema *configschema.Schema, replacements map[string]json.RawMessage) instancePreparation {
+	// 1. 有替换值时先复制文档，再把拟提交的实例编辑应用到副本。
 	prepared := instancePreparation{ready: make(map[string]json.RawMessage), corrections: make(map[string][]configschema.Correction), unknown: make(map[string][]string), configurations: make(map[string]json.RawMessage)}
 	if len(replacements) != 0 {
 		var err error
@@ -113,6 +120,7 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 			prepared.problems = append(prepared.problems, InstanceProblem{Reason: err.Error()})
 			return prepared
 		}
+
 		for id, raw := range replacements {
 			if err := document.Set([]string{"adapters", adapterID, "instances", id}, raw); err != nil {
 				prepared.problems = append(prepared.problems, InstanceProblem{InstanceID: id, Reason: err.Error()})
@@ -120,6 +128,8 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 			}
 		}
 	}
+
+	// 2. 定位指定 Adapter 的实例对象；缺省节点表示没有待准备的实例。
 	index := document.root.index("adapters")
 	if index < 0 {
 		return prepared
@@ -134,12 +144,15 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 	if index < 0 {
 		return prepared
 	}
+
+	// 3. 独立校正和验证实例，把可启动配置与带完整路径的诊断分别收集。
 	for _, instance := range group.members[index].value.members {
 		path := fmt.Sprintf("$.adapters[%q].instances[%q]", adapterID, instance.key)
 		if len(instance.key) > maxInstanceNameBytes || !instanceName.MatchString(instance.key) {
 			prepared.problems = append(prepared.problems, InstanceProblem{InstanceID: instance.key, Path: path, Reason: "invalid adapter instance name"})
 			continue
 		}
+
 		raw := instance.value.encode()
 		records := []configschema.Correction{}
 		if instance.value.delimiter != '{' {
@@ -150,6 +163,7 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 			records = append(records, record)
 			raw = []byte("{}")
 		}
+
 		complete, corrections, unknown, err := correctConfiguration(raw, schema)
 		prepared.configurations[instance.key] = complete
 		records = append(records, corrections...)

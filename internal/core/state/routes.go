@@ -84,6 +84,7 @@ func (s *Store) SaveRouteSnapshot(ctx context.Context, snapshot RouteSnapshot) e
 func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (RouteSnapshot, error) {
 	var snapshot RouteSnapshot
 	err := s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 校验安装身份，只有使用路由快照的已安装组件才可继续。
 		var installed installation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&installed).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -94,6 +95,8 @@ func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (Route
 		if installed.Uninstalled || !installed.UsesRouteSnapshot() {
 			return journalPrecondition("route snapshot requires an installed plugin or agent")
 		}
+
+		// 2. 在同一事务内找到组件已提交的 Active，再按安装包摘要读取路由。
 		var current pluginState
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&current).Error; err != nil {
 			return err
@@ -106,6 +109,7 @@ func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (Route
 		if err != nil {
 			return err
 		}
+
 		snapshot, err = readRouteSnapshot(tx, pluginID, active.GenerationID, installed.BuildDigest)
 		return err
 	})
@@ -114,6 +118,7 @@ func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (Route
 
 // readRouteSnapshot 读取并验证组件、代次和构建绑定，校验快照内容后返回路由。
 func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest []byte) (RouteSnapshot, error) {
+	// 1. 按代次读取快照，核对记录的组件和构建摘要。
 	var row routeSnapshotRecord
 	if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -124,6 +129,8 @@ func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest [
 	if row.PluginID != pluginID || !bytes.Equal(row.BuildDigest, buildDigest) {
 		return RouteSnapshot{}, journalPrecondition("route snapshot plugin or build digest differs for generation " + generationID)
 	}
+
+	// 2. 解码路由并按规范重新编码，校验原存储内容后返回。
 	snapshot := RouteSnapshot{PluginID: pluginID, GenerationID: generationID, RouteHash: row.RouteHash, BuildDigest: row.BuildDigest}
 	for remaining := row.Routes; len(remaining) > 0; {
 		data, size := protowire.ConsumeBytes(remaining)
@@ -137,6 +144,7 @@ func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest [
 		snapshot.Routes = append(snapshot.Routes, route)
 		remaining = remaining[size:]
 	}
+
 	encoded, err := encodeRouteSnapshot(snapshot)
 	if err != nil {
 		return RouteSnapshot{}, err

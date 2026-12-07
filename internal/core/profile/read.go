@@ -121,11 +121,12 @@ func ReadOverridesJSON(ctx context.Context, store *state.Store, file *settings.F
 	return json.Marshal(profiles.Overrides(id))
 }
 
-// BootstrapProfiles 将组件在各配置文件下的有效配置覆盖写入 boot.ProfileOverridesJson。
-// boot 必须非 nil，其余字段保持原值，返回错误时 boot 保持不变。
-// schema 为 nil 时写入空 JSON 对象（"{}"），表示本次启动没有可下发的覆盖项。
+// BootstrapProfiles 将组件在各 Profile 下的有效配置覆盖项写入 boot.ProfileOverridesJson。
+// boot 必须非 nil；其余字段保持原值，返回错误时 boot 保持不变。
+// schema 为 nil 且读取成功时写入空 JSON 对象（"{}"），表示本次启动没有可下发的配置覆盖项。
 func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
-	// 1. 按候选 Schema 读取并编码覆盖，待激活的代次也能按自己的声明筛选。
+	// 1. 按传入的 Schema 筛选 Profile 快照中的有效覆盖项，编码为 SDK 接收的 JSON。
+	// 待激活的代次也能按自己的声明筛选。
 	raw, err := ReadOverridesJSON(ctx, r.Store, r.Settings, id, schema)
 	if err != nil {
 		return err

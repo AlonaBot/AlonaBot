@@ -28,6 +28,8 @@ func (t Toolchain) Output(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buff
 	if len(t.Env) == 0 {
 		return cmd.Output()
 	}
+
+	// 1. 为受管构建捕获 stdout，有停滞监控时让两个输出流共同更新活跃时间。
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	var watch *buildOutput
@@ -36,6 +38,8 @@ func (t Toolchain) Output(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buff
 		cmd.Stdout = watch.track(cmd.Stdout)
 		cmd.Stderr = watch.track(cmd.Stderr)
 	}
+
+	// 2. 启动受管进程。Linux 上尝试调整 OOM 分数，启用停滞监控时随进程启动和结束。
 	stop := func() {}
 	err := process.RunCommand(ctx, cmd, func() {
 		if runtime.GOOS == "linux" {
@@ -51,6 +55,8 @@ func (t Toolchain) Output(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buff
 		}
 	})
 	stop()
+
+	// 3. 返回已捕获的输出，按取消与进程状态补充失败诊断。
 	if err == nil {
 		return stdout.Bytes(), nil
 	}
@@ -60,6 +66,7 @@ func (t Toolchain) Output(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buff
 	if cmd.ProcessState == nil { // 启动失败时没有可供 OOM 诊断的退出状态。
 		return stdout.Bytes(), err
 	}
+
 	if status, ok := cmd.ProcessState.Sys().(interface{ Signaled() bool }); ok && status.Signaled() || compilerKilled(stderr.String()) {
 		if t.Stderr != nil {
 			fmt.Fprintln(t.Stderr, "WARNING: Build process was terminated; it may have run out of memory. Use alonabot pack on another machine and upload the archive, or install from a Release.")

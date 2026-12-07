@@ -36,6 +36,8 @@ func (c *Runtime) recordRuntime(ctx context.Context, in state.Install, next stat
 	if !tracksRuntime(in.Role) {
 		return nil
 	}
+
+	// 1. 在逐插件锁内持久化变化后的运行状态、原因和时间。
 	unlock := c.store.LockPlugin(in.PluginID)
 	defer unlock()
 	current, err := c.store.RuntimeStatus(ctx, in.PluginID)
@@ -45,11 +47,14 @@ func (c *Runtime) recordRuntime(ctx context.Context, in state.Install, next stat
 	if current.State == next && current.Reason == reason {
 		return nil
 	}
+
 	previous := current.State
 	current.State, current.Reason, current.ChangedAt = next, reason, time.Now().UTC()
 	if err := c.store.SetRuntimeStatus(ctx, in.PluginID, current); err != nil {
 		return err
 	}
+
+	// 2. 持久化成功后记录状态变化，仅变更原因时不重复记录状态迁移。
 	if previous != next {
 		level := slog.LevelDebug
 		if next == state.RuntimeFailed {
@@ -74,6 +79,8 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 		if in.Uninstalled || in.Role == state.RoleWebUI && in.Entrypoint == "" {
 			continue
 		}
+
+		// 1. 核对仍可尝试恢复的组件是否已归还跨代次锁，补充受阻组件。
 		if !slices.Contains(blocked, in.PluginID) {
 			lock, err := process.LockRuntime(filepath.Join(c.dir, "plugins", in.PluginID))
 			if err == nil {
@@ -85,12 +92,15 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 				slog.Error(fmt.Sprintf("Failed to verify the previous process of component %s: %v", in.PluginID, err), "plugin_id", in.PluginID, "error", err)
 			}
 		}
+
+		// 2. 仅为 Plugin 和 Agent 写运行状态。受阻记为 Failed。
 		if slices.Contains(blocked, in.PluginID) {
 			if err := c.recordRuntime(ctx, in, state.RuntimeFailed, "previous runtime could not be cleared"); err != nil {
 				return nil, err
 			}
 			continue
 		}
+
 		if !tracksRuntime(in.Role) {
 			continue
 		}
@@ -98,6 +108,8 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 		if err != nil {
 			return nil, err
 		}
+
+		// 未受阻时，仅将 Active、Waking 或 Quiescing 改为 Stopped。
 		switch status.State {
 		case state.RuntimeActive, state.RuntimeWaking, state.RuntimeQuiescing:
 			if err := c.recordRuntime(ctx, in, state.RuntimeStopped, "core startup"); err != nil {
@@ -110,6 +122,7 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 
 // startInstalled 恢复当前代次或准备首装，将本次取得的资源交给运行槽。
 func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (running *runningComponent, err error) {
+	// 1. 检查启动门禁并确定代次；没有 Active 时走首装候选。
 	if err := c.startGate(install.PluginID); err != nil {
 		return nil, err
 	}
@@ -119,6 +132,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, state.RuntimeFailed, err.Error()))
 		}
 	}()
+
 	generation, err := c.store.Active(ctx, install.PluginID)
 	if err != nil {
 		return nil, err
@@ -126,6 +140,8 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if generation == "" {
 		return c.prepareCandidate(ctx, journal.Operation{Type: state.JournalFirstInstall, PluginID: install.PluginID})
 	}
+
+	// 2. 准备可执行文件和启动资源。使用路由快照时先校验 Active 快照。
 	var snapshot state.RouteSnapshot
 	indexed := install.UsesRouteSnapshot()
 	verified := false
@@ -146,6 +162,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 			return nil, fmt.Errorf("load active route snapshot: %w", err)
 		}
 	}
+
 	packageDir, err := InstalledDirectory(dir, install)
 	if err != nil {
 		return nil, err
@@ -160,10 +177,13 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err != nil {
 		return nil, err
 	}
+
 	if indexed {
 		c.router.SetRouteSnapshot(install.PluginID, snapshot.GenerationID, snapshot.Routes)
 		verified = true
 	}
+
+	// 3. 启动并发布 Session，成功后再用包内 Schema 启动 Adapter 实例。
 	err = c.launch(ctx, running, spec)
 	if err != nil {
 		return nil, err
@@ -171,6 +191,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err := c.attach(ctx, running); err != nil {
 		return running, err
 	}
+
 	var instanceSchema []byte
 	if install.Role == state.RoleAdapter {
 		instanceSchema, err = os.ReadFile(filepath.Join(packageDir, "adapter_config_schema.json"))
@@ -181,6 +202,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err := c.startInstances(ctx, running, instanceSchema); err != nil {
 		return running, err
 	}
+
 	pid := running.process.Process.Pid()
 	logComponentStarted(install, generation, "resume", pid)
 	return running, nil
@@ -189,6 +211,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 // installedSpec 在停机前构造完整启动输入并准备数据目录；调用方决定准备或直接启动。
 // 返回的运行上下文与 Handler/Detach 共用 Caller，启动后由调用方附加 Instance。
 func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, *runningComponent, error) {
+	// 1. 按安装身份读取 Manifest、入口、Schema 和文案，完成启动前验证。
 	boot.PackageDir = packageDir
 	parsed, err := InstalledManifest(in, packageDir)
 	if err != nil {
@@ -198,6 +221,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	for _, warning := range parsed.Warnings {
 		slog.Warn(fmt.Sprintf("Component %s has an installed manifest warning: %s", m.ID, warning), "plugin_id", m.ID, "warning", warning)
 	}
+
 	executable, err := process.Entrypoint(packageDir, in.Entrypoint)
 	if err != nil {
 		return supervisor.Spec{}, nil, err
@@ -216,6 +240,8 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	if _, problems := i18n.Parse(resources.I18n); len(problems) != 0 {
 		return supervisor.Spec{}, nil, fmt.Errorf("installed message catalog: %v", problems)
 	}
+
+	// 2. 填充同代次的 Bootstrap，包括配置摘要、Profile 覆盖、数据库与数据目录。
 	// Schema 摘要绑定包内声明，所有已安装组件的启动共用同一输入。
 	boot.ConfigSchemaHash = nil
 	if (in.UsesRouteSnapshot() || in.Role == state.RoleWebUI) && schemas.config != nil {
@@ -224,12 +250,15 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	if err := c.bootstrapProfiles(ctx, in.PluginID, schemas.config, boot); err != nil {
 		return supervisor.Spec{}, nil, err
 	}
+
 	boot.LogLevel = logging.ProtoLevel(c.output.Levels().Source(in.PluginID))
 	setBootstrapDatabase(boot.DatabaseDescriptor, in.Role, m)
 	boot.PluginDataDir, err = preparePluginDataDir(c.dir, in.PluginID)
 	if err != nil {
 		return supervisor.Spec{}, nil, err
 	}
+
+	// 3. 让 supervisor 与运行槽共用同一 Caller，按安装角色接入唤醒流程。
 	running := &runningComponent{id: in.PluginID, install: in, caller: router.NewCaller(in.PluginID, boot.GenerationId), schemas: schemas}
 	spec := supervisor.Spec{Role: in.Role, AdapterID: in.AdapterID, PluginID: in.PluginID, PluginDir: filepath.Join(c.dir, "plugins", in.PluginID),
 		Executable: executable, Stdio: c.stdio, BuildDigest: in.BuildDigest, GenerationID: boot.GenerationId, Bootstrap: boot, ConfigSchema: resources.ConfigSchema, I18n: resources.I18n,
@@ -237,6 +266,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 		Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(in.PluginID, boot.GenerationId, componentLogAttrs(in)...), Scheduler: c.scheduler, HTTP: c.http,
 		MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
 		Acquired: c.acquireProcess(running), Detach: func() { c.detach(running) }}
+
 	if in.UsesRouteSnapshot() {
 		spec.Waker = c.waker
 		running.activity = true
@@ -244,18 +274,35 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	return spec, running, nil
 }
 
-// setBootstrapDatabase 按 manifest 重置并映射 Backend 和 MigrationMode，保留其他描述字段。
-func setBootstrapDatabase(database *pb.DatabaseDescriptor, role state.Role, m *manifest.Manifest) {
+// setBootstrapDatabase 根据组件角色和安装包声明，填写本次启动的数据库后端与迁移模式。
+// 保留 database 中的其他字段，供 Core 准备数据库文件、SDK 打开数据库并执行迁移。
+func setBootstrapDatabase(
+	database *pb.DatabaseDescriptor,
+	role state.Role,
+	declaration *manifest.Manifest,
+) {
+	// 1. 先重置为无业务数据库、无迁移，再按本次安装包声明覆盖。
 	database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_NONE
 	database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
-	switch m.MigrationMode {
+
+	// 2. 映射 SDK 需要核对的迁移模式；未声明迁移时保持 NONE。
+	// （即使角色不支持业务库也原样写入，供注册阶段按契约校验。）
+	switch declaration.MigrationMode {
 	case manifest.MigrationSelf:
 		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_SELF
 	case manifest.MigrationVersioned:
 		database.MigrationMode = pb.MigrationMode_MIGRATION_MODE_VERSIONED
 	}
-	if (role == state.RolePlugin || role == state.RoleAgent || role == state.RoleWebUI) &&
-		(m.PrepareEffects == manifest.EffectsManagedDB || database.MigrationMode != pb.MigrationMode_MIGRATION_MODE_NONE) {
+
+	// 3. 为需要受管数据库的组件启用 SQLite。
+	// managed_db 写入和声明了迁移的组件都需要数据库文件；
+	// Adapter 的注册契约要求后端为 NONE，因此仅允许 Plugin、Agent 和 WebUI。
+	supportsBusinessDatabase := role == state.RolePlugin ||
+		role == state.RoleAgent ||
+		role == state.RoleWebUI
+	requiresBusinessDatabase := declaration.PrepareEffects == manifest.EffectsManagedDB ||
+		database.MigrationMode != pb.MigrationMode_MIGRATION_MODE_NONE
+	if supportsBusinessDatabase && requiresBusinessDatabase {
 		database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_SQLITE
 	}
 }
@@ -288,6 +335,7 @@ func InstalledDirectory(dir string, install state.Install) (string, error) {
 
 // packageResources 从安装目录读取规范配置 Schema 和文案资源。
 func packageResources(dir string) (componentresources.Resources, error) {
+	// 1. 解析可选的组件配置与 Adapter 实例 Schema，返回规范化的资源声明。
 	g := componentresources.Resources{I18n: make(map[string][]byte)}
 	raw, err := os.ReadFile(filepath.Join(dir, "plugin_config_schema.json"))
 	if err == nil {
@@ -299,6 +347,7 @@ func packageResources(dir string) (componentresources.Resources, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return g, err
 	}
+
 	raw, err = os.ReadFile(filepath.Join(dir, "adapter_config_schema.json"))
 	if err == nil {
 		schema, problems := configschema.Parse(raw)
@@ -309,6 +358,8 @@ func packageResources(dir string) (componentresources.Resources, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return g, err
 	}
+
+	// 2. 读取可选的文案目录，只把 JSON 文件加入待编译资源。
 	files, err := os.ReadDir(filepath.Join(dir, "i18n"))
 	if errors.Is(err, os.ErrNotExist) {
 		return g, nil

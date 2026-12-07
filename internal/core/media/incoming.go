@@ -273,6 +273,7 @@ func (s *Store) releaseIncomingSession(sessionKey string) {
 
 // sweepIncoming 回收到期权限和无保留者的入站对象，保留仍在取件的对象。调用方须持有 s.mu。
 func (s *Store) sweepIncoming() {
+	// 1. 撤销过期令牌，按入站对象记录仍持有权限的 Session。
 	now := s.now()
 	live := make(map[*incomingObject]map[string]bool)
 	for id, access := range s.incomingTokens {
@@ -285,12 +286,15 @@ func (s *Store) sweepIncoming() {
 		}
 		live[access.object][access.sessionKey] = true
 	}
+
+	// 2. 先撤销失效的配额记账，再回收无保留者的对象；取件和发送仍在进行时保留对象。
 	for id, object := range s.incoming {
 		for sessionKey := range object.charges {
 			if !live[object][sessionKey] {
 				s.uncharge(object, sessionKey)
 			}
 		}
+
 		// 取件和发送期间保留对象，由对应的完成路径发布结果或释放租约。
 		if object.fetching != nil || object.leases > 0 {
 			continue
@@ -298,6 +302,7 @@ func (s *Store) sweepIncoming() {
 		if len(live[object]) > 0 || (!object.issued && now.Before(object.expires)) {
 			continue
 		}
+
 		if object.fetched {
 			s.remove(object.file.Path)
 		}

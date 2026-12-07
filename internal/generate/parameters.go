@@ -14,6 +14,7 @@ func (s *scan) handlerParamNames(info *types.Info, paths []string) {
 	if s.adapterProject {
 		return
 	}
+
 	conflicts := make(map[string]bool)
 	for _, path := range paths {
 		if path == sdkPath {
@@ -21,6 +22,7 @@ func (s *scan) handlerParamNames(info *types.Info, paths []string) {
 		}
 		for _, file := range s.syntax[path] {
 			ast.Inspect(file, func(node ast.Node) bool {
+				// 1. 从签名与声明位置生成函数标识，供运行时按同一标识查询。
 				var signature *types.Signature
 				var key string
 				switch fn := node.(type) {
@@ -55,6 +57,8 @@ func (s *scan) handlerParamNames(info *types.Info, paths []string) {
 				default:
 					return true
 				}
+
+				// 2. 只采集命令与续接 Handler 的业务参数，跳过 Context；未命名参数和下划线保留空位。
 				params := signature.Params()
 				if params.Len() == 0 {
 					return true
@@ -67,12 +71,15 @@ func (s *scan) handlerParamNames(info *types.Info, paths []string) {
 				if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != sdkPath || !slices.Contains([]string{"CommandContext", "ContinuationContext"}, named.Obj().Name()) {
 					return true
 				}
+
 				names := make([]string, params.Len()-1)
 				for i := range names {
 					if name := params.At(i + 1).Name(); name != "_" {
 						names[i] = name
 					}
 				}
+
+				// 3. 登记参数名；同一标识对应多个 Handler 时舍弃整组映射。
 				if s.paramNames == nil {
 					s.paramNames = make(map[string][]string)
 				}

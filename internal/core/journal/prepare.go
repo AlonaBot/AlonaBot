@@ -164,53 +164,70 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 
 	// 3. 运行槽确认旧写入者退出并归还资源后，再核对跨代次系统锁。
-	r.stopAttempted = true
-	if err := o.opt.Stop(ctx, pluginID, stopReason(operationType)); err != nil {
-		return r, err
-	}
-	r.oldStopped = true
-	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
-		return r, err
-	}
-	if err := checkRuntime(pluginDir); err != nil {
-		return r, err
-	}
-	if err := o.save(ctx, r, state.JournalStoppedOld); err != nil {
+	if err := o.stopForCandidate(ctx, r, pluginID, pluginDir, operationType); err != nil {
 		return r, err
 	}
 
 	// 4. 数据库独立准备后登记代次。初始快照使用空对象，避免明文落入状态库。
-	if err := o.prepareDatabase(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), sourceGeneration); err != nil {
-		return r, err
-	}
-	if err := o.opt.Store.AddGeneration(ctx, pluginID, r.Generation, emptyConfig); err != nil {
-		return r, err
-	}
-	r.generationOwned = true
-	// Pending、旧代次与其他候选的快照持续保护已有 secret 引用。
-	if err := o.save(ctx, r, state.JournalCandidateReady); err != nil {
+	if err := o.prepareCandidateStorage(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), pluginID, sourceGeneration); err != nil {
 		return r, err
 	}
 
 	// 5. supervisor 只运行到 PREPARED；候选不进入普通异常恢复或业务装配。
+	if err := o.prepareCandidateSession(ctx, r, spec); err != nil {
+		return r, err
+	}
+	return r, nil
+}
+
+// stopForCandidate 确认旧组件停止并核对跨代次系统锁，再持久化 stopped_old。
+func (o *Orchestrator) stopForCandidate(ctx context.Context, r *PreparedCandidate, pluginID, pluginDir string, operationType OperationType) error {
+	r.stopAttempted = true
+	if err := o.opt.Stop(ctx, pluginID, stopReason(operationType)); err != nil {
+		return err
+	}
+	r.oldStopped = true
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		return err
+	}
+	if err := checkRuntime(pluginDir); err != nil {
+		return err
+	}
+	return o.save(ctx, r, state.JournalStoppedOld)
+}
+
+// prepareCandidateStorage 准备候选数据库并登记新代次，再写入 candidate_ready 以便恢复。
+func (o *Orchestrator) prepareCandidateStorage(ctx context.Context, r *PreparedCandidate, database *pb.DatabaseDescriptor, pluginID, sourceGeneration string) error {
+	if err := o.prepareDatabase(ctx, r, database, sourceGeneration); err != nil {
+		return err
+	}
+	if err := o.opt.Store.AddGeneration(ctx, pluginID, r.Generation, emptyConfig); err != nil {
+		return err
+	}
+	r.generationOwned = true
+
+	// Pending、旧代次与其他候选的快照持续保护已有 secret 引用。
+	return o.save(ctx, r, state.JournalCandidateReady)
+}
+
+// prepareCandidateSession 将候选推进到 PREPARED。有候选数据库时先同步，再记录 prepared。
+func (o *Orchestrator) prepareCandidateSession(ctx context.Context, r *PreparedCandidate, spec supervisor.Spec) error {
 	if !r.KeepRunning() {
 		// 停用意图跨提交保留，候选激活仅完成生命周期，不发布 HTTP 或调度。
 		spec.HTTP, spec.Scheduler, spec.CommandsChanged = nil, nil, nil
 	}
-	r.Session, err = supervisor.Prepare(ctx, o.opt.Store, spec)
+	session, err := supervisor.Prepare(ctx, o.opt.Store, spec)
+	r.Session = session
 	if err != nil {
-		return r, err
+		return err
 	}
 	r.record.SessionID = append([]byte(nil), r.Session.Registration.SessionID...)
 	if r.Database != nil {
 		if err := persistDatabase(r.Database.DatabasePath); err != nil {
-			return r, err
+			return err
 		}
 	}
-	if err := o.save(ctx, r, state.JournalPrepared); err != nil {
-		return r, err
-	}
-	return r, nil
+	return o.save(ctx, r, state.JournalPrepared)
 }
 
 // takeStagedPackage 移入候选程序包，更新 Journal 的程序包引用和所有权，以及 spec 的可执行文件和 Bootstrap 程序包路径。
@@ -314,6 +331,7 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 		}
 		return config.Canonical([]byte(snapshot))
 	}
+
 	if kind == state.JournalReload || kind == state.JournalUpdate {
 		pending, found, err := o.opt.Config.Pending(ctx, id)
 		if err != nil {
@@ -322,16 +340,19 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 		if found {
 			return pending.ConfigJSON, nil
 		}
+
 		if kind == state.JournalReload {
 			pending, err := o.opt.Config.ImportSnapshot(ctx, id)
 			return pending.ConfigJSON, err
 		}
+
 		snapshot, err := o.opt.Store.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return nil, err
 		}
 		return config.Canonical([]byte(snapshot))
 	}
+
 	raw, err := os.ReadFile(filepath.Join(o.opt.DataDir, "plugins", id, config.SnapshotFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return []byte(emptyConfig), nil

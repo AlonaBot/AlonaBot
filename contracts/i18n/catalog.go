@@ -198,6 +198,7 @@ func (c *Catalog) Format(locales []string, key string, args map[string]string) (
 // Text 按 locales 选择文案并替换参数，未知键返回键名，缺少参数保留占位符。
 // 多余参数忽略；problems 按文案顺序和多余参数名字顺序描述问题，不含参数值。
 func (c *Catalog) Text(locales []string, key string, args map[string]string) (text string, problems []string) {
+	// 1. 先确认消息键存在，再选择匹配译文；缺少译文时使用源文本。
 	message, exists := c.messages[sourceLocale][key]
 	if !exists {
 		return key, []string{fmt.Sprintf("unknown message key %q", key)}
@@ -205,6 +206,8 @@ func (c *Catalog) Text(locales []string, key string, args map[string]string) (te
 	if translated, exists := c.messages[c.selectLocale(locales)][key]; exists {
 		message = translated
 	}
+
+	// 2. 按消息片段渲染文本，保留缺失参数的占位符并记录一次问题。
 	var output strings.Builder
 	used := make(map[string]bool)
 	for _, fragment := range message {
@@ -222,6 +225,8 @@ func (c *Catalog) Text(locales []string, key string, args map[string]string) (te
 		used[fragment.name] = true
 		output.WriteString(value)
 	}
+
+	// 3. 渲染结束后才知道哪些参数未使用，按名称顺序报告。
 	for _, name := range slices.Sorted(maps.Keys(args)) {
 		if !used[name] {
 			problems = append(problems, fmt.Sprintf("unexpected argument %q", name))

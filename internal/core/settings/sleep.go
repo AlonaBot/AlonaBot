@@ -97,6 +97,7 @@ func readSleep(n *node, key string, s *Settings) error {
 		s.Sleep.Plugins = policies
 		return nil
 	}
+
 	value, err := n.text()
 	if err != nil {
 		return err
@@ -108,6 +109,7 @@ func readSleep(n *node, key string, s *Settings) error {
 		s.Sleep.Mode = value
 		return nil
 	}
+
 	duration, err := sleepDuration(value)
 	if err != nil {
 		return n.fail(err)

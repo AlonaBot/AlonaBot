@@ -65,6 +65,7 @@ func scanProject(ctx context.Context, options generate.Options) (_ *projectScan,
 
 // readProject 读取和校验作者工程的包资源；静态 WebUI 在此生成归档清单。
 func readProject(ctx context.Context, options generate.Options) (*projectScan, error) {
+	// 1. 解析作者 manifest，确定工程是否有可执行入口。
 	raw, err := os.ReadFile(filepath.Join(options.Dir, projectFile))
 	if err != nil {
 		return nil, err
@@ -73,6 +74,7 @@ func readProject(ctx context.Context, options generate.Options) (*projectScan, e
 	if err != nil {
 		return nil, fmt.Errorf("plugin.yaml:1:1: %w", err)
 	}
+
 	process := project.Manifest.Role != manifest.RoleWebUI
 	if !process {
 		process, err = webUIHasSource(ctx, options)
@@ -80,10 +82,13 @@ func readProject(ctx context.Context, options generate.Options) (*projectScan, e
 			return nil, err
 		}
 	}
+
+	// 2. 收集与入口形态匹配的资源；静态 WebUI 另外生成独立包清单。
 	files, err := projectResources(options.Dir, project.Manifest, process)
 	if err != nil {
 		return nil, err
 	}
+
 	snapshot := &projectScan{project: project, manifest: raw, files: files}
 	if !process {
 		snapshot.staticManifest, err = manifest.Generate(project.Manifest, manifest.BuildInfo{ManifestVersion: 1, OS: "any", Arch: "any"})
@@ -97,6 +102,7 @@ func readProject(ctx context.Context, options generate.Options) (*projectScan, e
 
 // scan 收集组件绑定，并让归档资源采用同一次扫描的规范 Schema。
 func (snapshot *projectScan) scan(ctx context.Context, options generate.Options) error {
+	// 1. 把资源快照交给生成器，先返回扫描诊断或构造器缺失错误。
 	files := snapshot.files
 	options.Resources = maps.Clone(files)
 	options.Resources[projectFile] = snapshot.manifest
@@ -104,6 +110,7 @@ func (snapshot *projectScan) scan(ctx context.Context, options generate.Options)
 	if err != nil {
 		return err
 	}
+
 	if len(result.Diagnostics) != 0 {
 		diagnostics := make([]string, 0, len(result.Diagnostics))
 		for _, d := range result.Diagnostics {
@@ -114,8 +121,9 @@ func (snapshot *projectScan) scan(ctx context.Context, options generate.Options)
 	if result.Binding == nil {
 		return errors.New("entry package must declare a component constructor")
 	}
+
+	// 2. 记录生成结果，包资源与生成代码均采用同一份规范 Schema。
 	snapshot.generated = result
-	// 包资源与生成代码均采用同一份规范 schema。
 	if len(result.ConfigSchema) > 0 {
 		files["plugin_config_schema.json"] = result.ConfigSchema
 	}
@@ -153,6 +161,8 @@ func webUIHasSource(ctx context.Context, options generate.Options) (bool, error)
 func projectResources(dir string, project *manifest.Manifest, process bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	names := map[string]string{}
+
+	// 1. 建立共用的资源读取规则，所有来源按同一套路径和文件类型约束入包。
 	add := func(name string, info fs.FileInfo) error {
 		if err := manifest.ValidateRelPath(name); err != nil {
 			return err
@@ -160,17 +170,20 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		if err := checkHardlink(filepath.Join(dir, filepath.FromSlash(name)), info); err != nil {
 			return err
 		}
+
 		folded := strings.ToLower(name)
 		if previous, ok := names[folded]; ok && previous != name {
 			return fmt.Errorf("case-conflicting resource paths %q and %q", previous, name)
 		}
 		names[folded] = name
+
 		if info.IsDir() {
 			return nil
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("resource %q must be a regular file or directory", name)
 		}
+
 		raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 		if err != nil {
 			return err
@@ -182,6 +195,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		if err := manifest.ValidateRelPath(name); err != nil {
 			return err
 		}
+
 		for parent := name; parent != "."; parent = filepath.ToSlash(filepath.Dir(parent)) {
 			info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(parent)))
 			if err != nil {
@@ -191,6 +205,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 				return fmt.Errorf("resource path %q contains a symbolic link", name)
 			}
 		}
+
 		return filepath.Walk(filepath.Join(dir, filepath.FromSlash(name)), func(path string, info fs.FileInfo, err error) error {
 			if err != nil {
 				return err
@@ -202,6 +217,8 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			return add(filepath.ToSlash(relative), info)
 		})
 	}
+
+	// 2. 根据角色与入口类型收录页面资产、配置 Schema 和翻译资源。
 	if project.Role == manifest.RoleWebUI {
 		if err := walk(project.Assets); err != nil {
 			return nil, err
@@ -210,12 +227,14 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			return nil, fmt.Errorf("%s/index.html is missing", project.Assets)
 		}
 	}
+
 	if process {
 		if project.Role == manifest.RoleAdapter {
 			if _, err := os.Stat(filepath.Join(dir, "adapter_config_schema.json")); err != nil {
 				return nil, fmt.Errorf("adapter_config_schema.json:1:1: %w", err)
 			}
 		}
+
 		resources := []string{"plugin_config_schema.json", "adapter_config_schema.json", "i18n"}
 		if project.Role != manifest.RoleWebUI {
 			resources = append(resources, "assets")
@@ -229,6 +248,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			if err := walk(name); err != nil {
 				return nil, err
 			}
+
 			if name == "i18n" {
 				if _, ok := files["i18n/en-US.json"]; !ok {
 					return nil, errors.New("i18n/en-US.json: source catalog is missing")
@@ -236,9 +256,12 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			}
 		}
 	}
+
+	// 3. 核对目标版本的发行说明，再收录发行资源。
 	if err := releasenotes.CheckPackage(dir, project.Version); err != nil {
 		return nil, err
 	}
+
 	for _, name := range []string{"LICENSE", manifest.ChangelogFile, manifest.ChangelogDirectory} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); errors.Is(err, os.ErrNotExist) {
 			continue
@@ -249,6 +272,8 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			return nil, err
 		}
 	}
+
+	// 4. 读取 Schema 引用的示例图片并核对内容类型，最后收录 manifest 声明的图标。
 	for _, schemaName := range []string{"plugin_config_schema.json", "adapter_config_schema.json"} {
 		raw, exists := files[schemaName]
 		if !exists {
@@ -258,10 +283,12 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 		if len(problems) != 0 {
 			return nil, fmt.Errorf("%s: %v", schemaName, problems)
 		}
+
 		for _, name := range schema.ExampleImages() {
 			if err := walk(name); err != nil {
 				return nil, fmt.Errorf("%s:%s: %w", schemaName, configschema.ExampleImageLocation(raw, name), err)
 			}
+
 			content, exists := files[name]
 			if !exists {
 				return nil, fmt.Errorf("%s:%s: image %q must be a regular file", schemaName, configschema.ExampleImageLocation(raw, name), name)
@@ -271,6 +298,7 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 			}
 		}
 	}
+
 	if project.Icon != "" {
 		if err := walk(project.Icon); err != nil {
 			return nil, err

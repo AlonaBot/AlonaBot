@@ -113,7 +113,7 @@ type UpdateResult struct {
 	Warnings []string `json:"warnings,omitempty"`
 }
 
-// Update 验证来源、pin 与降版影响，再移交暂存的安装包。
+// Update 更新已安装组件，并返回候选安装包的预检警告。
 func (s *Service) Update(ctx context.Context, id string, req InstallRequest, manualMigrationApproved bool) (result UpdateResult, err error) {
 	defer finish(&err)
 	doneWork, err := s.lifecycle.tryBeginWork()
@@ -121,7 +121,8 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		return result, err
 	}
 	defer doneWork()
-	// 源码构建在目录锁外完成；未给出来源时构建已绑定的 GitHub 来源，安装包来源随后照常核对。
+
+	// 1. 在目录锁外完成可选的源码构建。请求未指定来源时，使用已安装组件绑定的 GitHub 仓库。
 	if req.Build {
 		if req.Source == "" {
 			in, err := s.installed(ctx, id)
@@ -135,6 +136,8 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		}
 		defer func() { err = errors.Join(err, req.built.remove()) }()
 	}
+
+	// 2. 持目录锁和组件锁确定更新来源并预检归档；源码构建的安装包仍须核对来源绑定。
 	s.catalog.Lock()
 	defer s.catalog.Unlock()
 	unlock := s.lock(id)
@@ -164,6 +167,8 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	}
 	defer func() { err = errors.Join(err, staged.Discard()) }()
 	result.Warnings = staged.Warnings
+
+	// 3. 核对候选身份、来源、入口点和 pin，并检查依赖与降版影响；有受影响组件时先取得确认。
 	m := staged.Manifest
 	if err := checkWebUIVersion(m); err != nil {
 		return result, err
@@ -193,6 +198,8 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	if err := s.dependencies(ctx, m); err != nil {
 		return result, err
 	}
+
+	// 4. 根据 Active 和 WebUI 入口点选择直接替换或候选切换。直接替换也须先核对迁移限制。
 	active, err := s.opt.Store.Active(ctx, id)
 	if err != nil {
 		return result, err
@@ -210,6 +217,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		if previous.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal {
 			return result, precondition("NEEDS_MANUAL_MIGRATION")
 		}
+
 		if _, err := staged.MoveTo(s.opt.Packages); err != nil {
 			return result, err
 		}
@@ -218,7 +226,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	return result, s.opt.Candidates.Update(ctx, id, staged, manualMigrationApproved)
 }
 
-// Rollback 按目标保留代次检查依赖与丢弃写入的确认，再交给候选编排器。
+// Rollback 将组件切回指定保留代次，丢弃该代次之后的本地写入须经确认。
 func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, manualMigrationApproved bool) (err error) {
 	defer finish(&err)
 	doneWork, err := s.lifecycle.tryBeginWork()
@@ -226,6 +234,8 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 		return err
 	}
 	defer doneWork()
+
+	// 1. 在目录锁和组件锁内读取目标代次的安装包声明，排除开发组件及不属于该组件的代次。
 	s.catalog.Lock()
 	defer s.catalog.Unlock()
 	unlock := s.lock(id)
@@ -251,6 +261,8 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	if err != nil {
 		return err
 	}
+
+	// 2. 将回退、写入丢弃及依赖影响交给调用方确认。
 	affected, err := s.affected(ctx, in, m.Version)
 	if err != nil {
 		return err
@@ -258,6 +270,8 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	if !confirm {
 		return &ErrNeedsConfirm{Affected: append([]string{"rollback to generation: " + generation, "discard local writes after generation: " + generation}, affected...)}
 	}
+
+	// 3. 确认后验证目标声明的依赖，再将指定代次交给候选编排器。
 	if err := s.checkCycles(ctx, m, nil); err != nil {
 		return err
 	}
@@ -269,6 +283,7 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 
 // rollbackManifest 校验回退代次仍受保留，再读取该代次程序包的声明。
 func (s *Service) rollbackManifest(ctx context.Context, in state.Install, generation string) (*manifest.Manifest, error) {
+	// 1. 核对目标代次仍在保留列表内，且与当前 Active 不同。
 	retained, err := s.opt.Store.Retained(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
@@ -280,6 +295,8 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 	if generation == active || !slices.Contains(retained, generation) {
 		return nil, precondition("rollback requires a retained generation other than active")
 	}
+
+	// 2. 用目标代次已提交的版本和构建摘要定位安装包，再读取声明。
 	records, err := s.opt.Store.Journals(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
@@ -288,6 +305,7 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 		if record.Phase != state.JournalCommitted || record.NewGeneration != generation {
 			continue
 		}
+
 		in.Version, in.BuildDigest = record.Version, record.BuildDigest
 		raw, err := os.ReadFile(filepath.Join(s.directory(in), "plugin.yaml"))
 		if err != nil {
@@ -299,5 +317,6 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 		}
 		return parsed.Manifest, nil
 	}
+
 	return nil, precondition("retained generation has no committed program snapshot")
 }

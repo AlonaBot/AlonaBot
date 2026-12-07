@@ -35,6 +35,7 @@ func (storedReply) TableName() string { return "reply_decoration" }
 // OpenReplyStore 在持有 Core 实例锁时创建本次运行的关联库，清理上次 Session 遗留的数据。
 // 连接只保留 SQLite 有界页缓存，历史消息按键查询；现有 Core 状态库保持独立。
 func (s *Service) OpenReplyStore(dir string) error {
+	// 1. 移除上次运行的关联库及辅助文件，确保新 Session 不继承旧关联。
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create reply runtime directory: %w", err)
 	}
@@ -44,6 +45,8 @@ func (s *Service) OpenReplyStore(dir string) error {
 			return fmt.Errorf("remove previous reply database: %w", err)
 		}
 	}
+
+	// 2. 以独占文件和单连接初始化本次运行的关联库，成功后才供消息服务使用。
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("create reply database: %w", err)
@@ -51,6 +54,7 @@ func (s *Service) OpenReplyStore(dir string) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
+
 	uri := (&url.URL{Scheme: "file", Path: path}).String()
 	db, err := gorm.Open(sqlite.Open(uri), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -62,6 +66,7 @@ func (s *Service) OpenReplyStore(dir string) error {
 	}
 	conn.SetMaxOpenConns(1)
 	conn.SetMaxIdleConns(1)
+
 	if err := db.Exec(replySchema).Error; err != nil {
 		return errors.Join(fmt.Errorf("initialize reply database: %w", err), conn.Close())
 	}

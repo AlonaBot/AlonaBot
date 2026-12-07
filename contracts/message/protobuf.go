@@ -58,6 +58,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	if err := Error(s); err != nil {
 		return nil, fmt.Errorf("encode message: %w", err)
 	}
+
 	out := &pb.Segment{}
 	switch v := s.(type) {
 	case MarkdownSegment:
@@ -78,6 +79,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		if v.Duration < 0 {
 			return nil, fmt.Errorf("video duration must not be negative")
 		}
+
 		src, err := EncodeMedia(v.Source)
 		if err != nil {
 			return nil, err
@@ -87,6 +89,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		if v.Duration < 0 {
 			return nil, fmt.Errorf("voice duration must not be negative")
 		}
+
 		src, err := EncodeMedia(v.Source)
 		if err != nil {
 			return nil, err
@@ -105,6 +108,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		if err != nil {
 			return nil, err
 		}
+
 		// 仅对原先省略目标且句柄未改动的引用恢复省略，跨目标发送仍保留原会话和实例。
 		if v.ref == v.Ref && SessionFromProto(target) == SessionFromProto(enclosingTarget) && target.AdapterInstanceId == enclosingTarget.GetAdapterInstanceId() {
 			target = nil
@@ -146,6 +150,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	default:
 		return nil, fmt.Errorf("missing message segment")
 	}
+
 	return out, nil
 }
 

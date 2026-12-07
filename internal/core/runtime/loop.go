@@ -109,13 +109,17 @@ func (c *Runtime) sendExit(event componentExit) bool {
 
 // Loop 接手启动期运行槽，直至 Core 取消、生命周期请求或不可恢复的退出。
 func (c *Runtime) Loop(ctx context.Context, shutdown <-chan struct{}, httpErrors <-chan error) error {
+	// 1. 接管现有运行槽以及媒体回收和休眠检查的计时器。
 	ctx, cancelLoop := context.WithCancel(ctx)
 	defer cancelLoop()
 	c.observeNewSlots()
+
 	ticker := time.NewTicker(c.values.MediaTTL)
 	defer ticker.Stop()
 	idleTicker := time.NewTicker(IdleCheckInterval)
 	defer idleTicker.Stop()
+
+	// 2. 串行调度生命周期事件和管理操作，设置变化所需的唤醒交给循环外执行。
 	publishedSleep := c.settings.Settings().Sleep
 	for {
 		if current := c.settings.Settings().Sleep; !reflect.DeepEqual(publishedSleep, current) {
@@ -126,6 +130,7 @@ func (c *Runtime) Loop(ctx context.Context, shutdown <-chan struct{}, httpErrors
 				}
 			})
 		}
+
 		select {
 		case <-ctx.Done():
 			return nil
@@ -148,6 +153,7 @@ func (c *Runtime) Loop(ctx context.Context, shutdown <-chan struct{}, httpErrors
 			err := op.apply(operationContext)
 			stopCancel()
 			cancel()
+
 			c.observeNewSlots()
 			publishedSleep = c.settings.Settings().Sleep
 			op.result <- operationResult{err: err, sleepChanged: !reflect.DeepEqual(sleep, publishedSleep)}

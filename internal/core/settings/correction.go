@@ -54,6 +54,8 @@ func coreSchema() (*configschema.Schema, map[string]configField, *node, error) {
 // defaultFields 从 Defaults 派生字段声明，加入现有解析器要求的类型和取值约束。
 func defaultFields(object *node, path string) map[string]any {
 	fields := make(map[string]any)
+
+	// 1. 跳过元数据，根据默认值推导字段类型；动态键容器保留为字典。
 	for _, field := range object.members {
 		if strings.HasPrefix(field.key, "$") {
 			continue
@@ -62,6 +64,7 @@ func defaultFields(object *node, path string) map[string]any {
 		if path != "" {
 			name = path + "." + name
 		}
+
 		declaration := map[string]any{"default": json.RawMessage(field.value.encode())}
 		switch field.value.delimiter {
 		case '{':
@@ -83,6 +86,8 @@ func defaultFields(object *node, path string) map[string]any {
 				declaration["type"] = "string"
 			}
 		}
+
+		// 2. 加入解析器需要的取值约束和秘密字段声明。
 		if name == "log.level" {
 			declaration["options"] = []string{"debug", "info", "warn", "error", "critical"}
 		}
@@ -99,6 +104,7 @@ func defaultFields(object *node, path string) map[string]any {
 			}
 			declaration["slider"] = map[string]any{"min": min, "max": json.Number("9223372036854775807")}
 		}
+
 		if name == "github_api_base" {
 			declaration["description"] = "GitHub Release API base and trust root for archive digests. Use only a trusted HTTPS GitHub API proxy; empty uses the official API."
 		}
@@ -160,6 +166,7 @@ func expandFields(object *node, fields map[string]configField, path string, reco
 
 // expandField 就地展开声明字段及其子节点的环境引用。变量缺失时重置节点，并在校正记录中隐藏秘密原值。
 func expandField(value *node, field configField, path string, records *[]configschema.Correction, unknown *[]string) {
+	// 1. 解析当前节点的环境引用；缺失时交给校正器恢复默认值。
 	if text, ok := value.value.(string); ok && environmentReference.MatchString(text) {
 		resolved, exists := os.LookupEnv(text[2 : len(text)-1])
 		if exists {
@@ -173,9 +180,12 @@ func expandField(value *node, field configField, path string, records *[]configs
 			value.value = nil // 交给共享校正器按缺失值补齐 default。
 		}
 	}
+
+	// 2. 按字段声明继续访问嵌套值，收集未知模板而不解析它们的内容。
 	if field.Type == "object" && value.delimiter == '{' {
 		expandFields(value, field.Items, path, records, unknown)
 	}
+
 	if field.Type == "template" && value.delimiter == '{' {
 		for _, member := range value.members {
 			template, known := field.Templates[member.key]
@@ -186,9 +196,11 @@ func expandField(value *node, field configField, path string, records *[]configs
 			}
 		}
 	}
+
 	if field.Type == "dict" {
 		expandDictionary(value, path, records)
 	}
+
 	if field.Type == "list" || field.Type == "template_list" {
 		element := configField{Type: "string"}
 		if field.Type == "template_list" {
@@ -196,6 +208,7 @@ func expandField(value *node, field configField, path string, records *[]configs
 		} else if field.Items != nil {
 			element = configField{Type: "object", Items: field.Items}
 		}
+
 		if value.delimiter != '[' && (element.Type == "object" || element.Type == "template") {
 			expandField(value, element, path, records, unknown)
 		}
@@ -286,6 +299,7 @@ func pruneField(value *node, field configField) {
 	if field.Type == "object" && value.delimiter == '{' {
 		pruneFields(value, field.Items)
 	}
+
 	if field.Type == "template" && value.delimiter == '{' {
 		value.members = slices.DeleteFunc(value.members, func(member member) bool {
 			template, known := field.Templates[member.key]
@@ -295,6 +309,7 @@ func pruneField(value *node, field configField) {
 			return !known
 		})
 	}
+
 	if field.Type == "list" || field.Type == "template_list" {
 		if value.delimiter != '[' {
 			if field.Type == "template_list" {
@@ -303,6 +318,7 @@ func pruneField(value *node, field configField) {
 				pruneField(value, configField{Type: "object", Items: field.Items})
 			}
 		}
+
 		for _, child := range value.elements {
 			element := configField{Type: "object", Items: field.Items}
 			if field.Type == "template_list" {

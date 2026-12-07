@@ -21,11 +21,13 @@ type componentOptionSchemas struct {
 
 // OptionSchema 从组件本次资源或持久安装读取指定类别的配置 Schema。
 func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
+	// 1. 以当前 Active 为准查缓存，只返回与该代次相符的配置 Schema。
 	ctx := context.Background()
 	active, err := a.store.Active(ctx, componentID)
 	if err != nil || active == "" {
 		return nil, false
 	}
+
 	current := a.schemaFor(componentID)
 	var schema *configschema.Schema
 	var filename string
@@ -42,6 +44,8 @@ func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) 
 	if current.generation == active {
 		return schema, schema != nil
 	}
+
+	// 2. 缓存代次不符时读取对应类别的声明。
 	// Core 重启后停用组件没有 Session，从 Active 安装包或开发资源读取声明。
 	in, err := a.store.GetInstall(ctx, componentID)
 	if err != nil || in.Uninstalled {
@@ -65,6 +69,7 @@ func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) 
 			return nil, false
 		}
 	}
+
 	if len(raw) == 0 {
 		return nil, false
 	}
@@ -94,6 +99,7 @@ func optionSchemas(resources componentresources.Resources) (componentOptionSchem
 
 // ProfileSchema 读取指定代次的配置声明，保留读取和解析错误。
 func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*configschema.Schema, error) {
+	// 1. 只取指定代次的缓存；未提供代次时视为没有声明。
 	if active == "" {
 		return nil, nil
 	}
@@ -101,6 +107,8 @@ func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*config
 	if schemas.generation == active {
 		return schemas.config, nil
 	}
+
+	// 2. 缓存未命中时，从开发资源或匹配安装记录的程序包读取配置 Schema。
 	installed, err := a.store.GetInstall(ctx, id)
 	if err != nil {
 		return nil, err
@@ -121,6 +129,8 @@ func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*config
 	if err != nil {
 		return nil, err
 	}
+
+	// 3. 缺少声明时返回 nil，有内容时返回解析结果或错误。
 	if len(raw) == 0 {
 		return nil, nil
 	}

@@ -38,15 +38,29 @@ func (o *managementOptions) flags(command *cobra.Command) {
 
 // managementCommands 构造组件安装、状态变更、实例和其他管理命令。
 func managementCommands(code *int) []*cobra.Command {
+	// 1. 将组件列表查询登记为只读管理命令。
 	listOptions := &managementOptions{}
 	list := &cobra.Command{Use: "list", Short: "List installed components", Args: cobra.NoArgs}
 	listOptions.flags(list)
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
 		return managementCall(cmd, code, listOptions, http.MethodGet, "/api/v1/packages", nil)
 	}
+
+	// 2. 按登记顺序构造管理员、Adapter、Profile 和休眠策略命令。
+	admin := administratorCommand(code)
+	adapter := adapterManagementCommand(code)
+	commands := []*cobra.Command{list, admin, adapter, profileCommand(code), sleepPolicyCommand(code)}
+
+	// 3. 追加有独立参数的组件操作命令。
+	return append(commands, packageActionCommands(code)...)
+}
+
+// administratorCommand 构造共用管理连接参数的管理员增删与查询命令。
+func administratorCommand(code *int) *cobra.Command {
 	adminOptions := &managementOptions{}
 	admin := &cobra.Command{Use: "admin", Short: "Manage Core administrators", Args: cobra.NoArgs}
 	adminOptions.flags(admin)
+
 	for _, action := range []string{"add", "remove"} {
 		command := &cobra.Command{Use: action + " <adapter_id>:<external_user_id>", Short: "Update Core administrators", Args: cobra.ExactArgs(1)}
 		command.RunE = func(cmd *cobra.Command, args []string) error {
@@ -56,12 +70,21 @@ func managementCommands(code *int) []*cobra.Command {
 		}
 		admin.AddCommand(command)
 	}
+
 	admin.AddCommand(&cobra.Command{Use: "list", Short: "List Core administrators", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		return managementCall(cmd, code, adminOptions, http.MethodGet, "/api/v1/admins", nil)
 	}})
+	return admin
+}
+
+// adapterManagementCommand 构造 Adapter 实例管理和调试命令，子命令沿用同一管理连接参数。
+func adapterManagementCommand(code *int) *cobra.Command {
+	// 1. 在 Adapter 父命令绑定公共管理连接参数。
 	adapterOptions := &managementOptions{}
 	adapter := &cobra.Command{Use: "adapter", Short: "Manage Adapter instance configuration", Args: cobra.NoArgs}
 	adapterOptions.flags(adapter)
+
+	// 2. 登记实例创建与生命周期操作。
 	instance := &cobra.Command{Use: "instance", Short: "Create or delete Adapter instances", Args: cobra.NoArgs}
 	var configFile string
 	var confirmInstance bool
@@ -88,6 +111,7 @@ func managementCommands(code *int) []*cobra.Command {
 		}{args[0], args[1], config, confirmInstance})
 	}
 	instance.AddCommand(create)
+
 	for _, action := range []string{"delete", "start", "stop"} {
 		command := &cobra.Command{Use: action + " <instance-id>", Short: "Manage an Adapter instance", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			return managementCall(cmd, code, adapterOptions, http.MethodPost, "/api/v1/adapter/instances/"+action, struct {
@@ -96,10 +120,18 @@ func managementCommands(code *int) []*cobra.Command {
 		}}
 		instance.AddCommand(command)
 	}
+
+	// 3. 追加 Adapter 与实例的调试命令，再挂载完整的实例命令。
 	adapterDebugCommands(adapter, instance, adapterOptions, code)
 	adapter.AddCommand(instance)
-	commands := []*cobra.Command{list, admin, adapter, profileCommand(code), sleepPolicyCommand(code)}
+	return adapter
+}
+
+// packageActionCommands 构造组件操作命令，每条命令独立保存参数并发起管理 API 请求。
+func packageActionCommands(code *int) []*cobra.Command {
+	var commands []*cobra.Command
 	for _, action := range []string{"install", "enable", "disable", "restart", "uninstall", "pin", "reload", "update", "rollback"} {
+		// 1. 按操作开放参数，限定执行回调接收的参数形状。
 		options := &managementOptions{}
 		var yes, replace, purgeData, purgeAll, manualMigrationApproved bool
 		var source, archive string
@@ -133,6 +165,8 @@ func managementCommands(code *int) []*cobra.Command {
 			command.Use = "rollback <id> <generation>"
 			command.Args = cobra.ExactArgs(2)
 		}
+
+		// 2. 构造管理请求；安装和更新还需从参数解析候选来源。
 		command.RunE = func(cmd *cobra.Command, args []string) error {
 			request := map[string]any{"confirm": yes}
 			if manualMigrationApproved {
@@ -161,6 +195,7 @@ func managementCommands(code *int) []*cobra.Command {
 				}
 				request["purge"] = purge
 			}
+
 			var body any = request
 			if action == "install" || action == "update" {
 				selectedArchive := archive
@@ -193,8 +228,10 @@ func managementCommands(code *int) []*cobra.Command {
 					request["install"] = candidate
 				}
 			}
+
 			return managementCall(cmd, code, options, http.MethodPost, "/api/v1/packages/"+action, body)
 		}
+
 		commands = append(commands, command)
 	}
 	return commands
@@ -202,6 +239,7 @@ func managementCommands(code *int) []*cobra.Command {
 
 // discoverInstallArchive 只读定位安装输入，包内身份与归档预检交给管理服务。
 func discoverInstallArchive(argument string) (string, string, error) {
+	// 显式参数优先按本地文件解释，其次按发行包中的组件 ID 查找。
 	if argument != "" {
 		info, err := os.Stat(argument)
 		if err == nil && info.Mode().IsRegular() {
@@ -213,6 +251,7 @@ func discoverInstallArchive(argument string) (string, string, error) {
 		if _, err := validate.PluginID(argument); err != nil {
 			return "", "", err
 		}
+
 		executable, err := os.Executable()
 		if err != nil {
 			return "", "", err
@@ -220,6 +259,8 @@ func discoverInstallArchive(argument string) (string, string, error) {
 		archive, err := bundledInstallArchive(filepath.Join(filepath.Dir(executable), "packages"), argument)
 		return archive, argument, err
 	}
+
+	// 未给参数时以当前目录为搜索根，有工程 manifest 时改用 bin。搜索也包含根目录的直接子目录。
 	directory, err := os.Getwd()
 	if err != nil {
 		return "", "", err
@@ -234,6 +275,7 @@ func discoverInstallArchive(argument string) (string, string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", "", err
 	}
+
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		return "", "", fmt.Errorf("search packages in %s; candidates: []: %w", directory, err)
@@ -244,6 +286,7 @@ func discoverInstallArchive(argument string) (string, string, error) {
 			directories = append(directories, filepath.Join(directory, entry.Name()))
 		}
 	}
+
 	var candidates []string
 	for _, dir := range directories {
 		archives, err := platformArchives(dir)
@@ -252,6 +295,7 @@ func discoverInstallArchive(argument string) (string, string, error) {
 		}
 		candidates = append(candidates, archives...)
 	}
+
 	if len(candidates) != 1 {
 		return "", "", fmt.Errorf("expected one package for %s/%s in %s; candidates: %v", runtime.GOOS, runtime.GOARCH, directory, candidates)
 	}
@@ -323,6 +367,7 @@ func managementCall(cmd *cobra.Command, code *int, opt *managementOptions, metho
 
 // client 按 CLI 参数和本地默认位置解析管理连接及凭据。
 func (o *managementOptions) client(required bool) (*managementClient, error) {
+	// 1. 读取数据目录的监听配置与 base_url；缺失文件时沿用 Core 默认值。
 	defaults := settings.Defaults()
 	configuration := struct {
 		Listen  string `json:"listen"`
@@ -337,6 +382,7 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 			return nil, fmt.Errorf("read Core settings: %w", err)
 		}
 	}
+
 	expand := func(value string) (string, error) {
 		if strings.HasPrefix(value, "${") && strings.HasSuffix(value, "}") {
 			name := strings.TrimSuffix(strings.TrimPrefix(value, "${"), "}")
@@ -348,6 +394,8 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 		}
 		return value, nil
 	}
+
+	// 2. base_url 提供请求 Host；本机 URL 决定实际连接地址。
 	controlled, err := expand(configuration.BaseURL)
 	if err != nil {
 		return nil, err
@@ -356,6 +404,7 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 	if err != nil || controlledURL.Host == "" {
 		return nil, errors.New("base_url must be an absolute URL")
 	}
+
 	address := o.adminURL
 	if address == "" {
 		listen, err := expand(configuration.Listen)
@@ -379,6 +428,8 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 	if !strings.EqualFold(hostname, "localhost") && !net.ParseIP(hostname).IsLoopback() {
 		return nil, errors.New("admin URL must be local; use ssh or docker exec for remote Core")
 	}
+
+	// 3. 读取同一数据目录的管理凭据，并按调用方要求核对是否必需。
 	content, err = os.ReadFile(filepath.Join(o.dataDir, "admin_token"))
 	if err != nil && (required || !errors.Is(err, os.ErrNotExist)) {
 		return nil, fmt.Errorf("read admin token; run admin-token reset if missing: %w", err)
@@ -387,6 +438,7 @@ func (o *managementOptions) client(required bool) (*managementClient, error) {
 	if required && token == "" {
 		return nil, errors.New("admin token file is empty; run admin-token reset")
 	}
+
 	return &managementClient{base: base, host: controlledURL.Host, token: token}, nil
 }
 
@@ -408,6 +460,7 @@ func (c *managementClient) request(ctx context.Context, method, path string, bod
 
 // open 发送带管理认证的 HTTP 请求，由调用方关闭返回的响应体。
 func (c *managementClient) open(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	// 1. 编码请求体并按管理客户端配置绑定 URL、Host 和认证头。
 	var reader io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -416,6 +469,7 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 		}
 		reader = bytes.NewReader(raw)
 	}
+
 	address := *c.base
 	endpoint, err := url.Parse(path)
 	if err != nil {
@@ -423,6 +477,7 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 	}
 	address.Path = strings.TrimSuffix(address.Path, "/") + endpoint.Path
 	address.RawQuery = endpoint.RawQuery
+
 	request, err := http.NewRequestWithContext(ctx, method, address.String(), reader)
 	if err != nil {
 		return nil, err
@@ -432,6 +487,8 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
+
+	// 2. 发出请求并保留原端点的响应；成功时由调用方读、关响应体。
 	client := *http.DefaultClient
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := client.Do(request)
@@ -441,6 +498,8 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 	if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices {
 		return response, nil
 	}
+
+	// 3. 读取并关闭失败响应，保留跳转地址或管理 API 返回的错误信息。
 	raw, readErr := io.ReadAll(response.Body)
 	if err := errors.Join(readErr, response.Body.Close()); err != nil {
 		return nil, fmt.Errorf("read management response: %w", err)
@@ -448,6 +507,7 @@ func (c *managementClient) open(ctx context.Context, method, path string, body a
 	if response.StatusCode >= http.StatusMultipleChoices && response.StatusCode < http.StatusBadRequest {
 		return nil, fmt.Errorf("management API %s: redirect to %q refused", response.Status, response.Header.Get("Location"))
 	}
+
 	var detail struct {
 		Code        string   `json:"code"`
 		SafeMessage string   `json:"safe_message"`

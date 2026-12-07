@@ -21,6 +21,7 @@ const i18nExtension = ".json"
 
 // readI18n 读取翻译目录并按注册声明核对语言资源。
 func (s *scan) readI18n() error {
+	// 1. 从调用方资源快照或工程目录收集翻译文件。
 	files := make(map[string][]byte)
 	if s.resources != nil {
 		for name, raw := range s.resources {
@@ -51,6 +52,7 @@ func (s *scan) readI18n() error {
 			files[entry.Name()] = data
 		}
 	}
+
 	// 存在 i18n 目录时必须提供源语言；Parse 的空输入留给无资源的组件。
 	if len(files) == 0 {
 		s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{
@@ -58,6 +60,8 @@ func (s *scan) readI18n() error {
 		})
 		return nil
 	}
+
+	// 2. 记录词典快照，并将解析问题转换为带文件和消息键的生成诊断。
 	s.i18nFiles = files
 	_, problems := i18n.Parse(files)
 	for _, problem := range problems {
@@ -127,11 +131,13 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 
 // translationCall 从类型已解析的调用中提取翻译键或默认文案。
 func (s *scan) translationCall(info *types.Info, call *ast.CallExpr, keyIndex int, messages map[string]string) {
+	// 1. 找到可静态核对的消息键及对应的源语言消息。
 	if len(call.Args) == 1 {
 		if _, tuple := info.Types[call.Args[0]].Type.(*types.Tuple); tuple {
 			return // 多返回值表达式中的键来自运行时，没有独立的常量 AST 实参。
 		}
 	}
+
 	key, ok := stringConstant(info, call.Args[keyIndex])
 	if !ok {
 		return
@@ -141,11 +147,14 @@ func (s *scan) translationCall(info *types.Info, call *ast.CallExpr, keyIndex in
 		s.diagnostic(call.Args[keyIndex].Pos(), fmt.Sprintf("unknown message key %q in en-US", key))
 		return
 	}
+
+	// 2. 提取显式且类型正确的参数名，再与源消息占位符比较。
 	args := call.Args[keyIndex+1:]
 	if call.Ellipsis.IsValid() || len(args)%2 != 0 {
 		s.diagnostic(call.Pos(), "translation arguments must contain explicit name/value pairs")
 		return
 	}
+
 	names := make(map[string]bool)
 	for i := 0; i < len(args); i += 2 {
 		name, ok := stringConstant(info, args[i])
@@ -160,6 +169,7 @@ func (s *scan) translationCall(info *types.Info, call *ast.CallExpr, keyIndex in
 		}
 		names[name] = true
 	}
+
 	placeholders, err := i18n.Placeholders(message)
 	if err != nil {
 		s.diagnostic(call.Args[keyIndex].Pos(), err.Error())

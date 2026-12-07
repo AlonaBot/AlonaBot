@@ -187,6 +187,7 @@ func (s *Service) handleCoreLifecycle(w http.ResponseWriter, _ *http.Request) {
 
 // handleCoreRestart 校验重启请求并独占生命周期操作，响应接纳后触发 Core 重启。
 func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
+	// 1. 核对重启请求与环境能力，通过后独占 Core 生命周期操作。
 	var request struct{}
 	if err := decodeOptional(r, &request); err != nil {
 		respond(w, nil, err)
@@ -201,10 +202,13 @@ func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, precondition("Core restart is unavailable in this environment"))
 		return
 	}
+
 	if err := s.acquireCoreLifecycle("restart"); err != nil {
 		respond(w, nil, err)
 		return
 	}
+
+	// 2. 返回 202。有启动时间时一并返回，供客户端识别重启后的进程。
 	_, _, startedAt := s.opt.CoreInfo()
 	previousStartedAt := ""
 	if !startedAt.IsZero() {
@@ -217,7 +221,8 @@ func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 		Status:            "restarting",
 		PreviousStartedAt: previousStartedAt,
 	})
-	// 响应刷出后再把重启请求交给主循环，避免客户端在读取 202 响应体前遇到连接关闭。
+
+	// 3. 写入 202 后留出响应读取时间，再向主循环请求重启。
 	go func() {
 		time.Sleep(coreLifecycleResponseGrace)
 		if err := s.opt.CoreLifecycle.RequestRestart(); err != nil {
@@ -229,6 +234,7 @@ func (s *Service) handleCoreRestart(w http.ResponseWriter, r *http.Request) {
 
 // handleCoreShutdown 校验停机确认并独占生命周期操作，响应接纳后触发 Core 停机。
 func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
+	// 1. 核对停机确认与环境能力，通过后独占 Core 生命周期操作。
 	var request struct {
 		Confirm bool `json:"confirm"`
 	}
@@ -249,13 +255,17 @@ func (s *Service) handleCoreShutdown(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, precondition("Core shutdown is unavailable in this environment"))
 		return
 	}
+
 	if err := s.acquireCoreLifecycle("shutdown"); err != nil {
 		respond(w, nil, err)
 		return
 	}
+
+	// 2. 返回 202 后留出响应读取时间，再请求停机；提交请求失败时释放操作权。
 	respondAccepted(w, struct {
 		Status string `json:"status"`
 	}{Status: "shutting_down"})
+
 	go func() {
 		time.Sleep(coreLifecycleResponseGrace)
 		if err := s.opt.CoreLifecycle.RequestShutdown(); err != nil {
@@ -272,6 +282,7 @@ func (s *Service) acquireCoreLifecycle(action string) error {
 
 // coreLifecycleCapabilities 根据部署环境、运行入口和版本判断可用的生命周期操作。
 func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
+	// 1. 采集部署环境、控制器能力和运行版本，确定当前入口可执行的生命周期操作。
 	environment := detectCoreEnvironment()
 	executablePath := ""
 	developmentMode := false
@@ -285,6 +296,7 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 	if s.opt.CoreInfo != nil {
 		version, _, _ = s.opt.CoreInfo()
 	}
+
 	capabilities := CoreLifecycleCapabilities{
 		Environment:    environment,
 		ExecutablePath: executablePath,
@@ -292,6 +304,8 @@ func (s *Service) coreLifecycleCapabilities() CoreLifecycleCapabilities {
 		CanShutdown:    s.opt.CoreLifecycle != nil,
 		CanSelfUpdate:  true,
 	}
+
+	// 2. 按部署限制和入口能力判断自更新资格，返回首个不满足的原因。
 	switch {
 	case s.opt.CoreLifecycle == nil:
 		capabilities.CanSelfUpdate = false

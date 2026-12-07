@@ -203,6 +203,7 @@ type templateData struct {
 
 // templateFiles 返回角色对应的模板文件，键为工程内的相对路径。
 func templateFiles(role manifest.Role, data templateData) (map[string][]byte, error) {
+	// 1. 根据角色确定模板目录，先通用再角色专用，使同名角色文件覆盖通用版本。
 	dirs := []string{"templates/common"}
 	switch role {
 	case manifest.RolePlugin, manifest.RoleAgent:
@@ -210,6 +211,8 @@ func templateFiles(role manifest.Role, data templateData) (map[string][]byte, er
 	case manifest.RoleAdapter, manifest.RoleWebUI:
 		dirs = append(dirs, "templates/"+string(role))
 	}
+
+	// 2. 将模板转换为目标文件名，渲染需要变量替换的内容后交给工程初始化。
 	files := map[string][]byte{}
 	for _, root := range dirs {
 		err := fs.WalkDir(templates, root, func(name string, entry fs.DirEntry, err error) error {
@@ -220,11 +223,13 @@ func templateFiles(role manifest.Role, data templateData) (map[string][]byte, er
 			if err != nil {
 				return err
 			}
+
 			relative := strings.TrimPrefix(name, root+"/")
 			dir, base := path.Split(relative)
 			if rest, ok := strings.CutPrefix(base, "_"); ok {
 				base = "." + rest
 			}
+
 			if rest, ok := strings.CutSuffix(base, ".tmpl"); ok {
 				base = rest
 				parsed, err := template.New(name).Option("missingkey=error").Parse(string(content))
@@ -237,6 +242,7 @@ func templateFiles(role manifest.Role, data templateData) (map[string][]byte, er
 				}
 				content = rendered.Bytes()
 			}
+
 			files[dir+base] = content
 			return nil
 		})

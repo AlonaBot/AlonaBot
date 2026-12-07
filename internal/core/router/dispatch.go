@@ -172,6 +172,7 @@ func (r *Router) startLocked() {
 
 // run 在可信事件的分发期限内根据事件类型启动分发，结束时收尾观测状态。
 func (r *Router) run(event *trustedEvent) {
+	// 1. 在分发前建立观测与事件期限，已超出预算的事件仅记录诊断。
 	r.observe(event)
 	ctx := r.ctx
 	if !event.deadline.IsZero() {
@@ -179,6 +180,7 @@ func (r *Router) run(event *trustedEvent) {
 		ctx, cancel = context.WithDeadline(ctx, event.deadline)
 		defer cancel()
 	}
+
 	if err := ctx.Err(); err != nil {
 		reason := metrics.Reason("cancelled")
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -196,10 +198,13 @@ func (r *Router) run(event *trustedEvent) {
 		}
 		r.dispatch(ctx, event)
 	}
+
+	// 2. 完成事件的回调和诊断观测后释放运行槽，唤醒后续分发或关闭等待方。
 	for _, finish := range event.finished {
 		finish()
 	}
 	r.completeDispatch(event.dispatch)
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stats.Running--

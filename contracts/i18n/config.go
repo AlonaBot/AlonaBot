@@ -56,6 +56,7 @@ func checkOverride(value any, path string, template bool, issue func(string, str
 		issue(path, "expected an object")
 		return
 	}
+
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		child := path + "." + key
 		switch {
@@ -70,6 +71,7 @@ func checkOverride(value any, path string, template bool, issue func(string, str
 				for i, example := range examples {
 					checkExample(example, fmt.Sprintf("%s[%d]", child, i), issue)
 				}
+
 			} else {
 				checkExample(fields[key], child, issue)
 			}
@@ -79,6 +81,7 @@ func checkOverride(value any, path string, template bool, issue func(string, str
 				issue(child, "expected an array of strings")
 				continue
 			}
+
 			for _, label := range labels {
 				if _, ok := label.(string); !ok {
 					issue(child, "expected an array of strings")
@@ -91,6 +94,7 @@ func checkOverride(value any, path string, template bool, issue func(string, str
 				issue(child, "expected an object")
 				continue
 			}
+
 			for _, name := range slices.Sorted(maps.Keys(templates)) {
 				checkOverride(templates[name], child+"."+name, true, issue)
 			}
@@ -107,6 +111,7 @@ func checkExample(value any, path string, issue func(string, string)) {
 		issue(path, "expected an example translation object")
 		return
 	}
+
 	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		child := path + "." + key
 		switch key {
@@ -123,6 +128,7 @@ func checkExample(value any, path string, issue func(string, string)) {
 				issue(child, "expected a reply string or segment translation array")
 				continue
 			}
+
 			for i, segment := range segments {
 				location := fmt.Sprintf("%s[%d]", child, i)
 				texts, ok := segment.(map[string]any)
@@ -130,6 +136,7 @@ func checkExample(value any, path string, issue func(string, string)) {
 					issue(location, "expected a segment translation object")
 					continue
 				}
+
 				for _, name := range slices.Sorted(maps.Keys(texts)) {
 					if name != "text" && name != "alt" {
 						issue(location+"."+name, "only source text or image alt may be translated")

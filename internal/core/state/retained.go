@@ -76,11 +76,13 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	var current pluginState
 	if err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&current).Error; err != nil {
 		return nil, err
 	}
 	ids = append(ids, current.ActiveGeneration.String)
+
 	var pending pendingConfig
 	err = db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&pending).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -89,6 +91,7 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	if err == nil {
 		ids = append(ids, pending.BaseGeneration)
 	}
+
 	var operations []journalRecord
 	if err := db.Where(&journalRecord{Journal: Journal{PluginID: pluginID}}).Find(&operations).Error; err != nil {
 		return nil, err
@@ -98,6 +101,7 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 			ids = append(ids, operation.ExpectedOld, operation.NewGeneration)
 		}
 	}
+
 	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
 	slices.Sort(ids)
 	return slices.Compact(ids), nil
@@ -112,7 +116,9 @@ func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, gene
 	if generationID == "" {
 		return errors.New("generation_id is required")
 	}
+
 	return s.tx(ctx, func(tx *gorm.DB) error {
+		// 1. 在删除事务内复查保留引用与代次归属；已删除的代次直接完成。
 		ids, err := referencedGenerations(tx, pluginID)
 		if err != nil {
 			return err
@@ -120,6 +126,7 @@ func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, gene
 		if slices.Contains(ids, generationID) {
 			return journalPrecondition("generation is protected by a retained snapshot or operation")
 		}
+
 		var row generation
 		err = tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -131,7 +138,9 @@ func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, gene
 		if row.PluginID != pluginID {
 			return journalPrecondition("generation belongs to a different plugin")
 		}
-		// 切换代次后按钮永久失效，先清除映射，避免外键阻止淘汰快照。
+
+		// 2. 先删除引用该代次的按钮和秘密路径，再删除代次，避免外键阻止回收。
+		// 切换代次后按钮永久失效。
 		if err := tx.Where(&ButtonToken{GenerationID: generationID}).Delete(&ButtonToken{}).Error; err != nil {
 			return err
 		}

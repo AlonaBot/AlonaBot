@@ -184,6 +184,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 // checkExampleImages 校验存在的配置 Schema 中的示例图片引用。
 func checkExampleImages(dir string) error {
 	for _, schemaName := range []string{"plugin_config_schema.json", "adapter_config_schema.json"} {
+		// 1. 读取并解析已提供的对应配置 Schema，缺少文件时跳过该类 Schema。
 		raw, err := os.ReadFile(filepath.Join(dir, schemaName))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -191,16 +192,20 @@ func checkExampleImages(dir string) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", schemaName, err)
 		}
+
 		schema, problems := configschema.Parse(raw)
 		if len(problems) != 0 {
 			return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("%s: %v", schemaName, problems))
 		}
+
+		// 2. 核对每条图片引用指向普通文件，文件内容须与声明的扩展名匹配。
 		for _, name := range schema.ExampleImages() {
 			location := schemaName + ":" + configschema.ExampleImageLocation(raw, name)
 			info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
 			if err != nil || !info.Mode().IsRegular() {
 				return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("%s: image %q must be a regular file: %v", location, name, err))
 			}
+
 			content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
 			if err != nil {
 				return fmt.Errorf("%s: %w", location, err)
@@ -215,6 +220,7 @@ func checkExampleImages(dir string) error {
 
 // checkBuildInfo 核对随包构建信息与入口二进制一致，并比对 Manifest 的目标平台。
 func checkBuildInfo(dir string, m *manifest.Manifest) error {
+	// 1. 读取安装包声明的构建信息，与入口二进制中的构建信息比对。
 	raw, err := os.ReadFile(filepath.Join(dir, buildInfoFileName))
 	if errors.Is(err, os.ErrNotExist) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, missingBuildInfo)
@@ -222,10 +228,12 @@ func checkBuildInfo(dir string, m *manifest.Manifest) error {
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf(invalidBuildInfo, err))
 	}
+
 	info, err := debug.ParseBuildInfo(string(raw))
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf(invalidBuildInfo, err))
 	}
+
 	entry, err := buildinfo.ReadFile(filepath.Join(dir, filepath.FromSlash(m.Entrypoint)))
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, mismatchedBuildInfo+": "+err.Error())
@@ -233,6 +241,8 @@ func checkBuildInfo(dir string, m *manifest.Manifest) error {
 	if entry.String() != string(raw) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, mismatchedBuildInfo)
 	}
+
+	// 2. 从已核对的构建信息读取编译目标，与 Manifest 的系统和架构匹配。
 	var goos, goarch string
 	for _, setting := range info.Settings {
 		switch setting.Key {
@@ -242,6 +252,7 @@ func checkBuildInfo(dir string, m *manifest.Manifest) error {
 			goarch = setting.Value
 		}
 	}
+
 	if goos != m.OS {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, mismatchedBuildOS)
 	}

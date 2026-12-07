@@ -153,6 +153,7 @@ func dataFilesRoot(selected *dataSelection) (*os.Root, error) {
 
 // dataFiles 在受限目录句柄下读取目录与条目元数据。
 func (s *Service) dataFiles(r *http.Request, selected *dataSelection) (result any, err error) {
+	// 1. 核对请求路径，在受管根目录内打开目标目录并读取条目。
 	name := r.URL.Query().Get("path")
 	if err := dataFilePath(name, true); err != nil {
 		return nil, err
@@ -167,10 +168,13 @@ func (s *Service) dataFiles(r *http.Request, selected *dataSelection) (result an
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, directory.Close()) }()
+
 	entries, err := fs.ReadDir(directory.FS(), ".")
 	if err != nil {
 		return nil, err
 	}
+
+	// 2. 读取每个条目的元数据，目录优先并按名称排序后返回。
 	type entry struct {
 		Name       string    `json:"name"`
 		Dir        bool      `json:"dir"`
@@ -185,6 +189,7 @@ func (s *Service) dataFiles(r *http.Request, selected *dataSelection) (result an
 		}
 		listed = append(listed, entry{Name: item.Name(), Dir: info.IsDir(), Size: info.Size(), ModifiedAt: info.ModTime().UTC()})
 	}
+
 	slices.SortFunc(listed, func(a, b entry) int {
 		if a.Dir != b.Dir {
 			if a.Dir {
@@ -210,6 +215,7 @@ func (s *Service) dataContent(r *http.Request, selected *dataSelection) (result 
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+
 	if r.Method == "GET" || r.Method == "HEAD" {
 		directory, openErr := dataDirectory(root, path.Dir(name))
 		if openErr != nil {
@@ -226,6 +232,7 @@ func (s *Service) dataContent(r *http.Request, selected *dataSelection) (result 
 		}
 		return &dataDownload{file: file, name: path.Base(name), mediaType: "application/octet-stream"}, nil
 	}
+
 	if err := dataUpload(root, name, r.Body, r.URL.Query().Get("overwrite") == "1"); err != nil {
 		return nil, err
 	}
@@ -279,6 +286,7 @@ func dataUpload(root *os.Root, name string, body io.Reader, overwrite bool) (err
 
 // dataFileAction 在选定组件数据目录中创建目录、重命名或删除，成功后记录审计字段。
 func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (result any, err error) {
+	// 1. 解码操作参数，校验操作涉及的所有路径；重命名须先校验源与目标两端。
 	action := path.Base(r.URL.Path)
 	var request struct {
 		Path      string `json:"path"`
@@ -298,6 +306,8 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 			return nil, err
 		}
 	}
+
+	// 2. 在受管根目录内执行操作，持有已打开的目录直至操作返回。
 	root, err := dataFilesRoot(selected)
 	if err != nil {
 		return nil, err
@@ -319,6 +329,7 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 		if err := directory.Mkdir(name, 0o700); err != nil {
 			return nil, err
 		}
+
 	case "rename":
 		from, openErr := dataDirectory(root, path.Dir(request.From))
 		if openErr != nil {
@@ -328,6 +339,7 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 		if _, err := dataFileStat(from, path.Base(request.From)); err != nil {
 			return nil, err
 		}
+
 		to, openErr := dataDirectory(root, path.Dir(request.To))
 		if openErr != nil {
 			return nil, openErr
@@ -338,12 +350,14 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
+
 		if selected.beforeDataRename != nil {
 			selected.beforeDataRename()
 		}
 		if err := dataRename(from, path.Base(request.From), to, path.Base(request.To)); err != nil {
 			return nil, err
 		}
+
 	case "delete":
 		directory, openErr := dataDirectory(root, path.Dir(request.Path))
 		if openErr != nil {
@@ -356,10 +370,13 @@ func (s *Service) dataFileAction(r *http.Request, selected *dataSelection) (resu
 				return nil, err
 			}
 		}
+
 		if err := dataRemove(directory, name, request.Recursive); err != nil {
 			return nil, err
 		}
 	}
+
+	// 3. 操作成功后记录组件、操作和路径，供调用方写审计日志。
 	selected.audit = []any{"plugin_id", selected.id, "operation", action}
 	for i, name := range names {
 		label := "path"
@@ -422,6 +439,7 @@ func dataWalk(root *os.Root, name string, visit func(*os.Root, string, fs.FileIn
 
 // dataArchive 将 SQLite 快照和组件文件写入 ZIP，并保留归档关闭错误。
 func dataArchive(ctx context.Context, root *os.Root, snapshot string, destination io.Writer) (err error) {
+	// 1. 在 ZIP 顶层写入 SQLite 快照并关闭源文件，成功后再遍历普通数据目录。
 	archive := zip.NewWriter(destination)
 	defer func() { err = errors.Join(err, archive.Close()) }()
 	database, err := os.Open(snapshot)
@@ -436,6 +454,8 @@ func dataArchive(ctx context.Context, root *os.Root, snapshot string, destinatio
 	if err := errors.Join(copyErr, database.Close()); err != nil {
 		return err
 	}
+
+	// 2. 在 plugin_data 下归档目录和普通文件，遍历时尊重请求取消并保留关闭错误。
 	return dataWalk(root, ".", func(directory *os.Root, name string, info fs.FileInfo) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -443,6 +463,7 @@ func dataArchive(ctx context.Context, root *os.Root, snapshot string, destinatio
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			return invalid("file is not a regular file: " + name)
 		}
+
 		header, err := zip.FileInfoHeader(info)
 		if err != nil {
 			return err
@@ -460,6 +481,7 @@ func dataArchive(ctx context.Context, root *os.Root, snapshot string, destinatio
 		if info.IsDir() {
 			return nil
 		}
+
 		file, err := dataOpenFile(directory, path.Base(name), info)
 		if err != nil {
 			return err

@@ -32,6 +32,7 @@ func checkExtensions(instance adapter.Instance, chain *pb.MessageChain) *pb.Erro
 				return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, SafeMessage: "adapter instance does not support " + required}
 			}
 		}
+
 		if extension := segment.GetExtension(); extension != nil {
 			if adapter.InstanceDefinitions(instance) != nil {
 				// 归属和 Schema 已由冻结资源定义检查。

@@ -30,98 +30,13 @@ type resourceLocation struct {
 // compileResourceLocations 为已通过共享解析器的定义检查同位置静态引用环和资源路径，并合并重叠声明。
 // 返回的关系只在此定义内有效；失败时不交付部分关系，普通断言不在此重复校验。
 func compileResourceLocations(root map[string]any) (map[string]*resourceLocation, error) {
-	// 1. 为环检测记录解析器已认可的定义内 URI 身份；不加载外部定义。
-	locations := make(map[string]*resourceLocation)
-	identifiers := make(map[string]*resourceLocation)
-	anchors := make(map[string]*resourceLocation)
-	draft7, _ := root["$schema"].(string)
-	legacy := strings.Contains(draft7, "draft-07")
-	var collect func(map[string]any, string, *url.URL) (*resourceLocation, error)
-	collect = func(schema map[string]any, path string, base *url.URL) (*resourceLocation, error) {
-		ref, _ := schema["$ref"].(string)
-		referenceOnly := legacy && ref != ""
-		effective := schema
-		if referenceOnly {
-			effective = map[string]any{"$ref": ref}
-		}
-		location := &resourceLocation{source: schema, schema: effective, path: path, base: base, children: make(map[string]*resourceLocation)}
-		locations[path] = location
-		if path == "#" {
-			identifiers[base.String()] = location
-		}
-		id, _ := schema["$id"].(string)
-		if id != "" && (!legacy || ref == "") {
-			parsed, err := url.Parse(id)
-			if err != nil {
-				return nil, err
-			}
-			if legacy && parsed.Fragment != "" {
-				anchors[base.String()+"#"+strings.TrimPrefix(id, "#")] = location
-			} else {
-				location.base = base.ResolveReference(parsed)
-				identifiers[location.base.String()] = location
-			}
-		}
-		if !legacy {
-			for _, keyword := range []string{"$anchor", "$dynamicAnchor"} {
-				if anchor, _ := schema[keyword].(string); anchor != "" {
-					anchors[location.base.String()+"#"+anchor] = location
-				}
-			}
-		}
-		for suffix, child := range resourceSchemaChildren(schema) {
-			next, err := collect(child, path+suffix, location.base)
-			if err != nil {
-				return nil, err
-			}
-			if !referenceOnly {
-				location.children[suffix] = next
-			}
-		}
-		return location, nil
-	}
-	if _, err := collect(root, "#", &url.URL{}); err != nil {
+	// 1. 建立定义内的 URI 和锚点索引，解析各节点的引用。
+	locations, anchors, err := indexResourceLocations(root)
+	if err != nil {
 		return nil, err
 	}
-	for _, location := range locations {
-		for _, entry := range []struct {
-			keyword string
-			target  **resourceLocation
-		}{{"$ref", &location.ref}, {"$dynamicRef", &location.dynamic}} {
-			ref, _ := location.schema[entry.keyword].(string)
-			if ref == "" {
-				continue
-			}
-			parsed, err := url.Parse(ref)
-			if err != nil {
-				return nil, err
-			}
-			resolved := location.base.ResolveReference(parsed)
-			fragment := resolved.Fragment
-			resolved.Fragment, resolved.RawFragment = "", ""
-			base := identifiers[resolved.String()]
-			if fragment != "" && !strings.HasPrefix(fragment, "/") {
-				*entry.target = anchors[resolved.String()+"#"+fragment]
-			} else {
-				pointer := "#"
-				if fragment != "" {
-					pointer = (&url.URL{Fragment: fragment}).String()
-				}
-				_, path, err := resourcePointer(base.source, pointer)
-				if err != nil {
-					return nil, err
-				}
-				*entry.target = locations[base.path+strings.TrimPrefix(path, "#")]
-			}
-			if entry.keyword == "$dynamicRef" {
-				anchor := ""
-				if *entry.target != nil {
-					anchor, _ = (*entry.target).schema["$dynamicAnchor"].(string)
-				}
-				location.dynamicLexical = fragment == "" || strings.HasPrefix(fragment, "/") || anchor != fragment
-			}
-		}
-	}
+
+	// 2. 筛出参与验证的节点，为这些节点编译资源注解与属性匹配模式。
 	locations = resourceValidationLocations(locations["#"])
 	for _, location := range locations {
 		resource, found, err := resourceAt(location.schema)
@@ -140,7 +55,7 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 		}
 	}
 
-	// 2. 检测同位置静态引用环，再按共享校验器的动态作用域传播资源可达性。
+	// 3. 检测同位置静态引用环，再按共享校验器的动态作用域传播资源可达性。
 	states := make(map[*resourceLocation]bool)
 	var checkCycle func(*resourceLocation) error
 	checkCycle = func(location *resourceLocation) error {
@@ -198,7 +113,7 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 		}
 	}
 
-	// 3. 资源定位限制只作用通往资源的分支；普通分支保留解析器认可的语法。
+	// 4. 资源定位限制只作用通往资源的分支；普通分支保留解析器认可的语法。
 	seen := make(map[string]bool)
 	var check func(*resourceLocation, bool, bool) error
 	check = func(location *resourceLocation, reachable, owned bool) error {
@@ -250,6 +165,106 @@ func compileResourceLocations(root map[string]any) (map[string]*resourceLocation
 		return nil, err
 	}
 	return locations, nil
+}
+
+// indexResourceLocations 建立同一定义内的路径和锚点索引，并连接各节点引用。
+func indexResourceLocations(root map[string]any) (locations, anchors map[string]*resourceLocation, err error) {
+	// 1. 记录解析器已认可的定义内 URI 身份与锚点，不加载外部定义。
+	locations = make(map[string]*resourceLocation)
+	identifiers := make(map[string]*resourceLocation)
+	anchors = make(map[string]*resourceLocation)
+	draft7, _ := root["$schema"].(string)
+	legacy := strings.Contains(draft7, "draft-07")
+	var collect func(map[string]any, string, *url.URL) (*resourceLocation, error)
+	collect = func(schema map[string]any, path string, base *url.URL) (*resourceLocation, error) {
+		ref, _ := schema["$ref"].(string)
+		referenceOnly := legacy && ref != ""
+		effective := schema
+		if referenceOnly {
+			effective = map[string]any{"$ref": ref}
+		}
+		location := &resourceLocation{source: schema, schema: effective, path: path, base: base, children: make(map[string]*resourceLocation)}
+		locations[path] = location
+		if path == "#" {
+			identifiers[base.String()] = location
+		}
+		id, _ := schema["$id"].(string)
+		if id != "" && (!legacy || ref == "") {
+			parsed, err := url.Parse(id)
+			if err != nil {
+				return nil, err
+			}
+			if legacy && parsed.Fragment != "" {
+				anchors[base.String()+"#"+strings.TrimPrefix(id, "#")] = location
+			} else {
+				location.base = base.ResolveReference(parsed)
+				identifiers[location.base.String()] = location
+			}
+		}
+		if !legacy {
+			for _, keyword := range []string{"$anchor", "$dynamicAnchor"} {
+				if anchor, _ := schema[keyword].(string); anchor != "" {
+					anchors[location.base.String()+"#"+anchor] = location
+				}
+			}
+		}
+		// Draft 7 下与 $ref 同级的子 Schema 仍按路径登记，供显式引用。
+		for suffix, child := range resourceSchemaChildren(schema) {
+			next, err := collect(child, path+suffix, location.base)
+			if err != nil {
+				return nil, err
+			}
+			if !referenceOnly {
+				location.children[suffix] = next
+			}
+		}
+		return location, nil
+	}
+	if _, err := collect(root, "#", &url.URL{}); err != nil {
+		return nil, nil, err
+	}
+
+	// 2. URI 索引完整后再解析引用；动态引用同时记录是否按静态引用检查环。
+	for _, location := range locations {
+		for _, entry := range []struct {
+			keyword string
+			target  **resourceLocation
+		}{{"$ref", &location.ref}, {"$dynamicRef", &location.dynamic}} {
+			ref, _ := location.schema[entry.keyword].(string)
+			if ref == "" {
+				continue
+			}
+			parsed, err := url.Parse(ref)
+			if err != nil {
+				return nil, nil, err
+			}
+			resolved := location.base.ResolveReference(parsed)
+			fragment := resolved.Fragment
+			resolved.Fragment, resolved.RawFragment = "", ""
+			base := identifiers[resolved.String()]
+			if fragment != "" && !strings.HasPrefix(fragment, "/") {
+				*entry.target = anchors[resolved.String()+"#"+fragment]
+			} else {
+				pointer := "#"
+				if fragment != "" {
+					pointer = (&url.URL{Fragment: fragment}).String()
+				}
+				_, path, err := resourcePointer(base.source, pointer)
+				if err != nil {
+					return nil, nil, err
+				}
+				*entry.target = locations[base.path+strings.TrimPrefix(path, "#")]
+			}
+			if entry.keyword == "$dynamicRef" {
+				anchor := ""
+				if *entry.target != nil {
+					anchor, _ = (*entry.target).schema["$dynamicAnchor"].(string)
+				}
+				location.dynamicLexical = fragment == "" || strings.HasPrefix(fragment, "/") || anchor != fragment
+			}
+		}
+	}
+	return locations, anchors, nil
 }
 
 // resourceValidationLocations 保留有效引用和未被忽略的子声明，供环检查、资源编译及遍历共用。

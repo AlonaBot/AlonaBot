@@ -46,6 +46,7 @@ func (r *report) prepareCGO(path string) error {
 	evidence := &cgoEvidence{Record: path, Status: statusIncomplete}
 	r.CGO = evidence
 	return r.step("cgo_inputs", func(step *stepResult) error {
+		// 1. 读取构建记录，核对命令结果、输入路径和目标环境。
 		raw, err := os.ReadFile(path)
 		step.Output = string(raw)
 		if err != nil {
@@ -54,6 +55,7 @@ func (r *report) prepareCGO(path string) error {
 		if err := json.Unmarshal(raw, &evidence.Build); err != nil {
 			return err
 		}
+
 		build := &evidence.Build
 		var commands []stepResult
 		if build.EnvironmentCommand != nil {
@@ -71,6 +73,7 @@ func (r *report) prepareCGO(path string) error {
 		if build.CompilerVersion.Output == "" {
 			return errors.New("CGO evidence is missing the C compiler version")
 		}
+
 		for _, name := range []string{build.Source, build.Binary, build.Archive} {
 			if !filepath.IsAbs(name) {
 				return fmt.Errorf("CGO source, binary and archive paths must be absolute: %q", name)
@@ -79,9 +82,12 @@ func (r *report) prepareCGO(path string) error {
 				return err
 			}
 		}
+
 		if build.Environment["CGO_ENABLED"] != "1" || build.Environment["GOOS"] != runtime.GOOS || build.Environment["GOARCH"] != runtime.GOARCH {
 			return fmt.Errorf("CGO build environment does not match this platform: %v", build.Environment)
 		}
+
+		// 2. 从二进制核对实际启用 CGO，再确认归档入口与该二进制一致。
 		evidence.Binary, err = executableCandidate(build.Binary)
 		if err != nil {
 			return err
@@ -95,6 +101,7 @@ func (r *report) prepareCGO(path string) error {
 		if !enabled {
 			return errors.New("CGO fixture binary was not built with CGO_ENABLED=1")
 		}
+
 		component, err := packageBuild(build.Archive)
 		if err != nil {
 			return err
@@ -110,21 +117,26 @@ func (r *report) prepareCGO(path string) error {
 
 // cgoArchiveBinary 直接比对安装归档的入口字节，确保链接库与构建身份来自实际待运行的程序。
 func cgoArchiveBinary(path, binary string) (err error) {
+	// 1. 打开 gzip/tar 归档，并确定本平台的组件入口路径。
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+
 	compressed, err := gzip.NewReader(file)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, compressed.Close()) }()
 	archive := tar.NewReader(compressed)
+
 	entrypoint := "bin/component"
 	if runtime.GOOS == "windows" {
 		entrypoint += ".exe"
 	}
+
+	// 2. 找到入口后与实际构建的二进制逐字节比对。
 	for {
 		header, err := archive.Next()
 		if errors.Is(err, io.EOF) {
@@ -136,6 +148,7 @@ func cgoArchiveBinary(path, binary string) (err error) {
 		if header.Name != entrypoint {
 			continue
 		}
+
 		packed, err := io.ReadAll(archive)
 		if err != nil {
 			return err
@@ -190,7 +203,7 @@ func linkedLibraries(path string) ([]string, error) {
 
 // runCGO 执行平台的 CGO 验证流程并记录运行结果。
 func (r *report) runCGO(ctx context.Context, opt options, original *adminSession, ids []string) (err error) {
-	// 百次启停与强杀恢复结束后，独立一次运行验证 CGO；原有组件继续参与资源检查。
+	// 1. 百次启停与强杀恢复结束后，沿用原数据和管理会话启动独立 Core 验证 CGO。
 	core, startErr := r.startCore(ctx, opt)
 	if core != nil {
 		defer func() { err = errors.Join(err, core.stop()) }()
@@ -206,6 +219,8 @@ func (r *report) runCGO(ctx context.Context, opt options, original *adminSession
 		return err
 	}
 	defer cli.Close()
+
+	// 2. 安装并启用 CGO 组件，等待它和已有组件一同激活。
 	if err := r.command(ctx, "install_"+cgoPackageID, opt.core, "install", r.CGO.Build.Archive, "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
 		return err
 	}
@@ -216,10 +231,13 @@ func (r *report) runCGO(ctx context.Context, opt options, original *adminSession
 	if err := session.ready(ctx, ids, make(map[string]string)); err != nil {
 		return err
 	}
+
+	// 3. 调用原生路由，核对 C 返回值、平台及实际组件进程。
 	raw, err := session.request(ctx, "cgo_native_call", http.MethodGet, "/plugins/"+cgoPackageID+"/native?value=81", nil, http.StatusOK, false)
 	if err != nil {
 		return err
 	}
+
 	if err := r.step("cgo_native_identity", func(*stepResult) error {
 		var response struct {
 			Value    float64 `json:"value"`
@@ -243,6 +261,8 @@ func (r *report) runCGO(ctx context.Context, opt options, original *adminSession
 	}); err != nil {
 		return err
 	}
+
+	// 4. 确认 Core 停止且资源释放后，才把 CGO 验证标为通过。原有组件继续参与资源检查。
 	if err := r.stopAndRelease(ctx, core, ids); err != nil {
 		return err
 	}

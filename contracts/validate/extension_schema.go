@@ -408,6 +408,8 @@ func (n *exactExtensionNumbers) validationError(cause error) error {
 	if cause == nil {
 		return nil
 	}
+
+	// 1. 从错误链找出校验位置与最内层错误，供后续定位规则。
 	var path string
 	leaf := cause
 	for inner := errors.Unwrap(leaf); inner != nil; inner = errors.Unwrap(leaf) {
@@ -420,6 +422,8 @@ func (n *exactExtensionNumbers) validationError(cause error) error {
 		}
 		leaf = inner
 	}
+
+	// 2. 将底层校验信息转换为扩展 Schema 的诊断，并保留原始错误链。
 	keyword, _, _ := strings.Cut(leaf.Error(), ":")
 	var details string
 	if rule, ok := n.diagnostics[path+" "+keyword]; ok {
@@ -434,6 +438,7 @@ func (n *exactExtensionNumbers) validationError(cause error) error {
 			details = "value violates extension schema"
 		}
 	}
+
 	if path == "" {
 		path = "root"
 	}

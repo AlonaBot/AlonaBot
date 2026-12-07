@@ -112,6 +112,7 @@ func scanProjects(ctx context.Context, dirs []string) ([]project, error) {
 	ids := make(map[string]bool)
 	webUI := false
 	for _, dir := range dirs {
+		// 1. 解析工程目录真实路径，避免同一目录经不同路径重复登记。
 		dir, err := filepath.Abs(dir)
 		if err != nil {
 			return nil, err
@@ -124,6 +125,8 @@ func scanProjects(ctx context.Context, dirs []string) ([]project, error) {
 			return nil, fmt.Errorf("duplicate development directory %s", dir)
 		}
 		seen[dir] = true
+
+		// 2. 读取作者 manifest，检查组件 ID 和开发 WebUI 的唯一性。
 		m, err := authorManifest(dir)
 		if err != nil {
 			return nil, err
@@ -132,6 +135,7 @@ func scanProjects(ctx context.Context, dirs []string) ([]project, error) {
 			return nil, fmt.Errorf("duplicate component ID %s", m.ID)
 		}
 		ids[m.ID] = true
+
 		entry := project{dir: dir, manifest: m, native: true}
 		if m.Role == manifest.RoleWebUI {
 			if webUI {
@@ -145,6 +149,7 @@ func scanProjects(ctx context.Context, dirs []string) ([]project, error) {
 			}
 			entry.native = !static
 		}
+
 		projects = append(projects, entry)
 	}
 	return projects, nil

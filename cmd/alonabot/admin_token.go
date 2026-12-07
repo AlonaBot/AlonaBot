@@ -18,6 +18,7 @@ func adminTokenCommand(code *int) *cobra.Command {
 	group := &cobra.Command{Use: "admin-token", Short: "Show, initialize or reset the admin token", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return cmd.Help() }}
 	group.PersistentFlags().StringVar(&dataDir, "data-dir", "data", "Core data directory")
+
 	for _, action := range []string{"init", "reset"} {
 		var ifMissing bool
 		command := &cobra.Command{Use: action, Short: action + " the offline admin token (Core must be stopped)", Args: cobra.NoArgs}
@@ -28,11 +29,13 @@ func adminTokenCommand(code *int) *cobra.Command {
 			if dataDir == "" {
 				return errors.New("--data-dir is required")
 			}
+
 			*code = exitFailure
 			return writeAdminToken(cmd.Context(), dataDir, action == "reset", ifMissing)
 		}
 		group.AddCommand(command)
 	}
+
 	show := &cobra.Command{Use: "show", Short: "Show the persistent admin token file", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if dataDir == "" {
@@ -43,6 +46,7 @@ func adminTokenCommand(code *int) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("read admin token file: %w", err)
 			}
+
 			if _, err := cmd.OutOrStdout().Write(token); err != nil {
 				return fmt.Errorf("write admin token: %w", err)
 			}

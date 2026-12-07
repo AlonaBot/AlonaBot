@@ -38,6 +38,7 @@ var components = func() []component {
 
 // verifyAssets 核对多平台发行资产、归档内容和包内组件身份。
 func verifyAssets(opt options, r *report) error {
+	// 1. 核对安装脚本以及整合发行的外部组件归档，后者提供内嵌副本的比对基准。
 	if err := r.perform("installer", func() error {
 		raw, err := readRegular(filepath.Join(opt.candidate, "install.sh"))
 		if err != nil {
@@ -52,100 +53,8 @@ func verifyAssets(opt options, r *report) error {
 	}
 	publications := map[string]*manifest.Manifest{}
 	if opt.bundle {
-		if err := r.perform("package-inventory", func() error {
-			entries, err := os.ReadDir(filepath.Join(opt.candidate, "packages"))
-			if err != nil {
-				return err
-			}
-			var actual, expected []string
-			for _, entry := range entries {
-				if !entry.IsDir() {
-					return fmt.Errorf("package entry %q is not a directory", entry.Name())
-				}
-				actual = append(actual, entry.Name())
-			}
-			for _, c := range components {
-				expected = append(expected, c.id)
-			}
-			return sameFiles(actual, expected)
-		}); err != nil {
+		if err := verifyBundledAssets(opt, r, publications); err != nil {
 			return err
-		}
-
-		// 1. 每个平台只收录组件归档，身份与资源直接从包内读取。
-		for _, c := range components {
-			index := len(r.Components)
-			r.Components = append(r.Components, componentResult{ID: c.id, Source: c.source, Assets: []assetResult{}})
-			var expectedFiles []string
-			for _, target := range r.Platforms {
-				goos, goarch, _ := strings.Cut(target, "/")
-				if err := r.perform("package/"+c.id+"/"+target, func() error {
-					directory := filepath.Join(opt.candidate, "packages", c.id)
-					entries, err := os.ReadDir(directory)
-					if err != nil {
-						return err
-					}
-					publication := release.GitHubRelease{}
-					for _, entry := range entries {
-						if entry.Type().IsRegular() {
-							publication.Assets = append(publication.Assets, release.Download{Name: entry.Name()})
-						}
-					}
-					asset, err := publication.Select(goos, goarch)
-					if err != nil {
-						return err
-					}
-					filename := filepath.Join(directory, asset.Name)
-					info, err := os.Stat(filename)
-					if err != nil {
-						return err
-					}
-					destination := filepath.Join(opt.out, c.id+"-"+goos+"-"+goarch)
-					files, err := extractArchive(filename, destination)
-					if err != nil {
-						return err
-					}
-					raw, err := readRegular(filepath.Join(destination, "plugin.yaml"))
-					if err != nil {
-						return err
-					}
-					parsed, err := manifest.Parse(raw)
-					if err != nil {
-						return err
-					}
-					m := parsed.Manifest
-					if release.ArchiveName(m) != asset.Name {
-						return errors.New("archive name differs from package manifest")
-					}
-					if previous, ok := publications[c.id]; ok && previous.Version != m.Version {
-						return errors.New("component platform versions differ")
-					}
-					resources, err := checkPackage(destination, files, c, m.Version, goos, goarch)
-					if err != nil {
-						return err
-					}
-					publications[c.id] = m
-					r.Components[index].Version = m.Version
-					r.Components[index].Assets = append(r.Components[index].Assets, assetResult{target, filename, info.Size(), resources})
-					expectedFiles = append(expectedFiles, asset.Name)
-					return nil
-				}); err != nil {
-					return err
-				}
-			}
-			if err := r.perform("inventory/"+c.id, func() error {
-				entries, err := os.ReadDir(filepath.Join(opt.candidate, "packages", c.id))
-				if err != nil {
-					return err
-				}
-				var actual []string
-				for _, entry := range entries {
-					actual = append(actual, entry.Name())
-				}
-				return sameFiles(actual, expectedFiles)
-			}); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -199,7 +108,7 @@ func verifyAssets(opt options, r *report) error {
 				return err
 			}
 			if string(values[versionSymbol]) != opt.version {
-				return fmt.Errorf("Core linked version differs from %q", opt.version)
+				return fmt.Errorf("linked Core version differs from %q", opt.version)
 			}
 			for _, name := range []string{"LICENSE", "source.json"} {
 				raw, err := readRegular(filepath.Join(destination, rootName, name))
@@ -226,7 +135,7 @@ func verifyAssets(opt options, r *report) error {
 				return errors.New("distribution source/version differs from release")
 			}
 			if !opt.bundle && len(source.Components) != 0 {
-				return errors.New("Core archive declares bundled components")
+				return errors.New("core archive declares bundled components")
 			}
 			expected := []string{rootName + "/" + coreName, rootName + "/LICENSE", rootName + "/source.json"}
 			if opt.bundle {
@@ -255,6 +164,107 @@ func verifyAssets(opt options, r *report) error {
 			}
 			r.Distributions = append(r.Distributions, distributionResult{target, filename, size, digest})
 			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// verifyBundledAssets 核对整合发行中各组件和平台的归档，登记供 Core 归档对照的包清单。
+func verifyBundledAssets(opt options, r *report, publications map[string]*manifest.Manifest) error {
+	// 1. 先验证外部目录只包含预期组件，再逐个检查各平台归档。
+	if err := r.perform("package-inventory", func() error {
+		entries, err := os.ReadDir(filepath.Join(opt.candidate, "packages"))
+		if err != nil {
+			return err
+		}
+		var actual, expected []string
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				return fmt.Errorf("package entry %q is not a directory", entry.Name())
+			}
+			actual = append(actual, entry.Name())
+		}
+		for _, c := range components {
+			expected = append(expected, c.id)
+		}
+		return sameFiles(actual, expected)
+	}); err != nil {
+		return err
+	}
+
+	// 2. 每个平台只收录组件归档，身份与资源直接从包内读取，并核对各平台的组件版本一致。
+	for _, c := range components {
+		index := len(r.Components)
+		r.Components = append(r.Components, componentResult{ID: c.id, Source: c.source, Assets: []assetResult{}})
+		var expectedFiles []string
+		for _, target := range r.Platforms {
+			goos, goarch, _ := strings.Cut(target, "/")
+			if err := r.perform("package/"+c.id+"/"+target, func() error {
+				directory := filepath.Join(opt.candidate, "packages", c.id)
+				entries, err := os.ReadDir(directory)
+				if err != nil {
+					return err
+				}
+				publication := release.GitHubRelease{}
+				for _, entry := range entries {
+					if entry.Type().IsRegular() {
+						publication.Assets = append(publication.Assets, release.Download{Name: entry.Name()})
+					}
+				}
+				asset, err := publication.Select(goos, goarch)
+				if err != nil {
+					return err
+				}
+				filename := filepath.Join(directory, asset.Name)
+				info, err := os.Stat(filename)
+				if err != nil {
+					return err
+				}
+				destination := filepath.Join(opt.out, c.id+"-"+goos+"-"+goarch)
+				files, err := extractArchive(filename, destination)
+				if err != nil {
+					return err
+				}
+				raw, err := readRegular(filepath.Join(destination, "plugin.yaml"))
+				if err != nil {
+					return err
+				}
+				parsed, err := manifest.Parse(raw)
+				if err != nil {
+					return err
+				}
+				m := parsed.Manifest
+				if release.ArchiveName(m) != asset.Name {
+					return errors.New("archive name differs from package manifest")
+				}
+				if previous, ok := publications[c.id]; ok && previous.Version != m.Version {
+					return errors.New("component platform versions differ")
+				}
+				resources, err := checkPackage(destination, files, c, m.Version, goos, goarch)
+				if err != nil {
+					return err
+				}
+				publications[c.id] = m
+				r.Components[index].Version = m.Version
+				r.Components[index].Assets = append(r.Components[index].Assets, assetResult{target, filename, info.Size(), resources})
+				expectedFiles = append(expectedFiles, asset.Name)
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
+		if err := r.perform("inventory/"+c.id, func() error {
+			entries, err := os.ReadDir(filepath.Join(opt.candidate, "packages", c.id))
+			if err != nil {
+				return err
+			}
+			var actual []string
+			for _, entry := range entries {
+				actual = append(actual, entry.Name())
+			}
+			return sameFiles(actual, expectedFiles)
 		}); err != nil {
 			return err
 		}
@@ -304,6 +314,7 @@ func readSums(filename string) (map[string]string, error) {
 
 // checkPackage 校验内置组件包的清单、目标平台及入口产物。
 func checkPackage(dir string, files []string, c component, version, goos, goarch string) ([]string, error) {
+	// 1. 根据平台确定预期入口，并核对包清单里的固定身份与平台记录。
 	entrypoint := "component"
 	if goos == "windows" {
 		entrypoint += ".exe"
@@ -312,6 +323,7 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 	if err != nil {
 		return nil, err
 	}
+
 	// dist 使用 pack 的稳定 YAML 输出；这里只核对其固定标量记录，完整语义由正式安装入口检查。
 	identityRecords := []string{"id: " + c.id, "version: " + version, "source: " + c.source}
 	if c.role != "" {
@@ -334,6 +346,8 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 			return nil, fmt.Errorf("package manifest must contain exactly one canonical record %q; got %d", record, count)
 		}
 	}
+
+	// 2. 从实际入口读取构建信息，与归档中的 build-info 比对。
 	executable := filepath.Join(dir, entrypoint)
 	if err := checkExecutable(executable, goos); err != nil {
 		return nil, err
@@ -342,6 +356,7 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 	if err != nil {
 		return nil, err
 	}
+
 	raw, err := readRegular(filepath.Join(dir, "build-info"))
 	if err != nil {
 		return nil, err
@@ -352,10 +367,13 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 	if !bytes.Equal(raw, []byte(info.String())) {
 		return nil, errors.New("build-info differs from the entrypoint")
 	}
+
+	// 3. 从入口取字节并核对内嵌身份和 JSON 资源。
 	binary, err := readRegular(executable)
 	if err != nil {
 		return nil, err
 	}
+
 	// 生成器内嵌作者 manifest；包内 manifest 另外增加平台、入口与协议字段。
 	// 因而只对共有的身份记录作静态比对，运行时资源登记由正式加载验收。
 	for _, record := range identityRecords {
@@ -363,9 +381,10 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 			return nil, err
 		}
 	}
+
 	resources := []string{"plugin.yaml:author-identity-records"}
 	for _, name := range files {
-		if name != "plugin_config_schema.json" && name != "adapter_config_schema.json" && !(filepath.ToSlash(filepath.Dir(name)) == "i18n" && strings.HasSuffix(name, ".json")) {
+		if name != "plugin_config_schema.json" && name != "adapter_config_schema.json" && (filepath.ToSlash(filepath.Dir(name)) != "i18n" || !strings.HasSuffix(name, ".json")) {
 			continue
 		}
 		raw, err := readRegular(filepath.Join(dir, filepath.FromSlash(name)))
@@ -380,6 +399,7 @@ func checkPackage(dir string, files []string, c component, version, goos, goarch
 		}
 		resources = append(resources, name)
 	}
+
 	slices.Sort(resources)
 	return resources, nil
 }

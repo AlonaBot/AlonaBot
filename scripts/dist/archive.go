@@ -18,11 +18,13 @@ var archiveTime = time.Date(1980, time.January, 1, 0, 0, 0, 0, time.UTC)
 
 // archiveDirectory 将目录树按相对路径和目标平台的归档格式打包。
 func archiveDirectory(root, output string) (err error) {
+	// 1. 打开归档输出，按格式登记关闭操作；tar、gzip 和文件按由内到外顺序关闭。
 	file, err := os.Create(output)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+
 	var zipped *zip.Writer
 	var tarred *tar.Writer
 	if strings.HasSuffix(output, ".zip") {
@@ -34,7 +36,8 @@ func archiveDirectory(root, output string) (err error) {
 		tarred = tar.NewWriter(compressed)
 		defer func() { err = errors.Join(err, tarred.Close()) }()
 	}
-	// WalkDir 按名称遍历；归档权限和时间不受本机 umask 与文件创建时间影响。
+
+	// 2. 按名称遍历并写入归档；条目权限和时间与本机 umask、创建时间无关。
 	return filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -46,6 +49,7 @@ func archiveDirectory(root, output string) (err error) {
 		if !info.IsDir() && !info.Mode().IsRegular() {
 			return fmt.Errorf("unsupported distribution file %q", path)
 		}
+
 		name, err := filepath.Rel(filepath.Dir(root), path)
 		if err != nil {
 			return err
@@ -58,6 +62,7 @@ func archiveDirectory(root, output string) (err error) {
 		} else if entry.Name() == executableName("linux") || entry.Name() == executableName("windows") {
 			mode = directoryMode
 		}
+
 		var writer io.Writer
 		if zipped != nil {
 			header := &zip.FileHeader{Name: name, Method: zip.Deflate, Modified: archiveTime}

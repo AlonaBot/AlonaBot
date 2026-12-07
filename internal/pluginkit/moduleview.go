@@ -273,10 +273,12 @@ type selectedPackage struct {
 
 // selectedResourcePackage 检查所选 SDK 是否提供生成文件的替换入口。
 func selectedResourcePackage(ctx context.Context, options generate.Options) (selectedPackage, error) {
+	// 1. 从目标构建环境读取实际选中的 SDK 和资源包条目。
 	raw, err := targetGoCommand(ctx, options, "list", "-e", "-json", sdkPath, resourcePackage)
 	if err != nil {
 		return selectedPackage{}, err
 	}
+
 	var sdk, resources selectedPackage
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	for {
@@ -293,6 +295,8 @@ func selectedResourcePackage(ctx context.Context, options generate.Options) (sel
 			resources = pkg
 		}
 	}
+
+	// 2. 先核对 SDK 解析结果，再检查所选资源包是否支持当前生成器。
 	if sdk.Error != nil {
 		return resources, fmt.Errorf("resolve selected SDK %s: %s", sdkPath, sdk.Error.Err)
 	}
