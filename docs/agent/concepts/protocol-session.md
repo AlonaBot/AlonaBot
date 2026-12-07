@@ -2,7 +2,7 @@
 
 协议定义在 [`contracts/proto/alonabot/v1`](../../../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/wire`](../../../internal/wire) 实现。
 
-当前协议为 **2.0**，Core 与所有组件需配套构建。旧主版本在认证后收到明确的 `FAILED_PRECONDITION: protocol major version mismatch`。
+当前协议为 **2.0**。Core 在安装、启动和回滚前检查进程包的协议主版本与必需能力，详情见[组件协议与升级](../reference/management/install.md#组件协议与升级)。握手仍核对实际声明，认证后的主版本不匹配返回 `FAILED_PRECONDITION: protocol major version mismatch`。
 
 **分帧**：每帧是 4 字节无符号大端长度加一个 Protobuf [`Envelope`](../../../contracts/proto/alonabot/v1/envelope.proto)，Envelope 载荷上限 4 MiB，四字节长度前缀另计。Envelope 带帧种类、Session ID、调用方向与 call ID、期限、trace ID、目标、payload 及其契约 ID，以及错误信息。零长度、超限或无法解码的帧会直接让 Session 失败。
 

@@ -10,8 +10,8 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
@@ -48,16 +48,12 @@ func Prepare(ctx context.Context, dirs []string, dataDir string) (_ *Projects, e
 		return nil, err
 	}
 
-	// 1. 取得 Core 锁后扫描并准备本次开发产物，避免与同目录的 Core 重叠。
-	store, err := state.Open(ctx, dataDir)
-	if err != nil {
+	// 1. 只准备构建目录。通过协议检查之后再由 Core 打开状态库。
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
 	p := &Projects{}
 	defer func() {
-		if closeErr := store.Close(); closeErr != nil {
-			err = errors.Join(err, closeErr)
-		}
 		if err != nil {
 			if closeErr := p.Close(); closeErr != nil {
 				err = errors.Join(err, closeErr)
@@ -206,6 +202,10 @@ func builtDescription(build pluginkit.Build, dir string) (runtime.Development, e
 	if err != nil {
 		return runtime.Development{}, err
 	}
+	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
+		return runtime.Development{}, err
+	}
+
 	resources := componentresources.Resources{Manifest: raw.Manifest, ConfigSchema: raw.ConfigSchema, AdapterConfigSchema: raw.AdapterConfigSchema, I18n: raw.I18n}
 	if err := validateResources(parsed, resources); err != nil {
 		return runtime.Development{}, err

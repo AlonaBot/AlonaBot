@@ -183,7 +183,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		if _, err := host.cli("install", initial.args("install", id)...); err != nil {
 			return err
 		}
-		if _, err := host.cli("enable", "enable", id, "--yes"); err != nil {
+		if _, err := host.cli("enable", "enable", id); err != nil {
 			return err
 		}
 		var err error
@@ -221,7 +221,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		}
 	}
 	if err := r.perform("runtime/pin", func() error {
-		if _, err := host.cli("pin", "pin", id, active.Version, "--yes"); err != nil {
+		if _, err := host.cli("pin", "pin", id, active.Version); err != nil {
 			return err
 		}
 		active.Pin = active.Version
@@ -232,7 +232,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 
 	// 4. 解除 pin 后更新，核对新 Active 和数据库内容。
 	if err := r.perform("runtime/update", func() error {
-		if _, err := host.cli("unpin", "pin", id, "--yes"); err != nil {
+		if _, err := host.cli("unpin", "pin", id); err != nil {
 			return err
 		}
 		if _, err := host.cli("update", updated.args("update", id)...); err != nil {
@@ -291,7 +291,7 @@ func (host *runtimeHost) verifyReinstall(r *report, id string, active packageSta
 		if _, err := host.cli("reinstall", updated.args("install", id)...); err != nil {
 			return err
 		}
-		if _, err := host.cli("reenable", "enable", id, "--yes"); err != nil {
+		if _, err := host.cli("reenable", "enable", id); err != nil {
 			return err
 		}
 		reinstalled, err := host.snapshot("reinstalled", id, r)

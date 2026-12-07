@@ -54,18 +54,6 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v1/core/admins", func(w http.ResponseWriter, r *http.Request) { respond(w, s.Admins(r.Context()), nil) })
-	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" /api/v1/core/admins", func(w http.ResponseWriter, r *http.Request) {
-			var users []string
-			if err := decode(r, &users); err != nil {
-				respond(w, nil, err)
-				return
-			}
-			respond(w, struct{}{}, s.updateAdmins(users, method == "DELETE"))
-		})
-	}
-
 	mux.HandleFunc("GET /api/v1/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct {
 			Locale string `json:"default_locale"`
@@ -172,67 +160,6 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 		}
 		return nil
 	})
-}
-
-// updateAdmins 校验管理员身份，按 remove 替换名单或从现有名单删除指定成员。
-func (s *Service) updateAdmins(users []string, remove bool) error {
-	// 1. 展开并校验请求中的管理员身份，整份替换时拒绝重复身份。
-	if users == nil {
-		return invalid("admins must be a string array")
-	}
-	resolved := make([]string, 0, len(users))
-	for _, user := range users {
-		expanded, err := expandConfiguration(user)
-		if err != nil {
-			return err
-		}
-		identity := expanded.(string)
-		if _, _, err := parseSubject(identity, false); err != nil {
-			return err
-		}
-		if !remove && slices.Contains(resolved, identity) {
-			return invalid("duplicate admin: " + identity)
-		}
-		resolved = append(resolved, identity)
-	}
-
-	// 2. 同 CLI 的增删共用管理员锁；整份替换也由同一个设置文件与策略发布。
-	s.admins.Lock()
-	defer s.admins.Unlock()
-	if remove {
-		// 保留未删除用户的环境变量原文，避免从有效快照回写展开后的身份。
-		raw, err := os.ReadFile(filepath.Join(filepath.Dir(s.opt.Packages), settings.FileName))
-		if err != nil {
-			return err
-		}
-		var document struct {
-			Admins []string `json:"admins"`
-		}
-		if err := json.Unmarshal(raw, &document); err != nil {
-			return err
-		}
-
-		remaining := make([]string, 0, len(document.Admins))
-		for _, original := range document.Admins {
-			expanded, err := expandConfiguration(original)
-			if err != nil {
-				return err
-			}
-			if !slices.Contains(resolved, expanded.(string)) {
-				remaining = append(remaining, original)
-			}
-		}
-		users = remaining
-	}
-
-	// 3. 写回名单，再按实际生效的设置刷新内存策略，即使目录同步失败也采用已发布快照。
-	err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Set([]string{"admins"}, users) })
-	admins := make([]policy.Admin, 0)
-	for _, admin := range s.opt.Settings.Settings().Admins {
-		admins = append(admins, policy.Admin{AdapterID: admin.AdapterID, UserID: admin.UserID})
-	}
-	s.opt.Policy.SetAdmins(admins)
-	return err
 }
 
 // readDenies 将持久化拒绝记录按用户和会话分组，保留读取错误。

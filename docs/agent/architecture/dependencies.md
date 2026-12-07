@@ -21,7 +21,7 @@
 | `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/manage`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
-| `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的摘要前缀和命名规则 |
+| `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
 | `internal/core/packages`、`internal/pluginkit -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
 | `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
@@ -55,11 +55,12 @@
 | `internal/pluginkit`、`plugintest -> internal/generate`；`internal/generate`、`internal/pluginkit`、`sdk`、`sdk/internal/registry`、`internal/inproc`、`internal/development`、`plugintest -> internal/componentresources`；仓内相关测试 `-> internal/componentresources`、`-> internal/generate` | CLI 与测试复用扫描和生成。资源包只依赖标准库，启动参数将入口绑定交给本次 Session |
 | `internal/core/adapter/remote` 的测试 `-> internal/inproc` | 自启动的 SDK 协议夹具经内部入口显式交接资源，继续走独立进程的环境与认证流程 |
 | `embedded`、`cmd/alonabot -> internal/app`、`-> internal/development` | 库模式与 CLI 共用 Core 装配，分别将 SDK 对象或工程目录交给 development |
-| `internal/development -> internal/core/runtime`、`-> internal/core/{state,host,supervisor,logging}`、`-> internal/{pluginkit,generate,tune}`、`-> sdk/...`、`-> contracts` | 准备开发描述、构建产物和只读检查；离线测试复用临时状态库与 Session 停止流程；热重载通过消费方接口提交操作 |
+| `internal/development -> internal/core/runtime`、`-> internal/core/{state,host,supervisor,logging,packages}`、`-> internal/{pluginkit,generate,tune}`、`-> sdk/...`、`-> contracts` | 准备开发描述与构建产物，独立进程复用包清单协议检查；离线测试复用临时状态库与 Session 停止流程；热重载通过消费方接口提交操作 |
 | `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
 | `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
 | `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
+| `scripts/dist -> contracts/validate`（仅测试代码） | 发行收录夹具声明其链接的协议主版本 |
 | `alonabot-webui -> sdk`、`-> sdk/event`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> sdk/web`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执、登记 HTTP 路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
 | `examples/devbot -> embedded`、`-> sdk/...` | 库模式示例 |
 | `plugintest -> embedded`、`-> internal/app`、`-> internal/development`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件以 `development.Component` 附加显式绑定，经 `embedded.Start` 装配 Core，并经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |

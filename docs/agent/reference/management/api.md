@@ -9,6 +9,7 @@
 | 操作 | 端点与请求 |
 | --- | --- |
 | Core 身份与组件 | `GET /api/v1/core`（含 `version`、`listen`、`started_at`、`web_ui`）、`GET /api/v1/packages` |
+| Core 管理员 | `GET /api/v1/admins`，`POST /api/v1/admins/add` 和 `POST /api/v1/admins/remove` 接收 `{"user":"<adapter_id>:<external_user_id>"}` |
 | 资源与运行遥测 | `GET /api/v1/core/telemetry?window=5m\|15m\|30m`，默认 `30m`；返回宿主机摘要、全局与 Core 进程 CPU%（宿主机归一化 0–100%）/RSS/Uptime、按角色汇总、逐组件进程树指标与内存环形历史，非法窗口返回 400 |
 | Core 生命周期与自更新 | `GET /api/v1/core/lifecycle` 查询运行形态与能力守卫（仅 CLI 等支持重启接管的启动入口报告 `can_restart: true`）；`POST /api/v1/core/lifecycle/restart`（空体或 `{}`，返回 202）与 `POST /api/v1/core/lifecycle/shutdown`（`{"confirm":true}`，返回 202）执行优雅重启与停机；`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`（可选 `target_version`）执行校验与原子替换自更新（Windows 返回 `can_self_update: false`，apply 返回 412，重启与停机保持可用）；与组件管理任务的双向并发冲突返回不含 `affected` 的 409 |
 | 安装 | `POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`，见[管理类型](../../../../internal/core/manage/install.go)；`Build` 返回 202 与任务 ID，见[源码构建](install.md#源码构建) |
@@ -47,7 +48,9 @@
 
 ## 其他管理约定
 
-本地 JSON 安装提供 Core 主机上的 `Archive` 路径，身份和来源取自归档内 `plugin.yaml`；在线安装只提供 `Source: "owner/repo"`，Core 从最新 Release API 选择平台归档。可选 `ID` 约束期望身份。首次来源信任和同类替换按需确认；后续更新与保留记录重装继续核对来源和身份。`Package.PublisherKeyID`、`Package.Signed` 保留历史记录含义；新安装及成功更新或重装后分别为空和 false。
+原 `GET`、`PUT`、`DELETE /api/v1/core/admins` 已移除。读取管理员名单改用 `GET /api/v1/admins`，修改名单按身份调用 `add` 或 `remove`。
+
+本地 JSON 安装提供 Core 主机上的 `Archive` 路径，身份和来源取自归档内 `plugin.yaml`；在线安装只提供 `Source: "owner/repo"`，Core 从最新 Release API 选择平台归档。可选 `ID` 约束期望身份。程序包的[协议检查](install.md#组件协议与升级)失败时，安装、更新和回退在确认前返回 412 / FAILED_PRECONDITION。首次来源信任和同类替换按需确认；后续更新与保留记录重装继续核对来源和身份。`Package.PublisherKeyID`、`Package.Signed` 保留历史记录含义；新安装及成功更新或重装后分别为空和 false。
 
 浏览器对 install/update 端点发送 `multipart/form-data`：必填一个文件 part `archive`；可选文本 `confirm=true|false`；仅 install 可带 `replace=true|false`，仅 update 必填文本 `id`。文件 part 带 `filename`，文本 part 省略；未知或重复 part、缺文件或更新 ID、错误布尔值和截断请求返回 400 / INVALID_ARGUMENT。认证先于上传解析；归档流式写入独占临时目录，沿用安装大小与预检限制，调用完成后清理。确认响应为 409 与完整 `affected`，确认后重新上传归档并带 `confirm=true`。预检在修改旧组件前完成，来源绑定不符返回 403 / PERMISSION_DENIED；更新沿用身份、pin 与依赖检查并保留用户数据。
 

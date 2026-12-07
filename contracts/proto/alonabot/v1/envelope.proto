@@ -16,6 +16,8 @@ enum InitiatorSide {
 
 // FrameKind 列出帧种类；未知种类不能当作成功忽略。
 enum FrameKind {
+  reserved 12;
+  reserved "FRAME_KIND_HEARTBEAT";
   FRAME_KIND_UNSPECIFIED = 0;
   FRAME_KIND_HELLO = 1;
   FRAME_KIND_HELLO_ACK = 2;
@@ -28,7 +30,6 @@ enum FrameKind {
   FRAME_KIND_CANCEL = 9;
   FRAME_KIND_EVENT = 10;
   FRAME_KIND_STOPPING = 11;
-  FRAME_KIND_HEARTBEAT = 12;
   FRAME_KIND_SESSION_ERROR = 13;
 }
 

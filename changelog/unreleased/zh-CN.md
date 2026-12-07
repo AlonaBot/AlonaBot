@@ -19,6 +19,7 @@
 
 ### Fixed
 
+- 回退启动失败但仍启用的组件后，目标代次会直接启动，不再停在未运行状态。
 - 正则路由的回调在独立延续中同样收到完整匹配和捕获组。延续回调调用 `Wait` 后读取到的配置修订与等待前一致。
 
 - 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例及同身份替换实例的不可读媒体、出站 Hook 中的确认在副作用前拒绝。Hook 等值往返先补齐引用再恢复 Markdown 归属，支持同文片段。回复前缀记账覆盖 Hook 前插文本。
@@ -54,9 +55,11 @@
 
 - **RPC 源码接口变更**。类型化 RPC 迁入 `sdk/rpc`，原 `sdk/service` 已移除。普通 RPC 用 `p.RPC(method).Handle(fn)` 登记，流式 RPC 用 `p.RPCStream(stream).Handle(fn)` 登记，两者的 Handler 均改用 `*sdk.RPCContext`。完成迁移后，使用配套 SDK 重新构建组件。
 
-- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `p.Tool(descriptor).Handle(fn)`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `p.RPC(method).Handle(fn)` 登记。工具策略继续使用 `plugin_id/name`，旧路由快照保持可读。
+- **SDK 源码接口变更**。将 `service.Builder.Tool` 和 `Effect` 声明迁移到 `p.Tool(descriptor).Handle(fn)`，使用接收 `*sdk.ToolContext` 的处理函数。若同一能力也需要提供普通 RPC，另用 `p.RPC(method).Handle(fn)` 登记。工具策略继续使用 `plugin_id/name`。
 
-- **协议升级至 2.0**。Core、插件、Adapter、Agent 和 WebUI 须配套 SDK 重新构建；旧主版本认证后收到 `FAILED_PRECONDITION: protocol major version mismatch`。Protobuf 包路径和既有载荷 Schema 版本保留。编辑正文新增单条已声明扩展及可选按钮，沿用一次 Editor 调用、完整回执错误与失败租约回收。
+- **协议升级至 2.0**。从 Core 0.5 升级后，请将使用协议 1 的插件、Adapter、Agent 和带入口进程的 WebUI 更新到配套版本。Core 在确认替换、读取路由快照或启动进程前报告 `FAILED_PRECONDITION`，提示组件支持的版本、Core 主版本及所需更新。受影响的单个组件启动失败时，其他组件和 Core 继续运行。更新保留数据；静态 WebUI 继续按 Admin API 版本检查。见[组件协议与升级](../../docs/agent/reference/management/install.md#组件协议与升级)。
+- 不兼容的开发构建会在首次启动、离线测试和热重载之前被拒绝。热重载保留正在运行的开发进程。保留数据重装后，如需外部迁移许可，备份后先执行 `reload --manual-migration-approved`，再启用组件。
+- 编辑正文支持单条已声明扩展及可选按钮，沿用一次 Editor 调用、完整回执错误与失败租约回收。
 
 - 共享类型化事件与权限定义迁入 `sdk/event.Event` 与 `sdk/permission.Platform`；共享定义包直接依赖分类 SDK。构造器筛选从注册表读取 ID，实例类型由 Go 推导，异构构造器分别调用 `rule.FromAdapters` 后通过 `rule.Any` 组合。
 
@@ -66,3 +69,9 @@
 - **SDK 源码接口变更**：`sdk/bus` 与 Core 内部同名包改为 `pubsub`；`sdk.Context` 按命令、事件、Rule、服务、任务、订阅、Hook 和延续拆分。插件需按回调类型更新参数，等待消息改用 `ContinuationContext`；迁移示例见[源码开发](../../docs/agent/development/contexts.md#按回调选择-context)。协议与投递语义保持原样 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
 - 支持组件配置按字段热更新或重启，新增独立配置修订、幂等应用与状态核对；保留 Profile 即时覆盖和原始代次回滚 ([#358](https://github.com/AlonaBot/AlonaBot/pull/358))。
 - **库模式不兼容变更**：库模式入口从模块根包 `github.com/AlonaBot/AlonaBot` 移到 `github.com/AlonaBot/AlonaBot/embedded`，函数、选项与行为不变。宿主程序将 import 改为 `github.com/AlonaBot/AlonaBot/embedded`，并把 `alonabot.Run`、`alonabot.Start`、`alonabot.Plugin`、`alonabot.DataDir`、`*alonabot.Core` 等引用改为 `embedded.` 前缀；`alonabot build` 改按 main 包是否 import 该包识别库模式应用。`plugintest` 的用法不变 ([#376](https://github.com/AlonaBot/AlonaBot/pull/376))。
+
+### Removed
+
+- 协议移除了 `ServiceSpec.tool` 和 `HEARTBEAT`，并保留原字段与帧的编号和名称。使用未发布开发版本写过该字段的组件如果报告旧快照包含未知字段，可更新或保留数据重装配套版本后启用。
+- 脚本中 `enable`、`restart`、`pin` 和 `reload` 去掉 `--yes`。批准外部迁移仍使用 `--manual-migration-approved`。
+- 移除 `GET`、`PUT` 和 `DELETE /api/v1/core/admins`。查询改用 `GET /api/v1/admins`，修改改用 `POST /api/v1/admins/add` 和 `POST /api/v1/admins/remove`。

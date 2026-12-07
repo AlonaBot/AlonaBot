@@ -82,7 +82,7 @@ type Staged struct {
 //
 // 任何一步失败都会删除已建的暂存目录。校验失败返回带协议错误码的 *validate.Error：
 // 来源不符为 PERMISSION_DENIED，平台不符为 UNSUPPORTED，超出上限为
-// RESOURCE_EXHAUSTED，归档或 manifest 无效为 INVALID_ARGUMENT。
+// RESOURCE_EXHAUSTED，归档或 manifest 无效为 INVALID_ARGUMENT，协议不兼容为 FAILED_PRECONDITION。
 func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	// 1. 检查归档大小并计算现有不可变包标识。
 	archive, err := os.Open(in.ArchivePath)
@@ -145,6 +145,10 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 			return nil, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "manifest platform does not match this host")
 		}
 	}
+	if err := CheckProtocol(m); err != nil {
+		return nil, err
+	}
+
 	// 解压已拒绝所有链接；这里核对声明的文件存在且类型正确。
 	files := []string{m.Entrypoint}
 	if m.Role == manifest.RoleWebUI {

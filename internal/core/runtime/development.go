@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
@@ -41,8 +42,19 @@ type Development struct {
 	RunInProcess           func(*inproc.Launch) error
 }
 
+// checkDevelopmentProtocol 核对独立开发产物的清单，同进程组件沿用握手。
+func checkDevelopmentProtocol(entry Development) error {
+	if entry.Executable == "" {
+		return nil
+	}
+	return packages.CheckProtocol(entry.Manifest)
+}
+
 // StartDevelopment 为开发组件创建独立 Session，准备资源与配置后启动实际进程或 SDK 生命周期。
 func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err error) {
+	if err := checkDevelopmentProtocol(entry); err != nil {
+		return err
+	}
 	dir, id := c.dir, entry.Manifest.ID
 	if err := c.startGate(id); err != nil {
 		return err

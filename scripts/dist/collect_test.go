@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
 // TestCollectPublishedComponent 经 HTTPS 与真实文件系统核对组件归档收录。
@@ -42,7 +44,7 @@ func TestCollectPublishedComponent(t *testing.T) {
 	var content bytes.Buffer
 	gz := gzip.NewWriter(&content)
 	writer := tar.NewWriter(gz)
-	manifest := fmt.Sprintf("manifest_version: 1\nid: alonabot-agent-official\nname: Agent\nversion: 0.1.0\nrole: agent\nsource: %s\nos: %s\narch: %s\nprotocol_min_major: 1\nprotocol_max_major: 1\nrequired_capabilities: []\nentrypoint: component\nmigration_mode: none\nprepare_effects: none\n", source, runtime.GOOS, runtime.GOARCH)
+	manifest := fmt.Sprintf("manifest_version: 1\nid: alonabot-agent-official\nname: Agent\nversion: 0.1.0\nrole: agent\nsource: %s\nos: %s\narch: %s\nprotocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: component\nmigration_mode: none\nprepare_effects: none\n", source, runtime.GOOS, runtime.GOARCH, validate.ProtocolMajor, validate.ProtocolMajor)
 	for name, raw := range map[string][]byte{"plugin.yaml": []byte(manifest), "component": binary, "build-info": []byte(info.String())} {
 		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0700, Size: int64(len(raw))}); err != nil {
 			t.Fatal(err)

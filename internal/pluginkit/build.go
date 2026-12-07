@@ -25,7 +25,6 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
@@ -158,14 +157,13 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	if options.GOOS == "windows" {
 		name += ".exe"
 	}
-	major := uint32(validate.ProtocolMajor)
-	capabilities, err := requiredCapabilities(ctx, options, result.HTTP)
+	protocol, err := linkedSDKProtocol(ctx, options, prepared.target, result.HTTP)
 	if err != nil {
 		return build, err
 	}
 	build.PackageManifest, err = manifest.Generate(project.Manifest, manifest.BuildInfo{
-		ManifestVersion: 1, ProtocolMinMajor: &major, ProtocolMaxMajor: &major,
-		RequiredCapabilities: &capabilities, OS: options.GOOS, Arch: options.GOARCH,
+		ManifestVersion: 1, ProtocolMinMajor: &protocol.major, ProtocolMaxMajor: &protocol.major,
+		RequiredCapabilities: &protocol.required, OS: options.GOOS, Arch: options.GOARCH,
 		Entrypoint: name, MigrationMode: manifest.MigrationMode(prepared.migrationMode), PrepareEffects: manifest.PrepareEffects(prepared.prepareEffects),
 	})
 	if err != nil {

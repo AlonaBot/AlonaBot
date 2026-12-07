@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
-	"google.golang.org/protobuf/types/descriptorpb"
 )
 
 // TestConfigUpdateFieldNumbers 固定配置修订和操作核对的线上字段编号。
@@ -300,7 +299,7 @@ func TestEnumValues(t *testing.T) {
 		{pb.StopReason(0).Descriptor(), "STOP_REASON_", []string{"UNSPECIFIED", "DISABLE", "RESTART", "RELOAD", "UPDATE", "CORE_SHUTDOWN", "IDLE"}},
 		{pb.FrameKind(0).Descriptor(), "FRAME_KIND_", []string{
 			"UNSPECIFIED", "HELLO", "HELLO_ACK", "REGISTER", "PREPARED", "ACTIVATE", "ACTIVATED",
-			"REQUEST", "RESPONSE", "CANCEL", "EVENT", "STOPPING", "HEARTBEAT", "SESSION_ERROR"}},
+			"REQUEST", "RESPONSE", "CANCEL", "EVENT", "STOPPING", "", "SESSION_ERROR"}},
 		{pb.PayloadEncoding(0).Descriptor(), "PAYLOAD_ENCODING_", []string{"UNSPECIFIED", "PROTOBUF", "JSON"}},
 		{pb.ErrorCode(0).Descriptor(), "ERROR_CODE_", []string{
 			"UNSPECIFIED", "INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED", "NOT_FOUND",
@@ -334,15 +333,33 @@ func TestEnumValues(t *testing.T) {
 	}
 	for _, c := range cases {
 		vals := c.enum.Values()
-		if vals.Len() != len(c.values) {
-			t.Errorf("%s has %d values, WIRE specifies %d", c.enum.Name(), vals.Len(), len(c.values))
+		count := 0
+		for _, name := range c.values {
+			if name != "" {
+				count++
+			}
+		}
+		if vals.Len() != count {
+			t.Errorf("%s has %d values, WIRE specifies %d", c.enum.Name(), vals.Len(), count)
 		}
 		for num, name := range c.values {
 			v := vals.ByNumber(protoreflect.EnumNumber(num))
+			if name == "" {
+				if v != nil || !c.enum.ReservedRanges().Has(protoreflect.EnumNumber(num)) {
+					t.Errorf("%s value %d must be reserved, got %v", c.enum.Name(), num, v)
+				}
+				continue
+			}
 			if v == nil || string(v.Name()) != c.prefix+name {
 				t.Errorf("%s value %d should be %s%s, got %v", c.enum.Name(), num, c.prefix, name, v)
 			}
 		}
+	}
+	if !pb.FrameKind(0).Descriptor().ReservedNames().Has("FRAME_KIND_HEARTBEAT") {
+		t.Fatal("FRAME_KIND_HEARTBEAT must be reserved")
+	}
+	if pb.File_alonabot_v1_control_proto.Messages().ByName("Heartbeat") != nil {
+		t.Fatal("Heartbeat message must be absent")
 	}
 }
 
@@ -623,11 +640,11 @@ func TestConversationFieldNumbers(t *testing.T) {
 
 // TestEnvelopeSchemaVersions 区分业务版本和固定控制帧版本。
 func TestEnvelopeSchemaVersions(t *testing.T) {
-	for _, kind := range []pb.FrameKind{pb.FrameKind_FRAME_KIND_REQUEST, pb.FrameKind_FRAME_KIND_RESPONSE, pb.FrameKind_FRAME_KIND_HEARTBEAT} {
+	for _, kind := range []pb.FrameKind{pb.FrameKind_FRAME_KIND_REQUEST, pb.FrameKind_FRAME_KIND_RESPONSE, pb.FrameKind_FRAME_KIND_EVENT} {
 		for _, version := range []uint32{0, 1, 2} {
 			env := &pb.Envelope{ProtocolMajor: validate.ProtocolMajor, SessionId: make([]byte, 16), Kind: kind, PayloadEncoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaId: "test.service.v1", SchemaVersion: version}
-			if kind == pb.FrameKind_FRAME_KIND_HEARTBEAT {
-				env.SchemaId = validate.SchemaID(&pb.Heartbeat{})
+			if kind == pb.FrameKind_FRAME_KIND_EVENT {
+				env.SchemaId = validate.SchemaID(&pb.BusEvent{})
 			} else {
 				env.InitiatorSide = pb.InitiatorSide_INITIATOR_SIDE_PLUGIN
 				env.CallId = 1
@@ -636,7 +653,7 @@ func TestEnvelopeSchemaVersions(t *testing.T) {
 				env.Target = "a/echo"
 				env.DeadlineUnixMs = proto.Int64(1)
 			}
-			wantValid := version >= 1 && (kind != pb.FrameKind_FRAME_KIND_HEARTBEAT || version == 1)
+			wantValid := version >= 1 && (kind != pb.FrameKind_FRAME_KIND_EVENT || version == 1)
 			err := validate.Envelope(env)
 			if (err == nil) != wantValid {
 				t.Errorf("kind=%s version=%d: error=%v want_valid=%v", kind, version, err, wantValid)
@@ -734,7 +751,7 @@ func TestBootstrapPluginDataDirFieldNumber(t *testing.T) {
 	}
 }
 
-// TestToolFieldNumbers 固定工具描述、公共 Schema、调用及目录字段，保留旧快照字段的兼容性。
+// TestToolFieldNumbers 固定工具描述、公共 Schema、调用与目录字段，禁止复用旧工具字段。
 func TestToolFieldNumbers(t *testing.T) {
 	routeFields := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields()
 	route := routeFields.ByNumber(21)
@@ -764,7 +781,7 @@ func TestToolFieldNumbers(t *testing.T) {
 		names   []protoreflect.Name
 		kinds   []protoreflect.Kind
 	}{
-		{&pb.ServiceSpec{}, []protoreflect.Name{"service_name", "access", "allowlist_plugin_ids", "encoding", "tool", "options_source", "reentrant", "delta_schema_id", "delta_schema_version", "optional"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.MessageKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BoolKind}},
+		{&pb.ServiceSpec{}, []protoreflect.Name{"service_name", "access", "allowlist_plugin_ids", "encoding", "", "options_source", "reentrant", "delta_schema_id", "delta_schema_version", "optional"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, 0, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BoolKind}},
 		{&pb.ToolSpec{}, []protoreflect.Name{"description", "default_policy", "input_schema_json", "effect", "name", "access", "allowlist_plugin_ids", "reentrant"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.BoolKind}},
 		{&pb.ToolInvocation{}, []protoreflect.Name{"route_id", "context", "schema_id", "schema_version", "arguments_json", "caller_plugin_id"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BytesKind, protoreflect.StringKind}},
 		{&pb.ToolInfo{}, []protoreflect.Name{"name", "description", "input_schema_json", "policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
@@ -782,12 +799,26 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolOperationPoliciesResponse{}, []protoreflect.Name{"policies"}, []protoreflect.Kind{protoreflect.MessageKind}},
 	} {
 		t.Run(string(c.message.ProtoReflect().Descriptor().Name()), func(t *testing.T) {
-			fields := c.message.ProtoReflect().Descriptor().Fields()
-			if fields.Len() != len(c.names) {
-				t.Fatalf("field count = %d, want %d", fields.Len(), len(c.names))
+			descriptor := c.message.ProtoReflect().Descriptor()
+			fields := descriptor.Fields()
+			count := len(c.names)
+			if _, service := c.message.(*pb.ServiceSpec); service {
+				count--
+				if !descriptor.ReservedNames().Has("tool") || !descriptor.ReservedRanges().Has(5) {
+					t.Fatal("ServiceSpec must reserve field name tool and number 5")
+				}
+			}
+			if fields.Len() != count {
+				t.Fatalf("field count = %d, want %d", fields.Len(), count)
 			}
 			for i, name := range c.names {
 				f := fields.ByNumber(protoreflect.FieldNumber(i + 1))
+				if name == "" {
+					if f != nil {
+						t.Fatalf("field %d must be absent, got %v", i+1, f)
+					}
+					continue
+				}
 				repeated := name == "tools" || name == "allowlist_plugin_ids" || name == "operations" || name == "policies"
 				if f == nil || f.Name() != name || f.Kind() != c.kinds[i] || f.IsList() != repeated {
 					t.Fatalf("field %d = %v, want %s (%s, repeated=%v)", i+1, f, name, c.kinds[i], repeated)
@@ -797,16 +828,9 @@ func TestToolFieldNumbers(t *testing.T) {
 					if f.Enum().FullName() != "alonabot.v1.ToolEffect" || f.HasPresence() || f.ContainingOneof() != nil {
 						t.Errorf("%s should be singular ToolEffect without presence, got %v", name, f)
 					}
-				case "tool", "tools":
-					want := protoreflect.FullName("alonabot.v1.ToolSpec")
-					if name == "tools" {
-						want = "alonabot.v1.ToolInfo"
-					}
-					if f.Message().FullName() != want {
-						t.Errorf("%s message = %s, want %s", name, f.Message().FullName(), want)
-					}
-					if name == "tool" && !f.Options().(*descriptorpb.FieldOptions).GetDeprecated() {
-						t.Error("ServiceSpec.tool must be marked deprecated")
+				case "tools":
+					if f.Message().FullName() != "alonabot.v1.ToolInfo" {
+						t.Errorf("%s message = %s, want ToolInfo", name, f.Message().FullName())
 					}
 				case "operations":
 					if f.Message().FullName() != "alonabot.v1.ToolOperationSpec" {

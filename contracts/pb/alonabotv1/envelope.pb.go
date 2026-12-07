@@ -89,7 +89,6 @@ const (
 	FrameKind_FRAME_KIND_CANCEL        FrameKind = 9
 	FrameKind_FRAME_KIND_EVENT         FrameKind = 10
 	FrameKind_FRAME_KIND_STOPPING      FrameKind = 11
-	FrameKind_FRAME_KIND_HEARTBEAT     FrameKind = 12
 	FrameKind_FRAME_KIND_SESSION_ERROR FrameKind = 13
 )
 
@@ -108,7 +107,6 @@ var (
 		9:  "FRAME_KIND_CANCEL",
 		10: "FRAME_KIND_EVENT",
 		11: "FRAME_KIND_STOPPING",
-		12: "FRAME_KIND_HEARTBEAT",
 		13: "FRAME_KIND_SESSION_ERROR",
 	}
 	FrameKind_value = map[string]int32{
@@ -124,7 +122,6 @@ var (
 		"FRAME_KIND_CANCEL":        9,
 		"FRAME_KIND_EVENT":         10,
 		"FRAME_KIND_STOPPING":      11,
-		"FRAME_KIND_HEARTBEAT":     12,
 		"FRAME_KIND_SESSION_ERROR": 13,
 	}
 )
@@ -418,7 +415,7 @@ const file_alonabot_v1_envelope_proto_rawDesc = "" +
 	"\rInitiatorSide\x12\x1e\n" +
 	"\x1aINITIATOR_SIDE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13INITIATOR_SIDE_CORE\x10\x01\x12\x19\n" +
-	"\x15INITIATOR_SIDE_PLUGIN\x10\x02*\xeb\x02\n" +
+	"\x15INITIATOR_SIDE_PLUGIN\x10\x02*\xed\x02\n" +
 	"\tFrameKind\x12\x1a\n" +
 	"\x16FRAME_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10FRAME_KIND_HELLO\x10\x01\x12\x18\n" +
@@ -432,9 +429,8 @@ const file_alonabot_v1_envelope_proto_rawDesc = "" +
 	"\x11FRAME_KIND_CANCEL\x10\t\x12\x14\n" +
 	"\x10FRAME_KIND_EVENT\x10\n" +
 	"\x12\x17\n" +
-	"\x13FRAME_KIND_STOPPING\x10\v\x12\x18\n" +
-	"\x14FRAME_KIND_HEARTBEAT\x10\f\x12\x1c\n" +
-	"\x18FRAME_KIND_SESSION_ERROR\x10\r*m\n" +
+	"\x13FRAME_KIND_STOPPING\x10\v\x12\x1c\n" +
+	"\x18FRAME_KIND_SESSION_ERROR\x10\r\"\x04\b\f\x10\f*\x14FRAME_KIND_HEARTBEAT*m\n" +
 	"\x0fPayloadEncoding\x12 \n" +
 	"\x1cPAYLOAD_ENCODING_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19PAYLOAD_ENCODING_PROTOBUF\x10\x01\x12\x19\n" +

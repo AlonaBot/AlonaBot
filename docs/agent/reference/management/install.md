@@ -8,6 +8,18 @@
 
 管理端点与配置读写详见 [管理 API](api.md#管理-api)。
 
+## 组件协议与升级
+
+从 Core 0.5 升级后，为使用协议 1 的插件、Agent、Adapter 和带入口进程的 WebUI 安装配套版本。例如，运行 `alonabot update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot enable <id>`。更新保留配置与数据，并为新程序生成路由快照。无进程入口的静态 WebUI 继续按 Admin API 版本范围检查。
+
+安装与更新在确认或停止旧组件前检查清单的 `protocol_min_major`、`protocol_max_major` 和 `required_capabilities`。协议不匹配返回 `FAILED_PRECONDITION`，例如 `component demo supports protocol major versions 1–1 (Core uses 2); install a component version compatible with this Core`。缺少必需能力时，消息还列出能力名称和版本。启动、唤醒与回退也先核对目标包。启动或唤醒失败会保留诊断，Core 和其他组件继续运行。
+
+如果曾使用写入 `ServiceSpec.tool` 的未发布协议 2 开发构建，旧路由快照可能返回 `route snapshot contains unknown fields for route …`。更新到配套版本即可恢复。也可保留数据卸载、重装配套归档后执行 `enable`，新程序从保留代次准备新快照。
+
+保留数据重装后，如果旧代次或新包声明 `prepare_effects: external`，`enable` 会返回 `NEEDS_MANUAL_MIGRATION`。旧版卸载后找不到原代次清单时也需确认。保持组件停用，备份外部数据，执行 `alonabot reload <id> --manual-migration-approved` 提交新代次，再执行 `alonabot enable <id>`。
+
+脚本调用 `enable`、`restart`、`pin` 或 `reload` 时，删去原有的 `--yes`。需要执行外部数据迁移时，先停用和备份，再给 `reload`、`update` 或 `rollback` 传入 `--manual-migration-approved`。
+
 ## 源码构建
 
 安装请求带 `Build: true` 时，Core 不下载 Release 资产，而是从源码构建，例如 `POST /api/v1/packages/install` 的 `{"Source":"AlonaBot/alonabot-adapter-telegram","Build":true,"Ref":"v0.3.0","Confirm":true}`：

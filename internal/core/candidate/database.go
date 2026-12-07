@@ -28,6 +28,8 @@ import (
 const (
 	// GenerationsDirectory 保存组件各代次的受管 SQLite。
 	GenerationsDirectory = "generations"
+	// RetainedManifestFile 保存保留代次对应的程序包清单，供重装时核对迁移许可。
+	RetainedManifestFile = "package-manifest.yaml"
 	databaseFile         = "db.sqlite"
 	temporaryPattern     = ".db-*.sqlite"
 	integrityOK          = "ok"

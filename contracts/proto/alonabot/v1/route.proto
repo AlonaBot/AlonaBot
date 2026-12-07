@@ -288,6 +288,8 @@ enum ServiceAccess {
 
 // ServiceSpec 描述服务路由的专属描述；请求/响应 Schema 使用公共字段 input_*/output_*。
 message ServiceSpec {
+  reserved 5;
+  reserved "tool";
   // 对外公布的服务名。
   string service_name = 1;
   // 访问范围。
@@ -296,8 +298,6 @@ message ServiceSpec {
   repeated string allowlist_plugin_ids = 3;
   // 请求与响应载荷的编码。
   PayloadEncoding encoding = 4;
-  // 仅保留以读取旧路由快照；服务按普通 RPC 处理。
-  ToolSpec tool = 5 [deprecated = true];
   // 固定 Schema、仅 Core 与本组件可调用的配置选项来源。
   bool options_source = 6;
   // 显式允许受控回调重入，须协商 service_reentrant@1。
