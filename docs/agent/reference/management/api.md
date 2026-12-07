@@ -50,7 +50,7 @@
 | GET `/profiles/assignments` | `sessions` 每项有 `instance`、`session`、`profile` | `sessions` 每项为 `{"session":"tg1:group:-100123","profile":"work"}`，`instances` 映射保留 |
 | PUT `/profiles/assignments/sessions` | `{"instance":"tg1","session":"tg1:group:-100123","profile":"work"}` | `{"session":"tg1:group:-100123","profile":"work"}`；设 `profile:null` 解除。实例缺省仍向 `/profiles/assignments/instances/{instance}` 提交 `{"profile":"work"}` |
 | GET、PUT `/profiles/{id}/session-access` | `{"mode":"deny","sessions":[{"instance":"tg1","session":"tg1:group:-100123#45"}]}` | `{"mode":"deny","sessions":["tg1:group:-100123#45"]}` |
-| GET `/chats` | 分页返回 `{chats,total}` | 查询和响应字段保留，以 `session` 为身份，`instance_id` 与 `chat_type` 可用于展示 |
+| GET `/chats` | 分页返回 `{chats,total}` | 查询和响应字段保留，以 `session` 为身份，`instance_id` 与 `chat_type` 可用于展示；新增 `adapter_id`（例如 `telegram`），实例从配置移除后仍能得知会话所属平台 |
 | DELETE `/chats` | `?session=<sid>&instance=<实例>` | `?session=<sid>`；URL 编码完整 sid，Core 在同一事务内解绑并删除目录记录，即使对应实例已从配置移除 |
 | POST `/debug/adapters/call` | 会话调用分别传 `instance` 和 `to` 的 Target 对象 | 会话调用传 `"to":"tg1:group:-100123#45"`，账号调用传 `"instance":"tg1"`。两者同时出现、同时省略或与操作范围不符时返回 `INVALID_ARGUMENT` |
 | POST `/debug/events` | 请求 `{"event":<ProtoJSON>}`；响应 `replies[].to` 为 Target 对象 | 保留请求格式；回复用 `replies[].session` 表示会话，同时返回解码所需的 `adapter_id` 和 `account_id` |
