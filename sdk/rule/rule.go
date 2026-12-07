@@ -16,7 +16,7 @@ func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
 
 // ToMe 匹配标准消息中指向本机器人的消息。
 func ToMe() sdk.Rule {
-	return rules.ToMe[*sdk.RuleContext](func() event.Type { return event.MessageCreated })
+	return rules.ToMe[*sdk.RuleContext](func() string { return event.MessageCreated.Name() })
 }
 
 // NotCommand 匹配尚未被 Core 命令层消费的消息。

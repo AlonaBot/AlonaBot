@@ -30,7 +30,7 @@ func Define[T any](name string) Event[T] { return Event[T]{name: name} }
 
 // Subscription 构建一条类型化订阅；Handle 结束声明。
 type Subscription[T any] struct {
-	scope       *registry.Scope[*sdk.RPCContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.EventContext, *sdk.ContinuationContext, permissionapi.Permission]
+	scope       *registry.Scope[*sdk.RPCContext, *sdk.SubscriptionContext, *sdk.TaskContext, *sdk.ButtonContext, *sdk.ContinuationContext, permissionapi.Permission]
 	routeID     string
 	eventName   string
 	handles     int
@@ -140,3 +140,5 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	}
 	return result.GetEventId(), nil
 }
+
+var _ sdk.Builder[func(*sdk.SubscriptionContext, int) error] = (*Subscription[int])(nil)

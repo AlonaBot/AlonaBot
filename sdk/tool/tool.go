@@ -41,10 +41,10 @@ const (
 	PolicyDeny Policy = "deny"
 )
 
-// OperationSpec 描述组件通过 Core 策略管控的动态操作声明。
+// OperationSpec declares a dynamic operation governed by Core policy.
 type OperationSpec struct {
 	Name          string
-	DefaultPolicy Policy
+	DefaultPolicy Default // The default policy is DefaultAllow when omitted.
 	Effect        Effect
 }
 
@@ -103,9 +103,15 @@ func ConfirmRequired(ctx context.Context, operation, summary string, effect Effe
 	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect), RequireConfirmation: true}, &pb.ToolConfirmResponse{})
 }
 
-// SyncOperations 整份替换当前组件向 Core 声明的操作目录，使管理页与配置文件在首次执行前即可见并配置策略。
+// SyncOperations replaces the component operation catalog. Pass an empty list to withdraw it.
+//
+//	err := tool.SyncOperations(ctx, []tool.OperationSpec{
+//		{Name: "delete_file", DefaultPolicy: tool.DefaultConfirm, Effect: tool.Destructive},
+//	})
+//
+// An operation with an invalid name, default policy, or effect returns INVALID_ARGUMENT.
 func SyncOperations(ctx context.Context, operations []OperationSpec) error {
-	// 1. 将公开策略转换为协议枚举，拒绝组件不能声明的缺省值。
+	// 1. Validate declarations and map the default policy to its wire value.
 	request := &pb.ToolSyncOperationsRequest{Operations: make([]*pb.ToolOperationSpec, 0, len(operations))}
 	for _, op := range operations {
 		if op.Name == "" {
@@ -116,12 +122,12 @@ func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 		}
 		var defaultPolicy pb.ToolPolicy
 		switch op.DefaultPolicy {
-		case "", PolicyAllow:
+		case DefaultAllow:
 			defaultPolicy = pb.ToolPolicy_TOOL_POLICY_ALLOW
-		case PolicyConfirm:
+		case DefaultConfirm:
 			defaultPolicy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
 		default:
-			return errcode.InvalidArgument.Errorf("unsupported operation default policy %q", op.DefaultPolicy)
+			return errcode.InvalidArgument.Errorf("unsupported operation default policy %d", op.DefaultPolicy)
 		}
 		request.Operations = append(request.Operations, &pb.ToolOperationSpec{
 			Name:          op.Name,
@@ -130,7 +136,7 @@ func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 		})
 	}
 
-	// 2. 经当前 Session 整份提交；空清单撤回上次声明。
+	// 2. Submit the full replacement over the current session.
 	_, err := registry.Proto[*pb.ToolSyncOperationsRequest, *pb.ToolSyncOperationsResponse](wire.ServiceToolSyncOperations).Call(ctx, request)
 	return err
 }

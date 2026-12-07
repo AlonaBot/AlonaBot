@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -28,10 +27,10 @@ func Any[R ~func(C) (bool, error), C any](rules ...R) R {
 }
 
 // ToMe 匹配指向本机器人的消息；每次匹配时读取入口所属包的事件声明。
-func ToMe[C interface{ Event() *message.Event }](messageCreated func() event.Type) func(C) (bool, error) {
+func ToMe[C interface{ Event() *message.Event }](messageCreated func() string) func(C) (bool, error) {
 	return func(c C) (bool, error) {
 		incoming := c.Event()
-		if incoming == nil || incoming.Type != messageCreated().Name() {
+		if incoming == nil || incoming.Type != messageCreated() {
 			return false, nil
 		}
 

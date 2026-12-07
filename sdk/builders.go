@@ -1,6 +1,9 @@
 package sdk
 
 import (
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
@@ -29,19 +32,26 @@ type Router interface {
 }
 
 var (
-	_ Router                                            = (*Plugin)(nil)
-	_ Router                                            = (*SubPlugin)(nil)
-	_ RouteBuilder[*EventBuilder]                       = (*EventBuilder)(nil)
-	_ Builder[func(*TaskContext) error]                 = (*IntervalBuilder)(nil)
-	_ Builder[func(*TaskContext) error]                 = (*CronBuilder)(nil)
-	_ RouteBuilder[*CommandBuilder]                     = (*CommandBuilder)(nil)
-	_ RouteBuilder[*commandRoute[*ContinuationContext]] = (*commandRoute[*ContinuationContext])(nil)
-	_ RouteBuilder[*TextBuilder]                        = (*TextBuilder)(nil)
-	_ RouteBuilder[*textRoute[*ContinuationContext]]    = (*textRoute[*ContinuationContext])(nil)
-	_ RouteBuilder[*RegexBuilder]                       = (*RegexBuilder)(nil)
-	_ RouteBuilder[*regexContinuation]                  = (*regexContinuation)(nil)
-	_ RouteBuilder[*RawBuilder]                         = (*RawBuilder)(nil)
-	_ RouteBuilder[*rawRoute[*ContinuationContext]]     = (*rawRoute[*ContinuationContext])(nil)
+	_ Router                                                                                = (*Plugin)(nil)
+	_ Router                                                                                = (*SubPlugin)(nil)
+	_ Scope                                                                                 = (*Plugin)(nil)
+	_ Scope                                                                                 = (*SubPlugin)(nil)
+	_ RouteBuilder[*EventBuilder[*message.MemberPayload]]                                   = (*EventBuilder[*message.MemberPayload])(nil)
+	_ RouteBuilder[*conversationEventBuilder[*ContinuationContext, *message.MemberPayload]] = (*conversationEventBuilder[*ContinuationContext, *message.MemberPayload])(nil)
+	_ RouteBuilder[*MessageBuilder]                                                         = (*MessageBuilder)(nil)
+	_ RouteBuilder[*messageEventBuilder[*ContinuationContext]]                              = (*messageEventBuilder[*ContinuationContext])(nil)
+	_ Builder[func(*BeforeSendContext, string, message.Chain) (message.Chain, error)]       = (*BeforeSendBuilder)(nil)
+	_ Builder[func(*AfterSendContext, string, *message.SendResult, error) error]            = (*AfterSendBuilder)(nil)
+	_ Builder[func(*TaskContext) error]                                                     = (*IntervalBuilder)(nil)
+	_ Builder[func(*TaskContext) error]                                                     = (*CronBuilder)(nil)
+	_ RouteBuilder[*CommandBuilder]                                                         = (*CommandBuilder)(nil)
+	_ RouteBuilder[*commandRoute[*ContinuationContext]]                                     = (*commandRoute[*ContinuationContext])(nil)
+	_ RouteBuilder[*TextBuilder]                                                            = (*TextBuilder)(nil)
+	_ RouteBuilder[*textRoute[*ContinuationContext]]                                        = (*textRoute[*ContinuationContext])(nil)
+	_ RouteBuilder[*RegexBuilder]                                                           = (*RegexBuilder)(nil)
+	_ RouteBuilder[*regexContinuation]                                                      = (*regexContinuation)(nil)
+	_ RouteBuilder[*RawBuilder]                                                             = (*RawBuilder)(nil)
+	_ RouteBuilder[*rawRoute[*ContinuationContext]]                                         = (*rawRoute[*ContinuationContext])(nil)
 )
 
 // commandRouteContext identifies the context selected for a path command.
@@ -339,4 +349,17 @@ type regexContinuation struct {
 // Match index 0 contains the full match. Run rejects missing, nil, or repeated handlers.
 func (b *regexContinuation) Handle[H regexContinuationHandler](handler H) {
 	b.handleMatch(handler)
+}
+
+// Scope shares non-generic registration and configuration on Plugin and SubPlugin.
+// Use a concrete *Plugin or *SubPlugin for helpers that call On, OnAccount, or PreEvent.
+type Scope interface {
+	Router
+	Registrar
+	Every(jobID string, interval time.Duration) *IntervalBuilder
+	Cron(jobID, expr string) *CronBuilder
+	OnMessage() *MessageBuilder
+	BeforeSend() *BeforeSendBuilder
+	AfterSend() *AfterSendBuilder
+	Config() config.Values
 }

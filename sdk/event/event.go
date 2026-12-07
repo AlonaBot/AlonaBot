@@ -1,4 +1,4 @@
-// Package event 声明标准事件、Adapter 扩展事件和 Core 消息过滤条件。
+// Package event declares standard events, adapter extensions, and Core message filters.
 package event
 
 import (
@@ -9,71 +9,40 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Type 绑定事件名及 Handler 的载荷类型，零值在 Run 收集注册时被拒绝。
-type Type struct {
+// Type describes an event independent of its typed registration methods.
+type Type interface {
+	Name() string
+	Version() uint32
+	Check() error
+	PayloadType() reflect.Type
+	IsAdapter() bool
+	eventDeclaration()
+}
+
+type definition struct {
 	name    string
 	payload reflect.Type
 	version uint32
 	adapter bool
 }
 
-// Name 返回事件的完整名称。
-func (e Type) Name() string { return e.name }
+// eventDeclaration limits Type implementations to SDK event declarations.
+func (e definition) eventDeclaration() {}
 
-// Version 返回 Adapter 扩展事件的版本，标准事件返回 0。
-func (e Type) Version() uint32 { return e.version }
+// Name returns the complete event name.
+//
+//	name := event.MessageCreated.Name()
+func (e definition) Name() string { return e.name }
 
-const (
-	// MessageCreatedName 标识新消息标准事件，供订阅与 Adapter 构造共同使用。
-	MessageCreatedName = "message.created"
-	// MessageEditedName 标识消息编辑标准事件。
-	MessageEditedName = "message.edited"
-	// MessageDeletedName 标识消息删除标准事件。
-	MessageDeletedName = "message.deleted"
-	// ButtonClickedName 标识按钮点击标准事件。
-	ButtonClickedName = "button.clicked"
-	// MemberJoinedName 标识成员加入标准事件。
-	MemberJoinedName = "member.joined"
-	// MemberLeftName 标识成员离开标准事件。
-	MemberLeftName = "member.left"
-	// ReactionAddedName 标识消息回应标准事件。
-	ReactionAddedName = "reaction.added"
-)
+// Version returns the adapter extension version, or zero for a standard event.
+//
+//	version := event.AdapterEvent[Receipt]("shop.receipt", 1).Version()
+func (e definition) Version() uint32 { return e.version }
 
-var (
-	// MessageCreated 绑定新消息事件与 [message.CreatedPayload]。
-	MessageCreated = Type{name: MessageCreatedName, payload: reflect.TypeFor[*message.CreatedPayload]()}
-	// MessageEdited binds the edited-message event to [message.EditedPayload]. Only Telegram emits it among the official adapters.
-	MessageEdited = Type{name: MessageEditedName, payload: reflect.TypeFor[*message.EditedPayload]()}
-	// MessageDeleted binds the deletion event to [message.DeletedPayload]. Only OneBot 11 emits it among the official adapters.
-	MessageDeleted = Type{name: MessageDeletedName, payload: reflect.TypeFor[*message.DeletedPayload]()}
-	// ButtonClicked 绑定按钮点击事件与 [message.ButtonClickedPayload]。
-	ButtonClicked = Type{name: ButtonClickedName, payload: reflect.TypeFor[*message.ButtonClickedPayload]()}
-	// MemberJoined binds the join event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
-	MemberJoined = Type{name: MemberJoinedName, payload: reflect.TypeFor[*message.MemberPayload]()}
-	// MemberLeft binds the departure event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
-	MemberLeft = Type{name: MemberLeftName, payload: reflect.TypeFor[*message.MemberPayload]()}
-	// ReactionAdded binds the new-reaction event to [message.ReactionAddedPayload]. Only Telegram emits it among the official adapters.
-	ReactionAdded = Type{name: ReactionAddedName, payload: reflect.TypeFor[*message.ReactionAddedPayload]()}
-	// Scheduled 绑定定时任务事件与 [message.ScheduledPayload]。
-	Scheduled = Type{name: "scheduled", payload: reflect.TypeFor[*message.ScheduledPayload]()}
-	// BotOnline 绑定机器人上线事件与 [message.BotOnlinePayload]。
-	BotOnline = Type{name: "bot.online", payload: reflect.TypeFor[*message.BotOnlinePayload]()}
-	// BotOffline 绑定机器人离线事件与 [message.BotOfflinePayload]。
-	BotOffline = Type{name: "bot.offline", payload: reflect.TypeFor[*message.BotOfflinePayload]()}
-	// CommandInvoked 通过 [message.CommandInvokedPayload] 观察 Core 命令执行结果。
-	CommandInvoked = Type{name: "command.invoked", payload: reflect.TypeFor[*message.CommandInvokedPayload]()}
-	// CommandMenuReady 通过 [message.CommandMenuReadyPayload] 通知手动菜单已就绪。
-	CommandMenuReady = Type{name: "bot.command_menu_ready", payload: reflect.TypeFor[*message.CommandMenuReadyPayload]()}
-)
-
-// AdapterEvent 声明 Adapter 扩展事件，T 须为结构体，Handler 接收 *T。
-func AdapterEvent[T any](name string, version uint32) Type {
-	return Type{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
-}
-
-// Check 校验事件声明的名称、版本与载荷类型。
-func (e Type) Check() error {
+// Check validates the event name, version, and payload type for SDK registration.
+//
+//	err := event.MessageCreated.Check()
+func (e definition) Check() error {
 	if e.payload == nil {
 		return fmt.Errorf("zero EventType")
 	}
@@ -88,8 +57,117 @@ func (e Type) Check() error {
 	return nil
 }
 
-// PayloadType 返回 Handler 接收的载荷类型。
-func (e Type) PayloadType() reflect.Type { return e.payload }
+// PayloadType returns the Go type received by a handler.
+//
+//	payloadType := event.MessageCreated.PayloadType()
+func (e definition) PayloadType() reflect.Type { return e.payload }
 
-// IsAdapter 返回事件是否来自 Adapter 扩展声明。
-func (e Type) IsAdapter() bool { return e.adapter }
+// IsAdapter reports whether the declaration describes an adapter extension.
+//
+//	extension := event.MessageCreated.IsAdapter()
+func (e definition) IsAdapter() bool { return e.adapter }
+
+// unavailable marks a callback form that cannot take this event's actual payload.
+type unavailable struct{ _ struct{} }
+
+type conversation[P any] struct{ definition }
+
+// Subscribe carries the payload type for use only by SDK registration. Plugins register through On.
+func (conversation[P]) Subscribe() (payload P) { return }
+
+type rewriteEvent[P any] struct{ conversation[P] }
+
+// Intercept carries the payload and conversation rewrite shape for use only by SDK registration.
+// Plugins register through PreEvent.
+func (rewriteEvent[P]) Intercept() (payload, rewrite P, observe, account unavailable) { return }
+
+type observeEvent[P any] struct{ definition }
+
+// Intercept carries the payload and observation shape for use only by SDK registration.
+// Plugins register through PreEvent.
+func (observeEvent[P]) Intercept() (payload P, rewrite unavailable, observe P, account unavailable) {
+	return
+}
+
+type observableConversation[P any] struct {
+	conversation[P]
+}
+
+// Intercept carries the payload and observation shape for use only by SDK registration.
+// Plugins register through PreEvent.
+func (observableConversation[P]) Intercept() (payload P, rewrite unavailable, observe P, account unavailable) {
+	return
+}
+
+type accountEvent[P any] struct{ definition }
+
+// SubscribeAccount carries the payload type for use only by SDK registration. Plugins register through OnAccount.
+func (accountEvent[P]) SubscribeAccount() (payload P) { return }
+
+type rewriteAccount[P any] struct{ accountEvent[P] }
+
+// Intercept carries the payload and account rewrite shape for use only by SDK registration.
+// Plugins register through PreEvent.
+func (rewriteAccount[P]) Intercept() (payload P, rewrite, observe unavailable, account P) { return }
+
+// standard binds a built-in event name to its payload type.
+func standard[P any](name string) definition {
+	return definition{name: name, payload: reflect.TypeFor[P]()}
+}
+
+// standardRewrite declares a subscribable conversation event with a rewriting Hook.
+func standardRewrite[P any](name string) rewriteEvent[P] {
+	return rewriteEvent[P]{conversation[P]{standard[P](name)}}
+}
+
+const (
+	// MessageCreatedName identifies a new message.
+	MessageCreatedName = "message.created"
+	// MessageEditedName identifies a message edit.
+	MessageEditedName = "message.edited"
+	// MessageDeletedName identifies a message deletion.
+	MessageDeletedName = "message.deleted"
+	// ButtonClickedName identifies a signed button click.
+	ButtonClickedName = "button.clicked"
+	// MemberJoinedName identifies a member joining a chat.
+	MemberJoinedName = "member.joined"
+	// MemberLeftName identifies a member leaving a chat.
+	MemberLeftName = "member.left"
+	// ReactionAddedName identifies a reaction added to a message.
+	ReactionAddedName = "reaction.added"
+)
+
+var (
+	// MessageCreated binds a new message to [message.CreatedPayload].
+	MessageCreated = standardRewrite[*message.CreatedPayload](MessageCreatedName)
+	// MessageEdited binds the edited-message event to [message.EditedPayload]. Only Telegram emits it among the official adapters.
+	MessageEdited = standardRewrite[*message.EditedPayload](MessageEditedName)
+	// MessageDeleted binds the deletion event to [message.DeletedPayload]. Only OneBot 11 emits it among the official adapters.
+	MessageDeleted = observableConversation[*message.DeletedPayload]{conversation[*message.DeletedPayload]{standard[*message.DeletedPayload](MessageDeletedName)}}
+	// ButtonClicked binds a signed click to [message.ButtonClickedPayload] for PreEvent.
+	ButtonClicked = observeEvent[*message.ButtonClickedPayload]{standard[*message.ButtonClickedPayload](ButtonClickedName)}
+	// MemberJoined binds the join event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
+	MemberJoined = standardRewrite[*message.MemberPayload](MemberJoinedName)
+	// MemberLeft binds the departure event to [message.MemberPayload]. Telegram and OneBot 11 emit it.
+	MemberLeft = standardRewrite[*message.MemberPayload](MemberLeftName)
+	// ReactionAdded binds the new-reaction event to [message.ReactionAddedPayload]. Only Telegram emits it among the official adapters.
+	ReactionAdded = standardRewrite[*message.ReactionAddedPayload](ReactionAddedName)
+	// BotOnline binds an account coming online to [message.BotOnlinePayload].
+	BotOnline = rewriteAccount[*message.BotOnlinePayload]{accountEvent[*message.BotOnlinePayload]{standard[*message.BotOnlinePayload]("bot.online")}}
+	// BotOffline binds an account going offline to [message.BotOfflinePayload].
+	BotOffline = rewriteAccount[*message.BotOfflinePayload]{accountEvent[*message.BotOfflinePayload]{standard[*message.BotOfflinePayload]("bot.offline")}}
+	// CommandInvoked reports a command outcome through [message.CommandInvokedPayload].
+	CommandInvoked = conversation[*message.CommandInvokedPayload]{standard[*message.CommandInvokedPayload]("command.invoked")}
+	// CommandMenuReady reports menu availability through [message.CommandMenuReadyPayload].
+	CommandMenuReady = accountEvent[*message.CommandMenuReadyPayload]{standard[*message.CommandMenuReadyPayload]("bot.command_menu_ready")}
+)
+
+// AdapterEvent declares an adapter event with a struct payload T. Callbacks receive *T.
+//
+//	receipt := event.AdapterEvent[Receipt]("shop.receipt", 1)
+//	p.On(receipt).Handle(handleReceipt)
+//
+// Registration rejects invalid names, version zero, and non-struct payloads.
+func AdapterEvent[T any](name string, version uint32) Definition[T] {
+	return Definition[T]{rewriteEvent[*T]{conversation[*T]{definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}}}}
+}

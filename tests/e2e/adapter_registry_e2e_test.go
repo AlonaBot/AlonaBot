@@ -127,7 +127,7 @@ func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	reports := make(chan report, 1)
 	submit := button.Define[struct{}]("apply")
-	button.On(p, submit).Handle(func(*sdk.EventContext, struct{}) error { return nil })
+	button.On(p, submit).Handle(func(*sdk.ButtonContext, struct{}) error { return nil })
 	p.BeforeSend().ID("rewrite").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
 		if chain.Text() != "rewrite" {
 			return nil, nil

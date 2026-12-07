@@ -86,3 +86,8 @@ func localTarget(stage, id string) string {
 	}
 	return "/" + stage + "." + id
 }
+
+var (
+	_ sdk.Builder[func(*sdk.RPCContext, RunInput) (RunPatch, error)] = (*Builder[RunInput, RunPatch])(nil)
+	_ sdk.Builder[func(*sdk.RPCContext, RunOutcome) error]           = (*ObserverBuilder[RunOutcome])(nil)
+)

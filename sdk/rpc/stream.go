@@ -264,3 +264,5 @@ func (b *StreamBuilder[In, Delta, Out]) Handle(handler StreamHandler[In, Delta, 
 		})
 	}
 }
+
+var _ sdk.Builder[StreamHandler[int, int, int]] = (*StreamBuilder[int, int, int])(nil)

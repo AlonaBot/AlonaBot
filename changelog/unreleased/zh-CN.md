@@ -40,6 +40,8 @@
 
 ### Changed
 
+- **SDK 源码接口变更**。事件和 PreEvent 回调在编译时核对 Context 与载荷。消息过滤改用 `OnMessage().Filter(...)`，账号事件改用 `OnAccount`，按钮点击回调改用 `ButtonContext`。消息删除和按钮点击的 PreEvent 回调只返回错误。移除 `event.Scheduled` 和 `sdk.Scheduled` 订阅声明，任务仍可读取调度载荷。动态操作缺省策略改用 `tool.DefaultAllow` 或 `tool.DefaultConfirm`。见[事件迁移指南](../../docs/agent/development/route-registration.md#事件与入站-hook-迁移)。
+
 - `default` 配置文件与全局工具策略共用覆盖。升级自动迁移存量默认覆盖，同名工具与操作取更严格的策略。命令策略只作用于命令路由。
 
 - **SDK 源码接口变更**。文本匹配和 Raw 回调改用 `*sdk.MessageContext`，正则用 `*sdk.RegexContext` 读取 `Match()`；延续仍用 `*sdk.ContinuationContext`，正则延续可加 `match []string`。这些回调应删去空结构体形参。原来在命令组上登记的非路径路由移到插件或子插件，需要时显式设置权限。Rule 只读，时区选项限 Cron，动作和只读查询使用 `send.TargetOption`。其他 Context、任务和事件载荷迁移见[登记指南](../../docs/agent/development/route-registration.md)。

@@ -15,19 +15,20 @@ import (
 // Deprecated: 使用 event.MessageFilter。
 type MessageFilter = event.MessageFilter
 
-// Filter 在 Handle 前声明一次 Core 消息过滤；它复制 ChatTypes，保留独立执行的 SDK Rule。
-func (b *EventBuilder) Filter(filter event.MessageFilter) *EventBuilder {
-	b.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	if b.route.filter != nil {
-		b.filterAgain = true
+// Filter adds Core message filtering before the SDK runs the route rules.
+//
+//	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)
+//
+// Registration rejects a second filter or a filter with no conditions.
+func (b *messageEventBuilder[C]) Filter(filter event.MessageFilter) *messageEventBuilder[C] {
+	b.state.touch()
+	if b.state.route.filter != nil {
+		b.state.filterAgain = true
 		return b
 	}
 
 	filter.ChatTypes = slices.Clone(filter.ChatTypes)
-	b.route.filter = &filter
+	b.state.route.filter = &filter
 	return b
 }
 

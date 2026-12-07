@@ -14,7 +14,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -22,7 +21,7 @@ import (
 
 type migrationState = dbhook.State
 
-type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
+type registrationScope = registry.State[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]
 
 type httpRegistrationState = registry.HTTPState
 
@@ -94,7 +93,7 @@ type Plugin struct {
 // Registrar is implemented by [*Plugin] and [*SubPlugin]. Packages such as rpc,
 // tool, pubsub, button and task accept it to register typed handlers.
 type Registrar interface {
-	registry.Owner[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]
+	registry.Owner[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]
 }
 
 type pluginScope struct {
@@ -124,7 +123,6 @@ func NewPlugin() *Plugin {
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
 	p := &Plugin{entry: pkgPath, callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
 	p.commands.plugin = p
-	p.events.plugin = p
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
 	p.registrationScope = p.sharedScope("")
@@ -206,7 +204,7 @@ func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady")
 //
 //	p.OnActivated(func(ctx context.Context) {
 //		err := tool.SyncOperations(ctx, []tool.OperationSpec{
-//			{Name: "delete_file", DefaultPolicy: tool.PolicyConfirm, Effect: tool.Destructive},
+//			{Name: "delete_file", DefaultPolicy: tool.DefaultConfirm, Effect: tool.Destructive},
 //		})
 //		if err != nil {
 //			slog.ErrorContext(ctx, "Failed to sync operations", "err", err)
@@ -320,13 +318,6 @@ func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
 	p.configUpdates = nil
 	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
 		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
-}
-
-// on starts an event route and records the subplugin that owns it.
-func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder {
-	b := r.plugin.events.On(routeID, eventType)
-	b.route.subID = r.subID
-	return b
 }
 
 // every starts an interval job and records the subplugin that owns it.
@@ -491,8 +482,8 @@ func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 // the payload of each event.
 //
 // [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
-func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
-	return r.scope.on("", eventType)
+func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
+	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }
 
 // Every starts registering a job that runs at a fixed interval.
@@ -541,7 +532,7 @@ func missingResources(entry string) error {
 // sharedScope returns the scope used by typed registration. It shares the root
 // plugin's registries and records the owning subplugin.
 func (p *Plugin) sharedScope(subID string) registrationScope {
-	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *EventContext, *ContinuationContext, permissionapi.Permission]{
+	return registry.NewState(registry.Scope[*RPCContext, *SubscriptionContext, *TaskContext, *ButtonContext, *ContinuationContext, permissionapi.Permission]{
 		ServiceScope: registry.ServiceScope[*RPCContext, permissionapi.Permission]{Plugin: p, Binding: &p.binding, SubID: subID, Services: &p.services, Check: p.checkRegistration},
 		Tools:        &p.tools, Subscriptions: &p.subscriptions, Tasks: &p.tasks,
 		TaskContext: func(c *TaskContext) (*pb.Event, *wire.Inbound) { return c.call.event, c.call.inbound },

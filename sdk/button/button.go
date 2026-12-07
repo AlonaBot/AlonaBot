@@ -22,7 +22,7 @@ type Action[T any] struct {
 }
 
 var (
-	_ sdk.Builder[func(*sdk.EventContext, int) error]        = (*Builder[int])(nil)
+	_ sdk.Builder[func(*sdk.ButtonContext, int) error]       = (*Builder[int])(nil)
 	_ sdk.Builder[func(*sdk.ContinuationContext, int) error] = (*ContinuationBuilder[int])(nil)
 )
 
@@ -42,24 +42,22 @@ func (a Action[T]) Button(label string, value T) message.Button {
 	return messagecodec.NewButton(a.name, label, string(encoded), err)
 }
 
-// On 开始构建 button.clicked 路由，route_id 固定为 button. 加动作名。
+// On starts the signed button route for action a. The route ID is button. followed by the action name.
+//
+//	button.On(p, action).Handle(onClick)
+//
+// Register exactly one handler for each action name.
 func On[T any](r sdk.Registrar, a Action[T]) *Builder[T] {
 	scope := registry.For(r)
 	event, set, setContinuation := scope.Button(a.name, a.version)
-	return &Builder[T]{event: event.(*sdk.EventBuilder), set: set, setContinuation: setContinuation}
+	return &Builder[T]{event: event.(buttonOptions), set: set, setContinuation: setContinuation}
 }
 
 // Builder 收集带类型的按钮回调，Handle 结束构建。
 type Builder[T any] struct {
-	event           *sdk.EventBuilder
-	set             func(func(string) (any, error), func(*sdk.EventContext, any) error)
+	event           buttonOptions
+	set             func(func(string) (any, error), func(*sdk.ButtonContext, any) error)
 	setContinuation func(func(string) (any, error), func(*sdk.ContinuationContext, any) error)
-}
-
-// Priority 设置路由优先级。
-func (b *Builder[T]) Priority(p int32) *Builder[T] {
-	b.event.Priority(p)
-	return b
 }
 
 // Permission 设置每次点击所需的权限。
@@ -83,12 +81,6 @@ func (b *Builder[T]) Continue() *ContinuationBuilder[T] {
 // ContinuationBuilder 登记在延续调用中执行的类型化按钮回调。
 type ContinuationBuilder[T any] struct{ *Builder[T] }
 
-// Priority 设置延续按钮路由的优先级。
-func (b *ContinuationBuilder[T]) Priority(p int32) *ContinuationBuilder[T] {
-	b.Builder.Priority(p)
-	return b
-}
-
 // Permission 设置延续按钮每次点击所需的权限。
 func (b *ContinuationBuilder[T]) Permission(p permissionapi.Permission) *ContinuationBuilder[T] {
 	b.Builder.Permission(p)
@@ -110,15 +102,19 @@ func (b *ContinuationBuilder[T]) Handle(h func(*sdk.ContinuationContext, T) erro
 	}
 	if h == nil {
 		b.setContinuation(decode, nil)
-		b.event.Handle(nil)
 		return
 	}
 	b.setContinuation(decode, func(c *sdk.ContinuationContext, value any) error { return h(c, value.(T)) })
-	b.event.Handle(func(*sdk.ContinuationContext) error { return nil })
 }
 
-// Handle 登记接收解码后按钮值的处理函数。
-func (b *Builder[T]) Handle(h func(*sdk.EventContext, T) error) {
+// Handle registers a callback with the decoded button value and its conversation.
+//
+//	button.On(p, action).Handle(func(c *sdk.ButtonContext, value string) error {
+//		return c.Reply(value)
+//	})
+//
+// A nil handler fails registration.
+func (b *Builder[T]) Handle(h func(*sdk.ButtonContext, T) error) {
 	decode := func(raw string) (any, error) {
 		var value T
 		err := json.Unmarshal([]byte(raw), &value)
@@ -126,9 +122,14 @@ func (b *Builder[T]) Handle(h func(*sdk.EventContext, T) error) {
 	}
 	if h == nil {
 		b.set(decode, nil)
-		b.event.Handle(nil)
 		return
 	}
-	b.set(decode, func(c *sdk.EventContext, value any) error { return h(c, value.(T)) })
-	b.event.Handle(func(*sdk.EventContext) error { return nil })
+	b.set(decode, func(c *sdk.ButtonContext, value any) error { return h(c, value.(T)) })
+}
+
+// buttonOptions carries the root event settings used by a signed click route.
+type buttonOptions interface {
+	Permission(permissionapi.Permission)
+	Rule(...sdk.Rule)
+	Continue()
 }

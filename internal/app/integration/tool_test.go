@@ -101,7 +101,7 @@ func toolCaller(cancel <-chan struct{}) development.Component {
 	})
 	p.OnActivated(func(ctx context.Context) {
 		// 同步失败时目录不会出现该操作，由策略用例报告。
-		_ = toolapi.SyncOperations(ctx, []toolapi.OperationSpec{{Name: "mcp/files/write", DefaultPolicy: toolapi.PolicyConfirm, Effect: toolapi.Write}})
+		_ = toolapi.SyncOperations(ctx, []toolapi.OperationSpec{{Name: "mcp/files/write", DefaultPolicy: toolapi.DefaultConfirm, Effect: toolapi.Write}})
 	})
 	p.Command("operate").Handle(func(c *sdk.CommandContext) (message.Content, error) {
 		return answer("written", toolapi.Confirm(c, "mcp/files/write", "Write example.txt", toolapi.Write))

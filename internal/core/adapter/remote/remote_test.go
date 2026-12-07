@@ -220,7 +220,7 @@ func registerLoopEvents(r *sdk.Plugin) {
 	}
 	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
 	r.On(eventapi.AdapterEvent[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
-	r.On(eventapi.Scheduled).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
+	r.On(eventapi.MessageDeleted).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
 // registerLoopCommands 让扩展事件误入命令层时留下可观察记录。
@@ -1308,7 +1308,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 					if safe != nil {
 						t.Fatal(safe)
 					}
-					if err := dispatch.Deliver(ctx, &pb.Event{EventType: "scheduled", SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_SCHEDULER, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_Scheduled{Scheduled: &pb.ScheduledPayload{}}}}); err != nil {
+					if err := dispatch.Deliver(ctx, &pb.Event{EventType: eventapi.MessageDeletedName, SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER, EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_MessageDeleted{MessageDeleted: &pb.MessageDeletedPayload{}}}}); err != nil {
 						t.Fatal(err)
 					}
 					deadline := time.Now().Add(5 * time.Second)

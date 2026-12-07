@@ -1,4 +1,4 @@
-# 登记命令、消息匹配和定时任务
+# 登记命令、消息、事件和定时任务
 
 命令的参数类型及顺序由回调函数决定，参数名默认取自回调，也可用 `Args` 指定。命令回调的 Context 写错时，`alonabot check` 和 `alonabot build` 报出文件与行号。文本匹配、正则、Raw 和定时任务写错时编译不过。
 
@@ -34,3 +34,43 @@ p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.RegexContext) error {
 开发此类插件时，`gopls` 须由 Go 1.27 或更新版本构建。较早构建的 `gopls` 会误报 `method must have no type parameters`。
 
 发送选项、事件载荷与 Context 的迁移，见[按回调选择 Context](contexts.md)。
+
+## 事件与入站 Hook 迁移
+
+| 旧写法 | 新写法 |
+| --- | --- |
+| `p.On(event.MessageCreated).Filter(filter)`，回调使用 `*sdk.EventContext` | `p.OnMessage().Filter(filter)`，回调使用 `*sdk.MessageContext` |
+| `p.On(event.MessageCreated)` 的回调调用 `c.Text()` | 保留登记入口，接收 `*message.CreatedPayload` 并读取 `e.Chain.Text()`，或改用 `OnMessage` |
+| 事件和延续回调调用 `c.CommandConsumed()` | 用 `.Rule(rule.NotCommand())` 只匹配尚未被命令层消费的消息。自定义 Rule 仍可读取 `c.CommandConsumed()` |
+| `p.On(event.BotOnline)`、`p.On(event.BotOffline)`、`p.On(event.CommandMenuReady)` | 在 `p.OnAccount(...)` 上登记，使用 `*sdk.AccountContext` |
+| `p.On(event.ButtonClicked)` | 用 `button.On(p, action)` 登记签发动作对应的点击回调 |
+| `button.On(p, action)` 回调使用 `*sdk.EventContext` | 使用 `*sdk.ButtonContext`，删去 `.Priority(...)` 和 `c.StopPropagation()`。按钮仍可开启延续 |
+| `p.PreEvent(event.MessageDeleted)` 或 `p.PreEvent(event.ButtonClicked)` 的回调返回载荷 | 回调只返回 `error`。用 `c.StopPropagation()` 拦截 |
+| PreEvent 调用 `c.CommandConsumed()` | 删去该判断，PreEvent 执行时命令尚未匹配 |
+| `p.PreEvent(event.BotOnline)` 或 `p.PreEvent(event.BotOffline)` 回调使用 `*sdk.PreEventContext` | 改用 `*sdk.AccountPreEventContext`。用返回值改写载荷，返回 nil 载荷沿用当前内容 |
+| `event.Scheduled`、`sdk.Scheduled` | 用 `Every`、`Cron` 或 `task.On` 登记任务，通过 `TaskContext.Event()` 读取调度载荷 |
+| `OperationSpec.DefaultPolicy: tool.PolicyConfirm` 或 `tool.PolicyAllow` | 使用 `tool.DefaultConfirm` 或 `tool.DefaultAllow`。读取生效策略时继续比较 `tool.PolicyConfirm` 或 `tool.PolicyAllow` |
+
+普通事件回调可以省略载荷形参。对会话事件的组装器调用 `Continue()` 后，回调的第一个参数改为 `*sdk.ContinuationContext`，载荷类型保留。将事件保存在变量中时让 Go 推导事件声明的具体类型。`event.Type` 和兼容别名 `sdk.EventType` 可保存事件的通用描述，登记需要具体声明上的载荷类型。`event.Define[T]` 的结果及其 `Subscription()` 都可用于 `On` 和 `PreEvent`。
+
+账号事件没有触发者，给旧路由设置非空权限会一直拒绝回调。迁移到 `OnAccount` 时删去 `.Permission(...)`，平台筛选继续使用 `.Rule(rule.FromAdapterIDs(...))`。账号回调在当前调用内执行，移除旧的 `.Continue()`。需要向会话发消息时，用 `c.SendTo(session, content)` 显式指定目标。会话事件的扩展载荷可省略目标，此时 `Reply` 返回 `NO_DEFAULT_TARGET`。
+
+```go
+p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Rule(rule.NotCommand()).
+    Handle(func(c *sdk.MessageContext) error { return c.Reply(c.Text()) })
+
+p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).
+    Handle(func(c *sdk.AccountContext, e *message.BotOnlinePayload) error {
+        c.Logger().Info("Bot is online", "instance", c.Instance(), "account", e.AccountID)
+        return nil
+    })
+
+p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.DeletedPayload) error {
+    if len(e.PlatformMessageIDs) == 0 {
+        c.StopPropagation()
+    }
+    return nil
+})
+```
+
+`Scope` 可复用插件和子插件的命令、消息、定时、出站 Hook、配置和分类包登记入口。辅助函数要调用泛型方法 `On`、`OnAccount` 或 `PreEvent` 时，接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。

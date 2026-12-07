@@ -185,7 +185,7 @@ func TestButtonClick(t *testing.T) {
 		p.Command("menu-" + id).Handle(func(*sdk.CommandContext) (message.Content, error) {
 			return message.Chain{message.Text("menu"), message.Buttons([]message.Button{action.Button("Choose", choice{Value: "kept"})})}, nil
 		})
-		buttonapi.On(p, action).Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.EventContext, value choice) error {
+		buttonapi.On(p, action).Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.ButtonContext, value choice) error {
 			clicks.add(id + ":" + c.Event().Actor.ExternalUserID + ":" + value.Value)
 			return nil
 		})
@@ -353,9 +353,9 @@ func TestMessageFilter(t *testing.T) {
 	var calls journal
 	p := sdk.NewPlugin()
 	p.Command("ping").Handle(func(*sdk.CommandContext) error { calls.add("command"); return nil })
-	p.On(eventapi.MessageCreated).ID("filtered").Filter(eventapi.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).
+	p.OnMessage().ID("filtered").Filter(eventapi.MessageFilter{TriggersConfig: "chat.triggers", WakeWordsConfig: "chat.words"}).
 		Rule(func(*sdk.RuleContext) (bool, error) { calls.add("rule"); return true, nil }, ruleapi.NotCommand()).
-		Handle(func(*sdk.EventContext) error { calls.add("filtered"); return nil })
+		Handle(func(*sdk.MessageContext) error { calls.add("filtered"); return nil })
 	b := boot(t, setup{components: []development.Component{native("filter", p, componentresources.Resources{ConfigSchema: []byte(`{"chat":{"type":"object","items":{
 		"triggers":{"type":"list","profile":true,"options":["mention","private","wake_word"]},"words":{"type":"list","profile":true}}}}`)})}})
 	profiles := map[string]string{}

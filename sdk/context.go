@@ -18,8 +18,11 @@ type callContext struct{ call *invocation }
 // sessionView shares the trusted identity and permission accessors.
 type sessionView struct{ source *invocation }
 
-// eventView exposes the incoming event and its text.
+// eventView exposes the incoming event.
 type eventView struct{ source *invocation }
+
+// incomingText exposes text to callbacks that process messages.
+type incomingText struct{ source *invocation }
 
 type messageContext struct{ callContext }
 
@@ -33,7 +36,14 @@ type eventContext struct {
 	eventView
 }
 
-type handlerContext struct{ eventContext }
+type continuableEventContext struct{ eventContext }
+
+type routeEventContext struct{ continuableEventContext }
+
+type handlerContext struct {
+	routeEventContext
+	incomingText
+}
 
 type outboundContext struct {
 	callContext
@@ -43,14 +53,28 @@ type outboundContext struct {
 // CommandContext exposes the incoming path command, replies, and continuation registration.
 type CommandContext struct{ handlerContext }
 
-// MessageContext exposes the message, replies, and continuation registration for a text or raw match.
+// MessageContext exposes message text, replies, and continuation registration.
 type MessageContext struct{ handlerContext }
 
 // RegexContext exposes message operations and the captures from a regex match.
 type RegexContext struct{ handlerContext }
 
-// EventContext exposes a platform event or button click, replies, and propagation and continuation registration.
-type EventContext struct{ handlerContext }
+// EventContext exposes a conversation event, replies, and propagation and continuation registration.
+type EventContext struct{ routeEventContext }
+
+// ButtonContext exposes the signed click, replies, and continuation registration.
+type ButtonContext struct{ continuableEventContext }
+
+type accountContext struct {
+	messageContext
+	eventView
+}
+
+// AccountContext exposes an account event and operations with explicit targets.
+type AccountContext struct{ accountContext }
+
+// AccountPreEventContext exposes the account event and lets a hook stop dispatch.
+type AccountPreEventContext struct{ accountContext }
 
 // RuleContext exposes the incoming event, session, and match to route predicates.
 // Rules should not produce side effects.
@@ -58,6 +82,7 @@ type RuleContext struct {
 	callContext
 	sessionView
 	eventView
+	incomingText
 }
 
 // RPCContext 提供可信直接调用方、继承身份与会话操作，父调用绑定仅在 Handler 内有效。
@@ -72,8 +97,11 @@ type TaskContext struct{ messageContext }
 // SubscriptionContext 提供订阅期间的配置、日志和显式目标操作。
 type SubscriptionContext struct{ messageContext }
 
-// PreEventContext 提供入站事件信息和传播控制，载荷通过返回值改写。
-type PreEventContext struct{ eventContext }
+// PreEventContext exposes a conversation event and propagation control before dispatch.
+type PreEventContext struct {
+	eventContext
+	incomingText
+}
 
 // BeforeSendContext 提供发送前 Hook 的调用信息与编辑句柄。
 type BeforeSendContext struct{ outboundContext }
@@ -81,14 +109,20 @@ type BeforeSendContext struct{ outboundContext }
 // AfterSendContext 提供发送后 Hook 的调用信息与编辑句柄。
 type AfterSendContext struct{ outboundContext }
 
-// ContinuationContext 提供延续期间的事件、回复和下一条消息等待。
-type ContinuationContext struct{ eventContext }
+// ContinuationContext exposes replies and the event in a continuation, which may wait for another message.
+type ContinuationContext struct {
+	eventContext
+	incomingText
+}
 
 var (
 	_ context.Context = (*CommandContext)(nil)
 	_ context.Context = (*MessageContext)(nil)
 	_ context.Context = (*RegexContext)(nil)
 	_ context.Context = (*EventContext)(nil)
+	_ context.Context = (*ButtonContext)(nil)
+	_ context.Context = (*AccountContext)(nil)
+	_ context.Context = (*AccountPreEventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
 	_ context.Context = (*ToolContext)(nil)
@@ -244,35 +278,24 @@ func (c eventView) Event() *message.Event { return c.source.Event() }
 // Text returns the text of a message.created event and an empty string for other events.
 //
 //	text := c.Text()
-func (c eventView) Text() string { return c.source.Text() }
-
-// CommandConsumed reports whether the command stage consumed the event.
-//
-//	consumed := c.CommandConsumed()
-func (c EventContext) CommandConsumed() bool { return c.call.CommandConsumed() }
+func (c incomingText) Text() string { return c.source.Text() }
 
 // CommandConsumed reports whether the command stage consumed the event seen by the rule.
 //
 //	consumed := c.CommandConsumed()
 func (c RuleContext) CommandConsumed() bool { return c.call.CommandConsumed() }
 
-// CommandConsumed reports whether the original event was consumed by the command stage.
+// StopPropagation stops further dispatch after the original handler returns.
 //
-//	consumed := c.CommandConsumed()
+//	c.StopPropagation()
+func (c routeEventContext) StopPropagation() { c.call.StopPropagation() }
+
+// Continue schedules fn after the original handler succeeds.
 //
-// Wait returns a new event before its command stage.
-func (c ContinuationContext) CommandConsumed() bool { return c.call.CommandConsumed() }
-
-// CommandConsumed reports the consumption flag while the pre-event hook is running.
+//	return c.Continue(replyLater)
 //
-//	consumed := c.CommandConsumed()
-func (c PreEventContext) CommandConsumed() bool { return c.call.CommandConsumed() }
-
-// StopPropagation 锁存当前原始 Handler 的停止传播标记。
-func (c handlerContext) StopPropagation() { c.call.StopPropagation() }
-
-// Continue 登记原始 Handler 成功结束后执行的延续函数。
-func (c handlerContext) Continue(fn func(*ContinuationContext) error) error {
+// A callback outside its original invocation cannot schedule a continuation.
+func (c continuableEventContext) Continue(fn func(*ContinuationContext) error) error {
 	return c.call.Continue(fn)
 }
 
@@ -288,8 +311,20 @@ func (c *RegexContext) Match() []string { return c.call.Match() }
 // For other routes it returns nil.
 func (c *RuleContext) Match() []string { return c.call.Match() }
 
-// StopPropagation 终止当前入站事件的后续分发。
+// StopPropagation stops dispatch of the current incoming event.
+//
+//	c.StopPropagation()
 func (c *PreEventContext) StopPropagation() { c.call.StopPropagation() }
+
+// StopPropagation stops dispatch of the current account event.
+//
+//	c.StopPropagation()
+func (c *AccountPreEventContext) StopPropagation() { c.call.StopPropagation() }
+
+// Instance returns the trusted adapter instance ID for this account event.
+//
+//	instance := c.Instance()
+func (c accountContext) Instance() string { return c.call.event.GetAdapterInstanceId() }
 
 // Caller 返回 Core 下发的直接调用插件 ID；Core 直接调用时为空。
 func (c *RPCContext) Caller() string { return c.call.Caller() }
@@ -331,18 +366,25 @@ func (c *invocation) eventView() eventContext {
 
 // commandView 构造命令 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) commandView() *CommandContext {
-	return &CommandContext{handlerContext{c.eventView()}}
+	return &CommandContext{c.handlerView()}
 }
 
 // continuationView 构造延续 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) continuationView() *ContinuationContext {
-	return &ContinuationContext{c.eventView()}
+	return &ContinuationContext{c.eventView(), incomingText{c}}
 }
 
-// eventHandlerView 按调用是否为延续构造 ContinuationContext 或 EventContext。
-func (c *invocation) eventHandlerView() any {
-	if c.continuation {
-		return c.continuationView()
-	}
-	return &EventContext{handlerContext{c.eventView()}}
+// routeEventView exposes session tools, propagation, and continuation to the event route.
+func (c *invocation) routeEventView() routeEventContext {
+	return routeEventContext{continuableEventContext{c.eventView()}}
+}
+
+// handlerView adds text to a command or message callback.
+func (c *invocation) handlerView() handlerContext {
+	return handlerContext{c.routeEventView(), incomingText{c}}
+}
+
+// accountView exposes the event and explicit operations without a conversation.
+func (c *invocation) accountView() accountContext {
+	return accountContext{c.messages(), eventView{c}}
 }

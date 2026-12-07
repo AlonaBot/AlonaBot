@@ -8,47 +8,58 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Declaration 保留扩展事件注册声明的类型身份。
+// Declaration describes the extension event registered by an adapter.
 type Declaration = convert.EventDeclaration
 
-// Definition 绑定扩展事件的名称、版本与载荷类型。
-type Definition[T any] struct {
-	name    string
-	version uint32
-}
+// Definition binds an adapter event name and version to its Go payload type.
+type Definition[T any] struct{ rewriteEvent[*T] }
 
-// Define 定义平台扩展事件，T 须为结构体。
+// Define declares an adapter event with payload T.
+//
+//	receipt := event.Define[Receipt]("shop.receipt", 1)
+//
+// Registration requires a valid event name, a nonzero version, and a struct payload.
 func Define[T any](name string, version uint32) Definition[T] {
-	return Definition[T]{name: name, version: version}
+	return AdapterEvent[T](name, version)
 }
 
-// Declaration 推导事件的注册声明。
+// Declaration builds the event declaration used by the adapter registry.
+//
+//	declaration := receipt.Declaration()
 func (d Definition[T]) Declaration() Declaration {
 	return convert.DeclareEvent[T](d.name, d.version)
 }
 
-// Subscription 返回与定义身份和载荷一致的订阅类型。
-func (d Definition[T]) Subscription() Type {
-	return AdapterEvent[T](d.name, d.version)
-}
+// Subscription returns the typed declaration for On or PreEvent.
+//
+//	p.On(receipt.Subscription()).Handle(handleReceipt)
+func (d Definition[T]) Subscription() Definition[T] { return d }
 
-// New 编码载荷并设置事件类型，保留基础事件的其他字段。
+// New returns a copy of base with the declared event name and encoded payload.
+//
+//	incoming, err := receipt.New(base, Receipt{Count: 1})
+//
+// An encoding failure returns the original error with the event name.
 func (d Definition[T]) New(base message.Event, payload T) (*message.Event, error) {
-	// 1. 编码类型化载荷并保留编码失败原因。
+	// 1. Encode the typed payload before changing the event copy.
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode adapter event %q: %w", d.name, err)
 	}
 
-	// 2. 设置事件身份，基础事件的其余字段保持原值。
+	// 2. Bind the declaration to the copy while retaining its original source fields.
 	base.Type = d.name
 	base.Payload = &message.AdapterEventPayload{Version: d.version, PayloadJSON: string(raw)}
 	return &base, nil
 }
 
-// Decode 核对事件名称与版本并解码载荷。
+// Decode checks the event name and version before decoding its payload.
+//
+//	payload, err := receipt.Decode(incoming)
+//
+// It returns an error if incoming has the wrong event name, version, or JSON payload.
 func (d Definition[T]) Decode(event *message.Event) (T, error) {
-	// 1. 核对外部事件的名称与载荷版本。
+	// 1. Verify that the event identity and envelope match the declaration.
 	var value T
 	if event == nil || event.Type != d.name {
 		return value, fmt.Errorf("adapter event does not match %q", d.name)
@@ -58,7 +69,7 @@ func (d Definition[T]) Decode(event *message.Event) (T, error) {
 		return value, fmt.Errorf("adapter event %q payload version does not match %d", d.name, d.version)
 	}
 
-	// 2. 按定义类型读取载荷。
+	// 2. Decode the validated envelope into the declared payload type.
 	if err := json.Unmarshal([]byte(payload.PayloadJSON), &value); err != nil {
 		return value, fmt.Errorf("decode adapter event %q: %w", d.name, err)
 	}

@@ -76,7 +76,7 @@ func New() *sdk.Plugin {
 		_, err = db.ExecContext(c, "INSERT INTO messages (button_key, ref) VALUES (?, ?)", key, string(messages[len(messages)-1]))
 		return err
 	})
-	buttonapi.On(p, edit).Handle(func(c *sdk.EventContext, key string) error {
+	buttonapi.On(p, edit).Handle(func(c *sdk.ButtonContext, key string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		db, err := sqlitedb.Open(c)

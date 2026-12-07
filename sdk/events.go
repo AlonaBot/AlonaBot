@@ -15,113 +15,314 @@ import (
 
 const commandRoutePrefix = "cmd."
 
-// eventRoute 保存一个手动发送事件 Handler 的静态注册。
+// eventRoute binds the route descriptor and its type-erased dispatch entry.
 type eventRoute struct {
-	RouteID                  string
-	EventType                event.Type
-	Handler                  any
-	permission               permissionapi.Permission
-	rules                    []Rule // collect 固定的调用顺序，含按钮路由。
-	filter                   *event.MessageFilter
-	continuation             bool
-	actionID                 string
-	actionVersion            uint32
-	decodeButton             func(string) (any, error)
-	handleButton             func(*EventContext, any) error
-	handleContinuationButton func(*ContinuationContext, any) error
-	subID                    string
-	Priority                 int32 // 数值越小越先，缺省为 0
+	RouteID       string
+	EventType     event.Type
+	invoke        func(*invocation, string) error
+	permission    permissionapi.Permission
+	rules         []Rule
+	filter        *event.MessageFilter
+	continuation  bool
+	actionID      string
+	actionVersion uint32
+	subID         string
+	Priority      int32
 }
 
-// eventRegistry 按注册顺序收集事件路由，错误由 collect 统一返回。
-// 零值可用；collect 另将命令的 route_id 登记到 seen，检查跨注册器冲突。
+// eventRegistry collects pending routes in registration order.
 type eventRegistry struct {
-	plugin   *Plugin
-	builders []*EventBuilder
+	builders []*eventBuilder
 	events   []eventRoute
 	errs     []error
 	seen     map[string]bool
 }
 
-// On 开始构建事件路由。
-func (r *eventRegistry) On(routeID string, eventType event.Type) *EventBuilder {
-	r.plugin.checkRegistration()
-	b := &EventBuilder{plugin: r.plugin, route: eventRoute{RouteID: routeID, EventType: eventType}}
-	r.builders = append(r.builders, b)
-	return b
-}
-
-// EventBuilder 收集一个事件路由；Handle 结束构建。
-type EventBuilder struct {
+// eventBuilder holds the shared registration state across a builder chain.
+type eventBuilder struct {
 	plugin      *Plugin
 	route       eventRoute
 	handles     int
 	afterHandle bool
-	filterAgain bool // 重复声明在 collect 时报告。
-	idSet       bool // 显式空 ID 在收集时拒绝。
-	button      bool // 仅由类型化按钮登记开始的构建链可占用保留前缀
+	filterAgain bool
+	idSet       bool
+	button      bool
 }
 
-// ID 设置事件路由的稳定身份。
-func (b *EventBuilder) ID(routeID string) *EventBuilder {
-	b.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.RouteID = routeID
-	b.idSet = true
+// on starts an event route in the owning plugin or subplugin.
+func (r *pluginScope) on(routeID string, declaration event.Type) *eventBuilder {
+	p := r.plugin
+	p.checkRegistration()
+	b := &eventBuilder{plugin: p, route: eventRoute{RouteID: routeID, EventType: declaration, subID: r.subID}}
+	p.events.builders = append(p.events.builders, b)
 	return b
 }
 
-// Priority 设置路由优先级。
-func (b *EventBuilder) Priority(p int32) *EventBuilder {
+// touch marks changes after Handle as invalid.
+func (b *eventBuilder) touch() {
 	b.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.Priority = p
-	return b
+	b.afterHandle = b.afterHandle || b.handles != 0
 }
 
-// Permission 设置事件路由权限；缺省为空集合。
-func (b *EventBuilder) Permission(p permissionapi.Permission) *EventBuilder {
+// handle installs the dispatch entry and verifies that it belongs to the active builder.
+func (b *eventBuilder) handle(invoke func(*invocation, string) error, continuation bool) {
 	b.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.permission = p
-	return b
+	b.handles++
+	b.afterHandle = b.afterHandle || b.route.continuation != continuation
+	b.route.invoke = invoke
 }
 
-// Handle 结束事件路由构建。
-func (b *EventBuilder) Handle(h any) { b.plugin.checkRegistration(); b.handles++; b.route.Handler = h }
-
-// Rule 按调用与参数顺序追加条件，全部匹配后执行 Handler。
-func (b *EventBuilder) Rule(rules ...Rule) *EventBuilder {
-	b.plugin.checkRegistration()
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
-	b.route.rules = append(b.route.rules, rules...)
-	return b
-}
-
-// Continue 让事件 Handler 在独立的延续调用中执行。
-func (b *EventBuilder) Continue() *EventBuilder {
-	if b.handles != 0 {
-		b.afterHandle = true
-	}
+// continueRoute selects a separate continuation invocation for this route.
+func (b *eventBuilder) continueRoute() {
+	b.touch()
 	b.route.continuation = true
+}
+
+// eventSettings shares options across event builders while preserving the receiver type.
+type eventSettings[Self any] struct {
+	state *eventBuilder
+	self  Self
+}
+
+// ID sets a stable route ID. An empty or duplicate ID fails registration.
+//
+//	p.On(event.MemberJoined).ID("greet").Handle(greet)
+func (b *eventSettings[Self]) ID(id string) Self {
+	b.state.touch()
+	b.state.route.RouteID, b.state.idSet = id, true
+	return b.self
+}
+
+// Priority sets dispatch order within an event. Lower values run first.
+//
+//	p.On(event.MemberJoined).Priority(-1).Handle(greet)
+func (b *eventSettings[Self]) Priority(priority int32) Self {
+	b.state.touch()
+	b.state.route.Priority = priority
+	return b.self
+}
+
+// Rule appends checks in call order. All rules must match before dispatch.
+//
+//	p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).Handle(online)
+func (b *eventSettings[Self]) Rule(rules ...Rule) Self {
+	b.state.touch()
+	b.state.route.rules = append(b.state.route.rules, rules...)
+	return b.self
+}
+
+// conversationEventSettings adds the conversation route's permission option.
+type conversationEventSettings[Self any] struct{ eventSettings[Self] }
+
+// Permission sets the actor permissions accepted by the route.
+//
+//	p.On(event.MemberJoined).Permission(permission.User).Handle(greet)
+func (b *conversationEventSettings[Self]) Permission(permission permissionapi.Permission) Self {
+	b.state.touch()
+	b.state.route.permission = permission
+	return b.self
+}
+
+// eventRouteContext selects the callback view for an event.
+type eventRouteContext interface {
+	*EventContext | *MessageContext | *AccountContext | *ContinuationContext
+}
+
+// eventCallback accepts a handler with an optional payload argument.
+type eventCallback[C eventRouteContext, P any] interface {
+	~func(C) error | ~func(C, P) error
+}
+
+// eventSubscriber carries the payload type of a conversation event.
+type eventSubscriber[P any] interface {
+	event.Type
+	Subscribe() P
+}
+
+// accountSubscriber carries the payload type of an account event.
+type accountSubscriber[P any] interface {
+	event.Type
+	SubscribeAccount() P
+}
+
+// EventBuilder registers a conversation event with an EventContext callback.
+type EventBuilder[P any] = conversationEventBuilder[*EventContext, P]
+
+type conversationEventBuilder[C eventRouteContext, P any] struct {
+	conversationEventSettings[*conversationEventBuilder[C, P]]
+}
+
+// newConversationEventBuilder binds a callback context to the shared state.
+func newConversationEventBuilder[C eventRouteContext, P any](state *eventBuilder) *conversationEventBuilder[C, P] {
+	b := &conversationEventBuilder[C, P]{}
+	b.state, b.self = state, b
 	return b
 }
 
-// collect 重建事件路由，汇总无效的构建链、权限、Rule 与过滤条件。
+// Continue runs the callback in a separate continuation with its original payload.
+//
+//	p.On(event.MemberJoined).Continue().Handle(greetLater)
+func (b *conversationEventBuilder[C, P]) Continue() *conversationEventBuilder[*ContinuationContext, P] {
+	b.state.continueRoute()
+	return newConversationEventBuilder[*ContinuationContext, P](b.state)
+}
+
+// Handle registers an event callback with or without a payload argument.
+//
+//	p.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//		return c.Reply("Welcome " + e.MemberExternalUserID)
+//	})
+//
+// Registration rejects nil handlers, repeated calls, and options set after Handle.
+func (b *conversationEventBuilder[C, P]) Handle[H eventCallback[C, P]](h H) {
+	bindEventHandler[C, P](b.state, h)
+}
+
+// MessageBuilder registers a new message with a MessageContext callback and optional Core filter.
+type MessageBuilder = messageEventBuilder[*MessageContext]
+
+type messageEventBuilder[C eventRouteContext] struct {
+	conversationEventSettings[*messageEventBuilder[C]]
+}
+
+// newMessageEventBuilder binds a new-message callback context to the shared state.
+func newMessageEventBuilder[C eventRouteContext](state *eventBuilder) *messageEventBuilder[C] {
+	b := &messageEventBuilder[C]{}
+	b.state, b.self = state, b
+	return b
+}
+
+// Continue runs the new-message callback in a separate continuation.
+//
+//	p.OnMessage().Continue().Handle(replyLater)
+func (b *messageEventBuilder[C]) Continue() *messageEventBuilder[*ContinuationContext] {
+	b.state.continueRoute()
+	return newMessageEventBuilder[*ContinuationContext](b.state)
+}
+
+// Handle registers a new-message callback with or without a payload argument.
+//
+//	p.OnMessage().Handle(func(c *sdk.MessageContext) error { return c.Reply(c.Text()) })
+//
+// Registration rejects nil handlers, repeated calls, and options set after Handle.
+func (b *messageEventBuilder[C]) Handle[H eventCallback[C, *message.CreatedPayload]](h H) {
+	bindEventHandler[C, *message.CreatedPayload](b.state, h)
+}
+
+type accountEventBuilder[P any] struct {
+	eventSettings[*accountEventBuilder[P]]
+}
+
+// newAccountEventBuilder binds an account event to its registration state.
+func newAccountEventBuilder[P any](state *eventBuilder) *accountEventBuilder[P] {
+	b := &accountEventBuilder[P]{}
+	b.state, b.self = state, b
+	return b
+}
+
+// Handle registers an account callback with or without a payload argument.
+//
+//	p.OnAccount(event.BotOnline).Handle(func(c *sdk.AccountContext) error {
+//		c.Logger().Info("The bot is online", "instance", c.Instance())
+//		return nil
+//	})
+//
+// Registration rejects nil handlers, repeated calls, and options set after Handle.
+func (b *accountEventBuilder[P]) Handle[H eventCallback[*AccountContext, P]](h H) {
+	bindEventHandler[*AccountContext, P](b.state, h)
+}
+
+// bindEventHandler normalizes named callbacks once, leaving dispatch fully typed.
+func bindEventHandler[C eventRouteContext, P any, H eventCallback[C, P]](state *eventBuilder, h H) {
+	var context C
+	_, continuation := any(context).(*ContinuationContext)
+	var invoke func(*invocation, string) error
+	switch {
+	case h == nil:
+	case reflect.TypeFor[H]().NumIn() == 1:
+		handler := reflect.ValueOf(h).Convert(reflect.TypeFor[func(C) error]()).Interface().(func(C) error)
+		decl := state.route.EventType
+		invoke = func(c *invocation, _ string) error {
+			// Context-only extension handlers historically inspect the raw event themselves.
+			if !decl.IsAdapter() && !matchesStandardPayload(c.Event().Payload, decl) {
+				return logEventPayloadMismatch(c)
+			}
+			return handler(eventCallbackContext[C](c))
+		}
+	default:
+		handler := reflect.ValueOf(h).Convert(reflect.TypeFor[func(C, P) error]()).Interface().(func(C, P) error)
+		invoke = bindEventPayload(state.route.EventType, handler)
+	}
+	state.handle(invoke, continuation)
+}
+
+// eventCallbackContext selects the view set by the builder's type argument.
+func eventCallbackContext[C eventRouteContext](c *invocation) C {
+	var context C
+	switch any(context).(type) {
+	case *MessageContext:
+		return any(&MessageContext{c.handlerView()}).(C)
+	case *AccountContext:
+		return any(&AccountContext{c.accountView()}).(C)
+	case *ContinuationContext:
+		return any(c.continuationView()).(C)
+	default:
+		return any(&EventContext{c.routeEventView()}).(C)
+	}
+}
+
+// bindEventPayload decodes the declared payload and preserves existing mismatch handling.
+func bindEventPayload[C eventRouteContext, P any](decl event.Type, handler func(C, P) error) func(*invocation, string) error {
+	return func(c *invocation, routeID string) error {
+		payload := c.Event().Payload
+		if !decl.IsAdapter() {
+			if !matchesStandardPayload(payload, decl) {
+				return logEventPayloadMismatch(c)
+			}
+			return handler(eventCallbackContext[C](c), any(payload).(P))
+		}
+
+		raw, ok := payload.(*message.AdapterEventPayload)
+		if !ok {
+			return logEventPayloadMismatch(c)
+		}
+		if raw.Version != decl.Version() {
+			c.Logger().Warn("adapter event version mismatch", "route_id", routeID, "version", raw.Version, "expected_version", decl.Version())
+			return nil
+		}
+		decoded, err := decodeAdapterPayload[P](decl, raw.PayloadJSON)
+		if err != nil {
+			c.Logger().Warn("decode adapter event", "route_id", routeID, "event_type", decl.Name(), "error_type", fmt.Sprintf("%T", err))
+			return nil
+		}
+		return handler(eventCallbackContext[C](c), decoded)
+	}
+}
+
+// matchesStandardPayload checks that an incoming payload is a non-nil pointer of the declared type.
+func matchesStandardPayload(payload message.Payload, declaration event.Type) bool {
+	return payload != nil && reflect.TypeOf(payload) == declaration.PayloadType() && !reflect.ValueOf(payload).IsNil()
+}
+
+// decodeAdapterPayload allocates a zero payload before decoding, preserving the result for JSON null.
+func decodeAdapterPayload[P any](declaration event.Type, raw string) (P, error) {
+	decoded := reflect.New(declaration.PayloadType().Elem()).Interface().(P)
+	return decoded, json.Unmarshal([]byte(raw), decoded)
+}
+
+// logEventPayloadMismatch reports that Core delivered a payload of the wrong type.
+func logEventPayloadMismatch(c *invocation) error {
+	c.Logger().Error("event payload type mismatch")
+	return errcode.Internal.New("event payload type mismatch")
+}
+
+// collect rebuilds the registered routes and reports invalid builder chains, permissions, rules, and filters.
 func (r *eventRegistry) collect() {
 	r.events = nil
 	r.errs = nil
 
 	for _, b := range r.builders {
-		// 1. 确定路由 ID，检查构建链与按钮专用标识。
+		// 1. Resolve the route ID and check the builder sequence and reserved prefix.
 		route := b.route
 		if route.RouteID == "" && !b.idSet {
 			route.RouteID = route.EventType.Name()
@@ -131,7 +332,7 @@ func (r *eventRegistry) collect() {
 			continue
 		}
 
-		// 2. 校验权限和匹配条件，再固定 Rule 顺序并登记。
+		// 2. Validate policies and filters before freezing the route.
 		if err := checkPermission(route.permission); err != nil {
 			r.errs = append(r.errs, fmt.Errorf("event route %q: %w", route.RouteID, err))
 			continue
@@ -153,9 +354,9 @@ func (r *eventRegistry) collect() {
 	}
 }
 
-// add 在事件路由 ID 与 Handler 均通过校验后登记路由，失败时追加登记错误。
+// add reserves the route ID and records a valid event declaration.
 func (r *eventRegistry) add(route eventRoute) {
-	routeID, handler := route.RouteID, route.Handler
+	routeID := route.RouteID
 	switch {
 	case routeID == "":
 		r.errs = append(r.errs, fmt.Errorf("event route is missing route_id"))
@@ -166,12 +367,12 @@ func (r *eventRegistry) add(route eventRoute) {
 	case r.seen[routeID]:
 		r.errs = append(r.errs, fmt.Errorf("route %q registered twice; use .ID to distinguish routes", routeID))
 		return
-	case handler == nil:
+	case route.invoke == nil:
 		r.errs = append(r.errs, fmt.Errorf("handler for event route %q is nil", routeID))
 		return
 	}
-	if err := checkEventHandler(route); err != nil {
-		r.errs = append(r.errs, err)
+	if err := route.EventType.Check(); err != nil {
+		r.errs = append(r.errs, fmt.Errorf("event route %q: %w", routeID, err))
 		return
 	}
 	if r.seen == nil {
@@ -181,7 +382,7 @@ func (r *eventRegistry) add(route eventRoute) {
 	r.events = append(r.events, route)
 }
 
-// commandRouteID 选取显式命令路由 ID，普通命令缺省使用点分隔的命令路径。
+// commandRouteID selects the explicit ID or derives it from the command path.
 func commandRouteID(command command) string {
 	if command.routeID != "" {
 		return command.routeID
@@ -223,10 +424,6 @@ var (
 	//
 	// Deprecated: 使用 event.ReactionAdded。
 	ReactionAdded = event.ReactionAdded
-	// Scheduled 绑定标准事件。
-	//
-	// Deprecated: 使用 event.Scheduled。
-	Scheduled = event.Scheduled
 	// BotOnline 绑定标准事件。
 	//
 	// Deprecated: 使用 event.BotOnline。
@@ -245,89 +442,39 @@ var (
 	CommandMenuReady = event.CommandMenuReady
 )
 
-// AdapterEvent 声明 Adapter 扩展事件。
+// AdapterEvent declares an adapter extension and its payload type.
 //
-// Deprecated: 使用 event.AdapterEvent。
-func AdapterEvent[T any](name string, version uint32) event.Type {
+// Deprecated: Use [event.AdapterEvent].
+func AdapterEvent[T any](name string, version uint32) event.Definition[T] {
 	return event.AdapterEvent[T](name, version)
 }
 
-// checkEventHandler 校验事件声明与 Handler 签名，区分普通调用和延续调用的 Context。
-func checkEventHandler(route eventRoute) error {
-	expectedContext := eventContextType
-	if route.continuation {
-		expectedContext = continuationContextType
-	}
-
-	event := route.EventType
-	if err := event.Check(); err != nil {
-		return fmt.Errorf("event route %q: %w", route.RouteID, err)
-	}
-
-	t := reflect.TypeOf(route.Handler)
-	expected := fmt.Sprintf("func(%s) error or func(%s, %s) error", expectedContext, expectedContext, event.PayloadType())
-	if t != nil && t.Kind() == reflect.Func && !reflect.ValueOf(route.Handler).IsNil() && !t.IsVariadic() && t.NumIn() >= 1 && t.In(0) == expectedContext && t.NumOut() == 1 && t.Out(0) == errorType && (t.NumIn() == 1 || (t.NumIn() == 2 && t.In(1) == event.PayloadType())) {
-		return nil
-	}
-	return fmt.Errorf("event route %q: expected %s; got %T", route.RouteID, expected, route.Handler)
+// OnMessage starts a new-message route, with optional Core filtering.
+//
+//	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)
+//
+// The default route ID is message.created. Use ID for additional routes.
+func (p *Plugin) OnMessage() *MessageBuilder {
+	return newMessageEventBuilder[*MessageContext](p.scope.on("", event.MessageCreated))
 }
 
-// invokeEvent 按注册声明解码事件载荷，并调用对应的 Handler；不兼容的 Adapter 扩展载荷会跳过。
-func invokeEvent(c *invocation, route eventRoute) error {
-	// 1. 按所声明的类型准备载荷；仅接收 Context 的 Adapter Handler 可直接执行。
-	handler := reflect.ValueOf(route.Handler)
-	event := route.EventType
-	payload := c.Event().Payload
-	var value reflect.Value
-	if event.IsAdapter() {
-		if handler.Type().NumIn() == 1 {
-			return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))
-		}
-		raw, ok := payload.(*message.AdapterEventPayload)
-		if !ok {
-			c.Logger().Error("event payload type mismatch")
-			return errcode.Internal.New("event payload type mismatch")
-		}
-		if raw.Version != event.Version() {
-			c.Logger().Warn("adapter event version mismatch", "route_id", route.RouteID, "version", raw.Version, "expected_version", event.Version())
-			return nil
-		}
-		value = reflect.New(event.PayloadType().Elem())
-		if err := json.Unmarshal([]byte(raw.PayloadJSON), value.Interface()); err != nil {
-			c.Logger().Warn("decode adapter event", "route_id", route.RouteID, "event_type", event.Name(), "error_type", fmt.Sprintf("%T", err))
-			return nil
-		}
-	} else {
-		value = reflect.ValueOf(payload)
-		if !value.IsValid() || value.Type() != event.PayloadType() || value.IsNil() {
-			c.Logger().Error("event payload type mismatch")
-			return errcode.Internal.New("event payload type mismatch")
-		}
-	}
-
-	// 2. 按钮走类型化入口；普通路由按登记的签名调用。
-	if route.decodeButton != nil {
-		button := payload.(*message.ButtonClickedPayload)
-		decoded, err := route.decodeButton(button.Value)
-		if err != nil {
-			c.Logger().Warn("decode button value", "route_id", route.RouteID, "error", err)
-			return nil
-		}
-		if c.continuation {
-			return route.handleContinuationButton(c.continuationView(), decoded)
-		}
-		return route.handleButton(&EventContext{handlerContext{c.eventView()}}, decoded)
-	}
-	if handler.Type().NumIn() == 1 {
-		return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView())}))
-	}
-	return eventResult(handler.Call([]reflect.Value{reflect.ValueOf(c.eventHandlerView()), value}))
+// OnMessage starts a new-message route in the subplugin's configuration scope.
+//
+//	sub.OnMessage().Handle(reply)
+func (s *SubPlugin) OnMessage() *MessageBuilder {
+	return newMessageEventBuilder[*MessageContext](s.scope.on("", event.MessageCreated))
 }
 
-// eventResult 读取已校验事件 Handler 的反射返回值，保留 nil 或原始错误。
-func eventResult(values []reflect.Value) error {
-	if values[0].IsNil() {
-		return nil
-	}
-	return values[0].Interface().(error)
+// OnAccount starts a route for an account event. Account events have no actor.
+//
+//	p.OnAccount(event.BotOnline).Handle(online)
+func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {
+	return newAccountEventBuilder[P](p.scope.on("", event))
+}
+
+// OnAccount starts an account event route in the subplugin's configuration scope.
+//
+//	sub.OnAccount(event.BotOffline).Handle(offline)
+func (s *SubPlugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {
+	return newAccountEventBuilder[P](s.scope.on("", event))
 }

@@ -449,9 +449,7 @@ func (r *CommandGroup) add(c command) {
 // Handler 签名检查使用的公共入口与返回值类型。
 var (
 	commandContextType      = reflect.TypeFor[*CommandContext]()
-	eventContextType        = reflect.TypeFor[*EventContext]()
 	continuationContextType = reflect.TypeFor[*ContinuationContext]()
-	preEventContextType     = reflect.TypeFor[*PreEventContext]()
 	errorType               = reflect.TypeOf((*error)(nil)).Elem()
 	contentType             = reflect.TypeFor[message.Content]()
 )

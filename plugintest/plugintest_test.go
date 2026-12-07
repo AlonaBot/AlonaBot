@@ -8,7 +8,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/plugintest/internal/probe"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/kv"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
@@ -172,7 +171,7 @@ func TestSimplifiedSDKUsage(t *testing.T) {
 		}
 		return c.Reply("hi", message.ImageURL("https://example.com/image.png"))
 	})
-	p.On(eventapi.MessageCreated).Handle(func(c *sdk.EventContext) error {
+	p.OnMessage().Handle(func(c *sdk.MessageContext) error {
 		if c.Text() != "hello" {
 			return nil
 		}

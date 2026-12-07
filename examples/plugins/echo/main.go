@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 )
@@ -16,7 +15,7 @@ func New() *sdk.Plugin {
 	r := sdk.NewPlugin()
 
 	registerCommands(r)
-	r.On(eventapi.MessageCreated).Rule(ruleapi.NotCommand()).Handle(func(c *sdk.EventContext, e *message.CreatedPayload) error {
+	r.OnMessage().Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext, e *message.CreatedPayload) error {
 		var chain message.Chain
 		for _, segment := range e.Chain {
 			switch segment := segment.(type) {

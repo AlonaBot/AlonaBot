@@ -311,3 +311,5 @@ func (s *Builder[In, Out]) Optional() *Builder[In, Out] {
 	s.builder.Optional = true
 	return s
 }
+
+var _ sdk.Builder[Handler[int, int]] = (*Builder[int, int])(nil)

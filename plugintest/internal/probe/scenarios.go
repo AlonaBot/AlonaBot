@@ -28,7 +28,7 @@ type TaskArgs struct {
 func registerScenarios(p *sdk.Plugin) {
 	// 1. 登记按钮和生成按钮菜单的命令，分开观察普通点击和管理员点击。
 	first, second, admin := button.Define[string]("first"), button.Define[string]("second"), button.Define[string]("admin")
-	click := func(c *sdk.EventContext, value string) error {
+	click := func(c *sdk.ButtonContext, value string) error {
 		return c.Reply(c.T("choice", "value", value, "user", c.User()))
 	}
 	button.On(p, first).Handle(click)
