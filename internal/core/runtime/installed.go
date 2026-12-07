@@ -288,7 +288,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	running := &runningComponent{id: in.PluginID, install: in, caller: router.NewCaller(in.PluginID, boot.GenerationId), schemas: schemas}
 	spec := supervisor.Spec{Role: in.Role, AdapterID: in.AdapterID, PluginID: in.PluginID, PluginDir: filepath.Join(c.dir, "plugins", in.PluginID),
 		Executable: executable, Stdio: c.stdio, BuildDigest: in.BuildDigest, GenerationID: boot.GenerationId, Bootstrap: boot, ConfigSchema: resources.ConfigSchema, I18n: resources.I18n,
-		DefaultLocale: c.settings.Settings().DefaultLocale, Handler: c.handler(running, in), Global: c.global,
+		DefaultLocale: c.settings.Settings().DefaultLocale, Handler: c.handler(running, in), ObserveRejected: c.rejectionObserver(running), Global: c.global,
 		Limits: host.NewLimits(c.values), Stop: host.NewStopTiming(c.values), Log: c.output.Plugin(in.PluginID, boot.GenerationId, componentLogAttrs(in)...), Scheduler: c.scheduler, HTTP: c.http,
 		MemorySoftLimit: c.values.PluginMemorySoftLimit, ExtraEnv: c.environment,
 		Acquired: c.acquireProcess(running), Detach: func() { c.detach(running) }}

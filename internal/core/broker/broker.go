@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -90,6 +91,13 @@ func (b *Broker) Release(c router.Caller) {
 // call 执行 Call、CallSession 与流式调用共用的转发流程。target 非 nil 时只发往该 Session，不唤醒休眠插件；
 // stream 非 nil 时按流式调用转发并记录增量契约。期限取 in.Deadline，缺省为 requestTimeout；所有错误结果都带 trace ID。
 func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) (result wire.Response) {
+	span := tracing.From(ctx)
+	if stream == nil {
+		ctx, span = tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: "service.call", Source: c.PluginID}, in)
+	}
+	var provider, routeName string
+	defer func() { out := tracing.Result(result, nil); out.Source, out.Name = provider, routeName; span.End(out) }()
+
 	// 冷启动也使用本次调用开始时固定的期限。
 	deadline := in.Deadline
 	if deadline.IsZero() {
@@ -173,6 +181,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 
 	// 2. 流式调用要求服务声明了增量 Schema；再做访问检查，Caller 来自认证 Session，Core 与本插件始终满足缺省访问规则。
+	provider, routeName = pluginID, service.GetService().GetServiceName()
 	spec := service.GetService()
 	if stream != nil && spec.GetDeltaSchemaId() == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service does not declare stream deltas")
@@ -244,7 +253,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		Payload: outbound})
 
 	// 6. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
-	return b.serviceResult(pluginID, name, trace, service, response, err)
+	return b.serviceResult(ctx, pluginID, name, trace, service, response, err)
 }
 
 // serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
@@ -345,7 +354,7 @@ func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID strin
 }
 
 // serviceResult 保留失败调用的业务载荷，成功时要求输出符合服务声明。
-func (b *Broker) serviceResult(pluginID, name string, trace []byte, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
+func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, trace []byte, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
 	spec := service.GetService()
 	if response.Err != nil || err != nil {
 		code := validate.PublicCode(wire.CodeOf(err))
@@ -361,7 +370,7 @@ func (b *Broker) serviceResult(pluginID, name string, trace []byte, service *pb.
 			b.metrics.Add(pluginID, "service", "dropped_budget")
 		}
 		if code == pb.ErrorCode_ERROR_CODE_INTERNAL {
-			slog.Error(fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "trace_id", fmt.Sprintf("%x", trace), "error", err, "remote_error", message)
+			slog.ErrorContext(ctx, fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "trace_id", fmt.Sprintf("%x", trace), "error", err, "remote_error", message)
 			message = "service call failed"
 		}
 		// 重新构造公开错误，避免透传远端未知字段；业务载荷仍随错误保留。
@@ -371,7 +380,7 @@ func (b *Broker) serviceResult(pluginID, name string, trace []byte, service *pb.
 
 	out := response.Payload
 	if out.Encoding != spec.GetEncoding() || out.SchemaID != service.GetOutputSchemaId() || out.SchemaVersion != service.GetOutputSchemaVersion() || out.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(out.Bytes) {
-		slog.Warn(fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)
+		slog.WarnContext(ctx, fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "service output does not match registered encoding or schema")
 	}
 	return response

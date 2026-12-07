@@ -88,20 +88,32 @@ func (r *runningComponent) KillTree() error {
 	}
 }
 
+// rejectionObserver 保留实际拒绝阶段并使用已认证的调用者身份。
+func (a *Runtime) rejectionObserver(r *runningComponent) func(context.Context, *wire.Inbound, string, pb.ErrorCode) {
+	return func(ctx context.Context, in *wire.Inbound, stage string, code pb.ErrorCode) {
+		a.mux.RecordRejected(ctx, r.caller, in, stage, code)
+	}
+}
+
 // handler 为当前 Session 装配共享服务和 Adapter 私有服务，并绑定其真实进程状态。
 func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handler {
 	// 1. 为共享服务绑定 Session 身份，在需要装配结果的入口等待发布信号。
 	r.attached = make(chan struct{})
 	bound := a.mux.For(r.caller)
+	observeRejected := a.rejectionObserver(r)
 	shared := func(ctx context.Context, in *wire.Inbound) wire.Response {
+		reject := func(code pb.ErrorCode, message string) wire.Response {
+			observeRejected(ctx, in, "session_attachment", code)
+			return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
+		}
 		if r.activity || in.Target == wire.ServiceToolSyncOperations || in.Target == wire.ServiceToolOperationPolicies {
 			select { // 发布装配结果后再读取本次 Instance，覆盖插件主动发起的所有业务。
 			case <-r.attached:
 			case <-ctx.Done():
-				return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_CANCELLED, SafeMessage: ctx.Err().Error()}}
+				return reject(pb.ErrorCode_ERROR_CODE_CANCELLED, ctx.Err().Error())
 			}
 			if r.attachErr != nil {
-				return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin Session could not attach"}}
+				return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session could not attach")
 			}
 		}
 
@@ -111,14 +123,14 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 			select {
 			case <-r.attached:
 				if r.attachErr != nil {
-					return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "task services could not attach this Session"}}
+					return reject(pb.ErrorCode_ERROR_CODE_INTERNAL, "task services could not attach this Session")
 				}
 			case <-ctx.Done():
 				code := pb.ErrorCode_ERROR_CODE_CANCELLED
 				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 					code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
 				}
-				return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: "task service ended while waiting for Session attachment"}}
+				return reject(code, "task service ended while waiting for Session attachment")
 			}
 		}
 		return bound(ctx, in)

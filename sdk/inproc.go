@@ -159,7 +159,7 @@ func (s *componentSession) beginCallback() bool {
 	return true
 }
 
-// handler 将入站调用绑定到本组件，拦截日志级别变更并拒绝关闭后的回调。
+// handler binds each incoming callback to this component and its log destination.
 func (s *componentSession) handler(next wire.Handler) wire.Handler {
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		if !s.beginCallback() {
@@ -169,11 +169,15 @@ func (s *componentSession) handler(next wire.Handler) wire.Handler {
 		if in.Target == wire.ServiceLogSetLevel {
 			return s.changeLogLevel(in)
 		}
-		return next(s.context(ctx), in)
+		ctx = s.context(ctx)
+		if s.inProcess && s.log != nil {
+			ctx = inproc.WithLogHandler(ctx, componentLogger(ctx).Handler())
+		}
+		return next(ctx, in)
 	}
 }
 
-// componentLogger 返回所属组件的日志出口，同进程日志附加组件与 Session 身份。
+// componentLogger selects the component log destination and binds its session identity in-process.
 func componentLogger(ctx context.Context) *slog.Logger {
 	s := componentFor(ctx)
 	if s == nil || !s.inProcess {
@@ -183,7 +187,7 @@ func componentLogger(ctx context.Context) *slog.Logger {
 	if handler == nil {
 		handler = slog.Default().Handler()
 	}
-	return slog.New(&componentLogHandler{Handler: handler.WithAttrs(s.source), session: s})
+	return slog.New(&componentLogHandler{Handler: &callLogHandler{Handler: handler.WithAttrs(s.source)}, session: s})
 }
 
 type componentLogHandler struct {

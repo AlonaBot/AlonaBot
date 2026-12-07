@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/clock"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,6 +44,7 @@ type Manager struct {
 }
 
 type continuation struct {
+	span     *tracing.Span
 	finish   func() // 可选的分发关联释放，由登记失败或运行结束调用。
 	release  func() // 从登记到交付结束的活动引用；运行中的实际 Call 另由 Plugin 包装持有。
 	caller   router.Caller
@@ -54,6 +56,7 @@ type continuation struct {
 
 type waitKey struct{ instanceID, chatID, threadID, userID string }
 type waiter struct {
+	span   *tracing.Span
 	inv    *router.Invocation
 	caller router.Caller
 	result chan wire.Response // 单次交付缓冲，超时退出后匹配仍可完成交接。
@@ -76,7 +79,15 @@ func (m *Manager) Register(mux *router.Mux) {
 }
 
 // start 验证入站 Handler 身份，为同一调用登记一次延续。
-func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
+	_, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Continuation, Operation: wire.ServiceContinuationStart, Source: caller.PluginID}, in)
+	registered := false
+	defer func() {
+		if !registered {
+			span.End(tracing.Result(reply, nil))
+		}
+	}()
+
 	// 1. 只接受具备可信 Actor 和默认目标的入站 Handler 延续请求。
 	inv, ok := in.ParentAttach.(*router.Invocation)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
@@ -121,11 +132,17 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	// 3. 将延续登记到原调用。
 	// 延续与原请求的有效期独立，只在释放或自身期限结束时取消。
 	lifetime, cancel := context.WithCancel(context.Background())
-	call := &continuation{caller: caller, parentID: in.ParentCallID, ctx: lifetime, cancel: cancel, release: release}
+	if span != nil {
+		lifetime = wire.WithCallTrace(lifetime, span)
+	}
+	call := &continuation{span: span, caller: caller, parentID: in.ParentCallID, ctx: lifetime, cancel: cancel, release: release}
 	if inv.OnContinuation != nil {
 		call.finish = inv.OnContinuation()
 	}
 	m.calls[inv] = call
+	registered = true
+	span.RegisterContinuation()
+	span.Phase("registered", "")
 	return response(&pb.ContinuationStartResponse{})
 }
 
@@ -140,6 +157,7 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 	if !ok {
 		delete(m.calls, inv)
 		call.cancel()
+		call.span.End(tracing.Outcome{Status: tracing.Canceled, Reason: "parent_failed"})
 		m.mu.Unlock()
 		if call.release != nil {
 			call.release()
@@ -156,8 +174,11 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 
 // run 启动已登记的延续 Handler，并在结束时移除调用、取消上下文和释放保留的引用。
 func (m *Manager) run(inv *router.Invocation, call *continuation) {
+	end := tracing.Outcome{Status: tracing.Canceled}
+
 	// 1. 安排本次延续结束后的注销与引用释放，适用于未派发和派发失败。
 	defer func() {
+		call.span.End(end)
 		call.cancel()
 		m.mu.Lock()
 		delete(m.calls, inv)
@@ -178,7 +199,9 @@ func (m *Manager) run(inv *router.Invocation, call *continuation) {
 	ctx, cancel := clock.WithDeadline(call.ctx, m.opt.Clock, deadline)
 	defer cancel()
 	deadline, _ = ctx.Deadline()
+	call.span.Phase("running", "")
 	result, err := m.opt.Call(ctx, inv, call.parentID, deadline)
+	end = tracing.Result(result, err)
 
 	// 日志只保留身份与错误码，插件参数和错误文本可能含业务数据。
 	if err != nil || result.Err != nil {
@@ -186,7 +209,7 @@ func (m *Manager) run(inv *router.Invocation, call *continuation) {
 		if code == pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
 			code = wire.CodeOf(err)
 		}
-		slog.Warn(fmt.Sprintf("Continuation handler %s of component %s failed with code %s", inv.RouteID, inv.PluginID, code), "plugin_id", inv.PluginID, "route_id", inv.RouteID, "code", code)
+		slog.WarnContext(ctx, fmt.Sprintf("Continuation handler %s of component %s failed with code %s", inv.RouteID, inv.PluginID, code), "plugin_id", inv.PluginID, "route_id", inv.RouteID, "code", code)
 	}
 }
 
@@ -196,7 +219,10 @@ func key(target *pb.Target, actor *pb.Actor) waitKey {
 }
 
 // wait 在当前延续调用中登记同会话同 Actor 的消息等待，调用结束或超时后撤销登记。
-func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
+	_, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Wait, Operation: wire.ServiceWait, Source: caller.PluginID}, in)
+	defer func() { span.End(tracing.Result(reply, nil)) }()
+
 	// 1. 只接受延续父调用，等待身份取 Core 保留的原目标与 Actor。
 	inv, ok := in.ParentAttach.(*router.Invocation)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || !inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
@@ -213,7 +239,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 2. 固定当前 Session 和等待键；装配了活动登记时保留引用至等待返回。
 	k := key(inv.DefaultTarget, inv.Event.Actor)
-	w := &waiter{inv: inv, caller: caller, result: make(chan wire.Response, 1)}
+	w := &waiter{span: span, inv: inv, caller: caller, result: make(chan wire.Response, 1)}
 	m.mu.Lock()
 	if !m.current(caller) {
 		m.mu.Unlock()
@@ -238,6 +264,7 @@ func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbou
 	timer := m.opt.Clock.NewTimer(timeout)
 	defer timer.Stop()
 	m.waits[k] = w
+	span.Phase("waiting", "")
 	if inv.OnWait != nil {
 		inv.OnWait()
 	}
@@ -280,7 +307,7 @@ func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 	if w != nil {
 		delete(m.waits, k)
 		if !m.current(w.caller) {
-			w.result <- failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released")
+			w.result <- wire.Response{Err: failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released").Err, Disconnected: true}
 			m.mu.Unlock()
 			return false
 		}
@@ -308,10 +335,11 @@ func (m *Manager) Match(ev *pb.Event, definitions *adapter.Definitions) bool {
 			w.inv.OnWaitMatch(ev)
 		}
 		if !current {
-			w.result <- failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released")
+			w.result <- wire.Response{Err: failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released").Err, Disconnected: true}
 		} else if prepareError != nil {
 			w.result <- failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "prepare waiting event: "+prepareError.Error())
 		} else {
+			w.span.Phase("matched", ev.GetEventId())
 			w.result <- response(&pb.WaitResponse{Event: prepared})
 		}
 	}
@@ -332,6 +360,9 @@ func (m *Manager) Release(c router.Caller) {
 		if call.caller == c {
 			call.cancel()
 			delete(m.calls, inv)
+			if !call.started {
+				call.span.End(tracing.Outcome{Status: tracing.Interrupted, Reason: "session_released", UnknownEnd: true})
+			}
 			if !call.started && call.finish != nil {
 				call.finish()
 			}
@@ -343,13 +374,13 @@ func (m *Manager) Release(c router.Caller) {
 	for k, w := range m.waits {
 		if w.caller == c {
 			delete(m.waits, k)
-			w.result <- failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released")
+			w.result <- wire.Response{Err: failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released").Err, Disconnected: true}
 		}
 	}
 	for w := range m.delivering {
 		if w.caller == c {
 			delete(m.delivering, w)
-			w.result <- failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released")
+			w.result <- wire.Response{Err: failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin Session released").Err, Disconnected: true}
 		}
 	}
 }

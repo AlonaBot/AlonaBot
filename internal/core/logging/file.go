@@ -39,6 +39,8 @@ type FileOptions struct {
 	MaxSize    int64  // 单个文件的字节上限，达到后同日续写下一个文件
 	MaxTotal   int64  // 全部日志文件合计的字节上限
 	MaxAgeDays int    // 日期早于这么多天之前的文件被删除
+	Notify     func() // 文件追加或保留变化后合并唤醒索引写入者。
+	Lost       func() // 启用文件输出后未写入一条记录时通知。
 }
 
 // fileWriter 把完整 JSON 记录追加到当天的日志文件：跨过零点或达到单文件上限时换文件，
@@ -94,6 +96,9 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 		w.open(day, w.index+1)
 	}
 	if w.f == nil {
+		if w.opt.Lost != nil {
+			w.opt.Lost()
+		}
 		return len(p), nil
 	}
 
@@ -102,6 +107,11 @@ func (w *fileWriter) Write(p []byte) (int, error) {
 	w.size += int64(n)
 	if err != nil {
 		w.fail(err)
+		if w.opt.Lost != nil {
+			w.opt.Lost()
+		}
+	} else if w.opt.Notify != nil {
+		w.opt.Notify()
 	}
 	return len(p), nil
 }
@@ -122,7 +132,19 @@ func (w *fileWriter) openDay(day string) {
 		}
 	}
 	w.open(day, index)
-	if w.f != nil && w.size >= w.opt.MaxSize {
+	if w.f == nil {
+		return
+	}
+	if w.size >= w.opt.MaxSize {
+		w.open(day, index+1)
+		return
+	}
+	unfinished, err := unfinishedTail(w.f.Name(), w.size)
+	if err != nil {
+		w.report(fmt.Errorf("inspect log file tail: %w", err))
+		return
+	}
+	if unfinished {
 		w.open(day, index+1)
 	}
 }
@@ -144,6 +166,9 @@ func (w *fileWriter) open(day string, index int) {
 	}
 	w.f, w.size, w.reported = f, fi.Size(), false
 	w.prune()
+	if w.opt.Notify != nil {
+		w.opt.Notify()
+	}
 }
 
 // closeCurrent 关闭当前文件；关闭失败按写入失败报告。

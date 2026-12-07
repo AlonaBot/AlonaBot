@@ -4,6 +4,8 @@
 
 - `GET /api/v2/chats` 的每条会话返回所属平台 `adapter_id`。机器人实例从配置移除后，管理界面仍能识别会话平台。
 
+- Core 将命令、事件、定时和派生调用的 Span 保存到独立追踪库。调高日志级别时仍采集 Span，SDK 的 `slog.*Context` 可带上追踪标识。追踪跟随日志文件开关，原始日志与追踪库各用一份 `log.file.max_total`，磁盘保留上限合计两份。见[调用追踪](../../docs/agent/reference/management/logs.md#调用追踪)。
+
 - 插件可用 `sdk/render.Image` 把 HTML、Markdown 或模板渲染成图片，再通过 `media.Image` 发送。使用此入口的组件需要配套的 Core v0.6.0 或提供渲染设置服务的开发构建。独立渲染服务的地址和 token 在 Core 设置中集中填写，修改后下一次渲染生效。原先自行管理客户端的插件可改用 SDK 入口，见[渲染图片](../../docs/agent/development/rendering.md)。
 
 - 组件可在 `Plugin.OnActivated` 后同步托管操作，通过 `tool.OperationPolicies` 获取当前会话策略并过滤已拒绝的操作。组件撤回操作后，即使该操作曾被确认，也会从工具策略目录中移除。目录仍保留仅通过确认发现的操作和管理员保存的策略覆盖。命令和工具查询保留休眠声明，工具完成授权与确认后才唤醒。采用新接口的组件须与 Core 一起升级。

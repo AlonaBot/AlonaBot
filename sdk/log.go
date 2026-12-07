@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"syscall"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -24,14 +25,11 @@ const levelOff = slog.Level(math.MaxInt)
 // logLevel 是本进程的生效日志级别；收到 Bootstrap 之前为 INFO。
 var logLevel slog.LevelVar
 
-// setupLogging 把默认 Logger 换成以 JSON 行写 stderr、带源码位置的 Logger，
-// 插件用 log/slog 或 log 包写的日志都经由它交给 Core。stdio 传输时 stdout 专用于协议帧。
-//
-// Core 消失后再写 stdout 或 stderr 时，Go 运行时默认以 SIGPIPE 终止进程，来不及执行 OnStop。
-// 接收该信号后这些写入只返回 EPIPE；不用 signal.Ignore，因为忽略状态会被插件启动的子进程继承。
+// setupLogging sends structured callback records to stderr with the component's dynamic level.
+// Ignore pipe termination by subscribing to SIGPIPE without changing child-process behavior.
 func setupLogging() {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{AddSource: true, Level: &logLevel, ReplaceAttr: logLevelAttr})))
+	slog.SetDefault(slog.New(&callLogHandler{Handler: slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{AddSource: true, Level: &logLevel, ReplaceAttr: logLevelAttr})}))
 }
 
 // logLevelAttr 保留 slog 的标准字段格式，仅替换自定义级别的文本。
@@ -93,4 +91,42 @@ func (s *componentSession) configure(l launch, ack *pb.HelloAck, component strin
 		slog.String("session_id", hex.EncodeToString(ack.GetSessionId())),
 		slog.String("generation_id", ack.GetBootstrap().GetGenerationId()),
 	}
+}
+
+// callLogHandler attaches inbound call identity to contextual slog records.
+type callLogHandler struct {
+	slog.Handler
+	bindings []func(slog.Handler) slog.Handler
+}
+
+// Handle adds the wire trace and call identifier when the context owns a callback.
+func (h *callLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	target := h.Handler
+	trace, call := wire.CallLog(ctx)
+	if call != 0 && len(h.bindings) != 0 {
+		target = target.WithAttrs([]slog.Attr{slog.Uint64(wire.LogCallIDKey, call)})
+	}
+	for _, bind := range h.bindings {
+		target = bind(target)
+	}
+	if call != 0 {
+		record.AddAttrs(slog.String("trace_id", trace), slog.Uint64("call_id", call))
+	}
+	return target.Handle(ctx, record)
+}
+
+// WithAttrs retains callback identity when the caller binds additional attributes.
+func (h *callLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	if len(h.bindings) == 0 {
+		return &callLogHandler{Handler: h.Handler.WithAttrs(attrs)}
+	}
+	return &callLogHandler{Handler: h.Handler, bindings: append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithAttrs(attrs) })}
+}
+
+// WithGroup retains callback identity within a grouped logger.
+func (h *callLogHandler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	return &callLogHandler{Handler: h.Handler, bindings: append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithGroup(name) })}
 }

@@ -85,7 +85,7 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 			return p.activationFailed(ctx, nil, err, false)
 		}
 	}
-	opt := host.ActivateOptions{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Handler: spec.Handler, Global: spec.Global, Limits: spec.Limits, Messages: p.messages}
+	opt := host.ActivateOptions{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Handler: spec.Handler, ObserveRejected: spec.ObserveRejected, Global: spec.Global, Limits: spec.Limits, Messages: p.messages}
 	activity := &activitySession{}
 	if spec.Waker != nil {
 		opt.RequestActivity = func(in *wire.Inbound) (func(), *pb.ErrorInfo) {

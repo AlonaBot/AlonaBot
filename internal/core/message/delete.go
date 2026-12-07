@@ -7,6 +7,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -17,7 +18,20 @@ const (
 )
 
 // Delete 补齐目标并按发信许可准入，调用一次 Adapter 后保留有序逐项回执与安全错误。
-func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
+	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceDelete, Source: caller.PluginID}, in)
+	var receipt *pb.DeleteResult
+	defer func() {
+		out := tracing.Result(reply, nil)
+		if receipt != nil {
+			out.Target = tracing.Target(receipt.GetTarget())
+			for _, item := range receipt.GetItems() {
+				out.Part(item.GetStatus())
+			}
+			out.Partial = out.Accepted > 0 && (reply.Err != nil || out.Rejected+out.Unknown+out.NotAttempted > 0)
+		}
+		span.End(out)
+	}()
 	invocation, _ := in.ParentAttach.(*router.Invocation)
 	if invocation != nil && invocation.SendForbidden {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"}}
@@ -109,6 +123,7 @@ func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inb
 			item.Error.Code = validate.PublicCode(item.Error.Code)
 		}
 	}
+	receipt = result
 	encoded, err := proto.Marshal(result)
 	if err != nil {
 		return reject(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode DeleteResult: "+err.Error())

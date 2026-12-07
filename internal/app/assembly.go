@@ -31,6 +31,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -61,12 +62,14 @@ type assembly struct {
 	options  *coreoptions.Service
 	tools    *tool.Catalog
 	settings *settings.File
+	trace    *tracing.Store
 }
 
 // assemble 装配 Core 运行服务与固定路由，消息配置按适用的配置文件读取。
-func assemble(store *state.Store, dir string, values tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
+func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
 	// 1. 构造共享资源。业务回调只在 runtime 获得全部服务后执行，此处延迟读取接收者。
-	a := &assembly{dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
+	a := &assembly{trace: trace, dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
+	a.mux.Trace(trace)
 	acquireActivity := func(caller router.Caller) (func(), error) {
 		return a.runtime.AcquireActivity(caller)
 	}
@@ -150,7 +153,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
 		}})
 
-	a.router = router.New(router.Options{Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+	a.router = router.New(router.Options{Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, Prefixes: profiles.CommandPrefixes, CommandNames: a.policy.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
@@ -232,7 +235,7 @@ func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, en
 	if harness := inproc.HarnessFor(a.dir); harness != nil {
 		onRun = harness.Scheduled
 	}
-	a.scheduler = scheduler.New(scheduler.Options{OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
+	a.scheduler = scheduler.New(scheduler.Options{Trace: a.trace, OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
 	a.scheduler.Services(a.mux, a.router.PluginFor)
 
 	// 2. 调度服务就绪后，再让同进程套件触发任务。

@@ -14,6 +14,10 @@
 | Route、Handler、Hook | 插件注册的路由 / 处理函数 / 收发前后的拦截点 |
 | MessageChain、Segment | 一次逻辑发送的消息 / 其中的片段 |
 | 消息摘要 / message summary | 日志中描述一条消息或事件的单行文本，不含媒体数据 |
+| Trace（调用追踪） | 一次根调用及其派生步骤，使用 `trace_id` 识别。同一入站事件可触发多个根，按事件 ID 关联。 |
+| Span（调用步骤） | Trace 中的一次执行或等待，具有 `span_id`、可选父步骤、观测起止和状态。 |
+| 日志位置（Log location） | 稳定日志标识 `record_id` 对应的文件卷号、字节偏移和长度。 |
+| 采集缺口（Capture gap） | 已观测到追踪数据丢失、过期或无法恢复的时间或文件范围。 |
 | MediaRef、IncomingMedia、Grant | 已上传媒体的引用 / 入站媒体描述 / 签发给其他 Session 的读权限 |
 | Pending、Active | 待激活的配置或代次 / 当前生效的代次 |
 | Budget、Deadline | 准入字节预算 / 绝对截止时刻 |

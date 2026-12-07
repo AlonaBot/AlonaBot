@@ -2,6 +2,7 @@ package wire
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"sync"
@@ -52,6 +53,10 @@ type Response struct {
 	RawErrorCode pb.ErrorCode
 	// LocalErrorCode 仅在 Late 回调中携带先前本地结束的错误码，不上协议帧。
 	LocalErrorCode pb.ErrorCode
+	// Disconnected 标记实际 Session 断链，区别于目标返回的 UNAVAILABLE。
+	Disconnected bool
+	// Unobserved 标记请求可能已执行，但没有实际结束响应。
+	Unobserved bool
 }
 
 // Inbound 描述对端发来的一次调用。
@@ -115,6 +120,8 @@ type Options struct {
 	// Admit 在读循环中同步决定是否接受对端的业务 REQUEST（阶段门禁）；返回非 nil 时直接回该错误，不执行 Handler。
 	// 必须在读循环中同步判断：状态变化（如 ACTIVATED）也在读循环中同步生效，帧顺序因此得到保证。
 	Admit func(*Inbound) *pb.ErrorInfo
+	// ObserveRejected 记录已认证业务请求的准入终态，在 Session 锁外执行。
+	ObserveRejected func(context.Context, *Inbound, string, pb.ErrorCode)
 	// RequestActivity 在阶段准入后同步取得请求活动，和调用方的停止门禁互斥。
 	// 返回的释放函数在预算拒绝或 Handler 结束时调用；回调持有 Session 锁，须立即返回且避免回读 Session。
 	RequestActivity func(*Inbound) (release func(), err *pb.ErrorInfo)
@@ -158,6 +165,7 @@ type outCall struct {
 	deadline time.Time // 有效期限，子调用不能超过它
 	// Request.Attach，交给以本调用为父的子请求的 Handler。
 	attach any
+	trace  CallTrace
 	late   func(Response) // Request.Late，本地超时或取消后保留到首个响应或 Session 关闭
 	// result 容量 1，只写一次。
 	result chan Response
@@ -425,8 +433,15 @@ func (s *Session) enqueuePriorityFrame(f priorityFrame) error {
 // Call 发起一次调用并等待结果。准入不足时立即返回 RESOURCE_EXHAUSTED，入队前观察到取消时不分配请求编号。
 // RejectOversize 在入队前拒绝超帧请求。本地期限或取消先结束调用并返回，再尽力通知对端。
 // 已发出的副作用不会撤销，也不自动重试。
-func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
-	if len(req.TraceID) == 0 {
+func (s *Session) Call(ctx context.Context, req Request) (result Response, failure error) {
+	if trace := CallTraceFrom(ctx); trace != nil {
+		defer func() { trace.ObserveResponse(req.Target, result) }()
+	}
+	independentTrace := len(req.TraceID) == 0 && req.ParentCallID == 0 && s.opt.Local == pb.InitiatorSide_INITIATOR_SIDE_PLUGIN && IndependentBusiness(req.Target)
+	if independentTrace {
+		req.TraceID = make([]byte, validate.TraceIDLen)
+		rand.Read(req.TraceID)
+	} else if len(req.TraceID) == 0 {
 		req.TraceID, _ = ctx.Value(traceContextKey{}).([]byte)
 	}
 
@@ -489,6 +504,9 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 		env.ParentCallId = proto.Uint64(req.ParentCallID)
 	}
 	setPayload(env, req.Payload)
+	if independentTrace && proto.Size(env) > MaxFrame {
+		env.TraceId = nil
+	}
 	if req.RejectOversize {
 		if size := proto.Size(env); size > MaxFrame {
 			s.opt.Global.Release(n)
@@ -500,6 +518,12 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 	s.nextID = id
 	cctx, cancel := context.WithCancel(context.Background())
 	c := &outCall{id: id, env: env, bytes: n, deadline: deadline, attach: req.Attach, late: req.Late, result: make(chan Response, 1), ctx: cctx, cancel: cancel}
+	if trace := CallTraceFrom(ctx); trace != nil && s.opt.Local == pb.InitiatorSide_INITIATOR_SIDE_CORE {
+		trace.BindCall(s.opt.SessionID, id)
+		if req.Attach != nil {
+			c.trace = trace
+		}
+	}
 	s.pending[id] = c
 	s.outBytes += n
 	s.biz = append(s.biz, c)
@@ -764,6 +788,7 @@ func (s *Session) complete(c *outCall, r Response, reason pb.CancelReason) bool 
 		return false
 	}
 	c.finished = true
+	r.Unobserved = c.state != queued && (r.Disconnected || reason != pb.CancelReason_CANCEL_REASON_UNSPECIFIED)
 	delete(s.pending, c.id)
 	// 本地结束后实际执行仍可能返回；只保留回调，载荷与准入按原流程释放。
 	var late func(Response)
@@ -1000,20 +1025,21 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 	// 2. 阶段门禁；不持锁调用 Admit：回调可以安全地读取调用方自己的状态。
 	if s.opt.Admit != nil {
 		if e := s.opt.Admit(in); e != nil {
-			return s.respondErr(id, e.GetCode(), e.GetSafeMessage())
+			s.mu.Lock()
+			return s.rejectRequest(in, "session_admission", e.GetCode(), e.GetSafeMessage(), nil)
 		}
 	}
 
 	// 3. 父调用必须是本端仍在途的请求，子请求继承其 ctx 且不延长其期限。
 	s.mu.Lock()
 	parentCtx := context.Background()
+	var parentTrace CallTrace
 	if pid := env.GetParentCallId(); env.ParentCallId != nil {
 		parent := s.pending[pid]
 		if parent == nil {
-			s.mu.Unlock()
-			return s.respondErr(id, pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "parent call does not exist or has finished")
+			return s.rejectRequest(in, "parent_expired", pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "parent call does not exist or has finished", nil)
 		}
-		in.ParentCallID, in.ParentAttach, parentCtx = pid, parent.attach, parent.ctx
+		in.ParentCallID, in.ParentAttach, parentCtx, parentTrace = pid, parent.attach, parent.ctx, parent.trace
 		if parent.deadline.Before(deadline) {
 			deadline = parent.deadline // 子请求不得延长父期限
 			in.Deadline = deadline
@@ -1021,8 +1047,7 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 	}
 	// JSON 语法错误只拒绝本次调用；身份、编号、阶段和父调用检查仍先执行。
 	if payloadError != nil {
-		s.mu.Unlock()
-		return s.respondErr(id, payloadError.Code, payloadError.Message)
+		return s.rejectRequest(in, "request_payload", payloadError.Code, payloadError.Message, nil)
 	}
 	// 活动登记与在途插入共用 s.mu；正常停止的 WaitIdle 覆盖整个准入区间。
 	var release func()
@@ -1030,26 +1055,54 @@ func (s *Session) onRequest(env *pb.Envelope, payloadError *validate.Error) erro
 		var err *pb.ErrorInfo
 		release, err = s.opt.RequestActivity(in)
 		if err != nil {
-			s.mu.Unlock()
-			return s.respondErr(id, err.GetCode(), err.GetSafeMessage())
+			return s.rejectRequest(in, "request_activity", err.GetCode(), err.GetSafeMessage(), nil)
 		}
 	}
 
 	// 4. 对端方向的准入预算；通过后登记在途，另起 goroutine 执行 Handler，读循环不等待它。
 	if len(s.inbound) >= s.opt.MaxInflight || s.inBytes+n > s.opt.MaxBytes || !s.opt.Global.Acquire(n) {
-		s.mu.Unlock()
-		if release != nil {
-			release()
-		}
-		return s.respondErr(id, pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "in-flight request count or byte budget for this direction is full")
+		return s.rejectRequest(in, "request_budget", pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "in-flight request count or byte budget for this direction is full", release)
+	}
+	var releaseTrace func()
+	if parentTrace != nil {
+		parentCtx = WithCallTrace(parentCtx, parentTrace)
+		releaseTrace = parentTrace.Retain()
 	}
 	ctx, cancel := context.WithDeadline(parentCtx, deadline)
 	s.inbound[id] = &inCall{bytes: n, deadline: deadline, cancel: cancel}
 	s.inBytes += n
 	s.mu.Unlock()
 
-	go s.serve(ctx, cancel, in, n, release)
+	go func() {
+		if releaseTrace != nil {
+			defer releaseTrace()
+		}
+		s.serve(ctx, cancel, in, n, release)
+	}()
 	return nil
+}
+
+// rejectRequest 在锁内保留已在途的可信父引用，并在锁外保留原拒绝与归还顺序。
+func (s *Session) rejectRequest(in *Inbound, stage string, code pb.ErrorCode, message string, release func()) error {
+	ctx := context.Background()
+	var done func()
+	if s.opt.ObserveRejected != nil {
+		if parent := s.pending[in.ParentCallID]; parent != nil && parent.trace != nil {
+			ctx = WithCallTrace(ctx, parent.trace)
+			done = parent.trace.Retain()
+		}
+	}
+	s.mu.Unlock()
+	if release != nil {
+		release()
+	}
+	if done != nil {
+		defer done()
+	}
+	if s.opt.ObserveRejected != nil {
+		s.opt.ObserveRejected(ctx, in, stage, code)
+	}
+	return s.respondErr(in.CallID, code, message)
 }
 
 // serve 执行一次对端调用并回复：Handler 返回后先移出在途表、归还预算，再经优先通道发出 RESPONSE。
@@ -1177,7 +1230,7 @@ func (s *Session) fail(err error) {
 
 		// 3. 结束本端调用（排队中的请求随之移出队列），取消对端调用的 Handler。
 		for _, c := range pending {
-			s.complete(c, Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "session disconnected"}}, pb.CancelReason_CANCEL_REASON_UNSPECIFIED)
+			s.complete(c, Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "session disconnected"}, Disconnected: true}, pb.CancelReason_CANCEL_REASON_UNSPECIFIED)
 		}
 		for _, c := range events {
 			s.finishEvent(c, callErr(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "session disconnected"))

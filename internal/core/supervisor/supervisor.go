@@ -80,6 +80,7 @@ type Spec struct {
 	Log      PluginLog // 接收插件进程的输出，必须设置
 	// Handler 处理插件激活后发起的业务调用。
 	Handler         wire.Handler
+	ObserveRejected func(context.Context, *wire.Inbound, string, pb.ErrorCode)
 	Global          *wire.Budget         // Core 全局载荷预算
 	MemorySoftLimit int64                // 字节；大于 0 时为插件进程设置 GOMEMLIMIT
 	Scheduler       *scheduler.Scheduler // 可选；激活后接入，排空时冻结，进程树清空后释放槽

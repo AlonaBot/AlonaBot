@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/clock"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -35,6 +36,7 @@ const (
 
 // Options 配置必填状态库、任务上限、调用期限与触发计算使用的时钟。
 type Options struct {
+	Trace            *tracing.Store
 	OnRun            func(runID, traceID string, explicit bool) // 调用插件前发布运行与 trace 归属。
 	Clock            clock.Clock                                // nil 使用真实时钟；测试同时替换当前时间与所有定时器。
 	Store            *state.Store                               // 与生产装配共用的 Core 状态库。
@@ -56,6 +58,7 @@ type JobStats struct {
 // Scheduler 并发安全地安排定时器、占用运行槽并记录任务统计。
 // mu 串行化状态库操作、timer、服务和生命周期；IPC 在锁外执行。
 type Scheduler struct {
+	trace        *tracing.Store
 	onRun        func(string, string, bool)
 	mu           sync.Mutex // 保护 plugins、注册定时器、jobState 与 jobRun
 	store        *state.Store
@@ -124,7 +127,7 @@ func New(opt Options) *Scheduler {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
-	return &Scheduler{onRun: opt.OnRun, clock: opt.Clock, store: opt.Store, maxTasks: opt.TasksPerPlugin, payloadBytes: opt.TaskPayloadBytes, concurrency: opt.TaskConcurrency, jobTimeout: opt.JobTimeout, ensureActive: opt.EnsureActive, now: opt.Now, plugins: make(map[string]*pluginJobs)}
+	return &Scheduler{trace: opt.Trace, onRun: opt.OnRun, clock: opt.Clock, store: opt.Store, maxTasks: opt.TasksPerPlugin, payloadBytes: opt.TaskPayloadBytes, concurrency: opt.TaskConcurrency, jobTimeout: opt.JobTimeout, ensureActive: opt.EnsureActive, now: opt.Now, plugins: make(map[string]*pluginJobs)}
 }
 
 // Attach 为已通过 REGISTER 校验的路由绑定 Session；正常休眠保留已接纳项与未来定时器。
@@ -451,6 +454,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 	}
 	request := scheduledRequest(job, scheduledAt, now, hex.EncodeToString(trace), runID, task)
 	event := request.Event
+	ctx, root := tracing.StartRoot(tracing.WithStore(ctx, s.trace), tracing.Step{Category: tracing.Event, Operation: "task.run", Name: job.routeID, Source: pluginID, EventID: event.GetEventId(), EventType: event.GetEventType()}, trace)
 	encoded, err := proto.Marshal(request)
 	var response wire.Response
 
@@ -471,7 +475,8 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 		if err == nil {
 			// 等待引用覆盖实际调用包装取得引用的全过程，再由包装跟随 Late 收尾。
 			defer release()
-			response, err = plugin.Call(ctx, wire.Request{Target: job.routeID, TraceID: trace,
+			handlerCtx, span := tracing.Start(ctx, tracing.Step{Category: tracing.Event, Operation: "handler.run", Name: job.routeID, Source: pluginID}, trace)
+			response, err = plugin.Call(handlerCtx, wire.Request{Target: job.routeID, TraceID: trace,
 				Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
 					SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded},
 				Deadline: deadline, Attach: invocation,
@@ -487,6 +492,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 					}
 					s.releaseRun(pluginID, job.state, run)
 				}})
+			span.End(tracing.Result(response, err))
 		}
 	}
 
@@ -501,7 +507,8 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 		s.releaseRun(pluginID, job.state, run)
 	}
 	s.mu.Unlock()
-	logResponse(pluginID, job.routeID, runID, event.GetEventId(), response, err)
+	root.End(tracing.Result(response, err))
+	logResponse(ctx, pluginID, job.routeID, runID, event.GetEventId(), response, err)
 	if run.completed != nil {
 		run.completed(runID, response, err)
 	}
@@ -533,24 +540,24 @@ func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 }
 
 // logResponse 记录定时 Handler 的失败及有效响应中的结果。
-func logResponse(pluginID, routeID, runID, traceID string, response wire.Response, err error) {
+func logResponse(ctx context.Context, pluginID, routeID, runID, traceID string, response wire.Response, err error) {
 	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", traceID)
 	if err != nil {
-		logger.Error(fmt.Sprintf("Scheduled handler %s of component %s failed: %v", routeID, pluginID, err), "error", err, "raw_error_code", response.RawErrorCode)
+		logger.ErrorContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s failed: %v", routeID, pluginID, err), "error", err, "raw_error_code", response.RawErrorCode)
 	}
 	if response.Payload.SchemaID == "" {
 		return
 	}
 	outcome := &pb.HandlerOutcome{}
 	if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(outcome) || response.Payload.SchemaVersion != handlerSchemaVersion {
-		logger.Error(fmt.Sprintf("Scheduled handler %s of component %s returned unsupported outcome schema %s at version %d", routeID, pluginID, response.Payload.SchemaID, response.Payload.SchemaVersion), "schema_id", response.Payload.SchemaID, "schema_version", response.Payload.SchemaVersion)
+		logger.ErrorContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s returned unsupported outcome schema %s at version %d", routeID, pluginID, response.Payload.SchemaID, response.Payload.SchemaVersion), "schema_id", response.Payload.SchemaID, "schema_version", response.Payload.SchemaVersion)
 		return
 	}
 	if err := proto.Unmarshal(response.Payload.Bytes, outcome); err != nil {
-		logger.Error(fmt.Sprintf("Failed to decode the outcome from scheduled handler %s of component %s: %v", routeID, pluginID, err), "error", err)
+		logger.ErrorContext(ctx, fmt.Sprintf("Failed to decode the outcome from scheduled handler %s of component %s: %v", routeID, pluginID, err), "error", err)
 		return
 	}
-	logger.Debug(fmt.Sprintf("Scheduled handler %s of component %s completed with propagation %s", routeID, pluginID, outcome.GetPropagation()), "outcome", outcome)
+	logger.DebugContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s completed with propagation %s", routeID, pluginID, outcome.GetPropagation()), "outcome", outcome)
 }
 
 // Now 返回调度计划与定时器共用的当前时间。
