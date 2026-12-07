@@ -76,14 +76,14 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	// 2. 整链发送优先，默认分发负责汇总各实际执行的独立片段。
 	if safe := sendContextError(ctx); safe != nil {
 		if !b.chain {
-			return sendSegments(instance.(I), ctx, to, target.GetAdapterInstanceId(), operations)
+			return sendSegments(instance.(I), ctx, to, operations)
 		}
 		return nil, safe
 	}
 	if b.chain {
 		return instance.(ChainSender).SendChain(ctx, to, chain)
 	}
-	return sendSegments(instance.(I), ctx, to, target.GetAdapterInstanceId(), operations)
+	return sendSegments(instance.(I), ctx, to, operations)
 }
 
 // checkChain 按冻结格式和扩展结构检查整链，再返回 Markdown 渲染副本。

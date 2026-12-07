@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/AlonaBot/AlonaBot/contracts/command"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -40,6 +41,13 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 		}
 	default:
 		return invalid("invalid command menu scope")
+	}
+
+	if scope.GetChatId() != "" {
+		sid := message.SessionFromProto(&pb.Target{AdapterInstanceId: "menu", ChatId: scope.GetChatId()})
+		if _, _, _, _, err := message.ParseSID(sid); err != nil {
+			return invalid("command menu chat_id must use type:chat_id")
+		}
 	}
 
 	language := menu.GetLanguageCode()

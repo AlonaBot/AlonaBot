@@ -44,7 +44,7 @@ curl --fail-with-body -X POST \
 cat $DEVBOT_OUTPUT
 ```
 
-Injection returns HTTP 204. Once the asynchronous send finishes, the file contains `Hello from devbot!`. A 204 means Core accepted the event; read the file again shortly afterward to observe the reply. Plain text such as `text=hello` is echoed unchanged. The route requires `instance` and a nonempty `text` query parameter; URL-encode them. The example fixes Actor to `devloop:user`, the private chat to `devloop:chat`, and the instance to `one`. Messages enter the normal command/event and send pipeline through `adapter.Core.Deliver`.
+Injection returns HTTP 204. Once the asynchronous send finishes, the file contains `Hello from devbot!`. A 204 means Core accepted the event; read the file again shortly afterward to observe the reply. Plain text such as `text=hello` is echoed unchanged. The route requires `instance` and a nonempty `text` query parameter; URL-encode them. The example fixes Actor to `devloop:user`, the private chat to `one:private:chat`, and the instance to `one`. Messages enter the normal command/event and send pipeline through `adapter.Core.Deliver`.
 
 `/inject` is a private route using the Core management Bearer token. Cookie-authenticated POST requests also require a controlled Origin and `X-Alonabot-CSRF`. Host must match `base_url`; both the example listener and Base URL are `127.0.0.1:7650`. Stop any existing Core before reusing this port.
 

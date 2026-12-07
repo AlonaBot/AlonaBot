@@ -55,7 +55,7 @@ func (a *loopback) mediaRoute() web.Route {
 
 		// 3. 交付扩展事件，并将队列拒绝与交付错误分别返回给调用方。
 		incoming := &message.IncomingMedia{Token: number, Size: uint64(len(content)), MIME: mime, Readability: message.Readable}
-		event, err := MediaReceived.New(message.Event{ID: number, Source: message.SourceAdapter, OccurredAt: time.Now(), AdapterID: adapterID, AdapterInstanceID: id, AccountID: id, Session: message.SID(adapterID, "chat", ""), ChatType: message.ChatPrivate, Actor: &message.Actor{ExternalUserID: "user", AdapterInstanceID: id}}, MediaCard{Title: r.URL.Query().Get("title"), Image: incoming.Source()})
+		event, err := MediaReceived.New(message.Event{ID: number, Source: message.SourceAdapter, OccurredAt: time.Now(), AdapterID: adapterID, AdapterInstanceID: id, AccountID: id, Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate, Actor: &message.Actor{ExternalUserID: "user", AdapterInstanceID: id}}, MediaCard{Title: r.URL.Query().Get("title"), Image: incoming.Source()})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

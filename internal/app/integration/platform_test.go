@@ -20,7 +20,7 @@ const (
 	loopPackageID = "loop_platform"
 	loopInstance  = "main"
 	loopAccount   = "loop-bot"
-	loopSession   = "loop:group#topic"
+	loopSession   = "main:group:group#topic"
 )
 
 // loopOwner 是回环平台声明的群主权限，蕴含标准群管理员。
@@ -126,7 +126,7 @@ func (i *loopAccountInstance) record(ctx context.Context, op, to, id string, cha
 		id = strconv.Itoa(len(i.platform.records) + 1)
 	}
 	i.platform.records = append(i.platform.records, sent{Op: op, Session: to, ID: id, Chain: chain})
-	return &message.SendResult{Status: message.SendAccepted, Session: to, AdapterInstanceID: loopInstance, PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id}}, nil
+	return &message.SendResult{Status: message.SendAccepted, Session: to, PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id}}, nil
 }
 
 // incoming 构造默认群聊话题中的用户消息。

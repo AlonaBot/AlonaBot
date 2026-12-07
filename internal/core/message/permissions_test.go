@@ -41,12 +41,12 @@ func TestSendPermissions(t *testing.T) {
 		}
 	}
 	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
-	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "original", ThreadId: proto.String("topic")}
+	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "other:original", ThreadId: proto.String("topic")}
 	otherChat := proto.CloneOf(original)
-	otherChat.ChatId = "other"
+	otherChat.ChatId = "other:other"
 	otherThread := proto.CloneOf(original)
 	otherThread.ThreadId = proto.String("other-topic")
-	otherInstance := &pb.Target{AdapterId: "memory", AdapterInstanceId: "b", AccountId: "account-b", ChatId: "other"}
+	otherInstance := &pb.Target{AdapterId: "memory", AdapterInstanceId: "b", AccountId: "account-b", ChatId: "other:other"}
 	invocation := &router.Invocation{Depth: 1, PluginID: pluginID, DefaultTarget: original}
 	foreign := &router.Invocation{Depth: 1, PluginID: "other-plugin", DefaultTarget: original}
 	chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "hello"}}}}}
@@ -166,30 +166,30 @@ func TestSendTargetCompletion(t *testing.T) {
 		}
 	}
 	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
-	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "original", ThreadId: proto.String("topic")}
+	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "other:original", ThreadId: proto.String("topic")}
 	invocation := &router.Invocation{Depth: 1, PluginID: pluginID, DefaultTarget: original}
 	tests := []struct {
 		name           string
 		to             *pb.Target
-		defaults       map[string]string
+		invalid        bool
 		restricted     bool
 		reference      bool
 		instance, chat string
 	}{
-		{name: "original_reply_without_permission", to: &pb.Target{AdapterId: "memory", ChatId: "original", ThreadId: proto.String("topic")}, restricted: true, instance: "a", chat: "original"},
-		{name: "default_instance", to: &pb.Target{AdapterId: "memory", ChatId: "other"}, defaults: map[string]string{"memory": "b"}, instance: "b", chat: "other"},
-		{name: "explicit_instance", to: &pb.Target{AdapterId: "memory", AdapterInstanceId: "b", ChatId: "other"}, instance: "b", chat: "other"},
-		{name: "reference", to: &pb.Target{AdapterId: "memory", ChatId: "original", ThreadId: proto.String("topic")}, reference: true, instance: "a", chat: "original"},
+		{name: "original_reply_without_permission", to: &pb.Target{AdapterInstanceId: "a", ChatId: "other:original", ThreadId: proto.String("topic")}, restricted: true, instance: "a", chat: "other:original"},
+		{name: "explicit chat requires an instance", to: &pb.Target{AdapterId: "memory", ChatId: "other:other"}, invalid: true},
+		{name: "explicit_instance", to: &pb.Target{AdapterId: "memory", AdapterInstanceId: "b", ChatId: "other:other"}, instance: "b", chat: "other:other"},
+		{name: "reference", to: &pb.Target{AdapterInstanceId: "a", ChatId: "other:original", ThreadId: proto.String("topic")}, reference: true, instance: "a", chat: "other:original"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			registry.SetDefaults(test.defaults)
+			registry.SetDefaults(map[string]string{"memory": "b"})
 			if err := store.SetAdapterInstanceAccess(ctx, pluginID, !test.restricted, nil); err != nil {
 				t.Fatal(err)
 			}
 			chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "hello"}}}}}
 			if test.reference {
-				chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Reference{Reference: &pb.ReferenceSegment{OriginalPlatformMessageId: "quoted", Target: &pb.Target{AdapterId: "memory", ChatId: "original"}}}})
+				chain.Segments = append(chain.Segments, &pb.Segment{Data: &pb.Segment_Reference{Reference: &pb.ReferenceSegment{OriginalPlatformMessageId: "quoted", Target: &pb.Target{AdapterInstanceId: "a", ChatId: "other:original"}}}})
 			}
 			beforeA, beforeB := len(platforms[0].Sent()), len(platforms[1].Sent())
 			request := &pb.SendRequest{To: test.to, Chain: chain}
@@ -199,6 +199,12 @@ func TestSendTargetCompletion(t *testing.T) {
 			}
 			in := &wire.Inbound{ParentAttach: invocation, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}}
 			response := service.Send(ctx, router.NewCaller(pluginID, "generation"), in)
+			if test.invalid {
+				if response.Err.GetCode() != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT || len(platforms[0].Sent()) != beforeA || len(platforms[1].Sent()) != beforeB {
+					t.Fatalf("missing instance sent a message or returned the wrong error: %v", response.Err)
+				}
+				return
+			}
 			if response.Err != nil {
 				t.Fatal(response.Err)
 			}
@@ -225,7 +231,7 @@ func TestSendTargetCompletion(t *testing.T) {
 			}
 			if test.reference {
 				quoted := last.Chain.Segments[1].GetReference().Target
-				wantReference := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "original"}
+				wantReference := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "other:original"}
 				if !proto.Equal(quoted, wantReference) {
 					t.Fatalf("reference target = %v; want %v", quoted, wantReference)
 				}

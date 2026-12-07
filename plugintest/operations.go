@@ -64,7 +64,7 @@ func Instance(config InstanceConfig) Option {
 	return func(o *options) { o.instances = append(o.instances, config) }
 }
 
-// DefaultInstance 指定该平台显式发送时使用的缺省实例。
+// DefaultInstance 指定后台账号动作缺省使用的平台实例。
 func DefaultInstance(adapterID, instanceID string) Option {
 	return func(o *options) {
 		if o.defaults == nil {

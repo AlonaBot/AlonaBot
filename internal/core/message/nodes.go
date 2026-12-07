@@ -44,7 +44,7 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 	if target == nil {
 		target = defaultTarget
 	} else {
-		completed, safe := s.adapters.Complete(target, defaultTarget)
+		completed, safe := s.adapters.Complete(target)
 		if safe != nil {
 			return wire.Response{Err: safe}
 		}

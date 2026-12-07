@@ -140,7 +140,7 @@ func (s *Service) List(ctx context.Context) ([]Summary, error) {
 	}
 	counts := make(map[string]int)
 	for _, chat := range chats {
-		counts[s.Resolve(chat.InstanceID, chat.AdapterID+":"+escapeSession.Replace(chat.ChatID)).ID]++
+		counts[s.Resolve(chat.InstanceID, TargetSession(&pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID})).ID]++
 	}
 	result := make([]Summary, 0, len(s.snapshot.Profiles))
 	for _, p := range s.snapshot.Profiles {

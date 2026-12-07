@@ -55,7 +55,7 @@ func TestMessageSummarySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const adapterID, instanceID, accountID = "test", "test-instance", "bot"
-	if err := store.ObserveAdapterEvent(t.Context(), "platform", instanceID, &state.Chat{AdapterID: adapterID, ChatID: "7890", ChatType: "group", Title: "Test group"}, nil, nil); err != nil {
+	if err := store.ObserveAdapterEvent(t.Context(), "platform", instanceID, &state.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: "group", Title: "Test group"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()
@@ -89,7 +89,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	}
 
 	// 2. 同一发送入口跨开关更新输出，平台收到的文字保持完整。
-	target := &pb.Target{AdapterId: adapterID, AdapterInstanceId: instanceID, AccountId: accountID, ChatId: "7890"}
+	target := &pb.Target{AdapterId: adapterID, AdapterInstanceId: instanceID, AccountId: accountID, ChatId: "group:7890"}
 	chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "Hello"}}}}}
 	routes.Start()
 	if err := routes.Deliver(t.Context(), &pb.Event{

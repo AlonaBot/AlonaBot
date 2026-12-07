@@ -94,7 +94,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if target == nil {
 		target = defaultTarget
 	} else {
-		completed, completionError := s.adapters.Complete(target, defaultTarget)
+		completed, completionError := s.adapters.Complete(target)
 		if completionError != nil {
 			return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, completionError)
 		}
@@ -102,6 +102,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 	if target == nil {
 		return reject(nil, pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, "no default target")
+	}
+	if (request.ReplyConfig || request.Mention || request.Quote) && !proto.Equal(target, defaultTarget) {
+		return reject(request.To, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "mention, quote and reply configuration require the default target")
+	}
+	if request.ForwardThreshold < 0 {
+		return reject(request.To, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "forward threshold must not be negative")
 	}
 	if sendError := s.policy.CheckSend(ctx, caller.PluginID, invocation, target); sendError != nil {
 		// 准入拒绝只回传调用方已知的目标，避免带出补齐的实例身份。
@@ -125,12 +131,12 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 
 	// 4. 保留回复修饰和原片段来源，再完成整链结构校验。
-	chain, decoration, session, replyIndexes, err := s.prepareReply(ctx, caller, invocation, target, instance, request.Chain)
+	chain, decoration, session, replyIndexes, err := s.prepareReply(ctx, caller, invocation, target, instance, request)
 	if err != nil {
 		return rejectError(target, err)
 	}
 	request.Chain = chain
-	if request.RequireOriginalSegmentIndexes && replyIndexes == nil {
+	if request.KeepSegmentIndexes && replyIndexes == nil {
 		replyIndexes = newReplySources(chain)
 	}
 	if safe := s.checkChain(ctx, request.Chain, target, instance); safe != nil {
@@ -247,7 +253,7 @@ func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, t
 		}
 
 		// SDK 往返会省略引用账号等可补齐字段；逐 Hook 归一化后比较，首次真实改链就拒绝。
-		if request.RequireOriginalSegmentIndexes && !proto.Equal(beforeHook, chain) {
+		if request.KeepSegmentIndexes && !proto.Equal(beforeHook, chain) {
 			return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "rich receipt attribution unavailable after BeforeSend rewrite"}
 		}
 		if safe := s.checkFormatPolicies(ctx, instance, chain, target); safe != nil {
@@ -336,7 +342,7 @@ func (s *Service) completeReferences(instance adapter.Instance, chain *pb.Messag
 		if reference.GetTarget() == nil {
 			return nil
 		}
-		completed, safe := s.adapters.Complete(reference.Target, enclosing)
+		completed, safe := s.adapters.Complete(reference.Target)
 		if safe != nil {
 			return resourceError(safe)
 		}

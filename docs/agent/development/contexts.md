@@ -29,6 +29,8 @@ p.Command("hello").Handle(func(c *sdk.CommandContext) error {
 })
 ```
 
+`Reply`、回调的自动回复和 `Stream` 使用当前会话的回复配置。`Send` 和 `SendTo` 缺省直接发送，首条回复的修饰仍可在后续 `Reply` 中使用。需要管理员配置的富消息用 `c.Send(content, send.Options{ReplyConfig: true})`。开启 `ReplyConfig` 时，显式提及、引用和前缀也只在首条配置回复加入，转发阈值逐条生效。独立发送可用 `send.Options{Mention: true, Quote: true}`。
+
 插件间自定义事件使用 `sdk/pubsub`，在载荷中传递订阅方需要的目标：
 
 ```go
@@ -78,7 +80,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
 | `sdk/event` | `Type`、标准事件名、`Event[T]`、`MessageFilter`；用于 `On`、`OnAccount`、`PreEvent` 和 `MessageBuilder.Filter` |
-| `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`ReadNodes`、`DescribeMessage`、`CheckMessage`、`Option`、`TargetOption`、`Via`、`RequireOriginalSegmentIndexes` |
+| `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`GetMessageFormats`、`Options` |
 | `sdk/i18n` | 包级 `T(ctx, key, args...)`；Handler 继续用 `c.T` 按 Actor 语言翻译 |
 | `sdk/component` | `DataDir(ctx)`、`PackageDir(ctx)` |
 | `sdk/config` | `ProfileOverrides(ctx)`，读取当前覆盖的深拷贝 |
@@ -103,7 +105,11 @@ p.OnMessage().Filter(event.MessageFilter{ToMe: true}).
 
 SDK 在执行 Handler 前检查 Rule，平台不匹配时跳过该 Handler。Core 命中路径命令时先消费消息；如果继续调用该命令，Core 会在 SDK 检查 Rule 前绑定参数，绑定失败时可能按命令配置回复用法。路径一旦命中，Core 就跳过后续文本匹配和 `Raw` 路由，与 Rule 结果无关。`MessageBuilder.Filter` 仍由 Core 在调用事件路由前检查。
 
-`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限；发送使用 `send.Option`，部分成功仍同时返回有效结果与完整错误。平台动作和只读消息查询使用 `send.TargetOption`，`send.Via(instanceID)` 可直接传给这两类调用和发送。原来给动作或查询封装的 `[]send.Option` 参数改为 `[]send.TargetOption`，并从其中移除 `send.RequireOriginalSegmentIndexes()`。该选项由编译器限定给发送使用。
+`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`GetMessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
+
+会话 SID 使用 `实例:类型:会话ID[#话题]`。给某个用户发私聊时，用 `message.SID(c.Instance(), message.ChatPrivate, userID, "")` 构造目标。平台动作的目标可以是 SID 或实例名，空串按动作声明选当前会话或账号。没有当前账号的后台账号动作可使用 `default_instance`。
+
+读取当前消息时，命令、消息、正则、会话入站 Hook 和延续 Context 支持 `c.GetSegments[message.ImageSegment]()` 等类型筛选。读取引用和转发见[入站引用](../reference/agent/inbound-references.md)。
 
 `component` 目录入口要求所属组件已就绪；提前调用会 panic，库模式的 `PackageDir` 返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
 

@@ -98,7 +98,7 @@ func (e *Event) Ref() string {
 	if id == "" || e.Session == "" {
 		return ""
 	}
-	return Ref(e.Session, id, e.AdapterInstanceID)
+	return Ref(e.Session, id)
 }
 
 // CreatedPayload 保存新消息内容及是否指向本机器人。
@@ -160,6 +160,7 @@ type ScheduledPayload struct {
 type BotOnlinePayload struct{ AdapterID, AdapterInstanceID, AccountID, AccountDisplayName string }
 
 // CommandMenuReadyPayload 通知相关插件接管手动菜单；ChatID 为空表示整个实例就绪。
+// ChatID uses type:chatID and is empty for account-level notifications.
 type CommandMenuReadyPayload struct{ AdapterID, AdapterInstanceID, AccountID, ChatID string }
 
 // payload 将命令菜单就绪载荷纳入 Payload 类型集合。

@@ -227,7 +227,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	}
 	root.setConfig(preparedConfig, boot.GetConfigRevision())
 	l.runtime.plugin = root
-	if err := root.setProfileOverrides(boot.GetProfileOverridesJson()); err != nil {
+	if err := root.setProfileOverrides(l.runtime.ctx, boot.GetProfileOverridesJson()); err != nil {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
@@ -387,7 +387,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
 		return r.config.updateConfig(ctx, in)
 	case wire.ServiceProfileSetOverrides:
-		return r.config.changeProfileOverrides(in)
+		return r.config.changeProfileOverrides(ctx, in)
 	}
 
 	handler, ok := adapterServiceHandlers[in.Target]

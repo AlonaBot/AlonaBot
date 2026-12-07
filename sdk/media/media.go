@@ -158,7 +158,7 @@ func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil 
 func Grant(ctx context.Context, token, granteePluginID string, sessions ...string) (string, error) {
 	var targets []*pb.Target
 	for _, s := range sessions {
-		t, err := convert.TargetToProto(s, "")
+		t, err := convert.TargetToProto(s)
 		if err != nil {
 			return "", err
 		}

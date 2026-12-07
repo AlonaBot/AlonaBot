@@ -44,7 +44,7 @@ curl --fail-with-body -X POST \
 cat $DEVBOT_OUTPUT
 ```
 
-注入返回 HTTP 204；等发送完成后，文件内容为 `Hello from devbot!`。这是异步消息分发，204 表示 Core 已接纳事件，稍后再读文件即可观察回复。普通文本例如 `text=hello` 原样回声。路由要求 `instance` 与非空 `text` 查询参数，使用 URL 编码。样例固定 Actor 为 `devloop:user`，私聊会话为 `devloop:chat`，实例为 `one`，消息经 `adapter.Core.Deliver` 进入标准命令／事件与发送流水线。
+注入返回 HTTP 204；等发送完成后，文件内容为 `Hello from devbot!`。这是异步消息分发，204 表示 Core 已接纳事件，稍后再读文件即可观察回复。普通文本例如 `text=hello` 原样回声。路由要求 `instance` 与非空 `text` 查询参数，使用 URL 编码。样例固定 Actor 为 `devloop:user`，私聊会话为 `one:private:chat`，实例为 `one`，消息经 `adapter.Core.Deliver` 进入标准命令／事件与发送流水线。
 
 `/inject` 是私有路由，复用 Core 管理 Bearer token；Cookie 认证的 POST 还需要受控 Origin 与 `X-Alonabot-CSRF`。Host 必须匹配 `base_url`；样例的监听与 Base URL 均为 `127.0.0.1:7650`。停止已有 Core 后再复用此端口。
 

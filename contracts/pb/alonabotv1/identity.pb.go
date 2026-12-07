@@ -81,11 +81,11 @@ type Target struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Adapter 类型，例如 telegram。
 	AdapterId string `protobuf:"bytes,1,opt,name=adapter_id,json=adapterId,proto3" json:"adapter_id,omitempty"`
-	// 该 Adapter 的已配置实例；插件发出时可以为空，由 Core 补齐。
+	// 会话所属的已配置实例。
 	AdapterInstanceId string `protobuf:"bytes,2,opt,name=adapter_instance_id,json=adapterInstanceId,proto3" json:"adapter_instance_id,omitempty"`
 	// 实例下用于发送的平台账号；插件发出时可以为空，由 Core 补齐。
 	AccountId string `protobuf:"bytes,3,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
-	// 平台会话 ID。
+	// 类型:会话ID，类型为 private、group、channel 或 other。
 	ChatId string `protobuf:"bytes,4,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	// 话题 ID；缺省表示会话本身，不用空串代替。
 	ThreadId      *string `protobuf:"bytes,5,opt,name=thread_id,json=threadId,proto3,oneof" json:"thread_id,omitempty"`

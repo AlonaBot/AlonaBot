@@ -403,7 +403,7 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 		defer parent.Begin()()
 	}
 
-	request := &pb.SendRequest{Chain: chain}
+	request := &pb.SendRequest{Chain: chain, ReplyConfig: true}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)

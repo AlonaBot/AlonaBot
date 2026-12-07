@@ -82,7 +82,7 @@ func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 // call 经 Core 撤回服务发送请求，保留回执与安全错误。
 func (h *deleteHarness) call(t *testing.T, ctx context.Context, instance string, ids []string) (*pb.DeleteResult, *pb.ErrorInfo) {
 	t.Helper()
-	request := &pb.DeleteRequest{To: &pb.Target{AdapterId: "loop", AdapterInstanceId: instance, ChatId: "chat", ThreadId: proto.String("topic")}, PlatformMessageIds: ids}
+	request := &pb.DeleteRequest{To: &pb.Target{AdapterId: "loop", AdapterInstanceId: instance, ChatId: "other:chat", ThreadId: proto.String("topic")}, PlatformMessageIds: ids}
 	data, err := proto.Marshal(request)
 	if err != nil {
 		t.Fatal(err)

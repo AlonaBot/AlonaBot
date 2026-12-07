@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // Loader 在补值与校正之前处理完整原始配置。
@@ -91,6 +92,7 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 	if err := ctx.Err(); err != nil {
 		return Prepared{}, prepareContextError(err)
 	}
+	registry.WarnLegacyChatOptions(ctx, description, "", canonical)
 	return Prepared{JSON: canonical, Corrections: corrections, Values: values}, nil
 }
 

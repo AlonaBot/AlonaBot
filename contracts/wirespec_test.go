@@ -494,8 +494,7 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"MessageCombination":           {"name", "formats", "description", "example_json"},
 		"MessageDescription":           {"formats", "extensions", "combinations"},
 		"DescribeMessageRequest":       {"to"},
-		"SendRequest":                  {"to", "chain", "require_original_segment_indexes"},
-		"CheckMessageRequest":          {"to", "chain"},
+		"SendRequest":                  {"to", "chain", "keep_segment_indexes", "reply_config", "mention", "quote", "prefix", "forward_threshold"},
 		"CheckMessageResponse":         {"status"},
 		"TextLimit":                    {"max", "unit"},
 		"MediaSource":                  {"media_ref", "incoming_ref", "https_url", "inline_base64", "platform_file", "mime"},
@@ -1248,10 +1247,10 @@ func TestAdapterOperationCatalogFieldNumber(t *testing.T) {
 	}
 }
 
-// TestOriginalSegmentIndexesFieldNumber 固定严格原片段回执请求的字段号、类型和零值兼容性。
-func TestOriginalSegmentIndexesFieldNumber(t *testing.T) {
+// TestKeepSegmentIndexesFieldNumber 固定严格原片段回执请求的字段号、类型和零值兼容性。
+func TestKeepSegmentIndexesFieldNumber(t *testing.T) {
 	field := (&pb.SendRequest{}).ProtoReflect().Descriptor().Fields().ByNumber(3)
-	if field == nil || field.Name() != "require_original_segment_indexes" || field.Kind() != protoreflect.BoolKind || field.HasPresence() || field.IsList() {
+	if field == nil || field.Name() != "keep_segment_indexes" || field.Kind() != protoreflect.BoolKind || field.HasPresence() || field.IsList() {
 		t.Fatalf("SendRequest field 3 = %v", field)
 	}
 }

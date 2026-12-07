@@ -6,14 +6,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 const defaultChatLimit = 50
 const chatPageMultiplier = 10
-
-var chatEscape = strings.NewReplacer("%", "%25", "#", "%23")
 
 type chatSummary struct {
 	Session      string    `json:"session"`
@@ -43,7 +42,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	chatType := query.Get("chat_type")
-	if chatType != "" && chatType != "private" && chatType != "group" && chatType != "channel" {
+	if chatType != "" && chatType != "private" && chatType != "group" && chatType != "channel" && chatType != "other" {
 		respond(w, nil, invalid("unknown chat_type"))
 		return
 	}
@@ -61,7 +60,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	end := start + min(limit, len(chats)-start)
 	result := make([]chatSummary, 0, end-start)
 	for _, chat := range chats[start:end] {
-		result = append(result, chatSummary{chat.AdapterID + ":" + chatEscape.Replace(chat.ChatID), chat.Title, chat.ChatType, chat.InstanceID, chat.LastSeen})
+		result = append(result, chatSummary{message.SessionFromProto(&pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID}), chat.Title, chat.ChatType, chat.InstanceID, chat.LastSeen})
 	}
 	respond(w, struct {
 		Chats []chatSummary `json:"chats"`
@@ -77,20 +76,26 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, invalid("session is required"))
 		return
 	}
-	adapterID, chatID, _, err := message.ParseSID(session)
+	owner, _, chatID, _, err := message.ParseSID(session)
 	if err != nil {
-		respond(w, nil, invalid("invalid session"))
+		respond(w, nil, invalid(err.Error()))
 		return
 	}
+	if instance != "" && instance != owner {
+		respond(w, nil, invalid("session does not match the instance"))
+		return
+	}
+	_, rest, _ := strings.Cut(session, ":")
+	chatType, _, _ := strings.Cut(rest, ":")
 
 	// 1. 先解除该会话的单独配置文件绑定，以免留下孤立配置。
-	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), instance, session); err != nil {
+	if err := s.opt.Store.DeleteSessionProfileAssignments(r.Context(), owner, session); err != nil {
 		respond(w, nil, err)
 		return
 	}
 
 	// 2. 移除聊天目录条目并刷新命令。此步失败时，已删除的绑定不恢复。
-	if err := s.opt.Store.DeleteChat(r.Context(), state.ChatKey{AdapterID: adapterID, ChatID: chatID}); err != nil {
+	if err := s.opt.Store.DeleteChat(r.Context(), state.ChatKey{InstanceID: owner, ChatID: chatType + ":" + chatID}); err != nil {
 		respond(w, nil, err)
 		return
 	}

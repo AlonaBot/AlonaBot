@@ -45,7 +45,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 2. 显式目标先补齐实例与账号，再按与 Send 相同的规则检查许可。
 	if request.To != nil {
-		completed, completionError := s.adapters.Complete(request.To, defaultTarget)
+		completed, completionError := s.adapters.Complete(request.To)
 		if completionError != nil {
 			return editRejected(request.To, completionError)
 		}

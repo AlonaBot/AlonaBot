@@ -11,6 +11,16 @@ const maxInstanceNameBytes = 64
 // 各名称入口先检查长度，避免编译展开有界重复。
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// HasInstance 检查设置快照中是否登记了指定实例，实例可以处于停止状态。
+func (s Settings) HasInstance(instance string) bool {
+	for _, group := range s.Adapters {
+		if _, ok := group.Instances[instance]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // validateNames 检查 Adapter 实例名格式及全局唯一性，失败时返回配置位置。
 func validateNames(s Settings, locations map[string]*node) error {
 	seen := make(map[string]bool)

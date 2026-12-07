@@ -57,8 +57,8 @@ func ActiveParent(ctx context.Context) (*wire.Inbound, error) {
 	return parent, nil
 }
 
-// Action 连接独立平台动作，沿用消息发送的同一选项类型。
-var Action func(context.Context, string, string, uint32, any, ...TargetOption) (json.RawMessage, error)
+// Action dispatches independent platform actions from background clients.
+var Action func(context.Context, string, string, uint32, any) (json.RawMessage, error)
 
 // ProtoSpec 保存 SDK 内部固定服务的目标与消息类型。
 type ProtoSpec[In, Out any] struct{ target string }

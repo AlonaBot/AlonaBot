@@ -82,7 +82,7 @@ func chain(c *pb.MessageChain, at string, incoming, prepared bool) error {
 			}
 		case *pb.Segment_Reference:
 			refs++
-			err = reference(d.Reference, pos, incoming)
+			err = reference(d.Reference, pos, incoming, prepared)
 		case *pb.Segment_Buttons:
 			buttons++
 			err = buttonRows(d.Buttons)
@@ -275,13 +275,13 @@ func filename(name string) error {
 	return nil
 }
 
-// reference 校验回复引用；入站账号可由可信实例补齐，出站目标须完整。
-func reference(r *pb.ReferenceSegment, pos string, incoming bool) error {
+// reference 校验回复引用；结构校验时可省略平台和账号，交付 Adapter 的出站目标须完整。
+func reference(r *pb.ReferenceSegment, pos string, incoming, prepared bool) error {
 	if r.GetOriginalPlatformMessageId() == "" {
 		return fmt.Errorf("reference is missing original_platform_message_id")
 	}
 	if t := r.GetTarget(); t != nil {
-		if t.GetAdapterId() == "" || t.GetAdapterInstanceId() == "" || !incoming && t.GetAccountId() == "" || t.GetChatId() == "" {
+		if t.GetAdapterInstanceId() == "" || t.GetChatId() == "" || prepared && (t.GetAdapterId() == "" || t.GetAccountId() == "") {
 			return fmt.Errorf("reference.target is missing adapter/instance/account/chat identifiers")
 		}
 	}
@@ -377,10 +377,10 @@ func IncomingSnapshots(c *pb.MessageChain, target *pb.Target) error {
 			if target == nil {
 				return fmt.Errorf("%s: reference snapshot requires an enclosing target", pos)
 			}
-			if err := reference(r, pos, true); err != nil {
+			if err := reference(r, pos, true, false); err != nil {
 				return fmt.Errorf("%s: %w", pos, err)
 			}
-			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
+			if t := r.GetTarget(); t != nil && (t.GetAdapterId() != "" && t.GetAdapterId() != target.GetAdapterId() || t.GetAdapterInstanceId() != target.GetAdapterInstanceId() || t.GetChatId() != target.GetChatId() || t.GetThreadId() != target.GetThreadId() || t.GetAccountId() != "" && t.GetAccountId() != target.GetAccountId()) {
 				return fmt.Errorf("%s: reference snapshot must belong to the enclosing target", pos)
 			}
 

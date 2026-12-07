@@ -148,8 +148,8 @@ func TestMediaSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mediaStore.ReleaseSession(consumer.SessionKey) })
-	sourceTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "source", AccountId: "source", ChatId: "chat"}
-	otherTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "other", AccountId: "other", ChatId: "chat"}
+	sourceTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "source", AccountId: "source", ChatId: "other:chat"}
+	otherTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "other", AccountId: "other", ChatId: "other:chat"}
 	const actionID = "media.confirm"
 	tokenService := buttons.New(store, time.Now, tune.Defaults().ButtonTokenTTL, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
 		route := &pb.RouteDescriptor{RouteId: actionID, Kind: pb.RouteKind_ROUTE_KIND_EVENT, Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{

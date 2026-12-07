@@ -264,7 +264,7 @@ func editedMessageID(op pb.SendOperation, edited string) *string {
 func call(ctx context.Context, candidate candidate, request, result proto.Message, parent *router.Invocation, forbidden bool) *pb.ErrorInfo {
 	// 1. 附件只在 Core 内保存；出站调用的附件和协议上下文均携带禁令。
 	trusted := invocationContext(parent, forbidden)
-	invocation := &router.Invocation{Definitions: adapter.EventDefinitions(ctx), ProfileID: "default", PluginID: candidate.caller.PluginID, Chain: trusted.PluginChain, Scopes: trusted.Scopes, SendForbidden: forbidden, Depth: 1}
+	invocation := &router.Invocation{Definitions: adapter.EventDefinitions(ctx), ProfileID: "default", PluginID: candidate.caller.PluginID, RouteID: candidate.route.GetRouteId(), Chain: trusted.PluginChain, Scopes: trusted.Scopes, SendForbidden: forbidden, Depth: 1}
 	if parent != nil {
 		invocation.Definitions = parent.Definitions
 		invocation.Event = parent.Event

@@ -490,7 +490,7 @@ func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 //
 //	// Every day at 9:00.
 //	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
-//		_, err := c.SendTo("telegram:-100123456", message.Text("Good morning!"))
+//		_, err := c.SendTo("mybot:group:-100123456", message.Text("Good morning!"))
 //		return err
 //	})
 //

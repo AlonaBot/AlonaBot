@@ -20,9 +20,9 @@ TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope
 
 Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 的 `core.command.menu` 执行 set/get/delete/status/sync，省略实例时取在途父调用的可信实例。两者使用 schema_version=1。`AdapterInstanceStartResponse.command_menu=5` 为可选消息，缺失时沿用 `adapter.commands.sync`；其 CommandMenuConfig 含 bool auto_sync_commands=1、clear_commands_on_disable=2。`CommandSpec.menu=14` 缺省 false；可信 `MediaSource.mime=6` 为 string。
 
-共用消息为 `CommandMenuRequest{instance_id=1, operation=2, menu=3}`、`CommandMenu{scope=1, language_code=2, commands=3}`、`CommandMenuScope{type=1, chat_id=2, user_id=3}`、`CommandMenuEntry{name=1, description=2}`、`CommandMenuResponse{commands=1, config=2, ready=3, last_error=4, positions=5}`、`CommandMenuPosition{scope=1, language_code=2, mode=3, owner_plugin_id=4}`，commands/positions 均 repeated。scope 类型为 default/chat/chat_administrators/chat_member，插件只开放后三种，thread 不进入 scope。
+共用消息为 `CommandMenuRequest{instance_id=1, operation=2, menu=3}`、`CommandMenu{scope=1, language_code=2, commands=3}`、`CommandMenuScope{type=1, chat_id=2, user_id=3}`、`CommandMenuEntry{name=1, description=2}`、`CommandMenuResponse{commands=1, config=2, ready=3, last_error=4, positions=5}`、`CommandMenuPosition{scope=1, language_code=2, mode=3, owner_plugin_id=4}`，commands/positions 均 repeated。scope 类型为 default/chat/chat_administrators/chat_member，插件只开放后三种。非空 `chat_id` 使用 `类型:会话ID`，话题不进入 scope。
 
-`EventPayload.kind` 追加 command_menu_ready=13，string 字段为 adapter_id=1、adapter_instance_id=2、account_id=3、chat_id=4。Core 定向发送 `bot.command_menu_ready`，空 chat_id 表示实例手动就绪，非空表示聊天可用。Adapter 上报标准事件仍沿用原白名单。定义见 [Adapter 协议](../../../contracts/proto/alonabot/v1/adapter.proto)、[路由](../../../contracts/proto/alonabot/v1/route.proto)与[消息](../../../contracts/proto/alonabot/v1/message.proto)，生命周期与准入见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
+`EventPayload.kind` 追加 command_menu_ready=13，string 字段为 adapter_id=1、adapter_instance_id=2、account_id=3、chat_id=4。Core 定向发送 `bot.command_menu_ready`，空 chat_id 表示实例手动就绪，非空为类型化聊天 ID，表示聊天可用。Adapter 上报标准事件仍沿用原白名单。定义见 [Adapter 协议](../../../contracts/proto/alonabot/v1/adapter.proto)、[路由](../../../contracts/proto/alonabot/v1/route.proto)与[消息](../../../contracts/proto/alonabot/v1/message.proto)，生命周期与准入见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
 
 ## 入站引用快照协议
 
@@ -30,7 +30,7 @@ Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 
 
 ## 消息描述与只读预检协议
 
-`core.message.describe` 接收 `DescribeMessageRequest{to=1}`，返回 `MessageDescription{formats=1, extensions=2, combinations=3}`；`core.message.check` 接收 `CheckMessageRequest{to=1, chain=2}`，返回 `CheckMessageResponse{status=1}`，均使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。SDK 的交互与定时用法见[出站消息 API](../reference/agent/outbound-messages.md#按目标查询与预检出站消息)。
+`core.message.describe` 接收 `DescribeMessageRequest{to=1}`，返回 `MessageDescription{formats=1, extensions=2, combinations=3}`，使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。SDK 的交互与定时用法见[出站消息 API](../reference/agent/outbound-messages.md#按目标查询与预检出站消息)。
 
 `AdapterDescriptor` 追加 message_formats=7、message_combinations=8；`ExtensionDeclaration` 追加 description=4、example_json=5。`MessageFormat` 字段顺序为 name、version、status、description、schema_json、example_json、sources、text_limit、button_label_limit、adapter_id（编号 1～10）；`MessageCombination` 为 name=1、formats=2、description=3、example_json=4。SupportStatus 的 0/1/2 分别表示 unknown/supported/unsupported。消息定义见 [message.proto](../../../contracts/proto/alonabot/v1/message.proto)。
 
@@ -38,7 +38,11 @@ Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 
 
 Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`TextSegment.core_markdown=4` 保留原格式归属，发送和预检按 Markdown 策略核对实际文本。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。升级时配套构建 Core 与 Adapter SDK。
 
-`SendRequest.require_original_segment_indexes=3` 为 bool，由 `send.RequireOriginalSegmentIndexes()` 设置。默认 false 保留既有发送与 Hook 行为；true 时跟踪调用方原片段，逐 Hook 回传发现非等值改链即在平台副作用前返回 FAILED_PRECONDITION 和 REJECTED 回执。该检查复用现有 BeforeSend 的逐次校验回调，Hook 协议与 Edit 接口保持原样。
+`SendRequest.keep_segment_indexes=3` 由 `send.Options.KeepSegmentIndexes` 设置。true 时跟踪调用方原片段，逐 Hook 回传发现非等值改链即在平台副作用前返回 FAILED_PRECONDITION 和 REJECTED 回执。
+
+`Target.chat_id` 保存 `类型:会话ID`，话题仍由 `thread_id` 承载。会话操作的请求指定 `adapter_instance_id`，Core 从该实例补齐平台和账号。
+
+`SendRequest.reply_config=4` 缺省关闭。回复、流式发送、自动回复和命令用法提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention=5`、`quote=6`、`prefix=7` 和 `forward_threshold=8`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。
 
 ## 工具注册与调用
 

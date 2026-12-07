@@ -83,7 +83,7 @@ func (a *testInstance) SendChain(ctx context.Context, to string, chain message.C
 
 // Edit 按实例能力预检编辑，并保留被编辑消息的句柄。
 func (a *testInstance) Edit(ctx context.Context, to string, id string, chain message.Chain) (*message.SendResult, *errcode.Error) {
-	return a.record(ctx, "edit", to, message.Ref(to, id, a.config.InstanceID), chain)
+	return a.record(ctx, "edit", to, message.Ref(to, id), chain)
 }
 
 // record 检查账号能力并记录实际消息操作，返回同一物理消息的回执和平台错误。
@@ -100,7 +100,7 @@ func (a *testInstance) record(ctx context.Context, op string, to string, edited 
 		safe = a.checkCapabilities(chain)
 	}
 	if safe != nil {
-		result := &message.SendResult{Status: message.SendRejected, Session: to, AdapterInstanceID: a.config.InstanceID,
+		result := &message.SendResult{Status: message.SendRejected, Session: to,
 			PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartRejected, Error: safe}}}
 		call := a.call(ctx, name, to)
 		call.Chain = chain
@@ -113,13 +113,13 @@ func (a *testInstance) record(ctx context.Context, op string, to string, edited 
 	a.h.mu.Lock()
 	var id string
 	if op == "edit" {
-		_, id, _, _ = message.ParseRef(edited)
+		_, id, _ = message.ParseRef(edited)
 	} else {
 		a.h.messageID++
 		id = strconv.FormatUint(a.h.messageID, 10)
 	}
 	a.h.mu.Unlock()
-	result := &message.SendResult{Status: message.SendAccepted, Session: to, AdapterInstanceID: a.config.InstanceID, PlatformMessageIDs: []string{id}, PrimaryPlatformMessageID: id, ProviderAcceptedAt: time.Now(), PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartAccepted, PlatformMessageIDs: []string{id}}}}
+	result := &message.SendResult{Status: message.SendAccepted, Session: to, PlatformMessageIDs: []string{id}, PrimaryPlatformMessageID: id, ProviderAcceptedAt: time.Now(), PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartAccepted, PlatformMessageIDs: []string{id}}}}
 	call := a.call(ctx, "message."+op, to)
 	call.Chain = chain
 	call.MessageIDs = []string{id}

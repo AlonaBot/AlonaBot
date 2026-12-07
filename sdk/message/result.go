@@ -40,7 +40,6 @@ type PartResult struct {
 type SendResult struct {
 	Status                   SendStatus
 	Session                  string
-	AdapterInstanceID        string
 	PlatformMessageIDs       []string // 按物理操作及平台返回的首现顺序去重，markup 更新保留在 PartResults 中。
 	PrimaryPlatformMessageID string
 	ProviderAcceptedAt       time.Time
@@ -48,19 +47,23 @@ type SendResult struct {
 	PartResults              []PartResult
 }
 
-// Ref 返回首个已确认消息的句柄，缺少消息 ID 时返回空串。
+// Ref returns the primary message reference, or an empty string if it is unavailable.
+//
+//	ref := result.Ref()
 func (r *SendResult) Ref() string {
 	if r.PrimaryPlatformMessageID == "" || r.Session == "" {
 		return ""
 	}
-	return Ref(r.Session, r.PrimaryPlatformMessageID, r.AdapterInstanceID)
+	return Ref(r.Session, r.PrimaryPlatformMessageID)
 }
 
-// Refs 按平台回执顺序返回全部已确认消息的句柄。
+// Refs returns the confirmed message references in platform receipt order.
+//
+//	refs := result.Refs()
 func (r *SendResult) Refs() []string {
 	var refs []string
 	for _, id := range r.PlatformMessageIDs {
-		refs = append(refs, Ref(r.Session, id, r.AdapterInstanceID))
+		refs = append(refs, Ref(r.Session, id))
 	}
 	return refs
 }

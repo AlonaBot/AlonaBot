@@ -49,12 +49,8 @@ func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, di
 	if err := decode(in, request); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err)
 	}
-	var defaultTarget *pb.Target
-	if invocation, ok := in.ParentAttach.(*router.Invocation); ok {
-		defaultTarget = invocation.DefaultTarget
-	}
 	for i, target := range request.Targets {
-		completed, completionError := s.readers.Complete(target, defaultTarget)
+		completed, completionError := s.readers.Complete(target)
 		if completionError != nil {
 			return wire.Response{Err: completionError}
 		}

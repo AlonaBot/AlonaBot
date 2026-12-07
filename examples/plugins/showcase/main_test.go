@@ -46,7 +46,7 @@ func TestShowcase(t *testing.T) {
 		t.Fatalf("invalid argument usage = %+v", invalid)
 	}
 	check(h.Text(chat, user, "/demo remind lunch 3600 soup"), "lunch", 1)
-	session := message.SID(plugintest.AdapterID, "private:alice", "")
+	session := message.SID(plugintest.InstanceID, message.ChatPrivate, "alice", "")
 	actor := message.UID(plugintest.AdapterID, user.ID)
 	key := fmt.Sprintf("%d:%s/%d:%s/%s", len(actor), actor, len(session), session, "lunch")
 	reminder := h.TriggerTask(p, "remind", key)

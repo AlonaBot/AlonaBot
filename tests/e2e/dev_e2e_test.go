@@ -360,7 +360,7 @@ func (a *Loopback) RegisterHTTP(routes web.Registrar) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
-  _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID("loopback","chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
+  _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
  })})
 }
@@ -376,6 +376,6 @@ func (i *instance) Stop(context.Context) error {i.owner.mu.Lock();delete(i.owner
 func (i *instance) SendText(_ context.Context,to string,segment message.TextSegment)(*message.SendResult,*errcode.Error){
  text:=segment.Text
  if err:=os.WriteFile(i.output,[]byte(text),0600);err!=nil{return nil,&errcode.Error{Code:errcode.Internal,Message:err.Error()}}
- return &message.SendResult{Status:message.SendAccepted,Session:to,AdapterInstanceID:i.id,PrimaryPlatformMessageID:"sent",PlatformMessageIDs:[]string{"sent"},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:[]uint32{0},Status:message.PartAccepted,PlatformMessageIDs:[]string{"sent"}}}},nil
+ return &message.SendResult{Status:message.SendAccepted,Session:to,PrimaryPlatformMessageID:"sent",PlatformMessageIDs:[]string{"sent"},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:[]uint32{0},Status:message.PartAccepted,PlatformMessageIDs:[]string{"sent"}}}},nil
 }
 `

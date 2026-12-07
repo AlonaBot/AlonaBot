@@ -110,8 +110,11 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		}
 
 		// 仅对原先省略目标且句柄未改动的引用恢复省略，跨目标发送仍保留原会话和实例。
-		if v.ref == v.Ref && SessionFromProto(target) == SessionFromProto(enclosingTarget) && target.AdapterInstanceId == enclosingTarget.GetAdapterInstanceId() {
+		if v.ref == v.Ref && SessionFromProto(target) == SessionFromProto(enclosingTarget) {
 			target = nil
+		} else if target.AdapterInstanceId == enclosingTarget.GetAdapterInstanceId() {
+			target.AdapterId = enclosingTarget.GetAdapterId()
+			target.AccountId = enclosingTarget.GetAccountId()
 		}
 		reference := &pb.ReferenceSegment{Target: target, OriginalPlatformMessageId: id}
 		if !outbound && v.Snapshot != nil {
@@ -260,7 +263,7 @@ func DecodeChain(c *pb.MessageChain, enclosingTarget *pb.Target) Chain {
 			if target == nil {
 				target = enclosingTarget
 			}
-			reference := ReferenceSegment{Ref: Ref(SessionFromProto(target), v.Reference.OriginalPlatformMessageId, target.GetAdapterInstanceId())}
+			reference := ReferenceSegment{Ref: Ref(SessionFromProto(target), v.Reference.OriginalPlatformMessageId)}
 			if snapshot := v.Reference.GetSnapshot(); snapshot != nil {
 				reference.Snapshot = new(forwardItemFromProto(snapshot, target))
 			}
@@ -300,23 +303,27 @@ func forwardItemFromProto(item *pb.ForwardItem, target *pb.Target) ForwardItem {
 	return next
 }
 
-// SessionFromProto 拼接目标的会话字符串。
+// SessionFromProto 拼接目标的实例与会话。账号级目标没有会话。
 func SessionFromProto(t *pb.Target) string {
-	if t == nil {
+	if t.GetChatId() == "" {
 		return ""
 	}
-	return SID(t.AdapterId, t.ChatId, t.GetThreadId())
+	sid := t.GetAdapterInstanceId() + ":" + sessionEscape.Replace(t.GetChatId())
+	if t.GetThreadId() != "" {
+		sid += "#" + sessionEscape.Replace(t.GetThreadId())
+	}
+	return sid
 }
 
-// RefToProto 解析消息句柄的会话目标和平台 ID。
+// RefToProto 解析消息句柄的实例、类型化聊天 ID 和平台消息 ID。
 func RefToProto(ref string) (*pb.Target, string, error) {
-	sid, id, instance, err := ParseRef(ref)
+	sid, id, err := ParseRef(ref)
 	if err != nil {
 		return nil, "", err
 	}
-	a, c, t, err := ParseSID(sid)
+	instance, chatType, chatID, threadID, err := ParseSID(sid)
 	if err != nil {
 		return nil, "", err
 	}
-	return &pb.Target{AdapterId: a, ChatId: c, ThreadId: optional(t), AdapterInstanceId: instance}, id, nil
+	return &pb.Target{AdapterInstanceId: instance, ChatId: chatTypes[chatType] + ":" + chatID, ThreadId: optional(threadID)}, id, nil
 }

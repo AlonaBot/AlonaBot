@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
@@ -23,6 +25,9 @@ type eventView struct{ source *invocation }
 
 // incomingText exposes text to callbacks that process messages.
 type incomingText struct{ source *invocation }
+
+// incomingMessage adds message reads to contexts that can access the incoming event.
+type incomingMessage struct{ incomingText }
 
 type messageContext struct{ callContext }
 
@@ -42,7 +47,7 @@ type routeEventContext struct{ continuableEventContext }
 
 type handlerContext struct {
 	routeEventContext
-	incomingText
+	incomingMessage
 }
 
 type outboundContext struct {
@@ -100,7 +105,7 @@ type SubscriptionContext struct{ messageContext }
 // PreEventContext exposes a conversation event and propagation control before dispatch.
 type PreEventContext struct {
 	eventContext
-	incomingText
+	incomingMessage
 }
 
 // BeforeSendContext 提供发送前 Hook 的调用信息与编辑句柄。
@@ -112,7 +117,7 @@ type AfterSendContext struct{ outboundContext }
 // ContinuationContext exposes replies and the event in a continuation, which may wait for another message.
 type ContinuationContext struct {
 	eventContext
-	incomingText
+	incomingMessage
 }
 
 var (
@@ -161,9 +166,17 @@ func (c callContext) ConfigRevision() uint64 { return c.call.configRevision }
 // T 按触发者语言和 Core 默认语言格式化文案。
 func (c callContext) T(key string, args ...any) string { return c.call.T(key, args...) }
 
-// SendTo 向显式会话发送，保留父调用与部分结果。
-func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Option) (*message.SendResult, error) {
-	return c.call.SendTo(sid, m, opts...)
+// SendTo delivers content to sid with the current call's permissions.
+//
+//	result, err := c.SendTo(session, message.Text("hello"))
+//
+// Pass at most one options value. Partial delivery can return a receipt and an error.
+func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
+	options, err := sendOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	return c.call.sendTo(sid, m, options)
 }
 
 // Edit updates the message identified by ref and preserves any partial result.
@@ -184,52 +197,67 @@ func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
 }
 
-// CallAction executes a platform action on the specified session and retains partial results.
+// CallAction executes the platform action for a session or an adapter instance.
 //
-//	body, err := c.CallAction(session, "example", 1, params, send.Via("bot"))
+//	body, err := c.CallAction(session, "example", 1, params)
 //
-// Pass an empty session for an account action.
-func (c messageContext) CallAction(to, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
-	return c.call.platformAction(to, name, version, params, false, opts...)
+// An empty target uses the current identity according to the declaration's scope.
+// Partial results are returned alongside a platform error.
+func (c messageContext) CallAction(to, name string, version uint32, params any) (json.RawMessage, error) {
+	return c.call.platformAction(to, name, version, params)
 }
 
-// Reply 将文本与片段回复到默认会话；缺少目标时返回 NO_DEFAULT_TARGET。
+// Reply sends text and optional segments to the default session using its reply configuration.
+//
+//	err := c.Reply("received")
+//
+// A call without a default target returns NO_DEFAULT_TARGET.
 func (c conversationContext) Reply(text string, more ...message.Segment) error {
 	return c.call.Reply(text, more...)
 }
 
-// Send 向默认会话发送，保留已确认的部分结果。
-func (c conversationContext) Send(m message.Content, opts ...sendapi.Option) (*message.SendResult, error) {
-	return c.call.Send(m, opts...)
+// Send delivers content directly to the default session and preserves any partial result.
+//
+//	result, err := c.Send(message.Text("hello"), send.Options{ReplyConfig: true})
+//
+// Pass at most one options value. A call without a default target returns NO_DEFAULT_TARGET.
+func (c conversationContext) Send(m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
+	options, err := sendOptions(opts)
+	if err != nil {
+		return nil, err
+	}
+	return c.call.send(m, options)
 }
 
-// Stream 向可信默认会话增量发送文本，按平台能力决定编辑方式与单条文本上限。
-// next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
+// sendOptions accepts one options value or returns the direct-send defaults.
+func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
+	switch len(opts) {
+	case 0:
+		return registry.SendOptions{}, nil
+	case 1:
+		return registry.SendOptions(opts[0]), nil
+	default:
+		return registry.SendOptions{}, errcode.InvalidArgument.New("send accepts at most one options value")
+	}
+}
+
+// Stream delivers text increments to the default session using its reply configuration.
+//
+//	results, err := c.Stream(next)
+//
+// next returns a text increment and io.EOF to finish. Failures preserve all available receipts.
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
 }
 
-// ReadNodes reads the forward nodes in the default session and preserves any partial result.
+// GetMessageFormats queries the outbound formats supported by the target session.
 //
-//	nodes, err := c.ReadNodes(forward)
+//	description, err := c.GetMessageFormats(c.Session())
 //
-// Among the official adapters, only OneBot 11 supports this query.
-func (c conversationContext) ReadNodes(segment message.ForwardSegment) ([]message.ForwardItem, error) {
-	return c.call.ReadNodes(segment)
-}
-
-// DescribeMessage reads the target's outbound formats using the current call's permissions.
-//
-//	description, err := c.DescribeMessage(session, send.Via("bot"))
-func (c conversationContext) DescribeMessage(to string, opts ...sendapi.TargetOption) (*message.OutboundDescription, error) {
-	return c.call.DescribeMessage(to, opts...)
-}
-
-// CheckMessage checks a message using the current call's permissions and returns its support status.
-//
-//	status, err := c.CheckMessage(session, message.Text("hello"), send.Via("bot"))
-func (c conversationContext) CheckMessage(to string, content message.Content, opts ...sendapi.TargetOption) (message.SupportStatus, error) {
-	return c.call.CheckMessage(to, content, opts...)
+// The result includes platform extensions and combination rules. The query uses
+// the current call's permissions.
+func (c conversationContext) GetMessageFormats(sid string) (*message.OutboundDescription, error) {
+	return c.call.getMessageFormats(sid)
 }
 
 // Adapter 返回绑定可信平台身份的客户端。
@@ -371,7 +399,7 @@ func (c *invocation) commandView() *CommandContext {
 
 // continuationView 构造延续 Handler 的上下文，保留底层事件和调用状态。
 func (c *invocation) continuationView() *ContinuationContext {
-	return &ContinuationContext{c.eventView(), incomingText{c}}
+	return &ContinuationContext{c.eventView(), incomingMessage{incomingText{c}}}
 }
 
 // routeEventView exposes session tools, propagation, and continuation to the event route.
@@ -381,7 +409,7 @@ func (c *invocation) routeEventView() routeEventContext {
 
 // handlerView adds text to a command or message callback.
 func (c *invocation) handlerView() handlerContext {
-	return handlerContext{c.routeEventView(), incomingText{c}}
+	return handlerContext{c.routeEventView(), incomingMessage{incomingText{c}}}
 }
 
 // accountView exposes the event and explicit operations without a conversation.

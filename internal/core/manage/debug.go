@@ -204,8 +204,8 @@ func (s *Service) callStandardDebugOperation(
 		service = wire.ServiceSend
 		message = &pb.SendRequest{To: target, Chain: p.Chain}
 		if standard.RPC == wire.ServiceAdapterCheckMessage {
-			service = wire.ServiceCheckMessage
-			message = &pb.CheckMessageRequest{To: target, Chain: p.Chain}
+			service = wire.ServiceAdapterCheckMessage
+			message = &pb.AdapterSendRequest{Target: target, Chain: p.Chain}
 		}
 	case *pb.AdapterEditRequest:
 		service = wire.ServiceEdit

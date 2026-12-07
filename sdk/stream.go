@@ -182,7 +182,7 @@ func (s *streamOutput) flush(wait bool) error {
 	var result *message.SendResult
 	var err error
 	if !s.sent {
-		result, err = s.context.Send(message.Text(s.text.String()))
+		result, err = s.context.send(message.Text(s.text.String()), registry.SendOptions{ReplyConfig: true})
 		s.sent = true
 		if result != nil {
 			s.ref = result.Ref()

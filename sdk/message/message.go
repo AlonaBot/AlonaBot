@@ -9,7 +9,11 @@ type Content = native.Content
 // Segment 限定消息链中由本包提供的片段。
 type Segment = native.Segment
 
-// Chain 按顺序组成一次逻辑发送，空链表示没有内容。
+// Chain holds the segments of a message in order.
+//
+//	images := chain.GetSegments[message.ImageSegment]()
+//
+// GetSegments filters the chain locally and returns an empty slice if no segments match.
 type Chain = native.Chain
 
 // TextFormat 指定文本的标记格式，零值表示未指定。

@@ -40,7 +40,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Error 携带协议错误码，供插件判断失败原因。
@@ -119,10 +118,10 @@ func (c *invocation) target() *pb.Target {
 	return target
 }
 
-// Reply 将文本与后续片段作为一条消息回复到当前默认会话。
+// Reply sends text and optional segments to the default session using the configured reply behavior.
 func (c *invocation) Reply(text string, more ...message.Segment) error {
 	chain := append(message.Chain{message.Text(text)}, more...)
-	_, err := c.Send(chain)
+	_, err := c.send(chain, registry.SendOptions{ReplyConfig: true})
 	return err
 }
 
@@ -144,37 +143,27 @@ func (c *invocation) StopPropagation() {
 	}
 }
 
-// Send 向当前事件的默认会话发送内容，保留已确认的部分结果。
-func (c *invocation) Send(m message.Content, opts ...send.Option) (*message.SendResult, error) {
+// send delivers content to the default session and preserves any partial result.
+func (c *invocation) send(m message.Content, options registry.SendOptions) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
 	if c.target() == nil {
 		return nil, errcode.NoDefaultTarget.New("no default target")
 	}
-	options := registry.SendingOptions(opts)
-	var target *pb.Target
-	if options.Via != "" {
-		var err error
-		target, err = convert.TargetToProto(c.Session(), options.Via)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options.RequireOriginalSegmentIndexes)
+	return registry.CallSend(c.ctx, nil, m, c.inbound, c.target(), options)
 }
 
-// SendTo 向指定会话发送内容，关联当前 Handler 的父调用并保留部分结果。
-func (c *invocation) SendTo(sid string, m message.Content, opts ...send.Option) (*message.SendResult, error) {
+// sendTo delivers content to the specified session with the handler's parent invocation.
+func (c *invocation) sendTo(sid string, m message.Content, options registry.SendOptions) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	options := registry.SendingOptions(opts)
-	target, err := convert.TargetToProto(sid, options.Via)
+	target, err := convert.TargetToProto(sid)
 	if err != nil {
 		return nil, err
 	}
-	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options.RequireOriginalSegmentIndexes)
+	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options)
 }
 
 // Run 作为插件 main 的入口：连接 Core、完成握手并处理请求，直到停止。

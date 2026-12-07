@@ -12,14 +12,15 @@
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
 - 新增 Core 生命周期管理与原子自更新端点：`GET /api/v1/core/lifecycle`、`POST /api/v1/core/lifecycle/restart`、`POST /api/v1/core/lifecycle/shutdown`、`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。
-- 富消息发送可通过 `send.RequireOriginalSegmentIndexes()` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
-- 插件可按目标实例查询出站格式、扩展用途与例子及组合规则，并通过 `send.DescribeMessage`、`send.CheckMessage` 或对应 Context 方法执行只读查询和预检。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- 富消息发送可通过 `send.Options{KeepSegmentIndexes: true}` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
+- 插件可用 `GetMessageFormats` 查询目标的出站格式、平台扩展和组合规则。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - Adapter 预检保留来源类别并使用 Core 授权后的可信 MIME，全程只读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - `sdk/tool.RequireConfirmation` 可在操作策略为 `allow` 时要求可信交互用户确认；`deny` 优先拒绝，原 `Authorize` 和发送入口保持现行策略语义 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Fixed
 
 - 回退启动失败但仍启用的组件后，目标代次会直接启动，不再停在未运行状态。
+- 全局拒绝的会话不再触发消息匹配、事件路由和 Agent。此前只拦截命令和发送。
 - 正则路由的回调在独立延续中同样收到完整匹配和捕获组。延续回调调用 `Wait` 后读取到的配置修订与等待前一致。
 
 - 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例及同身份替换实例的不可读媒体、出站 Hook 中的确认在副作用前拒绝。Hook 等值往返先补齐引用再恢复 Markdown 归属，支持同文片段。回复前缀记账覆盖 Hook 前插文本。
@@ -41,6 +42,11 @@
 
 ### Changed
 
+- **会话格式与 SDK 源码接口变更**。会话改用 `实例:类型:会话ID[#话题]`，消息句柄改用 `sid/消息ID`。将 `Via` 改为会话内的实例，账号动作直接传实例名。Adapter 用 `NewReceipt(sid)` 创建回执，需要实例时从回执的会话解析。Core 事务迁移会话策略，类型未知时告警。组件作者须迁移自有会话键、消息句柄和定时目标，并为旧 `core.chats` 配置提供重选流程。见[会话数据迁移](../../docs/agent/reference/management/api.md#从-v050-升级会话记录)。
+- 移除独立出站预检入口。插件直接发送并处理回执与错误，Adapter 在平台投递前仍检查消息组合。
+- **发送行为变更**。`Send` 和 `SendTo` 默认直接发送。用 `Reply` 或 `c.Send(content, send.Options{ReplyConfig: true})` 套用管理员回复配置。自动回复和流式回复也使用这份配置。
+- 将插件的 `ReadNodes` 改为 `c.GetSegments[message.ForwardSegment]()` 或 `c.GetSegments[message.ReferenceSegment]()`。将 `DescribeMessage` 改为 `GetMessageFormats(sid)`，省略实例选项。
+
 - **SDK 源码接口变更**。旧根包别名与包装改用对应子包，事件声明直接交给登记方法。修改阶段和 Goal Checker 通过 `AgentHook` 登记时固定允许 `@agent` 并启用受控重入。需要其他 RPC 选项的 Checker 用 `p.RPC(goal.Checker(id))` 并显式设置访问范围与重入。见[登记迁移](../../docs/agent/development/route-registration.md#替换旧根包入口)。
 
 - **SDK 源码接口变更**。按钮、动态任务、订阅、RPC、工具、HTTP、配置选项和 Agent 钩子改在插件或子插件上登记。更新声明函数和操作名称后重新构建组件。旧写法与新写法见[登记迁移](../../docs/agent/development/route-registration.md#迁移分类包的登记入口)。
@@ -49,7 +55,7 @@
 
 - `default` 配置文件与全局工具策略共用覆盖。升级自动迁移存量默认覆盖，同名工具与操作取更严格的策略。命令策略只作用于命令路由。
 
-- **SDK 源码接口变更**。文本匹配和 Raw 回调改用 `*sdk.MessageContext`，正则用 `*sdk.RegexContext` 读取 `Match()`；延续仍用 `*sdk.ContinuationContext`，正则延续可加 `match []string`。这些回调应删去空结构体形参。原来在命令组上登记的非路径路由移到插件或子插件，需要时显式设置权限。Rule 只读，时区选项限 Cron，动作和只读查询使用 `send.TargetOption`。其他 Context、任务和事件载荷迁移见[登记指南](../../docs/agent/development/route-registration.md)。
+- **SDK 源码接口变更**。文本匹配和 Raw 回调改用 `*sdk.MessageContext`，正则用 `*sdk.RegexContext` 读取 `Match()`；延续仍用 `*sdk.ContinuationContext`，正则延续可加 `match []string`。这些回调应删去空结构体形参。原来在命令组上登记的非路径路由移到插件或子插件，需要时显式设置权限。Rule 只读，时区选项限 Cron，平台动作使用会话或实例目标。其他 Context、任务和事件载荷迁移见[登记指南](../../docs/agent/development/route-registration.md)。
 
 - **SDK 错误处理迁移**。发送等操作返回的本地消息编码错误现在保留原始原因。将 `err.(*errcode.Error)` 直接断言改为 `errcode.Of(err)` 查询错误码。如需错误详情，声明 `var sdkErr *errcode.Error` 后调用 `errors.As(err, &sdkErr)`。原始原因可通过 `errors.Is` 或 `errors.As` 查询。
 

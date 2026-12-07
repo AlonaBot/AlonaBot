@@ -7,12 +7,11 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
 // Caller 为 Adapter 的带类型动作函数提供统一调用入口。
 type Caller interface {
-	CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error)
+	CallAction(to string, name string, version uint32, params any) (json.RawMessage, error)
 }
 
 var (
@@ -31,9 +30,9 @@ func NewClient(ctx context.Context) *Client { return &Client{ctx: ctx} }
 
 // CallAction executes a platform action independently and preserves partial results.
 //
-//	body, err := client.CallAction(session, "example", 1, params, send.Via("bot"))
+//	body, err := client.CallAction(session, "example", 1, params)
 //
-// Pass an empty session for an account action.
-func (c *Client) CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
-	return registry.Action(c.ctx, to, name, version, params, opts...)
+// For an account action, pass an instance name or use an empty target to select its default.
+func (c *Client) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
+	return registry.Action(c.ctx, to, name, version, params)
 }

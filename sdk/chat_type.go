@@ -5,6 +5,10 @@ import "github.com/AlonaBot/AlonaBot/sdk/message"
 // ChatType 优先返回本次可信事件的会话类型；没有事件时读取继承的调用上下文，
 // 没有真实入站事件时返回 ChatUnspecified。
 func (c *invocation) ChatType() message.ChatType {
+	if target := c.target(); target.GetChatId() != "" {
+		_, chatType, _, _, _ := message.ParseSID(c.Session())
+		return chatType
+	}
 	if c.event != nil {
 		return message.ChatType(c.event.GetChatType())
 	}

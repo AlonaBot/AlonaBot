@@ -1914,7 +1914,8 @@ func (x *CommandMenuConfig) GetClearCommandsOnDisable() bool {
 type CommandMenuScope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// default、chat、chat_administrators、chat_member。
-	Type          string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	// 类型:会话ID；账号缺省位置省略，话题不参与菜单定位。
 	ChatId        string `protobuf:"bytes,2,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
 	UserId        string `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	unknownFields protoimpl.UnknownFields

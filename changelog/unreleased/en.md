@@ -12,14 +12,15 @@
 - Inbound references can carry original-message snapshots. SDK events and PreEvent retain content, source, and time; Core checks ownership and recursively authorizes media, while sends omit snapshots ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - Added `GET /api/v1/core/telemetry?window=5m|15m|30m` for real-time host summary, Core and component process-tree CPU%, RSS memory, uptime, role aggregates, and a 30-minute in-memory history ring; added `started_at` to `GET /api/v1/core` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350)).
 - Added Core lifecycle and atomic self-update endpoints (`GET /api/v1/core/lifecycle`, `POST /api/v1/core/lifecycle/restart`, `POST /api/v1/core/lifecycle/shutdown`, `GET /api/v1/core/update/status`, and `POST /api/v1/core/update/apply`) with environment guards, non-blocking 409 concurrency checks, SHA256 and `--version` preflight verification, `.bak` backup replacement, and cross-platform graceful restart. Windows self-update is disabled until interrupted updates can be recovered; upgrade the release archive on the host ([#352](https://github.com/AlonaBot/AlonaBot/pull/352)).
-- Rich sends can require caller-input receipt indexes with `send.RequireOriginalSegmentIndexes()`. Core explicitly rejects any BeforeSend rewrite before platform side effects, for both interactive and scheduled sends ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
-- Plugins can query target-specific outbound formats, extension purposes/examples and combination rules, and run read-only checks through `send.DescribeMessage`, `send.CheckMessage` or their Context methods. Standard formats from older Adapters remain `unknown` while existing text limits stay available ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
+- Rich sends can require caller-input receipt indexes with `send.Options{KeepSegmentIndexes: true}`. Core explicitly rejects any BeforeSend rewrite before platform side effects, for both interactive and scheduled sends ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
+- Plugins can use `GetMessageFormats` to query target-specific outbound formats, platform extensions, and combination rules. Standard formats from older Adapters remain `unknown` while existing text limits stay available ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - Adapter preflight preserves source kinds and reads Core-authorized MIME metadata ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 - `sdk/tool.RequireConfirmation` requires a trusted interactive user's confirmation even under an `allow` operation policy. `deny` takes precedence; existing `Authorize` and send entry points retain their policy semantics ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 
 ### Fixed
 
 - Rolling back an enabled component that failed to start now starts the target generation instead of leaving it stopped.
+- Globally denied conversations no longer trigger message matchers, event routes, or the Agent. Previously only commands and sends were blocked.
 - Regex handlers receive the full match and capture groups in independent continuations. `Wait` now returns a view with the same configuration revision as the continuation.
 
 - Edit checks final formats and limits after the last Hook. Send and explicit preflight share unsigned buttons and stored media metadata; unreadable media across instances or same-identity replacements and confirmations in outbound Hooks are rejected before side effects. Equivalent Hook round trips complete references before restoring Markdown attribution, including repeated text. Reply-prefix bookkeeping covers text inserted by Hooks.
@@ -41,6 +42,11 @@
 
 ### Changed
 
+- **Breaking session format and SDK source change.** Sessions now use `instance:type:chatID[#thread]`, and message references use `sid/messageID`. Replace `Via` with an instance-qualified session or, for account actions, pass the instance name as the target. Use `adapter.NewReceipt(sid)` and parse the receipt session for its instance. Core migrates its stored conversation policies and reports ambiguous chat types. Component authors should migrate their own saved sessions, references, and task keys, and ask administrators to reselect old `core.chats` values. See [session migration](../../docs/agent/reference/management/api.md#从-v050-升级会话记录).
+- Send messages directly and handle the returned receipt and error in place of the removed standalone preflight. The Adapter still checks combinations before platform delivery.
+- **Send behavior change.** `Send` and `SendTo` deliver content directly by default. Use `Reply` or `c.Send(content, send.Options{ReplyConfig: true})` to apply the administrator's reply settings. Automatic and streaming replies also apply these settings.
+- Replace plugin calls to `ReadNodes` with `c.GetSegments[message.ForwardSegment]()` or `c.GetSegments[message.ReferenceSegment]()`. Replace `DescribeMessage` with `GetMessageFormats(sid)` and omit the instance option.
+
 - **Breaking SDK source change.** Use the corresponding subpackages for old root aliases and wrappers, and pass event declarations directly to registration methods. `AgentHook` registers modifying hooks and Goal Checkers for `@agent` with controlled reentry. For other Checker options, register with `p.RPC(goal.Checker(id))` and set access and reentry explicitly. See the [registration migration](../../docs/agent/development/route-registration.md#替换旧根包入口).
 
 - **Breaking SDK source change.** Register buttons, dynamic tasks, subscriptions, RPCs, tools, HTTP routes, configuration options, and Agent hooks on the plugin or subplugin. Update renamed declarations and operations before rebuilding components. See the [registration migration](../../docs/agent/development/route-registration.md#迁移分类包的登记入口).
@@ -49,7 +55,7 @@
 
 - The `default` profile shares global tool policy overrides. Upgrade migrates stored default overrides, keeping the stricter policy when a tool and operation share a name. Command policy applies only to command routes.
 
-- **SDK source compatibility change.** Use `*sdk.MessageContext` for text and raw routes and `*sdk.RegexContext` for regex routes with `Match()`. Continuations still use `*sdk.ContinuationContext`; regex continuations can take `match []string`. Remove empty struct parameters from these handlers. Move non-path routes from command groups to the plugin or subplugin and set permissions where needed. Rules expose read-only operations, time zones apply to cron triggers, and actions and read-only queries use `send.TargetOption`. See [the migration guide](../../docs/agent/development/route-registration.md) for other context, task, and event payload changes.
+- **SDK source compatibility change.** Use `*sdk.MessageContext` for text and raw routes and `*sdk.RegexContext` for regex routes with `Match()`. Continuations still use `*sdk.ContinuationContext`; regex continuations can take `match []string`. Remove empty struct parameters from these handlers. Move non-path routes from command groups to the plugin or subplugin and set permissions where needed. Rules expose read-only operations, time zones apply to cron triggers, and actions use session or instance targets. See [the migration guide](../../docs/agent/development/route-registration.md) for other context, task, and event payload changes.
 
 - **SDK error handling migration.** Local message encoding errors from operations such as send now retain their original cause. Replace direct `err.(*errcode.Error)` assertions with `errcode.Of(err)` to read the error code. For error details, declare `var sdkErr *errcode.Error` and call `errors.As(err, &sdkErr)`. Use `errors.Is` or `errors.As` to inspect the original cause.
 

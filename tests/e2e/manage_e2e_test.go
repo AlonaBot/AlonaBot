@@ -659,10 +659,10 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		c.management(t, dir, "", "profile", "set", created.ID, "weather", "city", `"北京"`)
 		c.management(t, dir, "", "profile", "assign", created.ID, "one")
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "devloop:chat")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:other:chat")
 		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/assignments")
 		var assignments profile.Assignments
-		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || assignments.Instances["one"] != created.ID || len(assignments.Sessions) != 1 || assignments.Sessions[0] != (profile.Assignment{Instance: "one", Session: "devloop:chat", Profile: created.ID}) {
+		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || assignments.Instances["one"] != created.ID || len(assignments.Sessions) != 1 || assignments.Sessions[0] != (profile.Assignment{Instance: "one", Session: "one:other:chat", Profile: created.ID}) {
 			t.Fatalf("assignments: %d %s", status, raw)
 		}
 		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/"+created.ID+"/plugins")
@@ -731,7 +731,7 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatalf("create: %s: %v", output, err)
 		}
 		c.management(t, dir, "", "profile", "set", created.ID, "weather", "city", `"first"`)
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "devloop:chat")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:other:chat")
 		var wantReplies []string
 		calls := 0
 		invoke := func(instance, want, result string) {
@@ -825,11 +825,11 @@ func TestManagementLifecycle(t *testing.T) {
 		if err := json.Unmarshal([]byte(output), &created); err != nil || created.ID == "" {
 			t.Fatalf("create: %s: %v", output, err)
 		}
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "devloop:other")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:group:other")
 		putPlatform(t, c, dir, "default", `{"command_prefixes":["/"],"reply":{"mention_sender":true,"quote":true,"prefix":"D:","forward_threshold":0}}`)
 		putPlatform(t, c, dir, created.ID, `{"command_prefixes":["?"],"reply":{"prefix":"P:"}}`)
 
-		// 2. 首条手动 Send 与后续自动回复共享标记；Edit 保留真实回执对应的修饰。
+		// 2. 显式套用回复配置的 Send 与自动回复共享标记；Edit 保留真实回执对应的修饰。
 		var records []struct {
 			Operation, Instance, Session, ID string
 			Chain                            message.Chain
@@ -860,7 +860,7 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 			prefix := []string{"D:", "P:"}[n]
 			first, edit, automatic := records[n*3], records[n*3+1], records[n*3+2]
-			if first.Operation != "send" || first.Instance != "one" || first.Session != "devloop:"+chat || first.ID == "" || len(first.Chain) != 3 {
+			if first.Operation != "send" || first.Instance != "one" || first.Session != "one:group:"+chat || first.ID == "" || len(first.Chain) != 3 {
 				t.Fatalf("first: %+v", first)
 			}
 			quote, quoteOK := first.Chain[0].(message.ReferenceSegment)
@@ -944,7 +944,7 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("create profile: %s", raw)
 			}
 			profiles[entry.instance] = created.ID
-			c.management(t, dir, "", "profile", "assign", created.ID, entry.instance, "devloop:chat")
+			c.management(t, dir, "", "profile", "assign", created.ID, entry.instance, entry.instance+":other:chat")
 			update(http.MethodPut, "/api/v1/profiles/"+created.ID+"/tools", `{"items":[{"tool":"commands/read","policy":"`+entry.policy+`"}]}`)
 		}
 		type result struct {
@@ -1379,7 +1379,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	}
 	putPlatform(t, c, dir, "default", `{"command_prefixes":["!"],"reply":{"mention_sender":false,"quote":false,"prefix":"","forward_threshold":0}}`)
 	putPlatform(t, c, dir, selected.ID, `{"command_prefixes":["?"]}`)
-	c.management(t, dir, "", "profile", "assign", selected.ID, "one", "devloop:chat")
+	c.management(t, dir, "", "profile", "assign", selected.ID, "one", "one:other:chat")
 	check("one", "initial", "?inspect", "admin=true", 1)
 	check("two", "new", "!inspect", "admin=false", 2)
 	c.management(t, dir, "", "admin", "add", "devloop:new")
@@ -1555,6 +1555,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/permission"
  "github.com/AlonaBot/AlonaBot/sdk/message"
+ "github.com/AlonaBot/AlonaBot/sdk/send"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
  "github.com/AlonaBot/AlonaBot/sdk/web"
 )
@@ -1570,7 +1571,7 @@ func New() *sdk.Plugin {
  p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
  p.HTTP(web.Route{Method: http.MethodGet, Path: "/reply-hooks", Handler: http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}})})
  p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
-  result,err:=c.Send(message.Text("manual"));if err!=nil{return nil,err}
+  result,err:=c.Send(message.Text("manual"),send.Options{ReplyConfig:true});if err!=nil{return nil,err}
   if _,err:=c.Edit(result.Ref(),message.Text("edited"));err!=nil{return nil,err}
   return message.Text("automatic"),nil
  })
@@ -1678,7 +1679,7 @@ func(i *instance) SendChain(ctx context.Context,to string,chain message.Chain)(*
 func(i *instance) Edit(_ context.Context,to,id string,chain message.Chain)(*message.SendResult,*errcode.Error){
  i.platform.mu.Lock();i.platform.records=append(i.platform.records,operation{"edit",i.id,to,id,chain});i.platform.mu.Unlock()
  indexes:=make([]uint32,len(chain));for n:=range chain{indexes[n]=uint32(n)}
- return &message.SendResult{Status:message.SendAccepted,Session:to,AdapterInstanceID:i.id,PrimaryPlatformMessageID:id,PlatformMessageIDs:[]string{id},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:indexes,Status:message.PartAccepted,PlatformMessageIDs:[]string{id}}}},nil
+ return &message.SendResult{Status:message.SendAccepted,Session:to,PrimaryPlatformMessageID:id,PlatformMessageIDs:[]string{id},PartResults:[]message.PartResult{{PartIndex:0,SegmentIndexes:indexes,Status:message.PartAccepted,PlatformMessageIDs:[]string{id}}}},nil
 }
 
 func(i *instance) Stop(ctx context.Context)error{
@@ -1695,7 +1696,7 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop",chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
+  _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,kind,chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  })})
  routes.HTTP(web.Route{Method:"GET",Path:"/sent",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}})})
@@ -1703,7 +1704,7 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
  routes.HTTP(web.Route{Method:"GET",Path:"/tokens",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}})})
  routes.HTTP(web.Route{Method:"POST",Path:"/click",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID("devloop","chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
+  _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,message.ChatUnspecified,"chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  })})
 }

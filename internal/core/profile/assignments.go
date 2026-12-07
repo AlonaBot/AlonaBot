@@ -4,23 +4,14 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 )
 
-var escapeSession = strings.NewReplacer("%", "%25", "#", "%23")
-var unescapeSession = strings.NewReplacer("%25", "%", "%23", "#")
-
 // TargetSession 返回配置文件指派及访问列表共用的完整会话字符串。
-func TargetSession(target *pb.Target) string {
-	session := target.GetAdapterId() + ":" + escapeSession.Replace(target.GetChatId())
-	if target.ThreadId != nil {
-		session += "#" + escapeSession.Replace(target.GetThreadId())
-	}
-	return session
-}
+func TargetSession(target *pb.Target) string { return message.SessionFromProto(target) }
 
 // Assignment 表示一个会话的显式指定。
 type Assignment struct {
@@ -56,18 +47,11 @@ func (s *Service) Assignments() Assignments {
 
 // Assign 设置实例缺省或单独会话的配置文件；profileID 为 nil 时取消指定。
 func (s *Service) Assign(ctx context.Context, instance, session string, profileID *string) error {
-	var adapterID string
-	for id, group := range s.opt.Settings.Settings().Adapters {
-		if _, ok := group.Instances[instance]; ok {
-			adapterID = id
-			break
-		}
-	}
-	if adapterID == "" {
+	if !s.opt.Settings.Settings().HasInstance(instance) {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
 	}
 	if session != "" {
-		if err := validateSession(session, adapterID); err != nil {
+		if err := validateSession(session, instance); err != nil {
 			return err
 		}
 	}
@@ -84,20 +68,14 @@ func (s *Service) Assign(ctx context.Context, instance, session string, profileI
 	return s.refreshAfterCommit(ctx)
 }
 
-// validateSession 核对会话属于指定平台，检查会话与可选话题的标识格式。
-func validateSession(session, adapterID string) error {
-	adapter, rest, found := strings.Cut(session, ":")
-	if !found || adapter != adapterID {
-		return invalid("session adapter does not match the instance")
+// validateSession 校验会话格式和会话所属实例。
+func validateSession(session, instance string) error {
+	owner, _, _, _, err := message.ParseSID(session)
+	if err != nil {
+		return invalid(err.Error())
 	}
-	chat, thread, topic := strings.Cut(rest, "#")
-	if chat == "" || topic && thread == "" || strings.Contains(thread, "#") {
-		return invalid("invalid session string")
-	}
-	for _, part := range []string{chat, thread} {
-		if escapeSession.Replace(unescapeSession.Replace(part)) != part {
-			return invalid("invalid session string encoding")
-		}
+	if owner != instance {
+		return invalid("session does not match the instance")
 	}
 	return nil
 }

@@ -3,39 +3,58 @@ package message
 import (
 	"fmt"
 	"strings"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
 var sessionEscape = strings.NewReplacer("%", "%25", "#", "%23")
 
-// SID 拼接会话字符串，转义聊天和话题中的保留字符；空话题省略。
-func SID(adapterID, chatID, threadID string) string {
-	s := adapterID + ":" + sessionEscape.Replace(chatID)
+var chatTypes = [...]string{"other", "private", "group", "channel"}
+
+// SID 拼接实例、类型与会话，转义聊天和话题的保留字符；空话题省略。
+// 非法类型返回无法通过 ParseSID 校验的字符串。
+func SID(instance string, chatType pb.ChatType, chatID, threadID string) string {
+	if chatType < 0 || int(chatType) >= len(chatTypes) {
+		return instance + ":"
+	}
+	s := instance + ":" + chatTypes[chatType] + ":" + sessionEscape.Replace(chatID)
 	if threadID != "" {
 		s += "#" + sessionEscape.Replace(threadID)
 	}
 	return s
 }
 
-// ParseSID 拆出 Adapter、聊天与话题；格式不合法时返回错误。
-func ParseSID(sid string) (adapterID, chatID, threadID string, err error) {
-	invalid := fmt.Errorf("invalid session string")
-	adapterID, rest, found := strings.Cut(sid, ":")
-	if !found || !validAdapterID(adapterID) || rest == "" {
-		return "", "", "", invalid
+// ParseSID 拆出实例、类型、聊天和话题；格式不合法时说明所需格式。
+func ParseSID(sid string) (string, pb.ChatType, string, string, error) {
+	invalid := fmt.Errorf("invalid session string: expected instance:type:chat_id[#thread_id] (private, group, channel or other)")
+	instance, rest, _ := strings.Cut(sid, ":")
+	typeName, address, found := strings.Cut(rest, ":")
+	if !found || !validInstance(instance) {
+		return "", 0, "", "", invalid
 	}
-	chat, thread, topic := strings.Cut(rest, "#")
+	var chatType pb.ChatType
+	switch typeName {
+	case "other":
+	case "private":
+		chatType = pb.ChatType_CHAT_TYPE_PRIVATE
+	case "group":
+		chatType = pb.ChatType_CHAT_TYPE_GROUP
+	case "channel":
+		chatType = pb.ChatType_CHAT_TYPE_CHANNEL
+	default:
+		return "", 0, "", "", invalid
+	}
+	chat, thread, topic := strings.Cut(address, "#")
 	if chat == "" || (topic && thread == "") || strings.Contains(thread, "#") {
-		return "", "", "", invalid
+		return "", 0, "", "", invalid
 	}
-	chatID, ok := unescape(chat, map[string]string{"25": "%", "23": "#"})
-	if !ok {
-		return "", "", "", invalid
+	escapes := map[string]string{"25": "%", "23": "#"}
+	chatID, chatOK := unescape(chat, escapes)
+	threadID, threadOK := unescape(thread, escapes)
+	if !chatOK || !threadOK {
+		return "", 0, "", "", invalid
 	}
-	threadID, ok = unescape(thread, map[string]string{"25": "%", "23": "#"})
-	if !ok {
-		return "", "", "", invalid
-	}
-	return adapterID, chatID, threadID, nil
+	return instance, chatType, chatID, threadID, nil
 }
 
 const maxAdapterIDBytes = 64
@@ -63,35 +82,30 @@ func validAdapterID(id string) bool {
 
 var messageEscape = strings.NewReplacer("%", "%25", "/", "%2F", "@", "%40")
 
-// Ref 拼接消息句柄，转义平台消息 ID 中的保留字符；空实例省略。
-func Ref(sid, platformMessageID, instance string) string {
-	r := sid + "/" + messageEscape.Replace(platformMessageID)
-	if instance != "" {
-		r += "@" + instance
-	}
-	return r
+// Ref 拼接会话和平台消息 ID，并转义消息 ID 的保留字符。
+func Ref(sid, platformMessageID string) string {
+	return sid + "/" + messageEscape.Replace(platformMessageID)
 }
 
-// ParseRef 拆出会话、平台消息 ID 与实例，并校验内嵌会话；格式不合法时返回错误。
-func ParseRef(ref string) (sid, platformMessageID, instance string, err error) {
-	invalid := fmt.Errorf("invalid message reference string")
+// ParseRef 拆分消息句柄并校验其中的会话；旧实例后缀视为非法。
+func ParseRef(ref string) (string, string, error) {
+	invalid := fmt.Errorf("invalid message reference string: expected instance:type:chat_id[#thread_id]/message_id")
 	separator := strings.LastIndexByte(ref, '/')
 	if separator < 0 {
-		return "", "", "", invalid
+		return "", "", invalid
 	}
-	sid = ref[:separator]
-	if _, _, _, err := ParseSID(sid); err != nil {
-		return "", "", "", invalid
+	sid, encoded := ref[:separator], ref[separator+1:]
+	if _, _, _, _, err := ParseSID(sid); err != nil {
+		return "", "", err
 	}
-	id, instance, explicit := strings.Cut(ref[separator+1:], "@")
-	if id == "" || (explicit && !validInstance(instance)) {
-		return "", "", "", invalid
+	if encoded == "" || strings.ContainsRune(encoded, '@') {
+		return "", "", invalid
 	}
-	platformMessageID, ok := unescape(id, map[string]string{"25": "%", "2F": "/", "40": "@"})
+	id, ok := unescape(encoded, map[string]string{"25": "%", "2F": "/", "40": "@"})
 	if !ok {
-		return "", "", "", invalid
+		return "", "", invalid
 	}
-	return sid, platformMessageID, instance, nil
+	return sid, id, nil
 }
 
 // unescape 仅解码 escapes 显式列出的百分号转义，无效时返回空串与 false。
@@ -117,7 +131,7 @@ func unescape(s string, escapes map[string]string) (string, bool) {
 
 // validInstance 核对非空实例标识只含 ASCII 字母、数字、下划线和连字符。
 func validInstance(s string) bool {
-	if s == "" {
+	if s == "" || len(s) > maxAdapterIDBytes {
 		return false
 	}
 	for _, c := range s {

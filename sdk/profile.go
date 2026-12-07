@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 type configSnapshot struct {
@@ -19,8 +21,8 @@ type configSnapshot struct {
 	overrides map[string]map[string]json.RawMessage
 }
 
-// setProfileOverrides 校验覆盖全集并原子发布，失败时继续使用原配置快照。
-func (p *Plugin) setProfileOverrides(raw string) error {
+// setProfileOverrides validates and publishes the complete override snapshot.
+func (p *Plugin) setProfileOverrides(ctx context.Context, raw string) error {
 	var overrides map[string]map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
 		return fmt.Errorf("decode profile overrides: %w", err)
@@ -36,6 +38,14 @@ func (p *Plugin) setProfileOverrides(raw string) error {
 		return err
 	}
 	p.configState.Store(views)
+	if len(overrides) != 0 {
+		schema, _ := configschema.Parse(p.binding.Resources.ConfigSchema)
+		for _, fields := range overrides {
+			for path, value := range fields {
+				registry.WarnLegacyChatOptions(ctx, schema, path, value)
+			}
+		}
+	}
 	return nil
 }
 
@@ -60,13 +70,13 @@ func (current *configSnapshot) withOverrides(overrides map[string]map[string]jso
 	return views, nil
 }
 
-// changeProfileOverrides 解码 Core 发来的覆盖全集并尝试替换当前 Profile 视图。
-func (p *Plugin) changeProfileOverrides(in *wire.Inbound) wire.Response {
+// changeProfileOverrides replaces the profile views with the override snapshot from Core.
+func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.ProfileSetOverridesRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	if err := p.setProfileOverrides(request.GetProfileOverridesJson()); err != nil {
+	if err := p.setProfileOverrides(ctx, request.GetProfileOverridesJson()); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	return adapterResponse(&pb.ProfileSetOverridesResponse{}, nil)

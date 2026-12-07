@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -88,6 +89,14 @@ func (s *Service) Query(ctx context.Context, componentID string, kind SchemaKind
 	from, ok := schema.OptionsFrom(fieldPath)
 	if !ok {
 		return Page{}, invalid("field has no options source")
+	}
+	if from.Source == "core.chats" {
+		for _, value := range q.Values {
+			if _, ok := chatKey(value); !ok {
+				slog.WarnContext(ctx, "A stored conversation option needs to be selected again", "plugin_id", componentID, "field", fieldPath, "session", value)
+				break
+			}
+		}
 	}
 	return s.query(ctx, from, q)
 }

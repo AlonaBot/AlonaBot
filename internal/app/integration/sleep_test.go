@@ -15,7 +15,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
-	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
@@ -56,7 +55,7 @@ func sleeperPlugin() *sdk.Plugin {
 		if err := record(c, "task"); err != nil {
 			return err
 		}
-		_, err := c.SendTo(loopSession, message.Text(args.Text), sendapi.Via(loopInstance))
+		_, err := c.SendTo(loopSession, message.Text(args.Text))
 		return err
 	})
 	p.Command("arm").Args("at").Handle(func(c *sdk.CommandContext, at string) error {

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -64,10 +65,15 @@ func EventToProto(e *message.Event) (*pb.Event, error) {
 	out := &pb.Event{EventId: e.ID, EventType: e.Type, ChatType: pb.ChatType(e.ChatType), SourceKind: pb.EventSourceKind(e.Source), OccurredAtUnixMs: milliseconds(e.OccurredAt), AdapterId: optional(e.AdapterID), AdapterInstanceId: optional(e.AdapterInstanceID), AccountId: optional(e.AccountID), Capabilities: CapabilitiesToProto(e.Capabilities), PlatformPayload: slices.Clone(e.PlatformPayload), SourceEventId: optional(e.SourceEventID)}
 	out.ChatTitle = optional(e.ChatTitle)
 	if e.Session != "" {
-		target, err := TargetToProto(e.Session, e.AdapterInstanceID)
+		target, err := TargetToProto(e.Session)
 		if err != nil {
 			return nil, err
 		}
+		_, chatType, _, _, _ := message.ParseSID(e.Session)
+		if target.AdapterInstanceId != e.AdapterInstanceID || chatType != e.ChatType {
+			return nil, errcode.InvalidArgument.New("session does not match the event instance or chat type")
+		}
+		target.AdapterId = e.AdapterID
 		target.AccountId = e.AccountID
 		out.Target = target
 	}
@@ -132,7 +138,7 @@ func SendResultFromProto(r *pb.SendResult) *message.SendResult {
 	if r == nil {
 		return nil
 	}
-	out := &message.SendResult{Status: message.SendStatus(r.Status), Session: SessionFromProto(r.Target), AdapterInstanceID: r.Target.GetAdapterInstanceId(), PlatformMessageIDs: slices.Clone(r.PlatformMessageIds), PrimaryPlatformMessageID: r.GetPrimaryPlatformMessageId(), ProviderAcceptedAt: timestamp(r.GetProviderAcceptedTimeUnixMs()), CapabilitiesUsed: CapabilitiesFromProto(r.CapabilitiesUsed)}
+	out := &message.SendResult{Status: message.SendStatus(r.Status), Session: SessionFromProto(r.Target), PlatformMessageIDs: slices.Clone(r.PlatformMessageIds), PrimaryPlatformMessageID: r.GetPrimaryPlatformMessageId(), ProviderAcceptedAt: timestamp(r.GetProviderAcceptedTimeUnixMs()), CapabilitiesUsed: CapabilitiesFromProto(r.CapabilitiesUsed)}
 	for _, p := range r.PartResults {
 		out.PartResults = append(out.PartResults, message.PartResult{PartIndex: p.PartIndex, SegmentIndexes: slices.Clone(p.SegmentIndexes), Status: message.PartStatus(p.Status), PlatformMessageIDs: slices.Clone(p.PlatformMessageIds), MessageIDsUnavailable: p.MessageIdsUnavailable, Error: ErrorFromProto(p.Error)})
 	}
@@ -146,11 +152,12 @@ func SendResultToProto(r *message.SendResult, requestTarget *pb.Target) (*pb.Sen
 	}
 	out := &pb.SendResult{Status: pb.SendStatus(r.Status), PlatformMessageIds: slices.Clone(r.PlatformMessageIDs), PrimaryPlatformMessageId: optional(r.PrimaryPlatformMessageID), ProviderAcceptedTimeUnixMs: optional(milliseconds(r.ProviderAcceptedAt)), CapabilitiesUsed: CapabilitiesToProto(r.CapabilitiesUsed)}
 	if r.Session != "" {
-		target, err := TargetToProto(r.Session, r.AdapterInstanceID)
+		target, err := TargetToProto(r.Session)
 		if err != nil {
 			return nil, err
 		}
 		if requestTarget != nil {
+			target.AdapterId = requestTarget.AdapterId
 			target.AccountId = requestTarget.AccountId
 		}
 		out.Target = target

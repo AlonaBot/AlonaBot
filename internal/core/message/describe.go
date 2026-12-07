@@ -29,7 +29,7 @@ func (s *Service) resolveTarget(ctx context.Context, caller router.Caller, invoc
 	if target == nil {
 		target = defaultTarget
 	} else {
-		completed, safe := s.adapters.Complete(target, defaultTarget)
+		completed, safe := s.adapters.Complete(target)
 		if safe != nil {
 			return nil, nil, safe
 		}
@@ -78,11 +78,11 @@ func (s *Service) DescribeMessage(ctx context.Context, caller router.Caller, in 
 	return messageQueryResponse(&pb.MessageDescription{}, nil)
 }
 
-// CheckMessage 在结构与来源授权检查后调用可选预检，始终保留状态及具体错误。
-func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+// CheckForDebug 为管理调试在结构与来源授权检查后调用可选预检，始终保留状态及具体错误。
+func (s *Service) CheckForDebug(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
-	request := &pb.CheckMessageRequest{}
+	request := &pb.AdapterSendRequest{}
 	if safe := decodeMessageQuery(in, request); safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
@@ -93,7 +93,7 @@ func (s *Service) CheckMessage(ctx context.Context, caller router.Caller, in *wi
 	}
 
 	// 1. 与发送共用目标准入及基础校验，调用者填写的 source.Mime 在此拒绝。
-	target, instance, safe := s.resolveTarget(ctx, caller, invocation, request.To)
+	target, instance, safe := s.resolveTarget(ctx, caller, invocation, request.Target)
 	if safe != nil {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSPECIFIED, safe)
 	}

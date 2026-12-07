@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"google.golang.org/protobuf/proto"
 )
@@ -70,6 +71,7 @@ func (r *Router) notifyMenuReady(ctx context.Context, worker *commandSync) error
 				EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_CommandMenuReady{CommandMenuReady: &pb.CommandMenuReadyPayload{AdapterId: worker.instance.AdapterID(), AdapterInstanceId: worker.instance.InstanceID(), AccountId: worker.instance.AccountID(), ChatId: chatID}}}}
 			if chatID != "" {
 				event.Target = menuTarget(worker, chatID)
+				_, event.ChatType, _, _, _ = message.ParseSID(message.SessionFromProto(event.Target))
 			}
 			if err := r.deliverTo(ctx, event, pluginID); err != nil {
 				return r.menuFailure(worker, err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -189,18 +190,19 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 	return out, nil
 }
 
-// ActionRequestToProto 编码动作参数，按会话是否为空把 Via 放入相应目标字段。
-func ActionRequestToProto(to string, name string, version uint32, params any, via string) (*pb.ActionRequest, error) {
+// ActionRequestToProto encodes action parameters and accepts a SID, an instance name,
+// or an empty target for the action's default scope.
+func ActionRequestToProto(to string, name string, version uint32, params any) (*pb.ActionRequest, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode action params: " + err.Error())
 	}
 	request := &pb.ActionRequest{Name: name, Version: version, ParamsJson: string(raw)}
-	if to == "" {
-		request.AdapterInstanceId = via
+	if !strings.ContainsRune(to, ':') {
+		request.AdapterInstanceId = to
 		return request, nil
 	}
-	request.To, err = TargetToProto(to, via)
+	request.To, err = TargetToProto(to)
 	return request, err
 }
 

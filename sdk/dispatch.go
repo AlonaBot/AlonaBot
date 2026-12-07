@@ -48,7 +48,7 @@ func businessHandler(reg *registration) wire.Handler {
 			return reg.plugin.updateConfig(ctx, in)
 		}
 		if in.Target == wire.ServiceProfileSetOverrides {
-			return reg.plugin.changeProfileOverrides(in)
+			return reg.plugin.changeProfileOverrides(ctx, in)
 		}
 		ctx = context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: reg.plugin, subID: reg.subPlugins[in.Target]})
 		if in.Target == wire.ServiceStreamDelta {
@@ -205,7 +205,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 
 	// 3. 延续的自动回复在调用失效前发送；其他自动回复由 Core 发送。
 	if err == nil && c.continuation && autoReply && len(convert.ContentChain(chain)) != 0 {
-		_, err = c.Send(chain)
+		_, err = c.send(chain, registry.SendOptions{ReplyConfig: true})
 		chain = nil // 延续调用的回复在有效父调用内发送，Core 不再处理该返回值。
 	}
 	finish()

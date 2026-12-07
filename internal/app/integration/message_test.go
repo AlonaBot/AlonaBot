@@ -45,7 +45,7 @@ func TestEventRouting(t *testing.T) {
 			payload.Chain = message.Chain{message.Text("/echo rewritten")}
 		}
 		ev := c.Event() // 可信身份只读，改动不得传给后续 Handler。
-		ev.Actor.ExternalUserID, ev.Actor.Permissions, ev.Session = "mallory", []string{"admin"}, "loop:foreign"
+		ev.Actor.ExternalUserID, ev.Actor.Permissions, ev.Session = "mallory", []string{"admin"}, "main:group:foreign"
 		return payload, nil
 	})
 	rules.Command("echo").Args("value").Handle(func(c *sdk.CommandContext, value string) (message.Content, error) {
@@ -154,7 +154,7 @@ func TestSendHooks(t *testing.T) {
 	resume()
 	eventually(t, "send observers", func() bool { return observed.count("") == 6 })
 	got := observed.take()
-	for _, result := range []string{`1 editing=""`, `1 editing="loop:group#topic/1@main"`, `3 editing=""`} {
+	for _, result := range []string{`1 editing=""`, `1 editing="main:group:group#topic/1"`, `3 editing=""`} {
 		first, second := slices.Index(got, "a "+result), slices.Index(got, "b "+result)
 		if first < 0 || second < first {
 			t.Fatalf("observers of %s = %v, want a before b", result, got)
@@ -196,7 +196,7 @@ func TestButtonClick(t *testing.T) {
 	b.expect("alice", "/menu-first", "menu")
 	token := buttonTokens(t, b.platform.sends()[0].Chain)[0]
 	elsewhere := click("alice", token, "loop.owner")
-	elsewhere.Session = "loop:other"
+	elsewhere.Session = "main:group:other"
 	for _, test := range []struct {
 		name  string
 		event *message.Event
@@ -363,7 +363,7 @@ func TestMessageFilter(t *testing.T) {
 		t.Helper()
 		if profiles[chat] == "" {
 			profiles[chat] = createProfile(b, chat)
-			assignSession(b, "loop:"+chat, profiles[chat])
+			assignSession(b, "main:group:"+chat, profiles[chat])
 		}
 		b.admin(http.MethodPatch, "/api/v1/profiles/"+profiles[chat]+"/plugins/filter",
 			map[string]any{"overrides": map[string]any{"chat.triggers": triggers, "chat.words": words}}, http.StatusOK)
@@ -373,7 +373,7 @@ func TestMessageFilter(t *testing.T) {
 	check := func(chat, text string, toMe bool, want ...string) {
 		t.Helper()
 		ev := incoming("alice", text)
-		ev.Session, ev.Payload.(*message.CreatedPayload).ToMe = "loop:"+chat, toMe
+		ev.Session, ev.Payload.(*message.CreatedPayload).ToMe = "main:group:"+chat, toMe
 		b.inject(ev)
 		if got := calls.take(); !slices.Equal(got, want) {
 			t.Fatalf("%s %q mention=%v: calls = %v, want %v", chat, text, toMe, got, want)
@@ -409,7 +409,7 @@ func TestSessionAccess(t *testing.T) {
 			for {
 				select {
 				case <-outgoing:
-					_, err := sendapi.Send(ctx, loopSession, message.Text("proactive"), sendapi.Via(loopInstance))
+					_, err := sendapi.Send(ctx, loopSession, message.Text("proactive"))
 					results <- err
 				case <-ctx.Done():
 					return
@@ -427,7 +427,7 @@ func TestSessionAccess(t *testing.T) {
 		allowed            bool
 	}{
 		{"all", "all", "", true},
-		{"allow another session", "allow", "loop:group", false},
+		{"allow another session", "allow", "main:group:group", false},
 		{"allow this session", "allow", loopSession, true},
 		{"deny this session", "deny", loopSession, false},
 	} {

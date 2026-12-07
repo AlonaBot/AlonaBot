@@ -10,13 +10,15 @@ import (
 
 // Receipt 按执行顺序保存一次逻辑发送的完整物理回执。
 type Receipt struct {
-	to, instanceID string
-	parts          []message.PartResult
+	to    string
+	parts []message.PartResult
 }
 
-// NewReceipt 创建指定会话与账号实例的回执。
-func NewReceipt(to string, instanceID string) *Receipt {
-	return &Receipt{to: to, instanceID: instanceID}
+// NewReceipt starts a receipt for the destination session.
+//
+//	receipt := adapter.NewReceipt(to)
+func NewReceipt(to string) *Receipt {
+	return &Receipt{to: to}
 }
 
 // Add 记录物理操作快照，覆盖 PartIndex 为从零开始的记录序号，并复制两个切片。
@@ -39,7 +41,7 @@ func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
 	// 1. 按执行顺序收集已接受消息与首个错误。
 	result := &message.SendResult{
-		Session: r.to, AdapterInstanceID: r.instanceID,
+		Session:            r.to,
 		ProviderAcceptedAt: providerAcceptedAt, CapabilitiesUsed: capabilitiesUsed,
 		PartResults: append([]message.PartResult(nil), r.parts...),
 	}

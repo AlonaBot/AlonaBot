@@ -17,7 +17,7 @@ import (
 func TestPrepareCheckSource(t *testing.T) {
 	h := newHarness(t, defaults())
 	ctx := t.Context()
-	target := &pb.Target{AdapterId: "memory", AdapterInstanceId: "one", AccountId: "bot", ChatId: "chat", ThreadId: proto.String("topic")}
+	target := &pb.Target{AdapterId: "memory", AdapterInstanceId: "one", AccountId: "bot", ChatId: "other:chat", ThreadId: proto.String("topic")}
 
 	// 1. 真实上传保留来源与所有权，预检只返回可信 MIME。
 	for _, mime := range []string{"image/jpeg", "image/gif"} {

@@ -13,18 +13,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Send 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func Send(ctx context.Context, sid string, m message.Content, opts ...SendOption) (*message.SendResult, error) {
-	options := SendingOptions(opts)
-	target, err := convert.TargetToProto(sid, options.Via)
+// Send independently delivers content to the session and preserves partial results.
+func Send(ctx context.Context, sid string, m message.Content, options SendOptions) (*message.SendResult, error) {
+	target, err := convert.TargetToProto(sid)
 	if err != nil {
 		return nil, err
 	}
-	return CallSend(ctx, target, m, nil, nil, options.RequireOriginalSegmentIndexes)
+	return CallSend(ctx, target, m, nil, nil, options)
 }
 
-// CallSend 沿指定父调用执行消息操作，保留有效结果与错误。
-func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wire.Inbound, defaultTarget *pb.Target, requireOriginalSegmentIndexes bool) (*message.SendResult, error) {
+// CallSend sends content with the specified options and parent invocation, preserving partial results.
+func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wire.Inbound, defaultTarget *pb.Target, options SendOptions) (*message.SendResult, error) {
 	target := to
 	if target == nil {
 		target = defaultTarget
@@ -33,7 +32,10 @@ func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wir
 	if err != nil {
 		return nil, err
 	}
-	request := &pb.SendRequest{To: to, Chain: chain, RequireOriginalSegmentIndexes: requireOriginalSegmentIndexes}
+	request := &pb.SendRequest{
+		To: to, Chain: chain, KeepSegmentIndexes: options.KeepSegmentIndexes, ReplyConfig: options.ReplyConfig,
+		Mention: options.Mention, Quote: options.Quote, Prefix: options.Prefix, ForwardThreshold: int64(options.ForwardThreshold),
+	}
 	return CallMessage(ctx, wire.ServiceSend, request, parent)
 }
 
@@ -132,15 +134,6 @@ func CallDelete(ctx context.Context, refs []string, parent *wire.Inbound) (*mess
 	return result, nil
 }
 
-// ReadNodes 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...TargetOption) ([]message.ForwardItem, error) {
-	target, err := MessageTarget(sid, opts)
-	if err != nil {
-		return nil, err
-	}
-	return CallReadNodes(ctx, target, target, segment, nil)
-}
-
 // CallReadNodes 沿指定父调用展开平台转发节点，保留有效节点与同时返回的错误。
 func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.ForwardSegment, parent *wire.Inbound) ([]message.ForwardItem, error) {
 	// 1. 构造并校验待展开的转发片段。
@@ -190,27 +183,13 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 	return nodes, nil
 }
 
-// DescribeMessage 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func DescribeMessage(ctx context.Context, to string, opts ...TargetOption) (*message.OutboundDescription, error) {
-	target, err := MessageTarget(to, opts)
+// GetMessageFormats queries the target's formats through the component's active Session.
+func GetMessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
+	target, err := convert.TargetToProto(sid)
 	if err != nil {
 		return nil, err
 	}
 	return CallDescribeMessage(ctx, target, nil)
-}
-
-// CheckMessage 独立执行消息操作，保留原有校验与 Session 就绪门禁。
-func CheckMessage(ctx context.Context, to string, content message.Content, opts ...TargetOption) (message.SupportStatus, error) {
-	target, err := MessageTarget(to, opts)
-	if err != nil {
-		return message.SupportUnknown, err
-	}
-	return CallCheckMessage(ctx, target, content, nil)
-}
-
-// MessageTarget parses the session using the selected adapter instance.
-func MessageTarget(to string, opts []TargetOption) (*pb.Target, error) {
-	return convert.TargetToProto(to, TargetInstance(opts))
 }
 
 // CallDescribeMessage 沿指定父调用执行消息操作，保留有效结果与错误。
@@ -221,17 +200,6 @@ func CallDescribeMessage(ctx context.Context, target *pb.Target, parent *wire.In
 		return nil, err
 	}
 	return convert.OutboundDescriptionFromProto(result), err
-}
-
-// CallCheckMessage 沿指定父调用执行消息操作，保留有效结果与错误。
-func CallCheckMessage(ctx context.Context, target *pb.Target, content message.Content, parent *wire.Inbound) (message.SupportStatus, error) {
-	chain, err := convert.ContentToProto(content, target)
-	if err != nil {
-		return message.SupportUnknown, err
-	}
-	result := &pb.CheckMessageResponse{}
-	_, err = CallMessageQuery(ctx, wire.ServiceCheckMessage, &pb.CheckMessageRequest{To: target, Chain: chain}, result, parent)
-	return convert.SupportStatusFromProto(result.Status), err
 }
 
 // CallMessageQuery 沿指定父调用执行消息操作，保留有效结果与错误。

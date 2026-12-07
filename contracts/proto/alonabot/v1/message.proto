@@ -114,6 +114,7 @@ message CommandMenuReadyPayload {
   string adapter_instance_id = 2;
   string account_id = 3;
   // 空值表示实例就绪；非空表示已知聊天首次可用或重新获准。
+  // 类型:会话ID；账号级通知为空。
   string chat_id = 4;
 }
 
@@ -439,7 +440,18 @@ message SendRequest {
   // 要发送的消息链。
   MessageChain chain = 2;
   // 要求回执关联调用方原始片段；BeforeSend 非等值改链时在平台副作用前拒绝。
-  bool require_original_segment_indexes = 3;
+  bool keep_segment_indexes = 3;
+  reserved "require_original_segment_indexes";
+  // 在可信原消息的会话套用回复配置；缺省时直接发送。
+  bool reply_config = 4;
+  // 提及可信调用中的消息发送者。
+  bool mention = 5;
+  // 引用可信调用中的原消息。
+  bool quote = 6;
+  // 显式添加在内容前的文本。
+  string prefix = 7;
+  // 文本超过此 Unicode 码点数时使用合并转发；零值不设置阈值。
+  int64 forward_threshold = 8;
 }
 
 // SendStatus 列出一次逻辑发送的整体状态。
@@ -627,13 +639,6 @@ message MessageDescription {
 message DescribeMessageRequest {
   // 省略时使用可信父目标；独立调用须显式提供。
   Target to = 1;
-}
-
-// CheckMessageRequest 提交只读预检。
-message CheckMessageRequest {
-  // 省略时使用可信父目标；独立调用须显式提供。
-  Target to = 1;
-  MessageChain chain = 2;
 }
 
 // CheckMessageResponse 保留预检状态，可以与具体错误同时返回。

@@ -30,9 +30,20 @@ type Policy struct {
 // New 创建使用指定状态库的策略，初始管理员列表为空。
 func New(store *state.Store) *Policy { return &Policy{store: store} }
 
-// CheckSessionAccess 按目标实际使用的配置文件检查会话访问权限。
+// CheckSessionAccess 按全局拒绝名单和目标实际使用的配置文件检查会话访问权限。
 func (p *Policy) CheckSessionAccess(ctx context.Context, target *pb.Target) *pb.ErrorInfo {
-	denied, err := profile.SessionDenied(ctx, p.store, target)
+	if target.GetChatId() == "" {
+		return nil
+	}
+	denied, err := p.store.HasGlobalDeny(ctx, state.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
+	if err != nil {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read chat deny: " + err.Error()}
+	}
+	if denied {
+		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "target chat is globally denied"}
+	}
+
+	denied, err = profile.SessionDenied(ctx, p.store, target)
 	if err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read profile session access: " + err.Error()}
 	}
@@ -46,13 +57,6 @@ func (p *Policy) CheckSessionAccess(ctx context.Context, target *pb.Target) *pb.
 // target 由发送服务选定；查询失败返回 INTERNAL，缺少许可返回 PERMISSION_DENIED。
 func (p *Policy) CheckSend(ctx context.Context, pluginID string, inv *router.Invocation, target *pb.Target) *pb.ErrorInfo {
 	// 1. 会话禁止先于所有实例许可与原目标回复豁免。
-	denied, err := p.store.HasGlobalDeny(ctx, state.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
-	if err != nil {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read chat deny: " + err.Error()}
-	}
-	if denied {
-		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "target chat is globally denied"}
-	}
 	if failure := p.CheckSessionAccess(ctx, target); failure != nil {
 		return failure
 	}

@@ -97,7 +97,7 @@ func TestMessageSegments(t *testing.T) {
 	}}
 	for _, id := range []string{"unsupported", "supported"} {
 		instance, _ := registry.Get(id)
-		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: instance.AccountID(), ChatId: "chat"}
+		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: instance.AccountID(), ChatId: "group:chat"}
 		outbound := proto.CloneOf(chain)
 		if id == "unsupported" {
 			outbound.Segments[1].GetVoice().Source.Source = &pb.MediaSource_InlineBase64{InlineBase64: "YQ=="}

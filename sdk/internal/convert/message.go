@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	native "github.com/AlonaBot/AlonaBot/contracts/message"
@@ -41,31 +42,27 @@ func milliseconds(t time.Time) int64 {
 	return t.UnixMilli()
 }
 
-// SessionFromProto 提取不含账号和实例的会话字符串。
-func SessionFromProto(t *pb.Target) string {
-	if t == nil {
-		return ""
-	}
-	return message.SID(t.AdapterId, t.ChatId, t.GetThreadId())
-}
+// SessionFromProto returns the instance-qualified session for a chat target.
+func SessionFromProto(t *pb.Target) string { return native.SessionFromProto(t) }
 
-// TargetToProto 拆分会话与可选实例，账号由 Core 补齐。
-func TargetToProto(s string, instance string) (*pb.Target, error) {
-	a, c, t, err := message.ParseSID(s)
+// TargetToProto parses the session's instance and chat; Core binds its platform and account.
+func TargetToProto(s string) (*pb.Target, error) {
+	instance, _, chatID, threadID, err := message.ParseSID(s)
 	if err != nil {
 		return nil, err
 	}
-	return &pb.Target{AdapterId: a, ChatId: c, ThreadId: optional(t), AdapterInstanceId: instance}, nil
+	_, rest, _ := strings.Cut(s, ":")
+	typeName, _, _ := strings.Cut(rest, ":")
+	return &pb.Target{AdapterInstanceId: instance, ChatId: typeName + ":" + chatID, ThreadId: optional(threadID)}, nil
 }
 
-// RefToProto 拆分消息句柄中的目标、消息 ID 与实例。
+// RefToProto parses a message reference into its target and platform message ID.
 func RefToProto(ref string) (*pb.Target, string, error) {
-	s, id, instance, err := message.ParseRef(ref)
+	target, id, err := native.RefToProto(ref)
 	if err != nil {
-		return nil, "", err
+		return nil, "", errcode.InvalidArgument.New(err.Error())
 	}
-	target, err := TargetToProto(s, instance)
-	return target, id, err
+	return target, id, nil
 }
 
 // ErrorFromProto 保留安全错误的数值和文案。
@@ -238,7 +235,7 @@ func MediaRefToProto(m *message.MediaRef) (*pb.MediaRef, error) {
 		out.Scope = &pb.MediaScope{ConsumerPluginIds: slices.Clone(m.ConsumerPluginIDs)}
 	}
 	for _, s := range m.Sessions {
-		t, err := TargetToProto(s, "")
+		t, err := TargetToProto(s)
 		if err != nil {
 			return nil, fmt.Errorf("media scope: %w", err)
 		}
