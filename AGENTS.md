@@ -13,13 +13,13 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应）；包内与包间调用不重复判空，不为不可能的情况写兜底分支。
 2. 限额、超时、重试、截断、降级要有契约或可复现故障依据；新依赖先说明必要性并取得维护者批准。
 3. 错误用 `%w` 保留原因，只在有处理权的一层记录；部分成功与错误一起返回，不伪造空成功。
-4. 日志、错误字符串、CLI 输出用英文，错误小写开头、不加句号；面向用户的文字走 i18n；代码注释用简体中文。
+4. 日志、错误字符串、CLI 输出用英文，错误小写开头、不加句号；面向用户的文字走 i18n；代码注释在 `sdk/` 下用英文，其他目录用简体中文。
 5. 日志正文写成能独立读懂的句子（组件、动作、结果、原因）；用 `slog` 包函数记录，不为日志新增构造参数、结构字段或 context 值。
 6. 文件、标识符和测试名按行为或职责命名，不用任务、工作包或决策编号。命名不用 `Kind`、`Info`、`Data`、`Item`、`Manager`、`Helper`、`Util`、`Common` 等泛词，字段与导出符号不缩写（`Cfg`、`Mgr`、`Msg`、`Req`）；包名不用 `util`、`common`、`types`。
 7. 有含义的数值和字符串写成命名常量，同一个值只定义一次。
-8. 导出声明及所有具名函数、方法（含私有函数和方法）写文档注释，以标识符开头；函数直接说明职责及实际契约，按需写明直接修改的字段、nil 和失败语义，不写「X 是……」或实现流程，任何声明都不以「用于」开头；有意义的同层级阶段用 `// 1. ...` step 注释，写目的与必要顺序；不同逻辑块之间空一行；注释只写现状，不写计划或进度。详见[包文档与注释](docs/agent/standards/comments.md)。
+8. 导出声明及所有具名函数、方法（含私有函数和方法）写文档注释，以标识符开头；函数直接说明职责及实际契约，按需写明直接修改的字段、nil 和失败语义，不写「X 是……」或实现流程，任何声明都不以「用于」开头；有意义的同层级阶段用 `// 1. ...` step 注释，写目的与必要顺序；不同逻辑块之间空一行；注释只写现状，不写计划或进度；`sdk/` 的导出函数和方法另写简短用法代码、参数与错误、文档站链接。详见[包文档与注释](docs/agent/standards/comments.md)。
 9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
-10. 只提交覆盖主路径的集成测试和协议编号检查，单元与回归测试写在 `*_local_test.go`，不提交。
+10. 只提交覆盖主路径的集成测试、协议编号检查和 `sdk/` 的 `Example`，单元与回归测试写在 `*_local_test.go`，不提交。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件；DDL 放在包内 `*.sql` 用 `//go:embed` 读入。
 
 ## 先读什么
@@ -32,7 +32,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](docs/agent/architecture/README.md)、[编码规范](docs/agent/standards/README.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md) | 包文档、文档注释、字段与 step 注释符合现状 |
 | 命名或在注释、文档中使用领域词 | [术语表](docs/agent/concepts/glossary.md) | 用表中叫法；新概念已补进术语表 |
-| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/agent/development/verification.md#验证改动) | 只提交集成测试与协议编号检查；本地测试写在 `*_local_test.go` |
+| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/agent/development/verification.md#验证改动) | 只提交集成测试、协议编号检查与 SDK 的 `Example`；本地测试写在 `*_local_test.go` |
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[贡献流程](CONTRIBUTING.zh-CN.md) | 授权、模板、当前 head 的检查及真实未运行项 |
 | 修改文档、AGENTS/CLAUDE 或仓库技能 | [文档技能](.agents/skills/alonabot-docs/SKILL.md) | 中文维护文档权威单一、链接有效 |
@@ -43,7 +43,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 
 ## 工作约定
 
-- 沟通、仓库维护文档、技能、注释和 commit message 使用简体中文；根 README 保留中英两份，用户使用与组件开发指南由文档站维护；标识符、日志、错误与 CLI 输出使用英文。用户界面通过 i18n 提供。
+- 沟通、仓库维护文档、技能和 commit message 使用简体中文；`sdk/` 的注释使用英文，其他注释使用简体中文；根 README 保留中英两份，用户使用与组件开发指南由文档站维护；标识符、日志、错误与 CLI 输出使用英文。用户界面通过 i18n 提供。
 - commit message 遵循 Conventional Commits，格式为 `type(scope): 中文摘要`；破坏性变更用 `type(scope)!: 中文摘要`，并在 footer 中以 `BREAKING CHANGE: ` 简述影响。具体规则见[贡献指南](CONTRIBUTING.zh-CN.md)。
 - 先读取受影响实现、调用方和当前 diff；保留用户已有改动，Git 写操作使用独立 worktree。提交、推送、合并和发布按本次明确授权执行。
 - 新依赖先说明必要性与替代方案，取得维护者明确批准。生成代码修改源文件后重新生成，不手改生成产物。

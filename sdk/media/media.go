@@ -1,4 +1,27 @@
-// Package media 上传、打开与授权媒体，并将内存字节转换为消息片段。
+// Package media uploads, reads and shares media, and turns in-memory bytes into
+// message segments.
+//
+// Pass the context of an active handler or lifecycle callback to every function.
+// Tokens and uploads belong to the plugin session behind that context.
+//
+// # Sending
+//
+// [Image], [Video] and [File] build a segment from bytes already in memory.
+// [Upload] reads from an [io.Reader], which suits content too large to hold in
+// memory. See [Send images and files].
+//
+// # Receiving
+//
+// [Open] reads the media attached to an incoming message. See [Receive images].
+//
+// # Sharing
+//
+// Only the plugin that owns a token can read it. [Grant] issues a token for
+// another plugin. See [Share with another plugin].
+//
+// [Send images and files]: https://alonabot.github.io/en/docs/advanced/media#send-images-and-files
+// [Receive images]: https://alonabot.github.io/en/docs/advanced/media#receive-images
+// [Share with another plugin]: https://alonabot.github.io/en/docs/advanced/media#share-with-another-plugin
 package media
 
 import (
@@ -21,8 +44,32 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Open 立即读取来源令牌的第一块，成功后返回按顺序读取的 reader。
-// Read 沿用 ctx，Close 停止读取而保留令牌授权。
+// Open returns a sequential reader over the media behind src.
+//
+//	p.Command("size").Handle(func(c *sdk.CommandContext, img *message.ImageSegment) error {
+//		r, err := media.Open(c, img.Source)
+//		if err != nil {
+//			return err
+//		}
+//		defer r.Close()
+//
+//		n, err := io.Copy(io.Discard, r)
+//		if err != nil {
+//			return err
+//		}
+//		return c.Reply(fmt.Sprintf("%d bytes", n))
+//	})
+//
+// src must carry exactly one token: Incoming, taken from a received segment, or
+// MediaRef, returned by [Upload] or [Grant]. Any other source fails with
+// [errcode.InvalidArgument].
+//
+// Open fetches the first chunk before returning, so an unknown or expired token
+// fails here with [errcode.NotFound] instead of on the first Read. Media the
+// platform cannot serve fails with [errcode.Unsupported].
+//
+// The reader keeps using ctx: once ctx is done, Read returns its error. The
+// caller must close the reader; closing it leaves the token valid.
 func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	if src.InlineBase64 != "" || src.HTTPSURL != "" || src.PlatformFile != "" || (src.Incoming != nil && src.MediaRef != "") {
 		return nil, errcode.InvalidArgument.New("media source must contain only an incoming or media_ref token")
@@ -49,7 +96,8 @@ type mediaReader struct {
 	eof, closed bool
 }
 
-// nextChunk 从当前偏移读取下一段媒体，成功后更新 data、next 与 eof；失败保留这三个字段。
+// nextChunk fetches the chunk at the current offset and updates data, next and
+// eof. On failure it leaves all three unchanged.
 func (r *mediaReader) nextChunk() error {
 	if err := r.ctx.Err(); err != nil {
 		return err
@@ -65,7 +113,8 @@ func (r *mediaReader) nextChunk() error {
 	return nil
 }
 
-// Read 从缓冲区和后续媒体分段读取数据，关闭、取消及读尽按 io.Reader 约定返回。
+// Read implements [io.Reader]. It returns [io.ErrClosedPipe] after Close, and the
+// context's error once the context passed to [Open] is done.
 func (r *mediaReader) Read(p []byte) (int, error) {
 	if r.closed {
 		return 0, io.ErrClosedPipe
@@ -89,10 +138,23 @@ func (r *mediaReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// Close 标记读取器关闭并丢弃未读缓冲，后续 Read 返回 io.ErrClosedPipe。
+// Close discards buffered data and makes later reads return [io.ErrClosedPipe].
+// It always returns nil.
 func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil }
 
-// Grant 为接收插件申请会话范围受限的新令牌。
+// Grant issues a new token that lets another plugin read the media behind token.
+//
+//	shared, err := media.Grant(c, img.Source.Incoming.Token, "alonabot-plugin-preview", c.Session())
+//
+// token must belong to the calling plugin. granteePluginID names the receiving
+// plugin, which must be running. sessions lists the chats the receiving plugin
+// may send the media to, in the format returned by [message.SID]; each must
+// already be in the scope of token. Without sessions, the new token only allows
+// reading.
+//
+// The new token expires together with the original. A token that cannot be
+// shared this way, or a plugin that may not receive it, fails with
+// [errcode.PermissionDenied].
 func Grant(ctx context.Context, token, granteePluginID string, sessions ...string) (string, error) {
 	var targets []*pb.Target
 	for _, s := range sessions {
@@ -109,10 +171,34 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 	return result.Token, nil
 }
 
-// Upload 计算内容大小与摘要，再分块上传；mime 为空时按开头内容判断。
-// 可 Seek 的来源回到当前起始位置；其他来源通过 0600 临时文件完成第二遍读取。
+// Upload stores the content of r in Core and returns a reference to it.
+//
+//	f, err := os.Open("backup.zip")
+//	if err != nil {
+//		return err
+//	}
+//	defer f.Close()
+//
+//	ref, err := media.Upload(c, f, "application/zip")
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Backup", message.File(ref.Source(), "backup.zip"))
+//
+// Pass ref.Source() to [message.Image], [message.Video] or [message.File] to
+// send the result. When mime is empty, it is detected from the start of the
+// content.
+//
+// Upload reads the content twice: once to compute its size and digest, and once
+// to send it. An [io.Seeker] is read from its current position and rewound for
+// the second pass; any other reader is spooled to a temporary file, which Upload
+// removes before returning. Upload never closes r.
+//
+// Empty or oversized content fails with [errcode.InvalidArgument], and an
+// exhausted upload quota with [errcode.ResourceExhausted]. The reference expires
+// at ref.ExpiresAt.
 func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRef, err error) {
-	// 1. 先通过就绪门禁，再准备两遍读取的来源。
+	// 1. Check that the session is ready, then prepare a source that can be read twice.
 	session, err := registry.Session(ctx)
 	if err != nil {
 		return nil, err
@@ -141,14 +227,14 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		input = spool
 	}
 
-	// 2. 一遍计算摘要与大小，只保留 MIME 检测需要的开头。
+	// 2. Compute the digest and size in one pass, keeping only the prefix that MIME detection needs.
 	hash := sha256.New()
 	var writer io.Writer = hash
 	if spool != nil {
 		writer = io.MultiWriter(hash, spool)
 	}
 	buffer := make([]byte, wire.MaxMediaChunk)
-	const sniffBytes = 512 // http.DetectContentType 最多使用开头 512 字节。
+	const sniffBytes = 512 // http.DetectContentType considers at most 512 bytes.
 	var prefix []byte
 	var size uint64
 	for {
@@ -199,7 +285,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		return nil, err
 	}
 
-	// 3. 第二遍按 Core 确认的偏移上传，内容改变由 Core 校验拒绝。
+	// 3. Send the second pass at the offsets Core confirms; Core rejects content that changed in between.
 	var offset uint64
 	for {
 		n, readErr := io.ReadFull(input, buffer)

@@ -10,7 +10,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Image 将非空图片字节内联，超过 1 MiB 时先上传。
+// Image returns an image segment holding data.
+//
+//	img, err := media.Image(c, png)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Your chart", img)
+//
+// Data up to 1 MiB is embedded in the message. Larger data goes through [Upload]
+// first, so its limits and errors apply. Empty data fails with
+// [errcode.InvalidArgument].
 func Image(ctx context.Context, data []byte) (message.Segment, error) {
 	source, err := bytesSource(ctx, data, "")
 	if err != nil {
@@ -19,7 +29,13 @@ func Image(ctx context.Context, data []byte) (message.Segment, error) {
 	return message.Image(source), nil
 }
 
-// Video 将非空视频字节内联，超过 1 MiB 时先上传。
+// Video returns a video segment holding data.
+//
+//	video, err := media.Video(c, mp4)
+//
+// Data up to 1 MiB is embedded in the message. Larger data goes through [Upload]
+// first, so its limits and errors apply. Empty data fails with
+// [errcode.InvalidArgument].
 func Video(ctx context.Context, data []byte) (message.Segment, error) {
 	source, err := bytesSource(ctx, data, "")
 	if err != nil {
@@ -28,7 +44,12 @@ func Video(ctx context.Context, data []byte) (message.Segment, error) {
 	return message.Video(source), nil
 }
 
-// File 将非空文件字节内联或上传，保留展示名称与 MIME。
+// File returns a file segment holding data.
+//
+//	file, err := media.File(c, []byte("buy milk\n"), "todos.txt", "text/plain")
+//
+// filename is the name shown to recipients, and mime is the content type recorded
+// on the segment. Size handling and errors are the same as for [Image].
 func File(ctx context.Context, data []byte, filename, mime string) (message.Segment, error) {
 	source, err := bytesSource(ctx, data, mime)
 	if err != nil {
@@ -39,7 +60,8 @@ func File(ctx context.Context, data []byte, filename, mime string) (message.Segm
 	return file, nil
 }
 
-// bytesSource 对限额内字节构造内联媒体来源，较大数据上传到 Core，空数据返回错误。
+// bytesSource returns an inline source for data within the inline limit and
+// uploads larger data to Core. Empty data is an error.
 func bytesSource(ctx context.Context, data []byte, mime string) (message.MediaSource, error) {
 	if len(data) == 0 {
 		return message.MediaSource{}, errcode.InvalidArgument.New("media bytes are empty")

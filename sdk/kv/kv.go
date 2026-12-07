@@ -1,9 +1,30 @@
-// Package kv 在当前 Session 的受管 SQLite 中保存键值数据。
+// Package kv stores small pieces of plugin state as key-value pairs.
 //
-// 数据保存在保留表 _alonabot_kv，随受管数据库的候选副本、回退与清理处理。
-// 调用须传入 Handler 或生命周期回调的 context；连接由 SDK 管理。
-// [Get]、[Set]、[Delete] 操作单个键，[List] 按字节前缀与排他游标分页返回 [Page]。
-// 键须为 1～512 字节 UTF-8，且须避开 HTTP 路径中的独立点段 . 与 ..。
+// Use it for toggles, timestamps and similar values. For data that needs queries
+// or sorting, use package [sqlitedb] instead.
+//
+// [Get], [Set] and [Delete] work on a single key, and [List] pages through keys
+// by prefix. Pass the context of a handler or lifecycle callback to each of them.
+// The SDK owns the connection, so there is nothing to open or close. See
+// [Key-value storage] for a walkthrough.
+//
+// # Keys and values
+//
+//   - A key is 1 to 512 bytes of UTF-8, and is not "." or "..".
+//   - A value is at most 1 MiB and may be empty.
+//
+// A key or value outside these limits fails with [errcode.InvalidArgument].
+//
+// # Storage
+//
+// Pairs live in the plugin's managed SQLite database, in the reserved table
+// _alonabot_kv. They survive restarts, and they roll back with the database when
+// a plugin update fails.
+//
+// In a plugin without a managed database, every function fails with
+// [errcode.FailedPrecondition], and the error matches [sqlitedb.ErrNoDatabase].
+//
+// [Key-value storage]: https://alonabot.github.io/en/docs/tutorial/storage#key-value-storage
 package kv
 
 import (
@@ -18,13 +39,25 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 
-// Page 返回按键的字节序排列的一页结果。
+// Page is one page of keys returned by [List].
 type Page struct {
-	Keys []string
-	Next string // 下一页的排他游标；空串表示没有更多键。
+	Keys []string // in byte order
+	Next string   // cursor for the next page; empty when there are no more keys
 }
 
-// Get 读取 key；键不存在时返回 ok=false。
+// Get returns the value stored under key.
+//
+//	value, ok, err := kv.Get(c, "last-user")
+//	if err != nil {
+//		return err
+//	}
+//	if !ok {
+//		return c.Reply("Nobody yet.")
+//	}
+//	return c.Reply("Last used by " + string(value))
+//
+// ok reports whether the key exists, which tells a missing key from an empty
+// value. A missing key is not an error.
 func Get(ctx context.Context, key string) (value []byte, ok bool, err error) {
 	if err := kv.CheckKey(key); err != nil {
 		return nil, false, errcode.InvalidArgument.New(err.Error())
@@ -40,7 +73,11 @@ func Get(ctx context.Context, key string) (value []byte, ok bool, err error) {
 	return value, err == nil, err
 }
 
-// Set 覆盖 key 的值；键须为 1～512 字节的 UTF-8，值最多 1 MiB。
+// Set stores value under key, replacing any existing value.
+//
+//	err := kv.Set(c, "last-user", []byte(c.User()))
+//
+// A nil value is stored as an empty one; use [Delete] to remove a key.
 func Set(ctx context.Context, key string, value []byte) error {
 	if err := kv.CheckKey(key); err != nil {
 		return errcode.InvalidArgument.New(err.Error())
@@ -53,13 +90,15 @@ func Set(ctx context.Context, key string, value []byte) error {
 		return err
 	}
 	if value == nil {
-		value = []byte{} // nil 在 database/sql 中编码为 NULL；空值须保存为 BLOB。
+		value = []byte{} // database/sql encodes nil as NULL, but an empty value must be stored as a BLOB.
 	}
 	_, err = db.ExecContext(ctx, "INSERT INTO "+kv.Table+" (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", key, value, time.Now().UnixMilli())
 	return err
 }
 
-// Delete 删除 key；键不存在时同样成功。
+// Delete removes key and its value. Deleting a missing key succeeds.
+//
+//	err := kv.Delete(c, "last-user")
 func Delete(ctx context.Context, key string) error {
 	if err := kv.CheckKey(key); err != nil {
 		return errcode.InvalidArgument.New(err.Error())
@@ -72,8 +111,16 @@ func Delete(ctx context.Context, key string) error {
 	return err
 }
 
-// List 按字节序返回以 prefix 开头、严格大于 cursor 的键，limit 须大于零。
-// 空 prefix 匹配全部键，空 cursor 从头开始，后续请求传入上一页的 Next。
+// List returns up to limit keys that start with prefix, in byte order.
+//
+//	page, err := kv.List(c, "subscription/", "", 100)
+//	// page.Keys holds the first 100 keys; pass page.Next to get the next ones.
+//
+// prefix matches literally; an empty prefix matches every key. Pass an empty
+// cursor for the first page and the previous [Page.Next] for each later one.
+// limit must be positive.
+//
+// An invalid prefix, cursor or limit fails with [errcode.InvalidArgument].
 func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err error) {
 	if !utf8.ValidString(prefix) {
 		return Page{}, errcode.InvalidArgument.New("KV prefix must be UTF-8")
@@ -90,7 +137,7 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 	if err != nil {
 		return Page{}, err
 	}
-	// BLOB 前缀比较保留 NUL 与通配符的字面含义；逐行读取最多 limit+1 个键。
+	// Comparing the prefix as a BLOB keeps NUL bytes and wildcards literal; the loop reads at most limit+1 keys.
 	rows, err := db.QueryContext(ctx, "SELECT key FROM "+kv.Table+" WHERE substr(CAST(key AS BLOB), 1, ?) = ? AND key > ? ORDER BY key", len(prefix), []byte(prefix), cursor)
 	if err != nil {
 		return Page{}, err
@@ -110,7 +157,8 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 	return page, rows.Err()
 }
 
-// connection 取得本 Session 的受管连接，保留无数据库的原因。
+// connection returns the session's managed connection. Without a database, the
+// error keeps [sqlitedb.ErrNoDatabase] in its chain.
 func connection(ctx context.Context) (*sql.DB, error) {
 	db, err := sqlitedb.Open(ctx)
 	if errors.Is(err, sqlitedb.ErrNoDatabase) {

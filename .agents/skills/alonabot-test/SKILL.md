@@ -1,6 +1,6 @@
 ---
 name: alonabot-test
-description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现失败或核对验证证据时使用；仓库只提交集成测试和协议编号检查，其余测试写在被忽略的 *_local_test.go 中。
+description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现失败或核对验证证据时使用；仓库只提交集成测试、协议编号检查和 SDK 的 Example，其余测试写在被忽略的 *_local_test.go 中。
 ---
 
 # 验证 AlonaBot 变更
@@ -18,9 +18,9 @@ description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现
 
 ## 哪些测试提交
 
-- **提交**：集成测试，即通过公开入口驱动真实协作方（插件进程、两端都是真实代码的 Session、SQLite、文件系统、系统锁）的测试，外部平台可以用仓库的模拟服务替代；以及 `contracts/wirespec_test.go` 协议编号检查。
+- **提交**：集成测试，即通过公开入口驱动真实协作方（插件进程、两端都是真实代码的 Session、SQLite、文件系统、系统锁）的测试，外部平台可以用仓库的模拟服务替代；`contracts/wirespec_test.go` 协议编号检查；以及 `sdk/` 各包 `example_test.go` 中的 `Example` 函数。
 - **取舍**：已有有效覆盖足够时无需新增；确需新增集成测试时，一个 PR 默认只提交一个覆盖主路径的集成测试，多列时在 PR 正文写明理由。
-- **不提交**：单元测试、边界穷举、回归复现和临时测试；绑定 SDK API 的测试（`sdk/` 的测试、`internal/core/supervisor/` 中 `supervisor_test.go` 以外的测试、`testdata` 测试插件）。这些写在包目录下的 `*_local_test.go` 中，已被 `.gitignore` 忽略。前端纯函数测试写在 `*.local.test.ts`、`*.local.test.tsx`。不属于任何 Go 包的一次性脚本放在 `tmp/test/`。
+- **不提交**：单元测试、边界穷举、回归复现和临时测试；绑定 SDK API 的测试（`sdk/` 中 `Example` 以外的测试、`internal/core/supervisor/` 中 `supervisor_test.go` 以外的测试、`testdata` 测试插件）。这些写在包目录下的 `*_local_test.go` 中，已被 `.gitignore` 忽略。前端纯函数测试写在 `*.local.test.ts`、`*.local.test.tsx`。不属于任何 Go 包的一次性脚本放在 `tmp/test/`。
 - 同类情况可以合并成表驱动测试。精简重复用例或矩阵项前，按测试提交规则确认剩余用例仍覆盖独有行为及失败后果。不为 getter、构造函数或显而易见的分支写测试。不为了测试导出私有符号，也不为测试建注入框架。
 
 ## 如实报告

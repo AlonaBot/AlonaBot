@@ -1,0 +1,28 @@
+package sdk_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/sdk"
+)
+
+// Check the configuration and create a client on start, and release it on stop.
+func ExamplePlugin_OnStart() {
+	p := sdk.NewPlugin()
+	var client *http.Client
+
+	p.OnStart(func(ctx context.Context) error {
+		if p.Config().String("api_key") == "" {
+			return errors.New("api_key is required")
+		}
+		client = &http.Client{Timeout: 10 * time.Second}
+		return nil
+	})
+	p.OnStop(func(ctx context.Context) error {
+		client.CloseIdleConnections()
+		return nil
+	})
+}
