@@ -54,7 +54,7 @@ func (c *invocation) discardContinuation() {
 	c.continuations.mu.Unlock()
 }
 
-// Wait 等待同用户在原会话中的下一条消息；返回的 invocation 与当前延续调用共同失效。
+// Wait returns a view of the next event from the same user and session, with the current call lifetime and config snapshot.
 func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	if !c.active.Load() || !c.continuation {
 		return nil, errcode.FailedPrecondition.New("wait requires an active continuation Handler")
@@ -67,9 +67,9 @@ func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	if err := c.callContinuation(wire.ServiceWait, &pb.WaitRequest{TimeoutMs: uint32(millis)}, result); err != nil {
 		return nil, err
 	}
-	next := &invocation{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
+	next := &invocation{plugin: c.plugin, subID: c.subID, profileID: c.profileID, config: c.config, configRevision: c.configRevision, ctx: c.ctx, inbound: c.inbound, event: result.Event, continuation: true}
 	next.active.Store(true)
-	// 命中消息仅替换可读事件；所有子请求继续使用当前延续调用作为父请求。
+	// The matched event supplies the new actor and target. Child requests retain the continuation as their parent.
 	context.AfterFunc(c.ctx, func() { next.active.Store(false) })
 	return next.continuationView(), nil
 }

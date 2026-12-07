@@ -82,8 +82,8 @@ func init() {
 		}
 		return c.inbound, c.active.Load()
 	}
-	registry.Action = func(ctx context.Context, to, name string, version uint32, params any, options ...sendapi.Option) (json.RawMessage, error) {
-		return callAction(ctx, nil, to, name, version, params, options...)
+	registry.Action = func(ctx context.Context, to, name string, version uint32, params any, options ...sendapi.TargetOption) (json.RawMessage, error) {
+		return callAction(ctx, nil, to, name, version, params, false, options...)
 	}
 
 	registry.Translate = translateDefault

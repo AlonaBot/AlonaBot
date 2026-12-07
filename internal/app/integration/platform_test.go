@@ -140,7 +140,7 @@ func incoming(user, text string, permissions ...string) *message.Event {
 func click(user, token string, permissions ...string) *message.Event {
 	ev := incoming(user, "", permissions...)
 	ev.Type = "button.clicked"
-	ev.Payload = &message.ButtonClickedPayload{ActionID: "forged-action", Value: token, CallbackQueryID: "callback", OriginPlatformMessageID: "source"}
+	ev.Payload = &message.ButtonClickedPayload{ActionID: "forged-action", Value: token, CallbackID: "callback", OriginPlatformMessageID: "source"}
 	return ev
 }
 

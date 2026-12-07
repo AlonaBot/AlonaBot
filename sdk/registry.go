@@ -10,7 +10,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
-	eventapi "github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
@@ -93,46 +92,16 @@ func (r *CommandGroup) owner() *CommandGroup {
 	return &r.plugin.commands
 }
 
-// Command 开始构建相对于本组路径的命令。
+// Command registers a command relative to the group's path.
+//
+//	notes.Command("add").Handle(func(c *sdk.CommandContext, text string) error {
+//		return c.Reply(text)
+//	})
+//
+// The handler determines the command parameters. Run reports invalid paths
+// and signatures when collecting the registration.
 func (r *CommandGroup) Command(path ...string) *CommandBuilder {
-	return &CommandBuilder{state: r.start(command{Path: append(slices.Clone(r.prefix), path...), spec: &pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_PATH}}, len(path) == 0)}
-}
-
-// Regex 开始构建 Go regexp 文本匹配。
-func (r *CommandGroup) Regex(expr string) *RegexBuilder {
-	return &RegexBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_REGEX, Regex: expr})}
-}
-
-// Keyword 开始构建包含文本匹配。
-func (r *CommandGroup) Keyword(patterns ...string) *TextBuilder {
-	return &TextBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_KEYWORD, Patterns: slices.Clone(patterns)})}
-}
-
-// StartsWith 开始构建开头文本匹配。
-func (r *CommandGroup) StartsWith(patterns ...string) *TextBuilder {
-	return &TextBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_STARTSWITH, Patterns: slices.Clone(patterns)})}
-}
-
-// EndsWith 开始构建结尾文本匹配。
-func (r *CommandGroup) EndsWith(patterns ...string) *TextBuilder {
-	return &TextBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_ENDSWITH, Patterns: slices.Clone(patterns)})}
-}
-
-// FullMatch 开始构建完整文本匹配。
-func (r *CommandGroup) FullMatch(patterns ...string) *TextBuilder {
-	return &TextBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_FULLMATCH, Patterns: slices.Clone(patterns)})}
-}
-
-// Raw 开始构建最后执行的原始消息路由。
-func (r *CommandGroup) Raw() *RawBuilder {
-	return &RawBuilder{state: r.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_RAW})}
-}
-
-// On 开始登记本命令组所属作用域的事件路由。
-func (r *CommandGroup) On(eventType eventapi.Type) *EventBuilder {
-	b := r.plugin.events.On("", eventType)
-	b.route.subID = r.subID
-	return b
+	return newCommandRoute[*CommandContext](r.start(command{Path: append(slices.Clone(r.prefix), path...), spec: &pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_PATH}}, len(path) == 0))
 }
 
 // text 用已构造的文本匹配描述开启当前分组的命令登记。
@@ -323,8 +292,20 @@ func (r *CommandGroup) collect() {
 
 // register 解析 Handler 签名与参数名，向命令组发布路由或登记诊断。
 func (r *CommandGroup) register(c command, options routeOptions) {
-	// 1. 从真实函数签名取得参数类型，选项仅描述名称与缺失时的行为。
-	mode, structure, params, err := checkHandler(c.Handler, c.continuation)
+	// 1. Infer path command parameters. Match handlers have a typed signature.
+	pathCommand := c.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH
+	mode := pb.HandlerMode_HANDLER_MODE_MANUAL
+	var structure reflect.Type
+	var params []*pb.CommandParam
+	var err error
+	switch {
+	case pathCommand:
+		mode, structure, params, err = checkHandler(c.Handler, c.continuation)
+	case reflect.ValueOf(c.Handler).IsNil():
+		err = fmt.Errorf("handler must be a non-nil function, got %T", c.Handler)
+	case reflect.TypeOf(c.Handler).NumOut() == 2:
+		mode = pb.HandlerMode_HANDLER_MODE_AUTO_REPLY
+	}
 	if err != nil {
 		r.errs = append(r.errs, invalidCommand("command %q: %v", commandRouteID(c), err))
 		return
@@ -340,7 +321,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	spec.Path, spec.HandlerMode = c.Path, mode
 	spec.UsageMode, spec.UsageKey, spec.IgnoreCase = options.usageMode, options.usageKey, options.ignoreCase
 	spec.Params = params
-	if !options.argsSet && structure == nil {
+	if pathCommand && !options.argsSet && structure == nil {
 		options.names = handlerParamNames(r.plugin.binding.Resources, c.Handler)
 	}
 	if options.argsSet && len(options.names) != len(params) {
@@ -484,54 +465,56 @@ type schedule struct {
 	Handler  func(*TaskContext) error // 每次触发时调用的函数
 }
 
-// ScheduleBuilder 收集固定间隔或 cron 任务；Handle 结束构建。
-type ScheduleBuilder struct {
+// IntervalBuilder registers a job triggered at a fixed interval.
+type IntervalBuilder struct{ *scheduleBuilder }
+
+// CronBuilder registers a job triggered by a five-field cron expression.
+type CronBuilder struct{ *scheduleBuilder }
+
+// scheduleBuilder holds registration and validation state for interval and cron jobs.
+type scheduleBuilder struct {
 	registry    *scheduleRegistry
 	schedule    schedule
 	every       bool
-	timezoneSet bool // Every 上显式设置空时区也应报错。
 	handles     int
 	afterHandle bool
 }
 
-// Timezone 设置 cron 的 IANA 时区；缺省为 UTC，Every 上调用在 Run 收集注册时报错。
-func (b *ScheduleBuilder) Timezone(name string) *ScheduleBuilder {
+// Timezone sets the IANA time zone for the cron expression. An empty name uses UTC.
+//
+//	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(run)
+func (b *CronBuilder) Timezone(name string) *CronBuilder {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
 		b.afterHandle = true
 	}
-	b.timezoneSet = true
 	b.schedule.Timezone = name
 	return b
 }
 
-// Handle 结束定时任务构建。
-func (b *ScheduleBuilder) Handle(fn func(*TaskContext) error) {
+// Handle registers the handler for each scheduled trigger.
+//
+//	p.Every("cleanup", time.Hour).Handle(cleanup)
+//
+// Run rejects a missing, repeated, or nil handler.
+func (b *scheduleBuilder) Handle(fn func(*TaskContext) error) {
 	b.registry.plugin.checkRegistration()
 	b.handles++
 	b.schedule.Handler = fn
 }
 
-// scheduleRegistry 收集定时任务。
+// scheduleRegistry holds jobs until Run collects the registration.
 type scheduleRegistry struct {
 	plugin   *Plugin
-	builders []*ScheduleBuilder
+	builders []*scheduleBuilder
 	jobs     []schedule
 	errs     []error
 }
 
-// Every 创建固定间隔任务的构建器并登记到当前插件。
-func (r *scheduleRegistry) Every(jobID string, d time.Duration) *ScheduleBuilder {
+// start adds one schedule to the plugin's pending registrations.
+func (r *scheduleRegistry) start(job schedule, every bool) *scheduleBuilder {
 	r.plugin.checkRegistration()
-	b := &ScheduleBuilder{registry: r, every: true, schedule: schedule{JobID: jobID, Interval: d}}
-	r.builders = append(r.builders, b)
-	return b
-}
-
-// Cron 创建 cron 任务的构建器并登记到当前插件。
-func (r *scheduleRegistry) Cron(jobID, expr string) *ScheduleBuilder {
-	r.plugin.checkRegistration()
-	b := &ScheduleBuilder{registry: r, schedule: schedule{JobID: jobID, Cron: expr}}
+	b := &scheduleBuilder{registry: r, schedule: job, every: every}
 	r.builders = append(r.builders, b)
 	return b
 }
@@ -544,8 +527,6 @@ func (r *scheduleRegistry) collect() {
 		switch {
 		case b.handles != 1 || b.afterHandle:
 			r.errs = append(r.errs, fmt.Errorf("route %q has invalid Handle sequence", scheduleRoutePrefix+s.JobID))
-		case b.every && b.timezoneSet:
-			r.errs = append(r.errs, fmt.Errorf("route %q cannot set Timezone on Every", scheduleRoutePrefix+s.JobID))
 		case b.every && s.Interval < time.Second:
 			r.errs = append(r.errs, fmt.Errorf("interval %[2]s of job %[1]s is less than 1s", s.JobID, s.Interval))
 		case !b.every && len(strings.Fields(s.Cron)) != 5:

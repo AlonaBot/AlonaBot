@@ -16,6 +16,3 @@ func (c *invocation) IsPrivate() bool { return c.ChatType() == message.ChatPriva
 
 // IsGroup 报告本次调用是否来自群聊。
 func (c *invocation) IsGroup() bool { return c.ChatType() == message.ChatGroup }
-
-// IsChannel 报告本次调用是否来自频道。
-func (c *invocation) IsChannel() bool { return c.ChatType() == message.ChatChannel }

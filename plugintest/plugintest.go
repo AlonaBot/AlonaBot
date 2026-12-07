@@ -395,7 +395,7 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 		created.PlatformMessageID = id
 	}
 	if clicked, ok := ev.Payload.(*message.ButtonClickedPayload); ok {
-		clicked.CallbackQueryID = id
+		clicked.CallbackID = id
 	}
 	var permissions []string
 	for _, p := range from.Permissions {

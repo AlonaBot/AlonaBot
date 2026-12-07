@@ -12,29 +12,22 @@ import (
 	sendapi "github.com/AlonaBot/AlonaBot/sdk/send"
 )
 
-// CallAction 关联当前 Handler 的父调用与期限；opts 只接受 Via，账号动作传空会话。
-func (c *invocation) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
+// platformAction executes an action with the handler’s parent call and deadline.
+func (c *invocation) platformAction(to, name string, version uint32, params any, defaultTarget bool, opts ...sendapi.TargetOption) (json.RawMessage, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
-	return callAction(c.ctx, c.inbound, to, name, version, params, opts...)
+	return callAction(c.ctx, c.inbound, to, name, version, params, defaultTarget, opts...)
 }
 
-// callAction 在就绪 Session 中执行平台动作；parent 非空时关联可信调用，结果可与安全错误一同返回。
-func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
-	// 1. 编码参数与目标，动作只接受既有的实例选择选项。
-	options := &registry.SendOptions{}
-	for _, option := range opts {
-		option(options)
-	}
-	if options.RequireOriginalSegmentIndexes {
-		return nil, errcode.InvalidArgument.New("platform actions only accept Via")
-	}
-	request, err := convert.ActionRequestToProto(to, name, version, params, options.Via)
+// callAction uses the active session to execute an action, preserving parent identity and partial results.
+func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, defaultTarget bool, opts ...sendapi.TargetOption) (json.RawMessage, error) {
+	// 1. Resolve and encode the action's target and parameters.
+	request, err := convert.ActionRequestToProto(to, name, version, params, registry.TargetInstance(opts))
 	if err != nil {
 		return nil, err
 	}
-	request.UseDefaultTarget = options.ActionDefaultTarget
+	request.UseDefaultTarget = defaultTarget
 	session, err := currentSession(ctx)
 	if err != nil {
 		return nil, err

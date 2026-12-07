@@ -93,51 +93,110 @@ func (p *Plugin) checkSubPlugins() error {
 	return errors.Join(errs...)
 }
 
-// Group 返回本作用域下共享路径与权限的命令组。
+// Group returns a group with a shared command path prefix and default permission.
+//
+//	notes := sub.Group("notes")
+//	notes.Command("list").Handle(list)
 func (r *SubPlugin) Group(name string) *CommandGroup { return r.scope.commands.Group(name) }
 
-// Command 开始登记相对于本作用域路径的命令。
+// Command starts registering a command owned by this subplugin.
+//
+//	sub.Command("say").Handle(func(c *sdk.CommandContext, text string) error {
+//		return c.Reply(text)
+//	})
+//
+// The handler determines the parameters. Run checks the path and signature
+// when collecting the registration.
 func (r *SubPlugin) Command(path ...string) *CommandBuilder { return r.scope.commands.Command(path...) }
 
-// Regex 开始登记 Go regexp 文本匹配。
+// Regex starts registering a match for a Go regular expression.
+//
+//	sub.Regex(`^say (.+)$`).Handle(func(c *sdk.RegexContext) error {
+//		return c.Reply(c.Match()[1])
+//	})
+//
+// Run rejects an invalid expression.
 func (r *SubPlugin) Regex(expr string) *RegexBuilder {
-	return r.scope.commands.Regex(expr)
+	return r.scope.regex(expr)
 }
 
-// Keyword 开始登记包含文本匹配。
+// Keyword starts registering a match for text containing any of patterns.
+//
+//	sub.Keyword("hello").Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hi!")
+//	})
+//
+// Run requires at least one nonempty pattern.
 func (r *SubPlugin) Keyword(patterns ...string) *TextBuilder {
-	return r.scope.commands.Keyword(patterns...)
+	return r.scope.keyword(patterns...)
 }
 
-// StartsWith 开始登记开头文本匹配。
+// StartsWith starts registering a match for text beginning with any of patterns.
+//
+//	sub.StartsWith("hello").Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hi!")
+//	})
+//
+// Pattern requirements match [SubPlugin.Keyword].
 func (r *SubPlugin) StartsWith(patterns ...string) *TextBuilder {
-	return r.scope.commands.StartsWith(patterns...)
+	return r.scope.startsWith(patterns...)
 }
 
-// EndsWith 开始登记结尾文本匹配。
+// EndsWith starts registering a match for text ending with any of patterns.
+//
+//	sub.EndsWith("?").Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Let me check.")
+//	})
+//
+// Pattern requirements match [SubPlugin.Keyword].
 func (r *SubPlugin) EndsWith(patterns ...string) *TextBuilder {
-	return r.scope.commands.EndsWith(patterns...)
+	return r.scope.endsWith(patterns...)
 }
 
-// FullMatch 开始登记完整文本匹配。
+// FullMatch starts registering a match for text equal to any of patterns.
+//
+//	sub.FullMatch("ping").Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("pong")
+//	})
+//
+// Pattern requirements match [SubPlugin.Keyword].
 func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
-	return r.scope.commands.FullMatch(patterns...)
+	return r.scope.fullMatch(patterns...)
 }
 
-// Raw 开始登记原始消息路由。
-func (r *SubPlugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
+// Raw starts registering a catch-all message route after text matches and the Agent.
+//
+//	sub.Raw().Handle(func(c *sdk.MessageContext) error {
+//		c.Logger().Info("unhandled message")
+//		return nil
+//	})
+func (r *SubPlugin) Raw() *RawBuilder { return r.scope.raw() }
 
 // On 开始登记事件路由。
 func (r *SubPlugin) On(eventType eventapi.Type) *EventBuilder {
 	return r.scope.on("", eventType)
 }
 
-// Every 开始构建固定间隔任务。
-func (r *SubPlugin) Every(jobID string, d time.Duration) *ScheduleBuilder {
+// Every returns an [IntervalBuilder] for a job with a fixed interval.
+//
+//	sub.Every("refresh", time.Hour).Handle(func(c *sdk.TaskContext) error {
+//		c.Logger().Info("refresh started")
+//		return nil
+//	})
+//
+// The job ID must be unique within the plugin, and d must be at least one second.
+func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 	return r.scope.every(jobID, d)
 }
 
-// Cron 开始构建五字段 cron 任务。
-func (r *SubPlugin) Cron(jobID, expr string) *ScheduleBuilder {
+// Cron returns a [CronBuilder] for a job with a five-field cron expression.
+//
+//	sub.Cron("digest", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
+//		c.Logger().Info("digest started")
+//		return nil
+//	})
+//
+// The job ID must be unique within the plugin. The default time zone is UTC.
+func (r *SubPlugin) Cron(jobID, expr string) *CronBuilder {
 	return r.scope.cron(jobID, expr)
 }

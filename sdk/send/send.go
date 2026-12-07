@@ -9,17 +9,23 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Option 调整消息发送；平台动作和只读消息查询只接受 Via。
+// Option configures a message send.
 type Option = registry.SendOption
 
-// Via 指定消息发送或平台动作的机器人实例。
-func Via(instanceID string) Option { return func(o *registry.SendOptions) { o.Via = instanceID } }
+// TargetOption selects an adapter instance for a send, platform action, or query.
+type TargetOption = registry.TargetOption
 
-// RequireOriginalSegmentIndexes 要求回执关联调用方原始片段。
-// 仅适用于 Send、SendTo 和 SendText；BeforeSend 非等值改链时，Core 在平台副作用前拒绝。
-func RequireOriginalSegmentIndexes() Option {
-	return func(o *registry.SendOptions) { o.RequireOriginalSegmentIndexes = true }
-}
+// Via selects the adapter instance. An empty ID uses the default instance.
+//
+//	result, err := send.Send(ctx, session, message.Text("hello"), send.Via("bot"))
+func Via(instanceID string) TargetOption { return registry.Via(instanceID) }
+
+// RequireOriginalSegmentIndexes requires receipts to identify the original segments.
+//
+//	result, err := send.Send(ctx, session, chain, send.RequireOriginalSegmentIndexes())
+//
+// Core rejects the send before dispatch when a BeforeSend hook changes the chain.
+func RequireOriginalSegmentIndexes() Option { return registry.OriginalSegmentIndexes{} }
 
 // Send 独立发送到指定会话，保留部分成功与错误。
 func Send(ctx context.Context, sid string, content message.Content, opts ...Option) (*message.SendResult, error) {
@@ -32,27 +38,43 @@ func SendText(ctx context.Context, sid, text string, opts ...Option) error {
 	return err
 }
 
-// Edit 独立编辑句柄所指的消息。
+// Edit updates the message identified by ref and preserves any partial result.
+//
+//	result, err := send.Edit(ctx, ref, message.Text("updated"))
+//
+// Among the official adapters, only Telegram supports editing.
 func Edit(ctx context.Context, ref string, content message.Content) (*message.SendResult, error) {
 	return registry.Edit(ctx, ref, content)
 }
 
-// Delete 独立撤回消息，保留逐项结果与错误。
+// Delete retracts the referenced messages and preserves per-message results.
+//
+//	result, err := send.Delete(ctx, ref)
+//
+// Among the official adapters, Telegram and OneBot 11 support deletion.
 func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) {
 	return registry.Delete(ctx, refs...)
 }
 
-// ReadNodes 独立查询指定会话的节点，Via 选择实例。
-func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...Option) ([]message.ForwardItem, error) {
+// ReadNodes reads the forward nodes for a session and preserves any partial result.
+//
+//	nodes, err := send.ReadNodes(ctx, session, forward, send.Via("bot"))
+//
+// Among the official adapters, only OneBot 11 supports this query.
+func ReadNodes(ctx context.Context, sid string, segment message.ForwardSegment, opts ...TargetOption) ([]message.ForwardItem, error) {
 	return registry.ReadNodes(ctx, sid, segment, opts...)
 }
 
-// DescribeMessage 独立查询目标实例的出站格式。
-func DescribeMessage(ctx context.Context, to string, opts ...Option) (*message.OutboundDescription, error) {
+// DescribeMessage reads the outbound formats supported by the target instance.
+//
+//	description, err := send.DescribeMessage(ctx, session, send.Via("bot"))
+func DescribeMessage(ctx context.Context, to string, opts ...TargetOption) (*message.OutboundDescription, error) {
 	return registry.DescribeMessage(ctx, to, opts...)
 }
 
-// CheckMessage 独立预检目标消息，保留状态与错误。
-func CheckMessage(ctx context.Context, to string, content message.Content, opts ...Option) (message.SupportStatus, error) {
+// CheckMessage checks a message against the target's capabilities and preserves its status on failure.
+//
+//	status, err := send.CheckMessage(ctx, session, message.Text("hello"), send.Via("bot"))
+func CheckMessage(ctx context.Context, to string, content message.Content, opts ...TargetOption) (message.SupportStatus, error) {
 	return registry.CheckMessage(ctx, to, content, opts...)
 }

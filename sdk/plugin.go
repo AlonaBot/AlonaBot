@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -329,17 +330,47 @@ func (r *pluginScope) on(routeID string, eventType eventapi.Type) *EventBuilder 
 }
 
 // every starts an interval job and records the subplugin that owns it.
-func (r *pluginScope) every(jobID string, d time.Duration) *ScheduleBuilder {
-	b := r.plugin.schedules.Every(jobID, d)
+func (r *pluginScope) every(jobID string, d time.Duration) *IntervalBuilder {
+	b := &IntervalBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Interval: d}, true)}
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
 // cron starts a cron job and records the subplugin that owns it.
-func (r *pluginScope) cron(jobID, expr string) *ScheduleBuilder {
-	b := r.plugin.schedules.Cron(jobID, expr)
+func (r *pluginScope) cron(jobID, expr string) *CronBuilder {
+	b := &CronBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Cron: expr}, false)}
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
+}
+
+// regex starts a regular expression route in this scope.
+func (r *pluginScope) regex(expr string) *RegexBuilder {
+	return newRegexRoute(r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_REGEX, Regex: expr}))
+}
+
+// keyword starts a substring match in this scope.
+func (r *pluginScope) keyword(patterns ...string) *TextBuilder {
+	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_KEYWORD, Patterns: slices.Clone(patterns)}))
+}
+
+// startsWith starts a prefix match in this scope.
+func (r *pluginScope) startsWith(patterns ...string) *TextBuilder {
+	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_STARTSWITH, Patterns: slices.Clone(patterns)}))
+}
+
+// endsWith starts a suffix match in this scope.
+func (r *pluginScope) endsWith(patterns ...string) *TextBuilder {
+	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_ENDSWITH, Patterns: slices.Clone(patterns)}))
+}
+
+// fullMatch starts a full text match in this scope.
+func (r *pluginScope) fullMatch(patterns ...string) *TextBuilder {
+	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_FULLMATCH, Patterns: slices.Clone(patterns)}))
+}
+
+// raw starts a catch-all route in this scope.
+func (r *pluginScope) raw() *RawBuilder {
+	return newRawRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_RAW}))
 }
 
 // Group returns the command group called name, whose commands share a path prefix
@@ -374,23 +405,23 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 // syntax of package [regexp].
 //
 //	// "remind me in 10 minutes" replies "OK, in 10 minutes."
-//	p.Regex(`^remind me in (\d+) minutes$`).Handle(func(c *sdk.CommandContext) error {
+//	p.Regex(`^remind me in (\d+) minutes$`).Handle(func(c *sdk.RegexContext) error {
 //		return c.Reply("OK, in " + c.Match()[1] + " minutes.")
 //	})
 //
 // The match is unanchored: use ^ and $ to match the whole text, and (?i) to ignore
-// case. In the handler, [CommandContext.Match] returns the full match followed by
+// case. In the handler, [RegexContext.Match] returns the full match followed by
 // the captured groups. See [Regular expressions].
 //
 // [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#regular-expressions
 func (r *Plugin) Regex(expr string) *RegexBuilder {
-	return r.scope.commands.Regex(expr)
+	return r.scope.regex(expr)
 }
 
 // Keyword starts registering a handler for messages whose text contains any of
 // patterns.
 //
-//	p.Keyword("good morning", "good night").IgnoreCase().Handle(func(c *sdk.CommandContext) error {
+//	p.Keyword("good morning", "good night").IgnoreCase().Handle(func(c *sdk.MessageContext) error {
 //		return c.Reply("You too!")
 //	})
 //
@@ -400,7 +431,7 @@ func (r *Plugin) Regex(expr string) *RegexBuilder {
 //
 // [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
-	return r.scope.commands.Keyword(patterns...)
+	return r.scope.keyword(patterns...)
 }
 
 // StartsWith starts registering a handler for messages whose text starts with any of
@@ -410,7 +441,7 @@ func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 //
 // Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
-	return r.scope.commands.StartsWith(patterns...)
+	return r.scope.startsWith(patterns...)
 }
 
 // EndsWith starts registering a handler for messages whose text ends with any of
@@ -420,7 +451,7 @@ func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 //
 // Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
-	return r.scope.commands.EndsWith(patterns...)
+	return r.scope.endsWith(patterns...)
 }
 
 // FullMatch starts registering a handler for messages whose text equals any of
@@ -430,20 +461,20 @@ func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 //
 // Text and case are handled as in [Plugin.Keyword].
 func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
-	return r.scope.commands.FullMatch(patterns...)
+	return r.scope.fullMatch(patterns...)
 }
 
 // Raw starts registering a catch-all handler for messages that are not recognized
 // as a command.
 //
-//	p.Raw().Handle(func(c *sdk.CommandContext) error {
+//	p.Raw().Handle(func(c *sdk.MessageContext) error {
 //		slog.Info("unhandled message", "session", c.Session())
 //		return nil
 //	})
 //
 // It runs after text matches and the Agent, and only if none of them ended the
 // processing of the message.
-func (r *Plugin) Raw() *RawBuilder { return r.scope.commands.Raw() }
+func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 
 // On starts registering a handler for a platform event, such as a new member or an
 // edited message. Package event defines the standard event types.
@@ -472,7 +503,7 @@ func (r *Plugin) On(eventType eventapi.Type) *EventBuilder {
 //
 // jobID identifies the job and must be unique within the plugin. d must be at least
 // one second. See [Plugin.Cron] for how runs behave.
-func (r *Plugin) Every(jobID string, d time.Duration) *ScheduleBuilder {
+func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 	return r.scope.every(jobID, d)
 }
 
@@ -486,14 +517,14 @@ func (r *Plugin) Every(jobID string, d time.Duration) *ScheduleBuilder {
 //
 // jobID identifies the job and must be unique within the plugin. expr has five
 // fields: minute, hour, day of month, month and day of week. Times are in UTC unless
-// [ScheduleBuilder.Timezone] sets another zone.
+// [CronBuilder.Timezone] sets another zone.
 //
 // A run is skipped while the previous one is still active, and runs missed while the
 // plugin was stopped are not made up. A job has no current chat, so it sends with
 // SendTo. See [Fixed tasks].
 //
 // [Fixed tasks]: https://alonabot.github.io/en/docs/advanced/schedule#fixed-tasks
-func (r *Plugin) Cron(jobID, expr string) *ScheduleBuilder {
+func (r *Plugin) Cron(jobID, expr string) *CronBuilder {
 	return r.scope.cron(jobID, expr)
 }
 

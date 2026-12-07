@@ -215,6 +215,7 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 		}
 	} else {
 		s.checkConstructor(importer.checked[s.entry.ImportPath])
+		s.checkCommandContexts(importer.info, paths)
 	}
 	s.httpCalls(importer)
 	s.handlerParamNames(importer.info, paths)

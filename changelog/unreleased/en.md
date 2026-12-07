@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- Regex handlers receive the full match and capture groups in independent continuations. `Wait` now returns a view with the same configuration revision as the continuation.
+
 - Edit checks final formats and limits after the last Hook. Send and explicit preflight share unsigned buttons and stored media metadata; unreadable media across instances or same-identity replacements and confirmations in outbound Hooks are rejected before side effects. Equivalent Hook round trips complete references before restoring Markdown attribution, including repeated text. Reply-prefix bookkeeping covers text inserted by Hooks.
 - Independent sends preserve partial results, confirmed IDs, primary IDs and original errors without physical details, and honor cancellation before every physical send. Freeze aggregates invalid support keys and nil handlers. Production capabilities, discovery, menu configuration and direct RPCs use the static instance type declarations, with separate admission for command sync and scoped menus. Projects with the old non-generic SDK receive an upgrade diagnostic.
 - Shared extension `Describe` captures example JSON and original encoding errors at call time. Reusing input values or modifying bytes returned by `Descriptor` leaves the registration example unchanged.
@@ -39,6 +41,8 @@
 ### Changed
 
 - The `default` profile shares global tool policy overrides. Upgrade migrates stored default overrides, keeping the stricter policy when a tool and operation share a name. Command policy applies only to command routes.
+
+- **SDK source compatibility change.** Use `*sdk.MessageContext` for text and raw routes and `*sdk.RegexContext` for regex routes with `Match()`. Continuations still use `*sdk.ContinuationContext`; regex continuations can take `match []string`. Remove empty struct parameters from these handlers. Move non-path routes from command groups to the plugin or subplugin and set permissions where needed. Rules expose read-only operations, time zones apply to cron triggers, and actions and read-only queries use `send.TargetOption`. See [the migration guide](../../docs/agent/development/route-registration.md) for other context, task, and event payload changes.
 
 - **SDK error handling migration.** Local message encoding errors from operations such as send now retain their original cause. Replace direct `err.(*errcode.Error)` assertions with `errcode.Of(err)` to read the error code. For error details, declare `var sdkErr *errcode.Error` and call `errors.As(err, &sdkErr)`. Use `errors.Is` or `errors.As` to inspect the original cause.
 

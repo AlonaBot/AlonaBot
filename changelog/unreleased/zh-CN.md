@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- 正则路由的回调在独立延续中同样收到完整匹配和捕获组。延续回调调用 `Wait` 后读取到的配置修订与等待前一致。
+
 - 编辑在最后一次 Hook 后核对格式及限额；发送与显式预检共用签发前按钮和 Store 来源快照，跨实例及同身份替换实例的不可读媒体、出站 Hook 中的确认在副作用前拒绝。Hook 等值往返先补齐引用再恢复 Markdown 归属，支持同文片段。回复前缀记账覆盖 Hook 前插文本。
 - 独立发送保留缺少物理明细时的 partial、已确认 ID、主 ID 与原错；每次物理发送前尊重取消。冻结阶段汇总无效支持键和空处理器，生产能力、操作目录、菜单配置与直接 RPC 沿用静态实例类型的冻结声明，命令同步与作用域菜单分别准入；旧非泛型 SDK 工程获得明确升级诊断。
 - 共享扩展的 `Describe` 在调用时保存示例 JSON 快照与原始编码错误，后续复用输入或修改 `Descriptor` 返回字节保持注册示例不变。
@@ -39,6 +41,8 @@
 ### Changed
 
 - `default` 配置文件与全局工具策略共用覆盖。升级自动迁移存量默认覆盖，同名工具与操作取更严格的策略。命令策略只作用于命令路由。
+
+- **SDK 源码接口变更**。文本匹配和 Raw 回调改用 `*sdk.MessageContext`，正则用 `*sdk.RegexContext` 读取 `Match()`；延续仍用 `*sdk.ContinuationContext`，正则延续可加 `match []string`。这些回调应删去空结构体形参。原来在命令组上登记的非路径路由移到插件或子插件，需要时显式设置权限。Rule 只读，时区选项限 Cron，动作和只读查询使用 `send.TargetOption`。其他 Context、任务和事件载荷迁移见[登记指南](../../docs/agent/development/route-registration.md)。
 
 - **SDK 错误处理迁移**。发送等操作返回的本地消息编码错误现在保留原始原因。将 `err.(*errcode.Error)` 直接断言改为 `errcode.Of(err)` 查询错误码。如需错误详情，声明 `var sdkErr *errcode.Error` 后调用 `errors.As(err, &sdkErr)`。原始原因可通过 `errors.Is` 或 `errors.As` 查询。
 

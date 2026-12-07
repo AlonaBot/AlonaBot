@@ -20,7 +20,7 @@ func TestPluginHarness(t *testing.T) {
 	chat := plugintest.Private(user.ID)
 	t.Run("commands and permissions", func(t *testing.T) {
 		p := probe.New()
-		p.Raw().Handle(func(c *sdk.CommandContext) error {
+		p.Raw().Handle(func(c *sdk.MessageContext) error {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})
@@ -166,7 +166,7 @@ func TestPluginHarness(t *testing.T) {
 // TestSimplifiedSDKUsage 经真实 Core、Session、SQLite 与 Adapter 验证简化注册和片段回复。
 func TestSimplifiedSDKUsage(t *testing.T) {
 	p := probe.New()
-	p.FullMatch("hello").Handle(func(c *sdk.CommandContext) error {
+	p.FullMatch("hello").Handle(func(c *sdk.MessageContext) error {
 		if err := kv.Set(c, "greeting", []byte("saved")); err != nil {
 			return err
 		}

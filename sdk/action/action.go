@@ -12,7 +12,7 @@ import (
 
 // Caller 为 Adapter 的带类型动作函数提供统一调用入口。
 type Caller interface {
-	CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error)
+	CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error)
 }
 
 var (
@@ -29,7 +29,11 @@ type Client struct {
 // NewClient 以后台任务的 context 创建动作客户端。
 func NewClient(ctx context.Context) *Client { return &Client{ctx: ctx} }
 
-// CallAction 独立调用平台动作；opts 只接受 Via，账号动作传空会话。
-func (c *Client) CallAction(to string, name string, version uint32, params any, opts ...sendapi.Option) (json.RawMessage, error) {
+// CallAction executes a platform action independently and preserves partial results.
+//
+//	body, err := client.CallAction(session, "example", 1, params, send.Via("bot"))
+//
+// Pass an empty session for an account action.
+func (c *Client) CallAction(to string, name string, version uint32, params any, opts ...sendapi.TargetOption) (json.RawMessage, error) {
 	return registry.Action(c.ctx, to, name, version, params, opts...)
 }

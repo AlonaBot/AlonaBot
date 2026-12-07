@@ -21,6 +21,11 @@ type Action[T any] struct {
 	version uint32
 }
 
+var (
+	_ sdk.Builder[func(*sdk.EventContext, int) error]        = (*Builder[int])(nil)
+	_ sdk.Builder[func(*sdk.ContinuationContext, int) error] = (*ContinuationBuilder[int])(nil)
+)
+
 // Define 声明按钮动作；值类型实现 SchemaVersion 时使用该版本，否则为 1。
 func Define[T any](name string) Action[T] {
 	version := uint32(1)

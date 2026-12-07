@@ -39,6 +39,8 @@ type Builder[T any] struct {
 	handler func(*sdk.TaskContext, T) error
 }
 
+var _ sdk.Builder[func(*sdk.TaskContext, struct{}) error] = (*Builder[struct{}])(nil)
+
 // On 开始在插件或子插件上登记任务，任务名在整个插件内共享。
 func On[T any](r sdk.Registrar, t Type[T]) *Builder[T] {
 	scope := registry.For(r)
@@ -84,48 +86,86 @@ func (b *Builder[T]) Handle(fn func(*sdk.TaskContext, T) error) {
 	b.handler = fn
 }
 
-// Option 调整一次任务实例的 key 或 cron 时区。
-type Option func(*taskOptions)
+// cronOption configures a key or time zone for a cron instance.
+type cronOption interface{ apply(*taskOptions) }
+
+// Option configures a task instance and can also be used with Cron.
+type Option interface {
+	cronOption
+	keyOption()
+}
+
 type taskOptions struct {
-	key, timezone       string
-	keySet, timezoneSet bool
+	key, timezone string
+	keySet        bool
 }
 
-// Key 指定实例 key；同任务名和 key 的实例由 Core 整体替换。
-func Key(key string) Option { return func(o *taskOptions) { o.key, o.keySet = key, true } }
+// instanceKey stores an explicit key, including an empty key for Core to validate.
+type instanceKey string
 
-// Timezone 指定 cron 的 IANA 时区；At 与 Every 上显式设置时返回 INVALID_ARGUMENT。
-func Timezone(name string) Option {
-	return func(o *taskOptions) { o.timezone, o.timezoneSet = name, true }
-}
+// apply selects the key to use for this instance.
+func (k instanceKey) apply(o *taskOptions) { o.key, o.keySet = string(k), true }
 
-// At 创建或替换一次性实例，成功返回实际使用的 key。
+// keyOption marks an option that applies to every trigger.
+func (instanceKey) keyOption() {}
+
+// cronZone stores the time zone for a cron trigger.
+type cronZone string
+
+// apply selects the trigger's time zone.
+func (z cronZone) apply(o *taskOptions) { o.timezone = string(z) }
+
+// Key selects an instance key. Core replaces the instance with the same task name and key.
+//
+//	key, err := reminder.At(ctx, when, args, task.Key("lunch"))
+func Key(key string) Option { return instanceKey(key) }
+
+// Timezone selects the IANA time zone for a cron trigger. An empty name uses UTC.
+//
+//	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Timezone("Asia/Shanghai"))
+func Timezone(name string) cronOption { return cronZone(name) }
+
+// At creates or replaces a one-time instance and returns its key on success.
+//
+//	key, err := reminder.At(ctx, when, args, task.Key("lunch"))
+//
+// Core validates the scheduled time and explicit keys.
 func (t Type[T]) At(ctx context.Context, when time.Time, args T, opts ...Option) (string, error) {
-	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_AtUnixMs{AtUnixMs: when.UnixMilli()}}, args, opts)
+	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_AtUnixMs{AtUnixMs: when.UnixMilli()}}, args, taskSettings(opts))
 }
 
-// Every 创建或替换固定间隔实例，触发规则由 Core 校验。
+// Every creates or replaces an interval instance and returns its key on success.
+//
+//	key, err := reminder.Every(ctx, time.Hour, args, task.Key("hourly"))
+//
+// Core validates the interval and explicit keys.
 func (t Type[T]) Every(ctx context.Context, d time.Duration, args T, opts ...Option) (string, error) {
-	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_IntervalMs{IntervalMs: uint64(d / time.Millisecond)}}, args, opts)
+	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_IntervalMs{IntervalMs: uint64(d / time.Millisecond)}}, args, taskSettings(opts))
 }
 
-// Cron 创建或替换五字段 cron 实例，时区缺省为 UTC。
-func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...Option) (string, error) {
-	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_Cron{Cron: expr}}, args, opts)
+// Cron creates or replaces a cron instance and returns its key on success.
+//
+//	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Key("morning"), task.Timezone("Asia/Shanghai"))
+//
+// Core validates the five-field expression, IANA time zone, and explicit keys. The default time zone is UTC.
+func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...cronOption) (string, error) {
+	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_Cron{Cron: expr}}, args, taskSettings(opts))
 }
 
-// set 编码任务参数并提交给 Core，更新 trigger 的时区，成功时返回显式或生成的 key。
-func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, opts []Option) (string, error) {
-	// 1. 先走既有业务门禁，再编码作者输入；非法组合不发出请求。
+// taskSettings applies options in call order so the last option for a field wins.
+func taskSettings[O cronOption](opts []O) taskOptions {
+	var options taskOptions
+	for _, option := range opts {
+		option.apply(&options)
+	}
+	return options
+}
+
+// set submits a JSON object and trigger to Core, returning the explicit or generated key on success.
+func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, options taskOptions) (string, error) {
+	// 1. Require an active session, then prepare the payload and instance key.
 	if _, err := registry.Session(ctx); err != nil {
 		return "", err
-	}
-	options := taskOptions{}
-	for _, option := range opts {
-		option(&options)
-	}
-	if _, cron := trigger.Trigger.(*pb.TaskTrigger_Cron); options.timezoneSet && !cron {
-		return "", errcode.InvalidArgument.Errorf("task %q can only set Timezone on Cron", t.name)
 	}
 	trigger.Timezone = options.timezone
 	encoded, err := json.Marshal(args)
@@ -143,7 +183,7 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, opts 
 		options.key = hex.EncodeToString(random[:])
 	}
 
-	// 2. 固定服务保留父调用关联、协议错误码与唯一的响应解码路径。
+	// 2. Submit through the fixed service to retain parent identity and Core errors.
 	_, err = registry.Proto[*pb.TaskSetRequest, *pb.TaskSetResponse](wire.ServiceTaskSet).Call(ctx, &pb.TaskSetRequest{
 		TaskName: t.name, Key: options.key, Trigger: trigger, PayloadJson: string(encoded),
 	})

@@ -31,7 +31,7 @@ return err
 
 普通 BeforeSend 接收已渲染的富文本及已加入的回复前缀。Core 每次收到 Hook 回包都会清除外部 `core_markdown`，仅为等值往返或唯一匹配的原文本恢复通用 Markdown 归属；正文改写后若仍需 Markdown 策略，Hook 返回显式 `message.Markdown(...)` 让 Core 重新渲染。平台原生 `Text.Format` 继续表示由平台解析的 Markdown。发送和编辑在最后一次 BeforeSend 改写后检查最终链的实例格式及限额；发送还核对全部媒体来源。链有按钮或需租约的媒体时，Core 在签发和租约前调用 Adapter 的只读预检；纯文本沿用一次平台发送 RPC。
 
-需要将物理回执关联回原始 parts 时，交互发送调用 `c.Send(content, send.RequireOriginalSegmentIndexes())` 或 `c.SendTo(to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`，定时发送调用 `send.Send(ctx, to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`。选项只适用于发送；DescribeMessage、CheckMessage、ReadNodes 和平台动作只接受 Via，传入该选项返回 INVALID_ARGUMENT。
+需要将物理回执关联回原始 parts 时，交互发送调用 `c.Send(content, send.RequireOriginalSegmentIndexes())` 或 `c.SendTo(to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`，定时发送调用 `send.Send(ctx, to, content, send.Via(instance), send.RequireOriginalSegmentIndexes())`。`DescribeMessage`、`CheckMessage`、`ReadNodes` 和平台动作只接受 `send.TargetOption`。将传入这些调用的 `[]send.Option` 改为 `[]send.TargetOption`，元素使用 `send.Via(instanceID)`。编译器会拒绝在这些调用中传入 `send.RequireOriginalSegmentIndexes()`。
 
 启用 `RequireOriginalSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
 

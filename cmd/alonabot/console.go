@@ -228,7 +228,7 @@ func (i *consoleInstance) deliver(line string) error {
 			return err
 		}
 		event.Type = "button.clicked"
-		event.Payload = &message.ButtonClickedPayload{Value: i.buttons[n-1].CoreToken, CallbackQueryID: id, OriginPlatformMessageID: i.origin}
+		event.Payload = &message.ButtonClickedPayload{Value: i.buttons[n-1].CoreToken, CallbackID: id, OriginPlatformMessageID: i.origin}
 	} else {
 		chain := message.Chain{message.Text(line)}
 		event.Message = &message.PlatformMessage{PlatformMessageID: id, Chain: chain}

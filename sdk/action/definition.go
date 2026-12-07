@@ -64,8 +64,10 @@ func (d Definition[P, R]) DecodeResult(data json.RawMessage) (R, error) {
 	return value, err
 }
 
-// Call 调用动作，同时保留结果原文、类型化值与安全错误。
-func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.Option) (*Result[R], error) {
+// Call executes the action and preserves its raw result, decoded value, and any error.
+//
+//	result, err := definition.Call(c, session, params, send.Via("bot"))
+func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.TargetOption) (*Result[R], error) {
 	// 1. 保留平台结果与安全错误同时存在的响应。
 	raw, callErr := d.CallRaw(caller, to, params, opts...)
 	if len(raw) == 0 {
@@ -77,8 +79,10 @@ func (d Definition[P, R]) Call(caller Caller, to string, params P, opts ...send.
 	return result, errors.Join(callErr, decodeErr)
 }
 
-// CallRaw 调用动作并原样返回结果 JSON 与安全错误。
-func (d Definition[P, R]) CallRaw(caller Caller, to string, params P, opts ...send.Option) (json.RawMessage, error) {
+// CallRaw executes the action and preserves its raw JSON result and any error.
+//
+//	body, err := definition.CallRaw(c, session, params, send.Via("bot"))
+func (d Definition[P, R]) CallRaw(caller Caller, to string, params P, opts ...send.TargetOption) (json.RawMessage, error) {
 	// 1. 以定义的参数类型编码请求。
 	raw, err := d.EncodeParams(params)
 	if err != nil {

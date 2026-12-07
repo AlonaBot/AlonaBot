@@ -17,9 +17,13 @@ func (c *invocation) Edit(ref string, m message.Content) (*message.SendResult, e
 	return registry.CallEdit(c.ctx, ref, m, c.inbound)
 }
 
-// Edit 通过已激活的 Session 独立编辑句柄所指的消息。
+// Edit updates the message identified by ref and preserves any partial result.
 //
-// Deprecated: 使用 send.Edit。
+//	result, err := sdk.Edit(ctx, ref, message.Text("updated"))
+//
+// Among the official adapters, only Telegram supports editing.
+//
+// Deprecated: Use send.Edit.
 func Edit(ctx context.Context, ref string, m message.Content) (*message.SendResult, error) {
 	return sendapi.Edit(ctx, ref, m)
 }
