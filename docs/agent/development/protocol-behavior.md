@@ -6,7 +6,7 @@
 
 TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope。长度不含前缀，须为 1～4,194,304 字节。零长度、超限、截断或无法解码的帧使 Session 失败，读取端不猜测下一帧边界。每条连接只有一个 writer。Core 持有回环 TCP listener（`127.0.0.1:0`）直到结束。每次启动组件创建新 Session 与 32 字节 secret；认证恒时核对 secret，并核对身份、digest 和协议版本。stdio 的 stdin/stdout 传输协议帧，stderr 输出日志。Bootstrap 中的秘密、配置、数据库及 HTTP 凭据须留在日志之外。
 
-激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用。协议 major 必须相同，协商 minor 取双方支持的较小值；required capabilities 必须双方支持，`http_listener` 版本为 1。注册与生命周期载荷见 [control.proto](../../../contracts/proto/alonabot/v1/control.proto) 和 [route.proto](../../../contracts/proto/alonabot/v1/route.proto)。
+激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用。SDK 写完 ACTIVATED 并打开本地业务门禁后异步执行 `OnActivated`，停止或断链时取消其 context，在现有停止截止内等待回调返回。协议 major 必须相同，协商 minor 取双方支持的较小值；required capabilities 必须双方支持，`http_listener` 版本为 1。注册与生命周期载荷见 [control.proto](../../../contracts/proto/alonabot/v1/control.proto) 和 [route.proto](../../../contracts/proto/alonabot/v1/route.proto)。
 
 调用按 `(session_id, initiator_side, call_id)` 匹配。call ID 非零、按方向单调递增，在同一 Session 内不复用。父调用须为同一 Session 中仍在途的 Core 发起调用。deadline 为绝对 UTC 毫秒，子调用沿用或缩短父期限。取消为协作式，已完成的副作用保留。载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求默认超时为 30 秒。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
 
@@ -43,3 +43,15 @@ Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`Text
 Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码、`alonabot.tool_invocation.v1` 和版本 1。[`ToolInvocation`](../../../contracts/proto/alonabot/v1/invocation.proto) 携带工具路由 ID、可信调用上下文、输入 Schema ID 和版本、原始 JSON 参数及直接调用方插件 ID。提供方用声明的输出 Schema ID 和版本回复 JSON。有效结果可以与业务错误同帧返回。
 
 `ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.ConfirmRequired` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。既有 Confirm 不设置该字段，沿原策略执行。
+
+工具固定服务使用下列 Protobuf 请求与响应，Schema 版本均为 1。字段编号与载荷定义见 [tool.proto](../../../contracts/proto/alonabot/v1/tool.proto)。
+
+| 固定服务 | 请求 → 响应 | 父调用 |
+| --- | --- | --- |
+| `core.tool.list` | `ToolListRequest` → `ToolListResponse` | 可选 |
+| `core.tool.invoke` | `ToolInvokeRequest` → `ToolInvokeResponse` | 必须活跃 |
+| `core.tool.confirm` | `ToolConfirmRequest` → `ToolConfirmResponse` | 必须活跃 |
+| `core.tool.sync_operations` | `ToolSyncOperationsRequest` → `ToolSyncOperationsResponse` | 可选，调用来自当前已绑定 Session |
+| `core.tool.operation_policies` | `ToolOperationPoliciesRequest` → `ToolOperationPoliciesResponse` | 可选，后台使用 `default` |
+
+同步只替换认证插件自己的声明，空列表撤回声明。操作名在列表内唯一，默认策略允许 ALLOW 或 CONFIRM，省略时为 ALLOW。查询按操作名排序，含 DENY，配置文件取自 Core 恢复的可信父附件。固定服务名在 [wire 服务表](../../../internal/wire/services.go) 定义。

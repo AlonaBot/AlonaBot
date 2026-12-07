@@ -200,7 +200,7 @@ func assemble(store *state.Store, dir string, v tune.Values, file *settings.File
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: a.acquireActivity})
 	a.pubsub.Register(a.mux)
 	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: a.ensureActive})
-	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: p.CheckSessionAccess,
+	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: a.ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: p.CheckSessionAccess,
 		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
 	a.mux.Forward(a.broker.Call)
 	a.options = coreoptions.New(coreoptions.Options{Schema: func(id string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {

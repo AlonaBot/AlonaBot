@@ -661,6 +661,286 @@ func (*ToolConfirmResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{7}
 }
 
+// ToolOperationSpec 声明组件当前可由 Core 策略管控的操作。
+type ToolOperationSpec struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 组件内稳定的操作名，例如 agent/shell 或 mcp/<server>/<tool>。
+	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// 仅允许 ALLOW 或 CONFIRM；未指定时按 ALLOW 处理。
+	DefaultPolicy ToolPolicy `protobuf:"varint,2,opt,name=default_policy,json=defaultPolicy,proto3,enum=alonabot.v1.ToolPolicy" json:"default_policy,omitempty"`
+	Effect        ToolEffect `protobuf:"varint,3,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolOperationSpec) Reset() {
+	*x = ToolOperationSpec{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolOperationSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolOperationSpec) ProtoMessage() {}
+
+func (x *ToolOperationSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolOperationSpec.ProtoReflect.Descriptor instead.
+func (*ToolOperationSpec) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ToolOperationSpec) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolOperationSpec) GetDefaultPolicy() ToolPolicy {
+	if x != nil {
+		return x.DefaultPolicy
+	}
+	return ToolPolicy_TOOL_POLICY_UNSPECIFIED
+}
+
+func (x *ToolOperationSpec) GetEffect() ToolEffect {
+	if x != nil {
+		return x.Effect
+	}
+	return ToolEffect_TOOL_EFFECT_UNSPECIFIED
+}
+
+// ToolSyncOperationsRequest 整份替换调用插件当前声明的操作目录。
+type ToolSyncOperationsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Operations    []*ToolOperationSpec   `protobuf:"bytes,1,rep,name=operations,proto3" json:"operations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolSyncOperationsRequest) Reset() {
+	*x = ToolSyncOperationsRequest{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolSyncOperationsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolSyncOperationsRequest) ProtoMessage() {}
+
+func (x *ToolSyncOperationsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolSyncOperationsRequest.ProtoReflect.Descriptor instead.
+func (*ToolSyncOperationsRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ToolSyncOperationsRequest) GetOperations() []*ToolOperationSpec {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+// ToolSyncOperationsResponse 表示操作目录同步完成。
+type ToolSyncOperationsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolSyncOperationsResponse) Reset() {
+	*x = ToolSyncOperationsResponse{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolSyncOperationsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolSyncOperationsResponse) ProtoMessage() {}
+
+func (x *ToolSyncOperationsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolSyncOperationsResponse.ProtoReflect.Descriptor instead.
+func (*ToolSyncOperationsResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{10}
+}
+
+// ToolOperationPolicy 返回单条操作在当前会话配置文件下的生效策略。
+type ToolOperationPolicy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Policy        ToolPolicy             `protobuf:"varint,2,opt,name=policy,proto3,enum=alonabot.v1.ToolPolicy" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolOperationPolicy) Reset() {
+	*x = ToolOperationPolicy{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolOperationPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolOperationPolicy) ProtoMessage() {}
+
+func (x *ToolOperationPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolOperationPolicy.ProtoReflect.Descriptor instead.
+func (*ToolOperationPolicy) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ToolOperationPolicy) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ToolOperationPolicy) GetPolicy() ToolPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return ToolPolicy_TOOL_POLICY_UNSPECIFIED
+}
+
+// ToolOperationPoliciesRequest 查询调用插件自身已知操作在当前会话下的生效策略。
+type ToolOperationPoliciesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolOperationPoliciesRequest) Reset() {
+	*x = ToolOperationPoliciesRequest{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolOperationPoliciesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolOperationPoliciesRequest) ProtoMessage() {}
+
+func (x *ToolOperationPoliciesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolOperationPoliciesRequest.ProtoReflect.Descriptor instead.
+func (*ToolOperationPoliciesRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{12}
+}
+
+// ToolOperationPoliciesResponse 按操作名字典序返回当前生效策略。
+type ToolOperationPoliciesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Policies      []*ToolOperationPolicy `protobuf:"bytes,1,rep,name=policies,proto3" json:"policies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ToolOperationPoliciesResponse) Reset() {
+	*x = ToolOperationPoliciesResponse{}
+	mi := &file_alonabot_v1_tool_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolOperationPoliciesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolOperationPoliciesResponse) ProtoMessage() {}
+
+func (x *ToolOperationPoliciesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_tool_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolOperationPoliciesResponse.ProtoReflect.Descriptor instead.
+func (*ToolOperationPoliciesResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ToolOperationPoliciesResponse) GetPolicies() []*ToolOperationPolicy {
+	if x != nil {
+		return x.Policies
+	}
+	return nil
+}
+
 var File_alonabot_v1_tool_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_tool_proto_rawDesc = "" +
@@ -695,7 +975,22 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12/\n" +
 	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x121\n" +
 	"\x14require_confirmation\x18\x04 \x01(\bR\x13requireConfirmation\"\x15\n" +
-	"\x13ToolConfirmResponse*o\n" +
+	"\x13ToolConfirmResponse\"\x98\x01\n" +
+	"\x11ToolOperationSpec\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12>\n" +
+	"\x0edefault_policy\x18\x02 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\rdefaultPolicy\x12/\n" +
+	"\x06effect\x18\x03 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\"[\n" +
+	"\x19ToolSyncOperationsRequest\x12>\n" +
+	"\n" +
+	"operations\x18\x01 \x03(\v2\x1e.alonabot.v1.ToolOperationSpecR\n" +
+	"operations\"\x1c\n" +
+	"\x1aToolSyncOperationsResponse\"Z\n" +
+	"\x13ToolOperationPolicy\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
+	"\x06policy\x18\x02 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\x06policy\"\x1e\n" +
+	"\x1cToolOperationPoliciesRequest\"]\n" +
+	"\x1dToolOperationPoliciesResponse\x12<\n" +
+	"\bpolicies\x18\x01 \x03(\v2 .alonabot.v1.ToolOperationPolicyR\bpolicies*o\n" +
 	"\n" +
 	"ToolPolicy\x12\x1b\n" +
 	"\x17TOOL_POLICY_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -728,33 +1023,44 @@ func file_alonabot_v1_tool_proto_rawDescGZIP() []byte {
 }
 
 var file_alonabot_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_alonabot_v1_tool_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_alonabot_v1_tool_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_alonabot_v1_tool_proto_goTypes = []any{
-	(ToolPolicy)(0),             // 0: alonabot.v1.ToolPolicy
-	(ToolEffect)(0),             // 1: alonabot.v1.ToolEffect
-	(ToolAccess)(0),             // 2: alonabot.v1.ToolAccess
-	(*ToolSpec)(nil),            // 3: alonabot.v1.ToolSpec
-	(*ToolInfo)(nil),            // 4: alonabot.v1.ToolInfo
-	(*ToolListRequest)(nil),     // 5: alonabot.v1.ToolListRequest
-	(*ToolListResponse)(nil),    // 6: alonabot.v1.ToolListResponse
-	(*ToolInvokeRequest)(nil),   // 7: alonabot.v1.ToolInvokeRequest
-	(*ToolInvokeResponse)(nil),  // 8: alonabot.v1.ToolInvokeResponse
-	(*ToolConfirmRequest)(nil),  // 9: alonabot.v1.ToolConfirmRequest
-	(*ToolConfirmResponse)(nil), // 10: alonabot.v1.ToolConfirmResponse
+	(ToolPolicy)(0),                       // 0: alonabot.v1.ToolPolicy
+	(ToolEffect)(0),                       // 1: alonabot.v1.ToolEffect
+	(ToolAccess)(0),                       // 2: alonabot.v1.ToolAccess
+	(*ToolSpec)(nil),                      // 3: alonabot.v1.ToolSpec
+	(*ToolInfo)(nil),                      // 4: alonabot.v1.ToolInfo
+	(*ToolListRequest)(nil),               // 5: alonabot.v1.ToolListRequest
+	(*ToolListResponse)(nil),              // 6: alonabot.v1.ToolListResponse
+	(*ToolInvokeRequest)(nil),             // 7: alonabot.v1.ToolInvokeRequest
+	(*ToolInvokeResponse)(nil),            // 8: alonabot.v1.ToolInvokeResponse
+	(*ToolConfirmRequest)(nil),            // 9: alonabot.v1.ToolConfirmRequest
+	(*ToolConfirmResponse)(nil),           // 10: alonabot.v1.ToolConfirmResponse
+	(*ToolOperationSpec)(nil),             // 11: alonabot.v1.ToolOperationSpec
+	(*ToolSyncOperationsRequest)(nil),     // 12: alonabot.v1.ToolSyncOperationsRequest
+	(*ToolSyncOperationsResponse)(nil),    // 13: alonabot.v1.ToolSyncOperationsResponse
+	(*ToolOperationPolicy)(nil),           // 14: alonabot.v1.ToolOperationPolicy
+	(*ToolOperationPoliciesRequest)(nil),  // 15: alonabot.v1.ToolOperationPoliciesRequest
+	(*ToolOperationPoliciesResponse)(nil), // 16: alonabot.v1.ToolOperationPoliciesResponse
 }
 var file_alonabot_v1_tool_proto_depIdxs = []int32{
-	0, // 0: alonabot.v1.ToolSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
-	1, // 1: alonabot.v1.ToolSpec.effect:type_name -> alonabot.v1.ToolEffect
-	2, // 2: alonabot.v1.ToolSpec.access:type_name -> alonabot.v1.ToolAccess
-	0, // 3: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
-	1, // 4: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
-	4, // 5: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
-	1, // 6: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
-	7, // [7:7] is the sub-list for method output_type
-	7, // [7:7] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	0,  // 0: alonabot.v1.ToolSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
+	1,  // 1: alonabot.v1.ToolSpec.effect:type_name -> alonabot.v1.ToolEffect
+	2,  // 2: alonabot.v1.ToolSpec.access:type_name -> alonabot.v1.ToolAccess
+	0,  // 3: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
+	1,  // 4: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
+	4,  // 5: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
+	1,  // 6: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
+	0,  // 7: alonabot.v1.ToolOperationSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
+	1,  // 8: alonabot.v1.ToolOperationSpec.effect:type_name -> alonabot.v1.ToolEffect
+	11, // 9: alonabot.v1.ToolSyncOperationsRequest.operations:type_name -> alonabot.v1.ToolOperationSpec
+	0,  // 10: alonabot.v1.ToolOperationPolicy.policy:type_name -> alonabot.v1.ToolPolicy
+	14, // 11: alonabot.v1.ToolOperationPoliciesResponse.policies:type_name -> alonabot.v1.ToolOperationPolicy
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_tool_proto_init() }
@@ -768,7 +1074,7 @@ func file_alonabot_v1_tool_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_tool_proto_rawDesc), len(file_alonabot_v1_tool_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   8,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

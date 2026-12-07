@@ -125,28 +125,31 @@ func TestToolPolicyIdentities(t *testing.T) {
 	check(want)
 	check(want)
 
-	// 3. 目录身份消失后，配置文件仍分别读写同名工具与操作覆盖。
-	const profilePath = "/api/v1/profiles/default/tools"
-	const overrides = `{"items":[{"tool":"demo/shared","policy":"allow"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"}]}`
-	request(http.MethodPut, profilePath, overrides)
+	// 3. default 与全局策略使用相同键；非默认配置文件保留独立身份。
+	const defaultPath = "/api/v1/profiles/default/tools"
+	request(http.MethodPut, defaultPath, `{"items":[{"tool":"demo/shared","policy":"confirm"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"confirm"}]}`)
+	want[2].Override = "confirm"
+	check(want)
+	if raw := request(http.MethodGet, defaultPath, ""); !strings.Contains(string(raw), `"operation":{"plugin_id":"demo","name":"shared"},"policy":"confirm"`) ||
+		!strings.Contains(string(raw), `"tool":"demo/shared","policy":"confirm"`) {
+		t.Fatalf("shared default override: %s", raw)
+	}
+
+	if err := store.CreateProfile(t.Context(), state.Profile{ID: "other", Name: "Other"}, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	const profilePath = "/api/v1/profiles/other/tools"
+	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"allow"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"}]}`)
+	request(http.MethodPut, defaultPath, `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"inherit"}]}`)
+	want[2].Override = "inherit"
+	check(want)
+
 	routes.Detach("demo")
-	want = want[1:]
-	want[1].Identities = []string{"operation"}
-	want[1].Default = "allow"
-	check(want)
-	handler = manage.New(manage.Options{Store: store, Router: routes, Tools: tool.New(store, routes, nil)}).Handler(auth)
-	for index := range want {
-		want[index].Identities = []string{}
-		want[index].Default = "inherit"
-		want[index].Effect = "unspecified"
-	}
-	check(want)
+	check([]policyRow{
+		{"demo", "mcp/fs/write", []string{}, "inherit", "deny", "unspecified"},
+		{"demo", "stale", []string{}, "inherit", "allow", "unspecified"},
+	})
 	if raw := request(http.MethodGet, profilePath, ""); strings.TrimSpace(string(raw)) != `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"},{"tool":"demo/shared","policy":"allow"}]}` {
-		t.Fatalf("saved profile identities: %s", raw)
-	}
-	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"deny"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"allow"}]}`)
-	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"inherit"}]}`)
-	if raw := request(http.MethodGet, profilePath, ""); strings.TrimSpace(string(raw)) != `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"allow"}]}` {
-		t.Fatalf("independent profile update: %s", raw)
+		t.Fatalf("independent profile identities: %s", raw)
 	}
 }

@@ -2,6 +2,8 @@
 
 ### Added
 
+- Components can synchronize managed operations from `Plugin.OnActivated` and use `tool.OperationPolicies` to filter denied operations for the current conversation. Command and tool discovery includes suspended declarations, and a tool wakes its provider only after authorization and confirmation. Upgrade Core alongside components using the new APIs.
+
 - Extension formats and Adapter events directly carry media, references, buttons, and chains using shared `x-alonabot-resource` definition Schema annotations. `message.FromFormat` shares native JSON with typed encoding; Chain JSON retains segment identity with `type/value`. Send, edit, and preflight process resources consistently. Inbound events and Hooks use the receiving Session snapshot for per-plugin authorization, including queued events after reload. See [native extension resources](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源).
 
 - Added Adapter `Receipt` aggregation of complete physical receipts, typed extension/event/action/permission definitions and standard event constructors; `Descriptor.Validate` collects declaration errors before business preparation; failures are reported to Core after authentication as registration diagnostics. Upgrade shared definitions to `message.DefineExtension`, `event.Define`, `action.Define` and `permission.Define` with direct extension registration through `adapter.ExtensionFrom` using the same definition. The original `adapter.Extension` entry point remains available. Action calls preserve original JSON, typed values and safe errors. See [typed definitions](../../docs/agent/reference/agent/outbound-messages.md#在共享包定义平台功能).
@@ -35,6 +37,8 @@
 - Outbound format queries use the instance's `message.reference` capability to update quote support ([#351](https://github.com/AlonaBot/AlonaBot/pull/351)).
 
 ### Changed
+
+- The `default` profile shares global tool policy overrides. Upgrade migrates stored default overrides, keeping the stricter policy when a tool and operation share a name. Command policy applies only to command routes.
 
 - **SDK error handling migration.** Local message encoding errors from operations such as send now retain their original cause. Replace direct `err.(*errcode.Error)` assertions with `errcode.Of(err)` to read the error code. For error details, declare `var sdkErr *errcode.Error` and call `errors.As(err, &sdkErr)`. Use `errors.Is` or `errors.As` to inspect the original cause.
 

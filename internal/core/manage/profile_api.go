@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -207,7 +208,14 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, p.PutPlatform(r.Context(), r.PathValue("id"), request))
 	})
 	register("GET /api/v1/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
-		result, err := p.Tools(r.PathValue("id"))
+		id := r.PathValue("id")
+		if id == profile.Default {
+			result, err := s.defaultProfileTools(r.Context())
+			respond(w, result, err)
+			return
+		}
+
+		result, err := p.Tools(id)
 		respond(w, result, err)
 	})
 	register("PUT /api/v1/profiles/{id}/tools", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
@@ -218,6 +226,53 @@ func (s *Service) profileRoutes(mux *http.ServeMux) {
 		}
 		respond(w, struct{}{}, p.PutTools(r.Context(), r.PathValue("id"), request))
 	})
+	mux.HandleFunc("PUT /api/v1/profiles/"+profile.Default+"/tools", s.putDefaultProfileTools)
+}
+
+// putDefaultProfileTools 转换默认配置文件的条目身份，再沿用全局批量写入。
+func (s *Service) putDefaultProfileTools(w http.ResponseWriter, r *http.Request) {
+	// 1. 默认配置文件按全局键写入，同一键只接受一种策略。
+	var request profile.ToolPolicies
+	if err := decode(r, &request); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if request.Items == nil {
+		respond(w, nil, invalid("items array is required"))
+		return
+	}
+
+	type policyKey struct{ pluginID, name string }
+	seen := make(map[policyKey]string, len(request.Items))
+	items := make([]toolPolicyUpdate, 0, len(request.Items))
+	for _, item := range request.Items {
+		if (item.Tool == "") == (item.Operation == nil) {
+			respond(w, nil, invalid("exactly one tool or operation is required"))
+			return
+		}
+
+		var key policyKey
+		if item.Operation != nil {
+			key = policyKey{item.Operation.PluginID, item.Operation.Name}
+		} else {
+			pluginID, name, ok := strings.Cut(item.Tool, "/")
+			if !ok || !validate.IsServiceName(name) {
+				respond(w, nil, invalid("invalid tool name"))
+				return
+			}
+			key = policyKey{pluginID, name}
+		}
+		if previous, ok := seen[key]; ok && previous != item.Policy {
+			respond(w, nil, invalid("conflicting policies for "+key.pluginID+"/"+key.name))
+			return
+		}
+
+		seen[key] = item.Policy
+		items = append(items, toolPolicyUpdate{PluginID: key.pluginID, Service: key.name, Policy: item.Policy})
+	}
+
+	// 2. 全局入口负责加锁、查找目录与写入事务。
+	respond(w, struct{}{}, s.putToolPolicies(r.Context(), items, true))
 }
 
 // profileAssignmentID 解析指定的配置文件 ID，JSON null 清除指定。
@@ -613,4 +668,37 @@ func (s *Service) notifyProfileOverrides(ctx context.Context, pluginID string) e
 		}
 	}
 	return nil
+}
+
+// defaultProfileTools 将全局覆盖投影为配置文件的工具与操作身份。
+func (s *Service) defaultProfileTools(ctx context.Context) (profile.ToolPolicies, error) {
+	// 1. 读取全局策略及同名条目的当前目录身份。
+	entries, err := s.opt.Tools.Policies(ctx)
+	if err != nil {
+		return profile.ToolPolicies{}, err
+	}
+
+	// 2. 同名工具与操作共用覆盖；声明缺失时按名字语法选择展示身份。
+	items := []profile.ToolPolicy{}
+	for _, entry := range entries {
+		if entry.Override == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
+			continue
+		}
+
+		policy := toolPolicyName(entry.Override)
+		isTool := slices.Contains(entry.Identities, tool.ToolIdentity)
+		operation := slices.Contains(entry.Identities, tool.OperationIdentity)
+		if len(entry.Identities) == 0 {
+			isTool = validate.IsServiceName(entry.Service)
+			operation = !isTool
+		}
+		if operation {
+			items = append(items, profile.ToolPolicy{Operation: &profile.Operation{PluginID: entry.PluginID, Name: entry.Service}, Policy: policy})
+		}
+		if isTool {
+			items = append(items, profile.ToolPolicy{Tool: entry.PluginID + "/" + entry.Service, Policy: policy})
+		}
+	}
+
+	return profile.ToolPolicies{Items: items}, nil
 }

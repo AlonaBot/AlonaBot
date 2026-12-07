@@ -48,8 +48,9 @@ type Plugin interface {
 type instancePlugin struct{ instance *host.Instance }
 
 type pluginSession struct {
-	plugin Plugin
-	caller Caller // 与该 Session 的 Mux.For 绑定相同身份
+	plugin     Plugin
+	caller     Caller // 与该 Session 的 Mux.For 绑定相同身份
+	operations *operationDirectory
 }
 
 type inFlightKey struct {
@@ -177,10 +178,15 @@ func (r *Router) Attach(p Plugin, c Caller) {
 	id := p.PluginID()
 	r.mu.Lock()
 	previous := r.plugins[id]
-	session := &pluginSession{plugin: p, caller: c}
+	session := &pluginSession{plugin: p, caller: c, operations: &operationDirectory{}}
 	r.plugins[id] = session
 	if snapshot, ok := r.snapshots[id]; ok && snapshot.generationID == c.GenerationID {
+		if snapshot.operations != nil {
+			session.operations = snapshot.operations
+		}
+
 		snapshot.session = session
+		snapshot.operations = session.operations
 		r.snapshots[id] = snapshot
 	}
 	r.rebuildCommands()
@@ -257,14 +263,14 @@ func (r *Router) Plugins() []Plugin {
 	return plugins
 }
 
-// ServiceRoutes 返回活跃插件和可唤醒注册快照的服务声明副本，不触发唤醒。
-func (r *Router) ServiceRoutes() map[string][]*pb.RouteDescriptor {
+// CallableRoutes 返回活跃插件和可唤醒快照中指定类别的路由副本，不触发唤醒。
+func (r *Router) CallableRoutes(kind pb.RouteKind) map[string][]*pb.RouteDescriptor {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	result := make(map[string][]*pb.RouteDescriptor)
 	for id, source := range r.routeSourcesLocked() {
 		for _, route := range source.routes {
-			if route.GetKind() == pb.RouteKind_ROUTE_KIND_SERVICE {
+			if route.GetKind() == kind {
 				result[id] = append(result[id], proto.CloneOf(route))
 			}
 		}

@@ -2,6 +2,7 @@ package manage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,51 +64,59 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 				}
 				items = append(items, item)
 			}
-			// 安装替换持有 catalog 后再锁新旧组件，批量写入沿用相同的锁层级。
-			s.catalog.Lock()
-			defer s.catalog.Unlock()
 		}
 
-		// 1. 按固定顺序持有涉及组件的管理锁，避免相反顺序的批量请求互锁。
-		ids := make([]string, 0, len(items))
-		for _, item := range items {
-			ids = append(ids, item.PluginID)
-		}
-		slices.Sort(ids)
-		for _, id := range slices.Compact(ids) {
-			unlock := s.lock(id)
-			defer unlock()
-		}
-
-		// 2. 全部项在写入前校验，数据库事务再保证保存时的原子性。
-		rows := make([]state.ToolPolicy, 0, len(items))
-		for index, item := range items {
-			row, err := s.checkToolPolicy(r, item)
-			if err != nil {
-				if request.Items != nil {
-					var detail *validate.Error
-					errors.As(failure(err), &detail)
-					code := detail.Code
-					if detail.Code == pb.ErrorCode_ERROR_CODE_NOT_FOUND || detail.Code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
-						code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
-					}
-					err = &validate.Error{Code: code, Message: fmt.Sprintf("items[%d]: %s", index, detail.Message)}
-				}
-				respond(w, nil, err)
-				return
-			}
-			rows = append(rows, row)
-		}
-		respond(w, struct{}{}, s.opt.Tools.SetPolicy(r.Context(), rows...))
+		respond(w, struct{}{}, s.putToolPolicies(r.Context(), items, request.Items != nil))
 	})
 }
 
+// putToolPolicies 按安装替换的锁顺序校验并提交策略；批量请求保留条目索引与错误码映射。
+func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate, batch bool) error {
+	// 1. 批量先持有 catalog，再按组件 ID 顺序加锁。
+	if batch {
+		s.catalog.Lock()
+		defer s.catalog.Unlock()
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.PluginID)
+	}
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		unlock := s.lock(id)
+		defer unlock()
+	}
+
+	// 2. 写入前校验全部条目，沿用全局策略事务。
+	rows := make([]state.ToolPolicy, 0, len(items))
+	for index, item := range items {
+		row, err := s.checkToolPolicy(ctx, item)
+		if err != nil {
+			if !batch {
+				return err
+			}
+
+			var detail *validate.Error
+			errors.As(failure(err), &detail)
+			code := detail.Code
+			if code == pb.ErrorCode_ERROR_CODE_NOT_FOUND || code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+				code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
+			}
+			return &validate.Error{Code: code, Message: fmt.Sprintf("items[%d]: %s", index, detail.Message)}
+		}
+
+		rows = append(rows, row)
+	}
+
+	return s.opt.Tools.SetPolicy(ctx, rows...)
+}
+
 // checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
-func (s *Service) checkToolPolicy(r *http.Request, item toolPolicyUpdate) (state.ToolPolicy, error) {
+func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (state.ToolPolicy, error) {
 	row := state.ToolPolicy{PluginID: item.PluginID, Service: item.Service}
 	if !validate.IsServiceName(item.Service) {
 		// 操作名独立于 Service 语法，只接纳目录已记录的完整名字。
-		entries, err := s.opt.Tools.Policies(r.Context())
+		entries, err := s.opt.Tools.Policies(ctx)
 		if err != nil {
 			return row, err
 		}
@@ -129,7 +138,7 @@ func (s *Service) checkToolPolicy(r *http.Request, item toolPolicyUpdate) (state
 	default:
 		return row, invalid("unknown tool policy")
 	}
-	_, err := s.installed(r.Context(), item.PluginID)
+	_, err := s.installed(ctx, item.PluginID)
 	return row, err
 }
 

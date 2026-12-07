@@ -236,8 +236,11 @@ var profileSessionAccessSchema string
 //go:embed config_revision.sql
 var configRevisionSchema string
 
+//go:embed default_profile_tools.sql
+var defaultProfileToolsSchema string
+
 // migrations 保留已发布的初始迁移，后续结构按下标顺序追加。
-var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema, configRevisionSchema}
+var migrations = []string{initialSchema, commandMenuSchema, profileSessionAccessSchema, configRevisionSchema, defaultProfileToolsSchema}
 
 // migrate 只在全新文件上从版本 0 开始；已有文件的 schema_version 表已由 verify 确认存在。
 func (s *Store) migrate(ctx context.Context, fresh bool) error {

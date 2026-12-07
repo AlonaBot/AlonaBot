@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -48,6 +49,7 @@ type runningComponent struct {
 	released       bool
 	attached       chan struct{} // 本 Session 的 Router/Scheduler 装配完成后关闭，发布 attachErr。
 	attachErr      error
+	attachment     sync.Once
 }
 
 // exited 返回资源运行端的首次退出信号。
@@ -91,7 +93,7 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 	r.attached = make(chan struct{})
 	bound := a.mux.For(r.caller)
 	shared := func(ctx context.Context, in *wire.Inbound) wire.Response {
-		if r.activity {
+		if r.activity || in.Target == wire.ServiceToolSyncOperations || in.Target == wire.ServiceToolOperationPolicies {
 			select { // 发布装配结果后再读取本次 Instance，覆盖插件主动发起的所有业务。
 			case <-r.attached:
 			case <-ctx.Done():
@@ -141,8 +143,7 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 // attach 将本次 Session 发布到业务分发表。
 func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
 	defer func() {
-		r.attachErr = err
-		close(r.attached)
+		r.completeAttachment(err)
 		if err == nil && r.activity {
 			a.waker.Ready(r.process)
 		}
@@ -171,6 +172,16 @@ func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
 		return r.remote.Bind(ctx, r.instance, r.caller)
 	}
 	return nil
+}
+
+// completeAttachment 发布本次装配的唯一结果，供业务请求读取；握手尚未创建入口时没有等待者。
+func (r *runningComponent) completeAttachment(err error) {
+	if r.attached != nil {
+		r.attachment.Do(func() {
+			r.attachErr = err
+			close(r.attached)
+		})
+	}
 }
 
 // detach 撤销当前槽已经发布的业务入口，允许 Supervisor 在逐插件锁内直接调用。

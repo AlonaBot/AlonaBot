@@ -14,6 +14,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
 
+var errAttachmentAbandoned = errors.New("plugin session stopped before attachment")
+
 // Stop 归还指定组件的运行槽，或将清理失败保留为下一次启动的门禁。
 // 调用方持有运行操作；已休眠的组件也要撤销保留的调度。
 func (c *Runtime) Stop(id string, reason pb.StopReason) error {
@@ -43,6 +45,8 @@ func (c *Runtime) StopManaged(ctx context.Context, id string, reason pb.StopReas
 
 // stop 按当前资源种类等待退出，落盘失败随结果返回，资源归还由清理结果决定。
 func (c *Runtime) stop(r *runningComponent, t0 time.Time, timing host.StopTiming, reason pb.StopReason, lastActivityAt *time.Time) error {
+	r.completeAttachment(errAttachmentAbandoned)
+
 	var preparationErr error
 	if cleanup := r.exitCleanup; cleanup != nil {
 		if lastActivityAt != nil {
@@ -157,6 +161,7 @@ func (c *Runtime) finishInProcess(r *runningComponent, reason pb.StopReason) err
 
 // degrade 保留已提交代次的失败诊断，撤销入口并触发同一次退出清理。
 func (c *Runtime) degrade(r *runningComponent, failure error) error {
+	r.completeAttachment(failure)
 	r.failure = failure
 	r.instance.Degrade(failure)
 	c.detach(r)

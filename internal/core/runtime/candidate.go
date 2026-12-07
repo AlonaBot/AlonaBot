@@ -52,8 +52,15 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 
 	// 2. 提交返回进程所有权，激活失败也登记诊断并交给退出观察者。
 	kind := operation.Type
+	keepRunning := r.KeepRunning()
+	if !keepRunning {
+		// 停用候选仍会激活。提前拒绝装配等待，避免首个业务请求阻塞排空。
+		running.completeAttachment(errAttachmentAbandoned)
+	}
+
 	process, err := j.Commit(ctx, r)
 	if process == nil {
+		running.completeAttachment(err)
 		return nil, err
 	}
 	c.handoff(running, process)
@@ -65,7 +72,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 			c.router.RemoveRouteSnapshot(id)
 		}
 	}
-	if !r.KeepRunning() {
+	if !keepRunning {
 		// 提交只切换权威代次；先停止候选，之后显式 enable 才建立业务 Session。
 		if stopErr := c.Stop(id, pb.StopReason_STOP_REASON_DISABLE); stopErr != nil {
 			return running, errors.Join(err, stopErr)
@@ -74,6 +81,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	}
 	if running.instance.State() == host.StateDegraded {
 		running.failure = running.instance.Err()
+		running.completeAttachment(running.failure)
 		c.publish(running)
 		return running, err
 	}

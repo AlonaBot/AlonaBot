@@ -8,6 +8,7 @@
 | `sdk/agent/goal` | `Create/Get/List/Pause/Resume/Cancel` → `@agent/goal.create/get/list/pause/resume/cancel` |
 | `sdk/agent/goal` | `Checker(owner,id)` → 本插件 `goal.checker.<id>` |
 | `sdk/rpc` | `Discover` → `core.service.discover`；流式初始调用 → `core.service.stream.call`；提供方增量 → `core.service.stream.emit`；接收方回调 → `sdk.service.stream.delta` |
+| `sdk/tool` | `List` → `core.tool.list`；`Invoke` → `core.tool.invoke`；`Confirm`、`ConfirmRequired` → `core.tool.confirm`；`SyncOperations` → `core.tool.sync_operations`；`OperationPolicies` → `core.tool.operation_policies` |
 
 `rpc.JSON` 与 `StreamJSON` 的 target 使用 `plugin_id/service_name`；服务端以 `/service_name` 声明本插件自有服务，身份由 Core 的认证 Session 决定。稳定 ID 必须非空并使最终服务名满足既有命名规则。完整与流式模式分别登记目标；LLM 与 Run 的流式服务名追加 `.stream`。`rpc.RegisterStream` 的 Handler 需要流式调用上下文。
 

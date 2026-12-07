@@ -67,4 +67,6 @@ Run 的工作上下文保存在当前版本调用内。聊天历史的读取与�
 
 调用回调返回错误时取消当前版本生成／Run，错误随部分结果返回。SDK 的相关编解码路径须保留协议已有的 `payload + error` 语义。
 
-通过 `tool.Confirm` 提交的操作缺省为 `ALLOW`，直接返回且不发送确认消息，无 Actor 的调用同样适用。管理员通过 `/api/v1/tools/policies` 设置的覆盖与配置文件策略继续生效；`CONFIRM` 要求可信 Actor 与目标。工具服务继续采用自身声明的缺省策略。
+插件可在 `Plugin.OnActivated` 内用 `tool.SyncOperations(ctx, []tool.OperationSpec{…})` 同步托管操作。运行期目录变化时重新提交完整清单。常规 Agent 调用进入一轮时，用 `tool.OperationPolicies(ctx)` 获取当前会话的策略，构建模型工具目录时过滤 `tool.PolicyDeny`。执行时用 `tool.Confirm` 核对策略。同步完成前，尚未登记的操作在没有覆盖时缺省为 ALLOW。声明可指定 ALLOW 或 CONFIRM。必须确认的操作使用 `tool.ConfirmRequired`，即使目录尚未同步或生效策略为 ALLOW 也要求可信 Actor 和目标。独立工具通过 `tool.List` 查询，列表已过滤 DENY。
+
+`OnActivated` 在协议就绪后异步执行，组件可在其 context 内调用 SDK 固定服务。停止或断链时 SDK 取消该 context，等到回调返回或原停止截止后执行停止回调。
