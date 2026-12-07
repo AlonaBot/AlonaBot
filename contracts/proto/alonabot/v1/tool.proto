@@ -94,3 +94,34 @@ message ToolConfirmRequest {
 
 // ToolConfirmResponse 表示用户允许本次操作。
 message ToolConfirmResponse {}
+
+// ToolOperationSpec 声明组件当前可由 Core 策略管控的操作。
+message ToolOperationSpec {
+  // 组件内稳定的操作名，例如 agent/shell 或 mcp/<server>/<tool>。
+  string name = 1;
+  // 仅允许 ALLOW 或 CONFIRM；未指定时按 ALLOW 处理。
+  ToolPolicy default_policy = 2;
+  ToolEffect effect = 3;
+}
+
+// ToolSyncOperationsRequest 整份替换调用插件当前声明的操作目录。
+message ToolSyncOperationsRequest {
+  repeated ToolOperationSpec operations = 1;
+}
+
+// ToolSyncOperationsResponse 表示操作目录同步完成。
+message ToolSyncOperationsResponse {}
+
+// ToolOperationPolicy 返回单条操作在当前会话配置文件下的生效策略。
+message ToolOperationPolicy {
+  string name = 1;
+  ToolPolicy policy = 2;
+}
+
+// ToolOperationPoliciesRequest 查询调用插件自身已知操作在当前会话下的生效策略。
+message ToolOperationPoliciesRequest {}
+
+// ToolOperationPoliciesResponse 按操作名字典序返回当前生效策略。
+message ToolOperationPoliciesResponse {
+  repeated ToolOperationPolicy policies = 1;
+}

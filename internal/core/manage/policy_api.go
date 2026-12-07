@@ -75,6 +75,10 @@ type invalidCommandName struct {
 }
 type commandPolicy struct {
 	RouteID          string               `json:"route_id"`
+	Match            string               `json:"match"`
+	Regex            string               `json:"regex,omitempty"`
+	Patterns         []string             `json:"patterns,omitempty"`
+	IgnoreCase       bool                 `json:"ignore_case,omitempty"`
 	Descriptions     map[string]string    `json:"descriptions,omitempty"`
 	Enabled          bool                 `json:"enabled"`
 	Permissions      []string             `json:"permissions"`
@@ -170,11 +174,7 @@ func (s *Service) commandRoutes(ctx context.Context, id string) ([]*pb.RouteDesc
 	if _, err := s.installed(ctx, id); err != nil {
 		return nil, err
 	}
-	plugin, ok := s.opt.Router.Plugin(id)
-	if !ok {
-		return []*pb.RouteDescriptor{}, nil
-	}
-	return plugin.Routes(), nil
+	return s.opt.Router.PluginRoutes(id), nil
 }
 
 // readPolicies 汇总命令覆盖、有效名称与冲突，读取失败时保留已取得的部分结果。
@@ -226,12 +226,28 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		if err != nil {
 			return result, err
 		}
-		view := commandPolicy{RouteID: route.GetRouteId(), Enabled: enabled, Permissions: permissions, DeclaredNames: [][]string{}, EffectiveNames: [][]string{}, InvalidNames: []invalidCommandName{}}
-		view.Descriptions = router.CommandDescriptions(catalog, result.DefaultLocale, route.GetCommand().GetPath(), route.GetCommand().GetDescription())
+		spec := route.GetCommand()
+		view := commandPolicy{
+			RouteID:        route.GetRouteId(),
+			Match:          commandMatchName(spec.GetMatch()),
+			Enabled:        enabled,
+			Permissions:    permissions,
+			DeclaredNames:  [][]string{},
+			EffectiveNames: [][]string{},
+			InvalidNames:   []invalidCommandName{},
+		}
+		switch spec.GetMatch() {
+		case pb.CommandMatch_COMMAND_MATCH_REGEX:
+			view.Regex = spec.GetRegex()
+		case pb.CommandMatch_COMMAND_MATCH_KEYWORD, pb.CommandMatch_COMMAND_MATCH_STARTSWITH, pb.CommandMatch_COMMAND_MATCH_ENDSWITH, pb.CommandMatch_COMMAND_MATCH_FULLMATCH:
+			view.Patterns = slices.Clone(spec.GetPatterns())
+			view.IgnoreCase = spec.GetIgnoreCase()
+		}
+		view.Descriptions = router.CommandDescriptions(catalog, result.DefaultLocale, spec.GetPath(), spec.GetDescription())
 		_, view.HasNamesOverride = names[view.RouteID]
-		if route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
-			view.DeclaredNames = append(view.DeclaredNames, route.GetCommand().GetPath())
-			for _, alias := range route.GetCommand().GetAliases() {
+		if spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
+			view.DeclaredNames = append(view.DeclaredNames, spec.GetPath())
+			for _, alias := range spec.GetAliases() {
 				view.DeclaredNames = append(view.DeclaredNames, alias.GetPath())
 			}
 			view.EffectiveNames = effectiveCommandNames(index, id, view.RouteID, append(slices.Clone(view.DeclaredNames), names[view.RouteID]...))
@@ -275,4 +291,26 @@ func effectiveCommandNames(index *router.CommandIndex, id, routeID string, paths
 		}
 	}
 	return [][]string{}
+}
+
+// commandMatchName 将协议匹配方式转换为管理 API 名称。
+func commandMatchName(match pb.CommandMatch) string {
+	switch match {
+	case pb.CommandMatch_COMMAND_MATCH_PATH:
+		return "path"
+	case pb.CommandMatch_COMMAND_MATCH_REGEX:
+		return "regex"
+	case pb.CommandMatch_COMMAND_MATCH_KEYWORD:
+		return "keyword"
+	case pb.CommandMatch_COMMAND_MATCH_STARTSWITH:
+		return "startswith"
+	case pb.CommandMatch_COMMAND_MATCH_ENDSWITH:
+		return "endswith"
+	case pb.CommandMatch_COMMAND_MATCH_FULLMATCH:
+		return "fullmatch"
+	case pb.CommandMatch_COMMAND_MATCH_RAW:
+		return "raw"
+	default:
+		return ""
+	}
 }

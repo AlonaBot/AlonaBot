@@ -206,6 +206,7 @@ func (c *Runtime) cleanExternalExit(event componentExit) {
 	cleanup := &exitCleanup{done: make(chan struct{})}
 	r.exitCleanup, event.cleanup = cleanup, cleanup
 	deadline := time.Now().Add(c.values.StopTotal)
+	r.completeAttachment(errAttachmentAbandoned)
 
 	if process != nil {
 		_ = r.instance.Session.Close()

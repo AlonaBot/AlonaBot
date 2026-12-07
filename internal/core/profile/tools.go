@@ -42,6 +42,10 @@ func (s *Service) ToolPolicy(id, pluginID, name string, operation bool) (policy 
 			break
 		}
 	}
+	if id == Default {
+		return policy, enabled, nil
+	}
+
 	for _, row := range s.snapshot.Tools {
 		if row.ProfileID != id || row.PluginID != pluginID || row.Name != name || row.Operation != operation {
 			continue
@@ -89,14 +93,19 @@ func toolKey(item ToolPolicy) string {
 	return item.Tool + "/tool"
 }
 
-// PutTools 校验全部条目后原子更新所列策略，inherit 删除对应覆盖。
+// PutTools 原子更新非默认配置文件的工具与操作策略，inherit 删除覆盖。
 func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies) error {
 	if _, err := s.find(id); err != nil {
 		return err
 	}
+	if id == Default {
+		return invalid("default profile tool policies use the global tool policy endpoint")
+	}
 	if policies.Items == nil {
 		return invalid("items array is required")
 	}
+
+	// 1. 先校验全部策略、身份与安装记录。
 	rows := make([]state.ProfileTool, 0, len(policies.Items))
 	for _, item := range policies.Items {
 		switch item.Policy {
@@ -125,6 +134,8 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 		}
 		rows = append(rows, row)
 	}
+
+	// 2. 按工具或操作身份原子更新配置文件。
 	if err := s.opt.Store.PutProfileTools(ctx, rows); err != nil {
 		return err
 	}

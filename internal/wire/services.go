@@ -101,6 +101,12 @@ const ServiceToolInvoke = "core.tool.invoke"
 // ServiceToolConfirm 指定操作的用户确认服务。
 const ServiceToolConfirm = "core.tool.confirm"
 
+// ServiceToolSyncOperations 指定组件动态同步操作目录的服务。
+const ServiceToolSyncOperations = "core.tool.sync_operations"
+
+// ServiceToolOperationPolicies 指定查询调用插件操作生效策略的服务。
+const ServiceToolOperationPolicies = "core.tool.operation_policies"
+
 // ServiceTaskSet 创建或替换动态实例。
 const ServiceTaskSet = "core.task.set"
 

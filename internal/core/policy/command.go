@@ -152,7 +152,7 @@ func storedScope(key string) (Scope, error) {
 	}
 }
 
-// CheckCommand 按全局禁止、逐层启用与最近显式权限判定当前命令。
+// CheckCommand 核对全局禁止、会话访问与路由权限；命令额外应用各层策略覆盖。
 // 每次检查读取同一状态库快照；返回 nil 放行，读取失败返回 INTERNAL。
 func (p *Policy) CheckCommand(ctx context.Context, pluginID string, route *pb.RouteDescriptor, actor *pb.Actor, target *pb.Target) *pb.ErrorInfo {
 	// 1. 全局禁止优先，管理员身份与空权限集合都不能绕过。
@@ -207,6 +207,10 @@ func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.Ro
 
 // commandState 按插件、命令组和路由的顺序计算命令启用状态与权限覆盖。
 func commandState(rows []state.CommandPolicy, route *pb.RouteDescriptor) (bool, []string) {
+	if route.GetKind() != pb.RouteKind_ROUTE_KIND_COMMAND {
+		return route.GetDefaultEnabled(), route.GetRequiredPermissions()
+	}
+
 	overrides := make(map[string]state.CommandPolicy, len(rows))
 	for _, row := range rows {
 		overrides[row.Scope] = row

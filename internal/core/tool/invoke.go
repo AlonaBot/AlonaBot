@@ -23,6 +23,7 @@ import (
 // InvokeOptions 提供工具转发与 Core 直接确认所需的装配依赖。
 type InvokeOptions struct {
 	Dispatch           func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response
+	EnsureActive       func(context.Context, string, int64) (func(), error)
 	Adapters           *adapter.Registry
 	Buttons            *buttons.Service
 	CheckSessionAccess func(context.Context, *pb.Target) *pb.ErrorInfo
@@ -38,7 +39,7 @@ func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
 }
 
-// invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；确认后只允许原 Session 和原路由。
+// invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；在线提供方只允许原 Session 和原路由，休眠提供方只允许唤醒后的同代次同路由。
 func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) (result wire.Response) {
 	defer func() {
 		if ctx.Err() != nil && result.Payload.SchemaID == "" {
@@ -46,18 +47,16 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		}
 	}()
 
-	// 1. 从同一次 Attach 捕获提供方身份及冻结声明，再读取本次调用的策略。
+	// 1. 固定在线绑定或可唤醒快照的声明，先完成访问和策略检查。
 	request := &pb.ToolInvokeRequest{}
 	if err := decodeRequest(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
 	parent := in.ParentAttach.(*router.Invocation)
 	pluginID, name, _ := strings.Cut(request.GetName(), "/")
-	plugin, destination, ok := i.catalog.router.PluginSession(pluginID)
-	if !ok || !plugin.Activated() {
-		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
-	}
-	route := toolRoute(plugin, name)
+	routes, destination, generation := i.catalog.router.CallablePluginRoutes(pluginID)
+
+	route := toolRoute(routes, name)
 	if route == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
 	}
@@ -110,18 +109,46 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return contextFailure(ctx)
 	}
 
-	// 4. 复核原绑定后才返回点击结果；Broker 在登记派发时再次复核两个 Session。
-	if source, current := i.catalog.router.PluginFor(caller); !current || !source.Activated() {
+	// 4. 复核原调用方与提供方。确认通过后才允许唤醒，在线提供方仍绑定原 Session。
+	if plugin, current := i.catalog.router.PluginFor(caller); !current || !plugin.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "caller session is no longer active")
 	}
+
+	if generation != "" {
+		if decision != nil {
+			return wire.Response{Err: decision}
+		}
+		if !i.matchesSnapshot(pluginID, generation, name, route) {
+			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed tool route changed before wake")
+		}
+
+		release, err := i.options.EnsureActive(ctx, pluginID, int64(len(arguments)))
+		if err != nil {
+			code := wire.CodeOf(err)
+			if code == pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
+				code = pb.ErrorCode_ERROR_CODE_UNAVAILABLE
+			}
+
+			return failure(code, err.Error())
+		}
+		defer release()
+
+		var ok bool
+		destination, ok = i.catalog.router.Caller(pluginID)
+		if !ok || destination.GenerationID != generation || !i.matchesSnapshot(pluginID, generation, name, route) {
+			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed tool route or generation changed during wake")
+		}
+	}
+
 	current, ok := i.catalog.router.PluginFor(destination)
-	if !ok || !current.Activated() || !proto.Equal(toolRoute(current, name), route) {
+	if !ok || !current.Activated() || !proto.Equal(toolRoute(current.Routes(), name), route) {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "tool route or session changed before dispatch")
 	}
 	if decision != nil {
 		return wire.Response{Err: decision}
 	}
 
+	// 5. Broker 登记调用时再次核对两个 Session，保留部分结果与原错误。
 	response := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" {
 		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes)})
@@ -131,6 +158,12 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		response.Payload = encoded.Payload
 	}
 	return response
+}
+
+// matchesSnapshot 核对当前提交快照的代次与本次已确认的工具声明。
+func (i *invoker) matchesSnapshot(pluginID, generation, name string, route *pb.RouteDescriptor) bool {
+	current, routes, ok := i.catalog.router.RouteSnapshot(pluginID)
+	return ok && current == generation && proto.Equal(toolRoute(routes, name), route)
 }
 
 // checkToolArguments 校验 JSON 对象与工具输入 Schema；公开错误不包含参数原文。
@@ -160,9 +193,21 @@ func checkToolArguments(ctx context.Context, name string, route *pb.RouteDescrip
 
 // decodeRequest 校验父附件与载荷契约并解码 request；解码失败时调用方丢弃 request。
 func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
-	if parent, ok := in.ParentAttach.(*router.Invocation); in.ParentCallID == 0 || !ok || parent == nil {
+	if in.ParentCallID == 0 {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "tool operation requires an active parent call").Err
 	}
+
+	return decodeCatalogRequest(in, request)
+}
+
+// decodeCatalogRequest 校验可选父附件与固定服务的 Protobuf 载荷。
+func decodeCatalogRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
+	if in.ParentCallID != 0 {
+		if parent, ok := in.ParentAttach.(*router.Invocation); !ok || parent == nil {
+			return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "tool operation requires an active parent call").Err
+		}
+	}
+
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != schemaVersion {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unexpected tool request schema").Err
 	}

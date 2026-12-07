@@ -15,14 +15,16 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// activation 跟踪 ACTIVATE → OnReady → ACTIVATED 与本地 ready gate。
+// activation 跟踪激活、ready gate 与当前 Session 的生命周期回调。
 type activation struct {
-	l       launch
-	ack     *pb.HelloAck // 握手结果，提供 Session ID、协商版本与 Bootstrap
-	onReady func(context.Context) error
-	onSleep func(context.Context) error
-	onStop  func(context.Context) error
-	sess    *wire.Session // 激活后使用的 Session
+	l             launch
+	ack           *pb.HelloAck // 握手结果，提供 Session ID、协商版本与 Bootstrap
+	onReady       func(context.Context) error
+	onActivated   func(context.Context)
+	activatedDone chan struct{} // 在 readyMu 内发布，回调返回时关闭。
+	onSleep       func(context.Context) error
+	onStop        func(context.Context) error
+	sess          *wire.Session // 激活后使用的 Session
 
 	readyMu sync.Mutex    // 同步激活结果发布与首条业务准入
 	ready   atomic.Bool   // ready gate：ACTIVATED 完整写出后才为 true
@@ -134,6 +136,20 @@ func (a *activation) runOnReady(m *pb.Activate) {
 		return
 	}
 	a.ready.Store(true)
+
+	// 3. 业务门禁打开后登记异步回调，使紧随其后的停止能够等到它退出。
+	if a.onActivated != nil && a.l.runtime.beginCallback() {
+		a.activatedDone = make(chan struct{})
+		go func() {
+			defer close(a.activatedDone)
+			defer a.l.runtime.callbacks.Done()
+			_ = runLifecycleCallback(a.lifetime, "OnActivated", a.ack.GetSessionId(), func(ctx context.Context) error {
+				a.onActivated(ctx)
+				return nil
+			})
+		}()
+	}
+
 	close(a.readyCh)
 }
 
@@ -168,7 +184,21 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 		a.stopLifetime()
 		go a.l.closeHTTP(deadline)
 
-		// 2. 关闭回调共享独立的截止 context，最多等到 deadline。
+		// 2. 给已取消的激活回调留出原停止预算，逾期继续关闭。
+		a.readyMu.Lock()
+		activatedDone := a.activatedDone
+		a.readyMu.Unlock()
+		if activatedDone != nil {
+			timer := time.NewTimer(time.Until(deadline))
+			select {
+			case <-activatedDone:
+			case <-timer.C:
+				componentLogger(a.l.runtime.ctx).Warn("Stopped waiting for OnActivated because the stop deadline elapsed")
+			}
+			timer.Stop()
+		}
+
+		// 3. 关闭回调共享独立的截止 context，最多等到 deadline。
 		ctx, cancel := context.WithDeadline(a.l.runtime.ctx, deadline)
 		done := make(chan struct{})
 		if !a.l.runtime.beginCallback() {
@@ -198,7 +228,7 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 			componentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
 		}
 
-		// 3. 关闭 Session 并通知 serve 返回。
+		// 4. 关闭 Session 并通知 serve 返回。
 		_ = a.sess.Close()
 		close(a.finished)
 	})
@@ -246,7 +276,7 @@ func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *re
 			err = errors.Join(err, l.runtime.database.Close())
 		}
 	}()
-	a := &activation{l: l, ack: ack, onReady: root.onReady, onSleep: root.onSleep, onStop: root.onStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
+	a := &activation{l: l, ack: ack, onReady: root.onReady, onActivated: root.onActivated, onSleep: root.onSleep, onStop: root.onStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
 	a.lifetime, a.stopLifetime = context.WithCancel(l.runtime.ctx)
 	limits := ack.GetBootstrap().GetSessionLimits()
 	a.sess = wire.New(conn, wire.Options{

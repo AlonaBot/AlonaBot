@@ -37,7 +37,16 @@ const (
 	PolicyAllow Policy = "allow"
 	// PolicyConfirm 要求用户确认。
 	PolicyConfirm Policy = "confirm"
+	// PolicyDeny 禁止调用。
+	PolicyDeny Policy = "deny"
 )
+
+// OperationSpec 描述组件通过 Core 策略管控的动态操作声明。
+type OperationSpec struct {
+	Name          string
+	DefaultPolicy Policy
+	Effect        Effect
+}
 
 // Info 保存 Core 返回的可调用工具描述。
 type Info struct {
@@ -92,6 +101,63 @@ func ConfirmRequired(ctx context.Context, operation, summary string, effect Effe
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
 	}
 	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect), RequireConfirmation: true}, &pb.ToolConfirmResponse{})
+}
+
+// SyncOperations 整份替换当前组件向 Core 声明的操作目录，使管理页与配置文件在首次执行前即可见并配置策略。
+func SyncOperations(ctx context.Context, operations []OperationSpec) error {
+	// 1. 将公开策略转换为协议枚举，拒绝组件不能声明的缺省值。
+	request := &pb.ToolSyncOperationsRequest{Operations: make([]*pb.ToolOperationSpec, 0, len(operations))}
+	for _, op := range operations {
+		if op.Name == "" {
+			return errcode.InvalidArgument.New("operation name is required")
+		}
+		if op.Effect < Unspecified || op.Effect > Destructive {
+			return errcode.InvalidArgument.Errorf("unknown tool effect %d", op.Effect)
+		}
+		var defaultPolicy pb.ToolPolicy
+		switch op.DefaultPolicy {
+		case "", PolicyAllow:
+			defaultPolicy = pb.ToolPolicy_TOOL_POLICY_ALLOW
+		case PolicyConfirm:
+			defaultPolicy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
+		default:
+			return errcode.InvalidArgument.Errorf("unsupported operation default policy %q", op.DefaultPolicy)
+		}
+		request.Operations = append(request.Operations, &pb.ToolOperationSpec{
+			Name:          op.Name,
+			DefaultPolicy: defaultPolicy,
+			Effect:        pb.ToolEffect(op.Effect),
+		})
+	}
+
+	// 2. 经当前 Session 整份提交；空清单撤回上次声明。
+	_, err := registry.Proto[*pb.ToolSyncOperationsRequest, *pb.ToolSyncOperationsResponse](wire.ServiceToolSyncOperations).Call(ctx, request)
+	return err
+}
+
+// OperationPolicies 查询当前组件已知操作在本次会话配置文件下的生效策略。
+func OperationPolicies(ctx context.Context) (map[string]Policy, error) {
+	// 1. 保留可信父调用，后台请求使用 Core 的默认配置文件。
+	result, err := registry.Proto[*pb.ToolOperationPoliciesRequest, *pb.ToolOperationPoliciesResponse](wire.ServiceToolOperationPolicies).Call(ctx, &pb.ToolOperationPoliciesRequest{})
+	if err != nil {
+		return nil, err
+	}
+
+	// 2. 保留 DENY，供调用方在构建工具目录时过滤。
+	policies := make(map[string]Policy, len(result.GetPolicies()))
+	for _, entry := range result.GetPolicies() {
+		switch entry.GetPolicy() {
+		case pb.ToolPolicy_TOOL_POLICY_ALLOW:
+			policies[entry.GetName()] = PolicyAllow
+		case pb.ToolPolicy_TOOL_POLICY_CONFIRM:
+			policies[entry.GetName()] = PolicyConfirm
+		case pb.ToolPolicy_TOOL_POLICY_DENY:
+			policies[entry.GetName()] = PolicyDeny
+		default:
+			return nil, &sdk.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected operation policy %d for %q", entry.GetPolicy(), entry.GetName())}
+		}
+	}
+	return policies, nil
 }
 
 // callTool 绑定活跃父调用并解码工具操作结果；保留同帧返回的调用错误。

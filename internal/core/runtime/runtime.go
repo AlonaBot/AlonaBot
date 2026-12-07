@@ -188,6 +188,9 @@ func (c *Runtime) launch(ctx context.Context, r *runningComponent, spec supervis
 	spec.Acquired = c.acquireProcess(r)
 	spec.Detach = func() { c.detach(r) }
 	running, err := supervisor.Launch(ctx, c.store, spec)
+	if err != nil {
+		r.completeAttachment(err)
+	}
 	if running != nil {
 		c.handoff(r, running)
 	} else {

@@ -774,6 +774,12 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"result_json"}, []protoreflect.Kind{protoreflect.StringKind}},
 		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolConfirmResponse{}, nil, nil},
+		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
+		{&pb.ToolSyncOperationsRequest{}, []protoreflect.Name{"operations"}, []protoreflect.Kind{protoreflect.MessageKind}},
+		{&pb.ToolSyncOperationsResponse{}, nil, nil},
+		{&pb.ToolOperationPolicy{}, []protoreflect.Name{"name", "policy"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind}},
+		{&pb.ToolOperationPoliciesRequest{}, nil, nil},
+		{&pb.ToolOperationPoliciesResponse{}, []protoreflect.Name{"policies"}, []protoreflect.Kind{protoreflect.MessageKind}},
 	} {
 		t.Run(string(c.message.ProtoReflect().Descriptor().Name()), func(t *testing.T) {
 			fields := c.message.ProtoReflect().Descriptor().Fields()
@@ -782,7 +788,7 @@ func TestToolFieldNumbers(t *testing.T) {
 			}
 			for i, name := range c.names {
 				f := fields.ByNumber(protoreflect.FieldNumber(i + 1))
-				repeated := name == "tools" || name == "allowlist_plugin_ids"
+				repeated := name == "tools" || name == "allowlist_plugin_ids" || name == "operations" || name == "policies"
 				if f == nil || f.Name() != name || f.Kind() != c.kinds[i] || f.IsList() != repeated {
 					t.Fatalf("field %d = %v, want %s (%s, repeated=%v)", i+1, f, name, c.kinds[i], repeated)
 				}
@@ -801,6 +807,14 @@ func TestToolFieldNumbers(t *testing.T) {
 					}
 					if name == "tool" && !f.Options().(*descriptorpb.FieldOptions).GetDeprecated() {
 						t.Error("ServiceSpec.tool must be marked deprecated")
+					}
+				case "operations":
+					if f.Message().FullName() != "alonabot.v1.ToolOperationSpec" {
+						t.Errorf("operations message = %s, want ToolOperationSpec", f.Message().FullName())
+					}
+				case "policies":
+					if f.Message().FullName() != "alonabot.v1.ToolOperationPolicy" {
+						t.Errorf("policies message = %s, want ToolOperationPolicy", f.Message().FullName())
 					}
 				case "access":
 					if _, tool := c.message.(*pb.ToolSpec); tool && f.Enum().FullName() != "alonabot.v1.ToolAccess" {

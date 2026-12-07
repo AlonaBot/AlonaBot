@@ -44,6 +44,7 @@ type Plugin struct {
 	jobSubPlugins   map[string]string
 	onStart         func(context.Context) error
 	onReady         func(context.Context) error
+	onActivated     func(context.Context)
 	onSleep         func(context.Context) error
 	onStop          func(context.Context) error
 	onConfigLoad    config.Loader
@@ -114,6 +115,12 @@ func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart")
 
 // OnReady 登记 ACTIVATE 后、ACTIVATED 之前执行的回调。
 func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady"); p.onReady = fn }
+
+// OnActivated 登记 ACTIVATED 写出且 Session 就绪后异步执行的回调。Session 停止或断链时取消回调的 context，并等到回调返回或本次停止截止。
+func (p *Plugin) OnActivated(fn func(context.Context)) {
+	p.callback("OnActivated")
+	p.onActivated = fn
+}
 
 // OnSleep 登记 IDLE 停止时先于 OnStop 执行的回调，共享停止截止。
 func (p *Plugin) OnSleep(fn func(context.Context) error) { p.callback("OnSleep"); p.onSleep = fn }

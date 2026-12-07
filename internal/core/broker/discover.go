@@ -72,7 +72,7 @@ func (b *Broker) discover(ctx context.Context, c router.Caller, in *wire.Inbound
 	// 2. 遍历服务声明副本（含可唤醒的休眠插件，不触发唤醒），先按请求的输入、输出 Schema 过滤，
 	// 再用与真实服务调用相同的 [Broker.callable] 去掉调用方无权调用的服务。
 	response := &pb.ServiceDiscoverResponse{}
-	for id, routes := range b.router.ServiceRoutes() {
+	for id, routes := range b.router.CallableRoutes(pb.RouteKind_ROUTE_KIND_SERVICE) {
 		for _, route := range routes {
 			if request.GetInputSchemaId() != "" && route.GetInputSchemaId() != request.GetInputSchemaId() ||
 				request.GetInputSchemaVersion() != 0 && route.GetInputSchemaVersion() != request.GetInputSchemaVersion() ||

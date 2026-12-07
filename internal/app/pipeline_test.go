@@ -831,7 +831,7 @@ func pipelineHookPlugin(p *sdk.Plugin, mode string) {
 			_, err := c.Send(message.Chain{message.Text("keyboard"), message.Buttons([]message.Button{pipelineAction.Button("Choose", pipelineButtonValue{Choice: "kept"})})})
 			return err
 		})
-		buttonapi.On(p, pipelineAction).Permission(permissionapi.User).Handle(func(c *sdk.EventContext, value pipelineButtonValue) error {
+		buttonapi.On(p, pipelineAction).Permission(permissionapi.ChatAdmin).Handle(func(c *sdk.EventContext, value pipelineButtonValue) error {
 			if value.Choice != "kept" {
 				return errors.New("button binding changed")
 			}
@@ -1002,7 +1002,7 @@ func pipelineButtonsTest(t *testing.T) {
 	h.install("z-other", "buttons")
 	h.launch("z-other", "buttons", 0)
 	for _, user := range []string{"alice", "bob"} {
-		h.inject(pipelineInput{User: user, Token: token})
+		h.inject(pipelineInput{User: user, Token: token, Permissions: []string{"loop.owner"}})
 		h.idle()
 	}
 	var users []string
@@ -1017,9 +1017,9 @@ func pipelineButtonsTest(t *testing.T) {
 	if !reflect.DeepEqual(users, []string{"alice", "bob"}) {
 		t.Fatalf("button users=%v", users)
 	}
-	// 同一个 token 使用当前点击者的权限，再次点击时立即应用管理覆盖。
+	// 同一个 token 按当前点击者与按钮声明的权限判断，命令覆盖不改变按钮事件策略。
 	p := policy.New(h.store)
-	if err := p.SetOverride(t.Context(), "pipeline", policy.Scope{Kind: policy.ScopeRoute, RouteID: "button.choose"}, policy.Override{Permissions: []string{"chat_admin"}}); err != nil {
+	if err := p.SetOverride(t.Context(), "pipeline", policy.Scope{Kind: policy.ScopeRoute, RouteID: "button.choose"}, policy.Override{Enabled: proto.Bool(false), Permissions: []string{}}); err != nil {
 		t.Fatal(err)
 	}
 	h.inject(pipelineInput{User: "bob", Token: token})

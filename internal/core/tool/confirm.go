@@ -54,7 +54,11 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 	if _, ok := pb.ToolEffect_name[int32(request.GetEffect())]; !ok {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unknown tool effect")
 	}
-	i.catalog.observe(caller.PluginID, request.GetOperation(), request.GetEffect())
+	fallback := i.catalog.router.ObserveOperation(caller, request.GetOperation(), request.GetEffect())
+	if fallback == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
+		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "operation provider generation is no longer current")
+	}
+
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -62,7 +66,7 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 		}
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
-	policy, err := view.effective(caller.PluginID, request.GetOperation(), true, pb.ToolPolicy_TOOL_POLICY_ALLOW, func() (pb.ToolPolicy, error) {
+	policy, err := view.effective(caller.PluginID, request.GetOperation(), true, fallback, func() (pb.ToolPolicy, error) {
 		return i.catalog.store.GetToolPolicy(ctx, caller.PluginID, request.GetOperation())
 	})
 	if ctx.Err() != nil {

@@ -12,6 +12,7 @@ type routeSnapshot struct {
 	routes       []*pb.RouteDescriptor
 	session      *pluginSession // 只保留已加载文案；派发仍须重新取得当前 Caller。
 	committed    bool
+	operations   *operationDirectory // 同代次的 Session 与休眠快照共用，由 Router.mu 保护。
 }
 
 // SetRouteSnapshot 发布已提交代次的路由定位数据，Session 绑定保持不变。
@@ -20,8 +21,13 @@ func (r *Router) SetRouteSnapshot(pluginID, generationID string, routes []*pb.Ro
 	snapshot := routeSnapshot{generationID: generationID, routes: cloneRoutes(routes), committed: true}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if previous := r.snapshots[pluginID]; previous.generationID == generationID {
+		snapshot.operations = previous.operations
+	}
+
 	if session := r.plugins[pluginID]; session != nil && session.caller.GenerationID == generationID {
 		snapshot.session = session
+		snapshot.operations = session.operations
 	}
 	r.snapshots[pluginID] = snapshot
 	r.rebuildCommands()
@@ -41,6 +47,10 @@ func (r *Router) RemoveRouteSnapshot(pluginID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.snapshots, pluginID)
+	if session := r.plugins[pluginID]; session != nil {
+		session.operations = nil
+	}
+
 	r.rebuildCommands()
 }
 
@@ -72,4 +82,61 @@ func cloneRoutes(routes []*pb.RouteDescriptor) []*pb.RouteDescriptor {
 		cloned[i] = proto.CloneOf(route)
 	}
 	return cloned
+}
+
+// PluginRoutes 返回当前绑定的路由，离线时返回已提交的路由快照。
+func (r *Router) PluginRoutes(pluginID string) []*pb.RouteDescriptor {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if session := r.plugins[pluginID]; session != nil {
+		return cloneRoutes(session.plugin.Routes())
+	}
+
+	return cloneRoutes(r.snapshots[pluginID].routes)
+}
+
+// CallablePluginRoutes 优先返回在线绑定的路由及 Caller，离线时返回可唤醒的路由与已提交代次。
+func (r *Router) CallablePluginRoutes(pluginID string) ([]*pb.RouteDescriptor, Caller, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if session := r.plugins[pluginID]; session != nil && session.plugin.Activated() {
+		return cloneRoutes(session.plugin.Routes()), session.caller, ""
+	}
+	if r.ensureActive != nil {
+		snapshot := r.snapshots[pluginID]
+		return cloneRoutes(snapshot.routes), Caller{}, snapshot.generationID
+	}
+
+	return nil, Caller{}, ""
+}
+
+// PluginDeclaration 包含同一代次的路由、操作声明与确认记录；操作声明值只读。
+type PluginDeclaration struct {
+	Routes             []*pb.RouteDescriptor
+	DeclaredOperations map[string]*pb.ToolOperationSpec
+	ObservedOperations map[string]pb.ToolEffect
+}
+
+// PluginDeclarations 在同一次加锁内取得管理查询所需的路由与操作目录。
+func (r *Router) PluginDeclarations() map[string]PluginDeclaration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	declarations := make(map[string]PluginDeclaration, len(r.snapshots)+len(r.plugins))
+	for id, snapshot := range r.snapshots {
+		declared, observed := snapshot.operations.snapshot()
+		declarations[id] = PluginDeclaration{cloneRoutes(snapshot.routes), declared, observed}
+	}
+	for id, session := range r.plugins {
+		if snapshot, ok := r.snapshots[id]; ok && snapshot.generationID != session.caller.GenerationID {
+			continue
+		}
+
+		declared, observed := session.operations.snapshot()
+		declarations[id] = PluginDeclaration{cloneRoutes(session.plugin.Routes()), declared, observed}
+	}
+
+	return declarations
 }

@@ -247,9 +247,11 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	running.instance, err = host.Activate(ctx, running.conn, prep, activation)
 	c.publish(running)
 	if err != nil {
+		running.completeAttachment(err)
 		return err
 	}
 	if err := c.recordRuntime(ctx, install, state.RuntimeActive, "activated"); err != nil {
+		running.completeAttachment(err)
 		return err
 	}
 	if err := c.attach(ctx, running); err != nil {

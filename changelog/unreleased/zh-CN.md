@@ -2,6 +2,8 @@
 
 ### Added
 
+- 组件可在 `Plugin.OnActivated` 后同步托管操作，通过 `tool.OperationPolicies` 获取当前会话策略并过滤已拒绝的操作。命令和工具查询保留休眠声明，工具完成授权与确认后才唤醒。采用新接口的组件须与 Core 一起升级。
+
 - 扩展格式和扩展事件直接携带媒体、引用、按钮与消息链资源，定义 Schema 的 `x-alonabot-resource` 注解供 Core/SDK 共用；`message.FromFormat` 与类型化编码使用相同原生 JSON，Chain JSON 通过 `type/value` 保留片段身份。发送、编辑和预检统一处理资源，入站及 Hook 按接收 Session 快照逐插件授权，重载后排队事件保留原定义。见[原生扩展资源](../../docs/agent/reference/agent/outbound-messages.md#原生扩展资源)。
 
 - 新增 Adapter 的 `Receipt` 完整物理回执汇总、扩展/事件/动作/权限四类类型化定义及标准事件构造器；`Descriptor.Validate` 在业务准备前汇总声明错误，失败经认证握手后向 Core 回传注册阶段诊断。升级共享定义包可改用 `message.DefineExtension`、`event.Define`、`action.Define`、`permission.Define`，扩展通过 `adapter.ExtensionFrom` 直接注册同一份共享定义，原 `adapter.Extension` 入口继续可用；动作调用保留 JSON 原文、类型化结果及安全错误。用法见[类型化定义](../../docs/agent/reference/agent/outbound-messages.md#在共享包定义平台功能)。
@@ -35,6 +37,8 @@
 - 出站格式查询按实例的 `message.reference` 能力更新 quote 支持状态 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Changed
+
+- `default` 配置文件与全局工具策略共用覆盖。升级自动迁移存量默认覆盖，同名工具与操作取更严格的策略。命令策略只作用于命令路由。
 
 - **SDK 错误处理迁移**。发送等操作返回的本地消息编码错误现在保留原始原因。将 `err.(*errcode.Error)` 直接断言改为 `errcode.Of(err)` 查询错误码。如需错误详情，声明 `var sdkErr *errcode.Error` 后调用 `errors.As(err, &sdkErr)`。原始原因可通过 `errors.Is` 或 `errors.As` 查询。
 
