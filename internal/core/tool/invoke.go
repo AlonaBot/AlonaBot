@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -88,11 +87,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return wire.Response{Err: safe}
 	}
 
-	permitted := len(route.GetRequiredPermissions()) == 0
-	for _, required := range route.GetRequiredPermissions() {
-		permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
-	}
-	if !permitted {
+	if !router.HasRequiredPermission(route.GetRequiredPermissions(), parent.Event.GetActor().GetPermissions()) {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
 	}
 

@@ -1,4 +1,5 @@
-// Package rule 组合 Handler 条件，并按事件的 Adapter ID 筛选平台。
+// Package rule builds and combines Handler conditions that run in the plugin process.
+// For Core-side new-message filtering, use [sdk.MessageBuilder.Filter].
 package rule
 
 import (
@@ -11,20 +12,33 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/rules"
 )
 
-// Any 按顺序返回首个匹配或错误；空列表不匹配，nil 条件在注册收集时被拒绝。
+// Any returns a rule that stops at the first matching rule or error.
+//
+//	p.OnMessage().Rule(rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))).Handle(reply)
+//
+// An empty list never matches. Registration rejects a combination containing a nil rule.
 func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
 
-// ToMe 匹配标准消息中指向本机器人的消息。
+// ToMe matches new messages addressed to this bot.
+//
+//	p.OnMessage().Rule(rule.ToMe()).Handle(reply)
 func ToMe() sdk.Rule {
 	return rules.ToMe[*sdk.RuleContext](func() string { return event.MessageCreated.Name() })
 }
 
-// NotCommand 匹配尚未被 Core 命令层消费的消息。
+// NotCommand matches messages that Core's command routing has not consumed.
+//
+//	p.OnMessage().Rule(rule.NotCommand()).Handle(reply)
 func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
 
-// FromAdapters 在创建条件时各调用一次构造函数与 Registry，按任一平台 ID 匹配。
-// I 由构造器返回类型推导；不同实例类型的构造器分别调用本函数，再通过 Any 组合。
-// nil 构造、Adapter 接口或注册表及非法 ID 返回 nil Rule；构造与 Registry 的 panic 原样传播。
+// FromAdapters matches any of the Adapter IDs obtained from constructors at rule creation.
+//
+//	p.OnMessage().Rule(rule.FromAdapters(telegram.New)).Handle(reply)
+//
+// Each constructor and its Registry method are called once to obtain the ID.
+// Go infers I from the return type. Combine constructors for different instance
+// types with separate calls and [Any]. Nil constructors, Adapters or registries
+// and invalid IDs produce a nil rule. Constructor and Registry panics propagate.
 func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I]) sdk.Rule {
 	ids := make([]string, 0, len(constructors))
 	for _, constructor := range constructors {
@@ -46,7 +60,11 @@ func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I])
 	return FromAdapterIDs(ids...)
 }
 
-// FromAdapterIDs 复制平台 ID 列表，匹配任一 ID；空列表不匹配，非法 ID 在注册收集时报错。
+// FromAdapterIDs returns a rule that matches any of the supplied Adapter IDs.
+//
+//	p.OnMessage().Rule(rule.FromAdapterIDs("telegram", "onebot11")).Handle(reply)
+//
+// The rule copies ids. An empty list never matches, and registration rejects invalid IDs.
 func FromAdapterIDs(ids ...string) sdk.Rule {
 	for _, id := range ids {
 		if manifest.CheckAdapterID(id) != nil {

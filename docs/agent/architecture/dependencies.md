@@ -19,6 +19,7 @@
 | `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 接线读取回调，管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
 | `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
+| `internal/core/{broker,policy,tool} -> internal/core/router` | Service、命令策略、工具与 Router 派发共用权限匹配，访问顺序和拒绝结果由各调用方保留 |
 | `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/manage`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |

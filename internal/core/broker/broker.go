@@ -322,13 +322,11 @@ func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID strin
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied").Err
 	}
 
-	permitted := len(service.GetRequiredPermissions()) == 0
+	var granted []string
 	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
-		for _, required := range service.GetRequiredPermissions() {
-			permitted = permitted || slices.Contains(parent.Event.GetActor().GetPermissions(), required)
-		}
+		granted = parent.Event.GetActor().GetPermissions()
 	}
-	if !permitted {
+	if !router.HasRequiredPermission(service.GetRequiredPermissions(), granted) {
 		b.metrics.Add(pluginID, "service", "denied")
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied").Err
 	}

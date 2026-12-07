@@ -11,7 +11,7 @@ import (
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
-// SubPlugin 提供一层逻辑路由分组、命令与 Hook 的缺省权限和同名配置视图。
+// SubPlugin groups registrations and exposes a matching configuration view.
 type SubPlugin struct {
 	*httpRegistrationState
 	scope      pluginScope
@@ -29,7 +29,16 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 	return s
 }
 
-// Permission 设置子插件内命令、文本匹配和 Hook 的缺省权限。
+// Permission sets the default for commands, text matches, Raw, and buttons, including their continuations.
+//
+//	sub := p.Sub("notes").Permission(permission.Admin)
+//	sub.OnButton(action).Handle(onClick)
+//
+// Registration uses the final default. An explicit route permission, including
+// [permissionapi.Anyone], takes precedence. Command groups can set closer defaults.
+// Event routes and services use their own declarations. Scheduled tasks have
+// no actor permission requirement.
+// Hook declarations carry this default, and Core runs Hooks without checking it.
 func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 	s.commands.Permission(p)
 	return s

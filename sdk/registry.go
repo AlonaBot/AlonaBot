@@ -80,11 +80,25 @@ func (r *CommandGroup) Group(name string) *CommandGroup {
 	return r.groups[name]
 }
 
-// Permission 设置本组及未显式覆盖的后代路由权限。
+// Permission sets the default permission for commands in this group and its child groups.
+//
+//	notes.Permission(permission.Admin).Command("clear").Handle(clearNotes)
+//
+// Registration uses the closest group with an explicit default unless the
+// command sets its own permission. An explicit [permissionapi.Anyone] clears
+// the requirement.
 func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	r.plugin.checkRegistration()
 	r.permission = &p
 	return r
+}
+
+// resolvePermission returns the explicit route permission or the nearest group default.
+func (r *CommandGroup) resolvePermission(explicit *permissionapi.Permission) *permissionapi.Permission {
+	for group := r; explicit == nil && group != nil; group = group.parent {
+		explicit = group.permission
+	}
+	return explicit
 }
 
 // owner 返回所有命令分组共用的根命令登记对象。
@@ -267,10 +281,7 @@ func (r *CommandGroup) collect() {
 		}
 
 		// 2. Use the nearest explicit permission or require a trusted actor by default.
-		p := b.permission
-		for g := b.registry; p == nil && g != nil; g = g.parent {
-			p = g.permission
-		}
+		p := b.registry.resolvePermission(b.permission)
 		if p == nil {
 			p = &permissionapi.User
 		}

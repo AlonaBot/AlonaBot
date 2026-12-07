@@ -10,10 +10,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Filter adds Core message filtering before the SDK runs the route rules.
+// Filter sets the message conditions Core checks before dispatching the route.
 //
 //	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)
 //
+// The route's Rule callbacks run in the plugin process after Core dispatches it.
 // Registration rejects a second filter or a filter with no conditions.
 func (b *messageEventBuilder[C]) Filter(filter event.MessageFilter) *messageEventBuilder[C] {
 	b.state.touch()
