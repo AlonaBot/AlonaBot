@@ -24,13 +24,13 @@ type Filter struct {
 	OutputSchemaVersion uint32
 }
 
-// Descriptor 保留完整目标、身份及原始注册声明，包含 priority、编码、Schema、重入、可选与增量信息。
+// Descriptor describes a discoverable service's target, identity, priority,
+// schemas, and registration options.
 type Descriptor struct {
 	Target              string
 	PluginID            string
 	RouteID             string
 	Priority            int32
-	Encoding            pb.PayloadEncoding
 	InputSchemaID       string
 	InputSchemaVersion  uint32
 	OutputSchemaID      string
@@ -41,10 +41,15 @@ type Descriptor struct {
 	Optional            bool // Marks a service that callers may skip on a call-level error.
 }
 
-// Discover 按当前调用身份与 Schema 查询服务，含可唤醒快照且不触发唤醒。
-// Core 按优先级、插件 ID 和路由 ID 升序返回。
+// Discover lists services accessible to the current caller, including suspended
+// services that can be woken on demand, without waking them.
+//
+//	descriptors, err := rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
+//
+// A zero filter matches all accessible services. Core sorts the results by
+// priority, plugin ID, and route ID. Capability or call errors are returned.
 func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
-	// 1. 通过协商能力查询 Core 保存的服务描述。
+	// 1. Query the service catalog after confirming support for discovery.
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {
 		return nil, err
 	}
@@ -54,14 +59,14 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 		return nil, err
 	}
 
-	// 2. 保留 Core 排序与调用方所需的登记字段。
+	// 2. Preserve Core's ordering and project the registration fields callers can use.
 	result := make([]Descriptor, 0, len(response.GetServices()))
 	for _, item := range response.GetServices() {
 		route := item.GetRoute()
 		service := route.GetService()
 		result = append(result, Descriptor{
 			Target: item.GetTarget(), PluginID: item.GetPluginId(), RouteID: route.GetRouteId(),
-			Priority: route.GetPriority(), Encoding: service.GetEncoding(),
+			Priority:      route.GetPriority(),
 			InputSchemaID: route.GetInputSchemaId(), InputSchemaVersion: route.GetInputSchemaVersion(),
 			OutputSchemaID: route.GetOutputSchemaId(), OutputSchemaVersion: route.GetOutputSchemaVersion(),
 			DeltaSchemaID: service.GetDeltaSchemaId(), DeltaSchemaVersion: service.GetDeltaSchemaVersion(),

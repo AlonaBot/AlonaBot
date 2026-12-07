@@ -143,35 +143,37 @@ type ForwardSegment struct {
 }
 
 // Text 构造普通文本片段。
-func Text(s string) Segment { return TextSegment{Text: s} }
+func Text(s string) TextSegment { return TextSegment{Text: s} }
 
 // ImageURL 构造 HTTPS 图片片段。
-func ImageURL(httpsURL string) Segment { return Image(MediaSource{HTTPSURL: httpsURL}) }
+func ImageURL(httpsURL string) ImageSegment { return Image(MediaSource{HTTPSURL: httpsURL}) }
 
 // VideoURL 构造 HTTPS 视频片段。
-func VideoURL(httpsURL string) Segment { return Video(MediaSource{HTTPSURL: httpsURL}) }
+func VideoURL(httpsURL string) VideoSegment { return Video(MediaSource{HTTPSURL: httpsURL}) }
 
 // FileURL 构造 HTTPS 文件片段。
-func FileURL(httpsURL, filename string) Segment {
+func FileURL(httpsURL, filename string) FileSegment {
 	return File(MediaSource{HTTPSURL: httpsURL}, filename)
 }
 
 // Image 构造指定来源的图片片段。
-func Image(src MediaSource) Segment { return ImageSegment{Source: src} }
+func Image(src MediaSource) ImageSegment { return ImageSegment{Source: src} }
 
 // Video 构造指定来源的视频片段。
-func Video(src MediaSource) Segment { return VideoSegment{Source: src} }
+func Video(src MediaSource) VideoSegment { return VideoSegment{Source: src} }
 
 // File 构造指定来源和展示名称的文件片段。
-func File(src MediaSource, filename string) Segment {
+func File(src MediaSource, filename string) FileSegment {
 	return FileSegment{Source: src, Filename: filename}
 }
 
 // Mention 构造用户提及片段。
-func Mention(externalUserID string) Segment { return MentionSegment{ExternalUserID: externalUserID} }
+func Mention(externalUserID string) MentionSegment {
+	return MentionSegment{ExternalUserID: externalUserID}
+}
 
 // Quote 构造引用指定消息的片段。
-func Quote(ref string) Segment { return ReferenceSegment{Ref: ref} }
+func Quote(ref string) ReferenceSegment { return ReferenceSegment{Ref: ref} }
 
 // segment 将 TextSegment 限定为本包定义的消息片段。
 func (s TextSegment) segment() {}
@@ -228,13 +230,13 @@ func (s ExtensionSegment) segment() {}
 func (s ExtensionSegment) content() Chain { return Chain{s} }
 
 // Voice 构造指定来源的语音片段。
-func Voice(src MediaSource) Segment { return VoiceSegment{Source: src} }
+func Voice(src MediaSource) VoiceSegment { return VoiceSegment{Source: src} }
 
 // VoiceURL 构造 HTTPS 语音片段。
-func VoiceURL(httpsURL string) Segment { return Voice(MediaSource{HTTPSURL: httpsURL}) }
+func VoiceURL(httpsURL string) VoiceSegment { return Voice(MediaSource{HTTPSURL: httpsURL}) }
 
 // Forward 按顺序构造合并转发片段。
-func Forward(items ...ForwardItem) Segment { return ForwardSegment{Items: items} }
+func Forward(items ...ForwardItem) ForwardSegment { return ForwardSegment{Items: items} }
 
 // segment 将 VoiceSegment 限定为本包定义的消息片段。
 func (s VoiceSegment) segment() {}

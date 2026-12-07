@@ -272,10 +272,6 @@ func (p *Plugin) Config() config.Values {
 	return snapshot.base
 }
 
-// ConfigRevision returns the revision of the configuration that [Plugin.Config]
-// returns. Like Config, it panics before the configuration is ready.
-func (p *Plugin) ConfigRevision() uint64 { p.Config(); return p.configState.Load().revision }
-
 // OnConfigChanged registers fn to apply a configuration change without restarting
 // the plugin.
 //

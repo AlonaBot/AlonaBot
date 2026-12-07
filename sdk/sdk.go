@@ -51,7 +51,6 @@ type invocation struct {
 	subID           string
 	profileID       string          // Core 选择的配置文件；空串表示 default。
 	config          config.Values   // 创建调用时冻结的完整插件视图。
-	configRevision  uint64          // 与冻结的基础配置来自同一快照。
 	ctx             context.Context // 本次调用的 context
 	propagationMu   sync.Mutex      // 串行化 StopPropagation 与调用结束的传播快照。
 	stopped         bool            // 由 propagationMu 保护，只在有效调用内锁存。

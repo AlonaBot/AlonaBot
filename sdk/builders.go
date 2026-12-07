@@ -1,11 +1,14 @@
 package sdk
 
 import (
+	"context"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/options"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // Builder ends a registration with a handler of the required type.
@@ -352,8 +355,9 @@ func (b *regexContinuation) Handle[H regexContinuationHandler](handler H) {
 	b.handleMatch(handler)
 }
 
-// Scope shares non-generic registration and configuration on Plugin and SubPlugin.
-// Use a concrete *Plugin or *SubPlugin for helpers that call generic registration methods.
+// Scope shares non-generic registration and configuration on [Plugin] and [SubPlugin].
+// Only the SDK can implement its marker method. Use a concrete *Plugin or
+// *SubPlugin for helpers that call generic registration methods.
 type Scope interface {
 	Router
 	Every(jobID string, interval time.Duration) *IntervalBuilder
@@ -361,5 +365,14 @@ type Scope interface {
 	OnMessage() *MessageBuilder
 	BeforeSend() *BeforeSendBuilder
 	AfterSend() *AfterSendBuilder
+	HTTP(route web.Route)
+	ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error))
 	Config() config.Values
+	pluginScope()
 }
+
+// pluginScope seals Scope to SDK plugin registrations.
+func (*Plugin) pluginScope() {}
+
+// pluginScope seals Scope to SDK plugin registrations.
+func (*SubPlugin) pluginScope() {}

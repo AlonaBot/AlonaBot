@@ -82,12 +82,11 @@ func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) w
 	return adapterResponse(&pb.ProfileSetOverridesResponse{}, nil)
 }
 
-// freezeProfile 固定本次调用的 profileID、config 与 configRevision，后续更新只影响新调用。
+// freezeProfile captures the selected profile and its configuration for this invocation.
 func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	c.profileID = invocation.GetProfileId()
 	views := c.plugin.configState.Load()
-	c.config, c.configRevision = views.base, views.revision
-	// 只在建立 invocation 时读取一次；后续更新不会改变本次调用。
+	c.config = views.base
 	if values, ok := views.values[c.profileID]; ok {
 		c.config = values
 	}

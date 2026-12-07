@@ -66,7 +66,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 })
 ```
 
-`Wait` 返回下一条消息的事件与会话视图，继续使用当前延续的配置快照和 `ConfigRevision()`。消息路由用 `rule.NotCommand()` 只匹配尚未被命令层消费的消息。自定义 Rule 可直接读取命令消费状态。文本和 Raw 回调的 `*sdk.CommandContext` 改为 `*sdk.MessageContext`，正则回调改为 `*sdk.RegexContext`。Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。原来的 `c.IsChannel()` 改为 `c.ChatType() == message.ChatChannel`。
+`Wait` 返回下一条消息的事件与会话视图，`Config()` 继续读取当前延续冻结的配置快照。消息路由用 `rule.NotCommand()` 只匹配尚未被命令层消费的消息。自定义 Rule 可直接读取命令消费状态。文本和 Raw 回调的 `*sdk.CommandContext` 改为 `*sdk.MessageContext`，正则回调改为 `*sdk.RegexContext`。Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。原来的 `c.IsChannel()` 改为 `c.ChatType() == message.ChatChannel`。
 
 从旧接口迁移时，将 `sdk/bus` 改为 `sdk/pubsub`，并按上表修改回调和共享函数的参数。共享函数按实际所需方法定义小接口或接收明确的数据；生命周期与 HTTP 保持标准 Go 接口。协议名称和投递语义保持原样。
 

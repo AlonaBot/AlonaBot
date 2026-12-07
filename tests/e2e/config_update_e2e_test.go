@@ -33,7 +33,7 @@ func TestConfigApply(t *testing.T) {
   cached.Store(change.New.String("greeting"));callbacks.Add(1);return nil
  })
  p.HTTP(web.Route{Method: "GET", Path: "/config-info", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-  fmt.Fprintf(w,"%d %d %s %s %d %v %s",os.Getpid(),p.ConfigRevision(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
+  fmt.Fprintf(w,"%d %s %s %d %v %s",os.Getpid(),p.Config().String("greeting"),p.Config().String("endpoint"),callbacks.Load(),p.Config().String("token")=="fixture-token",cached.Load())
  })})`, 1)
 	pluginSource = strings.Replace(pluginSource, "p.OnStart(func(ctx context.Context)error{", "p.OnStart(func(ctx context.Context)error{\n cached.Store(p.Config().String(\"greeting\"))", 1)
 	directory := t.TempDir()
@@ -62,8 +62,9 @@ func TestConfigApply(t *testing.T) {
 		Pending    json.RawMessage `json:"pending"`
 	}
 	type result struct {
-		State, Mode string
-		Revision    uint64
+		State, Mode  string
+		Revision     uint64
+		ErrorMessage string `json:"error_message"`
 	}
 	read := func() snapshot {
 		t.Helper()
@@ -94,15 +95,26 @@ func TestConfigApply(t *testing.T) {
 		t.Helper()
 		status, raw := fixtureHTTP(t, c, dir, "GET", "/plugins/recovery/config-info")
 		var pid int
-		var rev uint64
 		var greeting, endpoint, cached string
 		var count int
 		var hasToken bool
-		_, err := fmt.Sscanf(string(raw), "%d %d %s %s %d %t %s", &pid, &rev, &greeting, &endpoint, &count, &hasToken, &cached)
-		if status != 200 || err != nil || greeting != wantGreeting || endpoint != wantEndpoint || rev != revision || count != callbacks || hasToken != token || cached != greeting {
+		_, err := fmt.Sscanf(string(raw), "%d %s %s %d %t %s", &pid, &greeting, &endpoint, &count, &hasToken, &cached)
+		if status != 200 || err != nil || greeting != wantGreeting || endpoint != wantEndpoint || count != callbacks || hasToken != token || cached != greeting {
 			t.Fatalf("runtime info: %d %s %v\n%s", status, raw, err, c.log())
 		}
+		if config := read(); config.Revision != revision {
+			t.Fatalf("active revision: got %d, want %d", config.Revision, revision)
+		}
 		return pid
+	}
+	// 无变更应用仍要求运行中的 SDK 接受 Core 的基准修订，且保留配置与回调次数。
+	checkRuntimeRevision := func(operation, greeting string) {
+		t.Helper()
+		base := read()
+		patch(base, fmt.Sprintf(`{"greeting":%q}`, greeting), http.StatusOK)
+		if same := apply(base, operation); same.State != "applied" || same.Mode != "none" || same.Revision != base.Revision {
+			t.Fatalf("runtime rejected revision %d for %s: %+v", base.Revision, operation, same)
+		}
 	}
 	initial := read()
 	pid := info("initial", "first", initial.Revision, 0, false)
@@ -129,13 +141,15 @@ func TestConfigApply(t *testing.T) {
 	}
 	info("updated", "first", hot.Revision, 1, true)
 	patch(current, `{"greeting":"reject"}`, http.StatusOK)
-	if failed := apply(current, "rejected"); failed.State != "failed" {
+	if failed := apply(current, "rejected"); failed.State != "failed" || failed.Mode != "hot" || !strings.Contains(failed.ErrorMessage, "rejected config with token") {
 		t.Fatalf("callback rejection: %+v", failed)
 	}
 	info("updated", "first", hot.Revision, 1, true)
 	fixtureHTTP(t, c, dir, "DELETE", "/api/v1/plugins/recovery/config/pending")
+	checkRuntimeRevision("after-rejection", "updated")
 	c.management(t, dir, "", "restart", id)
 	info("updated", "first", hot.Revision, 0, true)
+	checkRuntimeRevision("after-restart", "updated")
 	c.management(t, dir, "", "sleep-policy", id, "100ms")
 	if status, raw := fixtureHTTP(t, c, dir, "PUT", "/api/v1/core/sleep", `{"mode":"component_idle","idle_timeout":"100ms"}`); status != http.StatusOK {
 		t.Fatalf("enable idle sleep: %d %s", status, raw)
@@ -156,6 +170,7 @@ func TestConfigApply(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	info("updated", "first", hot.Revision, 0, true)
+	checkRuntimeRevision("after-wake", "updated")
 	c.management(t, dir, "", "sleep-policy", id, "never")
 	stopTestCore(t, c)
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
@@ -168,10 +183,12 @@ func TestConfigApply(t *testing.T) {
 		t.Fatalf("restart result: %+v", restarted)
 	}
 	info("restarted", "second", restarted.Revision, 0, true)
+	checkRuntimeRevision("after-mixed-restart", "restarted")
 	if next := read(); next.Generation == initial.Generation {
 		t.Fatal("restart did not commit a new generation")
 	}
 	c.management(t, dir, "", "rollback", id, initial.Generation, "--yes")
 	rolledBack := read()
 	info("initial", "first", rolledBack.Revision, 0, false)
+	checkRuntimeRevision("after-rollback", "initial")
 }
