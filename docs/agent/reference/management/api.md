@@ -1,6 +1,6 @@
 # 管理 API
 
-使用[Core 设置与 HTTP 入口](settings.md)中的受控 `base_url` 与认证方式。Core API 主版本 1 位于 `/api/v1/`，认证位于 `/api/auth/`。JSON 写请求使用 `Content-Type: application/json`。CLI 发送 `Authorization: Bearer <管理 token>`；浏览器使用管理 Cookie，GET/HEAD 之外再带受控 `Origin` 与 `X-Alonabot-CSRF`。`POST /api/auth/login` 接收 `{"token":"…","remember":true}`，返回 `{"csrf_token":"…"}` 并设置 Cookie：`remember` 为真时会话 30 天且 Cookie 持久，省略或为假时会话 8 小时、Cookie 随浏览器关闭失效；刷新后用 `GET /api/auth/session` 恢复 CSRF，`POST /api/auth/logout` 撤销会话。登录和确认保留持久 token 文件。
+使用[Core 设置与 HTTP 入口](settings.md)中的受控 `base_url` 与认证方式。Core API 主版本 2 位于 `/api/v2/`，认证位于 `/api/auth/`。JSON 写请求使用 `Content-Type: application/json`。CLI 发送 `Authorization: Bearer <管理 token>`；浏览器使用管理 Cookie，GET/HEAD 之外再带受控 `Origin` 与 `X-Alonabot-CSRF`。`POST /api/auth/login` 接收 `{"token":"…","remember":true}`，返回 `{"csrf_token":"…"}` 并设置 Cookie：`remember` 为真时会话 30 天且 Cookie 持久，省略或为假时会话 8 小时、Cookie 随浏览器关闭失效；刷新后用 `GET /api/auth/session` 恢复 CSRF，`POST /api/auth/logout` 撤销会话。登录和确认保留持久 token 文件。
 
 管理错误格式为 `{"code":"FAILED_PRECONDITION","safe_message":"…"}`。HTTP 对应 400 INVALID_ARGUMENT、403 PERMISSION_DENIED、404 NOT_FOUND、409 ALREADY_EXISTS 或陈旧配置、412 FAILED_PRECONDITION、501 UNSUPPORTED、503 UNAVAILABLE、500 INTERNAL/其他错误码。认证错误为纯文本。未知管理路由先认证：无凭据为 401，认证后为 JSON 404。需确认的操作返回 409 与 `{"affected":["…"]}`：展示全部对象，管理员同意后重发原请求，install 写 `Confirm: true`，动作与实例创建写 `confirm: true`。解析前核对实际状态和 Content-Type。
 
@@ -8,43 +8,61 @@
 
 | 操作 | 端点与请求 |
 | --- | --- |
-| Core 身份与组件 | `GET /api/v1/core`（含 `version`、`listen`、`started_at`、`web_ui`）、`GET /api/v1/packages` |
-| Core 管理员 | `GET /api/v1/admins`，`POST /api/v1/admins/add` 和 `POST /api/v1/admins/remove` 接收 `{"user":"<adapter_id>:<external_user_id>"}` |
-| 资源与运行遥测 | `GET /api/v1/core/telemetry?window=5m\|15m\|30m`，默认 `30m`；返回宿主机摘要、全局与 Core 进程 CPU%（宿主机归一化 0–100%）/RSS/Uptime、按角色汇总、逐组件进程树指标与内存环形历史，非法窗口返回 400 |
-| Core 生命周期与自更新 | `GET /api/v1/core/lifecycle` 查询运行形态与能力守卫（仅 CLI 等支持重启接管的启动入口报告 `can_restart: true`）；`POST /api/v1/core/lifecycle/restart`（空体或 `{}`，返回 202）与 `POST /api/v1/core/lifecycle/shutdown`（`{"confirm":true}`，返回 202）执行优雅重启与停机；`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`（可选 `target_version`）执行校验与原子替换自更新（Windows 返回 `can_self_update: false`，apply 返回 412，重启与停机保持可用）；与组件管理任务的双向并发冲突返回不含 `affected` 的 409 |
-| 安装 | `POST /api/v1/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`，见[管理类型](../../../../internal/core/manage/install.go)；`Build` 返回 202 与任务 ID，见[源码构建](install.md#源码构建) |
-| 后台任务 | `GET /api/v1/tasks`、`GET`/`DELETE /api/v1/tasks/{id}` |
-| 构建环境 | `GET`/`DELETE /api/v1/core/build-environment`，DELETE 可带 `?part=toolchain\|cache` |
-| Go 下载与网络代理 | `GET`/`PUT /api/v1/core/downloads`，`{"go_download_base":"https://go.dev/dl/","goproxy":"https://proxy.golang.org,direct","proxy":""}`；PUT 只更新给出的字段，非法值返回 400 |
-| 启用、停用、重启、重载 | `POST /api/v1/packages/{action}`，`{"id":"demo"}`；disable 可能要求 `confirm` |
-| 更新 | `POST /api/v1/packages/update`，`{"id":"demo","confirm":false,"install":{"Source":"owner/repo"}}` |
-| 回退 | `POST /api/v1/packages/rollback`，`{"id":"demo","generation":"retained-generation","confirm":false}` |
-| 固定版本 | `POST /api/v1/packages/pin`，`{"id":"demo","constraint":"1.2.3"}`，空串解除 |
-| 卸载 | `POST /api/v1/packages/uninstall`，`{"id":"demo","purge":0,"confirm":false}`，清理前展示实际对象 |
-| Active 配置 | `GET /api/v1/plugins/{id}/config`，查看 `active_revision`、`corrections` 与 `unknown` |
-| 编辑 Pending | `PUT`/`PATCH /api/v1/plugins/{id}/config/pending`，带 `base_generation`、新客户端的 `base_revision` 和完整 `config` 或 RFC 7396 `patch`；`DELETE` 丢弃 Pending |
-| 导入与应用 | `POST /api/v1/plugins/{id}/config/import` 将编辑文件导入 Pending；`POST /api/v1/plugins/{id}/reload` 准备并提交 |
-| 配置应用 | `POST /api/v1/plugins/{id}/config/apply`，带唯一 `operation_id`、`base_generation`、`base_revision`；返回 `state`、`mode`、`revision`、`changed_paths` 与可选 `error_message` |
-| 配置操作查询 | `GET /api/v1/plugins/{id}/config/operations/{operation_id}`，核对原操作的实际结果 |
-| Adapter 实例 | `GET /api/v1/adapter/instances`；`POST /api/v1/adapter/instances/{create,start,stop,delete}`；create 用 `package_id`、`instance_id`、`config`、可选 `confirm`，其余用 `instance_id`；列表的 `package_state` 为所属 Adapter 组件的 `enabled`、`disabled` 或 `not_installed`（未安装或已卸载，实例配置保留） |
-| 实例配置 | `GET /api/v1/adapters/{adapter_id}/instance-schema`；`GET`/`PUT`/`DELETE /api/v1/adapters/{adapter_id}/instances/{instance_id}`；PUT 为 `{"config":{}}` |
-| 日志 | `GET /api/v1/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`；`GET`/`PUT /api/v1/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新；`GET`/`PUT /api/v1/logs/message-content` 读写 `{"message_content":true}` |
-| 配置文件 | `GET`/`POST /api/v1/profiles`；`PATCH`/`DELETE /api/v1/profiles/{id}`；指定、插件、平台、工具覆盖见[配置文件路由](../../../../internal/core/manage/profile_api.go) |
-| 命令策略 | `GET`/`PUT` `/api/v1/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖 |
-| 工具策略 | `GET`/`PUT /api/v1/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖 |
-| 会话 | `GET /api/v1/plugins/{id}/conversations` 返回摘要；`DELETE /api/v1/plugins/{id}/conversations/{key}` 清除完整不透明键 |
-| 插件数据 | `/api/v1/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/core/manage/data_api.go) |
-| 诊断包 | `POST /api/v1/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP |
+| Core 身份与组件 | `GET /api/v2/core`（含 `version`、`listen`、`admin_api_major`、`started_at`）、`GET /api/v2/packages` |
+| Core 管理员 | `GET /api/v2/admins`，`POST /api/v2/admins/add` 和 `POST /api/v2/admins/remove` 接收 `{"user":"<adapter_id>:<external_user_id>"}` |
+| 资源与运行遥测 | `GET /api/v2/core/telemetry?window=5m\|15m\|30m`，默认 `30m`；返回宿主机摘要、全局与 Core 进程 CPU%（宿主机归一化 0–100%）/RSS/Uptime、按角色汇总、逐组件进程树指标与内存环形历史，非法窗口返回 400 |
+| Core 生命周期与自更新 | `GET /api/v2/core/lifecycle` 查询运行形态与能力守卫（仅 CLI 等支持重启接管的启动入口报告 `can_restart: true`）；`POST /api/v2/core/lifecycle/restart`（空体或 `{}`，返回 202）与 `POST /api/v2/core/lifecycle/shutdown`（`{"confirm":true}`，返回 202）执行优雅重启与停机；`GET /api/v2/core/update/status` 与 `POST /api/v2/core/update/apply`（可选 `target_version`）执行校验与原子替换自更新（Windows 返回 `can_self_update: false`，apply 返回 412，重启与停机保持可用）；与组件管理任务的双向并发冲突返回不含 `affected` 的 409 |
+| 安装 | `POST /api/v2/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`，见[管理类型](../../../../internal/core/manage/install.go)；`Build` 返回 202 与任务 ID，见[源码构建](install.md#源码构建) |
+| 后台任务 | `GET /api/v2/tasks`、`GET`/`DELETE /api/v2/tasks/{id}` |
+| 构建环境 | `GET`/`DELETE /api/v2/core/build-environment`，DELETE 可带 `?part=toolchain\|cache` |
+| Go 下载与网络代理 | `GET`/`PUT /api/v2/core/downloads`，`{"go_download_base":"https://go.dev/dl/","goproxy":"https://proxy.golang.org,direct","proxy":""}`；PUT 只更新给出的字段，非法值返回 400 |
+| 启用、停用、重启、重载 | `POST /api/v2/packages/{action}`，`{"id":"demo"}`；disable 可能要求 `confirm` |
+| 更新 | `POST /api/v2/packages/update`，`{"id":"demo","confirm":false,"install":{"Source":"owner/repo"}}` |
+| 回退 | `POST /api/v2/packages/rollback`，`{"id":"demo","generation":"retained-generation","confirm":false}` |
+| 固定版本 | `POST /api/v2/packages/pin`，`{"id":"demo","constraint":"1.2.3"}`，空串解除 |
+| 卸载 | `POST /api/v2/packages/uninstall`，`{"id":"demo","purge":0,"confirm":false}`，清理前展示实际对象 |
+| Active 配置 | `GET /api/v2/plugins/{id}/config`，查看 `active_revision`、`corrections` 与 `unknown` |
+| 编辑 Pending | `PUT`/`PATCH /api/v2/plugins/{id}/config/pending`，带 `base_generation`、新客户端的 `base_revision` 和完整 `config` 或 RFC 7396 `patch`；`DELETE` 丢弃 Pending |
+| 导入与应用 | `POST /api/v2/plugins/{id}/config/import` 将编辑文件导入 Pending；`POST /api/v2/plugins/{id}/reload` 准备并提交 |
+| 配置应用 | `POST /api/v2/plugins/{id}/config/apply`，带唯一 `operation_id`、`base_generation`、`base_revision`；返回 `state`、`mode`、`revision`、`changed_paths` 与可选 `error_message` |
+| 配置操作查询 | `GET /api/v2/plugins/{id}/config/operations/{operation_id}`，核对原操作的实际结果 |
+| Adapter 实例 | `GET /api/v2/adapter/instances`；`POST /api/v2/adapter/instances/{create,start,stop,delete}`；create 用 `package_id`、`instance_id`、`config`、可选 `confirm`，其余用 `instance_id`；列表的 `package_state` 为所属 Adapter 组件的 `enabled`、`disabled` 或 `not_installed`（未安装或已卸载，实例配置保留） |
+| 实例配置 | `GET /api/v2/adapters/{adapter_id}/instance-schema`；`GET`/`PUT`/`DELETE /api/v2/adapters/{adapter_id}/instances/{instance_id}`；PUT 为 `{"config":{}}` |
+| 日志 | `GET /api/v2/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`；`GET`/`PUT /api/v2/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新；`GET`/`PUT /api/v2/logs/message-content` 读写 `{"message_content":true}` |
+| 配置文件 | `GET`/`POST /api/v2/profiles`；`PATCH`/`DELETE /api/v2/profiles/{id}`；指定、插件、平台、工具覆盖见[配置文件路由](../../../../internal/core/manage/profile_api.go) |
+| 命令策略 | `GET`/`PUT` `/api/v2/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖 |
+| 工具策略 | `GET`/`PUT /api/v2/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖 |
+| 会话 | `GET /api/v2/plugins/{id}/conversations` 返回摘要；`DELETE /api/v2/plugins/{id}/conversations/{key}` 清除完整不透明键 |
+| 插件数据 | `/api/v2/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/core/manage/data_api.go) |
+| 诊断包 | `POST /api/v2/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP |
 
 命令策略（含插件作用域）只约束命令路由。事件仍按全局禁止、会话访问、配置文件插件开关与路由声明的权限判断。命令查询的 `match` 为 `path`、`regex`、`keyword`、`startswith`、`endswith`、`fullmatch` 或 `raw`。正则路由附带 `regex`，文本匹配路由附带 `patterns`，启用忽略大小写时返回 `ignore_case: true`。
 
-`GET /api/v1/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v1/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。默认配置文件 PUT 与全局批量入口共用条目校验和事务。默认配置文件请求中，同一全局键指定不同策略时，整批返回 400 / `INVALID_ARGUMENT`。其他配置文件分别保存工具与操作策略。
+`GET /api/v2/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v2/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。默认配置文件 PUT 与全局批量入口共用条目校验和事务。默认配置文件请求中，同一全局键指定不同策略时，整批返回 400 / `INVALID_ARGUMENT`。其他配置文件分别保存工具与操作策略。
+
+## 管理会话与迁移到 v2
+
+把客户端管理路径的版本段从 `v1` 改为 `v2`。Core 只注册 v2 管理端点。认证路径继续使用 `/api/auth/`。下表的路径省略版本前缀。
+
+| 请求 | v1 | v2 |
+| --- | --- | --- |
+| GET `/profiles/assignments` | `sessions` 每项有 `instance`、`session`、`profile` | `sessions` 每项为 `{"session":"tg1:group:-100123","profile":"work"}`，`instances` 映射保留 |
+| PUT `/profiles/assignments/sessions` | `{"instance":"tg1","session":"tg1:group:-100123","profile":"work"}` | `{"session":"tg1:group:-100123","profile":"work"}`；设 `profile:null` 解除。实例缺省仍向 `/profiles/assignments/instances/{instance}` 提交 `{"profile":"work"}` |
+| GET、PUT `/profiles/{id}/session-access` | `{"mode":"deny","sessions":[{"instance":"tg1","session":"tg1:group:-100123#45"}]}` | `{"mode":"deny","sessions":["tg1:group:-100123#45"]}` |
+| GET `/chats` | 分页返回 `{chats,total}` | 查询和响应字段保留，以 `session` 为身份，`instance_id` 与 `chat_type` 可用于展示 |
+| DELETE `/chats` | `?session=<sid>&instance=<实例>` | `?session=<sid>`；URL 编码完整 sid，Core 在同一事务内解绑并删除目录记录，即使对应实例已从配置移除 |
+| POST `/debug/adapters/call` | 会话调用分别传 `instance` 和 `to` 的 Target 对象 | 会话调用传 `"to":"tg1:group:-100123#45"`，账号调用传 `"instance":"tg1"`。两者同时出现、同时省略或与操作范围不符时返回 `INVALID_ARGUMENT` |
+| POST `/debug/events` | 请求 `{"event":<ProtoJSON>}`；响应 `replies[].to` 为 Target 对象 | 保留请求格式；回复用 `replies[].session` 表示会话，同时返回解码所需的 `adapter_id` 和 `account_id` |
+
+CLI 会话指派从 `alonabot profile assign work tg1 tg1:group:-100123` 改为 `alonabot profile assign work tg1:group:-100123`，解除从 `alonabot profile unassign tg1 tg1:group:-100123` 改为 `alonabot profile unassign tg1:group:-100123`。末参不含冒号时操作实例缺省，例如 `alonabot profile assign work tg1`。
+
+调试会话从 `alonabot adapter call tg1 <操作> --to '{"chatId":"group:-100123","threadId":"45"}'` 改为 `alonabot adapter call <操作> --to 'tg1:group:-100123#45'`。账号操作继续使用 `alonabot adapter call tg1 <操作>`。用 `alonabot adapter actions tg1` 查看操作声明。SDK 调试客户端的 `debug.Call.To` 同样改为 sid 字符串，`Instance` 仅用于账号。标准操作的 `params` 与返回的 `payload` 保留 ProtoJSON，包括回执的 `Target`。`sdk/command.menu` 继续接收 `instance`，聊天菜单位置写在 `params.menu.scope.chatId`，格式为 `类型:会话ID`，省略话题。
 
 ## 配置文件的会话访问
 
 在配置文件的「平台与消息」中设置会话访问。Core 按会话单独指定、实例缺省、`default` 的顺序选择配置文件，再应用该配置文件的模式：`all`（缺省）允许所有会话；`allow` 只允许列表中的会话，空列表拒绝全部；`deny` 只拒绝列表中的会话，空列表允许全部。被拒绝的会话不会触发命令或进入 Agent、插件事件处理，Core 也会拒绝发送。全局会话拒绝也约束入站事件和发送，对同一平台上的所有机器人与话题生效。
 
-用 `GET`/`PUT /api/v1/profiles/{id}/session-access` 读取或整体替换模式和列表，例如 `{"mode":"allow","sessions":[{"instance":"main","session":"main:group:-100123#42"}]}`。条目以实例和完整会话 ID 配对，话题与聊天分别匹配。替换名单前，Core 会校验 SID 中的实例已配置，实例可处于停止状态。每次最多提交 1000 项，重复项只保留第一次。升级可能展开较长的旧列表，读取会完整返回已迁移条目。省略 `sessions` 或传空数组会清空列表，`all` 模式下列表仍保存，但不参与判断。
+用 `GET`/`PUT /api/v2/profiles/{id}/session-access` 读取或整体替换模式和列表，例如 `{"mode":"allow","sessions":["main:group:-100123#42"]}`。话题与聊天分别匹配。替换前 Core 会校验所有 sid 中的实例已配置，实例可处于停止状态。每次最多提交 1000 项，重复项只保留第一次。升级展开的长名单完整返回并继续生效，提交超限名单时报出实际项数，原名单保留。省略 `sessions` 或传空数组会清空列表，`all` 模式下列表仍保存，但不参与判断。
 
 ### 从 v0.5.0 升级会话记录
 
@@ -56,23 +74,23 @@ Core 在状态库事务中迁移聊天目录、配置文件指派和黑白名单
 
 ## 其他管理约定
 
-原 `GET`、`PUT`、`DELETE /api/v1/core/admins` 已移除。读取管理员名单改用 `GET /api/v1/admins`，修改名单按身份调用 `add` 或 `remove`。
+原 v1 的 `/core/admins` 已移除。读取管理员名单用 `GET /api/v2/admins`，修改名单按身份调用 `add` 或 `remove`。
 
 本地 JSON 安装提供 Core 主机上的 `Archive` 路径，身份和来源取自归档内 `plugin.yaml`；在线安装只提供 `Source: "owner/repo"`，Core 从最新 Release API 选择平台归档。可选 `ID` 约束期望身份。程序包的[协议检查](install.md#组件协议与升级)失败时，安装、更新和回退在确认前返回 412 / FAILED_PRECONDITION。首次来源信任和同类替换按需确认；后续更新与保留记录重装继续核对来源和身份。`Package.PublisherKeyID`、`Package.Signed` 保留历史记录含义；新安装及成功更新或重装后分别为空和 false。
 
 浏览器对 install/update 端点发送 `multipart/form-data`：必填一个文件 part `archive`；可选文本 `confirm=true|false`；仅 install 可带 `replace=true|false`，仅 update 必填文本 `id`。文件 part 带 `filename`，文本 part 省略；未知或重复 part、缺文件或更新 ID、错误布尔值和截断请求返回 400 / INVALID_ARGUMENT。认证先于上传解析；归档流式写入独占临时目录，沿用安装大小与预检限制，调用完成后清理。确认响应为 409 与完整 `affected`，确认后重新上传归档并带 `confirm=true`。预检在修改旧组件前完成，来源绑定不符返回 403 / PERMISSION_DENIED；更新沿用身份、pin 与依赖检查并保留用户数据。
 
-Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时秘密用 `{"$secret_set":true}` 遮盖；只在需要修改处提交新明文，勿提交掩码或 Core 秘密引用。reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v1/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
+Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时秘密用 `{"$secret_set":true}` 遮盖；只在需要修改处提交新明文，勿提交掩码或 Core 秘密引用。reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v2/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
 
 会话历史使用组件提供的不透明键。将完整键百分号编码为一个路径段，服务端只解码一次，保留斜杠、冒号、反斜杠与点段；键须为 1～256 字节 UTF-8。数据浏览可选择只读保留代次。`/data/clear` 必须带 `{"confirm":true}`，删除可写表行（含 KV）和插件文件，保留表结构、迁移与目录。KV 遵循[存储规则](https://alonabot.github.io/docs/tutorial/storage#键值存储)，键编码为不透明路径段。文件路径保持相对路径，拒绝穿越和符号链接；清理或编辑文件独立于代次回退。
 
-休眠使用 `GET`/`PUT /api/v1/core/sleep`、`GET`/`PUT`/`DELETE /api/v1/plugins/{id}/sleep-policy` 及 `GET /api/v1/plugins/{id}/runtime`。逐插件 PUT 为 `{"policy":"never"}` 或正时长，DELETE 恢复自动策略；读取保持休眠。缺省值、预算和失败行为见[插件休眠](hibernation.md#插件休眠)。
+休眠使用 `GET`/`PUT /api/v2/core/sleep`、`GET`/`PUT`/`DELETE /api/v2/plugins/{id}/sleep-policy` 及 `GET /api/v2/plugins/{id}/runtime`。逐插件 PUT 为 `{"policy":"never"}` 或正时长，DELETE 恢复自动策略；读取保持休眠。缺省值、预算和失败行为见[插件休眠](hibernation.md#插件休眠)。
 
 ## 更新日志与 WebUI 后台
 
-认证后 `GET /api/v1/core/changelog` 返回 `{"locale":"en-US","entries":[{"version":"0.1.0","markdown":"…"}]}`。来源为正式 `changelog/v<SemVer>/{en,zh-CN}.md`，排除 unreleased，en 映射 en-US；按 `Accept-Language` 精确或主语言匹配，缺省或未匹配回退英文。条目按 SemVer 倒序，版本无 `v`，未知日期省略 `date`，保留 Markdown。`GET /api/v1/packages/{id}/changelog` 读取安装包：单文件 CHANGELOG.md 排除 Unreleased，locale 为 en-US；目录形式逐版本按偏好语言精确、规范标签、主语言匹配，最终回退 en-US.md，同级取文件名字典序最小者。未安装或 dev 组件为 404；无正式条目返回 en-US 与空 entries。
+认证后 `GET /api/v2/core/changelog` 返回 `{"locale":"en-US","entries":[{"version":"0.1.0","markdown":"…"}]}`。来源为正式 `changelog/v<SemVer>/{en,zh-CN}.md`，排除 unreleased，en 映射 en-US；按 `Accept-Language` 精确或主语言匹配，缺省或未匹配回退英文。条目按 SemVer 倒序，版本无 `v`，未知日期省略 `date`，保留 Markdown。`GET /api/v2/packages/{id}/changelog` 读取安装包：单文件 CHANGELOG.md 排除 Unreleased，locale 为 en-US；目录形式逐版本按偏好语言精确、规范标签、主语言匹配，最终回退 en-US.md，同级取文件名字典序最小者。未安装或 dev 组件为 404；无正式条目返回 en-US 与空 entries。
 
-认证后 `GET /api/v1/packages/{id}/icon` 提供图标，`GET /api/v1/packages/{id}/examples/{path}` 只提供 Active 包引用的配置图片。包列表的 `Name`、`Description`、`Author` 取自包内 `plugin.yaml`，读不到时省略。组件页面在包的 `pages` 中列出，包含 `path`、`title`，账号配置页面另带 `purpose: "instance_config"`。WebUI 经 `/plugins/{id}` 在沙箱打开页面，账号配置页面在添加或编辑账号的对话框里打开。WebUI 读取页面 HTML 后统一注入自己选择的公共样式和脚本，再以 `srcDoc` 装载；扩展只引用自身业务资源，通过 `window.AlonaBot` 使用公共 API。相对地址按原页面的有效 `<base>` 解析，页面可通过 `document.baseURI` 读取该地址。见[页面套件](https://alonabot.github.io/docs/advanced/http#插件页面)与[账号配置页面](https://alonabot.github.io/docs/develop/adapter#账号配置页面)。
+认证后 `GET /api/v2/packages/{id}/icon` 提供图标，`GET /api/v2/packages/{id}/examples/{path}` 只提供 Active 包引用的配置图片。包列表的 `Name`、`Description`、`Author` 取自包内 `plugin.yaml`，读不到时省略。组件页面在包的 `pages` 中列出，包含 `path`、`title`，账号配置页面另带 `purpose: "instance_config"`。WebUI 经 `/plugins/{id}` 在沙箱打开页面，账号配置页面在添加或编辑账号的对话框里打开。WebUI 读取页面 HTML 后统一注入自己选择的公共样式和脚本，再以 `srcDoc` 装载；扩展只引用自身业务资源，通过 `window.AlonaBot` 使用公共 API。相对地址按原页面的有效 `<base>` 解析，页面可通过 `document.baseURI` 读取该地址。见[页面套件](https://alonabot.github.io/docs/advanced/http#插件页面)与[账号配置页面](https://alonabot.github.io/docs/develop/adapter#账号配置页面)。
 
 官方 WebUI 组件包含真实后台进程。认证前缀 `/plugins/alonabot-webui-admin` 下有 `/stats?range=24h|7d|30d`、`/users`、`/store`、`/changelog/seen?component=core`。`PUT /changelog/seen` 仅接收 `{"component":"core","version":"0.1.0"}`，按 SemVer 单调持久化；GET 返回 `{"version":null}` 或版本。仅复制静态 `dist` 时这些后台路由不可用。模型、人格、MCP、技能、记忆和任务页面由 Agent 提供，见其 [HTTP 实现](https://github.com/AlonaBot/alonabot-agent/blob/main/internal/agent/pages.go)。
 
@@ -88,7 +106,7 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 
 `refresh` 仅接受字面量 `true` 或 `false`，空值也返回 400 / INVALID_ARGUMENT。省略或 true 会刷新并持久化完整成功快照；false 且有成功快照时，在快照上搜索、计数、排序与分页，全程无远端请求；无快照时执行首次抓取。快照读取返回 `stale=false` 和原 `fetched_at`。进入商店、切换源及支持键盘的手动刷新使用 true，搜索、筛选、排序与分页使用 false。刷新失败保留成功快照和原时间，返回 `stale=true` 及完整错误；无快照的一般失败返回 500 / INTERNAL，源仓库没有 `store.json` 时返回 404 / SOURCE_INDEX_MISSING。
 
-安装和更新使用的版本检查与 Release 预览通过 Core 的 `GET /api/v1/core/github/release?source=owner/repo` 查询，返回 `repo,version,release_url,markdown,fetched_at`。它与安装共用 GitHub 镜像设置、HTTP 客户端及原始仓库和标签校验，查询失败完整脱敏返回，不使用旧快照。latest Release 的 404 返回 404 / NOT_FOUND，由 WebUI 的 `getLatestRelease` 映射为 null。链接仅允许 HTTP/HTTPS/mailto，HTML 按文本显示。更新预览使用组件绑定来源，更新后说明来自已安装包内 changelog，已读版本只推进到实际展示的版本。
+安装和更新使用的版本检查与 Release 预览通过 Core 的 `GET /api/v2/core/github/release?source=owner/repo` 查询，返回 `repo,version,release_url,markdown,fetched_at`。它与安装共用 GitHub 镜像设置、HTTP 客户端及原始仓库和标签校验，查询失败完整脱敏返回，不使用旧快照。latest Release 的 404 返回 404 / NOT_FOUND，由 WebUI 的 `getLatestRelease` 映射为 null。链接仅允许 HTTP/HTTPS/mailto，HTML 按文本显示。更新预览使用组件绑定来源，更新后说明来自已安装包内 changelog，已读版本只推进到实际展示的版本。
 
 收录时，`GET /store/check?repo=owner/repo` 读取最新 Release API 及其首个平台归档，保留持久缓存原状；核对仓库、Release 与资产 URL、标签 SemVer、资产名称和长度，以及包内 manifest 的 ID、版本与来源。返回 `repo,role,id,name,version,release_url`，可选 description/author，及保持顺序的 manifest `warnings`（空数组也返回）。响应 repo 取已验证 manifest Source 去掉 `github.com/` 后的规范大小写。Core 安装预检继续检查平台、build-info、资源及归档完整性。仅 latest Release 的 404 映射为 NO_RELEASE；坏资产 404 及其他失败返回 500 / INTERNAL，保留实际错误。
 

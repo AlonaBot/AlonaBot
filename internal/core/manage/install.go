@@ -69,9 +69,6 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	}
 	defer func() { err = errors.Join(err, staged.Discard()) }()
 	m := staged.Manifest
-	if err := checkWebUIVersion(m); err != nil {
-		return result, err
-	}
 	if !req.lock(&s.instances) {
 		return result, precondition("adapter instance management is in progress")
 	}

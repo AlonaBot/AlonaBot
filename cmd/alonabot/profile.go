@@ -23,14 +23,14 @@ func profileCommand(code *int) *cobra.Command {
 	options.flags(command)
 
 	list := func(cmd *cobra.Command, _ []string) error {
-		return managementCall(cmd, code, options, http.MethodGet, "/api/v1/profiles", nil)
+		return managementCall(cmd, code, options, http.MethodGet, "/api/v2/profiles", nil)
 	}
 	command.RunE = list
 	command.AddCommand(&cobra.Command{Use: "list", Short: "List profiles and session counts", Args: cobra.NoArgs, RunE: list})
 
 	var from string
 	create := &cobra.Command{Use: "create <name>", Short: "Create a profile", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		return managementCall(cmd, code, options, http.MethodPost, "/api/v1/profiles", struct {
+		return managementCall(cmd, code, options, http.MethodPost, "/api/v2/profiles", struct {
 			Name     string `json:"name"`
 			Color    string `json:"color"`
 			CopyFrom string `json:"copy_from,omitempty"`
@@ -40,21 +40,21 @@ func profileCommand(code *int) *cobra.Command {
 	command.AddCommand(create)
 
 	command.AddCommand(&cobra.Command{Use: "rename <id> <name>", Short: "Rename a profile", Args: cobra.ExactArgs(2), RunE: func(cmd *cobra.Command, args []string) error {
-		return managementCall(cmd, code, options, http.MethodPatch, "/api/v1/profiles/"+url.PathEscape(args[0]), struct {
+		return managementCall(cmd, code, options, http.MethodPatch, "/api/v2/profiles/"+url.PathEscape(args[0]), struct {
 			Name string `json:"name"`
 		}{args[1]})
 	}})
 
 	command.AddCommand(&cobra.Command{Use: "delete <id>", Short: "Delete a profile", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		return managementCall(cmd, code, options, http.MethodDelete, "/api/v1/profiles/"+url.PathEscape(args[0]), nil)
+		return managementCall(cmd, code, options, http.MethodDelete, "/api/v2/profiles/"+url.PathEscape(args[0]), nil)
 	}})
 
 	for _, assign := range []bool{true, false} {
-		use, short := "unassign <instance> [session]", "Remove a profile assignment"
-		args := cobra.RangeArgs(1, 2)
+		use, short := "unassign <instance-or-sid>", "Remove a profile assignment"
+		args := cobra.ExactArgs(1)
 		if assign {
-			use, short = "assign <id> <instance> [session]", "Assign a profile to an instance or session"
-			args = cobra.RangeArgs(2, 3)
+			use, short = "assign <id> <instance-or-sid>", "Assign a profile to an instance or session"
+			args = cobra.ExactArgs(2)
 		}
 		command.AddCommand(&cobra.Command{Use: use, Short: short, Args: args, RunE: func(cmd *cobra.Command, args []string) error {
 			var id *string
@@ -63,16 +63,16 @@ func profileCommand(code *int) *cobra.Command {
 				args = args[1:]
 			}
 
-			if len(args) == 1 {
-				return managementCall(cmd, code, options, http.MethodPut, "/api/v1/profiles/assignments/instances/"+url.PathEscape(args[0]), struct {
+			target := args[0]
+			if !strings.Contains(target, ":") {
+				return managementCall(cmd, code, options, http.MethodPut, "/api/v2/profiles/assignments/instances/"+url.PathEscape(target), struct {
 					Profile *string `json:"profile"`
 				}{id})
 			}
-			return managementCall(cmd, code, options, http.MethodPut, "/api/v1/profiles/assignments/sessions", struct {
-				Instance string  `json:"instance"`
-				Session  string  `json:"session"`
-				Profile  *string `json:"profile"`
-			}{args[0], args[1], id})
+			return managementCall(cmd, code, options, http.MethodPut, "/api/v2/profiles/assignments/sessions", struct {
+				Session string  `json:"session"`
+				Profile *string `json:"profile"`
+			}{target, id})
 		}})
 	}
 
@@ -95,7 +95,7 @@ func profileCommand(code *int) *cobra.Command {
 			if args[0] == defaultProfileID {
 				return profilePending(cmd, code, options, args[1], args[2], value)
 			}
-			return managementCall(cmd, code, options, http.MethodPatch, "/api/v1/profiles/"+url.PathEscape(args[0])+"/plugins/"+url.PathEscape(args[1]), struct {
+			return managementCall(cmd, code, options, http.MethodPatch, "/api/v2/profiles/"+url.PathEscape(args[0])+"/plugins/"+url.PathEscape(args[1]), struct {
 				Overrides map[string]json.RawMessage `json:"overrides"`
 			}{map[string]json.RawMessage{args[2]: value}})
 		}})
@@ -111,7 +111,7 @@ func profilePending(cmd *cobra.Command, code *int, options *managementOptions, p
 		return err
 	}
 	*code = exitFailure
-	endpoint := "/api/v1/plugins/" + url.PathEscape(pluginID) + "/config"
+	endpoint := "/api/v2/plugins/" + url.PathEscape(pluginID) + "/config"
 	raw, err := client.request(cmd.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err

@@ -22,6 +22,7 @@
 | `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/manage`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
+| `internal/core/packages`、`internal/core/manage`、`internal/core/router`、`internal/pluginkit`、`sdk/debug -> internal/adminapi`；`internal/adminapi -> contracts/debugapi` | Core 与 WebUI 工程模板共用 Admin API 主版本，调试事件的 HTTP 编解码在公开回复上附加平台与账号元数据 |
 | `internal/core/packages`、`internal/pluginkit -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
 | `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
@@ -59,7 +60,7 @@
 | `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
 | `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
-| `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
+| `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明并复用 WebUI 版本检查；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
 | `scripts/dist -> contracts/validate`（仅测试代码） | 发行收录夹具声明其链接的协议主版本 |
 | `alonabot-webui -> sdk`、`-> sdk/event`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> sdk/web`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执、登记 HTTP 路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
 | `examples/devbot -> embedded`、`-> sdk/...` | 库模式示例 |
@@ -83,7 +84,7 @@
 
 依赖方向由代码审查对照上表把关；import 环由 Go 编译器拒绝。Core 可执行文件与 SDK 根包能链接的第三方模块由审查时用 `go list -deps` 对照[依赖管理](../development/dependencies.md)的允许清单核对。
 
-调试事件经管理认证后的 `POST /api/v1/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
+调试事件经管理认证后的 `POST /api/v2/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
 
 `sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`。Agent Hook 和 Checker 由根 SDK 登记，分类包保留阶段和服务声明。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../reference/agent/README.md)。
 

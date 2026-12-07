@@ -20,10 +20,10 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
@@ -43,7 +43,7 @@ import (
 // Options 绑定同一个 Core 的持久状态与运行登记。
 type Options struct {
 	AdminGrants            *adminauth.PageGrants                                                         // 与 HTTP 代理共用，校验请求期管理页凭证。
-	DebugEvent             func(context.Context, *pb.Event) (debugapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
+	DebugEvent             func(context.Context, *pb.Event) (adminapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
 	DebugCall              router.ServiceFunc                                                            // 管理认证后的调用复用 Core 固定服务。
 	DebugRelease           func(router.Caller)                                                           // 调用结束时回收消息关联与媒体授权。
 	DebugMenu              func(context.Context, adapter.Instance, *pb.CommandMenuRequest) wire.Response // 复用实例菜单的串行执行入口。
@@ -245,7 +245,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 		}
 	}
 
-	// 3. 返回组件记录；安装包声明可读时再补充名称、描述与作者。
+	// 3. 返回组件记录；安装包声明可读时补充展示信息和静态 WebUI 的兼容状态。
 	item := Package{ID: id, Role: in.Role, AdapterID: in.AdapterID, Version: in.Version,
 		Source: in.Source, PublisherKeyID: in.PublisherKeyID, Pin: in.Pin, Enabled: enabled,
 		Uninstalled: in.Uninstalled, Signed: in.PublisherKeyID != "", Active: active, State: current, RuntimeState: string(runtimeState), Pages: s.pages(id, nil)}
@@ -253,6 +253,9 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	// 展示信息只是附加字段：已卸载或目录缺失时照常返回状态。
 	if m, err := s.manifest(ctx, id); err == nil {
 		item.Name, item.Description, item.Author = m.Name, m.Description, m.Author
+		if enabled && !in.Uninstalled && in.Role == state.RoleWebUI && in.Entrypoint == "" && packages.CheckWebUIVersion(m) != nil {
+			item.State = "Degraded"
+		}
 	}
 	return item, nil
 }

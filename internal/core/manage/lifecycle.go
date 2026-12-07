@@ -13,6 +13,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 )
@@ -49,7 +50,7 @@ func (s *Service) enable(ctx context.Context, in state.Install) error {
 	if err != nil {
 		return err
 	}
-	if err := checkWebUIVersion(m); err != nil {
+	if err := packages.CheckWebUIVersion(m); err != nil {
 		return err
 	}
 	if err := s.dependencies(ctx, m); err != nil {

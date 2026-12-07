@@ -114,11 +114,11 @@ func TestConversationHistory(t *testing.T) {
 	summaries := read[[]struct {
 		Key     string `json:"key"`
 		Entries int    `json:"entries"`
-	}](b, "/api/v1/plugins/first/conversations")
+	}](b, "/api/v2/plugins/first/conversations")
 	if len(summaries) != 1 || summaries[0].Key != key || summaries[0].Entries != len(want) {
 		t.Fatalf("conversation summaries = %+v", summaries)
 	}
-	b.admin(http.MethodDelete, "/api/v1/plugins/first/conversations/"+url.PathEscape(key), nil, http.StatusOK)
+	b.admin(http.MethodDelete, "/api/v2/plugins/first/conversations/"+url.PathEscape(key), nil, http.StatusOK)
 	require("first", key, nil)
 	in("second", func(ctx context.Context) error {
 		page, _, _, err := conversationapi.List(ctx, key, 0)

@@ -249,7 +249,7 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		c.management(t, dir, token, "install", archive, "--yes")
 		c.management(t, dir, token, "enable", "jobs")
-		if status, raw, _ := call(http.MethodPost, "/api/v1/plugins/jobs/jobs/pulse/pause", "", login.CSRFToken, cookie); status != http.StatusOK {
+		if status, raw, _ := call(http.MethodPost, "/api/v2/plugins/jobs/jobs/pulse/pause", "", login.CSRFToken, cookie); status != http.StatusOK {
 			t.Fatalf("pause status=%d: %s", status, raw)
 		}
 		lastRun := func() int64 {
@@ -262,7 +262,7 @@ func TestManagementLifecycle(t *testing.T) {
 			return stamp
 		}
 		// 暂停前已派发的 Handler 可能仍在途，先以调度状态确认它完成交付。
-		status, raw, _ = call(http.MethodGet, "/api/v1/plugins/jobs/jobs", "", "", cookie)
+		status, raw, _ = call(http.MethodGet, "/api/v2/plugins/jobs/jobs", "", "", cookie)
 		var jobs struct {
 			Jobs []struct {
 				Paused    bool       `json:"paused"`
@@ -287,7 +287,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if got := lastRun(); got != pausedRun {
 			t.Fatalf("paused job fired: before=%d after=%d", pausedRun, got)
 		}
-		if status, raw, _ := call(http.MethodPost, "/api/v1/plugins/jobs/jobs/pulse/resume", "", login.CSRFToken, cookie); status != http.StatusOK {
+		if status, raw, _ := call(http.MethodPost, "/api/v2/plugins/jobs/jobs/pulse/resume", "", login.CSRFToken, cookie); status != http.StatusOK {
 			t.Fatalf("resume status=%d: %s", status, raw)
 		}
 		deadline := time.Now().Add(5 * time.Second)
@@ -324,7 +324,7 @@ func TestManagementLifecycle(t *testing.T) {
 		c.management(t, dir, "", "enable", "commands")
 		check := func(overridden bool) {
 			t.Helper()
-			status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/tools/policies")
+			status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/tools/policies")
 			var directory struct {
 				Policies []struct{ Service, Effect, Default, Override string }
 			}
@@ -353,7 +353,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := http.NewRequest(http.MethodPut, "http://"+c.address()+"/api/v1/tools/policies", strings.NewReader(`{"items":[{"plugin_id":"commands","service":"read","policy":"deny"},{"plugin_id":"commands","service":"write","policy":"allow"}]}`))
+		request, err := http.NewRequest(http.MethodPut, "http://"+c.address()+"/api/v2/tools/policies", strings.NewReader(`{"items":[{"plugin_id":"commands","service":"read","policy":"deny"},{"plugin_id":"commands","service":"write","policy":"allow"}]}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,7 +379,7 @@ func TestManagementLifecycle(t *testing.T) {
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 		c.management(t, dir, "", "install", archive, "--yes")
-		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/packages/showcase/changelog")
+		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/packages/showcase/changelog")
 		var got struct {
 			Locale  string `json:"locale"`
 			Entries []struct {
@@ -450,7 +450,7 @@ func TestManagementLifecycle(t *testing.T) {
 			} `json:"corrections"`
 			Unknown []string `json:"unknown"`
 		}
-		raw := call(http.MethodGet, "/api/v1/plugins/weather/config")
+		raw := call(http.MethodGet, "/api/v2/plugins/weather/config")
 		if err := json.Unmarshal(raw, &snapshot); err != nil || string(snapshot.Active["count"]) != "7" ||
 			len(snapshot.Corrections) != 1 || snapshot.Corrections[0].Path != "$.count" || snapshot.Corrections[0].Reason != "reset" ||
 			string(snapshot.Corrections[0].Original) != "{}" || !slices.Equal(snapshot.Unknown, []string{`$["obsolete"]`}) {
@@ -460,13 +460,13 @@ func TestManagementLifecycle(t *testing.T) {
 			BaseGeneration string                     `json:"base_generation"`
 			Config         map[string]json.RawMessage `json:"config"`
 		}
-		raw = call(http.MethodPost, "/api/v1/plugins/weather/config/prune")
+		raw = call(http.MethodPost, "/api/v2/plugins/weather/config/prune")
 		if err := json.Unmarshal(raw, &pending); err != nil || pending.BaseGeneration != initial.Active ||
 			string(pending.Config["count"]) != "7" || pending.Config["obsolete"] != nil {
 			t.Fatalf("pruned pending = %s, error = %v", raw, err)
 		}
-		call(http.MethodPost, "/api/v1/plugins/weather/reload")
-		raw = call(http.MethodGet, "/api/v1/plugins/weather/config")
+		call(http.MethodPost, "/api/v2/plugins/weather/reload")
+		raw = call(http.MethodGet, "/api/v2/plugins/weather/config")
 		snapshot.Active = nil
 		if err := json.Unmarshal(raw, &snapshot); err != nil || snapshot.Active["obsolete"] != nil || len(snapshot.Unknown) != 0 || len(snapshot.Corrections) != 0 {
 			t.Fatalf("reloaded pruned configuration = %s, error = %v", raw, err)
@@ -503,7 +503,7 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 			return response.Header, response.StatusCode, body
 		}
-		_, status, configBody := get("/api/v1/plugins/showcase/config")
+		_, status, configBody := get("/api/v2/plugins/showcase/config")
 		var snapshot struct {
 			Messages map[string]map[string]string `json:"messages"`
 		}
@@ -511,11 +511,11 @@ func TestManagementLifecycle(t *testing.T) {
 			snapshot.Messages["en-US"]["hello_message"] != "Hello, {name}!" || snapshot.Messages["zh-CN"]["hello_message"] != "你好，{name}！" {
 			t.Fatalf("plugin messages: status = %d, body = %s, error = %v", status, configBody, err)
 		}
-		icon, status, _ := get("/api/v1/packages/showcase/icon")
+		icon, status, _ := get("/api/v2/packages/showcase/icon")
 		if status != http.StatusOK {
 			t.Fatalf("icon status = %d", status)
 		}
-		headers, status, body := get("/api/v1/packages/showcase/examples/greeting.png")
+		headers, status, body := get("/api/v2/packages/showcase/examples/greeting.png")
 		image, err := os.ReadFile("../../examples/plugins/showcase/examples/greeting.png")
 		if err != nil {
 			t.Fatal(err)
@@ -528,7 +528,7 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("%s = %q, icon = %q, want %q", header, headers.Get(header), icon.Get(header), want)
 			}
 		}
-		if _, status, _ := get("/api/v1/packages/showcase/examples/unreferenced.png"); status != http.StatusNotFound {
+		if _, status, _ := get("/api/v2/packages/showcase/examples/unreferenced.png"); status != http.StatusNotFound {
 			t.Fatalf("unreferenced example status = %d", status)
 		}
 		stopTestCore(t, c)
@@ -659,13 +659,13 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		c.management(t, dir, "", "profile", "set", created.ID, "weather", "city", `"北京"`)
 		c.management(t, dir, "", "profile", "assign", created.ID, "one")
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:other:chat")
-		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/assignments")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one:other:chat")
+		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/profiles/assignments")
 		var assignments profile.Assignments
-		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || assignments.Instances["one"] != created.ID || len(assignments.Sessions) != 1 || assignments.Sessions[0] != (profile.Assignment{Instance: "one", Session: "one:other:chat", Profile: created.ID}) {
+		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || assignments.Instances["one"] != created.ID || len(assignments.Sessions) != 1 || assignments.Sessions[0] != (profile.Assignment{Session: "one:other:chat", Profile: created.ID}) {
 			t.Fatalf("assignments: %d %s", status, raw)
 		}
-		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/"+created.ID+"/plugins")
+		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/profiles/"+created.ID+"/plugins")
 		var plugins []profile.Plugin
 		if status != http.StatusOK || json.Unmarshal(raw, &plugins) != nil || len(plugins) != 1 || string(plugins[0].Overrides["city"]) != `"北京"` {
 			t.Fatalf("overrides: %d %s", status, raw)
@@ -674,7 +674,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := http.NewRequest(http.MethodPatch, "http://"+c.address()+"/api/v1/profiles/"+created.ID+"/plugins/weather", strings.NewReader(`{"overrides":{"plain":"rejected"}}`))
+		request, err := http.NewRequest(http.MethodPatch, "http://"+c.address()+"/api/v2/profiles/"+created.ID+"/plugins/weather", strings.NewReader(`{"overrides":{"plain":"rejected"}}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -693,7 +693,7 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		c.management(t, dir, "", "profile", "delete", created.ID)
 		assignments = profile.Assignments{}
-		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/profiles/assignments")
+		status, raw = fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/profiles/assignments")
 		if status != http.StatusOK || json.Unmarshal(raw, &assignments) != nil || len(assignments.Instances) != 0 || len(assignments.Sessions) != 0 {
 			t.Fatalf("deleted assignments: %d %s", status, raw)
 		}
@@ -731,7 +731,7 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatalf("create: %s: %v", output, err)
 		}
 		c.management(t, dir, "", "profile", "set", created.ID, "weather", "city", `"first"`)
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:other:chat")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one:other:chat")
 		var wantReplies []string
 		calls := 0
 		invoke := func(instance, want, result string) {
@@ -783,7 +783,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		request, err := http.NewRequest(http.MethodPatch, "http://"+c.address()+"/api/v1/profiles/"+created.ID+"/plugins/weather", strings.NewReader(`{"enabled":false}`))
+		request, err := http.NewRequest(http.MethodPatch, "http://"+c.address()+"/api/v2/profiles/"+created.ID+"/plugins/weather", strings.NewReader(`{"enabled":false}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -825,7 +825,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if err := json.Unmarshal([]byte(output), &created); err != nil || created.ID == "" {
 			t.Fatalf("create: %s: %v", output, err)
 		}
-		c.management(t, dir, "", "profile", "assign", created.ID, "one", "one:group:other")
+		c.management(t, dir, "", "profile", "assign", created.ID, "one:group:other")
 		putPlatform(t, c, dir, "default", `{"command_prefixes":["/"],"reply":{"mention_sender":true,"quote":true,"prefix":"D:","forward_threshold":0}}`)
 		putPlatform(t, c, dir, created.ID, `{"command_prefixes":["?"],"reply":{"prefix":"P:"}}`)
 
@@ -936,7 +936,7 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("update %s: %d %s", path, status, raw)
 			}
 		}
-		update(http.MethodPut, "/api/v1/tools/policies", `{"plugin_id":"commands","service":"read","policy":"confirm"}`)
+		update(http.MethodPut, "/api/v2/tools/policies", `{"plugin_id":"commands","service":"read","policy":"confirm"}`)
 		profiles := make(map[string]string)
 		for _, entry := range []struct{ instance, policy string }{{"one", "allow"}, {"two", "deny"}} {
 			var created struct{ ID string }
@@ -944,8 +944,8 @@ func TestManagementLifecycle(t *testing.T) {
 				t.Fatalf("create profile: %s", raw)
 			}
 			profiles[entry.instance] = created.ID
-			c.management(t, dir, "", "profile", "assign", created.ID, entry.instance, entry.instance+":other:chat")
-			update(http.MethodPut, "/api/v1/profiles/"+created.ID+"/tools", `{"items":[{"tool":"commands/read","policy":"`+entry.policy+`"}]}`)
+			c.management(t, dir, "", "profile", "assign", created.ID, entry.instance+":other:chat")
+			update(http.MethodPut, "/api/v2/profiles/"+created.ID+"/tools", `{"items":[{"tool":"commands/read","policy":"`+entry.policy+`"}]}`)
 		}
 		type result struct {
 			Code, Error string
@@ -1027,7 +1027,7 @@ func TestManagementLifecycle(t *testing.T) {
 		checkCalls(1)
 
 		// 3. inherit 恢复全局 confirm，通过真实点击后只执行一次。
-		update(http.MethodPut, "/api/v1/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"inherit"}]}`)
+		update(http.MethodPut, "/api/v2/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"inherit"}]}`)
 		checkList("one", "confirm", 4)
 		deliver("one", "invoke")
 		var tokens []string
@@ -1055,8 +1055,8 @@ func TestManagementLifecycle(t *testing.T) {
 		checkCalls(2)
 
 		// 4. 配置文件关闭插件后，即使覆盖 allow 也隐藏并拒绝工具。
-		update(http.MethodPut, "/api/v1/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"allow"}]}`)
-		update(http.MethodPatch, "/api/v1/profiles/"+profiles["one"]+"/plugins/commands", `{"enabled":false}`)
+		update(http.MethodPut, "/api/v2/profiles/"+profiles["one"]+"/tools", `{"items":[{"tool":"commands/read","policy":"allow"}]}`)
+		update(http.MethodPatch, "/api/v2/profiles/"+profiles["one"]+"/plugins/commands", `{"enabled":false}`)
 		checkList("one", "", 0)
 		deliver("one", "invoke")
 		waitResult("ERROR_CODE_PERMISSION_DENIED")
@@ -1072,8 +1072,8 @@ version: %s
 role: webui
 source: github.com/example/webui_fixture
 assets: assets
-admin_api_min_major: 1
-admin_api_max_major: 1
+admin_api_min_major: 2
+admin_api_max_major: 2
 `
 
 const webUIFixtureSource = `package fixture
@@ -1335,7 +1335,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	for _, id := range []string{"one", "two"} {
 		c.waitFor("fixture instance " + id + " started")
 	}
-	status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v1/adapter/instances")
+	status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/adapter/instances")
 	var instances struct {
 		Instances []struct {
 			ID string `json:"instance_id"`
@@ -1379,7 +1379,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	}
 	putPlatform(t, c, dir, "default", `{"command_prefixes":["!"],"reply":{"mention_sender":false,"quote":false,"prefix":"","forward_threshold":0}}`)
 	putPlatform(t, c, dir, selected.ID, `{"command_prefixes":["?"]}`)
-	c.management(t, dir, "", "profile", "assign", selected.ID, "one", "one:other:chat")
+	c.management(t, dir, "", "profile", "assign", selected.ID, "one:other:chat")
 	check("one", "initial", "?inspect", "admin=true", 1)
 	check("two", "new", "!inspect", "admin=false", 2)
 	c.management(t, dir, "", "admin", "add", "devloop:new")
@@ -1421,7 +1421,7 @@ func putPlatform(t *testing.T, c *core, dir, id, body string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := http.NewRequest(http.MethodPut, "http://"+c.address()+"/api/v1/profiles/"+id+"/platform", strings.NewReader(body))
+	request, err := http.NewRequest(http.MethodPut, "http://"+c.address()+"/api/v2/profiles/"+id+"/platform", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1720,7 +1720,7 @@ func writeTestPackage(dir, id string, role contractmanifest.Role, adapterID, sou
 	manifest := fmt.Sprintf("manifest_version: 1\nid: %s\nname: Integration Fixture\nversion: %s\nsource: %s\nrole: %s\n", id, version, source, role)
 	if role == contractmanifest.RoleWebUI {
 		platformOS, arch = "any", "any"
-		manifest += "assets: public\nadmin_api_min_major: 1\nadmin_api_max_major: 1\n"
+		manifest += "assets: public\nadmin_api_min_major: 2\nadmin_api_max_major: 2\n"
 	} else {
 		manifest += fmt.Sprintf("protocol_min_major: %d\nprotocol_max_major: %d\nrequired_capabilities: []\nentrypoint: bin/component\n", validate.ProtocolMajor, validate.ProtocolMajor)
 		if role != contractmanifest.RoleAdapter {
@@ -1831,7 +1831,7 @@ func testManagementPluginData(t *testing.T) {
 	}
 	api := func(method, path, body string) []byte {
 		t.Helper()
-		request, err := http.NewRequestWithContext(t.Context(), method, "http://"+c.address()+"/api/v1/plugins/"+id+"/data/"+path, strings.NewReader(body))
+		request, err := http.NewRequestWithContext(t.Context(), method, "http://"+c.address()+"/api/v2/plugins/"+id+"/data/"+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}

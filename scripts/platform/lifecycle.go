@@ -137,7 +137,7 @@ func (s *adminSession) ready(ctx context.Context, ids []string, baseline map[str
 
 	// 2. 确认管理接口报告各组件已激活，并按组件 ID 和代次匹配带有效 PID 的日志记录。
 	// 首次建立 Active 基线，后续确认恢复的是同一 Active。
-	raw, err := s.request(ctx, "persistent_active", http.MethodGet, "/api/v1/packages", nil, http.StatusOK, false)
+	raw, err := s.request(ctx, "persistent_active", http.MethodGet, "/api/v2/packages", nil, http.StatusOK, false)
 	if err != nil {
 		return err
 	}

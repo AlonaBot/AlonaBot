@@ -145,6 +145,9 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 			return nil, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "manifest platform does not match this host")
 		}
 	}
+	if err := CheckWebUIVersion(m); err != nil {
+		return nil, err
+	}
 	if err := CheckProtocol(m); err != nil {
 		return nil, err
 	}

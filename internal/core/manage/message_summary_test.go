@@ -74,7 +74,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	handler := manage.New(manage.Options{Store: store, Settings: file, Logs: output}).Handler(auth)
 	request := func(method, body string) string {
 		t.Helper()
-		r := httptest.NewRequest(method, "/api/v1/logs/message-content", strings.NewReader(body))
+		r := httptest.NewRequest(method, "/api/v2/logs/message-content", strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+token)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()

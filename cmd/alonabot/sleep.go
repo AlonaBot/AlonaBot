@@ -25,7 +25,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 
 	command.RunE = func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 {
-			path := "/api/v1/plugins/" + url.PathEscape(args[0]) + "/sleep-policy"
+			path := "/api/v2/plugins/" + url.PathEscape(args[0]) + "/sleep-policy"
 			if args[1] == "auto" {
 				return managementCall(cmd, code, options, http.MethodDelete, path, nil)
 			}
@@ -49,11 +49,11 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 		}
 
 		// 全部请求成功后才输出，避免部分列表被误读为完整结果。
-		sleep, err := client.request(cmd.Context(), http.MethodGet, "/api/v1/core/sleep", nil)
+		sleep, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/core/sleep", nil)
 		if err != nil {
 			return err
 		}
-		raw, err := client.request(cmd.Context(), http.MethodGet, "/api/v1/packages", nil)
+		raw, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/packages", nil)
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func sleepPolicyCommand(code *int) *cobra.Command {
 
 // sleepPlugin 获取目标组件的休眠策略及运行状态。
 func (c *managementClient) sleepPlugin(ctx context.Context, id string) (sleepPlugin, error) {
-	path := "/api/v1/plugins/" + url.PathEscape(id)
+	path := "/api/v2/plugins/" + url.PathEscape(id)
 	policy, err := c.request(ctx, http.MethodGet, path+"/sleep-policy", nil)
 	if err != nil {
 		return sleepPlugin{}, err

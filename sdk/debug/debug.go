@@ -1,6 +1,6 @@
-// Package debug 通过管理认证连接运行中的 Core，发现并调用 Adapter 的现有操作。
+// Package debug connects to a running Core with admin credentials to discover and call Adapter operations.
 //
-// Client 持有调用方提供的凭证与 HTTP 客户端；关闭请求或释放 Client 保持 Core 继续运行。
+// Client uses the caller's credentials and HTTP client. Ending a request leaves Core running.
 package debug
 
 import (
@@ -17,34 +17,42 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
 )
 
-// Operation 描述当前运行实例的操作及 Schema。
+// Operation describes an operation and its schemas on a running instance.
 type Operation = debugapi.Operation
 
-// Call 指定操作、版本、目标与 JSON 参数。
+// Call selects an operation and version. Set Instance for an account operation or To to a session string.
 type Call = debugapi.Call
 
-// Result 保留 payload、error 与 trace_id。
+// Result contains the operation payload, business error and trace ID.
 type Result = debugapi.Result
 
-// Error 保存 Core 返回的业务错误。
+// Error contains a business error returned by Core.
 type Error = debugapi.Error
 
-// Client 连接一个 Core 管理入口，可并发使用；字段在首次调用前设置。
+// Client connects to the Core Admin API and may be used concurrently. Set its fields before the first call.
 type Client struct {
 	URL   string
 	Token string
-	Host  string       // 反向代理前的 Core Host 校验值；空值沿用 URL。
-	HTTP  *http.Client // nil 使用 http.DefaultClient。
+	Host  string       // Core Host header behind a reverse proxy. Empty uses the URL's host.
+	HTTP  *http.Client // nil uses http.DefaultClient.
 }
 
-// Instances 返回 Core 的实例列表，包括停止与失败的实例。
+// Instances returns the Core instance list, including stopped and failed instances.
+//
+//	instances, err := client.Instances(ctx)
+//
+// The result contains the Admin API's JSON instance list.
 func (c *Client) Instances(ctx context.Context) (json.RawMessage, error) {
-	return c.request(ctx, http.MethodGet, "/api/v1/adapter/instances", nil)
+	return c.request(ctx, http.MethodGet, "/api/v2/adapter/instances", nil)
 }
 
-// Operations 查询当前实例的真实接口；可选 name 在客户端筛选全部版本。
+// Operations lists operations on a running instance.
+//
+//	operations, err := client.Operations(ctx, "tg1", "sdk/message.send")
+//
+// An empty name returns all operations. A name matches every advertised version.
 func (c *Client) Operations(ctx context.Context, instance, name string) ([]Operation, error) {
-	raw, err := c.request(ctx, http.MethodGet, "/api/v1/debug/adapters/"+url.PathEscape(instance)+"/operations", nil)
+	raw, err := c.request(ctx, http.MethodGet, "/api/v2/debug/adapters/"+url.PathEscape(instance)+"/operations", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -64,9 +72,18 @@ func (c *Client) Operations(ctx context.Context, instance, name string) ([]Opera
 	return result, nil
 }
 
-// Invoke 调用一次操作，部分成功时同时返回 Result 与业务 Error。
+// Invoke calls an operation and returns its result together with any business error.
+//
+//	result, err := client.Invoke(ctx, debug.Call{
+//		Name: "sdk/message.send", Version: 1, To: "tg1:group:-100123#45",
+//		Params: json.RawMessage(`{"chain":{"segments":[{"text":{"text":"hello"}}]}}`),
+//	})
+//
+// Set Instance or To according to the operation scope. Standard operations keep
+// their ProtoJSON parameters and payloads. Partial success returns both a
+// [Result] and an [Error].
 func (c *Client) Invoke(ctx context.Context, call Call) (Result, error) {
-	raw, err := c.request(ctx, http.MethodPost, "/api/v1/debug/adapters/call", call)
+	raw, err := c.request(ctx, http.MethodPost, "/api/v2/debug/adapters/call", call)
 	if err != nil {
 		return Result{}, err
 	}
@@ -80,7 +97,7 @@ func (c *Client) Invoke(ctx context.Context, call Call) (Result, error) {
 	return result, nil
 }
 
-// request 向指定调试端点发送经认证的 HTTP 请求，读取响应并保留服务返回的错误。
+// request sends an authenticated HTTP request and preserves server errors.
 func (c *Client) request(ctx context.Context, method, path string, body any) (json.RawMessage, error) {
 	var reader io.Reader
 	if body != nil {

@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const logsPath = "/api/v1/logs/"
+const logsPath = "/api/v2/logs/"
 
 type logLevelSettings struct {
 	Global  string            `json:"global"`

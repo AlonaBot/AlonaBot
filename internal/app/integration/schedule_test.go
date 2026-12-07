@@ -153,7 +153,7 @@ func TestScheduledTasks(t *testing.T) {
 			Paused    bool       `json:"paused"`
 			NextRunAt *time.Time `json:"next_run_at"`
 		} `json:"jobs"`
-	}](b, "/api/v1/plugins/scheduler/jobs").Jobs
+	}](b, "/api/v2/plugins/scheduler/jobs").Jobs
 	if len(jobs) != 1 || jobs[0].ID != "pulse" || !jobs[0].Paused || jobs[0].NextRunAt != nil {
 		t.Fatalf("restored jobs = %+v", jobs)
 	}

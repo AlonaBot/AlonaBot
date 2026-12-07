@@ -235,9 +235,9 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 		}
 		// 调试调用沿业务链等待平台或 Handler，使用各自生命周期锁；进程生命周期与自更新写端点使用独立非阻塞互斥锁，
 		// 不受元数据写锁阻塞且不触发后置资源回收。
-		debugCall := r.Method == http.MethodPost && (r.URL.Path == "/api/v1/debug/events" || r.URL.Path == "/api/v1/debug/adapters/call")
-		coreLifecycle := strings.HasPrefix(r.URL.Path, "/api/v1/core/lifecycle/")
-		coreUpdate := strings.HasPrefix(r.URL.Path, "/api/v1/core/update/")
+		debugCall := r.Method == http.MethodPost && (r.URL.Path == "/api/v2/debug/events" || r.URL.Path == "/api/v2/debug/adapters/call")
+		coreLifecycle := strings.HasPrefix(r.URL.Path, "/api/v2/core/lifecycle/")
+		coreUpdate := strings.HasPrefix(r.URL.Path, "/api/v2/core/update/")
 		if debugCall || coreLifecycle || coreUpdate {
 			managementHandler.ServeHTTP(w, r)
 			return
@@ -255,7 +255,7 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 	})
 
 	// 2. 绑定管理、开发页面和组件代理，并保留原始请求路径供各入口校验。
-	adminMux.Handle("/api/v1/", administration)
+	adminMux.Handle("/api/v2/", administration)
 	adminMux.Handle("/api/", administration)
 	adminMux.Handle("/api", administration)
 	c.assembly.http = httpproxy.New(authentication)

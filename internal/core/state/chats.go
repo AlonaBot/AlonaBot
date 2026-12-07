@@ -118,7 +118,13 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 	return chats, false, rows.Err()
 }
 
-// DeleteChat 从聊天目录删除指定会话条目；不存在时幂等返回 nil。
-func (s *Store) DeleteChat(ctx context.Context, key ChatKey) error {
-	return s.db.WithContext(ctx).Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
+// DeleteChat 原子删除聊天目录条目与该实例的单独会话绑定；session 为已校验的完整 sid。
+func (s *Store) DeleteChat(ctx context.Context, key ChatKey, session string) error {
+	return s.tx(ctx, func(tx *gorm.DB) error {
+		if err := tx.Where(clause.Eq{Column: columnProfileInstance, Value: key.InstanceID}).
+			Where(clause.Eq{Column: columnProfileSession, Value: session}).Delete(&ProfileAssignment{}).Error; err != nil {
+			return err
+		}
+		return tx.Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
+	})
 }

@@ -190,15 +190,15 @@ type githubSettings struct {
 
 // githubRoutes 注册 GitHub 发布预览与下载设置入口。
 func (s *Service) githubRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/core/github/release", s.githubReleasePreview)
+	mux.HandleFunc("GET /api/v2/core/github/release", s.githubReleasePreview)
 
-	mux.HandleFunc("GET /api/v1/core/github", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/github", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, githubSettings{current.GitHubAPIBase, current.GitHubDownloadPrefix}, nil)
 	})
 
-	mux.HandleFunc("PUT /api/v1/core/github", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/v2/core/github", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			APIBase        *string `json:"github_api_base"`
 			DownloadPrefix *string `json:"github_download_prefix"`

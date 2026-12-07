@@ -105,7 +105,7 @@ jobs:
             esac
             case "$path" in
               *_test.go) ;;
-              cmd/*|embedded/*|internal/app/*|internal/core/*|internal/development/*|internal/componentresources/*|internal/inproc/*|internal/pluginkit/*|internal/wire/*|internal/generate/*|internal/oslock/*|internal/clock/*|internal/tune/*|sdk/*|contracts/*|go.mod|go.sum)
+              cmd/*|embedded/*|internal/adminapi/*|internal/app/*|internal/core/*|internal/development/*|internal/componentresources/*|internal/inproc/*|internal/pluginkit/*|internal/wire/*|internal/generate/*|internal/oslock/*|internal/clock/*|internal/tune/*|sdk/*|contracts/*|go.mod|go.sum)
                 has_go=true; has_tests=true; has_recovery=true; has_platform=true ;;
             esac
             case "$path" in

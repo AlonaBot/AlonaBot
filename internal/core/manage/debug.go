@@ -10,6 +10,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -24,7 +25,7 @@ const debugTraceBytes = 16
 
 // debugRoutes 注册管理调试的事件注入、操作发现与执行入口。
 func (s *Service) debugRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/debug/events", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/v2/debug/events", func(w http.ResponseWriter, r *http.Request) {
 		var request debugapi.EventRequest
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -47,14 +48,14 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 		respond(w, result, err)
 	})
 
-	mux.HandleFunc("GET /api/v1/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
 		_, ops, err := s.debugOperations(r.Context(), r.PathValue("instance"))
 		respond(w, ops, err)
 	})
 
-	mux.HandleFunc("POST /api/v1/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
-		var request debugapi.Call
-		if err := decode(r, &request); err != nil {
+	mux.HandleFunc("POST /api/v2/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
+		request, err := decodeDebugCall(r)
+		if err != nil {
 			respond(w, nil, err)
 			return
 		}
@@ -62,6 +63,48 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 		result, err := s.debugCall(r.Context(), request)
 		respond(w, result, err)
 	})
+}
+
+// decodeDebugCall 要求在 HTTP 请求中恰好提供一个非空字符串目标，包括拒绝显式传入的多余字段。
+func decodeDebugCall(r *http.Request) (debugapi.Call, error) {
+	var request struct {
+		debugapi.Call
+		Instance json.RawMessage `json:"instance"`
+		To       json.RawMessage `json:"to"`
+	}
+	if err := decode(r, &request); err != nil {
+		return debugapi.Call{}, err
+	}
+	if (request.Instance == nil) == (request.To == nil) {
+		return debugapi.Call{}, invalid("provide either instance for an account operation or to for a session operation")
+	}
+
+	name, raw, target := "instance", request.Instance, &request.Call.Instance
+	if request.To != nil {
+		name, raw, target = "to", request.To, &request.Call.To
+	}
+	if err := json.Unmarshal(raw, target); err != nil {
+		return debugapi.Call{}, invalid(name + ": " + err.Error())
+	}
+	if *target == "" {
+		return debugapi.Call{}, invalid(name + " must be a non-empty string")
+	}
+	return request.Call, nil
+}
+
+// sessionTarget 将管理入口的 sid 转为结构化聊天目标；平台和账号由目标实例绑定。
+func sessionTarget(session string) (*pb.Target, error) {
+	instance, _, chatID, threadID, err := message.ParseSID(session)
+	if err != nil {
+		return nil, invalid(err.Error())
+	}
+	_, rest, _ := strings.Cut(session, ":")
+	chatType, _, _ := strings.Cut(rest, ":")
+	target := &pb.Target{AdapterInstanceId: instance, ChatId: chatType + ":" + chatID}
+	if threadID != "" {
+		target.ThreadId = proto.String(threadID)
+	}
+	return target, nil
 }
 
 // debugOperations 固定当前 Adapter 实例后读取其操作目录。
@@ -91,13 +134,23 @@ func (s *Service) debugOperations(ctx context.Context, id string) (adapter.Insta
 
 // debugCall 将调试请求绑定到当前实例及目标，调用既有 Core 服务并保留调试回执。
 func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugapi.Result, error) {
-	// 1. 固定当前 Adapter Session，在产生副作用前，从其操作目录确认操作并绑定目标。
-	ctx, _, pinned := s.opt.Adapters.Pin(ctx, request.Instance)
+	// 1. 从账号或 sid 取得实例，在产生副作用前固定其 Session 并核对操作范围。
+	target := &pb.Target{AdapterInstanceId: request.Instance}
+	if request.To != "" {
+		var err error
+		target, err = sessionTarget(request.To)
+		if err != nil {
+			return debugapi.Result{}, err
+		}
+	}
+
+	instanceID := target.AdapterInstanceId
+	ctx, _, pinned := s.opt.Adapters.Pin(ctx, instanceID)
 	if !pinned {
 		return debugapi.Result{}, precondition("adapter instance is not running")
 	}
 
-	instance, operations, err := s.debugOperations(ctx, request.Instance)
+	instance, operations, err := s.debugOperations(ctx, instanceID)
 	if err != nil {
 		return debugapi.Result{}, err
 	}
@@ -115,28 +168,20 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 		return debugapi.Result{}, invalid("params must contain one JSON value")
 	}
 
-	target := &pb.Target{AdapterId: instance.AdapterID(), AdapterInstanceId: instance.InstanceID(), AccountId: instance.AccountID()}
-	if len(request.To) > 0 {
-		if err := protojson.Unmarshal(request.To, target); err != nil {
-			return debugapi.Result{}, invalid(err.Error())
-		}
-		if target.AdapterInstanceId != "" && target.AdapterInstanceId != request.Instance || target.AdapterId != "" && target.AdapterId != instance.AdapterID() || target.AccountId != "" && target.AccountId != instance.AccountID() {
-			return debugapi.Result{}, invalid("target does not match instance")
-		}
-		target.AdapterId = instance.AdapterID()
-		target.AdapterInstanceId = instance.InstanceID()
-		target.AccountId = instance.AccountID()
+	if operation.Scope == debugapi.ScopeChat && request.To == "" {
+		return debugapi.Result{}, invalid("session operation requires to with a session string")
 	}
-	if operation.Scope == "CHAT" && target.ChatId == "" {
-		return debugapi.Result{}, invalid("operation requires to with chatId")
+	if operation.Scope == debugapi.ScopeAccount && request.To != "" {
+		return debugapi.Result{}, invalid("account operation requires instance")
 	}
+	target.AdapterId, target.AccountId = instance.AdapterID(), instance.AccountID()
 
 	// 2. 管理认证授予本次目标；沿用业务服务的会话禁止、Hook 和媒体授权。
 	trace := make([]byte, debugTraceBytes)
 	rand.Read(trace)
 	ctx = wire.WithTraceID(ctx, trace)
 	caller := router.NewCaller(router.DebugCallerID, "")
-	invocation := &router.Invocation{PluginID: caller.PluginID, DefaultTarget: target, Event: &pb.Event{AdapterInstanceId: proto.String(request.Instance)}, TraceID: trace}
+	invocation := &router.Invocation{PluginID: caller.PluginID, DefaultTarget: target, Event: &pb.Event{AdapterInstanceId: proto.String(instanceID)}, TraceID: trace}
 	release := invocation.Begin()
 	defer release()
 	if s.opt.DebugRelease != nil {
@@ -151,14 +196,11 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 			return debugapi.Result{}, err
 		}
 	} else {
-		if operation.Scope == "ACCOUNT" && len(request.To) > 0 {
-			return debugapi.Result{}, invalid("account operation does not accept to")
-		}
 		p := &pb.ActionRequest{Name: request.Name, Version: request.Version, ParamsJson: string(request.Params)}
-		if operation.Scope == "CHAT" {
+		if operation.Scope == debugapi.ScopeChat {
 			p.To = target
 		} else {
-			p.AdapterInstanceId = request.Instance
+			p.AdapterInstanceId = instanceID
 		}
 		if s.opt.DebugCall == nil {
 			return debugapi.Result{}, precondition("debug call service is unavailable")

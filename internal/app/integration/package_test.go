@@ -112,7 +112,7 @@ func writePackage(t *testing.T, files map[string][]byte) string {
 // install 经管理 API 安装归档并启用组件。
 func (b *bot) install(id, archive string) {
 	b.t.Helper()
-	b.admin(http.MethodPost, "/api/v1/packages/install", map[string]any{"Archive": archive, "Confirm": true}, http.StatusOK)
+	b.admin(http.MethodPost, "/api/v2/packages/install", map[string]any{"Archive": archive, "Confirm": true}, http.StatusOK)
 	b.packageAction("enable", id, nil)
 }
 
@@ -121,7 +121,7 @@ func (b *bot) packageAction(action, id string, extra map[string]any) {
 	b.t.Helper()
 	body := map[string]any{"id": id, "confirm": true}
 	maps.Copy(body, extra)
-	b.admin(http.MethodPost, "/api/v1/packages/"+action, body, http.StatusOK)
+	b.admin(http.MethodPost, "/api/v2/packages/"+action, body, http.StatusOK)
 }
 
 // installed 是组件目录中测试关心的字段。
@@ -133,7 +133,7 @@ type installed struct {
 // component 返回指定组件的目录状态。
 func (b *bot) component(id string) installed {
 	b.t.Helper()
-	for _, entry := range read[[]installed](b, "/api/v1/packages") {
+	for _, entry := range read[[]installed](b, "/api/v2/packages") {
 		if entry.ID == id {
 			return entry
 		}

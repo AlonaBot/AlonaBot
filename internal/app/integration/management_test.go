@@ -83,7 +83,7 @@ func (b *bot) login() browserSession {
 func TestAdminSession(t *testing.T) {
 	b := boot(t, setup{})
 	b.get("/api/auth/session", http.StatusUnauthorized, "unauthorized")
-	b.get("/api/v1/core", http.StatusUnauthorized, "unauthorized")
+	b.get("/api/v2/core", http.StatusUnauthorized, "unauthorized")
 
 	// 1. 登录只接受同源请求，并通过 Cookie 建立会话。
 	if response, _ := b.postLogin("https://other.example"); response.StatusCode != http.StatusForbidden {
@@ -110,20 +110,20 @@ func TestAdminSession(t *testing.T) {
 		t.Fatalf("session changed CSRF token: %v", err)
 	}
 	const admin = `{"user":"loop:alice"}`
-	call(http.MethodPost, "/api/v1/admins/add", browserOrigin, "", admin, http.StatusUnauthorized)
-	call(http.MethodPost, "/api/v1/admins/add", "https://other.example", session.csrf, admin, http.StatusUnauthorized)
-	call(http.MethodPost, "/api/v1/admins/add", browserOrigin, session.csrf, admin, http.StatusOK)
+	call(http.MethodPost, "/api/v2/admins/add", browserOrigin, "", admin, http.StatusUnauthorized)
+	call(http.MethodPost, "/api/v2/admins/add", "https://other.example", session.csrf, admin, http.StatusUnauthorized)
+	call(http.MethodPost, "/api/v2/admins/add", browserOrigin, session.csrf, admin, http.StatusOK)
 
 	// 3. 退出后原 Cookie 立即失效。
 	call(http.MethodPost, "/api/auth/logout", browserOrigin, session.csrf, "", http.StatusNoContent)
-	call(http.MethodGet, "/api/v1/core", "", "", "", http.StatusUnauthorized)
+	call(http.MethodGet, "/api/v2/core", "", "", "", http.StatusUnauthorized)
 }
 
 // TestCoreTelemetry 验证各时间窗口都返回本进程的采样。
 func TestCoreTelemetry(t *testing.T) {
 	b := boot(t, setup{})
-	b.get("/api/v1/core/telemetry", http.StatusUnauthorized, "unauthorized")
-	b.admin(http.MethodGet, "/api/v1/core/telemetry?window=99h", nil, http.StatusBadRequest)
+	b.get("/api/v2/core/telemetry", http.StatusUnauthorized, "unauthorized")
+	b.admin(http.MethodGet, "/api/v2/core/telemetry?window=99h", nil, http.StatusBadRequest)
 	for _, query := range []string{"", "?window=5m", "?window=15m", "?window=30m"} {
 		report := read[struct {
 			Core struct {
@@ -134,7 +134,7 @@ func TestCoreTelemetry(t *testing.T) {
 				RSS uint64 `json:"rss_bytes"`
 			} `json:"total"`
 			History []json.RawMessage `json:"history"`
-		}](b, "/api/v1/core/telemetry"+query)
+		}](b, "/api/v2/core/telemetry"+query)
 		if report.Core.PID != os.Getpid() || report.Core.RSS == 0 || report.Total.RSS < report.Core.RSS || len(report.History) == 0 {
 			t.Fatalf("telemetry%s = %+v", query, report)
 		}
@@ -165,26 +165,26 @@ func TestCoreLifecycle(t *testing.T) {
 
 	// 1. 调用入口未声明接管重启时只提供停机，且停机须明确确认。
 	b := boot(t, setup{})
-	if got := read[capabilities](b, "/api/v1/core/lifecycle"); got != (capabilities{CanShutdown: true}) {
+	if got := read[capabilities](b, "/api/v2/core/lifecycle"); got != (capabilities{CanShutdown: true}) {
 		t.Fatalf("capabilities = %+v", got)
 	}
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/restart", map[string]any{}, http.StatusPreconditionFailed)
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/shutdown", map[string]any{"confirm": false}, http.StatusBadRequest)
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/shutdown", map[string]any{"confirm": true}, http.StatusAccepted)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/restart", map[string]any{}, http.StatusPreconditionFailed)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/shutdown", map[string]any{"confirm": false}, http.StatusBadRequest)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/shutdown", map[string]any{"confirm": true}, http.StatusAccepted)
 	if wait(b) {
 		t.Fatal("shutdown requested a restart")
 	}
 
 	// 2. 上传未结束时拒绝重启和停机，结束后可以重启。
 	b = boot(t, setup{restart: true})
-	if got := read[capabilities](b, "/api/v1/core/lifecycle"); got != (capabilities{CanRestart: true, CanShutdown: true}) {
+	if got := read[capabilities](b, "/api/v2/core/lifecycle"); got != (capabilities{CanRestart: true, CanShutdown: true}) {
 		t.Fatalf("capabilities = %+v", got)
 	}
 	body, upload := io.Pipe()
 	t.Cleanup(func() { _ = upload.Close() }) // 断言失败时先结束上传，再停止 Core。
 	uploaded := make(chan error, 1)
 	go func() {
-		response, raw, err := b.exchange(http.MethodPost, "/api/v1/packages/install", body, func(r *http.Request) { r.Header.Set("Content-Type", "multipart/form-data; boundary=part") })
+		response, raw, err := b.exchange(http.MethodPost, "/api/v2/packages/install", body, func(r *http.Request) { r.Header.Set("Content-Type", "multipart/form-data; boundary=part") })
 		if err == nil && response.StatusCode != http.StatusBadRequest {
 			err = fmt.Errorf("truncated upload = %d %s", response.StatusCode, raw)
 		}
@@ -194,13 +194,13 @@ func TestCoreLifecycle(t *testing.T) {
 		directories, err := filepath.Glob(filepath.Join(b.dir, "staging", "upload-*"))
 		return err == nil && len(directories) == 1
 	})
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/restart", map[string]any{}, http.StatusConflict)
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/shutdown", map[string]any{"confirm": true}, http.StatusConflict)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/restart", map[string]any{}, http.StatusConflict)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/shutdown", map[string]any{"confirm": true}, http.StatusConflict)
 	_ = upload.Close()
 	if err := receive(t, "upload to end", uploaded); err != nil {
 		t.Fatal(err)
 	}
-	b.admin(http.MethodPost, "/api/v1/core/lifecycle/restart", map[string]any{}, http.StatusAccepted)
+	b.admin(http.MethodPost, "/api/v2/core/lifecycle/restart", map[string]any{}, http.StatusAccepted)
 	if !wait(b) {
 		t.Fatal("restart was not requested")
 	}
@@ -214,7 +214,7 @@ func TestWebUI(t *testing.T) {
 	// 1. 启用后提供静态文件和单页路由，其他入口的保留路径不受同名文件影响。
 	const id = "ui"
 	b.install(id, writePackage(t, map[string][]byte{
-		"plugin.yaml": projectManifest(id, "1.0.0", "manifest_version: 1", "role: webui", "assets: public", "admin_api_min_major: 1", "admin_api_max_major: 1", "os: any", "arch: any"),
+		"plugin.yaml": projectManifest(id, "1.0.0", "manifest_version: 1", "role: webui", "assets: public", "admin_api_min_major: 2", "admin_api_max_major: 2", "os: any", "arch: any"),
 		"private.txt": []byte("private"), "public/index.html": []byte("installed-ui"), "public/app.js": []byte("installed-app"),
 		"public/page/runtime-a1b2.js": []byte("installed-runtime"), "public/api/unknown": []byte("shadow"), "public/plugins/missing/page": []byte("shadow"), "public/media/missing": []byte("shadow"),
 	}))
@@ -240,8 +240,8 @@ func TestWebUI(t *testing.T) {
 	const icon = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
 	files := nativeFiles(ledgerID, "1.0.0", "icon: icon.svg")
 	files["icon.svg"] = []byte(icon)
-	b.admin(http.MethodPost, "/api/v1/packages/install", map[string]any{"Archive": writePackage(t, files), "Confirm": true}, http.StatusOK)
-	const iconPath = "/api/v1/packages/" + ledgerID + "/icon"
+	b.admin(http.MethodPost, "/api/v2/packages/install", map[string]any{"Archive": writePackage(t, files), "Confirm": true}, http.StatusOK)
+	const iconPath = "/api/v2/packages/" + ledgerID + "/icon"
 	b.get(iconPath, http.StatusUnauthorized, "unauthorized")
 	response, body := b.request(http.MethodGet, iconPath, nil)
 	if response.StatusCode != http.StatusOK || string(body) != icon || response.Header.Get("Content-Type") != "image/svg+xml" || response.Header.Get("X-Content-Type-Options") != "nosniff" ||

@@ -43,7 +43,7 @@ func managementCommands(code *int) []*cobra.Command {
 	list := &cobra.Command{Use: "list", Short: "List installed components", Args: cobra.NoArgs}
 	listOptions.flags(list)
 	list.RunE = func(cmd *cobra.Command, _ []string) error {
-		return managementCall(cmd, code, listOptions, http.MethodGet, "/api/v1/packages", nil)
+		return managementCall(cmd, code, listOptions, http.MethodGet, "/api/v2/packages", nil)
 	}
 
 	// 2. 按登记顺序构造管理员、Adapter、Profile 和休眠策略命令。
@@ -64,7 +64,7 @@ func administratorCommand(code *int) *cobra.Command {
 	for _, action := range []string{"add", "remove"} {
 		command := &cobra.Command{Use: action + " <adapter_id>:<external_user_id>", Short: "Update Core administrators", Args: cobra.ExactArgs(1)}
 		command.RunE = func(cmd *cobra.Command, args []string) error {
-			return managementCall(cmd, code, adminOptions, http.MethodPost, "/api/v1/admins/"+action, struct {
+			return managementCall(cmd, code, adminOptions, http.MethodPost, "/api/v2/admins/"+action, struct {
 				User string `json:"user"`
 			}{args[0]})
 		}
@@ -72,7 +72,7 @@ func administratorCommand(code *int) *cobra.Command {
 	}
 
 	admin.AddCommand(&cobra.Command{Use: "list", Short: "List Core administrators", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		return managementCall(cmd, code, adminOptions, http.MethodGet, "/api/v1/admins", nil)
+		return managementCall(cmd, code, adminOptions, http.MethodGet, "/api/v2/admins", nil)
 	}})
 	return admin
 }
@@ -103,7 +103,7 @@ func adapterManagementCommand(code *int) *cobra.Command {
 		if !json.Valid(config) {
 			return errors.New("instance config must contain valid JSON")
 		}
-		return managementCall(cmd, code, adapterOptions, http.MethodPost, "/api/v1/adapter/instances/create", struct {
+		return managementCall(cmd, code, adapterOptions, http.MethodPost, "/api/v2/adapter/instances/create", struct {
 			PackageID  string          `json:"package_id"`
 			InstanceID string          `json:"instance_id"`
 			Config     json.RawMessage `json:"config"`
@@ -114,7 +114,7 @@ func adapterManagementCommand(code *int) *cobra.Command {
 
 	for _, action := range []string{"delete", "start", "stop"} {
 		command := &cobra.Command{Use: action + " <instance-id>", Short: "Manage an Adapter instance", Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			return managementCall(cmd, code, adapterOptions, http.MethodPost, "/api/v1/adapter/instances/"+action, struct {
+			return managementCall(cmd, code, adapterOptions, http.MethodPost, "/api/v2/adapter/instances/"+action, struct {
 				InstanceID string `json:"instance_id"`
 			}{args[0]})
 		}}
@@ -235,7 +235,7 @@ func packageActionCommands(code *int) []*cobra.Command {
 				}
 			}
 
-			return managementCall(cmd, code, options, http.MethodPost, "/api/v1/packages/"+action, body)
+			return managementCall(cmd, code, options, http.MethodPost, "/api/v2/packages/"+action, body)
 		}
 
 		commands = append(commands, command)

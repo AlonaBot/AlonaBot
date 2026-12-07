@@ -291,7 +291,7 @@ func TestCommandPolicy(t *testing.T) {
 		for name, value := range override {
 			body[name] = value
 		}
-		b.admin(http.MethodPut, "/api/v1/plugins/policy/policies", body, http.StatusOK)
+		b.admin(http.MethodPut, "/api/v2/plugins/policy/policies", body, http.StatusOK)
 	}
 	expect := func(allowed bool, text, reply string, permissions ...string) {
 		t.Helper()
@@ -331,8 +331,8 @@ func TestCommandPolicy(t *testing.T) {
 // createProfile 新建配置文件并返回其 ID。
 func createProfile(b *bot, name string) string {
 	b.t.Helper()
-	b.admin(http.MethodPost, "/api/v1/profiles", map[string]any{"name": name, "color": "red"}, http.StatusOK)
-	profiles := read[[]struct{ ID, Name string }](b, "/api/v1/profiles")
+	b.admin(http.MethodPost, "/api/v2/profiles", map[string]any{"name": name, "color": "red"}, http.StatusOK)
+	profiles := read[[]struct{ ID, Name string }](b, "/api/v2/profiles")
 	for _, profile := range profiles {
 		if profile.Name == name {
 			return profile.ID
@@ -342,10 +342,10 @@ func createProfile(b *bot, name string) string {
 	return ""
 }
 
-// assignSession 将回环账号的会话绑定到配置文件。
+// assignSession 将 sid 对应的会话绑定到配置文件。
 func assignSession(b *bot, session, profile string) {
 	b.t.Helper()
-	b.admin(http.MethodPut, "/api/v1/profiles/assignments/sessions", map[string]any{"instance": loopInstance, "session": session, "profile": profile}, http.StatusOK)
+	b.admin(http.MethodPut, "/api/v2/profiles/assignments/sessions", map[string]any{"session": session, "profile": profile}, http.StatusOK)
 }
 
 // TestMessageFilter 验证触发方式和唤醒词按会话配置文件生效。
@@ -365,7 +365,7 @@ func TestMessageFilter(t *testing.T) {
 			profiles[chat] = createProfile(b, chat)
 			assignSession(b, "main:group:"+chat, profiles[chat])
 		}
-		b.admin(http.MethodPatch, "/api/v1/profiles/"+profiles[chat]+"/plugins/filter",
+		b.admin(http.MethodPatch, "/api/v2/profiles/"+profiles[chat]+"/plugins/filter",
 			map[string]any{"overrides": map[string]any{"chat.triggers": triggers, "chat.words": words}}, http.StatusOK)
 	}
 	configure("words", []string{"wake_word"}, []string{"amber", "ping"})
@@ -421,7 +421,7 @@ func TestSessionAccess(t *testing.T) {
 	p.OnStop(func(context.Context) error { stop(); return nil })
 	b := boot(t, setup{components: []development.Component{native("access", p, componentresources.Resources{})}})
 	limited := createProfile(b, "limited")
-	b.admin(http.MethodPut, "/api/v1/profiles/assignments/instances/"+loopInstance, map[string]any{"profile": limited}, http.StatusOK)
+	b.admin(http.MethodPut, "/api/v2/profiles/assignments/instances/"+loopInstance, map[string]any{"profile": limited}, http.StatusOK)
 	for _, test := range []struct {
 		name, mode, listed string
 		allowed            bool
@@ -432,11 +432,11 @@ func TestSessionAccess(t *testing.T) {
 		{"deny this session", "deny", loopSession, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			sessions := []map[string]string{}
+			sessions := []string{}
 			if test.listed != "" {
-				sessions = append(sessions, map[string]string{"instance": loopInstance, "session": test.listed})
+				sessions = append(sessions, test.listed)
 			}
-			b.admin(http.MethodPut, "/api/v1/profiles/"+limited+"/session-access", map[string]any{"mode": test.mode, "sessions": sessions}, http.StatusOK)
+			b.admin(http.MethodPut, "/api/v2/profiles/"+limited+"/session-access", map[string]any{"mode": test.mode, "sessions": sessions}, http.StatusOK)
 			checkSessionAccess(b, &calls, outgoing, results, test.allowed)
 		})
 	}

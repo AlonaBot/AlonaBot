@@ -97,6 +97,9 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 		if err != nil {
 			return err
 		}
+		if err := packages.CheckWebUIVersion(m); err != nil {
+			return err
+		}
 		if err := packages.CheckProtocol(m); err != nil {
 			return err
 		}
@@ -178,9 +181,6 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 
 	// 3. 核对候选身份、来源、入口点和 pin，并检查依赖与降版影响；有受影响组件时先取得确认。
 	m := staged.Manifest
-	if err := checkWebUIVersion(m); err != nil {
-		return result, err
-	}
 	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID {
 		return result, invalid("candidate identity differs from installed component")
 	}
@@ -321,6 +321,9 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 		}
 		parsed, err := manifest.Parse(raw)
 		if err != nil {
+			return nil, err
+		}
+		if err := packages.CheckWebUIVersion(parsed.Manifest); err != nil {
 			return nil, err
 		}
 		if err := packages.CheckProtocol(parsed.Manifest); err != nil {

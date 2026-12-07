@@ -59,7 +59,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
-	const path = "/api/v1/tools/policies"
+	const path = "/api/v2/tools/policies"
 	if raw := request(http.MethodGet, path, ""); strings.TrimSpace(string(raw)) != `{"policies":[]}` {
 		t.Fatalf("empty directory: %s", raw)
 	}
@@ -126,7 +126,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	check(want)
 
 	// 3. default 与全局策略使用相同键；非默认配置文件保留独立身份。
-	const defaultPath = "/api/v1/profiles/default/tools"
+	const defaultPath = "/api/v2/profiles/default/tools"
 	request(http.MethodPut, defaultPath, `{"items":[{"tool":"demo/shared","policy":"confirm"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"confirm"}]}`)
 	want[2].Override = "confirm"
 	check(want)
@@ -138,7 +138,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	if err := store.CreateProfile(t.Context(), state.Profile{ID: "other", Name: "Other"}, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	const profilePath = "/api/v1/profiles/other/tools"
+	const profilePath = "/api/v2/profiles/other/tools"
 	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"allow"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"}]}`)
 	request(http.MethodPut, defaultPath, `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"inherit"}]}`)
 	want[2].Override = "inherit"

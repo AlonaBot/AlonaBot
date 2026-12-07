@@ -10,8 +10,8 @@
 - SDK 按 Rule、权限、事件、独立消息操作、翻译、组件目录与 Profile 配置归类到对应子包。新增 `rule.FromAdapters` 与 `rule.FromAdapterIDs` 按任一平台筛选，支持与 `rule.Any` 组合；Handler 方法和独立后台调用保持各自的父调用、取消与部分成功语义。
 
 - 入站引用可携带原消息快照，SDK 事件与 PreEvent 保留正文、来源和时间，Core 校验归属并递归授权媒体，发送时省略快照 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
-- 新增管理端点 `GET /api/v1/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v1/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
-- 新增 Core 生命周期管理与原子自更新端点：`GET /api/v1/core/lifecycle`、`POST /api/v1/core/lifecycle/restart`、`POST /api/v1/core/lifecycle/shutdown`、`GET /api/v1/core/update/status` 与 `POST /api/v1/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。
+- 新增管理端点 `GET /api/v2/core/telemetry?window=5m|15m|30m`，提供宿主机摘要、Core 与各组件进程树的实时 CPU%、常驻内存（RSS）、运行时长、按角色汇总及 30 分钟纯内存历史采样；`GET /api/v2/core` 响应补充 `started_at` ([#350](https://github.com/AlonaBot/AlonaBot/pull/350))。
+- 新增 Core 生命周期管理与原子自更新端点：`GET /api/v2/core/lifecycle`、`POST /api/v2/core/lifecycle/restart`、`POST /api/v2/core/lifecycle/shutdown`、`GET /api/v2/core/update/status` 与 `POST /api/v2/core/update/apply`，支持运行形态检测、在途任务并发 409 互斥、SHA256 与 `--version` 预检、`.bak` 备份替换及跨平台平滑重启。Windows 自更新在具备中断恢复流程前关闭，请在宿主机更新发行归档 ([#352](https://github.com/AlonaBot/AlonaBot/pull/352))。
 - 富消息发送可通过 `send.Options{KeepSegmentIndexes: true}` 要求原始片段回执；任一 BeforeSend 改链时，Core 在平台副作用前明确拒绝，交互和定时发送使用同一保证 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - 插件可用 `GetMessageFormats` 查询目标的出站格式、平台扩展和组合规则。旧 Adapter 的标准格式保留 `unknown`，已有文本限额继续可读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 - Adapter 预检保留来源类别并使用 Core 授权后的可信 MIME，全程只读 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
@@ -41,6 +41,8 @@
 - 出站格式查询按实例的 `message.reference` 能力更新 quote 支持状态 ([#351](https://github.com/AlonaBot/AlonaBot/pull/351))。
 
 ### Changed
+
+- **Admin API 升至主版本 2**（`admin_api_major: 2`）。管理请求改用 `/api/v2/`，登录仍用 `/api/auth/`。配置文件指派、名单和会话目录删除只传 sid，`profile assign` 与 `profile unassign` 的会话参数也只写 sid。调试会话用 `adapter call <操作> --to '<sid>'`，账号操作继续按实例调用。升级后请[通过命令行更新旧 WebUI](../../docs/agent/reference/management/install.md#更新旧-webui)，接口对照见[管理会话迁移](../../docs/agent/reference/management/api.md#管理会话与迁移到-v2)。
 
 - **SDK 源码接口变更**。消息和字节媒体构造函数直接返回具体片段。去掉构造后的类型断言。同一变量需要保存不同片段时，声明为 `message.Segment`。媒体构造出错时返回零值片段，请先检查 `err`。见[出站消息](../../docs/agent/reference/agent/outbound-messages.md)。
 - `plugintest.Harness.Event` 从 `event.Definition[T]` 推导载荷类型。保留构造器返回的具体声明并传入 `T`，注入标准消息和按钮点击时分别使用 `Harness.Message` 和 `Harness.Click`。`sdk.Scope` 包含 `HTTP` 和 `ConfigOptions`，实现由 SDK 的插件和子插件提供。见[开发运行](../../docs/agent/development/dev-run.md)和[登记指南](../../docs/agent/development/route-registration.md)。
@@ -84,4 +86,4 @@
 - 移除插件和各 Context 的 `ConfigRevision()`。用 `Config()` 读取配置，用 `OnConfigChanged` 响应热更新。移除 `rpc.Descriptor.Encoding`，调用方依据服务 Schema 筛选，按服务声明选择 RPC 编解码器。见[配置变更](../../docs/agent/development/config-changes.md)和[服务发现](../../docs/agent/reference/agent/service-protocol.md#服务发现)。
 - 协议移除了 `ServiceSpec.tool` 和 `HEARTBEAT`，并保留原字段与帧的编号和名称。使用未发布开发版本写过该字段的组件如果报告旧快照包含未知字段，可更新或保留数据重装配套版本后启用。
 - 脚本中 `enable`、`restart`、`pin` 和 `reload` 去掉 `--yes`。批准外部迁移仍使用 `--manual-migration-approved`。
-- 移除 `GET`、`PUT` 和 `DELETE /api/v1/core/admins`。查询改用 `GET /api/v1/admins`，修改改用 `POST /api/v1/admins/add` 和 `POST /api/v1/admins/remove`。
+- 移除 Admin API v1 的 `/core/admins` 管理接口。查询用 `GET /api/v2/admins`，修改用 `POST /api/v2/admins/add` 和 `POST /api/v2/admins/remove`。

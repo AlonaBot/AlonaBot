@@ -138,7 +138,7 @@ func (b *bot) upload(action, archive string, fields map[string]string, status in
 	if err := form.Close(); err != nil {
 		b.t.Fatal(err)
 	}
-	response, reply := b.request(http.MethodPost, "/api/v1/packages/"+action, &body, b.login().authorize,
+	response, reply := b.request(http.MethodPost, "/api/v2/packages/"+action, &body, b.login().authorize,
 		func(r *http.Request) { r.Header.Set("Content-Type", form.FormDataContentType()) })
 	if response.StatusCode != status {
 		b.t.Fatalf("upload %s = %d %s, want %d", action, response.StatusCode, reply, status)
@@ -197,7 +197,7 @@ func TestComponentUpdate(t *testing.T) {
 	if err := os.WriteFile(schemas[0], []byte(`{"other":{"type":"string","description":"Other"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if reply := b.admin(http.MethodPost, "/api/v1/packages/restart", map[string]any{"id": ledgerID}, http.StatusInternalServerError); !strings.Contains(string(reply), "registered config schema hash differs") {
+	if reply := b.admin(http.MethodPost, "/api/v2/packages/restart", map[string]any{"id": ledgerID}, http.StatusInternalServerError); !strings.Contains(string(reply), "registered config schema hash differs") {
 		t.Fatalf("restart = %s", reply)
 	}
 	if failed := b.component(ledgerID); failed.State != "Degraded" || failed.RuntimeState != "FAILED" || !failed.Enabled || failed.Active != second.Active {
@@ -230,12 +230,12 @@ func TestComponentUninstall(t *testing.T) {
 		{1, "empty 1.0.0 history=0 tasks=0 token=secret"},
 		{2, "empty 1.0.0 history=0 tasks=0 token="},
 	} {
-		b.admin(http.MethodPut, "/api/v1/plugins/"+ledgerID+"/config/pending", map[string]any{"base_generation": b.component(ledgerID).Active, "config": map[string]any{"token": "secret"}}, http.StatusOK)
-		b.admin(http.MethodPost, "/api/v1/plugins/"+ledgerID+"/reload", nil, http.StatusOK)
+		b.admin(http.MethodPut, "/api/v2/plugins/"+ledgerID+"/config/pending", map[string]any{"base_generation": b.component(ledgerID).Active, "config": map[string]any{"token": "secret"}}, http.StatusOK)
+		b.admin(http.MethodPost, "/api/v2/plugins/"+ledgerID+"/reload", nil, http.StatusOK)
 		b.expect("alice", "/write kept")
 		b.expect("alice", "/show", "kept 1.0.0 history=1 tasks=1 token=secret")
 		if tc.purge != 0 {
-			reply := string(b.admin(http.MethodPost, "/api/v1/packages/uninstall", map[string]any{"id": ledgerID, "purge": tc.purge}, http.StatusConflict))
+			reply := string(b.admin(http.MethodPost, "/api/v2/packages/uninstall", map[string]any{"id": ledgerID, "purge": tc.purge}, http.StatusConflict))
 			if !strings.Contains(reply, ledgerID+":dynamic_task") {
 				t.Fatalf("purge %d confirmation = %s", tc.purge, reply)
 			}

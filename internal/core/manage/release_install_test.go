@@ -51,7 +51,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 		gz := gzip.NewWriter(&out)
 		tarred := tar.NewWriter(gz)
 		for name, raw := range map[string]string{
-			"plugin.yaml":       fmt.Sprintf("manifest_version: 1\nid: %s\nname: Release fixture\nversion: %s\nsource: github.com/%s\nrole: webui\nos: any\narch: any\nassets: public\nadmin_api_min_major: 1\nadmin_api_max_major: 1\n", id, version, repo),
+			"plugin.yaml":       fmt.Sprintf("manifest_version: 1\nid: %s\nname: Release fixture\nversion: %s\nsource: github.com/%s\nrole: webui\nos: any\narch: any\nassets: public\nadmin_api_min_major: 2\nadmin_api_max_major: 2\n", id, version, repo),
 			"public/index.html": "<!doctype html><title>" + version + "</title>",
 		} {
 			if err := tarred.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(raw))}); err != nil {

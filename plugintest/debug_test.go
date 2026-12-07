@@ -178,7 +178,7 @@ func TestDebugHarness(t *testing.T) {
 	if err != nil || len(result.Sends) != 1 || result.Sends[0].Err == nil || result.Sends[0].Result.Status != message.SendPartial {
 		t.Fatalf("partial reply=%+v error=%v", result, err)
 	}
-	action, err := connection.Client.Invoke(t.Context(), debug.Call{Instance: plugintest.InstanceID, Name: "plugintest.echo", Version: 1, To: json.RawMessage(`{"chatId":"private:alice"}`), Params: json.RawMessage(`{"value":"actual"}`)})
+	action, err := connection.Client.Invoke(t.Context(), debug.Call{Name: "plugintest.echo", Version: 1, To: message.SID(plugintest.InstanceID, message.ChatPrivate, "alice", ""), Params: json.RawMessage(`{"value":"actual"}`)})
 	if err == nil || string(action.Payload) != `{"value":"actual"}` || action.TraceID == "" {
 		t.Fatalf("partial action=%+v error=%v", action, err)
 	}

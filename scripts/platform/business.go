@@ -90,11 +90,11 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 		if err := r.command(ctx, "install_"+id, opt.core, "install", archives[id], "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
 			return err
 		}
-		if _, err := session.request(ctx, "enable_"+id, http.MethodPost, "/api/v1/packages/enable", map[string]string{"id": id}, http.StatusOK, false); err != nil {
+		if _, err := session.request(ctx, "enable_"+id, http.MethodPost, "/api/v2/packages/enable", map[string]string{"id": id}, http.StatusOK, false); err != nil {
 			return err
 		}
 	}
-	raw, err = session.request(ctx, "activated_packages", http.MethodGet, "/api/v1/packages", nil, http.StatusOK, false)
+	raw, err = session.request(ctx, "activated_packages", http.MethodGet, "/api/v2/packages", nil, http.StatusOK, false)
 	if err != nil {
 		return err
 	}
@@ -223,7 +223,7 @@ func (r *report) loginFirstAdministrator(ctx context.Context, core *coreProcess)
 		return nil, err
 	}
 	session := &adminSession{report: r, core: core, base: base}
-	if _, err := session.request(ctx, "unauthenticated_packages", http.MethodGet, "/api/v1/packages", nil, http.StatusUnauthorized, false); err != nil {
+	if _, err := session.request(ctx, "unauthenticated_packages", http.MethodGet, "/api/v2/packages", nil, http.StatusUnauthorized, false); err != nil {
 		return nil, err
 	}
 

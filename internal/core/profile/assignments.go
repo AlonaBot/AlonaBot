@@ -15,9 +15,8 @@ func TargetSession(target *pb.Target) string { return message.SessionFromProto(t
 
 // Assignment 表示一个会话的显式指定。
 type Assignment struct {
-	Instance string `json:"instance"`
-	Session  string `json:"session"`
-	Profile  string `json:"profile"`
+	Session string `json:"session"`
+	Profile string `json:"profile"`
 }
 
 // Assignments 列出实例缺省与会话的显式指定，空集合始终编码为 {} 与 []。
@@ -33,28 +32,21 @@ func (s *Service) Assignments() Assignments {
 		if a.Session == "" {
 			result.Instances[a.Instance] = a.ProfileID
 		} else {
-			result.Sessions = append(result.Sessions, Assignment{a.Instance, a.Session, a.ProfileID})
+			result.Sessions = append(result.Sessions, Assignment{a.Session, a.ProfileID})
 		}
 	}
 	slices.SortFunc(result.Sessions, func(a, b Assignment) int {
-		if order := cmp.Compare(a.Instance, b.Instance); order != 0 {
-			return order
-		}
 		return cmp.Compare(a.Session, b.Session)
 	})
 	return result
 }
 
-// Assign 设置实例缺省或单独会话的配置文件；profileID 为 nil 时取消指定。
+// Assign 设置实例缺省或其会话的配置文件；非空 session 已由调用方绑定到 instance，profileID 为 nil 时取消指定。
 func (s *Service) Assign(ctx context.Context, instance, session string, profileID *string) error {
 	if !s.opt.Settings.Settings().HasInstance(instance) {
-		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
+		return missingInstance(instance)
 	}
-	if session != "" {
-		if err := validateSession(session, instance); err != nil {
-			return err
-		}
-	}
+
 	var id string
 	if profileID != nil {
 		if _, err := s.find(*profileID); err != nil {
@@ -68,14 +60,7 @@ func (s *Service) Assign(ctx context.Context, instance, session string, profileI
 	return s.refreshAfterCommit(ctx)
 }
 
-// validateSession 校验会话格式和会话所属实例。
-func validateSession(session, instance string) error {
-	owner, _, _, _, err := message.ParseSID(session)
-	if err != nil {
-		return invalid(err.Error())
-	}
-	if owner != instance {
-		return invalid("session does not match the instance")
-	}
-	return nil
+// missingInstance 报告会话或实例指派所引用的未配置实例。
+func missingInstance(instance string) error {
+	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found: " + instance}
 }

@@ -18,7 +18,7 @@ func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/", 7)
-	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "plugins" || parts[4] != "data" || parts[5] != "kv" {
+	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "data" || parts[5] != "kv" {
 		return false
 	}
 	id, err := url.PathUnescape(parts[3])

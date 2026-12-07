@@ -38,7 +38,7 @@ type sleepRuntime struct {
 
 // sleepRoutes 注册 Core 及单组件休眠设置和运行状态入口。
 func (s *Service) sleepRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/core/sleep", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		sleep := s.opt.Settings.Settings().Sleep
 		respond(w, struct {
 			Mode        string            `json:"mode"`
@@ -47,7 +47,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		}{sleep.Mode, sleep.IdleTimeout.String(), sleep.Plugins}, nil)
 	})
 
-	mux.HandleFunc("PUT /api/v1/core/sleep", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT /api/v2/core/sleep", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Mode        *string `json:"mode"`
 			IdleTimeout *string `json:"idle_timeout"`
@@ -70,7 +70,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v1/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v2/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 		in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 		if err != nil {
 			respond(w, nil, err)
@@ -85,7 +85,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 	})
 
 	for _, method := range []string{http.MethodPut, http.MethodDelete} {
-		mux.HandleFunc(method+" /api/v1/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" /api/v2/plugins/{id}/sleep-policy", func(w http.ResponseWriter, r *http.Request) {
 			in, err := s.sleepInstall(r.Context(), r.PathValue("id"))
 			if err != nil {
 				respond(w, nil, err)
@@ -117,7 +117,7 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	mux.HandleFunc("GET /api/v1/plugins/{id}/runtime", s.sleepRuntime)
+	mux.HandleFunc("GET /api/v2/plugins/{id}/runtime", s.sleepRuntime)
 }
 
 // sleepInstall 查询可配置休眠的已安装插件或 Agent。

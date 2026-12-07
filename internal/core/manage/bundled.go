@@ -74,9 +74,6 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Source != in.Source {
 		return req, "", denied("bundled update identity differs from installed binding")
 	}
-	if err := checkWebUIVersion(m); err != nil {
-		return req, "", err
-	}
 
 	// 3. 仅将身份一致且高于已安装版本的归档作为更新来源返回。
 	if compareBundledVersions(m.Version, in.Version) <= 0 {
