@@ -54,7 +54,7 @@
 - **会话格式与 SDK 源码接口变更**。会话改用 `实例:类型:会话ID[#话题]`，消息句柄改用 `sid/消息ID`。将 `Via` 改为会话内的实例，账号动作直接传实例名。Adapter 用 `NewReceipt(sid)` 创建回执，需要实例时从回执的会话解析。Core 事务迁移会话策略，类型未知时告警。组件作者须迁移自有会话键、消息句柄和定时目标，并为旧 `core.chats` 配置提供重选流程。见[会话数据迁移](../../docs/agent/reference/management/api.md#从-v050-升级会话记录)。
 - 移除独立出站预检入口。插件直接发送并处理回执与错误，Adapter 在平台投递前仍检查消息组合。
 - **发送行为变更**。`Send` 和 `SendTo` 默认直接发送。用 `Reply` 或 `c.Send(content, send.Options{ReplyConfig: true})` 套用管理员回复配置。自动回复和流式回复也使用这份配置。
-- 将插件的 `ReadNodes` 改为 `c.GetSegments[message.ForwardSegment]()` 或 `c.GetSegments[message.ReferenceSegment]()`。将 `DescribeMessage` 改为 `GetMessageFormats(sid)`，省略实例选项。
+- 将插件的 `ReadNodes` 改为 `c.GetSegments[message.ForwardSegment]()` 或 `c.GetSegments[message.ReferenceSegment]()`。转发或引用只读到一部分时，返回已读到的内容和错误。将 `DescribeMessage` 改为 `GetMessageFormats(sid)`，省略实例选项。
 
 - **SDK 源码接口变更**。旧根包别名与包装改用对应子包，事件声明直接交给登记方法。修改阶段和 Goal Checker 通过 `AgentHook` 登记时固定允许 `@agent` 并启用受控重入。需要其他 RPC 选项的 Checker 用 `p.RPC(goal.Checker(id))` 并显式设置访问范围与重入。见[登记迁移](../../docs/agent/development/route-registration.md#替换旧根包入口)。
 

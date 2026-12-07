@@ -18,9 +18,9 @@ import (
 //	images, err := c.GetSegments[message.ImageSegment]()
 //
 // Use message.Segment to select all segments. Forward and reference content is read only
-// when selected and absent from the event. A failed read returns the original segment
-// without fetched content and an error identifying its position. An empty selection
-// returns an empty slice.
+// when selected and absent from the event. A failed read returns the segment with any
+// content the platform did provide and an error identifying its position. An empty
+// selection returns an empty slice.
 func (c incomingMessage) GetSegments[T message.Segment]() ([]T, error) {
 	segments := make([]T, 0)
 	inv := c.source
@@ -66,7 +66,7 @@ func (c *invocation) readForward(segment message.ForwardSegment) (message.Forwar
 	})
 	if len(segment.Items) == 0 || unexpanded {
 		items, err := registry.CallReadNodes(c.ctx, nil, c.target(), segment, c.inbound)
-		if err == nil {
+		if err == nil || len(items) > 0 {
 			segment.Items = items
 		}
 		return segment, err
@@ -81,9 +81,10 @@ func (c *invocation) readForward(segment message.ForwardSegment) (message.Forwar
 		resolved, err := c.readMessageNode(item.PlatformMessageID)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("items[%d]: %w", index, err))
-			continue
 		}
-		segment.Items[index] = *resolved
+		if resolved != nil {
+			segment.Items[index] = *resolved
+		}
 	}
 	return segment, errors.Join(failures...)
 }
@@ -102,22 +103,20 @@ func (c *invocation) readReference(segment message.ReferenceSegment, original *p
 	}
 
 	snapshot, err := c.readMessageNode(original.GetOriginalPlatformMessageId())
-	if err != nil {
-		return segment, err
-	}
 	segment.Snapshot = snapshot
-	return segment, nil
+	return segment, err
 }
 
 // readMessageNode reads one platform message so partial responses cannot shift node positions.
+// It can return the message together with an error about content nested in it.
 func (c *invocation) readMessageNode(id string) (*message.ForwardItem, error) {
 	query := message.ForwardSegment{Items: []message.ForwardItem{{PlatformMessageID: id}}}
 	items, err := registry.CallReadNodes(c.ctx, nil, c.target(), query, c.inbound)
+	if len(items) == 1 {
+		return &items[0], err
+	}
 	if err != nil {
 		return nil, err
 	}
-	if len(items) != 1 {
-		return nil, errcode.Internal.New("adapter returned an unexpected number of nodes for one message")
-	}
-	return &items[0], nil
+	return nil, errcode.Internal.New("adapter returned an unexpected number of nodes for one message")
 }
