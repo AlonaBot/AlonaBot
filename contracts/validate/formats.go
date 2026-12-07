@@ -43,7 +43,7 @@ func declaredFormats(description *pb.MessageDescription, chain *pb.MessageChain,
 		case *pb.Segment_Text:
 			name = "text"
 			text = s.Text.GetText()
-			if s.Text.GetFormat() == pb.TextFormat_TEXT_FORMAT_MARKDOWN || s.Text.GetCoreMarkdown() {
+			if s.Text.GetCoreMarkdown() {
 				name = "markdown"
 			}
 		case *pb.Segment_Markdown:

@@ -38,6 +38,8 @@ Core→Adapter 的 `adapter.command.menu` 执行 set/get/delete；插件→Core 
 
 Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`TextSegment.core_markdown=4` 保留原格式归属，发送和预检按 Markdown 策略核对实际文本。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。升级时配套构建 Core 与 Adapter SDK。
 
+`TextSegment` 保留旧 `format` 的字段号 2 与字段名。普通文本使用 `text`，富文本加上 `entities`，通用 Markdown 使用独立的 `Segment.markdown`。旧二进制 Protobuf 消息链仍可读取，字段 2 作为未知字段处理。
+
 `SendRequest.keep_segment_indexes=3` 由 `send.Options.KeepSegmentIndexes` 设置。true 时跟踪调用方原片段，逐 Hook 回传发现非等值改链即在平台副作用前返回 FAILED_PRECONDITION 和 REJECTED 回执。
 
 `Target.chat_id` 保存 `类型:会话ID`，话题仍由 `thread_id` 承载。会话操作的请求指定 `adapter_instance_id`，Core 从该实例补齐平台和账号。

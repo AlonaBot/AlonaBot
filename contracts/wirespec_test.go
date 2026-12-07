@@ -511,7 +511,6 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"AdapterInstanceStopResponse":  {},
 		"AdapterSendRequest":           {"instance_id", "target", "chain", "instance_generation"},
 		"MarkdownSegment":              {"content"},
-		"TextSegment":                  {"text", "format", "entities", "core_markdown"},
 		"EditRequest":                  {"to", "platform_message_id", "chain"},
 		"CommandMenuItem":              {"name", "descriptions"},
 		"AdapterCommandsSyncRequest":   {"instance_id", "commands", "instance_generation"},
@@ -905,6 +904,23 @@ func TestActionFieldNumbers(t *testing.T) {
 	field := (&pb.AdapterDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(6)
 	if field == nil || field.Name() != "actions" || field.Kind() != protoreflect.MessageKind || !field.IsList() || field.Message().FullName() != "alonabot.v1.ActionDeclaration" {
 		t.Errorf("AdapterDescriptor field 6 should be repeated ActionDeclaration actions, got %v", field)
+	}
+}
+
+// TestTextSegmentFieldNumbers 固定文本、实体和 Core Markdown 归属的编号，保留旧格式字段。
+func TestTextSegmentFieldNumbers(t *testing.T) {
+	d := (&pb.TextSegment{}).ProtoReflect().Descriptor()
+	fields := d.Fields()
+	for number, name := range map[protoreflect.FieldNumber]protoreflect.Name{1: "text", 3: "entities", 4: "core_markdown"} {
+		if field := fields.ByNumber(number); field == nil || field.Name() != name {
+			t.Errorf("TextSegment field %d should be %s, got %v", number, name, field)
+		}
+	}
+	if fields.Len() != 3 {
+		t.Errorf("TextSegment field count = %d, want 3", fields.Len())
+	}
+	if fields.ByNumber(2) != nil || fields.ByName("format") != nil || !d.ReservedRanges().Has(2) || !d.ReservedNames().Has("format") {
+		t.Error("TextSegment field format (2) must be removed and reserved")
 	}
 }
 

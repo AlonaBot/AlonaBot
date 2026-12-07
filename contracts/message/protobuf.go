@@ -64,7 +64,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	case MarkdownSegment:
 		out.Data = &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: v.Content}}
 	case TextSegment:
-		text := &pb.TextSegment{Text: v.Text, Format: optional(pb.TextFormat(v.Format)), CoreMarkdown: v.coreMarkdown}
+		text := &pb.TextSegment{Text: v.Text, CoreMarkdown: v.coreMarkdown}
 		for _, e := range v.Entities {
 			text.Entities = append(text.Entities, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
 		}
@@ -243,7 +243,7 @@ func DecodeChain(c *pb.MessageChain, enclosingTarget *pb.Target) Chain {
 		case *pb.Segment_Markdown:
 			out = append(out, Markdown(v.Markdown.GetContent()))
 		case *pb.Segment_Text:
-			text := TextSegment{Text: v.Text.Text, Format: TextFormat(v.Text.GetFormat()), MarkdownOrigin: MarkdownOrigin{coreMarkdown: v.Text.GetCoreMarkdown()}}
+			text := TextSegment{Text: v.Text.Text, MarkdownOrigin: MarkdownOrigin{coreMarkdown: v.Text.GetCoreMarkdown()}}
 			for _, e := range v.Text.Entities {
 				text.Entities = append(text.Entities, TextEntity{Type: EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
 			}

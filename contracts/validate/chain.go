@@ -130,24 +130,15 @@ func extension(e *pb.ExtensionSegment) error {
 	return nil
 }
 
-// text 校验文本片段：非空 UTF-8、format 与 entities 互斥，以及每个实体的范围与类型约束。
+// text 校验文本的非空 UTF-8 内容及每个实体的范围与类型约束。
 func text(t *pb.TextSegment, incoming bool) error {
-	// 1. 文本本身与 format。
+	// 1. 校验文本内容。只有带实体的文本需要检查 UTF-16 边界。
 	s := t.GetText()
 	if s == "" {
 		return fmt.Errorf("text is empty")
 	}
 	if !utf8.ValidString(s) {
 		return fmt.Errorf("text is not valid UTF-8")
-	}
-	if t.Format != nil {
-		f := t.GetFormat()
-		if f == pb.TextFormat_TEXT_FORMAT_UNSPECIFIED || !knownEnum(f) {
-			return fmt.Errorf("invalid format value: %d", int32(f))
-		}
-		if len(t.GetEntities()) > 0 {
-			return fmt.Errorf("format and entities cannot both be set")
-		}
 	}
 	if len(t.GetEntities()) == 0 {
 		return nil
