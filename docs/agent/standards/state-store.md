@@ -2,6 +2,7 @@
 
 Core 状态库（`internal/core/state`）经 GORM 读写，业务的增删改查不写 SQL 文本，也不写 `Where("plugin_id = ?", id)` 这类字符串条件。
 
+- 各业务子包维护自己的表模型。跨包写入由根包开启事务，各子包接收同一个 `*gorm.DB` 并访问各自的表。职责见[状态归属](../architecture/state-ownership.md)。
 - 表名用单数名词的 snake_case，一行表示一个对象，例如 `install`、`pending_config`、`conversation_entry`；关联两个对象的表用两者的名字相连，例如 `plugin_adapter_permission`。模型类型用 `TableName` 指向表名，列名写在 `column` 标签里。
 - 等值条件不写字段名或列名。单主键表用 `Where(clause.Eq{Column: clause.PrimaryColumn, Value: id})`，主键为空串时同样精确匹配；按复合主键删除时让目标结构体带上主键值，例如 `Delete(&adapterPermission{PluginID: p, AdapterInstanceID: i})`；只按部分列匹配时用结构体条件，例如 `Where(&conversationEntry{PluginID: p, ConversationKey: k})`，不在后面追加 `"PluginID"` 这类字段名参数。
 - 结构体条件忽略零值字段。全部字段为零时 GORM 拒绝执行，只有部分字段为零时条件会被放宽，删除时会删掉多余的行；目标结构体只带主键值、主键又为空时，`Take` 不加条件，会读到任意一行。可能为空的条件字段在入口校验非空；需要按零值匹配的条件不用结构体表达。

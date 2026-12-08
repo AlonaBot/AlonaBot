@@ -1,20 +1,13 @@
-package state
+package component
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -27,20 +20,6 @@ const (
 	columnGenerationID          = "generation_id"
 	columnInstallSeq            = "install_seq"
 )
-
-// LockPlugin 串行化同一插件的管理操作（install/enable/disable/reload/update/rollback/uninstall），
-// 返回解锁函数；不同插件互不阻塞，也不影响普通 Handler。
-func (s *Store) LockPlugin(pluginID string) (unlock func()) {
-	s.mu.Lock()
-	m, ok := s.pluginM[pluginID]
-	if !ok {
-		m = &sync.Mutex{}
-		s.pluginM[pluginID] = m
-	}
-	s.mu.Unlock()
-	m.Lock()
-	return m.Unlock
-}
 
 // Role 标记可信安装记录中的进程角色。
 type Role = manifest.Role
@@ -216,149 +195,31 @@ func (s *Store) SetPublisherKeyID(ctx context.Context, id, key string) error {
 	})
 }
 
-// cleanupObject 清除一组卸载记录，预览时仅返回有记录的表名。
-type cleanupObject func(db *gorm.DB, preview bool) ([]string, error)
-
-// cleanupRows 将组件表的删除条件复用于清理预览。
-func cleanupRows(model interface{ TableName() string }, condition clause.Expression) cleanupObject {
-	return func(db *gorm.DB, preview bool) ([]string, error) {
-		if !preview {
-			return nil, db.Where(condition).Delete(model).Error
-		}
-		var count int64
-		if err := db.Model(model).Where(condition).Count(&count).Error; err != nil || count == 0 {
-			return nil, err
-		}
-		return []string{model.TableName()}, nil
-	}
-}
-
-// cleanupObjects 集中列出卸载清理对象；数据与配置的删除、预览使用同一份清单。
-func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
-	// 1. 读取本组件的代次和 Journal；发现待恢复操作时拒绝清理。
-	owned := clause.Eq{Column: database.ColumnPluginID, Value: id}
-	var generations []generation
-	if err := db.Where(owned).Find(&generations).Error; err != nil {
-		return nil, err
-	}
-	var journals []journalRecord
-	if err := db.Where(owned).Find(&journals).Error; err != nil {
-		return nil, err
-	}
-	for _, record := range journals {
-		if record.Unfinished() {
-			return nil, journalPrecondition("candidate operation " + record.OpID + " requires recovery before purge")
-		}
-	}
-
-	// 2. 收集运行关联和角色专属对象，代次引用排在代次本身之前。
-	objects := []cleanupObject{
-		cleanupRows(&activeConfig{}, owned),
-		cleanupRows(&ConfigOperation{}, owned),
-		cleanupRows(&ConfigRevision{}, owned),
-		cleanupRows(&journalRecord{}, owned),
-		cleanupRows(&routeSnapshotRecord{}, owned),
-		func(db *gorm.DB, preview bool) ([]string, error) { return button.PurgePlugin(db, id, preview) },
-		func(db *gorm.DB, preview bool) ([]string, error) { return conversation.PurgePlugin(db, id, preview) },
-		func(db *gorm.DB, preview bool) ([]string, error) { return chat.PurgePluginCursors(db, id, preview) },
-		func(db *gorm.DB, preview bool) ([]string, error) { return schedule.PurgePlugin(db, id, preview) },
-	}
-	var installed installation
-	if err := db.Where(owned).Take(&installed).Error; err != nil {
-		return nil, err
-	}
-	if installed.Role == RoleAdapter {
-		objects = append(objects, func(db *gorm.DB, preview bool) ([]string, error) {
-			return chat.PurgeAdapterChats(db, installed.AdapterID, preview)
-		})
-	}
-
-	for _, row := range generations {
-		objects = append(objects, cleanupRows(&generationSecretPath{}, clause.Eq{Column: columnGenerationID, Value: row.GenerationID}))
-	}
-	objects = append(objects, cleanupRows(&generation{}, owned))
-
-	// 3. 完全清理还纳入保留的配置、秘密与权限。
-	if all {
-		objects = append(objects, cleanupRows(&pendingConfig{}, owned), cleanupRows(&Secret{}, owned),
-			func(db *gorm.DB, preview bool) ([]string, error) { return policy.PurgePlugin(db, id, preview) },
-			cleanupRows(&adapterPermission{}, owned), cleanupRows(&adapterRestriction{}, owned))
-	}
-	return objects, nil
-}
-
-// PurgeObjects 列出插件实际存在的受管数据或配置表，供管理层确认清理。
-func (s *Store) PurgeObjects(ctx context.Context, id string, all bool) ([]string, error) {
-	objects, err := cleanupObjects(s.db.WithContext(ctx), id, all)
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, object := range objects {
-		tables, err := object(s.db.WithContext(ctx), true)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, tables...)
-	}
-	return names, nil
-}
-
-// Uninstall 在一个事务中停用、标记卸载并执行选定范围的状态清理。
-// data 清除全部代次与运行数据；all 还清除配置和安装绑定。
-func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error {
+// ReplaceProgram 替换已安装组件的程序身份；来源、pin、安装顺序、启用状态与 Active 保持不变。
+func (s *Store) ReplaceProgram(ctx context.Context, pluginID, version, entrypoint, publisherKeyID string, buildDigest []byte) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 1. 在事务内停用组件；清理数据时先解除 Active 引用。
 		var installed installation
-		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&installed).Error; err != nil {
+		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&installed).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return database.ErrNotFound
 			}
 			return err
 		}
-		var current pluginState
-		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&current).Error; err != nil {
-			return err
+		if installed.Source == DevelopmentSource {
+			return fmt.Errorf("development component %s cannot replace its installed program", pluginID)
 		}
-
-		current.Enabled = false
-		if data || all {
-			current.ActiveGeneration = sql.NullString{}
-		}
-		if err := tx.Save(&current).Error; err != nil {
-			return err
-		}
-
-		// 2. 按选定范围清理状态对象，保留任何失败并回滚事务。
-		if data || all {
-			objects, err := cleanupObjects(tx, id, all)
-			if err != nil {
-				return err
-			}
-			for _, object := range objects {
-				if _, err := object(tx, false); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 3. 完全清理删除安装身份；其余模式保留安装记录并标记已卸载。
-		if all {
-			if err := tx.Delete(&pluginRuntime{PluginID: id}).Error; err != nil {
-				return err
-			}
-			if err := tx.Delete(&current).Error; err != nil {
-				return err
-			}
-			return tx.Delete(&installed).Error
-		}
-
-		if installed.Role == RolePlugin || installed.Role == RoleAgent {
-			if err := tx.Model(&pluginRuntime{PluginID: id}).Select("*").Updates(stoppedRuntime("uninstalled")).Error; err != nil {
-				return err
-			}
-		}
-		installed.Uninstalled = true
+		installed.Version, installed.Entrypoint = version, entrypoint
+		installed.PublisherKeyID, installed.BuildDigest = publisherKeyID, buildDigest
 		return tx.Save(&installed).Error
 	})
+}
+
+// CheckInstalled 核对事务内的安装记录；缺记录时返回 database.ErrNotFound。
+func CheckInstalled(tx *gorm.DB, id string) error {
+	var installed installation
+	err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&installed).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return database.ErrNotFound
+	}
+	return err
 }

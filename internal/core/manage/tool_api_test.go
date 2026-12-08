@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -37,7 +38,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if err := store.AddInstall(t.Context(), state.Install{PluginID: "demo", Role: state.RolePlugin, BuildDigest: []byte{}}); err != nil {
+	if err := store.Component.AddInstall(t.Context(), component.Install{PluginID: "demo", Role: component.RolePlugin, BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
 	}
 	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)

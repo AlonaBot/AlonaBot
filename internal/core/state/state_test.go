@@ -11,10 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 )
@@ -65,14 +64,14 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 			t.Fatalf("PRAGMA %s = %q, want %q: %v", pragma.name, got, pragma.want, err)
 		}
 	}
-	if err := s.AddInstall(ctx, Install{Role: RolePlugin, PluginID: "demo", Source: "local", Entrypoint: "bin/demo", BuildDigest: []byte{1}}); err != nil {
+	if err := s.Component.AddInstall(ctx, component.Install{Role: component.RolePlugin, PluginID: "demo", Source: "local", Entrypoint: "bin/demo", BuildDigest: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	s2 := mustOpen(t, dir)
-	if in, err := s2.GetInstall(ctx, "demo"); err != nil || in.Entrypoint != "bin/demo" {
+	if in, err := s2.Component.GetInstall(ctx, "demo"); err != nil || in.Entrypoint != "bin/demo" {
 		t.Fatalf("records lost after reopening: %+v %v", in, err)
 	}
 	var v int
@@ -111,62 +110,6 @@ func TestSecondCoreRejectedAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustOpen(t, dir) // 持有者确认退出后可以启动
-}
-
-// TestCommitActiveChecksExpectedOld 验证陈旧、重复、外来及缺失代次被拒绝，且启用状态可持久化。
-func TestCommitActiveChecksExpectedOld(t *testing.T) {
-	ctx := context.Background()
-	s := mustOpen(t, t.TempDir())
-	for _, id := range []string{"a", "b"} {
-		if err := s.AddInstall(ctx, Install{Role: RolePlugin, PluginID: id, Source: "local", Entrypoint: "x", BuildDigest: []byte{1}}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, g := range []struct {
-		plugin string // 代次所属插件
-		gen    string // 代次 ID
-	}{{"a", "a-g1"}, {"a", "a-g2"}, {"a", "a-g3"}, {"b", "b-g1"}} {
-		if err := s.AddGeneration(ctx, g.plugin, g.gen, `{}`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if g, _ := s.Active(ctx, "a"); g != "" {
-		t.Fatalf("Active should be empty before commit, got %q", g)
-	}
-	if err := s.CommitActive(ctx, "a", "", "a-g1"); err != nil {
-		t.Fatal(err)
-	}
-	// 两个候选都以「无 Active」为前提：后到的那个是陈旧候选。
-	if err := s.CommitActive(ctx, "a", "", "a-g2"); !errors.Is(err, ErrStaleGeneration) {
-		t.Fatalf("stale expected generation should be rejected, got %v", err)
-	}
-	if g, _ := s.Active(ctx, "a"); g != "a-g1" {
-		t.Fatalf("Active should stay a-g1 after a stale commit fails, got %q", g)
-	}
-	if err := s.CommitActive(ctx, "a", "a-g1", "a-g2"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.CommitActive(ctx, "a", "a-g2", "a-g1"); err == nil {
-		t.Fatal("a committed generation cannot be committed again (recovery must use a new generation)")
-	}
-	if err := s.CommitActive(ctx, "a", "a-g2", "b-g1"); err == nil {
-		t.Fatal("another plugin's generation cannot be committed as Active")
-	}
-	if err := s.CommitActive(ctx, "a", "a-g2", "missing"); err == nil {
-		t.Fatal("a nonexistent generation cannot be committed")
-	}
-	if g, _ := s.Active(ctx, "a"); g != "a-g2" {
-		t.Fatalf("a failed commit should not change Active, got %q", g)
-	}
-	if err := s.CommitActive(ctx, "nope", "", "a-g3"); !errors.Is(err, database.ErrNotFound) {
-		t.Fatalf("an uninstalled plugin should return database.ErrNotFound, got %v", err)
-	}
-	if err := s.SetEnabled(ctx, "a", true); err != nil {
-		t.Fatal(err)
-	}
-	if e, _ := s.Enabled(ctx, "a"); !e {
-		t.Fatal("enabled state was not persisted")
-	}
 }
 
 // TestCorruptStateNotRebuilt 验证损坏或外来的库文件被拒绝且原文保留，失败后可再次取得锁。
@@ -229,38 +172,6 @@ func TestNewerSchemaRejected(t *testing.T) {
 	}
 }
 
-// TestLockPluginSerializesSamePlugin 验证管理锁对同一插件互斥，并允许不同插件独立获取。
-func TestLockPluginSerializesSamePlugin(t *testing.T) {
-	s := mustOpen(t, t.TempDir())
-	var inside, maxInside atomic.Int32
-	var wg sync.WaitGroup
-	for i := 0; i < 32; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			unlock := s.LockPlugin("demo")
-			defer unlock()
-			n := inside.Add(1)
-			for {
-				m := maxInside.Load()
-				if n <= m || maxInside.CompareAndSwap(m, n) {
-					break
-				}
-			}
-			inside.Add(-1)
-		}()
-	}
-	wg.Wait()
-	if maxInside.Load() != 1 {
-		t.Fatalf("concurrency of management operations for one plugin = %d, want 1", maxInside.Load())
-	}
-	// 不同插件互不阻塞：持有 a 的同时可以取得 b。
-	ua := s.LockPlugin("a")
-	ub := s.LockPlugin("b")
-	ub()
-	ua()
-}
-
 // TestRelativeDataDirReopens 验证相对路径的 data_dir 可反复打开并读取已写入数据。
 func TestRelativeDataDirReopens(t *testing.T) {
 	ctx := context.Background()
@@ -271,10 +182,10 @@ func TestRelativeDataDirReopens(t *testing.T) {
 			t.Fatalf("open with a relative path failed on attempt %d: %v", i+1, err)
 		}
 		if i == 0 {
-			if err := s.AddInstall(ctx, Install{Role: RolePlugin, PluginID: "demo", Source: "local", Entrypoint: "x", BuildDigest: []byte{1}}); err != nil {
+			if err := s.Component.AddInstall(ctx, component.Install{Role: component.RolePlugin, PluginID: "demo", Source: "local", Entrypoint: "x", BuildDigest: []byte{1}}); err != nil {
 				t.Fatal(err)
 			}
-		} else if _, err := s.GetInstall(ctx, "demo"); err != nil {
+		} else if _, err := s.Component.GetInstall(ctx, "demo"); err != nil {
 			t.Fatalf("previous records not readable after reopening: %v", err)
 		}
 		if err := s.Close(); err != nil {

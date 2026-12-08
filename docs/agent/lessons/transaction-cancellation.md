@@ -14,7 +14,7 @@ Core 在启动回收期间收到 SIGTERM，把事务取消当成故障，记录 
 
 ## 现在靠什么防住
 
-事务返回 `sql.ErrTxDone` 且上下文已结束时，`database.Transaction` 把 `ctx.Err()` 和原错误都留在错误链里。数据库日志此时记 DEBUG。上下文仍有效时，`sql.ErrTxDone` 继续记 CRITICAL。
+事务返回 `sql.ErrTxDone` 且上下文已结束时，[`database.Transaction`](../../../internal/core/state/database/transaction.go) 把 `ctx.Err()` 和原错误都留在错误链里。数据库日志此时记 DEBUG。上下文仍有效时，`sql.ErrTxDone` 继续记 CRITICAL。
 
 ## 教训
 

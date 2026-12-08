@@ -30,6 +30,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -185,7 +186,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
 
 	a.media.AddServices(a.mux)
-	a.media.AddReadServices(a.mux, a.adapters, a.router, a.store.AdapterInstanceAllowed)
+	a.media.AddReadServices(a.mux, a.adapters, a.router, a.store.Component.AdapterInstanceAllowed)
 }
 
 // assembleServices 登记会话、渲染设置、工具和事件总线的固定 RPC，并让工具调用和其余请求共享 Broker。
@@ -275,13 +276,13 @@ func (a *assembly) dispatchObserver() func(router.Dispatch) {
 
 // optionInstances 列出已由当前安装组件拥有的配置实例。
 func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterInstance, error) {
-	installed, err := a.store.Installs(ctx)
+	installed, err := a.store.Component.Installs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	owners := make(map[string]string)
 	for _, in := range installed {
-		if in.Role == state.RoleAdapter && !in.Uninstalled {
+		if in.Role == component.RoleAdapter && !in.Uninstalled {
 			owners[in.AdapterID] = in.PluginID
 		}
 	}
@@ -299,7 +300,7 @@ func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterIn
 }
 
 // validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
-func validateComponents(components []runtime.Development, installs []state.Install) error {
+func validateComponents(components []runtime.Development, installs []component.Install) error {
 	// 1. 对本次开发描述检查组件 ID、Adapter ID 和 Agent 的唯一性。
 	ids := make(map[string]bool)
 	adapters := make(map[string]bool)
@@ -311,7 +312,7 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 		}
 		ids[m.ID] = true
 
-		if m.Role == state.RoleAgent {
+		if m.Role == component.RoleAgent {
 			if agent {
 				return fmt.Errorf("duplicate agent component %s", m.ID)
 			}
@@ -331,12 +332,12 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 				continue
 			}
 			if installed.PluginID == m.ID {
-				if installed.Source != state.DevelopmentSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
+				if installed.Source != component.DevelopmentSource || installed.Role != m.Role || installed.AdapterID != m.AdapterID {
 					return fmt.Errorf("component %s conflicts with installed component", m.ID)
 				}
 			} else if m.AdapterID != "" && installed.AdapterID == m.AdapterID {
 				return fmt.Errorf("adapter_id %s conflicts with installed component %s", m.AdapterID, installed.PluginID)
-			} else if m.Role == state.RoleAgent && installed.Role == state.RoleAgent {
+			} else if m.Role == component.RoleAgent && installed.Role == component.RoleAgent {
 				return fmt.Errorf("agent conflicts with installed component %s", installed.PluginID)
 			}
 		}
@@ -347,13 +348,13 @@ func validateComponents(components []runtime.Development, installs []state.Insta
 
 // agentID 返回首个尚未卸载的 Agent 组件 ID，没有 Agent 时返回空串。
 func (a *assembly) agentID(ctx context.Context) (string, error) {
-	installed, err := a.store.Installs(ctx)
+	installed, err := a.store.Component.Installs(ctx)
 	if err != nil {
 		return "", err
 	}
-	for _, component := range installed {
-		if component.Role == state.RoleAgent && !component.Uninstalled {
-			return component.PluginID, nil
+	for _, in := range installed {
+		if in.Role == component.RoleAgent && !in.Uninstalled {
+			return in.PluginID, nil
 		}
 	}
 	return "", nil
@@ -364,7 +365,7 @@ func (a *assembly) commandMetadata(ctx context.Context, id string) (string, stri
 	if entry, ok := a.runtime.Development(id); ok {
 		return entry.Manifest.Name, entry.Manifest.Description, nil
 	}
-	in, err := a.store.GetInstall(ctx, id)
+	in, err := a.store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return "", "", err
 	}

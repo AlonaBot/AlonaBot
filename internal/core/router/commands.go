@@ -226,7 +226,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 			continue
 		}
 		if r.menuStore != nil {
-			allowed, err := r.menuStore.AdapterInstanceAllowed(ctx, route.pluginID, instance.InstanceID())
+			allowed, err := r.menuStore.Component.AdapterInstanceAllowed(ctx, route.pluginID, instance.InstanceID())
 			if err != nil {
 				return nil, err
 			}

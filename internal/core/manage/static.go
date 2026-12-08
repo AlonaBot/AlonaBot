@@ -17,7 +17,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -119,17 +119,17 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 	// 选包并打开文件后释放，响应始终读取同一句柄。
 	s.catalog.Lock()
 	defer s.catalog.Unlock()
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for _, in := range installs {
-		if in.Role != state.RoleWebUI || in.Uninstalled {
+		if in.Role != component.RoleWebUI || in.Uninstalled {
 			continue
 		}
 		unlock := s.lock(in.PluginID)
 		defer unlock()
-		enabled, err := s.opt.Store.Enabled(ctx, in.PluginID)
+		enabled, err := s.opt.Store.Component.Enabled(ctx, in.PluginID)
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +142,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 		if err != nil {
 			return nil, fmt.Errorf("read WebUI manifest: %w", err)
 		}
-		if m.Role != state.RoleWebUI {
+		if m.Role != component.RoleWebUI {
 			return nil, errors.New("installed WebUI manifest has a different role")
 		}
 		if err := packages.CheckWebUIVersion(m); err != nil {
@@ -276,8 +276,8 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	// 1. 在组件锁内核对安装记录和图标声明，根据声明的扩展名确定内容类型。
 	unlock := s.lock(id)
 	defer unlock()
-	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, database.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
+	if errors.Is(err, database.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == component.DevelopmentSource) {
 		return nil, "", errStaticNotFound
 	}
 	if err != nil {

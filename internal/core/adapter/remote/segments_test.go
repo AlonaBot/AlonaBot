@@ -19,7 +19,7 @@ import (
 	coremessage "github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -52,7 +52,7 @@ func TestMessageSegments(t *testing.T) {
 	sender.SetCheckSource(mediaStore.PrepareSendSource)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,20 +71,20 @@ func TestMessageSegments(t *testing.T) {
 	}
 	observer := spec
 	observer.PluginID = "observer"
-	observer.Role = state.RolePlugin
+	observer.Role = component.RolePlugin
 	observer.AdapterID = ""
 	observer.GenerationID = "observer-gen"
 	observer.PluginDir = t.TempDir()
 	observer.Handler = nil
 	observer.Bootstrap = &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: observer.GenerationID, CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}
 	observer.ExtraEnv = map[string]string{helperEnv: "plugin", observerAuditEnv: audit, "GORACE": "atexit_sleep_ms=0"}
-	if err := store.AddInstall(ctx, state.Install{PluginID: observer.PluginID, Role: state.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := supervisor.Launch(ctx, store, observer)
+	plugin, err := supervisor.Launch(ctx, store.Component, observer)
 	if err != nil {
 		t.Fatal(err)
 	}

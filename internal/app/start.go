@@ -36,6 +36,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -111,11 +112,11 @@ type startup struct {
 	baseURL       *url.URL
 	nonLoopback   bool
 	containerHTTP bool
-	installs      []state.Install
+	installs      []component.Install
 	components    []runtime.Development
 	environment   map[string]string
 
-	recovery           []state.Journal
+	recovery           []component.Journal
 	blocked            []string
 	configuredAdapters map[string]bool
 	authentication     *adminauth.Auth
@@ -289,7 +290,7 @@ func (s *startup) validateStartupSources(ctx context.Context) error {
 	if o.LogFormat != nil {
 		s.configuration.LogFormat = *o.LogFormat
 	}
-	s.installs, err = s.core.store.Installs(ctx)
+	s.installs, err = s.core.store.Component.Installs(ctx)
 	if err != nil {
 		return err
 	}
@@ -366,7 +367,7 @@ func (s *startup) loadDevelopmentComponents() error {
 	}
 	c.developmentAdapters = make(map[string]string)
 	for _, entry := range components {
-		if entry.Manifest.Role == state.RoleAdapter {
+		if entry.Manifest.Role == component.RoleAdapter {
 			c.developmentAdapters[entry.Manifest.AdapterID] = entry.Manifest.ID
 		}
 	}
@@ -519,7 +520,7 @@ func (s *startup) assembleCore(ctx context.Context) error {
 // recoverStartup 保留待恢复的 Journal 快照并回收候选，记录仍占用运行资源的组件。
 func (s *startup) recoverStartup(ctx context.Context) error {
 	// 1. 恢复前保留 Journal 快照，后续组件启动据此识别提交与未提交代次。
-	recovery, err := s.core.store.Journals(ctx, "")
+	recovery, err := s.core.store.Component.Journals(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -562,7 +563,7 @@ func (s *startup) prepareManagement(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	s.installs, err = c.store.Installs(ctx)
+	s.installs, err = c.store.Component.Installs(ctx)
 	return err
 }
 
@@ -597,7 +598,7 @@ func (s *startup) collectAndOpenWrites(ctx context.Context) error {
 		return err
 	}
 	c := s.core
-	if _, err := gc.Collect(ctx, c.store, secret.New(c.store), filepath.Join(s.dir, "packages")); err != nil {
+	if _, err := gc.Collect(ctx, c.store, secret.New(c.store.Component), filepath.Join(s.dir, "packages")); err != nil {
 		return err
 	}
 
@@ -608,13 +609,13 @@ func (s *startup) collectAndOpenWrites(ctx context.Context) error {
 }
 
 // restoreInstalled 恢复已启用的适用安装包，按恢复状态决定记录故障或中止启动。
-func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, blocked []string, recovery []state.Journal, configuredAdapters map[string]bool) error {
+func (c *Core) restoreInstalled(ctx context.Context, installs []component.Install, blocked []string, recovery []component.Journal, configuredAdapters map[string]bool) error {
 	componentsRuntime := c.assembly.runtime
 	for _, install := range installs {
-		if install.Source == state.DevelopmentSource || install.Uninstalled {
+		if install.Source == component.DevelopmentSource || install.Uninstalled {
 			continue
 		}
-		enabled, err := c.store.Enabled(ctx, install.PluginID)
+		enabled, err := c.store.Component.Enabled(ctx, install.PluginID)
 		if err != nil {
 			return err
 		}
@@ -625,7 +626,7 @@ func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, b
 		if slices.Contains(blocked, install.PluginID) {
 			continue
 		}
-		active, err := c.store.Active(ctx, install.PluginID)
+		active, err := c.store.Component.Active(ctx, install.PluginID)
 		if err != nil {
 			return err
 		}
@@ -643,7 +644,7 @@ func (c *Core) restoreInstalled(ctx context.Context, installs []state.Install, b
 		}
 		recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
 		err = componentsRuntime.Restore(ctx, install, recoverFailure)
-		if err != nil && install.Role == state.RoleWebUI && install.Entrypoint == "" {
+		if err != nil && install.Role == component.RoleWebUI && install.Entrypoint == "" {
 			slog.Error(fmt.Sprintf("Failed to restore WebUI component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
 			continue
 		}
@@ -668,7 +669,7 @@ func (c *Core) startDevelopmentComponents(ctx context.Context, components []runt
 
 	// 1. 开发 Adapter 先完成 REGISTER，依赖检查才能读取真实的扩展与动作声明。
 	for i := range components {
-		if components[i].Manifest.Role != state.RoleAdapter {
+		if components[i].Manifest.Role != component.RoleAdapter {
 			continue
 		}
 		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
@@ -684,7 +685,7 @@ func (c *Core) startDevelopmentComponents(ctx context.Context, components []runt
 
 	// 2. 校验其余开发组件的依赖，再按登记顺序启动。
 	for i := range components {
-		if components[i].Manifest.Role == state.RoleAdapter {
+		if components[i].Manifest.Role == component.RoleAdapter {
 			continue
 		}
 		if id := components[i].Manifest.ID; slices.Contains(blocked, id) {
@@ -693,13 +694,13 @@ func (c *Core) startDevelopmentComponents(ctx context.Context, components []runt
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		snapshot, err := manage.DependencySnapshot(ctx, c.store, componentsRuntime.Descriptor)
+		snapshot, err := manage.DependencySnapshot(ctx, c.store.Component, componentsRuntime.Descriptor)
 		if err != nil {
 			return err
 		}
 		// 同次运行的开发插件与 Agent 都参与版本检查，保留目录参数的先后自由。
 		for _, entry := range components {
-			if entry.Manifest.Role != state.RoleAdapter {
+			if entry.Manifest.Role != component.RoleAdapter {
 				snapshot.Plugins[entry.Manifest.ID] = entry.Manifest.Version
 			}
 		}

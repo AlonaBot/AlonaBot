@@ -143,7 +143,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	var generation string
 	if s.ensureActive != nil {
 		var err error
-		generation, err = s.store.Active(ctx, p.PluginID())
+		generation, err = s.store.Component.Active(ctx, p.PluginID())
 		if err != nil {
 			return err
 		}

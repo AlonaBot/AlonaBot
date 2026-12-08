@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 type instanceSummary struct {
@@ -30,7 +30,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 	// 1. 在实例锁内读取安装记录和配置快照，供按平台核对实例归属与默认选择。
 	s.instances.Lock()
 	defer s.instances.Unlock()
-	installs, err := s.opt.Store.Installs(r.Context())
+	installs, err := s.opt.Store.Component.Installs(r.Context())
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -44,7 +44,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 		owner := group.Package
 		if owner == "" {
 			for _, in := range installs {
-				if in.Role == state.RoleAdapter && in.AdapterID == adapterID && !in.Uninstalled {
+				if in.Role == component.RoleAdapter && in.AdapterID == adapterID && !in.Uninstalled {
 					owner = in.PluginID
 					break
 				}
@@ -54,7 +54,7 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 		packageState := packageNotInstalled
 		for _, in := range installs {
 			if in.PluginID == owner && !in.Uninstalled {
-				enabled, err := s.opt.Store.Enabled(r.Context(), owner)
+				enabled, err := s.opt.Store.Component.Enabled(r.Context(), owner)
 				if err != nil {
 					respond(w, nil, err)
 					return

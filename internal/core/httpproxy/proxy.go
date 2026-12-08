@@ -22,7 +22,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -47,7 +47,7 @@ type Server struct {
 
 type binding struct {
 	generationID string
-	role         state.Role
+	role         component.Role
 	token        []byte // Bind 时复制的 Session 内部代理凭证，后续只读。
 	routes       []route
 	proxy        *httputil.ReverseProxy
@@ -79,13 +79,13 @@ func (s *Server) SetWake(snapshot func(pluginID string) (generationID string, ro
 }
 
 // httpRoutes 将 HTTP 声明投影为可匹配的路由，平台令牌只适用于公开的 Adapter 入口。
-func httpRoutes(routes []*pb.RouteDescriptor, role state.Role) []route {
+func httpRoutes(routes []*pb.RouteDescriptor, role component.Role) []route {
 	var result []route
 	for _, descriptor := range routes {
 		if descriptor.GetKind() == pb.RouteKind_ROUTE_KIND_HTTP {
 			spec := descriptor.GetHttp()
 			result = append(result, route{method: spec.GetMethod(), path: spec.GetPath(), public: spec.GetIsPublic(),
-				platformToken: role == state.RoleAdapter && spec.GetIsPublic() && spec.GetAuthMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN})
+				platformToken: role == component.RoleAdapter && spec.GetIsPublic() && spec.GetAuthMode() == pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN})
 		}
 	}
 	return result
@@ -108,7 +108,7 @@ func matchRoute(routes []route, method, path string) (selected *route, pathExist
 
 // Bind 用已通过注册校验、且已激活的 Session 替换插件的旧映射。
 // 角色、端点、凭证与路由组成该 Session 的不可变快照。
-func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, token []byte, routes []*pb.RouteDescriptor, role state.Role) {
+func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, token []byte, routes []*pb.RouteDescriptor, role component.Role) {
 	// 1. 从新 Session 的监听地址、路由和凭证构造可独立使用的代理绑定。
 	host := net.JoinHostPort(endpoint.GetHost(), strconv.FormatUint(uint64(endpoint.GetPort()), 10))
 	auth := hex.EncodeToString(token)
@@ -132,7 +132,7 @@ func (s *Server) Bind(pluginID, generationID string, endpoint *pb.HttpListener, 
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Error(fmt.Sprintf("HTTP proxy request to component %s failed: %v", pluginID, err), "plugin_id", pluginID, "err", err)
-			if role == state.RoleWebUI {
+			if role == component.RoleWebUI {
 				w.Header().Set("Cache-Control", "no-store")
 			}
 			http.Error(w, http.StatusText(http.StatusBadGateway), http.StatusBadGateway)
@@ -227,11 +227,11 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		id, descriptors, known := snapshot(pluginID)
 		committedSnapshot = known
 		if unavailable && known {
-			generation, routes = id, httpRoutes(descriptors, state.RolePlugin)
+			generation, routes = id, httpRoutes(descriptors, component.RolePlugin)
 			unavailable = false
 		}
 	}
-	webUI := ok && current != nil && current.role == state.RoleWebUI
+	webUI := ok && current != nil && current.role == component.RoleWebUI
 	if webUI {
 		w.Header().Set("Cache-Control", "no-store")
 	} else if isolate != nil {

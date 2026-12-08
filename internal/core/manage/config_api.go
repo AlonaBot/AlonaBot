@@ -22,7 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"golang.org/x/text/language"
 )
 
@@ -47,7 +47,7 @@ type pluginConfig struct {
 
 // configurations 创建绑定 Core 状态库与数据目录的配置服务。
 func (s *Service) configurations() *config.Service {
-	return config.New(s.opt.Store, filepath.Dir(s.opt.Packages))
+	return config.New(s.opt.Store.Component, filepath.Dir(s.opt.Packages))
 }
 
 // configRoutes 注册配置读取、编辑、应用和秘密值揭示入口。
@@ -139,13 +139,13 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if in.Role == state.RoleWebUI && in.Entrypoint == "" {
+	if in.Role == component.RoleWebUI && in.Entrypoint == "" {
 		return nil, nil, nil, invalid("webui has no config")
 	}
 
 	var raw []byte
 	var files map[string][]byte
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		raw, files, err = s.opt.DevelopmentConfig(id)
 		if err != nil {
 			return nil, nil, nil, err
@@ -206,14 +206,14 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 
 // configSnapshot 在包管理锁内读取 Active 与有效 Pending，写入时优先编辑 Pending。
 func (s *Service) configSnapshot(ctx context.Context, id string) (active string, snapshot []byte, pending *pendingConfig, err error) {
-	active, err = s.opt.Store.Active(ctx, id)
+	active, err = s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return
 	}
 	snapshot = []byte("{}")
 	if active != "" {
 		var stored string
-		stored, err = s.opt.Store.EffectiveGenerationConfig(ctx, active)
+		stored, err = s.opt.Store.Component.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return
 		}
@@ -259,7 +259,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	// 3. 返回 Active 的修正记录、有效配置中的未知路径和当前修订。
 	corrections := []configschema.Correction{}
 	if active != "" {
-		current, readErr := s.opt.Store.CurrentConfig(ctx, id)
+		current, readErr := s.opt.Store.Component.CurrentConfig(ctx, id)
 		err = readErr
 		if err == nil {
 			err = json.Unmarshal([]byte(current.Corrections), &corrections)
@@ -273,7 +273,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 	if err != nil {
 		return pluginConfig{}, err
 	}
-	current, err := s.opt.Store.CurrentConfig(ctx, id)
+	current, err := s.opt.Store.Component.CurrentConfig(ctx, id)
 	if err != nil {
 		return pluginConfig{}, err
 	}
@@ -284,7 +284,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 // redactConfig 同时隐藏引用和旧导入入口尚未抽取的明文 Pending，保留旧代次的秘密路径。
 func (s *Service) redactConfig(ctx context.Context, active string, schema, snapshot []byte) ([]byte, error) {
 	// 1. 先用秘密存储的规则隐藏快照中的秘密引用。
-	redacted, err := secret.New(s.opt.Store).Redact(snapshot)
+	redacted, err := secret.New(s.opt.Store.Component).Redact(snapshot)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +296,7 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 		paths = parsed.SecretPaths()
 	}
 	if active != "" {
-		kept, err := s.opt.Store.EffectiveGenerationSecretPaths(ctx, active)
+		kept, err := s.opt.Store.Component.EffectiveGenerationSecretPaths(ctx, active)
 		if err != nil {
 			return nil, err
 		}
@@ -338,7 +338,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	if err != nil {
 		return nil, err
 	}
-	currentRevision, err := s.opt.Store.CurrentConfig(ctx, id)
+	currentRevision, err := s.opt.Store.Component.CurrentConfig(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +372,7 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	}
 	if _, development := s.opt.Development[id]; base == nil && !development {
 		// Core 导出的文件带秘密引用；按所属插件解析后沿用明文提交校验。
-		candidate, err = secret.New(s.opt.Store).Resolve(ctx, id, candidate)
+		candidate, err = secret.New(s.opt.Store.Component).Resolve(ctx, id, candidate)
 		if err != nil {
 			return nil, err
 		}
@@ -391,10 +391,10 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 		}
 		return s.writeDevelopmentConfig(ctx, id, active, schema, previous, candidate, patch, revision)
 	}
-	secrets := secret.New(s.opt.Store)
+	secrets := secret.New(s.opt.Store.Component)
 	var paths []string
 	if active != "" {
-		paths, err = s.opt.Store.EffectiveGenerationSecretPaths(ctx, active)
+		paths, err = s.opt.Store.Component.EffectiveGenerationSecretPaths(ctx, active)
 		if err != nil {
 			return nil, err
 		}
@@ -637,7 +637,7 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 		return "", invalid("path does not contain a secret")
 	}
 
-	stored, err := s.opt.Store.GetSecret(ctx, id, ref)
+	stored, err := s.opt.Store.Component.GetSecret(ctx, id, ref)
 	return string(stored.Value), err
 }
 

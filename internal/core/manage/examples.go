@@ -13,7 +13,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -58,8 +58,8 @@ func (s *Service) example(w http.ResponseWriter, r *http.Request) {
 func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticFile, error) {
 	unlock := s.lock(id)
 	defer unlock()
-	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, database.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
+	if errors.Is(err, database.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == component.DevelopmentSource) {
 		return nil, errStaticNotFound
 	}
 	if err != nil {
@@ -67,20 +67,20 @@ func (s *Service) exampleContent(ctx context.Context, id, name string) (*staticF
 	}
 
 	// 1. 用 Active 对应的已提交 Journal 选包，更新中的候选与 Pending 不参与图片选择。
-	active, err := s.opt.Store.Active(ctx, id)
+	active, err := s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if active == "" {
 		return nil, errStaticNotFound
 	}
-	records, err := s.opt.Store.Journals(ctx, id)
+	records, err := s.opt.Store.Component.Journals(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	directory := ""
 	for _, record := range records {
-		if record.NewGeneration == active && record.Phase == state.JournalCommitted {
+		if record.NewGeneration == active && record.Phase == component.JournalCommitted {
 			directory = record.PackageDir
 			break
 		}

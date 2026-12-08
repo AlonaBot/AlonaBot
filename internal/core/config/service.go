@@ -8,7 +8,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -21,14 +21,14 @@ type Pending struct {
 	UpdatedAt      time.Time
 }
 
-// Service 读写插件的 Pending 配置；Active 代次的切换由 state.Store 负责。
+// Service 读写插件的 Pending 配置；Active 代次的切换由组件状态库负责。
 type Service struct {
-	store   *state.Store
+	store   *component.Store
 	dataDir string
 }
 
 // New 返回使用 store 与 dataDir 下编辑快照的配置服务。
-func New(store *state.Store, dataDir string) *Service {
+func New(store *component.Store, dataDir string) *Service {
 	return &Service{store: store, dataDir: dataDir}
 }
 
@@ -70,8 +70,8 @@ func (s *Service) ReplaceRevision(ctx context.Context, pluginID, baseGeneration 
 		return Pending{}, err
 	}
 	pending := Pending{PluginID: pluginID, BaseGeneration: baseGeneration, BaseRevision: baseRevision, ConfigJSON: canonical, UpdatedAt: time.UnixMilli(time.Now().UnixMilli())}
-	err = s.store.PutPendingConfigRevision(ctx, state.PendingConfig{PluginID: pluginID, BaseGeneration: baseGeneration, BaseRevision: baseRevision, ConfigJSON: string(canonical), UpdatedAt: pending.UpdatedAt})
-	if errors.Is(err, state.ErrStaleConfigRevision) {
+	err = s.store.PutPendingConfigRevision(ctx, component.PendingConfig{PluginID: pluginID, BaseGeneration: baseGeneration, BaseRevision: baseRevision, ConfigJSON: string(canonical), UpdatedAt: pending.UpdatedAt})
+	if errors.Is(err, component.ErrStaleConfigRevision) {
 		return Pending{}, configError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "base revision is not the current active configuration")
 	}
 	return pending, err
@@ -242,7 +242,7 @@ func (s *Service) put(ctx context.Context, pluginID, baseGeneration string, conf
 		return Pending{}, err
 	}
 	updatedAt := time.UnixMilli(time.Now().UnixMilli()) // 与状态库的毫秒精度保持一致
-	stored := state.PendingConfig{
+	stored := component.PendingConfig{
 		PluginID:       pluginID,
 		BaseGeneration: baseGeneration,
 		BaseRevision:   current.Revision,

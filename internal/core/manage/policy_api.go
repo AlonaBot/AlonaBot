@@ -26,7 +26,7 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		all, instances, err := s.opt.Store.AdapterInstanceAccess(r.Context(), id)
+		all, instances, err := s.opt.Store.Component.AdapterInstanceAccess(r.Context(), id)
 		if instances == nil {
 			instances = []string{}
 		}
@@ -51,7 +51,7 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 		defer unlock()
 		_, err := s.installed(r.Context(), id)
 		if err == nil {
-			err = s.opt.Store.SetAdapterInstanceAccess(r.Context(), id, request.All, request.Instances)
+			err = s.opt.Store.Component.SetAdapterInstanceAccess(r.Context(), id, request.All, request.Instances)
 		}
 
 		if err == nil && s.opt.Router != nil {

@@ -28,7 +28,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -69,7 +69,7 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		Router:         c.assembly.router,
 		Options:        c.assembly.options,
 		Tools:          c.assembly.tools,
-		SleepPolicy: func(ctx context.Context, in state.Install) (manage.SleepPolicy, error) {
+		SleepPolicy: func(ctx context.Context, in component.Install) (manage.SleepPolicy, error) {
 			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
 		},
 		CoreInfo:         func() (string, string, time.Time) { return version, c.http.Addr, c.startedAt },
@@ -249,7 +249,7 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 		managementHandler.ServeHTTP(w, r)
 		// 元数据操作也需要回收；统一排入运行循环，避免和候选准备交错。
 		if err := c.assembly.runtime.Do(context.WithoutCancel(r.Context()), func(ctx context.Context) error {
-			_, err := gc.Collect(ctx, c.store, secret.New(c.store), filepath.Join(c.dir, "packages"))
+			_, err := gc.Collect(ctx, c.store, secret.New(c.store.Component), filepath.Join(c.dir, "packages"))
 			return err
 		}); err != nil {
 			slog.Error(fmt.Sprintf("Failed to collect resources after a management operation: %v", err), "error", err)
@@ -298,7 +298,7 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 }
 
 // managementSleepPolicy 返回组件的实际休眠资格及常驻原因。
-func (c *Core) managementSleepPolicy(ctx context.Context, in state.Install, development *manifest.Manifest) (manage.SleepPolicy, error) {
+func (c *Core) managementSleepPolicy(ctx context.Context, in component.Install, development *manifest.Manifest) (manage.SleepPolicy, error) {
 	m := development
 	if m == nil {
 		directory, err := runtime.InstalledDirectory(c.dir, in)

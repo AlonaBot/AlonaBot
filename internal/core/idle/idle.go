@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
@@ -28,7 +28,7 @@ func New(values tune.Values) *Controller {
 
 // CanStop 消费实际启动记录，并检查生效时长、最短运行、就绪状态和零活动引用。
 // 返回 true 后，调用方仍须经 StopIdle 在活动门禁内复核本次快照。
-func (c *Controller) CanStop(pluginID string, policy Policy, runtime state.RuntimeStatus, activity supervisor.ActivityStatus, now time.Time) bool {
+func (c *Controller) CanStop(pluginID string, policy Policy, runtime component.RuntimeStatus, activity supervisor.ActivityStatus, now time.Time) bool {
 	starts := c.plugins[pluginID]
 	if starts == nil {
 		starts = &coldStarts{}
@@ -60,7 +60,7 @@ func (c *Controller) CanStop(pluginID string, policy Policy, runtime state.Runti
 	})
 
 	// 2. 阈值变更沿用当前 Session 的实际活动结束时刻。
-	if !policy.Eligible || runtime.State != state.RuntimeActive || !activity.Ready || activity.References != 0 || now.Before(starts.until) {
+	if !policy.Eligible || runtime.State != component.RuntimeActive || !activity.Ready || activity.References != 0 || now.Before(starts.until) {
 		return false
 	}
 	duration, _ := time.ParseDuration(policy.EffectivePolicy) // Resolve 只发布 settings 已校验的正时长。

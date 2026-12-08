@@ -30,7 +30,7 @@ func (a *Runtime) NotifyProfileOverrides(ctx context.Context, id string) (err er
 	}()
 
 	// 1. 读取同一次操作的有效集合，离线插件在下次 Bootstrap 接收。
-	schema, err := profile.ReadActiveSchema(ctx, a.store, id, a.ProfileSchema)
+	schema, err := profile.ReadActiveSchema(ctx, a.store.Component, id, a.ProfileSchema)
 	if err != nil {
 		return err
 	}

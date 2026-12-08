@@ -34,6 +34,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
@@ -56,7 +57,7 @@ type Options struct {
 	Stopping               <-chan struct{}                                                               // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
 	NotifyLogLevel         func(ctx context.Context, id string, level pb.LogLevel) error                 // 仅通知当前 Activated Session。
 	Store                  *state.Store
-	SleepPolicy            func(ctx context.Context, in state.Install) (SleepPolicy, error) // 只读查询；使用休眠策略端点时由 Core 注入。
+	SleepPolicy            func(ctx context.Context, in component.Install) (SleepPolicy, error) // 只读查询；使用休眠策略端点时由 Core 注入。
 	Settings               *settings.File
 	Policy                 *policy.Policy
 	Router                 *router.Router
@@ -143,7 +144,7 @@ func (s *Service) packageLock(id string) *sync.Mutex {
 }
 
 // directory 根据安装身份计算不可变程序包的目录路径。
-func (s *Service) directory(in state.Install) string {
+func (s *Service) directory(in component.Install) string {
 	return filepath.Join(s.opt.Packages, in.PluginID, packages.DirectoryName(in.Version, in.BuildDigest))
 }
 
@@ -152,7 +153,7 @@ func (s *Service) manifest(ctx context.Context, id string) (*manifest.Manifest, 
 	if m, ok := s.opt.Development[id]; ok {
 		return m, nil
 	}
-	in, err := s.opt.Store.GetInstall(ctx, id)
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return nil, failure(err)
 	}
@@ -183,7 +184,7 @@ type Package struct {
 
 // List 按安装顺序列出组件及其当前运行状态。
 func (s *Service) List(ctx context.Context) ([]Package, error) {
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, failure(err)
 	}
@@ -211,15 +212,15 @@ func (s *Service) List(ctx context.Context) ([]Package, error) {
 // describe 将安装、启用和运行状态合并为公开组件记录。
 func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	// 1. 读取安装记录、启用状态和 Active 代次，取得推导公开状态所需的持久信息。
-	in, err := s.opt.Store.GetInstall(ctx, id)
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return Package{}, err
 	}
-	enabled, err := s.opt.Store.Enabled(ctx, id)
+	enabled, err := s.opt.Store.Component.Enabled(ctx, id)
 	if err != nil {
 		return Package{}, err
 	}
-	active, err := s.opt.Store.Active(ctx, id)
+	active, err := s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return Package{}, err
 	}
@@ -229,7 +230,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	if active == "" && !in.Uninstalled {
 		current = "Installed"
 	}
-	if enabled && !in.Uninstalled && in.Role == state.RoleWebUI && in.Entrypoint == "" {
+	if enabled && !in.Uninstalled && in.Role == component.RoleWebUI && in.Entrypoint == "" {
 		current = "Activated"
 	} else if running := s.opt.State(id); running != "" {
 		current = running
@@ -237,14 +238,14 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 		current = "Degraded"
 	}
 
-	var runtimeState state.RuntimeState
-	if in.Role == state.RolePlugin || in.Role == state.RoleAgent {
-		status, err := s.opt.Store.RuntimeStatus(ctx, id)
+	var runtimeState component.RuntimeState
+	if in.Role == component.RolePlugin || in.Role == component.RoleAgent {
+		status, err := s.opt.Store.Component.RuntimeStatus(ctx, id)
 		if err != nil {
 			return Package{}, err
 		}
 		runtimeState = status.State
-		if runtimeState == state.RuntimeSuspended {
+		if runtimeState == component.RuntimeSuspended {
 			current = "Suspended"
 		}
 	}
@@ -257,7 +258,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	// 展示信息只是附加字段：已卸载或目录缺失时照常返回状态。
 	if m, err := s.manifest(ctx, id); err == nil {
 		item.Name, item.Description, item.Author = m.Name, m.Description, m.Author
-		if enabled && !in.Uninstalled && in.Role == state.RoleWebUI && in.Entrypoint == "" && packages.CheckWebUIVersion(m) != nil {
+		if enabled && !in.Uninstalled && in.Role == component.RoleWebUI && in.Entrypoint == "" && packages.CheckWebUIVersion(m) != nil {
 			item.State = "Degraded"
 		}
 	}

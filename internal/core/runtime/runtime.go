@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -112,7 +113,7 @@ func New(opt Options) *Runtime {
 		operations: make(chan operation), exits: make(chan componentExit), stoppedInstances: make(map[[2]string]bool),
 		idle: idle.New(opt.Values),
 	}
-	c.waker = supervisor.NewWaker(supervisor.WakeOptions{Store: opt.Store, Global: opt.Global,
+	c.waker = supervisor.NewWaker(supervisor.WakeOptions{Store: opt.Store.Component, Global: opt.Global,
 		QueueRequests: opt.Values.WakeQueueRequests, QueueBytes: opt.Values.WakeQueueBytes, Start: c.startWake, Count: opt.CountWake})
 	return c
 }
@@ -170,7 +171,7 @@ func (c *Runtime) acquireProcess(r *runningComponent) func(*supervisor.Prepared)
 }
 
 // LaunchNative 启动给定 Native 描述并发布 Session 绑定，资源仍归 runtime。
-func (c *Runtime) LaunchNative(ctx context.Context, in state.Install, spec supervisor.Spec, configuration, instance *configschema.Schema) (router.Caller, *process.Process, error) {
+func (c *Runtime) LaunchNative(ctx context.Context, in component.Install, spec supervisor.Spec, configuration, instance *configschema.Schema) (router.Caller, *process.Process, error) {
 	if err := c.startGate(in.PluginID); err != nil {
 		return router.Caller{}, nil, err
 	}
@@ -188,7 +189,7 @@ func (c *Runtime) LaunchNative(ctx context.Context, in state.Install, spec super
 func (c *Runtime) launch(ctx context.Context, r *runningComponent, spec supervisor.Spec) error {
 	spec.Acquired = c.acquireProcess(r)
 	spec.Detach = func() { c.detach(r) }
-	running, err := supervisor.Launch(ctx, c.store, spec)
+	running, err := supervisor.Launch(ctx, c.store.Component, spec)
 	if err != nil {
 		r.completeAttachment(err)
 	}
@@ -239,7 +240,7 @@ func (c *Runtime) Start(ctx context.Context, id string) error {
 	if entry, exists := c.Development(id); exists {
 		return c.StartDevelopment(ctx, entry)
 	}
-	in, err := c.store.GetInstall(ctx, id)
+	in, err := c.store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -250,7 +251,7 @@ func (c *Runtime) Start(ctx context.Context, id string) error {
 }
 
 // Restore 恢复安装组件；已提交失败按调用入口保留诊断或停止，候选交接结果保持权威。
-func (c *Runtime) Restore(ctx context.Context, in state.Install, retainFailure bool) error {
+func (c *Runtime) Restore(ctx context.Context, in component.Install, retainFailure bool) error {
 	running, err := c.startInstalled(ctx, in)
 	if err == nil || running == nil || running.committed || running.failure != nil {
 		return err

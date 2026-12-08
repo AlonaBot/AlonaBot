@@ -3,13 +3,13 @@ package runtime
 import (
 	"context"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 )
 
 // TelemetryTargets 构造运行槽与安装状态的只读采样目标。
 func (c *Runtime) TelemetryTargets(ctx context.Context) ([]telemetry.Target, error) {
-	installs, err := c.store.Installs(ctx)
+	installs, err := c.store.Component.Installs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -20,11 +20,11 @@ func (c *Runtime) TelemetryTargets(ctx context.Context) ([]telemetry.Target, err
 			continue
 		}
 		seen[in.PluginID] = struct{}{}
-		enabled, err := c.store.Enabled(ctx, in.PluginID)
+		enabled, err := c.store.Component.Enabled(ctx, in.PluginID)
 		if err != nil {
 			return nil, err
 		}
-		active, err := c.store.Active(ctx, in.PluginID)
+		active, err := c.store.Component.Active(ctx, in.PluginID)
 		if err != nil {
 			return nil, err
 		}
@@ -32,7 +32,7 @@ func (c *Runtime) TelemetryTargets(ctx context.Context) ([]telemetry.Target, err
 		if active == "" {
 			current = "Installed"
 		}
-		inProcess := in.Role == state.RoleWebUI && in.Entrypoint == ""
+		inProcess := in.Role == component.RoleWebUI && in.Entrypoint == ""
 		if enabled && inProcess {
 			current = "Activated"
 		} else if runningState := c.State(in.PluginID); runningState != "" {
@@ -40,12 +40,12 @@ func (c *Runtime) TelemetryTargets(ctx context.Context) ([]telemetry.Target, err
 		} else if enabled && active != "" {
 			current = "Degraded"
 		}
-		if in.Role == state.RolePlugin || in.Role == state.RoleAgent {
-			status, err := c.store.RuntimeStatus(ctx, in.PluginID)
+		if in.Role == component.RolePlugin || in.Role == component.RoleAgent {
+			status, err := c.store.Component.RuntimeStatus(ctx, in.PluginID)
 			if err != nil {
 				return nil, err
 			}
-			if status.State == state.RuntimeSuspended {
+			if status.State == component.RuntimeSuspended {
 				current = "Suspended"
 			}
 		}

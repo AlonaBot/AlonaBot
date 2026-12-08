@@ -1,4 +1,4 @@
-package state
+package component
 
 import (
 	"cmp"
@@ -7,7 +7,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -109,46 +108,34 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 	return slices.Compact(ids), nil
 }
 
-// DeleteUnreferencedGeneration 复核保护引用后删除代次及 secret 路径；缺记录时成功。
-// 调用方持有插件操作锁，并负责随后删除代次目录和收集孤立 secret。
-func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, generationID string) error {
-	if pluginID == "" {
-		return database.ErrEmptyPluginID
+// CheckUnreferencedGeneration 在删除事务内复查保留引用与代次归属，代次已删除时返回 false。
+func CheckUnreferencedGeneration(tx *gorm.DB, pluginID, generationID string) (bool, error) {
+	ids, err := referencedGenerations(tx, pluginID)
+	if err != nil {
+		return false, err
 	}
-	if generationID == "" {
-		return errors.New("generation_id is required")
+	if slices.Contains(ids, generationID) {
+		return false, journalPrecondition("generation is protected by a retained snapshot or operation")
 	}
 
-	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 1. 在删除事务内复查保留引用与代次归属；已删除的代次直接完成。
-		ids, err := referencedGenerations(tx, pluginID)
-		if err != nil {
-			return err
-		}
-		if slices.Contains(ids, generationID) {
-			return journalPrecondition("generation is protected by a retained snapshot or operation")
-		}
+	var row generation
+	err = tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if row.PluginID != pluginID {
+		return false, journalPrecondition("generation belongs to a different plugin")
+	}
+	return true, nil
+}
 
-		var row generation
-		err = tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if row.PluginID != pluginID {
-			return journalPrecondition("generation belongs to a different plugin")
-		}
-
-		// 2. 先删除引用该代次的按钮和秘密路径，再删除代次，避免外键阻止回收。
-		// 切换代次后按钮永久失效。
-		if err := button.DeleteGenerationTokens(tx, generationID); err != nil {
-			return err
-		}
-		if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&row).Error
-	})
+// DeleteGeneration 删除已在同一事务内核对的代次及其秘密路径；调用方先移除按钮引用。
+func DeleteGeneration(tx *gorm.DB, generationID string) error {
+	if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {
+		return err
+	}
+	return tx.Delete(&generation{GenerationID: generationID}).Error
 }

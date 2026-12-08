@@ -1,20 +1,17 @@
-// Package state 打开 Core 的元数据库并管理持久化状态。
+// Package state 打开 Core 状态库、组合各业务 Store 并协调跨包事务。
 //
 // Open 持有数据目录的实例锁，只有成功核对连接、迁移和文件权限后才交付 Store。
-// 提交 ActiveGeneration 时核对预期的旧值，拒绝陈旧候选。
-//
-// Secret 与配置路径随代次保存；正式 Journal 与恢复编排由管理层负责。
 package state
 
 import (
 	"context"
 	"errors"
 	"path/filepath"
-	"sync"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/migration"
@@ -30,6 +27,7 @@ type Store struct {
 	Admin        *admin.Store
 	Button       *button.Store
 	Chat         *chat.Store
+	Component    *component.Store
 	Conversation *conversation.Store
 	Policy       *policy.Store
 	Profile      *profile.Store
@@ -37,10 +35,6 @@ type Store struct {
 
 	db   *gorm.DB     // 单连接的状态库句柄
 	lock *oslock.Lock // core.lock，Close 时释放
-
-	// mu 保护 pluginM。
-	mu      sync.Mutex
-	pluginM map[string]*sync.Mutex // 逐插件管理锁，按插件 ID 惰性创建，不回收
 }
 
 // Open 先取得 core.lock，再打开（首次启动时创建）state.sqlite 并核对连接设置与 schema。
@@ -80,12 +74,12 @@ func open(ctx context.Context, path string) (*Store, error) {
 		Admin:        admin.New(db),
 		Button:       button.New(db),
 		Chat:         chat.New(db),
+		Component:    component.New(db),
 		Conversation: conversation.New(db),
 		Policy:       policy.New(db),
 		Profile:      profile.New(db),
 		Schedule:     schedule.New(db),
 		db:           db,
-		pluginM:      map[string]*sync.Mutex{},
 	}, nil
 }
 

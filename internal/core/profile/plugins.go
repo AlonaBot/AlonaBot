@@ -12,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -102,7 +102,7 @@ func (s *Service) Plugins(id string) ([]Plugin, error) {
 
 	result := []Plugin{}
 	for _, in := range s.installs {
-		if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
+		if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 			continue
 		}
 		plugin := Plugin{PluginID: in.PluginID, Enabled: true, Fields: []string{}, Overrides: map[string]json.RawMessage{}, Invalid: []Invalid{}}

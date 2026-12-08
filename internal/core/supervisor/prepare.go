@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -26,7 +26,7 @@ import (
 // 准备失败且进程树尚未清空时 Registration 为 nil，资源仍由本句柄持有。
 type Prepared struct {
 	Registration   *host.Prepared
-	store          *state.Store
+	store          *component.Store
 	spec           Spec
 	process        *process.Process
 	conn           *wire.Conn
@@ -108,7 +108,7 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 	if spec.Bootstrap.GetDatabaseDescriptor().GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME {
 		reason = "resume"
 	}
-	if err := p.runtime.writeIfCurrent(ctx, state.RuntimeActive, reason); err != nil {
+	if err := p.runtime.writeIfCurrent(ctx, component.RuntimeActive, reason); err != nil {
 		return p.activationFailed(ctx, in, err, handoffFailure)
 	}
 
@@ -184,7 +184,7 @@ func (p *Prepared) checkActiveRoutes(ctx context.Context) error {
 
 // activationFailed 记录激活失败并降级 Session，按交接约定返回运行句柄或清理进程资源。
 func (p *Prepared) activationFailed(ctx context.Context, in *host.Instance, cause error, handoff bool) (*Running, error) {
-	err := errors.Join(cause, p.runtime.writeIfCurrent(context.WithoutCancel(ctx), state.RuntimeFailed, cause.Error()))
+	err := errors.Join(cause, p.runtime.writeIfCurrent(context.WithoutCancel(ctx), component.RuntimeFailed, cause.Error()))
 	if in != nil {
 		in.Degrade(cause)
 		err = errors.Join(err, in.Session.Close())
@@ -235,7 +235,7 @@ func (p *Prepared) closeAndRecord(deadline time.Time) error {
 	}
 
 	err := p.close(deadline)
-	stateErr := p.runtime.writeIfCurrent(context.Background(), state.RuntimeFailed, "candidate preparation aborted")
+	stateErr := p.runtime.writeIfCurrent(context.Background(), component.RuntimeFailed, "candidate preparation aborted")
 	if p.released {
 		p.runtime.release()
 	}

@@ -36,6 +36,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
@@ -179,14 +180,14 @@ func TestManagementLifecycle(t *testing.T) {
 		c.management(t, dir, "", "install", archive, "--yes")
 		c.management(t, dir, "", "enable", id)
 		active := findPackage(t, c, dir, id)
-		if !active.Enabled || active.Active == "" || active.State != "Activated" || active.RuntimeState != string(state.RuntimeActive) {
+		if !active.Enabled || active.Active == "" || active.State != "Activated" || active.RuntimeState != string(component.RuntimeActive) {
 			t.Fatalf("enabled package: %+v", active)
 		}
 		c.management(t, dir, "", "disable", id)
 		checkStopped := func(c *core) {
 			t.Helper()
 			item := findPackage(t, c, dir, id)
-			if item.Enabled || item.Uninstalled || item.Active != active.Active || item.Version != active.Version || item.Source != source || item.State != "Stopped" || item.RuntimeState != string(state.RuntimeStopped) {
+			if item.Enabled || item.Uninstalled || item.Active != active.Active || item.Version != active.Version || item.Source != source || item.State != "Stopped" || item.RuntimeState != string(component.RuntimeStopped) {
 				t.Fatalf("disabled package: %+v", item)
 			}
 		}
@@ -1185,15 +1186,15 @@ func TestManagementUninstallScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddSecret(context.Background(), state.Secret{PluginID: "demo", RefID: "fixture-secret", Value: []byte("fixture-value")}); err != nil {
+	if err := store.Component.AddSecret(context.Background(), component.Secret{PluginID: "demo", RefID: "fixture-secret", Value: []byte("fixture-value")}); err != nil {
 		t.Fatal(err)
 	}
 	// 保留配置引用该 secret，验证卸载范围时也适用正常引用回收规则。
-	current, err := store.CurrentConfig(context.Background(), "demo")
+	current, err := store.Component.CurrentConfig(context.Background(), "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.PutPendingConfig(context.Background(), state.PendingConfig{PluginID: "demo", BaseGeneration: active, BaseRevision: current.Revision, ConfigJSON: `{"key":{"$secret_ref":"fixture-secret"}}`}); err != nil {
+	if err := store.Component.PutPendingConfig(context.Background(), component.PendingConfig{PluginID: "demo", BaseGeneration: active, BaseRevision: current.Revision, ConfigJSON: `{"key":{"$secret_ref":"fixture-secret"}}`}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Policy.PutCommand(context.Background(), policy.Command{PluginID: "demo", Scope: "command:ping", Permissions: []string{"user"}}); err != nil {
@@ -1246,7 +1247,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets, err := store.ListSecrets(context.Background(), "demo")
+	secrets, err := store.Component.ListSecrets(context.Background(), "demo")
 	if err != nil || len(secrets) != 1 {
 		t.Fatalf("secret removed: %v %v", secrets, err)
 	}

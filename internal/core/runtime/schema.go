@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	coreoptions "github.com/AlonaBot/AlonaBot/internal/core/options"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 type componentOptionSchemas struct {
@@ -23,7 +23,7 @@ type componentOptionSchemas struct {
 func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
 	// 1. 以当前 Active 为准查缓存，只返回与该代次相符的配置 Schema。
 	ctx := context.Background()
-	active, err := a.store.Active(ctx, componentID)
+	active, err := a.store.Component.Active(ctx, componentID)
 	if err != nil || active == "" {
 		return nil, false
 	}
@@ -47,12 +47,12 @@ func (a *Runtime) OptionSchema(componentID string, kind coreoptions.SchemaKind) 
 
 	// 2. 缓存代次不符时读取对应类别的声明。
 	// Core 重启后停用组件没有 Session，从 Active 安装包或开发资源读取声明。
-	in, err := a.store.GetInstall(ctx, componentID)
+	in, err := a.store.Component.GetInstall(ctx, componentID)
 	if err != nil || in.Uninstalled {
 		return nil, false
 	}
 	var raw []byte
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		if entry, ok := a.Development(componentID); ok {
 			raw = entry.Binding.Resources.ConfigSchema
 			if kind == coreoptions.AdapterInstanceSchema {
@@ -109,12 +109,12 @@ func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*config
 	}
 
 	// 2. 缓存未命中时，从开发资源或匹配安装记录的程序包读取配置 Schema。
-	installed, err := a.store.GetInstall(ctx, id)
+	installed, err := a.store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	var raw []byte
-	if installed.Source == state.DevelopmentSource {
+	if installed.Source == component.DevelopmentSource {
 		raw, _, err = a.DevelopmentConfig(id)
 	} else {
 		directory, directoryErr := InstalledDirectory(a.dir, installed)

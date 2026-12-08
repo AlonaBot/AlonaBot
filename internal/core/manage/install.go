@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 )
@@ -79,12 +79,12 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, precondition("component management is in progress: " + m.ID)
 	}
 	defer mutex.Unlock()
-	in := state.Install{PluginID: m.ID, Role: m.Role, AdapterID: m.AdapterID, Source: m.Source,
+	in := component.Install{PluginID: m.ID, Role: m.Role, AdapterID: m.AdapterID, Source: m.Source,
 		Version: m.Version, Entrypoint: m.Entrypoint, BuildDigest: staged.Digest}
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		return result, invalid("dev source is reserved for library components")
 	}
-	previous, err := s.opt.Store.GetInstall(ctx, m.ID)
+	previous, err := s.opt.Store.Component.GetInstall(ctx, m.ID)
 	if err == nil {
 		if !previous.Uninstalled {
 			return result, exists("component is already installed: " + m.ID)
@@ -92,8 +92,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		if previous.Source != in.Source || previous.Role != in.Role || previous.AdapterID != in.AdapterID {
 			return result, denied("reinstallation source or identity differs from retained binding")
 		}
-		if in.Role == state.RoleWebUI && in.Entrypoint == "" {
-			active, err := s.opt.Store.Active(ctx, in.PluginID)
+		if in.Role == component.RoleWebUI && in.Entrypoint == "" {
+			active, err := s.opt.Store.Component.Active(ctx, in.PluginID)
 			if err != nil {
 				return result, err
 			}
@@ -125,7 +125,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		if !req.lock(oldMutex) {
 			return result, precondition("component management is in progress: " + id)
 		}
-		enabled, readErr := s.opt.Store.Enabled(ctx, id)
+		enabled, readErr := s.opt.Store.Component.Enabled(ctx, id)
 		if readErr == nil {
 			readErr = s.uninstall(ctx, id, PurgeNone, true)
 		}
@@ -139,7 +139,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	if err != nil {
 		return result, err
 	}
-	if err := s.opt.Store.AddInstall(ctx, in); err != nil {
+	if err := s.opt.Store.Component.AddInstall(ctx, in); err != nil {
 		return result, errors.Join(err, os.RemoveAll(directory))
 	}
 	if wasEnabled {
@@ -155,8 +155,8 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 
 // planInstallReplacement 列出安装前需卸载的同类组件，以及确认时要展示的依赖、实例和来源影响。
 // allowReplace 为 false 时拒绝替换；开发组件始终拒绝替换。失败时不返回部分计划。
-func (s *Service) planInstallReplacement(ctx context.Context, in state.Install, allowReplace bool) (replaced, confirmation []string, err error) {
-	installs, err := s.opt.Store.Installs(ctx)
+func (s *Service) planInstallReplacement(ctx context.Context, in component.Install, allowReplace bool) (replaced, confirmation []string, err error) {
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -168,18 +168,18 @@ func (s *Service) planInstallReplacement(ctx context.Context, in state.Install, 
 		if old.Uninstalled || old.Role != in.Role {
 			continue
 		}
-		if in.Role != state.RoleAgent && in.Role != state.RoleWebUI && (in.Role != state.RoleAdapter || old.AdapterID != in.AdapterID) {
+		if in.Role != component.RoleAgent && in.Role != component.RoleWebUI && (in.Role != component.RoleAdapter || old.AdapterID != in.AdapterID) {
 			continue
 		}
 		if !allowReplace {
 			return nil, nil, exists("component of the same kind is already installed: " + old.PluginID)
 		}
-		if old.Source == state.DevelopmentSource {
+		if old.Source == component.DevelopmentSource {
 			return nil, nil, developmentError(old.PluginID)
 		}
 		replaced = append(replaced, old.PluginID)
 		confirmation = append(confirmation, old.PluginID)
-		if old.Role == state.RoleAdapter {
+		if old.Role == component.RoleAdapter {
 			group := s.opt.Settings.Settings().Adapters[old.AdapterID]
 			if group.Package == "" || group.Package == old.PluginID {
 				for id := range group.Instances {

@@ -8,15 +8,15 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // saveConfigOperation 同时保存原始错误和当时的公开副本，秘密回收后仍保持公开结果脱敏。
-func (s *Service) saveConfigOperation(ctx context.Context, operation state.ConfigOperation) error {
+func (s *Service) saveConfigOperation(ctx context.Context, operation component.ConfigOperation) error {
 	operation.PublicErrorMessage = ""
 	if operation.ErrorMessage != "" {
 		// 1. 收集秘密存储及当前、待应用配置中的值，覆盖仍可能出现在原始错误中的明文。
-		secrets, err := s.opt.Store.ListSecrets(ctx, operation.PluginID)
+		secrets, err := s.opt.Store.Component.ListSecrets(ctx, operation.PluginID)
 		if err != nil {
 			return err
 		}
@@ -27,7 +27,7 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 			}
 		}
 
-		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+		current, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {
 			return err
 		}
@@ -54,7 +54,7 @@ func (s *Service) saveConfigOperation(ctx context.Context, operation state.Confi
 		operation.PublicErrorMessage = diagnostics.RedactText(text)
 	}
 
-	return s.opt.Store.SaveConfigOperation(ctx, operation)
+	return s.opt.Store.Component.SaveConfigOperation(ctx, operation)
 }
 
 // collectConfigErrorSecrets 将指定路径匹配的非空秘密字符串追加到脱敏候选，保留原配置。

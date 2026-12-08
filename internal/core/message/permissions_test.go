@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -30,7 +31,7 @@ func TestSendPermissions(t *testing.T) {
 		}
 	})
 	const pluginID = "sender"
-	if err := store.AddInstall(ctx, state.Install{Role: state.RolePlugin, PluginID: pluginID, Source: "dev-local", Entrypoint: "unused", BuildDigest: []byte{1}}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{Role: component.RolePlugin, PluginID: pluginID, Source: "dev-local", Entrypoint: "unused", BuildDigest: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()
@@ -64,7 +65,7 @@ func TestSendPermissions(t *testing.T) {
 	for _, setting := range settings {
 		t.Run(setting.name, func(t *testing.T) {
 			if setting.set {
-				if err := store.SetAdapterInstanceAccess(ctx, pluginID, setting.all, setting.instances); err != nil {
+				if err := store.Component.SetAdapterInstanceAccess(ctx, pluginID, setting.all, setting.instances); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -155,7 +156,7 @@ func TestSendTargetCompletion(t *testing.T) {
 		}
 	})
 	const pluginID = "sender"
-	if err := store.AddInstall(ctx, state.Install{Role: state.RolePlugin, PluginID: pluginID, Source: "dev-local", Entrypoint: "unused", BuildDigest: []byte{1}}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{Role: component.RolePlugin, PluginID: pluginID, Source: "dev-local", Entrypoint: "unused", BuildDigest: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()
@@ -184,7 +185,7 @@ func TestSendTargetCompletion(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			registry.SetDefaults(map[string]string{"memory": "b"})
-			if err := store.SetAdapterInstanceAccess(ctx, pluginID, !test.restricted, nil); err != nil {
+			if err := store.Component.SetAdapterInstanceAccess(ctx, pluginID, !test.restricted, nil); err != nil {
 				t.Fatal(err)
 			}
 			chain := &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "hello"}}}}}

@@ -13,13 +13,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 )
 
 // projection 保存运行槽对加锁队列外读者发布的只读引用。
 type projection struct {
-	role      state.Role
+	role      component.Role
 	instance  *host.Instance
 	process   *process.Process
 	startedAt time.Time
@@ -111,7 +111,7 @@ func (c *Runtime) InstanceSchema(ctx context.Context, id string) (*configschema.
 		raw = entry.Binding.Resources.AdapterConfigSchema
 	}
 	if raw == nil {
-		install, err := c.store.GetInstall(ctx, id)
+		install, err := c.store.Component.GetInstall(ctx, id)
 		if err != nil {
 			return nil, err
 		}

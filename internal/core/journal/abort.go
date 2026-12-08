@@ -10,7 +10,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // Abort 记录失败，确认候选退出后清理本操作的资源，再按原运行状态恢复旧版。
@@ -28,17 +28,17 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	if err != nil {
 		return errors.Join(cause, err)
 	}
-	if current.Phase == state.JournalCleaned {
+	if current.Phase == component.JournalCleaned {
 		return cause
 	}
-	if current.Phase == state.JournalCommitted {
+	if current.Phase == component.JournalCommitted {
 		return errors.Join(cause, precondition("cannot abort a committed candidate"))
 	}
 
 	// 1. 元数据失败也先关闭候选，防止未提交进程继续占有写入资源。
-	markErr := o.save(ctx, r, state.JournalFailed)
+	markErr := o.save(ctx, r, component.JournalFailed)
 	if cause != nil {
-		slog.Error(fmt.Sprintf("Aborted operation %s for component %s during candidate preparation: %v", r.OpID, r.record.PluginID, cause), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", state.JournalFailed, "error", cause)
+		slog.Error(fmt.Sprintf("Aborted operation %s for component %s during candidate preparation: %v", r.OpID, r.record.PluginID, cause), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", component.JournalFailed, "error", cause)
 	}
 	if r.Session != nil {
 		if err := r.Session.Close(); err != nil {
@@ -50,7 +50,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	if markErr != nil {
 		return errors.Join(cause, markErr)
 	}
-	if err := o.save(ctx, r, state.JournalFailed); err != nil {
+	if err := o.save(ctx, r, component.JournalFailed); err != nil {
 		return errors.Join(cause, err)
 	}
 
@@ -71,7 +71,7 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 		return errors.Join(cause, err)
 	}
 	if active == r.Generation {
-		return errors.Join(cause, state.ErrStaleGeneration)
+		return errors.Join(cause, component.ErrStaleGeneration)
 	}
 
 	// 3. 清理不越过其他操作、已提交代次或 Pending 的有效引用。
@@ -82,18 +82,18 @@ func (o *Orchestrator) Abort(ctx context.Context, r *PreparedCandidate, cause er
 	}
 	// 旧版恢复即使遇到文件清理失败也继续；此时两棵树和系统锁均已核对。
 	var resumeErr error
-	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != state.JournalFirstInstall {
+	if r.oldStopped && r.record.WasRunning && !r.resumed && r.record.Kind != component.JournalFirstInstall {
 		resumeErr = o.opt.Resume(ctx, r.record.PluginID)
 		if resumeErr == nil {
 			r.resumed = true
 		}
 	}
 	if err := errors.Join(cleanupErr, resumeErr); err != nil {
-		slog.Error(fmt.Sprintf("Failed to clean up or recover operation %s for component %s: %v", r.OpID, r.record.PluginID, err), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", state.JournalFailed, "error", err)
+		slog.Error(fmt.Sprintf("Failed to clean up or recover operation %s for component %s: %v", r.OpID, r.record.PluginID, err), "op_id", r.OpID, "plugin_id", r.record.PluginID, "kind", r.record.Kind, "phase", component.JournalFailed, "error", err)
 		return errors.Join(cause, err)
 	}
 	r.record.PackageDir = ""
-	if err := o.save(ctx, r, state.JournalCleaned); err != nil {
+	if err := o.save(ctx, r, component.JournalCleaned); err != nil {
 		return errors.Join(cause, err)
 	}
 	return cause
@@ -111,7 +111,7 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 		return err
 	}
 	for _, record := range records {
-		if record.OpID == r.OpID || record.Phase == state.JournalCleaned {
+		if record.OpID == r.OpID || record.Phase == component.JournalCleaned {
 			continue
 		}
 		if record.NewGeneration == r.Generation || record.ExpectedOld == r.Generation || r.record.DatabasePath != "" && record.DatabasePath == r.record.DatabasePath {
@@ -138,7 +138,7 @@ func (o *Orchestrator) discardGeneration(ctx context.Context, r *PreparedCandida
 	r.generationOwned = false
 	r.Database = nil
 	r.record.DatabasePath = ""
-	return o.save(ctx, r, state.JournalFailed)
+	return o.save(ctx, r, component.JournalFailed)
 }
 
 // discardPackage 回收本次移动且未被安装记录或其他 Journal 引用的程序包。
@@ -161,7 +161,7 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 	}
 	protected := false
 	for _, in := range installs {
-		if in.Source == state.DevelopmentSource {
+		if in.Source == component.DevelopmentSource {
 			continue
 		}
 		installed, err := o.installedPackage(in)
@@ -178,7 +178,7 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 		return err
 	}
 	for _, record := range records {
-		if record.OpID != r.OpID && record.Phase != state.JournalCleaned && record.PluginID == r.record.PluginID && record.PackageDir != "" && filepath.Base(record.PackageDir) == filepath.Base(directory) {
+		if record.OpID != r.OpID && record.Phase != component.JournalCleaned && record.PluginID == r.record.PluginID && record.PackageDir != "" && filepath.Base(record.PackageDir) == filepath.Base(directory) {
 			protected = true
 		}
 	}
@@ -192,5 +192,5 @@ func (o *Orchestrator) discardPackage(ctx context.Context, r *PreparedCandidate)
 
 	r.record.OwnsPackage = false
 	r.record.PackageDir = ""
-	return o.save(ctx, r, state.JournalFailed)
+	return o.save(ctx, r, component.JournalFailed)
 }

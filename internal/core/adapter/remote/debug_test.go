@@ -41,7 +41,7 @@ func TestDebugAdapter(t *testing.T) {
 	sink := &eventSink{}
 	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: media.RegisterIncoming})
 	mux := router.NewMux()
-	media.AddReadServices(mux, registry, nil, store.AdapterInstanceAllowed)
+	media.AddReadServices(mux, registry, nil, store.Component.AdapterInstanceAllowed)
 	process.Services(mux)
 	messages := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	mux.Handle(wire.ServiceSend, messages.Send)
@@ -49,7 +49,7 @@ func TestDebugAdapter(t *testing.T) {
 	mux.Handle(wire.ServiceAction, messages.Action)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestDebugAdapter(t *testing.T) {
 	}
 	spec.ExtraEnv[helperEnv] = "actions-media"
 	spec.NewCandidate = false
-	running, err = supervisor.Launch(ctx, store, spec)
+	running, err = supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}

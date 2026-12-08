@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // Enable 检查必需依赖并启动组件；静态 WebUI 只改变记录。
@@ -36,8 +36,8 @@ func (s *Service) Enable(ctx context.Context, id string) (err error) {
 }
 
 // installed 读取安装记录，组件已卸载时返回前置条件错误。
-func (s *Service) installed(ctx context.Context, id string) (state.Install, error) {
-	in, err := s.opt.Store.GetInstall(ctx, id)
+func (s *Service) installed(ctx context.Context, id string) (component.Install, error) {
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err == nil && in.Uninstalled {
 		err = precondition("component is uninstalled: " + id)
 	}
@@ -45,7 +45,7 @@ func (s *Service) installed(ctx context.Context, id string) (state.Install, erro
 }
 
 // enable 校验组件声明与依赖后启用组件。
-func (s *Service) enable(ctx context.Context, in state.Install) error {
+func (s *Service) enable(ctx context.Context, in component.Install) error {
 	m, err := s.manifest(ctx, in.PluginID)
 	if err != nil {
 		return err
@@ -56,12 +56,12 @@ func (s *Service) enable(ctx context.Context, in state.Install) error {
 	if err := s.dependencies(ctx, m); err != nil {
 		return err
 	}
-	if (in.Role != state.RoleWebUI || in.Entrypoint != "") && s.opt.State(in.PluginID) != "Activated" {
+	if (in.Role != component.RoleWebUI || in.Entrypoint != "") && s.opt.State(in.PluginID) != "Activated" {
 		if err := s.opt.Start(ctx, in.PluginID); err != nil {
 			return err
 		}
 	}
-	return s.opt.Store.SetEnabled(ctx, in.PluginID, true)
+	return s.opt.Store.Component.SetEnabled(ctx, in.PluginID, true)
 }
 
 // Disable 在明确确认依赖影响后停止组件，保留安装与数据。
@@ -89,12 +89,12 @@ func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err err
 	}
 
 	// 2. 停止有进程的组件后写入停用状态，再移除运行路由快照。
-	if in.Role != state.RoleWebUI || in.Entrypoint != "" {
+	if in.Role != component.RoleWebUI || in.Entrypoint != "" {
 		if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
 	}
-	if err := s.opt.Store.SetEnabled(ctx, id, false); err != nil {
+	if err := s.opt.Store.Component.SetEnabled(ctx, id, false); err != nil {
 		return err
 	}
 	if s.opt.Router != nil {
@@ -119,14 +119,14 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 	if err != nil {
 		return err
 	}
-	if in.Role == state.RoleWebUI && in.Entrypoint == "" {
+	if in.Role == component.RoleWebUI && in.Entrypoint == "" {
 		return precondition("webui has no process to restart")
 	}
-	enabled, err := s.opt.Store.Enabled(ctx, id)
+	enabled, err := s.opt.Store.Component.Enabled(ctx, id)
 	if err != nil {
 		return err
 	}
-	active, err := s.opt.Store.Active(ctx, id)
+	active, err := s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -177,11 +177,11 @@ func (s *Service) Uninstall(ctx context.Context, id string, purge PurgeScope, co
 // uninstall 检查依赖和确认条件，卸载组件并按请求清理持久数据。
 func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, confirm bool) (err error) {
 	// 1. 核对组件身份并计算卸载影响。未结束的 Journal 引用安装包时保留程序文件供恢复。
-	in, err := s.opt.Store.GetInstall(ctx, id)
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return err
 	}
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		return developmentError(id)
 	}
 	affected, err := s.affected(ctx, in, "")
@@ -191,10 +191,10 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 
 	pluginDir := filepath.Join(filepath.Dir(s.opt.Packages), "plugins", id)
 	group, configured := s.opt.Settings.Settings().Adapters[in.AdapterID]
-	ownsInstances := configured && in.Role == state.RoleAdapter && (group.Package == id || group.Package == "" && !in.Uninstalled)
+	ownsInstances := configured && in.Role == component.RoleAdapter && (group.Package == id || group.Package == "" && !in.Uninstalled)
 	packageDir := s.directory(in)
 	packagePaths := []string{packageDir}
-	journals, err := s.opt.Store.Journals(ctx, "")
+	journals, err := s.opt.Store.Component.Journals(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -263,7 +263,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			return err
 		}
 	}
-	if in.Role != state.RoleWebUI || in.Entrypoint != "" {
+	if in.Role != component.RoleWebUI || in.Entrypoint != "" {
 		if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
@@ -309,13 +309,13 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 }
 
 // retainActiveManifest 在移除程序包前保存 Active 代次的清单，重装后仍能核对迁移权限。
-func (s *Service) retainActiveManifest(ctx context.Context, in state.Install, pluginDir, packageDir string, journals []state.Journal) error {
-	active, err := s.opt.Store.Active(ctx, in.PluginID)
+func (s *Service) retainActiveManifest(ctx context.Context, in component.Install, pluginDir, packageDir string, journals []component.Journal) error {
+	active, err := s.opt.Store.Component.Active(ctx, in.PluginID)
 	if err != nil || active == "" {
 		return err
 	}
 	for _, record := range journals {
-		if record.PluginID != in.PluginID || record.Phase != state.JournalCommitted || record.NewGeneration != active || !bytes.Equal(record.BuildDigest, in.BuildDigest) {
+		if record.PluginID != in.PluginID || record.Phase != component.JournalCommitted || record.NewGeneration != active || !bytes.Equal(record.BuildDigest, in.BuildDigest) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(packageDir, "plugin.yaml"))
@@ -350,7 +350,7 @@ func (s *Service) Pin(ctx context.Context, id, constraint string) (err error) {
 	if _, err := s.installed(ctx, id); err != nil {
 		return err
 	}
-	return s.opt.Store.SetPin(ctx, id, constraint)
+	return s.opt.Store.Component.SetPin(ctx, id, constraint)
 }
 
 // developmentError 构造受管操作无法用于开发组件的前置条件错误。

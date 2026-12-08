@@ -8,6 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -66,21 +67,21 @@ func (s *Service) finishProfileReplacement(ctx context.Context, pluginID string)
 		return reloadErr
 	}
 	pending := *rewritten.Pending
-	active, err := s.opt.Store.Active(ctx, pluginID)
+	active, err := s.opt.Store.Component.Active(ctx, pluginID)
 	if err != nil {
 		return errors.Join(reloadErr, err)
 	}
-	current, err := s.opt.Store.CurrentConfig(ctx, pluginID)
+	current, err := s.opt.Store.Component.CurrentConfig(ctx, pluginID)
 	if err != nil {
 		return errors.Join(reloadErr, err)
 	}
 	pending.BaseGeneration, pending.BaseRevision = active, current.Revision
-	return errors.Join(reloadErr, s.opt.Store.PutPendingConfigRevision(ctx, pending))
+	return errors.Join(reloadErr, s.opt.Store.Component.PutPendingConfigRevision(ctx, pending))
 }
 
 // profileReplacementDraft 保留待重载期间管理端对草稿的最新保存或删除。
-func (s *Service) profileReplacementDraft(ctx context.Context, pluginID string, replacement *profileReplacement) (*state.PendingConfig, error) {
-	current, err := s.opt.Store.GetPendingConfig(ctx, pluginID)
+func (s *Service) profileReplacementDraft(ctx context.Context, pluginID string, replacement *profileReplacement) (*component.PendingConfig, error) {
+	current, err := s.opt.Store.Component.GetPendingConfig(ctx, pluginID)
 	if errors.Is(err, database.ErrNotFound) {
 		return nil, nil
 	}

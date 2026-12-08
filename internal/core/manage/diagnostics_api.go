@@ -43,7 +43,7 @@ func (s *Service) diagnostics(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := s.opt.CoreInfo()
 	source := diagnostics.Running{
 		Directory: diagnostics.Directory{DataDir: filepath.Dir(s.opt.Packages), Version: version},
-		Store:     s.opt.Store,
+		Store:     s.opt.Store.Component,
 		State:     s.opt.State,
 		Schema: func(ctx context.Context, id string, instance bool) ([]byte, error) {
 			if instance {

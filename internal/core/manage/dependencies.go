@@ -9,12 +9,12 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // dependencies 读取当前依赖快照并检查候选声明的依赖。
 func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error {
-	in, err := DependencySnapshot(ctx, s.opt.Store, s.opt.Descriptor)
+	in, err := DependencySnapshot(ctx, s.opt.Store.Component, s.opt.Descriptor)
 	if err != nil {
 		return err
 	}
@@ -22,7 +22,7 @@ func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error 
 }
 
 // DependencySnapshot 读取已启用组件的版本与当前运行 Adapter 的声明，供启动和管理共用。
-func DependencySnapshot(ctx context.Context, store *state.Store, descriptor func(string) *pb.AdapterDescriptor) (manifest.Installed, error) {
+func DependencySnapshot(ctx context.Context, store *component.Store, descriptor func(string) *pb.AdapterDescriptor) (manifest.Installed, error) {
 	installs, err := store.Installs(ctx)
 	if err != nil {
 		return manifest.Installed{}, failure(err)
@@ -41,7 +41,7 @@ func DependencySnapshot(ctx context.Context, store *state.Store, descriptor func
 			continue
 		}
 
-		if installed.Role != state.RoleAdapter {
+		if installed.Role != component.RoleAdapter {
 			in.Plugins[installed.PluginID] = installed.Version
 			continue
 		}
@@ -75,8 +75,8 @@ func CheckDependencies(m *manifest.Manifest, in manifest.Installed) error {
 }
 
 // affected 返回指定组件变更后不再满足依赖的已启用组件。
-func (s *Service) affected(ctx context.Context, target state.Install, version string) ([]string, error) {
-	installs, err := s.opt.Store.Installs(ctx)
+func (s *Service) affected(ctx context.Context, target component.Install, version string) ([]string, error) {
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, failure(err)
 	}
@@ -86,11 +86,11 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 		if in.Uninstalled || in.PluginID == target.PluginID {
 			continue
 		}
-		enabled, err := s.opt.Store.Enabled(ctx, in.PluginID)
+		enabled, err := s.opt.Store.Component.Enabled(ctx, in.PluginID)
 		if err != nil {
 			return nil, failure(err)
 		}
-		if !enabled || in.Role == state.RoleAdapter || in.Role == state.RoleWebUI && in.Entrypoint == "" {
+		if !enabled || in.Role == component.RoleAdapter || in.Role == component.RoleWebUI && in.Entrypoint == "" {
 			continue
 		}
 
@@ -101,7 +101,7 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 
 		broken := false
 		for _, dependency := range m.AdapterDependencies {
-			if target.Role == state.RoleAdapter && version == "" && dependency.Required && dependency.AdapterID == target.AdapterID {
+			if target.Role == component.RoleAdapter && version == "" && dependency.Required && dependency.AdapterID == target.AdapterID {
 				broken = true
 			}
 		}
@@ -132,13 +132,13 @@ func (s *Service) affected(ctx context.Context, target state.Install, version st
 // checkCycles 将候选声明并入现有依赖图，检查安装后是否形成环。
 func (s *Service) checkCycles(ctx context.Context, candidate *manifest.Manifest, replacing []string) error {
 	// 1. 构建安装后的依赖图，用候选声明覆盖当前版本，并排除将被替换的组件。
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return failure(err)
 	}
 	graph := map[string]*manifest.Manifest{candidate.ID: candidate}
 	for _, in := range installs {
-		if in.Uninstalled || in.PluginID == candidate.ID || slices.Contains(replacing, in.PluginID) || in.Role == state.RoleWebUI && in.Entrypoint == "" {
+		if in.Uninstalled || in.PluginID == candidate.ID || slices.Contains(replacing, in.PluginID) || in.Role == component.RoleWebUI && in.Entrypoint == "" {
 			continue
 		}
 		m, err := s.manifest(ctx, in.PluginID)

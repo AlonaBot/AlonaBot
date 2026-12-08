@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"golang.org/x/text/language"
 )
@@ -35,12 +35,12 @@ func (s *Service) packageChangelog(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	unlock := s.lock(id)
 	defer unlock()
-	installed, err := s.opt.Store.GetInstall(r.Context(), id)
+	installed, err := s.opt.Store.Component.GetInstall(r.Context(), id)
 	if err != nil {
 		respond(w, nil, failure(err))
 		return
 	}
-	if installed.Uninstalled || installed.Source == state.DevelopmentSource {
+	if installed.Uninstalled || installed.Source == component.DevelopmentSource {
 		respond(w, nil, failure(database.ErrNotFound))
 		return
 	}

@@ -46,7 +46,7 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	if s.opt.BundledPackages == "" {
 		return req, "", nil
 	}
-	in, err := s.opt.Store.GetInstall(ctx, id)
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return req, "", err
 	}

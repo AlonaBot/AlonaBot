@@ -16,7 +16,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // TestManualMigrationApproval 经真实管理 CLI/API、插件进程与 SQLite 验证单次许可及停机恢复。
@@ -219,11 +219,11 @@ func TestManualMigrationApproval(t *testing.T) {
 		boots := manualBootstraps(t, pluginDir)
 		boot := boots[len(boots)-1]
 		st := recoveryStore(t, dir)
-		records, err := st.Journals(t.Context(), "recovery")
+		records, err := st.Component.Journals(t.Context(), "recovery")
 		if err != nil {
 			t.Fatal(err)
 		}
-		var operation state.Journal
+		var operation component.Journal
 		for _, record := range records {
 			if record.NewGeneration == boot.Generation {
 				operation = record
@@ -247,7 +247,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		}
 		stopTestCore(t, c)
 		st = recoveryStore(t, dir)
-		recovered, err := st.GetJournal(t.Context(), operation.OpID)
+		recovered, err := st.Component.GetJournal(t.Context(), operation.OpID)
 		if err != nil || recovered.Phase != wantPhase {
 			t.Fatalf("recovered Journal: %+v, %v", recovered, err)
 		}

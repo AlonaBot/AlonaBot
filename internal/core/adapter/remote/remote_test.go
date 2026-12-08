@@ -45,6 +45,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -348,7 +349,7 @@ func TestRemoteHTTPUpgrade(t *testing.T) {
 	}
 	server := httptest.NewServer(webhost.New(webhost.Options{BaseURL: base, Proxy: spec.HTTP}))
 	defer server.Close()
-	running, err := supervisor.Launch(t.Context(), store, spec)
+	running, err := supervisor.Launch(t.Context(), store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -718,10 +719,10 @@ func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	digest := bytes.Repeat([]byte{1}, 32)
-	if err := store.AddInstall(ctx, state.Install{PluginID: "loop-package", Role: state.RoleAdapter, AdapterID: "loop", BuildDigest: digest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: "loop-package", Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: digest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, "loop-package", "gen", "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, "loop-package", "gen", "{}"); err != nil {
 		t.Fatal(err)
 	}
 	pluginDir := filepath.Join(dir, "plugin")
@@ -734,7 +735,7 @@ func setup(t *testing.T) (*state.Store, supervisor.Spec, *processLog) {
 	limits.OnReady = 3 * time.Second
 	logs := &processLog{}
 	setDefaultLogger(t, slog.New(slog.NewTextHandler(logs, nil)))
-	return store, supervisor.Spec{PluginID: "loop-package", Role: state.RoleAdapter, AdapterID: "loop", PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: digest, GenerationID: "gen", Bootstrap: &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen", CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}, NewCandidate: true, Limits: limits, Stop: host.NewStopTiming(values), Log: logs, ExtraEnv: map[string]string{helperEnv: "adapter", "GORACE": "atexit_sleep_ms=0"}}, logs
+	return store, supervisor.Spec{PluginID: "loop-package", Role: component.RoleAdapter, AdapterID: "loop", PluginDir: pluginDir, Executable: os.Args[0], BuildDigest: digest, GenerationID: "gen", Bootstrap: &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen", CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}, NewCandidate: true, Limits: limits, Stop: host.NewStopTiming(values), Log: logs, ExtraEnv: map[string]string{helperEnv: "adapter", "GORACE": "atexit_sleep_ms=0"}}, logs
 }
 
 // openMediaStore 在测试临时目录创建媒体存储。
@@ -760,7 +761,7 @@ func TestRemoteLifecycle(t *testing.T) {
 		p.Services(mux)
 		caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 		spec.Handler = mux.For(caller)
-		running, err := supervisor.Launch(ctx, store, spec)
+		running, err := supervisor.Launch(ctx, store.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -961,7 +962,7 @@ func TestRemoteMediaRead(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	mediaStore.AddReadServices(mux, registry, dispatch, store.AdapterInstanceAllowed)
+	mediaStore.AddReadServices(mux, registry, dispatch, store.Component.AdapterInstanceAllowed)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	handle := mux.For(caller)
 	spec.Handler = func(ctx context.Context, inbound *wire.Inbound) wire.Response {
@@ -985,7 +986,7 @@ func TestRemoteMediaRead(t *testing.T) {
 		}
 		return handle(ctx, inbound)
 	}
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1227,7 +1228,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 			process.Services(mux)
 			caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 			spec.Handler = mux.For(caller)
-			running, err := supervisor.Launch(ctx, store, spec)
+			running, err := supervisor.Launch(ctx, store.Component, spec)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1251,20 +1252,20 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 			}
 			observer := spec
 			observer.PluginID = "observer"
-			observer.Role = state.RolePlugin
+			observer.Role = component.RolePlugin
 			observer.AdapterID = ""
 			observer.GenerationID = "observer-gen"
 			observer.PluginDir = t.TempDir()
 			observer.Handler = nil
 			observer.Bootstrap = &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: observer.GenerationID, CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}
 			observer.ExtraEnv = map[string]string{helperEnv: "plugin", observerAuditEnv: audit, "GORACE": "atexit_sleep_ms=0"}
-			if err := store.AddInstall(ctx, state.Install{PluginID: observer.PluginID, Role: state.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
+			if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 				t.Fatal(err)
 			}
-			if err := store.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
+			if err := store.Component.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
 				t.Fatal(err)
 			}
-			plugin, err := supervisor.Launch(ctx, store, observer)
+			plugin, err := supervisor.Launch(ctx, store.Component, observer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1380,7 +1381,7 @@ func TestRemoteCommandSync(t *testing.T) {
 	process.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1439,7 +1440,7 @@ func TestRemoteCommandSync(t *testing.T) {
 	}
 	observer := spec
 	observer.PluginID = "command-observer"
-	observer.Role = state.RolePlugin
+	observer.Role = component.RolePlugin
 	observer.AdapterID = ""
 	observer.GenerationID = "commands-gen"
 	observer.PluginDir = t.TempDir()
@@ -1449,13 +1450,13 @@ func TestRemoteCommandSync(t *testing.T) {
 	observer.I18n = commandCatalog()
 	observer.DefaultLocale = "zh-CN"
 	observer.CommandsChanged = dispatch.CommandsChanged
-	if err := store.AddInstall(ctx, state.Install{PluginID: observer.PluginID, Role: state.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := supervisor.Launch(ctx, store, observer)
+	plugin, err := supervisor.Launch(ctx, store.Component, observer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1563,7 +1564,7 @@ func TestRemoteStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec.ExtraEnv = map[string]string{helperEnv: "stream-adapter", streamAuditEnv: audit, "GORACE": "atexit_sleep_ms=0"}
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1583,7 +1584,7 @@ func TestRemoteStream(t *testing.T) {
 	reportPath := filepath.Join(t.TempDir(), "result.json")
 	observer := spec
 	observer.PluginID = "stream-observer"
-	observer.Role = state.RolePlugin
+	observer.Role = component.RolePlugin
 	observer.AdapterID = ""
 	observer.GenerationID = "observer-gen"
 	observer.PluginDir = t.TempDir()
@@ -1591,13 +1592,13 @@ func TestRemoteStream(t *testing.T) {
 	observerCaller := router.NewCaller(observer.PluginID, observer.GenerationID)
 	observer.Handler = mux.For(observerCaller)
 	observer.ExtraEnv = map[string]string{helperEnv: "stream-plugin", observerAuditEnv: reportPath, "GORACE": "atexit_sleep_ms=0"}
-	if err := store.AddInstall(ctx, state.Install{PluginID: observer.PluginID, Role: state.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, observer.PluginID, observer.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := supervisor.Launch(ctx, store, observer)
+	plugin, err := supervisor.Launch(ctx, store.Component, observer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1720,17 +1721,17 @@ func TestCommandNameOverride(t *testing.T) {
 	if err := os.WriteFile(audit, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	spec.PluginID, spec.Role, spec.AdapterID = "names-observer", state.RolePlugin, ""
+	spec.PluginID, spec.Role, spec.AdapterID = "names-observer", component.RolePlugin, ""
 	spec.GenerationID, spec.PluginDir = "names-gen", t.TempDir()
 	spec.Bootstrap = &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: spec.GenerationID, CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}
 	spec.ExtraEnv = map[string]string{helperEnv: "names-plugin", observerAuditEnv: audit, "GORACE": "atexit_sleep_ms=0"}
-	if err := store.AddInstall(ctx, state.Install{PluginID: spec.PluginID, Role: spec.Role, BuildDigest: spec.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: spec.PluginID, Role: spec.Role, BuildDigest: spec.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, spec.PluginID, spec.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, spec.PluginID, spec.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := supervisor.Launch(ctx, store, spec)
+	plugin, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1862,7 +1863,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	process.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1875,7 +1876,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	}
 	observer := spec
 	observer.PluginID = "object-plugin"
-	observer.Role = state.RolePlugin
+	observer.Role = component.RolePlugin
 	observer.AdapterID = ""
 	observer.GenerationID = "object-gen"
 	observer.PluginDir = t.TempDir()
@@ -1887,13 +1888,13 @@ func TestPluginObjectCommand(t *testing.T) {
 	pluginMux := router.NewMux()
 	pluginMux.Handle(wire.ServiceSend, sender.Send)
 	observer.Handler = pluginMux.For(pluginCaller)
-	if err := store.AddInstall(ctx, state.Install{PluginID: observer.PluginID, Role: state.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, observer.PluginID, observer.GenerationID, observer.Bootstrap.CandidateConfigJson); err != nil {
+	if err := store.Component.AddGeneration(ctx, observer.PluginID, observer.GenerationID, observer.Bootstrap.CandidateConfigJson); err != nil {
 		t.Fatal(err)
 	}
-	plugin, err := supervisor.Launch(ctx, store, observer)
+	plugin, err := supervisor.Launch(ctx, store.Component, observer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1963,7 +1964,7 @@ func TestChatDirectory(t *testing.T) {
 	p.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2023,17 +2024,17 @@ func TestOptionSources(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	spec.PluginID = "options-plugin"
-	spec.Role = state.RolePlugin
+	spec.Role = component.RolePlugin
 	spec.AdapterID = ""
 	spec.GenerationID = "options-gen"
 	spec.PluginDir = t.TempDir()
 	spec.ConfigSchema = []byte(optionsConfigSchema)
 	spec.ExtraEnv = map[string]string{helperEnv: "options-plugin", "GORACE": "atexit_sleep_ms=0"}
 	spec.Bootstrap = &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: spec.GenerationID, CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}}
-	if err := store.AddInstall(ctx, state.Install{PluginID: spec.PluginID, Role: state.RolePlugin, BuildDigest: spec.BuildDigest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: spec.PluginID, Role: component.RolePlugin, BuildDigest: spec.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, spec.PluginID, spec.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, spec.PluginID, spec.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	dispatch := router.New(router.Options{})
@@ -2050,7 +2051,7 @@ func TestOptionSources(t *testing.T) {
 	mux := router.NewMux()
 	mux.Forward(serviceBroker.Call)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}

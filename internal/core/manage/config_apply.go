@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -66,7 +66,7 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
-		operation, err := s.opt.Store.ConfigOperation(r.Context(), id, r.PathValue("operation"))
+		operation, err := s.opt.Store.Component.ConfigOperation(r.Context(), id, r.PathValue("operation"))
 		if errors.Is(err, database.ErrNotFound) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "config operation not found"})
 			return
@@ -85,46 +85,46 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 }
 
 // applyConfigLocked 的调用方持管理包锁，RPC 等待独立于 Core 元数据运行循环。
-func (s *Service) applyConfigLocked(ctx context.Context, id string, request configApplyRequest) (state.ConfigOperation, error) {
+func (s *Service) applyConfigLocked(ctx context.Context, id string, request configApplyRequest) (component.ConfigOperation, error) {
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
 	defer doneWork()
 
 	// 1. 先核对原操作与基线，逐组件串行保证重复提交复用同一结果。
-	if operation, err := s.opt.Store.ConfigOperation(ctx, id, request.OperationID); err == nil {
+	if operation, err := s.opt.Store.Component.ConfigOperation(ctx, id, request.OperationID); err == nil {
 		if operation.BaseGeneration != request.BaseGeneration || operation.BaseRevision != request.BaseRevision {
 			return operation, precondition("operation_id has a different base")
 		}
 		return s.reconcileConfig(ctx, operation)
 	} else if !errors.Is(err, database.ErrNotFound) {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
 	if _, err := s.installed(ctx, id); err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
-	active, err := s.opt.Store.Active(ctx, id)
+	active, err := s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
-	current, err := s.opt.Store.CurrentConfig(ctx, id)
+	current, err := s.opt.Store.Component.CurrentConfig(ctx, id)
 	if err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
 	if request.BaseGeneration != active || request.BaseRevision != current.Revision {
-		return state.ConfigOperation{}, &configConflict{precondition("base revision is not the current active configuration")}
+		return component.ConfigOperation{}, &configConflict{precondition("base revision is not the current active configuration")}
 	}
-	operations, err := s.opt.Store.ConfigOperations(ctx, id)
+	operations, err := s.opt.Store.Component.ConfigOperations(ctx, id)
 	if err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
 	if s.opt.Router == nil {
-		return state.ConfigOperation{}, unsupported()
+		return component.ConfigOperation{}, unsupported()
 	}
 	plugin, caller, online := s.opt.Router.PluginSession(id)
 	if !online || !plugin.Activated() {
-		return state.ConfigOperation{}, precondition("config apply requires an activated component")
+		return component.ConfigOperation{}, precondition("config apply requires an activated component")
 	}
 	for _, operation := range operations {
 		if operation.State == "applied" || operation.State == "failed" {
@@ -140,21 +140,21 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	}
 	pending, found, err := s.configurations().Pending(ctx, id)
 	if err != nil {
-		return state.ConfigOperation{}, err
+		return component.ConfigOperation{}, err
 	}
 	input := current.ConfigJSON
 	if found {
 		input = string(pending.ConfigJSON)
 	}
-	operation := state.ConfigOperation{OperationID: request.OperationID, PluginID: id, BaseGeneration: active, BaseRevision: current.Revision,
+	operation := component.ConfigOperation{OperationID: request.OperationID, PluginID: id, BaseGeneration: active, BaseRevision: current.Revision,
 		Revision: current.Revision + 1, SessionID: caller.SessionKey, State: "preparing", ConfigJSON: input, SecretPaths: current.SecretPaths,
 		Corrections: "[]", ChangedPaths: "[]"}
 
 	// 2. RPC 前持久化身份，准备结果以原 Session 的有效值为准。
-	if err := s.opt.Store.CreateConfigOperation(ctx, operation); err != nil {
+	if err := s.opt.Store.Component.CreateConfigOperation(ctx, operation); err != nil {
 		return operation, err
 	}
-	secrets := secret.New(s.opt.Store)
+	secrets := secret.New(s.opt.Store.Component)
 	plain, err := secrets.Resolve(ctx, id, []byte(input))
 	if err != nil {
 		return s.failConfig(ctx, operation, err)
@@ -208,7 +208,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 
 // persistPreparedConfig 验证已准备的配置并保存其秘密引用与更正。
 // 抽取失败时返回原操作，保存失败时返回已填充的候选操作。
-func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Store, operation state.ConfigOperation, current state.ConfigRevision, prepared *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
+func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Store, operation component.ConfigOperation, current component.ConfigRevision, prepared *pb.ConfigUpdateResponse) (component.ConfigOperation, error) {
 	id := operation.PluginID
 
 	// 1. 读取声明，解析当前配置中的秘密值后用于比较。
@@ -261,7 +261,7 @@ func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Sto
 	if err := json.Unmarshal([]byte(current.SecretPaths), &kept); err != nil {
 		return operation, err
 	}
-	unlock := s.opt.Store.LockPlugin(id)
+	unlock := s.opt.Store.Component.LockPlugin(id)
 	snapshot, secretPaths, extractErr := secrets.Extract(ctx, id, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON), kept)
 	if extractErr == nil {
 		operation.ConfigJSON, operation.Mode, operation.State = string(snapshot), string(mode), "prepared"
@@ -274,7 +274,7 @@ func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Sto
 }
 
 // restartConfig 记录重启阶段并重载组件，失败时依据实际提交结果决定操作状态。
-func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
+func (s *Service) restartConfig(ctx context.Context, operation component.ConfigOperation) (component.ConfigOperation, error) {
 	// 1. 重启前保存操作状态，失败后核对实际提交结果。
 	operation.State = "restarting"
 	if err := s.saveConfigOperation(ctx, operation); err != nil {
@@ -293,7 +293,7 @@ func (s *Service) restartConfig(ctx context.Context, operation state.ConfigOpera
 	}
 
 	// 2. 旧 SDK 在新 Session 启动时校正配置，以实际生效的快照和修订记录结果。
-	current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+	current, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
 	}
@@ -328,7 +328,7 @@ func configRPC(ctx context.Context, plugin router.Plugin, target string, request
 }
 
 // failConfig 将失败原因写入操作记录并返回失败状态，即使请求已取消。
-func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperation, cause error) (state.ConfigOperation, error) {
+func (s *Service) failConfig(ctx context.Context, operation component.ConfigOperation, cause error) (component.ConfigOperation, error) {
 	operation.State, operation.ErrorMessage = "failed", cause.Error()
 	slog.Warn(fmt.Sprintf("Failed to apply configuration for component %s in operation %s: %v", operation.PluginID, operation.OperationID, cause),
 		"plugin_id", operation.PluginID, "operation_id", operation.OperationID, "error", cause)
@@ -336,7 +336,7 @@ func (s *Service) failConfig(ctx context.Context, operation state.ConfigOperatio
 }
 
 // acceptConfigResult 根据可信 Session 的结果发布有效配置或记录失败，保留尚待对账的状态。
-func (s *Service) acceptConfigResult(ctx context.Context, operation state.ConfigOperation, response *pb.ConfigUpdateResponse) (state.ConfigOperation, error) {
+func (s *Service) acceptConfigResult(ctx context.Context, operation component.ConfigOperation, response *pb.ConfigUpdateResponse) (component.ConfigOperation, error) {
 	// 1. 将明确未应用的结果记为失败。状态、模式或修订不符时留待对账。
 	if response.State == "failed" {
 		return s.failConfig(ctx, operation, errors.New(response.ErrorMessage))
@@ -350,14 +350,14 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 	}
 
 	// 2. 先读取当前配置，再在插件状态锁内提交有效配置。
-	old, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+	old, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
 	}
 	operation.ErrorMessage, operation.PublicErrorMessage = "", ""
-	unlock := s.opt.Store.LockPlugin(operation.PluginID)
+	unlock := s.opt.Store.Component.LockPlugin(operation.PluginID)
 	// 提交事务沿用请求上下文的值，忽略请求取消。
-	err = s.opt.Store.CommitConfigOperation(context.WithoutCancel(ctx), operation)
+	err = s.opt.Store.Component.CommitConfigOperation(context.WithoutCancel(ctx), operation)
 	unlock()
 	if err != nil {
 		return operation, err
@@ -370,8 +370,8 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 		return operation, err
 	}
 
-	if in.Source == state.DevelopmentSource {
-		plain, resolveErr := secret.New(s.opt.Store).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
+	if in.Source == component.DevelopmentSource {
+		plain, resolveErr := secret.New(s.opt.Store.Component).Resolve(ctx, operation.PluginID, []byte(operation.ConfigJSON))
 		if resolveErr != nil {
 			return operation, resolveErr
 		}
@@ -387,7 +387,7 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation state.Config
 }
 
 // reconcileConfig 对未结束的配置操作重新读取运行结果并核对已提交状态。
-func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOperation) (state.ConfigOperation, error) {
+func (s *Service) reconcileConfig(ctx context.Context, operation component.ConfigOperation) (component.ConfigOperation, error) {
 	// 1. 已结束的操作直接返回；其余操作须先获得生命周期的工作许可。
 	if operation.State == "applied" || operation.State == "failed" {
 		return operation, nil
@@ -400,7 +400,7 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 
 	// 2. 对重启类操作，用当前修订和配置内容判断是否已提交，再记录判定结果。
 	if operation.State == "restarting" || operation.State == "unknown" && operation.Mode == "restart" {
-		current, err := s.opt.Store.CurrentConfig(ctx, operation.PluginID)
+		current, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {
 			return operation, err
 		}
@@ -434,9 +434,9 @@ func (s *Service) reconcileConfig(ctx context.Context, operation state.ConfigOpe
 }
 
 // configApplyResult 读取持久化的配置操作结果，返回公开错误与更正。
-func (s *Service) configApplyResult(ctx context.Context, operation state.ConfigOperation) (configApplyResult, error) {
+func (s *Service) configApplyResult(ctx context.Context, operation component.ConfigOperation) (configApplyResult, error) {
 	// 公开副本在保存操作时生成，避免秘密删除后重新解析出不同的错误文本。
-	stored, err := s.opt.Store.ConfigOperation(ctx, operation.PluginID, operation.OperationID)
+	stored, err := s.opt.Store.Component.ConfigOperation(ctx, operation.PluginID, operation.OperationID)
 	if err != nil {
 		return configApplyResult{}, err
 	}

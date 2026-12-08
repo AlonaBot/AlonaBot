@@ -11,7 +11,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 var errAttachmentAbandoned = errors.New("plugin session stopped before attachment")
@@ -36,11 +36,11 @@ func (c *Runtime) StopManaged(ctx context.Context, id string, reason pb.StopReas
 	if err := c.Stop(id, reason); err != nil || reason != pb.StopReason_STOP_REASON_DISABLE {
 		return err
 	}
-	in, err := c.store.GetInstall(ctx, id)
+	in, err := c.store.Component.GetInstall(ctx, id)
 	if err != nil {
 		return err
 	}
-	return c.recordRuntime(context.WithoutCancel(ctx), in, state.RuntimeStopped, reason.String())
+	return c.recordRuntime(context.WithoutCancel(ctx), in, component.RuntimeStopped, reason.String())
 }
 
 // stop 按当前资源种类等待退出，落盘失败随结果返回，资源归还由清理结果决定。
@@ -103,7 +103,7 @@ func (c *Runtime) stopInProcess(r *runningComponent, t0 time.Time, timing host.S
 	if r.instance != nil {
 		result := r.instance.Stop(t0, reason, r, timing, host.StopHooks{
 			Frozen: func(deadline time.Time) {
-				stateErr = c.recordRuntime(ctx, r.install, state.RuntimeQuiescing, reason.String())
+				stateErr = c.recordRuntime(ctx, r.install, component.RuntimeQuiescing, reason.String())
 				c.scheduler.Drain(r.id)
 				if c.http != nil {
 					c.http.Drain(r.id, deadline)
@@ -132,7 +132,7 @@ func (c *Runtime) stopInProcess(r *runningComponent, t0 time.Time, timing host.S
 	if r.cleanupErr == nil {
 		return errors.Join(closeErr, stateErr, c.finishInProcess(r, r.stopReason))
 	}
-	stateErr = errors.Join(stateErr, c.recordRuntime(ctx, r.install, state.RuntimeFailed, r.cleanupErr.Error()))
+	stateErr = errors.Join(stateErr, c.recordRuntime(ctx, r.install, component.RuntimeFailed, r.cleanupErr.Error()))
 	return errors.Join(closeErr, stateErr, r.cleanupErr)
 }
 
@@ -149,10 +149,10 @@ func (c *Runtime) finishInProcess(r *runningComponent, reason pb.StopReason) err
 	if c.lifetime.Err() == context.Canceled {
 		runErr = StartupCleanupError(runErr)
 	}
-	next, detail := state.RuntimeStopped, reason.String()
+	next, detail := component.RuntimeStopped, reason.String()
 	if runErr != nil {
 		runErr = fmt.Errorf("component %s: %w", r.id, runErr)
-		next, detail = state.RuntimeFailed, runErr.Error()
+		next, detail = component.RuntimeFailed, runErr.Error()
 	}
 	stateErr := c.recordRuntime(context.Background(), r.install, next, detail)
 	c.release(r)
