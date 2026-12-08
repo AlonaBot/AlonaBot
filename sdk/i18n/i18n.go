@@ -1,4 +1,4 @@
-// Package i18n 读取组件翻译快照并格式化本地文案。
+// Package i18n formats messages from the component's translation catalog.
 package i18n
 
 import (
@@ -7,7 +7,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// T 从 Core 默认语言开始选择文案，args 为交替的名字和值；无需业务 RPC 就绪。
+// T formats a translated message using the Core default locale and then en-US.
+//
+//	text := i18n.T(ctx, "welcome", "name", "Ada")
+//
+// Pass the component's handler or lifecycle context. args alternates string
+// placeholder names and values, which are formatted with fmt.Sprint. A missing
+// message falls back to key. Calls can run before business RPC is ready.
 func T(ctx context.Context, key string, args ...any) string {
 	return registry.Translate(ctx, key, args...)
 }

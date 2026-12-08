@@ -87,6 +87,8 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 	if i.stopped {
 		return nil, errcode.FailedPrecondition.New("console instance has stopped")
 	}
+
+	// 1. 将片段渲染成一段终端文字，同时收集附着的按钮。
 	var text strings.Builder
 	text.WriteString(prefix)
 	var buttons []message.Button
@@ -121,6 +123,8 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 	if !strings.HasSuffix(text.String(), "\n") {
 		text.WriteByte('\n')
 	}
+
+	// 2. 为回调按钮编号；链接按钮单独显示地址，不占用编号。
 	var callbacks []message.Button
 	for _, button := range buttons {
 		if button.URL != "" {
@@ -130,6 +134,8 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 			fmt.Fprintf(&text, "#%d %s\n", len(callbacks), button.Label)
 		}
 	}
+
+	// 3. 写出整段文字，成功后才让新编号和来源消息对输入有效。
 	if err := i.adapter.write(text.String()); err != nil {
 		return nil, errcode.Internal.Errorf("write console message: %v", err)
 	}
@@ -137,6 +143,8 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 		i.buttons = callbacks
 		i.origin = id
 	}
+
+	// 4. 返回覆盖整个消息链的一条投递回执。
 	indexes := make([]uint32, len(chain))
 	for n := range chain {
 		indexes[n] = uint32(n)
@@ -167,6 +175,7 @@ func (a *consoleAdapter) writeTo(output io.Writer, text string) error {
 func (a *consoleAdapter) readInput() error {
 	reader := bufio.NewReader(a.input)
 	for {
+		// 1. 发布等待状态，使并发输出能正确恢复终端提示符。
 		a.mu.Lock()
 		a.waiting = true
 		if a.terminal && !a.prompted {
@@ -177,8 +186,11 @@ func (a *consoleAdapter) readInput() error {
 			a.prompted = true
 		}
 		a.mu.Unlock()
-		// stdin 由 CLI 进程持有；信号终止时进程释放仍在等输入的读取方。
+
+		// 2. 在锁外等输入，CLI 进程退出时释放 stdin。
 		line, readErr := reader.ReadString('\n')
+
+		// 3. 收起提示符并选取读取结束时的实例，避免投递给读取期间已替换的实例。
 		a.mu.Lock()
 		a.waiting = false
 		var promptErr error
@@ -191,6 +203,8 @@ func (a *consoleAdapter) readInput() error {
 		if promptErr != nil {
 			return promptErr
 		}
+
+		// 4. 先处理可能没有换行的最后一行，再结束或返回读取错误。
 		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 		if line != "" {
 			// 重启取消旧实例的在途交付时，读取器继续接收新实例的输入。
@@ -198,6 +212,7 @@ func (a *consoleAdapter) readInput() error {
 				return err
 			}
 		}
+
 		if errors.Is(readErr, io.EOF) {
 			return nil
 		}
@@ -207,13 +222,15 @@ func (a *consoleAdapter) readInput() error {
 	}
 }
 
-// deliver 将一行控制台输入投递为消息或按钮事件，拒绝时返回队列错误。
+// deliver 将控制台输入提交为消息或按钮事件。无效按钮编号只提示，队列拒绝时返回错误。
 func (i *consoleInstance) deliver(line string) error {
 	i.adapter.mu.Lock()
 	if i.stopped {
 		i.adapter.mu.Unlock()
 		return i.ctx.Err()
 	}
+
+	// 1. 持锁分配事件 ID，并用当前按钮快照或输入文字组装事件。
 	i.sequence++
 	id := "input-" + strconv.FormatUint(i.sequence, 10)
 	event := &message.Event{ID: id, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
@@ -235,6 +252,8 @@ func (i *consoleInstance) deliver(line string) error {
 		event.Payload = &message.CreatedPayload{PlatformMessageID: id, Chain: chain, ToMe: true}
 	}
 	i.adapter.mu.Unlock()
+
+	// 2. 在锁外提交事件，使终端输出和实例停止不必等待投递。
 	accepted, err := i.core.Deliver(i.ctx, event, nil)
 	if err != nil {
 		return fmt.Errorf("deliver console event: %w", err)

@@ -9,13 +9,13 @@ import (
 	"gorm.io/gorm"
 )
 
-// ledgerRow 对应迁移账本中的一行。
+// ledgerRow records one completed migration.
 type ledgerRow struct {
-	ID        uint32 `gorm:"primaryKey;autoIncrement:false"` // 已完成的迁移 ID
-	AppliedAt int64  `gorm:"not null"`                       // 完成时刻，UTC 毫秒
+	ID        uint32 `gorm:"primaryKey;autoIncrement:false"` // Completed migration ID.
+	AppliedAt int64  `gorm:"not null"`                       // Completion time in Unix milliseconds.
 }
 
-// TableName 返回固定的账本表名。
+// TableName returns the fixed migration ledger table name.
 func (ledgerRow) TableName() string { return dbhook.LedgerTable }
 
 // appliedMigrations lists completed IDs in ascending order. A missing ledger returns no IDs.
@@ -37,7 +37,7 @@ func appliedMigrations(ctx context.Context, db *gorm.DB) ([]uint32, error) {
 // Each Up function and ledger entry share a transaction. A failed step rolls back and stops later steps.
 // Up must query through its transaction to avoid waiting on the same dedicated connection.
 func runVersioned(ctx context.Context, db *gorm.DB, migrations []Migration) ([]uint32, error) {
-	// 1. 校验迁移列表，确保账本存在并读出已完成的 ID。
+	// 1. Validate the list and load completed IDs from the migration ledger.
 	if err := checkMigrations(migrations); err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func runVersioned(ctx context.Context, db *gorm.DB, migrations []Migration) ([]u
 		done[id] = true
 	}
 
-	// 2. 逐个执行未完成的迁移，每步与账本记录同事务提交；失败即停止。
+	// 2. Commit each pending step and its ledger entry together, stopping on the first error.
 	var ran []uint32
 	for _, m := range migrations {
 		if done[m.ID] {

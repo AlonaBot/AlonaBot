@@ -1,10 +1,13 @@
-// Package config 准备插件的完整 JSON 配置，并提供按声明类型读取的只读视图。
+// Package config prepares plugin configuration and provides read-only access to its values.
 //
-// 根插件通过 sdk.Plugin.Config 取得 [Values]，按字段类型读取配置；[Template] 还提供选中的模板键。
-// 取值对象在配置准备后就绪，已取得的快照持续有效，返回的集合可以独立修改。
+// Read fields from [Values], obtained through sdk.Plugin.Config or a handler's
+// Config method. [Template] adds the selected template key. A view can be read
+// concurrently, and its returned collections can be edited independently.
+// See [Read values].
 //
-// 包的组成：[Prepare] 使用 contracts/configschema 执行 [Loader] 回调、补值与校正、required 校验，
-// 将保留未知键的完整规范 JSON、校正记录和 Values 写入 [Prepared]。
-// 回调只做纯配置变换；数据库迁移与插件生命周期由 SDK 分阶段执行。
-// 配置声明、准备流程与秘密字段契约见 https://alonabot.github.io/docs/tutorial/config。
+// [Prepare] runs a [Loader], applies the schema and returns [Prepared] for the
+// SDK or callers preparing configuration outside the plugin lifecycle.
+// [ProfileOverrides] reads the current snapshot of overrides.
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 package config

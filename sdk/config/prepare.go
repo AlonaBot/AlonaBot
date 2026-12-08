@@ -13,19 +13,31 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Loader 在补值与校正之前处理完整原始配置。
-// 回调应为可重复的纯变换，通过 ctx 响应准备阶段的取消与预算。
+// Loader returns the full JSON object to use before defaults and corrections
+// are applied. Keep it free of side effects and stop work when ctx ends.
 type Loader func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error)
 
-// Prepared 保存准备后的完整候选配置和只读取值，供 REGISTER 与根插件使用。
+// Prepared holds the canonical candidate configuration, its corrections and a typed read-only view.
 type Prepared struct {
-	JSON        []byte // 规范 JSON：键排序、无多余空白、数字保留原文；包含全部未知键。
+	JSON        []byte // Canonical JSON, including unknown keys from the object handed to the schema.
 	Corrections []configschema.Correction
 	Values      Values
 }
 
-// Prepare 依次执行 load、补值与校正、required 校验，再构造完整 JSON 与 Values。
-// 失败返回 *validate.Error，消息只含路径与错误类别；restart 时完整结果须保持配置不变。
+// Prepare validates a raw JSON object against schema and returns its canonical form and typed values.
+//
+//	prepared, err := config.Prepare(ctx, nil, []byte(`{"limit":{"type":"int","default":10}}`), []byte(`{}`), false)
+//
+// load may replace the entire object. Pass nil to apply the schema directly
+// to the original object. Schema correction preserves unknown keys in its input.
+// An empty schema declares no fields. When restart is true, the canonical
+// result must match the original object or Prepare returns a [validate.Error]
+// with code FAILED_PRECONDITION. An invalid object or schema returns
+// INVALID_ARGUMENT.
+//
+// When Prepare detects that ctx has ended, it stops waiting for load and
+// discards its result. It returns a [validate.Error] with code CANCELLED on
+// cancellation or DEADLINE_EXCEEDED when the deadline expires.
 func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restart bool) (Prepared, error) {
 	object, err := prepareObject(raw)
 	if err != nil {
@@ -42,15 +54,15 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 		return Prepared{}, prepareContextError(err)
 	}
 
-	before, _ := json.Marshal(object) // UseNumber 解码的 JSON 对象可直接编码。
+	before, _ := json.Marshal(object) // Objects decoded with UseNumber can be marshaled directly.
 
-	// 1. 回调只持有独立 JSON 字节；超时返回后不再接纳其结果。
+	// 1. Let the loader transform a copy of the original object within the preparation deadline.
 	if load != nil {
 		type loadResult struct {
 			raw json.RawMessage
 			err error
 		}
-		loaded := make(chan loadResult, 1) // 超时后回调仍能结束，不阻塞发送方。
+		loaded := make(chan loadResult, 1) // Buffered so the loader can finish after Prepare returns.
 		if err := ctx.Err(); err != nil {
 			return Prepared{}, prepareContextError(err)
 		}
@@ -76,7 +88,7 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 		}
 	}
 
-	// 2. 共享校正保留未知键；普通重启同时核对回调和校正的完整结果。
+	// 2. Apply schema corrections and compare the full result on restart, including any loader changes.
 	candidate, _ := json.Marshal(object)
 	canonical, corrections, err := description.Correct(candidate)
 	if err != nil {
@@ -96,12 +108,12 @@ func Prepare(ctx context.Context, load Loader, schema []byte, raw []byte, restar
 	return Prepared{JSON: canonical, Corrections: corrections, Values: values}, nil
 }
 
-// prepareError 用协议错误码和安全消息构造配置准备失败。
+// prepareError builds a config validation error with a protocol code and safe message.
 func prepareError(code pb.ErrorCode, message string) error {
 	return &validate.Error{Code: code, Message: message}
 }
 
-// prepareContextError 将准备期限到达映射为 DeadlineExceeded，其余上下文结束映射为 Cancelled。
+// prepareContextError maps an ended context to a deadline or cancellation error.
 func prepareContextError(err error) error {
 	code := pb.ErrorCode_ERROR_CODE_CANCELLED
 	if err == context.DeadlineExceeded {
@@ -110,7 +122,7 @@ func prepareContextError(err error) error {
 	return prepareError(code, "config preparation context ended")
 }
 
-// prepareObject 与 Core Canonical 使用相同的对象解码及尾随检查，错误不带原文。
+// prepareObject decodes a single JSON object and keeps raw values out of the error message.
 func prepareObject(raw []byte) (map[string]any, error) {
 	value, err := prepareJSON(raw)
 	if err != nil {
@@ -123,7 +135,7 @@ func prepareObject(raw []byte) (map[string]any, error) {
 	return object, nil
 }
 
-// prepareJSON 保留 JSON 数值的原始精度，只接受一个完整的 JSON 值。
+// prepareJSON decodes one complete JSON value without rounding numbers.
 func prepareJSON(raw []byte) (any, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()

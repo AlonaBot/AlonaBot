@@ -10,8 +10,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// write 写入就绪变更和排队缺口，回滚时保留丢失数量。
+// write 提交一批追踪变更及当前采集缺口。事务失败时恢复缺口计数，并记录本批未提交的变更。
 func (s *Store) write(batch []mutation) error {
+	// 1. 在同一事务内写入采集缺口、Trace 归属及对应 Span 变更。
 	lost := s.lost.Swap(0)
 	claims := make(map[*Span]traceClaim)
 	err := s.commit(func(tx *gorm.DB, state *captureRow) error {
@@ -20,6 +21,7 @@ func (s *Store) write(batch []mutation) error {
 				return err
 			}
 		}
+
 		for _, entry := range batch {
 			root := entry.span.root
 			claim, known := claims[root]
@@ -39,6 +41,8 @@ func (s *Store) write(batch []mutation) error {
 		}
 		return nil
 	})
+
+	// 2. 事务失败时把采集缺口记回内存，供下次写入。
 	if err != nil {
 		for _, entry := range batch {
 			if s.markLost(entry) {
@@ -48,6 +52,8 @@ func (s *Store) write(batch []mutation) error {
 		s.lost.Add(lost)
 		return err
 	}
+
+	// 3. 提交后更新运行中的 Span 和根 Trace 归属，后续终态沿用本次提交结果。
 	if s.running == nil {
 		s.running = make(map[*Span]struct{})
 	}
@@ -64,6 +70,7 @@ func (s *Store) write(batch []mutation) error {
 			}
 		}
 	}
+
 	for root, claim := range claims {
 		root.claim = &claim
 		// 子步骤也可先提交根摘要，随后按同一规则补齐根终态。

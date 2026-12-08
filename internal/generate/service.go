@@ -193,8 +193,9 @@ const taskPath = sdkPath + "/task"
 
 const serviceSchemaDraft = "https://json-schema.org/draft/2020-12/schema"
 
-// schemas 共用构建视图检查函数体，为本模块及其依赖中的 JSON 声明生成服务与工具 Schema。
+// schemas 检查组件声明，并为本模块及依赖中的 JSON 声明生成 Schema。
 func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd) error {
+	// 1. 用构建目标的导入器检查源码及包装包，后续扫描共用类型信息。
 	paths := make([]string, 0, len(s.syntax))
 	for path := range s.syntax {
 		paths = append(paths, path)
@@ -204,12 +205,15 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 	if err != nil {
 		return err
 	}
-	// 外部包装包由导入器加载；检查入口时检查它们的函数体。
+
+	// 导入入口时，导入器也会检查涉及的外部包装包函数体。
 	for _, path := range paths {
 		if _, err := importer.Import(path); err != nil {
 			return nil
 		}
 	}
+
+	// 2. 按组件角色检查入口，并核对路由、迁移与翻译登记。
 	if s.adapterProject {
 		if err := s.checkAdapterType(importer); err != nil {
 			return err
@@ -222,6 +226,8 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 	s.handlerParamNames(importer.info, paths)
 	s.migrationCalls(importer.info, paths)
 	s.translationCalls(importer.info, paths)
+
+	// 3. 将类型已解析的服务与工具声明交给 Schema 生成。
 	return s.serviceSchemasFrom(importer, paths)
 }
 
@@ -893,6 +899,7 @@ func (b *serviceBuilder) publishToolSchemas(use toolInstantiation) error {
 
 // schema 依据目标位宽和 JSON 编码规则构建 Schema；不支持的类型记录诊断并返回 nil。
 func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schema {
+	// 1. 先识别有固定 JSON 表示的内置类型，避免交给通用编码限制。
 	typ = types.Unalias(typ)
 	special := typ
 	if pointer, ok := special.(*types.Pointer); ok {
@@ -911,6 +918,8 @@ func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schem
 			return &jsonschema.Schema{Type: "string", Format: "date-time"}
 		}
 	}
+
+	// 2. 拒绝自定义编码、递归类型及 json.Number，再用底层 Go 类型推导 JSON。
 	for _, codec := range b.codecs {
 		if types.Implements(typ, codec.contract) || types.Implements(types.NewPointer(typ), codec.contract) {
 			b.scan.diagnostic(pos, fmt.Sprintf("service type %s implements %s", typ, codec.name))
@@ -927,6 +936,8 @@ func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schem
 	}
 	b.active[typ] = true
 	defer delete(b.active, typ)
+
+	// 3. 按底层类型生成 Schema，并在递归时沿用目标位宽和字段规则。
 	switch u := typ.Underlying().(type) {
 	case *types.Basic:
 		switch {
@@ -988,7 +999,9 @@ func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schem
 // structure 按 JSON 字段名和省略规则生成对象 Schema，展开匿名结构体。
 func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
 	schema := &jsonschema.Schema{Type: "object", Properties: make(map[string]*jsonschema.Schema)}
+
 	for index := range typ.NumFields() {
+		// 1. 确定字段是否参与 JSON 编码，并解析名称与省略选项。
 		field := typ.Field(index)
 		underlying := types.Unalias(field.Type()).Underlying()
 		pointer, indirect := underlying.(*types.Pointer)
@@ -1015,6 +1028,8 @@ func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
 				continue
 			}
 		}
+
+		// 2. 生成字段 Schema。匿名结构体在此展开为父对象的字段。
 		child := b.schema(field.Type(), field.Pos())
 		if child == nil {
 			continue
@@ -1029,6 +1044,8 @@ func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
 			}
 			continue
 		}
+
+		// 3. 将未展开的字段按 JSON 名称加入对象，记录是否必填。
 		if name == "" {
 			name = field.Name()
 		}
@@ -1111,6 +1128,7 @@ func (s *scan) checkConstructor(pkg *types.Package) {
 
 // migrationCalls 检查工程是否混用全量迁移和版本化迁移登记，冲突时记录诊断。
 func (s *scan) migrationCalls(info *types.Info, paths []string) {
+	// 1. 按已解析的函数身份收集两种迁移入口的调用位置。
 	var self, versioned []token.Pos
 	for _, path := range paths {
 		for _, file := range s.syntax[path] {
@@ -1140,6 +1158,8 @@ func (s *scan) migrationCalls(info *types.Info, paths []string) {
 			})
 		}
 	}
+
+	// 2. 两种方式同时出现时报告首组冲突位置。
 	if len(self) > 0 && len(versioned) > 0 {
 		s.diagnostic(versioned[0], "Migrate and Migrations registrations are mutually exclusive (Migrate at "+s.position(self[0])+")")
 	}

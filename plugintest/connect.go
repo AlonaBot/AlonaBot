@@ -38,6 +38,7 @@ func (c *Connection) Close() error { c.once.Do(c.cancel); return nil }
 
 // Event 经管理入口注入完整标准事件，保留真实路由结果。
 func (c *Connection) Event(ctx context.Context, event *message.Event) (Result, error) {
+	// 1. 让请求同时服从调用方取消与 Connection.Close，再向 Core 提交事件。
 	ctx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(c.ctx, cancel)
 	defer func() { stop(); cancel() }()
@@ -45,11 +46,14 @@ func (c *Connection) Event(ctx context.Context, event *message.Event) (Result, e
 		return Result{}, c.ctx.Err()
 	}
 	response, err := c.Client.Inject(ctx, event)
+
+	// 2. 保留已返回的路由结果，再查找每条发信记录所属的平台。
 	result := Result{TraceIDs: response.TraceIDs, Waiting: response.Waiting}
 	for _, o := range response.Outcomes {
 		result.Outcomes = append(result.Outcomes, Outcome{TraceID: o.TraceID, PluginID: o.PluginID, RouteID: o.RouteID, Waiting: o.Waiting, Err: o.Err})
 	}
 	result.Diagnostics = response.Diagnostics
+
 	adapters := map[string]string{c.identity.InstanceID: c.identity.AdapterID}
 	for _, s := range response.Replies {
 		if adapters[s.InstanceID] == "" {

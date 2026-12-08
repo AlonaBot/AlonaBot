@@ -1,4 +1,17 @@
-// Package task declares and manages dynamic JSON tasks and controls static jobs.
+// Package task schedules typed instances and controls static jobs.
+//
+// Use [Task] to declare a dynamic task, and register its handler with
+// sdk.Plugin.OnTask. [Type.At], [Type.Every] and [Type.Cron] schedule instances.
+// Use [Type.List] and [Type.Cancel] to inspect or remove them. [Pause], [Resume]
+// and [Status] operate on static jobs registered with the plugin.
+//
+// # Scheduling instances
+//
+// [Type.At], [Type.Every] and [Type.Cron] require a registered task name and
+// args that encode to a JSON object within Core's TASK_PAYLOAD_BYTES limit.
+// See [Key] for the instance key rules. An invalid trigger, key or payload
+// returns [errcode.InvalidArgument]. An unregistered task name returns
+// [errcode.NotFound] when the rest of the request is valid.
 package task
 
 import (
@@ -26,8 +39,13 @@ type Type[T any] internaldecl.Task[T]
 // Task declares a named task with JSON object parameters.
 //
 //	reminder := task.Task[Reminder]("reminder")
+//	p.OnTask(reminder).Handle(handleReminder)
 //
-// T must be a named package-level type that encodes a JSON object.
+// T must be a named package-level type that encodes a JSON object. name must
+// be unique within the plugin, at most 64 bytes, and start with a lowercase
+// ASCII letter. The remaining characters may be lowercase ASCII letters,
+// digits, underscores, dots or hyphens. Register the handler during plugin
+// construction before scheduling an instance.
 func Task[T any](name string) Type[T] { return Type[T](internaldecl.NewTask[T](name)) }
 
 // cronOption configures a key or time zone for a cron instance.
@@ -59,21 +77,27 @@ type cronZone string
 // apply selects the trigger's time zone.
 func (z cronZone) apply(o *taskOptions) { o.timezone = string(z) }
 
-// Key selects an instance key. Core replaces the instance with the same task name and key.
+// Key selects the instance key. Core replaces the instance with the same task name and key.
 //
 //	key, err := reminder.At(ctx, when, args, task.Key("lunch"))
+//
+// The key must be 1 to 128 bytes of valid UTF-8. Omitting Key generates
+// a fresh key for each scheduling call.
 func Key(key string) Option { return instanceKey(key) }
 
 // Timezone selects the IANA time zone for a cron trigger. An empty name uses UTC.
 //
 //	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Timezone("Asia/Shanghai"))
+//
+// Core rejects Local and unknown time zones with [errcode.InvalidArgument].
 func Timezone(name string) cronOption { return cronZone(name) }
 
 // At creates or replaces a one-time instance and returns its key on success.
 //
 //	key, err := reminder.At(ctx, when, args, task.Key("lunch"))
 //
-// Core validates the scheduled time and explicit keys.
+// when must be later than Core's current time at millisecond precision.
+// Core returns [errcode.InvalidArgument] for an invalid time.
 func (t Type[T]) At(ctx context.Context, when time.Time, args T, opts ...Option) (string, error) {
 	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_AtUnixMs{AtUnixMs: when.UnixMilli()}}, args, taskSettings(opts))
 }
@@ -82,7 +106,8 @@ func (t Type[T]) At(ctx context.Context, when time.Time, args T, opts ...Option)
 //
 //	key, err := reminder.Every(ctx, time.Hour, args, task.Key("hourly"))
 //
-// Core validates the interval and explicit keys.
+// d must be at least one second and is sent in whole milliseconds. An
+// invalid interval returns [errcode.InvalidArgument].
 func (t Type[T]) Every(ctx context.Context, d time.Duration, args T, opts ...Option) (string, error) {
 	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_IntervalMs{IntervalMs: uint64(d / time.Millisecond)}}, args, taskSettings(opts))
 }
@@ -91,7 +116,13 @@ func (t Type[T]) Every(ctx context.Context, d time.Duration, args T, opts ...Opt
 //
 //	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Key("morning"), task.Timezone("Asia/Shanghai"))
 //
-// Core validates the five-field expression, IANA time zone, and explicit keys. The default time zone is UTC.
+// expr has five fields in order: minute, hour, day of month, month and day
+// of week. Use numeric values, *, ranges a-b, comma lists, and positive
+// steps on * or a-b. Both 0 and 7 mean Sunday. If both day fields are
+// restricted, either can match. Core rejects names, macros, seconds,
+// special characters such as L, W or #, and expressions with no occurrence.
+// The default time zone is UTC. Use [Timezone] to select an IANA zone.
+// An invalid expression or zone returns [errcode.InvalidArgument].
 func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...cronOption) (string, error) {
 	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_Cron{Cron: expr}}, args, taskSettings(opts))
 }
@@ -138,37 +169,53 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, optio
 	return options.key, nil
 }
 
-// Cancel 删除实例并协作取消其在途调用，保留 Core 的错误码。
+// Cancel removes the instance and requests cancellation of its in-flight handler.
+//
+//	err := reminder.Cancel(ctx, key)
+//
+// Use the key returned when the instance was scheduled. An empty task name
+// or a key that violates [Key]'s rules returns [errcode.InvalidArgument].
+// A valid key naming neither a stored instance nor an in-flight call returns
+// [errcode.NotFound].
 func (t Type[T]) Cancel(ctx context.Context, key string) error {
 	_, err := registry.Proto[*pb.TaskCancelRequest, *pb.TaskCancelResponse](wire.ServiceTaskCancel).Call(ctx, &pb.TaskCancelRequest{TaskName: internaldecl.Task[T](t).Name(), Key: key})
 	return err
 }
 
-// Instance 保留实例的完整参数与互斥触发规则；未选的触发字段为零值。
+// Instance holds the parameters and one trigger. Unused trigger fields are zero.
 type Instance[T any] struct {
 	Key            string
 	Args           T
 	At             time.Time
 	Interval       time.Duration
 	Cron, Timezone string
-	NextAt         *time.Time // nil 表示协议中没有安排下一次触发。
+	NextAt         *time.Time // Nil when no next dispatch time was reported.
 }
 
-// List 按 Core 的 key 顺序读取全部分页；任一页失败返回错误。
+// List returns all instances of this task in key order.
+//
+//	instances, err := reminder.List(ctx)
+//
+// Each instance carries its original args and trigger. A page or decode
+// error returns a nil list, even if earlier pages were read.
 func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 	name := internaldecl.Task[T](t).Name()
 	request := &pb.TaskListRequest{TaskName: name}
 	var instances []Instance[T]
+
 	for {
+		// Read one page, then decode every instance before advancing its cursor.
 		response, err := registry.Proto[*pb.TaskListRequest, *pb.TaskListResponse](wire.ServiceTaskList).Call(ctx, request)
 		if err != nil {
 			return nil, err
 		}
+
 		for _, value := range response.Instances {
 			instance := Instance[T]{Key: value.Key, NextAt: optionalTaskTime(value.NextAtUnixMs)}
 			if err := registry.DecodeTaskArgs(value.PayloadJson, &instance.Args); err != nil {
 				return nil, errcode.InvalidArgument.Errorf("decode task %q instance %q: %v", name, value.Key, err)
 			}
+
 			switch trigger := value.GetTrigger().GetTrigger().(type) {
 			case *pb.TaskTrigger_AtUnixMs:
 				instance.At = time.UnixMilli(trigger.AtUnixMs)
@@ -181,6 +228,7 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 			}
 			instances = append(instances, instance)
 		}
+
 		if response.NextAfterKey == nil {
 			return instances, nil
 		}
@@ -188,7 +236,7 @@ func (t Type[T]) List(ctx context.Context) ([]Instance[T], error) {
 	}
 }
 
-// optionalTaskTime 转换可选 Unix 毫秒时间，未提供时返回 nil。
+// optionalTaskTime converts optional Unix milliseconds to a time. An absent field returns nil.
 func optionalTaskTime(ms *int64) *time.Time {
 	if ms == nil {
 		return nil

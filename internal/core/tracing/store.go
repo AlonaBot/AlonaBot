@@ -127,6 +127,7 @@ func Open(options logging.FileOptions, report func(error)) (_ *Store, failure er
 
 // inspect 只读检查已存在库的版本和 SQLite 完整性。
 func inspect(path string) (result error) {
+	// 1. 只读打开已有追踪库，避免检查时创建或改写文件。
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
@@ -135,6 +136,8 @@ func inspect(path string) (result error) {
 		return err
 	}
 	defer func() { result = errors.Join(result, db.Close()) }()
+
+	// 2. 核对 SQLite 完整性，失败时不再读取库版本。
 	var check string
 	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil {
 		return fmt.Errorf("check trace database: %w", err)
@@ -142,6 +145,8 @@ func inspect(path string) (result error) {
 	if check != "ok" {
 		return fmt.Errorf("%w: %s", errSchemaVersion, check)
 	}
+
+	// 3. 核对 capture 表和版本，区分格式不兼容与其他读取故障。
 	var count, version int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='capture'").Scan(&count); err != nil {
 		return err
@@ -200,6 +205,7 @@ func databaseURI(path string) string {
 
 // openDatabase 以单写连接打开 WAL 库，首次创建固定权限和版本表。
 func openDatabase(path string) (*gorm.DB, error) {
+	// 1. 以私有权限创建新库文件，同时区分已有库。
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	fresh := err == nil
 	if fresh {
@@ -209,6 +215,8 @@ func openDatabase(path string) (*gorm.DB, error) {
 	} else if !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
+
+	// 2. 打开单连接写库；新库在建表前启用增量清理。
 	uri := databaseURI(path) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
 	if fresh {
 		uri += "&_pragma=auto_vacuum(INCREMENTAL)"
@@ -222,6 +230,8 @@ func openDatabase(path string) (*gorm.DB, error) {
 		return nil, err
 	}
 	connection.SetMaxOpenConns(1)
+
+	// 3. 仅为新库初始化 Schema 和采集代次，并在同一事务中提交。
 	if fresh {
 		err = db.Transaction(func(tx *gorm.DB) error {
 			if err := tx.Exec(schema).Error; err != nil {
@@ -492,6 +502,7 @@ func (s *Store) drain(batch []mutation) []mutation {
 
 // seal 在生产者停止后排空队列、补齐文件尾并封存启动标记。
 func (s *Store) seal(batch []mutation) error {
+	// 1. 写入队列中剩余的变更，保留故障。库损坏时停止写入。
 	s.sealing = true
 	var result error
 	for {
@@ -506,6 +517,8 @@ func (s *Store) seal(batch []mutation) error {
 			}
 		}
 	}
+
+	// 2. 补写已有持久化开始记录的 Span 的丢失终态，再索引剩余日志。
 	if err := s.reconcile(); err != nil {
 		return errors.Join(result, err)
 	}
@@ -518,6 +531,8 @@ func (s *Store) seal(batch []mutation) error {
 			break
 		}
 	}
+
+	// 3. 完成待执行的保留策略与空间维护。
 	for {
 		more, err := s.maintain()
 		if err != nil {
@@ -527,6 +542,8 @@ func (s *Store) seal(batch []mutation) error {
 			break
 		}
 	}
+
+	// 4. 全部收尾成功时标记存续步骤为中断，并记录追踪库正常关闭。
 	if result != nil {
 		return result
 	}

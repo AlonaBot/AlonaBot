@@ -1,4 +1,14 @@
-// Package goal 声明 Agent 持久目标的管理、验收与恢复契约。
+// Package goal manages durable objectives evaluated by the installed Agent.
+//
+// [Create] saves a condition and its initial run. [Get] and [List] read the
+// creator's saved goals. [Pause], [Resume] and [Cancel] change their execution
+// state. [Checker] declares a service that evaluates saved run evidence.
+//
+// These calls require an Agent that provides the corresponding goal services.
+// Core returns [errcode.Unavailable] if no Agent is available and
+// [errcode.NotFound] if the Agent lacks the requested service. The Agent
+// checks ownership against the authenticated creator plugin. The goal service
+// contract also specifies [errcode.NotFound] for an unknown goal ID.
 package goal
 
 import (
@@ -10,53 +20,54 @@ import (
 	"time"
 )
 
-// RecoveryPolicy 指定重启后的恢复方式。
+// RecoveryPolicy identifies the goal's restart policy.
 type RecoveryPolicy string
 
 const (
-	// Manual 重启后暂停未完成目标，等待显式 Resume；零值采用本策略。
+	// Manual pauses unfinished goals on restart until explicitly resumed. It is the default.
 	Manual RecoveryPolicy = "manual"
-	// Automatic 预留仅恢复重启前 Running 目标的策略。
+	// Automatic is reserved for Agent implementations that resume goals
+	// that were running before restart. An Agent without support must reject it.
 	Automatic RecoveryPolicy = "automatic"
 )
 
-// Status 描述目标状态，Completed、Failed 和 Cancelled 为终态。
+// Status describes a goal's state. Completed, Failed and Cancelled are terminal.
 type Status string
 
 const (
-	// Pending 等待安排首个 Run。
+	// Pending awaits its first run.
 	Pending Status = "pending"
-	// Running 执行 Run 或独立评估。
+	// Running is executing a run or an evaluation.
 	Running Status = "running"
-	// Paused 保存进度并等待恢复。
+	// Paused retains progress and awaits resumption.
 	Paused Status = "paused"
-	// Completed 已满足条件。
+	// Completed has met the condition.
 	Completed Status = "completed"
-	// Failed 条件已被判定无法完成。
+	// Failed has been judged impossible to complete.
 	Failed Status = "failed"
-	// Cancelled 已被显式取消。
+	// Cancelled was explicitly canceled.
 	Cancelled Status = "cancelled"
 )
 
-// Verdict 描述确定性 Checker 或独立模型的验收结果。
+// Verdict records the outcome of a checker or separate model evaluation.
 type Verdict string
 
 const (
-	// NotMet 继续运行，Reason 作为下一轮指导。
+	// NotMet continues execution using Reason as guidance.
 	NotMet Verdict = "not_met"
-	// Met 条件已达成。
+	// Met indicates that the condition was met.
 	Met Verdict = "met"
-	// Impossible 依据现有证据无法完成。
+	// Impossible indicates that the condition cannot be met with the available evidence.
 	Impossible Verdict = "impossible"
 )
 
-// Evaluation 保存验收结论和完整原因。
+// Evaluation gives a verdict and its reason.
 type Evaluation struct {
 	Verdict Verdict `json:"verdict"`
 	Reason  string  `json:"reason"`
 }
 
-// CreateRequest 指定可验证条件和初始 Run；空 EvaluatorModel 使用本次 Run 选定模型。
+// CreateRequest supplies a verifiable condition and the first run. An empty EvaluatorModel uses the model selected for the run.
 type CreateRequest struct {
 	Condition      string           `json:"condition"`
 	Run            agent.RunRequest `json:"run"`
@@ -65,7 +76,7 @@ type CreateRequest struct {
 	RecoveryPolicy RecoveryPolicy   `json:"recovery_policy,omitempty"`
 }
 
-// Goal 返回持久状态及可信创建者；时间编码为 RFC3339。
+// Goal holds the saved state and authenticated creator. JSON timestamps use RFC 3339.
 type Goal struct {
 	ID               string         `json:"id"`
 	CreatorPluginID  string         `json:"creator_plugin_id"`
@@ -79,45 +90,56 @@ type Goal struct {
 	UpdatedAt        time.Time      `json:"updated_at"`
 }
 
-// IDRequest 携带待管理目标的 ID，归属由 Agent 根据可信调用身份检查。
+// IDRequest identifies a goal. The Agent checks ownership against the authenticated caller.
 type IDRequest struct {
 	ID string `json:"id"`
 }
 
-// ListRequest 查询当前创建者的目标。
+// ListRequest asks for all goals owned by the caller.
 type ListRequest struct{}
 
-// ListResponse 返回当前创建者的全部目标。
+// ListResponse holds the caller's goals.
 type ListResponse struct {
 	Goals []Goal `json:"goals"`
 }
 
-// CheckerInput 携带条件与已保存的真实执行记录。
+// CheckerInput holds the condition and saved run results for evaluation.
 type CheckerInput struct {
 	GoalID    string            `json:"goal_id"`
 	Condition string            `json:"condition"`
 	Runs      []agent.RunResult `json:"runs"`
 }
 
-// CreateService 绑定目标创建服务。
+// CreateService binds the Agent goal creation service.
 var CreateService = rpc.JSON[CreateRequest, Goal]("@agent/goal.create")
 
-// GetService 绑定目标查询服务。
+// GetService binds the Agent goal lookup service.
 var GetService = rpc.JSON[IDRequest, Goal]("@agent/goal.get")
 
-// ListService 绑定目标列表服务。
+// ListService binds the Agent goal listing service.
 var ListService = rpc.JSON[ListRequest, ListResponse]("@agent/goal.list")
 
-// PauseService 绑定协作暂停服务。
+// PauseService binds the Agent goal pause service.
 var PauseService = rpc.JSON[IDRequest, Goal]("@agent/goal.pause")
 
-// ResumeService 绑定显式恢复服务。
+// ResumeService binds the Agent goal resume service.
 var ResumeService = rpc.JSON[IDRequest, Goal]("@agent/goal.resume")
 
-// CancelService 绑定终态取消服务。
+// CancelService binds the Agent goal cancellation service.
 var CancelService = rpc.JSON[IDRequest, Goal]("@agent/goal.cancel")
 
-// Create 请求 Agent 持久化并安排目标。
+// Create asks the Agent to save an objective and schedule its first run.
+//
+//	g, err := goal.Create(ctx, goal.CreateRequest{
+//		Condition: "Return a valid invoice total.",
+//		Run: agent.RunRequest{Input: llm.Request{
+//			Messages: []llm.Message{{Role: llm.RoleUser, Text: "Add the invoice line items."}},
+//		}},
+//	})
+//
+// Condition must be nonempty and Run.Input must pass [llm.Validate]. An
+// unrecognized RecoveryPolicy returns [errcode.InvalidArgument]. An empty
+// RecoveryPolicy uses [Manual] under the goal service contract.
 func Create(ctx context.Context, req CreateRequest) (Goal, error) {
 	if req.Condition == "" {
 		return Goal{}, errcode.InvalidArgument.New("condition is required")
@@ -131,33 +153,59 @@ func Create(ctx context.Context, req CreateRequest) (Goal, error) {
 	return CreateService.Call(ctx, req)
 }
 
-// Get 读取目标状态。
+// Get returns the saved goal with id for the current caller.
+//
+//	g, err := goal.Get(ctx, id)
+//
+// Use the ID returned by [Create] or an entry from [List].
 func Get(ctx context.Context, id string) (Goal, error) {
 	return GetService.Call(ctx, IDRequest{ID: id})
 }
 
-// List 返回创建者的全部目标。
+// List returns all goals owned by the current caller.
+//
+//	goals, err := goal.List(ctx)
 func List(ctx context.Context) ([]Goal, error) {
 	out, err := ListService.Call(ctx, ListRequest{})
 	return out.Goals, err
 }
 
-// Pause 协作取消当前 Run 并保存已确认步骤。
+// Pause asks the Agent to stop the current run cooperatively and retain confirmed progress.
+//
+//	g, err := goal.Pause(ctx, id)
+//
+// id identifies a goal owned by the current caller. Service errors are returned.
 func Pause(ctx context.Context, id string) (Goal, error) {
 	return PauseService.Call(ctx, IDRequest{ID: id})
 }
 
-// Resume 从持久记录安排新的 Run。
+// Resume asks the Agent to schedule a new run using the saved goal record.
+//
+//	g, err := goal.Resume(ctx, id)
+//
+// id identifies a goal owned by the current caller. Service errors are returned.
 func Resume(ctx context.Context, id string) (Goal, error) {
 	return ResumeService.Call(ctx, IDRequest{ID: id})
 }
 
-// Cancel 将目标置为 Cancelled 并协作取消当前工作。
+// Cancel asks the Agent to mark the goal as canceled and stop its current work cooperatively.
+//
+//	g, err := goal.Cancel(ctx, id)
+//
+// id identifies a goal owned by the current caller. Service errors are returned.
 func Cancel(ctx context.Context, id string) (Goal, error) {
 	return CancelService.Call(ctx, IDRequest{ID: id})
 }
 
-// Checker declares the deterministic evaluation service for a goal. Pass it to Plugin.AgentHook.
+// Checker declares a deterministic goal evaluation service.
+//
+//	p.AgentHook(goal.Checker, "invoice").Handle(checkInvoice)
+//
+// Register during plugin construction. id must be nonempty and contain only
+// lowercase letters, digits, underscores or dots. The service name, including
+// the goal.checker. prefix, may be at most 64 bytes. Use the full registered
+// target (for example alonabot-plugin-invoices/goal.checker.invoice) in
+// [CreateRequest.Checker]. An invalid service name fails registration.
 func Checker(id string) rpc.Method[CheckerInput, Evaluation] {
 	target := "/goal.checker." + id
 	if id == "" {

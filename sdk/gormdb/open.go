@@ -8,12 +8,16 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrNoDatabase 表示当前插件未配置受管数据库，与 sqlitedb 共用同一错误值。
+// ErrNoDatabase is the same error as [sqlitedb.ErrNoDatabase].
 var ErrNoDatabase = sqlitedb.ErrNoDatabase
 
-// Open 在 ctx 所属 Session 的同一个受管 *sql.DB 上返回原生 GORM 包装，重复调用复用它。
-// 可用期从迁移阶段开始至 Session 停止；底层连接由 SDK 关闭。
-// 事务回调须使用传入的 tx，在事务内等待单连接池的独立查询会自锁。
+// Open wraps the managed SQLite connection in GORM.
+//
+//	db, err := gormdb.Open(ctx)
+//
+// The SDK reuses the wrapper in the same session and closes the underlying
+// connection. See [sqlitedb.Open] for context and availability. Within a
+// transaction use its tx, since it holds the only connection.
 func Open(ctx context.Context) (*gorm.DB, error) {
 	db, err := sqlitedb.Open(ctx)
 	if err != nil {

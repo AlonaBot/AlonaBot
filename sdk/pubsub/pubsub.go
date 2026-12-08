@@ -1,4 +1,7 @@
-// Package pubsub declares and publishes typed, non-persistent JSON events.
+// Package pubsub publishes typed JSON events without persisting them.
+//
+// Declare an [Event] with [Topic], and send it with [Event.Publish].
+// Register a consumer with sdk.Plugin.Subscribe and its Handle method.
 package pubsub
 
 import (
@@ -21,13 +24,25 @@ type Event[T any] internaldecl.Topic[T]
 
 // Topic declares a JSON event and its payload type.
 //
-//	notes := pubsub.Topic[Note]("notebook/notes")
+//	notes := pubsub.Topic[Note]("alonabot-plugin-notebook/notes")
 //
-// name must have the form plugin_id/event_name.
+// name must have the form plugin_id/event_name. The event name is 1 to 64
+// bytes, starts with a lowercase ASCII letter, and contains only lowercase
+// ASCII letters, digits, underscores and dots.
 func Topic[T any](name string) Event[T] { return Event[T](internaldecl.NewTopic[T](name)) }
 
-// Publish 从具名载荷类型推导 Schema 标识与版本，发布本插件命名空间内的事件。
-// 返回值只确认 Core 已完成发布准入。Handler 内外均可调用；ctx 只传递取消和期限，不继承用户权限。
+// Publish submits a typed event to Core and returns its event ID.
+//
+//	eventID, err := notes.Publish(ctx, Note{Text: "Notebook updated."})
+//
+// T must be a named, non-generic value type and payload must encode as JSON.
+// The SDK returns [errcode.InvalidArgument] for an invalid type or encoding,
+// a topic without a slash, an empty part, or a different plugin's ID.
+// Core returns [errcode.PermissionDenied] if the event name violates [Topic]'s rules.
+//
+// Use a ready session, inside or outside a handler. ctx controls cancellation
+// and deadline. The event carries the plugin identity and no user permissions.
+// A successful call confirms admission, without waiting for subscribers.
 func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err error) {
 	name := internaldecl.Topic[T](e).Name()
 	pluginID, eventName, ok := strings.Cut(name, "/")
@@ -39,7 +54,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 		return "", err
 	}
 
-	// 1. 复用 Session ready gate，以当前插件身份编码 JSON 和发布请求。
+	// 1. Resolve the current plugin and encode an event in its namespace.
 	session, err := registry.Session(ctx)
 	if err != nil {
 		return "", err
@@ -59,7 +74,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 		return "", &errcode.Error{Code: errcode.InvalidArgument, Message: "encode publish request: " + err.Error()}
 	}
 
-	// 2. 独立请求不设置 parent_call_id、trace_id 或可信调用附件。
+	// 2. Publish as an independent call so subscribers receive no parent user identity.
 	response, err := session.Call(ctx, wire.Request{Target: wire.ServiceBusPublish,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
 	if err != nil {

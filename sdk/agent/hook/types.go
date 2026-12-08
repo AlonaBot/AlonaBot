@@ -1,4 +1,16 @@
-// Package hook 注册 Agent 八阶段的类型化服务；调度、注入和改写由 Agent 实现。
+// Package hook declares typed services for editing or observing Agent runs.
+//
+// Register a modifier with sdk.Plugin.AgentHook. Its handler accepts an
+// *sdk.RPCContext and the hook input, and returns the patch and an error.
+// Register an observer with sdk.Plugin.AgentObserver. Its handler accepts
+// the context and outcome and returns only an error.
+//
+// Choose a stable ID containing lowercase letters, digits, underscores or
+// dots. The full service name, including the hook prefix, can be at most
+// 64 bytes. Invalid names fail registration.
+//
+// [Meta] links a hook input to its request or run. The Agent applies patches
+// and manages the lifetime of [Injection] text.
 package hook
 
 import (
@@ -9,38 +21,38 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
 
-// Meta 关联运行与请求；独立生成的 RunID 为空，Iteration 在 Run 中从 1 开始。
+// Meta links a hook input to its run and request. RunID is empty for standalone generation. Iteration starts at 1 in a run.
 type Meta struct {
 	RunID      string `json:"run_id"`
 	RequestID  string `json:"request_id"`
 	Iteration  int    `json:"iteration"`
 	GoalID     string `json:"goal_id"`
-	Session    string `json:"session,omitempty"`     // 会话 SID；仅对话轮次与定时任务有值。
-	HistoryKey string `json:"history_key,omitempty"` // Agent 历史键；仅对话轮次有值。
-	Persona    string `json:"persona,omitempty"`     // 本轮使用的人格名；内置缺省提示时为空。
+	Session    string `json:"session,omitempty"`     // Chat SID, present for conversation turns and scheduled jobs.
+	HistoryKey string `json:"history_key,omitempty"` // Agent history key, present for conversation turns.
+	Persona    string `json:"persona,omitempty"`     // Persona name, empty for the built-in prompt.
 }
 
-// Scope 限定注入的生命周期。
+// Scope sets how long injected text stays active.
 type Scope string
 
 const (
-	// Request 注入仅持续到对应模型请求结束。
+	// Request keeps an injection until the current model request ends.
 	Request Scope = "request"
-	// Run 注入持续到本次 Run 结束。
+	// Run keeps an injection until the run ends.
 	Run Scope = "run"
 )
 
-// Operation 指定注入更新或显式删除。
+// Operation selects an injection update or removal.
 type Operation string
 
 const (
-	// Upsert 设置或更新文本。
+	// Upsert sets or replaces the text for a key.
 	Upsert Operation = "upsert"
-	// Delete 删除指定键。
+	// Delete removes the injection for a key.
 	Delete Operation = "delete"
 )
 
-// InjectionChange 的所有者由 Agent 根据可信服务身份设置。
+// InjectionChange changes an injection under the owner identity assigned by the Agent.
 type InjectionChange struct {
 	Op    Operation `json:"op"`
 	Key   string    `json:"key"`
@@ -48,7 +60,7 @@ type InjectionChange struct {
 	Text  string    `json:"text"`
 }
 
-// Injection 保存当前有效的注入及其可信所有者。
+// Injection holds active text and its authenticated owner.
 type Injection struct {
 	PluginID string `json:"plugin_id"`
 	RouteID  string `json:"route_id"`
@@ -57,19 +69,19 @@ type Injection struct {
 	Text     string `json:"text"`
 }
 
-// Role 指定钩子消息的角色。
+// Role identifies a message role in a hook.
 type Role string
 
 const (
-	// RoleUser 携带用户输入。
+	// RoleUser carries user input.
 	RoleUser Role = Role(llm.RoleUser)
-	// RoleAssistant 携带模型回复或工具调用。
+	// RoleAssistant carries a model response or tool calls.
 	RoleAssistant Role = Role(llm.RoleAssistant)
-	// RoleTool 携带工具结果。
+	// RoleTool carries a tool result.
 	RoleTool Role = "tool"
 )
 
-// Message 表达普通消息、assistant 工具调用或对应的工具结果；Replay 由 Provider 原样保存且只读。
+// Message holds message text, assistant tool calls or a tool result. Replay is read-only provider state.
 type Message struct {
 	Role       Role              `json:"role"`
 	Text       string            `json:"text"`
@@ -78,59 +90,59 @@ type Message struct {
 	Replay     json.RawMessage   `json:"replay,omitempty"`
 }
 
-// Tool 描述当前可用工具及其 JSON 对象参数 Schema。
+// Tool describes an available tool and its JSON object input schema.
 type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"input_schema"`
 }
 
-// RequestView 分开保存人格原文、消息与本次模型实际可见的工具。
+// RequestView holds the persona, messages and tools visible to the model for this request.
 type RequestView struct {
-	Persona         string    `json:"persona"` // 当前人格的原始提示词。
+	Persona         string    `json:"persona"` // Original persona prompt.
 	Messages        []Message `json:"messages"`
 	Model           string    `json:"model"`
 	MaxOutputTokens int       `json:"max_output_tokens"`
 	Tools           []Tool    `json:"tools"`
 }
 
-// TurnInput 保留与历史保存一致的用户输入文本。
+// TurnInput holds user input in the form saved in Agent history.
 type TurnInput struct {
 	Text    string `json:"text"`
-	Speaker string `json:"speaker,omitempty"` // 发言人用户字符串。
-	Message string `json:"message,omitempty"` // 触发消息句柄；按钮等无消息时为空。
+	Speaker string `json:"speaker,omitempty"` // Speaker's user identifier.
+	Message string `json:"message,omitempty"` // Triggering message handle, empty for events without a message.
 }
 
-// Delivery 保留本段实际投递的文本、回执与未完整投递的原因。
+// Delivery holds the delivered text, message handles and any delivery failure.
 type Delivery struct {
 	Text     string         `json:"text"`
-	Messages []string       `json:"messages,omitempty"` // 平台已接受消息的句柄，按发送顺序。
-	Failure  *agent.Failure `json:"failure,omitempty"`  // 本段未完整投递时非 nil。
+	Messages []string       `json:"messages,omitempty"` // Handles accepted by the platform, in send order.
+	Failure  *agent.Failure `json:"failure,omitempty"`  // Non-nil when delivery was incomplete.
 }
 
-// RunInput 提供初始运行输入与有效注入。
+// RunInput supplies the initial run request, active injections and any user input.
 type RunInput struct {
 	Meta       Meta             `json:"meta"`
 	Request    agent.RunRequest `json:"request"`
 	Injections []Injection      `json:"injections"`
-	Inputs     []TurnInput      `json:"inputs,omitempty"` // 按到达顺序；没有用户输入的 Run 为空。
+	Inputs     []TurnInput      `json:"inputs,omitempty"` // In arrival order, empty for a run without user input.
 }
 
-// RunPatch 的 nil 指针保持原值，非 nil 指针允许改为空值。
+// RunPatch leaves pointer fields unchanged when nil. A non-nil pointer can replace a value with its zero value.
 type RunPatch struct {
 	Request    *agent.RunRequest `json:"request,omitempty"`
 	Injections []InjectionChange `json:"injections"`
 }
 
-// RequestInput 提供当前模型请求与按模型接收顺序排列的段落。
-// Injections 包含 Agent 自身与插件的段落，PluginID 标明所有者，Key 由所有者定义。
+// RequestInput supplies the model request and its injections in the order seen by the model.
+// PluginID identifies each injection's owner, which chooses its Key.
 type RequestInput struct {
 	Meta       Meta        `json:"meta"`
 	Request    RequestView `json:"request"`
 	Injections []Injection `json:"injections"`
 }
 
-// Injection 返回 PluginID 与 Key 均匹配的第一段注入。
+// Injection returns the first injection that matches both pluginID and key.
 func (in RequestInput) Injection(pluginID, key string) (Injection, bool) {
 	for _, injection := range in.Injections {
 		if injection.PluginID == pluginID && injection.Key == key {
@@ -140,7 +152,7 @@ func (in RequestInput) Injection(pluginID, key string) (Injection, bool) {
 	return Injection{}, false
 }
 
-// SystemText 以空行拼接人格与按切片顺序排列的注入，跳过空串并保留原文。
+// SystemText joins the persona and nonempty injection texts in order with a blank line between them.
 func (in RequestInput) SystemText() string {
 	parts := []string{}
 	if in.Request.Persona != "" {
@@ -154,9 +166,9 @@ func (in RequestInput) SystemText() string {
 	return strings.Join(parts, "\n\n")
 }
 
-// RequestPatch 仅调整可写请求字段；Provider replay 保持原样。
+// RequestPatch changes writable request fields while preserving provider replay state.
 type RequestPatch struct {
-	Persona         *string           `json:"persona,omitempty"` // 非 nil 时只替换本次请求的人格。
+	Persona         *string           `json:"persona,omitempty"` // When set, replaces the persona for this request only.
 	Messages        *[]Message        `json:"messages,omitempty"`
 	Model           *string           `json:"model,omitempty"`
 	MaxOutputTokens *int              `json:"max_output_tokens,omitempty"`
@@ -164,32 +176,32 @@ type RequestPatch struct {
 	Injections      []InjectionChange `json:"injections"`
 }
 
-// ResponseInput 提供完整模式的实际响应。
+// ResponseInput supplies the model response in non-streaming mode.
 type ResponseInput struct {
 	Meta     Meta         `json:"meta"`
 	Response llm.Response `json:"response"`
 }
 
-// ResponsePatch 只改写文本，实际模型与用量保持记录。
+// ResponsePatch replaces response text and preserves the model and usage metadata.
 type ResponsePatch struct {
 	Text *string `json:"text,omitempty"`
 }
 
-// StreamPhase 指定改写状态机事件。
+// StreamPhase identifies a stage of streaming text transformation.
 type StreamPhase string
 
 const (
-	// Start 初始化单路由、单请求的私有状态。
+	// Start initializes state for this hook and request.
 	Start StreamPhase = "start"
-	// Delta 处理交付前的文本块。
+	// Delta presents a text chunk before delivery.
 	Delta StreamPhase = "delta"
-	// End 刷出剩余缓冲。
+	// End lets the hook flush any remaining text.
 	End StreamPhase = "end"
-	// Abort 清理失败请求的私有状态。
+	// Abort lets the hook release state after a failed request.
 	Abort StreamPhase = "abort"
 )
 
-// StreamInput 的 State 仅属于当前钩子服务和 RequestID；Failure 在 Abort 时提供。
+// StreamInput supplies text and state scoped to this hook and RequestID. Abort carries Failure.
 type StreamInput struct {
 	Meta    Meta            `json:"meta"`
 	Phase   StreamPhase     `json:"phase"`
@@ -198,50 +210,50 @@ type StreamInput struct {
 	Failure *agent.Failure  `json:"failure,omitempty"`
 }
 
-// StreamPatch 返回零到多段输出；nil State 清空私有状态。
+// StreamPatch supplies zero or more output chunks. Nil State clears saved state.
 type StreamPatch struct {
 	Texts []string        `json:"texts"`
 	State json.RawMessage `json:"state"`
 }
 
-// ToolCallInput 提供即将执行的完整工具调用。
+// ToolCallInput supplies the complete tool call before execution.
 type ToolCallInput struct {
 	Meta Meta           `json:"meta"`
 	Call agent.ToolCall `json:"call"`
 }
 
-// ToolCallPatch 只修改参数；Agent 按最终参数重做 Schema 与工具策略检查。
+// ToolCallPatch replaces arguments only. The Agent checks the final arguments against the schema and policy.
 type ToolCallPatch struct {
 	Arguments *json.RawMessage `json:"arguments,omitempty"`
 }
 
-// ToolResultInput 保留真实执行结果及模型可见文本。
+// ToolResultInput supplies the execution result and text visible to the model.
 type ToolResultInput struct {
 	Meta   Meta             `json:"meta"`
 	Result agent.ToolResult `json:"result"`
 }
 
-// ToolResultPatch 只修改提供给模型的文本。
+// ToolResultPatch replaces only the text shown to the model.
 type ToolResultPatch struct {
 	Text *string `json:"text,omitempty"`
 }
 
-// ResponseOutcome 观察改写后的完整响应或部分响应及错误。
+// ResponseOutcome holds the rewritten response, including partial output and an error if present.
 type ResponseOutcome struct {
 	Meta     Meta           `json:"meta"`
 	Response llm.Response   `json:"response"`
 	Failure  *agent.Failure `json:"failure,omitempty"`
 }
 
-// RunOutcome 观察已确认运行步骤及错误。
+// RunOutcome holds confirmed run steps, delivery records and any run error.
 type RunOutcome struct {
 	Meta           Meta            `json:"meta"`
 	Result         agent.RunResult `json:"result"`
 	Failure        *agent.Failure  `json:"failure,omitempty"`
-	Inputs         []TurnInput     `json:"inputs,omitempty"`     // 与 RunInput.Inputs 相同。
-	Deliveries     []Delivery      `json:"deliveries,omitempty"` // 按投递顺序；未投递任何内容时为空。
-	HistoryWritten bool            `json:"history_written"`      // 本轮输入与回复已写入 Agent 历史时为 true。
+	Inputs         []TurnInput     `json:"inputs,omitempty"`     // Same input as [RunInput.Inputs].
+	Deliveries     []Delivery      `json:"deliveries,omitempty"` // In delivery order, empty when nothing was delivered.
+	HistoryWritten bool            `json:"history_written"`      // Reports whether this turn was saved in Agent history.
 }
 
-// Observed 确认观察者已完成处理。
+// Observed acknowledges a completed observer call.
 type Observed struct{}

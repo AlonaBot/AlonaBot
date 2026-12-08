@@ -227,6 +227,7 @@ func (s *previousSessions) buttons(tx *gorm.DB) error {
 
 // menus 转换菜单的聊天字段及对应主键。平台缺省位置仍使用空聊天字段。
 func (s *previousSessions) menus(tx *gorm.DB) error {
+	// 1. 重建菜单聊天记录，主键与聊天字段一起迁移到新身份。
 	var chats []CommandMenuChat
 	if err := tx.Find(&chats).Error; err != nil {
 		return fmt.Errorf("read command menu chats: %w", err)
@@ -243,6 +244,8 @@ func (s *previousSessions) menus(tx *gorm.DB) error {
 			return fmt.Errorf("migrate command menu chat %q: %w", chat, err)
 		}
 	}
+
+	// 2. 只重建带聊天身份的位置记录，保留平台默认位置。
 	var positions []CommandMenuPosition
 	if err := tx.Where(clause.Neq{Column: "chat_id", Value: ""}).Find(&positions).Error; err != nil {
 		return fmt.Errorf("read command menu positions: %w", err)

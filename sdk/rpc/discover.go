@@ -10,13 +10,13 @@ import (
 )
 
 const (
-	// CapabilityDiscover 标识身份过滤的服务发现协议。
+	// CapabilityDiscover identifies service discovery filtered by caller identity.
 	CapabilityDiscover = validate.CapabilityServiceDiscover
-	// CapabilityStream 标识有背压的服务增量传输。
+	// CapabilityStream identifies acknowledged streaming with backpressure.
 	CapabilityStream = validate.CapabilityServiceStream
 )
 
-// Filter 按 Schema ID 及版本筛选；空 ID 或零版本分别表示不限该字段。
+// Filter matches schema IDs and versions. An empty ID or zero version leaves that field unrestricted.
 type Filter struct {
 	InputSchemaID       string
 	InputSchemaVersion  uint32
@@ -41,13 +41,16 @@ type Descriptor struct {
 	Optional            bool // Marks a service that callers may skip on a call-level error.
 }
 
-// Discover lists services accessible to the current caller, including suspended
-// services that can be woken on demand, without waking them.
+// Discover lists services visible to the calling plugin without waking
+// suspended providers.
 //
 //	descriptors, err := rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
 //
-// A zero filter matches all accessible services. Core sorts the results by
-// priority, plugin ID, and route ID. Capability or call errors are returned.
+// Core filters by service access rules using the calling plugin's identity.
+// Actual calls also check any required actor permissions. A zero filter
+// matches all visible services. Core sorts the results by priority, plugin ID,
+// and route ID. If the session did not negotiate service_discover version 1,
+// Discover returns UNSUPPORTED.
 func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	// 1. Query the service catalog after confirming support for discovery.
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {

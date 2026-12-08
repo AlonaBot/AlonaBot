@@ -1,7 +1,12 @@
 // Package options defines the fixed query and result page for configuration choices.
 package options
 
-// Query searches for options. Non-empty Values select stored values and bypass Search, Filter and Locale.
+// Query searches for options or retrieves options by their stored Values.
+//
+// When Values is nonempty, Core keeps only matching values from the result
+// and applies the page limit. Built-in sources look up the values directly,
+// skipping search and configured filters. Component sources still receive
+// Search, Filter and Locale alongside Values.
 type Query struct {
 	Search string            `json:"search"`
 	Filter map[string]string `json:"filter,omitempty"`
