@@ -130,7 +130,7 @@ func (h *Runner) runPreEvent(ctx context.Context, candidate candidate, definitio
 		var err error
 		prepared, err = h.opt.Prepare(prepared, candidate.caller, definitions)
 		if err != nil {
-			return hookResult{err: preEventFailure(ctx, candidate, err)}
+			return hookResult{err: preEventFailure(candidate, err)}
 		}
 	}
 	var originals map[string]*pb.IncomingMedia
@@ -138,7 +138,7 @@ func (h *Runner) runPreEvent(ctx context.Context, candidate candidate, definitio
 		var err error
 		originals, err = incomingSnapshots(current, prepared, definitions)
 		if err != nil {
-			return hookResult{err: preEventFailure(ctx, candidate, err)}
+			return hookResult{err: preEventFailure(candidate, err)}
 		}
 	}
 
@@ -156,7 +156,7 @@ func (h *Runner) runPreEvent(ctx context.Context, candidate candidate, definitio
 				// 只恢复 Hook 回传的业务载荷；关联 Message 仍保存 Core 对象 ID。
 				returned := &pb.Event{EventId: rewritten.EventId, EventType: rewritten.EventType, Target: rewritten.Target, EventPayload: rewritten.EventPayload}
 				if err := h.opt.Restore(returned, candidate.caller, definitions, originals); err != nil {
-					return hookResult{err: preEventFailure(ctx, candidate, err)}
+					return hookResult{err: preEventFailure(candidate, err)}
 				}
 			}
 
@@ -175,28 +175,28 @@ func (h *Runner) runPreEvent(ctx context.Context, candidate candidate, definitio
 					continue
 				}
 				if err := validate.IncomingChain(chain); err != nil {
-					return hookResult{err: preEventFailure(ctx, candidate, err)}
+					return hookResult{err: preEventFailure(candidate, err)}
 				}
 				if err := validate.IncomingSnapshots(chain, rewritten.Target); err != nil {
-					return hookResult{err: preEventFailure(ctx, candidate, err)}
+					return hookResult{err: preEventFailure(candidate, err)}
 				}
 			}
 			if err := definitions.ValidateIncoming(rewritten); err != nil {
-				return hookResult{err: preEventFailure(ctx, candidate, err)}
+				return hookResult{err: preEventFailure(candidate, err)}
 			}
 
 			current = rewritten
 		}
 	}
 	if safe != nil {
-		return hookResult{err: preEventFailure(ctx, candidate, &wire.CallError{ErrorInfo: safe})}
+		return hookResult{err: preEventFailure(candidate, &wire.CallError{ErrorInfo: safe})}
 	}
 	return hookResult{event: current, stop: result.Propagation == pb.Propagation_PROPAGATION_STOP}
 }
 
 // preEventFailure 记录入站 Hook 失败，并返回保留原原因的路由错误。
-func preEventFailure(ctx context.Context, candidate candidate, err error) error {
-	slog.WarnContext(ctx, fmt.Sprintf("Pre-event hook %s of component %s failed: %v", candidate.route.GetRouteId(), candidate.caller.PluginID, err), "plugin_id", candidate.caller.PluginID, "route_id", candidate.route.GetRouteId(), "error", err)
+func preEventFailure(candidate candidate, err error) error {
+	slog.Warn(fmt.Sprintf("Pre-event hook %s of component %s failed: %v", candidate.route.GetRouteId(), candidate.caller.PluginID, err), "plugin_id", candidate.caller.PluginID, "route_id", candidate.route.GetRouteId(), "error", err)
 	return fmt.Errorf("pre-event hook %s/%s: %w", candidate.caller.PluginID, candidate.route.GetRouteId(), err)
 }
 

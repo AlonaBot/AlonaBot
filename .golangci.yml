@@ -36,6 +36,22 @@ linters:
           deny:
             - pkg: github.com/AlonaBot/AlonaBot/internal/core/tracing$
               desc: record call steps at the Core entry point
+        logscope-entries:
+          files:
+            - "$all"
+            - "!**/internal/core/logging/*.go"
+            - "!**/internal/core/manage/profile_replace.go"
+            - "!**/internal/core/router/command_menu.go"
+            - "!**/internal/core/router/mux.go"
+            - "!**/internal/core/runtime/loop.go"
+            - "!**/internal/core/tracing/record.go"
+            - "!**/internal/logscope/*.go"
+            - "!**/sdk/inproc.go"
+            - "!**/sdk/internal/registry/log.go"
+            - "!**/sdk/log.go"
+          deny:
+            - pkg: github.com/AlonaBot/AlonaBot/internal/logscope$
+              desc: use log scopes at execution entry points and log outputs
 
 issues:
   new-from-merge-base: origin/main

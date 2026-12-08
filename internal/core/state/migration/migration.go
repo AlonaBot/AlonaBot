@@ -103,7 +103,7 @@ func Apply(ctx context.Context, db *gorm.DB, fresh bool) error {
 
 	// 3. 仅向管理员公布已经提交的转换记录。
 	for _, warning := range warnings {
-		slog.LogAttrs(ctx, slog.LevelWarn, "Migrated a conversation with unknown chat type. Review the converted entry and remove unnecessary records.", warning)
+		slog.Warn("Migrated a conversation with unknown chat type. Review the converted entry and remove unnecessary records.", warning)
 	}
 	return nil
 }

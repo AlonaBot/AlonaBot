@@ -342,7 +342,7 @@ func (s *startup) bootstrapCore() error {
 		return startupUsage(err)
 	}
 	if !o.Embedded {
-		slog.SetDefault(output.Logger())
+		slog.SetDefault(output.DefaultLogger())
 	}
 
 	s.core = &Core{
@@ -503,7 +503,7 @@ func (s *startup) configureStartupLogging() error {
 	}
 	c.output = output
 	if !o.Embedded {
-		slog.SetDefault(output.Logger())
+		slog.SetDefault(output.DefaultLogger())
 	}
 
 	// 2. 应用来源级别，再记录开发 WebUI 提示并启用配置要求的文件输出。
@@ -772,7 +772,7 @@ func (c *Core) restoreInstalled(ctx context.Context, installs []component.Instal
 			continue
 		}
 		if err != nil && recoverFailure {
-			slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
+			slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to recover committed generation %s of component %s: %v", active, install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
 			continue
 		}
 		if err != nil && configuredAdapters[install.PluginID] {

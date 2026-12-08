@@ -8,6 +8,10 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
 // Record 保留一条已输出记录的完整实时身份、属性和追踪值。
@@ -302,7 +306,8 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	// 同进程 SDK 的发送阈值更新前，Core 仍按当前来源设置复核这条记录。
 	id := trusted[KeyPluginID].Value.String()
-	if trusted[KeyComponent].Value.String() == ComponentCore {
+	isCore := trusted[KeyComponent].Value.String() == ComponentCore
+	if isCore {
 		id = ""
 	}
 	if r.Level < h.output.levels.Source(id) {
@@ -310,7 +315,7 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	// Core 生成的平台摘要沿用全局阈值，但以对应 Adapter 实例展示来源。
 	// 组件进程的预绑定身份仍由上面的 trusted 快照保护。
-	if trusted[KeyComponent].Value.String() == ComponentCore {
+	if isCore {
 		r.Attrs(func(a slog.Attr) bool {
 			if a.Key == KeyComponent && a.Value.String() == ComponentAdapter {
 				trusted[KeyComponent] = a
@@ -339,6 +344,15 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 		return true
 	})
 	attrs = appendGrouped(attrs, h.groups, live)
+	_, componentSource := inproc.LogHandler(ctx)
+	owner := coreOutput(ctx)
+	coreCall := isCore && componentSource == nil && !logscope.HasBoundCall(ctx) && (owner == nil || owner == h.output)
+	if coreCall {
+		if trace := wire.TraceID(ctx); trace != "" {
+			attrs = slices.DeleteFunc(attrs, func(a slog.Attr) bool { return a.Key == KeyTraceID })
+			attrs = append(attrs, slog.String(KeyTraceID, trace))
+		}
+	}
 
 	normalized := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
 	normalized.AddAttrs(attrs...)
@@ -369,6 +383,9 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 		}
 	}
 	trace, _ := values[KeyTraceID].(string)
+	if coreCall && trace != "" {
+		delete(values, KeyTraceID)
+	}
 
 	// 3. 发布完整内存快照，再按出口选择写入结构化文件。
 	record := Record{Time: r.Time, Level: r.Level, Source: source, Message: r.Message, Attrs: values, TraceID: trace}
@@ -377,7 +394,7 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 		return nil
 	}
 	session, _ := trusted[KeySessionID].Value.Any().(string)
-	encodedRecord, err := record.fileJSON(ctx, session, values)
+	encodedRecord, err := record.fileJSON(ctx, coreCall, session, values)
 	if err != nil {
 		return err
 	}

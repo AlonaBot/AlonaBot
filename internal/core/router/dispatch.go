@@ -21,7 +21,7 @@ import (
 // Options 提供事件分发限额与现有的路由依赖；限额使用 tune.Values 对应值。
 type Options struct {
 	MessageContent func() bool // nil 时显示摘要中的文字。
-	Trace          *tracing.Store
+	Trace          tracing.Recorder
 	// Agent 返回 Core 安装身份中当前 Agent 的 ID；nil 时沿用普通事件分发。
 	Agent func(context.Context) (string, error)
 	// PluginMetadata 返回组件 manifest 的名称与说明；nil 时目录省略这两个字段。
@@ -177,7 +177,7 @@ func (r *Router) startLocked() {
 func (r *Router) run(event *trustedEvent) {
 	// 1. 在分发前建立观测与事件期限，已超出预算的事件仅记录诊断。
 	r.observe(event)
-	ctx := tracing.WithStore(r.ctx, r.trace)
+	ctx := r.trace.Context(r.ctx)
 	if !event.deadline.IsZero() {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithDeadline(ctx, event.deadline)

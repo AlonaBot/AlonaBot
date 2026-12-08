@@ -17,7 +17,7 @@ import (
 
 // LogOpenFailure 记录状态库打开、迁移或权限核对失败，保留请求取消的日志级别。
 func LogOpenFailure(ctx context.Context, err error) {
-	slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("Failed to open or verify the state database: %v", err), "error", err)
+	slog.Log(context.Background(), databaseErrorLevel(ctx, err), fmt.Sprintf("Failed to open or verify the state database: %v", err), "error", err)
 }
 
 // stateLogger 将数据库执行故障交给 Core 日志，避免输出可能包含秘密的 SQL。
@@ -26,7 +26,7 @@ type stateLogger struct{ logger.Interface }
 // Trace 记录数据库执行故障，保留取消类别并省略可能包含秘密的 SQL。
 func (stateLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int64), err error) {
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("State database operation failed: %v", err), "error", err)
+		slog.Log(context.Background(), databaseErrorLevel(ctx, err), fmt.Sprintf("State database operation failed: %v", err), "error", err)
 	}
 }
 

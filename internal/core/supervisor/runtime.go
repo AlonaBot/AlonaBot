@@ -53,13 +53,13 @@ func (r *runtimeRecord) write(ctx context.Context, next component.RuntimeState, 
 func logRuntimeChange(id string, previous, next component.RuntimeState, reason string) {
 	if previous != next {
 		message := fmt.Sprintf("Component %s changed from %s to %s", id, previous, next)
-		level := slog.LevelDebug
+		log := slog.Debug
 		if next == component.RuntimeSuspended {
-			level = slog.LevelInfo
+			log = slog.Info
 			message = fmt.Sprintf("Component %s entered sleep", id)
 		}
 		if next == component.RuntimeFailed {
-			level = slog.LevelError
+			log = slog.Error
 			message = fmt.Sprintf("Component %s failed", id)
 		}
 		if reason != "" {
@@ -69,7 +69,7 @@ func logRuntimeChange(id string, previous, next component.RuntimeState, reason s
 			}
 			message += ": " + description
 		}
-		slog.Log(context.Background(), level, message, "plugin_id", id, "previous_state", previous, "state", next, "reason", reason)
+		log(message, "plugin_id", id, "previous_state", previous, "state", next, "reason", reason)
 	}
 }
 

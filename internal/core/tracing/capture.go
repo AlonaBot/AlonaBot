@@ -12,6 +12,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -127,14 +128,27 @@ type Span struct {
 	continuation      Outcome
 }
 
-type captureKey struct{}
+// Recorder 绑定业务入口所属的 Core，持久化存储可关闭。
+type Recorder struct {
+	Store  *Store
+	Output *logging.Output
+}
 
-// WithStore 在业务入口配置追踪存储；关闭文件日志时直接沿用 ctx。
-func WithStore(ctx context.Context, store *Store) context.Context {
-	if store == nil {
+// Context 在执行入口固定所属 Core；无持久化存储时仍绑定其日志输出。
+func (r Recorder) Context(ctx context.Context) context.Context {
+	if r == (Recorder{}) {
 		return ctx
 	}
-	return context.WithValue(ctx, captureKey{}, store)
+	return logging.WithCapture(ctx, r)
+}
+
+// LogOutput 返回本次 Core 的日志出口。
+func (r Recorder) LogOutput() *logging.Output { return r.Output }
+
+// recorderFrom 读取业务入口绑定的 Core，未绑定时返回零值。
+func recorderFrom(ctx context.Context) Recorder {
+	recorder, _ := logging.CaptureFrom(ctx).(Recorder)
+	return recorder
 }
 
 // From 读取当前 Core 步骤，不接受组件载荷中声明的标识。
@@ -146,7 +160,7 @@ func From(ctx context.Context) *Span {
 // start 冻结步骤字段并把初始状态放入非阻塞队列。
 func start(ctx context.Context, step Step) (context.Context, *Span) {
 	parent := From(ctx)
-	store, _ := ctx.Value(captureKey{}).(*Store)
+	store := recorderFrom(ctx).Store
 	if parent != nil {
 		store = parent.store
 	}

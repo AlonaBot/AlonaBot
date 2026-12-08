@@ -2,10 +2,11 @@
 
 ## 日志用默认 Logger，依赖显式传递
 
-Core 进程只有一个日志出口，使用 Go 标准库 `log/slog`，字段、格式和级别见[日志说明](../reference/management/settings.md#core-设置与-http-入口)。
+Core 通过 Go 标准库 `log/slog` 的进程默认 Logger 接收日志。已登记的调用写入所属 Core 的出口，字段、格式和级别见[日志说明](../reference/management/settings.md#core-设置与-http-入口)。
 
 - 每条日志正文写成可独立读懂的句子，DEBUG 也遵循同一规则：明确组件或路由、动作和结果，失败或状态变化时交代原因。结构化字段用于筛选与 Trace 关联，阅读正文就能理解发生了什么。例如写 `Component rollpig changed from ACTIVE to QUIESCING: idle timeout`，避免只写泛化的状态变化标题再附字段。摘要遵守消息正文、凭据等敏感信息的保护规则。
-- `cmd/alonabot` 在 `logging.Open` 成功后立即调用 `slog.SetDefault(out.Logger())`，然后再构造 Core 组件。`internal/core` 下的包在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等包函数；不在构造函数、结构字段或包级变量里保存 `slog.Default()` 或它的 `With` 结果。
+- Core、SDK 和示例在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等普通写法，不传日志 ctx，不手工填写 `trace_id`。自定义级别调用 `slog.Log(context.Background(), level, ...)`。Core 与 SDK 的 Handler 继续处理显式上下文。在构造函数、结构字段和包级变量中避免保存 `slog.Default()` 或它的 `With` 结果。
+- 在 `tracing.Record`、`tracing.Go`、`Mux.Call` 和队列消费或后台启动的执行入口登记日志归属。SDK 在回调入口登记，日志 Handler 读取登记。[depguard](../../../.golangci.yml) 按文件限制 `internal/logscope` 的引用。
 - 不为日志新增构造参数、Options 字段、结构字段或 context 值。组件进程的日志使用 SDK 设置的默认 Logger。
 - 以下依赖继续显式传递：
   - 有状态、按 `data_dir` 区分的 `*state.Store`、`*adapter.Registry`、`*router.Router`、`*policy.Policy` 及各包的 Limits：它们属于具体的 Core 实例，状态与限额需要随该实例装配。

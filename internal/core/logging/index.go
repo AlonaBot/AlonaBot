@@ -30,13 +30,12 @@ type fileIdentity struct {
 }
 
 // fileJSON 保存稳定身份和可信来源字段，旧 Record 编码不携带这些字段。
-func (r Record) fileJSON(ctx context.Context, session string, attrs map[string]any) ([]byte, error) {
+func (r Record) fileJSON(ctx context.Context, coreCall bool, session string, attrs map[string]any) ([]byte, error) {
 	// 1. 分配稳定记录 ID，并按 Core 或组件 Session 补入关联身份。
 	var id [16]byte
 	rand.Read(id[:])
 	identity := fileIdentity{RecordID: hex.EncodeToString(id[:]), SessionID: session}
-	bound := logscope.HasBoundCall(ctx)
-	if session == "" && !bound {
+	if coreCall {
 		if trace := wire.CallTraceFrom(ctx); trace != nil {
 			identity.SpanID = trace.SpanID()
 			identity.CoreTraceID, identity.TraceEpoch = trace.LogRecovery()
@@ -44,7 +43,7 @@ func (r Record) fileJSON(ctx context.Context, session string, attrs map[string]a
 	}
 	if session != "" {
 		var call uint64
-		if !bound {
+		if !logscope.HasBoundCall(ctx) {
 			_, call = wire.CallLog(ctx)
 		}
 		if call == 0 {
@@ -227,11 +226,14 @@ func MatchIndexedRecord(body []byte, day, word string) (bool, error) {
 		var record struct {
 			Message string
 			Attrs   json.RawMessage
+			TraceID string `json:"trace_id"`
 		}
 		if err := json.Unmarshal(body, &record); err != nil {
 			return false, fmt.Errorf("decode indexed log text: %w", err)
 		}
-		return strings.Contains(strings.ToLower(record.Message), word) || strings.Contains(strings.ToLower(string(record.Attrs)), word), nil
+		return strings.Contains(strings.ToLower(record.Message), word) ||
+			strings.Contains(strings.ToLower(string(record.Attrs)), word) ||
+			strings.Contains(strings.ToLower(record.TraceID), word), nil
 	}
 
 	record, err := ParseIndexedRecord(body, day)

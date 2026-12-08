@@ -87,7 +87,7 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 			result, err = operation(r, selected)
 		}
 		if err == nil && len(selected.audit) != 0 {
-			slog.InfoContext(r.Context(), "plugin data changed", selected.audit...)
+			slog.Info("plugin data changed", selected.audit...)
 		}
 		if download, ok := result.(*dataDownload); ok {
 			if err == nil {
@@ -392,7 +392,7 @@ func (s *Service) dataClear(r *http.Request, selected *dataSelection) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	slog.InfoContext(r.Context(), "plugin data changed", "plugin_id", selected.id, "operation", "clear")
+	slog.Info("plugin data changed", "plugin_id", selected.id, "operation", "clear")
 
 	// 2. 文件系统单独清理，错误原样返回；数据库已提交的结果保持可观察。
 	root, err := dataFilesRoot(selected)

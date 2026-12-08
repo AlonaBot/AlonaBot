@@ -37,8 +37,8 @@ func (h *Runner) execute(ctx context.Context, candidate candidate, target *pb.Ta
 			return hookResult{event: event}
 		}
 		if err != nil {
-			run = func(ctx context.Context, _ string) hookResult {
-				return hookResult{err: preEventFailure(ctx, candidate, err)}
+			run = func(context.Context, string) hookResult {
+				return hookResult{err: preEventFailure(candidate, err)}
 			}
 		}
 

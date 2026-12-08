@@ -100,7 +100,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 
 	// 1. 校验副本供 Schema 使用；转发和确认始终保留实际参数原文。
 	arguments := request.GetArgumentsJson()
-	if safe := checkToolArguments(ctx, request.GetName(), route, arguments); safe != nil {
+	if safe := checkToolArguments(request.GetName(), route, arguments); safe != nil {
 		return wire.Response{Err: safe}
 	}
 
@@ -180,7 +180,7 @@ func (i *invoker) matchesSnapshot(pluginID, generation, name string, route *pb.R
 }
 
 // checkToolArguments 校验 JSON 对象与工具输入 Schema；公开错误不包含参数原文。
-func checkToolArguments(ctx context.Context, name string, route *pb.RouteDescriptor, arguments string) *pb.ErrorInfo {
+func checkToolArguments(name string, route *pb.RouteDescriptor, arguments string) *pb.ErrorInfo {
 	var value any
 	if !utf8.ValidString(arguments) || json.Unmarshal([]byte(arguments), &value) != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool arguments must be a UTF-8 JSON object").Err
@@ -198,7 +198,7 @@ func checkToolArguments(ctx context.Context, name string, route *pb.RouteDescrip
 	}
 	if err := resolved.Validate(value); err != nil {
 		// 校验器错误包含参数原值，公开错误与日志只保留声明信息。
-		slog.DebugContext(ctx, "tool input schema validation failed", "tool", name, "schema_id", route.GetInputSchemaId())
+		slog.Debug("tool input schema validation failed", "tool", name, "schema_id", route.GetInputSchemaId())
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("invalid tool arguments for %q", name)).Err
 	}
 	return nil

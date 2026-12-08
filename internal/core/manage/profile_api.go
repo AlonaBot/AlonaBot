@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -555,12 +554,9 @@ func (s *Service) setServiceProfileField(ctx context.Context, profiles *profile.
 			return nil, nil, err
 		}
 		parent.AfterFinished(func() {
-			// 父调用结束会取消请求 context；reload 沿独立管理操作完成并留存实际错误。
-			go func() {
-				if err := s.Reload(context.WithoutCancel(ctx), pluginID, false); err != nil {
-					slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
-				}
-			}()
+			startProfileReload(ctx, pluginID, func(ctx context.Context) error {
+				return s.Reload(ctx, pluginID, false)
+			})
 		})
 	} else {
 		partialErr = s.changeProfileOverrides(ctx, profiles, pluginID, func() error {
