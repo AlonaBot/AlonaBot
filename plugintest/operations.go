@@ -59,23 +59,26 @@ type InstanceConfig struct {
 	MenuConfig                       adapter.CommandMenuConfig
 }
 
-// Instance 添加一个测试实例；未提供该选项时沿用单实例默认设置。
-func Instance(config InstanceConfig) Option {
-	return func(o *options) { o.instances = append(o.instances, config) }
+// Instance 添加一个测试实例；未调用时沿用单实例默认设置。
+func (o *builder) Instance(config InstanceConfig) *builder {
+	o.instances = append(o.instances, config)
+	return o
 }
 
 // DefaultInstance 指定后台账号动作缺省使用的平台实例。
-func DefaultInstance(adapterID, instanceID string) Option {
-	return func(o *options) {
-		if o.defaults == nil {
-			o.defaults = map[string]string{}
-		}
-		o.defaults[adapterID] = instanceID
+func (o *builder) DefaultInstance(adapterID, instanceID string) *builder {
+	if o.defaults == nil {
+		o.defaults = map[string]string{}
 	}
+	o.defaults[adapterID] = instanceID
+	return o
 }
 
 // Operations 配置缺省测试实例的操作回调。
-func Operations(behavior Behavior) Option { return func(o *options) { o.behavior = behavior } }
+func (o *builder) Operations(behavior Behavior) *builder {
+	o.behavior = behavior
+	return o
+}
 
 // OnInstance 选择这条入站事件所属的测试账号，保持 Chat 的会话类别。
 func (c Chat) OnInstance(instanceID string) Chat { c.instanceID = instanceID; return c }

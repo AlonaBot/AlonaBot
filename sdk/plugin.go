@@ -20,6 +20,7 @@ import (
 // migrationState gives Plugin the embedded methods dbhook uses to find its registered migrators.
 type migrationState = dbhook.State
 
+// httpRegistrationState gives Plugin the shared registry methods for HTTP routes.
 type httpRegistrationState = registry.HTTPState
 
 // Plugin collects the commands, event handlers, scheduled tasks and lifecycle

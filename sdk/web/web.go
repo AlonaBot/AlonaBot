@@ -1,6 +1,6 @@
 // Package web declares HTTP routes and pages for plugins, subplugins and adapters.
 //
-// A component registers a [Route] with its HTTP registrar. The SDK owns the
+// A component starts registration with its [Registrar]. The SDK owns the
 // listener for the component session. Core serves registered routes through
 // its shared HTTP endpoint under the package ID. [Auth] selects the credential
 // check for a route.
@@ -21,7 +21,16 @@ import (
 // Registrar registers HTTP routes for a plugin or an Adapter startup callback.
 type Registrar interface {
 	registry.HTTPOwner
-	HTTP(route Route)
+	// HTTP starts a route on the component's URL prefix.
+	//
+	//	routes.HTTP(http.MethodGet, "/health").Handle(health)
+	//
+	// Use a standard uppercase method and a canonical path starting with /.
+	// A trailing slash enables prefix matching. Register GET and HEAD separately.
+	// Startup reports invalid routes. Registration panics after it closes.
+	//
+	// See [Plugin pages and callbacks].
+	HTTP(method, path string) *RouteBuilder
 }
 
 // Auth selects the route's authentication mode. Zero uses Core admin session authentication.
@@ -53,14 +62,59 @@ type PagePurpose string
 // nonblank PageTitle and use [AuthCoreSession] (also the zero-value default).
 const PageInstanceConfig PagePurpose = registry.PageInstanceConfig
 
-// Route describes an HTTP handler and optional page metadata.
-type Route struct {
-	Method      string // Uppercase HTTP method. Register GET and HEAD separately.
-	Path        string // Component-relative path starting with /. A trailing slash allows prefix matches.
-	Handler     http.Handler
-	Auth        Auth
-	PageTitle   string // Nonempty titles appear in the page catalog and serve as the English fallback.
-	PagePurpose PagePurpose
+// RouteBuilder collects metadata and binds a handler for one HTTP route.
+// Start a declaration with the component's HTTP method.
+type RouteBuilder registry.HTTPRegistration
+
+// Auth selects the authentication mode for the route.
+//
+//	p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).
+//		Handle(http.StripPrefix("/assets/", http.FileServerFS(assets)))
+//
+// Omit this setting to require a Core admin session. See [Plugin pages and callbacks].
+func (b *RouteBuilder) Auth(auth Auth) *RouteBuilder {
+	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
+		route.Auth = pb.HttpAuthMode(auth)
+	})
+	return b
+}
+
+// PageTitle adds the route to the page catalog with an English fallback title.
+//
+//	p.HTTP(http.MethodGet, "/settings").PageTitle("Ticket settings").
+//		Handle(http.HandlerFunc(serveSettings))
+//
+// An empty title keeps the route out of the catalog. See [Plugin pages and callbacks].
+func (b *RouteBuilder) PageTitle(title string) *RouteBuilder {
+	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
+		route.PageTitle = title
+	})
+	return b
+}
+
+// PagePurpose classifies an adapter's page, for example as its account configuration page.
+//
+//	routes.HTTP(http.MethodGet, "/accounts").PageTitle("Accounts").
+//		PagePurpose(web.PageInstanceConfig).Handle(accounts)
+//
+// Startup checks the role, method, title, and authentication. See [PageInstanceConfig]
+// and [Plugin pages and callbacks].
+func (b *RouteBuilder) PagePurpose(purpose PagePurpose) *RouteBuilder {
+	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
+		route.PagePurpose = string(purpose)
+	})
+	return b
+}
+
+// Handle binds the HTTP handler and ends registration.
+//
+//	p.HTTP(http.MethodPost, "/webhook").Auth(web.AuthCallbackSignature).
+//		Handle(http.HandlerFunc(verifyAndAcceptWebhook))
+//
+// Startup rejects a missing, nil or repeated handler and changes after Handle.
+// See [Plugin pages and callbacks].
+func (b *RouteBuilder) Handle(handler http.Handler) {
+	(*registry.HTTPRegistration)(b).Handle(handler)
 }
 
 // AdminGrant returns the request's admin grant for management calls, or an empty string when the header is absent.

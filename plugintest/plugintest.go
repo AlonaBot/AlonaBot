@@ -1,6 +1,7 @@
 // Package plugintest 在 go test 中装配真实 Core、被测插件和 loopback 测试 Adapter。
 //
-// [Start] 创建独立临时数据目录，[Harness.Message]、[Harness.Event] 与 [Harness.Click] 注入事件，
+// [New] 创建测试套件的建造者。Start 启动套件并使用独立临时数据目录。
+// [Harness.Message]、[Harness.Event] 与 [Harness.Click] 注入事件，
 // [Harness.Trigger] 与 [Harness.TriggerTask] 经 Scheduler 立即触发任务。
 // [Result] 按 trace 汇总 Core 完成或等待通知前的发送与 Handler 结果，后台记录由 [Harness.TakeBackgroundSends] 读取。
 // [Connect] 经管理认证连接已有 Core，复用同一消息与结果类型。
@@ -155,14 +156,12 @@ type Harness struct {
 }
 
 // Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件并注销桥接。
-func Start(t testing.TB, opts ...Option) *Harness {
+func (o builder) Start() *Harness {
+	t := o.t
 	t.Helper()
-	o := options{t: t, configs: make(map[*sdk.Plugin]string), allowed: make(map[*sdk.Plugin][]string),
-		capabilities: []string{"message.send", "message.markdown", "message.album", "message.reference", "message.buttons", "message.forward", "message.edit"},
-		adapterID:    AdapterID,
-		platforms:    make(map[string]*testPlatform)}
-	for _, apply := range opts {
-		apply(&o)
+	o.platforms = make(map[string]*testPlatform)
+	for _, register := range o.registrations {
+		register(&o)
 	}
 	o.addLLM()
 
@@ -279,7 +278,7 @@ func Start(t testing.TB, opts ...Option) *Harness {
 }
 
 // writeCoreConfig 汇总测试实例及其声明，写入 Core 配置并返回按实例 ID 与 Adapter ID 索引的两张表。
-func (o *options) writeCoreConfig(t testing.TB, dir string) (map[string]InstanceConfig, map[string]adapter.Descriptor) {
+func (o *builder) writeCoreConfig(t testing.TB, dir string) (map[string]InstanceConfig, map[string]adapter.Descriptor) {
 	t.Helper()
 
 	// 1. 合并显式平台管理员与缺省 Adapter 的管理员。

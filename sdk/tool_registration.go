@@ -10,105 +10,182 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 	"github.com/AlonaBot/AlonaBot/sdk/tool"
 )
 
-// Tool starts registering a tool. Handle infers the input and output types.
+// Tool starts registering an AI tool with a component-local name.
 //
 // Expose your read-only lookup as a tool.
 //
-//	p.Tool(tool.Descriptor{
-//		Name: "lookup_ticket", Description: "Look up a support ticket", Effect: tool.ReadOnly,
-//	}).Handle(lookupTicket)
+//	p.Tool("lookup_ticket").Description("Look up a support ticket").
+//		Effect(tool.ReadOnly).Handle(lookupTicket)
 //
-// Declare a write tool with confirmation as its default policy.
+// Declare a write tool that asks for confirmation and accepts calls from one other plugin.
 //
-//	p.Tool(tool.Descriptor{
-//		Name: "close_ticket", Description: "Close a support ticket", Effect: tool.Write,
-//		DefaultPolicy: tool.DefaultConfirm, Permission: permission.ChatAdmin,
-//	}).Handle(closeTicket)
+//	p.Tool("close_ticket").Description("Close a support ticket").Effect(tool.Write).
+//		DefaultPolicy(tool.DefaultConfirm).Permission(permission.ChatAdmin).
+//		Access(tool.AccessAllowlist, "support-ui").Handle(closeTicket)
 //
-// The description must contain 1 to 1024 bytes.
+// Plugins and subplugins share one tool name space. Registration after startup panics.
 //
 // See [Register an AI tool].
 //
 // [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/services#register-an-ai-tool
-func (p *Plugin) Tool(descriptor tool.Descriptor) *toolBuilder {
-	return registerTool(&p.scope, descriptor)
+func (p *Plugin) Tool(name string) *toolBuilder {
+	return registerTool(&p.scope, name)
 }
 
-// Tool starts registering a tool. Handle infers the input and output types.
+// Tool starts registering an AI tool with the subplugin's configuration scope.
 //
-//	sub.Tool(tool.Descriptor{Name: "lookup", Description: "Look up a record"}).Handle(lookup)
+//	sub.Tool("lookup").Description("Look up a record").Handle(lookup)
 //
-// The description must contain 1 to 1024 bytes.
-//
-// See [Plugin.Tool] for more examples.
-func (s *SubPlugin) Tool(descriptor tool.Descriptor) *toolBuilder {
-	return registerTool(&s.scope, descriptor)
+// See [Plugin.Tool] for the shared name space and registration rules.
+func (s *SubPlugin) Tool(name string) *toolBuilder {
+	return registerTool(&s.scope, name)
 }
 
-// toolBuilder keeps a copied descriptor and the binder supplied by Handle.
+// toolBuilder collects tool settings and binds its typed callback.
 type toolBuilder struct {
-	scope      *pluginScope
-	descriptor tool.Descriptor
-	handles    int
-	prepare    func(map[string][]byte) (toolRoute, error)
+	scope         *pluginScope
+	name          string
+	description   string
+	effect        tool.Effect
+	defaultPolicy tool.Default
+	access        tool.Access
+	allowlist     []string
+	permission    permission.Permission
+	reentrant     bool
+	handles       int
+	afterHandle   bool
+	prepare       func(map[string][]byte) (toolRoute, error)
 }
 
 // registerTool reserves the tool's position in the shared registration order.
-func registerTool(scope *pluginScope, descriptor tool.Descriptor) *toolBuilder {
+func registerTool(scope *pluginScope, name string) *toolBuilder {
 	scope.plugin.checkRegistration()
-	descriptor.Allowlist = slices.Clone(descriptor.Allowlist)
-	b := &toolBuilder{scope: scope, descriptor: descriptor}
-	scope.plugin.tools = append(scope.plugin.tools, toolDeclaration{Name: descriptor.Name, Prepare: b.collect})
+	b := &toolBuilder{scope: scope, name: name}
+	scope.plugin.tools = append(scope.plugin.tools, toolDeclaration{Name: name, Prepare: b.collect})
 	return b
+}
+
+// Description sets the text shown in the tool catalog.
+//
+//	p.Tool("lookup").Description("Look up a record").Handle(lookup)
+//
+// Run rejects descriptions outside 1 to 1024 bytes. See [Plugin.Tool].
+func (b *toolBuilder) Description(description string) *toolBuilder {
+	b.checkChange()
+	b.description = description
+	return b
+}
+
+// Effect declares the possible side effects.
+//
+//	p.Tool("lookup").Description("Look up a record").Effect(tool.ReadOnly).Handle(lookup)
+//
+// The default is tool.Unspecified. Run rejects unknown values. See [Plugin.Tool].
+func (b *toolBuilder) Effect(effect tool.Effect) *toolBuilder {
+	b.checkChange()
+	b.effect = effect
+	return b
+}
+
+// DefaultPolicy sets the policy Core uses when there is no override.
+//
+//	p.Tool("lookup").Description("Look up a record").DefaultPolicy(tool.DefaultConfirm).Handle(lookup)
+//
+// The default is tool.DefaultAllow. See [Plugin.Tool].
+func (b *toolBuilder) DefaultPolicy(policy tool.Default) *toolBuilder {
+	b.checkChange()
+	b.defaultPolicy = policy
+	return b
+}
+
+// Access sets the tool access level and copies the allowlist.
+//
+//	p.Tool("lookup").Description("Look up a record").Access(tool.AccessAllowlist, "support-ui").Handle(lookup)
+//
+// tool.AccessAllowlist requires at least one ID. Other levels must omit IDs.
+// Tool registration rejects repeated IDs. RPC registration accepts them.
+// See [Plugin.Tool].
+func (b *toolBuilder) Access(access tool.Access, ids ...string) *toolBuilder {
+	b.checkChange()
+	b.access, b.allowlist = access, slices.Clone(ids)
+	return b
+}
+
+// Permission requires the trusted actor to hold any of the listed permissions.
+//
+//	p.Tool("lookup").Description("Look up a record").Permission(permission.ChatAdmin).Handle(lookup)
+//
+// A zero permission clears the requirement. See [Plugin.Tool].
+func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
+	b.checkChange()
+	b.permission = required
+	return b
+}
+
+// Reentrant permits reentry subject to Core access and depth checks.
+//
+//	p.Tool("lookup").Description("Look up a record").Reentrant().Handle(lookup)
+//
+// See [Plugin.Tool].
+func (b *toolBuilder) Reentrant() *toolBuilder {
+	b.checkChange()
+	b.reentrant = true
+	return b
+}
+
+// checkChange records settings changed after Handle for startup validation.
+func (b *toolBuilder) checkChange() {
+	b.scope.plugin.checkRegistration()
+	if b.handles != 0 {
+		b.afterHandle = true
+	}
 }
 
 // collect checks the callback count before resolving the tool's schemas.
 func (b *toolBuilder) collect(schemas map[string][]byte) (toolRoute, error) {
-	if b.handles == 0 {
-		return toolRoute{}, errcode.InvalidArgument.New("tool handler is nil")
+	if b.handles != 1 || b.afterHandle {
+		return toolRoute{}, errcode.InvalidArgument.New("tool requires exactly one Handle as the last registration step")
 	}
-	if b.handles != 1 {
-		return toolRoute{}, errcode.InvalidArgument.New("tool requires exactly one Handle")
-	}
+
 	return b.prepare(schemas)
 }
 
 // Handle binds the tool callback and infers both JSON types from its signature.
 //
-//	p.Tool(tool.Descriptor{Name: "lookup", Description: "Look up a record"}).Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").Handle(lookup)
 //
 // The input must encode an object. Run checks the callback and schemas at startup.
+// Handle must be the final step. See [Plugin.Tool].
 func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, error)) {
 	b.scope.plugin.checkRegistration()
 	b.handles++
-	d := b.descriptor
-	permissions := d.Permission.Names()
 	b.prepare = func(schemas map[string][]byte) (toolRoute, error) {
 		if handler == nil {
 			return toolRoute{}, errcode.InvalidArgument.New("tool handler is nil")
 		}
-		if d.Effect < tool.Unspecified || d.Effect > tool.Destructive {
-			return toolRoute{}, errcode.InvalidArgument.Errorf("unknown tool effect %d", d.Effect)
+		if b.effect < tool.Unspecified || b.effect > tool.Destructive {
+			return toolRoute{}, errcode.InvalidArgument.Errorf("unknown tool effect %d", b.effect)
 		}
-		return prepareTool(schemas, b.scope.plugin.binding.Entry, b.scope.subID, toolSpec(d), permissions, handler)
+		return prepareTool(schemas, b.scope.plugin.binding.Entry, b.scope.subID, b.spec(), b.permission.Names(), handler)
 	}
 }
 
-// toolSpec maps SDK defaults and the validated effect to wire fields.
-func toolSpec(d tool.Descriptor) *pb.ToolSpec {
+// spec maps SDK defaults and the validated effect to wire fields.
+func (b *toolBuilder) spec() *pb.ToolSpec {
 	spec := &pb.ToolSpec{
-		Name: d.Name, Description: d.Description, AllowlistPluginIds: d.Allowlist, Reentrant: d.Reentrant, Effect: pb.ToolEffect(d.Effect),
+		Name: b.name, Description: b.description, AllowlistPluginIds: b.allowlist, Reentrant: b.reentrant, Effect: pb.ToolEffect(b.effect),
 	}
-	switch d.DefaultPolicy {
+	switch b.defaultPolicy {
 	case tool.DefaultAllow:
 		spec.DefaultPolicy = pb.ToolPolicy_TOOL_POLICY_ALLOW
 	case tool.DefaultConfirm:
 		spec.DefaultPolicy = pb.ToolPolicy_TOOL_POLICY_CONFIRM
 	}
-	switch d.Access {
+	switch b.access {
 	case tool.AccessPrivate:
 		spec.Access = pb.ToolAccess_TOOL_ACCESS_PRIVATE
 	case tool.AccessAllowlist:

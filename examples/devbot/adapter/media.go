@@ -11,7 +11,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // MediaCard 保存回环平台原生图文卡片，图片始终采用通用媒体来源。
@@ -26,51 +25,49 @@ var ImageCard = message.ExtensionFormat[MediaCard]("devloop.image_card", 1)
 // MediaReceived 定义带有可读取图片的原生入站事件。
 var MediaReceived = event.Event[MediaCard]("devloop.media_received", 1)
 
-// mediaRoute 提供开发用媒体注入路由，登记实例文件并交付带入站引用的扩展事件。
-func (a *loopback) mediaRoute() web.Route {
-	return web.Route{Method: http.MethodPost, Path: "/inject-media", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. 读取注入内容及 MIME，文件编号由示例平台分配。
-		id := r.URL.Query().Get("instance")
-		content, err := io.ReadAll(r.Body)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		mime := r.Header.Get("Content-Type")
-		if mime == "" {
-			mime = http.DetectContentType(content)
-		}
+// injectMedia 登记开发用媒体文件，并向实例交付带入站引用的扩展事件。
+func (a *loopback) injectMedia(w http.ResponseWriter, r *http.Request) {
+	// 1. 读取注入内容及 MIME，文件编号由示例平台分配。
+	id := r.URL.Query().Get("instance")
+	content, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	mime := r.Header.Get("Content-Type")
+	if mime == "" {
+		mime = http.DetectContentType(content)
+	}
 
-		// 2. 在同一锁内确认实例和登记文件，之后才允许 Core 使用文件 ID。
-		number := fmt.Sprint(a.sequence.Add(1))
-		a.mu.Lock()
-		core := a.clients[id]
-		if core == nil {
-			a.mu.Unlock()
-			http.Error(w, "instance unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		a.files[id][number] = content
+	// 2. 在同一锁内确认实例和登记文件，之后才允许 Core 使用文件 ID。
+	number := fmt.Sprint(a.sequence.Add(1))
+	a.mu.Lock()
+	core := a.clients[id]
+	if core == nil {
 		a.mu.Unlock()
+		http.Error(w, "instance unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	a.files[id][number] = content
+	a.mu.Unlock()
 
-		// 3. 交付扩展事件，并将队列拒绝与交付错误分别返回给调用方。
-		incoming := &message.IncomingMedia{Token: number, Size: uint64(len(content)), MIME: mime, Readability: message.Readable}
-		event, err := MediaReceived.New(message.Event{ID: number, Source: message.SourceAdapter, OccurredAt: time.Now(), AdapterID: adapterID, AdapterInstanceID: id, AccountID: id, Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate, Actor: &message.Actor{ExternalUserID: "user", AdapterInstanceID: id}}, MediaCard{Title: r.URL.Query().Get("title"), Image: incoming.Source()})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		accepted, err := core.Deliver(r.Context(), event, nil)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if !accepted {
-			http.Error(w, "event not accepted: dispatch queue full", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})}
+	// 3. 交付扩展事件，并将队列拒绝与交付错误分别返回给调用方。
+	incoming := &message.IncomingMedia{Token: number, Size: uint64(len(content)), MIME: mime, Readability: message.Readable}
+	event, err := MediaReceived.New(message.Event{ID: number, Source: message.SourceAdapter, OccurredAt: time.Now(), AdapterID: adapterID, AdapterInstanceID: id, AccountID: id, Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate, Actor: &message.Actor{ExternalUserID: "user", AdapterInstanceID: id}}, MediaCard{Title: r.URL.Query().Get("title"), Image: incoming.Source()})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	accepted, err := core.Deliver(r.Context(), event, nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if !accepted {
+		http.Error(w, "event not accepted: dispatch queue full", http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // SendMediaCard 在回环平台发送卡片的原生 JSON，便于开发时直接查看内容。

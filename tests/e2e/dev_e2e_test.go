@@ -356,13 +356,13 @@ func New() *Loopback { return &Loopback{clients: map[string]adapter.Core{}} }
 func (a *Loopback) Registry()*adapter.Registry[*instance]{return adapter.NewRegistry[*instance]("loopback")}
 // RegisterHTTP 登记向回环账号交付命令的私有路由。
 func (a *Loopback) RegisterHTTP(routes web.Registrar) {
- routes.HTTP(web.Route{Method:http.MethodPost,Path:"/inject",Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+ routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
   _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
- })})
+ }))
 }
 type instance struct { owner *Loopback; id, output string }
 func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*instance,error) {

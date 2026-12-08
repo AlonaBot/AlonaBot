@@ -1,6 +1,6 @@
 // Package tool discovers and invokes registered tools and checks operation policy.
 //
-// [Descriptor] supplies registration metadata. [List] and [Invoke] let
+// Use the plugin Tool builder for registration. [List] and [Invoke] let
 // plugins find and call available tools. [Authorize] and [RequireConfirmation]
 // check policy before an operation runs. [SyncOperations] publishes the
 // component's declarations, and [OperationPolicies] reads effective policy.

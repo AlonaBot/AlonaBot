@@ -83,7 +83,6 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/media"
  "github.com/AlonaBot/AlonaBot/sdk/message"
- "github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 type resourceReport struct{Text,Token,Error string;Result *message.SendResult}
@@ -103,9 +102,9 @@ func New()*sdk.Plugin{
   report.Result,err=c.Send(example.ImageCard.Segment(*payload))
   return err
  })
- p.HTTP(web.Route{Method: http.MethodGet, Path: "/resource-result", Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ p.HTTP(http.MethodGet, "/resource-result").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   select{case result:=<-reports:if err:=json.NewEncoder(w).Encode(result);err!=nil{http.Error(w,err.Error(),http.StatusInternalServerError)};case <-r.Context().Done():return}
- })})
+ }))
  return p
 }
 `

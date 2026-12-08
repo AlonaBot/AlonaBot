@@ -20,7 +20,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const (
@@ -97,14 +96,14 @@ func ledgerPlugin() *sdk.Plugin {
 		return message.Text(fmt.Sprintf("%s history=%d tasks=%d token=%s", content, len(history), len(tasks), p.Config().String("token"))), err
 	})
 	p.OnTask(remind).Handle(func(*sdk.TaskContext, reminder) error { return nil })
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/show", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/show").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		content, err := show(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		_, _ = w.Write([]byte(content))
-	})})
+	}))
 	return p
 }
 

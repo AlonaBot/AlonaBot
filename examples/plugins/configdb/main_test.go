@@ -14,7 +14,7 @@ func TestConfigDB(t *testing.T) {
 	p := New()
 	var ctx context.Context
 	p.OnReady(func(ready context.Context) error { ctx = context.WithoutCancel(ready); return nil })
-	h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Config(p, `{"greeting":"Configured hello"}`))
+	h := plugintest.New(t).Plugin(p).Config(p, `{"greeting":"Configured hello"}`).Start()
 	user := plugintest.User{ID: "alice"}
 	for _, scenario := range []struct{ command, want string }{
 		{"/note hello Alice", "Hello, Alice"},

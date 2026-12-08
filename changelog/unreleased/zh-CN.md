@@ -52,6 +52,8 @@
 
 ### Changed
 
+- **SDK 源码接口变更**。将 `p.Tool(tool.Descriptor{...})` 改为 `p.Tool(name).Description(text).Handle(fn)`，其余元数据改用链式方法设置。将 `p.HTTP(web.Route{...})` 改为 `p.HTTP(method, path).Handle(handler)`，在 `Handle` 前设置认证和页面元数据。将 `plugintest.Start(t, plugintest.Plugin(p), ...)` 改为 `plugintest.New(t).Plugin(p)...Start()`，其余选项使用同名方法。完成迁移后重新构建组件。
+
 - **按钮权限行为变更**。普通按钮和延续按钮省略权限时会继承子插件的缺省权限，因此原来任何人可点的按钮可能只允许有相应权限的用户。需要保留原行为时，在按钮组装器上显式写 `.Permission(permission.Anyone)`。见[子插件的缺省权限](../../docs/agent/development/route-registration.md#子插件的缺省权限)。
 
 - **Admin API 升至主版本 2**（`admin_api_major: 2`）。管理请求改用 `/api/v2/`，登录仍用 `/api/auth/`。配置文件指派、名单和会话目录删除只传 sid，`profile assign` 与 `profile unassign` 的会话参数也只写 sid。调试会话用 `adapter call <操作> --to '<sid>'`，账号操作继续按实例调用。升级后请[通过命令行更新旧 WebUI](../../docs/agent/reference/management/install.md#更新旧-webui)，接口对照见[管理会话迁移](../../docs/agent/reference/management/api.md#管理会话与迁移到-v2)。

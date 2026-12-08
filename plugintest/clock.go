@@ -13,4 +13,7 @@ type Clock = clock.Manual
 func NewClock(start time.Time) *Clock { return clock.New(start) }
 
 // WithClock 将同一测试时钟注入 Core 的调度器与会话等待。
-func WithClock(c *Clock) Option { return func(o *options) { o.clock = c } }
+func (o *builder) WithClock(c *Clock) *builder {
+	o.clock = c
+	return o
+}

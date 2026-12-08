@@ -240,59 +240,54 @@ func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 // activate publishes the Session's admission state for HTTP requests.
 func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
-// HTTP registers a route on the plugin's component prefix.
+// HTTP starts registering a route on the plugin's component prefix.
 //
 // Add an admin page to the page catalog.
 //
-//	p.HTTP(web.Route{
-//		Method: http.MethodGet, Path: "/settings", PageTitle: "Ticket settings",
-//		Handler: http.HandlerFunc(serveSettings),
-//	})
+//	p.HTTP(http.MethodGet, "/settings").PageTitle("Ticket settings").
+//		Handle(http.HandlerFunc(serveSettings))
 //
 // Expose a webhook whose handler verifies the provider's signature.
 //
-//	p.HTTP(web.Route{
-//		Method: http.MethodPost, Path: "/webhook", Auth: web.AuthCallbackSignature,
-//		Handler: http.HandlerFunc(verifyAndAcceptWebhook),
-//	})
+//	p.HTTP(http.MethodPost, "/webhook").Auth(web.AuthCallbackSignature).
+//		Handle(http.HandlerFunc(verifyAndAcceptWebhook))
 //
 // Serve a public asset with a standard HTTP handler.
 //
-//	p.HTTP(web.Route{
-//		Method: http.MethodGet, Path: "/assets/", Auth: web.AuthStatic,
-//		Handler: http.StripPrefix("/assets/", http.FileServerFS(assets)),
-//	})
+//	p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).
+//		Handle(http.StripPrefix("/assets/", http.FileServerFS(assets)))
 //
-// Route errors are reported during collection. Registration after startup panics.
+// Use a standard uppercase method and a canonical path starting with /.
+// A trailing slash enables prefix matching. Use Handle once to complete
+// the declaration. Startup reports invalid routes. Registration after
+// startup panics.
 //
 // See [URLs and authentication].
 //
 // [URLs and authentication]: https://alonabot.github.io/en/docs/advanced/http#urls-and-authentication
-func (p *Plugin) HTTP(route web.Route) { registerHTTP(p, route) }
+func (p *Plugin) HTTP(method, path string) *web.RouteBuilder {
+	return (*web.RouteBuilder)(registry.RegisterHTTP(p, method, path))
+}
 
-// HTTP registers a route on the parent plugin's component prefix.
+// HTTP starts registering a route on the parent plugin's component prefix.
 //
-//	sub.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+//	sub.HTTP(http.MethodGet, "/health").Handle(health)
 //
-// Route errors are reported during collection. Registration after startup panics.
-//
-// See [Plugin.HTTP] for more examples.
-func (s *SubPlugin) HTTP(route web.Route) { registerHTTP(s, route) }
+// Startup reports invalid routes. Registration after startup panics.
+// See [Plugin.HTTP] for path rules and authentication examples.
+func (s *SubPlugin) HTTP(method, path string) *web.RouteBuilder {
+	return (*web.RouteBuilder)(registry.RegisterHTTP(s, method, path))
+}
 
 // adapterHTTPRegistration registers routes only for the current Adapter startup.
 type adapterHTTPRegistration struct{ *registry.HTTPState }
 
-// HTTP registers a route during the current Adapter startup callback.
+// HTTP starts registering a route during the current Adapter startup callback.
 //
-//	routes.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+//	routes.HTTP(http.MethodGet, "/health").Handle(health)
 //
-// Route errors are reported at startup. Registration after RegisterHTTP returns panics.
-func (r *adapterHTTPRegistration) HTTP(route web.Route) { registerHTTP(r, route) }
-
-// registerHTTP translates the public route before the shared registration checks.
-func registerHTTP(owner registry.HTTPOwner, route web.Route) {
-	registry.RegisterHTTP(owner, registry.HTTPRoute{
-		Method: route.Method, Path: route.Path, Handler: route.Handler,
-		Auth: pb.HttpAuthMode(route.Auth), PageTitle: route.PageTitle, PagePurpose: string(route.PagePurpose),
-	})
+// Startup reports invalid routes. Registration after RegisterHTTP returns panics.
+// See [web.Registrar] for route options.
+func (r *adapterHTTPRegistration) HTTP(method, path string) *web.RouteBuilder {
+	return (*web.RouteBuilder)(registry.RegisterHTTP(r, method, path))
 }

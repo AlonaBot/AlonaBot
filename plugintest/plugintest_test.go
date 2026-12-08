@@ -23,7 +23,7 @@ func TestPluginHarness(t *testing.T) {
 			_, err := c.Send(message.Text(c.Text()))
 			return err
 		})
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.Admin("root"), plugintest.Adapter(plugintest.AdapterID, permissionapi.Platform("plugintest.moderator").Implies(permissionapi.ChatAdmin).LabelKey("moderator")))
+		h := plugintest.New(t).Plugin(p).Admin("root").Adapter(plugintest.AdapterID, permissionapi.Platform("plugintest.moderator").Implies(permissionapi.ChatAdmin).LabelKey("moderator")).Start()
 		result := h.Text(chat, user, "/ping")
 		result.RequireReply(t, "pong")
 		if result.Sends[0].To != message.SID(plugintest.InstanceID, message.ChatPrivate, "alice", "") {
@@ -44,7 +44,7 @@ func TestPluginHarness(t *testing.T) {
 		h.Text(chat, user, "/ping").RequireReply(t, "pong")
 	})
 	t.Run("buttons accepted", func(t *testing.T) {
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()))
+		h := plugintest.New(t).Plugin(probe.New()).Start()
 		result := h.Text(chat, user, "/buttons")
 		result.RequireReply(t, "buttons")
 		if result.Sends[0].Result.Status != message.SendAccepted || len(result.Sends[0].Chain) != 2 {
@@ -55,7 +55,7 @@ func TestPluginHarness(t *testing.T) {
 		}
 	})
 	t.Run("buttons fallback", func(t *testing.T) {
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()), plugintest.Capabilities("message.send", "message.markdown", "message.album", "message.reference", "message.forward", "message.edit"))
+		h := plugintest.New(t).Plugin(probe.New()).Capabilities("message.send", "message.markdown", "message.album", "message.reference", "message.forward", "message.edit").Start()
 		result := h.Text(chat, user, "/buttons")
 		result.RequireReply(t, "plain")
 		if len(result.Sends[0].Chain) != 1 || len(result.Outcomes) != 1 {
@@ -63,7 +63,7 @@ func TestPluginHarness(t *testing.T) {
 		}
 	})
 	t.Run("wait and resume", func(t *testing.T) {
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()))
+		h := plugintest.New(t).Plugin(probe.New()).Start()
 		result := h.Text(chat, user, "/ask")
 		result.RequireReply(t, "Your answer?")
 		waiting := false
@@ -82,7 +82,7 @@ func TestPluginHarness(t *testing.T) {
 		}
 	})
 	t.Run("clicks and actor permissions", func(t *testing.T) {
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()), plugintest.Admin("root"))
+		h := plugintest.New(t).Plugin(probe.New()).Admin("root").Start()
 		group := plugintest.Group("room")
 		menu := h.Text(group, user, "/menu")
 		menu.RequireReply(t, "buttons")
@@ -97,7 +97,7 @@ func TestPluginHarness(t *testing.T) {
 	})
 	t.Run("static and dynamic tasks", func(t *testing.T) {
 		p := probe.New()
-		h := plugintest.Start(t, plugintest.Plugin(p))
+		h := plugintest.New(t).Plugin(p).Start()
 		static := h.Trigger(p, "tick")
 		static.RequireReply(t, "tick")
 		if len(static.Outcomes) != 1 || static.Outcomes[0].RouteID != "job.tick" {
@@ -120,7 +120,7 @@ func TestPluginHarness(t *testing.T) {
 	})
 	t.Run("scheduled send permission", func(t *testing.T) {
 		p := probe.New()
-		h := plugintest.Start(t, plugintest.Plugin(p), plugintest.AllowedInstances(p))
+		h := plugintest.New(t).Plugin(p).AllowedInstances(p).Start()
 		result := h.Trigger(p, "tick")
 		if len(result.Sends) != 0 || len(result.Outcomes) != 1 || errcode.Of(result.Outcomes[0].Err) != errcode.PermissionDenied {
 			t.Fatalf("denied scheduled send = %+v", result)
@@ -137,7 +137,7 @@ func TestPluginHarness(t *testing.T) {
 		background := &probe.Background{Send: send, Done: done, To: message.SID(plugintest.InstanceID, message.ChatPrivate, "alice", "")}
 		p.OnReady(background.Ready)
 		p.OnStop(background.Stop)
-		h := plugintest.Start(t, plugintest.Plugin(p))
+		h := plugintest.New(t).Plugin(p).Start()
 		send <- struct{}{}
 		if err := <-done; err != nil {
 			t.Fatal(err)
@@ -153,7 +153,7 @@ func TestPluginHarness(t *testing.T) {
 		}
 	})
 	t.Run("rule and media capability", func(t *testing.T) {
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()), plugintest.Capabilities("message.send"))
+		h := plugintest.New(t).Plugin(probe.New()).Capabilities("message.send").Start()
 		h.Text(chat, user, "/rule").RequireReply(t, "pong")
 		result := h.Text(chat, user, "/album")
 		if len(result.Sends) != 0 || len(result.Outcomes) != 1 || errcode.Of(result.Outcomes[0].Err) != errcode.Unsupported {
@@ -185,7 +185,7 @@ func TestSimplifiedSDKUsage(t *testing.T) {
 		return nil
 	})
 	p.Command("plain").Handle(func(c *sdk.CommandContext) error { return c.Reply("plain reply") })
-	h := plugintest.Start(t, plugintest.Plugin(p))
+	h := plugintest.New(t).Plugin(p).Start()
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)
 	result := h.Text(chat, user, "hello")
