@@ -8,7 +8,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -17,13 +16,9 @@ const editCapability = "message.edit"
 
 // Edit 按 Send 的目标准入规则校验编辑请求，再由支持编辑的实例修改原消息。
 // Adapter 返回的回执和错误完整转发；失败时保持单次编辑，不发送新消息。
-func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
-	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceEdit, Source: caller.PluginID}, in)
-	var receipt *pb.SendResult
-	defer func() { span.End(tracing.Receipt(reply, receipt)) }()
+func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbound) router.ServiceResult {
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
-	ctx = wire.WithTraceID(ctx, in.TraceID)
 
 	// 1. 取得可信默认目标，校验协议载荷。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
@@ -32,7 +27,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 		defaultTarget = invocation.DefaultTarget
 	}
 	target := defaultTarget
-	reject := func(code pb.ErrorCode, message string) wire.Response {
+	reject := func(code pb.ErrorCode, message string) router.ServiceResult {
 		return editRejected(target, &pb.ErrorInfo{Code: code, SafeMessage: message})
 	}
 	if invocation != nil && invocation.SendForbidden {
@@ -145,14 +140,13 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	// 7. 执行唯一一次编辑，观察 Hook 的结果不改变平台回执与错误。
 	started := time.Now()
 	result, safe := editor.Edit(ctx, target, request.PlatformMessageId, request.Chain)
-	receipt = result
 	if complete != nil {
 		complete(result, safe)
 	}
 	if s.observe != nil {
-		s.observe(ctx, in.TraceID, "edit", target, request.Chain, result, safe, time.Since(started))
+		s.observe(ctx, "edit", target, request.Chain, result, safe, time.Since(started))
 	}
-	return response(result, safe)
+	return router.ServiceResult{Response: response(result, safe).Response, Receipt: result}
 }
 
 // editingInstance 返回同时声明编辑能力且实现编辑接口的实例。
@@ -255,7 +249,7 @@ func editText(chain *pb.MessageChain) bool {
 }
 
 // editRejected 生成含单项拒绝回执的编辑响应，同时保留顶层错误。
-func editRejected(target *pb.Target, safe *pb.ErrorInfo) wire.Response {
+func editRejected(target *pb.Target, safe *pb.ErrorInfo) router.ServiceResult {
 	return response(&pb.SendResult{
 		Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target,
 		PartResults: []*pb.PartResult{{Status: pb.PartStatus_PART_STATUS_REJECTED, Error: safe}},

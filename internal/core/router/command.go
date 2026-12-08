@@ -3,8 +3,6 @@ package router
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -324,33 +322,37 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 		return false
 	}
 
-	trace := make([]byte, traceIDBytes)
-	rand.Read(trace)
-	ctx, span := tracing.StartRoot(ctx, routeStep(tracing.Command, "command.dispatch", c, ev), trace)
-	started := time.Now()
-	slog.InfoContext(ctx, fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace))
+	step := routeStep(tracing.Command, "command.dispatch", c, ev)
+	result := tracing.Record(tracing.RootContext(ctx), step, func(ctx context.Context) dispatchResult {
+		return r.runCommand(ctx, c, ev, event, bind, prefix)
+	}, dispatchResult.commandOutcome)
+	return result.stopped()
+}
 
-	response, callError := r.call(ctx, &c, event, bind, trace)
-	final := tracing.Result(response, callError)
-	defer func() { span.End(final) }()
+// runCommand 执行命令、回复用法或 Handler 的自动回复，并交回实际调用和解码结果。
+func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), prefix string) dispatchResult {
+	started := time.Now()
+	slog.InfoContext(ctx, fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", wire.TraceID(ctx))
+
+	response, callError := r.call(ctx, &c, event, bind)
+	dispatch := dispatchResult{handlerCallResult: handlerCallResult{response: response, err: callError}}
 	duration := time.Since(started)
 	if errors.Is(callError, errCommandArguments) {
-		final.Code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).DebugContext(ctx, fmt.Sprintf("Rejected arguments for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", wire.TraceID(ctx)).DebugContext(ctx, fmt.Sprintf("Rejected arguments for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 		if c.route.GetCommand().GetUsageMode() != pb.UsageMode_USAGE_MODE_SILENT {
 			usage, err := commandUsage(c, ev, prefix)
 			if err != nil {
 				slog.WarnContext(ctx, fmt.Sprintf("Failed to format usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 			} else {
-				r.sendReply(ctx, c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: usage}}}}}, trace, event.invocation)
+				r.sendReply(ctx, c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: usage}}}}}, event.invocation)
 			}
 		}
-		return false
+		return dispatch
 	}
 
 	result := contractmessage.CommandOK
 	defer func() {
-		slog.InfoContext(ctx, fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
+		slog.InfoContext(ctx, fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", wire.TraceID(ctx), "result", result)
 	}()
 
 	if callError != nil || response.Err != nil {
@@ -361,56 +363,50 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	}
 
 	if callError != nil {
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 	}
 
 	if response.Err != nil && callError == nil {
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 	}
 
 	if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
-		return false
+		return dispatch
 	}
 
 	outcome, err := decodeOutcome(response.Payload)
+	dispatch.decoded, dispatch.decodeError = outcome, err
 	if err != nil {
-		if final.Status == tracing.Succeeded {
-			final = tracing.Result(wire.Response{}, err)
-		}
 		if result == contractmessage.CommandOK {
 			result = contractmessage.CommandError
 		}
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
-		return false
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
+		return dispatch
 	}
 
-	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
-	if !outcome.GetMatched() {
-		span.Phase("rule_unmatched", "")
-	}
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 	}
 	event.commandConsumed = event.commandConsumed || outcome.GetMatched()
 	if callError == nil && response.Err == nil && outcome.GetMatched() && c.route.GetCommand().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
-		r.sendReply(ctx, c, ev, outcome.Chain, trace, event.invocation)
+		r.sendReply(ctx, c, ev, outcome.Chain, event.invocation)
 	}
 
-	return outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP
+	return dispatch
 }
 
 // sendReply 以命令路由的身份把 chain 回复到触发事件的会话。parent 为 nil 时按该路由的 Profile 新建调用上下文；
 // 失败只记录日志。
-func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain *pb.MessageChain, trace []byte, parent *Invocation) {
+func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain *pb.MessageChain, parent *Invocation) {
 	if parent == nil {
 		profileID, _, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
 		if err != nil {
 			slog.WarnContext(ctx, fmt.Sprintf("Failed to read the reply profile for component %s: %v", c.pluginID, err), "plugin_id", c.pluginID, "error", err)
 			return
 		}
-		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget(), TraceID: trace}
+		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget()}
 		defer parent.Begin()()
 	}
 
@@ -421,7 +417,7 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 		return
 	}
 
-	response := r.send(ctx, c.caller, &wire.Inbound{TraceID: trace, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
+	response := r.send(ctx, c.caller, &wire.Inbound{Target: wire.ServiceSend, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
 
 	result := &pb.SendResult{}
 	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {

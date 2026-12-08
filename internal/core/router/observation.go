@@ -2,8 +2,6 @@ package router
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"slices"
 
@@ -49,15 +47,11 @@ type dispatchState struct {
 type dispatchCall struct{ state *dispatchState }
 
 // recordDiagnostic 为调用前失败登记阶段和跟踪 ID，缺少分发观察时直接返回。
-func (r *Router) recordDiagnostic(state *dispatchState, c candidate, trace []byte, phase debugapi.Phase, failure *pb.ErrorInfo) {
+func (r *Router) recordDiagnostic(ctx context.Context, state *dispatchState, c candidate, phase debugapi.Phase, failure *pb.ErrorInfo) {
 	if state == nil {
 		return
 	}
-	if len(trace) == 0 {
-		trace = make([]byte, traceIDBytes)
-		rand.Read(trace)
-	}
-	id := hex.EncodeToString(trace)
+	id := wire.TraceID(ctx)
 	r.mu.Lock()
 	state.result.TraceIDs = append(state.result.TraceIDs, id)
 	state.result.Diagnostics = append(state.result.Diagnostics, Diagnostic{Phase: phase, TraceID: id, PluginID: c.pluginID, RouteID: c.route.GetRouteId(), Err: failure})
@@ -84,13 +78,13 @@ func (r *Router) observe(event *trustedEvent) {
 }
 
 // observeInvocation 登记 Handler 的跟踪和续跑状态，缺少观测时不修改调用。
-func (r *Router) observeInvocation(inv *Invocation, state *dispatchState) {
+func (r *Router) observeInvocation(ctx context.Context, inv *Invocation, state *dispatchState) {
 	if state == nil {
 		return
 	}
 	call := &dispatchCall{state: state}
 	inv.dispatch = call
-	trace := hex.EncodeToString(inv.TraceID)
+	trace := wire.TraceID(ctx)
 	r.mu.Lock()
 	state.result.TraceIDs = append(state.result.TraceIDs, trace)
 	r.mu.Unlock()
@@ -139,7 +133,7 @@ func (r *Router) observeInvocation(inv *Invocation, state *dispatchState) {
 }
 
 // recordOutcome 根据协议错误或 Handler 结果记录本次调用的分发结果。
-func (r *Router) recordOutcome(inv *Invocation, response wire.Response, err error) {
+func (r *Router) recordOutcome(ctx context.Context, inv *Invocation, response wire.Response, err error) {
 	if inv.dispatch == nil {
 		return
 	}
@@ -155,7 +149,7 @@ func (r *Router) recordOutcome(inv *Invocation, response wire.Response, err erro
 	defer r.mu.Unlock()
 	state := inv.dispatch.state
 	if state != nil && !state.done {
-		state.result.Outcomes = append(state.result.Outcomes, Outcome{TraceID: hex.EncodeToString(inv.TraceID), PluginID: inv.PluginID, RouteID: inv.RouteID, Err: failure})
+		state.result.Outcomes = append(state.result.Outcomes, Outcome{TraceID: wire.TraceID(ctx), PluginID: inv.PluginID, RouteID: inv.RouteID, Err: failure})
 	}
 }
 

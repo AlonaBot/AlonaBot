@@ -74,19 +74,21 @@ func (r *Router) commandInvoked(c candidate, original *pb.Event, result contract
 
 // routeStep 使用登记的路由名和 Core 保留的事件身份生成步骤元数据。
 func routeStep(category tracing.Category, operation string, c candidate, ev *pb.Event) tracing.Step {
-	return tracing.Step{Category: category, Operation: operation, Name: c.route.GetRouteId(), Source: c.pluginID,
+	return tracing.Step{Root: true, Category: category, Operation: operation, Name: c.route.GetRouteId(), Source: c.pluginID,
 		EventID: ev.GetEventId(), EventType: ev.GetEventType(), Target: tracing.Target(ev.GetTarget())}
 }
 
 // recordRouteRejection 共享派发诊断的追踪标识并记录策略终态。
 func (r *Router) recordRouteRejection(ctx context.Context, state *dispatchState, c candidate, ev *pb.Event, category tracing.Category, failure *pb.ErrorInfo) {
-	var trace [traceIDBytes]byte
-	rand.Read(trace[:])
-	r.recordDiagnostic(state, c, trace[:], debugapi.PhaseAdmission, failure)
-	_, span := tracing.StartRoot(ctx, routeStep(category, "route.admission", c, ev), trace[:])
-	result := tracing.Result(wire.Response{Err: failure}, nil)
-	if commandPolicyResult(failure.GetCode()) == contractmessage.CommandDenied {
-		result.Status = tracing.Denied
-	}
-	span.End(result)
+	step := routeStep(category, "route.admission", c, ev)
+	tracing.Record(tracing.RootContext(ctx), step, func(ctx context.Context) *pb.ErrorInfo {
+		r.recordDiagnostic(ctx, state, c, debugapi.PhaseAdmission, failure)
+		return failure
+	}, func(failure *pb.ErrorInfo) tracing.Outcome {
+		result := tracing.Result(wire.Response{Err: failure}, nil)
+		if commandPolicyResult(failure.GetCode()) == contractmessage.CommandDenied {
+			result.Status = tracing.Denied
+		}
+		return result
+	})
 }

@@ -1,7 +1,6 @@
 package broker
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -16,19 +15,19 @@ import (
 
 // DispatchTool 将已获准的工具调用发给 destination 绑定的原 Session，不唤醒或替换实例。
 // in 必须携带可信父调用；有效的业务结果与原业务错误可同帧返回。
-func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (result wire.Response) {
+func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
+	return withErrorTrace(ctx, b.dispatchTool(ctx, caller, destination, in, route, arguments))
+}
+
+// dispatchTool 复核原 Session 并执行工具调用，保留有效回执和业务错误。
+func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
 	parent := in.ParentAttach.(*router.Invocation)
-	defer func() {
-		if result.Err != nil {
-			result.Err.TraceId = bytes.Clone(parent.TraceID)
-		}
-	}()
 
 	// 1. 派生可信附件与独立工具请求，保留父调用的根、范围与路由链。
 	invocation := &router.Invocation{
 		PluginID: destination.PluginID, RouteID: route.GetRouteId(), Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		ProfileID: parent.ProfileID, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
-		TraceID: parent.TraceID, Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root,
+		Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root,
 	}
 	if caller.PluginID != destination.PluginID {
 		invocation.Chain = append(invocation.Chain, caller.PluginID)
@@ -71,7 +70,7 @@ func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Ca
 	}
 	defer finish()
 	response, err := plugin.Call(dispatchCtx, wire.Request{
-		Target: request.RouteId, TraceID: invocation.TraceID, Deadline: in.Deadline, Attach: invocation,
+		Target: request.RouteId, Deadline: in.Deadline, Attach: invocation,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded},
 	})
 

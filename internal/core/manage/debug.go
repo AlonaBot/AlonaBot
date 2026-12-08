@@ -15,13 +15,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
-
-const debugTraceBytes = 16
 
 // debugRoutes 注册管理调试的事件注入、操作发现与执行入口。
 func (s *Service) debugRoutes(mux *http.ServeMux) {
@@ -41,9 +40,9 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		id := make([]byte, debugTraceBytes)
-		rand.Read(id)
-		event.SourceEventId = proto.String("debug:" + hex.EncodeToString(id))
+		var id [validate.TraceIDLen]byte
+		rand.Read(id[:])
+		event.SourceEventId = proto.String("debug:" + hex.EncodeToString(id[:]))
 		result, err := s.opt.DebugEvent(r.Context(), event)
 		respond(w, result, err)
 	})
@@ -177,11 +176,9 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 	target.AdapterId, target.AccountId = instance.AdapterID(), instance.AccountID()
 
 	// 2. 管理认证授予本次目标；沿用业务服务的会话禁止、Hook 和媒体授权。
-	trace := make([]byte, debugTraceBytes)
-	rand.Read(trace)
-	ctx = wire.WithTraceID(ctx, trace)
+	ctx = tracing.RootContext(ctx)
 	caller := router.NewCaller(router.DebugCallerID, "")
-	invocation := &router.Invocation{PluginID: caller.PluginID, DefaultTarget: target, Event: &pb.Event{AdapterInstanceId: proto.String(instanceID)}, TraceID: trace}
+	invocation := &router.Invocation{PluginID: caller.PluginID, DefaultTarget: target, Event: &pb.Event{AdapterInstanceId: proto.String(instanceID)}}
 	release := invocation.Begin()
 	defer release()
 	if s.opt.DebugRelease != nil {
@@ -205,11 +202,11 @@ func (s *Service) debugCall(ctx context.Context, request debugapi.Call) (debugap
 		if s.opt.DebugCall == nil {
 			return debugapi.Result{}, precondition("debug call service is unavailable")
 		}
-		response = s.opt.DebugCall(ctx, caller, &wire.Inbound{Target: wire.ServiceAction, Payload: debugPayload(p), TraceID: trace, ParentAttach: invocation})
+		response = s.opt.DebugCall(ctx, caller, &wire.Inbound{Target: wire.ServiceAction, Payload: debugPayload(p), ParentAttach: invocation})
 	}
 
 	// 3. 分别编码结果和错误，保留平台部分成功的回执与同一 trace。
-	return encodeDebugResult(trace, response, output)
+	return encodeDebugResult(ctx, response, output)
 }
 
 // callStandardDebugOperation 调用已发现的标准操作，返回平台回执及与操作匹配的解码对象。
@@ -282,14 +279,14 @@ func (s *Service) callStandardDebugOperation(
 		if s.opt.DebugCall == nil {
 			return wire.Response{}, nil, precondition("debug call service is unavailable")
 		}
-		response = s.opt.DebugCall(ctx, caller, &wire.Inbound{Target: service, Payload: debugPayload(message), TraceID: invocation.TraceID, ParentAttach: invocation})
+		response = s.opt.DebugCall(ctx, caller, &wire.Inbound{Target: service, Payload: debugPayload(message), ParentAttach: invocation})
 	}
 	return response, output, nil
 }
 
 // encodeDebugResult 将已有载荷和平台错误写入同一调试回执，编码失败时返回已有字段。
-func encodeDebugResult(trace []byte, response wire.Response, output proto.Message) (debugapi.Result, error) {
-	result := debugapi.Result{TraceID: hex.EncodeToString(trace)}
+func encodeDebugResult(ctx context.Context, response wire.Response, output proto.Message) (debugapi.Result, error) {
+	result := debugapi.Result{TraceID: wire.TraceID(ctx)}
 	if response.Payload.SchemaID != "" {
 		if err := proto.Unmarshal(response.Payload.Bytes, output); err != nil {
 			return result, err
@@ -306,7 +303,7 @@ func encodeDebugResult(trace []byte, response wire.Response, output proto.Messag
 
 	if response.Err != nil {
 		response.Err = proto.CloneOf(response.Err)
-		response.Err.TraceId = trace
+		response.Err.TraceId = wire.TraceBytes(ctx)
 		raw, err := protojson.Marshal(response.Err)
 		if err != nil {
 			return result, err

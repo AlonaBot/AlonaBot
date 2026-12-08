@@ -2,7 +2,6 @@ package hook
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -44,9 +43,6 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 	h.pending.Add(1) // 与 closed 共用 mu，保证 Close 开始 Wait 后不再新增批次。
 	h.mu.Unlock()
 	var releases []func()
-	if span := tracing.From(ctx); span != nil {
-		releases = append(releases, span.Retain())
-	}
 	finish := func() {
 		for i := len(releases) - 1; i >= 0; i-- {
 			releases[i]()
@@ -78,11 +74,10 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 		releases = append(releases, parent.Begin())
 		snapshot = &router.Invocation{Definitions: parent.Definitions, ProfileID: parent.ProfileID, Root: parent.Root, PluginID: parent.PluginID,
 			Event: proto.CloneOf(parent.Event), DefaultTarget: proto.CloneOf(parent.DefaultTarget),
-			Chain: slices.Clone(parent.Chain), Scopes: slices.Clone(parent.Scopes), TraceID: slices.Clone(parent.TraceID), Depth: parent.Depth, SendForbidden: true}
+			Chain: slices.Clone(parent.Chain), Scopes: slices.Clone(parent.Scopes), Depth: parent.Depth, SendForbidden: true}
 	}
 	request := &pb.AfterSendRequest{Context: invocationContext(snapshot, true), Target: proto.CloneOf(target), Chain: proto.CloneOf(chain), Operation: op, EditedPlatformMessageId: editedMessageID(op, edited)}
-	trace, _ := hex.DecodeString(wire.TraceID(ctx)) // 追踪值由 Wire 生成并在可信 Context 中编码。
-	logger := slog.With("trace_id", hex.EncodeToString(trace))
+	logger := slog.With("trace_id", wire.TraceID(ctx))
 
 	// 3. complete、release 与 Runner 取消竞争同一次预留，只有获胜者负责最终归还。
 	var once sync.Once
@@ -95,12 +90,8 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 			stopCancellation()
 			request.Result, request.Error = proto.CloneOf(result), proto.CloneOf(safe)
 			// 批次从平台完成起拥有独立预算，调用者返回和取消均不撤销已接纳的观察。
-			observerCtx, cancel := context.WithTimeout(wire.WithTraceID(h.ctx, trace), h.opt.RequestTimeout)
-			if span := tracing.From(ctx); span != nil {
-				observerCtx = wire.WithCallTrace(observerCtx, span)
-			}
-			go func() {
-				defer finish()
+			lifetime, cancel := context.WithTimeout(h.ctx, h.opt.RequestTimeout)
+			tracing.Go(ctx, lifetime, func(observerCtx context.Context) {
 				defer cancel()
 				select {
 				case h.workers <- struct{}{}:
@@ -119,14 +110,15 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 						logger.WarnContext(observerCtx, fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
 						continue
 					}
-					hookCtx, span := tracing.Start(observerCtx, hookStep(candidate, "hook.after_send", target), trace)
-					safe := call(hookCtx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
-					span.End(tracing.Result(wire.Response{Err: safe}, nil))
-					if safe != nil {
-						logger.WarnContext(hookCtx, fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
-					}
+					h.execute(observerCtx, candidate, request.Target, nil, func(ctx context.Context, _ string) hookResult {
+						safe := call(ctx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
+						if safe != nil {
+							logger.WarnContext(ctx, fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
+						}
+						return hookResult{safe: safe}
+					})
 				}
-			}()
+			}, finish)
 		})
 	}
 	return complete, release, nil

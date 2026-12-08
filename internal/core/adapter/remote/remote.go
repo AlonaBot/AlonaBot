@@ -402,6 +402,13 @@ func (entry *instance) Stop(ctx context.Context) error {
 
 // Send 使用本实例的 Session 与代次发送消息，同时保留部分回执和远端错误。
 func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
+	return observeSend(ctx, wire.ServiceSend, target, func(ctx context.Context) (*pb.SendResult, *pb.ErrorInfo) {
+		return entry.send(ctx, target, chain)
+	})
+}
+
+// send 通过原 Session 和代次执行一次平台发送。
+func (entry *instance) send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
 	// 1. 读取本实例的运行快照，状态锁只保护本地读取。
 	p := entry.process
 	p.mu.Lock()

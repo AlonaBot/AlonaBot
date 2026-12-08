@@ -17,8 +17,13 @@ func WithTraceID(ctx context.Context, trace []byte) context.Context {
 
 // TraceID 返回当前可信 RPC 的十六进制追踪标识；后台调用没有业务 trace 时返回空串。
 func TraceID(ctx context.Context) string {
+	return hex.EncodeToString(TraceBytes(ctx))
+}
+
+// TraceBytes 返回当前可信标识的只读字节，用于协议帧中的关联字段。
+func TraceBytes(ctx context.Context) []byte {
 	trace, _ := ctx.Value(traceContextKey{}).([]byte)
-	return hex.EncodeToString(trace)
+	return trace
 }
 
 // CallTrace 将 Core 的采集引用随已验证的父调用交给子请求。
