@@ -1,6 +1,6 @@
 # AlonaBot 中文维护文档
 
-这里维护 Core、SDK 与协议的设计、架构、开发规范、接口参考和发行流程。安装、使用与组件开发指南见[文档入口](../index.md)。
+这里维护 Core、SDK 与协议的设计、架构、开发规范、教训、接口参考和发行流程。安装、使用与组件开发指南见[文档入口](../index.md)。
 
 - [AlonaBot 设计导读](concepts/README.md)
   - [进程模型](concepts/process-model.md)：组件进程、两种传输、休眠与同进程模式
@@ -37,6 +37,13 @@
   - [Core 状态库不写 SQL](standards/state-store.md)：Core 状态库经 GORM 读写，DDL 用 go:embed 读入
   - [包文档与注释](standards/comments.md)：包文档、文档注释、step 注释与空行
   - [测试提交规则](standards/tests.md)：只提交集成测试、协议编号检查与 SDK 的 `Example`
+
+- [开发教训](lessons/README.md)
+  - [组件激活检查依赖日志正文](lessons/activation-log-matching.md)：端到端测试仍等旧启动日志，发行检查超时
+  - [旧组件缺少配置热更新服务](lessons/configuration-service-compatibility.md)：应用配置时向旧 SDK 调用了尚未登记的服务
+  - [事务回滚丢失取消原因](lessons/transaction-cancellation.md)：事务结束错误掩盖正常退出
+  - [为测试在生产代码里加判空](lessons/test-only-nil-checks.md)：代理为测试检查正式装配始终提供的凭证登记表
+  - [SDK 重构时擅自改了命令 API](lessons/sdk-public-api-changes.md)：未经同意更换命令参数写法并新增方法，合并前撤回
 
 - [参考](reference/README.md)
   - [Core 管理 API 与运行机制](reference/management/README.md)

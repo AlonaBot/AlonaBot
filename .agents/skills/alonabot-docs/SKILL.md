@@ -13,6 +13,7 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 - 整体设计与设计理由：[设计导读](../../../docs/agent/concepts/README.md)，核心机制变化时同步。
 - 模块边界、依赖方向与状态归属：[架构地图](../../../docs/agent/architecture/README.md)。
 - Go 风格、注释与测试提交：[编码规范](../../../docs/agent/standards/README.md)。
+- 已发生的问题、漏检原因与现行防护：[开发教训](../../../docs/agent/lessons/README.md)。
 - 领域术语：[术语表](../../../docs/agent/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
 - 工具、命令、验证与 CI：[源码开发](../../../docs/agent/development/README.md)。
 - 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；Agent 契约：[Agent API](../../../docs/agent/reference/agent/README.md)。
