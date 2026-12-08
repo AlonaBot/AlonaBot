@@ -4,7 +4,7 @@ import (
 	"context"
 )
 
-// dataDir 从已就绪 Session 的 Bootstrap 读取持久数据目录；未就绪时 panic。
+// dataDir returns the persistent directory from Bootstrap and panics before the Session is ready.
 func dataDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {
@@ -18,7 +18,7 @@ func dataDir(ctx context.Context) string {
 	return active.ack.GetBootstrap().GetPluginDataDir()
 }
 
-// packageDir 从已就绪 Session 的 Bootstrap 读取包目录；未就绪时 panic，库模式返回空串。
+// packageDir returns the package directory from Bootstrap, or an empty string in library mode. It panics before readiness.
 func packageDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {

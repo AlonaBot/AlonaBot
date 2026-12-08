@@ -23,7 +23,7 @@ func (c *invocation) platformAction(to, name string, version uint32, params any)
 	return callAction(c.ctx, c.inbound, to, name, version, params, instance)
 }
 
-// callAction uses the active session to execute an action, preserving parent identity and partial results.
+// callAction uses the active Session to execute an action, preserving parent identity and partial results.
 func callAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, instance string) (json.RawMessage, error) {
 	// 1. Resolve and encode the action's target and parameters.
 	request, err := convert.ActionRequestToProto(to, name, version, params)
@@ -43,7 +43,7 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 		return nil, errcode.InvalidArgument.New("encode ActionRequest: " + err.Error())
 	}
 
-	// 2. Handler 保留父调用；后台只沿用任务 context 的取消和期限。
+	// 2. Preserve the parent call for handlers. Background tasks supply their own cancellation and deadline.
 	call := wire.Request{Target: wire.ServiceAction, Payload: payload}
 	if parent != nil {
 		call.ParentCallID = parent.CallID
@@ -51,7 +51,7 @@ func callAction(ctx context.Context, parent *wire.Inbound, to string, name strin
 	}
 	response, callError := session.Call(ctx, call)
 
-	// 3. 先解码有效 JSON 结果，再保留同时返回的安全错误。
+	// 3. Decode any result before returning the safe error that may accompany it.
 	var result json.RawMessage
 	if response.Payload.SchemaID != "" {
 		decoded := &pb.ActionResponse{}

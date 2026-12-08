@@ -213,6 +213,11 @@ func (b *commandRoute[C]) Description(text string) *commandRoute[C] {
 // UsageKey uses the given translation key for invalid command arguments.
 //
 //	p.Command("set").UsageKey("commands.set.usage").Handle(set)
+//
+// key must exist in the component's translation catalog. For this example,
+// include the following entry in i18n/en-US.json:
+//
+//	{"messages":{"commands.set.usage":"Usage: /set <key>"}}
 func (b *commandRoute[C]) UsageKey(key string) *commandRoute[C] {
 	b.state.UsageKey(key)
 	return b

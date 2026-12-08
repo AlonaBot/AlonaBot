@@ -81,7 +81,7 @@ type AccountContext struct{ accountContext }
 // AccountPreEventContext exposes the account event and lets a hook stop dispatch.
 type AccountPreEventContext struct{ accountContext }
 
-// RuleContext exposes the incoming event, session, and match to route predicates.
+// RuleContext exposes the incoming event, chat and match to route predicates.
 // Rules should not produce side effects.
 type RuleContext struct {
 	callContext
@@ -90,16 +90,16 @@ type RuleContext struct {
 	incomingText
 }
 
-// RPCContext 提供可信直接调用方、继承身份与会话操作，父调用绑定仅在 Handler 内有效。
+// RPCContext exposes the direct caller and any inherited chat identity during an RPC handler.
 type RPCContext struct{ conversationContext }
 
-// ToolContext 提供工具回调期间的可信调用方、继承身份和会话操作。
+// ToolContext exposes caller identity and any inherited chat during a tool callback.
 type ToolContext struct{ conversationContext }
 
-// TaskContext 提供调度事件和显式目标操作。
+// TaskContext exposes the scheduled event and message operations that take explicit targets.
 type TaskContext struct{ messageContext }
 
-// SubscriptionContext 提供订阅期间的配置、日志和显式目标操作。
+// SubscriptionContext exposes config, logging and explicit-target operations for a subscription callback.
 type SubscriptionContext struct{ messageContext }
 
 // PreEventContext exposes a conversation event and propagation control before dispatch.
@@ -108,10 +108,10 @@ type PreEventContext struct {
 	incomingMessage
 }
 
-// BeforeSendContext 提供发送前 Hook 的调用信息与编辑句柄。
+// BeforeSendContext exposes the outbound call's identity and any message reference being edited.
 type BeforeSendContext struct{ outboundContext }
 
-// AfterSendContext 提供发送后 Hook 的调用信息与编辑句柄。
+// AfterSendContext exposes the completed outbound call's identity and any message reference edited.
 type AfterSendContext struct{ outboundContext }
 
 // ContinuationContext exposes replies and the event in a continuation, which may wait for another message.
@@ -139,35 +139,49 @@ var (
 	_ context.Context = (*ContinuationContext)(nil)
 )
 
-// Context 返回本次调用的取消与期限上下文，保留 Session 和父调用关联。
+// Context returns the call's context, including its component and parent call.
 func (c callContext) Context() context.Context { return c.call.ctx }
 
-// Deadline 返回本次调用的截止时刻。
+// Deadline returns the call's deadline and whether one is set.
 func (c callContext) Deadline() (time.Time, bool) { return c.Context().Deadline() }
 
-// Done 返回本次调用的取消通知。
+// Done returns the channel closed when the call's context ends.
 func (c callContext) Done() <-chan struct{} { return c.Context().Done() }
 
-// Err 返回本次调用的取消或超期错误。
+// Err reports why the call's context ended, or returns nil while it is active.
 func (c callContext) Err() error { return c.Context().Err() }
 
-// Value 返回本次调用携带的值。
+// Value returns the value associated with key in the call's context.
 func (c callContext) Value(key any) any { return c.Context().Value(key) }
 
-// Logger 返回附带本次调用身份的日志入口。
+// Logger returns the component logger with this call's trace, route and call ID.
 func (c callContext) Logger() *slog.Logger { return c.call.Logger() }
 
-// Config 返回本次调用冻结的完整插件配置。
+// Config returns the plugin configuration snapshot for this call.
+//
+//	limit := c.Config().Int("limit")
+//
+// The view includes any overrides for the profile Core selected. See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 func (c callContext) Config() config.Values { return c.call.Config() }
 
-// T 按触发者语言和 Core 默认语言格式化文案。
+// T formats a message from the plugin's translation catalog.
+//
+//	text := c.T("welcome", "user", displayName)
+//
+// Pass alternating argument names and values. T selects a locale using the
+// actor's locale first and Core's default locale second. A missing translation
+// uses the en-US source text. An unknown key is returned as text.
 func (c callContext) T(key string, args ...any) string { return c.call.T(key, args...) }
 
-// SendTo delivers content to sid with the current call's permissions.
+// SendTo delivers content to the chat identified by sid using the current call's permissions.
 //
-//	result, err := c.SendTo(session, message.Text("hello"))
+//	result, err := c.SendTo("mybot:group:42", message.Text("hello"))
 //
-// Pass at most one options value. Partial delivery can return a receipt and an error.
+// sid must be a chat SID, such as "mybot:group:42". Pass at most one options
+// value. An invalid SID or excess options returns [errcode.InvalidArgument].
+// Partial delivery can return a receipt and an error.
 func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
 	options, err := sendOptions(opts)
 	if err != nil {
@@ -180,7 +194,8 @@ func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Op
 //
 //	result, err := c.Edit(ref, message.Text("updated"))
 //
-// Among the official adapters, only Telegram supports editing.
+// Pass the message reference from a send receipt and the replacement content.
+// Core returns [errcode.Unsupported] if the target adapter does not support edits.
 func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult, error) {
 	return c.call.Edit(ref, m)
 }
@@ -189,35 +204,40 @@ func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult
 //
 //	result, err := c.Delete(ref)
 //
-// Among the official adapters, Telegram and OneBot 11 support deletion.
+// Pass 1 to 100 message references from the same chat and instance. Invalid
+// references fail with [errcode.InvalidArgument]. An adapter error can
+// accompany a receipt containing the results for individual messages.
 func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
 }
 
-// CallAction executes the platform action for a session or an adapter instance.
+// CallAction executes a platform action for a chat or adapter account.
 //
-//	body, err := c.CallAction(session, "example", 1, params)
+//	body, err := c.CallAction("mybot:group:42", name, version, params)
 //
-// An empty target uses the current identity according to the declaration's scope.
-// Partial results are returned alongside a platform error.
+// See [AdapterClient.CallAction] for how to choose a target, qualify the name,
+// and handle a result returned alongside a platform error.
 func (c messageContext) CallAction(to, name string, version uint32, params any) (json.RawMessage, error) {
 	return c.call.platformAction(to, name, version, params)
 }
 
-// Reply sends text and optional segments to the default session using its reply configuration.
+// Reply sends text and optional segments to the default chat using its reply settings.
 //
 //	err := c.Reply("received")
 //
-// A call without a default target returns NO_DEFAULT_TARGET.
+// The reply settings in Core can add a mention, quote or prefix. A call without
+// a default target returns [errcode.NoDefaultTarget].
 func (c conversationContext) Reply(text string, more ...message.Segment) error {
 	return c.call.Reply(text, more...)
 }
 
-// Send delivers content directly to the default session and preserves any partial result.
+// Send delivers content to the default chat and returns any available receipt.
 //
-//	result, err := c.Send(message.Text("hello"), send.Options{ReplyConfig: true})
+//	result, err := c.Send(message.Text("hello"))
 //
-// Pass at most one options value. A call without a default target returns NO_DEFAULT_TARGET.
+// Pass at most one options value. By default Send sends the given content
+// without applying reply settings. A missing default target returns
+// [errcode.NoDefaultTarget].
 func (c conversationContext) Send(m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
 	options, err := sendOptions(opts)
 	if err != nil {
@@ -238,26 +258,36 @@ func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
 	}
 }
 
-// Stream delivers text increments to the default session using its reply configuration.
+// Stream sends incremental text to the default chat using its reply settings.
 //
 //	results, err := c.Stream(next)
 //
-// next returns a text increment and io.EOF to finish. Failures preserve all available receipts.
+// next returns a text increment and can return [io.EOF] with its final text.
+// For a chat without edit support, Stream buffers the text until EOF. Its
+// receipts are in request order and can accompany an error. Pass a non-nil
+// callback and use its context to stop reading when the call is canceled.
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
 }
 
-// GetMessageFormats queries the outbound formats supported by the target session.
+// GetMessageFormats queries the formats the target chat can receive.
 //
 //	description, err := c.GetMessageFormats(c.Session())
 //
-// The result includes platform extensions and combination rules. The query uses
-// the current call's permissions.
+// Pass a chat SID. The result includes platform extensions and combination
+// rules. The query uses the current call's permissions and returns
+// [errcode.InvalidArgument] for an invalid SID.
 func (c conversationContext) GetMessageFormats(sid string) (*message.OutboundDescription, error) {
 	return c.call.getMessageFormats(sid)
 }
 
-// Adapter 返回绑定可信平台身份的客户端。
+// Adapter returns a client bound to the handler's trusted platform identity.
+//
+//	client, err := c.Adapter()
+//
+// Use the client within this callback. An absent adapter, instance or account
+// ID returns [errcode.NoDefaultTarget]. An expired handler returns
+// [errcode.FailedPrecondition].
 func (c conversationContext) Adapter() (*AdapterClient, error) { return c.call.Adapter() }
 
 // User returns the trusted user ID, or an empty string when the call has no actor.
@@ -265,7 +295,7 @@ func (c conversationContext) Adapter() (*AdapterClient, error) { return c.call.A
 //	user := c.User()
 func (c sessionView) User() string { return c.source.User() }
 
-// Session returns the trusted default session, or an empty string when the call has no target.
+// Session returns the trusted default chat's SID, or an empty string when there is no chat.
 //
 //	session := c.Session()
 func (c sessionView) Session() string { return c.source.Session() }
@@ -290,14 +320,16 @@ func (c sessionView) IsPrivate() bool { return c.source.IsPrivate() }
 //	group := c.IsGroup()
 func (c sessionView) IsGroup() bool { return c.source.IsGroup() }
 
-// Has checks the trusted actor against the given permission.
+// Has reports whether the trusted actor has any permission in p.
 //
 //	admin := c.Has(permission.Admin)
+//
+// An empty requirement, such as permission.Anyone, passes even when
+// there is no actor.
 func (c sessionView) Has(p permissionapi.Permission) bool { return c.source.Has(p) }
 
-// Event returns the event in the current callback view.
-//
-//	event := c.Event()
+// Event returns the event shared by the current invocation's callback views.
+// Treat it as read-only. Copy any fields or payload data you need to change.
 func (c eventView) Event() *message.Event { return c.source.Event() }
 
 // Text returns the text of a message.created event and an empty string for other events.
@@ -315,11 +347,17 @@ func (c RuleContext) CommandConsumed() bool { return c.call.CommandConsumed() }
 //	c.StopPropagation()
 func (c routeEventContext) StopPropagation() { c.call.StopPropagation() }
 
-// Continue schedules fn after the original handler succeeds.
+// Continue requests a separate callback after this handler returns successfully.
 //
-//	return c.Continue(replyLater)
+//	return c.Continue(func(next *sdk.ContinuationContext) error {
+//		return next.Reply("Finished the first step.")
+//	})
 //
-// A callback outside its original invocation cannot schedule a continuation.
+// Call Continue at most once from an active original handler with a trusted
+// actor and default chat. Otherwise it returns [errcode.FailedPrecondition].
+// A nil callback returns [errcode.InvalidArgument]. See [Starting a continuation].
+//
+// [Starting a continuation]: https://alonabot.github.io/en/docs/tutorial/conversation#continue-from-inside-a-handler
 func (c continuableEventContext) Continue(fn func(*ContinuationContext) error) error {
 	return c.call.Continue(fn)
 }
@@ -327,13 +365,16 @@ func (c continuableEventContext) Continue(fn func(*ContinuationContext) error) e
 // Match returns the entire regex match at index 0 followed by its capture groups.
 //
 //	match := c.Match()
+//
+// The slice shares storage with the current invocation. Copy it before editing.
 func (c *RegexContext) Match() []string { return c.call.Match() }
 
 // Match returns the entire regex match at index 0 followed by its capture groups.
 //
 //	groups := c.Match()
 //
-// For other routes it returns nil.
+// For other routes it returns nil. The slice shares storage with the current
+// invocation. Copy it before editing.
 func (c *RuleContext) Match() []string { return c.call.Match() }
 
 // StopPropagation stops dispatch of the current incoming event.
@@ -351,24 +392,37 @@ func (c *AccountPreEventContext) StopPropagation() { c.call.StopPropagation() }
 //	instance := c.Instance()
 func (c accountContext) Instance() string { return c.call.event.GetAdapterInstanceId() }
 
-// Caller 返回 Core 下发的直接调用插件 ID；Core 直接调用时为空。
+// Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
 func (c *RPCContext) Caller() string { return c.call.Caller() }
 
-// Caller 返回 Core 下发的直接调用方插件 ID。
+// Caller returns the direct caller's plugin ID supplied by Core.
 func (c *ToolContext) Caller() string { return c.call.Caller() }
 
-// Reentrant 报告可信祖先链是否已包含本工具所属插件。
+// Reentrant reports whether the call ancestry already includes this tool's plugin.
 func (c *ToolContext) Reentrant() bool { return c.call.Reentrant() }
 
-// Event 返回本次任务的调度事件。
+// Event returns the scheduling event shared by this invocation.
+// Copy any fields or payload data you need to change.
 func (c *TaskContext) Event() *message.Event { return c.call.Event() }
 
-// Wait waits for the next message from the same user and session.
+// Wait receives the next message from the same actor in the same chat.
 //
-//	next, err := c.Wait(time.Minute)
+//	answer, err := c.Wait(time.Minute)
 //
-// It returns a view of the new event with the current configuration revision and
-// lifetime. A timeout or cancellation returns an error.
+// Wait requires an active continuation and returns [errcode.FailedPrecondition]
+// otherwise. It rounds timeout down to whole milliseconds. The rounded value
+// must be at least 1 and at most the smaller of Core's configured limit and
+// 4,294,967,295 milliseconds. An out-of-range value returns [errcode.InvalidArgument].
+//
+// The returned context represents the new event and keeps the continuation's
+// lifetime and config snapshot. If the wait expires, Core returns
+// [errcode.DeadlineExceeded].
+// An existing waiter for the same actor and chat returns [errcode.AlreadyExists].
+// Canceling the continuation also ends the wait.
+//
+// See [Waiting for the next message].
+//
+// [Waiting for the next message]: https://alonabot.github.io/en/docs/tutorial/conversation#wait-for-the-next-message
 func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	return c.call.Wait(timeout)
 }
@@ -376,10 +430,10 @@ func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext,
 // EditingRef returns the message reference being edited, or an empty string for a send.
 func (c outboundContext) EditingRef() string { return c.call.editingRef() }
 
-// messages 构造共享本次调用状态的消息上下文。
+// messages builds a message context that shares this invocation's state.
 func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }
 
-// conversation adds the trusted session view to message and call operations.
+// conversation adds the trusted chat view to message and call operations.
 func (c *invocation) conversation() conversationContext {
 	return conversationContext{c.messages(), sessionView{c}}
 }
@@ -389,17 +443,17 @@ func (c *invocation) eventView() eventContext {
 	return eventContext{c.conversation(), eventView{c}}
 }
 
-// commandView 构造命令 Handler 的上下文，保留底层事件和调用状态。
+// commandView exposes command operations on the shared invocation.
 func (c *invocation) commandView() *CommandContext {
 	return &CommandContext{c.handlerView()}
 }
 
-// continuationView 构造延续 Handler 的上下文，保留底层事件和调用状态。
+// continuationView exposes the event and message text to a continuation.
 func (c *invocation) continuationView() *ContinuationContext {
 	return &ContinuationContext{c.eventView(), incomingMessage{incomingText{c}}}
 }
 
-// routeEventView exposes session tools, propagation, and continuation to the event route.
+// routeEventView exposes chat operations, propagation and continuation to the event route.
 func (c *invocation) routeEventView() routeEventContext {
 	return routeEventContext{continuableEventContext{c.eventView()}}
 }

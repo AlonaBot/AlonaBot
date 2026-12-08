@@ -15,13 +15,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// collectTools 向本次注册写入冻结工具及其子插件归属，返回全部声明错误。
+// collectTools freezes tool descriptors and their owning subplugins, returning all registration errors together.
 func collectTools(root *Plugin, reg *registration) error {
 	schemas := root.binding.Resources.ServiceSchemas
 	seen := make(map[string]bool, len(root.tools))
 	var failures []error
 
-	// 1. 根插件和子插件共享稳定短名，校验前先拒绝重名。
+	// 1. Reject duplicate short names across the root plugin and subplugins.
 	for _, pending := range root.tools {
 		if seen[pending.Name] {
 			failures = append(failures, errcode.AlreadyExists.Errorf("tool %q registered twice", pending.Name))
@@ -38,20 +38,20 @@ func collectTools(root *Plugin, reg *registration) error {
 		reg.subPlugins[tool.Descriptor.GetRouteId()] = tool.SubID
 	}
 
-	// 2. SDK 与 Core 使用同一份工具 REGISTER 校验。
+	// 2. Validate the descriptors with the same REGISTER rules Core uses.
 	registration := &pb.Register{CandidateConfigJson: "{}"}
 	appendToolRoutes(reg, registration)
 	return errors.Join(append(failures, validate.Register(registration))...)
 }
 
-// appendToolRoutes 向 registration.Routes 追加冻结的工具描述副本，保留既有路由。
+// appendToolRoutes appends copies of the frozen descriptors to registration.Routes.
 func appendToolRoutes(reg *registration, registration *pb.Register) {
 	for _, tool := range reg.tools {
 		registration.Routes = append(registration.Routes, proto.CloneOf(tool.Descriptor))
 	}
 }
 
-// toolHandler 索引工具路由，命中时解包并执行工具回调。
+// toolHandler indexes the tool routes and dispatches a matching request.
 func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]toolRoute, len(reg.tools))
 	for _, tool := range reg.tools {
@@ -67,9 +67,9 @@ func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.R
 	}
 }
 
-// invokeTool 验证独立的工具载荷，并在有效父调用内执行回调；支持有效 JSON 结果和业务错误同帧返回。
+// invokeTool validates the input and runs the tool callback. A valid JSON result can accompany a business error.
 func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool toolRoute) (response wire.Response) {
-	// 1. 只有与当前路由及其输入契约一致的 Core 请求可以进入工具。
+	// 1. Match Core's request to this route and validate its input contract before calling the tool.
 	request := &pb.ToolInvocation{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -82,7 +82,7 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool invocation has an invalid caller plugin ID")
 	}
 
-	// 2. 绑定可信身份及子插件配置作用域，确保回调退出即撤销父调用。
+	// 2. Bind trusted identity and config to the callback. End the parent call when the callback exits.
 	ctx, cancel := context.WithCancel(ctx)
 	trusted := request.GetContext()
 	pluginID, _, _ := registry.Runtime(ctx)
@@ -106,7 +106,7 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 		}
 	}()
 
-	// 3. 按输出 Schema 回复；工具业务失败仍可附带已校验的结果。
+	// 3. Encode the result with the declared output schema and attach any safe business error.
 	encoded, err := tool.Invoke(&ToolContext{c.conversation()}, request.GetArgumentsJson(), finish)
 	return invocationResponse(c, descriptor, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, encoded, err, "tool")
 }

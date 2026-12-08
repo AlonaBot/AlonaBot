@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
+// migrationState gives Plugin the embedded methods dbhook uses to find its registered migrators.
 type migrationState = dbhook.State
 
 type httpRegistrationState = registry.HTTPState
@@ -48,12 +49,11 @@ type httpRegistrationState = registry.HTTPState
 //
 // # Lifecycle
 //
-// [Plugin.OnConfigLoad], [Plugin.OnStart], [Plugin.OnReady] and
-// [Plugin.OnActivated] run in this order on every start, [Plugin.OnSleep] and
-// [Plugin.OnStop] on shutdown. Each callback can be registered once. See
-// [Lifecycle callbacks].
-//
-// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
+// On a successful start, Core configuration is prepared with
+// [Plugin.OnConfigLoad], then [Plugin.OnStart], [Plugin.OnReady] and
+// [Plugin.OnActivated] run in that order. Idle shutdown runs [Plugin.OnSleep]
+// before [Plugin.OnStop]. A startup failure can end the run without calling
+// [Plugin.OnStop]. Register each callback at most once.
 type Plugin struct {
 	migrationState
 	httpRegistrationState
@@ -154,37 +154,29 @@ func (p *Plugin) callback(name string) {
 //		return nil
 //	})
 //
-// Use it to validate configuration, load data and open connections. An error or a
-// timeout makes the start fail; during an update, the previous version stays
-// active.
+// Use it to validate configuration and load data. An error or timeout fails
+// startup before Core activates the candidate. Manage temporary resources
+// within the callback. Open resources that rely on [Plugin.OnStop] in
+// [Plugin.OnActivated].
 //
-// Sending messages is not possible yet. ctx ends when fn returns, so do not keep
-// it for background work.
+// Use ctx for startup work only. It is canceled when the phase ends or its
+// deadline expires. Calls that send messages require activation.
 func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart"); p.onStart = fn }
 
 // OnReady registers fn to run after [Plugin.OnStart], before the plugin becomes
 // ready to receive messages.
 //
-//	var stop context.CancelFunc
-//	p.OnReady(func(context.Context) error {
-//		ctx, cancel := context.WithCancel(context.Background())
-//		stop = cancel
-//		go watch(ctx)
-//		return nil
-//	})
-//	p.OnStop(func(context.Context) error {
-//		stop()
-//		return nil
+//	p.OnReady(func(ctx context.Context) error {
+//		return checkUpstream(ctx)
 //	})
 //
-// Use it to start background goroutines, and stop them in [Plugin.OnStop]. At this
-// point an update is already committed, so an error does not restore the previous
-// version.
+// Use fn for readiness checks. An error or a readiness timeout fails
+// activation. During an update Core has already committed the candidate.
 //
-// As in OnStart, sending messages is not possible yet and ctx ends when fn
-// returns. See [Background goroutines].
-//
-// [Background goroutines]: https://alonabot.github.io/en/docs/advanced/hooks#background-goroutines
+// ctx ends when the readiness phase finishes or its deadline expires. The SDK
+// may still be acknowledging activation after fn returns. Clean up resources
+// used by fn within the callback. Use [Plugin.OnActivated] for background
+// work that sends messages or must be stopped by [Plugin.OnStop].
 func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady"); p.onReady = fn }
 
 // OnActivated registers fn to run in the background on every start, once the
@@ -210,23 +202,29 @@ func (p *Plugin) OnActivated(fn func(context.Context)) {
 	p.onActivated = fn
 }
 
-// OnSleep registers fn to run when an idle plugin is about to hibernate, before
-// [Plugin.OnStop]. Any other shutdown skips it.
+// OnSleep registers fn to run before [Plugin.OnStop] during idle shutdown.
 //
-// Both callbacks share one deadline, carried by ctx. An error is logged and does
-// not prevent hibernation. On wake-up, OnStart, OnReady and
-// OnActivated run again.
+//	p.OnSleep(func(ctx context.Context) error {
+//		return savePendingWork(ctx)
+//	})
+//
+// Both callbacks share the stop deadline, carried by ctx. An error is logged
+// and shutdown continues. A plugin can register this callback once.
 func (p *Plugin) OnSleep(fn func(context.Context) error) { p.callback("OnSleep"); p.onSleep = fn }
 
-// OnStop registers fn to run when the plugin shuts down.
+// OnStop registers fn for the plugin Session's shutdown path.
 //
 //	p.OnStop(func(ctx context.Context) error {
 //		client.CloseIdleConnections()
 //		return nil
 //	})
 //
-// Use it to stop background goroutines and close connections; the SDK closes the
-// managed database itself. ctx carries the shutdown deadline, after which the SDK
+// The SDK enters that path when Core sends STOPPING or when the connection is
+// lost after activation. Preparation or activation can fail before shutdown
+// runs.
+//
+// Use fn to stop background goroutines and close connections. The SDK closes
+// the managed database. ctx carries the shutdown deadline, after which the SDK
 // stops waiting for fn. An error is logged and shutdown continues.
 func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); p.onStop = fn }
 
@@ -249,7 +247,16 @@ func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); 
 // to use instead. It can run many times on the same input, so it must be a pure
 // transformation without side effects. An error rejects the configuration.
 //
-// [Plugin.Config] is not available inside fn.
+// The rename in the example can change a candidate. On a normal resume, the
+// final configuration after the callback and corrections must match the stored
+// configuration. A change on resume fails with FAILED_PRECONDITION.
+//
+// Respond to ctx cancellation. The SDK discards results that arrive after
+// cancellation or timeout. A panic in fn terminates the process running it.
+//
+// Use raw to read the candidate configuration. During startup the base
+// configuration is not yet available. During a config update [Plugin.Config]
+// still returns the currently active values.
 func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.RawMessage, error)) {
 	p.callback("OnConfigLoad")
 	p.onConfigLoad = fn
@@ -386,9 +393,7 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 //
 // The match is unanchored: use ^ and $ to match the whole text, and (?i) to ignore
 // case. In the handler, [RegexContext.Match] returns the full match followed by
-// the captured groups. See [Regular expressions].
-//
-// [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#regular-expressions
+// the captured groups.
 func (r *Plugin) Regex(expr string) *RegexBuilder {
 	return r.scope.regex(expr)
 }
@@ -401,10 +406,7 @@ func (r *Plugin) Regex(expr string) *RegexBuilder {
 //	})
 //
 // The text of a message is all its text segments joined together, without trimming
-// spaces. Matching is case-sensitive unless the builder's IgnoreCase is set. See
-// [Match content].
-//
-// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
+// spaces. Matching is case-sensitive unless the builder's IgnoreCase is set.
 func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 	return r.scope.keyword(patterns...)
 }
@@ -462,10 +464,7 @@ func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 // the payload of eventType.
 //
 // Two handlers for the same event need different route IDs, set with
-// [EventBuilder.ID]; otherwise the plugin fails to start. See [Other events] for
-// the payload of each event.
-//
-// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
+// ID on the builder. Duplicate route IDs fail registration.
 func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }

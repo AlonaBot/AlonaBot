@@ -6,7 +6,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// startHTTP 在准备阶段启动已声明的 Listener；零路由时不占用端口。
+// startHTTP starts the listener during preparation when there are registered routes.
 func (l launch) startHTTP(boot *pb.Bootstrap) error {
 	if l.http == nil {
 		return nil
@@ -14,14 +14,14 @@ func (l launch) startHTTP(boot *pb.Bootstrap) error {
 	return l.http.start(boot)
 }
 
-// reportHTTP 在已有 Listener 时登记其端点。
+// reportHTTP records the bound HTTP endpoint if this launch has a listener.
 func (l launch) reportHTTP(reg *pb.Register) {
 	if l.http != nil {
 		l.http.report(reg)
 	}
 }
 
-// closeHTTP 在截止时间内关闭本次启动的 Listener。
+// closeHTTP closes the launch's listener within the given deadline.
 func (l launch) closeHTTP(deadline time.Time) {
 	if l.http != nil {
 		l.http.close(deadline)

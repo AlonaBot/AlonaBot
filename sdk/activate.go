@@ -15,39 +15,39 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// activation 跟踪激活、ready gate 与当前 Session 的生命周期回调。
+// activation coordinates the Session's transition from prepared to ready and through shutdown.
 type activation struct {
 	l             launch
-	ack           *pb.HelloAck // 握手结果，提供 Session ID、协商版本与 Bootstrap
+	ack           *pb.HelloAck // supplies the Session ID, negotiated protocol and Bootstrap
 	onReady       func(context.Context) error
 	onActivated   func(context.Context)
-	activatedDone chan struct{} // 在 readyMu 内发布，回调返回时关闭。
+	activatedDone chan struct{} // published under readyMu and closed when OnActivated returns
 	onSleep       func(context.Context) error
 	onStop        func(context.Context) error
-	sess          *wire.Session // 激活后使用的 Session
+	sess          *wire.Session // owns the connection after preparation
 
-	readyMu sync.Mutex    // 同步激活结果发布与首条业务准入
-	ready   atomic.Bool   // ready gate：ACTIVATED 完整写出后才为 true
-	readyCh chan struct{} // ready gate 打开时关闭
-	started atomic.Bool   // 已收到 ACTIVATE
-	// failOnce 保证只报告第一个激活失败。
+	readyMu sync.Mutex    // serializes the ACTIVATED write and ready publication with request admission
+	ready   atomic.Bool   // true only after ACTIVATED has been written and until stopping begins
+	readyCh chan struct{} // closed once activation has succeeded
+	started atomic.Bool   // latches the first ACTIVATE frame
+	// failOnce publishes only the first activation failure.
 	failOnce sync.Once
-	// failErr 容量 1，接收激活失败的原因。
+	// failErr holds one failure so the publisher can proceed before waitReady receives it.
 	failErr chan error
 
-	// lifetime 在 STOPPING、断链或进程停止时取消；后台工作应监听它。
+	// lifetime is canceled when the Session stops. Background work should observe it.
 	lifetime context.Context
-	// stopLifetime 取消 lifetime。
+	// stopLifetime cancels the background context.
 	stopLifetime context.CancelFunc
-	stopping     atomic.Bool // 已收到 STOPPING
-	// shutdownOnce 保证 OnStop 与关闭流程只执行一次。
+	stopping     atomic.Bool // latches the first STOPPING frame
+	// shutdownOnce runs the shutdown sequence at most once.
 	shutdownOnce sync.Once
-	finished     chan struct{} // OnStop 结束（或超时）、Session 关闭后关闭
+	finished     chan struct{} // closed after shutdown callbacks finish or time out and the Session closes
 }
 
-// admit 在读循环中同步检查 Core 的业务请求：ready gate 打开之前一律拒绝。
+// admit rejects inbound business requests until the Session is ready.
 func (a *activation) admit(*wire.Inbound) *pb.ErrorInfo {
-	// writer 完整写出 ACTIVATED 后，先等待 ready 发布再决定首条请求准入。
+	// Wait for publication if the peer can already see ACTIVATED.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
 	if !a.ready.Load() {
@@ -56,12 +56,12 @@ func (a *activation) admit(*wire.Inbound) *pb.ErrorInfo {
 	return nil
 }
 
-// fail 报告第一个激活失败，之后的调用被忽略。
+// fail publishes the first activation error to waitReady.
 func (a *activation) fail(err error) {
 	a.failOnce.Do(func() { a.failErr <- err })
 }
 
-// control 在读循环中同步处理控制帧；OnReady 在独立 goroutine 中运行，不阻塞读循环。
+// control dispatches validated lifecycle frames on the read loop.
 func (a *activation) control(env *pb.Envelope) error {
 	msg, err := validate.DecodeControl(env)
 	if err != nil {
@@ -81,9 +81,10 @@ func (a *activation) control(env *pb.Envelope) error {
 		if a.stopping.Swap(true) {
 			return errors.New("duplicate STOPPING")
 		}
-		// 在读循环中同步关闭 ready gate：此后到达的业务请求一律被拒绝。
-		// STOPPING 可能紧跟 ACTIVATED 到达：持 readyMu 等 ready 发布完成，否则发布会重新打开 gate，
-		// shutdown 也可能抢在发布前关闭 Session，使已激活的插件被当作激活失败。
+
+		// Close admission on the read loop so later requests cannot start.
+		// Take readyMu before closing the gate so an in-flight ACTIVATED write can
+		// publish readiness and register its callback before shutdown proceeds.
 		a.readyMu.Lock()
 		a.ready.Store(false)
 		a.readyMu.Unlock()
@@ -93,9 +94,9 @@ func (a *activation) control(env *pb.Envelope) error {
 	return fmt.Errorf("unexpected %s during activation", env.GetKind())
 }
 
-// runOnReady 在 ACTIVATE 给出的期限内执行 OnReady；用户函数不响应 ctx 时由 watchdog 判定失败。
+// runOnReady reports an OnReady error or timeout, or opens admission after acknowledging activation.
 func (a *activation) runOnReady(m *pb.Activate) {
-	// 1. 在 ACTIVATE 给出的截止前执行 OnReady（如有）；失败或超时报告 SESSION_ERROR。
+	// 1. Run OnReady within the ACTIVATE deadline. Bound the wait even if user code ignores cancellation.
 	const phase = "OnReady"
 	observedAt := time.Now()
 	deadline := time.UnixMilli(m.GetOnReadyDeadlineUnixMs())
@@ -126,7 +127,7 @@ func (a *activation) runOnReady(m *pb.Activate) {
 		return
 	}
 
-	// 2. 写出与 ready 发布对准入串行化，避免对端已收到 ACTIVATED 而本地仍误拒请求。
+	// 2. Hold readyMu across the ACTIVATED write and ready publication so the first request can enter.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
 	if err := a.sess.SendControlSync(pb.FrameKind_FRAME_KIND_ACTIVATED, &pb.Activated{GenerationId: m.GetGenerationId(), Ready: true}); err != nil {
@@ -135,7 +136,7 @@ func (a *activation) runOnReady(m *pb.Activate) {
 	}
 	a.ready.Store(true)
 
-	// 3. 业务门禁打开后登记异步回调，使紧随其后的停止能够等到它退出。
+	// 3. Track OnActivated before releasing readyMu so an immediate STOPPING can wait for it.
 	if a.onActivated != nil && a.l.runtime.beginCallback() {
 		a.activatedDone = make(chan struct{})
 		go func() {
@@ -151,9 +152,9 @@ func (a *activation) runOnReady(m *pb.Activate) {
 	close(a.readyCh)
 }
 
-// reportFailure 发送 SESSION_ERROR(ON_READY)（只含安全消息）后关闭 Session。
+// reportFailure sends only the safe message to Core and returns the local cause to waitReady.
 func (a *activation) reportFailure(code pb.ErrorCode, safe string, cause error) {
-	// 错误帧写出、Session 关闭与原始原因发布必须完成后才允许激活等待返回。
+	// Hold readyMu until the failure is published so waitReady cannot mistake the close for a lost connection.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
 	env, err := wire.ControlEnvelope(a.ack.GetSessionId(), a.ack.GetChosenMinor(), a.l.pluginID, pb.FrameKind_FRAME_KIND_SESSION_ERROR,
@@ -170,19 +171,19 @@ func (a *activation) reportFailure(code pb.ErrorCode, safe string, cause error) 
 	}
 }
 
-// onStopBudget 限制断链（未收到 STOPPING）时留给 OnStop 与资源关闭的时间。
+// onStopBudget bounds shutdown when the connection closes without STOPPING.
 var onStopBudget = 4 * time.Second
 
-// shutdown 关闭 ready gate 并取消 lifetime，用独立 context 在停止截止前执行关闭回调。
-// IDLE 先执行 OnSleep，再执行 OnStop；看门狗使用同一截止，最后关闭 Session。只执行一次。
+// shutdown closes admission and runs shutdown once, using the given deadline for all waits.
+// On idle shutdown it calls OnSleep before OnStop.
 func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 	a.shutdownOnce.Do(func() {
-		// 1. 关闭 ready gate 并取消 lifetime，不再接受新业务。
+		// 1. Stop accepting work and cancel the background context.
 		a.ready.Store(false)
 		a.stopLifetime()
 		go a.l.closeHTTP(deadline)
 
-		// 2. 给已取消的激活回调留出原停止预算，逾期继续关闭。
+		// 2. Give OnActivated the remaining stop budget to exit before starting shutdown callbacks.
 		a.readyMu.Lock()
 		activatedDone := a.activatedDone
 		a.readyMu.Unlock()
@@ -196,7 +197,7 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 			timer.Stop()
 		}
 
-		// 3. 关闭回调共享独立的截止 context，最多等到 deadline。
+		// 3. Run shutdown callbacks with a fresh deadline context, then close HTTP and database resources.
 		ctx, cancel := context.WithDeadline(a.l.runtime.ctx, deadline)
 		done := make(chan struct{})
 		if !a.l.runtime.beginCallback() {
@@ -226,14 +227,13 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 			componentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
 		}
 
-		// 4. 关闭 Session 并通知 serve 返回。
+		// 4. Close the Session and release serve.
 		_ = a.sess.Close()
 		close(a.finished)
 	})
 }
 
-// serve 在激活之后等待停止：收到 STOPPING 时按其截止执行 OnStop 后正常返回；
-// 断链或 Core 消失时立即停止新工作，在 onStopBudget 内执行 OnStop 后返回错误（不重连）。
+// serve returns after a requested stop, or shuts down and returns the transport error if Core disconnects.
 func serve(sess *wire.Session, a *activation) error {
 	select {
 	case <-a.finished:
@@ -248,7 +248,7 @@ func serve(sess *wire.Session, a *activation) error {
 	return fmt.Errorf("connection to Core lost: %w", sess.Err())
 }
 
-// currentSession 返回所属组件已激活且未关闭的 Session，不可用时返回 FailedPrecondition。
+// currentSession returns the ready Session for ctx, or FailedPrecondition when unavailable.
 func currentSession(ctx context.Context) (*wire.Session, error) {
 	runtime := componentFor(ctx)
 	if runtime == nil {
@@ -266,8 +266,8 @@ func currentSession(ctx context.Context) (*wire.Session, error) {
 	}
 }
 
-// activate 在 PREPARED 之后启动 Session，等待 ACTIVATE、执行 OnReady 并写出 ACTIVATED。
-// 返回时 ready gate 已打开；失败时已向 Core 报告并关闭 Session。之后用 serve 等待停止。
+// activate starts the prepared Session and waits for activation to succeed.
+// On failure it returns an error and closes the database. On success, serve owns the stop path.
 func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *registration) (session *wire.Session, active *activation, err error) {
 	defer func() {
 		if err != nil {
@@ -287,15 +287,15 @@ func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *re
 		l.http.activate(a)
 	}
 	l.runtime.active.Store(a)
-	a.sess.Start() // a.sess 赋值之后再启动，回调中使用的指针一定有效
+	a.sess.Start() // publish the Session before the read loop can invoke callbacks
 	if err := a.waitReady(); err != nil {
 		return nil, nil, err
 	}
 	return a.sess, a, nil
 }
 
-// waitReady 等待激活结果。激活后立刻停止时 Session 关闭与 ready 可能同时就绪，
-// 这时已写出 ACTIVATED，按激活成功返回，由 serve 走正常的停止路径。
+// waitReady returns the published activation outcome even if the connection closes immediately afterward.
+// A successful activation leaves shutdown to serve.
 func (a *activation) waitReady() error {
 	select {
 	case <-a.readyCh:
@@ -305,7 +305,7 @@ func (a *activation) waitReady() error {
 		return err
 	case <-a.sess.Done():
 	}
-	// 发送错误帧也可能关闭 Session，先等待激活结果发布完成。
+	// Synchronize with the publisher before interpreting a connection close as a failure.
 	a.readyMu.Lock()
 	defer a.readyMu.Unlock()
 	select {
@@ -320,7 +320,7 @@ func (a *activation) waitReady() error {
 	return fmt.Errorf("session closed before activation: %w", a.sess.Err())
 }
 
-// runStopCallback 隔离单个关闭回调的错误与 panic，让后续关闭继续执行。
+// runStopCallback logs callback failures and recovers panics so shutdown can continue.
 func runStopCallback(ctx context.Context, phase string, fn func(context.Context) error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -334,7 +334,7 @@ func runStopCallback(ctx context.Context, phase string, fn func(context.Context)
 	}
 }
 
-// checkServiceCapabilities 核对已注册 Service 所需的 v1 协议能力，缺少任一能力时拒绝激活。
+// checkServiceCapabilities rejects registered services that need a version 1 capability Core did not negotiate.
 func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
 	for _, service := range reg.services {
 		required := []string{}

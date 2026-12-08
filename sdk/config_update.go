@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// prepareComponentConfig 让插件与 Adapter 共用配置阶段的回调、校正和恢复约束。
+// prepareComponentConfig validates plugin or adapter configuration within Core's configuration budget.
 func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.Prepared, error) {
 	ctx, cancel := context.WithTimeout(l.runtime.ctx, time.Duration(boot.GetPhaseLimits().GetConfigMs())*time.Millisecond)
 	defer cancel()
@@ -34,7 +34,7 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.
 			return loaded, err
 		}
 	}
-	// 开发代次重新读取编辑文件；普通恢复须保持已确认配置。
+	// Development generations read edited configuration again. A normal resume keeps the confirmed values.
 	restart := boot.GetDatabaseDescriptor().GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME && !strings.HasPrefix(boot.GetGenerationId(), "dev:")
 	prepared, err := config.Prepare(ctx, loader, root.binding.Resources.ConfigSchema, []byte(boot.GetCandidateConfigJson()), restart)
 	if err != nil {
@@ -47,14 +47,14 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.
 	return prepared, nil
 }
 
-// configUpdate 保留操作的原始输入、候选值和最新响应，由 Plugin.configMu 保护。
+// configUpdate holds the original request, candidate and latest response under Plugin.configMu.
 type configUpdate struct {
 	request  *pb.ConfigUpdateRequest
 	prepared config.Prepared
 	result   *pb.ConfigUpdateResponse
 }
 
-// updateConfig 串行执行 Session 内的配置准备、应用、丢弃与查询，同一操作 ID 保留处理结果。
+// updateConfig serializes configuration operations and retains the outcome by operation ID within the Session.
 func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.ConfigUpdateRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
@@ -90,8 +90,8 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 	return adapterResponse(update.result, nil)
 }
 
-// prepareConfigUpdate 依据当前修订准备配置候选；只在准备成功后写入 p.configUpdates。
-// 已存在的 OperationId 仅在输入一致时复用结果。调用方须持有 p.configMu。
+// prepareConfigUpdate records a candidate only after preparation succeeds against the current revision.
+// Reusing an operation ID requires identical input. The caller holds p.configMu.
 func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpdateRequest, update *configUpdate) wire.Response {
 	if update != nil {
 		if update.request.BaseRevision != request.BaseRevision || update.request.Revision != request.Revision || update.request.ConfigJson != request.ConfigJson {
@@ -100,13 +100,13 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 		return adapterResponse(update.result, nil)
 	}
 
-	// 1. 校验准备操作的基准修订，禁止从旧配置建立候选。
+	// 1. Require a current base revision before preparing a candidate.
 	current := p.configState.Load()
 	if current.revision != request.BaseRevision || request.Revision != request.BaseRevision+1 {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "base revision is not the current config revision")
 	}
 
-	// 2. 交付加载回调并校正候选，按新旧配置决定应用方式。
+	// 2. Give the loader the candidate, then compare corrected values with the current values to determine how to apply them.
 	schema := p.binding.Resources.ConfigSchema
 	if len(schema) == 0 {
 		schema = []byte("{}")
@@ -131,7 +131,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 
-	// 3. 记下候选和校正回执，供后续应用、丢弃或查询复用。
+	// 3. Retain the candidate and corrections for apply, discard and status requests.
 	result := &pb.ConfigUpdateResponse{State: "prepared", Mode: string(mode), ConfigJson: string(prepared.JSON), ChangedPaths: paths, Revision: request.Revision}
 	if mode == configschema.ReloadNone {
 		result.Revision = current.revision
@@ -143,8 +143,8 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 	return adapterResponse(result, nil)
 }
 
-// applyConfigUpdate 在 p.configMu 保护下应用预备候选，拒绝旧修订和要求重启的候选。
-// 热更新失败时记录失败原因并保留原配置快照，已完成的操作返回原结果。
+// applyConfigUpdate applies a prepared candidate with p.configMu held.
+// Stale or restart-required candidates fail. A rejected hot update records the failure without replacing the snapshot.
 func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wire.Response {
 	if update.result.State != "prepared" {
 		return adapterResponse(update.result, nil)
@@ -158,14 +158,14 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 	}
 
 	if update.result.Mode == string(configschema.ReloadHot) {
-		// 1. 基于新基础配置重建现有 Profile 视图，此时仍保留旧快照。
+		// 1. Build new profile views from the candidate base while readers still use the current snapshot.
 		next := &configSnapshot{base: update.prepared.Values, raw: update.prepared.JSON, revision: update.result.Revision}
 		next, err := next.withOverrides(current.overrides)
 		if err != nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 
-		// 2. 回调成功才发布候选，失败时只更新本次操作的状态与错误。
+		// 2. Publish the snapshot only after the callback accepts it. Otherwise record the callback error on the operation.
 		update.result.State = "applying"
 		if err := callConfigChanged(ctx, p, config.Change{PreviousRevision: current.revision, Revision: next.revision,
 			Old: current.base, New: next.base, ChangedPaths: slices.Clone(update.result.ChangedPaths)}); err != nil {
@@ -179,7 +179,7 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 	return adapterResponse(update.result, nil)
 }
 
-// callConfigChanged 调用热更新回调，将回调 panic 转为错误交给配置操作记录。
+// callConfigChanged invokes the hot-update callback and converts a panic to an operation error.
 func callConfigChanged(ctx context.Context, p *Plugin, change config.Change) (err error) {
 	defer func() {
 		if value := recover(); value != nil {

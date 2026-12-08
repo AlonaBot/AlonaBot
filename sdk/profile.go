@@ -49,7 +49,7 @@ func (p *Plugin) setProfileOverrides(ctx context.Context, raw string) error {
 	return nil
 }
 
-// withOverrides 依据输入覆盖构造独立视图，沿用基础配置、原始 JSON 和修订号。
+// withOverrides builds a snapshot with new profile views and the same base values, JSON and revision.
 func (current *configSnapshot) withOverrides(overrides map[string]map[string]json.RawMessage) (*configSnapshot, error) {
 	views := &configSnapshot{base: current.base, raw: current.raw, revision: current.revision,
 		overrides: overrides, values: make(map[string]config.Values, len(overrides))}
@@ -66,7 +66,7 @@ func (current *configSnapshot) withOverrides(overrides map[string]map[string]jso
 		}
 		views.values[id] = values
 	}
-	// 全部视图构造成功后一次发布，读取方始终只观察到一个完整集合。
+	// The caller can publish the complete snapshot once every view has been built.
 	return views, nil
 }
 
@@ -92,7 +92,7 @@ func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	}
 }
 
-// profileOverrides 从配置快照深拷贝各 Profile 的覆盖值，缺少快照时返回空 map。
+// profileOverrides copies the override maps and JSON values from the Session snapshot, or returns an empty map if no snapshot exists.
 func profileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
 	session := componentFor(ctx)
 	if session == nil || session.plugin == nil {

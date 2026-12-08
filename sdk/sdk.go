@@ -1,16 +1,26 @@
-// Package sdk 提供 AlonaBot Native Go 插件的公共入口。
+// Package sdk registers and runs native Go plugins and adapters for AlonaBot.
 //
-// 插件的 New 构造 [Plugin]，登记路由和生命周期回调，构建资源由 CLI 自动注入。
-// main 调用 Run(New())，取得 runtime.lock，与 Core 完成握手、准备和激活，再处理调用直到停止。
-// Run 把 log/slog 的默认 Logger 换成写 stderr 的 JSON 行，按 Core 下发的级别过滤。
+// Export a New function that creates a fresh [Plugin] with [NewPlugin],
+// registers its routes and callbacks, and returns it. The CLI generates the
+// executable entry point, which calls [Run] to connect to Core and serve
+// requests until shutdown. See [Plugin project layout].
 //
-// 包的组成：[Plugin] 持有登记状态，[SubPlugin] 提供一层逻辑子插件，[CommandGroup] 组织命令路径与权限；
-// 注册收集在运行前统一检查；类型化 RPC、工具、事件、任务与按钮分别由 rpc、tool、pubsub、task、button 子包声明。
-// [CommandContext]、[EventContext]、[RPCContext]、[ToolContext] 等视图按回调职责提供操作，随各自回调结束而失效。
-// 自动回复型命令返回 [message.Content]，由 Core 在显式发送完成后发送一次。
-// [CommandContext.Stream] 按当前事件实例的能力发送文本增量并节流编辑。
-// HTTP 路由由 SDK 托管 Listener 并校验 Session 凭证；定时任务由 Core Scheduler 触发。
-// 组件生命周期、配置、迁移、路由与参数的用法见 https://alonabot.github.io/docs/tutorial/project。
+// # Package overview
+//
+// [Plugin] owns registration. [SubPlugin] groups related routes and
+// [CommandGroup] shares command paths and permissions.
+//
+// [CommandContext] and [EventContext] expose incoming chats and events.
+// [RPCContext] and [ToolContext] expose the direct caller and any inherited
+// chat. Use these context values while the callback is running. For Core
+// calls in startup background work, use [Plugin.OnActivated].
+//
+// A command can use Reply to send immediately or return [message.Content]
+// for Core to send after explicit sends. [CommandContext.Stream] sends
+// incremental text. [Plugin.Every] and [Plugin.Cron] register jobs that Core
+// triggers. [RunAdapter] is the entry point for standalone adapters.
+//
+// [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
 package sdk
 
 import (
@@ -42,51 +52,51 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Error 携带协议错误码，供插件判断失败原因。
+// Error carries a public error code and a message suitable for callers.
 type Error = errcode.Error
 
-// invocation 持有一次调用的私有状态，由各公开 Context 视图共享。
+// invocation owns one call's state, shared by its callback context views.
 type invocation struct {
 	plugin          *Plugin
 	subID           string
-	profileID       string          // Core 选择的配置文件；空串表示 default。
-	config          config.Values   // 创建调用时冻结的完整插件视图。
-	ctx             context.Context // 本次调用的 context
-	propagationMu   sync.Mutex      // 串行化 StopPropagation 与调用结束的传播快照。
-	stopped         bool            // 由 propagationMu 保护，只在有效调用内锁存。
-	active          atomic.Bool     // Handler 返回时关闭，阻止继续使用父调用
+	profileID       string          // selected profile ID; empty selects the base configuration
+	config          config.Values   // complete configuration snapshot for this invocation
+	ctx             context.Context // context carrying the invocation lifetime and component
+	propagationMu   sync.Mutex      // serializes the final propagation snapshot with StopPropagation
+	stopped         bool            // latched during the call and guarded by propagationMu
+	active          atomic.Bool     // cleared on return to prevent further use of the parent call
 	inbound         *wire.Inbound
-	caller          string      // Core 下发的服务或工具直接调用方。
-	reentrant       bool        // 本次服务或工具调用的祖先链已经包含当前插件。
-	actor           *pb.Actor   // 无事件时继承的可信 Actor。
-	defaultTarget   *pb.Target  // 无事件时继承的可信默认目标。
-	chatType        pb.ChatType // 无事件时继承的可信会话类型。
-	commandConsumed bool        // Core 下发的本条消息命令消费结果。
+	caller          string      // direct caller of a service or tool, as reported by Core
+	reentrant       bool        // true if this plugin already appears in the call ancestry
+	actor           *pb.Actor   // trusted actor inherited by calls without an event
+	defaultTarget   *pb.Target  // trusted chat target inherited by calls without an event
+	chatType        pb.ChatType // trusted chat type inherited by calls without an event
+	commandConsumed bool        // whether Core's command stage consumed the message
 	event           *pb.Event
 	eventOnce       sync.Once
 	publicEvent     *message.Event
-	match           []string               // 本次 Regex 的捕获组
-	autoReply       bool                   // 自动回复 Handler 通过返回 Content 发送
-	continuations   *continuationFunctions // 所属 Session 的延续函数登记表。
+	match           []string               // whole regex match followed by its captures
+	autoReply       bool                   // whether the handler returns content for automatic reply
+	continuations   *continuationFunctions // callback table owned by this Session
 	continuation    bool
-	inHandler       bool       // Rule 执行完成后开放 Continue。
-	continueMu      sync.Mutex // 串行化一次性登记。
+	inHandler       bool       // enables Continue after all rules have passed
+	continueMu      sync.Mutex // serializes the one-time continuation request
 	continued       bool
 }
 
-// Context 返回本次调用的 context（含 deadline 与取消）。
+// Context returns the lifetime and deadline context for the call.
 func (c *invocation) Context() context.Context { return c.ctx }
 
-// CommandConsumed 返回 Core 命令层是否已消费本条消息。
+// CommandConsumed reports whether Core's command stage consumed the message.
 func (c *invocation) CommandConsumed() bool { return c.commandConsumed }
 
-// Event 返回本次 Handler 接收的标准事件。
+// Event converts and caches the incoming event for this call.
 func (c *invocation) Event() *message.Event {
 	c.eventOnce.Do(func() { c.publicEvent = convert.EventFromProto(c.event) })
 	return c.publicEvent
 }
 
-// User 返回本次调用触发者的用户字符串，没有 Actor 时为空。
+// User returns the actor's adapter-qualified user ID, or an empty string if unavailable.
 func (c *invocation) User() string {
 	actor := c.actor
 	adapterID := c.defaultTarget.GetAdapterId()
@@ -100,15 +110,15 @@ func (c *invocation) User() string {
 	return message.UID(adapterID, actor.ExternalUserId)
 }
 
-// Session 返回本次调用的默认会话，没有默认目标时为空。
+// Session returns the default chat's SID, or an empty string if there is no chat.
 func (c *invocation) Session() string {
 	return convert.SessionFromProto(c.target())
 }
 
-// Instance 返回当前事件目标或继承的默认目标的实例名；没有目标时为空。
+// Instance returns the default target's adapter instance ID, or an empty string.
 func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
 
-// target 返回本次事件的目标，无事件时返回调用的默认目标。
+// target uses the event's target if there is an event, otherwise the inherited default target.
 func (c *invocation) target() *pb.Target {
 	target := c.defaultTarget
 	if c.event != nil {
@@ -117,14 +127,14 @@ func (c *invocation) target() *pb.Target {
 	return target
 }
 
-// Reply sends text and optional segments to the default session using the configured reply behavior.
+// Reply sends text and optional segments to the default chat using the configured reply behavior.
 func (c *invocation) Reply(text string, more ...message.Segment) error {
 	chain := append(message.Chain{message.Text(text)}, more...)
 	_, err := c.send(chain, registry.SendOptions{ReplyConfig: true})
 	return err
 }
 
-// Logger 返回附带本次调用 trace_id、route_id 和 call_id 的默认 Logger。
+// Logger adds trace, route, call and any subplugin identity to the component logger.
 func (c *invocation) Logger() *slog.Logger {
 	logger := componentLogger(c.ctx).With("trace_id", hex.EncodeToString(c.inbound.TraceID), "route_id", c.inbound.Target, "call_id", c.inbound.CallID)
 	if c.subID != "" {
@@ -133,7 +143,7 @@ func (c *invocation) Logger() *slog.Logger {
 	return logger
 }
 
-// StopPropagation 锁存停止传播标记；一经设置不能重新打开传播，并且不受业务错误影响。
+// StopPropagation latches the stop decision while the call is active, even if the handler later fails.
 func (c *invocation) StopPropagation() {
 	c.propagationMu.Lock()
 	defer c.propagationMu.Unlock()
@@ -142,7 +152,7 @@ func (c *invocation) StopPropagation() {
 	}
 }
 
-// send delivers content to the default session and preserves any partial result.
+// send delivers content to the default chat and preserves any partial result.
 func (c *invocation) send(m message.Content, options registry.SendOptions) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -153,7 +163,7 @@ func (c *invocation) send(m message.Content, options registry.SendOptions) (*mes
 	return registry.CallSend(c.ctx, nil, m, c.inbound, c.target(), options)
 }
 
-// sendTo delivers content to the specified session with the handler's parent invocation.
+// sendTo delivers content to the specified chat with the handler's parent invocation.
 func (c *invocation) sendTo(sid string, m message.Content, options registry.SendOptions) (*message.SendResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -165,8 +175,20 @@ func (c *invocation) sendTo(sid string, m message.Content, options registry.Send
 	return registry.CallSend(c.ctx, target, m, c.inbound, c.target(), options)
 }
 
-// Run 作为插件 main 的入口：连接 Core、完成握手并处理请求，直到停止。
-// 顺序：取得 runtime.lock → 收集注册项 → 握手 → 准备阶段 → 激活（OnReady/ACTIVATED）→ 服务。
+// Run connects a standalone plugin to Core and serves requests until shutdown.
+//
+//	if err := sdk.Run(New()); err != nil {
+//		log.Fatal(err)
+//	}
+//
+// Pass the fresh plugin returned by New after registration. Run returns an
+// error for a nil plugin, missing CLI build resources, a startup failure or an
+// unexpected disconnect. Run configures the default slog logger to emit JSON
+// to stderr, filtered by the level set by Core.
+//
+// See [Plugin project layout].
+//
+// [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
 func Run(root *Plugin) error {
 	if root == nil {
 		return errors.New("plugin is nil")
@@ -178,7 +200,7 @@ func Run(root *Plugin) error {
 	return runProcess(root, binding)
 }
 
-// runProcess 从独立进程的启动环境取得连接参数，使用已选定的资源绑定。
+// runProcess reads the standalone launch environment and starts root with its bound resources.
 func runProcess(root *Plugin, binding componentresources.Binding) error {
 	setupLogging()
 	l, err := readLaunch()
@@ -188,9 +210,9 @@ func runProcess(root *Plugin, binding componentresources.Binding) error {
 	return run(root, l, binding)
 }
 
-// run 在运行锁内收集插件声明、启动 Session，并在退出时释放运行资源。
+// run holds the runtime lock while the plugin registers, serves and releases its runtime resources.
 func run(root *Plugin, l launch, binding componentresources.Binding) (err error) {
-	// 1. 先取 runtime.lock，防止旧实例仍在执行用户代码。
+	// 1. Take the runtime lock before running any user callbacks so two processes cannot use the same runtime.
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
 		return err
@@ -199,7 +221,7 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 
-	// 2. 绑定资源并冻结登记，收集时统一解析 Schema 和参数。
+	// 2. Bind build resources and freeze registration before collecting routes and their schemas.
 	root.bindResources(binding)
 	root.freeze()
 	reg, err := collect(root)
@@ -209,7 +231,7 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 	l.serviceSchemas = root.binding.Resources.ServiceSchemas
 	l.entryPackage = binding.Entry
 
-	// 3. 连接 Core 并依次完成握手、准备与激活，然后进入服务循环。
+	// 3. Negotiate with Core and prepare and activate the Session before serving requests.
 	l.http = newHTTPListener(reg.HTTP, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 	conn, err := dial(l)
@@ -229,10 +251,10 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 	if err != nil {
 		return err
 	}
-	return serve(sess, a) // 收到 STOPPING 正常返回；断链时执行 OnStop 后返回错误，随后进程退出
+	return serve(sess, a) // returns an error after shutdown when the connection is lost
 }
 
-// registration 汇总从根插件收集到的静态注册项。
+// registration holds the collected declarations for one plugin Session.
 type registration struct {
 	plugin        *Plugin
 	subPlugins    map[string]string
@@ -245,16 +267,16 @@ type registration struct {
 	subscriptions []subscriptionRoute
 	hooks         []hookRoute
 	tasks         []taskRoute
-	messages      *i18n.Catalog // 收集时解析，供本次 Session 只读使用。
+	messages      *i18n.Catalog // parsed during collection and read for the lifetime of the Session
 }
 
-// collect 检查插件对象的全部登记、资源与跨路由冲突。
+// collect gathers and validates the root plugin's declarations and reports all registration errors together.
 func collect(root *Plugin) (*registration, error) {
 	if root == nil {
 		return nil, errors.New("plugin is nil")
 	}
 
-	// 1. 收集组件和子插件声明，并汇总各登记器的错误。
+	// 1. Collect component and subplugin declarations and accumulate errors from every registrar.
 	cmds, events, jobs := &root.commands, &root.events, &root.schedules
 	routes, httpErr := registry.CollectHTTP(root)
 	jobs.collect()
@@ -271,7 +293,7 @@ func collect(root *Plugin) (*registration, error) {
 	errs = append(errs, collectHooks(root, reg))
 	errs = append(errs, collectTasks(root, reg))
 
-	// 2. 核对不同种类共用的 route_id，并关联需要子插件配置视图的路由。
+	// 2. Check route IDs across registrars and record ownership for subplugin configuration.
 	seen := make(map[string]bool)
 	for _, route := range buildRegister(reg, "{}", nil).GetRoutes() {
 		id := route.GetRouteId()
@@ -295,10 +317,10 @@ func collect(root *Plugin) (*registration, error) {
 	return reg, nil
 }
 
-// Config 返回整个插件在本次调用开始时冻结的配置文件视图。
+// Config returns the complete plugin configuration selected at the start of this call.
 func (c *invocation) Config() config.Values { return c.config }
 
-// handlerParamNames 在收集时解析函数身份，运行时绑定只读已收集的 CommandSpec。
+// handlerParamNames looks up inferred parameter names in the CLI-generated resources.
 func handlerParamNames(g componentresources.Resources, handler any) []string {
 	if len(g.ParamNames) == 0 {
 		return nil
@@ -308,7 +330,7 @@ func handlerParamNames(g componentresources.Resources, handler any) []string {
 	if names, ok := g.ParamNames[packagePath+function]; ok {
 		return names
 	}
-	// main 在普通二进制中用 main 前缀，在 go test 中用包的导入路径。
+	// Standalone main symbols use the main prefix. Tests can use the full import path.
 	if names, ok := g.ParamNames["main"+function]; ok {
 		return names
 	}
@@ -320,16 +342,16 @@ func handlerParamNames(g componentresources.Resources, handler any) []string {
 	return g.ParamNames["main"+suffix]
 }
 
-// runtimeFunctionParts 先按符号分隔符切开包与函数，再还原包路径中的 Go %xx 转义。
+// runtimeFunctionParts splits a runtime symbol into its decoded package path and original function suffix.
 func runtimeFunctionParts(name string) (pkgPath, function string) {
 	start := strings.LastIndexByte(name, '/') + 1
 	end := start + strings.IndexByte(name[start:], '.')
-	// 编译器生成的包路径转义总是合法；函数部分保留符号原文。
+	// Go escapes only the package path. Keep the function suffix intact for declaration lookups.
 	pkgPath, _ = url.PathUnescape(name[:end])
 	return pkgPath, name[end:]
 }
 
-// handlerFunctionName 去掉实例类型实参和方法值包装后缀，对齐源码声明键。
+// handlerFunctionName removes generic arguments and method-value suffixes to match the source declaration key.
 func handlerFunctionName(name string) string {
 	name = strings.TrimSuffix(name, "-fm")
 	if !strings.ContainsRune(name, '[') {

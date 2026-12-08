@@ -23,22 +23,22 @@ import (
 
 const httpCapabilityVersion = validate.HTTPListenerVersion
 
-// httpListener 持有一次 Run 的 HTTP 资源；准备期创建端点，激活后复用 activation 的 ready gate。
-// routes/token 在 Serve 启动前写入；activation 通过原子指针发布，关闭按首次停止的截止执行一次。
+// httpListener serves registered routes for one Session. It starts during preparation
+// and accepts authenticated requests once activation opens admission.
 type httpListener struct {
 	runtime    *componentSession
 	routes     []registry.HTTPRoute
 	listener   net.Listener
 	server     *http.Server
-	token      []byte // token 的十六进制，仅在进入用户 Handler 前比较
+	token      []byte // hex-encoded proxy credential set before Serve starts
 	activation atomic.Pointer[activation]
-	mu         sync.Mutex // 保护 hijacked 与 closing；关闭连接时释放锁
+	mu         sync.Mutex // guards hijacked and closing; release before closing connections
 	hijacked   map[*httpConnection]struct{}
 	closing    bool
 	closeOnce  sync.Once
 }
 
-// newHTTPListener 为已登记路由保留本次 Session 的 Listener 状态；零路由返回 nil。
+// newHTTPListener retains routing state for this Session, or returns nil when there are no routes.
 func newHTTPListener(routes []registry.HTTPRoute, runtime *componentSession) *httpListener {
 	if len(routes) == 0 {
 		return nil
@@ -46,15 +46,15 @@ func newHTTPListener(routes []registry.HTTPRoute, runtime *componentSession) *ht
 	return &httpListener{routes: routes, runtime: runtime}
 }
 
-// start 校验 Bootstrap 代理凭证并在 loopback 启动 HTTP 服务。
+// start validates the Bootstrap proxy credential and starts the HTTP server on loopback.
 func (h *httpListener) start(boot *pb.Bootstrap) error {
-	// 1. 确认 Core 下发的凭证有效，再开启对外端点。
+	// 1. Require a valid Core credential before opening the listener.
 	token := boot.GetHttpProxyAuth().GetToken()
 	if len(token) != validate.HTTPProxyTokenBytes {
 		return errors.New("bootstrap is missing a valid HTTP proxy credential")
 	}
 
-	// 2. 发布连接跟踪状态和凭证，让 Serve 可以处理首个请求。
+	// 2. Set up the credential and connection tracking before requests can arrive.
 	listener, err := wire.ListenLoopback()
 	if err != nil {
 		return fmt.Errorf("listen plugin HTTP: %w", err)
@@ -71,19 +71,19 @@ func (h *httpListener) start(boot *pb.Bootstrap) error {
 	return nil
 }
 
-// report 把已启动的 Listener 地址写入 REGISTER 的 HttpListener。
+// report writes the active listener address to r.HttpListener and leaves the other fields unchanged.
 func (h *httpListener) report(r *pb.Register) {
 	address := h.listener.Addr().(*net.TCPAddr)
 	r.HttpListener = &pb.HttpListener{Host: address.IP.String(), Port: uint32(address.Port)}
 }
 
-// close 回收已劫持连接并在截止前排空请求；尚未启动的 Listener 无需关闭。
+// close drains the HTTP server up to deadline. A listener that never started needs no cleanup.
 func (h *httpListener) close(deadline time.Time) {
 	if h.server == nil {
 		return
 	}
 	h.closeOnce.Do(func() {
-		// 1. Shutdown 不回收 Hijack 交给用户的连接；先冻结登记，再在锁外关闭快照。
+		// 1. Snapshot and close hijacked connections, which http.Server.Shutdown does not own.
 		h.mu.Lock()
 		h.closing = true
 		connections := make([]*httpConnection, 0, len(h.hijacked))
@@ -95,7 +95,7 @@ func (h *httpListener) close(deadline time.Time) {
 			_ = conn.Close()
 		}
 
-		// 2. 给普通请求留出停止预算，超出预算后强制关闭连接。
+		// 2. Drain ordinary requests within the stop budget, then force close on shutdown error.
 		ctx, cancel := context.WithDeadline(h.runtime.ctx, deadline)
 		defer cancel()
 		if err := h.server.Shutdown(ctx); err != nil {
@@ -107,9 +107,9 @@ func (h *httpListener) close(deadline time.Time) {
 	})
 }
 
-// serveHTTP 校验代理身份与 Session 准入，再按原始路径派发请求并保留取消传播。
+// serveHTTP authenticates the proxy, checks Session admission and dispatches the uncleaned request path.
 func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	// 1. 所有请求先验 Session 凭证；未激活端点同样拒绝伪造身份。
+	// 1. Check the caller's credential before exposing route or readiness information.
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get(wire.HeaderProxyAuth)), h.token) != 1 {
 		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
@@ -119,7 +119,7 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
-	// 与 ACTIVATED 写出同步，复用 RPC 门禁，避免首个代理请求读到过期的 ready 状态。
+	// Wait for readiness publication if Core can already see ACTIVATED.
 	a.readyMu.Lock()
 	ready := a.ready.Load() && !a.stopping.Load()
 	select {
@@ -133,12 +133,12 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 2. 与 Core 一致：对未清理 Path 按 method 选择最长精确/尾斜杠前缀。
+	// 2. Match the method and prefer the longest exact path or slash-terminated prefix, as Core does.
 	var selected *registry.HTTPRoute
 	pathExists := false
 	for i := range h.routes {
 		candidate := &h.routes[i]
-		if r.URL.Path != candidate.Path && !(strings.HasSuffix(candidate.Path, "/") && strings.HasPrefix(r.URL.Path, candidate.Path)) {
+		if r.URL.Path != candidate.Path && (!strings.HasSuffix(candidate.Path, "/") || !strings.HasPrefix(r.URL.Path, candidate.Path)) {
 			continue
 		}
 		pathExists = true
@@ -155,7 +155,7 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. 取得回调准入后移除内部代理凭证，沿用请求 context 的取消信号。
+	// 3. Track the callback and strip the internal credential before passing the request to user code.
 	if !h.runtime.beginCallback() {
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
@@ -165,7 +165,7 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	selected.Handler.ServeHTTP(w, r.WithContext(a.l.runtime.context(r.Context())))
 }
 
-// appendHTTPRoutes 把冻结的路由追加到 REGISTER 的 Routes，并以认证方式派生公开标记。
+// appendHTTPRoutes appends the registered routes to r.Routes, deriving the public flag from each auth mode.
 func appendHTTPRoutes(r *pb.Register, routes []registry.HTTPRoute) {
 	for _, route := range routes {
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{
@@ -179,7 +179,7 @@ func appendHTTPRoutes(r *pb.Register, routes []registry.HTTPRoute) {
 	}
 }
 
-// httpOffer 返回本次 HELLO 的能力；有 Listener 时同时支持并要求 HTTP 能力。
+// httpOffer returns the HELLO capabilities and requires HTTP support when routes need a listener.
 func httpOffer(l launch) (supported, required []*pb.ProtocolCapability) {
 	supported = append([]*pb.ProtocolCapability(nil), sdkOffer.Supported...)
 	required = append([]*pb.ProtocolCapability(nil), sdkOffer.Required...)
@@ -191,13 +191,13 @@ func httpOffer(l launch) (supported, required []*pb.ProtocolCapability) {
 	return supported, required
 }
 
-// httpNetworkListener 包装 SDK 接受的连接，使用户关闭 Hijack 连接时也能释放登记。
+// httpNetworkListener wraps accepted connections so closing a hijacked connection releases its entry.
 type httpNetworkListener struct {
 	net.Listener
 	owner *httpListener
 }
 
-// Accept 为成功接入的连接附加 Listener 的劫持连接跟踪，保留原始错误。
+// Accept wraps a successful connection for hijack tracking and returns listener errors unchanged.
 func (l *httpNetworkListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -206,13 +206,13 @@ func (l *httpNetworkListener) Accept() (net.Conn, error) {
 	return &httpConnection{Conn: conn, owner: l.owner}, nil
 }
 
-// httpConnection 关闭时从所属 Listener 的劫持连接表移除自身。
+// httpConnection removes itself from the listener's hijacked connections when closed.
 type httpConnection struct {
 	net.Conn
 	owner *httpListener
 }
 
-// Close 释放劫持连接登记并返回底层连接的关闭结果。
+// Close removes the hijack entry and returns the underlying connection's close error.
 func (c *httpConnection) Close() error {
 	c.owner.mu.Lock()
 	delete(c.owner.hijacked, c)
@@ -220,7 +220,7 @@ func (c *httpConnection) Close() error {
 	return c.Conn.Close()
 }
 
-// connectionState 追踪交给 Handler 的连接，并回收停止期间才完成劫持的连接。
+// connectionState tracks hijacked connections and closes those handed off after shutdown starts.
 func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 	if state != http.StateHijacked {
 		return
@@ -233,11 +233,11 @@ func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 	}
 	h.mu.Unlock()
 	if closing {
-		_ = tracked.Close() // 停止快照之后才完成的 Hijack 同样回收。
+		_ = tracked.Close() // This hijack completed after the shutdown snapshot.
 	}
 }
 
-// activate 发布本次 Session 的回调准入门禁。
+// activate publishes the Session's admission state for HTTP requests.
 func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
 // HTTP registers a route on the plugin's component prefix.

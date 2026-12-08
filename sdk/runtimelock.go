@@ -8,9 +8,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 )
 
-// acquireRuntimeLock 在任何用户回调或受管 DB 打开之前取得 <plugins>/<id>/runtime.lock，
-// 由 Run 持有至进程退出。取不到锁说明旧写入者（或 Core 的停机复制）仍在，必须拒绝启动，
-// 不能删除锁文件或等待重试。
+// acquireRuntimeLock locks the component's runtime before opening its database or invoking user code.
+// A lock held by a previous runtime or Core's shutdown copy makes startup fail immediately.
+// Keep the lock file in place so every caller uses the same file for exclusion.
 func acquireRuntimeLock(path string) (*oslock.Lock, error) {
 	switch {
 	case path == "":

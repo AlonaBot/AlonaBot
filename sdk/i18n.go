@@ -14,11 +14,11 @@ import (
 
 type translationSession struct {
 	messages      *i18n.Catalog
-	defaultLocale string   // Bootstrap 的快照；下一次启动重新下发。
-	warned        sync.Map // [2]string{key, problem}；同一 Session 内并发去重。
+	defaultLocale string   // Core's default locale for this Session
+	warned        sync.Map // deduplicates warnings by translation key and problem
 }
 
-// collectI18n 解析本次绑定的翻译目录，向登记结果发布只读视图。
+// collectI18n loads the bound translation catalog into the registration snapshot.
 func collectI18n(root *Plugin, reg *registration) error {
 	catalog, problems := i18n.Parse(root.binding.Resources.I18n)
 	var errs []error
@@ -46,8 +46,9 @@ func collectI18n(root *Plugin, reg *registration) error {
 	return errors.Join(errs...)
 }
 
-// T 按本次调用 Actor 的语言、Core 默认语言、en-US 格式化文案。
-// args 为交替的字符串名字与值，值经 fmt.Sprint 格式化；问题在 Session 内去重后记 WARN。
+// T formats a translation using the actor's locale, Core's default locale and en-US in that order.
+// Arguments alternate between name strings and values formatted with fmt.Sprint.
+// A translation snapshot deduplicates warnings.
 func (c *invocation) T(key string, args ...any) string {
 	actor := c.actor
 	if c.event != nil {
@@ -56,14 +57,14 @@ func (c *invocation) T(key string, args ...any) string {
 	return translate(c.ctx, actor.GetLocale(), key, args)
 }
 
-// translateDefault 按 Core 默认语言选择文案，供未指定 Actor 语言的入口调用。
+// translateDefault formats a translation without an actor locale.
 func translateDefault(ctx context.Context, key string, args ...any) string {
 	return translate(ctx, "", key, args)
 }
 
-// translate 用所属组件的翻译快照格式化文案；没有文案目录时回退到键名。
+// translate formats using the owning component's catalog, or returns key if no catalog is available.
 func translate(ctx context.Context, actorLocale, key string, args []any) string {
-	// 1. 只读取所属组件的快照；缺失归属时保留键名并报告诊断。
+	// 1. Use the owning component's catalog and default locale when available.
 	session := &translationSession{}
 	if runtime := componentFor(ctx); runtime != nil {
 		if snapshot := runtime.translations.Load(); snapshot != nil {
@@ -71,6 +72,6 @@ func translate(ctx context.Context, actorLocale, key string, args []any) string 
 		}
 	}
 
-	// 2. 按 Actor 和 Core 默认语言的顺序查找文案，并由组件快照去重诊断。
+	// 2. Resolve the translation in locale order and log each formatting problem once per Session.
 	return registry.FormatTranslation(ctx, session.messages, session.defaultLocale, &session.warned, actorLocale, key, args)
 }

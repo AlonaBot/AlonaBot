@@ -14,16 +14,23 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// ConfigOptions registers a private option source with fixed query and page schemas.
+// ConfigOptions registers a private source of selectable configuration values.
 //
 //	p.ConfigOptions("choices", loadChoices)
+//
+// Set options_from.source in the field schema to the qualified service name,
+// for example "my-plugin/choices". Service names must be unique within the
+// plugin. Registration rejects an invalid name or nil fn.
+// An error from fn fails the options request.
 func (p *Plugin) ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error)) {
 	registerConfigOptions(&p.scope, name, fn)
 }
 
-// ConfigOptions registers a private option source with fixed query and page schemas.
+// ConfigOptions registers an option source owned by this subplugin.
 //
 //	sub.ConfigOptions("choices", loadChoices)
+//
+// See [Plugin.ConfigOptions] for the service name and callback requirements.
 func (s *SubPlugin) ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error)) {
 	registerConfigOptions(&s.scope, name, fn)
 }
