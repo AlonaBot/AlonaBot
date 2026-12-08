@@ -15,12 +15,34 @@ import (
 
 // GetSegments returns copies of matching segments from the current message in their original order.
 //
+// Select only images from the incoming chain.
+//
 //	images, err := c.GetSegments[message.ImageSegment]()
+//	if err != nil {
+//		return err
+//	}
+//	c.Logger().Debug("received images", "count", len(images))
+//
+// Read quoted content when the reference has an available snapshot.
+//
+//	quotes, err := c.GetSegments[message.ReferenceSegment]()
+//	if err != nil {
+//		return err
+//	}
+//	for _, quote := range quotes {
+//		if quote.Snapshot != nil {
+//			c.Logger().Debug("quoted segments", "count", len(quote.Snapshot.Chain))
+//		}
+//	}
 //
 // Use message.Segment to select all segments. Forward and reference content is read only
 // when selected and absent from the event. A failed read returns the segment with any
 // content the platform did provide and an error identifying its position. An empty
 // selection returns an empty slice.
+//
+// See [Receive images].
+//
+// [Receive images]: https://alonabot.github.io/en/docs/advanced/media#receive-images
 func (c incomingMessage) GetSegments[T message.Segment]() ([]T, error) {
 	segments := make([]T, 0)
 	inv := c.source

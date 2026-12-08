@@ -49,7 +49,27 @@ func (r *hookRoute) touch() {
 
 // BeforeSend starts a hook that can rewrite or reject an outgoing message.
 //
-//	p.BeforeSend().Handle(rewrite)
+// Add a footer to messages sent to the announcements chat.
+//
+//	p.BeforeSend().Handle(func(_ *sdk.BeforeSendContext, to string, chain message.Chain) (message.Chain, error) {
+//		if to != "mybot:group:42" {
+//			return nil, nil
+//		}
+//		return append(chain, message.Text(" — Operations")), nil
+//	})
+//
+// Reject a delivery that contains an internal-only marker.
+//
+//	p.BeforeSend().ID("reject-internal").Handle(func(_ *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//		if strings.Contains(chain.Text(), "[internal]") {
+//			return nil, errcode.PermissionDenied.New("message is marked internal")
+//		}
+//		return nil, nil
+//	})
+//
+// See [Before sending].
+//
+// [Before sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-sending-beforesend
 func (p *Plugin) BeforeSend() *BeforeSendBuilder {
 	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
@@ -57,6 +77,8 @@ func (p *Plugin) BeforeSend() *BeforeSendBuilder {
 // BeforeSend starts an outgoing message hook in the subplugin's configuration scope.
 //
 //	sub.BeforeSend().Handle(rewrite)
+//
+// See [Plugin.BeforeSend] for more examples.
 func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
 	return &BeforeSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
@@ -99,7 +121,22 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 
 // AfterSend starts a hook that observes the result of an outgoing operation.
 //
-//	p.AfterSend().Handle(observe)
+// Record receipt references for deliveries that returned them.
+//
+//	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, receipt *message.SendResult, _ error) error {
+//		if receipt != nil {
+//			c.Logger().Info("delivery receipt", "session", to, "refs", receipt.Refs())
+//		}
+//		return nil
+//	})
+//
+// Run your delivery metrics observer ahead of hooks with the default priority.
+//
+//	p.AfterSend().ID("delivery-metrics").Priority(-1).Handle(recordDeliveryMetrics)
+//
+// See [After sending].
+//
+// [After sending]: https://alonabot.github.io/en/docs/advanced/hooks#after-sending-aftersend
 func (p *Plugin) AfterSend() *AfterSendBuilder {
 	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }
@@ -107,6 +144,8 @@ func (p *Plugin) AfterSend() *AfterSendBuilder {
 // AfterSend starts an outgoing result hook in the subplugin's configuration scope.
 //
 //	sub.AfterSend().Handle(observe)
+//
+// See [Plugin.AfterSend] for more examples.
 func (s *SubPlugin) AfterSend() *AfterSendBuilder {
 	return &AfterSendBuilder{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }

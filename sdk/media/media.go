@@ -46,19 +46,28 @@ import (
 
 // Open returns a sequential reader over the media behind src.
 //
-//	p.Command("size").Handle(func(c *sdk.CommandContext, img *message.ImageSegment) error {
-//		r, err := media.Open(c, img.Source)
-//		if err != nil {
-//			return err
-//		}
-//		defer r.Close()
+// Read an incoming attachment without retaining it in memory.
 //
-//		n, err := io.Copy(io.Discard, r)
-//		if err != nil {
-//			return err
-//		}
-//		return c.Reply(fmt.Sprintf("%d bytes", n))
-//	})
+//	r, err := media.Open(c, img.Source)
+//	if err != nil {
+//		return err
+//	}
+//	defer r.Close()
+//	n, err := io.Copy(io.Discard, r)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(fmt.Sprintf("%d bytes", n))
+//
+// Read the content behind an upload reference you already hold.
+//
+//	r, err := media.Open(ctx, ref.Source())
+//	if err != nil {
+//		return err
+//	}
+//	defer r.Close()
+//	_, err = io.Copy(destination, r)
+//	return err
 //
 // src must carry exactly one token: Incoming, taken from a received segment, or
 // MediaRef, returned by [Upload] or [Grant]. Any other source fails with
@@ -145,7 +154,21 @@ func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil 
 // Grant gives another plugin a token to read media and optionally send it to
 // specific chats.
 //
-//	shared, err := media.Grant(c, img.Source.Incoming.Token, "alonabot-plugin-preview", c.Session())
+// Let a preview plugin read an incoming attachment.
+//
+//	shared, err := media.Grant(c, img.Source.Incoming.Token, "alonabot-plugin-preview")
+//	if err != nil {
+//		return err
+//	}
+//	return sendPreviewToken(c, shared)
+//
+// Let the preview plugin read your upload and send it to the current chat.
+//
+//	shared, err := media.Grant(c, ref.Token, "alonabot-plugin-preview", c.Session())
+//	if err != nil {
+//		return err
+//	}
+//	return sendPreviewToken(c, shared)
 //
 // token must belong to the calling plugin, and granteePluginID must name a
 // running plugin. Pass sessions in the format returned by [message.SID]. For
@@ -181,17 +204,26 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 
 // Upload stores the content of r in Core and returns a reference to it.
 //
+// Upload a file and attach the returned reference to a reply.
+//
 //	f, err := os.Open("backup.zip")
 //	if err != nil {
 //		return err
 //	}
 //	defer f.Close()
-//
 //	ref, err := media.Upload(c, f, "application/zip")
 //	if err != nil {
 //		return err
 //	}
 //	return c.Reply("Backup", message.File(ref.Source(), "backup.zip"))
+//
+// Let the SDK detect the MIME type for a reader supplied by your builder.
+//
+//	ref, err := media.Upload(c, reportReader, "")
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Report", message.File(ref.Source(), "report.txt"))
 //
 // Pass ref.Source() to [message.Image], [message.Video] or [message.File] to
 // send the result. When mime is empty, it is detected from the start of the

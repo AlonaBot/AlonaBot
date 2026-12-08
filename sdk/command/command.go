@@ -24,6 +24,10 @@
 //
 // Menu calls also propagate Adapter errors, including [errcode.Unsupported]
 // and [errcode.Unavailable] when the worker is still running.
+//
+// See [Platform command menus].
+//
+// [Platform command menus]: https://alonabot.github.io/en/docs/tutorial/commands#platform-command-menus
 package command
 
 import (

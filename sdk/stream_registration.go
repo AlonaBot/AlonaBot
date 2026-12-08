@@ -17,7 +17,24 @@ import (
 
 // RPCStream starts registering a JSON service that emits acknowledged deltas.
 //
-//	p.RPCStream(stream).Handle(handle)
+// Wait for the caller to acknowledge a progress update before returning the final result.
+//
+//	p.RPCStream(rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")).
+//		Access(rpc.AccessPrivate).Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			if err := emit(ExportProgress{Stage: "started"}); err != nil {
+//				return ExportResult{}, err
+//			}
+//			return exportReport(c, req)
+//		})
+//
+// Expose an optional stream to one other plugin.
+//
+//	p.RPCStream(rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/preview")).
+//		Access(rpc.AccessAllowlist, "reports-ui").Optional().Handle(streamPreview)
+//
+// See [Streaming RPC].
+//
+// [Streaming RPC]: https://alonabot.github.io/en/docs/advanced/services#streaming-rpc-and-discovery
 func (p *Plugin) RPCStream[In, Delta, Out any](declaration rpc.Stream[In, Delta, Out]) *streamBuilder[In, Delta, Out] {
 	return registerStream[In, Delta, Out](&p.scope, declaration)
 }
@@ -25,6 +42,8 @@ func (p *Plugin) RPCStream[In, Delta, Out any](declaration rpc.Stream[In, Delta,
 // RPCStream starts registering a JSON service that emits acknowledged deltas.
 //
 //	sub.RPCStream(stream).Handle(handle)
+//
+// See [Plugin.RPCStream] for more examples.
 func (s *SubPlugin) RPCStream[In, Delta, Out any](declaration rpc.Stream[In, Delta, Out]) *streamBuilder[In, Delta, Out] {
 	return registerStream[In, Delta, Out](&s.scope, declaration)
 }

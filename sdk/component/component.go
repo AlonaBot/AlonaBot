@@ -1,4 +1,8 @@
 // Package component reports the data and package directories of a ready component.
+//
+// See [Save files].
+//
+// [Save files]: https://alonabot.github.io/en/docs/tutorial/storage#save-files
 package component
 
 import (
@@ -10,7 +14,15 @@ import (
 // DataDir returns the persistent data directory for the component that owns ctx.
 // Pass a handler or lifecycle context, or one derived from it. Standalone
 // components can use the default session. Calling before readiness panics.
+//
+// See [Save files].
+//
+// [Save files]: https://alonabot.github.io/en/docs/tutorial/storage#save-files
 func DataDir(ctx context.Context) string { return registry.DataDir(ctx) }
 
 // PackageDir returns the installed package directory. It is empty in library mode. Calling before readiness panics.
+//
+// See [Read assets from the plugin].
+//
+// [Read assets from the plugin]: https://alonabot.github.io/en/docs/advanced/publish#read-assets-from-the-plugin
 func PackageDir(ctx context.Context) string { return registry.PackageDir(ctx) }

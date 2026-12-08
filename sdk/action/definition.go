@@ -31,7 +31,13 @@ type Result[R any] = adapter.ActionResult[R]
 
 // Action declares a typed action with its name, version and scope.
 //
+// Declare an action that operates on a chat.
+//
 //	restrict := action.Action[RestrictParams, RestrictResult]("shop.restrict", 1, action.ScopeChat)
+//
+// Declare an action that targets a platform account independently of any chat.
+//
+//	status := action.Action[StatusParams, StatusResult]("shop.status", 1, action.ScopeAccount)
 //
 // Register the full adapter-prefixed name and nonzero version with adapter.HandleAction.
 // P must be a struct. Registration reports an invalid scope or a schema it cannot derive.

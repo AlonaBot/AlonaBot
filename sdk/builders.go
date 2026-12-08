@@ -93,6 +93,10 @@ func bindRouteSettings[Self any](state *commandBuilder, self Self) routeSettings
 // Permission overrides the inherited route permission.
 //
 //	b.Permission(permission.Admin)
+//
+// See [Permissions].
+//
+// [Permissions]: https://alonabot.github.io/en/docs/advanced/permissions#permissions
 func (b *routeSettings[Self]) Permission(p permissionapi.Permission) Self {
 	b.state.Permission(p)
 	return b.self
@@ -101,6 +105,10 @@ func (b *routeSettings[Self]) Permission(p permissionapi.Permission) Self {
 // Priority orders routes within the same dispatch stage. Lower values run first.
 //
 //	b.Priority(-1)
+//
+// See [Processing order].
+//
+// [Processing order]: https://alonabot.github.io/en/docs/advanced/permissions#processing-order
 func (b *routeSettings[Self]) Priority(p int32) Self {
 	b.state.Priority(p)
 	return b.self
@@ -109,6 +117,10 @@ func (b *routeSettings[Self]) Priority(p int32) Self {
 // Rule appends conditions in call order. Every condition must match.
 //
 //	b.Rule(rule.ToMe())
+//
+// See [Rules].
+//
+// [Rules]: https://alonabot.github.io/en/docs/advanced/permissions#rules
 func (b *routeSettings[Self]) Rule(rules ...Rule) Self {
 	b.state.Rule(rules...)
 	return b.self
@@ -126,6 +138,10 @@ type matchSettings[Self any] struct{ routeSettings[Self] }
 // ID sets a route ID unique within the plugin. An empty value fails registration.
 //
 //	b.ID("greeting")
+//
+// See [Route IDs].
+//
+// [Route IDs]: https://alonabot.github.io/en/docs/advanced/matching#route-ids
 func (b *matchSettings[Self]) ID(id string) Self {
 	b.state.ID(id)
 	return b.self
@@ -149,6 +165,10 @@ func newCommandRoute[C commandRouteContext](state *commandBuilder) *commandRoute
 // Continue registers the callback to run in a separate continuation.
 //
 //	p.Command("set").Continue().Handle(handle)
+//
+// See [Wait for the next message].
+//
+// [Wait for the next message]: https://alonabot.github.io/en/docs/tutorial/conversation#wait-for-the-next-message
 func (b *commandRoute[C]) Continue() *commandRoute[*ContinuationContext] {
 	b.state.Continue()
 	return newCommandRoute[*ContinuationContext](b.state)
@@ -159,6 +179,10 @@ func (b *commandRoute[C]) Continue() *commandRoute[*ContinuationContext] {
 //	p.Command("help").Menu().Handle(help)
 //
 // Telegram supports command menus.
+//
+// See [Platform command menus].
+//
+// [Platform command menus]: https://alonabot.github.io/en/docs/tutorial/commands#platform-command-menus
 func (b *commandRoute[C]) Menu() *commandRoute[C] {
 	b.state.Menu()
 	return b
@@ -167,6 +191,10 @@ func (b *commandRoute[C]) Menu() *commandRoute[C] {
 // Alias adds a complete alias path independent of the command group prefix.
 //
 //	p.Group("notes").Command("list").Alias("ls").Handle(list)
+//
+// See [Command aliases].
+//
+// [Command aliases]: https://alonabot.github.io/en/docs/tutorial/commands#aliases
 func (b *commandRoute[C]) Alias(path ...string) *commandRoute[C] {
 	b.state.Alias(path...)
 	return b
@@ -177,6 +205,10 @@ func (b *commandRoute[C]) Alias(path ...string) *commandRoute[C] {
 //	p.Command("say").Args("text").Handle(say)
 //
 // Run checks that the names match the handler signature.
+//
+// See [Argument binding].
+//
+// [Argument binding]: https://alonabot.github.io/en/docs/tutorial/commands#argument-binding
 func (b *commandRoute[C]) Args(names ...string) *commandRoute[C] {
 	b.state.Args(names...)
 	return b
@@ -205,6 +237,10 @@ func (b *commandRoute[C]) RawTail() *commandRoute[C] {
 // Description sets English text for menus and help. An empty string removes it.
 //
 //	p.Command("help").Description("Show help").Handle(help)
+//
+// See [Command descriptions].
+//
+// [Command descriptions]: https://alonabot.github.io/en/docs/tutorial/commands#command-descriptions
 func (b *commandRoute[C]) Description(text string) *commandRoute[C] {
 	b.state.Description(text)
 	return b

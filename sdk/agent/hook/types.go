@@ -11,6 +11,10 @@
 //
 // [Meta] links a hook input to its request or run. The Agent applies patches
 // and manages the lifetime of [Injection] text.
+//
+// See [AI Hook].
+//
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
 package hook
 
 import (

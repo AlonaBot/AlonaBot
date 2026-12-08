@@ -56,6 +56,10 @@ type outboundContext struct {
 }
 
 // CommandContext exposes the incoming path command, replies, and continuation registration.
+//
+// See [Context by callback].
+//
+// [Context by callback]: https://alonabot.github.io/en/docs/tutorial/messages#context-by-callback
 type CommandContext struct{ handlerContext }
 
 // MessageContext exposes message text, replies, and continuation registration.
@@ -155,11 +159,22 @@ func (c callContext) Err() error { return c.Context().Err() }
 func (c callContext) Value(key any) any { return c.Context().Value(key) }
 
 // Logger returns the component logger with this call's trace, route and call ID.
+//
+// See [Logging].
+//
+// [Logging]: https://alonabot.github.io/en/docs/tutorial/messages#logging
 func (c callContext) Logger() *slog.Logger { return c.call.Logger() }
 
 // Config returns the plugin configuration snapshot for this call.
 //
+// Read a declared setting, including profile overrides when Core selects a profile.
+//
 //	limit := c.Config().Int("limit")
+//
+// Read a field from an object declared in the schema.
+//
+//	server := c.Config().Object("server")
+//	endpoint := server.String("endpoint")
 //
 // The view includes any overrides for the profile Core selected. See [Read values].
 //
@@ -173,15 +188,35 @@ func (c callContext) Config() config.Values { return c.call.Config() }
 // Pass alternating argument names and values. T selects a locale using the
 // actor's locale first and Core's default locale second. A missing translation
 // uses the en-US source text. An unknown key is returned as text.
+//
+// See [Language files and placeholders].
+//
+// [Language files and placeholders]: https://alonabot.github.io/en/docs/advanced/i18n#language-files-and-placeholders
 func (c callContext) T(key string, args ...any) string { return c.call.T(key, args...) }
 
 // SendTo delivers content to the chat identified by sid using the current call's permissions.
 //
-//	result, err := c.SendTo("mybot:group:42", message.Text("hello"))
+// Send a scheduled report to an explicit chat.
+//
+//	_, err := c.SendTo("mybot:group:42", message.Text("The daily report is ready."))
+//	return err
+//
+// Build the target SID when your report belongs in a specific topic.
+//
+//	target := message.SID(instanceID, message.ChatGroup, chatID, topicID)
+//	receipt, err := c.SendTo(target, message.Text("An export completed."))
+//	if err != nil {
+//		return err
+//	}
+//	c.Logger().Info("report delivered", "refs", receipt.Refs())
 //
 // sid must be a chat SID, such as "mybot:group:42". Pass at most one options
 // value. An invalid SID or excess options returns [errcode.InvalidArgument].
 // Partial delivery can return a receipt and an error.
+//
+// See [Send to another session].
+//
+// [Send to another session]: https://alonabot.github.io/en/docs/advanced/media#send-to-another-session
 func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
 	options, err := sendOptions(opts)
 	if err != nil {
@@ -192,10 +227,25 @@ func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Op
 
 // Edit updates the message identified by ref and preserves any partial result.
 //
-//	result, err := c.Edit(ref, message.Text("updated"))
+// Replace a message after a status changes.
+//
+//	_, err := c.Edit(statusRef, message.Text("Export complete."))
+//	return err
+//
+// In a conversation handler, send a new status message if the adapter does not support edits.
+//
+//	_, err := c.Edit(statusRef, message.Text("Export complete."))
+//	if errcode.Of(err) == errcode.Unsupported {
+//		_, err = c.Send(message.Text("Export complete."))
+//	}
+//	return err
 //
 // Pass the message reference from a send receipt and the replacement content.
 // Core returns [errcode.Unsupported] if the target adapter does not support edits.
+//
+// See [Edit and delete].
+//
+// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/media#edit-and-delete
 func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult, error) {
 	return c.call.Edit(ref, m)
 }
@@ -207,13 +257,31 @@ func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult
 // Pass 1 to 100 message references from the same chat and instance. Invalid
 // references fail with [errcode.InvalidArgument]. An adapter error can
 // accompany a receipt containing the results for individual messages.
+//
+// See [Edit and delete].
+//
+// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/media#edit-and-delete
 func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
 }
 
 // CallAction executes a platform action for a chat or adapter account.
 //
-//	body, err := c.CallAction("mybot:group:42", name, version, params)
+// Call the adapter's declared chat action with an explicit chat target.
+//
+//	body, err := c.CallAction("mybot:group:42", "example.rename_chat", 1, map[string]string{"title": "Support"})
+//	if err != nil {
+//		return err
+//	}
+//	c.Logger().Debug("rename result", "bytes", len(body))
+//
+// Call the adapter's declared account action on the current handler's account.
+//
+//	body, err := c.CallAction("", "example.account_status", 1, struct{}{})
+//	if err != nil {
+//		return err
+//	}
+//	c.Logger().Debug("account status result", "bytes", len(body))
 //
 // See [AdapterClient.CallAction] for how to choose a target, qualify the name,
 // and handle a result returned alongside a platform error.
@@ -223,21 +291,46 @@ func (c messageContext) CallAction(to, name string, version uint32, params any) 
 
 // Reply sends text and optional segments to the default chat using its reply settings.
 //
-//	err := c.Reply("received")
+// Use the chat's reply settings for a plain text acknowledgment.
+//
+//	return c.Reply("Received.")
+//
+// Add a mention alongside the reply text.
+//
+//	return c.Reply("Thanks for the report, ", message.Mention(reporterID))
 //
 // The reply settings in Core can add a mention, quote or prefix. A call without
 // a default target returns [errcode.NoDefaultTarget].
+//
+// See [Reply to a message].
+//
+// [Reply to a message]: https://alonabot.github.io/en/docs/tutorial/messages#reply
 func (c conversationContext) Reply(text string, more ...message.Segment) error {
 	return c.call.Reply(text, more...)
 }
 
 // Send delivers content to the default chat and returns any available receipt.
 //
-//	result, err := c.Send(message.Text("hello"))
+// Keep the receipt so you can refer to the new message later.
+//
+//	receipt, err := c.Send(message.Text("Export started."))
+//	if err != nil {
+//		return err
+//	}
+//	ref := receipt.Ref()
+//
+// Quote the incoming message without applying the rest of the chat's reply settings.
+//
+//	_, err := c.Send(message.Text("Your export is ready."), send.Options{Quote: true})
+//	return err
 //
 // Pass at most one options value. By default Send sends the given content
 // without applying reply settings. A missing default target returns
 // [errcode.NoDefaultTarget].
+//
+// See [Send images and files].
+//
+// [Send images and files]: https://alonabot.github.io/en/docs/advanced/media#send-images-and-files
 func (c conversationContext) Send(m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
 	options, err := sendOptions(opts)
 	if err != nil {
@@ -260,12 +353,30 @@ func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
 
 // Stream sends incremental text to the default chat using its reply settings.
 //
-//	results, err := c.Stream(next)
+// Pass your generator's next-text function to stream a live reply.
+//
+//	_, err := c.Stream(nextText)
+//	return err
+//
+// Stream lines from an in-memory report, including a final line without a newline.
+//
+//	reader := bufio.NewReader(strings.NewReader(report))
+//	_, err := c.Stream(func(ctx context.Context) (string, error) {
+//		if err := ctx.Err(); err != nil {
+//			return "", err
+//		}
+//		return reader.ReadString('\n')
+//	})
+//	return err
 //
 // next returns a text increment and can return [io.EOF] with its final text.
 // For a chat without edit support, Stream buffers the text until EOF. Its
 // receipts are in request order and can accompany an error. Pass a non-nil
 // callback and use its context to stop reading when the call is canceled.
+//
+// See [Streaming replies].
+//
+// [Streaming replies]: https://alonabot.github.io/en/docs/advanced/media#streaming
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
 	return c.call.Stream(next)
 }
@@ -322,10 +433,23 @@ func (c sessionView) IsGroup() bool { return c.source.IsGroup() }
 
 // Has reports whether the trusted actor has any permission in p.
 //
-//	admin := c.Has(permission.Admin)
+// Use an actor permission to control which help text to show.
+//
+//	showAdminHelp := c.Has(permission.Admin)
+//
+// Require either Core or chat administrator permission before proceeding.
+//
+//	if !c.Has(permission.Admin.Or(permission.ChatAdmin)) {
+//		return errcode.PermissionDenied.New("administrator permission required")
+//	}
+//	return clearReports(c)
 //
 // An empty requirement, such as permission.Anyone, passes even when
 // there is no actor.
+//
+// See [Check within a handler].
+//
+// [Check within a handler]: https://alonabot.github.io/en/docs/advanced/permissions#check-within-a-handler
 func (c sessionView) Has(p permissionapi.Permission) bool { return c.source.Has(p) }
 
 // Event returns the event shared by the current invocation's callback views.
@@ -349,8 +473,20 @@ func (c routeEventContext) StopPropagation() { c.call.StopPropagation() }
 
 // Continue requests a separate callback after this handler returns successfully.
 //
+// Acknowledge the original message and then start an independent follow-up.
+//
+//	if err := c.Reply("Checking availability."); err != nil {
+//		return err
+//	}
 //	return c.Continue(func(next *sdk.ContinuationContext) error {
-//		return next.Reply("Finished the first step.")
+//		return checkAvailability(next)
+//	})
+//
+// Keep a reference to the original message for your follow-up.
+//
+//	requestRef := c.Event().Ref()
+//	return c.Continue(func(next *sdk.ContinuationContext) error {
+//		return processRequest(next, requestRef)
 //	})
 //
 // Call Continue at most once from an active original handler with a trusted
@@ -407,7 +543,24 @@ func (c *TaskContext) Event() *message.Event { return c.call.Event() }
 
 // Wait receives the next message from the same actor in the same chat.
 //
+// Include the next incoming message's text in the confirmation.
+//
 //	answer, err := c.Wait(time.Minute)
+//	if err != nil {
+//		return err
+//	}
+//	return answer.Reply("Saved: " + answer.Text())
+//
+// Tell the user when the answer window expires and propagate other failures.
+//
+//	answer, err := c.Wait(time.Minute)
+//	if errcode.Of(err) == errcode.DeadlineExceeded {
+//		return c.Reply("This prompt expired. Run the command again.")
+//	}
+//	if err != nil {
+//		return err
+//	}
+//	return answer.Reply("Thanks for confirming.")
 //
 // Wait requires an active continuation and returns [errcode.FailedPrecondition]
 // otherwise. It rounds timeout down to whole milliseconds. The rounded value
@@ -415,8 +568,10 @@ func (c *TaskContext) Event() *message.Event { return c.call.Event() }
 // 4,294,967,295 milliseconds. An out-of-range value returns [errcode.InvalidArgument].
 //
 // The returned context represents the new event and keeps the continuation's
-// lifetime and config snapshot. If the wait expires, Core returns
-// [errcode.DeadlineExceeded].
+// lifetime and config snapshot. If Core adds an automatic quote to a reply,
+// it quotes the message that started the continuation.
+//
+// If the wait expires, Core returns [errcode.DeadlineExceeded].
 // An existing waiter for the same actor and chat returns [errcode.AlreadyExists].
 // Canceling the continuation also ends the wait.
 //

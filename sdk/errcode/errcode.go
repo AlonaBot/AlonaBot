@@ -2,6 +2,10 @@
 //
 // Use [Of] to classify an error even after wrapping it. Use [Code.New] or
 // [Code.Errorf] to return a classified error from a handler.
+//
+// See [Error reference].
+//
+// [Error reference]: https://alonabot.github.io/en/docs/reference/errors#error-reference
 package errcode
 
 import (
@@ -90,9 +94,25 @@ func (c Code) Errorf(format string, args ...any) *Error {
 
 // Of returns the first SDK error code found by errors.As, or zero if none is present.
 //
-//	if errcode.Of(err) == errcode.NotFound {
-//		// Handle a missing resource.
+// Choose a fallback for a specific SDK error and propagate other errors.
+//
+//	if errcode.Of(err) == errcode.Unsupported {
+//		return c.Reply("This chat does not support editing.")
 //	}
+//	return err
+//
+// Look through a wrapped error before deciding whether a missing record is expected.
+//
+//	if err == nil {
+//		return nil
+//	}
+//	wrapped := fmt.Errorf("load ticket: %w", err)
+//	if errcode.Of(wrapped) == errcode.NotFound {
+//		return c.Reply("That ticket no longer exists.")
+//	}
+//	return wrapped
+//
+// Pass nil for success. A nil *Error stored in an error interface panics.
 func Of(err error) Code {
 	var public *Error
 	if errors.As(err, &public) {

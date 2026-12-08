@@ -85,7 +85,25 @@ func List(ctx context.Context) ([]Info, error) {
 
 // Invoke calls a tool by full name with a JSON object as arguments.
 //
-//	result, err := tool.Invoke(ctx, "alonabot-plugin-weather/lookup", json.RawMessage(`{"city":"Tokyo"}`))
+// Call a known tool with a JSON object and read its raw result.
+//
+//	result, err := tool.Invoke(ctx, "weather/lookup", json.RawMessage(`{"city":"Tokyo"}`))
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(string(result))
+//
+// Encode arguments constructed from handler input.
+//
+//	args, err := json.Marshal(map[string]string{"city": city})
+//	if err != nil {
+//		return err
+//	}
+//	result, err := tool.Invoke(ctx, "weather/lookup", args)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(string(result))
 //
 // Pass an active handler context. An absent or expired parent returns
 // [errcode.FailedPrecondition]. Core returns [errcode.NotFound] for an
@@ -95,6 +113,10 @@ func List(ctx context.Context) ([]Info, error) {
 // A confirm policy uses the parent invocation's trusted actor and default
 // chat. A user's denial also returns [errcode.PermissionDenied].
 // The return value preserves any raw result delivered with an error.
+//
+// See [Call tools from a plugin].
+//
+// [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/services#call-tools-from-a-plugin
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.RawMessage, error) {
 	result := &pb.ToolInvokeResponse{}
 	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, result)
@@ -117,10 +139,19 @@ func Authorize(ctx context.Context, operation, summary string, effect Effect) er
 
 // RequireConfirmation asks the current user for approval even when the operation is allowed.
 //
-//	err := tool.RequireConfirmation(c, "mcp/files/write", "Write example.txt", tool.Write)
+// Request approval before your handler performs a write.
+//
+//	if err := tool.RequireConfirmation(c, "reports/publish", "Publish the monthly report", tool.Write); err != nil {
+//		return err
+//	}
+//	return publishReport(c)
 //
 // A deny policy returns [errcode.PermissionDenied] before prompting. The
 // argument and parent invocation rules are in the package's Operation approval section.
+//
+// See [Require interactive confirmation].
+//
+// [Require interactive confirmation]: https://alonabot.github.io/en/docs/advanced/services#require-interactive-confirmation
 func RequireConfirmation(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)

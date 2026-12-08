@@ -39,7 +39,21 @@ func bindButtonHandler[C, T any](state *eventBuilder, handle func(C, T) error, c
 
 // OnButton starts registering the signed click route for an action.
 //
-//	p.OnButton(action).Handle(onClick)
+// Decode the signed button value as a ticket ID.
+//
+//	ticket := button.Button[string]("view-ticket")
+//	p.OnButton(ticket).Handle(func(c *sdk.ButtonContext, id string) error {
+//		return c.Reply("Ticket " + id)
+//	})
+//
+// Apply the clicker's permissions before running your confirmation handler in a continuation.
+//
+//	closeTicket := button.Button[string]("close-ticket")
+//	p.OnButton(closeTicket).Permission(permission.ChatAdmin).Continue().Handle(confirmCloseTicket)
+//
+// See [Register buttons and click handlers].
+//
+// [Register buttons and click handlers]: https://alonabot.github.io/en/docs/advanced/buttons#register-buttons-and-click-handlers
 func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 	return registerButton[T](&p.scope, action)
 }
@@ -49,6 +63,8 @@ func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 //	sub.OnButton(action).Handle(onClick)
 //
 // With no explicit permission, the click route inherits the subplugin's final default at registration.
+//
+// See [Plugin.OnButton] for more examples.
 func (s *SubPlugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 	return registerButton[T](&s.scope, action)
 }

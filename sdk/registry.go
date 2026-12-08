@@ -92,6 +92,10 @@ func (r *CommandGroup) Group(name string) *CommandGroup {
 // Registration uses the closest group with an explicit default unless the
 // command sets its own permission. An explicit permission.Anyone clears
 // the requirement.
+//
+// See [Command group permissions].
+//
+// [Command group permissions]: https://alonabot.github.io/en/docs/advanced/permissions#command-group-permissions
 func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	r.plugin.checkRegistration()
 	r.permission = &p

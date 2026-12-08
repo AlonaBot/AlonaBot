@@ -401,9 +401,33 @@ func commandRouteID(command command) string {
 
 // OnMessage starts a new-message route, with optional Core filtering.
 //
-//	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)
+// Read the payload of each new message that reaches event dispatch.
+//
+//	p.OnMessage().Handle(func(c *sdk.MessageContext, e *message.CreatedPayload) error {
+//		c.Logger().Debug("received message", "segments", len(e.Chain))
+//		return nil
+//	})
+//
+// Have Core deliver only messages addressed to the bot to this route.
+//
+//	p.OnMessage().ID("addressed").Filter(event.MessageFilter{ToMe: true}).
+//		Handle(func(c *sdk.MessageContext) error {
+//			return c.Reply("How can I help?")
+//		})
+//
+// Select private chats in Core and skip consumed commands in the plugin.
+//
+//	p.OnMessage().ID("private-chat").
+//		Filter(event.MessageFilter{ChatTypes: []message.ChatType{message.ChatPrivate}}).
+//		Rule(rule.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+//			return c.Reply("Thanks for your message.")
+//		})
 //
 // The default route ID is message.created. Use ID for additional routes.
+//
+// See [Handle every message].
+//
+// [Handle every message]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
 func (p *Plugin) OnMessage() *MessageBuilder {
 	return newMessageEventBuilder[*MessageContext](p.scope.on("", event.MessageCreated))
 }
@@ -411,13 +435,28 @@ func (p *Plugin) OnMessage() *MessageBuilder {
 // OnMessage starts a new-message route in the subplugin's configuration scope.
 //
 //	sub.OnMessage().Handle(reply)
+//
+// See [Plugin.OnMessage] for more examples.
 func (s *SubPlugin) OnMessage() *MessageBuilder {
 	return newMessageEventBuilder[*MessageContext](s.scope.on("", event.MessageCreated))
 }
 
 // OnAccount starts a route for an account event. Account events have no actor.
 //
-//	p.OnAccount(event.BotOnline).Handle(online)
+// Record the instance when an account goes online.
+//
+//	p.OnAccount(event.BotOnline).Handle(func(c *sdk.AccountContext) error {
+//		c.Logger().Info("account is online", "instance", c.Instance())
+//		return nil
+//	})
+//
+// Use the typed payload to pass login metadata to your account audit handler.
+//
+//	p.OnAccount(event.BotOnline).ID("login-metadata").Handle(logAccountLogin)
+//
+// See [Other events].
+//
+// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
 func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {
 	return newAccountEventBuilder[P](p.scope.on("", event))
 }
@@ -425,6 +464,8 @@ func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuild
 // OnAccount starts an account event route in the subplugin's configuration scope.
 //
 //	sub.OnAccount(event.BotOffline).Handle(offline)
+//
+// See [Plugin.OnAccount] for more examples.
 func (s *SubPlugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {
 	return newAccountEventBuilder[P](s.scope.on("", event))
 }

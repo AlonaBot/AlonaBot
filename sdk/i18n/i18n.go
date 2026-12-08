@@ -1,4 +1,8 @@
 // Package i18n formats messages from the component's translation catalog.
+//
+// See [Translations].
+//
+// [Translations]: https://alonabot.github.io/en/docs/advanced/i18n
 package i18n
 
 import (

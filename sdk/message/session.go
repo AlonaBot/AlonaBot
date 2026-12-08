@@ -14,6 +14,10 @@ import (
 // topic. QQ group member_openid values may
 // differ from the user_openid required for private messages.
 // An unrecognized chat type yields a malformed session, which ParseSID rejects.
+//
+// See [Identifier formats].
+//
+// [Identifier formats]: https://alonabot.github.io/en/docs/reference/events#identifier-formats
 func SID(instance string, chatType ChatType, chatID, threadID string) string {
 	wireType := pb.ChatType(chatType)
 	if ChatType(wireType) != chatType {
@@ -58,6 +62,10 @@ func ParseRef(ref string) (string, string, error) {
 //	uid := message.UID("telegram", "12345")
 //
 // Pass an adapter ID rather than an instance ID. Use [ParseUID] to validate an existing string.
+//
+// See [Identifier formats].
+//
+// [Identifier formats]: https://alonabot.github.io/en/docs/reference/events#identifier-formats
 func UID(adapterID, externalUserID string) string { return native.UID(adapterID, externalUserID) }
 
 // ParseUID splits a user identity string at its first colon.

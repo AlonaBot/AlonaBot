@@ -105,9 +105,23 @@ var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/a
 
 // Run calls the Agent and returns its model text and tool steps.
 //
+// Use the tools already available to the calling plugin.
+//
+//	result, err := agent.Run(ctx, agent.RunRequest{Input: request})
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(result.Text)
+//
+// Limit the run to the tools needed for the request.
+//
 //	result, err := agent.Run(ctx, agent.RunRequest{
-//		Input: llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "Summarize the weather."}}},
+//		Input: request, Tools: &agent.ToolSelection{Names: []string{"weather/lookup"}},
 //	})
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(result.Text)
 //
 // Input must pass [llm.Validate]. Pass a handler context to retain its caller
 // identity and deadline. A service error may accompany a partial result.

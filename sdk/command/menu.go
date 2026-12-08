@@ -70,9 +70,19 @@ type State struct {
 
 // SetMenu replaces the entire menu and makes the current plugin its owner on success.
 //
-//	err := command.SetMenu(ctx, instanceID, command.Menu{
+// Replace the default-language menu for one chat.
+//
+//	return command.SetMenu(ctx, instanceID, command.Menu{
 //		Scope: command.Scope{Type: command.MenuChat, ChatID: "group:-100123456"},
 //		Commands: []command.Item{{Name: "help", Description: "Show available commands"}},
+//	})
+//
+// Give one member a separate menu for their language.
+//
+//	return command.SetMenu(ctx, instanceID, command.Menu{
+//		Scope: command.Scope{Type: command.MenuMember, ChatID: "group:-100123456", UserID: "42"},
+//		LanguageCode: "es",
+//		Commands:     []command.Item{{Name: "status", Description: "Ver el estado"}},
 //	})
 //
 // SetMenu requires a ready instance in manual mode and permission to manage the

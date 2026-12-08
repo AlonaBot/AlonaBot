@@ -19,7 +19,21 @@ import (
 
 // RPC starts registering a service declared by rpc.JSON or rpc.Proto.
 //
-//	p.RPC(method).Handle(handle)
+// Keep a health RPC private to Core and the plugin that provides it.
+//
+//	p.RPC(rpc.Proto[*emptypb.Empty, *wrapperspb.StringValue]("/health")).
+//		Access(rpc.AccessPrivate).Handle(func(_ *sdk.RPCContext, _ *emptypb.Empty) (*wrapperspb.StringValue, error) {
+//			return wrapperspb.String("ready"), nil
+//		})
+//
+// Share a typed JSON service with a named consumer instead of opening it to every plugin.
+//
+//	p.RPC(rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")).
+//		Access(rpc.AccessAllowlist, "support-ui").Handle(loadTicketStatus)
+//
+// See [Provide a service].
+//
+// [Provide a service]: https://alonabot.github.io/en/docs/advanced/services#provide
 func (p *Plugin) RPC[In, Out any](declaration rpc.Method[In, Out]) *rpcBuilder[In, Out] {
 	return registerRPC[In, Out](&p.scope, declaration)
 }
@@ -27,6 +41,8 @@ func (p *Plugin) RPC[In, Out any](declaration rpc.Method[In, Out]) *rpcBuilder[I
 // RPC starts registering a service declared by rpc.JSON or rpc.Proto.
 //
 //	sub.RPC(method).Handle(handle)
+//
+// See [Plugin.RPC] for more examples.
 func (s *SubPlugin) RPC[In, Out any](declaration rpc.Method[In, Out]) *rpcBuilder[In, Out] {
 	return registerRPC[In, Out](&s.scope, declaration)
 }

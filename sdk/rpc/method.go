@@ -3,6 +3,10 @@
 // Create a JSON or Protobuf [Method] using [JSON] or [Proto]. Use [StreamJSON]
 // for acknowledged JSON deltas and [Discover] for the services visible to the
 // caller. Register a provider with sdk.Plugin.RPC or sdk.Plugin.RPCStream.
+//
+// See [Typed RPC].
+//
+// [Typed RPC]: https://alonabot.github.io/en/docs/advanced/services#typed-rpc
 package rpc
 
 import (
@@ -36,7 +40,14 @@ type Method[In, Out any] internaldecl.Method[In, Out]
 
 // JSON declares a typed JSON method.
 //
+// Name the provider when declaring a method in a calling plugin.
+//
 //	lookup := rpc.JSON[LookupInput, LookupOutput]("alonabot-plugin-weather/lookup")
+//
+// Use a local target when registering a provider method.
+//
+//	lookup := rpc.JSON[LookupInput, LookupOutput]("/lookup")
+//	p.RPC(lookup).Access(rpc.AccessPublic).Handle(provideForecast)
 //
 // Use a full plugin_id/name target to call. A provider may declare /name to
 // bind the route to its own plugin. In and Out must be named package-level

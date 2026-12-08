@@ -16,6 +16,10 @@ import (
 //
 // The route's Rule callbacks run in the plugin process after Core dispatches it.
 // Registration rejects a second filter or a filter with no conditions.
+//
+// See [Messages addressed to the bot].
+//
+// [Messages addressed to the bot]: https://alonabot.github.io/en/docs/advanced/matching#messages-addressed-to-the-bot
 func (b *messageEventBuilder[C]) Filter(filter event.MessageFilter) *messageEventBuilder[C] {
 	b.state.touch()
 	if b.state.route.filter != nil {

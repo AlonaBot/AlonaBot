@@ -13,7 +13,18 @@ type ExtensionSegment = native.ExtensionSegment
 
 // Buttons attaches rows of buttons to a message.
 //
+// Attach a link button below a text message.
+//
 //	keyboard := message.Buttons([]message.Button{message.URLButton("Guide", "https://example.com/guide")})
+//	content := message.Chain{message.Text("Read the guide."), keyboard}
+//
+// Keep signed actions on their own row above a link to the guide.
+//
+//	keyboard := message.Buttons(
+//		[]message.Button{review.Button("Approve", true), review.Button("Reject", false)},
+//		[]message.Button{message.URLButton("Review policy", "https://example.com/policy")},
+//	)
+//	content := message.Chain{message.Text("Review ticket 42."), keyboard}
 //
 // Supply at least one row and at least one button per row. Send the keyboard
 // alongside standalone content such as text. The SDK reports any preserved

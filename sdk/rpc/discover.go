@@ -44,13 +44,36 @@ type Descriptor struct {
 // Discover lists services visible to the calling plugin without waking
 // suspended providers.
 //
-//	descriptors, err := rpc.Discover(ctx, rpc.Filter{InputSchemaID: inputID})
+// List visible services without filtering their schemas.
+//
+//	services, err := rpc.Discover(ctx, rpc.Filter{})
+//	if err != nil {
+//		return err
+//	}
+//	for _, service := range services {
+//		c.Logger().Debug("visible service", "target", service.Target)
+//	}
+//
+// Require a compatible input and output before choosing a provider.
+//
+//	services, err := rpc.Discover(ctx, rpc.Filter{
+//		InputSchemaID: inputID, InputSchemaVersion: 1,
+//		OutputSchemaID: outputID, OutputSchemaVersion: 1,
+//	})
+//	if err != nil {
+//		return err
+//	}
+//	return selectProvider(services)
 //
 // Core filters by service access rules using the calling plugin's identity.
 // Actual calls also check any required actor permissions. A zero filter
 // matches all visible services. Core sorts the results by priority, plugin ID,
 // and route ID. If the session did not negotiate service_discover version 1,
 // Discover returns UNSUPPORTED.
+//
+// See [Streaming RPC and discovery].
+//
+// [Streaming RPC and discovery]: https://alonabot.github.io/en/docs/advanced/services#streaming-rpc-and-discovery
 func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	// 1. Query the service catalog after confirming support for discovery.
 	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {

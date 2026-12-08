@@ -15,9 +15,24 @@ import (
 
 // Tool starts registering a tool. Handle infers the input and output types.
 //
-//	p.Tool(tool.Descriptor{Name: "lookup", Description: "Look up a record"}).Handle(lookup)
+// Expose your read-only lookup as a tool.
+//
+//	p.Tool(tool.Descriptor{
+//		Name: "lookup_ticket", Description: "Look up a support ticket", Effect: tool.ReadOnly,
+//	}).Handle(lookupTicket)
+//
+// Declare a write tool with confirmation as its default policy.
+//
+//	p.Tool(tool.Descriptor{
+//		Name: "close_ticket", Description: "Close a support ticket", Effect: tool.Write,
+//		DefaultPolicy: tool.DefaultConfirm, Permission: permission.ChatAdmin,
+//	}).Handle(closeTicket)
 //
 // The description must contain 1 to 1024 bytes.
+//
+// See [Register an AI tool].
+//
+// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/services#register-an-ai-tool
 func (p *Plugin) Tool(descriptor tool.Descriptor) *toolBuilder {
 	return registerTool(&p.scope, descriptor)
 }
@@ -27,6 +42,8 @@ func (p *Plugin) Tool(descriptor tool.Descriptor) *toolBuilder {
 //	sub.Tool(tool.Descriptor{Name: "lookup", Description: "Look up a record"}).Handle(lookup)
 //
 // The description must contain 1 to 1024 bytes.
+//
+// See [Plugin.Tool] for more examples.
 func (s *SubPlugin) Tool(descriptor tool.Descriptor) *toolBuilder {
 	return registerTool(&s.scope, descriptor)
 }

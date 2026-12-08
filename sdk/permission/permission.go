@@ -1,4 +1,8 @@
 // Package permission declares the actor permissions accepted by routes.
+//
+// See [Permissions and rules].
+//
+// [Permissions and rules]: https://alonabot.github.io/en/docs/advanced/permissions
 package permission
 
 import "slices"
@@ -27,7 +31,16 @@ func PermissionName(name string) Permission { return Permission{names: []string{
 
 // Or returns the union of the permission names as a sorted set.
 //
-//	required := permission.Admin.Or(permission.ChatAdmin) // Either kind of administrator qualifies.
+// Accept either kind of administrator.
+//
+//	required := permission.Admin.Or(permission.ChatAdmin)
+//	p.Command("review").Permission(required).Handle(reviewReports)
+//
+// Accept a permission provided by your platform alongside a Core permission.
+//
+//	moderator := permission.Platform("shop.moderator")
+//	required := moderator.Permission().Or(permission.Admin)
+//	p.Command("refund").Permission(required).Handle(reviewRefunds)
 //
 // Empty sets contribute no names. The result has no actor permission
 // requirement only if every input set is empty.

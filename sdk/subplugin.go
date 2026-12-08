@@ -21,11 +21,23 @@ type SubPlugin struct {
 
 // Sub groups related registrations under a subplugin ID.
 //
+// Keep registrations for one feature together.
+//
 //	notes := p.Sub("notes")
-//	notes.Command("list").Handle(list)
+//	notes.Command("list").Handle(listNotes)
+//
+// Set an actor permission shared by the feature's commands and buttons.
+//
+//	moderation := p.Sub("moderation").Permission(permission.ChatAdmin)
+//	moderation.Command("review").Handle(reviewReports)
+//	moderation.OnButton(resolveReport).Handle(resolve)
 //
 // id must be unique within the plugin and contain only ASCII letters, digits,
 // underscores or hyphens. Empty, invalid or repeated IDs fail registration.
+//
+// See [Register subplugins].
+//
+// [Register subplugins]: https://alonabot.github.io/en/docs/advanced/subplugins#register-subplugins
 func (p *Plugin) Sub(id string) *SubPlugin {
 	p.checkRegistration()
 	s := &SubPlugin{httpRegistrationState: &p.httpRegistrationState}
@@ -45,6 +57,10 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 // Event routes and services use their own declarations. Scheduled tasks have
 // no actor permission requirement.
 // Hook declarations carry this default, and Core runs Hooks without checking it.
+//
+// See [Subplugin permissions].
+//
+// [Subplugin permissions]: https://alonabot.github.io/en/docs/advanced/subplugins#subplugin-permissions
 func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 	s.commands.Permission(p)
 	return s
@@ -60,7 +76,12 @@ func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 //
 // Request the view during registration so the SDK can check the same-named
 // object in the generated config schema. Save the view then, but read its
-// values only after preparation. Earlier reads panic.
+// values only after preparation. Earlier reads panic. Use [Plugin.Config] to
+// read the plugin's full base configuration.
+//
+// See [Subplugin configuration].
+//
+// [Subplugin configuration]: https://alonabot.github.io/en/docs/advanced/subplugins#subplugin-configuration
 func (s *SubPlugin) Config() config.Values {
 	if !s.scope.plugin.running.Load() {
 		s.usesConfig = true
@@ -120,6 +141,8 @@ func (p *Plugin) checkSubPlugins() error {
 //
 //	notes := sub.Group("notes")
 //	notes.Command("list").Handle(list)
+//
+// See [Plugin.Group] for more examples.
 func (r *SubPlugin) Group(name string) *CommandGroup { return r.scope.commands.Group(name) }
 
 // Command starts registering a command owned by this subplugin.
@@ -130,6 +153,8 @@ func (r *SubPlugin) Group(name string) *CommandGroup { return r.scope.commands.G
 //
 // The handler determines the parameters. Run checks the path and signature
 // when collecting the registration.
+//
+// See [Plugin.Command] for more examples.
 func (r *SubPlugin) Command(path ...string) *CommandBuilder { return r.scope.commands.Command(path...) }
 
 // Regex starts registering a match for a Go regular expression.
@@ -139,6 +164,8 @@ func (r *SubPlugin) Command(path ...string) *CommandBuilder { return r.scope.com
 //	})
 //
 // Run rejects an invalid expression.
+//
+// See [Plugin.Regex] for more examples.
 func (r *SubPlugin) Regex(expr string) *RegexBuilder {
 	return r.scope.regex(expr)
 }
@@ -150,6 +177,8 @@ func (r *SubPlugin) Regex(expr string) *RegexBuilder {
 //	})
 //
 // Run requires at least one nonempty pattern.
+//
+// See [Plugin.Keyword] for more examples.
 func (r *SubPlugin) Keyword(patterns ...string) *TextBuilder {
 	return r.scope.keyword(patterns...)
 }
@@ -161,6 +190,8 @@ func (r *SubPlugin) Keyword(patterns ...string) *TextBuilder {
 //	})
 //
 // Pattern requirements match [SubPlugin.Keyword].
+//
+// See [Plugin.StartsWith] for more examples.
 func (r *SubPlugin) StartsWith(patterns ...string) *TextBuilder {
 	return r.scope.startsWith(patterns...)
 }
@@ -172,6 +203,8 @@ func (r *SubPlugin) StartsWith(patterns ...string) *TextBuilder {
 //	})
 //
 // Pattern requirements match [SubPlugin.Keyword].
+//
+// See [Plugin.EndsWith] for more examples.
 func (r *SubPlugin) EndsWith(patterns ...string) *TextBuilder {
 	return r.scope.endsWith(patterns...)
 }
@@ -183,6 +216,8 @@ func (r *SubPlugin) EndsWith(patterns ...string) *TextBuilder {
 //	})
 //
 // Pattern requirements match [SubPlugin.Keyword].
+//
+// See [Plugin.FullMatch] for more examples.
 func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 	return r.scope.fullMatch(patterns...)
 }
@@ -190,9 +225,11 @@ func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 // Raw starts registering a catch-all message route after text matches and the Agent.
 //
 //	sub.Raw().Handle(func(c *sdk.MessageContext) error {
-//		c.Logger().Info("unhandled message")
+//		c.Logger().Info("message reached the Raw stage")
 //		return nil
 //	})
+//
+// See [Plugin.Raw] for more examples.
 func (r *SubPlugin) Raw() *RawBuilder { return r.scope.raw() }
 
 // On registers a typed conversation event in this subplugin. See [Plugin.On].
@@ -210,6 +247,8 @@ func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 //	})
 //
 // The job ID must be unique within the plugin, and d must be at least one second.
+//
+// See [Plugin.Every] for more examples.
 func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 	return r.scope.every(jobID, d)
 }
@@ -222,6 +261,8 @@ func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 //	})
 //
 // The job ID must be unique within the plugin. The default time zone is UTC.
+//
+// See [Plugin.Cron] for more examples.
 func (r *SubPlugin) Cron(jobID, expr string) *CronBuilder {
 	return r.scope.cron(jobID, expr)
 }
