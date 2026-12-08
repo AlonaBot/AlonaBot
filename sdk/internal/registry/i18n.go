@@ -40,7 +40,7 @@ func FormatTranslation(ctx context.Context, catalog *i18n.Catalog, defaultLocale
 	// 2. Use LoadOrStore so concurrent calls log each problem for a key only once.
 	for _, problem := range problems {
 		if _, loaded := warned.LoadOrStore([2]string{key, problem}, struct{}{}); !loaded {
-			Logger(ctx).WarnContext(ctx, fmt.Sprintf("Failed to translate message key %s: %s", key, problem), "key", key, "problem", problem)
+			Logger(ctx).Warn(fmt.Sprintf("Failed to translate message key %s: %s", key, problem), "key", key, "problem", problem)
 		}
 	}
 	return text

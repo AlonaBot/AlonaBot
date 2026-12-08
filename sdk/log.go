@@ -13,7 +13,9 @@ import (
 	"syscall"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // LevelCritical marks failures that require immediate attention, such as data corruption.
@@ -29,7 +31,7 @@ var logLevel slog.LevelVar
 // Ignore pipe termination by subscribing to SIGPIPE without changing child-process behavior.
 func setupLogging() {
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	slog.SetDefault(slog.New(&callLogHandler{Handler: slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{AddSource: true, Level: &logLevel, ReplaceAttr: logLevelAttr})}))
+	slog.SetDefault(slog.New(&callLogHandler{ambient: true, Handler: slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{AddSource: true, Level: &logLevel, ReplaceAttr: logLevelAttr})}))
 }
 
 // logLevelAttr renders custom levels while preserving the standard slog field format.
@@ -77,7 +79,12 @@ func (s *componentSession) changeLogLevel(in *wire.Inbound) wire.Response {
 // logPanic records a recovered panic at ERROR with a stack trace.
 // Call it from the defer that recovers the panic to capture the panic site.
 func logPanic(ctx context.Context, boundary string, p any) {
-	componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("Recovered a panic in %s: %v", boundary, p), "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+	contextLogger(ctx).Error(fmt.Sprintf("Recovered a panic in %s: %v", boundary, p), "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+}
+
+// contextLogger binds the supplied context for SDK diagnostics that may run outside the callback goroutine.
+func contextLogger(ctx context.Context) *slog.Logger {
+	return registry.BindLogger(ctx, componentLogger(ctx))
 }
 
 // configure uses Bootstrap to set Session identity and logging, including the standalone process's log level.
@@ -97,12 +104,22 @@ func (s *componentSession) configure(l launch, ack *pb.HelloAck, component strin
 type callLogHandler struct {
 	slog.Handler
 	bindings []func(slog.Handler) slog.Handler
+	ambient  bool
 }
 
-// Handle adds the wire trace and call identifier when the context owns a callback.
+// Handle adds call identity from an explicit context or the active callback on the default logger.
 func (h *callLogHandler) Handle(ctx context.Context, record slog.Record) error {
 	target := h.Handler
-	trace, call := wire.CallLog(ctx)
+	if h.ambient && ctx == context.Background() {
+		if active := logscope.Current(); active != nil && active.Err() == nil {
+			ctx = active
+		}
+	}
+	var trace string
+	var call uint64
+	if !logscope.HasBoundCall(ctx) {
+		trace, call = wire.CallLog(ctx)
+	}
 	if call != 0 && len(h.bindings) != 0 {
 		target = target.WithAttrs([]slog.Attr{slog.Uint64(wire.LogCallIDKey, call)})
 	}
@@ -117,10 +134,13 @@ func (h *callLogHandler) Handle(ctx context.Context, record slog.Record) error {
 
 // WithAttrs retains callback identity when the caller binds additional attributes.
 func (h *callLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	bound := *h
 	if len(h.bindings) == 0 {
-		return &callLogHandler{Handler: h.Handler.WithAttrs(attrs)}
+		bound.Handler = h.Handler.WithAttrs(attrs)
+	} else {
+		bound.bindings = append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithAttrs(attrs) })
 	}
-	return &callLogHandler{Handler: h.Handler, bindings: append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithAttrs(attrs) })}
+	return &bound
 }
 
 // WithGroup retains callback identity within a grouped logger.
@@ -128,5 +148,7 @@ func (h *callLogHandler) WithGroup(name string) slog.Handler {
 	if name == "" {
 		return h
 	}
-	return &callLogHandler{Handler: h.Handler, bindings: append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithGroup(name) })}
+	bound := *h
+	bound.bindings = append(slices.Clone(h.bindings), func(handler slog.Handler) slog.Handler { return handler.WithGroup(name) })
+	return &bound
 }

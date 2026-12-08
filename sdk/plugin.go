@@ -210,7 +210,7 @@ func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady")
 //			{Name: "delete_file", DefaultPolicy: tool.DefaultConfirm, Effect: tool.Destructive},
 //		})
 //		if err != nil {
-//			slog.ErrorContext(ctx, "Failed to sync operations", "err", err)
+//			slog.Error("Failed to sync operations", "err", err)
 //		}
 //	})
 //

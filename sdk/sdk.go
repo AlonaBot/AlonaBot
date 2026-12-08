@@ -140,7 +140,7 @@ func (c *invocation) Logger() *slog.Logger {
 	if c.subID != "" {
 		logger = logger.With("sub_plugin", c.subID)
 	}
-	return logger
+	return registry.BindCallLogger(logger)
 }
 
 // StopPropagation latches the stop decision while the call is active, even if the handler later fails.

@@ -170,6 +170,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 
 	// 2. Invoke the callback with the subscriber's identity and lifetime, without an actor, default target or parent call.
 	ctx, cancel := context.WithCancel(a.lifetime)
+	defer enterComponentLog(ctx)()
 	c := &invocation{plugin: sub.Plugin, subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}
 	c.freezeProfile(nil)
 	bindServiceContext(c)

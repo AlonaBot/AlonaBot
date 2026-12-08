@@ -174,6 +174,7 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 // callConfigLoad invokes the load callback, logs its failure and converts a panic to an error.
 // config.Prepare runs it on a separate goroutine, where an unrecovered panic would end the process.
 func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded json.RawMessage, err error) {
+	defer enterComponentLog(ctx)()
 	defer func() {
 		if value := recover(); value != nil {
 			logPanic(ctx, "OnConfigLoad", value)
@@ -182,7 +183,7 @@ func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded
 	}()
 	loaded, err = p.onConfigLoad(ctx, raw)
 	if err != nil {
-		componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
+		contextLogger(ctx).Error(fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
 	}
 	return loaded, err
 }

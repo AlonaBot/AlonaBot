@@ -7,16 +7,21 @@ import (
 
 type logHandlerKey struct{}
 
-// WithLogHandler 绑定同进程组件已经确定来源的日志出口。
-func WithLogHandler(ctx context.Context, handler slog.Handler) context.Context {
-	return context.WithValue(ctx, logHandlerKey{}, handler)
+type logDestination struct {
+	handler slog.Handler
+	source  slog.Handler
 }
 
-// LogHandler 返回同进程上下文的组件出口，Core 自身上下文没有该绑定。
-func LogHandler(ctx context.Context) slog.Handler {
+// WithLogHandler 绑定组件日志出口与 Core 提供给组件的原始 Handler。
+func WithLogHandler(ctx context.Context, handler, source slog.Handler) context.Context {
+	return context.WithValue(ctx, logHandlerKey{}, logDestination{handler: handler, source: source})
+}
+
+// LogHandler 返回同进程组件出口与其原始 Handler。未绑定时两者均为 nil。
+func LogHandler(ctx context.Context) (handler, source slog.Handler) {
 	if ctx == nil {
-		return nil
+		return nil, nil
 	}
-	handler, _ := ctx.Value(logHandlerKey{}).(slog.Handler)
-	return handler
+	destination, _ := ctx.Value(logHandlerKey{}).(logDestination)
+	return destination.handler, destination.source
 }

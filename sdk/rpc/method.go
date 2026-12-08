@@ -130,7 +130,7 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 	}
 	if err := registry.ValidateJSON(inputSchema, encoded); err != nil {
 		// Keep raw input values out of public errors and logs.
-		registry.Logger(ctx).DebugContext(ctx, fmt.Sprintf("Input for service %s does not match schema %s", declaredTarget, inputID), "target", declaredTarget, "schema_id", inputID)
+		registry.Logger(ctx).Debug(fmt.Sprintf("Input for service %s does not match schema %s", declaredTarget, inputID), "target", declaredTarget, "schema_id", inputID)
 		return out, errcode.InvalidArgument.Errorf("invalid service input for %q", declaredTarget)
 	}
 	target := declaredTarget
@@ -153,7 +153,7 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 		return out, errors.Join(callErr, errcode.Internal.New("expected JSON service output"))
 	}
 	if err := registry.ValidateJSON(outputSchema, response.Bytes); err != nil {
-		registry.Logger(ctx).DebugContext(ctx, fmt.Sprintf("Output from service %s does not match schema %s", declaredTarget, outputID), "target", declaredTarget, "schema_id", outputID)
+		registry.Logger(ctx).Debug(fmt.Sprintf("Output from service %s does not match schema %s", declaredTarget, outputID), "target", declaredTarget, "schema_id", outputID)
 		return out, errors.Join(callErr, errcode.Internal.Errorf("invalid service output for %q", declaredTarget))
 	}
 	if err := json.Unmarshal(response.Bytes, &out); err != nil {
