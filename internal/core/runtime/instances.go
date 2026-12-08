@@ -33,7 +33,7 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 		return nil
 	}
 
-	// 3. 其他 Adapter 先绑定所选组件，再按实例 Schema 读取和校正磁盘配置。
+	// 3. 其他 Adapter 先绑定所选组件，再按实例 Schema 校正本次生效的设置。
 	owned, err := c.settings.BindAdapter(running.install.AdapterID, running.id)
 	if err != nil || !owned {
 		return err
@@ -49,7 +49,12 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 	}
 
 	// 4. 记录配置诊断并发布缺省实例，再启动当前仍允许启动的实例。
+	var failures []error
 	for _, problem := range diagnostics {
+		if c.settings.CodeInstance(running.install.AdapterID, problem.InstanceID) {
+			failures = append(failures, fmt.Errorf("%s: %s", problem.Path, problem.Reason))
+			continue
+		}
 		slog.Error(fmt.Sprintf("Invalid configuration at %s for instance %s of component %s: %s", problem.Path, problem.InstanceID, running.id, problem.Reason), "plugin_id", running.id, "instance_id", problem.InstanceID, "path", problem.Path, "reason", problem.Reason)
 		for id := range c.settings.Settings().Adapters[running.install.AdapterID].Instances {
 			if problem.InstanceID == "" || problem.InstanceID == id {
@@ -64,10 +69,14 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 			continue
 		}
 		if err := running.remote.StartInstance(ctx, id, configuration); err != nil {
+			if c.settings.CodeInstance(running.install.AdapterID, id) {
+				failures = append(failures, fmt.Errorf("start instance %s: %w", id, err))
+				continue
+			}
 			slog.Error(fmt.Sprintf("Failed to start instance %s of component %s: %v", id, running.id, err), "plugin_id", running.id, "instance_id", id, "error", err)
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // SetAdapterDefaults 发布文件设置和内置 Adapter 的默认实例。

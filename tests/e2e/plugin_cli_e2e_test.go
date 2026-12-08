@@ -211,7 +211,7 @@ var component = plugin.New()
 func main() {
  ctx, cancel := context.WithCancel(context.Background())
  defer cancel()
- core, err := embedded.Start(ctx, embedded.DataDir(os.Args[1]), embedded.Listen("127.0.0.1:0"), embedded.Plugin(component))
+ core, err := embedded.New().DataDir(os.Args[1]).Listen("127.0.0.1:0").Plugin(component).Start(ctx)
  if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
  fmt.Println("Activated library plugin")
  cancel()

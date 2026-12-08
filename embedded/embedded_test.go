@@ -43,9 +43,12 @@ func TestLibraryLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, scenario := range []struct{ name, config, want string }{
+	for _, scenario := range []struct {
+		name, config, want string
+		console            bool
+	}{
 		{name: "defaults", want: "Hello"},
-		{name: "configured", config: `{"greetings":[{"text":"Updated"}]}`, want: "Hello,Updated"},
+		{name: "configured", config: `{"greetings":[{"text":"Updated"}]}`, want: "Hello,Updated", console: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			if err := output.Truncate(0); err != nil {
@@ -63,7 +66,16 @@ func TestLibraryLifecycle(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			command := exec.CommandContext(ctx, executable, "-data-dir", dir)
+			args := []string{"-data-dir", dir}
+			readyText := "devbot ready"
+			if scenario.console {
+				args = append(args, "-console")
+				readyText = "Hello from devbot!"
+			}
+			command := exec.CommandContext(ctx, executable, args...)
+			if scenario.console {
+				command.Stdin = strings.NewReader("/hello\n")
+			}
 			command.Stdout, command.Stderr = output, output
 			// 子进程只使用契约缺省预算，避免开发者环境改变本测试的停止期限。
 			for _, variable := range os.Environ() {
@@ -99,7 +111,7 @@ func TestLibraryLifecycle(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					ready = strings.Contains(string(logs), "devbot ready")
+					ready = strings.Contains(string(logs), readyText)
 				}
 			}
 			db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(dir, "state.sqlite"))+"?mode=ro")
@@ -113,6 +125,10 @@ func TestLibraryLifecycle(t *testing.T) {
 			}
 			defer rows.Close()
 			want := map[string]string{"alonabot-plugin-devbot": "plugin", "alonabot-adapter-devbot": "adapter"}
+			if scenario.console {
+				want["alonabot-adapter-console"] = "adapter"
+			}
+
 			for rows.Next() {
 				var id, role, source, generation string
 				if err := rows.Scan(&id, &role, &source, &generation); err != nil {

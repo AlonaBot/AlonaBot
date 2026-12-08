@@ -73,6 +73,7 @@ const (
 
 // Options 描述 Core 日志的启动设置。
 type Options struct {
+	Host        slog.Handler // 嵌入模式使用宿主已有的日志处理器。
 	Format      Format
 	Level       slog.Level  // 全局级别
 	StderrLevel *slog.Level // stderr 的额外阈值；nil 时只按全局与来源级别过滤。
@@ -96,18 +97,20 @@ func Open(opt Options) (*Output, error) {
 	if opt.BufferRecords <= 0 {
 		return nil, fmt.Errorf("log buffer records must be positive")
 	}
-	var stderr slog.Handler
-	switch opt.Format {
-	case FormatText:
-		writer := opt.Stderr
-		if opt.ConsoleOutput != nil {
-			writer = opt.ConsoleOutput
+	stderr := opt.Host
+	if stderr == nil {
+		switch opt.Format {
+		case FormatText:
+			writer := opt.Stderr
+			if opt.ConsoleOutput != nil {
+				writer = opt.ConsoleOutput
+			}
+			stderr = newConsoleHandler(writer, colorEnabled(opt.Stderr))
+		case FormatJSON:
+			stderr = slog.NewJSONHandler(opt.Stderr, &slog.HandlerOptions{AddSource: true, Level: slog.Level(math.MinInt), ReplaceAttr: logLevelAttr})
+		default:
+			return nil, fmt.Errorf("unknown log format %q (want %s or %s)", opt.Format, FormatText, FormatJSON)
 		}
-		stderr = newConsoleHandler(writer, colorEnabled(opt.Stderr))
-	case FormatJSON:
-		stderr = slog.NewJSONHandler(opt.Stderr, &slog.HandlerOptions{AddSource: true, Level: slog.Level(math.MinInt), ReplaceAttr: logLevelAttr})
-	default:
-		return nil, fmt.Errorf("unknown log format %q (want %s or %s)", opt.Format, FormatText, FormatJSON)
 	}
 	if opt.StderrLevel != nil {
 		// 文件故障直接调用 Handle，仍由 MultiHandler 复核 stderr 阈值。

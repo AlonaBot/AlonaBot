@@ -100,6 +100,9 @@ func (s *Service) goToolchain(ctx context.Context, log io.Writer) (generate.Tool
 		}
 		env = append(env, name+"="+path)
 	}
+	for name, value := range s.opt.BuildEnvironment {
+		env = append(env, name+"="+value)
+	}
 	return generate.Toolchain{Go: filepath.Join(root, "bin", "go"), Env: env, Stderr: log, StallInterval: v.BuildStallInterval}, nil
 }
 

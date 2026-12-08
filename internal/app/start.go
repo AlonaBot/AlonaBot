@@ -7,11 +7,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -45,6 +47,12 @@ import (
 
 // Options 汇总一次运行的装配参数；监听与日志覆盖为 nil 时沿用 core_config.json。
 type Options struct {
+	Embedded           bool                                // 由宿主管理进程状态，只在显式 Listen 时开启端口。
+	Settings           settings.Overrides                  // 由代码登记的非持久化设置。
+	PluginConfigs      map[string]json.RawMessage          // 各组件本次启动的配置覆盖。
+	Owners             []any                               // 本次 Core 独占使用的同进程组件对象。
+	Validation         error                               // 建造者收集的设置错误。
+	ValidateBeforeOpen bool                                // 建造者先汇总代码设置，再打开状态库。
 	ConsoleOutput      io.Writer                           // 文本日志与交互提示符共享的输出入口。
 	DataDir            string                              // 原样交给 filepath.Abs；不设缺省值
 	Args               []string                            // 调优参数与参数文件，后于 ALONABOT_ARGS 应用
@@ -77,12 +85,19 @@ type Core struct {
 	dir                 string
 	http                *http.Server
 	httpErrors          chan error
-	management          *manage.Service    // 停机时等待其后台任务结束后再停止组件与关闭状态库。
-	startedAt           time.Time          // Core 启动的 UTC 墙钟时刻。
-	telemetry           *telemetry.Sampler // 后台周期采样 Core 与各组件进程树的资源开销。
-	monitors            sync.WaitGroup     // 停止后等待退出观察者交还清理权，再关闭共享资源。
-	done                chan struct{}      // err 写入后关闭，允许多个 Wait 读取同一结果。
-	err                 error
+	handler             *embeddedHTTP
+	httpClient          *http.Client
+	cancelRuntime       context.CancelFunc
+
+	embedded      bool
+	temporary     bool
+	releaseOwners func()
+	management    *manage.Service    // 停机时等待其后台任务结束后再停止组件与关闭状态库。
+	startedAt     time.Time          // Core 启动的 UTC 墙钟时刻。
+	telemetry     *telemetry.Sampler // 后台周期采样 Core 与各组件进程树的资源开销。
+	monitors      sync.WaitGroup     // 停止后等待退出观察者交还清理权，再关闭共享资源。
+	done          chan struct{}      // err 写入后关闭，允许多个 Wait 读取同一结果。
+	err           error
 
 	initialEnviron   []string        // 代理环境变量改写前捕获的原始进程环境快照。
 	executablePath   string          // 启动早期解析并固定的 Core 可执行文件路径。
@@ -128,17 +143,70 @@ type startup struct {
 // Start 完成身份检查、握手、注册与激活后返回 Core；失败时清理已启动的部分。
 // 启动期间 ctx 取消且清理成功时返回 context.Canceled，清理错误随启动错误一起返回。
 func Start(ctx context.Context, options Options) (*Core, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	options.PluginConfigs = maps.Clone(options.PluginConfigs)
+	var temporary bool
+	if options.Embedded && options.DataDir == "" {
+		dir, err := os.MkdirTemp("", "alonabot-")
+		if err != nil {
+			return nil, fmt.Errorf("create temporary Core data directory: %w", err)
+		}
+		options.DataDir, temporary = dir, true
+	}
+	return start(ctx, options, temporary)
+}
+
+// start 装配 Core，状态库接管前的失败由入口清理临时目录。
+func start(ctx context.Context, options Options, temporary bool) (_ *Core, err error) {
+	var c *Core
+	defer func() {
+		if options.Embedded && c == nil && err != nil && err != context.Canceled {
+			slog.Error(fmt.Sprintf("Core startup failed: %v", err), "error", err)
+		}
+		if c == nil && temporary {
+			if removeErr := os.RemoveAll(options.DataDir); removeErr != nil {
+				err = errors.Join(err, removeErr)
+			}
+		}
+	}()
+
 	// 1. 解析参数并冻结可执行文件与环境快照，供进程重启复用。
 	s, err := parseStartupOptions(ctx, options)
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. 在锁定状态目录前安装启动日志，拿到状态库后统一处理失败清理。
-	c, err := s.openState(ctx)
-	if err != nil {
+	// 2. 先安装启动输出。建造者核对只读输入后，再取得状态目录锁。
+	if err := s.bootstrapCore(); err != nil {
 		return nil, err
 	}
+	s.core.temporary = temporary
+	defer func() {
+		if c == nil {
+			if s.core.releaseOwners != nil {
+				s.core.releaseOwners()
+			}
+			if closeErr := s.core.output.Close(); closeErr != nil {
+				err = errors.Join(err, closeErr)
+			}
+		}
+	}()
+	if s.options.ValidateBeforeOpen {
+		if err := s.validateStartupSources(true); err != nil {
+			return nil, err
+		}
+	}
+	store, err := state.Open(ctx, s.dir)
+	if err != nil {
+		if ctx.Err() == context.Canceled && runtime.StartupCleanupError(err) == nil {
+			return nil, context.Canceled
+		}
+		return nil, err
+	}
+	c = s.core
+	c.store = store
 	fail := func(err error) (*Core, error) {
 		c.err = err
 		if ctx.Err() == context.Canceled && runtime.StartupCleanupError(err) == nil {
@@ -152,7 +220,11 @@ func Start(ctx context.Context, options Options) (*Core, error) {
 	}
 
 	// 3. 用状态库中的安装身份核对开发组件，同时校验监听条件。
-	if err := s.validateStartupSources(ctx); err != nil {
+	s.installs, err = store.Component.Installs(ctx)
+	if err != nil {
+		return fail(err)
+	}
+	if err := s.validateStartupSources(false); err != nil {
 		return fail(err)
 	}
 
@@ -208,15 +280,23 @@ func parseStartupOptions(ctx context.Context, options Options) (*startup, error)
 	}
 	executablePath := resolveExecutablePath()
 
-	if len(options.WebUIs) > 1 {
-		return nil, startupUsage(errors.New("WebUI option may only be registered once"))
-	}
-	if len(options.WebUIs) == 1 && options.WebUIs[0] == nil {
-		return nil, startupUsage(errors.New("WebUI file system is required"))
-	}
+	options.ValidateBeforeOpen = options.ValidateBeforeOpen || options.Embedded
 	var webUI fs.FS
-	if len(options.WebUIs) == 1 {
+	switch {
+	case len(options.WebUIs) > 1:
+		options.Validation = errors.Join(options.Validation, errors.New("WebUI option may only be registered once"))
+	case len(options.WebUIs) == 1 && options.WebUIs[0] == nil:
+		options.Validation = errors.Join(options.Validation, errors.New("WebUI file system is required"))
+	case len(options.WebUIs) == 1:
 		webUI = options.WebUIs[0]
+	}
+	if !options.Embedded && options.LogFormat != nil && *options.LogFormat != string(logging.FormatText) && *options.LogFormat != string(logging.FormatJSON) {
+		err := fmt.Errorf("unknown log format %q (want %s or %s)", *options.LogFormat, logging.FormatText, logging.FormatJSON)
+		if !options.ValidateBeforeOpen {
+			return nil, startupUsage(err)
+		}
+		options.Validation = errors.Join(options.Validation, err)
+		options.LogFormat = nil
 	}
 
 	args := options.Args
@@ -225,7 +305,12 @@ func parseStartupOptions(ctx context.Context, options Options) (*startup, error)
 	}
 	values, overrides, err := tune.Parse(args)
 	if err != nil {
-		return nil, startupUsage(err)
+		if !options.ValidateBeforeOpen {
+			return nil, startupUsage(err)
+		}
+		options.Validation = errors.Join(options.Validation, err)
+		values = tune.Defaults() // 只读核对使用缺省日志缓冲，不启动服务。
+		overrides = nil
 	}
 	dir, err := filepath.Abs(options.DataDir)
 	if err != nil {
@@ -236,65 +321,73 @@ func parseStartupOptions(ctx context.Context, options Options) (*startup, error)
 		webUI: webUI, values: values, overrides: overrides}, nil
 }
 
-// openState 安装启动日志并打开状态库；成功后将 Core 的失败清理权交给 Start。
-func (s *startup) openState(ctx context.Context) (*Core, error) {
-	// 1. 状态库与配置尚未打开，把早期诊断写入 stderr。
+// bootstrapCore 在读取设置和状态库之前绑定启动输出，嵌入时沿用宿主的 Handler。
+func (s *startup) bootstrapCore() error {
 	o := s.options
 	bootstrap := settings.Defaults()
 	s.stderrLevel = o.DefaultStderrLevel
-	if o.LogLevel != nil {
+	if !o.Embedded && o.LogLevel != nil {
 		bootstrap.LogLevel = *o.LogLevel
 		s.stderrLevel = nil
 	}
-	if o.LogFormat != nil {
+	if !o.Embedded && o.LogFormat != nil {
 		bootstrap.LogFormat = *o.LogFormat
 	}
-	output, err := logging.Open(logging.Options{Format: logging.Format(bootstrap.LogFormat), Level: bootstrap.LogLevel, StderrLevel: s.stderrLevel, Stderr: os.Stderr, ConsoleOutput: o.ConsoleOutput, BufferRecords: s.values.LogBufferRecords})
-	if err != nil {
-		return nil, startupUsage(err)
+	options := logging.Options{Format: logging.Format(bootstrap.LogFormat), Level: bootstrap.LogLevel, StderrLevel: s.stderrLevel, Stderr: os.Stderr, ConsoleOutput: o.ConsoleOutput, BufferRecords: s.values.LogBufferRecords}
+	if o.Embedded {
+		options.Host = slog.Default().Handler()
 	}
-	slog.SetDefault(output.Logger())
-
-	// 2. 锁定状态目录，只有成功后才建立 Core 和它的生命周期通道。
-	store, err := state.Open(ctx, s.dir)
-	if err != nil {
-		return nil, err
-	}
-	s.core = &Core{
-		store: store, output: output, values: s.values, dir: s.dir, logLevel: o.LogLevel,
-		done: make(chan struct{}), stopping: make(chan struct{}), startedAt: time.Now().UTC(),
-		initialEnviron: s.initialEnviron, executablePath: s.executablePath, stdio: o.Stdio,
-		restartSupported: o.RestartSupported, lifecycleSignal: make(chan struct{}, 1),
-	}
-	return s.core, nil
-}
-
-// validateStartupSources 冻结本次启动的设置和安装快照，并核对监听覆盖与开发组件身份。
-func (s *startup) validateStartupSources(ctx context.Context) error {
-	// 1. 在检查组件来源前确定本次生效的监听条件。
-	file, err := settings.Load(s.dir)
+	output, err := logging.Open(options)
 	if err != nil {
 		return startupUsage(err)
 	}
-	s.file = file
-	s.configuration = file.Settings()
-	if err := s.validateStartupListen(); err != nil {
-		return err
+	if !o.Embedded {
+		slog.SetDefault(output.Logger())
 	}
 
-	// 2. 保留本次日志覆盖，随后基于已有安装身份检查开发组件。
+	s.core = &Core{
+		output: output, values: s.values, dir: s.dir, logLevel: o.LogLevel,
+		done: make(chan struct{}), stopping: make(chan struct{}), startedAt: time.Now().UTC(),
+		initialEnviron: s.initialEnviron, executablePath: s.executablePath, stdio: o.Stdio,
+		restartSupported: o.RestartSupported, lifecycleSignal: make(chan struct{}, 1), embedded: o.Embedded,
+	}
+	return nil
+}
+
+// validateStartupSources 冻结本次启动的设置和安装快照，并核对监听覆盖与开发组件身份。
+func (s *startup) validateStartupSources(readOnly bool) error {
+	// 1. 在检查组件来源前确定本次生效的监听条件。
+	file, err := settings.Load(s.dir, readOnly || s.options.Embedded)
+	if err != nil {
+		return startupUsage(errors.Join(s.options.Validation, s.options.Settings.ValidateInstances(settings.Settings{}), err))
+	}
+	s.file = file
+	s.configuration = file.Settings()
+
+	// 2. 读取代码登记，再核对当前阶段可用的组件身份。
 	o := s.options
+	var componentsErr error
+	if readOnly || !o.ValidateBeforeOpen {
+		s.core.releaseOwners, err = inproc.ClaimComponents(o.Owners)
+		if err != nil {
+			return startupUsage(errors.Join(o.Validation, o.Settings.ValidateInstances(s.configuration), err))
+		}
+		componentsErr = s.loadDevelopmentComponents()
+	}
+	settingsErr := s.applyOverrides(o.Settings)
+
+	// 3. 监听安全条件基于代码覆盖后的 Base URL。
+	s.configuration = s.file.Settings()
 	if o.LogLevel != nil {
 		s.configuration.LogLevel = *o.LogLevel
 	}
 	if o.LogFormat != nil {
 		s.configuration.LogFormat = *o.LogFormat
 	}
-	s.installs, err = s.core.store.Component.Installs(ctx)
-	if err != nil {
-		return err
+	if err := errors.Join(o.Validation, componentsErr, validateComponents(s.components, s.installs), settingsErr, s.validateStartupListen()); err != nil {
+		return startupUsage(err)
 	}
-	return s.loadDevelopmentComponents()
+	return nil
 }
 
 // validateStartupListen 解析 base_url，校验显式监听覆盖并记录容器监听提示的条件。
@@ -331,11 +424,12 @@ func (s *startup) validateStartupListen() error {
 // loadDevelopmentComponents 读取并核对开发组件，记录开发模式和开发 Adapter 的归属。
 func (s *startup) loadDevelopmentComponents() error {
 	o, c := s.options, s.core
+	var problems []error
 
 	// 1. 拒绝内置 Adapter 与配置文件之间的实例归属冲突，再调用组件来源。
 	for id := range o.RuntimeAdapters {
 		if len(s.configuration.Adapters[id].Instances) != 0 {
-			return startupUsage(fmt.Errorf("runtime adapter_id %s conflicts with configured instances", id))
+			problems = append(problems, fmt.Errorf("runtime adapter_id %s conflicts with configured instances", id))
 		}
 	}
 
@@ -348,7 +442,8 @@ func (s *startup) loadDevelopmentComponents() error {
 			if len(o.RuntimeAdapters) != 0 {
 				err = startupUsage(err)
 			}
-			return err
+			problems = append(problems, err)
+			continue
 		}
 		entry.Stdio = o.Stdio
 		components = append(components, entry)
@@ -358,13 +453,7 @@ func (s *startup) loadDevelopmentComponents() error {
 		}
 	}
 
-	// 3. 身份核对通过后，发布开发 Adapter 的实例归属。
-	if err := validateComponents(components, s.installs); err != nil {
-		if len(o.RuntimeAdapters) != 0 {
-			err = startupUsage(err)
-		}
-		return err
-	}
+	// 3. 记录开发 Adapter，预装阶段据此保留平台配置。
 	c.developmentAdapters = make(map[string]string)
 	for _, entry := range components {
 		if entry.Manifest.Role == component.RoleAdapter {
@@ -372,7 +461,7 @@ func (s *startup) loadDevelopmentComponents() error {
 		}
 	}
 	s.components = components
-	return nil
+	return errors.Join(problems...)
 }
 
 // applyStartupSettings 安装实际日志，准备管理认证并应用代理环境及调优。
@@ -381,12 +470,19 @@ func (s *startup) applyStartupSettings(ctx context.Context) error {
 	if err := s.configureStartupLogging(); err != nil {
 		return err
 	}
+	if s.core.temporary {
+		slog.Warn("Core is using a temporary data directory", "dir", s.dir)
+	}
 
 	// 2. 确保认证可用后才公布管理入口地址。
-	if err := s.prepareStartupAuthentication(ctx); err != nil {
-		return err
+	if !s.options.Embedded || s.options.Listen != nil {
+		if err := s.prepareStartupAuthentication(ctx); err != nil {
+			return err
+		}
+		if s.options.Settings.BaseURL == "" {
+			slog.Info("Manage Core at "+s.configuration.BaseURL, "url", s.configuration.BaseURL)
+		}
 	}
-	slog.Info("Manage Core at "+s.configuration.BaseURL, "url", s.configuration.BaseURL)
 
 	// 3. 应用代理与运行时调优，后续组件继承本次环境。
 	return s.applyStartupEnvironment()
@@ -397,12 +493,18 @@ func (s *startup) configureStartupLogging() error {
 	o, c, configuration := s.options, s.core, s.configuration
 
 	// 1. 从启动日志切到运行日志，后续失败由 Core 清理已安装的输出。
-	output, err := logging.Open(logging.Options{Format: logging.Format(configuration.LogFormat), Level: configuration.LogLevel, StderrLevel: s.stderrLevel, Stderr: os.Stderr, ConsoleOutput: o.ConsoleOutput, BufferRecords: s.values.LogBufferRecords})
+	options := logging.Options{Format: logging.Format(configuration.LogFormat), Level: configuration.LogLevel, StderrLevel: s.stderrLevel, Stderr: os.Stderr, ConsoleOutput: o.ConsoleOutput, BufferRecords: s.values.LogBufferRecords}
+	if o.Embedded {
+		options.Host = slog.Default().Handler()
+	}
+	output, err := logging.Open(options)
 	if err != nil {
 		return startupUsage(err)
 	}
 	c.output = output
-	slog.SetDefault(output.Logger())
+	if !o.Embedded {
+		slog.SetDefault(output.Logger())
+	}
 
 	// 2. 应用来源级别，再记录开发 WebUI 提示并启用配置要求的文件输出。
 	for id, value := range configuration.LogSources {
@@ -422,7 +524,7 @@ func (s *startup) configureStartupLogging() error {
 	if s.webUI != nil {
 		slog.Warn("development WebUI has no manifest; Admin API version compatibility is not checked")
 	}
-	c.traceEnabled = configuration.LogFile.Enabled
+	c.traceEnabled = configuration.LogFile.Enabled && !o.Embedded
 	if c.traceEnabled {
 		options := logging.FileOptions{Dir: filepath.Join(s.dir, "logs"), MaxSize: configuration.LogFile.MaxSize, MaxTotal: configuration.LogFile.MaxTotal, MaxAgeDays: configuration.LogFile.MaxAgeDays}
 		trace, err := tracing.Open(options, output.ReportTraceError)
@@ -458,7 +560,7 @@ func (s *startup) prepareStartupAuthentication(ctx context.Context) error {
 // applyStartupEnvironment 更新进程代理变量，捕获组件继承值并应用 Core 内存调优。
 func (s *startup) applyStartupEnvironment() error {
 	// 1. 先写入代理覆盖，再读取组件将继承的值。
-	if s.configuration.Proxy != "" {
+	if s.configuration.Proxy != "" && !s.options.Embedded {
 		for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY"} {
 			if err := os.Setenv(name, s.configuration.Proxy); err != nil {
 				return fmt.Errorf("set %s: %w", name, err)
@@ -467,9 +569,19 @@ func (s *startup) applyStartupEnvironment() error {
 	}
 	s.environment = make(map[string]string)
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
-		if value, exists := os.LookupEnv(name); exists {
+		value, exists := os.LookupEnv(name)
+		if s.options.Embedded && value == "" {
+			if lower := os.Getenv(strings.ToLower(name)); lower != "" {
+				value, exists = lower, true
+			}
+		}
+		if exists {
 			s.environment[name] = value
 		}
+	}
+	if s.options.Embedded && s.configuration.Proxy != "" {
+		s.environment["HTTP_PROXY"], s.environment["HTTPS_PROXY"] = s.configuration.Proxy, s.configuration.Proxy
+		s.core.httpClient = outboundClient(s.configuration.Proxy, s.environment["NO_PROXY"])
 	}
 
 	// 2. 记录调优覆盖来源并应用 Core 内存软限额。
@@ -482,7 +594,7 @@ func (s *startup) applyStartupEnvironment() error {
 		}
 		slog.Warn("Tuning parameters overridden: "+strings.Join(descriptions, "; "), attrs...)
 	}
-	if s.values.CoreMemorySoftLimit > 0 {
+	if !s.options.Embedded && s.values.CoreMemorySoftLimit > 0 {
 		debug.SetMemoryLimit(s.values.CoreMemorySoftLimit)
 	}
 	return nil
@@ -493,9 +605,13 @@ func (s *startup) assembleCore(ctx context.Context) error {
 	c, o := s.core, s.options
 
 	// 1. 完成内部装配后交给 Core，后续阶段失败时由 Core 停止这些服务。
+	lifetime := ctx
+	if o.Embedded {
+		lifetime, c.cancelRuntime = context.WithCancel(context.WithoutCancel(ctx))
+	}
 	assembled, err := assemble(c.store, c.trace, s.dir, s.values, s.file, runtime.Options{
-		Lifetime: ctx, Stopping: c.stopping, Output: c.output, Environment: s.environment,
-		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters,
+		Lifetime: lifetime, Stopping: c.stopping, Output: c.output, Environment: s.environment,
+		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters, PluginConfigs: o.PluginConfigs,
 	})
 	if err != nil {
 		return err
@@ -550,14 +666,16 @@ func (s *startup) prepareManagement(ctx context.Context) error {
 	s.managementReady = make(chan struct{})
 	s.adminGrants = &adminauth.PageGrants{}
 	values := s.values
-	management, bundles, err := c.newManagement(ctx, s.components, s.webUI, &values, s.managementReady, s.adminGrants)
+	management, bundles, err := c.newManagement(ctx, s.components, s.webUI, &values, s.managementReady, s.adminGrants, s.environment)
 	if err != nil {
 		return err
 	}
 
 	// 2. 按预装与配置启用的结果重读安装记录，供组件启动使用。
-	if err := c.preinstall(ctx, management, bundles); err != nil {
-		return err
+	if !s.options.Embedded {
+		if err := c.preinstall(ctx, management, bundles); err != nil {
+			return err
+		}
 	}
 	s.configuredAdapters, err = c.configuredAdapters(ctx, management, bundles)
 	if err != nil {
@@ -569,7 +687,12 @@ func (s *startup) prepareManagement(ctx context.Context) error {
 
 // openManagement 绑定管理与组件共用的 HTTP 监听器，并记录监听条件。
 func (s *startup) openManagement() error {
-	if err := s.core.serveHTTP(s.baseURL, s.configuration.Listen, s.authentication, s.adminMux, s.managementReady, s.adminGrants); err != nil {
+	s.core.bindHTTP(s.baseURL, s.authentication, s.adminGrants)
+	if s.options.Embedded && s.options.Listen == nil {
+		slog.Info("Core started")
+		return nil
+	}
+	if err := s.core.serveHTTP(s.baseURL, s.configuration.Listen, s.authentication, s.adminMux, s.managementReady); err != nil {
 		return err
 	}
 

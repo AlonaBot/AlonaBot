@@ -86,6 +86,9 @@ func unknownValue(field configDeclaration, value any, path string, prune bool, u
 
 // pruneConfig 在组件锁内清理当前可编辑配置中的未知字段，并保存待应用的结果。
 func (s *Service) pruneConfig(ctx context.Context, id string) (*pendingConfig, error) {
+	if s.codeConfig(id) != nil {
+		return nil, errCodeComponentConfig
+	}
 	unlock := s.lock(id)
 	defer unlock()
 	schema, _, _, err := s.configResources(ctx, id)

@@ -1,103 +1,311 @@
-// Package embedded 在当前进程装配 Core，并通过 loopback Session 运行开发组件。
-//
-// Start 等全部组件激活后返回，调用方取消 context 后通过 Core.Wait 等待停止。
-// Run 同时处理 SIGINT 与 SIGTERM。已安装组件仍由独立进程运行。
+// Package embedded 在 Go 主程序中装配 Core，或把 Core 嵌入已有的 HTTP 服务。
 package embedded
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"reflect"
+	"strings"
 	"syscall"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/console"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
+	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 )
 
-// Option 配置一次 Core 启动。
-type Option func(*app.Options)
-
-// Plugin 登记由生成资源确定身份的开发插件或唯一 Agent。
-func Plugin(root *sdk.Plugin) Option {
-	return func(o *app.Options) { o.Components = append(o.Components, development.PluginComponent(root).Resolve) }
+type builder struct {
+	options app.Options
+	console bool
+	errors  []error
 }
 
-// Adapter 登记由生成资源确定身份的开发 Adapter。
-func Adapter[I adapter.Instance](a adapter.Adapter[I]) Option {
-	return func(o *app.Options) { o.Components = append(o.Components, development.AdapterComponent(a).Resolve) }
+// New 创建 Core 建造者，可分步设置，最后调用 Start 或 Run。
+//
+//	bot := embedded.New().Plugin(plugin)
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func New() *builder { return &builder{} }
+
+// Plugin 登记一个插件或 Agent 对象，身份由组件资源确定。
+//
+//	bot.Plugin(plugin)
+//
+// nil、重复组件及资源错误在启动时返回。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Plugin(root *sdk.Plugin) *builder {
+	b.options.Owners = append(b.options.Owners, root)
+	b.options.Components = append(b.options.Components, development.PluginComponent(root).Resolve)
+	return b
 }
 
-// WebUI 以 fsys 根目录作为本次运行的开发 WebUI，覆盖已安装组件的静态来源。
-// 开发文件系统没有 manifest，启动时记录跳过 Admin API 版本检查的警告。
-func WebUI(fsys fs.FS) Option {
-	return func(o *app.Options) { o.WebUIs = append(o.WebUIs, fsys) }
+// Adapter 登记实现 adapter.Adapter[I] 的对象，身份由组件资源确定。
+//
+//	bot.Adapter(platform)
+//
+// 类型、重复组件及资源错误在启动时返回。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Adapter[I adapter.Instance](platform adapter.Adapter[I]) *builder {
+	b.options.Owners = append(b.options.Owners, platform)
+	b.options.Components = append(b.options.Components, func() (runtime.Development, error) {
+		value := reflect.ValueOf(platform)
+		if !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil() {
+			return runtime.Development{}, fmt.Errorf("adapter %T is nil", platform)
+		}
+		return development.AdapterComponent(platform).Resolve()
+	})
+	return b
 }
 
-// DataDir 指定 Core 数据目录，缺省为当前工作目录下的 data。
-func DataDir(dir string) Option { return func(o *app.Options) { o.DataDir = dir } }
-
-// Listen 覆盖 core_config.json 的 listen，地址格式为 host:port，端口可为 0。
-// 监听非回环地址（含空 host）要求 base_url 使用 HTTPS，或 trusted_proxies 至少有一条记录。
-// 回环地址包括回环 IP 和 localhost（忽略大小写及末尾的点）。
-// ALONABOT_CONTAINER=1 且 base_url 为回环 HTTP 地址时也允许非回环监听。
-// 重载设置不会重新绑定监听地址，本次运行继续使用启动时的地址。
-func Listen(addr string) Option {
-	return func(o *app.Options) { o.Listen = &addr }
+// WebUI 以 fsys 的根目录作为管理端的开发 WebUI。
+//
+//	bot.WebUI(os.DirFS("dist"))
+//
+// 文件系统只能登记一次。开发资源不参与 Admin API 版本检查。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) WebUI(fsys fs.FS) *builder {
+	b.options.WebUIs = append(b.options.WebUIs, fsys)
+	return b
 }
 
-// LogLevel 覆盖本次运行的全局日志级别，设置重载后仍优先。缺省跟随 core_config.json。
-func LogLevel(level slog.Level) Option { return func(o *app.Options) { o.LogLevel = &level } }
+// DataDir 指定状态目录。Start 缺省使用停止时删除的临时目录，Run 缺省使用 data。
+//
+//	bot.DataDir("/var/lib/alonabot")
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) DataDir(dir string) *builder {
+	b.options.DataDir = dir
+	return b
+}
 
-// LogFormat 覆盖本次运行的 stderr 日志格式，接受 text 或 json。
-func LogFormat(format string) Option { return func(o *app.Options) { o.LogFormat = &format } }
+// Listen 开启管理 HTTP 监听，地址为 host:port，端口可为 0。非回环监听按 Core 设置校验。
+//
+//	bot.Listen("127.0.0.1:7650")
+//
+// Start 缺省关闭管理监听。地址无效时启动返回错误。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Listen(addr string) *builder {
+	b.options.Listen = &addr
+	return b
+}
+
+// LogLevel 覆盖 Run 的日志级别，重载文件设置后仍有效。
+//
+//	bot.LogLevel(slog.LevelDebug)
+//
+// 与 Start 一起使用时返回错误。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) LogLevel(level slog.Level) *builder {
+	b.options.LogLevel = &level
+	return b
+}
+
+// LogFormat 覆盖 Run 的 stderr 日志格式，接受 text 和 json。
+//
+//	bot.LogFormat("json")
+//
+// 与 Start 一起使用或格式无效时返回错误。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) LogFormat(format string) *builder {
+	b.options.LogFormat = &format
+	return b
+}
 
 // Args 追加调优参数或参数文件，后于 ALONABOT_ARGS 应用。
-func Args(values ...string) Option {
-	args := append([]string(nil), values...)
-	return func(o *app.Options) { o.Args = append(o.Args, args...) }
+//
+//	bot.Args("REQUEST_TIMEOUT=30s")
+//
+// 参数无效时启动返回错误。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Args(values ...string) *builder {
+	b.options.Args = append(b.options.Args, values...)
+	return b
 }
 
-// Core 持有已装配的运行资源；取消 Start 的 context 后调用 Wait 等待停止结果。
+// Console 启用 Run 的终端对话，并授予本地终端用户管理权限。
+//
+//	bot.Console()
+//
+// 与 Start 一起使用时返回错误。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Console() *builder {
+	b.console = true
+	return b
+}
+
+// BaseURL 覆盖运行用的绝对 HTTP(S) 地址，可包含宿主挂载的路径前缀。
+//
+//	bot.BaseURL("https://example.com/bot")
+//
+// 地址无效时启动返回错误，地址只保留在内存中。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) BaseURL(raw string) *builder {
+	if err := settings.ValidateEmbeddedBaseURL(raw); err != nil {
+		b.errors = append(b.errors, fmt.Errorf("BaseURL: %w", err))
+	} else {
+		b.options.Settings.BaseURL = raw
+	}
+	return b
+}
+
+// Instance 为指定平台登记账号。相同实例名的文件配置由代码配置覆盖。
+//
+//	bot.Instance("telegram", "mybot", map[string]any{"token": token})
+//
+// config 在登记时编码，nil 表示空对象。重复的实例名、无效配置和未知平台在启动时报告。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Instance(platform, id string, config map[string]any) *builder {
+	raw, err := encodeConfig(config)
+	if err != nil {
+		b.errors = append(b.errors, fmt.Errorf("instance %q: %w", id, err))
+	}
+	b.options.Settings.Instances = append(b.options.Settings.Instances, settings.InstanceOverride{Platform: platform, ID: id, Config: raw})
+	return b
+}
+
+// PluginConfig 完整替换本建造者登记组件的配置。
+//
+//	bot.PluginConfig("alonabot-plugin-notify", values)
+//
+// values 在登记时编码，nil 表示空对象。编码、Schema 和配置回调错误在启动时报告。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) PluginConfig(id string, values map[string]any) *builder {
+	raw, err := encodeConfig(values)
+	if err != nil {
+		b.errors = append(b.errors, fmt.Errorf("plugin %q configuration: %w", id, err))
+	} else if _, err := validate.PluginID(id); err != nil {
+		b.errors = append(b.errors, fmt.Errorf("PluginConfig: %w", err))
+	} else {
+		if b.options.PluginConfigs == nil {
+			b.options.PluginConfigs = make(map[string]json.RawMessage)
+		}
+		b.options.PluginConfigs[id] = raw
+	}
+	return b
+}
+
+// Admin 授予平台用户 Core Admin 权限，用户身份为 platform:userID。
+//
+//	bot.Admin("telegram:123456")
+//
+// 格式错误在启动时返回，用户身份只保留在内存中。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Admin(identity string) *builder {
+	platform, user, ok := strings.Cut(identity, ":")
+	_, err := validate.PluginID(strings.Replace(platform, "-", "_", 1))
+	if !ok || err != nil || strings.TrimSpace(user) == "" {
+		b.errors = append(b.errors, fmt.Errorf("invalid admin %q: expected platform:userID", identity))
+	} else {
+		b.options.RuntimeAdmins = append(b.options.RuntimeAdmins, settings.Admin{AdapterID: platform, UserID: user})
+	}
+	return b
+}
+
+// Core 持有一次嵌入运行，取消 Start 的 context 后调用 Wait 取得停止结果。
 type Core struct{ core *app.Core }
 
-// Run 启动 Core，收到 SIGINT、SIGTERM 或同进程开发组件提前退出时进入停止流程。
-// 启动返回 context.Canceled 时返回 nil；启动成功后等待 Core 发布停止结果，
-// 正常停止返回 nil，运行或停止出错时返回错误。
-func Run(opts ...Option) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	core, err := Start(ctx, opts...)
-	if err == context.Canceled {
-		return nil
+// Start 激活全部开发组件后交回 Core。取消 ctx 开始停止。
+//
+//	core, err := bot.Start(ctx)
+//
+// 设置、启动和清理错误随结果返回。嵌入方式见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Start(ctx context.Context) (*Core, error) {
+	options := b.options
+	options.Embedded = true
+	problems := append([]error(nil), b.errors...)
+	if b.console {
+		problems = append(problems, errors.New("Console requires Run"))
 	}
-	if err != nil {
-		return err
+	if options.LogLevel != nil {
+		problems = append(problems, errors.New("LogLevel requires Run"))
 	}
-
-	return core.Wait()
-}
-
-// Start 完成身份检查、握手、注册与激活后返回 Core；失败时清理已启动的部分。
-// 启动期间 ctx 取消且清理成功时返回 context.Canceled，清理错误随启动错误一起返回。
-func Start(ctx context.Context, opts ...Option) (*Core, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	if options.LogFormat != nil {
+		problems = append(problems, errors.New("LogFormat requires Run"))
 	}
-	o := app.Options{DataDir: "data"}
-	for _, apply := range opts {
-		apply(&o)
-	}
-	core, err := app.Start(ctx, o)
+	options.Validation = errors.Join(problems...)
+	core, err := app.Start(ctx, options)
 	if err != nil {
 		return nil, err
 	}
 	return &Core{core: core}, nil
 }
 
-// Wait 等待 Core 停止；组件停止超时或开发组件异常退出时返回含组件 ID 的错误。
+// Run 在主程序中运行 Core，接管 SIGINT 和 SIGTERM，并等待运行资源归还。
+//
+//	err := bot.Console().Run()
+//
+// 正常停止返回 nil，设置、运行或停止出错时返回错误。用法见 https://alonabot.github.io/docs/tutorial/project。
+func (b *builder) Run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	options := b.options
+	options.ValidateBeforeOpen = true
+	options.Validation = errors.Join(b.errors...)
+	if options.DataDir == "" {
+		options.DataDir = "data"
+	}
+	var readConsole func(context.Context)
+	if b.console {
+		readConsole = console.Configure(&options)
+	}
+	core, err := app.Start(ctx, options)
+	if err == context.Canceled {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if readConsole != nil {
+		readConsole(ctx)
+	}
+	return core.Wait()
+}
+
+// Wait 等待 Core 停止，多次调用返回同一结果。正常停止返回 nil；运行或清理失败时返回原因。
+//
+//	cancel()
+//	err := core.Wait()
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
 func (c *Core) Wait() error { return c.core.Wait() }
+
+// Handler 提供插件路由、平台回调和媒体。私有页面返回 401，停止后返回 503。
+//
+//	mux.Handle("/bot/", http.StripPrefix("/bot", core.Handler()))
+//
+// 挂载前缀应与 BaseURL 的路径一致。
+//
+// 见 https://alonabot.github.io/docs/tutorial/project。
+func (c *Core) Handler() http.Handler { return c.core.Handler() }
+
+// encodeConfig 在登记时验证可编码性并冻结配置对象。
+func encodeConfig(values map[string]any) (json.RawMessage, error) {
+	if values == nil {
+		return json.RawMessage("{}"), nil
+	}
+	return json.Marshal(values)
+}

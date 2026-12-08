@@ -71,9 +71,11 @@ type Options struct {
 	Limits                 packages.Limits
 	ReleaseBaseURL         string                                                      // 缺省 https://api.github.com，测试可指向回环服务。
 	HTTPClient             *http.Client                                                // nil 使用 http.DefaultClient。
+	BuildEnvironment       map[string]string                                           // 本次 Core 的出站代理环境。
 	Tuning                 *tune.Values                                                // nil 使用默认的下载与构建调优值。
 	Development            map[string]*manifest.Manifest                               // 由库模式登记的只读工程身份。
 	DevelopmentConfig      func(id string) (json.RawMessage, map[string][]byte, error) // 读取当前开发资源；返回值只读。
+	CodeConfig             func(id string) json.RawMessage                             // 读取本次运行的有效代码配置。
 	RestartDevelopment     func(context.Context, string) error                         // 配置落盘后沿 Core 运行循环重启。
 	Start                  func(context.Context, string) error
 	Stop                   func(context.Context, string, pb.StopReason) error
@@ -284,6 +286,8 @@ func failure(err error) error {
 		code = coded.Code()
 	} else if errors.Is(err, database.ErrNotFound) {
 		code = pb.ErrorCode_ERROR_CODE_NOT_FOUND
+	} else if errors.Is(err, context.Canceled) || database.Interrupted(err) {
+		code = pb.ErrorCode_ERROR_CODE_CANCELLED
 	}
 	return &validate.Error{Code: code, Message: err.Error()}
 }

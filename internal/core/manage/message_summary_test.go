@@ -20,7 +20,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
-	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -40,7 +39,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	}
 	before := slog.Default()
 	slog.SetDefault(output.Logger())
-	t.Cleanup(func() { slog.SetDefault(before); summary.SetContent(true) })
+	t.Cleanup(func() { slog.SetDefault(before) })
 	dir := t.TempDir()
 	store, err := state.Open(t.Context(), dir)
 	if err != nil {
@@ -64,7 +63,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	if err := registry.Add(platform); err != nil {
 		t.Fatal(err)
 	}
-	routes := router.New(router.Options{MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
+	routes := router.New(router.Options{MessageContent: file.LogMessageContent, MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
 	sender := message.New(registry, policy.New(store), nil, nil, time.Minute, nil)
 	sender.SetObserver(routes.ObserveReply)
 	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)

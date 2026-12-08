@@ -21,7 +21,8 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
 | `internal/componentresources/` | 按入口选择 CLI 注入资源，或把代码中的 Metadata 与缺省身份装配为启动资源；每个 Session 显式绑定 | 工程扫描（归 `internal/generate`）、Assets 释放（归 Core runtime） |
 | `internal/payloadschema/` | 共用源码类型与反射类型的 Service 和工具 JSON Schema 规则、规范化字节及任务参数检查 | 源码登记扫描与 SDK Handler 分派 |
-| `embedded/` | 库模式选项及 Start、Run、Wait；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
+| `internal/console/` | 终端 Adapter、终端识别和输入输出协调，CLI 与 `embedded.New().Run()` 共用 | 通用 Core 装配 |
+| `embedded/` | 库模式建造者及 Start、Run、Wait、Handler；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
 | `sdk/adapter` | 冻结平台声明和发送分发；`NewBot` 在宿主进程中管理单个 Adapter 实例、游标文件、事件回调和 HTTP | Core 的插件、策略、媒体存储和命令路由 |
 | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |

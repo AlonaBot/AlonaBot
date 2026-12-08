@@ -34,6 +34,7 @@ type runningComponent struct {
 	conn           *wire.Conn
 	finished       chan struct{} // SDK goroutine 返回后关闭，并发布 runErr。
 	runErr         error
+	startCanceled  bool // 启动取消后关闭连接，SDK 随之返回的断连错误不算清理失败。
 	schemas        componentOptionSchemas
 	startedAt      time.Time
 	prepared       *supervisor.Prepared

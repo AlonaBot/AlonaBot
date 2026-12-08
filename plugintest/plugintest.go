@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/internal/app"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
@@ -174,7 +173,8 @@ func (o builder) Start() *Harness {
 	}
 	projects := make(map[string]projectBinding)
 	ids := make(map[*sdk.Plugin]string)
-	rootOptions := []embedded.Option{embedded.DataDir(dir), embedded.Listen(loopbackListen)}
+	listen := loopbackListen
+	rootOptions := app.Options{Embedded: true, DataDir: dir, Listen: &listen}
 	packageDirs := make(map[string]string)
 	for _, p := range o.plugins {
 		component := development.PluginComponent(p)
@@ -215,9 +215,8 @@ func (o builder) Start() *Harness {
 		if project.binding != nil {
 			packageDirs[id] = project.directory
 		}
-		rootOptions = append(rootOptions, func(o *app.Options) {
-			o.Components = append(o.Components, func() (runtime.Development, error) { return resolved, nil })
-		})
+		rootOptions.Components = append(rootOptions.Components, func() (runtime.Development, error) { return resolved, nil })
+		rootOptions.Owners = append(rootOptions.Owners, p)
 	}
 	pluginID := func(p *sdk.Plugin) string {
 		id, found := ids[p]
@@ -263,7 +262,7 @@ func (o builder) Start() *Harness {
 	}
 	for id, descriptor := range descriptors {
 		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
-		rootOptions = append(rootOptions, componentOption(development.AdapterComponent(test).WithResources(test.resources())))
+		rootOptions.Components = append(rootOptions.Components, development.AdapterComponent(test).WithResources(test.resources()).Resolve)
 		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
 		for instanceID, config := range instanceMap {
 			if config.AdapterID == id {
@@ -274,7 +273,7 @@ func (o builder) Start() *Harness {
 	}
 	unregister := inproc.RegisterHarness(dir, h.bridge)
 
-	core, err := embedded.Start(ctx, rootOptions...)
+	core, err := app.Start(ctx, rootOptions)
 	if err != nil {
 		cancel()
 		unregister()
@@ -501,11 +500,6 @@ func (h *Harness) result(notification dispatchResult) Result {
 // dispatchResult 保存事件结束或首次等待时的分发快照。
 type dispatchResult struct {
 	dispatch inproc.Dispatch
-}
-
-// componentOption 将带资源的内部组件追加到 embedded.Start 的装配选项。
-func componentOption(component development.Component) embedded.Option {
-	return func(o *app.Options) { o.Components = append(o.Components, component.Resolve) }
 }
 
 // locateProject 查找测试组件所属的 Go 包目录。

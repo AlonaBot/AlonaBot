@@ -15,7 +15,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
-	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
@@ -98,10 +97,8 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 
 		s.logs.Lock()
 		defer s.logs.Unlock()
-		err := s.opt.Settings.UpdateAndApply(func(doc *settings.Document) error {
+		err := s.opt.Settings.Update(func(doc *settings.Document) error {
 			return doc.Set([]string{"log", "message_content"}, *request.MessageContent)
-		}, func(current settings.Settings) {
-			summary.SetContent(current.LogMessageContent)
 		})
 		current := s.opt.Settings.Settings().LogMessageContent
 		respond(w, map[string]bool{"message_content": current}, err)

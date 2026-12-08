@@ -5,6 +5,7 @@
 | 术语 | 含义 |
 | --- | --- |
 | Core / 插件（Plugin） | 宿主进程 / 独立进程运行的插件 |
+| 同进程模式 | Core 和代码登记的组件运行在同一 Go 进程。嵌入时由宿主管理进程和 HTTP Server，已安装组件仍使用独立进程。 |
 | Adapter、Adapter 实例（Instance） | 平台适配器 / 一个已配置的平台账号接入 |
 | 独立 Bot | 由 `adapter.NewBot` 在宿主进程中直接启动的单个 Adapter 实例。 |
 | Session | Core 与一个插件进程之间的一次认证连接 |

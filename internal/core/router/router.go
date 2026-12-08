@@ -107,6 +107,7 @@ type CommandPolicy interface {
 // Router 并发执行有界的事件链；每条链内按稳定次序调用候选。
 // mu 串行化接纳、出队和注册；链调用插件期间不持锁。
 type Router struct {
+	messageContent func() bool
 	trace          *tracing.Store
 	agent          func(context.Context) (string, error)
 	debugEvents    map[string]*debugObservation
@@ -158,7 +159,7 @@ func New(opt Options) *Router {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
-	return &Router{trace: opt.Trace,
+	return &Router{messageContent: opt.MessageContent, trace: opt.Trace,
 		agent:    opt.Agent,
 		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, prefixes: opt.Prefixes, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
 		messageConfig: opt.MessageConfig, profile: opt.Profile, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,

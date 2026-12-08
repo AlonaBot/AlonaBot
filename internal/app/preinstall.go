@@ -136,6 +136,9 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 				}
 			}
 			if id == "" {
+				if c.embedded {
+					continue
+				}
 				id = officialAdapterPrefix + adapterID
 			}
 		}
@@ -152,7 +155,7 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 func (c *Core) configureAdapter(ctx context.Context, management *manage.Service, bundles, id, adapterID string) error {
 	// 1. 以配置选定的组件 ID 查安装记录，缺失时安装并重新读取身份。
 	in, err := c.store.Component.GetInstall(ctx, id)
-	if errors.Is(err, database.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) && !c.embedded {
 		if _, err := os.Stat(filepath.Join(bundles, id)); errors.Is(err, os.ErrNotExist) {
 			err = c.installOfficialAdapter(ctx, management, id)
 			if err != nil {

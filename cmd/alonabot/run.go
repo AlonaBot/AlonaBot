@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -13,8 +12,8 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	"github.com/AlonaBot/AlonaBot/internal/console"
 	"github.com/AlonaBot/AlonaBot/internal/development"
-	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
 // consoleEnabled 根据显式开关、终端与已配置的 Adapter 实例决定是否装配控制台。
@@ -49,7 +48,7 @@ func consoleEnabled(dataDir string, explicit, enabled, terminal bool) (bool, err
 }
 
 // runDevelopment 用同一信号 context 构建并运行 Core，停机后归还热重载产物再交接重启。
-func runDevelopment(parent context.Context, dirs []string, reload bool, interval time.Duration, options app.Options) (err error) {
+func runDevelopment(parent context.Context, dirs []string, reload bool, interval time.Duration, options app.Options, useConsole bool) (err error) {
 	ctx, cancel := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -66,11 +65,9 @@ func runDevelopment(parent context.Context, dirs []string, reload bool, interval
 	options.Components = append(options.Components, components...)
 	options.WebUIs = append(options.WebUIs, webUIs...)
 	options.RestartSupported = true
-	var console *consoleAdapter
-	if _, enabled := options.RuntimeAdapters[consoleAdapterID]; enabled {
-		console = &consoleAdapter{input: os.Stdin, output: os.Stdout, terminal: isTerminal(os.Stdout), inputTerminal: isTerminal(os.Stdin)}
-		options.Components = append(options.Components, development.BuiltinAdapter(console, consoleComponentID))
-		options.ConsoleOutput = consoleLogWriter{console, os.Stderr}
+	var startConsole func(context.Context)
+	if useConsole {
+		startConsole = console.Configure(&options)
 	}
 	core, err := app.Start(ctx, options)
 	if err == context.Canceled {
@@ -79,18 +76,8 @@ func runDevelopment(parent context.Context, dirs []string, reload bool, interval
 	if err != nil {
 		return err
 	}
-	if console != nil {
-		go func() {
-			if err := console.readInput(); err != nil {
-				console.mu.Lock()
-				instance := console.current
-				console.mu.Unlock()
-				slog.Error("console input failed", "error", err)
-				if reportErr := instance.core.ReportFailure(ctx, errcode.Internal.New(err.Error())); reportErr != nil {
-					slog.Error("report console failure", "error", reportErr)
-				}
-			}
-		}()
+	if startConsole != nil {
+		startConsole(ctx)
 	}
 
 	// 2. 让轮询随 Core 停止，等待它归还产物后才消费进程级重启快照。

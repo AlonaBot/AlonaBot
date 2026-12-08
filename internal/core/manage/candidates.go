@@ -55,6 +55,9 @@ func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved
 
 // reloadLocked 与管理写操作共用包锁，覆盖读取 Pending、重载和恢复草稿。
 func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationApproved bool) error {
+	if s.codeConfig(id) != nil {
+		return errCodeComponentConfig
+	}
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
 		return err

@@ -20,7 +20,8 @@ import (
 
 // Options 提供事件分发限额与现有的路由依赖；限额使用 tune.Values 对应值。
 type Options struct {
-	Trace *tracing.Store
+	MessageContent func() bool // nil 时显示摘要中的文字。
+	Trace          *tracing.Store
 	// Agent 返回 Core 安装身份中当前 Agent 的 ID；nil 时沿用普通事件分发。
 	Agent func(context.Context) (string, error)
 	// PluginMetadata 返回组件 manifest 的名称与说明；nil 时目录省略这两个字段。

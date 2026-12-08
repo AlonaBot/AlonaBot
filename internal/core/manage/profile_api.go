@@ -37,8 +37,11 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 	}})
 }
 
-// profileSchema 读取插件 Active 对应的 Schema；无 Active 或声明时返回 nil。
+// profileSchema 读取允许 Profile 覆盖的 Active Schema；代码配置与无声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
+	if s.codeConfig(id) != nil {
+		return nil, nil
+	}
 	return profile.ReadActiveSchema(ctx, s.opt.Store.Component, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
 		raw, _, _, err := s.configResources(ctx, id)
 		if err != nil || len(raw) == 0 {
@@ -198,14 +201,25 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 			respond(w, nil, err)
 			return
 		}
-		respond(w, struct{}{}, s.changeProfileOverrides(r.Context(), p, r.PathValue("plugin_id"), func() error { return p.PatchPlugin(r.Context(), r.PathValue("id"), r.PathValue("plugin_id"), request) }))
+		id := r.PathValue("plugin_id")
+		if len(request.Overrides) != 0 && s.codeConfig(id) != nil {
+			respond(w, nil, errCodeComponentConfig)
+			return
+		}
+		respond(w, struct{}{}, s.changeProfileOverrides(r.Context(), p, id, func() error { return p.PatchPlugin(r.Context(), r.PathValue("id"), id, request) }))
 	})
 
 	register("POST /api/v2/profiles/{id}/plugins/{plugin_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("plugin_id")
+		if s.codeConfig(id) != nil {
+			respond(w, nil, errCodeComponentConfig)
+			return
+		}
+
 		var removed []string
-		err := s.changeProfileOverrides(r.Context(), p, r.PathValue("plugin_id"), func() error {
+		err := s.changeProfileOverrides(r.Context(), p, id, func() error {
 			var err error
-			removed, err = p.Prune(r.Context(), r.PathValue("id"), r.PathValue("plugin_id"))
+			removed, err = p.Prune(r.Context(), r.PathValue("id"), id)
 			return err
 		})
 		respond(w, struct {
@@ -382,6 +396,9 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	var schema *configschema.Schema
 	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		lockedID = caller.PluginID
+		if s.codeConfig(lockedID) != nil {
+			return fail(errCodeComponentConfig)
+		}
 		value, _ := s.packages.LoadOrStore(lockedID, &sync.Mutex{})
 		mutex := value.(*sync.Mutex)
 		if !mutex.TryLock() {

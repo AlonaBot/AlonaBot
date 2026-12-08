@@ -213,10 +213,8 @@ type bufferedHandler struct {
 	groups     []string
 }
 
-// Enabled 沿用下一日志处理器的级别准入条件。
-func (h *bufferedHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.next.Enabled(ctx, level)
-}
+// Enabled 保留走 Core 阈值的记录；宿主 Handler 的阈值仅影响转发。
+func (h *bufferedHandler) Enabled(context.Context, slog.Level) bool { return true }
 
 // WithAttrs 返回附带独立属性副本的处理器，保留已绑定的来源字段。
 func (h *bufferedHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -344,8 +342,10 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 
 	normalized := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
 	normalized.AddAttrs(attrs...)
-	if err := h.next.Handle(ctx, normalized); err != nil {
-		return err
+	if h.next.Enabled(ctx, normalized.Level) {
+		if err := h.next.Handle(ctx, normalized); err != nil {
+			return err
+		}
 	}
 	// 标准 JSON Handler 负责 LogValuer、error、分组及源码位置的同一转换规则。
 	var encoded bytes.Buffer

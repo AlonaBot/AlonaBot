@@ -2,10 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // ReloadSettings 重新读取 core_config.json，更新 Core Admin、缺省实例和日志级别；命令前缀立即读取新值，
@@ -27,7 +31,6 @@ func (c *Core) reloadSettings() error {
 
 // applySettings 把配置快照发布到本次 Core 的日志、权限及默认实例。
 func (c *Core) applySettings(configuration settings.Settings) {
-	summary.SetContent(configuration.LogMessageContent)
 	c.assembly.router.CommandsChanged()
 	var admins []policy.Admin
 	for _, admin := range configuration.Admins {
@@ -40,4 +43,39 @@ func (c *Core) applySettings(configuration settings.Settings) {
 		level = *c.logLevel
 	}
 	c.output.Levels().SetGlobal(level)
+}
+
+// applyOverrides 核对代码配置的目标，然后发布本次运行的账号和入口地址。
+func (s *startup) applyOverrides(overrides settings.Overrides) error {
+	overrides.Instances = slices.Clone(overrides.Instances)
+	adapters, components := make(map[string]string), make(map[string]bool)
+	for _, entry := range s.components {
+		_, builtin := s.options.RuntimeAdapters[entry.Manifest.AdapterID]
+		if entry.RunInProcess == nil || builtin {
+			continue
+		}
+		components[entry.Manifest.ID] = true
+		if entry.Manifest.Role == component.RoleAdapter {
+			adapters[entry.Manifest.AdapterID] = entry.Manifest.ID
+		}
+	}
+
+	problems := []error{overrides.ValidateInstances(s.configuration)}
+	const installedConfig = "configure installed components in the data directory or management API"
+	for i := range overrides.Instances {
+		instance := &overrides.Instances[i]
+		instance.Package = adapters[instance.Platform]
+		if instance.Package == "" {
+			problems = append(problems, fmt.Errorf("adapter platform %q for instance %q is not registered in code; %s", instance.Platform, instance.ID, installedConfig))
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(s.options.PluginConfigs)) {
+		if !components[id] {
+			problems = append(problems, fmt.Errorf("component %q is not registered in code; %s", id, installedConfig))
+		}
+	}
+	if err := errors.Join(problems...); err != nil {
+		return err
+	}
+	return s.file.ApplyOverrides(overrides)
 }

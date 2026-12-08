@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -88,6 +89,8 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 	}
 	profiles := profile.Reader{Store: store, Settings: file, SchemaAt: func(ctx context.Context, id, active string) (*configschema.Schema, error) {
 		return a.runtime.ProfileSchema(ctx, id, active)
+	}, CodeConfig: func(id string) json.RawMessage {
+		return a.runtime.CodeConfig(id)
 	}}
 	a.assembleMessageRoutes(values, runtimeClock, profiles, acquireActivity, ensureActive)
 	a.assembleServices(values, profiles, acquireActivity, ensureActive)
@@ -154,7 +157,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
 		}})
 
-	a.router = router.New(router.Options{Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, Prefixes: profiles.CommandPrefixes, CommandNames: a.policy.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {

@@ -93,6 +93,10 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
+		if s.codeConfig(id) != nil {
+			respond(w, nil, errCodeComponentConfig)
+			return
+		}
 		_, err := s.installed(r.Context(), id)
 		if err == nil {
 			err = s.configurations().Discard(r.Context(), id)
@@ -204,11 +208,25 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 	return schema, translations, messages, nil
 }
 
+// errCodeComponentConfig 表示管理端只允许查看宿主登记的配置。
+var errCodeComponentConfig = precondition("component configuration is supplied by code")
+
+// codeConfig 读取只在本次 Core 生效的组件配置，文件配置返回 nil。
+func (s *Service) codeConfig(id string) json.RawMessage {
+	if s.opt.CodeConfig != nil {
+		return s.opt.CodeConfig(id)
+	}
+	return nil
+}
+
 // configSnapshot 在包管理锁内读取 Active 与有效 Pending，写入时优先编辑 Pending。
 func (s *Service) configSnapshot(ctx context.Context, id string) (active string, snapshot []byte, pending *pendingConfig, err error) {
 	active, err = s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return
+	}
+	if raw := s.codeConfig(id); raw != nil {
+		return active, raw, nil, nil
 	}
 	snapshot = []byte("{}")
 	if active != "" {
@@ -258,7 +276,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 
 	// 3. 返回 Active 的修正记录、有效配置中的未知路径和当前修订。
 	corrections := []configschema.Correction{}
-	if active != "" {
+	if active != "" && s.codeConfig(id) == nil {
 		current, readErr := s.opt.Store.Component.CurrentConfig(ctx, id)
 		err = readErr
 		if err == nil {
@@ -330,6 +348,9 @@ func (s *Service) writeConfig(ctx context.Context, id string, base *string, raw 
 
 // writeConfigLocked 由配置写入与重载入口在同一包锁内调用。
 func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string, raw []byte, patch bool, revision *uint64) (*pendingConfig, error) {
+	if s.codeConfig(id) != nil {
+		return nil, errCodeComponentConfig
+	}
 	schema, _, _, err := s.configResources(ctx, id)
 	if err != nil {
 		return nil, err
@@ -557,6 +578,9 @@ func secretSubtree(value any) (any, bool) {
 
 // reveal 在组件锁内解析指定位置的 secret，按当前可编辑快照取值。
 func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
+	if s.codeConfig(id) != nil {
+		return "", errCodeComponentConfig
+	}
 	unlock := s.lock(id)
 	defer unlock()
 
