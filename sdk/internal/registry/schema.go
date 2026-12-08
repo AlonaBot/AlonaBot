@@ -14,12 +14,12 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// CheckToolJSONFields 拒绝会覆盖精确匹配规则的工具输入字段标签。
+// CheckToolJSONFields rejects input tags that override exact field-name matching.
 func CheckToolJSONFields[T any]() error {
 	return checkToolJSONFields(reflect.TypeFor[T](), make(map[reflect.Type]bool))
 }
 
-// checkToolJSONFields 递归检查已导出及匿名字段，seen 记录已检查的 Go 类型。
+// checkToolJSONFields walks exported and embedded fields. seen records visited types so recursive types terminate.
 func checkToolJSONFields(typ reflect.Type, seen map[reflect.Type]bool) error {
 	if seen[typ] {
 		return nil
@@ -46,13 +46,13 @@ func checkToolJSONFields(typ reflect.Type, seen map[reflect.Type]bool) error {
 	return nil
 }
 
-// toolJSONLegacyCaseFold 匹配旧解码器在非法引用内按逗号恢复后仍会读取的折叠选项。
+// toolJSONLegacyCaseFold matches case folding that the legacy decoder can recover after a comma inside an invalid quote.
 var toolJSONLegacyCaseFold = regexp.MustCompile(`,case:ignore(?:[^\pL\pN_]|$)`)
 
-// toolJSONTagTokens 保留引用内容为单个词元，避免把字段名或 format 字符串里的逗号当成选项分隔符。
+// toolJSONTagTokens keeps quoted text together so commas in field names or format strings do not split options.
 var toolJSONTagTokens = regexp.MustCompile(`'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[\pL\pN_]+|[,:]`)
 
-// toolJSONCaseFold 识别会覆盖精确匹配的选项，包括引用和转义形式。
+// toolJSONCaseFold identifies options that enable folded matching, including quoted and escaped forms.
 func toolJSONCaseFold(tag string) bool {
 	if toolJSONLegacyCaseFold.MatchString(tag) {
 		return true
@@ -74,7 +74,7 @@ func toolJSONCaseFold(tag string) bool {
 	return false
 }
 
-// toolJSONTagWord 还原被引用的选项名或值，保留无法解引用的词元。
+// toolJSONTagWord unquotes an option name or value, returning the original token if unquoting fails.
 func toolJSONTagWord(token string) string {
 	if strings.HasPrefix(token, "'") {
 		token = "\"" + token[1:len(token)-1] + "\""
@@ -85,10 +85,10 @@ func toolJSONTagWord(token string) string {
 	return token
 }
 
-// DecodeToolJSON 先拒绝任何层级的重复键，再校验 Schema 并按精确字段名解码到非 nil 指针。
-// Schema 校验失败时保留 destination，字段解码失败时 destination 可能已部分写入。
+// DecodeToolJSON rejects duplicate keys at any depth, validates the schema and decodes exact field names into a non-nil destination pointer.
+// Schema errors leave destination unchanged. A field decoding error may leave it partially updated.
 func DecodeToolJSON(schema *jsonschema.Resolved, raw []byte, destination any) error {
-	// 1. 严格解码校验副本，JSON 对象键以解转义后的名称比较。
+	// 1. Decode a validation copy with strict object keys. Compare names after unescaping.
 	var value any
 	if err := jsonv2.Unmarshal(raw, &value); err != nil {
 		return fmt.Errorf("decode tool JSON: %w", err)
@@ -97,14 +97,14 @@ func DecodeToolJSON(schema *jsonschema.Resolved, raw []byte, destination any) er
 		return fmt.Errorf("validate tool JSON schema: %w", err)
 	}
 
-	// 2. 注册已排除折叠选项；保留空结构体兼容性，由 Schema 决定额外属性。
+	// 2. Decode into the caller's value with exact field matching. Registration excludes tags that can override it, and the schema governs extra properties.
 	if err := jsonv2.Unmarshal(raw, destination, json.DefaultOptionsV1(), jsonv2.MatchCaseInsensitiveNames(false)); err != nil {
 		return fmt.Errorf("decode tool JSON fields: %w", err)
 	}
 	return nil
 }
 
-// JSONType 推导具名 JSON 类型的协议身份与版本。
+// JSONType derives the wire schema identity and version for a named non-generic value type.
 func JSONType[T any]() (string, uint32, error) {
 	typ := reflect.TypeFor[T]()
 	if typ.PkgPath() == "" || typ.Name() == "" || strings.Contains(typ.Name(), "[") {
@@ -118,7 +118,7 @@ func JSONType[T any]() (string, uint32, error) {
 	return id, version, nil
 }
 
-// SchemaID 仅将 NewPlugin 调用包的类型对齐到 main 生成键；go test 中该包保留导入路径，导入类型的身份保持完整。
+// SchemaID resolves the entry package's schema to a generated main key if present. Tests can retain the import-path key, and imported type identities are unchanged.
 func SchemaID(schemas map[string][]byte, entryPackage, id string) string {
 	if _, ok := schemas[id]; ok {
 		return id
@@ -132,7 +132,7 @@ func SchemaID(schemas map[string][]byte, entryPackage, id string) string {
 	return id
 }
 
-// ResolveSchema 读取工具或服务的生成资源并编译本地校验器。
+// ResolveSchema compiles a local validator from a generated tool or service schema.
 func ResolveSchema(schemas map[string][]byte, id string) (*jsonschema.Resolved, error) {
 	raw, ok := schemas[id]
 	if !ok {
@@ -149,7 +149,7 @@ func ResolveSchema(schemas map[string][]byte, id string) (*jsonschema.Resolved, 
 	return resolved, nil
 }
 
-// ValidateJSON 解码校验副本；jsonschema-go 将 json.Number 识别为 string。
+// ValidateJSON checks decoded JSON against schema. It uses standard numeric decoding because the validator treats json.Number as a string.
 func ValidateJSON(schema *jsonschema.Resolved, data []byte) error {
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {

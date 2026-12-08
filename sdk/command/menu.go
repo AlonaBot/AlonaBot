@@ -10,13 +10,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// MenuScopeType 指定命令菜单的位置类别。
+// MenuScopeType selects the audience for a platform command menu.
 type MenuScopeType = convert.CommandMenuScopeType
 
 const (
-	// MenuDefault 定位实例默认菜单。
+	// MenuDefault selects the adapter instance's default menu.
 	MenuDefault = convert.MenuDefault
-	// MenuChat 定位聊天菜单。
+	// MenuChat selects a menu shared by a chat.
 	MenuChat = convert.MenuChat
 	// MenuAdministrators targets the chat administrator menu. Only Telegram supports this scope among the official adapters.
 	MenuAdministrators = convert.MenuAdministrators
@@ -24,26 +24,34 @@ const (
 	MenuMember = convert.MenuMember
 )
 
-// Scope 定位 chat、chat_administrators 或 chat_member；话题共用聊天菜单。
+// Scope selects a chat, its administrators or one member. Topics share the same chat menu.
 type Scope = convert.CommandMenuScope
 
-// Item 保存一个命令及当前语言的说明。
+// Item contains a command and its description in the menu's language.
 type Item = convert.CommandMenuEntry
 
-// Menu 保存整份菜单；LanguageCode 为空表示平台缺省语言。
+// Menu holds all entries at one scope and language. Use a type-qualified
+// ChatID such as "group:-100123456" without a topic. A member scope also requires
+// UserID. Core reserves [MenuDefault] for itself. LanguageCode is empty for the
+// platform default or two lowercase ASCII letters. Core rejects invalid scopes,
+// language codes or entries with INVALID_ARGUMENT.
+//
+// A write accepts up to 100 commands. Each name must be unique and contain 1 to
+// 32 lowercase ASCII letters, digits or underscores. Each description must be
+// valid UTF-8 and contain 1 to 256 Unicode code points.
 type Menu = convert.CommandMenu
 
-// Mode 指定命令菜单的管理模式。
+// Mode selects who manages the platform command menu.
 type Mode = contractcommand.Mode
 
 const (
-	// ModeAuto 由 Core 自动同步菜单。
+	// ModeAuto lets Core synchronize menus.
 	ModeAuto Mode = contractcommand.ModeAuto
-	// ModeManual 由插件手动管理菜单。
+	// ModeManual lets plugins manage menus.
 	ModeManual Mode = contractcommand.ModeManual
 )
 
-// Position 返回最后成功写入的位置、模式与整份菜单的插件所有者。
+// Position identifies the last successful write to a scope and language, including its mode and plugin owner.
 type Position struct {
 	Scope         Scope
 	LanguageCode  string
@@ -51,7 +59,7 @@ type Position struct {
 	OwnerPluginID string
 }
 
-// State 返回实例模式、就绪状态、上次同步错误与已持久化位置。
+// State reports menu mode, readiness, the last sync error and persisted positions for an adapter instance.
 type State struct {
 	AutoSyncCommands       bool
 	ClearCommandsOnDisable bool
@@ -62,10 +70,15 @@ type State struct {
 
 // SetMenu replaces the entire menu and makes the current plugin its owner on success.
 //
-//	err := command.SetMenu(ctx, instanceID, menu)
+//	err := command.SetMenu(ctx, instanceID, command.Menu{
+//		Scope: command.Scope{Type: command.MenuChat, ChatID: "group:-100123456"},
+//		Commands: []command.Item{{Name: "help", Description: "Show available commands"}},
+//	})
 //
-// Only Telegram supports manual command menus among the official adapters.
-// Core rejects writes while the instance is in automatic mode.
+// SetMenu requires a ready instance in manual mode and permission to manage the
+// target. Among the official adapters, Telegram supports scoped menus. See [Menu]
+// for the scope, language and entry rules. See Menu calls in the package
+// documentation for instance selection and shared errors.
 func SetMenu(ctx context.Context, instanceID string, menu Menu) error {
 	_, err := menuCall(ctx, instanceID, "set", menu)
 	return err
@@ -73,9 +86,11 @@ func SetMenu(ctx context.Context, instanceID string, menu Menu) error {
 
 // GetMenu reads the platform's current command menu and preserves any partial entries with the error.
 //
-//	items, err := command.GetMenu(ctx, instanceID, command.Scope{}, "")
+//	scope := command.Scope{Type: command.MenuChat, ChatID: "group:-100123456"}
+//	items, err := command.GetMenu(ctx, instanceID, scope, "")
 //
-// An empty languageCode selects the platform default.
+// An empty languageCode selects the platform default. See Menu calls in the
+// package documentation for instance selection and shared errors.
 func GetMenu(ctx context.Context, instanceID string, scope Scope, languageCode string) ([]Item, error) {
 	response, err := menuCall(ctx, instanceID, "get", Menu{Scope: scope, LanguageCode: languageCode})
 	return convert.MenuFromProto(&pb.CommandMenu{Commands: response.GetCommands()}).Commands, err
@@ -83,9 +98,12 @@ func GetMenu(ctx context.Context, instanceID string, scope Scope, languageCode s
 
 // DeleteMenu deletes the platform command menu at the given scope and language.
 //
-//	err := command.DeleteMenu(ctx, instanceID, command.Scope{}, "")
+//	scope := command.Scope{Type: command.MenuChat, ChatID: "group:-100123456"}
+//	err := command.DeleteMenu(ctx, instanceID, scope, "")
 //
-// Core permits deletion in manual mode only. An empty languageCode selects the platform default.
+// Core permits deletion only once the instance is ready in manual mode.
+// An empty languageCode selects the platform default. See Menu calls in the
+// package documentation for instance selection and shared errors.
 func DeleteMenu(ctx context.Context, instanceID string, scope Scope, languageCode string) error {
 	_, err := menuCall(ctx, instanceID, "delete", Menu{Scope: scope, LanguageCode: languageCode})
 	return err
@@ -96,6 +114,7 @@ func DeleteMenu(ctx context.Context, instanceID string, scope Scope, languageCod
 //	status, err := command.MenuStatus(ctx, instanceID)
 //
 // It reads Core's snapshot without querying the platform or triggering a sync.
+// See Menu calls in the package documentation for instance selection and errors.
 func MenuStatus(ctx context.Context, instanceID string) (State, error) {
 	response, err := menuCall(ctx, instanceID, "status", Menu{})
 	if err != nil {
@@ -113,14 +132,19 @@ func MenuStatus(ctx context.Context, instanceID string) (State, error) {
 //
 //	err := command.SyncMenu(ctx, instanceID)
 //
-// Automatic mode rebuilds active chat and managed default menus. Manual mode revisits
-// cleanup and emits the ready notification.
+// Automatic mode rebuilds active chat and managed default menus. Manual mode
+// reconciles existing menus and notifies eligible subscribers. Core checks
+// menu access and skips notifications already delivered for the current plugin
+// Session (or generation when no Session is active) and chat or account.
+// A successful sync can produce no new notification.
+//
+// See Menu calls in the package documentation for instance selection and errors.
 func SyncMenu(ctx context.Context, instanceID string) error {
 	_, err := menuCall(ctx, instanceID, "sync", Menu{})
 	return err
 }
 
-// menuCall 以当前调用身份向 Core 提交实例菜单操作，返回完整协议响应。
+// menuCall sends a menu operation to Core and preserves any decoded response alongside the call error.
 func menuCall(ctx context.Context, instanceID, operation string, menu Menu) (*pb.CommandMenuResponse, error) {
 	return registry.Proto[*pb.CommandMenuRequest, *pb.CommandMenuResponse](wire.ServiceCommandMenu).Call(ctx, &pb.CommandMenuRequest{InstanceId: instanceID, Operation: operation, Menu: convert.MenuToProto(menu)})
 }

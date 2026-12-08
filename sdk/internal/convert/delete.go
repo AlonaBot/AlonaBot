@@ -8,7 +8,9 @@ import (
 
 const maxDeleteMessages = 100
 
-// DeleteRequestToProto 校验同一会话与实例的句柄，保留输入顺序、重复 ID 及省略的实例。
+// DeleteRequestToProto requires 1 to 100 references with the same full SID,
+// including the adapter instance and any topic. It preserves input order and
+// duplicate message IDs.
 func DeleteRequestToProto(refs []string) (*pb.DeleteRequest, error) {
 	if len(refs) == 0 || len(refs) > maxDeleteMessages {
 		return nil, errcode.InvalidArgument.New("delete requires 1 to 100 message references")
@@ -31,7 +33,7 @@ func DeleteRequestToProto(refs []string) (*pb.DeleteRequest, error) {
 	return request, nil
 }
 
-// DeleteResultFromProto 转换逐项状态与错误，保留顺序和实际目标。
+// DeleteResultFromProto copies per-message statuses and errors in order and uses the actual target for the result SID.
 func DeleteResultFromProto(in *pb.DeleteResult) *message.DeleteResult {
 	out := &message.DeleteResult{Session: SessionFromProto(in.Target)}
 	for _, item := range in.Items {
@@ -40,7 +42,7 @@ func DeleteResultFromProto(in *pb.DeleteResult) *message.DeleteResult {
 	return out
 }
 
-// DeleteResultToProto 转换 Adapter 回执，目标身份取自 Core 已校验的请求。
+// DeleteResultToProto encodes the adapter's receipt with the validated request target. A nil receipt stays nil.
 func DeleteResultToProto(in *message.DeleteResult, target *pb.Target) *pb.DeleteResult {
 	if in == nil {
 		return nil

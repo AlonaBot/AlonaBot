@@ -114,14 +114,16 @@ func Delete(ctx context.Context, key string) error {
 // List returns up to limit keys that start with prefix, in byte order.
 //
 //	page, err := kv.List(c, "subscription/", "", 100)
-//	// page.Keys holds the first 100 keys; pass page.Next to get the next ones.
+//	// page.Keys contains up to 100 keys. Pass page.Next to continue if it is nonempty.
 //
 // prefix matches literally; an empty prefix matches every key. Pass an empty
 // cursor for the first page and the previous [Page.Next] for each later one.
 // limit must be positive.
 //
 // An invalid prefix, cursor or limit fails with [errcode.InvalidArgument].
+// A scan or close error can accompany keys already collected.
 func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err error) {
+	// 1. Validate the prefix and page boundary before opening a database query.
 	if !utf8.ValidString(prefix) {
 		return Page{}, errcode.InvalidArgument.New("KV prefix must be UTF-8")
 	}
@@ -133,16 +135,20 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 	if limit <= 0 {
 		return Page{}, errcode.InvalidArgument.New("KV list limit must be positive")
 	}
+
+	// 2. Query in key order after the cursor. Compare prefix bytes so NULs and wildcards match literally.
 	db, err := connection(ctx)
 	if err != nil {
 		return Page{}, err
 	}
-	// Comparing the prefix as a BLOB keeps NUL bytes and wildcards literal; the loop reads at most limit+1 keys.
+
 	rows, err := db.QueryContext(ctx, "SELECT key FROM "+kv.Table+" WHERE substr(CAST(key AS BLOB), 1, ?) = ? AND key > ? ORDER BY key", len(prefix), []byte(prefix), cursor)
 	if err != nil {
 		return Page{}, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
+
+	// 3. Read one extra key to tell whether the page needs a continuation cursor.
 	for rows.Next() {
 		var key string
 		if err := rows.Scan(&key); err != nil {

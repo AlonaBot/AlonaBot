@@ -8,9 +8,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 )
 
-// FormatTranslation 按调用语言与组件快照格式化文案，并保留参数诊断与缺键回退。
+// FormatTranslation formats a component message using the actor and default
+// locales. It returns key when the catalog or key is missing, uses source text
+// when the selected locale lacks a translation, and leaves a placeholder such
+// as {name} intact when its argument is absent. It logs each problem once per
+// key in the supplied warned map.
 func FormatTranslation(ctx context.Context, catalog *i18n.Catalog, defaultLocale string, warned *sync.Map, actorLocale, key string, args []any) string {
-	// 1. 只格式化成对参数；诊断中仅保留名字或位置。
+	// 1. Collect named argument pairs and describe invalid arguments without including their values.
 	var problems []string
 	if len(args)%2 != 0 {
 		problems = append(problems, "translation arguments must contain name/value pairs")
@@ -33,7 +37,7 @@ func FormatTranslation(ctx context.Context, catalog *i18n.Catalog, defaultLocale
 		problems = append(problems, catalogProblems...)
 	}
 
-	// 2. LoadOrStore 保证并发调用同一问题时只产生一条日志。
+	// 2. Use LoadOrStore so concurrent calls log each problem for a key only once.
 	for _, problem := range problems {
 		if _, loaded := warned.LoadOrStore([2]string{key, problem}, struct{}{}); !loaded {
 			Logger(ctx).WarnContext(ctx, fmt.Sprintf("Failed to translate message key %s: %s", key, problem), "key", key, "problem", problem)

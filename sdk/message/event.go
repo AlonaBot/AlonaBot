@@ -7,64 +7,66 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// Actor 保存可信触发者及 Core 计算的权限集合。
+// Actor identifies the event's sender and carries the permissions Core assigned.
 type Actor struct {
 	ExternalUserID, AdapterInstanceID, DisplayName, Locale string
 	Permissions                                            []string
 }
 
-// Capability 保存平台公布的能力与版本。
+// Capability describes a versioned platform feature and whether the adapter supports it.
 type Capability struct {
 	Name      string
 	Version   uint32
 	Supported bool
-	TextLimit *TextLimit // nil 表示未声明文本上限。
+	TextLimit *TextLimit // Nil when no text limit is declared.
 }
 
-// TextUnit 指定文本限额的计量单位。
+// TextUnit selects how an adapter counts text for a limit.
 type TextUnit int
 
 const (
-	TextUTF16CodeUnits    TextUnit = iota + 1 // TextUTF16CodeUnits 按 UTF-16 码元计数。
-	TextUnicodeCodePoints                     // TextUnicodeCodePoints 按 Unicode 码点计数。
-	TextBytes                                 // TextBytes 按 UTF-8 字节计数。
+	TextUTF16CodeUnits    TextUnit = iota + 1 // TextUTF16CodeUnits counts UTF-16 code units.
+	TextUnicodeCodePoints                     // TextUnicodeCodePoints counts Unicode code points.
+	TextBytes                                 // TextBytes counts UTF-8 bytes.
 )
 
-// TextLimit 声明单条文本的正整数上限与计量单位。
+// TextLimit specifies a positive maximum for one piece of text and the unit used to count it.
 type TextLimit struct {
 	Max  uint64   `json:"max"`
-	Unit TextUnit `json:"unit"` // UTF-16 码元、Unicode 码点或 UTF-8 字节；声明限额时须指定。
+	Unit TextUnit `json:"unit"` // Required when declaring a limit.
 }
 
-// SourceKind 指定事件的来源类别。
+// SourceKind identifies where an event originated.
 type SourceKind int
 
 const (
-	SourceAdapter   SourceKind = iota + 1 // 平台 Adapter 来源。
-	SourceScheduler                       // 调度器来源。
+	SourceAdapter   SourceKind = iota + 1 // SourceAdapter identifies an event from a platform adapter.
+	SourceScheduler                       // SourceScheduler identifies an event from the scheduler.
 )
 
-// ChatType 描述事件所在的会话类别。
+// ChatType identifies the kind of chat associated with an event.
 type ChatType int
 
 const (
-	ChatUnspecified ChatType = iota // 平台未提供会话类型。
-	ChatPrivate                     // 私聊。
-	ChatGroup                       // 群聊。
+	ChatUnspecified ChatType = iota // ChatUnspecified indicates that no chat type was supplied.
+	ChatPrivate                     // ChatPrivate identifies a direct chat.
+	ChatGroup                       // ChatGroup identifies a group chat.
 	ChatChannel                     // A Telegram broadcast channel or a QQ channel chat with multiple participants.
 )
 
-// PlatformMessage 保存与事件关联的平台消息。
+// PlatformMessage contains the platform message attached to an event.
 type PlatformMessage struct {
 	PlatformMessageID string
 	Chain             Chain
 	MediaGroupID      string // Album identifier supplied only by Telegram among the official adapters. Empty when absent.
 }
 
-// Payload 限定标准事件和 Adapter 事件的载荷类型。
+// Payload is the closed set of standard and adapter extension event payloads.
 type Payload interface{ payload() }
 
-// Event 保存一次入站事件；Handler 只读取本次调用的独立副本。
+// Event contains an inbound event. The SDK gives each handler its own copy of
+// the protocol event. When constructing an event, use a nil Payload interface
+// for an absent payload or a non-nil pointer to a concrete payload.
 type Event struct {
 	ID, Type                                string
 	Source                                  SourceKind
@@ -72,7 +74,7 @@ type Event struct {
 	AdapterID, AdapterInstanceID, AccountID string
 	Session                                 string
 	ChatType                                ChatType
-	ChatTitle                               string // 平台给出的会话显示名；空串表示未提供。
+	ChatTitle                               string // Platform display name of the chat, if supplied.
 	Actor                                   *Actor
 	Message                                 *PlatformMessage
 	Payload                                 Payload
@@ -81,7 +83,9 @@ type Event struct {
 	SourceEventID                           string
 }
 
-// Ref 返回创建、编辑、回应或按钮所在消息的句柄；其他事件返回空串。
+// Ref returns the reference for a new message, edited message, reaction or
+// button's origin. It returns an empty string when the event has no supported
+// message ID or SID.
 func (e *Event) Ref() string {
 	var id string
 	switch p := e.Payload.(type) {
@@ -101,7 +105,7 @@ func (e *Event) Ref() string {
 	return Ref(e.Session, id)
 }
 
-// CreatedPayload 保存新消息内容及是否指向本机器人。
+// CreatedPayload contains a new message and whether it was addressed to the bot.
 type CreatedPayload struct {
 	PlatformMessageID string
 	Chain             Chain
@@ -117,7 +121,9 @@ type EditedPayload struct {
 // DeletedPayload lists the deleted message IDs. OneBot 11 supports this event.
 type DeletedPayload struct{ PlatformMessageIDs []string }
 
-// ButtonClickedPayload carries the Core-validated button binding and the platform callback identifier.
+// ButtonClickedPayload carries a button click and its platform callback ID.
+// The adapter supplies Value as the platform callback data. Core resolves that
+// data and gives the plugin the registered action, schema version and JSON value.
 type ButtonClickedPayload struct {
 	ActionID                                   string
 	ActionSchemaVersion                        uint32
@@ -130,93 +136,93 @@ type MemberPayload struct{ MemberExternalUserID string }
 // ReactionAddedPayload identifies the message and its new reaction. Telegram supports this event.
 type ReactionAddedPayload struct{ PlatformMessageID, Reaction string }
 
-// CommandResult 记录命令调用的执行结果。
+// CommandResult describes the outcome of a command invocation.
 type CommandResult = contractmessage.CommandResult
 
 const (
-	// CommandOK 表示调用成功。
+	// CommandOK reports a successful invocation.
 	CommandOK CommandResult = contractmessage.CommandOK
-	// CommandError 表示调用失败。
+	// CommandError reports a failed invocation.
 	CommandError CommandResult = contractmessage.CommandError
-	// CommandDenied 表示权限拒绝。
+	// CommandDenied reports an invocation denied by policy.
 	CommandDenied CommandResult = contractmessage.CommandDenied
 )
 
-// CommandInvokedPayload 保存命令调用的身份与结果，不含参数和聊天内容。
+// CommandInvokedPayload identifies a command invocation and its outcome without exposing arguments or chat content.
 type CommandInvokedPayload struct {
 	PluginID, RouteID, CommandName string
 	Result                         CommandResult
-	DurationMS                     uint64 // Handler 调用耗时，单位为毫秒；权限拒绝时为 0。
+	DurationMS                     uint64 // Handler runtime in milliseconds. Zero for a denied invocation.
 }
 
-// ScheduledPayload 保存任务及本次运行的计划时间。
+// ScheduledPayload identifies a task run and its scheduled time.
 type ScheduledPayload struct {
 	JobID, RunID string
 	ScheduledAt  time.Time
-	TaskKey      string // 动态任务实例的 key；静态 job 为空串。
+	TaskKey      string // Dynamic task key. Empty for a static job.
 }
 
-// BotOnlinePayload 保存上线实例的账号信息。
+// BotOnlinePayload identifies an adapter account that came online.
 type BotOnlinePayload struct{ AdapterID, AdapterInstanceID, AccountID, AccountDisplayName string }
 
-// CommandMenuReadyPayload 通知相关插件接管手动菜单；ChatID 为空表示整个实例就绪。
+// CommandMenuReadyPayload signals that the plugin can take over a manual command menu.
 // ChatID uses type:chatID and is empty for account-level notifications.
 type CommandMenuReadyPayload struct{ AdapterID, AdapterInstanceID, AccountID, ChatID string }
 
-// payload 将命令菜单就绪载荷纳入 Payload 类型集合。
+// payload marks CommandMenuReadyPayload as a supported event payload.
 func (*CommandMenuReadyPayload) payload() {}
 
-// OfflineReason 指定实例离线的原因。
+// OfflineReason identifies why an adapter instance went offline.
 type OfflineReason int
 
 const (
-	OfflineStopped        OfflineReason = iota + 1 // 主动停止。
-	OfflineAdapterExited                           // Adapter 进程退出。
-	OfflineInstanceFailed                          // 实例报告致命故障。
+	OfflineStopped        OfflineReason = iota + 1 // OfflineStopped indicates an intentional stop.
+	OfflineAdapterExited                           // OfflineAdapterExited indicates that the adapter process exited.
+	OfflineInstanceFailed                          // OfflineInstanceFailed indicates that the instance reported a fatal failure.
 )
 
-// BotOfflinePayload 保存离线原因及可选安全错误。
+// BotOfflinePayload identifies an account that went offline, its reason and any safe error.
 type BotOfflinePayload struct {
 	AdapterID, AdapterInstanceID, AccountID string
 	Reason                                  OfflineReason
 	SafeError                               *errcode.Error
 }
 
-// AdapterEventPayload 保存 Adapter 扩展事件的版本及 JSON 原文。
+// AdapterEventPayload carries the version and original JSON of a platform extension event.
 type AdapterEventPayload struct {
 	Version     uint32
 	PayloadJSON string
 }
 
-// payload 将新消息载荷纳入 Payload 类型集合。
+// payload marks CreatedPayload as a supported event payload.
 func (*CreatedPayload) payload() {}
 
-// payload 将消息编辑载荷纳入 Payload 类型集合。
+// payload marks EditedPayload as a supported event payload.
 func (*EditedPayload) payload() {}
 
-// payload 将消息删除载荷纳入 Payload 类型集合。
+// payload marks DeletedPayload as a supported event payload.
 func (*DeletedPayload) payload() {}
 
-// payload 将按钮点击载荷纳入 Payload 类型集合。
+// payload marks ButtonClickedPayload as a supported event payload.
 func (*ButtonClickedPayload) payload() {}
 
-// payload 将成员变动载荷纳入 Payload 类型集合。
+// payload marks MemberPayload as a supported event payload.
 func (*MemberPayload) payload() {}
 
-// payload 将回应新增载荷纳入 Payload 类型集合。
+// payload marks ReactionAddedPayload as a supported event payload.
 func (*ReactionAddedPayload) payload() {}
 
-// payload 将命令调用载荷纳入 Payload 类型集合。
+// payload marks CommandInvokedPayload as a supported event payload.
 func (*CommandInvokedPayload) payload() {}
 
-// payload 将定时触发载荷纳入 Payload 类型集合。
+// payload marks ScheduledPayload as a supported event payload.
 func (*ScheduledPayload) payload() {}
 
-// payload 将机器人上线载荷纳入 Payload 类型集合。
+// payload marks BotOnlinePayload as a supported event payload.
 func (*BotOnlinePayload) payload() {}
 
-// payload 将机器人离线载荷纳入 Payload 类型集合。
+// payload marks BotOfflinePayload as a supported event payload.
 func (*BotOfflinePayload) payload() {}
 
-// payload 将 Adapter 自定义事件载荷纳入 Payload 类型集合。
+// payload marks AdapterEventPayload as a supported event payload.
 func (*AdapterEventPayload) payload() {}

@@ -5,47 +5,47 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// CommandMenuScopeType 指定命令菜单的位置类别。
+// CommandMenuScopeType identifies the audience of a platform command menu.
 type CommandMenuScopeType = contractcommand.MenuScopeType
 
 const (
-	// MenuDefault 定位实例默认菜单。
+	// MenuDefault selects the instance's default menu.
 	MenuDefault CommandMenuScopeType = contractcommand.MenuDefault
-	// MenuChat 定位聊天菜单。
+	// MenuChat selects a chat menu.
 	MenuChat CommandMenuScopeType = contractcommand.MenuChat
-	// MenuAdministrators 定位聊天管理员菜单。
+	// MenuAdministrators selects a chat administrator menu.
 	MenuAdministrators CommandMenuScopeType = contractcommand.MenuAdministrators
-	// MenuMember 定位聊天成员菜单。
+	// MenuMember selects a menu for one chat member.
 	MenuMember CommandMenuScopeType = contractcommand.MenuMember
 )
 
-// CommandMenuScope 定位聊天、管理员或指定成员的菜单；default 仅由 Core 管理。
+// CommandMenuScope identifies the default menu or a menu for a chat, its administrators or one member. Core manages the default menu.
 type CommandMenuScope struct {
 	Type   CommandMenuScopeType
 	ChatID string // Type-qualified chat ID without a topic.
 	UserID string
 }
 
-// CommandMenuEntry 保存一个命令及当前语言的说明。
+// CommandMenuEntry contains a command name and its localized description.
 type CommandMenuEntry struct {
 	Name        string
 	Description string
 }
 
-// CommandMenu 保存一个 scope 与 language 的完整命令集合。
+// CommandMenu contains the complete command list at one scope and language.
 type CommandMenu struct {
 	Scope        CommandMenuScope
 	LanguageCode string
 	Commands     []CommandMenuEntry
 }
 
-// CommandMenuConfig 保存 Adapter 报告的自动同步与退出自动模式时的清理选项。
+// CommandMenuConfig contains the adapter's automatic sync and cleanup settings.
 type CommandMenuConfig struct {
 	AutoSyncCommands       bool
 	ClearCommandsOnDisable bool
 }
 
-// MenuToProto 复制菜单及位置，避免共享可变切片。
+// MenuToProto encodes the menu with independent entry storage.
 func MenuToProto(menu CommandMenu) *pb.CommandMenu {
 	out := &pb.CommandMenu{Scope: &pb.CommandMenuScope{Type: string(menu.Scope.Type), ChatId: menu.Scope.ChatID, UserId: menu.Scope.UserID}, LanguageCode: menu.LanguageCode}
 	for _, entry := range menu.Commands {
@@ -54,7 +54,7 @@ func MenuToProto(menu CommandMenu) *pb.CommandMenu {
 	return out
 }
 
-// MenuFromProto 复制远端菜单及位置。
+// MenuFromProto decodes an independent menu. A nil message gives the zero menu.
 func MenuFromProto(menu *pb.CommandMenu) CommandMenu {
 	out := CommandMenu{Scope: CommandMenuScope{Type: CommandMenuScopeType(menu.GetScope().GetType()), ChatID: menu.GetScope().GetChatId(), UserID: menu.GetScope().GetUserId()}, LanguageCode: menu.GetLanguageCode()}
 	for _, entry := range menu.GetCommands() {

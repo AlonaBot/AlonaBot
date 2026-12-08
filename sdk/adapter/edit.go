@@ -7,8 +7,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Editor 提供实例可选的消息编辑入口，完整保留编辑回执与安全错误。
-// 未实现此接口的实例在收到 adapter.edit 时返回 UNSUPPORTED。
+// Editor optionally edits a message on an adapter instance. Preserve the platform receipt even when an error accompanies it.
+// An instance without Editor returns [errcode.Unsupported] when Core requests an edit.
 type Editor interface {
 	Edit(ctx context.Context, to string, platformMessageID string, chain message.Chain) (*message.SendResult, *errcode.Error)
 }

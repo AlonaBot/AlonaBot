@@ -2,6 +2,28 @@
 //
 // [List] returns entries Core filters and localizes for the current handler.
 // [SetMenu], [GetMenu], [DeleteMenu], [MenuStatus] and [SyncMenu] manage menus by instance.
+//
+// # Menu calls
+//
+// Pass a context for an active component and the adapter instance ID. When
+// instanceID is empty, Core uses the instance on the event of a live parent
+// invocation, if available. Set instanceID explicitly from background work or
+// when the handler's event has no instance.
+//
+// Core checks the plugin's access to the instance and, for scoped operations,
+// checks the plugin's profile and chat access for the requested scope.
+//
+//   - Core returns [errcode.Unsupported] if it finds no worker with scoped
+//     menu support for the selected instance, including when no instance was selected.
+//   - [errcode.PermissionDenied] means the plugin lacks menu access.
+//   - [errcode.FailedPrecondition] covers an inactive plugin Session, an inactive
+//     chat, or a set or delete before manual menus are ready.
+//   - Core returns [errcode.Unavailable] if the selected worker has stopped.
+//   - [errcode.InvalidArgument] covers invalid scope, language, or menu entries.
+//     See [Menu] for their constraints.
+//
+// Menu calls also propagate Adapter errors, including [errcode.Unsupported]
+// and [errcode.Unavailable] when the worker is still running.
 package command
 
 import (
@@ -14,13 +36,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Entry 保存生效的命令名、所属路由及本地化说明。
+// Entry describes a discoverable command, its owning route and localized labels.
 type Entry struct {
 	PluginID, RouteID             string
 	PluginName, PluginDescription string
-	Path                          []string   // 生效主名的完整 token 路径。
-	Aliases                       [][]string // 其余未被遮蔽的名字，保持配置顺序。
-	Description                   string     // 空串表示没有登记说明。
+	Path                          []string   // Full token path of the effective primary name.
+	Aliases                       [][]string // Unshadowed aliases in configuration order.
+	Description                   string     // Empty when the route declares no description.
 	Params                        []Param
 }
 
@@ -31,8 +53,11 @@ type Param struct {
 	RawTail  bool // Receives the remaining text as declared by the builder's RawTail method.
 }
 
-// List 返回当前 Actor 在默认 Target 中可用的命令，按主名字典序排列。
-// 后台或已结束的调用上下文返回 FAILED_PRECONDITION。
+// List returns commands available to the current actor in the current chat, sorted by primary path.
+//
+//	entries, err := command.List(c)
+//
+// Pass the context of a running handler. A background or expired handler context returns [errcode.FailedPrecondition].
 func List(ctx context.Context) ([]Entry, error) {
 	if _, active := registry.Parent(ctx); !active {
 		return nil, &sdk.Error{Code: errcode.FailedPrecondition, Message: "command list requires an active handler context"}

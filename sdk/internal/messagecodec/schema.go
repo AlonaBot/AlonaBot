@@ -13,27 +13,27 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// Schema 推导与 Go JSON 编码一致的载荷形状。
+// Schema derives the schema for a payload's Go JSON representation. It reports unsupported or recursive Go types.
 func Schema[T any]() (*jsonschema.Schema, error) {
 	types, chain, err := resourceSchemas()
 	if err != nil {
 		return nil, err
 	}
 
-	// 1. 按 encoding/json 的字段规则投影嵌入字段，并保留 json.Number 的数字编码。
+	// 1. Project fields as encoding/json sees them. Preserve json.Number as a JSON number.
 	types[reflect.TypeFor[json.Number]()] = &jsonschema.Schema{Type: "number"}
 	projected, err := inferenceType(reflect.TypeFor[T](), make(map[reflect.Type]bool))
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. 由推导库生成类型约束、必填字段和字段说明。
+	// 2. Infer value constraints, required properties and field descriptions from the projected types.
 	schema, err := jsonschema.ForType(projected, &jsonschema.ForOptions{TypeSchemas: types})
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. 按原始类型核对自定义编码，并校正 bytes、string 标签与 nil map。
+	// 3. Match wire encodings to the original Go types and add the chain definition if the schema references it.
 	if err := matchJSONEncoding(reflect.TypeFor[T](), schema); err != nil {
 		return nil, err
 	}
@@ -46,9 +46,9 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 	return schema, nil
 }
 
-// matchJSONEncoding 校正 schema 及其子节点的 JSON 类型；schema 须由 t 的 JSON 字段投影成功推导，出错时可能已部分更新。
+// matchJSONEncoding adjusts schema and its descendants to match t's encoding. Pass the inferred schema for t's projection. An error may leave some nodes updated.
 func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
-	// 1. 解开指针，保留库已支持的标准编码，拒绝无法推导的自定义编码。
+	// 1. Resolve pointers and identify types with known encodings. Reject custom encodings the schema cannot infer.
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -57,7 +57,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 		return nil
 	}
 
-	// 推导库已为这两个标准类型提供与其自定义编码一致的 Schema。
+	// The inference library already handles the JSON encodings of time.Time and slog.Level.
 	if t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
 		return nil
 	}
@@ -68,7 +68,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 		}
 	}
 
-	// 2. 沿实际 JSON 字段与容器递归，校正编码后的类型。
+	// 2. Walk JSON fields and container elements to correct their encoded types.
 	switch t.Kind() {
 	case reflect.Struct:
 		for _, field := range jsonFields(t) {
@@ -99,7 +99,7 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 			encodedStringSchema(schema, true)
 		}
 	case reflect.Map:
-		// nil map 与 nil slice 一样编码为 null。
+		// A nil map encodes as null, like a nil slice.
 		schema.Type = ""
 		schema.Types = []string{"null", "object"}
 		return matchJSONEncoding(t.Elem(), schema.AdditionalProperties)
@@ -107,9 +107,9 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 	return nil
 }
 
-// inferenceType 将结构体投影为 JSON 可见字段供库推导，保留字段标签和容器形状；类型环返回错误。
+// inferenceType projects structs to JSON-visible fields and keeps their tags and container shapes. It reports a cycle in the active type path.
 func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, error) {
-	// 1. 保留库认识的标准编码类型，并阻止递归类型无限展开。
+	// 1. Keep types whose encodings are already known and detect cycles before traversing other types.
 	if resourceType(t) || t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
 		return t, nil
 	}
@@ -119,7 +119,7 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 	active[t] = true
 	defer delete(active, t)
 
-	// 2. 结构体使用实际 JSON 字段；容器递归保留元素和指针层次。
+	// 2. Project the visible fields and preserve each pointer and container around its projected element type.
 	switch t.Kind() {
 	case reflect.Struct:
 		fields := jsonFields(t)
@@ -129,7 +129,7 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 				return nil, fmt.Errorf("field %v.%s: %w", t, field.Name, err)
 			}
 
-			// 合成字段名只服务反射类型；JSON 名和说明保留在原标签中。
+			// Synthetic Go names are needed only for reflection. The tags retain the original JSON names and descriptions.
 			fields[i] = reflect.StructField{Name: fmt.Sprintf("Field%d", i), Type: projected, Tag: field.Tag}
 		}
 		return reflect.StructOf(fields), nil
@@ -152,7 +152,7 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 	return t, nil
 }
 
-// encodedStringSchema 将非 nil schema 替换为字符串 Schema，仅保留描述，并按需允许 null。
+// encodedStringSchema replaces a non-nil schema with a string schema, keeping its description and allowing null when requested.
 func encodedStringSchema(schema *jsonschema.Schema, nullable bool) {
 	*schema = jsonschema.Schema{Type: "string", Description: schema.Description}
 	if nullable {
@@ -161,7 +161,7 @@ func encodedStringSchema(schema *jsonschema.Schema, nullable bool) {
 	}
 }
 
-// referencesChain 检查 Schema 是否引用本地原生消息链定义；nil 表示没有引用。
+// referencesChain reports whether schema or its descendants reference the local native chain definition. Nil has no reference.
 func referencesChain(schema *jsonschema.Schema) bool {
 	if schema == nil {
 		return false

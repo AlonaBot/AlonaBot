@@ -7,46 +7,46 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// TextSender 提供平台的文本发送能力。
+// TextSender sends a standalone text segment.
 type TextSender interface {
 	SendText(context.Context, string, message.TextSegment) (*message.SendResult, *errcode.Error)
 }
 
-// MentionSender 提供平台的独立提及发送能力。
+// MentionSender sends a standalone mention.
 type MentionSender interface {
 	SendMention(context.Context, string, message.MentionSegment) (*message.SendResult, *errcode.Error)
 }
 
-// ImageSender 提供平台的图片发送能力。
+// ImageSender sends a standalone image.
 type ImageSender interface {
 	SendImage(context.Context, string, message.ImageSegment) (*message.SendResult, *errcode.Error)
 }
 
-// VideoSender 提供平台的视频发送能力。
+// VideoSender sends a standalone video.
 type VideoSender interface {
 	SendVideo(context.Context, string, message.VideoSegment) (*message.SendResult, *errcode.Error)
 }
 
-// VoiceSender 提供平台的语音发送能力。
+// VoiceSender sends a standalone voice recording.
 type VoiceSender interface {
 	SendVoice(context.Context, string, message.VoiceSegment) (*message.SendResult, *errcode.Error)
 }
 
-// FileSender 提供平台的文件发送能力。
+// FileSender sends a standalone file.
 type FileSender interface {
 	SendFile(context.Context, string, message.FileSegment) (*message.SendResult, *errcode.Error)
 }
 
-// ForwardSender 提供平台的转发发送能力。
+// ForwardSender sends a standalone forward.
 type ForwardSender interface {
 	SendForward(context.Context, string, message.ForwardSegment) (*message.SendResult, *errcode.Error)
 }
 
-// ChainSender 接管整链发送，保留平台的完整物理回执与安全错误。
-// PartResults 的 SegmentIndexes 按接收链的零基顶层下标填写；一次操作消费整链时关联全部下标。
-// Core 依据主消息 ID 对应的已接受部件及片段下标保存回复编辑修饰。
-// 原片段回执选项只映射已提供的下标；缺少或遗漏明细时，相应关联保持缺失。
+// ChainSender sends a complete chain and returns the platform operation receipts, including partial success.
+// Set each part's SegmentIndexes to zero-based top-level positions in the supplied chain. Include every index when one operation consumes the whole chain.
+// Core uses the accepted part associated with the primary message ID to preserve reply decorations on edit.
+// When a caller requests original segment indexes, Core can map only the indexes supplied in the receipt.
 type ChainSender interface {
-	// SendChain 返回各计划物理操作的状态、片段下标及消息 ID，失败时仍保留已完成结果。
+	// SendChain returns the status, segment indexes and message IDs for each planned platform operation. Keep completed results when a later operation fails.
 	SendChain(context.Context, string, message.Chain) (*message.SendResult, *errcode.Error)
 }

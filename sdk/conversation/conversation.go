@@ -1,4 +1,6 @@
-// Package conversation 追加、分页读取与清除原样 JSON 会话历史。
+// Package conversation stores each plugin's history as JSON objects in Core.
+//
+// Use [Append] to record entries, [List] to read them by sequence number and [Clear] to erase a history. Pass a context from an active component. Each key belongs to the calling plugin and must contain 1 to 256 bytes of valid UTF-8.
 package conversation
 
 import (
@@ -14,13 +16,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Entry 保存会话内的序号与原样 JSON 条目。
+// Entry contains a sequence number and the original JSON for one history entry.
 type Entry struct {
 	Seq   uint64
 	Entry json.RawMessage
 }
 
-// Append 原子追加 JSON 对象，返回本次追加的最后一个序号。
+// Append writes JSON objects in one transaction and returns the last sequence number assigned.
+//
+//	lastSeq, err := conversation.Append(ctx, "support/42", json.RawMessage(`{"role":"user","content":"Hello"}`))
+//
+// Supply at least one entry. Core returns [errcode.InvalidArgument] for an invalid key or an entry that is not a JSON object.
 func Append(ctx context.Context, key string, entries ...json.RawMessage) (lastSeq uint64, err error) {
 	request := &pb.ConversationAppendRequest{ConversationKey: key, EntriesJson: make([]string, len(entries))}
 	for i, entry := range entries {
@@ -33,8 +39,12 @@ func Append(ctx context.Context, key string, entries ...json.RawMessage) (lastSe
 	return result.LastSeq, nil
 }
 
-// List 读取一页会话条目；more 为 true 时以 nextSeq 继续读取。
-// fromSeq 为零时从 1 开始；全部读完时 more 为 false。
+// List reads a page of history in ascending sequence order, starting at fromSeq.
+//
+//	entries, next, more, err := conversation.List(ctx, "support/42", 0)
+//
+// Zero starts at sequence 1. If more is true, pass nextSeq to read the next page.
+// An invalid key returns [errcode.InvalidArgument].
 func List(ctx context.Context, key string, fromSeq uint64) (entries []Entry, nextSeq uint64, more bool, err error) {
 	result := &pb.ConversationListResponse{}
 	if err := callConversation(ctx, wire.ServiceConversationList, &pb.ConversationListRequest{ConversationKey: key, FromSeq: fromSeq}, result); err != nil {
@@ -46,14 +56,18 @@ func List(ctx context.Context, key string, fromSeq uint64) (entries []Entry, nex
 	return entries, result.GetNextSeq(), result.NextSeq != nil, nil
 }
 
-// Clear 删除会话的全部条目；会话不存在时也成功。
+// Clear deletes all entries under key. A missing history succeeds.
+//
+//	err := conversation.Clear(ctx, "support/42")
+//
+// An invalid key returns [errcode.InvalidArgument].
 func Clear(ctx context.Context, key string) error {
 	return callConversation(ctx, wire.ServiceConversationClear, &pb.ConversationClearRequest{ConversationKey: key}, &pb.ConversationClearResponse{})
 }
 
-// callConversation 以插件身份调用固定会话服务，只在 Core 成功时解码响应。
+// callConversation calls Core using the active plugin's identity and decodes the response only on success.
 func callConversation(ctx context.Context, target string, request, result proto.Message) error {
-	// 1. 复用就绪门禁；会话请求只需要插件身份，不设置父调用链。
+	// 1. Send the request on the active Session. History belongs to the plugin, so no parent call is required.
 	session, err := registry.Session(ctx)
 	if err != nil {
 		return err
@@ -65,7 +79,7 @@ func callConversation(ctx context.Context, target string, request, result proto.
 	out, callError := session.Call(ctx, wire.Request{Target: target,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
 
-	// 2. Core 错误保留安全消息，协议码统一转为公开错误码。
+	// 2. Expose Core's public error on failure or decode the successful result.
 	if callError != nil {
 		info := callError.(*wire.CallError).ErrorInfo
 		return &sdk.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}

@@ -1,4 +1,8 @@
-// Package button declares typed button actions and encodes values for signed clicks.
+// Package button declares typed actions for signed callback buttons.
+//
+// Use [Button] to choose a name and value type. Register the action with the
+// plugin's OnButton method and call [Action.Button] to create a button that
+// passes the value to that handler.
 package button
 
 import (
@@ -16,9 +20,14 @@ type Action[T any] internaldecl.Button[T]
 // Button declares an action whose value has type T.
 //
 //	accept := button.Button[string]("accept")
+//	p.OnButton(accept).Handle(func(c *sdk.ButtonContext, ticket string) error {
+//		return c.Reply("Accepted " + ticket)
+//	})
 //
-// Non-pointer types can supply their schema version through SchemaVersion();
-// otherwise the version is 1.
+// Registration requires a nonempty name and a nonzero schema version.
+// Non-pointer types can supply the version through SchemaVersion(). Otherwise
+// it is 1. Use the same declaration to build the button and register its
+// click handler.
 func Button[T any](name string) Action[T] {
 	version := uint32(1)
 	var value T
@@ -28,7 +37,14 @@ func Button[T any](name string) Action[T] {
 	return Action[T](internaldecl.NewButton[T](name, version))
 }
 
-// Button 编码按钮值；编码错误保留到 Send 发出请求前报告。
+// Button builds a callback button with the given label and JSON value.
+//
+//	acceptButton := accept.Button("Accept", "ticket-42")
+//
+// Use a nonempty label and a value that encodes to at most 1024 bytes of JSON.
+// Register accept with the sending plugin's OnButton method. The SDK reports
+// encoding errors when preparing the message. Core validates the button and
+// issues the callback token during the send.
 func (a Action[T]) Button(label string, value T) message.Button {
 	encoded, err := json.Marshal(value)
 	return messagecodec.NewButton(internaldecl.Button[T](a).Name(), label, string(encoded), err)

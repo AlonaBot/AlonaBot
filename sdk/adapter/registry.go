@@ -17,30 +17,32 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// FormatPolicy 补充格式的来源与文本限额；省略字段表示未知。
+// FormatPolicy supplements support for a standard format with media sources and text limits. Omitted fields mean no declaration.
 type FormatPolicy struct {
 	Sources          []message.MediaSourceName
 	TextLimit        *message.TextLimit
 	ButtonLabelLimit *message.TextLimit
 }
 
-// MessageBinding 将扩展定义绑定到实例方法。
+// MessageBinding pairs an extension definition with a typed sender on an adapter instance.
 type MessageBinding[I Instance] struct {
 	declaration  ExtensionDeclaration
 	bindingError error
 	prepare      func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
-// ActionBinding 将动作定义绑定到实例方法。
+// ActionBinding pairs an action definition with its implementation on an adapter instance.
 type ActionBinding[I Instance] struct {
 	declaration  ActionDeclaration
 	bindingError error
 	call         func(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
-// Registry 保存类型化声明、支持策略与实例方法绑定；运行快照与后续修改分离。
+// Registry builds the declarations and dispatch table for instances of one adapter. Each Session freezes a snapshot, so later changes apply only to later Sessions.
+//
+// Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
 type Registry[I Instance] struct {
-	mu         sync.Mutex // 保护注册构造与冻结取样；AdapterID 构造后保持只读。
+	mu         sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
 	descriptor Descriptor
 	messages   []MessageBinding[I]
 	actions    []ActionBinding[I]
@@ -48,15 +50,23 @@ type Registry[I Instance] struct {
 	check      func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
 }
 
-// NewRegistry 创建指定平台和实例类型的注册表。
+// NewRegistry creates a builder for adapterID and the instance method set I.
+//
+//	registry := adapter.NewRegistry[*ShopInstance]("shop")
+//
+// The SDK validates adapterID when it freezes the registry for startup.
 func NewRegistry[I Instance](adapterID string) *Registry[I] {
 	return &Registry[I]{descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
 }
 
-// AdapterID 返回构造时固定的平台标识，不冻结声明或建立 Session。
+// AdapterID returns the platform identifier passed to [NewRegistry].
 func (r *Registry[I]) AdapterID() string { return r.descriptor.AdapterID }
 
-// Handle 将扩展定义绑定到实例的类型化发送方法。
+// Handle binds an extension's typed payload to an instance send method.
+//
+//	registry.Messages(adapter.Handle(receiptFormat, (*ShopInstance).SendReceipt))
+//
+// The callback receives the destination SID and the decoded payload. Registry freeze reports invalid definitions and nil handlers.
 func Handle[I Instance, T any](definition message.ExtensionDefinition[T], handler func(I, context.Context, string, T) (*message.SendResult, *errcode.Error)) MessageBinding[I] {
 	format, err := definition.Descriptor()
 	var bindingError error
@@ -74,7 +84,11 @@ func Handle[I Instance, T any](definition message.ExtensionDefinition[T], handle
 	}}
 }
 
-// HandleAction 将动作定义绑定到实例方法，优先保留结果原文和安全错误。
+// HandleAction binds a typed platform action to an instance method.
+//
+//	registry.Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
+//
+// A chat action receives the destination SID. An account action receives an empty destination. A nonempty Raw result is forwarded as supplied; otherwise the typed Value is encoded. Registry freeze reports invalid declarations and nil handlers.
 func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handler func(I, context.Context, string, P) (*ActionResult[R], *errcode.Error)) ActionBinding[I] {
 	declaration := definition.Declaration()
 	var bindingError error
@@ -82,7 +96,7 @@ func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handl
 		bindingError = fmt.Errorf("action %q version %d has a nil action handler", declaration.Name(), declaration.Version())
 	}
 	return ActionBinding[I]{declaration: declaration, bindingError: bindingError, call: func(instance I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
-		// 1. 解码参数后调用平台，允许结果与错误同时存在。
+		// 1. Decode the parameters before calling the platform. Keep any result returned alongside a platform error.
 		params, err := definition.DecodeParams(raw)
 		if err != nil {
 			return nil, errcode.InvalidArgument.New(err.Error())
@@ -95,7 +109,7 @@ func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handl
 			return result.Raw, safe
 		}
 
-		// 2. 只有缺少原文时才编码类型化值，编码失败保留已有平台错误。
+		// 2. Encode the typed result only when the handler supplies no raw JSON. Keep the platform error code if encoding also fails.
 		encoded, err := definition.EncodeResult(result.Value)
 		if err != nil {
 			if safe != nil {
@@ -107,7 +121,11 @@ func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handl
 	}}
 }
 
-// Messages 追加扩展发送绑定。
+// Messages adds typed extension senders to the registry.
+//
+//	registry.Messages(adapter.Handle(receiptFormat, (*ShopInstance).SendReceipt))
+//
+// Registry freeze checks the definitions and reports conflicting registrations.
 func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -115,7 +133,11 @@ func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
 	return r
 }
 
-// Support 设置版本 1 标准格式的来源与限额；未知名称或版本在 Freeze 时报告。
+// Support replaces the policy for a version 1 standard format.
+//
+//	registry.Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}})
+//
+// The registry copies policy. Registry freeze rejects unknown format keys. Use a sender method to declare actual standalone support.
 func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -123,7 +145,11 @@ func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Re
 	return r
 }
 
-// WithCombinations 追加供查询的组合说明，实际约束由 WithCheck 执行。
+// WithCombinations advertises message composition rules to format queries.
+//
+//	registry.WithCombinations(message.CombinationRule{Name: "image_text", Formats: []string{"image", "text"}, Description: "The adapter accepts image captions."})
+//
+// It copies the rules. Enforce the advertised constraints in [Registry.WithCheck] and the send implementation.
 func (r *Registry[I]) WithCombinations(rules ...message.CombinationRule) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -135,7 +161,11 @@ func (r *Registry[I]) WithCombinations(rules ...message.CombinationRule) *Regist
 	return r
 }
 
-// WithCapabilities 追加平台额外能力声明。
+// WithCapabilities adds explicit platform capability declarations.
+//
+//	registry.WithCapabilities(message.Capability{Name: "shop.orders", Version: 1, Supported: true})
+//
+// An explicit declaration for a derived capability must agree with its version and support status.
 func (r *Registry[I]) WithCapabilities(capabilities ...message.Capability) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -146,8 +176,11 @@ func (r *Registry[I]) WithCapabilities(capabilities ...message.Capability) *Regi
 	return r
 }
 
-// WithCheck 登记只读组合预检，回调只使用链和已知元数据。
-// 回调在决定性元数据缺失时返回 unknown，不读取媒体、不请求平台或写入状态。
+// WithCheck sets the callback that tests a chain's platform-specific composition.
+//
+//	registry.WithCheck((*ShopInstance).CheckMessage)
+//
+// Return [message.SupportUnknown] if the available metadata cannot decide. Use only the chain and known metadata. Avoid reading media, contacting the platform or writing state in this callback.
 func (r *Registry[I]) WithCheck(check func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -155,7 +188,11 @@ func (r *Registry[I]) WithCheck(check func(I, context.Context, string, message.C
 	return r
 }
 
-// Actions 追加平台动作绑定。
+// Actions adds typed action bindings to the registry.
+//
+//	registry.Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
+//
+// Registry freeze checks the definitions and reports conflicting registrations.
 func (r *Registry[I]) Actions(bindings ...ActionBinding[I]) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -163,7 +200,11 @@ func (r *Registry[I]) Actions(bindings ...ActionBinding[I]) *Registry[I] {
 	return r
 }
 
-// Events 追加扩展事件定义。
+// Events adds typed event declarations to the registry.
+//
+//	registry.Events(event.Event[Receipt]("shop.receipt", 1))
+//
+// Register at most one version per event name.
 func (r *Registry[I]) Events(definitions ...EventDefinition) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -173,7 +214,11 @@ func (r *Registry[I]) Events(definitions ...EventDefinition) *Registry[I] {
 	return r
 }
 
-// Permissions 追加平台权限定义。
+// Permissions adds platform permission declarations to the registry.
+//
+//	registry.Permissions(permission.Platform("shop.moderator").Implies(permission.ChatAdmin))
+//
+// Registry freeze validates permission names and implied relationships.
 func (r *Registry[I]) Permissions(definitions ...PermissionDefinition) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -185,7 +230,7 @@ func (r *Registry[I]) Permissions(definitions ...PermissionDefinition) *Registry
 	return r
 }
 
-// cloneLimit 复制可选文本限额，nil 保留未声明语义。
+// cloneLimit copies the limit, preserving nil for an unspecified limit.
 func cloneLimit(limit *message.TextLimit) *message.TextLimit {
 	if limit == nil {
 		return nil
@@ -194,7 +239,7 @@ func cloneLimit(limit *message.TextLimit) *message.TextLimit {
 	return &copy
 }
 
-// clonePolicy 复制来源切片及两种可选限额。
+// clonePolicy copies the media sources and both optional limits.
 func clonePolicy(policy FormatPolicy) FormatPolicy {
 	policy.Sources = slices.Clone(policy.Sources)
 	policy.TextLimit = cloneLimit(policy.TextLimit)
@@ -202,7 +247,7 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 	return policy
 }
 
-// Bind 持有 Adapter 与注册表，供 SDK 和同进程装配启动独立 Session。
+// Bind captures an adapter and its registry for SDK startup or an in-process fixture.
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
 	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
@@ -227,9 +272,9 @@ type boundAdapter[I Instance] struct {
 	descriptor        Descriptor
 	freezeError       error
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
-	operations        map[string]bool // 从静态 I 冻结的标准 RPC 资格，发布后只读。
+	operations        map[string]bool // Standard RPC support derived from I, read-only after freeze.
 	extensions        map[message.FormatKey]frozenExtension[I]
-	fixtureDescriptor *Descriptor // 仅供同进程测试 Session 使用。
+	fixtureDescriptor *Descriptor // Declarations supplied only by in-process fixtures.
 	actions           map[message.FormatKey]ActionBinding[I]
 	check             func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
 	chain             bool
@@ -237,26 +282,26 @@ type boundAdapter[I Instance] struct {
 	formats           *pb.MessageDescription
 }
 
-// Owner 返回提供构建资源与 HTTP 路由的 Adapter。
+// Owner returns the adapter that supplies build resources and HTTP routes.
 func (b *boundAdapter[I]) Owner() any { return b.owner }
 
-// AdapterID 返回注册表所属平台。
+// AdapterID returns the bound registry's platform identifier.
 func (b *boundAdapter[I]) AdapterID() string { return b.registry.descriptor.AdapterID }
 
-// NewSession 读取当前注册表并创建尚未冻结的独立 Session 绑定。
+// NewSession creates an unfrozen binding from the adapter's current registry.
 func (b *boundAdapter[I]) NewSession() *boundAdapter[I] {
 	return Bind(b.owner)
 }
 
-// Start 启动当前平台的账号实例。
+// Start starts the bound adapter's account instance.
 func (b *boundAdapter[I]) Start(ctx context.Context, req StartRequest, core Core) (Instance, error) {
 	return b.owner.Start(ctx, req, core)
 }
 
-// Freeze 生成本次 Session 的分发表和描述，返回独立的描述副本。
+// Freeze builds this Session's descriptor and dispatch table once. On success it returns an independent descriptor. On failure it returns the stored validation error.
 func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 	b.once.Do(func() {
-		// 1. 在锁内获取声明、实现与策略的一致视图。
+		// 1. Lock the registry so declarations, methods and policies come from the same snapshot.
 		r := b.registry
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -268,7 +313,7 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 		b.extensions = make(map[message.FormatKey]frozenExtension[I])
 		b.actions = make(map[message.FormatKey]ActionBinding[I])
 
-		// 2. 类型化扩展和动作建立本 Session 的分发，并聚合绑定错误。
+		// 2. Index typed extensions and actions for dispatch, collecting any binding errors.
 		bindExtension := func(e ExtensionDeclaration, prepare func(message.Segment) (sendSegment[I], *errcode.Error)) {
 			d.Extensions = append(d.Extensions, e)
 			schema, err := convert.ResolveExtension(e)
@@ -293,7 +338,7 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			b.actions[message.FormatKey{Name: a.Name(), Version: a.Version()}] = binding
 		}
 
-		// 3. 从静态实例方法集推导标准格式，校验后同时发布描述与分发。
+		// 3. Derive standard formats from the instance method set, then validate and compile the complete descriptor.
 		b.freezeError = errors.Join(b.freezeError, b.standardFormats(&d, r.policies, instance))
 		if b.fixtureDescriptor != nil {
 			b.applyFixtureFormats(&d)
@@ -322,7 +367,7 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 	return &d, nil
 }
 
-// Action 按动作名称与版本调用绑定的方法。
+// Action calls the method bound to name and version. An undeclared action returns [errcode.Unsupported].
 func (b *boundAdapter[I]) Action(instance Instance, ctx context.Context, to, name string, version uint32, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
 	binding, ok := b.actions[message.FormatKey{Name: name, Version: version}]
 	if !ok {
@@ -331,7 +376,7 @@ func (b *boundAdapter[I]) Action(instance Instance, ctx context.Context, to, nam
 	return binding.call(instance.(I), ctx, to, raw)
 }
 
-// applyFixtureFormats 保留测试作者声明的状态和元数据，共用同一份格式描述与分发表。
+// applyFixtureFormats replaces matching generated formats in d.Formats with the fixture's copies. Other descriptor fields are unchanged.
 func (b *boundAdapter[I]) applyFixtureFormats(d *Descriptor) {
 	configured := b.fixtureDescriptor.clone().Formats
 	for i := range configured {

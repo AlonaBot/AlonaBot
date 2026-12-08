@@ -6,27 +6,27 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// SendStatus 指定一次逻辑发送的整体结果。
+// SendStatus describes the overall outcome of one logical send.
 type SendStatus int
 
 const (
-	SendAccepted SendStatus = iota + 1 // 全部已接受。
-	SendPartial                        // 部分已接受。
-	SendRejected                       // 明确拒绝。
-	SendUnknown                        // 平台结果未知。
+	SendAccepted SendStatus = iota + 1 // SendAccepted indicates every operation was accepted.
+	SendPartial                        // SendPartial indicates some operations were accepted.
+	SendRejected                       // SendRejected indicates the send was rejected.
+	SendUnknown                        // SendUnknown indicates that the platform outcome is unknown.
 )
 
-// PartStatus 指定一次物理平台操作的结果。
+// PartStatus describes the outcome of one platform operation.
 type PartStatus int
 
 const (
-	PartAccepted     PartStatus = iota + 1 // 已接受。
-	PartRejected                           // 明确拒绝。
-	PartUnknown                            // 结果未知。
-	PartNotAttempted                       // 前序失败而未尝试。
+	PartAccepted     PartStatus = iota + 1 // PartAccepted indicates the operation was accepted.
+	PartRejected                           // PartRejected indicates the operation was rejected.
+	PartUnknown                            // PartUnknown indicates the outcome is unknown.
+	PartNotAttempted                       // PartNotAttempted indicates an earlier failure prevented the operation.
 )
 
-// PartResult 保存物理操作与原片段的对应关系和完整回执。
+// PartResult links a platform operation to its input segment indexes and carries its full receipt.
 type PartResult struct {
 	PartIndex             uint32
 	SegmentIndexes        []uint32
@@ -36,11 +36,11 @@ type PartResult struct {
 	Error                 *errcode.Error
 }
 
-// SendResult 保存一次逻辑发送的已确认消息及各操作结果。
+// SendResult contains the confirmed messages and operation receipts for one logical send.
 type SendResult struct {
 	Status                   SendStatus
 	Session                  string
-	PlatformMessageIDs       []string // 按物理操作及平台返回的首现顺序去重，markup 更新保留在 PartResults 中。
+	PlatformMessageIDs       []string // Unique confirmed IDs in first-seen operation order. Markup updates remain in PartResults.
 	PrimaryPlatformMessageID string
 	ProviderAcceptedAt       time.Time
 	CapabilitiesUsed         []Capability

@@ -13,65 +13,69 @@ import (
 
 const standardFormatVersion uint32 = 1
 
-// FormatKey 标识标准或扩展格式的名称与版本。
+// FormatKey identifies a standard or extension format by name and version.
 type FormatKey struct {
 	Name    string
 	Version uint32
 }
 
-// StandardFormat 标识 SDK 的标准消息格式。
+// StandardFormat names a built-in segment format.
 type StandardFormat string
 
 const (
-	// StandardText 标识普通文本。
+	// StandardText identifies text with optional rich-text entities.
 	StandardText StandardFormat = "text"
-	// StandardMarkdown 标识 Markdown 文本。
+	// StandardMarkdown identifies CommonMark text.
 	StandardMarkdown StandardFormat = "markdown"
-	// StandardMention 标识用户提及。
+	// StandardMention identifies a user mention.
 	StandardMention StandardFormat = "mention"
-	// StandardImage 标识图片。
+	// StandardImage identifies an image.
 	StandardImage StandardFormat = "image"
-	// StandardVideo 标识视频。
+	// StandardVideo identifies a video.
 	StandardVideo StandardFormat = "video"
-	// StandardVoice 标识语音。
+	// StandardVoice identifies a voice recording.
 	StandardVoice StandardFormat = "voice"
-	// StandardFile 标识文件。
+	// StandardFile identifies a file.
 	StandardFile StandardFormat = "file"
-	// StandardQuote 标识引用。
+	// StandardQuote identifies a quoted message reference.
 	StandardQuote StandardFormat = "quote"
-	// StandardForward 标识转发。
+	// StandardForward identifies a combined forward.
 	StandardForward StandardFormat = "forward"
-	// StandardButtons 标识按钮。
+	// StandardButtons identifies attached button rows.
 	StandardButtons StandardFormat = "buttons"
 )
 
-// Key 返回标准格式的版本身份。
+// Key returns the standard format name at version 1.
 func (f StandardFormat) Key() FormatKey {
 	return FormatKey{Name: string(f), Version: standardFormatVersion}
 }
 
-// ExtensionDefinition 绑定扩展格式身份、载荷类型与展示元数据。
+// ExtensionDefinition binds an adapter's format name and version to its Go payload type and optional display metadata.
 type ExtensionDefinition[T any] struct {
 	key          FormatKey
 	description  string
-	example      json.RawMessage // Describe 编码的只读快照；nil 表示未提供或编码失败。
-	exampleError error           // 保留 Describe 时的原始编码错误。
+	example      json.RawMessage // JSON snapshot captured by Describe.
+	exampleError error           // Encoding failure from the latest Describe call.
 }
 
 // ExtensionFormat declares a platform-prefixed message format and its schema version.
 //
 //	receipt := message.ExtensionFormat[Receipt]("shop.receipt", 1)
 //
-// T must be a struct.
+// T must be a struct. Use the adapter ID as the prefix of name and a nonzero
+// schema version. The registry validates the declaration before startup.
 func ExtensionFormat[T any](name string, version uint32) ExtensionDefinition[T] {
 	return ExtensionDefinition[T]{key: FormatKey{Name: name, Version: version}}
 }
 
-// Key 返回格式的名称与版本。
+// Key returns the extension format name and version.
 func (d ExtensionDefinition[T]) Key() FormatKey { return d.key }
 
-// Describe 返回附带用途说明和示例 JSON 快照的定义副本；输入后续修改不影响快照。
-// 编码错误保留到 Descriptor 和注册转换时报告，再次 Describe 会替换快照及错误。
+// Describe returns a copy with a description and a JSON snapshot of example.
+//
+//	receipt = receipt.Describe("A completed order.", Receipt{Count: 1})
+//
+// Later edits to example do not change the snapshot. Each call replaces the previous metadata and encoding error. [ExtensionDefinition.Descriptor] and adapter registration report that error.
 func (d ExtensionDefinition[T]) Describe(description string, example T) ExtensionDefinition[T] {
 	d.description = description
 	d.example, d.exampleError = json.Marshal(example)
@@ -81,13 +85,17 @@ func (d ExtensionDefinition[T]) Describe(description string, example T) Extensio
 	return d
 }
 
-// Descriptor 推导扩展载荷 Schema 并返回独立的示例字节；失败时保留已知身份、说明和原始错误。
+// Descriptor describes the extension and derives its JSON schema.
+//
+//	format, err := receipt.Descriptor()
+//
+// The result retains the format identity, description and a copy of any example even on error. Schema inference and example encoding errors can both be reported.
 func (d ExtensionDefinition[T]) Descriptor() (format MessageFormat, err error) {
-	// 1. 复制元数据与示例快照，任何推导结果都保留 Describe 时的编码错误。
+	// 1. Copy display metadata for the result, including when schema inference fails.
 	format = MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.adapterID(), Status: SupportSupported, Description: d.description, ExampleJSON: bytes.Clone(d.example)}
 	defer func() { err = errors.Join(err, d.exampleError) }()
 
-	// 2. 核对载荷类别并从同一类型生成 Schema。
+	// 2. Derive the schema from the Go payload type used to encode and decode segments.
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		return format, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
 	}
@@ -104,7 +112,7 @@ func (d ExtensionDefinition[T]) Descriptor() (format MessageFormat, err error) {
 	return format, nil
 }
 
-// adapterID 取完整扩展名最后一个点前的平台标识；缺少分隔符时返回空串。
+// adapterID returns the prefix before the final dot, or an empty string when the name has no dot.
 func (d ExtensionDefinition[T]) adapterID() string {
 	index := strings.LastIndexByte(d.key.Name, '.')
 	if index < 0 {
@@ -113,14 +121,22 @@ func (d ExtensionDefinition[T]) adapterID() string {
 	return d.key.Name[:index]
 }
 
-// Segment 编码扩展载荷，编码错误随片段保留到发送入口。
+// Segment creates a segment with the declared format and encoded payload.
+//
+//	part := receipt.Segment(Receipt{Count: 1})
+//
+// An encoding error stays in the segment and is reported when the SDK serializes it for sending.
 func (d ExtensionDefinition[T]) Segment(payload T) Segment {
 	return Extension(d.adapterID(), d.key.Name, d.key.Version, payload)
 }
 
-// Decode 核对扩展身份并解码载荷。
+// Decode reads the payload from a segment that matches this declaration.
+//
+//	order, err := receipt.Decode(part)
+//
+// A mismatch in the adapter, format name or version returns an error. Encoding and JSON decoding errors are also returned.
 func (d ExtensionDefinition[T]) Decode(segment Segment) (T, error) {
-	// 1. 核对片段身份及构造时保存的编码错误。
+	// 1. Check the extension identity and any error saved when the segment was built.
 	var value T
 	extension, ok := segment.(ExtensionSegment)
 	if !ok || extension.Name != d.key.Name || extension.Version != d.key.Version || extension.AdapterID != d.adapterID() {
@@ -130,7 +146,7 @@ func (d ExtensionDefinition[T]) Decode(segment Segment) (T, error) {
 		return value, err
 	}
 
-	// 2. 按定义类型读取载荷。
+	// 2. Decode the matching payload into the declared Go type.
 	if err := json.Unmarshal([]byte(extension.PayloadJSON), &value); err != nil {
 		return value, fmt.Errorf("decode extension %q: %w", d.key.Name, err)
 	}

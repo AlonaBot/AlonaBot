@@ -9,7 +9,7 @@ import (
 
 const chainDefinition = "alonabot.chain"
 
-// resourceType 识别由共享资源定义覆写 Schema 的原生值类型。
+// resourceType reports whether the original Go value type has a custom schema for a message resource.
 func resourceType(t reflect.Type) bool {
 	switch t {
 	case reflect.TypeFor[native.MediaSource](), reflect.TypeFor[native.ReferenceSegment](), reflect.TypeFor[native.ButtonsSegment](), reflect.TypeFor[native.Chain]():
@@ -18,19 +18,19 @@ func resourceType(t reflect.Type) bool {
 	return false
 }
 
-// resourceSchemas 建立原生资源的 Schema 覆写与递归消息链定义；推导失败不交付部分结果。
+// resourceSchemas builds native resource schema overrides and the recursive chain definition. On error it returns neither.
 func resourceSchemas() (map[reflect.Type]*jsonschema.Schema, *jsonschema.Schema, error) {
-	// 1. 建立资源注解与可空消息链覆写，供递归字段引用同一个本地定义。
+	// 1. Set up the chain override and resource annotation so nested fields share a local definition.
 	annotation := func(t native.ResourceType) map[string]any {
 		return map[string]any{native.ResourceAnnotation: native.Resource{Type: t, Version: native.ResourceVersion}}
 	}
 
-	// 指针推导读取覆写节点的类型集合，因此这里也保留 Chain 的 null/array 语义。
+	// Pointer inference reads the override's types, so preserve the chain's null and array forms here.
 	chain := &jsonschema.Schema{Types: []string{"null", "array"}, Ref: "#/$defs/" + chainDefinition, Extra: annotation(native.ResourceChain)}
 	types := map[reflect.Type]*jsonschema.Schema{reflect.TypeFor[native.Chain](): chain}
 	options := &jsonschema.ForOptions{TypeSchemas: types}
 
-	// 2. 按原生值推导媒体、引用和按钮，再将它们标为资源交接点。
+	// 2. Infer media, reference and button shapes and mark where Core must prepare resources.
 	for _, entry := range []struct {
 		typ      reflect.Type
 		resource native.ResourceType
@@ -47,7 +47,7 @@ func resourceSchemas() (map[reflect.Type]*jsonschema.Schema, *jsonschema.Schema,
 		types[entry.typ] = schema
 	}
 
-	// 3. 构建消息片段的 type/value 联合，完整内部链由同一个递归定义承载。
+	// 3. Define the type and value variants of recursive chain segments.
 	var variants []*jsonschema.Schema
 	for _, entry := range []struct {
 		name string

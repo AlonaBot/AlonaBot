@@ -2,5 +2,5 @@ package registry
 
 import "context"
 
-// RequireCapability 检查当前 Session 的协商结果，能力缺失时返回 Unsupported。
+// RequireCapability checks the current Session's negotiation and returns Unsupported when it lacks the capability.
 var RequireCapability func(context.Context, string) error

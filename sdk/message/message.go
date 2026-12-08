@@ -1,12 +1,14 @@
-// Package message 提供 SDK 的消息、事件、定义与发送结果类型。
+// Package message builds message segments and exposes the events and receipts used by the SDK.
+//
+// Combine segments in a [Chain] for sending, read incoming messages through [Event], and inspect [SendResult] for confirmed message references. Use [SID] and [ParseSID] to identify chats, and [ExtensionFormat] for platform-specific segments.
 package message
 
 import native "github.com/AlonaBot/AlonaBot/contracts/message"
 
-// Content 允许消息链或单个片段作为发送与自动回复内容。
+// Content accepts a [Chain] or a single [Segment] as send or reply content.
 type Content = native.Content
 
-// Segment 限定消息链中由本包提供的片段。
+// Segment is the set of message parts that can appear in a [Chain].
 type Segment = native.Segment
 
 // Chain holds the segments of a message in order.
@@ -16,63 +18,64 @@ type Segment = native.Segment
 // GetSegments filters the chain locally and returns an empty slice if no segments match.
 type Chain = native.Chain
 
-// EntityType 指定富文本实体的语义。
+// EntityType identifies a rich-text annotation.
 type EntityType = native.EntityType
 
-// TextEntity 指定 UTF-16 码元区间及该实体需要的可选属性。
+// TextEntity annotates a span measured in UTF-16 code units with optional attributes for its type.
 type TextEntity = native.TextEntity
 
 // TextSegment holds text with optional rich-text entities.
 type TextSegment = native.TextSegment
 
-// ImageSegment 保存图片来源及可选说明。
+// ImageSegment carries an image source and an optional caption.
 type ImageSegment = native.ImageSegment
 
-// VideoSegment 保存视频来源，Duration 为零表示未知。
+// VideoSegment carries a video source. A zero Duration means unknown.
 type VideoSegment = native.VideoSegment
 
-// VoiceSegment 保存语音来源，Duration 为零表示未知。
+// VoiceSegment carries an audio source. A zero Duration means unknown.
 type VoiceSegment = native.VoiceSegment
 
-// FileSegment 保存文件来源和展示元数据，Filename 不包含路径。
+// FileSegment carries a file source and display metadata. Filename is a name without a path.
 type FileSegment = native.FileSegment
 
-// MentionSegment 指定平台用户，Display 为空时由平台选择展示文本。
+// MentionSegment identifies a platform user. An empty Display lets the platform choose the visible text.
 type MentionSegment = native.MentionSegment
 
-// ReferenceSegment 通过句柄引用消息，实例省略时由 Core 补齐。
+// ReferenceSegment quotes a message. Its public Ref includes the adapter
+// instance, chat, any topic, and platform message ID.
 type ReferenceSegment = native.ReferenceSegment
 
-// ForwardSource 保存转发条目的可选来源展示信息。
+// ForwardSource contains optional display details about the origin of a forward item.
 type ForwardSource = native.ForwardSource
 
-// ForwardItem 保存一条转发的来源与消息内容。
+// ForwardItem carries one forwarded entry with its source and content.
 type ForwardItem = native.ForwardItem
 
-// ForwardSegment 保存有序转发条目，或入站的平台转发标识。
+// ForwardSegment carries ordered forward items or an inbound platform forward ID.
 type ForwardSegment = native.ForwardSegment
 
 // MarkdownSegment holds CommonMark content with support for strikethrough.
 type MarkdownSegment = native.MarkdownSegment
 
 const (
-	// EntityBold 标记粗体。
+	// EntityBold marks bold text.
 	EntityBold = native.EntityBold
-	// EntityItalic 标记斜体。
+	// EntityItalic marks italic text.
 	EntityItalic = native.EntityItalic
-	// EntityUnderline 标记下划线。
+	// EntityUnderline marks underlined text.
 	EntityUnderline = native.EntityUnderline
-	// EntityStrikethrough 标记删除线。
+	// EntityStrikethrough marks struck-through text.
 	EntityStrikethrough = native.EntityStrikethrough
-	// EntitySpoiler 标记剧透遮盖。
+	// EntitySpoiler marks hidden spoiler text.
 	EntitySpoiler = native.EntitySpoiler
-	// EntityCode 标记行内代码。
+	// EntityCode marks inline code.
 	EntityCode = native.EntityCode
-	// EntityPre 标记代码块。
+	// EntityPre marks a code block.
 	EntityPre = native.EntityPre
-	// EntityTextLink 标记文本链接。
+	// EntityTextLink links a span to a URL.
 	EntityTextLink = native.EntityTextLink
-	// EntityTextMention 标记文本提及。
+	// EntityTextMention links a span to a platform user.
 	EntityTextMention = native.EntityTextMention
 )
 
@@ -118,7 +121,11 @@ func Mention(externalUserID string) MentionSegment { return native.Mention(exter
 
 // Quote creates a reference to the message identified by ref.
 //
-//	quote := message.Quote(ref)
+//	quote := message.Quote(message.Ref(c.Session(), platformMessageID))
+//
+// Use a full reference from [Ref], [Event.Ref] or [SendResult.Ref]. The SDK
+// rejects a malformed reference, including a missing instance, on send with
+// INVALID_ARGUMENT.
 func Quote(ref string) ReferenceSegment { return native.Quote(ref) }
 
 // Voice creates a voice segment from a media source.

@@ -23,15 +23,26 @@ type declaration struct {
 	err     error
 }
 
-// ExtensionDeclaration 保存类型推导的 extension 声明，可通过 Describe 补充用途和例子。
+// ExtensionDeclaration carries a type-derived declaration with optional display metadata.
 type ExtensionDeclaration struct {
 	declaration
-	description string // 可选用途说明。
-	example     string // JSON 编码的载荷例子；空串表示省略，由 Core 在 REGISTER 边界按 Schema 校验。
+	description string // Optional description shown to callers.
+	example     string // Encoded payload example. Empty omits it from Core's registration validation.
 }
 
-// Describe 返回附加用途和载荷例子的声明副本；example 为 nil 时省略例子。
-// Descriptor.Validate 在握手前报告编码和示例校验错误；Core 接收 REGISTER 时仍校验示例。
+// Describe returns a declaration with a description and an encoded example.
+//
+//	receipt := adapter.Extension[Receipt]("shop.receipt", 1).
+//		Describe("A completed order.", Receipt{Count: 1})
+//	descriptor := adapter.Descriptor{
+//		AdapterID: "shop", Extensions: []adapter.ExtensionDeclaration{receipt},
+//	}
+//	err := descriptor.Validate()
+//
+// The example must match the declared payload schema. Pass nil to omit it.
+// An encoding failure leaves the previous example in the returned copy and
+// records the error. Later calls on that copy keep the recorded error, even
+// when replacing or omitting the example, and registration still rejects it.
 func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration {
 	d.description = description
 	if example == nil {
@@ -47,20 +58,20 @@ func (d ExtensionDeclaration) Describe(description string, example any) Extensio
 	return d
 }
 
-// EventDeclaration 保存类型推导的 Adapter 事件声明。
+// EventDeclaration carries the identity and schema of an adapter extension event.
 type EventDeclaration struct{ declaration }
 
-// ActionDeclaration 封装动作参数和结果的类型推导与声明错误。
+// ActionDeclaration carries the action scope and type-derived parameter and result schemas, with any inference errors.
 type ActionDeclaration struct {
 	params declaration
 	result declaration
 	scope  int
 }
 
-// PermissionDeclaration 保存平台权限及其隐含关系和文案键。
+// PermissionDeclaration contains a platform permission, implied permissions and a label key.
 type PermissionDeclaration = permission.Declaration
 
-// Descriptor 保存 Adapter 的公共声明，供 adapter 包复用。
+// Descriptor collects the declarations that the adapter package sends to Core.
 type Descriptor struct {
 	AdapterID    string
 	Formats      []message.MessageFormat
@@ -72,23 +83,23 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
-// declare 从结构体载荷推导 Schema，将推导或编码错误保留在声明中。
+// declare builds a registration schema for a struct payload, storing any inference or encoding error.
 func declare[T any](name string, version uint32) declaration {
-	// 1. 记录身份并检查载荷必须为结构体。
+	// 1. Record the name and version, then reject non-struct payloads.
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
 
-	// 2. 从载荷类型推导与 JSON 编码一致的 Schema。
+	// 2. Infer the schema from the payload's JSON representation.
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
 		return d
 	}
 
-	// 3. 编码注册所需的 Schema JSON，保留失败原因。
+	// 3. Encode the schema for the registration request.
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
@@ -98,12 +109,12 @@ func declare[T any](name string, version uint32) declaration {
 	return d
 }
 
-// DeclareExtension 推导 extension 载荷的 JSON Schema。
+// DeclareExtension derives the JSON schema for the extension payload.
 func DeclareExtension[T any](name string, version uint32) ExtensionDeclaration {
 	return ExtensionDeclaration{declaration: declare[T](name, version)}
 }
 
-// DeclareExtensionFrom 复用共享扩展描述的身份、Schema 和展示字段，原样保留描述错误。
+// DeclareExtensionFrom reuses a format's identity, schema and display metadata and retains its error.
 func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDeclaration {
 	return ExtensionDeclaration{
 		declaration: declaration{name: format.Name, version: format.Version, schema: string(format.SchemaJSON), err: err},
@@ -111,23 +122,23 @@ func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDecl
 	}
 }
 
-// ResolveExtension 从将要注册的同一声明编译预检 Schema。
+// ResolveExtension compiles the schema in the declaration that will be sent to Core.
 func ResolveExtension(d ExtensionDeclaration) (*validate.ExtensionSchema, error) {
 	return validate.ResolveExtensionSchema(d.name, d.schema)
 }
 
-// Name 返回扩展完整名。
+// Name returns the full extension name.
 func (d ExtensionDeclaration) Name() string { return d.name }
 
-// Version 返回扩展载荷版本。
+// Version returns the extension payload version.
 func (d ExtensionDeclaration) Version() uint32 { return d.version }
 
-// DeclareEvent 推导扩展事件载荷的 JSON Schema。
+// DeclareEvent derives the JSON schema for the adapter event payload.
 func DeclareEvent[T any](name string, version uint32) EventDeclaration {
 	return EventDeclaration{declare[T](name, version)}
 }
 
-// DeclareAction 推导动作 Schema；参数须为结构体，结果允许额外对象属性。
+// DeclareAction derives the parameter and result schemas. P must be a struct. Result objects allow extra properties where inference would otherwise forbid them.
 func DeclareAction[P, R any](name string, version uint32, scope int) ActionDeclaration {
 	d := ActionDeclaration{params: declare[P](name, version), result: declaration{name: name, version: version}, scope: scope}
 	schema, err := messagecodec.Schema[R]()
@@ -145,7 +156,7 @@ func DeclareAction[P, R any](name string, version uint32, scope int) ActionDecla
 	return d
 }
 
-// allowResultProperties 只移除推导给结构体的额外属性禁令，保留 map 值的类型约束。
+// allowResultProperties removes inferred restrictions on extra struct fields in schema and its children. It preserves map value constraints and accepts nil.
 func allowResultProperties(schema *jsonschema.Schema) {
 	if schema == nil {
 		return
@@ -160,7 +171,7 @@ func allowResultProperties(schema *jsonschema.Schema) {
 	allowResultProperties(schema.AdditionalProperties)
 }
 
-// DescriptorToProto 在 REGISTER 前报告声明错误并编码 Schema。
+// DescriptorToProto encodes an adapter descriptor for registration. It returns the first stored declaration error instead of a partial descriptor.
 func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 	out := &pb.AdapterDescriptor{AdapterId: d.AdapterID, Capabilities: CapabilitiesToProto(d.Capabilities), MessageFormats: MessageFormatsToProto(d.Formats), MessageCombinations: CombinationsToProto(d.Combinations)}
 	for _, e := range d.Extensions {
@@ -190,8 +201,8 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 	return out, nil
 }
 
-// ActionRequestToProto encodes action parameters and accepts a SID, an instance name,
-// or an empty target for the action's default scope.
+// ActionRequestToProto encodes action parameters and maps a SID to To or an
+// instance name to AdapterInstanceId. An empty target leaves both fields empty.
 func ActionRequestToProto(to string, name string, version uint32, params any) (*pb.ActionRequest, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -206,8 +217,8 @@ func ActionRequestToProto(to string, name string, version uint32, params any) (*
 	return request, err
 }
 
-// Name 返回动作完整名。
+// Name returns the full action name.
 func (d ActionDeclaration) Name() string { return d.params.name }
 
-// Version 返回动作版本。
+// Version returns the action version.
 func (d ActionDeclaration) Version() uint32 { return d.params.version }

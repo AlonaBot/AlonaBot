@@ -2,14 +2,14 @@ package message
 
 import "github.com/AlonaBot/AlonaBot/sdk/errcode"
 
-// DeleteItemResult 保存一个输入消息 ID 的撤回状态及安全错误。
+// DeleteItemResult reports the status and any safe error for one input message ID.
 type DeleteItemResult struct {
 	PlatformMessageID string
 	Status            PartStatus
 	Error             *errcode.Error
 }
 
-// DeleteResult 按输入顺序保存撤回结果，重复 ID 也各自占一项。
+// DeleteResult contains one result per input message reference in order, including duplicate IDs.
 type DeleteResult struct {
 	Session string
 	Items   []DeleteItemResult

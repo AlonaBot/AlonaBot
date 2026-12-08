@@ -1,4 +1,4 @@
-// Package rules 共享根 SDK 与 rule 分类包的条件组合实现。
+// Package rules implements conditions shared by the root SDK and the rule package.
 package rules
 
 import (
@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Any 按顺序返回首个匹配或错误；空列表不匹配，含 nil 的组合在 Run 收集注册时报错。
+// Any tries rules in order and stops at the first match or error. No rules means no match. A nil rule yields a nil combination for registration to reject.
 func Any[R ~func(C) (bool, error), C any](rules ...R) R {
 	if Check(rules) != nil {
 		return nil
@@ -26,7 +26,7 @@ func Any[R ~func(C) (bool, error), C any](rules ...R) R {
 	}
 }
 
-// ToMe 匹配指向本机器人的消息；每次匹配时读取入口所属包的事件声明。
+// ToMe matches an addressed new message. The caller supplies the event name used by its SDK entry point.
 func ToMe[C interface{ Event() *message.Event }](messageCreated func() string) func(C) (bool, error) {
 	return func(c C) (bool, error) {
 		incoming := c.Event()
@@ -39,12 +39,12 @@ func ToMe[C interface{ Event() *message.Event }](messageCreated func() string) f
 	}
 }
 
-// NotCommand 匹配尚未被 Core 命令层消费的消息。
+// NotCommand matches a message that Core's command routing has not consumed.
 func NotCommand[C interface{ CommandConsumed() bool }]() func(C) (bool, error) {
 	return func(c C) (bool, error) { return !c.CommandConsumed(), nil }
 }
 
-// Check 拒绝注册中的 nil Rule。
+// Check reports the position of the first nil rule in the registration.
 func Check[R ~func(C) (bool, error), C any](rules []R) error {
 	for i, rule := range rules {
 		if rule == nil {

@@ -1,12 +1,14 @@
-// Package messagecodec 共享 SDK 载荷 Schema 推导和消息编码状态。
+// Package messagecodec derives schemas for SDK payloads and preserves message construction errors.
+//
+// [Schema] is shared by adapter definitions. [NewButton] and [Error] bridge message construction and protocol encoding.
 package messagecodec
 
 import native "github.com/AlonaBot/AlonaBot/contracts/message"
 
-// NewButton 保留按钮原始编码错误。
+// NewButton builds a button and retains any original value encoding error for send validation.
 func NewButton(action, label, value string, err error) native.Button {
 	return native.NewButton(action, label, value, err)
 }
 
-// Error 返回片段保存的原始错误。
+// Error returns the error saved when a segment was built, if any.
 func Error(segment any) error { return native.Error(segment) }

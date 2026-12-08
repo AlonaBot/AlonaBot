@@ -27,7 +27,7 @@ func PermissionName(name string) Permission { return Permission{names: []string{
 
 // Or returns the union of the permission names as a sorted set.
 //
-//	required := permission.Anyone.Or(permission.Admin) // Only Core administrators qualify.
+//	required := permission.Admin.Or(permission.ChatAdmin) // Either kind of administrator qualifies.
 //
 // Empty sets contribute no names. The result has no actor permission
 // requirement only if every input set is empty.

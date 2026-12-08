@@ -6,13 +6,13 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// CommandMenuItem 保存 SDK 自有的菜单项，供 adapter 包复用。
+// CommandMenuItem represents one root command and its descriptions by locale.
 type CommandMenuItem struct {
 	Name         string
 	Descriptions map[string]string
 }
 
-// CommandMenuFromProto 将菜单协议快照复制为 Adapter 自有类型。
+// CommandMenuFromProto copies the Core menu snapshot and each locale map for the adapter.
 func CommandMenuFromProto(commands []*pb.CommandMenuItem) []CommandMenuItem {
 	menu := make([]CommandMenuItem, len(commands))
 	for i, command := range commands {

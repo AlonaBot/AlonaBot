@@ -8,21 +8,24 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Receipt 按执行顺序保存一次逻辑发送的完整物理回执。
+// Receipt records the platform operations of one logical send in execution order.
 type Receipt struct {
 	to    string
 	parts []message.PartResult
 }
 
-// NewReceipt starts a receipt for the destination session.
+// NewReceipt starts a receipt for the destination chat SID.
 //
 //	receipt := adapter.NewReceipt(to)
 func NewReceipt(to string) *Receipt {
 	return &Receipt{to: to}
 }
 
-// Add 记录物理操作快照，覆盖 PartIndex 为从零开始的记录序号，并复制两个切片。
-// 调用方可复用 SegmentIndexes 和 PlatformMessageIDs 的输入缓冲；Error 对象和其余字段原样保留。
+// Add records one platform operation and assigns its zero-based PartIndex.
+//
+//	receipt.Add(message.PartResult{Status: message.PartAccepted, SegmentIndexes: []uint32{0}, PlatformMessageIDs: []string{"42"}})
+//
+// The input slices can be reused after the call. The receipt retains the original Error pointer.
 func (r *Receipt) Add(part message.PartResult) {
 	part.PartIndex = uint32(len(r.parts))
 	part.SegmentIndexes = slices.Clone(part.SegmentIndexes)
@@ -30,16 +33,24 @@ func (r *Receipt) Add(part message.PartResult) {
 	r.parts = append(r.parts, part)
 }
 
-// MarkNotAttempted 按片段下标分组补齐前序失败后剩余的物理操作。
+// MarkNotAttempted records one unattempted operation per group of segment indexes.
+//
+//	receipt.MarkNotAttempted([]uint32{1, 2}, []uint32{3})
 func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 	for _, indexes := range segmentGroups {
 		r.Add(message.PartResult{SegmentIndexes: indexes, Status: message.PartNotAttempted})
 	}
 }
 
-// Result 汇总接受状态、按首现去重的已接受消息 ID 与首个物理操作错误，同时保留全部物理回执。
+// Result summarizes the send and returns the first error recorded by Add.
+//
+//	return receipt.Result(time.Now(), nil)
+//
+// The result includes all recorded operations and unique accepted message IDs
+// in first-seen order. It shares the nested receipt slices with the recorder
+// and retains the supplied capabilitiesUsed slice.
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
-	// 1. 按执行顺序收集已接受消息与首个错误。
+	// 1. Collect accepted message IDs and the first error in operation order.
 	result := &message.SendResult{
 		Session:            r.to,
 		ProviderAcceptedAt: providerAcceptedAt, CapabilitiesUsed: capabilitiesUsed,
@@ -70,7 +81,7 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 		result.PrimaryPlatformMessageID = result.PlatformMessageIDs[0]
 	}
 
-	// 2. 以已接受操作优先，未接受时区分未知和明确拒绝。
+	// 2. Derive the overall status from accepted operations, falling back to unknown or rejected if none were accepted.
 	switch {
 	case accepted > 0 && accepted == len(r.parts):
 		result.Status = message.SendAccepted

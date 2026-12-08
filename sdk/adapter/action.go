@@ -4,17 +4,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 )
 
-// ActionScope 指定动作需要会话还是只需要账号实例。
+// ActionScope selects whether an action operates on a chat or an adapter account.
 type ActionScope int
 
 const (
-	// ActionScopeUnspecified 保留未声明的零值，注册时拒绝。
+	// ActionScopeUnspecified is the zero value. Registration rejects it.
 	ActionScopeUnspecified ActionScope = iota
-	// ActionScopeChat 要求调用方提供会话。
+	// ActionScopeChat requires a chat destination.
 	ActionScopeChat
-	// ActionScopeAccount 只接收账号实例，执行时会话为空。
+	// ActionScopeAccount selects an adapter account. The handler receives an empty chat destination.
 	ActionScopeAccount
 )
 
-// ActionDeclaration 保存类型化动作从参数与结果的 Go 类型推导的声明。
+// ActionDeclaration describes a typed action's identity, scope and JSON schemas.
 type ActionDeclaration = convert.ActionDeclaration

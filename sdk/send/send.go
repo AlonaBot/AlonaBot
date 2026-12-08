@@ -14,10 +14,12 @@ import (
 //
 //	result, err := c.Send(content, send.Options{Mention: true, Quote: true})
 //
-// The zero value sends content directly. Mention, Quote, and ReplyConfig require the
-// original session. ForwardThreshold counts Unicode code points, and zero disables
-// the explicit threshold. KeepSegmentIndexes rejects a BeforeSend rewrite that would
-// make the original segment indexes unavailable.
+// The zero value sends content directly. Mention, Quote and ReplyConfig require
+// the handler's default target. ForwardThreshold is a nonnegative count of
+// Unicode code points. Zero supplies no explicit threshold. With
+// KeepSegmentIndexes, Core returns [errcode.FailedPrecondition] if any
+// BeforeSend hook changes the chain after normalization, even if the original
+// segment indexes are unchanged.
 type Options struct {
 	Mention            bool
 	Quote              bool
@@ -31,7 +33,10 @@ type Options struct {
 //
 //	result, err := send.Send(ctx, session, message.Text("hello"))
 //
-// Pass at most one options value. Use a handler's Send for reply options.
+// Use an explicit chat SID and an active component context. Core checks the
+// plugin's independent send permission. An invalid SID, empty message or more
+// than one options value returns [errcode.InvalidArgument]. For decorations
+// tied to the current chat, use the handler's Send.
 func Send(ctx context.Context, sid string, content message.Content, opts ...Options) (*message.SendResult, error) {
 	var options Options
 	if len(opts) > 1 {
@@ -47,7 +52,7 @@ func Send(ctx context.Context, sid string, content message.Content, opts ...Opti
 //
 //	err := send.SendText(ctx, session, "hello")
 //
-// sid and opts use the same policy as Send.
+// [Send] describes the target and options. Use [Send] if you need the receipt.
 func SendText(ctx context.Context, sid, text string, opts ...Options) error {
 	_, err := Send(ctx, sid, message.Text(text), opts...)
 	return err
@@ -57,6 +62,15 @@ func SendText(ctx context.Context, sid, text string, opts ...Options) error {
 //
 //	result, err := send.Edit(ctx, ref, message.Text("updated"))
 //
+// Use a confirmed reference from [message.SendResult.Ref] or [message.Event.Ref]
+// and a context for an active component. Edit starts an independent call.
+// Without send permission for the target, Core returns [errcode.PermissionDenied].
+//
+// Supply exactly one text or extension segment, plus an optional button segment.
+// Core renders supported Markdown to text before checking this combination.
+// A malformed ref or invalid segment combination returns [errcode.InvalidArgument].
+// Core returns [errcode.Unsupported] if the instance lacks either the editing
+// capability or its implementation.
 // Among the official adapters, only Telegram supports editing.
 func Edit(ctx context.Context, ref string, content message.Content) (*message.SendResult, error) {
 	return registry.Edit(ctx, ref, content)
@@ -66,17 +80,27 @@ func Edit(ctx context.Context, ref string, content message.Content) (*message.Se
 //
 //	result, err := send.Delete(ctx, ref)
 //
-// Among the official adapters, Telegram and OneBot 11 support deletion.
+// Supply 1 to 100 references, each with an adapter instance. All references
+// must have the same full SID, including any topic. An invalid reference or
+// mixed SID returns [errcode.InvalidArgument]. Results preserve input order
+// and duplicates. Telegram and OneBot 11 support deletion.
 func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) {
 	return registry.Delete(ctx, refs...)
 }
 
-// GetMessageFormats queries the outbound formats supported by the target session.
+// GetMessageFormats queries the outbound formats declared for the target chat.
 //
 //	description, err := send.GetMessageFormats(ctx, session)
 //
-// The result includes platform extensions and combination rules. The query uses
-// the caller's independent send permissions.
+// Pass a valid SID with an adapter instance and a context for an active
+// component. A malformed SID returns [errcode.InvalidArgument], and an
+// inactive Session returns [errcode.FailedPrecondition]. The query is
+// independent of the handler. Core returns [errcode.PermissionDenied] when
+// the plugin lacks send permission for the target.
+//
+// [message.OutboundDescription] includes extensions and combination rules and
+// marks undeclared standard formats as [message.SupportUnknown]. The adapter
+// can return a description and an error together.
 func GetMessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
 	return registry.GetMessageFormats(ctx, sid)
 }
