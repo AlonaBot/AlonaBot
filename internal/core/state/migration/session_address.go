@@ -48,7 +48,7 @@ func migrateSessionAddresses(tx *gorm.DB) ([]slog.Attr, error) {
 			return nil, err
 		}
 	}
-	if err := tx.Exec(sessionAddressFinish).Error; err != nil {
+	if err := tx.Exec(v060Finish).Error; err != nil {
 		return nil, fmt.Errorf("drop previous chat directory: %w", err)
 	}
 	return sessions.warnings, nil

@@ -38,14 +38,11 @@ var profileSessionAccessSchema string
 //go:embed migrations/0004_config_revision.sql
 var configRevisionSchema string
 
-//go:embed migrations/0005_default_profile_tools.sql
-var defaultProfileToolsSchema string
+//go:embed migrations/0005_v0.6.0.sql
+var v060Schema string
 
-//go:embed migrations/0006_session_address.sql
-var sessionAddressSchema string
-
-//go:embed migrations/0006_session_address_finish.sql
-var sessionAddressFinish string
+//go:embed migrations/0005_v0.6.0_finish.sql
+var v060Finish string
 
 // migration 将一个版本的 SQL 与可选的 Go 数据转换放在同一迁移项中。
 type migration struct {
@@ -60,8 +57,7 @@ var migrations = []migration{
 	{schema: commandMenuSchema},
 	{schema: profileSessionAccessSchema},
 	{schema: configRevisionSchema},
-	{schema: defaultProfileToolsSchema},
-	{schema: sessionAddressSchema, convert: migrateSessionAddresses},
+	{schema: v060Schema, convert: migrateSessionAddresses},
 }
 
 // Apply 在同一事务内执行待应用的迁移，新库从版本 0 开始。
