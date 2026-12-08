@@ -136,13 +136,13 @@ jobs:
             echo 'No code checks are required for this change.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
-  pr-checks:
-    name: PR checks
+  code-checks:
+    name: Code checks
     needs: repository
     if: >-
       github.event_name == 'pull_request' &&
       (needs.repository.outputs.has_go == 'true' ||
-       needs.repository.outputs.has_tests == 'true')
+       needs.repository.outputs.has_recovery == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -151,19 +151,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
-        if: needs.repository.outputs.has_go == 'true' || needs.repository.outputs.has_tests == 'true'
         with:
           go-version-file: go.mod
           cache: true
           cache-dependency-path: |
             go.sum
             tests/go.sum
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
-        if: needs.repository.outputs.has_tests == 'true'
-        with:
-          node-version: '26.5.1'
       - name: Install test tools
-        if: needs.repository.outputs.has_tests == 'true' || needs.repository.outputs.has_ci == 'true' || needs.repository.outputs.has_recovery == 'true'
+        if: needs.repository.outputs.has_ci == 'true' || needs.repository.outputs.has_recovery == 'true'
         run: pipx install uv==0.11.11
       - name: Prepare affected package list
         id: affected
@@ -254,11 +249,6 @@ jobs:
           set -euo pipefail
           mapfile -t packages < "$RUNNER_TEMP/root-test-packages"
           GOMAXPROCS=2 go test -p 1 "${packages[@]}"
-      - name: Run tests module
-        if: needs.repository.outputs.has_tests == 'true'
-        env:
-          CGO_ENABLED: '1'
-        run: GOMAXPROCS=2 uv run --no-project scripts/integration.py
       - name: Build Go packages
         if: needs.repository.outputs.has_go == 'true'
         run: go build ./...
@@ -326,10 +316,15 @@ jobs:
         if: failure()
         run: echo 'Race tests failed. See the failed step logs for complete output.' >> "$GITHUB_STEP_SUMMARY"
 
-  integration-tests:
-    name: Integration tests
+  # 两组用例合起来是整个 tests module，分组规则见 scripts/integration.py。
+  e2e-tests:
+    name: End-to-end tests (${{ matrix.group }})
     needs: repository
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || needs.repository.outputs.has_tests == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [toolchain, runtime]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -351,10 +346,23 @@ jobs:
       - name: Run Core CLI end-to-end tests
         env:
           CGO_ENABLED: '1'
-        run: GOMAXPROCS=2 uv run --no-project python scripts/integration.py --race
+        run: GOMAXPROCS=2 uv run --no-project scripts/integration.py --group ${{ matrix.group }} ${{ github.event_name != 'pull_request' && '--race' || '' }}
       - name: Report failure
         if: failure()
-        run: echo 'Integration tests failed. See the failed step logs for complete output.' >> "$GITHUB_STEP_SUMMARY"
+        run: echo 'End-to-end tests (${{ matrix.group }}) failed. See the failed step logs for complete output.' >> "$GITHUB_STEP_SUMMARY"
+
+  # 分支保护要求的检查。未触发的 job 结果为 skipped，视为通过。
+  pr-checks:
+    name: PR checks
+    needs: [repository, code-checks, e2e-tests]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every triggered check to pass
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: |
+          echo 'A required check failed or was cancelled. See the other jobs of this run.'
+          exit 1
 
   platform-builds:
     name: Platform builds
