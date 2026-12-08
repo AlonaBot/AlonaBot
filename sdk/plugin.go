@@ -285,14 +285,15 @@ func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); 
 //
 // fn receives the complete configuration as a JSON object and returns the object
 // to use instead. It can run many times on the same input, so it must be a pure
-// transformation without side effects. An error rejects the configuration.
+// transformation without side effects. An error or a panic rejects the
+// configuration. A rejected update leaves the plugin running with its current values.
 //
 // The rename in the example can change a candidate. On a normal resume, the
 // final configuration after the callback and corrections must match the stored
 // configuration. A change on resume fails with FAILED_PRECONDITION.
 //
 // Respond to ctx cancellation. The SDK discards results that arrive after
-// cancellation or timeout. A panic in fn terminates the process running it.
+// cancellation or timeout.
 //
 // Use raw to read the candidate configuration. During startup the base
 // configuration is not yet available. During a config update [Plugin.Config]

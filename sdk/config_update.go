@@ -27,11 +27,7 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (config.
 				return nil, errcode.FailedPrecondition.New("plugin session has stopped")
 			}
 			defer l.runtime.callbacks.Done()
-			loaded, err := root.onConfigLoad(ctx, raw)
-			if err != nil {
-				componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
-			}
-			return loaded, err
+			return callConfigLoad(ctx, root, raw)
 		}
 	}
 	// Development generations read edited configuration again. A normal resume keeps the confirmed values.
@@ -114,11 +110,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 	var loader config.Loader
 	if p.onConfigLoad != nil {
 		loader = func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
-			value, err := p.onConfigLoad(ctx, raw)
-			if err != nil {
-				componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
-			}
-			return value, err
+			return callConfigLoad(ctx, p, raw)
 		}
 	}
 	prepared, err := config.Prepare(ctx, loader, schema, []byte(request.ConfigJson), false)
@@ -177,6 +169,22 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 
 	update.result.State = "applied"
 	return adapterResponse(update.result, nil)
+}
+
+// callConfigLoad invokes the load callback, logs its failure and converts a panic to an error.
+// config.Prepare runs it on a separate goroutine, where an unrecovered panic would end the process.
+func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded json.RawMessage, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			logPanic(ctx, "OnConfigLoad", value)
+			err = fmt.Errorf("OnConfigLoad panicked: %v", value)
+		}
+	}()
+	loaded, err = p.onConfigLoad(ctx, raw)
+	if err != nil {
+		componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
+	}
+	return loaded, err
 }
 
 // callConfigChanged invokes the hot-update callback and converts a panic to an operation error.

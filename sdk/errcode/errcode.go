@@ -112,10 +112,10 @@ func (c Code) Errorf(format string, args ...any) *Error {
 //	}
 //	return wrapped
 //
-// Pass nil for success. A nil *Error stored in an error interface panics.
+// It also returns zero for a nil error and for a nil *Error returned as error.
 func Of(err error) Code {
 	var public *Error
-	if errors.As(err, &public) {
+	if errors.As(err, &public) && public != nil { // A nil *Error returned as error still matches.
 		return public.Code
 	}
 	return 0
