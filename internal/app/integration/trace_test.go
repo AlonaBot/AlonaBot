@@ -1,9 +1,16 @@
 package integration
 
 import (
+	"bufio"
+	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/url"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
@@ -84,4 +91,130 @@ func TestTraceAtWarn(t *testing.T) {
 		}
 		parent = span
 	}
+}
+
+// TestTraceQueryAndResume 经真实命令验证管理列表、步骤、日志与首屏断点续传。
+func TestTraceQueryAndResume(t *testing.T) {
+	// 1. 记录命令发生前的快照水位，再通过实际平台入口发起命令。
+	plugin := sdk.NewPlugin()
+	plugin.Command("inspect").Handle(func(c *sdk.CommandContext) error {
+		slog.WarnContext(c, "The command reached its trace inspection step.")
+		return nil
+	})
+	b := boot(t, setup{components: []development.Component{native("trace-inspection", plugin, componentresources.Resources{})}})
+	const list = "/api/v2/logs/query?view=trace&level=warn"
+	start := read[struct {
+		Resume string `json:"resume_cursor"`
+	}](b, list)
+	result := b.say("alice", "/inspect")
+	if len(result.TraceIDs) != 1 || start.Resume == "" {
+		t.Fatalf("start=%+v invocation=%+v", start, result)
+	}
+	id := result.TraceIDs[0]
+
+	// 2. 等待查询看到实际文件位置，锁定步骤并读取该步的原始输出。
+	var record struct {
+		RecordID string `json:"record_id"`
+		SpanID   string `json:"span_id"`
+	}
+	eventually(t, "the command trace and its retained warning", func() bool {
+		page := read[struct {
+			Rows []struct {
+				Trace *struct {
+					ID string `json:"trace_id"`
+				} `json:"trace"`
+			} `json:"rows"`
+		}](b, list)
+		if !slices.ContainsFunc(page.Rows, func(row struct {
+			Trace *struct {
+				ID string `json:"trace_id"`
+			} `json:"trace"`
+		}) bool {
+			return row.Trace != nil && row.Trace.ID == id
+		}) {
+			return false
+		}
+		detail := read[struct {
+			Root *struct {
+				ID string `json:"span_id"`
+			} `json:"root_span"`
+			Content string `json:"content_state"`
+		}](b, "/api/v2/traces/"+id)
+		if detail.Root == nil || detail.Content != "disabled" {
+			return false
+		}
+		steps := read[struct {
+			Spans []struct {
+				ID     string `json:"span_id"`
+				Parent string `json:"parent_span_id"`
+			} `json:"spans"`
+		}](b, "/api/v2/traces/"+id+"/spans")
+		if len(steps.Spans) != 1 || steps.Spans[0].Parent != detail.Root.ID {
+			return false
+		}
+		logs := read[struct {
+			Logs []struct {
+				RecordID string `json:"record_id"`
+				SpanID   string `json:"span_id"`
+				Message  string `json:"message"`
+			} `json:"logs"`
+		}](b, "/api/v2/traces/"+id+"/logs?span_id="+steps.Spans[0].ID)
+		for _, log := range logs.Logs {
+			if log.Message == "The command reached its trace inspection step." && log.RecordID != "" && log.SpanID == steps.Spans[0].ID {
+				record.RecordID, record.SpanID = log.RecordID, log.SpanID
+				return true
+			}
+		}
+		return false
+	})
+
+	// 3. 从初次快照建立真实 SSE 连接，核对已经追加的同一条记录。
+	ctx, cancel := context.WithTimeout(t.Context(), waitLimit)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, b.client.URL+"/api/v2/logs/stream?format=trace&cursor="+url.QueryEscape(start.Resume), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Host = b.client.Host
+	request.Header.Set("Authorization", "Bearer "+b.client.Token)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := response.Body.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("stream returned %s", response.Status)
+	}
+	scanner := bufio.NewScanner(response.Body)
+	var event, position string
+	for scanner.Scan() {
+		line := scanner.Text()
+		switch {
+		case strings.HasPrefix(line, "event: "):
+			event = strings.TrimPrefix(line, "event: ")
+			position = ""
+		case strings.HasPrefix(line, "id: "):
+			position = strings.TrimPrefix(line, "id: ")
+		case event == "log" && strings.HasPrefix(line, "data: "):
+			var log struct {
+				RecordID string `json:"record_id"`
+				TraceID  string `json:"trace_id"`
+				SpanID   string `json:"span_id"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &log); err != nil {
+				t.Fatal(err)
+			}
+			if log.RecordID == record.RecordID {
+				if position == "" || log.TraceID != id || log.SpanID != record.SpanID {
+					t.Fatalf("resumed log %+v at %q", log, position)
+				}
+				return
+			}
+		}
+	}
+	t.Fatalf("resumed stream omitted log %s: %v", record.RecordID, scanner.Err())
 }

@@ -109,7 +109,7 @@ func (s *Service) logRoutes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/v2/logs/recent", s.recentLogs)
 	mux.HandleFunc("GET /api/v2/logs/history", s.historyLogs)
-	mux.HandleFunc("GET /api/v2/logs/stream", s.streamLogs)
+	mux.HandleFunc("GET /api/v2/logs/stream", s.selectLogStream)
 
 	mux.HandleFunc("GET /api/v2/logs/levels", func(w http.ResponseWriter, r *http.Request) {
 		s.logs.Lock()

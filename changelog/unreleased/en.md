@@ -5,6 +5,7 @@
 - Each chat in `GET /api/v2/chats` includes its platform as `adapter_id`. Admin clients can identify the platform of a chat after its bot instance is removed from the configuration.
 
 - Core saves command, event, scheduled, and derived call spans in a dedicated trace database. Spans are captured independently of the log level, and contextual SDK `slog` calls carry trace identifiers. Tracing follows the file logging switch. Raw logs and trace storage each use a separate `log.file.max_total` budget, for a combined retention limit of twice that value. See [call tracing](../../docs/agent/reference/management/logs.md#调用追踪).
+- The Admin API adds raw-log and trace views, bidirectional pagination, direct span navigation, and resumable live updates. Retention cleanup keeps streams open, and late correlations update the existing log record ID. See [trace queries and live updates](../../docs/agent/reference/management/logs.md#追踪查询与实时更新).
 
 - Plugins can use `sdk/render.Image` to render HTML, Markdown, or a template and send the result with `media.Image`. Use Core v0.6.0 or a development build that provides the rendering settings service. Configure the standalone renderer in Core settings once. Changes take effect on the next render. Plugins can migrate from their own clients to the [SDK rendering API](../../docs/agent/development/rendering.md).
 

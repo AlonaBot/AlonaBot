@@ -36,6 +36,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -49,6 +50,8 @@ type Options struct {
 	DebugMenu              func(context.Context, adapter.Instance, *pb.CommandMenuRequest) wire.Response // 复用实例菜单的串行执行入口。
 	NotifyProfileOverrides func(ctx context.Context, pluginID string) error                              // 只通知当前在线 Session，完整替换有效集合。
 	Logs                   *logging.Output                                                               // 与 Core 共用的输出、缓冲与级别表。
+	Trace                  *tracing.Store                                                                // 文件日志启用且追踪库可用时提供查询。
+	TraceEnabled           bool                                                                          // 本次启动的文件日志设置。
 	Stopping               <-chan struct{}                                                               // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
 	NotifyLogLevel         func(ctx context.Context, id string, level pb.LogLevel) error                 // 仅通知当前 Activated Session。
 	Store                  *state.Store

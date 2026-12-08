@@ -2,6 +2,7 @@ package logging
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -10,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -95,9 +95,36 @@ type IndexedRecord struct {
 	Err            error
 }
 
+// OpenRetainedLog 在已打开的日志目录内核对文件身份并打开普通日志卷。
+func OpenRetainedLog(root *os.Root, name string) (*os.File, os.FileInfo, error) {
+	if !logFileName.MatchString(name) {
+		return nil, nil, fmt.Errorf("invalid indexed log file name: %q", name)
+	}
+	before, err := root.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("indexed log file is not a regular file: %q", name)
+	}
+
+	file, err := root.Open(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, nil, errors.Join(err, file.Close())
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
+		return nil, nil, errors.Join(fmt.Errorf("indexed log file changed while opening: %q", name), file.Close())
+	}
+	return file, opened, nil
+}
+
 // ReadIndex 读取固定文件长度内的完整记录，保留旧文本的续行与精确字节位置。
-func ReadIndex(dir string, file IndexFile, start int64, limit int) (result []IndexedRecord, failure error) {
-	f, err := os.Open(filepath.Join(dir, file.Name))
+func ReadIndex(root *os.Root, file IndexFile, start int64, limit int) (result []IndexedRecord, failure error) {
+	f, _, err := OpenRetainedLog(root, file.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -169,4 +196,41 @@ func unfinishedTail(path string, size int64) (bool, error) {
 	var last [1]byte
 	_, readErr := file.ReadAt(last[:], size-1)
 	return last[0] != '\n', errors.Join(readErr, file.Close())
+}
+
+// ParseIndexedRecord 解码已定位的原始记录，包括旧文本的续行。
+func ParseIndexedRecord(body []byte, day string) (Record, error) {
+	var date time.Time
+	if !bytes.HasPrefix(body, []byte("{")) {
+		var err error
+		date, err = time.ParseInLocation(dateLayout, day, time.Local)
+		if err != nil {
+			return Record{}, err
+		}
+	}
+	return parseHistory(strings.TrimSuffix(string(body), "\n"), date)
+}
+
+// MatchIndexedRecord 检索已定位的正文和属性，新日志只解码供筛选使用的字段。
+func MatchIndexedRecord(body []byte, day, word string) (bool, error) {
+	if bytes.HasPrefix(body, []byte("{")) {
+		var record struct {
+			Message string
+			Attrs   json.RawMessage
+		}
+		if err := json.Unmarshal(body, &record); err != nil {
+			return false, fmt.Errorf("decode indexed log text: %w", err)
+		}
+		return strings.Contains(strings.ToLower(record.Message), word) || strings.Contains(strings.ToLower(string(record.Attrs)), word), nil
+	}
+
+	record, err := ParseIndexedRecord(body, day)
+	if err != nil {
+		return false, err
+	}
+	attrs, err := json.Marshal(record.Attrs)
+	if err != nil {
+		return false, err
+	}
+	return strings.Contains(strings.ToLower(record.Message), word) || strings.Contains(strings.ToLower(string(attrs)), word), nil
 }

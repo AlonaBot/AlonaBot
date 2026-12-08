@@ -59,6 +59,8 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 	options := manage.Options{
 		AdminGrants:    adminGrants,
 		Logs:           c.output,
+		Trace:          c.trace,
+		TraceEnabled:   c.traceEnabled,
 		Stopping:       c.stopping,
 		NotifyLogLevel: c.notifyLogLevel,
 		Store:          c.store,

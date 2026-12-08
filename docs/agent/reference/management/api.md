@@ -30,6 +30,7 @@
 | Adapter 实例 | `GET /api/v2/adapter/instances`；`POST /api/v2/adapter/instances/{create,start,stop,delete}`；create 用 `package_id`、`instance_id`、`config`、可选 `confirm`，其余用 `instance_id`；列表的 `package_state` 为所属 Adapter 组件的 `enabled`、`disabled` 或 `not_installed`（未安装或已卸载，实例配置保留） |
 | 实例配置 | `GET /api/v2/adapters/{adapter_id}/instance-schema`；`GET`/`PUT`/`DELETE /api/v2/adapters/{adapter_id}/instances/{instance_id}`；PUT 为 `{"config":{}}` |
 | 日志 | `GET /api/v2/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`；`GET`/`PUT /api/v2/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新；`GET`/`PUT /api/v2/logs/message-content` 读写 `{"message_content":true}` |
+| 调用追踪 | [日志双视图、Trace 详情与实时续传](logs.md#追踪查询与实时更新) |
 | 配置文件 | `GET`/`POST /api/v2/profiles`；`PATCH`/`DELETE /api/v2/profiles/{id}`；指定、插件、平台、工具覆盖见[配置文件路由](../../../../internal/core/manage/profile_api.go) |
 | 命令策略 | `GET`/`PUT` `/api/v2/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖 |
 | 工具策略 | `GET`/`PUT /api/v2/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖 |

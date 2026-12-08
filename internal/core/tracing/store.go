@@ -50,7 +50,14 @@ type mutation struct {
 // Store 独立保存调用追踪，业务只接触内存队列。
 type Store struct {
 	options      logging.FileOptions
+	logRoot      *os.Root
 	db           *gorm.DB
+	reader       *gorm.DB
+	readers      sync.Mutex // 只保护读侧通知通道的替换。
+	changed      chan struct{}
+	fileNotices  atomic.Uint64
+	indexed      atomic.Pointer[indexCompletion]
+	writeGap     atomic.Bool
 	report       func(error)
 	queue        chan mutation
 	wake         chan struct{}
@@ -70,12 +77,22 @@ type Store struct {
 }
 
 // Open 验证或创建追踪库，标记上次中断并开始回放保留日志。
-func Open(options logging.FileOptions, report func(error)) (*Store, error) {
+func Open(options logging.FileOptions, report func(error)) (_ *Store, failure error) {
 	if err := os.MkdirAll(options.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create trace directory: %w", err)
 	}
+	root, err := os.OpenRoot(options.Dir)
+	if err != nil {
+		return nil, fmt.Errorf("open log directory: %w", err)
+	}
+	defer func() {
+		if failure != nil {
+			failure = errors.Join(failure, root.Close())
+		}
+	}()
+
 	path := filepath.Join(options.Dir, databaseName)
-	err := inspect(path)
+	err = inspect(path)
 	replaced := err != nil && (errors.Is(err, errSchemaVersion) || corrupt(err))
 	if replaced {
 		if archiveError := archive(path); archiveError != nil {
@@ -90,15 +107,21 @@ func Open(options logging.FileOptions, report func(error)) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{options: options, db: db, report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	reader, err := gorm.Open(sqlite.Open(databaseURI(path)+"?mode=ro"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		connection, _ := db.DB()
+		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
+	}
+	s := &Store{options: options, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
-		return nil, errors.Join(err, connection.Close())
+		readConnection, _ := reader.DB()
+		return nil, errors.Join(err, connection.Close(), readConnection.Close())
 	}
 	s.epoch = s.state.Epoch
 	s.accepting.Store(true)
-	go s.run()
 	s.Wake()
+	go s.run()
 	return s, nil
 }
 
@@ -260,11 +283,15 @@ func (s *Store) commit(change func(*gorm.DB, *captureRow) error) error {
 		}
 		next.Observed = time.Now().UnixNano()
 		return tx.Table("capture").Where(eq("id", captureID)).UpdateColumns(map[string]any{
-			"seq": next.Seq, "retention": next.Retention, "observed": next.Observed, "clean": next.Clean,
+			"seq": next.Seq, "location_revision": next.LocationRevision, "observed": next.Observed, "clean": next.Clean,
 		}).Error
 	})
 	if err == nil {
+		notify := s.state.Seq != next.Seq || s.state.LocationRevision != next.LocationRevision
 		s.state = next
+		if notify {
+			s.signalReaders()
+		}
 	}
 	return err
 }
@@ -331,6 +358,7 @@ func (s *Store) reconcile() error {
 
 // Wake 合并日志追加和轮转通知，文件内容不进入队列。
 func (s *Store) Wake() {
+	s.fileNotices.Add(1)
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -344,7 +372,8 @@ func (s *Store) LogFailure() {
 }
 
 // Close 停止采集、写完已接纳的数据并关闭 SQLite。
-func (s *Store) Close() error {
+func (s *Store) Close() (failure error) {
+	defer func() { failure = errors.Join(failure, s.logRoot.Close()) }()
 	s.submit.Lock()
 	s.accepting.Store(false)
 	close(s.stop)
@@ -354,12 +383,19 @@ func (s *Store) Close() error {
 	if err != nil {
 		return errors.Join(s.failure, err)
 	}
-	return errors.Join(s.failure, connection.Close())
+	reader, err := s.reader.DB()
+	if err != nil {
+		return errors.Join(s.failure, err, connection.Close())
+	}
+	return errors.Join(s.failure, reader.Close(), connection.Close())
 }
 
 // run 串行提交就绪变更，交错推进日志文件尾部和保留。
 func (s *Store) run() {
-	defer close(s.done)
+	defer func() {
+		close(s.done)
+		s.signalReaders()
+	}()
 	batch := make([]mutation, 0, batchCapacity)
 	var timer *time.Timer
 	var retry <-chan time.Time
@@ -401,11 +437,19 @@ func (s *Store) run() {
 			}
 		}
 		if err == nil && scan {
-			var more bool
-			more, err = s.index()
-			if more && err == nil {
-				s.Wake()
+			notice := s.fileNotices.Load()
+			more, indexErr := s.index()
+			err = indexErr
+			if err == nil {
+				if more {
+					s.Wake()
+				} else {
+					s.publishIndex(notice)
+				}
 			}
+		}
+		if s.writeGap.Swap(err != nil) != (err != nil) {
+			s.signalReaders()
 		}
 		if err != nil {
 			s.report(fmt.Errorf("trace write failed: %w", err))

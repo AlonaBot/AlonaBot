@@ -3,7 +3,7 @@ CREATE TABLE capture (
     version INTEGER NOT NULL,
     epoch TEXT NOT NULL,
     seq INTEGER NOT NULL DEFAULT 0,
-    retention INTEGER NOT NULL DEFAULT 0,
+    location_revision INTEGER NOT NULL DEFAULT 0,
     clean INTEGER NOT NULL DEFAULT 1,
     observed INTEGER NOT NULL DEFAULT 0
 );
@@ -22,7 +22,6 @@ CREATE TABLE traces (
     status TEXT NOT NULL,
     reason TEXT NOT NULL,
     incomplete INTEGER NOT NULL DEFAULT 0,
-    component_steps INTEGER NOT NULL DEFAULT 0,
     expired INTEGER NOT NULL DEFAULT 0,
     first_seq INTEGER NOT NULL,
     last_seq INTEGER NOT NULL
@@ -57,15 +56,10 @@ CREATE TABLE spans (
     rejected INTEGER NOT NULL DEFAULT 0,
     unknown INTEGER NOT NULL DEFAULT 0,
     not_attempted INTEGER NOT NULL DEFAULT 0,
-    session_id TEXT,
-    generation_id TEXT,
-    report_key BLOB,
-    attributes BLOB,
     trace_link_reason TEXT NOT NULL DEFAULT '',
     first_seq INTEGER NOT NULL,
     last_seq INTEGER NOT NULL
 );
-CREATE UNIQUE INDEX spans_report ON spans(report_key) WHERE report_key IS NOT NULL;
 CREATE INDEX spans_parent ON spans(trace_id, parent_span_id, started_at, span_id);
 CREATE INDEX spans_source ON spans(source, trace_id, first_seq);
 CREATE INDEX spans_category ON spans(category, trace_id, first_seq);
@@ -97,6 +91,7 @@ CREATE TABLE log_locations (
     logged_at INTEGER NOT NULL,
     source TEXT NOT NULL,
     level INTEGER NOT NULL,
+    instance_id TEXT NOT NULL DEFAULT '',
     trace_id TEXT,
     span_id TEXT,
     session_id TEXT NOT NULL,
@@ -129,3 +124,4 @@ CREATE TABLE capture_gaps (
 );
 CREATE INDEX gaps_time ON capture_gaps(from_time, to_time);
 CREATE INDEX gaps_trace ON capture_gaps(trace_id, from_time);
+CREATE INDEX gaps_sequence ON capture_gaps(first_seq);
