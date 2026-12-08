@@ -27,6 +27,8 @@
 | `internal/core/packages`、`internal/pluginkit -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
 | `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
+| `internal/app`、`internal/core/{router,continuation,scheduler,hook,broker,tool,message} -> internal/core/tracing` | 业务所有者记录调用边界，Core 装配独立存储和停止顺序 |
+| `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
 | `internal/core/runtime -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |

@@ -253,16 +253,21 @@ func (c *Core) shutdown() error {
 	return errors.Join(result, closeErr)
 }
 
-// close 关闭共享消息存储、状态库及日志输出，保留各自的错误。
+// close 关闭日志与追踪后释放状态库持有的 Core 锁。
 func (c *Core) close() error {
 	var err error
 	if c.assembly != nil {
 		err = c.assembly.messages.Close()
 	}
-	err = errors.Join(err, c.store.Close())
 	if c.output != nil {
 		err = errors.Join(err, c.output.Close())
 	}
+	if c.trace != nil {
+		if traceErr := c.trace.Close(); traceErr != nil {
+			c.output.ReportTraceError(traceErr)
+		}
+	}
+	err = errors.Join(err, c.store.Close())
 	if err != nil {
 		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to close Core resources: %v", err), "error", err)
 	}

@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,6 +44,9 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 	h.pending.Add(1) // 与 closed 共用 mu，保证 Close 开始 Wait 后不再新增批次。
 	h.mu.Unlock()
 	var releases []func()
+	if span := tracing.From(ctx); span != nil {
+		releases = append(releases, span.Retain())
+	}
 	finish := func() {
 		for i := len(releases) - 1; i >= 0; i-- {
 			releases[i]()
@@ -92,6 +96,9 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 			request.Result, request.Error = proto.CloneOf(result), proto.CloneOf(safe)
 			// 批次从平台完成起拥有独立预算，调用者返回和取消均不撤销已接纳的观察。
 			observerCtx, cancel := context.WithTimeout(wire.WithTraceID(h.ctx, trace), h.opt.RequestTimeout)
+			if span := tracing.From(ctx); span != nil {
+				observerCtx = wire.WithCallTrace(observerCtx, span)
+			}
 			go func() {
 				defer finish()
 				defer cancel()
@@ -99,21 +106,24 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 				case h.workers <- struct{}{}:
 					defer func() { <-h.workers }()
 				case <-observerCtx.Done():
-					logger.Warn(fmt.Sprintf("After-send observation expired while waiting for an execution slot: %v", observerCtx.Err()), "error", observerCtx.Err())
+					logger.WarnContext(observerCtx, fmt.Sprintf("After-send observation expired while waiting for an execution slot: %v", observerCtx.Err()), "error", observerCtx.Err())
 					return
 				}
 				for _, candidate := range candidates {
 					if err := observerCtx.Err(); err != nil {
-						logger.Warn(fmt.Sprintf("Stopped after-send observation because its execution budget ended: %v", err), "error", err)
+						logger.WarnContext(observerCtx, fmt.Sprintf("Stopped after-send observation because its execution budget ended: %v", err), "error", err)
 						return
 					}
 					request.RouteId = candidate.route.GetRouteId()
 					if !h.current(candidate) {
-						logger.Warn(fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
+						logger.WarnContext(observerCtx, fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
 						continue
 					}
-					if safe := call(observerCtx, candidate, request, &pb.AfterSendResult{}, snapshot, true); safe != nil {
-						logger.Warn(fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
+					hookCtx, span := tracing.Start(observerCtx, hookStep(candidate, "hook.after_send", target), trace)
+					safe := call(hookCtx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
+					span.End(tracing.Result(wire.Response{Err: safe}, nil))
+					if safe != nil {
+						logger.WarnContext(hookCtx, fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
 					}
 				}
 			}()

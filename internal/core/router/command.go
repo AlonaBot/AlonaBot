@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -325,17 +326,21 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 
 	trace := make([]byte, traceIDBytes)
 	rand.Read(trace)
+	ctx, span := tracing.StartRoot(ctx, routeStep(tracing.Command, "command.dispatch", c, ev), trace)
 	started := time.Now()
-	slog.Info(fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace))
+	slog.InfoContext(ctx, fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace))
 
 	response, callError := r.call(ctx, &c, event, bind, trace)
+	final := tracing.Result(response, callError)
+	defer func() { span.End(final) }()
 	duration := time.Since(started)
 	if errors.Is(callError, errCommandArguments) {
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Debug(fmt.Sprintf("Rejected arguments for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
+		final.Code = pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).DebugContext(ctx, fmt.Sprintf("Rejected arguments for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 		if c.route.GetCommand().GetUsageMode() != pb.UsageMode_USAGE_MODE_SILENT {
 			usage, err := commandUsage(c, ev, prefix)
 			if err != nil {
-				slog.Warn(fmt.Sprintf("Failed to format usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
+				slog.WarnContext(ctx, fmt.Sprintf("Failed to format usage for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 			} else {
 				r.sendReply(ctx, c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: usage}}}}}, trace, event.invocation)
 			}
@@ -345,7 +350,7 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 
 	result := contractmessage.CommandOK
 	defer func() {
-		slog.Info(fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
+		slog.InfoContext(ctx, fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace), "result", result)
 	}()
 
 	if callError != nil || response.Err != nil {
@@ -356,11 +361,11 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 	}
 
 	if callError != nil {
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to call command handler %s of component %s: %v", c.route.GetRouteId(), c.pluginID, callError), "error", callError)
 	}
 
 	if response.Err != nil && callError == nil {
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Command handler %s of component %s returned an error: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 	}
 
 	if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
@@ -370,15 +375,21 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 
 	outcome, err := decodeOutcome(response.Payload)
 	if err != nil {
+		if final.Status == tracing.Succeeded {
+			final = tracing.Result(wire.Response{}, err)
+		}
 		if result == contractmessage.CommandOK {
 			result = contractmessage.CommandError
 		}
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
-		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
+		slog.With("plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to decode the outcome from command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "error", err)
 		return false
 	}
 
 	// SDK Rule 返回 false 时没有调用 Handler；保留实际调用错误与 Core 拒绝通知。
+	if !outcome.GetMatched() {
+		span.Phase("rule_unmatched", "")
+	}
 	if outcome.GetMatched() || result != contractmessage.CommandOK {
 		r.commandInvoked(c, ev, result, duration, adapter.EventDefinitions(ctx))
 	}
@@ -396,7 +407,7 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	if parent == nil {
 		profileID, _, err := r.Profile(ctx, c.pluginID, ev.GetTarget())
 		if err != nil {
-			slog.Warn(fmt.Sprintf("Failed to read the reply profile for component %s: %v", c.pluginID, err), "plugin_id", c.pluginID, "error", err)
+			slog.WarnContext(ctx, fmt.Sprintf("Failed to read the reply profile for component %s: %v", c.pluginID, err), "plugin_id", c.pluginID, "error", err)
 			return
 		}
 		parent = &Invocation{ProfileID: profileID, Depth: 1, PluginID: c.pluginID, Event: ev, DefaultTarget: ev.GetTarget(), TraceID: trace}
@@ -406,7 +417,7 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 	request := &pb.SendRequest{Chain: chain, ReplyConfig: true}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
-		slog.Warn(fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
+		slog.WarnContext(ctx, fmt.Sprintf("Failed to encode the reply from component %s: %v", c.pluginID, err), "error", err)
 		return
 	}
 
@@ -414,13 +425,13 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 
 	result := &pb.SendResult{}
 	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {
-		slog.Warn(fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", c.pluginID, err), "error", err)
+		slog.WarnContext(ctx, fmt.Sprintf("Failed to decode the reply receipt for component %s: %v", c.pluginID, err), "error", err)
 	}
 
 	if response.Err != nil {
-		slog.Warn(fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", response.Err.GetSafeMessage(), "error_info", response.Err, "result", result)
+		slog.WarnContext(ctx, fmt.Sprintf("Failed to send the reply from route %s of component %s: %s", c.route.GetRouteId(), c.pluginID, response.Err.GetSafeMessage()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", response.Err.GetSafeMessage(), "error_info", response.Err, "result", result)
 	} else {
-		slog.Debug(fmt.Sprintf("Completed the reply from route %s of component %s with status %s", c.route.GetRouteId(), c.pluginID, result.GetStatus()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "result", result)
+		slog.DebugContext(ctx, fmt.Sprintf("Completed the reply from route %s of component %s with status %s", c.route.GetRouteId(), c.pluginID, result.GetStatus()), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "result", result)
 	}
 }
 

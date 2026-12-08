@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -16,7 +17,10 @@ const editCapability = "message.edit"
 
 // Edit 按 Send 的目标准入规则校验编辑请求，再由支持编辑的实例修改原消息。
 // Adapter 返回的回执和错误完整转发；失败时保持单次编辑，不发送新消息。
-func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
+	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceEdit, Source: caller.PluginID}, in)
+	var receipt *pb.SendResult
+	defer func() { span.End(tracing.Receipt(reply, receipt)) }()
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	ctx = wire.WithTraceID(ctx, in.TraceID)
@@ -141,11 +145,12 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	// 7. 执行唯一一次编辑，观察 Hook 的结果不改变平台回执与错误。
 	started := time.Now()
 	result, safe := editor.Edit(ctx, target, request.PlatformMessageId, request.Chain)
+	receipt = result
 	if complete != nil {
 		complete(result, safe)
 	}
 	if s.observe != nil {
-		s.observe(in.TraceID, "edit", target, request.Chain, result, safe, time.Since(started))
+		s.observe(ctx, in.TraceID, "edit", target, request.Chain, result, safe, time.Since(started))
 	}
 	return response(result, safe)
 }

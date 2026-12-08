@@ -132,7 +132,7 @@ func colorEnabled(w io.Writer) bool {
 
 // Logger 返回 Core 自己的 Logger：记录带 component=core，按全局级别过滤。
 func (o *Output) Logger() *slog.Logger {
-	return slog.New(&leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global})
+	return slog.New(&contextHandler{fallback: &leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global}})
 }
 
 // Levels 返回全局与按来源的级别。
@@ -150,6 +150,12 @@ func (o *Output) Close() error { return o.file.close() }
 // reportFileError 把日志文件的错误只写到 stderr，避免再次写入出错的文件。
 func (o *Output) reportFileError(err error) {
 	slog.New(&bufferedHandler{output: o, next: o.stderr, stderrOnly: true}).Error(fmt.Sprintf("The log file is unavailable: %v", err), KeyComponent, ComponentCore, "err", err)
+}
+
+// ReportTraceError 将追踪写入失败报告到独立出口，避免把故障写回追踪库。
+func (o *Output) ReportTraceError(err error) {
+	slog.New(&bufferedHandler{output: o, next: o.stderr, stderrOnly: true}).Error(
+		fmt.Sprintf("Trace capture could not persist its observations: %v", err), KeyComponent, ComponentCore, "error", err)
 }
 
 // Plugin 为一次组件启动建立 [Source]；attrs 由 Core 按可信安装记录补充 Adapter 的来源类别与 ID。

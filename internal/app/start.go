@@ -37,6 +37,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
@@ -65,6 +66,7 @@ type Core struct {
 	assembly            *assembly
 	store               *state.Store
 	output              *logging.Output
+	trace               *tracing.Store
 	logLevel            *slog.Level // 本次显式覆盖；nil 时随 core_config.json 的 log.level 刷新。
 	values              tune.Values
 	developmentAdapters map[string]string // Adapter ID 到开发组件 ID，供配置实例归属使用。
@@ -419,7 +421,15 @@ func (s *startup) configureStartupLogging() error {
 		slog.Warn("development WebUI has no manifest; Admin API version compatibility is not checked")
 	}
 	if configuration.LogFile.Enabled {
-		if err := output.EnableFile(logging.FileOptions{Dir: filepath.Join(s.dir, "logs"), MaxSize: configuration.LogFile.MaxSize, MaxTotal: configuration.LogFile.MaxTotal, MaxAgeDays: configuration.LogFile.MaxAgeDays}); err != nil {
+		options := logging.FileOptions{Dir: filepath.Join(s.dir, "logs"), MaxSize: configuration.LogFile.MaxSize, MaxTotal: configuration.LogFile.MaxTotal, MaxAgeDays: configuration.LogFile.MaxAgeDays}
+		trace, err := tracing.Open(options, output.ReportTraceError)
+		if err != nil {
+			output.ReportTraceError(err)
+		} else {
+			c.trace = trace
+			options.Notify, options.Lost = trace.Wake, trace.LogFailure
+		}
+		if err := output.EnableFile(options); err != nil {
 			return err
 		}
 	}
@@ -480,7 +490,7 @@ func (s *startup) assembleCore(ctx context.Context) error {
 	c, o := s.core, s.options
 
 	// 1. 完成内部装配后交给 Core，后续阶段失败时由 Core 停止这些服务。
-	assembled, err := assemble(c.store, s.dir, s.values, s.file, runtime.Options{
+	assembled, err := assemble(c.store, c.trace, s.dir, s.values, s.file, runtime.Options{
 		Lifetime: ctx, Stopping: c.stopping, Output: c.output, Environment: s.environment,
 		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters,
 	})

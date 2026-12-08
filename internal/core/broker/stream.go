@@ -8,6 +8,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -28,7 +29,14 @@ type serviceStream struct {
 // 提供方收到 Core 分配的流 ID；它经 streamEmit 推送的增量以调用方给出的 stream_id 交付回调用方。
 // 调用方 Session 已失效时返回 UNAVAILABLE；调用方或目标 Session 未协商 service_stream 时返回 UNSUPPORTED；
 // stream_id 为空、载荷不符或目标服务未声明增量 Schema 时返回 INVALID_ARGUMENT。
-func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
+func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) (response wire.Response) {
+	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: wire.ServiceStreamCall, Source: c.PluginID}, in)
+	forwarded := false
+	defer func() {
+		if !forwarded {
+			span.End(tracing.Result(response, nil))
+		}
+	}()
 	if err := b.requireCapability(c, validate.CapabilityServiceStream); err != nil {
 		return wire.Response{Err: err}
 	}
@@ -45,6 +53,7 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 	forward.Payload = wire.Payload{Encoding: request.GetEncoding(), SchemaID: request.GetSchemaId(), SchemaVersion: request.GetSchemaVersion(), Bytes: request.GetPayload()}
 	stream := &serviceStream{id: rand.Text(), receiverID: request.GetStreamId()}
 
+	forwarded = true
 	return b.call(ctx, c, &forward, nil, stream)
 }
 
@@ -132,5 +141,6 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	}
 
 	stream.sequence++
+	tracing.From(ctx).AcceptDelta()
 	return response
 }

@@ -14,6 +14,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -27,7 +29,7 @@ func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event,
 		return false
 	}
 	if failure := r.commandPolicyFailure(profile.WithView(ctx), c, ev); failure != nil {
-		r.recordDiagnostic(state, *c, nil, debugapi.PhaseAdmission, failure)
+		r.recordRouteRejection(ctx, state, *c, ev, tracing.Command, failure)
 		r.commandInvoked(*c, ev, commandPolicyResult(failure.GetCode()), 0, adapter.EventDefinitions(ctx))
 		return false
 	}
@@ -68,4 +70,23 @@ func (r *Router) commandInvoked(c candidate, original *pb.Event, result contract
 	if err := r.Deliver(adapter.WithDefinitions(r.ctx, definitions), ev); err != nil {
 		slog.Warn(fmt.Sprintf("Failed to deliver the invocation event for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
 	}
+}
+
+// routeStep 使用登记的路由名和 Core 保留的事件身份生成步骤元数据。
+func routeStep(category tracing.Category, operation string, c candidate, ev *pb.Event) tracing.Step {
+	return tracing.Step{Category: category, Operation: operation, Name: c.route.GetRouteId(), Source: c.pluginID,
+		EventID: ev.GetEventId(), EventType: ev.GetEventType(), Target: tracing.Target(ev.GetTarget())}
+}
+
+// recordRouteRejection 共享派发诊断的追踪标识并记录策略终态。
+func (r *Router) recordRouteRejection(ctx context.Context, state *dispatchState, c candidate, ev *pb.Event, category tracing.Category, failure *pb.ErrorInfo) {
+	var trace [traceIDBytes]byte
+	rand.Read(trace[:])
+	r.recordDiagnostic(state, c, trace[:], debugapi.PhaseAdmission, failure)
+	_, span := tracing.StartRoot(ctx, routeStep(category, "route.admission", c, ev), trace[:])
+	result := tracing.Result(wire.Response{Err: failure}, nil)
+	if commandPolicyResult(failure.GetCode()) == contractmessage.CommandDenied {
+		result.Status = tracing.Denied
+	}
+	span.End(result)
 }

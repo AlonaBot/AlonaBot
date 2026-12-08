@@ -49,7 +49,7 @@ func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 }
 
 // logReply 用实际目标、发送链和平台结果记录出站摘要。
-func (r *Router) logReply(trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
+func (r *Router) logReply(ctx context.Context, trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
 	chatType, title := r.summaryChat(context.Background(), target)
 	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain)
 	if operation == "edit" {
@@ -66,5 +66,5 @@ func (r *Router) logReply(trace []byte, operation string, target *pb.Target, cha
 		level = slog.LevelWarn
 		text += "; " + result.GetStatus().String()
 	}
-	slog.Log(context.Background(), level, text, attrs...)
+	slog.Log(ctx, level, text, attrs...)
 }

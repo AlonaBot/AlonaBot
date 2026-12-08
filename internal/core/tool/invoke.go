@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
@@ -40,6 +41,17 @@ func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 
 // invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；在线提供方只允许原 Session 和原路由，休眠提供方只允许唤醒后的同代次同路由。
 func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) (result wire.Response) {
+	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Tool, Operation: wire.ServiceToolInvoke, Source: caller.PluginID}, in)
+	var observedName string
+	var accessDenied bool
+	defer func() {
+		out := tracing.Result(result, nil)
+		out.Name = observedName
+		if accessDenied && out.Status == tracing.Failed {
+			out.Status = tracing.Denied
+		}
+		span.End(out)
+	}()
 	defer func() {
 		if ctx.Err() != nil && result.Payload.SchemaID == "" {
 			result = contextFailure(ctx)
@@ -65,8 +77,10 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
 	}
 	if !allowed {
+		accessDenied = true
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
 	}
+	observedName = route.GetRouteId()
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())

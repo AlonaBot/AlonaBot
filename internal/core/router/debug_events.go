@@ -102,8 +102,8 @@ func (r *Router) publishDispatch(d Dispatch) {
 }
 
 // ObserveReply 记录出站消息摘要，并将真实平台回执和错误归属正在观察的事件 trace。
-func (r *Router) ObserveReply(trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, receipt *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
-	r.logReply(trace, operation, target, chain, receipt, safe, duration)
+func (r *Router) ObserveReply(ctx context.Context, trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, receipt *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
+	r.logReply(ctx, trace, operation, target, chain, receipt, safe, duration)
 	id := hex.EncodeToString(trace)
 	r.mu.Lock()
 	defer r.mu.Unlock()

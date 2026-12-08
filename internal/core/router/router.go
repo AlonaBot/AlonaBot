@@ -22,6 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -106,6 +107,7 @@ type CommandPolicy interface {
 // Router 并发执行有界的事件链；每条链内按稳定次序调用候选。
 // mu 串行化接纳、出队和注册；链调用插件期间不持锁。
 type Router struct {
+	trace          *tracing.Store
 	agent          func(context.Context) (string, error)
 	debugEvents    map[string]*debugObservation
 	dispatched     func(Dispatch)
@@ -156,7 +158,7 @@ func New(opt Options) *Router {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
-	return &Router{
+	return &Router{trace: opt.Trace,
 		agent:    opt.Agent,
 		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, prefixes: opt.Prefixes, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
 		messageConfig: opt.MessageConfig, profile: opt.Profile, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
@@ -555,7 +557,7 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 		}
 		ctx := profile.WithView(ctx)
 		if failure := r.commandPolicyFailure(ctx, &candidate, ev); failure != nil {
-			r.recordDiagnostic(event.dispatch, candidate, nil, debugapi.PhaseAdmission, failure)
+			r.recordRouteRejection(ctx, event.dispatch, candidate, ev, tracing.Event, failure)
 			if failure.GetCode() == pb.ErrorCode_ERROR_CODE_INTERNAL {
 				slog.Warn(fmt.Sprintf("Failed to admit event to route %s of component %s: %s", candidate.route.GetRouteId(), candidate.pluginID, failure.GetSafeMessage()), "plugin_id", candidate.pluginID, "route_id", candidate.route.GetRouteId(), "error", failure.GetSafeMessage())
 			}
@@ -565,7 +567,11 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 		routeID := candidate.route.GetRouteId()
 		matched, err := r.matchMessageFilter(ctx, candidate.pluginID, candidate.route.GetEvent().GetMessageFilter(), ev, toMe)
 		if err != nil {
-			slog.Warn(fmt.Sprintf("Failed to read the message filter for route %s of component %s: %v", routeID, candidate.pluginID, err), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "error", err)
+			var trace [traceIDBytes]byte
+			rand.Read(trace[:])
+			filterCtx, span := tracing.StartRoot(ctx, routeStep(tracing.Event, "event.filter", candidate, ev), trace[:])
+			span.End(tracing.Result(wire.Response{}, err))
+			slog.WarnContext(filterCtx, fmt.Sprintf("Failed to read the message filter for route %s of component %s: %v", routeID, candidate.pluginID, err), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "error", err)
 		}
 		if !matched {
 			continue
@@ -573,36 +579,48 @@ func (r *Router) dispatchEvents(ctx context.Context, event *trustedEvent, ev *pb
 
 		trace := make([]byte, traceIDBytes)
 		rand.Read(trace)
-		started := time.Now()
+		stop := func() bool {
+			started := time.Now()
 
-		response, callError := r.call(ctx, &candidate, event, nil, trace)
-		if callError != nil {
-			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
-		}
+			ctx, span := tracing.StartRoot(ctx, routeStep(tracing.Event, "event.dispatch", candidate, ev), trace)
+			response, callError := r.call(ctx, &candidate, event, nil, trace)
+			final := tracing.Result(response, callError)
+			defer func() { span.End(final) }()
+			if callError != nil {
+				slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
+			}
 
-		if response.Err != nil && callError == nil {
-			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
-		}
+			if response.Err != nil && callError == nil {
+				slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
+			}
 
-		// 业务错误仍可能携带有效 STOP；先读取传播结果，再决定是否继续。
-		if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
-			continue
-		}
+			// 业务错误仍可能携带有效 STOP；先读取传播结果，再决定是否继续。
+			if (callError != nil || response.Err != nil) && emptyOutcome(response.Payload) {
+				return false
+			}
 
-		outcome, err := decodeOutcome(response.Payload)
-		if err != nil {
-			slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).Warn(fmt.Sprintf("Failed to decode the outcome from event handler %s of component %s: %v", routeID, candidate.pluginID, err), "error", err)
-			continue
-		}
+			outcome, err := decodeOutcome(response.Payload)
+			if err != nil {
+				if final.Status == tracing.Succeeded {
+					final = tracing.Result(wire.Response{}, err)
+				}
+				slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", hex.EncodeToString(trace)).WarnContext(ctx, fmt.Sprintf("Failed to decode the outcome from event handler %s of component %s: %v", routeID, candidate.pluginID, err), "error", err)
+				return false
+			}
 
-		if outcome.GetMatched() {
-			slog.Debug(fmt.Sprintf("Component %s handled %s via %s", candidate.pluginID, ev.GetEventType(), routeID), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "trace_id", hex.EncodeToString(trace), "duration_ms", time.Since(started).Milliseconds(), "propagation", outcome.GetPropagation())
-		}
-		if callError == nil && response.Err == nil && outcome.GetMatched() && candidate.route.GetEvent().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
-			r.sendReply(ctx, candidate, ev, outcome.Chain, trace, event.invocation)
-		}
+			if outcome.GetMatched() {
+				slog.DebugContext(ctx, fmt.Sprintf("Component %s handled %s via %s", candidate.pluginID, ev.GetEventType(), routeID), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "trace_id", hex.EncodeToString(trace), "duration_ms", time.Since(started).Milliseconds(), "propagation", outcome.GetPropagation())
+			}
+			if callError == nil && response.Err == nil && outcome.GetMatched() && candidate.route.GetEvent().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
+				r.sendReply(ctx, candidate, ev, outcome.Chain, trace, event.invocation)
+			}
 
-		if outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP {
+			if outcome.GetPropagation() == pb.Propagation_PROPAGATION_STOP {
+				return true
+			}
+			return false
+		}()
+		if stop {
 			return true
 		}
 	}
@@ -764,11 +782,17 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	called = true
 
 	// 4. 调用 Handler，发布分发结果，并按父调用成败启动或取消已登记的续跑。
-	response, err = c.plugin.Call(ctx, wire.Request{
+	category := tracing.Event
+	if c.route.GetKind() == pb.RouteKind_ROUTE_KIND_COMMAND {
+		category = tracing.Command
+	}
+	handlerCtx, span := tracing.Start(ctx, routeStep(category, "handler.run", *c, ev), trace)
+	response, err = c.plugin.Call(handlerCtx, wire.Request{
 		Target: request.RouteId, TraceID: trace, Deadline: event.deadline,
 		Attach:  inv,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded},
 	})
+	span.End(tracing.Result(response, err))
 	r.countCall(c.pluginID, response, err)
 	r.recordOutcome(inv, response, err)
 

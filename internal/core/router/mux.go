@@ -14,6 +14,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -71,10 +72,14 @@ type Mux struct {
 	mu       sync.RWMutex // 保护 services 与 forward，不跨服务调用持锁
 	services map[string]ServiceFunc
 	forward  ServiceFunc
+	trace    *tracing.Store
 }
 
 // NewMux 创建空的固定服务分流器。
 func NewMux() *Mux { return &Mux{services: make(map[string]ServiceFunc)} }
+
+// Trace 在发布固定服务之前设置可选追踪存储。
+func (m *Mux) Trace(store *tracing.Store) { m.trace = store }
 
 // Handle 注册固定服务；同名重复注册时 panic。
 func (m *Mux) Handle(name string, fn ServiceFunc) {
@@ -97,16 +102,64 @@ func (m *Mux) Forward(fn ServiceFunc) {
 func (m *Mux) For(c Caller) wire.Handler {
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		m.mu.RLock()
-		fn, ok := m.services[in.Target]
-		if !ok && strings.Contains(in.Target, "/") {
+		fn, fixed := m.services[in.Target]
+		if !fixed && strings.Contains(in.Target, "/") {
 			fn = m.forward
 		}
 		m.mu.RUnlock()
+		ctx = tracing.WithStore(ctx, m.trace)
 		if fn == nil {
 			return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, SafeMessage: "Core service not found"}}
 		}
-		return fn(ctx, c, in)
+		if !fixed || observedService(in.Target) || !wire.IndependentBusiness(in.Target) {
+			return fn(ctx, c, in)
+		}
+		ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: in.Target, Source: c.PluginID}, in)
+		response := fn(ctx, c, in)
+		span.End(tracing.Result(response, nil))
+		return response
 	}
+}
+
+// RecordRejected 保存已识别业务请求的早期拒绝，不重新运行准入。
+func (m *Mux) RecordRejected(ctx context.Context, caller Caller, in *wire.Inbound, stage string, code pb.ErrorCode) {
+	if m.trace == nil {
+		return
+	}
+	m.mu.RLock()
+	_, fixed := m.services[in.Target]
+	forwarded := m.forward != nil && strings.Contains(in.Target, "/")
+	m.mu.RUnlock()
+	category, operation := tracing.Service, in.Target
+	switch operation {
+	case wire.ServiceSend, wire.ServiceEdit, wire.ServiceDelete:
+		category = tracing.Send
+	case wire.ServiceContinuationStart:
+		category = tracing.Continuation
+	case wire.ServiceWait:
+		category = tracing.Wait
+	case wire.ServiceToolInvoke, wire.ServiceToolConfirm:
+		category = tracing.Tool
+	case wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus:
+		fixed = true
+	case wire.ServiceBusPublish:
+		return
+	}
+	if !fixed {
+		if !forwarded {
+			return
+		}
+		operation = "service.call"
+	}
+	ctx = tracing.WithStore(ctx, m.trace)
+	_, span := tracing.StartRequest(ctx, tracing.Step{Category: category, Operation: operation, Source: caller.PluginID}, in)
+	outcome := tracing.Result(wire.Response{Err: &pb.ErrorInfo{Code: code}}, nil)
+	outcome.Reason = stage
+	switch code {
+	case pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED:
+		outcome.Status = tracing.Denied
+	}
+	span.End(outcome)
 }
 
 // Begin 保留根调用，返回在当前调用结束时释放引用的函数。
@@ -154,4 +207,15 @@ func (inv *Invocation) AfterFinished(finished func()) {
 		finished()
 	}
 	root.finishMu.Unlock()
+}
+
+// observedService 标记在各自业务所有者处采集的固定入口。
+func observedService(target string) bool {
+	switch target {
+	case wire.ServiceSend, wire.ServiceEdit, wire.ServiceDelete, wire.ServiceWait, wire.ServiceContinuationStart,
+		wire.ServiceToolInvoke, wire.ServiceToolConfirm, wire.ServiceStreamCall, wire.ServiceStreamEmit:
+		return true
+	default:
+		return false
+	}
 }

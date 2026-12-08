@@ -376,7 +376,8 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	if h.stderrOnly {
 		return nil
 	}
-	encodedRecord, err := json.Marshal(record)
+	session, _ := trusted[KeySessionID].Value.Any().(string)
+	encodedRecord, err := record.fileJSON(ctx, session, values)
 	if err != nil {
 		return err
 	}

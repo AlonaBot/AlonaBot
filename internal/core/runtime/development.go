@@ -195,7 +195,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, id, correction.Reason), "plugin_id", id, "path", correction.Path, "reason", correction.Reason)
 	}
 
-	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), Global: c.global, Limits: limits, Messages: messages}
+	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), ObserveRejected: c.rejectionObserver(running), Global: c.global, Limits: limits, Messages: messages}
 	// 首次启动时，host.Activate 在发送 ACTIVATE 前提交 Active。
 	if active == "" {
 		activation.Commit = func(ctx context.Context) error { return c.store.CommitActive(ctx, id, "", generation) }

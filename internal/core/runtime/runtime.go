@@ -177,6 +177,7 @@ func (c *Runtime) LaunchNative(ctx context.Context, in state.Install, spec super
 	schemas := componentOptionSchemas{config: configuration, adapter: instance}
 	r := &runningComponent{id: in.PluginID, install: in, caller: router.NewCaller(in.PluginID, spec.GenerationID), schemas: schemas}
 	spec.Handler = c.handler(r, in)
+	spec.ObserveRejected = c.rejectionObserver(r)
 	if err := c.launch(ctx, r, spec); err != nil {
 		return r.caller, nil, err
 	}
