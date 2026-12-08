@@ -4,29 +4,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 )
-
-type configField struct {
-	Type      string                    `json:"type"`
-	Items     map[string]configField    `json:"items"`
-	Templates map[string]configTemplate `json:"templates"`
-	Secret    bool                      `json:"secret"`
-}
-
-type configTemplate struct {
-	Items map[string]configField `json:"items"`
-}
 
 const adapterGroupDeclaration = `{"package":{"type":"string"},"default_instance":{"type":"string"},"instances":{"type":"dict"}}`
 
 // coreSchema 从默认 Core 文档构建校正规则，并返回字段声明与默认值树。
-func coreSchema() (*configschema.Schema, map[string]configField, *node, error) {
+func coreSchema() (*configschema.Schema, map[string]configenv.Field, *node, error) {
 	raw, err := defaultDocument()
 	if err != nil {
 		return nil, nil, nil, err
@@ -44,7 +33,7 @@ func coreSchema() (*configschema.Schema, map[string]configField, *node, error) {
 	if len(problems) != 0 {
 		return nil, nil, nil, fmt.Errorf("invalid Core settings schema: %v", problems)
 	}
-	var fields map[string]configField
+	var fields map[string]configenv.Field
 	if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
 		return nil, nil, nil, err
 	}
@@ -122,7 +111,7 @@ func defaultFields(object *node, path string) map[string]any {
 
 // correctConfiguration 按给定 Schema 校正配置并返回校正记录和未知字段路径。
 func correctConfiguration(raw []byte, schema *configschema.Schema) (json.RawMessage, []configschema.Correction, []string, error) {
-	var fields map[string]configField
+	var fields map[string]configenv.Field
 	if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
 		return nil, nil, nil, err
 	}
@@ -130,7 +119,7 @@ func correctConfiguration(raw []byte, schema *configschema.Schema) (json.RawMess
 }
 
 // correctDeclaredConfiguration 展开配置环境引用，再校正声明字段并合并校正记录。
-func correctDeclaredConfiguration(raw []byte, schema *configschema.Schema, fields map[string]configField) (json.RawMessage, []configschema.Correction, []string, error) {
+func correctDeclaredConfiguration(raw []byte, schema *configschema.Schema, fields map[string]configenv.Field) (json.RawMessage, []configschema.Correction, []string, error) {
 	doc, err := parseDocument(raw)
 	if err != nil {
 		return nil, nil, nil, err
@@ -152,7 +141,7 @@ func correctDeclaredConfiguration(raw []byte, schema *configschema.Schema, field
 }
 
 // expandFields 展开已声明的字段，并登记而不改写未知字段。
-func expandFields(object *node, fields map[string]configField, path string, records *[]configschema.Correction, unknown *[]string) {
+func expandFields(object *node, fields map[string]configenv.Field, path string, records *[]configschema.Correction, unknown *[]string) {
 	for _, member := range object.members {
 		fieldPath := path + "." + member.key
 		field, known := fields[member.key]
@@ -165,11 +154,11 @@ func expandFields(object *node, fields map[string]configField, path string, reco
 }
 
 // expandField 就地展开声明字段及其子节点的环境引用。变量缺失时重置节点，并在校正记录中隐藏秘密原值。
-func expandField(value *node, field configField, path string, records *[]configschema.Correction, unknown *[]string) {
+func expandField(value *node, field configenv.Field, path string, records *[]configschema.Correction, unknown *[]string) {
 	// 1. 解析当前节点的环境引用；缺失时交给校正器恢复默认值。
-	if text, ok := value.value.(string); ok && environmentReference.MatchString(text) {
-		resolved, exists := os.LookupEnv(text[2 : len(text)-1])
-		if exists {
+	if text, ok := value.value.(string); ok {
+		resolved, err := configenv.ExpandString(text)
+		if err == nil {
 			value.value = resolved
 		} else {
 			record := configschema.Correction{Path: path, Reason: configschema.CorrectionReset}
@@ -202,12 +191,7 @@ func expandField(value *node, field configField, path string, records *[]configs
 	}
 
 	if field.Type == "list" || field.Type == "template_list" {
-		element := configField{Type: "string"}
-		if field.Type == "template_list" {
-			element = configField{Type: "template", Templates: field.Templates}
-		} else if field.Items != nil {
-			element = configField{Type: "object", Items: field.Items}
-		}
+		element := field.Element()
 
 		if value.delimiter != '[' && (element.Type == "object" || element.Type == "template") {
 			expandField(value, element, path, records, unknown)
@@ -220,9 +204,9 @@ func expandField(value *node, field configField, path string, records *[]configs
 
 // expandDictionary 就地展开字典或数组中的环境引用；变量缺失时清空对应值并登记原值。
 func expandDictionary(value *node, path string, records *[]configschema.Correction) {
-	if text, ok := value.value.(string); ok && environmentReference.MatchString(text) {
-		resolved, exists := os.LookupEnv(text[2 : len(text)-1])
-		if exists {
+	if text, ok := value.value.(string); ok {
+		resolved, err := configenv.ExpandString(text)
+		if err == nil {
 			value.value = resolved
 		} else {
 			*records = append(*records, configschema.Correction{Path: path, Reason: configschema.CorrectionReset, Old: value.encode()})
@@ -238,7 +222,7 @@ func expandDictionary(value *node, path string, records *[]configschema.Correcti
 }
 
 // fieldContainsSecret 判断字段自身或其子项是否包含秘密声明。
-func fieldContainsSecret(field configField) bool {
+func fieldContainsSecret(field configenv.Field) bool {
 	if field.Secret {
 		return true
 	}
@@ -272,7 +256,7 @@ func (d *Document) Prune() error {
 	}
 	pruneFields(d.root, fields)
 	if index := d.root.index("adapters"); index >= 0 {
-		var groupFields map[string]configField
+		var groupFields map[string]configenv.Field
 		if err := json.Unmarshal([]byte(adapterGroupDeclaration), &groupFields); err != nil {
 			return err
 		}
@@ -284,7 +268,7 @@ func (d *Document) Prune() error {
 }
 
 // pruneFields 移除未声明成员并递归修剪保留成员。
-func pruneFields(object *node, fields map[string]configField) {
+func pruneFields(object *node, fields map[string]configenv.Field) {
 	object.members = slices.DeleteFunc(object.members, func(member member) bool {
 		field, known := fields[member.key]
 		if known {
@@ -295,7 +279,7 @@ func pruneFields(object *node, fields map[string]configField) {
 }
 
 // pruneField 按字段类型删除未声明的嵌套字段和未知模板，保留其他节点。
-func pruneField(value *node, field configField) {
+func pruneField(value *node, field configenv.Field) {
 	if field.Type == "object" && value.delimiter == '{' {
 		pruneFields(value, field.Items)
 	}
@@ -313,16 +297,16 @@ func pruneField(value *node, field configField) {
 	if field.Type == "list" || field.Type == "template_list" {
 		if value.delimiter != '[' {
 			if field.Type == "template_list" {
-				pruneField(value, configField{Type: "template", Templates: field.Templates})
+				pruneField(value, configenv.Field{Type: "template", Templates: field.Templates})
 			} else if field.Items != nil {
-				pruneField(value, configField{Type: "object", Items: field.Items})
+				pruneField(value, configenv.Field{Type: "object", Items: field.Items})
 			}
 		}
 
 		for _, child := range value.elements {
-			element := configField{Type: "object", Items: field.Items}
+			element := configenv.Field{Type: "object", Items: field.Items}
 			if field.Type == "template_list" {
-				element = configField{Type: "template", Templates: field.Templates}
+				element = configenv.Field{Type: "template", Templates: field.Templates}
 			}
 			if field.Type == "template_list" || field.Items != nil {
 				pruneField(child, element)

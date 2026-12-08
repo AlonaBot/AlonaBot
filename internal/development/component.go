@@ -3,6 +3,7 @@ package development
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -67,10 +68,14 @@ func (entry Component) Resolve() (runtime.Development, error) {
 	}
 	binding := entry.binding
 	if !entry.explicitBinding {
-		var found bool
-		binding, found = componentresources.Lookup(pkgPath)
-		if !found {
-			return runtime.Development{}, fmt.Errorf("entry package %q has no registered resources; use alonabot build or alonabot run", pkgPath)
+		var err error
+		if entry.role == manifest.RoleAdapter {
+			binding, err = inproc.AdapterResources(entry.adapter, pkgPath)
+		} else {
+			binding, err = inproc.PluginResources(object, pkgPath)
+		}
+		if err != nil {
+			return runtime.Development{}, err
 		}
 	}
 	if binding.Entry == "" {
@@ -81,7 +86,10 @@ func (entry Component) Resolve() (runtime.Development, error) {
 	}
 	parsed, err := manifest.ParseProject(binding.Resources.Manifest)
 	if err != nil {
-		return runtime.Development{}, fmt.Errorf("component %T: %w", object, err)
+		if binding.DefaultID != "" {
+			err = fmt.Errorf("project manifest with default component ID %q; set component.Metadata.ID to override it: %w", binding.DefaultID, err)
+		}
+		return runtime.Development{}, fmt.Errorf("component %T: %w", object, errors.Join(binding.Resources.Err, err))
 	}
 
 	// 2. 校验角色与实例声明，再提供一次启动只创建一个 Session 的回调。
@@ -89,11 +97,18 @@ func (entry Component) Resolve() (runtime.Development, error) {
 	if entry.role == manifest.RolePlugin && m.Role == manifest.RoleAgent {
 		entry.role = manifest.RoleAgent
 	}
-	if m.Role != entry.role {
-		return runtime.Development{}, fmt.Errorf("component %s has role %s, expected %s", m.ID, m.Role, entry.role)
+	var adapterID string
+	if entry.role == manifest.RoleAdapter {
+		adapterID = entry.adapter.AdapterID()
+	}
+	if err := componentresources.CheckIdentity(m, entry.role, adapterID); err != nil {
+		return runtime.Development{}, errors.Join(binding.Resources.Err, err)
+	}
+	if entry.role == manifest.RoleAdapter && binding.Resources.InferSchemas && binding.Resources.AdapterConfigSchema == nil {
+		binding.Resources.AdapterConfigSchema = []byte("{}")
 	}
 	if err := validateResources(parsed, binding.Resources); err != nil {
-		return runtime.Development{}, err
+		return runtime.Development{}, errors.Join(binding.Resources.Err, err)
 	}
 	run := func(launch *inproc.Launch) error {
 		if entry.role == manifest.RoleAdapter {

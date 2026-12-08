@@ -25,6 +25,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
@@ -297,7 +298,7 @@ func (d *Document) settings() (Settings, error) {
 }
 
 // readCorrectedMapping 读取已校正的声明字段；解析失败的可重置字段改用默认值并登记校正。
-func readCorrectedMapping(root, defaults *node, fields map[string]configField, path string, s *Settings) error {
+func readCorrectedMapping(root, defaults *node, fields map[string]configenv.Field, path string, s *Settings) error {
 	for _, field := range root.members {
 		declaration, declared := fields[field.key]
 		if !declared {
@@ -489,7 +490,7 @@ func readAdapters(n *node, s *Settings) error {
 			raw = []byte("{}")
 		}
 
-		var fields map[string]configField
+		var fields map[string]configenv.Field
 		if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
 			return err
 		}

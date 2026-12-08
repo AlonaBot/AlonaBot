@@ -103,11 +103,11 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler rpcHandler[In, Out]) (serviceR
 	}
 	inputID = registry.SchemaID(r.Schemas, b.Scope.plugin.binding.Entry, inputID)
 	outputID = registry.SchemaID(r.Schemas, b.Scope.plugin.binding.Entry, outputID)
-	inputSchema, err := registry.ResolveSchema(r.Schemas, inputID)
+	inputSchema, err := bindPayloadSchema[In](b.Scope.plugin, inputID, false)
 	if err != nil {
 		return serviceRoute{}, err
 	}
-	outputSchema, err := registry.ResolveSchema(r.Schemas, outputID)
+	outputSchema, err := bindPayloadSchema[Out](b.Scope.plugin, outputID, false)
 	if err != nil {
 		return serviceRoute{}, err
 	}

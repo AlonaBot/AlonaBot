@@ -18,7 +18,7 @@ func dataDir(ctx context.Context) string {
 	return active.ack.GetBootstrap().GetPluginDataDir()
 }
 
-// packageDir returns the package directory from Bootstrap, or an empty string in library mode. It panics before readiness.
+// packageDir returns the package directory from Bootstrap, or an empty string when no package directory is available. It panics before readiness.
 func packageDir(ctx context.Context) string {
 	session := componentFor(ctx)
 	if session == nil {

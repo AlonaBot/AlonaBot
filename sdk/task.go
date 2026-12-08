@@ -99,6 +99,12 @@ func registerTask[T any](scope *pluginScope, t task.Type[T]) *taskBuilder[T] {
 			return route, fmt.Errorf("task %q parameters must encode a JSON object", name)
 		}
 
+		if scope.plugin.binding.Resources.InferSchemas {
+			if _, err := registry.InferPayloadSchema(typ, true); err != nil {
+				return route, fmt.Errorf("task %q: %w", name, err)
+			}
+		}
+
 		// 3. Freeze the callback and validate each scheduled event before decoding its arguments.
 		handler := b.handler // Freeze the handler for this Session.
 		route.Invoke = func(c *TaskContext) error {

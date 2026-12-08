@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/internal/payloadschema"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -149,6 +150,18 @@ func ResolveSchema(schemas map[string][]byte, id string) (*jsonschema.Resolved, 
 	return resolved, nil
 }
 
+// ResolveCallSchema compiles the caller's validator, deriving a missing schema only for an ordinary Go build.
+func ResolveCallSchema[T any](schemas map[string][]byte, id string, inferSchemas bool) (*jsonschema.Resolved, error) {
+	if _, found := schemas[id]; !found && inferSchemas {
+		raw, err := InferPayloadSchema(reflect.TypeFor[T](), false)
+		if err != nil {
+			return nil, err
+		}
+		schemas = map[string][]byte{id: raw}
+	}
+	return ResolveSchema(schemas, id)
+}
+
 // ValidateJSON checks decoded JSON against schema. It uses standard numeric decoding because the validator treats json.Number as a string.
 func ValidateJSON(schema *jsonschema.Resolved, data []byte) error {
 	var value any
@@ -156,4 +169,20 @@ func ValidateJSON(schema *jsonschema.Resolved, data []byte) error {
 		return err
 	}
 	return schema.Validate(value)
+}
+
+// InferPayloadSchema encodes the compiled type with the generator's schema rules.
+func InferPayloadSchema(typ reflect.Type, object bool) ([]byte, error) {
+	schema, err := payloadschema.Reflect(typ)
+	if err != nil {
+		return nil, fmt.Errorf("infer schema for %v: %w", typ, err)
+	}
+	if object && schema.Type != "object" && !slices.Contains(schema.Types, "object") {
+		return nil, fmt.Errorf("type %v must encode a JSON object", typ)
+	}
+	raw, err := payloadschema.Marshal(schema)
+	if err != nil {
+		return nil, fmt.Errorf("encode schema for %v: %w", typ, err)
+	}
+	return raw, nil
 }

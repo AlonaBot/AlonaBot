@@ -6,19 +6,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
-	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
-
-var environmentReference = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
 
 // 各名称入口先检查长度，避免编译展开有界重复。
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -81,7 +78,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	}
 
 	schema.Complete(original)
-	expanded, err := expandConfiguration(original)
+	expanded, err := configenv.Expand(original)
 	if err != nil {
 		return err
 	}
@@ -298,40 +295,4 @@ func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string,
 		}
 	}
 	return "", "", precondition("adapter installation record is missing")
-}
-
-// expandConfiguration 仅展开完整的环境变量引用，返回新容器并保留原配置。缺少变量时返回错误。
-func expandConfiguration(value any) (any, error) {
-	switch value := value.(type) {
-	case string:
-		if environmentReference.MatchString(value) {
-			name := strings.TrimSuffix(strings.TrimPrefix(value, "${"), "}")
-			expanded, exists := os.LookupEnv(name)
-			if !exists {
-				return nil, invalid("environment variable " + name + " is not set")
-			}
-			return expanded, nil
-		}
-	case map[string]any:
-		result := make(map[string]any, len(value))
-		for key, child := range value {
-			expanded, err := expandConfiguration(child)
-			if err != nil {
-				return nil, err
-			}
-			result[key] = expanded
-		}
-		return result, nil
-	case []any:
-		result := make([]any, len(value))
-		for index, child := range value {
-			expanded, err := expandConfiguration(child)
-			if err != nil {
-				return nil, err
-			}
-			result[index] = expanded
-		}
-		return result, nil
-	}
-	return value, nil
 }

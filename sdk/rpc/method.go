@@ -111,14 +111,14 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 	if err != nil {
 		return out, err
 	}
-	_, entry, schemas := registry.Runtime(ctx)
+	_, entry, schemas, inferSchemas := registry.Runtime(ctx)
 	inputID = registry.SchemaID(schemas, entry, inputID)
 	outputID = registry.SchemaID(schemas, entry, outputID)
-	inputSchema, err := registry.ResolveSchema(schemas, inputID)
+	inputSchema, err := registry.ResolveCallSchema[In](schemas, inputID, inferSchemas)
 	if err != nil {
 		return out, err
 	}
-	outputSchema, err := registry.ResolveSchema(schemas, outputID)
+	outputSchema, err := registry.ResolveCallSchema[Out](schemas, outputID, inferSchemas)
 	if err != nil {
 		return out, err
 	}

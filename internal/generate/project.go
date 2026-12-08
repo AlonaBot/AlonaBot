@@ -9,9 +9,10 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-const projectFileName = "plugin.yaml"
+const projectFileName = componentresources.ManifestFile
 const adapterPath = sdkPath + "/adapter"
 
 // readProject 读取可选工程清单并记录组件角色，清单格式错误加入扫描诊断。

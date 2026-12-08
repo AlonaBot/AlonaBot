@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,10 +25,10 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/embedded"
 	"github.com/AlonaBot/AlonaBot/internal/app"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/core/runtime"
 	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -165,51 +166,65 @@ func (o builder) Start() *Harness {
 	}
 	o.addLLM()
 
-	// 1. 身份来自生成 manifest，配置按开发组件的目录规则写入。
+	// 1. 复用普通启动的身份解析；工程夹具继续使用生成资源与工程目录。
 	dir := t.TempDir()
-	scanned := make(map[string]componentresources.Binding)
-	bindingFor := func(p *sdk.Plugin) componentresources.Binding {
-		if binding, ok := o.bindings[p]; ok {
-			return binding
-		}
-		entry := inproc.PluginEntry(p)
-		binding, ok := scanned[entry]
-		if !ok {
-			binding = scanResources(t, entry)
-			scanned[entry] = binding
-		}
-		return binding
+	type projectBinding struct {
+		directory string
+		binding   *componentresources.Binding
 	}
-	pluginID := func(p *sdk.Plugin) string {
-		if p == nil {
-			t.Fatal("plugin has no generated project manifest")
-		}
-		binding := bindingFor(p)
-		parsed, err := manifest.ParseProject(binding.Resources.Manifest)
-		if err != nil {
-			t.Fatalf("parse plugin manifest: %v", err)
-		}
-		return parsed.Manifest.ID
-	}
+	projects := make(map[string]projectBinding)
+	ids := make(map[*sdk.Plugin]string)
 	rootOptions := []embedded.Option{embedded.DataDir(dir), embedded.Listen(loopbackListen)}
 	packageDirs := make(map[string]string)
 	for _, p := range o.plugins {
-		id := pluginID(p)
-		pkgPath := inproc.PluginEntry(p)
-		var stderr bytes.Buffer
-		options := scanOptions("", pkgPath)
-		args := []string{"list", "-f", "{{.Dir}}"}
-		if len(options.Tags) != 0 {
-			args = append(args, "-tags", strings.Join(options.Tags, ","))
+		component := development.PluginComponent(p)
+		var project projectBinding
+		if p != nil {
+			entry := inproc.PluginEntry(p)
+			if binding, found := o.bindings[p]; found {
+				project.directory = locateProject(t, entry)
+				project.binding = &binding
+			} else if binding, found := componentresources.Lookup(entry); found {
+				project.directory = locateProject(t, entry)
+				project.binding = &binding
+			} else {
+				var cached bool
+				project, cached = projects[entry]
+				if !cached {
+					project.directory = locateProject(t, entry)
+					_, err := os.Stat(filepath.Join(project.directory, componentresources.ManifestFile))
+					if err == nil {
+						binding := scanResources(t, entry)
+						project.binding = &binding
+					} else if !errors.Is(err, os.ErrNotExist) {
+						t.Fatalf("locate project manifest for %q: %v", entry, err)
+					}
+					projects[entry] = project
+				}
+			}
 		}
-		args = append(args, pkgPath)
-		command := options.Toolchain.Command(context.Background(), options.Dir, &stderr, args...)
-		project, err := command.Output()
+		if project.binding != nil {
+			component = component.WithResources(*project.binding)
+		}
+		resolved, err := component.Resolve()
 		if err != nil {
-			t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
+			t.Fatalf("resolve plugin resources: %v", err)
 		}
-		packageDirs[id] = strings.TrimSpace(string(project))
-		rootOptions = append(rootOptions, componentOption(development.PluginComponent(p).WithResources(bindingFor(p))))
+		id := resolved.Manifest.ID
+		ids[p] = id
+		if project.binding != nil {
+			packageDirs[id] = project.directory
+		}
+		rootOptions = append(rootOptions, func(o *app.Options) {
+			o.Components = append(o.Components, func() (runtime.Development, error) { return resolved, nil })
+		})
+	}
+	pluginID := func(p *sdk.Plugin) string {
+		id, found := ids[p]
+		if !found {
+			t.Fatal("plugin has not been added to the test harness")
+		}
+		return id
 	}
 	for p, config := range o.configs {
 		path := filepath.Join(dir, "plugins", pluginID(p))
@@ -491,6 +506,24 @@ type dispatchResult struct {
 // componentOption 将带资源的内部组件追加到 embedded.Start 的装配选项。
 func componentOption(component development.Component) embedded.Option {
 	return func(o *app.Options) { o.Components = append(o.Components, component.Resolve) }
+}
+
+// locateProject 查找测试组件所属的 Go 包目录。
+func locateProject(t testing.TB, pkgPath string) string {
+	t.Helper()
+	var stderr bytes.Buffer
+	options := scanOptions("", pkgPath)
+	args := []string{"list", "-f", "{{.Dir}}"}
+	if len(options.Tags) != 0 {
+		args = append(args, "-tags", strings.Join(options.Tags, ","))
+	}
+	args = append(args, pkgPath)
+	command := options.Toolchain.Command(context.Background(), options.Dir, &stderr, args...)
+	project, err := command.Output()
+	if err != nil {
+		t.Fatalf("locate plugin project %q: %v: %s", pkgPath, err, stderr.String())
+	}
+	return strings.TrimSpace(string(project))
 }
 
 // scanResources 扫描 Harness 中一个组件入口的构建资源。

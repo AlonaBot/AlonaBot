@@ -68,15 +68,28 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	if errors.Is(err, os.ErrNotExist) {
 		configJSON = []byte(emptyConfig)
 	} else if err != nil {
-		return fmt.Errorf("read %s: %w", configPath, err)
+		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("read %s: %w", configPath, err))
 	}
 	if !validate.IsJSONObject(configJSON) {
-		return fmt.Errorf("config %s must be a JSON object", configPath)
+		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("config %s must be a JSON object", configPath))
 	}
-	secretPatterns, secretPaths, err := developmentSecretPaths(entry)
+
+	schemas, err := optionSchemas(entry.Binding.Resources)
 	if err != nil {
-		return err
+		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("component %s options schema: %w", id, err))
 	}
+	translationSchema := schemas.config
+	if entry.Manifest.Role == component.RoleAdapter {
+		translationSchema = schemas.adapter
+	}
+	var translationErrors []error
+	for _, problem := range componentresources.CheckConfigTranslations(translationSchema, entry.Binding.Resources.I18n) {
+		translationErrors = append(translationErrors, fmt.Errorf("%s: %s", problem.Path, problem.Message))
+	}
+	if err := errors.Join(translationErrors...); err != nil {
+		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("component %s config translations: %w", id, err))
+	}
+	secretPatterns, secretPaths := developmentSecretPaths(schemas.config)
 
 	generation := component.DevelopmentGenerationPrefix + id
 	boot := Bootstrap(generation)
@@ -95,11 +108,6 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		c.output.Levels().InheritSource(id)
 	}
 	boot.LogLevel = logging.ProtoLevel(c.output.Levels().Source(id))
-
-	schemas, err := optionSchemas(entry.Binding.Resources)
-	if err != nil {
-		return fmt.Errorf("component %s options schema: %w", id, err)
-	}
 
 	// 2. 保留固定代次与已有安装身份，本次启动刷新版本与构建摘要。
 	digest := entry.Digest
@@ -140,6 +148,13 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 
 	if entry.Executable != "" {
 		return c.startDevelopmentProcess(ctx, entry, install, boot, schemas, pluginDir, current.DefaultLocale, active == "")
+	}
+
+	if entry.Binding.Resources.InferSchemas {
+		boot.PackageDir, err = releaseDevelopmentAssets(boot.PluginDataDir, entry.Binding.Resources.Assets)
+		if err != nil {
+			entry.Binding.Resources.Err = errors.Join(entry.Binding.Resources.Err, fmt.Errorf("component %s assets: %w", id, err))
+		}
 	}
 
 	// 5. 为同进程 SDK 建立监听与运行槽，收到首个连接后再握手。
@@ -331,21 +346,16 @@ func (c *Runtime) activateInProcessDevelopment(ctx context.Context, running *run
 }
 
 // developmentSecretPaths 读取开发配置的秘密字段路径，保留切片形式供握手、点分隔形式供状态库。
-func developmentSecretPaths(entry Development) ([][]string, []string, error) {
-	var secretPaths []string
-	var secretPatterns [][]string
-	if len(entry.Binding.Resources.ConfigSchema) != 0 {
-		schema, problems := configschema.Parse(entry.Binding.Resources.ConfigSchema)
-		if len(problems) != 0 {
-			return nil, nil, fmt.Errorf("component %s config schema: %v", entry.Manifest.ID, problems)
-		}
-		secretPatterns = schema.SecretPaths()
-		for _, path := range secretPatterns {
-			secretPaths = append(secretPaths, strings.Join(path, "."))
-		}
+func developmentSecretPaths(schema *configschema.Schema) ([][]string, []string) {
+	if schema == nil {
+		return nil, nil
 	}
-
-	return secretPatterns, secretPaths, nil
+	patterns := schema.SecretPaths()
+	paths := make([]string, 0, len(patterns))
+	for _, path := range patterns {
+		paths = append(paths, strings.Join(path, "."))
+	}
+	return patterns, paths
 }
 
 // developmentDatabase 以开发库是否已存在决定启动原因为首装或恢复。

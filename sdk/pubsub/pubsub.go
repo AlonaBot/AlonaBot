@@ -65,7 +65,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	if err != nil {
 		return "", err
 	}
-	identity, entry, schemas := registry.Runtime(ctx)
+	identity, entry, schemas, _ := registry.Runtime(ctx)
 	if pluginID != identity {
 		return "", errcode.InvalidArgument.Errorf("bus event %q does not belong to this plugin", name)
 	}

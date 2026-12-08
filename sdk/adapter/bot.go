@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,13 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
@@ -48,7 +54,9 @@ func NewBot[I Instance](a Adapter[I]) *botBuilder[I] { return &botBuilder[I]{ada
 //	builder.Instance("notify", map[string]any{"token": platformToken})
 //
 // Set this once. A duplicate or invalid SID instance name fails startup.
-// Startup encodes config as JSON, using an empty object for nil. Run uses
+// Startup encodes config as JSON, using an empty object for nil, and completes
+// and validates the values against a declared account schema, resolving complete
+// ${NAME} references in declared values before validation. Run uses
 // this account without reading bot.json. With Run, Instance needs Listen
 // to receive messages through QQ webhooks or OneBot 11 reverse WebSockets.
 //
@@ -169,7 +177,12 @@ func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err e
 	descriptor, declarationError := binding.Freeze()
 	routes, routeError := adapterhttp.Collect(binding.Owner())
 	routeError = errors.Join(routeError, checkBotRoutes(routes))
-	if err := errors.Join(declarationError, routeError); err != nil {
+	resources, resourceError := binding.botResources()
+	var configError error
+	if resourceError == nil {
+		config, configError = prepareBotAccount(config, resources.AdapterConfigSchema)
+	}
+	if err := errors.Join(declarationError, routeError, resourceError, resources.Err, configError); err != nil {
 		return nil, err
 	}
 	operations, err := botOperations(descriptor.Actions)
@@ -221,6 +234,50 @@ func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err e
 
 	go bot.finish()
 	return bot, nil
+}
+
+// botResources resolves the account resources and checks authored and injected manifests against the registry.
+func (b *boundAdapter[I]) botResources() (componentresources.Resources, error) {
+	binding, err := b.metadataBinding(inproc.AdapterEntry(b.Owner()))
+	if err != nil {
+		return binding.Resources, err
+	}
+	// A synthetic manifest already uses this registry's platform and role.
+	if binding.Resources.InferSchemas && b.registry.metadata.Project == nil {
+		return binding.Resources, nil
+	}
+
+	project, err := manifest.ParseProject(binding.Resources.Manifest)
+	if err != nil {
+		return binding.Resources, fmt.Errorf("adapter %s project manifest: %w", b.AdapterID(), err)
+	}
+	return binding.Resources, componentresources.CheckIdentity(project.Manifest, manifest.RoleAdapter, b.AdapterID())
+}
+
+// prepareBotAccount fills defaults, expands declared values and validates against the account schema.
+func prepareBotAccount(config, rawSchema []byte) ([]byte, error) {
+	if rawSchema == nil {
+		return config, nil
+	}
+	schema, problems := configschema.Parse(rawSchema)
+	if len(problems) != 0 {
+		return nil, fmt.Errorf("adapter instance schema: %v", problems)
+	}
+
+	var values map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(config))
+	decoder.UseNumber()
+	if err := decoder.Decode(&values); err != nil {
+		return nil, fmt.Errorf("decode bot account configuration: %w", err)
+	}
+	schema.Complete(values)
+	if err := configenv.ExpandDeclared(schema, values); err != nil {
+		return nil, err
+	}
+	if err := schema.Validate(values); err != nil {
+		return nil, err
+	}
+	return json.Marshal(values)
 }
 
 // openBotDirectory creates the configured directory or an isolated temporary directory.

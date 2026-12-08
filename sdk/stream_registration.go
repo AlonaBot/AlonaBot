@@ -119,7 +119,7 @@ func (b *streamBuilder[In, Delta, Out]) Handle(handler streamHandler[In, Delta, 
 		}
 		schemas := registration.Scope.plugin.services.Schemas
 		id = registry.SchemaID(schemas, registration.Scope.plugin.binding.Entry, id)
-		schema, err := registry.ResolveSchema(schemas, id)
+		schema, err := bindPayloadSchema[Delta](registration.Scope.plugin, id, false)
 		if err != nil {
 			return serviceRoute{}, err
 		}

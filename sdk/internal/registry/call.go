@@ -42,8 +42,9 @@ var Decode func(wire.Payload, proto.Message) error
 // Logger returns the logger for the component behind ctx.
 var Logger = func(context.Context) *slog.Logger { return slog.Default() }
 
-// Runtime returns the active component's identity and generated schemas.
-var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]byte)
+// Runtime returns the active component identity and its service schema resources.
+// inferSchemas is true when an ordinary build can derive a missing service schema.
+var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]byte, inferSchemas bool)
 
 // Parent returns the handler invocation and whether it is active. A background context has no parent.
 var Parent func(context.Context) (*wire.Inbound, bool)

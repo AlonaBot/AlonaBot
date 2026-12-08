@@ -116,7 +116,7 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
 	}
 	descriptor, err := a.Freeze()
-	if err != nil {
+	if err := errors.Join(err, binding.Resources.Err); err != nil {
 		return reportAdapterDescriptorFailure(l, err)
 	}
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
@@ -24,7 +25,7 @@ func DataDir(ctx context.Context) string {
 // SessionDataDir resolves the directory through the SDK Session when ctx has no local directory.
 var SessionDataDir = func(context.Context) string { panic("plugin session is not ready") }
 
-// PackageDir returns the active component's package directory. Library mode uses an empty path.
+// PackageDir returns the active component's package directory. A standalone bot uses an empty path.
 func PackageDir(ctx context.Context) string {
 	if ctx.Value(componentDirectoryKey{}) != nil {
 		return ""
@@ -39,6 +40,9 @@ var SessionPackageDir = func(context.Context) string { panic("plugin session is 
 var ProfileOverrides = func(context.Context) (map[string]map[string]json.RawMessage, error) {
 	return nil, errcode.FailedPrecondition.New("plugin session is not ready")
 }
+
+// ComponentMetadata reads the private resource fields of a component.Metadata.
+var ComponentMetadata func(any) componentresources.Metadata
 
 type componentDirectoryKey struct{}
 

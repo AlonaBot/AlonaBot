@@ -1,18 +1,15 @@
 package generate
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
-	"slices"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-const configSchemaFileName = "plugin_config_schema.json"
+const configSchemaFileName = componentresources.PluginSchemaFile
 
 // configSchema 读取组件配置 Schema 并收集声明诊断。
 func (s *scan) configSchema() error {
@@ -37,16 +34,9 @@ func (s *scan) configSchema() error {
 		s.result.ConfigSchema = schema.Canonical()
 	}
 
-	// 2. 复用已读原文核对 config 字段与模板；JSON 解析问题由 readI18n 报告。
-	for _, file := range slices.Sorted(maps.Keys(s.i18nFiles)) {
-		relative := filepath.ToSlash(filepath.Join(i18nDirectory, file))
-		var translation struct {
-			Config json.RawMessage `json:"config"`
-		}
-		if err := json.Unmarshal(s.i18nFiles[file], &translation); err != nil {
-			continue
-		}
-		s.schemaProblems(relative, schema.CheckI18n(translation.Config))
+	// 2. 与普通启动共用字段和模板翻译检查。
+	for _, problem := range componentresources.CheckConfigTranslations(schema, s.i18nFiles) {
+		s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{problem.Path, problem.Message})
 	}
 	return nil
 }

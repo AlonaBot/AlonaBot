@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -82,6 +83,7 @@ type Plugin struct {
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
 	entry           string
+	metadata        componentresources.Metadata
 	binding         componentresources.Binding     // set under the runtime lock; shared by the root plugin and its subplugins
 	configState     atomic.Pointer[configSnapshot] // publishes base values, overrides and revision together
 	configMu        sync.Mutex                     // serializes config and profile writes; reads use the snapshot
@@ -98,7 +100,7 @@ type pluginScope struct {
 
 type pluginContextKey struct{}
 
-// NewPlugin returns an empty plugin, ready for registration.
+// NewPlugin returns a plugin ready for registration, with optional build resources.
 //
 //	func New() *sdk.Plugin {
 //		p := sdk.NewPlugin()
@@ -108,14 +110,22 @@ type pluginContextKey struct{}
 //		return p
 //	}
 //
-// Call it from the plugin package's exported New function and return a fresh
-// Plugin each time. See [The New function].
+// Call it from the plugin package's New function and return a fresh Plugin each
+// time. Pass at most one Metadata value, for example
+// sdk.NewPlugin(component.Metadata{ID: "alonabot-plugin-ping"}).
+// Ordinary builds use metadata or derive the identity from the caller's package.
+// Startup reports invalid resources and registration. See [The New function].
 //
 // [The New function]: https://alonabot.github.io/en/docs/tutorial/project#the-new-function
-func NewPlugin() *Plugin {
+func NewPlugin(metadata ...component.Metadata) *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
 	p := &Plugin{entry: pkgPath, callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
+	m, err := componentresources.Declaration(metadata, registry.ComponentMetadata)
+	p.metadata = m
+	if err != nil {
+		p.errs = append(p.errs, err)
+	}
 	p.commands.plugin = p
 	p.schedules.plugin = p
 	p.scope = pluginScope{plugin: p, commands: &p.commands}
@@ -682,7 +692,12 @@ func (r *Plugin) Cron(jobID, expr string) *CronBuilder {
 
 // bindResources hands the resources of this start to the plugin and the registration
 // scopes already created from it.
-func (p *Plugin) bindResources(binding componentresources.Binding) { p.binding = binding }
+func (p *Plugin) bindResources(binding componentresources.Binding) {
+	if binding.Resources.InferSchemas {
+		binding.Resources.ServiceSchemas = make(map[string][]byte)
+	}
+	p.binding = binding
+}
 
 // missingResources reports that the component was built without its resources and
 // names the commands that generate them.

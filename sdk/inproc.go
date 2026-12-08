@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -68,6 +69,9 @@ var defaultSession atomic.Pointer[componentSession]
 func init() {
 	inproc.Plugin = func(plugin any, l *inproc.Launch) error { return runInProcess(plugin.(*Plugin), l) }
 	inproc.PluginEntry = func(plugin any) string { return plugin.(*Plugin).entry }
+	inproc.PluginResources = func(plugin any, entry string) (componentresources.Binding, error) {
+		return plugin.(*Plugin).metadata.BindingFor(entry, manifest.RolePlugin, "")
+	}
 	inproc.PluginProcess = func(plugin any, binding componentresources.Binding) error {
 		return runProcess(plugin.(*Plugin), binding)
 	}
@@ -93,9 +97,9 @@ func init() {
 	registry.Call = callService
 	registry.Decode = decodeInvocation
 	registry.Logger = componentLogger
-	registry.Runtime = func(ctx context.Context) (string, string, map[string][]byte) {
+	registry.Runtime = func(ctx context.Context) (string, string, map[string][]byte, bool) {
 		l := componentFor(ctx).active.Load().l
-		return l.pluginID, l.entryPackage, l.serviceSchemas
+		return l.pluginID, l.entryPackage, l.serviceSchemas, l.inferSchemas
 	}
 }
 

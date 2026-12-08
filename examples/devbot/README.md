@@ -117,12 +117,10 @@ set -gx DEVBOT_LIBRARY_DATA (mktemp -d)
 set -gx DEVBOT_OUTPUT (mktemp)
 cp examples/devbot/core_config.example.json $DEVBOT_LIBRARY_DATA/core_config.json
 printf 'DEVBOT_LIBRARY_DATA=%s\nDEVBOT_OUTPUT=%s\n' $DEVBOT_LIBRARY_DATA $DEVBOT_OUTPUT
-set -gx DEVBOT_BIN (mktemp -d)
-go run ./cmd/alonabot build examples/devbot --out $DEVBOT_BIN
-$DEVBOT_BIN/devbot -data-dir $DEVBOT_LIBRARY_DATA
+go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
 ```
 
-Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. Library-mode resources are embedded by `alonabot build`; a plain `go run` or `go build` executable reports missing resources before starting components. Set debugger breakpoints in Handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, run `alonabot build` again and restart the program.
+Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. The component constructors load embedded project files with `component.FromFS`. Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, restart with `go run` or rebuild with `go build`.
 
 Both modes drain work and run stop callbacks on SIGINT/SIGTERM with the same stop budget, default total `STOP_TOTAL=10s`. The supervisor isolates separate processes and performs bounded crash recovery. In library mode, an unhandled background panic exits the entire process with a nonzero status; `Wait` returns an error if components remain after the stop budget expires. Panics caught at SDK Handler boundaries log a stack and return `INTERNAL`; later calls continue.
 

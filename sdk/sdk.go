@@ -229,6 +229,7 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 		return err
 	}
 	l.serviceSchemas = root.binding.Resources.ServiceSchemas
+	l.inferSchemas = binding.Resources.InferSchemas
 	l.entryPackage = binding.Entry
 
 	// 3. Negotiate with Core and prepare and activate the Session before serving requests.
@@ -288,6 +289,7 @@ func collect(root *Plugin) (*registration, error) {
 	events.collect()
 	reg := &registration{plugin: root, subPlugins: make(map[string]string), Commands: cmds.commands, Events: events.events, HTTP: routes, Schedules: jobs.jobs}
 	errs := slices.Concat(root.errs, cmds.errs, events.errs, jobs.errs)
+	errs = append(errs, root.binding.Resources.Err)
 	errs = append(errs, httpErr, root.checkSubPlugins(), dbhook.Validate(root), collectServices(root, reg), collectSubscriptions(root, reg), collectI18n(root, reg))
 	errs = append(errs, collectTools(root, reg))
 	errs = append(errs, collectHooks(root, reg))
