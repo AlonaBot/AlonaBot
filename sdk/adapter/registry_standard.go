@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// bindStandard 预备一个单段操作，保留发送方法的片段类型。
+// bindStandard prepares a standalone send operation that retains the concrete segment type expected by send.
 func bindStandard[I Instance, S message.Segment](send func(I, context.Context, string, S) (*message.SendResult, *errcode.Error)) func(message.Segment) sendSegment[I] {
 	return func(segment message.Segment) sendSegment[I] {
 		return func(i I, ctx context.Context, to string) (*message.SendResult, *errcode.Error) {
@@ -22,10 +22,10 @@ func bindStandard[I Instance, S message.Segment](send func(I, context.Context, s
 	}
 }
 
-// standardFormats 按静态实例方法集与标准格式策略更新 d.Formats、d.Capabilities、b.standards 和 b.operations。
-// d 必须非 nil；错误返回时保留已推导的声明，供 Freeze 聚合校验。
+// standardFormats derives d.Formats, d.Capabilities, b.standards and b.operations from the instance method set and standard format policies.
+// d must be non-nil. It retains derived declarations when errors are returned so Freeze can report all failures together.
 func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.FormatKey]FormatPolicy, instance reflect.Type) error {
-	// 1. 在声明边界核对策略键，未知格式及版本完整汇总为冻结错误。
+	// 1. Collect errors for policy keys that do not identify a version 1 standard format.
 	known := make(map[message.FormatKey]bool)
 	for _, format := range message.StandardFormats() {
 		known[message.FormatKey{Name: format.Name, Version: format.Version}] = true
@@ -37,7 +37,7 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 	}
 
-	// 2. 独立格式从静态方法集推导，Markdown 和附着格式另外要求显式声明。
+	// 2. Derive standalone support from sender methods. Markdown and attached formats also require an explicit policy.
 	b.bindStandardSenders(instance)
 
 	for _, standard := range message.StandardFormats() {
@@ -60,12 +60,12 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		d.Formats = append(d.Formats, standard)
 	}
 
-	// 3. 从冻结格式和标准接口推导能力，并校对兼容限额。
+	// 3. Derive capabilities from registered interfaces and formats, and report inconsistent limits.
 	failures = append(failures, b.deriveStandardCapabilities(d, instance)...)
 	return errors.Join(failures...)
 }
 
-// bindStandardSenders 将静态实例方法集中的单段发送接口登记到 b.standards。
+// bindStandardSenders registers the standalone send methods implemented by instance in b.standards. Other registry fields are unchanged.
 func (b *boundAdapter[I]) bindStandardSenders(instance reflect.Type) {
 	if instance.Implements(reflect.TypeFor[TextSender]()) {
 		b.standards[message.StandardText.Key()] = bindStandard(func(i I, ctx context.Context, to string, s message.TextSegment) (*message.SendResult, *errcode.Error) {
@@ -104,10 +104,10 @@ func (b *boundAdapter[I]) bindStandardSenders(instance reflect.Type) {
 	}
 }
 
-// deriveStandardCapabilities 设置 b.operations，更新 d.Formats 的文本限额并补足 d.Capabilities。
-// d 必须非 nil；显式声明冲突时仍完成推导，并返回全部冲突诊断。
+// deriveStandardCapabilities sets b.operations, fills missing text limits in d.Formats and adds inferred capabilities to d.Capabilities.
+// d must be non-nil. It completes derivation and returns all explicit declaration conflicts.
 func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance reflect.Type) []error {
-	// 1. 派生能力以静态方法集和格式为准，显式声明须与其身份及支持状态一致。
+	// 1. Derive supported operations and capabilities from the instance methods and formats, then compare them with explicit declarations.
 	b.operations = map[string]bool{
 		adapterops.SendRPC:         true,
 		adapterops.CheckMessageRPC: true,
@@ -152,7 +152,7 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		}
 	}
 
-	// 2. 原 message.send 文本限额与格式策略共用数值，冲突时保留两侧诊断。
+	// 2. Reconcile the message.send text limit with the standard text format policy. Report a conflict if both limits exist and differ.
 	for i := range d.Formats {
 		if d.Formats[i].Name == string(message.StandardText) {
 			textPolicy = d.Formats[i].TextLimit
@@ -180,7 +180,7 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		}
 	}
 
-	// 3. 以固定顺序补入尚未显式声明的已支持能力。
+	// 3. Append supported capabilities that were not declared explicitly, ordered by name.
 	names := make([]string, 0, len(derived))
 	for name, supported := range derived {
 		if supported && !explicit[name] {

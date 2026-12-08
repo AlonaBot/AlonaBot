@@ -8,11 +8,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// EventFromProto 为 Handler 创建与可信协议值分离的事件副本。
+// EventFromProto copies a protocol event into handler-owned values. It returns nil for a nil event.
 func EventFromProto(e *pb.Event) *message.Event {
 	if e == nil {
 		return nil
 	}
+
+	// 1. Copy common event fields and the optional actor and platform message for this handler.
 	out := &message.Event{ID: e.EventId, Type: e.EventType, ChatType: message.ChatType(e.ChatType), Source: message.SourceKind(e.SourceKind), OccurredAt: timestamp(e.OccurredAtUnixMs), AdapterID: e.GetAdapterId(), AdapterInstanceID: e.GetAdapterInstanceId(), AccountID: e.GetAccountId(), Session: SessionFromProto(e.Target), Capabilities: CapabilitiesFromProto(e.Capabilities), PlatformPayload: slices.Clone(e.PlatformPayload), SourceEventID: e.GetSourceEventId()}
 	out.ChatTitle = e.GetChatTitle()
 	if a := e.Actor; a != nil {
@@ -21,6 +23,8 @@ func EventFromProto(e *pb.Event) *message.Event {
 	if m := e.Message; m != nil {
 		out.Message = &message.PlatformMessage{PlatformMessageID: m.PlatformMessageId, Chain: ChainFromProto(m.Chain, e.Target), MediaGroupID: m.GetMediaGroupId()}
 	}
+
+	// 2. Convert the protocol payload to the Go type that the handler receives.
 	switch p := e.EventPayload.GetKind().(type) {
 	case *pb.EventPayload_MessageCreated:
 		out.Payload = &message.CreatedPayload{PlatformMessageID: p.MessageCreated.PlatformMessageId, Chain: ChainFromProto(p.MessageCreated.Chain, e.Target), ToMe: p.MessageCreated.ToMe}
@@ -57,11 +61,15 @@ func EventFromProto(e *pb.Event) *message.Event {
 	return out
 }
 
-// EventToProto 编码 Adapter 事件，目标由会话与可信实例、账号组成。
+// EventToProto encodes an adapter event. If present, the SID must match the
+// instance and chat type. A nil event returns nil without error. A payload
+// stored as a concrete pointer must point to a value.
 func EventToProto(e *message.Event) (*pb.Event, error) {
 	if e == nil {
 		return nil, nil
 	}
+
+	// 1. Build the common envelope and bind the target before encoding any message chains.
 	out := &pb.Event{EventId: e.ID, EventType: e.Type, ChatType: pb.ChatType(e.ChatType), SourceKind: pb.EventSourceKind(e.Source), OccurredAtUnixMs: milliseconds(e.OccurredAt), AdapterId: optional(e.AdapterID), AdapterInstanceId: optional(e.AdapterInstanceID), AccountId: optional(e.AccountID), Capabilities: CapabilitiesToProto(e.Capabilities), PlatformPayload: slices.Clone(e.PlatformPayload), SourceEventId: optional(e.SourceEventID)}
 	out.ChatTitle = optional(e.ChatTitle)
 	if e.Session != "" {
@@ -77,6 +85,8 @@ func EventToProto(e *message.Event) (*pb.Event, error) {
 		target.AccountId = e.AccountID
 		out.Target = target
 	}
+
+	// 2. Copy actor details and encode the optional platform message using the resolved target.
 	if a := e.Actor; a != nil {
 		out.Actor = &pb.Actor{ExternalUserId: a.ExternalUserID, AdapterInstanceId: a.AdapterInstanceID, DisplayName: optional(a.DisplayName), Locale: optional(a.Locale), Permissions: slices.Clone(a.Permissions)}
 	}
@@ -87,6 +97,8 @@ func EventToProto(e *message.Event) (*pb.Event, error) {
 		}
 		out.Message = &pb.PlatformMessage{PlatformMessageId: m.PlatformMessageID, Chain: chain, MediaGroupId: optional(m.MediaGroupID)}
 	}
+
+	// 3. Encode the typed payload, using the same target for any payload message chain.
 	payload := &pb.EventPayload{}
 	switch p := e.Payload.(type) {
 	case *message.CreatedPayload:
@@ -133,7 +145,7 @@ func EventToProto(e *message.Event) (*pb.Event, error) {
 	return out, nil
 }
 
-// SendResultFromProto 保留整体状态、已确认消息与各物理操作的完整结果。
+// SendResultFromProto copies the overall status, confirmed messages and operation receipts. A nil result stays nil.
 func SendResultFromProto(r *pb.SendResult) *message.SendResult {
 	if r == nil {
 		return nil
@@ -145,7 +157,7 @@ func SendResultFromProto(r *pb.SendResult) *message.SendResult {
 	return out
 }
 
-// SendResultToProto 编码 Adapter 回执；requestTarget 提供会话字符串省略的账号绑定。
+// SendResultToProto encodes an adapter receipt. If supplied, requestTarget provides the platform and account fields omitted by the SID.
 func SendResultToProto(r *message.SendResult, requestTarget *pb.Target) (*pb.SendResult, error) {
 	if r == nil {
 		return nil, nil

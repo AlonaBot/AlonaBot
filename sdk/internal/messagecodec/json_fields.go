@@ -8,17 +8,17 @@ import (
 	"unicode"
 )
 
-// jsonField 保留 JSON 字段的原始路径、标签优先级和同级候选数。
+// jsonField records a candidate field's original path, tag precedence and ambiguity count.
 type jsonField struct {
 	field  reflect.StructField
 	tagged bool
 	count  int
 }
 
-// jsonFields 按 encoding/json 的浅层与显式标签优先规则选择结构体字段，并规范 JSON 标签。
-// t 须为结构体；nil 匿名指针可能省略的提升字段标为可选，同级歧义字段省略。
+// jsonFields selects a struct's JSON fields using encoding/json's depth and explicit tag precedence.
+// Pass a struct type. Fields promoted through an anonymous pointer are optional, and ambiguous candidates are omitted.
 func jsonFields(t reflect.Type) []reflect.StructField {
-	// 1. 收集提升字段；显式 JSON 名将嵌入字段保留为独立属性。
+	// 1. Collect field candidates. An explicit JSON name keeps an embedded field as its own property.
 	selected := make(map[string]jsonField)
 	active := make(map[reflect.Type]bool)
 	var collect func(reflect.Type, []int, bool)
@@ -78,7 +78,7 @@ func jsonFields(t reflect.Type) []reflect.StructField {
 	}
 	collect(t, nil, false)
 
-	// 2. 排除同级歧义，再恢复字段声明顺序。
+	// 2. Drop ambiguous candidates and restore declaration order for schema inference.
 	var fields []reflect.StructField
 	for _, candidate := range selected {
 		if candidate.count == 1 {
@@ -89,7 +89,7 @@ func jsonFields(t reflect.Type) []reflect.StructField {
 	return fields
 }
 
-// validJSONName 使用 encoding/json 允许的标签字符集，空名交由字段名或匿名提升规则处理。
+// validJSONName checks the characters allowed by encoding/json. An invalid or empty name falls back to default naming or promotion.
 func validJSONName(name string) bool {
 	if name == "" {
 		return false

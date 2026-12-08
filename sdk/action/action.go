@@ -1,4 +1,18 @@
-// Package action 调用 Adapter 的平台动作，后台客户端保留任务的取消与期限。
+// Package action calls platform actions declared by adapters. Use a
+// [Definition] for typed parameters and results, and a [Client] for
+// background calls.
+//
+// # Action targets and errors
+//
+// Pass an instance-qualified SID for a chat action or an adapter instance name
+// for an account action. Core checks send permission for a chat action and
+// instance access for an account action.
+//
+// Core returns PERMISSION_DENIED when access is denied, UNSUPPORTED when the
+// selected instance does not support the named action and version, and
+// INVALID_ARGUMENT for invalid parameters, including a mismatch with the
+// declared JSON schema, or a target that does not fit the declared scope.
+// See [Client.CallAction] and [Definition.Call] for empty targets.
 package action
 
 import (
@@ -9,7 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Caller 为 Adapter 的带类型动作函数提供统一调用入口。
+// Caller executes an adapter action and returns its raw JSON result.
 type Caller interface {
 	CallAction(to string, name string, version uint32, params any) (json.RawMessage, error)
 }
@@ -20,19 +34,29 @@ var (
 	_ Caller = (*sdk.AdapterClient)(nil)
 )
 
-// Client 保存后台任务的取消与期限上下文，每次调用使用当前已激活的 Session。
+// Client calls actions independently of any handler. It keeps the cancellation and deadline of its creation context and uses the active Session for each call.
 type Client struct {
 	ctx context.Context
 }
 
-// NewClient 以后台任务的 context 创建动作客户端。
+// NewClient creates a background action client.
+//
+//	client := action.NewClient(ctx)
+//
+// Pass a context from an active component, such as the context passed to OnActivated. The client uses it for each action's cancellation and deadline.
 func NewClient(ctx context.Context) *Client { return &Client{ctx: ctx} }
 
 // CallAction executes a platform action independently and preserves partial results.
 //
-//	body, err := client.CallAction(session, "example", 1, params)
+//	body, err := client.CallAction(session, "shop.restrict", 1, map[string]string{"user_id": "42"})
 //
-// For an account action, pass an instance name or use an empty target to select its default.
+// An empty to selects the adapter's default instance for an account action.
+// Without a configured default, Core returns FAILED_PRECONDITION. A background
+// chat action needs an explicit SID. See Action targets and errors in the
+// package documentation.
+//
+// Check the error even when JSON is present. A call that supplies neither
+// JSON nor a call error returns a nil result and INTERNAL.
 func (c *Client) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
 	return registry.Action(c.ctx, to, name, version, params)
 }

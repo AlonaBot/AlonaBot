@@ -12,12 +12,12 @@ import (
 
 type streamKey struct{}
 
-// WithStreamID 绑定 Core 认证的在途流标识。
+// WithStreamID binds the in-flight stream ID authenticated by Core to ctx.
 func WithStreamID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, streamKey{}, id)
 }
 
-// StreamID 读取提供方的在途流标识。
+// StreamID returns the stream ID bound to the provider context, or an empty string if absent.
 func StreamID(ctx context.Context) string { id, _ := ctx.Value(streamKey{}).(string); return id }
 
 type streamReceiverKey struct {

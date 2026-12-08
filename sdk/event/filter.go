@@ -2,10 +2,20 @@ package event
 
 import "github.com/AlonaBot/AlonaBot/sdk/message"
 
-// MessageFilter 声明 Core 在交付消息事件前按 OR 匹配的条件。
+// MessageFilter tells Core which message events to deliver to a route. Core
+// accepts it for [MessageCreated], [MessageEdited] and [MessageDeleted].
+//
+// ToMe matches the original new-message flag, before PreEvent hooks. ChatTypes
+// matches the chat type of any of the three events. Wake words match text in the
+// created or edited payload after PreEvent hooks. Deletions have no text to match.
+// With no TriggersConfig, any enabled condition can match.
+//
+// TriggersConfig selects conditions from the chat's effective configuration.
+// "mention" matches an addressed new message in a group, "private" matches a
+// private chat, and "wake_word" enables the configured word list.
 type MessageFilter struct {
-	ToMe            bool               // 匹配发给本机器人的消息。
-	ChatTypes       []message.ChatType // 匹配任一列出的会话类型。
-	WakeWordsConfig string             // 字符串列表字段的点分路径。
-	TriggersConfig  string             // 触发方式多选字段的点分路径；替代 ToMe 和 ChatTypes，并要求 WakeWordsConfig。
+	ToMe            bool               // Matches the original ToMe flag of a new message.
+	ChatTypes       []message.ChatType // Matches any listed private, group or channel chat type.
+	WakeWordsConfig string             // Dotted path to a string-list configuration field.
+	TriggersConfig  string             // Dotted path to the trigger multi-select. Replaces ToMe and ChatTypes and requires WakeWordsConfig.
 }

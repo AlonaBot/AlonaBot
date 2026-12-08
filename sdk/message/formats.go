@@ -6,68 +6,68 @@ import (
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 )
 
-// SupportStatus 表达本次查询或预检的支持状态。
+// SupportStatus reports what is known about a format or a message composition.
 type SupportStatus string
 
 const (
-	// SupportUnknown 表示缺少声明或决定组合的元数据。
+	// SupportUnknown means that a declaration or decisive metadata is missing.
 	SupportUnknown SupportStatus = "unknown"
-	// SupportSupported 表示已声明支持或本次可确定检查通过。
+	// SupportSupported means the adapter declares support or the preflight check passed.
 	SupportSupported SupportStatus = "supported"
-	// SupportUnsupported 表示明确声明或预检拒绝。
+	// SupportUnsupported means the declaration or preflight check rejected the format or composition.
 	SupportUnsupported SupportStatus = "unsupported"
 )
 
-// MediaSourceName 指定格式支持的媒体来源。
+// MediaSourceName identifies a source that a format may support.
 type MediaSourceName = contractmessage.MediaSourceName
 
 const (
-	// SourceHTTPSURL 读取 HTTPS 地址。
+	// SourceHTTPSURL identifies media at an HTTPS URL.
 	SourceHTTPSURL MediaSourceName = contractmessage.SourceHTTPSURL
-	// SourceMediaRef 读取受管媒体。
+	// SourceMediaRef identifies media by a Core-managed token.
 	SourceMediaRef MediaSourceName = contractmessage.SourceMediaRef
-	// SourceIncoming 读取入站媒体。
+	// SourceIncoming identifies media from a received event.
 	SourceIncoming MediaSourceName = contractmessage.SourceIncoming
-	// SourceInlineBase64 读取内联媒体。
+	// SourceInlineBase64 identifies media embedded as base64.
 	SourceInlineBase64 MediaSourceName = contractmessage.SourceInlineBase64
-	// SourcePlatformFile 读取平台文件。
+	// SourcePlatformFile identifies a platform file handle prepared by Core.
 	SourcePlatformFile MediaSourceName = contractmessage.SourcePlatformFile
 )
 
-// MessageFormat 描述标准片段或指定版本的扩展载荷。
+// MessageFormat describes a standard segment or a versioned adapter extension.
 type MessageFormat struct {
-	Name             string            `json:"name"`    // 标准格式名或 Adapter 声明的完整扩展名。
-	Version          uint32            `json:"version"` // 标准格式为 1；扩展使用声明的载荷版本。
-	Status           SupportStatus     `json:"status"`  // 描述当前目标的声明；最终发送仍会校验实际消息。
+	Name             string            `json:"name"`    // A standard format name or the full adapter extension name.
+	Version          uint32            `json:"version"` // 1 for a standard format, or the declared extension schema version.
+	Status           SupportStatus     `json:"status"`  // The target's declared support. Send still checks the actual content.
 	Description      string            `json:"description"`
-	SchemaJSON       json.RawMessage   `json:"schema_json,omitempty"`        // 标准格式描述 part，扩展描述该版本的 payload。
-	ExampleJSON      json.RawMessage   `json:"example_json,omitempty"`       // 标准格式给完整 send_message 参数，扩展给 payload。
-	Sources          []MediaSourceName `json:"sources,omitempty"`            // SDK 来源名；incoming 在消息工具中写作 attachment，缺省表示未知。
-	TextLimit        *TextLimit        `json:"text_limit,omitempty"`         // nil 表示未声明文本限额，计量方式由 Unit 指定。
-	ButtonLabelLimit *TextLimit        `json:"button_label_limit,omitempty"` // nil 表示未声明按钮标签限额，与回调令牌长度无关。
-	AdapterID        string            `json:"adapter_id,omitempty"`         // 扩展所属 Adapter；标准格式可省略。
+	SchemaJSON       json.RawMessage   `json:"schema_json,omitempty"`        // Schema for a standard part or this extension's payload.
+	ExampleJSON      json.RawMessage   `json:"example_json,omitempty"`       // Full send_message arguments for a standard format, or an extension payload.
+	Sources          []MediaSourceName `json:"sources,omitempty"`            // SDK source names. The message tool calls incoming attachment. An empty list leaves sources unknown.
+	TextLimit        *TextLimit        `json:"text_limit,omitempty"`         // Nil when no text limit is declared.
+	ButtonLabelLimit *TextLimit        `json:"button_label_limit,omitempty"` // Nil when no button-label limit is declared. This limit does not apply to callback tokens.
+	AdapterID        string            `json:"adapter_id,omitempty"`         // Owning adapter for an extension. Optional for standard formats.
 }
 
-// CombinationRule 描述平台编排规则；ExampleJSON 包含完整 send_message 参数。
+// CombinationRule explains a platform composition constraint. ExampleJSON shows complete send_message arguments.
 type CombinationRule struct {
-	Name        string          `json:"name"`    // 预检错误可引用的稳定规则名。
-	Formats     []string        `json:"formats"` // 涉及的标准格式名或完整扩展名。
+	Name        string          `json:"name"`    // Stable name that preflight errors may reference.
+	Formats     []string        `json:"formats"` // Standard format names or full extension names covered by the rule.
 	Description string          `json:"description"`
 	ExampleJSON json.RawMessage `json:"example_json,omitempty"`
 }
 
-// OutboundDescription 汇集当前目标实例的标准格式、扩展和组合声明。
+// OutboundDescription describes standard formats, extensions and combination rules for an adapter instance.
 type OutboundDescription struct {
-	Formats      []MessageFormat   `json:"formats"` // SDK 补齐全部标准格式，未声明项的支持状态为 unknown。
+	Formats      []MessageFormat   `json:"formats"` // Includes every standard format. Missing declarations have unknown support.
 	Extensions   []MessageFormat   `json:"extensions"`
-	Combinations []CombinationRule `json:"combinations"` // 编排说明；具体检查由 Adapter 实现。
+	Combinations []CombinationRule `json:"combinations"` // Advertised rules. The adapter checks the actual composition.
 }
 
-// StandardFormats 返回各标准 part 的字段 Schema 和完整 send_message 例子。
-// 状态初始为 unknown；来源与限制由目标实例的声明提供。
-// Schema 使用消息工具的字段名，来源的 incoming 在工具中写作 attachment。
+// StandardFormats returns the built-in formats with their part schemas and complete send_message examples.
+// Use a target's format description to learn its actual support and limits. All statuses here start at [SupportUnknown].
+// Schemas use message tool field names, including attachment for incoming media.
 func StandardFormats() []MessageFormat {
-	// 1. 建立标准字段、来源、实体与按钮的公共形状。
+	// 1. Define the shared media, text entity and button shapes used in the standard schemas.
 	text := map[string]any{"type": "string"}
 	object := func(properties map[string]any, required ...string) map[string]any {
 		return map[string]any{"type": "object", "properties": properties, "required": required, "additionalProperties": false}
@@ -104,25 +104,25 @@ func StandardFormats() []MessageFormat {
 		{StandardButtons, "Rows of link buttons or visible choices; a choice submits its label as the clicking user's input.", map[string]any{"rows": array(array(button))}, []string{"rows"}, `{"type":"buttons","rows":[[{"label":"Continue"},{"label":"Documentation","url":"https://example.com/docs"}]]}`},
 	}
 
-	// 2. 递归节点引用同一组片段 Schema，扩展保持通用载荷形状。
+	// 2. Build the shared set of part schemas for recursive forward nodes.
 	var alternatives []any
 	for _, part := range parts {
 		part.fields["type"] = map[string]any{"const": part.format.Key().Name}
 		alternatives = append(alternatives, object(part.fields, append([]string{"type"}, part.required...)...))
 	}
-	// 扩展名称与版本由本轮目标声明校验，递归节点仅描述公共载荷形状。
+	// The target's declarations select valid extension names and versions. This schema describes the common envelope.
 	alternatives = append(alternatives, object(map[string]any{
 		"type":    map[string]any{"type": "string", "description": "A declared extension name from get_message_format"},
 		"version": map[string]any{"type": "integer", "minimum": 1},
 		"payload": map[string]any{"type": "object"},
 	}, "type", "version", "payload"))
 
-	// 3. 为每个格式编码字段 Schema 和完整发送例子。
+	// 3. Encode each format's schema and a full send_message example.
 	out := make([]MessageFormat, 0, len(parts))
 	for i, part := range parts {
 		schema := alternatives[i].(map[string]any)
 		if part.format == StandardForward {
-			// 根与递归定义分开，避免在序列化时形成 Go map 环。
+			// Keep the root separate from the recursive definition to avoid creating a Go map cycle.
 			schema = object(part.fields, "type", "nodes")
 			schema["$defs"] = map[string]any{"part": map[string]any{"oneOf": alternatives}}
 		}
@@ -135,7 +135,7 @@ func StandardFormats() []MessageFormat {
 			example = `{"parts":[{"type":"text","text":"Choose an option"},` + part.example + `]}`
 		}
 
-		// Schema 仅由固定 JSON 值构造，编码失败表示内部定义错误。
+		// These schemas use fixed JSON values, so an encoding failure is an internal definition error.
 		raw, err := json.Marshal(schema)
 		if err != nil {
 			panic(err)

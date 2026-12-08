@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// SupportStatusFromProto 转换支持状态；协议零值表示 unknown。
+// SupportStatusFromProto reports the supported enum values and treats any other value as unknown.
 func SupportStatusFromProto(status pb.SupportStatus) message.SupportStatus {
 	switch status {
 	case pb.SupportStatus_SUPPORT_STATUS_SUPPORTED:
@@ -20,7 +20,7 @@ func SupportStatusFromProto(status pb.SupportStatus) message.SupportStatus {
 	}
 }
 
-// SupportStatusToProto 编码支持状态；空串按 unknown 处理，无效值返回 -1 供边界校验拒绝。
+// SupportStatusToProto treats an empty status as unknown and maps invalid strings to -1 for boundary validation.
 func SupportStatusToProto(status message.SupportStatus) pb.SupportStatus {
 	switch status {
 	case message.SupportSupported:
@@ -34,7 +34,7 @@ func SupportStatusToProto(status message.SupportStatus) pb.SupportStatus {
 	}
 }
 
-// textLimitToProto 转换文本限额的数值与单位，保留 nil。
+// textLimitToProto encodes the count and unit, preserving nil for an undeclared limit.
 func textLimitToProto(limit *message.TextLimit) *pb.TextLimit {
 	if limit == nil {
 		return nil
@@ -42,7 +42,7 @@ func textLimitToProto(limit *message.TextLimit) *pb.TextLimit {
 	return &pb.TextLimit{Max: limit.Max, Unit: pb.TextUnit(limit.Unit)}
 }
 
-// textLimitFromProto 从协议恢复文本限额的数值与单位，保留 nil。
+// textLimitFromProto decodes the count and unit, preserving nil for an undeclared limit.
 func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 	if limit == nil {
 		return nil
@@ -50,7 +50,7 @@ func textLimitFromProto(limit *pb.TextLimit) *message.TextLimit {
 	return &message.TextLimit{Max: limit.Max, Unit: message.TextUnit(limit.Unit)}
 }
 
-// MessageFormatsToProto 编码格式及可选限制。
+// MessageFormatsToProto encodes format declarations and their optional constraints.
 func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat {
 	var out []*pb.MessageFormat
 	for _, f := range formats {
@@ -63,7 +63,7 @@ func MessageFormatsToProto(formats []message.MessageFormat) []*pb.MessageFormat 
 	return out
 }
 
-// messageFormatsFromProto 按原顺序转换格式声明、支持状态和可选限额。
+// messageFormatsFromProto decodes formats, support statuses and limits in the incoming order.
 func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageFormat {
 	var out []message.MessageFormat
 	for _, f := range formats {
@@ -76,7 +76,7 @@ func messageFormatsFromProto(formats []*pb.MessageFormat) []message.MessageForma
 	return out
 }
 
-// CombinationsToProto 编码说明性质的组合规则。
+// CombinationsToProto encodes the adapter's advertised composition rules.
 func CombinationsToProto(rules []message.CombinationRule) []*pb.MessageCombination {
 	var out []*pb.MessageCombination
 	for _, r := range rules {
@@ -85,12 +85,12 @@ func CombinationsToProto(rules []message.CombinationRule) []*pb.MessageCombinati
 	return out
 }
 
-// OutboundDescriptionFromProto 补齐标准格式的 unknown 和 SDK 共用 Schema、例子。
+// OutboundDescriptionFromProto combines adapter declarations with common standard schemas and examples.
 func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDescription {
-	// 1. 以全部标准格式的 unknown 为底稿，保留扩展声明。
+	// 1. Start with all standard formats marked unknown and copy declared extensions.
 	out := &message.OutboundDescription{Formats: message.StandardFormats(), Extensions: messageFormatsFromProto(d.Extensions)}
 
-	// 2. 合并实例声明；仅为未提供的用途、Schema 和例子采用 SDK 默认内容。
+	// 2. Apply declarations for known standard names. Reuse the SDK description, schema or example only when the declaration omits it.
 	for _, declared := range messageFormatsFromProto(d.Formats) {
 		for i, standard := range out.Formats {
 			if standard.Name != declared.Name {
@@ -110,7 +110,7 @@ func OutboundDescriptionFromProto(d *pb.MessageDescription) *message.OutboundDes
 		}
 	}
 
-	// 3. 复制组合说明，使调用方持有独立的格式名称切片。
+	// 3. Copy the combination rules and their format lists for the caller.
 	for _, r := range d.Combinations {
 		out.Combinations = append(out.Combinations, message.CombinationRule{Name: r.Name, Formats: slices.Clone(r.Formats), Description: r.Description, ExampleJSON: json.RawMessage(r.ExampleJson)})
 	}

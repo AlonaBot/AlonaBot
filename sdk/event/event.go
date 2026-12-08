@@ -1,4 +1,9 @@
-// Package event declares standard events, adapter extensions, and Core message filters.
+// Package event declares typed standard and adapter events for SDK registration.
+//
+// Use built-in declarations such as [MessageCreated] when attaching a plugin
+// handler, and [Event] to define a platform event. Core accepts [MessageFilter]
+// on routes for [MessageCreated], [MessageEdited] and [MessageDeleted]. The
+// SDK's OnMessage().Filter builder registers a new-message route.
 package event
 
 import (

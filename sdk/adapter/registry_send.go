@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// checkMessage 检查 Core 授权后的原始来源及平台组合，保留预检状态和安全错误。
+// checkMessage checks formats and extensions and runs the read-only combination callback on the original chain. Core has already checked target access.
 func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (message.SupportStatus, *errcode.Error) {
 	rendered, safe := b.checkChain(raw, target, false)
 	if safe != nil {
@@ -25,7 +25,7 @@ func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, t
 	return b.checkCombination(instance.(I), ctx, convert.SessionFromProto(target), convert.ChainFromProto(raw, target))
 }
 
-// checkCombination 执行冻结的只读回调，保留合法状态与安全错误，拒绝未知状态值。
+// checkCombination calls the frozen check callback, returns unknown when none is registered and rejects invalid statuses.
 func (b *boundAdapter[I]) checkCombination(instance I, ctx context.Context, to string, chain message.Chain) (message.SupportStatus, *errcode.Error) {
 	if b.check == nil {
 		return message.SupportUnknown, nil
@@ -40,9 +40,9 @@ func (b *boundAdapter[I]) checkCombination(instance I, ctx context.Context, to s
 	}
 }
 
-// send 在整链检查后执行整链或逐段发送，保留物理回执及首个安全错误。
+// send checks a chain before dispatching it as a whole or in standalone segments. It returns available platform receipts with any error.
 func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (*message.SendResult, *errcode.Error) {
-	// 1. 在任何发送之前检查结构、支持策略及所有扩展载荷。
+	// 1. Validate the chain and prepare typed extensions before sending anything.
 	rendered, safe := b.checkChain(raw, target, true)
 	if safe != nil {
 		return nil, safe
@@ -54,7 +54,7 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 		return nil, safe
 	}
 
-	// 按钮和受管媒体由 Core 用签发前的原链预检。租约会替换来源类别，签发会补入令牌。
+	// 2. Check combinations here only when Core did not need to preflight the original chain before issuing media leases or button tokens.
 	needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
 	if err != nil {
 		return nil, registryValidationError(err)
@@ -73,7 +73,7 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 		}
 	}
 
-	// 2. 整链发送优先，默认分发负责汇总各实际执行的独立片段。
+	// 3. Prefer the whole-chain sender. Standalone dispatch records each attempted or skipped segment.
 	if safe := sendContextError(ctx); safe != nil {
 		if !b.chain {
 			return sendSegments(instance.(I), ctx, to, operations)
@@ -86,11 +86,11 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	return sendSegments(instance.(I), ctx, to, operations)
 }
 
-// checkChain 按冻结格式和扩展结构检查整链，再返回 Markdown 渲染副本。
-// 资源检查可能规范化 raw 中的扩展 JSON，标准片段保持原值。
-// prepared 表示 Core 已完成来源准入。
+// checkChain checks the chain against frozen formats and validates extension resource structure. It returns the original chain or the Markdown-rendered result.
+// Resource validation walks a clone and leaves raw unchanged.
+// prepared tells the format checker that Core already checked the original media sources.
 func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool) (*pb.MessageChain, *errcode.Error) {
-	// 1. 在通用结构校验前识别无整链实现的附着片段，统一返回 UNSUPPORTED。
+	// 1. Reject attached formats without a whole-chain sender before generic chain and resource validation, so the caller receives Unsupported.
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
 			if segment.GetReference() != nil || segment.GetButtons() != nil {
@@ -105,12 +105,12 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 		return nil, registryValidationError(err)
 	}
 
-	// 2. 使用冻结描述校验格式与策略，已准备的媒体沿用 Core 的来源检查结果。
+	// 2. Check format support and limits. For prepared media, keep Core's decision on the original source.
 	if err := b.definitions.CheckFormats(raw, target, b.formats, prepared); err != nil {
 		return nil, registryValidationError(err)
 	}
 
-	// 3. 原格式通过策略门禁后再渲染，独立 Markdown 交给同一个 TextSender。
+	// 3. Render Markdown after checking its declared format. Standalone dispatch uses the registered TextSender for the rendered segment.
 	rendered, err := markdown.RichChain(raw)
 	if err != nil {
 		return nil, errcode.Unsupported.New(err.Error())
@@ -124,7 +124,7 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 	return rendered, nil
 }
 
-// checkResourceStructure 验证扩展内的原生资源，保留传入引用的账号字段。
+// checkResourceStructure validates resources embedded in extensions without modifying chain.
 func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target *pb.Target) error {
 	attached := func(segment *pb.Segment) error {
 		return validate.AdapterChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, segment}})
@@ -135,7 +135,7 @@ func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target 
 			return attached(&pb.Segment{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}})
 		},
 		Reference: func(reference *pb.ReferenceSegment, _ *pb.Target) error {
-			// 原生句柄没有账号字段；Core 已完成目标授权，这里只补结构校验所需的账号。
+			// A native reference omits the account. Core already authorized the target, so fill it only on the copy used for structure validation.
 			if reference.Target != nil && reference.Target.AccountId == "" {
 				reference.Target.AccountId = target.GetAccountId()
 			}
@@ -147,8 +147,8 @@ func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target 
 	})
 }
 
-// prepareSegments 递归校验扩展 Schema 并解码类型化载荷，返回尚未执行的顶层发送操作。
-// chain 须已通过冻结格式校验；整链 Sender 只准备扩展绑定，其余标准片段交给 SendChain。
+// prepareSegments validates extension payloads, including nested forwards, and returns the top-level operations ready to send.
+// Call it after format validation. With a ChainSender, standard segments are left to SendChain.
 func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I], *errcode.Error) {
 	operations := make([]sendSegment[I], 0, len(chain))
 	for _, segment := range chain {
@@ -183,7 +183,7 @@ func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I]
 	return operations, nil
 }
 
-// segmentKey 返回可独立发送的标准片段身份；附着格式和扩展由各自分发路径处理。
+// segmentKey identifies the standard format of a standalone segment or returns the zero key for other segments.
 func segmentKey(segment message.Segment) message.FormatKey {
 	switch segment.(type) {
 	case message.TextSegment:
@@ -205,7 +205,7 @@ func segmentKey(segment message.Segment) message.FormatKey {
 	}
 }
 
-// registryValidationError 保留共享格式校验的错误码；一般资源解码错误以参数无效返回。
+// registryValidationError preserves shared validation codes and maps other resource errors to [errcode.InvalidArgument].
 func registryValidationError(err error) *errcode.Error {
 	var validation *validate.Error
 	if errors.As(err, &validation) {

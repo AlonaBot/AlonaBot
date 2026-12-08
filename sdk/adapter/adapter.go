@@ -6,7 +6,7 @@
 // and [Registry.WithCheck] registers read-only checks for message combinations.
 // [Core] delivers events and cursors to the host and reads outbound media.
 // Instance configuration is supplied at startup. sdk.RunAdapter owns the lifecycle.
-// [HTTPRegistrar] declares component HTTP routes whose listener is managed by the session.
+// [HTTPRegistrar] declares component HTTP routes whose listener is managed by the Session.
 package adapter
 
 import (
@@ -18,31 +18,76 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
-// Account 保存已经平台验证的账号身份。
+// Account contains the account identity verified by the platform.
 type Account struct {
 	ID          string
-	DisplayName string // 空值表示平台没有提供展示名
-	Username    string // 平台上可寻址的账号标识；空值表示平台没有用户名
+	DisplayName string // Empty when the platform supplies no display name.
+	Username    string // Addressable username, if the platform supplies one.
 }
 
-// StartRequest 携带实例配置与 Core 已保存的不透明游标。
+// StartRequest carries instance settings and the last opaque receive cursor stored by Core.
 type StartRequest struct {
 	InstanceID string
-	ConfigJSON []byte // 含凭证，只在实例启动时使用
+	ConfigJSON []byte // May contain credentials. Use it to start the instance.
 	Cursor     []byte
 }
 
-// Core 绑定一个实例，交付事件、推进游标、报告致命故障并读取出站媒体。
+// Core connects one adapter instance to its host.
+//
+//	accepted, err := core.Deliver(ctx, incoming, cursor)
+//
+// Use the client passed to Adapter.Start. Keep processing on a nil error even
+// when accepted is false, since Core has already advanced the receive cursor.
 type Core interface {
-	// Deliver 交付事件与游标；accepted=false 表示队列满而丢弃，游标已持久化，Adapter 不重放。
+	// Deliver submits an event and its cursor. Set the event's adapter, instance
+	// and account IDs to the values for this instance. If the event has a SID,
+	// it must identify this instance and match the event's ChatType. If Actor
+	// is present, its AdapterInstanceID must match too. An identity mismatch
+	// returns [errcode.InvalidArgument].
+	//
+	// Core stores cursor before queueing the event. A nil cursor stores an
+	// empty cursor and can replace the previous one. If err is nil and accepted
+	// is false, the queue was full and the cursor was saved. Do not replay the
+	// dropped event.
 	Deliver(ctx context.Context, ev *message.Event, cursor []byte) (accepted bool, err error)
-	// SaveCursor 保存没有事件时推进的接收游标。
+	// SaveCursor persists a receive cursor when there is no event to deliver.
+	// A nil cursor stores an empty cursor.
 	SaveCursor(ctx context.Context, cursor []byte) error
-	// ReportFailure 关闭实例交付入口；调用后 Deliver 返回错误。
+	// ReportFailure closes delivery and cursor writes before reporting a fatal
+	// instance error. They stay closed if reporting returns an error.
 	ReportFailure(ctx context.Context, safe *errcode.Error) error
-	// ReadMedia 读取 Core 为当前 Adapter Session 签发的只读媒体令牌。
+	// ReadMedia reads a chunk using a media token held by this adapter Session.
+	//
+	//	for offset := uint64(0); ; {
+	//		chunk, nextOffset, eof, err := core.ReadMedia(ctx, token, offset, 64<<10)
+	//		if err != nil {
+	//			return err
+	//		}
+	//		if _, err := output.Write(chunk); err != nil {
+	//			return err
+	//		}
+	//		if eof {
+	//			break
+	//		}
+	//		offset = nextOffset
+	//	}
+	//
+	// length must be 1 byte to 1 MiB. An invalid length or an offset past
+	// the file size returns [errcode.InvalidArgument]. An offset at the file
+	// size returns no bytes and eof=true. The last nonempty chunk can also
+	// set eof. A missing token or one owned by another Session returns
+	// [errcode.NotFound].
 	ReadMedia(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error)
-	// MediaURL 为本次发送的只读令牌取得临时 URL；baseURL 为空时使用 Core 配置。
+	// MediaURL resolves a read-only send token to a temporary URL and expiry.
+	//
+	//	mediaURL, expiresAt, err := core.MediaURL(ctx, token, "")
+	//
+	// An empty baseURL uses Core's configured base URL. An override must be
+	// an absolute HTTP(S) URL with a host, or the call returns
+	// [errcode.InvalidArgument]. The token must refer to a file-backed send
+	// lease held by this adapter Session. Otherwise the call returns
+	// [errcode.NotFound]. The URL expires at expiresAt or when Core releases
+	// the send lease, whichever comes first.
 	MediaURL(ctx context.Context, token, baseURL string) (url string, expiresAt time.Time, err error)
 }
 
@@ -52,29 +97,29 @@ type PlatformFileReader interface {
 	ReadPlatformFile(ctx context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error)
 }
 
-// Instance 提供平台账号的身份与生命周期。
+// Instance identifies a platform account and owns its receive lifecycle.
 type Instance interface {
-	// Account 返回平台验证后的账号身份。
+	// Account returns the account identity verified by the platform.
 	Account() Account
-	// Stop 等待平台接收结束；此后 Deliver 和 SaveCursor 返回 FAILED_PRECONDITION。
+	// Stop waits for platform receiving to end. After the SDK closes the instance, Deliver and SaveCursor return [errcode.FailedPrecondition].
 	Stop(ctx context.Context) error
 }
 
-// Adapter 提供平台注册表并创建同类型的账号实例。
+// Adapter exposes the platform registry and starts account instances of type I.
 type Adapter[I Instance] interface {
 	Registry() *Registry[I]
-	// Start 验证凭证与账号并启动接收，Core 客户端在实例停止前有效。
+	// Start verifies the configured account and starts receiving. The Core client belongs to the instance and is valid until shutdown.
 	Start(ctx context.Context, req StartRequest, core Core) (I, error)
 }
 
-// HTTPRegistrar 声明随 Session 托管的路由与配置页面。
-// SDK 在每次启动时调用一次，方法返回后登记器即冻结。
+// HTTPRegistrar declares HTTP routes and pages for the adapter Session.
+// The SDK calls it once per start and freezes the registrar when the callback returns.
 type HTTPRegistrar interface {
-	// RegisterHTTP 同步登记本次 Session 的 HTTP 路由。
+	// RegisterHTTP registers routes synchronously for this Session.
 	RegisterHTTP(web.Registrar)
 }
 
-// NodesReader 读取合并转发资源或同会话消息引用，返回完整递归节点及部分错误。
+// NodesReader expands an inbound forward or a message reference in the same chat. Return any nodes recovered before an error.
 type NodesReader interface {
 	ReadNodes(ctx context.Context, to string, segment message.ForwardSegment) ([]message.ForwardItem, *errcode.Error)
 }

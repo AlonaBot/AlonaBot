@@ -2,7 +2,7 @@ package adapter
 
 import "encoding/json"
 
-// ActionResult 保存动作的类型化结果与平台 JSON 原文。转交结果时优先使用非空的 Raw。
+// ActionResult carries the decoded value and the platform's original JSON. When Raw is nonempty, the registry sends it in preference to encoding Value.
 type ActionResult[R any] struct {
 	Value R
 	Raw   json.RawMessage
@@ -16,12 +16,12 @@ type ActionDefinition[P, R any] interface {
 	EncodeResult(result R) (json.RawMessage, error)
 }
 
-// EventDefinition 提供扩展事件的注册声明。
+// EventDefinition supplies an extension event declaration for registration.
 type EventDefinition interface {
 	Declaration() EventDeclaration
 }
 
-// PermissionDefinition 提供平台权限的注册声明。
+// PermissionDefinition supplies a platform permission declaration for registration.
 type PermissionDefinition interface {
 	Declaration() PermissionDeclaration
 }

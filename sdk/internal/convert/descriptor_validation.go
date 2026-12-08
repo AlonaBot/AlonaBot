@@ -10,16 +10,16 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// ValidateDescriptor 汇总定义推导、身份、重复、Schema 和示例错误。
+// ValidateDescriptor reports declaration inference, identity, duplicate, schema and example errors together.
 func ValidateDescriptor(d *Descriptor) error {
 	var failures []error
 
-	// 1. 按平台标识规则检查 Adapter ID，与安装清单使用同一契约。
+	// 1. Check the adapter ID using the same rules as the package manifest.
 	if err := manifest.CheckAdapterID(d.AdapterID); err != nil {
 		failures = append(failures, fmt.Errorf("invalid adapter id: %w", err))
 	}
 
-	// 2. 独立编码与校验定义，保留来自不同声明的错误。
+	// 2. Encode and check declarations independently so one failure does not hide another.
 	check := func(single *Descriptor) {
 		encoded, err := DescriptorToProto(single)
 		if err != nil {
@@ -31,7 +31,7 @@ func ValidateDescriptor(d *Descriptor) error {
 
 	seen := make(map[string]bool)
 
-	// 名称级判重以 0 作为内部键；versioned 只决定诊断是否展示真实版本。
+	// Use zero as the key version for names that can be registered only once. versioned controls whether the diagnostic displays a version.
 	unique := func(category, name string, version uint32, versioned bool) {
 		key := fmt.Sprintf("%s:%s:%d", category, name, version)
 		if seen[key] {
@@ -50,7 +50,7 @@ func ValidateDescriptor(d *Descriptor) error {
 	}
 
 	for _, event := range d.Events {
-		// Core 每个事件名称只保存一个版本。
+		// Core keeps only one version per event name.
 		unique("event", event.name, 0, false)
 		check(&Descriptor{AdapterID: d.AdapterID, Events: []EventDeclaration{event}})
 	}
@@ -70,7 +70,7 @@ func ValidateDescriptor(d *Descriptor) error {
 		check(&Descriptor{AdapterID: d.AdapterID, Formats: []message.MessageFormat{format}})
 	}
 
-	// 3. 用完整名称集合独立检查权限和组合，扩展仅投影身份。
+	// 3. Check permissions and combinations together against the full name set. Only extension identities are needed here.
 	references := &pb.AdapterDescriptor{AdapterId: d.AdapterID, MessageCombinations: CombinationsToProto(d.Combinations)}
 	for _, permission := range d.Permissions {
 		references.Permissions = append(references.Permissions, &pb.PermissionDeclaration{Name: permission.Name, LabelKey: permission.LabelKey, Implies: permission.Implies})

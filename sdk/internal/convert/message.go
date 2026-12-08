@@ -1,6 +1,6 @@
-// Package convert 在 SDK 的协议边界转换消息、事件、身份、回执与 Adapter 声明。
+// Package convert maps SDK messages, events, identities, receipts and adapter declarations to and from the wire protocol.
 //
-// 公共 SDK 使用 message 与 errcode 类型；本包保留 protobuf 编解码及可选字段语义。
+// The public SDK uses message and errcode types. These converters preserve optional fields and the error details needed by callers.
 package convert
 
 import (
@@ -17,7 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// optional 为非零值分配协议可选字段，零值返回 nil。
+// optional returns a pointer to a nonzero value, or nil for an omitted protobuf field.
 func optional[T comparable](value T) *T {
 	var zero T
 	if value == zero {
@@ -26,7 +26,7 @@ func optional[T comparable](value T) *T {
 	return &value
 }
 
-// timestamp 将非零 Unix 毫秒转成时间，零值表示未提供时间。
+// timestamp converts Unix milliseconds to time. A zero input represents a missing timestamp.
 func timestamp(ms int64) time.Time {
 	if ms == 0 {
 		return time.Time{}
@@ -34,7 +34,7 @@ func timestamp(ms int64) time.Time {
 	return time.UnixMilli(ms)
 }
 
-// milliseconds 将已知时间转成 Unix 毫秒，零时间返回 0。
+// milliseconds returns Unix milliseconds, or zero for a missing timestamp.
 func milliseconds(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
@@ -65,7 +65,7 @@ func RefToProto(ref string) (*pb.Target, string, error) {
 	return target, id, nil
 }
 
-// ErrorFromProto 保留安全错误的数值和文案。
+// ErrorFromProto copies a safe error code and message. A nil error stays nil.
 func ErrorFromProto(e *pb.ErrorInfo) *errcode.Error {
 	if e == nil {
 		return nil
@@ -73,7 +73,7 @@ func ErrorFromProto(e *pb.ErrorInfo) *errcode.Error {
 	return &errcode.Error{Code: errcode.Code(e.Code), Message: e.SafeMessage}
 }
 
-// ErrorToProto 转换 SDK 安全错误。
+// ErrorToProto copies a public SDK error into the protocol envelope. A nil error stays nil.
 func ErrorToProto(e *errcode.Error) *pb.ErrorInfo {
 	if e == nil {
 		return nil
@@ -81,7 +81,7 @@ func ErrorToProto(e *errcode.Error) *pb.ErrorInfo {
 	return &pb.ErrorInfo{Code: pb.ErrorCode(e.Code), SafeMessage: e.Message}
 }
 
-// CapabilitiesFromProto 转换平台能力集合。
+// CapabilitiesFromProto copies capability declarations and their optional text limits.
 func CapabilitiesFromProto(in []*pb.Capability) []message.Capability {
 	var out []message.Capability
 	for _, c := range in {
@@ -94,7 +94,7 @@ func CapabilitiesFromProto(in []*pb.Capability) []message.Capability {
 	return out
 }
 
-// CapabilitiesToProto 转换 SDK 的平台能力集合。
+// CapabilitiesToProto encodes capability declarations and their optional text limits.
 func CapabilitiesToProto(in []message.Capability) []*pb.Capability {
 	var out []*pb.Capability
 	for _, c := range in {
@@ -107,7 +107,7 @@ func CapabilitiesToProto(in []message.Capability) []*pb.Capability {
 	return out
 }
 
-// ContentChain 将单片段归一为链；nil 表示没有内容。
+// ContentChain wraps a single segment as a chain. Nil content yields a nil chain.
 func ContentChain(m message.Content) message.Chain {
 	switch c := m.(type) {
 	case message.Chain:
@@ -119,7 +119,7 @@ func ContentChain(m message.Content) message.Chain {
 	}
 }
 
-// ContentToProto 在显式发送边界拒绝空内容。
+// ContentToProto encodes outbound content and rejects a missing or empty chain.
 func ContentToProto(m message.Content, target *pb.Target) (*pb.MessageChain, error) {
 	c := ContentChain(m)
 	if len(c) == 0 {
@@ -128,42 +128,42 @@ func ContentToProto(m message.Content, target *pb.Target) (*pb.MessageChain, err
 	return chainToProto(c, target, true)
 }
 
-// ChainToProto 保留空链与 absent 的区别，递归转换全部片段。
+// ChainToProto encodes every segment, preserving the distinction between an absent chain and an empty one.
 func ChainToProto(c message.Chain, target *pb.Target) (*pb.MessageChain, error) {
 	return chainToProto(c, target, false)
 }
 
-// chainEncodingError 保留 SDK 错误的显示文本及产生它的本地错误。
+// chainEncodingError carries a public error and the underlying local cause.
 type chainEncodingError struct {
 	public *errcode.Error
 	cause  error
 }
 
-// Error 返回 SDK 错误的既有文案。
+// Error returns the public SDK error text.
 func (e chainEncodingError) Error() string { return e.public.Error() }
 
-// Unwrap 先交付 SDK 错误，再交付原始原因。
+// Unwrap exposes the public error and the original cause in that order.
 func (e chainEncodingError) Unwrap() []error {
 	return []error{e.public, e.cause}
 }
 
-// chainToProto 保留 absent 链并映射共享编码错误，出站时先拒绝 Core 专属来源，再检查标准转发。
-// 任一片段失败时不交付部分协议链，转换后的 SDK 错误与本地原因均可沿错误链读取。
+// chainToProto encodes a chain and preserves absent chains. In outbound mode it rejects Core-only media sources and validates standard forwards.
+// A failed segment yields no chain. SDK errors retain the local encoding or validation cause.
 func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
-	// 1. 公共发送边界在 Session/RPC 前拒绝标准链内的已准备平台文件。
+	// 1. Reject standard platform file handles at the public boundary before any Session or RPC is needed.
 	if outbound {
 		if safe := checkPublicSources(c); safe != nil {
 			return nil, safe
 		}
 	}
 
-	// 2. 由共享模型编码片段，保留 SDK 既有的具体错误类型与文案。
+	// 2. Encode segments using the shared message model. Preserve the local cause alongside InvalidArgument.
 	out, err := native.EncodeChain(c, target, outbound)
 	if err != nil {
 		return nil, chainEncodingError{public: errcode.InvalidArgument.New(err.Error()), cause: err}
 	}
 
-	// 3. 出站标准转发继续校验递归结构；扩展 JSON 沿声明契约交给 Core。
+	// 3. Validate outbound standard forwards recursively. Core checks extension JSON against the target declaration.
 	if outbound {
 		for _, segment := range out.GetSegments() {
 			if segment.GetForward() != nil {
@@ -180,7 +180,7 @@ func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.Messag
 	return out, nil
 }
 
-// checkPublicSources 只检查标准媒体及递归转发，扩展载荷保持其原生 JSON 合同。
+// checkPublicSources rejects platform file handles in standard media, including inside forwards. Core validates extension payloads separately.
 func checkPublicSources(chain message.Chain) *errcode.Error {
 	for _, segment := range chain {
 		var source message.MediaSource
@@ -207,13 +207,13 @@ func checkPublicSources(chain message.Chain) *errcode.Error {
 	return nil
 }
 
-// ImageFromProto 转换命令图片参数。
+// ImageFromProto converts the image bound to a command argument.
 func ImageFromProto(p *pb.ImageSegment) *message.ImageSegment { return native.DecodeImage(p) }
 
-// ChainFromProto 将协议消息转换为原生消息。
+// ChainFromProto decodes the chain using t to resolve message references.
 func ChainFromProto(c *pb.MessageChain, t *pb.Target) message.Chain { return native.DecodeChain(c, t) }
 
-// MediaRefFromProto 转换上传回执与范围。
+// MediaRefFromProto decodes the upload receipt and copies its scope. A nil receipt stays nil.
 func MediaRefFromProto(m *pb.MediaRef) *message.MediaRef {
 	if m == nil {
 		return nil
@@ -225,7 +225,7 @@ func MediaRefFromProto(m *pb.MediaRef) *message.MediaRef {
 	return out
 }
 
-// MediaRefToProto 转换媒体范围，目标账号与实例由 Core 负责补齐。
+// MediaRefToProto encodes a media reference and its scope. Core binds the account and platform for each target.
 func MediaRefToProto(m *message.MediaRef) (*pb.MediaRef, error) {
 	if m == nil {
 		return nil, nil

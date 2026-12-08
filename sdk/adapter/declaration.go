@@ -9,25 +9,31 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
-// ExtensionDeclaration 保存 Extension 从 Go 载荷类型推导的声明。
+// ExtensionDeclaration holds a platform format declaration derived from a Go payload type.
 type ExtensionDeclaration = convert.ExtensionDeclaration
 
-// Extension 声明平台专有片段，T 须为结构体；推导错误在 RunAdapter 注册前报告。
+// Extension derives a declaration for a platform-specific message segment.
+//
+//	receipt := adapter.Extension[Receipt]("shop.receipt", 1)
+//
+// T must be a struct. [Descriptor.Validate] reports schema errors before
+// registration. To register a typed sender, use [message.ExtensionFormat]
+// with [Handle] and [Registry.Messages].
 func Extension[T any](name string, version uint32) ExtensionDeclaration {
 	return convert.DeclareExtension[T](name, version)
 }
 
-// EventDeclaration 保留 event.Definition 从 Go 载荷类型推导的声明身份。
+// EventDeclaration describes an adapter event and the schema of its Go payload.
 type EventDeclaration = event.Declaration
 
-// PermissionDeclaration 保存平台权限、隐含权限与展示文案键。
+// PermissionDeclaration describes a platform permission, its implied permissions and its display label key.
 type PermissionDeclaration = permission.Declaration
 
-// Descriptor 保存 Adapter 的能力、片段、权限、事件与动作声明。
+// Descriptor describes the capabilities and platform definitions an adapter registers with Core.
 type Descriptor struct {
 	AdapterID    string
-	Formats      []message.MessageFormat   // 标准格式的实际支持情况；省略的格式在查询时为 unknown。
-	Combinations []message.CombinationRule // 供调用方查询的编排说明；Adapter 须在预检与发送中执行实际规则。
+	Formats      []message.MessageFormat   // Support declared for standard formats. An omitted format is reported as unknown by format queries.
+	Combinations []message.CombinationRule // Rules advertised to callers. The adapter enforces them in its preflight and send paths.
 	Capabilities []message.Capability
 	Extensions   []ExtensionDeclaration
 	Permissions  []PermissionDeclaration
@@ -35,9 +41,9 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
-// clone 复制声明及其可变切片、格式字段和限额，供每个 Session 保存独立视图。
+// clone returns an independent descriptor for a Session, copying mutable format, capability and permission fields.
 func (d Descriptor) clone() Descriptor {
-	// 1. 标准格式与组合说明复制全部可变字段。
+	// 1. Copy formats and combination rules so later registrations cannot change this snapshot.
 	d.Formats = slices.Clone(d.Formats)
 	for i, f := range d.Formats {
 		f.SchemaJSON = slices.Clone(f.SchemaJSON)
@@ -55,7 +61,7 @@ func (d Descriptor) clone() Descriptor {
 		d.Combinations[i] = rule
 	}
 
-	// 2. 能力限额和权限隐含关系独立复制，类型化声明保留不可变定义。
+	// 2. Copy capability limits and implied permissions. Typed declarations contain immutable values.
 	d.Capabilities = slices.Clone(d.Capabilities)
 	for i := range d.Capabilities {
 		d.Capabilities[i].TextLimit = cloneLimit(d.Capabilities[i].TextLimit)
@@ -70,7 +76,11 @@ func (d Descriptor) clone() Descriptor {
 	return d
 }
 
-// Validate 汇总平台声明的重复、名称归属、Schema 与示例错误。HTTP 路由由启动流程单独校验。
+// Validate reports duplicate declarations, invalid names, invalid schemas and invalid examples.
+//
+//	err := descriptor.Validate()
+//
+// The SDK checks HTTP route registration separately.
 func (d *Descriptor) Validate() error {
 	return convert.ValidateDescriptor(&convert.Descriptor{
 		AdapterID: d.AdapterID, Formats: d.Formats, Combinations: d.Combinations,

@@ -6,11 +6,12 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// SID identifies a conversation on one adapter instance.
+// SID builds a chat identifier for an adapter instance.
 //
 //	to := message.SID(c.Instance(), message.ChatPrivate, userID, "")
 //
-// chatID is the platform conversation ID. QQ group member_openid values may
+// chatID is the platform chat ID. Pass an empty threadID for a chat without a
+// topic. QQ group member_openid values may
 // differ from the user_openid required for private messages.
 // An unrecognized chat type yields a malformed session, which ParseSID rejects.
 func SID(instance string, chatType ChatType, chatID, threadID string) string {
@@ -25,7 +26,7 @@ func SID(instance string, chatType ChatType, chatID, threadID string) string {
 //
 //	instance, chatType, chat, topic, err := message.ParseSID(sid)
 //
-// Malformed session strings return INVALID_ARGUMENT.
+// Malformed SIDs return [errcode.InvalidArgument].
 func ParseSID(sid string) (string, ChatType, string, string, error) {
 	instance, chatType, chatID, threadID, err := native.ParseSID(sid)
 	if err != nil {
@@ -43,7 +44,7 @@ func Ref(sid, platformMessageID string) string { return native.Ref(sid, platform
 //
 //	sid, id, err := message.ParseRef(ref)
 //
-// Malformed message references return INVALID_ARGUMENT.
+// Malformed message references return [errcode.InvalidArgument].
 func ParseRef(ref string) (string, string, error) {
 	sid, id, err := native.ParseRef(ref)
 	if err != nil {
@@ -52,10 +53,18 @@ func ParseRef(ref string) (string, string, error) {
 	return sid, id, nil
 }
 
-// UID 拼接平台用户身份，保留用户 ID 中的冒号。
+// UID joins an adapter ID and a platform user ID, preserving colons in the user ID.
+//
+//	uid := message.UID("telegram", "12345")
+//
+// Pass an adapter ID rather than an instance ID. Use [ParseUID] to validate an existing string.
 func UID(adapterID, externalUserID string) string { return native.UID(adapterID, externalUserID) }
 
-// ParseUID 拆分用户身份并校验 Adapter 名称。
+// ParseUID splits a user identity string at its first colon.
+//
+//	adapterID, userID, err := message.ParseUID("telegram:12345")
+//
+// An invalid adapter ID or empty user ID returns [errcode.InvalidArgument].
 func ParseUID(uid string) (adapterID, externalUserID string, err error) {
 	adapterID, externalUserID, err = native.ParseUID(uid)
 	if err != nil {

@@ -35,10 +35,14 @@ func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
 //
 //	p.OnMessage().Rule(rule.FromAdapters(telegram.New)).Handle(reply)
 //
-// Each constructor and its Registry method are called once to obtain the ID.
+// Constructors run in order. A nil constructor, nil adapter interface or nil
+// registry returns a nil rule immediately. For each non-nil adapter interface,
+// Registry runs once, including when the interface holds a typed nil pointer.
+// Constructor and Registry panics propagate. [FromAdapterIDs] validates the
+// IDs after collection.
+//
 // Go infers I from the return type. Combine constructors for different instance
-// types with separate calls and [Any]. Nil constructors, Adapters or registries
-// and invalid IDs produce a nil rule. Constructor and Registry panics propagate.
+// types with separate calls and [Any].
 func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I]) sdk.Rule {
 	ids := make([]string, 0, len(constructors))
 	for _, constructor := range constructors {
@@ -64,7 +68,8 @@ func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I])
 //
 //	p.OnMessage().Rule(rule.FromAdapterIDs("telegram", "onebot11")).Handle(reply)
 //
-// The rule copies ids. An empty list never matches, and registration rejects invalid IDs.
+// An invalid ID returns a nil rule, which SDK registration rejects. A valid
+// rule copies ids, and an empty list never matches.
 func FromAdapterIDs(ids ...string) sdk.Rule {
 	for _, id := range ids {
 		if manifest.CheckAdapterID(id) != nil {

@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// sendSegments 依次执行独立片段，保留每次回执；错误、取消或未完全接受后，其余片段标为未尝试。
+// sendSegments sends standalone segments in order and preserves partial receipts. It marks later segments unattempted after cancellation, an error or an incomplete send.
 func sendSegments[I Instance](instance I, ctx context.Context, to string, operations []sendSegment[I]) (*message.SendResult, *errcode.Error) {
 	receipt := NewReceipt(to)
 	var acceptedAt time.Time
@@ -19,7 +19,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 	var confirmedPartialIDs []string
 	primary := ""
 	for index, send := range operations {
-		// 1. 每次物理发送前检查取消；已执行片段保留实际能力与最新接受时间。
+		// 1. Check cancellation before attempting the next standalone segment.
 		if safe := sendContextError(ctx); safe != nil {
 			firstError = safe
 			for next := index; next < len(operations); next++ {
@@ -31,7 +31,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 		result, safe := send(instance, ctx, to)
 		parts := segmentParts(result)
 		if result != nil {
-			// Sender 的顶层 partial ID 明确确认了投递；unknown 物理部件本身没有这项保证。
+			// A partial result without operation details still confirms these IDs at the send level.
 			if result.Status == message.SendPartial && len(result.PartResults) == 0 {
 				confirmedPartialIDs = slices.Clone(result.PlatformMessageIDs)
 				if len(confirmedPartialIDs) == 0 && result.PrimaryPlatformMessageID != "" {
@@ -56,7 +56,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 			}
 		}
 
-		// 2. 平台已给出的部件错误保留原值；只有单独返回的错误才关联到失败部件。
+		// 2. Record the platform's results against this segment. Attach a separately returned error only when the parts contain no error of their own.
 		if safe != nil && !slices.ContainsFunc(parts, func(part message.PartResult) bool { return part.Error != nil }) {
 			for i := range parts {
 				if parts[i].Status == message.PartRejected || parts[i].Status == message.PartUnknown {
@@ -83,7 +83,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 			continue
 		}
 
-		// 3. 补齐剩余片段，独立保留平台返回的原错误。
+		// 3. Mark the remaining segments unattempted and keep the failure that stopped the loop.
 		firstError = safe
 		for next := index + 1; next < len(operations); next++ {
 			receipt.MarkNotAttempted([]uint32{uint32(next)})
@@ -91,7 +91,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 		break
 	}
 
-	// 汇总物理记录后保留 Sender 给出的首个主 ID 与原始错误。
+	// Finalize the receipt with any IDs confirmed only at the send level and the first primary ID.
 	result, safe := receipt.Result(acceptedAt, capabilities)
 	for _, id := range confirmedPartialIDs {
 		if !slices.Contains(result.PlatformMessageIDs, id) {
@@ -110,7 +110,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 	return result, safe
 }
 
-// segmentParts 保留平台物理明细；缺少明细的部分成功以未知部件保留已确认 ID。
+// segmentParts returns the platform's operation details, or represents a send without details as one operation. A partial send has an unknown operation status and may still carry confirmed IDs.
 func segmentParts(result *message.SendResult) []message.PartResult {
 	if result == nil {
 		return []message.PartResult{{Status: message.PartRejected}}
@@ -132,7 +132,7 @@ func segmentParts(result *message.SendResult) []message.PartResult {
 	return []message.PartResult{part}
 }
 
-// sendContextError 将实际取消或到期转换为既有 SDK 错误码，未结束时返回 nil。
+// sendContextError returns the public deadline or cancellation error, or nil while ctx is active.
 func sendContextError(ctx context.Context) *errcode.Error {
 	if err := ctx.Err(); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
