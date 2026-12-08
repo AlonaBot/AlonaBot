@@ -2,7 +2,7 @@ package migration
 
 import "encoding/json"
 
-// 这些表结构对应版本 6 执行时的列与主键，业务模型的后续修订不参与历史转换。
+// 这些表结构对应版本 5 执行时的列与主键，业务模型的后续修订不参与历史转换。
 
 type profileSession struct {
 	Instance string `json:"instance"`
@@ -92,7 +92,7 @@ type commandMenuPosition struct {
 // TableName 指定菜单位置表。
 func (commandMenuPosition) TableName() string { return "command_menu_position" }
 
-// commandMenuKey 按版本 6 的完整字段顺序编码菜单主键，保留空字段的位置。
+// commandMenuKey 按版本 5 的完整字段顺序编码菜单主键，保留空字段的位置。
 func commandMenuKey(parts ...string) string {
 	encoded, _ := json.Marshal(parts) // 字符串切片始终可编码。
 	return string(encoded)
