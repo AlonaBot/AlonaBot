@@ -119,13 +119,42 @@ func ContentChain(m message.Content) message.Chain {
 	}
 }
 
-// ContentToProto encodes outbound content and rejects a missing or empty chain.
+// ContentToProto encodes content for a Core send, validating its public sources and standard forwards.
 func ContentToProto(m message.Content, target *pb.Target) (*pb.MessageChain, error) {
 	c := ContentChain(m)
-	if len(c) == 0 {
+	if safe := checkPublicSources(c); safe != nil {
+		return nil, safe
+	}
+	out, err := encodeOutboundChain(c, target)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, segment := range out.GetSegments() {
+		if segment.GetForward() != nil {
+			if err := validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{segment}}); err != nil {
+				var validation *validate.Error
+				if errors.As(err, &validation) {
+					return nil, chainEncodingError{public: errcode.Code(validation.Code).New(validation.Message), cause: err}
+				}
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// EncodeOutboundContent encodes a nonempty outbound chain. The caller validates its resources before dispatch.
+func EncodeOutboundContent(m message.Content, target *pb.Target) (*pb.MessageChain, error) {
+	return encodeOutboundChain(ContentChain(m), target)
+}
+
+// encodeOutboundChain rejects empty content and encodes it without inbound snapshots.
+func encodeOutboundChain(chain message.Chain, target *pb.Target) (*pb.MessageChain, error) {
+	if len(chain) == 0 {
 		return nil, errcode.InvalidArgument.New("message chain must not be empty")
 	}
-	return chainToProto(c, target, true)
+	return chainToProto(chain, target, true)
 }
 
 // ChainToProto encodes every segment, preserving the distinction between an absent chain and an empty one.
@@ -147,35 +176,12 @@ func (e chainEncodingError) Unwrap() []error {
 	return []error{e.public, e.cause}
 }
 
-// chainToProto encodes a chain and preserves absent chains. In outbound mode it rejects Core-only media sources and validates standard forwards.
-// A failed segment yields no chain. SDK errors retain the local encoding or validation cause.
+// chainToProto encodes a chain and preserves absent chains. Outbound encoding omits inbound snapshots.
+// A failed segment yields no chain and keeps the underlying encoding error.
 func chainToProto(c message.Chain, target *pb.Target, outbound bool) (*pb.MessageChain, error) {
-	// 1. Reject standard platform file handles at the public boundary before any Session or RPC is needed.
-	if outbound {
-		if safe := checkPublicSources(c); safe != nil {
-			return nil, safe
-		}
-	}
-
-	// 2. Encode segments using the shared message model. Preserve the local cause alongside InvalidArgument.
 	out, err := native.EncodeChain(c, target, outbound)
 	if err != nil {
 		return nil, chainEncodingError{public: errcode.InvalidArgument.New(err.Error()), cause: err}
-	}
-
-	// 3. Validate outbound standard forwards recursively. Core checks extension JSON against the target declaration.
-	if outbound {
-		for _, segment := range out.GetSegments() {
-			if segment.GetForward() != nil {
-				if err := validate.Chain(&pb.MessageChain{Segments: []*pb.Segment{segment}}); err != nil {
-					var validation *validate.Error
-					if errors.As(err, &validation) {
-						return nil, chainEncodingError{public: errcode.Code(validation.Code).New(validation.Message), cause: err}
-					}
-					return nil, err
-				}
-			}
-		}
 	}
 	return out, nil
 }

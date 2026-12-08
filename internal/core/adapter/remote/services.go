@@ -145,8 +145,8 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 	if _, known := pb.ChatType_name[int32(ev.ChatType)]; !known || (ev.Target == nil && ev.ChatType != pb.ChatType_CHAT_TYPE_UNSPECIFIED) {
 		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "chat_type must be known and requires target")
 	}
-	if !adapterEventPayload(ev) && validate.IsEventType(ev.GetEventType()) {
-		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unsupported adapter event type or mismatched payload")
+	if err := wire.ValidateAdapterEvent(ev); err != nil {
+		return serviceError(err.Code, err.Message)
 	}
 	if target := ev.Target; target != nil {
 		if target.AdapterId != p.opt.AdapterID || target.AdapterInstanceId != id || target.AccountId != entry.account {
@@ -215,26 +215,4 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 	}
 	return serviceResponse(&pb.AdapterDeliverResponse{Accepted: err == nil})
-}
-
-// adapterEventPayload 只接受平台事件，并核对类型与载荷的唯一分支。
-func adapterEventPayload(ev *pb.Event) bool {
-	switch ev.EventType {
-	case "message.created":
-		return ev.GetEventPayload().GetMessageCreated() != nil
-	case "message.edited":
-		return ev.GetEventPayload().GetMessageEdited() != nil
-	case "message.deleted":
-		return ev.GetEventPayload().GetMessageDeleted() != nil
-	case "button.clicked":
-		return ev.GetEventPayload().GetButtonClicked() != nil
-	case "member.joined":
-		return ev.GetEventPayload().GetMemberJoined() != nil
-	case "member.left":
-		return ev.GetEventPayload().GetMemberLeft() != nil
-	case "reaction.added":
-		return ev.GetEventPayload().GetReactionAdded() != nil
-	default:
-		return false
-	}
 }

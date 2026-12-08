@@ -2,6 +2,7 @@
 
 ### Added
 
+- `adapter.NewBot` starts a platform account directly from Go. It supports SID-based sends, incoming event callbacks, persisted receive cursors, and an HTTP handler for notifications, platform actions, and callbacks. When the account is configured in code, `Run` opens HTTP only if `Listen(addr, token)` is set.
 - Each chat in `GET /api/v2/chats` includes its platform as `adapter_id`. Admin clients can identify the platform of a chat after its bot instance is removed from the configuration.
 
 - Core saves command, event, scheduled, and derived call spans in a dedicated trace database. Spans are captured independently of the log level, and contextual SDK `slog` calls carry trace identifiers. Tracing follows the file logging switch. Raw logs and trace storage each use a separate `log.file.max_total` budget, for a combined retention limit of twice that value. See [call tracing](../../docs/agent/reference/management/logs.md#调用追踪).

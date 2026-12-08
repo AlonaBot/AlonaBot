@@ -208,3 +208,21 @@ func canonicalHTTPPath(raw string) bool {
 	}
 	return strings.HasPrefix(raw, "/") && canonical == raw && !strings.ContainsAny(raw, "?#") && !strings.Contains(raw, "..")
 }
+
+// MatchHTTP selects the longest exact or slash-terminated route for method.
+// The second result reports a path match even when the method is absent.
+func MatchHTTP(routes []HTTPRoute, method, path string) (*HTTPRoute, bool) {
+	var selected *HTTPRoute
+	pathExists := false
+	for i := range routes {
+		candidate := &routes[i]
+		if path != candidate.Path && (!strings.HasSuffix(candidate.Path, "/") || !strings.HasPrefix(path, candidate.Path)) {
+			continue
+		}
+		pathExists = true
+		if method == candidate.Method && (selected == nil || len(candidate.Path) > len(selected.Path)) {
+			selected = candidate
+		}
+	}
+	return selected, pathExists
+}

@@ -12,8 +12,9 @@ import (
 )
 
 // DataDir returns the persistent data directory for the component that owns ctx.
-// Pass a handler or lifecycle context, or one derived from it. Standalone
-// components can use the default session. Calling before readiness panics.
+// Pass a handler or lifecycle context, or one derived from it. A standalone
+// bot supplies its directory to adapter Start and callbacks. Component
+// processes can use their default Session. A missing ready context panics.
 //
 // See [Save files].
 //

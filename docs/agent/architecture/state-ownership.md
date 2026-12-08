@@ -6,6 +6,7 @@
 | 安装、代次、Active、启用状态、配置修订与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
 | Profile、字段覆盖、插件开关、工具、平台设置、会话指定与访问名单 | `state/profile` |
 | 聊天目录、命令菜单、Adapter 游标 | `state/chat` |
+| 独立 Bot 的接收游标 | `sdk/adapter` 在 `<data_dir>/.alonabot-cursors/<adapter>/<instance>.cursor` 保存不透明游标。启动读取前独占同目录的 `.cursor.lock` 文件，停机排空后释放锁。`OnEvent` 返回后原子替换游标。临时数据目录由 Bot 清理。 |
 | 命令策略、全局拒绝、工具策略 | `state/policy` |
 | 静态任务状态、动态任务 | `state/schedule` |
 | 组件会话历史 | `state/conversation` |
