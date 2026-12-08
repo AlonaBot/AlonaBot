@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -188,7 +189,7 @@ func (s *Scheduler) cancel(ctx context.Context, pluginID string, plugin *pluginJ
 	js := plugin.tasks[key]
 	err := s.store.DeleteTask(ctx, pluginID, key.name, key.key)
 	if err != nil {
-		if !errors.Is(err, state.ErrNotFound) {
+		if !errors.Is(err, database.ErrNotFound) {
 			return storageFailure(pluginID, err)
 		}
 		if js == nil || js.running == nil {

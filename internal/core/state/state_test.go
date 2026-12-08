@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 )
 
@@ -53,9 +54,16 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.ReadPragmas(ctx)
-	if err != nil || p != (Pragmas{"wal", 2, 1, 5000}) {
-		t.Fatalf("PRAGMA values %+v, %v", p, err)
+	for _, pragma := range []struct{ name, want string }{
+		{"journal_mode", "wal"},
+		{"synchronous", "2"},
+		{"foreign_keys", "1"},
+		{"busy_timeout", "5000"},
+	} {
+		var got string
+		if err := s.db.WithContext(ctx).Raw("PRAGMA " + pragma.name).Scan(&got).Error; err != nil || got != pragma.want {
+			t.Fatalf("PRAGMA %s = %q, want %q: %v", pragma.name, got, pragma.want, err)
+		}
 	}
 	if err := s.AddInstall(ctx, Install{Role: RolePlugin, PluginID: "demo", Source: "local", Entrypoint: "bin/demo", BuildDigest: []byte{1}}); err != nil {
 		t.Fatal(err)
@@ -68,7 +76,7 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 		t.Fatalf("records lost after reopening: %+v %v", in, err)
 	}
 	var v int
-	if err := s2.db.Model(&schemaVersion{}).Select("version").Scan(&v).Error; err != nil || v != len(migrations) {
+	if err := s2.db.Table("schema_version").Select("version").Scan(&v).Error; err != nil || v != 6 {
 		t.Fatalf("schema version = %d, %v", v, err)
 	}
 }
@@ -77,7 +85,7 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 func TestSecondCoreRejectedInProcess(t *testing.T) {
 	dir := t.TempDir()
 	mustOpen(t, dir)
-	if _, err := Open(context.Background(), dir); !errors.Is(err, ErrDataDirLocked) {
+	if _, err := Open(context.Background(), dir); !errors.Is(err, database.ErrDataDirLocked) {
 		t.Fatalf("second Core on the same data_dir should be rejected, got %v", err)
 	}
 }
@@ -95,7 +103,7 @@ func TestSecondCoreRejectedAcrossProcesses(t *testing.T) {
 	if line, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || line != "opened\n" {
 		t.Fatalf("child Core failed to open: %q %v", line, err)
 	}
-	if _, err := Open(context.Background(), dir); !errors.Is(err, ErrDataDirLocked) {
+	if _, err := Open(context.Background(), dir); !errors.Is(err, database.ErrDataDirLocked) {
 		t.Fatalf("should be rejected while another process holds data_dir, got %v", err)
 	}
 	_ = stdin.Close()
@@ -150,8 +158,8 @@ func TestCommitActiveChecksExpectedOld(t *testing.T) {
 	if g, _ := s.Active(ctx, "a"); g != "a-g2" {
 		t.Fatalf("a failed commit should not change Active, got %q", g)
 	}
-	if err := s.CommitActive(ctx, "nope", "", "a-g3"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("an uninstalled plugin should return ErrNotFound, got %v", err)
+	if err := s.CommitActive(ctx, "nope", "", "a-g3"); !errors.Is(err, database.ErrNotFound) {
+		t.Fatalf("an uninstalled plugin should return database.ErrNotFound, got %v", err)
 	}
 	if err := s.SetEnabled(ctx, "a", true); err != nil {
 		t.Fatal(err)
@@ -183,14 +191,14 @@ func TestCorruptStateNotRebuilt(t *testing.T) {
 	for name, prepare := range cases {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, stateFile)
+			path := filepath.Join(dir, database.StateFile)
 			prepare(t, path)
 			before, _ := os.ReadFile(path)
 			_, err := Open(context.Background(), dir)
 			if err == nil {
 				t.Fatal("a corrupted or foreign state database should not open")
 			}
-			if errors.Is(err, ErrDataDirLocked) {
+			if errors.Is(err, database.ErrDataDirLocked) {
 				t.Fatalf("failure should not be caused by the lock: %v", err)
 			}
 			after, _ := os.ReadFile(path)
@@ -198,7 +206,7 @@ func TestCorruptStateNotRebuilt(t *testing.T) {
 				t.Fatal("state database file was rewritten (recreating as empty is not allowed)")
 			}
 			// 打开失败必须释放 core.lock，否则管理员无法修复后重试。
-			if _, err2 := Open(context.Background(), dir); errors.Is(err2, ErrDataDirLocked) {
+			if _, err2 := Open(context.Background(), dir); errors.Is(err2, database.ErrDataDirLocked) {
 				t.Fatal("core.lock was not released after a failed open")
 			}
 		})
@@ -212,7 +220,7 @@ func TestNewerSchemaRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Model(&schemaVersion{}).Updates(&schemaVersion{Version: 99}).Error; err != nil {
+	if err := s.db.Session(&gorm.Session{AllowGlobalUpdate: true}).Table("schema_version").Update("version", 99).Error; err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

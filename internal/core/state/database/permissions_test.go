@@ -1,6 +1,6 @@
 //go:build unix
 
-package state
+package database_test
 
 import (
 	"os"
@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 // TestStateFilePermissions 在独立进程的 umask 022 下核对真实 SQLite 及其 WAL/SHM 权限。
@@ -22,15 +25,15 @@ func TestStateFilePermissions(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
-	store, err := Open(t.Context(), dir)
+	store, err := state.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddInstall(t.Context(), Install{Role: RolePlugin, PluginID: "permissions", Source: "local", Entrypoint: "plugin", BuildDigest: []byte{1}}); err != nil {
-		store.Close()
+	if err := store.AddInstall(t.Context(), state.Install{Role: state.RolePlugin, PluginID: "permissions", Source: "local", Entrypoint: "plugin", BuildDigest: []byte{1}}); err != nil {
+		_ = store.Close()
 		t.Fatal(err)
 	}
-	for _, name := range []string{stateFile, stateFile + "-wal", stateFile + "-shm"} {
+	for _, name := range []string{database.StateFile, database.StateFile + "-wal", database.StateFile + "-shm"} {
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
 			t.Error(err)
@@ -43,13 +46,13 @@ func TestStateFilePermissions(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, stateFile)
+	path := filepath.Join(dir, database.StateFile)
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rejected, err := Open(t.Context(), dir)
+	rejected, err := state.Open(t.Context(), dir)
 	if err == nil {
-		rejected.Close()
+		_ = rejected.Close()
 		t.Fatal("unsafe state permissions were accepted")
 	}
 	if !strings.Contains(err.Error(), path) {
@@ -63,7 +66,7 @@ func TestStateFilePermissions(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 纠正测试文件后可再次取得 core.lock，证明失败路径释放了锁和数据库连接。
-	reopened, err := Open(t.Context(), dir)
+	reopened, err := state.Open(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}

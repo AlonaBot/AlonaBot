@@ -34,6 +34,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
@@ -280,7 +281,7 @@ func failure(err error) error {
 	var coded interface{ Code() pb.ErrorCode }
 	if errors.As(err, &coded) {
 		code = coded.Code()
-	} else if errors.Is(err, state.ErrNotFound) {
+	} else if errors.Is(err, database.ErrNotFound) {
 		code = pb.ErrorCode_ERROR_CODE_NOT_FOUND
 	}
 	return &validate.Error{Code: code, Message: err.Error()}

@@ -32,10 +32,10 @@ const (
 	noteFile             = "note.txt"
 )
 
-//go:embed notes.sql
+//go:embed migrations/0001_notes.sql
 var notesDDL string
 
-//go:embed note_index.sql
+//go:embed migrations/0002_note_index.sql
 var noteIndexDDL string
 
 type plugin struct {

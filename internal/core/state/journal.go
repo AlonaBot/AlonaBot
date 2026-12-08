@@ -10,6 +10,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -118,11 +119,11 @@ func (s *Store) CreateJournal(ctx context.Context, record Journal) error {
 // committed 只由提交 Active 的事务写入，本入口拒绝该阶段。
 func (s *Store) UpdateJournal(ctx context.Context, record Journal) error {
 	changed := false
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var previous journalRecord
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: record.OpID}).Take(&previous).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrNotFound
+			return database.ErrNotFound
 		}
 		if err != nil {
 			return err
@@ -184,12 +185,12 @@ func logJournal(record Journal) {
 	slog.Debug(fmt.Sprintf("Operation %s for component %s %s", record.OpID, record.PluginID, journalProgress[record.Phase]), "op_id", record.OpID, "plugin_id", record.PluginID, "kind", record.Kind, "phase", record.Phase)
 }
 
-// GetJournal 读取指定操作；缺记录返回 ErrNotFound。
+// GetJournal 读取指定操作；缺记录返回 database.ErrNotFound。
 func (s *Store) GetJournal(ctx context.Context, opID string) (Journal, error) {
 	var row journalRecord
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: opID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Journal{}, ErrNotFound
+		return Journal{}, database.ErrNotFound
 	}
 	return row.record(), err
 }

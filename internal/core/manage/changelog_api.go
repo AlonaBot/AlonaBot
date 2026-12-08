@@ -11,6 +11,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"golang.org/x/text/language"
 )
 
@@ -40,7 +41,7 @@ func (s *Service) packageChangelog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if installed.Uninstalled || installed.Source == state.DevelopmentSource {
-		respond(w, nil, failure(state.ErrNotFound))
+		respond(w, nil, failure(database.ErrNotFound))
 		return
 	}
 	root, err := os.OpenRoot(s.directory(installed))

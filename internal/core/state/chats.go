@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -120,7 +121,7 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 
 // DeleteChat 原子删除聊天目录条目与该实例的单独会话绑定；session 为已校验的完整 sid。
 func (s *Store) DeleteChat(ctx context.Context, key ChatKey, session string) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		if err := tx.Where(clause.Eq{Column: columnProfileInstance, Value: key.InstanceID}).
 			Where(clause.Eq{Column: columnProfileSession, Value: session}).Delete(&ProfileAssignment{}).Error; err != nil {
 			return err

@@ -1,0 +1,112 @@
+// Package migration 升级 Core 状态库，按发布时的表结构转换旧数据。
+//
+// # 包的组成
+//
+// [Apply] 在同一事务内应用待执行的迁移并更新状态库版本。
+package migration
+
+import (
+	"context"
+	_ "embed"
+	"fmt"
+	"log/slog"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"gorm.io/gorm"
+)
+
+// ConfigRevisionSchemaVersion 指定首次持久化独立配置修订的状态库版本。
+const ConfigRevisionSchemaVersion = 4
+
+// schemaVersion 保存当前已完成的状态库版本。
+type schemaVersion struct {
+	Version int `gorm:"column:version"`
+}
+
+// TableName 返回数据库 schema 版本表名。
+func (schemaVersion) TableName() string { return "schema_version" }
+
+//go:embed migrations/0001_initial.sql
+var initialSchema string
+
+//go:embed migrations/0002_command_menu.sql
+var commandMenuSchema string
+
+//go:embed migrations/0003_profile_session_access.sql
+var profileSessionAccessSchema string
+
+//go:embed migrations/0004_config_revision.sql
+var configRevisionSchema string
+
+//go:embed migrations/0005_default_profile_tools.sql
+var defaultProfileToolsSchema string
+
+//go:embed migrations/0006_session_address.sql
+var sessionAddressSchema string
+
+//go:embed migrations/0006_session_address_finish.sql
+var sessionAddressFinish string
+
+// migration 将一个版本的 SQL 与可选的 Go 数据转换放在同一迁移项中。
+type migration struct {
+	schema  string
+	convert func(*gorm.DB) ([]slog.Attr, error)
+}
+
+// migrations 保留已发布的初始迁移，后续结构按下标顺序追加。
+var migrations = []migration{
+	{schema: initialSchema},
+	{schema: commandMenuSchema},
+	{schema: profileSessionAccessSchema},
+	{schema: configRevisionSchema},
+	{schema: defaultProfileToolsSchema},
+	{schema: sessionAddressSchema, convert: migrateSessionAddresses},
+}
+
+// Apply 在同一事务内执行待应用的迁移，新库从版本 0 开始。
+// 已有库须通过只读预检；转换警告仅在提交后记录。
+func Apply(ctx context.Context, db *gorm.DB, fresh bool) error {
+	// 1. 确定已有版本，只应用缺失的迁移。
+	current := 0
+	if !fresh {
+		var version schemaVersion
+		if err := db.WithContext(ctx).Take(&version).Error; err != nil {
+			return fmt.Errorf("read schema version: %w", err)
+		}
+		current = version.Version
+	}
+	if current > len(migrations) {
+		return fmt.Errorf("state database schema version %d is newer than supported version %d", current, len(migrations))
+	}
+	if current == len(migrations) {
+		return nil
+	}
+
+	// 2. 将结构变更、数据转换和版本号更新放在同一事务内。
+	var warnings []slog.Attr
+	err := database.Transaction(ctx, db, func(tx *gorm.DB) error {
+		for v := current; v < len(migrations); v++ {
+			step := migrations[v]
+			if err := tx.Exec(step.schema).Error; err != nil {
+				return fmt.Errorf("migrate state database to version %d: %w", v+1, err)
+			}
+			if step.convert != nil {
+				converted, err := step.convert(tx)
+				if err != nil {
+					return fmt.Errorf("migrate state database to version %d: %w", v+1, err)
+				}
+				warnings = append(warnings, converted...)
+			}
+		}
+		return tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Model(&schemaVersion{}).Update("version", len(migrations)).Error
+	})
+	if err != nil {
+		return err
+	}
+
+	// 3. 仅向管理员公布已经提交的转换记录。
+	for _, warning := range warnings {
+		slog.LogAttrs(ctx, slog.LevelWarn, "Migrated a conversation with unknown chat type. Review the converted entry and remove unnecessary records.", warning)
+	}
+	return nil
+}

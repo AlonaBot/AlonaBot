@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -68,7 +69,7 @@ func (c *Catalog) Register(m *router.Mux) {
 func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.ToolPolicy, error) {
 	// 1. 覆盖独立于当前声明与激活状态，读取失败保留原始错误。
 	p, err := c.store.GetToolPolicy(ctx, pluginID, service)
-	if !errors.Is(err, state.ErrNotFound) {
+	if !errors.Is(err, database.ErrNotFound) {
 		return p, err
 	}
 
@@ -110,7 +111,7 @@ func (c *Catalog) SetPolicy(ctx context.Context, rows ...state.ToolPolicy) error
 		}
 	}
 	err := c.store.SetToolPolicy(ctx, rows...)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return policyError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, err.Error())
 	}
 	return err

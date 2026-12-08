@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 const (
@@ -276,7 +277,7 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 	unlock := s.lock(id)
 	defer unlock()
 	in, err := s.opt.Store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
+	if errors.Is(err, database.ErrNotFound) || err == nil && (in.Uninstalled || in.Source == state.DevelopmentSource) {
 		return nil, "", errStaticNotFound
 	}
 	if err != nil {

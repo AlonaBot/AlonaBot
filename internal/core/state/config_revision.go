@@ -9,19 +9,17 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-// ConfigRevisionSchemaVersion 指定首次持久化独立配置修订的状态库版本。
-const ConfigRevisionSchemaVersion = 4
 
 // ErrStaleConfigRevision 表示配置写入的代次或修订基线已经改变。
 var ErrStaleConfigRevision = errors.New("active configuration changed; stale edit rejected")
 
 // PutPendingConfigRevision 在同一事务中核对代次、修订并保存新客户端的 Pending。
 func (s *Store) PutPendingConfigRevision(ctx context.Context, pending PendingConfig) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var current pluginState
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pending.PluginID}).Take(&current).Error; err != nil {
 			return err
@@ -95,7 +93,7 @@ func (s *Store) CurrentConfig(ctx context.Context, id string) (ConfigRevision, e
 		if active == "" {
 			return ConfigRevision{PluginID: id, ConfigJSON: "{}", SecretPaths: "[]", Corrections: "[]"}, nil
 		}
-		return ConfigRevision{}, ErrNotFound
+		return ConfigRevision{}, database.ErrNotFound
 	}
 	if err != nil {
 		return ConfigRevision{}, err
@@ -181,13 +179,13 @@ func (s *Store) ConfigOperation(ctx context.Context, id, operationID string) (Co
 	var operation ConfigOperation
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: operationID}).Take(&operation).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return operation, ErrNotFound
+		return operation, database.ErrNotFound
 	}
 	if err != nil {
 		return operation, err
 	}
 	if operation.PluginID != id {
-		return ConfigOperation{}, ErrNotFound
+		return ConfigOperation{}, database.ErrNotFound
 	}
 	return operation, nil
 }
@@ -201,7 +199,7 @@ func (s *Store) ConfigOperations(ctx context.Context, id string) ([]ConfigOperat
 
 // CommitConfigOperation 同事务发布有效修订、确认操作并消费 Pending。
 func (s *Store) CommitConfigOperation(ctx context.Context, operation ConfigOperation) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var head activeConfig
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: operation.PluginID}).Take(&head).Error; err != nil {
 			return err
@@ -253,7 +251,7 @@ func (s *Store) CollectConfigRevisions(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	return s.db.WithContext(ctx).Where(clause.And(clause.Eq{Column: columnPluginID, Value: id}, clause.Neq{Column: "revision", Value: current.Revision})).Delete(&ConfigRevision{}).Error
+	return s.db.WithContext(ctx).Where(clause.And(clause.Eq{Column: database.ColumnPluginID, Value: id}, clause.Neq{Column: "revision", Value: current.Revision})).Delete(&ConfigRevision{}).Error
 }
 
 // RewriteFieldResult 记录一次 profile 字段引用清理或替换的影响范围。
@@ -289,7 +287,7 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 		canonicalNew = string(encoded)
 	}
 
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 更新全部非默认 Profile 中匹配的字段覆盖。
 		var overrides []ProfileOverride
 		if err := tx.Where(&ProfileOverride{PluginID: pluginID, Path: path}).Order("profile_id").Find(&overrides).Error; err != nil {

@@ -5,9 +5,20 @@ import (
 	"errors"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+type adapterCursor struct {
+	InstanceID string `gorm:"column:instance_id;primaryKey"`
+	PluginID   string `gorm:"column:plugin_id"`
+	Cursor     []byte `gorm:"column:cursor"`
+	UpdatedAt  int64  `gorm:"column:updated_at;autoUpdateTime:false"` // 毫秒
+}
+
+// TableName 返回 Adapter 实例游标使用的表名。
+func (adapterCursor) TableName() string { return "adapter_cursor" }
 
 // AdapterCursor 读取实例的已持久化游标；没有记录时返回 nil, nil。
 func (s *Store) AdapterCursor(ctx context.Context, instanceID string) ([]byte, error) {
@@ -37,7 +48,7 @@ func (s *Store) ObserveAdapterEvent(ctx context.Context, pluginID, instanceID st
 // recordAdapterEvent 在同一事务内保存需要更新的 Adapter 游标、会话、菜单和成员状态。
 func (s *Store) recordAdapterEvent(ctx context.Context, pluginID, instanceID string, cursor []byte, chat *Chat, menu *CommandMenuChat, membership *bool, saveCursor bool) error {
 	now := time.Now().UTC()
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		if saveCursor {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err

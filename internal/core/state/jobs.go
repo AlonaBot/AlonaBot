@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm/clause"
 )
 
@@ -30,7 +31,7 @@ func (scheduledJob) TableName() string { return "scheduled_job" }
 // Jobs 读取插件的全部静态调度状态。
 func (s *Store) Jobs(ctx context.Context, pluginID string) ([]Job, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	var rows []scheduledJob
 	if err := s.db.WithContext(ctx).Where(&scheduledJob{PluginID: pluginID}).Find(&rows).Error; err != nil {
@@ -46,7 +47,7 @@ func (s *Store) Jobs(ctx context.Context, pluginID string) ([]Job, error) {
 // SaveJob 按稳定键整体保存状态，false 和零间隔也会覆盖。
 func (s *Store) SaveJob(ctx context.Context, job Job) error {
 	if job.PluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if job.JobID == "" {
 		return errors.New("job_id is required")

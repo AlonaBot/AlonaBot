@@ -7,6 +7,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -56,7 +57,7 @@ func taskTime(n int64) time.Time {
 // Tasks 读取该插件的全部实例，name 非空时只读取同名实例。
 func (s *Store) Tasks(ctx context.Context, pluginID, name string) ([]Task, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	var rows []dynamicTask
 	if err := s.db.WithContext(ctx).Where(&dynamicTask{PluginID: pluginID, Name: name}).Find(&rows).Error; err != nil {
@@ -75,12 +76,12 @@ func (s *Store) Tasks(ctx context.Context, pluginID, name string) ([]Task, error
 // SetTask 在同一事务内检查插件总配额并整体替换；替换已有键不占新配额。
 func (s *Store) SetTask(ctx context.Context, task Task, maxTasks int) error {
 	if task.PluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if task.Name == "" || task.Key == "" {
 		return errors.New("task name and key are required")
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var previous dynamicTask
 		err := tx.Where(&dynamicTask{PluginID: task.PluginID, Name: task.Name, Key: task.Key}).Take(&previous).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -103,21 +104,21 @@ func (s *Store) SetTask(ctx context.Context, task Task, maxTasks int) error {
 	})
 }
 
-// DeleteTask 在状态库事务内删除实例；缺失时返回 ErrNotFound。
+// DeleteTask 在状态库事务内删除实例；缺失时返回 database.ErrNotFound。
 func (s *Store) DeleteTask(ctx context.Context, pluginID, name, key string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if name == "" || key == "" {
 		return errors.New("task name and key are required")
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		result := tx.Delete(&dynamicTask{PluginID: pluginID, Name: name, Key: key})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			return ErrNotFound
+			return database.ErrNotFound
 		}
 		return nil
 	})

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -38,20 +39,20 @@ func (generationSecretPath) TableName() string { return "generation_secret_path"
 // AddSecret 创建秘密值版本；引用已存在时返回错误，保留原值。
 func (s *Store) AddSecret(ctx context.Context, secret Secret) error {
 	if secret.PluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	return s.db.WithContext(ctx).Create(&secret).Error
 }
 
-// GetSecret 按引用读取秘密值并核对插件归属；缺失返回 ErrNotFound，越权返回 ErrSecretOwnerMismatch。
+// GetSecret 按引用读取秘密值并核对插件归属；缺失返回 database.ErrNotFound，越权返回 ErrSecretOwnerMismatch。
 func (s *Store) GetSecret(ctx context.Context, pluginID, refID string) (Secret, error) {
 	if pluginID == "" {
-		return Secret{}, errEmptyPluginID
+		return Secret{}, database.ErrEmptyPluginID
 	}
 	var row Secret
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: refID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Secret{}, ErrNotFound
+		return Secret{}, database.ErrNotFound
 	}
 	if err != nil {
 		return Secret{}, err
@@ -65,7 +66,7 @@ func (s *Store) GetSecret(ctx context.Context, pluginID, refID string) (Secret, 
 // ListSecrets 列出指定插件的秘密值版本，供调用方计算未受保护的引用。
 func (s *Store) ListSecrets(ctx context.Context, pluginID string) ([]Secret, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	var rows []Secret
 	err := s.db.WithContext(ctx).Where(&Secret{PluginID: pluginID}).Find(&rows).Error
@@ -75,7 +76,7 @@ func (s *Store) ListSecrets(ctx context.Context, pluginID string) ([]Secret, err
 // DeleteSecrets 删除指定插件中已由调用方确认不受保护的引用，返回删除数；空集合不执行删除。
 func (s *Store) DeleteSecrets(ctx context.Context, pluginID string, refIDs []string) (int, error) {
 	if pluginID == "" {
-		return 0, errEmptyPluginID
+		return 0, database.ErrEmptyPluginID
 	}
 	if len(refIDs) == 0 {
 		return 0, nil
@@ -95,12 +96,12 @@ func (s *Store) SetGenerationConfig(ctx context.Context, generationID, snapshot 
 	if generationID == "" {
 		return errors.New("generation_id is required")
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 按主键读取并检查提交标记，再保存候选快照。
 		var row generation
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("generation %s: %w", generationID, ErrNotFound)
+			return fmt.Errorf("generation %s: %w", generationID, database.ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -137,12 +138,12 @@ func (s *Store) SetDevGenerationConfig(ctx context.Context, generationID, snapsh
 	if !strings.HasPrefix(generationID, DevelopmentGenerationPrefix) {
 		return errors.New("generation_id must have the dev: prefix")
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 核对代次所属安装来源，保留代次身份与提交标记。
 		var row generation
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("generation %s: %w", generationID, ErrNotFound)
+			return fmt.Errorf("generation %s: %w", generationID, database.ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -201,7 +202,7 @@ func (s *Store) GenerationCorrections(ctx context.Context, generationID string) 
 	var row generation
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrNotFound
+		return nil, database.ErrNotFound
 	}
 	if err != nil {
 		return nil, err

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -38,29 +39,29 @@ type AdminSession struct {
 // TableName 指定管理会话表。
 func (AdminSession) TableName() string { return "admin_session" }
 
-// AdminCredential 读取唯一管理凭证；尚未初始化时返回 ErrNotFound。
+// AdminCredential 读取唯一管理凭证；尚未初始化时返回 database.ErrNotFound。
 func (s *Store) AdminCredential(ctx context.Context) (AdminCredential, error) {
 	return readAdminCredential(s.db.WithContext(ctx))
 }
 
-// readAdminCredential 读取唯一管理凭据，将缺失记录映射为 ErrNotFound。
+// readAdminCredential 读取唯一管理凭据，将缺失记录映射为 database.ErrNotFound。
 func readAdminCredential(db *gorm.DB) (AdminCredential, error) {
 	var credential AdminCredential
 	err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: adminCredentialID}).Take(&credential).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return credential, ErrNotFound
+		return credential, database.ErrNotFound
 	}
 	return credential, err
 }
 
 // InitAdminToken 在事务内初始化唯一凭证；已有凭证时失败。updatedAt 使用 Unix 毫秒。
 func (s *Store) InitAdminToken(ctx context.Context, digest []byte, updatedAt int64) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		_, err := readAdminCredential(tx)
 		if err == nil {
 			return errors.New("admin token is already initialized")
 		}
-		if !errors.Is(err, ErrNotFound) {
+		if !errors.Is(err, database.ErrNotFound) {
 			return err
 		}
 		return tx.Create(&AdminCredential{
@@ -70,9 +71,9 @@ func (s *Store) InitAdminToken(ctx context.Context, digest []byte, updatedAt int
 }
 
 // ResetAdminToken 替换摘要、递增认证代次，并在同一事务内撤销全部管理会话。
-// 尚未初始化时返回 ErrNotFound；updatedAt 使用 Unix 毫秒。
+// 尚未初始化时返回 database.ErrNotFound；updatedAt 使用 Unix 毫秒。
 func (s *Store) ResetAdminToken(ctx context.Context, digest []byte, updatedAt int64) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 读出当前代次，再保存新凭证。
 		credential, err := readAdminCredential(tx)
 		if err != nil {
@@ -96,7 +97,7 @@ func (s *Store) CreateAdminSession(ctx context.Context, session AdminSession, no
 	if session.SessionID == "" {
 		return errEmptyAdminSessionID
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		if err := tx.Where(clause.Lte{Column: clause.Column{Name: columnExpiresAt}, Value: now}).Delete(&AdminSession{}).Error; err != nil {
 			return err
 		}
@@ -104,7 +105,7 @@ func (s *Store) CreateAdminSession(ctx context.Context, session AdminSession, no
 	})
 }
 
-// AdminSession 按主键读取会话；没有记录时返回 ErrNotFound。
+// AdminSession 按主键读取会话；没有记录时返回 database.ErrNotFound。
 func (s *Store) AdminSession(ctx context.Context, sessionID string) (AdminSession, error) {
 	if sessionID == "" {
 		return AdminSession{}, errEmptyAdminSessionID
@@ -112,7 +113,7 @@ func (s *Store) AdminSession(ctx context.Context, sessionID string) (AdminSessio
 	var session AdminSession
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: sessionID}).Take(&session).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return session, ErrNotFound
+		return session, database.ErrNotFound
 	}
 	return session, err
 }

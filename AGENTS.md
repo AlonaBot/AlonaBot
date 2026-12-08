@@ -20,7 +20,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 8. 导出声明及所有具名函数、方法（含私有函数和方法）写文档注释，以标识符开头；函数直接说明职责及实际契约，按需写明直接修改的字段、nil 和失败语义，不写「X 是……」或实现流程，任何声明都不以「用于」开头；有意义的同层级阶段用 `// 1. ...` step 注释，写目的与必要顺序；不同逻辑块之间空一行；注释只写现状，不写计划或进度；`sdk/` 的导出函数和方法另写简短用法代码、参数与错误、文档站链接。详见[包文档与注释](docs/agent/standards/comments.md)。
 9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
 10. 只提交覆盖主路径的集成测试、协议编号检查和 `sdk/` 的 `Example`，单元与回归测试写在 `*_local_test.go`，不提交。
-11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件；DDL 放在包内 `*.sql` 用 `//go:embed` 读入。
+11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件。DDL 和迁移表结构见[状态库规范](docs/agent/standards/state-store.md)，SQL 文件遵循[分目录规则](docs/agent/standards/code-structure.md#sql-文件)。
 
 ## 先读什么
 

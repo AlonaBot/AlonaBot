@@ -6,9 +6,18 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+type adapterPermission struct {
+	PluginID          string `gorm:"column:plugin_id;primaryKey"`
+	AdapterInstanceID string `gorm:"column:adapter_instance_id;primaryKey"`
+}
+
+// TableName 返回插件实例发信许可使用的表名。
+func (adapterPermission) TableName() string { return "plugin_adapter_permission" }
 
 type adapterRestriction struct {
 	PluginID string `gorm:"column:plugin_id;primaryKey"`
@@ -29,9 +38,9 @@ func (s *Store) AdapterInstanceAllowed(ctx context.Context, pluginID, instanceID
 // AdapterInstanceAccess 在同一快照中读取插件的许可；全部实例时返回 nil 集合，否则按字典序。
 func (s *Store) AdapterInstanceAccess(ctx context.Context, pluginID string) (all bool, instances []string, err error) {
 	if pluginID == "" {
-		return false, nil, errEmptyPluginID
+		return false, nil, database.ErrEmptyPluginID
 	}
-	err = s.tx(ctx, func(tx *gorm.DB) error {
+	err = database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var restriction adapterRestriction
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&restriction).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -58,14 +67,14 @@ func (s *Store) AdapterInstanceAccess(ctx context.Context, pluginID string) (all
 // all 为 true 时清除收紧与实例行；false 配合空集合时拒绝全部实例。
 func (s *Store) SetAdapterInstanceAccess(ctx context.Context, pluginID string, all bool, instances []string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 确认安装记录，使恢复全部实例的操作同样拒绝未知插件。
 		var installed installation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&installed).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("plugin %s: %w", pluginID, ErrNotFound)
+				return fmt.Errorf("plugin %s: %w", pluginID, database.ErrNotFound)
 			}
 			return err
 		}

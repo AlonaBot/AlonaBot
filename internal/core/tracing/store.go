@@ -33,7 +33,7 @@ const (
 	terminalRetryInterval = time.Second
 )
 
-//go:embed schema.sql
+//go:embed sql/schema.sql
 var schema string
 
 var errSchemaVersion = errors.New("unrecognized trace database schema")

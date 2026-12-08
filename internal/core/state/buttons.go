@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -32,15 +33,15 @@ func (ButtonToken) TableName() string { return "button_token" }
 
 // PutButtonTokens 在同一事务中插入整条消息的按钮，任一失败均回滚。
 func (s *Store) PutButtonTokens(ctx context.Context, tokens []ButtonToken) error {
-	return s.tx(ctx, func(tx *gorm.DB) error { return tx.Create(&tokens).Error })
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error { return tx.Create(&tokens).Error })
 }
 
-// GetButtonToken 按精确 token 读取映射，缺失时返回 ErrNotFound。
+// GetButtonToken 按精确 token 读取映射，缺失时返回 database.ErrNotFound。
 func (s *Store) GetButtonToken(ctx context.Context, token string) (ButtonToken, error) {
 	var row ButtonToken
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: token}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return row, ErrNotFound
+		return row, database.ErrNotFound
 	}
 	return row, err
 }
@@ -48,7 +49,7 @@ func (s *Store) GetButtonToken(ctx context.Context, token string) (ButtonToken, 
 // PurgeButtonTokens 删除指定插件的全部按钮映射。
 func (s *Store) PurgeButtonTokens(ctx context.Context, pluginID string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	return s.db.WithContext(ctx).Where(&ButtonToken{PluginID: pluginID}).Delete(&ButtonToken{}).Error
 }

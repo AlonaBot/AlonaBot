@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"golang.org/x/sys/unix"
 )
 
@@ -18,7 +18,7 @@ func lockDirectory(f *os.File) error {
 		case errors.Is(err, unix.EINTR):
 			continue
 		case errors.Is(err, unix.EWOULDBLOCK):
-			return state.ErrDataDirLocked
+			return database.ErrDataDirLocked
 		default:
 			return err
 		}

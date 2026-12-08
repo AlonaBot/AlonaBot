@@ -1,6 +1,6 @@
 //go:build windows
 
-package state
+package database
 
 import (
 	"fmt"
@@ -34,5 +34,5 @@ func protectStateDirectory(path string) error {
 	return nil
 }
 
-// checkStatePermissions 依赖受保护 data_dir 的继承 DACL，跳过 Unix mode 位检查。
-func checkStatePermissions(string) error { return nil }
+// CheckFilePermissions 依赖受保护 data_dir 的继承 DACL，跳过 Unix mode 位检查。
+func CheckFilePermissions(string) error { return nil }

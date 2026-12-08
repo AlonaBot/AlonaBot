@@ -84,7 +84,7 @@ func TestExternalResourceBuild(t *testing.T) {
 	originals := make(map[string][]byte)
 	for _, path := range []string{
 		filepath.Join(cache, "go.mod"), filepath.Join(cache, "internal/componentresources/lookup.go"),
-		filepath.Join(cache, "examples/devbot/plugin/startup.sql"),
+		filepath.Join(cache, "examples/devbot/plugin/sql/startup.sql"),
 		filepath.Join(app, "main.go"), filepath.Join(app, "go.mod"), filepath.Join(app, "go.sum"),
 		filepath.Join(standalone, "main.go"), filepath.Join(standalone, "go.mod"), filepath.Join(standalone, "go.sum"),
 		filepath.Join(adapter, "adapter.go"), filepath.Join(plugin, "plugin.go"),

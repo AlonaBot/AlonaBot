@@ -20,6 +20,8 @@ import (
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/migration"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -159,7 +161,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 	}
 
 	// 1. 对只读句柄取得与 Core 相同的 OS 锁，确认并持续保持停机状态。
-	lock, err := os.Open(filepath.Join(s.DataDir, "core.lock"))
+	lock, err := os.Open(filepath.Join(s.DataDir, database.LockFile))
 	if err != nil {
 		return result, fmt.Errorf("open existing Core instance lock: %w", err)
 	}
@@ -175,7 +177,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 	if !opts.Settings && !opts.Components {
 		return result, nil
 	}
-	name, err := filepath.Abs(filepath.Join(s.DataDir, "state.sqlite"))
+	name, err := filepath.Abs(filepath.Join(s.DataDir, database.StateFile))
 	if err != nil {
 		return result, err
 	}
@@ -199,11 +201,11 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 		if err != nil {
 			return result, err
 		}
-		if err := copyState(ctx, source, filepath.Join(temporary, "state.sqlite"+suffix)); err != nil {
+		if err := copyState(ctx, source, filepath.Join(temporary, database.StateFile+suffix)); err != nil {
 			return result, err
 		}
 	}
-	path := filepath.ToSlash(filepath.Join(temporary, "state.sqlite"))
+	path := filepath.ToSlash(filepath.Join(temporary, database.StateFile))
 	if !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
@@ -269,7 +271,7 @@ func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, include
 // loadOfflineConfig 为已选定的 Active 代次读取配置，兼容修订号引入前的状态库。
 // 更新 c.config 和 c.paths，读取失败时可能仅更新了其中一个字段。
 func loadOfflineConfig(ctx context.Context, db *gorm.DB, schemaVersion int, c *component) error {
-	if schemaVersion >= state.ConfigRevisionSchemaVersion {
+	if schemaVersion >= migration.ConfigRevisionSchemaVersion {
 		var head struct{ Revision uint64 }
 		if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
 			return err

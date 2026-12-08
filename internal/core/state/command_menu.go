@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/AlonaBot/AlonaBot/contracts/command"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -96,7 +97,7 @@ func (s *Store) MenuPositions(ctx context.Context, adapterID, accountID string) 
 // SaveMenuPosition 在远端写入成功后原子保存位置所有权与首次见到的聊天关系。
 func (s *Store) SaveMenuPosition(ctx context.Context, row CommandMenuPosition) error {
 	row.ID = CommandMenuKey(row.AdapterID, row.AccountID, row.Scope, row.ChatID, row.UserID, row.LanguageCode)
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error; err != nil {
 			return err
 		}
