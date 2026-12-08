@@ -146,7 +146,11 @@ func (c *Runtime) finishInProcess(r *runningComponent, reason pb.StopReason) err
 	c.media.ReleaseSession(r.caller.SessionKey)
 	r.cleanupErr = nil
 	runErr := r.runErr
-	if c.lifetime.Err() == context.Canceled {
+	switch {
+	case r.startCanceled && runErr != nil:
+		slog.Debug(fmt.Sprintf("Component %s stopped during canceled startup: %v", r.id, runErr), "plugin_id", r.id, "error", runErr)
+		runErr = nil
+	case c.lifetime.Err() == context.Canceled:
 		runErr = StartupCleanupError(runErr)
 	}
 	next, detail := component.RuntimeStopped, reason.String()

@@ -38,7 +38,7 @@ import (
 )
 
 // newManagement 创建管理服务及采样器，在返回前将管理 RPC 登记到固定路由。
-func (c *Core) newManagement(ctx context.Context, components []runtime.Development, webUI fs.FS, values *tune.Values, managementReady <-chan struct{}, adminGrants *adminauth.PageGrants) (*manage.Service, string, error) {
+func (c *Core) newManagement(ctx context.Context, components []runtime.Development, webUI fs.FS, values *tune.Values, managementReady <-chan struct{}, adminGrants *adminauth.PageGrants, environment map[string]string) (*manage.Service, string, error) {
 	// 1. 固定本次可管理的开发组件和预装来源。包目录定位失败时尚未创建服务。
 	development := make(map[string]*manifest.Manifest)
 	for _, entry := range components {
@@ -57,18 +57,20 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		Targets:   c.assembly.runtime.TelemetryTargets,
 	})
 	options := manage.Options{
-		AdminGrants:    adminGrants,
-		Logs:           c.output,
-		Trace:          c.trace,
-		TraceEnabled:   c.traceEnabled,
-		Stopping:       c.stopping,
-		NotifyLogLevel: c.notifyLogLevel,
-		Store:          c.store,
-		Settings:       managedSettings,
-		Policy:         c.assembly.policy,
-		Router:         c.assembly.router,
-		Options:        c.assembly.options,
-		Tools:          c.assembly.tools,
+		AdminGrants:      adminGrants,
+		Logs:             c.output,
+		Trace:            c.trace,
+		TraceEnabled:     c.traceEnabled,
+		HTTPClient:       c.httpClient,
+		BuildEnvironment: environment,
+		Stopping:         c.stopping,
+		NotifyLogLevel:   c.notifyLogLevel,
+		Store:            c.store,
+		Settings:         managedSettings,
+		Policy:           c.assembly.policy,
+		Router:           c.assembly.router,
+		Options:          c.assembly.options,
+		Tools:            c.assembly.tools,
 		SleepPolicy: func(ctx context.Context, in component.Install) (manage.SleepPolicy, error) {
 			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
 		},
@@ -158,6 +160,8 @@ func (c *Core) bindManagementComponents(options *manage.Options) {
 	}
 	options.Descriptor = componentsRuntime.Descriptor
 	options.DevelopmentConfig = componentsRuntime.DevelopmentConfig
+	options.CodeConfig = componentsRuntime.CodeConfig
+
 	options.RestartDevelopment = func(ctx context.Context, id string) error { return c.RestartDevelopment(ctx, id, nil) }
 	options.Candidates = componentsRuntime
 	options.Start = func(ctx context.Context, id string) error {
@@ -213,7 +217,7 @@ func (c *Core) notifyLogLevel(ctx context.Context, id string, level pb.LogLevel)
 }
 
 // serveHTTP 绑定管理、组件和媒体的共享监听器；监听失败时将错误留给启动流程清理。
-func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *adminauth.Auth, adminMux *http.ServeMux, managementReady <-chan struct{}, adminGrants *adminauth.PageGrants) error {
+func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *adminauth.Auth, adminMux *http.ServeMux, managementReady <-chan struct{}) error {
 	// 1. 将管理写入与后置回收串行化，保留无需等待该锁的只读和独立操作。
 	managementHandler := c.management.Handler(authentication)
 	var managementWrites sync.Mutex // 覆盖元数据写入与随后的引用回收。
@@ -260,11 +264,6 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 	adminMux.Handle("/api/v2/", administration)
 	adminMux.Handle("/api/", administration)
 	adminMux.Handle("/api", administration)
-	c.assembly.http = httpproxy.New(authentication)
-	c.assembly.http.AdminGrants = adminGrants
-	c.assembly.http.RequestTimeout = c.values.RequestTimeout
-	c.assembly.http.SetWake(c.assembly.router.RouteSnapshot, c.assembly.runtime.EnsureActive)
-	c.assembly.runtime.SetHTTP(c.assembly.http)
 	static := c.management.WebUI()
 	adminMux.Handle("/", static)
 	admin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -295,6 +294,18 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 	c.httpErrors = make(chan error, 1)
 	go func() { c.httpErrors <- c.http.Serve(listener) }()
 	return nil
+}
+
+// bindHTTP 接通组件路由与运行槽，供管理端口和嵌入 Handler 共用。
+func (c *Core) bindHTTP(baseURL *url.URL, auth *adminauth.Auth, grants *adminauth.PageGrants) {
+	proxy := httpproxy.New(auth)
+	proxy.AdminGrants, proxy.RequestTimeout = grants, c.values.RequestTimeout
+	proxy.SetWake(c.assembly.router.RouteSnapshot, c.assembly.runtime.EnsureActive)
+	c.assembly.http = proxy
+	c.assembly.runtime.SetHTTP(proxy)
+	if c.embedded {
+		c.handler = newEmbeddedHTTP(webhost.New(webhost.Options{BaseURL: baseURL, Proxy: proxy, Media: c.assembly.media, PublicOnly: true}), c.values.StopTotal)
+	}
 }
 
 // managementSleepPolicy 返回组件的实际休眠资格及常驻原因。

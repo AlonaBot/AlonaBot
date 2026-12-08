@@ -4,6 +4,8 @@
 
 - `adapter.NewBot` starts a platform account directly from Go. It supports SID-based sends, incoming event callbacks, persisted receive cursors, and an HTTP handler for notifications, platform actions, and callbacks. When the account is configured in code, `Run` opens HTTP only if `Listen(addr, token)` is set.
 - Plugins and adapters can start from ordinary Go builds. Omit resources, pass `component.Metadata`, or load project files with `component.FromFS`. Core refreshes the managed package directory for components with assets, and the SDK and CLI share schema inference for services and tools. Standalone bots fill and validate account settings using the adapter’s account schema. See [component resources in ordinary Go builds](../../docs/agent/development/dev-run.md#普通-go-构建的组件资源).
+- `embedded.New()` configures Core through a builder. Use `Run()` for a main program with optional console chat, or `Start(ctx)` to keep Core under the host lifecycle and mount public component routes and media with `Core.Handler()`. Replace the former embedded option functions and package-level start calls with builder methods.
+
 - Each chat in `GET /api/v2/chats` includes its platform as `adapter_id`. Admin clients can identify the platform of a chat after its bot instance is removed from the configuration.
 
 - Core saves command, event, scheduled, and derived call spans in a dedicated trace database. Spans are captured independently of the log level, and contextual SDK `slog` calls carry trace identifiers. Tracing follows the file logging switch. Raw logs and trace storage each use a separate `log.file.max_total` budget, for a combined retention limit of twice that value. See [call tracing](../../docs/agent/reference/management/logs.md#调用追踪).

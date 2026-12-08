@@ -44,14 +44,14 @@ func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 	if event.GetAdapterId() != "" {
 		component = logging.ComponentAdapter
 	}
-	slog.InfoContext(ctx, summary.Event(event, chatType, title), "component", component, "event_id", event.GetEventId(),
+	slog.InfoContext(ctx, summary.Event(event, chatType, title, r.showMessageContent()), "component", component, "event_id", event.GetEventId(),
 		"event_type", event.GetEventType(), "adapter_id", event.GetAdapterId(), "instance_id", event.GetAdapterInstanceId(), "account_id", event.GetAccountId())
 }
 
 // logReply 用实际目标、发送链和平台结果记录出站摘要。
 func (r *Router) logReply(ctx context.Context, trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
 	chatType, title := r.summaryChat(context.Background(), target)
-	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain)
+	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain, r.showMessageContent())
 	if operation == "edit" {
 		text += " (edited)"
 	}
@@ -67,4 +67,9 @@ func (r *Router) logReply(ctx context.Context, trace []byte, operation string, t
 		text += "; " + result.GetStatus().String()
 	}
 	slog.Log(ctx, level, text, attrs...)
+}
+
+// showMessageContent 读取所属 Core 的摘要设置，独立 Router 缺省保留文字。
+func (r *Router) showMessageContent() bool {
+	return r.messageContent == nil || r.messageContent()
 }

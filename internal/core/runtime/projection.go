@@ -130,3 +130,11 @@ func (c *Runtime) InstanceSchema(ctx context.Context, id string) (*configschema.
 	}
 	return schema, nil
 }
+
+// CodeConfig 读取 SDK 准备过的代码配置，准备前返回登记的原文，未登记时返回 nil。
+func (c *Runtime) CodeConfig(id string) json.RawMessage {
+	if raw, ok := c.codeSnapshots.Load(id); ok {
+		return raw.(json.RawMessage)
+	}
+	return c.pluginConfigs[id]
+}

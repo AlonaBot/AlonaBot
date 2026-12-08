@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -21,8 +22,52 @@ func (h *Host) pluginWriter(w http.ResponseWriter, r *http.Request) *responseWri
 		h.stripPluginHeaders(header, pluginID)
 	}, modify: func(response *http.Response) error {
 		apply(response.Header)
+		if h.opt.PublicOnly {
+			h.rewriteLocation(response, pluginID)
+		}
 		return nil
 	}}
+}
+
+// rewriteLocation 将组件的绝对路径重定向指向宿主挂载位置。
+func (h *Host) rewriteLocation(response *http.Response, pluginID string) {
+	raw := response.Header.Get("Location")
+	location, err := url.Parse(raw)
+	if raw == "" || err != nil || location.Opaque != "" {
+		return
+	}
+	mount := strings.TrimRight(h.opt.BaseURL.Path, "/")
+	if location.Host != "" {
+		switch {
+		case strings.EqualFold(location.Host, response.Request.URL.Host):
+			location.Scheme, location.Host = h.opt.BaseURL.Scheme, h.opt.BaseURL.Host
+		case !strings.EqualFold(location.Host, h.opt.BaseURL.Host) || !publicRoute(location.Path):
+			return
+		}
+	} else if !strings.HasPrefix(location.Path, "/") {
+		resolved := response.Request.URL.ResolveReference(location)
+		location.Path, location.RawPath, location.RawQuery = resolved.Path, resolved.RawPath, resolved.RawQuery
+	}
+	if mount != "" {
+		if relative, ok := strings.CutPrefix(location.Path, mount); ok && publicRoute(relative) {
+			response.Header.Set("Location", location.String())
+			return
+		}
+	}
+	prefix := mount
+	if !publicRoute(location.Path) {
+		prefix += pluginPrefix + pluginID
+	}
+	if location.RawPath != "" {
+		location.RawPath = (&url.URL{Path: prefix}).EscapedPath() + location.RawPath
+	}
+	location.Path = prefix + location.Path
+	response.Header.Set("Location", location.String())
+}
+
+// publicRoute 报告路径是否位于公开的插件或媒体命名空间。
+func publicRoute(path string) bool {
+	return strings.HasPrefix(path, pluginPrefix) || strings.HasPrefix(path, "/media/")
 }
 
 // pluginHeaders 清理插件响应头，再设置沙箱策略、类型嗅探保护和默认类型。

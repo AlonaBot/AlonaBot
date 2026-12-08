@@ -192,12 +192,12 @@ func (s *Server) Unbind(pluginID, generationID string, token []byte) {
 
 // ServeHTTP 匹配 /plugins/{id}/ 下的原始请求路径并授权，再向绑定的固定端点转发。
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	s.ServeWithIsolation(w, r, nil)
+	s.ServeWithIsolation(w, r, false, nil)
 }
 
 // ServeWithIsolation 使用同一 Session 快照决定认证、响应隔离和转发端点。
 // isolate 包装普通插件的响应，并返回写完 trailer 后执行的清理函数。
-func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isolate func(http.ResponseWriter) (http.ResponseWriter, func())) {
+func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, publicOnly bool, isolate func(http.ResponseWriter) (http.ResponseWriter, func())) {
 	parent := r.Context()
 	if s.RequestTimeout > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), s.RequestTimeout)
@@ -247,7 +247,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
-	if webUI && !s.authorized(w, r, pluginID) {
+	if webUI && !s.authorized(w, r, pluginID, publicOnly) {
 		return
 	}
 
@@ -264,7 +264,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 	}
 
 	// 3. 普通插件的私有路由也用管理认证；公开回调的业务签名由插件检查。
-	if !webUI && !selected.public && !s.authorized(w, r, pluginID) {
+	if !webUI && !selected.public && !s.authorized(w, r, pluginID, publicOnly) {
 		return
 	}
 	if ensure != nil {
@@ -308,7 +308,7 @@ func (s *Server) ServeWithIsolation(w http.ResponseWriter, r *http.Request, isol
 			http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 			return
 		}
-		if !webUI && !confirmed.public && !s.authorized(w, r, pluginID) {
+		if !webUI && !confirmed.public && !s.authorized(w, r, pluginID, publicOnly) {
 			return
 		}
 		selected = confirmed
@@ -386,8 +386,8 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.
 }
 
 // authorized 检查管理请求的身份，拒绝时写入 HTTP 错误响应。
-func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID string) bool {
-	if s.auth != nil && s.auth.Authorize(r, pluginID) {
+func (s *Server) authorized(w http.ResponseWriter, r *http.Request, pluginID string, publicOnly bool) bool {
+	if !publicOnly && s.auth != nil && s.auth.Authorize(r, pluginID) {
 		return true
 	}
 	http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)

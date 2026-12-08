@@ -51,7 +51,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	// 1. 持锁读取磁盘原文，与 Reload 串行，保留运行期间的手动修改。
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	content, err := os.ReadFile(f.name)
+	content, err := f.read()
 	if err != nil {
 		return fmt.Errorf("read %s: %w", f.name, err)
 	}
@@ -75,7 +75,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", f.name, err)
 	}
-	current, err := document.settings()
+	effective, current, err := f.withOverrides(document)
 	if err != nil {
 		return fmt.Errorf("%s: %w", f.name, err)
 	}
@@ -84,7 +84,7 @@ func (f *File) update(edit func(doc *Document) error) error {
 	if err := replaceFile(f.name, content); err != nil {
 		return err
 	}
-	f.document, f.current = document, current
+	f.document, f.effective, f.current = document, effective, current
 	logCorrections(current.Corrections)
 	if err := syncDirectory(filepath.Dir(f.name)); err != nil {
 		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to synchronize the directory containing settings file %s: %v", f.name, err), "file", f.name, "error", err)
@@ -112,7 +112,7 @@ func (f *File) reload() (changed []string, err error) {
 	// 1. 在文件锁内读取并验证磁盘配置，避免与 Update 的发布交错。
 	f.mu.Lock() // 文件读取与发布位于同一个锁区间，避免覆盖同时完成的 Update。
 	defer f.mu.Unlock()
-	content, err := os.ReadFile(f.name)
+	content, err := f.read()
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", f.name, err)
 	}
@@ -121,7 +121,7 @@ func (f *File) reload() (changed []string, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.name, err)
 	}
-	current, err := document.settings()
+	effective, current, err := f.withOverrides(document)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", f.name, err)
 	}
@@ -143,7 +143,7 @@ func (f *File) reload() (changed []string, err error) {
 	slices.Sort(changed)
 
 	// 3. 发布新文档和有效设置，再输出校正记录。
-	f.document, f.current = document, current
+	f.document, f.effective, f.current = document, effective, current
 	logCorrections(current.Corrections)
 	return changed, nil
 }
@@ -207,4 +207,13 @@ func settingsValues(s Settings) (map[string]any, error) {
 		"default_locale":   s.DefaultLocale, "adapters": adapters,
 		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "message_content": s.LogMessageContent, "file": s.LogFile, "sources": s.LogSources},
 	}, nil
+}
+
+// read 读取本次设置文档，嵌入模式下缺失文件按缺省配置处理。
+func (f *File) read() ([]byte, error) {
+	content, err := os.ReadFile(f.name)
+	if f.allowMissing && errors.Is(err, os.ErrNotExist) {
+		return defaultDocument()
+	}
+	return content, err
 }

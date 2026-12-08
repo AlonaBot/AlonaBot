@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,8 +12,8 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/app"
+	terminal "github.com/AlonaBot/AlonaBot/internal/console"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/spf13/cobra"
 )
@@ -89,20 +88,12 @@ func execute(args []string) int {
 		if flags.Changed("log-format") {
 			options.LogFormat = &format
 		}
-		enabled, err := consoleEnabled(dataDir, flags.Changed("console"), console, isTerminal(os.Stdin))
+		enabled, err := consoleEnabled(dataDir, flags.Changed("console"), console, terminal.IsTerminal(os.Stdin))
 		if err != nil {
 			return err
 		}
-		if enabled {
-			level := slog.LevelWarn
-			options.DefaultStderrLevel = &level
-			options.RuntimeAdapters = map[string]settings.AdapterSettings{consoleAdapterID: {
-				Package: consoleComponentID, Instances: map[string]json.RawMessage{consoleInstanceID: json.RawMessage(`{}`)},
-			}}
-			options.RuntimeAdmins = []settings.Admin{{AdapterID: consoleAdapterID, UserID: consoleUserID}}
-		}
 		code = exitFailure
-		if err := runDevelopment(cmd.Context(), args, reload, values.DevReloadPoll, options); err != nil {
+		if err := runDevelopment(cmd.Context(), args, reload, values.DevReloadPoll, options, enabled); err != nil {
 			var detail *validate.Error
 			if errors.As(err, &detail) && detail.Code == pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT {
 				code = exitUsage

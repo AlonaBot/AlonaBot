@@ -90,15 +90,17 @@ func (f *File) PrepareInstances(adapterID string, schema *configschema.Schema, r
 		return map[string]json.RawMessage{}, nil, nil
 	}
 
-	prepared := prepareInstances(f.document, adapterID, schema, nil)
+	prepared := prepareInstances(f.effective, adapterID, schema, nil)
 	if group, found := f.current.Adapters[adapterID]; found {
 		group.Corrections, group.Unknown = prepared.corrections, prepared.unknown
 		group.Configurations = prepared.configurations
 		f.current.Adapters[adapterID] = group
 	}
 
-	for _, records := range prepared.corrections {
-		logCorrections(records)
+	for id, records := range prepared.corrections {
+		if !f.CodeInstance(adapterID, id) {
+			logCorrections(records)
+		}
 	}
 	return prepared.ready, prepared.problems, nil
 }

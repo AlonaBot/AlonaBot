@@ -1,6 +1,6 @@
 // Package summary 将 Core 消息链和平台事件格式化为不含媒体数据的单行消息摘要。
 //
-// 文本显示开关跟随 Core 日志设置原子更新；格式化只读取展示字段，忽略媒体来源、
+// 调用方传入本次 Core 的文本显示开关；格式化只读取展示字段，忽略媒体来源、
 // 引用快照、扩展载荷和按钮值。会话显示名由调用方从 Core 会话目录提供。
 package summary
 
@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -19,12 +18,7 @@ import (
 
 const textRunes = 80
 
-var hideContent atomic.Bool // 零值保留默认开启的文字内容。
-
 var urls = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://|www\.|data:)[^\s<>"\[\]]+`)
-
-// SetContent 立即设置后续消息摘要是否显示文字内容。
-func SetContent(enabled bool) { hideContent.Store(!enabled) }
 
 // Clean 将外部展示文本变成单行，并省略 URL 与内联数据地址。
 func Clean(text string) string {
@@ -69,11 +63,10 @@ func Target(target *pb.Target, chatType, title string) string {
 }
 
 // Chain 按消息顺序输出文字和英文占位，全部文字共用 80 个 rune 的展示预算。
-func Chain(chain *pb.MessageChain) string {
+func Chain(chain *pb.MessageChain, show bool) string {
 	var b strings.Builder
 	remaining := textRunes
 	truncated := false
-	show := !hideContent.Load()
 	text := func(value string) {
 		if !show {
 			fmt.Fprintf(&b, "[text %d chars]", utf8.RuneCountInString(value))
@@ -144,7 +137,7 @@ func media(name string, milliseconds *uint64) string {
 }
 
 // Event 返回入站事件的消息摘要；chatType 与 title 来自会话目录或事件元数据。
-func Event(event *pb.Event, chatType, title string) string {
+func Event(event *pb.Event, chatType, title string, show bool) string {
 	if chatType == "private" && title == "" {
 		title = event.GetActor().GetDisplayName()
 	}
@@ -173,9 +166,9 @@ func Event(event *pb.Event, chatType, title string) string {
 	var action string
 	switch event.GetEventType() {
 	case "message.created":
-		action = "→ " + Chain(payload.GetMessageCreated().GetChain())
+		action = "→ " + Chain(payload.GetMessageCreated().GetChain(), show)
 	case "message.edited":
-		action = "edited → " + Chain(payload.GetMessageEdited().GetChain())
+		action = "edited → " + Chain(payload.GetMessageEdited().GetChain(), show)
 	case "message.deleted":
 		action = fmt.Sprintf("deleted %d message(s)", len(payload.GetMessageDeleted().GetPlatformMessageIds()))
 	case "member.joined":
@@ -183,7 +176,7 @@ func Event(event *pb.Event, chatType, title string) string {
 	case "member.left":
 		action = "left"
 	case "reaction.added":
-		action = "reacted " + strconv.Quote(Chain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: payload.GetReactionAdded().GetReaction()}}}}}))
+		action = "reacted " + strconv.Quote(Chain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: payload.GetReactionAdded().GetReaction()}}}}}, show))
 	case "button.clicked":
 		action = "clicked button" // 标准载荷没有按钮标签；value 与 action 路由绑定只留在协议中。
 	case "bot.online":

@@ -121,7 +121,7 @@ func resolveExecutablePath() string {
 
 // startLoop 启动后台采样和运行循环，采样在停止接纳后取消并由 shutdown 等待退出。
 func (c *Core) startLoop(ctx context.Context) {
-	if c.telemetry != nil {
+	if c.http != nil && c.telemetry != nil {
 		telemetryCtx, cancelTelemetry := context.WithCancel(context.WithoutCancel(ctx))
 		go func() {
 			<-c.stopping
@@ -140,6 +140,16 @@ func (c *Core) Wait() error { <-c.done; return c.err }
 
 // run 等待 runtime 交还队列，再发布 Core 的停机结果。
 func (c *Core) run(ctx context.Context) {
+	if c.handler != nil {
+		lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		defer cancel()
+		stop := context.AfterFunc(ctx, func() {
+			c.handler.drain()
+			cancel()
+		})
+		defer stop()
+		ctx = lifetime
+	}
 	c.err = c.assembly.runtime.Loop(ctx, c.lifecycleSignal, c.httpErrors)
 	c.err = errors.Join(c.err, c.shutdown())
 	close(c.done)
@@ -191,6 +201,12 @@ func (c *Core) shutdown() error {
 	c.lifecycleMu.Lock()
 	close(c.stopping)
 	c.lifecycleMu.Unlock()
+	if c.handler != nil {
+		c.handler.drain()
+	}
+	if c.cancelRuntime != nil {
+		c.cancelRuntime()
+	}
 	var result, listenerErr error
 	if c.http != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), c.values.StopTotal)
@@ -225,13 +241,22 @@ func (c *Core) shutdown() error {
 
 	if c.output != nil {
 		if err := errors.Join(c.err, result); err != nil {
-			slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Core stopped with an error: %v", err), "err", err)
+			if c.embedded && c.err != nil {
+				slog.Log(context.Background(), logging.LevelCritical, "Core stopped with an error")
+			} else {
+				slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Core stopped with an error: %v", err), "err", err)
+			}
 		} else {
 			slog.Info("Core stopped")
 		}
 	}
 
 	// 2. 只有运行槽和公共资源均交回后才开放原地重启。
+	if pending && c.embedded {
+		released, err := c.assembly.runtime.FinishShutdown()
+		result = errors.Join(result, err)
+		pending = !released
+	}
 	if pending {
 		go func() {
 			released, err := c.assembly.runtime.FinishShutdown()
@@ -268,6 +293,17 @@ func (c *Core) close() error {
 		}
 	}
 	err = errors.Join(err, c.store.Close())
+	if c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
+	if c.releaseOwners != nil {
+		c.releaseOwners()
+	}
+	if c.temporary {
+		if removeErr := os.RemoveAll(c.dir); removeErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove temporary Core data directory: %w", removeErr))
+		}
+	}
 	if err != nil {
 		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to close Core resources: %v", err), "error", err)
 	}

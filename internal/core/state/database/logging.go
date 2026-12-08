@@ -11,6 +11,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // LogOpenFailure 记录状态库打开、迁移或权限核对失败，保留请求取消的日志级别。
@@ -31,9 +33,16 @@ func (stateLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int
 // databaseErrorLevel 将请求结束相关的数据库错误归为调试级别，独立存储错误保留严重级别。
 func databaseErrorLevel(ctx context.Context, err error) slog.Level {
 	// 请求生命周期结束无需严重告警，按返回的错误分类以保留独立存储故障的级别；
-	// sql.ErrTxDone 只在 ctx 已结束时归为取消，其他情况说明事务被误用。
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+	// sql.ErrTxDone 与 SQLite 中断只在 ctx 已结束时归为取消，其他情况保留为故障。
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || Interrupted(err) && ctx.Err() != nil {
 		return slog.LevelDebug
 	}
 	return logging.LevelCritical
+}
+
+// Interrupted 报告错误是否可能由 context 结束引起：驱动此时可能返回 SQLite 中断或 sql.ErrTxDone，
+// 调用方还须确认 context 已结束。
+func Interrupted(err error) bool {
+	var failure *sqlite.Error
+	return errors.Is(err, sql.ErrTxDone) || errors.As(err, &failure) && failure.Code() == sqlite3.SQLITE_INTERRUPT
 }

@@ -34,7 +34,7 @@
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
 | `internal/core/packages`、`internal/core/manage`、`internal/core/router`、`internal/pluginkit`、`sdk/debug -> internal/adminapi`；`internal/adminapi -> contracts/debugapi` | Core 与 WebUI 工程模板共用 Admin API 主版本，调试事件的 HTTP 编解码在公开回复上附加平台与账号元数据 |
 | `internal/core/packages`、`internal/pluginkit -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest` | 打包和安装预检共用变更日志文件校验，包结构和 SemVer 排序归 manifest |
-| `internal/core/router`、`internal/core/manage`、`internal/app -> internal/core/message/summary` | Core 统一生成单行消息摘要，管理设置与装配发布文字显示开关；摘要只依赖协议与标准库 |
+| `internal/core/router -> internal/core/message/summary` | Router 从本 Core 的设置快照读取文字显示开关并生成单行摘要。摘要只依赖协议与标准库 |
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
 | `internal/app`、`internal/core/{router,continuation,scheduler,hook,broker,tool,message} -> internal/core/tracing` | 业务所有者记录调用边界，Core 装配独立存储和停止顺序 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
@@ -65,7 +65,7 @@
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
 | `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime |
-| `internal/app/integration`（仅测试代码）`-> internal/app`、`-> internal/{development,componentresources,inproc,clock,wire}`、`-> contracts`、`-> sdk/...` | 从公开启动入口运行真实 Core，用 SDK 组件、平台消息和管理 API 验证跨模块行为；不 import `internal/core/...` |
+| `internal/app/integration`（仅测试代码）`-> embedded`、`-> internal/app`、`-> internal/{development,componentresources,inproc,clock,wire}`、`-> contracts`、`-> sdk/...` | 从公开启动入口运行真实 Core，用 SDK 组件、平台消息和管理 API 验证跨模块行为；嵌入用例经 `internal/core/{runtime,settings}` 填写显式资源与设置覆盖 |
 | `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 构造 SDK 启动回调，runtime 提供本次 Session 的认证参数与构建资源，app 接入测试套件 |
 | `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
 | `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |
@@ -74,7 +74,7 @@
 | `internal/componentresources`、`sdk/adapter -> contracts/manifest`；`internal/componentresources -> contracts/configschema` | 普通构建沿用项目清单校验。Core 和独立 Bot 核对资源清单的角色及平台归属。源码扫描与运行时共用配置翻译检查 |
 | `internal/generate`、`sdk/internal/registry -> internal/payloadschema` | 生成器和 SDK 共用 Service、工具载荷 Schema 与任务参数检查，源码扫描留在生成器 |
 | `internal/core/adapter/remote` 的测试 `-> internal/inproc` | 自启动的 SDK 协议夹具经内部入口显式交接资源，继续走独立进程的环境与认证流程 |
-| `embedded`、`cmd/alonabot -> internal/app`、`-> internal/development` | 库模式与 CLI 共用 Core 装配，分别将 SDK 对象或工程目录交给 development |
+| `embedded -> internal/core/{runtime,settings}`；`embedded`、`cmd/alonabot -> internal/app`、`-> internal/development`、`-> internal/console`；`internal/console -> internal/app`、`-> internal/development`、`-> internal/core/settings`、`-> sdk/...` | CLI 与建造者共用 Core 和终端 Adapter 装配。嵌入入口只装配宿主挂载所需的公开路由 |
 | `internal/development -> internal/core/runtime`、`-> internal/core/{state,host,supervisor,logging,packages}`、`-> internal/{pluginkit,generate,tune}`、`-> sdk/...`、`-> contracts` | 准备开发描述与构建产物，独立进程复用包清单协议检查；离线测试复用临时状态库与 Session 停止流程；热重载通过消费方接口提交操作 |
 | `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
 | `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
@@ -83,7 +83,7 @@
 | `scripts/dist -> contracts/validate`（仅测试代码） | 发行收录夹具声明其链接的协议主版本 |
 | `alonabot-webui -> sdk`、`-> sdk/event`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> sdk/web`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执、登记 HTTP 路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
 | `examples/devbot -> embedded`、`-> sdk/...` | 库模式示例 |
-| `plugintest -> embedded`、`-> internal/app`、`-> internal/core/runtime.Development`、`-> internal/development`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件以 `development.Component` 附加显式绑定，经 `embedded.Start` 装配 Core，并经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |
+| `plugintest -> internal/app`、`-> internal/core/runtime.Development`、`-> internal/development`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件以 `development.Component` 附加显式绑定，经 `internal/app` 的嵌入模式装配 Core，并经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |
 | `alonabot-agent/... -> sdk/...`、`-> contracts` | 官方插件与 Agent 组件通过公共 SDK 接入 Core，并用 `sdk/web` 声明 HTTP 路由；Agent 另用已批准的 MCP go-sdk，`alonabot-agent/provider` 另用 openai-go 与 anthropic-sdk-go |
 | `alonabot-plugin-*/...`、`alonabot-agent/... -> alonabot-adapter-<adapter_id>/perm`、`-> alonabot-adapter-<adapter_id>/event`、`-> alonabot-adapter-<adapter_id>/action`、`-> alonabot-adapter-<adapter_id>/segment` | 共享权限、扩展事件、平台动作与扩展格式定义；这些公开包与 Adapter 运行时分离 |
 | `alonabot-plugin-*/...`、`alonabot-agent/... -> alonabot-adapter-<adapter_id>`（公开构造） | 显式使用 `rule.FromAdapters` 时允许引用 Adapter 根包的 `New` 构造，只在创建条件时读取注册表的固定平台 ID；使用 `FromAdapterIDs` 时保持无 Adapter 构造依赖。插件只经 SDK 与 Core 通信，账号实例仍由 Core 启停 |

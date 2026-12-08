@@ -321,6 +321,10 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
 		adapterID, instanceID := r.PathValue("adapter_id"), r.PathValue("instance_id")
+		if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+			respond(w, nil, errCodeInstanceConfig)
+			return
+		}
 		owner, err := s.adapterPackage(r.Context(), adapterID)
 		if err != nil {
 			respond(w, nil, err)
@@ -383,6 +387,9 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	}
 	s.instances.Lock()
 	defer s.instances.Unlock()
+	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+		return errCodeInstanceConfig
+	}
 	owner, err := s.adapterPackage(ctx, adapterID)
 	if err != nil {
 		return err

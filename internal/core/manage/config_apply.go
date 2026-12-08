@@ -86,6 +86,9 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 
 // applyConfigLocked 的调用方持管理包锁，RPC 等待独立于 Core 元数据运行循环。
 func (s *Service) applyConfigLocked(ctx context.Context, id string, request configApplyRequest) (component.ConfigOperation, error) {
+	if s.codeConfig(id) != nil {
+		return component.ConfigOperation{}, errCodeComponentConfig
+	}
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
 		return component.ConfigOperation{}, err

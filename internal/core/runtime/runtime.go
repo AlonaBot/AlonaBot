@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -49,6 +50,7 @@ type Options struct {
 	Environment       map[string]string
 	Stdio             bool
 	RuntimeAdapters   map[string]settings.AdapterSettings
+	PluginConfigs     map[string]json.RawMessage // 代码配置覆盖，保留在内存中。
 	Lifetime          context.Context
 	Stopping          <-chan struct{} // 装配方在关闭管理接纳时关闭。
 	Router            *router.Router
@@ -74,6 +76,7 @@ type Runtime struct {
 	environment       map[string]string
 	stdio             bool
 	runtimeAdapters   map[string]settings.AdapterSettings
+	pluginConfigs     map[string]json.RawMessage
 	lifetime          context.Context
 	stopping          <-chan struct{}
 	router            *router.Router
@@ -95,6 +98,7 @@ type Runtime struct {
 	slots            sync.Map // ID → *runningComponent；槽内只有发布的投影对队列外可见。
 	development      sync.Map // ID → Development；写入由启动调用者和队列负责。
 	schemas          sync.Map // ID → 当前已绑定代次的声明；停止后仍可读。
+	codeSnapshots    sync.Map // ID → 经过 SDK 准备的内存配置；休眠后仍供路由使用。
 	failures         sync.Map // ID → 已交回运行槽的 Degraded 诊断。
 	wakeSessions     sync.Map // router.Caller → *wire.Session；只登记受 Waker 跟踪的 Session。
 	stoppedInstances map[[2]string]bool
@@ -106,7 +110,7 @@ type Runtime struct {
 func New(opt Options) *Runtime {
 	c := &Runtime{
 		store: opt.Store, settings: opt.Settings, dir: opt.Directory, values: opt.Values, output: opt.Output,
-		environment: opt.Environment, stdio: opt.Stdio, runtimeAdapters: opt.RuntimeAdapters,
+		environment: opt.Environment, stdio: opt.Stdio, runtimeAdapters: opt.RuntimeAdapters, pluginConfigs: opt.PluginConfigs,
 		lifetime: opt.Lifetime, stopping: opt.Stopping, router: opt.Router, mux: opt.Mux, adapters: opt.Adapters,
 		broker: opt.Broker, media: opt.Media, messages: opt.Messages, pubsub: opt.PubSub, scheduler: opt.Scheduler,
 		global: opt.Global, bootstrapProfiles: opt.BootstrapProfiles, restart: host.NewRestartPolicy(opt.Values),

@@ -14,9 +14,10 @@ import (
 
 // Reader 绑定运行期的配置文件读取入口，每次操作重新读取适用的快照。
 type Reader struct {
-	Store    *state.Store
-	Settings *settings.File
-	SchemaAt func(ctx context.Context, componentID, generationID string) (*configschema.Schema, error)
+	Store      *state.Store
+	Settings   *settings.File
+	SchemaAt   func(ctx context.Context, componentID, generationID string) (*configschema.Schema, error)
+	CodeConfig func(componentID string) json.RawMessage // nil 或空值时读取持久快照。
 }
 
 // NewScoped 读取一次配置文件快照，仅将传入的 Schema 应用于指定组件。
@@ -97,11 +98,16 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 		}
 
 		// 3. 以同一代次的有效配置为基础合并覆盖，供消息匹配使用。
-		raw, err := r.Store.Component.EffectiveGenerationConfig(ctx, active)
-		if err != nil {
-			return View{}, fmt.Errorf("read active generation config: %w", err)
+		if r.CodeConfig != nil {
+			view.Config = r.CodeConfig(id)
 		}
-		view.Config = json.RawMessage(raw)
+		if view.Config == nil {
+			raw, err := r.Store.Component.EffectiveGenerationConfig(ctx, active)
+			if err != nil {
+				return View{}, fmt.Errorf("read active generation config: %w", err)
+			}
+			view.Config = json.RawMessage(raw)
+		}
 		if overrides := profiles.Overrides(id)[selected.ID]; len(overrides) > 0 {
 			view.Config, err = schema.ApplyProfile(view.Config, overrides)
 			if err != nil {
@@ -124,10 +130,13 @@ func ReadOverridesJSON(ctx context.Context, store *state.Store, file *settings.F
 
 // BootstrapProfiles 将组件在各 Profile 下的有效配置覆盖项写入 boot.ProfileOverridesJson。
 // boot 必须非 nil；其余字段保持原值，返回错误时 boot 保持不变。
-// schema 为 nil 且读取成功时写入空 JSON 对象（"{}"），表示本次启动没有可下发的配置覆盖项。
+// 组件由代码配置或 schema 为 nil 时写入空 JSON 对象（"{}"）。
 func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *configschema.Schema, boot *pb.Bootstrap) error {
 	// 1. 按传入的 Schema 筛选 Profile 快照中的有效覆盖项，编码为 SDK 接收的 JSON。
 	// 待激活的代次也能按自己的声明筛选。
+	if r.CodeConfig != nil && r.CodeConfig(id) != nil {
+		schema = nil
+	}
 	raw, err := ReadOverridesJSON(ctx, r.Store, r.Settings, id, schema)
 	if err != nil {
 		return err

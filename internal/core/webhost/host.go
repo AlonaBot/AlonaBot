@@ -19,11 +19,12 @@ const pluginPrefix = "/plugins/"
 
 // Options 配置受控入口、管理与媒体处理器及插件代理。
 type Options struct {
-	BaseURL *url.URL     // 来自已校验的 settings，构造后不再修改
-	Admin   http.Handler // nil 时管理入口返回 404
-	Media   http.Handler // 自行校验签发 Host；nil 时保留的 /media/ 路径返回 404。
-	Proxy   *httpproxy.Server
-	Now     func() time.Time
+	BaseURL    *url.URL     // 来自已校验的 settings，构造后不再修改
+	Admin      http.Handler // nil 时管理入口返回 404
+	Media      http.Handler // 自行校验签发 Host；nil 时保留的 /media/ 路径返回 404。
+	Proxy      *httpproxy.Server
+	PublicOnly bool // 仅供宿主挂载，拒绝一切管理凭证与私有页面。
+	Now        func() time.Time
 }
 
 // Host 持有受控主机与响应策略；方法可并发调用。
@@ -35,7 +36,8 @@ func New(opt Options) *Host { return &Host{opt: opt} }
 // ServeHTTP 分派媒体取件与受控主机名下的管理、插件请求。
 func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 1. 媒体处理器按令牌校验签发主机，允许协议端使用独立的容器取件地址。
-	if strings.HasPrefix(r.URL.Path, "/media/") && h.opt.Media != nil {
+	media := strings.HasPrefix(r.URL.Path, "/media/")
+	if media && h.opt.Media != nil && !h.opt.PublicOnly {
 		h.opt.Media.ServeHTTP(w, r)
 		return
 	}
@@ -52,15 +54,19 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 3. 将通过主机校验的请求交给插件代理或管理入口；未配置的媒体入口返回 404。
 	if pluginPath {
-		h.opt.Proxy.ServeWithIsolation(w, r, func(w http.ResponseWriter) (http.ResponseWriter, func()) {
+		h.opt.Proxy.ServeWithIsolation(w, r, h.opt.PublicOnly, func(w http.ResponseWriter) (http.ResponseWriter, func()) {
 			plugin := h.pluginWriter(w, r)
 			return plugin, func() { plugin.after(plugin.Header()) }
 		})
 		return
 	}
 
-	if strings.HasPrefix(r.URL.Path, "/media/") {
-		http.NotFound(w, r)
+	if media {
+		if h.opt.Media == nil {
+			http.NotFound(w, r)
+		} else {
+			h.opt.Media.ServeHTTP(w, r)
+		}
 		return
 	}
 	if h.opt.Admin == nil {

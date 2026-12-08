@@ -20,6 +20,9 @@ import (
 // 各名称入口先检查长度，避免编译展开有界重复。
 var instanceName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
+// errCodeInstanceConfig 表示管理端只允许查看宿主登记的账号。
+var errCodeInstanceConfig = precondition("instance configuration is supplied by code")
+
 // CreateInstance 补全并校验实例配置，将凭证或环境变量引用原样写入 Core 设置。
 // 更换配置块的所属组件须 confirm，确认后整块丢弃旧实例与缺省选择。
 func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instanceID string, raw json.RawMessage, confirm bool) error {
@@ -53,6 +56,9 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	}
 
 	for adapterID, group := range groups {
+		if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+			return errCodeInstanceConfig
+		}
 		if replacing && adapterID == installed.AdapterID {
 			continue
 		}
@@ -171,6 +177,9 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 
 	// 2. 锁定所属组件并停止正在运行的实例，停止失败时保留其配置。
 	adapterID = actual
+	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+		return errCodeInstanceConfig
+	}
 	unlock := s.lock(owner)
 	defer unlock()
 	if _, ok := s.opt.Adapters.Get(instanceID); ok {
@@ -219,6 +228,9 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	if err != nil {
 		return err
 	}
+	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+		return errCodeInstanceConfig
+	}
 	unlock := s.lock(owner)
 	defer unlock()
 	if s.opt.State(owner) != "Activated" {
@@ -259,9 +271,12 @@ func (s *Service) StopInstance(ctx context.Context, instanceID string) (err erro
 	defer finish(&err)
 	s.instances.Lock()
 	defer s.instances.Unlock()
-	owner, _, err := s.instanceOwner(ctx, instanceID)
+	owner, adapterID, err := s.instanceOwner(ctx, instanceID)
 	if err != nil {
 		return err
+	}
+	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+		return errCodeInstanceConfig
 	}
 	unlock := s.lock(owner)
 	defer unlock()

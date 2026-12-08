@@ -326,7 +326,7 @@ func main() {
 	var starts sync.WaitGroup
 	for i, dir := range os.Args[1:] {
 		starts.Go(func() {
-			cores[i], failures[i] = embedded.Start(ctx, embedded.DataDir(dir), embedded.Listen("127.0.0.1:0"), embedded.Plugin(plugin.New()), embedded.Adapter(adapter.New()))
+			cores[i], failures[i] = embedded.New().DataDir(dir).Listen("127.0.0.1:0").Plugin(plugin.New()).Adapter(adapter.New()).Start(ctx)
 		})
 	}
 	starts.Wait()

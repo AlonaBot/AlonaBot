@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,17 +62,21 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		return err
 	}
 
-	// 1. 每次启动读取原配置，SDK 随后按首装顺序准备；文件内容保持原样。
+	// 1. 代码配置替换整个文件对象，文件内容只在普通开发启动时读取。
 	pluginDir := filepath.Join(dir, "plugins", id)
-	configPath := filepath.Join(pluginDir, config.SnapshotFile)
-	configJSON, err := os.ReadFile(configPath)
-	if errors.Is(err, os.ErrNotExist) {
-		configJSON = []byte(emptyConfig)
-	} else if err != nil {
-		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("read %s: %w", configPath, err))
-	}
-	if !validate.IsJSONObject(configJSON) {
-		return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("config %s must be a JSON object", configPath))
+	codeConfig := c.pluginConfigs[id]
+	configJSON := codeConfig
+	if codeConfig == nil {
+		configPath := filepath.Join(pluginDir, config.SnapshotFile)
+		configJSON, err = os.ReadFile(configPath)
+		if errors.Is(err, os.ErrNotExist) {
+			configJSON = []byte(emptyConfig)
+		} else if err != nil {
+			return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("read %s: %w", configPath, err))
+		}
+		if !validate.IsJSONObject(configJSON) {
+			return errors.Join(entry.Binding.Resources.Err, fmt.Errorf("config %s must be a JSON object", configPath))
+		}
 	}
 
 	schemas, err := optionSchemas(entry.Binding.Resources)
@@ -128,7 +133,11 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, component.RuntimeFailed, "development startup failed"))
+			next, reason := component.RuntimeFailed, "development startup failed"
+			if ctx.Err() == context.Canceled {
+				next, reason = component.RuntimeStopped, "development startup canceled"
+			}
+			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, next, reason))
 		}
 	}()
 
@@ -141,7 +150,8 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 
 	// 4. 后续启动失败且已有运行槽时尝试停止。随后为受跟踪组件记录运行失败。
 	defer func() {
-		if err != nil && c.current(id) != nil {
+		if running := c.current(id); err != nil && running != nil {
+			running.startCanceled = ctx.Err() == context.Canceled
 			err = errors.Join(err, c.Stop(id, pb.StopReason_STOP_REASON_DISABLE))
 		}
 	}()
@@ -186,6 +196,9 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	conn, err := listener.Accept()
 	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err() // 监听器由上面的 AfterFunc 关闭。
+		}
 		return fmt.Errorf("accept %s: %w", id, err)
 	}
 	_ = listener.Close()
@@ -204,11 +217,15 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		return err
 	}
 
-	if err := c.store.Component.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
-		return err
-	}
-	for _, correction := range prep.Corrections {
-		slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, id, correction.Reason), "plugin_id", id, "path", correction.Path, "reason", correction.Reason)
+	if codeConfig == nil {
+		if err := c.store.Component.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
+			return err
+		}
+		for _, correction := range prep.Corrections {
+			slog.Warn(fmt.Sprintf("Corrected configuration at %s for component %s: %s", correction.Path, id, correction.Reason), "plugin_id", id, "path", correction.Path, "reason", correction.Reason)
+		}
+	} else {
+		c.codeSnapshots.Store(id, json.RawMessage(prep.ConfigSnapshot))
 	}
 
 	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), ObserveRejected: c.rejectionObserver(running), Global: c.global, Limits: limits, Messages: messages}
@@ -388,11 +405,15 @@ func StartupCleanupError(err error) error {
 			return err
 		}
 	}
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || database.Interrupted(err) {
 		return nil
 	}
 	var failure *validate.Error
 	if errors.As(err, &failure) && failure.Code == pb.ErrorCode_ERROR_CODE_CANCELLED {
+		return nil
+	}
+	var phase *host.PhaseError
+	if errors.As(err, &phase) && phase.Code == pb.ErrorCode_ERROR_CODE_CANCELLED {
 		return nil
 	}
 	return err

@@ -103,10 +103,13 @@ type File struct {
 }
 
 type fileState struct {
-	mu       sync.RWMutex
-	name     string
-	document *Document
-	current  Settings
+	mu           sync.RWMutex
+	name         string
+	document     *Document
+	effective    *Document
+	current      Settings
+	overrides    Overrides
+	allowMissing bool
 }
 
 // Defaults 返回缺省设置。
@@ -178,7 +181,8 @@ func (f *File) Settings() Settings {
 
 // Load 读取并校验全部设置；文件缺失时以 0600 权限创建缺省内容。
 // 配置错误包含完整键路径与 JSON 行列号，环境变量只展开整个 ${NAME} 字符串。
-func Load(dataDir string) (*File, error) {
+func Load(dataDir string, withoutCreate ...bool) (*File, error) {
+	allowMissing := len(withoutCreate) != 0 && withoutCreate[0]
 	name := filepath.Join(dataDir, FileName)
 	content, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -186,8 +190,10 @@ func Load(dataDir string) (*File, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encode default settings: %w", err)
 		}
-		if err := os.WriteFile(name, content, 0o600); err != nil {
-			return nil, fmt.Errorf("create %s: %w", name, err)
+		if !allowMissing {
+			if err := os.WriteFile(name, content, 0o600); err != nil {
+				return nil, fmt.Errorf("create %s: %w", name, err)
+			}
 		}
 	} else if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
@@ -204,7 +210,7 @@ func Load(dataDir string) (*File, error) {
 		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	logCorrections(current.Corrections)
-	return &File{fileState: &fileState{name: name, document: document, current: current}}, nil
+	return &File{fileState: &fileState{name: name, document: document, effective: document, current: current, allowMissing: allowMissing}}, nil
 }
 
 // defaultDocument 按 Defaults 生成完整的初始 Core 配置文档。
@@ -230,7 +236,7 @@ func defaultDocument() ([]byte, error) {
 }
 
 // settings 从配置文档副本生成运行设置、校正记录和未知字段结果，保留原文。
-func (d *Document) settings() (Settings, error) {
+func (d *Document) settings(requireValidInstances ...bool) (Settings, error) {
 	// 1. 共享校正器只修改运行副本，原文保留供 Update 和实例准备使用。
 	schema, fields, defaults, err := coreSchema()
 	if err != nil {
@@ -290,6 +296,9 @@ func (d *Document) settings() (Settings, error) {
 
 	// 3. 检查全局实例名称，冲突时清空生效的实例目录。
 	if err := validateNames(s, locations); err != nil {
+		if len(requireValidInstances) != 0 && requireValidInstances[0] {
+			return Settings{}, err
+		}
 		// 实例目录违反命名约束时，整个 adapters 字段恢复 dict 零值；原文仍保留。
 		s.Corrections = append(s.Corrections, configschema.Correction{Path: "$.adapters", Reason: configschema.CorrectionReset})
 		s.Adapters = make(map[string]AdapterSettings)
@@ -766,4 +775,11 @@ func ValidateListen(address string) error {
 		return errors.New("invalid hostname or IP address")
 	}
 	return nil
+}
+
+// LogMessageContent 读取当前 Core 的消息摘要文字开关。
+func (f *File) LogMessageContent() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.current.LogMessageContent
 }

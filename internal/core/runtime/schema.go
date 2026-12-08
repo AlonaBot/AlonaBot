@@ -97,10 +97,10 @@ func optionSchemas(resources componentresources.Resources) (componentOptionSchem
 	return result, nil
 }
 
-// ProfileSchema 读取指定代次的配置声明，保留读取和解析错误。
+// ProfileSchema 读取指定代次允许 Profile 覆盖的配置声明，保留读取和解析错误。
 func (a *Runtime) ProfileSchema(ctx context.Context, id, active string) (*configschema.Schema, error) {
-	// 1. 只取指定代次的缓存；未提供代次时视为没有声明。
-	if active == "" {
+	// 1. 代码配置保留完整取值；其余组件按指定代次读取声明。
+	if active == "" || a.pluginConfigs[id] != nil {
 		return nil, nil
 	}
 	schemas := a.schemaFor(id)

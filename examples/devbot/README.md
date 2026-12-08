@@ -120,7 +120,7 @@ printf 'DEVBOT_LIBRARY_DATA=%s\nDEVBOT_OUTPUT=%s\n' $DEVBOT_LIBRARY_DATA $DEVBOT
 go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
 ```
 
-Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. The component constructors load embedded project files with `component.FromFS`. Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, restart with `go run` or rebuild with `go build`.
+Follow the token and injection steps above, replacing the data directory with `DEVBOT_LIBRARY_DATA`. Pass `-console` to enable local terminal chat through `embedded.New().Console().Run()`. The component constructors load embedded project files with `component.FromFS`. Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, restart with `go run` or rebuild with `go build`.
 
 Both modes drain work and run stop callbacks on SIGINT/SIGTERM with the same stop budget, default total `STOP_TOTAL=10s`. The supervisor isolates separate processes and performs bounded crash recovery. In library mode, an unhandled background panic exits the entire process with a nonzero status; `Wait` returns an error if components remain after the stop budget expires. Panics caught at SDK Handler boundaries log a stack and return `INTERNAL`; later calls continue.
 

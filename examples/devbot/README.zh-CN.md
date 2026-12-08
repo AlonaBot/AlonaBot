@@ -120,7 +120,7 @@ printf 'DEVBOT_LIBRARY_DATA=%s\nDEVBOT_OUTPUT=%s\n' $DEVBOT_LIBRARY_DATA $DEVBOT
 go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
 ```
 
-使用上面的 token 与注入步骤，将数据目录替换为 `DEVBOT_LIBRARY_DATA`。组件构造函数用 `component.FromFS` 加载嵌入的工程文件。调试器可在 `plugin.New()` 注册的 Handler 与 Adapter 的 `Send` 中打断点。修改源码或资源后，重新运行 `go run` 或用 `go build` 重建。
+使用上面的 token 与注入步骤，将数据目录替换为 `DEVBOT_LIBRARY_DATA`。加 `-console` 可通过 `embedded.New().Console().Run()` 启用终端对话。组件构造函数用 `component.FromFS` 加载嵌入的工程文件。调试器可在 `plugin.New()` 注册的 Handler 与 Adapter 的 `Send` 中打断点。修改源码或资源后，重新运行 `go run` 或用 `go build` 重建。
 
 两个模式收到 SIGINT/SIGTERM 后按同一停止预算排空、执行停止回调，缺省总计 `STOP_TOTAL=10s`。独立进程由 supervisor 隔离并执行有限崩溃恢复；库模式下未捕获的后台 panic 使整个进程非零退出，停止预算到期仍有组件运行时 `Wait` 返回错误。SDK Handler 边界捕获的 panic 记录 stack 并返回 `INTERNAL`，后续调用继续。
 
