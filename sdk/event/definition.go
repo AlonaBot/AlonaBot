@@ -17,7 +17,12 @@ type Definition[T any] struct{ rewriteEvent[*T] }
 
 // Event declares an adapter event with a struct payload T. Callbacks receive *T.
 //
+// Share the same declaration between the adapter that emits the event and the plugin that subscribes.
+//
 //	receipt := event.Event[Receipt]("shop.receipt", 1)
+//	p.On(receipt).Handle(func(c *sdk.EventContext, e *Receipt) error {
+//		return c.Reply(fmt.Sprintf("Receipt has %d entries.", e.Count))
+//	})
 //
 // Registration requires a valid event name, a nonzero version, and a struct payload.
 func Event[T any](name string, version uint32) Definition[T] {

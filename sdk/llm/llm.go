@@ -97,9 +97,26 @@ func Validate(req Request) error {
 
 // Generate returns a text response from the Agent.
 //
+// Ask for a single response using the default model.
+//
 //	response, err := llm.Generate(ctx, llm.Request{
-//		Messages: []llm.Message{{Role: llm.RoleUser, Text: "Summarize this report."}},
+//		Messages: []llm.Message{{Role: llm.RoleUser, Text: "Summarize this report:\n" + report}},
 //	})
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(response.Text)
+//
+// Continue a conversation with a system instruction and an output budget.
+//
+//	response, err := llm.Generate(ctx, llm.Request{
+//		System: "Answer in complete sentences.", MaxOutputTokens: 128,
+//		Messages: history,
+//	})
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply(response.Text)
 //
 // The request must pass [Validate]. Pass a handler context to preserve its
 // caller identity and deadline. A service error may accompany a partial

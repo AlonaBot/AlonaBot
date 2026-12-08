@@ -242,9 +242,32 @@ func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
 // HTTP registers a route on the plugin's component prefix.
 //
-//	p.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
+// Add an admin page to the page catalog.
+//
+//	p.HTTP(web.Route{
+//		Method: http.MethodGet, Path: "/settings", PageTitle: "Ticket settings",
+//		Handler: http.HandlerFunc(serveSettings),
+//	})
+//
+// Expose a webhook whose handler verifies the provider's signature.
+//
+//	p.HTTP(web.Route{
+//		Method: http.MethodPost, Path: "/webhook", Auth: web.AuthCallbackSignature,
+//		Handler: http.HandlerFunc(verifyAndAcceptWebhook),
+//	})
+//
+// Serve a public asset with a standard HTTP handler.
+//
+//	p.HTTP(web.Route{
+//		Method: http.MethodGet, Path: "/assets/", Auth: web.AuthStatic,
+//		Handler: http.StripPrefix("/assets/", http.FileServerFS(assets)),
+//	})
 //
 // Route errors are reported during collection. Registration after startup panics.
+//
+// See [URLs and authentication].
+//
+// [URLs and authentication]: https://alonabot.github.io/en/docs/advanced/http#urls-and-authentication
 func (p *Plugin) HTTP(route web.Route) { registerHTTP(p, route) }
 
 // HTTP registers a route on the parent plugin's component prefix.
@@ -252,6 +275,8 @@ func (p *Plugin) HTTP(route web.Route) { registerHTTP(p, route) }
 //	sub.HTTP(web.Route{Method: http.MethodGet, Path: "/health", Handler: health})
 //
 // Route errors are reported during collection. Registration after startup panics.
+//
+// See [Plugin.HTTP] for more examples.
 func (s *SubPlugin) HTTP(route web.Route) { registerHTTP(s, route) }
 
 // adapterHTTPRegistration registers routes only for the current Adapter startup.

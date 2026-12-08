@@ -12,6 +12,10 @@
 // See [Key] for the instance key rules. An invalid trigger, key or payload
 // returns [errcode.InvalidArgument]. An unregistered task name returns
 // [errcode.NotFound] when the rest of the request is valid.
+//
+// See [Scheduled tasks].
+//
+// [Scheduled tasks]: https://alonabot.github.io/en/docs/advanced/schedule
 package task
 
 import (
@@ -38,8 +42,10 @@ type Type[T any] internaldecl.Task[T]
 
 // Task declares a named task with JSON object parameters.
 //
-//	reminder := task.Task[Reminder]("reminder")
-//	p.OnTask(reminder).Handle(handleReminder)
+// Declare the argument type and register the handler during plugin construction.
+//
+//	reminder := task.Task[ReminderArgs]("reminder")
+//	p.OnTask(reminder).Handle(deliverReminder)
 //
 // T must be a named package-level type that encodes a JSON object. name must
 // be unique within the plugin, at most 64 bytes, and start with a lowercase
@@ -94,7 +100,18 @@ func Timezone(name string) cronOption { return cronZone(name) }
 
 // At creates or replaces a one-time instance and returns its key on success.
 //
-//	key, err := reminder.At(ctx, when, args, task.Key("lunch"))
+// Create a new one-time reminder and keep its generated key.
+//
+//	key, err := reminder.At(ctx, time.Now().Add(10*time.Minute), args)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Reminder scheduled: " + key)
+//
+// Replace a one-time reminder using its stable key.
+//
+//	_, err := reminder.At(ctx, newTime, args, task.Key("lunch"))
+//	return err
 //
 // when must be later than Core's current time at millisecond precision.
 // Core returns [errcode.InvalidArgument] for an invalid time.
@@ -104,7 +121,18 @@ func (t Type[T]) At(ctx context.Context, when time.Time, args T, opts ...Option)
 
 // Every creates or replaces an interval instance and returns its key on success.
 //
-//	key, err := reminder.Every(ctx, time.Hour, args, task.Key("hourly"))
+// Start a new repeating reminder and return its generated key.
+//
+//	key, err := reminder.Every(ctx, time.Hour, args)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Repeating reminder: " + key)
+//
+// Change the interval of an existing reminder with a stable key.
+//
+//	_, err := reminder.Every(ctx, 30*time.Minute, args, task.Key("ticket-check"))
+//	return err
 //
 // d must be at least one second and is sent in whole milliseconds. An
 // invalid interval returns [errcode.InvalidArgument].
@@ -114,7 +142,18 @@ func (t Type[T]) Every(ctx context.Context, d time.Duration, args T, opts ...Opt
 
 // Cron creates or replaces a cron instance and returns its key on success.
 //
-//	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Key("morning"), task.Timezone("Asia/Shanghai"))
+// Start a weekday reminder on the default UTC schedule.
+//
+//	key, err := reminder.Cron(ctx, "0 9 * * 1-5", args)
+//	if err != nil {
+//		return err
+//	}
+//	return c.Reply("Weekday reminder: " + key)
+//
+// Keep one local-time reminder per chat by reusing the chat SID as its key.
+//
+//	_, err := reminder.Cron(ctx, "0 9 * * 1-5", args, task.Key(c.Session()), task.Timezone("Asia/Shanghai"))
+//	return err
 //
 // expr has five fields in order: minute, hour, day of month, month and day
 // of week. Use numeric values, *, ranges a-b, comma lists, and positive
@@ -171,7 +210,17 @@ func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, optio
 
 // Cancel removes the instance and requests cancellation of its in-flight handler.
 //
+// Cancel a scheduled reminder by the key you stored.
+//
+//	return reminder.Cancel(ctx, key)
+//
+// Treat an already-absent reminder as a successful removal.
+//
 //	err := reminder.Cancel(ctx, key)
+//	if errcode.Of(err) == errcode.NotFound {
+//		return nil
+//	}
+//	return err
 //
 // Use the key returned when the instance was scheduled. An empty task name
 // or a key that violates [Key]'s rules returns [errcode.InvalidArgument].
@@ -194,7 +243,15 @@ type Instance[T any] struct {
 
 // List returns all instances of this task in key order.
 //
+// Inspect the next run times for all instances of this task.
+//
 //	instances, err := reminder.List(ctx)
+//	if err != nil {
+//		return err
+//	}
+//	for _, instance := range instances {
+//		c.Logger().Info("reminder schedule", "key", instance.Key, "next", instance.NextAt)
+//	}
 //
 // Each instance carries its original args and trigger. A page or decode
 // error returns a nil list, even if earlier pages were read.

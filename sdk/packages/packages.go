@@ -2,6 +2,10 @@
 //
 // [List] and [Install] require the context of an active handler whose parent
 // event actor is a Core administrator.
+//
+// See [Manage components as an administrator].
+//
+// [Manage components as an administrator]: https://alonabot.github.io/en/docs/advanced/services#manage-components-as-an-administrator
 package packages
 
 import (

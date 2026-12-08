@@ -69,7 +69,23 @@ type HTTPError = client.HTTPError
 
 // Image renders a document through the current component Session.
 //
-//	img, err := render.Image(ctx, render.Request{HTML: "<p>Hello</p>"})
+// Render an HTML snippet with the service defaults.
+//
+//	img, err := render.Image(ctx, render.Request{HTML: "<p>Export complete.</p>"})
+//	if err != nil {
+//		return err
+//	}
+//	return saveImage(img.ImageBytes)
+//
+// Render a Markdown report and request JPEG output.
+//
+//	img, err := render.Image(ctx, render.Request{
+//		Markdown: report, Options: render.Options{Format: render.JPEG},
+//	})
+//	if err != nil {
+//		return err
+//	}
+//	return saveImage(img.ImageBytes)
 //
 // Specify exactly one of HTML, Markdown, and Template, and at most one of
 // Assets and BaseURL. Only Template accepts Data. Other combinations return

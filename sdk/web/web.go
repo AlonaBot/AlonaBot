@@ -4,6 +4,10 @@
 // listener for the component session. Core serves registered routes through
 // its shared HTTP endpoint under the package ID. [Auth] selects the credential
 // check for a route.
+//
+// See [Plugin pages and callbacks].
+//
+// [Plugin pages and callbacks]: https://alonabot.github.io/en/docs/advanced/http
 package web
 
 import (

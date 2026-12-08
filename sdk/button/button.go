@@ -3,6 +3,10 @@
 // Use [Button] to choose a name and value type. Register the action with the
 // plugin's OnButton method and call [Action.Button] to create a button that
 // passes the value to that handler.
+//
+// See [Buttons].
+//
+// [Buttons]: https://alonabot.github.io/en/docs/advanced/buttons
 package button
 
 import (
@@ -19,10 +23,17 @@ type Action[T any] internaldecl.Button[T]
 
 // Button declares an action whose value has type T.
 //
-//	accept := button.Button[string]("accept")
-//	p.OnButton(accept).Handle(func(c *sdk.ButtonContext, ticket string) error {
-//		return c.Reply("Accepted " + ticket)
-//	})
+// Build a button for an action that needs no additional value.
+//
+//	refresh := button.Button[struct{}]("refresh")
+//	p.OnButton(refresh).Handle(refreshView)
+//	choice := refresh.Button("Refresh", struct{}{})
+//
+// Carry a specific record revision in a typed callback value.
+//
+//	review := button.Button[ReviewSelection]("review-revision")
+//	p.OnButton(review).Handle(reviewRevision)
+//	choice := review.Button("Review revision 7", ReviewSelection{Ticket: "42", Revision: 7})
 //
 // Registration requires a nonempty name and a nonzero schema version.
 // Non-pointer types can supply the version through SchemaVersion(). Otherwise

@@ -40,6 +40,8 @@ func checkMigrations(migrations []Migration) error {
 
 // Migrate registers a callback that manages its own schema versions and repeat runs.
 //
+// Let GORM reconcile your model with the database on each migration run.
+//
 //	gormdb.Migrate(p, func(ctx context.Context, db *gorm.DB) error {
 //		return db.WithContext(ctx).AutoMigrate(&Note{})
 //	})
@@ -66,6 +68,8 @@ func Migrate(p *sdk.Plugin, fn func(context.Context, *gorm.DB) error) {
 }
 
 // Migrations registers steps that the SDK runs once per database, in ID order.
+//
+// Create the initial table in a versioned migration tracked by the SDK.
 //
 //	gormdb.Migrations(p, []gormdb.Migration{{ID: 1, Up: func(ctx context.Context, tx *gorm.DB) error {
 //		return tx.WithContext(ctx).Migrator().CreateTable(&Note{})

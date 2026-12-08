@@ -188,7 +188,16 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 
 // Subscribe starts registering a callback for a typed topic.
 //
-//	p.Subscribe(notes).Handle(onNote)
+// Pass each update to your cache refresh handler.
+//
+//	p.Subscribe(ticketsChanged).Handle(refreshTickets)
+//
+// Give a second subscriber on the same topic its own route ID.
+//
+//	p.Subscribe(ticketsChanged).ID("audit-ticket-changes").Handle(func(c *sdk.SubscriptionContext, status TicketStatus) error {
+//		c.Logger().Info("ticket changed", "status", status.Status)
+//		return nil
+//	})
 //
 // Declare the topic with [pubsub.Topic], using a name of the form
 // "plugin_id/event_name". Declare its named, non-generic payload type at
@@ -198,6 +207,10 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 // One worker runs all subscriptions in a Session serially. Deliveries can be
 // dropped before readiness, during shutdown or when the receive budget is
 // full. The SDK logs callback errors without sending a response.
+//
+// See [Subscribe to a broadcast].
+//
+// [Subscribe to a broadcast]: https://alonabot.github.io/en/docs/advanced/services#subscribe
 func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
 	return registerSubscription[T](&p.scope, topic)
 }

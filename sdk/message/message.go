@@ -1,6 +1,10 @@
 // Package message builds message segments and exposes the events and receipts used by the SDK.
 //
 // Combine segments in a [Chain] for sending, read incoming messages through [Event], and inspect [SendResult] for confirmed message references. Use [SID] and [ParseSID] to identify chats, and [ExtensionFormat] for platform-specific segments.
+//
+// See [Message content].
+//
+// [Message content]: https://alonabot.github.io/en/docs/reference/events#message-content
 package message
 
 import native "github.com/AlonaBot/AlonaBot/contracts/message"
@@ -140,14 +144,43 @@ func VoiceURL(httpsURL string) VoiceSegment { return native.VoiceURL(httpsURL) }
 
 // Forward creates a combined forward in the order of items.
 //
-//	forward := message.Forward(message.ForwardItem{Chain: message.Chain{message.Text("Hello")}})
+// Build a digest from new message chains.
+//
+//	digest := message.Forward(
+//		message.ForwardItem{Chain: message.Chain{message.Text("Import completed.")}},
+//		message.ForwardItem{Chain: message.Chain{message.Text("3 records need review.")}},
+//	)
+//
+// Forward existing messages by their platform IDs to the same chat.
+//
+//	digest := message.Forward(
+//		message.ForwardItem{PlatformMessageID: firstID},
+//		message.ForwardItem{PlatformMessageID: secondID},
+//	)
+//
+// See [Read forwarded messages].
+//
+// [Read forwarded messages]: https://alonabot.github.io/en/docs/advanced/media#read-forwarded-messages
 func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items...) }
 
 // Markdown creates a CommonMark segment with support for strikethrough.
 //
-//	content := message.Markdown("**Ready**")
+// Add emphasis to text with CommonMark.
+//
+//	content := message.Markdown("**Export complete.**")
+//
+// Keep user input as plain text in a separate segment.
+//
+//	content := message.Chain{
+//		message.Markdown("**Submitted title:** "),
+//		message.Text(title),
+//	}
 //
 // Sending or editing requires a target instance that supports message.markdown.
 // Core renders the content to rich text and rejects content it cannot represent
 // with text entities, such as Markdown images or raw HTML.
+//
+// See [Send Markdown].
+//
+// [Send Markdown]: https://alonabot.github.io/en/docs/advanced/media#send-markdown
 func Markdown(content string) MarkdownSegment { return native.Markdown(content) }

@@ -1,5 +1,9 @@
 // Package rule builds and combines Handler conditions that run in the plugin process.
 // For Core-side new-message filtering, use [sdk.MessageBuilder.Filter].
+//
+// See [Rules].
+//
+// [Rules]: https://alonabot.github.io/en/docs/advanced/permissions#rules
 package rule
 
 import (
@@ -14,7 +18,14 @@ import (
 
 // Any returns a rule that stops at the first matching rule or error.
 //
+// Accept messages addressed to the bot or messages from a specific adapter.
+//
 //	p.OnMessage().Rule(rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))).Handle(reply)
+//
+// Also require that Core did not consume the message as a command.
+//
+//	source := rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))
+//	p.OnMessage().Rule(source, rule.NotCommand()).Handle(reply)
 //
 // An empty list never matches. Registration rejects a combination containing a nil rule.
 func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
@@ -29,6 +40,9 @@ func ToMe() sdk.Rule {
 // NotCommand matches messages that Core's command routing has not consumed.
 //
 //	p.OnMessage().Rule(rule.NotCommand()).Handle(reply)
+//
+// Core reports command consumption to event routes. Command and text routes,
+// including Raw, always pass this rule.
 func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
 
 // FromAdapters matches any of the Adapter IDs obtained from constructors at rule creation.

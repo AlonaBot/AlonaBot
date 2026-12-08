@@ -85,6 +85,10 @@ type adapterCore struct {
 // Pass the configured adapter returned by its entry package. Missing CLI build
 // resources, invalid registration, startup errors and unexpected disconnects
 // are returned to the caller.
+//
+// See [Adapter project].
+//
+// [Adapter project]: https://alonabot.github.io/en/docs/develop/adapter#create-a-project
 func RunAdapter[I adapter.Instance](a adapter.Adapter[I]) error {
 	binding, ok := componentresources.Standalone()
 	if !ok {

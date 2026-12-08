@@ -16,6 +16,10 @@
 // and default chat. They must belong to the same adapter instance.
 // Missing trusted identity or chat, a deny policy, or a user's denial
 // returns PERMISSION_DENIED.
+//
+// See [Register an AI tool].
+//
+// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/services#register-an-ai-tool
 package tool
 
 // Default sets the policy used when Core has no override.

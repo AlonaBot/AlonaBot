@@ -1,6 +1,10 @@
 // Package conversation stores each plugin's history as JSON objects in Core.
 //
 // Use [Append] to record entries, [List] to read them by sequence number and [Clear] to erase a history. Pass a context from an active component. Each key belongs to the calling plugin and must contain 1 to 256 bytes of valid UTF-8.
+//
+// See [Store conversation history].
+//
+// [Store conversation history]: https://alonabot.github.io/en/docs/advanced/llm#store-conversation-history
 package conversation
 
 import (

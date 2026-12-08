@@ -115,6 +115,8 @@ func runMigration(ctx context.Context, db *sql.DB, migration Migration) (err err
 
 // Migrate registers a callback that manages its own schema versions and repeat runs.
 //
+// Use an idempotent schema step when the plugin manages its own migrations.
+//
 //	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {
 //		_, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS notes (body TEXT NOT NULL)")
 //		return err
@@ -143,8 +145,10 @@ func Migrate(p *sdk.Plugin, fn func(context.Context, *sql.DB) error) {
 
 // Migrations registers steps that the SDK runs once per database, in ID order.
 //
+// Let the SDK run the first schema change once and record it in the ledger.
+//
 //	sqlitedb.Migrations(p, []sqlitedb.Migration{{ID: 1, Up: func(ctx context.Context, tx *sql.Tx) error {
-//		_, err := tx.ExecContext(ctx, "CREATE TABLE notes (body TEXT NOT NULL)")
+//		_, err := tx.ExecContext(ctx, "CREATE TABLE bookmarks (url TEXT NOT NULL)")
 //		return err
 //	}}})
 //

@@ -7,6 +7,10 @@
 // [Core] delivers events and cursors to the host and reads outbound media.
 // Instance configuration is supplied at startup. sdk.RunAdapter owns the lifecycle.
 // [HTTPRegistrar] declares component HTTP routes whose listener is managed by the Session.
+//
+// See [Adapter and Instance interfaces].
+//
+// [Adapter and Instance interfaces]: https://alonabot.github.io/en/docs/develop/adapter#adapter-and-instance-interfaces
 package adapter
 
 import (

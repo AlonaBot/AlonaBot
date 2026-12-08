@@ -42,12 +42,21 @@ func collectTasks(root *Plugin, reg *registration) error {
 
 // OnTask starts registering a dynamic task. Task names are unique within the plugin.
 //
-//	p.OnTask(reminder).Handle(remind)
+// Register a handler for the typed arguments stored with each reminder.
+//
+//	p.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
+//		_, err := c.SendTo(args.Chat, message.Text(args.Text))
+//		return err
+//	})
 //
 // Declare the task with [task.Task]. SDK registration requires T to be a named,
 // non-generic struct or map. Build-time schema generation also requires T to be
 // declared at package scope and encode as a JSON object. Map keys must have
 // underlying type string and no custom JSON or text codec.
+//
+// See [User-created tasks].
+//
+// [User-created tasks]: https://alonabot.github.io/en/docs/advanced/schedule#user-created-tasks
 func (p *Plugin) OnTask[T any](declaration task.Type[T]) *taskBuilder[T] {
 	return registerTask[T](&p.scope, declaration)
 }

@@ -52,7 +52,15 @@ type Registry[I Instance] struct {
 
 // NewRegistry creates a builder for adapterID and the instance method set I.
 //
+// Let the registry discover the standard send methods on your instance type.
+//
 //	registry := adapter.NewRegistry[*ShopInstance]("shop")
+//
+// Register a platform event and a typed action alongside standard send methods.
+//
+//	registry := adapter.NewRegistry[*ShopInstance]("shop").
+//		Events(receipt).
+//		Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
 //
 // The SDK validates adapterID when it freezes the registry for startup.
 func NewRegistry[I Instance](adapterID string) *Registry[I] {

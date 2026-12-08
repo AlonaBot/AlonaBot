@@ -2,6 +2,10 @@
 //
 // Declare an [Event] with [Topic], and send it with [Event.Publish].
 // Register a consumer with sdk.Plugin.Subscribe and its Handle method.
+//
+// See [Broadcasts].
+//
+// [Broadcasts]: https://alonabot.github.io/en/docs/advanced/services#broadcasts
 package pubsub
 
 import (
@@ -23,6 +27,8 @@ import (
 type Event[T any] internaldecl.Topic[T]
 
 // Topic declares a JSON event and its payload type.
+//
+// Share the same declaration with the publisher and the subscribers.
 //
 //	notes := pubsub.Topic[Note]("alonabot-plugin-notebook/notes")
 //

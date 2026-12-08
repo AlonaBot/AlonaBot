@@ -1,5 +1,9 @@
 // Package send delivers and manages messages through the component's Session.
 // The package functions start independent calls and preserve deadlines and partial results.
+//
+// See [Send to another session].
+//
+// [Send to another session]: https://alonabot.github.io/en/docs/advanced/media#send-to-another-session
 package send
 
 import (
@@ -31,7 +35,22 @@ type Options struct {
 
 // Send delivers content to sid and preserves an available receipt with any error.
 //
-//	result, err := send.Send(ctx, session, message.Text("hello"))
+// Send a scheduled update and retain its confirmed references.
+//
+//	receipt, err := send.Send(ctx, session, message.Text("Import complete."))
+//	if err != nil {
+//		return err
+//	}
+//	recordDelivery(receipt)
+//	return nil
+//
+// Preserve your segment indexes when tracking individual parts of a multipart delivery.
+//
+//	receipt, err := send.Send(ctx, session, parts, send.Options{KeepSegmentIndexes: true})
+//	if receipt != nil {
+//		recordDelivery(receipt)
+//	}
+//	return err
 //
 // Use an explicit chat SID and an active component context. Core checks the
 // plugin's independent send permission. An invalid SID, empty message or more

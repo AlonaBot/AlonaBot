@@ -4,6 +4,10 @@
 // handler, and [Event] to define a platform event. Core accepts [MessageFilter]
 // on routes for [MessageCreated], [MessageEdited] and [MessageDeleted]. The
 // SDK's OnMessage().Filter builder registers a new-message route.
+//
+// See [Event list].
+//
+// [Event list]: https://alonabot.github.io/en/docs/reference/events#events
 package event
 
 import (

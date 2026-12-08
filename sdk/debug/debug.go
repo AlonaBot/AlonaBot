@@ -4,6 +4,10 @@
 // [Client.Instances] to find instance IDs and [Client.Operations] to see each
 // instance's operation names, versions and schemas. [Client.Invoke] calls
 // an operation. [Client.Inject] observes routing for a standard event.
+//
+// See [Test a running Core].
+//
+// [Test a running Core]: https://alonabot.github.io/en/docs/advanced/testing#test-a-running-core
 package debug
 
 import (

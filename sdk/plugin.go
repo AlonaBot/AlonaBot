@@ -54,6 +54,10 @@ type httpRegistrationState = registry.HTTPState
 // [Plugin.OnActivated] run in that order. Idle shutdown runs [Plugin.OnSleep]
 // before [Plugin.OnStop]. A startup failure can end the run without calling
 // [Plugin.OnStop]. Register each callback at most once.
+//
+// See [Plugin project layout].
+//
+// [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
 type Plugin struct {
 	migrationState
 	httpRegistrationState
@@ -161,6 +165,10 @@ func (p *Plugin) callback(name string) {
 //
 // Use ctx for startup work only. It is canceled when the phase ends or its
 // deadline expires. Calls that send messages require activation.
+//
+// See [Lifecycle callbacks].
+//
+// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart"); p.onStart = fn }
 
 // OnReady registers fn to run after [Plugin.OnStart], before the plugin becomes
@@ -177,6 +185,10 @@ func (p *Plugin) OnStart(fn func(context.Context) error) { p.callback("OnStart")
 // may still be acknowledging activation after fn returns. Clean up resources
 // used by fn within the callback. Use [Plugin.OnActivated] for background
 // work that sends messages or must be stopped by [Plugin.OnStop].
+//
+// See [Lifecycle callbacks].
+//
+// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady"); p.onReady = fn }
 
 // OnActivated registers fn to run in the background on every start, once the
@@ -197,6 +209,10 @@ func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady")
 // ctx is canceled when the plugin shuts down or loses its connection to Core.
 // Shutdown then waits for fn to return, until the shutdown deadline, before it
 // calls [Plugin.OnSleep] and [Plugin.OnStop].
+//
+// See [Background goroutines].
+//
+// [Background goroutines]: https://alonabot.github.io/en/docs/advanced/hooks#background-goroutines
 func (p *Plugin) OnActivated(fn func(context.Context)) {
 	p.callback("OnActivated")
 	p.onActivated = fn
@@ -210,6 +226,10 @@ func (p *Plugin) OnActivated(fn func(context.Context)) {
 //
 // Both callbacks share the stop deadline, carried by ctx. An error is logged
 // and shutdown continues. A plugin can register this callback once.
+//
+// See [Lifecycle callbacks].
+//
+// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 func (p *Plugin) OnSleep(fn func(context.Context) error) { p.callback("OnSleep"); p.onSleep = fn }
 
 // OnStop registers fn for the plugin Session's shutdown path.
@@ -226,21 +246,41 @@ func (p *Plugin) OnSleep(fn func(context.Context) error) { p.callback("OnSleep")
 // Use fn to stop background goroutines and close connections. The SDK closes
 // the managed database. ctx carries the shutdown deadline, after which the SDK
 // stops waiting for fn. An error is logged and shutdown continues.
+//
+// See [Lifecycle callbacks].
+//
+// [Lifecycle callbacks]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); p.onStop = fn }
 
-// OnConfigLoad registers fn to rewrite the stored configuration before the SDK
-// fills in defaults and validates it, for example to rename an old field.
+// OnConfigLoad registers fn to inspect or rewrite stored configuration before the SDK
+// fills in defaults and validates it.
 //
-//	p.OnConfigLoad(func(ctx context.Context, raw json.RawMessage) (json.RawMessage, error) {
+// Rename a stored field before the SDK validates the configuration.
+//
+//	p.OnConfigLoad(func(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
 //		var values map[string]json.RawMessage
 //		if err := json.Unmarshal(raw, &values); err != nil {
 //			return nil, err
 //		}
-//		if old, ok := values["max"]; ok { // renamed to "limit"
+//		if old, ok := values["max"]; ok {
 //			values["limit"] = old
 //			delete(values, "max")
 //		}
 //		return json.Marshal(values)
+//	})
+//
+// Reject an inverted range when both bounds are supplied. The SDK fills in
+// defaults after this callback.
+//
+//	p.OnConfigLoad(func(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
+//		var fields struct{ Min, Max *int }
+//		if err := json.Unmarshal(raw, &fields); err != nil {
+//			return nil, err
+//		}
+//		if fields.Min != nil && fields.Max != nil && *fields.Min > *fields.Max {
+//			return nil, errors.New("min must not exceed max")
+//		}
+//		return raw, nil
 //	})
 //
 // fn receives the complete configuration as a JSON object and returns the object
@@ -257,6 +297,10 @@ func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); 
 // Use raw to read the candidate configuration. During startup the base
 // configuration is not yet available. During a config update [Plugin.Config]
 // still returns the currently active values.
+//
+// See [Invalid values].
+//
+// [Invalid values]: https://alonabot.github.io/en/docs/reference/config-schema#invalid-values
 func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.RawMessage, error)) {
 	p.callback("OnConfigLoad")
 	p.onConfigLoad = fn
@@ -282,10 +326,21 @@ func (p *Plugin) Config() config.Values {
 // OnConfigChanged registers fn to apply a configuration change without restarting
 // the plugin.
 //
+// Publish a new numeric limit to concurrent handlers.
+//
 //	var limit atomic.Int64
-//	p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
+//	p.OnConfigChanged(func(_ context.Context, change config.Change) error {
 //		limit.Store(change.New.Int("limit"))
 //		return nil
+//	})
+//
+// Replace your client only when its endpoint changes. Keep the old client if setup fails.
+//
+//	p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
+//		if change.Old.String("endpoint") == change.New.String("endpoint") {
+//			return nil
+//		}
+//		return replaceClient(ctx, change.New.String("endpoint"))
 //	})
 //
 // It runs only when every changed field declares "reload": "hot" in
@@ -358,20 +413,67 @@ func (r *pluginScope) raw() *RawBuilder {
 // Group returns the command group called name, whose commands share a path prefix
 // and a default permission.
 //
+// Give related commands a common path.
+//
 //	todo := p.Group("todo")
 //	todo.Command("add").Handle(add)   // /todo add
 //	todo.Command("list").Handle(list) // /todo list
 //
-// For example, p.Group("todo").Command("add") handles "/todo add". Calling Group
-// again with the same name returns the same group.
+// Set a permission for the group and override it on the help command.
+//
+//	admin := p.Group("moderate").Permission(permission.ChatAdmin)
+//	admin.Command("clear").Handle(clearReports)
+//	admin.Command("help").Permission(permission.Anyone).Handle(showHelp)
+//
+// Calling Group again with the same name returns the same group.
+//
+// See [Command group permissions].
+//
+// [Command group permissions]: https://alonabot.github.io/en/docs/advanced/permissions#command-group-permissions
 func (r *Plugin) Group(name string) *CommandGroup { return r.scope.commands.Group(name) }
 
 // Command starts registering a command that users call by its path.
+//
+// Bind one typed argument and reply from the handler.
 //
 //	// "/todo done 2" replies "Item 2 done."
 //	p.Command("todo", "done").Handle(func(c *sdk.CommandContext, number int) error {
 //		return c.Reply(fmt.Sprintf("Item %d done.", number))
 //	})
+//
+// Bind positional arguments and return the reply to the SDK.
+//
+//	// "/repeat ha 3" replies "hahaha".
+//	p.Command("repeat").Args("word", "count").
+//		Handle(func(c *sdk.CommandContext, word string, count int) (message.Content, error) {
+//			if count < 1 || count > 5 {
+//				return nil, errcode.InvalidArgument.New("count must be between 1 and 5")
+//			}
+//			return message.Text(strings.Repeat(word, count)), nil
+//		})
+//
+// Use a default for an omitted count and a pointer to detect an omitted label.
+//
+//	type ListArgs struct {
+//		Limit int     `default:"10"`
+//		Label *string
+//	}
+//	// "/list" shows 10 items, and "/list 5 urgent" shows 5 tagged urgent.
+//	p.Command("list").Handle(func(c *sdk.CommandContext, args ListArgs) error {
+//		if args.Label == nil {
+//			return c.Reply(fmt.Sprintf("Showing %d items.", args.Limit))
+//		}
+//		return c.Reply(fmt.Sprintf("Showing %d items tagged %s.", args.Limit, *args.Label))
+//	})
+//
+// Pass the remaining text as one argument, give the command a shorter name,
+// and restrict it to Core administrators.
+//
+//	// "/ann The server restarts at noon." passes the whole sentence as text.
+//	p.Command("announce").Alias("ann").Args("text").RawTail().
+//		Permission(permission.Admin).Handle(func(c *sdk.CommandContext, text string) error {
+//			return c.Reply(text)
+//		})
 //
 // Each element of path is one case-sensitive word. The leading "/" is the command
 // prefix configured for the chat and is not part of path.
@@ -386,14 +488,28 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 // Regex starts registering a handler for messages whose text matches expr, in the
 // syntax of package [regexp].
 //
+// Extract a duration from the matched message.
+//
 //	// "remind me in 10 minutes" replies "OK, in 10 minutes."
 //	p.Regex(`^remind me in (\d+) minutes$`).Handle(func(c *sdk.RegexContext) error {
 //		return c.Reply("OK, in " + c.Match()[1] + " minutes.")
 //	})
 //
+// Run your follow-up handler in a continuation so it can wait for confirmation.
+//
+//	p.Regex(`^reserve (.+)$`).Continue().Handle(
+//		func(c *sdk.ContinuationContext, match []string) error {
+//			return confirmReservation(c, match[1])
+//		},
+//	)
+//
 // The match is unanchored: use ^ and $ to match the whole text, and (?i) to ignore
 // case. In the handler, [RegexContext.Match] returns the full match followed by
 // the captured groups.
+//
+// See [Regular expressions].
+//
+// [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#regular-expressions
 func (r *Plugin) Regex(expr string) *RegexBuilder {
 	return r.scope.regex(expr)
 }
@@ -401,12 +517,25 @@ func (r *Plugin) Regex(expr string) *RegexBuilder {
 // Keyword starts registering a handler for messages whose text contains any of
 // patterns.
 //
-//	p.Keyword("good morning", "good night").IgnoreCase().Handle(func(c *sdk.MessageContext) error {
-//		return c.Reply("You too!")
+// Match a keyword without requiring exact capitalization and return an automatic reply.
+//
+//	p.Keyword("opening hours").IgnoreCase().
+//		Handle(func(c *sdk.MessageContext) (message.Content, error) {
+//			return message.Text("Open weekdays, 9 AM to 5 PM."), nil
+//		})
+//
+// Respond to a keyword only when the message is addressed to the bot.
+//
+//	p.Keyword("status").Rule(rule.ToMe()).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("All systems operational.")
 //	})
 //
 // The text of a message is all its text segments joined together, without trimming
 // spaces. Matching is case-sensitive unless the builder's IgnoreCase is set.
+//
+// See [Match content].
+//
+// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 	return r.scope.keyword(patterns...)
 }
@@ -417,6 +546,10 @@ func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 //	p.StartsWith("translate ").Handle(translate)
 //
 // Text and case are handled as in [Plugin.Keyword].
+//
+// See [Match content].
+//
+// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 	return r.scope.startsWith(patterns...)
 }
@@ -427,6 +560,10 @@ func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 //	p.EndsWith("?").Handle(answer)
 //
 // Text and case are handled as in [Plugin.Keyword].
+//
+// See [Match content].
+//
+// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 	return r.scope.endsWith(patterns...)
 }
@@ -437,6 +574,10 @@ func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 //	p.FullMatch("hi", "hello").IgnoreCase().Handle(greet)
 //
 // Text and case are handled as in [Plugin.Keyword].
+//
+// See [Match content].
+//
+// [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 	return r.scope.fullMatch(patterns...)
 }
@@ -444,27 +585,53 @@ func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 // Raw starts registering a catch-all handler for messages that are not recognized
 // as a command.
 //
+// Log that dispatch reached the Raw stage.
+//
 //	p.Raw().Handle(func(c *sdk.MessageContext) error {
-//		slog.Info("unhandled message", "session", c.Session())
+//		c.Logger().Info("message reached the Raw stage", "session", c.Session())
 //		return nil
 //	})
 //
-// It runs after text matches and the Agent, and only if none of them ended the
-// processing of the message.
+// Offer help when a message addressed to the bot reaches Raw.
+//
+//	p.Raw().Rule(rule.ToMe()).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Try /help for a list of commands.")
+//	})
+//
+// Raw runs after text matches and the Agent while propagation continues.
+// An earlier reply can be followed by a Raw reply. An earlier handler can
+// call [MessageContext.StopPropagation] to end dispatch before Raw.
+//
+// See [Handle every message].
+//
+// [Handle every message]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
 func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 
 // On starts registering a handler for a platform event, such as a new member or an
 // edited message. Package event defines the standard event types.
 //
+// Read the typed payload to welcome the member who joined.
+//
 //	p.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
 //		return c.Reply("Welcome!", message.Mention(e.MemberExternalUserID))
 //	})
 //
+// Use a distinct route ID to count the same event without reading its payload.
+//
+//	p.On(event.MemberJoined).ID("count-joins").Handle(func(c *sdk.EventContext) error {
+//		joins.Add(1)
+//		return nil
+//	})
+//
 // Handle accepts a function that takes an [*EventContext], optionally followed by
-// the payload of eventType.
+// the payload of event.
 //
 // Two handlers for the same event need different route IDs, set with
 // ID on the builder. Duplicate route IDs fail registration.
+//
+// See [Other events].
+//
+// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
 func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }
@@ -477,15 +644,24 @@ func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 //
 // jobID identifies the job and must be unique within the plugin. d must be at least
 // one second. See [Plugin.Cron] for how runs behave.
+//
+// See [Fixed tasks].
+//
+// [Fixed tasks]: https://alonabot.github.io/en/docs/advanced/schedule#fixed-tasks
 func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 	return r.scope.every(jobID, d)
 }
 
 // Cron starts registering a job that runs on a cron schedule.
 //
-//	// Every day at 9:00.
+// Run your weekly maintenance handler on the default UTC schedule.
+//
+//	p.Cron("archive", "0 2 * * 1").Handle(archiveReports)
+//
+// Send a reminder at 9 AM in the chat's local time zone.
+//
 //	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
-//		_, err := c.SendTo("mybot:group:-100123456", message.Text("Good morning!"))
+//		_, err := c.SendTo("mybot:group:42", message.Text("Good morning!"))
 //		return err
 //	})
 //

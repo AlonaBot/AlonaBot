@@ -13,6 +13,10 @@ import (
 //
 // A plugin with no config snapshot returns an empty map. Without a plugin
 // session, the call returns FAILED_PRECONDITION.
+//
+// See [Configuration profiles].
+//
+// [Configuration profiles]: https://alonabot.github.io/en/docs/advanced/profiles
 func ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
 	return registry.ProfileOverrides(ctx)
 }

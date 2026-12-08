@@ -29,8 +29,36 @@ type preEventCallback[P, R, O, A any] interface {
 
 // PreEvent starts an incoming event hook with the callback shape for that event.
 //
-//	p.PreEvent(event.MessageDeleted).Handle(onDelete)
-//	p.PreEvent(event.MessageCreated).Handle(rewriteMessage)
+// Rewrite an incoming message before other routes read it.
+//
+//	p.PreEvent(event.MessageCreated).Handle(func(c *sdk.PreEventContext, e *message.CreatedPayload) (*message.CreatedPayload, error) {
+//		if strings.HasPrefix(e.Chain.Text(), "internal:") {
+//			clean := *e
+//			clean.Chain = message.Chain{message.Text("[redacted]")}
+//			return &clean, nil
+//		}
+//		return nil, nil
+//	})
+//
+// Observe an event that has no rewrite callback.
+//
+//	p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.DeletedPayload) error {
+//		c.Logger().Info("messages deleted", "count", len(e.PlatformMessageIDs))
+//		return nil
+//	})
+//
+// Use the account context to stop a login event before account routes run.
+//
+//	p.PreEvent(event.BotOnline).Handle(func(c *sdk.AccountPreEventContext, e *message.BotOnlinePayload) (*message.BotOnlinePayload, error) {
+//		if e.AccountID == "maintenance" {
+//			c.StopPropagation()
+//		}
+//		return nil, nil
+//	})
+//
+// See [Before processing].
+//
+// [Before processing]: https://alonabot.github.io/en/docs/advanced/hooks#before-processing-preevent
 func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *PreEventBuilder[P, R, O, A] {
 	return &PreEventBuilder[P, R, O, A]{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }
@@ -38,6 +66,8 @@ func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *P
 // PreEvent starts an incoming event hook in the subplugin's configuration scope.
 //
 //	sub.PreEvent(event.BotOnline).Handle(rewriteOnline)
+//
+// See [Plugin.PreEvent] for more examples.
 func (s *SubPlugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *PreEventBuilder[P, R, O, A] {
 	return &PreEventBuilder[P, R, O, A]{route: s.scope.addHook("", pb.HookPhase_HOOK_PHASE_PRE_EVENT, event)}
 }

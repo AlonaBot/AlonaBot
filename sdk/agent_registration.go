@@ -7,10 +7,20 @@ import (
 
 // AgentHook starts registering a modifying Agent hook or goal checker with a stable ID.
 //
-//	p.AgentHook(hook.BeforeRun, "initialize").Handle(beforeRun)
+// Run your initializer before other hooks in the same phase with the default priority.
+//
+//	p.AgentHook(hook.BeforeRun, "initialize").Priority(-1).Handle(initializeRun)
+//
+// Register your checker to evaluate saved runs against a goal's condition.
+//
+//	p.AgentHook(goal.Checker, "invoice_total").Handle(checkInvoiceTotal)
 //
 // The service permits calls from the Agent and supports controlled reentry.
 // Use RPC with the checker declaration if you need to configure its access or reentry.
+//
+// See [AI Hook].
+//
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
 func (p *Plugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], id string) *agentHookBuilder[In, Out] {
 	return registerAgentHook(&p.scope, phase, id)
 }
@@ -21,6 +31,8 @@ func (p *Plugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], 
 //
 // The service permits calls from the Agent and supports controlled reentry.
 // Use RPC with the checker declaration if you need to configure its access or reentry.
+//
+// See [Plugin.AgentHook] for more examples.
 func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], id string) *agentHookBuilder[In, Out] {
 	return registerAgentHook(&s.scope, phase, id)
 }
@@ -28,6 +40,10 @@ func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
 //	p.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
+//
+// See [AI Hook].
+//
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
 func (p *Plugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Observed], id string) *agentObserverBuilder[In] {
 	return registerAgentObserver[In](&p.scope, phase, id)
 }
@@ -35,6 +51,8 @@ func (p *Plugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Ob
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
 //	sub.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
+//
+// See [Plugin.AgentObserver] for more examples.
 func (s *SubPlugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Observed], id string) *agentObserverBuilder[In] {
 	return registerAgentObserver[In](&s.scope, phase, id)
 }
