@@ -8,7 +8,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
 // Operation 标识插件内的稳定确认操作名。
@@ -106,14 +106,14 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	}
 
 	// 1. 先校验全部策略、身份与安装记录。
-	rows := make([]state.ProfileTool, 0, len(policies.Items))
+	rows := make([]profile.Tool, 0, len(policies.Items))
 	for _, item := range policies.Items {
 		switch item.Policy {
 		case "allow", "confirm", "deny", "inherit":
 		default:
 			return invalid("invalid tool policy")
 		}
-		row := state.ProfileTool{ProfileID: id, Policy: item.Policy}
+		row := profile.Tool{ProfileID: id, Policy: item.Policy}
 		if (item.Tool == "") == (item.Operation == nil) {
 			return invalid("exactly one tool or operation is required")
 		}
@@ -136,7 +136,7 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	}
 
 	// 2. 按工具或操作身份原子更新配置文件。
-	if err := s.opt.Store.PutProfileTools(ctx, rows); err != nil {
+	if err := s.opt.Store.Profile.PutTools(ctx, rows); err != nil {
 		return err
 	}
 	return s.refreshAfterCommit(ctx)

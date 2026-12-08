@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/command"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -106,7 +106,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	account, err := r.menuStore.MenuAccount(ctx, worker.instance.AdapterID(), worker.instance.AccountID())
+	account, err := r.menuStore.Chat.MenuAccount(ctx, worker.instance.AdapterID(), worker.instance.AccountID())
 	if err != nil {
 		return r.menuFailure(worker, err)
 	}
@@ -122,8 +122,8 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 			worker.invalidateChatMenus(chatID)
 		}
 		// 首次发现路径只插入；成员关系以游标事务已提交的值为准。
-		chat := state.CommandMenuChat{AdapterID: account.AdapterID, AccountID: account.AccountID, ChatID: chatID, Active: true}
-		if err := r.menuStore.ObserveMenuChat(ctx, chat); err != nil {
+		chat := chat.CommandMenuChat{AdapterID: account.AdapterID, AccountID: account.AccountID, ChatID: chatID, Active: true}
+		if err := r.menuStore.Chat.ObserveMenuChat(ctx, chat); err != nil {
 			// 保存失败保留完整待处理关系，显式 Sync 可重新处理。
 			r.mu.Lock()
 			for id, changed := range pending {
@@ -135,7 +135,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 	}
 
 	// 2. 从已提交的成员关系刷新聊天缓存，再读取平台菜单位置。
-	rows, err := r.menuStore.MenuChats(ctx, account.AdapterID, account.AccountID)
+	rows, err := r.menuStore.Chat.MenuChats(ctx, account.AdapterID, account.AccountID)
 	if err != nil {
 		return r.menuFailure(worker, err)
 	}
@@ -151,7 +151,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 	}
 	r.mu.Unlock()
 
-	positions, err := r.menuStore.MenuPositions(ctx, account.AdapterID, account.AccountID)
+	positions, err := r.menuStore.Chat.MenuPositions(ctx, account.AdapterID, account.AccountID)
 	if err != nil {
 		return r.menuFailure(worker, err)
 	}
@@ -167,7 +167,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 		worker.account.ClearAutomatic = account.Mode == command.ModeAuto && config.GetClearCommandsOnDisable()
 		worker.account.Mode, worker.account.Ready = mode, false
 		// 先保存切换意图，部分自动发布后再转手动也能识别并清理已写入的位置。
-		if err := r.menuStore.SaveMenuAccount(ctx, worker.account); err != nil {
+		if err := r.menuStore.Chat.SaveMenuAccount(ctx, worker.account); err != nil {
 			return r.menuFailure(worker, err)
 		}
 	}
@@ -198,7 +198,7 @@ func (r *Router) reconcileMenus(ctx context.Context, worker *commandSync) error 
 
 	// 4. 完成本轮对账后记录就绪，手动模式再通知符合条件的组件。
 	worker.account.Mode, worker.account.Ready, worker.account.LastError = mode, true, ""
-	if err := r.menuStore.SaveMenuAccount(ctx, worker.account); err != nil {
+	if err := r.menuStore.Chat.SaveMenuAccount(ctx, worker.account); err != nil {
 		return r.menuFailure(worker, err)
 	}
 
@@ -213,7 +213,7 @@ func (r *Router) menuFailure(worker *commandSync, err error) error {
 	worker.account.AdapterID, worker.account.AccountID = worker.instance.AdapterID(), worker.instance.AccountID()
 	worker.account.Ready, worker.account.LastError = false, err.Error()
 	// 平台结果已发生时，请求取消仍需记录；数据库自身有现行 busy_timeout。
-	saveErr := r.menuStore.SaveMenuAccount(context.WithoutCancel(worker.ctx), worker.account)
+	saveErr := r.menuStore.Chat.SaveMenuAccount(context.WithoutCancel(worker.ctx), worker.account)
 	err = errors.Join(err, saveErr)
 	slog.Error(fmt.Sprintf("Failed to synchronize the command menu for instance %s: %v", worker.instance.InstanceID(), err), "adapter_instance_id", worker.instance.InstanceID(), "account_id", worker.instance.AccountID(), "error", err)
 	return err
@@ -272,12 +272,12 @@ func menuTarget(worker *commandSync, chatID string) *pb.Target {
 }
 
 // menuPosition 从协议作用域和语言生成带模式及所有者的持久化位置。
-func menuPosition(worker *commandSync, menu *pb.CommandMenu, mode command.Mode, owner string) state.CommandMenuPosition {
-	return state.CommandMenuPosition{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), Scope: menu.GetScope().GetType(), ChatID: menu.GetScope().GetChatId(), UserID: menu.GetScope().GetUserId(), LanguageCode: menu.GetLanguageCode(), Mode: mode, OwnerPluginID: owner}
+func menuPosition(worker *commandSync, menu *pb.CommandMenu, mode command.Mode, owner string) chat.CommandMenuPosition {
+	return chat.CommandMenuPosition{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), Scope: menu.GetScope().GetType(), ChatID: menu.GetScope().GetChatId(), UserID: menu.GetScope().GetUserId(), LanguageCode: menu.GetLanguageCode(), Mode: mode, OwnerPluginID: owner}
 }
 
 // positionMenu 将持久化位置投影为平台操作所需的作用域和语言。
-func positionMenu(position state.CommandMenuPosition) *pb.CommandMenu {
+func positionMenu(position chat.CommandMenuPosition) *pb.CommandMenu {
 	return &pb.CommandMenu{Scope: &pb.CommandMenuScope{Type: position.Scope, ChatId: position.ChatID, UserId: position.UserID}, LanguageCode: position.LanguageCode}
 }
 
@@ -297,10 +297,10 @@ func (worker *commandSync) invalidateChatMenus(chatID string) {
 
 // deleteMenuPosition 先使已发布缓存失效，再删除平台菜单和持久化位置。
 // 会话已明确失活时跳过平台删除，保留持久化位置。
-func (r *Router) deleteMenuPosition(ctx context.Context, worker *commandSync, position state.CommandMenuPosition) error {
-	delete(worker.published, state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode))
+func (r *Router) deleteMenuPosition(ctx context.Context, worker *commandSync, position chat.CommandMenuPosition) error {
+	delete(worker.published, chat.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode))
 	if position.ChatID != "" {
-		chat, exists, err := r.menuStore.MenuChat(ctx, position.AdapterID, position.AccountID, position.ChatID)
+		chat, exists, err := r.menuStore.Chat.MenuChat(ctx, position.AdapterID, position.AccountID, position.ChatID)
 		if err != nil {
 			return err
 		}
@@ -311,7 +311,7 @@ func (r *Router) deleteMenuPosition(ctx context.Context, worker *commandSync, po
 	if _, failure := worker.controller.CommandMenu(ctx, "delete", positionMenu(position)); failure != nil {
 		return &wire.CallError{ErrorInfo: failure}
 	}
-	return r.menuStore.DeleteMenuPosition(context.WithoutCancel(ctx), position)
+	return r.menuStore.Chat.DeleteMenuPosition(context.WithoutCancel(ctx), position)
 }
 
 // menuResponse 编码菜单结果，并将原调用错误转换为协议错误。
@@ -430,7 +430,7 @@ func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperat
 	// 2. 直接执行状态查询和对账；单位置操作先校验请求的菜单。
 	switch request.Operation {
 	case "status":
-		positions, err := r.menuStore.MenuPositions(ctx, worker.instance.AdapterID(), worker.instance.AccountID())
+		positions, err := r.menuStore.Chat.MenuPositions(ctx, worker.instance.AdapterID(), worker.instance.AccountID())
 		if err != nil {
 			return menuResponse(nil, err)
 		}
@@ -451,11 +451,11 @@ func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperat
 	}
 
 	// 3. 读取当前聊天与菜单模式，只有符合准入条件时才调用平台。
-	chat, exists, err := r.menuStore.MenuChat(ctx, worker.instance.AdapterID(), worker.instance.AccountID(), chatID)
+	membership, exists, err := r.menuStore.Chat.MenuChat(ctx, worker.instance.AdapterID(), worker.instance.AccountID(), chatID)
 	if err != nil {
 		return menuResponse(nil, err)
 	}
-	if exists && !chat.Active {
+	if exists && !membership.Active {
 		return menuResponse(nil, menuError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "bot has left this chat"))
 	}
 	if request.Operation != "get" && (worker.controller.CommandMenuConfig().GetAutoSyncCommands() || !worker.account.Ready) {
@@ -471,18 +471,18 @@ func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperat
 	// 4. 平台 set 或 delete 成功后更新所有权记录。写入不受请求取消影响。
 	position := menuPosition(worker, request.Menu, command.ModeManual, operation.caller.PluginID)
 	if request.Operation == "set" {
-		err = r.menuStore.SaveMenuPosition(context.WithoutCancel(ctx), position)
+		err = r.menuStore.Chat.SaveMenuPosition(context.WithoutCancel(ctx), position)
 	}
 	if request.Operation == "delete" {
-		err = r.menuStore.DeleteMenuPosition(context.WithoutCancel(ctx), position)
+		err = r.menuStore.Chat.DeleteMenuPosition(context.WithoutCancel(ctx), position)
 	}
 	if err != nil {
 		return menuResponse(nil, r.menuFailure(worker, err))
 	}
 
 	if !exists && request.Operation == "set" {
-		chat = state.CommandMenuChat{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), ChatID: chatID, Active: true}
-		worker.chats[chatID] = chat
+		membership = chat.CommandMenuChat{AdapterID: worker.instance.AdapterID(), AccountID: worker.instance.AccountID(), ChatID: chatID, Active: true}
+		worker.chats[chatID] = membership
 	}
 	return menuResponse(response, nil)
 }

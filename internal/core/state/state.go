@@ -12,14 +12,29 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/migration"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"gorm.io/gorm"
 )
 
 // Store 持有 core.lock 并访问状态库；同一进程内只应有一个。
 type Store struct {
+	Admin        *admin.Store
+	Button       *button.Store
+	Chat         *chat.Store
+	Conversation *conversation.Store
+	Policy       *policy.Store
+	Profile      *profile.Store
+	Schedule     *schedule.Store
+
 	db   *gorm.DB     // 单连接的状态库句柄
 	lock *oslock.Lock // core.lock，Close 时释放
 
@@ -61,7 +76,17 @@ func open(ctx context.Context, path string) (*Store, error) {
 	if err := database.CheckFilePermissions(path); err != nil {
 		return nil, errors.Join(err, connection.Close())
 	}
-	return &Store{db: db, pluginM: map[string]*sync.Mutex{}}, nil
+	return &Store{
+		Admin:        admin.New(db),
+		Button:       button.New(db),
+		Chat:         chat.New(db),
+		Conversation: conversation.New(db),
+		Policy:       policy.New(db),
+		Profile:      profile.New(db),
+		Schedule:     schedule.New(db),
+		db:           db,
+		pluginM:      map[string]*sync.Mutex{},
+	}, nil
 }
 
 // Close 关闭状态库并释放 core.lock。

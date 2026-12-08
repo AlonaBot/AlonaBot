@@ -36,6 +36,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -1195,7 +1196,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 	if err := store.PutPendingConfig(context.Background(), state.PendingConfig{PluginID: "demo", BaseGeneration: active, BaseRevision: current.Revision, ConfigJSON: `{"key":{"$secret_ref":"fixture-secret"}}`}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.PutCommandPolicy(context.Background(), state.CommandPolicy{PluginID: "demo", Scope: "command:ping", Permissions: []string{"user"}}); err != nil {
+	if err := store.Policy.PutCommand(context.Background(), policy.Command{PluginID: "demo", Scope: "command:ping", Permissions: []string{"user"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
@@ -1249,7 +1250,7 @@ func TestManagementUninstallScopes(t *testing.T) {
 	if err != nil || len(secrets) != 1 {
 		t.Fatalf("secret removed: %v %v", secrets, err)
 	}
-	policies, err := store.CommandPolicies(context.Background(), "demo")
+	policies, err := store.Policy.Commands(context.Background(), "demo")
 	if err != nil || len(policies) != 1 {
 		t.Fatalf("policy removed: %v %v", policies, err)
 	}

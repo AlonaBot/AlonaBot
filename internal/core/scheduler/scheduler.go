@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/clock"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	schedulestate "github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -97,7 +98,7 @@ type registeredJob struct {
 	description string // 保留声明的触发规则，供管理列表展示。
 	trigger     schedule.Trigger
 	timer       clock.Timer // 由 Scheduler.mu 保护，每次只安排一个未来 tick
-	saved       state.Job
+	saved       schedulestate.Job
 	next        time.Time
 	state       *jobState // Attach 替换注册时仍共享同一 plugin_id/job_id 的运行槽
 }
@@ -155,15 +156,15 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	}
 
 	// 1. 所有读取与必要写入成功后，才替换本 Session 的定时器。
-	savedJobs, err := s.store.Jobs(ctx, p.PluginID())
+	savedJobs, err := s.store.Schedule.Jobs(ctx, p.PluginID())
 	if err != nil {
 		return err
 	}
-	tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
+	tasks, err := s.store.Schedule.Tasks(ctx, p.PluginID(), "")
 	if err != nil {
 		return err
 	}
-	saved := make(map[string]state.Job, len(savedJobs))
+	saved := make(map[string]schedulestate.Job, len(savedJobs))
 	for _, job := range savedJobs {
 		saved[job.JobID] = job
 	}
@@ -186,7 +187,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 				if interval != 0 {
 					job.Anchor = activatedAt
 				}
-				if err := s.store.SaveJob(ctx, job); err != nil {
+				if err := s.store.Schedule.SaveJob(ctx, job); err != nil {
 					return err
 				}
 			}
@@ -208,7 +209,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	var unregistered uint64
 	for _, task := range tasks {
 		if !task.At.IsZero() && !task.At.After(now) {
-			if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
+			if err := s.store.Schedule.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
 				return err
 			}
 			plugin.taskStats.Expired++
@@ -250,7 +251,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 // resumeRegistration 将保留的定时器、队列与运行槽交给恢复后的 Session。
 // 调用方须持有 s.mu；失败时保留原 Session 绑定，已删除的过期项仍计入统计。
 func (s *Scheduler) resumeRegistration(ctx context.Context, p router.Plugin, plugin *pluginJobs, reg *registration) error {
-	tasks, err := s.store.Tasks(ctx, p.PluginID(), "")
+	tasks, err := s.store.Schedule.Tasks(ctx, p.PluginID(), "")
 	if err != nil {
 		return err
 	}
@@ -262,7 +263,7 @@ func (s *Scheduler) resumeRegistration(ctx context.Context, p router.Plugin, plu
 			continue
 		}
 		if !task.At.IsZero() && !task.At.After(now) {
-			if err := s.store.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
+			if err := s.store.Schedule.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
 				return err
 			}
 			plugin.taskStats.Expired++
@@ -427,7 +428,7 @@ func (s *Scheduler) tick(pluginID string, reg *registration, job *registeredJob,
 }
 
 // scheduledRequest 统一派发与帧大小校验使用的完整载荷。
-func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, runID string, task *state.Task) *pb.HandlerRequest {
+func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, runID string, task *schedulestate.Task) *pb.HandlerRequest {
 	event := &pb.Event{EventId: eventID, EventType: scheduledEventType,
 		SourceKind: pb.EventSourceKind_EVENT_SOURCE_KIND_SCHEDULER, OccurredAtUnixMs: now.UnixMilli(),
 		EventPayload: &pb.EventPayload{Kind: &pb.EventPayload_Scheduled{Scheduled: &pb.ScheduledPayload{
@@ -440,7 +441,7 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 }
 
 // call 在无 Actor 和默认目标的上下文中派发定时 Handler，并关联本次运行槽。
-func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *state.Task) {
+func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *schedulestate.Task) {
 	defer run.cancel()
 
 	// 1. 由 Core 构造独立运行 ID 与无 Actor、默认目标的可信调用上下文。

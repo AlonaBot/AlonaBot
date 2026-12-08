@@ -753,7 +753,7 @@ func TestRemoteLifecycle(t *testing.T) {
 	store, spec, logs := setup(t)
 	registry := adapter.NewRegistry()
 	sink := &eventSink{}
-	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	launch := func() *supervisor.Running {
 		t.Helper()
 		mux := router.NewMux()
@@ -836,7 +836,7 @@ func TestRemoteLifecycle(t *testing.T) {
 	if ev.GetEventPayload().GetMessageCreated().GetChain().GetSegments()[0].GetText().GetText() != "hello" || ev.EventId == "adapter-forged-id" || len(ev.EventId) != 32 || ev.SourceKind != pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER || !slices.EqualFunc(ev.Capabilities, instance.Capabilities(), func(a, b *pb.Capability) bool { return proto.Equal(a, b) }) {
 		t.Fatalf("event was not normalized: %v", ev)
 	}
-	before, err := store.AdapterCursor(ctx, "two")
+	before, err := store.Chat.AdapterCursor(ctx, "two")
 	if !bytes.Equal(before, []byte("1")) {
 		t.Fatalf("delivered cursor = %q, want 1", before)
 	}
@@ -893,7 +893,7 @@ func TestRemoteLifecycle(t *testing.T) {
 	mustSend("three", "before crash")
 	saved := map[string][]byte{}
 	for _, id := range []string{"two", "three"} {
-		saved[id], err = store.AdapterCursor(ctx, id)
+		saved[id], err = store.Chat.AdapterCursor(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -952,7 +952,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	registry := adapter.NewRegistry()
 	mediaStore := openMediaStore(t)
 	sink := &eventSink{}
-	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: sink, RegisterIncoming: mediaStore.RegisterIncoming})
+	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: mediaStore.RegisterIncoming})
 	mux := router.NewMux()
 	p.Services(mux)
 	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: 1, Adapters: registry, Prepare: mediaStore.PrepareIncoming})
@@ -1222,7 +1222,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+			process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 			mux := router.NewMux()
 			process.Services(mux)
 			caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -1375,7 +1375,7 @@ func TestRemoteCommandSync(t *testing.T) {
 	commandPolicy.SetCommandsChanged(dispatch.CommandsChanged)
 	dispatch.Start()
 	defer dispatch.Close(context.Background())
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming, StartCommandSync: dispatch.StartCommandSync, StopCommandSync: dispatch.StopCommandSync})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming, StartCommandSync: dispatch.StartCommandSync, StopCommandSync: dispatch.StopCommandSync})
 	mux := router.NewMux()
 	process.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -1539,7 +1539,7 @@ func TestRemoteStream(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
 	process.Services(mux)
 	service := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
@@ -1857,7 +1857,7 @@ func TestPluginObjectCommand(t *testing.T) {
 		}
 	}()
 	sink := &objectLoopSink{router: dispatch, events: make(chan *pb.Event, 4)}
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
 	process.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -1958,7 +1958,7 @@ func TestChatDirectory(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	registry := adapter.NewRegistry()
-	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: &eventSink{}})
+	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}})
 	mux := router.NewMux()
 	p.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -2001,7 +2001,7 @@ func TestChatDirectory(t *testing.T) {
 	}
 	service := options.New(options.Options{Schema: func(id string, kind options.SchemaKind) (*configschema.Schema, bool) {
 		return schema, id == spec.PluginID && kind == options.ConfigSchema
-	}, Chats: store.Chats, Page: tune.Defaults().OptionsPage})
+	}, Chats: store.Chat.List, Page: tune.Defaults().OptionsPage})
 	check := func(field, search, chatID, title, chatType string) {
 		t.Helper()
 		page, err := service.Query(ctx, spec.PluginID, options.ConfigSchema, field, options.Query{Search: search})

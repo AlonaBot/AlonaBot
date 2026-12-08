@@ -39,7 +39,7 @@ func TestDebugAdapter(t *testing.T) {
 	registry := adapter.NewRegistry()
 	media := openMediaStore(t)
 	sink := &eventSink{}
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: sink, RegisterIncoming: media.RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: media.RegisterIncoming})
 	mux := router.NewMux()
 	media.AddReadServices(mux, registry, nil, store.AdapterInstanceAllowed)
 	process.Services(mux)
@@ -70,7 +70,7 @@ func TestDebugAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	credentials := t.TempDir()
-	token, err := adminauth.InitToken(ctx, store, credentials)
+	token, err := adminauth.InitToken(ctx, store.Admin, credentials)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestDebugAdapter(t *testing.T) {
 			t.Error(err)
 		}
 	}, DebugMedia: media.ReadDebugIncoming})
-	client := &debug.Client{URL: base.String(), Token: token, HTTP: &http.Client{Transport: debugTransport{manager.Handler(adminauth.New(store, time.Now, base, credentials))}}}
+	client := &debug.Client{URL: base.String(), Token: token, HTTP: &http.Client{Transport: debugTransport{manager.Handler(adminauth.New(store.Admin, time.Now, base, credentials))}}}
 	operations, err := client.Operations(ctx, "one", "")
 	if err != nil {
 		t.Fatal(err)

@@ -73,7 +73,7 @@ func (s *Scheduler) setJobPaused(ctx context.Context, pluginID string, reg *regi
 	if job.saved.Paused != paused {
 		saved := job.saved
 		saved.Paused = paused
-		if err := s.store.SaveJob(ctx, saved); err != nil {
+		if err := s.store.Schedule.SaveJob(ctx, saved); err != nil {
 			return err
 		}
 		job.saved = saved

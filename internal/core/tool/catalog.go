@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -68,7 +69,7 @@ func (c *Catalog) Register(m *router.Mux) {
 // 没有覆盖且缺少工具声明时返回 NOT_FOUND；激活与访问检查由调用方负责。
 func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.ToolPolicy, error) {
 	// 1. 覆盖独立于当前声明与激活状态，读取失败保留原始错误。
-	p, err := c.store.GetToolPolicy(ctx, pluginID, service)
+	p, err := c.store.Policy.GetTool(ctx, pluginID, service)
 	if !errors.Is(err, database.ErrNotFound) {
 		return p, err
 	}
@@ -102,7 +103,7 @@ func (c *Catalog) accessible(ctx context.Context, spec *pb.ToolSpec, callerID, p
 
 // SetPolicy 原子保存一组 ALLOW、CONFIRM 或 DENY 覆盖；UNSPECIFIED 删除覆盖。
 // 安装记录缺失返回 NOT_FOUND，未知策略返回 INVALID_ARGUMENT；成功返回前已提交事务。
-func (c *Catalog) SetPolicy(ctx context.Context, rows ...state.ToolPolicy) error {
+func (c *Catalog) SetPolicy(ctx context.Context, rows ...policy.Tool) error {
 	for index, row := range rows {
 		switch row.Policy {
 		case pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, pb.ToolPolicy_TOOL_POLICY_ALLOW, pb.ToolPolicy_TOOL_POLICY_CONFIRM, pb.ToolPolicy_TOOL_POLICY_DENY:
@@ -183,7 +184,7 @@ func mergeOperation(entries map[string]ToolPolicyEntry, pluginID, name string, f
 
 // overrides 按完整名字索引持久化覆盖，无覆盖时返回空映射。
 func (c *Catalog) overrides(ctx context.Context) (map[string]ToolPolicyEntry, error) {
-	rows, err := c.store.ToolPolicies(ctx)
+	rows, err := c.store.Policy.Tools(ctx)
 	if err != nil {
 		return nil, err
 	}

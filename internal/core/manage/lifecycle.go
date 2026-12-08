@@ -213,7 +213,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 			return err
 		}
 		if purge == PurgeAll {
-			profileObjects, err := s.opt.Store.ProfilePurgeObjects(ctx, id)
+			profileObjects, err := s.opt.Store.Profile.PurgeObjects(ctx, id)
 			if err != nil {
 				return err
 			}

@@ -1,15 +1,17 @@
-package state
+package chat
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+const columnAdapterID = "adapter_id"
 
 // Chat 保存 Core 见过的聊天；同一聊天的所有话题共用一条记录。
 type Chat struct {
@@ -19,14 +21,14 @@ type Chat struct {
 	FirstSeen, LastSeen time.Time // Core 接纳事件的时刻，精确到毫秒。
 }
 
-// ChatKey 指定实例内唯一的类型化聊天，省略话题。
-type ChatKey struct{ InstanceID, ChatID string }
+// Key 指定实例内唯一的类型化聊天，省略话题。
+type Key struct{ InstanceID, ChatID string }
 
-// ChatQuery 指定搜索、筛选或精确聊天键，以及返回条数。
-type ChatQuery struct {
+// Query 指定搜索、筛选或精确聊天键，以及返回条数。
+type Query struct {
 	Search, ChatType, AdapterID string
-	Keys                        []ChatKey // 非 nil 时只按键取回，忽略搜索与筛选。
-	Limit                       int       // 正数限制条数；0 返回全部匹配记录。
+	Keys                        []Key // 非 nil 时只按键取回，忽略搜索与筛选。
+	Limit                       int   // 正数限制条数；0 返回全部匹配记录。
 }
 
 type chatRecord struct {
@@ -39,8 +41,8 @@ type chatRecord struct {
 // TableName 返回会话目录迁移定义的表名。
 func (chatRecord) TableName() string { return "chat" }
 
-// Chat 按实例与会话 ID 读取目录；未见过的会话返回 found=false。
-func (s *Store) Chat(ctx context.Context, key ChatKey) (chat Chat, found bool, err error) {
+// Get 按实例与会话 ID 读取目录；未见过的会话返回 found=false。
+func (s *Store) Get(ctx context.Context, key Key) (chat Chat, found bool, err error) {
 	var row chatRecord
 	err = s.db.WithContext(ctx).Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -68,9 +70,9 @@ func putChat(tx *gorm.DB, chat *Chat, now time.Time) error {
 	}).Create(&chatRecord{AdapterID: chat.AdapterID, ChatID: chat.ChatID, ChatType: chat.ChatType, Title: chat.Title, InstanceID: chat.InstanceID, FirstSeen: now.UnixMilli(), LastSeen: now.UnixMilli()}).Error
 }
 
-// Chats 按最近活跃时刻从新到旧返回聊天；more 表示匹配数超出 Limit。
+// List 按最近活跃时刻从新到旧返回聊天；more 表示匹配数超出 Limit。
 // 搜索按 Unicode 小写匹配名称与 chat_id，保留搜索词中的通配符原文。
-func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool, err error) {
+func (s *Store) List(ctx context.Context, q Query) (chats []Chat, more bool, err error) {
 	// 1. 在状态库筛选身份与类型，按值取回时忽略搜索条件。
 	query := s.db.WithContext(ctx).Model(&chatRecord{})
 	if q.Keys != nil {
@@ -85,7 +87,7 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 		q.Search = ""
 	} else {
 		if q.AdapterID != "" {
-			query = query.Where(clause.Eq{Column: "adapter_id", Value: q.AdapterID})
+			query = query.Where(clause.Eq{Column: columnAdapterID, Value: q.AdapterID})
 		}
 		if q.ChatType != "" {
 			query = query.Where(clause.Eq{Column: "chat_type", Value: q.ChatType})
@@ -99,7 +101,7 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 	if err != nil {
 		return nil, false, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	// 2. SQLite 的 lower 只处理 ASCII；逐行匹配支持非 ASCII 名称，找到多一条后结束。
 	search := strings.ToLower(q.Search)
@@ -119,13 +121,21 @@ func (s *Store) Chats(ctx context.Context, q ChatQuery) (chats []Chat, more bool
 	return chats, false, rows.Err()
 }
 
-// DeleteChat 原子删除聊天目录条目与该实例的单独会话绑定；session 为已校验的完整 sid。
-func (s *Store) DeleteChat(ctx context.Context, key ChatKey, session string) error {
-	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		if err := tx.Where(clause.Eq{Column: columnProfileInstance, Value: key.InstanceID}).
-			Where(clause.Eq{Column: columnProfileSession, Value: session}).Delete(&ProfileAssignment{}).Error; err != nil {
-			return err
-		}
-		return tx.Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
-	})
+// Delete 在聊天清理事务内移除目录条目。
+func Delete(tx *gorm.DB, key Key) error {
+	return tx.Where(&chatRecord{InstanceID: key.InstanceID, ChatID: key.ChatID}).Delete(&chatRecord{}).Error
+}
+
+// PurgeAdapterChats 清除卸载 Adapter 的聊天条目；预览时在表名后附匹配数。
+func PurgeAdapterChats(db *gorm.DB, adapterID string, preview bool) ([]string, error) {
+	model := &chatRecord{}
+	query := db.Where(clause.Eq{Column: columnAdapterID, Value: adapterID})
+	if !preview {
+		return nil, query.Delete(model).Error
+	}
+	var count int64
+	if err := query.Model(model).Count(&count).Error; err != nil || count == 0 {
+		return nil, err
+	}
+	return []string{fmt.Sprintf("%s (%d)", model.TableName(), count)}, nil
 }

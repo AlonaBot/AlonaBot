@@ -86,7 +86,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
 	policy, err := view.effective(pluginID, name, false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
-		return i.catalog.store.GetToolPolicy(ctx, pluginID, name)
+		return i.catalog.store.Policy.GetTool(ctx, pluginID, name)
 	})
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())

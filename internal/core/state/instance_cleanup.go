@@ -2,9 +2,10 @@ package state
 
 import (
 	"context"
-	"slices"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"gorm.io/gorm"
 )
 
@@ -13,28 +14,13 @@ import (
 func (s *Store) DeleteInstanceState(ctx context.Context, instances []string) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		for _, instance := range instances {
-			if err := tx.Delete(&adapterCursor{InstanceID: instance}).Error; err != nil {
+			if err := chat.DeleteCursor(tx, instance); err != nil {
 				return err
 			}
-			if err := tx.Where(&ProfileAssignment{Instance: instance}).Delete(&ProfileAssignment{}).Error; err != nil {
+			if err := profile.DeleteInstanceAssignments(tx, instance); err != nil {
 				return err
 			}
 		}
-		var access []ProfileSessionAccess
-		if err := tx.Find(&access).Error; err != nil {
-			return err
-		}
-		for _, row := range access {
-			before := len(row.Sessions)
-			row.Sessions = slices.DeleteFunc(row.Sessions, func(session ProfileSession) bool {
-				return slices.Contains(instances, session.Instance)
-			})
-			if len(row.Sessions) != before {
-				if err := tx.Save(&row).Error; err != nil {
-					return err
-				}
-			}
-		}
-		return nil
+		return profile.PruneInstanceAccess(tx, instances)
 	})
 }

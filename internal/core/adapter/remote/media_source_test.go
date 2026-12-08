@@ -118,7 +118,7 @@ func TestMediaSources(t *testing.T) {
 	server.Config.Handler = webhost.New(webhost.Options{BaseURL: baseURL, Media: mediaStore})
 	server.Start()
 	t.Cleanup(server.Close)
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: &eventSink{}, RegisterIncoming: mediaStore.RegisterIncoming})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}, RegisterIncoming: mediaStore.RegisterIncoming})
 	process.Services(mux)
 	adapterCaller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(adapterCaller)
@@ -151,7 +151,7 @@ func TestMediaSources(t *testing.T) {
 	sourceTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "source", AccountId: "source", ChatId: "other:chat"}
 	otherTarget := &pb.Target{AdapterId: "loop", AdapterInstanceId: "other", AccountId: "other", ChatId: "other:chat"}
 	const actionID = "media.confirm"
-	tokenService := buttons.New(store, time.Now, tune.Defaults().ButtonTokenTTL, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
+	tokenService := buttons.New(store.Button, time.Now, tune.Defaults().ButtonTokenTTL, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
 		route := &pb.RouteDescriptor{RouteId: actionID, Kind: pb.RouteKind_ROUTE_KIND_EVENT, Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{
 			EventTypeFilter: []string{"button.clicked"}, ActionId: actionID, ActionSchemaVersion: 1,
 		}}}
@@ -205,7 +205,7 @@ func TestMediaSources(t *testing.T) {
 	if len(resolved.PlatformMessageIds) != 4 || !reflect.DeepEqual(resolved.PlatformMessageIds[:3], []string{"platform", "platform-file", "application/octet-stream"}) {
 		t.Fatalf("platform source changed: %v", resolved)
 	}
-	token, err := store.GetButtonToken(ctx, resolved.PlatformMessageIds[3])
+	token, err := store.Button.Get(ctx, resolved.PlatformMessageIds[3])
 	if err != nil || token.ActionID != actionID {
 		t.Fatalf("platform button token = %+v, error = %v", token, err)
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 )
 
 // chats 以筛选条件或存储值查找会话，并将结果投影为选项。
@@ -16,9 +16,9 @@ func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Qu
 	if s.opt.Chats == nil {
 		return Page{}, unavailable("options source is unavailable: core.chats")
 	}
-	query := state.ChatQuery{Search: q.Search, ChatType: from.Filter["chat_type"], AdapterID: from.Filter["adapter_id"], Limit: q.Limit}
+	query := chat.Query{Search: q.Search, ChatType: from.Filter["chat_type"], AdapterID: from.Filter["adapter_id"], Limit: q.Limit}
 	if len(q.Values) > 0 {
-		query.Keys = make([]state.ChatKey, 0, len(q.Values))
+		query.Keys = make([]chat.Key, 0, len(q.Values))
 		for _, value := range q.Values {
 			if key, ok := chatKey(value); ok {
 				query.Keys = append(query.Keys, key)
@@ -41,12 +41,12 @@ func (s *Service) chats(ctx context.Context, from configschema.OptionsFrom, q Qu
 }
 
 // chatKey 解析新会话值，目录只按实例和聊天查询。
-func chatKey(value string) (state.ChatKey, bool) {
+func chatKey(value string) (chat.Key, bool) {
 	instance, _, chatID, thread, err := message.ParseSID(value)
 	if err != nil || thread != "" {
-		return state.ChatKey{}, false
+		return chat.Key{}, false
 	}
 	_, rest, _ := strings.Cut(value, ":")
 	chatType, _, _ := strings.Cut(rest, ":")
-	return state.ChatKey{InstanceID: instance, ChatID: chatType + ":" + chatID}, true
+	return chat.Key{InstanceID: instance, ChatID: chatType + ":" + chatID}, true
 }

@@ -140,7 +140,7 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 	if install.Role != state.RoleAdapter {
 		return shared
 	}
-	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,
+	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store.Chat, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,
 		StartCommandSync: a.router.StartCommandSync, StopCommandSync: a.router.StopCommandSync})
 	local := router.NewMux()
 	r.remote.Services(local)

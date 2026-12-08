@@ -8,7 +8,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -33,7 +33,7 @@ func (p *Policy) Deny(ctx context.Context, kind DenyKind, adapterID, subjectID s
 	if err := checkDeny(kind, adapterID, subjectID); err != nil {
 		return err
 	}
-	err := p.store.AddGlobalDeny(ctx, state.GlobalDeny{Kind: string(kind), AdapterID: adapterID, SubjectID: subjectID})
+	err := p.store.Policy.AddGlobalDeny(ctx, policy.GlobalDeny{Kind: string(kind), AdapterID: adapterID, SubjectID: subjectID})
 	if err == nil && p.commandsChanged != nil {
 		p.commandsChanged()
 	}
@@ -45,7 +45,7 @@ func (p *Policy) Undeny(ctx context.Context, kind DenyKind, adapterID, subjectID
 	if err := checkDeny(kind, adapterID, subjectID); err != nil {
 		return err
 	}
-	err := p.store.RemoveGlobalDeny(ctx, state.GlobalDeny{Kind: string(kind), AdapterID: adapterID, SubjectID: subjectID})
+	err := p.store.Policy.RemoveGlobalDeny(ctx, policy.GlobalDeny{Kind: string(kind), AdapterID: adapterID, SubjectID: subjectID})
 	if err == nil && p.commandsChanged != nil {
 		p.commandsChanged()
 	}
@@ -54,7 +54,7 @@ func (p *Policy) Undeny(ctx context.Context, kind DenyKind, adapterID, subjectID
 
 // Denies 按种类、Adapter 与主体 ID 的字典序读取禁止名单。
 func (p *Policy) Denies(ctx context.Context) ([]Deny, error) {
-	rows, err := p.store.GlobalDenies(ctx)
+	rows, err := p.store.Policy.GlobalDenies(ctx)
 	denies := make([]Deny, 0, len(rows))
 	for _, row := range rows {
 		denies = append(denies, Deny{Kind: DenyKind(row.Kind), AdapterID: row.AdapterID, SubjectID: row.SubjectID})

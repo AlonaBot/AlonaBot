@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
 )
 
 // routeTable 是 Linux 内核导出的 IPv4 路由表。
@@ -146,8 +146,8 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 
 	// 3. 先保存凭证代次绑定的会话，再下发 Cookie、令牌和 CSRF。
 	now := a.now()
-	session := state.AdminSession{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(sessionLifetime).UnixMilli()}
-	if err := a.store.CreateAdminSession(r.Context(), session, now.UnixMilli()); err != nil {
+	session := admin.Session{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(sessionLifetime).UnixMilli()}
+	if err := a.store.CreateSession(r.Context(), session, now.UnixMilli()); err != nil {
 		a.respondError(w, err)
 		return
 	}

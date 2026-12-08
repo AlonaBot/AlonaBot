@@ -15,7 +15,7 @@ import (
 func (p *Policy) LoadCommandNames(ctx context.Context) error {
 	p.namesMu.Lock()
 	defer p.namesMu.Unlock()
-	rows, err := p.store.AllCommandNames(ctx)
+	rows, err := p.store.Policy.AllCommandNames(ctx)
 	if err != nil {
 		return err
 	}
@@ -129,7 +129,7 @@ func (p *Policy) saveCommandNames(ctx context.Context, pluginID, routeID string,
 
 	// 2. 先保存覆盖记录，成功后更新同一锁保护的内存快照。
 	key := scopeKey(Scope{Kind: ScopeRoute, RouteID: routeID})
-	if err := p.store.PutCommandNames(ctx, pluginID, key, names); err != nil {
+	if err := p.store.Policy.PutCommandNames(ctx, pluginID, key, names); err != nil {
 		return err
 	}
 

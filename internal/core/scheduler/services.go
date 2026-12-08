@@ -15,8 +15,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/schedule"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	schedulestate "github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -96,7 +96,7 @@ func validKey(key string) bool {
 }
 
 // scheduledFrameSize 为定时调用估算固定大小及最大可变字段开销。
-func scheduledFrameSize(task *state.Task) int {
+func scheduledFrameSize(task *schedulestate.Task) int {
 	// 周期任务与重开 Session 会改变时间和编号；按最大 varint 宽度预留这几个字段。
 	stamp := time.UnixMilli(-1)
 	id := strings.Repeat("0", invocationIDBytes*2)
@@ -123,7 +123,7 @@ func (s *Scheduler) set(ctx context.Context, pluginID string, plugin *pluginJobs
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "task payload must be a JSON object within TASK_PAYLOAD_BYTES")
 	}
 	now := s.now()
-	task := state.Task{PluginID: pluginID, Name: request.TaskName, Key: request.Key, PayloadJSON: request.PayloadJson, CreatedAt: now}
+	task := schedulestate.Task{PluginID: pluginID, Name: request.TaskName, Key: request.Key, PayloadJSON: request.PayloadJson, CreatedAt: now}
 	if request.Trigger == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "task trigger is required")
 	}
@@ -163,7 +163,7 @@ func (s *Scheduler) set(ctx context.Context, pluginID string, plugin *pluginJobs
 	if scheduledFrameSize(&task) > wire.MaxFrame {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "task scheduled request exceeds frame limit")
 	}
-	if err := s.store.SetTask(ctx, task, s.maxTasks); err != nil {
+	if err := s.store.Schedule.SetTask(ctx, task, s.maxTasks); err != nil {
 		return storageFailure(pluginID, err)
 	}
 
@@ -187,7 +187,7 @@ func (s *Scheduler) cancel(ctx context.Context, pluginID string, plugin *pluginJ
 	}
 	key := taskKey{request.TaskName, request.Key}
 	js := plugin.tasks[key]
-	err := s.store.DeleteTask(ctx, pluginID, key.name, key.key)
+	err := s.store.Schedule.DeleteTask(ctx, pluginID, key.name, key.key)
 	if err != nil {
 		if !errors.Is(err, database.ErrNotFound) {
 			return storageFailure(pluginID, err)
@@ -208,7 +208,7 @@ func (s *Scheduler) cancel(ctx context.Context, pluginID string, plugin *pluginJ
 }
 
 // taskTrigger 将持久化的触发方式转为协议中的时间、间隔或 Cron 表达式。
-func taskTrigger(task state.Task) *pb.TaskTrigger {
+func taskTrigger(task schedulestate.Task) *pb.TaskTrigger {
 	switch {
 	case !task.At.IsZero():
 		return &pb.TaskTrigger{Trigger: &pb.TaskTrigger_AtUnixMs{AtUnixMs: task.At.UnixMilli()}}
@@ -230,12 +230,12 @@ func (s *Scheduler) list(ctx context.Context, pluginID string, plugin *pluginJob
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "task name and valid cursor are required")
 	}
 
-	tasks, err := s.store.Tasks(ctx, pluginID, request.TaskName)
+	tasks, err := s.store.Schedule.Tasks(ctx, pluginID, request.TaskName)
 	if err != nil {
 		return storageFailure(pluginID, err)
 	}
-	slices.SortFunc(tasks, func(a, b state.Task) int { return strings.Compare(a.Key, b.Key) })
-	tasks = slices.DeleteFunc(tasks, func(t state.Task) bool { return request.AfterKey != nil && t.Key <= *request.AfterKey })
+	slices.SortFunc(tasks, func(a, b schedulestate.Task) int { return strings.Compare(a.Key, b.Key) })
+	tasks = slices.DeleteFunc(tasks, func(t schedulestate.Task) bool { return request.AfterKey != nil && t.Key <= *request.AfterKey })
 
 	// 2. 按帧大小分页。试加非末条实例时为游标计入空间，实际截页才返回游标。
 	result := &pb.TaskListResponse{}

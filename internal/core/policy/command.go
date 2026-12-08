@@ -10,7 +10,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 )
 
 // ScopeKind 区分命令策略的覆盖层级。
@@ -70,7 +70,7 @@ func (p *Policy) SetOverride(ctx context.Context, pluginID string, s Scope, o Ov
 
 	// 2. 只保存权限与启用，保留命令名以及 nil 与显式空集合的区别。
 	key := scopeKey(s)
-	err := p.store.PutCommandPolicy(ctx, state.CommandPolicy{PluginID: pluginID, Scope: key, Permissions: permissions, Enabled: o.Enabled})
+	err := p.store.Policy.PutCommand(ctx, policy.Command{PluginID: pluginID, Scope: key, Permissions: permissions, Enabled: o.Enabled})
 	if err == nil && p.commandsChanged != nil {
 		p.commandsChanged()
 	}
@@ -79,7 +79,7 @@ func (p *Policy) SetOverride(ctx context.Context, pluginID string, s Scope, o Ov
 
 // Overrides 按插件、组路径、路由 ID 的顺序读取覆盖，每一类内按字典序排列。
 func (p *Policy) Overrides(ctx context.Context, pluginID string) ([]ScopedOverride, error) {
-	rows, err := p.store.CommandPolicies(ctx, pluginID)
+	rows, err := p.store.Policy.Commands(ctx, pluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -157,14 +157,14 @@ func storedScope(key string) (Scope, error) {
 // 每次检查读取同一状态库快照；返回 nil 放行，读取失败返回 INTERNAL。
 func (p *Policy) CheckCommand(ctx context.Context, pluginID string, route *pb.RouteDescriptor, actor *pb.Actor, target *pb.Target) *pb.ErrorInfo {
 	// 1. 全局禁止优先，管理员身份与空权限集合都不能绕过。
-	var subjects []state.GlobalDeny
+	var subjects []policy.GlobalDeny
 	if actor != nil {
-		subjects = append(subjects, state.GlobalDeny{Kind: string(DenyUser), AdapterID: target.GetAdapterId(), SubjectID: actor.GetExternalUserId()})
+		subjects = append(subjects, policy.GlobalDeny{Kind: string(DenyUser), AdapterID: target.GetAdapterId(), SubjectID: actor.GetExternalUserId()})
 	}
 	if target != nil {
-		subjects = append(subjects, state.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
+		subjects = append(subjects, policy.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
 	}
-	rows, denied, err := p.store.CommandPolicySnapshot(ctx, pluginID, subjects)
+	rows, denied, err := p.store.Policy.CommandSnapshot(ctx, pluginID, subjects)
 	if err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read command policy: " + err.Error()}
 	}
@@ -193,7 +193,7 @@ func (p *Policy) SetCommandsChanged(fn func()) { p.commandsChanged = fn }
 
 // CommandState 返回逐层启用状态与最近显式权限，读取失败保留原错误。
 func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.RouteDescriptor) (enabled bool, permissions []string, err error) {
-	rows, _, err := p.store.CommandPolicySnapshot(ctx, pluginID, nil)
+	rows, _, err := p.store.Policy.CommandSnapshot(ctx, pluginID, nil)
 	if err != nil {
 		return false, nil, err
 	}
@@ -202,12 +202,12 @@ func (p *Policy) CommandState(ctx context.Context, pluginID string, route *pb.Ro
 }
 
 // commandState 按插件、命令组和路由的顺序计算命令启用状态与权限覆盖。
-func commandState(rows []state.CommandPolicy, route *pb.RouteDescriptor) (bool, []string) {
+func commandState(rows []policy.Command, route *pb.RouteDescriptor) (bool, []string) {
 	if route.GetKind() != pb.RouteKind_ROUTE_KIND_COMMAND {
 		return route.GetDefaultEnabled(), route.GetRequiredPermissions()
 	}
 
-	overrides := make(map[string]state.CommandPolicy, len(rows))
+	overrides := make(map[string]policy.Command, len(rows))
 	for _, row := range rows {
 		overrides[row.Scope] = row
 	}

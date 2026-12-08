@@ -12,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -176,15 +176,15 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 	}
 
 	// 2. 记录会话和成员变化；调试注入只观察事件，平台交付同时推进游标。
-	var chat *state.Chat
+	var observed *chat.Chat
 	if ev.Target != nil {
-		chat = &state.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: id}
-		chat.ChatType, _, _ = strings.Cut(ev.Target.ChatId, ":")
+		observed = &chat.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: id}
+		observed.ChatType, _, _ = strings.Cut(ev.Target.ChatId, ":")
 	}
-	var menu *state.CommandMenuChat
+	var menu *chat.CommandMenuChat
 	var membership *bool
-	if chat != nil && entry.commandMenu != nil {
-		menu = &state.CommandMenuChat{AdapterID: p.opt.AdapterID, AccountID: entry.account, ChatID: chat.ChatID, Active: true}
+	if observed != nil && entry.commandMenu != nil {
+		menu = &chat.CommandMenuChat{AdapterID: p.opt.AdapterID, AccountID: entry.account, ChatID: observed.ChatID, Active: true}
 		if ev.EventType == "member.joined" && ev.GetEventPayload().GetMemberJoined().GetMemberExternalUserId() == entry.account {
 			membership = proto.Bool(true)
 		}
@@ -194,9 +194,9 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 	}
 	var persistenceError error
 	if injected {
-		persistenceError = p.opt.Store.ObserveAdapterEvent(ctx, p.opt.PluginID, id, chat, menu, membership)
+		persistenceError = p.opt.Store.ObserveAdapterEvent(ctx, p.opt.PluginID, id, observed, menu, membership)
 	} else {
-		persistenceError = p.opt.Store.PutAdapterCursor(ctx, p.opt.PluginID, id, r.Cursor, chat, menu, membership)
+		persistenceError = p.opt.Store.PutAdapterCursor(ctx, p.opt.PluginID, id, r.Cursor, observed, menu, membership)
 	}
 	if err := persistenceError; err != nil {
 		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
