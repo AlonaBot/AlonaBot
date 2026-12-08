@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -143,14 +144,9 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	}
 	configuration.bindResources(binding)
 
-	routes := &adapterHTTPRegistration{registry.NewAdapterHTTPState()}
-	if registrar, ok := owner.(adapter.HTTPRegistrar); ok {
-		registrar.RegisterHTTP(routes)
-	}
-	registry.FreezeHTTP(routes)
-	httpRoutes, err := registry.CollectHTTP(routes)
+	httpRoutes, err := adapterhttp.Collect(owner)
 	if err != nil {
-		return fmt.Errorf("invalid adapter HTTP registration: %w", err)
+		return err
 	}
 	if err := errors.Join(configuration.errs...); err != nil {
 		return err

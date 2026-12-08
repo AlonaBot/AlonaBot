@@ -5,7 +5,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | 模块（路径） | 负责 | 不负责 |
 | --- | --- | --- |
 | `contracts/` | `.proto` 源（`proto/`）与生成类型（`pb/alonabotv1`）、manifest/release/消息结构校验、原生消息资源模型与编解码（`message`）、定义 Schema 校验与资源定位（`validate`）、调度触发计算（`schedule`）、通用 Markdown 解析（`markdown`，Goldmark）、兼容 fixture；生成工具 `contracts/internal/protocgen`（只由 go:generate 运行） | 任何运行时 I/O、会话状态、平台/GORM 依赖 |
-| `internal/wire/` | 帧编解码（4 MiB 上限）、TCP/stdio 传输、Session 调用表、准入预算、优先通道、取消 | 业务路由、权限、插件生命周期决策 |
+| `internal/wire/` | 帧编解码（4 MiB 上限）、TCP/stdio 传输、Session 调用表、准入预算、优先通道、取消，以及 Adapter 交付的标准事件类型与载荷匹配 | 业务路由、权限、插件生命周期决策 |
 | `internal/tune/` | 调优参数表：名称、缺省值、单位、约束与 `--args` 解析 | 参数的业务含义（由使用方实现） |
 | `internal/clock/` | Scheduler 与 continuation 共用的真实时钟、手动时钟及当前时间/定时器/取消语义 | 协议帧的真实绝对期限、其他 Core 子系统的时间 |
 | `internal/oslock/` | 跨进程 OS 独占文件锁（flock / LockFileEx），供 core.lock 与 runtime.lock 共用 | 锁的业务语义（何时加锁由调用方决定） |
@@ -21,6 +21,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
 | `internal/componentresources/` | 组件构建资源：按入口查找 manifest 原文、配置与实例 Schema、工具与 Service 的 JSON Schema、i18n 与 Handler 参数名。每个 Session 显式绑定本次所选资源 | 扫描与生成（归 `internal/generate`） |
 | `embedded/` | 库模式选项及 Start、Run、Wait；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |
+| `sdk/adapter` | 冻结平台声明和发送分发；`NewBot` 在宿主进程中管理单个 Adapter 实例、游标文件、事件回调和 HTTP | Core 的插件、策略、媒体存储和命令路由 |
 | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 Agent 组件（`role: agent`）：对话循环、Provider、工具与 MCP、记忆、技能、定时任务与 `llm.generate`；只经 SDK 与 Core 通信，可被社区 Agent 替换 | Core 的工具策略、确认与会话存储（归 Core） |
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |

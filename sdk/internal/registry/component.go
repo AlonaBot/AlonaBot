@@ -14,12 +14,35 @@ var Translate = func(ctx context.Context, key string, args ...any) string {
 }
 
 // DataDir returns the active component's data directory.
-var DataDir = func(context.Context) string { panic("plugin session is not ready") }
+func DataDir(ctx context.Context) string {
+	if directory, ok := ctx.Value(componentDirectoryKey{}).(string); ok {
+		return directory
+	}
+	return SessionDataDir(ctx)
+}
+
+// SessionDataDir resolves the directory through the SDK Session when ctx has no local directory.
+var SessionDataDir = func(context.Context) string { panic("plugin session is not ready") }
 
 // PackageDir returns the active component's package directory. Library mode uses an empty path.
-var PackageDir = func(context.Context) string { panic("plugin session is not ready") }
+func PackageDir(ctx context.Context) string {
+	if ctx.Value(componentDirectoryKey{}) != nil {
+		return ""
+	}
+	return SessionPackageDir(ctx)
+}
+
+// SessionPackageDir resolves the installed package through the SDK Session.
+var SessionPackageDir = func(context.Context) string { panic("plugin session is not ready") }
 
 // ProfileOverrides returns an independent copy of the active profile overrides.
 var ProfileOverrides = func(context.Context) (map[string]map[string]json.RawMessage, error) {
 	return nil, errcode.FailedPrecondition.New("plugin session is not ready")
+}
+
+type componentDirectoryKey struct{}
+
+// WithComponentDirectory associates a standalone adapter directory with its callbacks.
+func WithComponentDirectory(ctx context.Context, directory string) context.Context {
+	return context.WithValue(ctx, componentDirectoryKey{}, directory)
 }

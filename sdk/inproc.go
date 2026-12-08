@@ -86,8 +86,8 @@ func init() {
 	}
 
 	registry.Translate = translateDefault
-	registry.DataDir = dataDir
-	registry.PackageDir = packageDir
+	registry.SessionDataDir = dataDir
+	registry.SessionPackageDir = packageDir
 	registry.ProfileOverrides = profileOverrides
 	registry.Session = currentSession
 	registry.Call = callService

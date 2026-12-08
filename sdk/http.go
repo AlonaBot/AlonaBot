@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -134,18 +133,7 @@ func (h *httpListener) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Match the method and prefer the longest exact path or slash-terminated prefix, as Core does.
-	var selected *registry.HTTPRoute
-	pathExists := false
-	for i := range h.routes {
-		candidate := &h.routes[i]
-		if r.URL.Path != candidate.Path && (!strings.HasSuffix(candidate.Path, "/") || !strings.HasPrefix(r.URL.Path, candidate.Path)) {
-			continue
-		}
-		pathExists = true
-		if r.Method == candidate.Method && (selected == nil || len(candidate.Path) > len(selected.Path)) {
-			selected = candidate
-		}
-	}
+	selected, pathExists := registry.MatchHTTP(h.routes, r.Method, r.URL.Path)
 	if selected == nil {
 		if pathExists {
 			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
@@ -277,17 +265,4 @@ func (p *Plugin) HTTP(method, path string) *web.RouteBuilder {
 // See [Plugin.HTTP] for path rules and authentication examples.
 func (s *SubPlugin) HTTP(method, path string) *web.RouteBuilder {
 	return (*web.RouteBuilder)(registry.RegisterHTTP(s, method, path))
-}
-
-// adapterHTTPRegistration registers routes only for the current Adapter startup.
-type adapterHTTPRegistration struct{ *registry.HTTPState }
-
-// HTTP starts registering a route during the current Adapter startup callback.
-//
-//	routes.HTTP(http.MethodGet, "/health").Handle(health)
-//
-// Startup reports invalid routes. Registration after RegisterHTTP returns panics.
-// See [web.Registrar] for route options.
-func (r *adapterHTTPRegistration) HTTP(method, path string) *web.RouteBuilder {
-	return (*web.RouteBuilder)(registry.RegisterHTTP(r, method, path))
 }

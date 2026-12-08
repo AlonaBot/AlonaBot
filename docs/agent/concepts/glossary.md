@@ -6,6 +6,7 @@
 | --- | --- |
 | Core / 插件（Plugin） | 宿主进程 / 独立进程运行的插件 |
 | Adapter、Adapter 实例（Instance） | 平台适配器 / 一个已配置的平台账号接入 |
+| 独立 Bot | 由 `adapter.NewBot` 在宿主进程中直接启动的单个 Adapter 实例。 |
 | Session | Core 与一个插件进程之间的一次认证连接 |
 | Generation（代次） | 插件程序、配置与数据的一次已提交组合 |
 | 官方组件、预装组件 | ID 与独立仓库来源登记在 `official.yaml` 的组件 / 其中登记在 `preinstall.yaml`、随整合发行收录并在首次启动时安装启用的组件 |

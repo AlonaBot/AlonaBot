@@ -15,7 +15,7 @@ import (
 
 // checkMessage checks formats and extensions and runs the read-only combination callback on the original chain. Core has already checked target access.
 func (b *boundAdapter[I]) checkMessage(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (message.SupportStatus, *errcode.Error) {
-	rendered, safe := b.checkChain(raw, target, false)
+	rendered, safe := b.checkChain(raw, target, false, validate.AdapterChain)
 	if safe != nil {
 		return message.SupportUnsupported, safe
 	}
@@ -40,10 +40,19 @@ func (b *boundAdapter[I]) checkCombination(instance I, ctx context.Context, to s
 	}
 }
 
-// send checks a chain before dispatching it as a whole or in standalone segments. It returns available platform receipts with any error.
+// send dispatches a chain from Core after its resource preparation and preflight.
 func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain) (*message.SendResult, *errcode.Error) {
+	return b.sendChain(instance, ctx, target, raw, true)
+}
+
+// sendChain validates and dispatches a chain, preserving partial receipts. prepared indicates that Core handled managed resources.
+func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, prepared bool) (*message.SendResult, *errcode.Error) {
 	// 1. Validate the chain and prepare typed extensions before sending anything.
-	rendered, safe := b.checkChain(raw, target, true)
+	validateChain := validate.Chain
+	if prepared {
+		validateChain = validate.AdapterChain
+	}
+	rendered, safe := b.checkChain(raw, target, prepared, validateChain)
 	if safe != nil {
 		return nil, safe
 	}
@@ -54,17 +63,21 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 		return nil, safe
 	}
 
-	// 2. Check combinations here only when Core did not need to preflight the original chain before issuing media leases or button tokens.
-	needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
-	if err != nil {
-		return nil, registryValidationError(err)
-	}
-	if !needsPreparation {
-		original := chain
-		if rendered != raw {
-			original = convert.ChainFromProto(raw, target)
+	// 2. Standalone sends always check combinations here. Core preflights chains that require leases or button tokens earlier.
+	checkCombination := true
+	if prepared {
+		needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
+		if err != nil {
+			return nil, registryValidationError(err)
 		}
-		status, safe := b.checkCombination(instance.(I), ctx, to, original)
+		checkCombination = !needsPreparation
+	}
+	if checkCombination {
+		combination := chain
+		if prepared && rendered != raw {
+			combination = convert.ChainFromProto(raw, target)
+		}
+		status, safe := b.checkCombination(instance.(I), ctx, to, combination)
 		if safe != nil {
 			return nil, safe
 		}
@@ -89,7 +102,8 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 // checkChain checks the chain against frozen formats and validates extension resource structure. It returns the original chain or the Markdown-rendered result.
 // Resource validation walks a clone and leaves raw unchanged.
 // prepared tells the format checker that Core already checked the original media sources.
-func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool) (*pb.MessageChain, *errcode.Error) {
+// validateChain controls whether structure checks accept Core metadata, including during Core preflight.
+func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool, validateChain func(*pb.MessageChain) error) (*pb.MessageChain, *errcode.Error) {
 	// 1. Reject attached formats without a whole-chain sender before generic chain and resource validation, so the caller receives Unsupported.
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
@@ -98,10 +112,10 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 			}
 		}
 	}
-	if err := validate.AdapterChain(raw); err != nil {
+	if err := validateChain(raw); err != nil {
 		return nil, registryValidationError(err)
 	}
-	if err := b.checkResourceStructure(raw, target); err != nil {
+	if err := b.checkResourceStructure(raw, target, validateChain); err != nil {
 		return nil, registryValidationError(err)
 	}
 
@@ -116,21 +130,20 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 		return nil, errcode.Unsupported.New(err.Error())
 	}
 	if rendered != raw {
-		if err := validate.AdapterChain(rendered); err != nil {
-			failure := err.(*validate.Error)
-			return nil, errcode.Code(failure.Code).New(failure.Message)
+		if err := validateChain(rendered); err != nil {
+			return nil, registryValidationError(err)
 		}
 	}
 	return rendered, nil
 }
 
 // checkResourceStructure validates resources embedded in extensions without modifying chain.
-func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target *pb.Target) error {
+func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target *pb.Target, validateChain func(*pb.MessageChain) error) error {
 	attached := func(segment *pb.Segment) error {
-		return validate.AdapterChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, segment}})
+		return validateChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, segment}})
 	}
 	return b.definitions.WalkChain(proto.CloneOf(chain), target, validate.ResourceVisitor{
-		Chain: func(chain *pb.MessageChain, _ *pb.Target) error { return validate.AdapterChain(chain) },
+		Chain: func(chain *pb.MessageChain, _ *pb.Target) error { return validateChain(chain) },
 		Media: func(source *pb.MediaSource) error {
 			return attached(&pb.Segment{Data: &pb.Segment_Image{Image: &pb.ImageSegment{Source: source}}})
 		},

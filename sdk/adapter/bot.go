@@ -1,0 +1,326 @@
+package adapter
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/oslock"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
+)
+
+type botBuilder[I Instance] struct {
+	adapter         Adapter[I]
+	configured      bool
+	instanceID      string
+	config          map[string]any
+	directory       string
+	onEvent         func(context.Context, *message.Event)
+	eventConfigured bool
+	http            *botHTTPSettings // Nil unless Listen was called.
+	settingError    error
+}
+
+// NewBot configures one account for use directly in a Go process.
+//
+//	bot, err := adapter.NewBot(telegram.New()).Instance("notify", config).Start(ctx)
+//
+// Supply a configured adapter constructor. Registration and setting errors
+// are reported by Start or Run. When using Instance with Run, call Listen
+// to receive messages through QQ webhooks or OneBot 11 reverse WebSockets.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func NewBot[I Instance](a Adapter[I]) *botBuilder[I] { return &botBuilder[I]{adapter: a} }
+
+// Instance sets the account name and its platform-specific values.
+//
+//	builder.Instance("notify", map[string]any{"token": platformToken})
+//
+// Set this once. A duplicate or invalid SID instance name fails startup.
+// Startup encodes config as JSON, using an empty object for nil. Run uses
+// this account without reading bot.json. With Run, Instance needs Listen
+// to receive messages through QQ webhooks or OneBot 11 reverse WebSockets.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func (b *botBuilder[I]) Instance(id string, config map[string]any) *botBuilder[I] {
+	if b.configured {
+		b.settingError = errors.Join(b.settingError, errcode.InvalidArgument.New("bot instance is already configured"))
+		return b
+	}
+	b.configured, b.instanceID, b.config = true, id, config
+	return b
+}
+
+// DataDir chooses the directory for adapter files and persisted receive cursors.
+//
+//	builder.DataDir("/var/lib/notifications")
+//
+// An empty directory uses a temporary directory with Start and "data" with Run.
+// Startup reports directory errors and rejects an active bot with the same
+// data directory, platform and instance name.
+//
+// See https://alonabot.github.io/en/docs/tutorial/storage#save-files.
+func (b *botBuilder[I]) DataDir(dir string) *botBuilder[I] {
+	b.directory = dir
+	return b
+}
+
+// OnEvent sets the callback that completes before the receive cursor is saved.
+//
+//	builder.OnEvent(func(ctx context.Context, event *message.Event) { log.Print(event.Session) })
+//
+// A nil callback discards events. The adapter controls delivery concurrency.
+// Panics are logged and acknowledged. To stop from a callback, cancel the
+// startup context and let the callback return before waiting for shutdown.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event)) *botBuilder[I] {
+	b.onEvent, b.eventConfigured = handler, true
+	return b
+}
+
+// Bot owns a running adapter account, its HTTP routes and receive progress.
+// Cancel the context passed to Start or call Stop to release its resources.
+type Bot struct {
+	binding      botDispatch
+	instance     Instance // Set before Start returns.
+	instanceID   string
+	accountID    atomic.Pointer[string] // Published after Adapter.Start verifies the account.
+	adapterID    string
+	capabilities []*pb.Capability
+	definitions  *validate.Definitions
+	operations   []botOperation
+	routes       []registry.HTTPRoute
+	onEvent      func(context.Context, *message.Event)
+	directory    string
+	cursorPath   string
+	cursorLock   *oslock.Lock // Held from before reading the cursor until callbacks drain.
+	temporary    bool
+	lifetime     context.Context
+	cancel       context.CancelCauseFunc
+	mu           sync.Mutex // Serializes cursor commits, fatal reports and admission before draining.
+	inflight     sync.WaitGroup
+	done         chan struct{}
+	waitError    error // Published by closing done.
+}
+
+type botDispatch interface {
+	sendChain(Instance, context.Context, *pb.Target, *pb.MessageChain, bool) (*message.SendResult, *errcode.Error)
+	Action(Instance, context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
+}
+
+// Start opens the configured account and ties its lifetime to ctx.
+//
+//	bot, err := builder.Start(ctx)
+//
+// Startup reports setting, registration, directory and adapter errors and
+// removes temporary data on failure. Mount [Bot.Handler] in the host HTTP
+// server. A builder configured with Listen returns an error.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func (b *botBuilder[I]) Start(ctx context.Context) (*Bot, error) {
+	config, err := b.configurationJSON()
+	if b.http != nil {
+		err = errors.Join(err, errcode.InvalidArgument.New("mount bot.Handler when using Start; Listen is only available with Run"))
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return b.start(ctx, config)
+}
+
+// configurationJSON reports the builder's setting errors and encodes account values before startup.
+func (b *botBuilder[I]) configurationJSON() ([]byte, error) {
+	id, _, _, _, idError := message.ParseSID(message.SID(b.instanceID, message.ChatPrivate, "account", ""))
+	if idError != nil || id != b.instanceID {
+		idError = errcode.InvalidArgument.Errorf("invalid bot instance name %q", b.instanceID)
+	}
+	values := b.config
+	if values == nil {
+		values = map[string]any{}
+	}
+	config, encodeError := json.Marshal(values)
+	if encodeError != nil {
+		encodeError = fmt.Errorf("encode bot account configuration: %w", encodeError)
+	}
+	return config, errors.Join(b.settingError, idError, encodeError)
+}
+
+// start freezes declarations, restores the receive cursor and starts the configured adapter account.
+func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	// 1. Validate both registrations before opening the account or creating files.
+	binding := Bind(b.adapter)
+	descriptor, declarationError := binding.Freeze()
+	routes, routeError := adapterhttp.Collect(binding.Owner())
+	routeError = errors.Join(routeError, checkBotRoutes(routes))
+	if err := errors.Join(declarationError, routeError); err != nil {
+		return nil, err
+	}
+	operations, err := botOperations(descriptor.Actions)
+	if err != nil {
+		return nil, err
+	}
+
+	// 2. Give the adapter its directory and previous cursor before its receive loop can start.
+	directory, err := openBotDirectory(b.directory)
+	if err != nil {
+		return nil, err
+	}
+	lifetime, cancel := context.WithCancelCause(registry.WithComponentDirectory(ctx, directory))
+	bot := &Bot{
+		binding: binding, instanceID: b.instanceID, adapterID: descriptor.AdapterID,
+		capabilities: convert.CapabilitiesToProto(descriptor.Capabilities), definitions: binding.definitions,
+		onEvent: b.onEvent, operations: operations, routes: routes,
+		directory: directory, temporary: b.directory == "", lifetime: lifetime, cancel: cancel,
+		cursorPath: filepath.Join(directory, ".alonabot-cursors", descriptor.AdapterID, b.instanceID+".cursor"),
+		done:       make(chan struct{}),
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, bot.cleanup())
+		}
+	}()
+	cursor, err := bot.loadCursor()
+	if err != nil {
+		return nil, err
+	}
+
+	// 3. Publish the verified account before handing the running bot to the caller.
+	instance, err := binding.Start(lifetime, StartRequest{InstanceID: b.instanceID, ConfigJSON: config, Cursor: cursor}, (*botCore)(bot))
+	if err != nil {
+		return nil, fmt.Errorf("start bot instance %q: %w", b.instanceID, err)
+	}
+	bot.instance = instance
+	account := instance.Account().ID
+	if account == "" {
+		return nil, errcode.InvalidArgument.New("adapter returned an empty account ID")
+	}
+	bot.accountID.Store(&account)
+	if lifetime.Err() != nil {
+		if failure, ok := context.Cause(lifetime).(botReceiveError); ok {
+			return nil, failure.ErrorValue
+		}
+		return nil, lifetime.Err()
+	}
+
+	go bot.finish()
+	return bot, nil
+}
+
+// openBotDirectory creates the configured directory or an isolated temporary directory.
+func openBotDirectory(directory string) (string, error) {
+	if directory == "" {
+		return os.MkdirTemp("", "alonabot-bot-*")
+	}
+
+	absolute, err := filepath.Abs(directory)
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(absolute, 0700); err != nil {
+		return "", fmt.Errorf("create bot data directory: %w", err)
+	}
+	return absolute, nil
+}
+
+// begin admits one operation and links its context to this bot's lifetime.
+func (b *Bot) begin(ctx context.Context) (context.Context, func(), *errcode.Error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.lifetime.Err() != nil {
+		return nil, nil, errcode.FailedPrecondition.New("bot has stopped")
+	}
+
+	b.inflight.Add(1)
+	call, cancel := context.WithCancel(registry.WithComponentDirectory(ctx, b.directory))
+	unlink := context.AfterFunc(b.lifetime, cancel)
+	return call, func() {
+		unlink()
+		cancel()
+		b.inflight.Done()
+	}, nil
+}
+
+// finish stops the platform and publishes the terminal error once cleanup finishes.
+func (b *Bot) finish() {
+	<-b.lifetime.Done()
+	if failure, ok := context.Cause(b.lifetime).(botReceiveError); ok {
+		b.waitError = failure.ErrorValue
+	}
+	b.waitError = errors.Join(b.waitError, b.cleanup())
+	close(b.done)
+}
+
+// cleanup stops adapter I/O and removes temporary files after admitted calls finish.
+func (b *Bot) cleanup() error {
+	// 1. End admission under the same lock as cursor commits and inflight.Add.
+	b.mu.Lock()
+	b.cancel(nil)
+	b.mu.Unlock()
+
+	// 2. Stop receiving before releasing the directory shared by admitted callbacks.
+	var err error
+	if b.instance != nil {
+		err = b.instance.Stop(context.WithoutCancel(b.lifetime))
+	}
+	b.inflight.Wait()
+	if b.cursorLock != nil {
+		err = errors.Join(err, b.cursorLock.Unlock())
+	}
+	if b.temporary {
+		err = errors.Join(err, os.RemoveAll(b.directory))
+	}
+	return err
+}
+
+// Wait waits for shutdown and returns the receive failure or cleanup error, if any.
+//
+//	err := bot.Wait()
+//
+// Concurrent callers receive the same result. Normal shutdown returns nil.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func (b *Bot) Wait() error {
+	<-b.done
+	return b.waitError
+}
+
+// Stop initiates shutdown and waits for the platform and local cleanup.
+//
+//	err := bot.Stop(ctx)
+//
+// Calls may be repeated or concurrent. Cancellation of ctx ends this wait;
+// shutdown continues and its result remains available to Wait.
+//
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func (b *Bot) Stop(ctx context.Context) error {
+	b.cancel(nil)
+	select {
+	case <-b.done:
+		return b.waitError
+	default:
+	}
+
+	select {
+	case <-b.done:
+		return b.waitError
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

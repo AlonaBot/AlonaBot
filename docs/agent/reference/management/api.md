@@ -60,6 +60,10 @@ CLI 会话指派从 `alonabot profile assign work tg1 tg1:group:-100123` 改为 
 
 调试会话从 `alonabot adapter call tg1 <操作> --to '{"chatId":"group:-100123","threadId":"45"}'` 改为 `alonabot adapter call <操作> --to 'tg1:group:-100123#45'`。账号操作继续使用 `alonabot adapter call tg1 <操作>`。用 `alonabot adapter actions tg1` 查看操作声明。SDK 调试客户端的 `debug.Call.To` 同样改为 sid 字符串，`Instance` 仅用于账号。标准操作的 `params` 与返回的 `payload` 保留 ProtoJSON，包括回执的 `Target`。`sdk/command.menu` 继续接收 `instance`，聊天菜单位置写在 `params.menu.scope.chatId`，格式为 `类型:会话ID`，省略话题。
 
+`adapter.NewBot` 的 `Bot.Handler(token)` 提供 `POST /send`、`GET /operations` 和 `POST /call`。操作列表和调用使用 `contracts/debugapi` 的结构，目录来自已冻结的 Adapter 平台动作。平台回调保留相对路径，OneBot 11 使用 `/ws/<instance>`，QQ 使用 `/webhook/<instance>`。经 Core 代理时路径另含 `/plugins/<component-id>` 前缀。
+
+使用 `Start(ctx)` 时由宿主挂载 `bot.Handler(token)`。使用 `Run()` 时，若账号由 `Instance` 提供，配置全部来自代码，只有调用了 `Listen(addr, token)` 才开启 HTTP。QQ webhook 和 OneBot 11 反向 WebSocket 在这种用法下需要 `Listen` 才能接收平台消息。若账号来自工作目录的 `bot.json`，文件可提供监听地址和令牌，`Listen` 可同时覆盖两项。使用文件设置且省略地址时默认监听 `127.0.0.1:8090`。
+
 ## 配置文件的会话访问
 
 在配置文件的「平台与消息」中设置会话访问。Core 按会话单独指定、实例缺省、`default` 的顺序选择配置文件，再应用该配置文件的模式：`all`（缺省）允许所有会话；`allow` 只允许列表中的会话，空列表拒绝全部；`deny` 只拒绝列表中的会话，空列表允许全部。被拒绝的会话不会触发命令或进入 Agent、插件事件处理，Core 也会拒绝发送。全局会话拒绝也约束入站事件和发送，对同一平台上的所有机器人与话题生效。

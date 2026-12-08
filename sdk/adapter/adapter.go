@@ -1,12 +1,13 @@
-// Package adapter defines the platform integration interfaces for standalone adapter processes.
+// Package adapter defines platform integration interfaces for adapters and standalone bots.
 //
 // [Adapter] creates account instances, [Registry] freezes declarations and dispatch,
 // and [PlatformFileReader] provides optional access to platform files.
 // [Editor] supports optional message editing, [CommandSynchronizer] synchronizes command menus,
 // and [Registry.WithCheck] registers read-only checks for message combinations.
 // [Core] delivers events and cursors to the host and reads outbound media.
-// Instance configuration is supplied at startup. sdk.RunAdapter owns the lifecycle.
-// [HTTPRegistrar] declares component HTTP routes whose listener is managed by the Session.
+// Instance configuration is supplied at startup. sdk.RunAdapter connects to a
+// Core Session and [NewBot] runs an account directly in the host process.
+// [HTTPRegistrar] declares component HTTP routes for either mode.
 //
 // See [Adapter and Instance interfaces].
 //
@@ -49,10 +50,11 @@ type Core interface {
 	// is present, its AdapterInstanceID must match too. An identity mismatch
 	// returns [errcode.InvalidArgument].
 	//
-	// Core stores cursor before queueing the event. A nil cursor stores an
-	// empty cursor and can replace the previous one. If err is nil and accepted
-	// is false, the queue was full and the cursor was saved. Do not replay the
-	// dropped event.
+	// A Core Session stores the cursor before queueing. If err is nil and
+	// accepted is false, the queue was full and the cursor was saved. Do not
+	// replay the dropped event. A standalone Bot fills omitted identity fields
+	// and stores the cursor after its callback returns. Both modes replace the
+	// previous cursor with an empty cursor when cursor is nil.
 	Deliver(ctx context.Context, ev *message.Event, cursor []byte) (accepted bool, err error)
 	// SaveCursor persists a receive cursor when there is no event to deliver.
 	// A nil cursor stores an empty cursor.
