@@ -1,6 +1,7 @@
-// Package packages 查询已安装包并从 GitHub 安装组件。
+// Package packages lists installed components and installs packages from GitHub.
 //
-// List 与 Install 接收活跃 Handler 的 Context，Core 按父事件检查管理员身份。
+// [List] and [Install] require the context of an active handler whose parent
+// event actor is a Core administrator.
 package packages
 
 import (
@@ -13,14 +14,20 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Info 保存包的安装身份与公开状态。
+// Info describes an installed component and its enabled state.
 type Info struct {
 	ID, Name, Version, Source string
 	Role                      manifest.Role
 	Enabled                   bool
 }
 
-// List 按 ID 字典序返回已安装包，要求父事件的 Actor 为管理员。
+// List returns installed components sorted by ID.
+//
+//	installed, err := packages.List(ctx)
+//
+// Pass an active handler context. A missing active invocation returns
+// [errcode.FailedPrecondition]. Core rejects a non-admin actor with
+// [errcode.PermissionDenied].
 func List(ctx context.Context) ([]Info, error) {
 	if _, active := registry.Parent(ctx); !active {
 		return nil, errcode.FailedPrecondition.New("package list requires an active handler context")
@@ -36,8 +43,14 @@ func List(ctx context.Context) ([]Info, error) {
 	return entries, nil
 }
 
-// Install 从 owner/repo 安装组件，管理员调用同意首次来源信任与同类替换。
-// 返回安装信息、受影响对象与完整错误；部分结果随错误保留。
+// Install installs a component from a GitHub release and returns its record and affected component IDs.
+//
+//	installed, affected, err := packages.Install(ctx, "owner/repo")
+//
+// source has the form owner/repo. The admin call authorizes initial trust of
+// that source and same-role replacement where applicable. A missing active
+// invocation returns [errcode.FailedPrecondition], and a non-admin actor is
+// denied. Keep the returned record and affected IDs when an error accompanies them.
 func Install(ctx context.Context, source string) (Info, []string, error) {
 	if _, active := registry.Parent(ctx); !active {
 		return Info{}, nil, errcode.FailedPrecondition.New("package install requires an active handler context")
@@ -46,7 +59,7 @@ func Install(ctx context.Context, source string) (Info, []string, error) {
 	return fromProto(result.GetPackage()), result.GetAffected(), err
 }
 
-// fromProto 将协议包记录转换为公开 SDK 查询结果。
+// fromProto projects a package record into SDK fields.
 func fromProto(info *pb.PackageInfo) Info {
 	return Info{ID: info.GetId(), Name: info.GetName(), Version: info.GetVersion(), Role: manifest.Role(info.GetRole()), Enabled: info.GetEnabled(), Source: info.GetSource()}
 }

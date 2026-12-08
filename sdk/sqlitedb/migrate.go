@@ -14,14 +14,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 )
 
-// Migration 描述一个迁移步骤；ID 非零、唯一、严格递增，发布后保持含义不变。
+// Migration defines a versioned step. IDs must be nonzero and strictly increasing. Keep each ID tied to the same step after release.
 type Migration struct {
 	ID uint32
-	// Up 须使用传入的 tx，在单连接池的事务内等待独立查询会自锁。
+	// Up must query through tx, which holds the database's only connection.
 	Up func(context.Context, *sql.Tx) error
 }
 
-// checkMigrations 要求迁移 ID 非零且严格递增，并且每项都登记 Up 回调。
+// checkMigrations rejects zero or non-increasing IDs and steps without an Up callback.
 func checkMigrations(migrations []Migration) error {
 	var last uint32
 	for _, migration := range migrations {
@@ -62,7 +62,7 @@ func appliedMigrations(ctx context.Context, db *sql.DB) ([]uint32, error) {
 // Each Up function and ledger entry share a transaction. A failed step rolls back and stops later steps.
 // Up must use the supplied transaction to avoid waiting on the same dedicated connection.
 func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]uint32, error) {
-	// 1. 校验全部声明后建立账本并读取已完成的 ID。
+	// 1. Validate declarations and load completed IDs from the migration ledger.
 	if err := checkMigrations(migrations); err != nil {
 		return nil, err
 	}
@@ -78,7 +78,7 @@ func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]ui
 		done[id] = true
 	}
 
-	// 2. 每一步独立提交，失败时保留此前已完成的步骤。
+	// 2. Commit each pending step separately, keeping earlier commits if a step fails.
 	var ran []uint32
 	for _, migration := range migrations {
 		if done[migration.ID] {
@@ -92,14 +92,14 @@ func runVersioned(ctx context.Context, db *sql.DB, migrations []Migration) ([]ui
 	return ran, nil
 }
 
-// runMigration 在同一事务内执行迁移并记入账本，保留执行、提交和回滚错误。
+// runMigration runs Up and writes the ledger entry in the same transaction. It preserves errors from execution, commit and rollback.
 func runMigration(ctx context.Context, db *sql.DB, migration Migration) (err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() {
-		// panic 同样触发回滚；成功提交或 context 自动回滚后，ErrTxDone 表示事务已结束。
+		// Roll back even during a panic. ErrTxDone means commit or cancellation already ended the transaction.
 		if rollbackError := tx.Rollback(); rollbackError != nil && !errors.Is(rollbackError, sql.ErrTxDone) {
 			err = errors.Join(err, rollbackError)
 		}
@@ -113,7 +113,16 @@ func runMigration(ctx context.Context, db *sql.DB, migration Migration) (err err
 	return tx.Commit()
 }
 
-// Migrate 登记自行管理版本与幂等性的数据库迁移。
+// Migrate registers a callback that manages its own schema versions and repeat runs.
+//
+//	sqlitedb.Migrate(p, func(ctx context.Context, db *sql.DB) error {
+//		_, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS notes (body TEXT NOT NULL)")
+//		return err
+//	})
+//
+// Register one migration entry point before the plugin starts. The build
+// records this registration as self-managed. A nil fn fails
+// registration validation. A callback error fails database preparation.
 func Migrate(p *sdk.Plugin, fn func(context.Context, *sql.DB) error) {
 	dbhook.Register(p, dbhook.Migrator{Mode: pb.MigrationMode_MIGRATION_MODE_SELF, Check: func() error {
 		if fn == nil {
@@ -132,7 +141,17 @@ func Migrate(p *sdk.Plugin, fn func(context.Context, *sql.DB) error) {
 	}})
 }
 
-// Migrations 登记按 ID 严格递增的迁移列表，Run 收集注册时核对全部步骤。
+// Migrations registers steps that the SDK runs once per database, in ID order.
+//
+//	sqlitedb.Migrations(p, []sqlitedb.Migration{{ID: 1, Up: func(ctx context.Context, tx *sql.Tx) error {
+//		_, err := tx.ExecContext(ctx, "CREATE TABLE notes (body TEXT NOT NULL)")
+//		return err
+//	}}})
+//
+// Register before the plugin starts. The build records this registration as
+// versioned. Invalid IDs or nil Up callbacks fail registration validation. Each
+// step and its ledger entry share a transaction. A failure rolls back that
+// step and stops the remaining steps.
 func Migrations(p *sdk.Plugin, list []Migration) {
 	list = slices.Clone(list)
 	dbhook.Register(p, dbhook.Migrator{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED, Check: func() error { return checkMigrations(list) }, Run: func(ctx context.Context) (*pb.MigrationState, error) {

@@ -1,7 +1,8 @@
 // Package rpc declares, discovers and calls typed services.
 //
-// [Method] supports JSON and Protobuf. [Stream] delivers acknowledged JSON deltas.
-// Register handlers with Plugin.RPC and Plugin.RPCStream.
+// Create a JSON or Protobuf [Method] using [JSON] or [Proto]. Use [StreamJSON]
+// for acknowledged JSON deltas and [Discover] for the services visible to the
+// caller. Register a provider with sdk.Plugin.RPC or sdk.Plugin.RPCStream.
 package rpc
 
 import (
@@ -18,33 +19,51 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Access 指定服务允许的直接调用方。
+// Access controls which callers may invoke a service directly.
 type Access int
 
 const (
-	// AccessPrivate 只允许 Core 和本插件调用，作为默认访问规则。
+	// AccessPrivate allows Core and the owning plugin. This is the default.
 	AccessPrivate Access = Access(registry.AccessPrivate)
-	// AccessAllowlist 允许 Core、本插件和明确列出的插件调用。
+	// AccessAllowlist also allows explicitly listed plugins.
 	AccessAllowlist Access = Access(registry.AccessAllowlist)
-	// AccessPublic 允许已激活的插件调用。
+	// AccessPublic allows activated plugins.
 	AccessPublic Access = Access(registry.AccessPublic)
 )
 
 // Method binds an RPC target to its input and output types. The zero value is invalid.
 type Method[In, Out any] internaldecl.Method[In, Out]
 
-// JSON 声明 JSON 服务；调用使用完整目标，服务端可用 /name 绑定本插件身份，Schema 由生成器提供。
+// JSON declares a typed JSON method.
+//
+//	lookup := rpc.JSON[LookupInput, LookupOutput]("alonabot-plugin-weather/lookup")
+//
+// Use a full plugin_id/name target to call. A provider may declare /name to
+// bind the route to its own plugin. In and Out must be named package-level
+// types whose JSON schemas are available to the calling session.
 func JSON[In, Out any](target string) Method[In, Out] {
 	return Method[In, Out](internaldecl.NewMethod[In, Out](target, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON))
 }
 
-// Proto 声明 Protobuf 方法，Schema 版本固定为 1；调用支持 Core 固定目标。
+// Proto declares a Protobuf method using schema version 1.
+//
+//	status := rpc.Proto[*emptypb.Empty, *wrapperspb.StringValue]("alonabot-plugin-weather/status")
+//
+// Use concrete Protobuf message pointer types. A provider can register /name,
+// while a caller uses the complete destination. Core's fixed service targets
+// also work when the corresponding request and response types are used.
 func Proto[In, Out proto.Message](target string) Method[In, Out] {
 	return Method[In, Out](internaldecl.NewMethod[In, Out](target, pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF))
 }
 
-// Call 调用声明的方法并保留与错误同帧的有效结果。
-// Handler 传入 RPCContext 或其 Context() 关联父请求；后台工作使用独立 context。
+// Call sends in to the declared target and returns its result.
+//
+//	result, err := lookup.Call(ctx, LookupInput{City: "Tokyo"})
+//
+// Pass a handler context to link the call to its active parent. Use an
+// independent context for background calls in a standalone component.
+// An invalid declaration or JSON input returns [errcode.InvalidArgument].
+// A valid response payload is returned even when it accompanies a remote error.
 func (s Method[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 	var zero Out
 	method := internaldecl.Method[In, Out](s)
@@ -68,9 +87,9 @@ func (s Method[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 	return s.callJSON(ctx, session, in, "")
 }
 
-// callJSON 在指定 Session 校验并交换 JSON 载荷；streamID 非空时经流式固定端点转发。
+// callJSON checks and exchanges JSON payloads on the given session. A nonempty streamID routes the call through the streaming endpoint.
 func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in In, streamID string) (Out, error) {
-	// 1. 解析当前 Session 的类型身份和校验器。
+	// 1. Resolve input and output schema identities and validators for this session.
 	var out Out
 	declaredTarget := internaldecl.Method[In, Out](s).Target()
 	inputID, inputVersion, err := registry.JSONType[In]()
@@ -93,13 +112,13 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 		return out, err
 	}
 
-	// 2. 只发送符合输入契约的载荷；流式模式附带接收 ID。
+	// 2. Prepare a validated input payload, with a receiver ID for streaming calls.
 	encoded, err := json.Marshal(in)
 	if err != nil {
 		return out, errors.Join(errcode.InvalidArgument.New("encode service input"), err)
 	}
 	if err := registry.ValidateJSON(inputSchema, encoded); err != nil {
-		// 校验器错误包含载荷原值，公开错误与日志只保留声明信息。
+		// Keep raw input values out of public errors and logs.
 		registry.Logger(ctx).DebugContext(ctx, fmt.Sprintf("Input for service %s does not match schema %s", declaredTarget, inputID), "target", declaredTarget, "schema_id", inputID)
 		return out, errcode.InvalidArgument.Errorf("invalid service input for %q", declaredTarget)
 	}
@@ -114,7 +133,7 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 		target = wire.ServiceStreamCall
 	}
 
-	// 3. 独立校验终态载荷，保留同时返回的远端错误。
+	// 3. Decode any valid final payload alongside the remote error.
 	response, callErr := registry.Call(ctx, session, target, payload)
 	if response.SchemaID == "" {
 		return out, callErr

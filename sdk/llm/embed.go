@@ -6,26 +6,38 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
-// EmbedServiceName 指定 Agent 提供的向量生成服务。
+// EmbedServiceName names the Agent embedding service.
 const EmbedServiceName = "llm.embed"
 
-// EmbedRequest 描述按输入顺序生成向量的请求。
+// EmbedRequest supplies the strings to embed in input order.
 type EmbedRequest struct {
-	Inputs []string `json:"inputs"`          // 至少一条。
-	Model  string   `json:"model,omitempty"` // 空值使用 Agent 的 embedding_model。
+	Inputs []string `json:"inputs"`          // At least one input.
+	Model  string   `json:"model,omitempty"` // Empty uses the Agent's embedding_model.
 }
 
-// EmbedResponse 返回与输入同序的向量、实际模型与可选用量。
+// EmbedResponse holds vectors in input order, the selected model and any reported usage.
 type EmbedResponse struct {
 	Vectors     [][]float32 `json:"vectors"`
-	Model       string      `json:"model"`                  // 实际使用的模型配置名。
-	InputTokens *int        `json:"input_tokens,omitempty"` // Provider 未提供时缺失。
+	Model       string      `json:"model"`                  // Name of the model configuration used.
+	InputTokens *int        `json:"input_tokens,omitempty"` // Nil when the provider omits input usage.
 }
 
-// EmbedService 共享向量生成服务的目标和输入输出类型。
+// EmbedService binds the request and response types for embeddings.
 var EmbedService = rpc.JSON[EmbedRequest, EmbedResponse](AgentTarget + "/" + EmbedServiceName)
 
-// Embed 沿用调用身份与期限，由 Agent 校验输入并生成向量。
+// Embed asks the Agent for an embedding vector for each input string.
+//
+//	response, err := llm.Embed(ctx, llm.EmbedRequest{Inputs: []string{"buy milk", "buy juice"}})
+//
+// The call uses the caller's identity and deadline. The official Agent
+// requires at least one input and returns INVALID_ARGUMENT for an empty list
+// or any empty string. An unknown explicit model or one that is not an
+// embedding model also returns INVALID_ARGUMENT. When Model is empty, a
+// missing or invalid default embedding_model returns FAILED_PRECONDITION.
+//
+// Vectors correspond to the input order. Keep any returned vectors even if
+// the call returns an error, for example when the official Agent computes
+// the embeddings but fails to record usage.
 func Embed(ctx context.Context, req EmbedRequest) (EmbedResponse, error) {
 	return EmbedService.Call(ctx, req)
 }

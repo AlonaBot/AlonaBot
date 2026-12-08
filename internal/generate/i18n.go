@@ -76,6 +76,7 @@ func (s *scan) readI18n() error {
 
 // translationCalls 仅检查本 module 扫描闭包中的真实 SDK 调用，复用类型检查结果。
 func (s *scan) translationCalls(info *types.Info, paths []string) {
+	// 1. 加载 en-US 文案，作为静态检查的键与参数契约。
 	var source struct {
 		Messages map[string]string `json:"messages"`
 	}
@@ -85,6 +86,8 @@ func (s *scan) translationCalls(info *types.Info, paths []string) {
 			return
 		}
 	}
+
+	// 2. 只检查 SDK 的 T 调用，按函数或方法的签名找到消息键。
 	for _, path := range paths {
 		for _, file := range s.syntax[path] {
 			ast.Inspect(file, func(node ast.Node) bool {

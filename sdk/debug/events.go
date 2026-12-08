@@ -58,7 +58,7 @@ type EventResult struct {
 //	result, err := client.Inject(ctx, event)
 //
 // The event must identify a running instance. Replies identify their destination
-// by session string. If decoding fails, Inject returns the results decoded so far.
+// by chat SID. If decoding fails, Inject returns the results decoded so far.
 func (c *Client) Inject(ctx context.Context, event *message.Event) (EventResult, error) {
 	encoded, err := convert.EventToProto(event)
 	if err != nil {

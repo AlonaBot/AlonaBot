@@ -14,29 +14,29 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Effect 提示工具的副作用类别，零值表示未声明。
+// Effect describes the operation's possible side effects. Zero means unspecified.
 type Effect int
 
 const (
-	// Unspecified 保留未声明类别的状态。
+	// Unspecified leaves the effect undeclared.
 	Unspecified Effect = iota
-	// ReadOnly 声明只读取数据。
+	// ReadOnly declares that the tool only reads data.
 	ReadOnly
-	// Write 声明会写入数据。
+	// Write declares that the tool writes data.
 	Write
-	// Destructive 声明可能破坏或删除数据。
+	// Destructive declares that the tool may remove or destroy data.
 	Destructive
 )
 
-// Policy 指定工具的生效调用策略。
+// Policy describes the effective policy for an operation.
 type Policy string
 
 const (
-	// PolicyAllow 允许直接调用。
+	// PolicyAllow permits direct execution.
 	PolicyAllow Policy = "allow"
-	// PolicyConfirm 要求用户确认。
+	// PolicyConfirm requires user confirmation.
 	PolicyConfirm Policy = "confirm"
-	// PolicyDeny 禁止调用。
+	// PolicyDeny rejects the operation.
 	PolicyDeny Policy = "deny"
 )
 
@@ -47,16 +47,21 @@ type OperationSpec struct {
 	Effect        Effect
 }
 
-// Info 保存 Core 返回的可调用工具描述。
+// Info describes a tool listed by Core.
 type Info struct {
 	Name, Description string
-	InputSchema       json.RawMessage // 工具输入 Schema 的原文。
+	InputSchema       json.RawMessage // Raw JSON input schema.
 	Policy            Policy
 	Effect            Effect
 }
 
-// List 读取当前插件可访问且策略允许列出的工具，按完整名称排序。
-// Session 尚未就绪或已停止时返回 FAILED_PRECONDITION。
+// List returns the tools visible to the caller, sorted by full name.
+//
+//	tools, err := tool.List(ctx)
+//
+// Pass the active handler context to use its profile. Core excludes tools
+// hidden by access rules or a deny policy. A session that is not ready
+// returns [errcode.FailedPrecondition].
 func List(ctx context.Context) ([]Info, error) {
 	result, err := registry.Proto[*pb.ToolListRequest, *pb.ToolListResponse](wire.ServiceToolList).Call(ctx, &pb.ToolListRequest{})
 	if err != nil {
@@ -78,8 +83,18 @@ func List(ctx context.Context) ([]Info, error) {
 	return tools, nil
 }
 
-// Invoke 在 Handler 或其延续调用内执行工具，保留 JSON 参数与结果原文。
-// 策略要求确认时等待当前用户决定；调用随父请求结束而取消。
+// Invoke calls a tool by full name with a JSON object as arguments.
+//
+//	result, err := tool.Invoke(ctx, "alonabot-plugin-weather/lookup", json.RawMessage(`{"city":"Tokyo"}`))
+//
+// Pass an active handler context. An absent or expired parent returns
+// [errcode.FailedPrecondition]. Core returns [errcode.NotFound] for an
+// unknown tool or one hidden from the calling plugin, and
+// [errcode.PermissionDenied] for insufficient actor permissions or a deny
+// policy. Invalid arguments return [errcode.InvalidArgument].
+// A confirm policy uses the parent invocation's trusted actor and default
+// chat. A user's denial also returns [errcode.PermissionDenied].
+// The return value preserves any raw result delivered with an error.
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.RawMessage, error) {
 	result := &pb.ToolInvokeResponse{}
 	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, result)
@@ -90,8 +105,9 @@ func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.R
 //
 //	err := tool.Authorize(c, "mcp/files/write", "Write example.txt", tool.Write)
 //
-// Allow returns nil, deny returns an error, and confirm asks the current user
-// for approval. The call requires an active parent invocation.
+// An allow policy returns nil. A confirm policy prompts the parent invocation's
+// user. A deny policy returns [errcode.PermissionDenied]. The argument and
+// parent invocation rules are in the package's Operation approval section.
 func Authorize(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
@@ -103,7 +119,8 @@ func Authorize(ctx context.Context, operation, summary string, effect Effect) er
 //
 //	err := tool.RequireConfirmation(c, "mcp/files/write", "Write example.txt", tool.Write)
 //
-// A deny policy rejects the operation before asking. The call requires an active parent invocation.
+// A deny policy returns [errcode.PermissionDenied] before prompting. The
+// argument and parent invocation rules are in the package's Operation approval section.
 func RequireConfirmation(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)
@@ -111,13 +128,16 @@ func RequireConfirmation(ctx context.Context, operation, summary string, effect 
 	return callTool(ctx, wire.ServiceToolConfirm, &pb.ToolConfirmRequest{Operation: operation, Summary: summary, Effect: pb.ToolEffect(effect), RequireConfirmation: true}, &pb.ToolConfirmResponse{})
 }
 
-// SyncOperations replaces the component operation catalog. Pass an empty list to withdraw it.
+// SyncOperations replaces the current component session's operation declarations.
 //
 //	err := tool.SyncOperations(ctx, []tool.OperationSpec{
 //		{Name: "delete_file", DefaultPolicy: tool.DefaultConfirm, Effect: tool.Destructive},
 //	})
 //
-// An operation with an invalid name, default policy, or effect returns INVALID_ARGUMENT.
+// Pass nil or an empty list to withdraw all declarations. Core clears
+// observations for names in the previous or new declarations. It retains
+// other observed operations and saved policy overrides. An empty or duplicate
+// name, invalid default policy, or invalid effect returns [errcode.InvalidArgument].
 func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 	// 1. Validate declarations and map the default policy to its wire value.
 	request := &pb.ToolSyncOperationsRequest{Operations: make([]*pb.ToolOperationSpec, 0, len(operations))}
@@ -144,20 +164,25 @@ func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 		})
 	}
 
-	// 2. Submit the full replacement over the current session.
+	// 2. Replace the current session's declarations in one request.
 	_, err := registry.Proto[*pb.ToolSyncOperationsRequest, *pb.ToolSyncOperationsResponse](wire.ServiceToolSyncOperations).Call(ctx, request)
 	return err
 }
 
-// OperationPolicies 查询当前组件已知操作在本次会话配置文件下的生效策略。
+// OperationPolicies returns the effective policy for each operation known to Core for this component.
+//
+//	policies, err := tool.OperationPolicies(ctx)
+//
+// Core uses the active call's profile or the default profile for background
+// work. The map includes denied operations and is keyed by operation name.
 func OperationPolicies(ctx context.Context) (map[string]Policy, error) {
-	// 1. 保留可信父调用，后台请求使用 Core 的默认配置文件。
+	// 1. Query Core with the active parent, if any, so it can select the profile.
 	result, err := registry.Proto[*pb.ToolOperationPoliciesRequest, *pb.ToolOperationPoliciesResponse](wire.ServiceToolOperationPolicies).Call(ctx, &pb.ToolOperationPoliciesRequest{})
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. 保留 DENY，供调用方在构建工具目录时过滤。
+	// 2. Keep denied entries so the caller can filter its operation catalog.
 	policies := make(map[string]Policy, len(result.GetPolicies()))
 	for _, entry := range result.GetPolicies() {
 		switch entry.GetPolicy() {
@@ -174,9 +199,9 @@ func OperationPolicies(ctx context.Context) (map[string]Policy, error) {
 	return policies, nil
 }
 
-// callTool 绑定活跃父调用并解码工具操作结果；保留同帧返回的调用错误。
+// callTool calls a tool service under an active parent and retains any valid payload returned with an error.
 func callTool(ctx context.Context, target string, request, result proto.Message) error {
-	// 1. 工具操作须关联活跃父调用；后台调用在 SDK 边界直接拒绝。
+	// 1. Require an active parent before preparing the tool request.
 	parent, active := registry.Parent(ctx)
 	if !active {
 		return errcode.FailedPrecondition.New("tool operation requires an active handler context")
@@ -190,7 +215,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 		return errcode.InvalidArgument.New("encode tool request: " + err.Error())
 	}
 
-	// 2. 确认等待使用调用 context 的期限，避免普通请求缺省期限提前结束等待。
+	// 2. Carry the parent identity and context deadline through the confirmation wait.
 	deadline, _ := ctx.Deadline()
 	response, callError := session.Call(ctx, wire.Request{Target: target, ParentCallID: parent.CallID, TraceID: parent.TraceID, Deadline: deadline,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
@@ -200,7 +225,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 		publicError = &errcode.Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
 	}
 
-	// 3. 错误可能同时携带工具结果，先解码有效载荷再保留原始业务错误。
+	// 3. Decode any payload while preserving the error returned with it.
 	if callError == nil || response.Payload.SchemaID != "" {
 		if err := registry.Decode(response.Payload, result); err != nil {
 			return errors.Join(publicError, errcode.Internal.New(err.Error()))

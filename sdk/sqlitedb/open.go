@@ -4,6 +4,9 @@
 // or if preparation fails. [OpenFile] opens an independent database owned by the caller.
 // Both use a single connection with WAL, FULL synchronization, foreign keys and a five-second busy timeout.
 // [Migrate] registers a self-managed migration. [Migrations] registers versioned steps.
+// See [Plugin databases] for a walkthrough.
+//
+// [Plugin databases]: https://alonabot.github.io/en/docs/tutorial/storage#database
 package sqlitedb
 
 import (
@@ -20,13 +23,13 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
-	_ "modernc.org/sqlite" // 注册 database/sql 驱动，GORM 保持按需链接。
+	_ "modernc.org/sqlite" // Registers the database/sql driver without linking GORM.
 )
 
-// ErrNoDatabase 表示当前插件未配置受管数据库。
+// ErrNoDatabase reports that the component has no managed database.
 var ErrNoDatabase = errors.New("this plugin has no database")
 
-// 受管连接固定使用以下 PRAGMA 值，并在打开连接时回读核对。
+// Expected settings checked after opening the connection.
 const (
 	journalModeWAL    = "wal"
 	synchronousFull   = 2
@@ -34,17 +37,25 @@ const (
 	busyTimeoutMillis = 5000
 )
 
-// sqlitePragmas 随 DSN 应用到每个新物理连接，连接被替换后设置仍然生效。
+// sqlitePragmas sets each physical connection's options through the DSN, including replacement connections.
 var sqlitePragmas = "_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(" + strconv.Itoa(busyTimeoutMillis) + ")"
 
-// sqliteTimeParameters 保留原 libtnb DSN 的时间语义，使共享连接上的 GORM 时间可供 SQLite 时间函数使用。
+// sqliteTimeParameters preserves the SQLite time format expected by GORM and SQLite time functions.
 const sqliteTimeParameters = "_texttotime=1&_inttotime=1&_time_format=sqlite"
 
-// Open 返回 ctx 所属 Session 的受管连接，同一 Session 重复调用复用同一个 *sql.DB。
-// 同进程后台调用传入生命周期 ctx 或其派生 ctx；独立进程可使用默认 Session。
-// 迁移阶段开始前及 Session 停止后返回 FAILED_PRECONDITION；无数据库时返回 ErrNoDatabase。
-// 只有 first_install 允许创建文件；连接由 SDK 关闭，调用方须保持它打开。
-// 事务回调须使用传入的 tx，在事务内等待此单连接池的独立查询会自锁。
+// Open returns the managed database connection for the session associated with ctx.
+//
+//	db, err := sqlitedb.Open(ctx)
+//
+// Use a handler or lifecycle context, or its descendant. Standalone components
+// can use their default session. The SDK reuses this connection and owns Close.
+// The database is available from migration until shutdown. Outside that
+// period, Open returns a failed-precondition error. A component with no
+// managed database returns [ErrNoDatabase]. Only first install can create
+// a missing managed file.
+//
+// Use the supplied tx inside a transaction. A separate query would wait
+// for the connection the transaction already holds.
 func Open(ctx context.Context) (*sql.DB, error) {
 	return dbhook.Connection(ctx, func(ctx context.Context, descriptor *pb.DatabaseDescriptor) (*sql.DB, error) {
 		switch descriptor.GetBackend() {
@@ -65,16 +76,24 @@ func Open(ctx context.Context) (*sql.DB, error) {
 	})
 }
 
-// OpenFile 打开 path 处的 SQLite，文件缺失时创建；返回连接由调用方关闭。
-// 连接采用单连接、WAL、FULL、外键和 5000ms 忙等待，并回读核对实际值。
-// 事务回调须使用传入的 tx，在事务内等待此单连接池的独立查询会自锁。
+// OpenFile opens or creates an independent SQLite database at path.
+//
+//	db, err := sqlitedb.OpenFile(ctx, filepath.Join(dir, "notes.sqlite"))
+//	if err != nil {
+//		return err
+//	}
+//	defer db.Close()
+//
+// path must be nonempty and contain neither '?' nor '#'. The caller closes
+// the returned connection. An open or settings check failure returns an error.
+// Inside a transaction, use its tx because it holds the only connection.
 func OpenFile(ctx context.Context, path string) (*sql.DB, error) {
 	return openFile(ctx, path, true)
 }
 
-// openFile 打开或按许可创建 SQLite 文件，校验连接设置，失败时关闭已打开的数据库。
+// openFile opens a SQLite file, optionally creating it, and closes it if validating the settings fails.
 func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
-	// 1. 将文件路径编码为 URI，mode=rw 在 SQLite 打开时阻止丢失文件被重新创建。
+	// 1. Build the file URI. Set mode=rw when a missing database must fail instead of being recreated.
 	if path == "" || strings.ContainsAny(path, "?#") {
 		return nil, fmt.Errorf("SQLite path %q is empty or contains ? or #", path)
 	}
@@ -84,7 +103,7 @@ func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 	}
 	p := filepath.ToSlash(absolute)
 	if !strings.HasPrefix(p, "/") {
-		p = "/" + p // Windows 盘符需写为 file:///C:/...，与 Core 状态库相同。
+		p = "/" + p // Windows drive letters need the file:///C:/... form.
 	}
 	query := sqlitePragmas + "&" + sqliteTimeParameters
 	if !create {
@@ -96,7 +115,7 @@ func openFile(ctx context.Context, path string, create bool) (*sql.DB, error) {
 		return nil, err
 	}
 
-	// 2. 限制物理连接数并回读；查询会实际打开连接，失败时保留原始错误与关闭错误。
+	// 2. Limit the pool to one connection and verify the settings on that connection.
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
 	if err := checkPragmas(ctx, db); err != nil {
@@ -125,7 +144,7 @@ func readPragmas(ctx context.Context, db *sql.DB) (pragmaValues, error) {
 	return values, err
 }
 
-// checkPragmas 核对已生效的 SQLite 设置和受管数据库要求是否一致。
+// checkPragmas verifies that the effective connection settings match the managed database requirements.
 func checkPragmas(ctx context.Context, db *sql.DB) error {
 	values, err := readPragmas(ctx, db)
 	if err != nil {

@@ -30,6 +30,7 @@ type fileIdentity struct {
 
 // fileJSON 保存稳定身份和可信来源字段，旧 Record 编码不携带这些字段。
 func (r Record) fileJSON(ctx context.Context, session string, attrs map[string]any) ([]byte, error) {
+	// 1. 分配稳定记录 ID，并按 Core 或组件 Session 补入关联身份。
 	var id [16]byte
 	rand.Read(id[:])
 	identity := fileIdentity{RecordID: hex.EncodeToString(id[:]), SessionID: session}
@@ -53,6 +54,8 @@ func (r Record) fileJSON(ctx context.Context, session string, attrs map[string]a
 			identity.CallID = strconv.FormatUint(call, 10)
 		}
 	}
+
+	// 2. 保留原记录的字段形状，写入文件索引字段和规范日志级别。
 	type record Record
 	level := r.Level.String()
 	if r.Level == LevelCritical {

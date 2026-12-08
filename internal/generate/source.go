@@ -36,6 +36,7 @@ func ResourceSource(bindings []componentresources.Binding, standaloneEntry strin
 
 // writeResources 输出绑定的资源字段，映射按键排序以保持构建可复现。
 func writeResources(out *bytes.Buffer, resources componentresources.Resources) {
+	// 1. 输出组件 manifest 及配置 Schema。
 	if resources.Manifest != nil {
 		fmt.Fprintf(out, "Manifest: []byte(%q),\n", resources.Manifest)
 	}
@@ -45,6 +46,8 @@ func writeResources(out *bytes.Buffer, resources componentresources.Resources) {
 	if len(resources.ConfigSchema) != 0 {
 		fmt.Fprintf(out, "ConfigSchema: []byte(%q),\n", resources.ConfigSchema)
 	}
+
+	// 2. 输出翻译和生成的服务元数据。映射按键排序，确保重复构建的输出顺序一致。
 	if len(resources.I18n) != 0 {
 		out.WriteString("I18n: map[string][]byte{\n")
 		for _, file := range slices.Sorted(maps.Keys(resources.I18n)) {

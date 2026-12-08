@@ -1,7 +1,10 @@
-// Package llm 提供 Agent 文本生成服务的共享声明与调用辅助。
+// Package llm calls the installed Agent for text generation and embeddings.
 //
-// [Generate] 完成一次结构化文本生成，[GenerateStream] 接收交付前改写的增量。
-// 服务以 @agent 定位当前安装的 Agent，调用许可与期限见 https://alonabot.github.io/docs/advanced/llm。
+// [Generate] returns a text response, [GenerateStream] delivers text as it
+// arrives, and [Embed] turns input strings into vectors. Core resolves [AgentTarget]
+// to the installed Agent. See [Generate text] for model configuration and use.
+//
+// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 package llm
 
 import (
@@ -13,65 +16,70 @@ import (
 )
 
 const (
-	// ServiceName 指定 Agent 提供的文本生成服务。
+	// ServiceName names the Agent text generation service.
 	ServiceName = "llm.generate"
-	// AgentTarget 由 Core 解析为当前安装的 Agent 组件 ID。
+	// AgentTarget identifies the Agent selected by Core.
 	AgentTarget = "@agent"
-	// SchemaIn 标识共享请求的 JSON Schema。
+	// SchemaIn identifies the request JSON schema.
 	SchemaIn = "github.com/AlonaBot/AlonaBot/sdk/llm.Request"
-	// SchemaOut 标识共享响应的 JSON Schema。
+	// SchemaOut identifies the response JSON schema.
 	SchemaOut = "github.com/AlonaBot/AlonaBot/sdk/llm.Response"
-	// SchemaVersion 使用 SDK 类型声明的缺省版本。
+	// SchemaVersion is the version of the shared request and response schemas.
 	SchemaVersion uint32 = 1
 )
 
-// Role 指定生成消息的角色。
+// Role identifies the speaker in a generation message.
 type Role string
 
 const (
-	// RoleUser 携带用户输入。
+	// RoleUser marks user input.
 	RoleUser Role = "user"
-	// RoleAssistant 携带模型回复。
+	// RoleAssistant marks previous model output.
 	RoleAssistant Role = "assistant"
 )
 
-// Message 按角色携带一条输入文本，Role 只接受 user 或 assistant。
+// Message holds text and its role, which must be RoleUser or RoleAssistant.
 type Message struct {
 	Role Role   `json:"role"`
 	Text string `json:"text"`
 }
 
-// Request 描述一次独立生成，Messages 至少包含一条消息。
+// Request supplies the messages and options for one generation. Messages must be nonempty.
 type Request struct {
 	Messages        []Message `json:"messages"`
 	System          string    `json:"system,omitempty"`
-	Model           string    `json:"model,omitempty"`             // 空串使用 Agent 的 chat_model。
-	MaxOutputTokens int       `json:"max_output_tokens,omitempty"` // 0 使用所选模型的配置值。
+	Model           string    `json:"model,omitempty"`             // Empty uses the Agent's chat_model.
+	MaxOutputTokens int       `json:"max_output_tokens,omitempty"` // Zero uses the selected model's configured limit.
 }
 
-// Response 返回生成文本、实际使用的模型与可选的 token 用量。
+// Response holds generated text, the chosen model and any usage reported by the provider.
 type Response struct {
 	Text         string `json:"text"`
 	StopReason   string `json:"stop_reason,omitempty"`
-	Model        string `json:"model"`                   // 实际使用的模型配置名。
-	InputTokens  *int   `json:"input_tokens,omitempty"`  // nil 表示 Provider 未返回用量。
-	OutputTokens *int   `json:"output_tokens,omitempty"` // 有用量时保留 0。
+	Model        string `json:"model"`                   // Name of the model configuration used.
+	InputTokens  *int   `json:"input_tokens,omitempty"`  // Nil when the provider omits input usage.
+	OutputTokens *int   `json:"output_tokens,omitempty"` // Nil when omitted. A reported zero is preserved.
 }
 
-// GenerateService 共享提供方与调用方的目标和输入输出类型。
+// GenerateService binds the input and output types of the Agent text generation service.
 var GenerateService = rpc.JSON[Request, Response](AgentTarget + "/" + ServiceName)
 
-// Delta 携带单次请求从零开始的文本交付序号。
+// Delta carries a text chunk with a sequence number starting at zero for each request.
 type Delta struct {
 	RequestID string `json:"request_id"`
 	Sequence  uint64 `json:"sequence"`
 	Text      string `json:"text"`
 }
 
-// GenerateStreamService 声明同一生成服务的流式模式。
+// GenerateStreamService binds the input, delta and result types of streaming text generation.
 var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](AgentTarget + "/" + ServiceName + ".stream")
 
-// Validate 检查外部生成输入，保留调用者的完整文本。
+// Validate checks the message count, roles and output token limit.
+//
+//	err := llm.Validate(req)
+//
+// At least one message is required. Roles must be RoleUser or RoleAssistant and
+// MaxOutputTokens must be nonnegative. Any violation returns [errcode.InvalidArgument].
 func Validate(req Request) error {
 	if len(req.Messages) == 0 {
 		return errcode.InvalidArgument.New("messages must not be empty")
@@ -87,7 +95,17 @@ func Validate(req Request) error {
 	return nil
 }
 
-// Generate 沿用调用身份与期限，返回完整结果或带错误的部分结果。
+// Generate returns a text response from the Agent.
+//
+//	response, err := llm.Generate(ctx, llm.Request{
+//		Messages: []llm.Message{{Role: llm.RoleUser, Text: "Summarize this report."}},
+//	})
+//
+// The request must pass [Validate]. Pass a handler context to preserve its
+// caller identity and deadline. A service error may accompany a partial
+// response. See [Generate text].
+//
+// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 func Generate(ctx context.Context, req Request) (Response, error) {
 	if err := Validate(req); err != nil {
 		return Response{}, err
@@ -95,7 +113,18 @@ func Generate(ctx context.Context, req Request) (Response, error) {
 	return GenerateService.Call(ctx, req)
 }
 
-// GenerateStream 顺序处理增量，回调错误取消调用并随部分结果返回。
+// GenerateStream passes text chunks to onDelta in sequence and returns the final response.
+//
+//	response, err := llm.GenerateStream(ctx, req, func(delta llm.Delta) error {
+//		_, err := io.WriteString(out, delta.Text)
+//		return err
+//	})
+//
+// The request must pass [Validate]. A nil onDelta returns [errcode.InvalidArgument].
+// A callback error cancels the call. If the stream call fails, Text contains
+// only the chunks accepted by onDelta. If the stream call succeeds but its
+// final Text differs from those chunks, GenerateStream preserves the service
+// response and returns [errcode.Internal].
 func GenerateStream(ctx context.Context, req Request, onDelta func(Delta) error) (Response, error) {
 	if err := Validate(req); err != nil {
 		return Response{}, err

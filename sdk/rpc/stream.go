@@ -17,13 +17,27 @@ import (
 // Stream binds a JSON service to its input, delta and result types. The zero value is invalid.
 type Stream[In, Delta, Out any] internaldecl.Stream[In, Delta, Out]
 
-// StreamJSON 声明 JSON 流，调用使用完整目标，提供方可用 /name 登记自有路由。
+// StreamJSON declares a JSON service with typed deltas and a final result.
+//
+//	search := rpc.StreamJSON[SearchInput, SearchDelta, SearchResult]("alonabot-plugin-search/search")
+//
+// Use a full target to call. A provider may register /name for its own plugin.
+// The input, delta and output types must have schemas available to the session.
 func StreamJSON[In, Delta, Out any](target string) Stream[In, Delta, Out] {
 	return Stream[In, Delta, Out](internaldecl.NewStream[In, Delta, Out](target))
 }
 
-// Call 按序调用非 nil 的 onDelta 并等待最终响应。
-// 回调失败取消在途流，返回本地与远端错误和已收到的有效终态。
+// Call delivers deltas in sequence to onDelta and returns the final result.
+//
+//	result, err := search.Call(ctx, SearchInput{Query: "Go"}, func(delta SearchDelta) error {
+//		fmt.Println(delta.Match)
+//		return nil
+//	})
+//
+// onDelta must be non-nil. Its error cancels the in-flight call and is joined
+// with any call error. A valid final payload may still accompany an error.
+// The session must support [CapabilityStream]. Each callback must return
+// before the next delta can be acknowledged.
 func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(Delta) error) (Out, error) {
 	var zero Out
 	target := internaldecl.Stream[In, Delta, Out](s).Target()
@@ -37,7 +51,7 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 		return zero, err
 	}
 
-	// 1. 在协商后的 Session 上解析增量契约。
+	// 1. Resolve the delta schema on a session that supports streaming.
 	if err := registry.RequireCapability(ctx, CapabilityStream); err != nil {
 		return zero, err
 	}
@@ -56,7 +70,7 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 		return zero, err
 	}
 
-	// 2. 登记 Session 内的串行接收入口；回调失败即取消初始调用。
+	// 2. Register the serialized receiver before calling, so it can accept the first delta.
 	id := fmt.Sprintf("%x", randomStreamID())
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -97,7 +111,7 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 	unregister := registry.RegisterStream(session, id, deliver)
 	defer unregister()
 
-	// 3. 使用同一 Session 呼叫；结算时在接收锁内关闭流并读取回调错误。
+	// 3. Call on the same session, then lock the receiver to close it and collect the callback error.
 	out, callErr := JSON[In, Out](target).callJSON(child, session, in, id)
 	mu.Lock()
 	defer mu.Unlock()
@@ -105,7 +119,7 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 	return out, errors.Join(callErr, callbackErr)
 }
 
-// randomStreamID 创建 128 位接收标识，由 Session 和在途调用进一步限定。
+// randomStreamID creates a 128-bit receiver ID scoped to the session and in-flight call.
 func randomStreamID() [16]byte {
 	var value [16]byte
 	rand.Read(value[:])

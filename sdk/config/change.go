@@ -1,6 +1,6 @@
 package config
 
-// Change 提供本次热更新的独立只读快照，回调成功后 SDK 发布 New。
+// Change holds independent read-only snapshots for a hot update. The SDK publishes New after the callback succeeds.
 type Change struct {
 	PreviousRevision uint64
 	Revision         uint64

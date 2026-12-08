@@ -383,9 +383,12 @@ func (h *Harness) deliverEvent(from User, ev *message.Event) Result {
 	return result
 }
 
-// submitEvent 写入事件身份、时间与 actor，登记异步等待者并提交给实例；拒绝交付时终止测试。
+// submitEvent 为事件写入来源、时间、发送者和相应载荷 ID，并返回等待结果的 Pending。
+// ev 须非 nil，且属于 Harness 中的实例。拒绝或投递失败会终止测试。
 func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	h.t.Helper()
+
+	// 1. 为测试事件和相关载荷补入统一来源身份，供分发通知关联。
 	id := strconv.FormatUint(atomic.AddUint64(&h.sequence, 1), 10)
 	if created, ok := ev.Payload.(*message.CreatedPayload); ok {
 		created.PlatformMessageID = id
@@ -399,6 +402,8 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	}
 	ev.Source, ev.OccurredAt, ev.SourceEventID = message.SourceAdapter, time.Now(), id
 	ev.Actor = &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: ev.AdapterInstanceID, DisplayName: from.Name, Permissions: permissions}
+
+	// 2. 先登记等待通道再提交，避免快速分发时丢失通知。
 	receiver := make(chan dispatchResult, 1)
 	h.mu.Lock()
 	h.pending[id] = receiver
@@ -408,6 +413,8 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	if err != nil || !accepted {
 		h.t.Fatalf("deliver event: accepted=%v error=%v", accepted, err)
 	}
+
+	// 3. 将分发结果或 Harness 关闭写入 Pending，随后撤掉登记。
 	pending := &Pending{done: make(chan struct{})}
 	go func() {
 		defer close(pending.done)

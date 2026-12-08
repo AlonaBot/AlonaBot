@@ -1,4 +1,9 @@
-// Package agent 提供当前 Agent 的多轮模型与工具 Run 服务契约。
+// Package agent runs the installed Agent's model and tool loop.
+//
+// Use [Run] for a final result or [RunStream] to receive text and tool events as
+// they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
+//
+// [Tool loop]: https://alonabot.github.io/en/docs/advanced/llm#tool-loop
 package agent
 
 import (
@@ -10,31 +15,31 @@ import (
 	"strings"
 )
 
-// ToolSelection 指定完整工具标识；空 Names 关闭工具。
+// ToolSelection lists full tool names in plugin_id/name form. Empty Names disables tools.
 type ToolSelection struct {
 	Names []string `json:"names"`
 }
 
-// RunRequest 保存本次运行的输入；nil Tools 使用当前可访问的工具目录。
+// RunRequest supplies model input and tool selection. Nil Tools uses the tools accessible to the caller.
 type RunRequest struct {
 	Input llm.Request    `json:"input"`
 	Tools *ToolSelection `json:"tools,omitempty"`
 }
 
-// Failure 保留跨服务可序列化的错误码与完整消息。
+// Failure carries an error code and message across a service boundary.
 type Failure struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
-// ToolCall 携带经过钩子处理的完整 JSON 对象参数。
+// ToolCall carries the tool name, call ID and JSON object arguments after hook edits.
 type ToolCall struct {
 	Name      string          `json:"name"`
 	CallID    string          `json:"call_id"`
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-// ToolResult 同时保留原始结果、模型可见文本与执行错误。
+// ToolResult holds the raw result, the text shown to the model and any execution error.
 type ToolResult struct {
 	Call    ToolCall        `json:"call"`
 	Raw     json.RawMessage `json:"raw"`
@@ -42,17 +47,17 @@ type ToolResult struct {
 	Failure *Failure        `json:"failure,omitempty"`
 }
 
-// StepKind 区分模型步骤与工具步骤。
+// StepKind identifies the payload in a run step.
 type StepKind string
 
 const (
-	// ModelStep 保存一次模型响应。
+	// ModelStep identifies a model response.
 	ModelStep StepKind = "model"
-	// ToolStep 保存一次工具执行。
+	// ToolStep identifies a tool execution.
 	ToolStep StepKind = "tool"
 )
 
-// RunStep 按 Kind 恰好填写 Model 或 Tool，RequestID 关联所属模型请求。
+// RunStep holds either Model or Tool, as indicated by Kind. RequestID identifies the associated model request.
 type RunStep struct {
 	Kind      StepKind      `json:"kind"`
 	RequestID string        `json:"request_id"`
@@ -60,7 +65,7 @@ type RunStep struct {
 	Tool      *ToolResult   `json:"tool,omitempty"`
 }
 
-// RunResult 保留实际步骤顺序及所有已交付模型文本；用量仅在每个请求均提供时合计。
+// RunResult holds steps in execution order and output text. Token totals are present only when every request reports the corresponding usage.
 type RunResult struct {
 	RunID        string    `json:"run_id"`
 	Text         string    `json:"text"`
@@ -69,19 +74,19 @@ type RunResult struct {
 	OutputTokens *int      `json:"output_tokens,omitempty"`
 }
 
-// EventKind 指定流式事件的有效载荷。
+// EventKind identifies the payload in a streamed event.
 type EventKind string
 
 const (
-	// TextDelta 交付一段文本。
+	// TextDelta carries a piece of model text.
 	TextDelta EventKind = "text_delta"
-	// ToolStarted 交付即将执行的完整工具参数。
+	// ToolStarted carries the arguments about to be passed to a tool.
 	ToolStarted EventKind = "tool_started"
-	// ToolFinished 交付工具结果与执行错误。
+	// ToolFinished carries the tool result and any execution error.
 	ToolFinished EventKind = "tool_finished"
 )
 
-// RunEvent 的 Sequence 在整个 Run 内从零递增，按 Kind 恰好填写对应载荷。
+// RunEvent carries the payload indicated by Kind. Sequence starts at zero for each run.
 type RunEvent struct {
 	RunID     string      `json:"run_id"`
 	RequestID string      `json:"request_id"`
@@ -92,13 +97,20 @@ type RunEvent struct {
 	Result    *ToolResult `json:"result,omitempty"`
 }
 
-// RunService 绑定独立的 Agent 工具循环服务。
+// RunService binds the request and result types of the Agent tool loop.
 var RunService = rpc.JSON[RunRequest, RunResult]("@agent/agent.run")
 
-// RunStreamService 绑定同一 Run 的事件流模式。
+// RunStreamService binds the same loop's request, events and final result.
 var RunStreamService = rpc.StreamJSON[RunRequest, RunEvent, RunResult]("@agent/agent.run.stream")
 
-// Run 调用一次独立 Agent Run，沿用调用身份、取消与期限。
+// Run calls the Agent and returns its model text and tool steps.
+//
+//	result, err := agent.Run(ctx, agent.RunRequest{
+//		Input: llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Text: "Summarize the weather."}}},
+//	})
+//
+// Input must pass [llm.Validate]. Pass a handler context to retain its caller
+// identity and deadline. A service error may accompany a partial result.
 func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if err := llm.Validate(req.Input); err != nil {
 		return RunResult{}, err
@@ -106,7 +118,20 @@ func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	return RunService.Call(ctx, req)
 }
 
-// RunStream 顺序交付 Run 事件，回调错误取消当前运行。
+// RunStream delivers events in order and returns the run result.
+//
+//	result, err := agent.RunStream(ctx, req, func(event agent.RunEvent) error {
+//		if event.Kind == agent.TextDelta {
+//			fmt.Print(event.Text)
+//		}
+//		return nil
+//	})
+//
+// Input must pass [llm.Validate]. A nil onEvent returns [errcode.InvalidArgument].
+// A callback error cancels the call. If the stream call fails, Text contains
+// only the deltas accepted by onEvent, and the steps may be partial.
+// If the stream call succeeds but its final Text differs from those deltas,
+// RunStream preserves the service response and returns [errcode.Internal].
 func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error) (RunResult, error) {
 	if err := llm.Validate(req.Input); err != nil {
 		return RunResult{}, err
@@ -114,6 +139,8 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 	if onEvent == nil {
 		return RunResult{}, errcode.InvalidArgument.New("stream callback is nil")
 	}
+
+	// 1. Track text and steps accepted by the callback for use if the call ends early.
 	var delivered strings.Builder
 	confirmed := RunResult{}
 	response, err := RunStreamService.Call(ctx, req, func(event RunEvent) error {
@@ -135,6 +162,8 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 		}
 		return nil
 	})
+
+	// 2. Reconcile the final response with the events the callback received.
 	if err != nil {
 		if response.RunID == "" && len(response.Steps) == 0 {
 			response = confirmed

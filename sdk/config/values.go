@@ -28,16 +28,18 @@ const (
 	valueTemplateListType = "template_list"
 )
 
+// valueView embeds the deferred resolver methods that let a subplugin read its prepared configuration.
 type valueView = dbhook.ConfigView[Values]
 
-// Values 提供已准备配置的只读取值；可并发读取，返回的集合可独立修改。
-// 键未声明或取值方法与字段类型不符时 panic，消息包含点分隔的配置路径。
+// Values provides read-only access to prepared configuration. Reads may run
+// concurrently. Collections returned by accessors can be edited independently.
+// Reading an undeclared key or using the wrong accessor panics with its dotted path.
 type Values struct {
 	valueView
 	fields       map[string]valueEntry
 	path         string
-	templateKey  string       // 选中模板的键；普通对象或未选择模板时为空。
-	source       *valueSource // 保留根文档，使子视图也能按完整字段路径应用覆盖。
+	templateKey  string       // Empty for ordinary objects or unselected templates.
+	source       *valueSource // Root document used to apply overrides from nested views.
 	declarations map[string]valueDeclaration
 }
 
@@ -46,8 +48,8 @@ type valueSource struct {
 	raw    json.RawMessage
 }
 
-// Template 提供选中模板的键与该模板 items 的只读配置。
-// 未选择模板时 Key 返回空串，读取其中任何键都会 panic。
+// Template holds the selected template key and a read-only view of its fields. Key is empty when no template is selected.
+// Reading fields from an unselected template panics.
 type Template struct{ Values }
 
 type valueEntry struct {
@@ -63,7 +65,7 @@ type valueDeclaration struct {
 	} `json:"templates"`
 }
 
-// String 读取 string 或 text 字段，secret 字段返回已解析的明文。
+// String returns a string or text field, including the resolved value of a secret.
 func (v Values) String(key string) string {
 	entry := v.entry(key)
 	if entry.typ != valueStringType && entry.typ != valueTextType {
@@ -72,29 +74,29 @@ func (v Values) String(key string) string {
 	return entry.value.(string)
 }
 
-// Int 读取 int 字段，保留 int64 全部范围的精度。
+// Int returns an int field with full int64 precision.
 func (v Values) Int(key string) int64 { return v.get(key, valueIntType).(int64) }
 
-// Float 读取有限的 float 字段。
+// Float returns a finite float field.
 func (v Values) Float(key string) float64 { return v.get(key, valueFloatType).(float64) }
 
-// Bool 读取 bool 字段。
+// Bool returns a bool field.
 func (v Values) Bool(key string) bool { return v.get(key, valueBoolType).(bool) }
 
-// Strings 读取未声明 items 的 list，返回独立切片。
+// Strings returns a copy of a list declared without items.
 func (v Values) Strings(key string) []string {
 	return slices.Clone(v.get(key, valueStringsType).([]string))
 }
 
-// Object 读取 object 字段的 items。
+// Object returns the view of an object field's items.
 func (v Values) Object(key string) Values { return v.get(key, valueObjectType).(Values) }
 
-// Objects 读取声明了 items 的 list，返回其中各对象的只读配置。
+// Objects returns a copy of the list of read-only object views.
 func (v Values) Objects(key string) []Values {
 	return slices.Clone(v.get(key, valueObjectsType).([]Values))
 }
 
-// Dict 读取 dict 字段，返回独立 map 与原始 JSON 值的副本。
+// Dict returns a copy of a dict, including independent copies of each raw JSON value.
 func (v Values) Dict(key string) map[string]json.RawMessage {
 	source := v.get(key, valueDictType).(map[string]json.RawMessage)
 	result := make(map[string]json.RawMessage, len(source))
@@ -104,28 +106,38 @@ func (v Values) Dict(key string) map[string]json.RawMessage {
 	return result
 }
 
-// Template 读取 template 字段；未选择时返回 Key 为空串的模板。
+// Template returns a template field. If none is selected, its Key is empty.
 func (v Values) Template(key string) Template { return v.get(key, valueTemplateType).(Template) }
 
-// TemplateList 读取 template_list 字段，返回各选中模板的独立切片。
+// TemplateList returns a copy of the list of selected templates.
 func (v Values) TemplateList(key string) []Template {
 	return slices.Clone(v.get(key, valueTemplateListType).([]Template))
 }
 
-// Key 返回选中模板的键，未选择时为空串。
+// Key returns the selected template key, or an empty string if none was selected.
 func (t Template) Key() string { return t.templateKey }
 
-// WithOverrides 按完整字段路径应用覆盖，返回保留当前子路径的独立只读视图。
-// 覆盖只做单值校验与替换，不执行配置载入回调或补默认值。
+// WithOverrides returns a new view with the supplied overrides applied to its root configuration.
+//
+//	view, err := values.WithOverrides(map[string]json.RawMessage{"limit": json.RawMessage(`20`)})
+//
+// Use full dotted paths to fields declared with profile: true, even on a nested
+// view. The call requires prepared Values and returns to the same view path. Override values
+// are validated without running the loader or filling new defaults. Invalid
+// paths or values return an error.
 func (v Values) WithOverrides(overrides map[string]json.RawMessage) (Values, error) {
 	if resolved, ok := dbhook.ResolveConfig(&v); ok {
 		return resolved.WithOverrides(overrides)
 	}
+
+	// 1. Apply overrides to the root so a nested view uses the same field paths.
 	raw, err := v.source.schema.ApplyProfile(v.source.raw, overrides)
 	if err != nil {
 		return Values{}, err
 	}
 	source := &valueSource{schema: v.source.schema, raw: raw}
+
+	// 2. Find and decode the same view in the updated document.
 	if v.path != "" {
 		selected, err := prepareJSON(raw)
 		if err != nil {
@@ -148,17 +160,19 @@ func (v Values) WithOverrides(overrides map[string]json.RawMessage) (Values, err
 		if selected == nil {
 			return Values{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
 		}
+
 		raw, err = json.Marshal(selected)
 		if err != nil {
 			return Values{}, err
 		}
 	}
+
 	values, err := decodeValues(v.declarations, raw, v.path, source)
 	values.templateKey = v.templateKey
 	return values, err
 }
 
-// entry 从当前配置视图读取已声明字段，缺少声明时以完整路径触发 panic。
+// entry reads the declared field and panics with its full path if it is missing.
 func (v Values) entry(key string) valueEntry {
 	if resolved, ok := dbhook.ResolveConfig(&v); ok {
 		return resolved.entry(key)
@@ -170,7 +184,7 @@ func (v Values) entry(key string) valueEntry {
 	return entry
 }
 
-// get 返回已声明且类型匹配的值，缺少声明或类型不匹配时触发 panic。
+// get returns a declared value and panics if the field has a different type.
 func (v Values) get(key, typ string) any {
 	entry := v.entry(key)
 	if entry.typ != typ {
@@ -179,7 +193,7 @@ func (v Values) get(key, typ string) any {
 	return entry.value
 }
 
-// wrongType 以已解析配置视图的完整字段路径报告实际类型和期望类型，并触发 panic。
+// wrongType panics with the full path, actual type and expected type.
 func (v Values) wrongType(key, actual, want string) {
 	if resolved, ok := dbhook.ResolveConfig(&v); ok {
 		resolved.wrongType(key, actual, want)
@@ -188,7 +202,7 @@ func (v Values) wrongType(key, actual, want string) {
 	panic(fmt.Sprintf("config key %q is %s, not %s", valuePath(v.path, key), actual, want))
 }
 
-// valuePath 将字段名追加到点分隔路径，根部不加分隔符。
+// valuePath appends key to a dotted path, omitting the separator at the root.
 func valuePath(parent, key string) string {
 	if parent == "" {
 		return key
@@ -196,7 +210,7 @@ func valuePath(parent, key string) string {
 	return parent + "." + key
 }
 
-// newValues 只消费已通过配置准备的 schema 与完整 JSON；对象解码使取值状态独立于输入字节。
+// newValues builds an independent read-only view from a prepared schema and full JSON document.
 func newValues(schema, raw []byte) (Values, error) {
 	var declarations map[string]json.RawMessage
 	if len(schema) != 0 {
@@ -219,7 +233,7 @@ func newValues(schema, raw []byte) (Values, error) {
 	return decodeValues(fields, raw, "", &valueSource{schema: description, raw: bytes.Clone(raw)})
 }
 
-// decodeValues 按声明解码对象字段，任一字段失败时返回零值及完整字段路径。
+// decodeValues decodes the declared fields of a JSON object and returns a field path on failure.
 func decodeValues(declarations map[string]valueDeclaration, raw []byte, path string, source *valueSource) (Values, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
@@ -236,7 +250,7 @@ func decodeValues(declarations map[string]valueDeclaration, raw []byte, path str
 	return values, nil
 }
 
-// decodeValue 按已校验的字段声明解码一个配置值，为嵌套视图传递路径和配置来源。
+// decodeValue decodes a validated field into its matching accessor type and keeps the source for nested views.
 func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (valueEntry, error) {
 	entry := valueEntry{typ: declaration.Type}
 	var err error
@@ -246,7 +260,7 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 		if parseErr != nil {
 			return valueEntry{}, parseErr
 		}
-		integer, _ := new(big.Rat).SetString(string(number.(json.Number))) // 准备阶段已验证整数范围。
+		integer, _ := new(big.Rat).SetString(string(number.(json.Number))) // Preparation already checked the integer range.
 		entry.value = integer.Num().Int64()
 	case valueFloatType:
 		var value float64
@@ -298,7 +312,7 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 	return entry, err
 }
 
-// decodeTemplate 解码已选模板的配置并记录模板键，未选模板时只保留配置路径和来源。
+// decodeTemplate decodes a selected template and preserves just the path and source when no template is selected.
 func decodeTemplate(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (Template, error) {
 	if len(raw) == 0 {
 		return Template{Values: Values{path: path, source: source}}, nil

@@ -1,6 +1,7 @@
-// Package errcode 提供 SDK 的错误码、可检查的错误与错误链查询。
+// Package errcode classifies SDK and Core call failures.
 //
-// Code 的数值与协议保持一致；插件通过 Of 检查直接或包装后的错误。
+// Use [Of] to classify an error even after wrapping it. Use [Code.New] or
+// [Code.Errorf] to return a classified error from a handler.
 package errcode
 
 import (
@@ -9,27 +10,44 @@ import (
 	"strconv"
 )
 
-// Code 标识调用失败的原因，零值表示没有 SDK 错误。
+// Code represents a protocol error code. Zero means no classified error.
 type Code int32
 
 const (
-	InvalidArgument      Code = iota + 1 // 参数不合法。
-	Unauthenticated                      // 未通过身份认证。
-	PermissionDenied                     // 权限不足。
-	NotFound                             // 目标不存在。
-	AlreadyExists                        // 目标已存在。
-	FailedPrecondition                   // 调用前置条件不满足。
-	Unsupported                          // 操作不受支持。
-	ResourceExhausted                    // 资源配额耗尽。
-	DeadlineExceeded                     // 调用期限已到。
-	Cancelled                            // 调用已取消。
-	Unavailable                          // 服务暂不可用。
-	Internal                             // 内部错误。
-	ProtocolError                        // 协议错误。
-	CallCycle                            // 调用链成环。
-	PluginNotReady                       // 插件尚未就绪。
-	NoDefaultTarget                      // 缺少默认发送目标。
-	NeedsManualMigration                 // 需要人工迁移。
+	// InvalidArgument identifies invalid input.
+	InvalidArgument Code = iota + 1
+	// Unauthenticated identifies a missing or invalid identity.
+	Unauthenticated
+	// PermissionDenied identifies an authorization failure.
+	PermissionDenied
+	// NotFound identifies a missing target.
+	NotFound
+	// AlreadyExists identifies a conflicting existing target.
+	AlreadyExists
+	// FailedPrecondition identifies a call in an incompatible state.
+	FailedPrecondition
+	// Unsupported identifies an unsupported operation.
+	Unsupported
+	// ResourceExhausted identifies an exhausted resource or quota.
+	ResourceExhausted
+	// DeadlineExceeded identifies an expired call deadline.
+	DeadlineExceeded
+	// Cancelled identifies a canceled call.
+	Cancelled
+	// Unavailable identifies a service that is currently unavailable.
+	Unavailable
+	// Internal identifies an internal failure.
+	Internal
+	// ProtocolError identifies a wire protocol failure.
+	ProtocolError
+	// CallCycle identifies a cycle in the call chain.
+	CallCycle
+	// PluginNotReady identifies activation failure after OnReady returns an error.
+	PluginNotReady
+	// NoDefaultTarget identifies a call without a default send target.
+	NoDefaultTarget
+	// NeedsManualMigration identifies a database change that requires manual migration.
+	NeedsManualMigration
 )
 
 var names = [...]string{
@@ -41,7 +59,7 @@ var names = [...]string{
 	"ERROR_CODE_PLUGIN_NOT_READY", "ERROR_CODE_NO_DEFAULT_TARGET", "ERROR_CODE_NEEDS_MANUAL_MIGRATION",
 }
 
-// String 返回协议枚举名；未知码返回十进制数值。
+// String returns the protocol enum name, or the decimal number for an unknown code.
 func (c Code) String() string {
 	if c >= 0 && int(c) < len(names) {
 		return names[c]
@@ -49,24 +67,32 @@ func (c Code) String() string {
 	return strconv.FormatInt(int64(c), 10)
 }
 
-// Error 携带供调用者检查的错误码与安全说明。
+// Error holds a code and a message safe to expose to callers.
 type Error struct {
 	Code    Code
 	Message string
 }
 
-// Error 返回「错误码: 说明」。
+// Error formats the protocol code and message.
 func (e *Error) Error() string { return e.Code.String() + ": " + e.Message }
 
-// New 创建带此错误码的错误。
+// New returns an error with this code and the supplied message.
+//
+//	return errcode.NotFound.New("note not found")
 func (c Code) New(message string) *Error { return &Error{Code: c, Message: message} }
 
-// Errorf 按格式创建带此错误码的错误。
+// Errorf formats a message for an error with this code.
+//
+//	return errcode.InvalidArgument.Errorf("invalid page size %d", size)
 func (c Code) Errorf(format string, args ...any) *Error {
 	return c.New(fmt.Sprintf(format, args...))
 }
 
-// Of 返回错误链中首个 *Error 的错误码，没有时返回零。
+// Of returns the first SDK error code found by errors.As, or zero if none is present.
+//
+//	if errcode.Of(err) == errcode.NotFound {
+//		// Handle a missing resource.
+//	}
 func Of(err error) Code {
 	var public *Error
 	if errors.As(err, &public) {

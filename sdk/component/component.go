@@ -1,4 +1,4 @@
-// Package component 读取已就绪组件的数据目录与包目录。
+// Package component reports the data and package directories of a ready component.
 package component
 
 import (
@@ -7,9 +7,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// DataDir 返回 ctx 所属组件的数据目录；就绪前调用会 panic。
-// ctx 应来自 Handler 或生命周期及其派生 context，独立进程可使用默认 Session。
+// DataDir returns the persistent data directory for the component that owns ctx.
+// Pass a handler or lifecycle context, or one derived from it. Standalone
+// components can use the default session. Calling before readiness panics.
 func DataDir(ctx context.Context) string { return registry.DataDir(ctx) }
 
-// PackageDir 返回组件包目录；就绪前调用会 panic，库模式返回空串。
+// PackageDir returns the installed package directory. It is empty in library mode. Calling before readiness panics.
 func PackageDir(ctx context.Context) string { return registry.PackageDir(ctx) }

@@ -62,6 +62,8 @@ func traceFailure(w http.ResponseWriter, r *http.Request, err error, capture tra
 	if r.Context().Err() != nil {
 		return
 	}
+
+	// 1. 按失败原因选择管理状态。索引追赶期间，缺少记录可能只是尚未索引。
 	status := http.StatusInternalServerError
 	body := traceErrorBody{"INTERNAL", "failed to read retained log data", "trace_read_failed"}
 	var argument *validate.Error
@@ -90,6 +92,8 @@ func traceFailure(w http.ResponseWriter, r *http.Request, err error, capture tra
 			}
 		}
 	}
+
+	// 2. 在本地保留读取故障，给客户端写入对应的安全错误。
 	if status == http.StatusInternalServerError || errors.Is(err, tracing.ErrReadUnavailable) {
 		slog.Error("Failed to query retained trace records.", "error", err)
 	}

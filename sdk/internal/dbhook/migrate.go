@@ -9,31 +9,31 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// LedgerTable 指定两个数据库入口共用的迁移账本名。
+// LedgerTable names the migration ledger shared by SQL and GORM.
 const LedgerTable = "_alonabot_migrations"
 
-// LedgerDDL 固定迁移账本的持久化格式。
+// LedgerDDL defines the persisted migration ledger schema.
 const LedgerDDL = "CREATE TABLE IF NOT EXISTS " + LedgerTable + " (id INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)"
 
-// Migrator 保存对象上登记的一种迁移方式；Check 只核对声明，不执行 I/O。
+// Migrator holds one migration registration. Check validates it without performing I/O.
 type Migrator struct {
 	Mode  pb.MigrationMode
 	Check func() error
 	Run   func(context.Context) (*pb.MigrationState, error)
 }
 
-// State 由 Plugin 以私有字段持有，数据库入口通过封闭接口登记。
+// State holds migration registrations on a plugin and tracks whether registration is closed.
 type State struct {
 	migrators []Migrator
 	frozen    atomic.Bool
 }
 
-// migrationState 让迁移注册和查询找到同一份组件迁移登记状态。
+// migrationState returns the migration state shared by registration and lookup.
 func (s *State) migrationState() *State { return s }
 
 type owner interface{ migrationState() *State }
 
-// Register 为同一个插件保存迁移；重复登记由 Validate 报错。
+// Register adds a migration registration. It panics if frozen. Validate reports duplicate registrations.
 func Register(p owner, m Migrator) {
 	s := p.migrationState()
 	if s.frozen.Load() {
@@ -42,13 +42,13 @@ func Register(p owner, m Migrator) {
 	s.migrators = append(s.migrators, m)
 }
 
-// Freeze 关闭插件迁移登记入口。
+// Freeze closes migration registration on the plugin.
 func Freeze(p owner) { p.migrationState().frozen.Store(true) }
 
-// Migrators 返回插件对象持有的迁移声明。
+// Migrators returns the migration registrations held by the plugin.
 func Migrators(p owner) []Migrator { return p.migrationState().migrators }
 
-// Validate 核对四种登记入口合计一次及每种方式的声明。
+// Validate checks that at most one migration entry point was registered and reports declaration errors.
 func Validate(p owner) error {
 	list := Migrators(p)
 	var errs []error

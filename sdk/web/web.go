@@ -1,6 +1,9 @@
-// Package web 声明插件、子插件和 Adapter 的 HTTP 路由及页面。
+// Package web declares HTTP routes and pages for plugins, subplugins and adapters.
 //
-// SDK 随组件 Session 托管 Listener，Core 在统一端口按组件包 ID 转发请求。
+// A component registers a [Route] with its HTTP registrar. The SDK owns the
+// listener for the component session. Core serves registered routes through
+// its shared HTTP endpoint under the package ID. [Auth] selects the credential
+// check for a route.
 package web
 
 import (
@@ -17,39 +20,44 @@ type Registrar interface {
 	HTTP(route Route)
 }
 
-// Auth 指定 HTTP 路由的认证方式；零值使用 Core 会话认证。
+// Auth selects the route's authentication mode. Zero uses Core admin session authentication.
+// The callback modes are available to plugins and subplugins. Only adapters
+// may use [AuthPlatformToken]. Unsupported role and mode combinations fail
+// registration.
 type Auth int32
 
 const (
-	// AuthCoreSession 要求有效的 Core 管理会话。
+	// AuthCoreSession requires a valid Core admin session.
 	AuthCoreSession Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION)
-	// AuthCallbackState 由组件校验公开回调的 state。
+	// AuthCallbackState leaves public callback state validation to the component.
 	AuthCallbackState Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE)
-	// AuthCallbackSignature 由组件校验公开回调的签名。
+	// AuthCallbackSignature leaves public callback signature validation to the component.
 	AuthCallbackSignature Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE)
-	// AuthCallbackNonce 由组件校验公开回调的 nonce。
+	// AuthCallbackNonce leaves public callback nonce validation to the component.
 	AuthCallbackNonce Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE)
-	// AuthPlatformToken 由 Adapter 校验 Core 代理保留的平台凭证。
+	// AuthPlatformToken lets the adapter check the platform credential forwarded by Core.
 	AuthPlatformToken Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN)
-	// AuthStatic 声明公开的 GET 或 HEAD 静态路由。
+	// AuthStatic declares a public GET or HEAD route.
 	AuthStatic Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC)
 )
 
-// PagePurpose 指定页面用途；空值表示普通页面。
+// PagePurpose classifies a page. An empty value means a regular page.
 type PagePurpose string
 
-// PageInstanceConfig 标识 Adapter 唯一的账号实例配置页面。
+// PageInstanceConfig classifies an adapter's account setup page.
+// An adapter may register at most one. The route must use GET, have a
+// nonblank PageTitle and use [AuthCoreSession] (also the zero-value default).
 const PageInstanceConfig PagePurpose = registry.PageInstanceConfig
 
-// Route 声明一个方法、路径及对应的处理器和页面元数据。
+// Route describes an HTTP handler and optional page metadata.
 type Route struct {
-	Method      string // 标准大写方法，GET 与 HEAD 分别登记。
-	Path        string // 组件相对路径，以 / 开头，尾斜杠允许前缀匹配。
+	Method      string // Uppercase HTTP method. Register GET and HEAD separately.
+	Path        string // Component-relative path starting with /. A trailing slash allows prefix matches.
 	Handler     http.Handler
 	Auth        Auth
-	PageTitle   string // 非空时显示在页面目录，并为翻译提供英文缺省值。
+	PageTitle   string // Nonempty titles appear in the page catalog and serve as the English fallback.
 	PagePurpose PagePurpose
 }
 
-// AdminGrant 读取请求携带的管理凭证，供当前 Handler 调用管理服务；头缺失时返回空串。
+// AdminGrant returns the request's admin grant for management calls, or an empty string when the header is absent.
 func AdminGrant(r *http.Request) string { return r.Header.Get(wire.HeaderAdminGrant) }
