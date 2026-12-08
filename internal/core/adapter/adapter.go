@@ -20,7 +20,10 @@ import (
 // ErrQueueFull 表示 Core 的事件接纳队列已满。
 var ErrQueueFull = errors.New("core event queue is full")
 
-// Sink 接纳事件而不等待 Handler；队列已满时返回 ErrQueueFull。
+// ErrClosed 表示 Core 停机中，已停止接纳事件。
+var ErrClosed = errors.New("event router is closed")
+
+// Sink 接纳事件而不等待 Handler；队列已满时返回 ErrQueueFull，停机后返回 ErrClosed。
 type Sink interface {
 	Deliver(ctx context.Context, ev *pb.Event) error
 }

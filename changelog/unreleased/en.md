@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- Stopping Core normally no longer logs an ERROR about an undelivered offline event for every online account.
 - When a plugin's `OnConfigLoad` callback panics, the SDK logs the cause and rejects the configuration. A running plugin keeps its current values. Previously the whole plugin process exited.
 - `errcode.Of` returns zero for a nil `*errcode.Error` returned as `error` instead of panicking.
 - Uploaders can use `media.Grant` to let another plugin send the media to specific chats. The recipient still needs permission to send. Omitting chats grants read access only.
