@@ -28,7 +28,7 @@ func targetSubset(targets, original []*pb.Target) bool {
 }
 
 // grantSource 在持有 Store.mu 并清理过期 token 后检查原令牌的权利与范围。
-// 上传对象由 owner 直接委托；Adapter 消费租约与上传委托本身只授予读取权。
+// 入站目标须在原授权范围内。上传所有者可指定目标，上传委托令牌和 Adapter 租约不得再次授权。
 func (s *Store) grantSource(c router.Caller, request *pb.GrantRequest) (*incomingAccess, *entry) {
 	if access, err := s.incomingAccess(request.Token, c.SessionKey); err == nil {
 		if targetSubset(request.Targets, access.targets) {
@@ -37,13 +37,13 @@ func (s *Store) grantSource(c router.Caller, request *pb.GrantRequest) (*incomin
 		return nil, nil
 	}
 	upload := s.refs[request.Token]
-	if upload != nil && upload.owner == c.SessionKey && upload.lease == nil && upload.grant == nil && targetSubset(request.Targets, upload.targets) {
+	if upload != nil && upload.owner == c.SessionKey && upload.lease == nil && upload.grant == nil {
 		return nil, upload
 	}
 	return nil, nil
 }
 
-// grant 在复核接收 Session 和原令牌后签发目标范围内的读取权限。
+// grant 在复核接收 Session 和原令牌后签发读取及指定目标的发送权限。
 func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, dispatch *router.Router, allowed func(context.Context, string, string) (bool, error)) wire.Response {
 	request := &pb.GrantRequest{}
 	if err := decode(in, request); err != nil {

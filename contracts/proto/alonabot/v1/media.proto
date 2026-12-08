@@ -119,19 +119,21 @@ message ReadResponse {
   bool eof = 3;
 }
 
-// GrantRequest 为已有授权签发新 token：只能等同或更窄，不能扩大对象、Target 或有效期。
+// GrantRequest 为接收插件签发同一对象的读取权限和可选的发送权限，沿用原令牌的到期时刻。
+// 上传委托令牌和 Adapter 租约不得再次授权。
 message GrantRequest {
   // 已持有的媒体令牌。
   string token = 1;
   // 被授权的插件。
   string grantee_plugin_id = 2;
-  // 被授权可发送到的目标，必须在原范围之内。
+  // 被授权可发送到的目标。上传所有者可直接指定，入站媒体须沿用原范围内的目标。
+  // 空列表仅授予读取，发送仍检查接收插件自身的发送权限。
   repeated Target targets = 3;
 }
 
 // GrantResponse 返回新签发的令牌。
 message GrantResponse {
-  // 新令牌。
+  // 新令牌。上传委托在上传者 Session 结束后仍有效，直到到期或接收方 Session 结束。
   string token = 1;
   // 新令牌的过期时刻，UTC 毫秒，不晚于原令牌。
   int64 expires_at_unix_ms = 2;

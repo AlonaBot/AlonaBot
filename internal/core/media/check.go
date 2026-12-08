@@ -76,7 +76,8 @@ func (s *Store) sendIncoming(id string, c router.Caller, target *pb.Target) (*in
 	return access, nil
 }
 
-// sendUpload 要求持有 Store.mu，保留上传所有者、只读租约与 Grant 的既有权利。
+// sendUpload 要求持有 Store.mu，核对上传引用的发送权限。
+// 上传所有者沿用自身发送许可，委托令牌限于指定目标，Adapter 租约仅供读取。
 func (s *Store) sendUpload(id string, c router.Caller, target *pb.Target) (*entry, error) {
 	upload := s.refs[id]
 	if upload == nil || upload.owner != c.SessionKey || !s.now().Before(upload.file.ExpiresAt) {

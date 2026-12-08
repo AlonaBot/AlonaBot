@@ -62,7 +62,7 @@ const ServiceAdapterMediaRead = adapterops.MediaReadRPC
 // ServiceMediaRead 指定 Core 媒体令牌的分块读取服务。
 const ServiceMediaRead = "core.media.read"
 
-// ServiceMediaGrant 指定 Core 媒体读取权限的受限授权服务。
+// ServiceMediaGrant 指定 Core 媒体读取及指定目标发送的授权服务。
 const ServiceMediaGrant = "core.media.grant"
 
 // ServiceToolList 指定调用插件可调用的工具目录服务。

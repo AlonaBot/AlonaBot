@@ -751,14 +751,16 @@ func (x *ReadResponse) GetEof() bool {
 	return false
 }
 
-// GrantRequest 为已有授权签发新 token：只能等同或更窄，不能扩大对象、Target 或有效期。
+// GrantRequest 为接收插件签发同一对象的读取权限和可选的发送权限，沿用原令牌的到期时刻。
+// 上传委托令牌和 Adapter 租约不得再次授权。
 type GrantRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 已持有的媒体令牌。
 	Token string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
 	// 被授权的插件。
 	GranteePluginId string `protobuf:"bytes,2,opt,name=grantee_plugin_id,json=granteePluginId,proto3" json:"grantee_plugin_id,omitempty"`
-	// 被授权可发送到的目标，必须在原范围之内。
+	// 被授权可发送到的目标。上传所有者可直接指定，入站媒体须沿用原范围内的目标。
+	// 空列表仅授予读取，发送仍检查接收插件自身的发送权限。
 	Targets       []*Target `protobuf:"bytes,3,rep,name=targets,proto3" json:"targets,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -818,7 +820,7 @@ func (x *GrantRequest) GetTargets() []*Target {
 // GrantResponse 返回新签发的令牌。
 type GrantResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 新令牌。
+	// 新令牌。上传委托在上传者 Session 结束后仍有效，直到到期或接收方 Session 结束。
 	Token string `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
 	// 新令牌的过期时刻，UTC 毫秒，不晚于原令牌。
 	ExpiresAtUnixMs int64 `protobuf:"varint,2,opt,name=expires_at_unix_ms,json=expiresAtUnixMs,proto3" json:"expires_at_unix_ms,omitempty"`
