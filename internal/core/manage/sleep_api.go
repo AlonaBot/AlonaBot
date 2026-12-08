@@ -8,7 +8,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // SleepPolicy 返回插件覆盖、生效策略与自动休眠的准入原因。
@@ -27,13 +27,13 @@ type sleepEvent struct {
 }
 
 type sleepRuntime struct {
-	Enabled      bool               `json:"enabled"`
-	GenerationID string             `json:"generation_id"`
-	State        state.RuntimeState `json:"state"`
-	Reason       string             `json:"reason"`
-	ChangedAt    string             `json:"changed_at"`
-	LastWake     *sleepEvent        `json:"last_wake,omitempty"`
-	LastSuspend  *sleepEvent        `json:"last_suspend,omitempty"`
+	Enabled      bool                   `json:"enabled"`
+	GenerationID string                 `json:"generation_id"`
+	State        component.RuntimeState `json:"state"`
+	Reason       string                 `json:"reason"`
+	ChangedAt    string                 `json:"changed_at"`
+	LastWake     *sleepEvent            `json:"last_wake,omitempty"`
+	LastSuspend  *sleepEvent            `json:"last_suspend,omitempty"`
 }
 
 // sleepRoutes 注册 Core 及单组件休眠设置和运行状态入口。
@@ -121,13 +121,13 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 }
 
 // sleepInstall 查询可配置休眠的已安装插件或 Agent。
-func (s *Service) sleepInstall(ctx context.Context, id string) (state.Install, error) {
-	in, err := s.opt.Store.GetInstall(ctx, id)
+func (s *Service) sleepInstall(ctx context.Context, id string) (component.Install, error) {
+	in, err := s.opt.Store.Component.GetInstall(ctx, id)
 	if err != nil {
-		return state.Install{}, err
+		return component.Install{}, err
 	}
-	if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
-		return state.Install{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "plugin not found"}
+	if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
+		return component.Install{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "plugin not found"}
 	}
 	return in, nil
 }
@@ -139,17 +139,17 @@ func (s *Service) sleepRuntime(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	enabled, err := s.opt.Store.Enabled(r.Context(), in.PluginID)
+	enabled, err := s.opt.Store.Component.Enabled(r.Context(), in.PluginID)
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
-	generation, err := s.opt.Store.Active(r.Context(), in.PluginID)
+	generation, err := s.opt.Store.Component.Active(r.Context(), in.PluginID)
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
-	status, err := s.opt.Store.RuntimeStatus(r.Context(), in.PluginID)
+	status, err := s.opt.Store.Component.RuntimeStatus(r.Context(), in.PluginID)
 	if err != nil {
 		respond(w, nil, err)
 		return

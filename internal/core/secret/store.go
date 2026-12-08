@@ -24,7 +24,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -37,10 +37,10 @@ const (
 )
 
 // Store 通过 Core 状态库保存不可变秘密版本；管理调用由调用方持逐插件锁串行化。
-type Store struct{ state *state.Store }
+type Store struct{ state *component.Store }
 
 // New 绑定已经打开的 Core 状态库。
-func New(st *state.Store) *Store { return &Store{state: st} }
+func New(st *component.Store) *Store { return &Store{state: st} }
 
 // Resolve 把快照引用转换为所属插件的明文；越权和缺失分别返回 PERMISSION_DENIED、NOT_FOUND。
 func (s *Store) Resolve(ctx context.Context, pluginID string, snapshot []byte) ([]byte, error) {
@@ -135,7 +135,7 @@ func (s *Store) Extract(ctx context.Context, pluginID string, schema, candidate,
 			return nil, false, fmt.Errorf("generate secret reference: %w", err)
 		}
 		id = hex.EncodeToString(random)
-		if err := s.state.AddSecret(ctx, state.Secret{RefID: id, PluginID: pluginID, Value: []byte(plaintext), CreatedAt: time.Now().UnixMilli()}); err != nil {
+		if err := s.state.AddSecret(ctx, component.Secret{RefID: id, PluginID: pluginID, Value: []byte(plaintext), CreatedAt: time.Now().UnixMilli()}); err != nil {
 			return nil, false, fmt.Errorf("store secret at %s: %w", displayPath(path), err)
 		}
 		return map[string]any{RefKey: id}, true, nil
@@ -245,15 +245,15 @@ func (s *Store) Collect(ctx context.Context, pluginID string, protected [][]byte
 }
 
 // read 按组件身份读取秘密，区分权限不符、记录缺失与存储故障。
-func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (state.Secret, error) {
+func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (component.Secret, error) {
 	row, err := s.state.GetSecret(ctx, pluginID, id)
 	switch {
-	case errors.Is(err, state.ErrSecretOwnerMismatch):
-		return state.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, path, "secret access denied")
+	case errors.Is(err, component.ErrSecretOwnerMismatch):
+		return component.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, path, "secret access denied")
 	case errors.Is(err, database.ErrNotFound):
-		return state.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, path, "secret not found")
+		return component.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, path, "secret not found")
 	case err != nil:
-		return state.Secret{}, fmt.Errorf("read secret at %s: %w", displayPath(path), err)
+		return component.Secret{}, fmt.Errorf("read secret at %s: %w", displayPath(path), err)
 	}
 	return row, nil
 }

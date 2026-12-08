@@ -126,7 +126,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 	if installed.ID != id || installed.Version != "1.0.0" || installed.Source != "github.com/"+repo {
 		t.Fatalf("installed: %+v", installed)
 	}
-	if err := store.SetPublisherKeyID(t.Context(), id, "historical-publisher"); err != nil {
+	if err := store.Component.SetPublisherKeyID(t.Context(), id, "historical-publisher"); err != nil {
 		t.Fatal(err)
 	}
 	publish("1.1.0")
@@ -144,11 +144,11 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 	if _, err := service.Update(t.Context(), id, manage.InstallRequest{}, false); err != nil {
 		t.Fatal(err)
 	}
-	updated, err := store.GetInstall(t.Context(), id)
+	updated, err := store.Component.GetInstall(t.Context(), id)
 	if err != nil || updated.Version != "1.1.0" || updated.PublisherKeyID != "" {
 		t.Fatalf("updated: %+v %v", updated, err)
 	}
-	if err := store.SetPublisherKeyID(t.Context(), id, "historical-publisher"); err != nil {
+	if err := store.Component.SetPublisherKeyID(t.Context(), id, "historical-publisher"); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Uninstall(t.Context(), id, manage.PurgeNone, true); err != nil {
@@ -158,7 +158,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 	if _, err := service.Install(t.Context(), request); err != nil {
 		t.Fatal(err)
 	}
-	reinstalled, err := store.GetInstall(t.Context(), id)
+	reinstalled, err := store.Component.GetInstall(t.Context(), id)
 	if err != nil || reinstalled.Version != "1.2.0" || reinstalled.PublisherKeyID != "" || reinstalled.Uninstalled {
 		t.Fatalf("reinstalled: %+v %v", reinstalled, err)
 	}

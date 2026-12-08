@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
@@ -76,10 +77,10 @@ func Test(ctx context.Context, dir string, values tune.Values, stdout, stderr io
 	}
 	defer func() { err = errors.Join(err, store.Close()) }()
 	role := m.Role
-	if err := store.AddInstall(ctx, state.Install{Role: role, PluginID: m.ID, AdapterID: m.AdapterID, Source: m.Source, Version: m.Version, Entrypoint: build.Executable, BuildDigest: build.Digest}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{Role: role, PluginID: m.ID, AdapterID: m.AdapterID, Source: m.Source, Version: m.Version, Entrypoint: build.Executable, BuildDigest: build.Digest}); err != nil {
 		return err
 	}
-	if err := store.AddGeneration(ctx, m.ID, offlineGeneration, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, m.ID, offlineGeneration, "{}"); err != nil {
 		return err
 	}
 	pluginDir := filepath.Join(temporary, "plugins", m.ID)
@@ -87,7 +88,7 @@ func Test(ctx context.Context, dir string, values tune.Values, stdout, stderr io
 		return err
 	}
 	database := &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE, ActivationReason: pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL}
-	if role != state.RoleAdapter {
+	if role != component.RoleAdapter {
 		database.Backend = pb.DatabaseBackend_DATABASE_BACKEND_SQLITE
 		database.SqlitePath = filepath.Join(pluginDir, "db.sqlite")
 		switch m.MigrationMode {
@@ -121,7 +122,7 @@ func Test(ctx context.Context, dir string, values tune.Values, stdout, stderr io
 	log := &offlineLog{source: output.Plugin(m.ID, offlineGeneration)}
 
 	// 2. 真实 Core 侧校验握手和 REGISTER，提交临时代次后激活；Adapter 保持零实例。
-	running, err := supervisor.Launch(ctx, store, supervisor.Spec{Role: role, AdapterID: m.AdapterID, PluginID: m.ID, PluginDir: pluginDir, Executable: build.Executable, BuildDigest: build.Digest, GenerationID: offlineGeneration, Bootstrap: boot, ConfigSchema: resources.ConfigSchema, I18n: resources.I18n, NewCandidate: true, Limits: host.NewLimits(values), Stop: host.NewStopTiming(values), Log: log, MemorySoftLimit: values.PluginMemorySoftLimit})
+	running, err := supervisor.Launch(ctx, store.Component, supervisor.Spec{Role: role, AdapterID: m.AdapterID, PluginID: m.ID, PluginDir: pluginDir, Executable: build.Executable, BuildDigest: build.Digest, GenerationID: offlineGeneration, Bootstrap: boot, ConfigSchema: resources.ConfigSchema, I18n: resources.I18n, NewCandidate: true, Limits: host.NewLimits(values), Stop: host.NewStopTiming(values), Log: log, MemorySoftLimit: values.PluginMemorySoftLimit})
 	if err != nil {
 		return err
 	}

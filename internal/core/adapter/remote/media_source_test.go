@@ -21,7 +21,7 @@ import (
 	coremessage "github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
@@ -108,7 +108,7 @@ func TestMediaSources(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	mediaStore.AddReadServices(mux, registry, dispatch, store.AdapterInstanceAllowed)
+	mediaStore.AddReadServices(mux, registry, dispatch, store.Component.AdapterInstanceAllowed)
 	server := httptest.NewUnstartedServer(nil)
 	baseURL, err := url.Parse("http://" + server.Listener.Addr().String())
 	if err != nil {
@@ -122,7 +122,7 @@ func TestMediaSources(t *testing.T) {
 	process.Services(mux)
 	adapterCaller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(adapterCaller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +141,10 @@ func TestMediaSources(t *testing.T) {
 		}
 	}
 	consumer := router.NewCaller("sender", "generation")
-	if err := store.AddInstall(ctx, state.Install{PluginID: consumer.PluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
+	if err := store.Component.AddInstall(ctx, component.Install{PluginID: consumer.PluginID, Role: component.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddGeneration(ctx, consumer.PluginID, consumer.GenerationID, "{}"); err != nil {
+	if err := store.Component.AddGeneration(ctx, consumer.PluginID, consumer.GenerationID, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mediaStore.ReleaseSession(consumer.SessionKey) })

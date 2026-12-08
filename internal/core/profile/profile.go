@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
@@ -63,7 +64,7 @@ type Options struct {
 type Service struct {
 	opt      Options
 	snapshot profile.Snapshot
-	installs []state.Install
+	installs []component.Install
 	schemas  map[string]*configschema.Schema
 }
 
@@ -73,13 +74,13 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 	if err := s.refresh(ctx); err != nil {
 		return nil, err
 	}
-	installs, err := opt.Store.Installs(ctx)
+	installs, err := opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	s.installs = installs
 	for _, in := range installs {
-		if in.Uninstalled || in.Role != state.RolePlugin && in.Role != state.RoleAgent {
+		if in.Uninstalled || in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 			continue
 		}
 		schema, err := opt.Schema(ctx, in.PluginID)
@@ -249,16 +250,16 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 }
 
 // plugin 按 ID 查找已安装组件，缺失时返回 NOT_FOUND。
-func (s *Service) plugin(id string) (state.Install, error) {
+func (s *Service) plugin(id string) (component.Install, error) {
 	for _, in := range s.installs {
 		if in.PluginID == id && !in.Uninstalled {
-			if in.Role != state.RolePlugin && in.Role != state.RoleAgent {
+			if in.Role != component.RolePlugin && in.Role != component.RoleAgent {
 				return in, invalid("profile settings require a plugin or agent")
 			}
 			return in, nil
 		}
 	}
-	return state.Install{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "plugin not found: " + id}
+	return component.Install{}, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "plugin not found: " + id}
 }
 
 // invalid 构造无效配置文件参数的协议错误。

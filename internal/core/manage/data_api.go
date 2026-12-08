@@ -74,7 +74,7 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// 选路径、访问文件和提交事务共用生命周期锁，避免代次被中途替换或回收。
 		unlock := s.lock(r.PathValue("id"))
-		release := s.opt.Store.LockPlugin(r.PathValue("id"))
+		release := s.opt.Store.Component.LockPlugin(r.PathValue("id"))
 		unlockData := sync.OnceFunc(func() {
 			release()
 			unlock()
@@ -109,7 +109,7 @@ func (s *Service) dataHandler(operation dataOperation) http.HandlerFunc {
 // selectData 解析目标组件与代次，返回受管库及普通数据文件的访问范围。
 func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	id := r.PathValue("id")
-	in, err := s.opt.Store.GetInstall(r.Context(), id)
+	in, err := s.opt.Store.Component.GetInstall(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}
@@ -118,11 +118,11 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 	}
 
 	// 1. 从请求解析代次，缺省时使用 Active；其他代次须仍在保留列表内。
-	active, err := s.opt.Store.Active(r.Context(), id)
+	active, err := s.opt.Store.Component.Active(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}
-	retained, err := s.opt.Store.Retained(r.Context(), id)
+	retained, err := s.opt.Store.Component.Retained(r.Context(), id)
 	if err != nil {
 		return nil, err
 	}

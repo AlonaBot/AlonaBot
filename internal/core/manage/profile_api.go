@@ -39,7 +39,7 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 
 // profileSchema 读取插件 Active 对应的 Schema；无 Active 或声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
-	return profile.ReadActiveSchema(ctx, s.opt.Store, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
+	return profile.ReadActiveSchema(ctx, s.opt.Store.Component, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
 		raw, _, _, err := s.configResources(ctx, id)
 		if err != nil || len(raw) == 0 {
 			return nil, err
@@ -502,14 +502,14 @@ func (s *Service) setServiceProfileField(ctx context.Context, profiles *profile.
 		} else if found {
 			return nil, nil, precondition("plugin already has pending config")
 		}
-		active, err := s.opt.Store.Active(ctx, pluginID)
+		active, err := s.opt.Store.Component.Active(ctx, pluginID)
 		if err != nil {
 			return nil, nil, err
 		}
 		if active == "" {
 			return nil, nil, precondition("plugin has no active generation")
 		}
-		raw, err := s.opt.Store.EffectiveGenerationConfig(ctx, active)
+		raw, err := s.opt.Store.Component.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return nil, nil, err
 		}

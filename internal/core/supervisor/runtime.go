@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 type runtimeKey struct {
-	store *state.Store
+	store *component.Store
 	id    string
 }
 
@@ -25,7 +25,7 @@ type runtimeRecord struct {
 }
 
 // write 在状态库更新运行状态及原因；已有所有者身份由调用方管理。
-func (r *runtimeRecord) write(ctx context.Context, next state.RuntimeState, reason string) error {
+func (r *runtimeRecord) write(ctx context.Context, next component.RuntimeState, reason string) error {
 	if r == nil {
 		return nil
 	}
@@ -35,11 +35,11 @@ func (r *runtimeRecord) write(ctx context.Context, next state.RuntimeState, reas
 	}
 	previous := status.State
 	now := time.Now().UTC()
-	if next == state.RuntimeActive && status.State == state.RuntimeWaking {
+	if next == component.RuntimeActive && status.State == component.RuntimeWaking {
 		status.LastWakeAt, status.LastWakeReason = now, reason
 	}
 	status.State, status.Reason, status.ChangedAt = next, reason, now
-	if next == state.RuntimeSuspended {
+	if next == component.RuntimeSuspended {
 		status.LastSuspendAt = status.ChangedAt
 	}
 	if err := r.key.store.SetRuntimeStatus(ctx, r.key.id, status); err != nil {
@@ -50,15 +50,15 @@ func (r *runtimeRecord) write(ctx context.Context, next state.RuntimeState, reas
 }
 
 // logRuntimeChange 在运行状态发生变化时按新状态选择日志级别和正文。
-func logRuntimeChange(id string, previous, next state.RuntimeState, reason string) {
+func logRuntimeChange(id string, previous, next component.RuntimeState, reason string) {
 	if previous != next {
 		message := fmt.Sprintf("Component %s changed from %s to %s", id, previous, next)
 		level := slog.LevelDebug
-		if next == state.RuntimeSuspended {
+		if next == component.RuntimeSuspended {
 			level = slog.LevelInfo
 			message = fmt.Sprintf("Component %s entered sleep", id)
 		}
-		if next == state.RuntimeFailed {
+		if next == component.RuntimeFailed {
 			level = slog.LevelError
 			message = fmt.Sprintf("Component %s failed", id)
 		}
@@ -74,7 +74,7 @@ func logRuntimeChange(id string, previous, next state.RuntimeState, reason strin
 }
 
 // writeIfCurrent 仅由当前运行状态所有者发布更新，陈旧所有者直接返回。
-func (r *runtimeRecord) writeIfCurrent(ctx context.Context, next state.RuntimeState, reason string) error {
+func (r *runtimeRecord) writeIfCurrent(ctx context.Context, next component.RuntimeState, reason string) error {
 	if r == nil {
 		return nil
 	}

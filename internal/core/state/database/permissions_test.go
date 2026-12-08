@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -29,7 +30,7 @@ func TestStateFilePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddInstall(t.Context(), state.Install{Role: state.RolePlugin, PluginID: "permissions", Source: "local", Entrypoint: "plugin", BuildDigest: []byte{1}}); err != nil {
+	if err := store.Component.AddInstall(t.Context(), component.Install{Role: component.RolePlugin, PluginID: "permissions", Source: "local", Entrypoint: "plugin", BuildDigest: []byte{1}}); err != nil {
 		_ = store.Close()
 		t.Fatal(err)
 	}

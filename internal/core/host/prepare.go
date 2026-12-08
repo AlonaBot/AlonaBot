@@ -27,7 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -66,7 +66,7 @@ const failNotifyTimeout = time.Second
 
 // Expect 携带本次进程的可信身份及配置快照回调。
 type Expect struct {
-	Role         state.Role           // 必填，由安装记录指定
+	Role         component.Role       // 必填，由安装记录指定
 	AdapterID    string               // Adapter 角色要求的平台注册身份
 	PluginID     string               // Core 启动该进程时的插件 ID
 	Secret       []byte               // 本次启动的 32 字节 Session Secret
@@ -333,12 +333,12 @@ func prepareRegistration(conn *wire.Conn, exp Expect, boot *pb.Bootstrap, sid []
 func validateRegistration(exp Expect, boot *pb.Bootstrap, m *pb.Register) ([]configschema.Correction, error) {
 	var registerErr error
 	switch exp.Role {
-	case state.RoleAdapter:
+	case component.RoleAdapter:
 		registerErr = validate.AdapterRegister(m, exp.AdapterID)
 		if registerErr == nil && boot.GetDatabaseDescriptor().GetBackend() != pb.DatabaseBackend_DATABASE_BACKEND_NONE {
 			registerErr = &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "adapter registration contains a business database"}
 		}
-	case state.RolePlugin, state.RoleAgent, state.RoleWebUI:
+	case component.RolePlugin, component.RoleAgent, component.RoleWebUI:
 		registerErr = validate.Register(m)
 	default:
 		registerErr = fmt.Errorf("invalid expected role %q", exp.Role)

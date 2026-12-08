@@ -11,13 +11,13 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
 // WakeOptions 绑定当前 Core 的状态、共享预算与完整启动入口。
 type WakeOptions struct {
-	Store         *state.Store
+	Store         *component.Store
 	Global        *wire.Budget
 	QueueRequests int
 	QueueBytes    int64
@@ -139,7 +139,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			w.mu.Unlock()
 			return nil, wakeContextError(err)
 		}
-		if current := p.current; status.State == state.RuntimeActive && current != nil && current.ready && !current.stopping && current.running.Instance.GenerationID == generation && current.active() {
+		if current := p.current; status.State == component.RuntimeActive && current != nil && current.ready && !current.stopping && current.running.Instance.GenerationID == generation && current.active() {
 			release := w.acquire(current)
 			w.mu.Unlock()
 			return release, nil
@@ -151,9 +151,9 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			return nil, err
 		}
 		// ACTIVE 可能先于 Session 登记可见；共享启动尚未交接时继续使用同一等待队列。
-		waitable := status.State == state.RuntimeSuspended || status.State == state.RuntimeWaking ||
-			status.State == state.RuntimeActive && (p.current != nil || p.waking) ||
-			status.State == state.RuntimeQuiescing && p.current != nil && p.current.idleStop
+		waitable := status.State == component.RuntimeSuspended || status.State == component.RuntimeWaking ||
+			status.State == component.RuntimeActive && (p.current != nil || p.waking) ||
+			status.State == component.RuntimeQuiescing && p.current != nil && p.current.idleStop
 		if !waitable {
 			err := p.failure
 			if err == nil {
@@ -188,7 +188,7 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			p.bytes += payloadBytes
 			queued = true
 		}
-		if status.State == state.RuntimeSuspended && p.current == nil && !p.waking {
+		if status.State == component.RuntimeSuspended && p.current == nil && !p.waking {
 			p.waking, p.failure = true, nil
 			// 启动不继承首个等待者的取消与期限；Start 装配方绑定 Core 生命周期。
 			go w.start(context.WithoutCancel(ctx), pluginID, p)

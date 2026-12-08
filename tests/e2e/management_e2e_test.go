@@ -160,7 +160,7 @@ func TestManagementFlow(t *testing.T) {
 	store := recoveryStore(t, dir)
 	newButtons := func() *buttons.Service {
 		return buttons.New(store.Button, time.Now, time.Hour, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
-			active, err := store.Active(t.Context(), pluginID)
+			active, err := store.Component.Active(t.Context(), pluginID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -260,11 +260,11 @@ func TestManagementFlow(t *testing.T) {
 	if _, _, err := buttonService.Resolve(t.Context(), click); err == nil || !strings.Contains(err.Error(), "generation is no longer active") {
 		t.Fatalf("rollback revived old button: %v", err)
 	}
-	active, err := store.Active(t.Context(), id)
+	active, err := store.Component.Active(t.Context(), id)
 	if err != nil || active != rolled.Active {
 		t.Fatalf("persisted Active: %s, %v; want %s", active, err, rolled.Active)
 	}
-	records, err := store.Journals(t.Context(), id)
+	records, err := store.Component.Journals(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}

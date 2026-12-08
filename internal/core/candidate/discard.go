@@ -10,13 +10,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // Discard 按状态记录、候选目录、孤立 secret 的顺序清理；任一步失败立即返回。
 // 调用方持插件操作锁且已确认候选进程退出；p 须来自 PrepareDatabase。
 // Active 或已提交的代次返回 FAILED_PRECONDITION，保留其目录与引用。
-func Discard(ctx context.Context, st *state.Store, secrets *secret.Store, p *Prepared) error {
+func Discard(ctx context.Context, st *component.Store, secrets *secret.Store, p *Prepared) error {
 	// 1. 先核对 Active，再由状态库事务保护提交标记与代次归属。
 	active, err := st.Active(ctx, p.PluginID)
 	if err != nil {
@@ -26,7 +26,7 @@ func Discard(ctx context.Context, st *state.Store, secrets *secret.Store, p *Pre
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "cannot discard active generation"}
 	}
 	if err := st.DeleteCandidateGeneration(ctx, p.PluginID, p.Generation); err != nil {
-		if errors.Is(err, state.ErrCommittedGeneration) {
+		if errors.Is(err, component.ErrCommittedGeneration) {
 			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: err.Error()}
 		}
 		return err

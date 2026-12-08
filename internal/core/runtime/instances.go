@@ -19,7 +19,7 @@ func (c *Runtime) startInstances(ctx context.Context, running *runningComponent,
 	if running.remote == nil {
 		return nil
 	}
-	unlock := c.store.LockPlugin(running.id)
+	unlock := c.store.Component.LockPlugin(running.id)
 	defer unlock()
 
 	// 2. 内置 Adapter 使用运行时配置并直接启动实例。

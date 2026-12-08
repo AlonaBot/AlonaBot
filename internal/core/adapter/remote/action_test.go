@@ -14,7 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -35,7 +35,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	mux.Handle(wire.ServiceAction, service.Action)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
-	running, err := supervisor.Launch(ctx, store, spec)
+	running, err := supervisor.Launch(ctx, store.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	t.Run("explicit session and permission revocation", func(t *testing.T) {
 		registry.SetDefaults(map[string]string{"loop": "one"})
 		const pluginID = "action-caller"
-		if err := store.AddInstall(ctx, state.Install{PluginID: pluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
+		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 			t.Fatal(err)
 		}
 		handler := mux.For(router.NewCaller(pluginID, "gen"))
@@ -102,7 +102,7 @@ func TestBoundPlatformAction(t *testing.T) {
 			t.Fatalf("result=%v error=%v", result, err)
 		}
 		assertActionDelta(t, "one", before, 1)
-		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
+		if err := store.Component.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		if response := call(`{"value":"ok"}`); response.Err.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
@@ -118,10 +118,10 @@ func TestBoundPlatformAction(t *testing.T) {
 		}
 		registry.SetDefaults(map[string]string{"loop": "two"})
 		const pluginID = "bound-caller"
-		if err := store.AddInstall(ctx, state.Install{PluginID: pluginID, Role: state.RolePlugin, BuildDigest: []byte{1}}); err != nil {
+		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
+		if err := store.Component.SetAdapterInstanceAccess(ctx, pluginID, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		target := &pb.Target{AdapterId: "loop", AdapterInstanceId: "one", AccountId: "a", ChatId: "other:chat"}
@@ -170,7 +170,7 @@ func TestBoundPlatformAction(t *testing.T) {
 				}
 			})
 		}
-		if err := store.SetAdapterInstanceAccess(ctx, pluginID, false, []string{"two"}); err != nil {
+		if err := store.Component.SetAdapterInstanceAccess(ctx, pluginID, false, []string{"two"}); err != nil {
 			t.Fatal(err)
 		}
 		if response := call("loop.echo", "two", true, nil, parent, 1, `{"value":"ok"}`); response.Err != nil {

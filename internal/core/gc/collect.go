@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -42,14 +43,14 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 	}()
 
 	// 1. 逐个清理安装记录下的未引用资源，并记录存在安装记录的目录。
-	installs, err := st.Installs(ctx)
+	installs, err := st.Component.Installs(ctx)
 	if err != nil {
 		return nil, err
 	}
 	installed := make(map[string]bool, len(installs))
 	for _, in := range installs {
 		installed[in.PluginID] = true
-		unlock := st.LockPlugin(in.PluginID)
+		unlock := st.Component.LockPlugin(in.PluginID)
 		paths, collectErr := collectPlugin(ctx, st, secrets, packagesDir, in)
 		unlock()
 		removed = append(removed, paths...)
@@ -71,7 +72,7 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 			continue
 		}
 		// purge 同事务移除安装及其引用；外键保证孤立目录没有 Pending 或 Journal 引用。
-		unlock := st.LockPlugin(entry.Name())
+		unlock := st.Component.LockPlugin(entry.Name())
 		paths, collectErr := removeChildren(ctx, filepath.Join(packagesDir, entry.Name()), func(string) bool { return false })
 		unlock()
 		removed = append(removed, paths...)
@@ -83,18 +84,18 @@ func Collect(ctx context.Context, st *state.Store, secrets *secret.Store, packag
 }
 
 // collectPlugin 回收一个组件不再被状态引用的代次、程序包及 secret，返回已删除路径和遇到的错误。
-func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, packagesDir string, in state.Install) (removed []string, err error) {
+func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, packagesDir string, in component.Install) (removed []string, err error) {
 	// 1. 在任何删除之前收集保护快照与程序引用，Pending 同时保护其基线和独立 secret。
-	ids, err := st.ReferencedGenerations(ctx, in.PluginID)
+	ids, err := st.Component.ReferencedGenerations(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
-	snapshots, err := st.PluginGenerationConfigs(ctx, in.PluginID)
+	snapshots, err := st.Component.PluginGenerationConfigs(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
 	protected := make([][]byte, 0, len(ids)+1)
-	configSnapshots, err := st.ConfigProtectedSnapshots(ctx, in.PluginID)
+	configSnapshots, err := st.Component.ConfigProtectedSnapshots(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +105,7 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 			protected = append(protected, []byte(snapshot))
 		}
 	}
-	pending, err := st.GetPendingConfig(ctx, in.PluginID)
+	pending, err := st.Component.GetPendingConfig(ctx, in.PluginID)
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return nil, err
 	}
@@ -112,19 +113,19 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 		protected = append(protected, []byte(pending.ConfigJSON))
 	}
 	programs := make(map[string]bool)
-	if in.Source != state.DevelopmentSource {
+	if in.Source != component.DevelopmentSource {
 		if hex.EncodedLen(len(in.BuildDigest)) < packages.DigestPrefixLength {
 			return nil, fmt.Errorf("installed build digest is invalid")
 		}
 		programs[packages.DirectoryName(in.Version, in.BuildDigest)] = true
 	}
-	operations, err := st.Journals(ctx, in.PluginID)
+	operations, err := st.Component.Journals(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
 	for _, operation := range operations {
 		unfinished := operation.Unfinished()
-		if operation.PackageDir != "" && (unfinished || operation.Phase == state.JournalCommitted && slices.Contains(ids, operation.NewGeneration)) {
+		if operation.PackageDir != "" && (unfinished || operation.Phase == component.JournalCommitted && slices.Contains(ids, operation.NewGeneration)) {
 			// 包目录名是持久身份，data_dir 迁移后仍在当前 packages 下保护。
 			programs[filepath.Base(operation.PackageDir)] = true
 		}
@@ -152,7 +153,7 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 	}
 
 	// 3. 文件清理成功后回收 secret，日志只记录数量，避免暴露引用或秘密值。
-	if err := st.CollectConfigRevisions(ctx, in.PluginID); err != nil {
+	if err := st.Component.CollectConfigRevisions(ctx, in.PluginID); err != nil {
 		return removed, err
 	}
 	snapshotPath := filepath.Join(filepath.Dir(packagesDir), "plugins", in.PluginID, config.SnapshotFile)

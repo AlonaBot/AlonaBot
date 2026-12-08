@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
@@ -80,7 +81,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	waitRuntime := func(want state.RuntimeState) {
+	waitRuntime := func(want component.RuntimeState) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
 		for {
@@ -96,7 +97,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	}
 
 	// 1. 自动退出后，管理读取保留 Session 次数、代次和真实历史。
-	waitRuntime(state.RuntimeSuspended)
+	waitRuntime(component.RuntimeSuspended)
 	if !runtime.Enabled || runtime.GenerationID != first.Active || runtime.Reason != "STOP_REASON_IDLE" || runtime.LastWake == nil || runtime.LastSuspend == nil || runtime.LastSuspend.Reason != "idle" {
 		t.Fatalf("suspended runtime: %+v", runtime)
 	}
@@ -134,7 +135,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 
 	// 2. never、auto 与全局模式复用原代次，在线时长编辑保持原 Session。
 	c.management(t, dir, "", "sleep-policy", id, "never")
-	waitRuntime(state.RuntimeActive)
+	waitRuntime(component.RuntimeActive)
 	secondSession := lastSession(t, c)
 	if secondSession == firstSession || runtime.GenerationID != first.Active || runtime.LastWake == nil || runtime.LastWake.Reason == "" || runtime.LastSuspend.At != suspendedAt {
 		t.Fatalf("never restore: %+v\n%s", runtime, c.log())
@@ -147,9 +148,9 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if raw := api("GET", path+"/sleep-policy", ""); json.Unmarshal(raw, &policy) != nil || policy.Policy != nil {
 		t.Fatalf("auto kept override: %s", raw)
 	}
-	waitRuntime(state.RuntimeSuspended)
+	waitRuntime(component.RuntimeSuspended)
 	api("PUT", "/api/v2/core/sleep", `{"mode":"always_on","idle_timeout":"300ms"}`)
-	waitRuntime(state.RuntimeActive)
+	waitRuntime(component.RuntimeActive)
 	if lastSession(t, c) == secondSession || runtime.GenerationID != first.Active || strings.Count(c.log(), `"msg":"OnReady"`) != 3 {
 		t.Fatalf("always_on restore: %+v\n%s", runtime, c.log())
 	}
@@ -224,11 +225,11 @@ func TestSleepPolicyManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	generation, err := store.Active(t.Context(), id)
+	generation, err := store.Component.Active(t.Context(), id)
 	if err != nil || generation != first.Active {
 		t.Fatalf("generation changed: %s %v", generation, err)
 	}
-	configuration, err := store.GenerationConfig(t.Context(), generation)
+	configuration, err := store.Component.GenerationConfig(t.Context(), generation)
 	if err != nil || configuration != `{"marker":"keep-original"}` {
 		t.Fatalf("configuration changed: %s %v", configuration, err)
 	}

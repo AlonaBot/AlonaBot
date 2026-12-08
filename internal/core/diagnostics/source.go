@@ -19,7 +19,7 @@ import (
 	"strings"
 
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	componentstate "github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/migration"
 	"github.com/libtnb/sqlite"
@@ -43,7 +43,7 @@ type Directory struct {
 // Running 复用 Core 的状态库和运行登记；Schema 返回组件或 Adapter 实例的配置声明。
 type Running struct {
 	Directory
-	Store  *state.Store
+	Store  *componentstate.Store
 	State  func(string) string
 	Schema func(ctx context.Context, id string, instance bool) ([]byte, error)
 }
@@ -58,7 +58,7 @@ type component struct {
 	State     string                `json:"state"`
 	LastError string                `json:"last_error"`
 
-	install state.Install
+	install componentstate.Install
 	active  string
 	config  []byte
 	paths   []string
@@ -68,7 +68,7 @@ type snapshot struct {
 	Directory
 	components []component
 	schema     func(context.Context, component, bool) ([]byte, error)
-	secret     func(context.Context, string, string) (state.Secret, error)
+	secret     func(context.Context, string, string) (componentstate.Secret, error)
 	close      func() error
 }
 
@@ -113,7 +113,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 		}
 
 		// 3. 请求设置时，仅为有 Active 的非 WebUI 组件读取有效配置和秘密路径。
-		if opts.Settings && c.active != "" && install.Role != state.RoleWebUI {
+		if opts.Settings && c.active != "" && install.Role != componentstate.RoleWebUI {
 			raw, err := s.Store.EffectiveGenerationConfig(ctx, c.active)
 			if err != nil {
 				return result, err
@@ -131,7 +131,7 @@ func (s Running) load(ctx context.Context, opts Options) (snapshot, error) {
 }
 
 // describe 从安装记录生成基础诊断条目，运行状态缺省为 Stopped。
-func describe(install state.Install) component {
+func describe(install componentstate.Install) component {
 	return component{ID: install.PluginID, Role: install.Role, Version: install.Version,
 		Source: install.Source, Signed: install.PublisherKeyID != "", State: "Stopped", install: install}
 }
@@ -140,7 +140,7 @@ func describe(install state.Install) component {
 func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err error) {
 	result = snapshot{Directory: s, components: []component{}, close: func() error { return nil }}
 	result.schema = func(_ context.Context, c component, instance bool) ([]byte, error) {
-		if instance && c.Source == state.DevelopmentSource {
+		if instance && c.Source == componentstate.DevelopmentSource {
 			return nil, nil // 开发声明由运行 Core 持有；离线由 maskAdapter 完整遮盖实例值。
 		}
 		name := "plugin_config_schema.json"
@@ -219,8 +219,8 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 		return result, err
 	}
 	result.close = func() error { return errors.Join(connection.Close(), os.RemoveAll(temporary), lock.Close()) }
-	result.secret = func(ctx context.Context, id, ref string) (state.Secret, error) {
-		var secret state.Secret
+	result.secret = func(ctx context.Context, id, ref string) (componentstate.Secret, error) {
+		var secret componentstate.Secret
 		err := db.WithContext(ctx).Where(clause.Eq{Column: "plugin_id", Value: id}).
 			Where(clause.Eq{Column: "ref_id", Value: ref}).Take(&secret).Error
 		return secret, err
@@ -234,7 +234,7 @@ func (s Directory) load(ctx context.Context, opts Options) (result snapshot, err
 // loadComponents 将离线状态库中的组件加入快照。出错时保留已经加入的条目。
 func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, includeSettings bool) error {
 	// 1. 读取安装清单和状态库版本，供后续按对应格式读取配置。
-	var installs []state.Install
+	var installs []componentstate.Install
 	if err := db.WithContext(ctx).Table("install").Order("install_seq").Find(&installs).Error; err != nil {
 		return err
 	}
@@ -258,7 +258,7 @@ func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, include
 		}
 		c.Enabled, c.active = current.Enabled, current.ActiveGeneration.String
 
-		if includeSettings && c.active != "" && install.Role != state.RoleWebUI {
+		if includeSettings && c.active != "" && install.Role != componentstate.RoleWebUI {
 			if err := loadOfflineConfig(ctx, db, version.Version, &c); err != nil {
 				return err
 			}
@@ -276,8 +276,8 @@ func loadOfflineConfig(ctx context.Context, db *gorm.DB, schemaVersion int, c *c
 		if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
 			return err
 		}
-		var configuration state.ConfigRevision
-		if err := db.WithContext(ctx).Where(&state.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
+		var configuration componentstate.ConfigRevision
+		if err := db.WithContext(ctx).Where(&componentstate.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
 			return err
 		}
 		c.config = []byte(configuration.ConfigJSON)

@@ -101,7 +101,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 		"internal/core/journal/commit.go": {
 			{"import (", "import (\n\"golang.org/x/sys/windows\""},
 			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
-			{"r.record.Phase = state.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = state.JournalCommitted"},
+			{"r.record.Phase = component.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = component.JournalCommitted"},
 		},
 		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {

@@ -50,7 +50,7 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 	// 2. 查询保留安装记录与 manifest 原值；安装复用管理流程及其完整错误。
 	switch request := request.(type) {
 	case *pb.PackageListRequest:
-		installs, err := s.opt.Store.Installs(ctx)
+		installs, err := s.opt.Store.Component.Installs(ctx)
 		if err != nil {
 			return packageFailure(err)
 		}
@@ -68,7 +68,7 @@ func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inb
 				mutex.Unlock()
 				return packageFailure(err)
 			}
-			enabled, err := s.opt.Store.Enabled(ctx, in.PluginID)
+			enabled, err := s.opt.Store.Component.Enabled(ctx, in.PluginID)
 			mutex.Unlock()
 			if err != nil {
 				return packageFailure(err)

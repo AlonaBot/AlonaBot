@@ -226,7 +226,7 @@ func (r *Router) menuOwnerAllowed(ctx context.Context, worker *commandSync, plug
 	_, available := r.routeSourcesLocked()[pluginID]
 	r.mu.Unlock()
 	if !available {
-		installed, err := r.menuStore.GetInstall(ctx, pluginID)
+		installed, err := r.menuStore.Component.GetInstall(ctx, pluginID)
 		if errors.Is(err, database.ErrNotFound) {
 			return false, nil
 		}
@@ -236,14 +236,14 @@ func (r *Router) menuOwnerAllowed(ctx context.Context, worker *commandSync, plug
 		if installed.Uninstalled {
 			return false, nil
 		}
-		enabled, err := r.menuStore.Enabled(ctx, pluginID)
+		enabled, err := r.menuStore.Component.Enabled(ctx, pluginID)
 		if err != nil || !enabled {
 			return false, err
 		}
 	}
 
 	// 2. 先检查实例访问权；账号级菜单通过后可直接返回。
-	allowed, err := r.menuStore.AdapterInstanceAllowed(ctx, pluginID, worker.instance.InstanceID())
+	allowed, err := r.menuStore.Component.AdapterInstanceAllowed(ctx, pluginID, worker.instance.InstanceID())
 	if err != nil || !allowed || chatID == "" {
 		return allowed, err
 	}

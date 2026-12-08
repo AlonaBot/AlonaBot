@@ -14,7 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -25,7 +25,7 @@ type runningComponent struct {
 	adapterFixture *inproc.AdapterFixture
 	activity       bool // installedSpec 显式绑定 Waker 的进程；原 Launch 调用保持原活动路径。
 	id             string
-	install        state.Install // 独立进程恢复时复用安装身份与已提交代次。
+	install        component.Install // 独立进程恢复时复用安装身份与已提交代次。
 	caller         router.Caller
 	instance       *host.Instance
 	process        *supervisor.Running // 仅独立进程设置。
@@ -96,7 +96,7 @@ func (a *Runtime) rejectionObserver(r *runningComponent) func(context.Context, *
 }
 
 // handler 为当前 Session 装配共享服务和 Adapter 私有服务，并绑定其真实进程状态。
-func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handler {
+func (a *Runtime) handler(r *runningComponent, install component.Install) wire.Handler {
 	// 1. 为共享服务绑定 Session 身份，在需要装配结果的入口等待发布信号。
 	r.attached = make(chan struct{})
 	bound := a.mux.For(r.caller)
@@ -137,7 +137,7 @@ func (a *Runtime) handler(r *runningComponent, install state.Install) wire.Handl
 	}
 
 	// 2. 仅 Adapter Session 增设私有 Mux，避免固定服务名重复登记或交给其他 Session。
-	if install.Role != state.RoleAdapter {
+	if install.Role != component.RoleAdapter {
 		return shared
 	}
 	r.remote = remote.New(remote.Options{AdapterID: install.AdapterID, PluginID: install.PluginID, Store: a.store.Chat, Registry: a.adapters, Sink: a.router, RegisterIncoming: a.media.RegisterIncoming, FixtureCapabilities: r.adapterFixture != nil,

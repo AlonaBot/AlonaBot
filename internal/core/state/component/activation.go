@@ -1,4 +1,4 @@
-package state
+package component
 
 import (
 	"context"
@@ -125,4 +125,14 @@ func (s *Store) Enabled(ctx context.Context, pluginID string) (bool, error) {
 		return false, fmt.Errorf("plugin %s: %w", pluginID, database.ErrNotFound)
 	}
 	return row.Enabled, err
+}
+
+// GenerationConfig 读取某个代次保存的配置快照；代次不存在时返回 database.ErrNotFound。
+func (s *Store) GenerationConfig(ctx context.Context, generationID string) (string, error) {
+	var row generation
+	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", fmt.Errorf("generation %s: %w", generationID, database.ErrNotFound)
+	}
+	return row.ConfigSnapshot, err
 }

@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
@@ -38,13 +38,13 @@ type Operation struct {
 	RollbackGeneration      string           // 仅回退提供保留代次。
 	ManualMigrationApproved bool             // 只传给本次候选 Session。
 	SnapshotInput           []byte           // 重载实际导入的编辑快照，应用已有 Pending 时为 nil。
-	BuildSpec               func(context.Context, state.Install, string, *pb.Bootstrap) (supervisor.Spec, error)
+	BuildSpec               func(context.Context, component.Install, string, *pb.Bootstrap) (supervisor.Spec, error)
 }
 
 // Options 绑定同一 Core 的状态、配置和运行循环入口。
 // Stop/Resume 直接在操作所有者内执行，回调不再排入 Core 的操作队列。
 type Options struct {
-	Store        *state.Store
+	Store        *component.Store
 	Secrets      *secret.Store
 	Config       *config.Service
 	Settings     *settings.File
@@ -65,7 +65,7 @@ type PreparedCandidate struct {
 	OpID, Generation  string
 	Database          *candidate.Prepared // Prepare 对 NONE 后端留空；恢复时由代次推导清理路径。
 	Session           *supervisor.Prepared
-	record            state.Journal
+	record            component.Journal
 	pluginDir         string
 	stopAttempted     bool
 	oldStopped        bool
@@ -78,8 +78,8 @@ type PreparedCandidate struct {
 
 // KeepRunning 决定提交后是否保留候选 Session。更新与回退按原启用意图启动新代次，即使旧 Session 已失败。
 func (r *PreparedCandidate) KeepRunning() bool {
-	return r.record.Kind == state.JournalFirstInstall || r.enableReinstalled || r.record.WasEnabled &&
-		(r.record.Kind != state.JournalReload || r.record.WasRunning || r.record.ExpectedOld == "")
+	return r.record.Kind == component.JournalFirstInstall || r.enableReinstalled || r.record.WasEnabled &&
+		(r.record.Kind != component.JournalReload || r.record.WasRunning || r.record.ExpectedOld == "")
 }
 
 // WasEnabled 报告开始操作时持久化的组件启用意图。

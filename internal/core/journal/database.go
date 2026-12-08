@@ -6,7 +6,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // prepareDatabase 登记本操作取得的 SQLite 路径，失败时保留尚需回收的资源。
@@ -24,7 +24,7 @@ func (o *Orchestrator) prepareDatabase(ctx context.Context, r *PreparedCandidate
 	}
 	r.Database = database
 	r.record.DatabasePath = database.DatabasePath
-	if saveErr := o.save(context.WithoutCancel(ctx), r, state.JournalStoppedOld); saveErr != nil {
+	if saveErr := o.save(context.WithoutCancel(ctx), r, component.JournalStoppedOld); saveErr != nil {
 		return errors.Join(err, saveErr)
 	}
 	if err != nil {

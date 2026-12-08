@@ -25,6 +25,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // TestScenarioRecovery 驱动指定产物，保留恢复与门禁的实际状态。
@@ -80,7 +81,7 @@ func TestScenarioRecovery(t *testing.T) {
 			waitRecoveryRuntime(t, pluginDir)
 			// 2. Core 退出后检查提交指针、候选引用与两个库的实际内容。
 			store := recoveryStore(t, dir)
-			records, err := store.Journals(t.Context(), "recovery")
+			records, err := store.Component.Journals(t.Context(), "recovery")
 			wantRecords := 2
 			if old == "" {
 				wantRecords = 1
@@ -93,7 +94,7 @@ func TestScenarioRecovery(t *testing.T) {
 			if checkpoint == "committed" {
 				wantActive = operation.NewGeneration
 			}
-			active, err := store.Active(t.Context(), "recovery")
+			active, err := store.Component.Active(t.Context(), "recovery")
 			if err != nil || active != wantActive || operation.ExpectedOld != old || operation.Phase != checkpoint || operation.DatabasePath == "" || len(operation.SessionID) == 0 {
 				t.Fatalf("crash authority: Active=%s journal=%+v error=%v", active, operation, err)
 			}
@@ -129,7 +130,7 @@ func TestScenarioRecovery(t *testing.T) {
 			}
 			stopTestCore(t, c)
 			store = recoveryStore(t, dir)
-			recovered, err := store.GetJournal(t.Context(), operation.OpID)
+			recovered, err := store.Component.GetJournal(t.Context(), operation.OpID)
 			wantPhase := "cleaned"
 			if checkpoint == "committed" {
 				wantPhase = "committed"
@@ -163,7 +164,7 @@ func TestScenarioRecovery(t *testing.T) {
 		scenarioRecoveryKillCore(t, c)
 		waitRecoveryRuntime(t, pluginDir)
 		store := recoveryStore(t, dir)
-		records, err := store.Journals(t.Context(), "recovery")
+		records, err := store.Component.Journals(t.Context(), "recovery")
 		if err != nil || len(records) != 2 || records[1].Phase != "committed" || records[1].NewGeneration != current.Active {
 			t.Fatalf("OnReady journal: %+v %v", records, err)
 		}
@@ -192,7 +193,7 @@ func TestScenarioRecovery(t *testing.T) {
 		scenarioRecoveryValue(t, c, dir, "77", false)
 		stopTestCore(t, c)
 		store = recoveryStore(t, dir)
-		records, err = store.Journals(t.Context(), "recovery")
+		records, err = store.Component.Journals(t.Context(), "recovery")
 		if err != nil || len(records) != 2 || records[1].Phase != "committed" {
 			t.Fatalf("resume created a candidate: %+v %v", records, err)
 		}
@@ -255,9 +256,9 @@ func scenarioRecoveryDatabase(t *testing.T, name, want string) {
 }
 
 // scenarioRecoveryJournalResources 核对候选代次的引用及数据库文件是否和 Journal 预期一致。
-func scenarioRecoveryJournalResources(t *testing.T, store *state.Store, dir string, record state.Journal, present bool) {
+func scenarioRecoveryJournalResources(t *testing.T, store *state.Store, dir string, record component.Journal, present bool) {
 	t.Helper()
-	references, err := store.ReferencedGenerations(t.Context(), "recovery")
+	references, err := store.Component.ReferencedGenerations(t.Context(), "recovery")
 	if err != nil || slices.Contains(references, record.NewGeneration) != present {
 		t.Fatalf("generation references: %v %v; Journal=%+v", references, err, record)
 	}
@@ -561,7 +562,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	}
 	stopTestCore(t, c)
 	store := recoveryStore(t, dir)
-	records, err := store.Journals(t.Context(), "recovery")
+	records, err := store.Component.Journals(t.Context(), "recovery")
 	if err != nil || len(records) != 2 || records[1].Phase != "committed" || records[1].NewGeneration != item.Active {
 		t.Fatalf("gate journal: %+v %v", records, err)
 	}

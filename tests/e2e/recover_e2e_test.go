@@ -27,6 +27,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"google.golang.org/protobuf/proto"
 )
@@ -101,11 +102,11 @@ func TestRecoveryEndToEnd(t *testing.T) {
 				t.Fatalf("interrupted reload succeeded: %s", output.String())
 			}
 			st := recoveryStore(t, dir)
-			records, err := st.Journals(t.Context(), "recovery")
+			records, err := st.Component.Journals(t.Context(), "recovery")
 			if err != nil || len(records) != 2 {
 				t.Fatalf("journals before crash: %+v, %v", records, err)
 			}
-			var operation state.Journal
+			var operation component.Journal
 			for _, record := range records {
 				if record.ExpectedOld == old {
 					operation = record
@@ -162,7 +163,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 			}
 			stopTestCore(t, c)
 			st = recoveryStore(t, dir)
-			got, err := st.GetJournal(t.Context(), operation.OpID)
+			got, err := st.Component.GetJournal(t.Context(), operation.OpID)
 			if err != nil || got.Phase != wantPhase {
 				t.Fatalf("recovered journal: %+v, %v", got, err)
 			}
@@ -188,7 +189,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 		// 真实 token 持久化并经同一解析器检查当前 Active，跨 rollback 保留旧映射。
 		newService := func() *buttons.Service {
 			return buttons.New(st.Button, time.Now, time.Hour, func(id string) (string, []*pb.RouteDescriptor, bool) {
-				active, err := st.Active(t.Context(), id)
+				active, err := st.Component.Active(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -334,7 +335,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 	for name, edits := range map[string][][2]string{
 		"internal/core/journal/commit.go": {
 			{"running, err := o.activateCandidate(ctx, r)", "recoveryCheckpoint(\"prepared\")\n\trunning, err := o.activateCandidate(ctx, r)"},
-			{"r.record.Phase = state.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = state.JournalCommitted"},
+			{"r.record.Phase = component.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = component.JournalCommitted"},
 		},
 		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
 		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {

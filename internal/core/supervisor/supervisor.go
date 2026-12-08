@@ -33,7 +33,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -51,8 +51,8 @@ const (
 
 // Spec 描述一次插件启动。
 type Spec struct {
-	Role      state.Role // 必填，来自安装记录
-	AdapterID string     // 安装记录绑定的平台类型
+	Role      component.Role // 必填，来自安装记录
+	AdapterID string         // 安装记录绑定的平台类型
 	PluginID  string
 	// <plugins>/<id>：工作目录与 runtime.lock 所在；可以是相对路径，Launch 会转为绝对路径。
 	PluginDir    string
@@ -104,7 +104,7 @@ type Running struct {
 	Process   *process.Process // 插件进程及其进程树
 	StartedAt time.Time        // 进程启动的墙钟时刻（UTC），供运行时间与遥测展示。
 	// store 提供逐插件管理锁。
-	store    *state.Store
+	store    *component.Store
 	pluginID string
 	// TCP 传输的 loopback Listener；stdio 时为 nil。
 	listener        net.Listener
@@ -130,7 +130,7 @@ type Running struct {
 }
 
 // Launch 启动插件并完成准备与激活；保持启动期间的逐插件锁。
-func Launch(ctx context.Context, store *state.Store, spec Spec) (*Running, error) {
+func Launch(ctx context.Context, store *component.Store, spec Spec) (*Running, error) {
 	unlock := store.LockPlugin(spec.PluginID)
 	defer unlock()
 	p, err := prepare(ctx, store, spec)
@@ -154,14 +154,14 @@ func Launch(ctx context.Context, store *state.Store, spec Spec) (*Running, error
 
 // Prepare 启动进程并完成 PREPARED，返回连接和进程树的唯一所有者。
 // 失败时若尚未确认树清空，仍返回句柄供调用方 Close。
-func Prepare(ctx context.Context, store *state.Store, spec Spec) (*Prepared, error) {
+func Prepare(ctx context.Context, store *component.Store, spec Spec) (*Prepared, error) {
 	unlock := store.LockPlugin(spec.PluginID)
 	defer unlock()
 	return prepare(ctx, store, spec)
 }
 
 // prepare 在已持有的逐插件锁内启动进程并准备 Session。失败且树未确认退出时返回待清理句柄。
-func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prepared, err error) {
+func prepare(ctx context.Context, store *component.Store, spec Spec) (prepared *Prepared, err error) {
 	// 1. 发布启动状态，并在失败时恢复原所有者或登记失败。
 	if spec.Waker != nil {
 		spec.Waker.preparing(spec.PluginID)
@@ -172,16 +172,16 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		}()
 	}
 	var runtime *runtimeRecord
-	if spec.Role == state.RolePlugin || spec.Role == state.RoleAgent {
+	if spec.Role == component.RolePlugin || spec.Role == component.RoleAgent {
 		key := runtimeKey{store, spec.PluginID}
 		runtime = &runtimeRecord{key: key}
 		previousOwner, _ := runtimeOwners.Load(key)
-		var previous state.RuntimeStatus
+		var previous component.RuntimeStatus
 		previous, err = store.RuntimeStatus(ctx, spec.PluginID)
 		if err != nil {
 			return nil, err
 		}
-		if err := runtime.write(ctx, state.RuntimeWaking, "starting"); err != nil {
+		if err := runtime.write(ctx, component.RuntimeWaking, "starting"); err != nil {
 			return nil, err
 		}
 		runtimeOwners.Store(key, runtime)
@@ -195,12 +195,12 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 				runtimeOwners.Store(key, previousOwner)
 				restoreErr := store.SetRuntimeStatus(statusCtx, spec.PluginID, previous)
 				if restoreErr == nil {
-					logRuntimeChange(spec.PluginID, state.RuntimeWaking, previous.State, previous.Reason)
+					logRuntimeChange(spec.PluginID, component.RuntimeWaking, previous.State, previous.Reason)
 				}
 				err = errors.Join(err, restoreErr)
 				return
 			}
-			err = errors.Join(err, runtime.write(statusCtx, state.RuntimeFailed, err.Error()))
+			err = errors.Join(err, runtime.write(statusCtx, component.RuntimeFailed, err.Error()))
 			if prepared == nil {
 				runtime.release()
 			}
@@ -209,12 +209,12 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 
 	// 2. 确认是否保存路由快照并预先校验启动资源。
 	var snapshotRoutes bool
-	if !spec.Development && (spec.Role == state.RolePlugin || spec.Role == state.RoleAgent) {
+	if !spec.Development && (spec.Role == component.RolePlugin || spec.Role == component.RoleAgent) {
 		in, err := store.GetInstall(ctx, spec.PluginID)
 		if err != nil {
 			return nil, err
 		}
-		snapshotRoutes = in.Source != "" && in.Source != state.DevelopmentSource
+		snapshotRoutes = in.Source != "" && in.Source != component.DevelopmentSource
 	}
 	messages, schema, err := startupCatalogs(spec)
 	if err != nil {
@@ -312,7 +312,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 		return fail(&validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "registered config schema hash differs from installed package"})
 	}
 	if spec.NewCandidate && snapshotRoutes {
-		snapshot := state.RouteSnapshot{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Routes: prep.Register.GetRoutes(),
+		snapshot := component.RouteSnapshot{PluginID: spec.PluginID, GenerationID: spec.GenerationID, Routes: prep.Register.GetRoutes(),
 			RouteHash: prep.RouteHash, BuildDigest: spec.BuildDigest}
 		if err := store.SaveRouteSnapshot(ctx, snapshot); err != nil {
 			return fail(fmt.Errorf("save candidate route snapshot: %w", err))
@@ -323,7 +323,7 @@ func prepare(ctx context.Context, store *state.Store, spec Spec) (prepared *Prep
 }
 
 // startupBootstrap 克隆启动载荷并解析本次输入配置，保留旧快照与秘密路径供准备结果校验。
-func startupBootstrap(ctx context.Context, store *state.Store, spec Spec) (boot *pb.Bootstrap, secrets *secret.Store, previousConfig []byte, keptSecretPaths []string, err error) {
+func startupBootstrap(ctx context.Context, store *component.Store, spec Spec) (boot *pb.Bootstrap, secrets *secret.Store, previousConfig []byte, keptSecretPaths []string, err error) {
 	secrets = spec.Secrets
 	if secrets == nil {
 		secrets = secret.New(store)
@@ -410,7 +410,7 @@ func startupProcessEnvironment(spec Spec, boot *pb.Bootstrap) (pluginDir, sessio
 }
 
 // startupExpectation 绑定握手身份与配置快照规则，候选写入新代次，正式组件重启只核对旧快照。
-func startupExpectation(ctx context.Context, store *state.Store, spec Spec, schema *configschema.Schema, secrets *secret.Store, sessionSecret string, previous []byte, keptPaths []string) (host.Expect, error) {
+func startupExpectation(ctx context.Context, store *component.Store, spec Spec, schema *configschema.Schema, secrets *secret.Store, sessionSecret string, previous []byte, keptPaths []string) (host.Expect, error) {
 	secretBytes, _ := hex.DecodeString(sessionSecret)
 	exp := host.Expect{Role: spec.Role, AdapterID: spec.AdapterID, PluginID: spec.PluginID, Secret: secretBytes, BuildDigest: spec.BuildDigest,
 		Offer: validate.Offer{Major: validate.ProtocolMajor, Minor: validate.ProtocolMinor}, ConfigSchema: schema}
@@ -561,7 +561,7 @@ func (r *Running) StopIdle(t0 time.Time, lastActivityAt time.Time) host.StopResu
 	if err != nil {
 		return host.StopResult{Err: err}
 	}
-	if !enabled || generation != r.Instance.GenerationID || status.State != state.RuntimeActive {
+	if !enabled || generation != r.Instance.GenerationID || status.State != component.RuntimeActive {
 		return host.StopResult{Cancelled: true}
 	}
 	return r.stop(t0, pb.StopReason_STOP_REASON_IDLE, &lastActivityAt)
@@ -595,7 +595,7 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 	res := r.Instance.Stop(t0, reason, r.Process, r.timing, host.StopHooks{
 		Frozen: func(deadline time.Time) {
 			if !r.degraded {
-				runtimeErr = r.runtime.writeIfCurrent(ctx, state.RuntimeQuiescing, reason.String())
+				runtimeErr = r.runtime.writeIfCurrent(ctx, component.RuntimeQuiescing, reason.String())
 			}
 			if r.scheduler != nil && !r.schedulerSuspended {
 				r.scheduler.Drain(r.pluginID)
@@ -617,14 +617,14 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 	r.release(t0.Add(r.timing.Total))
 	res.CleanupErr = r.cleanupErr
 	if failure := errors.Join(res.CleanupErr, runtimeErr); failure != nil {
-		runtimeErr = errors.Join(runtimeErr, r.runtime.writeIfCurrent(ctx, state.RuntimeFailed, failure.Error()))
+		runtimeErr = errors.Join(runtimeErr, r.runtime.writeIfCurrent(ctx, component.RuntimeFailed, failure.Error()))
 	} else if !r.degraded {
-		next := state.RuntimeStopped
+		next := component.RuntimeStopped
 		if reason == pb.StopReason_STOP_REASON_IDLE {
-			next = state.RuntimeSuspended
+			next = component.RuntimeSuspended
 		}
 		if err := r.runtime.writeIfCurrent(ctx, next, reason.String()); err != nil {
-			runtimeErr = errors.Join(err, r.runtime.writeIfCurrent(ctx, state.RuntimeFailed, err.Error()))
+			runtimeErr = errors.Join(err, r.runtime.writeIfCurrent(ctx, component.RuntimeFailed, err.Error()))
 		}
 	}
 	res.StateErr, res.Err = runtimeErr, errors.Join(res.CleanupErr, runtimeErr)
@@ -700,9 +700,9 @@ func (r *Running) ObserveExit(onDetach func()) ExitResult {
 		result.RunErr = fmt.Errorf("component %s exited: %w", r.pluginID, runErr)
 	}
 	if !r.degraded {
-		next, reason := state.RuntimeStopped, result.State
+		next, reason := component.RuntimeStopped, result.State
 		if failure := errors.Join(result.RunErr, result.CleanupErr); failure != nil {
-			next, reason = state.RuntimeFailed, failure.Error()
+			next, reason = component.RuntimeFailed, failure.Error()
 		}
 		result.StateErr = r.runtime.writeIfCurrent(context.Background(), next, reason)
 	}

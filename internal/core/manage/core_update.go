@@ -27,7 +27,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 const (
@@ -297,16 +297,16 @@ func (s *Service) enabledWebUIAdminAPIMaxMajor(ctx context.Context) (uint32, boo
 	if s.opt.Store == nil {
 		return 0, false, nil
 	}
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return 0, false, fmt.Errorf("list installed components: %w", err)
 	}
 
 	for _, install := range installs {
-		if install.Role != state.RoleWebUI || install.Uninstalled {
+		if install.Role != component.RoleWebUI || install.Uninstalled {
 			continue
 		}
-		enabled, err := s.opt.Store.Enabled(ctx, install.PluginID)
+		enabled, err := s.opt.Store.Component.Enabled(ctx, install.PluginID)
 		if err != nil {
 			return 0, false, fmt.Errorf("read enabled state for WebUI %s: %w", install.PluginID, err)
 		}

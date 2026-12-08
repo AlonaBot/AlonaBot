@@ -11,7 +11,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 )
@@ -49,13 +49,13 @@ func (o *Orchestrator) Recover(ctx context.Context) (blocked []string, err error
 }
 
 // recoverOperation 持系统锁回收持久记录指向的未提交资源。
-func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journal) (err error) {
+func (o *Orchestrator) recoverOperation(ctx context.Context, record component.Journal) (err error) {
 	unlockState := o.opt.Store.LockPlugin(record.PluginID)
 	defer unlockState()
 
 	// 1. 只按状态库身份定位资源，清理全程持跨代次系统锁，防止旧写入者与回收重叠。
 	switch record.Phase {
-	case state.JournalStarted, state.JournalStoppedOld, state.JournalCandidateReady, state.JournalPrepared, state.JournalFailed:
+	case component.JournalStarted, component.JournalStoppedOld, component.JournalCandidateReady, component.JournalPrepared, component.JournalFailed:
 	default:
 		return precondition("unknown journal recovery phase: " + record.Phase)
 	}
@@ -96,7 +96,7 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	r := &PreparedCandidate{OpID: record.OpID, Generation: record.NewGeneration, record: record, pluginDir: pluginDir, generationOwned: true,
 		Database: &candidate.Prepared{PluginID: record.PluginID, Generation: record.NewGeneration,
 			DatabasePath: candidate.DatabasePath(pluginDir, record.NewGeneration)}}
-	if err := o.save(ctx, r, state.JournalFailed); err != nil {
+	if err := o.save(ctx, r, component.JournalFailed); err != nil {
 		return err
 	}
 	if err := o.discardGeneration(ctx, r); err != nil {
@@ -107,5 +107,5 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 	}
 	r.record.SessionID = nil
 	r.record.PackageDir = ""
-	return o.save(ctx, r, state.JournalCleaned)
+	return o.save(ctx, r, component.JournalCleaned)
 }

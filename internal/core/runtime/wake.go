@@ -9,7 +9,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -46,13 +46,13 @@ func (c *Runtime) startWake(_ context.Context, id string) (*supervisor.Running, 
 			if err == nil || ctx.Err() != nil {
 				return
 			}
-			status, readErr := c.store.RuntimeStatus(ctx, id)
+			status, readErr := c.store.Component.RuntimeStatus(ctx, id)
 			// 仅将 Suspended 或 Waking 改为 Failed。
-			if readErr == nil && (status.State == state.RuntimeSuspended || status.State == state.RuntimeWaking) {
-				in, installErr := c.store.GetInstall(ctx, id)
+			if readErr == nil && (status.State == component.RuntimeSuspended || status.State == component.RuntimeWaking) {
+				in, installErr := c.store.Component.GetInstall(ctx, id)
 				readErr = installErr
 				if installErr == nil {
-					readErr = c.recordRuntime(ctx, in, state.RuntimeFailed, err.Error())
+					readErr = c.recordRuntime(ctx, in, component.RuntimeFailed, err.Error())
 				}
 			}
 
@@ -63,11 +63,11 @@ func (c *Runtime) startWake(_ context.Context, id string) (*supervisor.Running, 
 		}()
 
 		// 2. 复核安装与启用意图；如果管理启动已经完成，直接借用已激活的进程。
-		in, err := c.store.GetInstall(ctx, id)
+		in, err := c.store.Component.GetInstall(ctx, id)
 		if err != nil {
 			return err
 		}
-		enabled, err := c.store.Enabled(ctx, id)
+		enabled, err := c.store.Component.Enabled(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -82,11 +82,11 @@ func (c *Runtime) startWake(_ context.Context, id string) (*supervisor.Running, 
 		}
 
 		// 3. 确认仍处于休眠态后才恢复原代次。
-		status, err := c.store.RuntimeStatus(ctx, id)
+		status, err := c.store.Component.RuntimeStatus(ctx, id)
 		if err != nil {
 			return err
 		}
-		if status.State != state.RuntimeSuspended {
+		if status.State != component.RuntimeSuspended {
 			return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "plugin is no longer suspended"}}
 		}
 

@@ -311,7 +311,7 @@ func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, be
 	}
 
 	// 3. 汇总并按 ID 排序可能受影响的来源，通知实际受影响的组件并保留各项错误。
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	resultErr := errors.Join(saveErr, err)
 	if err != nil {
 		return s.logLevels(), resultErr

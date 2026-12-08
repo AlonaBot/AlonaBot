@@ -16,7 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	componentstate "github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
@@ -24,7 +24,7 @@ import (
 func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operation) (component *runningComponent, err error) {
 	id := operation.PluginID
 	var running *runningComponent
-	operation.BuildSpec = func(ctx context.Context, in state.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error) {
+	operation.BuildSpec = func(ctx context.Context, in componentstate.Install, packageDir string, boot *pb.Bootstrap) (supervisor.Spec, error) {
 		parsed, err := InstalledManifest(in, packageDir)
 		if err != nil {
 			return supervisor.Spec{}, err
@@ -36,7 +36,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 	j := journal.New(c.journalOptions())
 	defer func() {
 		if err != nil && component == nil && c.State(id) != "Activated" && running != nil {
-			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), running.install, state.RuntimeFailed, "candidate failed"))
+			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), running.install, componentstate.RuntimeFailed, "candidate failed"))
 		}
 	}()
 
@@ -95,7 +95,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 		failure := errors.Join(err, cause)
 		closeErr := c.degrade(running, failure)
 		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to assemble committed generation %s for component %s during operation %s: %v", r.Generation, id, r.OpID, failure), "plugin_id", id, "op_id", r.OpID, "generation_id", r.Generation, "kind", kind, "error", failure)
-		return running, errors.Join(failure, closeErr, c.recordRuntime(context.WithoutCancel(ctx), running.install, state.RuntimeFailed, "candidate assembly failed"))
+		return running, errors.Join(failure, closeErr, c.recordRuntime(context.WithoutCancel(ctx), running.install, componentstate.RuntimeFailed, "candidate assembly failed"))
 	}
 
 	// 3. ACTIVATED 成功后发布业务入口，再启动 Adapter 实例。
@@ -103,7 +103,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 		return degraded(err)
 	}
 	var instanceSchema []byte
-	if running.install.Role == state.RoleAdapter {
+	if running.install.Role == componentstate.RoleAdapter {
 		directory, directoryErr := InstalledDirectory(c.dir, running.install)
 		if directoryErr != nil {
 			return degraded(directoryErr)
@@ -118,7 +118,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 		return degraded(startErr)
 	}
 	mode := string(kind)
-	if kind == state.JournalFirstInstall {
+	if kind == componentstate.JournalFirstInstall {
 		mode = "new"
 	}
 	pid := process.Process.Pid()
@@ -128,26 +128,26 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 
 // startReinstalled 在启用更换过程序包的重装组件时，从保留代次准备新快照。
 // 与原代次程序相同的重装按普通启动恢复。
-func (c *Runtime) startReinstalled(ctx context.Context, in state.Install) (bool, error) {
+func (c *Runtime) startReinstalled(ctx context.Context, in componentstate.Install) (bool, error) {
 	if !in.UsesRouteSnapshot() {
 		return false, nil
 	}
-	enabled, err := c.store.Enabled(ctx, in.PluginID)
+	enabled, err := c.store.Component.Enabled(ctx, in.PluginID)
 	if err != nil || enabled {
 		return false, err
 	}
-	active, err := c.store.Active(ctx, in.PluginID)
+	active, err := c.store.Component.Active(ctx, in.PluginID)
 	if err != nil || active == "" {
 		return false, err
 	}
 
-	records, err := c.store.Journals(ctx, in.PluginID)
+	records, err := c.store.Component.Journals(ctx, in.PluginID)
 	if err != nil {
 		return false, err
 	}
 	for _, record := range records {
-		if record.Phase == state.JournalCommitted && record.NewGeneration == active && !bytes.Equal(record.BuildDigest, in.BuildDigest) {
-			return true, c.applyCandidate(ctx, journal.Operation{Type: state.JournalUpdate, PluginID: in.PluginID, EnableReinstalled: true})
+		if record.Phase == componentstate.JournalCommitted && record.NewGeneration == active && !bytes.Equal(record.BuildDigest, in.BuildDigest) {
+			return true, c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalUpdate, PluginID: in.PluginID, EnableReinstalled: true})
 		}
 	}
 	return false, nil
@@ -155,7 +155,7 @@ func (c *Runtime) startReinstalled(ctx context.Context, in state.Install) (bool,
 
 // journalOptions 保留当前操作内的停止与恢复路径，避免再入队列。
 func (c *Runtime) journalOptions() journal.Options {
-	return journal.Options{Store: c.store, Secrets: secret.New(c.store), Config: config.New(c.store, c.dir),
+	return journal.Options{Store: c.store.Component, Secrets: secret.New(c.store.Component), Config: config.New(c.store.Component, c.dir),
 		Settings: c.settings, DataDir: c.dir, SessionState: func(id string) string {
 			if running := c.current(id); running != nil {
 				return running.view.Load().state()
@@ -178,14 +178,14 @@ func (c *Runtime) RecoverJournal(ctx context.Context) ([]string, error) {
 func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved bool, snapshotInput []byte) error {
 	return c.Do(ctx, func(ctx context.Context) error {
 		// 1. 在运行循环内读取目标安装身份，以区分正式候选与开发重启。
-		in, err := c.store.GetInstall(ctx, id)
+		in, err := c.store.Component.GetInstall(ctx, id)
 		if err != nil {
 			return err
 		}
 
 		// 2. 开发组件先把已有 Pending 写回编辑文件，再重启并丢弃已应用的 Pending。
-		if in.Source == state.DevelopmentSource {
-			configurations := config.New(c.store, c.dir)
+		if in.Source == componentstate.DevelopmentSource {
+			configurations := config.New(c.store.Component, c.dir)
 			pending, found, err := configurations.Pending(ctx, id)
 			if err != nil {
 				return err
@@ -225,7 +225,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 		}
 
 		// 3. 正式组件走 Journal 的候选切换，沿用迁移许可与快照输入。
-		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalReload, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalReload, PluginID: id,
 			ManualMigrationApproved: manualMigrationApproved, SnapshotInput: snapshotInput})
 	})
 }
@@ -233,7 +233,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 // Update 把已预检的候选交给一次 Core 操作。
 func (c *Runtime) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalUpdate, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalUpdate, PluginID: id,
 			Staged: staged, ManualMigrationApproved: manualMigrationApproved})
 	})
 }
@@ -247,7 +247,7 @@ func (c *Runtime) applyCandidate(ctx context.Context, operation journal.Operatio
 // Rollback 串行准备保留代次的副本，沿用候选接入、提交与失败停止路径。
 func (c *Runtime) Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error {
 	return c.Do(ctx, func(ctx context.Context) error {
-		return c.applyCandidate(ctx, journal.Operation{Type: state.JournalRollback, PluginID: id,
+		return c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalRollback, PluginID: id,
 			RollbackGeneration: generation, ManualMigrationApproved: manualMigrationApproved})
 	})
 }

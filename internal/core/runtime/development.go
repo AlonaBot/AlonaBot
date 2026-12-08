@@ -23,7 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
@@ -78,10 +78,10 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		return err
 	}
 
-	generation := state.DevelopmentGenerationPrefix + id
+	generation := component.DevelopmentGenerationPrefix + id
 	boot := Bootstrap(generation)
 	boot.CandidateConfigJson = string(configJSON)
-	if entry.Manifest.Role != state.RoleAdapter {
+	if entry.Manifest.Role != component.RoleAdapter {
 		boot.DatabaseDescriptor, err = developmentDatabase(pluginDir)
 		if err != nil {
 			return err
@@ -107,12 +107,12 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		digest = make([]byte, launchRandomBytes)
 		rand.Read(digest)
 	}
-	install, err := c.store.GetInstall(ctx, id)
+	install, err := c.store.Component.GetInstall(ctx, id)
 	if errors.Is(err, database.ErrNotFound) {
-		install = state.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: state.DevelopmentSource, BuildDigest: digest, Version: entry.Manifest.Version}
-		err = c.store.AddInstall(ctx, install)
+		install = component.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: component.DevelopmentSource, BuildDigest: digest, Version: entry.Manifest.Version}
+		err = c.store.Component.AddInstall(ctx, install)
 	} else if err == nil {
-		err = c.store.SetDevBuild(ctx, id, entry.Manifest.Version, digest)
+		err = c.store.Component.SetDevBuild(ctx, id, entry.Manifest.Version, digest)
 		install.Version = entry.Manifest.Version
 	}
 	if err != nil {
@@ -120,7 +120,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	}
 	defer func() {
 		if err != nil {
-			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, state.RuntimeFailed, "development startup failed"))
+			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, component.RuntimeFailed, "development startup failed"))
 		}
 	}()
 
@@ -144,7 +144,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 
 	// 5. 为同进程 SDK 建立监听与运行槽，收到首个连接后再握手。
 	// 同进程调用经内部入口复用 SDK 的握手、激活和停止流程。
-	if err := c.recordRuntime(ctx, install, state.RuntimeWaking, "starting"); err != nil {
+	if err := c.recordRuntime(ctx, install, component.RuntimeWaking, "starting"); err != nil {
 		return err
 	}
 	listener, err := wire.ListenLoopback()
@@ -189,7 +189,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		return err
 	}
 
-	if err := c.store.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
+	if err := c.store.Component.SetDevGenerationConfig(ctx, generation, string(prep.ConfigSnapshot), secretPaths, prep.Corrections); err != nil {
 		return err
 	}
 	for _, correction := range prep.Corrections {
@@ -199,7 +199,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 	activation := host.ActivateOptions{PluginID: id, GenerationID: generation, Handler: c.handler(running, install), ObserveRejected: c.rejectionObserver(running), Global: c.global, Limits: limits, Messages: messages}
 	// 首次启动时，host.Activate 在发送 ACTIVATE 前提交 Active。
 	if active == "" {
-		activation.Commit = func(ctx context.Context) error { return c.store.CommitActive(ctx, id, "", generation) }
+		activation.Commit = func(ctx context.Context) error { return c.store.Component.CommitActive(ctx, id, "", generation) }
 	}
 	return c.activateInProcessDevelopment(ctx, running, prep, activation, entry.Binding.Resources.AdapterConfigSchema)
 }
@@ -210,18 +210,18 @@ func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generati
 	if harness := inproc.HarnessFor(c.dir); harness != nil {
 		boot.PackageDir = harness.PackageDirs[id]
 		if instances, restricted := harness.AllowedInstances[id]; restricted {
-			if err := c.store.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {
+			if err := c.store.Component.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {
 				return "", err
 			}
 		}
 	}
 
 	// 2. 读取本次配置修订，并在核对 Active 后登记缺失的固定开发代次。
-	active, err := c.store.Active(ctx, id)
+	active, err := c.store.Component.Active(ctx, id)
 	if err != nil {
 		return "", err
 	}
-	currentConfig, err := c.store.CurrentConfig(ctx, id)
+	currentConfig, err := c.store.Component.CurrentConfig(ctx, id)
 	if err != nil {
 		return "", err
 	}
@@ -229,12 +229,12 @@ func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generati
 	if active != "" && active != generation {
 		return "", fmt.Errorf("dev component %s has unexpected active generation %s", id, active)
 	}
-	snapshots, err := c.store.PluginGenerationConfigs(ctx, id)
+	snapshots, err := c.store.Component.PluginGenerationConfigs(ctx, id)
 	if err != nil {
 		return "", err
 	}
 	if _, exists := snapshots[generation]; !exists {
-		if err := c.store.AddGeneration(ctx, id, generation, emptyConfig); err != nil {
+		if err := c.store.Component.AddGeneration(ctx, id, generation, emptyConfig); err != nil {
 			return "", err
 		}
 	}
@@ -255,7 +255,7 @@ func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generati
 }
 
 // startDevelopmentProcess 启动独立开发进程，实例启动流程返回成功后登记启用。
-func (c *Runtime) startDevelopmentProcess(ctx context.Context, entry Development, install state.Install, boot *pb.Bootstrap, schemas componentOptionSchemas, pluginDir, defaultLocale string, firstStart bool) error {
+func (c *Runtime) startDevelopmentProcess(ctx context.Context, entry Development, install component.Install, boot *pb.Bootstrap, schemas componentOptionSchemas, pluginDir, defaultLocale string, firstStart bool) error {
 	// 1. 用本次开发产物和迁移声明填写独立进程的启动参数。
 	boot.PackageDir = entry.PackageDir
 	boot.DatabaseDescriptor.MigrationMode = pb.MigrationMode_MIGRATION_MODE_NONE
@@ -289,7 +289,7 @@ func (c *Runtime) startDevelopmentProcess(ctx context.Context, entry Development
 	if firstStart {
 		mode = "new"
 	}
-	if err := c.store.SetEnabled(ctx, id, true); err != nil {
+	if err := c.store.Component.SetEnabled(ctx, id, true); err != nil {
 		return err
 	}
 	logComponentStarted(install, generation, mode, process.Pid())
@@ -306,7 +306,7 @@ func (c *Runtime) activateInProcessDevelopment(ctx context.Context, running *run
 		running.completeAttachment(err)
 		return err
 	}
-	if err := c.recordRuntime(ctx, running.install, state.RuntimeActive, "activated"); err != nil {
+	if err := c.recordRuntime(ctx, running.install, component.RuntimeActive, "activated"); err != nil {
 		running.completeAttachment(err)
 		return err
 	}
@@ -318,7 +318,7 @@ func (c *Runtime) activateInProcessDevelopment(ctx context.Context, running *run
 	if err := c.startInstances(ctx, running, adapterSchema); err != nil {
 		return err
 	}
-	if err := c.store.SetEnabled(ctx, activation.PluginID, true); err != nil {
+	if err := c.store.Component.SetEnabled(ctx, activation.PluginID, true); err != nil {
 		return err
 	}
 

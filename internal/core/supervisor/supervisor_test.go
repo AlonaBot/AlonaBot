@@ -28,6 +28,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -285,15 +286,15 @@ func setup(t *testing.T, exe string) (*state.Store, Spec) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	digest := sha256.Sum256([]byte(exe))
-	if err := s.AddInstall(ctx, state.Install{Role: state.RolePlugin, PluginID: "demo", Source: "test", Entrypoint: exe, BuildDigest: digest[:]}); err != nil {
+	if err := s.Component.AddInstall(ctx, component.Install{Role: component.RolePlugin, PluginID: "demo", Source: "test", Entrypoint: exe, BuildDigest: digest[:]}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGeneration(ctx, "demo", "gen-1", "{}"); err != nil {
+	if err := s.Component.AddGeneration(ctx, "demo", "gen-1", "{}"); err != nil {
 		t.Fatal(err)
 	}
 	pluginDir := filepath.Join(dir, "plugins", "demo")
 	_ = os.MkdirAll(pluginDir, 0o700)
-	return s, Spec{Role: state.RolePlugin, PluginID: "demo", PluginDir: pluginDir, Executable: exe, BuildDigest: digest[:], GenerationID: "gen-1",
+	return s, Spec{Role: component.RolePlugin, PluginID: "demo", PluginDir: pluginDir, Executable: exe, BuildDigest: digest[:], GenerationID: "gen-1",
 		Bootstrap:    &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen-1", CandidateConfigJson: "{}", DatabaseDescriptor: &pb.DatabaseDescriptor{Backend: pb.DatabaseBackend_DATABASE_BACKEND_NONE, MigrationMode: pb.MigrationMode_MIGRATION_MODE_NONE}},
 		NewCandidate: true, Limits: fastLimits, Stop: fastStop, Log: &logBuf{}}
 }
@@ -323,14 +324,14 @@ func TestLaunchAndStopBothTransports(t *testing.T) {
 					t.Logf("plugin log:\n%s", logs.String())
 				}
 			}()
-			r, err := Launch(context.Background(), s, spec)
+			r, err := Launch(context.Background(), s.Component, spec)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if r.Instance.State() != host.StateActivated {
 				t.Fatalf("should be Activated, got %s", r.Instance.State())
 			}
-			if g, _ := s.Active(context.Background(), "demo"); g != "gen-1" {
+			if g, _ := s.Component.Active(context.Background(), "demo"); g != "gen-1" {
 				t.Fatalf("gen-1 should be committed, got %q", g)
 			}
 			var addr string
@@ -360,7 +361,7 @@ func TestLaunchAndStopBothTransports(t *testing.T) {
 // TestNonCooperativePluginKilledAtDeadline 验证无 STOPPING 响应时按总截止终止进程。
 func TestNonCooperativePluginKilledAtDeadline(t *testing.T) {
 	s, spec, _ := rawSpec(t, "nostop", false)
-	r, err := Launch(context.Background(), s, spec)
+	r, err := Launch(context.Background(), s.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +381,7 @@ func TestCrashAfterActivationAndRestartPolicy(t *testing.T) {
 	policy := host.NewRestartPolicy(tune.Defaults())
 	var decisions []host.Decision
 	for i := 0; i < 3; i++ {
-		r, err := Launch(context.Background(), s, spec)
+		r, err := Launch(context.Background(), s.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -415,7 +416,7 @@ func TestStartupFaultsAreKilledAndReported(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.fault, func(t *testing.T) {
 			s, spec, _ := rawSpec(t, c.fault, c.stdio)
-			r, err := Launch(context.Background(), s, spec)
+			r, err := Launch(context.Background(), s.Component, spec)
 			if err == nil {
 				r.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 				t.Fatal("faulty plugin should not activate")
@@ -423,7 +424,7 @@ func TestStartupFaultsAreKilledAndReported(t *testing.T) {
 			if c.want != "" && !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("error should contain %q: %v", c.want, err)
 			}
-			if g, _ := s.Active(context.Background(), "demo"); g != "" {
+			if g, _ := s.Component.Active(context.Background(), "demo"); g != "" {
 				t.Fatalf("failed candidate must not be committed, got Active=%q", g)
 			}
 		})
@@ -439,7 +440,7 @@ func TestConcurrentLaunchSamePluginOnlyOneRuns(t *testing.T) {
 	bin := build.Executable
 	s, spec := setup(t, bin)
 	spec.Limits = host.NewLimits(tune.Defaults())
-	first, err := Launch(context.Background(), s, spec)
+	first, err := Launch(context.Background(), s.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +448,7 @@ func TestConcurrentLaunchSamePluginOnlyOneRuns(t *testing.T) {
 	spec.NewCandidate = false
 	logs := &logBuf{}
 	spec.Log = logs
-	second, err := Launch(context.Background(), s, spec)
+	second, err := Launch(context.Background(), s.Component, spec)
 	if err == nil {
 		second.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 		t.Fatal("second instance should not start while the old instance is running")
@@ -468,7 +469,7 @@ func TestConcurrentLaunchSamePluginOnlyOneRuns(t *testing.T) {
 // TestStopAndLaunchSerializedPerPlugin 验证同一插件的启动须等待已经开始的停止释放管理锁。
 func TestStopAndLaunchSerializedPerPlugin(t *testing.T) {
 	s, spec, _ := rawSpec(t, "nostop", false) // 不响应 STOPPING，Stop 会持续到总截止
-	r, err := Launch(context.Background(), s, spec)
+	r, err := Launch(context.Background(), s.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +485,7 @@ func TestStopAndLaunchSerializedPerPlugin(t *testing.T) {
 	next := spec
 	next.NewCandidate = false
 	next.ExtraEnv = map[string]string{faultEnv: "none", "GORACE": "atexit_sleep_ms=0"}
-	r2, err := Launch(context.Background(), s, next)
+	r2, err := Launch(context.Background(), s.Component, next)
 	launched := time.Now()
 	if err != nil {
 		t.Fatal(err)
@@ -499,7 +500,7 @@ func TestStopAndLaunchSerializedPerPlugin(t *testing.T) {
 // TestNormalExitIsNotAbnormal 验证断开 Session 后退出码为 0 的进程被判为正常退出。
 func TestNormalExitIsNotAbnormal(t *testing.T) {
 	s, spec, _ := rawSpec(t, "none", false)
-	r, err := Launch(context.Background(), s, spec)
+	r, err := Launch(context.Background(), s.Component, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -533,7 +534,7 @@ func orphanPid(t *testing.T, logs *logBuf) int {
 func TestLeftoverChildReapedBeforeReturn(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		s, spec, logs := rawSpec(t, "orphan-stop", false)
-		r, err := Launch(context.Background(), s, spec)
+		r, err := Launch(context.Background(), s.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -554,7 +555,7 @@ func TestLeftoverChildReapedBeforeReturn(t *testing.T) {
 	})
 	t.Run("crash", func(t *testing.T) {
 		s, spec, logs := rawSpec(t, "orphan-crash", false)
-		r, err := Launch(context.Background(), s, spec)
+		r, err := Launch(context.Background(), s.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -625,7 +626,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		var launchErr error
 		launched := make(chan struct{}) // 关闭后发布 Launch 结果，避免轮询共享指针。
 		go func() {
-			running, launchErr = Launch(context.Background(), store, spec)
+			running, launchErr = Launch(context.Background(), store.Component, spec)
 			close(launched)
 		}()
 		t.Cleanup(func() {
@@ -703,7 +704,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		spec.Scheduler = scheduler.New(scheduler.Options{JobTimeout: time.Minute, Store: store, TasksPerPlugin: tune.Defaults().TasksPerPlugin, TaskPayloadBytes: tune.Defaults().TaskPayloadBytes, TaskConcurrency: tune.Defaults().TaskConcurrency})
 		t.Cleanup(spec.Scheduler.Close)
 		spec.Stop = host.StopTiming{Drain: 1500 * time.Millisecond, Total: 2500 * time.Millisecond, OnStopAt: time.Second}
-		running, err := Launch(context.Background(), store, spec)
+		running, err := Launch(context.Background(), store.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -785,7 +786,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		spec.HTTP = httpproxy.New(nil)
 		spec.Scheduler = scheduler.New(scheduler.Options{JobTimeout: 250 * time.Millisecond, Store: store, TasksPerPlugin: tune.Defaults().TasksPerPlugin, TaskPayloadBytes: tune.Defaults().TaskPayloadBytes, TaskConcurrency: tune.Defaults().TaskConcurrency})
 		t.Cleanup(spec.Scheduler.Close)
-		old, err := Launch(context.Background(), store, spec)
+		old, err := Launch(context.Background(), store.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -839,7 +840,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 			t.Fatalf("saved jobs before restart = %v, err = %v", savedJobs, err)
 		}
 		restartedAt := time.Now()
-		current, err := Launch(context.Background(), store, spec)
+		current, err := Launch(context.Background(), store.Component, spec)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -899,11 +900,11 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		if err := os.MkdirAll(next.PluginDir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.AddInstall(context.Background(), state.Install{Role: state.RolePlugin, PluginID: next.PluginID,
+		if err := store.Component.AddInstall(context.Background(), component.Install{Role: component.RolePlugin, PluginID: next.PluginID,
 			Source: "test", Entrypoint: next.Executable, BuildDigest: next.BuildDigest}); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.AddGeneration(context.Background(), next.PluginID, next.GenerationID, "{}"); err != nil {
+		if err := store.Component.AddGeneration(context.Background(), next.PluginID, next.GenerationID, "{}"); err != nil {
 			t.Fatal(err)
 		}
 
@@ -911,7 +912,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		var targets []*Running
 		heldHTTP := make(chan int, 2)
 		for _, description := range []Spec{spec, next} {
-			running, err := Launch(context.Background(), store, description)
+			running, err := Launch(context.Background(), store.Component, description)
 			if err != nil {
 				t.Fatal(err)
 			}

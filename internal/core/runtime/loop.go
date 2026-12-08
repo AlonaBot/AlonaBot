@@ -264,7 +264,7 @@ func (c *Runtime) settleProcessExit(r *runningComponent, cleanupErr error) {
 
 // afterProcessExit 应用原异常重启窗口，超过上限时持久化停用。
 func (c *Runtime) afterProcessExit(ctx context.Context, id string, abnormal bool) {
-	enabled, err := c.store.Enabled(ctx, id)
+	enabled, err := c.store.Component.Enabled(ctx, id)
 	if err != nil {
 		slog.Error(fmt.Sprintf("Failed to read whether component %s is enabled: %v", id, err), "plugin_id", id, "error", err)
 		return
@@ -278,7 +278,7 @@ func (c *Runtime) afterProcessExit(ctx context.Context, id string, abnormal bool
 			slog.Error(fmt.Sprintf("Failed to restart component %s: %v", id, err), "plugin_id", id, "error", err)
 		}
 	case host.DecisionDisable:
-		if err := c.store.SetEnabled(ctx, id, false); err != nil {
+		if err := c.store.Component.SetEnabled(ctx, id, false); err != nil {
 			slog.Error(fmt.Sprintf("Failed to disable component %s: %v", id, err), "plugin_id", id, "error", err)
 			return
 		}

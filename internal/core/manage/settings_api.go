@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 type globalDenies struct {
@@ -360,12 +360,12 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 // adapterPackage 查询平台当前采用的 Adapter 安装包，未找到时返回错误。
 func (s *Service) adapterPackage(ctx context.Context, adapterID string) (string, error) {
 	group := s.opt.Settings.Settings().Adapters[adapterID]
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, in := range installs {
-		if in.Role == state.RoleAdapter && in.AdapterID == adapterID && !in.Uninstalled {
+		if in.Role == component.RoleAdapter && in.AdapterID == adapterID && !in.Uninstalled {
 			if group.Package != "" && group.Package != in.PluginID {
 				return "", precondition("adapter configuration belongs to another component")
 			}

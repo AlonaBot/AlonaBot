@@ -13,7 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // Candidates 接收通过管理前置校验的候选操作，由候选编排器实现。
@@ -71,7 +71,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 	if !manualMigrationApproved && s.opt.State(id) != "Activated" {
 		return precondition("reload requires an activated component")
 	}
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		if manualMigrationApproved {
 			return precondition("manual migration requires an installed external candidate")
 		}
@@ -92,7 +92,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 		}
 	}
 	var snapshotInput []byte
-	if in.Source != state.DevelopmentSource {
+	if in.Source != component.DevelopmentSource {
 		m, err := s.manifest(ctx, id)
 		if err != nil {
 			return err
@@ -157,7 +157,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	if err != nil {
 		return result, err
 	}
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		return result, developmentError(id)
 	}
 	if req.Source == "" && req.Archive == "" {
@@ -187,7 +187,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	if m.Source != in.Source {
 		return result, denied("candidate source differs from installed binding")
 	}
-	if in.Role == state.RoleWebUI && in.Entrypoint != "" && m.Entrypoint == "" {
+	if in.Role == component.RoleWebUI && in.Entrypoint != "" && m.Entrypoint == "" {
 		return result, precondition("updating a WebUI with an entrypoint to a static WebUI is not supported")
 	}
 	if in.Pin != "" && m.Version != in.Pin {
@@ -208,12 +208,12 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 	}
 
 	// 4. 根据 Active 和 WebUI 入口点选择直接替换或候选切换。直接替换也须先核对迁移限制。
-	active, err := s.opt.Store.Active(ctx, id)
+	active, err := s.opt.Store.Component.Active(ctx, id)
 	if err != nil {
 		return result, err
 	}
-	firstWebUIProcess := in.Role == state.RoleWebUI && in.Entrypoint == "" && m.Entrypoint != ""
-	if in.Role == state.RoleWebUI && in.Entrypoint == "" && m.Entrypoint == "" || active == "" && !firstWebUIProcess {
+	firstWebUIProcess := in.Role == component.RoleWebUI && in.Entrypoint == "" && m.Entrypoint != ""
+	if in.Role == component.RoleWebUI && in.Entrypoint == "" && m.Entrypoint == "" || active == "" && !firstWebUIProcess {
 		// 直接替换包时不会进入 Journal，仍须遵守更新的维护门槛。
 		if manualMigrationApproved {
 			return result, precondition("manual migration requires an active process generation")
@@ -229,7 +229,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		if _, err := staged.MoveTo(s.opt.Packages); err != nil {
 			return result, err
 		}
-		return result, s.opt.Store.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
+		return result, s.opt.Store.Component.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
 	}
 	return result, s.opt.Candidates.Update(ctx, id, staged, manualMigrationApproved)
 }
@@ -252,13 +252,13 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	if err != nil {
 		return err
 	}
-	if in.Source == state.DevelopmentSource {
+	if in.Source == component.DevelopmentSource {
 		return developmentError(id)
 	}
 	if generation == "" {
 		return invalid("generation is required")
 	}
-	configs, err := s.opt.Store.PluginGenerationConfigs(ctx, id)
+	configs, err := s.opt.Store.Component.PluginGenerationConfigs(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -290,13 +290,13 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 }
 
 // rollbackManifest 校验回退代次仍受保留，再读取该代次程序包的声明。
-func (s *Service) rollbackManifest(ctx context.Context, in state.Install, generation string) (*manifest.Manifest, error) {
+func (s *Service) rollbackManifest(ctx context.Context, in component.Install, generation string) (*manifest.Manifest, error) {
 	// 1. 核对目标代次仍在保留列表内，且与当前 Active 不同。
-	retained, err := s.opt.Store.Retained(ctx, in.PluginID)
+	retained, err := s.opt.Store.Component.Retained(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
-	active, err := s.opt.Store.Active(ctx, in.PluginID)
+	active, err := s.opt.Store.Component.Active(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -305,12 +305,12 @@ func (s *Service) rollbackManifest(ctx context.Context, in state.Install, genera
 	}
 
 	// 2. 用目标代次已提交的版本和构建摘要定位安装包，再读取声明。
-	records, err := s.opt.Store.Journals(ctx, in.PluginID)
+	records, err := s.opt.Store.Component.Journals(ctx, in.PluginID)
 	if err != nil {
 		return nil, err
 	}
 	for _, record := range records {
-		if record.Phase != state.JournalCommitted || record.NewGeneration != generation {
+		if record.Phase != component.JournalCommitted || record.NewGeneration != generation {
 			continue
 		}
 

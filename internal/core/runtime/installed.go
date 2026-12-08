@@ -24,23 +24,25 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
 // tracksRuntime 报告组件角色是否维护持久运行态。
-func tracksRuntime(role state.Role) bool { return role == state.RolePlugin || role == state.RoleAgent }
+func tracksRuntime(role component.Role) bool {
+	return role == component.RolePlugin || role == component.RoleAgent
+}
 
 // recordRuntime 在 Core 运行循环串行化组件变更的基础上，与进程清理共用逐插件锁。
-func (c *Runtime) recordRuntime(ctx context.Context, in state.Install, next state.RuntimeState, reason string) error {
+func (c *Runtime) recordRuntime(ctx context.Context, in component.Install, next component.RuntimeState, reason string) error {
 	if !tracksRuntime(in.Role) {
 		return nil
 	}
 
 	// 1. 在逐插件锁内持久化变化后的运行状态、原因和时间。
-	unlock := c.store.LockPlugin(in.PluginID)
+	unlock := c.store.Component.LockPlugin(in.PluginID)
 	defer unlock()
-	current, err := c.store.RuntimeStatus(ctx, in.PluginID)
+	current, err := c.store.Component.RuntimeStatus(ctx, in.PluginID)
 	if err != nil {
 		return err
 	}
@@ -50,14 +52,14 @@ func (c *Runtime) recordRuntime(ctx context.Context, in state.Install, next stat
 
 	previous := current.State
 	current.State, current.Reason, current.ChangedAt = next, reason, time.Now().UTC()
-	if err := c.store.SetRuntimeStatus(ctx, in.PluginID, current); err != nil {
+	if err := c.store.Component.SetRuntimeStatus(ctx, in.PluginID, current); err != nil {
 		return err
 	}
 
 	// 2. 持久化成功后记录状态变化，仅变更原因时不重复记录状态迁移。
 	if previous != next {
 		level := slog.LevelDebug
-		if next == state.RuntimeFailed {
+		if next == component.RuntimeFailed {
 			level = slog.LevelError
 		}
 		message := fmt.Sprintf("Component %s changed from %s to %s", in.PluginID, previous, next)
@@ -74,9 +76,9 @@ func (c *Runtime) recordRuntime(ctx context.Context, in state.Install, next stat
 }
 
 // RecoverRuntime 在 Journal 清理后核对旧 SDK 是否仍持有跨代次锁，再发布当前运行状态。
-func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, blocked []string) ([]string, error) {
+func (c *Runtime) RecoverRuntime(ctx context.Context, installs []component.Install, blocked []string) ([]string, error) {
 	for _, in := range installs {
-		if in.Uninstalled || in.Role == state.RoleWebUI && in.Entrypoint == "" {
+		if in.Uninstalled || in.Role == component.RoleWebUI && in.Entrypoint == "" {
 			continue
 		}
 
@@ -95,7 +97,7 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 
 		// 2. 仅为 Plugin 和 Agent 写运行状态。受阻记为 Failed。
 		if slices.Contains(blocked, in.PluginID) {
-			if err := c.recordRuntime(ctx, in, state.RuntimeFailed, "previous runtime could not be cleared"); err != nil {
+			if err := c.recordRuntime(ctx, in, component.RuntimeFailed, "previous runtime could not be cleared"); err != nil {
 				return nil, err
 			}
 			continue
@@ -104,15 +106,15 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 		if !tracksRuntime(in.Role) {
 			continue
 		}
-		status, err := c.store.RuntimeStatus(ctx, in.PluginID)
+		status, err := c.store.Component.RuntimeStatus(ctx, in.PluginID)
 		if err != nil {
 			return nil, err
 		}
 
 		// 未受阻时，仅将 Active、Waking 或 Quiescing 改为 Stopped。
 		switch status.State {
-		case state.RuntimeActive, state.RuntimeWaking, state.RuntimeQuiescing:
-			if err := c.recordRuntime(ctx, in, state.RuntimeStopped, "core startup"); err != nil {
+		case component.RuntimeActive, component.RuntimeWaking, component.RuntimeQuiescing:
+			if err := c.recordRuntime(ctx, in, component.RuntimeStopped, "core startup"); err != nil {
 				return nil, err
 			}
 		}
@@ -121,7 +123,7 @@ func (c *Runtime) RecoverRuntime(ctx context.Context, installs []state.Install, 
 }
 
 // startInstalled 恢复当前代次或准备首装，将本次取得的资源交给运行槽。
-func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (running *runningComponent, err error) {
+func (c *Runtime) startInstalled(ctx context.Context, install component.Install) (running *runningComponent, err error) {
 	// 1. 检查启动门禁并确定代次。
 	if err := c.startGate(install.PluginID); err != nil {
 		return nil, err
@@ -129,11 +131,11 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	dir := c.dir
 	defer func() {
 		if err != nil && (running == nil || running.failure == nil) {
-			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, state.RuntimeFailed, err.Error()))
+			err = errors.Join(err, c.recordRuntime(context.WithoutCancel(ctx), install, component.RuntimeFailed, err.Error()))
 		}
 	}()
 
-	generation, err := c.store.Active(ctx, install.PluginID)
+	generation, err := c.store.Component.Active(ctx, install.PluginID)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +165,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	if err != nil {
 		return nil, err
 	}
-	staticWebUI := install.Role == state.RoleWebUI && install.Entrypoint == ""
+	staticWebUI := install.Role == component.RoleWebUI && install.Entrypoint == ""
 	if err := packages.CheckWebUIVersion(parsed.Manifest); err != nil {
 		if !staticWebUI {
 			c.failures.Store(install.PluginID, err)
@@ -185,12 +187,12 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 		return nil, err
 	}
 	if generation == "" {
-		return c.prepareCandidate(ctx, journal.Operation{Type: state.JournalFirstInstall, PluginID: install.PluginID})
+		return c.prepareCandidate(ctx, journal.Operation{Type: component.JournalFirstInstall, PluginID: install.PluginID})
 	}
 
-	var snapshot state.RouteSnapshot
+	var snapshot component.RouteSnapshot
 	if indexed {
-		snapshot, err = c.store.ActiveRouteSnapshot(ctx, install.PluginID)
+		snapshot, err = c.store.Component.ActiveRouteSnapshot(ctx, install.PluginID)
 		if err != nil {
 			return nil, fmt.Errorf("load active route snapshot: %w", err)
 		}
@@ -223,7 +225,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 	}
 
 	var instanceSchema []byte
-	if install.Role == state.RoleAdapter {
+	if install.Role == component.RoleAdapter {
 		instanceSchema, err = os.ReadFile(filepath.Join(packageDir, "adapter_config_schema.json"))
 		if err != nil {
 			return running, err
@@ -240,7 +242,7 @@ func (c *Runtime) startInstalled(ctx context.Context, install state.Install) (ru
 
 // installedSpec 在停机前构造完整启动输入并准备数据目录；调用方决定准备或直接启动。
 // 返回的运行上下文与 Handler/Detach 共用 Caller，启动后由调用方附加 Instance。
-func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDir string, parsed *manifest.Result, boot *pb.Bootstrap) (supervisor.Spec, *runningComponent, error) {
+func (c *Runtime) installedSpec(ctx context.Context, in component.Install, packageDir string, parsed *manifest.Result, boot *pb.Bootstrap) (supervisor.Spec, *runningComponent, error) {
 	// 1. 使用已核对的清单，完成入口、Schema 和文案的启动前检查。
 	boot.PackageDir = packageDir
 	m := parsed.Manifest
@@ -270,7 +272,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 	// 2. 填充同代次的 Bootstrap，包括配置摘要、Profile 覆盖、数据库与数据目录。
 	// Schema 摘要绑定包内声明，所有已安装组件的启动共用同一输入。
 	boot.ConfigSchemaHash = nil
-	if (in.UsesRouteSnapshot() || in.Role == state.RoleWebUI) && schemas.config != nil {
+	if (in.UsesRouteSnapshot() || in.Role == component.RoleWebUI) && schemas.config != nil {
 		boot.ConfigSchemaHash = schemas.config.Hash()
 	}
 	if err := c.bootstrapProfiles(ctx, in.PluginID, schemas.config, boot); err != nil {
@@ -304,7 +306,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in state.Install, packageDi
 // 保留 database 中的其他字段，供 Core 准备数据库文件、SDK 打开数据库并执行迁移。
 func setBootstrapDatabase(
 	database *pb.DatabaseDescriptor,
-	role state.Role,
+	role component.Role,
 	declaration *manifest.Manifest,
 ) {
 	// 1. 先重置为无业务数据库、无迁移，再按本次安装包声明覆盖。
@@ -323,9 +325,9 @@ func setBootstrapDatabase(
 	// 3. 为需要受管数据库的组件启用 SQLite。
 	// managed_db 写入和声明了迁移的组件都需要数据库文件；
 	// Adapter 的注册契约要求后端为 NONE，因此仅允许 Plugin、Agent 和 WebUI。
-	supportsBusinessDatabase := role == state.RolePlugin ||
-		role == state.RoleAgent ||
-		role == state.RoleWebUI
+	supportsBusinessDatabase := role == component.RolePlugin ||
+		role == component.RoleAgent ||
+		role == component.RoleWebUI
 	requiresBusinessDatabase := declaration.PrepareEffects == manifest.EffectsManagedDB ||
 		database.MigrationMode != pb.MigrationMode_MIGRATION_MODE_NONE
 	if supportsBusinessDatabase && requiresBusinessDatabase {
@@ -334,7 +336,7 @@ func setBootstrapDatabase(
 }
 
 // InstalledDirectory 找到与当前安装摘要绑定的不可变包目录。
-func InstalledDirectory(dir string, install state.Install) (string, error) {
+func InstalledDirectory(dir string, install component.Install) (string, error) {
 	// MoveTo 已将版本与归档摘要前缀写入目录名；摘要绑定当前安装记录。
 	digest := hex.EncodeToString(install.BuildDigest)
 	if len(digest) < packages.DigestPrefixLength {
@@ -407,7 +409,7 @@ func packageResources(dir string) (componentresources.Resources, error) {
 }
 
 // InstalledManifest 与启动共用安装身份核对，策略读取不会准备进程或业务资源。
-func InstalledManifest(in state.Install, packageDir string) (*manifest.Result, error) {
+func InstalledManifest(in component.Install, packageDir string) (*manifest.Result, error) {
 	raw, err := os.ReadFile(filepath.Join(packageDir, "plugin.yaml"))
 	if err != nil {
 		return nil, err
@@ -427,15 +429,15 @@ func InstalledManifest(in state.Install, packageDir string) (*manifest.Result, e
 }
 
 // componentLogAttrs 从 Core 的安装记录绑定可信来源类别，Adapter 的实例字段由 SDK 记录携带。
-func componentLogAttrs(install state.Install) []slog.Attr {
-	if install.Role == state.RoleAdapter {
+func componentLogAttrs(install component.Install) []slog.Attr {
+	if install.Role == component.RoleAdapter {
 		return []slog.Attr{slog.String(logging.KeyComponent, logging.ComponentAdapter), slog.String(logging.KeyAdapterID, install.AdapterID)}
 	}
 	return nil
 }
 
 // logComponentStarted 记录组件本次启动的版本、代次和进程。
-func logComponentStarted(install state.Install, generation, mode string, pid int) {
+func logComponentStarted(install component.Install, generation, mode string, pid int) {
 	version := "v" + strings.TrimPrefix(install.Version, "v")
 	slog.Info(fmt.Sprintf("Component %s started (%s, PID %d)", install.PluginID, version, pid),
 		"plugin_id", install.PluginID, "version", install.Version, "generation_id", generation, "mode", mode, "pid", pid)

@@ -2,8 +2,8 @@
 
 | 状态 | 唯一所有者 |
 | --- | --- |
-| `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置和文件权限检查归 `state/database`，版本迁移归 `state/migration` |
-| 安装、代次、Active、启用状态、配置修订与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state` 根包 |
+| `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置与 PRAGMA、只读预检、文件权限、数据库日志、事务入口和共用错误及列名归 `state/database`。迁移列表、历史表模型和数据转换归 `state/migration` |
+| 安装、代次、Active、启用状态、配置修订与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
 | Profile、字段覆盖、插件开关、工具、平台设置、会话指定与访问名单 | `state/profile` |
 | 聊天目录、命令菜单、Adapter 游标 | `state/chat` |
 | 命令策略、全局拒绝、工具策略 | `state/policy` |
@@ -23,7 +23,9 @@
 | `<data_dir>/plugin_data/<id>/` | `internal/core/runtime` 在启动时创建并下发路径（离线 `test` 由 CLI 准备临时目录），`internal/core/manage` 清理；文件由插件管理 |
 | 插件自管的外部数据（外部数据库、框架外文件） | 插件；Core 不创建、不校验、不备份 |
 
-卸载、代次回收、实例或聊天清理、Profile 字段引用改写和工具策略写入由 `state` 根包协调事务。各业务 Store 使用同一个数据库连接，在这些操作中由各子包通过传入的事务访问自己的表。卸载预览在事务外按清理顺序逐表查询匹配记录，完全清理另查由安装外键级联删除的 Profile 记录。
+根包协调 `Uninstall`、`DeleteUnreferencedGeneration`、`DeleteInstanceState`、`DeleteChat`、`RewriteProfileFieldReferences` 和 `SetToolPolicy`。这些操作跨越表的归属，需要共享一个事务，让外键清理、写入和校验一起提交或回滚。
+
+`PurgeObjects` 在根包汇总卸载预览，沿用事务外逐表查询。完全清理时，管理层另查由安装外键级联删除的 Profile 记录，并排序后交给调用方确认。
 
 Core 的事件队列在内存中，日志保存消息摘要，运行期回复数据库保存消息键、前缀和提及。Core 不维护完整消息链历史。`state.sqlite` 中的组件会话历史按原文保存和返回组件提交的 JSON，对其中自存的消息链不做迁移。组件自管的 SQLite、KV 或文件也可能保存消息链。
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // TestPendingConfigEdits 验证 Pending 随 Active 变化失效，以及配置叠加与文件导入。
@@ -15,30 +16,30 @@ func TestPendingConfigEdits(t *testing.T) {
 
 	t.Run("Active change expires Pending", func(t *testing.T) {
 		store, dir := activatedStore(t, `{"from":"g1"}`)
-		service := New(store, dir)
+		service := New(store.Component, dir)
 		if _, err := service.Replace(ctx, "demo", "g1", []byte(`{"edited":true}`)); err != nil {
 			t.Fatal(err)
 		}
 		if p, found, err := service.Pending(ctx, "demo"); err != nil || !found || string(p.ConfigJSON) != `{"edited":true}` {
 			t.Fatalf("pending before the new generation: %+v %v %v", p, found, err)
 		}
-		if err := store.AddGeneration(ctx, "demo", "g2", `{"from":"g2"}`); err != nil {
+		if err := store.Component.AddGeneration(ctx, "demo", "g2", `{"from":"g2"}`); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.CommitActive(ctx, "demo", "g1", "g2"); err != nil {
+		if err := store.Component.CommitActive(ctx, "demo", "g1", "g2"); err != nil {
 			t.Fatal(err)
 		}
 		if _, found, err := service.Pending(ctx, "demo"); err != nil || found {
 			t.Fatalf("Pending based on the old Active should not be returned: found=%v err=%v", found, err)
 		}
-		if stored, err := store.GetPendingConfig(ctx, "demo"); err != nil || stored.BaseGeneration != "g1" {
+		if stored, err := store.Component.GetPendingConfig(ctx, "demo"); err != nil || stored.BaseGeneration != "g1" {
 			t.Fatalf("the expired row should stay until it is discarded or overwritten: %+v %v", stored, err)
 		}
 	})
 
 	t.Run("Patch layers over Pending", func(t *testing.T) {
 		store, dir := unactivatedStore(t)
-		service := New(store, dir)
+		service := New(store.Component, dir)
 		// 尚无 Active 时，Replace 与 Patch 以空串为基础。
 		if _, err := service.Replace(ctx, "demo", "", []byte(`{"a":1,"unknown":{"nested":false}}`)); err != nil {
 			t.Fatal(err)
@@ -55,7 +56,7 @@ func TestPendingConfigEdits(t *testing.T) {
 
 	t.Run("Patch layers over Active config", func(t *testing.T) {
 		store, dir := activatedStore(t, `{"from":"active","unknown":{"keep":true},"zero":0}`)
-		service := New(store, dir)
+		service := New(store.Component, dir)
 		patched, err := service.Patch(ctx, "demo", "g1", []byte(`{"flag":false,"empty":{},"listed":[1,2]}`))
 		if err != nil {
 			t.Fatal(err)
@@ -71,7 +72,7 @@ func TestPendingConfigEdits(t *testing.T) {
 
 	t.Run("ImportSnapshot does not change Active", func(t *testing.T) {
 		store, dir := activatedStore(t, `{"from":"active"}`)
-		service := New(store, dir)
+		service := New(store.Component, dir)
 		if pending, err := service.ImportSnapshot(ctx, "demo"); err != nil || string(pending.ConfigJSON) != `{"from":"active"}` {
 			t.Fatalf("a missing config.json should be restored from Active, got %+v %v", pending, err)
 		}
@@ -90,7 +91,7 @@ func TestPendingConfigEdits(t *testing.T) {
 		if string(imported.ConfigJSON) != canonical || imported.BaseGeneration != "g1" {
 			t.Fatalf("imported Pending = %+v", imported)
 		}
-		if active, err := store.Active(ctx, "demo"); err != nil || active != "g1" {
+		if active, err := store.Component.Active(ctx, "demo"); err != nil || active != "g1" {
 			t.Fatalf("import must not change Active: %q %v", active, err)
 		}
 	})
@@ -109,10 +110,10 @@ func activatedStore(t *testing.T, config string) (*state.Store, string) {
 	t.Helper()
 	store, dir := unactivatedStore(t)
 	ctx := context.Background()
-	if err := store.AddGeneration(ctx, "demo", "g1", config); err != nil {
+	if err := store.Component.AddGeneration(ctx, "demo", "g1", config); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.CommitActive(ctx, "demo", "", "g1"); err != nil {
+	if err := store.Component.CommitActive(ctx, "demo", "", "g1"); err != nil {
 		t.Fatal(err)
 	}
 	return store, dir
@@ -133,7 +134,7 @@ func openStore(t *testing.T) (*state.Store, string) {
 // installPlugin 登记一个最小安装记录，让配置编辑有可写入的插件。
 func installPlugin(t *testing.T, store *state.Store, pluginID string) {
 	t.Helper()
-	if err := store.AddInstall(context.Background(), state.Install{Role: state.RolePlugin,
+	if err := store.Component.AddInstall(context.Background(), component.Install{Role: component.RolePlugin,
 		PluginID:    pluginID,
 		Source:      "dev-local",
 		Entrypoint:  "bin/" + pluginID,

@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 var environmentReference = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
@@ -35,11 +35,11 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	defer s.instances.Unlock()
 	unlock := s.lock(adapterPackageID)
 	defer unlock()
-	installed, err := s.opt.Store.GetInstall(ctx, adapterPackageID)
+	installed, err := s.opt.Store.Component.GetInstall(ctx, adapterPackageID)
 	if err != nil {
 		return failure(err)
 	}
-	if installed.Role != state.RoleAdapter || installed.Uninstalled {
+	if installed.Role != component.RoleAdapter || installed.Uninstalled {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: "component is not an installed adapter"}
 	}
 
@@ -130,7 +130,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	}
 	err = errors.Join(err, s.opt.ForgetInstance(ctx, adapterPackageID, instanceID))
 
-	enabled, readErr := s.opt.Store.Enabled(ctx, adapterPackageID)
+	enabled, readErr := s.opt.Store.Component.Enabled(ctx, adapterPackageID)
 	if readErr != nil {
 		return failure(errors.Join(err, readErr))
 	}
@@ -288,12 +288,12 @@ func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string,
 	if adapterID == "" {
 		return "", "", &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
 	}
-	installs, err := s.opt.Store.Installs(ctx)
+	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return "", "", err
 	}
 	for _, in := range installs {
-		if in.Role == state.RoleAdapter && in.AdapterID == adapterID && (packageID == in.PluginID || packageID == "" && !in.Uninstalled) {
+		if in.Role == component.RoleAdapter && in.AdapterID == adapterID && (packageID == in.PluginID || packageID == "" && !in.Uninstalled) {
 			return in.PluginID, adapterID, nil
 		}
 	}

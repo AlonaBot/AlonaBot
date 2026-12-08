@@ -9,6 +9,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // Reader 绑定运行期的配置文件读取入口，每次操作重新读取适用的快照。
@@ -30,7 +31,7 @@ func NewScoped(ctx context.Context, store *state.Store, file *settings.File, com
 }
 
 // ReadActiveSchema 读取 Active 代次的 Schema；没有 Active 时返回 nil，不调用 read。
-func ReadActiveSchema(ctx context.Context, store *state.Store, componentID string, read func(context.Context, string, string) (*configschema.Schema, error)) (*configschema.Schema, error) {
+func ReadActiveSchema(ctx context.Context, store *component.Store, componentID string, read func(context.Context, string, string) (*configschema.Schema, error)) (*configschema.Schema, error) {
 	active, err := store.Active(ctx, componentID)
 	if err != nil || active == "" {
 		return nil, err
@@ -65,7 +66,7 @@ func (r Reader) Resolve(ctx context.Context, id string, target *pb.Target) (stri
 func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (View, error) {
 	return ReadView(ctx, func() (View, error) {
 		// 1. 固定 Active 代次及其声明，使后续开关和覆盖共用一次选择。
-		active, err := r.Store.Active(ctx, id)
+		active, err := r.Store.Component.Active(ctx, id)
 		if err != nil {
 			return View{}, err
 		}
@@ -96,7 +97,7 @@ func (r Reader) profileView(ctx context.Context, id string, target *pb.Target) (
 		}
 
 		// 3. 以同一代次的有效配置为基础合并覆盖，供消息匹配使用。
-		raw, err := r.Store.EffectiveGenerationConfig(ctx, active)
+		raw, err := r.Store.Component.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return View{}, fmt.Errorf("read active generation config: %w", err)
 		}
