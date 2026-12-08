@@ -19,6 +19,7 @@ type chatSummary struct {
 	Session      string    `json:"session"`
 	Title        string    `json:"title"`
 	ChatType     string    `json:"chat_type"`
+	AdapterID    string    `json:"adapter_id"`
 	InstanceID   string    `json:"instance_id"`
 	LastActiveAt time.Time `json:"last_active_at"`
 }
@@ -63,7 +64,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	for _, chat := range chats[start:end] {
 		target := &pb.Target{AdapterInstanceId: chat.InstanceID, ChatId: chat.ChatID}
 		chatType, _, _ := strings.Cut(target.ChatId, ":")
-		result = append(result, chatSummary{message.SessionFromProto(target), chat.Title, chatType, target.AdapterInstanceId, chat.LastSeen})
+		result = append(result, chatSummary{message.SessionFromProto(target), chat.Title, chatType, chat.AdapterID, target.AdapterInstanceId, chat.LastSeen})
 	}
 	respond(w, struct {
 		Chats []chatSummary `json:"chats"`
