@@ -20,7 +20,7 @@
 | 采集缺口（Capture gap） | 已观测到追踪数据丢失、过期或无法恢复的时间或文件范围。 |
 | 追踪快照水位（Trace snapshot sequence） | 一次主列表查询可见的提交序号。后续页用它冻结新增成员，实时连接用它续读更新。 |
 | 日志位置修复代次（Log location revision） | 日志文件变短并重建索引时推进的代次，用于让旧分页或续传游标明确失效。 |
-| MediaRef、IncomingMedia、Grant | 已上传媒体的引用 / 入站媒体描述 / 签发给其他 Session 的读权限 |
+| MediaRef、IncomingMedia、Grant | 已上传媒体的引用 / 入站媒体描述 / 签发给其他插件 Session 的读取权限及可选的指定目标发送权限 |
 | Pending、Active | 待激活的配置或代次 / 当前生效的代次 |
 | Budget、Deadline | 准入字节预算 / 绝对截止时刻 |
 | 候选（Candidate） | 程序更新、显式重载或需要重启的配置变化过程中尚未提交的代次：复制出的受管数据库和用它启动的新 Session。提交后成为 Active；提交前失败则丢弃，用旧代次恢复运行。流程见[设计导读](state-generations.md#状态代次与更新) |

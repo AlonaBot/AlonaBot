@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- Uploaders can use `media.Grant` to let another plugin send the media to specific chats. The recipient still needs permission to send. Omitting chats grants read access only.
 - Rolling back an enabled component that failed to start now starts the target generation instead of leaving it stopped.
 - Globally denied conversations no longer trigger message matchers, event routes, or the Agent. Previously only commands and sends were blocked.
 - Regex handlers receive the full match and capture groups in independent continuations. `Wait` now returns a view with the same configuration revision as the continuation.

@@ -142,19 +142,27 @@ func (r *mediaReader) Read(p []byte) (int, error) {
 // It always returns nil.
 func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil }
 
-// Grant issues a new token that lets another plugin read the media behind token.
+// Grant gives another plugin a token to read media and optionally send it to
+// specific chats.
 //
 //	shared, err := media.Grant(c, img.Source.Incoming.Token, "alonabot-plugin-preview", c.Session())
 //
-// token must belong to the calling plugin. granteePluginID names the receiving
-// plugin, which must be running. sessions lists the chats the receiving plugin
-// may send the media to, in the format returned by [message.SID]; each must
-// already be in the scope of token. Without sessions, the new token only allows
-// reading.
+// token must belong to the calling plugin, and granteePluginID must name a
+// running plugin. Pass sessions in the format returned by [message.SID]. For
+// your own upload, specify the chats you want the recipient to use. For
+// incoming media, choose chats already allowed by token. With no sessions, the
+// token only allows reading. The recipient's normal send permissions still apply.
 //
-// The new token expires together with the original. A token that cannot be
-// shared this way, or a plugin that may not receive it, fails with
-// [errcode.PermissionDenied].
+// The new token has the same expiry as the original. A grant for an upload
+// stays valid after the uploader's session ends, until the recipient's session
+// ends or the token expires. Grant returns [errcode.PermissionDenied] if the
+// token cannot be shared, the recipient cannot receive it, or the incoming
+// media's scope does not cover the requested chats. Upload grant tokens and
+// Adapter read leases cannot be shared again.
+//
+// See [Share with another plugin].
+//
+// [Share with another plugin]: https://alonabot.github.io/en/docs/advanced/media#share-with-another-plugin
 func Grant(ctx context.Context, token, granteePluginID string, sessions ...string) (string, error) {
 	var targets []*pb.Target
 	for _, s := range sessions {
