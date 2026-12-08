@@ -52,8 +52,8 @@
 | `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
 | `sdk/agent`、`sdk/agent/hook`、`sdk/agent/goal`、`sdk/llm -> sdk/rpc` | Agent、钩子、Goal 与模型客户端声明并调用各自的 RPC |
-| `sdk/tool -> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/permission` | 工具声明使用 SDK 权限类型，调用沿内部 registry 复用当前 Session 和父调用 |
-| `sdk/adapter -> sdk/web -> sdk/internal/registry`、`sdk -> sdk/internal/registry`、`sdk/web -> internal/wire` | Adapter 通过公开 HTTP 登记接口声明路由；插件与子插件共享内部登记状态，根 SDK 消费冻结快照并托管 Listener；`web.AdminGrant` 复用内部协议头名 |
+| `sdk/tool -> sdk/errcode`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用 |
+| `sdk/adapter -> sdk/web -> sdk/internal/registry`、`sdk -> sdk/internal/registry`、`sdk/web -> internal/wire` | Adapter、插件与子插件通过 `web.RouteBuilder` 绑定 HTTP 处理函数；插件与子插件共享内部登记状态，根 SDK 消费冻结快照并托管 Listener；`web.AdminGrant` 复用内部协议头名 |
 | `sdk/command -> sdk`、`-> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/internal/convert`、`-> contracts/pb`、`-> internal/wire` | `command.List` 及菜单 SetMenu/GetMenu/DeleteMenu/MenuStatus/SyncMenu 复用固定服务协议；`sdk/internal/convert` 提供 SDK 与 Adapter 共用的菜单值类型 |
 | `sdk/kv -> sdk/sqlitedb`、`sdk/kv -> sdk/errcode` | 复用受管 SQLite 的 Session 连接与 SDK 错误码 |
 | `sdk/message -> contracts/message` | 会话、消息句柄与用户字符串复用 Adapter ID 的校验规则 |

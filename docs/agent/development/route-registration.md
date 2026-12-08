@@ -89,6 +89,25 @@ p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.
 
 `Scope` 可复用插件和子插件的命令、消息、定时、出站 Hook 和配置。需要调用泛型方法的辅助函数接收具体的 `*sdk.Plugin` 或 `*sdk.SubPlugin`。
 
+## 登记工具和 HTTP 路由
+
+工具以短名开始登记，`Handle` 从处理函数推断输入和输出的 Go 类型。要向指定插件开放写工具并保留确认策略，可写成：
+
+```go
+p.Tool("close_ticket").Description("Close a support ticket").Effect(tool.Write).
+    DefaultPolicy(tool.DefaultConfirm).Access(tool.AccessAllowlist, "support-ui").
+    Permission(permission.ChatAdmin).Handle(closeTicket)
+```
+
+HTTP 路由以方法和组件内路径开始登记，`Handle` 接收标准库的 `http.Handler`。省略 `Auth` 时要求 Core 管理员会话。
+
+```go
+p.HTTP(http.MethodGet, "/settings").PageTitle("Settings").Handle(http.HandlerFunc(showSettings))
+p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).Handle(files)
+```
+
+子插件沿用根插件的 URL 前缀；Adapter 在 `RegisterHTTP(routes web.Registrar)` 内使用同一写法，可用 `PagePurpose(web.PageInstanceConfig)` 标记账号配置页。工具与 HTTP 启动时检查 `Handle`，缺少或重复调用时会报告工具名或路由的方法与路径。
+
 ## 迁移分类包的登记入口
 
 从插件或子插件调用登记方法。泛型参数由声明的静态类型推断，工具的输入和输出由 `Handle` 参数推断。声明仍可保存到变量中。
@@ -100,8 +119,8 @@ p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.
 | `pubsub.Subscribe(p, e).Handle(fn)` | `p.Subscribe(e).Handle(fn)` |
 | `rpc.Register(p, method).Handle(fn)` | `p.RPC(method).Handle(fn)` |
 | `rpc.RegisterStream(p, stream).Handle(fn)` | `p.RPCStream(stream).Handle(fn)` |
-| `tool.Register(p, tool.Tool[In, Out]{Descriptor: d, Handler: fn})` | `p.Tool(d).Handle(fn)` |
-| `web.Register(p, route)` | `p.HTTP(route)`。Adapter 在 `RegisterHTTP(routes web.Registrar)` 内用 `routes.HTTP(route)` |
+| `tool.Register(p, tool.Tool[In, Out]{Descriptor: d, Handler: fn})` | `p.Tool(name).Description(text).Handle(fn)` |
+| `web.Register(p, route)` | `p.HTTP(method, path).Handle(handler)`。Adapter 在 `RegisterHTTP(routes web.Registrar)` 内用 `routes.HTTP(method, path).Handle(handler)` |
 | `options.Serve(p, name, fn)` | `p.ConfigOptions(name, fn)` |
 | `hook.BeforeRun(p, id).Handle(fn)` 等修改阶段 | `p.AgentHook(hook.BeforeRun, id).Handle(fn)`，其他阶段依此类推 |
 | `hook.OnResponse(p, id).Handle(fn)`、`hook.AfterRun(p, id).Handle(fn)` | `p.AgentObserver(hook.OnResponse, id).Handle(fn)` 或 `p.AgentObserver(hook.AfterRun, id).Handle(fn)` |

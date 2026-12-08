@@ -406,7 +406,7 @@ type Scope interface {
 	OnMessage() *MessageBuilder
 	BeforeSend() *BeforeSendBuilder
 	AfterSend() *AfterSendBuilder
-	HTTP(route web.Route)
+	web.Registrar
 	ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error))
 	Config() config.Values
 	pluginScope()

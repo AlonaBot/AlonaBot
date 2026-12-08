@@ -59,7 +59,8 @@ func verifyServiceInvocationContext(t *testing.T, reply string) {
 		}
 		return message.Text(c.Config().String("reply")), nil
 	})
-	h := Start(t, func(o *options) { o.bindings = bindings }, Plugin(caller), Plugin(provider),
-		Config(caller, fmt.Sprintf(`{"reply":%q}`, reply)))
+	test := New(t).Plugin(caller).Plugin(provider).Config(caller, fmt.Sprintf(`{"reply":%q}`, reply))
+	test.bindings = bindings
+	h := test.Start()
 	h.Text(Group("room"), User{ID: "alice"}, "/new").RequireReply(t, reply)
 }

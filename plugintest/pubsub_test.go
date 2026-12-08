@@ -42,7 +42,9 @@ func TestPubSubDelivery(t *testing.T) {
 		}
 		return nil
 	})
-	h := Start(t, func(o *options) { o.bindings = bindings }, Plugin(publisher), Plugin(subscriber))
+	test := New(t).Plugin(publisher).Plugin(subscriber)
+	test.bindings = bindings
+	h := test.Start()
 	result := h.Text(Group("room"), User{ID: "alice"}, "/publish")
 	for _, outcome := range result.Outcomes {
 		if outcome.Err != nil {

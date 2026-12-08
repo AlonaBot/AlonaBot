@@ -418,15 +418,15 @@ func main() {`, 1)
 }
 
 const scenarioRecoveryProbeSource = `package main
-import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub";"github.com/AlonaBot/AlonaBot/sdk/web")
+import("fmt";"encoding/json";"log/slog";"net/http";"os";"time";"github.com/AlonaBot/AlonaBot/sdk";"github.com/AlonaBot/AlonaBot/sdk/rpc";"github.com/AlonaBot/AlonaBot/sdk/pubsub")
 type gateArgs struct{}
 func main(){p:=sdk.NewPlugin()
  p.Every("clock",time.Second).Handle(func(*sdk.TaskContext)error{if err:=os.WriteFile("clock.next",[]byte(fmt.Sprint(time.Now().UnixMilli())),0600);err!=nil{return err};return os.Rename("clock.next","clock")})
- for _,action:=range []string{"service","bus"}{p.HTTP(web.Route{Method: "POST", Path: "/"+action, Handler: http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+ for _,action:=range []string{"service","bus"}{p.HTTP("POST", "/"+action).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   f,err:=os.OpenFile("attempts",os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);if err!=nil{http.Error(w,err.Error(),500);return};_,err=fmt.Fprintln(f,action);closeErr:=f.Close();if err!=nil{http.Error(w,err.Error(),500);return};if closeErr!=nil{http.Error(w,closeErr.Error(),500);return}
   if action=="service"{_,err=rpc.JSON[gateArgs,gateArgs]("recovery/gate").Call(r.Context(),gateArgs{})}else{_,err=pubsub.Topic[gateArgs]("gateprobe/pulse").Publish(r.Context(),gateArgs{})}
   result:="";if err!=nil{result=err.Error()};if err:=json.NewEncoder(w).Encode(map[string]string{"error":result});err!=nil{slog.Error("write probe","error",err)}
- })})}
+ }))}
  if err:=sdk.Run(p);err!=nil{slog.Error("probe failed","error",err);os.Exit(1)}
 }`
 

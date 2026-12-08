@@ -17,7 +17,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/task"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 // OnConfigLoad 检查 interval_seconds 非负，原样返回完整配置。
@@ -59,14 +58,10 @@ func New() *sdk.Plugin {
 	g.Command("echo").Handle(demo.Echo)
 	g.Command("remind").Handle(demo.CreateReminder)
 	g.Command("cancel").Handle(demo.CancelReminder)
-	p.HTTP(web.Route{
-		Method: http.MethodGet,
-		Path:   "/status",
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("ok"))
-		}),
-	})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/page", PageTitle: "Showcase", Handler: http.HandlerFunc(demo.Page)})
+	p.HTTP(http.MethodGet, "/status").Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	p.HTTP(http.MethodGet, "/page").PageTitle("Showcase").Handle(http.HandlerFunc(demo.Page))
 	p.Every("tick", time.Minute).Handle(func(*sdk.TaskContext) error { return nil })
 	return p
 }

@@ -38,7 +38,7 @@ func (fixtureAction) DecodeParams(raw json.RawMessage) (json.RawMessage, error) 
 func (fixtureAction) EncodeResult(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
 
 // configureFixture 补入 config 的默认能力并合并平台声明，显式描述优先；config 必须非 nil。
-func (o *options) configureFixture(config *InstanceConfig) {
+func (o *builder) configureFixture(config *InstanceConfig) {
 	if config.Capabilities == nil {
 		config.Capabilities = slices.Clone(o.capabilities)
 	}

@@ -64,7 +64,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/message"
 )
 func TestHello(t *testing.T) {
- h := plugintest.Start(t, plugintest.Plugin(New()))
+ h := plugintest.New(t).Plugin(New()).Start()
  result := h.Message(plugintest.Private("alice"), plugintest.User{ID:"alice"}, message.Text("/hello"))
  if len(result.Sends) != 1 || result.Sends[0].Text() != "Hello AlonaBot" { t.Fatalf("unexpected greeting: %+v", result) }
 }

@@ -12,6 +12,7 @@
 | SID | 会话字符串，格式为 `实例:类型:会话ID[#话题]`。 |
 | Target、Actor | 发送目标 / 事件触发者，定义见 [identity.proto](../../../contracts/proto/alonabot/v1/identity.proto) |
 | Route、Handler、Hook | 插件注册的路由 / 处理函数 / 收发前后的拦截点 |
+| 登记建造者（Registration builder） | 从组件或子插件的登记入口返回，链式设置一个声明并通过 `Handle` 绑定处理函数。 |
 | MessageChain、Segment | 一次逻辑发送的消息 / 其中的片段 |
 | 消息摘要 / message summary | 日志中描述一条消息或事件的单行文本，不含媒体数据 |
 | Trace（调用追踪） | 一次根调用及其派生步骤，使用 `trace_id` 识别。同一入站事件可触发多个根，按事件 ID 关联。 |

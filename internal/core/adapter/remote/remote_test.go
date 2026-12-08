@@ -261,7 +261,7 @@ type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
 // RegisterHTTP 登记验证平台凭证的 WebSocket 回环路由，回显四字节文本帧。
 func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
-	routes.HTTP(web.Route{Method: http.MethodGet, Path: "/ws", Auth: web.AuthPlatformToken, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.HTTP(http.MethodGet, "/ws").Auth(web.AuthPlatformToken).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if r.Header.Get("Authorization") == "" {
 			token = r.URL.Query().Get("access_token")
@@ -308,7 +308,7 @@ func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
 				return
 			}
 		}
-	})})
+	}))
 }
 
 // remoteHTTPUpgrade 经实际 HTTP 入口发送升级请求，并返回用于核对连接生命周期的句柄。

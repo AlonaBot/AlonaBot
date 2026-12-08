@@ -36,16 +36,22 @@ func toolProvider(calls *journal) development.Component {
 	p.RPC(rpc.JSON[note, note]("provider/direct")).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, in note) (note, error) {
 		return note{Value: "rpc " + in.Value}, nil
 	})
-	for _, descriptor := range []toolapi.Descriptor{
-		{Name: "direct", Access: toolapi.AccessPublic},
-		{Name: "listed", Access: toolapi.AccessAllowlist, Allowlist: []string{"caller"}},
-		{Name: "hidden", Access: toolapi.AccessAllowlist, Allowlist: []string{"another"}},
-		{Name: "guarded", Access: toolapi.AccessPublic, Permission: permissionapi.ChatAdmin},
-		{Name: "asked", Access: toolapi.AccessPublic, DefaultPolicy: toolapi.DefaultConfirm},
+	for _, entry := range []struct {
+		name       string
+		access     toolapi.Access
+		allowlist  []string
+		permission permissionapi.Permission
+		policy     toolapi.Default
+	}{
+		{name: "direct", access: toolapi.AccessPublic},
+		{name: "listed", access: toolapi.AccessAllowlist, allowlist: []string{"caller"}},
+		{name: "hidden", access: toolapi.AccessAllowlist, allowlist: []string{"another"}},
+		{name: "guarded", access: toolapi.AccessPublic, permission: permissionapi.ChatAdmin},
+		{name: "asked", access: toolapi.AccessPublic, policy: toolapi.DefaultConfirm},
 	} {
-		descriptor.Description = "Echo the value"
-		p.Tool(descriptor).Handle(func(c *sdk.ToolContext, in note) (note, error) {
-			calls.add(strings.Join([]string{descriptor.Name, in.Value, c.Caller(), c.User(), c.Session()}, " "))
+		p.Tool(entry.name).Description("Echo the value").Access(entry.access, entry.allowlist...).
+			Permission(entry.permission).DefaultPolicy(entry.policy).Handle(func(c *sdk.ToolContext, in note) (note, error) {
+			calls.add(strings.Join([]string{entry.name, in.Value, c.Caller(), c.User(), c.Session()}, " "))
 			if in.Value == "partial" {
 				return note{Value: "kept"}, errcode.FailedPrecondition.New("tool stopped early")
 			}

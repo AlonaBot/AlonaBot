@@ -203,20 +203,20 @@ func main() {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/private", Handler: private})
-	p.HTTP(web.Route{Method: http.MethodPost, Path: "/private", Handler: private})
+	p.HTTP(http.MethodGet, "/private").Handle(private)
+	p.HTTP(http.MethodPost, "/private").Handle(private)
 
-	p.Sub("child").HTTP(web.Route{Method: http.MethodGet, Path: "/sub", Handler: text("sub"), Auth: web.AuthStatic})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/asset", Handler: text("asset"), Auth: web.AuthStatic})
-	p.HTTP(web.Route{Method: http.MethodHead, Path: "/asset", Auth: web.AuthStatic, Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.Sub("child").HTTP(http.MethodGet, "/sub").Auth(web.AuthStatic).Handle(text("sub"))
+	p.HTTP(http.MethodGet, "/asset").Auth(web.AuthStatic).Handle(text("asset"))
+	p.HTTP(http.MethodHead, "/asset").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Fixture-Route", "head")
-	})})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/files/", Handler: text("prefix"), Auth: web.AuthStatic})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/files/nested/", Handler: text("nested"), Auth: web.AuthStatic})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/files/nested/item", Auth: web.AuthStatic, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	p.HTTP(http.MethodGet, "/files/").Auth(web.AuthStatic).Handle(text("prefix"))
+	p.HTTP(http.MethodGet, "/files/nested/").Auth(web.AuthStatic).Handle(text("nested"))
+	p.HTTP(http.MethodGet, "/files/nested/item").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, r.URL.RequestURI())
-	})})
-	p.HTTP(web.Route{Method: http.MethodPost, Path: "/trailer", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	p.HTTP(http.MethodPost, "/trailer").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -227,10 +227,10 @@ func main() {
 			return
 		}
 		io.WriteString(w, string(body)+"\n"+r.Trailer.Get("X-Fixture-Trailer"))
-	})})
+	}))
 
 	result := make(chan error, 1)
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/stream", Auth: web.AuthStatic, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/stream").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		if _, err := io.WriteString(w, "first\n"); err != nil {
 			return
@@ -240,8 +240,8 @@ func main() {
 		}
 		<-r.Context().Done()
 		result <- r.Context().Err()
-	})})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/stream-result", Auth: web.AuthStatic, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	}))
+	p.HTTP(http.MethodGet, "/stream-result").Auth(web.AuthStatic).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("phase") == "before-cancel" {
 			select {
 			case err := <-result:
@@ -257,7 +257,7 @@ func main() {
 			io.WriteString(w, err.Error())
 		case <-r.Context().Done():
 		}
-	})})
+	}))
 	if err := sdk.Run(p); err != nil {
 		panic(err)
 	}

@@ -37,7 +37,7 @@ func New() adapter.Adapter[*Instance] {
 
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
-	routes.HTTP(web.Route{Method: http.MethodPost, Path: "/inject", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 1. 验证请求参数并取得目标实例的 Core 连接，锁仅覆盖实例表读取。
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
@@ -75,9 +75,9 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})})
+	}))
 
-	routes.HTTP(a.mediaRoute())
+	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
 // Start 打开回环账号并登记交付入口。

@@ -12,11 +12,11 @@ import (
 func TestMedia(t *testing.T) {
 	for _, album := range []bool{true, false} {
 		t.Run(map[bool]string{true: "album", false: "unsupported"}[album], func(t *testing.T) {
-			options := []plugintest.Option{plugintest.Plugin(New())}
+			test := plugintest.New(t).Plugin(New())
 			if !album {
-				options = append(options, plugintest.Capabilities("message.send", "message.buttons", "message.edit"))
+				test.Capabilities("message.send", "message.buttons", "message.edit")
 			}
-			h := plugintest.Start(t, options...)
+			h := test.Start()
 			user := plugintest.User{ID: "alice"}
 			result := h.Text(plugintest.Private(user.ID), user, "/media")
 			if len(result.Outcomes) != 1 {

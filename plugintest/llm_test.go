@@ -18,11 +18,11 @@ func TestLLMHarness(t *testing.T) {
 	t.Run("ask", func(t *testing.T) {
 		var calls atomic.Int32
 		requests := make(chan llm.Request, 1)
-		h := plugintest.Start(t, plugintest.Plugin(probe.New()), plugintest.LLM(func(ctx context.Context, req llm.Request) (llm.Response, error) {
+		h := plugintest.New(t).Plugin(probe.New()).LLM(func(ctx context.Context, req llm.Request) (llm.Response, error) {
 			calls.Add(1)
 			requests <- req
 			return llm.Response{Text: "answer", Model: "synthetic"}, nil
-		}))
+		}).Start()
 		result := h.Text(chat, user, "/llmask")
 		result.RequireReply(t, "answer")
 		if len(result.Outcomes) != 1 || calls.Load() != 1 {

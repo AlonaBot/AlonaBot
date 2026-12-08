@@ -33,14 +33,12 @@ type HTTPOwner interface {
 	httpRegistration() *HTTPState
 }
 
-// HTTPState stores routes and registration errors. The zero value supports plugins. mu serializes registration, collection and freeze.
+// HTTPState stores route declarations for one component. The zero value supports plugins.
 type HTTPState struct {
-	mu                sync.Mutex
-	routes            []HTTPRoute
-	errs              []error
-	adapter           bool
-	frozen            bool
-	hasInstanceConfig bool
+	mu      sync.Mutex // Serializes registration, collection and freeze.
+	pending []*HTTPRegistration
+	adapter bool
+	frozen  bool
 }
 
 // httpRegistration returns the component's shared route registration state.
@@ -57,45 +55,88 @@ func FreezeHTTP(owner HTTPOwner) {
 	s.frozen = true
 }
 
-// CollectHTTP copies the routes in registration order and returns the accumulated errors.
-func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
-	s := owner.httpRegistration()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.routes), errors.Join(s.errs...)
+// HTTPRegistration tracks a reserved route and the calls that end its declaration.
+type HTTPRegistration struct {
+	state       *HTTPState
+	route       HTTPRoute
+	handles     int
+	afterHandle bool
 }
 
-// RegisterHTTP stores a valid route by value or records an error. It panics after owner freezes.
-func RegisterHTTP(owner HTTPOwner, route HTTPRoute) {
-	// 1. Lock the registry so a retained registrar cannot write after freeze.
+// RegisterHTTP reserves a route's position before its options and handler are set.
+func RegisterHTTP(owner HTTPOwner, method, path string) *HTTPRegistration {
 	s := owner.httpRegistration()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.checkOpen()
+
+	pending := &HTTPRegistration{state: s, route: HTTPRoute{Method: method, Path: path}}
+	s.pending = append(s.pending, pending)
+	return pending
+}
+
+// Configure applies an option and records changes made after Handle.
+func (p *HTTPRegistration) Configure(configure func(*HTTPRoute)) {
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+	p.state.checkOpen()
+	if p.handles != 0 {
+		p.afterHandle = true
+	}
+
+	configure(&p.route)
+}
+
+// Handle binds the handler and records the number of assignments.
+func (p *HTTPRegistration) Handle(handler http.Handler) {
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+	p.state.checkOpen()
+	p.handles++
+	p.route.Handler = handler
+}
+
+// checkOpen panics after the component closes HTTP registration. The caller holds mu.
+func (s *HTTPState) checkOpen() {
 	if s.frozen {
 		if s.adapter {
 			panic("adapter HTTP registration is closed after RegisterHTTP returns")
 		}
 		panic(PluginRegistrationClosed)
 	}
+}
 
-	// 2. Fill the default authentication mode and check the route against role rules.
-	if route.Auth == pb.HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED {
-		route.Auth = pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION
-	}
-	if err := s.checkRoute(route); err != nil {
-		s.errs = append(s.errs, fmt.Errorf("http route %s %q: %w", route.Method, route.Path, err))
-		return
-	}
+// CollectHTTP validates declarations in registration order and returns valid routes and all registration errors.
+func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
+	s := owner.httpRegistration()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	// 3. Record the valid route. Only accepted routes reserve the method, path and account configuration page slot.
-	s.routes = append(s.routes, route)
-	if route.PagePurpose == PageInstanceConfig {
-		s.hasInstanceConfig = true
+	var routes []HTTPRoute
+	var errs []error
+	for _, pending := range s.pending {
+		// 1. Validate builder completion and apply the default authentication mode.
+		route := pending.route
+		if pending.handles != 1 || pending.afterHandle {
+			errs = append(errs, fmt.Errorf("http route %s %q requires exactly one Handle as the last registration step", route.Method, route.Path))
+			continue
+		}
+		if route.Auth == pb.HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED {
+			route.Auth = pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION
+		}
+
+		// 2. A route reserves its method, path and page purpose only after validation.
+		if err := s.checkRoute(route, routes); err != nil {
+			errs = append(errs, fmt.Errorf("http route %s %q: %w", route.Method, route.Path, err))
+			continue
+		}
+		routes = append(routes, route)
 	}
+	return routes, errors.Join(errs...)
 }
 
 // checkRoute validates a route's handler, authentication, page role and uniqueness. The caller holds mu.
-func (s *HTTPState) checkRoute(route HTTPRoute) error {
+func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 	// 1. Check the handler and public path using the caller's original method and path.
 	handlerFunc, isFunc := route.Handler.(http.HandlerFunc)
 	switch {
@@ -134,7 +175,7 @@ func (s *HTTPState) checkRoute(route HTTPRoute) error {
 		if strings.TrimSpace(route.PageTitle) == "" || route.Method != http.MethodGet || route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
 			return errors.New("instance_config page requires a title, GET, and Core session authentication")
 		}
-		if s.hasInstanceConfig {
+		if slices.ContainsFunc(routes, func(existing HTTPRoute) bool { return existing.PagePurpose == PageInstanceConfig }) {
 			return errors.New("an adapter can declare only one instance_config page")
 		}
 	default:
@@ -142,7 +183,7 @@ func (s *HTTPState) checkRoute(route HTTPRoute) error {
 	}
 
 	// 3. Reject duplicate methods and paths within the component, including its subplugins.
-	for _, existing := range s.routes {
+	for _, existing := range routes {
 		if existing.Method == route.Method && existing.Path == route.Path {
 			return errors.New("method and path registered twice")
 		}

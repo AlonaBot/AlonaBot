@@ -52,6 +52,8 @@
 
 ### Changed
 
+- **SDK source API change.** Replace `p.Tool(tool.Descriptor{...})` with `p.Tool(name).Description(text).Handle(fn)` and move other metadata to chain methods. Replace `p.HTTP(web.Route{...})` with `p.HTTP(method, path).Handle(handler)` and set authentication and page metadata before `Handle`. Replace `plugintest.Start(t, plugintest.Plugin(p), ...)` with `plugintest.New(t).Plugin(p)...Start()`, calling the former options as builder methods. Rebuild the affected components.
+
 - **Button permission behavior change.** Buttons now inherit their subplugin's default permission when none is set, including buttons that start continuations. This can restrict buttons that previously accepted clicks from anyone. To keep a button open to everyone, set `.Permission(permission.Anyone)` on its builder. See [subplugin default permissions](../../docs/agent/development/route-registration.md#子插件的缺省权限).
 
 - **Admin API major version 2** (`admin_api_major: 2`). Use `/api/v2/` for management requests and `/api/auth/` for login. Profile assignments, access lists, and chat directory deletion use a single session ID. Pass that ID as the final argument to `profile assign` and `profile unassign`, or as `--to '<sid>'` to `adapter call <operation>`. Account operations still take an instance. [Update older WebUI packages with the CLI](../../docs/agent/reference/management/install.md#更新旧-webui) and see the [request migration examples](../../docs/agent/reference/management/api.md#管理会话与迁移到-v2).

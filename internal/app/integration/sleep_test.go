@@ -18,7 +18,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 	taskapi "github.com/AlonaBot/AlonaBot/sdk/task"
 	toolapi "github.com/AlonaBot/AlonaBot/sdk/tool"
-	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
 const sleeperID = "sleeper"
@@ -49,7 +48,7 @@ func sleeperPlugin() *sdk.Plugin {
 	p.RPC(rpc.JSON[note, note](sleeperID + "/run")).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, in note) (note, error) {
 		return in, record(c, "service")
 	})
-	p.Tool(toolapi.Descriptor{Name: "echo", Description: "Echo the value", Access: toolapi.AccessPublic}).
+	p.Tool("echo").Description("Echo the value").Access(toolapi.AccessPublic).
 		Handle(func(c *sdk.ToolContext, in note) (note, error) { return in, record(c, "tool") })
 	p.OnTask(remind).Handle(func(c *sdk.TaskContext, args reminder) error {
 		if err := record(c, "task"); err != nil {
@@ -75,14 +74,14 @@ func sleeperPlugin() *sdk.Plugin {
 		err = db.QueryRowContext(c, "SELECT count(*), count(DISTINCT kind) FROM events WHERE kind GLOB ?", kind).Scan(&count, &distinct)
 		return message.Text(fmt.Sprintf("%d of %d", count, distinct)), err
 	})
-	p.HTTP(web.Route{Method: http.MethodGet, Path: "/probe", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/probe").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		index := r.URL.Query().Get("index")
 		if err := record(r.Context(), "http "+index); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		_, _ = w.Write([]byte(index))
-	})})
+	}))
 	return p
 }
 
