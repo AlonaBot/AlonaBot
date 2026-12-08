@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -35,7 +36,7 @@ func (p *Policy) CheckSessionAccess(ctx context.Context, target *pb.Target) *pb.
 	if target.GetChatId() == "" {
 		return nil
 	}
-	denied, err := p.store.HasGlobalDeny(ctx, state.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
+	denied, err := p.store.Policy.HasGlobalDeny(ctx, policy.GlobalDeny{Kind: string(DenyChat), AdapterID: target.GetAdapterId(), SubjectID: target.GetChatId()})
 	if err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read chat deny: " + err.Error()}
 	}
@@ -43,7 +44,7 @@ func (p *Policy) CheckSessionAccess(ctx context.Context, target *pb.Target) *pb.
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "target chat is globally denied"}
 	}
 
-	denied, err = profile.SessionDenied(ctx, p.store, target)
+	denied, err = profile.SessionDenied(ctx, p.store.Profile, target)
 	if err != nil {
 		return &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "read profile session access: " + err.Error()}
 	}

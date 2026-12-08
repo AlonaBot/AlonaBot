@@ -7,7 +7,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
 const (
@@ -28,7 +28,7 @@ func (s *Service) SessionAccess(ctx context.Context, id string) (SessionAccess, 
 	if _, err := s.find(id); err != nil {
 		return SessionAccess{}, err
 	}
-	row, err := s.opt.Store.ProfileSessionAccess(ctx, id)
+	row, err := s.opt.Store.Profile.SessionAccess(ctx, id)
 	if err != nil {
 		return SessionAccess{}, err
 	}
@@ -60,7 +60,7 @@ func (s *Service) PutSessionAccess(ctx context.Context, id string, access Sessio
 
 	// 2. 校验条目并按首次出现的顺序去重，形成完整替换列表。
 	unique := make(map[string]bool, len(access.Sessions))
-	sessions := make([]state.ProfileSession, 0, len(access.Sessions))
+	sessions := make([]profile.Session, 0, len(access.Sessions))
 	settings := s.opt.Settings.Settings()
 	for _, session := range access.Sessions {
 		instance, _, _, _, err := message.ParseSID(session)
@@ -72,21 +72,21 @@ func (s *Service) PutSessionAccess(ctx context.Context, id string, access Sessio
 		}
 
 		if !unique[session] {
-			sessions = append(sessions, state.ProfileSession{Instance: instance, Session: session})
+			sessions = append(sessions, profile.Session{Instance: instance, Session: session})
 			unique[session] = true
 		}
 	}
 
 	// 3. 将模式和完整列表一起交给状态库保存。
-	return s.opt.Store.PutProfileSessionAccess(ctx, state.ProfileSessionAccess{ProfileID: id, Mode: access.Mode, Sessions: sessions})
+	return s.opt.Store.Profile.PutSessionAccess(ctx, profile.SessionAccess{ProfileID: id, Mode: access.Mode, Sessions: sessions})
 }
 
 // SessionDenied 判断可信目标是否被它实际选中的配置文件拒绝。
-func SessionDenied(ctx context.Context, store *state.Store, target *pb.Target) (bool, error) {
+func SessionDenied(ctx context.Context, store *profile.Store, target *pb.Target) (bool, error) {
 	if target.GetChatId() == "" {
 		return false, nil
 	}
-	entry := state.ProfileSession{Instance: target.GetAdapterInstanceId(), Session: TargetSession(target)}
+	entry := profile.Session{Instance: target.GetAdapterInstanceId(), Session: TargetSession(target)}
 	access, err := store.SessionProfileAccess(ctx, entry.Instance, entry.Session, Default)
 	if err != nil {
 		return false, err

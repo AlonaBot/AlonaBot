@@ -13,6 +13,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -57,7 +58,7 @@ func (s *Service) Overrides(pluginID string) map[string]map[string]json.RawMessa
 }
 
 // effectiveOverrides 投影指定插件实际下发的非默认配置文件覆盖，省略空配置文件。
-func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []state.ProfileOverride) map[string]map[string]json.RawMessage {
+func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []profile.Override) map[string]map[string]json.RawMessage {
 	result := map[string]map[string]json.RawMessage{}
 	for _, row := range rows {
 		value := json.RawMessage(row.Value)
@@ -73,15 +74,15 @@ func effectiveOverrides(schema *configschema.Schema, pluginID string, rows []sta
 }
 
 // OverrideValidator 绑定当前 Schema，返回只读取候选覆盖行的插件预算校验回调。
-func OverrideValidator(pluginID string, schema *configschema.Schema) state.ProfileOverrideValidator {
-	return func(rows []state.ProfileOverride) error {
+func OverrideValidator(pluginID string, schema *configschema.Schema) profile.OverrideValidator {
+	return func(rows []profile.Override) error {
 		return checkOverridesLimit(effectiveOverrides(schema, pluginID, rows))
 	}
 }
 
 // validateCopiedOverrides 按插件校验事务中实际复制后的覆盖全集。
-func (s *Service) validateCopiedOverrides(rows []state.ProfileOverride) error {
-	byPlugin := make(map[string][]state.ProfileOverride)
+func (s *Service) validateCopiedOverrides(rows []profile.Override) error {
+	byPlugin := make(map[string][]profile.Override)
 	for _, row := range rows {
 		byPlugin[row.PluginID] = append(byPlugin[row.PluginID], row)
 	}
@@ -190,7 +191,7 @@ func (s *Service) PatchPlugin(ctx context.Context, id, pluginID string, patch Pl
 	}
 
 	// 2. 与开关一起提交覆盖，并在事务内校验插件的完整有效集合。
-	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, patch.Enabled, normalized, OverrideValidator(pluginID, schema)); err != nil {
+	if err := s.opt.Store.Profile.PatchPlugin(ctx, id, pluginID, patch.Enabled, normalized, OverrideValidator(pluginID, schema)); err != nil {
 		return err
 	}
 
@@ -229,7 +230,7 @@ func (s *Service) Prune(ctx context.Context, id, pluginID string) ([]string, err
 			}
 		}
 	}
-	if err := s.opt.Store.PatchProfilePlugin(ctx, id, pluginID, nil, values, nil); err != nil {
+	if err := s.opt.Store.Profile.PatchPlugin(ctx, id, pluginID, nil, values, nil); err != nil {
 		return nil, err
 	}
 	return removed, s.refreshAfterCommit(ctx)

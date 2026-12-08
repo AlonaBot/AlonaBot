@@ -1,4 +1,4 @@
-package state
+package schedule
 
 import (
 	"context"

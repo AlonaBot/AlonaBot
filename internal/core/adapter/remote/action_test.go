@@ -28,7 +28,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	store, spec, _ := setup(t)
 	spec.ExtraEnv[helperEnv] = "actions"
 	registry := adapter.NewRegistry()
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store, Registry: registry, Sink: &eventSink{}})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}})
 	mux := router.NewMux()
 	process.Services(mux)
 	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)

@@ -27,13 +27,13 @@ func TestLocalBootstrap(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	token, err := adminauth.InitToken(t.Context(), st, dir)
+	token, err := adminauth.InitToken(t.Context(), st.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	base, _ := url.Parse("http://localhost:7650")
 	var mux *http.ServeMux
-	rebuild := func() { mux = http.NewServeMux(); adminauth.New(st, time.Now, base, dir).Routes(mux) }
+	rebuild := func() { mux = http.NewServeMux(); adminauth.New(st.Admin, time.Now, base, dir).Routes(mux) }
 	rebuild()
 	call := func(path string, cookie *http.Cookie, csrf, remote, host, origin, forwarded string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -111,7 +111,7 @@ func TestLocalBootstrap(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(raw)) != token {
 		t.Fatalf("persisted token: %v", err)
 	}
-	rotated, err := adminauth.ResetToken(t.Context(), st, dir)
+	rotated, err := adminauth.ResetToken(t.Context(), st.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

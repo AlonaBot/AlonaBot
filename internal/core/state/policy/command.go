@@ -1,4 +1,4 @@
-package state
+package policy
 
 import (
 	"context"
@@ -10,17 +10,15 @@ import (
 )
 
 const (
-	columnScope       = "scope"
-	columnAdapterID   = "adapter_id"
-	columnDenyKind    = "kind"
-	columnSubjectID   = "subject_id"
-	columnNames       = "names"
-	columnPermissions = "permissions"
-	columnEnabled     = "enabled"
+	columnScope     = "scope"
+	columnAdapterID = "adapter_id"
+	columnDenyKind  = "kind"
+	columnSubjectID = "subject_id"
+	columnNames     = "names"
 )
 
-// CommandPolicy 保存插件一个作用域的显式覆盖；Scope 的编码由策略服务定义。
-type CommandPolicy struct {
+// Command 保存插件一个作用域的显式覆盖；Scope 的编码由策略服务定义。
+type Command struct {
 	PluginID    string     `gorm:"column:plugin_id;primaryKey"`
 	Scope       string     `gorm:"column:scope;primaryKey"`
 	Permissions []string   `gorm:"column:permissions;serializer:json"` // nil 为 NULL，空切片为 []
@@ -29,7 +27,7 @@ type CommandPolicy struct {
 }
 
 // TableName 指定命令策略表。
-func (CommandPolicy) TableName() string { return "command_policy" }
+func (Command) TableName() string { return "command_policy" }
 
 // GlobalDeny 保存 Adapter 作用域中的用户或会话禁止；Kind 由策略服务校验。
 type GlobalDeny struct {
@@ -41,10 +39,10 @@ type GlobalDeny struct {
 // TableName 指定全局禁止表。
 func (GlobalDeny) TableName() string { return "global_deny" }
 
-// PutCommandPolicy 保存权限与启用覆盖，保留命令名；调用方负责作用域和权限名校验。
+// PutCommand 保存权限与启用覆盖，保留命令名；调用方负责作用域和权限名校验。
 // 三列均为 nil 时在同一事务内删除空行，失败时整体回滚。
-func (s *Store) PutCommandPolicy(ctx context.Context, row CommandPolicy) error {
-	return s.updateCommandPolicy(ctx, row.PluginID, row.Scope, func(stored *CommandPolicy) {
+func (s *Store) PutCommand(ctx context.Context, row Command) error {
+	return s.updateCommand(ctx, row.PluginID, row.Scope, func(stored *Command) {
 		stored.Permissions, stored.Enabled = row.Permissions, row.Enabled
 	})
 }
@@ -52,54 +50,45 @@ func (s *Store) PutCommandPolicy(ctx context.Context, row CommandPolicy) error {
 // PutCommandNames 只保存命令名覆盖；names 为 nil 时清空该列。
 // 三列均为 nil 时在同一事务内删除空行，失败时整体回滚。
 func (s *Store) PutCommandNames(ctx context.Context, pluginID, scope string, names [][]string) error {
-	return s.updateCommandPolicy(ctx, pluginID, scope, func(stored *CommandPolicy) { stored.Names = names })
+	return s.updateCommand(ctx, pluginID, scope, func(stored *Command) { stored.Names = names })
 }
 
-// updateCommandPolicy 在事务内读取当前命令覆盖并保存修改，保留同一记录的其他字段。
-func (s *Store) updateCommandPolicy(ctx context.Context, pluginID, scope string, update func(*CommandPolicy)) error {
+// updateCommand 在事务内读取当前命令覆盖并保存修改，保留同一记录的其他字段。
+func (s *Store) updateCommand(ctx context.Context, pluginID, scope string, update func(*Command)) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		row := CommandPolicy{PluginID: pluginID, Scope: scope}
+		row := Command{PluginID: pluginID, Scope: scope}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return err
 		}
-		if err := tx.Where(commandPolicyKey(pluginID, scope)).Take(&row).Error; err != nil {
+		if err := tx.Where(commandKey(pluginID, scope)).Take(&row).Error; err != nil {
 			return err
 		}
 		update(&row)
 		if row.Permissions == nil && row.Enabled == nil && row.Names == nil {
-			return tx.Where(commandPolicyKey(pluginID, scope)).Delete(&CommandPolicy{}).Error
+			return tx.Where(commandKey(pluginID, scope)).Delete(&Command{}).Error
 		}
 		return tx.Save(&row).Error
 	})
 }
 
-// DeleteCommandPolicy 按主键幂等删除权限、启用与命令名均未覆盖的行。
-func (s *Store) DeleteCommandPolicy(ctx context.Context, pluginID, scope string) error {
-	return s.db.WithContext(ctx).Where(commandPolicyKey(pluginID, scope)).Where(clause.And(
-		clause.Eq{Column: columnPermissions, Value: nil},
-		clause.Eq{Column: columnEnabled, Value: nil},
-		clause.Eq{Column: columnNames, Value: nil},
-	)).Delete(&CommandPolicy{}).Error
-}
-
 // AllCommandNames 读取全部带命令名覆盖的策略行。
-func (s *Store) AllCommandNames(ctx context.Context) ([]CommandPolicy, error) {
-	var rows []CommandPolicy
+func (s *Store) AllCommandNames(ctx context.Context) ([]Command, error) {
+	var rows []Command
 	err := s.db.WithContext(ctx).Where(clause.Neq{Column: columnNames, Value: nil}).Find(&rows).Error
 	return rows, err
 }
 
-// CommandPolicies 读取插件全部覆盖；排序由策略服务按作用域语义完成。
-func (s *Store) CommandPolicies(ctx context.Context, pluginID string) ([]CommandPolicy, error) {
-	var rows []CommandPolicy
+// Commands 读取插件全部覆盖；排序由策略服务按作用域语义完成。
+func (s *Store) Commands(ctx context.Context, pluginID string) ([]Command, error) {
+	var rows []Command
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}).Find(&rows).Error
 	return rows, err
 }
 
-// CommandPolicySnapshot 在一个只读事务中检查 subjects 的禁止状态并读取插件覆盖。
+// CommandSnapshot 在一个只读事务中检查 subjects 的禁止状态并读取插件覆盖。
 // subjects 只包含实际存在的 Actor 与 Target；命中任一禁止时返回 true，无需读取覆盖。
-func (s *Store) CommandPolicySnapshot(ctx context.Context, pluginID string, subjects []GlobalDeny) ([]CommandPolicy, bool, error) {
-	var rows []CommandPolicy
+func (s *Store) CommandSnapshot(ctx context.Context, pluginID string, subjects []GlobalDeny) ([]Command, bool, error) {
+	var rows []Command
 	var denied bool
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 禁止判定先于策略，全部查询复用事务连接及同一快照。
@@ -149,8 +138,8 @@ func hasGlobalDeny(db *gorm.DB, row GlobalDeny) (bool, error) {
 	return count > 0, err
 }
 
-// commandPolicyKey 使用显式等值条件匹配组件与作用域，保留零值键的精确语义。
-func commandPolicyKey(pluginID, scope string) clause.Expression {
+// commandKey 使用显式等值条件匹配组件与作用域，保留零值键的精确语义。
+func commandKey(pluginID, scope string) clause.Expression {
 	return clause.And(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}, clause.Eq{Column: columnScope, Value: scope})
 }
 

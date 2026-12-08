@@ -1,6 +1,6 @@
 // Package conversation 提供按插件身份隔离的 Agent 会话存储服务。
 //
-// 插件请求经 router.Mux 绑定的 Caller 取得身份；管理层直接调用 List、Clear、Purge。
+// 插件请求经 router.Mux 绑定的 Caller 取得身份，管理层直接调用 List 和 Clear。
 // list 分批读取状态库并按帧预算分页，条目原样保存。
 package conversation
 
@@ -13,7 +13,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -29,10 +29,10 @@ const (
 var invalidKeyMessage = fmt.Sprintf("conversation key must be 1 to %d bytes of valid UTF-8", maxKeyBytes)
 
 // Service 经 Core 状态库保存会话，插件身份由注册的 Mux 提供。
-type Service struct{ store *state.Store }
+type Service struct{ store *conversation.Store }
 
 // New 创建会话服务。
-func New(store *state.Store) *Service { return &Service{store: store} }
+func New(store *conversation.Store) *Service { return &Service{store: store} }
 
 // Register 将三个会话固定服务注册到 m。
 func (s *Service) Register(m *router.Mux) {
@@ -42,8 +42,8 @@ func (s *Service) Register(m *router.Mux) {
 }
 
 // List 按会话键字典序列出插件的会话摘要。
-func (s *Service) List(ctx context.Context, pluginID string) ([]state.ConversationSummary, error) {
-	return s.store.Conversations(ctx, pluginID)
+func (s *Service) List(ctx context.Context, pluginID string) ([]conversation.Summary, error) {
+	return s.store.Summaries(ctx, pluginID)
 }
 
 // Clear 删除指定插件的指定会话条目。
@@ -51,12 +51,7 @@ func (s *Service) Clear(ctx context.Context, pluginID, key string) error {
 	if !ValidKey(key) {
 		return errors.New(invalidKeyMessage)
 	}
-	return s.store.ClearConversation(ctx, pluginID, key)
-}
-
-// Purge 删除指定插件的全部会话条目。
-func (s *Service) Purge(ctx context.Context, pluginID string) error {
-	return s.store.PurgeConversations(ctx, pluginID)
+	return s.store.Clear(ctx, pluginID, key)
 }
 
 // decode 核对载荷编码、Schema 与版本，再将请求解码到 request。
@@ -109,7 +104,7 @@ func (s *Service) append(ctx context.Context, caller router.Caller, in *wire.Inb
 	}
 
 	// 2. 身份只取自 Mux，在单个事务中按请求顺序追加。
-	lastSeq, err := s.store.AppendConversation(ctx, caller.PluginID, request.ConversationKey, request.EntriesJson)
+	lastSeq, err := s.store.Append(ctx, caller.PluginID, request.ConversationKey, request.EntriesJson)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "append conversation: "+err.Error())
 	}
@@ -132,7 +127,7 @@ func (s *Service) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 2. 每批固定条数，逐条计入 repeated 消息的 tag、长度前缀和内容。
 	for {
-		entries, err := s.store.ListConversation(ctx, caller.PluginID, request.ConversationKey, fromSeq, readBatchEntries)
+		entries, err := s.store.List(ctx, caller.PluginID, request.ConversationKey, fromSeq, readBatchEntries)
 		if err != nil {
 			return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "list conversation: "+err.Error())
 		}
@@ -162,7 +157,7 @@ func (s *Service) clear(ctx context.Context, caller router.Caller, in *wire.Inbo
 	if !ValidKey(request.ConversationKey) {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, invalidKeyMessage)
 	}
-	if err := s.store.ClearConversation(ctx, caller.PluginID, request.ConversationKey); err != nil {
+	if err := s.store.Clear(ctx, caller.PluginID, request.ConversationKey); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "clear conversation: "+err.Error())
 	}
 	return response(&pb.ConversationClearResponse{})

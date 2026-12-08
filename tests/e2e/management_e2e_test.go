@@ -159,7 +159,7 @@ func TestManagementFlow(t *testing.T) {
 	stopTestCore(t, c)
 	store := recoveryStore(t, dir)
 	newButtons := func() *buttons.Service {
-		return buttons.New(store, time.Now, time.Hour, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
+		return buttons.New(store.Button, time.Now, time.Hour, func(pluginID string) (string, []*pb.RouteDescriptor, bool) {
 			active, err := store.Active(t.Context(), pluginID)
 			if err != nil {
 				t.Fatal(err)

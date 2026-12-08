@@ -834,7 +834,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		spec.ExtraEnv[faultEnv] = "schedule-http-live"
 		restartLogs := &logBuf{}
 		spec.Log = restartLogs
-		savedJobs, err := store.Jobs(context.Background(), "demo")
+		savedJobs, err := store.Schedule.Jobs(context.Background(), "demo")
 		if err != nil || len(savedJobs) != 1 {
 			t.Fatalf("saved jobs before restart = %v, err = %v", savedJobs, err)
 		}

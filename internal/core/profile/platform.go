@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
 // Reply 按键保存回复覆盖；nil 跟随 default。
@@ -99,7 +99,7 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	if err != nil {
 		return err
 	}
-	if err := s.opt.Store.PutProfilePlatform(ctx, state.ProfilePlatform{ProfileID: id, Settings: string(raw)}); err != nil {
+	if err := s.opt.Store.Profile.PutPlatform(ctx, profile.Platform{ProfileID: id, Settings: string(raw)}); err != nil {
 		return err
 	}
 

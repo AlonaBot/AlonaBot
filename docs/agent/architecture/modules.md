@@ -13,6 +13,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/development`）、安装与预检（归 `internal/core/packages`） |
 | `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/llm`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包与这些子包共用的注册状态在 `sdk/internal/registry`；runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/llm` 提供 Generate/GenerateStream，`sdk/agent` 提供 Run/RunStream，`sdk/agent/hook` 与 `sdk/agent/goal` 提供 Agent 钩子声明和持久目标契约 | Core 状态库、管理凭证、其他插件 |
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、服务、调度、HTTP、配置、管理 | 平台协议细节（交 adapters）、插件进程内逻辑 |
+| `internal/core/state/` | 打开状态库并装配各业务 Store，持有组件记录及跨包事务 | 调用方的业务准入和运行时编排 |
 | `internal/core/runtime/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，向在线 Session 下发配置文件覆盖，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
 | `internal/core/profile/` | 配置文件快照、指派、覆盖校验和管理写入；读取派发准入、消息过滤、工具策略和平台设置，生成 Bootstrap 覆盖 | Session 通信（归 `runtime`）、派发与唤醒 |
 | `internal/app/` | 装配 Core、管理 HTTP 和静态 WebUI，验证运行依赖并将开发描述交给 runtime；维护 Core 的停机结果和进程级重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
@@ -67,7 +68,7 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 组件 changelog由 `internal/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/core/manage` 通过 `GET /api/v2/packages/{id}/changelog` 读取当前安装包，通过 `GET /api/v2/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
 
-`p.Tool(descriptor).Handle(fn)` 为根插件或子插件登记独立工具，二者共享短名空间，回调保留子插件配置作用域。`internal/generate` 为工具的具名输入输出类型生成 JSON Schema，工具目录与提供方使用同一份输入 Schema。`sdk/tool.List` 通过 `Info.Effect` 返回声明的副作用类别，Agent 将 MCP 注解换算后的类别交给 `sdk/tool.Authorize`。`internal/core/tool` 合并声明、确认记录与策略覆盖；管理层批量写入时先持有 catalog 锁，再按组件 ID 顺序取锁，与安装替换使用同一锁层级。`Catalog.SetPolicy(ctx, rows ...state.ToolPolicy)` 调用 `Store.SetToolPolicy(ctx, rows ...ToolPolicy)`，由状态库在同一事务内保存或删除覆盖。
+`p.Tool(descriptor).Handle(fn)` 为根插件或子插件登记独立工具，二者共享短名空间，回调保留子插件配置作用域。`internal/generate` 为工具的具名输入输出类型生成 JSON Schema，工具目录与提供方使用同一份输入 Schema。`sdk/tool.List` 通过 `Info.Effect` 返回声明的副作用类别，Agent 将 MCP 注解换算后的类别交给 `sdk/tool.Authorize`。`internal/core/tool` 合并声明、确认记录与策略覆盖；管理层批量写入时先持有 catalog 锁，再按组件 ID 顺序取锁，与安装替换使用同一锁层级。`Catalog.SetPolicy` 将 `state/policy.Tool` 交给 `state.Store.SetToolPolicy`，在同一事务内核对安装记录并保存或删除覆盖。
 
 `Catalog.SetProfile` 从可信父调用取得操作所属配置文件，工具列表、调用、操作策略查询与确认共用策略计算。优先级依次为配置文件的插件开关、非默认配置文件覆盖、全局 `tool_policy` 与声明缺省值。在途工具确认沿用接纳时的策略快照。独立工具通过 Broker 继承父调用权限、Actor、Target、取消与期限，并保留结果与错误。Router 在绑定锁内登记操作同步与确认记录，并一次读取同代次路由与操作供管理查询。工具与 RPC 共用在线及可唤醒路由来源。全局与默认配置文件的工具策略批量写入共用事务、catalog 锁和组件锁顺序。
 

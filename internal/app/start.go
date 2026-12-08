@@ -440,7 +440,7 @@ func (s *startup) configureStartupLogging() error {
 
 // prepareStartupAuthentication 准备首次登录凭证，并把现有凭证交给已登记的同进程套件。
 func (s *startup) prepareStartupAuthentication(ctx context.Context) error {
-	if err := adminauth.FirstToken(ctx, s.core.store, s.dir); err != nil {
+	if err := adminauth.FirstToken(ctx, s.core.store.Admin, s.dir); err != nil {
 		return err
 	}
 
@@ -543,7 +543,7 @@ func (s *startup) prepareManagement(ctx context.Context) error {
 	c := s.core
 
 	// 1. 建立管理写入门禁，设置发布在启动回收前由启动流程独占。
-	s.authentication = adminauth.New(c.store, time.Now, s.baseURL, s.dir)
+	s.authentication = adminauth.New(c.store.Admin, time.Now, s.baseURL, s.dir)
 	s.adminMux = http.NewServeMux()
 	s.authentication.Routes(s.adminMux)
 	s.managementReady = make(chan struct{})

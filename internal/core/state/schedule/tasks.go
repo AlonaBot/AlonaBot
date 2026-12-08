@@ -1,4 +1,4 @@
-package state
+package schedule
 
 import (
 	"context"
@@ -122,4 +122,26 @@ func (s *Store) DeleteTask(ctx context.Context, pluginID, name, key string) erro
 		}
 		return nil
 	})
+}
+
+// PurgePlugin 清除卸载插件的动态任务与静态调度状态；预览时只列出存在匹配记录的表。
+func PurgePlugin(db *gorm.DB, pluginID string, preview bool) ([]string, error) {
+	owned := clause.Eq{Column: database.ColumnPluginID, Value: pluginID}
+	var names []string
+	for _, model := range []interface{ TableName() string }{&dynamicTask{}, &scheduledJob{}} {
+		if !preview {
+			if err := db.Where(owned).Delete(model).Error; err != nil {
+				return nil, err
+			}
+			continue
+		}
+		var count int64
+		if err := db.Model(model).Where(owned).Count(&count).Error; err != nil {
+			return nil, err
+		}
+		if count > 0 {
+			names = append(names, model.TableName())
+		}
+	}
+	return names, nil
 }

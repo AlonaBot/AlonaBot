@@ -8,12 +8,13 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 const tokenBytes = 32
@@ -25,16 +26,16 @@ const FirstTokenFile = "admin_token"
 var ErrNotInitialized = errors.New("admin token is not initialized")
 
 // InitToken 初始化并持久保存管理 token；已有凭据时保留原值。
-func InitToken(ctx context.Context, st *state.Store, dataDir string) (string, error) {
+func InitToken(ctx context.Context, st *admin.Store, dataDir string) (string, error) {
 	return persistToken(dataDir, func(token string) error {
 		digest := sha256.Sum256([]byte(token))
-		return st.InitAdminToken(ctx, digest[:], time.Now().UnixMilli())
+		return st.InitToken(ctx, digest[:], time.Now().UnixMilli())
 	})
 }
 
 // FirstToken 在首次启动时保存凭据；已有摘要而文件缺失时保留摘要并提示显式 reset。
-func FirstToken(ctx context.Context, st *state.Store, dataDir string) error {
-	if _, err := st.AdminCredential(ctx); err == nil {
+func FirstToken(ctx context.Context, st *admin.Store, dataDir string) error {
+	if _, err := st.Credential(ctx); err == nil {
 		if _, err := os.Stat(filepath.Join(dataDir, FirstTokenFile)); errors.Is(err, os.ErrNotExist) {
 			slog.Warn("The admin token file is missing; run admin-token reset explicitly")
 		} else if err != nil {
@@ -52,10 +53,10 @@ func FirstToken(ctx context.Context, st *state.Store, dataDir string) error {
 }
 
 // ResetToken 保存新凭据、递增代次并撤销旧会话；失败时恢复旧文件。
-func ResetToken(ctx context.Context, st *state.Store, dataDir string) (string, error) {
+func ResetToken(ctx context.Context, st *admin.Store, dataDir string) (string, error) {
 	return persistToken(dataDir, func(token string) error {
 		digest := sha256.Sum256([]byte(token))
-		err := st.ResetAdminToken(ctx, digest[:], time.Now().UnixMilli())
+		err := st.ResetToken(ctx, digest[:], time.Now().UnixMilli())
 		if errors.Is(err, database.ErrNotFound) {
 			return ErrNotInitialized
 		}

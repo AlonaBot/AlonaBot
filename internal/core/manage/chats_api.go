@@ -9,7 +9,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 )
 
 const defaultChatLimit = 50
@@ -51,7 +51,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	limit = min(limit, s.opt.Options.PageSize()*chatPageMultiplier)
 
 	// 2. 使用状态库的 Unicode 搜索和排序取得全部匹配，以便报告准确的 Total。
-	chats, _, err := s.opt.Store.Chats(r.Context(), state.ChatQuery{Search: query.Get("q"), AdapterID: query.Get("adapter_id"), ChatType: chatType})
+	chats, _, err := s.opt.Store.Chat.List(r.Context(), chat.Query{Search: query.Get("q"), AdapterID: query.Get("adapter_id"), ChatType: chatType})
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -91,7 +91,7 @@ func (s *Service) deleteChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := state.ChatKey{InstanceID: target.AdapterInstanceId, ChatID: target.ChatId}
+	key := chat.Key{InstanceID: target.AdapterInstanceId, ChatID: target.ChatId}
 	if err := s.opt.Store.DeleteChat(r.Context(), key, session); err != nil {
 		respond(w, nil, err)
 		return

@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
@@ -34,7 +34,7 @@ const (
 // 构造后只读取配置；credentials 串行化令牌校验、会话创建与令牌替换。
 type Auth struct {
 	credentials    sync.Mutex
-	store          *state.Store
+	store          *admin.Store
 	now            func() time.Time
 	baseURL        url.URL
 	secure         bool
@@ -44,7 +44,7 @@ type Auth struct {
 // New 使用已校验的管理 Base URL 构造认证入口。
 // HTTPS 决定 Cookie 的 Secure 属性与 __Host- 前缀；now 提供会话时钟。
 // dataDir 下的凭据文件供本机 CLI 和首次领取读取。
-func New(st *state.Store, now func() time.Time, adminBaseURL *url.URL, dataDir string) *Auth {
+func New(st *admin.Store, now func() time.Time, adminBaseURL *url.URL, dataDir string) *Auth {
 	return &Auth{store: st, now: now, baseURL: *adminBaseURL, secure: adminBaseURL.Scheme == "https", firstTokenPath: filepath.Join(dataDir, FirstTokenFile)}
 }
 
@@ -199,8 +199,8 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 	if input.Remember {
 		lifetime = rememberLifetime
 	}
-	session := state.AdminSession{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(lifetime).UnixMilli()}
-	if err := a.store.CreateAdminSession(r.Context(), session, now.UnixMilli()); err != nil {
+	session := admin.Session{SessionID: randomToken(), CSRFToken: randomToken(), AuthGeneration: credential.AuthGeneration, ExpiresAt: now.Add(lifetime).UnixMilli()}
+	if err := a.store.CreateSession(r.Context(), session, now.UnixMilli()); err != nil {
 		a.loginFailed(r)
 		a.respondError(w, err)
 		return
@@ -221,7 +221,7 @@ func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
 // logout 删除当前 Cookie 对应的会话。删除失败时保留 Cookie 并返回错误。
 func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(a.cookieName()); err == nil && cookie.Value != "" {
-		if err := a.store.DeleteAdminSession(r.Context(), cookie.Value); err != nil {
+		if err := a.store.DeleteSession(r.Context(), cookie.Value); err != nil {
 			a.respondError(w, err)
 			return
 		}
@@ -233,8 +233,8 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // credential 读取当前管理凭证，未初始化时返回 ErrNotInitialized。
-func (a *Auth) credential(ctx context.Context) (state.AdminCredential, error) {
-	credential, err := a.store.AdminCredential(ctx)
+func (a *Auth) credential(ctx context.Context) (admin.Credential, error) {
+	credential, err := a.store.Credential(ctx)
 	if errors.Is(err, database.ErrNotFound) {
 		return credential, ErrNotInitialized
 	}
@@ -242,7 +242,7 @@ func (a *Auth) credential(ctx context.Context) (state.AdminCredential, error) {
 }
 
 // authorized 优先验证 Bearer 凭证，再验证当前代次的 Cookie 会话及写请求的来源和 CSRF。
-func (a *Auth) authorized(r *http.Request, credential state.AdminCredential) (bool, error) {
+func (a *Auth) authorized(r *http.Request, credential admin.Credential) (bool, error) {
 	scheme, token, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if found && strings.EqualFold(scheme, "Bearer") && matchesToken(token, credential.TokenSHA256) {
 		return true, nil
@@ -258,17 +258,17 @@ func (a *Auth) authorized(r *http.Request, credential state.AdminCredential) (bo
 }
 
 // cookieSession 用管理 Cookie 查询指定凭证代次的会话，缺少 Cookie 时返回未找到。
-func (a *Auth) cookieSession(r *http.Request, generation int64) (state.AdminSession, bool, error) {
+func (a *Auth) cookieSession(r *http.Request, generation int64) (admin.Session, bool, error) {
 	cookie, err := r.Cookie(a.cookieName())
 	if err != nil || cookie.Value == "" {
-		return state.AdminSession{}, false, nil
+		return admin.Session{}, false, nil
 	}
 	return a.session(r.Context(), cookie.Value, generation)
 }
 
 // session 读取指定管理会话，已过期或代次不符时返回无效。
-func (a *Auth) session(ctx context.Context, id string, generation int64) (state.AdminSession, bool, error) {
-	session, err := a.store.AdminSession(ctx, id)
+func (a *Auth) session(ctx context.Context, id string, generation int64) (admin.Session, bool, error) {
+	session, err := a.store.Session(ctx, id)
 	if errors.Is(err, database.ErrNotFound) {
 		return session, false, nil
 	}

@@ -54,7 +54,7 @@ func (s *Service) Assign(ctx context.Context, instance, session string, profileI
 		}
 		id = *profileID
 	}
-	if err := s.opt.Store.AssignProfile(ctx, instance, session, id); err != nil {
+	if err := s.opt.Store.Profile.Assign(ctx, instance, session, id); err != nil {
 		return err
 	}
 	return s.refreshAfterCommit(ctx)

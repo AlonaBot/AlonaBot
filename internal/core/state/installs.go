@@ -9,7 +9,12 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/conversation"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -211,9 +216,21 @@ func (s *Store) SetPublisherKeyID(ctx context.Context, id, key string) error {
 	})
 }
 
-type cleanupObject struct {
-	model     interface{ TableName() string }
-	condition clause.Expression
+// cleanupObject 清除一组卸载记录，预览时仅返回有记录的表名。
+type cleanupObject func(db *gorm.DB, preview bool) ([]string, error)
+
+// cleanupRows 将组件表的删除条件复用于清理预览。
+func cleanupRows(model interface{ TableName() string }, condition clause.Expression) cleanupObject {
+	return func(db *gorm.DB, preview bool) ([]string, error) {
+		if !preview {
+			return nil, db.Where(condition).Delete(model).Error
+		}
+		var count int64
+		if err := db.Model(model).Where(condition).Count(&count).Error; err != nil || count == 0 {
+			return nil, err
+		}
+		return []string{model.TableName()}, nil
+	}
 }
 
 // cleanupObjects 集中列出卸载清理对象；数据与配置的删除、预览使用同一份清单。
@@ -235,25 +252,37 @@ func cleanupObjects(db *gorm.DB, id string, all bool) ([]cleanupObject, error) {
 	}
 
 	// 2. 收集运行关联和角色专属对象，代次引用排在代次本身之前。
-	objects := []cleanupObject{{&activeConfig{}, owned}, {&ConfigOperation{}, owned}, {&ConfigRevision{}, owned}, {&journalRecord{}, owned}, {&routeSnapshotRecord{}, owned}, {&ButtonToken{}, owned}, {&conversationEntry{}, owned}, {&adapterCursor{}, owned}, {&dynamicTask{}, owned}, {&scheduledJob{}, owned}}
+	objects := []cleanupObject{
+		cleanupRows(&activeConfig{}, owned),
+		cleanupRows(&ConfigOperation{}, owned),
+		cleanupRows(&ConfigRevision{}, owned),
+		cleanupRows(&journalRecord{}, owned),
+		cleanupRows(&routeSnapshotRecord{}, owned),
+		func(db *gorm.DB, preview bool) ([]string, error) { return button.PurgePlugin(db, id, preview) },
+		func(db *gorm.DB, preview bool) ([]string, error) { return conversation.PurgePlugin(db, id, preview) },
+		func(db *gorm.DB, preview bool) ([]string, error) { return chat.PurgePluginCursors(db, id, preview) },
+		func(db *gorm.DB, preview bool) ([]string, error) { return schedule.PurgePlugin(db, id, preview) },
+	}
 	var installed installation
 	if err := db.Where(owned).Take(&installed).Error; err != nil {
 		return nil, err
 	}
 	if installed.Role == RoleAdapter {
-		objects = append(objects, cleanupObject{&chatRecord{}, clause.Eq{Column: "adapter_id", Value: installed.AdapterID}})
+		objects = append(objects, func(db *gorm.DB, preview bool) ([]string, error) {
+			return chat.PurgeAdapterChats(db, installed.AdapterID, preview)
+		})
 	}
 
 	for _, row := range generations {
-		objects = append(objects, cleanupObject{&generationSecretPath{}, clause.Eq{Column: columnGenerationID, Value: row.GenerationID}})
+		objects = append(objects, cleanupRows(&generationSecretPath{}, clause.Eq{Column: columnGenerationID, Value: row.GenerationID}))
 	}
-	objects = append(objects, cleanupObject{&generation{}, owned})
+	objects = append(objects, cleanupRows(&generation{}, owned))
 
 	// 3. 完全清理还纳入保留的配置、秘密与权限。
 	if all {
-		objects = append(objects, cleanupObject{&pendingConfig{}, owned}, cleanupObject{&Secret{}, owned},
-			cleanupObject{&CommandPolicy{}, owned}, cleanupObject{&ToolPolicy{}, owned},
-			cleanupObject{&adapterPermission{}, owned}, cleanupObject{&adapterRestriction{}, owned})
+		objects = append(objects, cleanupRows(&pendingConfig{}, owned), cleanupRows(&Secret{}, owned),
+			func(db *gorm.DB, preview bool) ([]string, error) { return policy.PurgePlugin(db, id, preview) },
+			cleanupRows(&adapterPermission{}, owned), cleanupRows(&adapterRestriction{}, owned))
 	}
 	return objects, nil
 }
@@ -266,17 +295,11 @@ func (s *Store) PurgeObjects(ctx context.Context, id string, all bool) ([]string
 	}
 	var names []string
 	for _, object := range objects {
-		var count int64
-		if err := s.db.WithContext(ctx).Model(object.model).Where(object.condition).Count(&count).Error; err != nil {
+		tables, err := object(s.db.WithContext(ctx), true)
+		if err != nil {
 			return nil, err
 		}
-		if count > 0 {
-			name := object.model.TableName()
-			if _, chat := object.model.(*chatRecord); chat {
-				name = fmt.Sprintf("%s (%d)", name, count)
-			}
-			names = append(names, name)
-		}
+		names = append(names, tables...)
 	}
 	return names, nil
 }
@@ -313,7 +336,7 @@ func (s *Store) Uninstall(ctx context.Context, id string, data, all bool) error 
 				return err
 			}
 			for _, object := range objects {
-				if err := tx.Where(object.condition).Delete(object.model).Error; err != nil {
+				if _, err := object(tx, false); err != nil {
 					return err
 				}
 			}

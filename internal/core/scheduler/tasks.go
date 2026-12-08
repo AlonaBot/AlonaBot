@@ -11,7 +11,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/schedule"
 	"github.com/AlonaBot/AlonaBot/internal/clock"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	schedulestate "github.com/AlonaBot/AlonaBot/internal/core/state/schedule"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -24,7 +24,7 @@ type TaskStats struct {
 
 type taskKey struct{ name, key string }
 type registeredTask struct {
-	definition state.Task
+	definition schedulestate.Task
 	trigger    schedule.Trigger // at 使用 definition.At；周期触发复用 contracts/schedule。
 	timer      clock.Timer
 	next       time.Time
@@ -55,7 +55,7 @@ func (s *Scheduler) TasksStats(pluginID string) TaskStats {
 }
 
 // restoreTask 从持久化定义重建任务触发器，返回解析错误及保留的定义。
-func restoreTask(definition state.Task) (*registeredTask, error) {
+func restoreTask(definition schedulestate.Task) (*registeredTask, error) {
 	task := &registeredTask{definition: definition}
 	var err error
 	if definition.Interval != 0 {
@@ -157,7 +157,7 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 
 		// 2. 一次性定义先事务删除；失败保留持久定义，记录错误并放弃本轮。
 		if !task.definition.At.IsZero() {
-			if err := s.store.DeleteTask(context.Background(), pluginID, key.name, key.key); err != nil {
+			if err := s.store.Schedule.DeleteTask(context.Background(), pluginID, key.name, key.key); err != nil {
 				slog.Error(fmt.Sprintf("Failed to delete one-time task %s of component %s before dispatch: %v", key.name, pluginID, err), "plugin_id", pluginID, "task_name", key.name, "key", key.key, "error", err)
 				queued.reject(fmt.Errorf("delete one-time task before dispatch: %w", err))
 				continue

@@ -20,6 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
 // Default 指定固定存在的基础配置文件 ID。
@@ -60,7 +62,7 @@ type Options struct {
 // Service 持有一次操作的配置文件快照；操作完成后重新构造以观察外部管理变更。
 type Service struct {
 	opt      Options
-	snapshot state.ProfileSnapshot
+	snapshot profile.Snapshot
 	installs []state.Install
 	schemas  map[string]*configschema.Schema
 }
@@ -91,11 +93,11 @@ func New(ctx context.Context, opt Options) (*Service, error) {
 
 // refresh 读取状态库的新快照；读取失败时保留原快照。
 func (s *Service) refresh(ctx context.Context) error {
-	snapshot, err := s.opt.Store.Profiles(ctx)
+	snapshot, err := s.opt.Store.Profile.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	slices.SortFunc(snapshot.Profiles, func(a, b state.Profile) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	slices.SortFunc(snapshot.Profiles, func(a, b profile.Profile) int { return cmp.Compare(a.Sequence, b.Sequence) })
 	s.snapshot = snapshot
 	return nil
 }
@@ -120,7 +122,7 @@ func (s *Service) find(id string) (Profile, error) {
 
 // Resolve 按单独指定、实例缺省、default 的顺序解析快照中的配置文件。
 func (s *Service) Resolve(instance, session string) Profile {
-	id := state.ResolveProfileAssignment(s.snapshot.Assignments, instance, session)
+	id := profile.ResolveAssignment(s.snapshot.Assignments, instance, session)
 	if id == "" {
 		id = Default
 	}
@@ -134,7 +136,7 @@ func (s *Service) Resolve(instance, session string) Profile {
 
 // List 按创建顺序列出配置文件，default 在首位；会话数只来自聊天目录。
 func (s *Service) List(ctx context.Context) ([]Summary, error) {
-	chats, _, err := s.opt.Store.Chats(ctx, state.ChatQuery{})
+	chats, _, err := s.opt.Store.Chat.List(ctx, chat.Query{})
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +199,8 @@ func (s *Service) Create(ctx context.Context, name, color, copyFrom string) (Pro
 	}
 
 	// 2. 用新 ID 提交创建，任一插件的复制结果超限即回滚。
-	row := state.Profile{ID: rand.Text(), Name: name, Color: color}
-	if err := s.opt.Store.CreateProfile(ctx, row, copyFrom, s.validateCopiedOverrides); err != nil {
+	row := profile.Profile{ID: rand.Text(), Name: name, Color: color}
+	if err := s.opt.Store.Profile.Create(ctx, row, copyFrom, s.validateCopiedOverrides); err != nil {
 		return Profile{}, err
 	}
 
@@ -226,7 +228,7 @@ func (s *Service) Rename(ctx context.Context, id string, name, color *string) er
 			return err
 		}
 	}
-	if err := s.opt.Store.UpdateProfile(ctx, id, name, color); err != nil {
+	if err := s.opt.Store.Profile.Update(ctx, id, name, color); err != nil {
 		return err
 	}
 	return s.refreshAfterCommit(ctx)
@@ -240,7 +242,7 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 	if id == Default {
 		return invalid("default profile cannot be deleted")
 	}
-	if err := s.opt.Store.DeleteProfile(ctx, id); err != nil {
+	if err := s.opt.Store.Profile.Delete(ctx, id); err != nil {
 		return err
 	}
 	return s.refreshAfterCommit(ctx)

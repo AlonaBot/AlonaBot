@@ -16,7 +16,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -33,7 +33,7 @@ const (
 
 // Service 使用状态库保留映射，以 current 读取当前 Active 代次与路由快照。
 type Service struct {
-	store   *state.Store
+	store   *button.Store
 	now     func() time.Time
 	ttl     time.Duration
 	current func(string) (string, []*pb.RouteDescriptor, bool)
@@ -41,7 +41,7 @@ type Service struct {
 }
 
 // New 创建按钮签发与解析服务；时钟、有效期与当前路由由装配处显式提供。
-func New(store *state.Store, now func() time.Time, ttl time.Duration, current func(pluginID string) (generationID string, routes []*pb.RouteDescriptor, ok bool)) *Service {
+func New(store *button.Store, now func() time.Time, ttl time.Duration, current func(pluginID string) (generationID string, routes []*pb.RouteDescriptor, ok bool)) *Service {
 	return &Service{store: store, now: now, ttl: ttl, current: current}
 }
 
@@ -73,28 +73,28 @@ func (s *Service) Issue(ctx context.Context, caller router.Caller, target *pb.Ta
 	}
 
 	// 2. 先验证全部动作与值，随机 token 不携带角色和业务数据。
-	records := make([]state.ButtonToken, 0, len(buttons))
+	records := make([]button.Token, 0, len(buttons))
 	expires := s.now().Add(s.ttl).UnixMilli()
-	for _, button := range buttons {
-		route, ok := actions[button.GetActionId()]
+	for _, descriptor := range buttons {
+		route, ok := actions[descriptor.GetActionId()]
 		if !ok {
 			return invalid("button action is not registered by the sending plugin")
 		}
-		if len(button.GetValue()) > maxValueBytes {
+		if len(descriptor.GetValue()) > maxValueBytes {
 			return invalid("button value exceeds 1024 bytes")
 		}
 		random := make([]byte, tokenBytes)
 		rand.Read(random)
-		records = append(records, state.ButtonToken{
+		records = append(records, button.Token{
 			Token: base64.RawURLEncoding.EncodeToString(random), Purpose: pluginPurpose, PluginID: caller.PluginID, RouteID: route.GetRouteId(),
-			ActionID: button.GetActionId(), ActionSchemaVersion: route.GetEvent().GetActionSchemaVersion(), GenerationID: generation,
+			ActionID: descriptor.GetActionId(), ActionSchemaVersion: route.GetEvent().GetActionSchemaVersion(), GenerationID: generation,
 			AdapterID: target.GetAdapterId(), InstanceID: target.GetAdapterInstanceId(), AccountID: target.GetAccountId(), ChatID: target.GetChatId(), ThreadID: target.GetThreadId(),
-			Value: button.GetValue(), ExpiresAt: expires,
+			Value: descriptor.GetValue(), ExpiresAt: expires,
 		})
 	}
 
 	// 3. 提交全部映射后才将 token 交给 Adapter，错误完整保留为调用错误。
-	if err := s.store.PutButtonTokens(ctx, records); err != nil {
+	if err := s.store.Put(ctx, records); err != nil {
 		return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 	}
 	for i, button := range buttons {
@@ -108,7 +108,7 @@ func (s *Service) InterceptConfirm(ctx context.Context, ev *pb.Event) bool {
 	if ev.GetEventType() != "button.clicked" || ev.GetEventPayload().GetButtonClicked() == nil {
 		return false
 	}
-	record, err := s.store.GetButtonToken(ctx, ev.GetEventPayload().GetButtonClicked().GetValue())
+	record, err := s.store.Get(ctx, ev.GetEventPayload().GetButtonClicked().GetValue())
 	if err != nil || record.Purpose != confirmPurpose {
 		return false // 交回原解析路径处理未知 token 或存储错误。
 	}
@@ -126,7 +126,7 @@ func (s *Service) Resolve(ctx context.Context, ev *pb.Event) (pluginID, routeID 
 	if ev.GetEventType() != "button.clicked" || payload == nil || ev.GetTarget() == nil || ev.GetActor() == nil || ev.GetActor().GetExternalUserId() == "" || ev.GetActor().GetAdapterInstanceId() != ev.GetTarget().GetAdapterInstanceId() {
 		return "", "", errors.New("invalid button click event")
 	}
-	record, err := s.store.GetButtonToken(ctx, payload.GetValue())
+	record, err := s.store.Get(ctx, payload.GetValue())
 	if err != nil {
 		return "", "", err
 	}
@@ -168,18 +168,18 @@ func (s *Service) IssueConfirm(ctx context.Context, caller router.Caller, target
 	if deadline, ok := ctx.Deadline(); ok {
 		expires = deadline
 	}
-	records := make([]state.ButtonToken, 0, 2)
+	records := make([]button.Token, 0, 2)
 	for _, action := range []string{allowAction, denyAction} {
 		random := make([]byte, tokenBytes)
 		rand.Read(random)
-		records = append(records, state.ButtonToken{
+		records = append(records, button.Token{
 			Token: base64.RawURLEncoding.EncodeToString(random), Purpose: confirmPurpose,
 			PluginID: caller.PluginID, GenerationID: generation, ActionID: action, Value: recordID,
 			AdapterID: target.GetAdapterId(), InstanceID: target.GetAdapterInstanceId(), AccountID: target.GetAccountId(),
 			ChatID: target.GetChatId(), ThreadID: target.GetThreadId(), ExpiresAt: expires.UnixMilli(),
 		})
 	}
-	if err := s.store.PutButtonTokens(ctx, records); err != nil {
+	if err := s.store.Put(ctx, records); err != nil {
 		return "", "", &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 	}
 	return records[0].Token, records[1].Token, nil
@@ -193,11 +193,6 @@ func (s *Service) RevokeConfirm(ctx context.Context, recordID string) error {
 // OnConfirm 在装配阶段设置确认点击的处理函数；运行期间不得替换。
 func (s *Service) OnConfirm(fn func(ctx context.Context, recordID string, allow bool, ev *pb.Event)) {
 	s.confirm = fn
-}
-
-// Purge 在卸载插件时删除其全部按钮映射。
-func (s *Service) Purge(ctx context.Context, pluginID string) error {
-	return s.store.PurgeButtonTokens(ctx, pluginID)
 }
 
 // chainButtons 按消息顺序收集按钮，包括嵌套转发消息中的按钮。

@@ -25,6 +25,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -55,7 +56,7 @@ func TestMessageSummarySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const adapterID, instanceID, accountID = "test", "test-instance", "bot"
-	if err := store.ObserveAdapterEvent(t.Context(), "platform", instanceID, &state.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: "group", Title: "Test group"}, nil, nil); err != nil {
+	if err := store.Chat.ObserveAdapterEvent(t.Context(), "platform", instanceID, &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: "group", Title: "Test group"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()
@@ -66,11 +67,11 @@ func TestMessageSummarySettings(t *testing.T) {
 	routes := router.New(router.Options{MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
 	sender := message.New(registry, policy.New(store), nil, nil, time.Minute, nil)
 	sender.SetObserver(routes.ObserveReply)
-	token, err := adminauth.InitToken(t.Context(), store, dir)
+	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth := adminauth.New(store, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	handler := manage.New(manage.Options{Store: store, Settings: file, Logs: output}).Handler(auth)
 	request := func(method, body string) string {
 		t.Helper()

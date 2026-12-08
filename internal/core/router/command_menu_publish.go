@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/command"
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -140,7 +140,7 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 }
 
 // publishAutomaticMenus 计算各会话和语言需要的自动菜单，全部通过检查后再对账到平台。
-func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync, positions []state.CommandMenuPosition) error {
+func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync, positions []chat.CommandMenuPosition) error {
 	// 1. 完整计算并检查所有聊天；非法命令或语言冲突保留已有远端菜单。
 	var desired []*pb.CommandMenu
 	languages := map[string]bool{"": true}
@@ -187,9 +187,9 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 			return err
 		}
 		position := menuPosition(worker, menu, command.ModeAuto, "")
-		key := state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)
+		key := chat.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)
 		if chatID := menu.GetScope().GetChatId(); chatID != "" {
-			chat, exists, err := r.menuStore.MenuChat(ctx, worker.instance.AdapterID(), worker.instance.AccountID(), chatID)
+			chat, exists, err := r.menuStore.Chat.MenuChat(ctx, worker.instance.AdapterID(), worker.instance.AccountID(), chatID)
 			if err != nil {
 				return err
 			}
@@ -222,7 +222,7 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 		if _, failure := worker.controller.CommandMenu(ctx, "set", menu); failure != nil {
 			return &wire.CallError{ErrorInfo: failure}
 		}
-		if err := r.menuStore.SaveMenuPosition(context.WithoutCancel(ctx), position); err != nil {
+		if err := r.menuStore.Chat.SaveMenuPosition(context.WithoutCancel(ctx), position); err != nil {
 			return err
 		}
 		worker.published[key] = proto.CloneOf(menu)
@@ -231,7 +231,7 @@ func (r *Router) publishAutomaticMenus(ctx context.Context, worker *commandSync,
 
 	// 3. 清理失效的 scope 与语言；离群的目标保留记录，等待重入恢复。
 	for _, position := range positions {
-		key := state.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)
+		key := chat.CommandMenuKey(position.Scope, position.ChatID, position.UserID, position.LanguageCode)
 		if written[key] {
 			continue
 		}

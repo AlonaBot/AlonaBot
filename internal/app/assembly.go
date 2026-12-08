@@ -128,7 +128,7 @@ func (a *assembly) assembleShared(values tune.Values, acquireActivity func(route
 	}
 
 	// 3. 按钮在实际请求时读取 Router，优先使用已提交路由快照。
-	a.buttons = buttons.New(a.store, time.Now, values.ButtonTokenTTL, func(id string) (string, []*pb.RouteDescriptor, bool) {
+	a.buttons = buttons.New(a.store.Button, time.Now, values.ButtonTokenTTL, func(id string) (string, []*pb.RouteDescriptor, bool) {
 		if generation, routes, ok := a.router.RouteSnapshot(id); ok {
 			return generation, routes, true
 		}
@@ -193,7 +193,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	acquireActivity func(router.Caller) (func(), error), ensureActive func(context.Context, string, int64) (func(), error),
 ) {
 	// 1. 登记只有 Core 能提供的固定服务。
-	conversation.New(a.store).Register(a.mux)
+	conversation.New(a.store.Conversation).Register(a.mux)
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, a.agentID)
 	a.tools.SetProfile(profiles.ToolProfile)
@@ -225,7 +225,7 @@ func (a *assembly) renderSettings(_ context.Context, caller router.Caller, in *w
 func (a *assembly) assembleOptions(v tune.Values) {
 	a.options = coreoptions.New(coreoptions.Options{Schema: func(id string, kind coreoptions.SchemaKind) (*configschema.Schema, bool) {
 		return a.runtime.OptionSchema(id, kind)
-	}, Router: a.router, Broker: a.broker, Chats: a.store.Chats, Page: v.OptionsPage, Agent: a.agentID, Instances: a.optionInstances})
+	}, Router: a.router, Broker: a.broker, Chats: a.store.Chat.List, Page: v.OptionsPage, Agent: a.agentID, Instances: a.optionInstances})
 }
 
 // assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给已登记的同进程套件。

@@ -11,7 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -29,8 +29,8 @@ type commandSync struct {
 	done       chan struct{}
 	operations chan *menuOperation
 	controller adapter.CommandMenuController
-	account    state.CommandMenuAccount // 其余状态仅由 worker 读写。
-	chats      map[string]state.CommandMenuChat
+	account    chat.CommandMenuAccount // 其余状态仅由 worker 读写。
+	chats      map[string]chat.CommandMenuChat
 	published  map[string]*pb.CommandMenu // 本 Session 已发布且位置记账成功的自动菜单。
 	notified   map[menuReadyKey]bool
 	pending    map[string]bool // true 提示成员关系发生变化，仅触发处理与缓存失效，由 Router.mu 保护。
@@ -48,7 +48,7 @@ func (r *Router) StartCommandSync(in adapter.Instance) {
 	}
 
 	ctx, cancel := context.WithCancel(r.ctx)
-	next := &commandSync{instance: in, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), operations: make(chan *menuOperation), chats: make(map[string]state.CommandMenuChat), published: make(map[string]*pb.CommandMenu), notified: make(map[menuReadyKey]bool), pending: make(map[string]bool), observed: make(map[string]bool)}
+	next := &commandSync{instance: in, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}), operations: make(chan *menuOperation), chats: make(map[string]chat.CommandMenuChat), published: make(map[string]*pb.CommandMenu), notified: make(map[menuReadyKey]bool), pending: make(map[string]bool), observed: make(map[string]bool)}
 	if controller, ok := in.(adapter.CommandMenuController); ok && controller.CommandMenuConfig() != nil {
 		next.controller = controller
 	}

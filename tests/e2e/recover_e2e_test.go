@@ -187,7 +187,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 		st := recoveryStore(t, dir)
 		// 真实 token 持久化并经同一解析器检查当前 Active，跨 rollback 保留旧映射。
 		newService := func() *buttons.Service {
-			return buttons.New(st, time.Now, time.Hour, func(id string) (string, []*pb.RouteDescriptor, bool) {
+			return buttons.New(st.Button, time.Now, time.Hour, func(id string) (string, []*pb.RouteDescriptor, bool) {
 				active, err := st.Active(t.Context(), id)
 				if err != nil {
 					t.Fatal(err)

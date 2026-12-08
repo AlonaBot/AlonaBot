@@ -11,17 +11,21 @@
 | `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
-| `internal/core/state`、`internal/core/router`、`sdk/command`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与原生消息资源在契约层定义，数据库和协议边界保留字符串值 |
+| `internal/core/state/chat`、`internal/core/router`、`sdk/command`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与原生消息资源在契约层定义，数据库和协议边界保留字符串值 |
 | `internal/wire -> contracts` | 帧内承载生成的 Envelope 类型 |
 | `internal/wire -> internal/tune`、`sdk/... -> internal/tune`、`internal/core/... -> internal/tune` | 读取调优参数的生效值 |
 | `sdk/... -> contracts`、`sdk/... -> internal/wire`、`sdk/... -> internal/oslock` | 插件侧复用同一协议实现与 runtime.lock（Go 允许本 module 的 `sdk` import `internal`） |
 | `internal/core/... -> contracts`、`internal/core/... -> internal/wire`、`internal/core/... -> internal/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
 | `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 接线读取回调，管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
 | `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
-| `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
+| `internal/core/buttons -> internal/core/router` | 复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/{broker,policy,tool} -> internal/core/router` | Service、命令策略、工具与 Router 派发共用权限匹配，访问顺序和拒绝结果由各调用方保留 |
 | `internal/core/state -> internal/core/state/{database,migration}`；`internal/core/state/migration -> internal/core/state/database` | 状态库入口按顺序取得目录锁、打开连接、执行迁移并核对文件权限。迁移复用数据库事务，持有独立的历史表模型 |
+| `internal/core/state -> internal/core/state/{admin,button,chat,conversation,policy,profile,schedule}`；各业务子包 `-> internal/core/state/database` | 根包组合业务 Store 并协调跨包事务。在状态库内部，业务子包只引用 database，database 和 migration 独立于业务子包 |
+| `internal/core/adminauth -> internal/core/state/admin`；`internal/core/buttons -> internal/core/state/button`；`internal/core/conversation -> internal/core/state/conversation`；`internal/core/{adapter/remote,options} -> internal/core/state/chat` | 装配时传入对应的业务 Store，选项来源复用聊天查询的类型和读取函数 |
+| `internal/core/{manage,profile,router} -> internal/core/state/chat`；`internal/core/{manage,profile} -> internal/core/state/profile`；`internal/core/{manage,policy,tool} -> internal/core/state/policy`；`internal/core/scheduler -> internal/core/state/schedule`；`internal/core/policy -> internal/core/profile` | 跨域调用方经根 Store 同时访问各子包和组件记录；策略服务经 Profile 服务判定会话访问 |
 | Core、CLI 与端到端测试 `-> internal/core/state/database`；`internal/core/diagnostics -> internal/core/state/migration` | 调用方匹配共用错误。离线诊断复用状态文件名与引入配置修订的版本号 |
+| `tests/e2e -> internal/core/state/policy` | 卸载测试写入并回读命令策略，验证仅清理数据时保留策略，完全清理时将其纳入清理预览 |
 | `internal/core/state/database`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/manage`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |

@@ -11,7 +11,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
 
@@ -88,7 +88,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 	}
 
 	// 2. 写入前校验全部条目，沿用全局策略事务。
-	rows := make([]state.ToolPolicy, 0, len(items))
+	rows := make([]policy.Tool, 0, len(items))
 	for index, item := range items {
 		row, err := s.checkToolPolicy(ctx, item)
 		if err != nil {
@@ -112,8 +112,8 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 }
 
 // checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
-func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (state.ToolPolicy, error) {
-	row := state.ToolPolicy{PluginID: item.PluginID, Service: item.Service}
+func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
+	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
 	if !validate.IsServiceName(item.Service) {
 		// 操作名独立于 Service 语法，只接纳目录已记录的完整名字。
 		entries, err := s.opt.Tools.Policies(ctx)

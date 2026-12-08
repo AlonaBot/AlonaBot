@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -266,7 +267,7 @@ type RewriteFieldResult struct {
 
 // RewriteProfileFieldReferences 在单事务内将指定插件某非秘密 profile 字段的匹配旧值清空或替换为新值，
 // 同步改写 Profile 覆盖与 Pending 草稿，校验插件覆盖全集，提交后返回基础配置候选交给管理服务发布。
-func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, path string, oldValueJSON, newValueJSON json.RawMessage, previous *RewriteFieldResult, validate ProfileOverrideValidator) (RewriteFieldResult, error) {
+func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, path string, oldValueJSON, newValueJSON json.RawMessage, previous *RewriteFieldResult, validate profile.OverrideValidator) (RewriteFieldResult, error) {
 	var result RewriteFieldResult
 	var oldVal any
 	if err := decodeRewriteJSON(oldValueJSON, &oldVal); err != nil {
@@ -289,30 +290,11 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 更新全部非默认 Profile 中匹配的字段覆盖。
-		var overrides []ProfileOverride
-		if err := tx.Where(&ProfileOverride{PluginID: pluginID, Path: path}).Order("profile_id").Find(&overrides).Error; err != nil {
+		updated, err := profile.RewriteOverrides(tx, pluginID, path, oldVal, canonicalNew, remove)
+		if err != nil {
 			return err
 		}
-		for _, row := range overrides {
-			var stored any
-			if err := decodeRewriteJSON([]byte(row.Value), &stored); err != nil {
-				return err
-			}
-			if !reflect.DeepEqual(stored, oldVal) {
-				continue
-			}
-			if remove {
-				if err := tx.Delete(&row).Error; err != nil {
-					return err
-				}
-			} else {
-				row.Value = canonicalNew
-				if err := tx.Save(&row).Error; err != nil {
-					return err
-				}
-			}
-			result.UpdatedProfileIDs = append(result.UpdatedProfileIDs, row.ProfileID)
-		}
+		result.UpdatedProfileIDs = updated
 
 		// 2. 计算当前基础配置的候选，保留发布流程对修订的所有权。
 		var head activeConfig
@@ -372,7 +354,7 @@ func (s *Store) RewriteProfileFieldReferences(ctx context.Context, pluginID, pat
 		}
 
 		// 4. 校验完整候选，覆盖或草稿的任一写入失败都撤销整次改写。
-		return validateProfileOverrides(tx, pluginID, validate)
+		return profile.ValidateOverrides(tx, pluginID, validate)
 	})
 	if err != nil {
 		return RewriteFieldResult{}, err

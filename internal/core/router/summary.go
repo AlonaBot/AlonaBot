@@ -10,7 +10,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 )
 
 // summaryChat 从会话目录读取展示类型和名称，缺少目录或目标时使用空值。
@@ -19,7 +19,7 @@ func (r *Router) summaryChat(ctx context.Context, target *pb.Target) (string, st
 	if r.menuStore == nil || target == nil {
 		return "", ""
 	}
-	chat, _, err := r.menuStore.Chat(ctx, state.ChatKey{InstanceID: target.GetAdapterInstanceId(), ChatID: target.GetChatId()})
+	chat, _, err := r.menuStore.Chat.Get(ctx, chat.Key{InstanceID: target.GetAdapterInstanceId(), ChatID: target.GetChatId()})
 	if err != nil {
 		slog.Warn(fmt.Sprintf("Failed to read the conversation name for %s/%s: %v", target.GetAdapterId(), target.GetChatId(), err), "error", err)
 	}

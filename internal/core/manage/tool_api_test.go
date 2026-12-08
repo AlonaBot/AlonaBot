@@ -18,6 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
@@ -39,13 +40,13 @@ func TestToolPolicyIdentities(t *testing.T) {
 	if err := store.AddInstall(t.Context(), state.Install{PluginID: "demo", Role: state.RolePlugin, BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
 	}
-	token, err := adminauth.InitToken(t.Context(), store, dir)
+	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	routes := router.New(router.Options{})
 	catalog := tool.New(store, routes, nil)
-	auth := adminauth.New(store, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
+	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog}).Handler(auth)
 	request := func(method, path, body string) []byte {
 		t.Helper()
@@ -74,7 +75,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	}
 	routes.Attach(router.FromInstance(&host.Instance{PluginID: "demo", Routes: declarations}), router.Caller{PluginID: "demo"})
 	mux := router.NewMux()
-	catalog.RegisterInvoke(mux, tool.InvokeOptions{Buttons: buttons.New(store, time.Now, time.Minute, nil)})
+	catalog.RegisterInvoke(mux, tool.InvokeOptions{Buttons: buttons.New(store.Button, time.Now, time.Minute, nil)})
 	for _, operation := range []struct {
 		name   string
 		effect pb.ToolEffect
@@ -135,7 +136,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		t.Fatalf("shared default override: %s", raw)
 	}
 
-	if err := store.CreateProfile(t.Context(), state.Profile{ID: "other", Name: "Other"}, "", nil); err != nil {
+	if err := store.Profile.Create(t.Context(), profile.Profile{ID: "other", Name: "Other"}, "", nil); err != nil {
 		t.Fatal(err)
 	}
 	const profilePath = "/api/v2/profiles/other/tools"

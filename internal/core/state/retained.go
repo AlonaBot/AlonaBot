@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/button"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -142,7 +143,7 @@ func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, gene
 
 		// 2. 先删除引用该代次的按钮和秘密路径，再删除代次，避免外键阻止回收。
 		// 切换代次后按钮永久失效。
-		if err := tx.Where(&ButtonToken{GenerationID: generationID}).Delete(&ButtonToken{}).Error; err != nil {
+		if err := button.DeleteGenerationTokens(tx, generationID); err != nil {
 			return err
 		}
 		if err := tx.Where(&generationSecretPath{GenerationID: generationID}).Delete(&generationSecretPath{}).Error; err != nil {

@@ -507,7 +507,7 @@ func TestAdminAuthRun(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				token, err = adminauth.InitToken(context.Background(), store, dir)
+				token, err = adminauth.InitToken(context.Background(), store.Admin, dir)
 				closeErr := store.Close()
 				if err != nil || closeErr != nil {
 					t.Fatalf("prepare credential: %v; close: %v", err, closeErr)

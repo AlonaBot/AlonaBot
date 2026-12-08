@@ -18,7 +18,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/broker"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -62,9 +62,9 @@ type Options struct {
 	Router    *router.Router
 	Broker    *broker.Broker
 	Instances func(context.Context) ([]AdapterInstance, error)
-	Chats     func(ctx context.Context, q state.ChatQuery) ([]state.Chat, bool, error) // nil 时聊天来源不可用。
-	Page      int                                                                      // 传入 tune.Values.OptionsPage。
-	Agent     func(ctx context.Context) (string, error)                                // 仅 @agent 来源需要，空 ID 表示未安装。
+	Chats     func(ctx context.Context, q chat.Query) ([]chat.Chat, bool, error) // nil 时聊天来源不可用。
+	Page      int                                                                // 传入 tune.Values.OptionsPage。
+	Agent     func(ctx context.Context) (string, error)                          // 仅 @agent 来源需要，空 ID 表示未安装。
 }
 
 // AdapterInstance 标识一个已配置的平台接入实例。

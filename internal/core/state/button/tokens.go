@@ -1,4 +1,4 @@
-package state
+package button
 
 import (
 	"context"
@@ -9,9 +9,9 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// ButtonToken 保存按钮的用途、路由、代次、目标及插件 JSON 值或确认记录 ID。
+// Token 保存按钮的用途、路由、代次、目标及插件 JSON 值或确认记录 ID。
 // 期限以 Unix 毫秒保存，Session 重启不会改变记录。
-type ButtonToken struct {
+type Token struct {
 	Token               string `gorm:"column:token;primaryKey"`
 	Purpose             string `gorm:"column:purpose"` // plugin 绑定插件路由，confirm 绑定 Core 确认记录
 	PluginID            string `gorm:"column:plugin_id"`
@@ -29,16 +29,16 @@ type ButtonToken struct {
 }
 
 // TableName 指定按钮映射表。
-func (ButtonToken) TableName() string { return "button_token" }
+func (Token) TableName() string { return "button_token" }
 
-// PutButtonTokens 在同一事务中插入整条消息的按钮，任一失败均回滚。
-func (s *Store) PutButtonTokens(ctx context.Context, tokens []ButtonToken) error {
+// Put 在同一事务中插入整条消息的按钮，任一失败均回滚。
+func (s *Store) Put(ctx context.Context, tokens []Token) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error { return tx.Create(&tokens).Error })
 }
 
-// GetButtonToken 按精确 token 读取映射，缺失时返回 database.ErrNotFound。
-func (s *Store) GetButtonToken(ctx context.Context, token string) (ButtonToken, error) {
-	var row ButtonToken
+// Get 按精确 token 读取映射，缺失时返回 database.ErrNotFound。
+func (s *Store) Get(ctx context.Context, token string) (Token, error) {
+	var row Token
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: token}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return row, database.ErrNotFound
@@ -46,18 +46,29 @@ func (s *Store) GetButtonToken(ctx context.Context, token string) (ButtonToken, 
 	return row, err
 }
 
-// PurgeButtonTokens 删除指定插件的全部按钮映射。
-func (s *Store) PurgeButtonTokens(ctx context.Context, pluginID string) error {
-	if pluginID == "" {
-		return database.ErrEmptyPluginID
-	}
-	return s.db.WithContext(ctx).Where(&ButtonToken{PluginID: pluginID}).Delete(&ButtonToken{}).Error
-}
-
 // RevokeConfirmTokens 删除同一确认记录的两枚 token。
 func (s *Store) RevokeConfirmTokens(ctx context.Context, recordID string) error {
 	if recordID == "" {
 		return errors.New("empty confirmation record ID")
 	}
-	return s.db.WithContext(ctx).Where(&ButtonToken{Purpose: "confirm", Value: recordID}).Delete(&ButtonToken{}).Error
+	return s.db.WithContext(ctx).Where(&Token{Purpose: "confirm", Value: recordID}).Delete(&Token{}).Error
+}
+
+// PurgePlugin 清除卸载插件的按钮映射；预览时只列出存在匹配记录的表。
+func PurgePlugin(db *gorm.DB, pluginID string, preview bool) ([]string, error) {
+	model := &Token{}
+	query := db.Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID})
+	if !preview {
+		return nil, query.Delete(model).Error
+	}
+	var count int64
+	if err := query.Model(model).Count(&count).Error; err != nil || count == 0 {
+		return nil, err
+	}
+	return []string{model.TableName()}, nil
+}
+
+// DeleteGenerationTokens 在回收代次的事务内删除引用该代次的按钮。
+func DeleteGenerationTokens(tx *gorm.DB, generationID string) error {
+	return tx.Where(&Token{GenerationID: generationID}).Delete(&Token{}).Error
 }

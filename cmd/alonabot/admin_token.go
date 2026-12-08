@@ -71,7 +71,7 @@ func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool)
 
 	if ifMissing {
 		// 持锁检查，避免与正在运行的 Core 或另一次初始化交错。
-		if _, err := store.AdminCredential(ctx); err == nil {
+		if _, err := store.Admin.Credential(ctx); err == nil {
 			return nil
 		} else if !errors.Is(err, database.ErrNotFound) {
 			return err
@@ -80,9 +80,9 @@ func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool)
 
 	// 2. 凭据持久化成功后只输出文件位置。
 	if reset {
-		_, err = adminauth.ResetToken(ctx, store, dataDir)
+		_, err = adminauth.ResetToken(ctx, store.Admin, dataDir)
 	} else {
-		_, err = adminauth.InitToken(ctx, store, dataDir)
+		_, err = adminauth.InitToken(ctx, store.Admin, dataDir)
 	}
 	if err != nil {
 		return err

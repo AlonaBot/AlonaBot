@@ -1,4 +1,4 @@
-package state
+package chat
 
 import (
 	"context"
@@ -64,4 +64,23 @@ func (s *Store) recordAdapterEvent(ctx context.Context, pluginID, instanceID str
 		}
 		return nil
 	})
+}
+
+// DeleteCursor 在实例清理事务内移除该实例的游标。
+func DeleteCursor(tx *gorm.DB, instance string) error {
+	return tx.Delete(&adapterCursor{InstanceID: instance}).Error
+}
+
+// PurgePluginCursors 清除卸载组件的游标；预览时只列出存在匹配记录的表。
+func PurgePluginCursors(db *gorm.DB, pluginID string, preview bool) ([]string, error) {
+	model := &adapterCursor{}
+	query := db.Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID})
+	if !preview {
+		return nil, query.Delete(model).Error
+	}
+	var count int64
+	if err := query.Model(model).Count(&count).Error; err != nil || count == 0 {
+		return nil, err
+	}
+	return []string{model.TableName()}, nil
 }

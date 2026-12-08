@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -33,7 +33,7 @@ const (
 type Options struct {
 	AdapterID           string // 平台类型
 	PluginID            string // Adapter 包的安装 ID，用于核对调用者与写游标
-	Store               *state.Store
+	Store               *chat.Store
 	Registry            *adapter.Registry
 	Sink                adapter.Sink
 	RegisterIncoming    func(source adapter.Instance, media *pb.IncomingMedia) string // 装配处必须提供媒体 Store 的入站登记入口。
