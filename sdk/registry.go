@@ -376,6 +376,10 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 			}
 		}
 		if !found {
+			if r.plugin.binding.Resources.InferSchemas && !options.argsSet {
+				r.errs = append(r.errs, invalidCommand("command %q has no inferred parameter %q; declare names with .Args(...)", commandRouteID(c), optional.name))
+				return
+			}
 			r.errs = append(r.errs, invalidCommand("command %q has no parameter %q", commandRouteID(c), optional.name))
 			return
 		}

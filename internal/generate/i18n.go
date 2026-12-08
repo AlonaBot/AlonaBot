@@ -14,9 +14,10 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-const i18nDirectory = "i18n"
+const i18nDirectory = componentresources.I18nDirectory
 const i18nExtension = ".json"
 
 // readI18n 读取翻译目录并按注册声明核对语言资源。

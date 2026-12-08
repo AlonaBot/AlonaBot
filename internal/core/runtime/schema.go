@@ -85,7 +85,7 @@ func optionSchemas(resources componentresources.Resources) (componentOptionSchem
 		raw    []byte
 		schema **configschema.Schema
 	}{{"plugin_config_schema.json", resources.ConfigSchema, &result.config}, {"adapter_config_schema.json", resources.AdapterConfigSchema, &result.adapter}} {
-		if len(entry.raw) == 0 {
+		if entry.raw == nil {
 			continue
 		}
 		schema, problems := configschema.Parse(entry.raw)

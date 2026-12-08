@@ -9,8 +9,12 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -42,12 +46,14 @@ type ActionBinding[I Instance] struct {
 //
 // Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
 type Registry[I Instance] struct {
-	mu         sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
-	descriptor Descriptor
-	messages   []MessageBinding[I]
-	actions    []ActionBinding[I]
-	policies   map[message.FormatKey]FormatPolicy
-	check      func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
+	mu            sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
+	metadata      componentresources.Metadata
+	metadataError error
+	descriptor    Descriptor
+	messages      []MessageBinding[I]
+	actions       []ActionBinding[I]
+	policies      map[message.FormatKey]FormatPolicy
+	check         func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
 }
 
 // NewRegistry creates a builder for adapterID and the instance method set I.
@@ -62,9 +68,17 @@ type Registry[I Instance] struct {
 //		Events(receipt).
 //		Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
 //
-// The SDK validates adapterID when it freezes the registry for startup.
-func NewRegistry[I Instance](adapterID string) *Registry[I] {
-	return &Registry[I]{descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
+// For ordinary builds, pass at most one Metadata value. ConfigSchema describes
+// account configuration. Startup reports invalid resources and registration.
+//
+//	registry := adapter.NewRegistry[*ShopInstance]("shop", component.FromFS(files))
+//
+// See [Adapter project].
+//
+// [Adapter project]: https://alonabot.github.io/en/docs/develop/adapter#create-a-project
+func NewRegistry[I Instance](adapterID string, metadata ...component.Metadata) *Registry[I] {
+	m, err := componentresources.Declaration(metadata, registry.ComponentMetadata)
+	return &Registry[I]{metadata: m, metadataError: err, descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
 }
 
 // AdapterID returns the platform identifier passed to [NewRegistry].
@@ -290,6 +304,20 @@ type boundAdapter[I Instance] struct {
 	formats           *pb.MessageDescription
 }
 
+// metadataBinding resolves the registry's resources without freezing its declarations.
+func (b *boundAdapter[I]) metadataBinding(entry string) (componentresources.Binding, error) {
+	return b.registry.metadata.BindingFor(entry, manifest.RoleAdapter, b.AdapterID())
+}
+
+// init connects resource lookup for all generic adapter bindings to development startup.
+func init() {
+	inproc.AdapterResources = func(value any, entry string) (componentresources.Binding, error) {
+		return value.(interface {
+			metadataBinding(string) (componentresources.Binding, error)
+		}).metadataBinding(entry)
+	}
+}
+
 // Owner returns the adapter that supplies build resources and HTTP routes.
 func (b *boundAdapter[I]) Owner() any { return b.owner }
 
@@ -368,8 +396,8 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			b.definitions, b.freezeError = validate.CompileDefinitions(descriptor)
 		}
 	})
-	if b.freezeError != nil {
-		return nil, b.freezeError
+	if err := errors.Join(b.freezeError, b.registry.metadataError); err != nil {
+		return nil, err
 	}
 	d := b.descriptor.clone()
 	return &d, nil

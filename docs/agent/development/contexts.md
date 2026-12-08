@@ -113,7 +113,7 @@ Core 在调用事件路由前判断 `MessageBuilder.Filter`，插件进程在执
 
 读取当前消息时，命令、消息、正则、会话入站 Hook 和延续 Context 支持 `c.GetSegments[message.ImageSegment]()` 等类型筛选。读取引用和转发见[入站引用](../reference/agent/inbound-references.md)。
 
-`component` 目录入口要求所属组件已就绪；提前调用会 panic，库模式的 `PackageDir` 返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
+`component` 目录入口要求所属组件已就绪；提前调用会 panic，普通构建使用 `Metadata.Assets` 时，`PackageDir` 返回包含 `assets/` 的 Core 受管目录；省略 Assets 时返回空串。`i18n.T` 沿 Core 默认语言和 `en-US` 回退，`c.T` 优先 Actor 语言；原有配置快照和 Profile 副本语义保持。
 
 旧根包入口改用对应子包，见[替换旧根包入口](route-registration.md#替换旧根包入口)。
 

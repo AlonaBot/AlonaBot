@@ -117,12 +117,10 @@ set -gx DEVBOT_LIBRARY_DATA (mktemp -d)
 set -gx DEVBOT_OUTPUT (mktemp)
 cp examples/devbot/core_config.example.json $DEVBOT_LIBRARY_DATA/core_config.json
 printf 'DEVBOT_LIBRARY_DATA=%s\nDEVBOT_OUTPUT=%s\n' $DEVBOT_LIBRARY_DATA $DEVBOT_OUTPUT
-set -gx DEVBOT_BIN (mktemp -d)
-go run ./cmd/alonabot build examples/devbot --out $DEVBOT_BIN
-$DEVBOT_BIN/devbot -data-dir $DEVBOT_LIBRARY_DATA
+go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
 ```
 
-使用上面的 token 与注入步骤，将数据目录替换为 `DEVBOT_LIBRARY_DATA`。库模式的资源由 `alonabot build` 在构建时编入，直接 `go run` 或 `go build` 的程序在启动组件前会报缺少资源。调试器可在 `plugin.New()` 注册的 Handler 与 Adapter 的 `Send` 中打断点。源码与资源变化后，重新运行 `alonabot build` 再启动程序。
+使用上面的 token 与注入步骤，将数据目录替换为 `DEVBOT_LIBRARY_DATA`。组件构造函数用 `component.FromFS` 加载嵌入的工程文件。调试器可在 `plugin.New()` 注册的 Handler 与 Adapter 的 `Send` 中打断点。修改源码或资源后，重新运行 `go run` 或用 `go build` 重建。
 
 两个模式收到 SIGINT/SIGTERM 后按同一停止预算排空、执行停止回调，缺省总计 `STOP_TOTAL=10s`。独立进程由 supervisor 隔离并执行有限崩溃恢复；库模式下未捕获的后台 panic 使整个进程非零退出，停止预算到期仍有组件运行时 `Wait` 返回错误。SDK Handler 边界捕获的 panic 记录 stack 并返回 `INTERNAL`，后续调用继续。
 

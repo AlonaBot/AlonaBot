@@ -15,14 +15,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode"
 
-	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/AlonaBot/AlonaBot/internal/payloadschema"
 )
 
 // schemaImporter 对扫描包、SDK 声明所在包及回引它们的包检查源码，其他包读取导出数据。
@@ -191,8 +189,6 @@ func checkExportToolchain(cliVersion, projectVersion string) error {
 const rpcPath = sdkPath + "/rpc"
 const taskPath = sdkPath + "/task"
 
-const serviceSchemaDraft = "https://json-schema.org/draft/2020-12/schema"
-
 // schemas 检查组件声明，并为本模块及依赖中的 JSON 声明生成 Schema。
 func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd) error {
 	// 1. 用构建目标的导入器检查源码及包装包，后续扫描共用类型信息。
@@ -233,15 +229,12 @@ func (s *scan) schemas(ctx context.Context, toolchain Toolchain, list *exec.Cmd)
 
 // serviceSchemasFrom 收集服务及工具的具体 JSON 类型，将生成的 Schema 写入 s.serviceSchemas。
 func (s *scan) serviceSchemasFrom(importer *schemaImporter, paths []string) error {
-	// 1. 使用共同的 JSON 规则编译服务和工具载荷。
-	b := &serviceBuilder{scan: s, sizes: importer.sizes, active: make(map[types.Type]bool), bounds: make(map[*jsonschema.Schema][2]json.Number), published: make(map[string]publishedSchema)}
-	for _, entry := range []struct{ path, name string }{{"encoding/json", "Marshaler"}, {"encoding/json", "Unmarshaler"}, {"encoding", "TextMarshaler"}, {"encoding", "TextUnmarshaler"}} {
-		pkg, err := importer.Import(entry.path)
-		if err != nil {
-			return fmt.Errorf("import service codec: %w", err)
-		}
-		b.codecs = append(b.codecs, serviceCodec{entry.path + "." + entry.name, pkg.Scope().Lookup(entry.name).Type().Underlying().(*types.Interface)})
+	// 1. 从当前工具链加载与 SDK 共用的编码接口。
+	codecs, err := serviceCodecs(importer)
+	if err != nil {
+		return err
 	}
+	b := &serviceBuilder{scan: s, sizes: importer.sizes, codecs: codecs, published: make(map[string]publishedSchema)}
 
 	// 2. 从构造器沿实际引用生成 RPC Schema；Tool 与 Task/PubSub 保留独立类型规则。
 	if err := b.rpcSchemasFrom(importer, paths); err != nil {
@@ -644,13 +637,11 @@ type serviceCodec struct {
 	contract *types.Interface
 }
 
-// serviceBuilder 仅按 Go 类型与 json 标签转换；active 记录当前递归路径。
+// serviceBuilder 为源码中的登记组装 Schema 并报告诊断。
 type serviceBuilder struct {
 	scan      *scan
 	sizes     types.Sizes
-	active    map[types.Type]bool
 	codecs    []serviceCodec
-	bounds    map[*jsonschema.Schema][2]json.Number // 序列化时恢复精确整数端点。
 	published map[string]publishedSchema
 }
 
@@ -687,13 +678,12 @@ func (b *serviceBuilder) publishSchema(named *types.Named, pos token.Pos, toolIn
 		b.scan.diagnostic(pos, "tool input must encode a JSON object: "+named.String())
 		return nil
 	}
-	schema.Schema = serviceSchemaDraft
 	if _, err := schema.Resolve(nil); err != nil {
 		b.scan.diagnostic(pos, "invalid service schema: "+err.Error())
 		return nil
 	}
 
-	encoded, err := b.marshal(schema)
+	encoded, err := payloadschema.Marshal(schema)
 	if err != nil {
 		return err
 	}
@@ -897,211 +887,9 @@ func (b *serviceBuilder) publishToolSchemas(use toolInstantiation) error {
 	return nil
 }
 
-// schema 依据目标位宽和 JSON 编码规则构建 Schema；不支持的类型记录诊断并返回 nil。
-func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *jsonschema.Schema {
-	// 1. 先识别有固定 JSON 表示的内置类型，避免交给通用编码限制。
-	typ = types.Unalias(typ)
-	special := typ
-	if pointer, ok := special.(*types.Pointer); ok {
-		special = types.Unalias(pointer.Elem())
-	}
-	if named, ok := special.(*types.Named); ok && named.Obj().Pkg() != nil {
-		path, name := named.Obj().Pkg().Path(), named.Obj().Name()
-		// Go 的 RawMessage 可别名为 jsontext.Value，二者保留任意完整 JSON 值。
-		if path == "encoding/json" && name == "RawMessage" || path == "encoding/json/jsontext" && name == "Value" {
-			return &jsonschema.Schema{}
-		}
-		if path == "time" && name == "Time" {
-			if _, ok := typ.(*types.Pointer); ok {
-				return &jsonschema.Schema{Types: []string{"string", "null"}, Format: "date-time"}
-			}
-			return &jsonschema.Schema{Type: "string", Format: "date-time"}
-		}
-	}
-
-	// 2. 拒绝自定义编码、递归类型及 json.Number，再用底层 Go 类型推导 JSON。
-	for _, codec := range b.codecs {
-		if types.Implements(typ, codec.contract) || types.Implements(types.NewPointer(typ), codec.contract) {
-			b.scan.diagnostic(pos, fmt.Sprintf("service type %s implements %s", typ, codec.name))
-			return nil
-		}
-	}
-	if b.active[typ] {
-		b.scan.diagnostic(pos, "recursive service type "+typ.String())
-		return nil
-	}
-	if named, ok := typ.(*types.Named); ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "encoding/json" && named.Obj().Name() == "Number" {
-		b.scan.diagnostic(pos, "unsupported service type "+typ.String())
-		return nil
-	}
-	b.active[typ] = true
-	defer delete(b.active, typ)
-
-	// 3. 按底层类型生成 Schema，并在递归时沿用目标位宽和字段规则。
-	switch u := typ.Underlying().(type) {
-	case *types.Basic:
-		switch {
-		case u.Info()&types.IsString != 0:
-			return &jsonschema.Schema{Type: "string"}
-		case u.Info()&types.IsBoolean != 0:
-			return &jsonschema.Schema{Type: "boolean"}
-		case u.Info()&types.IsInteger != 0:
-			bits := int(b.sizes.Sizeof(typ) * 8)
-			minimum, maximum := int64(0), ^uint64(0)>>(64-bits)
-			if u.Info()&types.IsUnsigned == 0 {
-				maximum >>= 1
-				minimum = -int64(maximum) - 1
-			}
-			lower, upper := float64(minimum), float64(maximum)
-			schema := &jsonschema.Schema{Type: "integer", Minimum: &lower, Maximum: &upper}
-			b.bounds[schema] = [2]json.Number{json.Number(strconv.FormatInt(minimum, 10)), json.Number(strconv.FormatUint(maximum, 10))}
-			return schema
-		case u.Info()&types.IsFloat != 0:
-			return &jsonschema.Schema{Type: "number"}
-		}
-	case *types.Pointer:
-		schema := b.schema(u.Elem(), pos)
-		if schema != nil && schema.Type != "" {
-			schema.Types, schema.Type = []string{schema.Type, "null"}, ""
-		}
-		return schema
-	case *types.Slice:
-		if element, ok := u.Elem().Underlying().(*types.Basic); ok && element.Kind() == types.Uint8 {
-			break
-		}
-		if items := b.schema(u.Elem(), pos); items != nil {
-			return &jsonschema.Schema{Types: []string{"array", "null"}, Items: items}
-		}
-		return nil
-	case *types.Map:
-		key, ok := u.Key().Underlying().(*types.Basic)
-		if !ok || key.Kind() != types.String {
-			b.scan.diagnostic(pos, "service map key must be string: "+typ.String())
-			return nil
-		}
-		for _, codec := range b.codecs {
-			if types.Implements(u.Key(), codec.contract) || types.Implements(types.NewPointer(u.Key()), codec.contract) {
-				b.scan.diagnostic(pos, "service map key has custom codec: "+typ.String())
-				return nil
-			}
-		}
-		if value := b.schema(u.Elem(), pos); value != nil {
-			return &jsonschema.Schema{Types: []string{"object", "null"}, AdditionalProperties: value}
-		}
-		return nil
-	case *types.Struct:
-		return b.structure(u)
-	}
-	b.scan.diagnostic(pos, "unsupported service type "+typ.String())
-	return nil
-}
-
-// structure 按 JSON 字段名和省略规则生成对象 Schema，展开匿名结构体。
-func (b *serviceBuilder) structure(typ *types.Struct) *jsonschema.Schema {
-	schema := &jsonschema.Schema{Type: "object", Properties: make(map[string]*jsonschema.Schema)}
-
-	for index := range typ.NumFields() {
-		// 1. 确定字段是否参与 JSON 编码，并解析名称与省略选项。
-		field := typ.Field(index)
-		underlying := types.Unalias(field.Type()).Underlying()
-		pointer, indirect := underlying.(*types.Pointer)
-		if indirect {
-			underlying = pointer.Elem().Underlying()
-		}
-		_, embeddedStruct := underlying.(*types.Struct)
-		if !field.Exported() && (!field.Embedded() || !embeddedStruct) {
-			continue
-		}
-		tag := reflect.StructTag(typ.Tag(index)).Get("json")
-		if tag == "-" {
-			continue
-		}
-		name, options, _ := strings.Cut(tag, ",")
-		if strings.IndexFunc(name, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("!#$%&()*+-./:;<=>?@[]^_{|}~ ", r)
-		}) >= 0 {
-			name = ""
-		}
-		if slices.Contains(strings.Split(options, ","), "string") {
-			if basic, ok := underlying.(*types.Basic); ok && basic.Info()&(types.IsString|types.IsBoolean|types.IsInteger|types.IsFloat) != 0 {
-				b.scan.diagnostic(field.Pos(), "json string option is unsupported for service type "+field.Type().String())
-				continue
-			}
-		}
-
-		// 2. 生成字段 Schema。匿名结构体在此展开为父对象的字段。
-		child := b.schema(field.Type(), field.Pos())
-		if child == nil {
-			continue
-		}
-		if field.Embedded() && embeddedStruct && name == "" {
-			for _, key := range child.PropertyOrder {
-				b.property(schema, key, child.Properties[key], field.Pos())
-			}
-			// nil 匿名指针会省略整个展开字段集合。
-			if !indirect {
-				schema.Required = append(schema.Required, child.Required...)
-			}
-			continue
-		}
-
-		// 3. 将未展开的字段按 JSON 名称加入对象，记录是否必填。
-		if name == "" {
-			name = field.Name()
-		}
-		b.property(schema, name, child, field.Pos())
-		opts := strings.Split(options, ",")
-		if !slices.Contains(opts, "omitempty") && !slices.Contains(opts, "omitzero") {
-			schema.Required = append(schema.Required, name)
-		}
-	}
-	return schema
-}
-
-// property 按声明顺序追加字段，名称冲突时保留已有字段并记录诊断。
-func (b *serviceBuilder) property(schema *jsonschema.Schema, name string, child *jsonschema.Schema, pos token.Pos) {
-	if _, exists := schema.Properties[name]; exists {
-		b.scan.diagnostic(pos, "duplicate service JSON name "+strconv.Quote(name))
-		return
-	}
-	schema.Properties[name] = child
-	schema.PropertyOrder = append(schema.PropertyOrder, name)
-}
-
-// marshal 排序所有对象键，并修正库中 float64 无法精确表示的整数边界。
-func (b *serviceBuilder) marshal(schema *jsonschema.Schema) ([]byte, error) {
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return nil, fmt.Errorf("marshal service schema: %w", err)
-	}
-	var object map[string]any
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	if err := decoder.Decode(&object); err != nil {
-		return nil, fmt.Errorf("decode service schema: %w", err)
-	}
-	b.exactBounds(schema, object)
-	return json.Marshal(object)
-}
-
-// exactBounds 递归替换待序列化对象中的整数边界，保留其余 Schema 字段。
-func (b *serviceBuilder) exactBounds(schema *jsonschema.Schema, object map[string]any) {
-	if bounds, ok := b.bounds[schema]; ok {
-		object["minimum"], object["maximum"] = bounds[0], bounds[1]
-	}
-	if properties, ok := object["properties"].(map[string]any); ok {
-		for key, child := range properties {
-			if object, ok := child.(map[string]any); ok {
-				b.exactBounds(schema.Properties[key], object)
-			} // true Schema 表示任意 JSON，无整数边界。
-		}
-	}
-	if child, ok := object["items"].(map[string]any); ok {
-		b.exactBounds(schema.Items, child)
-	}
-	if child, ok := object["additionalProperties"].(map[string]any); ok {
-		b.exactBounds(schema.AdditionalProperties, child)
-	}
+// schema 使用共用规则推导载荷，并保留源码中的诊断位置。
+func (b *serviceBuilder) schema(typ types.Type, pos token.Pos) *payloadschema.Schema {
+	return payloadschema.Infer(types.Unalias(typ), pos, b.describeType, b.scan.diagnostic)
 }
 
 // checkConstructor 校验入口 New 的签名，错误追加到扫描诊断。

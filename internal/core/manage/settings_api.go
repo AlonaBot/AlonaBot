@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
@@ -73,7 +74,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		expanded, err := expandConfiguration(*request.Locale)
+		expanded, err := configenv.Expand(*request.Locale)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -141,7 +142,7 @@ func (s *Service) updateDownloads(request downloadSettings) error {
 		if field.value == nil {
 			continue
 		}
-		expanded, err := expandConfiguration(*field.value)
+		expanded, err := configenv.Expand(*field.value)
 		if err != nil {
 			return err
 		}
@@ -418,7 +419,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 		preserveInstanceSecret(value, original, path)
 	}
 	schema.Complete(value)
-	expanded, err := expandConfiguration(value)
+	expanded, err := configenv.Expand(value)
 	if err != nil {
 		return err
 	}

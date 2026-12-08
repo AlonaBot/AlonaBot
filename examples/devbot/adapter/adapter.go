@@ -1,10 +1,11 @@
 // Package adapter 提供开发示例的回环平台，通过私有 HTTP 交付标准消息并观察发送。
 //
-// New 返回的 Adapter 在独立进程和同进程运行中共用生成资源与实例配置。
+// New 返回的 Adapter 在独立进程和同进程运行中共用工程资源与实例配置。
 package adapter
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/action"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
@@ -152,9 +154,12 @@ type EchoResult struct {
 // Echo 定义开发回环平台的会话动作。
 var Echo = action.Action[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
 
+//go:embed plugin.yaml adapter_config_schema.json
+var projectFiles embed.FS
+
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {
-	return adapter.NewRegistry[*Instance](adapterID).
+	return adapter.NewRegistry[*Instance](adapterID, component.FromFS(projectFiles)).
 		Messages(adapter.Handle(ImageCard, (*Instance).SendMediaCard)).
 		Events(MediaReceived).
 		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).

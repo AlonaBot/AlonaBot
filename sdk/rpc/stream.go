@@ -63,9 +63,9 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 	if err != nil {
 		return zero, err
 	}
-	_, entry, schemas := registry.Runtime(ctx)
+	_, entry, schemas, inferSchemas := registry.Runtime(ctx)
 	schemaID = registry.SchemaID(schemas, entry, schemaID)
-	schema, err := registry.ResolveSchema(schemas, schemaID)
+	schema, err := registry.ResolveCallSchema[Delta](schemas, schemaID, inferSchemas)
 	if err != nil {
 		return zero, err
 	}

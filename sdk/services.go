@@ -48,7 +48,11 @@ func collectServices(root *Plugin, reg *registration) error {
 		}
 		route, err := b.Prepare()
 		if err != nil {
-			r.Errs = append(r.Errs, fmt.Errorf("service %q: %w", b.Target, err))
+			target := b.Target
+			if target == "" {
+				target = "/" + b.Name
+			}
+			r.Errs = append(r.Errs, fmt.Errorf("service %q: %w", target, err))
 			continue
 		}
 		r.Services = append(r.Services, route)
@@ -131,7 +135,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	c := &invocation{plugin: service.Plugin, subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
 	c.freezeProfile(request.GetContext())
 	chain := request.GetContext().GetPluginChain()
-	pluginID, _, _ := registry.Runtime(ctx)
+	pluginID, _, _, _ := registry.Runtime(ctx)
 	c.reentrant = slices.Contains(chain, pluginID)
 	if len(chain) > 0 {
 		c.caller = chain[len(chain)-1]

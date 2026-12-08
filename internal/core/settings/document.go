@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,8 +27,6 @@ type node struct {
 	path         string
 	line, column int
 }
-
-var environmentReference = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
 
 // parseDocument 解析 Core 配置并要求根节点为 JSON 对象。
 func parseDocument(content []byte) (*Document, error) {

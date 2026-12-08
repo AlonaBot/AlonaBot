@@ -33,6 +33,7 @@ type launch struct {
 	runtime         *componentSession
 	pluginID        string
 	serviceSchemas  map[string][]byte // generated service schemas, read-only within the Session
+	inferSchemas    bool              // Ordinary builds infer schemas unavailable in resource overlays.
 	entryPackage    string            // component's entry import path
 	transport       string            // tcp or stdio
 	addr            string            // Core's loopback address for TCP

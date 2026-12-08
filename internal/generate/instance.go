@@ -8,9 +8,10 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-const instanceSchemaFileName = "adapter_config_schema.json"
+const instanceSchemaFileName = componentresources.AdapterSchemaFile
 
 // instanceSchema 读取并校验 Adapter 的实例配置 Schema。
 func (s *scan) instanceSchema() (bool, error) {

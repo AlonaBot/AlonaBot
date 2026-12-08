@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
@@ -34,7 +35,7 @@ func (s *Service) renderRoutes(mux *http.ServeMux) {
 func (s *Service) updateRender(endpoint *string, rawToken json.RawMessage) error {
 	// 1. 校验本次提供的环境变量引用和运行地址。
 	if endpoint != nil {
-		expanded, err := expandConfiguration(*endpoint)
+		expanded, err := configenv.Expand(*endpoint)
 		if err != nil {
 			return err
 		}
@@ -48,7 +49,7 @@ func (s *Service) updateRender(endpoint *string, rawToken json.RawMessage) error
 			return invalid("render.token must be a string or null")
 		}
 		if token != nil {
-			if _, err := expandConfiguration(*token); err != nil {
+			if _, err := configenv.Expand(*token); err != nil {
 				return err
 			}
 		}

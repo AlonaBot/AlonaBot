@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/configenv"
 )
 
 // InstanceProblem 定位无法启动的实例配置；Reason 保留完整原因，省略配置取值。
@@ -191,7 +192,7 @@ func prepareInstances(document *Document, adapterID string, schema *configschema
 
 // PruneInstance 删除实例 schema 之外的键；由 File.Update 提交并保留其他值的原文。
 func (d *Document) PruneInstance(adapterID, instanceID string, schema *configschema.Schema) error {
-	var fields map[string]configField
+	var fields map[string]configenv.Field
 	if err := json.Unmarshal(schema.Canonical(), &fields); err != nil {
 		return err
 	}

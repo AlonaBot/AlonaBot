@@ -7,9 +7,10 @@ package plugin
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
+	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	ruleapi "github.com/AlonaBot/AlonaBot/sdk/rule"
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
@@ -18,9 +19,12 @@ import (
 //go:embed sql/startup.sql
 var startupDDL string
 
-// New 创建独立插件，绑定生成资源，登记启动记录与回声路由。
+//go:embed plugin.yaml plugin_config_schema.json i18n
+var projectFiles embed.FS
+
+// New 创建独立插件，绑定嵌入资源，登记启动记录与回声路由。
 func New() *sdk.Plugin {
-	p := sdk.NewPlugin()
+	p := sdk.NewPlugin(component.FromFS(projectFiles))
 
 	p.OnStart(func(ctx context.Context) error {
 		db, err := sqlitedb.Open(ctx)

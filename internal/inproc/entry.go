@@ -9,6 +9,12 @@ import (
 // PluginEntry 由 SDK 初始化时登记，返回插件对象在构造时记录的入口。
 var PluginEntry func(any) string
 
+// PluginResources 由 SDK 提供插件的普通构建资源。
+var PluginResources func(any, string) (componentresources.Binding, error)
+
+// AdapterResources 由 SDK 提供适配器注册表的普通构建资源。
+var AdapterResources func(any, string) (componentresources.Binding, error)
+
 // AdapterEntry 返回 Adapter 具体实现所属的包路径。
 func AdapterEntry(owner any) string {
 	typ := reflect.TypeOf(owner)

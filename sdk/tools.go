@@ -85,7 +85,7 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 	// 2. Bind trusted identity and config to the callback. End the parent call when the callback exits.
 	ctx, cancel := context.WithCancel(ctx)
 	trusted := request.GetContext()
-	pluginID, _, _ := registry.Runtime(ctx)
+	pluginID, _, _, _ := registry.Runtime(ctx)
 	c := &invocation{
 		plugin: plugin, subID: tool.SubID, ctx: ctx, inbound: in,
 		caller: request.GetCallerPluginId(), reentrant: slices.Contains(trusted.GetPluginChain(), pluginID),

@@ -170,7 +170,7 @@ func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, e
 		if b.effect < tool.Unspecified || b.effect > tool.Destructive {
 			return toolRoute{}, errcode.InvalidArgument.Errorf("unknown tool effect %d", b.effect)
 		}
-		return prepareTool(schemas, b.scope.plugin.binding.Entry, b.scope.subID, b.spec(), b.permission.Names(), handler)
+		return prepareTool(b.scope.plugin, schemas, b.scope.subID, b.spec(), b.permission.Names(), handler)
 	}
 }
 
@@ -198,7 +198,7 @@ func (b *toolBuilder) spec() *pb.ToolSpec {
 
 // prepareTool binds input, output and callback to the plugin's generated schemas.
 // On success it sets spec.InputSchemaJson and leaves the other fields intact.
-func prepareTool[In, Out any](schemas map[string][]byte, entry, subID string, spec *pb.ToolSpec, permissions []string, handler func(*ToolContext, In) (Out, error)) (toolRoute, error) {
+func prepareTool[In, Out any](plugin *Plugin, schemas map[string][]byte, subID string, spec *pb.ToolSpec, permissions []string, handler func(*ToolContext, In) (Out, error)) (toolRoute, error) {
 	// 1. Resolve validators for the generated input and output contract.
 	inputID, inputVersion, err := registry.JSONType[In]()
 	if err != nil {
@@ -211,13 +211,13 @@ func prepareTool[In, Out any](schemas map[string][]byte, entry, subID string, sp
 	if err != nil {
 		return toolRoute{}, err
 	}
-	inputID = registry.SchemaID(schemas, entry, inputID)
-	outputID = registry.SchemaID(schemas, entry, outputID)
-	inputSchema, err := registry.ResolveSchema(schemas, inputID)
+	inputID = registry.SchemaID(schemas, plugin.binding.Entry, inputID)
+	outputID = registry.SchemaID(schemas, plugin.binding.Entry, outputID)
+	inputSchema, err := bindPayloadSchema[In](plugin, inputID, true)
 	if err != nil {
 		return toolRoute{}, err
 	}
-	outputSchema, err := registry.ResolveSchema(schemas, outputID)
+	outputSchema, err := bindPayloadSchema[Out](plugin, outputID, false)
 	if err != nil {
 		return toolRoute{}, err
 	}

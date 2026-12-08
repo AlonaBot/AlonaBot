@@ -21,7 +21,14 @@ import (
 // [Save files]: https://alonabot.github.io/en/docs/tutorial/storage#save-files
 func DataDir(ctx context.Context) string { return registry.DataDir(ctx) }
 
-// PackageDir returns the installed package directory. It is empty in library mode. Calling before readiness panics.
+// PackageDir returns the installed package directory or the managed package
+// directory for a component started with Metadata.Assets.
+//
+//	file, err := os.Open(filepath.Join(component.PackageDir(ctx), "assets", "help.txt"))
+//
+// Pass a handler or lifecycle context, or one derived from it. Ordinary builds
+// without assets return an empty path. A standalone Bot always returns an empty path.
+// Calling before readiness panics.
 //
 // See [Read assets from the plugin].
 //

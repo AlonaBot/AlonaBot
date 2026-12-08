@@ -3,6 +3,7 @@
 ### Added
 
 - `adapter.NewBot` 可在 Go 程序中直接启动一个平台账号，支持按 SID 发送、接收事件回调与持久化游标，并可通过 HTTP 发送通知、调用平台动作或接收回调。账号写在代码中时，`Run` 只在配置 `Listen(addr, token)` 后开启 HTTP。
+- 插件与 Adapter 可以从普通的 Go 构建启动。可省略组件资源，传入 `component.Metadata`，或用 `component.FromFS` 读取现有工程资源。Core 为声明 Assets 的组件刷新受管资源目录，SDK 和 CLI 共用 Service 与工具的 Schema 推导规则。独立 Bot 根据 Adapter 的账号 Schema 补默认值并校验。见[普通 Go 构建的组件资源](../../docs/agent/development/dev-run.md#普通-go-构建的组件资源)。
 - `GET /api/v2/chats` 的每条会话返回所属平台 `adapter_id`。机器人实例从配置移除后，管理界面仍能识别会话平台。
 
 - Core 将命令、事件、定时和派生调用的 Span 保存到独立追踪库。调高日志级别时仍采集 Span，SDK 的 `slog.*Context` 可带上追踪标识。追踪跟随日志文件开关，原始日志与追踪库各用一份 `log.file.max_total`，磁盘保留上限合计两份。见[调用追踪](../../docs/agent/reference/management/logs.md#调用追踪)。

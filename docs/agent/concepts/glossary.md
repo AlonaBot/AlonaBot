@@ -34,6 +34,7 @@
 | 支持策略（Format Policy） | 影响格式支持判断的来源与限额。 |
 | 独立片段 / 附着片段 | 可作为一条平台消息发送的片段 / 依附同链内容的引用或按钮。 |
 | 元数据（Metadata） | 展示用途与例子等说明。 |
+| 组件资源 | 组件身份、配置 Schema、翻译、载荷 Schema、Handler 参数名与静态文件等启动输入。资源来源和缺省值见[普通 Go 构建的组件资源](../development/dev-run.md#普通-go-构建的组件资源)。 |
 | 资源（Resource） | 载荷中需要 Core 处理的媒体、引用、按钮或消息链节点，由定义 Schema 的 `x-alonabot-resource` 注解定位。 |
 | 投影（Projection） | 从定义推导的声明、Schema、编解码或查询结果。 |
 | 回执（Receipt） | 按物理操作记录完整结果、输入片段下标并汇总逻辑发送状态。 |
