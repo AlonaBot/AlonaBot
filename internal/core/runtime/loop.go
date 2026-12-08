@@ -10,6 +10,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 )
 
 // operation 保存请求上下文和接纳后必须归还的结果。
@@ -23,6 +24,15 @@ type operation struct {
 type operationResult struct {
 	err          error
 	sleepChanged bool
+}
+
+// run 执行本次队列操作，继承原请求的归属并在运行循环取消时结束。
+func (op operation) run(lifetime context.Context) error {
+	ctx, cancel := context.WithCancel(op.ctx)
+	defer cancel()
+	defer context.AfterFunc(lifetime, cancel)()
+	defer logscope.Enter(ctx)()
+	return op.apply(ctx)
 }
 
 // Do 等待队列接纳。接纳后的调用即使取消，也必须等操作交回暂存资源所有权。
@@ -148,11 +158,7 @@ func (c *Runtime) Loop(ctx context.Context, shutdown <-chan struct{}, httpErrors
 			c.observeNewSlots()
 		case op := <-c.operations:
 			sleep := c.settings.Settings().Sleep
-			operationContext, cancel := context.WithCancel(op.ctx)
-			stopCancel := context.AfterFunc(ctx, cancel)
-			err := op.apply(operationContext)
-			stopCancel()
-			cancel()
+			err := op.run(ctx)
 
 			c.observeNewSlots()
 			publishedSleep = c.settings.Settings().Sleep

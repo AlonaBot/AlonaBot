@@ -37,7 +37,7 @@ const (
 
 // Options 配置必填状态库、任务上限、调用期限与触发计算使用的时钟。
 type Options struct {
-	Trace            *tracing.Store
+	Trace            tracing.Recorder
 	OnRun            func(runID, traceID string, explicit bool) // 调用插件前发布运行与 trace 归属。
 	Clock            clock.Clock                                // nil 使用真实时钟；测试同时替换当前时间与所有定时器。
 	Store            *state.Store                               // 与生产装配共用的 Core 状态库。
@@ -59,7 +59,7 @@ type JobStats struct {
 // Scheduler 并发安全地安排定时器、占用运行槽并记录任务统计。
 // mu 串行化状态库操作、timer、服务和生命周期；IPC 在锁外执行。
 type Scheduler struct {
-	trace        *tracing.Store
+	trace        tracing.Recorder
 	onRun        func(string, string, bool)
 	mu           sync.Mutex // 保护 plugins、注册定时器、jobState 与 jobRun
 	store        *state.Store
@@ -444,7 +444,7 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *schedulestate.Task) {
 	defer run.cancel()
 
-	ctx = tracing.RootContext(tracing.WithStore(ctx, s.trace))
+	ctx = tracing.RootContext(s.trace.Context(ctx))
 	var runBytes [invocationIDBytes]byte
 	rand.Read(runBytes[:])
 	runID := hex.EncodeToString(runBytes[:])
@@ -457,7 +457,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 	step := tracing.Step{Root: true, Category: tracing.Event, Operation: "task.run", Name: job.routeID, Source: pluginID, EventID: event.GetEventId(), EventType: event.GetEventType()}
 	result := tracing.Record(ctx, step, func(ctx context.Context) taskResult {
 		response, err := s.execute(ctx, pluginID, reg, job, run, scheduledAt, now, task, request)
-		logResponse(ctx, pluginID, job.routeID, runID, response, err)
+		logResponse(pluginID, job.routeID, runID, response, err)
 		return taskResult{response: response, err: err}
 	}, func(result taskResult) tracing.Outcome { return tracing.Result(result.response, result.err) })
 	if run.completed != nil {
@@ -552,24 +552,24 @@ func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 }
 
 // logResponse 记录定时 Handler 的失败及有效响应中的结果。
-func logResponse(ctx context.Context, pluginID, routeID, runID string, response wire.Response, err error) {
-	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", wire.TraceID(ctx))
+func logResponse(pluginID, routeID, runID string, response wire.Response, err error) {
+	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID)
 	if err != nil {
-		logger.ErrorContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s failed: %v", routeID, pluginID, err), "error", err, "raw_error_code", response.RawErrorCode)
+		logger.Error(fmt.Sprintf("Scheduled handler %s of component %s failed: %v", routeID, pluginID, err), "error", err, "raw_error_code", response.RawErrorCode)
 	}
 	if response.Payload.SchemaID == "" {
 		return
 	}
 	outcome := &pb.HandlerOutcome{}
 	if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(outcome) || response.Payload.SchemaVersion != handlerSchemaVersion {
-		logger.ErrorContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s returned unsupported outcome schema %s at version %d", routeID, pluginID, response.Payload.SchemaID, response.Payload.SchemaVersion), "schema_id", response.Payload.SchemaID, "schema_version", response.Payload.SchemaVersion)
+		logger.Error(fmt.Sprintf("Scheduled handler %s of component %s returned unsupported outcome schema %s at version %d", routeID, pluginID, response.Payload.SchemaID, response.Payload.SchemaVersion), "schema_id", response.Payload.SchemaID, "schema_version", response.Payload.SchemaVersion)
 		return
 	}
 	if err := proto.Unmarshal(response.Payload.Bytes, outcome); err != nil {
-		logger.ErrorContext(ctx, fmt.Sprintf("Failed to decode the outcome from scheduled handler %s of component %s: %v", routeID, pluginID, err), "error", err)
+		logger.Error(fmt.Sprintf("Failed to decode the outcome from scheduled handler %s of component %s: %v", routeID, pluginID, err), "error", err)
 		return
 	}
-	logger.DebugContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s completed with propagation %s", routeID, pluginID, outcome.GetPropagation()), "outcome", outcome)
+	logger.Debug(fmt.Sprintf("Scheduled handler %s of component %s completed with propagation %s", routeID, pluginID, outcome.GetPropagation()), "outcome", outcome)
 }
 
 // Now 返回调度计划与定时器共用的当前时间。

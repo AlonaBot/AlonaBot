@@ -64,14 +64,14 @@ type assembly struct {
 	options  *coreoptions.Service
 	tools    *tool.Catalog
 	settings *settings.File
-	trace    *tracing.Store
+	trace    tracing.Recorder
 }
 
 // assemble 装配 Core 运行服务与固定路由，消息配置按适用的配置文件读取。
 func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
 	// 1. 构造共享资源。业务回调只在 runtime 获得全部服务后执行，此处延迟读取接收者。
-	a := &assembly{trace: trace, dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
-	a.mux.Trace(trace)
+	a := &assembly{trace: tracing.Recorder{Store: trace, Output: runtimeOptions.Output}, dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
+	a.mux.Trace(a.trace)
 	acquireActivity := func(caller router.Caller) (func(), error) {
 		return a.runtime.AcquireActivity(caller)
 	}

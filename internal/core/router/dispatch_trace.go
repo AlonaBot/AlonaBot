@@ -46,9 +46,9 @@ func (r dispatchResult) commandOutcome() tracing.Outcome {
 // recordFilterFailure 保留筛选错误；成功或普通不匹配均没有独立步骤。
 func recordFilterFailure(ctx context.Context, c candidate, ev *pb.Event, err error) {
 	step := routeStep(tracing.Event, "event.filter", c, ev)
-	_ = tracing.Record(tracing.RootContext(ctx), step, func(ctx context.Context) error {
+	_ = tracing.Record(tracing.RootContext(ctx), step, func(context.Context) error {
 		routeID := c.route.GetRouteId()
-		slog.WarnContext(ctx, fmt.Sprintf("Failed to read the message filter for route %s of component %s: %v", routeID, c.pluginID, err), "plugin_id", c.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "error", err)
+		slog.Warn(fmt.Sprintf("Failed to read the message filter for route %s of component %s: %v", routeID, c.pluginID, err), "plugin_id", c.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "error", err)
 		return err
 	}, func(err error) tracing.Outcome { return tracing.Result(wire.Response{}, err) })
 }

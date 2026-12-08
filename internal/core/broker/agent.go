@@ -15,7 +15,7 @@ func (b *Broker) agentID(ctx context.Context) (string, *pb.ErrorInfo) {
 	}
 	id, err := b.agent(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "resolve agent failed", "error", err)
+		slog.Error("resolve agent failed", "error", err)
 		return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve agent failed"}
 	}
 	if id == "" {
@@ -32,7 +32,7 @@ func (b *Broker) callable(ctx context.Context, spec *pb.ServiceSpec, caller, tar
 	}
 	allowed, err := router.ServiceAccessible(ctx, spec, caller, target, agent)
 	if err != nil {
-		slog.ErrorContext(ctx, "resolve agent failed", "error", err)
+		slog.Error("resolve agent failed", "error", err)
 		return false, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve agent failed"}
 	}
 	return allowed, nil

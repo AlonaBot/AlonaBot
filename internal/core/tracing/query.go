@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -265,13 +266,21 @@ func (s *Snapshot) logBody(row locationRow) ([]byte, error) {
 	return body, nil
 }
 
-// indexedLog 保留原始记录内容，并以索引中的身份作为关联依据。
+// indexedLog 优先展示索引编号，无索引编号时保留 Core 原始日志的展示编号。
 func indexedLog(row locationRow, body []byte) (*LogRecord, error) {
 	record, err := logging.ParseIndexedRecord(body, row.LocalDay)
 	if err != nil {
 		return nil, fmt.Errorf("decode retained log: %w", err)
 	}
-	return &LogRecord{RecordID: row.RecordID, Seq: row.LastSeq, Time: recordedTime(row.LoggedAt), Level: recordLevel(record.Level), Source: row.Source, Message: record.Message, Attrs: record.Attrs, TraceID: row.TraceID, SpanID: row.SpanID}, nil
+	trace := row.TraceID
+	if trace == nil && record.TraceID != "" && row.Source == logging.ComponentCore {
+		component := record.Attrs[logging.KeyComponent]
+		// Core 生成的 Adapter 摘要也归 Core 来源。同名组件仍使用索引编号。
+		if component == logging.ComponentCore || (component == logging.ComponentAdapter && record.Attrs[logging.KeyPluginID] == nil) {
+			trace = textPointer(canonicalHexID(record.TraceID, validate.TraceIDLen))
+		}
+	}
+	return &LogRecord{RecordID: row.RecordID, Seq: row.LastSeq, Time: recordedTime(row.LoggedAt), Level: recordLevel(record.Level), Source: row.Source, Message: record.Message, Attrs: record.Attrs, TraceID: trace, SpanID: row.SpanID}, nil
 }
 
 // logRecord 读取一条完整日志，跳过已经轮转的文件。

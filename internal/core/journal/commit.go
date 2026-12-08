@@ -20,7 +20,7 @@ func (o *Orchestrator) Commit(ctx context.Context, r *PreparedCandidate) (*super
 		if r.record.Phase != component.JournalCommitted {
 			return nil, o.Abort(ctx, r, err)
 		}
-		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to activate committed generation %s for component %s during operation %s: %v", r.Generation, r.record.PluginID, r.OpID, err), "plugin_id", r.record.PluginID, "op_id", r.OpID, "generation_id", r.Generation, "kind", r.record.Kind, "phase", component.JournalCommitted, "error", err)
+		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to activate committed generation %s for component %s during operation %s: %v", r.Generation, r.record.PluginID, r.OpID, err), "plugin_id", r.record.PluginID, "op_id", r.OpID, "generation_id", r.Generation, "kind", r.record.Kind, "phase", component.JournalCommitted, "error", err)
 	} else {
 		if syncErr := o.opt.Config.SyncSnapshot(context.WithoutCancel(ctx), r.record.PluginID, r.record.ExpectedOld, r.snapshotInput); syncErr != nil {
 			err = fmt.Errorf("generation committed; sync config snapshot: %w", syncErr)

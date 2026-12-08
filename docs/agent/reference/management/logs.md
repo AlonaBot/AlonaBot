@@ -12,7 +12,7 @@ Core 控制台在 INFO、DEBUG 隐去源码位置，WARN 及以上保留。如�
 
 ## 调用追踪
 
-嵌入启动（`embedded.New().Start(ctx)`）由宿主默认 `slog` 决定 Core 日志的级别和去向。Core 日志不进入近期日志缓冲。组件的转发日志携带组件 ID，仍遵循本次 Core 的来源级别。嵌入启动关闭日志文件及调用追踪。
+嵌入启动（`embedded.New().Start(ctx)`）由宿主默认 `slog` 决定 Core 日志的级别和去向。Core 自身的日志不自动附加 `trace_id`，也不进入近期日志缓冲。组件的转发日志保留组件 ID 和调用关联，仍遵循本次 Core 的来源级别。嵌入启动关闭日志文件及调用追踪。
 
 日志文件启用时，Core 在 `logs/trace.sqlite` 记录命令、事件、定时、延续、等待、Service、Hook、工具和发送的调用边界。调高日志阈值只影响日志正文出口，Span 仍然采集。步骤保存可信身份、状态、公开错误码及回执计数。消息正文、参数值、返回内容和凭据只沿原有业务与日志路径处理。
 
@@ -21,6 +21,8 @@ Core 控制台在 INFO、DEBUG 隐去源码位置，WARN 及以上保留。如�
 `embedded.New().Run()` 也按回调确定自身组件及日志级别。自行启动的 goroutine、定时器和共用工作协程沿用进程默认出口，在独立进程归组件，在 `Run()` 归 Core。读取协程编号失败时也沿用该出口。使用 `Start(ctx)` 时，宿主继续处理默认日志。绑定 Logger 将调用标记随派生上下文交给宿主 Handler，保留调用者的上下文值、期限和取消信号。经过另一个 Core 的 Logger 时，转发保留已绑定的调用身份。
 
 Core 在 Mux、组件调用及各执行起点采集步骤。一次 Hook 步骤覆盖请求准备和回包校验，即使准备失败、尚未发出组件调用也会保存。
+
+Core 接管默认日志时，调用协程内的普通 `slog` 日志自动关联当前步骤。Core 日志的 `trace_id` 只出现在记录根级，关闭文件日志时仍提供调用编号。多个接管默认日志的 Core 同进程运行时，已登记的调用按所属 Core 的出口和来源级别写入。Core 在调用取消或超时后写出的日志仍关联原步骤；组件回调此时只保留组件来源。后台循环、普通管理请求和入站摘要仍独立显示。
 
 日志正文留在原文件。Core 使用可信 Span，或认证 Session 与出站调用编号建立日志关联。日志的普通属性继续留在原文件，仍在追加的半行等待完整后再索引。关闭前排空已接纳变更，重启沿文件检查点补齐索引。写入落后、失败或无法恢复的范围写入采集缺口。已提交开始记录的步骤若丢失终态，writer 在仍有待回补终态时每秒检查写入是否恢复，空闲时也补写已观测结果；重启时仍未观察到结束的步骤标为中断。库损坏时当前运行停止追踪写入，启动时隔离至 `trace.sqlite.corrupt` 并重建保留日志的索引。文件中由 Core 写入的根标识可恢复为历史分组，并标记原来的 Span 已缺失。
 
@@ -46,11 +48,13 @@ Trace/Span 标识是完整的 32 位十六进制，接受大小写。Trace 详�
 - from、to 分别默认无界，含 from、不含 to；date=YYYY-MM-DD 指 Core 本地日，与 from/to 互斥。原始日志按记录时间，Trace 按入口时间筛选。
 - source 与 instance_id 均可重复，各自及二者之间取 OR。source 精确匹配组件日志来源，instance_id 匹配平台账号标签。未指定时读取全部来源。
 - level 可重复，支持 debug、info、warn、error、critical，默认全部。ERROR 与 CRITICAL 分开。自定义 slog 级别按相邻标准级别的下界归类；原始日志保留实际级别名。
-- q 对字面子串做不区分大小写匹配，日志查正文、结构化属性与可信 Trace ID，Trace 另查固定标题、ID、步骤类别或操作名。trace_id、span_id 精确定位。root_category 筛入口，contains_category 要求有对应类别的保留步骤。
+- q 对字面子串做不区分大小写匹配，日志查正文、结构化属性、原始记录和索引中的 Trace ID，Trace 另查固定标题、ID、步骤类别或操作名。trace_id、span_id 按可信索引精确定位。root_category 筛入口，contains_category 要求有对应类别的保留步骤。
 - 不同维度取 AND。Trace 按日志命中时，同一条关联日志须满足指定的来源、级别、关键词、时间窗及步骤条件。未指定级别时也可用固定 Trace 入口来源匹配 source、固定文字匹配 q。账号来源由关联日志证明。
 - limit 缺省 50，上限为生效的 OPTIONS_PAGE 的十倍。下一页使用 prev_cursor 或 next_cursor，重复相同筛选和有效 limit。首屏 counts 分别报告 logs、traces、logs_by_level；后续页省略 counts。
 
 下面示例展示原始日志的首屏。追踪视图也有相同的 counts 和游标字段；其已分组行以 trace 替代 log。快照由 snapshot_seq、resume_cursor 和 capture 组成。
+
+Core 日志优先展示索引中的 `trace_id`。索引尚无编号时，日志行可展示文件中完整的 32 位十六进制编号，仍作为独立日志列出。旧文本日志的短编号保留在属性里。Trace 分组和步骤关联使用可信索引。
 
 ```json
 {

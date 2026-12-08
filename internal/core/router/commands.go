@@ -168,7 +168,7 @@ func (r *Router) syncCommands(state *commandSync) {
 	}
 	commands, err := r.commandMenu(state.ctx, state.instance)
 	if err != nil {
-		slog.ErrorContext(state.ctx, "compute adapter command menu failed", "adapter_instance_id", state.instance.InstanceID(), "error", err)
+		slog.Error("compute adapter command menu failed", "adapter_instance_id", state.instance.InstanceID(), "error", err)
 		return
 	}
 	if state.ctx.Err() != nil {
@@ -182,7 +182,7 @@ func (r *Router) syncCommands(state *commandSync) {
 		failure = synchronizer.SyncCommands(state.ctx, commands)
 	}
 	if failure != nil {
-		slog.ErrorContext(state.ctx, "adapter command synchronization failed", "adapter_instance_id", state.instance.InstanceID(), "error", failure)
+		slog.Error("adapter command synchronization failed", "adapter_instance_id", state.instance.InstanceID(), "error", failure)
 	}
 }
 

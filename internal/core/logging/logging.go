@@ -90,6 +90,8 @@ type Output struct {
 	stderr  slog.Handler // 只写 stderr，带独立阈值
 	file    *fileWriter  // EnableFile 之前丢弃写入
 	handler slog.Handler // 共用来源过滤、stderr 与日志文件、最近记录
+	core    slog.Handler // Core 来源及全局级别，是默认 Logger 的兜底出口
+	hosted  bool         // Start(ctx) 的日志按宿主约定转发
 }
 
 // Open 按 opt 建立日志输出；opt.Format 不是 text 或 json 时返回错误。
@@ -116,10 +118,11 @@ func Open(opt Options) (*Output, error) {
 		// 文件故障直接调用 Handle，仍由 MultiHandler 复核 stderr 阈值。
 		stderr = slog.NewMultiHandler(&leveled{h: stderr, level: *opt.StderrLevel})
 	}
-	o := &Output{levels: &Levels{sources: map[string]slog.Level{}}, stderr: stderr, buffer: &recordBuffer{limit: opt.BufferRecords, sources: map[string]*recordRing{}, subscribers: map[*subscription]struct{}{}}}
+	o := &Output{levels: &Levels{sources: map[string]slog.Level{}}, stderr: stderr, hosted: opt.Host != nil, buffer: &recordBuffer{limit: opt.BufferRecords, sources: map[string]*recordRing{}, subscribers: map[*subscription]struct{}{}}}
 	o.levels.global.Set(opt.Level)
 	o.file = &fileWriter{report: o.reportFileError}
 	o.handler = &bufferedHandler{output: o, next: stderr}
+	o.core = &leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global}
 	return o, nil
 }
 
@@ -135,7 +138,12 @@ func colorEnabled(w io.Writer) bool {
 
 // Logger 返回 Core 自己的 Logger：记录带 component=core，按全局级别过滤。
 func (o *Output) Logger() *slog.Logger {
-	return slog.New(&contextHandler{output: o, fallback: &leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global}})
+	return slog.New(&contextHandler{output: o, fallback: o.core})
+}
+
+// DefaultLogger 为接管进程默认日志的 Core 路由调用，其余记录交给本输出。
+func (o *Output) DefaultLogger() *slog.Logger {
+	return slog.New(&contextHandler{output: o, fallback: o.core, process: true})
 }
 
 // Levels 返回全局与按来源的级别。

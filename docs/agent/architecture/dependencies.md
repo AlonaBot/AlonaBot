@@ -38,7 +38,7 @@
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
 | `internal/app`、`internal/core/{router,scheduler,hook,adapter/remote,continuation,tool} -> internal/core/tracing` | Core 装配存储，Mux、Plugin.Call、Core 执行起点和远程平台入口采集步骤；延续与工具确认报告等待阶段。depguard 限定直接引用的位置 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
-| `sdk`、`sdk/internal/registry`、`internal/core/logging -> internal/logscope` | SDK 在回调入口登记。同进程由 Core 选组件日志出口，独立进程由 SDK 恢复调用编号。共用绑定标记保留显式 Logger 的归属 |
+| `sdk`、`sdk/internal/registry`、`internal/core/{logging,tracing,router,runtime,manage} -> internal/logscope` | Core 在 `Record`、`Go`、不建步的 Mux 分支、运行队列执行入口、菜单 worker 的 `menuOperation.run` 和 `startProfileReload` 启动点登记。延后重载沿用原请求归属，步骤生命周期由原入口管理。SDK 在现有回调入口登记，日志出口读取登记。depguard 按文件限制引用 |
 | `internal/core/manage -> internal/core/tracing` | 管理调试操作生成调用标识，查询接口读取独立快照并订阅已提交水位与采集状态 |
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |

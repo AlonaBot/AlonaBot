@@ -94,7 +94,7 @@ func (c *Runtime) prepareCandidate(ctx context.Context, operation journal.Operat
 		// 元数据已提交，装配失败沿同一 Degraded 状态交还资源，保留管理员恢复入口。
 		failure := errors.Join(err, cause)
 		closeErr := c.degrade(running, failure)
-		slog.Log(ctx, logging.LevelCritical, fmt.Sprintf("Failed to assemble committed generation %s for component %s during operation %s: %v", r.Generation, id, r.OpID, failure), "plugin_id", id, "op_id", r.OpID, "generation_id", r.Generation, "kind", kind, "error", failure)
+		slog.Log(context.Background(), logging.LevelCritical, fmt.Sprintf("Failed to assemble committed generation %s for component %s during operation %s: %v", r.Generation, id, r.OpID, failure), "plugin_id", id, "op_id", r.OpID, "generation_id", r.Generation, "kind", kind, "error", failure)
 		return running, errors.Join(failure, closeErr, c.recordRuntime(context.WithoutCancel(ctx), running.install, componentstate.RuntimeFailed, "candidate assembly failed"))
 	}
 

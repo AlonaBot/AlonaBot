@@ -285,7 +285,7 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 		Payload: outbound})
 
 	// 5. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
-	return b.serviceResult(ctx, pluginID, spec.GetServiceName(), service, response, err)
+	return b.serviceResult(pluginID, spec.GetServiceName(), service, response, err)
 }
 
 // serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
@@ -385,7 +385,7 @@ func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID strin
 }
 
 // serviceResult 保留失败调用的业务载荷，成功时要求输出符合服务声明。
-func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
+func (b *Broker) serviceResult(pluginID, name string, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
 	spec := service.GetService()
 	if response.Err != nil || err != nil {
 		code := validate.PublicCode(wire.CodeOf(err))
@@ -401,7 +401,7 @@ func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, servi
 			b.metrics.Add(pluginID, "service", "dropped_budget")
 		}
 		if code == pb.ErrorCode_ERROR_CODE_INTERNAL {
-			slog.ErrorContext(ctx, fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "trace_id", wire.TraceID(ctx), "error", err, "remote_error", message)
+			slog.Error(fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "error", err, "remote_error", message)
 			message = "service call failed"
 		}
 		// 重新构造公开错误，避免透传远端未知字段；业务载荷仍随错误保留。
@@ -411,7 +411,7 @@ func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, servi
 
 	out := response.Payload
 	if out.Encoding != spec.GetEncoding() || out.SchemaID != service.GetOutputSchemaId() || out.SchemaVersion != service.GetOutputSchemaVersion() || out.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_JSON && !validJSON(out.Bytes) {
-		slog.WarnContext(ctx, fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)
+		slog.Warn(fmt.Sprintf("Service %s of component %s returned output that does not match its registered encoding or schema", name, pluginID), "plugin_id", pluginID, "service_name", name)
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "service output does not match registered encoding or schema")
 	}
 	return response

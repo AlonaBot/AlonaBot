@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -28,6 +29,15 @@ type menuOperation struct {
 	caller  Caller
 	request *pb.CommandMenuRequest
 	result  chan wire.Response
+}
+
+// run 在菜单 worker 执行一条请求，继承归属并随 worker 停止而取消。
+func (operation *menuOperation) run(r *Router, worker *commandSync) wire.Response {
+	ctx, cancel := context.WithCancel(operation.ctx)
+	defer context.AfterFunc(worker.ctx, cancel)()
+	defer cancel()
+	defer logscope.Enter(ctx)()
+	return r.executeMenuOperation(ctx, worker, operation)
 }
 
 // observeMenuChatLocked 只登记处理提示，由 worker 异步登记首次聊天并按已提交关系发布。
@@ -86,7 +96,7 @@ func (r *Router) runManagedMenus(worker *commandSync) {
 			if timer != nil {
 				timer.Stop()
 			}
-			operation.result <- r.executeMenuOperation(worker, operation)
+			operation.result <- operation.run(r, worker)
 		case <-worker.wake:
 			if timer != nil {
 				timer.Stop()
@@ -398,12 +408,8 @@ func (r *Router) commandMenuService(ctx context.Context, caller Caller, in *wire
 }
 
 // executeMenuOperation 在菜单工作器上复核权限并执行平台操作，操作或工作器取消时终止等待。
-func (r *Router) executeMenuOperation(worker *commandSync, operation *menuOperation) wire.Response {
-	// 1. 工作器停止时取消请求。仅插件调用复核当前 Session 和菜单权限。
-	ctx, cancel := context.WithCancel(operation.ctx)
-	stop := context.AfterFunc(worker.ctx, cancel)
-	defer stop()
-	defer cancel()
+func (r *Router) executeMenuOperation(ctx context.Context, worker *commandSync, operation *menuOperation) wire.Response {
+	// 1. 排除已取消的操作。仅插件调用复核当前 Session 和菜单权限。
 	if err := ctx.Err(); err != nil {
 		return menuResponse(nil, err)
 	}

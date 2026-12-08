@@ -177,7 +177,7 @@ func (m *Manager) run(ctx context.Context, inv *router.Invocation, call *continu
 		if code == pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
 			code = wire.CodeOf(err)
 		}
-		slog.WarnContext(ctx, fmt.Sprintf("Continuation handler %s of component %s failed with code %s", inv.RouteID, inv.PluginID, code), "plugin_id", inv.PluginID, "route_id", inv.RouteID, "code", code)
+		slog.Warn(fmt.Sprintf("Continuation handler %s of component %s failed with code %s", inv.RouteID, inv.PluginID, code), "plugin_id", inv.PluginID, "route_id", inv.RouteID, "code", code)
 	}
 	return result, err
 }

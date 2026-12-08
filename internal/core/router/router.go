@@ -108,7 +108,7 @@ type CommandPolicy interface {
 // mu 串行化接纳、出队和注册；链调用插件期间不持锁。
 type Router struct {
 	messageContent func() bool
-	trace          *tracing.Store
+	trace          tracing.Recorder
 	agent          func(context.Context) (string, error)
 	debugEvents    map[string]*debugObservation
 	dispatched     func(Dispatch)
@@ -520,7 +520,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 	if ev.GetEventType() == "message.created" && r.agent != nil {
 		var err error
 		if agentID, err = r.agent(ctx); err != nil {
-			slog.ErrorContext(ctx, fmt.Sprintf("Failed to resolve the Agent for message event %s, so it is dispatched in regular event order: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
+			slog.Error(fmt.Sprintf("Failed to resolve the Agent for message event %s, so it is dispatched in regular event order: %v", ev.GetEventId(), err), "event_id", ev.GetEventId(), "error", err)
 		}
 	}
 
@@ -594,11 +594,11 @@ func (r *Router) runEvent(ctx context.Context, event *trustedEvent, ev *pb.Event
 	response, callError := r.call(ctx, &candidate, event, nil)
 	result := dispatchResult{handlerCallResult: handlerCallResult{response: response, err: callError}}
 	if callError != nil {
-		slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
+		slog.With("plugin_id", candidate.pluginID, "route_id", routeID).Warn(fmt.Sprintf("Failed to call event handler %s of component %s: %v", routeID, candidate.pluginID, callError), "error", callError)
 	}
 
 	if response.Err != nil && callError == nil {
-		slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
+		slog.With("plugin_id", candidate.pluginID, "route_id", routeID).Warn(fmt.Sprintf("Event handler %s of component %s returned an error: %s", routeID, candidate.pluginID, response.Err.GetSafeMessage()), "code", response.Err.GetCode(), "error", response.Err.GetSafeMessage())
 	}
 
 	// 业务错误仍可能携带有效 STOP；先读取传播结果，再决定是否继续。
@@ -609,12 +609,12 @@ func (r *Router) runEvent(ctx context.Context, event *trustedEvent, ev *pb.Event
 	outcome, err := decodeOutcome(response.Payload)
 	result.decoded, result.decodeError = outcome, err
 	if err != nil {
-		slog.With("plugin_id", candidate.pluginID, "route_id", routeID, "trace_id", wire.TraceID(ctx)).WarnContext(ctx, fmt.Sprintf("Failed to decode the outcome from event handler %s of component %s: %v", routeID, candidate.pluginID, err), "error", err)
+		slog.With("plugin_id", candidate.pluginID, "route_id", routeID).Warn(fmt.Sprintf("Failed to decode the outcome from event handler %s of component %s: %v", routeID, candidate.pluginID, err), "error", err)
 		return result
 	}
 
 	if outcome.GetMatched() {
-		slog.DebugContext(ctx, fmt.Sprintf("Component %s handled %s via %s", candidate.pluginID, ev.GetEventType(), routeID), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "trace_id", wire.TraceID(ctx), "duration_ms", time.Since(started).Milliseconds(), "propagation", outcome.GetPropagation())
+		slog.Debug(fmt.Sprintf("Component %s handled %s via %s", candidate.pluginID, ev.GetEventType(), routeID), "plugin_id", candidate.pluginID, "route_id", routeID, "event_id", ev.GetEventId(), "duration_ms", time.Since(started).Milliseconds(), "propagation", outcome.GetPropagation())
 	}
 	if callError == nil && response.Err == nil && outcome.GetMatched() && candidate.route.GetEvent().GetHandlerMode() == pb.HandlerMode_HANDLER_MODE_AUTO_REPLY && len(outcome.GetChain().GetSegments()) != 0 {
 		r.sendReply(ctx, candidate, ev, outcome.Chain, event.invocation)

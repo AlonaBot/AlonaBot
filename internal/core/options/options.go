@@ -93,7 +93,7 @@ func (s *Service) Query(ctx context.Context, componentID string, kind SchemaKind
 	if from.Source == "core.chats" {
 		for _, value := range q.Values {
 			if _, ok := chatKey(value); !ok {
-				slog.WarnContext(ctx, "A stored conversation option needs to be selected again", "plugin_id", componentID, "field", fieldPath, "session", value)
+				slog.Warn("A stored conversation option needs to be selected again", "plugin_id", componentID, "field", fieldPath, "session", value)
 				break
 			}
 		}

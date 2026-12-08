@@ -6,6 +6,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -16,9 +17,10 @@ func RootContext(ctx context.Context) context.Context {
 	return wire.WithTraceID(ctx, id[:])
 }
 
-// Record 执行入口并按内部返回值完成步骤；panic 以失败结束并继续传播。
+// Record 登记当前调用并按内部返回值完成步骤；返回或 panic 时恢复外层调用。
 func Record[T any](ctx context.Context, step Step, run func(context.Context) T, outcome func(T) Outcome) T {
 	ctx, span := start(ctx, step)
+	defer logscope.Enter(ctx)()
 	if span == nil {
 		return run(ctx)
 	}
@@ -49,6 +51,7 @@ func (s *Span) EndAborted() {
 // Go 在独立生命周期中继承调用关联，执行结束后先释放根步骤，再通知调用方收尾。
 func Go(ctx, lifetime context.Context, run func(context.Context), finish func()) {
 	span := From(ctx)
+	lifetime = recorderFrom(ctx).Context(lifetime)
 	lifetime = wire.WithTraceID(lifetime, wire.TraceBytes(ctx))
 	if span != nil {
 		lifetime = wire.WithCallTrace(lifetime, span)
@@ -57,6 +60,7 @@ func Go(ctx, lifetime context.Context, run func(context.Context), finish func())
 	go func() {
 		defer finish()
 		defer release()
+		defer logscope.Enter(lifetime)()
 		run(lifetime)
 	}()
 }

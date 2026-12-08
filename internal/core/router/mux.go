@@ -15,6 +15,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -74,14 +75,21 @@ type Mux struct {
 	mu       sync.RWMutex // 保护 services 与 forward，不跨服务调用持锁
 	services map[string]ServiceHandler
 	forward  ServiceHandler
-	trace    *tracing.Store
+	trace    tracing.Recorder
 }
 
 // NewMux 创建空的固定服务分流器。
 func NewMux() *Mux { return &Mux{services: make(map[string]ServiceHandler)} }
 
-// Trace 在发布固定服务之前设置可选追踪存储。
-func (m *Mux) Trace(store *tracing.Store) { m.trace = store }
+// Trace 在发布固定服务之前绑定所属 Core 的追踪入口。
+func (m *Mux) Trace(recorder tracing.Recorder) { m.trace = recorder }
+
+// NewPrivate 为单个 Session 创建私有服务分流器，沿用本 Core 的追踪入口。
+func (m *Mux) NewPrivate() *Mux {
+	private := NewMux()
+	private.Trace(m.trace)
+	return private
+}
 
 // Handle 注册固定服务；同名重复注册时 panic。
 func (m *Mux) Handle(name string, fn ServiceFunc) {
@@ -127,16 +135,17 @@ func (m *Mux) Call(ctx context.Context, c Caller, in *wire.Inbound) wire.Respons
 	if in.TraceID != nil && wire.TraceID(ctx) == "" {
 		ctx = wire.WithTraceID(ctx, in.TraceID)
 	}
+	ctx = m.trace.Context(ctx)
 
 	operation, rule := captureFor(in.Target, fixed, !fixed, false)
 	if rule.skip {
+		defer logscope.Enter(ctx)()
 		result := fn(ctx, c, in)
 		if rule.delta && result.Err == nil {
 			tracing.From(ctx).AcceptDelta()
 		}
 		return result.Response
 	}
-	ctx = tracing.WithStore(ctx, m.trace)
 	step := tracing.Step{Category: rule.category, Operation: operation, Source: c.PluginID}
 	return tracing.Record(ctx, step, func(ctx context.Context) ServiceResult {
 		return fn(ctx, c, in)
@@ -145,7 +154,7 @@ func (m *Mux) Call(ctx context.Context, c Caller, in *wire.Inbound) wire.Respons
 
 // RecordRejected 保存已识别业务请求的早期拒绝，不重新运行准入。
 func (m *Mux) RecordRejected(ctx context.Context, caller Caller, in *wire.Inbound, stage string, code pb.ErrorCode) {
-	if m.trace == nil {
+	if m.trace.Store == nil {
 		return
 	}
 	m.mu.RLock()
@@ -157,7 +166,7 @@ func (m *Mux) RecordRejected(ctx context.Context, caller Caller, in *wire.Inboun
 	if rule.skip && (!fixed || rule.category == "") && !rule.adapter {
 		return
 	}
-	ctx = tracing.WithStore(wire.WithTraceID(ctx, in.TraceID), m.trace)
+	ctx = m.trace.Context(wire.WithTraceID(ctx, in.TraceID))
 	step := tracing.Step{Category: rule.category, Operation: operation, Source: caller.PluginID}
 	tracing.Record(ctx, step, func(context.Context) tracing.Outcome {
 		outcome := tracing.Result(wire.Response{Err: &pb.ErrorInfo{Code: code}}, nil)

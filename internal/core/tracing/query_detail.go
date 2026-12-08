@@ -12,7 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// LogRecord 保留原始日志及其可信关联。
+// LogRecord 保留原始日志、展示的 Trace 编号和索引中的步骤关联。
 type LogRecord struct {
 	RecordID string         `json:"record_id"`
 	Seq      int64          `json:"seq,string"`

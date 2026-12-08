@@ -23,7 +23,7 @@ func Transaction(ctx context.Context, db *gorm.DB, fn func(*gorm.DB) error, opts
 	}
 	// SQL 执行错误已由 Trace 记录；这里记录事务开始或提交本身的失败。
 	if err != nil && operationErr == nil {
-		slog.Log(ctx, databaseErrorLevel(ctx, err), fmt.Sprintf("State database transaction failed: %v", err), "error", err)
+		slog.Log(context.Background(), databaseErrorLevel(ctx, err), fmt.Sprintf("State database transaction failed: %v", err), "error", err)
 	}
 	return err
 }

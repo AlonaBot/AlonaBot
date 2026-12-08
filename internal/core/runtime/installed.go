@@ -58,9 +58,9 @@ func (c *Runtime) recordRuntime(ctx context.Context, in component.Install, next 
 
 	// 2. 持久化成功后记录状态变化，仅变更原因时不重复记录状态迁移。
 	if previous != next {
-		level := slog.LevelDebug
+		log := slog.Debug
 		if next == component.RuntimeFailed {
-			level = slog.LevelError
+			log = slog.Error
 		}
 		message := fmt.Sprintf("Component %s changed from %s to %s", in.PluginID, previous, next)
 		if reason != "" {
@@ -70,7 +70,7 @@ func (c *Runtime) recordRuntime(ctx context.Context, in component.Install, next 
 			}
 			message += ": " + description
 		}
-		slog.Log(ctx, level, message, "plugin_id", in.PluginID, "previous_state", previous, "state", next, "reason", reason)
+		log(message, "plugin_id", in.PluginID, "previous_state", previous, "state", next, "reason", reason)
 	}
 	return nil
 }

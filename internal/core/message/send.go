@@ -198,7 +198,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		s.observe(ctx, "send", target, observedChain, result, sendError, time.Since(started))
 	}
 	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
-		slog.ErrorContext(ctx, fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
+		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
 		if sendError == nil {
 			sendError = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "platform send completed; save reply decoration: " + err.Error()}
 		} else {

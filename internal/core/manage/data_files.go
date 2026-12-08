@@ -34,7 +34,7 @@ func (download *dataDownload) serve(w http.ResponseWriter, r *http.Request) {
 			err = errors.Join(err, download.cleanup())
 		}
 		if err != nil {
-			slog.ErrorContext(r.Context(), "close plugin data download failed", "error", err)
+			slog.Error("close plugin data download failed", "error", err)
 		}
 	}()
 	info, err := download.file.Stat()
@@ -49,7 +49,7 @@ func (download *dataDownload) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := io.Copy(w, io.NewSectionReader(download.file, 0, info.Size())); err != nil {
-		slog.ErrorContext(r.Context(), "write plugin data download failed", "error", err)
+		slog.Error("write plugin data download failed", "error", err)
 	}
 }
 

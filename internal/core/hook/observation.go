@@ -11,7 +11,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -77,7 +76,6 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 			Chain: slices.Clone(parent.Chain), Scopes: slices.Clone(parent.Scopes), Depth: parent.Depth, SendForbidden: true}
 	}
 	request := &pb.AfterSendRequest{Context: invocationContext(snapshot, true), Target: proto.CloneOf(target), Chain: proto.CloneOf(chain), Operation: op, EditedPlatformMessageId: editedMessageID(op, edited)}
-	logger := slog.With("trace_id", wire.TraceID(ctx))
 
 	// 3. complete、release 与 Runner 取消竞争同一次预留，只有获胜者负责最终归还。
 	var once sync.Once
@@ -97,23 +95,23 @@ func (h *Runner) PrepareAfterSend(ctx context.Context, source router.Caller, op 
 				case h.workers <- struct{}{}:
 					defer func() { <-h.workers }()
 				case <-observerCtx.Done():
-					logger.WarnContext(observerCtx, fmt.Sprintf("After-send observation expired while waiting for an execution slot: %v", observerCtx.Err()), "error", observerCtx.Err())
+					slog.Warn(fmt.Sprintf("After-send observation expired while waiting for an execution slot: %v", observerCtx.Err()), "error", observerCtx.Err())
 					return
 				}
 				for _, candidate := range candidates {
 					if err := observerCtx.Err(); err != nil {
-						logger.WarnContext(observerCtx, fmt.Sprintf("Stopped after-send observation because its execution budget ended: %v", err), "error", err)
+						slog.Warn(fmt.Sprintf("Stopped after-send observation because its execution budget ended: %v", err), "error", err)
 						return
 					}
 					request.RouteId = candidate.route.GetRouteId()
 					if !h.current(candidate) {
-						logger.WarnContext(observerCtx, fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
+						slog.Warn(fmt.Sprintf("Skipped after-send hook %s of component %s because its Session ended", request.RouteId, candidate.caller.PluginID), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId)
 						continue
 					}
 					h.execute(observerCtx, candidate, request.Target, nil, func(ctx context.Context, _ string) hookResult {
 						safe := call(ctx, candidate, request, &pb.AfterSendResult{}, snapshot, true)
 						if safe != nil {
-							logger.WarnContext(ctx, fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
+							slog.Warn(fmt.Sprintf("After-send hook %s of component %s failed: %s", request.RouteId, candidate.caller.PluginID, safe.SafeMessage), "plugin_id", candidate.caller.PluginID, "route_id", request.RouteId, "code", safe.Code, "error", safe.SafeMessage)
 						}
 						return hookResult{safe: safe}
 					})

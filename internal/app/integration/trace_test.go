@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/development"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -34,7 +35,7 @@ func TestTraceAtWarn(t *testing.T) {
 		})
 	})
 	provider.RPC(service).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, _ hop) (hopResult, error) {
-		slog.Default().WithGroup("provider").WarnContext(c, "trace provider warning")
+		slog.Default().WithGroup("provider").Warn("trace provider warning")
 		_, err := c.Send(message.Text("trace reply"))
 		return hopResult{Value: "sensitive-trace-output"}, err
 	})
@@ -97,8 +98,8 @@ func TestTraceAtWarn(t *testing.T) {
 func TestTraceQueryAndResume(t *testing.T) {
 	// 1. 记录命令发生前的快照水位，再通过实际平台入口发起命令。
 	plugin := sdk.NewPlugin()
-	plugin.Command("inspect").Handle(func(c *sdk.CommandContext) error {
-		slog.WarnContext(c, "The command reached its trace inspection step.")
+	plugin.Command("inspect").Handle(func(*sdk.CommandContext) error {
+		slog.Warn("The command reached its trace inspection step.")
 		return nil
 	})
 	b := boot(t, setup{components: []development.Component{native("trace-inspection", plugin, componentresources.Resources{})}})
@@ -111,6 +112,12 @@ func TestTraceQueryAndResume(t *testing.T) {
 		t.Fatalf("start=%+v invocation=%+v", start, result)
 	}
 	id := result.TraceIDs[0]
+	recent := read[[]logging.Record](b, "/api/v2/logs/recent?source=core")
+	if !slices.ContainsFunc(recent, func(log logging.Record) bool {
+		return log.Message == "Command cmd.inspect matched component trace-inspection" && log.TraceID == id
+	}) {
+		t.Fatalf("recent Core logs omitted the command match for trace %s", id)
+	}
 
 	// 2. 等待查询看到实际文件位置，锁定步骤并读取该步的原始输出。
 	var record struct {
@@ -152,20 +159,33 @@ func TestTraceQueryAndResume(t *testing.T) {
 		if len(steps.Spans) != 1 || steps.Spans[0].Parent != detail.Root.ID {
 			return false
 		}
-		logs := read[struct {
+		var logs struct {
 			Logs []struct {
 				RecordID string `json:"record_id"`
 				SpanID   string `json:"span_id"`
 				Message  string `json:"message"`
 			} `json:"logs"`
-		}](b, "/api/v2/traces/"+id+"/logs?span_id="+steps.Spans[0].ID)
+		}
+		response, raw := b.request(http.MethodGet, "/api/v2/traces/"+id+"/logs", nil)
+		if response.StatusCode == http.StatusServiceUnavailable {
+			return false
+		}
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("trace logs returned %s: %s", response.Status, raw)
+		}
+		if err := json.Unmarshal(raw, &logs); err != nil {
+			t.Fatal(err)
+		}
+		coreMatched := false
 		for _, log := range logs.Logs {
+			if log.Message == "Command cmd.inspect matched component trace-inspection" && log.RecordID != "" && log.SpanID == detail.Root.ID {
+				coreMatched = true
+			}
 			if log.Message == "The command reached its trace inspection step." && log.RecordID != "" && log.SpanID == steps.Spans[0].ID {
 				record.RecordID, record.SpanID = log.RecordID, log.SpanID
-				return true
 			}
 		}
-		return false
+		return coreMatched && record.RecordID != ""
 	})
 
 	// 3. 从初次快照建立真实 SSE 连接，核对已经追加的同一条记录。

@@ -51,7 +51,7 @@ func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Ca
 	}
 	encoded, err := proto.Marshal(request)
 	if err != nil {
-		slog.ErrorContext(ctx, fmt.Sprintf("Failed to encode tool route %s invocation for component %s: %v", route.GetRouteId(), destination.PluginID, err),
+		slog.Error(fmt.Sprintf("Failed to encode tool route %s invocation for component %s: %v", route.GetRouteId(), destination.PluginID, err),
 			"plugin_id", destination.PluginID, "route_id", route.GetRouteId(), "error", err)
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode tool invocation failed")
 	}
@@ -100,7 +100,7 @@ func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Ca
 		code := validate.PublicCode(response.Err.GetCode())
 		message := response.Err.GetSafeMessage()
 		if code == pb.ErrorCode_ERROR_CODE_INTERNAL {
-			slog.ErrorContext(ctx, fmt.Sprintf("Tool route %s invocation for component %s failed: %s", route.GetRouteId(), destination.PluginID, message),
+			slog.Error(fmt.Sprintf("Tool route %s invocation for component %s failed: %s", route.GetRouteId(), destination.PluginID, message),
 				"plugin_id", destination.PluginID, "route_id", route.GetRouteId(), "error", message)
 			if response.RawErrorCode == pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
 				message = "tool call failed"

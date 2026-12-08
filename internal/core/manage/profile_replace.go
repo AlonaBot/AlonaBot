@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 )
 
 // profileReplacement 保留同一管理员请求的基础配置候选和待恢复草稿。
@@ -17,6 +18,17 @@ type profileReplacement struct {
 	grant     string
 	rewritten state.RewriteFieldResult
 	staged    config.Pending
+}
+
+// startProfileReload 在原请求结束后独立重载配置，沿用其日志归属并记录重载错误。
+func startProfileReload(ctx context.Context, pluginID string, reload func(context.Context) error) {
+	go func() {
+		ctx := context.WithoutCancel(ctx)
+		defer logscope.Enter(ctx)()
+		if err := reload(ctx); err != nil {
+			slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
+		}
+	}()
 }
 
 // publishRewrittenBase 发布改写后的基础配置候选，并在请求凭证结束后安排重载与草稿恢复。
@@ -31,12 +43,9 @@ func (s *Service) publishRewrittenBase(ctx context.Context, pluginID, grant stri
 	}
 	s.profileReplacements.Store(pluginID, &profileReplacement{grant: grant, rewritten: rewritten, staged: staged})
 	s.opt.AdminGrants.AfterFinished(grant, func() {
-		// 请求已经结束；独立重载避免等待发起管理调用的 HTTP 请求排空自身。
-		go func() {
-			if err := s.finishProfileReplacement(context.WithoutCancel(ctx), pluginID); err != nil {
-				slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
-			}
-		}()
+		startProfileReload(ctx, pluginID, func(ctx context.Context) error {
+			return s.finishProfileReplacement(ctx, pluginID)
+		})
 	})
 	return true, nil
 }
