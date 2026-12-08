@@ -1,0 +1,48 @@
+# main 保存一份 Go 依赖与编译缓存，go.sum 相同的 PR 和完整门禁直接读取，不再各自保存。
+name: Go cache
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-cache
+
+jobs:
+  fill:
+    name: Fill Go cache
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # 缓存键由 setup-go 按 Go 版本和下列文件生成，cache-dependency-path 与 ci.yml 保持一致。
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        id: go
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            tests/go.sum
+      - name: Compile for pull request checks
+        if: steps.go.outputs.cache-hit != 'true'
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          pipx install uv==0.11.11
+          go build ./...
+          go vet ./...
+          # 这个用例带 -race 编译组件工程，同时填充端到端夹具的编译结果。
+          uv run --no-project scripts/integration.py --run '^TestDevelopmentCLI$'
+      - name: Compile supported platforms
+        if: steps.go.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in linux/amd64 linux/arm64 windows/amd64 darwin/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} CGO_ENABLED=0 go build ./...
+          done
