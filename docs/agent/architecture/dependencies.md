@@ -29,6 +29,7 @@
 | `internal/core/router -> internal/core/logging` | Core 入站及出站摘要使用 Adapter 来源标签，保留默认 slog 出口 |
 | `internal/app`、`internal/core/{router,continuation,scheduler,hook,broker,tool,message} -> internal/core/tracing` | 业务所有者记录调用边界，Core 装配独立存储和停止顺序 |
 | `internal/core/tracing -> internal/core/logging`、`internal/core/logging -> internal/inproc` | 从既有文件格式读取日志位置，同进程 SDK 共享已绑定的组件日志出口 |
+| `internal/core/manage -> internal/core/tracing` | 管理 API 从独立只读快照查询日志和步骤，实时订阅已提交水位与采集状态 |
 | `internal/core/diagnostics -> internal/core/logging` | 读取结构化日志记录，按完整时间、组件身份与级别筛选诊断及最近错误 |
 | `internal/core/manage -> internal/core/scheduler` | 列出保留计划中的静态任务（含正常休眠），暂停与恢复复用调度器的持久状态及当前 Activated Session 准入 |
 | `internal/core/runtime -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |

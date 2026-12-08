@@ -1,6 +1,7 @@
 package tracing
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -61,7 +62,7 @@ func (s *Store) index() (bool, error) {
 			continue
 		}
 		file.Sealed = file.Sealed || s.sealing
-		records, err := logging.ReadIndex(s.options.Dir, file, offset, batchCapacity)
+		records, err := logging.ReadIndex(s.logRoot, file, offset, batchCapacity)
 		if errors.Is(err, os.ErrNotExist) {
 			return true, nil
 		}
@@ -188,9 +189,10 @@ func indexRecord(tx *gorm.DB, state *captureRow, file logging.IndexFile, record 
 		pendingHint = hint
 	}
 
+	instance, _ := record.Attrs[logging.KeyInstanceID].(string)
 	seq := state.next()
 	row := locationRow{RecordID: recordID, FileID: file.Name, LocalDay: file.Day, Volume: file.Volume, Offset: record.Offset,
-		Length: record.Length, LoggedAt: record.Time.UnixNano(), Source: record.Source, Level: int(record.Level),
+		Length: record.Length, LoggedAt: record.Time.UnixNano(), Source: record.Source, InstanceID: instance, Level: int(record.Level),
 		TraceID: trace, SpanID: span, SessionID: record.SessionID, CallID: record.CallID, TraceHint: pendingHint, FirstSeq: seq, LastSeq: seq}
 	if err := tx.Table("log_locations").Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "record_id"}}, DoNothing: true}).Create(&row).Error; err != nil {
 		return err
@@ -246,8 +248,8 @@ func (s *Store) removeFile(file fileRow, short bool) error {
 		if err := tx.Table("log_files").Where(eq("file_id", file.FileID)).Delete(&fileRow{}).Error; err != nil {
 			return err
 		}
-		state.Retention++
 		if short {
+			state.LocationRevision++
 			return saveGap(tx, state, "log_file_shortened", state.Observed, time.Now().UnixNano(), nil, "", file.FileID)
 		}
 		return nil
@@ -307,8 +309,12 @@ func (s *Store) prune(pressure bool) (bool, error) {
 		return false, err
 	}
 	if len(spans)+len(locations)+len(summaries) == 0 {
-		if err := s.db.Table("capture_gaps").Where(clause.Lt{Column: "to_time", Value: cutoff.UnixNano()}).Delete(&gapRow{}).Error; err != nil {
-			return false, err
+		deleted := s.db.Table("capture_gaps").Where(clause.Lt{Column: "to_time", Value: cutoff.UnixNano()}).Delete(&gapRow{})
+		if deleted.Error != nil {
+			return false, deleted.Error
+		}
+		if deleted.RowsAffected > 0 {
+			s.signalReaders()
 		}
 		if pressure || (free > 0 && pages*pageSize > s.options.MaxTotal) {
 			return false, s.reclaim()
@@ -364,9 +370,6 @@ func (s *Store) prune(pressure bool) (bool, error) {
 				return err
 			}
 		}
-		if removed {
-			state.Retention++
-		}
 		return tx.Table("capture_gaps").Where(clause.Lt{Column: "to_time", Value: cutoff.UnixNano()}).Delete(&gapRow{}).Error
 	})
 	if err != nil {
@@ -381,17 +384,33 @@ func (s *Store) prune(pressure bool) (bool, error) {
 }
 
 // reclaim 归还派生库空闲页，并允许 SQLite 截断已完成的 WAL。
-func (s *Store) reclaim() error {
+func (s *Store) reclaim() (result error) {
 	if err := s.db.Exec("PRAGMA incremental_vacuum").Error; err != nil {
 		return err
 	}
-	var busy, log, checkpointed int
 	connection, err := s.db.DB()
 	if err != nil {
 		return err
 	}
-	if err := connection.QueryRow("PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &log, &checkpointed); err != nil {
+	conn, err := connection.Conn(context.Background())
+	if err != nil {
 		return err
 	}
-	return nil
+	defer func() { result = errors.Join(result, conn.Close()) }()
+
+	// 长查询可短暂保留旧的 WAL 视图，检查点应跳过等待以免停住写入协程。
+	ctx := context.Background()
+	var wait int
+	if err := conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&wait); err != nil {
+		return err
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA busy_timeout=0"); err != nil {
+		return err
+	}
+	defer func() {
+		_, err := conn.ExecContext(ctx, "PRAGMA busy_timeout="+strconv.Itoa(wait))
+		result = errors.Join(result, err)
+	}()
+	var busy, log, checkpointed int
+	return conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&busy, &log, &checkpointed)
 }

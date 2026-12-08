@@ -39,6 +39,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	s.instanceRoutes(mux)
 	s.conversationRoutes(mux)
 	s.logRoutes(mux)
+	s.traceRoutes(mux)
 	s.jobRoutes(mux)
 	s.dataRoutes(mux)
 	s.taskRoutes(mux)

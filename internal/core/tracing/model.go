@@ -1,11 +1,11 @@
 package tracing
 
 type captureRow struct {
-	ID                       int
-	Version                  int
-	Epoch                    string
-	Seq, Retention, Observed int64
-	Clean                    bool
+	ID                              int
+	Version                         int
+	Epoch                           string
+	Seq, LocationRevision, Observed int64
+	Clean                           bool
 }
 
 type traceRow struct {
@@ -58,7 +58,7 @@ type locationRow struct {
 	FileID, LocalDay             string
 	Volume                       int
 	Offset, Length, LoggedAt     int64
-	Source                       string
+	Source, InstanceID           string
 	Level                        int
 	TraceID, SpanID              *string
 	SessionID, CallID, TraceHint string

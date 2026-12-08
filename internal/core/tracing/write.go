@@ -208,6 +208,7 @@ func bindCall(tx *gorm.DB, state *captureRow, entry mutation, trace *string) err
 	if err := where.Select("record_id", "trace_hint").Find(&pending).Error; err != nil {
 		return err
 	}
+	var linked bool
 	for _, record := range pending {
 		if trace != nil && record.TraceHint != "" && record.TraceHint != *trace {
 			continue
@@ -217,9 +218,10 @@ func bindCall(tx *gorm.DB, state *captureRow, entry mutation, trace *string) err
 		}).Error; err != nil {
 			return err
 		}
+		linked = true
 	}
-	if len(pending) > 0 {
-		state.Retention++
+	if linked && trace != nil {
+		return tx.Table("traces").Where(eq("trace_id", *trace)).UpdateColumn("last_seq", state.next()).Error
 	}
 	return nil
 }
@@ -236,9 +238,6 @@ func associateSpan(tx *gorm.DB, state *captureRow, span, trace string) error {
 		}).Error; err != nil {
 			return err
 		}
-	}
-	if len(ids) > 0 {
-		state.Retention++
 	}
 	return nil
 }

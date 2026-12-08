@@ -67,6 +67,7 @@ type Core struct {
 	store               *state.Store
 	output              *logging.Output
 	trace               *tracing.Store
+	traceEnabled        bool
 	logLevel            *slog.Level // 本次显式覆盖；nil 时随 core_config.json 的 log.level 刷新。
 	values              tune.Values
 	developmentAdapters map[string]string // Adapter ID 到开发组件 ID，供配置实例归属使用。
@@ -420,7 +421,8 @@ func (s *startup) configureStartupLogging() error {
 	if s.webUI != nil {
 		slog.Warn("development WebUI has no manifest; Admin API version compatibility is not checked")
 	}
-	if configuration.LogFile.Enabled {
+	c.traceEnabled = configuration.LogFile.Enabled
+	if c.traceEnabled {
 		options := logging.FileOptions{Dir: filepath.Join(s.dir, "logs"), MaxSize: configuration.LogFile.MaxSize, MaxTotal: configuration.LogFile.MaxTotal, MaxAgeDays: configuration.LogFile.MaxAgeDays}
 		trace, err := tracing.Open(options, output.ReportTraceError)
 		if err != nil {
