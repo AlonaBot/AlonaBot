@@ -319,6 +319,7 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 
 // offline 清除 running 并撤销注册，实例故障时保存安全错误。enabled 和 needsStop 由调用方管理。
 // 调用方持有状态锁，停止菜单同步期间暂时释放。交付离线事件失败时仍保持离线。
+// 整机停机先停止接纳事件再停组件，此时不再交付离线事件。
 func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOfflineReason, safe *pb.ErrorInfo) error {
 	entry.running = false
 	if reason == pb.BotOfflineReason_BOT_OFFLINE_REASON_INSTANCE_FAILED {
@@ -336,7 +337,7 @@ func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOff
 	ev := p.event(entry, "bot.offline")
 	ev.EventPayload = &pb.EventPayload{Kind: &pb.EventPayload_BotOffline{BotOffline: &pb.BotOfflinePayload{AdapterId: p.opt.AdapterID, AdapterInstanceId: entry.id, AccountId: entry.account, Reason: reason, SafeError: safe}}}
 	err := p.deliver(ctx, entry, ev)
-	if errors.Is(err, adapter.ErrQueueFull) {
+	if errors.Is(err, adapter.ErrQueueFull) || errors.Is(err, adapter.ErrClosed) {
 		return nil
 	}
 	return err

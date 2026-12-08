@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- 正常停止 Core 时，不再为每个在线账号记录一条离线事件投递失败的 ERROR 日志。
 - 插件的 `OnConfigLoad` 回调 panic 时，SDK 记录原因并拒绝这份配置，正在运行的插件继续使用原配置。此前整个插件进程会退出。
 - `errcode.Of` 收到以 `error` 返回的空 `*errcode.Error` 时返回 0，不再 panic。
 - 上传者可用 `media.Grant` 让另一个插件把媒体发到指定会话。接收方仍须有发送权限，省略会话时只授予读取。

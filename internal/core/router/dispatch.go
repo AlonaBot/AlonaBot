@@ -89,7 +89,7 @@ func (r *Router) Start() {
 	r.startLocked()
 }
 
-// Deliver 立即尝试接纳事件，不等待空闲链；条数、字节或全局预算不足时返回 ErrQueueFull。
+// Deliver 立即尝试接纳事件，不等待空闲链；条数、字节或全局预算不足时返回 ErrQueueFull，关闭后返回 ErrClosed。
 func (r *Router) Deliver(ctx context.Context, ev *pb.Event) error {
 	return r.deliverTo(ctx, ev, "")
 }
@@ -107,7 +107,7 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		closed := r.closed
 		r.mu.Unlock()
 		if closed {
-			return errors.New("event router is closed")
+			return adapter.ErrClosed
 		}
 		// 确认解析会查询插件身份，必须在锁外执行且无需等待派发槽。
 		if r.intercept(ctx, ev) {
@@ -122,7 +122,7 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 	defer r.mu.Unlock()
 	if r.closed {
 		r.metrics.Add("", "event", "offline")
-		return errors.New("event router is closed")
+		return adapter.ErrClosed
 	}
 	n := int64(proto.Size(ev))
 	if len(r.queue) >= r.queueEvents || r.queuedBytes+n > r.queueBytes {
