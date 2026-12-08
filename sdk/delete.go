@@ -6,7 +6,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Delete 撤回同一会话和实例的消息，关联当前 Handler 的父调用与期限。
+// Delete retracts messages through the parent call and returns any available per-message results.
 func (c *invocation) Delete(refs ...string) (*message.DeleteResult, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")

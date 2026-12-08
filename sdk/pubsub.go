@@ -19,7 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// collectSubscriptions 清空本轮订阅登记和错误后重放构建器，将已完成的订阅写入注册快照并返回聚合错误。
+// collectSubscriptions rebuilds the subscription declarations and copies them to reg.subscriptions, returning all errors together.
 func collectSubscriptions(root *Plugin, reg *registration) error {
 	r := &root.subscriptions
 	r.Subscriptions = nil
@@ -34,7 +34,7 @@ func collectSubscriptions(root *Plugin, reg *registration) error {
 	return errors.Join(r.Errs...)
 }
 
-// appendSubscriptionRoutes 将订阅描述的副本追加到注册载荷的 Routes，保留已有路由。
+// appendSubscriptionRoutes appends copies of the subscription descriptors to registration.Routes.
 func appendSubscriptionRoutes(reg *registration, registration *pb.Register) {
 	for _, sub := range reg.subscriptions {
 		registration.Routes = append(registration.Routes, proto.Clone(sub.Descriptor).(*pb.RouteDescriptor))
@@ -43,22 +43,25 @@ func appendSubscriptionRoutes(reg *registration, registration *pb.Register) {
 
 type subscriptionDelivery struct {
 	env     *pb.Envelope
-	release func() // 由 wire 交付的预算所有权，处理结束或丢弃时归还
+	release func() // returns the wire receive budget after dispatch or discard
 }
 
-// subscriptionEvents 为本次 Session 创建唯一的订阅投递 goroutine，接收端只做门禁与入队。
-// 排队及正在处理的载荷合计最多占 BUS_QUEUE_BYTES 的缺省值，满时 drop-newest 并立即归还 wire 预算。
+// subscriptionEvents starts one worker for the Session and returns the receive loop's enqueue callback.
+// The byte budget includes the running callback; the newest delivery is dropped if admitting it would exceed the budget.
 func subscriptionEvents(a *activation, reg *registration) func(*pb.Envelope, func()) {
+	// 1. Index registered callbacks and set up the Session queue.
 	routes := make(map[string]subscriptionRoute, len(reg.subscriptions))
 	for _, sub := range reg.subscriptions {
 		routes[sub.Descriptor.GetBusSubscription().GetCallbackRouteId()] = sub
 	}
-	var mu sync.Mutex // 保护 queue、bytes 与 closed，串行交接预算所有权
-	var bytes int64   // 包含正在执行回调的载荷，防止慢回调占满共享接收预算
+	var mu sync.Mutex // guards the queue, byte count and ownership transfer during shutdown
+	var bytes int64   // counts the payload being processed as well as queued payloads
 	maxBytes := tune.Defaults().BusQueueBytes
 	var queue []subscriptionDelivery
 	closed := false
 	wake := make(chan struct{}, 1)
+
+	// 2. Drain the queue on one goroutine and release all pending deliveries on exit.
 	go func() {
 		defer func() {
 			mu.Lock()
@@ -92,8 +95,10 @@ func subscriptionEvents(a *activation, reg *registration) func(*pb.Envelope, fun
 			invokeSubscription(a, routes, delivery)
 		}
 	}()
+
+	// 3. Accept deliveries on the read loop within the readiness and byte limits.
 	return func(env *pb.Envelope, release func()) {
-		// 与 ACTIVATED 写出及 ready 发布串行化，避免首条 EVENT 被本地门禁误丢弃。
+		// Wait for readiness publication if Core has already received ACTIVATED.
 		a.readyMu.Lock()
 		ready := a.ready.Load() && !a.stopping.Load()
 		a.readyMu.Unlock()
@@ -124,7 +129,8 @@ func subscriptionEvents(a *activation, reg *registration) func(*pb.Envelope, fun
 			release()
 		}})
 		mu.Unlock()
-		// 唤醒信号合并，接收路径不等待用户回调。
+
+		// Coalesce wakes so the receive loop can continue without waiting for user code.
 		select {
 		case wake <- struct{}{}:
 		default:
@@ -132,7 +138,7 @@ func subscriptionEvents(a *activation, reg *registration) func(*pb.Envelope, fun
 	}
 }
 
-// invokeSubscription 在 Session 生命周期内分发 Bus 事件，退出时释放投递额度且不发送响应。
+// invokeSubscription dispatches a bus event and releases its receive budget without sending a response.
 func invokeSubscription(a *activation, routes map[string]subscriptionRoute, delivery subscriptionDelivery) {
 	defer delivery.release()
 	if !a.l.runtime.beginCallback() {
@@ -145,7 +151,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		return
 	}
 
-	// 1. 校验实际回调与事件声明，失败仅记日志，不产生 RESPONSE。
+	// 1. Check that the delivery matches the route and payload contract. Invalid deliveries produce a log entry only.
 	sub, ok := routes[env.GetTarget()]
 	if !ok {
 		componentLogger(a.lifetime).Warn(fmt.Sprintf("Discarded a bus event because subscription route %s is not registered", env.GetTarget()), "route_id", env.GetTarget())
@@ -162,7 +168,7 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		return
 	}
 
-	// 2. 回调没有入站 Event/Actor、默认 Target 或父调用编号，后续调用仅带订阅插件身份。
+	// 2. Invoke the callback with the subscriber's identity and lifetime, without an actor, default target or parent call.
 	ctx, cancel := context.WithCancel(a.lifetime)
 	c := &invocation{plugin: sub.Plugin, subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}
 	c.freezeProfile(nil)
@@ -180,16 +186,27 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 	}
 }
 
-// Subscribe starts registering a serial callback for a typed topic.
+// Subscribe starts registering a callback for a typed topic.
 //
 //	p.Subscribe(notes).Handle(onNote)
+//
+// Declare the topic with [pubsub.Topic], using a name of the form
+// "plugin_id/event_name". Declare its named, non-generic payload type at
+// package scope. The full topic name is the default route ID. Set a nonempty,
+// unique ID to register another callback for the same topic.
+//
+// One worker runs all subscriptions in a Session serially. Deliveries can be
+// dropped before readiness, during shutdown or when the receive budget is
+// full. The SDK logs callback errors without sending a response.
 func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
 	return registerSubscription[T](&p.scope, topic)
 }
 
-// Subscribe starts registering a serial callback for a typed topic.
+// Subscribe starts registering a callback owned by this subplugin.
 //
 //	sub.Subscribe(notes).Handle(onNote)
+//
+// See [Plugin.Subscribe] for topic and delivery requirements.
 func (s *SubPlugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
 	return registerSubscription[T](&s.scope, topic)
 }
@@ -206,23 +223,27 @@ type subscriptionBuilder[T any] struct {
 
 // registerSubscription preserves registration order and uses the full event name as the default route ID.
 func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscriptionBuilder[T] {
+	// 1. Capture the declared topic and queue its registration in declaration order.
 	scope.plugin.checkRegistration()
 	r := &scope.plugin.subscriptions
 	name := internaldecl.Topic[T](e).Name()
 	s := &subscriptionBuilder[T]{scope: scope, routeID: name, eventName: name}
 	r.Pending = append(r.Pending, func() error {
+		// 2. At collection, require a completed builder and resolve the input schema.
 		if s.handles != 1 || s.afterHandle {
 			return fmt.Errorf("subscription route %q has invalid Handle sequence", s.routeID)
 		}
 		if s.handler == nil {
 			return fmt.Errorf("handler for subscription route %q is nil", s.routeID)
 		}
-		handler := s.handler // Freeze the callback for this session.
+		handler := s.handler // Freeze the callback for this Session.
 		id, version, err := registry.JSONType[T]()
 		if err != nil {
 			return fmt.Errorf("subscription route %q: %w", s.routeID, err)
 		}
 		id = registry.SchemaID(scope.plugin.binding.Resources.ServiceSchemas, scope.plugin.binding.Entry, id)
+
+		// 3. Publish the descriptor and decoder together so delivery uses the same payload type.
 		r.Subscriptions = append(r.Subscriptions, subscriptionRoute{Plugin: scope.plugin, SubID: scope.subID, Descriptor: &pb.RouteDescriptor{
 			RouteId: s.routeID, Kind: pb.RouteKind_ROUTE_KIND_BUS_SUBSCRIPTION, DefaultEnabled: true,
 			Spec: &pb.RouteDescriptor_BusSubscription{BusSubscription: &pb.BusSubscriptionSpec{EventName: s.eventName, SchemaId: id, SchemaVersion: version, CallbackRouteId: s.routeID}},
@@ -243,7 +264,8 @@ func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscri
 //
 //	p.Subscribe(notes).ID("log-notes").Handle(onNote)
 //
-// Call ID before Handle. Run reports changes made after Handle.
+// routeID must be nonempty and unique among the plugin's routes. Call ID before
+// Handle. Run reports changes made after Handle during registration.
 func (s *subscriptionBuilder[T]) ID(routeID string) *subscriptionBuilder[T] {
 	s.scope.plugin.checkRegistration()
 	if s.handles != 0 {

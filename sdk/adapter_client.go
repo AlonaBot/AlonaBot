@@ -6,8 +6,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// AdapterClient 绑定 Handler 的可信平台身份；动作沿用父调用的权限、取消与期限。
-// 通过命令、事件或服务 Context 的 Adapter 方法创建，身份在创建时冻结，调用有效期随 Handler 结束。
+// AdapterClient carries the trusted adapter, instance and account IDs of a handler.
+// Obtain it with a callback context's Adapter method and use it before that callback returns.
 type AdapterClient struct {
 	context    *invocation
 	adapterID  string
@@ -16,7 +16,7 @@ type AdapterClient struct {
 	session    string
 }
 
-// Adapter 取得当前可信目标或账号事件的客户端；没有平台身份时返回 NO_DEFAULT_TARGET。
+// Adapter captures the identity of the current target or account event while the handler is active.
 func (c *invocation) Adapter() (*AdapterClient, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -34,29 +34,40 @@ func (c *invocation) Adapter() (*AdapterClient, error) {
 	return client, nil
 }
 
-// AdapterID 返回绑定的平台标识。
+// AdapterID returns the adapter's platform ID.
 func (a *AdapterClient) AdapterID() string { return a.adapterID }
 
-// InstanceID 返回绑定的实例标识。
+// InstanceID returns the configured instance ID.
 func (a *AdapterClient) InstanceID() string { return a.instanceID }
 
-// AccountID 返回绑定的账号标识。
+// AccountID returns the platform account ID.
 func (a *AdapterClient) AccountID() string { return a.accountID }
 
-// Session 返回绑定的默认会话；账号事件为空。
+// Session returns the default chat's SID, or an empty string for an account event.
 func (a *AdapterClient) Session() string { return a.session }
 
-// Call 按已声明动作范围选择当前会话或账号，保留结果与错误。
+// Call executes a platform action in the handler's default chat or account.
+//
+//	body, err := client.Call(name, version, params)
+//
+// Core selects the target from the declared action scope. See [AdapterClient.CallAction]
+// for the action name, version, encoding and error contract.
 func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawMessage, error) {
 	return a.CallAction("", name, version, params)
 }
 
-// CallAction executes an action using the bound adapter and preserves partial results.
+// CallAction executes a platform action and returns its raw JSON result.
 //
-//	body, err := client.CallAction("", "example", 1, params)
+//	body, err := client.CallAction("mybot:group:42", name, version, params)
 //
-// An empty target selects the default session or account according to the action
-// declaration. A nonempty target specifies a session or instance name.
+// Pass the action's qualified name, nonzero declared version and JSON-encodable
+// parameters that match its input schema. to is a chat SID for a chat action or
+// an instance ID for an account action. An empty to asks Core to use the
+// handler's identity according to the action scope.
+//
+// Core checks the target and action permissions before dispatch. A platform
+// error can accompany a result. After the handler returns, calls fail with
+// [errcode.FailedPrecondition].
 func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
 	return a.context.platformAction(to, name, version, params)
 }

@@ -16,8 +16,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// businessHandler 根据冻结的注册分流 Core 请求，并为业务回调绑定子插件作用域。
+// businessHandler dispatches Core requests through the frozen registration and binds callbacks to their subplugin.
 func businessHandler(reg *registration) wire.Handler {
+	// 1. Index routes and callback rules once for this Session.
 	handlers := make(map[string]func(*invocation) error, len(reg.Events)+len(reg.Schedules))
 	rules := make(map[string][]Rule, len(reg.Events))
 	commands := make(map[string]command, len(reg.Commands))
@@ -29,19 +30,23 @@ func businessHandler(reg *registration) wire.Handler {
 		rules[route.RouteID] = route.rules
 		deferredRoutes[route.RouteID] = route.continuation
 	}
-	// 定时任务与事件共用手动 Handler 路径，取消后仍等待用户函数实际返回。
+
+	// Tasks and events share manual handler execution. Cancellation does not release a handler that is still running.
 	for _, job := range reg.Schedules {
 		handlers[scheduleRoutePrefix+job.JobID] = func(c *invocation) error { return job.Handler(&TaskContext{c.messages()}) }
 	}
 	for _, task := range reg.tasks {
 		handlers[taskRoutePrefix+task.Name] = func(c *invocation) error { return task.Invoke(&TaskContext{c.messages()}) }
 	}
+
 	for _, command := range reg.Commands {
 		commands[commandRouteID(command)] = command
 	}
 	services := serviceHandler(reg)
 	tools := toolHandler(reg)
 	hooks := hookHandler(reg)
+
+	// 2. Handle configuration and service calls before looking up command and event handlers.
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		switch in.Target {
 		case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
@@ -50,6 +55,7 @@ func businessHandler(reg *registration) wire.Handler {
 		if in.Target == wire.ServiceProfileSetOverrides {
 			return reg.plugin.changeProfileOverrides(ctx, in)
 		}
+
 		ctx = context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: reg.plugin, subID: reg.subPlugins[in.Target]})
 		if in.Target == wire.ServiceStreamDelta {
 			return registry.ReceiveStream(ctx, in)
@@ -63,11 +69,14 @@ func businessHandler(reg *registration) wire.Handler {
 		if response, ok := hooks(ctx, in); ok {
 			return response
 		}
+
+		// 3. Resolve the handler route and verify it matches the decoded request before invoking user code.
 		handler, manualRoute := handlers[in.Target]
 		command, commandRoute := commands[in.Target]
 		if !manualRoute && !commandRoute {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "handler route not found")
 		}
+
 		request := &pb.HandlerRequest{}
 		if err := decodeInvocation(in.Payload, request); err != nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -75,6 +84,7 @@ func businessHandler(reg *registration) wire.Handler {
 		if request.GetRouteId() != in.Target {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "handler route_id does not match target")
 		}
+
 		if commandRoute {
 			args, err := commandArguments(command, request.GetCommand(), request.GetEvent().GetTarget())
 			if err != nil {
@@ -115,9 +125,9 @@ func businessHandler(reg *registration) wire.Handler {
 	}
 }
 
-// invokeHandler 在有效调用期内检查 Rule 并执行或延续 Handler；错误时仍回传已锁存的传播结果。
+// invokeHandler runs route rules and a handler or continuation and preserves the propagation decision on error.
 func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerRequest, autoReply bool, groups []string, rules []Rule, functions *continuationFunctions, deferred bool, handler func(*invocation) (message.Content, error)) (response wire.Response) {
-	// 1. 为 Handler 建立独立有效期，返回或 panic 后取消所有仍在使用 invocation 的工作。
+	// 1. Create the invocation lifetime. End it when the callback returns or panics so child work can stop.
 	parentContext := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	event := request.GetEvent()
@@ -129,7 +139,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	c.active.Store(true)
 
 	finish := func() {
-		// 与 StopPropagation 共用锁，使失效与传播结果的快照成为同一步。
+		// Hold the propagation lock while ending the call and taking its final stop decision.
 		c.propagationMu.Lock()
 		c.active.Store(false)
 		if c.stopped && !deferred && !c.continuation {
@@ -147,11 +157,11 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 			outcome.Chain = nil
 		}
 
-		// 出错仍输出传播标记，保留 Handler 已经设置的 STOP。
+		// Preserve a propagation stop even when the handler returned an error.
 		payload, err := registry.EncodeProtoPayload(outcome)
 		if err != nil {
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "encode HandlerOutcome: " + err.Error()}
-			// 非法回复链编码失败时仍返回独立的传播标记，保留 Handler 的 STOP。
+			// Return the propagation result on its own if the reply chain cannot be encoded.
 			outcome.Chain = nil
 			payload, err = registry.EncodeProtoPayload(outcome)
 			if err != nil {
@@ -166,12 +176,12 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 		}
 	}()
 
-	// 2. Rule 与目标函数共享恢复、错误映射和生命周期；全部通过才标记匹配。
+	// 2. Apply the same lifetime and error handling to rules and callbacks. Mark a match only after the rules accept it.
 	var chain message.Content
 	var err error
 	matched := true
 	if c.continuation {
-		rules = nil // 原调用已执行全部 Rule，重放只执行 Handler 或登记的函数。
+		rules = nil // the original invocation already ran the rules
 		if !deferred {
 			functions.mu.Lock()
 			fn, ok := functions.functions[request.GetContinuationOf()]
@@ -203,10 +213,10 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 		}
 	}
 
-	// 3. 延续的自动回复在调用失效前发送；其他自动回复由 Core 发送。
+	// 3. Send a continuation reply before its parent call expires. Core sends automatic replies from original handlers.
 	if err == nil && c.continuation && autoReply && len(convert.ContentChain(chain)) != 0 {
 		_, err = c.send(chain, registry.SendOptions{ReplyConfig: true})
-		chain = nil // 延续调用的回复在有效父调用内发送，Core 不再处理该返回值。
+		chain = nil // the continuation has already sent this reply
 	}
 	finish()
 	if err != nil {
@@ -223,7 +233,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 		if err != nil {
 			var failure *Error
 			if !errors.As(err, &failure) {
-				panic(err) // 转换无法提供 SDK 错误时沿用 Handler 的异常恢复。
+				panic(err) // recover conversion failures at the handler boundary when there is no SDK error
 			}
 			response.Err = convert.ErrorToProto(failure)
 		} else {
@@ -234,7 +244,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	return response
 }
 
-// Match 返回本次 Regex 的捕获组，包含下标 0 的整体匹配；其他路由返回 nil。
+// Match returns the full regex match followed by its capture groups, or nil for a non-regex route.
 func (c *invocation) Match() []string { return c.match }
 
 // commandArguments decodes wire arguments into the registered handler types and returns the first error.
@@ -276,7 +286,7 @@ func commandArguments(command command, invocation *pb.CommandInvocation, target 
 	return args, nil
 }
 
-// commandArgument 校对单个已解析参数并转换为 Handler 类型，缺少可选值时返回该类型的零值。
+// commandArgument converts a parsed argument to the callback's Go type. An absent optional value yields the zero value.
 func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type, target *pb.Target) (reflect.Value, error) {
 	if arg.GetValue() == nil {
 		if param.GetRequired() || param.DefaultValue != nil {
@@ -284,6 +294,7 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 		}
 		return reflect.Zero(typ), nil
 	}
+
 	var value reflect.Value
 	var paramType pb.ParamType
 	switch v := arg.GetValue().(type) {
@@ -305,6 +316,7 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 	if paramType != param.GetType() {
 		return reflect.Value{}, fmt.Errorf("parameter %q value has an incorrect type", param.GetName())
 	}
+
 	if typ.Kind() == reflect.Pointer && value.Type() != typ {
 		pointer := reflect.New(typ.Elem())
 		pointer.Elem().Set(value.Convert(typ.Elem()))
@@ -313,7 +325,7 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 	return value.Convert(typ), nil
 }
 
-// decodeInvocation 拒绝编码、Schema ID 或版本不符的载荷，再解码到指定消息。
+// decodeInvocation checks the encoding, schema ID and version before decoding into message.
 func decodeInvocation(payload wire.Payload, message proto.Message) error {
 	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(message) || payload.SchemaVersion != registry.SchemaVersion {
 		return fmt.Errorf("expected %s protobuf schema version %d", message.ProtoReflect().Descriptor().Name(), registry.SchemaVersion)
@@ -325,7 +337,7 @@ func decodeInvocation(payload wire.Payload, message proto.Message) error {
 	return nil
 }
 
-// dispatchError 以指定错误码与安全文案构造无载荷的分发响应。
+// dispatchError returns a payload-free response with the given code and safe message.
 func dispatchError(code pb.ErrorCode, message string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 }

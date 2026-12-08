@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Check the configuration and create a client on start, and release it on stop.
+// ExamplePlugin_OnStart validates the config, opens a client on start and releases it on stop.
 func ExamplePlugin_OnStart() {
 	p := sdk.NewPlugin()
 	var client *http.Client

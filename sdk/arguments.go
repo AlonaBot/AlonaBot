@@ -11,7 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// checkHandler 在收集边界检查签名，运行时只按已确定的字段和类型赋值。
+// checkHandler validates the callback signature and derives its reply mode, struct type and command parameters.
 func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb.CommandParam, error) {
 	expectedContext := commandContextType
 	if continuation {
@@ -25,7 +25,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 		return 0, nil, nil, fmt.Errorf("handler's first parameter must be %s and it must not be variadic: %s", expectedContext, t)
 	}
 
-	// 1. 返回值决定手动发送或自动回复，参数形式共用这一约定。
+	// 1. Derive manual or automatic replies from the return signature before inspecting the parameters.
 	var mode pb.HandlerMode
 	switch {
 	case t.NumOut() == 1 && t.Out(0) == errorType:
@@ -36,7 +36,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 		return 0, nil, nil, fmt.Errorf("handler may only return error or (message.Content, error): %s", t)
 	}
 
-	// 2. 结构体独占 invocation 之后的位置，其余签名保留位置参数。
+	// 2. Use named struct fields or positional parameters. A struct must be the only parameter after the context.
 	var params []*pb.CommandParam
 	for i := 1; i < t.NumIn(); i++ {
 		if t.In(i).Kind() == reflect.Struct {
@@ -55,7 +55,7 @@ func checkHandler(h any, continuation bool) (pb.HandlerMode, reflect.Type, []*pb
 	return mode, nil, params, nil
 }
 
-// parameterType 将支持的 Go 参数类型映射为协议类型，拒绝不支持的类型。
+// parameterType maps supported Go parameter types to wire types and rejects everything else.
 func parameterType(t reflect.Type) (pb.ParamType, error) {
 	switch t {
 	case reflect.TypeFor[UserID]():
@@ -81,7 +81,7 @@ func parameterType(t reflect.Type) (pb.ParamType, error) {
 	}
 }
 
-// structParameters 按字段声明顺序构造命令参数，拒绝不合法的字段、标签或重复参数名。
+// structParameters builds parameters in field order and rejects invalid fields, tags and duplicate names.
 func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 	var params []*pb.CommandParam
 	seen := make(map[string]bool, t.NumField())
@@ -90,6 +90,7 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 		if !field.IsExported() || field.Anonymous {
 			return nil, fmt.Errorf("field %s must be exported and not embedded", field.Name)
 		}
+
 		name, option, hasOption := strings.Cut(field.Tag.Get("arg"), ",")
 		if hasOption && option != "raw" {
 			return nil, fmt.Errorf("field %s has invalid arg option %q", field.Name, option)
@@ -101,9 +102,11 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 			return nil, fmt.Errorf("field %s has duplicate argument name %q", field.Name, name)
 		}
 		seen[name] = true
+
 		typ := field.Type
 		optional := typ.Kind() == reflect.Pointer
-		// ImageSegment 本身以指针传入；其他指针字段解引用一次检查参数类型。
+
+		// Image parameters use pointers even in the wire type mapping. Other pointers represent an optional value.
 		if optional && typ != reflect.TypeFor[*message.ImageSegment]() {
 			typ = typ.Elem()
 		}
@@ -123,7 +126,7 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 	return params, nil
 }
 
-// argumentName 将默认参数名的首字母或开头的缩写转成小写。
+// argumentName lowercases the initial letter or initial acronym to derive the default parameter name.
 func argumentName(name string) string {
 	letters := []rune(name)
 	end := 0

@@ -10,9 +10,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// operations 从冻结的具体操作资格返回目录，查询结束前复核原实例代次；fixture 沿用显式账号能力。
+// operations returns the operation catalog for a live instance and rejects a generation that changed during discovery.
 func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Response {
-	// 1. 按实例代次取得运行对象与本次 Session 的冻结能力。
+	// 1. Capture the live instance and its capabilities under the state lock.
 	request := &pb.AdapterOperationsRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -28,7 +28,7 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	capabilities := entry.capabilities
 	r.mu.Unlock()
 
-	// 2. 目录与直接调用共用冻结的具体操作资格，平台动作沿用注册声明。
+	// 2. Apply the same eligibility checks as direct calls and append declared platform actions.
 	response := &pb.AdapterOperationsResponse{}
 	for _, op := range adapterops.All() {
 		if r.supportsOperation(instance, capabilities, op.RPC) {
@@ -37,7 +37,7 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	}
 	response.Operations = append(response.Operations, r.protocolDescriptor.Actions...)
 
-	// 3. 发布目录前复核原实例，阻止重启期间返回旧代次目录。
+	// 3. Recheck the instance before returning so a restart cannot publish an obsolete catalog.
 	r.mu.Lock()
 	current := r.instances[request.InstanceId]
 	available := current == entry && !entry.busy && entry.core == core && !entry.core.stopped.Load()
@@ -48,9 +48,9 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 	return adapterResponse(response, nil)
 }
 
-// supportsOperation 查询生产 Session 的冻结操作资格；fixture 按显式账号能力与动态接口筛选。
+// supportsOperation uses frozen declarations in production and explicit capabilities and interfaces in fixtures.
 func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabilities []*pb.Capability, rpc string) bool {
-	// 1. 生产路径仅使用冻结资格，通用实例查询沿用空 RPC。
+	// 1. Use the frozen registry in production. An empty RPC only requires a running instance.
 	if rpc == "" {
 		return true
 	}
@@ -58,7 +58,7 @@ func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabiliti
 		return registry.AdapterSupportsOperation(r.adapter, rpc)
 	}
 
-	// 2. fixture 的动态接口与显式账号能力取交集，能力名称复用标准目录。
+	// 2. For a fixture, require both the relevant interface and the standard capability.
 	supported := false
 	switch rpc {
 	case adapterops.SendRPC, adapterops.CheckMessageRPC:
@@ -88,7 +88,7 @@ func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabiliti
 	return false
 }
 
-// adapterHasCapability 按标准版本查询已冻结的能力；空名称表示操作无需额外能力。
+// adapterHasCapability checks for a supported capability at the catalog version. An empty name requires none.
 func adapterHasCapability(capabilities []*pb.Capability, name string) bool {
 	if name == "" {
 		return true

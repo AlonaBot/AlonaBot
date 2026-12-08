@@ -15,28 +15,28 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// UserID 携带命令 user 参数所指向的 external_user_id。
+// UserID carries the external user ID of a parsed command argument.
 type UserID string
 
-// command 记录一条已收集的命令注册。
+// command holds a command after registration has been collected.
 type command struct {
-	Path      []string       // 完整命令路径（含分组前缀），大小写敏感
-	Aliases   [][]string     // 完整别名路径，不附加分组前缀
-	Priority  int32          // 数值越小越先，缺省为 0
-	Handler   any            // 已通过签名检查的处理函数
-	mode      pb.HandlerMode // 由签名推出的 Handler 形态
-	structure reflect.Type   // 结构体参数的值类型；位置参数形式为 nil。
+	Path      []string       // case-sensitive full path, including group prefixes
+	Aliases   [][]string     // absolute alias paths, without group prefixes
+	Priority  int32          // lower values run first; defaults to zero
+	Handler   any            // callback validated during collection
+	mode      pb.HandlerMode // reply mode derived from the callback signature
+	structure reflect.Type   // value type of struct arguments, or nil for positional arguments
 
 	permission   permissionapi.Permission
 	subID        string
-	rules        []Rule          // collect 固定的调用顺序，全部通过后执行 Handler。
-	routeID      string          // 文本匹配与 Raw 的路由 ID，收集时补齐缺省值。
-	spec         *pb.CommandSpec // 已通过注册边界校验的命令描述
+	rules        []Rule          // rules run in registration order before the handler
+	routeID      string          // text match or catch-all route ID, filled during collection if omitted
+	spec         *pb.CommandSpec // command description validated for registration
 	continuation bool
 }
 
-// CommandGroup 收集命令；实例方法以方法值显式传入，不做自动 DI。
-// 子组共享根注册器的构建链和冲突索引；Run 在全部声明结束后收集注册时解析继承权限。
+// CommandGroup shares a command path prefix and a default permission.
+// Pass bound methods explicitly as handlers. Subgroups share the plugin's conflict index.
 type CommandGroup struct {
 	plugin     *Plugin
 	subID      string
@@ -44,18 +44,18 @@ type CommandGroup struct {
 	groups     map[string]*CommandGroup
 	permission *permissionapi.Permission
 	builders   []*commandBuilder
-	prefix     []string          // 本分组的公共路径前缀
-	commands   []command         // 已收集的命令，按注册顺序排列
-	errs       []error           // 收集过程中发现的错误，由 collect 一并返回
-	seen       map[string]string // 路径或别名对应的 route_id；惰性创建
-	routeIDs   map[string]bool   // 命令路径生成的 route_id，跨分组检查重复
+	prefix     []string          // path prefix shared by the group's commands
+	commands   []command         // commands in registration order
+	errs       []error           // errors accumulated during collection
+	seen       map[string]string // maps paths and aliases to route IDs; created on first use
+	routeIDs   map[string]bool   // tracks path-derived route IDs across groups
 }
 
 type routeOptions struct {
 	aliases    [][]string
 	priority   int32
 	names      []string
-	argsSet    bool // 区分未调用 Args 与显式 Args()，结构体参数禁止后者。
+	argsSet    bool // distinguishes omitted Args from explicit Args(), which struct arguments reject
 	optional   []optionalArgument
 	raw        bool
 	usageMode  pb.UsageMode
@@ -68,7 +68,12 @@ type optionalArgument struct {
 	defaults []string
 }
 
-// Group 返回共享注册状态的子组；同名调用返回同一组。
+// Group returns a child group with one more command path component.
+//
+//	p.Group("notes").Group("admin").Command("list").Handle(list)
+//
+// Calls with the same name on this group reuse the child. An invalid resulting
+// command path is reported when the plugin collects registration.
 func (r *CommandGroup) Group(name string) *CommandGroup {
 	r.plugin.checkRegistration()
 	if r.groups == nil {
@@ -85,7 +90,7 @@ func (r *CommandGroup) Group(name string) *CommandGroup {
 //	notes.Permission(permission.Admin).Command("clear").Handle(clearNotes)
 //
 // Registration uses the closest group with an explicit default unless the
-// command sets its own permission. An explicit [permissionapi.Anyone] clears
+// command sets its own permission. An explicit permission.Anyone clears
 // the requirement.
 func (r *CommandGroup) Permission(p permissionapi.Permission) *CommandGroup {
 	r.plugin.checkRegistration()
@@ -101,7 +106,7 @@ func (r *CommandGroup) resolvePermission(explicit *permissionapi.Permission) *pe
 	return explicit
 }
 
-// owner 返回所有命令分组共用的根命令登记对象。
+// owner returns the root command registry shared by every group.
 func (r *CommandGroup) owner() *CommandGroup {
 	return &r.plugin.commands
 }
@@ -118,12 +123,12 @@ func (r *CommandGroup) Command(path ...string) *CommandBuilder {
 	return newCommandRoute[*CommandContext](r.start(command{Path: append(slices.Clone(r.prefix), path...), spec: &pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_PATH}}, len(path) == 0))
 }
 
-// text 用已构造的文本匹配描述开启当前分组的命令登记。
+// text starts a route registration with the supplied text match specification.
 func (r *CommandGroup) text(spec *pb.CommandSpec) *commandBuilder {
 	return r.start(command{spec: spec}, false)
 }
 
-// start 将命令及其所属子插件写入新构建器，加入根登记对象等待收集。
+// start adds a builder for c to the root registry, recording the owning subplugin.
 func (r *CommandGroup) start(c command, invalid bool) *commandBuilder {
 	r.plugin.checkRegistration()
 	c.subID = r.subID
@@ -132,7 +137,7 @@ func (r *CommandGroup) start(c command, invalid bool) *commandBuilder {
 	return b
 }
 
-// commandBuilder 收集一条路由；Handle 结束构建，Run 收集注册时统一验证。
+// commandBuilder accumulates one route declaration until Handle; collection validates it.
 type commandBuilder struct {
 	registry    *CommandGroup
 	command     command
@@ -141,10 +146,10 @@ type commandBuilder struct {
 	handles     int
 	afterHandle bool
 	invalid     bool
-	idSet       bool // 显式空 ID 仍交给注册校验拒绝。
+	idSet       bool // an explicit empty ID is rejected during collection
 }
 
-// touch 检查构建器仍可登记，记录在 Handle 后继续修改的无效顺序。
+// touch checks that registration is open and records changes made after Handle.
 func (b *commandBuilder) touch() {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
@@ -152,7 +157,7 @@ func (b *commandBuilder) touch() {
 	}
 }
 
-// ID 设置文本匹配或 Raw 路由的稳定身份。
+// ID sets the stable route ID for a text match or catch-all route.
 func (b *commandBuilder) ID(routeID string) *commandBuilder {
 	b.touch()
 	b.command.routeID = routeID
@@ -160,14 +165,14 @@ func (b *commandBuilder) ID(routeID string) *commandBuilder {
 	return b
 }
 
-// Alias 追加完整别名路径。
+// Alias adds a full alternative path without the group prefix.
 func (b *commandBuilder) Alias(path ...string) *commandBuilder {
 	b.touch()
 	b.options.aliases = append(b.options.aliases, slices.Clone(path))
 	return b
 }
 
-// Args 设置参数名。
+// Args replaces the positional parameter names.
 func (b *commandBuilder) Args(names ...string) *commandBuilder {
 	b.touch()
 	b.options.names = slices.Clone(names)
@@ -175,17 +180,17 @@ func (b *commandBuilder) Args(names ...string) *commandBuilder {
 	return b
 }
 
-// Optional 追加可选参数及默认值。
+// Optional records an optional parameter and its optional string default.
 func (b *commandBuilder) Optional(name string, def ...string) *commandBuilder {
 	b.touch()
 	b.options.optional = append(b.options.optional, optionalArgument{name: name, defaults: slices.Clone(def)})
 	return b
 }
 
-// RawTail 保留末位参数原文。
+// RawTail keeps the final parameter's input text unparsed.
 func (b *commandBuilder) RawTail() *commandBuilder { b.touch(); b.options.raw = true; return b }
 
-// Description 登记英文说明；空串表示未提供，其他语言按规范路径覆盖。
+// Description records the English description. An empty string clears it.
 func (b *commandBuilder) Description(text string) *commandBuilder {
 	b.touch()
 	b.command.spec.Description = nil
@@ -195,14 +200,14 @@ func (b *commandBuilder) Description(text string) *commandBuilder {
 	return b
 }
 
-// Menu 将根路径命令显式加入平台菜单，处理器仍按原权限执行。
+// Menu opts a top-level path into platform menus without changing its permission.
 func (b *commandBuilder) Menu() *commandBuilder {
 	b.touch()
 	b.command.spec.Menu = true
 	return b
 }
 
-// UsageKey 设置 usage 文案键。
+// UsageKey selects a translation key for the invalid-arguments reply.
 func (b *commandBuilder) UsageKey(key string) *commandBuilder {
 	b.touch()
 	b.options.usageMode = pb.UsageMode_USAGE_MODE_CUSTOM
@@ -218,49 +223,49 @@ func (b *commandBuilder) noUsage() *commandBuilder {
 	return b
 }
 
-// IgnoreCase 启用 Unicode 大小写折叠。
+// IgnoreCase applies Unicode case folding during matching.
 func (b *commandBuilder) IgnoreCase() *commandBuilder {
 	b.touch()
 	b.options.ignoreCase = true
 	return b
 }
 
-// Priority 设置路由优先级。
+// Priority sets the route priority. Lower values run earlier.
 func (b *commandBuilder) Priority(p int32) *commandBuilder {
 	b.touch()
 	b.options.priority = p
 	return b
 }
 
-// Permission 覆盖本路由权限。
+// Permission overrides the command group's permission for this route.
 func (b *commandBuilder) Permission(p permissionapi.Permission) *commandBuilder {
 	b.touch()
 	b.permission = &p
 	return b
 }
 
-// Handle 结束路由构建，签名规则在 Run 收集注册时检查。
+// Handle supplies the callback whose signature is checked during collection.
 func (b *commandBuilder) Handle(handler any) {
 	b.registry.plugin.checkRegistration()
 	b.handles++
 	b.command.Handler = handler
 }
 
-// Rule 按调用与参数顺序追加条件，全部匹配后执行 Handler。
+// Rule appends predicates in the order they are evaluated before the handler.
 func (b *commandBuilder) Rule(rules ...Rule) *commandBuilder {
 	b.touch()
 	b.command.rules = append(b.command.rules, rules...)
 	return b
 }
 
-// Continue 让 Handler 整体在独立的延续调用中执行，原调用保持继续传播。
+// Continue delegates the entire callback to a separate continuation and lets the original invocation propagate.
 func (b *commandBuilder) Continue() *commandBuilder {
 	b.touch()
 	b.command.continuation = true
 	return b
 }
 
-// collect 重建命令路由，汇总无效的注册，并按路由、命令组、根包 User 的顺序解析权限。
+// collect rebuilds the route set and records registration errors. The route permission takes precedence over the closest group default, then User.
 func (r *CommandGroup) collect() {
 	r.commands = nil
 	r.errs = nil
@@ -268,7 +273,7 @@ func (r *CommandGroup) collect() {
 	r.routeIDs = nil
 
 	for _, b := range r.builders {
-		// 1. 确定路由 ID，拒绝无效的构建链。
+		// 1. Resolve the route ID and reject incomplete or invalid builder sequences.
 		c := b.command
 		if c.spec.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && !b.idSet {
 			c.routeID = defaultCommandRouteID(c.spec)
@@ -291,7 +296,7 @@ func (r *CommandGroup) collect() {
 		}
 		c.permission = *p
 
-		// 3. 固定 Rule 顺序，再注册命令。
+		// 3. Freeze the predicate order before validating and recording the command.
 		if err := checkRules(c.rules); err != nil {
 			r.errs = append(r.errs, invalidCommand("route %q: %v", id, err))
 			continue
@@ -301,7 +306,7 @@ func (r *CommandGroup) collect() {
 	}
 }
 
-// register 解析 Handler 签名与参数名，向命令组发布路由或登记诊断。
+// register derives the command parameters from the handler signature and records a route or a registration error.
 func (r *CommandGroup) register(c command, options routeOptions) {
 	// 1. Infer path command parameters. Match handlers have a typed signature.
 	pathCommand := c.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH
@@ -386,7 +391,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 		return
 	}
 
-	// 2. SDK 收集边界与 Core REGISTER 复用同一份描述校验。
+	// 2. Validate the assembled declaration against the same REGISTER rules Core uses.
 	if err := validate.Register(&pb.Register{CandidateConfigJson: "{}", Routes: []*pb.RouteDescriptor{{
 		RouteId: commandRouteID(c), Kind: pb.RouteKind_ROUTE_KIND_COMMAND, Spec: &pb.RouteDescriptor_Command{Command: spec},
 	}}}); err != nil {
@@ -403,7 +408,7 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	r.add(c)
 }
 
-// defaultCommandRouteID 按匹配方式及表达式或样式生成缺省路由 ID。
+// defaultCommandRouteID derives the route ID from the match mode and its expression or text patterns.
 func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	switch spec.GetMatch() {
 	case pb.CommandMatch_COMMAND_MATCH_REGEX:
@@ -416,14 +421,14 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 	}
 }
 
-// invalidCommand 使用给定文案构造 InvalidArgument 命令错误。
+// invalidCommand returns an InvalidArgument error for the registration failure.
 func invalidCommand(format string, args ...any) *Error {
 	return &Error{Code: errcode.InvalidArgument, Message: fmt.Sprintf(format, args...)}
 }
 
-// add 对已校验的命令检查跨注册项冲突；问题记入 errs。
+// add records a validated command only if its route ID, path and aliases are available.
 func (r *CommandGroup) add(c command) {
-	// 1. 全部路径与别名检查跨注册项冲突，失败时不登记部分路径。
+	// 1. Check all paths and aliases before recording any of them.
 	var paths [][]string
 	if c.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH {
 		paths = append([][]string{c.Path}, c.Aliases...)
@@ -443,7 +448,7 @@ func (r *CommandGroup) add(c command) {
 		return
 	}
 
-	// 2. 全部通过后统一登记，所有分组共用根注册器的冲突索引。
+	// 2. Publish the command and its names to the shared conflict index after every check passes.
 	if r.seen == nil {
 		r.seen = make(map[string]string)
 	}
@@ -457,7 +462,7 @@ func (r *CommandGroup) add(c command) {
 	r.commands = append(r.commands, c)
 }
 
-// Handler 签名检查使用的公共入口与返回值类型。
+// Handler signature checks share these context and result types.
 var (
 	commandContextType      = reflect.TypeFor[*CommandContext]()
 	continuationContextType = reflect.TypeFor[*ContinuationContext]()
@@ -465,13 +470,13 @@ var (
 	contentType             = reflect.TypeFor[message.Content]()
 )
 
-// schedule 记录一个定时任务声明；interval 与 cron 互斥，触发由 Core 负责。
+// schedule holds one Core-triggered job with either an interval or a cron expression.
 type schedule struct {
-	JobID    string                   // 插件内稳定的任务 ID
-	Interval time.Duration            // 固定间隔；为零表示使用 Cron
-	Cron     string                   // 五字段 cron 表达式；为空表示使用 Interval
-	Timezone string                   // cron 使用的 IANA 时区，空串表示 UTC
-	Handler  func(*TaskContext) error // 每次触发时调用的函数
+	JobID    string                   // stable job ID within the plugin
+	Interval time.Duration            // fixed interval; zero selects Cron
+	Cron     string                   // five-field expression; empty selects Interval
+	Timezone string                   // IANA time zone; empty selects UTC
+	Handler  func(*TaskContext) error // runs on each trigger
 }
 
 // IntervalBuilder registers a job triggered at a fixed interval.
@@ -528,7 +533,7 @@ func (r *scheduleRegistry) start(job schedule, every bool) *scheduleBuilder {
 	return b
 }
 
-// collect 清空已收集任务与错误，重新验证构建器并登记合法任务。
+// collect clears the previous results and validates the current schedule builders.
 func (r *scheduleRegistry) collect() {
 	r.jobs, r.errs = nil, nil
 	for _, b := range r.builders {
@@ -546,7 +551,7 @@ func (r *scheduleRegistry) collect() {
 	}
 }
 
-// add 检查 job_id、Handler 并去重后登记任务；问题记入 errs。
+// add records a uniquely named job with a valid handler or accumulates a registration error.
 func (r *scheduleRegistry) add(s schedule) {
 	switch {
 	case s.JobID == "":

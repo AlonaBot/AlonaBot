@@ -28,7 +28,7 @@ func (b *messageEventBuilder[C]) Filter(filter event.MessageFilter) *messageEven
 	return b
 }
 
-// checkMessageFilter 接受未声明的过滤条件，拒绝空声明和未知会话类型。
+// checkMessageFilter accepts nil and rejects an empty filter or an unknown chat type.
 func checkMessageFilter(f *event.MessageFilter) error {
 	if f == nil {
 		return nil
@@ -47,7 +47,7 @@ func checkMessageFilter(f *event.MessageFilter) error {
 	return nil
 }
 
-// messageFilterProto 转换供 Core 使用的过滤条件，未声明时保留 nil。
+// messageFilterProto encodes the filter for Core, leaving an omitted filter nil.
 func messageFilterProto(f *event.MessageFilter) *pb.MessageFilter {
 	if f == nil {
 		return nil

@@ -16,18 +16,21 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// collectServices 重建根插件的服务、Schema 和诊断，写入 reg.services；返回全部登记错误。
+// collectServices rebuilds the service descriptors using the bound schemas and stores them in reg.services with aggregate validation.
 func collectServices(root *Plugin, reg *registration) error {
+	// 1. Reset the collected state and load the bound schemas.
 	r := &root.services
 	r.Schemas = root.binding.Resources.ServiceSchemas
 	r.Services = nil
 	r.Errs = nil
+
+	// 2. Resolve only unique, complete declarations into service routes.
 	seen := make(map[string]bool)
 	for _, b := range r.Builders {
 		component, name, ok := strings.Cut(b.Target, "/")
 		_, componentError := validate.PluginID(component)
 		invalidDeclaration := !ok || !validate.IsServiceName(name) || component != "@agent" && componentError != nil
-		if b.Target == "" && b.Name != "" { // 本组件自有服务只声明名称，归属在注册时确定。
+		if b.Target == "" && b.Name != "" { // a local service can leave its component ID to registration
 			invalidDeclaration = !validate.IsServiceName(b.Name)
 		}
 		if invalidDeclaration || b.Encoding == pb.PayloadEncoding_PAYLOAD_ENCODING_UNSPECIFIED {
@@ -50,6 +53,8 @@ func collectServices(root *Plugin, reg *registration) error {
 		}
 		r.Services = append(r.Services, route)
 	}
+
+	// 3. Validate the resulting descriptors with Core's REGISTER rules.
 	reg.services = r.Services
 	registration := &pb.Register{CandidateConfigJson: "{}"}
 	appendServiceRoutes(reg, registration)
@@ -57,7 +62,7 @@ func collectServices(root *Plugin, reg *registration) error {
 	return errors.Join(r.Errs...)
 }
 
-// checkServiceTargets 使用启动身份检查归属；@agent 的角色解析留给 Broker。
+// checkServiceTargets verifies explicit ownership against the launch ID. The Broker resolves @agent.
 func checkServiceTargets(root *Plugin, pluginID string) error {
 	var errs []error
 	for _, b := range root.services.Builders {
@@ -72,7 +77,7 @@ func checkServiceTargets(root *Plugin, pluginID string) error {
 	return errors.Join(errs...)
 }
 
-// appendServiceRoutes 向 registration.Routes 追加冻结的 RPC 描述副本，保留既有路由。
+// appendServiceRoutes appends copies of the frozen service descriptors to registration.Routes.
 func appendServiceRoutes(reg *registration, registration *pb.Register) {
 	for _, service := range reg.services {
 		registration.Routes = append(registration.Routes, proto.Clone(service.Descriptor).(*pb.RouteDescriptor))
@@ -81,19 +86,19 @@ func appendServiceRoutes(reg *registration, registration *pb.Register) {
 
 type rpcContextKey struct{}
 
-// bindServiceContext 替换 c.ctx 以暴露本次父调用，继承原上下文的值、期限与取消。
+// bindServiceContext replaces c.ctx with a child context that exposes the active parent call.
 func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, rpcContextKey{}, c) }
 
-// Caller 返回 Core 下发的直接调用方插件 ID；Core 发起 RPC 时为空。
+// Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
 func (c *invocation) Caller() string { return c.caller }
 
-// Reentrant 返回本次服务或工具调用的祖先链是否已包含当前插件。
+// Reentrant reports whether this call already has the current plugin in its ancestry.
 func (c *invocation) Reentrant() bool { return c.reentrant }
 
-// Reentrant 返回本次服务调用的祖先链是否已包含当前插件。
+// Reentrant reports whether this RPC already has the current plugin in its ancestry.
 func (c *RPCContext) Reentrant() bool { return c.call.Reentrant() }
 
-// serviceHandler 索引冻结的 RPC 路由，命中时解包并执行服务。
+// serviceHandler indexes the frozen services by route ID and dispatches matching requests.
 func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]serviceRoute, len(reg.services))
 	for _, service := range reg.services {
@@ -108,9 +113,9 @@ func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wir
 	}
 }
 
-// invokeService 验证声明后的 RPC 输入并执行服务；父调用随回调退出失效，载荷可与业务错误并存。
+// invokeService validates and runs an RPC. An encoded result can accompany a safe business error.
 func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) (response wire.Response) {
-	// 1. 校验 Core 的调用封装和输入声明，解码成功后才进入用户函数。
+	// 1. Validate the envelope and decode its input using the registered service contract before calling user code.
 	request := &pb.ServiceInvocation{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -120,7 +125,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service invocation does not match registered input")
 	}
 
-	// 2. 将父请求绑定到 Handler 有效期；恢复 panic 时记录完整堆栈。
+	// 2. Bind the parent call to the handler lifetime and log panics at the callback boundary.
 	ctx = registry.WithStreamID(ctx, request.GetStreamId())
 	ctx, cancel := context.WithCancel(ctx)
 	c := &invocation{plugin: service.Plugin, subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
@@ -145,12 +150,12 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 		}
 	}()
 
-	// 3. 输出沿用 RPC 声明的编码和 Schema，保留允许公开的业务错误。
+	// 3. Use the registered encoding and schema for the result, preserving any safe business error.
 	encoded, err := service.Invoke(&RPCContext{c.conversation()}, request.GetPayload(), finish)
 	return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), encoded, err, "service")
 }
 
-// invocationResponse 组装工具或 RPC 回包；错误与有效结果同帧，无结果时省略载荷。
+// invocationResponse encodes any available tool or RPC result and attaches its safe error.
 func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.PayloadEncoding, encoded []byte, err error, endpoint string) wire.Response {
 	response := wire.Response{Payload: wire.Payload{Encoding: encoding, SchemaID: route.GetOutputSchemaId(), SchemaVersion: route.GetOutputSchemaVersion(), Bytes: encoded}}
 	if err != nil {
@@ -170,7 +175,7 @@ func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.Pa
 	return response
 }
 
-// callService 发起固定 RPC，关联有效父调用并保留错误帧中的部分结果。
+// callService invokes an RPC under the active parent call and retains any partial result on error.
 func callService(ctx context.Context, session *wire.Session, target string, payload wire.Payload) (wire.Payload, error) {
 	parent, err := registry.ActiveParent(ctx)
 	if err != nil {

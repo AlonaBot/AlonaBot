@@ -17,10 +17,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Stream 向可信默认会话发送文本增量，按已声明的实例能力编辑或分条发送。
-// next 返回的文本先处理，io.EOF 正常结束；失败时按请求顺序保留全部已有回执。
+// Stream sends text increments to the default chat, using edits when advertised by the event.
+// It returns receipts in request order, including those obtained before a later error.
 func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
-	// 1. 在读取输入前取得可信目标及其文本发送能力。
+	// 1. Resolve the trusted target and its text limits before reading from next.
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -37,7 +37,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 	}
 	stream := streamOutput{context: c, target: target, limit: limit}
 
-	// 2. 无编辑能力时正常结束后按上限发送缓存，输入错误时不发布缓存。
+	// 2. Without edit support, buffer until EOF and send the resulting text in bounded messages.
 	if !edit {
 		var text strings.Builder
 		for {
@@ -59,7 +59,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 		}
 	}
 
-	// 3. 编辑流逐段填充当前消息，换条前刷新旧消息，结束后刷新余量。
+	// 3. With edit support, append increments, finish each full message and flush the final text at EOF.
 	for {
 		if err := c.ctx.Err(); err != nil {
 			return stream.results, err
@@ -81,8 +81,8 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 	}
 }
 
-// streamCapabilities 使用事件提供的发送和编辑能力；继承目标时查询出站文本上限。
-// 出站描述未提供编辑能力时采用缓冲发送。
+// streamCapabilities reads send and edit support from the event.
+// For an inherited chat, it looks up the text limit and uses buffered sending.
 func (c *invocation) streamCapabilities() (edit bool, limit *message.TextLimit, err error) {
 	if c.event != nil {
 		for _, capability := range c.Event().Capabilities {
@@ -111,7 +111,7 @@ func (c *invocation) streamCapabilities() (edit bool, limit *message.TextLimit, 
 	return false, nil, nil
 }
 
-// streamOutput 保存默认目标、当前消息的增量以及本次流已取得的回执。
+// streamOutput tracks the target, the current message and receipts from the whole stream.
 type streamOutput struct {
 	context   *invocation
 	target    *pb.Target
@@ -119,16 +119,18 @@ type streamOutput struct {
 	text      strings.Builder
 	units     uint64
 	sent      bool
-	displayed int    // 当前消息最后一次成功请求的 UTF-8 字节长度。
-	ref       string // 只取首次 Send 的真实回执。
+	displayed int    // UTF-8 byte length acknowledged by the last successful request for this message
+	ref       string // editable reference from the first send receipt
 	results   []*message.SendResult
 }
 
-// append 按文本限额写入增量，换条时刷新并重置当前消息的状态，保留已有回执。
+// append fills messages up to the text limit, finishing each before starting the next.
 func (s *streamOutput) append(delta string) error {
 	if delta == "" {
 		return nil
 	}
+
+	// 1. Fill the current message at rune boundaries using the adapter's text limit.
 	for delta != "" {
 		end := len(delta)
 		if s.limit != nil {
@@ -160,6 +162,8 @@ func (s *streamOutput) append(delta string) error {
 		}
 		s.text.WriteString(delta[:end])
 		delta = delta[end:]
+
+		// 2. Finish the full message before resetting its state and consuming the rest.
 		if delta != "" {
 			if err := s.flush(true); err != nil {
 				return err
@@ -168,10 +172,12 @@ func (s *streamOutput) append(delta string) error {
 			s.units, s.displayed, s.sent, s.ref = 0, 0, false, ""
 		}
 	}
+
+	// 3. Send the first text of a new message or try an edit without waiting for the target's throttle.
 	return s.flush(false)
 }
 
-// flush 发送或更新当前消息并追加回执，失败时保留实际回执及上次成功显示的位置。
+// flush sends or edits the current message and appends any receipt. It advances displayed only on success.
 func (s *streamOutput) flush(wait bool) error {
 	if s.text.Len() == s.displayed {
 		return nil
@@ -179,6 +185,8 @@ func (s *streamOutput) flush(wait bool) error {
 	if err := s.context.ctx.Err(); err != nil {
 		return err
 	}
+
+	// 1. Send the first text with reply settings, or edit the existing message under its throttle.
 	var result *message.SendResult
 	var err error
 	if !s.sent {
@@ -200,10 +208,12 @@ func (s *streamOutput) flush(wait bool) error {
 		if acquireError != nil || !acquired {
 			return acquireError
 		}
-		// 令牌跨 RPC 保持同目标的编辑顺序，状态 mutex 不跨网络调用。
+		// Hold the token across the RPC to serialize edits for this target without holding the Session map lock.
 		result, err = s.edit()
 		throttle.release()
 	}
+
+	// 2. Keep any receipt and mark the text current only after a successful request.
 	if result != nil {
 		s.results = append(s.results, result)
 	}
@@ -216,7 +226,7 @@ func (s *streamOutput) flush(wait bool) error {
 	return err
 }
 
-// edit 沿可信父调用更新已发送的流式消息，保留流开始时的目标账号。
+// edit updates the sent message using the original chat target and the active parent call.
 func (s *streamOutput) edit() (*message.SendResult, error) {
 	c := s.context
 	if !c.active.Load() {
@@ -228,7 +238,7 @@ func (s *streamOutput) edit() (*message.SendResult, error) {
 		return nil, err
 	}
 
-	// 句柄只提供实际消息 ID，节流和编辑使用同一完整目标。
+	// Use the reference for the message ID only, so editing and throttling use the same trusted target.
 	target := s.target
 	chain, err := convert.ContentToProto(message.Text(s.text.String()), target)
 	if err != nil {
@@ -238,4 +248,4 @@ func (s *streamOutput) edit() (*message.SendResult, error) {
 	return registry.CallMessage(c.ctx, wire.ServiceEdit, &pb.EditRequest{To: target, PlatformMessageId: id, Chain: chain}, c.inbound)
 }
 
-const streamEditInterval = time.Second // 同目标最小编辑间隔。
+const streamEditInterval = time.Second // minimum pause between edits to the same target

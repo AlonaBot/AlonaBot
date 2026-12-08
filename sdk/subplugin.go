@@ -16,10 +16,16 @@ type SubPlugin struct {
 	*httpRegistrationState
 	scope      pluginScope
 	commands   CommandGroup
-	usesConfig bool
+	usesConfig bool // set during registration to require a matching schema object
 }
 
-// Sub 创建逻辑子插件；ID 和重复声明在 Run 收集注册时检查。
+// Sub groups related registrations under a subplugin ID.
+//
+//	notes := p.Sub("notes")
+//	notes.Command("list").Handle(list)
+//
+// id must be unique within the plugin and contain only ASCII letters, digits,
+// underscores or hyphens. Empty, invalid or repeated IDs fail registration.
 func (p *Plugin) Sub(id string) *SubPlugin {
 	p.checkRegistration()
 	s := &SubPlugin{httpRegistrationState: &p.httpRegistrationState}
@@ -35,7 +41,7 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 //	sub.OnButton(action).Handle(onClick)
 //
 // Registration uses the final default. An explicit route permission, including
-// [permissionapi.Anyone], takes precedence. Command groups can set closer defaults.
+// permission.Anyone, takes precedence. Command groups can set closer defaults.
 // Event routes and services use their own declarations. Scheduled tasks have
 // no actor permission requirement.
 // Hook declarations carry this default, and Core runs Hooks without checking it.
@@ -44,7 +50,17 @@ func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 	return s
 }
 
-// Config 返回可在登记时保存的同名顶层 object 视图；准备完成前读取会 panic。
+// Config returns a live view of the base configuration object named after the subplugin.
+//
+//	values := sub.Config()
+//	sub.Command("limit").Handle(func(c *sdk.CommandContext) error {
+//		c.Logger().Info("Configured limit", "limit", values.Int("limit"))
+//		return nil
+//	})
+//
+// Request the view during registration so the SDK can check the same-named
+// object in the generated config schema. Save the view then, but read its
+// values only after preparation. Earlier reads panic.
 func (s *SubPlugin) Config() config.Values {
 	if !s.scope.plugin.running.Load() {
 		s.usesConfig = true
@@ -54,17 +70,17 @@ func (s *SubPlugin) Config() config.Values {
 	return values
 }
 
-// checkSubPlugins 核对逻辑子插件的唯一 ID 和所声明配置视图。
+// checkSubPlugins checks unique IDs and requires a declared schema object for each requested configuration view.
 func (p *Plugin) checkSubPlugins() error {
 	var errs []error
 	seen := make(map[string]bool)
 	var schema map[string]json.RawMessage
-	// 生成资源是声明边界；无配置视图时不要求存在 schema。
+	// Load the generated schema only for subplugins that requested a configuration view.
 	for _, s := range p.subs {
 		id := s.scope.subID
 		valid := id != ""
 		for _, c := range []byte(id) {
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' && c != '-' {
 				valid = false
 			}
 		}

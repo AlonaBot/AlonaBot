@@ -8,7 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
-// Has 检查当前 Actor 是否具有集合中的任一权限；空集合始终满足。
+// Has reports whether the trusted actor satisfies any requested permission. An empty requirement always passes.
 func (c *invocation) Has(p permission.Permission) bool {
 	names := p.Names()
 	if len(names) == 0 {
@@ -26,7 +26,7 @@ func (c *invocation) Has(p permission.Permission) bool {
 	return false
 }
 
-// checkPermission 报告权限集合中首个格式无效的名称；空集合有效。
+// checkPermission rejects the first invalid permission name and accepts an empty requirement.
 func checkPermission(p permission.Permission) error {
 	for _, name := range p.Names() {
 		if !validate.IsPermissionName(name) {

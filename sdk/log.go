@@ -16,13 +16,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// LevelCritical 标记数据损坏或组件无法继续运行、需要立即处理的严重故障。
+// LevelCritical marks failures that require immediate attention, such as data corruption.
 const LevelCritical = slog.Level(12)
 
-// levelOff 高于任何记录的级别：Core 下发 OFF 时本进程不输出任何记录。
+// levelOff suppresses logging when Core selects OFF.
 const levelOff = slog.Level(math.MaxInt)
 
-// logLevel 是本进程的生效日志级别；收到 Bootstrap 之前为 INFO。
+// logLevel stores the standalone process's effective level, initially INFO.
 var logLevel slog.LevelVar
 
 // setupLogging sends structured callback records to stderr with the component's dynamic level.
@@ -32,7 +32,7 @@ func setupLogging() {
 	slog.SetDefault(slog.New(&callLogHandler{Handler: slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{AddSource: true, Level: &logLevel, ReplaceAttr: logLevelAttr})}))
 }
 
-// logLevelAttr 保留 slog 的标准字段格式，仅替换自定义级别的文本。
+// logLevelAttr renders custom levels while preserving the standard slog field format.
 func logLevelAttr(groups []string, a slog.Attr) slog.Attr {
 	if len(groups) == 0 && a.Key == slog.LevelKey && a.Value.Any() == LevelCritical {
 		return slog.String(slog.LevelKey, "CRITICAL")
@@ -40,7 +40,7 @@ func logLevelAttr(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
-// setLogLevel 按 Core 下发的级别在进程内过滤；UNSPECIFIED 按 INFO 处理。
+// setLogLevel updates the supplied filter. UNSPECIFIED selects INFO.
 func setLogLevel(level *slog.LevelVar, lv pb.LogLevel) {
 	switch lv {
 	case pb.LogLevel_LOG_LEVEL_DEBUG:
@@ -58,7 +58,7 @@ func setLogLevel(level *slog.LevelVar, lv pb.LogLevel) {
 	}
 }
 
-// changeLogLevel 校验并更新本 Session 的日志级别，独立进程同时更新全局默认日志级别。
+// changeLogLevel validates and updates the Session filter and, for a standalone process, its default logger.
 func (s *componentSession) changeLogLevel(in *wire.Inbound) wire.Response {
 	request := &pb.LogSetLevelRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
@@ -74,13 +74,13 @@ func (s *componentSession) changeLogLevel(in *wire.Inbound) wire.Response {
 	return adapterResponse(&pb.LogSetLevelResponse{}, nil)
 }
 
-// logPanic 把调用边界捕获的 panic 记为一条 ERROR，堆栈放在 stack 字段；
-// 只能在 recover 所在的 defer 中调用，堆栈才包含 panic 的位置。
+// logPanic records a recovered panic at ERROR with a stack trace.
+// Call it from the defer that recovers the panic to capture the panic site.
 func logPanic(ctx context.Context, boundary string, p any) {
 	componentLogger(ctx).ErrorContext(ctx, fmt.Sprintf("Recovered a panic in %s: %v", boundary, p), "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 }
 
-// configure 从 Bootstrap 初始化 Session 的日志级别和来源属性，独立进程同时初始化全局日志级别。
+// configure uses Bootstrap to set Session identity and logging, including the standalone process's log level.
 func (s *componentSession) configure(l launch, ack *pb.HelloAck, component string) {
 	setLogLevel(&s.level, ack.GetBootstrap().GetLogLevel())
 	if !s.inProcess {

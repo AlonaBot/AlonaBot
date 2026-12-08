@@ -9,9 +9,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// checkMessage 按实例代次取得冻结分发，在锁外执行只读预检并保留状态和安全错误。
+// checkMessage runs a read-only preflight and returns the support status with any safe error.
 func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. 解码请求，在运行锁下核对实例代次并取得本次执行对象。
+	// 1. Pin the requested instance generation under the state lock.
 	request := &pb.AdapterSendRequest{}
 	if err := decodeInvocation(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -25,7 +25,7 @@ func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wir
 	instance := entry.instance
 	r.mu.Unlock()
 
-	// 2. 在锁外执行只读预检，允许结果与安全错误同时返回。
+	// 2. Check the message outside the lock so platform code cannot block other instances.
 	status, checkedError := registry.CheckAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 	result := &pb.CheckMessageResponse{Status: convert.SupportStatusToProto(status)}
 	return adapterResponse(result, convert.ErrorToProto(checkedError))

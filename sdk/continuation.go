@@ -20,10 +20,10 @@ type continuationFunction struct {
 }
 type continuationFunctions struct {
 	mu        sync.Mutex
-	functions map[uint64]continuationFunction // call_id 只在本次 Session 内有效。
+	functions map[uint64]continuationFunction // call IDs are scoped to this Session
 }
 
-// Continue 为当前 Handler 请求一次延续调用，fn 在原调用成功结束后执行。
+// Continue requests one follow-up callback after the original handler succeeds.
 func (c *invocation) Continue(fn func(*ContinuationContext) error) error {
 	c.continueMu.Lock()
 	defer c.continueMu.Unlock()
@@ -44,7 +44,7 @@ func (c *invocation) Continue(fn func(*ContinuationContext) error) error {
 	return err
 }
 
-// discardContinuation 删除本次调用登记的延续函数，其余调用的登记保持原值。
+// discardContinuation removes only the callback registered for this call ID.
 func (c *invocation) discardContinuation() {
 	if c.continuations == nil {
 		return
@@ -54,7 +54,7 @@ func (c *invocation) discardContinuation() {
 	c.continuations.mu.Unlock()
 }
 
-// Wait returns a view of the next event from the same user and session, with the current call lifetime and config snapshot.
+// Wait returns a view of the next event from the same actor and chat, with the current call lifetime and config snapshot.
 func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	if !c.active.Load() || !c.continuation {
 		return nil, errcode.FailedPrecondition.New("wait requires an active continuation Handler")
@@ -74,7 +74,7 @@ func (c *invocation) Wait(timeout time.Duration) (*ContinuationContext, error) {
 	return next.continuationView(), nil
 }
 
-// Text 返回 message.created 的消息纯文本，其他事件返回空字符串。
+// Text returns plain text from a message.created event, or an empty string.
 func (c *invocation) Text() string {
 	event := c.Event()
 	if event != nil && event.Type == "message.created" {
@@ -85,9 +85,9 @@ func (c *invocation) Text() string {
 	return ""
 }
 
-// callContinuation 沿当前父调用请求延续服务，继承期限并解码成功响应。
+// callContinuation calls Core with this handler's parent identity and deadline and decodes a successful response.
 func (c *invocation) callContinuation(target string, request, result proto.Message) error {
-	// 1. 通过 Session 就绪门禁后编码请求。
+	// 1. Require a ready Session and encode the request before sending.
 	session, err := currentSession(c.ctx)
 	if err != nil {
 		return err
@@ -97,7 +97,7 @@ func (c *invocation) callContinuation(target string, request, result proto.Messa
 		return errcode.InvalidArgument.New("encode continuation request: " + err.Error())
 	}
 
-	// 2. 显式继承父调用期限，避免普通请求的缺省期限提前结束 core.wait。
+	// 2. Use the parent deadline explicitly so the normal request timeout cannot shorten a core.wait call.
 	deadline, _ := c.ctx.Deadline()
 	response, err := session.Call(c.ctx, wire.Request{Target: target, ParentCallID: c.inbound.CallID, TraceID: c.inbound.TraceID, Deadline: deadline,
 		Payload: payload})
