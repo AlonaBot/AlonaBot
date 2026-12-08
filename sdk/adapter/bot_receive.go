@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -123,7 +124,7 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 func (b *Bot) dispatchEvent(ctx context.Context, event *message.Event) {
 	defer func() {
 		if value := recover(); value != nil {
-			slog.ErrorContext(ctx, "The standalone adapter event callback panicked", "adapter_id", b.adapterID, "instance_id", b.instanceID, "event_id", event.ID, "panic", value)
+			registry.BindLogger(ctx, slog.Default()).Error("The standalone adapter event callback panicked", "adapter_id", b.adapterID, "instance_id", b.instanceID, "event_id", event.ID, "panic", value)
 		}
 	}()
 	b.onEvent(ctx, event)

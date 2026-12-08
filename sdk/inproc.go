@@ -12,6 +12,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -96,7 +97,7 @@ func init() {
 	registry.Session = currentSession
 	registry.Call = callService
 	registry.Decode = decodeInvocation
-	registry.Logger = componentLogger
+	registry.Logger = contextLogger
 	registry.Runtime = func(ctx context.Context) (string, string, map[string][]byte, bool) {
 		l := componentFor(ctx).active.Load().l
 		return l.pluginID, l.entryPackage, l.serviceSchemas, l.inferSchemas
@@ -175,17 +176,40 @@ func (s *componentSession) handler(next wire.Handler) wire.Handler {
 		}
 		ctx = s.context(ctx)
 		if s.inProcess && s.log != nil {
-			ctx = inproc.WithLogHandler(ctx, componentLogger(ctx).Handler())
+			ctx = inproc.WithLogHandler(ctx, componentLogger(ctx).Handler(), s.log)
 		}
+		scope := ctx
+		if in.Target == wire.ServiceAdapterInstanceStart || in.Target == wire.ServiceAdapterInstanceStop {
+			// Account lifecycle callbacks use the component identity even when Core invokes them over Wire.
+			scope = s.ctx
+		}
+		defer enterComponentLog(scope)()
 		return next(ctx, in)
 	}
+}
+
+// enterComponentLog registers the component on the goroutine that executes the callback.
+func enterComponentLog(ctx context.Context) func() {
+	s := componentFor(ctx)
+	if s.inProcess && s.log != nil {
+		if handler, _ := inproc.LogHandler(ctx); handler == nil {
+			ctx = inproc.WithLogHandler(ctx, componentLogger(ctx).Handler(), s.log)
+		}
+	}
+	return logscope.Enter(ctx)
 }
 
 // componentLogger selects the component log destination and binds its Session identity in-process.
 func componentLogger(ctx context.Context) *slog.Logger {
 	s := componentFor(ctx)
 	if s == nil || !s.inProcess {
-		return slog.Default()
+		logger := slog.Default()
+		if handler, ok := logger.Handler().(*callLogHandler); ok && handler.ambient {
+			explicit := *handler
+			explicit.ambient = false
+			return slog.New(&explicit)
+		}
+		return logger
 	}
 	handler := s.log
 	if handler == nil {

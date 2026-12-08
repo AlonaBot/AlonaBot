@@ -8,6 +8,7 @@ package plugin
 import (
 	"context"
 	"embed"
+	"log/slog"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
@@ -42,6 +43,7 @@ func New() *sdk.Plugin {
 		return err
 	})
 	p.Command("hello").Menu().Description("Show a translated greeting").Handle(func(c *sdk.CommandContext) error {
+		slog.Debug("The devbot selected a greeting", "command", "hello")
 		return c.Reply(c.T("hello"))
 	})
 	p.OnMessage().Rule(ruleapi.NotCommand()).Handle(func(c *sdk.MessageContext, e *message.CreatedPayload) error {

@@ -39,8 +39,8 @@ var Call func(context.Context, *wire.Session, string, wire.Payload) (wire.Payloa
 // Decode checks the protobuf encoding and schema identity before writing the response to its destination.
 var Decode func(wire.Payload, proto.Message) error
 
-// Logger returns the logger for the component behind ctx.
-var Logger = func(context.Context) *slog.Logger { return slog.Default() }
+// Logger returns a logger bound to ctx and its component, if the SDK is running one.
+var Logger = func(ctx context.Context) *slog.Logger { return BindLogger(ctx, slog.Default()) }
 
 // Runtime returns the active component identity and its service schema resources.
 // inferSchemas is true when an ordinary build can derive a missing service schema.

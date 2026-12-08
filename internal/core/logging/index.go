@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -34,12 +35,18 @@ func (r Record) fileJSON(ctx context.Context, session string, attrs map[string]a
 	var id [16]byte
 	rand.Read(id[:])
 	identity := fileIdentity{RecordID: hex.EncodeToString(id[:]), SessionID: session}
-	if trace := wire.CallTraceFrom(ctx); trace != nil && session == "" {
-		identity.SpanID = trace.SpanID()
-		identity.CoreTraceID, identity.TraceEpoch = trace.LogRecovery()
+	bound := logscope.HasBoundCall(ctx)
+	if session == "" && !bound {
+		if trace := wire.CallTraceFrom(ctx); trace != nil {
+			identity.SpanID = trace.SpanID()
+			identity.CoreTraceID, identity.TraceEpoch = trace.LogRecovery()
+		}
 	}
 	if session != "" {
-		_, call := wire.CallLog(ctx)
+		var call uint64
+		if !bound {
+			_, call = wire.CallLog(ctx)
+		}
 		if call == 0 {
 			for _, key := range []string{wire.LogCallIDKey, "call_id"} {
 				if value, ok := attrs[key].(json.Number); ok {

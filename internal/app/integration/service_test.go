@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -205,6 +207,9 @@ func remotePlugin() *sdk.Plugin {
 		case "crash":
 			os.Exit(23)
 		}
+		slog.Info("Remote service prepared a reply")
+		log.Print("Remote service handled the request")
+		slog.With("service", remoteID+"/run").WithGroup("reply").Info("Remote service counted the call", "count", call)
 		return note{Value: fmt.Sprintf("%s for %s call %d", in.Value, c.User(), call)}, nil
 	})
 	return p
@@ -231,7 +236,11 @@ func TestServiceProcess(t *testing.T) {
 			})
 			b := boot(t, setup{stdio: stdio, components: []development.Component{native("caller", caller, noteResources())}})
 			b.install(remoteID, nativePackage(t, remoteID, "1.0.0"))
-			b.expect("alice", "/remote one", "one for loop:alice call 1")
+			result := b.say("alice", "/remote one")
+			if got := replies(result); !slices.Equal(got, []string{"one for loop:alice call 1"}) || len(result.TraceIDs) != 1 {
+				t.Fatalf("remote reply = %q, traces = %v", got, result.TraceIDs)
+			}
+			assertRemoteLogs(b, result.TraceIDs[0])
 			running := b.submit(incoming("alice", "/remote relay"))
 			receive(t, "downstream service", entered)
 			b.expect("bob", "/remote crash", "ERROR_CODE_UNAVAILABLE")
@@ -243,6 +252,53 @@ func TestServiceProcess(t *testing.T) {
 			b.expect("alice", "/remote two", "two for loop:alice call 1")
 		})
 	}
+}
+
+// assertRemoteLogs 从真实 Core 的追踪索引读取独立进程产出的三类日志。
+func assertRemoteLogs(b *bot, traceID string) {
+	b.t.Helper()
+	eventually(b.t, "remote service logs indexed under its call", func() bool {
+		// 日志索引落后于请求时返回 503，等它追上再读。
+		response, raw := b.request(http.MethodGet, "/api/v2/traces/"+traceID+"/logs", nil)
+		if response.StatusCode == http.StatusServiceUnavailable {
+			return false
+		}
+		var page struct {
+			Logs []struct {
+				Message  string         `json:"message"`
+				Source   string         `json:"source"`
+				SpanID   string         `json:"span_id"`
+				RecordID string         `json:"record_id"`
+				Attrs    map[string]any `json:"attrs"`
+			} `json:"logs"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil || response.StatusCode != http.StatusOK {
+			b.t.Fatalf("read remote service logs: status %d, err=%v: %s", response.StatusCode, err, raw)
+		}
+		want := map[string]bool{
+			"Remote service prepared a reply":    true,
+			"Remote service handled the request": true,
+			"Remote service counted the call":    true,
+		}
+		var span string
+		for _, record := range page.Logs {
+			if !want[record.Message] {
+				continue
+			}
+			if record.Source != remoteID || record.SpanID == "" || record.RecordID == "" || (span != "" && span != record.SpanID) {
+				b.t.Fatalf("remote log is attributed to the wrong service call: %+v", record)
+			}
+			if record.Message == "Remote service counted the call" {
+				reply, _ := record.Attrs["reply"].(map[string]any)
+				if reply["count"] != float64(1) || record.Attrs["service"] != remoteID+"/run" {
+					b.t.Fatalf("grouped remote log lost its attributes: %+v", record)
+				}
+			}
+			span = record.SpanID
+			delete(want, record.Message)
+		}
+		return len(want) == 0
+	})
 }
 
 // serviceSchemas 汇总模型服务、配置选项和流式增量的 Schema；安装包夹具在子进程中同样使用。

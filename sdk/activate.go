@@ -121,7 +121,7 @@ func (a *activation) runOnReady(m *pb.Activate) {
 			return
 		}
 	case <-timer.C:
-		componentLogger(ctx).DebugContext(ctx, fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
+		contextLogger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
 			"observed_ns", time.Since(observedAt).Nanoseconds(), "lifecycle_session_id", hex.EncodeToString(a.ack.GetSessionId()))
 		a.reportFailure(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "OnReady exceeded its budget", nil)
 		return
@@ -328,10 +328,16 @@ func runStopCallback(ctx context.Context, phase string, fn func(context.Context)
 		}
 	}()
 	if fn != nil {
-		if err := fn(ctx); err != nil {
+		if err := invokeLifecycle(ctx, fn); err != nil {
 			componentLogger(ctx).Error(fmt.Sprintf("Lifecycle callback %s failed: %v", phase, err), "err", err)
 		}
 	}
+}
+
+// invokeLifecycle routes logs from a lifecycle callback through the component's destination.
+func invokeLifecycle(ctx context.Context, fn func(context.Context) error) error {
+	defer enterComponentLog(ctx)()
+	return fn(ctx)
 }
 
 // checkServiceCapabilities rejects registered services that need a version 1 capability Core did not negotiate.

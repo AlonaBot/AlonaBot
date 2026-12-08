@@ -135,7 +135,7 @@ func colorEnabled(w io.Writer) bool {
 
 // Logger 返回 Core 自己的 Logger：记录带 component=core，按全局级别过滤。
 func (o *Output) Logger() *slog.Logger {
-	return slog.New(&contextHandler{fallback: &leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global}})
+	return slog.New(&contextHandler{output: o, fallback: &leveled{h: o.handler.WithAttrs([]slog.Attr{slog.String(KeyComponent, ComponentCore)}), level: &o.levels.global}})
 }
 
 // Levels 返回全局与按来源的级别。

@@ -19,8 +19,8 @@ func main() {
 	flag.Parse()
 
 	plugin := plugin.New()
-	plugin.OnActivated(func(ctx context.Context) {
-		slog.InfoContext(ctx, "devbot ready")
+	plugin.OnActivated(func(context.Context) {
+		slog.Info("devbot ready")
 	})
 	bot := embedded.New().DataDir(*dir).Plugin(plugin).Adapter(adapter.New())
 	if *interactive {

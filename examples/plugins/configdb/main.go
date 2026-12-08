@@ -48,8 +48,8 @@ func New() *sdk.Plugin {
 
 	state := &plugin{plugin: p}
 	p.OnConfigLoad(state.OnConfigLoad)
-	p.OnConfigChanged(func(ctx context.Context, change config.Change) error {
-		slog.InfoContext(ctx, "configdb configuration updated", "revision", change.Revision, "changed_paths", change.ChangedPaths)
+	p.OnConfigChanged(func(_ context.Context, change config.Change) error {
+		slog.Info("configdb configuration updated", "revision", change.Revision, "changed_paths", change.ChangedPaths)
 		return nil
 	})
 	p.OnStart(state.OnStart)

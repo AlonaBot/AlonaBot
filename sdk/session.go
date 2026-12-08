@@ -308,7 +308,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 				pb.ErrorCode_ERROR_CODE_INTERNAL, "OnStart returned an error", err)
 		}
 	case <-timer.C:
-		componentLogger(ctx).DebugContext(ctx, fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
+		contextLogger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
 			"observed_ns", time.Since(observedAt).Nanoseconds(), "lifecycle_session_id", hex.EncodeToString(sid))
 		cancel()
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
@@ -352,7 +352,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 // runLifecycleCallback measures actual user callback time and logs its outcome in the executing goroutine.
 func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callback func(context.Context) error) (err error) {
 	if callback == nil {
-		componentLogger(ctx).DebugContext(ctx, fmt.Sprintf("Skipped lifecycle callback %s because no handler is registered", phase), "phase", phase, "executed", false,
+		contextLogger(ctx).Debug(fmt.Sprintf("Skipped lifecycle callback %s because no handler is registered", phase), "phase", phase, "executed", false,
 			"outcome", "not_executed", "lifecycle_session_id", hex.EncodeToString(sid))
 		return nil
 	}
@@ -377,9 +377,9 @@ func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callbac
 		if err != nil {
 			message = fmt.Sprintf("Lifecycle callback %s failed after %s: %v", phase, elapsed.Round(time.Microsecond), err)
 		}
-		componentLogger(ctx).DebugContext(ctx, message, attrs...)
+		contextLogger(ctx).Debug(message, attrs...)
 	}()
-	return callback(ctx)
+	return invokeLifecycle(ctx, callback)
 }
 
 // preparationInterrupted wraps a connection failure that canceled preparation.
@@ -431,6 +431,7 @@ func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.Databas
 	runtime.callbacks.Add(1)
 	go func() {
 		defer runtime.callbacks.Done()
+		defer enterComponentLog(ctx)()
 		defer func() {
 			if p := recover(); p != nil {
 				logPanic(ctx, "migration", p)

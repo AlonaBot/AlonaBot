@@ -5,6 +5,7 @@ package embedded_test
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestLibraryLifecycle(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "core_config.json"), []byte(`{"listen":"127.0.0.1:0"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "core_config.json"), []byte(`{"listen":"127.0.0.1:0","log":{"level":"info","sources":{"alonabot-plugin-devbot":"debug"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,6 +221,31 @@ func TestLibraryLifecycle(t *testing.T) {
 			case <-time.After(tune.Defaults().StopTotal):
 				t.Fatal("devbot did not exit within shared STOP_TOTAL")
 			}
+			if scenario.console {
+				assertRunLogAttribution(t, dir)
+			}
 		})
+	}
+}
+
+// assertRunLogAttribution 验证 Run 启用组件自己的过滤级别并将处理函数的日志关联到步骤。
+func assertRunLogAttribution(t *testing.T, dir string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(dir, "logs", "trace.sqlite"))+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	var count int
+	err = db.QueryRow(`SELECT COUNT(*) FROM log_locations AS l JOIN spans AS s ON s.span_id=l.span_id
+		WHERE l.source=? AND l.level=? AND l.trace_id=s.trace_id AND s.operation='handler.run'`,
+		"alonabot-plugin-devbot", slog.LevelDebug).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("Run command logs linked at the component's DEBUG level = %d, want 1, err=%v", count, err)
 	}
 }

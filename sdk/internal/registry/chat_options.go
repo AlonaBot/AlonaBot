@@ -20,7 +20,7 @@ func WarnLegacyChatOptions(ctx context.Context, schema *configschema.Schema, pat
 func warnLegacyChatOptions(ctx context.Context, schema *configschema.Schema, path, display string, raw json.RawMessage) {
 	if from, ok := schema.OptionsFrom(path); ok && from.Source == "core.chats" {
 		if staleChatOption(raw) {
-			Logger(ctx).WarnContext(ctx, fmt.Sprintf("The stored conversation option at %s needs to be selected again", display), "field", display)
+			Logger(ctx).Warn(fmt.Sprintf("The stored conversation option at %s needs to be selected again", display), "field", display)
 		}
 		return
 	}
