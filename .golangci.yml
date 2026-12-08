@@ -3,6 +3,39 @@ version: "2"
 
 linters:
   default: standard
+  enable:
+    - depguard
+  settings:
+    depguard:
+      rules:
+        tracing-entries:
+          files:
+            - "$all"
+            - "!**/internal/app/assembly.go"
+            - "!**/internal/app/start.go"
+            - "!**/internal/core/adapter/remote/send_trace.go"
+            - "!**/internal/core/continuation/continuation.go"
+            - "!**/internal/core/continuation/lifecycle.go"
+            - "!**/internal/core/hook/execute.go"
+            - "!**/internal/core/hook/observation.go"
+            - "!**/internal/core/manage/debug.go"
+            - "!**/internal/core/manage/service.go"
+            - "!**/internal/core/manage/trace_api.go"
+            - "!**/internal/core/manage/trace_cursor.go"
+            - "!**/internal/core/manage/trace_stream.go"
+            - "!**/internal/core/router/command.go"
+            - "!**/internal/core/router/dispatch.go"
+            - "!**/internal/core/router/dispatch_trace.go"
+            - "!**/internal/core/router/invoked.go"
+            - "!**/internal/core/router/mux.go"
+            - "!**/internal/core/router/plugin_trace.go"
+            - "!**/internal/core/router/router.go"
+            - "!**/internal/core/router/service_trace.go"
+            - "!**/internal/core/scheduler/scheduler.go"
+            - "!**/internal/core/tool/confirmation_trace.go"
+          deny:
+            - pkg: github.com/AlonaBot/AlonaBot/internal/core/tracing$
+              desc: record call steps at the Core entry point
 
 issues:
   new-from-merge-base: origin/main

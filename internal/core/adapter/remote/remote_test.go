@@ -1546,7 +1546,7 @@ func TestRemoteStream(t *testing.T) {
 	service := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	var requestsMu sync.Mutex
 	var parents []uint64
-	for name, handler := range map[string]router.ServiceFunc{wire.ServiceSend: service.Send, wire.ServiceEdit: service.Edit} {
+	for name, handler := range map[string]router.ServiceHandler{wire.ServiceSend: service.Send, wire.ServiceEdit: service.Edit} {
 		mux.Handle(name, func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 			requestsMu.Lock()
 			parents = append(parents, in.ParentCallID)
@@ -1554,7 +1554,7 @@ func TestRemoteStream(t *testing.T) {
 			if _, ok := in.ParentAttach.(*router.Invocation); !ok {
 				t.Error("stream request lost trusted parent invocation")
 			}
-			return handler(ctx, caller, in)
+			return handler(ctx, caller, in).Response
 		})
 	}
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -1850,7 +1850,9 @@ func TestPluginObjectCommand(t *testing.T) {
 	store, spec, logs := setup(t)
 	registry := adapter.NewRegistry()
 	sender := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Send: sender.Send})
+	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Send: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+		return sender.Send(ctx, caller, in).Response
+	}})
 	dispatch.Start()
 	defer func() {
 		if err := dispatch.Close(context.Background()); err != nil {
@@ -1886,7 +1888,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	observer.ExtraEnv = map[string]string{helperEnv: "plugin-object", "GORACE": "atexit_sleep_ms=0"}
 	pluginCaller := router.NewCaller(observer.PluginID, observer.GenerationID)
 	pluginMux := router.NewMux()
-	pluginMux.Handle(wire.ServiceSend, sender.Send)
+	pluginMux.HandleResult(wire.ServiceSend, sender.Send)
 	observer.Handler = pluginMux.For(pluginCaller)
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)

@@ -56,7 +56,6 @@ type Invocation struct {
 	Chain          []string // 祖先插件链，最早者在前，不含当前插件。
 	Depth          int      // 累计插件调用深度，包含当前插件与自身工具跳转；Core 入站根为 0，只由 Core 设置。
 	Scopes         []string // Core 授予本次调用的权限范围。
-	TraceID        []byte   // Core 为本次调用记录的 trace，只由 Core 设置。
 	SendForbidden  bool     // 出站 Hook 调用为 true；只由 Core 设置
 	RouteID        string   // 被调用的 route_id。
 	Continuation   bool     // 本调用为延续调用。
@@ -67,22 +66,32 @@ type Invocation struct {
 // ServiceFunc 接收固定 Caller 与经过 Session 校验的插件请求。
 type ServiceFunc func(ctx context.Context, c Caller, in *wire.Inbound) wire.Response
 
+// ServiceHandler 交回固定服务的 Wire 响应及仅供 Core 消费的业务结果。
+type ServiceHandler func(ctx context.Context, c Caller, in *wire.Inbound) ServiceResult
+
 // Mux 并发安全地保存固定服务注册；服务函数在锁外执行。
 type Mux struct {
 	mu       sync.RWMutex // 保护 services 与 forward，不跨服务调用持锁
-	services map[string]ServiceFunc
-	forward  ServiceFunc
+	services map[string]ServiceHandler
+	forward  ServiceHandler
 	trace    *tracing.Store
 }
 
 // NewMux 创建空的固定服务分流器。
-func NewMux() *Mux { return &Mux{services: make(map[string]ServiceFunc)} }
+func NewMux() *Mux { return &Mux{services: make(map[string]ServiceHandler)} }
 
 // Trace 在发布固定服务之前设置可选追踪存储。
 func (m *Mux) Trace(store *tracing.Store) { m.trace = store }
 
 // Handle 注册固定服务；同名重复注册时 panic。
 func (m *Mux) Handle(name string, fn ServiceFunc) {
+	m.HandleResult(name, func(ctx context.Context, caller Caller, in *wire.Inbound) ServiceResult {
+		return ServiceResult{Response: fn(ctx, caller, in)}
+	})
+}
+
+// HandleResult 登记附带内部业务结果的固定服务；同名重复注册时 panic。
+func (m *Mux) HandleResult(name string, fn ServiceHandler) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, exists := m.services[name]; exists {
@@ -92,7 +101,7 @@ func (m *Mux) Handle(name string, fn ServiceFunc) {
 }
 
 // Forward 设置跨插件 Service 的转交入口；固定服务始终优先。
-func (m *Mux) Forward(fn ServiceFunc) {
+func (m *Mux) Forward(fn ServiceHandler) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.forward = fn
@@ -100,25 +109,38 @@ func (m *Mux) Forward(fn ServiceFunc) {
 
 // For 将调用身份固定到一个 Session；含 / 的未知目标交给 Forward，其余返回 NOT_FOUND。
 func (m *Mux) For(c Caller) wire.Handler {
-	return func(ctx context.Context, in *wire.Inbound) wire.Response {
-		m.mu.RLock()
-		fn, fixed := m.services[in.Target]
-		if !fixed && strings.Contains(in.Target, "/") {
-			fn = m.forward
-		}
-		m.mu.RUnlock()
-		ctx = tracing.WithStore(ctx, m.trace)
-		if fn == nil {
-			return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, SafeMessage: "Core service not found"}}
-		}
-		if !fixed || observedService(in.Target) || !wire.IndependentBusiness(in.Target) {
-			return fn(ctx, c, in)
-		}
-		ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: in.Target, Source: c.PluginID}, in)
-		response := fn(ctx, c, in)
-		span.End(tracing.Result(response, nil))
-		return response
+	return func(ctx context.Context, in *wire.Inbound) wire.Response { return m.Call(ctx, c, in) }
+}
+
+// Call 使用同一入口执行组件请求与 Core 自己的发送服务调用。
+func (m *Mux) Call(ctx context.Context, c Caller, in *wire.Inbound) wire.Response {
+	m.mu.RLock()
+	fn, fixed := m.services[in.Target]
+	if !fixed && strings.Contains(in.Target, "/") {
+		fn = m.forward
 	}
+	m.mu.RUnlock()
+
+	if fn == nil {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, SafeMessage: "Core service not found"}}
+	}
+	if in.TraceID != nil && wire.TraceID(ctx) == "" {
+		ctx = wire.WithTraceID(ctx, in.TraceID)
+	}
+
+	operation, rule := captureFor(in.Target, fixed, !fixed, false)
+	if rule.skip {
+		result := fn(ctx, c, in)
+		if rule.delta && result.Err == nil {
+			tracing.From(ctx).AcceptDelta()
+		}
+		return result.Response
+	}
+	ctx = tracing.WithStore(ctx, m.trace)
+	step := tracing.Step{Category: rule.category, Operation: operation, Source: c.PluginID}
+	return tracing.Record(ctx, step, func(ctx context.Context) ServiceResult {
+		return fn(ctx, c, in)
+	}, rule.outcome).Response
 }
 
 // RecordRejected 保存已识别业务请求的早期拒绝，不重新运行准入。
@@ -130,36 +152,22 @@ func (m *Mux) RecordRejected(ctx context.Context, caller Caller, in *wire.Inboun
 	_, fixed := m.services[in.Target]
 	forwarded := m.forward != nil && strings.Contains(in.Target, "/")
 	m.mu.RUnlock()
-	category, operation := tracing.Service, in.Target
-	switch operation {
-	case wire.ServiceSend, wire.ServiceEdit, wire.ServiceDelete:
-		category = tracing.Send
-	case wire.ServiceContinuationStart:
-		category = tracing.Continuation
-	case wire.ServiceWait:
-		category = tracing.Wait
-	case wire.ServiceToolInvoke, wire.ServiceToolConfirm:
-		category = tracing.Tool
-	case wire.ServiceCoreAdapterDeliver, wire.ServiceCoreAdapterCursor, wire.ServiceCoreAdapterStatus:
-		fixed = true
-	case wire.ServiceBusPublish:
+
+	operation, rule := captureFor(in.Target, fixed, forwarded, true)
+	if rule.skip && (!fixed || rule.category == "") && !rule.adapter {
 		return
 	}
-	if !fixed {
-		if !forwarded {
-			return
+	ctx = tracing.WithStore(wire.WithTraceID(ctx, in.TraceID), m.trace)
+	step := tracing.Step{Category: rule.category, Operation: operation, Source: caller.PluginID}
+	tracing.Record(ctx, step, func(context.Context) tracing.Outcome {
+		outcome := tracing.Result(wire.Response{Err: &pb.ErrorInfo{Code: code}}, nil)
+		outcome.Reason = stage
+		switch code {
+		case pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED:
+			outcome.Status = tracing.Denied
 		}
-		operation = "service.call"
-	}
-	ctx = tracing.WithStore(ctx, m.trace)
-	_, span := tracing.StartRequest(ctx, tracing.Step{Category: category, Operation: operation, Source: caller.PluginID}, in)
-	outcome := tracing.Result(wire.Response{Err: &pb.ErrorInfo{Code: code}}, nil)
-	outcome.Reason = stage
-	switch code {
-	case pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED:
-		outcome.Status = tracing.Denied
-	}
-	span.End(outcome)
+		return outcome
+	}, func(outcome tracing.Outcome) tracing.Outcome { return outcome })
 }
 
 // Begin 保留根调用，返回在当前调用结束时释放引用的函数。
@@ -207,15 +215,4 @@ func (inv *Invocation) AfterFinished(finished func()) {
 		finished()
 	}
 	root.finishMu.Unlock()
-}
-
-// observedService 标记在各自业务所有者处采集的固定入口。
-func observedService(target string) bool {
-	switch target {
-	case wire.ServiceSend, wire.ServiceEdit, wire.ServiceDelete, wire.ServiceWait, wire.ServiceContinuationStart,
-		wire.ServiceToolInvoke, wire.ServiceToolConfirm, wire.ServiceStreamCall, wire.ServiceStreamEmit:
-		return true
-	default:
-		return false
-	}
 }

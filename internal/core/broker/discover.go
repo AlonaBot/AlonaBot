@@ -16,7 +16,7 @@ import (
 // Register 将服务扩展登记到现有固定服务分流器。
 func (b *Broker) Register(m *router.Mux) {
 	m.Handle(wire.ServiceDiscover, b.discover)
-	m.Handle(wire.ServiceStreamCall, b.streamCall)
+	m.HandleResult(wire.ServiceStreamCall, b.streamCall)
 	m.Handle(wire.ServiceStreamEmit, b.streamEmit)
 }
 

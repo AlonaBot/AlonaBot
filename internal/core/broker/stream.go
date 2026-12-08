@@ -8,7 +8,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -24,28 +23,21 @@ type serviceStream struct {
 	sequence      uint64 // 只在收到成功 ACK 后推进，由 mu 保护。
 }
 
-// streamCall 处理 core.service.stream.call：将 request 中的目标调用交给 [Broker.call]，
+// streamCall 处理 core.service.stream.call：将 request 中的目标调用交给 [Broker.forward]，
 // 定位、授权、准入、取消与最终结果都与普通服务调用相同，另为本次调用登记一条增量流。
 // 提供方收到 Core 分配的流 ID；它经 streamEmit 推送的增量以调用方给出的 stream_id 交付回调用方。
 // 调用方 Session 已失效时返回 UNAVAILABLE；调用方或目标 Session 未协商 service_stream 时返回 UNSUPPORTED；
 // stream_id 为空、载荷不符或目标服务未声明增量 Schema 时返回 INVALID_ARGUMENT。
-func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) (response wire.Response) {
-	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: wire.ServiceStreamCall, Source: c.PluginID}, in)
-	forwarded := false
-	defer func() {
-		if !forwarded {
-			span.End(tracing.Result(response, nil))
-		}
-	}()
+func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbound) router.ServiceResult {
 	if err := b.requireCapability(c, validate.CapabilityServiceStream); err != nil {
-		return wire.Response{Err: err}
+		return router.ServiceResult{Response: wire.Response{Err: err}}
 	}
 	request := &pb.ServiceStreamCallRequest{}
 	if err := decodePayload(in, request); err != nil {
-		return wire.Response{Err: err}
+		return router.ServiceResult{Response: wire.Response{Err: err}}
 	}
 	if request.GetStreamId() == "" {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id is empty")
+		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "stream_id is empty")}
 	}
 
 	forward := *in
@@ -53,8 +45,7 @@ func (b *Broker) streamCall(ctx context.Context, c router.Caller, in *wire.Inbou
 	forward.Payload = wire.Payload{Encoding: request.GetEncoding(), SchemaID: request.GetSchemaId(), SchemaVersion: request.GetSchemaVersion(), Bytes: request.GetPayload()}
 	stream := &serviceStream{id: rand.Text(), receiverID: request.GetStreamId()}
 
-	forwarded = true
-	return b.call(ctx, c, &forward, nil, stream)
+	return b.forward(ctx, c, &forward, nil, stream)
 }
 
 // streamEmit 处理 core.service.stream.emit：将提供方的一段增量转发给原调用方，收到对方成功 ACK 后才返回并推进序号。
@@ -126,7 +117,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 		return encoded
 	}
 
-	response, err := receiver.Call(ctx, wire.Request{Target: wire.ServiceStreamDelta, Payload: encoded.Payload, TraceID: parent.TraceID, Deadline: in.Deadline})
+	response, err := receiver.Call(ctx, wire.Request{Target: wire.ServiceStreamDelta, Payload: encoded.Payload, Deadline: in.Deadline})
 	if response.Err != nil {
 		return response
 	}
@@ -141,6 +132,5 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	}
 
 	stream.sequence++
-	tracing.From(ctx).AcceptDelta()
 	return response
 }

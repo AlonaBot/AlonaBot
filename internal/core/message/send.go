@@ -22,7 +22,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
@@ -40,7 +39,7 @@ type Hooks interface {
 
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
-	observe         func(context.Context, []byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
+	observe         func(context.Context, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
 	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
@@ -67,13 +66,9 @@ func New(adapters *adapter.Registry, p *policy.Policy, lease func(context.Contex
 
 // Send 按载荷、可信目标、消息链和实例绑定依次准入，不自动重试平台发送。
 // 拒绝时同时返回 REJECTED 回执与错误，发送后保留 Adapter 返回的二者。
-func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
-	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceSend, Source: caller.PluginID}, in)
-	var receipt *pb.SendResult
-	defer func() { span.End(tracing.Receipt(reply, receipt)) }()
+func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbound) router.ServiceResult {
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
-	ctx = wire.WithTraceID(ctx, in.TraceID)
 
 	// 1. 取得已知的可信目标供拒绝回执使用，再校验协议载荷。
 	invocation, _ := in.ParentAttach.(*router.Invocation)
@@ -196,12 +191,11 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
-	receipt = result
 	if complete != nil {
 		complete(result, sendError)
 	}
 	if s.observe != nil {
-		s.observe(ctx, in.TraceID, "send", target, observedChain, result, sendError, time.Since(started))
+		s.observe(ctx, "send", target, observedChain, result, sendError, time.Since(started))
 	}
 	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
 		slog.ErrorContext(ctx, fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
@@ -223,7 +217,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 			sendError.SafeMessage += "; " + err.Error()
 		}
 	}
-	return response(mapped, sendError)
+	return router.ServiceResult{Response: response(mapped, sendError).Response, Receipt: result}
 }
 
 // checkSendResources 核对最终链的格式和资源权限，以授权链替换 request.Chain 后完成组合预检。
@@ -361,7 +355,7 @@ func (s *Service) completeReferences(instance adapter.Instance, chain *pb.Messag
 }
 
 // rejectError 将错误转换为包含拒绝回执的响应，保留原协议错误或取消、期限语义。
-func rejectError(target *pb.Target, err error) wire.Response {
+func rejectError(target *pb.Target, err error) router.ServiceResult {
 	var call *wire.CallError
 	if errors.As(err, &call) {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, call.ErrorInfo)
@@ -376,26 +370,26 @@ func rejectError(target *pb.Target, err error) wire.Response {
 }
 
 // reject 用已知目标和指定错误构造拒绝回执。
-func reject(target *pb.Target, code pb.ErrorCode, message string) wire.Response {
+func reject(target *pb.Target, code pb.ErrorCode, message string) router.ServiceResult {
 	return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, &pb.ErrorInfo{Code: code, SafeMessage: message})
 }
 
 // response 按发送服务契约编码回执并同时保留平台错误。
-func response(result *pb.SendResult, sendError *pb.ErrorInfo) wire.Response {
+func response(result *pb.SendResult, sendError *pb.ErrorInfo) router.ServiceResult {
 	out := wire.Response{Err: sendError}
 	if result == nil {
-		return out
+		return router.ServiceResult{Response: out}
 	}
 	encoded, err := proto.Marshal(result)
 	if err != nil {
-		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "encode SendResult: " + err.Error()}}
+		return router.ServiceResult{Response: wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "encode SendResult: " + err.Error()}}}
 	}
 	out.Payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: schemaVersion, Bytes: encoded}
-	return out
+	return router.ServiceResult{Response: out}
 }
 
 // SetObserver 在开始接纳请求前绑定平台回执观察器。
-func (s *Service) SetObserver(observe func(context.Context, []byte, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)) {
+func (s *Service) SetObserver(observe func(context.Context, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)) {
 	s.observe = observe
 }
 

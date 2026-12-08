@@ -57,6 +57,8 @@ const (
 
 // Step 记录可公开的步骤身份，禁止传入载荷或用户文本。
 type Step struct {
+	StartedAt time.Time // 入口先决定是否采集时，保留实际开始时间。
+	Root      bool      // Core 独立起点，忽略当前父步骤。
 	Category  Category
 	Operation string
 	Name      string
@@ -70,7 +72,7 @@ type Step struct {
 type Outcome struct {
 	Status                                    Status
 	Code                                      pb.ErrorCode
-	Reason                                    string
+	Reason, Phase                             string
 	Partial                                   bool
 	UnknownEnd                                bool
 	Source, Name, Target                      string
@@ -141,22 +143,8 @@ func From(ctx context.Context) *Span {
 	return span
 }
 
-// Start 为可信父创建子步骤，或使用给定标识独立建立入口。
-func Start(ctx context.Context, step Step, trace []byte) (context.Context, *Span) {
-	parent := From(ctx)
-	if parent == nil {
-		return start(ctx, step, trace, true, false)
-	}
-	return start(ctx, step, nil, false, false)
-}
-
-// StartRoot 保存独立入口，Core 生成的 trace 隔离同一事件的不同处理器。
-func StartRoot(ctx context.Context, step Step, trace []byte) (context.Context, *Span) {
-	return start(ctx, step, trace, true, true)
-}
-
 // start 冻结步骤字段并把初始状态放入非阻塞队列。
-func start(ctx context.Context, step Step, trace []byte, root, coreRoot bool) (context.Context, *Span) {
+func start(ctx context.Context, step Step) (context.Context, *Span) {
 	parent := From(ctx)
 	store, _ := ctx.Value(captureKey{}).(*Store)
 	if parent != nil {
@@ -168,24 +156,24 @@ func start(ctx context.Context, step Step, trace []byte, root, coreRoot bool) (c
 
 	var id [16]byte
 	rand.Read(id[:])
-	span := &Span{store: store, step: step, id: hex.EncodeToString(id[:]), started: time.Now().UnixNano()}
-	if root {
-		span.trace = hex.EncodeToString(trace)
+	now := time.Now()
+	started := step.StartedAt
+	if started.IsZero() {
+		started = now
+	}
+	span := &Span{store: store, step: step, id: hex.EncodeToString(id[:]), started: started.UnixNano()}
+	if step.Root || parent == nil {
+		span.trace = wire.TraceID(ctx)
 		span.root = span
 		span.rootRow = true
-		span.coreRoot = coreRoot
+		span.coreRoot = step.Root
 		span.references = 1
 	} else {
 		span.root, span.parent, span.trace = parent.root, parent.id, parent.trace
 		span.root.retain()
 	}
-	span.store.offer(mutation{span: span, observed: span.started})
+	span.store.offer(mutation{span: span, observed: now.UnixNano()})
 	return wire.WithCallTrace(ctx, span), span
-}
-
-// StartRequest 从已校验父调用继承追踪；独立请求沿用组件提供的 trace。
-func StartRequest(ctx context.Context, step Step, in *wire.Inbound) (context.Context, *Span) {
-	return Start(ctx, step, in.TraceID)
 }
 
 // SpanID 返回稳定的 Core 步骤标识。

@@ -43,7 +43,7 @@ func startDeleteHarness(t *testing.T, stdio bool) *deleteHarness {
 	service := coremessage.New(registry, policy.New(store), nil, nil, time.Second, nil)
 	mux := router.NewMux()
 	p.Services(mux)
-	mux.Handle(wire.ServiceDelete, service.Delete)
+	mux.HandleResult(wire.ServiceDelete, service.Delete)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
 	running, err := supervisor.Launch(ctx, store.Component, spec)

@@ -193,7 +193,7 @@ func (r *Router) run(event *trustedEvent) {
 			r.mu.Unlock()
 		}
 		r.metrics.Add("", "event", reason)
-		r.recordDiagnostic(event.dispatch, candidate{}, nil, debugapi.PhaseAdmission, invocationError(err))
+		r.recordDiagnostic(tracing.RootContext(ctx), event.dispatch, candidate{}, debugapi.PhaseAdmission, invocationError(err))
 		slog.Debug(fmt.Sprintf("Discarded queued event %s because its processing budget ended: %v", event.retained.GetEventId(), err), "event_id", event.retained.GetEventId(), "error", err)
 	} else {
 		if event.retained.GetEventType() != commandInvokedEvent {

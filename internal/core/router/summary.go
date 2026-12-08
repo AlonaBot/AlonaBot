@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/chat"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
 // summaryChat 从会话目录读取展示类型和名称，缺少目录或目标时使用空值。
@@ -49,7 +49,7 @@ func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 }
 
 // logReply 用实际目标、发送链和平台结果记录出站摘要。
-func (r *Router) logReply(ctx context.Context, trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
+func (r *Router) logReply(ctx context.Context, operation string, target *pb.Target, chain *pb.MessageChain, result *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
 	chatType, title := r.summaryChat(context.Background(), target)
 	text := summary.Target(target, chatType, title) + " ← " + summary.Chain(chain, r.showMessageContent())
 	if operation == "edit" {
@@ -57,7 +57,7 @@ func (r *Router) logReply(ctx context.Context, trace []byte, operation string, t
 	}
 	level := slog.LevelInfo
 	attrs := []any{"component", logging.ComponentAdapter, logging.KeyMessageSummary, true, "operation", operation, "adapter_id", target.GetAdapterId(), "instance_id", target.GetAdapterInstanceId(),
-		"account_id", target.GetAccountId(), "status", result.GetStatus(), "duration_ms", duration.Milliseconds(), "trace_id", hex.EncodeToString(trace)}
+		"account_id", target.GetAccountId(), "status", result.GetStatus(), "duration_ms", duration.Milliseconds(), "trace_id", wire.TraceID(ctx)}
 	if safe != nil {
 		level = slog.LevelWarn
 		text += "; failed: " + summary.Clean(safe.GetSafeMessage())

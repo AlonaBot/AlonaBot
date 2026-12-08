@@ -15,7 +15,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -43,10 +42,7 @@ type confirmation struct {
 }
 
 // confirm 按可信父调用与操作策略决定是否向原会话发起确认；失败时返回相应的拒绝、取消或期限错误。
-func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.Inbound) (reply wire.Response) {
-	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Tool, Operation: wire.ServiceToolConfirm, Source: caller.PluginID}, in)
-	defer func() { span.End(tracing.Result(reply, nil)) }()
-
+func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 校验确认请求并读取操作的策略快照。
 	request := &pb.ToolConfirmRequest{}
 	if err := decodeRequest(in, request); err != nil {
@@ -85,7 +81,7 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 
 	// 2. 仅在策略或调用方要求时签发确认；等待期间优先返回父调用的结束原因。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM || request.GetRequireConfirmation() {
-		_, err := i.ask(ctx, caller, in.ParentAttach.(*router.Invocation), request.GetOperation(), request.GetSummary(), false)
+		_, err := i.confirmation(ctx, caller, in.ParentAttach.(*router.Invocation), request.GetOperation(), request.GetSummary(), false)
 		if ctx.Err() != nil {
 			return contextFailure(ctx)
 		}
@@ -98,9 +94,6 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 
 // ask 在可信父调用允许发送时发出确认，并报告是否收到有效点击；拒绝、预检失败或等待失败时返回对应错误。
 func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.Invocation, name, detail string, arguments bool) (decided bool, result *pb.ErrorInfo) {
-	ctx, span := tracing.Start(ctx, tracing.Step{Category: tracing.Wait, Operation: "tool.confirmation", Source: caller.PluginID, Target: tracing.Target(parent.DefaultTarget)}, nil)
-	defer func() { span.End(tracing.Result(wire.Response{Err: result}, nil)) }()
-
 	// 1. 可信身份和目标来自父附件；能力检查在签发及发送之前完成。
 	if parent.SendForbidden {
 		return false, failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "confirmation is forbidden in outbound hooks").Err
@@ -202,19 +195,14 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	}
 	allowButton.CoreToken = proto.String(allow)
 	denyButton.CoreToken = proto.String(deny)
-	sendCtx, sentSpan := tracing.Start(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceSend, Source: caller.PluginID, Target: tracing.Target(target)}, nil)
-	sent, sendError := instance.Send(sendCtx, target, chain)
-	sentSpan.End(tracing.Receipt(wire.Response{Err: sendError}, sent))
+	sent, sendError := instance.Send(ctx, target, chain)
 	if sendError != nil {
 		return false, sendError
 	}
 
 	// 4. 取消与点击可能同时就绪，继续执行前仍以父调用的存活状态为准。
-	var allowed bool
-	span.Phase("waiting", "")
-	select {
-	case allowed = <-record.decision:
-	case <-ctx.Done():
+	allowed, err := waitDecision(ctx, record.decision)
+	if err != nil {
 		return false, contextFailure(ctx).Err
 	}
 	if ctx.Err() != nil {
@@ -229,9 +217,7 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 		return true, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 	}
 	if editor, ok := instance.(adapter.Editor); ok && supports(instance, editCapability) {
-		editCtx, editSpan := tracing.Start(ctx, tracing.Step{Category: tracing.Send, Operation: wire.ServiceEdit, Source: caller.PluginID, Target: tracing.Target(target)}, nil)
-		edited, err := editor.Edit(editCtx, target, sent.GetPrimaryPlatformMessageId(), textChain(conclusion))
-		editSpan.End(tracing.Receipt(wire.Response{Err: err}, edited))
+		_, err := editor.Edit(ctx, target, sent.GetPrimaryPlatformMessageId(), textChain(conclusion))
 		if err != nil {
 			slog.Warn(fmt.Sprintf("Failed to edit the confirmation result for component %s: %s", caller.PluginID, err.GetSafeMessage()), "plugin_id", caller.PluginID, "error", err.GetSafeMessage())
 		}

@@ -15,6 +15,9 @@ type activityPlugin struct {
 
 // WithActivity 为实际调用和事件写出登记活动，身份、声明和业务结果由原 Plugin 提供。
 func WithActivity(p Plugin, acquire func() (release func(), err error)) Plugin {
+	if recorded, ok := p.(*recordedPlugin); ok {
+		return &recordedPlugin{Plugin: &activityPlugin{Plugin: recorded.Plugin, acquire: acquire}}
+	}
 	return &activityPlugin{Plugin: p, acquire: acquire}
 }
 

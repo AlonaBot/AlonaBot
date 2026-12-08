@@ -16,7 +16,9 @@ Core 采集调用步骤时，把创建和结束步骤的语句写进了各个业
 
 ## 现在靠什么防住
 
-目前靠审查。规范已补上[业务函数只做业务](../standards/code-structure.md#业务函数只做业务)。现有代码的整理方案见 [#428](https://github.com/AlonaBot/AlonaBot/issues/428)。
+采集放在 `router.Mux`、`router.Plugin.Call`、命令、事件、定时任务和 Hook 的执行起点，以及独立的平台操作入口。Mux 的登记表为正常请求和提前拒绝选用同一类别；延续和工具确认在各自的等待边界报告阶段。
+
+[业务函数只做业务](../standards/code-structure.md#业务函数只做业务)约束步骤创建位置。`golangci-lint` 的 depguard 按文件允许这些入口与 Core 装配、管理查询引用 `internal/core/tracing`，消息服务和 Broker 的直接引用会触发检查。
 
 ## 教训
 

@@ -160,9 +160,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, Prefixes: profiles.CommandPrefixes, CommandNames: a.policy.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
-		Send: func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-			return a.messages.Send(ctx, c, in)
-		},
+		Send: a.mux.Call,
 		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
 			return a.hooks.PreEvent(ctx, ev)
 		}})
@@ -181,9 +179,9 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 
 	// 3. 统一登记消息、延续和媒体 RPC，之后才会有组件调用。
 	continuations.Register(a.mux)
-	a.mux.Handle(wire.ServiceSend, messages.Send)
-	a.mux.Handle(wire.ServiceEdit, messages.Edit)
-	a.mux.Handle(wire.ServiceDelete, messages.Delete)
+	a.mux.HandleResult(wire.ServiceSend, messages.Send)
+	a.mux.HandleResult(wire.ServiceEdit, messages.Edit)
+	a.mux.HandleResult(wire.ServiceDelete, messages.Delete)
 	a.mux.Handle(wire.ServiceAction, messages.Action)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)

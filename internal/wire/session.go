@@ -442,7 +442,7 @@ func (s *Session) Call(ctx context.Context, req Request) (result Response, failu
 		req.TraceID = make([]byte, validate.TraceIDLen)
 		rand.Read(req.TraceID)
 	} else if len(req.TraceID) == 0 {
-		req.TraceID, _ = ctx.Value(traceContextKey{}).([]byte)
+		req.TraceID = TraceBytes(ctx)
 	}
 
 	// 1. 有效期限取请求期限（或默认期限）与 ctx 期限中较早者。
@@ -516,7 +516,7 @@ func (s *Session) Call(ctx context.Context, req Request) (result Response, failu
 	}
 
 	s.nextID = id
-	cctx, cancel := context.WithCancel(context.Background())
+	cctx, cancel := context.WithCancel(WithTraceID(context.Background(), req.TraceID))
 	c := &outCall{id: id, env: env, bytes: n, deadline: deadline, attach: req.Attach, late: req.Late, result: make(chan Response, 1), ctx: cctx, cancel: cancel}
 	if trace := CallTraceFrom(ctx); trace != nil && s.opt.Local == pb.InitiatorSide_INITIATOR_SIDE_CORE {
 		trace.BindCall(s.opt.SessionID, id)
@@ -1111,7 +1111,10 @@ func (s *Session) serve(ctx context.Context, cancel context.CancelFunc, in *Inbo
 
 	// 1. 执行 Handler；没有结果也没有错误时按 INTERNAL 回复。
 	ctx = context.WithValue(ctx, inboundResponseKey{}, inboundResponse{session: s, callID: in.CallID})
-	r := s.handle(WithTraceID(ctx, in.TraceID), in)
+	if len(TraceBytes(ctx)) == 0 {
+		ctx = WithTraceID(ctx, in.TraceID)
+	}
+	r := s.handle(ctx, in)
 	if r.Payload.SchemaID == "" && r.Err == nil {
 		r.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler returned neither a result nor an error"}
 	}

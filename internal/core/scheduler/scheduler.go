@@ -444,24 +444,41 @@ func scheduledRequest(job *registeredJob, scheduledAt, now time.Time, eventID, r
 func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *schedulestate.Task) {
 	defer run.cancel()
 
-	// 1. 由 Core 构造独立运行 ID 与无 Actor、默认目标的可信调用上下文。
-	trace := make([]byte, invocationIDBytes)
-	runBytes := make([]byte, invocationIDBytes)
-	rand.Read(trace)
-	rand.Read(runBytes)
-	runID := hex.EncodeToString(runBytes)
+	ctx = tracing.RootContext(tracing.WithStore(ctx, s.trace))
+	var runBytes [invocationIDBytes]byte
+	rand.Read(runBytes[:])
+	runID := hex.EncodeToString(runBytes[:])
 	if s.onRun != nil {
-		s.onRun(runID, hex.EncodeToString(trace), run.completed != nil)
+		s.onRun(runID, wire.TraceID(ctx), run.completed != nil)
 	}
-	request := scheduledRequest(job, scheduledAt, now, hex.EncodeToString(trace), runID, task)
+
+	request := scheduledRequest(job, scheduledAt, now, wire.TraceID(ctx), runID, task)
 	event := request.Event
-	ctx, root := tracing.StartRoot(tracing.WithStore(ctx, s.trace), tracing.Step{Category: tracing.Event, Operation: "task.run", Name: job.routeID, Source: pluginID, EventID: event.GetEventId(), EventType: event.GetEventType()}, trace)
+	step := tracing.Step{Root: true, Category: tracing.Event, Operation: "task.run", Name: job.routeID, Source: pluginID, EventID: event.GetEventId(), EventType: event.GetEventType()}
+	result := tracing.Record(ctx, step, func(ctx context.Context) taskResult {
+		response, err := s.execute(ctx, pluginID, reg, job, run, scheduledAt, now, task, request)
+		logResponse(ctx, pluginID, job.routeID, runID, response, err)
+		return taskResult{response: response, err: err}
+	}, func(result taskResult) tracing.Outcome { return tracing.Result(result.response, result.err) })
+	if run.completed != nil {
+		run.completed(runID, result.response, result.err)
+	}
+}
+
+type taskResult struct {
+	response wire.Response
+	err      error
+}
+
+// execute 派发定时 Handler，并按真实响应、迟到响应或取消释放运行槽。
+func (s *Scheduler) execute(ctx context.Context, pluginID string, reg *registration, job *registeredJob, run *jobRun, scheduledAt, now time.Time, task *schedulestate.Task, request *pb.HandlerRequest) (wire.Response, error) {
+	// 1. 编码调用前已定稿的事件；编码错误仍走统一的运行槽释放。
 	encoded, err := proto.Marshal(request)
 	var response wire.Response
 
 	// 2. 编码成功后才提交 RPC；编码失败也走下面的槽释放和错误记录路径。
 	if err == nil {
-		invocation := &router.Invocation{ProfileID: "default", Depth: 1, PluginID: pluginID, Event: event, TraceID: trace, Scopes: []string{"job"}, RouteID: job.routeID}
+		invocation := &router.Invocation{ProfileID: "default", Depth: 1, PluginID: pluginID, Event: request.Event, Scopes: []string{"job"}, RouteID: job.routeID}
 		defer invocation.Begin()()
 		deadline := scheduledAt.Add(s.jobTimeout)
 		if task != nil {
@@ -476,8 +493,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 		if err == nil {
 			// 等待引用覆盖实际调用包装取得引用的全过程，再由包装跟随 Late 收尾。
 			defer release()
-			handlerCtx, span := tracing.Start(ctx, tracing.Step{Category: tracing.Event, Operation: "handler.run", Name: job.routeID, Source: pluginID}, trace)
-			response, err = plugin.Call(handlerCtx, wire.Request{Target: job.routeID, TraceID: trace,
+			response, err = plugin.Call(ctx, wire.Request{Target: job.routeID,
 				Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF,
 					SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded},
 				Deadline: deadline, Attach: invocation,
@@ -493,7 +509,6 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 					}
 					s.releaseRun(pluginID, job.state, run)
 				}})
-			span.End(tracing.Result(response, err))
 		}
 	}
 
@@ -508,11 +523,7 @@ func (s *Scheduler) call(ctx context.Context, pluginID string, reg *registration
 		s.releaseRun(pluginID, job.state, run)
 	}
 	s.mu.Unlock()
-	root.End(tracing.Result(response, err))
-	logResponse(ctx, pluginID, job.routeID, runID, event.GetEventId(), response, err)
-	if run.completed != nil {
-		run.completed(runID, response, err)
-	}
+	return response, err
 }
 
 // markTimeout 与 releaseRun 都在 Scheduler.mu 下操作该次 run。
@@ -541,8 +552,8 @@ func (s *Scheduler) releaseRun(pluginID string, job *jobState, run *jobRun) {
 }
 
 // logResponse 记录定时 Handler 的失败及有效响应中的结果。
-func logResponse(ctx context.Context, pluginID, routeID, runID, traceID string, response wire.Response, err error) {
-	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", traceID)
+func logResponse(ctx context.Context, pluginID, routeID, runID string, response wire.Response, err error) {
+	logger := slog.With("plugin_id", pluginID, "route_id", routeID, "run_id", runID, "trace_id", wire.TraceID(ctx))
 	if err != nil {
 		logger.ErrorContext(ctx, fmt.Sprintf("Scheduled handler %s of component %s failed: %v", routeID, pluginID, err), "error", err, "raw_error_code", response.RawErrorCode)
 	}

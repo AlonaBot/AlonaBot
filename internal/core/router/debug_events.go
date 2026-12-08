@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/adminapi"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -102,9 +102,9 @@ func (r *Router) publishDispatch(d Dispatch) {
 }
 
 // ObserveReply 记录出站消息摘要，并将真实平台回执和错误归属正在观察的事件 trace。
-func (r *Router) ObserveReply(ctx context.Context, trace []byte, operation string, target *pb.Target, chain *pb.MessageChain, receipt *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
-	r.logReply(ctx, trace, operation, target, chain, receipt, safe, duration)
-	id := hex.EncodeToString(trace)
+func (r *Router) ObserveReply(ctx context.Context, operation string, target *pb.Target, chain *pb.MessageChain, receipt *pb.SendResult, safe *pb.ErrorInfo, duration time.Duration) {
+	r.logReply(ctx, operation, target, chain, receipt, safe, duration)
+	id := wire.TraceID(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, observer := range r.debugEvents {

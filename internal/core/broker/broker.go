@@ -20,7 +20,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -67,14 +66,30 @@ func New(opt Options) *Broker {
 }
 
 // Call 依次完成定位、访问与输入准入，再以独立编号调用目标 Session。
-func (b *Broker) Call(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
-	return b.call(ctx, c, in, nil, nil)
+func (b *Broker) Call(ctx context.Context, c router.Caller, in *wire.Inbound) router.ServiceResult {
+	return b.forward(ctx, c, in, nil, nil)
 }
 
 // CallSession 只向 target 绑定的 Session 转发；目标已替换时返回 UNAVAILABLE。
 // 定位后持有原实例，后续替换不会使请求转发到新 Session。
 func (b *Broker) CallSession(ctx context.Context, c, target router.Caller, in *wire.Inbound) wire.Response {
-	return b.call(ctx, c, in, &target, nil)
+	return b.forward(ctx, c, in, &target, nil).Response
+}
+
+// forward 将普通、流式和固定 Session 的公开错误关联到本次请求。
+func (b *Broker) forward(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) router.ServiceResult {
+	result := b.call(ctx, c, in, target, stream)
+	result.Response = withErrorTrace(ctx, result.Response)
+	return result
+}
+
+// withErrorTrace 从可信上下文设置公开错误的调用标识，保留同帧载荷与传输结果。
+func withErrorTrace(ctx context.Context, response wire.Response) wire.Response {
+	if response.Err != nil {
+		response.Err = proto.CloneOf(response.Err)
+		response.Err.TraceId = bytes.Clone(wire.TraceBytes(ctx))
+	}
+	return response
 }
 
 // Release 取消以该 Session 为调用方或目标的全部在途转发，保留其他 Session 的调用。
@@ -88,16 +103,19 @@ func (b *Broker) Release(c router.Caller) {
 	}
 }
 
-// call 执行 Call、CallSession 与流式调用共用的转发流程。target 非 nil 时只发往该 Session，不唤醒休眠插件；
-// stream 非 nil 时按流式调用转发并记录增量契约。期限取 in.Deadline，缺省为 requestTimeout；所有错误结果都带 trace ID。
-func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) (result wire.Response) {
-	span := tracing.From(ctx)
-	if stream == nil {
-		ctx, span = tracing.StartRequest(ctx, tracing.Step{Category: tracing.Service, Operation: "service.call", Source: c.PluginID}, in)
-	}
-	var provider, routeName string
-	defer func() { out := tracing.Result(result, nil); out.Source, out.Name = provider, routeName; span.End(out) }()
+// locatedService 固定一次查找取得的 Service 声明与目标代次。
+type locatedService struct {
+	pluginID     string
+	route        *pb.RouteDescriptor
+	plugin       router.Plugin
+	caller       router.Caller
+	generation   string
+	fromSnapshot bool
+	fixedSession bool
+}
 
+// call 在共用期限内定位并执行转发，定位成功后交回已解析的组件和 Service 名。
+func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, target *router.Caller, stream *serviceStream) router.ServiceResult {
 	// 冷启动也使用本次调用开始时固定的期限。
 	deadline := in.Deadline
 	if deadline.IsZero() {
@@ -107,31 +125,36 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	defer stopDeadline()
 	deadline, _ = ctx.Deadline()
 
-	trace := in.TraceID
-	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
-		trace = parent.TraceID
+	located, rejected := b.locateService(ctx, c, in.Target, target)
+	if rejected != nil {
+		return router.ServiceResult{Response: wire.Response{Err: rejected}}
 	}
-	defer func() {
-		if result.Err != nil {
-			result.Err.TraceId = bytes.Clone(trace)
-		}
-	}()
 
-	// 1. 目标语法必须先于插件与服务查找检查。
-	pluginID, name, ok := strings.Cut(in.Target, "/")
+	return router.ServiceResult{
+		Response: b.invokeService(ctx, c, in, located, stream, deadline),
+		Provider: located.pluginID,
+		Name:     located.route.GetService().GetServiceName(),
+	}
+}
+
+// locateService 查找目标组件和 Service；固定 Session 调用只使用传入的绑定。
+func (b *Broker) locateService(ctx context.Context, c router.Caller, requested string, target *router.Caller) (locatedService, *pb.ErrorInfo) {
+	// 1. 先校验目标语法并解析 Agent 别名。
+	pluginID, name, ok := strings.Cut(requested, "/")
 	if !ok || !validate.IsServiceName(name) {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target")
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target").Err
 	}
 	if pluginID == router.AgentAlias {
 		var err *pb.ErrorInfo
 		pluginID, err = b.agentID(ctx)
 		if err != nil {
-			return wire.Response{Err: err}
+			return locatedService{}, err
 		}
 	} else if _, err := validate.PluginID(pluginID); err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target")
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target").Err
 	}
 
+	// 2. 固定当前 Session 或已提交路由快照，再匹配 Service 声明。
 	var plugin router.Plugin
 	var destination router.Caller
 	var routes []*pb.RouteDescriptor
@@ -140,7 +163,7 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	if target != nil {
 		if target.PluginID != pluginID {
 			b.metrics.Add(c.PluginID, "service", "offline")
-			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target session does not match service target")
+			return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target session does not match service target").Err
 		}
 		destination = *target
 	} else {
@@ -162,11 +185,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 			owner = pluginID
 		}
 		b.metrics.Add(owner, "service", "offline")
-		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active")
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active").Err
 	}
 	if plugin != nil && !plugin.Activated() && b.ensureActive == nil {
 		b.metrics.Add(pluginID, "service", "offline")
-		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active")
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "target plugin is not active").Err
 	}
 
 	var service *pb.RouteDescriptor
@@ -177,11 +200,19 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		}
 	}
 	if service == nil {
-		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "service not found")
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "service not found").Err
 	}
 
-	// 2. 流式调用要求服务声明了增量 Schema；再做访问检查，Caller 来自认证 Session，Core 与本插件始终满足缺省访问规则。
-	provider, routeName = pluginID, service.GetService().GetServiceName()
+	return locatedService{pluginID: pluginID, route: service, plugin: plugin, caller: destination, generation: generation,
+		fromSnapshot: fromSnapshot, fixedSession: target != nil}, nil
+}
+
+// invokeService 校验已定位的 Service，在必要时唤醒同一代次并执行调用。
+func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.Inbound, located locatedService, stream *serviceStream, deadline time.Time) wire.Response {
+	pluginID, service := located.pluginID, located.route
+	plugin, destination := located.plugin, located.caller
+
+	// 1. 流式调用要求服务声明了增量 Schema；再做访问检查，Caller 来自认证 Session，Core 与本插件始终满足缺省访问规则。
 	spec := service.GetService()
 	if stream != nil && spec.GetDeltaSchemaId() == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service does not declare stream deltas")
@@ -191,14 +222,14 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 	payload := in.Payload
 
-	// 3. 在唤醒目标前派生可信调用上下文，并拒绝超深或不允许重入的调用链。
+	// 2. 在唤醒目标前派生可信调用上下文，并拒绝超深或不允许重入的调用链。
 	invocation, trusted, rejected := b.serviceInvocation(c, pluginID, in, spec)
 	if rejected != nil {
 		return wire.Response{Err: rejected}
 	}
 
 	// 准入全部通过后才唤醒；等待不持转发表锁，也不占目标 Session 的业务槽。
-	if b.ensureActive != nil && target == nil {
+	if b.ensureActive != nil && !located.fixedSession {
 		release, err := b.ensureActive(ctx, pluginID, int64(len(payload.Bytes)))
 		if err != nil {
 			code := wire.CodeOf(err)
@@ -208,17 +239,18 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 			return failure(code, err.Error())
 		}
 		defer release()
+		var ok bool
 		destination, ok = b.router.Caller(pluginID)
-		if !ok || destination.GenerationID != generation {
+		if !ok || destination.GenerationID != located.generation {
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "service generation changed during wake")
 		}
 		plugin, ok = b.router.PluginFor(destination)
 		if !ok || !plugin.Activated() || !slices.ContainsFunc(plugin.Routes(), func(current *pb.RouteDescriptor) bool { return proto.Equal(current, service) }) {
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "service route changed during wake")
 		}
-		if fromSnapshot {
+		if located.fromSnapshot {
 			activeGeneration, committed, exists := b.router.RouteSnapshot(pluginID)
-			if !exists || activeGeneration != generation || !slices.ContainsFunc(committed, func(current *pb.RouteDescriptor) bool { return proto.Equal(current, service) }) {
+			if !exists || activeGeneration != located.generation || !slices.ContainsFunc(committed, func(current *pb.RouteDescriptor) bool { return proto.Equal(current, service) }) {
 				return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed service route changed during wake")
 			}
 		}
@@ -231,13 +263,13 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 		}
 	}
 
-	// 4. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力。
+	// 3. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力。
 	outbound, rejected := b.encodeServiceInvocation(destination, service, stream, payload, invocation, trusted)
 	if rejected != nil {
 		return wire.Response{Err: rejected}
 	}
 
-	// 5. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
+	// 4. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
 	ctx, finish, rejected := b.beginCall(ctx, plugin, invocation, callOrigin{caller: c, callID: in.CallID, target: destination, stream: stream})
 	if rejected != nil {
 		if rejected.GetCode() == pb.ErrorCode_ERROR_CODE_UNAVAILABLE {
@@ -249,17 +281,17 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 	defer finish()
 
-	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), TraceID: invocation.TraceID, Deadline: deadline, Attach: invocation,
+	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), Deadline: deadline, Attach: invocation,
 		Payload: outbound})
 
-	// 6. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
-	return b.serviceResult(ctx, pluginID, name, trace, service, response, err)
+	// 5. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
+	return b.serviceResult(ctx, pluginID, spec.GetServiceName(), service, response, err)
 }
 
 // serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
 // 每次复制祖先链和权限范围，防止独立并发调用修改同一底层切片。
 func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.Inbound, spec *pb.ServiceSpec) (*router.Invocation, *pb.InvocationContext, *pb.ErrorInfo) {
-	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, TraceID: in.TraceID, Depth: 2}
+	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, Depth: 2}
 	trusted := &pb.InvocationContext{}
 	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
 		trusted.Actor = parent.Event.GetActor()
@@ -270,7 +302,6 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 		invocation.SendForbidden = parent.SendForbidden
 		invocation.Event = parent.Event
 		invocation.DefaultTarget = parent.DefaultTarget
-		invocation.TraceID = parent.TraceID
 		invocation.Depth = parent.Depth + 1
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
 	}
@@ -354,7 +385,7 @@ func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID strin
 }
 
 // serviceResult 保留失败调用的业务载荷，成功时要求输出符合服务声明。
-func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, trace []byte, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
+func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, service *pb.RouteDescriptor, response wire.Response, err error) wire.Response {
 	spec := service.GetService()
 	if response.Err != nil || err != nil {
 		code := validate.PublicCode(wire.CodeOf(err))
@@ -370,7 +401,7 @@ func (b *Broker) serviceResult(ctx context.Context, pluginID, name string, trace
 			b.metrics.Add(pluginID, "service", "dropped_budget")
 		}
 		if code == pb.ErrorCode_ERROR_CODE_INTERNAL {
-			slog.ErrorContext(ctx, fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "trace_id", fmt.Sprintf("%x", trace), "error", err, "remote_error", message)
+			slog.ErrorContext(ctx, fmt.Sprintf("Service %s of component %s failed: %s", name, pluginID, message), "plugin_id", pluginID, "service_name", name, "trace_id", wire.TraceID(ctx), "error", err, "remote_error", message)
 			message = "service call failed"
 		}
 		// 重新构造公开错误，避免透传远端未知字段；业务载荷仍随错误保留。

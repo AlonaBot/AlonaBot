@@ -14,7 +14,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
@@ -35,58 +34,62 @@ type InvokeOptions struct {
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation)}
 	opt.Buttons.OnConfirm(i.clicked)
-	m.Handle(wire.ServiceToolInvoke, i.invoke)
+	m.HandleResult(wire.ServiceToolInvoke, i.invoke)
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
 }
 
 // invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；在线提供方只允许原 Session 和原路由，休眠提供方只允许唤醒后的同代次同路由。
-func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) (result wire.Response) {
-	ctx, span := tracing.StartRequest(ctx, tracing.Step{Category: tracing.Tool, Operation: wire.ServiceToolInvoke, Source: caller.PluginID}, in)
-	var observedName string
-	var accessDenied bool
-	defer func() {
-		out := tracing.Result(result, nil)
-		out.Name = observedName
-		if accessDenied && out.Status == tracing.Failed {
-			out.Status = tracing.Denied
-		}
-		span.End(out)
-	}()
+func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inbound) (result router.ServiceResult) {
 	defer func() {
 		if ctx.Err() != nil && result.Payload.SchemaID == "" {
-			result = contextFailure(ctx)
+			result.Response = contextFailure(ctx)
 		}
 	}()
 
 	// 1. 固定在线绑定或可唤醒快照的声明，先完成访问和策略检查。
 	request := &pb.ToolInvokeRequest{}
 	if err := decodeRequest(in, request); err != nil {
-		return wire.Response{Err: err}
+		return router.ServiceResult{Response: wire.Response{Err: err}}
 	}
-	parent := in.ParentAttach.(*router.Invocation)
 	pluginID, name, _ := strings.Cut(request.GetName(), "/")
 	routes, destination, generation := i.catalog.router.CallablePluginRoutes(pluginID)
 
 	route := toolRoute(routes, name)
 	if route == nil {
-		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
+		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")}
 	}
 	spec := route.GetTool()
 	allowed, err := i.catalog.accessible(ctx, spec, caller.PluginID, pluginID)
 	if err != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
+		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())}
 	}
 	if !allowed {
-		accessDenied = true
-		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found")
+		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found"), AccessHidden: true}
 	}
-	observedName = route.GetRouteId()
+	located := locatedTool{route: route, destination: destination, generation: generation, pluginID: pluginID, name: name}
+	response := i.invokeAccessible(ctx, caller, in, request, located)
+	return router.ServiceResult{Response: response, Name: route.GetRouteId()}
+}
+
+// locatedTool 固定一次定位取得的工具声明与在线绑定或待唤醒代次。
+type locatedTool struct {
+	route       *pb.RouteDescriptor
+	destination router.Caller
+	generation  string
+	pluginID    string
+	name        string
+}
+
+// invokeAccessible 按已定位工具的策略校验参数、确认并执行。
+func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in *wire.Inbound, request *pb.ToolInvokeRequest, located locatedTool) wire.Response {
+	route, destination := located.route, located.destination
+	spec := route.GetTool()
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
 	}
-	policy, err := view.effective(pluginID, name, false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
-		return i.catalog.store.Policy.GetTool(ctx, pluginID, name)
+	policy, err := view.effective(located.pluginID, located.name, false, spec.GetDefaultPolicy(), func() (pb.ToolPolicy, error) {
+		return i.catalog.store.Policy.GetTool(ctx, located.pluginID, located.name)
 	})
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read tool policy: "+err.Error())
@@ -95,21 +98,22 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool policy denies invocation")
 	}
 
-	// 2. 校验副本供 Schema 使用；转发和确认始终保留实际参数原文。
+	// 1. 校验副本供 Schema 使用；转发和确认始终保留实际参数原文。
 	arguments := request.GetArgumentsJson()
 	if safe := checkToolArguments(ctx, request.GetName(), route, arguments); safe != nil {
 		return wire.Response{Err: safe}
 	}
 
+	parent := in.ParentAttach.(*router.Invocation)
 	if !router.HasRequiredPermission(route.GetRequiredPermissions(), parent.Event.GetActor().GetPermissions()) {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
 	}
 
-	// 3. 策略快照只约束本次调用；确认等待继承父调用的取消与期限。
+	// 2. 策略快照只约束本次调用；确认等待继承父调用的取消与期限。
 	var decision *pb.ErrorInfo
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		var decided bool
-		decided, decision = i.ask(ctx, caller, parent, request.GetName(), arguments, true)
+		decided, decision = i.confirmation(ctx, caller, parent, request.GetName(), arguments, true)
 		if !decided {
 			return wire.Response{Err: decision}
 		}
@@ -118,20 +122,20 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return contextFailure(ctx)
 	}
 
-	// 4. 复核原调用方与提供方。确认通过后才允许唤醒，在线提供方仍绑定原 Session。
+	// 3. 复核原调用方与提供方。确认通过后才允许唤醒，在线提供方仍绑定原 Session。
 	if plugin, current := i.catalog.router.PluginFor(caller); !current || !plugin.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "caller session is no longer active")
 	}
 
-	if generation != "" {
+	if located.generation != "" {
 		if decision != nil {
 			return wire.Response{Err: decision}
 		}
-		if !i.matchesSnapshot(pluginID, generation, name, route) {
+		if !i.matchesSnapshot(located.pluginID, located.generation, located.name, route) {
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed tool route changed before wake")
 		}
 
-		release, err := i.options.EnsureActive(ctx, pluginID, int64(len(arguments)))
+		release, err := i.options.EnsureActive(ctx, located.pluginID, int64(len(arguments)))
 		if err != nil {
 			code := wire.CodeOf(err)
 			if code == pb.ErrorCode_ERROR_CODE_UNSPECIFIED {
@@ -143,21 +147,21 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		defer release()
 
 		var ok bool
-		destination, ok = i.catalog.router.Caller(pluginID)
-		if !ok || destination.GenerationID != generation || !i.matchesSnapshot(pluginID, generation, name, route) {
+		destination, ok = i.catalog.router.Caller(located.pluginID)
+		if !ok || destination.GenerationID != located.generation || !i.matchesSnapshot(located.pluginID, located.generation, located.name, route) {
 			return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed tool route or generation changed during wake")
 		}
 	}
 
 	current, ok := i.catalog.router.PluginFor(destination)
-	if !ok || !current.Activated() || !proto.Equal(toolRoute(current.Routes(), name), route) {
+	if !ok || !current.Activated() || !proto.Equal(toolRoute(current.Routes(), located.name), route) {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "tool route or session changed before dispatch")
 	}
 	if decision != nil {
 		return wire.Response{Err: decision}
 	}
 
-	// 5. Broker 登记调用时再次核对两个 Session，保留部分结果与原错误。
+	// 4. Broker 登记调用时再次核对两个 Session，保留部分结果与原错误。
 	response := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" {
 		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes)})

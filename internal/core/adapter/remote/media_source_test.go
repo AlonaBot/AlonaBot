@@ -159,7 +159,7 @@ func TestMediaSources(t *testing.T) {
 	})
 	service := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokenService.Issue, tune.Defaults().RequestTimeout, nil)
 	service.SetCheckSource(mediaStore.PrepareSendSource)
-	mux.Handle(wire.ServiceSend, service.Send)
+	mux.HandleResult(wire.ServiceSend, service.Send)
 	send := func(target *pb.Target, source *pb.MediaSource, wantError pb.ErrorCode) *pb.SendResult {
 		t.Helper()
 		request := &pb.SendRequest{Chain: &pb.MessageChain{Segments: []*pb.Segment{
