@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -16,12 +17,12 @@ import (
 // prepared 表示配置快照及 secret 路径已整体保存；文件持久化与 Session 激活由调用方负责。
 func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld, newGen string) error {
 	var committed Journal
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 复核 Active 与操作身份，拒绝并发修改后的陈旧候选。
 		var current pluginState
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&current).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("plugin %s: %w", pluginID, ErrNotFound)
+				return fmt.Errorf("plugin %s: %w", pluginID, database.ErrNotFound)
 			}
 			return err
 		}
@@ -31,7 +32,7 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		var operation journalRecord
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: opID}).Take(&operation).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("journal %s: %w", opID, ErrNotFound)
+				return fmt.Errorf("journal %s: %w", opID, database.ErrNotFound)
 			}
 			return err
 		}
@@ -44,7 +45,7 @@ func (s *Store) CommitCandidate(ctx context.Context, opID, pluginID, expectedOld
 		var candidate generation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: newGen}).Take(&candidate).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("generation %s: %w", newGen, ErrNotFound)
+				return fmt.Errorf("generation %s: %w", newGen, database.ErrNotFound)
 			}
 			return err
 		}

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 const (
@@ -234,7 +235,7 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 // credential 读取当前管理凭证，未初始化时返回 ErrNotInitialized。
 func (a *Auth) credential(ctx context.Context) (state.AdminCredential, error) {
 	credential, err := a.store.AdminCredential(ctx)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return credential, ErrNotInitialized
 	}
 	return credential, err
@@ -268,7 +269,7 @@ func (a *Auth) cookieSession(r *http.Request, generation int64) (state.AdminSess
 // session 读取指定管理会话，已过期或代次不符时返回无效。
 func (a *Auth) session(ctx context.Context, id string, generation int64) (state.AdminSession, bool, error) {
 	session, err := a.store.AdminSession(ctx, id)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return session, false, nil
 	}
 	if err != nil {

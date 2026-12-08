@@ -24,6 +24,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -107,7 +108,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		rand.Read(digest)
 	}
 	install, err := c.store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		install = state.Install{Role: entry.Manifest.Role, PluginID: id, AdapterID: entry.Manifest.AdapterID, Source: state.DevelopmentSource, BuildDigest: digest, Version: entry.Manifest.Version}
 		err = c.store.AddInstall(ctx, install)
 	} else if err == nil {

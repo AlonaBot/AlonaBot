@@ -19,7 +19,7 @@ import (
 
 const replyDatabase = "reply.sqlite"
 
-//go:embed reply.sql
+//go:embed sql/reply.sql
 var replySchema string
 
 type storedReply struct {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 // profileReplacement 保留同一管理员请求的基础配置候选和待恢复草稿。
@@ -80,7 +81,7 @@ func (s *Service) finishProfileReplacement(ctx context.Context, pluginID string)
 // profileReplacementDraft 保留待重载期间管理端对草稿的最新保存或删除。
 func (s *Service) profileReplacementDraft(ctx context.Context, pluginID string, replacement *profileReplacement) (*state.PendingConfig, error) {
 	current, err := s.opt.Store.GetPendingConfig(ctx, pluginID)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {

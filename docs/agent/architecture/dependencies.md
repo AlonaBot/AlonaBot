@@ -20,7 +20,9 @@
 | `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/state`、`internal/core/buttons -> internal/core/router` | 持久化按钮 token，复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/{broker,policy,tool} -> internal/core/router` | Service、命令策略、工具与 Router 派发共用权限匹配，访问顺序和拒绝结果由各调用方保留 |
-| `internal/core/state`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
+| `internal/core/state -> internal/core/state/{database,migration}`；`internal/core/state/migration -> internal/core/state/database` | 状态库入口按顺序取得目录锁、打开连接、执行迁移并核对文件权限。迁移复用数据库事务，持有独立的历史表模型 |
+| Core、CLI 与端到端测试 `-> internal/core/state/database`；`internal/core/diagnostics -> internal/core/state/migration` | 调用方匹配共用错误。离线诊断复用状态文件名与引入配置修订的版本号 |
+| `internal/core/state/database`、`internal/core/settings`、`internal/core/journal -> internal/core/logging` | 共用 Core 的 CRITICAL 级别记录状态库、设置与提交后故障；SDK 独立定义 `sdk.LevelCritical`，两侧共用协议的 `LogLevel` |
 | `internal/core/gc`、`internal/core/manage`、`internal/core/supervisor -> internal/core/candidate`；`internal/core/candidate`、`internal/core/gc -> internal/core/config` | 数据库路径由候选资源包定义，配置快照文件名由配置包定义 |
 | `internal/core/journal`、`internal/core/gc`、`internal/core/manage`、`internal/core/runtime -> internal/core/packages` | 共用不可变程序包目录的命名规则；安装包预检与已登记组件的启动和回退共用协议检查 |
 | `internal/core/packages`、`internal/core/manage`、`internal/core/router`、`internal/pluginkit`、`sdk/debug -> internal/adminapi`；`internal/adminapi -> contracts/debugapi` | Core 与 WebUI 工程模板共用 Admin API 主版本，调试事件的 HTTP 编解码在公开回复上附加平台与账号元数据 |

@@ -8,9 +8,25 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+const columnSeq = "seq"
+
+// errEmptyConversationKey 表示会话状态操作缺少会话键。
+var errEmptyConversationKey = errors.New("conversation key is required")
+
+type conversationEntry struct {
+	ConversationEntry `gorm:"embedded"`
+	PluginID          string `gorm:"column:plugin_id;primaryKey"`
+	ConversationKey   string `gorm:"column:conversation_key;primaryKey"`
+	CreatedAt         int64  `gorm:"column:created_at;autoCreateTime:false"` // 毫秒
+}
+
+// TableName 返回持久会话条目使用的表名。
+func (conversationEntry) TableName() string { return "conversation_entry" }
 
 // ConversationEntry 保存会话内的连续序号和原样 JSON 条目。
 type ConversationEntry struct {
@@ -29,13 +45,13 @@ type ConversationSummary struct {
 // AppendConversation 在一个事务内按输入顺序追加，返回提交后的末尾序号。
 func (s *Store) AppendConversation(ctx context.Context, pluginID, key string, entries []string) (lastSeq uint64, err error) {
 	if pluginID == "" {
-		return 0, errEmptyPluginID
+		return 0, database.ErrEmptyPluginID
 	}
 	if key == "" {
 		return 0, errEmptyConversationKey
 	}
 
-	err = s.tx(ctx, func(tx *gorm.DB) error {
+	err = database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 单连接在事务期间独占，读末尾和写入之间不会穿插其他追加。
 		var last conversationEntry
 		err := tx.Where(&conversationEntry{PluginID: pluginID, ConversationKey: key}).
@@ -62,7 +78,7 @@ func (s *Store) AppendConversation(ctx context.Context, pluginID, key string, en
 // ListConversation 按序号升序读取 seq >= fromSeq 的条目，至多返回 limit 条。
 func (s *Store) ListConversation(ctx context.Context, pluginID, key string, fromSeq uint64, limit int) ([]ConversationEntry, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	if key == "" {
 		return nil, errEmptyConversationKey
@@ -85,7 +101,7 @@ func (s *Store) ListConversation(ctx context.Context, pluginID, key string, from
 // ClearConversation 删除该插件指定会话的全部条目；不存在时也成功。
 func (s *Store) ClearConversation(ctx context.Context, pluginID, key string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if key == "" {
 		return errEmptyConversationKey
@@ -97,7 +113,7 @@ func (s *Store) ClearConversation(ctx context.Context, pluginID, key string) err
 // Conversations 按会话键字典序返回该插件的非空会话摘要。
 func (s *Store) Conversations(ctx context.Context, pluginID string) ([]ConversationSummary, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 
 	var rows []struct {

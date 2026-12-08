@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
 )
@@ -66,7 +67,7 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 		unlock := s.lock(id)
 		defer unlock()
 		operation, err := s.opt.Store.ConfigOperation(r.Context(), id, r.PathValue("operation"))
-		if errors.Is(err, state.ErrNotFound) {
+		if errors.Is(err, database.ErrNotFound) {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "config operation not found"})
 			return
 		}
@@ -97,7 +98,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 			return operation, precondition("operation_id has a different base")
 		}
 		return s.reconcileConfig(ctx, operation)
-	} else if !errors.Is(err, state.ErrNotFound) {
+	} else if !errors.Is(err, database.ErrNotFound) {
 		return state.ConfigOperation{}, err
 	}
 	if _, err := s.installed(ctx, id); err != nil {

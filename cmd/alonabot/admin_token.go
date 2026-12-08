@@ -9,6 +9,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/spf13/cobra"
 )
 
@@ -61,7 +62,7 @@ func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool)
 	// 1. 先持有 core.lock，和 Core 使用相同的状态库入口。
 	store, err := state.Open(ctx, dataDir)
 	if err != nil {
-		if errors.Is(err, state.ErrDataDirLocked) {
+		if errors.Is(err, database.ErrDataDirLocked) {
 			return fmt.Errorf("stop Core before changing the admin token: %w", err)
 		}
 		return err
@@ -72,7 +73,7 @@ func writeAdminToken(ctx context.Context, dataDir string, reset, ifMissing bool)
 		// 持锁检查，避免与正在运行的 Core 或另一次初始化交错。
 		if _, err := store.AdminCredential(ctx); err == nil {
 			return nil
-		} else if !errors.Is(err, state.ErrNotFound) {
+		} else if !errors.Is(err, database.ErrNotFound) {
 			return err
 		}
 	}

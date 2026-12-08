@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ func FirstToken(ctx context.Context, st *state.Store, dataDir string) error {
 			return err
 		}
 		return nil
-	} else if !errors.Is(err, state.ErrNotFound) {
+	} else if !errors.Is(err, database.ErrNotFound) {
 		return err
 	}
 	_, err := InitToken(ctx, st, dataDir)
@@ -55,7 +56,7 @@ func ResetToken(ctx context.Context, st *state.Store, dataDir string) (string, e
 	return persistToken(dataDir, func(token string) error {
 		digest := sha256.Sum256([]byte(token))
 		err := st.ResetAdminToken(ctx, digest[:], time.Now().UnixMilli())
-		if errors.Is(err, state.ErrNotFound) {
+		if errors.Is(err, database.ErrNotFound) {
 			return ErrNotInitialized
 		}
 		return err

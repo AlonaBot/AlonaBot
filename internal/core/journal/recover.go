@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 )
 
@@ -84,7 +85,7 @@ func (o *Orchestrator) recoverOperation(ctx context.Context, record state.Journa
 		return precondition("uncommitted journal points to the active generation")
 	}
 	pending, err := o.opt.Store.GetPendingConfig(ctx, record.PluginID)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return err
 	}
 	if err == nil && pending.BaseGeneration == record.NewGeneration {

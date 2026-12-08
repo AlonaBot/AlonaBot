@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -39,7 +40,7 @@ func readProfileSessionAccess(db *gorm.DB, id string) (ProfileSessionAccess, err
 // SessionProfileAccess 在同一快照内按会话指定、实例缺省、基础配置文件的顺序读取设置。
 func (s *Store) SessionProfileAccess(ctx context.Context, instance, session, defaultID string) (ProfileSessionAccess, error) {
 	var access ProfileSessionAccess
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var assignments []ProfileAssignment
 		if err := tx.Where(clause.Eq{Column: columnProfileInstance, Value: instance}).
 			Where(clause.IN{Column: columnProfileSession, Values: []any{session, ""}}).Find(&assignments).Error; err != nil {

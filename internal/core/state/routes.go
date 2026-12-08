@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
@@ -63,11 +64,11 @@ func (s *Store) SaveRouteSnapshot(ctx context.Context, snapshot RouteSnapshot) e
 	if err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var candidate generation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: snapshot.GenerationID}).Take(&candidate).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("generation %s: %w", snapshot.GenerationID, ErrNotFound)
+				return fmt.Errorf("generation %s: %w", snapshot.GenerationID, database.ErrNotFound)
 			}
 			return err
 		}
@@ -83,12 +84,12 @@ func (s *Store) SaveRouteSnapshot(ctx context.Context, snapshot RouteSnapshot) e
 // ActiveRouteSnapshot 读取与当前安装包身份一致的已提交路由快照。
 func (s *Store) ActiveRouteSnapshot(ctx context.Context, pluginID string) (RouteSnapshot, error) {
 	var snapshot RouteSnapshot
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 校验安装身份，只有使用路由快照的已安装组件才可继续。
 		var installed installation
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: pluginID}).Take(&installed).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("plugin %s: %w", pluginID, ErrNotFound)
+				return fmt.Errorf("plugin %s: %w", pluginID, database.ErrNotFound)
 			}
 			return err
 		}

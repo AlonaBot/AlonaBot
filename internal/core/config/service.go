@@ -9,6 +9,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 // Pending 保存一份待激活的配置编辑，只在它所基于的代次仍是插件当前 Active 时有效。
@@ -169,7 +170,7 @@ func (s *Service) Discard(ctx context.Context, pluginID string) error {
 // active 返回插件当前 Active 代次，未激活时为空串。
 func (s *Service) active(ctx context.Context, pluginID string) (string, error) {
 	generation, err := s.store.Active(ctx, pluginID)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return "", configError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "plugin %s: %v", pluginID, err)
 	} else if err != nil {
 		return "", configError(pb.ErrorCode_ERROR_CODE_INTERNAL, "read active generation of plugin %s: %v", pluginID, err)
@@ -193,7 +194,7 @@ func (s *Service) checkBase(ctx context.Context, pluginID, baseGeneration string
 // pending 读取 Pending，并按 active 判断它是否仍然有效。
 func (s *Service) pending(ctx context.Context, pluginID, active string) (Pending, bool, error) {
 	stored, err := s.store.GetPendingConfig(ctx, pluginID)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		return Pending{}, false, nil
 	} else if err != nil {
 		return Pending{}, false, configError(pb.ErrorCode_ERROR_CODE_INTERNAL, "read pending config for plugin %s: %v", pluginID, err)

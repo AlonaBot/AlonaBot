@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -47,12 +48,12 @@ func stoppedRuntime(reason string) RuntimeStatus {
 
 // SetRuntimeStatus 替换已安装插件或 Agent 的运行状态，独立于启用意图和代次。
 func (s *Store) SetRuntimeStatus(ctx context.Context, pluginID string, status RuntimeStatus) error {
-	result := s.db.WithContext(ctx).Model(&pluginRuntime{}).Where(clause.Eq{Column: columnPluginID, Value: pluginID}).Select("*").Updates(status)
+	result := s.db.WithContext(ctx).Model(&pluginRuntime{}).Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}).Select("*").Updates(status)
 	if result.Error != nil {
 		return fmt.Errorf("write runtime status for %s: %w", pluginID, result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return fmt.Errorf("runtime status for %s: %w", pluginID, ErrNotFound)
+		return fmt.Errorf("runtime status for %s: %w", pluginID, database.ErrNotFound)
 	}
 	return nil
 }
@@ -60,9 +61,9 @@ func (s *Store) SetRuntimeStatus(ctx context.Context, pluginID string, status Ru
 // RuntimeStatus 读取已安装插件或 Agent 的运行状态，不接触进程或 Session。
 func (s *Store) RuntimeStatus(ctx context.Context, pluginID string) (RuntimeStatus, error) {
 	var row pluginRuntime
-	if err := s.db.WithContext(ctx).Where(clause.Eq{Column: columnPluginID, Value: pluginID}).Take(&row).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}).Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			err = ErrNotFound
+			err = database.ErrNotFound
 		}
 		return RuntimeStatus{}, fmt.Errorf("read runtime status for %s: %w", pluginID, err)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 )
 
@@ -73,7 +74,7 @@ func (c *Core) preinstall(ctx context.Context, management *manage.Service, dir s
 		// 已有记录包括卸载选择；完成标记前中断也保留管理员的状态。
 		if _, err := c.store.GetInstall(ctx, id); err == nil {
 			continue
-		} else if !errors.Is(err, state.ErrNotFound) {
+		} else if !errors.Is(err, database.ErrNotFound) {
 			return err
 		}
 
@@ -151,7 +152,7 @@ func (c *Core) configuredAdapters(ctx context.Context, management *manage.Servic
 func (c *Core) configureAdapter(ctx context.Context, management *manage.Service, bundles, id, adapterID string) error {
 	// 1. 以配置选定的组件 ID 查安装记录，缺失时安装并重新读取身份。
 	in, err := c.store.GetInstall(ctx, id)
-	if errors.Is(err, state.ErrNotFound) {
+	if errors.Is(err, database.ErrNotFound) {
 		if _, err := os.Stat(filepath.Join(bundles, id)); errors.Is(err, os.ErrNotExist) {
 			err = c.installOfficialAdapter(ctx, management, id)
 			if err != nil {

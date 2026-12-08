@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -111,7 +112,7 @@ type ProfileSnapshot struct {
 // Profiles 在一个事务中读取配置文件管理快照。
 func (s *Store) Profiles(ctx context.Context) (ProfileSnapshot, error) {
 	var result ProfileSnapshot
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		for _, rows := range []any{&result.Profiles, &result.Assignments, &result.Overrides, &result.Plugins, &result.Tools, &result.Platforms} {
 			if err := tx.Find(rows).Error; err != nil {
 				return err
@@ -124,7 +125,7 @@ func (s *Store) Profiles(ctx context.Context) (ProfileSnapshot, error) {
 
 // CreateProfile 分配创建顺序并复制来源的设置，会话指定留在来源。复制后的全部覆盖由 validate 校验，失败时回滚。
 func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string, validate ProfileOverrideValidator) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 为新配置文件分配顺序和身份。
 		var last Profile
 		if err := tx.Order(clause.OrderByColumn{Column: clause.Column{Name: columnProfileSequence}, Desc: true}).Take(&last).Error; err != nil {
@@ -199,7 +200,7 @@ func (s *Store) CreateProfile(ctx context.Context, row Profile, copyFrom string,
 
 // UpdateProfile 在事务中修改名称与颜色，保留创建顺序。
 func (s *Store) UpdateProfile(ctx context.Context, id string, name, color *string) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var row Profile
 		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&row).Error; err != nil {
 			return err
@@ -230,7 +231,7 @@ func (s *Store) AssignProfile(ctx context.Context, instance, session, profileID 
 
 // PatchProfilePlugin 原子更新开关与覆盖；validate 校验更新后的插件覆盖全集，nil 跳过集合校验。
 func (s *Store) PatchProfilePlugin(ctx context.Context, profileID, pluginID string, enabled *bool, values map[string]json.RawMessage, validate ProfileOverrideValidator) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 写入开关与覆盖，null 删除指定的覆盖。
 		if enabled != nil {
 			row := ProfilePlugin{ProfileID: profileID, PluginID: pluginID, Enabled: *enabled}
@@ -274,7 +275,7 @@ func (s *Store) PutProfilePlatform(ctx context.Context, row ProfilePlatform) err
 
 // PutProfileTools 在同一事务中更新所列策略；inherit 删除该项。
 func (s *Store) PutProfileTools(ctx context.Context, rows []ProfileTool) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		for _, row := range rows {
 			if row.Policy == "inherit" {
 				key := &ProfileTool{ProfileID: row.ProfileID, PluginID: row.PluginID, Name: row.Name}

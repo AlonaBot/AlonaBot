@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"modernc.org/sqlite"
 	sqlitecodes "modernc.org/sqlite/lib"
 )
@@ -114,7 +114,7 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 		return nil, err
 	}
 	if in.Uninstalled {
-		return nil, state.ErrNotFound
+		return nil, database.ErrNotFound
 	}
 
 	// 1. 从请求解析代次，缺省时使用 Active；其他代次须仍在保留列表内。
@@ -131,7 +131,7 @@ func (s *Service) selectData(r *http.Request) (*dataSelection, error) {
 		generation = active
 	}
 	if generation != "" && generation != active && !slices.Contains(retained, generation) {
-		return nil, state.ErrNotFound
+		return nil, database.ErrNotFound
 	}
 
 	// 2. 返回组件的数据目录，并按代次设置受管数据库路径和写入许可。
@@ -189,7 +189,7 @@ func dataPage(query url.Values) (offset, limit int, err error) {
 // dataDatabase 按选定代次的读写权限打开已存在的 SQLite 库，由调用方关闭。
 func dataDatabase(ctx context.Context, selected *dataSelection, write bool) (*sql.DB, error) {
 	if selected.database == "" {
-		return nil, state.ErrNotFound
+		return nil, database.ErrNotFound
 	}
 	mode := "rw"
 	if selected.readonly {
@@ -224,7 +224,7 @@ func dataTransaction(r *http.Request, selected *dataSelection, write bool, opera
 	}
 	// mode=rw/ro 阻止 SQLite 将缺失的受管库创建为空库。
 	if selected.database == "" {
-		return nil, state.ErrNotFound
+		return nil, database.ErrNotFound
 	}
 	if _, err := os.Stat(selected.database); err != nil {
 		return nil, err
@@ -285,7 +285,7 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 func dataBackup(r *http.Request, selected *dataSelection, destination string) (err error) {
 	// 1. 确认源数据库存在，取得只读事务及其物理连接。
 	if selected.database == "" {
-		return state.ErrNotFound
+		return database.ErrNotFound
 	}
 	if _, err := os.Stat(selected.database); err != nil {
 		return err

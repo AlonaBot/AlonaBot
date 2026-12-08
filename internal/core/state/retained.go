@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -14,18 +15,18 @@ import (
 // RetainedGenerations 保留每个插件最近提交的三个代次，包含当前 Active。
 const RetainedGenerations = 3
 
-// GenerationCreatedAt 读取属于该插件的代次创建时刻，缺记录返回 ErrNotFound。
+// GenerationCreatedAt 读取属于该插件的代次创建时刻，缺记录返回 database.ErrNotFound。
 func (s *Store) GenerationCreatedAt(ctx context.Context, pluginID, generationID string) (time.Time, error) {
 	var row generation
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return time.Time{}, ErrNotFound
+		return time.Time{}, database.ErrNotFound
 	}
 	if err != nil {
 		return time.Time{}, err
 	}
 	if row.PluginID != pluginID {
-		return time.Time{}, ErrNotFound
+		return time.Time{}, database.ErrNotFound
 	}
 	return time.UnixMilli(row.CreatedAt).UTC(), nil
 }
@@ -33,7 +34,7 @@ func (s *Store) GenerationCreatedAt(ctx context.Context, pluginID, generationID 
 // Retained 读取插件最近提交的代次，按提交时间从新到旧排列。
 func (s *Store) Retained(ctx context.Context, pluginID string) ([]string, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	return retained(s.db.WithContext(ctx), pluginID)
 }
@@ -65,7 +66,7 @@ func retained(db *gorm.DB, pluginID string) ([]string, error) {
 // 调用方须串行化管理操作，覆盖读取引用和回收文件的整个过程。
 func (s *Store) ReferencedGenerations(ctx context.Context, pluginID string) ([]string, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	return referencedGenerations(s.db.WithContext(ctx), pluginID)
 }
@@ -111,13 +112,13 @@ func referencedGenerations(db *gorm.DB, pluginID string) ([]string, error) {
 // 调用方持有插件操作锁，并负责随后删除代次目录和收集孤立 secret。
 func (s *Store) DeleteUnreferencedGeneration(ctx context.Context, pluginID, generationID string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if generationID == "" {
 		return errors.New("generation_id is required")
 	}
 
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 在删除事务内复查保留引用与代次归属；已删除的代次直接完成。
 		ids, err := referencedGenerations(tx, pluginID)
 		if err != nil {

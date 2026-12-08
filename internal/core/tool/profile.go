@@ -7,7 +7,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -53,7 +53,7 @@ func (v policySnapshot) effective(pluginID, name string, operation bool, fallbac
 
 	// 2. 全局覆盖继承时才采用声明的缺省值。
 	policy, err := global()
-	if errors.Is(err, state.ErrNotFound) || err == nil && policy == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
+	if errors.Is(err, database.ErrNotFound) || err == nil && policy == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
 		return fallback, nil
 	}
 

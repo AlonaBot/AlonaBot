@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -15,7 +16,7 @@ var ErrCommittedGeneration = errors.New("generation is committed or active")
 // PluginGenerationConfigs 读取插件全部代次的配置快照，包含尚未提交的代次。
 func (s *Store) PluginGenerationConfigs(ctx context.Context, pluginID string) (map[string]string, error) {
 	if pluginID == "" {
-		return nil, errEmptyPluginID
+		return nil, database.ErrEmptyPluginID
 	}
 	var rows []generation
 	if err := s.db.WithContext(ctx).Where(&generation{PluginID: pluginID}).Find(&rows).Error; err != nil {
@@ -32,12 +33,12 @@ func (s *Store) PluginGenerationConfigs(ctx context.Context, pluginID string) (m
 // 已提交或当前 Active 返回包装 ErrCommittedGeneration 的错误，归属不符时返回普通错误。
 func (s *Store) DeleteCandidateGeneration(ctx context.Context, pluginID, generationID string) error {
 	if pluginID == "" {
-		return errEmptyPluginID
+		return database.ErrEmptyPluginID
 	}
 	if generationID == "" {
 		return errors.New("generation_id is required")
 	}
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 核对归属与保护状态，任何拒绝都发生在删除路径之前。
 		var row generation
 		err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: generationID}).Take(&row).Error

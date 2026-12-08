@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 const (
-	columnPluginID    = "plugin_id"
 	columnScope       = "scope"
 	columnAdapterID   = "adapter_id"
 	columnDenyKind    = "kind"
@@ -57,7 +57,7 @@ func (s *Store) PutCommandNames(ctx context.Context, pluginID, scope string, nam
 
 // updateCommandPolicy 在事务内读取当前命令覆盖并保存修改，保留同一记录的其他字段。
 func (s *Store) updateCommandPolicy(ctx context.Context, pluginID, scope string, update func(*CommandPolicy)) error {
-	return s.tx(ctx, func(tx *gorm.DB) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		row := CommandPolicy{PluginID: pluginID, Scope: scope}
 		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
 			return err
@@ -92,7 +92,7 @@ func (s *Store) AllCommandNames(ctx context.Context) ([]CommandPolicy, error) {
 // CommandPolicies 读取插件全部覆盖；排序由策略服务按作用域语义完成。
 func (s *Store) CommandPolicies(ctx context.Context, pluginID string) ([]CommandPolicy, error) {
 	var rows []CommandPolicy
-	err := s.db.WithContext(ctx).Where(clause.Eq{Column: columnPluginID, Value: pluginID}).Find(&rows).Error
+	err := s.db.WithContext(ctx).Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}).Find(&rows).Error
 	return rows, err
 }
 
@@ -101,7 +101,7 @@ func (s *Store) CommandPolicies(ctx context.Context, pluginID string) ([]Command
 func (s *Store) CommandPolicySnapshot(ctx context.Context, pluginID string, subjects []GlobalDeny) ([]CommandPolicy, bool, error) {
 	var rows []CommandPolicy
 	var denied bool
-	err := s.tx(ctx, func(tx *gorm.DB) error {
+	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		// 1. 禁止判定先于策略，全部查询复用事务连接及同一快照。
 		for _, subject := range subjects {
 			found, err := hasGlobalDeny(tx, subject)
@@ -115,7 +115,7 @@ func (s *Store) CommandPolicySnapshot(ctx context.Context, pluginID string, subj
 		}
 
 		// 2. 同一事务读出全部覆盖，交给策略服务计算继承。
-		return tx.Where(clause.Eq{Column: columnPluginID, Value: pluginID}).Find(&rows).Error
+		return tx.Where(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}).Find(&rows).Error
 	}, &sql.TxOptions{ReadOnly: true})
 	return rows, denied, err
 }
@@ -151,7 +151,7 @@ func hasGlobalDeny(db *gorm.DB, row GlobalDeny) (bool, error) {
 
 // commandPolicyKey 使用显式等值条件匹配组件与作用域，保留零值键的精确语义。
 func commandPolicyKey(pluginID, scope string) clause.Expression {
-	return clause.And(clause.Eq{Column: columnPluginID, Value: pluginID}, clause.Eq{Column: columnScope, Value: scope})
+	return clause.And(clause.Eq{Column: database.ColumnPluginID, Value: pluginID}, clause.Eq{Column: columnScope, Value: scope})
 }
 
 // globalDenyKey 按禁止类型、平台和主体创建精确匹配条件。

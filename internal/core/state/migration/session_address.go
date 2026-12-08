@@ -1,4 +1,4 @@
-package state
+package migration
 
 import (
 	"encoding/json"
@@ -133,13 +133,13 @@ func (s *previousSessions) rewriteSession(instance, original, table string) ([]s
 
 // profiles 替换会话指定和黑白名单的键，原实例缺省指定保留。
 func (s *previousSessions) profiles(tx *gorm.DB) error {
-	var assignments []ProfileAssignment
+	var assignments []profileAssignment
 	if err := tx.Where(clause.Neq{Column: "session", Value: ""}).Find(&assignments).Error; err != nil {
 		return fmt.Errorf("read profile assignments: %w", err)
 	}
 	// 先删除全部旧键，避免旧 OneBot 11 平台名称恰为新实例名时撞上尚未改写的键。
 	if len(assignments) != 0 {
-		if err := tx.Where(clause.Neq{Column: "session", Value: ""}).Delete(&ProfileAssignment{}).Error; err != nil {
+		if err := tx.Where(clause.Neq{Column: "session", Value: ""}).Delete(&profileAssignment{}).Error; err != nil {
 			return fmt.Errorf("replace profile assignment keys: %w", err)
 		}
 	}
@@ -156,13 +156,13 @@ func (s *previousSessions) profiles(tx *gorm.DB) error {
 		}
 	}
 
-	var access []ProfileSessionAccess
+	var access []profileSessionAccess
 	if err := tx.Find(&access).Error; err != nil {
 		return fmt.Errorf("read profile session access: %w", err)
 	}
 	for _, row := range access {
-		sessions := make([]ProfileSession, 0, len(row.Sessions))
-		seen := make(map[ProfileSession]bool, len(row.Sessions))
+		sessions := make([]profileSession, 0, len(row.Sessions))
+		seen := make(map[profileSession]bool, len(row.Sessions))
 		for _, entry := range row.Sessions {
 			targets, err := s.rewriteSession(entry.Instance, entry.Session, "profile_session_access")
 			if err != nil {
@@ -189,13 +189,13 @@ func (s *previousSessions) profiles(tx *gorm.DB) error {
 
 // denies 将会话拒绝扩大到所有原本覆盖的类型，用户拒绝保持原样。
 func (s *previousSessions) denies(tx *gorm.DB) error {
-	filter := &GlobalDeny{Kind: "chat"}
-	var rows []GlobalDeny
+	filter := &globalDeny{SubjectType: "chat"}
+	var rows []globalDeny
 	if err := tx.Where(filter).Find(&rows).Error; err != nil {
 		return fmt.Errorf("read global conversation denies: %w", err)
 	}
 	if len(rows) != 0 {
-		if err := tx.Where(filter).Delete(&GlobalDeny{}).Error; err != nil {
+		if err := tx.Where(filter).Delete(&globalDeny{}).Error; err != nil {
 			return fmt.Errorf("replace global conversation deny keys: %w", err)
 		}
 	}
@@ -212,7 +212,7 @@ func (s *previousSessions) denies(tx *gorm.DB) error {
 
 // buttons 转换原令牌的聊天身份并保留实例、话题与期限。
 func (s *previousSessions) buttons(tx *gorm.DB) error {
-	var rows []ButtonToken
+	var rows []buttonToken
 	if err := tx.Find(&rows).Error; err != nil {
 		return fmt.Errorf("read button tokens: %w", err)
 	}
@@ -228,36 +228,36 @@ func (s *previousSessions) buttons(tx *gorm.DB) error {
 // menus 转换菜单的聊天字段及对应主键。平台缺省位置仍使用空聊天字段。
 func (s *previousSessions) menus(tx *gorm.DB) error {
 	// 1. 重建菜单聊天记录，主键与聊天字段一起迁移到新身份。
-	var chats []CommandMenuChat
+	var chats []commandMenuChat
 	if err := tx.Find(&chats).Error; err != nil {
 		return fmt.Errorf("read command menu chats: %w", err)
 	}
 	if len(chats) != 0 {
-		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&CommandMenuChat{}).Error; err != nil {
+		if err := tx.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&commandMenuChat{}).Error; err != nil {
 			return fmt.Errorf("replace command menu chat keys: %w", err)
 		}
 	}
 	for _, row := range chats {
 		chat := s.target(row.AdapterID, row.ChatID, "command_menu_chat")
-		row.ID, row.ChatID = CommandMenuKey(row.AdapterID, row.AccountID, chat), chat
+		row.ID, row.ChatID = commandMenuKey(row.AdapterID, row.AccountID, chat), chat
 		if err := tx.Create(&row).Error; err != nil {
 			return fmt.Errorf("migrate command menu chat %q: %w", chat, err)
 		}
 	}
 
 	// 2. 只重建带聊天身份的位置记录，保留平台默认位置。
-	var positions []CommandMenuPosition
+	var positions []commandMenuPosition
 	if err := tx.Where(clause.Neq{Column: "chat_id", Value: ""}).Find(&positions).Error; err != nil {
 		return fmt.Errorf("read command menu positions: %w", err)
 	}
 	if len(positions) != 0 {
-		if err := tx.Where(clause.Neq{Column: "chat_id", Value: ""}).Delete(&CommandMenuPosition{}).Error; err != nil {
+		if err := tx.Where(clause.Neq{Column: "chat_id", Value: ""}).Delete(&commandMenuPosition{}).Error; err != nil {
 			return fmt.Errorf("replace command menu position keys: %w", err)
 		}
 	}
 	for _, row := range positions {
 		chat := s.target(row.AdapterID, row.ChatID, "command_menu_position")
-		key := CommandMenuKey(row.AdapterID, row.AccountID, row.Scope, chat, row.UserID, row.LanguageCode)
+		key := commandMenuKey(row.AdapterID, row.AccountID, row.Scope, chat, row.UserID, row.LanguageCode)
 		row.ID, row.ChatID = key, chat
 		if err := tx.Create(&row).Error; err != nil {
 			return fmt.Errorf("migrate command menu position %q: %w", chat, err)

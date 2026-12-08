@@ -15,7 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/sqlitedb"
 )
 
-//go:embed startup.sql
+//go:embed sql/startup.sql
 var startupDDL string
 
 // New 创建独立插件，绑定生成资源，登记启动记录与回声路由。

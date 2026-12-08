@@ -29,6 +29,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/pluginkit"
 )
 
@@ -483,7 +484,7 @@ func TestAdminTokenResetWhileCoreRunning(t *testing.T) {
 		command = exec.Command("script", "-q", os.DevNull, binary, "admin-token", "reset", "--data-dir", dir)
 	}
 	output, err := command.CombinedOutput()
-	if err == nil || command.ProcessState.ExitCode() != exitFailure || !strings.Contains(string(output), state.ErrDataDirLocked.Error()) || !strings.Contains(string(output), "stop Core") {
+	if err == nil || command.ProcessState.ExitCode() != exitFailure || !strings.Contains(string(output), database.ErrDataDirLocked.Error()) || !strings.Contains(string(output), "stop Core") {
 		t.Fatalf("reset with Core holding core.lock: err=%v, output=%s", err, output)
 	}
 	if err := c.cmd.Process.Signal(syscall.SIGTERM); err != nil {

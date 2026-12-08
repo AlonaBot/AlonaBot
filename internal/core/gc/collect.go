@@ -21,6 +21,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 // Collect 删除无人引用的代次、程序包和 secret；返回已删除的文件系统路径及完整错误。
@@ -104,7 +105,7 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 		}
 	}
 	pending, err := st.GetPendingConfig(ctx, in.PluginID)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return nil, err
 	}
 	if err == nil {

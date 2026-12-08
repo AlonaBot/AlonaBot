@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
 )
 
@@ -100,7 +101,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 				return result, precondition("cannot install a static WebUI while a process generation is retained; reinstall the process WebUI or explicitly remove its data with uninstall --purge-data")
 			}
 		}
-	} else if !errors.Is(err, state.ErrNotFound) {
+	} else if !errors.Is(err, database.ErrNotFound) {
 		return result, err
 	}
 

@@ -20,7 +20,7 @@ import (
 
 const waitTimeout = time.Minute
 
-//go:embed counter.sql
+//go:embed sql/counter.sql
 var counterDDL string
 
 // New 登记测试命令，绑定生成资源，并在启动时初始化受管计数表。

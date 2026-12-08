@@ -25,6 +25,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 )
 
 // RefKey 标记持久化配置中的秘密引用。
@@ -180,7 +181,7 @@ func (s *Store) CollectGenerationSnapshots(ctx context.Context, pluginID, snapsh
 		protected = append(protected, []byte(snapshot))
 	}
 	pending, err := s.state.GetPendingConfig(ctx, pluginID)
-	if err != nil && !errors.Is(err, state.ErrNotFound) {
+	if err != nil && !errors.Is(err, database.ErrNotFound) {
 		return err
 	}
 	if err == nil {
@@ -249,7 +250,7 @@ func (s *Store) read(ctx context.Context, pluginID, id string, path []string) (s
 	switch {
 	case errors.Is(err, state.ErrSecretOwnerMismatch):
 		return state.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, path, "secret access denied")
-	case errors.Is(err, state.ErrNotFound):
+	case errors.Is(err, database.ErrNotFound):
 		return state.Secret{}, pathError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, path, "secret not found")
 	case err != nil:
 		return state.Secret{}, fmt.Errorf("read secret at %s: %w", displayPath(path), err)
