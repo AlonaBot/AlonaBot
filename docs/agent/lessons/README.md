@@ -21,3 +21,4 @@
 - [事务回滚丢失取消原因](transaction-cancellation.md)：异步回滚留下 `sql.ErrTxDone`，导致 Core 把取消记成严重故障。
 - [为测试在生产代码里加判空](test-only-nil-checks.md)：代理为测试检查登记表是否为空，正式装配始终提供该表。
 - [SDK 重构时擅自改了命令 API](sdk-public-api-changes.md)：未经同意更换命令参数写法并新增方法，审查指出后在合并前撤回。
+- [追踪代码插进业务函数](tracing-in-business-code.md)：采集调用步骤时逐个修改业务函数，并沿用层层传递的 `trace` 参数。
