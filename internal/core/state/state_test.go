@@ -75,7 +75,7 @@ func TestOpenPragmasAndReopen(t *testing.T) {
 		t.Fatalf("records lost after reopening: %+v %v", in, err)
 	}
 	var v int
-	if err := s2.db.Table("schema_version").Select("version").Scan(&v).Error; err != nil || v != 5 {
+	if err := s2.db.Table("schema_version").Select("version").Scan(&v).Error; err != nil || v != 6 {
 		t.Fatalf("schema version = %d, %v", v, err)
 	}
 }

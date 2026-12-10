@@ -8,6 +8,10 @@ plugin/agent 的 `sleep_capable` 缺省为 true，显式 false 要求常驻。�
 
 工具目录查询会读取可唤醒快照并保持组件休眠。工具调用使用同一快照完成访问、策略、参数 Schema、权限和用户确认，允许后才唤醒。派发前复核提交代次及实际路由。在线提供方始终绑定调用开始时的 Session 与声明。
 
+Core 重启后，已启用且处于 SUSPENDED 的已安装组件先校验安装目录、清单、协议、配置 Schema、文案与已提交路由的构建和路由摘要。校验成功且当前 `core_config.json` 仍允许休眠时，恢复命令路由、本地化目录、动态操作声明及持久调度，保留原代次和 SUSPENDED 状态。目录查询保持休眠，未来任务到期后按需唤醒；停机期间已过期的一次性 `at` 任务会被丢弃，周期任务只安排未来触发。若离线修改为全局 `always_on` 或逐插件 `never`，下次启动按常驻策略拉起组件。校验失败记录 FAILED 与具体原因。
+
+动态操作同步在成功响应前写入 `plugin_operation`，卸载时随安装状态事务清理。管理策略目录中的 `default` 对未声明项返回 `unknown`，`override` 的 `inherit` 表示未设置覆盖；操作策略键在休眠与恢复过程中保持一致。
+
 ## SDK 休眠回调
 
 `p.OnSleep(func(context.Context) error)` 最多登记一次。SDK 收到原因是 `IDLE` 的 `STOPPING` 时先调用 `OnSleep`，再调用 `OnStop`，两者共用原停止期限。其他停止原因只调用 `OnStop`。回调返回的错误和 panic 原因会写入日志，随后的清理继续执行。若回调到期仍未返回，SDK 停止等待并继续关闭 Session。唤醒时由 `OnStart` 和 `OnReady` 重新初始化，协议就绪后再次执行 `OnActivated`。
