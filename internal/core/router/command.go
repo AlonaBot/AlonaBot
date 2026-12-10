@@ -37,7 +37,7 @@ func (r *Router) cacheCommands(pluginID string, source routeSnapshot) {
 			continue
 		}
 		snapshot := proto.CloneOf(route)
-		next := commandRoute{candidate: candidate{pluginSession: source.session, pluginID: pluginID, generationID: source.generationID, committed: source.committed, route: snapshot}}
+		next := commandRoute{candidate: candidate{pluginSession: source.session, pluginID: pluginID, generationID: source.generationID, committed: source.committed, route: snapshot, catalog: source.messages, locale: source.defaultLocale}}
 		if snapshot.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_REGEX {
 			next.regex = regexp.MustCompile(snapshot.GetCommand().GetRegex())
 		}
@@ -332,7 +332,6 @@ func (r *Router) invokeCommand(ctx context.Context, c candidate, ev *pb.Event, e
 // runCommand 执行命令、回复用法或 Handler 的自动回复，并交回实际调用和解码结果。
 func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, event *trustedEvent, bind func(*pb.Event) (*pb.CommandInvocation, error), prefix string) dispatchResult {
 	started := time.Now()
-	slog.Info(fmt.Sprintf("Command %s matched component %s", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId())
 
 	response, callError := r.call(ctx, &c, event, bind)
 	dispatch := dispatchResult{handlerCallResult: handlerCallResult{response: response, err: callError}}
@@ -352,7 +351,11 @@ func (r *Router) runCommand(ctx context.Context, c candidate, ev *pb.Event, even
 
 	result := contractmessage.CommandOK
 	defer func() {
-		slog.Info(fmt.Sprintf("Command %s finished: %s (%s)", c.route.GetRouteId(), result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "result", result)
+		log := slog.Debug
+		if c.route.GetCommand().GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH && dispatch.decoded.GetMatched() {
+			log = slog.Info
+		}
+		log(fmt.Sprintf("Command %s handled by component %s: %s (%s)", c.route.GetRouteId(), c.pluginID, result, duration.Round(time.Millisecond)), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "duration_ms", duration.Milliseconds(), "result", result)
 	}()
 
 	if callError != nil || response.Err != nil {
