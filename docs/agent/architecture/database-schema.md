@@ -1,8 +1,7 @@
 # 数据库表结构
 
 > [!TIP]
-> 本文的全部数据表都由 SQLite 承载，经 GORM 与纯 Go 驱动 `modernc.org/sqlite` 访问，不依赖 CGO。
-> 表分布在 `<data_dir>/state.sqlite` 状态库和 `<data_dir>/logs/trace.sqlite` 追踪库，两者都启用 WAL 日志模式，状态库另启用外键约束。
+> 本文列出的数据表全部位于 SQLite 数据库：Core 状态库 `<data_dir>/state.sqlite` 与追踪库 `<data_dir>/logs/trace.sqlite`。
 > 表名与所属包见[数据表总览](#数据表总览)，字段与键约束见[各表字段](#各表字段)。
 
 ## 数据表总览
