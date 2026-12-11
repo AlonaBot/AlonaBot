@@ -3,19 +3,19 @@ package profile
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
-// Platform 保存配置文件的平台设置，JSON 中的 null 表示继承。
-type Platform struct {
-	ProfileID string `gorm:"column:profile_id;primaryKey"`
-	Settings  string `gorm:"column:settings"`
-}
-
-// TableName 指定平台设置表。
-func (Platform) TableName() string { return "profile_platform" }
-
-// PutPlatform 替换配置文件的平台设置。
-func (s *Store) PutPlatform(ctx context.Context, row Platform) error {
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+// PutPlatform 替换配置文件的平台覆盖，保留身份与会话访问设置。
+func (s *Store) PutPlatform(ctx context.Context, id, settings string) error {
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
+		var row Profile
+		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&row).Error; err != nil {
+			return err
+		}
+		row.PlatformSettings = settings
+		return tx.Save(&row).Error
+	})
 }

@@ -31,11 +31,7 @@ func RewriteConfigField(tx *gorm.DB, pluginID, path string, oldVal, newVal any, 
 		return result, headErr
 	}
 	if headErr == nil {
-		var rev ConfigRevision
-		if err := tx.Where(&ConfigRevision{PluginID: pluginID, Revision: head.Revision}).Take(&rev).Error; err != nil {
-			return result, err
-		}
-		baseJSON := rev.ConfigJSON
+		baseJSON := head.ConfigJSON
 		if previous != nil && previous.BaseConfig != "" {
 			baseJSON = previous.BaseConfig
 		}

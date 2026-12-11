@@ -10,12 +10,15 @@ import (
 
 const columnSequence = "profile_seq"
 
-// Profile 保存配置文件的身份与创建顺序。
+// Profile 保存配置文件的身份、平台覆盖与会话访问设置。
 type Profile struct {
-	ID       string `gorm:"column:id;primaryKey"`
-	Name     string `gorm:"column:name"`
-	Color    string `gorm:"column:color"`
-	Sequence int64  `gorm:"column:profile_seq"`
+	ID                    string `gorm:"column:id;primaryKey"`
+	Name                  string `gorm:"column:name"`
+	Color                 string `gorm:"column:color"`
+	Sequence              int64  `gorm:"column:profile_seq"`
+	PlatformSettings      string `gorm:"column:platform_settings;default:{}"`
+	SessionAccessMode     string `gorm:"column:session_access_mode;default:all"`
+	SessionAccessSessions string `gorm:"column:session_access_sessions;default:[]"`
 }
 
 // TableName 指定配置文件表。
@@ -28,14 +31,13 @@ type Snapshot struct {
 	Overrides   []Override
 	Plugins     []Plugin
 	Tools       []Tool
-	Platforms   []Platform
 }
 
 // Snapshot 在一个事务中读取配置文件管理快照。
 func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	var result Snapshot
 	err := database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		for _, rows := range []any{&result.Profiles, &result.Assignments, &result.Overrides, &result.Plugins, &result.Tools, &result.Platforms} {
+		for _, rows := range []any{&result.Profiles, &result.Assignments, &result.Overrides, &result.Plugins, &result.Tools} {
 			if err := tx.Find(rows).Error; err != nil {
 				return err
 			}
@@ -69,12 +71,10 @@ func (s *Store) Create(ctx context.Context, row Profile, copyFrom string, valida
 		var values []Override
 		var plugins []Plugin
 		var tools []Tool
-		var platforms []Platform
 		for _, query := range []struct{ key, rows any }{
 			{&Override{ProfileID: copyFrom}, &values},
 			{&Plugin{ProfileID: copyFrom}, &plugins},
 			{&Tool{ProfileID: copyFrom}, &tools},
-			{&Platform{ProfileID: copyFrom}, &platforms},
 		} {
 			if err := tx.Where(query.key).Find(query.rows).Error; err != nil {
 				return err
@@ -98,21 +98,11 @@ func (s *Store) Create(ctx context.Context, row Profile, copyFrom string, valida
 				return err
 			}
 		}
-		for _, platform := range platforms {
-			platform.ProfileID = row.ID
-			if err := tx.Create(&platform).Error; err != nil {
-				return err
-			}
-		}
-		access, err := readSessionAccess(tx, source.ID)
-		if err != nil {
+		row.PlatformSettings = source.PlatformSettings
+		row.SessionAccessMode = source.SessionAccessMode
+		row.SessionAccessSessions = source.SessionAccessSessions
+		if err := tx.Save(&row).Error; err != nil {
 			return err
-		}
-		if access.ProfileID != "" {
-			access.ProfileID = row.ID
-			if err := tx.Create(&access).Error; err != nil {
-				return err
-			}
 		}
 
 		// 3. 校验实际复制结果，任一插件超限便撤销整次创建。

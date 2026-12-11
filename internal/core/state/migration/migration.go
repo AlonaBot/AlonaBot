@@ -18,6 +18,9 @@ import (
 // ConfigRevisionSchemaVersion 指定首次持久化独立配置修订的状态库版本。
 const ConfigRevisionSchemaVersion = 4
 
+// StateLayoutSchemaVersion 指定生效配置与 Profile 属性合表后的状态库版本。
+const StateLayoutSchemaVersion = 6
+
 // schemaVersion 保存当前已完成的状态库版本。
 type schemaVersion struct {
 	Version int `gorm:"column:version"`
@@ -44,8 +47,11 @@ var v060Schema string
 //go:embed migrations/0005_v0.6.0_finish.sql
 var v060Finish string
 
-//go:embed migrations/0006_plugin_operations.sql
-var pluginOperationsSchema string
+//go:embed migrations/0006_state_layout.sql
+var stateLayoutSchema string
+
+//go:embed migrations/0006_state_layout_finish.sql
+var stateLayoutFinish string
 
 // migration 将一个版本的 SQL 与可选的 Go 数据转换放在同一迁移项中。
 type migration struct {
@@ -61,7 +67,7 @@ var migrations = []migration{
 	{schema: profileSessionAccessSchema},
 	{schema: configRevisionSchema},
 	{schema: v060Schema, convert: migrateSessionAddresses},
-	{schema: pluginOperationsSchema},
+	{schema: stateLayoutSchema, convert: migrateStateLayout},
 }
 
 // Apply 在同一事务内执行待应用的迁移，新库从版本 0 开始。

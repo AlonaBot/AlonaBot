@@ -43,10 +43,10 @@ func CheckPurge(db *gorm.DB, id string) (Install, error) {
 	return installed.Install, err
 }
 
-// PurgeReferences 清除配置修订、Journal 和路由快照；预览时只列出有记录的表名。
+// PurgeReferences 清除生效配置、配置操作、Journal 和路由快照；预览时只列出有记录的表名。
 func PurgeReferences(db *gorm.DB, id string, preview bool) ([]string, error) {
 	owned := clause.Eq{Column: database.ColumnPluginID, Value: id}
-	return purgeRows(db, owned, preview, &activeConfig{}, &ConfigOperation{}, &ConfigRevision{}, &journalRecord{}, &routeSnapshotRecord{})
+	return purgeRows(db, owned, preview, &activeConfig{}, &ConfigOperation{}, &journalRecord{}, &routeSnapshotRecord{})
 }
 
 // PurgeGenerations 先清除代次的秘密路径，再清除代次；预览时只列出有记录的表名。
@@ -76,7 +76,7 @@ func PurgeGenerations(db *gorm.DB, id string, preview bool) ([]string, error) {
 // PurgeConfiguration 清除保留的待生效配置、秘密和 Adapter 实例授权；预览时只列出有记录的表名。
 func PurgeConfiguration(db *gorm.DB, id string, preview bool) ([]string, error) {
 	owned := clause.Eq{Column: database.ColumnPluginID, Value: id}
-	return purgeRows(db, owned, preview, &pendingConfig{}, &Secret{}, &adapterPermission{}, &adapterRestriction{})
+	return purgeRows(db, owned, preview, &pendingConfig{}, &Secret{}, &adapterPermission{})
 }
 
 // purgeRows 按相同条件逐表删除或统计组件记录，预览只返回有记录的表名。

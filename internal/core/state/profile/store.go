@@ -4,8 +4,8 @@
 //
 // # 包的组成
 //
-// [Profile] 保存身份与创建顺序，[Snapshot] 汇总管理设置。[Store.Create] 创建或复制 Profile，[Store.PatchPlugin] 保存开关和 [Override]。
-// [Assignment] 和 [SessionAccess] 保存会话指定及访问名单，[Store.SessionProfileAccess] 按实际指定读取访问设置。
+// [Profile] 保存身份、创建顺序、平台覆盖和会话访问设置，[Snapshot] 汇总管理设置。[Store.Create] 创建或复制 Profile，[Store.PatchPlugin] 保存开关和 [Override]。
+// [Assignment] 保存会话指定，[SessionAccess] 返回访问模式与名单，[Store.SessionProfileAccess] 按实际指定读取访问设置。
 package profile
 
 import "gorm.io/gorm"

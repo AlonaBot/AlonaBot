@@ -28,9 +28,10 @@ type generation struct {
 func (generation) TableName() string { return "generation" }
 
 type pluginState struct {
-	PluginID         string         `gorm:"column:plugin_id;primaryKey"`
-	ActiveGeneration sql.NullString `gorm:"column:active_generation"`
-	Enabled          bool           `gorm:"column:enabled"`
+	PluginID                   string         `gorm:"column:plugin_id;primaryKey"`
+	ActiveGeneration           sql.NullString `gorm:"column:active_generation"`
+	Enabled                    bool           `gorm:"column:enabled"`
+	AdapterInstancesRestricted bool           `gorm:"column:adapter_instances_restricted"`
 }
 
 // TableName 返回组件启用标记和活跃代次指针的表名。

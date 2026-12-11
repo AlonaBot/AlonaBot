@@ -35,25 +35,21 @@ func (s *Store) PutPendingConfigRevision(ctx context.Context, pending PendingCon
 	})
 }
 
-// ConfigRevision 保存一次成功发布的完整配置；秘密使用不可变引用。
+// ConfigRevision 返回生效配置的内容与修订号；秘密使用不可变引用。
 type ConfigRevision struct {
 	PluginID    string `gorm:"column:plugin_id;primaryKey"`
-	Revision    uint64 `gorm:"column:revision;primaryKey;autoIncrement:false"`
+	Revision    uint64 `gorm:"column:revision"`
 	ConfigJSON  string `gorm:"column:config_json"`
 	SecretPaths string `gorm:"column:secret_paths"`
 	Corrections string `gorm:"column:corrections"`
 }
 
-// TableName 指定配置修订表。
-func (ConfigRevision) TableName() string { return "config_revision" }
-
 type activeConfig struct {
-	PluginID     string `gorm:"column:plugin_id;primaryKey"`
-	GenerationID string `gorm:"column:generation_id"`
-	Revision     uint64 `gorm:"column:revision"`
+	ConfigRevision `gorm:"embedded"`
+	GenerationID   string `gorm:"column:generation_id"`
 }
 
-// TableName 返回生效配置修订使用的表名。
+// TableName 返回生效配置使用的表名。
 func (activeConfig) TableName() string { return "active_config" }
 
 // ConfigOperation 保存候选和操作结果，私有配置字段不直接进入管理响应。
@@ -77,7 +73,7 @@ type ConfigOperation struct {
 // TableName 指定配置操作表。
 func (ConfigOperation) TableName() string { return "config_operation" }
 
-// CurrentConfig 读取插件当前确认的有效修订；尚未激活时返回零修订。
+// CurrentConfig 读取插件当前确认的完整生效配置；尚未激活时返回零修订。
 func (s *Store) CurrentConfig(ctx context.Context, id string) (ConfigRevision, error) {
 	var head activeConfig
 	err := s.db.WithContext(ctx).Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&head).Error
@@ -94,9 +90,7 @@ func (s *Store) CurrentConfig(ctx context.Context, id string) (ConfigRevision, e
 	if err != nil {
 		return ConfigRevision{}, err
 	}
-	var result ConfigRevision
-	err = s.db.WithContext(ctx).Where(&ConfigRevision{PluginID: id, Revision: head.Revision}).Take(&result).Error
-	return result, err
+	return head.ConfigRevision, nil
 }
 
 // EffectiveGenerationConfig 对当前代次读取有效修订，对历史或候选读取原始快照。
@@ -109,8 +103,7 @@ func (s *Store) EffectiveGenerationConfig(ctx context.Context, generationID stri
 	if err != nil {
 		return "", err
 	}
-	current, err := s.CurrentConfig(ctx, head.PluginID)
-	return current.ConfigJSON, err
+	return head.ConfigJSON, nil
 }
 
 // EffectiveGenerationSecretPaths 返回与有效配置匹配的秘密路径。
@@ -123,12 +116,8 @@ func (s *Store) EffectiveGenerationSecretPaths(ctx context.Context, generationID
 	if err != nil {
 		return nil, err
 	}
-	current, err := s.CurrentConfig(ctx, head.PluginID)
-	if err != nil {
-		return nil, err
-	}
 	var paths []string
-	err = json.Unmarshal([]byte(current.SecretPaths), &paths)
+	err = json.Unmarshal([]byte(head.SecretPaths), &paths)
 	return paths, err
 }
 
@@ -153,10 +142,7 @@ func activateConfig(tx *gorm.DB, candidate generation) error {
 	}
 	revision := ConfigRevision{PluginID: candidate.PluginID, Revision: head.Revision + 1, ConfigJSON: candidate.ConfigSnapshot,
 		SecretPaths: string(encoded), Corrections: candidate.ConfigCorrections}
-	if err := tx.Create(&revision).Error; err != nil {
-		return err
-	}
-	head = activeConfig{PluginID: candidate.PluginID, GenerationID: candidate.GenerationID, Revision: revision.Revision}
+	head = activeConfig{ConfigRevision: revision, GenerationID: candidate.GenerationID}
 	return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&head).Error
 }
 
@@ -204,12 +190,8 @@ func (s *Store) CommitConfigOperation(ctx context.Context, operation ConfigOpera
 			return ErrStaleGeneration
 		}
 		if operation.Revision != head.Revision {
-			revision := ConfigRevision{PluginID: operation.PluginID, Revision: operation.Revision, ConfigJSON: operation.ConfigJSON,
+			head.ConfigRevision = ConfigRevision{PluginID: operation.PluginID, Revision: operation.Revision, ConfigJSON: operation.ConfigJSON,
 				SecretPaths: operation.SecretPaths, Corrections: operation.Corrections}
-			if err := tx.Create(&revision).Error; err != nil {
-				return err
-			}
-			head.Revision = revision.Revision
 			if err := tx.Save(&head).Error; err != nil {
 				return err
 			}
@@ -239,13 +221,4 @@ func (s *Store) ConfigProtectedSnapshots(ctx context.Context, id string) ([][]by
 		}
 	}
 	return result, nil
-}
-
-// CollectConfigRevisions 删除已脱离当前指针的修订；未完成操作独立保留其候选快照。
-func (s *Store) CollectConfigRevisions(ctx context.Context, id string) error {
-	current, err := s.CurrentConfig(ctx, id)
-	if err != nil {
-		return err
-	}
-	return s.db.WithContext(ctx).Where(clause.And(clause.Eq{Column: database.ColumnPluginID, Value: id}, clause.Neq{Column: "revision", Value: current.Revision})).Delete(&ConfigRevision{}).Error
 }
