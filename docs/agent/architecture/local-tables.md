@@ -2,50 +2,50 @@
 
 ## 数据表总览
 
-| 数据库 | 表名 | 所属包 | 职责 |
-| --- | --- | --- | --- |
-| `<data_dir>/state.sqlite` | [`schema_version`](#schema_version) | [`internal/core/state/migration`](../../../internal/core/state/migration/) | 记录状态库已完成的迁移版本，决定启动时需要执行的迁移。 |
-| `<data_dir>/state.sqlite` | [`core_initialization`](#core_initialization) | [`internal/core/state/component`](../../../internal/core/state/component/) | 记录首次预装是否完成，避免后续启动重复执行首次预装。 |
-| `<data_dir>/state.sqlite` | [`install`](#install) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件身份、程序来源、版本约束及卸载后保留的安装绑定。 |
-| `<data_dir>/state.sqlite` | [`generation`](#generation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存候选和已提交代次的初始配置及提交标记，支持更新和回滚。 |
-| `<data_dir>/state.sqlite` | [`route_snapshot`](#route_snapshot) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存绑定代次和程序包的路由快照，候选阶段写入、提交后冻结，供恢复和休眠水合读取。 |
-| `<data_dir>/state.sqlite` | [`plugin_state`](#plugin_state) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件启用意图、当前代次及 Adapter 实例访问模式。 |
-| `<data_dir>/state.sqlite` | [`plugin_runtime`](#plugin_runtime) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存插件或 Agent 的实际运行状态、原因及唤醒和休眠记录。 |
-| `<data_dir>/state.sqlite` | [`active_config`](#active_config) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存当前生效配置、修订号、秘密路径及校正记录。 |
-| `<data_dir>/state.sqlite` | [`pending_config`](#pending_config) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存尚待应用的配置草稿，以及编辑所依据的代次和修订号。 |
-| `<data_dir>/state.sqlite` | [`config_operation`](#config_operation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存一次配置发布的候选、状态及结果，支持重复请求和丢失确认后的核对。 |
-| `<data_dir>/state.sqlite` | [`journal`](#journal) | [`internal/core/state/component`](../../../internal/core/state/component/) | 记录组件候选操作的阶段和资源归属，支持崩溃恢复、提交与清理。 |
-| `<data_dir>/state.sqlite` | [`secret`](#secret) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件秘密值的不可变版本，配置快照通过引用使用这些值。 |
-| `<data_dir>/state.sqlite` | [`generation_secret_path`](#generation_secret_path) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存代次初始配置中按秘密字段处理的路径。 |
-| `<data_dir>/state.sqlite` | [`plugin_operation`](#plugin_operation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存插件动态上报的操作目录，供休眠恢复和权限目录读取。 |
-| `<data_dir>/state.sqlite` | [`plugin_adapter_permission`](#plugin_adapter_permission) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件在收紧模式下允许访问的 Adapter 实例名单。 |
-| `<data_dir>/state.sqlite` | [`profile`](#profile) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 身份、平台覆盖及会话访问设置。 |
-| `<data_dir>/state.sqlite` | [`profile_assignment`](#profile_assignment) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 将会话或实例缺省配置指定到一个 Profile。 |
-| `<data_dir>/state.sqlite` | [`profile_override`](#profile_override) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 对组件配置字段的原始 JSON 覆盖。 |
-| `<data_dir>/state.sqlite` | [`profile_plugin`](#profile_plugin) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 内的组件启用覆盖。 |
-| `<data_dir>/state.sqlite` | [`profile_tool`](#profile_tool) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 内工具或确认操作的策略覆盖。 |
-| `<data_dir>/state.sqlite` | [`chat`](#chat) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存按 Adapter 实例区分的会话目录、标题与观察时间。 |
-| `<data_dir>/state.sqlite` | [`adapter_cursor`](#adapter_cursor) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存 Adapter 实例的持久接收游标，供重新连接后继续接收。 |
-| `<data_dir>/state.sqlite` | [`command_menu_account`](#command_menu_account) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存平台账号的菜单管理模式、同步状态及清理决定。 |
-| `<data_dir>/state.sqlite` | [`command_menu_chat`](#command_menu_chat) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存账号与聊天的成员关系，供离群与重入时恢复菜单。 |
-| `<data_dir>/state.sqlite` | [`command_menu_position`](#command_menu_position) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存远端菜单位置及最后成功写入的菜单所有者。 |
-| `<data_dir>/state.sqlite` | [`command_policy`](#command_policy) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存组件或命令作用域的权限、启用和命名覆盖。 |
-| `<data_dir>/state.sqlite` | [`global_deny`](#global_deny) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存 Adapter 范围内的用户或会话全局禁止记录。 |
-| `<data_dir>/state.sqlite` | [`tool_policy`](#tool_policy) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存组件工具或操作的全局显式策略覆盖。 |
-| `<data_dir>/state.sqlite` | [`conversation_entry`](#conversation_entry) | [`internal/core/state/conversation`](../../../internal/core/state/conversation/) | 按组件和会话键顺序保存组件提交的会话条目 JSON。 |
-| `<data_dir>/state.sqlite` | [`button_token`](#button_token) | [`internal/core/state/button`](../../../internal/core/state/button/) | 将按钮 token 映射到路由、代次、目标及插件值或确认记录。 |
-| `<data_dir>/state.sqlite` | [`scheduled_job`](#scheduled_job) | [`internal/core/state/schedule`](../../../internal/core/state/schedule/) | 保存静态声明任务的计时起点、间隔和暂停状态。 |
-| `<data_dir>/state.sqlite` | [`dynamic_task`](#dynamic_task) | [`internal/core/state/schedule`](../../../internal/core/state/schedule/) | 保存动态创建的任务实例、触发计划和载荷。 |
-| `<data_dir>/state.sqlite` | [`admin_credential`](#admin_credential) | [`internal/core/state/admin`](../../../internal/core/state/admin/) | 保存唯一管理员凭据的摘要及认证代次。 |
-| `<data_dir>/state.sqlite` | [`admin_session`](#admin_session) | [`internal/core/state/admin`](../../../internal/core/state/admin/) | 保存管理员登录会话、CSRF 凭据和固定到期时间。 |
-| `<data_dir>/logs/trace.sqlite` | [`capture`](#capture) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存追踪库格式、采集代次、提交水位和日志位置修复代次。 |
-| `<data_dir>/logs/trace.sqlite` | [`traces`](#traces) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存根调用的摘要、状态及更新水位。 |
-| `<data_dir>/logs/trace.sqlite` | [`spans`](#spans) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存调用步骤、父子关系、结果和回执统计。 |
-| `<data_dir>/logs/trace.sqlite` | [`call_bindings`](#call_bindings) | [`internal/core/tracing`](../../../internal/core/tracing/) | 将 Session 内的 RPC 调用关联到 Span 和 Trace。 |
-| `<data_dir>/logs/trace.sqlite` | [`log_files`](#log_files) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存原始日志文件的索引检查点，供增量回放和文件修复。 |
-| `<data_dir>/logs/trace.sqlite` | [`log_locations`](#log_locations) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存日志记录的文件位置与追踪关联，供查询日志原文。 |
-| `<data_dir>/logs/trace.sqlite` | [`capture_gaps`](#capture_gaps) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存采集丢失、文件变化或异常退出造成的可观察缺口。 |
-| `<data_dir>/runtime/reply.sqlite` | [`reply_decoration`](#reply_decoration) | [`internal/core/message`](../../../internal/core/message/) | 保存原 Session 发送消息的回复前缀和提及修饰；每次 Core 启动重建。 |
+| 表名 | 所属包 | 职责 |
+| --- | --- | --- |
+| [`schema_version`](#schema_version) | [`internal/core/state/migration`](../../../internal/core/state/migration/) | 记录状态库已完成的迁移版本，决定启动时需要执行的迁移。 |
+| [`core_initialization`](#core_initialization) | [`internal/core/state/component`](../../../internal/core/state/component/) | 记录首次预装是否完成，避免后续启动重复执行首次预装。 |
+| [`install`](#install) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件身份、程序来源、版本约束及卸载后保留的安装绑定。 |
+| [`generation`](#generation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存候选和已提交代次的初始配置及提交标记，支持更新和回滚。 |
+| [`route_snapshot`](#route_snapshot) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存绑定代次和程序包的路由快照，候选阶段写入、提交后冻结，供恢复和休眠水合读取。 |
+| [`plugin_state`](#plugin_state) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件启用意图、当前代次及 Adapter 实例访问模式。 |
+| [`plugin_runtime`](#plugin_runtime) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存插件或 Agent 的实际运行状态、原因及唤醒和休眠记录。 |
+| [`active_config`](#active_config) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存当前生效配置、修订号、秘密路径及校正记录。 |
+| [`pending_config`](#pending_config) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存尚待应用的配置草稿，以及编辑所依据的代次和修订号。 |
+| [`config_operation`](#config_operation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存一次配置发布的候选、状态及结果，支持重复请求和丢失确认后的核对。 |
+| [`journal`](#journal) | [`internal/core/state/component`](../../../internal/core/state/component/) | 记录组件候选操作的阶段和资源归属，支持崩溃恢复、提交与清理。 |
+| [`secret`](#secret) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件秘密值的不可变版本，配置快照通过引用使用这些值。 |
+| [`generation_secret_path`](#generation_secret_path) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存代次初始配置中按秘密字段处理的路径。 |
+| [`plugin_operation`](#plugin_operation) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存插件动态上报的操作目录，供休眠恢复和权限目录读取。 |
+| [`plugin_adapter_permission`](#plugin_adapter_permission) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件在收紧模式下允许访问的 Adapter 实例名单。 |
+| [`profile`](#profile) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 身份、平台覆盖及会话访问设置。 |
+| [`profile_assignment`](#profile_assignment) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 将会话或实例缺省配置指定到一个 Profile。 |
+| [`profile_override`](#profile_override) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 对组件配置字段的原始 JSON 覆盖。 |
+| [`profile_plugin`](#profile_plugin) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 内的组件启用覆盖。 |
+| [`profile_tool`](#profile_tool) | [`internal/core/state/profile`](../../../internal/core/state/profile/) | 保存 Profile 内工具或确认操作的策略覆盖。 |
+| [`chat`](#chat) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存按 Adapter 实例区分的会话目录、标题与观察时间。 |
+| [`adapter_cursor`](#adapter_cursor) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存 Adapter 实例的持久接收游标，供重新连接后继续接收。 |
+| [`command_menu_account`](#command_menu_account) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存平台账号的菜单管理模式、同步状态及清理决定。 |
+| [`command_menu_chat`](#command_menu_chat) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存账号与聊天的成员关系，供离群与重入时恢复菜单。 |
+| [`command_menu_position`](#command_menu_position) | [`internal/core/state/chat`](../../../internal/core/state/chat/) | 保存远端菜单位置及最后成功写入的菜单所有者。 |
+| [`command_policy`](#command_policy) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存组件或命令作用域的权限、启用和命名覆盖。 |
+| [`global_deny`](#global_deny) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存 Adapter 范围内的用户或会话全局禁止记录。 |
+| [`tool_policy`](#tool_policy) | [`internal/core/state/policy`](../../../internal/core/state/policy/) | 保存组件工具或操作的全局显式策略覆盖。 |
+| [`conversation_entry`](#conversation_entry) | [`internal/core/state/conversation`](../../../internal/core/state/conversation/) | 按组件和会话键顺序保存组件提交的会话条目 JSON。 |
+| [`button_token`](#button_token) | [`internal/core/state/button`](../../../internal/core/state/button/) | 将按钮 token 映射到路由、代次、目标及插件值或确认记录。 |
+| [`scheduled_job`](#scheduled_job) | [`internal/core/state/schedule`](../../../internal/core/state/schedule/) | 保存静态声明任务的计时起点、间隔和暂停状态。 |
+| [`dynamic_task`](#dynamic_task) | [`internal/core/state/schedule`](../../../internal/core/state/schedule/) | 保存动态创建的任务实例、触发计划和载荷。 |
+| [`admin_credential`](#admin_credential) | [`internal/core/state/admin`](../../../internal/core/state/admin/) | 保存唯一管理员凭据的摘要及认证代次。 |
+| [`admin_session`](#admin_session) | [`internal/core/state/admin`](../../../internal/core/state/admin/) | 保存管理员登录会话、CSRF 凭据和固定到期时间。 |
+| [`capture`](#capture) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存追踪库格式、采集代次、提交水位和日志位置修复代次。 |
+| [`traces`](#traces) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存根调用的摘要、状态及更新水位。 |
+| [`spans`](#spans) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存调用步骤、父子关系、结果和回执统计。 |
+| [`call_bindings`](#call_bindings) | [`internal/core/tracing`](../../../internal/core/tracing/) | 将 Session 内的 RPC 调用关联到 Span 和 Trace。 |
+| [`log_files`](#log_files) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存原始日志文件的索引检查点，供增量回放和文件修复。 |
+| [`log_locations`](#log_locations) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存日志记录的文件位置与追踪关联，供查询日志原文。 |
+| [`capture_gaps`](#capture_gaps) | [`internal/core/tracing`](../../../internal/core/tracing/) | 保存采集丢失、文件变化或异常退出造成的可观察缺口。 |
+| [`reply_decoration`](#reply_decoration) | [`internal/core/message`](../../../internal/core/message/) | 保存原 Session 发送消息的回复前缀和提及修饰；每次 Core 启动重建。 |
 
 ## 各表字段
 
