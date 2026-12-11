@@ -1,6 +1,6 @@
 # 状态归属
 
-`state.sqlite` 的表名、字段及键约束见[Core 状态库数据字典](state-tables.md)。
+Core 本地数据表的字段及键约束见[Core 本地数据表](local-tables.md)。
 
 | 状态 | 唯一所有者 |
 | --- | --- |
