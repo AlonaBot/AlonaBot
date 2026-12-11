@@ -59,7 +59,7 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 `profile.Service.EffectivePlatform(id string) (prefixes []string, reply settings.Reply, err error)` 按键合并当前 default 与覆盖，保留显式零值。`internal/app` 向 Router 注入 `Options.Prefixes func(context.Context, *pb.Target) ([]string, error)`，派发使用完整 Target，菜单使用实例身份与 chat 选择聊天的配置文件，话题共用 chat 菜单；同时经 `message.Service.SetReply(resolve func(context.Context, *pb.Target) (settings.Reply, error))` 注入回复读取。设置了 `SendRequest.reply_config` 的请求通过 `Invocation.Root` 共享首条回复标记，根结束时清理。Core 在 Hook 前加入请求所需的修饰并复检。Edit 修饰按 Caller Session、完整 Target 与选定物理消息 ID 的已确认片段关联；非空修饰由 `message.Service.OpenReplyStore` 存入独立 `runtime/reply.sqlite`，按需读取，Session 清理删除关联，Core 启动清理旧运行文件，关闭时释放连接。组件 Session 退出时，`runtime.detach` 调用 `message.Service.Release(router.Caller)`，配置读取中的准备及迟到回执随之失效。
 
-会话访问设置由状态库 `profile_session_access` 按配置文件保存；准入在一次状态库快照中读指派和访问设置，复用配置文件指派的优先顺序。Router 在事件派发前检查，命令、发信和工具确认复用 Core 策略；全局禁止的现有判断保持不变。
+会话访问模式和名单由状态库 `profile` 按配置文件保存；准入在一次状态库快照中读指派和访问设置，复用配置文件指派的优先顺序。Router 在事件派发前检查，命令、发信和工具确认复用 Core 策略；全局禁止的现有判断保持不变。
 
 `internal/app` 将 `manage.Options.NotifyProfileOverrides` 接到运行队列中的 `runtime.Runtime.NotifyProfileOverrides`。runtime 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Values.WithOverrides(overrides map[string]json.RawMessage) (Values, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
 

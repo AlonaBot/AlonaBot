@@ -1,0 +1,161 @@
+package state
+
+import (
+	"database/sql"
+	_ "embed"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
+)
+
+//go:embed sql/state_layout_fixture.sql
+var previousLayoutRows string
+
+// previousLayout 创建正式版 schema 5 状态库，随后写入覆盖三类整理对象的合成记录。
+func previousLayout(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, database.StateFile)
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+
+	for _, name := range []string{"0001_initial.sql", "0002_command_menu.sql", "0003_profile_session_access.sql", "0004_config_revision.sql", "0005_v0.6.0.sql", "0005_v0.6.0_finish.sql"} {
+		raw, err := os.ReadFile(filepath.Join("migration", "migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(t.Context(), string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.ExecContext(t.Context(), previousLayoutRows); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// TestStateLayoutUpgrade 经真实 SQLite 打开、升级与重开，验证配置、Profile、权限和其他持久记录保留。
+func TestStateLayoutUpgrade(t *testing.T) {
+	ctx, dir := t.Context(), previousLayout(t)
+	s := mustOpen(t, dir)
+	current, err := s.Component.CurrentConfig(ctx, "demo")
+	want := component.ConfigRevision{PluginID: "demo", Revision: 2, ConfigJSON: `{"value":"hot"}`, SecretPaths: `["token"]`, Corrections: `[{"path":"value"}]`}
+	if err != nil || current != want {
+		t.Fatalf("active configuration = %+v, %v", current, err)
+	}
+	if initial, err := s.Component.GenerationConfig(ctx, "g1"); err != nil || initial != `{"value":"initial"}` {
+		t.Fatalf("initial configuration = %s, %v", initial, err)
+	}
+	if effective, err := s.Component.EffectiveGenerationConfig(ctx, "g1"); err != nil || effective != want.ConfigJSON {
+		t.Fatalf("effective configuration = %s, %v", effective, err)
+	}
+	pending, err := s.Component.GetPendingConfig(ctx, "demo")
+	if err != nil || pending.BaseRevision != 2 || pending.ConfigJSON != `{"value":"pending"}` {
+		t.Fatalf("pending configuration = %+v, %v", pending, err)
+	}
+	operation, err := s.Component.ConfigOperation(ctx, "demo", "op")
+	if err != nil || operation.State != "unknown" || operation.ConfigJSON != `{"value":"candidate"}` || operation.ErrorMessage != "ack lost" {
+		t.Fatalf("configuration operation = %+v, %v", operation, err)
+	}
+
+	// 1. 复制 Profile 保留原始 JSON、访问顺序与空 allow 名单，会话指定仍归来源。
+	if err := s.Profile.Create(ctx, profile.Profile{ID: "copy", Name: "副本"}, "custom", nil); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := s.Profile.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range snapshot.Profiles {
+		if row.ID == "custom" || row.ID == "copy" {
+			if row.PlatformSettings != `{ "reply": {"prefix": null}, "command_prefixes": ["!"] }` {
+				t.Fatalf("platform settings = %s", row.PlatformSettings)
+			}
+		}
+	}
+	access, err := s.Profile.SessionAccess(ctx, "copy")
+	wantSessions := []profile.Session{{Instance: "bot", Session: "bot:group:2"}, {Instance: "bot", Session: "bot:group:1"}}
+	if err != nil || access.Mode != "allow" || !reflect.DeepEqual(access.Sessions, wantSessions) {
+		t.Fatalf("copied session access = %+v, %v", access, err)
+	}
+	empty, err := s.Profile.SessionAccess(ctx, "empty")
+	if err != nil || empty.Mode != "allow" || len(empty.Sessions) != 0 {
+		t.Fatalf("empty allow list = %+v, %v", empty, err)
+	}
+	defaults, err := s.Profile.SessionAccess(ctx, "default")
+	if err != nil || defaults.Mode != "all" || len(defaults.Sessions) != 0 {
+		t.Fatalf("default access = %+v, %v", defaults, err)
+	}
+	if len(snapshot.Assignments) != 1 || snapshot.Assignments[0].ProfileID != "custom" {
+		t.Fatalf("assignments = %+v", snapshot.Assignments)
+	}
+
+	// 2. 权限模式独立于启用标记；保留全部、指定与空名单三种含义。
+	all, instances, err := s.Component.AdapterInstanceAccess(ctx, "demo")
+	if err != nil || all || !reflect.DeepEqual(instances, []string{"bot"}) {
+		t.Fatalf("restricted access = %v, %v, %v", all, instances, err)
+	}
+	if err := s.Component.SetEnabled(ctx, "demo", false); err != nil {
+		t.Fatal(err)
+	}
+	if allowed, err := s.Component.AdapterInstanceAllowed(ctx, "demo", "elsewhere"); err != nil || allowed {
+		t.Fatalf("access after disable = %v, %v", allowed, err)
+	}
+	if all, _, err := s.Component.AdapterInstanceAccess(ctx, "other"); err != nil || !all {
+		t.Fatalf("unrestricted access = %v, %v", all, err)
+	}
+	if err := s.Component.SetAdapterInstanceAccess(ctx, "demo", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if all, instances, err := s.Component.AdapterInstanceAccess(ctx, "demo"); err != nil || all || len(instances) != 0 {
+		t.Fatalf("empty instance allow list = %v, %v, %v", all, instances, err)
+	}
+
+	// 3. 升级与全新建库结构一致，旧表消失且其他业务记录和重开结果保留。
+	for _, table := range []string{"config_revision", "profile_platform", "profile_session_access", "plugin_adapter_restriction"} {
+		if s.db.Migrator().HasTable(table) {
+			t.Fatalf("previous table remains: %s", table)
+		}
+	}
+	for _, table := range []string{"plugin_runtime", "command_policy", "tool_policy", "secret", "generation_secret_path", "conversation_entry", "adapter_cursor", "scheduled_job", "dynamic_task"} {
+		var count int64
+		if err := s.db.Table(table).Count(&count).Error; err != nil || count != 1 {
+			t.Fatalf("preserved %s count = %d, %v", table, count, err)
+		}
+	}
+	var upgraded, fresh []struct{ Name, SQL string }
+	query := "SELECT name, sql FROM sqlite_master WHERE type IN ('table','index') AND name NOT LIKE 'sqlite_%' ORDER BY name"
+	if err := s.db.Raw(query).Scan(&upgraded).Error; err != nil {
+		t.Fatal(err)
+	}
+	clean := mustOpen(t, t.TempDir())
+	if err := clean.db.Raw(query).Scan(&fresh).Error; err != nil || !reflect.DeepEqual(upgraded, fresh) {
+		t.Fatalf("fresh and upgraded schemas differ: %v", err)
+	}
+	tables, err := s.db.Migrator().GetTables()
+	if err != nil || len(tables) != 34 {
+		t.Fatalf("tables = %v, %v", tables, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := mustOpen(t, dir)
+	if got, err := reopened.Component.CurrentConfig(ctx, "demo"); err != nil || got != want {
+		t.Fatalf("reopened configuration = %+v, %v", got, err)
+	}
+}

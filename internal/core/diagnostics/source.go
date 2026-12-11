@@ -272,12 +272,18 @@ func (result *snapshot) loadComponents(ctx context.Context, db *gorm.DB, include
 // 更新 c.config 和 c.paths，读取失败时可能仅更新了其中一个字段。
 func loadOfflineConfig(ctx context.Context, db *gorm.DB, schemaVersion int, c *component) error {
 	if schemaVersion >= migration.ConfigRevisionSchemaVersion {
-		var head struct{ Revision uint64 }
-		if err := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).Take(&head).Error; err != nil {
-			return err
+		// 旧库只读诊断按当时的表结构取值，不依赖当前业务模型。
+		var configuration struct{ ConfigJSON, SecretPaths string }
+		query := db.WithContext(ctx).Table("active_config").Where(clause.Eq{Column: "plugin_id", Value: c.ID})
+		if schemaVersion < migration.StateLayoutSchemaVersion {
+			var head struct{ Revision uint64 }
+			if err := query.Take(&head).Error; err != nil {
+				return err
+			}
+			query = db.WithContext(ctx).Table("config_revision").Where(clause.Eq{Column: "plugin_id", Value: c.ID}).
+				Where(clause.Eq{Column: "revision", Value: head.Revision})
 		}
-		var configuration componentstate.ConfigRevision
-		if err := db.WithContext(ctx).Where(&componentstate.ConfigRevision{PluginID: c.ID, Revision: head.Revision}).Take(&configuration).Error; err != nil {
+		if err := query.Take(&configuration).Error; err != nil {
 			return err
 		}
 		c.config = []byte(configuration.ConfigJSON)

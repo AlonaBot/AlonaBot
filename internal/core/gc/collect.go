@@ -153,9 +153,6 @@ func collectPlugin(ctx context.Context, st *state.Store, secrets *secret.Store, 
 	}
 
 	// 3. 文件清理成功后回收 secret，日志只记录数量，避免暴露引用或秘密值。
-	if err := st.Component.CollectConfigRevisions(ctx, in.PluginID); err != nil {
-		return removed, err
-	}
 	snapshotPath := filepath.Join(filepath.Dir(packagesDir), "plugins", in.PluginID, config.SnapshotFile)
 	count, err := secrets.Collect(ctx, in.PluginID, protected, snapshotPath)
 	if count != 0 {

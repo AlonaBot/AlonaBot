@@ -1,10 +1,12 @@
 # 状态归属
 
+数据表的字段及键约束见[数据库表结构](database-schema.md)。
+
 | 状态 | 唯一所有者 |
 | --- | --- |
 | `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置与 PRAGMA、只读预检、文件权限、数据库日志、事务入口和共用错误及列名归 `state/database`。迁移列表、历史表模型和数据转换归 `state/migration` |
-| 安装、代次、Active、启用状态、配置修订与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
-| Profile、字段覆盖、插件开关、工具、平台设置、会话指定与访问名单 | `state/profile` |
+| 安装、代次、Active、启用状态、生效配置、修订号与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
+| Profile（含平台设置和会话访问属性）、字段覆盖、插件开关、工具与会话指定 | `state/profile` |
 | 聊天目录、命令菜单、Adapter 游标 | `state/chat` |
 | 独立 Bot 的接收游标 | `sdk/adapter` 在 `<data_dir>/.alonabot-cursors/<adapter>/<instance>.cursor` 保存不透明游标。启动读取前独占同目录的 `.cursor.lock` 文件，停机排空后释放锁。`OnEvent` 返回后原子替换游标。临时数据目录由 Bot 清理。 |
 | 命令策略、全局拒绝、工具策略 | `state/policy` |

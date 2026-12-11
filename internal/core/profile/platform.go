@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
-	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
 // Reply 按键保存回复覆盖；nil 跟随 default。
@@ -31,10 +30,10 @@ func (s *Service) Platform(id string) (Platform, error) {
 		current := s.opt.Settings.Settings()
 		return Platform{CommandPrefixes: &current.CommandPrefixes, Reply: Reply{MentionSender: &current.Reply.MentionSender, Quote: &current.Reply.Quote, Prefix: &current.Reply.Prefix, ForwardThreshold: &current.Reply.ForwardThreshold}}, nil
 	}
-	for _, row := range s.snapshot.Platforms {
-		if row.ProfileID == id {
+	for _, row := range s.snapshot.Profiles {
+		if row.ID == id {
 			var platform Platform
-			err := json.Unmarshal([]byte(row.Settings), &platform)
+			err := json.Unmarshal([]byte(row.PlatformSettings), &platform)
 			return platform, err
 		}
 	}
@@ -99,7 +98,7 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	if err != nil {
 		return err
 	}
-	if err := s.opt.Store.Profile.PutPlatform(ctx, profile.Platform{ProfileID: id, Settings: string(raw)}); err != nil {
+	if err := s.opt.Store.Profile.PutPlatform(ctx, id, string(raw)); err != nil {
 		return err
 	}
 

@@ -3,6 +3,8 @@ package profile
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
@@ -18,13 +20,10 @@ type Session struct {
 
 // SessionAccess 保存配置文件的一份完整会话访问设置。
 type SessionAccess struct {
-	ProfileID string    `gorm:"column:profile_id;primaryKey"`
-	Mode      string    `gorm:"column:mode"`
-	Sessions  []Session `gorm:"column:sessions;serializer:json"`
+	ProfileID string
+	Mode      string
+	Sessions  []Session
 }
-
-// TableName 指定会话访问设置表。
-func (SessionAccess) TableName() string { return "profile_session_access" }
 
 // SessionAccess 返回指定配置文件的设置；无记录时返回零值。
 func (s *Store) SessionAccess(ctx context.Context, id string) (SessionAccess, error) {
@@ -33,9 +32,17 @@ func (s *Store) SessionAccess(ctx context.Context, id string) (SessionAccess, er
 
 // readSessionAccess 查询配置文件的会话访问状态，未找到时返回零值。
 func readSessionAccess(db *gorm.DB, id string) (SessionAccess, error) {
-	var row SessionAccess
-	err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Find(&row).Error
-	return row, err
+	var row Profile
+	err := db.Where(clause.Eq{Column: clause.PrimaryColumn, Value: id}).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return SessionAccess{}, nil
+	}
+	if err != nil {
+		return SessionAccess{}, err
+	}
+	access := SessionAccess{ProfileID: row.ID, Mode: row.SessionAccessMode}
+	err = json.Unmarshal([]byte(row.SessionAccessSessions), &access.Sessions)
+	return access, err
 }
 
 // SessionProfileAccess 在同一快照内按会话指定、实例缺省、基础配置文件的顺序读取设置。
@@ -59,22 +66,43 @@ func (s *Store) SessionProfileAccess(ctx context.Context, instance, session, def
 }
 
 // PutSessionAccess 原子替换访问模式和列表。
-func (s *Store) PutSessionAccess(ctx context.Context, row SessionAccess) error {
-	return s.db.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).Create(&row).Error
+func (s *Store) PutSessionAccess(ctx context.Context, access SessionAccess) error {
+	encoded, err := json.Marshal(access.Sessions)
+	if err != nil {
+		return err
+	}
+	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
+		var row Profile
+		if err := tx.Where(clause.Eq{Column: clause.PrimaryColumn, Value: access.ProfileID}).Take(&row).Error; err != nil {
+			return err
+		}
+		row.SessionAccessMode = access.Mode
+		row.SessionAccessSessions = string(encoded)
+		return tx.Save(&row).Error
+	})
 }
 
 // PruneInstanceAccess 移除已删除实例的会话引用，保留访问模式，空 allow 名单仍拒绝全部会话。
 func PruneInstanceAccess(tx *gorm.DB, instances []string) error {
-	var access []SessionAccess
-	if err := tx.Find(&access).Error; err != nil {
+	var profiles []Profile
+	if err := tx.Find(&profiles).Error; err != nil {
 		return err
 	}
-	for _, row := range access {
-		before := len(row.Sessions)
-		row.Sessions = slices.DeleteFunc(row.Sessions, func(session Session) bool {
+	for _, row := range profiles {
+		var sessions []Session
+		if err := json.Unmarshal([]byte(row.SessionAccessSessions), &sessions); err != nil {
+			return err
+		}
+		before := len(sessions)
+		sessions = slices.DeleteFunc(sessions, func(session Session) bool {
 			return slices.Contains(instances, session.Instance)
 		})
-		if len(row.Sessions) != before {
+		if len(sessions) != before {
+			encoded, err := json.Marshal(sessions)
+			if err != nil {
+				return err
+			}
+			row.SessionAccessSessions = string(encoded)
 			if err := tx.Save(&row).Error; err != nil {
 				return err
 			}

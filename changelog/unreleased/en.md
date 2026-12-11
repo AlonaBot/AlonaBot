@@ -6,6 +6,8 @@
 
 ## Changed
 
+- Core consolidates active configuration, Profile properties, and adapter access modes into their owning tables, reducing the state database from 38 tables to 34. Released v0.6.0 databases upgrade on startup while preserving active settings, drafts, and permissions. Development databases that already applied the earlier unreleased migration 6 must be rebuilt or upgraded again from a schema 5 copy.
+
 - `GET /api/v2/tools/policies` now returns `default: "unknown"` when no default policy is declared. API clients should display this as undeclared; `override: "inherit"` continues to indicate no override.
 - Matched path commands emit one INFO summary on completion. Other matchers and unmatched handlers use DEBUG, while errors and permission denials retain WARN logs.
 
