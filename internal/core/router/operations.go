@@ -11,17 +11,21 @@ type operationDirectory struct {
 	observed map[string]pb.ToolEffect
 }
 
-// SetOperations 替换当前活跃 Session 的整份声明，调用方交出声明的所有权。
-// 清除上一份或本次声明所列操作的确认记录，保留仅通过确认发现的操作和管理员保存的策略覆盖。
-func (r *Router) SetOperations(caller Caller, declared map[string]*pb.ToolOperationSpec) bool {
+// SetOperations 替换当前 Session 的整份声明并在锁内持久提交，失败时恢复声明与确认记录。
+// 清除上一份或本次声明所列操作的确认记录，其余确认记录保留；persist 必须避免回调 Router。
+// 调用方交出声明的所有权；Session 已失效时返回 false 且不调用 persist。
+func (r *Router) SetOperations(caller Caller, declared map[string]*pb.ToolOperationSpec, persist func() error) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	directory := r.currentOperations(caller)
 	if directory == nil {
-		return false
+		return false, nil
 	}
 
+	// 1. 独立保存旧目录，在当前代次发布声明并移除被声明覆盖的确认记录。
+	previous := *directory
+	directory.observed = maps.Clone(previous.observed)
 	for name := range directory.declared {
 		delete(directory.observed, name)
 	}
@@ -30,7 +34,12 @@ func (r *Router) SetOperations(caller Caller, declared map[string]*pb.ToolOperat
 	}
 	directory.declared = declared
 
-	return true
+	// 2. 锁内完成持久提交，避免并发同步或换代让内存与重启读取的版本分叉。
+	if err := persist(); err != nil {
+		*directory = previous
+		return true, err
+	}
+	return true, nil
 }
 
 // ObserveOperation 记录当前 Session 的操作并返回声明缺省值；同代次的已解绑 Session 仅读取提交快照。

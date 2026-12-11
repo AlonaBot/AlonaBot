@@ -103,6 +103,10 @@ func purgeRows(db *gorm.DB, condition clause.Expression, preview bool, models ..
 
 // FinishUninstall 在同一事务内完成安装身份的删除或标记，运行状态随卸载范围更新。
 func FinishUninstall(tx *gorm.DB, id string, all bool) error {
+	if err := tx.Where(&pluginOperation{PluginID: id}).Delete(&pluginOperation{}).Error; err != nil {
+		return err
+	}
+
 	if all {
 		if err := tx.Delete(&pluginRuntime{PluginID: id}).Error; err != nil {
 			return err

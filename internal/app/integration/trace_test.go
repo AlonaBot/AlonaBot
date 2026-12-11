@@ -113,10 +113,17 @@ func TestTraceQueryAndResume(t *testing.T) {
 	}
 	id := result.TraceIDs[0]
 	recent := read[[]logging.Record](b, "/api/v2/logs/recent?source=core")
-	if !slices.ContainsFunc(recent, func(log logging.Record) bool {
-		return log.Message == "Command cmd.inspect matched component trace-inspection" && log.TraceID == id
-	}) {
-		t.Fatalf("recent Core logs omitted the command match for trace %s", id)
+	summaries := 0
+	for _, log := range recent {
+		if log.TraceID == id && log.Level == slog.LevelInfo && log.Attrs["route_id"] == "cmd.inspect" {
+			summaries++
+			if !strings.HasPrefix(log.Message, "Command cmd.inspect handled by component trace-inspection: ok (") || log.Attrs["plugin_id"] != "trace-inspection" || log.Attrs["result"] != "ok" || log.Attrs["duration_ms"] == nil {
+				t.Fatalf("command summary = %+v", log)
+			}
+		}
+	}
+	if summaries != 1 {
+		t.Fatalf("command summary count = %d for trace %s, want 1", summaries, id)
 	}
 
 	// 2. 等待查询看到实际文件位置，锁定步骤并读取该步的原始输出。
@@ -176,16 +183,16 @@ func TestTraceQueryAndResume(t *testing.T) {
 		if err := json.Unmarshal(raw, &logs); err != nil {
 			t.Fatal(err)
 		}
-		coreMatched := false
+		coreSummaries := 0
 		for _, log := range logs.Logs {
-			if log.Message == "Command cmd.inspect matched component trace-inspection" && log.RecordID != "" && log.SpanID == detail.Root.ID {
-				coreMatched = true
+			if strings.HasPrefix(log.Message, "Command cmd.inspect handled by component trace-inspection: ok (") && log.RecordID != "" && log.SpanID == detail.Root.ID {
+				coreSummaries++
 			}
 			if log.Message == "The command reached its trace inspection step." && log.RecordID != "" && log.SpanID == steps.Spans[0].ID {
 				record.RecordID, record.SpanID = log.RecordID, log.SpanID
 			}
 		}
-		return coreMatched && record.RecordID != ""
+		return coreSummaries == 1 && record.RecordID != ""
 	})
 
 	// 3. 从初次快照建立真实 SSE 连接，核对已经追加的同一条记录。
@@ -237,4 +244,49 @@ func TestTraceQueryAndResume(t *testing.T) {
 		}
 	}
 	t.Fatalf("resumed stream omitted log %s: %v", record.RecordID, scanner.Err())
+}
+
+// TestCommandLogLevels 经真实 SDK 匹配器与规则验证普通探测只记 DEBUG，命中的路径命令只记一条 INFO。
+func TestCommandLogLevels(t *testing.T) {
+	plugin := sdk.NewPlugin()
+	plugin.Command("quiet").Rule(func(*sdk.RuleContext) (bool, error) { return false, nil }).Handle(func(*sdk.CommandContext) error {
+		t.Error("unmatched handler ran")
+		return nil
+	})
+	plugin.Command("loud").Handle(func(*sdk.CommandContext) error { return nil })
+	plugin.Keyword("probe").ID("keyword").Handle(func(*sdk.MessageContext) error { return nil })
+	plugin.Regex("probe").ID("regex").Handle(func(*sdk.RegexContext) error { return nil })
+	plugin.StartsWith("probe").ID("prefix").Handle(func(*sdk.MessageContext) error { return nil })
+	plugin.EndsWith("probe").ID("suffix").Handle(func(*sdk.MessageContext) error { return nil })
+	plugin.FullMatch("probe").ID("full").Handle(func(*sdk.MessageContext) error { return nil })
+	plugin.Raw().ID("raw").Rule(func(c *sdk.RuleContext) (bool, error) { return c.Text() == "probe", nil }).Handle(func(*sdk.MessageContext) error { return nil })
+	b := boot(t, setup{settings: map[string]any{"log": map[string]any{"level": "debug"}},
+		components: []development.Component{native("log-probe", plugin, componentresources.Resources{})}})
+	for _, input := range []string{"probe", "/quiet", "/loud"} {
+		b.say("alice", input)
+	}
+	recent := read[[]logging.Record](b, "/api/v2/logs/recent?source=core")
+	counts := map[string]int{}
+	for _, log := range recent {
+		if log.Attrs["plugin_id"] != "log-probe" || !strings.HasPrefix(log.Message, "Command ") {
+			continue
+		}
+		route, ok := log.Attrs["route_id"].(string)
+		if !ok {
+			t.Fatalf("command log omitted route: %+v", log)
+		}
+		want := slog.LevelDebug
+		if route == "cmd.loud" {
+			want = slog.LevelInfo
+		}
+		if log.Level != want || log.TraceID == "" || log.Attrs["duration_ms"] == nil || log.Attrs["result"] != "ok" {
+			t.Fatalf("command log = %+v, want level %s with trace and summary", log, want)
+		}
+		counts[route]++
+	}
+	for _, route := range []string{"cmd.quiet", "cmd.loud", "keyword", "regex", "prefix", "suffix", "full", "raw"} {
+		if counts[route] != 1 {
+			t.Fatalf("command %s logged %d summaries, want 1", route, counts[route])
+		}
+	}
 }

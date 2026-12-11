@@ -84,7 +84,8 @@ type pluginJobs struct {
 
 type registration struct {
 	plugin     router.Plugin
-	suspended  bool // 正常空闲停止保留计划，旧 plugin 只保留路由描述。
+	routes     []*pb.RouteDescriptor // 持久快照与在线注册共用的冻结路由。
+	suspended  bool                  // 休眠时 plugin 可为空，到期先经 Waker 绑定真实 Session。
 	generation string
 	names      map[string]bool
 	tasks      map[taskKey]*registeredTask
@@ -150,17 +151,21 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	}
 	if plugin := s.plugins[p.PluginID()]; plugin != nil && plugin.current != nil {
 		reg := plugin.current
-		if reg.suspended && reg.generation == generation && equalRoutes(reg.plugin, p) {
+		if reg.suspended && reg.generation == generation && equalRoutes(reg.routes, p.Routes()) {
 			return s.resumeRegistration(ctx, p, plugin, reg)
 		}
 	}
+	return s.attachRoutes(ctx, p.PluginID(), &registration{plugin: p, routes: p.Routes(), generation: generation}, activatedAt)
+}
 
+// attachRoutes 在持有 s.mu 时恢复持久计划，并在全部读取成功后发布注册与定时器。
+func (s *Scheduler) attachRoutes(ctx context.Context, pluginID string, reg *registration, activatedAt time.Time) error {
 	// 1. 所有读取与必要写入成功后，才替换本 Session 的定时器。
-	savedJobs, err := s.store.Schedule.Jobs(ctx, p.PluginID())
+	savedJobs, err := s.store.Schedule.Jobs(ctx, pluginID)
 	if err != nil {
 		return err
 	}
-	tasks, err := s.store.Schedule.Tasks(ctx, p.PluginID(), "")
+	tasks, err := s.store.Schedule.Tasks(ctx, pluginID, "")
 	if err != nil {
 		return err
 	}
@@ -168,8 +173,8 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 	for _, job := range savedJobs {
 		saved[job.JobID] = job
 	}
-	reg := &registration{plugin: p, generation: generation, names: make(map[string]bool), tasks: make(map[taskKey]*registeredTask)}
-	for _, route := range p.Routes() {
+	reg.names, reg.tasks = make(map[string]bool), make(map[taskKey]*registeredTask)
+	for _, route := range reg.routes {
 		switch route.GetKind() {
 		case pb.RouteKind_ROUTE_KIND_TASK:
 			reg.names[route.GetTask().GetName()] = true
@@ -182,7 +187,7 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 			job, exists := saved[spec.GetJobId()]
 			interval := time.Duration(spec.GetIntervalMs()) * time.Millisecond
 			if !exists || job.Interval != interval || (interval != 0 && job.Anchor.IsZero()) {
-				job.PluginID, job.JobID, job.Interval = p.PluginID(), spec.GetJobId(), interval
+				job.PluginID, job.JobID, job.Interval = pluginID, spec.GetJobId(), interval
 				job.Anchor = time.Time{}
 				if interval != 0 {
 					job.Anchor = activatedAt
@@ -201,19 +206,19 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 
 	// 2. 先删除过期 at，再区分已注册和暂时没有处理函数的实例。
 	now := s.now()
-	plugin := s.plugins[p.PluginID()]
+	plugin := s.plugins[pluginID]
 	if plugin == nil {
 		plugin = &pluginJobs{jobs: make(map[string]*jobState), tasks: make(map[taskKey]*jobState)}
-		s.plugins[p.PluginID()] = plugin
+		s.plugins[pluginID] = plugin
 	}
 	var unregistered uint64
 	for _, task := range tasks {
 		if !task.At.IsZero() && !task.At.After(now) {
-			if err := s.store.Schedule.DeleteTask(ctx, p.PluginID(), task.Name, task.Key); err != nil {
+			if err := s.store.Schedule.DeleteTask(ctx, pluginID, task.Name, task.Key); err != nil {
 				return err
 			}
 			plugin.taskStats.Expired++
-			slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, p.PluginID(), task.At), "plugin_id", p.PluginID(), "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
+			slog.Warn(fmt.Sprintf("Discarded expired one-time task %s of component %s, scheduled for %s", task.Name, pluginID, task.At), "plugin_id", pluginID, "task_name", task.Name, "key", task.Key, "scheduled_at", task.At)
 			continue
 		}
 		if !reg.names[task.Name] {
@@ -239,11 +244,11 @@ func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt tim
 			plugin.jobs[job.jobID] = js
 		}
 		job.state = js
-		s.arm(p.PluginID(), reg, job, now)
+		s.arm(pluginID, reg, job, now)
 	}
 	for key, task := range reg.tasks {
 		task.state = s.taskState(plugin, key)
-		s.armTask(p.PluginID(), reg, task, now)
+		s.armTask(pluginID, reg, task, now)
 	}
 	return nil
 }

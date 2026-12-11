@@ -12,8 +12,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// syncOperations 校验并替换当前调用方的声明；空列表删除声明，失败时保留上次目录。
-func (c *Catalog) syncOperations(_ context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+// syncOperations 校验并发布当前调用方的声明，再持久保存；失败保留旧目录并返回原始原因。
+func (c *Catalog) syncOperations(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 先核对整份声明，避免部分条目生效。
 	request := &pb.ToolSyncOperationsRequest{}
 	if err := decodeCatalogRequest(in, request); err != nil {
@@ -43,8 +43,14 @@ func (c *Catalog) syncOperations(_ context.Context, caller router.Caller, in *wi
 		declared[name] = spec
 	}
 
-	// 2. 同一次加锁核对 Session 并发布，避免迟到请求写入新代次。
-	if !c.router.SetOperations(caller, declared) {
+	// 2. 在同一目录锁内核对 Session、发布并持久化，失败时回滚内存目录。
+	current, err := c.router.SetOperations(caller, declared, func() error {
+		return c.store.Component.ReplaceOperations(ctx, caller.PluginID, request.GetOperations())
+	})
+	if err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "persist operation declarations: "+err.Error())
+	}
+	if !current {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "operation provider session is no longer current")
 	}
 

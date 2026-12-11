@@ -3,16 +3,19 @@ package router
 import (
 	"slices"
 
+	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"google.golang.org/protobuf/proto"
 )
 
 type routeSnapshot struct {
-	generationID string
-	routes       []*pb.RouteDescriptor
-	session      *pluginSession // 只保留已加载文案；派发仍须重新取得当前 Caller。
-	committed    bool
-	operations   *operationDirectory // 同代次的 Session 与休眠快照共用，由 Router.mu 保护。
+	generationID  string
+	routes        []*pb.RouteDescriptor
+	session       *pluginSession // 派发仍须重新取得当前 Caller。
+	messages      *i18n.Catalog
+	defaultLocale string
+	committed     bool
+	operations    *operationDirectory // 同代次的 Session 与休眠快照共用，由 Router.mu 保护。
 }
 
 // SetRouteSnapshot 发布已提交代次的路由定位数据，Session 绑定保持不变。
@@ -23,14 +26,40 @@ func (r *Router) SetRouteSnapshot(pluginID, generationID string, routes []*pb.Ro
 	defer r.mu.Unlock()
 	if previous := r.snapshots[pluginID]; previous.generationID == generationID {
 		snapshot.operations = previous.operations
+		snapshot.messages, snapshot.defaultLocale = previous.messages, previous.defaultLocale
 	}
 
 	if session := r.plugins[pluginID]; session != nil && session.caller.GenerationID == generationID {
 		snapshot.session = session
 		snapshot.operations = session.operations
+		snapshot.messages, snapshot.defaultLocale = session.plugin.Messages(), session.plugin.DefaultLocale()
 	}
 	r.snapshots[pluginID] = snapshot
 	r.rebuildCommands()
+}
+
+// SetSnapshotCatalog 发布休眠路由独立持有的只读文案目录与默认语言，并刷新命令索引。
+func (r *Router) SetSnapshotCatalog(pluginID string, catalog *i18n.Catalog, defaultLocale string) {
+	defer r.scheduleCommandSync()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	snapshot := r.snapshots[pluginID]
+	snapshot.messages, snapshot.defaultLocale = catalog, defaultLocale
+	r.snapshots[pluginID] = snapshot
+	r.rebuildCommands()
+}
+
+// HydrateOperations 把持久化声明发布到休眠快照，操作键与策略保持原值。
+func (r *Router) HydrateOperations(pluginID string, specs []*pb.ToolOperationSpec) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	snapshot := r.snapshots[pluginID]
+	declared := make(map[string]*pb.ToolOperationSpec, len(specs))
+	for _, spec := range specs {
+		declared[spec.GetName()] = proto.CloneOf(spec)
+	}
+	snapshot.operations = &operationDirectory{declared: declared}
+	r.snapshots[pluginID] = snapshot
 }
 
 // RouteSnapshot 返回供定位的代次与路由副本，无论该插件是否有活 Session。
@@ -64,7 +93,7 @@ func (r *Router) routeSourcesLocked() map[string]routeSnapshot {
 	}
 	for id, session := range r.plugins {
 		if _, ok := sources[id]; !ok && session.plugin.Activated() {
-			sources[id] = routeSnapshot{generationID: session.caller.GenerationID, routes: session.plugin.Routes(), session: session}
+			sources[id] = routeSnapshot{generationID: session.caller.GenerationID, routes: session.plugin.Routes(), session: session, messages: session.plugin.Messages(), defaultLocale: session.plugin.DefaultLocale()}
 		}
 	}
 	return sources

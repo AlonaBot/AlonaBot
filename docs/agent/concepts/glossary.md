@@ -10,6 +10,8 @@
 | 独立 Bot | 由 `adapter.NewBot` 在宿主进程中直接启动的单个 Adapter 实例。 |
 | Session | Core 与一个插件进程之间的一次认证连接 |
 | Generation（代次） | 插件程序、配置与数据的一次已提交组合 |
+| 休眠水合（Suspended Hydration） | Core 重启时校验已安装包与已提交路由快照，恢复文案、动态操作目录及调度计时器，保持组件 SUSPENDED；请求或任务到期后按需唤醒。 |
+| 操作策略键（Tool Operation Key） | 组件 ID 与完整操作名组成的持久策略身份，例如组件下的 `agent/shell` 或 `mcp/server/tool`；展示名称变化时保持该身份。 |
 | 官方组件、预装组件 | ID 与独立仓库来源登记在 `official.yaml` 的组件 / 其中登记在 `preinstall.yaml`、随整合发行收录并在首次启动时安装启用的组件 |
 | SID | 会话字符串，格式为 `实例:类型:会话ID[#话题]`。 |
 | Target、Actor | 发送目标 / 事件触发者，定义见 [identity.proto](../../../contracts/proto/alonabot/v1/identity.proto) |

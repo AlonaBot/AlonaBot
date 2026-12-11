@@ -122,7 +122,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		{"demo", "echo", []string{"tool"}, "allow", "inherit", "read_only"},
 		{"demo", "mcp/fs/write", []string{"operation"}, "allow", "deny", "destructive"},
 		{"demo", "shared", []string{"tool", "operation"}, "allow", "deny", "write"},
-		{"demo", "stale", []string{}, "inherit", "allow", "unspecified"},
+		{"demo", "stale", []string{}, "unknown", "allow", "unspecified"},
 	}
 	check(want)
 	check(want)
@@ -148,8 +148,8 @@ func TestToolPolicyIdentities(t *testing.T) {
 
 	routes.Detach("demo")
 	check([]policyRow{
-		{"demo", "mcp/fs/write", []string{}, "inherit", "deny", "unspecified"},
-		{"demo", "stale", []string{}, "inherit", "allow", "unspecified"},
+		{"demo", "mcp/fs/write", []string{}, "unknown", "deny", "unspecified"},
+		{"demo", "stale", []string{}, "unknown", "allow", "unspecified"},
 	})
 	if raw := request(http.MethodGet, profilePath, ""); strings.TrimSpace(string(raw)) != `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"},{"tool":"demo/shared","policy":"allow"}]}` {
 		t.Fatalf("independent profile identities: %s", raw)

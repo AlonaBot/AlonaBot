@@ -190,6 +190,7 @@ func (r *Router) Attach(p Plugin, c Caller) {
 
 		snapshot.session = session
 		snapshot.operations = session.operations
+		snapshot.messages, snapshot.defaultLocale = p.Messages(), p.DefaultLocale()
 		r.snapshots[id] = snapshot
 	}
 	r.rebuildCommands()
@@ -359,20 +360,22 @@ type candidate struct {
 	committed    bool   // 来自已提交快照。唤醒后的快照缺失时拒绝调用。
 	route        *pb.RouteDescriptor
 	names        [][]string // 路径命令匹配时从同一索引快照取得的生效命令名
+	catalog      *i18n.Catalog
+	locale       string
 }
 
-// messages 返回候选 Session 的文案目录，尚未绑定 Session 时返回 nil。
+// messages 返回候选快照的文案目录，在线绑定沿用 Session 文案。
 func (c candidate) messages() *i18n.Catalog {
 	if c.pluginSession == nil {
-		return nil
+		return c.catalog
 	}
 	return c.plugin.Messages()
 }
 
-// defaultLocale 返回候选 Session 的默认语言，尚未绑定时返回空串。
+// defaultLocale 返回候选快照的默认语言，在线绑定沿用 Session 语言。
 func (c candidate) defaultLocale() string {
 	if c.pluginSession == nil {
-		return ""
+		return c.locale
 	}
 	return c.plugin.DefaultLocale()
 }
@@ -387,7 +390,7 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 	for id, source := range sources {
 		for _, route := range source.routes {
 			if route.GetKind() == pb.RouteKind_ROUTE_KIND_EVENT && slices.Contains(route.GetEvent().GetEventTypeFilter(), ev.GetEventType()) {
-				candidates = append(candidates, candidate{pluginSession: source.session, pluginID: id, generationID: source.generationID, committed: source.committed, route: route})
+				candidates = append(candidates, candidate{pluginSession: source.session, pluginID: id, generationID: source.generationID, committed: source.committed, route: route, catalog: source.messages, locale: source.defaultLocale})
 			}
 		}
 	}

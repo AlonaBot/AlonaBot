@@ -32,7 +32,7 @@ func (s *Scheduler) Services(m *router.Mux, current func(router.Caller) (router.
 			defer s.mu.Unlock()
 			p, ok := current(c)
 			plugin := s.plugins[c.PluginID]
-			if !ok || !p.Activated() || s.closed || plugin == nil || plugin.current == nil || !plugin.current.plugin.Activated() || !sameRoutes(p, plugin.current.plugin) {
+			if !ok || !p.Activated() || s.closed || plugin == nil || plugin.current == nil || plugin.current.suspended || !plugin.current.plugin.Activated() || !sameRoutes(p, plugin.current.plugin) {
 				return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "task services require the current activated Session")
 			}
 			switch in.Target {

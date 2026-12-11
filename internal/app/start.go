@@ -753,17 +753,35 @@ func (c *Core) restoreInstalled(ctx context.Context, installs []component.Instal
 		if err != nil {
 			return err
 		}
-		recovering := false
+		// 已提交的 Active Journal 继续保留恢复失败诊断，未完成的 Journal 另行阻止休眠水合。
+		recovering, unfinished := false, false
 		for _, record := range recovery {
-			if record.PluginID != install.PluginID || record.Phase == "cleaned" {
+			if record.PluginID != install.PluginID || record.Phase == component.JournalCleaned {
 				continue
 			}
-			if record.Phase != "committed" || record.NewGeneration == active {
+			unfinished = unfinished || record.Unfinished()
+			if record.Phase != component.JournalCommitted || record.NewGeneration == active {
 				recovering = true
 			}
 		}
 		if recovering && active == "" {
 			continue // 首装未提交时保留未激活状态。
+		}
+		if install.UsesRouteSnapshot() && active != "" && !unfinished {
+			status, err := c.store.Component.RuntimeStatus(ctx, install.PluginID)
+			if err != nil {
+				return err
+			}
+			if status.State == component.RuntimeSuspended {
+				kept, err := componentsRuntime.RestoreSuspended(ctx, install)
+				if err != nil {
+					slog.Error(fmt.Sprintf("Failed to restore suspended component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "generation_id", active, "error", err)
+					continue
+				}
+				if kept {
+					continue
+				}
+			}
 		}
 		recoverFailure := recovering || active != "" && install.UsesRouteSnapshot()
 		err = componentsRuntime.Restore(ctx, install, recoverFailure)

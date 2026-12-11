@@ -36,7 +36,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 		entries, err := s.opt.Tools.Policies(r.Context())
 		result := make([]toolPolicy, 0, len(entries))
 		for _, entry := range entries {
-			result = append(result, toolPolicy{entry.PluginID, entry.Service, entry.Identities, toolPolicyName(entry.Default), toolPolicyName(entry.Override), toolEffectName(entry.Effect)})
+			result = append(result, toolPolicy{entry.PluginID, entry.Service, entry.Identities, toolDefaultPolicyName(entry.Default), toolPolicyName(entry.Override), toolEffectName(entry.Effect)})
 		}
 		respond(w, struct {
 			Policies []toolPolicy `json:"policies"`
@@ -156,7 +156,15 @@ func toolEffectName(value pb.ToolEffect) string {
 	}
 }
 
-// toolPolicyName 将协议中的工具策略转换为管理 API 名称。
+// toolDefaultPolicyName 将未声明的默认策略标为 unknown，其余返回声明值。
+func toolDefaultPolicyName(value pb.ToolPolicy) string {
+	if value == pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED {
+		return "unknown"
+	}
+	return toolPolicyName(value)
+}
+
+// toolPolicyName 将工具策略覆盖转换为管理 API 名称，未覆盖时返回 inherit。
 func toolPolicyName(value pb.ToolPolicy) string {
 	switch value {
 	case pb.ToolPolicy_TOOL_POLICY_ALLOW:
