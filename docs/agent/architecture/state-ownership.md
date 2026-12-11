@@ -1,5 +1,7 @@
 # 状态归属
 
+`state.sqlite` 的表名、字段及键约束见[Core 状态库数据字典](state-tables.md)。
+
 | 状态 | 唯一所有者 |
 | --- | --- |
 | `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置与 PRAGMA、只读预检、文件权限、数据库日志、事务入口和共用错误及列名归 `state/database`。迁移列表、历史表模型和数据转换归 `state/migration` |
