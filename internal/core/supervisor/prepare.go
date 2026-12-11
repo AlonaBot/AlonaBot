@@ -113,7 +113,6 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 	}
 
 	// ACTIVATED 已应用后才开放 HTTP 与定时任务，绑定顺序保证首个 tick 可以访问 HTTP。
-	activatedAt := time.Now()
 	running := p.makeRunning(in)
 	p.running = running
 	plugin := router.FromInstance(in)
@@ -125,7 +124,7 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 		spec.HTTP.Bind(spec.PluginID, in.GenerationID, in.HTTPListener, in.HTTPProxyToken, in.Routes, spec.Role)
 	}
 	if spec.Scheduler != nil {
-		if err := spec.Scheduler.Attach(ctx, plugin, activatedAt); err != nil {
+		if err := spec.Scheduler.Attach(ctx, plugin, spec.Scheduler.Now()); err != nil {
 			if spec.HTTP != nil && in.HTTPListener != nil {
 				spec.HTTP.Unbind(spec.PluginID, in.GenerationID, in.HTTPProxyToken)
 			}

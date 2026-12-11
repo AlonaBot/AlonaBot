@@ -1,6 +1,6 @@
 // Command commentcheck 检查 Go 源码的注释格式：step 注释的编号与空行，以及文档注释的写法。
 //
-// 用法：commentcheck [-fix] [file|dir]...，不给路径时检查当前目录。
+// 用法：commentcheck [-fix] [file|dir]...，不给路径时检查当前目录；目录可带 /... 后缀。
 //
 // step 注释指函数体内独占一行、以 `// N. ` 开头的注释，其后紧接的整行注释算作它的续行。规则：
 //   - step 注释前空一行；上一行以 `{`、`(` 或标签冒号（case、default、goto 标签）结尾时不空。
@@ -80,6 +80,7 @@ func main() {
 func goFiles(args []string) ([]string, error) {
 	var files []string
 	for _, arg := range args {
+		arg = strings.TrimSuffix(arg, "/...")
 		info, err := os.Stat(arg)
 		if err != nil {
 			return nil, err

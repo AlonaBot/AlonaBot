@@ -44,6 +44,9 @@ var v060Schema string
 //go:embed migrations/0005_v0.6.0_finish.sql
 var v060Finish string
 
+//go:embed migrations/0006_plugin_operations.sql
+var pluginOperationsSchema string
+
 // migration 将一个版本的 SQL 与可选的 Go 数据转换放在同一迁移项中。
 type migration struct {
 	schema  string
@@ -58,6 +61,7 @@ var migrations = []migration{
 	{schema: profileSessionAccessSchema},
 	{schema: configRevisionSchema},
 	{schema: v060Schema, convert: migrateSessionAddresses},
+	{schema: pluginOperationsSchema},
 }
 
 // Apply 在同一事务内执行待应用的迁移，新库从版本 0 开始。

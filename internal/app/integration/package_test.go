@@ -27,7 +27,9 @@ func installedPlugin(id string) (*sdk.Plugin, componentresources.Resources) {
 	case remoteID:
 		return remotePlugin(), noteResources()
 	case sleeperID:
-		return sleeperPlugin(), noteResources()
+		resources := noteResources()
+		resources.I18n = map[string][]byte{"zh-CN.json": []byte(`{"commands":{"nudge":{"description":"唤醒组件"}}}`)}
+		return sleeperPlugin(), resources
 	case ledgerID:
 		return ledgerPlugin(), componentresources.Resources{ConfigSchema: []byte(ledgerSchema)}
 	case originalAgentID, replacementAgentID:
@@ -69,8 +71,12 @@ func nativeFiles(id, version string, lines ...string) map[string][]byte {
 	}
 	binary, info := testBinary()
 	files := map[string][]byte{"plugin.yaml": projectManifest(id, version, append(fields, lines...)...), "bin/component": binary, "build-info": []byte(info)}
-	if _, resources := installedPlugin(id); resources.ConfigSchema != nil {
+	_, resources := installedPlugin(id)
+	if resources.ConfigSchema != nil {
 		files["plugin_config_schema.json"] = resources.ConfigSchema
+	}
+	for name, raw := range resources.I18n {
+		files["i18n/"+name] = raw
 	}
 	return files
 }

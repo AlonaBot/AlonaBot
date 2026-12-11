@@ -9,6 +9,17 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// AttachSuspended 恢复已提交休眠代次的持久计划，丢弃过期一次性任务并保留到期唤醒交付。
+func (s *Scheduler) AttachSuspended(ctx context.Context, pluginID, generationID string, routes []*pb.RouteDescriptor) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil
+	}
+	reg := &registration{routes: routes, generation: generationID, suspended: true}
+	return s.attachRoutes(ctx, pluginID, reg, s.now())
+}
+
 // Suspend 撤销正常空闲停止的交付绑定，保留计划、到期队列与未来定时器。
 // 调用方已经取得 IDLE 停止权；运行状态仍由 Supervisor 写入。
 func (s *Scheduler) Suspend(pluginID string) {
@@ -20,8 +31,7 @@ func (s *Scheduler) Suspend(pluginID string) {
 }
 
 // equalRoutes 按注册顺序比较两组路由的协议值，允许不同 Session 的等值快照。
-func equalRoutes(a, b router.Plugin) bool {
-	x, y := a.Routes(), b.Routes()
+func equalRoutes(x, y []*pb.RouteDescriptor) bool {
 	if len(x) != len(y) {
 		return false
 	}

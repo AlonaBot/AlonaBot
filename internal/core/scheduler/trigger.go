@@ -29,7 +29,7 @@ func (q *queuedTask) reject(err error) {
 // triggerPlugin 返回当前可接收手动触发的组件注册。
 func (s *Scheduler) triggerPlugin(pluginID string) (*pluginJobs, error) {
 	plugin := s.plugins[pluginID]
-	if s.closed || plugin == nil || plugin.current == nil || !plugin.current.plugin.Activated() {
+	if s.closed || plugin == nil || plugin.current == nil || plugin.current.suspended || !plugin.current.plugin.Activated() {
 		return nil, triggerError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin is not activated")
 	}
 	return plugin, nil
