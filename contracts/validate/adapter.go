@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -222,7 +223,7 @@ func Capabilities(capabilities []*pb.Capability) error {
 		if limit == nil {
 			continue
 		}
-		if capability.GetName() != "message.send" || !capability.GetSupported() || limit.Max == 0 {
+		if capability.GetName() != adapterops.SendCapability || !capability.GetSupported() || limit.Max == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "text_limit requires supported message.send and a positive max")
 		}
 		switch limit.Unit {

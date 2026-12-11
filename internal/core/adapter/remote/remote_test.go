@@ -1484,7 +1484,7 @@ const streamFixtureTrigger = "start"
 // streamCapabilities 让 REGISTER 与实例返回同一份 UTF-16 限额。
 func streamCapabilities() []message.Capability {
 	return []message.Capability{
-		{Name: "message.send", Version: 1, Supported: true, TextLimit: &message.TextLimit{Max: 6, Unit: message.TextUTF16CodeUnits}},
+		{Name: message.SendCapability, Version: 1, Supported: true, TextLimit: &message.TextLimit{Max: 6, Unit: message.TextUTF16CodeUnits}},
 		{Name: "message.edit", Version: 1, Supported: true},
 	}
 }
@@ -1571,7 +1571,7 @@ func TestRemoteStream(t *testing.T) {
 	defer running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE)
 	capabilities := running.Instance.Adapter.Capabilities
 	if !slices.ContainsFunc(capabilities, func(c *pb.Capability) bool {
-		return c.Name == "message.send" && c.GetTextLimit().GetMax() == 6 && c.GetTextLimit().GetUnit() == pb.TextUnit_TEXT_UNIT_UTF16_CODE_UNITS
+		return c.Name == message.SendCapability && c.GetTextLimit().GetMax() == 6 && c.GetTextLimit().GetUnit() == pb.TextUnit_TEXT_UNIT_UTF16_CODE_UNITS
 	}) {
 		t.Fatalf("REGISTER capabilities=%v", capabilities)
 	}
@@ -2008,17 +2008,17 @@ func TestChatDirectory(t *testing.T) {
 	check := func(field, search, chatID, title, chatType string) {
 		t.Helper()
 		page, err := service.Query(ctx, spec.PluginID, options.ConfigSchema, field, options.Query{Search: search})
-		want := options.Option{Value: string(message.SID("one", map[string]message.ChatType{"group": message.ChatGroup, "private": message.ChatPrivate}[chatType], chatID, "")), Label: title, Description: "loop " + chatType}
+		want := options.Option{Value: string(message.SID("one", map[string]message.ChatType{message.ChatNameGroup: message.ChatGroup, message.ChatNamePrivate: message.ChatPrivate}[chatType], chatID, "")), Label: title, Description: "loop " + chatType}
 		if err != nil || page.More || !reflect.DeepEqual(page.Options, []options.Option{want}) {
 			t.Fatalf("field=%s search=%s page=%+v error=%v", field, search, page, err)
 		}
 	}
-	check("all", "gArDeN gRoUp", "group#%", "Garden Group", "group")
-	check("all", "garden person", "person", "Garden Person", "private")
-	check("group", "garden", "group#%", "Garden Group", "group")
-	check("private", "garden", "person", "Garden Person", "private")
+	check("all", "gArDeN gRoUp", "group#%", "Garden Group", message.ChatNameGroup)
+	check("all", "garden person", "person", "Garden Person", message.ChatNamePrivate)
+	check("group", "garden", "group#%", "Garden Group", message.ChatNameGroup)
+	check("private", "garden", "person", "Garden Person", message.ChatNamePrivate)
 	send("group:group#%", "without-title")
-	check("all", "garden group", "group#%", "Garden Group", "group")
+	check("all", "garden group", "group#%", "Garden Group", message.ChatNameGroup)
 }
 
 // TestOptionSources 通过真实插件进程、Session、Router 和 Broker 查询配置字段的选项。

@@ -1,5 +1,9 @@
 # Unreleased
 
+## Added
+
+- Component developers can use constants from `sdk/message` for the message-sending capability, chat scene names, and the `send_message` media sources and part fields ([#436](https://github.com/AlonaBot/AlonaBot/pull/436)).
+
 ## Changed
 
 - `GET /api/v2/tools/policies` now returns `default: "unknown"` when no default policy is declared. API clients should display this as undeclared; `override: "inherit"` continues to indicate no override.

@@ -32,6 +32,19 @@ const (
 	SourceInlineBase64 MediaSourceName = contractmessage.SourceInlineBase64
 	// SourcePlatformFile identifies a platform file handle prepared by Core.
 	SourcePlatformFile MediaSourceName = contractmessage.SourcePlatformFile
+	// SourceAttachment identifies an incoming attachment in the send_message schema.
+	SourceAttachment MediaSourceName = contractmessage.SourceAttachment
+	// SourceLocalPath identifies a local file path in the send_message schema.
+	SourceLocalPath MediaSourceName = contractmessage.SourceLocalPath
+)
+
+const (
+	// PartFieldType names the send_message field that identifies a part's format.
+	PartFieldType = "type"
+	// PartFieldVersion names the send_message field for an extension part's schema version.
+	PartFieldVersion = "version"
+	// PartFieldPayload names the send_message field for an extension part's payload.
+	PartFieldPayload = "payload"
 )
 
 // MessageFormat describes a standard segment or a versioned adapter extension.
@@ -74,7 +87,8 @@ func StandardFormats() []MessageFormat {
 	}
 	array := func(items any) map[string]any { return map[string]any{"type": "array", "items": items, "minItems": 1} }
 	var sources []any
-	for _, name := range []string{string(SourceHTTPSURL), string(SourceMediaRef), "attachment", "local_path"} {
+	for _, sourceName := range []MediaSourceName{SourceHTTPSURL, SourceMediaRef, SourceAttachment, SourceLocalPath} {
+		name := string(sourceName)
 		sources = append(sources, object(map[string]any{name: text}, name))
 	}
 	source := map[string]any{"oneOf": sources}
@@ -107,15 +121,15 @@ func StandardFormats() []MessageFormat {
 	// 2. Build the shared set of part schemas for recursive forward nodes.
 	var alternatives []any
 	for _, part := range parts {
-		part.fields["type"] = map[string]any{"const": part.format.Key().Name}
-		alternatives = append(alternatives, object(part.fields, append([]string{"type"}, part.required...)...))
+		part.fields[PartFieldType] = map[string]any{"const": part.format.Key().Name}
+		alternatives = append(alternatives, object(part.fields, append([]string{PartFieldType}, part.required...)...))
 	}
 	// The target's declarations select valid extension names and versions. This schema describes the common envelope.
 	alternatives = append(alternatives, object(map[string]any{
-		"type":    map[string]any{"type": "string", "description": "A declared extension name from get_message_format"},
-		"version": map[string]any{"type": "integer", "minimum": 1},
-		"payload": map[string]any{"type": "object"},
-	}, "type", "version", "payload"))
+		PartFieldType:    map[string]any{"type": "string", "description": "A declared extension name from get_message_format"},
+		PartFieldVersion: map[string]any{"type": "integer", "minimum": 1},
+		PartFieldPayload: map[string]any{"type": "object"},
+	}, PartFieldType, PartFieldVersion, PartFieldPayload))
 
 	// 3. Encode each format's schema and a full send_message example.
 	out := make([]MessageFormat, 0, len(parts))
@@ -123,7 +137,7 @@ func StandardFormats() []MessageFormat {
 		schema := alternatives[i].(map[string]any)
 		if part.format == StandardForward {
 			// Keep the root separate from the recursive definition to avoid creating a Go map cycle.
-			schema = object(part.fields, "type", "nodes")
+			schema = object(part.fields, PartFieldType, "nodes")
 			schema["$defs"] = map[string]any{"part": map[string]any{"oneOf": alternatives}}
 		}
 

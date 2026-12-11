@@ -9,6 +9,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -302,7 +303,7 @@ func hasReference(chain *pb.MessageChain) bool {
 // replyTooLong 按实例 message.send 的既有计量单位核对文本和自动提及，通用 Markdown 留给专属策略。
 func replyTooLong(instance adapter.Instance, chain *pb.MessageChain) bool {
 	for _, capability := range instance.Capabilities() {
-		if capability.GetName() != "message.send" || !capability.GetSupported() || capability.GetTextLimit() == nil {
+		if capability.GetName() != adapterops.SendCapability || !capability.GetSupported() || capability.GetTextLimit() == nil {
 			continue
 		}
 		limit := capability.TextLimit

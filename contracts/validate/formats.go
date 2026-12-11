@@ -6,6 +6,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
@@ -14,7 +15,7 @@ import (
 func FormatCapability(name string) string {
 	switch name {
 	case "text":
-		return "message.send"
+		return adapterops.SendCapability
 	case "quote":
 		return "message.reference"
 	default:

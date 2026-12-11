@@ -1,5 +1,9 @@
 # 未发布
 
+## Added
+
+- 组件开发者可用 `sdk/message` 的常量匹配消息发送能力、会话场景，以及 `send_message` 的媒体来源和 part 字段 ([#436](https://github.com/AlonaBot/AlonaBot/pull/436))。
+
 ## Changed
 
 - 工具策略接口 `GET /api/v2/tools/policies` 在缺少默认策略声明时返回 `default: "unknown"`；接口调用方应将其展示为未声明，`override: "inherit"` 继续表示未设置覆盖。

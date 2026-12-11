@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/message/summary"
@@ -30,11 +31,11 @@ func (r *Router) logEvent(ctx context.Context, event *pb.Event) {
 	chatType, title := r.summaryChat(ctx, event.GetTarget())
 	switch event.GetChatType() {
 	case pb.ChatType_CHAT_TYPE_PRIVATE:
-		chatType = "private"
+		chatType = message.ChatNamePrivate
 	case pb.ChatType_CHAT_TYPE_GROUP:
-		chatType = "group"
+		chatType = message.ChatNameGroup
 	case pb.ChatType_CHAT_TYPE_CHANNEL:
-		chatType = "channel"
+		chatType = message.ChatNameChannel
 	}
 	if event.GetChatTitle() != "" {
 		title = event.GetChatTitle()
