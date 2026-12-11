@@ -4,7 +4,7 @@
 
 认证后的旧主版本握手返回 `FAILED_PRECONDITION: protocol major version mismatch`，拒绝帧采用对端主版本以供旧 SDK 解码；已建立 Session 的主版本校验保持严格。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，Core 和所有组件须配套构建。
 
-打包从目标构建所用 SDK 的 `sdkOffer` 提取主版本和必需能力。Core 在进程启动和读取路由快照前校验包清单的声明，Session 握手继续核对双方实际支持的版本与能力。升级及拒绝行为见[组件协议与升级](../reference/management/install.md#组件协议与升级)。
+打包从目标构建所用 SDK 的 `sdkOffer` 提取主版本和必需能力。Core 在进程启动和读取路由快照前校验包清单的声明，Session 握手继续核对双方实际支持的版本与能力。升级及拒绝行为见[组件协议与升级](../reference/management/installation.md#组件协议与升级)。
 
 TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope。长度不含前缀，须为 1～4,194,304 字节。零长度、超限、截断或无法解码的帧使 Session 失败，读取端不猜测下一帧边界。每条连接只有一个 writer。Core 持有回环 TCP listener（`127.0.0.1:0`）直到结束。每次启动组件创建新 Session 与 32 字节 secret；认证恒时核对 secret，并核对身份、digest 和协议版本。stdio 的 stdin/stdout 传输协议帧，stderr 输出日志。Bootstrap 中的秘密、配置、数据库及 HTTP 凭据须留在日志之外。
 

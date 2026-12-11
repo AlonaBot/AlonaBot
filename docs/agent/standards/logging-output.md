@@ -1,5 +1,8 @@
 # 日志与程序输出
 
+本页规定日志的获取方式、级别使用与程序输出的语言，面向编写 Core、SDK 与示例代码的贡献者。
+更新时机：日志接口、级别约定或输出语言规则变化时。
+
 ## 日志用默认 Logger，依赖显式传递
 
 Core 通过 Go 标准库 `log/slog` 的进程默认 Logger 接收日志。已登记的调用写入所属 Core 的出口，字段、格式和级别见[日志说明](../reference/management/settings.md#core-设置与-http-入口)。

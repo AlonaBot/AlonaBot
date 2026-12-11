@@ -9,7 +9,7 @@ A lightweight, cross-platform chatbot framework in Go. / 轻量级、跨平台�
 | Develop components / 开发组件 | [Plugin guide](https://alonabot.github.io/en/docs/tutorial/project) | [插件开发指南](https://alonabot.github.io/docs/tutorial/project) |
 | Contribute and follow coding rules / 贡献与编码规则 | [Contributing](https://github.com/AlonaBot/AlonaBot/blob/main/CONTRIBUTING.md) | [贡献指南](https://github.com/AlonaBot/AlonaBot/blob/main/CONTRIBUTING.zh-CN.md) |
 
-- [Documentation index / 完整文档](https://github.com/AlonaBot/AlonaBot/blob/main/docs/index.md)
+- [Documentation index / 完整文档](https://github.com/AlonaBot/AlonaBot/blob/main/docs/README.md)
 - [Runnable examples / 可运行示例](https://github.com/AlonaBot/AlonaBot/tree/main/examples/plugins)
 - [Maintainer documentation (Simplified Chinese) / 中文维护文档](https://github.com/AlonaBot/AlonaBot/blob/main/docs/agent/README.md)
 - [Discussions / 讨论区](https://github.com/AlonaBot/AlonaBot/discussions)

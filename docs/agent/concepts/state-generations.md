@@ -17,6 +17,6 @@
 
 普通重启、休眠唤醒与 Core 恢复读取当前确认的生效配置。回滚恢复保留代次的初始配置与数据：G1 首次使用 A、热更新为 B、再由 G2 替换后，回滚 G1 恢复 A。
 
-**安装**：组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../reference/management/install.md#组件安装)）。
+**安装**：组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../reference/management/installation.md#组件安装)）。
 
 **为什么**：更新失败时能回到一个完整、自洽的旧状态，而不是「程序是新的、数据迁移了一半」。Core 状态库的结构变化按顺序追加迁移，规则见[编码规范「版本与兼容性」](../standards/compatibility.md#版本与兼容性)。

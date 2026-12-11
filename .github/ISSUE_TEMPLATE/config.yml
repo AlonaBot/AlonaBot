@@ -11,5 +11,5 @@ contact_links:
     url: https://github.com/AlonaBot/AlonaBot/wiki
     about: 按使用、插件开发和贡献任务查找文档。
   - name: 文档 / Documentation
-    url: https://github.com/AlonaBot/AlonaBot/blob/main/docs/index.md
+    url: https://github.com/AlonaBot/AlonaBot/blob/main/README.md
     about: 查找使用指南、组件开发教程和中文维护文档。Find usage, component development and maintainer documentation.

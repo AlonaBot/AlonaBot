@@ -28,7 +28,7 @@ Create a focused branch from the latest main. Fork contributors should first syn
 
 - Update generator sources and regenerate their outputs.
 - Update affected callers, examples and guides with behavior changes. For database, process lifecycle and public protocol changes, describe failure handling and recovery.
-- Public dependency scope and linking costs are documented in [dependency management](docs/agent/development/dependencies.md#依赖管理).
+- Public dependency scope and linking costs are documented in [dependency management](docs/agent/development/dependency-approval.md#依赖管理).
 
 ## Install commit hooks
 

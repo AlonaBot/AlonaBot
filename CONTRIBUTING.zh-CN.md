@@ -28,7 +28,7 @@
 
 - 修改生成源后重新生成产物。
 - 行为变更同步受影响调用方、示例与指南；数据库、进程生命周期和公开协议变更说明失败处理与恢复方法。
-- 现有依赖范围及链接开销见[依赖管理](docs/agent/development/dependencies.md#依赖管理)。
+- 现有依赖范围及链接开销见[依赖管理](docs/agent/development/dependency-approval.md#依赖管理)。
 
 ## 安装提交钩子
 
