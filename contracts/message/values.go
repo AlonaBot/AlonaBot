@@ -30,4 +30,8 @@ const (
 	SourceInlineBase64 MediaSourceName = "inline_base64"
 	// SourcePlatformFile 读取平台文件。
 	SourcePlatformFile MediaSourceName = "platform_file"
+	// SourceAttachment 引用 send_message 工具中的入站附件。
+	SourceAttachment MediaSourceName = "attachment"
+	// SourceLocalPath 引用 send_message 工具中的本地文件路径。
+	SourceLocalPath MediaSourceName = "local_path"
 )

@@ -9,7 +9,18 @@ import (
 
 var sessionEscape = strings.NewReplacer("%", "%25", "#", "%23")
 
-var chatTypes = [...]string{"other", "private", "group", "channel"}
+const (
+	// ChatNameOther 表示未指定类型的会话。
+	ChatNameOther = "other"
+	// ChatNamePrivate 表示私聊会话。
+	ChatNamePrivate = "private"
+	// ChatNameGroup 表示群聊会话。
+	ChatNameGroup = "group"
+	// ChatNameChannel 表示频道会话。
+	ChatNameChannel = "channel"
+)
+
+var chatTypes = [...]string{ChatNameOther, ChatNamePrivate, ChatNameGroup, ChatNameChannel}
 
 // SID 拼接实例、类型与会话，转义聊天和话题的保留字符；空话题省略。
 // 非法类型返回无法通过 ParseSID 校验的字符串。
@@ -34,12 +45,12 @@ func ParseSID(sid string) (string, pb.ChatType, string, string, error) {
 	}
 	var chatType pb.ChatType
 	switch typeName {
-	case "other":
-	case "private":
+	case ChatNameOther:
+	case ChatNamePrivate:
 		chatType = pb.ChatType_CHAT_TYPE_PRIVATE
-	case "group":
+	case ChatNameGroup:
 		chatType = pb.ChatType_CHAT_TYPE_GROUP
-	case "channel":
+	case ChatNameChannel:
 		chatType = pb.ChatType_CHAT_TYPE_CHANNEL
 	default:
 		return "", 0, "", "", invalid

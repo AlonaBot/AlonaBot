@@ -109,7 +109,7 @@ Core 在调用事件路由前判断 `MessageBuilder.Filter`，插件进程在执
 
 `send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`GetMessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
 
-会话 SID 使用 `实例:类型:会话ID[#话题]`。给某个用户发私聊时，用 `message.SID(c.Instance(), message.ChatPrivate, userID, "")` 构造目标。平台动作的目标可以是 SID 或实例名，空串按动作声明选当前会话或账号。没有当前账号的后台账号动作可使用 `default_instance`。
+会话 SID 使用 `实例:类型:会话ID[#话题]`。给某个用户发私聊时，用 `message.SID(c.Instance(), message.ChatPrivate, userID, "")` 构造目标。读取旧存储中的场景字符串时，可用 `message.ChatNameOther`、`message.ChatNamePrivate`、`message.ChatNameGroup`、`message.ChatNameChannel` 匹配场景。平台动作的目标可以是 SID 或实例名，空串按动作声明选当前会话或账号。没有当前账号的后台账号动作可使用 `default_instance`。
 
 读取当前消息时，命令、消息、正则、会话入站 Hook 和延续 Context 支持 `c.GetSegments[message.ImageSegment]()` 等类型筛选。读取引用和转发见[入站引用](../reference/agent/inbound-references.md)。
 

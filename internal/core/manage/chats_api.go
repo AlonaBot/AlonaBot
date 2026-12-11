@@ -44,7 +44,7 @@ func (s *Service) chats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	chatType := query.Get("chat_type")
-	if chatType != "" && chatType != "private" && chatType != "group" && chatType != "channel" && chatType != "other" {
+	if chatType != "" && chatType != message.ChatNamePrivate && chatType != message.ChatNameGroup && chatType != message.ChatNameChannel && chatType != message.ChatNameOther {
 		respond(w, nil, invalid("unknown chat_type"))
 		return
 	}

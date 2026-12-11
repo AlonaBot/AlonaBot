@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
@@ -52,7 +53,7 @@ func Target(target *pb.Target, chatType, title string) string {
 	if chatType == "" {
 		chatType = typeName
 	}
-	if chatType == "" || chatType == "other" {
+	if chatType == "" || chatType == message.ChatNameOther {
 		chatType = "chat"
 	}
 	text := chatType + " " + identity(title, chatID)
@@ -138,7 +139,7 @@ func media(name string, milliseconds *uint64) string {
 
 // Event 返回入站事件的消息摘要；chatType 与 title 来自会话目录或事件元数据。
 func Event(event *pb.Event, chatType, title string, show bool) string {
-	if chatType == "private" && title == "" {
+	if chatType == message.ChatNamePrivate && title == "" {
 		title = event.GetActor().GetDisplayName()
 	}
 	prefix := Target(event.GetTarget(), chatType, title)
@@ -155,7 +156,7 @@ func Event(event *pb.Event, chatType, title string, show bool) string {
 		actorID, actorName = member.GetMemberExternalUserId(), ""
 	}
 
-	if actorID != "" && chatType != "private" {
+	if actorID != "" && chatType != message.ChatNamePrivate {
 		if prefix != "" {
 			prefix += " · " + identity(actorName, actorID)
 		} else {

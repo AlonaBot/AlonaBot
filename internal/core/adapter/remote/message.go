@@ -43,7 +43,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 			if capability.Name == capabilityName && !capability.Supported {
 				format.Status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
 			}
-			if p.opt.FixtureCapabilities && format.TextLimit == nil && capability.Name == "message.send" && capability.TextLimit != nil && (format.Name == "text" || format.Name == "markdown") {
+			if p.opt.FixtureCapabilities && format.TextLimit == nil && capability.Name == adapterops.SendCapability && capability.TextLimit != nil && (format.Name == "text" || format.Name == "markdown") {
 				format.TextLimit = proto.CloneOf(capability.TextLimit)
 			}
 		}
@@ -51,7 +51,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 	}
 	for _, e := range descriptor.GetExtensions() {
 		status := pb.SupportStatus_SUPPORT_STATUS_SUPPORTED
-		if p.opt.FixtureCapabilities && !i.fixtureSupportsFormat("message.send") {
+		if p.opt.FixtureCapabilities && !i.fixtureSupportsFormat(adapterops.SendCapability) {
 			status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
 		}
 		description.Extensions = append(description.Extensions, &pb.MessageFormat{Name: e.Name, Version: e.Version, Status: status, Description: e.Description, SchemaJson: e.SchemaJson, ExampleJson: e.ExampleJson, AdapterId: descriptor.AdapterId})
@@ -62,7 +62,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 
 	// 3. 缺少格式声明时仍保留实例文本限额，支持状态为 unknown。
 	for _, capability := range i.capabilities {
-		if capability.Name != "message.send" || capability.Version != 1 || capability.TextLimit == nil {
+		if capability.Name != adapterops.SendCapability || capability.Version != 1 || capability.TextLimit == nil {
 			continue
 		}
 		for _, name := range []string{"text", "markdown"} {
@@ -86,12 +86,12 @@ func (i *instance) fixtureSupportsFormat(name string) bool {
 	switch name {
 	case "message.image", "message.mention", "message.video", "message.file":
 		// 这些独立片段使用套件的通用发送能力。
-		name = "message.send"
+		name = adapterops.SendCapability
 	}
 	var send, format bool
 	for _, capability := range i.capabilities {
 		if capability.Version == 1 && capability.Supported {
-			send = send || capability.Name == "message.send"
+			send = send || capability.Name == adapterops.SendCapability
 			format = format || capability.Name == name
 		}
 	}

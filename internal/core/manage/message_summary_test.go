@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -55,7 +56,7 @@ func TestMessageSummarySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const adapterID, instanceID, accountID = "test", "test-instance", "bot"
-	if err := store.Chat.ObserveAdapterEvent(t.Context(), "platform", instanceID, &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: "group", Title: "Test group"}, nil, nil); err != nil {
+	if err := store.Chat.ObserveAdapterEvent(t.Context(), "platform", instanceID, &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: contractmessage.ChatNameGroup, Title: "Test group"}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()

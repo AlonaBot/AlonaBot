@@ -6,6 +6,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
+const (
+	// ChatNameOther names the SID scene for [ChatUnspecified].
+	ChatNameOther = native.ChatNameOther
+	// ChatNamePrivate names the SID scene for [ChatPrivate].
+	ChatNamePrivate = native.ChatNamePrivate
+	// ChatNameGroup names the SID scene for [ChatGroup].
+	ChatNameGroup = native.ChatNameGroup
+	// ChatNameChannel names the SID scene for [ChatChannel].
+	ChatNameChannel = native.ChatNameChannel
+)
+
 // SID builds a chat identifier for an adapter instance.
 //
 //	to := message.SID(c.Instance(), message.ChatPrivate, userID, "")

@@ -61,7 +61,7 @@
 | `sdk/adapter -> contracts/debugapi`、`-> contracts/configschema`、`-> internal/wire` | 独立 Bot 复用调试请求与回执结构，以及保留的内部 HTTP 头名称。账号配置经 `contracts/configschema` 补默认值和校验。运行路径无需根 SDK、Core 或数据库。 |
 | `sdk/command -> sdk`、`-> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/internal/convert`、`-> contracts/pb`、`-> internal/wire` | `command.List` 及菜单 SetMenu/GetMenu/DeleteMenu/MenuStatus/SyncMenu 复用固定服务协议；`sdk/internal/convert` 提供 SDK 与 Adapter 共用的菜单值类型 |
 | `sdk/kv -> sdk/sqlitedb`、`sdk/kv -> sdk/errcode` | 复用受管 SQLite 的 Session 连接与 SDK 错误码 |
-| `sdk/message -> contracts/message` | 会话、消息句柄与用户字符串复用 Adapter ID 的校验规则 |
+| `sdk/message -> contracts/message`、`-> contracts/adapterops` | 复用会话、消息句柄与用户字符串的校验规则，并导出契约层定义的会话场景、媒体来源与发送能力名称 |
 | `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 共用载荷 Schema 推导和资源注解，转交消息编码错误，避免 message 与 convert 循环依赖 |
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |

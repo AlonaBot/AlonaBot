@@ -3,6 +3,7 @@ package message
 import (
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
@@ -20,6 +21,9 @@ type Capability struct {
 	Supported bool
 	TextLimit *TextLimit // Nil when no text limit is declared.
 }
+
+// SendCapability is the [Capability.Name] for message sending.
+const SendCapability = adapterops.SendCapability
 
 // TextUnit selects how an adapter counts text for a limit.
 type TextUnit int
