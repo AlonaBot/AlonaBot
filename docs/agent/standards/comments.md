@@ -1,5 +1,8 @@
 # 包文档与注释
 
+本页规定包文档、文档注释与 step 注释的写法，面向新增或修改 Go 代码注释的贡献者。
+更新时机：注释格式、工具检查或语言约定变化时。
+
 ## 包文档
 
 每个包只在一个文件里写包文档：通常是 `doc.go` 或包的主文件，紧贴 `package` 那一行。写法参照 Go 标准库：第一句以 `Package x` 开头说清这个包做什么；再空一行（`//`）分段写使用范围、不负责什么，以及对应的规格条款。不写维护者、创建日期这类元信息，它们由 Git 记录。
@@ -8,7 +11,7 @@
 // Package wire 实现 Core 与 SDK 共用的协议运行时：帧编解码、传输与 Session 调用引擎。
 //
 // 每帧由 4 字节 big-endian 载荷长度和 Protobuf Envelope 组成，长度范围为 1～4,194,304 字节；
-// TCP 与 stdio 使用相同的编码。帧格式见 docs/agent/development/protocol-behavior.md。
+// TCP 与 stdio 使用相同的编码。帧格式见 docs/agent/standards/protocol-evolution.md。
 package wire
 ```
 

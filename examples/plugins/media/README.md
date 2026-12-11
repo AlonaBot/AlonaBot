@@ -4,7 +4,7 @@
 
 Send plain text or images in chats with two test Bots; echo returns them in order. Send `/media` to upload the bundled PNG, send an album of two images, and send text with a button. Clicking the button edits that text.
 
-Create a new data directory at the repository root and save the following as `<data_dir>/core_config.json`. When updating an example environment from before the rename, stop Core and development components and rebuild using the [development guide](../../../docs/agent/development/dev-run.md#开发运行与热部署). The configuration key `telegram` is the platform ID; `package` is the component ID:
+Create a new data directory at the repository root and save the following as `<data_dir>/core_config.json`. When updating an example environment from before the rename, stop Core and development components and rebuild using the [development guide](../../../docs/agent/development/local-run.md#开发运行与热部署). The configuration key `telegram` is the platform ID; `package` is the component ID:
 
 ```json
 {

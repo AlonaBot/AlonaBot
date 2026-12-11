@@ -17,10 +17,13 @@
 
 ## 本目录
 
-- [命名与常量](naming.md)：领域术语、命名规则与命名常量
-- [代码组织与边界检查](code-structure.md)：按职责分文件，业务函数不掺入追踪等附加功能，只在信任边界校验
-- [日志与程序输出](logging-output.md)：slog 默认 Logger 与英文程序输出
-- [版本与兼容性](compatibility.md)：状态库迁移与公开接口的版本规则
-- [Core 状态库不写 SQL](state-store.md)：Core 状态库经 GORM 读写，DDL 用 go:embed 读入
-- [包文档与注释](comments.md)：包文档、文档注释、SDK 英文注释与用法代码、step 注释与空行
-- [测试提交规则](tests.md)：只提交集成测试、协议编号检查与 SDK 的 `Example`
+| 页面 | 内容 |
+| --- | --- |
+| [`naming.md`](naming.md) | 领域术语、命名规则与命名常量 |
+| [`code-structure.md`](code-structure.md) | 按职责分文件，业务函数不掺入追踪等附加功能，只在信任边界校验 |
+| [`comments.md`](comments.md) | 包文档、文档注释、SDK 英文注释与用法代码、step 注释与空行 |
+| [`logging-output.md`](logging-output.md) | slog 默认 Logger 与英文程序输出 |
+| [`state-store.md`](state-store.md) | Core 状态库经 GORM 读写，DDL 用 go:embed 读入 |
+| [`compatibility.md`](compatibility.md) | 状态库迁移与公开接口的版本规则 |
+| [`protocol-evolution.md`](protocol-evolution.md) | 协议版本、帧、会话与调用行为，以及改 `.proto` 的纪律 |
+| [`tests.md`](tests.md) | 只提交集成测试、协议编号检查与 SDK 的 `Example` |

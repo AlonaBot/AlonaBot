@@ -27,7 +27,7 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 
 仓库维护文档、commit message 和仓库技能用简体中文；代码注释的语言见[注释技能](../alonabot-code-commenting/SKILL.md)。仓库维护内容以[中文维护文档](../../../docs/agent/README.md)为唯一权威；根 `README.md` 与 `README.zh-CN.md` 保留并同步，用户使用与组件开发指南由文档站维护。
 
-文档按 wiki 方式组织：一页只讲一个主题，目录的 `README.md` 列出本目录页面并各附一行摘要，`docs/agent/README.md` 列出全部维护页面。新增、改名或删除页面时，同步目录入口、维护文档索引及所有受影响的相对链接。
+文档按 wiki 方式组织：一页只讲一个主题。每个目录的 `README.md` 只描述本目录的直接子项（子页面或子目录），不描述上级目录的内容，也不替上级目录承担对外指引；`docs/README.md` 统管 `docs/` 的直接子项，`docs/agent/README.md` 列出各分类。新增、改名或删除页面时，同步所属目录的 `README.md` 及所有受影响的相对链接。
 
 标识符、命令和报错保留原文。技能的 `name` 与目录一致，`description` 写明触发条件；`agents/openai.yaml` 的提示引用 `$技能名`，不依赖维护者机器路径、全局技能或个人代理配置。
 

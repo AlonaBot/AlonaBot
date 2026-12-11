@@ -29,10 +29,20 @@ web/admin/node_modules/
 /.playwright-cli/
 /delegation-skills-workspace/
 /experiments/
-# 本机代理工具与草稿目录（dev 分支的 docs/specs/、docs/adr/ 等只由 CI 拦截，不在此忽略）
+# 本机代理工具与草稿目录
 /.pi/
 /.gemini/
 /docs/superpowers/
 /docs/plans/
+# 本机维护资料由 CI 拒绝入 main，在此一并忽略，避免长期显示为未跟踪
+/docs/adr/
+/docs/specs/
+/docs/goals/
+/docs/execution-order.md
+/docs/benchmarks.md
+/spec/
+/maintenance/
+# IDE 配置
+/.idea/
 .env
 *.env

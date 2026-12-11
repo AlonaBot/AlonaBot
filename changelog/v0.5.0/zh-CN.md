@@ -13,7 +13,7 @@
 
 ### Changed
 
-- **SDK 不兼容变更**：Bus 改名为 PubSub，插件将 `sdk/bus` import 改为 `sdk/pubsub`，同步包名引用；回调参数由 `*sdk.Context` 改为对应的 `*sdk.CommandContext`、`*sdk.EventContext`、`*sdk.RuleContext`、`*sdk.ServiceContext`、`*sdk.TaskContext`、`*sdk.SubscriptionContext` 或专用 Hook Context。等待消息移入 `Continue` 的 `*sdk.ContinuationContext` 回调并调用 `Wait`；任务和订阅改用 `SendTo` 等显式目标操作。完整映射见[迁移说明](../../docs/agent/development/contexts.md#按回调选择-context)，使用新 SDK 重新构建前需完成迁移 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
+- **SDK 不兼容变更**：Bus 改名为 PubSub，插件将 `sdk/bus` import 改为 `sdk/pubsub`，同步包名引用；回调参数由 `*sdk.Context` 改为对应的 `*sdk.CommandContext`、`*sdk.EventContext`、`*sdk.RuleContext`、`*sdk.ServiceContext`、`*sdk.TaskContext`、`*sdk.SubscriptionContext` 或专用 Hook Context。等待消息移入 `Continue` 的 `*sdk.ContinuationContext` 回调并调用 `Wait`；任务和订阅改用 `SendTo` 等显式目标操作。完整映射见[迁移说明](../../docs/agent/development/callback-contexts.md#按回调选择-context)，使用新 SDK 重新构建前需完成迁移 ([#354](https://github.com/AlonaBot/AlonaBot/pull/354))。
 - **归档元数据不兼容变更**：整合归档 `source.json` 的 `components` 改以组件 ID 为键。读取该文件的脚本需将 `agent`、`webui` 改为 `alonabot-agent-official`、`alonabot-webui-admin`，并按 ID 遍历清单以处理新增的 Builtin 等组件 ([#364](https://github.com/AlonaBot/AlonaBot/pull/364))。
 - **日志格式变更**：消息与启动日志改为可独立阅读的摘要，控制台 INFO、DEBUG 隐去源码位置；事件处理命中日志降为 DEBUG。依赖旧正文、源码位置或 INFO 命中记录的采集与告警脚本需调整匹配规则，或改读日志文件和管理 API 的结构化字段；排查处理命中时启用 DEBUG ([#365](https://github.com/AlonaBot/AlonaBot/pull/365), [#368](https://github.com/AlonaBot/AlonaBot/pull/368))。
 

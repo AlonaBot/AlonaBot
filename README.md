@@ -58,7 +58,7 @@ Preinstalled components are listed in [`internal/core/trust/preinstall.yaml`](in
 | Understand how AlonaBot works | [Design guide](docs/agent/concepts/README.md) |
 | Change Core, SDK or WebUI | [Development](docs/agent/development/README.md) · [Architecture](docs/agent/architecture/README.md) |
 | Report a problem, submit a fix or improve documentation | [Contributing](CONTRIBUTING.md) |
-| Look up management APIs and protocol behavior | [Management API](docs/agent/reference/management/api.md#管理-api) · [Protocol and sessions](docs/agent/development/protocol-behavior.md#协议与会话行为) |
+| Look up management APIs and protocol behavior | [Management API](docs/agent/reference/management/api.md#管理-api) · [Protocol and sessions](docs/agent/standards/protocol-evolution.md#协议与会话行为) |
 | Build and verify release artifacts | [Release maintenance](docs/agent/releasing.md) |
 
 Contributions to fixes, platform support, documentation and community components are welcome. Include the version, operating system and reproduction steps when reporting a problem, and redact logs and configuration before sharing them. Discuss larger changes in an Issue first.

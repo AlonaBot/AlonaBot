@@ -16,7 +16,7 @@ Development directories enable reload by default. After changing source, transla
 
 The following uses the existing devbot plugin and loopback Adapter. Both are importable component projects. The CLI generates separate process entry points, while `main.go` assembles the same `New()` functions in the current process.
 
-If you have a data directory from before the rename, stop Core and devbot first and rebuild as described in the [development guide](../../docs/agent/development/dev-run.md#开发运行与热部署). The component IDs are `alonabot-plugin-devbot` and `alonabot-adapter-devbot`; the platform ID remains `devloop`.
+If you have a data directory from before the rename, stop Core and devbot first and rebuild as described in the [development guide](../../docs/agent/development/local-run.md#开发运行与热部署). The component IDs are `alonabot-plugin-devbot` and `alonabot-adapter-devbot`; the platform ID remains `devloop`.
 
 Build the CLI, copy the initial settings into a temporary data directory, and choose a file in which to observe replies:
 

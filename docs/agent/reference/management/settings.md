@@ -14,7 +14,7 @@ Core 设置的记录由 `GET /api/v2/core/settings/corrections` 读取，清理�
 
 配置准备沿用 `internal/tune` 的 `PHASE_CONFIG`（缺省 60s），覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION`（缺省 15m）用于数据库迁移，参数表见 `alonabot tune list`。
 
-部署运行中，手改设置后重启 Core 生效；[开发运行](../../development/dev-run.md#开发运行与热部署)按变化刷新设置与开发实例，监听地址等启动时装配的设置仍需重启 Core。`--listen`、`--log-level`、`--log-format` 只在命令行显式给出时覆盖设置，只对本次运行有效，文件内容保持不变：
+部署运行中，手改设置后重启 Core 生效；[开发运行](../../development/local-run.md#开发运行与热部署)按变化刷新设置与开发实例，监听地址等启动时装配的设置仍需重启 Core。`--listen`、`--log-level`、`--log-format` 只在命令行显式给出时覆盖设置，只对本次运行有效，文件内容保持不变：
 ```fish
 alonabot run --data-dir ./data --listen 127.0.0.1:8080
 ```
@@ -31,7 +31,7 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 
 宿主调用 `embedded.New().Start(ctx)` 时，Core 出站请求使用本次 Core 的 `proxy`，保留宿主的 `NO_PROXY`，未设置 `proxy` 时沿用宿主环境。已安装组件通过子进程环境取得代理。同进程组件使用宿主进程的代理设置，因此嵌入模式下 Telegram 的 `proxy_mode=core` 使用宿主代理。适配器也可以通过自己的账号配置单独指定代理。
 
-`go_download_base`（缺省 `https://go.dev/dl/`，可填 `https://golang.google.cn/dl/`）与 `goproxy`（缺省 `https://proxy.golang.org,direct`）只用于[源码构建](install.md#源码构建)。`go_download_base` 须使用以 `/` 结尾的 HTTPS 地址；两项修改均从下一次下载生效，无需重启。`GET`/`PUT /api/v2/core/downloads` 读写这两项以及网络代理 `proxy`；修改 `proxy` 后要重启 Core。GitHub API 与归档地址见[组件下载镜像](mirrors.md#组件下载镜像)。
+`go_download_base`（缺省 `https://go.dev/dl/`，可填 `https://golang.google.cn/dl/`）与 `goproxy`（缺省 `https://proxy.golang.org,direct`）只用于[源码构建](installation.md#源码构建)。`go_download_base` 须使用以 `/` 结尾的 HTTPS 地址；两项修改均从下一次下载生效，无需重启。`GET`/`PUT /api/v2/core/downloads` 读写这两项以及网络代理 `proxy`；修改 `proxy` 后要重启 Core。GitHub API 与归档地址见[组件下载镜像](mirrors.md#组件下载镜像)。
 
 由插件进程直接发起的图片渲染见[渲染服务](#渲染服务)。
 

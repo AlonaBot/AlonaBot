@@ -33,7 +33,7 @@ p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.RegexContext) error {
 
 开发此类插件时，`gopls` 须由 Go 1.27 或更新版本构建。较早构建的 `gopls` 会误报 `method must have no type parameters`。
 
-发送选项、事件载荷与 Context 的迁移，见[按回调选择 Context](contexts.md)。
+发送选项、事件载荷与 Context 的迁移，见[按回调选择 Context](callback-contexts.md)。
 
 ## 子插件的缺省权限
 
