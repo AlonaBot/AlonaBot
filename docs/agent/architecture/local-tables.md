@@ -51,497 +51,497 @@
 
 ### `schema_version`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `version` | INTEGER | NOT NULL | 已完成的 schema 迁移版本；当前为 6。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `version` | INTEGER | 否 | — | — | 已完成的 schema 迁移版本 | 当前为 6。 |
 
 ### `core_initialization`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | INTEGER | 主键；CHECK = 1 | 唯一记录键，固定为 1。 |
-| `preinstalled` | INTEGER | NOT NULL | 首次预装完成标记，0 为未完成，1 为完成。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | INTEGER | 否 | 主键；CHECK = 1 | — | 唯一记录键，固定为 1。 | — |
+| `preinstalled` | INTEGER | 否 | — | — | 首次预装完成标记，0 为未完成，1 为完成。 | — |
 
 ### `install`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 主键 | 所属组件 ID；关联组件安装身份。 |
-| `install_seq` | INTEGER | NOT NULL；UNIQUE | 安装登记顺序；用于 first-wins 装配次序。 |
-| `source` | TEXT | NOT NULL | 绑定的组件来源；开发组件使用开发来源标识。 |
-| `entrypoint` | TEXT | NOT NULL | 组件可执行入口路径。 |
-| `build_digest` | BLOB | NOT NULL | 程序包的构建摘要，供程序身份绑定和恢复校验。 |
-| `created_at` | INTEGER | NOT NULL | 创建时刻，Unix 毫秒。 |
-| `role` | TEXT | NOT NULL | 组件角色：plugin、adapter、agent 或 webui。 |
-| `adapter_id` | TEXT | NOT NULL | Adapter 组件声明的平台类型；其他角色为空串。 |
-| `version` | TEXT | NOT NULL | 组件程序版本。 |
-| `publisher_key_id` | TEXT | NOT NULL | 历史发布者指纹；新安装及成功更新或重装后为空串。 |
-| `pin` | TEXT | NOT NULL | 固定版本约束；空串表示解除固定。 |
-| `uninstalled` | INTEGER | NOT NULL | 是否已卸载并保留身份和数据；0/1 布尔值。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 是 | 主键 | — | 所属组件 ID | 关联组件安装身份。 |
+| `install_seq` | INTEGER | 否 | UNIQUE | — | 安装登记顺序 | 用于 first-wins 装配次序。 |
+| `source` | TEXT | 否 | — | — | 绑定的组件来源 | 开发组件使用开发来源标识。 |
+| `entrypoint` | TEXT | 否 | — | — | 组件可执行入口路径。 | — |
+| `build_digest` | BLOB | 否 | — | — | 程序包的构建摘要，供程序身份绑定和恢复校验。 | — |
+| `created_at` | INTEGER | 否 | — | — | 创建时刻，Unix 毫秒。 | — |
+| `role` | TEXT | 否 | — | — | 组件角色：plugin、adapter、agent 或 webui。 | — |
+| `adapter_id` | TEXT | 否 | — | — | Adapter 组件声明的平台类型 | 其他角色为空串。 |
+| `version` | TEXT | 否 | — | — | 组件程序版本。 | — |
+| `publisher_key_id` | TEXT | 否 | — | — | 历史发布者指纹 | 新安装及成功更新或重装后为空串。 |
+| `pin` | TEXT | 否 | — | — | 固定版本约束 | 空串表示解除固定。 |
+| `uninstalled` | INTEGER | 否 | — | — | 是否已卸载并保留身份和数据 | 0/1 布尔值。 |
 
 ### `generation`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `generation_id` | TEXT | 主键 | 关联的组件代次 ID。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `config_snapshot` | TEXT | NOT NULL | 该代次初始配置 JSON；回滚以此为准。 |
-| `config_corrections` | TEXT | NOT NULL | 该初始配置的校正记录 JSON。 |
-| `created_at` | INTEGER | NOT NULL | 创建时刻，Unix 毫秒。 |
-| `committed_at` | INTEGER | — | 提交时刻，Unix 毫秒；NULL 表示候选尚未提交。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `generation_id` | TEXT | 是 | 主键 | — | 关联的组件代次 ID。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `config_snapshot` | TEXT | 否 | — | — | 该代次初始配置 JSON | 回滚以此为准。 |
+| `config_corrections` | TEXT | 否 | — | — | 该初始配置的校正记录 JSON。 | — |
+| `created_at` | INTEGER | 否 | — | — | 创建时刻，Unix 毫秒。 | — |
+| `committed_at` | INTEGER | 是 | — | — | 提交时刻，Unix 毫秒 | NULL 表示候选尚未提交。 |
 
 ### `route_snapshot`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `generation_id` | TEXT | 主键；外键 → `generation.generation_id`，删除级联 | 关联的组件代次 ID。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `routes` | BLOB | NOT NULL | 按顺序保存的带长度前缀 Protobuf 路由描述。 |
-| `route_hash` | BLOB | NOT NULL | 路由声明的稳定摘要，供内容一致性校验。 |
-| `build_digest` | BLOB | NOT NULL | 程序包的构建摘要，供程序身份绑定和恢复校验。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `generation_id` | TEXT | 是 | 主键；外键 → `generation.generation_id`，删除级联 | — | 关联的组件代次 ID。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `routes` | BLOB | 否 | — | — | 按顺序保存的带长度前缀 Protobuf 路由描述。 | — |
+| `route_hash` | BLOB | 否 | — | — | 路由声明的稳定摘要，供内容一致性校验。 | — |
+| `build_digest` | BLOB | 否 | — | — | 程序包的构建摘要，供程序身份绑定和恢复校验。 | — |
 
 ### `plugin_state`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 主键；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `active_generation` | TEXT | 外键 → `generation.generation_id` | 当前已提交代次；NULL 表示尚无生效代次。 |
-| `enabled` | INTEGER | NOT NULL；默认 `0` | 用户的启用意图，0/1 布尔值。 |
-| `adapter_instances_restricted` | INTEGER | NOT NULL；默认 `0` | 实例访问是否收紧：0 允许全部；1 按 plugin_adapter_permission 名单，空名单拒绝全部。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 是 | 主键；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `active_generation` | TEXT | 是 | 外键 → `generation.generation_id` | — | 当前已提交代次 | NULL 表示尚无生效代次。 |
+| `enabled` | INTEGER | 否 | — | `0` | 用户的启用意图，0/1 布尔值。 | — |
+| `adapter_instances_restricted` | INTEGER | 否 | — | `0` | 实例访问是否收紧：0 允许全部 | 1 按 plugin_adapter_permission 名单，空名单拒绝全部。 |
 
 ### `plugin_runtime`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 主键；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `state` | TEXT | NOT NULL；CHECK 限定所列状态 | 运行状态：STOPPED、WAKING、ACTIVE、QUIESCING、SUSPENDED 或 FAILED。 |
-| `reason` | TEXT | NOT NULL | 最近一次状态变化的原因。 |
-| `changed_at` | DATETIME | NOT NULL | 最近一次状态变化时间，UTC time.Time。 |
-| `last_wake_reason` | TEXT | NOT NULL | 最近一次实际唤醒原因；空串表示尚未唤醒。 |
-| `last_wake_at` | DATETIME | NOT NULL | 最近一次实际唤醒时间；零时间表示尚未唤醒。 |
-| `last_suspend_at` | DATETIME | NOT NULL | 最近一次实际休眠时间；零时间表示尚未休眠。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 是 | 主键；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `state` | TEXT | 否 | CHECK 限定所列状态 | — | 运行状态：STOPPED、WAKING、ACTIVE、QUIESCING、SUSPENDED 或 FAILED。 | — |
+| `reason` | TEXT | 否 | — | — | 最近一次状态变化的原因。 | — |
+| `changed_at` | DATETIME | 否 | — | — | 最近一次状态变化时间，UTC time.Time。 | — |
+| `last_wake_reason` | TEXT | 否 | — | — | 最近一次实际唤醒原因 | 空串表示尚未唤醒。 |
+| `last_wake_at` | DATETIME | 否 | — | — | 最近一次实际唤醒时间 | 零时间表示尚未唤醒。 |
+| `last_suspend_at` | DATETIME | 否 | — | — | 最近一次实际休眠时间 | 零时间表示尚未休眠。 |
 
 ### `active_config`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 主键；外键 → `install.plugin_id`，删除级联 | 所属组件 ID；关联组件安装身份。 |
-| `generation_id` | TEXT | NOT NULL；外键 → `generation.generation_id` | 关联的组件代次 ID。 |
-| `revision` | INTEGER | NOT NULL | 当前生效配置的修订号。 |
-| `config_json` | TEXT | NOT NULL；默认 `'{}'` | 完整配置 JSON；秘密值保存为引用。 |
-| `secret_paths` | TEXT | NOT NULL；默认 `'[]'` | 秘密字段路径的 JSON 数组。 |
-| `corrections` | TEXT | NOT NULL；默认 `'[]'` | 配置校正记录的 JSON 数组。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 是 | 主键；外键 → `install.plugin_id`，删除级联 | — | 所属组件 ID | 关联组件安装身份。 |
+| `generation_id` | TEXT | 否 | 外键 → `generation.generation_id` | — | 关联的组件代次 ID。 | — |
+| `revision` | INTEGER | 否 | — | — | 当前生效配置的修订号。 | — |
+| `config_json` | TEXT | 否 | — | `'{}'` | 完整配置 JSON | 秘密值保存为引用。 |
+| `secret_paths` | TEXT | 否 | — | `'[]'` | 秘密字段路径的 JSON 数组。 | — |
+| `corrections` | TEXT | 否 | — | `'[]'` | 配置校正记录的 JSON 数组。 | — |
 
 ### `pending_config`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 主键；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `base_generation` | TEXT | NOT NULL | 保存草稿时的 Active 代次；尚未激活时为空串。 |
-| `config_json` | TEXT | NOT NULL | 完整配置 JSON；秘密值保存为引用。 |
-| `updated_at` | INTEGER | NOT NULL | 草稿最后写入时间，Unix 毫秒。 |
-| `base_revision` | INTEGER | NOT NULL；默认 `0` | 编辑或发布所依据的配置修订号。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 是 | 主键；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `base_generation` | TEXT | 否 | — | — | 保存草稿时的 Active 代次 | 尚未激活时为空串。 |
+| `config_json` | TEXT | 否 | — | — | 完整配置 JSON | 秘密值保存为引用。 |
+| `updated_at` | INTEGER | 否 | — | — | 草稿最后写入时间，Unix 毫秒。 | — |
+| `base_revision` | INTEGER | 否 | — | `0` | 编辑或发布所依据的配置修订号。 | — |
 
 ### `config_operation`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `operation_id` | TEXT | 主键 | 全局唯一的配置操作 ID；重复请求复用原结果。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id`，删除级联 | 所属组件 ID；关联组件安装身份。 |
-| `base_generation` | TEXT | NOT NULL | 编辑或发布所依据的代次 ID。 |
-| `base_revision` | INTEGER | NOT NULL | 编辑或发布所依据的配置修订号。 |
-| `revision` | INTEGER | NOT NULL | 该操作准备发布的目标修订号。 |
-| `session_id` | TEXT | NOT NULL | 执行配置操作的原 Session 身份，用于核对确认结果。 |
-| `state` | TEXT | NOT NULL | 操作状态：preparing、prepared、applying、restarting、applied、failed 或 unknown。 |
-| `mode` | TEXT | NOT NULL | 配置应用方式：none、hot 或 restart；准备完成前可为空串。 |
-| `config_json` | TEXT | NOT NULL | 完整配置 JSON；秘密值保存为引用。 |
-| `secret_paths` | TEXT | NOT NULL | 秘密字段路径的 JSON 数组。 |
-| `corrections` | TEXT | NOT NULL | 配置校正记录的 JSON 数组。 |
-| `changed_paths` | TEXT | NOT NULL | 本次变化字段路径的 JSON 数组。 |
-| `error_message` | TEXT | NOT NULL | 完整的原始操作错误。 |
-| `public_error_message` | TEXT | NOT NULL | 操作发生时生成的脱敏错误，供管理响应使用。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `operation_id` | TEXT | 是 | 主键 | — | 全局唯一的配置操作 ID | 重复请求复用原结果。 |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id`，删除级联 | — | 所属组件 ID | 关联组件安装身份。 |
+| `base_generation` | TEXT | 否 | — | — | 编辑或发布所依据的代次 ID。 | — |
+| `base_revision` | INTEGER | 否 | — | — | 编辑或发布所依据的配置修订号。 | — |
+| `revision` | INTEGER | 否 | — | — | 该操作准备发布的目标修订号。 | — |
+| `session_id` | TEXT | 否 | — | — | 执行配置操作的原 Session 身份，用于核对确认结果。 | — |
+| `state` | TEXT | 否 | — | — | 操作状态：preparing、prepared、applying、restarting、applied、failed 或 unknown。 | — |
+| `mode` | TEXT | 否 | — | — | 配置应用方式：none、hot 或 restart | 准备完成前可为空串。 |
+| `config_json` | TEXT | 否 | — | — | 完整配置 JSON | 秘密值保存为引用。 |
+| `secret_paths` | TEXT | 否 | — | — | 秘密字段路径的 JSON 数组。 | — |
+| `corrections` | TEXT | 否 | — | — | 配置校正记录的 JSON 数组。 | — |
+| `changed_paths` | TEXT | 否 | — | — | 本次变化字段路径的 JSON 数组。 | — |
+| `error_message` | TEXT | 否 | — | — | 完整的原始操作错误。 | — |
+| `public_error_message` | TEXT | 否 | — | — | 操作发生时生成的脱敏错误，供管理响应使用。 | — |
 
 ### `journal`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `op_id` | TEXT | 主键 | 候选操作 ID。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `kind` | TEXT | NOT NULL | 操作类型：first_install、reload、update 或 rollback。 |
-| `expected_old` | TEXT | NOT NULL | 提交时预期的旧代次；首次激活可为空串。 |
-| `new_generation` | TEXT | NOT NULL | 候选新代次 ID，在操作开始时分配。 |
-| `phase` | TEXT | NOT NULL | 恢复阶段：started、stopped_old、candidate_ready、prepared、failed、cleaned 或 committed。 |
-| `package_dir` | TEXT | NOT NULL | 本操作使用的不可变程序包目录。 |
-| `database_path` | TEXT | NOT NULL | 候选受管数据库路径；NONE 后端为空串。 |
-| `entrypoint` | TEXT | NOT NULL | 组件可执行入口路径。 |
-| `version` | TEXT | NOT NULL | 组件程序版本。 |
-| `publisher_key_id` | TEXT | NOT NULL | 本次候选程序的发布者指纹。 |
-| `build_digest` | BLOB | NOT NULL | 程序包的构建摘要，供程序身份绑定和恢复校验。 |
-| `session_id` | BLOB | NOT NULL | 候选 Session 身份字节；握手前为空 BLOB。 |
-| `owns_package` | INTEGER | NOT NULL | 该程序包是否由本操作移入，决定失败时的清理归属。 |
-| `was_running` | INTEGER | NOT NULL | 操作前组件是否在运行。 |
-| `was_enabled` | INTEGER | NOT NULL | 操作前组件是否启用。 |
-| `created_at` | INTEGER | NOT NULL | 创建时刻，Unix 毫秒。 |
-| `updated_at` | INTEGER | NOT NULL | 最后更新时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `op_id` | TEXT | 是 | 主键 | — | 候选操作 ID。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `kind` | TEXT | 否 | — | — | 操作类型：first_install、reload、update 或 rollback。 | — |
+| `expected_old` | TEXT | 否 | — | — | 提交时预期的旧代次 | 首次激活可为空串。 |
+| `new_generation` | TEXT | 否 | — | — | 候选新代次 ID，在操作开始时分配。 | — |
+| `phase` | TEXT | 否 | — | — | 恢复阶段：started、stopped_old、candidate_ready、prepared、failed、cleaned 或 committed。 | — |
+| `package_dir` | TEXT | 否 | — | — | 本操作使用的不可变程序包目录。 | — |
+| `database_path` | TEXT | 否 | — | — | 候选受管数据库路径 | NONE 后端为空串。 |
+| `entrypoint` | TEXT | 否 | — | — | 组件可执行入口路径。 | — |
+| `version` | TEXT | 否 | — | — | 组件程序版本。 | — |
+| `publisher_key_id` | TEXT | 否 | — | — | 本次候选程序的发布者指纹。 | — |
+| `build_digest` | BLOB | 否 | — | — | 程序包的构建摘要，供程序身份绑定和恢复校验。 | — |
+| `session_id` | BLOB | 否 | — | — | 候选 Session 身份字节 | 握手前为空 BLOB。 |
+| `owns_package` | INTEGER | 否 | — | — | 该程序包是否由本操作移入，决定失败时的清理归属。 | — |
+| `was_running` | INTEGER | 否 | — | — | 操作前组件是否在运行。 | — |
+| `was_enabled` | INTEGER | 否 | — | — | 操作前组件是否启用。 | — |
+| `created_at` | INTEGER | 否 | — | — | 创建时刻，Unix 毫秒。 | — |
+| `updated_at` | INTEGER | 否 | — | — | 最后更新时刻，Unix 毫秒。 | — |
 
 ### `secret`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `ref_id` | TEXT | 主键 | 秘密值版本的引用 ID。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `value` | BLOB | NOT NULL | 秘密值原始字节；配置通过引用读取，数据库文件按受保护状态文件管理。 |
-| `created_at` | INTEGER | NOT NULL | 创建时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ref_id` | TEXT | 是 | 主键 | — | 秘密值版本的引用 ID。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `value` | BLOB | 否 | — | — | 秘密值原始字节 | 配置通过引用读取，数据库文件按受保护状态文件管理。 |
+| `created_at` | INTEGER | 否 | — | — | 创建时刻，Unix 毫秒。 | — |
 
 ### `generation_secret_path`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `generation_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `generation.generation_id` | 关联的组件代次 ID。 |
-| `path` | TEXT | 联合主键第 2 列；NOT NULL | 代次初始配置中的秘密字段路径。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `generation_id` | TEXT | 否 | 联合主键第 1 列；外键 → `generation.generation_id` | — | 关联的组件代次 ID。 | — |
+| `path` | TEXT | 否 | 联合主键第 2 列 | — | 代次初始配置中的秘密字段路径。 | — |
 
 ### `plugin_operation`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL | 动态操作所属组件 ID；此表通过组件生命周期显式清理。 |
-| `name` | TEXT | 联合主键第 2 列；NOT NULL | 完整动态操作名，例如 agent/search 或 mcp/server/tool。 |
-| `default_policy` | INTEGER | NOT NULL | 操作声明的默认权限策略，保存 ToolPolicy 枚举数值。 |
-| `effect` | INTEGER | NOT NULL | 操作副作用类别，保存 ToolEffect 枚举数值。 |
-| `updated_at` | TEXT | NOT NULL | 目录同步时间，UTC RFC3339Nano 文本。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列 | — | 动态操作所属组件 ID | 此表通过组件生命周期显式清理。 |
+| `name` | TEXT | 否 | 联合主键第 2 列 | — | 完整动态操作名，例如 agent/search 或 mcp/server/tool。 | — |
+| `default_policy` | INTEGER | 否 | — | — | 操作声明的默认权限策略，保存 ToolPolicy 枚举数值。 | — |
+| `effect` | INTEGER | 否 | — | — | 操作副作用类别，保存 ToolEffect 枚举数值。 | — |
+| `updated_at` | TEXT | 否 | — | — | 目录同步时间，UTC RFC3339Nano 文本。 | — |
 
 ### `plugin_adapter_permission`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `adapter_instance_id` | TEXT | 联合主键第 2 列；NOT NULL | 收紧模式下允许访问的 Adapter 实例 ID。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `adapter_instance_id` | TEXT | 否 | 联合主键第 2 列 | — | 收紧模式下允许访问的 Adapter 实例 ID。 | — |
 
 ### `profile`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | TEXT | 主键 | Profile ID；基础 Profile 固定为 default。 |
-| `name` | TEXT | NOT NULL；UNIQUE | Profile 显示名称，同库唯一。 |
-| `color` | TEXT | NOT NULL | Profile 界面颜色标识。 |
-| `profile_seq` | INTEGER | NOT NULL；UNIQUE | 创建顺序，同库唯一。 |
-| `platform_settings` | TEXT | NOT NULL；默认 `'{}'` | 平台覆盖 JSON；{} 和字段 null 表示继承；default 的平台值由 core_config.json 提供。 |
-| `session_access_mode` | TEXT | NOT NULL；默认 `'all'`；CHECK all/allow/deny | 会话访问模式：all、allow 或 deny。 |
-| `session_access_sessions` | TEXT | NOT NULL；默认 `'[]'` | 有序会话身份 JSON 数组，每项含 instance 与 session；allow 配合空数组拒绝全部会话。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | 是 | 主键 | — | Profile ID | 基础 Profile 固定为 default。 |
+| `name` | TEXT | 否 | UNIQUE | — | Profile 显示名称，同库唯一。 | — |
+| `color` | TEXT | 否 | — | — | Profile 界面颜色标识。 | — |
+| `profile_seq` | INTEGER | 否 | UNIQUE | — | 创建顺序，同库唯一。 | — |
+| `platform_settings` | TEXT | 否 | — | `'{}'` | 平台覆盖 JSON | {} 和字段 null 表示继承；default 的平台值由 core_config.json 提供。 |
+| `session_access_mode` | TEXT | 否 | CHECK all/allow/deny | `'all'` | 会话访问模式：all、allow 或 deny。 | — |
+| `session_access_sessions` | TEXT | 否 | — | `'[]'` | 有序会话身份 JSON 数组，每项含 instance 与 session | allow 配合空数组拒绝全部会话。 |
 
 ### `profile_assignment`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `instance` | TEXT | 联合主键第 1 列；NOT NULL | Adapter 实例 ID。 |
-| `session` | TEXT | 联合主键第 2 列；NOT NULL | 完整 SID；空串表示该实例的缺省指定。 |
-| `profile_id` | TEXT | NOT NULL；外键 → `profile.id`，删除级联 | 所属或被指定的 Profile ID。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `instance` | TEXT | 否 | 联合主键第 1 列 | — | Adapter 实例 ID。 | — |
+| `session` | TEXT | 否 | 联合主键第 2 列 | — | 完整 SID | 空串表示该实例的缺省指定。 |
+| `profile_id` | TEXT | 否 | 外键 → `profile.id`，删除级联 | — | 所属或被指定的 Profile ID。 | — |
 
 ### `profile_override`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `profile_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `profile.id`，删除级联 | 所属或被指定的 Profile ID。 |
-| `plugin_id` | TEXT | 联合主键第 2 列；NOT NULL；外键 → `install.plugin_id`，删除级联 | 所属组件 ID；关联组件安装身份。 |
-| `path` | TEXT | 联合主键第 3 列；NOT NULL | 组件配置中的被覆盖字段路径。 |
-| `value` | TEXT | NOT NULL | 覆盖值的原始 JSON，包括暂时失效的字段。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `profile_id` | TEXT | 否 | 联合主键第 1 列；外键 → `profile.id`，删除级联 | — | 所属或被指定的 Profile ID。 | — |
+| `plugin_id` | TEXT | 否 | 联合主键第 2 列；外键 → `install.plugin_id`，删除级联 | — | 所属组件 ID | 关联组件安装身份。 |
+| `path` | TEXT | 否 | 联合主键第 3 列 | — | 组件配置中的被覆盖字段路径。 | — |
+| `value` | TEXT | 否 | — | — | 覆盖值的原始 JSON，包括暂时失效的字段。 | — |
 
 ### `profile_plugin`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `profile_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `profile.id`，删除级联 | 所属或被指定的 Profile ID。 |
-| `plugin_id` | TEXT | 联合主键第 2 列；NOT NULL；外键 → `install.plugin_id`，删除级联 | 所属组件 ID；关联组件安装身份。 |
-| `enabled` | INTEGER | NOT NULL | 该 Profile 内组件是否启用；缺少记录时按启用处理。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `profile_id` | TEXT | 否 | 联合主键第 1 列；外键 → `profile.id`，删除级联 | — | 所属或被指定的 Profile ID。 | — |
+| `plugin_id` | TEXT | 否 | 联合主键第 2 列；外键 → `install.plugin_id`，删除级联 | — | 所属组件 ID | 关联组件安装身份。 |
+| `enabled` | INTEGER | 否 | — | — | 该 Profile 内组件是否启用 | 缺少记录时按启用处理。 |
 
 ### `profile_tool`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `profile_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `profile.id`，删除级联 | 所属或被指定的 Profile ID。 |
-| `plugin_id` | TEXT | 联合主键第 2 列；NOT NULL；外键 → `install.plugin_id`，删除级联 | 所属组件 ID；关联组件安装身份。 |
-| `name` | TEXT | 联合主键第 3 列；NOT NULL | 工具或确认操作的名称。 |
-| `operation` | INTEGER | 联合主键第 4 列；NOT NULL | 0 表示工具，1 表示确认操作。 |
-| `policy` | TEXT | NOT NULL | 显式策略 allow、confirm 或 deny；设置 inherit 时删除覆盖记录。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `profile_id` | TEXT | 否 | 联合主键第 1 列；外键 → `profile.id`，删除级联 | — | 所属或被指定的 Profile ID。 | — |
+| `plugin_id` | TEXT | 否 | 联合主键第 2 列；外键 → `install.plugin_id`，删除级联 | — | 所属组件 ID | 关联组件安装身份。 |
+| `name` | TEXT | 否 | 联合主键第 3 列 | — | 工具或确认操作的名称。 | — |
+| `operation` | INTEGER | 否 | 联合主键第 4 列 | — | 0 表示工具，1 表示确认操作。 | — |
+| `policy` | TEXT | 否 | — | — | 显式策略 allow、confirm 或 deny | 设置 inherit 时删除覆盖记录。 |
 
 ### `chat`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `adapter_id` | TEXT | NOT NULL | 平台 Adapter 类型标识。 |
-| `chat_id` | TEXT | 联合主键第 2 列；NOT NULL | 带会话类型前缀的会话 ID。 |
-| `chat_type` | TEXT | NOT NULL | 会话类型：private、group、channel 或 other。 |
-| `title` | TEXT | NOT NULL | 最近观察到的会话标题。 |
-| `instance_id` | TEXT | 联合主键第 1 列；NOT NULL | Adapter 实例 ID。 |
-| `first_seen` | INTEGER | NOT NULL | 首次观察时刻，Unix 毫秒。 |
-| `last_seen` | INTEGER | NOT NULL | 最后观察时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `adapter_id` | TEXT | 否 | — | — | 平台 Adapter 类型标识。 | — |
+| `chat_id` | TEXT | 否 | 联合主键第 2 列 | — | 带会话类型前缀的会话 ID。 | — |
+| `chat_type` | TEXT | 否 | — | — | 会话类型：private、group、channel 或 other。 | — |
+| `title` | TEXT | 否 | — | — | 最近观察到的会话标题。 | — |
+| `instance_id` | TEXT | 否 | 联合主键第 1 列 | — | Adapter 实例 ID。 | — |
+| `first_seen` | INTEGER | 否 | — | — | 首次观察时刻，Unix 毫秒。 | — |
+| `last_seen` | INTEGER | 否 | — | — | 最后观察时刻，Unix 毫秒。 | — |
 
 ### `adapter_cursor`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `instance_id` | TEXT | 主键 | Adapter 实例 ID。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `cursor` | BLOB | NOT NULL | Adapter 定义的不透明接收游标字节。 |
-| `updated_at` | INTEGER | NOT NULL | 最后更新时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `instance_id` | TEXT | 是 | 主键 | — | Adapter 实例 ID。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `cursor` | BLOB | 否 | — | — | Adapter 定义的不透明接收游标字节。 | — |
+| `updated_at` | INTEGER | 否 | — | — | 最后更新时刻，Unix 毫秒。 | — |
 
 ### `command_menu_account`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | TEXT | 主键；NOT NULL | 由 Adapter ID 和账号 ID 顺序编码成 JSON 的稳定主键。 |
-| `adapter_id` | TEXT | NOT NULL | 平台 Adapter 类型标识。 |
-| `account_id` | TEXT | NOT NULL | 平台账号 ID。 |
-| `mode` | TEXT | NOT NULL | 已接纳的菜单管理模式，auto 或 manual。 |
-| `ready` | INTEGER | NOT NULL | 该账号的菜单同步是否已完成。 |
-| `last_error` | TEXT | NOT NULL | 最近一次菜单同步错误。 |
-| `clear_automatic` | INTEGER | NOT NULL | 转为手动模式时是否清理原自动菜单，重入后继续执行该决定。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | 否 | 主键 | — | 由 Adapter ID 和账号 ID 顺序编码成 JSON 的稳定主键。 | — |
+| `adapter_id` | TEXT | 否 | — | — | 平台 Adapter 类型标识。 | — |
+| `account_id` | TEXT | 否 | — | — | 平台账号 ID。 | — |
+| `mode` | TEXT | 否 | — | — | 已接纳的菜单管理模式，auto 或 manual。 | — |
+| `ready` | INTEGER | 否 | — | — | 该账号的菜单同步是否已完成。 | — |
+| `last_error` | TEXT | 否 | — | — | 最近一次菜单同步错误。 | — |
+| `clear_automatic` | INTEGER | 否 | — | — | 转为手动模式时是否清理原自动菜单，重入后继续执行该决定。 | — |
 
 ### `command_menu_chat`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | TEXT | 主键；NOT NULL | 由 Adapter、账号和聊天 ID 顺序编码成 JSON 的稳定主键。 |
-| `adapter_id` | TEXT | NOT NULL | 平台 Adapter 类型标识。 |
-| `account_id` | TEXT | NOT NULL | 平台账号 ID。 |
-| `chat_id` | TEXT | NOT NULL | 带会话类型前缀的会话 ID。 |
-| `active` | INTEGER | NOT NULL | 账号是否仍在该聊天中；离开记录保留供重入恢复。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | 否 | 主键 | — | 由 Adapter、账号和聊天 ID 顺序编码成 JSON 的稳定主键。 | — |
+| `adapter_id` | TEXT | 否 | — | — | 平台 Adapter 类型标识。 | — |
+| `account_id` | TEXT | 否 | — | — | 平台账号 ID。 | — |
+| `chat_id` | TEXT | 否 | — | — | 带会话类型前缀的会话 ID。 | — |
+| `active` | INTEGER | 否 | — | — | 账号是否仍在该聊天中 | 离开记录保留供重入恢复。 |
 
 ### `command_menu_position`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | TEXT | 主键；NOT NULL | 由完整有序位置字段生成的 JSON 主键，精确区分空语言和空成员位置。 |
-| `adapter_id` | TEXT | NOT NULL | 平台 Adapter 类型标识。 |
-| `account_id` | TEXT | NOT NULL | 平台账号 ID。 |
-| `scope` | TEXT | NOT NULL | 平台菜单作用域。 |
-| `chat_id` | TEXT | NOT NULL | 菜单位置的聊天 ID；全局等作用域可为空串。 |
-| `user_id` | TEXT | NOT NULL | 菜单位置的成员 ID；非成员作用域可为空串。 |
-| `language_code` | TEXT | NOT NULL | 菜单语言代码；空串表示默认语言位置。 |
-| `mode` | TEXT | NOT NULL | 最后成功写入的菜单管理模式。 |
-| `owner_plugin_id` | TEXT | NOT NULL | 最后成功写入该整份菜单的组件 ID。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | TEXT | 否 | 主键 | — | 由完整有序位置字段生成的 JSON 主键，精确区分空语言和空成员位置。 | — |
+| `adapter_id` | TEXT | 否 | — | — | 平台 Adapter 类型标识。 | — |
+| `account_id` | TEXT | 否 | — | — | 平台账号 ID。 | — |
+| `scope` | TEXT | 否 | — | — | 平台菜单作用域。 | — |
+| `chat_id` | TEXT | 否 | — | — | 菜单位置的聊天 ID | 全局等作用域可为空串。 |
+| `user_id` | TEXT | 否 | — | — | 菜单位置的成员 ID | 非成员作用域可为空串。 |
+| `language_code` | TEXT | 否 | — | — | 菜单语言代码 | 空串表示默认语言位置。 |
+| `mode` | TEXT | 否 | — | — | 最后成功写入的菜单管理模式。 | — |
+| `owner_plugin_id` | TEXT | 否 | — | — | 最后成功写入该整份菜单的组件 ID。 | — |
 
 ### `command_policy`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `scope` | TEXT | 联合主键第 2 列；NOT NULL | 策略服务编码的组件或命令作用域。 |
-| `permissions` | TEXT | — | 权限名 JSON 数组；NULL 表示继承，[] 表示显式空列表。 |
-| `enabled` | INTEGER | — | 可空启用覆盖；NULL 表示继承，0/1 为显式关闭/开启。 |
-| `names` | TEXT | — | 命令路径列表 JSON；第一项为主名，其余为别名，NULL 表示无命名覆盖。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `scope` | TEXT | 否 | 联合主键第 2 列 | — | 策略服务编码的组件或命令作用域。 | — |
+| `permissions` | TEXT | 是 | — | — | 权限名 JSON 数组 | NULL 表示继承，[] 表示显式空列表。 |
+| `enabled` | INTEGER | 是 | — | — | 可空启用覆盖 | NULL 表示继承，0/1 为显式关闭/开启。 |
+| `names` | TEXT | 是 | — | — | 命令路径列表 JSON | 第一项为主名，其余为别名，NULL 表示无命名覆盖。 |
 
 ### `global_deny`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `kind` | TEXT | 联合主键第 1 列；NOT NULL | 禁止对象类型，由策略服务校验。 |
-| `adapter_id` | TEXT | 联合主键第 2 列；NOT NULL | 平台 Adapter 类型标识。 |
-| `subject_id` | TEXT | 联合主键第 3 列；NOT NULL | 被禁止的用户或会话身份。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kind` | TEXT | 否 | 联合主键第 1 列 | — | 禁止对象类型，由策略服务校验。 | — |
+| `adapter_id` | TEXT | 否 | 联合主键第 2 列 | — | 平台 Adapter 类型标识。 | — |
+| `subject_id` | TEXT | 否 | 联合主键第 3 列 | — | 被禁止的用户或会话身份。 | — |
 
 ### `tool_policy`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `service_name` | TEXT | 联合主键第 2 列；NOT NULL | 工具或完整操作的策略键名称。 |
-| `policy` | INTEGER | NOT NULL | 显式权限策略，保存 ToolPolicy 枚举数值；未指定时删除覆盖。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `service_name` | TEXT | 否 | 联合主键第 2 列 | — | 工具或完整操作的策略键名称。 | — |
+| `policy` | INTEGER | 否 | — | — | 显式权限策略，保存 ToolPolicy 枚举数值 | 未指定时删除覆盖。 |
 
 ### `conversation_entry`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `conversation_key` | TEXT | 联合主键第 2 列；NOT NULL | 组件自行选择的会话键。 |
-| `seq` | INTEGER | 联合主键第 3 列；NOT NULL | 该组件会话内递增的条目序号。 |
-| `entry_json` | TEXT | NOT NULL | 组件提交的原始会话条目 JSON。 |
-| `created_at` | INTEGER | NOT NULL | 创建时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `conversation_key` | TEXT | 否 | 联合主键第 2 列 | — | 组件自行选择的会话键。 | — |
+| `seq` | INTEGER | 否 | 联合主键第 3 列 | — | 该组件会话内递增的条目序号。 | — |
+| `entry_json` | TEXT | 否 | — | — | 组件提交的原始会话条目 JSON。 | — |
+| `created_at` | INTEGER | 否 | — | — | 创建时刻，Unix 毫秒。 | — |
 
 ### `button_token`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `token` | TEXT | 主键 | 按钮携带的查找 token。 |
-| `purpose` | TEXT | NOT NULL；CHECK plugin/confirm | plugin 表示插件动作，confirm 表示 Core 确认记录。 |
-| `plugin_id` | TEXT | NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `route_id` | TEXT | NOT NULL | 按钮指向的路由 ID。 |
-| `action_id` | TEXT | NOT NULL | 按钮动作 ID。 |
-| `action_schema_version` | INTEGER | NOT NULL | 按钮动作载荷的 Schema 版本。 |
-| `generation_id` | TEXT | NOT NULL；外键 → `generation.generation_id` | 关联的组件代次 ID。 |
-| `adapter_id` | TEXT | NOT NULL | 平台 Adapter 类型标识。 |
-| `instance_id` | TEXT | NOT NULL | Adapter 实例 ID。 |
-| `account_id` | TEXT | NOT NULL | 平台账号 ID。 |
-| `chat_id` | TEXT | NOT NULL | 带会话类型前缀的会话 ID。 |
-| `thread_id` | TEXT | NOT NULL | 话题 ID；空串表示无话题。 |
-| `value` | TEXT | NOT NULL | plugin 用途保存插件 JSON 值，confirm 用途保存确认记录 ID。 |
-| `expires_at` | INTEGER | NOT NULL | 固定到期时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `token` | TEXT | 是 | 主键 | — | 按钮携带的查找 token。 | — |
+| `purpose` | TEXT | 否 | CHECK plugin/confirm | — | plugin 表示插件动作，confirm 表示 Core 确认记录。 | — |
+| `plugin_id` | TEXT | 否 | 外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `route_id` | TEXT | 否 | — | — | 按钮指向的路由 ID。 | — |
+| `action_id` | TEXT | 否 | — | — | 按钮动作 ID。 | — |
+| `action_schema_version` | INTEGER | 否 | — | — | 按钮动作载荷的 Schema 版本。 | — |
+| `generation_id` | TEXT | 否 | 外键 → `generation.generation_id` | — | 关联的组件代次 ID。 | — |
+| `adapter_id` | TEXT | 否 | — | — | 平台 Adapter 类型标识。 | — |
+| `instance_id` | TEXT | 否 | — | — | Adapter 实例 ID。 | — |
+| `account_id` | TEXT | 否 | — | — | 平台账号 ID。 | — |
+| `chat_id` | TEXT | 否 | — | — | 带会话类型前缀的会话 ID。 | — |
+| `thread_id` | TEXT | 否 | — | — | 话题 ID | 空串表示无话题。 |
+| `value` | TEXT | 否 | — | — | plugin 用途保存插件 JSON 值，confirm 用途保存确认记录 ID。 | — |
+| `expires_at` | INTEGER | 否 | — | — | 固定到期时刻，Unix 毫秒。 | — |
 
 ### `scheduled_job`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `job_id` | TEXT | 联合主键第 2 列；NOT NULL | 静态调度作业的稳定 ID。 |
-| `anchor` | INTEGER | NOT NULL | interval 计时起点，Unix 纳秒；cron 作业为 0。 |
-| `interval` | INTEGER | NOT NULL | 间隔时长，纳秒；cron 作业为 0。 |
-| `paused` | INTEGER | NOT NULL | 静态作业是否暂停。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `job_id` | TEXT | 否 | 联合主键第 2 列 | — | 静态调度作业的稳定 ID。 | — |
+| `anchor` | INTEGER | 否 | — | — | interval 计时起点，Unix 纳秒 | cron 作业为 0。 |
+| `interval` | INTEGER | 否 | — | — | 间隔时长，纳秒 | cron 作业为 0。 |
+| `paused` | INTEGER | 否 | — | — | 静态作业是否暂停。 | — |
 
 ### `dynamic_task`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `plugin_id` | TEXT | 联合主键第 1 列；NOT NULL；外键 → `install.plugin_id` | 所属组件 ID；关联组件安装身份。 |
-| `name` | TEXT | 联合主键第 2 列；NOT NULL | 已声明的动态任务名称。 |
-| `key` | TEXT | 联合主键第 3 列；NOT NULL | 同一任务定义下的实例键。 |
-| `at` | INTEGER | NOT NULL | 一次性触发时刻，Unix 毫秒；周期任务为 0。 |
-| `interval` | INTEGER | NOT NULL | 固定间隔时长，纳秒；其他触发方式为 0。 |
-| `cron` | TEXT | NOT NULL | cron 表达式；其他触发方式为空串。 |
-| `timezone` | TEXT | NOT NULL | cron 的时区设置。 |
-| `payload_json` | TEXT | NOT NULL | 任务实例载荷 JSON。 |
-| `anchor` | INTEGER | NOT NULL | 固定间隔任务起点，Unix 纳秒；未设置时为 0。 |
-| `created_at` | INTEGER | NOT NULL | 创建或替换实例的时刻，Unix 纳秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plugin_id` | TEXT | 否 | 联合主键第 1 列；外键 → `install.plugin_id` | — | 所属组件 ID | 关联组件安装身份。 |
+| `name` | TEXT | 否 | 联合主键第 2 列 | — | 已声明的动态任务名称。 | — |
+| `key` | TEXT | 否 | 联合主键第 3 列 | — | 同一任务定义下的实例键。 | — |
+| `at` | INTEGER | 否 | — | — | 一次性触发时刻，Unix 毫秒 | 周期任务为 0。 |
+| `interval` | INTEGER | 否 | — | — | 固定间隔时长，纳秒 | 其他触发方式为 0。 |
+| `cron` | TEXT | 否 | — | — | cron 表达式 | 其他触发方式为空串。 |
+| `timezone` | TEXT | 否 | — | — | cron 的时区设置。 | — |
+| `payload_json` | TEXT | 否 | — | — | 任务实例载荷 JSON。 | — |
+| `anchor` | INTEGER | 否 | — | — | 固定间隔任务起点，Unix 纳秒 | 未设置时为 0。 |
+| `created_at` | INTEGER | 否 | — | — | 创建或替换实例的时刻，Unix 纳秒。 | — |
 
 ### `admin_credential`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | INTEGER | 主键；CHECK = 1 | 唯一凭据记录键，固定为 1。 |
-| `token_sha256` | BLOB | NOT NULL | 管理员 token 的摘要字节。 |
-| `auth_generation` | INTEGER | NOT NULL | 认证代次，供凭据变更后撤销旧会话。 |
-| `updated_at` | INTEGER | NOT NULL | 最后更新时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | INTEGER | 否 | 主键；CHECK = 1 | — | 唯一凭据记录键，固定为 1。 | — |
+| `token_sha256` | BLOB | 否 | — | — | 管理员 token 的摘要字节。 | — |
+| `auth_generation` | INTEGER | 否 | — | — | 认证代次，供凭据变更后撤销旧会话。 | — |
+| `updated_at` | INTEGER | 否 | — | — | 最后更新时刻，Unix 毫秒。 | — |
 
 ### `admin_session`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `session_id` | TEXT | 主键 | 管理员登录会话 ID。 |
-| `csrf_token` | TEXT | NOT NULL | 会话绑定的 CSRF 凭据。 |
-| `auth_generation` | INTEGER | NOT NULL | 认证代次，供凭据变更后撤销旧会话。 |
-| `expires_at` | INTEGER | NOT NULL | 固定到期时刻，Unix 毫秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `session_id` | TEXT | 是 | 主键 | — | 管理员登录会话 ID。 | — |
+| `csrf_token` | TEXT | 否 | — | — | 会话绑定的 CSRF 凭据。 | — |
+| `auth_generation` | INTEGER | 否 | — | — | 认证代次，供凭据变更后撤销旧会话。 | — |
+| `expires_at` | INTEGER | 否 | — | — | 固定到期时刻，Unix 毫秒。 | — |
 
 ### `capture`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | INTEGER | 主键；CHECK = 1 | 唯一采集状态记录键，固定为 1。 |
-| `version` | INTEGER | NOT NULL | 追踪库自身的结构版本。 |
-| `epoch` | TEXT | NOT NULL | 当前追踪库的采集代次标识，供查询游标核对身份。 |
-| `seq` | INTEGER | NOT NULL；默认 `0` | 最近一次已提交的变更序号。 |
-| `location_revision` | INTEGER | NOT NULL；默认 `0` | 日志文件位置被重建时推进的修复代次。 |
-| `clean` | INTEGER | NOT NULL；默认 `1` | 上次采集是否正常关闭，0/1 布尔值。 |
-| `observed` | INTEGER | NOT NULL；默认 `0` | 最近一次提交的观察时间，Unix 纳秒。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | INTEGER | 否 | 主键；CHECK = 1 | — | 唯一采集状态记录键，固定为 1。 | — |
+| `version` | INTEGER | 否 | — | — | 追踪库自身的结构版本。 | — |
+| `epoch` | TEXT | 否 | — | — | 当前追踪库的采集代次标识，供查询游标核对身份。 | — |
+| `seq` | INTEGER | 否 | — | `0` | 最近一次已提交的变更序号。 | — |
+| `location_revision` | INTEGER | 否 | — | `0` | 日志文件位置被重建时推进的修复代次。 | — |
+| `clean` | INTEGER | 否 | — | `1` | 上次采集是否正常关闭，0/1 布尔值。 | — |
+| `observed` | INTEGER | 否 | — | `0` | 最近一次提交的观察时间，Unix 纳秒。 | — |
 
 ### `traces`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `trace_id` | TEXT | 主键 | 根调用的 Trace ID。 |
-| `root_span_id` | TEXT | — | 根 Span ID；NULL 表示根步骤尚未确定。 |
-| `event_id` | TEXT | NOT NULL | 根调用关联的事件 ID。 |
-| `event_type` | TEXT | NOT NULL | 根事件类型。 |
-| `root_category` | TEXT | NOT NULL | 根步骤类别，如 command、event 或 service。 |
-| `title` | TEXT | NOT NULL | 根调用显示标题。 |
-| `source` | TEXT | NOT NULL | 步骤或日志归属的来源标识。 |
-| `target` | TEXT | NOT NULL | 调用目标摘要。 |
-| `started_at` | INTEGER | NOT NULL | 业务步骤开始时刻，Unix 纳秒。 |
-| `observed_at` | INTEGER | NOT NULL | 采集器观察到该记录的时刻，Unix 纳秒。 |
-| `ended_at` | INTEGER | — | 结束时刻，Unix 纳秒；NULL 表示尚未观察到结束。 |
-| `status` | TEXT | NOT NULL | 观察状态：running、succeeded、failed、denied、canceled 或 interrupted。 |
-| `reason` | TEXT | NOT NULL | 结果或缺口的具体原因。 |
-| `incomplete` | INTEGER | NOT NULL；默认 `0` | 追踪是否存在采集缺口，0/1 布尔值。 |
-| `expired` | INTEGER | NOT NULL；默认 `0` | 是否因保留清理而丢失部分追踪内容，0/1 布尔值。 |
-| `first_seq` | INTEGER | NOT NULL | 首次记录的提交序号。 |
-| `last_seq` | INTEGER | NOT NULL | 最近更新的提交序号。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `trace_id` | TEXT | 是 | 主键 | — | 根调用的 Trace ID。 | — |
+| `root_span_id` | TEXT | 是 | — | — | 根 Span ID | NULL 表示根步骤尚未确定。 |
+| `event_id` | TEXT | 否 | — | — | 根调用关联的事件 ID。 | — |
+| `event_type` | TEXT | 否 | — | — | 根事件类型。 | — |
+| `root_category` | TEXT | 否 | — | — | 根步骤类别，如 command、event 或 service。 | — |
+| `title` | TEXT | 否 | — | — | 根调用显示标题。 | — |
+| `source` | TEXT | 否 | — | — | 步骤或日志归属的来源标识。 | — |
+| `target` | TEXT | 否 | — | — | 调用目标摘要。 | — |
+| `started_at` | INTEGER | 否 | — | — | 业务步骤开始时刻，Unix 纳秒。 | — |
+| `observed_at` | INTEGER | 否 | — | — | 采集器观察到该记录的时刻，Unix 纳秒。 | — |
+| `ended_at` | INTEGER | 是 | — | — | 结束时刻，Unix 纳秒 | NULL 表示尚未观察到结束。 |
+| `status` | TEXT | 否 | — | — | 观察状态：running、succeeded、failed、denied、canceled 或 interrupted。 | — |
+| `reason` | TEXT | 否 | — | — | 结果或缺口的具体原因。 | — |
+| `incomplete` | INTEGER | 否 | — | `0` | 追踪是否存在采集缺口，0/1 布尔值。 | — |
+| `expired` | INTEGER | 否 | — | `0` | 是否因保留清理而丢失部分追踪内容，0/1 布尔值。 | — |
+| `first_seq` | INTEGER | 否 | — | — | 首次记录的提交序号。 | — |
+| `last_seq` | INTEGER | 否 | — | — | 最近更新的提交序号。 | — |
 
 ### `spans`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `span_id` | TEXT | 主键 | 调用步骤 Span ID。 |
-| `trace_id` | TEXT | — | 所属 Trace ID；NULL 表示尚未建立归属。 |
-| `parent_span_id` | TEXT | — | 父 Span ID；根步骤或父级未知时为 NULL。 |
-| `category` | TEXT | NOT NULL | 步骤类别，如 command、hook、tool 或 send。 |
-| `operation` | TEXT | NOT NULL | 被观察的操作标识。 |
-| `name` | TEXT | NOT NULL | 步骤显示名称。 |
-| `source` | TEXT | NOT NULL | 步骤或日志归属的来源标识。 |
-| `target` | TEXT | NOT NULL | 调用目标摘要。 |
-| `started_at` | INTEGER | NOT NULL | 业务步骤开始时刻，Unix 纳秒。 |
-| `observed_at` | INTEGER | NOT NULL | 采集器观察到该记录的时刻，Unix 纳秒。 |
-| `ended_at` | INTEGER | — | 结束时刻，Unix 纳秒；NULL 表示尚未观察到结束。 |
-| `status` | TEXT | NOT NULL | 观察状态：running、succeeded、failed、denied、canceled 或 interrupted。 |
-| `error_code` | INTEGER | NOT NULL | 协议错误码的整数值。 |
-| `reason` | TEXT | NOT NULL | 结果或缺口的具体原因。 |
-| `partial` | INTEGER | NOT NULL | 是否已有部分结果，0/1 布尔值。 |
-| `phase` | TEXT | NOT NULL | 步骤当前观察到的执行阶段。 |
-| `matched_event_id` | TEXT | NOT NULL | 等待或延续步骤匹配到的事件 ID。 |
-| `ack_count` | INTEGER | NOT NULL | 运行中累计观察到的增量确认数量。 |
-| `receipt` | INTEGER | NOT NULL；默认 `0` | 平台发送结果的回执枚举值。 |
-| `accepted` | INTEGER | NOT NULL；默认 `0` | 回执中已接受的目标数量。 |
-| `rejected` | INTEGER | NOT NULL；默认 `0` | 回执中被拒绝的目标数量。 |
-| `unknown` | INTEGER | NOT NULL；默认 `0` | 回执中结果未知的目标数量。 |
-| `not_attempted` | INTEGER | NOT NULL；默认 `0` | 回执中尚未尝试的目标数量。 |
-| `trace_link_reason` | TEXT | NOT NULL；默认 `''` | Trace 归属无法建立或存在冲突时的关联原因。 |
-| `first_seq` | INTEGER | NOT NULL | 首次记录的提交序号。 |
-| `last_seq` | INTEGER | NOT NULL | 最近更新的提交序号。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `span_id` | TEXT | 是 | 主键 | — | 调用步骤 Span ID。 | — |
+| `trace_id` | TEXT | 是 | — | — | 所属 Trace ID | NULL 表示尚未建立归属。 |
+| `parent_span_id` | TEXT | 是 | — | — | 父 Span ID | 根步骤或父级未知时为 NULL。 |
+| `category` | TEXT | 否 | — | — | 步骤类别，如 command、hook、tool 或 send。 | — |
+| `operation` | TEXT | 否 | — | — | 被观察的操作标识。 | — |
+| `name` | TEXT | 否 | — | — | 步骤显示名称。 | — |
+| `source` | TEXT | 否 | — | — | 步骤或日志归属的来源标识。 | — |
+| `target` | TEXT | 否 | — | — | 调用目标摘要。 | — |
+| `started_at` | INTEGER | 否 | — | — | 业务步骤开始时刻，Unix 纳秒。 | — |
+| `observed_at` | INTEGER | 否 | — | — | 采集器观察到该记录的时刻，Unix 纳秒。 | — |
+| `ended_at` | INTEGER | 是 | — | — | 结束时刻，Unix 纳秒 | NULL 表示尚未观察到结束。 |
+| `status` | TEXT | 否 | — | — | 观察状态：running、succeeded、failed、denied、canceled 或 interrupted。 | — |
+| `error_code` | INTEGER | 否 | — | — | 协议错误码的整数值。 | — |
+| `reason` | TEXT | 否 | — | — | 结果或缺口的具体原因。 | — |
+| `partial` | INTEGER | 否 | — | — | 是否已有部分结果，0/1 布尔值。 | — |
+| `phase` | TEXT | 否 | — | — | 步骤当前观察到的执行阶段。 | — |
+| `matched_event_id` | TEXT | 否 | — | — | 等待或延续步骤匹配到的事件 ID。 | — |
+| `ack_count` | INTEGER | 否 | — | — | 运行中累计观察到的增量确认数量。 | — |
+| `receipt` | INTEGER | 否 | — | `0` | 平台发送结果的回执枚举值。 | — |
+| `accepted` | INTEGER | 否 | — | `0` | 回执中已接受的目标数量。 | — |
+| `rejected` | INTEGER | 否 | — | `0` | 回执中被拒绝的目标数量。 | — |
+| `unknown` | INTEGER | 否 | — | `0` | 回执中结果未知的目标数量。 | — |
+| `not_attempted` | INTEGER | 否 | — | `0` | 回执中尚未尝试的目标数量。 | — |
+| `trace_link_reason` | TEXT | 否 | — | `''` | Trace 归属无法建立或存在冲突时的关联原因。 | — |
+| `first_seq` | INTEGER | 否 | — | — | 首次记录的提交序号。 | — |
+| `last_seq` | INTEGER | 否 | — | — | 最近更新的提交序号。 | — |
 
 ### `call_bindings`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `session_id` | TEXT | 联合主键第 1 列；NOT NULL | RPC 所属 Session 身份。 |
-| `call_id` | TEXT | 联合主键第 2 列；NOT NULL | 该 Session 内的调用编号，保存为文本。 |
-| `span_id` | TEXT | NOT NULL | 调用步骤 Span ID。 |
-| `trace_id` | TEXT | — | 所属 Trace ID；NULL 表示尚未建立归属。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `session_id` | TEXT | 否 | 联合主键第 1 列 | — | RPC 所属 Session 身份。 | — |
+| `call_id` | TEXT | 否 | 联合主键第 2 列 | — | 该 Session 内的调用编号，保存为文本。 | — |
+| `span_id` | TEXT | 否 | — | — | 调用步骤 Span ID。 | — |
+| `trace_id` | TEXT | 是 | — | — | 所属 Trace ID | NULL 表示尚未建立归属。 |
 
 ### `log_files`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `file_id` | TEXT | 主键 | 原始日志文件的稳定文件标识。 |
-| `local_day` | TEXT | NOT NULL | 日志文件归属的本地日期。 |
-| `volume` | INTEGER | NOT NULL | 该日期内的日志分卷编号。 |
-| `next_offset` | INTEGER | NOT NULL | 下一次日志索引回放的起始字节偏移。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `file_id` | TEXT | 是 | 主键 | — | 原始日志文件的稳定文件标识。 | — |
+| `local_day` | TEXT | 否 | — | — | 日志文件归属的本地日期。 | — |
+| `volume` | INTEGER | 否 | — | — | 该日期内的日志分卷编号。 | — |
+| `next_offset` | INTEGER | 否 | — | — | 下一次日志索引回放的起始字节偏移。 | — |
 
 ### `log_locations`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `record_id` | TEXT | 主键 | 日志记录的稳定 ID。 |
-| `file_id` | TEXT | NOT NULL | 原始日志文件的稳定文件标识。 |
-| `local_day` | TEXT | NOT NULL | 日志文件归属的本地日期。 |
-| `volume` | INTEGER | NOT NULL | 该日期内的日志分卷编号。 |
-| `offset` | INTEGER | NOT NULL | 记录在原始日志文件中的起始字节偏移。 |
-| `length` | INTEGER | NOT NULL | 该条原始记录占用的字节数。 |
-| `logged_at` | INTEGER | NOT NULL | 日志产生时刻，Unix 纳秒。 |
-| `source` | TEXT | NOT NULL | 步骤或日志归属的来源标识。 |
-| `level` | INTEGER | NOT NULL | slog 日志级别的整数值。 |
-| `instance_id` | TEXT | NOT NULL；默认 `''` | 日志归属的 Adapter 实例 ID；空串表示未指定。 |
-| `trace_id` | TEXT | — | 所属 Trace ID；NULL 表示尚未建立归属。 |
-| `span_id` | TEXT | — | 关联的 Span ID；NULL 表示尚未关联。 |
-| `session_id` | TEXT | NOT NULL | RPC 所属 Session 身份。 |
-| `call_id` | TEXT | NOT NULL | 该 Session 内的调用编号，保存为文本。 |
-| `trace_hint` | TEXT | NOT NULL | 原始日志携带的追踪身份提示，供后续关联核对。 |
-| `first_seq` | INTEGER | NOT NULL | 首次记录的提交序号。 |
-| `last_seq` | INTEGER | NOT NULL | 最近更新的提交序号。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `record_id` | TEXT | 是 | 主键 | — | 日志记录的稳定 ID。 | — |
+| `file_id` | TEXT | 否 | — | — | 原始日志文件的稳定文件标识。 | — |
+| `local_day` | TEXT | 否 | — | — | 日志文件归属的本地日期。 | — |
+| `volume` | INTEGER | 否 | — | — | 该日期内的日志分卷编号。 | — |
+| `offset` | INTEGER | 否 | — | — | 记录在原始日志文件中的起始字节偏移。 | — |
+| `length` | INTEGER | 否 | — | — | 该条原始记录占用的字节数。 | — |
+| `logged_at` | INTEGER | 否 | — | — | 日志产生时刻，Unix 纳秒。 | — |
+| `source` | TEXT | 否 | — | — | 步骤或日志归属的来源标识。 | — |
+| `level` | INTEGER | 否 | — | — | slog 日志级别的整数值。 | — |
+| `instance_id` | TEXT | 否 | — | `''` | 日志归属的 Adapter 实例 ID | 空串表示未指定。 |
+| `trace_id` | TEXT | 是 | — | — | 所属 Trace ID | NULL 表示尚未建立归属。 |
+| `span_id` | TEXT | 是 | — | — | 关联的 Span ID | NULL 表示尚未关联。 |
+| `session_id` | TEXT | 否 | — | — | RPC 所属 Session 身份。 | — |
+| `call_id` | TEXT | 否 | — | — | 该 Session 内的调用编号，保存为文本。 | — |
+| `trace_hint` | TEXT | 否 | — | — | 原始日志携带的追踪身份提示，供后续关联核对。 | — |
+| `first_seq` | INTEGER | 否 | — | — | 首次记录的提交序号。 | — |
+| `last_seq` | INTEGER | 否 | — | — | 最近更新的提交序号。 | — |
 
 ### `capture_gaps`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `id` | INTEGER | 主键；AUTOINCREMENT | 自增缺口记录 ID。 |
-| `reason` | TEXT | NOT NULL | 结果或缺口的具体原因。 |
-| `from_time` | INTEGER | NOT NULL | 缺口时间范围起点，Unix 纳秒。 |
-| `to_time` | INTEGER | NOT NULL | 缺口时间范围终点，Unix 纳秒。 |
-| `count` | INTEGER | — | 可确定的丢失数量；NULL 表示数量未知。 |
-| `trace_id` | TEXT | — | 缺口涉及的 Trace ID；NULL 表示未指定。 |
-| `file_id` | TEXT | — | 缺口涉及的日志文件；NULL 表示未指定。 |
-| `first_seq` | INTEGER | NOT NULL | 首次记录的提交序号。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `id` | INTEGER | 否 | 主键；AUTOINCREMENT | — | 自增缺口记录 ID。 | — |
+| `reason` | TEXT | 否 | — | — | 结果或缺口的具体原因。 | — |
+| `from_time` | INTEGER | 否 | — | — | 缺口时间范围起点，Unix 纳秒。 | — |
+| `to_time` | INTEGER | 否 | — | — | 缺口时间范围终点，Unix 纳秒。 | — |
+| `count` | INTEGER | 是 | — | — | 可确定的丢失数量 | NULL 表示数量未知。 |
+| `trace_id` | TEXT | 是 | — | — | 缺口涉及的 Trace ID | NULL 表示未指定。 |
+| `file_id` | TEXT | 是 | — | — | 缺口涉及的日志文件 | NULL 表示未指定。 |
+| `first_seq` | INTEGER | 否 | — | — | 首次记录的提交序号。 | — |
 
 ### `reply_decoration`
 
-| 字段 | SQLite 类型 | 约束与默认值 | 字段作用 |
-| --- | --- | --- | --- |
-| `session` | TEXT | 联合主键第 1 列；NOT NULL | JSON 编码的 Caller，绑定原组件代次与 Session。 |
-| `target_key` | TEXT | 联合主键第 2 列；NOT NULL | 目标、消息键及话题是否省略等字段的有序 JSON 编码。 |
-| `prefix` | TEXT | NOT NULL | 原发送消息的文本前缀，编辑消息时恢复。 |
-| `mention` | BLOB | — | 原发送消息的提及修饰，保存为 MentionSegment 的 Protobuf 字节，编辑时恢复；NULL 表示无提及。 |
+| 字段 | SQLite 类型 | 是否可空 | 约束 | 默认值 | 字段作用 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `session` | TEXT | 否 | 联合主键第 1 列 | — | JSON 编码的 Caller，绑定原组件代次与 Session。 | — |
+| `target_key` | TEXT | 否 | 联合主键第 2 列 | — | 目标、消息键及话题是否省略等字段的有序 JSON 编码。 | — |
+| `prefix` | TEXT | 否 | — | — | 原发送消息的文本前缀，编辑消息时恢复。 | — |
+| `mention` | BLOB | 是 | — | — | 原发送消息的提及修饰，保存为 MentionSegment 的 Protobuf 字节，编辑时恢复 | NULL 表示无提及。 |
