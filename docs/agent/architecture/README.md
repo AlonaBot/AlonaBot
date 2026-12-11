@@ -11,5 +11,5 @@
 - [模块与职责](modules.md)：各模块的路径、职责与不负责的内容
 - [依赖方向与检查](dependencies.md)：模块间允许的 import 边、文件组织与依赖检查
 - [状态归属](state-ownership.md)：各类持久状态的位置与所有者
-- [Core 本地数据表](local-tables.md)：全部数据表总览、字段作用与键约束
+- [数据库表结构](database-schema.md)：SQLite 数据表总览、字段作用与键约束
 - [运行中的配置发布](config-publish.md)：运行中配置发布的所有者与流程
