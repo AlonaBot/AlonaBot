@@ -1,6 +1,6 @@
 # Changelog
 
-Version directories contain `en.md` and `zh-CN.md`. Add user-visible changes to `unreleased/`; prepare the version directory before building a release. Keep entries under Added, Changed, Deprecated, Removed, Fixed or Security, omitting empty sections. Put linked PR numbers in parentheses at the end of the relevant entry, before the final punctuation.
+Version directories contain `en.md` and `zh-CN.md`. Add user-visible changes to `unreleased/`; prepare the version directory before building a release. Keep entries under Added, Changed, Deprecated, Removed, Fixed or Security, omitting empty sections. Put linked PR numbers in parentheses at the end of the relevant entry, one space after the final punctuation, e.g. `Fixed sign-in. (#115)`.
 
 Each changelog covers changes shipped by its own repository. Other components document their versions, features and fixes in their own repositories. Mention a dependency only when it changes how readers use a feature shipped here.
 
