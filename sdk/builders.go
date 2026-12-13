@@ -132,6 +132,24 @@ type commandRoute[C commandRouteContext] struct {
 	routeSettings[*commandRoute[C]]
 }
 
+// AvailableWhen narrows access after Core checks the command's static policy.
+// Core calls check with the trusted actor, target and profile when listing commands
+// and again before dispatch. Return false to hide and deny the command. An error
+// fails the entire list or denies dispatch. Keep check read-only and avoid calling
+// command.List from it. Platform menus omit these commands.
+//
+//	p.Command("compact").Permission(permission.User).AvailableWhen(canCompact).Handle(handleCompact)
+//
+// See [Commands].
+//
+// [Commands]: https://alonabot.github.io/en/docs/tutorial/commands
+func (b *commandRoute[C]) AvailableWhen(check func(*RPCContext) (bool, error)) *commandRoute[C] {
+	b.state.touch()
+	b.state.command.spec.DynamicAvailability = true
+	b.state.command.availableWhen = check
+	return b
+}
+
 var (
 	_ RouteBuilder[*CommandBuilder]                     = (*CommandBuilder)(nil)
 	_ RouteBuilder[*commandRoute[*ContinuationContext]] = (*commandRoute[*ContinuationContext])(nil)

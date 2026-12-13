@@ -48,21 +48,22 @@ type Invocation struct {
 	finishMu         sync.Mutex           // 仅根使用，保护引用计数与结束回调。
 	finishReferences int
 
-	OnContinuation func() func()   // 登记时保留分发关联，返回的函数在取消或延续完成后释放。
-	OnWait         func()          // 实际登记等待后通知。
-	OnWaitMatch    func(*pb.Event) // 交付等待结果前切换到命中事件的关联。
-	dispatch       *dispatchCall
-	PluginID       string
-	Event          *pb.Event
-	DefaultTarget  *pb.Target
-	Chain          []string // 祖先插件链，最早者在前，不含当前插件。
-	Depth          int      // 累计插件调用深度，包含当前插件与自身工具跳转；Core 入站根为 0，只由 Core 设置。
-	Scopes         []string // Core 授予本次调用的权限范围。
-	SendForbidden  bool     // 出站 Hook 调用为 true；只由 Core 设置
-	RouteID        string   // 被调用的 route_id。
-	Continuation   bool     // 本调用为延续调用。
-	candidate      candidate
-	request        *pb.HandlerRequest // 保留原参数与已为所属 Session 准备的事件。
+	OnContinuation       func() func()   // 登记时保留分发关联，返回的函数在取消或延续完成后释放。
+	OnWait               func()          // 实际登记等待后通知。
+	OnWaitMatch          func(*pb.Event) // 交付等待结果前切换到命中事件的关联。
+	dispatch             *dispatchCall
+	PluginID             string
+	Event                *pb.Event
+	DefaultTarget        *pb.Target
+	Chain                []string // 祖先插件链，最早者在前，不含当前插件。
+	Depth                int      // 累计插件调用深度，包含当前插件与自身工具跳转；Core 入站根为 0，只由 Core 设置。
+	Scopes               []string // Core 授予本次调用的权限范围。
+	SendForbidden        bool     // 出站 Hook 调用为 true；只由 Core 设置
+	RouteID              string   // 被调用的 route_id。
+	Continuation         bool     // 本调用为延续调用。
+	checkingAvailability bool     // 阻止判断回调递归查询命令目录。
+	candidate            candidate
+	request              *pb.HandlerRequest // 保留原参数与已为所属 Session 准备的事件。
 }
 
 // ParentInvocation 读取 Router 发起子调用时存入的可信父调用附件。

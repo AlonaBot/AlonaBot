@@ -60,6 +60,104 @@ func (*CommandListRequest) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{0}
 }
 
+// CommandAvailabilityRequest 批量查询同一组件在当前可信上下文中的路径命令。
+type CommandAvailabilityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Context       *InvocationContext     `protobuf:"bytes,1,opt,name=context,proto3" json:"context,omitempty"`
+	RouteIds      []string               `protobuf:"bytes,2,rep,name=route_ids,json=routeIds,proto3" json:"route_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommandAvailabilityRequest) Reset() {
+	*x = CommandAvailabilityRequest{}
+	mi := &file_alonabot_v1_command_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandAvailabilityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandAvailabilityRequest) ProtoMessage() {}
+
+func (x *CommandAvailabilityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_command_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandAvailabilityRequest.ProtoReflect.Descriptor instead.
+func (*CommandAvailabilityRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CommandAvailabilityRequest) GetContext() *InvocationContext {
+	if x != nil {
+		return x.Context
+	}
+	return nil
+}
+
+func (x *CommandAvailabilityRequest) GetRouteIds() []string {
+	if x != nil {
+		return x.RouteIds
+	}
+	return nil
+}
+
+// CommandAvailabilityResponse 按请求顺序逐项返回判断结果。
+type CommandAvailabilityResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     []bool                 `protobuf:"varint,1,rep,packed,name=available,proto3" json:"available,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommandAvailabilityResponse) Reset() {
+	*x = CommandAvailabilityResponse{}
+	mi := &file_alonabot_v1_command_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommandAvailabilityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommandAvailabilityResponse) ProtoMessage() {}
+
+func (x *CommandAvailabilityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_command_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommandAvailabilityResponse.ProtoReflect.Descriptor instead.
+func (*CommandAvailabilityResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CommandAvailabilityResponse) GetAvailable() []bool {
+	if x != nil {
+		return x.Available
+	}
+	return nil
+}
+
 // CommandInfo 保存一个主名胜出的路径命令及仍胜出的别名。
 type CommandInfo struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -81,7 +179,7 @@ type CommandInfo struct {
 
 func (x *CommandInfo) Reset() {
 	*x = CommandInfo{}
-	mi := &file_alonabot_v1_command_proto_msgTypes[1]
+	mi := &file_alonabot_v1_command_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -93,7 +191,7 @@ func (x *CommandInfo) String() string {
 func (*CommandInfo) ProtoMessage() {}
 
 func (x *CommandInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_command_proto_msgTypes[1]
+	mi := &file_alonabot_v1_command_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -106,7 +204,7 @@ func (x *CommandInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandInfo.ProtoReflect.Descriptor instead.
 func (*CommandInfo) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{1}
+	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CommandInfo) GetPluginId() string {
@@ -175,7 +273,7 @@ type CommandListResponse struct {
 
 func (x *CommandListResponse) Reset() {
 	*x = CommandListResponse{}
-	mi := &file_alonabot_v1_command_proto_msgTypes[2]
+	mi := &file_alonabot_v1_command_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -187,7 +285,7 @@ func (x *CommandListResponse) String() string {
 func (*CommandListResponse) ProtoMessage() {}
 
 func (x *CommandListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_command_proto_msgTypes[2]
+	mi := &file_alonabot_v1_command_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -200,7 +298,7 @@ func (x *CommandListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandListResponse.ProtoReflect.Descriptor instead.
 func (*CommandListResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{2}
+	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *CommandListResponse) GetCommands() []*CommandInfo {
@@ -222,7 +320,7 @@ type CommandInfo_CommandParam struct {
 
 func (x *CommandInfo_CommandParam) Reset() {
 	*x = CommandInfo_CommandParam{}
-	mi := &file_alonabot_v1_command_proto_msgTypes[3]
+	mi := &file_alonabot_v1_command_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -234,7 +332,7 @@ func (x *CommandInfo_CommandParam) String() string {
 func (*CommandInfo_CommandParam) ProtoMessage() {}
 
 func (x *CommandInfo_CommandParam) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_command_proto_msgTypes[3]
+	mi := &file_alonabot_v1_command_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -247,7 +345,7 @@ func (x *CommandInfo_CommandParam) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandInfo_CommandParam.ProtoReflect.Descriptor instead.
 func (*CommandInfo_CommandParam) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{1, 0}
+	return file_alonabot_v1_command_proto_rawDescGZIP(), []int{3, 0}
 }
 
 func (x *CommandInfo_CommandParam) GetName() string {
@@ -275,8 +373,13 @@ var File_alonabot_v1_command_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_command_proto_rawDesc = "" +
 	"\n" +
-	"\x19alonabot/v1/command.proto\x12\valonabot.v1\x1a\x17alonabot/v1/route.proto\"\x14\n" +
-	"\x12CommandListRequest\"\xe1\x03\n" +
+	"\x19alonabot/v1/command.proto\x12\valonabot.v1\x1a\x17alonabot/v1/route.proto\x1a\x1calonabot/v1/invocation.proto\"\x14\n" +
+	"\x12CommandListRequest\"s\n" +
+	"\x1aCommandAvailabilityRequest\x128\n" +
+	"\acontext\x18\x01 \x01(\v2\x1e.alonabot.v1.InvocationContextR\acontext\x12\x1b\n" +
+	"\troute_ids\x18\x02 \x03(\tR\brouteIds\";\n" +
+	"\x1bCommandAvailabilityResponse\x12\x1c\n" +
+	"\tavailable\x18\x01 \x03(\bR\tavailable\"\xe1\x03\n" +
 	"\vCommandInfo\x12\x1b\n" +
 	"\tplugin_id\x18\x01 \x01(\tR\bpluginId\x12\x19\n" +
 	"\broute_id\x18\x02 \x01(\tR\arouteId\x12\x12\n" +
@@ -309,23 +412,27 @@ func file_alonabot_v1_command_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_command_proto_rawDescData
 }
 
-var file_alonabot_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_alonabot_v1_command_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_alonabot_v1_command_proto_goTypes = []any{
-	(*CommandListRequest)(nil),       // 0: alonabot.v1.CommandListRequest
-	(*CommandInfo)(nil),              // 1: alonabot.v1.CommandInfo
-	(*CommandListResponse)(nil),      // 2: alonabot.v1.CommandListResponse
-	(*CommandInfo_CommandParam)(nil), // 3: alonabot.v1.CommandInfo.CommandParam
-	(*CommandAlias)(nil),             // 4: alonabot.v1.CommandAlias
+	(*CommandListRequest)(nil),          // 0: alonabot.v1.CommandListRequest
+	(*CommandAvailabilityRequest)(nil),  // 1: alonabot.v1.CommandAvailabilityRequest
+	(*CommandAvailabilityResponse)(nil), // 2: alonabot.v1.CommandAvailabilityResponse
+	(*CommandInfo)(nil),                 // 3: alonabot.v1.CommandInfo
+	(*CommandListResponse)(nil),         // 4: alonabot.v1.CommandListResponse
+	(*CommandInfo_CommandParam)(nil),    // 5: alonabot.v1.CommandInfo.CommandParam
+	(*InvocationContext)(nil),           // 6: alonabot.v1.InvocationContext
+	(*CommandAlias)(nil),                // 7: alonabot.v1.CommandAlias
 }
 var file_alonabot_v1_command_proto_depIdxs = []int32{
-	4, // 0: alonabot.v1.CommandInfo.aliases:type_name -> alonabot.v1.CommandAlias
-	3, // 1: alonabot.v1.CommandInfo.params:type_name -> alonabot.v1.CommandInfo.CommandParam
-	1, // 2: alonabot.v1.CommandListResponse.commands:type_name -> alonabot.v1.CommandInfo
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 0: alonabot.v1.CommandAvailabilityRequest.context:type_name -> alonabot.v1.InvocationContext
+	7, // 1: alonabot.v1.CommandInfo.aliases:type_name -> alonabot.v1.CommandAlias
+	5, // 2: alonabot.v1.CommandInfo.params:type_name -> alonabot.v1.CommandInfo.CommandParam
+	3, // 3: alonabot.v1.CommandListResponse.commands:type_name -> alonabot.v1.CommandInfo
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_command_proto_init() }
@@ -334,14 +441,15 @@ func file_alonabot_v1_command_proto_init() {
 		return
 	}
 	file_alonabot_v1_route_proto_init()
-	file_alonabot_v1_command_proto_msgTypes[1].OneofWrappers = []any{}
+	file_alonabot_v1_invocation_proto_init()
+	file_alonabot_v1_command_proto_msgTypes[3].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_command_proto_rawDesc), len(file_alonabot_v1_command_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

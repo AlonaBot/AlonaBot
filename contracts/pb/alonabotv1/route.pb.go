@@ -1129,9 +1129,11 @@ type CommandSpec struct {
 	// 英文说明原文；其他语言按完整规范路径覆盖。
 	Description *string `protobuf:"bytes,13,opt,name=description,proto3,oneof" json:"description,omitempty"`
 	// 显式展示根命令；缺省只登记处理器。
-	Menu          bool `protobuf:"varint,14,opt,name=menu,proto3" json:"menu,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Menu bool `protobuf:"varint,14,opt,name=menu,proto3" json:"menu,omitempty"`
+	// 路径命令在目录筛选和执行前均需向组件确认可用性。
+	DynamicAvailability bool `protobuf:"varint,15,opt,name=dynamic_availability,json=dynamicAvailability,proto3" json:"dynamic_availability,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CommandSpec) Reset() {
@@ -1251,6 +1253,13 @@ func (x *CommandSpec) GetDescription() string {
 func (x *CommandSpec) GetMenu() bool {
 	if x != nil {
 		return x.Menu
+	}
+	return false
+}
+
+func (x *CommandSpec) GetDynamicAvailability() bool {
+	if x != nil {
+		return x.DynamicAvailability
 	}
 	return false
 }
@@ -2071,7 +2080,7 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\fpage_purpose\x18\x14 \x01(\tR\vpagePurposeB\x06\n" +
 	"\x04specJ\x04\b\x05\x10\x06R\x13required_permission\"R\n" +
 	"\x0eRuleDescriptor\x12&\n" +
-	"\x0fhas_custom_rule\x18\x01 \x01(\bR\rhasCustomRuleJ\x04\b\x02\x10\x03R\x12require_chat_admin\"\xae\x04\n" +
+	"\x0fhas_custom_rule\x18\x01 \x01(\bR\rhasCustomRuleJ\x04\b\x02\x10\x03R\x12require_chat_admin\"\xe1\x04\n" +
 	"\vCommandSpec\x12/\n" +
 	"\x05match\x18\x01 \x01(\x0e2\x19.alonabot.v1.CommandMatchR\x05match\x12\x12\n" +
 	"\x04path\x18\x02 \x03(\tR\x04path\x123\n" +
@@ -2088,7 +2097,8 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"ignoreCase\x12\x1b\n" +
 	"\tusage_key\x18\f \x01(\tR\busageKey\x12%\n" +
 	"\vdescription\x18\r \x01(\tH\x00R\vdescription\x88\x01\x01\x12\x12\n" +
-	"\x04menu\x18\x0e \x01(\bR\x04menuB\x0e\n" +
+	"\x04menu\x18\x0e \x01(\bR\x04menu\x121\n" +
+	"\x14dynamic_availability\x18\x0f \x01(\bR\x13dynamicAvailabilityB\x0e\n" +
 	"\f_descriptionJ\x04\b\t\x10\n" +
 	"R\fcustom_usage\"\"\n" +
 	"\fCommandAlias\x12\x12\n" +

@@ -2,6 +2,10 @@
 
 命令的参数类型及顺序由回调函数决定，参数名默认取自回调，也可用 `Args` 指定。命令回调的 Context 写错时，`alonabot check` 和 `alonabot build` 报出文件与行号。文本匹配、正则、Raw 和定时任务写错时编译不过。
 
+路径命令可在 `Handle` 前调用 `AvailableWhen`，登记 `func(*sdk.RPCContext) (bool, error)`。判断应只读，通过 `c.User()`、`c.Session()` 和提供方当前 Profile 查询业务状态。`command.List` 先筛选胜出的路径、Profile 和静态权限，再按组件批量判断。返回 `false, nil` 隐藏主名及别名，原冲突归属保持不变；任一判断出错，整个目录查询返回错误。判断中直接查询目录会触发循环错误。
+
+主名和别名派发均在绑定参数前重新判断。不可用或出错时跳过 Handler；需要向调用方传递具体原因时返回 `*sdk.Error`。自动平台菜单只发布静态命令，即使动态命令登记了 `Menu()` 也会跳过。
+
 先把命令组装器存进变量再调用 `Handle` 时，检查无法确定之前是否调用过 `Continue()`，因此同时接受 `*sdk.CommandContext` 和 `*sdk.ContinuationContext`。两者写反会在插件启动登记时报错。写成一条链可以在构建时发现。
 
 ```go

@@ -4,11 +4,23 @@ syntax = "proto3";
 package alonabot.v1;
 
 import "alonabot/v1/route.proto";
+import "alonabot/v1/invocation.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
 
 // CommandListRequest 查询父调用的 Actor 在默认 Target 中可用的命令。
 message CommandListRequest {}
+
+// CommandAvailabilityRequest 批量查询同一组件在当前可信上下文中的路径命令。
+message CommandAvailabilityRequest {
+  InvocationContext context = 1;
+  repeated string route_ids = 2;
+}
+
+// CommandAvailabilityResponse 按请求顺序逐项返回判断结果。
+message CommandAvailabilityResponse {
+  repeated bool available = 1;
+}
 
 // CommandInfo 保存一个主名胜出的路径命令及仍胜出的别名。
 message CommandInfo {

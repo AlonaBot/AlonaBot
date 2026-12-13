@@ -191,6 +191,8 @@ message CommandSpec {
   optional string description = 13;
   // 显式展示根命令；缺省只登记处理器。
   bool menu = 14;
+  // 路径命令在目录筛选和执行前均需向组件确认可用性。
+  bool dynamic_availability = 15;
 }
 
 // CommandAlias 描述命令的一条别名路径。

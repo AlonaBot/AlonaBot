@@ -326,6 +326,9 @@ func registerCommandPath(paths map[string]string, path []string, routeID string)
 // registerCommand 校验命令声明的参数、缺省值和路径约束。
 func registerCommand(command *pb.CommandSpec, routeID string) error {
 	// 1. 匹配描述在注册边界检查，避免非法模式进入派发快照。
+	if command.GetDynamicAvailability() && command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH {
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "non-path route %q declares dynamic availability", routeID)
+	}
 	if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH && (len(command.GetPath()) != 0 || len(command.GetAliases()) != 0) {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "non-path route %q contains command paths or aliases", routeID)
 	}

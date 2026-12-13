@@ -382,8 +382,8 @@ func TestEnumValues(t *testing.T) {
 
 // TestCommandSpecFieldNumbers 固定命令描述及追加文本匹配字段的编号、类型与重复性。
 func TestCommandSpecFieldNumbers(t *testing.T) {
-	names := []protoreflect.Name{"match", "path", "aliases", "params", "handler_mode", "rule", "regex", "usage_mode", "", "patterns", "ignore_case", "usage_key", "description", "menu"}
-	kinds := []protoreflect.Kind{protoreflect.EnumKind, protoreflect.StringKind, protoreflect.MessageKind, protoreflect.MessageKind, protoreflect.EnumKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind}
+	names := []protoreflect.Name{"match", "path", "aliases", "params", "handler_mode", "rule", "regex", "usage_mode", "", "patterns", "ignore_case", "usage_key", "description", "menu", "dynamic_availability"}
+	kinds := []protoreflect.Kind{protoreflect.EnumKind, protoreflect.StringKind, protoreflect.MessageKind, protoreflect.MessageKind, protoreflect.EnumKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind}
 	fields := (&pb.CommandSpec{}).ProtoReflect().Descriptor().Fields()
 	if fields.Len() != len(names)-1 {
 		t.Fatalf("CommandSpec has %d fields, want %d", fields.Len(), len(names)-1)
@@ -1075,6 +1075,8 @@ func TestCommandListFieldNumbers(t *testing.T) {
 		messages map[int]protoreflect.FullName
 	}{
 		{message: &pb.CommandListRequest{}},
+		{message: &pb.CommandAvailabilityRequest{}, names: []protoreflect.Name{"context", "route_ids"}, kinds: []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind}, lists: map[int]bool{2: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.InvocationContext"}},
+		{message: &pb.CommandAvailabilityResponse{}, names: []protoreflect.Name{"available"}, kinds: []protoreflect.Kind{protoreflect.BoolKind}, lists: map[int]bool{1: true}},
 		{message: &pb.CommandListResponse{}, names: []protoreflect.Name{"commands"}, kinds: []protoreflect.Kind{protoreflect.MessageKind}, lists: map[int]bool{1: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.CommandInfo"}},
 		{message: &pb.CommandInfo{}, names: []protoreflect.Name{"plugin_id", "route_id", "path", "aliases", "description", "plugin_name", "plugin_description", "params"}, kinds: []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.MessageKind}, lists: map[int]bool{3: true, 4: true, 8: true}, optional: map[int]bool{5: true, 6: true, 7: true}, messages: map[int]protoreflect.FullName{4: "alonabot.v1.CommandAlias", 8: "alonabot.v1.CommandInfo.CommandParam"}},
 		{message: &pb.CommandInfo_CommandParam{}, names: []protoreflect.Name{"name", "optional", "variadic"}, kinds: []protoreflect.Kind{protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind}},
@@ -1091,7 +1093,8 @@ func TestCommandListFieldNumbers(t *testing.T) {
 			if tc.lists[number] {
 				cardinality = protoreflect.Repeated
 			}
-			if f == nil || f.Name() != name || f.Kind() != tc.kinds[i] || f.Cardinality() != cardinality || f.HasOptionalKeyword() != tc.optional[number] || f.HasPresence() != tc.optional[number] {
+			presence := tc.optional[number] || tc.kinds[i] == protoreflect.MessageKind && !tc.lists[number]
+			if f == nil || f.Name() != name || f.Kind() != tc.kinds[i] || f.Cardinality() != cardinality || f.HasOptionalKeyword() != tc.optional[number] || f.HasPresence() != presence {
 				t.Fatalf("%T field %d = %v", tc.message, number, f)
 			}
 			if want := tc.messages[number]; want != "" && f.Message().FullName() != want {

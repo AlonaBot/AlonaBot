@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"runtime/debug"
 
@@ -49,6 +50,8 @@ func businessHandler(reg *registration) wire.Handler {
 	// 2. Handle configuration and service calls before looking up command and event handlers.
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		switch in.Target {
+		case wire.ServiceCommandAvailability:
+			return commandAvailability(ctx, in, reg.plugin, commands)
 		case wire.ServiceConfigPrepare, wire.ServiceConfigApply, wire.ServiceConfigDiscard, wire.ServiceConfigStatus:
 			return reg.plugin.updateConfig(ctx, in)
 		}
@@ -123,6 +126,48 @@ func businessHandler(reg *registration) wire.Handler {
 		}
 		return invokeHandler(ctx, in, request, false, nil, rules[in.Target], functions, deferredRoutes[in.Target], func(c *invocation) (message.Content, error) { return nil, handler(c) })
 	}
+}
+
+// commandAvailability evaluates only the requested routes, preserving their order and subplugin scopes.
+func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, commands map[string]command) (response wire.Response) {
+	request := &pb.CommandAvailabilityRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("command availability callback panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "command availability callback panicked")
+		}
+	}()
+
+	result := &pb.CommandAvailabilityResponse{}
+	for _, id := range request.GetRouteIds() {
+		route := commands[id]
+		if route.availableWhen == nil {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("route %q has no availability callback", id))
+		}
+		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.subID})
+		available, err := func() (bool, error) {
+			c, finish := rpcInvocation(scope, in, plugin, route.subID, request.GetContext())
+			defer finish()
+			return route.availableWhen(&RPCContext{c.conversation()})
+		}()
+		if err != nil {
+			var public *Error
+			if errors.As(err, &public) {
+				return dispatchError(pb.ErrorCode(public.Code), public.Message)
+			}
+			slog.Error("command availability check failed", "route_id", id, "error", err)
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "command availability check failed")
+		}
+		result.Available = append(result.Available, available)
+	}
+	payload, err := registry.EncodeProtoPayload(result)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
+	}
+	return wire.Response{Payload: payload}
 }
 
 // invokeHandler runs route rules and a handler or continuation and preserves the propagation decision on error.

@@ -20,12 +20,13 @@ type UserID string
 
 // command holds a command after registration has been collected.
 type command struct {
-	Path      []string       // case-sensitive full path, including group prefixes
-	Aliases   [][]string     // absolute alias paths, without group prefixes
-	Priority  int32          // lower values run first; defaults to zero
-	Handler   any            // callback validated during collection
-	mode      pb.HandlerMode // reply mode derived from the callback signature
-	structure reflect.Type   // value type of struct arguments, or nil for positional arguments
+	availableWhen func(*RPCContext) (bool, error)
+	Path          []string       // case-sensitive full path, including group prefixes
+	Aliases       [][]string     // absolute alias paths, without group prefixes
+	Priority      int32          // lower values run first; defaults to zero
+	Handler       any            // callback validated during collection
+	mode          pb.HandlerMode // reply mode derived from the callback signature
+	structure     reflect.Type   // value type of struct arguments, or nil for positional arguments
 
 	permission   permissionapi.Permission
 	subID        string
@@ -284,6 +285,10 @@ func (r *CommandGroup) collect() {
 		}
 		invalidID := b.idSet && (c.spec.GetMatch() == pb.CommandMatch_COMMAND_MATCH_PATH || c.routeID == "" || strings.HasPrefix(c.routeID, commandRoutePrefix) || strings.HasPrefix(c.routeID, buttonRoutePrefix))
 		id := commandRouteID(c)
+		if c.spec.GetDynamicAvailability() && c.availableWhen == nil {
+			r.errs = append(r.errs, invalidCommand("route %q requires a non-nil AvailableWhen callback", id))
+			continue
+		}
 		if b.invalid || invalidID || b.handles != 1 || b.afterHandle {
 			r.errs = append(r.errs, invalidCommand("route %q (path %q) has invalid path/route_id or Handle sequence", id, strings.Join(c.Path, " ")))
 			continue
