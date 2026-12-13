@@ -1,0 +1,55 @@
+syntax = "proto3";
+package alonabot.v1;
+
+import "alonabot/v1/identity.proto";
+import "alonabot/v1/message.proto";
+option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
+
+// HistoryRecord 保存消息及其来源；撤回后只保留标识和 deleted。
+message HistoryRecord {
+  int64 key = 1;
+  string platform_message_id = 2;
+  int64 time_unix_ms = 3;
+  string sender_id = 4;
+  string display_name = 5;
+  MessageChain chain = 6;
+  bool outgoing = 7;
+  string source = 8;
+  bool deleted = 9;
+}
+
+// HistoryCursor 指向已返回的最后一条记录。
+message HistoryCursor {
+  int64 time_unix_ms = 1;
+  int64 key = 2;
+}
+
+// HistoryRequest 的时间范围左闭右开；平台分页令牌由 Adapter 解释。
+message HistoryRequest {
+  Target target = 1;
+  string platform_message_id = 2;
+  string sender_id = 3;
+  string keyword = 4;
+  string segment_type = 5;
+  optional int64 since_unix_ms = 6;
+  optional int64 until_unix_ms = 7;
+  uint32 limit = 8;
+  HistoryCursor after = 9;
+  string token = 10;
+  uint64 instance_generation = 11;
+}
+
+// HistoryPage 仅在有依据时声明完整覆盖；缺口记录首次和最近一次写入失败时间。
+message HistoryPage {
+  repeated HistoryRecord records = 1;
+  HistoryCursor next = 2;
+  string next_token = 3;
+  optional int64 covered_since_unix_ms = 4;
+  optional int64 covered_until_unix_ms = 5;
+  repeated int64 gaps_unix_ms = 6;
+  bool supported = 7;
+  bool enabled = 8;
+  string source = 9;
+  uint64 gap_count = 10;
+  bool complete = 11;
+}

@@ -3,6 +3,23 @@ package wire
 import "github.com/AlonaBot/AlonaBot/contracts/adapterops"
 
 const (
+	// ServiceHistoryQuery 查询本地归档。
+	ServiceHistoryQuery = "core.history.query"
+	// ServiceHistoryGet 查询单条归档。
+	ServiceHistoryGet = "core.history.get"
+	// ServiceHistoryPull 显式请求平台历史。
+	ServiceHistoryPull = "core.history.pull"
+	// ServiceHistorySupport 查询指定会话的平台能力。
+	ServiceHistorySupport = "core.history.support"
+	// ServiceHistoryClear 清除可信父调用所在会话的归档。
+	ServiceHistoryClear = "core.history.clear"
+	// ServiceAdapterHistory 请求指定实例补拉。
+	ServiceAdapterHistory = "adapter.history.pull"
+	// ServiceAdapterHistorySupport 查询指定实例的补拉声明。
+	ServiceAdapterHistorySupport = "adapter.history.support"
+)
+
+const (
 	// ServiceDiscover 查询按调用身份过滤的有效服务。
 	ServiceDiscover = "core.service.discover"
 	// ServiceStreamCall 保持流式服务初始调用在途。

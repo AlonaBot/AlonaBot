@@ -20,6 +20,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/history"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -374,20 +375,78 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 	return wire.Response{Payload: payload, Err: safe}
 }
 
+// history checks the live instance and chat type before an explicit pull.
+func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Response {
+	q := new(pb.HistoryRequest)
+	if err := decodeInvocation(in.Payload, q); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	t := q.GetTarget()
+	r.mu.Lock()
+	entry, rejected := r.operationEntry(t.GetAdapterInstanceId(), q.InstanceGeneration, "")
+	if rejected != nil {
+		r.mu.Unlock()
+		return wire.Response{Err: rejected}
+	}
+	instance := entry.instance
+	r.mu.Unlock()
+	if t.AdapterId != r.descriptor.AdapterID || t.AccountId != instance.Account().ID {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "history target does not match instance")
+	}
+	reader, ok := instance.(adapter.HistoryReader)
+	request := convert.HistoryPullFromProto(q)
+	_, chat, _, _, err := message.ParseSID(request.Session)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	supported := ok && reader.SupportsHistory(chat)
+	if in.Target == wire.ServiceAdapterHistorySupport {
+		return adapterResponse(&pb.HistoryPage{Supported: supported}, nil)
+	}
+	if !supported {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "platform history is unsupported")
+	}
+	page, err := reader.PullHistory(ctx, request)
+	return historyResponse(t, page, err)
+}
+
+// historyResponse keeps a partial platform page alongside its public error.
+func historyResponse(t *pb.Target, page *history.Page, err error) wire.Response {
+	var safe *errcode.Error
+	if err != nil && !errors.As(err, &safe) {
+		slog.Error("adapter history pull failed", "error", err)
+		safe = errcode.Internal.New("adapter history pull failed")
+	}
+	if page == nil && safe != nil {
+		return wire.Response{Err: convert.ErrorToProto(safe)}
+	}
+	if page == nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "missing platform history page")
+	}
+	result, err := convert.HistoryPageToProto(page, t)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	result.Complete = result.Complete && safe == nil
+	return adapterResponse(result, convert.ErrorToProto(safe))
+}
+
 // adapterServiceHandlers maps the fixed instance RPC names to their runtime handlers.
 var adapterServiceHandlers = map[string]func(*adapterRuntime, context.Context, *wire.Inbound) wire.Response{
-	wire.ServiceAdapterCheckMessage:  (*adapterRuntime).checkMessage,
-	wire.ServiceAdapterOperations:    (*adapterRuntime).operations,
-	wire.ServiceAdapterCommandMenu:   (*adapterRuntime).commandMenu,
-	wire.ServiceAdapterInstanceStart: (*adapterRuntime).startInstance,
-	wire.ServiceAdapterInstanceStop:  (*adapterRuntime).stopInstance,
-	wire.ServiceAdapterMediaRead:     (*adapterRuntime).readPlatformMedia,
-	wire.ServiceAdapterCommandsSync:  (*adapterRuntime).syncCommands,
-	wire.ServiceAdapterReadNodes:     (*adapterRuntime).readNodes,
-	wire.ServiceAdapterAction:        (*adapterRuntime).invokeAction,
-	wire.ServiceAdapterEdit:          (*adapterRuntime).editMessage,
-	wire.ServiceAdapterDelete:        (*adapterRuntime).deleteMessages,
-	wire.ServiceAdapterSend:          (*adapterRuntime).sendMessage,
+	wire.ServiceAdapterHistory:        (*adapterRuntime).history,
+	wire.ServiceAdapterHistorySupport: (*adapterRuntime).history,
+	wire.ServiceAdapterCheckMessage:   (*adapterRuntime).checkMessage,
+	wire.ServiceAdapterOperations:     (*adapterRuntime).operations,
+	wire.ServiceAdapterCommandMenu:    (*adapterRuntime).commandMenu,
+	wire.ServiceAdapterInstanceStart:  (*adapterRuntime).startInstance,
+	wire.ServiceAdapterInstanceStop:   (*adapterRuntime).stopInstance,
+	wire.ServiceAdapterMediaRead:      (*adapterRuntime).readPlatformMedia,
+	wire.ServiceAdapterCommandsSync:   (*adapterRuntime).syncCommands,
+	wire.ServiceAdapterReadNodes:      (*adapterRuntime).readNodes,
+	wire.ServiceAdapterAction:         (*adapterRuntime).invokeAction,
+	wire.ServiceAdapterEdit:           (*adapterRuntime).editMessage,
+	wire.ServiceAdapterDelete:         (*adapterRuntime).deleteMessages,
+	wire.ServiceAdapterSend:           (*adapterRuntime).sendMessage,
 }
 
 // handle dispatches configuration calls and the fixed adapter instance RPCs.

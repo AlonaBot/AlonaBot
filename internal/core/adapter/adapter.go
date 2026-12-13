@@ -43,6 +43,11 @@ type Instance interface {
 
 // Registry 并发安全地按实例 ID 保存 Adapter 实例；使用 NewRegistry 创建。
 type Registry struct {
+	Archive interface {
+		Receive(context.Context, *pb.Event)
+		Sent(context.Context, *pb.Target, *pb.MessageChain, *pb.SendResult, string, string)
+		Delete(context.Context, *pb.Target, []string)
+	} // 装配时可选绑定，实例运行期间只读。
 	mu        sync.RWMutex // 保护 instances 与 defaults；不在锁内调用平台操作
 	epochs    map[string]*instanceEpoch
 	instances map[string]Instance

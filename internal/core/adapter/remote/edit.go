@@ -13,7 +13,11 @@ var _ adapter.Editor = (*instance)(nil)
 // Edit 经创建实例时绑定的 Session 编辑原消息，不自动重试。
 func (entry *instance) Edit(ctx context.Context, target *pb.Target, platformMessageID string, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
 	return observeSend(ctx, wire.ServiceEdit, target, func(ctx context.Context) (*pb.SendResult, *pb.ErrorInfo) {
-		return entry.edit(ctx, target, platformMessageID, chain)
+		result, safe := entry.edit(ctx, target, platformMessageID, chain)
+		if archive := entry.process.opt.Registry.Archive; archive != nil && result != nil {
+			archive.Sent(ctx, target, chain, result, platformMessageID, entry.AccountName())
+		}
+		return result, safe
 	})
 }
 

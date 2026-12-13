@@ -11,6 +11,8 @@
 
 | 允许的边 | 理由 |
 | --- | --- |
+| `internal/app -> internal/core/history`；`internal/core/history -> internal/core/{adapter,policy,profile,router,state/database}`、`internal/wire`、`contracts/{pb,validate}` | 装配独立归档库，按配置解析会话、校验父调用和管理员，通过实例发起补拉。Adapter 注册表持有写入接口，避免反向依赖。 |
+| `sdk`、`sdk/adapter -> sdk/history`；`sdk/history -> sdk/internal/{convert,registry}`、`sdk/errcode`、`contracts/pb`、`internal/wire`；`sdk/history`、`sdk/internal/convert -> sdk/internal/historymodel -> sdk/message` | 插件和 Adapter 共用历史类型，转换层通过底层值类型避免循环依赖。 |
 | `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state/component`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |

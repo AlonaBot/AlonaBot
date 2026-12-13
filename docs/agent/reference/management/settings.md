@@ -59,6 +59,10 @@ alonabot run --data-dir ./data --args REQUEST_TIMEOUT=2s --args ./tuning.txt
 
 `OPTIONS_PAGE` 的默认值和范围见 [`internal/tune/params.go`](../../../../internal/tune/params.go)，可用 `alonabot tune list` 查看；聊天目录每页的上限取当前 Core 生效值的十倍，请求的 `limit` 仍缺省为 50。
 
+## 消息归档
+
+管理端经 `GET /api/v2/profiles/{id}/history` 读取、`PUT` 整体替换当前 Profile 的策略，含 `default`。例如 `{"enabled":true,"days":30,"per_session":10000}`。各 Profile 独立，缺省关闭，`days` 省略或为零时保留 30 天，`per_session` 省略或为零时不限条数。两项同时配置时先达到任一上限即清理。开启前须提示所有已安装插件均可读取已启用的归档。
+
 ## 容器内的监听与首次领取
 
 端口只发布到宿主的 `127.0.0.1`。镜像设置 `ALONABOT_CONTAINER=1` 时，缺省监听为 `0.0.0.0:7650`，`base_url` 仍为 `http://127.0.0.1:7650`；显式 `listen` 优先。该容器例外实际生效时，启动日志输出一次 WARN 提醒宿主本机发布规则。远程管理可使用 `ssh -N -L 7650:127.0.0.1:7650 user@host`，再打开本机地址；HTTPS 反代部署按 [Core 设置与 HTTP 入口](#core-设置与-http-入口) 配置 `base_url` 和 `trusted_proxies`。
