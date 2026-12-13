@@ -25,7 +25,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
 )
 
-// Meta links a hook input to its run and request. RunID is empty for standalone generation. Iteration starts at 1 in a run.
+// Meta links a hook input to its run and request. RunID is empty for standalone generation and manual compaction. Iteration starts at 1 in a run.
 type Meta struct {
 	RunID      string `json:"run_id"`
 	RequestID  string `json:"request_id"`
@@ -85,8 +85,17 @@ const (
 	RoleTool Role = "tool"
 )
 
+// MediaMetadata describes an attachment without granting access to its contents.
+type MediaMetadata struct {
+	Modality string `json:"modality"`
+	MIME     string `json:"mime"`
+	Size     uint64 `json:"size,omitempty"`
+	Filename string `json:"filename,omitempty"`
+}
+
 // Message holds message text, assistant tool calls or a tool result. Replay is read-only provider state.
 type Message struct {
+	Media      []MediaMetadata   `json:"media,omitempty"`
 	Role       Role              `json:"role"`
 	Text       string            `json:"text"`
 	ToolCalls  []agent.ToolCall  `json:"tool_calls,omitempty"`
@@ -112,9 +121,10 @@ type RequestView struct {
 
 // TurnInput holds user input in the form saved in Agent history.
 type TurnInput struct {
-	Text    string `json:"text"`
-	Speaker string `json:"speaker,omitempty"` // Speaker's user identifier.
-	Message string `json:"message,omitempty"` // Triggering message handle, empty for events without a message.
+	Media   []MediaMetadata `json:"media,omitempty"`
+	Text    string          `json:"text"`
+	Speaker string          `json:"speaker,omitempty"` // Speaker's user identifier.
+	Message string          `json:"message,omitempty"` // Triggering message handle, empty for events without a message.
 }
 
 // Delivery holds the delivered text, message handles and any delivery failure.
@@ -125,6 +135,7 @@ type Delivery struct {
 }
 
 // RunInput supplies the initial run request, active injections and any user input.
+// The Agent must omit media tokens when constructing Request for hooks.
 type RunInput struct {
 	Meta       Meta             `json:"meta"`
 	Request    agent.RunRequest `json:"request"`

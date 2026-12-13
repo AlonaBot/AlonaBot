@@ -9,9 +9,12 @@ package llm
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -38,10 +41,38 @@ const (
 	RoleAssistant Role = "assistant"
 )
 
-// Message holds text and its role, which must be RoleUser or RoleAssistant.
+// Message places media in slice order before Text. Role must be RoleUser or RoleAssistant.
 type Message struct {
-	Role Role   `json:"role"`
-	Text string `json:"text"`
+	Role  Role        `json:"role"`
+	Text  string      `json:"text"`
+	Media []MediaPart `json:"media,omitempty"`
+}
+
+// MediaPart accepts an uploaded ref.Token or an incoming segment's Source.Incoming.Token,
+// together with its MIME, byte size and optional filename. Generate and Run grant read access.
+type MediaPart struct {
+	Token    string `json:"token,omitempty"` // Required for generation and runs; omitted from hook views by the Agent.
+	MIME     string `json:"mime"`            // Required for modality selection.
+	Size     uint64 `json:"size,omitempty"`
+	Filename string `json:"filename,omitempty"`
+}
+
+// Modality classifies the MIME major type and treats other types as files.
+//
+//	modality := part.Modality()
+//
+// See [Generate text].
+//
+// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
+func (p MediaPart) Modality() string {
+	major, _, ok := strings.Cut(p.MIME, "/")
+	if ok {
+		switch name := strings.ToLower(major); name {
+		case "image", "video", "audio":
+			return name
+		}
+	}
+	return "file"
 }
 
 // Request supplies the messages and options for one generation. Messages must be nonempty.
@@ -79,7 +110,8 @@ var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](AgentTarget
 //	err := llm.Validate(req)
 //
 // At least one message is required. Roles must be RoleUser or RoleAssistant and
-// MaxOutputTokens must be nonnegative. Any violation returns [errcode.InvalidArgument].
+// MaxOutputTokens must be nonnegative. Each attachment requires a token and MIME type.
+// Any violation returns [errcode.InvalidArgument].
 func Validate(req Request) error {
 	if len(req.Messages) == 0 {
 		return errcode.InvalidArgument.New("messages must not be empty")
@@ -91,8 +123,41 @@ func Validate(req Request) error {
 		if msg.Role != RoleUser && msg.Role != RoleAssistant {
 			return errcode.InvalidArgument.Errorf("invalid message role %q", msg.Role)
 		}
+		for _, part := range msg.Media {
+			if part.Token == "" {
+				return errcode.InvalidArgument.New("media token must not be empty")
+			}
+			if part.MIME == "" {
+				return errcode.InvalidArgument.New("media mime must not be empty")
+			}
+		}
 	}
 	return nil
+}
+
+// grantMedia replaces tokens on a private copy only when attachments are present.
+func grantMedia(ctx context.Context, messages []Message) ([]Message, error) {
+	var result []Message
+	for i, msg := range messages {
+		if len(msg.Media) == 0 {
+			continue
+		}
+		if result == nil {
+			result = slices.Clone(messages)
+		}
+		result[i].Media = slices.Clone(msg.Media)
+		for j, part := range msg.Media {
+			token, err := media.Grant(ctx, part.Token, AgentTarget)
+			if err != nil {
+				return nil, fmt.Errorf("grant message %d media %d: %w", i, j, err)
+			}
+			result[i].Media[j].Token = token
+		}
+	}
+	if result == nil {
+		return messages, nil
+	}
+	return result, nil
 }
 
 // Generate returns a text response from the Agent.
@@ -127,6 +192,11 @@ func Generate(ctx context.Context, req Request) (Response, error) {
 	if err := Validate(req); err != nil {
 		return Response{}, err
 	}
+	var err error
+	req.Messages, err = grantMedia(ctx, req.Messages)
+	if err != nil {
+		return Response{}, err
+	}
 	return GenerateService.Call(ctx, req)
 }
 
@@ -148,6 +218,11 @@ func GenerateStream(ctx context.Context, req Request, onDelta func(Delta) error)
 	}
 	if onDelta == nil {
 		return Response{}, errcode.InvalidArgument.New("stream callback is nil")
+	}
+	var err error
+	req.Messages, err = grantMedia(ctx, req.Messages)
+	if err != nil {
+		return Response{}, err
 	}
 	var delivered strings.Builder
 	response, err := GenerateStreamService.Call(ctx, req, func(delta Delta) error {

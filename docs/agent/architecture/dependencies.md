@@ -57,6 +57,7 @@
 | `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
 | `sdk/agent`、`sdk/agent/hook`、`sdk/agent/goal`、`sdk/llm -> sdk/rpc` | Agent、钩子、Goal 与模型客户端声明并调用各自的 RPC |
+| `sdk/agent -> sdk/media`、`sdk/llm -> sdk/media` | 两个客户端在完整和流式调用前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
 | `sdk/tool -> sdk/errcode`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用 |
 | `sdk/adapter -> sdk/web -> sdk/internal/registry`、`sdk -> sdk/internal/registry`、`sdk/web -> internal/wire` | Adapter、插件与子插件通过 `web.RouteBuilder` 绑定 HTTP 处理函数；插件与子插件共享内部登记状态，根 SDK 消费冻结快照并托管 Listener；`web.AdminGrant` 复用内部协议头名 |
 | `sdk`、`sdk/adapter -> sdk/internal/adapterhttp`；`sdk/internal/adapterhttp -> sdk/web`、`sdk/internal/registry` | Session 与独立 Bot 共用 Adapter 的登记回调和冻结路由；各自负责鉴权和生命周期。 |

@@ -18,6 +18,7 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 |---|---|
 | `Message.Role llm.Role` | `user` 或 `assistant` |
 | `Message.Text string` | 完整文本 |
+| `Message.Media []llm.MediaPart` | 按切片顺序放在同一条消息的文本之前；需要穿插说明时拆成多条消息 |
 | `Request.Messages []Message` | 至少一条消息，按传入顺序使用 |
 | `Request.System string` | 当前版本生成的基础系统提示词 |
 | `Request.Model string` | 空值使用 Agent 配置的聊天模型 |
@@ -32,6 +33,34 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 | `Delta.Text string` | 经过流式钩子处理的文本增量 |
 
 流式成功时，`Response.Text` 等于所有成功交付增量的拼接。中途失败时返回已确认的部分结果和错误。
+
+## 媒体输入
+
+每个 `llm.MediaPart` 都要求 `Token` 和 `MIME` 非空，否则 SDK 在授权前返回 `InvalidArgument`。`Size` 以字节计，`Filename` 可选。入站图片可直接取片段的 `Source.Incoming`：
+
+```go
+ref := image.Source.Incoming
+part := llm.MediaPart{Token: ref.Token, MIME: ref.MIME, Size: ref.Size}
+req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Media: []llm.MediaPart{part}, Text: "描述这张图片。"}}}
+response, err := llm.Generate(c, req)
+```
+
+插件生成的文件先经 `media.Upload` 上传：
+
+```go
+ref, err := media.Upload(c, f, "application/pdf")
+if err != nil {
+    return err
+}
+response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{
+    Role: llm.RoleUser, Text: "Summarize this document.",
+    Media: []llm.MediaPart{{Token: ref.Token, MIME: ref.MIME, Size: ref.Size, Filename: "report.pdf"}},
+}}})
+```
+
+`Generate`、`GenerateStream`、`Run` 和 `RunStream` 先校验请求，再通过 `media.Grant` 为 `@agent` 签发只读 token。Core 按服务别名解析接收组件，沿用原有 Session 和实例权限检查。SDK 只在请求副本中替换 token，授权失败时直接返回错误。请求只传引用和元数据，文件内容由 Agent 读取。
+
+`MediaPart.Modality()` 按 MIME 将 `image/*`、`video/*`、`audio/*` 分别归为 `image`、`video`、`audio`，其余归为 `file`。以下处理由配套 Agent 实现：模型配置迁移时将 `image_input: true` 换成 `input_modalities: [image]`，`false` 换成 `input_modalities: []`，删除旧键。文本始终支持。对话中不支持的媒体保留占位，图片沿用转述。插件显式传图时，模型不支持则使用 `image_caption_model` 转述，缺少该配置时返回 `FailedPrecondition`；其他不支持的模态返回带模型名和模态的 `FailedPrecondition`。
 
 ## `agent` 类型
 
