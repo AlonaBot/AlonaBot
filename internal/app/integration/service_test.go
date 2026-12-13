@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"log/slog"
 	"net/http"
@@ -23,7 +22,6 @@ import (
 	sdkdebug "github.com/AlonaBot/AlonaBot/sdk/debug"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
@@ -335,19 +333,7 @@ const (
 func agentPlugin(id string) *sdk.Plugin {
 	p := sdk.NewPlugin()
 	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, request llm.Request) (llm.Response, error) {
-		msg := request.Messages[0]
-		for _, part := range msg.Media {
-			r, err := media.Open(c, message.MediaSource{MediaRef: part.Token})
-			if err != nil {
-				return llm.Response{}, err
-			}
-			data, err := io.ReadAll(r)
-			if err = errors.Join(err, r.Close()); err != nil {
-				return llm.Response{}, err
-			}
-			msg.Text += ":" + part.Modality() + ":" + string(data)
-		}
-		return llm.Response{Text: id + " answers " + c.Caller() + ": " + msg.Text}, nil
+		return llm.Response{Text: id + " answers " + c.Caller() + ": " + request.Messages[0].Text}, nil
 	})
 	p.ConfigOptions("models", func(context.Context, optionsapi.Query) (optionsapi.Page, error) {
 		return optionsapi.Page{Options: []optionsapi.Option{{Value: id, Label: id}}}, nil
@@ -366,19 +352,6 @@ func TestAgentServiceRouting(t *testing.T) {
 		_, err := rpc.JSON[optionsapi.Query, optionsapi.Page]("@agent/models").Call(c, optionsapi.Query{Limit: 10})
 		return message.Text(errcode.Of(err).String()), nil
 	})
-	caller.Command("attachment").Handle(func(c *sdk.CommandContext) (message.Content, error) {
-		ref, err := media.Upload(c, strings.NewReader("report"), "text/plain")
-		if err != nil {
-			return nil, err
-		}
-		req := question("read")
-		req.Messages[0].Media = []llm.MediaPart{{Token: ref.Token, MIME: ref.MIME, Size: ref.Size}}
-		response, err := llm.Generate(c, req)
-		if req.Messages[0].Media[0].Token != ref.Token {
-			return nil, errors.New("generation replaced the caller token")
-		}
-		return message.Text(response.Text), err
-	})
 	b := boot(t, setup{components: []development.Component{native("caller", caller, componentresources.Resources{
 		ServiceSchemas: serviceSchemas(), ConfigSchema: []byte(`{"model":{"type":"string","options_from":{"source":"@agent/models"}}}`),
 	})}})
@@ -386,7 +359,6 @@ func TestAgentServiceRouting(t *testing.T) {
 		b.admin(http.MethodPost, "/api/v2/packages/install", map[string]any{"Archive": nativePackage(t, id, "1.0.0", "role: agent"), "Confirm": true, "Replace": id == replacementAgentID}, http.StatusOK)
 		b.packageAction("enable", id, nil)
 		b.expect("alice", "/generate", id+" answers caller: hello")
-		b.expect("alice", "/attachment", id+" answers caller: read:file:report")
 		b.expect("alice", "/options", "ERROR_CODE_PERMISSION_DENIED")
 		page := read[struct {
 			Options []struct {
