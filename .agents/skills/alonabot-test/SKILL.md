@@ -1,6 +1,6 @@
 ---
 name: alonabot-test
-description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现失败或核对验证证据时使用；验证以本地临时对抗测试为主，写在被忽略的 *_local_test.go 中，默认不新增提交的测试。
+description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现失败或核对验证证据时使用；仓库不新增提交的测试，只维护协议编号检查和已有测试，其余测试写在被忽略的 *_local_test.go 中。
 ---
 
 # 验证 AlonaBot 变更
@@ -18,10 +18,8 @@ description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现
 
 ## 哪些测试提交
 
-- **默认不提交**：单元测试、边界穷举、回归复现、启动完整 Core 的装配测试和其他临时对抗测试，都写在包目录下的 `*_local_test.go` 中，已被 `.gitignore` 忽略。前端纯函数测试写在 `*.local.test.ts`、`*.local.test.tsx`。不属于任何 Go 包的一次性脚本放在 `tmp/test/`。
-- **对抗测试**：针对本次改动的风险构造输入、并发、取消、重启和失败路径，不照搬实现；跑完把结论写进 PR。
-- **随改动维护**：`contracts/wirespec_test.go` 协议编号检查随协议同步；`tests/e2e`、`embedded`、`plugintest`、示例插件和各包已有的提交测试，只在对应行为变化时同步修改，失效时直接删除，不为新功能追加用例。
-- **不新增**：SDK `Example`、`testdata` 测试插件、绑定 SDK API 的提交测试。新增任何提交测试须先取得维护者同意。
+- **维护**：`contracts/wirespec_test.go` 协议编号检查随协议同步；已有的提交测试（`tests/e2e`、`embedded`、`plugintest`、示例插件、各包测试和 `sdk/` 的 `Example`）只在对应行为变化时同步修改，失效时删除。不新增提交的测试，包括集成测试和 `Example`。
+- **不提交**：单元测试、边界穷举、回归复现、启动完整 Core 的测试和其他临时测试；绑定 SDK API 的测试（`sdk/` 中 `Example` 以外的测试、`internal/core/supervisor/` 中 `supervisor_test.go` 以外的测试、`testdata` 测试插件）。这些写在包目录下的 `*_local_test.go` 中，已被 `.gitignore` 忽略。前端纯函数测试写在 `*.local.test.ts`、`*.local.test.tsx`。不属于任何 Go 包的一次性脚本放在 `tmp/test/`。
 - 不为 getter、构造函数或显而易见的分支写测试。不为了测试导出私有符号，也不为测试建注入框架。
 
 ## 如实报告
@@ -29,4 +27,4 @@ description: 为 AlonaBot 变更选择测试、决定哪些测试提交、复现
 - 普通测试不访问真实平台，也不使用用户的 data_dir。
 - fixture、模拟服务和交叉编译仅证明实际执行的范围；真实平台运行结果单独记录。
 - 失败时保留完整错误，先找第一个原因；确定性的失败没有改动就不反复重跑。
-- PR 或回复中列出实际运行的命令、平台和结果，包括本地跑过但没有提交的对抗测试及其覆盖的输入和失败路径。
+- PR 或回复中列出实际运行的命令、平台和结果，包括本地跑过但没有提交的测试。

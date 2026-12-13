@@ -26,4 +26,4 @@
 | [`state-store.md`](state-store.md) | Core 状态库经 GORM 读写，DDL 用 go:embed 读入 |
 | [`compatibility.md`](compatibility.md) | 状态库迁移与公开接口的版本规则 |
 | [`protocol-evolution.md`](protocol-evolution.md) | 协议版本、帧、会话与调用行为，以及改 `.proto` 的纪律 |
-| [`tests.md`](tests.md) | 以本地临时对抗测试为主，默认不新增提交的测试 |
+| [`tests.md`](tests.md) | 不新增提交的测试，只维护协议编号检查和已有测试 |

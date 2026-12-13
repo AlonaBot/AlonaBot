@@ -19,7 +19,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 7. 有含义的数值和字符串写成命名常量，同一个值只定义一次。
 8. 导出声明及所有具名函数、方法（含私有函数和方法）写文档注释，以标识符开头；函数直接说明职责及实际契约，按需写明直接修改的字段、nil 和失败语义，不写「X 是……」或实现流程，任何声明都不以「用于」开头；有意义的同层级阶段用 `// 1. ...` step 注释，写目的与必要顺序；不同逻辑块之间空一行；注释只写现状，不写计划或进度；`sdk/` 的导出函数和方法另写简短用法代码、参数与错误、文档站链接。详见[包文档与注释](docs/agent/standards/comments.md)。
 9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
-10. 验证以本地临时对抗测试为主，写在 `*_local_test.go`，不提交；默认不新增提交的测试和 SDK `Example`，协议编号检查随协议同步维护，新增提交测试须维护者同意。
+10. 不新增提交的测试（包括集成测试和 `sdk/` 的 `Example`），只维护协议编号检查和已有测试；其余测试写在 `*_local_test.go`，不提交。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件。DDL 和迁移表结构见[状态库规范](docs/agent/standards/state-store.md)，SQL 文件遵循[分目录规则](docs/agent/standards/code-structure.md#sql-文件)。
 12. 追踪、调用关联等附加功能放在调用必经的入口，不插进业务函数，也不为它增加参数、返回值或局部变量。见[业务函数只做业务](docs/agent/standards/code-structure.md#业务函数只做业务)。
 
@@ -33,7 +33,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[架构地图](docs/agent/architecture/README.md)、[编码规范](docs/agent/standards/README.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md) | 包文档、文档注释、字段与 step 注释符合现状 |
 | 命名或在注释、文档中使用领域词 | [术语表](docs/agent/concepts/glossary.md) | 用表中叫法；新概念已补进术语表 |
-| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/agent/development/verification.md#验证改动) | 对抗测试写在 `*_local_test.go` 且结论写进 PR；未新增提交的测试 |
+| 选择测试、复现失败或记录验证 | [测试技能](.agents/skills/alonabot-test/SKILL.md)、[源码开发](docs/agent/development/verification.md#验证改动) | 未新增提交的测试；本地测试写在 `*_local_test.go` |
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[贡献流程](CONTRIBUTING.zh-CN.md) | 授权、模板、当前 head 的检查及真实未运行项 |
 | 修改文档、AGENTS/CLAUDE 或仓库技能 | [文档技能](.agents/skills/alonabot-docs/SKILL.md) | 中文维护文档权威单一、链接有效 |

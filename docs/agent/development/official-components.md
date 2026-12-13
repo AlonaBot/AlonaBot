@@ -19,4 +19,4 @@ uv run --no-project python scripts/integration.py
 uv run --no-project python scripts/integration.py --run '^TestDevelopmentConsole$' --race
 ```
 
-整合入口运行 `tests/e2e`，协作方来自本仓示例和测试源码。Core 装配、Agent 角色路由等需要启动完整 Core 的验证写成本地对抗测试（`*_local_test.go`），不提交，见[测试提交规则](../standards/tests.md#测试提交规则)。整合发行单独选用正式组件资产；`cmd/alonabot` 只保留正式命令。
+整合入口运行 `tests/e2e`，协作方来自本仓示例和测试源码。Core 装配、Agent 角色路由等需要启动完整 Core 的验证写成本地测试（`*_local_test.go`），不提交，见[测试提交规则](../standards/tests.md#测试提交规则)。整合发行单独选用正式组件资产；`cmd/alonabot` 只保留正式命令。

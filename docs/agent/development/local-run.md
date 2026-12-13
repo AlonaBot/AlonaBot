@@ -42,7 +42,7 @@ p.HTTP("GET", "/status").Handle(statusHandler)
 
 修改相关实现时，对应的已有测试与验证方式：
 
-- 库模式公开入口：`embedded/embedded_test.go` 的 `TestLibraryLifecycle`；Core 装配、组件安装与管理入口用本地对抗测试验证；开发 CLI 与热部署：`tests/e2e/`。
+- 库模式公开入口：`embedded/embedded_test.go` 的 `TestLibraryLifecycle`；Core 装配、组件安装与管理入口用本地测试验证；开发 CLI 与热部署：`tests/e2e/`。
 - Adapter 调试目录与调用：`go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`。
 - 插件测试套件：`go test -race -count=2 ./plugintest/... ./examples/plugins/...`；连接运行中 Core 的链路见 `plugintest/debug_test.go`，LLM 替身见 `plugintest/llm_test.go`。
 
