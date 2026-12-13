@@ -70,7 +70,6 @@
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
 | `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime |
-| `internal/app/integration`（仅测试代码）`-> embedded`、`-> internal/app`、`-> internal/{development,componentresources,inproc,clock,wire}`、`-> contracts`、`-> sdk/...` | 从公开启动入口运行真实 Core，用 SDK 组件、平台消息和管理 API 验证跨模块行为；嵌入用例经 `internal/core/{runtime,settings}` 填写显式资源与设置覆盖 |
 | `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 构造 SDK 启动回调，runtime 提供本次 Session 的认证参数与构建资源，app 接入测试套件 |
 | `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
 | `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |

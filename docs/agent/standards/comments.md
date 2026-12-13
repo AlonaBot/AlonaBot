@@ -81,7 +81,7 @@ func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err
 ```
 
 - **用法代码**：用 `//` 加一个 Tab 缩进，前后各留一行 `//`；Go 文档注释把三个反引号当普通文字。开发者会直接调用的入口都写，能用一行说清就只写一行；getter 和一句话已经说清的函数省略。参数形式、可选设置或处理方式较多的入口写多段，从最常用的开始，各段之间用一句话说明这段解决什么问题。`go test` 不编译注释里的代码，新增或修改后把它放进 `*_local_test.go` 编译，注册类代码还要通过 SDK 的注册校验。
-- **`Example` 函数**：步骤较多、放进注释会太长的用法写在包目录的 `example_test.go`，内容与注释里的代码不重复。
+- **`Example` 函数**：不新增；已有的 `example_test.go` 只在对应 API 变化时同步修改或删除，用法写在文档注释里。
 - **链接**：用 `[Name]`、`[Type.Method]`、`[pkg.Name]` 链接符号。文档站链接指向英文页 `https://alonabot.github.io/en/docs/…`，尽量带章节锚点；链接目标 `[Title]: URL` 写在同一条注释的末尾，提交前确认页面和锚点存在。
 - **包文档与主要类型**：内容较多时用 `# Heading` 分节。多个方法共用的规则写在包文档或类型注释里，各方法链接过去。
 
