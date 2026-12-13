@@ -300,6 +300,7 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 		invocation.Chain = slices.Clone(parent.Chain)
 		invocation.Scopes = slices.Clone(parent.Scopes)
 		invocation.SendForbidden = parent.SendForbidden
+		invocation.ToolCall = parent.ToolCall
 		invocation.Event = parent.Event
 		invocation.DefaultTarget = parent.DefaultTarget
 		invocation.Depth = parent.Depth + 1

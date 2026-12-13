@@ -364,6 +364,9 @@ func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) er
 		return err
 	}
 	ctx = adapter.WithDefinitions(ctx, entry.definitions)
+	if archive := p.opt.Registry.Archive; archive != nil {
+		archive.Receive(ctx, ev)
+	}
 	err := p.opt.Sink.Deliver(ctx, ev)
 	if errors.Is(err, adapter.ErrQueueFull) {
 		entry.dropped++
@@ -403,7 +406,11 @@ func (entry *instance) Stop(ctx context.Context) error {
 // Send 使用本实例的 Session 与代次发送消息，同时保留部分回执和远端错误。
 func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
 	return observeSend(ctx, wire.ServiceSend, target, func(ctx context.Context) (*pb.SendResult, *pb.ErrorInfo) {
-		return entry.send(ctx, target, chain)
+		result, safe := entry.send(ctx, target, chain)
+		if archive := entry.process.opt.Registry.Archive; archive != nil && result != nil {
+			archive.Sent(ctx, target, chain, result, "", entry.AccountName())
+		}
+		return result, safe
 	})
 }
 

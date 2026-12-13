@@ -40,6 +40,7 @@ func NewCaller(pluginID, generationID string) Caller {
 
 // Invocation 保存派发时的可信事件与默认目标，通过 Request.Attach 绑定父调用。
 type Invocation struct {
+	ToolCall         bool                 // 工具调用及其派生服务只能读取当前会话归档。
 	Definitions      *adapter.Definitions // 与 Event 同属接收 Session 的只读定义。
 	ProfileID        string               // Core 内部使用 default，编码时使用空串。
 	Root             *Invocation          // 根调用指向自身，派生调用保留同一根。

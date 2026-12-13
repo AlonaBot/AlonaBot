@@ -147,6 +147,15 @@ func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *config
 	return nil
 }
 
+// ArchiveSettings 只读取目标的归档设置，避免每条消息加载所有组件的配置。
+func (r Reader) ArchiveSettings(ctx context.Context, target *pb.Target) (Archive, error) {
+	raw, err := r.Store.Profile.PlatformFor(ctx, target.AdapterInstanceId, TargetSession(target), Default)
+	if err != nil {
+		return Archive{}, err
+	}
+	return decodeArchive(raw)
+}
+
 // ReplySettings 读取目标 Profile 生效的回复修饰设置。
 func (r Reader) ReplySettings(ctx context.Context, target *pb.Target) (settings.Reply, error) {
 	profiles, err := NewScoped(ctx, r.Store, r.Settings, "", nil)
