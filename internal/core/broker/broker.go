@@ -146,7 +146,7 @@ func (b *Broker) locateService(ctx context.Context, c router.Caller, requested s
 	}
 	if pluginID == router.AgentAlias {
 		var err *pb.ErrorInfo
-		pluginID, err = b.agentID(ctx)
+		pluginID, err = router.ResolveAgent(ctx, b.agent)
 		if err != nil {
 			return locatedService{}, err
 		}

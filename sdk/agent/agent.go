@@ -9,10 +9,14 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
-	"strings"
 )
 
 // ToolSelection lists full tool names in plugin_id/name form. Empty Names disables tools.
@@ -129,6 +133,11 @@ func Run(ctx context.Context, req RunRequest) (RunResult, error) {
 	if err := llm.Validate(req.Input); err != nil {
 		return RunResult{}, err
 	}
+	var err error
+	req.Input.Messages, err = grantMedia(ctx, req.Input.Messages)
+	if err != nil {
+		return RunResult{}, err
+	}
 	return RunService.Call(ctx, req)
 }
 
@@ -152,6 +161,12 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 	}
 	if onEvent == nil {
 		return RunResult{}, errcode.InvalidArgument.New("stream callback is nil")
+	}
+
+	var err error
+	req.Input.Messages, err = grantMedia(ctx, req.Input.Messages)
+	if err != nil {
+		return RunResult{}, err
 	}
 
 	// 1. Track text and steps accepted by the callback for use if the call ends early.
@@ -189,4 +204,29 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 		return response, errcode.Internal.New("run response text differs from delivered deltas")
 	}
 	return response, nil
+}
+
+// grantMedia replaces tokens on a private copy only when attachments are present.
+func grantMedia(ctx context.Context, messages []llm.Message) ([]llm.Message, error) {
+	var result []llm.Message
+	for i, msg := range messages {
+		if len(msg.Media) == 0 {
+			continue
+		}
+		if result == nil {
+			result = slices.Clone(messages)
+		}
+		result[i].Media = slices.Clone(msg.Media)
+		for j, part := range msg.Media {
+			token, err := media.Grant(ctx, part.Token, llm.AgentTarget)
+			if err != nil {
+				return nil, fmt.Errorf("grant message %d media %d: %w", i, j, err)
+			}
+			result[i].Media[j].Token = token
+		}
+	}
+	if result == nil {
+		return messages, nil
+	}
+	return result, nil
 }

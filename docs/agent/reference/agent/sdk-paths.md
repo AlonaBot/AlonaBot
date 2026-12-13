@@ -4,7 +4,7 @@
 |---|---|
 | `sdk/llm` | `Generate` → `@agent/llm.generate`；`GenerateStream` → `@agent/llm.generate.stream` |
 | `sdk/agent` | `Run` → `@agent/agent.run`；`RunStream` → `@agent/agent.run.stream` |
-| `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记八个阶段 → 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
+| `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记[各阶段](hooks.md#阶段接口) → 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
 | `sdk/agent/goal` | `Create/Get/List/Pause/Resume/Cancel` → `@agent/goal.create/get/list/pause/resume/cancel` |
 | `sdk/agent/goal` | `p.AgentHook(goal.Checker, id)` → 本插件 `goal.checker.<id>` |
 | `sdk/rpc` | `Discover` → `core.service.discover`；流式初始调用 → `core.service.stream.call`；提供方增量 → `core.service.stream.emit`；接收方回调 → `sdk.service.stream.delta` |

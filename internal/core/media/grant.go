@@ -66,6 +66,14 @@ func (s *Store) grant(ctx context.Context, c router.Caller, in *wire.Inbound, di
 	if incoming == nil && upload == nil {
 		return denied
 	}
+	if request.GranteePluginId == router.AgentAlias {
+		id, err := dispatch.AgentID(ctx)
+		if err != nil {
+			return wire.Response{Err: err}
+		}
+		request.GranteePluginId = id
+	}
+
 	grantee, ok := dispatch.Caller(request.GranteePluginId)
 	if !ok {
 		return denied

@@ -287,6 +287,26 @@ func (r *Router) CallableRoutes(kind pb.RouteKind) map[string][]*pb.RouteDescrip
 // AgentAlias 在服务目标与 allowlist 中代表当前安装的 Agent 组件。
 const AgentAlias = "@agent"
 
+// AgentID 按服务别名的解析规则返回当前 Agent，未安装时返回不可用错误。
+func (r *Router) AgentID(ctx context.Context) (string, *pb.ErrorInfo) {
+	return ResolveAgent(ctx, r.agent)
+}
+
+// ResolveAgent 将组件查询结果转换为服务调用与媒体授权共用的协议错误。
+func ResolveAgent(ctx context.Context, agent func(context.Context) (string, error)) (string, *pb.ErrorInfo) {
+	if agent != nil {
+		id, err := agent(ctx)
+		if err != nil {
+			slog.Error("failed to resolve the current agent", "error", err)
+			return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve agent failed"}
+		}
+		if id != "" {
+			return id, nil
+		}
+	}
+	return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "agent is not available"}
+}
+
 // ServiceCallable 按直接调用插件身份判断服务访问；Core 与目标自身始终允许。
 // agentPluginID 非空时，allowlist 中的 [AgentAlias] 授权该插件；空值表示不解析别名。
 func ServiceCallable(spec *pb.ServiceSpec, callerPluginID, targetPluginID, agentPluginID string) bool {

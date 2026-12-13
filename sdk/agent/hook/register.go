@@ -74,6 +74,28 @@ func AfterRun(id string) rpc.Method[RunOutcome, Observed] {
 	return rpc.JSON[RunOutcome, Observed](localTarget("agent.hook.afterrun", id))
 }
 
+// BeforeCompact declares a required focus contributor. Optional skips call errors.
+//
+//	p.AgentHook(hook.BeforeCompact, "memory").Optional().Handle(focus)
+//
+// Register with a stable, nonempty id. See [AI Hook].
+//
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+func BeforeCompact(id string) rpc.Method[CompactInput, CompactPatch] {
+	return rpc.JSON[CompactInput, CompactPatch](localTarget("agent.hook.beforecompact", id))
+}
+
+// AfterCompact observes a published checkpoint. Observer errors leave it intact.
+//
+//	p.AgentObserver(hook.AfterCompact, "memory").Handle(remember)
+//
+// Register with a stable, nonempty id. See [AI Hook].
+//
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+func AfterCompact(id string) rpc.Method[CompactOutcome, Observed] {
+	return rpc.JSON[CompactOutcome, Observed](localTarget("agent.hook.aftercompact", id))
+}
+
 // localTarget joins a phase and ID as a local RPC target. An empty ID produces an invalid declaration.
 func localTarget(stage, id string) string {
 	if id == "" {
