@@ -259,7 +259,9 @@ func (p *Plugin) HTTP(method, path string) *web.RouteBuilder {
 
 // HTTP starts registering a route on the parent plugin's component prefix.
 //
-//	sub.HTTP(http.MethodGet, "/health").Handle(health)
+//	sub.HTTP(http.MethodGet, "/health").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+//		w.WriteHeader(http.StatusNoContent)
+//	}))
 //
 // Startup reports invalid routes. Registration after startup panics.
 // See [Plugin.HTTP] for path rules and authentication examples.

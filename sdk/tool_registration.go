@@ -19,13 +19,17 @@ import (
 // Expose your read-only lookup as a tool.
 //
 //	p.Tool("lookup_ticket").Description("Look up a support ticket").
-//		Effect(tool.ReadOnly).Handle(lookupTicket)
+//		Effect(tool.ReadOnly).Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // Declare a write tool that asks for confirmation and accepts calls from one other plugin.
 //
 //	p.Tool("close_ticket").Description("Close a support ticket").Effect(tool.Write).
 //		DefaultPolicy(tool.DefaultConfirm).Permission(permission.ChatAdmin).
-//		Access(tool.AccessAllowlist, "support-ui").Handle(closeTicket)
+//		Access(tool.AccessAllowlist, "support-ui").Handle(func(c *sdk.ToolContext, req TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // Plugins and subplugins share one tool name space. Registration after startup panics.
 //
@@ -38,7 +42,10 @@ func (p *Plugin) Tool(name string) *toolBuilder {
 
 // Tool starts registering an AI tool with the subplugin's configuration scope.
 //
-//	sub.Tool("lookup").Description("Look up a record").Handle(lookup)
+//	sub.Tool("lookup").Description("Look up a record").
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // See [Plugin.Tool] for the shared name space and registration rules.
 func (s *SubPlugin) Tool(name string) *toolBuilder {
@@ -71,7 +78,10 @@ func registerTool(scope *pluginScope, name string) *toolBuilder {
 
 // Description sets the text shown in the tool catalog.
 //
-//	p.Tool("lookup").Description("Look up a record").Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // Run rejects descriptions outside 1 to 1024 bytes. See [Plugin.Tool].
 func (b *toolBuilder) Description(description string) *toolBuilder {
@@ -82,7 +92,10 @@ func (b *toolBuilder) Description(description string) *toolBuilder {
 
 // Effect declares the possible side effects.
 //
-//	p.Tool("lookup").Description("Look up a record").Effect(tool.ReadOnly).Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").Effect(tool.ReadOnly).
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // The default is tool.Unspecified. Run rejects unknown values. See [Plugin.Tool].
 func (b *toolBuilder) Effect(effect tool.Effect) *toolBuilder {
@@ -93,7 +106,10 @@ func (b *toolBuilder) Effect(effect tool.Effect) *toolBuilder {
 
 // DefaultPolicy sets the policy Core uses when there is no override.
 //
-//	p.Tool("lookup").Description("Look up a record").DefaultPolicy(tool.DefaultConfirm).Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").DefaultPolicy(tool.DefaultConfirm).
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // The default is tool.DefaultAllow. See [Plugin.Tool].
 func (b *toolBuilder) DefaultPolicy(policy tool.Default) *toolBuilder {
@@ -104,7 +120,10 @@ func (b *toolBuilder) DefaultPolicy(policy tool.Default) *toolBuilder {
 
 // Access sets the tool access level and copies the allowlist.
 //
-//	p.Tool("lookup").Description("Look up a record").Access(tool.AccessAllowlist, "support-ui").Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").Access(tool.AccessAllowlist, "support-ui").
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // tool.AccessAllowlist requires at least one ID. Other levels must omit IDs.
 // Tool registration rejects repeated IDs. RPC registration accepts them.
@@ -117,7 +136,10 @@ func (b *toolBuilder) Access(access tool.Access, ids ...string) *toolBuilder {
 
 // Permission requires the trusted actor to hold any of the listed permissions.
 //
-//	p.Tool("lookup").Description("Look up a record").Permission(permission.ChatAdmin).Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").Permission(permission.ChatAdmin).
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // A zero permission clears the requirement. See [Plugin.Tool].
 func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
@@ -128,7 +150,10 @@ func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
 
 // Reentrant permits reentry subject to Core access and depth checks.
 //
-//	p.Tool("lookup").Description("Look up a record").Reentrant().Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").Reentrant().
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // See [Plugin.Tool].
 func (b *toolBuilder) Reentrant() *toolBuilder {
@@ -156,7 +181,10 @@ func (b *toolBuilder) collect(schemas map[string][]byte) (toolRoute, error) {
 
 // Handle binds the tool callback and infers both JSON types from its signature.
 //
-//	p.Tool("lookup").Description("Look up a record").Handle(lookup)
+//	p.Tool("lookup").Description("Look up a record").
+//		Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // The input must encode an object. Run checks the callback and schemas at startup.
 // Handle must be the final step. See [Plugin.Tool].

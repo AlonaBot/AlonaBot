@@ -95,7 +95,11 @@ func (b *RouteBuilder) PageTitle(title string) *RouteBuilder {
 // PagePurpose classifies an adapter's page, for example as its account configuration page.
 //
 //	routes.HTTP(http.MethodGet, "/accounts").PageTitle("Accounts").
-//		PagePurpose(web.PageInstanceConfig).Handle(accounts)
+//		PagePurpose(web.PageInstanceConfig).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+//			if _, err := w.Write([]byte("<h1>Accounts</h1>")); err != nil {
+//				slog.Error("The accounts page could not be sent.", "error", err)
+//			}
+//		}))
 //
 // Startup checks the role, method, title, and authentication. See [PageInstanceConfig]
 // and [Plugin pages and callbacks].

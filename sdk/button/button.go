@@ -26,13 +26,18 @@ type Action[T any] internaldecl.Button[T]
 // Build a button for an action that needs no additional value.
 //
 //	refresh := button.Button[struct{}]("refresh")
-//	p.OnButton(refresh).Handle(refreshView)
+//	p.OnButton(refresh).Handle(func(c *sdk.ButtonContext, _ struct{}) error {
+//		return c.Reply("Refreshed.")
+//	})
 //	choice := refresh.Button("Refresh", struct{}{})
 //
 // Carry a specific record revision in a typed callback value.
 //
+//	type ReviewSelection struct { Ticket string; Revision int }
 //	review := button.Button[ReviewSelection]("review-revision")
-//	p.OnButton(review).Handle(reviewRevision)
+//	p.OnButton(review).Handle(func(c *sdk.ButtonContext, selection ReviewSelection) error {
+//		return c.Reply("Ticket " + selection.Ticket)
+//	})
 //	choice := review.Button("Review revision 7", ReviewSelection{Ticket: "42", Revision: 7})
 //
 // Registration requires a nonempty name and a nonzero schema version.

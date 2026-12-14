@@ -20,26 +20,33 @@ import (
 //
 // Accept messages addressed to the bot or messages from a specific adapter.
 //
-//	p.OnMessage().Rule(rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))).Handle(reply)
+//	p.OnMessage().Rule(rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))).
+//		Handle(func(c *sdk.MessageContext) error {
+//			return c.Reply("Hello!")
+//		})
 //
 // Also require that Core did not consume the message as a command.
 //
 //	source := rule.Any(rule.ToMe(), rule.FromAdapterIDs("telegram"))
-//	p.OnMessage().Rule(source, rule.NotCommand()).Handle(reply)
+//	p.OnMessage().Rule(source, rule.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // An empty list never matches. Registration rejects a combination containing a nil rule.
 func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
 
 // ToMe matches new messages addressed to this bot.
 //
-//	p.OnMessage().Rule(rule.ToMe()).Handle(reply)
+//	p.OnMessage().Rule(rule.ToMe()).Handle(func(c *sdk.MessageContext) error { return c.Reply("Hello!") })
 func ToMe() sdk.Rule {
 	return rules.ToMe[*sdk.RuleContext](func() string { return event.MessageCreated.Name() })
 }
 
 // NotCommand matches messages that Core's command routing has not consumed.
 //
-//	p.OnMessage().Rule(rule.NotCommand()).Handle(reply)
+//	p.OnMessage().Rule(rule.NotCommand()).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // Core reports command consumption to event routes. Command and text routes,
 // including Raw, always pass this rule.
@@ -47,7 +54,9 @@ func NotCommand() sdk.Rule { return rules.NotCommand[*sdk.RuleContext]() }
 
 // FromAdapters matches any of the Adapter IDs obtained from constructors at rule creation.
 //
-//	p.OnMessage().Rule(rule.FromAdapters(telegram.New)).Handle(reply)
+//	p.OnMessage().Rule(rule.FromAdapters(telegram.New)).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // Constructors run in order. A nil constructor, nil adapter interface or nil
 // registry returns a nil rule immediately. For each non-nil adapter interface,
@@ -80,7 +89,9 @@ func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I])
 
 // FromAdapterIDs returns a rule that matches any of the supplied Adapter IDs.
 //
-//	p.OnMessage().Rule(rule.FromAdapterIDs("telegram", "onebot11")).Handle(reply)
+//	p.OnMessage().Rule(rule.FromAdapterIDs("telegram", "onebot11")).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // An invalid ID returns a nil rule, which SDK registration rejects. A valid
 // rule copies ids, and an empty list never matches.

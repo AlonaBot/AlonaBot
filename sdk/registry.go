@@ -71,7 +71,9 @@ type optionalArgument struct {
 
 // Group returns a child group with one more command path component.
 //
-//	p.Group("notes").Group("admin").Command("list").Handle(list)
+//	p.Group("notes").Group("admin").Command("list").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No entries yet.")
+//	})
 //
 // Calls with the same name on this group reuse the child. An invalid resulting
 // command path is reported when the plugin collects registration.
@@ -88,7 +90,10 @@ func (r *CommandGroup) Group(name string) *CommandGroup {
 
 // Permission sets the default permission for commands in this group and its child groups.
 //
-//	notes.Permission(permission.Admin).Command("clear").Handle(clearNotes)
+//	notes := p.Group("notes")
+//	notes.Permission(permission.Admin).Command("clear").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("Nothing to clear.")
+//	})
 //
 // Registration uses the closest group with an explicit default unless the
 // command sets its own permission. An explicit permission.Anyone clears
@@ -513,7 +518,10 @@ type scheduleBuilder struct {
 
 // Timezone sets the IANA time zone for the cron expression. An empty name uses UTC.
 //
-//	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(run)
+//	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
+//		c.Logger().Info("The morning task started.")
+//		return nil
+//	})
 func (b *CronBuilder) Timezone(name string) *CronBuilder {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
@@ -525,7 +533,10 @@ func (b *CronBuilder) Timezone(name string) *CronBuilder {
 
 // Handle registers the handler for each scheduled trigger.
 //
-//	p.Every("cleanup", time.Hour).Handle(cleanup)
+//	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
+//		c.Logger().Info("Cleanup started.")
+//		return nil
+//	})
 //
 // Run rejects a missing, repeated, or nil handler.
 func (b *scheduleBuilder) Handle(fn func(*TaskContext) error) {

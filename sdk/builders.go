@@ -170,7 +170,9 @@ func newCommandRoute[C commandRouteContext](state *commandBuilder) *commandRoute
 
 // Continue registers the callback to run in a separate continuation.
 //
-//	p.Command("set").Continue().Handle(handle)
+//	p.Command("set").Continue().Handle(func(c *sdk.ContinuationContext, key string) error {
+//		return c.Reply(key)
+//	})
 //
 // See [Wait for the next message].
 //
@@ -182,7 +184,9 @@ func (b *commandRoute[C]) Continue() *commandRoute[*ContinuationContext] {
 
 // Menu lists a single-word command in the platform menu without changing its permission.
 //
-//	p.Command("help").Menu().Handle(help)
+//	p.Command("help").Menu().Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("How can I help?")
+//	})
 //
 // Telegram supports command menus.
 //
@@ -196,7 +200,9 @@ func (b *commandRoute[C]) Menu() *commandRoute[C] {
 
 // Alias adds a complete alias path independent of the command group prefix.
 //
-//	p.Group("notes").Command("list").Alias("ls").Handle(list)
+//	p.Group("notes").Command("list").Alias("ls").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No entries yet.")
+//	})
 //
 // See [Command aliases].
 //
@@ -208,7 +214,9 @@ func (b *commandRoute[C]) Alias(path ...string) *commandRoute[C] {
 
 // Args sets the command parameter names in handler argument order.
 //
-//	p.Command("say").Args("text").Handle(say)
+//	p.Command("say").Args("text").Handle(func(c *sdk.CommandContext, text string) error {
+//		return c.Reply(text)
+//	})
 //
 // Run checks that the names match the handler signature.
 //
@@ -222,7 +230,10 @@ func (b *commandRoute[C]) Args(names ...string) *commandRoute[C] {
 
 // Optional uses a supplied default or the zero value when the argument is omitted.
 //
-//	p.Command("count").Args("times").Optional("times", "1").Handle(count)
+//	p.Command("count").Args("times").Optional("times", "1").
+//		Handle(func(c *sdk.CommandContext, times int) error {
+//			return c.Reply(strconv.Itoa(times))
+//		})
 //
 // Run rejects an undeclared name, more than one default, or an invalid default.
 func (b *commandRoute[C]) Optional(name string, def ...string) *commandRoute[C] {
@@ -232,7 +243,9 @@ func (b *commandRoute[C]) Optional(name string, def ...string) *commandRoute[C] 
 
 // RawTail passes the remaining text unchanged to the last parameter.
 //
-//	p.Command("say").RawTail().Handle(say)
+//	p.Command("say").RawTail().Handle(func(c *sdk.CommandContext, text string) error {
+//		return c.Reply(text)
+//	})
 //
 // Run requires the last parameter to accept raw text.
 func (b *commandRoute[C]) RawTail() *commandRoute[C] {
@@ -242,7 +255,9 @@ func (b *commandRoute[C]) RawTail() *commandRoute[C] {
 
 // Description sets English text for menus and help. An empty string removes it.
 //
-//	p.Command("help").Description("Show help").Handle(help)
+//	p.Command("help").Description("Show help").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("How can I help?")
+//	})
 //
 // See [Command descriptions].
 //
@@ -254,7 +269,9 @@ func (b *commandRoute[C]) Description(text string) *commandRoute[C] {
 
 // UsageKey uses the given translation key for invalid command arguments.
 //
-//	p.Command("set").UsageKey("commands.set.usage").Handle(set)
+//	p.Command("set").UsageKey("commands.set.usage").Handle(func(c *sdk.CommandContext, key string) error {
+//		return c.Reply(key)
+//	})
 //
 // key must exist in the component's translation catalog. For this example,
 // include the following entry in i18n/en-US.json:
@@ -268,7 +285,9 @@ func (b *commandRoute[C]) UsageKey(key string) *commandRoute[C] {
 // NoUsage suppresses the usage reply when command arguments are invalid.
 // Replies from the handler still work normally.
 //
-//	p.Command("set").NoUsage().Handle(set)
+//	p.Command("set").NoUsage().Handle(func(c *sdk.CommandContext, key string) error {
+//		return c.Reply(key)
+//	})
 func (b *commandRoute[C]) NoUsage() *commandRoute[C] {
 	b.state.noUsage()
 	return b
@@ -304,7 +323,9 @@ func newTextRoute[C messageRouteContext](state *commandBuilder) *textRoute[C] {
 
 // Continue registers the callback to run in a separate continuation.
 //
-//	p.Keyword("hello").Continue().Handle(handle)
+//	p.Keyword("hello").Continue().Handle(func(c *sdk.ContinuationContext) error {
+//		return c.Reply("Hello!")
+//	})
 func (b *textRoute[C]) Continue() *textRoute[*ContinuationContext] {
 	b.state.Continue()
 	return newTextRoute[*ContinuationContext](b.state)
@@ -312,7 +333,7 @@ func (b *textRoute[C]) Continue() *textRoute[*ContinuationContext] {
 
 // IgnoreCase matches patterns using Unicode case folding.
 //
-//	p.Keyword("hello").IgnoreCase().Handle(handle)
+//	p.Keyword("hello").IgnoreCase().Handle(func(c *sdk.MessageContext) error { return c.Reply("Hello!") })
 func (b *textRoute[C]) IgnoreCase() *textRoute[C] {
 	b.state.IgnoreCase()
 	return b
@@ -320,7 +341,7 @@ func (b *textRoute[C]) IgnoreCase() *textRoute[C] {
 
 // Handle registers a manual or automatic reply callback for a matching message.
 //
-//	p.Keyword("hello").Handle(handle)
+//	p.Keyword("hello").Handle(func(c *sdk.MessageContext) error { return c.Reply("Hello!") })
 //
 // Run reports a missing, nil, or repeated handler during registration.
 func (b *textRoute[C]) Handle[H matchHandler[C]](handler H) {
@@ -347,7 +368,7 @@ func newRawRoute[C messageRouteContext](state *commandBuilder) *rawRoute[C] {
 
 // Continue registers the callback to run in a separate continuation.
 //
-//	p.Raw().Continue().Handle(handle)
+//	p.Raw().Continue().Handle(func(c *sdk.ContinuationContext) error { return c.Reply(c.Text()) })
 func (b *rawRoute[C]) Continue() *rawRoute[*ContinuationContext] {
 	b.state.Continue()
 	return newRawRoute[*ContinuationContext](b.state)
@@ -355,7 +376,7 @@ func (b *rawRoute[C]) Continue() *rawRoute[*ContinuationContext] {
 
 // Handle registers a manual or automatic reply callback for a matching message.
 //
-//	p.Raw().Handle(handle)
+//	p.Raw().Handle(func(c *sdk.MessageContext) error { return c.Reply(c.Text()) })
 //
 // Run reports a missing, nil, or repeated handler during registration.
 func (b *rawRoute[C]) Handle[H matchHandler[C]](handler H) {
@@ -379,7 +400,9 @@ func newRegexRoute(state *commandBuilder) *RegexBuilder {
 
 // Continue registers the regex handler to run with a [ContinuationContext].
 //
-//	p.Regex("^(hi)$").Continue().Handle(handle)
+//	p.Regex("^(hi)$").Continue().Handle(func(c *sdk.ContinuationContext, match []string) error {
+//		return c.Reply(match[1])
+//	})
 func (b *regexRoute) Continue() *regexContinuation {
 	b.state.Continue()
 	next := &regexContinuation{}

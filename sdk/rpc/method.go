@@ -47,7 +47,10 @@ type Method[In, Out any] internaldecl.Method[In, Out]
 // Use a local target when registering a provider method.
 //
 //	lookup := rpc.JSON[LookupInput, LookupOutput]("/lookup")
-//	p.RPC(lookup).Access(rpc.AccessPublic).Handle(provideForecast)
+//	p.RPC(lookup).Access(rpc.AccessPublic).
+//		Handle(func(c *sdk.RPCContext, req LookupInput) (LookupOutput, error) {
+//			return LookupOutput{}, nil
+//		})
 //
 // Use a full plugin_id/name target to call. A provider may declare /name to
 // bind the route to its own plugin. In and Out must be named package-level

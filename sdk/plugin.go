@@ -433,14 +433,18 @@ func (r *pluginScope) raw() *RawBuilder {
 // Give related commands a common path.
 //
 //	todo := p.Group("todo")
-//	todo.Command("add").Handle(add)   // /todo add
-//	todo.Command("list").Handle(list) // /todo list
+//	todo.Command("add").Handle(func(c *sdk.CommandContext, text string) error { return c.Reply(text) }) // /todo add
+//	todo.Command("list").Handle(func(c *sdk.CommandContext) error { return c.Reply("No entries yet.") }) // /todo list
 //
 // Set a permission for the group and override it on the help command.
 //
 //	admin := p.Group("moderate").Permission(permission.ChatAdmin)
-//	admin.Command("clear").Handle(clearReports)
-//	admin.Command("help").Permission(permission.Anyone).Handle(showHelp)
+//	admin.Command("clear").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("Nothing to clear.")
+//	})
+//	admin.Command("help").Permission(permission.Anyone).Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("Try /moderate clear.")
+//	})
 //
 // Calling Group again with the same name returns the same group.
 //
@@ -560,7 +564,7 @@ func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 // StartsWith starts registering a handler for messages whose text starts with any of
 // patterns.
 //
-//	p.StartsWith("translate ").Handle(translate)
+//	p.StartsWith("translate ").Handle(func(c *sdk.MessageContext) error { return c.Reply(c.Text()) })
 //
 // Text and case are handled as in [Plugin.Keyword].
 //
@@ -574,7 +578,9 @@ func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 // EndsWith starts registering a handler for messages whose text ends with any of
 // patterns.
 //
-//	p.EndsWith("?").Handle(answer)
+//	p.EndsWith("?").Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("What would you like to know?")
+//	})
 //
 // Text and case are handled as in [Plugin.Keyword].
 //
@@ -588,7 +594,9 @@ func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 // FullMatch starts registering a handler for messages whose text equals any of
 // patterns.
 //
-//	p.FullMatch("hi", "hello").IgnoreCase().Handle(greet)
+//	p.FullMatch("hi", "hello").IgnoreCase().Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // Text and case are handled as in [Plugin.Keyword].
 //
@@ -673,7 +681,10 @@ func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 //
 // Run your weekly maintenance handler on the default UTC schedule.
 //
-//	p.Cron("archive", "0 2 * * 1").Handle(archiveReports)
+//	p.Cron("archive", "0 2 * * 1").Handle(func(c *sdk.TaskContext) error {
+//		c.Logger().Info("The weekly archive task started.")
+//		return nil
+//	})
 //
 // Send a reminder at 9 AM in the chat's local time zone.
 //

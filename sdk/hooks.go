@@ -76,7 +76,9 @@ func (p *Plugin) BeforeSend() *BeforeSendBuilder {
 
 // BeforeSend starts an outgoing message hook in the subplugin's configuration scope.
 //
-//	sub.BeforeSend().Handle(rewrite)
+//	sub.BeforeSend().Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//		return append(chain, message.Text("!")), nil
+//	})
 //
 // See [Plugin.BeforeSend] for more examples.
 func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
@@ -90,7 +92,10 @@ var _ Builder[func(*BeforeSendContext, string, message.Chain) (message.Chain, er
 
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //
-//	p.BeforeSend().ID("rewrite").Handle(rewrite)
+//	p.BeforeSend().ID("rewrite").
+//		Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//			return append(chain, message.Text("!")), nil
+//		})
 func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
@@ -100,7 +105,10 @@ func (b *BeforeSendBuilder) ID(routeID string) *BeforeSendBuilder {
 
 // Priority sets hook order. Lower values run first.
 //
-//	p.BeforeSend().Priority(-1).Handle(rewrite)
+//	p.BeforeSend().Priority(-1).
+//		Handle(func(c *sdk.BeforeSendContext, _ string, chain message.Chain) (message.Chain, error) {
+//			return append(chain, message.Text("!")), nil
+//		})
 func (b *BeforeSendBuilder) Priority(p int32) *BeforeSendBuilder {
 	b.route.touch()
 	b.route.priority = p
@@ -132,9 +140,13 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 //		return nil
 //	})
 //
-// Run your delivery metrics observer ahead of hooks with the default priority.
+// Log delivery outcomes ahead of hooks with the default priority.
 //
-//	p.AfterSend().ID("delivery-metrics").Priority(-1).Handle(recordDeliveryMetrics)
+//	p.AfterSend().ID("delivery-metrics").Priority(-1).
+//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			return nil
+//		})
 //
 // See [After sending].
 //
@@ -145,7 +157,10 @@ func (p *Plugin) AfterSend() *AfterSendBuilder {
 
 // AfterSend starts an outgoing result hook in the subplugin's configuration scope.
 //
-//	sub.AfterSend().Handle(observe)
+//	sub.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//		c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//		return nil
+//	})
 //
 // See [Plugin.AfterSend] for more examples.
 func (s *SubPlugin) AfterSend() *AfterSendBuilder {
@@ -159,7 +174,11 @@ var _ Builder[func(*AfterSendContext, string, *message.SendResult, error) error]
 
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //
-//	p.AfterSend().ID("observe").Handle(observe)
+//	p.AfterSend().ID("observe").
+//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			return nil
+//		})
 func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 	b.route.touch()
 	b.route.id = routeID
@@ -169,7 +188,11 @@ func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 
 // Priority sets hook order. Lower values run first.
 //
-//	p.AfterSend().Priority(-1).Handle(observe)
+//	p.AfterSend().Priority(-1).
+//		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
+//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			return nil
+//		})
 func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 	b.route.touch()
 	b.route.priority = p

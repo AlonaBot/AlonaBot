@@ -34,13 +34,17 @@ func PermissionName(name string) Permission { return Permission{names: []string{
 // Accept either kind of administrator.
 //
 //	required := permission.Admin.Or(permission.ChatAdmin)
-//	p.Command("review").Permission(required).Handle(reviewReports)
+//	p.Command("review").Permission(required).Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No pending reports.")
+//	})
 //
 // Accept a permission provided by your platform alongside a Core permission.
 //
 //	moderator := permission.Platform("shop.moderator")
 //	required := moderator.Permission().Or(permission.Admin)
-//	p.Command("refund").Permission(required).Handle(reviewRefunds)
+//	p.Command("refund").Permission(required).Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No pending refunds.")
+//	})
 //
 // Empty sets contribute no names. The result has no actor permission
 // requirement only if every input set is empty.

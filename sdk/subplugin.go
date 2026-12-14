@@ -29,13 +29,18 @@ var (
 // Keep registrations for one feature together.
 //
 //	notes := p.Sub("notes")
-//	notes.Command("list").Handle(listNotes)
+//	notes.Command("list").Handle(func(c *sdk.CommandContext) error { return c.Reply("No entries yet.") })
 //
 // Set an actor permission shared by the feature's commands and buttons.
 //
+//	resolveReport := button.Button[string]("resolve-report")
 //	moderation := p.Sub("moderation").Permission(permission.ChatAdmin)
-//	moderation.Command("review").Handle(reviewReports)
-//	moderation.OnButton(resolveReport).Handle(resolve)
+//	moderation.Command("review").Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No pending reports.")
+//	})
+//	moderation.OnButton(resolveReport).Handle(func(c *sdk.ButtonContext, id string) error {
+//		return c.Reply(id)
+//	})
 //
 // id must be unique within the plugin and contain only ASCII letters, digits,
 // underscores or hyphens. Empty, invalid or repeated IDs fail registration.
@@ -54,8 +59,9 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 
 // Permission sets the default for commands, text matches, Raw, and buttons, including their continuations.
 //
+//	action := button.Button[string]("view-note")
 //	sub := p.Sub("notes").Permission(permission.Admin)
-//	sub.OnButton(action).Handle(onClick)
+//	sub.OnButton(action).Handle(func(c *sdk.ButtonContext, id string) error { return c.Reply(id) })
 //
 // Registration uses the final default. An explicit route permission, including
 // permission.Anyone, takes precedence. Command groups can set closer defaults.
@@ -145,7 +151,7 @@ func (p *Plugin) checkSubPlugins() error {
 // Group returns a group with a shared command path prefix and default permission.
 //
 //	notes := sub.Group("notes")
-//	notes.Command("list").Handle(list)
+//	notes.Command("list").Handle(func(c *sdk.CommandContext) error { return c.Reply("No entries yet.") })
 //
 // See [Plugin.Group] for more examples.
 func (r *SubPlugin) Group(name string) *CommandGroup { return r.scope.commands.Group(name) }
@@ -239,7 +245,9 @@ func (r *SubPlugin) Raw() *RawBuilder { return r.scope.raw() }
 
 // On registers a typed conversation event in this subplugin. See [Plugin.On].
 //
-//	sub.On(event.MemberJoined).Handle(greet)
+//	sub.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//		return c.Reply("Welcome " + e.MemberExternalUserID)
+//	})
 func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }

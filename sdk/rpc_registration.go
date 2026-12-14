@@ -29,7 +29,9 @@ import (
 // Share a typed JSON service with a named consumer instead of opening it to every plugin.
 //
 //	p.RPC(rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")).
-//		Access(rpc.AccessAllowlist, "support-ui").Handle(loadTicketStatus)
+//		Access(rpc.AccessAllowlist, "support-ui").Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // See [Provide a service].
 //
@@ -40,7 +42,10 @@ func (p *Plugin) RPC[In, Out any](declaration rpc.Method[In, Out]) *rpcBuilder[I
 
 // RPC starts registering a service declared by rpc.JSON or rpc.Proto.
 //
-//	sub.RPC(method).Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	sub.RPC(method).Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		return TicketStatus{}, nil
+//	})
 //
 // See [Plugin.RPC] for more examples.
 func (s *SubPlugin) RPC[In, Out any](declaration rpc.Method[In, Out]) *rpcBuilder[In, Out] {
@@ -174,7 +179,11 @@ func (s *rpcBuilder[In, Out]) prepareProto(handler func(serviceView, In) (Out, e
 
 // Access sets service access and copies allowlist.
 //
-//	p.RPC(method).Access(rpc.AccessAllowlist, "consumer").Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Access(rpc.AccessAllowlist, "consumer").
+//		Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // A non-empty allowlist is required with rpc.AccessAllowlist. Other levels
 // must omit it. Run checks the combination when collecting services.
@@ -186,7 +195,11 @@ func (s *rpcBuilder[In, Out]) Access(a rpc.Access, allowlist ...string) *rpcBuil
 
 // Permission requires the caller's trusted actor to hold any of the listed permissions.
 //
-//	p.RPC(method).Permission(permission.Admin).Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Permission(permission.Admin).
+//		Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
 //
 // A zero permission clears the requirement.
 func (s *rpcBuilder[In, Out]) Permission(required permissionapi.Permission) *rpcBuilder[In, Out] {
@@ -197,7 +210,10 @@ func (s *rpcBuilder[In, Out]) Permission(required permissionapi.Permission) *rpc
 
 // Handle binds the service callback and ends registration.
 //
-//	p.RPC(method).Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		return TicketStatus{}, nil
+//	})
 //
 // Missing, duplicate and nil handlers fail when Run collects the plugin.
 func (s *rpcBuilder[In, Out]) Handle(handler rpcHandler[In, Out]) {
@@ -225,7 +241,10 @@ func (s *rpcBuilder[In, Out]) checkChange() {
 
 // Reentrant permits a callback into this service, subject to Core access and depth checks.
 //
-//	p.RPC(method).Reentrant().Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Reentrant().Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		return TicketStatus{}, nil
+//	})
 func (s *rpcBuilder[In, Out]) Reentrant() *rpcBuilder[In, Out] {
 	s.checkChange()
 	s.builder.Reentrant = true
@@ -234,7 +253,10 @@ func (s *rpcBuilder[In, Out]) Reentrant() *rpcBuilder[In, Out] {
 
 // Priority sets discovery and execution order, with lower values first.
 //
-//	p.RPC(method).Priority(10).Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Priority(10).Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		return TicketStatus{}, nil
+//	})
 func (s *rpcBuilder[In, Out]) Priority(priority int32) *rpcBuilder[In, Out] {
 	s.checkChange()
 	s.builder.Priority = priority
@@ -243,7 +265,10 @@ func (s *rpcBuilder[In, Out]) Priority(priority int32) *rpcBuilder[In, Out] {
 
 // Optional lets a caller skip this service on Unavailable, DeadlineExceeded or NotFound.
 //
-//	p.RPC(method).Optional().Handle(handle)
+//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
+//	p.RPC(method).Optional().Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		return TicketStatus{}, nil
+//	})
 func (s *rpcBuilder[In, Out]) Optional() *rpcBuilder[In, Out] {
 	s.checkChange()
 	s.builder.Optional = true
