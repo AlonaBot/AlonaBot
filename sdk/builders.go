@@ -34,29 +34,6 @@ type Router interface {
 	Group(name string) *CommandGroup
 }
 
-var (
-	_ Router                                                                                = (*Plugin)(nil)
-	_ Router                                                                                = (*SubPlugin)(nil)
-	_ Scope                                                                                 = (*Plugin)(nil)
-	_ Scope                                                                                 = (*SubPlugin)(nil)
-	_ RouteBuilder[*EventBuilder[*message.MemberPayload]]                                   = (*EventBuilder[*message.MemberPayload])(nil)
-	_ RouteBuilder[*conversationEventBuilder[*ContinuationContext, *message.MemberPayload]] = (*conversationEventBuilder[*ContinuationContext, *message.MemberPayload])(nil)
-	_ RouteBuilder[*MessageBuilder]                                                         = (*MessageBuilder)(nil)
-	_ RouteBuilder[*messageEventBuilder[*ContinuationContext]]                              = (*messageEventBuilder[*ContinuationContext])(nil)
-	_ Builder[func(*BeforeSendContext, string, message.Chain) (message.Chain, error)]       = (*BeforeSendBuilder)(nil)
-	_ Builder[func(*AfterSendContext, string, *message.SendResult, error) error]            = (*AfterSendBuilder)(nil)
-	_ Builder[func(*TaskContext) error]                                                     = (*IntervalBuilder)(nil)
-	_ Builder[func(*TaskContext) error]                                                     = (*CronBuilder)(nil)
-	_ RouteBuilder[*CommandBuilder]                                                         = (*CommandBuilder)(nil)
-	_ RouteBuilder[*commandRoute[*ContinuationContext]]                                     = (*commandRoute[*ContinuationContext])(nil)
-	_ RouteBuilder[*TextBuilder]                                                            = (*TextBuilder)(nil)
-	_ RouteBuilder[*textRoute[*ContinuationContext]]                                        = (*textRoute[*ContinuationContext])(nil)
-	_ RouteBuilder[*RegexBuilder]                                                           = (*RegexBuilder)(nil)
-	_ RouteBuilder[*regexContinuation]                                                      = (*regexContinuation)(nil)
-	_ RouteBuilder[*RawBuilder]                                                             = (*RawBuilder)(nil)
-	_ RouteBuilder[*rawRoute[*ContinuationContext]]                                         = (*rawRoute[*ContinuationContext])(nil)
-)
-
 // commandRouteContext identifies the context selected for a path command.
 type commandRouteContext interface {
 	*CommandContext | *ContinuationContext
@@ -154,6 +131,11 @@ type CommandBuilder = commandRoute[*CommandContext]
 type commandRoute[C commandRouteContext] struct {
 	routeSettings[*commandRoute[C]]
 }
+
+var (
+	_ RouteBuilder[*CommandBuilder]                     = (*CommandBuilder)(nil)
+	_ RouteBuilder[*commandRoute[*ContinuationContext]] = (*commandRoute[*ContinuationContext])(nil)
+)
 
 // newCommandRoute binds the builder to its registration.
 func newCommandRoute[C commandRouteContext](state *commandBuilder) *commandRoute[C] {
@@ -284,6 +266,11 @@ type TextBuilder = textRoute[*MessageContext]
 // textRoute registers a keyword, prefix, suffix, or full match.
 type textRoute[C messageRouteContext] struct{ matchSettings[*textRoute[C]] }
 
+var (
+	_ RouteBuilder[*TextBuilder]                     = (*TextBuilder)(nil)
+	_ RouteBuilder[*textRoute[*ContinuationContext]] = (*textRoute[*ContinuationContext])(nil)
+)
+
 // newTextRoute binds the builder to its registration.
 func newTextRoute[C messageRouteContext](state *commandBuilder) *textRoute[C] {
 	b := &textRoute[C]{}
@@ -322,6 +309,11 @@ type RawBuilder = rawRoute[*MessageContext]
 // rawRoute registers a message handler at the final command dispatch stage.
 type rawRoute[C messageRouteContext] struct{ matchSettings[*rawRoute[C]] }
 
+var (
+	_ RouteBuilder[*RawBuilder]                     = (*RawBuilder)(nil)
+	_ RouteBuilder[*rawRoute[*ContinuationContext]] = (*rawRoute[*ContinuationContext])(nil)
+)
+
 // newRawRoute binds the builder to its registration.
 func newRawRoute[C messageRouteContext](state *commandBuilder) *rawRoute[C] {
 	b := &rawRoute[C]{}
@@ -351,6 +343,8 @@ type RegexBuilder = regexRoute
 
 // regexRoute registers a Go regular expression match.
 type regexRoute struct{ matchSettings[*regexRoute] }
+
+var _ RouteBuilder[*RegexBuilder] = (*RegexBuilder)(nil)
 
 // newRegexRoute binds an ordinary regex handler to its registration.
 func newRegexRoute(state *commandBuilder) *RegexBuilder {
@@ -384,6 +378,8 @@ func (b *regexRoute) Handle[H matchHandler[*RegexContext]](handler H) {
 type regexContinuation struct {
 	matchSettings[*regexContinuation]
 }
+
+var _ RouteBuilder[*regexContinuation] = (*regexContinuation)(nil)
 
 // Handle registers a manual or automatic reply callback with optional match data.
 //

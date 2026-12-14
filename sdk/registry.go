@@ -490,8 +490,12 @@ type schedule struct {
 // IntervalBuilder registers a job triggered at a fixed interval.
 type IntervalBuilder struct{ *scheduleBuilder }
 
+var _ Builder[func(*TaskContext) error] = (*IntervalBuilder)(nil)
+
 // CronBuilder registers a job triggered by a five-field cron expression.
 type CronBuilder struct{ *scheduleBuilder }
+
+var _ Builder[func(*TaskContext) error] = (*CronBuilder)(nil)
 
 // scheduleBuilder holds registration and validation state for interval and cron jobs.
 type scheduleBuilder struct {

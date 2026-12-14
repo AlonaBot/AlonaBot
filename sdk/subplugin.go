@@ -19,6 +19,11 @@ type SubPlugin struct {
 	usesConfig bool // set during registration to require a matching schema object
 }
 
+var (
+	_ Router = (*SubPlugin)(nil)
+	_ Scope  = (*SubPlugin)(nil)
+)
+
 // Sub groups related registrations under a subplugin ID.
 //
 // Keep registrations for one feature together.
