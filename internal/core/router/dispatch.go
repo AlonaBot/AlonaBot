@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +11,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -27,13 +27,10 @@ type Options struct {
 	// PluginMetadata 返回组件 manifest 的名称与说明；nil 时目录省略这两个字段。
 	PluginMetadata func(ctx context.Context, pluginID string) (name, description string, err error)
 	MenuStore      *state.Store // 读取会话目录，并按账号持久化菜单模式、位置与聊天关系。
-	// Profile 按可信默认目标读取会话的配置文件与插件开关；nil 时使用 default。
-	Profile func(ctx context.Context, pluginID string, target *pb.Target) (profileID string, enabled bool, err error)
+	Profiles       profile.Reader
 
-	Dispatched func(Dispatch)                                                                           // nil 时不记录分发结果；仅库模式测试套件装配。
-	PreEvent   func(ctx context.Context, ev *pb.Event) (payload *pb.EventPayload, stop bool, err error) // nil 时跳过；返回载荷替换业务副本
-	// MessageConfig 返回本次消息会话的生效配置快照；错误供诊断，须省略配置值。
-	MessageConfig  func(ctx context.Context, pluginID string, event *pb.Event) (json.RawMessage, error)
+	Dispatched     func(Dispatch)                                                                           // nil 时不记录分发结果；仅库模式测试套件装配。
+	PreEvent       func(ctx context.Context, ev *pb.Event) (payload *pb.EventPayload, stop bool, err error) // nil 时跳过；返回载荷替换业务副本
 	EnsureActive   func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)
 	RequestTimeout time.Duration                                                                 // 现有 REQUEST_TIMEOUT，从事件接纳时刻起算。
 	Concurrency    int                                                                           // DISPATCH_CONCURRENCY
@@ -43,7 +40,6 @@ type Options struct {
 	Adapters       *adapter.Registry                                                             // 账号用户名查询
 	Send           ServiceFunc                                                                   // usage 与自动回复发送
 	Prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)              // 按接收 Session 准备媒体；nil 时原样派发
-	Prefixes       func(ctx context.Context, target *pb.Target) ([]string, error)                // nil 时所有实例使用 ["/"]
 	Buttons        func(ctx context.Context, ev *pb.Event) (pluginID, routeID string, err error) // nil 时丢弃按钮点击
 	Intercept      func(ctx context.Context, ev *pb.Event) (handled bool)                        // 入队前在锁外消费 Core 事件；nil 时跳过
 	Policy         CommandPolicy                                                                 // nil 时仅按声明权限判定且不赋予 admin

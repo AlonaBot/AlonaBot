@@ -81,7 +81,8 @@ func (i *invoker) confirm(ctx context.Context, caller router.Caller, in *wire.In
 
 	// 2. 仅在策略或调用方要求时签发确认；等待期间优先返回父调用的结束原因。
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM || request.GetRequireConfirmation() {
-		_, err := i.confirmation(ctx, caller, in.ParentAttach.(*router.Invocation), request.GetOperation(), request.GetSummary(), false)
+		parent, _ := router.ParentInvocation(in)
+		_, err := i.confirmation(ctx, caller, parent, request.GetOperation(), request.GetSummary(), false)
 		if ctx.Err() != nil {
 			return contextFailure(ctx)
 		}

@@ -293,7 +293,7 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.Inbound, spec *pb.ServiceSpec) (*router.Invocation, *pb.InvocationContext, *pb.ErrorInfo) {
 	invocation := &router.Invocation{ProfileID: "default", PluginID: pluginID, Depth: 2}
 	trusted := &pb.InvocationContext{}
-	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
+	if parent, ok := router.ParentInvocation(in); ok {
 		trusted.Actor = parent.Event.GetActor()
 		trusted.DefaultTarget = parent.DefaultTarget
 		trusted.ChatType = parent.Event.GetChatType()
@@ -364,7 +364,7 @@ func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID strin
 	}
 
 	var granted []string
-	if parent, ok := in.ParentAttach.(*router.Invocation); ok {
+	if parent, ok := router.ParentInvocation(in); ok {
 		granted = parent.Event.GetActor().GetPermissions()
 	}
 	if !router.HasRequiredPermission(service.GetRequiredPermissions(), granted) {

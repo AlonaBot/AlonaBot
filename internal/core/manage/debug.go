@@ -35,15 +35,11 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 			respond(w, nil, invalid(err.Error()))
 			return
 		}
-		if s.opt.DebugEvent == nil {
-			respond(w, nil, precondition("debug event service is unavailable"))
-			return
-		}
 
 		var id [validate.TraceIDLen]byte
 		rand.Read(id[:])
 		event.SourceEventId = proto.String("debug:" + hex.EncodeToString(id[:]))
-		result, err := s.opt.DebugEvent(r.Context(), event)
+		result, err := s.opt.Router.DebugEvent(r.Context(), event)
 		respond(w, result, err)
 	})
 
@@ -257,10 +253,7 @@ func (s *Service) callStandardDebugOperation(
 		message = &pb.ReadNodesRequest{To: target, Segment: p.Segment}
 	case *pb.CommandMenuRequest:
 		p.InstanceId = invocation.Event.GetAdapterInstanceId()
-		if s.opt.DebugMenu == nil {
-			return wire.Response{}, nil, precondition("debug command menu service is unavailable")
-		}
-		response = s.opt.DebugMenu(ctx, instance, p)
+		response = s.opt.Router.DebugCommandMenu(ctx, instance, p)
 	case *pb.AdapterCommandsSyncRequest:
 		sync, ok := instance.(adapter.CommandSynchronizer)
 		if !ok {

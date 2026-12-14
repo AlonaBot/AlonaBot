@@ -18,7 +18,7 @@ const (
 
 // Delete 补齐目标并按发信许可准入，调用一次 Adapter 后保留有序逐项回执与安全错误。
 func (s *Service) Delete(ctx context.Context, caller router.Caller, in *wire.Inbound) router.ServiceResult {
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	if invocation != nil && invocation.SendForbidden {
 		return router.ServiceResult{Response: wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"}}}
 	}

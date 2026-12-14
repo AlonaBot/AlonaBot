@@ -104,7 +104,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return wire.Response{Err: safe}
 	}
 
-	parent := in.ParentAttach.(*router.Invocation)
+	parent, _ := router.ParentInvocation(in)
 	if !router.HasRequiredPermission(route.GetRequiredPermissions(), parent.Event.GetActor().GetPermissions()) {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
 	}
@@ -216,7 +216,7 @@ func decodeRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 // decodeCatalogRequest 校验可选父附件与固定服务的 Protobuf 载荷。
 func decodeCatalogRequest(in *wire.Inbound, request proto.Message) *pb.ErrorInfo {
 	if in.ParentCallID != 0 {
-		if parent, ok := in.ParentAttach.(*router.Invocation); !ok || parent == nil {
+		if parent, ok := router.ParentInvocation(in); !ok || parent == nil {
 			return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "tool operation requires an active parent call").Err
 		}
 	}

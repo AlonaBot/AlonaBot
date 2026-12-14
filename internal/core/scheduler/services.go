@@ -24,13 +24,13 @@ import (
 
 const maxTaskKeyBytes = 128
 
-// Services 将六个固定服务绑定到 Mux；current 核对调用者的当前 Session。
-func (s *Scheduler) Services(m *router.Mux, current func(router.Caller) (router.Plugin, bool)) {
+// Services 将六个固定服务绑定到 Mux；routes 核对调用者的当前 Session。
+func (s *Scheduler) Services(m *router.Mux, routes *router.Router) {
 	for _, name := range []string{wire.ServiceTaskSet, wire.ServiceTaskCancel, wire.ServiceTaskList, wire.ServiceJobPause, wire.ServiceJobResume, wire.ServiceJobStatus} {
 		m.Handle(name, func(ctx context.Context, c router.Caller, in *wire.Inbound) wire.Response {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			p, ok := current(c)
+			p, ok := routes.PluginFor(c)
 			plugin := s.plugins[c.PluginID]
 			if !ok || !p.Activated() || s.closed || plugin == nil || plugin.current == nil || plugin.current.suspended || !plugin.current.plugin.Activated() || !sameRoutes(p, plugin.current.plugin) {
 				return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "task services require the current activated Session")

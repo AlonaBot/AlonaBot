@@ -64,7 +64,7 @@ func (s *Service) DescribeMessage(ctx context.Context, caller router.Caller, in 
 	}
 
 	// 2. 沿可信父调用补齐目标并检查发信许可与实例绑定。
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	_, instance, safe := s.resolveTarget(ctx, caller, invocation, request.To)
 	if safe != nil {
 		return wire.Response{Err: safe}
@@ -87,7 +87,7 @@ func (s *Service) CheckForDebug(ctx context.Context, caller router.Caller, in *w
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, safe)
 	}
 	clearMarkdownOrigins(request.Chain)
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	if invocation != nil && invocation.SendForbidden {
 		return checkResponse(pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "sending is forbidden in outbound hooks"})
 	}

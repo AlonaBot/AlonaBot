@@ -43,7 +43,9 @@ import (
 	coremessage "github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
@@ -658,6 +660,22 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 	return &message.SendResult{Status: message.SendAccepted}, nil
 }
 
+// testProfiles 读取测试库的配置文件，测试插件没有配置覆盖声明。
+func testProfiles(t *testing.T, store *state.Store) profile.Reader {
+	t.Helper()
+	file, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return profile.Reader{Store: store, Settings: file, SchemaAt: func(context.Context, string, string) (*configschema.Schema, error) { return nil, nil }}
+}
+
+// StartCommandSync 忽略纯事件测试中的菜单登记。
+func (*eventSink) StartCommandSync(adapter.Instance) {}
+
+// StopCommandSync 忽略纯事件测试中的菜单撤销。
+func (*eventSink) StopCommandSync(adapter.Instance) {}
+
 type eventSink struct {
 	mu     sync.Mutex
 	events []*pb.Event
@@ -956,7 +974,7 @@ func TestRemoteMediaRead(t *testing.T) {
 	p := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: mediaStore.RegisterIncoming})
 	mux := router.NewMux()
 	p.Services(mux)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: 1, Adapters: registry, Prepare: mediaStore.PrepareIncoming})
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: 1, Adapters: registry, Prepare: mediaStore.PrepareIncoming})
 	t.Cleanup(func() {
 		if err := dispatch.Close(context.Background()); err != nil {
 			t.Error(err)
@@ -1216,7 +1234,7 @@ func TestRemotePermissionsAndEvents(t *testing.T) {
 			store, spec, _ := setup(t)
 			spec.Stdio = stdio
 			registry := adapter.NewRegistry()
-			dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry})
+			dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry})
 			dispatch.Start()
 			defer func() {
 				if err := dispatch.Close(context.Background()); err != nil {
@@ -1372,11 +1390,11 @@ func TestRemoteCommandSync(t *testing.T) {
 	spec.ExtraEnv[helperEnv] = "commands-adapter"
 	registry := adapter.NewRegistry()
 	commandPolicy := policy.New(store)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Adapters: registry, Policy: commandPolicy, CommandState: commandPolicy.CommandState})
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Adapters: registry, Policy: commandPolicy, CommandState: commandPolicy.CommandState})
 	commandPolicy.SetCommandsChanged(dispatch.CommandsChanged)
 	dispatch.Start()
 	defer dispatch.Close(context.Background())
-	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming, StartCommandSync: dispatch.StartCommandSync, StopCommandSync: dispatch.StopCommandSync})
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
 	process.Services(mux)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
@@ -1449,7 +1467,6 @@ func TestRemoteCommandSync(t *testing.T) {
 	observer.ExtraEnv = map[string]string{helperEnv: "command-plugin", "GORACE": "atexit_sleep_ms=0"}
 	observer.I18n = commandCatalog()
 	observer.DefaultLocale = "zh-CN"
-	observer.CommandsChanged = dispatch.CommandsChanged
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: observer.PluginID, Role: component.RolePlugin, BuildDigest: observer.BuildDigest}); err != nil {
 		t.Fatal(err)
 	}
@@ -1476,6 +1493,10 @@ func TestRemoteCommandSync(t *testing.T) {
 	}
 	if got := awaitMenu(3); !reflect.DeepEqual(got, want[:1]) {
 		t.Fatalf("disabled menu=%v want=%v", got, want[:1])
+	}
+	dispatch.Detach(observer.PluginID)
+	if got := awaitMenu(4); len(got) != 0 {
+		t.Fatalf("detached menu=%v want empty", got)
 	}
 }
 
@@ -1533,7 +1554,7 @@ func TestRemoteStream(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	registry := adapter.NewRegistry()
-	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry})
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry})
 	dispatch.Start()
 	defer func() {
 		if err := dispatch.Close(context.Background()); err != nil {
@@ -1543,7 +1564,7 @@ func TestRemoteStream(t *testing.T) {
 	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: dispatch, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
 	process.Services(mux)
-	service := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
+	service := coremessage.New(registry, dispatch, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	var requestsMu sync.Mutex
 	var parents []uint64
 	for name, handler := range map[string]router.ServiceHandler{wire.ServiceSend: service.Send, wire.ServiceEdit: service.Edit} {
@@ -1551,7 +1572,7 @@ func TestRemoteStream(t *testing.T) {
 			requestsMu.Lock()
 			parents = append(parents, in.ParentCallID)
 			requestsMu.Unlock()
-			if _, ok := in.ParentAttach.(*router.Invocation); !ok {
+			if _, ok := router.ParentInvocation(in); !ok {
 				t.Error("stream request lost trusted parent invocation")
 			}
 			return handler(ctx, caller, in).Response
@@ -1709,7 +1730,7 @@ func TestCommandNameOverride(t *testing.T) {
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	commandPolicy := policy.New(store)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Policy: commandPolicy, CommandNames: commandPolicy.CommandNames})
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueEvents: tune.Defaults().DispatchQueueEvents, QueueBytes: tune.Defaults().DispatchQueueBytes, Policy: commandPolicy, CommandNames: commandPolicy.CommandNames})
 	commandPolicy.SetCommandsChanged(dispatch.CommandsChanged)
 	dispatch.Start()
 	defer func() {
@@ -1829,7 +1850,7 @@ func newObjectPlugin() *sdk.Plugin {
 }
 
 type objectLoopSink struct {
-	router *router.Router
+	*router.Router
 	events chan *pb.Event
 }
 
@@ -1840,7 +1861,7 @@ func (s *objectLoopSink) Deliver(ctx context.Context, ev *pb.Event) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	return s.router.Deliver(ctx, ev)
+	return s.Router.Deliver(ctx, ev)
 }
 
 // TestPluginObjectCommand 经真实 SDK 插件、Router 与回环 Adapter 验证对象资源、子插件配置和结构体命令。
@@ -1849,17 +1870,18 @@ func TestPluginObjectCommand(t *testing.T) {
 	defer cancel()
 	store, spec, logs := setup(t)
 	registry := adapter.NewRegistry()
-	sender := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Send: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	var sender *coremessage.Service
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Send: func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 		return sender.Send(ctx, caller, in).Response
 	}})
+	sender = coremessage.New(registry, dispatch, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	dispatch.Start()
 	defer func() {
 		if err := dispatch.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	}()
-	sink := &objectLoopSink{router: dispatch, events: make(chan *pb.Event, 4)}
+	sink := &objectLoopSink{Router: dispatch, events: make(chan *pb.Event, 4)}
 	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
 	mux := router.NewMux()
 	process.Services(mux)

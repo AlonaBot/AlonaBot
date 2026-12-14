@@ -21,7 +21,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	defer cancel()
 
 	// 1. 取得可信默认目标，校验协议载荷。
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	var defaultTarget *pb.Target
 	if invocation != nil {
 		defaultTarget = invocation.DefaultTarget
@@ -143,9 +143,7 @@ func (s *Service) Edit(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, safe)
 	}
-	if s.observe != nil {
-		s.observe(ctx, "edit", target, request.Chain, result, safe, time.Since(started))
-	}
+	s.router.ObserveReply(ctx, "edit", target, request.Chain, result, safe, time.Since(started))
 	return router.ServiceResult{Response: response(result, safe).Response, Receipt: result}
 }
 

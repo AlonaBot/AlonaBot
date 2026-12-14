@@ -80,7 +80,7 @@ func (m *Manager) Register(mux *router.Mux) {
 // start 验证入站 Handler 身份，为同一调用登记一次延续。
 func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 只接受具备可信 Actor 和默认目标的入站 Handler 延续请求。
-	inv, ok := in.ParentAttach.(*router.Invocation)
+	inv, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "continuation requires an inbound Handler with an Actor and default Target")
 	}
@@ -204,7 +204,7 @@ func key(target *pb.Target, actor *pb.Actor) waitKey {
 // wait 在当前延续调用中登记同会话同 Actor 的消息等待，调用结束或超时后撤销登记。
 func (m *Manager) wait(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 只接受延续父调用，等待身份取 Core 保留的原目标与 Actor。
-	inv, ok := in.ParentAttach.(*router.Invocation)
+	inv, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || !inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "wait requires a continuation Handler")
 	}

@@ -35,7 +35,7 @@ func (s *Service) ReadNodes(ctx context.Context, caller router.Caller, in *wire.
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	var defaultTarget *pb.Target
 	if invocation != nil {
 		defaultTarget = invocation.DefaultTarget

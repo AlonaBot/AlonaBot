@@ -75,7 +75,7 @@ func (h service) call(ctx context.Context, _ router.Caller, in *wire.Inbound) wi
 	if err := proto.Unmarshal(in.Payload.Bytes, q); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
-	parent, _ := in.ParentAttach.(*router.Invocation)
+	parent, _ := router.ParentInvocation(in)
 	if parent != nil && parent.ToolCall && in.Target == wire.ServiceHistoryClear {
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tools cannot clear history")
 	}
@@ -93,7 +93,7 @@ func (h service) call(ctx context.Context, _ router.Caller, in *wire.Inbound) wi
 	if t.AccountId == "" || t.AdapterId == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "history account is unavailable")
 	}
-	p, err := h.store.settings(ctx, t)
+	p, err := h.store.profiles.ArchiveSettings(ctx, t)
 	if err != nil {
 		return response(nil, nil, err)
 	}
@@ -115,7 +115,7 @@ func (h service) call(ctx context.Context, _ router.Caller, in *wire.Inbound) wi
 
 // clear 只使用仍在途的父事件提供的目标和管理员身份。
 func (h service) clear(ctx context.Context, in *wire.Inbound) wire.Response {
-	parent, ok := in.ParentAttach.(*router.Invocation)
+	parent, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || parent == nil || parent.Event.GetTarget() == nil {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "history clear requires an active chat invocation")
 	}

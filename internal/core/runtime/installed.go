@@ -275,7 +275,7 @@ func (c *Runtime) installedSpec(ctx context.Context, in component.Install, packa
 	if (in.UsesRouteSnapshot() || in.Role == component.RoleWebUI) && schemas.config != nil {
 		boot.ConfigSchemaHash = schemas.config.Hash()
 	}
-	if err := c.bootstrapProfiles(ctx, in.PluginID, schemas.config, boot); err != nil {
+	if err := c.profiles.BootstrapProfiles(ctx, in.PluginID, schemas.config, boot); err != nil {
 		return supervisor.Spec{}, nil, err
 	}
 

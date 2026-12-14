@@ -85,7 +85,7 @@ func (c *Catalog) operationPolicies(ctx context.Context, caller router.Caller, i
 			names[entry.Service] = pb.ToolPolicy_TOOL_POLICY_ALLOW
 		}
 	}
-	if view.profiles != nil && view.id != profile.Default {
+	if view.id != profile.Default {
 		tools, err := view.profiles.Tools(view.id)
 		if err != nil {
 			return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile operation overrides: "+err.Error())

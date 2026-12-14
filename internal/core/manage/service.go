@@ -23,7 +23,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
@@ -65,15 +64,13 @@ type Components interface {
 
 // Options 绑定同一个 Core 的持久状态与运行登记。
 type Options struct {
-	AdminGrants        *adminauth.PageGrants                                                         // 与 HTTP 代理共用，校验请求期管理页凭证。
-	DebugEvent         func(context.Context, *pb.Event) (adminapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
-	DebugCall          router.ServiceFunc                                                            // 管理认证后的调用复用 Core 固定服务。
-	DebugRelease       func(router.Caller)                                                           // 调用结束时回收消息关联与媒体授权。
-	DebugMenu          func(context.Context, adapter.Instance, *pb.CommandMenuRequest) wire.Response // 复用实例菜单的串行执行入口。
-	Logs               *logging.Output                                                               // 与 Core 共用的输出、缓冲与级别表。
-	Trace              *tracing.Store                                                                // 文件日志启用且追踪库可用时提供查询。
-	TraceEnabled       bool                                                                          // 本次启动的文件日志设置。
-	Stopping           <-chan struct{}                                                               // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
+	AdminGrants        *adminauth.PageGrants // 与 HTTP 代理共用，校验请求期管理页凭证。
+	DebugCall          router.ServiceFunc    // 管理认证后的调用复用 Core 固定服务。
+	DebugRelease       func(router.Caller)   // 调用结束时回收消息关联与媒体授权。
+	Logs               *logging.Output       // 与 Core 共用的输出、缓冲与级别表。
+	Trace              *tracing.Store        // 文件日志启用且追踪库可用时提供查询。
+	TraceEnabled       bool                  // 本次启动的文件日志设置。
+	Stopping           <-chan struct{}       // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
 	Store              *state.Store
 	SleepPolicy        func(ctx context.Context, in component.Install) (SleepPolicy, error) // 只读查询；使用休眠策略端点时由 Core 注入。
 	Settings           *settings.File

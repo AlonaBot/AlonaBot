@@ -279,7 +279,7 @@ func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generati
 	if err != nil {
 		return "", err
 	}
-	if err := c.bootstrapProfiles(ctx, id, schema, boot); err != nil {
+	if err := c.profiles.BootstrapProfiles(ctx, id, schema, boot); err != nil {
 		return "", err
 	}
 

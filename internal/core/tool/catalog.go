@@ -33,10 +33,10 @@ const (
 
 // Catalog 合并插件工具声明与状态库中的策略覆盖。
 type Catalog struct {
-	store   *state.Store
-	router  *router.Router
-	agent   func(context.Context) (string, error)                               // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
-	resolve func(context.Context, *pb.Target) (*profile.Service, string, error) // 装配时设置，每次策略操作建立独立快照。
+	store    *state.Store
+	router   *router.Router
+	agent    func(context.Context) (string, error) // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
+	profiles profile.Reader
 }
 
 // ToolPolicyEntry 列出当前目录身份、缺省策略与已保存的覆盖。
@@ -49,13 +49,8 @@ type ToolPolicyEntry struct {
 }
 
 // New 创建从 r 读取工具声明、从 store 读取策略、经 agent 解析 Agent 别名的目录。
-func New(store *state.Store, r *router.Router, agent func(context.Context) (string, error)) *Catalog {
-	return &Catalog{store: store, router: r, agent: agent}
-}
-
-// SetProfile 注入按可信默认 Target 选择本次操作配置文件快照的入口；在注册服务前调用。
-func (c *Catalog) SetProfile(resolve func(ctx context.Context, target *pb.Target) (profiles *profile.Service, profileID string, err error)) {
-	c.resolve = resolve
+func New(store *state.Store, r *router.Router, profiles profile.Reader, agent func(context.Context) (string, error)) *Catalog {
+	return &Catalog{store: store, router: r, profiles: profiles, agent: agent}
 }
 
 // Register 将工具查询和操作目录同步注册到固定服务分流器。

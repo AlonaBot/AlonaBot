@@ -41,7 +41,7 @@ func TestSendPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
+	service := message.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "other:original", ThreadId: proto.String("topic")}
 	otherChat := proto.CloneOf(original)
 	otherChat.ChatId = "other:other"
@@ -166,7 +166,7 @@ func TestSendTargetCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
+	service := message.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	original := &pb.Target{AdapterId: "memory", AdapterInstanceId: "a", AccountId: "account-a", ChatId: "other:original", ThreadId: proto.String("topic")}
 	invocation := &router.Invocation{Depth: 1, PluginID: pluginID, DefaultTarget: original}
 	tests := []struct {

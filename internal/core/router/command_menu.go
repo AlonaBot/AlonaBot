@@ -374,7 +374,7 @@ func (r *Router) commandMenuService(ctx context.Context, caller Caller, in *wire
 		return menuResponse(nil, menuError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "decode command menu request: "+err.Error()))
 	}
 
-	parent, _ := in.ParentAttach.(*Invocation)
+	parent, _ := ParentInvocation(in)
 	if request.InstanceId == "" && parent != nil && in.ParentCallID != 0 {
 		request.InstanceId = parent.Event.GetAdapterInstanceId()
 	}
