@@ -140,7 +140,11 @@ type commandRoute[C commandRouteContext] struct {
 // command.List runs only AvailableWhen after static checks. Route rules filter
 // events at dispatch time and do not affect which commands are listed.
 //
-//	p.Command("compact").Permission(permission.User).AvailableWhen(canCompact).Handle(handleCompact)
+//	p.Command("compact").Permission(permission.User).
+//		AvailableWhen(func(c *sdk.AvailabilityContext) (bool, error) {
+//			return c.IsPrivate() || c.Has(permission.ChatAdmin), nil
+//		}).
+//		Handle(func(c *sdk.CommandContext) error { return c.Reply("Compacted.") })
 //
 // See [Commands].
 //
