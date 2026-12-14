@@ -1,7 +1,7 @@
 // Package hook declares typed services for editing or observing Agent runs.
 //
 // Register a modifier with sdk.Plugin.AgentHook. Its handler accepts an
-// *sdk.RPCContext and the hook input, and returns the patch and an error.
+// *sdk.AgentHookContext and the hook input, and returns the patch and an error.
 // Register an observer with sdk.Plugin.AgentObserver. Its handler accepts
 // the context and outcome and returns only an error.
 //

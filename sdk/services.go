@@ -141,7 +141,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	}()
 
 	// 3. Use the registered encoding and schema for the result, preserving any safe business error.
-	encoded, err := service.Invoke(&RPCContext{c.conversation()}, request.GetPayload(), finish)
+	encoded, err := service.Invoke(serviceView{callContext{c}, sessionView{c}}, request.GetPayload(), finish)
 	return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), encoded, err, "service")
 }
 

@@ -98,8 +98,12 @@ func (b *agentHookBuilder[In, Out]) Optional() *agentHookBuilder[In, Out] {
 //	p.AgentHook(hook.BeforeRun, "initialize").Handle(beforeRun)
 //
 // Run rejects missing, duplicate or nil callbacks.
-func (b *agentHookBuilder[In, Out]) Handle(fn func(*RPCContext, In) (Out, error)) {
-	b.service.Handle(fn)
+func (b *agentHookBuilder[In, Out]) Handle(fn func(*AgentHookContext, In) (Out, error)) {
+	if fn == nil {
+		b.service.bind(nil)
+		return
+	}
+	b.service.bind(func(c serviceView, in In) (Out, error) { return fn(&AgentHookContext{c}, in) })
 }
 
 // agentObserverBuilder collects an Agent observation callback and its order.
@@ -128,15 +132,17 @@ func (b *agentObserverBuilder[In]) Optional() *agentObserverBuilder[In] {
 //	p.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
 //
 // Run rejects a nil callback.
-func (b *agentObserverBuilder[In]) Handle(fn func(*RPCContext, In) error) {
+func (b *agentObserverBuilder[In]) Handle(fn func(*AgentHookContext, In) error) {
 	if fn == nil {
-		b.service.Handle(nil)
+		b.service.bind(nil)
 		return
 	}
-	b.service.Handle(func(c *RPCContext, in In) (hook.Observed, error) { return hook.Observed{}, fn(c, in) })
+	b.service.bind(func(c serviceView, in In) (hook.Observed, error) {
+		return hook.Observed{}, fn(&AgentHookContext{c}, in)
+	})
 }
 
 var (
-	_ Builder[func(*RPCContext, hook.RunInput) (hook.RunPatch, error)] = (*agentHookBuilder[hook.RunInput, hook.RunPatch])(nil)
-	_ Builder[func(*RPCContext, hook.RunOutcome) error]                = (*agentObserverBuilder[hook.RunOutcome])(nil)
+	_ Builder[func(*AgentHookContext, hook.RunInput) (hook.RunPatch, error)] = (*agentHookBuilder[hook.RunInput, hook.RunPatch])(nil)
+	_ Builder[func(*AgentHookContext, hook.RunOutcome) error]                = (*agentObserverBuilder[hook.RunOutcome])(nil)
 )

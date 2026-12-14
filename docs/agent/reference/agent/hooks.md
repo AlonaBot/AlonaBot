@@ -5,7 +5,7 @@
 ```go
 p.AgentHook(hook.BeforeRequest, "weather").
     Priority(10).
-    Handle(func(c *sdk.RPCContext, in hook.RequestInput) (hook.RequestPatch, error) {
+    Handle(func(c *sdk.AgentHookContext, in hook.RequestInput) (hook.RequestPatch, error) {
         return hook.RequestPatch{Injections: []hook.InjectionChange{{
             Op: hook.Upsert, Key: "forecast", Scope: hook.Request,
             Text: "Give temperatures in degrees Celsius.",
@@ -39,7 +39,7 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 - `Iteration int`：Run 中从 `1` 开始的模型请求轮次。
 - `GoalID string`：由 Goal 发起时设置。
 
-可信调用身份、权限、取消和截止通过 `*sdk.RPCContext` 提供。
+可信调用身份、权限、取消和截止通过 `*sdk.AgentHookContext` 提供。
 
 模型请求视图包含人格原文、完整消息序列、模型、输出 token 配置及本次模型实际可见的工具。消息能够表达 assistant 工具调用和对应工具结果。Provider 私有状态保持只读。
 

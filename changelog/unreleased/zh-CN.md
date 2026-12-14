@@ -6,3 +6,7 @@
 - 插件可注册 `BeforeCompact` 追加摘要保留重点，或用 `AfterCompact` 观察已发布的压缩结果。派发由配套 Agent 实现。
 - Core 支持按 Profile 开启消息归档，默认关闭。开启后，所有已安装插件都可通过 `sdk/history` 查询共享归档和会话写入缺口摘要。插件可向支持的 Adapter 补拉历史，通过 `history.Page` 查看覆盖范围和完整性。管理员可清除当前会话的归档正文。
 - 路径命令可通过 `AvailableWhen` 根据当前业务状态决定是否在命令目录中显示，执行前会再次判断。平台自动菜单跳过这类命令，管理接口的命令策略返回 `dynamic_availability`。
+
+### Changed
+
+- **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。
