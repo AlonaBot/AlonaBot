@@ -81,6 +81,7 @@ p.Command("ask").Continue().Handle(func(c *sdk.ContinuationContext) error {
 | --- | --- |
 | `sdk/rpc` | `JSON`、`Proto`、`StreamJSON`、`Call`、`Discover`。在插件上用 `RPC` 或 `RPCStream` 登记 |
 | `sdk/rule` | `Any`、`ToMe`、`NotCommand`、`FromAdapters`、`FromAdapterIDs`，均返回 `sdk.Rule` |
+| `sdk/visible` | `Private`、`Group`、`Has`、`FromAdapterIDs`、`Any`、`All` 均返回 `sdk.VisibilityCheck`，传给工具的 `Visible` 方法 |
 | `sdk/permission` | `Permission`、`Anyone`、`User`、`Admin`、`ChatAdmin`、`PermissionName`；`Or` 合并权限，`Names` 返回副本 |
 | `sdk/event` | `Type`、标准事件名、`Event[T]`、`MessageFilter`；用于 `On`、`OnAccount`、`PreEvent` 和 `MessageBuilder.Filter` |
 | `sdk/send` | `Send`、`SendText`、`Edit`、`Delete`、`GetMessageFormats`、`Options` |

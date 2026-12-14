@@ -9,7 +9,6 @@ package rule
 import (
 	"slices"
 
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
@@ -96,13 +95,11 @@ func FromAdapters[I adapter.Instance](constructors ...func() adapter.Adapter[I])
 // An invalid ID returns a nil rule, which SDK registration rejects. A valid
 // rule copies ids, and an empty list never matches.
 func FromAdapterIDs(ids ...string) sdk.Rule {
-	for _, id := range ids {
-		if manifest.CheckAdapterID(id) != nil {
-			return nil
-		}
+	ids, ok := rules.AdapterIDs(ids)
+	if !ok {
+		return nil
 	}
 
-	ids = slices.Clone(ids)
 	return func(c *sdk.RuleContext) (bool, error) {
 		event := c.Event()
 		return event != nil && slices.Contains(ids, event.AdapterID), nil
