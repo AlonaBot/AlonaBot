@@ -9,11 +9,18 @@ import (
 //
 // Run your initializer before other hooks in the same phase with the default priority.
 //
-//	p.AgentHook(hook.BeforeRun, "initialize").Priority(-1).Handle(initializeRun)
+//	p.AgentHook(hook.BeforeRun, "initialize").Priority(-1).Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+//		return hook.RunPatch{}, nil
+//	})
 //
 // Register your checker to evaluate saved runs against a goal's condition.
 //
-//	p.AgentHook(goal.Checker, "invoice_total").Handle(checkInvoiceTotal)
+//	p.AgentHook(goal.Checker, "invoice_total").Handle(func(c *sdk.AgentHookContext, in goal.CheckerInput) (goal.Evaluation, error) {
+//		if len(in.Runs) == 0 || in.Runs[len(in.Runs)-1].Text != "$42.00" {
+//			return goal.Evaluation{Verdict: goal.NotMet, Reason: "The total is not $42.00 yet."}, nil
+//		}
+//		return goal.Evaluation{Verdict: goal.Met}, nil
+//	})
 //
 // The service permits calls from the Agent and supports controlled reentry.
 // Use RPC with the checker declaration if you need to configure its access or reentry.
@@ -27,7 +34,9 @@ func (p *Plugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], 
 
 // AgentHook starts registering a modifying Agent hook or goal checker with a stable ID.
 //
-//	sub.AgentHook(hook.BeforeRun, "initialize").Handle(beforeRun)
+//	sub.AgentHook(hook.BeforeRun, "initialize").Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+//		return hook.RunPatch{}, nil
+//	})
 //
 // The service permits calls from the Agent and supports controlled reentry.
 // Use RPC with the checker declaration if you need to configure its access or reentry.
@@ -39,7 +48,10 @@ func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out
 
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
-//	p.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
+//	p.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
+//		c.Logger().Info("The Agent run ended.", "run_id", out.Meta.RunID)
+//		return nil
+//	})
 //
 // See [AI Hook].
 //
@@ -50,7 +62,10 @@ func (p *Plugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Ob
 
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
-//	sub.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
+//	sub.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
+//		c.Logger().Info("The Agent run ended.", "run_id", out.Meta.RunID)
+//		return nil
+//	})
 //
 // See [Plugin.AgentObserver] for more examples.
 func (s *SubPlugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Observed], id string) *agentObserverBuilder[In] {
@@ -79,7 +94,9 @@ type agentHookBuilder[In, Out any] struct {
 
 // Priority sets the hook order, with lower values first.
 //
-//	p.AgentHook(hook.BeforeRun, "initialize").Priority(10).Handle(beforeRun)
+//	p.AgentHook(hook.BeforeRun, "initialize").Priority(10).Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+//		return hook.RunPatch{}, nil
+//	})
 func (b *agentHookBuilder[In, Out]) Priority(priority int32) *agentHookBuilder[In, Out] {
 	b.service.Priority(priority)
 	return b
@@ -87,7 +104,9 @@ func (b *agentHookBuilder[In, Out]) Priority(priority int32) *agentHookBuilder[I
 
 // Optional lets the Agent skip the hook on a call-level error.
 //
-//	p.AgentHook(hook.BeforeRun, "initialize").Optional().Handle(beforeRun)
+//	p.AgentHook(hook.BeforeRun, "initialize").Optional().Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+//		return hook.RunPatch{}, nil
+//	})
 func (b *agentHookBuilder[In, Out]) Optional() *agentHookBuilder[In, Out] {
 	b.service.Optional()
 	return b
@@ -116,7 +135,9 @@ type agentObserverBuilder[In any] struct {
 
 // Priority sets observer order, with lower values first.
 //
-//	p.AgentObserver(hook.AfterRun, "audit").Priority(10).Handle(afterRun)
+//	p.AgentObserver(hook.AfterRun, "audit").Priority(10).Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
+//		return nil
+//	})
 func (b *agentObserverBuilder[In]) Priority(priority int32) *agentObserverBuilder[In] {
 	b.service.Priority(priority)
 	return b
@@ -124,7 +145,9 @@ func (b *agentObserverBuilder[In]) Priority(priority int32) *agentObserverBuilde
 
 // Optional marks the service optional for discovery.
 //
-//	p.AgentObserver(hook.AfterRun, "audit").Optional().Handle(afterRun)
+//	p.AgentObserver(hook.AfterRun, "audit").Optional().Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
+//		return nil
+//	})
 func (b *agentObserverBuilder[In]) Optional() *agentObserverBuilder[In] {
 	b.service.Optional()
 	return b
