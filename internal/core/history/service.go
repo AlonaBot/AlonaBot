@@ -2,7 +2,8 @@ package history
 
 import (
 	"context"
-	"errors"
+	"log/slog"
+
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -10,6 +11,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"google.golang.org/protobuf/proto"
+)
+
+const (
+	archiveOperationFailed = "message archive operation failed"
+	archiveWriteFailed     = "message archive write failed"
 )
 
 type service struct {
@@ -35,21 +41,28 @@ func failure(code pb.ErrorCode, reason string) wire.Response {
 	return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: reason}}
 }
 
-// response 编码页面并保留平台的部分成功错误。
+// response 编码归档页面，内部错误仅记录到日志，对外返回固定提示。
+// 平台补拉部分成功且归档写入失败时，在平台安全提示后追加写入失败提示。
 func response(page *pb.HistoryPage, safe *pb.ErrorInfo, err error) wire.Response {
 	if err != nil {
+		slog.Error("message archive request failed", "error", err)
+		message := archiveOperationFailed
 		if safe != nil {
-			err = errors.Join(errors.New(safe.SafeMessage), err)
+			message = safe.SafeMessage + "\n" + archiveWriteFailed
 		}
-		safe = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
+		safe = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: message}
 	}
+
 	if page == nil {
 		return wire.Response{Err: safe}
 	}
-	body, e := proto.Marshal(page)
-	if e != nil {
-		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, e.Error())
+
+	body, err := proto.Marshal(page)
+	if err != nil {
+		slog.Error("message archive page encoding failed", "error", err)
+		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, archiveOperationFailed)
 	}
+
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(page), SchemaVersion: 1, Bytes: body}, Err: safe}
 }
 
