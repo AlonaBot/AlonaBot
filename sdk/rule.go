@@ -6,6 +6,7 @@ import (
 
 // Rule runs in the plugin process to decide whether a Handler should run.
 // It reads the invocation through RuleContext and should have no side effects.
+// Rules do not affect command.List. Use AvailableWhen to hide a command from the list.
 //
 // See [Custom rules].
 //

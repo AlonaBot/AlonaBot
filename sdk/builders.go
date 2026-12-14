@@ -137,13 +137,15 @@ type commandRoute[C commandRouteContext] struct {
 // and again before dispatch. Return false to hide and deny the command. An error
 // fails the entire list or denies dispatch. Keep check read-only and avoid calling
 // command.List from it. Platform menus omit these commands.
+// command.List runs only AvailableWhen after static checks. Route rules filter
+// events at dispatch time and do not affect which commands are listed.
 //
 //	p.Command("compact").Permission(permission.User).AvailableWhen(canCompact).Handle(handleCompact)
 //
 // See [Commands].
 //
 // [Commands]: https://alonabot.github.io/en/docs/tutorial/commands
-func (b *commandRoute[C]) AvailableWhen(check func(*RPCContext) (bool, error)) *commandRoute[C] {
+func (b *commandRoute[C]) AvailableWhen(check func(*AvailabilityContext) (bool, error)) *commandRoute[C] {
 	b.state.touch()
 	b.state.command.spec.DynamicAvailability = true
 	b.state.command.availableWhen = check

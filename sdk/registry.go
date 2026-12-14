@@ -20,7 +20,7 @@ type UserID string
 
 // command holds a command after registration has been collected.
 type command struct {
-	availableWhen func(*RPCContext) (bool, error)
+	availableWhen func(*AvailabilityContext) (bool, error)
 	Path          []string       // case-sensitive full path, including group prefixes
 	Aliases       [][]string     // absolute alias paths, without group prefixes
 	Priority      int32          // lower values run first; defaults to zero
