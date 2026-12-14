@@ -16,7 +16,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、服务、调度、HTTP、配置、管理 | 平台协议细节（交 adapters）、插件进程内逻辑 |
 | `internal/core/tracing/`、`internal/core/logging/` | 执行入口登记所属 Core、调用和当前步骤，日志出口恢复关联并统一写入。步骤采集和日志持久化随文件开关启用 | 业务结果由入口从原始返回值读取，组件日志由 SDK 提供调用身份 |
 | `internal/core/state/` | 打开与关闭状态库，装配业务 Store 并协调跨包事务，详见[状态归属](state-ownership.md) | 调用方的业务准入和运行时编排 |
-| `internal/core/runtime/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，向在线 Session 下发配置文件覆盖，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
+| `internal/core/runtime/` | 组件运行槽、操作队列及退出裁决；编排候选、启停、唤醒及 Adapter 实例，向在线 Session 下发配置文件覆盖与日志级别，提供管理和遥测投影 | 进程树监督（归 `supervisor`）、Session 停止协议（归 `host`）、各业务分发表 |
 | `internal/core/profile/` | 配置文件快照、指派、覆盖校验和管理写入；读取派发准入、消息过滤、工具策略和平台设置，生成 Bootstrap 覆盖 | Session 通信（归 `runtime`）、派发与唤醒 |
 | `internal/app/` | 装配 Core、管理 HTTP 和静态 WebUI，验证运行依赖并将开发描述交给 runtime；维护 Core 的停机结果和进程级重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
 | `internal/development/` | 从工程目录或 SDK 对象准备开发描述及 WebUI 文件系统，复用 pluginkit 检查和构建，编排离线 Session 与热重载 | Core 装配、进程级重启及组件运行槽 |
@@ -61,7 +61,11 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 会话访问模式和名单由状态库 `profile` 按配置文件保存；准入在一次状态库快照中读指派和访问设置，复用配置文件指派的优先顺序。Router 在事件派发前检查，命令、发信和工具确认复用 Core 策略；全局禁止的现有判断保持不变。
 
-`internal/app` 将 `manage.Options.NotifyProfileOverrides` 接到运行队列中的 `runtime.Runtime.NotifyProfileOverrides`。runtime 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Values.WithOverrides(overrides map[string]json.RawMessage) (Values, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
+`internal/app` 将当前 `*runtime.Runtime` 注入 `manage.Options.Components`。管理服务直接读取组件状态、声明、Schema 和配置。runtime 将候选操作、管理启停、实例状态与变更、在线通知放入运行队列。`RestartManaged` 在同一次操作内停止旧实例并重新启用组件。`NotifyLogLevel` 向已激活的 Session 发送 `ServiceLogSetLevel` 并校验回包。
+
+`runtime.Runtime.NotifyProfileOverrides` 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Values.WithOverrides(overrides map[string]json.RawMessage) (Values, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
+
+`plugintest` 通过 `app.Options.Harness` 传入本次启动的 `*inproc.Harness`。app 接入时钟、调度和分发观察，回填调试地址与凭证，并通过 `runtime.Options.Harness` 将同一对象交给 runtime，供开发组件读取测试资源与实例许可。
 
 配置回复示例沿用现有依赖方向：`contracts/configschema` 检查示例、字段引用与翻译的对应关系，并通过 `Schema.ExampleImages()` 返回去重排序的图片路径；`contracts/i18n` 检查通用词典中示例覆盖的结构与文案类型。`internal/pluginkit` 校验两种配置 schema 引用的图片并收集到资源快照，`internal/core/packages` 在安装和更新时复核。`internal/core/manage` 按 Active 代次的已提交 Journal 选包，只通过认证后的 GET/HEAD 提供包中 `plugin_config_schema.json` 引用的图片。
 

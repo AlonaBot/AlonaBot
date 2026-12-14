@@ -71,8 +71,8 @@
 | `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 共用载荷 Schema 推导和资源注解，转交消息编码错误，避免 message 与 convert 循环依赖 |
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
 | `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
-| `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime |
-| `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 构造 SDK 启动回调，runtime 提供本次 Session 的认证参数与构建资源，app 接入测试套件 |
+| `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime，将 `*runtime.Runtime` 绑定到管理服务定义的 `manage.Components` 接口 |
+| `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 构造 SDK 启动回调，runtime 提供本次 Session 的认证参数与构建资源，app 通过启动参数与 runtime 共享本次测试的 `*inproc.Harness` |
 | `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
 | `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |
 | `internal/generate -> internal/core/process` | 受管 Go 构建复用进程组／Job 的取消与回收，确认编译后代退出后归还构建锁及临时目录 |
@@ -100,6 +100,8 @@
 出站格式查询通过当前目标和 `CheckSend` 准入。`send.GetMessageFormats` 独立调用，Context 方法保留可信父调用。`remote` 从实例所属 REGISTER 和能力快照返回描述，SDK 从冻结注册表公布格式、动作与只读预检，`remote` 通过 operations 目录发现预检并绑定原 Session 与代次。标准字段 Schema 与消息工具例子归 `sdk/message.StandardFormats`，平台规则归 Adapter 注册表的支持策略与只读检查；Core 使用 pb 类型，SDK 在公共类型与协议之间转换。`internal/app` 通过 `SetCheckSource` 装配 `media.Store.PrepareSendSource`，以已解析实例对象核对平台文件复用，Store 与发送租约共用来源 Session、期限和完整目标 Grant 授权，预检只读取元数据并保留原来源 token。`send.Options.KeepSegmentIndexes` 在 SendRequest 显式要求原始片段回执；消息服务跟踪 Core 内建修饰来源，并复用 BeforeSend Runner 的逐 Hook 校验回调，在非等值改链时于按钮、媒体及平台副作用前拒绝。普通发送与编辑的 Hook 接收完成渲染和回复修饰的文本，Core 在每份 Hook 回包清除外部 Markdown 标记，再从等值或唯一原文恢复归属；最终格式、来源及扩展检查先于按钮签发和媒体租约。`sdk/tool.RequireConfirmation` 通过追加的协议字段进入现有确认链，deny 优先；`tool.Authorize` 按操作策略决定是否询问。
 
 `contracts/adapterops` 维护标准操作、RPC 名称及从 protobuf 类型生成的 Schema，`contracts/debugapi` 维护管理调用的 JSON 契约；两者供 Core 与 SDK 共用。SDK 按注册表静态实例类型冻结接口能力和具体标准操作资格，命令同步与作用域菜单分别登记，目录、菜单配置和直接 RPC 共用这份资格；`adapter.operations` 通过原 Session 返回目录，remote wrapper 每次查询并复核实例代次。`sdk/debug` 只连接管理 HTTP API；Core 经既有消息服务和 Router 菜单 worker 执行，经上下文传递 trace 与实例绑定。`sdk/debug` 的释放保持 Core 运行。
+
+`manage` 通过 `Components` 查询运行视图、提交候选和生命周期操作、通知在线 Session。runtime 实现接口并负责入队，两个包之间无直接 import。
 
 ## 文件组织
 

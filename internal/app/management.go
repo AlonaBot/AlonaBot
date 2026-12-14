@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -16,8 +14,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/gc"
 	"github.com/AlonaBot/AlonaBot/internal/core/httpproxy"
@@ -31,10 +27,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/telemetry"
 	"github.com/AlonaBot/AlonaBot/internal/core/webhost"
-	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"google.golang.org/protobuf/proto"
 )
 
 // newManagement 创建管理服务及采样器，在返回前将管理 RPC 登记到固定路由。
@@ -57,20 +51,21 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		Targets:   c.assembly.runtime.TelemetryTargets,
 	})
 	options := manage.Options{
-		AdminGrants:      adminGrants,
-		Logs:             c.output,
-		Trace:            c.trace,
-		TraceEnabled:     c.traceEnabled,
-		HTTPClient:       c.httpClient,
-		BuildEnvironment: environment,
-		Stopping:         c.stopping,
-		NotifyLogLevel:   c.notifyLogLevel,
-		Store:            c.store,
-		Settings:         managedSettings,
-		Policy:           c.assembly.policy,
-		Router:           c.assembly.router,
-		Options:          c.assembly.options,
-		Tools:            c.assembly.tools,
+		AdminGrants:        adminGrants,
+		Logs:               c.output,
+		Trace:              c.trace,
+		TraceEnabled:       c.traceEnabled,
+		HTTPClient:         c.httpClient,
+		BuildEnvironment:   environment,
+		Stopping:           c.stopping,
+		Components:         c.assembly.runtime,
+		RestartDevelopment: func(ctx context.Context, id string) error { return c.RestartDevelopment(ctx, id, nil) },
+		Store:              c.store,
+		Settings:           managedSettings,
+		Policy:             c.assembly.policy,
+		Router:             c.assembly.router,
+		Options:            c.assembly.options,
+		Tools:              c.assembly.tools,
 		SleepPolicy: func(ctx context.Context, in component.Install) (manage.SleepPolicy, error) {
 			return c.managementSleepPolicy(ctx, in, development[in.PluginID])
 		},
@@ -87,7 +82,6 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		DevelopmentWebUI: webUI,
 	}
 	c.bindManagementDebug(&options)
-	c.bindManagementComponents(&options)
 
 	// 3. 固定服务共用 HTTP 管理面的状态与写入规则。
 	management := manage.New(options)
@@ -131,89 +125,6 @@ func (c *Core) bindManagementDebug(options *manage.Options) {
 	}
 	options.DebugMenu = c.assembly.router.DebugCommandMenu
 	options.DebugMedia = c.assembly.media.ReadDebugIncoming
-}
-
-// bindManagementComponents 将组件状态、候选与生命周期操作绑定到当前 runtime。
-func (c *Core) bindManagementComponents(options *manage.Options) {
-	componentsRuntime := c.assembly.runtime
-
-	// 1. 提供运行状态与实例诊断；需要和实例启停一致的视图通过队列读取。
-	options.State = componentsRuntime.State
-	options.InstanceSchema = componentsRuntime.InstanceSchema
-	options.InstanceStatus = func(ctx context.Context, id, instance string) (string, string, error) {
-		status, message := "stopped", ""
-		err := componentsRuntime.Do(ctx, func(context.Context) error {
-			status, message = componentsRuntime.InstanceStatus(id, instance)
-			return nil
-		})
-		return status, message, err
-	}
-	options.RecordInstanceFailure = func(ctx context.Context, id, instance, message string) error {
-		return componentsRuntime.Do(ctx, func(context.Context) error { return componentsRuntime.RecordInstanceFailure(id, instance, message) })
-	}
-
-	// 2. 组件声明及候选沿现有接口交接，启动、停止和在线覆盖更新在队列内执行。
-	options.NotifyProfileOverrides = func(ctx context.Context, id string) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error {
-			return componentsRuntime.NotifyProfileOverrides(ctx, id)
-		})
-	}
-	options.Descriptor = componentsRuntime.Descriptor
-	options.DevelopmentConfig = componentsRuntime.DevelopmentConfig
-	options.CodeConfig = componentsRuntime.CodeConfig
-
-	options.RestartDevelopment = func(ctx context.Context, id string) error { return c.RestartDevelopment(ctx, id, nil) }
-	options.Candidates = componentsRuntime
-	options.Start = func(ctx context.Context, id string) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error { return componentsRuntime.Enable(ctx, id) })
-	}
-	options.Restart = func(ctx context.Context, id string) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error { return componentsRuntime.RestartManaged(ctx, id) })
-	}
-	options.Stop = func(ctx context.Context, id string, reason pb.StopReason) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error { return componentsRuntime.StopManaged(ctx, id, reason) })
-	}
-	options.StartInstance = func(ctx context.Context, id, instance string, configuration json.RawMessage) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error {
-			return componentsRuntime.StartInstance(ctx, id, instance, configuration)
-		})
-	}
-	options.StopInstance = func(ctx context.Context, id, instance string) error {
-		return componentsRuntime.Do(ctx, func(ctx context.Context) error { return componentsRuntime.StopInstance(ctx, id, instance) })
-	}
-	options.ForgetInstance = func(ctx context.Context, id, instance string) error {
-		return componentsRuntime.Do(ctx, func(context.Context) error {
-			componentsRuntime.ForgetInstance(id, instance)
-			return nil
-		})
-	}
-}
-
-// notifyLogLevel 向已激活组件发送日志级别更新，并校验原 Session 确认的回包。
-func (c *Core) notifyLogLevel(ctx context.Context, id string, level pb.LogLevel) error {
-	return c.assembly.runtime.Do(ctx, func(ctx context.Context) error {
-		plugin, ok := c.assembly.router.Plugin(id)
-		if !ok || !plugin.Activated() {
-			return nil
-		}
-		request := &pb.LogSetLevelRequest{Level: level}
-		encoded, err := proto.Marshal(request)
-		if err != nil {
-			return err
-		}
-		response, err := plugin.Call(ctx, wire.Request{Target: wire.ServiceLogSetLevel, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: 1, Bytes: encoded}})
-		if err != nil {
-			return err
-		}
-		if response.Err != nil {
-			return &wire.CallError{ErrorInfo: response.Err}
-		}
-		reply := &pb.LogSetLevelResponse{}
-		if response.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || response.Payload.SchemaID != validate.SchemaID(reply) || response.Payload.SchemaVersion != 1 {
-			return errors.New("invalid log level response metadata")
-		}
-		return proto.Unmarshal(response.Payload.Bytes, reply)
-	})
 }
 
 // serveHTTP 绑定管理、组件和媒体的共享监听器；监听失败时将错误留给启动流程清理。
@@ -286,7 +197,7 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 	if err != nil {
 		return fmt.Errorf("listen HTTP: %w", err)
 	}
-	if harness := inproc.HarnessFor(c.dir); harness != nil {
+	if harness := c.assembly.harness; harness != nil {
 		harness.DebugURL = "http://" + listener.Addr().String()
 		harness.DebugHost = baseURL.Host
 	}

@@ -38,7 +38,7 @@ func (s *Service) profiles(ctx context.Context, lockedID string) (*profile.Servi
 
 // profileSchema 读取允许 Profile 覆盖的 Active Schema；代码配置与无声明时返回 nil。
 func (s *Service) profileSchema(ctx context.Context, id string) (*configschema.Schema, error) {
-	if s.codeConfig(id) != nil {
+	if s.opt.Components.CodeConfig(id) != nil {
 		return nil, nil
 	}
 	return profile.ReadActiveSchema(ctx, s.opt.Store.Component, id, func(ctx context.Context, id, _ string) (*configschema.Schema, error) {
@@ -201,7 +201,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 			return
 		}
 		id := r.PathValue("plugin_id")
-		if len(request.Overrides) != 0 && s.codeConfig(id) != nil {
+		if len(request.Overrides) != 0 && s.opt.Components.CodeConfig(id) != nil {
 			respond(w, nil, errCodeComponentConfig)
 			return
 		}
@@ -210,7 +210,7 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 
 	register("POST /api/v2/profiles/{id}/plugins/{plugin_id}/prune", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("plugin_id")
-		if s.codeConfig(id) != nil {
+		if s.opt.Components.CodeConfig(id) != nil {
 			respond(w, nil, errCodeComponentConfig)
 			return
 		}
@@ -408,7 +408,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 	var schema *configschema.Schema
 	if in.Target == wire.ServiceProfileSet || in.Target == wire.ServiceProfileReplaceField {
 		lockedID = caller.PluginID
-		if s.codeConfig(lockedID) != nil {
+		if s.opt.Components.CodeConfig(lockedID) != nil {
 			return fail(errCodeComponentConfig)
 		}
 		value, _ := s.packages.LoadOrStore(lockedID, &sync.Mutex{})
@@ -663,7 +663,7 @@ func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.
 	// 1. 全局编辑需要比较各插件的有效覆盖，单插件编辑直接通知目标。
 	ids := []string{pluginID}
 	before := make(map[string]map[string]map[string]json.RawMessage)
-	if pluginID == "" && s.opt.NotifyProfileOverrides != nil {
+	if pluginID == "" {
 		plugins, err := profiles.Plugins(profile.Default)
 		if err != nil {
 			return err
@@ -684,9 +684,6 @@ func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.
 	if s.opt.Router != nil {
 		s.opt.Router.CommandsChanged()
 	}
-	if s.opt.NotifyProfileOverrides == nil {
-		return changeErr
-	}
 
 	// 3. 刷新失败时跳过旧快照比较，在线通知会重新读取已提交的覆盖。
 	var failures []error
@@ -703,10 +700,8 @@ func (s *Service) changeProfileOverrides(ctx context.Context, profiles *profile.
 
 // notifyProfileOverrides 交付已提交的覆盖更新，并保留通知错误及其插件身份。
 func (s *Service) notifyProfileOverrides(ctx context.Context, pluginID string) error {
-	if s.opt.NotifyProfileOverrides != nil {
-		if err := s.opt.NotifyProfileOverrides(ctx, pluginID); err != nil {
-			return fmt.Errorf("notify profile overrides for %s: %w", pluginID, err)
-		}
+	if err := s.opt.Components.NotifyProfileOverrides(ctx, pluginID); err != nil {
+		return fmt.Errorf("notify profile overrides for %s: %w", pluginID, err)
 	}
 	return nil
 }

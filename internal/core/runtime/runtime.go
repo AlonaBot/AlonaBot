@@ -30,6 +30,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
@@ -42,6 +43,7 @@ const (
 
 // Options 绑定本次 Core 的业务服务及组件启动参数。
 type Options struct {
+	Harness           *inproc.Harness // 本次同进程测试的组件资源和实例许可。
 	Store             *state.Store
 	Settings          *settings.File
 	Directory         string
@@ -68,6 +70,7 @@ type Options struct {
 
 // Runtime 持有每个组件当前的一份资源所有权及管理操作队列。
 type Runtime struct {
+	harness           *inproc.Harness
 	store             *state.Store
 	settings          *settings.File
 	dir               string
@@ -109,7 +112,8 @@ type Runtime struct {
 // New 建立未启动的 runtime；装配方完成初始启动后交给 Loop。
 func New(opt Options) *Runtime {
 	c := &Runtime{
-		store: opt.Store, settings: opt.Settings, dir: opt.Directory, values: opt.Values, output: opt.Output,
+		harness: opt.Harness,
+		store:   opt.Store, settings: opt.Settings, dir: opt.Directory, values: opt.Values, output: opt.Output,
 		environment: opt.Environment, stdio: opt.Stdio, runtimeAdapters: opt.RuntimeAdapters, pluginConfigs: opt.PluginConfigs,
 		lifetime: opt.Lifetime, stopping: opt.Stopping, router: opt.Router, mux: opt.Mux, adapters: opt.Adapters,
 		broker: opt.Broker, media: opt.Media, messages: opt.Messages, pubsub: opt.PubSub, scheduler: opt.Scheduler,
@@ -280,6 +284,11 @@ func (c *Runtime) Restart(ctx context.Context, entry Development) error {
 
 // Enable 复核运行门禁并恢复 Journal，随后启动原提交代次或已登记的开发描述。
 func (c *Runtime) Enable(ctx context.Context, id string) error {
+	return c.Do(ctx, func(ctx context.Context) error { return c.enable(ctx, id) })
+}
+
+// enable 在运行队列内恢复并启动组件，供启用和重启共用。
+func (c *Runtime) enable(ctx context.Context, id string) error {
 	if running := c.current(id); running != nil && running.cleanupErr != nil {
 		if err := c.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 			return err
@@ -298,8 +307,10 @@ func (c *Runtime) Enable(ctx context.Context, id string) error {
 
 // RestartManaged 在当前操作内归还旧槽，再按已提交代次或开发描述重启。
 func (c *Runtime) RestartManaged(ctx context.Context, id string) error {
-	if err := c.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
-		return err
-	}
-	return c.Enable(ctx, id)
+	return c.Do(ctx, func(ctx context.Context) error {
+		if err := c.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
+			return err
+		}
+		return c.enable(ctx, id)
+	})
 }

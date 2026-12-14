@@ -33,14 +33,16 @@ func (c *Runtime) Stop(id string, reason pb.StopReason) error {
 
 // StopManaged 处理管理停用，已休眠实例也发布 Stopped。
 func (c *Runtime) StopManaged(ctx context.Context, id string, reason pb.StopReason) error {
-	if err := c.Stop(id, reason); err != nil || reason != pb.StopReason_STOP_REASON_DISABLE {
-		return err
-	}
-	in, err := c.store.Component.GetInstall(ctx, id)
-	if err != nil {
-		return err
-	}
-	return c.recordRuntime(context.WithoutCancel(ctx), in, component.RuntimeStopped, reason.String())
+	return c.Do(ctx, func(ctx context.Context) error {
+		if err := c.Stop(id, reason); err != nil || reason != pb.StopReason_STOP_REASON_DISABLE {
+			return err
+		}
+		in, err := c.store.Component.GetInstall(ctx, id)
+		if err != nil {
+			return err
+		}
+		return c.recordRuntime(context.WithoutCancel(ctx), in, component.RuntimeStopped, reason.String())
+	})
 }
 
 // stop 按当前资源种类等待退出，落盘失败随结果返回，资源归还由清理结果决定。

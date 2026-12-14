@@ -43,57 +43,62 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+// Components 提供管理服务所需的运行视图，并串行执行组件和实例操作。
+type Components interface {
+	Candidates
+	State(id string) string
+	Descriptor(id string) *pb.AdapterDescriptor
+	DevelopmentConfig(id string) (json.RawMessage, map[string][]byte, error)
+	CodeConfig(id string) json.RawMessage
+	InstanceSchema(ctx context.Context, id string) (*configschema.Schema, error)
+	InstanceStatus(ctx context.Context, id, instance string) (state, safeError string, err error)
+	RecordInstanceFailure(ctx context.Context, id, instance, message string) error
+	StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error
+	StopInstance(ctx context.Context, id, instance string) error
+	ForgetInstance(ctx context.Context, id, instance string) error
+	Enable(ctx context.Context, id string) error
+	RestartManaged(ctx context.Context, id string) error
+	StopManaged(ctx context.Context, id string, reason pb.StopReason) error
+	NotifyProfileOverrides(ctx context.Context, id string) error
+	NotifyLogLevel(ctx context.Context, id string, level pb.LogLevel) error
+}
+
 // Options 绑定同一个 Core 的持久状态与运行登记。
 type Options struct {
-	AdminGrants            *adminauth.PageGrants                                                         // 与 HTTP 代理共用，校验请求期管理页凭证。
-	DebugEvent             func(context.Context, *pb.Event) (adminapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
-	DebugCall              router.ServiceFunc                                                            // 管理认证后的调用复用 Core 固定服务。
-	DebugRelease           func(router.Caller)                                                           // 调用结束时回收消息关联与媒体授权。
-	DebugMenu              func(context.Context, adapter.Instance, *pb.CommandMenuRequest) wire.Response // 复用实例菜单的串行执行入口。
-	NotifyProfileOverrides func(ctx context.Context, pluginID string) error                              // 只通知当前在线 Session，完整替换有效集合。
-	Logs                   *logging.Output                                                               // 与 Core 共用的输出、缓冲与级别表。
-	Trace                  *tracing.Store                                                                // 文件日志启用且追踪库可用时提供查询。
-	TraceEnabled           bool                                                                          // 本次启动的文件日志设置。
-	Stopping               <-chan struct{}                                                               // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
-	NotifyLogLevel         func(ctx context.Context, id string, level pb.LogLevel) error                 // 仅通知当前 Activated Session。
-	Store                  *state.Store
-	SleepPolicy            func(ctx context.Context, in component.Install) (SleepPolicy, error) // 只读查询；使用休眠策略端点时由 Core 注入。
-	Settings               *settings.File
-	Policy                 *policy.Policy
-	Router                 *router.Router
-	Options                *options.Service
-	Tools                  *tool.Catalog
-	Adapters               *adapter.Registry
-	State                  func(id string) string                                             // 必填；返回运行状态，未运行时返回空串。
-	InstanceSchema         func(ctx context.Context, id string) (*configschema.Schema, error) // 读取包内的实例声明。
-	Packages               string                                                             // 不可变程序包目录，其父目录是 Core data_dir。
-	BundledPackages        string                                                             // 可执行文件同目录 packages/ 的绝对路径；空串表示没有内置候选。
-	Limits                 packages.Limits
-	ReleaseBaseURL         string                                                      // 缺省 https://api.github.com，测试可指向回环服务。
-	HTTPClient             *http.Client                                                // nil 使用 http.DefaultClient。
-	BuildEnvironment       map[string]string                                           // 本次 Core 的出站代理环境。
-	Tuning                 *tune.Values                                                // nil 使用默认的下载与构建调优值。
-	Development            map[string]*manifest.Manifest                               // 由库模式登记的只读工程身份。
-	DevelopmentConfig      func(id string) (json.RawMessage, map[string][]byte, error) // 读取当前开发资源；返回值只读。
-	CodeConfig             func(id string) json.RawMessage                             // 读取本次运行的有效代码配置。
-	RestartDevelopment     func(context.Context, string) error                         // 配置落盘后沿 Core 运行循环重启。
-	Start                  func(context.Context, string) error
-	Stop                   func(context.Context, string, pb.StopReason) error
-	Restart                func(context.Context, string) error // 在同一次运行操作内交接两次 Session。
-	StartInstance          func(context.Context, string, string, json.RawMessage) error
-	StopInstance           func(context.Context, string, string) error // 与组件恢复串行，并保留本次 Core 运行的停用选择。
-	ForgetInstance         func(context.Context, string, string) error // 配置创建、删除成功后清除该实例的运行期选择。
-	Descriptor             func(string) *pb.AdapterDescriptor          // 返回当前运行 Session 的 Adapter 声明。
-	Candidates             Candidates
+	AdminGrants        *adminauth.PageGrants                                                         // 与 HTTP 代理共用，校验请求期管理页凭证。
+	DebugEvent         func(context.Context, *pb.Event) (adminapi.EventResult, error)                // 管理认证后的标准事件注入及观察。
+	DebugCall          router.ServiceFunc                                                            // 管理认证后的调用复用 Core 固定服务。
+	DebugRelease       func(router.Caller)                                                           // 调用结束时回收消息关联与媒体授权。
+	DebugMenu          func(context.Context, adapter.Instance, *pb.CommandMenuRequest) wire.Response // 复用实例菜单的串行执行入口。
+	Logs               *logging.Output                                                               // 与 Core 共用的输出、缓冲与级别表。
+	Trace              *tracing.Store                                                                // 文件日志启用且追踪库可用时提供查询。
+	TraceEnabled       bool                                                                          // 本次启动的文件日志设置。
+	Stopping           <-chan struct{}                                                               // Core 开始停机时关闭，在 HTTP Shutdown 等待之前结束日志流。
+	Store              *state.Store
+	SleepPolicy        func(ctx context.Context, in component.Install) (SleepPolicy, error) // 只读查询；使用休眠策略端点时由 Core 注入。
+	Settings           *settings.File
+	Policy             *policy.Policy
+	Router             *router.Router
+	Options            *options.Service
+	Tools              *tool.Catalog
+	Adapters           *adapter.Registry
+	Packages           string // 不可变程序包目录，其父目录是 Core data_dir。
+	BundledPackages    string // 可执行文件同目录 packages/ 的绝对路径；空串表示没有内置候选。
+	Limits             packages.Limits
+	ReleaseBaseURL     string                              // 缺省 https://api.github.com，测试可指向回环服务。
+	HTTPClient         *http.Client                        // nil 使用 http.DefaultClient。
+	BuildEnvironment   map[string]string                   // 本次 Core 的出站代理环境。
+	Tuning             *tune.Values                        // nil 使用默认的下载与构建调优值。
+	Development        map[string]*manifest.Manifest       // 由库模式登记的只读工程身份。
+	RestartDevelopment func(context.Context, string) error // 配置落盘后沿 Core 运行循环重启。
+	Components         Components
 
 	DevelopmentWebUI fs.FS                                                // 本次运行的静态根目录；nil 时选择已启用的安装包。
 	CoreInfo         func() (version, listen string, startedAt time.Time) // 总览在请求时读取同一个 Core 的构建版本、监听地址与启动时刻。
 	CoreLifecycle    CoreLifecycle                                        // 可选；Core 进程级重启、停机与自更新控制入口。
 	Telemetry        *telemetry.Sampler                                   // 可选；Core 进程与组件资源遥测采样器。
 
-	Scheduler             *scheduler.Scheduler
-	InstanceStatus        func(ctx context.Context, packageID, instanceID string) (state, safeError string, err error) // 远端实例的运行状态；直接装配 Registry 时可省略。
-	RecordInstanceFailure func(ctx context.Context, packageID, instanceID, safeError string) error                     // 可选，留存启动前的配置失败。
+	Scheduler *scheduler.Scheduler
 
 	DebugMedia func(context.Context, router.Caller, adapter.Instance, *pb.AdapterMediaReadRequest) wire.Response // 只读取本实例已登记的入站对象。
 }
@@ -126,9 +131,6 @@ func New(opt Options) *Service {
 		opt.Tuning = &defaults
 	}
 	opt.HTTPClient = githubClient(opt.HTTPClient)
-	if opt.Candidates == nil {
-		opt.Candidates = unsupportedCandidates{}
-	}
 	return &Service{opt: opt}
 }
 
@@ -234,7 +236,7 @@ func (s *Service) describe(ctx context.Context, id string) (Package, error) {
 	}
 	if enabled && !in.Uninstalled && in.Role == component.RoleWebUI && in.Entrypoint == "" {
 		current = "Activated"
-	} else if running := s.opt.State(id); running != "" {
+	} else if running := s.opt.Components.State(id); running != "" {
 		current = running
 	} else if enabled && active != "" && !in.Uninstalled {
 		current = "Degraded"

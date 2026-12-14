@@ -68,7 +68,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	}
 
 	// 2. 补全配置并用展开环境变量后的值校验；保留未展开的配置供写回设置。
-	schema, err := s.opt.InstanceSchema(ctx, adapterPackageID)
+	schema, err := s.opt.Components.InstanceSchema(ctx, adapterPackageID)
 	if err != nil {
 		return failure(err)
 	}
@@ -131,7 +131,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 		}
 		err = errors.Join(err, s.forgetInstances(ctx, group.Package, instances))
 	}
-	err = errors.Join(err, s.opt.ForgetInstance(ctx, adapterPackageID, instanceID))
+	err = errors.Join(err, s.opt.Components.ForgetInstance(ctx, adapterPackageID, instanceID))
 
 	enabled, readErr := s.opt.Store.Component.Enabled(ctx, adapterPackageID)
 	if readErr != nil {
@@ -146,7 +146,7 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 	if marshalErr != nil {
 		return failure(errors.Join(err, marshalErr))
 	}
-	return failure(errors.Join(err, s.opt.StartInstance(ctx, adapterPackageID, instanceID, configuration)))
+	return failure(errors.Join(err, s.opt.Components.StartInstance(ctx, adapterPackageID, instanceID, configuration)))
 }
 
 // DeleteInstance 停止仍在运行的实例，再删除设置中的实例及指向它的缺省选择。
@@ -183,7 +183,7 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 	unlock := s.lock(owner)
 	defer unlock()
 	if _, ok := s.opt.Adapters.Get(instanceID); ok {
-		if err := s.opt.StopInstance(ctx, owner, instanceID); err != nil {
+		if err := s.opt.Components.StopInstance(ctx, owner, instanceID); err != nil {
 			return err
 		}
 	}
@@ -213,7 +213,7 @@ func (s *Service) forgetInstances(ctx context.Context, owner string, instances [
 	ctx = context.WithoutCancel(ctx) // 请求结束后仍须完成跨文件与状态库的必要清理。
 	err := s.opt.Store.DeleteInstanceState(ctx, instances)
 	for _, instance := range instances {
-		err = errors.Join(err, s.opt.ForgetInstance(ctx, owner, instance))
+		err = errors.Join(err, s.opt.Components.ForgetInstance(ctx, owner, instance))
 	}
 	return err
 }
@@ -233,7 +233,7 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	}
 	unlock := s.lock(owner)
 	defer unlock()
-	if s.opt.State(owner) != "Activated" {
+	if s.opt.Components.State(owner) != "Activated" {
 		return precondition("adapter is not activated")
 	}
 	if _, exists := s.opt.Adapters.Get(instanceID); exists {
@@ -241,7 +241,7 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	}
 
 	// 2. 按当前 Schema 准备实例配置。发现目标实例的配置诊断时拒绝启动，并按需记录失败。
-	schema, err := s.opt.InstanceSchema(ctx, owner)
+	schema, err := s.opt.Components.InstanceSchema(ctx, owner)
 	if err != nil {
 		return err
 	}
@@ -252,14 +252,11 @@ func (s *Service) StartInstance(ctx context.Context, instanceID string) (err err
 	for _, problem := range problems {
 		if problem.InstanceID == instanceID {
 			err := precondition("adapter instance configuration failed: " + problem.Path + ": " + problem.Reason)
-			if s.opt.RecordInstanceFailure != nil {
-				return errors.Join(err, s.opt.RecordInstanceFailure(ctx, owner, instanceID, err.Error()))
-			}
-			return err
+			return errors.Join(err, s.opt.Components.RecordInstanceFailure(ctx, owner, instanceID, err.Error()))
 		}
 	}
 
-	return s.opt.StartInstance(ctx, owner, instanceID, instances[instanceID])
+	return s.opt.Components.StartInstance(ctx, owner, instanceID, instances[instanceID])
 }
 
 // existsInstance 构造 Adapter 实例已运行的管理错误。
@@ -281,7 +278,7 @@ func (s *Service) StopInstance(ctx context.Context, instanceID string) (err erro
 	unlock := s.lock(owner)
 	defer unlock()
 	if _, ok := s.opt.Adapters.Get(instanceID); ok {
-		return s.opt.StopInstance(ctx, owner, instanceID)
+		return s.opt.Components.StopInstance(ctx, owner, instanceID)
 	}
 	return precondition("adapter instance is not running")
 }

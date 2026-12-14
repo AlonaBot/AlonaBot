@@ -48,7 +48,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	routes := router.New(router.Options{})
 	catalog := tool.New(store, routes, nil)
 	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
-	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog}).Handler(auth)
+	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog, Components: offlineComponents{}}).Handler(auth)
 	request := func(method, path, body string) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
