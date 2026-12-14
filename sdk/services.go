@@ -131,21 +131,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 
 	// 2. Bind the parent call to the handler lifetime and log panics at the callback boundary.
 	ctx = registry.WithStreamID(ctx, request.GetStreamId())
-	ctx, cancel := context.WithCancel(ctx)
-	c := &invocation{plugin: service.Plugin, subID: service.SubID, ctx: ctx, inbound: in, actor: request.GetContext().GetActor(), defaultTarget: request.GetContext().GetDefaultTarget(), chatType: request.GetContext().GetChatType()}
-	c.freezeProfile(request.GetContext())
-	chain := request.GetContext().GetPluginChain()
-	pluginID, _, _, _ := registry.Runtime(ctx)
-	c.reentrant = slices.Contains(chain, pluginID)
-	if len(chain) > 0 {
-		c.caller = chain[len(chain)-1]
-	}
-	bindServiceContext(c)
-	c.active.Store(true)
-	finish := func() {
-		c.active.Store(false)
-		cancel()
-	}
+	c, finish := rpcInvocation(ctx, in, service.Plugin, service.SubID, request.GetContext())
 	defer func() {
 		finish()
 		if p := recover(); p != nil {
@@ -157,6 +143,26 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 	// 3. Use the registered encoding and schema for the result, preserving any safe business error.
 	encoded, err := service.Invoke(&RPCContext{c.conversation()}, request.GetPayload(), finish)
 	return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), encoded, err, "service")
+}
+
+// rpcInvocation binds a callback to the trusted Core context until finish runs.
+func rpcInvocation(ctx context.Context, in *wire.Inbound, plugin *Plugin, subID string, trusted *pb.InvocationContext) (*invocation, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	c := &invocation{plugin: plugin, subID: subID, ctx: ctx, inbound: in, actor: trusted.GetActor(), defaultTarget: trusted.GetDefaultTarget(), chatType: trusted.GetChatType()}
+	c.freezeProfile(trusted)
+	chain := trusted.GetPluginChain()
+	pluginID, _, _, _ := registry.Runtime(ctx)
+	c.reentrant = slices.Contains(chain, pluginID)
+	if len(chain) > 0 {
+		c.caller = chain[len(chain)-1]
+	}
+	bindServiceContext(c)
+	c.active.Store(true)
+	finish := func() {
+		c.active.Store(false)
+		cancel()
+	}
+	return c, finish
 }
 
 // invocationResponse encodes any available tool or RPC result and attaches its safe error.

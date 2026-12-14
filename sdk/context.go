@@ -94,6 +94,13 @@ type RuleContext struct {
 	incomingText
 }
 
+// AvailabilityContext exposes caller and session identity when Core lists
+// commands and rechecks availability before dispatch. Checks should be read-only.
+type AvailabilityContext struct {
+	callContext
+	sessionView
+}
+
 // RPCContext exposes the direct caller and any inherited chat identity during an RPC handler.
 type RPCContext struct{ conversationContext }
 
@@ -133,6 +140,7 @@ var (
 	_ context.Context = (*AccountContext)(nil)
 	_ context.Context = (*AccountPreEventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
+	_ context.Context = (*AvailabilityContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
 	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
@@ -527,6 +535,15 @@ func (c *AccountPreEventContext) StopPropagation() { c.call.StopPropagation() }
 //
 //	instance := c.Instance()
 func (c accountContext) Instance() string { return c.call.event.GetAdapterInstanceId() }
+
+// Caller returns the requesting plugin's ID, or an empty string for a direct Core call.
+//
+//	caller := c.Caller()
+//
+// See [Commands].
+//
+// [Commands]: https://alonabot.github.io/en/docs/tutorial/commands
+func (c *AvailabilityContext) Caller() string { return c.call.Caller() }
 
 // Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
 func (c *RPCContext) Caller() string { return c.call.Caller() }

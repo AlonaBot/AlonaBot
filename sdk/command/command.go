@@ -58,6 +58,7 @@ type Param struct {
 }
 
 // List returns commands available to the current actor in the current chat, sorted by primary path.
+// If any provider fails its availability check, List returns an error and no entries.
 //
 //	entries, err := command.List(c)
 //

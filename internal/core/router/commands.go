@@ -213,7 +213,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 	var menu []*pb.CommandMenuItem
 	for _, route := range routes {
 		command := route.route.GetCommand()
-		if !command.GetMenu() || command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH || !r.available(route.candidate) {
+		if !command.GetMenu() || command.GetDynamicAvailability() || command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH || !r.available(route.candidate) {
 			continue
 		}
 		names := index.names[route.pluginID][route.route.GetRouteId()]

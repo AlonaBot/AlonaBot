@@ -24,6 +24,9 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 	if in.ParentCallID == 0 || !ok || parent == nil {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "command list requires an active invocation"}}
 	}
+	if parent.checkingAvailability {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_CALL_CYCLE, SafeMessage: "command availability cannot query the command list"}}
+	}
 	request := &pb.CommandListRequest{}
 	if in.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || in.Payload.SchemaID != validate.SchemaID(request) || in.Payload.SchemaVersion != handlerSchemaVersion {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "expected CommandListRequest protobuf schema version 1"}}
@@ -42,6 +45,7 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 	r.mu.Unlock()
 	actor := parent.Event.GetActor()
 	result := &pb.CommandListResponse{}
+	batches := make(map[string][]candidate)
 	for _, route := range routes {
 		command := route.route.GetCommand()
 		if command.GetMatch() != pb.CommandMatch_COMMAND_MATCH_PATH || !r.available(route.candidate) {
@@ -56,7 +60,7 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 		if !ok || !sameRoute(winner, identity) {
 			continue
 		}
-		_, enabled, err := r.Profile(ctx, route.pluginID, parent.DefaultTarget)
+		profileID, enabled, err := r.Profile(ctx, route.pluginID, parent.DefaultTarget)
 		if err != nil {
 			return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}}
 		}
@@ -103,10 +107,32 @@ func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) w
 			}
 			entry.Description = proto.String(description)
 		}
+		if command.GetDynamicAvailability() {
+			route.profileID, route.names = profileID, names
+			batches[route.pluginID] = append(batches[route.pluginID], route.candidate)
+		}
 		result.Commands = append(result.Commands, entry)
 	}
 
-	// 3. 别名保留配置顺序，目录按生效主名排序后统一编码。
+	// 3. 仅向胜出的动态候选所属组件发起查询，隐藏后保留原索引的冲突归属。
+	type routeKey struct{ pluginID, routeID string }
+	hidden := make(map[routeKey]bool)
+	for pluginID, batch := range batches {
+		available, err := r.listAvailability(ctx, parent, batch)
+		if err != nil {
+			return wire.Response{Err: invocationError(err)}
+		}
+		for i, allowed := range available {
+			if !allowed {
+				hidden[routeKey{pluginID, batch[i].route.GetRouteId()}] = true
+			}
+		}
+	}
+	result.Commands = slices.DeleteFunc(result.Commands, func(entry *pb.CommandInfo) bool {
+		return hidden[routeKey{entry.PluginId, entry.RouteId}]
+	})
+
+	// 4. 别名保留配置顺序，目录按生效主名排序后统一编码。
 	slices.SortFunc(result.Commands, func(a, b *pb.CommandInfo) int {
 		return strings.Compare(strings.Join(a.GetPath(), " "), strings.Join(b.GetPath(), " "))
 	})

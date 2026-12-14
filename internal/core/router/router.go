@@ -721,7 +721,18 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, errors.New("plugin Session is no longer active")
 	}
 
-	// 2. 为接收 Session 准备媒体并绑定命令参数。
+	// 2. 在静态准入和唤醒完成后复查动态可用性，拒绝时不交付媒体或参数提示。
+	if c.route.GetCommand().GetDynamicAvailability() {
+		available, err := queryAvailability(ctx, &Invocation{Event: ev, DefaultTarget: ev.GetTarget(), Definitions: event.definitions}, []candidate{*c})
+		if err != nil {
+			return wire.Response{}, err
+		}
+		if !available[0] {
+			return wire.Response{}, &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "command is unavailable"}}
+		}
+	}
+
+	// 3. 为接收 Session 准备媒体并绑定命令参数。
 	prepared := ev
 	if r.prepare != nil {
 		var err error
@@ -759,7 +770,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		return wire.Response{}, err
 	}
 
-	// 3. 再核对 Session，防止准备媒体期间已被替换或移除，再登记本次在途调用。
+	// 4. 再核对 Session，防止准备媒体期间已被替换或移除，再登记本次在途调用。
 	key := inFlightKey{caller: c.caller, eventID: event.retained.GetEventId()}
 	r.mu.Lock()
 	if !r.current(*c) {
@@ -794,7 +805,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	}
 	called = true
 
-	// 4. 调用 Handler，发布分发结果，并按父调用成败启动或取消已登记的续跑。
+	// 5. 调用 Handler，发布分发结果，并按父调用成败启动或取消已登记的续跑。
 	response, err = c.plugin.Call(ctx, wire.Request{
 		Target: request.RouteId, Deadline: event.deadline,
 		Attach:  inv,

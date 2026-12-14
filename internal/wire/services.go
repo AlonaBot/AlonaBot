@@ -151,6 +151,9 @@ const ServiceLogSetLevel = "sdk.log.set_level"
 // ServiceCommandList 查询父调用的 Actor 在默认目标中可用的路径命令。
 const ServiceCommandList = "core.command.list"
 
+// ServiceCommandAvailability 向命令提供方批量查询路径命令的动态可用性。
+const ServiceCommandAvailability = "sdk.command.availability"
+
 // ServicePackageList 查询已安装包，要求父调用的 Actor 为管理员。
 const ServicePackageList = "core.package.list"
 
