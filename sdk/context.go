@@ -433,6 +433,12 @@ func (c sessionView) Session() string { return c.source.Session() }
 //	instance := c.Instance()
 func (c sessionView) Instance() string { return c.source.Instance() }
 
+// AdapterID returns the platform ID of the trusted default adapter, or an empty string when the call has no target.
+// Use [CommandContext.Adapter] or [EventContext.Adapter] for platform actions.
+//
+//	platform := c.AdapterID()
+func (c sessionView) AdapterID() string { return c.source.AdapterID() }
+
 // ChatType returns the trusted chat type, or message.ChatUnspecified when it is absent.
 //
 //	isChannel := c.ChatType() == message.ChatChannel

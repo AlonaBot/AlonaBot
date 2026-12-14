@@ -11,9 +11,9 @@
 | 签发的按钮点击 | `ButtonContext` | 点击、回复、发起延续 |
 | 账号事件 | `AccountContext` | 账号实例、事件、显式目标发送与动作 |
 | 条件判断 | `RuleContext` | 只读事件、匹配、权限和命令消费信息 |
-| 命令可用性判断（`AvailableWhen`） | `AvailabilityContext` | 调用方、用户、会话和权限，只读判断 |
-| 普通 RPC、流式 RPC | `RPCContext` | `Caller`、继承的用户与会话、权限、`Reentrant` |
-| Agent 钩子、目标检查器与观察者 | `AgentHookContext` | `Caller`、继承的用户与会话、权限 |
+| 命令可用性判断（`AvailableWhen`） | `AvailabilityContext` | 调用方、用户、会话、平台 ID 和权限，只读判断 |
+| 普通 RPC、流式 RPC | `RPCContext` | `Caller`、继承的用户、会话与平台 ID、权限、`Reentrant` |
+| Agent 钩子、目标检查器与观察者 | `AgentHookContext` | `Caller`、继承的用户、会话与平台 ID、权限 |
 | 静态与动态任务 | `TaskContext` | 调度事件、显式目标发送与动作 |
 | 发布订阅 | `SubscriptionContext` | 显式目标发送与动作 |
 | 会话入站 Hook | `PreEventContext` | 事件、传播控制。可改写的事件通过返回值替换载荷 |

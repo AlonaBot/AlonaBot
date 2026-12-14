@@ -120,6 +120,9 @@ func (c *invocation) Session() string {
 // Instance returns the default target's adapter instance ID, or an empty string.
 func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
 
+// AdapterID returns the platform ID of the trusted target's adapter, or an empty string without a target.
+func (c *invocation) AdapterID() string { return c.target().GetAdapterId() }
+
 // target uses the event's target if there is an event, otherwise the inherited default target.
 func (c *invocation) target() *pb.Target {
 	target := c.defaultTarget
