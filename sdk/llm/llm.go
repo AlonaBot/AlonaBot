@@ -81,6 +81,9 @@ type Request struct {
 	System          string    `json:"system,omitempty"`
 	Model           string    `json:"model,omitempty"`             // Empty uses the Agent's chat_model.
 	MaxOutputTokens int       `json:"max_output_tokens,omitempty"` // Zero uses the selected model's configured limit.
+	// Fallback lets the Agent try its fallback models after an explicit Model fails.
+	// An empty Model always uses the Agent's fallback chain.
+	Fallback bool `json:"fallback,omitempty"`
 }
 
 // Response holds generated text, the chosen model and any usage reported by the provider.
