@@ -65,6 +65,13 @@ type Invocation struct {
 	request        *pb.HandlerRequest // 保留原参数与已为所属 Session 准备的事件。
 }
 
+// ParentInvocation 读取 Router 发起子调用时存入的可信父调用附件。
+// 附件缺失或类型不符时返回 nil、false。
+func ParentInvocation(in *wire.Inbound) (*Invocation, bool) {
+	parent, ok := in.ParentAttach.(*Invocation)
+	return parent, ok
+}
+
 // ServiceFunc 接收固定 Caller 与经过 Session 校验的插件请求。
 type ServiceFunc func(ctx context.Context, c Caller, in *wire.Inbound) wire.Response
 

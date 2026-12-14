@@ -1572,7 +1572,7 @@ func TestRemoteStream(t *testing.T) {
 			requestsMu.Lock()
 			parents = append(parents, in.ParentCallID)
 			requestsMu.Unlock()
-			if _, ok := in.ParentAttach.(*router.Invocation); !ok {
+			if _, ok := router.ParentInvocation(in); !ok {
 				t.Error("stream request lost trusted parent invocation")
 			}
 			return handler(ctx, caller, in).Response

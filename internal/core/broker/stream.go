@@ -64,7 +64,7 @@ func (b *Broker) streamEmit(ctx context.Context, c router.Caller, in *wire.Inbou
 	if err := decodePayload(in, request); err != nil {
 		return wire.Response{Err: err}
 	}
-	parent, ok := in.ParentAttach.(*router.Invocation)
+	parent, ok := router.ParentInvocation(in)
 	if !ok {
 		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "stream emit requires an active service parent call")
 	}

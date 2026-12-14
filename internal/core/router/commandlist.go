@@ -20,7 +20,7 @@ func (r *Router) RegisterCommandList(m *Mux) {
 // listCommands 为可信在途调用列出当前会话中允许发现的命令。
 func (r *Router) listCommands(ctx context.Context, _ Caller, in *wire.Inbound) wire.Response {
 	// 1. Session 已校验父请求仍在途；身份只从 Core 保存的父附件取得。
-	parent, ok := in.ParentAttach.(*Invocation)
+	parent, ok := ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || parent == nil {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "command list requires an active invocation"}}
 	}

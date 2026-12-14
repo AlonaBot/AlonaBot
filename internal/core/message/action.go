@@ -19,7 +19,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	reject := func(code pb.ErrorCode, message string) wire.Response {
 		return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 	}
-	if parent, _ := in.ParentAttach.(*router.Invocation); parent != nil && parent.SendForbidden {
+	if parent, _ := router.ParentInvocation(in); parent != nil && parent.SendForbidden {
 		return reject(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "platform actions are forbidden in outbound hooks")
 	}
 	request := &pb.ActionRequest{}
@@ -36,7 +36,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "to and adapter_instance_id are mutually exclusive")
 	}
 	adapterID := request.Name[:strings.LastIndexByte(request.Name, '.')]
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	var defaultTarget *pb.Target
 	if invocation != nil {
 		defaultTarget = invocation.DefaultTarget

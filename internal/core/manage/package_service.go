@@ -22,7 +22,7 @@ func (s *Service) RegisterPackages(mux *router.Mux) {
 // callPackage 使用父调用中可信的 Core Admin 身份执行固定程序包服务。
 func (s *Service) callPackage(ctx context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
 	// 1. Session 校验父调用仍在途，管理员身份只取自 Core 保存的父事件。
-	parent, ok := in.ParentAttach.(*router.Invocation)
+	parent, ok := router.ParentInvocation(in)
 	if in.ParentCallID == 0 || !ok || parent == nil {
 		return packageFailure(precondition("package service requires an active invocation"))
 	}

@@ -71,7 +71,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	defer cancel()
 
 	// 1. 取得已知的可信目标供拒绝回执使用，再校验协议载荷。
-	invocation, _ := in.ParentAttach.(*router.Invocation)
+	invocation, _ := router.ParentInvocation(in)
 	var defaultTarget *pb.Target
 	if invocation != nil {
 		defaultTarget = invocation.DefaultTarget

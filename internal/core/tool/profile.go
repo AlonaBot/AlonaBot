@@ -21,7 +21,7 @@ func (c *Catalog) profileSnapshot(ctx context.Context, in *wire.Inbound) (policy
 	var target *pb.Target
 	profileID := "default"
 	if in.ParentCallID != 0 {
-		parent := in.ParentAttach.(*router.Invocation)
+		parent, _ := router.ParentInvocation(in)
 		profileID = parent.ProfileID
 		target = parent.DefaultTarget
 	}

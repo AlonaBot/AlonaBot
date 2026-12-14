@@ -377,7 +377,7 @@ func (s *Service) callProfile(ctx context.Context, caller router.Caller, in *wir
 			return fail(denied("profile field replacement requires an active admin page request"))
 		}
 	}
-	parent, _ := in.ParentAttach.(*router.Invocation)
+	parent, _ := router.ParentInvocation(in)
 	if in.Target != wire.ServiceProfileList && in.Target != wire.ServiceProfileReplaceField {
 		if in.ParentCallID == 0 || parent == nil || parent.PluginID != caller.PluginID || parent.DefaultTarget == nil {
 			return fail(precondition("profile service requires an active invocation with a default target"))

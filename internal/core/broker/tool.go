@@ -21,7 +21,7 @@ func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Ca
 
 // dispatchTool 复核原 Session 并执行工具调用，保留有效回执和业务错误。
 func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
-	parent := in.ParentAttach.(*router.Invocation)
+	parent, _ := router.ParentInvocation(in) // 工具入口已拒绝缺少父调用的请求。
 
 	// 1. 派生可信附件与独立工具请求，保留父调用的根、范围与路由链。
 	invocation := &router.Invocation{
