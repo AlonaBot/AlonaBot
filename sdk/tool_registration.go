@@ -54,18 +54,21 @@ func (s *SubPlugin) Tool(name string) *toolBuilder {
 
 // toolBuilder collects tool settings and binds its typed callback.
 type toolBuilder struct {
-	scope         *pluginScope
-	name          string
-	description   string
-	effect        tool.Effect
-	defaultPolicy tool.Default
-	access        tool.Access
-	allowlist     []string
-	permission    permission.Permission
-	reentrant     bool
-	handles       int
-	afterHandle   bool
-	prepare       func(map[string][]byte) (toolRoute, error)
+	scope             *pluginScope
+	name              string
+	description       string
+	effect            tool.Effect
+	defaultPolicy     tool.Default
+	access            tool.Access
+	allowlist         []string
+	permission        permission.Permission
+	reentrant         bool
+	visibility        pb.ToolVisibility
+	visibleWhen       VisibilityCheck
+	invalidVisibility bool
+	handles           int
+	afterHandle       bool
+	prepare           func(map[string][]byte) (toolRoute, error)
 }
 
 // registerTool reserves the tool's position in the shared registration order.
@@ -148,6 +151,37 @@ func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
 	return b
 }
 
+// VisibilityCheck decides whether a tool's full definition is shown to the model up front.
+type VisibilityCheck func(*VisibilityContext) (bool, error)
+
+// Visible shows the full tool definition up front, always with no argument
+// or only when a read-only check returns true. Omit Visible to defer loading.
+// A false result, a check error or a sleeping provider defers conditional tools.
+// Administrator policy can still disable the tool. Do not call tool.List in a check.
+// Run rejects multiple checks or a nil check.
+// See [github.com/AlonaBot/AlonaBot/sdk/visible] for ready-made checks.
+//
+//	p.Tool("lookup").Description("Look up a record").
+//		Visible(func(c *sdk.VisibilityContext) (bool, error) {
+//			return c.AdapterID() == "telegram", nil
+//		}).Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
+//			return TicketStatus{}, nil
+//		})
+//
+// See [Plugin.Tool].
+func (b *toolBuilder) Visible(check ...VisibilityCheck) *toolBuilder {
+	b.checkChange()
+	switch {
+	case len(check) == 0:
+		b.visibility, b.visibleWhen = pb.ToolVisibility_TOOL_VISIBILITY_ALWAYS, nil
+	case len(check) == 1 && check[0] != nil:
+		b.visibility, b.visibleWhen = pb.ToolVisibility_TOOL_VISIBILITY_CONDITIONAL, check[0]
+	default:
+		b.invalidVisibility = true
+	}
+	return b
+}
+
 // Reentrant permits reentry subject to Core access and depth checks.
 //
 //	p.Tool("lookup").Description("Look up a record").Reentrant().
@@ -176,7 +210,12 @@ func (b *toolBuilder) collect(schemas map[string][]byte) (toolRoute, error) {
 		return toolRoute{}, errcode.InvalidArgument.New("tool requires exactly one Handle as the last registration step")
 	}
 
-	return b.prepare(schemas)
+	if b.invalidVisibility {
+		return toolRoute{}, errcode.InvalidArgument.New("Visible accepts at most one non-nil check")
+	}
+	route, err := b.prepare(schemas)
+	route.visibleWhen = b.visibleWhen
+	return route, err
 }
 
 // Handle binds the tool callback and infers both JSON types from its signature.
@@ -205,7 +244,8 @@ func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, e
 // spec maps SDK defaults and the validated effect to wire fields.
 func (b *toolBuilder) spec() *pb.ToolSpec {
 	spec := &pb.ToolSpec{
-		Name: b.name, Description: b.description, AllowlistPluginIds: b.allowlist, Reentrant: b.reentrant, Effect: pb.ToolEffect(b.effect),
+		Visibility: b.visibility,
+		Name:       b.name, Description: b.description, AllowlistPluginIds: b.allowlist, Reentrant: b.reentrant, Effect: pb.ToolEffect(b.effect),
 	}
 	switch b.defaultPolicy {
 	case tool.DefaultAllow:

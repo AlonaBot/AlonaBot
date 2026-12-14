@@ -347,6 +347,7 @@ func TestEnumValues(t *testing.T) {
 		{pb.ToolPolicy(0).Descriptor(), "TOOL_POLICY_", []string{"UNSPECIFIED", "ALLOW", "CONFIRM", "DENY"}},
 		{pb.ToolEffect(0).Descriptor(), "TOOL_EFFECT_", []string{"UNSPECIFIED", "READ_ONLY", "WRITE", "DESTRUCTIVE"}},
 		{pb.ToolAccess(0).Descriptor(), "TOOL_ACCESS_", []string{"UNSPECIFIED", "PRIVATE", "ALLOWLIST", "PUBLIC"}},
+		{pb.ToolVisibility(0).Descriptor(), "TOOL_VISIBILITY_", []string{"UNSPECIFIED", "ALWAYS", "CONDITIONAL"}},
 	}
 	for _, c := range cases {
 		vals := c.enum.Values()
@@ -797,9 +798,9 @@ func TestToolFieldNumbers(t *testing.T) {
 		kinds   []protoreflect.Kind
 	}{
 		{&pb.ServiceSpec{}, []protoreflect.Name{"service_name", "access", "allowlist_plugin_ids", "encoding", "", "options_source", "reentrant", "delta_schema_id", "delta_schema_version", "optional"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, 0, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BoolKind}},
-		{&pb.ToolSpec{}, []protoreflect.Name{"description", "default_policy", "input_schema_json", "effect", "name", "access", "allowlist_plugin_ids", "reentrant"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.BoolKind}},
+		{&pb.ToolSpec{}, []protoreflect.Name{"description", "default_policy", "input_schema_json", "effect", "name", "access", "allowlist_plugin_ids", "reentrant", "visibility"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.EnumKind}},
 		{&pb.ToolInvocation{}, []protoreflect.Name{"route_id", "context", "schema_id", "schema_version", "arguments_json", "caller_plugin_id"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.BytesKind, protoreflect.StringKind}},
-		{&pb.ToolInfo{}, []protoreflect.Name{"name", "description", "input_schema_json", "policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
+		{&pb.ToolInfo{}, []protoreflect.Name{"name", "description", "input_schema_json", "policy", "effect", "always_visible"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolListRequest{}, nil, nil},
 		{&pb.ToolListResponse{}, []protoreflect.Name{"tools"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ToolInvokeRequest{}, []protoreflect.Name{"name", "arguments_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind}},
@@ -1076,7 +1077,9 @@ func TestCommandListFieldNumbers(t *testing.T) {
 	}{
 		{message: &pb.CommandListRequest{}},
 		{message: &pb.CommandAvailabilityRequest{}, names: []protoreflect.Name{"context", "route_ids"}, kinds: []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind}, lists: map[int]bool{2: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.InvocationContext"}},
+		{message: &pb.ToolVisibilityRequest{}, names: []protoreflect.Name{"context", "route_ids"}, kinds: []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind}, lists: map[int]bool{2: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.InvocationContext"}},
 		{message: &pb.CommandAvailabilityResponse{}, names: []protoreflect.Name{"available"}, kinds: []protoreflect.Kind{protoreflect.BoolKind}, lists: map[int]bool{1: true}},
+		{message: &pb.ToolVisibilityResponse{}, names: []protoreflect.Name{"always_visible"}, kinds: []protoreflect.Kind{protoreflect.BoolKind}, lists: map[int]bool{1: true}},
 		{message: &pb.CommandListResponse{}, names: []protoreflect.Name{"commands"}, kinds: []protoreflect.Kind{protoreflect.MessageKind}, lists: map[int]bool{1: true}, messages: map[int]protoreflect.FullName{1: "alonabot.v1.CommandInfo"}},
 		{message: &pb.CommandInfo{}, names: []protoreflect.Name{"plugin_id", "route_id", "path", "aliases", "description", "plugin_name", "plugin_description", "params"}, kinds: []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.MessageKind}, lists: map[int]bool{3: true, 4: true, 8: true}, optional: map[int]bool{5: true, 6: true, 7: true}, messages: map[int]protoreflect.FullName{4: "alonabot.v1.CommandAlias", 8: "alonabot.v1.CommandInfo.CommandParam"}},
 		{message: &pb.CommandInfo_CommandParam{}, names: []protoreflect.Name{"name", "optional", "variadic"}, kinds: []protoreflect.Kind{protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind}},

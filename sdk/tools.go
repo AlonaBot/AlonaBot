@@ -59,6 +59,9 @@ func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.R
 	}
 
 	return func(ctx context.Context, in *wire.Inbound) (wire.Response, bool) {
+		if in.Target == wire.ServiceToolVisibility {
+			return toolVisibility(ctx, in, reg.plugin, routes), true
+		}
 		tool, ok := routes[in.Target]
 		if !ok {
 			return wire.Response{}, false

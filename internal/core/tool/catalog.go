@@ -10,8 +10,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
@@ -23,6 +25,9 @@ import (
 )
 
 const schemaVersion = 1
+
+// visibilityBudgetParts 将剩余期限平分给并行判断与目录回传，避免判断耗尽父请求期限。
+const visibilityBudgetParts = 2
 
 const (
 	// ToolIdentity 标识工具策略目录中的独立工具。
@@ -197,6 +202,10 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return wire.Response{Err: err}
 	}
 
+	parent, _ := router.ParentInvocation(in)
+	if parent != nil && parent.CheckingToolVisibility {
+		return failure(pb.ErrorCode_ERROR_CODE_CALL_CYCLE, "tool visibility cannot query the tool list")
+	}
 	view, err := c.profileSnapshot(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
@@ -205,6 +214,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 
 	// 2. 从在线绑定或可唤醒快照筛选工具，查询本身不唤醒插件。
 	result := &pb.ToolListResponse{}
+	batches := make(map[string][]visibilityCandidate)
 	for pluginID, routes := range c.router.CallableRoutes(pb.RouteKind_ROUTE_KIND_TOOL) {
 		for _, route := range routes {
 			spec := route.GetTool()
@@ -226,9 +236,37 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 			if p == pb.ToolPolicy_TOOL_POLICY_DENY {
 				continue
 			}
-			result.Tools = append(result.Tools, &pb.ToolInfo{Name: name, Description: spec.GetDescription(), InputSchemaJson: spec.GetInputSchemaJson(), Policy: p, Effect: spec.GetEffect()})
+			entry := &pb.ToolInfo{Name: name, Description: spec.GetDescription(), InputSchemaJson: spec.GetInputSchemaJson(), Policy: p, Effect: spec.GetEffect()}
+			result.Tools = append(result.Tools, entry)
+			switch spec.GetVisibility() {
+			case pb.ToolVisibility_TOOL_VISIBILITY_ALWAYS:
+				entry.AlwaysVisible = true
+			case pb.ToolVisibility_TOOL_VISIBILITY_CONDITIONAL:
+				if parent != nil {
+					batches[pluginID] = append(batches[pluginID], visibilityCandidate{route.GetRouteId(), entry})
+				}
+			}
 		}
 	}
+
+	// 3. 仅在整批判断成功后填写结果，失败的组件保留延后可见。
+	if len(batches) > 0 {
+		if deadline, ok := ctx.Deadline(); ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/visibilityBudgetParts)
+			defer cancel()
+		}
+		var queries sync.WaitGroup
+		for pluginID, batch := range batches {
+			queries.Go(func() {
+				if err := c.resolveVisibility(ctx, parent, pluginID, batch); err != nil {
+					slog.Warn(fmt.Sprintf("Core deferred conditional tools from component %s because the visibility query failed: %v", pluginID, err))
+				}
+			})
+		}
+		queries.Wait()
+	}
+
 	slices.SortFunc(result.Tools, func(a, b *pb.ToolInfo) int { return cmp.Compare(a.GetName(), b.GetName()) })
 	return toolResponse(result)
 }

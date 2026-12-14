@@ -112,6 +112,11 @@ type AgentHookContext struct{ serviceView }
 // commands and rechecks availability before dispatch. Checks should be read-only.
 type AvailabilityContext struct{ serviceView }
 
+// VisibilityContext exposes the current caller and session identity when Core
+// lists tools to decide whether the model should see a full definition up front.
+// Checks should be read-only.
+type VisibilityContext struct{ serviceView }
+
 // ToolContext exposes caller identity and any inherited chat during a tool callback.
 type ToolContext struct{ conversationContext }
 
@@ -149,6 +154,7 @@ var (
 	_ context.Context = (*AccountPreEventContext)(nil)
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*AvailabilityContext)(nil)
+	_ context.Context = (*VisibilityContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
 	_ context.Context = (*AgentHookContext)(nil)
 	_ context.Context = (*ToolContext)(nil)

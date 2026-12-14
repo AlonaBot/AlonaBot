@@ -31,8 +31,9 @@ type toolDeclaration struct {
 
 // toolRoute binds a frozen tool descriptor and handler to its subplugin.
 type toolRoute struct {
-	SubID      string
-	Descriptor *pb.RouteDescriptor
+	visibleWhen VisibilityCheck
+	SubID       string
+	Descriptor  *pb.RouteDescriptor
 	// Invoke calls finish as the user's handler returns, before encoding its output.
 	Invoke func(ctx *ToolContext, arguments []byte, finish func()) ([]byte, error)
 }
