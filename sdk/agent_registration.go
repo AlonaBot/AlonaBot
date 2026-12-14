@@ -95,7 +95,10 @@ func (b *agentHookBuilder[In, Out]) Optional() *agentHookBuilder[In, Out] {
 
 // Handle binds the typed callback for this hook or checker.
 //
-//	p.AgentHook(hook.BeforeRun, "initialize").Handle(beforeRun)
+//	p.AgentHook(hook.BeforeRun, "initialize").Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
+//		c.Logger().Info("Agent run is starting", "run_id", in.Meta.RunID, "caller", c.Caller())
+//		return hook.RunPatch{}, nil
+//	})
 //
 // Run rejects missing, duplicate or nil callbacks.
 func (b *agentHookBuilder[In, Out]) Handle(fn func(*AgentHookContext, In) (Out, error)) {
@@ -129,7 +132,10 @@ func (b *agentObserverBuilder[In]) Optional() *agentObserverBuilder[In] {
 
 // Handle binds the callback. The Agent logs execution errors and continues to the next observer.
 //
-//	p.AgentObserver(hook.AfterRun, "audit").Handle(afterRun)
+//	p.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
+//		c.Logger().Info("Agent run finished", "run_id", out.Meta.RunID, "history_written", out.HistoryWritten)
+//		return nil
+//	})
 //
 // Run rejects a nil callback.
 func (b *agentObserverBuilder[In]) Handle(fn func(*AgentHookContext, In) error) {
