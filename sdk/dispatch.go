@@ -143,6 +143,14 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 
 	result := &pb.CommandAvailabilityResponse{}
 	for _, id := range request.GetRouteIds() {
+		if err := ctx.Err(); err != nil {
+			code := pb.ErrorCode_ERROR_CODE_CANCELLED
+			if errors.Is(err, context.DeadlineExceeded) {
+				code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+			}
+			return dispatchError(code, err.Error())
+		}
+
 		route := commands[id]
 		if route.availableWhen == nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("route %q has no availability callback", id))

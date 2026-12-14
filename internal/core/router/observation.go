@@ -159,7 +159,7 @@ func invocationError(err error) *pb.ErrorInfo {
 	if errors.As(err, &callError) {
 		return callError.ErrorInfo
 	}
-	code := wire.CodeOf(err)
+	code := pb.ErrorCode_ERROR_CODE_INTERNAL
 	if errors.Is(err, context.DeadlineExceeded) {
 		code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
 	} else if errors.Is(err, context.Canceled) {
