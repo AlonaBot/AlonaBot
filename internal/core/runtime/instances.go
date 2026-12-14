@@ -95,53 +95,65 @@ func (c *Runtime) SetAdapterDefaults() {
 }
 
 // InstanceStatus 读取当前 Adapter 绑定所见的指定实例状态。
-func (c *Runtime) InstanceStatus(id, instance string) (string, string) {
-	if running := c.current(id); running != nil && running.bound && running.remote != nil {
-		return running.remote.InstanceStatus(instance)
-	}
-	if c.State(id) == host.StateDegraded.String() {
-		return "failed", "adapter session is degraded"
-	}
-	return "stopped", ""
+func (c *Runtime) InstanceStatus(ctx context.Context, id, instance string) (string, string, error) {
+	status, message := "stopped", ""
+	err := c.Do(ctx, func(context.Context) error {
+		if running := c.current(id); running != nil && running.bound && running.remote != nil {
+			status, message = running.remote.InstanceStatus(instance)
+		} else if c.State(id) == host.StateDegraded.String() {
+			status, message = "failed", "adapter session is degraded"
+		}
+		return nil
+	})
+	return status, message, err
 }
 
 // RecordInstanceFailure 关联当前 Adapter Session 的实例配置故障。
-func (c *Runtime) RecordInstanceFailure(id, instance, message string) error {
-	if running := c.current(id); running != nil && running.bound && running.remote != nil {
-		running.remote.RecordFailure(instance, message)
-		return nil
-	}
-	return fmt.Errorf("adapter is not running: %s", id)
+func (c *Runtime) RecordInstanceFailure(ctx context.Context, id, instance, message string) error {
+	return c.Do(ctx, func(context.Context) error {
+		if running := c.current(id); running != nil && running.bound && running.remote != nil {
+			running.remote.RecordFailure(instance, message)
+			return nil
+		}
+		return fmt.Errorf("adapter is not running: %s", id)
+	})
 }
 
 // StartInstance 在当前 Adapter Session 启动实例并撤销运行期停用选择。
 func (c *Runtime) StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error {
-	running := c.current(id)
-	if running == nil || !running.bound || running.remote == nil {
-		return fmt.Errorf("adapter is not running: %s", id)
-	}
-	if err := running.remote.StartInstance(ctx, instance, configuration); err != nil {
-		return err
-	}
-	delete(c.stoppedInstances, [2]string{id, instance})
-	return nil
+	return c.Do(ctx, func(ctx context.Context) error {
+		running := c.current(id)
+		if running == nil || !running.bound || running.remote == nil {
+			return fmt.Errorf("adapter is not running: %s", id)
+		}
+		if err := running.remote.StartInstance(ctx, instance, configuration); err != nil {
+			return err
+		}
+		delete(c.stoppedInstances, [2]string{id, instance})
+		return nil
+	})
 }
 
 // StopInstance 保留运行期停用选择并停止已绑定实例。
 func (c *Runtime) StopInstance(ctx context.Context, id, instance string) error {
-	c.stoppedInstances[[2]string{id, instance}] = true
-	if running := c.current(id); running != nil && running.bound && running.remote != nil {
-		return running.remote.StopInstance(ctx, instance)
-	}
-	return fmt.Errorf("adapter is not running: %s", id)
+	return c.Do(ctx, func(ctx context.Context) error {
+		c.stoppedInstances[[2]string{id, instance}] = true
+		if running := c.current(id); running != nil && running.bound && running.remote != nil {
+			return running.remote.StopInstance(ctx, instance)
+		}
+		return fmt.Errorf("adapter is not running: %s", id)
+	})
 }
 
 // ForgetInstance 移除已删除实例的停用选择与失败诊断。
-func (c *Runtime) ForgetInstance(id, instance string) {
-	delete(c.stoppedInstances, [2]string{id, instance})
-	if running := c.current(id); running != nil && running.bound && running.remote != nil {
-		running.remote.ForgetFailure(instance)
-	}
+func (c *Runtime) ForgetInstance(ctx context.Context, id, instance string) error {
+	return c.Do(ctx, func(context.Context) error {
+		delete(c.stoppedInstances, [2]string{id, instance})
+		if running := c.current(id); running != nil && running.bound && running.remote != nil {
+			running.remote.ForgetFailure(instance)
+		}
+		return nil
+	})
 }
 
 // RestartInstance 重新核对开发 Adapter 设置后替换指定实例。

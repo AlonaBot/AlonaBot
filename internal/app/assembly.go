@@ -43,6 +43,7 @@ import (
 
 // assembly 保存供运行和停机共用的 Core 服务。
 type assembly struct {
+	harness *inproc.Harness
 	archive *history.Store
 	runtime *runtime.Runtime
 	dir     string
@@ -72,7 +73,7 @@ type assembly struct {
 // assemble 装配 Core 运行服务与固定路由，消息配置按适用的配置文件读取。
 func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.Values, file *settings.File, runtimeOptions runtime.Options) (*assembly, error) {
 	// 1. 构造共享资源。业务回调只在 runtime 获得全部服务后执行，此处延迟读取接收者。
-	a := &assembly{trace: tracing.Recorder{Store: trace, Output: runtimeOptions.Output}, dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
+	a := &assembly{trace: tracing.Recorder{Store: trace, Output: runtimeOptions.Output}, harness: runtimeOptions.Harness, dir: dir, store: store, settings: file, adapters: coreadapter.NewRegistry(), mux: router.NewMux(), global: wire.NewBudget(values.CoreMaxPayload), metrics: &metrics.Counters{}}
 	a.mux.Trace(a.trace)
 	acquireActivity := func(caller router.Caller) (func(), error) {
 		return a.runtime.AcquireActivity(caller)
@@ -86,7 +87,7 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 
 	// 2. 路由与消息先共用一套配置文件读取和时钟，再把这些入口交给公开服务。
 	var runtimeClock clock.Clock = clock.Real{}
-	if harness := inproc.HarnessFor(dir); harness != nil && harness.Now != nil {
+	if harness := a.harness; harness != nil && harness.Now != nil {
 		runtimeClock = harnessClock{harness}
 	}
 	profiles := profile.Reader{Store: store, Settings: file, SchemaAt: func(ctx context.Context, id, active string) (*configschema.Schema, error) {
@@ -238,18 +239,18 @@ func (a *assembly) assembleOptions(v tune.Values) {
 	}, Router: a.router, Broker: a.broker, Chats: a.store.Chat.List, Page: v.OptionsPage, Agent: a.agentID, Instances: a.optionInstances})
 }
 
-// assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给已登记的同进程套件。
+// assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给本次同进程套件。
 func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, ensureActive func(context.Context, string, int64) (func(), error)) {
 	// 1. 沿用业务路由使用的时钟和唤醒入口，登记调度服务。
 	var onRun func(string, string, bool)
-	if harness := inproc.HarnessFor(a.dir); harness != nil {
+	if harness := a.harness; harness != nil {
 		onRun = harness.Scheduled
 	}
 	a.scheduler = scheduler.New(scheduler.Options{Trace: a.trace, OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
 	a.scheduler.Services(a.mux, a.router.PluginFor)
 
 	// 2. 调度服务就绪后，再让同进程套件触发任务。
-	if harness := inproc.HarnessFor(a.dir); harness != nil {
+	if harness := a.harness; harness != nil {
 		a.bindHarnessScheduler(harness)
 	}
 }
@@ -266,9 +267,9 @@ func (a *assembly) assembleRuntime(v tune.Values, runtimeOptions runtime.Options
 	a.runtime = runtime.New(runtimeOptions)
 }
 
-// dispatchObserver 将分发结果交给已登记的同进程套件；没有观察者时返回 nil。
+// dispatchObserver 将分发结果交给本次同进程套件；没有观察者时返回 nil。
 func (a *assembly) dispatchObserver() func(router.Dispatch) {
-	if harness := inproc.HarnessFor(a.dir); harness != nil && harness.Dispatched != nil {
+	if harness := a.harness; harness != nil && harness.Dispatched != nil {
 		return func(d router.Dispatch) {
 			result := inproc.Dispatch{Started: d.Started, TraceIDs: d.TraceIDs, InstanceID: d.InstanceID, SourceEventID: d.SourceEventID, Waiting: d.Waiting}
 			for _, outcome := range d.Outcomes {

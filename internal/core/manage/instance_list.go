@@ -67,15 +67,11 @@ func (s *Service) listInstances(w http.ResponseWriter, r *http.Request) {
 		}
 
 		for id := range group.Instances {
-			item := instanceSummary{InstanceID: id, AdapterID: adapterID, PackageID: owner, PackageState: packageState, State: "stopped", Default: defaults[adapterID] == id}
-			if s.opt.InstanceStatus != nil {
-				item.State, item.SafeError, err = s.opt.InstanceStatus(r.Context(), owner, id)
-				if err != nil {
-					respond(w, nil, err)
-					return
-				}
-			} else if _, running := s.opt.Adapters.Get(id); running {
-				item.State = "running"
+			item := instanceSummary{InstanceID: id, AdapterID: adapterID, PackageID: owner, PackageState: packageState, Default: defaults[adapterID] == id}
+			item.State, item.SafeError, err = s.opt.Components.InstanceStatus(r.Context(), owner, id)
+			if err != nil {
+				respond(w, nil, err)
+				return
 			}
 			result = append(result, item)
 		}

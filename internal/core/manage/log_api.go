@@ -342,7 +342,7 @@ func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, be
 			continue
 		}
 
-		if err := s.opt.NotifyLogLevel(ctx, id, logging.ProtoLevel(levels.Source(id))); err != nil {
+		if err := s.opt.Components.NotifyLogLevel(ctx, id, logging.ProtoLevel(levels.Source(id))); err != nil {
 			slog.Error(fmt.Sprintf("Failed to notify component %s of its new log level: %v", id, err), "plugin_id", id, "error", err)
 			resultErr = errors.Join(resultErr, fmt.Errorf("notify log level for %s: %w", id, err))
 		}

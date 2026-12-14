@@ -27,6 +27,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/tune"
 )
 
+type offlineComponents struct{ manage.Components }
+
+// State 返回安装测试中尚未启动的组件状态。
+func (offlineComponents) State(string) string { return "" }
+
+// Descriptor 表示安装测试中没有在线 Adapter。
+func (offlineComponents) Descriptor(string) *pb.AdapterDescriptor { return nil }
+
+// CodeConfig 让配置文件测试沿用状态库中的配置。
+func (offlineComponents) CodeConfig(string) json.RawMessage { return nil }
+
 // TestReleaseAssetsInstallation 通过模拟 Release 服务、真实状态库与归档验证安装和更新。
 func TestReleaseAssetsInstallation(t *testing.T) {
 	const repo = "example/webui"
@@ -107,7 +118,7 @@ func TestReleaseAssetsInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := manage.New(manage.Options{Store: store, Settings: configuration, Packages: filepath.Join(dir, "packages"),
-		Limits: packages.NewLimits(tune.Defaults()), HTTPClient: client, State: func(string) string { return "" }})
+		Limits: packages.NewLimits(tune.Defaults()), HTTPClient: client, Components: offlineComponents{}})
 	publish("1.0.0")
 	request := manage.InstallRequest{Source: repo}
 	if _, err := service.Install(t.Context(), request); err == nil {

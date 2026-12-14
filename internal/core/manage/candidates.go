@@ -23,23 +23,6 @@ type Candidates interface {
 	Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error
 }
 
-type unsupportedCandidates struct{}
-
-// Reload 在宿主未接入候选编排时返回 UNSUPPORTED。
-func (unsupportedCandidates) Reload(context.Context, string, bool, []byte) error {
-	return unsupported()
-}
-
-// Update 在候选编排未装配时拒绝更新。
-func (unsupportedCandidates) Update(context.Context, string, *packages.Staged, bool) error {
-	return unsupported()
-}
-
-// Rollback 在候选编排未装配时拒绝回退。
-func (unsupportedCandidates) Rollback(context.Context, string, string, bool) error {
-	return unsupported()
-}
-
 // unsupported 构造候选编排未装配时的安全错误。
 func unsupported() error {
 	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "candidate orchestration is not available"}
@@ -55,7 +38,7 @@ func (s *Service) Reload(ctx context.Context, id string, manualMigrationApproved
 
 // reloadLocked 与管理写操作共用包锁，覆盖读取 Pending、重载和恢复草稿。
 func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationApproved bool) error {
-	if s.codeConfig(id) != nil {
+	if s.opt.Components.CodeConfig(id) != nil {
 		return errCodeComponentConfig
 	}
 	doneWork, err := s.lifecycle.tryBeginWork()
@@ -71,7 +54,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 	if in.Role == manifest.RoleWebUI && in.Entrypoint == "" {
 		return precondition("webui has no process to reload")
 	}
-	if !manualMigrationApproved && s.opt.State(id) != "Activated" {
+	if !manualMigrationApproved && s.opt.Components.State(id) != "Activated" {
 		return precondition("reload requires an activated component")
 	}
 	if in.Source == component.DevelopmentSource {
@@ -88,7 +71,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 			if err := replaceDevelopmentConfig(name, pending.ConfigJSON); err != nil {
 				return err
 			}
-			if err := s.opt.Candidates.Reload(ctx, id, manualMigrationApproved, nil); err != nil {
+			if err := s.opt.Components.Reload(ctx, id, manualMigrationApproved, nil); err != nil {
 				return err
 			}
 			return s.configurations().Discard(ctx, id)
@@ -119,7 +102,7 @@ func (s *Service) reloadLocked(ctx context.Context, id string, manualMigrationAp
 			}
 		}
 	}
-	return s.opt.Candidates.Reload(ctx, id, manualMigrationApproved, snapshotInput)
+	return s.opt.Components.Reload(ctx, id, manualMigrationApproved, snapshotInput)
 }
 
 // UpdateResult 返回本次更新的清单警告。
@@ -234,7 +217,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 		}
 		return result, s.opt.Store.Component.ReplaceProgram(ctx, id, m.Version, m.Entrypoint, "", staged.Digest)
 	}
-	return result, s.opt.Candidates.Update(ctx, id, staged, manualMigrationApproved)
+	return result, s.opt.Components.Update(ctx, id, staged, manualMigrationApproved)
 }
 
 // Rollback 将组件切回指定保留代次，丢弃该代次之后的本地写入须经确认。
@@ -289,7 +272,7 @@ func (s *Service) Rollback(ctx context.Context, id, generation string, confirm, 
 	if err := s.dependencies(ctx, m); err != nil {
 		return err
 	}
-	return s.opt.Candidates.Rollback(ctx, id, generation, manualMigrationApproved)
+	return s.opt.Components.Rollback(ctx, id, generation, manualMigrationApproved)
 }
 
 // rollbackManifest 校验回退代次仍受保留，再读取该代次程序包的声明。

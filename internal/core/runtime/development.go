@@ -177,7 +177,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 		return err
 	}
 	running := &runningComponent{id: id, install: install, caller: router.NewCaller(id, generation), listener: listener, startedAt: time.Now().UTC(), finished: make(chan struct{}), schemas: schemas}
-	if harness := inproc.HarnessFor(dir); harness != nil {
+	if harness := c.harness; harness != nil {
 		running.adapterFixture = harness.AdapterFixtures[id]
 	}
 	c.reserve(running)
@@ -239,7 +239,7 @@ func (c *Runtime) StartDevelopment(ctx context.Context, entry Development) (err 
 // prepareDevelopmentGeneration 为固定开发代次准备 Bootstrap 的包目录、配置修订、数据目录及 Profile 覆盖。
 func (c *Runtime) prepareDevelopmentGeneration(ctx context.Context, id, generation, pluginDir string, boot *pb.Bootstrap, schema *configschema.Schema) (string, error) {
 	// 1. 先应用进程内运行环境提供的包目录和实例许可。
-	if harness := inproc.HarnessFor(c.dir); harness != nil {
+	if harness := c.harness; harness != nil {
 		boot.PackageDir = harness.PackageDirs[id]
 		if instances, restricted := harness.AllowedInstances[id]; restricted {
 			if err := c.store.Component.SetAdapterInstanceAccess(ctx, id, false, instances); err != nil {

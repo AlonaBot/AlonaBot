@@ -44,10 +44,10 @@ func (s *Service) diagnostics(w http.ResponseWriter, r *http.Request) {
 	source := diagnostics.Running{
 		Directory: diagnostics.Directory{DataDir: filepath.Dir(s.opt.Packages), Version: version},
 		Store:     s.opt.Store.Component,
-		State:     s.opt.State,
+		State:     s.opt.Components.State,
 		Schema: func(ctx context.Context, id string, instance bool) ([]byte, error) {
 			if instance {
-				schema, err := s.opt.InstanceSchema(ctx, id)
+				schema, err := s.opt.Components.InstanceSchema(ctx, id)
 				if err != nil {
 					return nil, err
 				}

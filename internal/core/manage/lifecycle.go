@@ -56,8 +56,8 @@ func (s *Service) enable(ctx context.Context, in component.Install) error {
 	if err := s.dependencies(ctx, m); err != nil {
 		return err
 	}
-	if (in.Role != component.RoleWebUI || in.Entrypoint != "") && s.opt.State(in.PluginID) != "Activated" {
-		if err := s.opt.Start(ctx, in.PluginID); err != nil {
+	if (in.Role != component.RoleWebUI || in.Entrypoint != "") && s.opt.Components.State(in.PluginID) != "Activated" {
+		if err := s.opt.Components.Enable(ctx, in.PluginID); err != nil {
 			return err
 		}
 	}
@@ -90,7 +90,7 @@ func (s *Service) Disable(ctx context.Context, id string, confirm bool) (err err
 
 	// 2. 停止有进程的组件后写入停用状态，再移除运行路由快照。
 	if in.Role != component.RoleWebUI || in.Entrypoint != "" {
-		if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+		if err := s.opt.Components.StopManaged(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
 	}
@@ -134,14 +134,8 @@ func (s *Service) Restart(ctx context.Context, id string) (err error) {
 		return precondition("restart requires an enabled component with an active generation")
 	}
 
-	// 2. 使用宿主重启入口；未配置时沿用先停后启的路径。
-	if s.opt.Restart != nil {
-		return s.opt.Restart(ctx, id)
-	}
-	if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_RESTART); err != nil {
-		return err
-	}
-	return s.opt.Start(ctx, id)
+	// 2. 在同一次运行操作内交接新旧 Session。
+	return s.opt.Components.RestartManaged(ctx, id)
 }
 
 // PurgeScope 选择卸载后保留的数据与配置。
@@ -264,7 +258,7 @@ func (s *Service) uninstall(ctx context.Context, id string, purge PurgeScope, co
 		}
 	}
 	if in.Role != component.RoleWebUI || in.Entrypoint != "" {
-		if err := s.opt.Stop(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
+		if err := s.opt.Components.StopManaged(ctx, id, pb.StopReason_STOP_REASON_DISABLE); err != nil {
 			return err
 		}
 	}

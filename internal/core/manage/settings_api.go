@@ -262,7 +262,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
-		schema, err := s.opt.InstanceSchema(r.Context(), owner)
+		schema, err := s.opt.Components.InstanceSchema(r.Context(), owner)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -287,7 +287,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}
 
 		// 1. 确认实例存在后，用所属组件的 Schema 准备配置与修正记录。
-		schema, err := s.opt.InstanceSchema(r.Context(), owner)
+		schema, err := s.opt.Components.InstanceSchema(r.Context(), owner)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -337,7 +337,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 
 		unlock := s.lock(owner)
 		defer unlock()
-		schema, err := s.opt.InstanceSchema(r.Context(), owner)
+		schema, err := s.opt.Components.InstanceSchema(r.Context(), owner)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -401,7 +401,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 			return existsInstance(instanceID)
 		}
 	}
-	schema, err := s.opt.InstanceSchema(ctx, owner)
+	schema, err := s.opt.Components.InstanceSchema(ctx, owner)
 	if err != nil {
 		return err
 	}
@@ -455,7 +455,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	if err != nil {
 		return err
 	}
-	return s.opt.ForgetInstance(ctx, owner, instanceID)
+	return s.opt.Components.ForgetInstance(ctx, owner, instanceID)
 }
 
 // originalInstance 从磁盘读取未经环境变量展开的实例配置。

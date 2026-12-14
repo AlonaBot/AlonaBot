@@ -155,7 +155,7 @@ type Harness struct {
 	plugins     map[*sdk.Plugin]string // 启动前登记，运行期间只读。
 }
 
-// Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件并注销桥接。
+// Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件。
 func (o builder) Start() *Harness {
 	t := o.t
 	t.Helper()
@@ -242,7 +242,7 @@ func (o builder) Start() *Harness {
 	// 2. 按 Adapter 汇总测试实例并写入 Core 配置。
 	instanceMap, descriptors := o.writeCoreConfig(t, dir)
 
-	// 3. 在组件激活前登记桥接，让 Core 写入发信许可并发送分发通知。
+	// 3. 将实例许可和分发通知随启动参数交给本次 Core。
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Harness{traceOwners: map[string]string{}, instances: instanceMap, cores: map[string]adapter.Core{}, fixtures: map[string]map[string]Media{}, changed: make(chan struct{}), t: t, ctx: ctx, pending: make(map[string]chan dispatchResult), plugins: make(map[*sdk.Plugin]string)}
 	for _, p := range o.plugins {
@@ -271,18 +271,17 @@ func (o builder) Start() *Harness {
 		}
 		h.bridge.AdapterFixtures[adapterComponentID+"_"+id] = fixture
 	}
-	unregister := inproc.RegisterHarness(dir, h.bridge)
+	rootOptions.Harness = h.bridge
 
 	core, err := app.Start(ctx, rootOptions)
 	if err != nil {
 		cancel()
-		unregister()
 		t.Fatalf("start plugin test harness: %v", err)
 	}
 	h.debugClient = &sdkdebug.Client{URL: h.bridge.DebugURL, Host: h.bridge.DebugHost, Token: h.bridge.DebugToken}
 
-	// 4. Wait 完成后再注销，保留停止期间的桥接生命周期。
-	h.close = sync.OnceValue(func() error { cancel(); err := core.Wait(); unregister(); return err })
+	// 4. 显式关闭和测试清理共用同一次停机结果。
+	h.close = sync.OnceValue(func() error { cancel(); return core.Wait() })
 	t.Cleanup(func() {
 		if err := h.Close(); err != nil {
 			t.Errorf("stop plugin test harness: %v", err)

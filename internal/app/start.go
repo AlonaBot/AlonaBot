@@ -47,6 +47,7 @@ import (
 
 // Options 汇总一次运行的装配参数；监听与日志覆盖为 nil 时沿用 core_config.json。
 type Options struct {
+	Harness            *inproc.Harness                     // 本次 Core 与同进程测试套件共享的桥接对象。
 	Embedded           bool                                // 由宿主管理进程状态，只在显式 Listen 时开启端口。
 	Settings           settings.Overrides                  // 由代码登记的非持久化设置。
 	PluginConfigs      map[string]json.RawMessage          // 各组件本次启动的配置覆盖。
@@ -547,7 +548,7 @@ func (s *startup) prepareStartupAuthentication(ctx context.Context) error {
 		return err
 	}
 
-	if harness := inproc.HarnessFor(s.dir); harness != nil {
+	if harness := s.options.Harness; harness != nil {
 		token, err := os.ReadFile(filepath.Join(s.dir, adminauth.FirstTokenFile))
 		if err != nil {
 			return err
@@ -610,6 +611,7 @@ func (s *startup) assembleCore(ctx context.Context) error {
 		lifetime, c.cancelRuntime = context.WithCancel(context.WithoutCancel(ctx))
 	}
 	assembled, err := assemble(c.store, c.trace, s.dir, s.values, s.file, runtime.Options{
+		Harness:  o.Harness,
 		Lifetime: lifetime, Stopping: c.stopping, Output: c.output, Environment: s.environment,
 		Stdio: o.Stdio, RuntimeAdapters: o.RuntimeAdapters, PluginConfigs: o.PluginConfigs,
 	})

@@ -14,7 +14,7 @@ import (
 
 // dependencies 读取当前依赖快照并检查候选声明的依赖。
 func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error {
-	in, err := DependencySnapshot(ctx, s.opt.Store.Component, s.opt.Descriptor)
+	in, err := DependencySnapshot(ctx, s.opt.Store.Component, s.opt.Components.Descriptor)
 	if err != nil {
 		return err
 	}
