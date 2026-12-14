@@ -85,7 +85,6 @@ type Spec struct {
 	MemorySoftLimit int64                // 字节；大于 0 时为插件进程设置 GOMEMLIMIT
 	Scheduler       *scheduler.Scheduler // 可选；激活后接入，排空时冻结，进程树清空后释放槽
 	HTTP            *httpproxy.Server    // 可选；只绑定已激活 Session 的端点
-	CommandsChanged func()               // 可选；激活与撤销后在状态锁外通知命令菜单。
 	Detach          func()               // 可选；STOPPING 或断链时撤销装配层的本次 Session 绑定。
 	Acquired        func(*Prepared)      // 可选；监听器或进程取得后，发布同一准备句柄。
 	Waker           *Waker               // 已安装独立插件的 Core 活动所有者；开发组件不设置。
@@ -107,14 +106,13 @@ type Running struct {
 	store    *component.Store
 	pluginID string
 	// TCP 传输的 loopback Listener；stdio 时为 nil。
-	listener        net.Listener
-	timing          host.StopTiming
-	scheduler       *scheduler.Scheduler
-	http            *httpproxy.Server
-	commandsChanged func()
-	onDetach        func()
-	runtime         *runtimeRecord
-	waker           *Waker
+	listener  net.Listener
+	timing    host.StopTiming
+	scheduler *scheduler.Scheduler
+	http      *httpproxy.Server
+	onDetach  func()
+	runtime   *runtimeRecord
+	waker     *Waker
 
 	// released 与 cleanupErr 由逐插件锁保护；进程资源只释放一次。
 	released           bool
@@ -606,9 +604,6 @@ func (r *Running) stop(t0 time.Time, reason pb.StopReason, lastActivityAt *time.
 		},
 		Stopping: func() {
 			r.detach(r.onDetach)
-			if r.commandsChanged != nil {
-				r.commandsChanged()
-			}
 		},
 	})
 
@@ -675,9 +670,6 @@ func (r *Running) ObserveExit(onDetach func()) ExitResult {
 		r.waker.stopping(r, false, nil)
 	}
 	r.detach(onDetach)
-	if r.commandsChanged != nil {
-		r.commandsChanged()
-	}
 
 	// 2. 取得真实退出状态后才能释放句柄，已取得的退出证据无需重复查询进程组。
 	if !r.treeExited {

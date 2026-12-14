@@ -238,7 +238,7 @@ func (o *Orchestrator) prepareCandidateStorage(ctx context.Context, r *PreparedC
 func (o *Orchestrator) prepareCandidateSession(ctx context.Context, r *PreparedCandidate, spec supervisor.Spec) error {
 	if !r.KeepRunning() {
 		// 停用意图跨提交保留，候选激活仅完成生命周期，不发布 HTTP 或调度。
-		spec.HTTP, spec.Scheduler, spec.CommandsChanged = nil, nil, nil
+		spec.HTTP, spec.Scheduler = nil, nil
 	}
 	session, err := supervisor.Prepare(ctx, o.opt.Store, spec)
 	r.Session = session

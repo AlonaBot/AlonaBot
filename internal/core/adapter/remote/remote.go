@@ -29,17 +29,22 @@ const (
 	eventIDBytes  = 16
 )
 
+// Sink 接纳远程事件，并按实例的运行身份启停菜单同步。
+type Sink interface {
+	adapter.Sink
+	StartCommandSync(adapter.Instance)
+	StopCommandSync(adapter.Instance)
+}
+
 // Options 绑定一个安装包的进程身份、状态库与事件接纳入口。
 type Options struct {
 	AdapterID           string // 平台类型
 	PluginID            string // Adapter 包的安装 ID，用于核对调用者与写游标
 	Store               *chat.Store
 	Registry            *adapter.Registry
-	Sink                adapter.Sink
+	Sink                Sink
 	RegisterIncoming    func(source adapter.Instance, media *pb.IncomingMedia) string // 装配处必须提供媒体 Store 的入站登记入口。
-	StartCommandSync    func(adapter.Instance)                                        // 登记成功后在状态锁外通知。
 	FixtureCapabilities bool                                                          // 测试套件提供每个账号的完整能力集合。
-	StopCommandSync     func(adapter.Instance)                                        // 停止或 Session 撤销后在状态锁外通知。
 }
 
 // Process 并发安全地管理一个 Adapter 包进程及其账号实例。
@@ -292,11 +297,9 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	var stopErr error
 	if cleanup {
 		// 先取消菜单回调，再等待 SDK 排空；反向顺序会让 stop 等待仍在途的菜单。
-		if p.opt.StopCommandSync != nil {
-			entry.syncMu.Lock()
-			p.opt.StopCommandSync(entry.registered)
-			entry.syncMu.Unlock()
-		}
+		entry.syncMu.Lock()
+		p.opt.Sink.StopCommandSync(entry.registered)
+		entry.syncMu.Unlock()
 		stopErr = call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: instanceID}, &pb.AdapterInstanceStopResponse{})
 	}
 
@@ -326,14 +329,12 @@ func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOff
 		p.failures[entry.id] = safe.GetSafeMessage()
 	}
 	p.opt.Registry.Remove(entry.id)
-	if p.opt.StopCommandSync != nil {
-		// 回调可重新读取实例状态，必须释放 Process.mu；停止只携带本次运行身份。
-		p.mu.Unlock()
-		entry.syncMu.Lock()
-		p.opt.StopCommandSync(entry.registered)
-		entry.syncMu.Unlock()
-		p.mu.Lock()
-	}
+	// 回调可重新读取实例状态，必须释放 Process.mu；停止只携带本次运行身份。
+	p.mu.Unlock()
+	entry.syncMu.Lock()
+	p.opt.Sink.StopCommandSync(entry.registered)
+	entry.syncMu.Unlock()
+	p.mu.Lock()
 	ev := p.event(entry, "bot.offline")
 	ev.EventPayload = &pb.EventPayload{Kind: &pb.EventPayload_BotOffline{BotOffline: &pb.BotOfflinePayload{AdapterId: p.opt.AdapterID, AdapterInstanceId: entry.id, AccountId: entry.account, Reason: reason, SafeError: safe}}}
 	err := p.deliver(ctx, entry, ev)

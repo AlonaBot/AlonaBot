@@ -3,7 +3,6 @@ package router
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -26,10 +25,7 @@ func (r *Router) matchMessageFilter(ctx context.Context, pluginID string, filter
 	}
 
 	// 2. 读取并解码组件在目标会话的有效配置。
-	if r.messageConfig == nil {
-		return false, errors.New("message filter config reader is unavailable")
-	}
-	snapshot, err := r.messageConfig(ctx, pluginID, ev)
+	snapshot, err := r.profiles.MessageConfig(ctx, pluginID, ev)
 	if err != nil {
 		return false, err
 	}

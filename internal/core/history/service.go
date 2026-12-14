@@ -93,7 +93,7 @@ func (h service) call(ctx context.Context, _ router.Caller, in *wire.Inbound) wi
 	if t.AccountId == "" || t.AdapterId == "" {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "history account is unavailable")
 	}
-	p, err := h.store.settings(ctx, t)
+	p, err := h.store.profiles.ArchiveSettings(ctx, t)
 	if err != nil {
 		return response(nil, nil, err)
 	}

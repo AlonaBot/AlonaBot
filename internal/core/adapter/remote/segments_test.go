@@ -34,7 +34,7 @@ func TestMessageSegments(t *testing.T) {
 	store, spec, _ := setup(t)
 	registry := adapter.NewRegistry()
 	mediaStore := openMediaStore(t)
-	dispatch := router.New(router.Options{Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Prepare: mediaStore.PrepareIncoming})
+	dispatch := router.New(router.Options{Profiles: testProfiles(t, store), Concurrency: 1, QueueBytes: tune.Defaults().DispatchQueueBytes, QueueEvents: tune.Defaults().DispatchQueueEvents, Adapters: registry, Prepare: mediaStore.PrepareIncoming})
 	dispatch.Start()
 	defer func() {
 		if err := dispatch.Close(context.Background()); err != nil {
@@ -48,7 +48,7 @@ func TestMessageSegments(t *testing.T) {
 		t.Error("URL buttons queried action routes")
 		return "", nil, false
 	})
-	sender := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokens.Issue, tune.Defaults().RequestTimeout, nil)
+	sender := coremessage.New(registry, dispatch, policy.New(store), mediaStore.LeaseForSend, tokens.Issue, tune.Defaults().RequestTimeout, nil)
 	sender.SetCheckSource(mediaStore.PrepareSendSource)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)

@@ -22,7 +22,8 @@
 | `internal/wire -> internal/tune`、`sdk/... -> internal/tune`、`internal/core/... -> internal/tune` | 读取调优参数的生效值 |
 | `sdk/... -> contracts`、`sdk/... -> internal/wire`、`sdk/... -> internal/oslock` | SDK 复用协议实现和独占文件锁，分别锁定组件的 `runtime.lock` 和独立 Bot 的游标。 |
 | `internal/core/... -> contracts`、`internal/core/... -> internal/wire`、`internal/core/... -> internal/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
-| `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 接线读取回调，管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
+| `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 将 `profile.Reader` 传给 router、runtime、tool 和 history。管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
+| `internal/core/{manage,message,scheduler,adapter/remote} -> internal/core/router` | manage 直接调用调试事件与命令菜单入口，message 将发送和编辑回执交给 Router，scheduler 经 `PluginFor` 核对当前 Session。Router 实现 `remote.Sink`，接纳事件并按实例启停菜单同步。 |
 | `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state/component`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/router` | 复用可信 Caller；message 与 router 通过函数注入接入 buttons |
 | `internal/core/{broker,policy,tool} -> internal/core/router` | Service、命令策略、工具与 Router 派发共用权限匹配，访问顺序和拒绝结果由各调用方保留 |

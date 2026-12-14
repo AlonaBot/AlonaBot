@@ -18,8 +18,8 @@ func (p *Process) startCommandSync(entry *instance) {
 	p.mu.Lock()
 	running := entry.running
 	p.mu.Unlock()
-	if running && p.opt.StartCommandSync != nil {
-		p.opt.StartCommandSync(entry.registered)
+	if running {
+		p.opt.Sink.StartCommandSync(entry.registered)
 	}
 }
 

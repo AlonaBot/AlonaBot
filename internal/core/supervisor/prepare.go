@@ -131,9 +131,6 @@ func (p *Prepared) activate(ctx context.Context, commit func(context.Context) er
 			return p.activationFailed(ctx, in, err, handoffFailure)
 		}
 	}
-	if spec.CommandsChanged != nil {
-		spec.CommandsChanged()
-	}
 	p.released = true // 激活成功后，资源所有权移交给 Running。
 	return running, nil
 }
@@ -209,7 +206,7 @@ func (p *Prepared) activationFailed(ctx context.Context, in *host.Instance, caus
 func (p *Prepared) makeRunning(in *host.Instance) *Running {
 	spec := p.spec
 	return &Running{Instance: in, Process: p.process, StartedAt: p.startedAt.UTC(), store: p.store, pluginID: spec.PluginID, listener: p.listener, timing: spec.Stop,
-		scheduler: spec.Scheduler, http: spec.HTTP, commandsChanged: spec.CommandsChanged, onDetach: spec.Detach, runtime: p.runtime, waker: spec.Waker}
+		scheduler: spec.Scheduler, http: spec.HTTP, onDetach: spec.Detach, runtime: p.runtime, waker: spec.Waker}
 }
 
 // Close 关闭准备连接，按停止总预算等待合作退出，到期终止整棵树；确认清空后释放句柄。

@@ -39,7 +39,7 @@ type Hooks interface {
 
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
-	observe         func(context.Context, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)
+	router          *router.Router
 	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
 	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
 	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
@@ -60,8 +60,8 @@ type Service struct {
 // lease 由媒体 Store 提供，准备平台文件标识或绑定目标 Adapter Session 的只读令牌；
 // issue 在媒体租约前签发按钮；nil 仅供无按钮的测试。
 // requestTimeout 使用生效配置，在调用没有期限时提供媒体请求预算。
-func New(adapters *adapter.Registry, p *policy.Policy, lease func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error), issue func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error, requestTimeout time.Duration, hooks Hooks) *Service {
-	return &Service{adapters: adapters, policy: p, lease: lease, issue: issue, requestTimeout: requestTimeout, hooks: hooks}
+func New(adapters *adapter.Registry, routes *router.Router, p *policy.Policy, lease func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error), issue func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error, requestTimeout time.Duration, hooks Hooks) *Service {
+	return &Service{adapters: adapters, router: routes, policy: p, lease: lease, issue: issue, requestTimeout: requestTimeout, hooks: hooks}
 }
 
 // Send 按载荷、可信目标、消息链和实例绑定依次准入，不自动重试平台发送。
@@ -194,9 +194,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, sendError)
 	}
-	if s.observe != nil {
-		s.observe(ctx, "send", target, observedChain, result, sendError, time.Since(started))
-	}
+	s.router.ObserveReply(ctx, "send", target, observedChain, result, sendError, time.Since(started))
 	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)
 		if sendError == nil {
@@ -386,11 +384,6 @@ func response(result *pb.SendResult, sendError *pb.ErrorInfo) router.ServiceResu
 	}
 	out.Payload = wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(result), SchemaVersion: schemaVersion, Bytes: encoded}
 	return router.ServiceResult{Response: out}
-}
-
-// SetObserver 在开始接纳请求前绑定平台回执观察器。
-func (s *Service) SetObserver(observe func(context.Context, string, *pb.Target, *pb.MessageChain, *pb.SendResult, *pb.ErrorInfo, time.Duration)) {
-	s.observe = observe
 }
 
 // requestContext 统一媒体与普通 Send/Edit 的请求预算，显式期限取最早值。

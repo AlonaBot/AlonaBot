@@ -28,7 +28,7 @@ var schema string
 type Store struct {
 	mu          sync.Mutex
 	db          *sql.DB
-	settings    func(context.Context, *pb.Target) (profile.Archive, error)
+	profiles    profile.Reader
 	generations map[string]uint64
 	gaps        map[string]writeGap
 	stop        context.CancelFunc
@@ -36,7 +36,7 @@ type Store struct {
 }
 
 // Open 在已有 Core 目录锁内打开归档库并独立迁移。
-func Open(ctx context.Context, dir string, settings func(context.Context, *pb.Target) (profile.Archive, error)) (*Store, error) {
+func Open(ctx context.Context, dir string, profiles profile.Reader) (*Store, error) {
 	path := filepath.Join(dir, "history.sqlite")
 	orm, db, fresh, err := database.Open(ctx, path)
 	if err != nil {
@@ -58,7 +58,7 @@ func Open(ctx context.Context, dir string, settings func(context.Context, *pb.Ta
 		return nil, errors.Join(err, db.Close())
 	}
 	background, stop := context.WithCancel(context.Background())
-	s := &Store{db: db, settings: settings, generations: make(map[string]uint64), gaps: make(map[string]writeGap), stop: stop, done: make(chan struct{})}
+	s := &Store{db: db, profiles: profiles, generations: make(map[string]uint64), gaps: make(map[string]writeGap), stop: stop, done: make(chan struct{})}
 	go s.cleanup(background)
 	return s, nil
 }
@@ -126,7 +126,7 @@ func (s *Store) sweep(ctx context.Context) error {
 func (s *Store) pruneSession(ctx context.Context, key string, t *pb.Target) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	p, err := s.settings(ctx, t)
+	p, err := s.profiles.ArchiveSettings(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (s *Store) write(ctx context.Context, t *pb.Target, records []*pb.HistoryRe
 			slog.Error("message archive write failed", "error", err)
 		}
 	}()
-	policy, err := s.settings(ctx, t)
+	policy, err := s.profiles.ArchiveSettings(ctx, t)
 	if err != nil || !policy.Enabled {
 		return err
 	}

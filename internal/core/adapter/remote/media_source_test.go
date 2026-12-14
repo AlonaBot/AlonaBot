@@ -157,7 +157,7 @@ func TestMediaSources(t *testing.T) {
 		}}}
 		return consumer.GenerationID, []*pb.RouteDescriptor{route}, pluginID == consumer.PluginID
 	})
-	service := coremessage.New(registry, policy.New(store), mediaStore.LeaseForSend, tokenService.Issue, tune.Defaults().RequestTimeout, nil)
+	service := coremessage.New(registry, dispatch, policy.New(store), mediaStore.LeaseForSend, tokenService.Issue, tune.Defaults().RequestTimeout, nil)
 	service.SetCheckSource(mediaStore.PrepareSendSource)
 	mux.HandleResult(wire.ServiceSend, service.Send)
 	send := func(target *pb.Target, source *pb.MediaSource, wantError pb.ErrorCode) *pb.SendResult {

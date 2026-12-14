@@ -43,7 +43,7 @@ func TestDebugAdapter(t *testing.T) {
 	mux := router.NewMux()
 	media.AddReadServices(mux, registry, nil, store.Component.AdapterInstanceAllowed)
 	process.Services(mux)
-	messages := coremessage.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
+	messages := coremessage.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	mux.HandleResult(wire.ServiceSend, messages.Send)
 	mux.HandleResult(wire.ServiceDelete, messages.Delete)
 	mux.Handle(wire.ServiceAction, messages.Action)

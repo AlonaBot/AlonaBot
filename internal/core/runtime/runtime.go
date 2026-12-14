@@ -23,6 +23,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/media"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/pubsub"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/scheduler"
@@ -43,56 +44,56 @@ const (
 
 // Options 绑定本次 Core 的业务服务及组件启动参数。
 type Options struct {
-	Harness           *inproc.Harness // 本次同进程测试的组件资源和实例许可。
-	Store             *state.Store
-	Settings          *settings.File
-	Directory         string
-	Values            tune.Values
-	Output            *logging.Output
-	Environment       map[string]string
-	Stdio             bool
-	RuntimeAdapters   map[string]settings.AdapterSettings
-	PluginConfigs     map[string]json.RawMessage // 代码配置覆盖，保留在内存中。
-	Lifetime          context.Context
-	Stopping          <-chan struct{} // 装配方在关闭管理接纳时关闭。
-	Router            *router.Router
-	Mux               *router.Mux
-	Adapters          *adapter.Registry
-	Broker            *broker.Broker
-	Media             *media.Store
-	Messages          *message.Service
-	PubSub            *pubsub.Bus
-	Scheduler         *scheduler.Scheduler
-	Global            *wire.Budget
-	BootstrapProfiles func(context.Context, string, *configschema.Schema, *pb.Bootstrap) error
-	CountWake         func(string, string)
+	Harness         *inproc.Harness // 本次同进程测试的组件资源和实例许可。
+	Store           *state.Store
+	Settings        *settings.File
+	Directory       string
+	Values          tune.Values
+	Output          *logging.Output
+	Environment     map[string]string
+	Stdio           bool
+	RuntimeAdapters map[string]settings.AdapterSettings
+	PluginConfigs   map[string]json.RawMessage // 代码配置覆盖，保留在内存中。
+	Lifetime        context.Context
+	Stopping        <-chan struct{} // 装配方在关闭管理接纳时关闭。
+	Router          *router.Router
+	Mux             *router.Mux
+	Adapters        *adapter.Registry
+	Broker          *broker.Broker
+	Media           *media.Store
+	Messages        *message.Service
+	PubSub          *pubsub.Bus
+	Scheduler       *scheduler.Scheduler
+	Global          *wire.Budget
+	Profiles        profile.Reader
+	CountWake       func(string, string)
 }
 
 // Runtime 持有每个组件当前的一份资源所有权及管理操作队列。
 type Runtime struct {
-	harness           *inproc.Harness
-	store             *state.Store
-	settings          *settings.File
-	dir               string
-	values            tune.Values
-	output            *logging.Output
-	environment       map[string]string
-	stdio             bool
-	runtimeAdapters   map[string]settings.AdapterSettings
-	pluginConfigs     map[string]json.RawMessage
-	lifetime          context.Context
-	stopping          <-chan struct{}
-	router            *router.Router
-	mux               *router.Mux
-	adapters          *adapter.Registry
-	broker            *broker.Broker
-	media             *media.Store
-	messages          *message.Service
-	pubsub            *pubsub.Bus
-	scheduler         *scheduler.Scheduler
-	global            *wire.Budget
-	http              *httpproxy.Server
-	bootstrapProfiles func(context.Context, string, *configschema.Schema, *pb.Bootstrap) error
+	harness         *inproc.Harness
+	store           *state.Store
+	settings        *settings.File
+	dir             string
+	values          tune.Values
+	output          *logging.Output
+	environment     map[string]string
+	stdio           bool
+	runtimeAdapters map[string]settings.AdapterSettings
+	pluginConfigs   map[string]json.RawMessage
+	lifetime        context.Context
+	stopping        <-chan struct{}
+	router          *router.Router
+	mux             *router.Mux
+	adapters        *adapter.Registry
+	broker          *broker.Broker
+	media           *media.Store
+	messages        *message.Service
+	pubsub          *pubsub.Bus
+	scheduler       *scheduler.Scheduler
+	global          *wire.Budget
+	http            *httpproxy.Server
+	profiles        profile.Reader
 
 	operations       chan operation
 	exits            chan componentExit
@@ -117,7 +118,7 @@ func New(opt Options) *Runtime {
 		environment: opt.Environment, stdio: opt.Stdio, runtimeAdapters: opt.RuntimeAdapters, pluginConfigs: opt.PluginConfigs,
 		lifetime: opt.Lifetime, stopping: opt.Stopping, router: opt.Router, mux: opt.Mux, adapters: opt.Adapters,
 		broker: opt.Broker, media: opt.Media, messages: opt.Messages, pubsub: opt.PubSub, scheduler: opt.Scheduler,
-		global: opt.Global, bootstrapProfiles: opt.BootstrapProfiles, restart: host.NewRestartPolicy(opt.Values),
+		global: opt.Global, profiles: opt.Profiles, restart: host.NewRestartPolicy(opt.Values),
 		operations: make(chan operation), exits: make(chan componentExit), stoppedInstances: make(map[[2]string]bool),
 		idle: idle.New(opt.Values),
 	}

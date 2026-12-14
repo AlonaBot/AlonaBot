@@ -3,7 +3,6 @@ package router
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -114,14 +113,12 @@ type Router struct {
 	dispatched     func(Dispatch)
 	dispatches     map[string]*dispatchState // 只在启用回调时分配，由 mu 保护。
 	preEvent       func(context.Context, *pb.Event) (*pb.EventPayload, bool, error)
-	messageConfig  func(context.Context, string, *pb.Event) (json.RawMessage, error)
-	profile        func(context.Context, string, *pb.Target) (string, bool, error)
+	profiles       profile.Reader
 	ensureActive   func(context.Context, string, int64) (func(), error)
 	requestTimeout time.Duration
 	adapters       *adapter.Registry
 	send           ServiceFunc
 	prepare        func(*pb.Event, Caller, *adapter.Definitions) (*pb.Event, error)
-	prefixes       func(context.Context, *pb.Target) ([]string, error)
 	buttons        func(context.Context, *pb.Event) (string, string, error)
 	intercept      func(context.Context, *pb.Event) bool
 	policy         CommandPolicy
@@ -154,15 +151,12 @@ type Router struct {
 
 // New 按显式的并发和队列限额创建路由器；限额由装配处从 tune.Values 传入。
 func New(opt Options) *Router {
-	if opt.Prefixes == nil {
-		opt.Prefixes = func(context.Context, *pb.Target) ([]string, error) { return []string{"/"}, nil }
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Router{messageContent: opt.MessageContent, trace: opt.Trace,
 		agent:    opt.Agent,
-		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, prefixes: opt.Prefixes, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
-		messageConfig: opt.MessageConfig, profile: opt.Profile, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
+		adapters: opt.Adapters, send: opt.Send, prepare: opt.Prepare, policy: opt.Policy, buttons: opt.Buttons, intercept: opt.Intercept, preEvent: opt.PreEvent,
+		profiles: opt.Profiles, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
 		concurrency: opt.Concurrency, queueEvents: opt.QueueEvents, queueBytes: opt.QueueBytes, global: opt.Global,
 		ctx: ctx, cancel: cancel, drained: make(chan struct{}),
 		continuations: opt.Continuations, dispatched: opt.Dispatched, metrics: opt.Metrics,

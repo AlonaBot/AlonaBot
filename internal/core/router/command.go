@@ -241,7 +241,7 @@ func commandHead(chain *pb.MessageChain, accountID string) string {
 // commandTokens 用目标会话最长匹配的命令前缀切分 text，返回路径 token 和该前缀。没有前缀匹配、前缀后紧跟空白、
 // 或首个 token 的 @账号名不是本 Adapter 账号时返回 nil token；首个 token 带 @本账号时去掉该后缀。读取前缀失败时返回错误。
 func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) ([]string, string, error) {
-	prefixes, err := r.prefixes(ctx, ev.GetTarget())
+	prefixes, err := r.profiles.CommandPrefixes(ctx, ev.GetTarget())
 	if err != nil {
 		return nil, "", fmt.Errorf("read platform for target %v: %w", ev.GetTarget(), err)
 	}

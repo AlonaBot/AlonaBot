@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/buttons"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
+	coreprofile "github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
@@ -46,7 +47,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		t.Fatal(err)
 	}
 	routes := router.New(router.Options{})
-	catalog := tool.New(store, routes, nil)
+	catalog := tool.New(store, routes, coreprofile.Reader{Store: store}, nil)
 	auth := adminauth.New(store.Admin, time.Now, &url.URL{Scheme: "http", Host: "localhost"}, dir)
 	handler := manage.New(manage.Options{Store: store, Router: routes, Tools: catalog, Components: offlineComponents{}}).Handler(auth)
 	request := func(method, path, body string) []byte {

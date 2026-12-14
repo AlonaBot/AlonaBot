@@ -107,7 +107,7 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 	if err := a.messages.OpenReplyStore(filepath.Join(dir, "runtime")); err != nil {
 		return nil, err
 	}
-	archive, err := history.Open(context.Background(), dir, profiles.ArchiveSettings)
+	archive, err := history.Open(context.Background(), dir, profiles)
 	if err != nil {
 		return nil, errors.Join(err, a.messages.Close())
 	}
@@ -166,8 +166,8 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
 		}})
 
-	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), MessageConfig: profiles.MessageConfig, Profile: profiles.Resolve, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
-		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, Prefixes: profiles.CommandPrefixes, CommandNames: a.policy.CommandNames,
+	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
+		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
 		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: a.mux.Call,
 		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
@@ -178,8 +178,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	// 2. 完成 Router 回调的目标，随后由消息服务拥有出站与回复观察。
 	hooks := hook.New(a.router, hook.Options{Prepare: a.media.PrepareIncoming, Restore: a.media.RestoreIncoming, AfterSendConcurrency: v.AfterSendConcurrency, AfterSendCapacity: v.AfterSendCapacity, RequestTimeout: v.RequestTimeout, AcquireActivity: acquireActivity})
 	a.hooks = hooks
-	messages := message.New(a.adapters, a.policy, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
-	messages.SetObserver(a.router.ObserveReply)
+	messages := message.New(a.adapters, a.router, a.policy, a.media.LeaseForSend, a.buttons.Issue, v.RequestTimeout, hooks)
 	messages.SetReply(profiles.ReplySettings)
 	messages.SetIncomingChain(a.media.PrepareIncomingChain)
 	messages.SetCheckSource(a.media.PrepareSendSource)
@@ -206,8 +205,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	// 1. 登记只有 Core 能提供的固定服务。
 	conversation.New(a.store.Conversation).Register(a.mux)
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
-	a.tools = tool.New(a.store, a.router, a.agentID)
-	a.tools.SetProfile(profiles.ToolProfile)
+	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
 	a.tools.Register(a.mux)
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: acquireActivity})
 	a.pubsub.Register(a.mux)
@@ -247,7 +245,7 @@ func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, en
 		onRun = harness.Scheduled
 	}
 	a.scheduler = scheduler.New(scheduler.Options{Trace: a.trace, OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
-	a.scheduler.Services(a.mux, a.router.PluginFor)
+	a.scheduler.Services(a.mux, a.router)
 
 	// 2. 调度服务就绪后，再让同进程套件触发任务。
 	if harness := a.harness; harness != nil {
@@ -262,7 +260,7 @@ func (a *assembly) assembleRuntime(v tune.Values, runtimeOptions runtime.Options
 	runtimeOptions.Router, runtimeOptions.Mux, runtimeOptions.Adapters = a.router, a.mux, a.adapters
 	runtimeOptions.Broker, runtimeOptions.Media, runtimeOptions.Messages = a.broker, a.media, a.messages
 	runtimeOptions.PubSub, runtimeOptions.Scheduler, runtimeOptions.Global = a.pubsub, a.scheduler, a.global
-	runtimeOptions.BootstrapProfiles = profiles.BootstrapProfiles
+	runtimeOptions.Profiles = profiles
 	runtimeOptions.CountWake = func(id, reason string) { a.metrics.Add(id, metrics.Kind("wake"), metrics.Reason(reason)) }
 	a.runtime = runtime.New(runtimeOptions)
 }

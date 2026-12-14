@@ -22,6 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -64,9 +65,8 @@ func TestMessageSummarySettings(t *testing.T) {
 	if err := registry.Add(platform); err != nil {
 		t.Fatal(err)
 	}
-	routes := router.New(router.Options{MessageContent: file.LogMessageContent, MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
-	sender := message.New(registry, policy.New(store), nil, nil, time.Minute, nil)
-	sender.SetObserver(routes.ObserveReply)
+	routes := router.New(router.Options{Profiles: profile.Reader{Store: store, Settings: file}, MessageContent: file.LogMessageContent, MenuStore: store, Concurrency: 1, QueueEvents: 1, QueueBytes: 1 << 20})
+	sender := message.New(registry, routes, policy.New(store), nil, nil, time.Minute, nil)
 	token, err := adminauth.InitToken(t.Context(), store.Admin, dir)
 	if err != nil {
 		t.Fatal(err)

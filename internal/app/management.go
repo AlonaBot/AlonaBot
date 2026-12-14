@@ -110,7 +110,6 @@ func (c *Core) managementSettings(ctx context.Context, managementReady <-chan st
 
 // bindManagementDebug 将调试请求和会话资源归还接到现有路由及消息服务。
 func (c *Core) bindManagementDebug(options *manage.Options) {
-	options.DebugEvent = c.assembly.router.DebugEvent
 	options.DebugCall = func(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 		if in.Target == wire.ServiceAdapterCheckMessage {
 			return c.assembly.messages.CheckForDebug(ctx, caller, in)
@@ -123,7 +122,6 @@ func (c *Core) bindManagementDebug(options *manage.Options) {
 		}
 		c.assembly.media.ReleaseSession(caller.SessionKey)
 	}
-	options.DebugMenu = c.assembly.router.DebugCommandMenu
 	options.DebugMedia = c.assembly.media.ReadDebugIncoming
 }
 

@@ -194,7 +194,7 @@ func (r *Router) commandMenu(ctx context.Context, instance adapter.Instance) ([]
 
 // commandMenuForTarget 按目标的前缀、配置文件与命令策略计算可发布的菜单项。
 func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Instance, target *pb.Target) ([]*pb.CommandMenuItem, error) {
-	prefixes, err := r.prefixes(ctx, target)
+	prefixes, err := r.profiles.CommandPrefixes(ctx, target)
 	if err != nil {
 		return nil, fmt.Errorf("read command menu prefixes for %s: %w", instance.InstanceID(), err)
 	}

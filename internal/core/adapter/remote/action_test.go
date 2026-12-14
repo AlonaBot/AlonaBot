@@ -31,7 +31,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: &eventSink{}})
 	mux := router.NewMux()
 	process.Services(mux)
-	service := message.New(registry, policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
+	service := message.New(registry, router.New(router.Options{}), policy.New(store), nil, nil, tune.Defaults().RequestTimeout, nil)
 	mux.Handle(wire.ServiceAction, service.Action)
 	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
 	spec.Handler = mux.For(caller)
