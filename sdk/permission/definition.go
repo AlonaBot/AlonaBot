@@ -55,7 +55,10 @@ func (d Definition) Names() []string { return []string{d.declaration.Name} }
 
 // Permission returns a route requirement for this platform permission.
 //
-//	p.Command("review").Permission(moderator.Permission()).Handle(review)
+//	moderator := permission.Platform("shop.moderator")
+//	p.Command("review").Permission(moderator.Permission()).Handle(func(c *sdk.CommandContext) error {
+//		return c.Reply("No pending reports.")
+//	})
 func (d Definition) Permission() Permission { return PermissionName(d.declaration.Name) }
 
 // Declaration returns an independent copy for adapter registration.

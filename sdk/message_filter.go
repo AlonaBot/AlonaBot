@@ -12,7 +12,9 @@ import (
 
 // Filter sets the message conditions Core checks before dispatching the route.
 //
-//	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(reply)
+//	p.OnMessage().Filter(event.MessageFilter{ToMe: true}).Handle(func(c *sdk.MessageContext) error {
+//		return c.Reply("Hello!")
+//	})
 //
 // The route's Rule callbacks run in the plugin process after Core dispatches it.
 // Registration rejects a second filter or a filter with no conditions.

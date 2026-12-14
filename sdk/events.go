@@ -87,7 +87,9 @@ type eventSettings[Self any] struct {
 
 // ID sets a stable route ID. An empty or duplicate ID fails registration.
 //
-//	p.On(event.MemberJoined).ID("greet").Handle(greet)
+//	p.On(event.MemberJoined).ID("greet").Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//		return c.Reply("Welcome " + e.MemberExternalUserID)
+//	})
 func (b *eventSettings[Self]) ID(id string) Self {
 	b.state.touch()
 	b.state.route.RouteID, b.state.idSet = id, true
@@ -96,7 +98,9 @@ func (b *eventSettings[Self]) ID(id string) Self {
 
 // Priority sets dispatch order within an event. Lower values run first.
 //
-//	p.On(event.MemberJoined).Priority(-1).Handle(greet)
+//	p.On(event.MemberJoined).Priority(-1).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//		return c.Reply("Welcome " + e.MemberExternalUserID)
+//	})
 func (b *eventSettings[Self]) Priority(priority int32) Self {
 	b.state.touch()
 	b.state.route.Priority = priority
@@ -105,7 +109,11 @@ func (b *eventSettings[Self]) Priority(priority int32) Self {
 
 // Rule appends checks in call order. All rules must match before dispatch.
 //
-//	p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).Handle(online)
+//	p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).
+//		Handle(func(c *sdk.AccountContext) error {
+//			c.Logger().Info("The bot is online.", "instance", c.Instance())
+//			return nil
+//		})
 func (b *eventSettings[Self]) Rule(rules ...Rule) Self {
 	b.state.touch()
 	b.state.route.rules = append(b.state.route.rules, rules...)
@@ -117,7 +125,10 @@ type conversationEventSettings[Self any] struct{ eventSettings[Self] }
 
 // Permission sets the actor permissions accepted by the route.
 //
-//	p.On(event.MemberJoined).Permission(permission.User).Handle(greet)
+//	p.On(event.MemberJoined).Permission(permission.User).
+//		Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
+//			return c.Reply("Welcome " + e.MemberExternalUserID)
+//		})
 func (b *conversationEventSettings[Self]) Permission(permission permissionapi.Permission) Self {
 	b.state.touch()
 	b.state.permission = &permission
@@ -167,7 +178,10 @@ func newConversationEventBuilder[C eventRouteContext, P any](state *eventBuilder
 
 // Continue runs the callback in a separate continuation with its original payload.
 //
-//	p.On(event.MemberJoined).Continue().Handle(greetLater)
+//	p.On(event.MemberJoined).Continue().
+//		Handle(func(c *sdk.ContinuationContext, e *message.MemberPayload) error {
+//			return c.Reply("Welcome " + e.MemberExternalUserID)
+//		})
 func (b *conversationEventBuilder[C, P]) Continue() *conversationEventBuilder[*ContinuationContext, P] {
 	b.state.continueRoute()
 	return newConversationEventBuilder[*ContinuationContext, P](b.state)
@@ -205,7 +219,7 @@ func newMessageEventBuilder[C eventRouteContext](state *eventBuilder) *messageEv
 
 // Continue runs the new-message callback in a separate continuation.
 //
-//	p.OnMessage().Continue().Handle(replyLater)
+//	p.OnMessage().Continue().Handle(func(c *sdk.ContinuationContext) error { return c.Reply("Hello!") })
 func (b *messageEventBuilder[C]) Continue() *messageEventBuilder[*ContinuationContext] {
 	b.state.continueRoute()
 	return newMessageEventBuilder[*ContinuationContext](b.state)
@@ -444,7 +458,7 @@ func (p *Plugin) OnMessage() *MessageBuilder {
 
 // OnMessage starts a new-message route in the subplugin's configuration scope.
 //
-//	sub.OnMessage().Handle(reply)
+//	sub.OnMessage().Handle(func(c *sdk.MessageContext) error { return c.Reply("Hello!") })
 //
 // See [Plugin.OnMessage] for more examples.
 func (s *SubPlugin) OnMessage() *MessageBuilder {
@@ -462,7 +476,11 @@ func (s *SubPlugin) OnMessage() *MessageBuilder {
 //
 // Use the typed payload to pass login metadata to your account audit handler.
 //
-//	p.OnAccount(event.BotOnline).ID("login-metadata").Handle(logAccountLogin)
+//	p.OnAccount(event.BotOnline).ID("login-metadata").
+//		Handle(func(c *sdk.AccountContext, e *message.BotOnlinePayload) error {
+//			c.Logger().Info("The bot is online.", "account", e.AccountID)
+//			return nil
+//		})
 //
 // See [Other events].
 //
@@ -473,7 +491,10 @@ func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuild
 
 // OnAccount starts an account event route in the subplugin's configuration scope.
 //
-//	sub.OnAccount(event.BotOffline).Handle(offline)
+//	sub.OnAccount(event.BotOffline).Handle(func(c *sdk.AccountContext) error {
+//		c.Logger().Info("The bot is offline.", "instance", c.Instance())
+//		return nil
+//	})
 //
 // See [Plugin.OnAccount] for more examples.
 func (s *SubPlugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {

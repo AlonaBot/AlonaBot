@@ -65,7 +65,11 @@ func (p *Plugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *P
 
 // PreEvent starts an incoming event hook in the subplugin's configuration scope.
 //
-//	sub.PreEvent(event.BotOnline).Handle(rewriteOnline)
+//	sub.PreEvent(event.BotOnline).Handle(func(c *sdk.AccountPreEventContext, e *message.BotOnlinePayload) (*message.BotOnlinePayload, error) {
+//		clean := *e
+//		clean.AccountDisplayName = strings.TrimSpace(e.AccountDisplayName)
+//		return &clean, nil
+//	})
 //
 // See [Plugin.PreEvent] for more examples.
 func (s *SubPlugin) PreEvent[P, R, O, A any](event interceptedEvent[P, R, O, A]) *PreEventBuilder[P, R, O, A] {
@@ -77,7 +81,12 @@ type PreEventBuilder[P, R, O, A any] struct{ route *hookRoute }
 
 // ID sets a stable hook ID. An empty or duplicate ID fails registration.
 //
-//	p.PreEvent(event.MessageCreated).ID("redact").Handle(redact)
+//	p.PreEvent(event.MessageCreated).ID("redact").
+//		Handle(func(c *sdk.PreEventContext, e *message.CreatedPayload) (*message.CreatedPayload, error) {
+//			clean := *e
+//			clean.Chain = message.Chain{message.Text("[redacted]")}
+//			return &clean, nil
+//		})
 func (b *PreEventBuilder[P, R, O, A]) ID(routeID string) *PreEventBuilder[P, R, O, A] {
 	b.route.touch()
 	b.route.id, b.route.idSet = routeID, true
@@ -86,7 +95,12 @@ func (b *PreEventBuilder[P, R, O, A]) ID(routeID string) *PreEventBuilder[P, R, 
 
 // Priority sets hook order. Lower values run first.
 //
-//	p.PreEvent(event.MessageCreated).Priority(-1).Handle(redact)
+//	p.PreEvent(event.MessageCreated).Priority(-1).
+//		Handle(func(c *sdk.PreEventContext, e *message.CreatedPayload) (*message.CreatedPayload, error) {
+//			clean := *e
+//			clean.Chain = message.Chain{message.Text("[redacted]")}
+//			return &clean, nil
+//		})
 func (b *PreEventBuilder[P, R, O, A]) Priority(priority int32) *PreEventBuilder[P, R, O, A] {
 	b.route.touch()
 	b.route.priority = priority

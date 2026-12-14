@@ -30,7 +30,10 @@ import (
 // Expose an optional stream to one other plugin.
 //
 //	p.RPCStream(rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/preview")).
-//		Access(rpc.AccessAllowlist, "reports-ui").Optional().Handle(streamPreview)
+//		Access(rpc.AccessAllowlist, "reports-ui").Optional().
+//			Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//				return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//			})
 //
 // See [Streaming RPC].
 //
@@ -41,7 +44,10 @@ func (p *Plugin) RPCStream[In, Delta, Out any](declaration rpc.Stream[In, Delta,
 
 // RPCStream starts registering a JSON service that emits acknowledged deltas.
 //
-//	sub.RPCStream(stream).Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	sub.RPCStream(stream).Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//		return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//	})
 //
 // See [Plugin.RPCStream] for more examples.
 func (s *SubPlugin) RPCStream[In, Delta, Out any](declaration rpc.Stream[In, Delta, Out]) *streamBuilder[In, Delta, Out] {
@@ -62,7 +68,11 @@ type streamBuilder[In, Delta, Out any] struct{ builder *rpcBuilder[In, Out] }
 
 // Access sets service access and copies the allowlist, as in Plugin.RPC.
 //
-//	p.RPCStream(stream).Access(rpc.AccessPublic).Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Access(rpc.AccessPublic).
+//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//		})
 func (b *streamBuilder[In, Delta, Out]) Access(a rpc.Access, ids ...string) *streamBuilder[In, Delta, Out] {
 	b.builder.Access(a, ids...)
 	return b
@@ -70,7 +80,11 @@ func (b *streamBuilder[In, Delta, Out]) Access(a rpc.Access, ids ...string) *str
 
 // Permission requires any of the specified permissions. A zero value clears them.
 //
-//	p.RPCStream(stream).Permission(permission.Admin).Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Permission(permission.Admin).
+//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//		})
 func (b *streamBuilder[In, Delta, Out]) Permission(required permissionapi.Permission) *streamBuilder[In, Delta, Out] {
 	b.builder.Permission(required)
 	return b
@@ -78,7 +92,11 @@ func (b *streamBuilder[In, Delta, Out]) Permission(required permissionapi.Permis
 
 // Priority sets discovery and execution order, with lower values first.
 //
-//	p.RPCStream(stream).Priority(10).Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Priority(10).
+//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//		})
 func (b *streamBuilder[In, Delta, Out]) Priority(priority int32) *streamBuilder[In, Delta, Out] {
 	b.builder.Priority(priority)
 	return b
@@ -86,7 +104,11 @@ func (b *streamBuilder[In, Delta, Out]) Priority(priority int32) *streamBuilder[
 
 // Reentrant permits reentry subject to Core access and depth checks.
 //
-//	p.RPCStream(stream).Reentrant().Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Reentrant().
+//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//		})
 func (b *streamBuilder[In, Delta, Out]) Reentrant() *streamBuilder[In, Delta, Out] {
 	b.builder.Reentrant()
 	return b
@@ -94,7 +116,11 @@ func (b *streamBuilder[In, Delta, Out]) Reentrant() *streamBuilder[In, Delta, Ou
 
 // Optional lets callers skip the method on Unavailable, DeadlineExceeded or NotFound.
 //
-//	p.RPCStream(stream).Optional().Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Optional().
+//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//		})
 func (b *streamBuilder[In, Delta, Out]) Optional() *streamBuilder[In, Delta, Out] {
 	b.builder.Optional()
 	return b
@@ -102,7 +128,10 @@ func (b *streamBuilder[In, Delta, Out]) Optional() *streamBuilder[In, Delta, Out
 
 // Handle binds the callback. Run resolves the delta schema, and each call has its own sequence.
 //
-//	p.RPCStream(stream).Handle(handle)
+//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
+//	p.RPCStream(stream).Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//		return ExportResult{}, emit(ExportProgress{Stage: "finished"})
+//	})
 func (b *streamBuilder[In, Delta, Out]) Handle(handler streamHandler[In, Delta, Out]) {
 	registration := b.builder.builder
 	registration.Scope.plugin.checkRegistration()

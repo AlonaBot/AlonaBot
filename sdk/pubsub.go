@@ -189,9 +189,13 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 
 // Subscribe starts registering a callback for a typed topic.
 //
-// Pass each update to your cache refresh handler.
+// Log the status of each changed ticket.
 //
-//	p.Subscribe(ticketsChanged).Handle(refreshTickets)
+//	ticketsChanged := pubsub.Topic[TicketStatus]("tickets-changed")
+//	p.Subscribe(ticketsChanged).Handle(func(c *sdk.SubscriptionContext, status TicketStatus) error {
+//		c.Logger().Info("A ticket changed.", "status", status.Status)
+//		return nil
+//	})
 //
 // Give a second subscriber on the same topic its own route ID.
 //
@@ -218,7 +222,11 @@ func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T]
 
 // Subscribe starts registering a callback owned by this subplugin.
 //
-//	sub.Subscribe(notes).Handle(onNote)
+//	notes := pubsub.Topic[Note]("notes")
+//	sub.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
+//		c.Logger().Info("A note arrived.", "note", note)
+//		return nil
+//	})
 //
 // See [Plugin.Subscribe] for topic and delivery requirements.
 func (s *SubPlugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T] {
@@ -276,7 +284,11 @@ func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscri
 
 // ID overrides the route ID, which defaults to the full event name.
 //
-//	p.Subscribe(notes).ID("log-notes").Handle(onNote)
+//	notes := pubsub.Topic[Note]("notes")
+//	p.Subscribe(notes).ID("log-notes").Handle(func(c *sdk.SubscriptionContext, note Note) error {
+//		c.Logger().Info("A note arrived.", "note", note)
+//		return nil
+//	})
 //
 // routeID must be nonempty and unique among the plugin's routes. Call ID before
 // Handle. Run reports changes made after Handle during registration.
@@ -291,7 +303,11 @@ func (s *subscriptionBuilder[T]) ID(routeID string) *subscriptionBuilder[T] {
 
 // Handle binds the callback and ends registration. An invocation has no actor or default target.
 //
-//	p.Subscribe(notes).Handle(onNote)
+//	notes := pubsub.Topic[Note]("notes")
+//	p.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
+//		c.Logger().Info("A note arrived.", "note", note)
+//		return nil
+//	})
 //
 // Run rejects missing, repeated and nil callbacks.
 func (s *subscriptionBuilder[T]) Handle(h func(*SubscriptionContext, T) error) {

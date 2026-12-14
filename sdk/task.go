@@ -63,7 +63,11 @@ func (p *Plugin) OnTask[T any](declaration task.Type[T]) *taskBuilder[T] {
 
 // OnTask starts registering a dynamic task owned by this subplugin.
 //
-//	sub.OnTask(reminder).Handle(remind)
+//	reminder := task.Task[ReminderArgs]("reminder")
+//	sub.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
+//		_, err := c.SendTo(args.Chat, message.Text(args.Text))
+//		return err
+//	})
 //
 // See [Plugin.OnTask] for task name and parameter requirements.
 func (s *SubPlugin) OnTask[T any](declaration task.Type[T]) *taskBuilder[T] {
@@ -129,7 +133,11 @@ func registerTask[T any](scope *pluginScope, t task.Type[T]) *taskBuilder[T] {
 
 // Handle binds the task callback and ends registration.
 //
-//	p.OnTask(reminder).Handle(remind)
+//	reminder := task.Task[ReminderArgs]("reminder")
+//	p.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
+//		_, err := c.SendTo(args.Chat, message.Text(args.Text))
+//		return err
+//	})
 //
 // Run reports a missing, repeated or nil handler when collecting the task.
 // See [Plugin.OnTask] for the requirements on T.

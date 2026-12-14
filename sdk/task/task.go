@@ -45,7 +45,10 @@ type Type[T any] internaldecl.Task[T]
 // Declare the argument type and register the handler during plugin construction.
 //
 //	reminder := task.Task[ReminderArgs]("reminder")
-//	p.OnTask(reminder).Handle(deliverReminder)
+//	p.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
+//		_, err := c.SendTo(args.Chat, message.Text(args.Text))
+//		return err
+//	})
 //
 // T must be a named package-level type that encodes a JSON object. name must
 // be unique within the plugin, at most 64 bytes, and start with a lowercase

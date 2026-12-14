@@ -49,7 +49,10 @@ func bindButtonHandler[C, T any](state *eventBuilder, handle func(C, T) error, c
 // Apply the clicker's permissions before running your confirmation handler in a continuation.
 //
 //	closeTicket := button.Button[string]("close-ticket")
-//	p.OnButton(closeTicket).Permission(permission.ChatAdmin).Continue().Handle(confirmCloseTicket)
+//	p.OnButton(closeTicket).Permission(permission.ChatAdmin).Continue().
+//		Handle(func(c *sdk.ContinuationContext, id string) error {
+//			return c.Reply("Close ticket " + id + "?")
+//		})
 //
 // See [Register buttons and click handlers].
 //
@@ -60,7 +63,8 @@ func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 
 // OnButton starts registering the signed click route for an action.
 //
-//	sub.OnButton(action).Handle(onClick)
+//	action := button.Button[string]("view-note")
+//	sub.OnButton(action).Handle(func(c *sdk.ButtonContext, id string) error { return c.Reply(id) })
 //
 // With no explicit permission, the click route inherits the subplugin's final default at registration.
 //
@@ -84,7 +88,10 @@ type buttonBuilder[T any] struct{ state *eventBuilder }
 
 // Permission sets the permissions accepted by the click route.
 //
-//	p.OnButton(action).Permission(permission.Admin).Handle(onClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Permission(permission.Admin).Handle(func(c *sdk.ButtonContext, id string) error {
+//		return c.Reply(id)
+//	})
 //
 // An explicit [permission.Anyone] clears the inherited requirement.
 func (b *buttonBuilder[T]) Permission(required permission.Permission) *buttonBuilder[T] {
@@ -95,7 +102,11 @@ func (b *buttonBuilder[T]) Permission(required permission.Permission) *buttonBui
 
 // Rule appends click checks in registration order.
 //
-//	p.OnButton(action).Rule(canClick).Handle(onClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Rule(func(c *sdk.RuleContext) (bool, error) { return c.IsGroup(), nil }).
+//		Handle(func(c *sdk.ButtonContext, id string) error {
+//			return c.Reply(id)
+//		})
 func (b *buttonBuilder[T]) Rule(rules ...Rule) *buttonBuilder[T] {
 	b.state.touch()
 	b.state.route.rules = append(b.state.route.rules, rules...)
@@ -104,7 +115,10 @@ func (b *buttonBuilder[T]) Rule(rules ...Rule) *buttonBuilder[T] {
 
 // Continue runs the click callback in a separate continuation.
 //
-//	p.OnButton(action).Continue().Handle(onContinuedClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Continue().Handle(func(c *sdk.ContinuationContext, id string) error {
+//		return c.Reply(id)
+//	})
 func (b *buttonBuilder[T]) Continue() *continuedButtonBuilder[T] {
 	b.state.continueRoute()
 	return &continuedButtonBuilder[T]{buttonBuilder: b}
@@ -124,7 +138,11 @@ type continuedButtonBuilder[T any] struct{ *buttonBuilder[T] }
 
 // Permission sets the permissions checked before starting the continuation.
 //
-//	p.OnButton(action).Continue().Permission(permission.Admin).Handle(onContinuedClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Continue().Permission(permission.Admin).
+//		Handle(func(c *sdk.ContinuationContext, id string) error {
+//			return c.Reply(id)
+//		})
 //
 // An explicit [permission.Anyone] clears the inherited requirement.
 func (b *continuedButtonBuilder[T]) Permission(required permission.Permission) *continuedButtonBuilder[T] {
@@ -134,7 +152,11 @@ func (b *continuedButtonBuilder[T]) Permission(required permission.Permission) *
 
 // Rule appends checks performed before the continuation starts.
 //
-//	p.OnButton(action).Continue().Rule(canClick).Handle(onContinuedClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Continue().Rule(func(c *sdk.RuleContext) (bool, error) { return c.IsGroup(), nil }).
+//		Handle(func(c *sdk.ContinuationContext, id string) error {
+//			return c.Reply(id)
+//		})
 func (b *continuedButtonBuilder[T]) Rule(rules ...Rule) *continuedButtonBuilder[T] {
 	b.buttonBuilder.Rule(rules...)
 	return b
@@ -142,7 +164,10 @@ func (b *continuedButtonBuilder[T]) Rule(rules ...Rule) *continuedButtonBuilder[
 
 // Handle binds the continuation context and the decoded button value.
 //
-//	p.OnButton(action).Continue().Handle(onContinuedClick)
+//	action := button.Button[string]("view-note")
+//	p.OnButton(action).Continue().Handle(func(c *sdk.ContinuationContext, id string) error {
+//		return c.Reply(id)
+//	})
 //
 // Run rejects a nil handler or repeated registrations for the same action.
 func (b *continuedButtonBuilder[T]) Handle(h func(*ContinuationContext, T) error) {
