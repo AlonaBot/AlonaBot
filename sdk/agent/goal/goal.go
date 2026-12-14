@@ -199,7 +199,12 @@ func Cancel(ctx context.Context, id string) (Goal, error) {
 
 // Checker declares a deterministic goal evaluation service.
 //
-//	p.AgentHook(goal.Checker, "invoice").Handle(checkInvoice)
+//	p.AgentHook(goal.Checker, "invoice").Handle(func(c *sdk.AgentHookContext, in goal.CheckerInput) (goal.Evaluation, error) {
+//		if len(in.Runs) == 0 || in.Runs[len(in.Runs)-1].Text != "$42.00" {
+//			return goal.Evaluation{Verdict: goal.NotMet, Reason: "The total is not $42.00 yet."}, nil
+//		}
+//		return goal.Evaluation{Verdict: goal.Met}, nil
+//	})
 //
 // Register during plugin construction. id must be nonempty and contain only
 // lowercase letters, digits, underscores or dots. The service name, including

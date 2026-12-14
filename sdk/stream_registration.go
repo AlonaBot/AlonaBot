@@ -126,7 +126,7 @@ func (b *streamBuilder[In, Delta, Out]) Handle(handler streamHandler[In, Delta, 
 		registration.DeltaSchemaID, registration.DeltaSchemaVersion = id, version
 
 		// 2. Reuse final-response encoding and bind the authenticated stream ID per call.
-		return b.builder.prepareJSON(func(c *RPCContext, in In) (Out, error) {
+		return b.builder.prepareJSON(func(c serviceView, in In) (Out, error) {
 			var zero Out
 			if err := registry.RequireCapability(c, rpc.CapabilityStream); err != nil {
 				return zero, err
@@ -158,7 +158,7 @@ func (b *streamBuilder[In, Delta, Out]) Handle(handler streamHandler[In, Delta, 
 				}
 				return err
 			}
-			return handler(c, in, emit)
+			return handler(&RPCContext{c}, in, emit)
 		})
 	}
 }

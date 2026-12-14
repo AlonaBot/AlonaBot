@@ -159,7 +159,7 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 		available, err := func() (bool, error) {
 			c, finish := rpcInvocation(scope, in, plugin, route.subID, request.GetContext())
 			defer finish()
-			return route.availableWhen(&AvailabilityContext{callContext{c}, sessionView{c}})
+			return route.availableWhen(&AvailabilityContext{serviceView{callContext{c}, sessionView{c}}})
 		}()
 		if err != nil {
 			var public *Error

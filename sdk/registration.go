@@ -20,7 +20,7 @@ type serviceRoute struct {
 	SubID      string
 	Descriptor *pb.RouteDescriptor
 	// Invoke calls finish as the user's handler returns, before encoding the result.
-	Invoke func(ctx *RPCContext, payload []byte, finish func()) ([]byte, error)
+	Invoke func(ctx serviceView, payload []byte, finish func()) ([]byte, error)
 }
 
 // toolDeclaration binds a tool name to the function that resolves its schemas at collection.
@@ -56,7 +56,7 @@ type serviceRegistration struct {
 }
 
 // route freezes service schemas, permissions, access and the invocation callback.
-func (b *serviceRegistration) route(inputID, outputID string, inputVersion, outputVersion uint32, invoke func(*RPCContext, []byte, func()) ([]byte, error)) serviceRoute {
+func (b *serviceRegistration) route(inputID, outputID string, inputVersion, outputVersion uint32, invoke func(serviceView, []byte, func()) ([]byte, error)) serviceRoute {
 	access := pb.ServiceAccess_SERVICE_ACCESS_UNSPECIFIED
 	switch b.Access {
 	case registry.AccessPrivate:

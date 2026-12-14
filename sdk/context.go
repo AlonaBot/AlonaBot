@@ -94,15 +94,23 @@ type RuleContext struct {
 	incomingText
 }
 
-// AvailabilityContext exposes caller and session identity when Core lists
-// commands and rechecks availability before dispatch. Checks should be read-only.
-type AvailabilityContext struct {
+// serviceView shares caller and session identity across service callbacks.
+type serviceView struct {
 	callContext
 	sessionView
 }
 
-// RPCContext exposes the direct caller and any inherited chat identity during an RPC handler.
-type RPCContext struct{ conversationContext }
+// RPCContext exposes caller identity, inherited chat identity and reentry status
+// to unary and streaming RPC handlers. Return results to the caller for delivery.
+type RPCContext struct{ serviceView }
+
+// AgentHookContext exposes the caller and inherited chat identity to Agent
+// hooks, goal checkers and observers.
+type AgentHookContext struct{ serviceView }
+
+// AvailabilityContext exposes caller and session identity when Core lists
+// commands and rechecks availability before dispatch. Checks should be read-only.
+type AvailabilityContext struct{ serviceView }
 
 // ToolContext exposes caller identity and any inherited chat during a tool callback.
 type ToolContext struct{ conversationContext }
@@ -142,6 +150,7 @@ var (
 	_ context.Context = (*RuleContext)(nil)
 	_ context.Context = (*AvailabilityContext)(nil)
 	_ context.Context = (*RPCContext)(nil)
+	_ context.Context = (*AgentHookContext)(nil)
 	_ context.Context = (*ToolContext)(nil)
 	_ context.Context = (*TaskContext)(nil)
 	_ context.Context = (*SubscriptionContext)(nil)
@@ -424,6 +433,12 @@ func (c sessionView) Session() string { return c.source.Session() }
 //	instance := c.Instance()
 func (c sessionView) Instance() string { return c.source.Instance() }
 
+// AdapterID returns the platform ID of the trusted default adapter, or an empty string when the call has no target.
+// Use [CommandContext.Adapter] or [EventContext.Adapter] for platform actions.
+//
+//	platform := c.AdapterID()
+func (c sessionView) AdapterID() string { return c.source.AdapterID() }
+
 // ChatType returns the trusted chat type, or message.ChatUnspecified when it is absent.
 //
 //	isChannel := c.ChatType() == message.ChatChannel
@@ -536,17 +551,10 @@ func (c *AccountPreEventContext) StopPropagation() { c.call.StopPropagation() }
 //	instance := c.Instance()
 func (c accountContext) Instance() string { return c.call.event.GetAdapterInstanceId() }
 
-// Caller returns the requesting plugin's ID, or an empty string for a direct Core call.
+// Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
 //
 //	caller := c.Caller()
-//
-// See [Commands].
-//
-// [Commands]: https://alonabot.github.io/en/docs/tutorial/commands
-func (c *AvailabilityContext) Caller() string { return c.call.Caller() }
-
-// Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
-func (c *RPCContext) Caller() string { return c.call.Caller() }
+func (c serviceView) Caller() string { return c.call.Caller() }
 
 // Caller returns the direct caller's plugin ID supplied by Core.
 func (c *ToolContext) Caller() string { return c.call.Caller() }

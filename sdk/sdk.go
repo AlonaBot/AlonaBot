@@ -11,8 +11,10 @@
 // [CommandGroup] shares command paths and permissions.
 //
 // [CommandContext] and [EventContext] expose incoming chats and events.
-// [RPCContext] and [ToolContext] expose the direct caller and any inherited
-// chat. Use these context values while the callback is running. For Core
+// [RPCContext], [AgentHookContext] and [ToolContext] expose the direct caller
+// and any inherited chat identity. RPC handlers return results to the caller
+// for delivery. Agent hooks and observers receive [AgentHookContext].
+// Use these context values while the callback is running. For Core
 // calls in startup background work, use [Plugin.OnActivated].
 //
 // A command can use Reply to send immediately or return [message.Content]
@@ -117,6 +119,9 @@ func (c *invocation) Session() string {
 
 // Instance returns the default target's adapter instance ID, or an empty string.
 func (c *invocation) Instance() string { return c.target().GetAdapterInstanceId() }
+
+// AdapterID returns the platform ID of the trusted target's adapter, or an empty string without a target.
+func (c *invocation) AdapterID() string { return c.target().GetAdapterId() }
 
 // target uses the event's target if there is an event, otherwise the inherited default target.
 func (c *invocation) target() *pb.Target {

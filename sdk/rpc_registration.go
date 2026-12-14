@@ -53,7 +53,7 @@ type rpcHandler[In, Out any] = func(*RPCContext, In) (Out, error)
 // rpcBuilder collects service settings and binds the typed handler.
 type rpcBuilder[In, Out any] struct {
 	builder *serviceRegistration
-	handler rpcHandler[In, Out]
+	handler func(serviceView, In) (Out, error)
 }
 
 // registerRPC adds a typed RPC builder to the shared service registry.
@@ -84,7 +84,7 @@ func registerRPC[In, Out any](scope *pluginScope, declaration rpc.Method[In, Out
 }
 
 // prepareJSON binds the callback and validators for the service's generated schemas.
-func (s *rpcBuilder[In, Out]) prepareJSON(handler rpcHandler[In, Out]) (serviceRoute, error) {
+func (s *rpcBuilder[In, Out]) prepareJSON(handler func(serviceView, In) (Out, error)) (serviceRoute, error) {
 	if handler == nil {
 		return serviceRoute{}, errors.New("handler is nil")
 	}
@@ -113,7 +113,7 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler rpcHandler[In, Out]) (serviceR
 	}
 
 	// 2. End the parent call as the handler returns, before encoding its result.
-	return b.route(inputID, outputID, inputVersion, outputVersion, func(c *RPCContext, data []byte, finish func()) ([]byte, error) {
+	return b.route(inputID, outputID, inputVersion, outputVersion, func(c serviceView, data []byte, finish func()) ([]byte, error) {
 		if err := registry.ValidateJSON(inputSchema, data); err != nil {
 			return nil, &Error{Code: errcode.InvalidArgument, Message: "invalid service input"}
 		}
@@ -140,7 +140,7 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler rpcHandler[In, Out]) (serviceR
 }
 
 // prepareProto binds the callback to its Protobuf message contract.
-func (s *rpcBuilder[In, Out]) prepareProto(handler rpcHandler[In, Out]) (serviceRoute, error) {
+func (s *rpcBuilder[In, Out]) prepareProto(handler func(serviceView, In) (Out, error)) (serviceRoute, error) {
 	b := s.builder
 	if handler == nil {
 		return serviceRoute{}, errors.New("handler is nil")
@@ -150,7 +150,7 @@ func (s *rpcBuilder[In, Out]) prepareProto(handler rpcHandler[In, Out]) (service
 	}
 
 	input, output := registry.NewMessage[In](), registry.NewMessage[Out]()
-	return b.route(validate.SchemaID(input), validate.SchemaID(output), registry.SchemaVersion, registry.SchemaVersion, func(c *RPCContext, data []byte, finish func()) ([]byte, error) {
+	return b.route(validate.SchemaID(input), validate.SchemaID(output), registry.SchemaVersion, registry.SchemaVersion, func(c serviceView, data []byte, finish func()) ([]byte, error) {
 		// 1. Decode the message before calling the handler.
 		input := registry.NewMessage[In]()
 		if err := proto.Unmarshal(data, input); err != nil {
@@ -201,6 +201,15 @@ func (s *rpcBuilder[In, Out]) Permission(required permissionapi.Permission) *rpc
 //
 // Missing, duplicate and nil handlers fail when Run collects the plugin.
 func (s *rpcBuilder[In, Out]) Handle(handler rpcHandler[In, Out]) {
+	if handler == nil {
+		s.bind(nil)
+		return
+	}
+	s.bind(func(c serviceView, in In) (Out, error) { return handler(&RPCContext{c}, in) })
+}
+
+// bind records the callback for validation when the plugin starts.
+func (s *rpcBuilder[In, Out]) bind(handler func(serviceView, In) (Out, error)) {
 	s.builder.Scope.plugin.checkRegistration()
 	s.builder.Handles++
 	s.handler = handler

@@ -80,7 +80,7 @@ func registerConfigOptions(scope *pluginScope, serviceName string, fn func(conte
 		}
 
 		// 2. Validate both sides of the callback through the existing RPC envelope.
-		route := b.route(validate.OptionsQuerySchemaID, validate.OptionsPageSchemaID, registry.SchemaVersion, registry.SchemaVersion, func(c *RPCContext, data []byte, finish func()) ([]byte, error) {
+		route := b.route(validate.OptionsQuerySchemaID, validate.OptionsPageSchemaID, registry.SchemaVersion, registry.SchemaVersion, func(c serviceView, data []byte, finish func()) ([]byte, error) {
 			if err := registry.ValidateJSON(inputSchema, data); err != nil {
 				return nil, errors.Join(errcode.InvalidArgument.New("invalid options query"), err)
 			}
