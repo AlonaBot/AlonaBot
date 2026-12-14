@@ -53,6 +53,7 @@ type Info struct {
 	InputSchema       json.RawMessage // Raw JSON input schema.
 	Policy            Policy
 	Effect            Effect
+	AlwaysVisible     bool // Show the full definition to the model now; false defers it for this call.
 }
 
 // List returns the tools visible to the caller, sorted by full name.
@@ -78,7 +79,7 @@ func List(ctx context.Context) ([]Info, error) {
 		default:
 			return nil, &errcode.Error{Code: errcode.Internal, Message: fmt.Sprintf("unexpected tool policy %d for %q", entry.GetPolicy(), entry.GetName())}
 		}
-		tools = append(tools, Info{Name: entry.GetName(), Description: entry.GetDescription(), InputSchema: json.RawMessage(entry.GetInputSchemaJson()), Policy: policy, Effect: Effect(entry.GetEffect())})
+		tools = append(tools, Info{Name: entry.GetName(), Description: entry.GetDescription(), InputSchema: json.RawMessage(entry.GetInputSchemaJson()), Policy: policy, Effect: Effect(entry.GetEffect()), AlwaysVisible: entry.GetAlwaysVisible()})
 	}
 	return tools, nil
 }

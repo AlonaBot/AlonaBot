@@ -25,8 +25,9 @@ func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Ca
 
 	// 1. 派生可信附件与独立工具请求，保留父调用的根、范围与路由链。
 	invocation := &router.Invocation{
-		ToolCall: true,
-		PluginID: destination.PluginID, RouteID: route.GetRouteId(), Event: parent.Event, DefaultTarget: parent.DefaultTarget,
+		ToolCall:               true,
+		CheckingToolVisibility: parent.CheckingToolVisibility,
+		PluginID:               destination.PluginID, RouteID: route.GetRouteId(), Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		ProfileID: parent.ProfileID, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
 		Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root,
 	}

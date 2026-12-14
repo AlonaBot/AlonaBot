@@ -3,6 +3,8 @@ syntax = "proto3";
 
 package alonabot.v1;
 
+import "alonabot/v1/invocation.proto";
+
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
 
 // ToolPolicy 列出工具的调用策略。
@@ -32,6 +34,13 @@ enum ToolAccess {
   TOOL_ACCESS_PUBLIC = 3;
 }
 
+// ToolVisibility 声明模型何时直接看到工具定义，未指定时延后加载。
+enum ToolVisibility {
+  TOOL_VISIBILITY_UNSPECIFIED = 0;
+  TOOL_VISIBILITY_ALWAYS = 1;
+  TOOL_VISIBILITY_CONDITIONAL = 2;
+}
+
 // ToolSpec 声明工具的稳定名称、输入 Schema 与访问策略。
 message ToolSpec {
   // 给模型的说明。
@@ -49,6 +58,7 @@ message ToolSpec {
   repeated string allowlist_plugin_ids = 7;
   // 显式允许受控回调重入。
   bool reentrant = 8;
+  ToolVisibility visibility = 9;
 }
 
 // ToolInfo 返回调用者可见工具的描述与生效策略。
@@ -60,6 +70,19 @@ message ToolInfo {
   // 目录中仅返回 ALLOW 或 CONFIRM。
   ToolPolicy policy = 4;
   ToolEffect effect = 5;
+  // 本次调用是否直接向模型提供完整定义。
+  bool always_visible = 6;
+}
+
+// ToolVisibilityRequest 按提供方批量查询条件工具。
+message ToolVisibilityRequest {
+  InvocationContext context = 1;
+  repeated string route_ids = 2;
+}
+
+// ToolVisibilityResponse 按请求顺序返回常驻可见判断。
+message ToolVisibilityResponse {
+  repeated bool always_visible = 1;
 }
 
 // ToolListRequest 请求调用插件可调用的工具目录。

@@ -541,6 +541,8 @@ func registerTool(route *pb.RouteDescriptor) error {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q description must be 1 to %d bytes", name, maxToolDescriptionBytes)
 	case spec.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_ALLOW && spec.GetDefaultPolicy() != pb.ToolPolicy_TOOL_POLICY_CONFIRM:
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid default policy", name)
+	case !knownEnum(spec.GetVisibility()):
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid visibility %d", name, spec.GetVisibility())
 	case !knownEnum(spec.GetEffect()):
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid effect %d", name, spec.GetEffect())
 	}

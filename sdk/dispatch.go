@@ -128,6 +128,56 @@ func businessHandler(reg *registration) wire.Handler {
 	}
 }
 
+// toolVisibility evaluates only the requested routes, preserving their order and subplugin scopes.
+func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, routes map[string]toolRoute) (response wire.Response) {
+	request := &pb.ToolVisibilityRequest{}
+	if err := decodeInvocation(in.Payload, request); err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("tool visibility callback panicked", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "tool visibility callback panicked")
+		}
+	}()
+
+	result := &pb.ToolVisibilityResponse{}
+	for _, id := range request.GetRouteIds() {
+		if err := ctx.Err(); err != nil {
+			code := pb.ErrorCode_ERROR_CODE_CANCELLED
+			if errors.Is(err, context.DeadlineExceeded) {
+				code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+			}
+			return dispatchError(code, err.Error())
+		}
+
+		route := routes[id]
+		if route.visibleWhen == nil {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("route %q has no visibility callback", id))
+		}
+		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.SubID})
+		visible, err := func() (bool, error) {
+			c, finish := rpcInvocation(scope, in, plugin, route.SubID, request.GetContext())
+			defer finish()
+			return route.visibleWhen(&VisibilityContext{serviceView{callContext{c}, sessionView{c}}})
+		}()
+		if err != nil {
+			var public *Error
+			if errors.As(err, &public) {
+				return dispatchError(pb.ErrorCode(public.Code), public.Message)
+			}
+			slog.Error("tool visibility check failed", "route_id", id, "error", err)
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "tool visibility check failed")
+		}
+		result.AlwaysVisible = append(result.AlwaysVisible, visible)
+	}
+	payload, err := registry.EncodeProtoPayload(result)
+	if err != nil {
+		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
+	}
+	return wire.Response{Payload: payload}
+}
+
 // commandAvailability evaluates only the requested routes, preserving their order and subplugin scopes.
 func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, commands map[string]command) (response wire.Response) {
 	request := &pb.CommandAvailabilityRequest{}
