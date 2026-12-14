@@ -5,4 +5,4 @@
 - Plugins can attach media to `llm.Generate`, `agent.Run` and their streaming variants. The SDK grants read access to the current `@agent`. Media processing requires a compatible Agent.
 - Plugins can register `BeforeCompact` to contribute summary guidance and `AfterCompact` to observe published checkpoints. A compatible Agent dispatches these hooks.
 - Core can archive messages per profile. Archiving is off by default. Once enabled, all installed plugins can read the shared archive and per-chat write failure summaries through `sdk/history`. Plugins can request history from supported adapters and inspect coverage and completeness on `history.Page`. Administrators can clear archived content for the current chat.
-- Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands.
+- Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands, and the management API returns `dynamic_availability` for each command in the policy response.

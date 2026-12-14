@@ -78,18 +78,19 @@ type invalidCommandName struct {
 	Reason  string   `json:"reason"`
 }
 type commandPolicy struct {
-	RouteID          string               `json:"route_id"`
-	Match            string               `json:"match"`
-	Regex            string               `json:"regex,omitempty"`
-	Patterns         []string             `json:"patterns,omitempty"`
-	IgnoreCase       bool                 `json:"ignore_case,omitempty"`
-	Descriptions     map[string]string    `json:"descriptions,omitempty"`
-	Enabled          bool                 `json:"enabled"`
-	Permissions      []string             `json:"permissions"`
-	DeclaredNames    [][]string           `json:"declared_names"`
-	EffectiveNames   [][]string           `json:"effective_names"`
-	HasNamesOverride bool                 `json:"has_names_override"`
-	InvalidNames     []invalidCommandName `json:"invalid_names"`
+	RouteID             string               `json:"route_id"`
+	Match               string               `json:"match"`
+	Regex               string               `json:"regex,omitempty"`
+	Patterns            []string             `json:"patterns,omitempty"`
+	IgnoreCase          bool                 `json:"ignore_case,omitempty"`
+	Descriptions        map[string]string    `json:"descriptions,omitempty"`
+	Enabled             bool                 `json:"enabled"`
+	DynamicAvailability bool                 `json:"dynamic_availability"`
+	Permissions         []string             `json:"permissions"`
+	DeclaredNames       [][]string           `json:"declared_names"`
+	EffectiveNames      [][]string           `json:"effective_names"`
+	HasNamesOverride    bool                 `json:"has_names_override"`
+	InvalidNames        []invalidCommandName `json:"invalid_names"`
 }
 type commandReference struct {
 	PluginID string `json:"plugin_id"`
@@ -237,13 +238,14 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 		}
 		spec := route.GetCommand()
 		view := commandPolicy{
-			RouteID:        route.GetRouteId(),
-			Match:          commandMatchName(spec.GetMatch()),
-			Enabled:        enabled,
-			Permissions:    permissions,
-			DeclaredNames:  [][]string{},
-			EffectiveNames: [][]string{},
-			InvalidNames:   []invalidCommandName{},
+			RouteID:             route.GetRouteId(),
+			Match:               commandMatchName(spec.GetMatch()),
+			Enabled:             enabled,
+			DynamicAvailability: spec.GetDynamicAvailability(),
+			Permissions:         permissions,
+			DeclaredNames:       [][]string{},
+			EffectiveNames:      [][]string{},
+			InvalidNames:        []invalidCommandName{},
 		}
 		switch spec.GetMatch() {
 		case pb.CommandMatch_COMMAND_MATCH_REGEX:
