@@ -19,25 +19,21 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // Caller executes an adapter action and returns its raw JSON result.
+// *sdk.CommandContext and *sdk.AdapterClient satisfy Caller.
 type Caller interface {
 	CallAction(to string, name string, version uint32, params any) (json.RawMessage, error)
 }
-
-var (
-	_ Caller = (*sdk.CommandContext)(nil)
-	_ Caller = (*Client)(nil)
-	_ Caller = (*sdk.AdapterClient)(nil)
-)
 
 // Client calls actions independently of any handler. It keeps the cancellation and deadline of its creation context and uses the active Session for each call.
 type Client struct {
 	ctx context.Context
 }
+
+var _ Caller = (*Client)(nil)
 
 // NewClient creates a background action client.
 //

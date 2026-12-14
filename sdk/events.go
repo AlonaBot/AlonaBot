@@ -153,6 +153,11 @@ type conversationEventBuilder[C eventRouteContext, P any] struct {
 	conversationEventSettings[*conversationEventBuilder[C, P]]
 }
 
+var (
+	_ RouteBuilder[*EventBuilder[*message.MemberPayload]]                                   = (*EventBuilder[*message.MemberPayload])(nil)
+	_ RouteBuilder[*conversationEventBuilder[*ContinuationContext, *message.MemberPayload]] = (*conversationEventBuilder[*ContinuationContext, *message.MemberPayload])(nil)
+)
+
 // newConversationEventBuilder binds a callback context to the shared state.
 func newConversationEventBuilder[C eventRouteContext, P any](state *eventBuilder) *conversationEventBuilder[C, P] {
 	b := &conversationEventBuilder[C, P]{}
@@ -185,6 +190,11 @@ type MessageBuilder = messageEventBuilder[*MessageContext]
 type messageEventBuilder[C eventRouteContext] struct {
 	conversationEventSettings[*messageEventBuilder[C]]
 }
+
+var (
+	_ RouteBuilder[*MessageBuilder]                            = (*MessageBuilder)(nil)
+	_ RouteBuilder[*messageEventBuilder[*ContinuationContext]] = (*messageEventBuilder[*ContinuationContext])(nil)
+)
 
 // newMessageEventBuilder binds a new-message callback context to the shared state.
 func newMessageEventBuilder[C eventRouteContext](state *eventBuilder) *messageEventBuilder[C] {

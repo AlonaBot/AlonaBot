@@ -86,6 +86,8 @@ func (s *SubPlugin) BeforeSend() *BeforeSendBuilder {
 // BeforeSendBuilder registers a hook that can rewrite or reject an outgoing message.
 type BeforeSendBuilder struct{ route *hookRoute }
 
+var _ Builder[func(*BeforeSendContext, string, message.Chain) (message.Chain, error)] = (*BeforeSendBuilder)(nil)
+
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //
 //	p.BeforeSend().ID("rewrite").Handle(rewrite)
@@ -152,6 +154,8 @@ func (s *SubPlugin) AfterSend() *AfterSendBuilder {
 
 // AfterSendBuilder registers a hook that observes an outgoing result.
 type AfterSendBuilder struct{ route *hookRoute }
+
+var _ Builder[func(*AfterSendContext, string, *message.SendResult, error) error] = (*AfterSendBuilder)(nil)
 
 // ID sets a stable hook route ID. Registration rejects an empty or duplicate ID.
 //

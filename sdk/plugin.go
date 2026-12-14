@@ -92,6 +92,11 @@ type Plugin struct {
 	errs            []error
 }
 
+var (
+	_ Router = (*Plugin)(nil)
+	_ Scope  = (*Plugin)(nil)
+)
+
 type pluginScope struct {
 	plugin   *Plugin
 	subID    string
