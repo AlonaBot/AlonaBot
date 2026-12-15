@@ -3,7 +3,7 @@
 本目录说明开发环境、命令、代码生成与验证方法，面向要构建、调试或提交 Core、SDK 与官方组件改动的贡献者。
 更新时机：工具链、生成流程、CI 或验证方式变化时。
 
-从源码运行一个插件，再按改动范围进入 Core、SDK、Adapter、Agent 或 WebUI。贡献流程见[贡献指南](../../../CONTRIBUTING.zh-CN.md)，模块与数据所有者见[架构地图](../architecture/README.md)；管理端点与运行机制见[管理参考](../../reference/management/README.md)，组件作者的 SDK 契约见[SDK 参考](../../reference/sdk/README.md)。
+从源码运行一个插件，再按改动范围进入 Core、SDK、Adapter、Agent 或 WebUI。贡献流程见[贡献指南](../../../CONTRIBUTING.zh-CN.md)，模块与数据所有者见[架构地图](../architecture/README.md)；管理端点与运行机制见[管理参考](../../reference/management/README.md)，组件作者的 SDK 用法见[组件开发文档](https://alonabot.github.io/docs/tutorial/project)。
 
 ## 本目录
 

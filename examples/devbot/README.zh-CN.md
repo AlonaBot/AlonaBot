@@ -124,7 +124,7 @@ printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonab
 
 这会重启插件并追加 startup 记录，`<data_dir>/dev/bin/run-*/` 下当前二进制的内容和修改时间保持不变。只改一个 Adapter 实例的设置时，只重启该实例。schema、i18n、源码、嵌入资源、manifest、go.mod/go.sum 的变化会触发重新构建；编译失败保留当前进程。
 
-轮询间隔由 `DEV_RELOAD_POLL` 控制，可用 `--args DEV_RELOAD_POLL=1s` 调整，见[调优参数](../../docs/reference/management/tuning.md)。
+轮询间隔由 `DEV_RELOAD_POLL` 控制，可用 `--args DEV_RELOAD_POLL=1s` 调整，见[调优参数](../../docs/reference/management/access/tuning.md)。
 
 ## 同进程调试
 

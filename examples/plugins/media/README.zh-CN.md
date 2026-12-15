@@ -69,4 +69,4 @@ go run ./cmd/alonabot build examples/plugins/media --out /tmp/alonabot-media
 
 ## 把文字渲染成卡片
 
-配置 [Core 渲染服务](../../../docs/reference/management/render-settings.md) 后，发送 `/render 你好`。插件用 `html/template` 转义输入，将 `embed.FS` 中的样式和图片交给渲染服务，然后回复卡片图片。没有配置渲染服务或 token 不对时，命令会提示检查 Core 设置。
+配置 [Core 渲染服务](../../../docs/reference/management/access/settings.md#渲染服务设置) 后，发送 `/render 你好`。插件用 `html/template` 转义输入，将 `embed.FS` 中的样式和图片交给渲染服务，然后回复卡片图片。没有配置渲染服务或 token 不对时，命令会提示检查 Core 设置。

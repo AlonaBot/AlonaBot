@@ -16,8 +16,8 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 - 编码规范：`docs/agent/standards/` 下按主题一页，例如注释写法 [comments.md](../../../docs/agent/standards/comments.md)、测试提交 [tests.md](../../../docs/agent/standards/tests.md)、限额与可调参数 [error-handling.md](../../../docs/agent/standards/error-handling.md)、程序输出与日志 [logging-output.md](../../../docs/agent/standards/logging-output.md)。
 - 领域术语：[术语表](../../../docs/agent/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
 - 验证范围选择：[验证改动](../../../docs/agent/development/verification.md)；CI 触发范围：[GitHub Actions](../../../docs/agent/development/github-actions.md)（以 `.github/workflows/ci.yml` 为准）；生成、环境与依赖审批：`docs/agent/development/` 下对应页面；版本迁移：[升级到 v0.6](../../../docs/agent/development/upgrade-v0.6.md)。
-- 管理 API 与运行管理：[`docs/reference/management/`](../../../docs/reference/management)；管理认证与登录：[管理认证](../../../docs/reference/management/authentication.md)；调优参数缺省值：[`internal/tune/params.go`](../../../internal/tune/params.go)，文档写参数名并链接[调优参数](../../../docs/reference/management/tuning.md)。
-- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；SDK、消息与 Agent 契约：[`docs/reference/sdk/`](../../../docs/reference/sdk)、[`docs/reference/message/`](../../../docs/reference/message)、[`docs/reference/agent/`](../../../docs/reference/agent)。
+- 管理 API 与运行管理：[`docs/reference/management/`](../../../docs/reference/management)；管理认证与登录：[管理认证](../../../docs/reference/management/access/authentication.md)；调优参数缺省值：[`internal/tune/params.go`](../../../internal/tune/params.go)，文档写参数名并链接[调优参数](../../../docs/reference/management/access/tuning.md)。
+- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)与 `sdk/` 下各声明的 go doc 注释，本仓库不另写 SDK 用法页；Core 侧的消息与 Agent 契约：[`docs/reference/message/`](../../../docs/reference/message)、[`docs/reference/agent/`](../../../docs/reference/agent)。
 - 打包与发布：[发行维护](../../../docs/agent/releasing.md)。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。

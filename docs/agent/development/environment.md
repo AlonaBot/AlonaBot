@@ -32,7 +32,7 @@ bin/alonabot run ./examples/plugins/lifecycle --data-dir ./data
 
 在同一个终端输入 `/ping`，预期回复 `pong`；Ctrl-C 正常停止。
 
-要并行运行多个 Core，为每个实例选择独立数据目录与监听端口。首次管理认证和监听设置见[管理认证](../../reference/management/authentication.md)与[HTTP 入口与路由](../../reference/management/http-entry.md)。
+要并行运行多个 Core，为每个实例选择独立数据目录与监听端口。首次管理认证和监听设置见[管理认证](../../reference/management/access/authentication.md)与[HTTP 入口与路由](../../reference/management/access/settings.md#http-入口与路由)。
 
 示例的 `/ping` 已显式调用 `.Menu()`，支持菜单的 Adapter 自动按聊天发布；未标记命令仍可调用。手动接管见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
 

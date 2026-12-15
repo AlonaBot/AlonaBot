@@ -46,6 +46,12 @@ type botBuilder[I Instance] struct {
 // are reported by Start or Run. When using Instance with Run, call Listen
 // to receive messages through QQ webhooks or OneBot 11 reverse WebSockets.
 //
+// Startup checks the resource manifest's role and platform. With an account
+// schema, it applies defaults, expands complete ${NAME} references in declared
+// fields and their child values, then validates the account configuration;
+// unknown fields pass through unchanged. Without a schema the configuration is
+// used as supplied.
+//
 // See https://alonabot.github.io/en/docs/develop/adapter.
 func NewBot[I Instance](a Adapter[I]) *botBuilder[I] { return &botBuilder[I]{adapter: a} }
 

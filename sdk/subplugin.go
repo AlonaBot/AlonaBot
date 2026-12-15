@@ -64,10 +64,14 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 //	sub := p.Sub("notes").Permission(permission.Admin)
 //	sub.OnButton(action).Handle(func(c *sdk.ButtonContext, id string) error { return c.Reply(id) })
 //
-// Registration uses the final default. An explicit route permission, including
-// permission.Anyone, takes precedence. Command groups can set closer defaults.
-// Event routes and services use their own declarations. Scheduled tasks have
-// no actor permission requirement.
+// Registration uses the final default, so calling Permission before or after
+// registering routes gives the same result. An explicit route permission,
+// including permission.Anyone, takes precedence; nested command groups use the
+// closest explicit group permission. Core admits a button click by the
+// clicker's permissions, and without a default a button route that omits
+// Permission accepts every clicker. Event routes and services use their own
+// declarations. Account events and scheduled tasks have no actor permission
+// requirement.
 // Hook declarations carry this default, and Core runs Hooks without checking it.
 //
 // See [Subplugin permissions].

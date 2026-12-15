@@ -3,7 +3,7 @@
 本页说明出站格式查询与预检、发送与编辑中的 Hook 校验、AfterSend 观察以及原生资源定义在 SDK、Core 与 Adapter 之间的分工，面向修改消息服务、出站 Hook 或扩展资源的贡献者。
 更新时机：出站准入、预检来源、Hook 执行或资源定义的所有者变化时。
 
-接口契约见[按目标查询与预检出站消息](../../reference/message/outbound-messages.md)。
+接口契约见[按目标查询与预检出站消息](../../reference/message/outbound.md)。
 
 ## 格式查询与预检
 

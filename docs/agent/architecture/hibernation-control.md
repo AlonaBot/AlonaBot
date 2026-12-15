@@ -3,7 +3,7 @@
 本页说明 Core 的唯一 Waker、各入口的唤醒与活动引用、调度到期唤醒、空闲控制器及休眠策略管理的装配，面向修改休眠、唤醒或空闲停止流程的贡献者。
 更新时机：Waker 接口、活动引用、调度唤醒或空闲判定变化时。
 
-休眠的管理契约见[插件休眠](../../reference/management/hibernation.md)。
+休眠的管理契约见[插件休眠](../../reference/management/conversations/hibernation.md)。
 
 ## Waker
 

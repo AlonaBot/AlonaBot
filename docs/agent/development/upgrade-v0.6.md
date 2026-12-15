@@ -54,7 +54,7 @@ Adapter 的 HTTP 路由在 `RegisterHTTP(routes web.Registrar)` 内用 `routes.H
 
 Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动作或 `StopPropagation()` 的代码，移到匹配后的 Handler。
 
-从 `sdk/bus` 迁移时，按[按回调选择 Context](../../reference/sdk/callback-contexts.md) 修改回调和共享函数的参数。协议名称和投递语义保持原样。
+从 `sdk/bus` 迁移时，按[按回调选择 Context](https://alonabot.github.io/docs/tutorial/messages#按回调选择-context) 修改回调和共享函数的参数。协议名称和投递语义保持原样。
 
 读取旧存储中的场景字符串时，可用 `message.ChatNameOther`、`message.ChatNamePrivate`、`message.ChatNameGroup`、`message.ChatNameChannel` 匹配场景。
 
@@ -171,7 +171,7 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 | `Harness.Background()` | `Harness.TakeBackgroundSends()` |
 | `Harness.WaitBackground(...)` | `Harness.WaitBackgroundSends(...)` |
 
-各接口的现行用途见[SDK 参考](../../reference/sdk/README.md)。
+各接口的现行用途见[组件开发文档](https://alonabot.github.io/docs/tutorial/project)与 [SDK 包文档](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk)。
 
 ## 已移除接口
 
@@ -196,11 +196,11 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 
 ## 配置读取
 
-移除通过 `p.ConfigRevision()` 或 `c.ConfigRevision()` 轮询修订的代码。使用 `Config()` 读取值，在 `OnConfigChanged` 中通过 `change.Old`、`change.New` 更新派生状态。热更新回调仍可用 `change.PreviousRevision` 与 `change.Revision` 关联本次变更。管理客户端通过配置 API 的 `active_revision` 检查并发编辑。见[配置变更](../../reference/sdk/config-changes.md)。
+移除通过 `p.ConfigRevision()` 或 `c.ConfigRevision()` 轮询修订的代码。使用 `Config()` 读取值，在 `OnConfigChanged` 中通过 `change.Old`、`change.New` 更新派生状态。热更新回调仍可用 `change.PreviousRevision` 与 `change.Revision` 关联本次变更。管理客户端通过配置 API 的 `active_revision` 检查并发编辑。见[热更新配置](https://alonabot.github.io/docs/tutorial/config#热更新配置)。
 
 ## 渲染客户端
 
-迁移现有自建客户端时，用 `render.Image` 取代插件配置中的地址与 token、`client.New`、`client.Render` 和 `Close`。将服务设置集中保存在 Core，之后的图片发送仍用 `media.Image`。见[渲染图片](../../reference/sdk/rendering.md)。
+迁移现有自建客户端时，用 `render.Image` 取代插件配置中的地址与 token、`client.New`、`client.Render` 和 `Close`。将服务设置集中保存在 Core，之后的图片发送仍用 `media.Image`。见[`sdk/render`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/render)。
 
 ## 出站消息与平台功能
 
@@ -215,7 +215,7 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 
 已有富文本实体可继续通过 `message.TextSegment{Text: text, Entities: entities}` 发送。Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送，方言参数留在该 Action 的载荷中。
 
-平台功能的现行定义方式见[出站消息](../../reference/sdk/platform-definitions.md)。
+平台功能的现行定义方式见[平台特有的事件和消息片段](https://alonabot.github.io/docs/develop/adapter#平台特有的事件和消息片段)。
 
 ## 已保存的消息链
 
@@ -278,12 +278,12 @@ Core 在状态库事务中迁移聊天目录、配置文件指派和黑白名单
 
 ## 安装与旧 WebUI
 
-从 Core 0.5 升级后，为使用协议 1 的插件、Agent、Adapter 和带入口进程的 WebUI 安装配套版本，步骤见[组件协议与升级](../../reference/management/installation.md#组件协议与升级)。
+从 Core 0.5 升级后，为使用协议 1 的插件、Agent、Adapter 和带入口进程的 WebUI 安装配套版本，步骤见[组件协议与升级](../../reference/management/components/installation.md#组件协议与升级)。
 
-历史 Release 清理旁车后，旧 Core 的在线安装与更新需要先升级至采用此流程的版本，见[历史 Release 资产](../../reference/management/installation.md#历史-release-资产)。
+历史 Release 清理旁车后，旧 Core 的在线安装与更新需要先升级至采用此流程的版本，见[历史 Release 资产](../../reference/management/components/installation.md#历史-release-资产)。
 
-如果曾使用写入 `ServiceSpec.tool` 的未发布协议 2 开发构建，按[路由快照恢复](../../reference/management/installation.md#路由快照恢复)处理。
+如果曾使用写入 `ServiceSpec.tool` 的未发布协议 2 开发构建，按[路由快照恢复](../../reference/management/components/installation.md#路由快照恢复)处理。
 
 脚本调用 `enable`、`restart`、`pin` 或 `reload` 时，删去原有的 `--yes`。
 
-旧 WebUI 用新 Core 的 CLI 执行 `alonabot update <WebUI ID> --archive <兼容归档> --yes`，详见[更新不兼容的 WebUI](../../reference/management/installation.md#更新不兼容的-webui)。客户端请求按[管理 API v1→v2](#管理-api-v1v2) 修改。
+旧 WebUI 用新 Core 的 CLI 执行 `alonabot update <WebUI ID> --archive <兼容归档> --yes`，详见[更新不兼容的 WebUI](../../reference/management/components/installation.md#更新不兼容的-webui)。客户端请求按[管理 API v1→v2](#管理-api-v1v2) 修改。

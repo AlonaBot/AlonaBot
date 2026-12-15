@@ -30,6 +30,8 @@ Adapter 上报事件后，Core 会重写事件 ID、来源和平台权限；`Act
 
 已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可在事件路由通过 `rule.NotCommand()` 跳过它们。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。
 
+Core 在调用事件路由前判断其消息过滤（`MessageFilter`），插件进程在执行 Handler 前检查 Rule。命中路径命令时，Core 在插件检查 Rule 前就绑定参数，绑定失败时可能按命令配置回复用法；路径一旦命中，Core 跳过后续文本匹配和 Raw，与 Rule 的结果无关。
+
 Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent 的路由会从其余事件候选中移除。Agent 的事件 Handler 可在成功登记对话续接后调用 `StopPropagation()`，结束原消息的分发。其他事件类型沿用各自的分发顺序。
 
 ## Hook 的边界
@@ -48,4 +50,4 @@ PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消
 
 ## 登记与过滤
 
-匹配入口、消息过滤与 Rule、命令菜单的发布条件分别见[匹配器](../../reference/sdk/matchers.md)、[消息过滤与 Rule](../../reference/sdk/message-filters.md)和[命令登记](../../reference/sdk/command-registration.md#平台命令菜单)。
+匹配入口与消息过滤见[消息匹配](https://alonabot.github.io/docs/advanced/matching)，Rule 见[规则](https://alonabot.github.io/docs/advanced/permissions#规则)，命令菜单的发布条件见[菜单发布条件](../../reference/protocol/builtin-services.md#菜单发布条件)。

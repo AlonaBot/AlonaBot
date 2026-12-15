@@ -147,8 +147,11 @@ func Authorize(ctx context.Context, operation, summary string, effect Effect) er
 //	}
 //	return publishReport(c)
 //
-// A deny policy returns [errcode.PermissionDenied] before prompting. The
-// argument and parent invocation rules are in the package's Operation approval section.
+// A deny policy returns [errcode.PermissionDenied] before prompting. The prompt
+// also runs for operations not yet declared through [SyncOperations]. Before
+// reading a local file that needs approval, put its full path and target in
+// summary. The argument and parent invocation rules are in the package's
+// Operation approval section.
 //
 // See [Require interactive confirmation].
 //
@@ -165,6 +168,10 @@ func RequireConfirmation(ctx context.Context, operation, summary string, effect 
 //	err := tool.SyncOperations(ctx, []tool.OperationSpec{
 //		{Name: "delete_file", DefaultPolicy: tool.DefaultConfirm, Effect: tool.Destructive},
 //	})
+//
+// Call it from OnActivated and pass the complete list again whenever the
+// catalog changes at run time. Until an operation is declared, Core treats it
+// as allowed unless an override exists.
 //
 // Pass nil or an empty list to withdraw all declarations. Core clears
 // observations for names in the previous or new declarations. It retains
@@ -207,6 +214,8 @@ func SyncOperations(ctx context.Context, operations []OperationSpec) error {
 //
 // Core uses the active call's profile or the default profile for background
 // work. The map includes denied operations and is keyed by operation name.
+// An agent turn reads it to drop [PolicyDeny] entries from the model's tool
+// catalog and still calls [Authorize] before running an operation.
 func OperationPolicies(ctx context.Context) (map[string]Policy, error) {
 	// 1. Query Core with the active parent, if any, so it can select the profile.
 	result, err := registry.Proto[*pb.ToolOperationPoliciesRequest, *pb.ToolOperationPoliciesResponse](wire.ServiceToolOperationPolicies).Call(ctx, &pb.ToolOperationPoliciesRequest{})

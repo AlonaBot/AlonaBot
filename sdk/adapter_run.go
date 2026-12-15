@@ -53,6 +53,12 @@ type adapterRuntime struct {
 }
 
 // AdapterConfig lets an adapter use plugin configuration and hot-update callbacks.
+//
+// Register OnConfigLoad and OnConfigChanged on the returned Plugin while
+// constructing the adapter; Adapter.Start then reads the prepared Config. The
+// SDK reads plugin_config_schema.json from the adapter's own resources and uses
+// the same update protocol as plugins. Account configuration still arrives in
+// adapter.StartRequest.ConfigJSON.
 type AdapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.

@@ -3,7 +3,7 @@
 本页说明配置文件（Profile）快照的建立、读取方、平台设置与回复修饰、会话访问以及有效覆盖的下发路径，面向修改 `internal/core/profile` 或其读取方的贡献者。
 更新时机：Profile 快照、读取接口、覆盖下发或会话访问的所有者变化时。
 
-管理端点见[配置文件与会话访问](../../reference/management/profiles.md)。
+管理端点见[配置文件与会话访问](../../reference/management/conversations/profiles.md)。
 
 ## 快照与管理写入
 

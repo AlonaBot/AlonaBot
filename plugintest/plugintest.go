@@ -156,6 +156,7 @@ type Harness struct {
 }
 
 // Start 在 t.TempDir 装配真实 Core，测试清理时停止全部组件。
+// 入口目录含 plugin.yaml 时沿用工程扫描读取组件资源，否则使用与直接启动相同的资源来源和校验。
 func (o builder) Start() *Harness {
 	t := o.t
 	t.Helper()

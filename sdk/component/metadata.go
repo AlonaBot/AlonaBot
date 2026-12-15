@@ -7,7 +7,10 @@ import (
 )
 
 // Metadata supplies component resources for ordinary Go builds. Omitted
-// identity fields use the component's default ID, name and version.
+// identity fields use the component's default ID, name and version: the name
+// defaults to the ID and the version to 0.0.0. Set ID to keep configuration and
+// data identity stable. Resources injected by the CLI take precedence. Symbolic
+// links in Assets fail startup with their path.
 type Metadata struct {
 	ID, Name, Version string
 	ConfigSchema      []byte // Plugin configuration, or account configuration for an adapter.
@@ -25,7 +28,9 @@ type privateMetadata = componentresources.PrivateMetadata
 //	p := sdk.NewPlugin(component.FromFS(files))
 //
 // The root must contain plugin.yaml. Optional configuration schemas and
-// subdirectories retain their project layout. I18n and Assets expose the
+// subdirectories retain their project layout. For an adapter, ConfigSchema
+// comes from adapter_config_schema.json, and plugin_config_schema.json is kept
+// as its component configuration. I18n and Assets expose the
 // contents of their respective directories. Startup reports read errors
 // alongside registration errors.
 //

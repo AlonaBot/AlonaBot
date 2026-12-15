@@ -1,7 +1,19 @@
 # Session 与调用
 
-本页说明组件 Session 的认证与凭据、激活顺序、调用匹配与取消规则以及各阶段预算，面向实现 SDK、排查会话生命周期的维护者与组件作者。
-更新时机：Session 认证、激活阶段、调用规则或阶段预算变化时。
+本页说明 TCP 与 stdio 传输上的帧格式，以及组件 Session 的认证与凭据、激活顺序、调用匹配与取消规则和各阶段预算，面向实现 SDK、排查协议传输与会话生命周期的维护者与组件作者。
+更新时机：帧格式、长度上限、`FrameKind`、Session 认证、激活阶段、调用规则或阶段预算变化时。
+
+当前消息类型与字段号由 [contracts/proto/alonabot/v1](../../../contracts/proto/alonabot/v1) 定义，[wire 运行时](../../../internal/wire) 实现分帧与 Session 调用。
+
+## 分帧
+
+### 帧格式
+
+TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope。长度不含前缀，须为 1～4,194,304 字节，即帧上限固定为 4 MiB。零长度、超限、截断或无法解码的帧使 Session 失败，读取端不猜测下一帧边界。每条连接只有一个 writer。Core 持有回环 TCP listener（`127.0.0.1:0`）直到结束。
+
+### 保留的帧编号
+
+已删除的 `Heartbeat` 帧（`FRAME_KIND_HEARTBEAT`）的编号与名称在 `FrameKind` 中保留为 reserved，见 [envelope.proto](../../../contracts/proto/alonabot/v1/envelope.proto)。
 
 ## 认证与凭据
 
@@ -18,7 +30,7 @@
 5. `ACTIVATE`：Core 在状态库提交唯一的 Active 代次后通知组件。
 6. `ACTIVATED`：组件的 `OnReady` 成功，开始接收业务调用。
 
-SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](../sdk/lifecycle.md#协议就绪回调)。
+SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#生命周期回调)。
 
 ## 调用与取消
 
@@ -30,7 +42,7 @@ SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](../
 
 阶段预算缺省为 `PHASE_HELLO` 10s、`PHASE_CONFIG` 60s、`PHASE_MIGRATION` 15m、`PHASE_ONSTART` 60s、`PHASE_ONREADY` 30s；停止总预算 `STOP_TOTAL` 10s，其中排空 `STOP_DRAIN` 6s、OnStop `STOP_ONSTOP` 4s。数值以 [`internal/tune/params.go`](../../../internal/tune/params.go) 为准，用 `alonabot tune list` 查看生效值。
 
-配置准备沿用 `PHASE_CONFIG`，覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION` 用于数据库迁移。调整方式见[调优参数](../management/tuning.md)。
+配置准备沿用 `PHASE_CONFIG`，覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION` 用于数据库迁移。调整方式见[调优参数](../management/access/tuning.md)。
 
 ## 崩溃恢复
 

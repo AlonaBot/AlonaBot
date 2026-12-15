@@ -20,7 +20,7 @@ if err != nil {
 mux.Handle("/bot/", http.StripPrefix("/bot", core.Handler()))
 ```
 
-`BaseURL` 的路径与挂载前缀一致。宿主入口公开已登记的插件路由、平台回调和媒体链接，私有页面返回 401。用 `Listen` 单独开启管理 API、WebUI 和需登录的页面。取消启动 context 后调用 `core.Wait()`。Core 拒绝新请求，关闭升级连接并等待普通请求排空，满 `STOP_TOTAL`（见[调优参数](../../reference/management/tuning.md)）后断开仍未完成的请求。
+`BaseURL` 的路径与挂载前缀一致。宿主入口公开已登记的插件路由、平台回调和媒体链接，私有页面返回 401。用 `Listen` 单独开启管理 API、WebUI 和需登录的页面。取消启动 context 后调用 `core.Wait()`。Core 拒绝新请求，关闭升级连接并等待普通请求排空，满 `STOP_TOTAL`（见[调优参数](../../reference/management/access/tuning.md)）后断开仍未完成的请求。
 
 未设置 `DataDir` 时使用临时目录，清理后才返回。
 
@@ -30,4 +30,4 @@ mux.Handle("/bot/", http.StripPrefix("/bot", core.Handler()))
 
 ## 启动日志
 
-嵌入启动中 Core 日志的去向、组件日志的归属以及文件日志与调用追踪的关闭见[调用追踪](../architecture/call-tracing.md#嵌入启动)。出站代理见[出站代理](../../reference/management/network-proxy.md)。
+嵌入启动中 Core 日志的去向、组件日志的归属以及文件日志与调用追踪的关闭见[调用追踪](../architecture/call-tracing.md#嵌入启动)。出站代理见[出站代理](../../reference/management/access/settings.md#出站代理)。

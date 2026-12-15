@@ -132,7 +132,7 @@ printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonab
 
 This restarts the plugin and appends a startup row while preserving the bytes and mtime of the current binary under `<data_dir>/dev/bin/run-*/`. Changing only one Adapter instance's settings restarts only that instance.
 
-Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. `DEV_RELOAD_POLL` sets the polling interval; adjust it with `--args DEV_RELOAD_POLL=1s` (see [tuning parameters](../../docs/reference/management/tuning.md)).
+Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. `DEV_RELOAD_POLL` sets the polling interval; adjust it with `--args DEV_RELOAD_POLL=1s` (see [tuning parameters](../../docs/reference/management/access/tuning.md)).
 
 ## Debug in the same process
 

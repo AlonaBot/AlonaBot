@@ -3,7 +3,7 @@
 本页说明 `sdk/history` 的本地归档查询、平台补拉、覆盖区间与访问权限，面向读取会话历史的插件作者与实现 `HistoryReader` 的 Adapter 作者。
 更新时机：归档查询、补拉接口或访问规则变化时。
 
-Profile 的归档策略由管理端设置，见[消息归档策略](../management/message-history.md)。
+Profile 的归档策略由管理端设置，见[消息归档策略](../management/conversations/profiles.md#消息归档策略)。
 
 ## 本地查询
 

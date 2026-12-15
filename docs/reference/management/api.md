@@ -1,9 +1,9 @@
 # 管理 API
 
-本页说明管理 API 的基址、错误与操作确认格式，以及 Core 身份、管理员、遥测和生命周期端点，并索引各类管理端点所在页面，面向 WebUI、CLI 与其他管理客户端的作者。
-更新时机：管理 API 主版本、错误格式或端点归属变化时。
+本页说明管理 API 的基址、错误与操作确认格式，Core 身份、管理员、遥测和生命周期端点，以及官方 WebUI 组件后台路由，并索引各类管理端点所在页面，面向 WebUI、CLI 与其他管理客户端的作者。
+更新时机：管理 API 主版本、错误格式、端点归属或 WebUI 后台路由变化时。
 
-使用[Core 设置](settings.md)中的受控 `base_url` 与[管理认证](authentication.md)。Core API 主版本 2 位于 `/api/v2/`，认证位于 `/api/auth/`。JSON 写请求使用 `Content-Type: application/json`。Core 只注册 v2 管理端点。
+使用[Core 设置](access/settings.md)中的受控 `base_url` 与[管理认证](access/authentication.md)。Core API 主版本 2 位于 `/api/v2/`，认证位于 `/api/auth/`。JSON 写请求使用 `Content-Type: application/json`。Core 只注册 v2 管理端点。
 
 ## 错误与操作确认
 
@@ -28,28 +28,24 @@
 
 | 端点类别 | 页面 |
 | --- | --- |
-| 登录、会话与令牌 | [管理认证](authentication.md) |
-| 组件安装、启停、更新、回退与卸载 | [组件安装](installation.md) |
-| 源码构建、后台任务、构建环境与 Go 下载 | [源码构建](source-build.md) |
-| GitHub API 与归档镜像 | [组件下载镜像](mirrors.md) |
-| 插件配置的读取、编辑与应用 | [组件配置更新](config-updates.md) |
-| Core 设置校正 | [Core 设置](settings.md#core-设置的校正) |
-| 网络代理 | [出站代理](network-proxy.md) |
-| 渲染服务 | [渲染服务设置](render-settings.md) |
-| Adapter 实例与实例配置 | [Adapter 实例](adapter-instances.md) |
-| 配置文件、会话指派与会话访问 | [配置文件与会话访问](profiles.md) |
-| 命令策略 | [命令策略](command-policies.md) |
-| 工具策略 | [工具策略](tool-policies.md) |
-| 会话记录与插件数据 | [插件数据](plugin-data.md) |
-| 休眠策略 | [插件休眠](hibernation.md#查询和调整休眠策略) |
-| 日志 | [日志摘要与详情](logs.md) |
-| 调用追踪 | [追踪查询与实时更新](traces.md) |
-| 消息归档策略 | [消息归档策略](message-history.md) |
-| 调试调用与事件注入 | [调试接口](debug.md) |
-| 诊断包 | [诊断包](diagnostics.md) |
-| 更新日志、图标与组件页面 | [包信息与组件页面](package-info.md) |
-| WebUI 后台路由 | [WebUI 后台](webui-backend.md) |
-| 组件商店 | [组件商店](component-store.md) |
+| 登录、会话与令牌 | [管理认证](access/authentication.md) |
+| Core 设置校正、网络代理与渲染服务 | [Core 设置](access/settings.md) |
+| 组件安装、启停、更新、回退与卸载 | [组件安装](components/installation.md) |
+| 源码构建、后台任务、构建环境与 Go 下载 | [源码构建](components/source-build.md) |
+| GitHub API 与归档镜像 | [组件下载镜像](components/mirrors.md) |
+| 插件配置的读取、编辑与应用 | [组件配置更新](components/config-updates.md) |
+| 更新日志、图标与组件页面 | [包信息与组件页面](components/package-info.md) |
+| 组件商店 | [组件商店](components/component-store.md) |
+| Adapter 实例与实例配置 | [Adapter 实例](conversations/adapter-instances.md) |
+| 配置文件、会话指派、会话访问与消息归档策略 | [配置文件与会话访问](conversations/profiles.md) |
+| 命令策略与工具策略 | [命令与工具策略](conversations/policies.md) |
+| 会话记录与插件数据 | [插件数据](conversations/plugin-data.md) |
+| 休眠策略 | [插件休眠](conversations/hibernation.md#查询和调整休眠策略) |
+| 日志 | [日志摘要与详情](observability/logs.md) |
+| 调用追踪 | [追踪查询与实时更新](observability/traces.md) |
+| 调试调用与事件注入 | [调试接口](observability/debug.md) |
+| 诊断包 | [诊断包](observability/diagnostics.md) |
+| WebUI 后台路由 | [WebUI 后台](#webui-后台) |
 
 完整现行路由和请求/响应类型由[管理包](../../../internal/core/manage)维护，[管理集成测试](../../../tests/e2e/manage_e2e_test.go)通过真实 Core 验证。
 
@@ -75,3 +71,11 @@
 - `POST /api/v2/core/lifecycle/restart`（空体或 `{}`，返回 202）与 `POST /api/v2/core/lifecycle/shutdown`（`{"confirm":true}`，返回 202）执行优雅重启与停机
 - `GET /api/v2/core/update/status` 与 `POST /api/v2/core/update/apply`（可选 `target_version`）执行校验与原子替换自更新（Windows 返回 `can_self_update: false`，apply 返回 412，重启与停机保持可用）
 - 与组件管理任务的双向并发冲突返回不含 `affected` 的 409。
+
+## WebUI 后台
+
+官方 WebUI 组件包含真实后台进程。认证前缀 `/plugins/alonabot-webui-admin` 下有 `/stats?range=24h|7d|30d`、`/users`、`/store`、`/changelog/seen?component=core`。
+
+`PUT /changelog/seen` 仅接收 `{"component":"core","version":"0.1.0"}`，按 SemVer 单调持久化；GET 返回 `{"version":null}` 或版本。仅复制静态 `dist` 时这些后台路由不可用。
+
+模型、人格、MCP、技能、记忆和任务页面由 Agent 提供，见其 [HTTP 实现](https://github.com/AlonaBot/alonabot-agent/blob/main/internal/agent/pages.go)。组件商店路由见[组件商店](components/component-store.md)。

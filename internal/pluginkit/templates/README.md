@@ -12,4 +12,4 @@
 - 以 `.tmpl` 结尾的文件按 `text/template` 渲染，并去掉 `.tmpl` 后缀；`.go` 文件必须带 `.tmpl` 后缀，避免被当成本仓库的源码编译。可用字段为 `.ID` 与 `.AdapterID`。
 - 其他文件原样复制。
 
-需要把 HTML、Markdown 或模板发成图片时，导入 `sdk/render`，将结果交给 `media.Image`。在 [渲染图片](../../../docs/reference/sdk/rendering.md) 查看 Core 设置、`html/template` 的转义，以及如何把 `embed.FS` 中的样式和图片传给渲染服务。
+需要把 HTML、Markdown 或模板发成图片时，导入 `sdk/render`，将结果交给 `media.Image`。在 [`sdk/render`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/render) 查看调用条件、`html/template` 的转义与素材写法，Core 设置见[渲染服务设置](../../../docs/reference/management/access/settings.md#渲染服务设置)。

@@ -91,7 +91,8 @@ func (b *routeSettings[Self]) Priority(p int32) Self {
 	return b.self
 }
 
-// Rule appends conditions in call order. Every condition must match.
+// Rule appends conditions in call order. Every condition must match; evaluation
+// stops at the first mismatch or error, and the error is returned unchanged.
 //
 //	b.Rule(rule.ToMe())
 //
@@ -135,8 +136,14 @@ type commandRoute[C commandRouteContext] struct {
 // AvailableWhen narrows access after Core checks the command's static policy.
 // Core calls check with the trusted actor, target and profile when listing commands
 // and again before dispatch. Return false to hide and deny the command. An error
-// fails the entire list or denies dispatch. Keep check read-only and avoid calling
-// command.List from it. Platform menus omit these commands.
+// fails the entire list or denies dispatch. False hides the primary path and its
+// aliases without changing which plugin owns a conflicting path. Dispatch
+// checks again before binding arguments, by primary path or alias, and skips the
+// handler when the command is unavailable or the check fails; return an [*Error]
+// to give the caller a specific reason. Keep check read-only, reading state
+// through c.User, c.Session, and the provider's current profile, and avoid
+// calling command.List from it, which fails with a cycle error. Platform menus
+// omit these commands even when they call Menu.
 // command.List runs only AvailableWhen after static checks. Route rules filter
 // events at dispatch time and do not affect which commands are listed.
 //
@@ -247,7 +254,8 @@ func (b *commandRoute[C]) Optional(name string, def ...string) *commandRoute[C] 
 //		return c.Reply(text)
 //	})
 //
-// Run requires the last parameter to accept raw text.
+// Run requires the last parameter to accept raw text. command.List marks that
+// parameter with command.Param.RawTail.
 func (b *commandRoute[C]) RawTail() *commandRoute[C] {
 	b.state.RawTail()
 	return b
@@ -299,8 +307,13 @@ func (b *commandRoute[C]) NoUsage() *commandRoute[C] {
 //		return c.Reply(key)
 //	})
 //
-// Return error for a manual reply or (message.Content, error) for an automatic
-// reply. Run reports invalid signatures and registration sequences.
+// Return error for a manual reply or (message.Content, error)
+// for an automatic reply. Run reports invalid signatures and registration
+// sequences. alonabot check and alonabot build report a wrong context type with
+// its file and line. When the builder is stored in a variable before Handle,
+// the build cannot tell whether Continue was called, so Handle accepts both
+// [*CommandContext] and [*ContinuationContext] and startup registration reports
+// the mismatch; write one chain to catch it at build time.
 func (b *commandRoute[C]) Handle(handler any) { b.state.Handle(handler) }
 
 // TextBuilder starts a keyword, prefix, suffix, or full match with a [MessageContext] handler.

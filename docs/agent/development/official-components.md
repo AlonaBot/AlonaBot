@@ -20,7 +20,7 @@
 
 新 SDK 发布前，`test`、`build`、`check` 可通过临时 `go.work` 将组件接到本地 Core。
 
-`pack` 会使用临时 `-modfile`；本地打包时复制组件源码到临时目录，在副本的 `go.mod` 添加指向本地 Core 的 `replace`，再执行 `env GOWORK=off alonabot pack <临时副本目录>`。组件源码保留已有真实 module 版本。配置 Schema 的文件名见[配置 Schema 文件名](../../reference/management/installation.md#配置-schema-文件名)。
+`pack` 会使用临时 `-modfile`；本地打包时复制组件源码到临时目录，在副本的 `go.mod` 添加指向本地 Core 的 `replace`，再执行 `env GOWORK=off alonabot pack <临时副本目录>`。组件源码保留已有真实 module 版本。配置 Schema 的文件名见[配置 Schema 文件名](../../reference/management/components/installation.md#配置-schema-文件名)。
 
 ## Core CLI 端到端测试
 

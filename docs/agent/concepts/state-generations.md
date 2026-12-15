@@ -24,11 +24,11 @@ Core 的元数据（安装、代次、策略、配置文件等）在 `state.sqli
 
 ## 生效配置与修订号
 
-配置变化按字段声明的 `reload` 决定在当前 Session 内热更新，还是经候选代次重启；生效配置的修订号独立于代次，回滚恢复保留代次的初始配置与数据。比较规则、应用状态与回滚示例见[组件配置更新](../../reference/management/config-updates.md#组件配置更新)。
+配置变化按字段声明的 `reload` 决定在当前 Session 内热更新，还是经候选代次重启；生效配置的修订号独立于代次，回滚恢复保留代次的初始配置与数据。比较规则、应用状态与回滚示例见[组件配置更新](../../reference/management/components/config-updates.md#组件配置更新)。
 
 ## 安装
 
-组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../../reference/management/installation.md#组件安装)）。
+组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../../reference/management/components/installation.md#组件安装)）。
 
 ## 为什么使用候选代次
 

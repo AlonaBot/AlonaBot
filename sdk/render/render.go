@@ -38,7 +38,9 @@ type Request struct {
 // Options controls viewport, clipping, encoding, and resource loading. The
 // defaults are an 800 × 720 CSS pixel viewport, scale 1, full-page PNG, no
 // selector or clip, JPEG quality 90, opaque background, and 10 seconds for
-// resources. ResourceTimeout uses whole milliseconds.
+// resources. ResourceTimeout uses whole milliseconds and bounds resource loading
+// on the service. Selector captures the first matching element and excludes Clip.
+// JPEGQuality ranges from 1 to 100.
 type Options = htmlrender.Options
 
 // Rect describes a clip rectangle in CSS pixels.
@@ -94,17 +96,24 @@ type HTTPError = client.HTTPError
 // Templates run locally and return execution errors directly. Use relative URLs
 // for CSS and images in Assets instead of embedding base64 in the HTML. Put
 // remote image URLs in the document and install Chinese fonts on the rendering
-// service, which loads the resources and produces the image.
+// service, which loads the resources and produces the image. Recent Chromium
+// versions block pages from loading loopback and LAN addresses, so put such
+// images in Assets.
 //
 // Pass an active handler context or a context scoped to an activated component
 // such as OnActivated, as with media.Upload. Use Core v0.6.0 or a development
-// build that provides core.render.settings. An inactive Session or an empty
-// endpoint returns [errcode.FailedPrecondition], as does HTTP 401. Unreachable
+// build that provides core.render.settings; an older Core returns
+// [errcode.NotFound]. Calls from OnStart, OnReady, OnSleep, or OnStop, another
+// inactive Session, or an empty endpoint return [errcode.FailedPrecondition],
+// as does HTTP 401. plugintest starts with an empty endpoint. In-process
+// components select their Session through ctx. Unreachable
 // services return [errcode.Unavailable]. HTTP 400 returns
 // [errcode.InvalidArgument]; other unsuccessful statuses return
 // [errcode.Internal]. Retrieve the original [HTTPError] with errors.As.
-// The caller's cancellation or deadline remains available through errors.Is.
-// The render also ends when the component Session closes.
+// Cancellation returns [errcode.Cancelled] and an expired deadline returns
+// [errcode.DeadlineExceeded]; the original context error remains available
+// through errors.Is. The render also ends when the component Session closes.
+// HTTP connections are reused while the endpoint and token stay the same.
 // Creating a rendering client requires a non-nil *http.Transport as
 // http.DefaultTransport and otherwise returns [errcode.FailedPrecondition].
 func Image(ctx context.Context, request Request) (Result, error) {

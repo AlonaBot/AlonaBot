@@ -3,7 +3,7 @@
 本页说明平台命令菜单在 Router、实例 worker、状态库与 Adapter 之间的分工，面向修改命令菜单同步的贡献者。
 更新时机：菜单触发来源、worker 职责或菜单状态保存方式变化时。
 
-菜单协议见[命令菜单](../../reference/protocol/command-menu.md)。
+菜单协议见[命令菜单](../../reference/protocol/builtin-services.md#命令菜单)。
 
 ## 刷新触发
 

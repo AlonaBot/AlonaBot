@@ -32,7 +32,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 第一次了解项目或整体设计 | [组件角色](docs/agent/concepts/component-roles.md)、[进程模型](docs/agent/concepts/process-model.md)、[模块与职责](docs/agent/architecture/modules.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
 | 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[模块与职责](docs/agent/architecture/modules.md)、[依赖方向](docs/agent/architecture/dependencies.md#依赖方向)、[Go 风格](docs/agent/standards/go-style.md)、[代码组织](docs/agent/standards/code-structure.md)、[资源释放](docs/agent/standards/resource-lifecycle.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增包或跨包 import | [依赖方向](docs/agent/architecture/dependencies.md#依赖方向) | 依赖表允许这条边，或同步修改依赖表 |
-| 修改协议或 `.proto` | [协议演进规则](docs/agent/standards/protocol-evolution.md)、[分帧](docs/reference/protocol/frames.md)、[Session 与调用](docs/reference/protocol/session.md)、[协议版本](docs/reference/protocol/versioning.md) | 字段号与枚举值保留，生成产物已更新 |
+| 修改协议或 `.proto` | [协议演进规则](docs/agent/standards/protocol-evolution.md)、[分帧与 Session](docs/reference/protocol/session.md)、[协议版本](docs/reference/protocol/versioning.md) | 字段号与枚举值保留，生成产物已更新 |
 | 修改状态库或迁移 | [状态库规范](docs/agent/standards/state-store.md)、[状态归属](docs/agent/architecture/state-ownership.md)、[状态库迁移](docs/agent/standards/compatibility.md#core-状态库迁移) | 升级保留数据，全新建库结构正确 |
 | 新增或修改代码注释 | [注释技能](.agents/skills/alonabot-code-commenting/SKILL.md)、[包文档与注释](docs/agent/standards/comments.md) | 包文档、文档注释、字段与 step 注释符合现状 |
 | 命名或在注释、文档中使用领域词 | [术语表](docs/agent/concepts/glossary.md)、[命名与常量](docs/agent/standards/naming.md) | 用表中叫法；新概念已补进术语表 |
@@ -40,7 +40,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 | 审查分支、commit 或 PR | [审查技能](.agents/skills/alonabot-review/SKILL.md) | 行为与规范两轴，问题有位置、影响和修复方案 |
 | 准备或更新 PR、诊断 GitHub Actions | [PR 技能](.agents/skills/alonabot-pr/SKILL.md)、[提交 PR](CONTRIBUTING.zh-CN.md#提交-pr)、[GitHub Actions](docs/agent/development/github-actions.md) | 授权、模板、当前 head 的检查及真实未运行项 |
 | 修改文档、AGENTS/CLAUDE 或仓库技能 | [文档技能](.agents/skills/alonabot-docs/SKILL.md) | 权威单一、链接与锚点有效 |
-| 编写官方插件、Adapter、Agent 或示例 | [组件开发文档](https://alonabot.github.io/docs/tutorial/project)、[SDK 包索引](docs/reference/sdk/package-index.md)、[登记入口](docs/reference/sdk/registration.md)、[消息片段](docs/reference/message/message-model.md)、[Session 与调用](docs/reference/protocol/session.md) | 依赖、存储与常驻内存符合指南 |
+| 编写官方插件、Adapter、Agent 或示例 | [组件开发文档](https://alonabot.github.io/docs/tutorial/project)、[Adapter 开发](https://alonabot.github.io/docs/develop/adapter)、[消息模型](docs/reference/message/model.md)、[出站消息](docs/reference/message/outbound.md)、[Session 与调用](docs/reference/protocol/session.md) | 依赖、存储与常驻内存符合指南 |
 | 构建、依赖、生成代码 | [代码生成](docs/agent/development/codegen.md)、[准备环境](docs/agent/development/environment.md)、[依赖管理](docs/agent/development/dependency-approval.md) | 按需运行 `go generate ./...`、`go test`、`go build ./...` |
 | 打包与发布 | [发行维护](docs/agent/releasing.md) | 发布授权与版本记录 |
 

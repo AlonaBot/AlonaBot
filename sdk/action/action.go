@@ -23,7 +23,8 @@ import (
 )
 
 // Caller executes an adapter action and returns its raw JSON result.
-// *sdk.CommandContext and *sdk.AdapterClient satisfy Caller.
+// Callback contexts such as *sdk.CommandContext, a bound *sdk.AdapterClient and
+// a background [Client] satisfy Caller.
 type Caller interface {
 	CallAction(to string, name string, version uint32, params any) (json.RawMessage, error)
 }

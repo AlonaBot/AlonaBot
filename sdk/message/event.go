@@ -117,6 +117,8 @@ type CreatedPayload struct {
 }
 
 // EditedPayload contains the edited message. Telegram supports this event.
+// It carries only the new content; a plugin that compares edits keeps the
+// original itself.
 type EditedPayload struct {
 	PlatformMessageID string
 	Chain             Chain

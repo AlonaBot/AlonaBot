@@ -38,6 +38,9 @@ type command struct {
 
 // CommandGroup shares a command path prefix and a default permission.
 // Pass bound methods explicitly as handlers. Subgroups share the plugin's conflict index.
+// Text matches, regexes, Raw routes and events register on the [Plugin] or
+// [SubPlugin] and do not inherit the group permission; set Permission on them
+// explicitly.
 type CommandGroup struct {
 	plugin     *Plugin
 	subID      string

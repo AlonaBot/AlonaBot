@@ -142,4 +142,4 @@ RunEvent.Kind 为 `text_delta/tool_started/tool_finished`，分别使用 Text、
 
 ## 托管操作与生命周期
 
-Agent 调用前同步托管操作并核对工具策略的方式见[工具授权](../sdk/tool-authorization.md)；`OnActivated` 的执行时机见[生命周期回调](../sdk/lifecycle.md#协议就绪回调)。
+Agent 调用前同步托管操作并核对工具策略所用的固定服务见[工具服务](../protocol/builtin-services.md#工具服务)，SDK 用法见 [`sdk/tool`](https://pkg.go.dev/github.com/AlonaBot/AlonaBot/sdk/tool)；`OnActivated` 的执行时机见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#生命周期回调)。

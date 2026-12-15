@@ -73,6 +73,6 @@ English and Chinese button labels and prompts come from i18n resources.
 
 ## Render a text card
 
-Configure the [Core rendering service](../../../docs/reference/management/render-settings.md) and send `/render Hello`. The plugin escapes the text with `html/template`, sends the styles and image from `embed.FS`, and replies with the rendered card.
+Configure the [Core rendering service](../../../docs/reference/management/access/settings.md#渲染服务设置) and send `/render Hello`. The plugin escapes the text with `html/template`, sends the styles and image from `embed.FS`, and replies with the rendered card.
 
 If the service is not configured or the token is wrong, the command asks you to check the Core settings.

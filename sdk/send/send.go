@@ -20,7 +20,9 @@ import (
 //
 // The zero value sends content directly. Mention, Quote and ReplyConfig require
 // the handler's default target. ForwardThreshold is a nonnegative count of
-// Unicode code points. Zero supplies no explicit threshold. With
+// Unicode code points. Zero supplies no explicit threshold. With ReplyConfig,
+// explicit Mention, Quote and Prefix decorate only the call's first configured
+// reply, while ForwardThreshold applies to each message. With
 // KeepSegmentIndexes, Core returns [errcode.FailedPrecondition] if any
 // BeforeSend hook changes the chain after normalization, even if the original
 // segment indexes are unchanged.

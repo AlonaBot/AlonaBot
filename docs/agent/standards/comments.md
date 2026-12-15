@@ -11,7 +11,7 @@
 // Package wire 实现 Core 与 SDK 共用的协议运行时：帧编解码、传输与 Session 调用引擎。
 //
 // 每帧由 4 字节 big-endian 载荷长度和 Protobuf Envelope 组成，长度范围为 1～4,194,304 字节；
-// TCP 与 stdio 使用相同的编码。帧格式见 docs/reference/protocol/frames.md。
+// TCP 与 stdio 使用相同的编码。帧格式见 docs/reference/protocol/session.md。
 package wire
 ```
 

@@ -5,10 +5,7 @@
 
 | 页面 | 内容 |
 | --- | --- |
+| [`session.md`](session.md) | 帧格式、Session 认证、激活顺序、调用与阶段预算 |
 | [`versioning.md`](versioning.md) | 协议版本、主版本检查与能力协商 |
-| [`frames.md`](frames.md) | 帧格式与保留的帧编号 |
-| [`session.md`](session.md) | Session 认证、激活顺序、调用与阶段预算 |
 | [`services.md`](services.md) | 服务调用、发现、重入与流式传输 |
-| [`command-menu.md`](command-menu.md) | 平台命令菜单协议 |
-| [`tool-services.md`](tool-services.md) | 工具路由、调用与固定服务 |
-| [`render-settings.md`](render-settings.md) | 渲染设置固定服务 |
+| [`builtin-services.md`](builtin-services.md) | 命令菜单、工具与渲染设置固定服务 |

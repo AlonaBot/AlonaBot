@@ -107,7 +107,9 @@ func (b *eventSettings[Self]) Priority(priority int32) Self {
 	return b.self
 }
 
-// Rule appends checks in call order. All rules must match before dispatch.
+// Rule appends checks in call order. All rules must match before dispatch;
+// evaluation stops at the first mismatch or error, and the error is returned
+// unchanged.
 //
 //	p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).
 //		Handle(func(c *sdk.AccountContext) error {
@@ -465,7 +467,9 @@ func (s *SubPlugin) OnMessage() *MessageBuilder {
 	return newMessageEventBuilder[*MessageContext](s.scope.on("", event.MessageCreated))
 }
 
-// OnAccount starts a route for an account event. Account events have no actor.
+// OnAccount starts a route for an account event. Account events have no actor,
+// so the route takes no permission. The callback runs within the current call
+// and cannot continue; send to a chat with [AccountContext.SendTo].
 //
 // Record the instance when an account goes online.
 //

@@ -7,7 +7,7 @@
 
 ## 当前版本
 
-组件协议版本为 **2.0**，与产品版本独立。Core、插件、Adapter、Agent 和 WebUI 须配套构建；Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，见[原生扩展资源](../message/extension-resources.md)。
+组件协议版本为 **2.0**，与产品版本独立。Core、插件、Adapter、Agent 和 WebUI 须配套构建；Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，见[原生扩展资源](../message/model.md#原生扩展资源)。
 
 ## 主版本检查
 
@@ -15,7 +15,7 @@
 
 ## 打包声明
 
-打包从目标构建所用 SDK 的 `sdkOffer` 提取主版本和必需能力。Core 在进程启动和读取路由快照前校验包清单的声明，Session 握手继续核对双方实际支持的版本与能力。安装与升级时的检查和拒绝行为见[组件协议与升级](../management/installation.md#组件协议与升级)。
+打包从目标构建所用 SDK 的 `sdkOffer` 提取主版本和必需能力。Core 在进程启动和读取路由快照前校验包清单的声明，Session 握手继续核对双方实际支持的版本与能力。安装与升级时的检查和拒绝行为见[组件协议与升级](../management/components/installation.md#组件协议与升级)。
 
 ## 版本与能力协商
 
