@@ -2,6 +2,7 @@
 
 ### Added
 
+- 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
 - 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 或 `All` 组合。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
 - 插件可在 `llm.Generate`、`agent.Run` 及其流式调用中附带媒体。SDK 自动向当前 `@agent` 授予读取权限，媒体处理需要配套 Agent 支持。
 - 插件可注册 `BeforeCompact` 追加摘要保留重点，或用 `AfterCompact` 观察已发布的压缩结果。派发由配套 Agent 实现。

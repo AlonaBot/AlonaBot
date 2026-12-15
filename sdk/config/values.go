@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -18,6 +19,11 @@ const (
 	valueTextType         = "text"
 	valueIntType          = "int"
 	valueFloatType        = "float"
+	valueIntRangeType     = "int range"
+	valueFloatRangeType   = "float range"
+	valueDateType         = "date"
+	valueTimeType         = "time"
+	valueDateTimeType     = "datetime"
 	valueBoolType         = "bool"
 	valueObjectType       = "object"
 	valueListType         = "list"
@@ -58,6 +64,9 @@ type valueEntry struct {
 }
 
 type valueDeclaration struct {
+	Slider struct {
+		Range bool `json:"range"`
+	} `json:"slider"`
 	Type      string                      `json:"type"`
 	Items     map[string]valueDeclaration `json:"items"`
 	Templates map[string]struct {
@@ -79,6 +88,55 @@ func (v Values) Int(key string) int64 { return v.get(key, valueIntType).(int64) 
 
 // Float returns a finite float field.
 func (v Values) Float(key string) float64 { return v.get(key, valueFloatType).(float64) }
+
+// IntRange returns the inclusive bounds of the integer range named by key.
+// A missing key or wrong type panics with the full field path.
+//
+//	read := func(v config.Values) (int64, int64) { return v.IntRange("length") }
+//
+// See https://alonabot.github.io/docs/reference/config-schema
+func (v Values) IntRange(key string) (low, high int64) {
+	pair := v.get(key, valueIntRangeType).([2]int64)
+	return pair[0], pair[1]
+}
+
+// FloatRange returns the inclusive bounds of the floating-point range named by key.
+// A missing key or wrong type panics with the full field path.
+//
+//	read := func(v config.Values) (float64, float64) { return v.FloatRange("ratio") }
+//
+// See https://alonabot.github.io/docs/reference/config-schema
+func (v Values) FloatRange(key string) (low, high float64) {
+	pair := v.get(key, valueFloatRangeType).([2]float64)
+	return pair[0], pair[1]
+}
+
+// Date returns the date named by key at midnight UTC, or the zero time when empty.
+// A missing key or wrong type panics with the full field path.
+//
+//	read := func(v config.Values) time.Time { return v.Date("start") }
+//
+// See https://alonabot.github.io/docs/reference/config-schema
+func (v Values) Date(key string) time.Time { return v.get(key, valueDateType).(time.Time) }
+
+// DateTime returns the instant named by key with its RFC 3339 offset, or the zero time when empty.
+// A missing key or wrong type panics with the full field path.
+//
+//	read := func(v config.Values) time.Time { return v.DateTime("deadline") }
+//
+// See https://alonabot.github.io/docs/reference/config-schema
+func (v Values) DateTime(key string) time.Time { return v.get(key, valueDateTimeType).(time.Time) }
+
+// TimeOfDay returns the duration since midnight for key, or zero when empty.
+// A missing key or wrong type panics with the full field path.
+//
+//	read := func(v config.Values) time.Duration { return v.TimeOfDay("remind_at") }
+//
+// See https://alonabot.github.io/docs/reference/config-schema
+func (v Values) TimeOfDay(key string) time.Duration {
+	clock := v.get(key, valueTimeType).(time.Time)
+	return time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
+}
 
 // Bool returns a bool field.
 func (v Values) Bool(key string) bool { return v.get(key, valueBoolType).(bool) }
@@ -255,14 +313,40 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 	entry := valueEntry{typ: declaration.Type}
 	var err error
 	switch declaration.Type {
+	case valueDateType, valueTimeType, valueDateTimeType:
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return valueEntry{}, err
+		}
+		entry.value = time.Time{}
+		if text != "" {
+			layout := time.DateOnly
+			switch declaration.Type {
+			case valueTimeType:
+				layout = "15:04"
+			case valueDateTimeType:
+				layout = time.RFC3339
+			}
+			entry.value, err = time.Parse(layout, text)
+		}
 	case valueIntType:
 		number, parseErr := prepareJSON(raw)
 		if parseErr != nil {
 			return valueEntry{}, parseErr
 		}
-		integer, _ := new(big.Rat).SetString(string(number.(json.Number))) // Preparation already checked the integer range.
-		entry.value = integer.Num().Int64()
+		if declaration.Slider.Range {
+			pair := number.([]any)
+			entry.typ, entry.value = valueIntRangeType, [2]int64{preparedInt(pair[0]), preparedInt(pair[1])}
+		} else {
+			entry.value = preparedInt(number)
+		}
 	case valueFloatType:
+		if declaration.Slider.Range {
+			var pair [2]float64
+			err = json.Unmarshal(raw, &pair)
+			entry.typ, entry.value = valueFloatRangeType, pair
+			break
+		}
 		var value float64
 		err = json.Unmarshal(raw, &value)
 		entry.value = value
@@ -310,6 +394,12 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 		entry.value, err = prepareJSON(raw)
 	}
 	return entry, err
+}
+
+// preparedInt preserves exact integers in decimal or exponent notation after schema validation.
+func preparedInt(value any) int64 {
+	integer, _ := new(big.Rat).SetString(string(value.(json.Number)))
+	return integer.Num().Int64()
 }
 
 // decodeTemplate decodes a selected template and preserves just the path and source when no template is selected.

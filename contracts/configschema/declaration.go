@@ -25,7 +25,7 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 			continue
 		}
 		typ, _ := attributes.get("type").(string)
-		if !slices.Contains([]string{typeString, typeText, typeInt, typeFloat, typeBool, typeObject, typeList, typeDict, typeTemplate, typeTemplateList}, typ) {
+		if !slices.Contains([]string{typeString, typeText, typeDate, typeTime, typeDateTime, typeInt, typeFloat, typeBool, typeObject, typeList, typeDict, typeTemplate, typeTemplateList}, typ) {
 			*problems = append(*problems, Problem{joinPath(fieldPath, "type"), "expected a supported field type"})
 			continue
 		}
@@ -85,7 +85,7 @@ var fieldAttributes = map[string]fieldAttribute{
 	"editor_mode":     {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
 	"secret":          {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
 	"editor_language": {types: []string{typeString, typeText}, valid: hasAttributeType[string]},
-	"required":        {types: []string{typeString, typeText, typeList, typeDict, typeTemplate, typeTemplateList}, valid: hasAttributeType[bool]},
+	"required":        {types: []string{typeString, typeText, typeDate, typeTime, typeDateTime, typeList, typeDict, typeTemplate, typeTemplateList}, valid: hasAttributeType[bool]},
 	"default":         {excludedType: typeObject},
 	"items":           {types: []string{typeObject, typeList}, valid: hasAttributeType[orderedObject]},
 	"templates":       {types: []string{typeTemplate, typeTemplateList}, valid: hasAttributeType[orderedObject]},
@@ -194,9 +194,17 @@ func checkTemplate(attributes orderedObject, path string, problems *[]Problem) {
 	}
 }
 
-// checkSlider 汇总滑块边界、步长和数值范围的问题。
+// checkSlider 记录字段的区间开关，汇总滑块边界、步长和开关的问题。
 func checkSlider(f *Field, slider orderedObject, path string, problems *[]Problem) {
 	for _, p := range slider {
+		if p.name == "range" {
+			var ok bool
+			f.rangeSlider, ok = p.value.(bool)
+			if !ok {
+				*problems = append(*problems, Problem{joinPath(path, p.name), "expected a boolean"})
+			}
+			continue
+		}
 		if p.name != "min" && p.name != "max" && p.name != "step" {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "unknown slider attribute"})
 			continue
@@ -278,7 +286,11 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 
 // conditionField 只保留类型和嵌套形状，让显示条件复用类型检查而不继承取值约束。
 func conditionField(f *Field) *Field {
-	typed := &Field{name: f.name, typ: f.typ}
+	typed := &Field{name: f.name, typ: f.typ, rangeSlider: f.rangeSlider}
+	if f.rangeSlider {
+		// 对象条件可能省略区间子字段；保留补值，仍按条件规则移除滑块限值。
+		typed.attributes = orderedObject{{"default", missingValue(f)}}
+	}
 	if f.attributes.has("items") {
 		typed.attributes = orderedObject{{"items", f.attributes.get("items")}}
 	}

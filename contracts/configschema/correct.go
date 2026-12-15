@@ -160,11 +160,11 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		}
 		return result
 	default:
-		converted, ok := convertScalar(f.typ, value)
+		converted, ok := convertField(f, value)
 		if !ok || scalarProblem(f, converted) {
 			recordCorrection(f, path, CorrectionReset, value, corrections)
 			// 默认值已通过声明校验；同样规范化整数表示，保持重复校正幂等。
-			converted, _ = convertScalar(f.typ, missingValue(f))
+			converted, _ = convertField(f, missingValue(f))
 			return converted
 		}
 
@@ -220,9 +220,26 @@ func scalarProblem(f *Field, value any) bool {
 	return valueProblem(&field, value, "$") != nil
 }
 
+// convertField 对区间两端分别执行数值转换，保留原数组供修正记录使用。
+func convertField(f *Field, value any) (any, bool) {
+	if !f.rangeSlider {
+		return convertScalar(f.typ, value)
+	}
+	pair, ok := value.([]any)
+	if !ok || len(pair) != 2 {
+		return nil, false
+	}
+	low, lowOK := convertScalar(f.typ, pair[0])
+	high, highOK := convertScalar(f.typ, pair[1])
+	return []any{low, high}, lowOK && highOK
+}
+
 // convertScalar 将旧配置标量转换为新声明接受的类型，返回是否成功。
 func convertScalar(typ string, value any) (any, bool) {
 	switch typ {
+	case typeDate, typeTime, typeDateTime:
+		text, ok := value.(string)
+		return text, ok
 	case typeString, typeText:
 		switch value := value.(type) {
 		case string:

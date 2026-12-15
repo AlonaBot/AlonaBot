@@ -2,6 +2,7 @@
 
 ### Added
 
+- Plugins can declare integer and floating-point ranges with `slider.range`, as well as `date`, `time` and `datetime` fields. Core validates bounds and date and time formats, and the SDK provides typed accessors for all five fields.
 - Plugins can use `Visible()` or `Visible(check)` to show full tool definitions to the model up front, always or based on the current caller. `sdk/visible` provides checks for private chats, group chats, permissions and adapter IDs that plugins can combine with `Any` or `All`. `tool.List` reports the result in `Info.AlwaysVisible` for compatible Agents.
 - Plugins can attach media to `llm.Generate`, `agent.Run` and their streaming variants. The SDK grants read access to the current `@agent`. Media processing requires a compatible Agent.
 - Plugins can register `BeforeCompact` to contribute summary guidance and `AfterCompact` to observe published checkpoints. A compatible Agent dispatches these hooks.
