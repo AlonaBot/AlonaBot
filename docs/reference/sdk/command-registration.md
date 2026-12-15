@@ -50,7 +50,7 @@ p.Regex(`^roll (\d+)d(\d+)$`).Handle(func(c *sdk.RegexContext) error {
 
 ## 命令组与权限
 
-`CommandGroup` 通过 `Command` 和 `Group` 组织路径，通过 `Permission` 指定组权限。文本匹配、正则、Raw 或事件在插件或子插件上登记。如果依赖组权限，在这些路由上显式调用 `.Permission(...)`。`Router` 可接收 `Plugin` 或 `SubPlugin`。子插件的缺省权限见[权限](permissions.md#子插件的缺省权限)。
+`CommandGroup` 通过 `Command` 和 `Group` 组织路径，通过 `Permission` 指定组权限。文本匹配、正则、Raw 或事件在插件或子插件上登记。如果依赖组权限，在这些路由上显式调用 `.Permission(...)`。`Router` 可接收 `Plugin` 或 `SubPlugin`。子插件的缺省权限见[权限](permissions.md#子插件的缺省权限)。旧版本在命令组上登记的其他路由见[升级到 v0.6](../../agent/development/upgrade-v0.6.md#命令组)。
 
 ## 平台命令菜单
 

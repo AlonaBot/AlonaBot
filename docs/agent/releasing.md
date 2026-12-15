@@ -32,6 +32,22 @@ go run ./scripts/dist --version 0.1.0 --out ./dist
 
 默认目标为 `linux/amd64,linux/arm64,windows/amd64,darwin/amd64,darwin/arm64`，用 `--platforms linux/amd64,linux/arm64` 选择子集。
 
+### 版本注入
+
+发布构建通过 `-ldflags` 注入版本号和 UTC 构建日期，例如：
+
+```fish
+go build -ldflags '-X main.version=v0.3.0 -X main.buildDate=2026-11-23' -o bin/alonabot ./cmd/alonabot
+bin/alonabot --version
+```
+
+```text
+alonabot version 0.3.0 (2026-11-23)
+https://github.com/AlonaBot/AlonaBot/releases/tag/v0.3.0
+```
+
+版本号可带或省略前导 `v`，显示时统一省略，Release 地址统一带 `v`。未注入日期时省略括号日期。发行脚本自动注入版本号与日期，同时保留现有 Core 管理 API 的版本注入。
+
 ### 归档内容
 
 每个平台生成 `alonabot-<version>-<os>-<arch>.tar.gz`，Windows 为 `.zip`；默认归档仅含 Core 可执行文件、MIT 许可证与记录源码版本的 `source.json`。
@@ -122,22 +138,3 @@ Core Release 工作流只接受 `vX.Y.Z` 格式的正式标签。推送 `v0.6.0-
 2026-11-21 经维护者批准，v0.1.0 原地将五个整合归档替换为纯 Core 归档：复用原 Core 二进制，保留原 tag 和整合镜像，重新生成归档摘要与发行正文。
 
 旧归档摘要随之失效，用户需重新下载并按 Release API 摘要校验。该次重包手动消费原已验证产物；旧 tag 的工作流源码保留原状，新流程随之后的源码 tag 使用。
-
-## 简化组件资产的切换顺序
-
-1. 先发布并验证采用归档安装流程的 Core，保留历史组件旁车，使旧部署有升级入口。新 Core 可直接读取历史平台归档；纯 Core 发行可先于组件发行完成。
-2. 发布采用单归档上传和商店读取流程的 WebUI，再发布 Agent、Adapter、插件与模板的工作流变更。组件和模板使用新 Core CLI 打包前，先将 CLI/SDK 固定到已发布的精确版本。通过 CLI 与 WebUI 验证在线安装、更新、来源拒绝以及数据保留。
-3. 新 Core 和 WebUI 均验证通过后，逐个列出五个组件仓库的历史 Release 资产，仅删除 `release.json`、`release.json.sig`、`release.pub`。保留平台归档、源码、Release 正文和 tag。此步骤须在具备发布授权的会话中执行。
-4. 清理完成后逐仓核对资产只含平台归档，并重新验证公开在线安装。旧 Core 在线安装及更新需先升级；已安装组件和用户数据继续保留。整合发行仍按上文从正式发行获取组件。
-
-## Schema 文件名切换的发行准备
-
-插件与 Agent 使用 `plugin_config_schema.json`；Adapter 保留 `adapter_config_schema.json`。先发行使用新 Schema 文件名的 SDK/Core，再让 Agent 和 WebUI 固定该真实版本并重新构建。Agent 的 Schema 与 WebUI 的 Schema fixtures 须同步。
-
-新 SDK 发布前，`test`、`build`、`check` 可通过临时 `go.work` 将组件接到本地 Core。
-
-`pack` 会使用临时 `-modfile`；本地打包时复制组件源码到临时目录，在副本的 `go.mod` 添加指向本地 Core 的 `replace`，再执行 `env GOWORK=off alonabot pack <临时副本目录>`。组件源码保留已有真实 module 版本。
-
-组件发布后，下一次整合构建会读取最新正式发行的归档。
-
-用户先停用旧组件、升级 Core，再经管理端更新新包并启用；配置值和数据保留。

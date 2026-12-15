@@ -71,6 +71,14 @@ reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交�
 
 启动、唤醒与回退也先核对目标包。启动或唤醒失败会保留诊断，Core 和其他组件继续运行。
 
+### 历史 Release 资产
+
+Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`release.json.sig`、`release.pub` 旁车资产，历史 Release 的平台归档同样可直接安装。不采用归档安装流程的旧 Core 需先升级 Core，才能在线安装和更新组件；已安装组件和用户数据继续保留。
+
+### 配置 Schema 文件名
+
+插件与 Agent 的配置 Schema 为 `plugin_config_schema.json`，Adapter 为 `adapter_config_schema.json`。更新使用该文件名的组件包时，先停用旧组件、升级 Core，再经管理端更新新包并启用；配置值和数据保留。
+
 ### 路由快照恢复
 
 含 `ServiceSpec.tool` 的未发布协议 2 开发构建所生成的路由快照可能返回 `route snapshot contains unknown fields for route …`。更新到配套版本即可恢复。也可保留数据卸载、重装配套归档后执行 `enable`，新程序从保留代次准备新快照。

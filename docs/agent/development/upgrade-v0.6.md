@@ -217,6 +217,10 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 
 平台功能的现行定义方式见[出站消息](../../reference/sdk/platform-definitions.md)。
 
+## 已保存的消息链
+
+升级后，SDK 读取旧的原生链 JSON（`type/value`）时会忽略文本中的 `Format` 字段并保留正文、实体和嵌套片段。旧二进制 Protobuf 链同样保留其余字段，原先由平台解析的正文按字面文本读取。重发保存过的类型化扩展时，先用扩展定义的 `Decode` 读取，再用 `Segment` 按当前 Schema 编码。组件若另存了 Protobuf JSON，需要在严格解码前移除旧 `format` 属性。
+
 ## Agent 模型配置
 
 以下处理由配套 Agent 实现：模型配置迁移时将 `image_input: true` 换成 `input_modalities: [image]`，`false` 换成 `input_modalities: []`，删除旧键。
@@ -268,11 +272,15 @@ Core 在状态库事务中迁移聊天目录、配置文件指派和黑白名单
 
 旧 OneBot 11 字符串偶尔恰好符合新语法，例如 `onebot11:group:9`，这会按名为 `onebot11` 的实例解析。
 
+## 工具策略覆盖迁移
+
+状态库迁移 5 把 `profile_tool` 的 `default` 覆盖并入 `tool_policy`。同插件同名的工具和操作合并时取最严格策略（deny > confirm > allow），合并结果优先于此前的全局策略。迁移清除已合并的 `default` 行，保留其他配置文件和软卸载组件的安装引用。
+
 ## 安装与旧 WebUI
 
 从 Core 0.5 升级后，为使用协议 1 的插件、Agent、Adapter 和带入口进程的 WebUI 安装配套版本，步骤见[组件协议与升级](../../reference/management/installation.md#组件协议与升级)。
 
-历史 Release 清理旁车后，旧 Core 的在线安装与更新需要先升级至采用此流程的版本，发布顺序见[发行维护](../releasing.md)。
+历史 Release 清理旁车后，旧 Core 的在线安装与更新需要先升级至采用此流程的版本，见[历史 Release 资产](../../reference/management/installation.md#历史-release-资产)。
 
 如果曾使用写入 `ServiceSpec.tool` 的未发布协议 2 开发构建，按[路由快照恢复](../../reference/management/installation.md#路由快照恢复)处理。
 

@@ -5,6 +5,8 @@
 
 命令里直接使用 `c.Reply`；回调参数类型决定补全中显示的操作。各类型都实现 `context.Context`，可直接传给分类客户端，共享配置、翻译、日志和调用有效期。
 
+根 SDK 登记与分派 RPC，`sdk/rpc` 声明与调用服务；RPC Handler 返回即撤销父调用绑定。
+
 | 回调 | Context | 专属操作或信息 |
 | --- | --- | --- |
 | 路径命令 | `CommandContext` | 命令参数、回复、停止传播、发起延续 |
@@ -39,8 +41,14 @@ p.Command("hello").Handle(func(c *sdk.CommandContext) error {
 })
 ```
 
+命令等消息处理回调中的 `c.Reply(text, more...)` 将文本与片段作为一条消息发送。
+
 `Reply`、回调的自动回复和 `Stream` 使用当前会话的回复配置。`Send` 和 `SendTo` 缺省直接发送，首条回复的修饰仍可在后续 `Reply` 中使用。
 
 需要管理员配置的富消息用 `c.Send(content, send.Options{ReplyConfig: true})`。开启 `ReplyConfig` 时，显式提及、引用和前缀也只在首条配置回复加入，转发阈值逐条生效。独立发送可用 `send.Options{Mention: true, Quote: true}`。
 
 回复配置的协议字段见[按目标查询与预检出站消息](../message/outbound-messages.md#回复配置)。
+
+## 绑定的平台客户端
+
+`sdk.AdapterClient` 由 `CommandContext.Adapter()` / `EventContext.Adapter()` 绑定可信平台身份，复用 `Context.CallAction`、`core.action` 与 `adapter.action`。`ActionRequest.use_default_target` 仅供绑定客户端按已声明 scope 选取父调用默认会话或账号；声明、Schema、实例许可、出站 Hook 禁用与生命周期仍由现有链路执行。`sdk/action.Caller` 同时接受绑定客户端、Context 和后台 Client；Instance 的必需方法保持原有集合。

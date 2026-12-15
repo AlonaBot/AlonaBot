@@ -49,16 +49,4 @@ alonabot version dev
 https://github.com/AlonaBot/AlonaBot
 ```
 
-发布构建通过 `-ldflags` 注入版本号和 UTC 构建日期，例如：
-
-```fish
-go build -ldflags '-X main.version=v0.3.0 -X main.buildDate=2026-11-23' -o bin/alonabot ./cmd/alonabot
-bin/alonabot --version
-```
-
-```text
-alonabot version 0.3.0 (2026-11-23)
-https://github.com/AlonaBot/AlonaBot/releases/tag/v0.3.0
-```
-
-版本号可带或省略前导 `v`，显示时统一省略，Release 地址统一带 `v`。未注入日期时省略括号日期。`--version` 向 stdout 输出并以退出码 0 结束，在调优参数解析和 Core 启动之前返回。发行脚本自动注入版本号与日期，同时保留现有 Core 管理 API 的版本注入。
+`--version` 向 stdout 输出并以退出码 0 结束，在调优参数解析和 Core 启动之前返回。发布构建的版本注入见[发行维护](../releasing.md#版本注入)。

@@ -21,7 +21,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 9. 修改内部签名或语义时同步全部调用方；已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
 10. 只为核心契约新增提交的测试：协议兼容（字段号、帧格式）、状态库迁移与持久化恢复、权限与安全边界、跨进程会话生命周期（崩溃、取消、重连、休眠唤醒）；放在负责的包里，PR 写明守住的契约，每个 PR 默认最多一个。功能行为与其余测试写在 `*_local_test.go`，不提交；不新增 `sdk/` 的 `Example`。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件。DDL 和迁移表结构见[状态库规范](docs/agent/standards/state-store.md)，SQL 文件遵循[分目录规则](docs/agent/standards/code-structure.md#sql-文件)。
-12. 追踪、调用关联等附加功能放在调用必经的入口，不插进业务函数，也不为它增加参数、返回值或局部变量。见[业务函数只做业务](docs/agent/standards/code-structure.md#业务函数只做业务)。
+12. 追踪、调用关联等附加功能放在调用必经的入口，不插进业务函数，也不为它增加参数、返回值或局部变量。见[业务函数只做业务](docs/agent/standards/business-boundaries.md#业务函数只做业务)。
 
 ## 先读什么
 

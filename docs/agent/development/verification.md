@@ -1,14 +1,21 @@
 # 验证改动
 
+本页说明提交前钩子、按影响范围选择的检查、已有测试入口、CI 与跨平台验证，面向提交 Core、SDK 与协议改动的贡献者。
+更新时机：钩子、CI 门禁或测试入口变化时。
+
 仓库根的 [`.pre-commit-config.yaml`](../../../.pre-commit-config.yaml) 在提交时对暂存的 Go 文件运行 `gofmt -w` 与 `go run ./scripts/commentcheck -fix`（自动补正 step 注释的空行，并报告其余注释问题），再运行 `golangci-lint run`。
 
 安装方式见贡献指南的[安装提交钩子](../../../CONTRIBUTING.zh-CN.md#安装提交钩子)，其中涵盖全局 `core.hooksPath` 场景。
 
 钩子修改了文件时提交会中止，检查改动后重新暂存并提交。CI 运行同样的检查，`commit-msg` 与 CI 复用提交消息校验。
 
+## 工具检查与人工审查
+
+`gofmt`、[注释检查](../../../scripts/commentcheck/main.go)、[golangci-lint](../../../.golangci.yml)、编译和生成一致性由工具检查，golangci-lint 只拦截相对 `origin/main` 新增的问题。命名、注释和测试范围由审查者检查，CI 通过不代表这些规则自动满足。
+
 ## 按影响范围选择测试
 
-按[测试提交规则](../standards/tests.md#测试提交规则)，根据实际行为风险和仍适用于当前实现、输入与相关环境的证据，选择补足缺口的最小充分检查。文档和普通注释只检查 diff 内容（含代码块及命令）、格式、链接和锚点；影响工具行为的注释检查实际使用方。创建 worktree 或完成一个阶段无需重跑全套测试；仅在新改动、失败或实质验证缺口出现时，重跑或扩大受影响的检查。
+按[测试提交规则](../standards/tests.md#测试提交规则)，根据实际行为风险和仍适用于当前实现、输入与相关环境的证据，选择补足缺口的最小充分检查。文档和普通注释只检查 diff 内容（含代码块及命令）、格式、链接和锚点；影响工具行为的注释（如 `go:generate`、build tag）检查实际使用方。创建 worktree 或完成一个阶段无需重跑全套测试；仅在新改动、失败或实质验证缺口出现时，重跑或扩大受影响的检查。
 
 例如修改 Router 时，按影响范围选择：
 
@@ -17,6 +24,16 @@ git diff --check
 go vet ./internal/core/router
 go test -race ./internal/core/router
 ```
+
+## 已有测试入口
+
+修改相关实现时，对应的已有测试与验证方式：
+
+- 库模式公开入口：`embedded/embedded_test.go` 的 `TestLibraryLifecycle`。
+- Core 装配、组件安装与管理入口用本地测试验证。
+- 开发 CLI 与热部署：`tests/e2e/`。
+- Adapter 调试目录与调用：`go test -race ./internal/core/adapter/remote -run '^TestDebugAdapter$'`。
+- 插件测试套件：`go test -race -count=2 ./plugintest/... ./examples/plugins/...`；连接运行中 Core 的链路见 `plugintest/debug_test.go`，LLM 替身见 `plugintest/llm_test.go`。
 
 ## Go CI 与完整检查
 

@@ -26,7 +26,7 @@
 | [`plugin-data.md`](plugin-data.md) | 插件会话记录与数据浏览清理 |
 | [`message-history.md`](message-history.md) | Profile 消息归档策略 |
 | [`hibernation.md`](hibernation.md) | 插件休眠的准入、唤醒与策略 |
-| [`logs.md`](logs.md) | 日志正文、摘要、级别与调用追踪采集 |
+| [`logs.md`](logs.md) | 日志正文、摘要、级别与日志端点 |
 | [`traces.md`](traces.md) | 追踪查询与实时更新 |
 | [`debug.md`](debug.md) | Adapter 调试调用与事件注入 |
 | [`diagnostics.md`](diagnostics.md) | 诊断包导出 |

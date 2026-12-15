@@ -21,4 +21,4 @@ p.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
 
 订阅回调使用 `SubscriptionContext`，只能显式指定目标发送或执行动作。
 
-投递语义见[事件、消息与路由](../../agent/concepts/events-routing.md#发布订阅sdkpubsub)。
+投递语义见[事件、消息与路由](../../agent/concepts/plugin-communication.md#发布订阅sdkpubsub)。

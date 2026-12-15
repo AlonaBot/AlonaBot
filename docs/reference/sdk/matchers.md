@@ -5,7 +5,7 @@
 
 ## 匹配入口
 
-`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 组织路径命令，提供 `Command`、`Group` 和 `Permission`，见[命令登记](command-registration.md#命令组与权限)。
+`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 组织路径命令，提供 `Command`、`Group` 和 `Permission`，见[命令登记](command-registration.md#命令组与权限)。文本匹配、Raw 与事件登记在 `Plugin` 或 `SubPlugin` 上，稳定身份可用 `.ID` 指定；Hook 在 `Plugin` 和 `SubPlugin` 上按稳定路由 ID 登记。
 
 | 入口 | 返回类型 |
 |---|---|

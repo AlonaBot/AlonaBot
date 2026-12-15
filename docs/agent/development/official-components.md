@@ -1,5 +1,8 @@
 # 官方组件开发
 
+本页说明官方组件的开发入口、组件命令、用本地 Core 构建组件与 Core CLI 端到端测试，面向同时修改 Core 与官方组件的贡献者。
+更新时机：组件仓库、组件命令或端到端测试入口变化时。
+
 组件源码与 Go/npm 锁文件维护在各自仓库：
 
 | 组件 | 开发入口 |
@@ -12,6 +15,12 @@
 ## 组件命令
 
 在组件工程执行 `alonabot check .`、`alonabot run .` 或 `alonabot pack .`。
+
+## 用未发布的本地 Core 构建组件
+
+新 SDK 发布前，`test`、`build`、`check` 可通过临时 `go.work` 将组件接到本地 Core。
+
+`pack` 会使用临时 `-modfile`；本地打包时复制组件源码到临时目录，在副本的 `go.mod` 添加指向本地 Core 的 `replace`，再执行 `env GOWORK=off alonabot pack <临时副本目录>`。组件源码保留已有真实 module 版本。配置 Schema 的文件名见[配置 Schema 文件名](../../reference/management/installation.md#配置-schema-文件名)。
 
 ## Core CLI 端到端测试
 

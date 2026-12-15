@@ -98,24 +98,12 @@
 | `alonabot-plugin-*/...`、`alonabot-agent/... -> alonabot-adapter-<adapter_id>`（公开构造） | 显式使用 `rule.FromAdapters` 时允许引用 Adapter 根包的 `New` 构造，只在创建条件时读取注册表的固定平台 ID；使用 `FromAdapterIDs` 时保持无 Adapter 构造依赖。插件只经 SDK 与 Core 通信，账号实例仍由 Core 启停 |
 | `alonabot-adapter-<adapter_id>/perm -> sdk/permission`；`alonabot-adapter-<adapter_id>/event -> sdk/event`；`alonabot-adapter-<adapter_id>/action -> sdk/action`、`-> sdk/message`、`-> sdk/errcode`；`alonabot-adapter-<adapter_id>/segment -> sdk/message` | 权限、事件与其类型化定义均由分类包提供；动作通过 `action.Caller` 调用；扩展片段使用消息类型。公开包只依赖标准库及所列 SDK 包 |
 
+`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`；两者的职责见[模块与职责](modules.md#agent-hook-与-goal)。
+
 明确禁止（重点）：`sdk/internal/*` 不 import `sdk` 根包；`internal/oslock`、`internal/tune`、`internal/clock` 不 import 本 module 任何包；`contracts ->` 任何本 module 包；`internal/wire -> sdk | internal/core`；`sdk -> internal/core | adapters | plugins | agent | cmd`；`sdk` 根包 -> `sdk/rule`、`sdk/visible`、`sdk/media`、`sdk/conversation`、`sdk/action`、`sdk/command`、`sdk/packages`、`sdk/sqlitedb`、`sdk/gormdb`；`internal/core -> sdk | adapters | plugins | agent | cmd`；`adapters -> internal/core`；`plugins | agent -> internal/core | adapters（上表的公开 perm/event/action/segment 包及显式 FromAdapters 构造引用除外）| cmd`；`plugins`、`agent` 之间不互相 import；`internal/development -> internal/app | embedded`；`internal/app` 生产代码和 `internal/core/runtime -> internal/development | internal/pluginkit | sdk`；`internal/core | internal/app | sdk | adapters | plugins | agent -> embedded`；`internal/core | sdk | adapters | embedded -> plugintest`，以及非测试代码 `-> plugintest`；任何包 `-> examples`。依赖图不允许环。
 
-出站格式查询通过当前目标和 `CheckSend` 准入。`send.GetMessageFormats` 独立调用，Context 方法保留可信父调用。`remote` 从实例所属 REGISTER 和能力快照返回描述，SDK 从冻结注册表公布格式、动作与只读预检，`remote` 通过 operations 目录发现预检并绑定原 Session 与代次。标准字段 Schema 与消息工具例子归 `sdk/message.StandardFormats`，平台规则归 Adapter 注册表的支持策略与只读检查；Core 使用 pb 类型，SDK 在公共类型与协议之间转换。`internal/app` 通过 `SetCheckSource` 装配 `media.Store.PrepareSendSource`，以已解析实例对象核对平台文件复用，Store 与发送租约共用来源 Session、期限和完整目标 Grant 授权，预检只读取元数据并保留原来源 token。`send.Options.KeepSegmentIndexes` 在 SendRequest 显式要求原始片段回执；消息服务跟踪 Core 内建修饰来源，并复用 BeforeSend Runner 的逐 Hook 校验回调，在非等值改链时于按钮、媒体及平台副作用前拒绝。普通发送与编辑的 Hook 接收完成渲染和回复修饰的文本，Core 在每份 Hook 回包清除外部 Markdown 标记，再从等值或唯一原文恢复归属；最终格式、来源及扩展检查先于按钮签发和媒体租约。`sdk/tool.RequireConfirmation` 通过追加的协议字段进入现有确认链，deny 优先；`tool.Authorize` 按操作策略决定是否询问。
-
-`contracts/adapterops` 维护标准操作、RPC 名称及从 protobuf 类型生成的 Schema，`contracts/debugapi` 维护管理调用的 JSON 契约；两者供 Core 与 SDK 共用。SDK 按注册表静态实例类型冻结接口能力和具体标准操作资格，命令同步与作用域菜单分别登记，目录、菜单配置和直接 RPC 共用这份资格；`adapter.operations` 通过原 Session 返回目录，remote wrapper 每次查询并复核实例代次。`sdk/debug` 只连接管理 HTTP API；Core 经既有消息服务和 Router 菜单 worker 执行，经上下文传递 trace 与实例绑定。`sdk/debug` 的释放保持 Core 运行。
-
 `manage` 通过 `Components` 查询运行视图、提交候选和生命周期操作、通知在线 Session。runtime 实现接口并负责入队，两个包之间无直接 import。
-
-## 文件组织
-
-模块内部按职责分文件，类型、方法和专属常量就近；独立共享数据契约按主题组织，实现状态仍归自己的所有者。不要求统一 DTO/常量文件或一个类型一个文件。文件内容、注释和拆分标准以 [编码规范](../standards/README.md) 为准；这不改变上面的依赖表。
 
 ## 检查
 
 依赖方向由代码审查对照上表把关；import 环由 Go 编译器拒绝。Core 可执行文件与 SDK 根包能链接的第三方模块由审查时用 `go list -deps` 对照[依赖管理](../development/dependency-approval.md)的允许清单核对。
-
-调试事件经管理认证后的 `POST /api/v2/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
-
-`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`。Agent Hook 和 Checker 由根 SDK 登记，分类包保留阶段和服务声明。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。
-
-`contracts/message` 持有共用的原生资源模型、JSON 与 protobuf 转换，SDK 的公开类型保留原名称；`contracts/validate.Definitions` 编译同一 Schema 并按注解交接资源节点。Core 的 `adapter.DefinitionProvider` 返回实例冻结定义；`trustedEvent`、`Invocation` 与 continuation 随附接收快照，remote 单向依赖 router，router 通过 adapter 层的公共抽象读取定义。媒体对象、令牌与回收仍归 media Store。

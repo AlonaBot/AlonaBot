@@ -1,5 +1,8 @@
 # 事件、消息与路由
 
+本页解释事件身份、一条消息的分发顺序、命令消费与 Hook 边界及其设计原因，面向第一次阅读路由代码的开发者。
+更新时机：分发顺序、身份规则或 Hook 可改范围变化时。
+
 ## 身份只信 Core
 
 [`Event`](../../../contracts/proto/alonabot/v1/message.proto) 描述一次平台事件，`Actor` 是触发者，`Target` 唯一定位到某个 Adapter 实例下的会话或话题（[`identity.proto`](../../../contracts/proto/alonabot/v1/identity.proto)）。
@@ -33,21 +36,11 @@ Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent �
 
 PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消息链，改写后重新完整预检；AfterSend 只观察。出站 Hook 内禁止再发消息，避免递归。
 
-## 跨插件协作
-
-### 服务调用
-
-带结果的同步调用，经 [`internal/core/broker`](../../../internal/core/broker) 转发到目标插件当前的 Session，目标休眠时按需唤醒。
-
-服务调用继承父事件的身份与目标，见[父事件上下文](../../reference/protocol/services.md#父事件上下文)。
-
-### 发布订阅（`sdk/pubsub`）
-
-发布者只能用自己的命名空间，Core 接纳即返回；不持久化、不确认、不补发，离线的订阅者收不到。
-
 ## 媒体
 
 媒体不塞进普通调用，经独立的分块上传与授权通道传递，规则见[媒体传输与授权](../../reference/message/media.md)。
+
+插件之间的协作见[插件间通信](plugin-communication.md)。
 
 ## 为什么由 Core 统一转发
 
