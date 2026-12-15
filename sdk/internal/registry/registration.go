@@ -1,8 +1,13 @@
-// Package registry connects the root SDK's Session, registration and invocation
-// state to the SDK's feature packages.
+// Package registry holds the SDK runtime registration and state shared by the
+// root SDK and its feature packages.
 //
-// [Session] and [Call] provide access to fixed Core services. [HTTPState] and
-// [AdapterDispatch] hold route and adapter dispatch state for SDK startup.
+// [Component] carries the component Session, activation and profile state;
+// [Ready], [Call] and [ProtoSpec] reach Core services through the active
+// Session, and [WithParent] tracks the invocation that issued a call. [Logger]
+// and [Translate] bind logging and i18n to that invocation. [PrepareConfig] validates
+// configuration against its schema and [Config] reads the prepared values.
+// [HTTPState] and [AdapterDispatch] hold route and adapter dispatch state for
+// SDK startup.
 package registry
 
 // Access identifies a service access rule.

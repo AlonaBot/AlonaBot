@@ -1,22 +1,14 @@
 package sdk
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
-
-type translationSession struct {
-	messages      *i18n.Catalog
-	defaultLocale string   // Core's default locale for this Session
-	warned        sync.Map // deduplicates warnings by translation key and problem
-}
 
 // collectI18n loads the bound translation catalog into the registration snapshot.
 func collectI18n(root *Plugin, reg *registration) error {
@@ -54,24 +46,5 @@ func (c *invocation) T(key string, args ...any) string {
 	if c.event != nil {
 		actor = c.event.GetActor()
 	}
-	return translate(c.ctx, actor.GetLocale(), key, args)
-}
-
-// translateDefault formats a translation without an actor locale.
-func translateDefault(ctx context.Context, key string, args ...any) string {
-	return translate(ctx, "", key, args)
-}
-
-// translate formats using the owning component's catalog, or returns key if no catalog is available.
-func translate(ctx context.Context, actorLocale, key string, args []any) string {
-	// 1. Use the owning component's catalog and default locale when available.
-	session := &translationSession{}
-	if runtime := componentFor(ctx); runtime != nil {
-		if snapshot := runtime.translations.Load(); snapshot != nil {
-			session = snapshot
-		}
-	}
-
-	// 2. Resolve the translation in locale order and log each formatting problem once per Session.
-	return registry.FormatTranslation(ctx, session.messages, session.defaultLocale, &session.warned, actorLocale, key, args)
+	return registry.TranslateLocale(c.ctx, actor.GetLocale(), key, args)
 }

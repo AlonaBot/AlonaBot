@@ -199,7 +199,7 @@ func (s *streamOutput) flush(wait bool) error {
 		if s.ref == "" {
 			return errcode.FailedPrecondition.New("stream message has no editable ID")
 		}
-		session, sessionError := currentSession(s.context.ctx)
+		session, sessionError := registry.WireSession(s.context.ctx)
 		if sessionError != nil {
 			return sessionError
 		}

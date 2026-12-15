@@ -181,7 +181,7 @@ func taskSettings[O cronOption](opts []O) taskOptions {
 // set submits a JSON object and trigger to Core, returning the explicit or generated key on success.
 func (t Type[T]) set(ctx context.Context, trigger *pb.TaskTrigger, args T, options taskOptions) (string, error) {
 	// 1. Require an active session, then prepare the payload and instance key.
-	if _, err := registry.Session(ctx); err != nil {
+	if _, err := registry.WireSession(ctx); err != nil {
 		return "", err
 	}
 	name := internaldecl.Task[T](t).Name()

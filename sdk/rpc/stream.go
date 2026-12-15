@@ -52,18 +52,18 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 	}
 
 	// 1. Resolve the delta schema on a session that supports streaming.
-	if err := registry.RequireCapability(ctx, CapabilityStream); err != nil {
+	session, err := registry.Ready(ctx)
+	if err != nil {
 		return zero, err
 	}
-	session, err := registry.Session(ctx)
-	if err != nil {
+	if err := session.RequireCapability(CapabilityStream); err != nil {
 		return zero, err
 	}
 	schemaID, version, err := registry.JSONType[Delta]()
 	if err != nil {
 		return zero, err
 	}
-	_, entry, schemas, inferSchemas := registry.Runtime(ctx)
+	_, entry, schemas, inferSchemas := session.Runtime()
 	schemaID = registry.SchemaID(schemas, entry, schemaID)
 	schema, err := registry.ResolveCallSchema[Delta](schemas, schemaID, inferSchemas)
 	if err != nil {
@@ -108,7 +108,7 @@ func (s Stream[In, Delta, Out]) Call(ctx context.Context, in In, onDelta func(De
 		sequence++
 		return nil
 	}
-	unregister := registry.RegisterStream(session, id, deliver)
+	unregister := registry.RegisterStream(session.Wire(), id, deliver)
 	defer unregister()
 
 	// 3. Call on the same session, then lock the receiver to close it and collect the callback error.

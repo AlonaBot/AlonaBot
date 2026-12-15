@@ -11,7 +11,6 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"google.golang.org/protobuf/proto"
 )
@@ -88,10 +87,8 @@ func appendServiceRoutes(reg *registration, registration *pb.Register) {
 	}
 }
 
-type rpcContextKey struct{}
-
 // bindServiceContext replaces c.ctx with a child context that exposes the active parent call.
-func bindServiceContext(c *invocation) { c.ctx = context.WithValue(c.ctx, rpcContextKey{}, c) }
+func bindServiceContext(c *invocation) { c.ctx = registry.WithParent(c.ctx, c.inbound, &c.active) }
 
 // Caller returns the direct caller's plugin ID, or an empty string for a direct Core call.
 func (c *invocation) Caller() string { return c.caller }
@@ -121,7 +118,7 @@ func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wir
 func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) (response wire.Response) {
 	// 1. Validate the envelope and decode its input using the registered service contract before calling user code.
 	request := &pb.ServiceInvocation{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	descriptor := service.Descriptor
@@ -151,7 +148,7 @@ func rpcInvocation(ctx context.Context, in *wire.Inbound, plugin *Plugin, subID 
 	c := &invocation{plugin: plugin, subID: subID, ctx: ctx, inbound: in, actor: trusted.GetActor(), defaultTarget: trusted.GetDefaultTarget(), chatType: trusted.GetChatType()}
 	c.freezeProfile(trusted)
 	chain := trusted.GetPluginChain()
-	pluginID, _, _, _ := registry.Runtime(ctx)
+	pluginID := registry.PluginID(ctx)
 	c.reentrant = slices.Contains(chain, pluginID)
 	if len(chain) > 0 {
 		c.caller = chain[len(chain)-1]
@@ -183,24 +180,4 @@ func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.Pa
 		}
 	}
 	return response
-}
-
-// callService invokes an RPC under the active parent call and retains any partial result on error.
-func callService(ctx context.Context, session *wire.Session, target string, payload wire.Payload) (wire.Payload, error) {
-	parent, err := registry.ActiveParent(ctx)
-	if err != nil {
-		return wire.Payload{}, err
-	}
-
-	request := wire.Request{Target: target, Payload: payload}
-	if parent != nil {
-		request.ParentCallID = parent.CallID
-		request.TraceID = parent.TraceID
-	}
-	response, err := session.Call(ctx, request)
-	if err != nil {
-		info := err.(*wire.CallError).ErrorInfo
-		return response.Payload, &Error{Code: errcode.Code(validate.PublicCode(info.GetCode())), Message: info.GetSafeMessage()}
-	}
-	return response.Payload, nil
 }

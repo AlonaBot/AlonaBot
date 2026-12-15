@@ -6,7 +6,6 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -50,11 +49,11 @@ func ReceiveStream(ctx context.Context, in *wire.Inbound) wire.Response {
 	}
 
 	// 1. Locate the active stream using the authenticated session and stream ID.
-	if err := RequireCapability(ctx, validate.CapabilityServiceStream); err != nil {
+	session, err := Ready(ctx)
+	if err != nil {
 		return fail(err)
 	}
-	session, err := Session(ctx)
-	if err != nil {
+	if err := session.RequireCapability(validate.CapabilityServiceStream); err != nil {
 		return fail(err)
 	}
 	request := &pb.ServiceStreamDeltaRequest{}
@@ -62,7 +61,7 @@ func ReceiveStream(ctx context.Context, in *wire.Inbound) wire.Response {
 		return fail(err)
 	}
 	streamReceivers.RLock()
-	deliver := streamReceivers.callbacks[streamReceiverKey{session, request.StreamId}]
+	deliver := streamReceivers.callbacks[streamReceiverKey{session.Wire(), request.StreamId}]
 	streamReceivers.RUnlock()
 	if deliver == nil {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, SafeMessage: "stream call is no longer active"}}

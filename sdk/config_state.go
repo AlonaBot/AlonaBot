@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
@@ -17,10 +18,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-type preparedConfig = registry.PreparedConfig[config.Config]
-
 // prepareComponentConfig validates plugin or adapter configuration within Core's configuration budget.
-func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (preparedConfig, error) {
+func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (registry.PreparedConfig, error) {
 	ctx, cancel := context.WithTimeout(l.runtime.ctx, time.Duration(boot.GetPhaseLimits().GetConfigMs())*time.Millisecond)
 	defer cancel()
 	var loader func(context.Context, json.RawMessage) (json.RawMessage, error)
@@ -35,8 +34,7 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (prepare
 	}
 	// Development generations read edited configuration again. A normal resume keeps the confirmed values.
 	restart := boot.GetDatabaseDescriptor().GetActivationReason() == pb.ActivationReason_ACTIVATION_REASON_RESUME && !strings.HasPrefix(boot.GetGenerationId(), "dev:")
-	var prepared preparedConfig
-	err := registry.PrepareConfig(ctx, loader, root.binding.Resources.ConfigSchema, []byte(boot.GetCandidateConfigJson()), restart, &prepared)
+	prepared, err := registry.PrepareConfig(ctx, loader, root.binding.Resources.ConfigSchema, []byte(boot.GetCandidateConfigJson()), restart)
 	if err != nil {
 		return prepared, err
 	}
@@ -49,14 +47,14 @@ func prepareComponentConfig(l launch, boot *pb.Bootstrap, root *Plugin) (prepare
 // configUpdate holds the original request, candidate and latest response under Plugin.configMu.
 type configUpdate struct {
 	request  *pb.ConfigUpdateRequest
-	prepared preparedConfig
+	prepared registry.PreparedConfig
 	result   *pb.ConfigUpdateResponse
 }
 
 // updateConfig serializes configuration operations and retains the outcome by operation ID within the Session.
 func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.ConfigUpdateRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	if request.OperationId == "" {
@@ -82,7 +80,7 @@ func (p *Plugin) updateConfig(ctx context.Context, in *wire.Inbound) wire.Respon
 	case wire.ServiceConfigDiscard:
 		if update.result.State == "prepared" {
 			update.result.State = "discarded"
-			update.prepared = preparedConfig{}
+			update.prepared = registry.PreparedConfig{}
 		}
 	case wire.ServiceConfigStatus:
 	}
@@ -113,8 +111,7 @@ func (p *Plugin) prepareConfigUpdate(ctx context.Context, request *pb.ConfigUpda
 			return callConfigLoad(ctx, p, raw)
 		}
 	}
-	var prepared preparedConfig
-	err := registry.PrepareConfig(ctx, loader, schema, []byte(request.ConfigJson), false, &prepared)
+	prepared, err := registry.PrepareConfig(ctx, loader, schema, []byte(request.ConfigJson), false)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
@@ -151,7 +148,7 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 
 	if update.result.Mode == string(configschema.ReloadHot) {
 		// 1. Build new profile views from the candidate base while readers still use the current snapshot.
-		next := &configState{schema: update.prepared.Schema, base: update.prepared.Config, raw: update.prepared.JSON, revision: update.result.Revision}
+		next := &configState{schema: update.prepared.Schema, base: config.Config(update.prepared.Config), raw: update.prepared.JSON, revision: update.result.Revision}
 		next, err := next.withOverrides(current.overrides)
 		if err != nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -183,7 +180,7 @@ func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded
 	}()
 	loaded, err = p.onConfigLoad(ctx, raw)
 	if err != nil {
-		contextLogger(ctx).Error(fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
+		registry.Logger(ctx).Error(fmt.Sprintf("OnConfigLoad rejected the configuration: %v", err), "err", err)
 	}
 	return loaded, err
 }
@@ -200,9 +197,9 @@ func callConfigChanged(ctx context.Context, p *Plugin, change config.Change) (er
 
 // setConfig publishes the base configuration at the given revision, dropping earlier
 // config operations and all profile overrides.
-func (p *Plugin) setConfig(prepared preparedConfig, revision uint64) {
+func (p *Plugin) setConfig(prepared registry.PreparedConfig, revision uint64) {
 	p.configUpdates = nil
-	p.configState.Store(&configState{schema: prepared.Schema, base: prepared.Config, raw: prepared.JSON, revision: revision,
+	p.configState.Store(&configState{schema: prepared.Schema, base: config.Config(prepared.Config), raw: prepared.JSON, revision: revision,
 		values: map[string]config.Config{}, overrides: map[string]map[string]json.RawMessage{}})
 }
 
@@ -276,7 +273,7 @@ func (current *configState) withOverrides(overrides map[string]map[string]json.R
 // changeProfileOverrides replaces the profile views with the override snapshot from Core.
 func (p *Plugin) changeProfileOverrides(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.ProfileSetOverridesRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	if err := p.setProfileOverrides(ctx, request.GetProfileOverridesJson()); err != nil {
@@ -295,21 +292,13 @@ func (c *invocation) freezeProfile(invocation *pb.InvocationContext) {
 	}
 }
 
-// profileOverrides copies the override maps and JSON values from the Session snapshot, or returns an empty map if no snapshot exists.
-func profileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
-	session := componentFor(ctx)
-	if session == nil || session.plugin == nil {
-		return nil, errcode.FailedPrecondition.New("plugin session is not ready")
-	}
+// configSnapshots publishes the plugin configuration and its profile views together.
+type configSnapshots struct{ atomic.Pointer[configState] }
 
-	result := make(map[string]map[string]json.RawMessage)
-	if views := session.plugin.configState.Load(); views != nil {
-		for id, fields := range views.overrides {
-			result[id] = make(map[string]json.RawMessage, len(fields))
-			for key, value := range fields {
-				result[id][key] = append(json.RawMessage(nil), value...)
-			}
-		}
+// Overrides reads the current immutable profile map for the component runtime.
+func (s *configSnapshots) Overrides() map[string]map[string]json.RawMessage {
+	if views := s.Load(); views != nil {
+		return views.overrides
 	}
-	return result, nil
+	return nil
 }

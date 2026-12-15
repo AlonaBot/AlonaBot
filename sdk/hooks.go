@@ -318,7 +318,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 	case pb.HookPhase_HOOK_PHASE_AFTER_SEND:
 		request = &pb.AfterSendRequest{}
 	}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	if request.(interface{ GetRouteId() string }).GetRouteId() != in.Target {

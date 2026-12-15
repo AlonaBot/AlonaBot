@@ -90,7 +90,7 @@ func TestMain(m *testing.M) {
 		err = runFixturePlugin(newOptionsPlugin(), componentresources.Resources{ConfigSchema: []byte(optionsConfigSchema)})
 	case "http-upgrade":
 		a := &httpUpgradeAdapter{loopAdapter: loopAdapter[*loopInstance]{create: func(i *loopInstance) *loopInstance { return i }}}
-		err = inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
+		err = inproc.Entrypoints[sdk.Plugin]().AdapterProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 	case "actions", "delete-adapter":
 		err = runLoopAdapter(func(i *loopInstance) *deletingLoop { return &deletingLoop{i} })
 	case "media-adapter", "actions-media":
@@ -111,7 +111,7 @@ func TestMain(m *testing.M) {
 
 // runFixturePlugin 启动复用当前测试二进制的插件进程，并显式提供资源。
 func runFixturePlugin(p *sdk.Plugin, resources componentresources.Resources) error {
-	return inproc.PluginProcess(p, componentresources.Binding{Entry: inproc.PluginEntry(p), Resources: resources})
+	return inproc.Entrypoints[sdk.Plugin]().PluginProcess(p, componentresources.Binding{Entry: inproc.PluginEntry(p), Resources: resources})
 }
 
 // newLoopPlugin 构造协议夹具的命令和事件入口。
@@ -254,7 +254,7 @@ type loopAdapter[I loopPlatformInstance] struct{ create func(*loopInstance) I }
 // runLoopAdapter 运行指定方法集的真实 SDK 子进程，并绑定测试构建资源。
 func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error {
 	a := &loopAdapter[I]{create: create}
-	return inproc.Adapter.RunProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
+	return inproc.Entrypoints[sdk.Plugin]().AdapterProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 }
 
 const httpPlatformToken = "loop-platform-test-token"

@@ -7,8 +7,8 @@
 //
 // # Package layout
 //
-// prepare.go runs the loader and corrects the candidate. values.go decodes the
-// parsed schema and implements [Config] and [Template]. change.go defines the
+// The internal registry package prepares and decodes values. values.go exposes
+// [Config] and [Template]. change.go defines the
 // snapshots passed to change handlers. [ProfileOverrides] in profile.go
 // reads the current snapshot of overrides.
 //

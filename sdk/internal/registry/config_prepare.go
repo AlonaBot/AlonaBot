@@ -1,4 +1,4 @@
-package config
+package registry
 
 import (
 	"bytes"
@@ -10,37 +10,33 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// init binds configuration preparation and deferred subplugin reads to the SDK.
-func init() {
-	registry.PrepareConfig = func(ctx context.Context, load func(context.Context, json.RawMessage) (json.RawMessage, error), schema, raw []byte, restart bool, target any) error {
-		result, err := prepare(ctx, load, schema, raw, restart)
-		*target.(*prepared) = result
-		return err
-	}
-	registry.BindConfig = func(target, resolve any) { target.(*Config).resolve = resolve.(func() Config) }
+type loader func(context.Context, json.RawMessage) (json.RawMessage, error)
+
+// PreparedConfig carries the parsed schema and its corresponding snapshot across the SDK package boundary.
+type PreparedConfig struct {
+	JSON        []byte
+	Corrections []configschema.Correction
+	Schema      *configschema.Schema
+	Config      Config
 }
 
-type loader func(context.Context, json.RawMessage) (json.RawMessage, error)
-type prepared = registry.PreparedConfig[Config]
-
-// prepare validates, transforms and corrects a candidate, rejecting changes on restart.
-func prepare(ctx context.Context, load loader, schema []byte, raw []byte, restart bool) (prepared, error) {
+// PrepareConfig validates, transforms and corrects a candidate, rejecting changes on restart.
+func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, restart bool) (PreparedConfig, error) {
 	object, err := prepareObject(raw)
 	if err != nil {
-		return prepared{}, err
+		return PreparedConfig{}, err
 	}
 	if len(schema) == 0 {
 		schema = []byte(`{}`)
 	}
 	description, problems := configschema.Parse(schema)
 	if len(problems) != 0 {
-		return prepared{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config schema is invalid at "+problems[0].Path+": "+problems[0].Message)
+		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config schema is invalid at "+problems[0].Path+": "+problems[0].Message)
 	}
 	if err := ctx.Err(); err != nil {
-		return prepared{}, prepareContextError(err)
+		return PreparedConfig{}, prepareContextError(err)
 	}
 
 	before, _ := json.Marshal(object) // Objects decoded with UseNumber can be marshaled directly.
@@ -53,7 +49,7 @@ func prepare(ctx context.Context, load loader, schema []byte, raw []byte, restar
 		}
 		loaded := make(chan loadResult, 1) // Buffered so the loader can finish after prepare returns.
 		if err := ctx.Err(); err != nil {
-			return prepared{}, prepareContextError(err)
+			return PreparedConfig{}, prepareContextError(err)
 		}
 		go func() {
 			result, err := load(ctx, bytes.Clone(before))
@@ -61,17 +57,17 @@ func prepare(ctx context.Context, load loader, schema []byte, raw []byte, restar
 		}()
 		select {
 		case <-ctx.Done():
-			return prepared{}, prepareContextError(ctx.Err())
+			return PreparedConfig{}, prepareContextError(ctx.Err())
 		case result := <-loaded:
 			if err := ctx.Err(); err != nil {
-				return prepared{}, prepareContextError(err)
+				return PreparedConfig{}, prepareContextError(err)
 			}
 			if result.err != nil {
-				return prepared{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config OnConfigLoad rejected the configuration")
+				return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config OnConfigLoad rejected the configuration")
 			}
 			transformed, err := prepareObject(result.raw)
 			if err != nil {
-				return prepared{}, err
+				return PreparedConfig{}, err
 			}
 			object = transformed
 		}
@@ -81,21 +77,21 @@ func prepare(ctx context.Context, load loader, schema []byte, raw []byte, restar
 	candidate, _ := json.Marshal(object)
 	canonical, corrections, err := description.Correct(candidate)
 	if err != nil {
-		return prepared{}, err
+		return PreparedConfig{}, err
 	}
 	if restart && !bytes.Equal(before, canonical) {
-		return prepared{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
+		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
 	}
 	source := &valueSource{schema: description, raw: bytes.Clone(canonical)}
 	values, err := decodeValues(description.Fields(), canonical, nil, source)
 	if err != nil {
-		return prepared{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config value decoding failed at $")
+		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config value decoding failed at $")
 	}
 	if err := ctx.Err(); err != nil {
-		return prepared{}, prepareContextError(err)
+		return PreparedConfig{}, prepareContextError(err)
 	}
-	registry.WarnLegacyChatOptions(ctx, description, "", canonical)
-	return prepared{JSON: canonical, Corrections: corrections, Schema: description, Config: values}, nil
+	WarnLegacyChatOptions(ctx, description, "", canonical)
+	return PreparedConfig{JSON: canonical, Corrections: corrections, Schema: description, Config: values}, nil
 }
 
 // prepareError builds a config validation error with a protocol code and safe message.

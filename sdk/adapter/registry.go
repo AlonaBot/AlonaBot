@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
@@ -46,8 +45,8 @@ type ActionBinding[I Instance] struct {
 //
 // Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
 type Registry[I Instance] struct {
-	mu            sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
-	metadata      componentresources.Metadata
+	mu sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
+	adapterMetadata
 	metadataError error
 	descriptor    Descriptor
 	messages      []MessageBinding[I]
@@ -77,8 +76,12 @@ type Registry[I Instance] struct {
 //
 // [Adapter project]: https://alonabot.github.io/en/docs/develop/adapter#create-a-project
 func NewRegistry[I Instance](adapterID string, metadata ...component.Metadata) *Registry[I] {
-	m, err := componentresources.Declaration(metadata, registry.ComponentMetadata)
-	return &Registry[I]{metadata: m, metadataError: err, descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
+	m, err := componentresources.Declaration(metadata, func(value component.Metadata) componentresources.Metadata {
+		return componentresources.WithPrivateMetadata(value, componentresources.Metadata{
+			ID: value.ID, Name: value.Name, Version: value.Version, ConfigSchema: value.ConfigSchema, I18n: value.I18n, Assets: value.Assets,
+		})
+	})
+	return &Registry[I]{adapterMetadata: inproc.BindMetadata(m), metadataError: err, descriptor: Descriptor{AdapterID: adapterID}, policies: make(map[message.FormatKey]FormatPolicy)}
 }
 
 // AdapterID returns the platform identifier passed to [NewRegistry].
@@ -272,6 +275,7 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 // Bind captures an adapter and its registry for SDK startup or an in-process fixture.
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
+	b.adapterSource = b.registry
 	b.AdapterDispatch = registry.NewAdapterDispatch(b.checkMessage, b.send, func(rpc string) bool { return b.operations[rpc] }, func(raw any) {
 		d := raw.(Descriptor)
 		b.fixtureDescriptor = &d
@@ -286,7 +290,14 @@ type frozenExtension[I Instance] struct {
 	prepare func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
+// adapterMetadata keeps the bound registry resources private to internal launchers.
+type adapterMetadata = inproc.AdapterMetadata
+
+// adapterSource retains the selected registry without exposing its declaration.
+type adapterSource interface{ inproc.AdapterSource }
+
 type boundAdapter[I Instance] struct {
+	adapterSource
 	registry.AdapterDispatch[Instance]
 	owner             Adapter[I]
 	registry          *Registry[I]
@@ -302,20 +313,6 @@ type boundAdapter[I Instance] struct {
 	chain             bool
 	definitions       *validate.Definitions
 	formats           *pb.MessageDescription
-}
-
-// metadataBinding resolves the registry's resources without freezing its declarations.
-func (b *boundAdapter[I]) metadataBinding(entry string) (componentresources.Binding, error) {
-	return b.registry.metadata.BindingFor(entry, manifest.RoleAdapter, b.AdapterID())
-}
-
-// init connects resource lookup for all generic adapter bindings to development startup.
-func init() {
-	inproc.AdapterResources = func(value any, entry string) (componentresources.Binding, error) {
-		return value.(interface {
-			metadataBinding(string) (componentresources.Binding, error)
-		}).metadataBinding(entry)
-	}
 }
 
 // Owner returns the adapter that supplies build resources and HTTP routes.

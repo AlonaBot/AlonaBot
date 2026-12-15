@@ -14,7 +14,7 @@ import (
 func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Response {
 	// 1. Capture the live instance and its capabilities under the state lock.
 	request := &pb.AdapterOperationsRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()

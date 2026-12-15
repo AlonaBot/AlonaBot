@@ -76,11 +76,15 @@ type Descriptor struct {
 // [Streaming RPC and discovery]: https://alonabot.github.io/en/docs/advanced/services#streaming-rpc-and-discovery
 func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	// 1. Query the service catalog after confirming support for discovery.
-	if err := registry.RequireCapability(ctx, CapabilityDiscover); err != nil {
+	session, err := registry.Ready(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := session.RequireCapability(CapabilityDiscover); err != nil {
 		return nil, err
 	}
 
-	response, err := registry.Proto[*pb.ServiceDiscoverRequest, *pb.ServiceDiscoverResponse](wire.ServiceDiscover).Call(ctx, &pb.ServiceDiscoverRequest{InputSchemaId: filter.InputSchemaID, InputSchemaVersion: filter.InputSchemaVersion, OutputSchemaId: filter.OutputSchemaID, OutputSchemaVersion: filter.OutputSchemaVersion})
+	response, err := registry.CallProtoOn[*pb.ServiceDiscoverRequest, *pb.ServiceDiscoverResponse](ctx, session, wire.ServiceDiscover, &pb.ServiceDiscoverRequest{InputSchemaId: filter.InputSchemaID, InputSchemaVersion: filter.InputSchemaVersion, OutputSchemaId: filter.OutputSchemaID, OutputSchemaVersion: filter.OutputSchemaVersion}, true)
 	if err != nil {
 		return nil, err
 	}

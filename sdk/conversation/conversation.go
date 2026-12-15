@@ -72,7 +72,7 @@ func Clear(ctx context.Context, key string) error {
 // callConversation calls Core using the active plugin's identity and decodes the response only on success.
 func callConversation(ctx context.Context, target string, request, result proto.Message) error {
 	// 1. Send the request on the active Session. History belongs to the plugin, so no parent call is required.
-	session, err := registry.Session(ctx)
+	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return err
 	}

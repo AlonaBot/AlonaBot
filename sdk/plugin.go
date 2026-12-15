@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
@@ -61,6 +62,7 @@ type httpRegistrationState = registry.HTTPState
 //
 // [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
 type Plugin struct {
+	launchAccess
 	migrationState
 	httpRegistrationState
 	commands        CommandGroup
@@ -82,11 +84,10 @@ type Plugin struct {
 	onConfigLoad    func(context.Context, json.RawMessage) (json.RawMessage, error)
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
-	entry           string
 	metadata        componentresources.Metadata
-	binding         componentresources.Binding  // set under the runtime lock; shared by the root plugin and its subplugins
-	configState     atomic.Pointer[configState] // publishes base values, overrides and revision together
-	configMu        sync.Mutex                  // serializes config and profile writes; reads use the published state
+	binding         componentresources.Binding // set under the runtime lock; shared by the root plugin and its subplugins
+	configState     configSnapshots            // publishes base values, overrides and revision together
+	configMu        sync.Mutex                 // serializes config and profile writes; reads use the published state
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error
@@ -125,8 +126,12 @@ type pluginContextKey struct{}
 func NewPlugin(metadata ...component.Metadata) *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
 	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
-	p := &Plugin{entry: pkgPath, callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
-	m, err := componentresources.Declaration(metadata, registry.ComponentMetadata)
+	p := &Plugin{launchAccess: inproc.NewAccess[componentRunner](pkgPath), callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
+	m, err := componentresources.Declaration(metadata, func(value component.Metadata) componentresources.Metadata {
+		return componentresources.WithPrivateMetadata(value, componentresources.Metadata{
+			ID: value.ID, Name: value.Name, Version: value.Version, ConfigSchema: value.ConfigSchema, I18n: value.I18n, Assets: value.Assets,
+		})
+	})
 	p.metadata = m
 	if err != nil {
 		p.errs = append(p.errs, err)
