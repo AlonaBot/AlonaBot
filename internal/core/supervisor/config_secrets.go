@@ -3,10 +3,12 @@ package supervisor
 import (
 	"encoding/json"
 	"strings"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 )
 
 type secretPathField struct {
-	Type      string
+	Type      configschema.FieldType
 	Items     map[string]secretPathField
 	Templates map[string]struct{ Items map[string]secretPathField }
 }
@@ -38,19 +40,19 @@ func correctedSecretFields(fields map[string]secretPathField, path []string) []s
 // correctedSecretField 按对象、列表或模板的校正方式重建秘密路径。
 func correctedSecretField(field secretPathField, path []string) []string {
 	switch field.Type {
-	case "object":
+	case configschema.TypeObject:
 		return correctedSecretFields(field.Items, path)
-	case "list", "template_list":
+	case configschema.TypeList, configschema.TypeTemplateList:
 		// list 校正把单元素输入包成数组；既有数组模式只消费一次通配符。
 		if len(path) > 0 && path[0] == "*" {
 			path = path[1:]
 		}
-		if field.Type == "list" {
+		if field.Type == configschema.TypeList {
 			return append([]string{"*"}, correctedSecretFields(field.Items, path)...)
 		}
-		field.Type = "template"
+		field.Type = configschema.TypeTemplate
 		return append([]string{"*"}, correctedSecretField(field, path)...)
-	case "template":
+	case configschema.TypeTemplate:
 		if len(path) == 0 {
 			return nil
 		}

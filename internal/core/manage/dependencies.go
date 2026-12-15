@@ -12,17 +12,17 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
-// dependencies 读取当前依赖快照并检查候选声明的依赖。
+// dependencies 读取已安装的依赖并检查候选声明的依赖。
 func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error {
-	in, err := DependencySnapshot(ctx, s.opt.Store.Component, s.opt.Components.Descriptor)
+	in, err := InstalledDependencies(ctx, s.opt.Store.Component, s.opt.Components.Descriptor)
 	if err != nil {
 		return err
 	}
 	return CheckDependencies(m, in)
 }
 
-// DependencySnapshot 读取已启用组件的版本与当前运行 Adapter 的声明，供启动和管理共用。
-func DependencySnapshot(ctx context.Context, store *component.Store, descriptor func(string) *pb.AdapterDescriptor) (manifest.Installed, error) {
+// InstalledDependencies 读取已启用组件的版本与当前运行 Adapter 的声明，供启动和管理共用。
+func InstalledDependencies(ctx context.Context, store *component.Store, descriptor func(string) *pb.AdapterDescriptor) (manifest.Installed, error) {
 	installs, err := store.Installs(ctx)
 	if err != nil {
 		return manifest.Installed{}, failure(err)

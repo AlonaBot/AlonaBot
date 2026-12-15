@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -159,12 +158,9 @@ func sessionFailure(conn *wire.Conn, sid []byte, minor uint32, pluginID string, 
 
 // buildRegister projects collected declarations into REGISTER and attaches the rule descriptor to each command specification.
 // Path command IDs use dot-separated command path components.
-func buildRegister(reg *registration, configJSON string, configSchema []byte) *pb.Register {
+func buildRegister(reg *registration, configJSON string, schemaHash []byte) *pb.Register {
 	r := &pb.Register{CandidateConfigJson: configJSON, Migration: &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_NONE}}
-	if len(configSchema) != 0 {
-		schema, _ := configschema.Parse(configSchema) // preparation validates the generated schema; collection passes nil
-		r.ConfigSchemaHash = schema.Hash()
-	}
+	r.ConfigSchemaHash = schemaHash
 
 	for _, c := range reg.Commands {
 		spec := c.spec
@@ -320,7 +316,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_REGISTER, pb.FrameKind_FRAME_KIND_REGISTER,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error(), err)
 	}
-	registration := buildRegister(reg, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
+	registration := buildRegister(reg, string(preparedConfig.JSON), root.configSchemaHash())
 	for _, correction := range preparedConfig.Corrections {
 		registration.ConfigCorrections = append(registration.ConfigCorrections, &pb.ConfigCorrection{
 			Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old),

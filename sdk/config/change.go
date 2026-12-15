@@ -4,7 +4,7 @@ package config
 type Change struct {
 	PreviousRevision uint64
 	Revision         uint64
-	Old              Values
-	New              Values
+	Old              Config
+	New              Config
 	ChangedPaths     []string
 }

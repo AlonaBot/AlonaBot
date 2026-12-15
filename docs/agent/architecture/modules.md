@@ -65,7 +65,7 @@ S-06.1 的 `manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idl
 
 `internal/app` 将当前 `*runtime.Runtime` 注入 `manage.Options.Components`。管理服务直接读取组件状态、声明、Schema 和配置。runtime 将候选操作、管理启停、实例状态与变更、在线通知放入运行队列。`RestartManaged` 在同一次操作内停止旧实例并重新启用组件。`NotifyLogLevel` 向已激活的 Session 发送 `ServiceLogSetLevel` 并校验回包。
 
-`runtime.Runtime.NotifyProfileOverrides` 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Values.WithOverrides(overrides map[string]json.RawMessage) (Values, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
+`runtime.Runtime.NotifyProfileOverrides` 读取新快照并向当前在线 Session 下发有效覆盖全集，失败关闭原 Session 并返回实际错误；离线插件在下次 Bootstrap 接收。`profile.Reader.BootstrapProfiles` 按候选 Schema 筛选覆盖集合，无 Schema 时写入空对象。`contracts/configschema.Schema.ApplyProfile(raw json.RawMessage, overrides map[string]json.RawMessage) (json.RawMessage, error)` 提供字段路径替换，`sdk/config.Config.WithOverrides(overrides map[string]json.RawMessage) (Config, error)` 建立独立只读视图并保留子路径。SDK 原子发布集合，每次 Context 构造冻结视图，`c.Config()` 返回整个插件的调用配置，`p.Config()` 与 `s.Config()` 保持基础配置。
 
 `plugintest` 通过 `app.Options.Harness` 传入本次启动的 `*inproc.Harness`。app 接入时钟、调度和分发观察，回填调试地址与凭证，并通过 `runtime.Options.Harness` 将同一对象交给 runtime，供开发组件读取测试资源与实例许可。
 

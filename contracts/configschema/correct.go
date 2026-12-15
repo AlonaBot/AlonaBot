@@ -75,7 +75,7 @@ func correctFields(fields []*Field, object map[string]any, path string, correcti
 		}
 
 		value = correctValue(f, value, joinPath(path, f.name), corrections)
-		if f.typ == typeTemplate && value == nil {
+		if f.declaration.Type == TypeTemplate && value == nil {
 			delete(object, f.name)
 		} else {
 			object[f.name] = value
@@ -95,19 +95,19 @@ func recordCorrection(f *Field, path string, reason CorrectionReason, old any, c
 
 // correctValue 尝试保留或转换现有配置值，无法转换的值按字段声明使用缺省设置。
 func correctValue(f *Field, value any, path string, corrections *[]Correction) any {
-	switch f.typ {
-	case typeObject, typeDict:
+	switch f.declaration.Type {
+	case TypeObject, TypeDict:
 		object, ok := value.(map[string]any)
 		if !ok {
 			recordCorrection(f, path, CorrectionReset, value, corrections)
 			object = missingValue(f).(map[string]any)
 		}
 
-		if f.typ == typeObject {
+		if f.declaration.Type == TypeObject {
 			correctFields(f.items, object, path, corrections)
 		}
 		return object
-	case typeTemplate:
+	case TypeTemplate:
 		if value == nil {
 			return nil
 		}
@@ -124,7 +124,7 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 
 		correctFields(template.items, object, joinPath(path, template.name), corrections)
 		return value
-	case typeList, typeTemplateList:
+	case TypeList, TypeTemplateList:
 		values, ok := value.([]any)
 		if !ok {
 			if listElementConvertible(f, value) {
@@ -139,21 +139,18 @@ func correctValue(f *Field, value any, path string, corrections *[]Correction) a
 		result := make([]any, 0, len(values))
 		for i, child := range values {
 			childPath := fmt.Sprintf("%s[%d]", path, i)
-			if f.typ == typeTemplateList {
+			if f.declaration.Type == TypeTemplateList {
 				template, object := selectedTemplate(f, child)
 				if template == nil || object == nil {
 					recordCorrection(f, childPath, CorrectionRemoved, child, corrections)
 					continue
 				}
 				correctFields(template.items, object, joinPath(childPath, template.name), corrections)
-			} else if f.attributes.has("items") {
-				element := &Field{typ: typeObject, items: f.items}
+			} else if f.declaration.Items != nil {
+				element := &Field{declaration: fieldDeclaration{Type: TypeObject}, items: f.items}
 				child = correctValue(element, child, childPath, corrections)
 			} else {
-				element := &Field{typ: typeString, attributes: orderedObject{}}
-				if f.attributes.has("options") {
-					element.attributes = append(element.attributes, property{"options", f.attributes.get("options")})
-				}
+				element := &Field{declaration: fieldDeclaration{Type: TypeString, Options: f.declaration.Options}}
 				child = correctValue(element, child, childPath, corrections)
 			}
 			result = append(result, child)
@@ -194,53 +191,47 @@ func selectedTemplate(f *Field, value any) (*schemaTemplate, map[string]any) {
 
 // listElementConvertible 报告现有列表元素能否按声明的元素类型保留。
 func listElementConvertible(f *Field, value any) bool {
-	if f.typ == typeTemplateList {
+	if f.declaration.Type == TypeTemplateList {
 		template, object := selectedTemplate(f, value)
 		return template != nil && object != nil
 	}
-	if f.attributes.has("items") {
+	if f.declaration.Items != nil {
 		_, ok := value.(map[string]any)
 		return ok
 	}
 
-	_, ok := convertScalar(typeString, value)
+	_, ok := convertScalar(TypeString, value)
 	return ok
 }
 
 // scalarProblem 判断标量是否违反类型和属性约束，必填检查交给修正后的对象校验。
 func scalarProblem(f *Field, value any) bool {
 	field := *f
-	field.attributes = nil
-	for _, attribute := range f.attributes {
-		if attribute.name != "required" {
-			field.attributes = append(field.attributes, attribute)
-		}
-	}
-
+	field.declaration.Required = false
 	return valueProblem(&field, value, "$") != nil
 }
 
 // convertField 对区间两端分别执行数值转换，保留原数组供修正记录使用。
 func convertField(f *Field, value any) (any, bool) {
 	if !f.rangeSlider {
-		return convertScalar(f.typ, value)
+		return convertScalar(f.declaration.Type, value)
 	}
 	pair, ok := value.([]any)
 	if !ok || len(pair) != 2 {
 		return nil, false
 	}
-	low, lowOK := convertScalar(f.typ, pair[0])
-	high, highOK := convertScalar(f.typ, pair[1])
+	low, lowOK := convertScalar(f.declaration.Type, pair[0])
+	high, highOK := convertScalar(f.declaration.Type, pair[1])
 	return []any{low, high}, lowOK && highOK
 }
 
 // convertScalar 将旧配置标量转换为新声明接受的类型，返回是否成功。
-func convertScalar(typ string, value any) (any, bool) {
+func convertScalar(typ FieldType, value any) (any, bool) {
 	switch typ {
-	case typeDate, typeTime, typeDateTime:
+	case TypeDate, TypeTime, TypeDateTime:
 		text, ok := value.(string)
 		return text, ok
-	case typeString, typeText:
+	case TypeString, TypeText:
 		switch value := value.(type) {
 		case string:
 			return value, true
@@ -249,14 +240,14 @@ func convertScalar(typ string, value any) (any, bool) {
 		case bool:
 			return strconv.FormatBool(value), true
 		}
-	case typeBool:
+	case TypeBool:
 		if value, ok := value.(bool); ok {
 			return value, true
 		}
 		if value, ok := value.(string); ok && (value == "true" || value == "false") {
 			return value == "true", true
 		}
-	case typeInt, typeFloat:
+	case TypeInt, TypeFloat:
 		number, ok := value.(json.Number)
 		if text, isString := value.(string); isString && json.Valid([]byte(text)) {
 			decoder := json.NewDecoder(strings.NewReader(text))
@@ -270,7 +261,7 @@ func convertScalar(typ string, value any) (any, bool) {
 		if !ok || !validNumber(number, typ) {
 			return nil, false
 		}
-		if typ == typeInt {
+		if typ == TypeInt {
 			integer, ok := integerText(number)
 			return json.Number(integer), ok
 		}
@@ -314,29 +305,29 @@ func requiredProblem(fields []*Field, object map[string]any, path string) *Probl
 			empty = len(value) == 0
 		}
 
-		if required, _ := f.attributes.get("required").(bool); required && empty {
+		if f.declaration.Required && empty {
 			return &Problem{fieldPath, "required value must not be empty"}
 		}
-		if f.typ == typeObject {
+		if f.declaration.Type == TypeObject {
 			if problem := requiredProblem(f.items, value.(map[string]any), fieldPath); problem != nil {
 				return problem
 			}
 		}
-		if f.typ == typeTemplate && value != nil {
+		if f.declaration.Type == TypeTemplate && value != nil {
 			template, child := selectedTemplate(f, value)
 			if problem := requiredProblem(template.items, child, joinPath(fieldPath, template.name)); problem != nil {
 				return problem
 			}
 		}
-		if f.typ == typeList || f.typ == typeTemplateList {
+		if f.declaration.Type == TypeList || f.declaration.Type == TypeTemplateList {
 			for i, child := range value.([]any) {
 				childPath := fmt.Sprintf("%s[%d]", fieldPath, i)
 				fields := f.items
-				if f.typ == typeTemplateList {
+				if f.declaration.Type == TypeTemplateList {
 					template, object := selectedTemplate(f, child)
 					fields, child = template.items, object
 					childPath = joinPath(childPath, template.name)
-				} else if !f.attributes.has("items") {
+				} else if f.declaration.Items == nil {
 					continue
 				}
 				if problem := requiredProblem(fields, child.(map[string]any), childPath); problem != nil {

@@ -271,7 +271,7 @@ func prepareBotAccount(config, rawSchema []byte) ([]byte, error) {
 		return nil, fmt.Errorf("decode bot account configuration: %w", err)
 	}
 	schema.Complete(values)
-	if err := configenv.ExpandDeclared(schema, values); err != nil {
+	if err := configenv.ExpandDeclared(schema.Fields(), values); err != nil {
 		return nil, err
 	}
 	if err := schema.Validate(values); err != nil {

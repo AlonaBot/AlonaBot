@@ -50,14 +50,14 @@ func (s *Schema) ExampleImages() []string {
 func (s *Schema) checkExamples(fields []*Field, parent string, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(parent, f.name)
-		if f.attributes.has("example") {
+		if f.declaration.Example != nil {
 			examplePath := joinPath(fieldPath, "example")
-			if examples, ok := f.attributes.get("example").([]any); ok {
+			if examples, ok := f.declaration.Example.value.([]any); ok {
 				for i, value := range examples {
 					f.Examples = append(f.Examples, s.parseExample(value, fmt.Sprintf("%s[%d]", examplePath, i), problems))
 				}
 			} else {
-				f.Examples = []Example{s.parseExample(f.attributes.get("example"), examplePath, problems)}
+				f.Examples = []Example{s.parseExample(f.declaration.Example.value, examplePath, problems)}
 			}
 		}
 		s.checkExamples(f.items, joinPath(fieldPath, "items"), problems)
@@ -166,24 +166,24 @@ func (s *Schema) exampleField(reference string) *Field {
 		if f == nil {
 			return nil
 		}
-		if secret, _ := f.attributes.get("secret").(bool); secret {
+		if f.declaration.Secret {
 			return nil
 		}
 
 		if i == len(parts)-1 {
-			if !f.rangeSlider && slices.Contains([]string{typeString, typeText, typeDate, typeTime, typeDateTime, typeInt, typeFloat, typeBool}, f.typ) {
+			if !f.rangeSlider && slices.Contains([]FieldType{TypeString, TypeText, TypeDate, TypeTime, TypeDateTime, TypeInt, TypeFloat, TypeBool}, f.declaration.Type) {
 				return f
 			}
 			return nil
 		}
 
-		switch f.typ {
-		case typeObject:
+		switch f.declaration.Type {
+		case TypeObject:
 			fields = f.items
-		case typeTemplate:
+		case TypeTemplate:
 			i++
 			if parts[i] == "$key" && i == len(parts)-1 {
-				return &Field{typ: typeString}
+				return &Field{declaration: fieldDeclaration{Type: TypeString}}
 			}
 			fields = nil
 			for _, template := range f.templates {

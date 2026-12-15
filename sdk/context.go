@@ -202,7 +202,7 @@ func (c callContext) Logger() *slog.Logger { return c.call.Logger() }
 // The view includes any overrides for the profile Core selected. See [Read values].
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
-func (c callContext) Config() config.Values { return c.call.Config() }
+func (c callContext) Config() config.Config { return c.call.Config() }
 
 // T formats a message from the plugin's translation catalog.
 //

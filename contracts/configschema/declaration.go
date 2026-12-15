@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"math"
 	"math/big"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 )
 
 // parseFields 按 JSON 顺序解析字段及嵌套模板，将无效声明追加到 problems。
-func parseFields(object orderedObject, path string, root bool, problems *[]Problem) []*Field {
-	var fields []*Field
+func parseFields(object orderedObject, path string, problems *[]Problem) []*Field {
+	fields := make([]*Field, 0, len(object))
 	for _, p := range object {
 		// 1. 先检查字段键、描述形状与类型；跳过无法建立字段的声明。
 		fieldPath := joinPath(path, p.name)
@@ -24,23 +25,31 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 			*problems = append(*problems, Problem{fieldPath, "expected a field description object"})
 			continue
 		}
-		typ, _ := attributes.get("type").(string)
-		if !slices.Contains([]string{typeString, typeText, typeDate, typeTime, typeDateTime, typeInt, typeFloat, typeBool, typeObject, typeList, typeDict, typeTemplate, typeTemplateList}, typ) {
+		// 显式 null 也参与缺项和互斥检查；items 影响排在它之前的选项。
+		declared := make(map[string]bool, len(attributes))
+		var typ FieldType
+		for _, attribute := range attributes {
+			declared[attribute.name] = true
+			if attribute.name == "type" {
+				name, _ := attribute.value.(string)
+				typ = FieldType(name)
+			}
+		}
+		if !slices.Contains([]FieldType{TypeString, TypeText, TypeDate, TypeTime, TypeDateTime, TypeInt, TypeFloat, TypeBool, TypeObject, TypeList, TypeDict, TypeTemplate, TypeTemplateList}, typ) {
 			*problems = append(*problems, Problem{joinPath(fieldPath, "type"), "expected a supported field type"})
 			continue
 		}
 
 		// 2. 采集当前字段的属性问题，再解析同一声明中的子字段与模板。
-		f := &Field{name: p.name, typ: typ, attributes: attributes}
-		checkAttributes(f, fieldPath, problems)
-		if attributes.has("items") {
-			if items, ok := attributes.get("items").(orderedObject); ok && (typ == typeObject || typ == typeList) {
-				f.items = parseFields(items, joinPath(fieldPath, "items"), false, problems)
-			}
+		f := &Field{name: p.name}
+		f.declaration.Type = typ
+		checkAttributes(f, attributes, declared, fieldPath, problems)
+		f.rangeSlider = f.declaration.Slider != nil && f.declaration.Slider.Range
+		if f.declaration.Items != nil && (typ == TypeObject || typ == TypeList) {
+			f.items = parseFields(f.declaration.Items, joinPath(fieldPath, "items"), problems)
 		}
-
-		if templates, ok := attributes.get("templates").(orderedObject); ok && (typ == typeTemplate || typ == typeTemplateList) {
-			for _, t := range templates {
+		if typ == TypeTemplate || typ == TypeTemplateList {
+			for _, t := range f.declaration.Templates {
 				templatePath := joinPath(joinPath(fieldPath, "templates"), t.name)
 				if !validKey(t.name) {
 					*problems = append(*problems, Problem{templatePath, "expected a nonempty ASCII template key using letters, digits, '_' or '-'"})
@@ -52,10 +61,10 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 					continue
 				}
 
-				checkTemplate(attributes, templatePath, problems)
-				template := schemaTemplate{name: t.name, attributes: attributes}
-				if items, ok := attributes.get("items").(orderedObject); ok {
-					template.items = parseFields(items, joinPath(templatePath, "items"), false, problems)
+				template := schemaTemplate{name: t.name}
+				checkTemplate(&template, attributes, templatePath, problems)
+				if template.declaration.Items != nil {
+					template.items = parseFields(template.declaration.Items, joinPath(templatePath, "items"), problems)
 				}
 				f.templates = append(f.templates, template)
 			}
@@ -66,159 +75,247 @@ func parseFields(object orderedObject, path string, root bool, problems *[]Probl
 	return fields
 }
 
-// fieldAttribute 记录单个配置属性的适用范围与值约束。
-type fieldAttribute struct {
-	types          []string       // nil 表示适用于全部字段类型
-	valid          func(any) bool // nil 表示类型由后续校验决定
-	excludedType   string
-	scalarListOnly bool // list 定义 items 后，该属性不适用
+// fieldDeclaration 以字段类型约束属性值，保留依赖声明上下文的原始有序 JSON 值。
+type fieldDeclaration struct {
+	Reload         ReloadMode              `json:"reload"`
+	Type           FieldType               `json:"type"`
+	Description    string                  `json:"description"`
+	Hint           string                  `json:"hint"`
+	Invisible      bool                    `json:"invisible"`
+	ObviousHint    bool                    `json:"obvious_hint"`
+	Profile        *bool                   `json:"profile"`
+	EditorMode     bool                    `json:"editor_mode" types:"string,text"`
+	Secret         bool                    `json:"secret" types:"string,text"`
+	EditorLanguage string                  `json:"editor_language" types:"string,text"`
+	Required       bool                    `json:"required" types:"string,text,date,time,datetime,list,dict,template,template_list"`
+	Default        *rawValue               `json:"default" excluded:"object"`
+	Items          orderedObject           `json:"items" types:"object,list"`
+	Templates      orderedObject           `json:"templates" types:"template,template_list"`
+	Options        []string                `json:"options" types:"string,list" scalar:"true"`
+	Labels         []string                `json:"labels" types:"string,list" scalar:"true"`
+	OptionsFrom    *optionsFromDeclaration `json:"options_from" types:"string,list" scalar:"true"`
+	Slider         *sliderDeclaration      `json:"slider" types:"int,float"`
+	Example        *rawValue               `json:"example"`
+	Condition      orderedObject           `json:"condition"`
 }
 
-var fieldAttributes = map[string]fieldAttribute{
-	"reload":          {valid: func(value any) bool { return value == "hot" || value == "restart" }},
-	"type":            {valid: hasAttributeType[string]},
-	"description":     {valid: hasAttributeType[string]},
-	"hint":            {valid: hasAttributeType[string]},
-	"invisible":       {valid: hasAttributeType[bool]},
-	"obvious_hint":    {valid: hasAttributeType[bool]},
-	"profile":         {valid: hasAttributeType[bool]},
-	"editor_mode":     {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
-	"secret":          {types: []string{typeString, typeText}, valid: hasAttributeType[bool]},
-	"editor_language": {types: []string{typeString, typeText}, valid: hasAttributeType[string]},
-	"required":        {types: []string{typeString, typeText, typeDate, typeTime, typeDateTime, typeList, typeDict, typeTemplate, typeTemplateList}, valid: hasAttributeType[bool]},
-	"default":         {excludedType: typeObject},
-	"items":           {types: []string{typeObject, typeList}, valid: hasAttributeType[orderedObject]},
-	"templates":       {types: []string{typeTemplate, typeTemplateList}, valid: hasAttributeType[orderedObject]},
-	"options":         {types: []string{typeString, typeList}, valid: stringArray, scalarListOnly: true},
-	"labels":          {types: []string{typeString, typeList}, valid: stringArray, scalarListOnly: true},
-	"options_from":    {types: []string{typeString, typeList}, valid: hasAttributeType[orderedObject], scalarListOnly: true},
-	"slider":          {types: []string{typeInt, typeFloat}, valid: hasAttributeType[orderedObject]},
-	"example":         {},
-	"condition":       {valid: hasAttributeType[orderedObject]},
+// rawValue 区分显式 null 和缺失属性，保留数字原文与对象顺序。
+type rawValue struct{ value any }
+
+type templateDeclaration struct {
+	Name           string        `json:"name"`
+	Hint           string        `json:"hint"`
+	DisplayItem    *string       `json:"display_item"`
+	HideHintInList bool          `json:"hide_hint_in_list"`
+	Items          orderedObject `json:"items"`
 }
 
-// hasAttributeType 报告属性值是否具有规则要求的 Go 类型。
-func hasAttributeType[T any](value any) bool {
-	_, ok := value.(T)
-	return ok
+type sliderDeclaration struct {
+	Min   json.Number `json:"min"`
+	Max   json.Number `json:"max"`
+	Step  json.Number `json:"step"`
+	Range bool        `json:"range"`
 }
 
-// checkAttributes 按声明顺序检查字段属性，再汇总缺项及属性组合问题。
-func checkAttributes(f *Field, path string, problems *[]Problem) {
-	// 1. 对照规则检查每个属性的适用类型和值，诊断保留声明顺序。
-	for _, p := range f.attributes {
+type attributeRule struct {
+	index    int
+	types    []FieldType
+	excluded FieldType
+	scalar   bool
+}
+
+var (
+	optionsFromRules = declarationRules[optionsFromDeclaration]()
+	fieldRules       = declarationRules[fieldDeclaration]()
+	sliderRules      = declarationRules[sliderDeclaration]()
+	templateRules    = declarationRules[templateDeclaration]()
+)
+
+// declarationRules 在包初始化时读取属性名、目标字段位置和适用范围。
+func declarationRules[T any]() map[string]attributeRule {
+	t := reflect.TypeFor[T]()
+	rules := make(map[string]attributeRule, t.NumField())
+	for i := 0; i < t.NumField(); i++ {
+		tags := t.Field(i).Tag
+		rule := attributeRule{index: i, excluded: FieldType(tags.Get("excluded")), scalar: tags.Get("scalar") == "true"}
+		if types := tags.Get("types"); types != "" {
+			for name := range strings.SplitSeq(types, ",") {
+				rule.types = append(rule.types, FieldType(name))
+			}
+		}
+		rules[tags.Get("json")] = rule
+	}
+	return rules
+}
+
+// decode 只接受显式声明的两种重载模式。
+func (mode *ReloadMode) decode(value any) bool {
+	text, _ := value.(string)
+	*mode = ReloadMode(text)
+	return *mode == ReloadHot || *mode == ReloadRestart
+}
+
+// decode 将有序 JSON 值写入对应属性，保留无效数组的长度供组合诊断使用。
+func (rule attributeRule) decode(target reflect.Value, value any) bool {
+	field := target.Field(rule.index)
+	switch dst := field.Addr().Interface().(type) {
+	case *FieldType:
+		text, ok := value.(string)
+		*dst = FieldType(text)
+		return ok
+	case *ReloadMode:
+		return dst.decode(value)
+	case **rawValue:
+		*dst = &rawValue{value}
+		return true
+	case **bool:
+		v, ok := value.(bool)
+		*dst = &v
+		return ok
+	case **string:
+		v, ok := value.(string)
+		*dst = &v
+		return ok
+	case *[]string:
+		values, ok := value.([]any)
+		if !ok {
+			return false
+		}
+		*dst = make([]string, len(values))
+		for i, v := range values {
+			if (*dst)[i], ok = v.(string); !ok {
+				return false
+			}
+		}
+		return true
+	}
+	if reflect.TypeOf(value) != field.Type() {
+		return false
+	}
+	field.Set(reflect.ValueOf(value))
+	return true
+}
+
+// checkAttributes 按原始声明顺序解码属性，再检查缺项和互斥关系。
+func checkAttributes(f *Field, attributes orderedObject, declared map[string]bool, path string, problems *[]Problem) {
+	// 1. 即使属性不适用也解码，以保留后续组合诊断。
+	d := &f.declaration
+	target := reflect.ValueOf(d).Elem()
+	var sliderProblems []Problem
+	var optionsFrom orderedObject
+	for _, p := range attributes {
 		attributePath := joinPath(path, p.name)
-		rule, known := fieldAttributes[p.name]
+		rule, known := fieldRules[p.name]
 		if !known {
 			*problems = append(*problems, Problem{attributePath, "unknown field attribute"})
 			continue
 		}
-		allowedType := rule.types == nil || slices.Contains(rule.types, f.typ)
-		allowedList := !rule.scalarListOnly || f.typ != typeList || !f.attributes.has("items")
-		if !allowedType || !allowedList || rule.excludedType != "" && rule.excludedType == f.typ {
+
+		var valid bool
+		switch p.name {
+		case "type":
+			// parseFields 已预先校验并写入字段类型。
+			continue
+		case "options_from":
+			optionsFrom, valid = p.value.(orderedObject)
+		case "slider":
+			slider, ok := p.value.(orderedObject)
+			valid = ok
+			if ok {
+				d.Slider = &sliderDeclaration{}
+				checkSlider(f, slider, attributePath, &sliderProblems)
+			}
+		default:
+			valid = rule.decode(target, p.value)
+		}
+
+		allowed := rule.types == nil || slices.Contains(rule.types, d.Type)
+		if !allowed || rule.excluded == d.Type || rule.scalar && d.Type == TypeList && declared["items"] {
 			*problems = append(*problems, Problem{attributePath, "attribute does not apply to this field type"})
-		} else if rule.valid != nil && !rule.valid(p.value) {
+		} else if !valid {
 			*problems = append(*problems, Problem{attributePath, "invalid attribute value type"})
 		}
 	}
 
 	// 2. 检查必填属性、互斥关系及子声明，补充可定位到属性路径的问题。
-	if from, ok := f.attributes.get("options_from").(orderedObject); ok {
-		checkOptionsFrom(from, joinPath(path, "options_from"), problems)
+	if optionsFrom != nil {
+		d.OptionsFrom = checkOptionsFrom(optionsFrom, joinPath(path, "options_from"), problems)
 	}
-	if f.attributes.has("options_from") {
+	if declared["options_from"] {
 		for _, key := range []string{"options", "labels", "secret"} {
-			if f.attributes.has(key) {
+			if declared[key] {
 				*problems = append(*problems, Problem{joinPath(path, key), "options_from must not coexist with options, labels or secret"})
 			}
 		}
 	}
-	for _, required := range []struct{ typ, key string }{{typeObject, "items"}, {typeTemplate, "templates"}, {typeTemplateList, "templates"}} {
-		if f.typ == required.typ && !f.attributes.has(required.key) {
+	for _, required := range []struct {
+		typ FieldType
+		key string
+	}{{TypeObject, "items"}, {TypeTemplate, "templates"}, {TypeTemplateList, "templates"}} {
+		if f.declaration.Type == required.typ && !declared[required.key] {
 			*problems = append(*problems, Problem{joinPath(path, required.key), "missing required attribute"})
 		}
 	}
-	if secret, _ := f.attributes.get("secret").(bool); secret {
+	if d.Secret {
 		for _, key := range []string{"default", "options"} {
-			if f.attributes.has(key) {
+			if declared[key] {
 				*problems = append(*problems, Problem{joinPath(path, key), "secret fields must not declare default or options"})
 			}
 		}
 	}
-	if labels, ok := f.attributes.get("labels").([]any); ok {
-		options, hasOptions := f.attributes.get("options").([]any)
-		if !hasOptions || len(labels) > len(options) {
+	if labels := d.Labels; labels != nil {
+		if d.Options == nil || len(labels) > len(d.Options) {
 			*problems = append(*problems, Problem{joinPath(path, "labels"), "labels must not outnumber options"})
 		}
 	}
-	if slider, ok := f.attributes.get("slider").(orderedObject); ok {
-		checkSlider(f, slider, joinPath(path, "slider"), problems)
-	}
+	*problems = append(*problems, sliderProblems...)
 }
 
-// stringArray 报告属性值是否为全部元素均为字符串的 JSON 数组。
-func stringArray(value any) bool {
-	values, ok := value.([]any)
-	if !ok {
-		return false
-	}
-	for _, v := range values {
-		if _, ok := v.(string); !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// checkTemplate 汇总模板属性的未知项、类型错误和缺失的 items。
-func checkTemplate(attributes orderedObject, path string, problems *[]Problem) {
+// checkTemplate 解码模板属性并检查子字段声明是否存在。
+func checkTemplate(t *schemaTemplate, attributes orderedObject, path string, problems *[]Problem) {
+	target := reflect.ValueOf(&t.declaration).Elem()
+	hasItems := false
 	for _, p := range attributes {
-		valid := false
-		switch p.name {
-		case "name", "hint", "display_item":
-			_, valid = p.value.(string)
-		case "hide_hint_in_list":
-			_, valid = p.value.(bool)
-		case "items":
-			_, valid = p.value.(orderedObject)
-		default:
+		hasItems = hasItems || p.name == "items"
+		rule, ok := templateRules[p.name]
+		if !ok {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "unknown template attribute"})
-			continue
-		}
-		if !valid {
+		} else if !rule.decode(target, p.value) {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "invalid template attribute value type"})
 		}
 	}
-	if !attributes.has("items") {
+	if !hasItems {
 		*problems = append(*problems, Problem{joinPath(path, "items"), "missing required attribute"})
 	}
 }
 
-// checkSlider 记录字段的区间开关，汇总滑块边界、步长和开关的问题。
+// checkSlider 按字段数值类型解码滑块并核对上下界。
 func checkSlider(f *Field, slider orderedObject, path string, problems *[]Problem) {
+	// 1. 逐项检查，保留属性声明顺序。
+	bounds := f.declaration.Slider
+	target := reflect.ValueOf(bounds).Elem()
 	for _, p := range slider {
-		if p.name == "range" {
-			var ok bool
-			f.rangeSlider, ok = p.value.(bool)
-			if !ok {
-				*problems = append(*problems, Problem{joinPath(path, p.name), "expected a boolean"})
-			}
-			continue
-		}
-		if p.name != "min" && p.name != "max" && p.name != "step" {
+		rule, ok := sliderRules[p.name]
+		if !ok {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "unknown slider attribute"})
 			continue
 		}
-		if !validNumber(p.value, f.typ) {
+		if target.Field(rule.index).Kind() == reflect.Bool {
+			if !rule.decode(target, p.value) {
+				*problems = append(*problems, Problem{joinPath(path, p.name), "expected a boolean"})
+			}
+		} else if !validNumber(p.value, f.declaration.Type) || !rule.decode(target, p.value) {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "expected a number matching the field type"})
 		}
 	}
+
+	// 2. 缺项与上下界关系排在单项问题之后。
 	for _, key := range []string{"min", "max"} {
 		if !slider.has(key) {
 			*problems = append(*problems, Problem{joinPath(path, key), "missing required slider bound"})
 		}
 	}
-	if validNumber(slider.get("min"), f.typ) && validNumber(slider.get("max"), f.typ) && compareNumbers(slider.get("min"), slider.get("max")) >= 0 {
+	if bounds.Min != "" && bounds.Max != "" && compareNumbers(bounds.Min, bounds.Max) >= 0 {
 		*problems = append(*problems, Problem{path, "slider min must be less than max"})
 	}
 }
@@ -229,15 +326,15 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 		fieldPath := joinPath(path, f.name)
 
 		// 1. 按字段约束校验补全后的默认值，以及条件引用的同级字段值。
-		if f.attributes.has("default") {
-			value := plainValue(f.attributes.get("default"))
+		if f.declaration.Default != nil {
+			value := plainValue(f.declaration.Default.value)
 			completeValue(f, value)
 			if problem := valueProblem(f, value, joinPath(fieldPath, "default")); problem != nil {
 				*problems = append(*problems, *problem)
 			}
 		}
 
-		if condition, ok := f.attributes.get("condition").(orderedObject); ok {
+		if condition := f.declaration.Condition; condition != nil {
 			for _, expected := range condition {
 				conditionPath := joinPath(joinPath(fieldPath, "condition"), expected.name)
 				sibling := findField(fields, expected.name)
@@ -261,22 +358,22 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 			templatePath := joinPath(joinPath(fieldPath, "templates"), template.name)
 			checkFields(template.items, joinPath(templatePath, "items"), problems)
 
-			if display, ok := template.attributes.get("display_item").(string); ok {
+			if display := template.declaration.DisplayItem; display != nil {
 				current := template.items
 				var selected *Field
-				parts := strings.Split(display, ".")
+				parts := strings.Split(*display, ".")
 				for i, key := range parts {
 					selected = findField(current, key)
 					if selected == nil {
 						break
 					}
-					if i < len(parts)-1 && selected.typ != typeObject {
+					if i < len(parts)-1 && selected.declaration.Type != TypeObject {
 						selected = nil
 						break
 					}
 					current = selected.items
 				}
-				if selected == nil || selected.typ != typeString {
+				if selected == nil || selected.declaration.Type != TypeString {
 					*problems = append(*problems, Problem{joinPath(templatePath, "display_item"), "display_item must reference a string field through objects"})
 				}
 			}
@@ -286,13 +383,13 @@ func checkFields(fields []*Field, path string, problems *[]Problem) {
 
 // conditionField 只保留类型和嵌套形状，让显示条件复用类型检查而不继承取值约束。
 func conditionField(f *Field) *Field {
-	typed := &Field{name: f.name, typ: f.typ, rangeSlider: f.rangeSlider}
+	typed := &Field{name: f.name, declaration: fieldDeclaration{Type: f.declaration.Type}, rangeSlider: f.rangeSlider}
 	if f.rangeSlider {
 		// 对象条件可能省略区间子字段；保留补值，仍按条件规则移除滑块限值。
-		typed.attributes = orderedObject{{"default", missingValue(f)}}
+		typed.declaration.Default = &rawValue{missingValue(f)}
 	}
-	if f.attributes.has("items") {
-		typed.attributes = orderedObject{{"items", f.attributes.get("items")}}
+	if f.declaration.Items != nil {
+		typed.declaration.Items = f.declaration.Items
 	}
 	for _, child := range f.items {
 		typed.items = append(typed.items, conditionField(child))
@@ -344,12 +441,12 @@ func plainValue(value any) any {
 }
 
 // validNumber 检查 JSON 数值能否按声明的整数或浮点类型读取。
-func validNumber(value any, typ string) bool {
+func validNumber(value any, typ FieldType) bool {
 	number, ok := numberValue(value)
 	if !ok {
 		return false
 	}
-	if typ == typeInt {
+	if typ == TypeInt {
 		_, ok := integerText(number)
 		return ok
 	}

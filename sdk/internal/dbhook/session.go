@@ -1,6 +1,5 @@
-// Package dbhook connects SDK types to configuration and database preparation.
+// Package dbhook connects SDK types to database preparation.
 //
-// [ConfigView] resolves a subplugin view to prepared configuration.
 // [Session] owns the database connection and any cached wrapper. The SDK
 // passes the session in lifecycle and call contexts. [Connection] serializes
 // opening with shutdown. [Register] and [Migrators] share the plugin's

@@ -25,7 +25,7 @@ func (s *Schema) HasHot() bool {
 	var visit func([]*Field) bool
 	visit = func(fields []*Field) bool {
 		for _, f := range fields {
-			if f.attributes.get("reload") == "hot" || visit(f.items) {
+			if f.declaration.Reload == ReloadHot || visit(f.items) {
 				return true
 			}
 			for _, t := range f.templates {
@@ -88,11 +88,11 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 			if f != nil && oldOK && newOK {
 				left, lok := x.(map[string]any)
 				right, rok := y.(map[string]any)
-				if f.typ == typeObject && lok && rok {
+				if f.declaration.Type == TypeObject && lok && rok {
 					visit(f.items, left, right, path)
 					continue
 				}
-				if f.typ == typeTemplate && lok && rok && len(left) == 1 && len(right) == 1 {
+				if f.declaration.Type == TypeTemplate && lok && rok && len(left) == 1 && len(right) == 1 {
 					matched := false
 					for _, t := range f.templates {
 						lv, la := left[t.name].(map[string]any)
@@ -110,7 +110,7 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 			}
 
 			paths = append(paths, path)
-			if f == nil || f.attributes.get("reload") != "hot" {
+			if f == nil || f.declaration.Reload != ReloadHot {
 				mode = ReloadRestart
 			} else if mode == ReloadNone {
 				mode = ReloadHot

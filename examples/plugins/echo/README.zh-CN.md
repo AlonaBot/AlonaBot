@@ -23,12 +23,12 @@ Telegram 配置与 echo/media 共用启动命令见 [media 示例](../media/READ
 | `ECHO EXAMPLE KEYWORD` | 专属关键词加 `IgnoreCase`，返回一次自动回复 |
 | `echo example raw` | Raw 的 Go Rule 仅接受这个专属输入，其他普通文本和图片继续原有回声 |
 | `/ask` | 可信用户命令通过 `.Continue()` 进入延续调用；回复提问并 `c.Wait(time.Minute)`，回送同用户、同会话的下一条文字 |
-| `/note publish`、`/note published` | 发布带类型的 `NotesSnapshot`，订阅回调只保存业务载荷；后一条命令读取已收到的快照 |
+| `/note publish`、`/note published` | 发布带类型的 `Notes`，订阅回调只保存业务载荷；后一条命令读取已收到的列表 |
 
 `New()` 每次创建独立插件和笔记对象。笔记是进程内、所有使用者共享的演示列表，重启后清空。子插件 ID 为 `notebook`，命令路径为 `/note ...`；route_id 仍为 `cmd.note.add` 等原规则生成的标识。
 
-`notesService = rpc.JSON[NotesQuery, NotesSnapshot]("echo/notes")` 声明只读 RPC。提供方通过 `p.RPC(notesService).Access(rpc.AccessPublic)` 公开登记，并绑定接收 `*sdk.RPCContext` 的 Handler。其他已激活插件可在有效 Handler 内调用 `notesService.Call(c, NotesQuery{})` 读取演示列表。跨插件工程应共享声明与具名类型的源码。示例本地联验在临时工程中复用 `commands.go`，构建真实调用方进程。
+`notesService = rpc.JSON[NotesQuery, Notes]("echo/notes")` 声明只读 RPC。提供方通过 `p.RPC(notesService).Access(rpc.AccessPublic)` 公开登记，并绑定接收 `*sdk.RPCContext` 的 Handler。其他已激活插件可在有效 Handler 内调用 `notesService.Call(c, NotesQuery{})` 读取演示列表。跨插件工程应共享声明与具名类型的源码。示例本地联验在临时工程中复用 `commands.go`，构建真实调用方进程。
 
-`notesPublished = pubsub.Topic[NotesSnapshot]("echo/notes_published")` 同时供 Publish 与 Subscribe 使用。发布成功只确认 Core 接纳；订阅处理异步进行，`/note published` 显示当时收到的快照。订阅 Context 没有用户 Actor 或默认目标，Handler 内保存列表即可。
+`notesPublished = pubsub.Topic[Notes]("echo/notes_published")` 同时供 Publish 与 Subscribe 使用。发布成功只确认 Core 接纳；订阅处理异步进行，`/note published` 显示当时收到的列表。订阅 Context 没有用户 Actor 或默认目标，Handler 内保存列表即可。
 
 新增声明和文案后不需要额外步骤：`alonabot run`、`build` 与 `go test` 每次都会重新扫描资源，工程中没有生成文件。

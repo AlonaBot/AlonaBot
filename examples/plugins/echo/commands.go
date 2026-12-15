@@ -28,17 +28,17 @@ type Calculation struct {
 	B int64 `arg:"b" default:"1"`
 }
 
-// NotesQuery 请求当前插件对象的笔记快照。
+// NotesQuery 请求当前插件对象的笔记列表。
 type NotesQuery struct{}
 
-// NotesSnapshot 携带笔记列表，不包含调用者身份。
-type NotesSnapshot struct {
+// Notes 携带笔记列表，不包含调用者身份。
+type Notes struct {
 	Notes []string `json:"notes"`
 }
 
 var (
-	notesService   = rpc.JSON[NotesQuery, NotesSnapshot]("echo/notes")
-	notesPublished = pubsub.Topic[NotesSnapshot]("echo/notes_published")
+	notesService   = rpc.JSON[NotesQuery, Notes]("echo/notes")
+	notesPublished = pubsub.Topic[Notes]("echo/notes_published")
 )
 
 type notebook struct {
@@ -51,13 +51,13 @@ type notebook struct {
 func registerCommands(p *sdk.Plugin) {
 	book := &notebook{}
 
-	// 1. 登记命令和文本路由，发布命令将当前笔记快照发到总线。
+	// 1. 登记命令和文本路由，发布命令将当前笔记列表发到总线。
 	p.Command("echo").Menu().Args("text").Optional("text", "echo").RawTail().Handle(echoText)
 	notes := p.Sub("notebook").Permission(permissionapi.User).Group("note")
 	notes.Command("add").Alias("n", "add").Args("text").RawTail().Handle(book.add)
 	notes.Command("list").Alias("n", "list").Handle(book.list)
 	notes.Command("publish").Handle(func(c *sdk.CommandContext) error {
-		_, err := notesPublished.Publish(c, book.snapshot())
+		_, err := notesPublished.Publish(c, book.copyNotes())
 		if err != nil {
 			return err
 		}
@@ -77,14 +77,14 @@ func registerCommands(p *sdk.Plugin) {
 	}).Handle(func(c *sdk.MessageContext) error { return c.Reply(c.T("echo.raw")) })
 	p.Command("ask").Menu().Permission(permissionapi.User).Continue().Handle(ask)
 
-	// 2. 暴露当前快照，并让订阅维护最近一次接收的快照。
-	p.RPC(notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (NotesSnapshot, error) {
-		return book.snapshot(), nil
+	// 2. 暴露当前笔记列表，并让订阅维护最近一次接收的列表。
+	p.RPC(notesService).Access(rpc.AccessPublic).Handle(func(_ *sdk.RPCContext, _ NotesQuery) (Notes, error) {
+		return book.copyNotes(), nil
 	})
-	p.Subscribe(notesPublished).Handle(func(_ *sdk.SubscriptionContext, snapshot NotesSnapshot) error {
+	p.Subscribe(notesPublished).Handle(func(_ *sdk.SubscriptionContext, received Notes) error {
 		book.mu.Lock()
 		defer book.mu.Unlock()
-		book.published = slices.Clone(snapshot.Notes)
+		book.published = slices.Clone(received.Notes)
 		return nil
 	})
 }
@@ -100,17 +100,17 @@ func (b *notebook) add(c *sdk.CommandContext, text string) error {
 	return c.Reply(c.T("echo.added"))
 }
 
-// snapshot 在持锁期间复制当前笔记，返回与内部切片分离的快照。
-func (b *notebook) snapshot() NotesSnapshot {
+// copyNotes 在持锁期间复制当前笔记，避免调用方修改内部切片。
+func (b *notebook) copyNotes() Notes {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return NotesSnapshot{Notes: append([]string{}, b.notes...)}
+	return Notes{Notes: append([]string{}, b.notes...)}
 }
 
-// list 回复当前笔记快照，列表为空时发送本地化提示。
-func (b *notebook) list(c *sdk.CommandContext) error { return replyNotes(c, b.snapshot().Notes) }
+// list 回复当前笔记列表，列表为空时发送本地化提示。
+func (b *notebook) list(c *sdk.CommandContext) error { return replyNotes(c, b.copyNotes().Notes) }
 
-// listPublished 回复最近一次已发布的笔记快照。
+// listPublished 回复最近一次已发布的笔记列表。
 func (b *notebook) listPublished(c *sdk.CommandContext) error {
 	b.mu.Lock()
 	notes := slices.Clone(b.published)
