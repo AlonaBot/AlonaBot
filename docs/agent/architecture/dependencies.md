@@ -116,6 +116,6 @@
 
 调试事件经管理认证后的 `POST /api/v2/debug/events` 注入运行实例，复用入站身份、平台权限、媒体登记与正常路由，保留真实 Adapter 的接收游标。Router 的短期观察器按来源事件与 trace 汇总实际 Handler 的 Outcomes、调用前参数解析/准入的 Diagnostics 及实际发送回执；调试观察和平台调用在管理元数据写锁及 GC 临界区外等待，各自沿用实例代次、菜单 worker 与 Core 生命周期。真正元数据写入继续串行并按原顺序回收。请求结束或取消即释放观察器，Core 和组件继续运行。`sdk/debug` 对外转换标准 SDK 消息与结果；`plugintest.Connect` 只持有客户端 context。
 
-`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`。Agent Hook 和 Checker 由根 SDK 登记，分类包保留阶段和服务声明。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../reference/agent/README.md)。
+`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`。Agent Hook 和 Checker 由根 SDK 登记，分类包保留阶段和服务声明。Goal 的记录与调度归 Agent；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。
 
 `contracts/message` 持有共用的原生资源模型、JSON 与 protobuf 转换，SDK 的公开类型保留原名称；`contracts/validate.Definitions` 编译同一 Schema 并按注解交接资源节点。Core 的 `adapter.DefinitionProvider` 返回实例冻结定义；`trustedEvent`、`Invocation` 与 continuation 随附接收快照，remote 单向依赖 router，router 通过 adapter 层的公共抽象读取定义。媒体对象、令牌与回收仍归 media Store。

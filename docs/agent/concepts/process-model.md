@@ -12,7 +12,7 @@ Core 启动组件进程、完成握手，并持续监控。组件崩溃不影响
 
 开启 `sleep.mode = component_idle` 后，空闲的插件会退出，在有命令、事件、服务调用、HTTP 请求或定时任务时由唯一的 Waker 原样唤醒，同一代次复用配置和数据库。
 
-自动策略下，声明了 Hook、HTTP、Bus 订阅等常驻路由的插件不休眠；为单个插件显式设置空闲时长可以覆盖这一限制。频繁冷启动时插件会被固定常驻一段时间。准入规则见 [`internal/core/idle`](../../../internal/core/idle) 与[插件休眠](../reference/management/hibernation.md#插件休眠)。
+自动策略下，声明了 Hook、HTTP、Bus 订阅等常驻路由的插件不休眠；为单个插件显式设置空闲时长可以覆盖这一限制。频繁冷启动时插件会被固定常驻一段时间。准入规则见 [`internal/core/idle`](../../../internal/core/idle) 与[插件休眠](../../reference/management/hibernation.md#插件休眠)。
 
 ## 同进程模式
 

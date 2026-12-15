@@ -2,7 +2,7 @@
 
 协议定义在 [`contracts/proto/alonabot/v1`](../../../contracts/proto/alonabot/v1)，Core 和 SDK 共用 [`internal/wire`](../../../internal/wire) 实现。
 
-当前协议为 **2.0**。Core 在安装、启动和回滚前检查进程包的协议主版本与必需能力，详情见[组件协议与升级](../reference/management/installation.md#组件协议与升级)。握手仍核对实际声明，认证后的主版本不匹配返回 `FAILED_PRECONDITION: protocol major version mismatch`。
+当前协议为 **2.0**。Core 在安装、启动和回滚前检查进程包的协议主版本与必需能力，详情见[组件协议与升级](../../reference/management/installation.md#组件协议与升级)。握手仍核对实际声明，认证后的主版本不匹配返回 `FAILED_PRECONDITION: protocol major version mismatch`。
 
 ## 分帧
 

@@ -78,4 +78,4 @@ Core 重启时校验已安装包与已提交路由快照，恢复文案、动态
 
 ### 组件资源
 
-组件身份、配置 Schema、翻译、载荷 Schema、Handler 参数名与静态文件等启动输入。资源来源和缺省值见[普通 Go 构建的组件资源](../development/local-run.md#普通-go-构建的组件资源)。
+组件身份、配置 Schema、翻译、载荷 Schema、Handler 参数名与静态文件等启动输入。资源来源和缺省值见[普通 Go 构建的组件资源](../../reference/sdk/component-resources.md)。

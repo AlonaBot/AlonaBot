@@ -25,13 +25,13 @@ Core 的元数据（安装、代次、策略、配置文件等）在 `state.sqli
 
 ## 生效配置与修订号
 
-字段声明 `reload: hot | restart`，省略时为 `restart`。应用时比较变换、补值、校正与 Secret 解析后的有效值。热更新在当前 Session 内一次发布基础配置、Profile 视图和基础修订，在途 Context 保留原快照；混合变化通过重启使完整新配置生效。有效值相同时保留修订与进程。详见[组件配置更新](../reference/management/config-updates.md#组件配置更新)。
+字段声明 `reload: hot | restart`，省略时为 `restart`。应用时比较变换、补值、校正与 Secret 解析后的有效值。热更新在当前 Session 内一次发布基础配置、Profile 视图和基础修订，在途 Context 保留原快照；混合变化通过重启使完整新配置生效。有效值相同时保留修订与进程。详见[组件配置更新](../../reference/management/config-updates.md#组件配置更新)。
 
 普通重启、休眠唤醒与 Core 恢复读取当前确认的生效配置。回滚恢复保留代次的初始配置与数据：G1 首次使用 A、热更新为 B、再由 G2 替换后，回滚 G1 恢复 A。
 
 ## 安装
 
-组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../reference/management/installation.md#组件安装)）。
+组件包先预检（受控解压、manifest 核对、平台与 build-info），再移入不可变的包目录。在线安装绑定来源仓库，用 GitHub Release 提供的摘要核验归档，之后的更新继续核对来源和身份（[`internal/core/packages`](../../../internal/core/packages)、[管理参考](../../reference/management/installation.md#组件安装)）。
 
 ## 为什么使用候选代次
 

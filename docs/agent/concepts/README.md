@@ -27,7 +27,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 | --- | --- |
 | [`process-model.md`](process-model.md) | 组件进程、两种传输、休眠与同进程模式 |
 | [`protocol-session.md`](protocol-session.md) | 协议定义、握手与 Session |
-| [`events-routing.md`](events-routing.md) | 身份、分发顺序、匹配与菜单、服务调用和发布订阅 |
+| [`events-routing.md`](events-routing.md) | 身份、分发顺序、命令消费、服务调用和发布订阅 |
 | [`state-generations.md`](state-generations.md) | 状态归属、代次与候选更新流程 |
 | [`trust-boundary.md`](trust-boundary.md) | 插件、插件页面、平台用户与管理入口的信任边界 |
 | [`glossary.md`](glossary.md) | 项目领域词的唯一出处 |

@@ -39,7 +39,7 @@ PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消
 
 带结果的同步调用，经 [`internal/core/broker`](../../../internal/core/broker) 转发到目标插件当前的 Session，目标休眠时按需唤醒。
 
-`InvocationContext` 继承父事件的 `actor`、`default_target` 和 `chat_type`；Service Handler 通过 `RPCContext` 的 `c.User()`、`c.Session()` 和 `c.ChatType()` 读取。没有真实入站事件时，`chat_type` 为 `UNSPECIFIED`。
+服务调用继承父事件的身份与目标，见[父事件上下文](../../reference/protocol/services.md#父事件上下文)。
 
 ### 发布订阅（`sdk/pubsub`）
 
@@ -47,38 +47,12 @@ PreEvent 只能改写事件载荷，不能改身份；BeforeSend 只能改写消
 
 ## 媒体
 
-媒体不塞进普通调用。上传按 1 MiB 分块并在提交时校验 SHA-256，得到绑定所有者 Session 和消费范围的 `MediaRef`；授权只能等同或收窄（[`media.proto`](../../../contracts/proto/alonabot/v1/media.proto)）。
+媒体不塞进普通调用，经独立的分块上传与授权通道传递，规则见[媒体传输与授权](../../reference/message/media.md)。
 
 ## 为什么由 Core 统一转发
 
 所有路径都经过 Core，权限、限额和审计只需要在一处实现；Hook 的可改范围被协议限死，插件之间不能互相伪造身份或发送目标。
 
-## 匹配器注册
+## 登记与过滤
 
-`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 组织路径命令，提供 `Command`、`Group` 和 `Permission`。其他路由见[回调和服务登记](../development/route-registration.md#命令组与权限)。
-
-[各 builder](../../../sdk/builders.go) 共用内部注册状态。`Permission`、`Priority` 和 `Rule` 保留当前组装器类型。`Continue()` 返回对应的延续组装器，随后用 `Handle` 登记回调。
-
-| 注册入口 | 返回类型 | 其他选项 |
-| --- | --- | --- |
-| `Command` | `*CommandBuilder` | `Menu`、`Alias`、`Args`、`Optional`、`RawTail`、`Description`、`UsageKey`、`Silent` |
-| `Keyword` | `*TextBuilder` | `ID`、`IgnoreCase` |
-| `StartsWith` | `*TextBuilder` | `ID`、`IgnoreCase` |
-| `EndsWith` | `*TextBuilder` | `ID`、`IgnoreCase` |
-| `FullMatch` | `*TextBuilder` | `ID`、`IgnoreCase` |
-| `Regex` | `*RegexBuilder` | `ID`，忽略大小写用表达式标记 `(?i)` |
-| `Raw` | `*RawBuilder` | `ID` |
-
-`Regex(".*")` 仍在文本命令阶段执行。在 `On(MessageCreated).Rule(...)` 内执行的正则随事件路由排序。
-
-## 消息过滤与 Rule
-
-事件路由的 `MessageFilter` 对 `ToMe`、`ChatTypes` 和 `WakeWordsConfig` 指定的唤醒词取或。配置 `TriggersConfig` 后，从多选字段读取触发方式，替代 `ToMe` 和 `ChatTypes`，并要求声明 `WakeWordsConfig`。
-
-`mention` 匹配群聊中指向机器人的消息，`private` 匹配私聊，`wake_word` 检查唤醒词。只有选中 `wake_word` 才会检查词表，已由其他条件命中的消息直接通过。
-
-多个 `Rule` 按注册顺序取与，遇到首个不匹配或错误即停止。`rule.Any(...)` 按顺序取或，遇到首个匹配或错误即返回。两种组合都保留 Rule 返回的错误。
-
-## 命令菜单
-
-路径命令通过 `Menu()` 参与菜单发布。Core 使用生效的主名称，要求它只有一个词且在命令索引中胜出。管理员改名后重新按该条件判断。发布还取决于会话是否启用 `/` 前缀、命令和会话的权限策略、Profile 是否启用、Adapter 实例准入，以及平台是否支持菜单同步。
+匹配入口、消息过滤与 Rule、命令菜单的发布条件分别见[匹配器](../../reference/sdk/matchers.md)、[消息过滤与 Rule](../../reference/sdk/message-filters.md)和[命令登记](../../reference/sdk/command-registration.md#平台命令菜单)。
