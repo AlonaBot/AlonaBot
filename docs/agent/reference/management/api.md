@@ -180,8 +180,6 @@ CLI 发送 `Authorization: Bearer <管理 token>`；浏览器使用管理 Cookie
 
 `POST /api/v2/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP。
 
-<a id="管理会话与迁移到-v2"></a>
-
 ## 管理会话
 
 Core 只注册 v2 管理端点。认证路径继续使用 `/api/auth/`。本节的路径省略版本前缀。
@@ -251,8 +249,6 @@ QQ webhook 和 OneBot 11 反向 WebSocket 在这种用法下需要 `Listen` 才�
 用 `GET`/`PUT /api/v2/profiles/{id}/session-access` 读取或整体替换模式和列表，例如 `{"mode":"allow","sessions":["main:group:-100123#42"]}`。话题与聊天分别匹配。替换前 Core 会校验所有 sid 中的实例已配置，实例可处于停止状态。
 
 每次最多提交 1000 项，重复项只保留第一次。升级展开的长名单完整返回并继续生效，提交超限名单时报出实际项数，原名单保留。省略 `sessions` 或传空数组会清空列表，`all` 模式下列表仍保存，但不参与判断。
-
-<a id="从-v050-升级会话记录"></a>
 
 ### 会话记录与类型解析
 

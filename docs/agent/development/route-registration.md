@@ -75,8 +75,6 @@ Core 按点击者的权限准入。示例中只有管理员能点击 `clear`，`
 
 会话事件和 Service 使用自身声明的权限，账号事件和定时任务没有 Actor 权限要求。PreEvent、BeforeSend 和 AfterSend 的登记描述会携带子插件缺省权限，Core 执行这些 Hook 时不据此准入。
 
-<a id="事件与入站-hook-迁移"></a>
-
 ## 事件与入站 Hook
 
 ### 消息事件
@@ -161,8 +159,6 @@ p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).Handle(files)
 
 子插件沿用根插件的 URL 前缀；Adapter 在 `RegisterHTTP(routes web.Registrar)` 内使用同一写法，可用 `PagePurpose(web.PageInstanceConfig)` 标记账号配置页。工具与 HTTP 启动时检查 `Handle`，缺少或重复调用时会报告工具名或路由的方法与路径。
 
-<a id="迁移分类包的登记入口"></a>
-
 ## 分类包的登记入口
 
 从插件或子插件调用登记方法。泛型参数由声明的静态类型推断，工具的输入和输出由 `Handle` 参数推断。声明仍可保存到变量中。
@@ -198,8 +194,6 @@ p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).Handle(files)
 
 SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 
-<a id="声明函数改名"></a>
-
 ### 声明函数
 
 | 包 | 声明函数 |
@@ -211,8 +205,6 @@ SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 | `pubsub` | `pubsub.Topic[T]` |
 | `permission` | `permission.Platform` |
 | `message` | `message.ExtensionFormat[T]` |
-
-<a id="替换旧根包入口"></a>
 
 ### 子包入口
 
@@ -258,10 +250,6 @@ SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 
 把实例写进会话 SID。账号动作用实例名作目标。直接发送并处理回执和错误。
 
-把实例写进会话 SID。账号动作用实例名作目标。直接发送并处理回执和错误。
-
-<a id="其他接口改名"></a>
-
 ### 接口与用途
 
 | 接口 | 用途 |
@@ -279,8 +267,6 @@ SQLite 与 GORM 的 `Migrate`、`Migrations` 仍从各自的包调用。
 | `adapter.PlatformFileReader` | 读取平台文件的可选 Adapter 接口 |
 | `Harness.TakeBackgroundSends()` | 取走后台发送记录，之后的调用只返回尚未取走的记录 |
 | `Harness.WaitBackgroundSends(...)` | 取走后台发送记录，之后的调用只返回尚未取走的记录 |
-
-<a id="移除的接口"></a>
 
 ### 登记与调用约定
 

@@ -17,6 +17,7 @@
 | [`github-actions.md`](github-actions.md) | CI 工作流与各项检查 |
 | [`local-run.md`](local-run.md) | 构建、开发运行与热部署 |
 | [`rendering.md`](rendering.md) | 从 HTML、Markdown 和模板生成图片，交给媒体 SDK 发送 |
-| [`route-registration.md`](route-registration.md) | 参数推导、回调类型与迁移 |
+| [`route-registration.md`](route-registration.md) | 参数推导与回调类型 |
 | [`callback-contexts.md`](callback-contexts.md) | 各回调的 Context 类型与可用操作 |
 | [`config-changes.md`](config-changes.md) | 热重载配置与 OnConfigChanged |
+| [`upgrade-v0.6.md`](upgrade-v0.6.md) | 从 v0.5 及更早版本升级到 v0.6 的代码、CLI 与管理 API 迁移 |
