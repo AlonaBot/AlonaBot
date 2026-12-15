@@ -11,7 +11,9 @@ Core 采集调用步骤时，把创建和结束步骤的语句写进了各个业
 
 路由、服务调用和定时任务中，原本就有 7 个函数带着只用于日志和关联的 `trace` 参数，例如 `Router.call`、`sendReply` 和 `logReply`。
 
-[#409](https://github.com/AlonaBot/AlonaBot/pull/409) 增加调用追踪时沿用了这种写法。它在 15 个文件里加了 24 处创建步骤的代码，业务函数为此多出 `defer span.End(...)`，以及只供追踪使用的局部变量和具名返回值。`message.Service.Send` 为了记录回执，在发送流程中多维护一个 `receipt` 变量。为了让日志带上步骤，`serviceResult`、`logReply` 等函数又增加了 `ctx` 参数。
+[#409](https://github.com/AlonaBot/AlonaBot/pull/409) 增加调用追踪时沿用了这种写法。它在 15 个文件里加了 24 处创建步骤的代码，业务函数为此多出 `defer span.End(...)`，以及只供追踪使用的局部变量和具名返回值。
+
+`message.Service.Send` 为了记录回执，在发送流程中多维护一个 `receipt` 变量。为了让日志带上步骤，`serviceResult`、`logReply` 等函数又增加了 `ctx` 参数。
 
 ## 为什么没拦住
 

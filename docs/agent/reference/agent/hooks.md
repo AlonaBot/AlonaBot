@@ -32,6 +32,8 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 | `OnResponse` | `ResponseOutcome` | `error`：观察最终响应、用量及错误 |
 | `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误 |
 
+### 调用上下文
+
 公共 `Meta` 包含：
 
 - `RunID string`：独立 `llm.Generate` 和手动 `/compact` 时为空；手动压缩仍有 `Session`。
@@ -41,13 +43,21 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 可信调用身份、权限、取消和截止通过 `*sdk.AgentHookContext` 提供。
 
+### 模型请求视图
+
 模型请求视图包含人格原文、完整消息序列、模型、输出 token 配置及本次模型实际可见的工具。消息能够表达 assistant 工具调用和对应工具结果。Provider 私有状态保持只读。
 
 `RequestView.Persona string`（`persona`）保存当前人格的原始提示词。`RequestPatch.Persona *string`（`persona,omitempty`）非 nil 时只替换本次请求的人格，指向空字符串时清空。BeforeRun 的 `RunInput.Request.Input.System` 仍为当前人格提示。
 
+### 查询注入
+
 `RequestInput.Injections` 同时包含 Agent 自身段落与插件注入。每段的 PluginID 标明所有者，Agent 自身段落使用 Agent 的插件 ID，Key 与内容由各 Agent 的文档定义。切片顺序即发给模型的顺序。SDK 不预设特定 Agent 的段落字段或常量。
 
-`RequestInput.Injection(pluginID, key string) (Injection, bool)` 返回 PluginID 与 Key 均匹配的第一段。`RequestInput.SystemText() string` 以空行拼接 Persona 与各注入的 Text（按切片顺序），跳过空串。插件只能 Upsert 或 Delete 自己的注入，Agent 与其他插件的段落只读；不提供改写整段系统提示词的字段。
+`RequestInput.Injection(pluginID, key string) (Injection, bool)` 返回 PluginID 与 Key 均匹配的第一段。`RequestInput.SystemText() string` 以空行拼接 Persona 与各注入的 Text（按切片顺序），跳过空串。
+
+插件只能 Upsert 或 Delete 自己的注入，Agent 与其他插件的段落只读；不提供改写整段系统提示词的字段。
+
+### 补丁与错误处理
 
 Patch 使用指针区分“保持原值”和“修改为空值”。响应改写仅修改文本；模型身份、实际 token 用量和执行结果保持真实记录。工具参数修改后按最终参数进行 Schema 校验及既有工具策略检查。
 
@@ -55,12 +65,18 @@ Patch 使用指针区分“保持原值”和“修改为空值”。响应改�
 
 ## 媒体视图与上下文压缩
 
-`BeforeRun` 的 `Inputs[].Media` 和 `BeforeRequest` 的 `Request.Messages[].Media` 只含 `MediaMetadata`（模态、MIME、字节数、文件名）。`RunInput.Request.Input.Messages` 沿用 `llm.Message`，钩子可调用 `Modality()` 读取模态。Agent 构造钩子载荷时须从消息副本中移除 token，自己保管实际引用，应用补丁时保留原有授权。SDK 按字段原样序列化。
+`BeforeRun` 的 `Inputs[].Media` 和 `BeforeRequest` 的 `Request.Messages[].Media` 只含 `MediaMetadata`（模态、MIME、字节数、文件名）。
+
+`RunInput.Request.Input.Messages` 沿用 `llm.Message`，钩子可调用 `Modality()` 读取模态。Agent 构造钩子载荷时须从消息副本中移除 token，自己保管实际引用，应用补丁时保留原有授权。SDK 按字段原样序列化。
+
+### 压缩钩子的调用顺序
 
 SDK 提供注册和 JSON 契约，配套 Agent 按 `hook_allowed_plugins` 准入并同步派发：
 
 1. 每次选定移出记录后调用 `BeforeCompact`。`Records` 按原顺序提供 `Speaker`、`Role`、`Text`，媒体转成文字占位，工具调用转成紧凑摘要。同轮临时工具摘要不触发压缩钩子。
-2. `Trigger` 为 `CompactAuto`（`auto`）或 `CompactManual`（`manual`）。`Mode` 为 `CompactSummary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。`CompactTrim`（`trim`）仍调用两阶段，忽略追加内容，`Summary` 为空。
+2. `Trigger` 为 `CompactAuto`（`auto`）或 `CompactManual`（`manual`）。
+   - `Mode` 为 `CompactSummary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。
+   - `CompactTrim`（`trim`）仍调用两阶段，忽略追加内容，`Summary` 为空。
 3. 检查点发布后、下一次模型请求发出前调用 `AfterCompact`，提供同一批记录和新摘要。已有更大范围检查点或 `/new` 重置导致发布作废时跳过。回退到较小模型窗口时，同一请求可再次压缩，两批记录互不重叠；`BeforeRequest` 仍只调用一次。
 
 ## 提示词注入

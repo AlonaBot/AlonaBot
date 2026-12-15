@@ -16,12 +16,15 @@
 
 ## Matcher builder
 
-`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 提供路径命令的 `Command`、`Group` 和 `Permission`。原先在组上登记的其他路由见[迁移说明](../../development/route-registration.md)。
+`Plugin` 和 `SubPlugin` 提供下表的匹配入口。`CommandGroup` 提供路径命令的 `Command`、`Group` 和 `Permission`。详见[路由注册](../../development/route-registration.md)。
 
 | 入口 | 返回类型 |
 |---|---|
 | `Command(path ...string)` | `*CommandBuilder` |
-| `Keyword`、`StartsWith`、`EndsWith`、`FullMatch` | `*TextBuilder` |
+| `Keyword` | `*TextBuilder` |
+| `StartsWith` | `*TextBuilder` |
+| `EndsWith` | `*TextBuilder` |
+| `FullMatch` | `*TextBuilder` |
 | `Regex(expr string)` | `*RegexBuilder` |
 | `Raw()` | `*RawBuilder` |
 
@@ -29,17 +32,37 @@
 
 | 方法 | Command | Text | Regex | Raw |
 |---|:---:|:---:|:---:|:---:|
-| `Permission`、`Priority`、`Rule`、`Continue`、`Handle` | ✓ | ✓ | ✓ | ✓ |
-| `Menu`、`Alias`、`Args`、`Optional`、`RawTail` | ✓ | | | |
-| `Description`、`UsageKey`、`Silent` | ✓ | | | |
+| `Permission` | ✓ | ✓ | ✓ | ✓ |
+| `Priority` | ✓ | ✓ | ✓ | ✓ |
+| `Rule` | ✓ | ✓ | ✓ | ✓ |
+| `Continue` | ✓ | ✓ | ✓ | ✓ |
+| `Handle` | ✓ | ✓ | ✓ | ✓ |
+| `Menu` | ✓ | | | |
+| `Alias` | ✓ | | | |
+| `Args` | ✓ | | | |
+| `Optional` | ✓ | | | |
+| `RawTail` | ✓ | | | |
+| `Description` | ✓ | | | |
+| `UsageKey` | ✓ | | | |
+| `Silent` | ✓ | | | |
 | `ID` | | ✓ | ✓ | ✓ |
 | `IgnoreCase` | | ✓ | | |
 
+### 注册状态
+
 组装器共享私有注册状态。`Continue()` 返回对应的延续组装器，其他链式选项保留当前组装器类型。正则大小写通过表达式 `(?i)` 控制。
 
-`message.created` 依次经过路径命令、上述五种文本匹配、Agent 消息事件、Raw 和其余消息事件，各阶段内按优先级排序。已识别的路径命令保留对后续文本匹配及 Raw 的屏蔽；通过 Rule 的文本命令设置命令消费状态，`NotCommand()` 据此跳过。Agent 的事件 Handler 可在成功登记对话延续后调用 `StopPropagation()`，结束原消息的后续分发。
+### 消息分发与过滤
 
-事件 `MessageFilter` 保留 `ToMe`、`ChatTypes` 和唤醒词的 OR 语义；`TriggersConfig` 按所选 `mention/private/wake_word` 判断。多个 `Rule` 按 AND 求值，`Any` 按 OR 求值，均保留短路和错误。`Regex(".*")` 仍属于文本命令；在 `On(MessageCreated).Rule(...)` 内执行的正则随所属事件路由排序。
+`message.created` 依次经过路径命令、上述五种文本匹配、Agent 消息事件、Raw 和其余消息事件，各阶段内按优先级排序。已识别的路径命令保留对后续文本匹配及 Raw 的屏蔽；通过 Rule 的文本命令设置命令消费状态，`NotCommand()` 据此跳过。
+
+Agent 的事件 Handler 可在成功登记对话延续后调用 `StopPropagation()`，结束原消息的后续分发。
+
+事件 `MessageFilter` 保留 `ToMe`、`ChatTypes` 和唤醒词的 OR 语义；`TriggersConfig` 按所选 `mention/private/wake_word` 判断。多个 `Rule` 按 AND 求值，`Any` 按 OR 求值，均保留短路和错误。
+
+`Regex(".*")` 仍属于文本命令；在 `On(MessageCreated).Rule(...)` 内执行的正则随所属事件路由排序。
+
+### 菜单发布
 
 `Menu()` 表示参与菜单发布；实际发布资格继续取决于生效主名是否为单 token，以及现有权限、Profile、前缀和平台条件，保留管理员改名后的行为。
 

@@ -7,15 +7,27 @@
 
 Core 通过 Go 标准库 `log/slog` 的进程默认 Logger 接收日志。已登记的调用写入所属 Core 的出口，字段、格式和级别见[日志说明](../reference/management/settings.md#core-设置与-http-入口)。
 
-- 每条日志正文写成可独立读懂的句子，DEBUG 也遵循同一规则：明确组件或路由、动作和结果，失败或状态变化时交代原因。结构化字段用于筛选与 Trace 关联，阅读正文就能理解发生了什么。例如写 `Component rollpig changed from ACTIVE to QUIESCING: idle timeout`，避免只写泛化的状态变化标题再附字段。摘要遵守消息正文、凭据等敏感信息的保护规则。
-- Core、SDK 和示例在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等普通写法，不传日志 ctx，不手工填写 `trace_id`。自定义级别调用 `slog.Log(context.Background(), level, ...)`。Core 与 SDK 的 Handler 继续处理显式上下文。在构造函数、结构字段和包级变量中避免保存 `slog.Default()` 或它的 `With` 结果。
+### 日志正文
+
+- 每条日志正文写成可独立读懂的句子，DEBUG 也遵循同一规则：明确组件或路由、动作和结果，失败或状态变化时交代原因。结构化字段用于筛选与 Trace 关联，阅读正文就能理解发生了什么。
+  - 例如写 `Component rollpig changed from ACTIVE to QUIESCING: idle timeout`，避免只写泛化的状态变化标题再附字段。摘要遵守消息正文、凭据等敏感信息的保护规则。
+
+### 记录与归属
+
+- Core、SDK 和示例在记录处调用 `slog.Info`、`slog.Warn`、`slog.Error`、`slog.With` 等普通写法，不传日志 ctx，不手工填写 `trace_id`。自定义级别调用 `slog.Log(context.Background(), level, ...)`。Core 与 SDK 的 Handler 继续处理显式上下文。
+- 在构造函数、结构字段和包级变量中避免保存 `slog.Default()` 或它的 `With` 结果。
 - 在 `tracing.Record`、`tracing.Go`、`Mux.Call` 和队列消费或后台启动的执行入口登记日志归属。SDK 在回调入口登记，日志 Handler 读取登记。[depguard](../../../.golangci.yml) 按文件限制 `internal/logscope` 的引用。
 - 不为日志新增构造参数、Options 字段、结构字段或 context 值。组件进程的日志使用 SDK 设置的默认 Logger。
-- 以下依赖继续显式传递：
-  - 有状态、按 `data_dir` 区分的 `*state.Store`、`*adapter.Registry`、`*router.Router`、`*policy.Policy` 及各包的 Limits：它们属于具体的 Core 实例，状态与限额需要随该实例装配。
-  - `*wire.Budget`：`internal/wire` 由 Core 与 SDK 共用，插件侧为 nil，库模式下两边在同一进程，显式参数区分各自的预算归属。
-  - 需要在测试中推进时间的时钟（构造参数 `now` 或 `Options.Now`）：测试需要控制同一被测实例的时间。
-  - `supervisor.Spec.Log`：它接收单个插件进程的输出，按该进程绑定来源与会话，保留独立的输出回调。
+
+### 显式传递的依赖
+
+- 有状态、按 `data_dir` 区分的 `*state.Store`、`*adapter.Registry`、`*router.Router`、`*policy.Policy` 及各包的 Limits：它们属于具体的 Core 实例，状态与限额需要随该实例装配。
+- `*wire.Budget`：`internal/wire` 由 Core 与 SDK 共用，插件侧为 nil，库模式下两边在同一进程，显式参数区分各自的预算归属。
+- 需要在测试中推进时间的时钟（构造参数 `now` 或 `Options.Now`）：测试需要控制同一被测实例的时间。
+- `supervisor.Spec.Log`：它接收单个插件进程的输出，按该进程绑定来源与会话，保留独立的输出回调。
+
+### 测试与发行脚本
+
 - 测试需要读取 Core 日志时，在构造被测对象之前用 `slog.SetDefault` 指向捕获用的 Handler，并用 `t.Cleanup` 恢复原值；这类测试不调用 `t.Parallel`。
 - 测试和发行脚本读取日志来判断程序状态时，用 JSON 日志的结构化字段识别事件。修改日志正文或字段前，核对依赖它们的测试和脚本。
 

@@ -33,6 +33,8 @@ goal.Cancel(ctx, id string) (Goal, error)
 - `Pause` 协作取消当前 Run并保存已确认步骤；`Cancel` 进入终态。
 - 管理服务按真实创建者插件归属鉴权；Agent 的交互管理入口使用可信用户权限。
 
+### 持久化与恢复
+
 目标、进度、执行记录和评估记录归 Agent 数据库；调度复用现有动态任务。
 
 默认恢复契约为 `Manual`：重启后，未完成的执行先暂停。`Automatic` 留给 Agent 后续实现，只恢复重启前仍在运行的目标。用户主动暂停的目标等待显式 `Resume`。
@@ -41,10 +43,28 @@ goal.Cancel(ctx, id string) (Goal, error)
 
 ## 对话上下文、投递与 Embedding
 
+### 钩子与 Meta
+
 修改与观察钩子都可用 `.Optional()` 标记为可选。缺省为 required，发现服务时通过 `Descriptor.Optional` 读取。
 
-Meta 追加 Session string（json: session,omitempty，会话 SID，仅对话轮次与定时任务有值）、HistoryKey string（history_key,omitempty，Agent 历史键，仅对话轮次有值）、Persona string（persona,omitempty，本轮人格名，内置缺省提示时为空）。
+Meta 包含 Session string（json: session,omitempty，会话 SID，仅对话轮次与定时任务有值）、HistoryKey string（history_key,omitempty，Agent 历史键，仅对话轮次有值）、Persona string（persona,omitempty，本轮人格名，内置缺省提示时为空）。
 
-TurnInput 包含 Text string（text，与历史保存一致的用户输入）、Speaker string（speaker,omitempty，发言人用户字符串）、Message string（message,omitempty，触发消息句柄，按钮等无消息时为空）。RunInput 与 RunOutcome 均追加 Inputs []TurnInput（inputs,omitempty），按到达顺序排列，没有用户输入的 Run 为空。RunOutcome 另追加 Deliveries []Delivery（deliveries,omitempty）与 HistoryWritten bool（history_written，始终编码），记录逐段投递与本轮历史写入结果。Delivery 包含 Text string（text，实际投递文本）、Messages []string（messages,omitempty，按发送顺序的平台已接受消息句柄）、Failure *agent.Failure（failure,omitempty，未完整投递原因）。
+### 回合输入与投递结果
 
-llm.Embed(ctx context.Context, req llm.EmbedRequest) (llm.EmbedResponse, error) 直接调用 EmbedService，目标为 @agent/llm.embed（EmbedServiceName = "llm.embed"）。EmbedRequest 包含 Inputs []string（inputs，至少一条）与 Model string（model,omitempty，空值使用 Agent 全局 embedding_model）。EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model string（model，实际模型配置名）、InputTokens *int（input_tokens,omitempty，Provider 未提供时缺失，提供零时保留）。输入校验归 Agent。Schema ID 分别为 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedRequest 与 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedResponse，版本均为 1。
+TurnInput 包含 Text string（text，与历史保存一致的用户输入）、Speaker string（speaker,omitempty，发言人用户字符串）、Message string（message,omitempty，触发消息句柄，按钮等无消息时为空）。
+
+RunInput 与 RunOutcome 均包含 Inputs []TurnInput（inputs,omitempty），按到达顺序排列，没有用户输入的 Run 为空。
+
+RunOutcome 另含 Deliveries []Delivery（deliveries,omitempty）与 HistoryWritten bool（history_written，始终编码），记录逐段投递与本轮历史写入结果。
+
+Delivery 包含 Text string（text，实际投递文本）、Messages []string（messages,omitempty，按发送顺序的平台已接受消息句柄）、Failure *agent.Failure（failure,omitempty，未完整投递原因）。
+
+### `llm.Embed`
+
+llm.Embed(ctx context.Context, req llm.EmbedRequest) (llm.EmbedResponse, error) 直接调用 EmbedService，目标为 @agent/llm.embed（EmbedServiceName = "llm.embed"）。
+
+EmbedRequest 包含 Inputs []string（inputs，至少一条）与 Model string（model,omitempty，空值使用 Agent 全局 embedding_model）。
+
+EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model string（model，实际模型配置名）、InputTokens *int（input_tokens,omitempty，Provider 未提供时缺失，提供零时保留）。
+
+输入校验归 Agent。Schema ID 分别为 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedRequest 与 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedResponse，版本均为 1。
