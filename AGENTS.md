@@ -10,9 +10,9 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 
 写代码时直接遵守，细节以各条链接的规范页为准；修改规范时同步本节。工具已检查的规则（gofmt、注释检查、golangci-lint）不在此列。
 
-1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应），包内与包间调用不重复判空、不为不可能的情况写兜底分支，见[边界校验](docs/agent/standards/validation.md)。
-2. 限额、超时、重试、截断、降级要有契约要求或可复现故障依据，可调参数登记在 `internal/tune`，新依赖先说明必要性与替代方案并取得维护者批准，见[限额与故障处理](docs/agent/standards/error-handling.md#限额与故障处理)与[依赖管理](docs/agent/development/dependency-approval.md)。
-3. 错误用 `%w` 保留原因、只在有处理权的一层记录，部分成功与错误一起返回、不伪造空成功，见[错误与部分成功](docs/agent/standards/error-handling.md#错误与部分成功)。
+1. 校验只放在信任边界（协议输入、插件数据、用户配置、文件系统、外部响应），包内与包间调用不重复判空、不为不可能的情况写兜底分支，见[边界校验](docs/agent/standards/code-structure.md#只在边界做检查不做防御性编程)。
+2. 限额、超时、重试、截断、降级要有契约要求或可复现故障依据，可调参数登记在 `internal/tune`，新依赖先说明必要性与替代方案并取得维护者批准，见[限额与故障处理](docs/agent/standards/code-structure.md#限额与故障处理)与[依赖管理](docs/agent/development/dependency-approval.md)。
+3. 错误用 `%w` 保留原因、只在有处理权的一层记录，部分成功与错误一起返回、不伪造空成功，见[错误与部分成功](docs/agent/standards/code-structure.md#错误与部分成功)。
 4. 日志、错误字符串、CLI 输出用英文（错误小写开头、不加句号），面向用户的文字走 i18n，代码注释在 `sdk/` 下用英文、其他目录用简体中文，见[程序输出用英文](docs/agent/standards/logging-output.md#程序输出用英文)。
 5. 日志正文写成能独立读懂的句子，用普通 `slog` 写法记录，不传日志 ctx、不手填 `trace_id`、不为日志新增构造参数、结构字段或 context 值，见[日志与程序输出](docs/agent/standards/logging-output.md)。
 6. 文件、标识符和测试名按行为或职责命名，不用任务编号、`Kind`/`Info`/`Data`/`Manager`/`Util` 等泛词或 `Cfg`/`Mgr`/`Msg`/`Req` 等缩写，包名不用 `util`、`common`、`types`，见[命名与常量](docs/agent/standards/naming.md#命名)。
@@ -21,7 +21,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 9. 修改内部签名或语义时同步全部调用方，已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
 10. 只为核心契约（协议兼容、状态库迁移与持久化恢复、权限与安全边界、跨进程会话生命周期）新增提交的测试，其余写在被忽略的 `*_local_test.go`，见[测试提交规则](docs/agent/standards/tests.md#测试提交规则)。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件，DDL 按[分目录规则](docs/agent/standards/code-structure.md#sql-文件)放在 SQL 文件，见[状态库规范](docs/agent/standards/state-store.md)。
-12. 追踪、调用关联等附加功能放在调用必经的入口，不插进业务函数，也不为它增加参数、返回值或局部变量，见[业务函数只做业务](docs/agent/standards/business-boundaries.md)。
+12. 追踪、调用关联等附加功能放在调用必经的入口，不插进业务函数，也不为它增加参数、返回值或局部变量，见[业务函数只做业务](docs/agent/standards/code-structure.md#业务函数只做业务)。
 
 ## 先读什么
 
@@ -29,8 +29,8 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 
 | 任务 | 先读 | 完成前检查 |
 | --- | --- | --- |
-| 第一次了解项目或整体设计 | [组件角色](docs/agent/concepts/component-roles.md)、[进程模型](docs/agent/concepts/process-model.md)、[模块与职责](docs/agent/architecture/modules.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
-| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[模块与职责](docs/agent/architecture/modules.md)、[依赖方向](docs/agent/architecture/dependencies.md#依赖方向)、[Go 风格](docs/agent/standards/go-style.md)、[代码组织](docs/agent/standards/code-structure.md)、[资源释放](docs/agent/standards/resource-lifecycle.md) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
+| 第一次了解项目或整体设计 | [组件角色](docs/agent/concepts/README.md#组件与角色)、[进程模型](docs/agent/concepts/process-model.md)、[模块与职责](docs/agent/architecture/modules.md) | 能说清改动落在哪个组件、哪段协议或哪类状态 |
+| 实现、诊断、重构或设计 Go 代码 | [开发技能](.agents/skills/alonabot-develop/SKILL.md)、[模块与职责](docs/agent/architecture/modules.md)、[依赖方向](docs/agent/architecture/dependencies.md#依赖方向)、[Go 风格](docs/agent/standards/README.md#风格基线)、[代码组织](docs/agent/standards/code-structure.md)、[资源释放](docs/agent/standards/code-structure.md#取消与资源释放) | 所有者、调用者、允许的依赖边与必要相邻修改完整；`golangci-lint run` 无新增问题 |
 | 新增包或跨包 import | [依赖方向](docs/agent/architecture/dependencies.md#依赖方向) | 依赖表允许这条边，或同步修改依赖表 |
 | 修改协议或 `.proto` | [协议演进规则](docs/agent/standards/protocol-evolution.md)、[分帧与 Session](docs/reference/protocol/session.md)、[协议版本](docs/reference/protocol/versioning.md) | 字段号与枚举值保留，生成产物已更新 |
 | 修改状态库或迁移 | [状态库规范](docs/agent/standards/state-store.md)、[状态归属](docs/agent/architecture/state-ownership.md)、[状态库迁移](docs/agent/standards/compatibility.md#core-状态库迁移) | 升级保留数据，全新建库结构正确 |

@@ -31,7 +31,7 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 - `GET`/`PUT /api/v2/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新
 - `GET`/`PUT /api/v2/logs/message-content` 读写 `{"message_content":true}`
 
-调用追踪的查询端点见[追踪查询与实时更新](traces.md)，采集与日志归属见[调用追踪](../../../agent/architecture/call-tracing.md#调用追踪)。
+调用追踪的查询端点见[追踪查询与实时更新](traces.md)，采集与日志归属见[调用追踪](../../../agent/architecture/observability.md#调用追踪)。
 
 ## 消息摘要
 

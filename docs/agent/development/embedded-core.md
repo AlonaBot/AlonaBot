@@ -30,4 +30,4 @@ mux.Handle("/bot/", http.StripPrefix("/bot", core.Handler()))
 
 ## 启动日志
 
-嵌入启动中 Core 日志的去向、组件日志的归属以及文件日志与调用追踪的关闭见[调用追踪](../architecture/call-tracing.md#嵌入启动)。出站代理见[出站代理](../../reference/management/access/settings.md#出站代理)。
+嵌入启动中 Core 日志的去向、组件日志的归属以及文件日志与调用追踪的关闭见[调用追踪](../architecture/observability.md#嵌入启动)。出站代理见[出站代理](../../reference/management/access/settings.md#出站代理)。

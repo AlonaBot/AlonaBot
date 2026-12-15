@@ -3,7 +3,7 @@
 本页说明 Core 的唯一 Waker、各入口的唤醒与活动引用、调度到期唤醒、空闲控制器及休眠策略管理的装配，面向修改休眠、唤醒或空闲停止流程的贡献者。
 更新时机：Waker 接口、活动引用、调度唤醒或空闲判定变化时。
 
-休眠的管理契约见[插件休眠](../../reference/management/conversations/hibernation.md)。
+休眠的管理契约见[插件休眠](../../../reference/management/conversations/hibernation.md)。
 
 ## Waker
 
@@ -15,7 +15,7 @@ Router 与 Broker 的 `Options.EnsureActive`、HTTP 的 `Server.SetWake(snapshot
 
 ## 活动快照与冷启动记录
 
-Waker 通过 `Activity(pluginID string) ActivityStatus` 提供 Session、Ready、References、LastActivityAt、ColdStarts 与 ColdStartSequence 的独立快照；Core 空闲控制器消费后经 `AcknowledgeColdStarts(pluginID string, through uint64)` 回收历史前缀，常驻、停用和休眠实例同样消费。控制器按窗口清理记录并保持固定冷却截止。Scheduler 到期唤醒保留原 JOB_TIMEOUT，验证入口见[源码开发](../development/verification.md#验证改动)。
+Waker 通过 `Activity(pluginID string) ActivityStatus` 提供 Session、Ready、References、LastActivityAt、ColdStarts 与 ColdStartSequence 的独立快照；Core 空闲控制器消费后经 `AcknowledgeColdStarts(pluginID string, through uint64)` 回收历史前缀，常驻、停用和休眠实例同样消费。控制器按窗口清理记录并保持固定冷却截止。Scheduler 到期唤醒保留原 JOB_TIMEOUT，验证入口见[源码开发](../../development/verification.md#验证改动)。
 
 ## 调度到期唤醒
 

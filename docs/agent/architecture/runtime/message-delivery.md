@@ -1,9 +1,9 @@
 # 消息出站路径
 
-本页说明出站格式查询与预检、发送与编辑中的 Hook 校验、AfterSend 观察以及原生资源定义在 SDK、Core 与 Adapter 之间的分工，面向修改消息服务、出站 Hook 或扩展资源的贡献者。
-更新时机：出站准入、预检来源、Hook 执行或资源定义的所有者变化时。
+本页说明出站格式查询与预检、发送与编辑中的 Hook 校验、AfterSend 观察、原生资源定义以及 Adapter 标准操作在 SDK、Core 与 Adapter 之间的分工，面向修改消息服务、出站 Hook、扩展资源、Adapter 操作或调试调用的贡献者。
+更新时机：出站准入、预检来源、Hook 执行或资源定义的所有者变化时；标准操作契约、资格冻结方式或操作目录查询路径变化时。
 
-接口契约见[按目标查询与预检出站消息](../../reference/message/outbound.md)。
+接口契约见[按目标查询与预检出站消息](../../../reference/message/outbound.md)。
 
 ## 格式查询与预检
 
@@ -36,3 +36,7 @@
 `contracts/message` 持有共用的原生资源模型、JSON 与 protobuf 转换，SDK 的公开类型保留原名称；`contracts/validate.Definitions` 编译同一 Schema 并按注解交接资源节点。
 
 Core 的 `adapter.DefinitionProvider` 返回实例冻结定义；`trustedEvent`、`Invocation` 与 continuation 随附接收快照，remote 单向依赖 router，router 通过 adapter 层的公共抽象读取定义。媒体对象、令牌与回收仍归 media Store。
+
+## Adapter 操作目录
+
+`contracts/adapterops` 维护标准操作、RPC 名称及从 protobuf 类型生成的 Schema，`contracts/debugapi` 维护管理调用的 JSON 契约；两者供 Core 与 SDK 共用。SDK 按注册表静态实例类型冻结接口能力和具体标准操作资格，命令同步与作用域菜单分别登记，目录、菜单配置和直接 RPC 共用这份资格；`adapter.operations` 通过原 Session 返回目录，remote wrapper 每次查询并复核实例代次。`sdk/debug` 只连接管理 HTTP API；Core 经既有消息服务和 Router 菜单 worker 执行，经上下文传递 trace 与实例绑定。`sdk/debug` 的释放保持 Core 运行。

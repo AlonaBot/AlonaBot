@@ -15,7 +15,6 @@
 | [`codegen.md`](codegen.md) | Protobuf、生成器与 changelog 的重新生成 |
 | [`verification.md`](verification.md) | 提交前钩子、按改动选择的检查与已有测试入口 |
 | [`github-actions.md`](github-actions.md) | CI 工作流与各项检查 |
-| [`local-run.md`](local-run.md) | 构建、开发运行与热部署 |
-| [`plugin-testing.md`](plugin-testing.md) | 用 `plugintest` 测试插件 |
+| [`local-run.md`](local-run.md) | 构建、开发运行、热部署与 `plugintest` 插件测试 |
 | [`embedded-core.md`](embedded-core.md) | 在 Go 程序中嵌入运行 Core 与挂载 HTTP |
 | [`upgrade-v0.6.md`](upgrade-v0.6.md) | 从 v0.5 及更早版本升级到 v0.6 的代码、CLI 与管理 API 迁移 |
