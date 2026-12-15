@@ -20,6 +20,9 @@ import (
 const (
 	typeString       = "string"
 	typeText         = "text"
+	typeDate         = "date"
+	typeTime         = "time"
+	typeDateTime     = "datetime"
 	typeInt          = "int"
 	typeFloat        = "float"
 	typeBool         = "bool"
@@ -45,12 +48,13 @@ type Problem struct {
 
 // Field 保存字段声明及其规范化的回复示例。
 type Field struct {
-	Examples   []Example
-	name       string
-	typ        string
-	attributes orderedObject
-	items      []*Field
-	templates  []schemaTemplate
+	Examples    []Example
+	name        string
+	typ         string
+	rangeSlider bool
+	attributes  orderedObject
+	items       []*Field
+	templates   []schemaTemplate
 }
 
 type schemaTemplate struct {

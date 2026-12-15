@@ -171,7 +171,7 @@ func (s *Schema) exampleField(reference string) *Field {
 		}
 
 		if i == len(parts)-1 {
-			if slices.Contains([]string{typeString, typeText, typeInt, typeFloat, typeBool}, f.typ) {
+			if !f.rangeSlider && slices.Contains([]string{typeString, typeText, typeDate, typeTime, typeDateTime, typeInt, typeFloat, typeBool}, f.typ) {
 				return f
 			}
 			return nil

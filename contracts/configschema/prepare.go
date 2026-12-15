@@ -42,9 +42,13 @@ func missingValue(f *Field) any {
 		return plainValue(f.attributes.get("default"))
 	}
 	switch f.typ {
-	case typeString, typeText:
+	case typeString, typeText, typeDate, typeTime, typeDateTime:
 		return ""
 	case typeInt, typeFloat:
+		if f.rangeSlider {
+			slider := f.attributes.get("slider").(orderedObject)
+			return []any{slider.get("min"), slider.get("max")}
+		}
 		return zeroNumber
 	case typeBool:
 		return false
