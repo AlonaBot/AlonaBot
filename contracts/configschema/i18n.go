@@ -121,23 +121,27 @@ func (s *Schema) checkFieldTranslations(fields []*Field, object orderedObject, p
 			case "description", "hint":
 				// 文案类型由翻译目录的结构检查负责，此处只核对与 schema 的对应关系。
 			case "example":
-				s.checkExampleTranslation(f.attributes.get("example"), attribute.value, attributePath, problems)
+				var source any
+				if f.declaration.Example != nil {
+					source = f.declaration.Example.value
+				}
+				s.checkExampleTranslation(source, attribute.value, attributePath, problems)
 			case "labels":
-				options, ok := f.attributes.get("options").([]any)
+				options := f.declaration.Options
 				labels, isArray := attribute.value.([]any)
-				if !ok || !isArray || len(labels) > len(options) {
+				if options == nil || !isArray || len(labels) > len(options) {
 					*problems = append(*problems, Problem{attributePath, "labels must correspond to declared options"})
 				}
 			case "items":
 				items, ok := attribute.value.(orderedObject)
-				if !ok || !f.attributes.has("items") {
+				if !ok || f.declaration.Items == nil {
 					*problems = append(*problems, Problem{attributePath, "items must correspond to declared child fields"})
 					continue
 				}
 				s.checkFieldTranslations(f.items, items, attributePath, problems)
 			case "templates":
 				templates, ok := attribute.value.(orderedObject)
-				if !ok || f.typ != typeTemplate && f.typ != typeTemplateList {
+				if !ok || f.declaration.Type != TypeTemplate && f.declaration.Type != TypeTemplateList {
 					*problems = append(*problems, Problem{attributePath, "templates must correspond to declared templates"})
 					continue
 				}

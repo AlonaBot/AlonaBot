@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 )
 
@@ -93,12 +94,12 @@ func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 // See [Subplugin configuration].
 //
 // [Subplugin configuration]: https://alonabot.github.io/en/docs/advanced/subplugins#subplugin-configuration
-func (s *SubPlugin) Config() config.Values {
+func (s *SubPlugin) Config() config.Config {
 	if !s.scope.plugin.running.Load() {
 		s.usesConfig = true
 	}
-	var values config.Values
-	dbhook.BindConfig(&values, func() config.Values { return s.scope.plugin.Config().Object(s.scope.subID) })
+	var values config.Config
+	registry.BindConfig(&values, func() config.Config { return s.scope.plugin.Config().Object(s.scope.subID) })
 	return values
 }
 
@@ -132,7 +133,7 @@ func (p *Plugin) checkSubPlugins() error {
 				}
 			}
 			var field struct {
-				Type string `json:"type"`
+				Type configschema.FieldType `json:"type"`
 			}
 			if raw := schema[id]; len(raw) != 0 {
 				if err := json.Unmarshal(raw, &field); err != nil {
@@ -140,7 +141,7 @@ func (p *Plugin) checkSubPlugins() error {
 					continue
 				}
 			}
-			if field.Type != "object" {
+			if field.Type != configschema.TypeObject {
 				errs = append(errs, fmt.Errorf("sub-plugin %q requires a same-name top-level config object", id))
 			}
 		}

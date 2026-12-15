@@ -1,6 +1,7 @@
 package configschema
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -30,12 +31,12 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 		}
 
 		if i == len(parts)-1 {
-			from, ok := f.attributes.get("options_from").(orderedObject)
-			if !ok {
+			from := f.declaration.OptionsFrom
+			if from == nil {
 				return OptionsFrom{}, false
 			}
-			result := OptionsFrom{Source: from.get("source").(string)}
-			if filter, ok := from.get("filter").(orderedObject); ok {
+			result := OptionsFrom{Source: from.Source}
+			if filter := from.Filter; filter != nil {
 				result.Filter = make(map[string]string, len(filter))
 				for _, p := range filter {
 					result.Filter[p.name] = p.value.(string)
@@ -45,7 +46,7 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 		}
 
 		fields = f.items
-		if f.typ == typeTemplate || f.typ == typeTemplateList {
+		if f.declaration.Type == TypeTemplate || f.declaration.Type == TypeTemplateList {
 			i++
 			fields = nil
 			for _, template := range f.templates {
@@ -59,29 +60,43 @@ func (s *Schema) OptionsFrom(fieldPath string) (OptionsFrom, bool) {
 	return OptionsFrom{}, false
 }
 
-// checkOptionsFrom 校验动态选项来源的服务名、参数和已声明属性。
-func checkOptionsFrom(from orderedObject, path string, problems *[]Problem) {
-	source, ok := from.get("source").(string)
+type optionsFromDeclaration struct {
+	Source string        `json:"source"`
+	Filter orderedObject `json:"filter"`
+}
+
+// checkOptionsFrom 解码选项来源，先报告来源错误，再按声明顺序检查筛选条件和未知属性。
+func checkOptionsFrom(attributes orderedObject, path string, problems *[]Problem) *optionsFromDeclaration {
+	// 1. filter 可以写在 source 之前，先解码所有已知属性。
+	from := &optionsFromDeclaration{}
+	target := reflect.ValueOf(from).Elem()
+	for _, p := range attributes {
+		if rule, known := optionsFromRules[p.name]; known {
+			rule.decode(target, p.value)
+		}
+	}
+
+	// 2. 来源决定允许的筛选键；类型错误的属性保留零值。
+	source := from.Source
 	keys, builtin := BuiltinOptionSources[source]
 	validSource := builtin
 	if componentID, name, service := strings.Cut(source, "/"); service && validate.IsServiceName(name) {
 		_, err := validate.PluginID(componentID)
 		validSource = componentID == "@agent" || err == nil
 	}
-	if !ok || !validSource {
+	if !validSource {
 		*problems = append(*problems, Problem{joinPath(path, "source"), "expected a known Core source or component_id/service_name"})
 	}
 
-	for _, p := range from {
+	for _, p := range attributes {
 		switch p.name {
 		case "source":
 		case "filter":
-			filter, ok := p.value.(orderedObject)
-			if !ok {
+			if from.Filter == nil {
 				*problems = append(*problems, Problem{joinPath(path, "filter"), "expected a filter object"})
 				continue
 			}
-			for _, entry := range filter {
+			for _, entry := range from.Filter {
 				filterPath := joinPath(joinPath(path, "filter"), entry.name)
 				if _, ok := entry.value.(string); !ok {
 					*problems = append(*problems, Problem{filterPath, "expected a string filter value"})
@@ -94,4 +109,5 @@ func checkOptionsFrom(from orderedObject, path string, problems *[]Problem) {
 			*problems = append(*problems, Problem{joinPath(path, p.name), "unknown options_from attribute"})
 		}
 	}
+	return from
 }

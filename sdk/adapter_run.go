@@ -241,7 +241,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
-	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.binding.Resources.ConfigSchema)
+	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.configSchemaHash())
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
 		reg.ConfigCorrections = append(reg.ConfigCorrections, &pb.ConfigCorrection{Path: correction.Path, Reason: string(correction.Reason), OriginalJson: string(correction.Old)})

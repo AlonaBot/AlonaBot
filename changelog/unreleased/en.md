@@ -12,4 +12,5 @@
 
 ### Changed
 
+- **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.
 - **Breaking SDK change**: `*sdk.RPCContext` no longer provides messaging or platform action methods in unary or streaming RPC handlers. Return results to the caller so it can handle messages and platform actions. `AgentHook` and `AgentObserver` callbacks now take `*sdk.AgentHookContext`. Use the new read-only `c.AdapterID()`, available on every callback context with a trusted identity, to read the platform ID.

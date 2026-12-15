@@ -14,17 +14,16 @@ import (
 func checkProfileFields(fields []*Field, path string, allowed, ancestor bool, problems *[]Problem) {
 	for _, f := range fields {
 		fieldPath := joinPath(path, f.name)
-		declared := f.attributes.has("profile")
+		declared := f.declaration.Profile != nil
 		if declared {
-			secret, _ := f.attributes.get("secret").(bool)
-			if !allowed || secret {
+			if !allowed || f.declaration.Secret {
 				*problems = append(*problems, Problem{joinPath(fieldPath, "profile"), "profile is only allowed on non-secret top-level fields and object children"})
 			}
 			if ancestor {
 				*problems = append(*problems, Problem{joinPath(fieldPath, "profile"), "profile must not occur on both an ancestor and its descendant"})
 			}
 		}
-		checkProfileFields(f.items, joinPath(fieldPath, "items"), allowed && f.typ == typeObject, ancestor || declared, problems)
+		checkProfileFields(f.items, joinPath(fieldPath, "items"), allowed && f.declaration.Type == TypeObject, ancestor || declared, problems)
 		for _, template := range f.templates {
 			checkProfileFields(template.items, joinPath(joinPath(joinPath(fieldPath, "templates"), template.name), "items"), false, ancestor || declared, problems)
 		}
@@ -45,10 +44,10 @@ func (s *Schema) ProfilePaths() []string {
 	visit = func(fields []*Field, parent string) {
 		for _, f := range fields {
 			path := joinPath(parent, f.name)
-			if marked, _ := f.attributes.get("profile").(bool); marked {
+			if f.declaration.Profile != nil && *f.declaration.Profile {
 				paths = append(paths, path)
 			}
-			if f.typ == typeObject {
+			if f.declaration.Type == TypeObject {
 				visit(f.items, path)
 			}
 		}
@@ -64,7 +63,7 @@ func (s *Schema) ValidateProfileValue(path string, raw json.RawMessage) error {
 	if f == nil {
 		return profileValueError(path, "field is not marked for profiles")
 	}
-	if marked, _ := f.attributes.get("profile").(bool); !marked {
+	if f.declaration.Profile == nil || !*f.declaration.Profile {
 		return profileValueError(path, "field is not marked for profiles")
 	}
 	// 在值校验处拒绝秘密子树，保证已有复合标记仍可读取并列为无效。
@@ -149,34 +148,30 @@ func (s *Schema) fieldAt(path []string) *Field {
 			return nil
 		}
 
-		switch current.typ {
-		case typeObject:
+		switch current.declaration.Type {
+		case TypeObject:
 			current = findField(current.items, part)
-		case typeList:
+		case TypeList:
 			if part != "*" {
 				return nil
 			}
 
-			if current.attributes.has("items") {
-				current = &Field{typ: typeObject, items: current.items}
+			if current.declaration.Items != nil {
+				current = &Field{declaration: fieldDeclaration{Type: TypeObject}, items: current.items}
 			} else {
-				attributes := orderedObject{}
-				if current.attributes.has("options") {
-					attributes = append(attributes, property{"options", current.attributes.get("options")})
-				}
-				current = &Field{typ: typeString, attributes: attributes}
+				current = &Field{declaration: fieldDeclaration{Type: TypeString, Options: current.declaration.Options}}
 			}
-		case typeTemplateList:
+		case TypeTemplateList:
 			if part != "*" {
 				return nil
 			}
 
-			current = &Field{typ: typeTemplate, templates: current.templates}
-		case typeTemplate:
+			current = &Field{declaration: fieldDeclaration{Type: TypeTemplate}, templates: current.templates}
+		case TypeTemplate:
 			var selected *Field
 			for _, template := range current.templates {
 				if template.name == part {
-					selected = &Field{typ: typeObject, items: template.items}
+					selected = &Field{declaration: fieldDeclaration{Type: TypeObject}, items: template.items}
 					break
 				}
 			}

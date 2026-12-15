@@ -7,10 +7,12 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+
+	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 )
 
 type configDeclaration struct {
-	Type      string
+	Type      configschema.FieldType
 	Items     map[string]configDeclaration
 	Templates map[string]struct{ Items map[string]configDeclaration }
 }
@@ -51,11 +53,11 @@ func unknownFields(fields map[string]configDeclaration, object map[string]any, p
 // unknownValue 按对象、模板和容器声明递归收集未知路径，按 prune 参数决定是否修改内容。
 func unknownValue(field configDeclaration, value any, path string, prune bool, unknown *[]string) {
 	switch field.Type {
-	case "object":
+	case configschema.TypeObject:
 		if object, ok := value.(map[string]any); ok {
 			unknownFields(field.Items, object, path, prune, unknown)
 		}
-	case "template":
+	case configschema.TypeTemplate:
 		if object, ok := value.(map[string]any); ok {
 			for _, key := range slices.Sorted(maps.Keys(object)) {
 				template, exists := field.Templates[key]
@@ -69,11 +71,11 @@ func unknownValue(field configDeclaration, value any, path string, prune bool, u
 				}
 			}
 		}
-	case "list", "template_list":
+	case configschema.TypeList, configschema.TypeTemplateList:
 		if children, ok := value.([]any); ok {
-			element := configDeclaration{Type: "object", Items: field.Items}
-			if field.Type == "template_list" {
-				element = configDeclaration{Type: "template", Templates: field.Templates}
+			element := configDeclaration{Type: configschema.TypeObject, Items: field.Items}
+			if field.Type == configschema.TypeTemplateList {
+				element = configDeclaration{Type: configschema.TypeTemplate, Templates: field.Templates}
 			} else if field.Items == nil {
 				return
 			}

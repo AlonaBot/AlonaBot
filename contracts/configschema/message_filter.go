@@ -16,10 +16,10 @@ func (s *Schema) CheckMessageFilter(filter *pb.MessageFilter) error {
 	}
 	if path := filter.GetTriggersConfig(); path != "" {
 		f := s.messageFilterList(path)
-		if f == nil || !f.attributes.has("options") {
+		if f == nil || f.declaration.Options == nil {
 			return fmt.Errorf("message filter field %q must be a non-secret string list with trigger options", path)
 		}
-		for _, option := range f.attributes.get("options").([]any) {
+		for _, option := range f.declaration.Options {
 			switch option {
 			case "mention", "private", "wake_word":
 			default:
@@ -43,12 +43,12 @@ func (s *Schema) messageFilterList(path string) *Field {
 		}
 		if !more {
 			// schema 只允许 string/text 标为 secret；有 items 的 list 保存对象。
-			if f.typ == typeList && !f.attributes.has("items") {
+			if f.declaration.Type == TypeList && f.declaration.Items == nil {
 				return f
 			}
 			return nil
 		}
-		if f.typ != typeObject {
+		if f.declaration.Type != TypeObject {
 			return nil
 		}
 		fields = f.items

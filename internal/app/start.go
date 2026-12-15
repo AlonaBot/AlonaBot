@@ -837,17 +837,17 @@ func (c *Core) startDevelopmentComponents(ctx context.Context, components []runt
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		snapshot, err := manage.DependencySnapshot(ctx, c.store.Component, componentsRuntime.Descriptor)
+		installed, err := manage.InstalledDependencies(ctx, c.store.Component, componentsRuntime.Descriptor)
 		if err != nil {
 			return err
 		}
 		// 同次运行的开发插件与 Agent 都参与版本检查，保留目录参数的先后自由。
 		for _, entry := range components {
 			if entry.Manifest.Role != component.RoleAdapter {
-				snapshot.Plugins[entry.Manifest.ID] = entry.Manifest.Version
+				installed.Plugins[entry.Manifest.ID] = entry.Manifest.Version
 			}
 		}
-		if err := manage.CheckDependencies(components[i].Manifest, snapshot); err != nil {
+		if err := manage.CheckDependencies(components[i].Manifest, installed); err != nil {
 			return fmt.Errorf("start %s: %w", components[i].Manifest.ID, err)
 		}
 		if err := componentsRuntime.StartDevelopment(ctx, components[i]); err != nil {

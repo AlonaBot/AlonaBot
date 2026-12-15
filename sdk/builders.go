@@ -451,7 +451,7 @@ type Scope interface {
 	AfterSend() *AfterSendBuilder
 	web.Registrar
 	ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error))
-	Config() config.Values
+	Config() config.Config
 	pluginScope()
 }
 

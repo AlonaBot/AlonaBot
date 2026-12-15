@@ -79,14 +79,14 @@ type Plugin struct {
 	onActivated     func(context.Context)
 	onSleep         func(context.Context) error
 	onStop          func(context.Context) error
-	onConfigLoad    config.Loader
+	onConfigLoad    func(context.Context, json.RawMessage) (json.RawMessage, error)
 	onConfigChanged func(context.Context, config.Change) error
 	callbacks       map[string]bool
 	entry           string
 	metadata        componentresources.Metadata
-	binding         componentresources.Binding     // set under the runtime lock; shared by the root plugin and its subplugins
-	configState     atomic.Pointer[configSnapshot] // publishes base values, overrides and revision together
-	configMu        sync.Mutex                     // serializes config and profile writes; reads use the snapshot
+	binding         componentresources.Binding  // set under the runtime lock; shared by the root plugin and its subplugins
+	configState     atomic.Pointer[configState] // publishes base values, overrides and revision together
+	configMu        sync.Mutex                  // serializes config and profile writes; reads use the published state
 	configUpdates   map[string]*configUpdate
 	running         atomic.Bool
 	errs            []error
@@ -332,12 +332,12 @@ func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.Ra
 // the overrides of the current chat's profile. See [Read values].
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
-func (p *Plugin) Config() config.Values {
-	snapshot := p.configState.Load()
-	if snapshot == nil {
+func (p *Plugin) Config() config.Config {
+	current := p.configState.Load()
+	if current == nil {
 		panic("config is not prepared")
 	}
-	return snapshot.base
+	return current.base
 }
 
 // OnConfigChanged registers fn to apply a configuration change without restarting
@@ -373,14 +373,6 @@ func (p *Plugin) Config() config.Values {
 func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) {
 	p.callback("OnConfigChanged")
 	p.onConfigChanged = fn
-}
-
-// setConfig publishes the base configuration at the given revision, dropping earlier
-// config operations and all profile overrides.
-func (p *Plugin) setConfig(prepared config.Prepared, revision uint64) {
-	p.configUpdates = nil
-	p.configState.Store(&configSnapshot{base: prepared.Values, raw: prepared.JSON, revision: revision,
-		values: map[string]config.Values{}, overrides: map[string]map[string]json.RawMessage{}})
 }
 
 // every starts an interval job and records the subplugin that owns it.

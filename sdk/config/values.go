@@ -11,42 +11,18 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
 )
 
-const (
-	valueStringType       = "string"
-	valueTextType         = "text"
-	valueIntType          = "int"
-	valueFloatType        = "float"
-	valueIntRangeType     = "int range"
-	valueFloatRangeType   = "float range"
-	valueDateType         = "date"
-	valueTimeType         = "time"
-	valueDateTimeType     = "datetime"
-	valueBoolType         = "bool"
-	valueObjectType       = "object"
-	valueListType         = "list"
-	valueStringsType      = "list of strings"
-	valueObjectsType      = "list of objects"
-	valueDictType         = "dict"
-	valueTemplateType     = "template"
-	valueTemplateListType = "template_list"
-)
-
-// valueView embeds the deferred resolver methods that let a subplugin read its prepared configuration.
-type valueView = dbhook.ConfigView[Values]
-
-// Values provides read-only access to prepared configuration. Reads may run
+// Config provides read-only access to prepared configuration. Reads may run
 // concurrently. Collections returned by accessors can be edited independently.
 // Reading an undeclared key or using the wrong accessor panics with its dotted path.
-type Values struct {
-	valueView
+type Config struct {
+	resolve      func() Config // Subplugins resolve the current base snapshot on each read.
 	fields       map[string]valueEntry
-	path         string
+	path         valuePath
 	templateKey  string       // Empty for ordinary objects or unselected templates.
 	source       *valueSource // Root document used to apply overrides from nested views.
-	declarations map[string]valueDeclaration
+	declarations []*configschema.Field
 }
 
 type valueSource struct {
@@ -56,107 +32,98 @@ type valueSource struct {
 
 // Template holds the selected template key and a read-only view of its fields. Key is empty when no template is selected.
 // Reading fields from an unselected template panics.
-type Template struct{ Values }
+type Template struct{ Config }
 
 type valueEntry struct {
-	typ   string
-	value any
-}
-
-type valueDeclaration struct {
-	Slider struct {
-		Range bool `json:"range"`
-	} `json:"slider"`
-	Type      string                      `json:"type"`
-	Items     map[string]valueDeclaration `json:"items"`
-	Templates map[string]struct {
-		Items map[string]valueDeclaration `json:"items"`
-	} `json:"templates"`
+	fieldType configschema.FieldType
+	value     any
 }
 
 // String returns a string or text field, including the resolved value of a secret.
-func (v Values) String(key string) string {
+func (v Config) String(key string) string {
 	entry := v.entry(key)
-	if entry.typ != valueStringType && entry.typ != valueTextType {
-		v.wrongType(key, entry.typ, valueStringType)
+	if entry.fieldType != configschema.TypeString && entry.fieldType != configschema.TypeText {
+		v.wrongType(key, entry, valueEntry{fieldType: configschema.TypeString})
 	}
 	return entry.value.(string)
 }
 
 // Int returns an int field with full int64 precision.
-func (v Values) Int(key string) int64 { return v.get(key, valueIntType).(int64) }
+func (v Config) Int(key string) int64 { return read[int64](v, key, configschema.TypeInt) }
 
 // Float returns a finite float field.
-func (v Values) Float(key string) float64 { return v.get(key, valueFloatType).(float64) }
+func (v Config) Float(key string) float64 { return read[float64](v, key, configschema.TypeFloat) }
 
 // IntRange returns the inclusive bounds of the integer range named by key.
 // A missing key or wrong type panics with the full field path.
 //
-//	read := func(v config.Values) (int64, int64) { return v.IntRange("length") }
+//	read := func(v config.Config) (int64, int64) { return v.IntRange("length") }
 //
 // See https://alonabot.github.io/docs/reference/config-schema
-func (v Values) IntRange(key string) (low, high int64) {
-	pair := v.get(key, valueIntRangeType).([2]int64)
+func (v Config) IntRange(key string) (low, high int64) {
+	pair := read[[2]int64](v, key, configschema.TypeInt)
 	return pair[0], pair[1]
 }
 
 // FloatRange returns the inclusive bounds of the floating-point range named by key.
 // A missing key or wrong type panics with the full field path.
 //
-//	read := func(v config.Values) (float64, float64) { return v.FloatRange("ratio") }
+//	read := func(v config.Config) (float64, float64) { return v.FloatRange("ratio") }
 //
 // See https://alonabot.github.io/docs/reference/config-schema
-func (v Values) FloatRange(key string) (low, high float64) {
-	pair := v.get(key, valueFloatRangeType).([2]float64)
+func (v Config) FloatRange(key string) (low, high float64) {
+	pair := read[[2]float64](v, key, configschema.TypeFloat)
 	return pair[0], pair[1]
 }
 
 // Date returns the date named by key at midnight UTC, or the zero time when empty.
 // A missing key or wrong type panics with the full field path.
 //
-//	read := func(v config.Values) time.Time { return v.Date("start") }
+//	read := func(v config.Config) time.Time { return v.Date("start") }
 //
 // See https://alonabot.github.io/docs/reference/config-schema
-func (v Values) Date(key string) time.Time { return v.get(key, valueDateType).(time.Time) }
+func (v Config) Date(key string) time.Time { return read[time.Time](v, key, configschema.TypeDate) }
 
 // DateTime returns the instant named by key with its RFC 3339 offset, or the zero time when empty.
 // A missing key or wrong type panics with the full field path.
 //
-//	read := func(v config.Values) time.Time { return v.DateTime("deadline") }
+//	read := func(v config.Config) time.Time { return v.DateTime("deadline") }
 //
 // See https://alonabot.github.io/docs/reference/config-schema
-func (v Values) DateTime(key string) time.Time { return v.get(key, valueDateTimeType).(time.Time) }
+func (v Config) DateTime(key string) time.Time {
+	return read[time.Time](v, key, configschema.TypeDateTime)
+}
 
 // TimeOfDay returns the duration since midnight for key, or zero when empty.
 // A missing key or wrong type panics with the full field path.
 //
-//	read := func(v config.Values) time.Duration { return v.TimeOfDay("remind_at") }
+//	read := func(v config.Config) time.Duration { return v.TimeOfDay("remind_at") }
 //
 // See https://alonabot.github.io/docs/reference/config-schema
-func (v Values) TimeOfDay(key string) time.Duration {
-	clock := v.get(key, valueTimeType).(time.Time)
+func (v Config) TimeOfDay(key string) time.Duration {
+	clock := read[time.Time](v, key, configschema.TypeTime)
 	return time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
 }
 
 // Bool returns a bool field.
-func (v Values) Bool(key string) bool { return v.get(key, valueBoolType).(bool) }
+func (v Config) Bool(key string) bool { return read[bool](v, key, configschema.TypeBool) }
 
 // Strings returns a copy of a list declared without items.
-func (v Values) Strings(key string) []string {
-	return slices.Clone(v.get(key, valueStringsType).([]string))
+func (v Config) Strings(key string) []string {
+	return slices.Clone(read[[]string](v, key, configschema.TypeList))
 }
 
 // Object returns the view of an object field's items.
-func (v Values) Object(key string) Values { return v.get(key, valueObjectType).(Values) }
+func (v Config) Object(key string) Config { return read[Config](v, key, configschema.TypeObject) }
 
 // Objects returns a copy of the list of read-only object views.
-func (v Values) Objects(key string) []Values {
-	return slices.Clone(v.get(key, valueObjectsType).([]Values))
+func (v Config) Objects(key string) []Config {
+	return slices.Clone(read[[]Config](v, key, configschema.TypeList))
 }
 
 // Dict returns a copy of a dict, including independent copies of each raw JSON value.
-func (v Values) Dict(key string) map[string]json.RawMessage {
-	source := v.get(key, valueDictType).(map[string]json.RawMessage)
+func (v Config) Dict(key string) map[string]json.RawMessage {
+	source := read[map[string]json.RawMessage](v, key, configschema.TypeDict)
 	result := make(map[string]json.RawMessage, len(source))
 	for name, raw := range source {
 		result[name] = bytes.Clone(raw)
@@ -165,11 +132,13 @@ func (v Values) Dict(key string) map[string]json.RawMessage {
 }
 
 // Template returns a template field. If none is selected, its Key is empty.
-func (v Values) Template(key string) Template { return v.get(key, valueTemplateType).(Template) }
+func (v Config) Template(key string) Template {
+	return read[Template](v, key, configschema.TypeTemplate)
+}
 
 // TemplateList returns a copy of the list of selected templates.
-func (v Values) TemplateList(key string) []Template {
-	return slices.Clone(v.get(key, valueTemplateListType).([]Template))
+func (v Config) TemplateList(key string) []Template {
+	return slices.Clone(read[[]Template](v, key, configschema.TypeTemplateList))
 }
 
 // Key returns the selected template key, or an empty string if none was selected.
@@ -177,51 +146,51 @@ func (t Template) Key() string { return t.templateKey }
 
 // WithOverrides returns a new view with the supplied overrides applied to its root configuration.
 //
-//	view, err := values.WithOverrides(map[string]json.RawMessage{"limit": json.RawMessage(`20`)})
+//	view, err := c.Config().WithOverrides(map[string]json.RawMessage{"limit": json.RawMessage(`20`)})
 //
 // Use full dotted paths to fields declared with profile: true, even on a nested
-// view. The call requires prepared Values and returns to the same view path. Override values
+// view. The call requires a prepared Config and returns to the same view path. Override values
 // are validated without running the loader or filling new defaults. Invalid
 // paths or values return an error.
-func (v Values) WithOverrides(overrides map[string]json.RawMessage) (Values, error) {
-	if resolved, ok := dbhook.ResolveConfig(&v); ok {
-		return resolved.WithOverrides(overrides)
+func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
+	if v.resolve != nil {
+		return v.resolve().WithOverrides(overrides)
 	}
 
 	// 1. Apply overrides to the root so a nested view uses the same field paths.
 	raw, err := v.source.schema.ApplyProfile(v.source.raw, overrides)
 	if err != nil {
-		return Values{}, err
+		return Config{}, err
 	}
 	source := &valueSource{schema: v.source.schema, raw: raw}
 
 	// 2. Find and decode the same view in the updated document.
-	if v.path != "" {
+	if len(v.path) != 0 {
 		selected, err := prepareJSON(raw)
 		if err != nil {
-			return Values{}, err
+			return Config{}, err
 		}
-		for _, key := range strings.Split(v.path, ".") {
+		for _, key := range v.path {
 			switch object := selected.(type) {
 			case map[string]any:
 				selected = object[key]
 			case []any:
 				i, err := strconv.Atoi(key)
 				if err != nil || i < 0 || i >= len(object) {
-					return Values{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
+					return Config{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
 				}
 				selected = object[i]
 			default:
-				return Values{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
+				return Config{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
 			}
 		}
 		if selected == nil {
-			return Values{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
+			return Config{}, fmt.Errorf("config path %q is absent after profile overrides", v.path)
 		}
 
 		raw, err = json.Marshal(selected)
 		if err != nil {
-			return Values{}, err
+			return Config{}, err
 		}
 	}
 
@@ -231,77 +200,69 @@ func (v Values) WithOverrides(overrides map[string]json.RawMessage) (Values, err
 }
 
 // entry reads the declared field and panics with its full path if it is missing.
-func (v Values) entry(key string) valueEntry {
-	if resolved, ok := dbhook.ResolveConfig(&v); ok {
-		return resolved.entry(key)
+func (v Config) entry(key string) valueEntry {
+	if v.resolve != nil {
+		return v.resolve().entry(key)
 	}
 	entry, ok := v.fields[key]
 	if !ok {
-		panic(fmt.Sprintf("config key %q is not declared", valuePath(v.path, key)))
+		panic(fmt.Sprintf("config key %q is not declared", v.path.child(key)))
 	}
 	return entry
 }
 
-// get returns a declared value and panics if the field has a different type.
-func (v Values) get(key, typ string) any {
+// read returns a field only when both its schema type and accessor shape match.
+func read[T any](v Config, key string, typ configschema.FieldType) T {
 	entry := v.entry(key)
-	if entry.typ != typ {
-		v.wrongType(key, entry.typ, typ)
+	value, ok := entry.value.(T)
+	if entry.fieldType != typ || !ok {
+		v.wrongType(key, entry, valueEntry{fieldType: typ, value: value})
 	}
-	return entry.value
+	return value
+}
+
+// label preserves the accessor names shown in type mismatch diagnostics.
+func (e valueEntry) label() string {
+	switch e.value.(type) {
+	case [2]int64, [2]float64:
+		return string(e.fieldType) + " range"
+	case []string:
+		return string(e.fieldType) + " of strings"
+	case []Config:
+		return string(e.fieldType) + " of objects"
+	}
+	return string(e.fieldType)
 }
 
 // wrongType panics with the full path, actual type and expected type.
-func (v Values) wrongType(key, actual, want string) {
-	if resolved, ok := dbhook.ResolveConfig(&v); ok {
-		resolved.wrongType(key, actual, want)
-		return
+func (v Config) wrongType(key string, actual, want valueEntry) {
+	if v.resolve != nil {
+		v = v.resolve()
 	}
-	panic(fmt.Sprintf("config key %q is %s, not %s", valuePath(v.path, key), actual, want))
+	panic(fmt.Sprintf("config key %q is %s, not %s", v.path.child(key), actual.label(), want.label()))
 }
 
-// valuePath appends key to a dotted path, omitting the separator at the root.
-func valuePath(parent, key string) string {
-	if parent == "" {
-		return key
-	}
-	return parent + "." + key
-}
+// valuePath keeps keys intact even when a key contains a dot.
+type valuePath []string
 
-// newValues builds an independent read-only view from a prepared schema and full JSON document.
-func newValues(schema, raw []byte) (Values, error) {
-	var declarations map[string]json.RawMessage
-	if len(schema) != 0 {
-		if err := json.Unmarshal(schema, &declarations); err != nil {
-			return Values{}, fmt.Errorf("decode config declarations: %w", err)
-		}
-	}
-	fields := make(map[string]valueDeclaration, len(declarations))
-	for name, raw := range declarations {
-		var field valueDeclaration
-		if err := json.Unmarshal(raw, &field); err != nil {
-			return Values{}, fmt.Errorf("decode config declaration %q: %w", name, err)
-		}
-		fields[name] = field
-	}
-	description, problems := configschema.Parse(schema)
-	if len(problems) != 0 {
-		return Values{}, fmt.Errorf("invalid config schema at %s: %s", problems[0].Path, problems[0].Message)
-	}
-	return decodeValues(fields, raw, "", &valueSource{schema: description, raw: bytes.Clone(raw)})
-}
+// child extends a path without sharing writable capacity with its siblings.
+func (path valuePath) child(key string) valuePath { return append(slices.Clip(path), key) }
+
+// String formats a path for diagnostics only.
+func (path valuePath) String() string { return strings.Join(path, ".") }
 
 // decodeValues decodes the declared fields of a JSON object and returns a field path on failure.
-func decodeValues(declarations map[string]valueDeclaration, raw []byte, path string, source *valueSource) (Values, error) {
+func decodeValues(declarations []*configschema.Field, raw []byte, path valuePath, source *valueSource) (Config, error) {
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
-		return Values{}, fmt.Errorf("decode config object at %q: %w", path, err)
+		return Config{}, fmt.Errorf("decode config object at %q: %w", path, err)
 	}
-	values := Values{fields: make(map[string]valueEntry, len(declarations)), path: path, source: source, declarations: declarations}
-	for key, declaration := range declarations {
-		entry, err := decodeValue(declaration, object[key], valuePath(path, key), source)
+	values := Config{fields: make(map[string]valueEntry, len(declarations)), path: path, source: source, declarations: declarations}
+	for _, declaration := range declarations {
+		key := declaration.Name()
+		entry, err := decodeValue(declaration, object[key], path.child(key), source)
 		if err != nil {
-			return Values{}, fmt.Errorf("decode config key %q: %w", valuePath(path, key), err)
+			return Config{}, fmt.Errorf("decode config key %q: %w", path.child(key), err)
 		}
 		values.fields[key] = entry
 	}
@@ -309,11 +270,11 @@ func decodeValues(declarations map[string]valueDeclaration, raw []byte, path str
 }
 
 // decodeValue decodes a validated field into its matching accessor type and keeps the source for nested views.
-func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (valueEntry, error) {
-	entry := valueEntry{typ: declaration.Type}
+func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valuePath, source *valueSource) (valueEntry, error) {
+	entry := valueEntry{fieldType: declaration.Type()}
 	var err error
-	switch declaration.Type {
-	case valueDateType, valueTimeType, valueDateTimeType:
+	switch declaration.Type() {
+	case configschema.TypeDate, configschema.TypeTime, configschema.TypeDateTime:
 		var text string
 		if err := json.Unmarshal(raw, &text); err != nil {
 			return valueEntry{}, err
@@ -321,70 +282,80 @@ func decodeValue(declaration valueDeclaration, raw json.RawMessage, path string,
 		entry.value = time.Time{}
 		if text != "" {
 			layout := time.DateOnly
-			switch declaration.Type {
-			case valueTimeType:
+			switch declaration.Type() {
+			case configschema.TypeTime:
 				layout = "15:04"
-			case valueDateTimeType:
+			case configschema.TypeDateTime:
 				layout = time.RFC3339
 			}
 			entry.value, err = time.Parse(layout, text)
 		}
-	case valueIntType:
+	case configschema.TypeInt:
 		number, parseErr := prepareJSON(raw)
 		if parseErr != nil {
 			return valueEntry{}, parseErr
 		}
-		if declaration.Slider.Range {
+		if declaration.RangeSlider() {
 			pair := number.([]any)
-			entry.typ, entry.value = valueIntRangeType, [2]int64{preparedInt(pair[0]), preparedInt(pair[1])}
+			entry.value = [2]int64{preparedInt(pair[0]), preparedInt(pair[1])}
 		} else {
 			entry.value = preparedInt(number)
 		}
-	case valueFloatType:
-		if declaration.Slider.Range {
+	case configschema.TypeFloat:
+		if declaration.RangeSlider() {
 			var pair [2]float64
 			err = json.Unmarshal(raw, &pair)
-			entry.typ, entry.value = valueFloatRangeType, pair
+			entry.value = pair
 			break
 		}
 		var value float64
 		err = json.Unmarshal(raw, &value)
 		entry.value = value
-	case valueObjectType:
-		entry.value, err = decodeValues(declaration.Items, raw, path, source)
-	case valueListType:
-		if declaration.Items == nil {
+	case configschema.TypeObject:
+		entry.value, err = decodeValues(declaration.Items(), raw, path, source)
+	case configschema.TypeList:
+		items := declaration.Items()
+		if items == nil {
 			var values []string
 			err = json.Unmarshal(raw, &values)
-			entry.typ, entry.value = valueStringsType, values
+			entry.value = values
 		} else {
 			var objects []json.RawMessage
 			if err = json.Unmarshal(raw, &objects); err != nil {
 				return valueEntry{}, err
 			}
-			values := make([]Values, len(objects))
+			values := make([]Config, len(objects))
 			for i, object := range objects {
-				values[i], err = decodeValues(declaration.Items, object, valuePath(path, strconv.Itoa(i)), source)
+				values[i], err = decodeValues(items, object, path.child(strconv.Itoa(i)), source)
 				if err != nil {
 					return valueEntry{}, err
 				}
 			}
-			entry.typ, entry.value = valueObjectsType, values
+			entry.value = values
 		}
-	case valueDictType:
+	case configschema.TypeDict:
 		var values map[string]json.RawMessage
 		err = json.Unmarshal(raw, &values)
 		entry.value = values
-	case valueTemplateType:
-		entry.value, err = decodeTemplate(declaration, raw, path, source)
-	case valueTemplateListType:
+	case configschema.TypeTemplate:
+		entry.value, err = decodeTemplate(declaration.TemplateItems, raw, path, source)
+	case configschema.TypeTemplateList:
 		var objects []json.RawMessage
 		if err = json.Unmarshal(raw, &objects); err != nil {
 			return valueEntry{}, err
 		}
+		itemsByKey := make(map[string][]*configschema.Field)
+		templateItems := func(key string) []*configschema.Field {
+			items, ok := itemsByKey[key]
+			if !ok {
+				items = declaration.TemplateItems(key)
+				itemsByKey[key] = items
+			}
+			return items
+		}
 		values := make([]Template, len(objects))
 		for i, object := range objects {
-			values[i], err = decodeTemplate(declaration, object, valuePath(path, strconv.Itoa(i)), source)
+			values[i], err = decodeTemplate(templateItems, object, path.child(strconv.Itoa(i)), source)
 			if err != nil {
 				return valueEntry{}, err
 			}
@@ -403,21 +374,21 @@ func preparedInt(value any) int64 {
 }
 
 // decodeTemplate decodes a selected template and preserves just the path and source when no template is selected.
-func decodeTemplate(declaration valueDeclaration, raw json.RawMessage, path string, source *valueSource) (Template, error) {
+func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.RawMessage, path valuePath, source *valueSource) (Template, error) {
 	if len(raw) == 0 {
-		return Template{Values: Values{path: path, source: source}}, nil
+		return Template{Config: Config{path: path, source: source}}, nil
 	}
 	var selection map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &selection); err != nil {
 		return Template{}, err
 	}
 	for key, raw := range selection {
-		values, err := decodeValues(declaration.Templates[key].Items, raw, valuePath(path, key), source)
+		values, err := decodeValues(templateItems(key), raw, path.child(key), source)
 		if err != nil {
 			return Template{}, err
 		}
 		values.templateKey = key
-		return Template{Values: values}, nil
+		return Template{Config: values}, nil
 	}
-	return Template{Values: Values{path: path, source: source}}, nil
+	return Template{Config: Config{path: path, source: source}}, nil
 }

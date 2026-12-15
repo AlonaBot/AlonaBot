@@ -62,7 +62,7 @@ type invocation struct {
 	plugin          *Plugin
 	subID           string
 	profileID       string          // selected profile ID; empty selects the base configuration
-	config          config.Values   // complete configuration snapshot for this invocation
+	config          config.Config   // complete configuration snapshot for this invocation
 	ctx             context.Context // context carrying the invocation lifetime and component
 	propagationMu   sync.Mutex      // serializes the final propagation snapshot with StopPropagation
 	stopped         bool            // latched during the call and guarded by propagationMu
@@ -325,7 +325,7 @@ func collect(root *Plugin) (*registration, error) {
 }
 
 // Config returns the complete plugin configuration selected at the start of this call.
-func (c *invocation) Config() config.Values { return c.config }
+func (c *invocation) Config() config.Config { return c.config }
 
 // handlerParamNames looks up inferred parameter names in the CLI-generated resources.
 func handlerParamNames(g componentresources.Resources, handler any) []string {

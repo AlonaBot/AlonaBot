@@ -25,7 +25,7 @@ func completeFields(fields []*Field, config map[string]any) {
 	for _, f := range fields {
 		value, present := config[f.name]
 		if !present || value == nil {
-			if f.typ == typeTemplate && !f.attributes.has("default") {
+			if f.declaration.Type == TypeTemplate && f.declaration.Default == nil {
 				delete(config, f.name)
 				continue
 			}
@@ -38,23 +38,23 @@ func completeFields(fields []*Field, config map[string]any) {
 
 // missingValue 返回显式默认值或类型零值；没有默认值的模板返回 nil。
 func missingValue(f *Field) any {
-	if f.attributes.has("default") {
-		return plainValue(f.attributes.get("default"))
+	if f.declaration.Default != nil {
+		return plainValue(f.declaration.Default.value)
 	}
-	switch f.typ {
-	case typeString, typeText, typeDate, typeTime, typeDateTime:
+	switch f.declaration.Type {
+	case TypeString, TypeText, TypeDate, TypeTime, TypeDateTime:
 		return ""
-	case typeInt, typeFloat:
+	case TypeInt, TypeFloat:
 		if f.rangeSlider {
-			slider := f.attributes.get("slider").(orderedObject)
-			return []any{slider.get("min"), slider.get("max")}
+			slider := f.declaration.Slider
+			return []any{slider.Min, slider.Max}
 		}
 		return zeroNumber
-	case typeBool:
+	case TypeBool:
 		return false
-	case typeObject, typeDict:
+	case TypeObject, TypeDict:
 		return map[string]any{}
-	case typeList, typeTemplateList:
+	case TypeList, TypeTemplateList:
 		return []any{}
 	}
 	return nil // template 没有零值，缺失时由调用方保持未选择状态。
@@ -62,22 +62,22 @@ func missingValue(f *Field) any {
 
 // completeValue 保留类型不符的输入，交给随后 Validate 定位，避免补值掩盖原始错误。
 func completeValue(f *Field, value any) {
-	switch f.typ {
-	case typeObject:
+	switch f.declaration.Type {
+	case TypeObject:
 		if object, ok := value.(map[string]any); ok {
 			completeFields(f.items, object)
 		}
-	case typeList:
-		if values, ok := value.([]any); ok && f.attributes.has("items") {
+	case TypeList:
+		if values, ok := value.([]any); ok && f.declaration.Items != nil {
 			for _, child := range values {
 				if object, ok := child.(map[string]any); ok {
 					completeFields(f.items, object)
 				}
 			}
 		}
-	case typeTemplate:
+	case TypeTemplate:
 		completeTemplate(f, value)
-	case typeTemplateList:
+	case TypeTemplateList:
 		if values, ok := value.([]any); ok {
 			for _, child := range values {
 				completeTemplate(f, child)

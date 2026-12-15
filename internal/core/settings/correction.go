@@ -58,21 +58,21 @@ func defaultFields(object *node, path string) map[string]any {
 		switch field.value.delimiter {
 		case '{':
 			if name == "adapters" || name == "log.sources" || name == "sleep.plugins" {
-				declaration["type"] = "dict"
+				declaration["type"] = configschema.TypeDict
 			} else {
-				declaration["type"], declaration["items"] = "object", defaultFields(field.value, name)
+				declaration["type"], declaration["items"] = configschema.TypeObject, defaultFields(field.value, name)
 				delete(declaration, "default")
 			}
 		case '[':
-			declaration["type"] = "list"
+			declaration["type"] = configschema.TypeList
 		default:
 			switch field.value.value.(type) {
 			case bool:
-				declaration["type"] = "bool"
+				declaration["type"] = configschema.TypeBool
 			case json.Number:
-				declaration["type"] = "int"
+				declaration["type"] = configschema.TypeInt
 			default:
-				declaration["type"] = "string"
+				declaration["type"] = configschema.TypeString
 			}
 		}
 
@@ -171,11 +171,11 @@ func expandField(value *node, field configenv.Field, path string, records *[]con
 	}
 
 	// 2. 按字段声明继续访问嵌套值，收集未知模板而不解析它们的内容。
-	if field.Type == "object" && value.delimiter == '{' {
+	if field.Type == configschema.TypeObject && value.delimiter == '{' {
 		expandFields(value, field.Items, path, records, unknown)
 	}
 
-	if field.Type == "template" && value.delimiter == '{' {
+	if field.Type == configschema.TypeTemplate && value.delimiter == '{' {
 		for _, member := range value.members {
 			template, known := field.Templates[member.key]
 			if !known {
@@ -186,14 +186,14 @@ func expandField(value *node, field configenv.Field, path string, records *[]con
 		}
 	}
 
-	if field.Type == "dict" {
+	if field.Type == configschema.TypeDict {
 		expandDictionary(value, path, records)
 	}
 
-	if field.Type == "list" || field.Type == "template_list" {
+	if field.Type == configschema.TypeList || field.Type == configschema.TypeTemplateList {
 		element := field.Element()
 
-		if value.delimiter != '[' && (element.Type == "object" || element.Type == "template") {
+		if value.delimiter != '[' && (element.Type == configschema.TypeObject || element.Type == configschema.TypeTemplate) {
 			expandField(value, element, path, records, unknown)
 		}
 		for i, child := range value.elements {
@@ -280,11 +280,11 @@ func pruneFields(object *node, fields map[string]configenv.Field) {
 
 // pruneField 按字段类型删除未声明的嵌套字段和未知模板，保留其他节点。
 func pruneField(value *node, field configenv.Field) {
-	if field.Type == "object" && value.delimiter == '{' {
+	if field.Type == configschema.TypeObject && value.delimiter == '{' {
 		pruneFields(value, field.Items)
 	}
 
-	if field.Type == "template" && value.delimiter == '{' {
+	if field.Type == configschema.TypeTemplate && value.delimiter == '{' {
 		value.members = slices.DeleteFunc(value.members, func(member member) bool {
 			template, known := field.Templates[member.key]
 			if known && member.value.delimiter == '{' {
@@ -294,21 +294,21 @@ func pruneField(value *node, field configenv.Field) {
 		})
 	}
 
-	if field.Type == "list" || field.Type == "template_list" {
+	if field.Type == configschema.TypeList || field.Type == configschema.TypeTemplateList {
 		if value.delimiter != '[' {
-			if field.Type == "template_list" {
-				pruneField(value, configenv.Field{Type: "template", Templates: field.Templates})
+			if field.Type == configschema.TypeTemplateList {
+				pruneField(value, configenv.Field{Type: configschema.TypeTemplate, Templates: field.Templates})
 			} else if field.Items != nil {
-				pruneField(value, configenv.Field{Type: "object", Items: field.Items})
+				pruneField(value, configenv.Field{Type: configschema.TypeObject, Items: field.Items})
 			}
 		}
 
 		for _, child := range value.elements {
-			element := configenv.Field{Type: "object", Items: field.Items}
-			if field.Type == "template_list" {
-				element = configenv.Field{Type: "template", Templates: field.Templates}
+			element := configenv.Field{Type: configschema.TypeObject, Items: field.Items}
+			if field.Type == configschema.TypeTemplateList {
+				element = configenv.Field{Type: configschema.TypeTemplate, Templates: field.Templates}
 			}
-			if field.Type == "template_list" || field.Items != nil {
+			if field.Type == configschema.TypeTemplateList || field.Items != nil {
 				pruneField(child, element)
 			}
 		}
