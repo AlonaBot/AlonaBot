@@ -61,11 +61,11 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	}
 
 	// 1. Resolve the current plugin and encode an event in its namespace.
-	session, err := registry.Session(ctx)
+	session, err := registry.Ready(ctx)
 	if err != nil {
 		return "", err
 	}
-	identity, entry, schemas, _ := registry.Runtime(ctx)
+	identity, entry, schemas, _ := session.Runtime()
 	if pluginID != identity {
 		return "", errcode.InvalidArgument.Errorf("bus event %q does not belong to this plugin", name)
 	}
@@ -81,7 +81,7 @@ func (e Event[T]) Publish(ctx context.Context, payload T) (eventID string, err e
 	}
 
 	// 2. Publish as an independent call so subscribers receive no parent user identity.
-	response, err := session.Call(ctx, wire.Request{Target: wire.ServiceBusPublish,
+	response, err := session.Wire().Call(ctx, wire.Request{Target: wire.ServiceBusPublish,
 		Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: registry.SchemaVersion, Bytes: encoded}})
 	if err != nil {
 		message := err.Error()

@@ -112,7 +112,7 @@ func Image(ctx context.Context, request Request) (Result, error) {
 	if err := request.validate(); err != nil {
 		return Result{}, err
 	}
-	session, err := registry.Session(ctx)
+	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return Result{}, err
 	}

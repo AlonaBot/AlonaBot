@@ -94,7 +94,7 @@ func (s Method[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 		}
 		return registry.CallProto[In, Out](ctx, method.Target(), in, false)
 	}
-	session, err := registry.Session(ctx)
+	session, err := registry.Ready(ctx)
 	if err != nil {
 		return zero, err
 	}
@@ -102,7 +102,7 @@ func (s Method[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 }
 
 // callJSON checks and exchanges JSON payloads on the given session. A nonempty streamID routes the call through the streaming endpoint.
-func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in In, streamID string) (Out, error) {
+func (s Method[In, Out]) callJSON(ctx context.Context, session registry.ReadySession, in In, streamID string) (Out, error) {
 	// 1. Resolve input and output schema identities and validators for this session.
 	var out Out
 	declaredTarget := internaldecl.Method[In, Out](s).Target()
@@ -114,7 +114,7 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 	if err != nil {
 		return out, err
 	}
-	_, entry, schemas, inferSchemas := registry.Runtime(ctx)
+	_, entry, schemas, inferSchemas := session.Runtime()
 	inputID = registry.SchemaID(schemas, entry, inputID)
 	outputID = registry.SchemaID(schemas, entry, outputID)
 	inputSchema, err := registry.ResolveCallSchema[In](schemas, inputID, inferSchemas)
@@ -148,7 +148,7 @@ func (s Method[In, Out]) callJSON(ctx context.Context, session *wire.Session, in
 	}
 
 	// 3. Decode any valid final payload alongside the remote error.
-	response, callErr := registry.Call(ctx, session, target, payload)
+	response, callErr := registry.Call(ctx, session.Wire(), target, payload)
 	if response.SchemaID == "" {
 		return out, callErr
 	}

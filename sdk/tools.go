@@ -74,7 +74,7 @@ func toolHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.R
 func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool toolRoute) (response wire.Response) {
 	// 1. Match Core's request to this route and validate its input contract before calling the tool.
 	request := &pb.ToolInvocation{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	descriptor := tool.Descriptor
@@ -88,7 +88,7 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 	// 2. Bind trusted identity and config to the callback. End the parent call when the callback exits.
 	ctx, cancel := context.WithCancel(ctx)
 	trusted := request.GetContext()
-	pluginID, _, _, _ := registry.Runtime(ctx)
+	pluginID := registry.PluginID(ctx)
 	c := &invocation{
 		plugin: plugin, subID: tool.SubID, ctx: ctx, inbound: in,
 		caller: request.GetCallerPluginId(), reentrant: slices.Contains(trusted.GetPluginChain(), pluginID),

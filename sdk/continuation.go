@@ -88,7 +88,7 @@ func (c *invocation) Text() string {
 // callContinuation calls Core with this handler's parent identity and deadline and decodes a successful response.
 func (c *invocation) callContinuation(target string, request, result proto.Message) error {
 	// 1. Require a ready Session and encode the request before sending.
-	session, err := currentSession(c.ctx)
+	session, err := registry.WireSession(c.ctx)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (c *invocation) callContinuation(target string, request, result proto.Messa
 		return &Error{Code: errcode.Code(validate.PublicCode(failure.GetCode())), Message: failure.GetSafeMessage()}
 	}
 
-	if err := decodeInvocation(response.Payload, result); err != nil {
+	if err := registry.Decode(response.Payload, result); err != nil {
 		return errcode.Internal.New(err.Error())
 	}
 	return nil

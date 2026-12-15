@@ -48,7 +48,6 @@ linters:
             - "!**/internal/logscope/*.go"
             - "!**/sdk/inproc.go"
             - "!**/sdk/internal/registry/log.go"
-            - "!**/sdk/log.go"
           deny:
             - pkg: github.com/AlonaBot/AlonaBot/internal/logscope$
               desc: use log scopes at execution entry points and log outputs

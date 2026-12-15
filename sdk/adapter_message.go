@@ -13,7 +13,7 @@ import (
 func (r *adapterRuntime) checkMessage(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Pin the requested instance generation under the state lock.
 	request := &pb.AdapterSendRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()

@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // activation coordinates the Session's transition from prepared to ready and through shutdown.
@@ -116,12 +117,12 @@ func (a *activation) runOnReady(m *pb.Activate) {
 	select {
 	case err := <-errc:
 		if err != nil {
-			componentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnReady failed: %v", err), "err", err)
+			registry.ComponentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnReady failed: %v", err), "err", err)
 			a.reportFailure(pb.ErrorCode_ERROR_CODE_PLUGIN_NOT_READY, "OnReady returned an error", err)
 			return
 		}
 	case <-timer.C:
-		contextLogger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
+		registry.Logger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
 			"observed_ns", time.Since(observedAt).Nanoseconds(), "lifecycle_session_id", hex.EncodeToString(a.ack.GetSessionId()))
 		a.reportFailure(pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED, "OnReady exceeded its budget", nil)
 		return
@@ -192,7 +193,7 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 			select {
 			case <-activatedDone:
 			case <-timer.C:
-				componentLogger(a.l.runtime.ctx).Warn("Stopped waiting for OnActivated because the stop deadline elapsed")
+				registry.ComponentLogger(a.l.runtime.ctx).Warn("Stopped waiting for OnActivated because the stop deadline elapsed")
 			}
 			timer.Stop()
 		}
@@ -218,13 +219,13 @@ func (a *activation) shutdown(deadline time.Time, reason pb.StopReason) {
 		select {
 		case <-done:
 		case <-timer.C:
-			componentLogger(a.l.runtime.ctx).Warn("Stopped waiting for lifecycle callbacks because the stop deadline elapsed")
+			registry.ComponentLogger(a.l.runtime.ctx).Warn("Stopped waiting for lifecycle callbacks because the stop deadline elapsed")
 		}
 		timer.Stop()
 		cancel()
 		a.l.closeHTTP(deadline)
 		if err := a.l.runtime.database.Close(); err != nil {
-			componentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
+			registry.ComponentLogger(a.l.runtime.ctx).Error(fmt.Sprintf("Failed to close the plugin database: %v", err), "err", err)
 		}
 
 		// 4. Close the Session and release serve.
@@ -248,24 +249,6 @@ func serve(sess *wire.Session, a *activation) error {
 	return fmt.Errorf("connection to Core lost: %w", sess.Err())
 }
 
-// currentSession returns the ready Session for ctx, or FailedPrecondition when unavailable.
-func currentSession(ctx context.Context) (*wire.Session, error) {
-	runtime := componentFor(ctx)
-	if runtime == nil {
-		return nil, &Error{Code: errcode.FailedPrecondition, Message: "plugin session is not active"}
-	}
-	a := runtime.active.Load()
-	if a == nil || !a.ready.Load() || a.stopping.Load() {
-		return nil, &Error{Code: errcode.FailedPrecondition, Message: "plugin session is not active"}
-	}
-	select {
-	case <-a.sess.Done():
-		return nil, &Error{Code: errcode.FailedPrecondition, Message: "plugin session has stopped"}
-	default:
-		return a.sess, nil
-	}
-}
-
 // activate starts the prepared Session and waits for activation to succeed.
 // On failure it returns an error and closes the database. On success, serve owns the stop path.
 func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *registration) (session *wire.Session, active *activation, err error) {
@@ -286,7 +269,7 @@ func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *re
 	if l.http != nil {
 		l.http.activate(a)
 	}
-	l.runtime.active.Store(a)
+	a.publish()
 	a.sess.Start() // publish the Session before the read loop can invoke callbacks
 	if err := a.waitReady(); err != nil {
 		return nil, nil, err
@@ -329,7 +312,7 @@ func runStopCallback(ctx context.Context, phase string, fn func(context.Context)
 	}()
 	if fn != nil {
 		if err := invokeLifecycle(ctx, fn); err != nil {
-			componentLogger(ctx).Error(fmt.Sprintf("Lifecycle callback %s failed: %v", phase, err), "err", err)
+			registry.ComponentLogger(ctx).Error(fmt.Sprintf("Lifecycle callback %s failed: %v", phase, err), "err", err)
 		}
 	}
 }
@@ -369,4 +352,11 @@ func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
 		}
 	}
 	return nil
+}
+
+// publish exposes the prepared connection before the read loop admits callbacks.
+func (a *activation) publish() {
+	l := a.l
+	l.runtime.Activate(registry.Activation{Wire: a.sess, Ack: a.ack, Ready: &a.ready, Stopping: &a.stopping,
+		PluginID: l.pluginID, Entry: l.entryPackage, Schemas: l.serviceSchemas, InferSchemas: l.inferSchemas})
 }

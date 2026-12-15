@@ -9,10 +9,11 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/tune/` | 调优参数表：名称、缺省值、单位、约束与 `--args` 解析 | 参数的业务含义（由使用方实现） |
 | `internal/clock/` | Scheduler 与 continuation 共用的真实时钟、手动时钟及当前时间/定时器/取消语义 | 协议帧的真实绝对期限、其他 Core 子系统的时间 |
 | `internal/oslock/` | 跨进程 OS 独占文件锁（flock / LockFileEx），供 core.lock 与 runtime.lock 共用 | 锁的业务语义（何时加锁由调用方决定） |
-| `internal/inproc/` | 库模式组件的启动参数和资源绑定、SDK 运行入口、复用测试二进制的独立进程入口 | 启动流程本身（归 SDK 与 `internal/core/runtime`） |
+| `internal/inproc/` | 库模式组件的启动参数和资源绑定；按 SDK 类型取得同进程和独立进程夹具的启动入口 | 启动流程本身（归 SDK 与 `internal/core/runtime`） |
 | `internal/logscope/` | 保存当前 goroutine 的日志上下文，嵌套登记结束后恢复外层，共用已绑定调用的日志标记 | 组件身份、调用编号和日志出口由调用方提供 |
 | `internal/pluginkit/` | 只读资源检查、构建、组件归档打包；通过临时模块视图选择 SDK 并链接内部资源 | 开发运行编排（归 `internal/development`）、安装与预检（归 `internal/core/packages`） |
-| `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/llm`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包与这些子包共用的注册状态在 `sdk/internal/registry`；runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/llm` 提供 Generate/GenerateStream，`sdk/agent` 提供 Run/RunStream，`sdk/agent/hook` 与 `sdk/agent/goal` 提供 Agent 钩子声明和持久目标契约 | Core 状态库、管理凭证、其他插件 |
+| `sdk/internal/registry/` | SDK 运行时登记与状态：按上下文选择组件或独立进程默认 Session，持有激活信息、父调用、日志绑定、翻译目录和 Profile 快照读取入口，执行协议调用与能力检查；准备配置并提供配置视图；共享注册状态、HTTP 路由、Adapter 分派、RPC 流关联和固定服务客户端 | 连接与回调的生命周期、Session 的发布与撤销时机（归根 SDK）；公开 API（归各分类包） |
+| `sdk/`（含 `sdk/message`、`sdk/sqlitedb`、`sdk/gormdb`、`sdk/llm`、`sdk/agent` 等子包） | 组件侧 API：根包只放插件对象、按回调分类的 Context/Send、注册 builder、生命周期 Hook 与运行入口，动态任务、类型化 RPC、Event Bus、按钮、媒体、会话历史、工具、平台动作、选项来源、命令目录、包管理与 HTTP 路由按类别放在 `sdk/task`、`sdk/rpc`、`sdk/pubsub`、`sdk/button`、`sdk/media`、`sdk/conversation`、`sdk/tool`、`sdk/action`、`sdk/options`、`sdk/command`、`sdk/packages`、`sdk/web`，Rule、工具可见性判断、权限、事件声明、独立消息操作、翻译、组件目录与 Profile 覆盖分别归 `sdk/rule`、`sdk/visible`、`sdk/permission`、`sdk/event`、`sdk/send`、`sdk/i18n`、`sdk/component`、`sdk/config`；根包负责 Session 生命周期和 runtime.lock；公开消息与事件 API 使用 `sdk/message` 的消息、事件、`SendResult` 与媒体类型，会话字符串、消息句柄与用户字符串是 string，由 `sdk/message` 的 `SID`/`ParseSID`、`Ref`/`ParseRef`、`UID`/`ParseUID` 拼接与拆分，错误使用 `sdk/errcode`；受管 SQLite 的 `database/sql` 与 GORM 两个按需入口；`sdk/llm` 提供 Generate/GenerateStream，`sdk/agent` 提供 Run/RunStream，`sdk/agent/hook` 与 `sdk/agent/goal` 提供 Agent 钩子声明和持久目标契约 | Core 状态库、管理凭证、其他插件 |
 | `internal/core/` | 状态库与 core.lock、进程、RPC 编排、路由、权限、媒体、服务、调度、HTTP、配置、管理 | 平台协议细节（交 adapters）、插件进程内逻辑 |
 | `internal/core/tracing/`、`internal/core/logging/` | 执行入口登记所属 Core、调用和当前步骤，日志出口恢复关联并统一写入。步骤采集和日志持久化随文件开关启用 | 业务结果由入口从原始返回值读取，组件日志由 SDK 提供调用身份 |
 | `internal/core/state/` | 打开与关闭状态库，装配业务 Store 并协调跨包事务，详见[状态归属](state-ownership.md) | 调用方的业务准入和运行时编排 |
@@ -21,7 +22,7 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | `internal/app/` | 装配 Core、管理 HTTP 和静态 WebUI，验证运行依赖并将开发描述交给 runtime；维护 Core 的停机结果和进程级重启交接 | 开发构建、SDK 对象绑定、组件运行槽 |
 | `internal/development/` | 从工程目录或 SDK 对象准备开发描述及 WebUI 文件系统，复用 pluginkit 检查和构建，编排离线 Session 与热重载 | Core 装配、进程级重启及组件运行槽 |
 | `internal/generate/` | 构建期与测试期的扫描器：扫描入口包、检查资源与注册入口，返回结构化绑定，按入口生成经 overlay 链接的只读资源查找代码；CLI 构建与 plugintest 的现场扫描共用 | 运行时资源读取（归 SDK）、写作者目录 |
-| `internal/componentresources/` | 按入口选择 CLI 注入资源，或把代码中的 Metadata 与缺省身份装配为启动资源；每个 Session 显式绑定 | 工程扫描（归 `internal/generate`）、Assets 释放（归 Core runtime） |
+| `internal/componentresources/` | 按入口选择 CLI 注入资源，或把代码中的 Metadata 与缺省身份装配为启动资源；从文件系统读取工程清单与资源，私有字段保留启动时报告的读取错误；每个 Session 显式绑定 | 工程扫描（归 `internal/generate`）、Assets 释放（归 Core runtime）、公开 Metadata 类型（归 `sdk/component`） |
 | `internal/payloadschema/` | 共用源码类型与反射类型的 Service 和工具 JSON Schema 规则、规范化字节及任务参数检查 | 源码登记扫描与 SDK Handler 分派 |
 | `internal/console/` | 终端 Adapter、终端识别和输入输出协调，CLI 与 `embedded.New().Run()` 共用 | 通用 Core 装配 |
 | `embedded/` | 库模式建造者及 Start、Run、Wait、Handler；从 development 取得 SDK 描述，交由 app 装配 Core | Core 装配和开发 CLI |

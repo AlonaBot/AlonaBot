@@ -38,7 +38,7 @@ type Metadata struct {
 }
 
 // Declaration 从构造参数保存普通构建资源，错误留到启动时报告。
-func Declaration[T any](values []T, read func(any) Metadata) (Metadata, error) {
+func Declaration[T any](values []T, read func(T) Metadata) (Metadata, error) {
 	switch len(values) {
 	case 0:
 		return Metadata{}, nil

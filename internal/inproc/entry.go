@@ -6,15 +6,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-// PluginEntry 由 SDK 初始化时登记，返回插件对象在构造时记录的入口。
-var PluginEntry func(any) string
-
-// PluginResources 由 SDK 提供插件的普通构建资源。
-var PluginResources func(any, string) (componentresources.Binding, error)
-
-// AdapterResources 由 SDK 提供适配器注册表的普通构建资源。
-var AdapterResources func(any, string) (componentresources.Binding, error)
-
 // AdapterEntry 返回 Adapter 具体实现所属的包路径。
 func AdapterEntry(owner any) string {
 	typ := reflect.TypeOf(owner)
@@ -24,18 +15,59 @@ func AdapterEntry(owner any) string {
 	return typ.PkgPath()
 }
 
-// Plugin 由 SDK 初始化时登记，使用显式启动参数运行插件。
-var Plugin func(any, *Launch) error
+// Runner 约定同进程启动与独立进程夹具共用的 SDK 入口。
+type Runner[P, A any] interface {
+	PluginResources(P, string) (componentresources.Binding, error)
+	Plugin(P, *Launch) error
+	PluginProcess(P, componentresources.Binding) error
+	Adapter(A, *Launch) error
+	AdapterProcess(A, componentresources.Binding) error
+}
 
-// PluginProcess 让复用测试二进制的进程夹具显式传入资源，并走独立进程启动路径。
-var PluginProcess func(any, componentresources.Binding) error
+// Source 通过私有方法限定 SDK 启动入口的提供者。
+type Source[R any] interface{ runner() R }
 
-// Adapter 由 SDK 初始化时登记，使用显式启动参数运行 Adapter。
-// 通过接口调用，使仅导入 SDK 的插件可裁剪同进程 Adapter 实现。
-var Adapter interface {
-	// Run 使用本次显式启动参数运行 Adapter，返回其完整运行结果。
-	Run(any, *Launch) error
+// Access 让 SDK 类型通过私有方法标识其无状态启动入口。
+type Access[R any] struct{ entry string }
 
-	// RunProcess 让复用测试二进制的 Adapter 夹具沿独立进程路径启动。
-	RunProcess(any, componentresources.Binding) error
+// NewAccess 保存插件构造时的入口包路径。
+func NewAccess[R any](entry string) Access[R] { return Access[R]{entry: entry} }
+
+// pluginEntry 返回插件构造时的入口包路径。
+func (a Access[R]) pluginEntry() string { return a.entry }
+
+// PluginEntry 读取插件绑定的入口包路径。
+func PluginEntry(p interface{ pluginEntry() string }) string { return p.pluginEntry() }
+
+// runner 返回与组件类型绑定的启动入口。
+func (Access[R]) runner() R {
+	var r R
+	return r
+}
+
+// Entrypoints 按 SDK 类型取得启动入口，无需构造组件或登记全局回调。
+func Entrypoints[T Source[R], R any]() R {
+	var source T
+	return source.runner()
+}
+
+// AdapterMetadata 保存注册表声明，供独立 Bot 与开发启动共用。
+type AdapterMetadata struct{ declaration componentresources.Metadata }
+
+// BindMetadata 将构造时读取的资源保存在注册表中。
+func BindMetadata(m componentresources.Metadata) AdapterMetadata {
+	return AdapterMetadata{declaration: m}
+}
+
+// adapterDeclaration 返回注册表的原始声明。
+func (m *AdapterMetadata) adapterDeclaration() *componentresources.Metadata { return &m.declaration }
+
+// AdapterSource 提供已绑定 Adapter 的构建资源。
+type AdapterSource interface {
+	adapterDeclaration() *componentresources.Metadata
+}
+
+// AdapterDeclaration 读取绑定时选定的注册表声明。
+func AdapterDeclaration(source AdapterSource) *componentresources.Metadata {
+	return source.adapterDeclaration()
 }

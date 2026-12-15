@@ -10,13 +10,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // commandMenu serializes menu operations and preserves any platform result returned with a safe error.
 func (r *adapterRuntime) commandMenu(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Select the requested instance generation and check its registered menu capability.
 	request := &pb.CommandMenuRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()

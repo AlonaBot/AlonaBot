@@ -238,7 +238,7 @@ func callTool(ctx context.Context, target string, request, result proto.Message)
 	if !active {
 		return errcode.FailedPrecondition.New("tool operation requires an active handler context")
 	}
-	session, err := registry.Session(ctx)
+	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return err
 	}

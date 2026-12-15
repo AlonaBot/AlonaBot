@@ -2,64 +2,13 @@ package registry
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"reflect"
 	"strings"
 
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"google.golang.org/protobuf/proto"
 )
-
-// SchemaVersion is the wire schema version of SDK fixed service calls.
-const SchemaVersion = 1
-
-// EncodeProtoPayload wraps a protobuf message at the SDK's wire schema version. It returns the marshal error for the caller to classify.
-func EncodeProtoPayload(message proto.Message) (wire.Payload, error) {
-	encoded, err := proto.Marshal(message)
-	if err != nil {
-		return wire.Payload{}, err
-	}
-
-	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(message), SchemaVersion: SchemaVersion, Bytes: encoded}, nil
-}
-
-// Session returns the active component Session. The root SDK installs it during package initialization.
-var Session = func(context.Context) (*wire.Session, error) {
-	return nil, errcode.FailedPrecondition.New("plugin session is not active")
-}
-
-// Call sends a fixed-service request with the parent invocation when available and converts errors to their public codes.
-var Call func(context.Context, *wire.Session, string, wire.Payload) (wire.Payload, error)
-
-// Decode checks the protobuf encoding and schema identity before writing the response to its destination.
-var Decode func(wire.Payload, proto.Message) error
-
-// Logger returns a logger bound to ctx and its component, if the SDK is running one.
-var Logger = func(ctx context.Context) *slog.Logger { return BindLogger(ctx, slog.Default()) }
-
-// Runtime returns the active component identity and its service schema resources.
-// inferSchemas is true when an ordinary build can derive a missing service schema.
-var Runtime func(context.Context) (pluginID, entry string, schemas map[string][]byte, inferSchemas bool)
-
-// Parent returns the handler invocation and whether it is active. A background context has no parent.
-var Parent func(context.Context) (*wire.Inbound, bool)
-
-// ActiveParent returns the live parent, nil for a background call or [errcode.FailedPrecondition] for an expired handler context.
-func ActiveParent(ctx context.Context) (*wire.Inbound, error) {
-	parent, active := Parent(ctx)
-	if parent != nil && !active {
-		return nil, errcode.FailedPrecondition.New("handler context has expired")
-	}
-	return parent, nil
-}
-
-// Action dispatches independent platform actions from background clients.
-var Action func(context.Context, string, string, uint32, any) (json.RawMessage, error)
 
 // ProtoSpec binds an internal Core service target to its request and response types.
 type ProtoSpec[In, Out any] struct{ target string }
@@ -98,17 +47,23 @@ func (s ProtoSpec[In, Out]) Call(ctx context.Context, in In) (Out, error) {
 
 // CallProto invokes a protobuf service in the current call chain, preserving a decoded result alongside an error. Set requireOutput to reject a successful response without a payload.
 func CallProto[In, Out any](ctx context.Context, target string, in In, requireOutput bool) (Out, error) {
-	// 1. Get the active Session and encode the request before sending it in the current call chain.
-	var zero Out
-	session, err := Session(ctx)
+	session, err := Ready(ctx)
 	if err != nil {
+		var zero Out
 		return zero, err
 	}
+	return CallProtoOn[In, Out](ctx, session, target, in, requireOutput)
+}
+
+// CallProtoOn uses the same activation that supplied the caller's negotiated capabilities.
+func CallProtoOn[In, Out any](ctx context.Context, session ReadySession, target string, in In, requireOutput bool) (Out, error) {
+	// 1. Encode and send the request in the current call chain.
+	var zero Out
 	payload, err := EncodeProtoPayload(any(in).(proto.Message))
 	if err != nil {
 		return zero, errors.Join(errcode.InvalidArgument.New("encode service input"), err)
 	}
-	response, callErr := Call(ctx, session, target, payload)
+	response, callErr := Call(ctx, session.Wire(), target, payload)
 
 	// 2. Decode any response payload even when Core returns an error with it.
 	if response.SchemaID == "" && (callErr != nil || !requireOutput) {

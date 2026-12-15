@@ -238,12 +238,13 @@ func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err e
 
 // botResources resolves the account resources and checks authored and injected manifests against the registry.
 func (b *boundAdapter[I]) botResources() (componentresources.Resources, error) {
-	binding, err := b.metadataBinding(inproc.AdapterEntry(b.Owner()))
+	declaration := inproc.AdapterDeclaration(b)
+	binding, err := declaration.BindingFor(inproc.AdapterEntry(b.Owner()), manifest.RoleAdapter, b.AdapterID())
 	if err != nil {
 		return binding.Resources, err
 	}
 	// A synthetic manifest already uses this registry's platform and role.
-	if binding.Resources.InferSchemas && b.registry.metadata.Project == nil {
+	if binding.Resources.InferSchemas && declaration.Project == nil {
 		return binding.Resources, nil
 	}
 

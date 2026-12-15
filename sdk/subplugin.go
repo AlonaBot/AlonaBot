@@ -98,9 +98,10 @@ func (s *SubPlugin) Config() config.Config {
 	if !s.scope.plugin.running.Load() {
 		s.usesConfig = true
 	}
-	var values config.Config
-	registry.BindConfig(&values, func() config.Config { return s.scope.plugin.Config().Object(s.scope.subID) })
-	return values
+	view := registry.BindConfig(func() registry.Config {
+		return registry.Config(s.scope.plugin.Config().Object(s.scope.subID))
+	})
+	return config.Config(view)
 }
 
 // checkSubPlugins checks unique IDs and requires a declared schema object for each requested configuration view.

@@ -45,3 +45,29 @@ func FormatTranslation(ctx context.Context, catalog *i18n.Catalog, defaultLocale
 	}
 	return text
 }
+
+// Translations keeps the catalog and warning history for one Session.
+type Translations struct {
+	Messages      *i18n.Catalog
+	DefaultLocale string   // Core's default locale for this Session
+	warned        sync.Map // deduplicates warnings by translation key and problem
+}
+
+// Translate formats a translation without an actor locale.
+func Translate(ctx context.Context, key string, args ...any) string {
+	return TranslateLocale(ctx, "", key, args)
+}
+
+// TranslateLocale formats using the owning component's catalog, or returns key if no catalog is available.
+func TranslateLocale(ctx context.Context, actorLocale, key string, args []any) string {
+	// 1. Use the owning component's catalog and default locale when available.
+	session := &Translations{}
+	if runtime := componentFor(ctx); runtime != nil {
+		if snapshot := runtime.Translations.Load(); snapshot != nil {
+			session = snapshot
+		}
+	}
+
+	// 2. Resolve the translation in locale order and log each formatting problem once per Session.
+	return FormatTranslation(ctx, session.Messages, session.DefaultLocale, &session.warned, actorLocale, key, args)
+}

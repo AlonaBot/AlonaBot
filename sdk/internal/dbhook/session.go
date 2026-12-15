@@ -9,7 +9,6 @@ package dbhook
 import (
 	"context"
 	"database/sql"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 
@@ -29,9 +28,6 @@ type Session struct {
 type sessionContextKey struct{}
 
 var defaultSession atomic.Pointer[Session]
-
-// Logger defaults to slog.Default for standalone callers and is set by the SDK for component sessions.
-var Logger = func(context.Context) *slog.Logger { return slog.Default() }
 
 // New creates the database state for a component run. standalone makes it available to background calls in a standalone process.
 func New(standalone bool) *Session {

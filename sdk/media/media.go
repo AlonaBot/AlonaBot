@@ -238,7 +238,7 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 // at ref.ExpiresAt.
 func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRef, err error) {
 	// 1. Check that the session is ready, then prepare a source that can be read twice.
-	session, err := registry.Session(ctx)
+	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return nil, err
 	}

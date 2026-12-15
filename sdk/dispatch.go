@@ -9,12 +9,10 @@ import (
 	"runtime/debug"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
-	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	"google.golang.org/protobuf/proto"
 )
 
 // businessHandler dispatches Core requests through the frozen registration and binds callbacks to their subplugin.
@@ -81,7 +79,7 @@ func businessHandler(reg *registration) wire.Handler {
 		}
 
 		request := &pb.HandlerRequest{}
-		if err := decodeInvocation(in.Payload, request); err != nil {
+		if err := registry.Decode(in.Payload, request); err != nil {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 		}
 		if request.GetRouteId() != in.Target {
@@ -131,7 +129,7 @@ func businessHandler(reg *registration) wire.Handler {
 // toolVisibility evaluates only the requested routes, preserving their order and subplugin scopes.
 func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, routes map[string]toolRoute) (response wire.Response) {
 	request := &pb.ToolVisibilityRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	defer func() {
@@ -181,7 +179,7 @@ func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, route
 // commandAvailability evaluates only the requested routes, preserving their order and subplugin scopes.
 func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, commands map[string]command) (response wire.Response) {
 	request := &pb.CommandAvailabilityRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	defer func() {
@@ -426,18 +424,6 @@ func commandArgument(arg *pb.ArgValue, param *pb.CommandParam, typ reflect.Type,
 		return pointer.Convert(typ), nil
 	}
 	return value.Convert(typ), nil
-}
-
-// decodeInvocation checks the encoding, schema ID and version before decoding into message.
-func decodeInvocation(payload wire.Payload, message proto.Message) error {
-	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF || payload.SchemaID != validate.SchemaID(message) || payload.SchemaVersion != registry.SchemaVersion {
-		return fmt.Errorf("expected %s protobuf schema version %d", message.ProtoReflect().Descriptor().Name(), registry.SchemaVersion)
-	}
-
-	if err := proto.Unmarshal(payload.Bytes, message); err != nil {
-		return fmt.Errorf("decode %s: %w", message.ProtoReflect().Descriptor().Name(), err)
-	}
-	return nil
 }
 
 // dispatchError returns a payload-free response with the given code and safe message.

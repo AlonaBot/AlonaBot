@@ -22,9 +22,10 @@ type Component struct {
 	root    *sdk.Plugin
 	adapter interface {
 		Owner() any
+		inproc.AdapterSource
 		AdapterID() string
 	}
-	adapterSession  func() any
+	runAdapter      func(*inproc.Launch) error
 	role            manifest.Role
 	binding         componentresources.Binding
 	explicitBinding bool
@@ -39,7 +40,10 @@ func PluginComponent(root *sdk.Plugin) Component {
 func AdapterComponent[I adapter.Instance](a adapter.Adapter[I]) Component {
 	binding := adapter.Bind(a)
 	return Component{
-		adapter: binding, adapterSession: func() any { return binding.NewSession() },
+		adapter: binding,
+		runAdapter: func(l *inproc.Launch) error {
+			return inproc.Entrypoints[sdk.Plugin]().Adapter(binding.NewSession(), l)
+		},
 		role: manifest.RoleAdapter,
 	}
 }
@@ -60,19 +64,20 @@ func (entry Component) Resolve() (runtime.Development, error) {
 	if object == nil || (reflect.ValueOf(object).Kind() == reflect.Pointer && reflect.ValueOf(object).IsNil()) {
 		return runtime.Development{}, fmt.Errorf("component %T is nil", object)
 	}
+	runner := inproc.Entrypoints[sdk.Plugin]()
 	var pkgPath string
 	if entry.role == manifest.RoleAdapter {
 		pkgPath = inproc.AdapterEntry(object)
 	} else {
-		pkgPath = inproc.PluginEntry(object)
+		pkgPath = inproc.PluginEntry(entry.root)
 	}
 	binding := entry.binding
 	if !entry.explicitBinding {
 		var err error
 		if entry.role == manifest.RoleAdapter {
-			binding, err = inproc.AdapterResources(entry.adapter, pkgPath)
+			binding, err = inproc.AdapterDeclaration(entry.adapter).BindingFor(pkgPath, manifest.RoleAdapter, entry.adapter.AdapterID())
 		} else {
-			binding, err = inproc.PluginResources(object, pkgPath)
+			binding, err = runner.PluginResources(entry.root, pkgPath)
 		}
 		if err != nil {
 			return runtime.Development{}, err
@@ -112,9 +117,9 @@ func (entry Component) Resolve() (runtime.Development, error) {
 	}
 	run := func(launch *inproc.Launch) error {
 		if entry.role == manifest.RoleAdapter {
-			return inproc.Adapter.Run(entry.adapterSession(), launch)
+			return entry.runAdapter(launch)
 		}
-		return inproc.Plugin(entry.root, launch)
+		return runner.Plugin(entry.root, launch)
 	}
 	return runtime.Development{Manifest: m, Binding: binding, RunInProcess: run}, nil
 }

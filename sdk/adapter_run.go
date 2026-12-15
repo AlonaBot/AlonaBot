@@ -184,7 +184,7 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	if l.http != nil {
 		l.http.activate(active)
 	}
-	l.runtime.active.Store(active)
+	active.publish()
 	active.sess.Start() // publish the Session before the read loop can invoke callbacks
 	if err := active.waitReady(); err != nil {
 		return err
@@ -236,11 +236,11 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_UNSPECIFIED, failure.Code, failure.Message, err)
 	}
 	root.setConfig(preparedConfig, boot.GetConfigRevision())
-	l.runtime.plugin = root
+	l.runtime.BindProfiles(&root.configState)
 	if err := root.setProfileOverrides(l.runtime.ctx, boot.GetProfileOverridesJson()); err != nil {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
-	l.runtime.source = append(l.runtime.source, slog.String("adapter_id", descriptor.GetAdapterId()))
+	l.runtime.Source = append(l.runtime.Source, slog.String("adapter_id", descriptor.GetAdapterId()))
 	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.configSchemaHash())
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
@@ -378,7 +378,7 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 // history checks the live instance and chat type before an explicit pull.
 func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Response {
 	q := new(pb.HistoryRequest)
-	if err := decodeInvocation(in.Payload, q); err != nil {
+	if err := registry.Decode(in.Payload, q); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	t := q.GetTarget()
@@ -471,7 +471,7 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Decode and validate the request and find the per-instance lifecycle lock.
 	request := &pb.AdapterInstanceStartRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	if request.InstanceGeneration == 0 {
@@ -546,7 +546,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 // stopInstance stops the specified instance and retains its state if platform Stop fails.
 func (r *adapterRuntime) stopInstance(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.AdapterInstanceStopRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -565,7 +565,7 @@ func (r *adapterRuntime) stopInstance(ctx context.Context, in *wire.Inbound) wir
 func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Validate the requested range and pin the live instance and its redaction config.
 	request := &pb.AdapterMediaReadRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	if request.Length == 0 || request.Length > wire.MaxMediaChunk {
@@ -603,7 +603,7 @@ func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound
 func (r *adapterRuntime) syncCommands(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Select the current instance and its shared menu lock after checking synchronization eligibility.
 	request := &pb.AdapterCommandsSyncRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -645,7 +645,7 @@ func (r *adapterRuntime) syncCommands(ctx context.Context, in *wire.Inbound) wir
 func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.Response {
 	// 1. Require an eligible running instance and capture it for the whole request.
 	request := &pb.AdapterReadNodesRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -683,7 +683,7 @@ func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.R
 // invokeAction executes a platform action on the selected instance and returns any JSON result with the safe error.
 func (r *adapterRuntime) invokeAction(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.AdapterActionRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -704,7 +704,7 @@ func (r *adapterRuntime) invokeAction(ctx context.Context, in *wire.Inbound) wir
 // editMessage edits on the current instance generation and returns the receipt with any platform error.
 func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.AdapterEditRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -733,7 +733,7 @@ func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire
 // deleteMessages verifies the account and retracts messages on the current instance generation.
 func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.AdapterDeleteRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -763,7 +763,7 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 // sendMessage uses the frozen adapter registry to send and returns the receipt with any platform error.
 func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire.Response {
 	request := &pb.AdapterSendRequest{}
-	if err := decodeInvocation(in.Payload, request); err != nil {
+	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 	r.mu.Lock()
@@ -836,7 +836,7 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	if err != nil {
 		return err
 	}
-	return decodeInvocation(result.Payload, response)
+	return registry.Decode(result.Payload, response)
 }
 
 // Deliver submits an event and optional cursor and reports whether Core accepted the event.

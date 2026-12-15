@@ -45,6 +45,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
+	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -141,7 +142,7 @@ func (c *invocation) Reply(text string, more ...message.Segment) error {
 
 // Logger adds trace, route, call and any subplugin identity to the component logger.
 func (c *invocation) Logger() *slog.Logger {
-	logger := componentLogger(c.ctx).With("trace_id", hex.EncodeToString(c.inbound.TraceID), "route_id", c.inbound.Target, "call_id", c.inbound.CallID)
+	logger := registry.ComponentLogger(c.ctx).With("trace_id", hex.EncodeToString(c.inbound.TraceID), "route_id", c.inbound.Target, "call_id", c.inbound.CallID)
 	if c.subID != "" {
 		logger = logger.With("sub_plugin", c.subID)
 	}
@@ -200,7 +201,7 @@ func Run(root *Plugin) error {
 	}
 	binding, ok := componentresources.Standalone()
 	if !ok {
-		return missingResources(root.entry)
+		return missingResources(inproc.PluginEntry(root))
 	}
 	return runProcess(root, binding)
 }

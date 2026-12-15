@@ -42,7 +42,7 @@ func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wir
 // CallMessage sends a message operation with the optional parent and decodes a receipt even when Core returns an error.
 func CallMessage(ctx context.Context, target string, request proto.Message, parent *wire.Inbound) (*message.SendResult, error) {
 	// 1. Encode the validated request and send it on the active Session, attaching the parent when supplied.
-	session, err := Session(ctx)
+	session, err := WireSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func CallDelete(ctx context.Context, refs []string, parent *wire.Inbound) (*mess
 	if err != nil {
 		return nil, err
 	}
-	session, err := Session(ctx)
+	session, err := WireSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 	}
 
 	// 2. Send the request on the active Session with its parent invocation.
-	session, err := Session(ctx)
+	session, err := WireSession(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func CallDescribeMessage(ctx context.Context, target *pb.Target, parent *wire.In
 // CallMessageQuery calls a message query and decodes its response into result. The boolean reports whether decoding yielded a payload.
 func CallMessageQuery(ctx context.Context, name string, request, result proto.Message, parent *wire.Inbound) (bool, error) {
 	// 1. Send the query on the active Session. The parent binds the trace and any reply authorization.
-	session, err := Session(ctx)
+	session, err := WireSession(ctx)
 	if err != nil {
 		return false, err
 	}

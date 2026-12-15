@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/libtnb/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -35,7 +35,7 @@ func wrap(ctx context.Context, db *sql.DB) (*gorm.DB, error) {
 		return nil, err
 	}
 	dialector := sqlite.New(sqlite.Config{Conn: conn})
-	wrapped, err := gorm.Open(dialector, &gorm.Config{Logger: newGormLogger(dbhook.Logger(ctx))})
+	wrapped, err := gorm.Open(dialector, &gorm.Config{Logger: newGormLogger(registry.ComponentLogger(ctx))})
 	closeError := conn.Close()
 	if err != nil || closeError != nil {
 		return nil, errors.Join(err, closeError)

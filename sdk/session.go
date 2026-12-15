@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // handshakeTimeout bounds the HELLO and HELLO_ACK exchange.
@@ -101,7 +102,7 @@ func withWatchdog(conn *wire.Conn, d time.Duration) (stop func()) {
 func clientHandshake(conn *wire.Conn, l launch) (*pb.HelloAck, error) {
 	// 1. Set the log destination and arm the watchdog for the complete HELLO exchange.
 	if l.log != nil {
-		l.runtime.log = l.log
+		l.runtime.Log = l.log
 	}
 	stop := withWatchdog(conn, handshakeTimeout)
 	defer stop()
@@ -201,7 +202,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		return nil, err
 	}
 	sid, boot, minor := ack.GetSessionId(), ack.GetBootstrap(), ack.GetChosenMinor()
-	l.runtime.translations.Store(&translationSession{messages: reg.messages, defaultLocale: boot.GetDefaultLocale()})
+	l.runtime.Translations.Store(&registry.Translations{Messages: reg.messages, DefaultLocale: boot.GetDefaultLocale()})
 	limits := boot.GetPhaseLimits()
 
 	// 1. Require Core's phase budgets before starting the preparation watchdog.
@@ -247,7 +248,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 			failure.Code, failure.Message, err)
 	}
 	root.setConfig(preparedConfig, boot.GetConfigRevision())
-	l.runtime.plugin = root
+	l.runtime.BindProfiles(&root.configState)
 	if err := root.setProfileOverrides(l.runtime.ctx, boot.GetProfileOverridesJson()); err != nil {
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK,
 			pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
@@ -261,7 +262,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		}
 	}()
 	migrationContext, cancelMigration := context.WithTimeout(l.runtime.ctx, time.Duration(limits.GetMigrationMs())*time.Millisecond)
-	migration, migrationError := prepareMigrations(migrationContext, root, boot.GetDatabaseDescriptor())
+	migration, migrationError := prepareMigrations(migrationContext, l.runtime, root, boot.GetDatabaseDescriptor())
 	cancelMigration()
 	if migrationError != nil {
 		code := pb.ErrorCode_ERROR_CODE_INTERNAL
@@ -272,7 +273,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		if errors.Is(migrationError, context.DeadlineExceeded) {
 			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
 		}
-		componentLogger(l.runtime.ctx).Error(fmt.Sprintf("Plugin database migration failed: %v", migrationError), "err", migrationError)
+		registry.ComponentLogger(l.runtime.ctx).Error(fmt.Sprintf("Plugin database migration failed: %v", migrationError), "err", migrationError)
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_MIGRATION, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 			code, "database migration failed", migrationError)
 	}
@@ -299,12 +300,12 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 		cancel()
 		if err != nil {
 			// Log the local callback error. Send only the safe message to Core.
-			componentLogger(l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnStart failed: %v", err), "err", err)
+			registry.ComponentLogger(l.runtime.ctx).Error(fmt.Sprintf("Lifecycle callback OnStart failed: %v", err), "err", err)
 			return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
 				pb.ErrorCode_ERROR_CODE_INTERNAL, "OnStart returned an error", err)
 		}
 	case <-timer.C:
-		contextLogger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
+		registry.Logger(ctx).Debug(fmt.Sprintf("Lifecycle callback %s exceeded its execution deadline", phase), "phase", phase, "outcome", "timeout",
 			"observed_ns", time.Since(observedAt).Nanoseconds(), "lifecycle_session_id", hex.EncodeToString(sid))
 		cancel()
 		return nil, sessionFailure(conn, sid, minor, l.pluginID, pb.SessionPhase_SESSION_PHASE_ON_START, pb.FrameKind_FRAME_KIND_UNSPECIFIED,
@@ -348,7 +349,7 @@ func prepare(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *reg
 // runLifecycleCallback measures actual user callback time and logs its outcome in the executing goroutine.
 func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callback func(context.Context) error) (err error) {
 	if callback == nil {
-		contextLogger(ctx).Debug(fmt.Sprintf("Skipped lifecycle callback %s because no handler is registered", phase), "phase", phase, "executed", false,
+		registry.Logger(ctx).Debug(fmt.Sprintf("Skipped lifecycle callback %s because no handler is registered", phase), "phase", phase, "executed", false,
 			"outcome", "not_executed", "lifecycle_session_id", hex.EncodeToString(sid))
 		return nil
 	}
@@ -373,7 +374,7 @@ func runLifecycleCallback(ctx context.Context, phase string, sid []byte, callbac
 		if err != nil {
 			message = fmt.Sprintf("Lifecycle callback %s failed after %s: %v", phase, elapsed.Round(time.Microsecond), err)
 		}
-		contextLogger(ctx).Debug(message, attrs...)
+		registry.Logger(ctx).Debug(message, attrs...)
 	}()
 	return invokeLifecycle(ctx, callback)
 }
@@ -415,7 +416,7 @@ func readPrepared(conn *wire.Conn, l launch, ack *pb.HelloAck) (*pb.Prepared, er
 }
 
 // prepareMigrations returns the migration state or a failure. A timed-out callback stays tracked until it returns.
-func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.DatabaseDescriptor) (*pb.MigrationState, error) {
+func prepareMigrations(ctx context.Context, runtime *componentSession, root *Plugin, descriptor *pb.DatabaseDescriptor) (*pb.MigrationState, error) {
 	// 1. Track the worker until it returns, even if the caller stops waiting.
 	// In-process cleanup waits for that completion before releasing the runtime lock.
 	type result struct {
@@ -423,7 +424,6 @@ func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.Databas
 		err   error
 	}
 	completed := make(chan result, 1) // buffered so the callback can report completion after the waiter exits
-	runtime := componentFor(ctx)
 	runtime.callbacks.Add(1)
 	go func() {
 		defer runtime.callbacks.Done()
@@ -447,7 +447,7 @@ func prepareMigrations(ctx context.Context, root *Plugin, descriptor *pb.Databas
 		}
 
 		// In-process development can discover the mode from registration when Core supplies none.
-		discover := runtime.inProcess && descriptor.GetMigrationMode() == pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED
+		discover := runtime.InProcess && descriptor.GetMigrationMode() == pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED
 		if !discover && mode != descriptor.GetMigrationMode() {
 			completed <- result{err: &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: fmt.Sprintf("registered migration mode %s does not match manifest mode %s", mode, descriptor.GetMigrationMode())}}
 			return
