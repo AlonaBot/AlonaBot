@@ -124,10 +124,6 @@ Core 广告服务发现、角色别名授权、重入和流式传输四项 capab
 - [route.proto](../../../contracts/proto/alonabot/v1/route.proto)
 - [invocation.proto](../../../contracts/proto/alonabot/v1/invocation.proto)
 
-ServiceSpec 使用 reentrant=7、delta_schema_id=8、delta_schema_version=9、optional=10（bool）；排序使用已有的 RouteDescriptor.priority。ServiceInvocation.stream_id=7 由 Core 绑定真实在途调用。
-
-StreamCall 的 target/stream_id/encoding/schema_id/schema_version/payload 为 1～6。
-
-StreamDelta 的 stream_id/sequence/encoding/schema_id/schema_version/payload 为 1～6。
+`ServiceSpec` 声明重入（`reentrant`）、增量 Schema（`delta_schema_id`、`delta_schema_version`）与可选（`optional`）；排序使用已有的 `RouteDescriptor.priority`。`ServiceInvocation.stream_id` 由 Core 绑定真实在途调用。流式调用与增量消息的字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)。
 
 父调用、Session、权限、期限、序号在 Core 边界复核；stream_id 是关联值，认证由 Session 与在途父调用提供。

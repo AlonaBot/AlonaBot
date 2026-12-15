@@ -64,8 +64,7 @@ Contributors deliver through PRs; maintainers control official versions, signatu
 ## CI and review
 
 - [Quality gate](.github/workflows/ci.yml) checks whitespace and allowed main paths.
-  - PRs with Go, protocol or CI execution changes (excluding PR metadata) run formatting, generation consistency, vet, affected-package ordinary tests and a Go build; changes under `tests/` run that module's ordinary tests.
-  - Only manual runs and releases run race tests, cross-component integration tests, five-target pure-Go builds and release-tool checks in parallel.
+  - PRs run code checks, end-to-end tests, scenario fixtures and five-target pure-Go builds according to the changed paths; manual runs and releases skip path filtering and add race tests and release-tool checks. See [GitHub Actions](docs/agent/development/github-actions.md) for the trigger scope.
   - Authors verify frontend changes following the development guide.
 - [PR metadata](.github/workflows/pr-metadata.yml) checks the title, breaking change description, required sections and checklist of open non-draft PRs in a trusted base checkout.
   - It also fetches the PR head Git objects and validates each new commit relative to base with `go run ./scripts/commitcheck --range "$BASE_SHA" "$HEAD_SHA"`. Maintainers review the actual contents.

@@ -2,19 +2,13 @@
 
 [简体中文](README.zh-CN.md)
 
-Build the CLI from the repository root first: `go build -o bin/alonabot ./cmd/alonabot`. The commands below use fish.
-
-1. Create a plugin project: `bin/alonabot init ./alonabot-plugin-hello`.
-2. Run it: `bin/alonabot run ./alonabot-plugin-hello`.
-3. Enter `/hello` in the same terminal to see `Hello AlonaBot`. Press Ctrl-C to stop.
+First follow [development run and hot deployment](../../docs/agent/development/local-run.md) (Simplified Chinese) to build the CLI, create and run a plugin project, and get the first reply; that page also covers automatic reload. The commands below use fish.
 
 With an installed CLI, run `alonabot run` from the project directory. Console chat starts automatically when stdin is a terminal and no Adapter instances are configured; `--console` forces it on (including pipes), and `--console=false` disables it.
 
 The console user `console:local` has Core Admin permission for this run; the instance and administrator remain in memory. Enter `#1` to click the first callback button on the most recent message with buttons. Edits appear as new `(edited)` segments; media appear as bracketed placeholders.
 
 After a pipe ends, Core keeps running until it receives a stop signal.
-
-Development directories enable reload by default. After changing source, translations or configuration, send another message to observe the new reply. Use `--reload=false` to disable it.
 
 For external projects with a release CLI, `init` writes the SDK version and runs `go mod tidy`; on failure it keeps the project and prints recovery commands. See the [development guide](https://alonabot.github.io/en/docs/reference/cli#alonabot-init) for SDK setup with a development CLI.
 
@@ -138,7 +132,7 @@ printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonab
 
 This restarts the plugin and appends a startup row while preserving the bytes and mtime of the current binary under `<data_dir>/dev/bin/run-*/`. Changing only one Adapter instance's settings restarts only that instance.
 
-Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. Polling defaults to 500ms; adjust it with `--args DEV_RELOAD_POLL=1s`.
+Changes to schemas, i18n, source, embedded resources, the manifest or go.mod/go.sum trigger a rebuild; a compilation failure keeps the current process. `DEV_RELOAD_POLL` sets the polling interval; adjust it with `--args DEV_RELOAD_POLL=1s` (see [tuning parameters](../../docs/reference/management/tuning.md)).
 
 ## Debug in the same process
 
@@ -156,7 +150,7 @@ Follow the token and injection steps above, replacing the data directory with `D
 
 Set debugger breakpoints in handlers registered by `plugin.New()` and in the Adapter's `Send`. After changing source or resources, restart with `go run` or rebuild with `go build`.
 
-Both modes drain work and run stop callbacks on SIGINT/SIGTERM with the same stop budget, default total `STOP_TOTAL=10s`. The supervisor isolates separate processes and performs bounded crash recovery.
+Both modes drain work and run stop callbacks on SIGINT/SIGTERM with the same stop budget, with `STOP_TOTAL` as the total. The supervisor isolates separate processes and performs bounded crash recovery.
 
 In library mode, an unhandled background panic exits the entire process with a nonzero status; `Wait` returns an error if components remain after the stop budget expires. Panics caught at SDK Handler boundaries log a stack and return `INTERNAL`; later calls continue.
 

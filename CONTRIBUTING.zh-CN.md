@@ -64,8 +64,7 @@ git config --local core.hooksPath scripts/hooks
 ## CI 与审查
 
 - [Quality gate](.github/workflows/ci.yml) 检查空白与 main 文件范围。
-  - PR 修改 Go 源码、协议或 CI 执行逻辑（PR metadata 除外）时，再运行格式、生成一致性、vet、受影响包的普通测试和 Go 构建，`tests/` 改动运行该 module 的普通测试。
-  - 完整门禁只在手动运行和发布时执行，并行运行 race、跨组件整合测试、五目标 pure-Go 构建与发行工具检查。
+  - PR 按改动路径运行代码检查、端到端测试、场景夹具与五目标 pure-Go 构建；手动运行和发布不按路径筛选，另加 race 测试与发行工具检查。触发范围见 [GitHub Actions](docs/agent/development/github-actions.md)。
   - 前端验证由改动者按开发指南执行。
 - [PR metadata](.github/workflows/pr-metadata.yml) 在受信 base 检出中检查打开且非草稿 PR 的标题及破坏性变更说明、必要段落与确认项。
   - 获取 PR head 的 Git 对象，通过 `go run ./scripts/commitcheck --range "$BASE_SHA" "$HEAD_SHA"` 逐条校验相对 base 的新增提交；维护者审查其实际内容。

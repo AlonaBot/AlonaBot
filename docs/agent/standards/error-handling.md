@@ -9,4 +9,4 @@
 
 ## 限额与故障处理
 
-限额、超时、重试、截断和降级必须有契约要求或可复现的故障依据。
+限额、超时、重试、截断和降级必须有契约要求或可复现故障依据。可调参数登记在 [`internal/tune`](../../../internal/tune/params.go)，取值与说明见[调优参数](../../reference/management/tuning.md)。

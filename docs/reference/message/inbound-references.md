@@ -21,6 +21,6 @@ Core 在入站事件、节点查询结果和 PreEvent 回传边界校验快照�
 
 ## 快照协议
 
-入站 `ReferenceSegment.snapshot=3` 为可选 `ForwardItem`，其内联消息链保存原消息内容及平台提供的来源和时间。Core 在入站、节点查询及 PreEvent 回传边界检查快照归属，递归登记与签发其中的媒体；SDK 出站编码省略快照。
+入站 `ReferenceSegment.snapshot` 为可选 `ForwardItem`，其内联消息链保存原消息内容及平台提供的来源和时间。Core 在入站、节点查询及 PreEvent 回传边界检查快照归属，递归登记与签发其中的媒体；SDK 出站编码省略快照。
 
 扩展资源在入站边界的校验见[原生扩展资源](extension-resources.md#入站资源校验)。

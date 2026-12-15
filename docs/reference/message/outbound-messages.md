@@ -69,17 +69,13 @@ return err
 
 ### 消息描述
 
-`core.message.describe` 接收 `DescribeMessageRequest{to=1}`，返回 `MessageDescription{formats=1, extensions=2, combinations=3}`，使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。
+`core.message.describe` 接收 `DescribeMessageRequest`，返回目标的消息格式、扩展与组合（`MessageDescription`），使用 protobuf schema version 1。`to` 缺省时按可信父目标补齐，目标与发送共用当前准入规则。
 
 ### Adapter 声明
 
-`AdapterDescriptor` 包含 message_formats=7、message_combinations=8；`ExtensionDeclaration` 包含 description=4、example_json=5。
+Adapter 在 `AdapterDescriptor` 中声明支持的消息格式（`MessageFormat`）、格式组合（`MessageCombination`）与扩展（`ExtensionDeclaration`），字段见 [adapter.proto](../../../contracts/proto/alonabot/v1/adapter.proto) 与 [message.proto](../../../contracts/proto/alonabot/v1/message.proto)。
 
-`MessageFormat` 字段顺序为 name、version、status、description、schema_json、example_json、sources、text_limit、button_label_limit、adapter_id（编号 1～10）。
-
-`MessageCombination` 为 name=1、formats=2、description=3、example_json=4。
-
-SupportStatus 的 0/1/2 分别表示 unknown/supported/unsupported。
+`SupportStatus` 区分 unknown（缺少声明或无法决定）、supported 与 unsupported。
 
 ### 只读预检
 
@@ -93,4 +89,4 @@ Store 只读补齐授权 MIME 并保留来源类别和 token，预检状态与�
 
 ### 回复配置
 
-`SendRequest.reply_config=4` 缺省关闭。回复、流式发送、自动回复和命令用法提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention=5`、`quote=6`、`prefix=7` 和 `forward_threshold=8`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。
+`SendRequest.reply_config` 缺省关闭。回复、流式发送、自动回复和命令用法提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention`、`quote`、`prefix` 和 `forward_threshold`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。

@@ -2,17 +2,13 @@
 
 [English](README.md)
 
-在仓库根目录先构建 CLI：`go build -o bin/alonabot ./cmd/alonabot`。以下命令使用 fish。
-
-1. 创建插件工程：`bin/alonabot init ./alonabot-plugin-hello`。
-2. 运行：`bin/alonabot run ./alonabot-plugin-hello`。
-3. 在同一个终端输入 `/hello`，看到 `Hello AlonaBot`。Ctrl-C 停止。
+先按[开发运行与热部署](../../docs/agent/development/local-run.md)构建 CLI，创建并运行插件工程，得到第一条回复；自动重载也在该页说明。以下命令使用 fish。
 
 已安装 CLI 时，在工程目录直接执行 `alonabot run` 即可。终端输入且设置中没有任何 Adapter 实例时，自动启用终端对话；`--console` 强制启用（支持管道），`--console=false` 关闭。终端用户 `console:local` 在当前运行中具有 Core Admin 权限，实例与管理员保持在内存中。
 
 输入 `#1` 点击最近一条带按钮消息的第一个回调按钮，编辑回复显示为 `(edited)` 新段，媒体显示方括号占位。管道结束后 Core 继续运行到收到停止信号。
 
-开发目录缺省开启重载；修改源码、翻译或配置后，下一次输入即可观察新回复。`--reload=false` 关闭。外部工程使用发布版 CLI 时，`init` 自动写入 SDK 版本并执行 `go mod tidy`；失败保留工程并显示恢复命令。开发版 CLI 的 SDK 补齐提示见[开发指南](https://alonabot.github.io/docs/reference/cli#alonabot-init)。
+外部工程使用发布版 CLI 时，`init` 自动写入 SDK 版本并执行 `go mod tidy`；失败保留工程并显示恢复命令。开发版 CLI 的 SDK 补齐提示见[开发指南](https://alonabot.github.io/docs/reference/cli#alonabot-init)。
 
 ## 不经终端：回环 Adapter 与 curl
 
@@ -128,7 +124,7 @@ printf '%s\n' '{"greetings":[{"text":"Updated"}]}' > $DEVBOT_DATA/plugins/alonab
 
 这会重启插件并追加 startup 记录，`<data_dir>/dev/bin/run-*/` 下当前二进制的内容和修改时间保持不变。只改一个 Adapter 实例的设置时，只重启该实例。schema、i18n、源码、嵌入资源、manifest、go.mod/go.sum 的变化会触发重新构建；编译失败保留当前进程。
 
-轮询缺省为 500ms，可用 `--args DEV_RELOAD_POLL=1s` 调整。
+轮询间隔由 `DEV_RELOAD_POLL` 控制，可用 `--args DEV_RELOAD_POLL=1s` 调整，见[调优参数](../../docs/reference/management/tuning.md)。
 
 ## 同进程调试
 
@@ -146,7 +142,7 @@ go run ./examples/devbot -data-dir $DEVBOT_LIBRARY_DATA
 
 调试器可在 `plugin.New()` 注册的 Handler 与 Adapter 的 `Send` 中打断点。修改源码或资源后，重新运行 `go run` 或用 `go build` 重建。
 
-两个模式收到 SIGINT/SIGTERM 后按同一停止预算排空、执行停止回调，缺省总计 `STOP_TOTAL=10s`。独立进程由 supervisor 隔离并执行有限崩溃恢复；库模式下未捕获的后台 panic 使整个进程非零退出，停止预算到期仍有组件运行时 `Wait` 返回错误。
+两个模式收到 SIGINT/SIGTERM 后按同一停止预算排空、执行停止回调，总预算为 `STOP_TOTAL`。独立进程由 supervisor 隔离并执行有限崩溃恢复；库模式下未捕获的后台 panic 使整个进程非零退出，停止预算到期仍有组件运行时 `Wait` 返回错误。
 
 SDK Handler 边界捕获的 panic 记录 stack 并返回 `INTERNAL`，后续调用继续。
 

@@ -9,4 +9,4 @@
 
 ## 可信 MIME
 
-可信 `MediaSource.mime=6` 为 string，由 Core 在授权媒体时填写。
+可信 `MediaSource.mime` 由 Core 在授权媒体时填写。

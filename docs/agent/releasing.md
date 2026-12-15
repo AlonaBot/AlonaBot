@@ -73,7 +73,7 @@ https://github.com/AlonaBot/AlonaBot/releases/tag/v0.3.0
 
 ## 构建容器镜像
 
-发布工作流先对选定 tag 并行运行完整 race、Core CLI 端到端测试、五平台构建与发行工具检查，通过后将五平台 Core 归档写入 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`。两种归档均核对静态资产，首次启动验收使用纯 Core 归档。公开 Release 只上传 `dist/core` 中的五份归档。
+发布工作流先对选定 tag 运行[完整门禁](development/github-actions.md#手动触发和发布)，通过后将五平台 Core 归档写入 `dist/core`，将 Linux amd64/arm64 内部整合归档写入 `dist/bundle`。两种归档均核对静态资产，首次启动验收使用纯 Core 归档。公开 Release 只上传 `dist/core` 中的五份归档。
 
 两个原生架构 runner 从 `dist/bundle` 的对应归档构建 `published` target。源码构建仍可通过根 Dockerfile 的默认 target 调用 dist：
 

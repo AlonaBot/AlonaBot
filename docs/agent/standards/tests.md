@@ -10,6 +10,7 @@
 - **协议编号检查**只有 `contracts/wirespec_test.go`，用来防止误改协议字段号和枚举值。
 - **不提交绑定 SDK API 的测试**：
   - `sdk/` 已有的 `example_test.go` 只在对应 API 变化时同步修改或删除，用法写在文档注释里，见 [SDK 注释](comments.md#sdk-注释)。
+  - `sdk/` 不新增 `Example` 以外的提交测试。
   - `internal/core/supervisor/` 只保留 `supervisor_test.go`，其中不依赖 SDK API。
   - 不新增 `testdata` 测试插件。这些验证写在 `*_local_test.go`，结果写进 PR。
 
@@ -27,5 +28,5 @@ CI 不跑前端，提交的前端测试没有门禁。
 
 ## 测试取舍与结果
 
-- 不为 getter、构造函数或显而易见的分支写测试。
+- 不为 getter、构造函数或显而易见的分支写测试；不为了测试导出私有符号，也不为测试建注入框架。
 - PR 正文写明本地跑了哪些测试和结果；本地测试不提交，但结论要能复述。

@@ -2,11 +2,11 @@
 
 ## 一个组件一个进程
 
-Core 启动组件进程、完成握手，并持续监控。组件崩溃不影响 Core 和其他组件。异常退出后自动重启；`RESTART_WINDOW`（5 分钟）内异常退出 `RESTART_MAX_CRASHES`（3 次）后停用该组件。Core 不自动重试业务调用。实现见 [`internal/core/supervisor`](../../../internal/core/supervisor)。
+Core 启动组件进程、完成握手，并持续监控。组件崩溃不影响 Core 和其他组件。异常退出后自动重启；`RESTART_WINDOW` 内异常退出达到 `RESTART_MAX_CRASHES` 次后停用该组件，缺省值见[调优参数](../../reference/management/tuning.md)。Core 不自动重试业务调用。实现见 [`internal/core/supervisor`](../../../internal/core/supervisor)。
 
 ## 两种传输
 
-缺省是 Core 持有的回环 TCP 监听（`127.0.0.1:0`），也可以用 stdio。每次启动都会创建新的 Session，并下发一次性的 32 字节 secret，组件凭它认证。
+缺省是 Core 持有的回环 TCP 监听，也可以用 stdio。每次启动都会创建新的 Session，并下发一次性 secret，组件凭它认证，见[认证与凭据](../../reference/protocol/session.md#认证与凭据)。
 
 ## 休眠
 

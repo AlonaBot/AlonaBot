@@ -12,6 +12,4 @@ go generate ./...
 
 ## 更新日志
 
-日常变更记录在 `changelog/unreleased/{en,zh-CN}.md`；发行准备时按[更新日志格式](../../../changelog/README.zh-CN.md)整理到 `changelog/v<SemVer>/{en,zh-CN}.md`。生成器按语言原样拼接正式文件，写入 `internal/core/manage/changelog_core.go`；API 从文件内标题提取版本与日期。
-
-更新正式日志后运行 `go generate ./internal/core/manage`，一同交付源文件与生成内容。
+生成器按语言原样拼接 `changelog/v<SemVer>/{en,zh-CN}.md` 正式文件，写入 `internal/core/manage/changelog_core.go`；API 从文件内标题提取版本与日期。一同交付源文件与生成内容。日常条目的位置与发行时的整理步骤见[发行维护](../releasing.md#固定源码与发行说明)。

@@ -9,7 +9,7 @@
 
 启用 `KeepSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
 
-`SendRequest.keep_segment_indexes=3` 由 `send.Options.KeepSegmentIndexes` 设置。
+`SendRequest.keep_segment_indexes` 由 `send.Options.KeepSegmentIndexes` 设置。
 
 ### BeforeSend 改链限制
 

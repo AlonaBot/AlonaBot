@@ -9,7 +9,7 @@
 2. 运行：`bin/alonabot run ./alonabot-plugin-hello`。
 3. 在同一个终端输入 `/hello`，看到 `Hello AlonaBot`；Ctrl-C 停止 Core。
 
-有开发目录时缺省自动重载；修改源码后再输入 `/hello` 即可观察新回复。`--reload=false` 关闭重载。
+有开发目录时缺省自动重载；修改源码、翻译或配置后再输入 `/hello` 即可观察新回复。`--reload=false` 关闭重载。
 
 回环注入、配置、热重载与同进程调试见 [devbot 教程](../../../examples/devbot/README.zh-CN.md)。
 

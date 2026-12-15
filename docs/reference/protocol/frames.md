@@ -11,4 +11,4 @@ TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope
 
 ## 保留的帧编号
 
-`Heartbeat` 消息的编号 12 和名称 `FRAME_KIND_HEARTBEAT` 在 `FrameKind` 中保留。
+已删除的 `Heartbeat` 帧（`FRAME_KIND_HEARTBEAT`）的编号与名称在 `FrameKind` 中保留为 reserved，见 [envelope.proto](../../../contracts/proto/alonabot/v1/envelope.proto)。

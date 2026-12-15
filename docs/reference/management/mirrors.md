@@ -43,13 +43,13 @@ Core 先核对原始 GitHub Release 与资产的仓库、标签和地址，再�
 
 ## 下载限制
 
-`INSTALL_DOWNLOAD_TIMEOUT` 默认每个 GitHub 请求 5 分钟，覆盖重定向和响应体读取。
+`INSTALL_DOWNLOAD_TIMEOUT` 限制每个 GitHub 请求的时长，覆盖重定向和响应体读取。
 
-`INSTALL_MAX_RELEASE_JSON` 默认限制 GitHub API 响应为 4 MiB，也适用于源码引用解析。
+`INSTALL_MAX_RELEASE_JSON` 限制 GitHub API 响应的大小，也适用于源码引用解析。
 
 `INSTALL_MAX_ARCHIVE` 同时限制 Release 资产与源码 tarball。
 
-`INSTALL_MAX_HTTP_ERROR` 默认保留非 200 响应体的前 4 KiB。用 `alonabot tune list` 查看生效值。
+`INSTALL_MAX_HTTP_ERROR` 限制非 200 响应体保留的前缀长度。缺省值与生效值用 `alonabot tune list` 查看，覆盖方式见[调优参数](tuning.md)。
 
 ## 商店与直接安装
 

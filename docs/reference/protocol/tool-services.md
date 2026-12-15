@@ -7,9 +7,9 @@ SDK 侧的授权与托管操作见[工具授权与托管操作](../sdk/tool-auth
 
 ## 工具路由
 
-工具通过 `ROUTE_KIND_TOOL = 9` 注册。`RouteDescriptor.tool = 21` 携带名称、说明、缺省策略、副作用、访问范围及允许名单、重入开关和对象输入 Schema。`RouteDescriptor` 的公共字段 6～9 携带输入输出 Schema ID 和版本。
+工具通过 `ROUTE_KIND_TOOL` 注册。`RouteDescriptor.tool` 携带名称、说明、缺省策略、副作用、访问范围及允许名单、重入开关和对象输入 Schema；输入输出 Schema ID 和版本沿用 `RouteDescriptor` 的公共字段，见 [route.proto](../../../contracts/proto/alonabot/v1/route.proto)。
 
-工具独占 `tool.<name>` 路由，普通 RPC 使用 `svc.<name>`，二者可以使用相同短名。工具的持久身份为 `plugin_id/name`。`ServiceSpec` 保留已删除字段的编号 5 和名称 `tool`。
+工具独占 `tool.<name>` 路由，普通 RPC 使用 `svc.<name>`，二者可以使用相同短名。工具的持久身份为 `plugin_id/name`。`ServiceSpec` 已删除的 `tool` 字段保留为 reserved。
 
 ## 提供方调用
 
@@ -19,7 +19,7 @@ Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码�
 
 ## 工具确认
 
-`ToolConfirmRequest.require_confirmation=4` 为 bool。`sdk/tool.RequireConfirmation` 设置该字段，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。`tool.Authorize` 按操作策略决定是否进入确认链。
+`sdk/tool.RequireConfirmation` 设置 `ToolConfirmRequest.require_confirmation`，使 allow 策略同样进入可信 Actor 的确认链；deny 仍优先。`tool.Authorize` 按操作策略决定是否进入确认链。
 
 ## 固定服务
 

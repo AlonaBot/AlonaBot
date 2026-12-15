@@ -17,10 +17,10 @@ Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送�
 
 ## 出站渲染
 
-Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`TextSegment.core_markdown=4` 保留原格式归属，发送和预检按 Markdown 策略核对实际文本。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。
+Core 在出站 Hook 前统一渲染通用 Markdown 并应用回复前缀；`TextSegment.core_markdown` 保留原格式归属，发送和预检按 Markdown 策略核对实际文本。每次 Hook 回包先补齐引用目标，再清除外部标记并从可追溯原文恢复归属；目录 Schema 隐藏该内部字段。`AdapterSendRequest` 只携带实例、目标、链和代次。
 
 Core 与 Adapter SDK 须配套构建。
 
 ## 文本片段协议
 
-`TextSegment` 保留已删除的 `format` 字段号 2 与字段名。普通文本使用 `text`，富文本加上 `entities`，通用 Markdown 使用独立的 `Segment.markdown`。带字段 2 的二进制 Protobuf 消息链仍可读取，字段 2 作为未知字段处理。
+`TextSegment` 已删除的 `format` 字段在 [message.proto](../../../contracts/proto/alonabot/v1/message.proto) 中保留为 reserved。普通文本使用 `text`，富文本加上 `entities`，通用 Markdown 使用独立的 `Segment.markdown`。仍带该字段的二进制 Protobuf 消息链可以读取，该字段作为未知字段处理。

@@ -17,7 +17,7 @@ HTTP、Hook、Raw、Bus 订阅及持续事件路由在自动策略下返回 `rou
 
 ### 等待预算与 HTTP 错误
 
-`internal/tune` 统一登记 `WAKE_QUEUE_REQUESTS=256`（≥1）与 `WAKE_QUEUE_BYTES=16MiB`（4MiB～`CORE_MAX_PAYLOAD`）；等待 payload 同时占用 Core 总预算。可经 `--args` 覆盖，名称、单位、上下界及来源错误见[调优参数](tuning.md)。
+`internal/tune` 统一登记 `WAKE_QUEUE_REQUESTS` 与 `WAKE_QUEUE_BYTES`；等待 payload 同时占用 Core 总预算。缺省值与上下界用 `alonabot tune list` 查看，可经 `--args` 覆盖，见[调优参数](tuning.md)。
 
 HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映射为 429（预算满）、504（期限到达）或 503（其他失败）。
 
@@ -27,13 +27,13 @@ HTTP 等待只占条数，正文在交付后流式读取；唤醒失败分别映
 
 ### 冷启动冷却
 
-`SLEEP_MIN_UPTIME=5m`（>0）、`SLEEP_COLD_START_WINDOW=1h`（>0）与 `SLEEP_COLD_START_MAX=3`（≥1）统一登记，窗口内冷启动超过上限后固定常驻一个窗口，期间启动保持原冷却截止。
+`SLEEP_MIN_UPTIME`、`SLEEP_COLD_START_WINDOW` 与 `SLEEP_COLD_START_MAX` 登记在[调优参数](tuning.md)，窗口内冷启动超过上限后固定常驻一个窗口，期间启动保持原冷却截止。
 
 ## 调度唤醒与期限
 
 Scheduler 自然到期唤醒，复用同一 Waker 与上述等待预算；payload 按完整 HandlerRequest 的编码字节计入。
 
-静态 deadline 为原 scheduled_at 加 `JOB_TIMEOUT=15m`（>0），动态从取得并发名额开始计算，冷启动计入原期限；等待继续占用原运行槽与 `TASK_CONCURRENCY=16` 名额（≥1 且 ≤ SESSION_MAX_INFLIGHT）。
+静态 deadline 为原 scheduled_at 加 `JOB_TIMEOUT`，动态从取得并发名额开始计算，冷启动计入原期限；等待继续占用原运行槽与 `TASK_CONCURRENCY` 名额。
 
 ## 工具查询与调用
 

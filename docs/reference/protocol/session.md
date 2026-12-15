@@ -9,19 +9,28 @@
 
 ## 激活顺序
 
-激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用。SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](../sdk/lifecycle.md#协议就绪回调)。
+激活顺序为 HELLO → HELLO_ACK/Bootstrap → REGISTER → PREPARED → ACTIVATE → OnReady → ACTIVATED，激活后才开始普通业务调用：
+
+1. `HELLO`：组件出示身份与 secret，双方协商协议版本和能力。
+2. `HELLO_ACK` 附带 `Bootstrap`：Core 下发代次、候选配置、数据库描述、日志级别、阶段与 Session 限额等私有输入。
+3. `REGISTER`：组件完成配置准备与 `OnStart` 后一次性提交全部路由，Core 原子校验整份注册集。
+4. `PREPARED`：Core 确认持久化快照。
+5. `ACTIVATE`：Core 在状态库提交唯一的 Active 代次后通知组件。
+6. `ACTIVATED`：组件的 `OnReady` 成功，开始接收业务调用。
+
+SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](../sdk/lifecycle.md#协议就绪回调)。
 
 ## 调用与取消
 
-调用按 `(session_id, initiator_side, call_id)` 匹配。call ID 非零、按方向单调递增，在同一 Session 内不复用。父调用须为同一 Session 中仍在途的 Core 发起调用。deadline 为绝对 UTC 毫秒，子调用沿用或缩短父期限。取消为协作式，已完成的副作用保留。
+调用按 `(session_id, initiator_side, call_id)` 匹配。call ID 非零、按方向单调递增，在同一 Session 内不复用。子调用用 `parent_call_id` 挂在父调用之下并继承其可信上下文，父调用须为同一 Session 中仍在途的 Core 发起调用。deadline 为绝对 UTC 毫秒，子调用沿用或缩短父期限。取消为协作式，已完成的副作用保留。
 
-载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求默认超时为 30 秒。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
+载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求缺省超时为 `REQUEST_TIMEOUT`。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
 
 ## 阶段预算
 
-阶段预算默认 HELLO 10s、配置 60s、迁移 15m、OnStart 60s、OnReady 30s；停止总预算 10s，其中排空 6s、OnStop 4s。
+阶段预算缺省为 `PHASE_HELLO` 10s、`PHASE_CONFIG` 60s、`PHASE_MIGRATION` 15m、`PHASE_ONSTART` 60s、`PHASE_ONREADY` 30s；停止总预算 `STOP_TOTAL` 10s，其中排空 `STOP_DRAIN` 6s、OnStop `STOP_ONSTOP` 4s。数值以 [`internal/tune/params.go`](../../../internal/tune/params.go) 为准，用 `alonabot tune list` 查看生效值。
 
-配置准备沿用 `internal/tune` 的 `PHASE_CONFIG`（缺省 60s），覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION`（缺省 15m）用于数据库迁移。调整方式见[调优参数](../management/tuning.md)。
+配置准备沿用 `PHASE_CONFIG`，覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION` 用于数据库迁移。调整方式见[调优参数](../management/tuning.md)。
 
 ## 崩溃恢复
 

@@ -9,13 +9,15 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 
 ## 选择唯一所有者
 
-- 协议字段与消息结构：[Protobuf 定义](../../../contracts/proto/alonabot/v1)；文档只解释，不另立契约。
-- 整体设计与设计理由：[设计导读](../../../docs/agent/concepts/README.md)，核心机制变化时同步。
-- 模块边界、依赖方向与状态归属：[架构地图](../../../docs/agent/architecture/README.md)。
-- Go 风格、注释与测试提交：[编码规范](../../../docs/agent/standards/README.md)。
+- 协议字段与消息结构：[Protobuf 定义](../../../contracts/proto/alonabot/v1)；文档只解释，不另立契约，不复述字段号。
+- 协议行为语义（帧格式、握手顺序、调用、服务与能力协商）：[`docs/reference/protocol/`](../../../docs/reference/protocol)；改 `.proto` 的纪律：[协议演进规则](../../../docs/agent/standards/protocol-evolution.md)。
+- 整体设计与设计理由：[`docs/agent/concepts/`](../../../docs/agent/concepts)，只写原因与一句概括，细节链接参考页。
+- 模块边界与依赖方向：[模块与职责](../../../docs/agent/architecture/modules.md)、[依赖方向](../../../docs/agent/architecture/dependencies.md)；状态归属：[状态归属](../../../docs/agent/architecture/state-ownership.md)；跨模块流程：`docs/agent/architecture/` 下对应主题页。
+- 编码规范：`docs/agent/standards/` 下按主题一页，例如注释写法 [comments.md](../../../docs/agent/standards/comments.md)、测试提交 [tests.md](../../../docs/agent/standards/tests.md)、限额与可调参数 [error-handling.md](../../../docs/agent/standards/error-handling.md)、程序输出与日志 [logging-output.md](../../../docs/agent/standards/logging-output.md)。
 - 领域术语：[术语表](../../../docs/agent/concepts/glossary.md)；编码规范只放命名规则，不另列术语。
-- 工具、命令、验证与 CI：[源码开发](../../../docs/agent/development/README.md)。
-- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；接口契约：[接口参考](../../../docs/reference/README.md)。
+- 验证范围选择：[验证改动](../../../docs/agent/development/verification.md)；CI 触发范围：[GitHub Actions](../../../docs/agent/development/github-actions.md)（以 `.github/workflows/ci.yml` 为准）；生成、环境与依赖审批：`docs/agent/development/` 下对应页面；版本迁移：[升级到 v0.6](../../../docs/agent/development/upgrade-v0.6.md)。
+- 管理 API 与运行管理：[`docs/reference/management/`](../../../docs/reference/management)；管理认证与登录：[管理认证](../../../docs/reference/management/authentication.md)；调优参数缺省值：[`internal/tune/params.go`](../../../internal/tune/params.go)，文档写参数名并链接[调优参数](../../../docs/reference/management/tuning.md)。
+- 组件作者的 SDK 用法：[组件开发文档](https://alonabot.github.io/docs/tutorial/project)；SDK、消息与 Agent 契约：[`docs/reference/sdk/`](../../../docs/reference/sdk)、[`docs/reference/message/`](../../../docs/reference/message)、[`docs/reference/agent/`](../../../docs/reference/agent)。
 - 打包与发布：[发行维护](../../../docs/agent/releasing.md)。
 - 贡献流程：[CONTRIBUTING](../../../CONTRIBUTING.zh-CN.md)；版本变化：[changelog](../../../changelog/README.zh-CN.md)。
 - 代理入口：根 [AGENTS.md](../../../AGENTS.md) 只放路由与必要红线，`CLAUDE.md` 保留薄引用；重复的项目流程写成 `.agents/skills/alonabot-*/SKILL.md`。
@@ -24,9 +26,9 @@ description: 修改 AlonaBot 文档、AGENTS/CLAUDE 或仓库技能时使用；�
 
 ## 保持说明可用
 
-仓库维护文档、commit message 和仓库技能用简体中文；代码注释的语言见[注释技能](../alonabot-code-commenting/SKILL.md)。仓库维护内容以[中文维护文档](../../../docs/agent/README.md)为唯一权威；根 `README.md` 与 `README.zh-CN.md` 保留并同步，用户使用与组件开发指南由文档站维护。
+仓库维护文档、commit message 和仓库技能用简体中文；代码注释的语言见[注释技能](../alonabot-code-commenting/SKILL.md)。仓库维护内容以[中文维护文档](../../../docs/agent/README.md)为唯一权威；根 `README.md` 与 `README.zh-CN.md` 保留并同步，安装、使用与组件开发指南由文档站提供中英内容。
 
-文档按 wiki 方式组织：一页只讲一个主题。每个目录的 `README.md` 只描述本目录的直接子项（子页面或子目录），不描述上级目录的内容，也不替上级目录承担对外指引；`docs/README.md` 统管 `docs/` 的直接子项，`docs/agent/README.md` 列出各分类。新增、改名或删除页面时，同步所属目录的 `README.md` 及所有受影响的相对链接。
+文档按 wiki 方式组织：一页只讲一个主题。每个目录的 `README.md` 只描述本目录的直接子项（子页面或子目录），不描述上级目录的内容，也不替上级目录承担对外指引；`docs/README.md` 统管 `docs/` 的直接子项，`docs/agent/README.md` 列出各分类。新增、改名或删除页面时，同步所属目录的 `README.md` 及所有受影响的相对链接。代理路由（AGENTS.md 与技能）直接链接任务需要的具体页面和锚点，目录 `README.md` 至多作为一处总索引。
 
 标识符、命令和报错保留原文。技能的 `name` 与目录一致，`description` 写明触发条件；`agents/openai.yaml` 的提示引用 `$技能名`，不依赖维护者机器路径、全局技能或个人代理配置。
 
