@@ -26,7 +26,7 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 | 注册入口 | 输入 | 返回值与作用 |
 |---|---|---|
-| `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入 |
+| `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `TurnSilent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
 | `BeforeRequest` | `RequestInput` | `RequestPatch`：调整当前版本模型请求及注入 |
 | `BeforeCompact` | `CompactInput` | `CompactPatch`：追加一段摘要保留重点 |
 | `AfterCompact` | `CompactOutcome` | `error`：观察已发布的检查点 |
@@ -35,7 +35,7 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 | `BeforeToolCall` | `ToolCallInput` | `ToolCallPatch`：修改当前工具调用的参数 |
 | `AfterToolCall` | `ToolResultInput` | `ToolResultPatch`：修改提供给模型的工具结果文本 |
 | `OnResponse` | `ResponseOutcome` | `error`：观察最终响应、用量及错误 |
-| `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误 |
+| `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误。`BeforeRun` 返回的 `RunPatch.Skip` 生效时，本轮消息不写入历史，`RunOutcome.Skipped` 为 `true`，`HistoryWritten` 为 `false`。 |
 
 ### 调用上下文
 
