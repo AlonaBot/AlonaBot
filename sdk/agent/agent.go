@@ -1,5 +1,6 @@
 // Package agent runs the installed Agent's model and tool loop.
 //
+// Use [RunTurn] for a conversation with automatic delivery.
 // Use [Run] for a final result or [RunStream] to receive text and tool events as
 // they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
 //
@@ -206,6 +207,11 @@ func RunStream(ctx context.Context, req RunRequest, onEvent func(RunEvent) error
 	return response, nil
 }
 
+// grantToken delegates one input reference to the installed Agent.
+func grantToken(ctx context.Context, token string) (string, error) {
+	return media.Grant(ctx, token, llm.AgentTarget)
+}
+
 // grantMedia replaces tokens on a private copy only when attachments are present.
 func grantMedia(ctx context.Context, messages []llm.Message) ([]llm.Message, error) {
 	var result []llm.Message
@@ -218,7 +224,7 @@ func grantMedia(ctx context.Context, messages []llm.Message) ([]llm.Message, err
 		}
 		result[i].Media = slices.Clone(msg.Media)
 		for j, part := range msg.Media {
-			token, err := media.Grant(ctx, part.Token, llm.AgentTarget)
+			token, err := grantToken(ctx, part.Token)
 			if err != nil {
 				return nil, fmt.Errorf("grant message %d media %d: %w", i, j, err)
 			}

@@ -137,14 +137,16 @@ type Delivery struct {
 // RunInput supplies the initial run request, active injections and any user input.
 // The Agent must omit media tokens when constructing Request for hooks.
 type RunInput struct {
-	Meta       Meta             `json:"meta"`
-	Request    agent.RunRequest `json:"request"`
-	Injections []Injection      `json:"injections"`
-	Inputs     []TurnInput      `json:"inputs,omitempty"` // In arrival order, empty for a run without user input.
+	Metadata   map[string]string `json:"metadata,omitempty"` // Plugin annotations from the turn, outside the model prompt.
+	Meta       Meta              `json:"meta"`
+	Request    agent.RunRequest  `json:"request"`
+	Injections []Injection       `json:"injections"`
+	Inputs     []TurnInput       `json:"inputs,omitempty"` // In arrival order, empty for a run without user input.
 }
 
 // RunPatch leaves pointer fields unchanged when nil. A non-nil pointer can replace a value with its zero value.
 type RunPatch struct {
+	Skip       bool              `json:"skip,omitempty"` // End a conversation turn silently before model execution.
 	Request    *agent.RunRequest `json:"request,omitempty"`
 	Injections []InjectionChange `json:"injections"`
 }
@@ -267,6 +269,7 @@ type RunOutcome struct {
 	Failure        *agent.Failure  `json:"failure,omitempty"`
 	Inputs         []TurnInput     `json:"inputs,omitempty"`     // Same input as [RunInput.Inputs].
 	Deliveries     []Delivery      `json:"deliveries,omitempty"` // In delivery order, empty when nothing was delivered.
+	Skipped        bool            `json:"skipped,omitempty"`    // True when BeforeRun returns RunPatch{Skip: true}; HistoryWritten is then false.
 	HistoryWritten bool            `json:"history_written"`      // Reports whether this turn was saved in Agent history.
 }
 

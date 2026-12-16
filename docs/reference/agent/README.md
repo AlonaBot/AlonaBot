@@ -1,11 +1,12 @@
 # Agent API
 
-本目录说明 Agent 组件的模型生成、Run、钩子、Goal、会话上下文与向量生成契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
+本目录说明 Agent 组件的模型生成、Run、主动对话、钩子、Goal、会话上下文与向量生成契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
 更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、会话上下文与向量生成契约、服务目标变化时。
 
 | 页面 | 内容 |
 | --- | --- |
 | [`generate-run.md`](generate-run.md) | llm.Generate 与 agent.Run 的请求、结果与流式模式 |
+| [`turn.md`](turn.md) | 主动对话、轮次句柄与自动交付 |
 | [`hooks.md`](hooks.md) | AI 钩子、提示词注入与响应修改 |
 | [`goals.md`](goals.md) | Goal 的创建、管理与恢复 |
 
@@ -23,6 +24,7 @@
 | `OnSleep` | 完成 SDK 实现，消费已有 `STOPPING(IDLE)`，见[插件休眠](../management/conversations/hibernation.md) |
 | `llm.Generate` | 完成命名及调用接口调整，复用现有生成服务 |
 | `agent.Run`、AI 钩子、流式接口、Goal | 定义完整接口、数据契约及 SDK 调用／注册入口 |
+| [主动对话](turn.md)、`RunPatch.Skip` | SDK 契约已提供；轮次管理、钩子执行与自动交付需要配套 Agent。官方 Agent 还需补注册 `agent.run` 和 `agent.run.stream`。 |
 | 服务发现、角色授权、回调重入、流式传输 | Core 运行时已支持，按会话协商四项能力 @1 |
 
 ### 未支持的能力
