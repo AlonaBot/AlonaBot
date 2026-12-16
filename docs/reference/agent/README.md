@@ -1,7 +1,7 @@
 # Agent API
 
-本目录说明 Agent 组件的模型生成、Run、钩子、Goal 与向量生成契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
-更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、向量生成契约、服务目标变化时。
+本目录说明 Agent 组件的模型生成、Run、钩子、Goal、会话上下文与向量生成契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
+更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、会话上下文与向量生成契约、服务目标变化时。
 
 | 页面 | 内容 |
 | --- | --- |
@@ -43,6 +43,19 @@ EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model 
 
 输入校验归 Agent。Schema ID 分别为 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedRequest 与 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedResponse，版本均为 1。
 
+## 会话上下文
+
+插件调用 `agent.GetContext` 获取 `agent.Context`。读取不启动 Run，也不写入历史。SDK 通过 `agent.ContextService` 调用 `@agent/agent.context`，官方 Agent 服务端另行实现。
+
+`Session` 留空时由 Agent 从父调用取得会话。定时任务显式传入 `agent.ContextRequest{Session: session}`，其中 `session` 为会话 SID。两种调用都由 Agent 按 `hook_allowed_plugins`（默认 `["*"]`）检查插件身份，未获准返回 `errcode.PermissionDenied`。
+
+### 返回字段
+
+- `PersonaName` 是人格的稳定标识，`PersonaPrompt` 是人格提示。
+- `Summary` 是较早对话的压缩摘要，`RecentMessages` 是近期对话。开启成员独立会话（`member_sessions`）时，历史、摘要与用户档案按成员隔离，会话笔记仍由全群共享。Agent 从可信调用上下文取得成员身份，插件不能自行指定。仅凭群 SID 读取历史的后台任务只能取得群聊归档消息，`Summary` 与 `RecentMessages` 均为空。
+- `ArchivedMessages` 来自 [Core 长期消息归档](../message/history.md)。归档关闭时 `ArchiveAvailable` 为 `false`，其他字段仍可读取。`ArchiveAvailable` 为 `true` 且列表为空，表示本次查询没有取得符合条件的归档消息。归档可能存在写入缺口，列表不保证覆盖全部历史消息。`RecentMessages` 是 `[]llm.Message`；`ArchivedMessages` 是 `[]agent.HistoryMessage`，按时间从早到晚排列，保留平台消息 ID、发言人 ID、显示名和时间；`Chain` 是 `message.Chain` 的 JSON，由调用方自行解码（自定义编码无法推断服务 Schema）。
+- `ConfiguredModel` 是配置模型，`LastUsedModel` 是最近一次实际使用的模型，尚未调用时为空。`ReasoningEffort` 表示思考等级，未知时为空字符串。
+
 ## SDK 包与服务目标
 
 下表列出 Agent 相关 SDK 入口对应的服务目标。目标格式、Schema 标识与能力协商见[服务调用与流式传输](../protocol/services.md)。
@@ -53,6 +66,7 @@ EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model 
 | `sdk/llm` | `GenerateStream` | `@agent/llm.generate.stream` |
 | `sdk/agent` | `Run` | `@agent/agent.run` |
 | `sdk/agent` | `RunStream` | `@agent/agent.run.stream` |
+| `sdk/agent` | `GetContext` | `@agent/agent.context` |
 | `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记[各阶段](hooks.md#阶段接口) | 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
 | `sdk/agent/goal` | `Create` | `@agent/goal.create` |
 | `sdk/agent/goal` | `Get` | `@agent/goal.get` |
