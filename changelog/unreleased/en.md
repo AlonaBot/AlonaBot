@@ -4,6 +4,7 @@
 
 - Plugins can declare integer and floating-point ranges with `slider.range`, as well as `date`, `time` and `datetime` fields. Core validates bounds and date and time formats, and the SDK provides typed accessors for all five fields.
 - Plugins can use `Visible()` or `Visible(check)` to show full tool definitions to the model up front, always or based on the current caller. `sdk/visible` provides checks for private chats, group chats, permissions and adapter IDs that plugins can combine with `Any` or `All`. `tool.List` reports the result in `Info.AlwaysVisible` for compatible Agents.
+- The SDK adds `agent.GetContext`, which returns an `agent.Context` containing the persona, conversation history, archived messages, archive availability, and model details. It requires an Agent that provides `@agent/agent.context`.
 - Plugins can attach media to `llm.Generate`, `agent.Run` and their streaming variants. The SDK grants read access to the current `@agent`. Media processing requires a compatible Agent.
 - Plugins can register `BeforeCompact` to contribute summary guidance and `AfterCompact` to observe published checkpoints. A compatible Agent dispatches these hooks.
 - Core can archive messages per profile. Archiving is off by default. Once enabled, all installed plugins can read the shared archive and per-chat write failure summaries through `sdk/history`. Plugins can request history from supported adapters and inspect coverage and completeness on `history.Page`. Administrators can clear archived content for the current chat.
