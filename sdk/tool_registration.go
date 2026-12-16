@@ -226,7 +226,8 @@ func (b *toolBuilder) collect(schemas map[string][]byte) (toolRoute, error) {
 //		})
 //
 // The input must encode an object. Run checks the callback and schemas at startup.
-// Handle must be the final step. See [Plugin.Tool].
+// Handle must be the final step and is required; a missing or repeated
+// Handle fails startup with an error that names the tool. See [Plugin.Tool].
 func (b *toolBuilder) Handle[In, Out any](handler func(*ToolContext, In) (Out, error)) {
 	b.scope.plugin.checkRegistration()
 	b.handles++

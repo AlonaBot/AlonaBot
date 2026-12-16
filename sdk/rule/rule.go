@@ -31,7 +31,9 @@ import (
 //		return c.Reply("Hello!")
 //	})
 //
-// An empty list never matches. Registration rejects a combination containing a nil rule.
+// Rules run in order. The first match keeps that rule's match values, and the
+// first error is returned unchanged. An empty list never matches. Registration
+// rejects a combination containing a nil rule.
 func Any(values ...sdk.Rule) sdk.Rule { return rules.Any(values...) }
 
 // ToMe matches new messages addressed to this bot.

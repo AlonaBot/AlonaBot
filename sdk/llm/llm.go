@@ -89,7 +89,7 @@ type Request struct {
 // Response holds generated text, the chosen model and any usage reported by the provider.
 type Response struct {
 	Text         string `json:"text"`
-	StopReason   string `json:"stop_reason,omitempty"`
+	StopReason   string `json:"stop_reason,omitempty"`   // Provider stop reason, passed through unchanged.
 	Model        string `json:"model"`                   // Name of the model configuration used.
 	InputTokens  *int   `json:"input_tokens,omitempty"`  // Nil when the provider omits input usage.
 	OutputTokens *int   `json:"output_tokens,omitempty"` // Nil when omitted. A reported zero is preserved.

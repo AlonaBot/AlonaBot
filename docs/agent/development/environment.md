@@ -22,15 +22,23 @@ go mod download
 go build -o bin/alonabot ./cmd/alonabot
 ```
 
+## 运行示例
+
 直接运行已有示例可以复用仓库的 module 与资源，无需创建外部工程或模型凭据：
 
 ```fish
 bin/alonabot run ./examples/plugins/lifecycle --data-dir ./data
 ```
 
-在同一个终端输入 `/ping`，预期回复 `pong`；Ctrl-C 正常停止。要并行运行多个 Core，为每个实例选择独立数据目录与监听端口。首次管理认证和监听设置见[Core 设置](../reference/management/settings.md#core-设置与-http-入口)。
+在同一个终端输入 `/ping`，预期回复 `pong`；Ctrl-C 正常停止。
+
+要并行运行多个 Core，为每个实例选择独立数据目录与监听端口。首次管理认证和监听设置见[管理认证](../../reference/management/access/authentication.md)与[HTTP 入口与路由](../../reference/management/access/settings.md#http-入口与路由)。
 
 示例的 `/ping` 已显式调用 `.Menu()`，支持菜单的 Adapter 自动按聊天发布；未标记命令仍可调用。手动接管见[命令菜单](https://alonabot.github.io/docs/tutorial/commands#平台命令菜单)。
+
+## 编辑器工具
+
+开发插件时，`gopls` 须由 Go 1.27 或更新版本构建。较早构建的 `gopls` 会误报 `method must have no type parameters`。
 
 ## 查询 CLI 版本
 
@@ -41,16 +49,4 @@ alonabot version dev
 https://github.com/AlonaBot/AlonaBot
 ```
 
-发布构建通过 `-ldflags` 注入版本号和 UTC 构建日期，例如：
-
-```fish
-go build -ldflags '-X main.version=v0.3.0 -X main.buildDate=2026-11-23' -o bin/alonabot ./cmd/alonabot
-bin/alonabot --version
-```
-
-```text
-alonabot version 0.3.0 (2026-11-23)
-https://github.com/AlonaBot/AlonaBot/releases/tag/v0.3.0
-```
-
-版本号可带或省略前导 `v`，显示时统一省略，Release 地址统一带 `v`。未注入日期时省略括号日期。`--version` 向 stdout 输出并以退出码 0 结束，在调优参数解析和 Core 启动之前返回。发行脚本自动注入版本号与日期，同时保留现有 Core 管理 API 的版本注入。
+`--version` 向 stdout 输出并以退出码 0 结束，在调优参数解析和 Core 启动之前返回。发布构建的版本注入见[发行维护](../releasing.md#版本注入)。

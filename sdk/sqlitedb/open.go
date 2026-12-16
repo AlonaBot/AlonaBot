@@ -54,6 +54,9 @@ const sqliteTimeParameters = "_texttotime=1&_inttotime=1&_time_format=sqlite"
 // managed database returns [ErrNoDatabase]. Only first install can create
 // a missing managed file.
 //
+// Opening reads back and checks the connection settings, and a failed check
+// returns an error. gormdb.Open wraps this connection.
+//
 // Use the supplied tx inside a transaction. A separate query would wait
 // for the connection the transaction already holds.
 func Open(ctx context.Context) (*sql.DB, error) {

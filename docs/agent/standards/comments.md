@@ -11,7 +11,7 @@
 // Package wire 实现 Core 与 SDK 共用的协议运行时：帧编解码、传输与 Session 调用引擎。
 //
 // 每帧由 4 字节 big-endian 载荷长度和 Protobuf Envelope 组成，长度范围为 1～4,194,304 字节；
-// TCP 与 stdio 使用相同的编码。帧格式见 docs/agent/standards/protocol-evolution.md。
+// TCP 与 stdio 使用相同的编码。帧格式见 docs/reference/protocol/session.md。
 package wire
 ```
 
@@ -80,7 +80,10 @@ func (b *Budget) Reserve(n int64) bool
 func List(ctx context.Context, prefix, cursor string, limit int) (page Page, err error)
 ```
 
-- **用法代码**：用 `//` 加一个 Tab 缩进，前后各留一行 `//`；Go 文档注释把三个反引号当普通文字。开发者会直接调用的入口都写，能用一行说清就只写一行；getter 和一句话已经说清的函数省略。参数形式、可选设置或处理方式较多的入口写多段，从最常用的开始，各段之间用一句话说明这段解决什么问题。`go test` 不编译注释里的代码，新增或修改后把它放进 `*_local_test.go` 编译，注册类代码还要通过 SDK 的注册校验。
+- **用法代码**：用 `//` 加一个 Tab 缩进，前后各留一行 `//`；Go 文档注释把三个反引号当普通文字。
+  - 开发者会直接调用的入口都写，能用一行说清就只写一行；getter 和一句话已经说清的函数省略。
+  - 参数形式、可选设置或处理方式较多的入口写多段，从最常用的开始，各段之间用一句话说明这段解决什么问题。
+  - `go test` 不编译注释里的代码，新增或修改后把它放进 `*_local_test.go` 编译，注册类代码还要通过 SDK 的注册校验。
 - **`Example` 函数**：不新增；已有的 `example_test.go` 只在对应 API 变化时同步修改或删除，用法写在文档注释里。
 - **链接**：用 `[Name]`、`[Type.Method]`、`[pkg.Name]` 链接符号。文档站链接指向英文页 `https://alonabot.github.io/en/docs/…`，尽量带章节锚点；链接目标 `[Title]: URL` 写在同一条注释的末尾，提交前确认页面和锚点存在。
 - **包文档与主要类型**：内容较多时用 `# Heading` 分节。多个方法共用的规则写在包文档或类型注释里，各方法链接过去。
@@ -140,7 +143,7 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 
 - `select`、channel 关闭、`sync/atomic`、锁的先后顺序、goroutine 交接等写法存在不明显的取舍或约束时，在旁边用一行注释说明原因。
 - 状态机、调用引擎、恢复流程这类特别复杂的模块，在包文档或类型注释里用一段多行注释讲清整体模型：有哪些状态、谁拥有什么、按什么顺序发生。之后的局部注释就不必重复。
-- 不逐行复述代码，不给每个赋值、`if err != nil` 或 return 加注释。
+- 不逐行复述代码，不给每个赋值、`if err != nil` 或 return 加注释，不写装饰性的分隔线。
 - 一组连续卫语句可在函数头或组前说明共同目的；常规 nil、空值、身份检查和错误传递不逐个注释。业务例外、协议约束或不明显的状态重置与顺序要求，在实际分支旁简短说明原因。注释的适用条件、范围和顺序必须与真实判断一致。
 - 不承诺代码没有提供的保证，例如线程安全、原子性、幂等或可重试。
 - 介绍一段代码的注释（包括 step 注释）先写这段代码做成什么，再写注意事项：失败时怎样、顺序要求、并发或取消的影响。「做成什么」写结果，例如「删除本候选的代次和数据库」，不逐条复述语句。
@@ -149,3 +152,7 @@ func (s *Session) Call(ctx context.Context, req Request) (Response, error) {
 ### 写现状，不写进度
 
 注释和错误消息只写代码当前的行为、限制和原因，不写 PLAN 工作包、切片、goal 或 task 编号，也不写「某阶段实现」「后续补齐」这类进度。尚未支持的能力直接写「尚不支持 X」。临时实现用 `shortcut: <限制>，<替换条件>` 的形式，替换条件写成条件，例如「有稳定 route_id 生成器后替换」。引用现行指南或协议源文件中的具体定义。
+
+## 工具检查范围
+
+[注释检查](../../../scripts/commentcheck/main.go)的覆盖范围以其包文档为准，提交前钩子运行同一组检查，安装见[验证改动](../development/verification.md#验证改动)；工具未覆盖的规则由审查者检查，见[工具检查与人工审查](../development/verification.md#工具检查与人工审查)。

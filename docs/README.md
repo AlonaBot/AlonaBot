@@ -6,5 +6,6 @@
 | 子项 | 内容 |
 | --- | --- |
 | [`agent/`](agent/README.md) | Core、SDK 与协议的维护文档 |
+| [`reference/`](reference/README.md) | 管理 API、协议、SDK、消息与 Agent 的接口参考 |
 | [`wiki/`](wiki/Home.md) | GitHub Wiki 的首页与侧栏源文件 |
 | [`assets/`](assets/) | README 与文档使用的图片 |

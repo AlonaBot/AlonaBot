@@ -115,7 +115,8 @@ func (b *RouteBuilder) PagePurpose(purpose PagePurpose) *RouteBuilder {
 //	p.HTTP(http.MethodPost, "/webhook").Auth(web.AuthCallbackSignature).
 //		Handle(http.HandlerFunc(verifyAndAcceptWebhook))
 //
-// Startup rejects a missing, nil or repeated handler and changes after Handle.
+// Startup rejects a missing, nil or repeated handler and changes after Handle,
+// naming the route's method and path.
 // See [Plugin pages and callbacks].
 func (b *RouteBuilder) Handle(handler http.Handler) {
 	(*registry.HTTPRegistration)(b).Handle(handler)

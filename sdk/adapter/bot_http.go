@@ -30,7 +30,9 @@ const (
 //	mux.Handle("/bot/", http.StripPrefix("/bot", bot.Handler(apiToken)))
 //
 // POST /send, GET /operations and POST /call require an Authorization bearer
-// token. An empty token disables all three endpoints. Static routes are public;
+// token. An empty token disables all three endpoints. GET /operations and
+// POST /call use the contracts/debugapi structures and list the adapter's frozen
+// platform actions. Static routes are public;
 // platform-token routes authenticate in the adapter and support WebSocket upgrades.
 // Core-session pages return 401.
 //

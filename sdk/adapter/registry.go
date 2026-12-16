@@ -44,6 +44,25 @@ type ActionBinding[I Instance] struct {
 // Registry builds the declarations and dispatch table for instances of one adapter. Each Session freezes a snapshot, so later changes apply only to later Sessions.
 //
 // Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
+//
+// # Freezing
+//
+// I may be an interface; the freeze uses its static method set, and extra
+// methods on a production account's dynamic type do not add capabilities.
+// [CommandSynchronizer] and [CommandMenuController] share the commands.sync
+// capability name; the operation catalog, menu configuration and direct RPCs
+// each admit calls by the frozen interface eligibility. Each Session freezes the
+// declarations and dispatch table before the runtime lock and business
+// preparation, and registration, operation discovery and dispatch share that
+// snapshot. [Descriptor.Validate] collects the errors.
+//
+// When the declarations are invalid, the Session completes only the
+// authenticated handshake and then reports the REGISTER phase and a typed code
+// through SESSION_ERROR, before the runtime lock, configuration preparation,
+// HTTP listener, configuration snapshot and PREPARED. Duplicate events are
+// detected by name, and duplicate extensions and actions by name and version;
+// both report ALREADY_EXISTS. The adapter logs the full aggregated cause, and
+// Core receives the safe message "invalid adapter descriptor".
 type Registry[I Instance] struct {
 	mu sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
 	adapterMetadata
@@ -163,6 +182,7 @@ func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
 //	registry.Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}})
 //
 // The registry copies policy. Registry freeze rejects unknown format keys. Use a sender method to declare actual standalone support.
+// Markdown requires a [TextSender]; references and buttons also require a [ChainSender].
 func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()

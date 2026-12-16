@@ -1,7 +1,7 @@
 # AlonaBot 设计导读
 
-本目录按「组件 → 进程 → 协议 → 消息 → 状态 → 信任」的顺序说明现行设计及每个设计的原因，面向第一次阅读源码的开发者。
-更新时机：核心机制变化时同步。
+本目录按「组件 → 进程 → 协议 → 消息 → 状态 → 信任」的顺序说明现行设计及每个设计的原因，面向第一次阅读源码的开发者；本页同时说明 Core 与各类组件的角色。
+更新时机：核心机制变化、新增组件角色或角色职责变化时。
 
 ## 一句话概括
 
@@ -25,9 +25,7 @@ Core 是唯一的宿主和路由中心。平台接入（Adapter）、功能（�
 
 | 页面 | 内容 |
 | --- | --- |
-| [`process-model.md`](process-model.md) | 组件进程、两种传输、休眠与同进程模式 |
-| [`protocol-session.md`](protocol-session.md) | 协议定义、握手与 Session |
-| [`events-routing.md`](events-routing.md) | 身份、分发顺序、匹配与菜单、服务调用和发布订阅 |
+| [`process-model.md`](process-model.md) | 组件进程、两种传输、休眠、同进程模式、协议与 Session 及信任边界 |
+| [`events-routing.md`](events-routing.md) | 身份、分发顺序、命令消费、Hook 边界与插件间通信 |
 | [`state-generations.md`](state-generations.md) | 状态归属、代次与候选更新流程 |
-| [`trust-boundary.md`](trust-boundary.md) | 插件、插件页面、平台用户与管理入口的信任边界 |
 | [`glossary.md`](glossary.md) | 项目领域词的唯一出处 |

@@ -245,8 +245,11 @@ func (p *Plugin) OnActivated(fn func(context.Context)) {
 //		return savePendingWork(ctx)
 //	})
 //
-// Both callbacks share the stop deadline, carried by ctx. An error is logged
-// and shutdown continues. A plugin can register this callback once.
+// Only a STOPPING with reason IDLE runs fn; other stop reasons run only
+// [Plugin.OnStop]. Both callbacks share the stop deadline, carried by ctx, with
+// no extra timeout. An error or panic is logged in full and shutdown continues;
+// after the deadline the SDK stops waiting and closes the Session. A plugin can
+// register this callback once.
 //
 // See [Lifecycle callbacks].
 //
@@ -371,8 +374,10 @@ func (p *Plugin) Config() config.Config {
 //
 // Update running resources from the New values of the [config.Change].
 // [Plugin.Config] returns them only after fn succeeds. If fn returns an error, the old configuration stays in
-// effect, so fn must leave the old resources working. See
-// [Apply changes without restarting].
+// effect, so fn must leave the old resources working. On success the SDK
+// publishes the base values, profile views, and revision together. Values read
+// earlier keep their old contents. The component synchronizes its own caches,
+// clients, and background work. See [Apply changes without restarting].
 //
 // [Apply changes without restarting]: https://alonabot.github.io/en/docs/tutorial/config#apply-changes-without-restarting
 func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) {
@@ -524,6 +529,8 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 // The match is unanchored: use ^ and $ to match the whole text, and (?i) to ignore
 // case. In the handler, [RegexContext.Match] returns the full match followed by
 // the captured groups.
+// A regex route, even `.*`, runs in Core's text-match stage; a regexp checked
+// inside an OnMessage Rule follows the event route order instead.
 //
 // See [Regular expressions].
 //

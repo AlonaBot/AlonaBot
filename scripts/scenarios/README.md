@@ -22,9 +22,15 @@ uv run --no-project scripts/scenarios/run.py management \
     "$artifacts/packages/3.0.0/package.tar.gz"
 ```
 
-`build` 复用现有 `recoveryFixtureSource` 和 `writeTestPackage`：为 `recovery` / `github.com/example/recovery` 分别编译实际的 1.0.0、2.0.0、3.0.0 程序，添加配置 schema、`/info` 版本与配置观测入口及 `OnReady` 日志。每个版本目录包含 `main.go`、`plugin` 与独立安装归档 `package.tar.gz`。
+### 测试包与替换条件
+
+`build` 复用现有 `recoveryFixtureSource` 和 `writeTestPackage`：为 `recovery` / `github.com/example/recovery` 分别编译实际的 1.0.0、2.0.0、3.0.0 程序，添加配置 schema、`/info` 版本与配置观测入口及 `OnReady` 日志。
+
+每个版本目录包含 `main.go`、`plugin` 与独立安装归档 `package.tar.gz`。
 
 传入其他构建产物时，三版包需提供上述相同身份、版本、配置字段和 HTTP 行为；每版使用包含 `plugin.yaml` 的单个安装归档。`build --out` 使用尚未存在的输出目录；`management --data-dir` 使用已存在的空临时目录。
+
+### 正式流程
 
 正式流程依次执行：
 
@@ -64,9 +70,17 @@ uv run --no-project scripts/scenarios/run.py survivor \
     --recovery-package "$recovery_artifacts/fixtures/recovery/package.tar.gz"
 ```
 
-`build-recovery --out` 同样接收尚未存在的目录。输出包含 `fault-core`、真实 `observed-plugin`、`probe`、`adapter`、对应生成源码，以及 `recovery/`、`gateprobe/`、`adapter-package/` 中的三个安装包。每个包目录保留 `package.tar.gz`。`overlay.json` 复用原恢复钩子；`fault-overlay.json` 追加 FIFO 释放与绑定前检查点，其映射的修改源码全部保留在输出目录。
+### 恢复产物与替换条件
 
-这些产物按执行平台构建。替换为其他产物时，`recovery` 身份为 `github.com/example/recovery`，版本 1.0.0、`migration_mode: none`、`prepare_effects: managed_db`；提供 SQLite `/value`、`starts`、`candidate-value`、`fail-ready` 和六类请求观测行为。`gateprobe` 提供 `/service`、`/bus`、`attempts` 与独立定时 `clock`；Adapter 为 `alonabot-adapter-fixture`，协议 `devloop`、实例 `one`。源码与声明以构建目录保留的实际文件为准。
+`build-recovery --out` 同样接收尚未存在的目录。输出包含 `fault-core`、真实 `observed-plugin`、`probe`、`adapter`、对应生成源码，以及 `recovery/`、`gateprobe/`、`adapter-package/` 中的三个安装包。每个包目录保留 `package.tar.gz`。
+
+`overlay.json` 复用原恢复钩子；`fault-overlay.json` 追加 FIFO 释放与绑定前检查点，其映射的修改源码全部保留在输出目录。
+
+这些产物按执行平台构建。
+
+替换为其他产物时，`recovery` 身份为 `github.com/example/recovery`，版本 1.0.0、`migration_mode: none`、`prepare_effects: managed_db`；提供 SQLite `/value`、`starts`、`candidate-value`、`fail-ready` 和六类请求观测行为。
+
+`gateprobe` 提供 `/service`、`/bus`、`attempts` 与独立定时 `clock`；Adapter 为 `alonabot-adapter-fixture`，协议 `devloop`、实例 `one`。源码与声明以构建目录保留的实际文件为准。
 
 ### 恢复入口的检查点与断言
 
@@ -82,13 +96,19 @@ uv run --no-project scripts/scenarios/run.py survivor \
 | `gates-committed` | 已提交、ACTIVATE 前 | 同上 |
 | `gates-binding` | ACTIVATED 后、Core 的完整业务绑定前 | 同上 |
 
-Core 使用 `ALONABOT_TEST_CRASH_PHASE` 与 `ALONABOT_TEST_CHECKPOINT=<子目录>/checkpoint` 定位窗口。崩溃分项看到 marker 后杀 Core；门禁分项通过 `<子目录>/checkpoint.release` FIFO 精确保持和释放窗口。门禁以独立插件的真实定时回调推进至少一个任务周期，配合 command/event/Service/Bus/HTTP 请求；正常绑定前后都验证六类入口实际执行。日志逐条记录 PID 与入口类型，交接后只接受新 PID。
+### 故障注入与状态库取证
+
+Core 使用 `ALONABOT_TEST_CRASH_PHASE` 与 `ALONABOT_TEST_CHECKPOINT=<子目录>/checkpoint` 定位窗口。崩溃分项看到 marker 后杀 Core；门禁分项通过 `<子目录>/checkpoint.release` FIFO 精确保持和释放窗口。
+
+门禁以独立插件的真实定时回调推进至少一个任务周期，配合 command/event/Service/Bus/HTTP 请求；正常绑定前后都验证六类入口实际执行。日志逐条记录 PID 与入口类型，交接后只接受新 PID。
 
 恢复分项在 Core 退出、运行锁释放后读取真实状态库：记录 Journal 的 OpID/Kind/ExpectedOld/NewGeneration/Phase/Session/DB 路径，核对 Active、代次引用与资源文件，并只读查询业务 SQLite。API 响应、Core 原始日志、插件 `starts` 与 `requests` 文件保留。
 
 ### 残存写入者的退出与恢复
 
-`survivor` 使用 `<data_dir>/started/`。在 Journal started 后、停旧进程前持有检查点，杀 Core；临时 SDK overlay 在断链退出时写入 `runtime-held` 并阻塞于 `hold-runtime` FIFO，旧插件继续持有真实 `runtime.lock`。重启 Core 后要求 Degraded、Active 不变、启动计数不增、DB=41；随后终止该自建旧进程，等实际锁释放，再经 CLI restart 恢复相同 Active/DB。未提交 Journal 变为 cleaned，候选目录回收，新 Session 仅激活一次。
+`survivor` 使用 `<data_dir>/started/`。在 Journal started 后、停旧进程前持有检查点，杀 Core；临时 SDK overlay 在断链退出时写入 `runtime-held` 并阻塞于 `hold-runtime` FIFO，旧插件继续持有真实 `runtime.lock`。
+
+重启 Core 后要求 Degraded、Active 不变、启动计数不增、DB=41；随后终止该自建旧进程，等实际锁释放，再经 CLI restart 恢复相同 Active/DB。未提交 Journal 变为 cleaned，候选目录回收，新 Session 仅激活一次。
 
 故障进程、FIFO 与系统运行锁场景使用 Unix API，入口支持 macOS/Linux；Windows 原生场景由[平台验收程序](../platform/README.md)收集运行证据。临时 Core 与 SDK 检查点供本场景使用，构建和运行位置均写入证据。
 
@@ -105,6 +125,8 @@ Core 使用 `ALONABOT_TEST_CRASH_PHASE` 与 `ALONABOT_TEST_CHECKPOINT=<子目录
 | `<data_dir>/scenario-evidence/events.jsonl` | 管理输出、包与 HTTP 快照、Core 原始日志；恢复入口另记录子目录，残存入口记录旧 PID、启动计数与恢复 Journal |
 | `<data_dir>/state.sqlite` 或 `<data_dir>/<子目录>/state.sqlite` | Core 已退出后的持久状态、代次与资源引用；Journal 及 DB 核对结果同时保留在 Go 日志 |
 | 各运行目录的 `plugins/recovery/` | 配置与业务 DB、`starts`、`requests`、崩溃 checkpoint 及残存标记 |
+
+### 取证方式与临时文件
 
 CLI 的本机 HTTP 转发器沿用集成测试辅助，只把 Host 改为 Core 配置的 `base_url`，请求仍经真实 Bearer 认证与正式管理入口。按钮取证在 Core 退出后使用同一状态库，沿用集成测试的固定路由描述。
 

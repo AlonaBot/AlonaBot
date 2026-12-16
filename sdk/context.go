@@ -102,6 +102,7 @@ type serviceView struct {
 
 // RPCContext exposes caller identity, inherited chat identity and reentry status
 // to unary and streaming RPC handlers. Return results to the caller for delivery.
+// The handler's binding as a parent call ends when it returns.
 type RPCContext struct{ serviceView }
 
 // AgentHookContext exposes the caller and inherited chat identity to Agent
