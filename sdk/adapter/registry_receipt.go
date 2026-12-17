@@ -33,7 +33,7 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 	primary := ""
 
 	// 1. Attempt operations in plan order, retaining which input segments each affected.
-	// Stop at cancellation or the first operation not fully accepted. Mark anything left as unattempted.
+	// Stop on cancellation, an operation error, or a result not fully accepted. Mark the rest as unattempted.
 	for index, operation := range operations {
 		if safe := sendContextError(ctx); safe != nil {
 			firstError = safe

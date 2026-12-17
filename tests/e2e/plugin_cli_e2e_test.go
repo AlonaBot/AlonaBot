@@ -246,7 +246,7 @@ func main() {
 // TestPluginStorageCLI 通过真实 Core 与 configdb 进程验证插件存储的生命周期。
 func TestPluginStorageCLI(t *testing.T) {
 	t.Run("kv-and-data-dir", func(t *testing.T) {
-		// 1. 打包 configdb 插件。用空的临时目录启动 Core。
+		// 1. 在空目录安装插件，等回环账号就绪后再开始发命令。
 		archive, err := pluginkit.Pack(t.Context(), generate.Options{Dir: "../../examples/plugins/configdb"}, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -254,7 +254,6 @@ func TestPluginStorageCLI(t *testing.T) {
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 
-		// 2. 启动回环账号，等它能接收命令后再安装 configdb。
 		adapter := loopbackPackage(t)
 		c.management(t, dir, "", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
@@ -265,8 +264,7 @@ func TestPluginStorageCLI(t *testing.T) {
 		c.management(t, dir, "", "install", archive, "--yes")
 		c.management(t, dir, "", "enable", id)
 
-		// 3. 经回环账号发送命令，写入 KV 和文件。
-		// 检查命令回复，以及磁盘上的文件内容。
+		// 2. 经回环账号写入 KV 和文件，记录重启后应该读到的值。
 		deliver := func(text string) {
 			t.Helper()
 			path := "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=" + url.QueryEscape(text)
@@ -305,11 +303,12 @@ func TestPluginStorageCLI(t *testing.T) {
 			t.Fatalf("unexpected plugin file: %q", raw)
 		}
 
-		// 4. 重启插件后，确认仍能读到原数据。
-		// 卸载并指定清理数据后，确认目录已删除。
+		// 3. 重启插件，再发命令确认 KV 和文件都保留了原值。
 		c.management(t, dir, "", "restart", id)
 		check("/note kvget topic", "topic: retained-kv")
 		check("/note fileget", "note.txt: retained-file")
+
+		// 4. 卸载时显式要求清理数据，确认数据目录随之删除。
 		c.management(t, dir, "", "uninstall", id, "--purge-data", "--yes")
 		if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
 			t.Fatalf("plugin data directory remains: %v", err)

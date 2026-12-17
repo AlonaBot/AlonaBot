@@ -191,7 +191,7 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 // exhausted upload quota with [errcode.ResourceExhausted]. The reference expires
 // at ref.ExpiresAt.
 func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRef, err error) {
-	// 1. Open a way to read the same content twice: rewind a seeker or use a temporary spool.
+	// 1. Record the reader's starting position or create a temporary file for the second pass.
 	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return nil, err
@@ -220,7 +220,8 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		input = spool
 	}
 
-	// 2. Compute the size, digest and MIME before opening an upload. Spool non-seekable input during this pass.
+	// 2. Read once to measure and hash the content. Spool non-seekable input during this pass.
+	// Detect MIME only if omitted, then rewind before asking Core to start the upload.
 	hash := sha256.New()
 	var writer io.Writer = hash
 	if spool != nil {

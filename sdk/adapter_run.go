@@ -240,8 +240,8 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	}
 	l.runtime.Source = append(l.runtime.Source, slog.String("adapter_id", descriptor.GetAdapterId()))
 
-	// 2. Collect the prepared settings, Adapter declarations and HTTP routes in REGISTER.
-	// Advertise HTTP only after its listener can start.
+	// 2. Send the prepared settings and adapter declaration to Core in REGISTER.
+	// Include HTTP routes only after their listener starts.
 	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.configSchemaHash())
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
@@ -483,8 +483,8 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 // If the platform fails to start, disable delivery and discard the settings
 // for this attempt. On success, return the account ID and its capabilities.
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Read and check the account settings in the request.
-	// If they are invalid, return before changing a running account.
+	// 1. Require a valid generation and settings already prepared by Core.
+	// On failure, return before changing runtime state.
 	request := &pb.AdapterInstanceStartRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -506,8 +506,9 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(failure.Code, failure.Message)
 	}
 
-	// 2. Find or create the entry for this account.
-	// Release r.mu before waiting for another Start or Stop on this account.
+	// 2. Take the account's lifecycle lock, then reject shutdown or a
+	// duplicate start. Release r.mu while waiting for that lock because the
+	// current Start or Stop needs r.mu to finish.
 	r.mu.Lock()
 	if r.stopping {
 		r.mu.Unlock()
@@ -534,13 +535,13 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
 	}
 
-	// 3. Give Start a Core client and let the platform start the account.
-	// Release r.mu before calling the platform.
-	// Keep our own copy of the settings so later errors can have secrets removed.
+	// 3. Call the platform outside r.mu so Start can use the Core client.
+	// If Start fails, disable this client's delivery and clear the account
+	// settings. Do not register a running instance.
 	core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
 	entry.busy = true
 	entry.core = core
-	entry.config = []byte(request.ConfigJson)
+	entry.config = []byte(request.ConfigJson) // Keep our own copy for error redaction.
 	r.mu.Unlock()
 
 	start := adapter.StartRequest{
@@ -562,7 +563,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
 	}
 
-	// 4. Store the running instance with its capabilities, such as message size limits.
+	// 4. Only after Start succeeds, publish the running instance and its capabilities together.
 	// Return the account details to Core.
 	entry.instance = instance
 	entry.capabilities = r.instanceCapabilities(request.InstanceId, instance)

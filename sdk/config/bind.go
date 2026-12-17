@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	// configTag names the struct tag for an explicit path relative to the view.
+	// configTag names the struct tag that sets a field's config path.
 	configTag = "config"
-	// skipField preserves the destination field when used in a config or json tag.
+	// skipField marks a struct field that Bind must leave unchanged.
 	skipField = "-"
 )
 
@@ -73,18 +73,19 @@ func (v Config) Bind(dst any) error {
 		return fmt.Errorf("config: expected a non-nil pointer to a struct, got %T", dst)
 	}
 
-	// 1. Copy dst before changing it.
-	// Start with its existing values so we can leave skipped fields alone.
+	// 1. Stage changes in a copy so skipped fields retain their values
+	// and failed conversions cannot leave dst partly updated.
 	next := reflect.New(target.Elem().Type()).Elem()
 	next.Set(target.Elem())
 
-	// 2. Read the configuration once and fill the copy.
-	// If the read sees A, every field comes from A even after an update to B.
+	// 2. Bind every field and child view from one revision.
+	// Resolve the view here, so an update halfway through cannot mix old
+	// settings with new ones.
 	if err := bindStruct(next, registry.Config(v).Snapshot()); err != nil {
 		return err
 	}
 
-	// 3. Replace dst only after all fields have been filled successfully.
+	// 3. Write back the whole result only after every field succeeds.
 	target.Elem().Set(next)
 	return nil
 }
@@ -119,8 +120,6 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 // lookup time. A json tag like ",omitempty" does not name the field.
 // In that case use the Go field name and ignore the option.
 func fieldPath(field reflect.StructField) string {
-	// 1. Check the tags before using the Go field name.
-	// Pass through an empty config tag so lookup can report it as invalid.
 	if path, ok := field.Tag.Lookup(configTag); ok {
 		return path
 	}
@@ -128,8 +127,7 @@ func fieldPath(field reflect.StructField) string {
 		return name
 	}
 
-	// 2. Convert the Go name to snake_case.
-	// Keep acronyms together. For example, URLValue becomes url_value.
+	// Keep acronyms together so URLValue becomes url_value.
 	chars := []rune(field.Name)
 	var name strings.Builder
 	for i, ch := range chars {
@@ -253,20 +251,17 @@ func bindInteger(dst reflect.Value, value int64, path string) error {
 // An existing element keeps its skipped fields if the new list has the same
 // index. We do not match elements by an ID. New elements start at zero.
 func bindList[T any](dst reflect.Value, values []T, path string) error {
-	// 1. Make a new slice and copy the items that fit.
-	// The old slice stays untouched if a later conversion fails.
+	// Copy the old elements into a new slice. This preserves skipped
+	// struct fields by index without letting conversion edit the old slice.
 	list := reflect.MakeSlice(dst.Type(), len(values), len(values))
 	reflect.Copy(list, dst)
 
-	// 2. Convert the items in order.
-	// If one fails, include its index in the error.
 	for i, value := range values {
 		if err := bindValue(list.Index(i), value, fmt.Sprintf("%s.%d", path, i)); err != nil {
 			return err
 		}
 	}
 
-	// 3. Assign the new slice after all items succeed.
 	dst.Set(list)
 	return nil
 }
@@ -276,8 +271,6 @@ func bindList[T any](dst reflect.Value, values []T, path string) error {
 // If one fails, leave dst unchanged and report the map's path.
 // Do not quote the key or the decoder's message. Either can contain a secret.
 func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string) error {
-	// 1. Decode each entry into the new map.
-	// Report an error without printing the entry's key.
 	result := reflect.MakeMapWithSize(dst.Type(), len(values))
 	for key, raw := range values {
 		item := reflect.New(dst.Type().Elem())
@@ -287,7 +280,6 @@ func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string)
 		result.SetMapIndex(reflect.ValueOf(key).Convert(dst.Type().Key()), item.Elem())
 	}
 
-	// 2. Replace the entire map so old keys cannot survive a successful bind.
 	dst.Set(result)
 	return nil
 }

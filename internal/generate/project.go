@@ -38,7 +38,7 @@ func (s *scan) readProject() error {
 // checkAdapterType 检查 New 返回的类型是否实现 SDK 的 Adapter 接口。
 // 建造者的类型定义在 SDK，不在当前工程。只找当前包的类型会漏掉它。
 func (s *scan) checkAdapterType(importer *schemaImporter) error {
-	// 1. 检查是否可沿用作者的 main。只有开发模式允许跳过生成入口的 New 检查。
+	// 1. 如果调用方允许沿用自带入口，main 包中已有 main 函数就跳过 New 检查。
 	entry, err := importer.Import(s.entry.ImportPath)
 	if err != nil {
 		return err
@@ -74,7 +74,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		return types.Implements(t, instantiated.Underlying().(*types.Interface))
 	}
 
-	// 3. 验证生成入口将调用的 New。签名或返回类型不匹配时，在入口处报告诊断，不生成无效引导。
+	// 3. 验证生成入口将调用的 New。签名或返回类型不匹配时记录诊断，优先指出 New 的位置。
 	constructor := entry.Scope().Lookup("New")
 	if fn, ok := constructor.(*types.Func); ok {
 		sig := fn.Signature()

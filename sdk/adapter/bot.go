@@ -185,8 +185,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 1. Check the adapter declarations, routes and account settings.
-	// Do not open the data directory or take the cursor lock until they pass.
+	// 1. Validate registration and account settings before taking any
+	// data-directory resources. Report the validation errors together.
 	binding := Bind(b.adapter)
 	descriptor, declarationError := binding.Freeze()
 	routes, routeError := adapterhttp.Collect(binding.Owner())
@@ -205,8 +205,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 2. Reserve the account's data directory and cursor before handing control to the platform.
-	// Any failure from now on releases the account's resources.
+	// 2. Reserve the data directory and load the cursor before starting the platform. On later failure,
+	// release the cursor lock and remove only a temporary directory; keep existing account data.
 	directory, err := openBotDirectory(b.directory)
 	if err != nil {
 		return nil, err
@@ -230,8 +230,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 3. Give the adapter the prepared settings and saved cursor. Return a running Bot only when it has a
-	// verified account ID and has not reported a receive failure during startup.
+	// 3. Start the platform with the prepared settings and saved cursor. Return a Bot only after the platform
+	// provides its account ID and startup has not been canceled.
 	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config), DataDir: directory}
 	instance, err := binding.Start(lifetime, request, (*botCore)(bot))
 	if err != nil {
@@ -278,12 +278,13 @@ func (b *boundAdapter[I]) botResources() (componentresources.Resources, error) {
 // Otherwise build Config from the fields named in the schema.
 // Keep the other JSON keys in the full document. Return no settings on error.
 func prepareBotAccount(config, rawSchema []byte) (registry.PreparedConfig, error) {
+	// 1. Decide whether there is a schema to apply. Without one, give the
+	// bot the original JSON and no typed fields. Otherwise parse the schema
+	// and read the JSON without rounding integers.
 	if rawSchema == nil {
 		return registry.PreparedConfig{JSON: config}, nil
 	}
 
-	// 1. Read the account schema and raw settings.
-	// Keep integers exact when decoding JSON.
 	schema, problems := configschema.Parse(rawSchema)
 	if len(problems) != 0 {
 		return registry.PreparedConfig{}, fmt.Errorf("adapter instance schema: %v", problems)
@@ -296,8 +297,8 @@ func prepareBotAccount(config, rawSchema []byte) (registry.PreparedConfig, error
 		return registry.PreparedConfig{}, fmt.Errorf("decode bot account configuration: %w", err)
 	}
 
-	// 2. Add defaults and expand environment references in declared fields.
-	// Then validate the values the bot will actually use.
+	// 2. Complete the settings before validation so required fields and
+	// constraints are checked against defaults and expanded values.
 	schema.Complete(values)
 	if err := configenv.ExpandDeclared(schema.Fields(), values); err != nil {
 		return registry.PreparedConfig{}, err
@@ -306,8 +307,8 @@ func prepareBotAccount(config, rawSchema []byte) (registry.PreparedConfig, error
 		return registry.PreparedConfig{}, err
 	}
 
-	// 3. Save the whole JSON and build a view of the declared fields.
-	// They both use the settings validated above.
+	// 3. Return the full JSON and the typed view from the same verified
+	// settings. PreparedValues does not run another round of corrections.
 	raw, err := json.Marshal(values)
 	if err != nil {
 		return registry.PreparedConfig{}, fmt.Errorf("encode prepared bot account: %w", err)

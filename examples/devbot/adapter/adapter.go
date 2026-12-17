@@ -22,7 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
-// adapterID 与组件声明一致，也用作回环事件的 Adapter 标识。
+// adapterID 是回环组件声明和事件共用的平台标识。
 const adapterID = "devloop"
 
 type loopback struct {
