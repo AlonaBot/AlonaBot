@@ -116,7 +116,6 @@ type Diagnostic struct {
 // Result 保存扫描描述、资源绑定和全部构建诊断。
 type Result struct {
 	PluginConstructor string                      // 插件的导入路径.New；Adapter 或只有实例声明时为空。
-	AdapterType       string                      // Adapter 的导入路径.具体类型名；插件或只有实例声明时为空。
 	HTTP              bool                        // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
 	ConfigSchema      []byte                      // plugin_config_schema.json 的规范 JSON；没有该文件时为 nil
 	Binding           *componentresources.Binding // 有诊断或只有实例声明时为 nil。
@@ -138,12 +137,6 @@ type listedPackage struct {
 	}
 }
 
-type declaration struct {
-	name string
-	pos  token.Pos
-	pkg  string
-}
-
 type scan struct {
 	resources                 map[string][]byte
 	overlay                   Overlay
@@ -154,7 +147,6 @@ type scan struct {
 	constructors              []token.Pos
 	adapterProject            bool
 	requireAdapterConstructor bool
-	adapterRoot               declaration
 	projectManifest           []byte
 	instanceJSON              []byte
 	paramNames                map[string][]string
@@ -193,7 +185,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 			}
 			if hasSchema || len(s.result.Diagnostics) != 0 {
 				if s.adapterProject {
-					s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "expected exactly one concrete Adapter type, found 0"})
+					s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "adapter project requires an entrypoint"})
 				}
 				return &s.result, nil
 			}
@@ -252,7 +244,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		}
 		if !hasSource {
 			if s.adapterProject {
-				s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "expected exactly one concrete Adapter type, found 0"})
+				s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "adapter project requires an entrypoint"})
 			}
 			return &s.result, nil
 		}
