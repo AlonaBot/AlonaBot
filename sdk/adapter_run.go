@@ -473,13 +473,13 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	return handler(r, ctx, in)
 }
 
-// startInstance opens one account generation from a request prepared by Core.
-// Invalid configuration is rejected before any instance state is changed.
-// A failed platform start closes delivery for that generation and discards
-// its saved settings. Success returns the account identity and capabilities.
+// startInstance starts the account requested by Core.
+// If its settings are invalid, leave the running instance alone.
+// If the platform fails to start, disable delivery and discard the settings
+// for this attempt. On success, return the account ID and supported operations.
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Prepare the requested account snapshot without writing runtime state.
-	// Invalid configuration must not interrupt an existing account.
+	// 1. Read and check the account settings in the request.
+	// If they are invalid, return before changing a running account.
 	request := &pb.AdapterInstanceStartRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -488,9 +488,9 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
 	}
 
-	// Core already applied the account schema. Reject values that would
-	// need correction here rather than starting with different settings.
-	// The plugin loader belongs to the component, not to individual accounts.
+	// Core has already applied the account defaults and checked the fields.
+	// Reject the request if we would have to change those settings here.
+	// Do not run the plugin loader for an account.
 	raw := []byte(request.ConfigJson)
 	accountConfig, err := registry.PrepareConfig(ctx, nil, r.config.binding.Resources.AdapterConfigSchema, raw, true)
 	if err != nil {
@@ -501,8 +501,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(failure.Code, failure.Message)
 	}
 
-	// 2. Reserve this instance and serialize with other lifecycle calls.
-	// Release r.mu before waiting for the instance lock.
+	// 2. Find or create the entry for this account.
+	// Release r.mu before waiting for another Start or Stop on this account.
 	r.mu.Lock()
 	if r.stopping {
 		r.mu.Unlock()
@@ -515,8 +515,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	}
 	r.mu.Unlock()
 
-	// The runtime can change while waiting for the instance lock. Recheck
-	// shutdown and the running instance under r.mu after acquiring it.
+	// Another call could start the account or shut down the runtime
+	// while we wait. Check both again after taking the instance lock.
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -529,9 +529,9 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
 	}
 
-	// 3. Make the Core client available to Start without holding r.mu
-	// across platform calls. Keep a separate copy of the input so error
-	// redaction does not depend on how the adapter uses ConfigJSON.
+	// 3. Give Start a Core client and let the platform start the account.
+	// Release r.mu before calling the platform.
+	// Keep our own copy of the settings so later errors can have secrets removed.
 	core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
 	entry.busy = true
 	entry.core = core
@@ -557,7 +557,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
 	}
 
-	// 4. Publish the running instance and its frozen capabilities together, then return account metadata.
+	// 4. Store the running instance and its supported operations together.
+	// Return the account details to Core.
 	entry.instance = instance
 	entry.capabilities = r.instanceCapabilities(request.InstanceId, instance)
 	capabilities := entry.capabilities
