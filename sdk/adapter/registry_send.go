@@ -86,7 +86,15 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		}
 	}
 
-	// 3. Prefer the whole-chain sender. Standalone dispatch records each attempted or skipped segment.
+	// 3. A physical plan takes precedence, followed by whole-chain and standalone sends.
+	if b.planner {
+		plan, safe := instance.(SendPlanner).SendPlan(ctx, to, chain)
+		if safe != nil {
+			return nil, safe
+		}
+		return ExecuteSendPlan(ctx, to, len(chain), plan)
+	}
+
 	if safe := sendContextError(ctx); safe != nil {
 		if !b.chain {
 			return sendSegments(instance.(I), ctx, to, operations)

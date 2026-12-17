@@ -34,6 +34,7 @@ type InvokeOptions struct {
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation)}
 	opt.Buttons.OnConfirm(i.clicked)
+	c.confirmAction = i.confirmation
 	m.HandleResult(wire.ServiceToolInvoke, i.invoke)
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
 }

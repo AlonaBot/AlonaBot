@@ -6,10 +6,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
+
+// IsAdapterActionOperation 校验已安装 Adapter 与操作键的命名空间，不依赖在线实例。
+func IsAdapterActionOperation(platform, operation string) bool {
+	name := adapterops.ActionOperationName(operation)
+	return validate.IsAdapterEventType(name) && strings.HasPrefix(name, platform+".")
+}
 
 // Operation 标识插件内的稳定确认操作名。
 type Operation struct {
@@ -129,7 +137,7 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 				return invalid("invalid tool name")
 			}
 		}
-		if _, err := s.plugin(row.PluginID); err != nil {
+		if err := s.checkToolProvider(row); err != nil {
 			return err
 		}
 		rows = append(rows, row)
@@ -140,4 +148,19 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 		return err
 	}
 	return s.refreshAfterCommit(ctx)
+}
+
+// checkToolProvider 允许为安装的 Adapter 单独设置动作策略，不改变 Profile 的插件设置范围。
+func (s *Service) checkToolProvider(row profile.Tool) error {
+	for _, installed := range s.installs {
+		if installed.PluginID != row.PluginID || installed.Uninstalled || installed.Role != component.RoleAdapter {
+			continue
+		}
+		if row.Operation && IsAdapterActionOperation(installed.AdapterID, row.Name) {
+			return nil
+		}
+		return invalid("adapter tool policy requires a versioned action operation in its namespace")
+	}
+	_, err := s.plugin(row.PluginID)
+	return err
 }

@@ -50,6 +50,9 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 		description.Formats = append(description.Formats, format)
 	}
 	for _, e := range descriptor.GetExtensions() {
+		if !e.Outbound {
+			continue
+		}
 		status := pb.SupportStatus_SUPPORT_STATUS_SUPPORTED
 		if p.opt.FixtureCapabilities && !i.fixtureSupportsFormat(adapterops.SendCapability) {
 			status = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED

@@ -6,6 +6,7 @@ package alonabot.v1;
 import "alonabot/v1/identity.proto";
 import "alonabot/v1/message.proto";
 import "alonabot/v1/errors.proto";
+import "alonabot/v1/tool.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
 
@@ -38,6 +39,9 @@ message ExtensionDeclaration {
   string description = 4;
   // 可选的原始载荷 JSON 例子；存在时按 schema_json 校验。
   string example_json = 5;
+  // 方向分开声明；注册时至少有一个方向。
+  bool inbound = 6;
+  bool outbound = 7;
 }
 
 // PermissionDeclaration 声明平台权限及其隐含关系。
@@ -50,12 +54,20 @@ message PermissionDeclaration {
   string label_key = 3;
 }
 
+// EventScope 指定平台事件是否属于一个可定位的会话。
+enum EventScope {
+  EVENT_SCOPE_UNSPECIFIED = 0;
+  EVENT_SCOPE_CHAT = 1;
+  EVENT_SCOPE_ACCOUNT = 2;
+}
+
 // EventDeclaration 声明平台扩展事件及其载荷 Schema。
 message EventDeclaration {
   // 完整事件名，带本 Adapter 的 ID 前缀。
   string name = 1;
   uint32 version = 2;
   string schema_json = 3;
+  EventScope scope = 4;
 }
 
 // AdapterInstanceStartRequest 下发实例配置与已持久化游标。
@@ -94,22 +106,29 @@ message AdapterSendRequest {
   uint64 instance_generation = 4;
 }
 
-// AdapterDeliverRequest 交付实例事件及交付后的游标。
+// AdapterDeliverRequest 交付一次平台更新产生的有序事件。
 message AdapterDeliverRequest {
+  reserved 2, 3;
+  reserved "event", "cursor";
   string instance_id = 1;
-  Event event = 2;
-  bytes cursor = 3;
+  repeated Event events = 4;
+  // 省略时保留已保存的游标；存在的空值清除游标。
+  optional bytes update_cursor = 5;
+  uint64 instance_generation = 6;
 }
 
-// AdapterDeliverResponse 报告 Core 是否接纳事件。
+// AdapterDeliverResponse 按输入顺序报告各事件是否入队。
 message AdapterDeliverResponse {
-  bool accepted = 1;
+  reserved 1;
+  reserved "accepted";
+  repeated bool admissions = 2;
 }
 
 // AdapterCursorRequest 保存没有事件时推进的游标。
 message AdapterCursorRequest {
   string instance_id = 1;
   bytes cursor = 2;
+  uint64 instance_generation = 3;
 }
 
 // AdapterCursorResponse 确认游标已持久化。
@@ -121,6 +140,7 @@ message AdapterStatusRequest {
   string instance_id = 1;
   AdapterInstanceState state = 2;
   ErrorInfo safe_error = 3;
+  uint64 instance_generation = 4;
 }
 
 // AdapterStatusResponse 确认实例故障已处理。
@@ -175,6 +195,36 @@ message ActionDeclaration {
   ActionScope scope = 3;
   string params_schema_json = 4;
   string result_schema_json = 5;
+  string description = 6;
+  string example_json = 7;
+  ToolEffect effect = 8;
+}
+
+// AdapterDiscoverRequest 查询一个会话或一个账号；无显式目标时跟随父调用。
+message AdapterDiscoverRequest {
+  Target to = 1;
+  string adapter_instance_id = 2;
+}
+
+// DiscoveredAction 区分冻结声明、账号支持、会话可用性和当前策略。
+message DiscoveredAction {
+  ActionDeclaration declaration = 1;
+  SupportStatus support = 2;
+  SupportStatus availability = 3;
+  ToolPolicy policy = 4;
+}
+
+// AdapterDiscoverResponse 仅包含本次调用者可访问的实例快照。
+message AdapterDiscoverResponse {
+  Target target = 1;
+  repeated DiscoveredAction actions = 2;
+  MessageDescription messages = 3;
+  repeated EventDeclaration events = 4;
+  repeated PermissionDeclaration permissions = 5;
+  // 不可发送的只收格式不出现在 messages 中。
+  repeated ExtensionDeclaration extensions = 6;
+  // Core 当前登记代次；绑定客户端在后续执行时回传，不能复用被替换的账号。
+  uint64 registry_epoch = 7;
 }
 
 // ActionRequest 向 Core 提交动作；to 与 adapter_instance_id 互斥。
@@ -186,6 +236,10 @@ message ActionRequest {
   string params_json = 5;
   // 仅绑定 Handler 的客户端设置；按声明范围选择可信默认会话或账号。
   bool use_default_target = 6;
+  // 显式选择会话后，按声明决定是否只向已核准的实例发起账号动作。
+  bool resolve_scope = 7;
+  uint64 registry_epoch = 8;
+  string expected_account = 9;
 }
 
 // ActionResponse 保留平台返回的 JSON 原文，可以与安全错误同时返回。

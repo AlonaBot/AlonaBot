@@ -47,7 +47,7 @@ func (i *instance) Inject(ctx context.Context, event *pb.Event) error {
 	if !valid {
 		return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
 	}
-	request, err := payload(&pb.AdapterDeliverRequest{InstanceId: i.id, Event: event})
+	request, err := payload(&pb.AdapterDeliverRequest{InstanceId: i.id, InstanceGeneration: i.generation, Events: []*pb.Event{event}})
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (i *instance) Inject(ctx context.Context, event *pb.Event) error {
 	if err := decode(response.Payload, accepted); err != nil {
 		return err
 	}
-	if !accepted.Accepted {
+	if !accepted.Admissions[0] {
 		return failure(pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, "event dispatch queue is full")
 	}
 	return nil

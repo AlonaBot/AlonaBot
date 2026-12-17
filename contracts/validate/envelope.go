@@ -1,4 +1,4 @@
-// Package validate 提供协议 2.0 的纯函数校验。
+// Package validate 提供协议 3.0 的纯函数校验。
 //
 // 它检查 Envelope 结构、控制帧载荷、REGISTER 载荷、MessageChain 结构，以及握手时的版本与能力协商。
 //
@@ -18,7 +18,7 @@ import (
 
 // 本实现支持的传输协议版本。
 const (
-	ProtocolMajor uint32 = 2 // 传输协议主版本
+	ProtocolMajor uint32 = 3 // 传输协议主版本
 	ProtocolMinor uint32 = 0 // 本实现支持的最高次版本
 	// SchemaVersion 固定控制帧与 Core 固定载荷的首发版本。
 	SchemaVersion uint32 = 1

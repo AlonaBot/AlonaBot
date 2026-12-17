@@ -33,7 +33,7 @@ type botBuilder[I Instance] struct {
 	instanceID      string
 	config          map[string]any
 	directory       string
-	onEvent         func(context.Context, *message.Event)
+	onEvent         func(context.Context, *message.Event) error
 	eventConfigured bool
 	http            *botHTTPSettings // Nil unless Listen was called.
 	settingError    error
@@ -93,14 +93,14 @@ func (b *botBuilder[I]) DataDir(dir string) *botBuilder[I] {
 
 // OnEvent sets the callback that completes before the receive cursor is saved.
 //
-//	builder.OnEvent(func(ctx context.Context, event *message.Event) { log.Print(event.Session) })
+//	builder.OnEvent(func(ctx context.Context, event *message.Event) error { log.Print(event.Session); return nil })
 //
 // A nil callback discards events. The adapter controls delivery concurrency.
-// Panics are logged and acknowledged. To stop from a callback, cancel the
+// A callback error or panic prevents that update from advancing the cursor. To stop from a callback, cancel the
 // startup context and let the callback return before waiting for shutdown.
 //
 // See https://alonabot.github.io/en/docs/develop/adapter.
-func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event)) *botBuilder[I] {
+func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event) error) *botBuilder[I] {
 	b.onEvent, b.eventConfigured = handler, true
 	return b
 }
@@ -117,7 +117,7 @@ type Bot struct {
 	definitions  *validate.Definitions
 	operations   []botOperation
 	routes       []registry.HTTPRoute
-	onEvent      func(context.Context, *message.Event)
+	onEvent      func(context.Context, *message.Event) error
 	directory    string
 	cursorPath   string
 	cursorLock   *oslock.Lock // Held from before reading the cursor until callbacks drain.
@@ -223,7 +223,7 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 	}
 
 	// 3. Publish the verified account before handing the running bot to the caller.
-	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config)}
+	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config), DataDir: directory}
 	instance, err := binding.Start(lifetime, request, (*botCore)(bot))
 	if err != nil {
 		return nil, fmt.Errorf("start bot instance %q: %w", b.instanceID, err)

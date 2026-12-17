@@ -191,6 +191,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.mux.HandleResult(wire.ServiceEdit, messages.Edit)
 	a.mux.HandleResult(wire.ServiceDelete, messages.Delete)
 	a.mux.Handle(wire.ServiceAction, messages.Action)
+	a.mux.Handle(wire.ServiceAdapterDiscover, messages.Discover)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
 
@@ -207,6 +208,8 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
 	a.tools.Register(a.mux)
+	a.tools.SetAdapterDescriptors(func(id string) *pb.AdapterDescriptor { return a.runtime.Descriptor(id) })
+	a.messages.SetAdapterActionPolicy(a.tools.AdapterActionPolicies, a.tools.AuthorizeAdapterAction)
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: acquireActivity})
 	a.pubsub.Register(a.mux)
 

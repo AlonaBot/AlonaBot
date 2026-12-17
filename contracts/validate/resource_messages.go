@@ -14,7 +14,20 @@ type definitionKey struct {
 	name    string
 	version uint32
 }
+type segmentDirection uint8
+
+const (
+	inboundSegment segmentDirection = iota + 1
+	outboundSegment
+)
+
+type extensionDefinition struct {
+	schema            *ExtensionSchema
+	inbound, outbound bool
+}
+
 type eventDefinition struct {
+	scope   pb.EventScope
 	version uint32
 	schema  *ExtensionSchema
 }
@@ -22,7 +35,7 @@ type eventDefinition struct {
 // Definitions 持有接收 Session 的不可变扩展定义；事件队列仅保存此快照的引用。
 type Definitions struct {
 	adapterID  string
-	extensions map[definitionKey]*ExtensionSchema
+	extensions map[definitionKey]extensionDefinition
 	events     map[string]eventDefinition
 }
 
@@ -33,24 +46,25 @@ type ResourceVisitor struct {
 	Reference func(*pb.ReferenceSegment, *pb.Target) error
 	Buttons   func(*pb.ButtonsSegment) error
 	Extension func(*pb.ExtensionSegment, *pb.Target) error
+	direction segmentDirection
 }
 
 // CompileDefinitions 从同一注册描述编译扩展格式与扩展事件。
 func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) {
-	d := &Definitions{adapterID: descriptor.GetAdapterId(), extensions: make(map[definitionKey]*ExtensionSchema), events: make(map[string]eventDefinition)}
+	d := &Definitions{adapterID: descriptor.GetAdapterId(), extensions: make(map[definitionKey]extensionDefinition), events: make(map[string]eventDefinition)}
 	for _, extension := range descriptor.GetExtensions() {
 		schema, err := ResolveExtensionSchema(extension.Name, extension.SchemaJson)
 		if err != nil {
 			return nil, err
 		}
-		d.extensions[definitionKey{extension.Name, extension.Version}] = schema
+		d.extensions[definitionKey{extension.Name, extension.Version}] = extensionDefinition{schema: schema, inbound: extension.Inbound, outbound: extension.Outbound}
 	}
 	for _, event := range descriptor.GetEvents() {
 		schema, err := ResolveExtensionSchema(event.Name, event.SchemaJson)
 		if err != nil {
 			return nil, err
 		}
-		d.events[event.Name] = eventDefinition{event.Version, schema}
+		d.events[event.Name] = eventDefinition{scope: event.Scope, version: event.Version, schema: schema}
 	}
 	return d, nil
 }
@@ -96,7 +110,12 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 			if reference.Target != nil {
 				next = reference.Target
 			}
-			if err := d.WalkChain(reference.GetSnapshot().GetChain(), next, visit); err != nil {
+			snapshot := visit
+			if snapshot.direction == outboundSegment {
+				// 引用的是已收到的消息快照，不是当前发送的原生载荷。
+				snapshot.direction = inboundSegment
+			}
+			if err := d.WalkChain(reference.GetSnapshot().GetChain(), next, snapshot); err != nil {
 				return err
 			}
 		}
@@ -120,16 +139,22 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 			if extension.AdapterId != d.adapterID {
 				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("undeclared adapter extension %q", extension.Name)}
 			}
-			schema := d.extensions[definitionKey{extension.Name, extension.Version}]
-			if schema == nil {
+			definition, ok := d.extensions[definitionKey{extension.Name, extension.Version}]
+			if !ok {
 				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("undeclared adapter extension %q version %d", extension.Name, extension.Version)}
+			}
+			if visit.direction == inboundSegment && !definition.inbound {
+				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("adapter extension %q is send-only", extension.Name)}
+			}
+			if visit.direction == outboundSegment && !definition.outbound {
+				return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: fmt.Sprintf("adapter extension %q is receive-only", extension.Name)}
 			}
 			if visit.Extension != nil {
 				if err := visit.Extension(extension, target); err != nil {
 					return err
 				}
 			}
-			raw, err := d.rewrite(schema, extension.PayloadJson, target, visit)
+			raw, err := d.rewrite(definition.schema, extension.PayloadJson, target, visit)
 			if err != nil {
 				return fmt.Errorf("extension %q: %w", extension.Name, err)
 			}
@@ -155,6 +180,7 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 
 	extensions := slices.Concat(description.GetFormats(), description.GetExtensions())
 	return d.WalkChain(chain, target, ResourceVisitor{
+		direction: outboundSegment,
 		Chain: func(chain *pb.MessageChain, _ *pb.Target) error {
 			if safe := check(description, chain); safe != nil {
 				return safe
@@ -174,7 +200,7 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 					return nil
 				}
 
-				_, err := d.rewrite(d.extensions[definitionKey{extension.Name, extension.Version}], extension.PayloadJson, target, ResourceVisitor{
+				_, err := d.rewrite(d.extensions[definitionKey{extension.Name, extension.Version}].schema, extension.PayloadJson, target, ResourceVisitor{
 					Media: func(source *pb.MediaSource) error {
 						if safe := formatSource(format, source, prepared); safe != nil {
 							return safe
@@ -206,12 +232,16 @@ func (d *Definitions) NeedsPreparation(chain *pb.MessageChain, target *pb.Target
 	return needed, err
 }
 
-// CheckExtension 使用此冻结快照校验指定格式及其完整载荷。
+// CheckExtension 校验指定格式是否允许发送并核对完整载荷。
 func (d *Definitions) CheckExtension(name string, version uint32, raw string) error {
-	if d == nil || d.extensions[definitionKey{name, version}] == nil {
+	if d == nil {
 		return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "adapter extension is not declared"}
 	}
-	return ExtensionPayload(d.extensions[definitionKey{name, version}], raw)
+	definition, ok := d.extensions[definitionKey{name, version}]
+	if !ok || !definition.outbound {
+		return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "adapter extension is not declared for sending"}
+	}
+	return ExtensionPayload(definition.schema, raw)
 }
 
 // rewrite 为每个原生资源建立协议视图，成功后只向 JSON 写回访问器实际改动的字段。
@@ -357,6 +387,7 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 
 // WalkEvent 校验并改写标准事件与扩展事件的全部资源，始终使用此接收快照。
 func (d *Definitions) WalkEvent(ev *pb.Event, visit ResourceVisitor) error {
+	visit.direction = inboundSegment
 	payload := ev.GetEventPayload()
 	if !IsEventType(ev.GetEventType()) && payload.GetAdapterEvent() == nil {
 		return fmt.Errorf("adapter event %q requires adapter event payload", ev.GetEventType())
@@ -373,6 +404,9 @@ func (d *Definitions) WalkEvent(ev *pb.Event, visit ResourceVisitor) error {
 		definition, ok := d.events[ev.EventType]
 		if !ok || definition.version != extension.Version {
 			return fmt.Errorf("undeclared adapter event %q version %d", ev.EventType, extension.Version)
+		}
+		if (definition.scope == pb.EventScope_EVENT_SCOPE_CHAT) != (ev.Target != nil) {
+			return fmt.Errorf("adapter event %q does not match its declared scope", ev.EventType)
 		}
 		raw, err := d.rewrite(definition.schema, extension.PayloadJson, ev.GetTarget(), visit)
 		if err != nil {

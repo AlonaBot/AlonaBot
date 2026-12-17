@@ -1,0 +1,153 @@
+//go:build unix
+
+package remote_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/adapter/remote"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
+)
+
+// TestRemoteEventBatch 核对跨进程交付的全批校验、游标存在性和有序回执。
+func TestRemoteEventBatch(t *testing.T) {
+	ctx := t.Context()
+	store, spec, _ := setup(t)
+	registry := adapter.NewRegistry()
+	sink := &eventSink{rejectMessageID: "full"}
+	process := remote.New(remote.Options{AdapterID: "loop", PluginID: spec.PluginID, Store: store.Chat, Registry: registry, Sink: sink, RegisterIncoming: openMediaStore(t).RegisterIncoming})
+	mux := router.NewMux()
+	process.Services(mux)
+	caller := router.NewCaller(spec.PluginID, spec.GenerationID)
+	service := mux.For(caller)
+	var generation atomic.Uint64
+	spec.Handler = func(ctx context.Context, request *wire.Inbound) wire.Response {
+		if request.Target == wire.ServiceCoreAdapterDeliver {
+			var update pb.AdapterDeliverRequest
+			if err := proto.Unmarshal(request.Payload.Bytes, &update); err != nil {
+				t.Error(err)
+			}
+			generation.Store(update.InstanceGeneration)
+		}
+		return service(ctx, request)
+	}
+	running, err := supervisor.Launch(ctx, store.Component, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if stopped := running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE); stopped.Err != nil {
+			t.Error(stopped.Err)
+		}
+	})
+	if err := process.Bind(ctx, running.Instance, caller); err != nil {
+		t.Fatal(err)
+	}
+	const id = "batch"
+	if err := process.StartInstance(ctx, id, []byte(`{"account":"bot"}`)); err != nil {
+		t.Fatal(err)
+	}
+	instance, ok := registry.Get(id)
+	if !ok {
+		t.Fatal("started instance was not registered")
+	}
+	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: instance.AccountID(), ChatId: "group:updates"}
+	for _, check := range []struct {
+		text   string
+		cursor string
+		queued []string
+	}{
+		{"batch-valid", "committed", []string{"first", "last"}},
+		{"batch-invalid", "committed", nil},
+		{"batch-no-cursor", "committed", []string{"first", "last"}},
+		{"batch-clear", "", []string{"first", "last"}},
+	} {
+		t.Run(check.text, func(t *testing.T) {
+			before := len(sink.snapshot())
+			_, safe := instance.Send(ctx, target, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: check.text}}}}})
+			if check.queued == nil {
+				if safe.GetCode() != pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT || !strings.Contains(safe.GetSafeMessage(), "event 1") {
+					t.Fatalf("invalid update was not rejected with index: %v", safe)
+				}
+			} else if safe != nil {
+				t.Fatal(safe)
+			}
+			var queued []string
+			for _, event := range sink.snapshot()[before:] {
+				queued = append(queued, event.GetEventPayload().GetMessageCreated().GetPlatformMessageId())
+			}
+			if !slices.Equal(queued, check.queued) {
+				t.Fatalf("queued messages = %v, want %v", queued, check.queued)
+			}
+			cursor, err := store.Chat.AdapterCursor(ctx, id)
+			if err != nil || string(cursor) != check.cursor {
+				t.Fatalf("cursor = %q, %v; want %q", cursor, err, check.cursor)
+			}
+		})
+	}
+
+	// 同一 Session 中停止再启动实例后，旧代次的状态和游标不能修改新实例。
+	old := generation.Load()
+	if old == 0 {
+		t.Fatal("delivery did not carry the old instance generation")
+	}
+	if err := process.StopInstance(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := process.StartInstance(ctx, id, []byte(`{"account":"bot"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for method, body := range map[string]proto.Message{
+		wire.ServiceCoreAdapterCursor: &pb.AdapterCursorRequest{InstanceId: id, InstanceGeneration: old, Cursor: []byte("stale")},
+		wire.ServiceCoreAdapterStatus: &pb.AdapterStatusRequest{InstanceId: id, InstanceGeneration: old, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED},
+	} {
+		if response := sendDeliveryRequest(t, ctx, service, method, body); response.Err.GetCode() != pb.ErrorCode_ERROR_CODE_UNAVAILABLE {
+			t.Fatalf("%s accepted a stale generation: %v", method, response.Err)
+		}
+	}
+	instance, ok = registry.Get(id)
+	if !ok {
+		t.Fatal("stale report stopped the new instance")
+	}
+	_, safe := instance.Send(ctx, target, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "batch-valid"}}}}})
+	if safe != nil {
+		t.Fatal(safe)
+	}
+	if generation.Load() == old {
+		t.Fatal("instance reused the old generation")
+	}
+
+	// 截止已到的请求不得写游标。
+	expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+	defer cancel()
+	body := &pb.AdapterCursorRequest{InstanceId: id, InstanceGeneration: generation.Load(), Cursor: []byte("expired")}
+	if response := sendDeliveryRequest(t, expired, service, wire.ServiceCoreAdapterCursor, body); response.Err.GetCode() != pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED {
+		t.Fatalf("expired cursor update returned %v", response.Err)
+	}
+	if cursor, err := store.Chat.AdapterCursor(ctx, id); err != nil || string(cursor) != "committed" {
+		t.Fatalf("expired update changed the cursor: %q, %v", cursor, err)
+	}
+}
+
+// sendDeliveryRequest 送出带真实 Session 调用者身份的测试入站消息。
+func sendDeliveryRequest(t *testing.T, ctx context.Context, service wire.Handler, target string, body proto.Message) wire.Response {
+	t.Helper()
+	data, err := proto.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service(ctx, &wire.Inbound{Target: target, Payload: wire.Payload{
+		Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(body), SchemaVersion: 1, Bytes: data,
+	}})
+}

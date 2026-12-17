@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -20,10 +21,10 @@ type MediaCard struct {
 }
 
 // ImageCard 定义回环平台原生图文格式。
-var ImageCard = message.ExtensionFormat[MediaCard]("devloop.image_card", 1)
+var ImageCard = message.Define[MediaCard](adapter.Namespace("devloop")).Name("image_card")
 
 // MediaReceived 定义带有可读取图片的原生入站事件。
-var MediaReceived = event.Event[MediaCard]("devloop.media_received", 1)
+var MediaReceived = event.Chat[MediaCard]("devloop.media_received", 1)
 
 // injectMedia 登记开发用媒体文件，并向实例交付带入站引用的扩展事件。
 func (a *loopback) injectMedia(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +59,7 @@ func (a *loopback) injectMedia(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	accepted, err := core.Deliver(r.Context(), event, nil)
+	accepted, err := core.Emit(r.Context(), event)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

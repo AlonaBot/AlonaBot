@@ -295,13 +295,13 @@ func overlayEntrypoint(dir, staging, entryName, importPath string, files []strin
 		overlay[virtual] = path
 		return nil
 	}
-	call := "Run"
+	entrySDK := sdkPath
 	if role == manifest.RoleAdapter {
-		call = "RunAdapter"
+		entrySDK += "/adapter"
 	}
 
 	if entryName != "main" {
-		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.%s(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, importPath, call)
+		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q; component %q)\nfunc main() { if err := sdk.Run(component.New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", entrySDK, importPath)
 		if err := write(filepath.Join(dir, entryDir, entryFile), source); err != nil {
 			return "", err
 		}
@@ -313,7 +313,7 @@ func overlayEntrypoint(dir, staging, entryName, importPath string, files []strin
 		return "", err
 	}
 	if !hasMain {
-		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.%s(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", sdkPath, call)
+		source := fmt.Sprintf("package main\nimport (\"log/slog\"; \"os\"; sdk %q)\nfunc main() { if err := sdk.Run(New()); err != nil { slog.Error(\"component stopped\", \"error\", err); os.Exit(1) } }\n", entrySDK)
 		if err := write(filepath.Join(dir, entryFile), source); err != nil {
 			return "", err
 		}

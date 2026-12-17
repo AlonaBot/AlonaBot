@@ -1,20 +1,18 @@
 package adapter
 
-import (
-	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
-)
+import "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 
-// ActionScope selects whether an action operates on a chat or an adapter account.
-type ActionScope int
+// ActionScope identifies a chat or account operation.
+type ActionScope = adapterhost.ActionScope
 
 const (
-	// ActionScopeUnspecified is the zero value. Registration rejects it.
-	ActionScopeUnspecified ActionScope = iota
-	// ActionScopeChat requires a chat destination.
-	ActionScopeChat
-	// ActionScopeAccount selects an adapter account. The handler receives an empty chat destination.
-	ActionScopeAccount
+	// ActionScopeUnspecified is rejected during registry freeze.
+	ActionScopeUnspecified = adapterhost.ActionScopeUnspecified
+	// ActionScopeChat requires a verified chat target.
+	ActionScopeChat = adapterhost.ActionScopeChat
+	// ActionScopeAccount executes against one account without a chat.
+	ActionScopeAccount = adapterhost.ActionScopeAccount
 )
 
-// ActionDeclaration describes a typed action's identity, scope and JSON schemas.
-type ActionDeclaration = convert.ActionDeclaration
+// ActionDeclaration holds the action identity, scope and JSON schemas.
+type ActionDeclaration = adapterhost.ActionDeclaration

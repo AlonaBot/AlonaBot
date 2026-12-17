@@ -1669,7 +1669,6 @@ import (
  "net/http"
  "os"
  "sync"
- "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/adapter"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -1679,11 +1678,11 @@ import (
 type operation struct{Operation,Instance,Session,ID string;Chain message.Chain}
 type platform struct {adapter.Adapter[*example.Instance]; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
 type instance struct {*example.Instance; platform *platform; id string}
-func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapter.Core)(*instance,error){
- base,err:=p.Adapter.Start(ctx,req,core);if err!=nil{return nil,err}
- p.mu.Lock();p.cores[req.InstanceID]=core;p.mu.Unlock()
- slog.Info("fixture instance "+req.InstanceID+" started")
- return &instance{Instance:base,platform:p,id:req.InstanceID},nil
+func (p *platform) Start(ctx *adapter.Context)(*instance,error){
+ base,err:=p.Adapter.Start(ctx);if err!=nil{return nil,err}
+ p.mu.Lock();p.cores[ctx.InstanceID]=ctx.Core;p.mu.Unlock()
+ slog.Info("fixture instance "+ctx.InstanceID+" started")
+ return &instance{Instance:base,platform:p,id:ctx.InstanceID},nil
 }
 
 // SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
@@ -1716,7 +1715,7 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,kind,chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
+  _,err:=core.Emit(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,kind,chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}})
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  }))
  routes.HTTP("GET", "/sent").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}}))
@@ -1724,11 +1723,11 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
  routes.HTTP("GET", "/tokens").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}}))
  routes.HTTP("POST", "/click").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,message.ChatUnspecified,"chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
+  _,err:=core.Emit(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,message.ChatUnspecified,"chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}})
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  }))
 }
-func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
+func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=adapter.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
 `
 
 // writeTestPackage 把真实二进制与内层 manifest 打成独立安装归档。

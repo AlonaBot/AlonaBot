@@ -44,9 +44,9 @@ func (*consoleAdapter) Registry() *adapter.Registry[*consoleInstance] {
 }
 
 // Start 绑定真实 Core；stdin 的读取由 CLI 在全部组件激活后启动。
-func (a *consoleAdapter) Start(ctx context.Context, _ adapter.StartRequest, core adapter.Core) (*consoleInstance, error) {
+func (a *consoleAdapter) Start(ctx *adapter.Context) (*consoleInstance, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	instance := &consoleInstance{adapter: a, core: core, ctx: lifetime, cancel: cancel}
+	instance := &consoleInstance{adapter: a, core: ctx.Core, ctx: lifetime, cancel: cancel}
 	a.mu.Lock()
 	a.current = instance
 	a.mu.Unlock()
@@ -254,7 +254,7 @@ func (i *consoleInstance) deliver(line string) error {
 	i.adapter.mu.Unlock()
 
 	// 2. 在锁外提交事件，使终端输出和实例停止不必等待投递。
-	accepted, err := i.core.Deliver(i.ctx, event, nil)
+	accepted, err := i.core.Emit(i.ctx, event)
 	if err != nil {
 		return fmt.Errorf("deliver console event: %w", err)
 	}

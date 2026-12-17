@@ -360,16 +360,16 @@ func (a *Loopback) RegisterHTTP(routes web.Registrar) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
-  _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
+  _,err:=core.Emit(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}})
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
  }))
 }
 type instance struct { owner *Loopback; id, output string }
-func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*instance,error) {
- var config struct { Output string }; if err:=json.Unmarshal(req.ConfigJSON,&config);err!=nil{return nil,err}
- a.mu.Lock(); a.clients[req.InstanceID]=core; a.mu.Unlock()
+func (a *Loopback) Start(ctx *adapter.Context) (*instance,error) {
+ var config struct { Output string }; if err:=json.Unmarshal(ctx.ConfigJSON,&config);err!=nil{return nil,err}
+ a.mu.Lock(); a.clients[ctx.InstanceID]=ctx.Core; a.mu.Unlock()
  if err:=os.WriteFile(config.Output+".started",[]byte(fmt.Sprintf("%d",time.Now().UnixNano())),0600);err!=nil{return nil,err}
- return &instance{owner:a,id:req.InstanceID,output:config.Output},nil
+ return &instance{owner:a,id:ctx.InstanceID,output:config.Output},nil
 }
 func (i *instance) Account() adapter.Account {return adapter.Account{ID:"bot-"+i.id}}
 func (i *instance) Stop(context.Context) error {i.owner.mu.Lock();delete(i.owner.clients,i.id);i.owner.mu.Unlock();return nil}

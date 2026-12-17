@@ -262,7 +262,7 @@ func (o builder) Start() *Harness {
 		h.bridge.NewTimer = func(d time.Duration) inproc.Timer { return o.clock.NewTimer(d) }
 	}
 	for id, descriptor := range descriptors {
-		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions}
+		test := &testAdapter{h: h, descriptor: descriptor, actions: o.platform(id).actions, messages: o.platform(id).messages}
 		rootOptions.Components = append(rootOptions.Components, development.AdapterComponent(test).WithResources(test.resources()).Resolve)
 		fixture := &inproc.AdapterFixture{Capabilities: make(map[string][]inproc.AdapterCapability), Declarations: descriptor}
 		for instanceID, config := range instanceMap {
@@ -422,7 +422,7 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	h.pending[id] = receiver
 	core := h.cores[ev.AdapterInstanceID]
 	h.mu.Unlock()
-	accepted, err := core.Deliver(h.ctx, ev, nil)
+	accepted, err := core.Emit(h.ctx, ev)
 	if err != nil || !accepted {
 		h.t.Fatalf("deliver event: accepted=%v error=%v", accepted, err)
 	}

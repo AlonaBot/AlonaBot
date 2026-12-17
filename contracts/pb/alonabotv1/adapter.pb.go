@@ -70,6 +70,56 @@ func (AdapterInstanceState) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{0}
 }
 
+// EventScope 指定平台事件是否属于一个可定位的会话。
+type EventScope int32
+
+const (
+	EventScope_EVENT_SCOPE_UNSPECIFIED EventScope = 0
+	EventScope_EVENT_SCOPE_CHAT        EventScope = 1
+	EventScope_EVENT_SCOPE_ACCOUNT     EventScope = 2
+)
+
+// Enum value maps for EventScope.
+var (
+	EventScope_name = map[int32]string{
+		0: "EVENT_SCOPE_UNSPECIFIED",
+		1: "EVENT_SCOPE_CHAT",
+		2: "EVENT_SCOPE_ACCOUNT",
+	}
+	EventScope_value = map[string]int32{
+		"EVENT_SCOPE_UNSPECIFIED": 0,
+		"EVENT_SCOPE_CHAT":        1,
+		"EVENT_SCOPE_ACCOUNT":     2,
+	}
+)
+
+func (x EventScope) Enum() *EventScope {
+	p := new(EventScope)
+	*p = x
+	return p
+}
+
+func (x EventScope) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (EventScope) Descriptor() protoreflect.EnumDescriptor {
+	return file_alonabot_v1_adapter_proto_enumTypes[1].Descriptor()
+}
+
+func (EventScope) Type() protoreflect.EnumType {
+	return &file_alonabot_v1_adapter_proto_enumTypes[1]
+}
+
+func (x EventScope) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use EventScope.Descriptor instead.
+func (EventScope) EnumDescriptor() ([]byte, []int) {
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{1}
+}
+
 // ActionScope 指定动作需要会话还是只需要账号实例。
 type ActionScope int32
 
@@ -104,11 +154,11 @@ func (x ActionScope) String() string {
 }
 
 func (ActionScope) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_adapter_proto_enumTypes[1].Descriptor()
+	return file_alonabot_v1_adapter_proto_enumTypes[2].Descriptor()
 }
 
 func (ActionScope) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_adapter_proto_enumTypes[1]
+	return &file_alonabot_v1_adapter_proto_enumTypes[2]
 }
 
 func (x ActionScope) Number() protoreflect.EnumNumber {
@@ -117,7 +167,7 @@ func (x ActionScope) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ActionScope.Descriptor instead.
 func (ActionScope) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{1}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{2}
 }
 
 // AdapterDescriptor 声明安装包提供的平台能力、片段、权限、扩展事件与动作。
@@ -232,7 +282,10 @@ type ExtensionDeclaration struct {
 	// 可选的扩展用途说明。
 	Description string `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
 	// 可选的原始载荷 JSON 例子；存在时按 schema_json 校验。
-	ExampleJson   string `protobuf:"bytes,5,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	ExampleJson string `protobuf:"bytes,5,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	// 方向分开声明；注册时至少有一个方向。
+	Inbound       bool `protobuf:"varint,6,opt,name=inbound,proto3" json:"inbound,omitempty"`
+	Outbound      bool `protobuf:"varint,7,opt,name=outbound,proto3" json:"outbound,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -300,6 +353,20 @@ func (x *ExtensionDeclaration) GetExampleJson() string {
 		return x.ExampleJson
 	}
 	return ""
+}
+
+func (x *ExtensionDeclaration) GetInbound() bool {
+	if x != nil {
+		return x.Inbound
+	}
+	return false
+}
+
+func (x *ExtensionDeclaration) GetOutbound() bool {
+	if x != nil {
+		return x.Outbound
+	}
+	return false
 }
 
 // PermissionDeclaration 声明平台权限及其隐含关系。
@@ -370,9 +437,10 @@ func (x *PermissionDeclaration) GetLabelKey() string {
 type EventDeclaration struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 完整事件名，带本 Adapter 的 ID 前缀。
-	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Version       uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	SchemaJson    string `protobuf:"bytes,3,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	Name          string     `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Version       uint32     `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	SchemaJson    string     `protobuf:"bytes,3,opt,name=schema_json,json=schemaJson,proto3" json:"schema_json,omitempty"`
+	Scope         EventScope `protobuf:"varint,4,opt,name=scope,proto3,enum=alonabot.v1.EventScope" json:"scope,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -426,6 +494,13 @@ func (x *EventDeclaration) GetSchemaJson() string {
 		return x.SchemaJson
 	}
 	return ""
+}
+
+func (x *EventDeclaration) GetScope() EventScope {
+	if x != nil {
+		return x.Scope
+	}
+	return EventScope_EVENT_SCOPE_UNSPECIFIED
 }
 
 // AdapterInstanceStartRequest 下发实例配置与已持久化游标。
@@ -727,14 +802,16 @@ func (x *AdapterSendRequest) GetInstanceGeneration() uint64 {
 	return 0
 }
 
-// AdapterDeliverRequest 交付实例事件及交付后的游标。
+// AdapterDeliverRequest 交付一次平台更新产生的有序事件。
 type AdapterDeliverRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Event         *Event                 `protobuf:"bytes,2,opt,name=event,proto3" json:"event,omitempty"`
-	Cursor        []byte                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Events     []*Event               `protobuf:"bytes,4,rep,name=events,proto3" json:"events,omitempty"`
+	// 省略时保留已保存的游标；存在的空值清除游标。
+	UpdateCursor       []byte `protobuf:"bytes,5,opt,name=update_cursor,json=updateCursor,proto3,oneof" json:"update_cursor,omitempty"`
+	InstanceGeneration uint64 `protobuf:"varint,6,opt,name=instance_generation,json=instanceGeneration,proto3" json:"instance_generation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AdapterDeliverRequest) Reset() {
@@ -774,24 +851,31 @@ func (x *AdapterDeliverRequest) GetInstanceId() string {
 	return ""
 }
 
-func (x *AdapterDeliverRequest) GetEvent() *Event {
+func (x *AdapterDeliverRequest) GetEvents() []*Event {
 	if x != nil {
-		return x.Event
+		return x.Events
 	}
 	return nil
 }
 
-func (x *AdapterDeliverRequest) GetCursor() []byte {
+func (x *AdapterDeliverRequest) GetUpdateCursor() []byte {
 	if x != nil {
-		return x.Cursor
+		return x.UpdateCursor
 	}
 	return nil
 }
 
-// AdapterDeliverResponse 报告 Core 是否接纳事件。
+func (x *AdapterDeliverRequest) GetInstanceGeneration() uint64 {
+	if x != nil {
+		return x.InstanceGeneration
+	}
+	return 0
+}
+
+// AdapterDeliverResponse 按输入顺序报告各事件是否入队。
 type AdapterDeliverResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	Admissions    []bool                 `protobuf:"varint,2,rep,packed,name=admissions,proto3" json:"admissions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -826,20 +910,21 @@ func (*AdapterDeliverResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *AdapterDeliverResponse) GetAccepted() bool {
+func (x *AdapterDeliverResponse) GetAdmissions() []bool {
 	if x != nil {
-		return x.Accepted
+		return x.Admissions
 	}
-	return false
+	return nil
 }
 
 // AdapterCursorRequest 保存没有事件时推进的游标。
 type AdapterCursorRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	Cursor        []byte                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId         string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	Cursor             []byte                 `protobuf:"bytes,2,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	InstanceGeneration uint64                 `protobuf:"varint,3,opt,name=instance_generation,json=instanceGeneration,proto3" json:"instance_generation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AdapterCursorRequest) Reset() {
@@ -886,6 +971,13 @@ func (x *AdapterCursorRequest) GetCursor() []byte {
 	return nil
 }
 
+func (x *AdapterCursorRequest) GetInstanceGeneration() uint64 {
+	if x != nil {
+		return x.InstanceGeneration
+	}
+	return 0
+}
+
 // AdapterCursorResponse 确认游标已持久化。
 type AdapterCursorResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -925,12 +1017,13 @@ func (*AdapterCursorResponse) Descriptor() ([]byte, []int) {
 
 // AdapterStatusRequest 报告实例致命错误。
 type AdapterStatusRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	InstanceId    string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
-	State         AdapterInstanceState   `protobuf:"varint,2,opt,name=state,proto3,enum=alonabot.v1.AdapterInstanceState" json:"state,omitempty"`
-	SafeError     *ErrorInfo             `protobuf:"bytes,3,opt,name=safe_error,json=safeError,proto3" json:"safe_error,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	InstanceId         string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
+	State              AdapterInstanceState   `protobuf:"varint,2,opt,name=state,proto3,enum=alonabot.v1.AdapterInstanceState" json:"state,omitempty"`
+	SafeError          *ErrorInfo             `protobuf:"bytes,3,opt,name=safe_error,json=safeError,proto3" json:"safe_error,omitempty"`
+	InstanceGeneration uint64                 `protobuf:"varint,4,opt,name=instance_generation,json=instanceGeneration,proto3" json:"instance_generation,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AdapterStatusRequest) Reset() {
@@ -982,6 +1075,13 @@ func (x *AdapterStatusRequest) GetSafeError() *ErrorInfo {
 		return x.SafeError
 	}
 	return nil
+}
+
+func (x *AdapterStatusRequest) GetInstanceGeneration() uint64 {
+	if x != nil {
+		return x.InstanceGeneration
+	}
+	return 0
 }
 
 // AdapterStatusResponse 确认实例故障已处理。
@@ -1314,6 +1414,9 @@ type ActionDeclaration struct {
 	Scope            ActionScope            `protobuf:"varint,3,opt,name=scope,proto3,enum=alonabot.v1.ActionScope" json:"scope,omitempty"`
 	ParamsSchemaJson string                 `protobuf:"bytes,4,opt,name=params_schema_json,json=paramsSchemaJson,proto3" json:"params_schema_json,omitempty"`
 	ResultSchemaJson string                 `protobuf:"bytes,5,opt,name=result_schema_json,json=resultSchemaJson,proto3" json:"result_schema_json,omitempty"`
+	Description      string                 `protobuf:"bytes,6,opt,name=description,proto3" json:"description,omitempty"`
+	ExampleJson      string                 `protobuf:"bytes,7,opt,name=example_json,json=exampleJson,proto3" json:"example_json,omitempty"`
+	Effect           ToolEffect             `protobuf:"varint,8,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1383,6 +1486,244 @@ func (x *ActionDeclaration) GetResultSchemaJson() string {
 	return ""
 }
 
+func (x *ActionDeclaration) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *ActionDeclaration) GetExampleJson() string {
+	if x != nil {
+		return x.ExampleJson
+	}
+	return ""
+}
+
+func (x *ActionDeclaration) GetEffect() ToolEffect {
+	if x != nil {
+		return x.Effect
+	}
+	return ToolEffect_TOOL_EFFECT_UNSPECIFIED
+}
+
+// AdapterDiscoverRequest 查询一个会话或一个账号；无显式目标时跟随父调用。
+type AdapterDiscoverRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	To                *Target                `protobuf:"bytes,1,opt,name=to,proto3" json:"to,omitempty"`
+	AdapterInstanceId string                 `protobuf:"bytes,2,opt,name=adapter_instance_id,json=adapterInstanceId,proto3" json:"adapter_instance_id,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AdapterDiscoverRequest) Reset() {
+	*x = AdapterDiscoverRequest{}
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdapterDiscoverRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdapterDiscoverRequest) ProtoMessage() {}
+
+func (x *AdapterDiscoverRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdapterDiscoverRequest.ProtoReflect.Descriptor instead.
+func (*AdapterDiscoverRequest) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *AdapterDiscoverRequest) GetTo() *Target {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverRequest) GetAdapterInstanceId() string {
+	if x != nil {
+		return x.AdapterInstanceId
+	}
+	return ""
+}
+
+// DiscoveredAction 区分冻结声明、账号支持、会话可用性和当前策略。
+type DiscoveredAction struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Declaration   *ActionDeclaration     `protobuf:"bytes,1,opt,name=declaration,proto3" json:"declaration,omitempty"`
+	Support       SupportStatus          `protobuf:"varint,2,opt,name=support,proto3,enum=alonabot.v1.SupportStatus" json:"support,omitempty"`
+	Availability  SupportStatus          `protobuf:"varint,3,opt,name=availability,proto3,enum=alonabot.v1.SupportStatus" json:"availability,omitempty"`
+	Policy        ToolPolicy             `protobuf:"varint,4,opt,name=policy,proto3,enum=alonabot.v1.ToolPolicy" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoveredAction) Reset() {
+	*x = DiscoveredAction{}
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoveredAction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoveredAction) ProtoMessage() {}
+
+func (x *DiscoveredAction) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoveredAction.ProtoReflect.Descriptor instead.
+func (*DiscoveredAction) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *DiscoveredAction) GetDeclaration() *ActionDeclaration {
+	if x != nil {
+		return x.Declaration
+	}
+	return nil
+}
+
+func (x *DiscoveredAction) GetSupport() SupportStatus {
+	if x != nil {
+		return x.Support
+	}
+	return SupportStatus_SUPPORT_STATUS_UNSPECIFIED
+}
+
+func (x *DiscoveredAction) GetAvailability() SupportStatus {
+	if x != nil {
+		return x.Availability
+	}
+	return SupportStatus_SUPPORT_STATUS_UNSPECIFIED
+}
+
+func (x *DiscoveredAction) GetPolicy() ToolPolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return ToolPolicy_TOOL_POLICY_UNSPECIFIED
+}
+
+// AdapterDiscoverResponse 仅包含本次调用者可访问的实例快照。
+type AdapterDiscoverResponse struct {
+	state       protoimpl.MessageState   `protogen:"open.v1"`
+	Target      *Target                  `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	Actions     []*DiscoveredAction      `protobuf:"bytes,2,rep,name=actions,proto3" json:"actions,omitempty"`
+	Messages    *MessageDescription      `protobuf:"bytes,3,opt,name=messages,proto3" json:"messages,omitempty"`
+	Events      []*EventDeclaration      `protobuf:"bytes,4,rep,name=events,proto3" json:"events,omitempty"`
+	Permissions []*PermissionDeclaration `protobuf:"bytes,5,rep,name=permissions,proto3" json:"permissions,omitempty"`
+	// 不可发送的只收格式不出现在 messages 中。
+	Extensions []*ExtensionDeclaration `protobuf:"bytes,6,rep,name=extensions,proto3" json:"extensions,omitempty"`
+	// Core 当前登记代次；绑定客户端在后续执行时回传，不能复用被替换的账号。
+	RegistryEpoch uint64 `protobuf:"varint,7,opt,name=registry_epoch,json=registryEpoch,proto3" json:"registry_epoch,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdapterDiscoverResponse) Reset() {
+	*x = AdapterDiscoverResponse{}
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdapterDiscoverResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdapterDiscoverResponse) ProtoMessage() {}
+
+func (x *AdapterDiscoverResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdapterDiscoverResponse.ProtoReflect.Descriptor instead.
+func (*AdapterDiscoverResponse) Descriptor() ([]byte, []int) {
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *AdapterDiscoverResponse) GetTarget() *Target {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetActions() []*DiscoveredAction {
+	if x != nil {
+		return x.Actions
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetMessages() *MessageDescription {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetEvents() []*EventDeclaration {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetPermissions() []*PermissionDeclaration {
+	if x != nil {
+		return x.Permissions
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetExtensions() []*ExtensionDeclaration {
+	if x != nil {
+		return x.Extensions
+	}
+	return nil
+}
+
+func (x *AdapterDiscoverResponse) GetRegistryEpoch() uint64 {
+	if x != nil {
+		return x.RegistryEpoch
+	}
+	return 0
+}
+
 // ActionRequest 向 Core 提交动作；to 与 adapter_instance_id 互斥。
 type ActionRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
@@ -1393,13 +1734,17 @@ type ActionRequest struct {
 	ParamsJson        string                 `protobuf:"bytes,5,opt,name=params_json,json=paramsJson,proto3" json:"params_json,omitempty"`
 	// 仅绑定 Handler 的客户端设置；按声明范围选择可信默认会话或账号。
 	UseDefaultTarget bool `protobuf:"varint,6,opt,name=use_default_target,json=useDefaultTarget,proto3" json:"use_default_target,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 显式选择会话后，按声明决定是否只向已核准的实例发起账号动作。
+	ResolveScope    bool   `protobuf:"varint,7,opt,name=resolve_scope,json=resolveScope,proto3" json:"resolve_scope,omitempty"`
+	RegistryEpoch   uint64 `protobuf:"varint,8,opt,name=registry_epoch,json=registryEpoch,proto3" json:"registry_epoch,omitempty"`
+	ExpectedAccount string `protobuf:"bytes,9,opt,name=expected_account,json=expectedAccount,proto3" json:"expected_account,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ActionRequest) Reset() {
 	*x = ActionRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[20]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1411,7 +1756,7 @@ func (x *ActionRequest) String() string {
 func (*ActionRequest) ProtoMessage() {}
 
 func (x *ActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[20]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1424,7 +1769,7 @@ func (x *ActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionRequest.ProtoReflect.Descriptor instead.
 func (*ActionRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{20}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ActionRequest) GetTo() *Target {
@@ -1469,6 +1814,27 @@ func (x *ActionRequest) GetUseDefaultTarget() bool {
 	return false
 }
 
+func (x *ActionRequest) GetResolveScope() bool {
+	if x != nil {
+		return x.ResolveScope
+	}
+	return false
+}
+
+func (x *ActionRequest) GetRegistryEpoch() uint64 {
+	if x != nil {
+		return x.RegistryEpoch
+	}
+	return 0
+}
+
+func (x *ActionRequest) GetExpectedAccount() string {
+	if x != nil {
+		return x.ExpectedAccount
+	}
+	return ""
+}
+
 // ActionResponse 保留平台返回的 JSON 原文，可以与安全错误同时返回。
 type ActionResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1479,7 +1845,7 @@ type ActionResponse struct {
 
 func (x *ActionResponse) Reset() {
 	*x = ActionResponse{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[21]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1491,7 +1857,7 @@ func (x *ActionResponse) String() string {
 func (*ActionResponse) ProtoMessage() {}
 
 func (x *ActionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[21]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1504,7 +1870,7 @@ func (x *ActionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActionResponse.ProtoReflect.Descriptor instead.
 func (*ActionResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{21}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ActionResponse) GetResultJson() string {
@@ -1529,7 +1895,7 @@ type AdapterActionRequest struct {
 
 func (x *AdapterActionRequest) Reset() {
 	*x = AdapterActionRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[22]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1541,7 +1907,7 @@ func (x *AdapterActionRequest) String() string {
 func (*AdapterActionRequest) ProtoMessage() {}
 
 func (x *AdapterActionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[22]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1554,7 +1920,7 @@ func (x *AdapterActionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterActionRequest.ProtoReflect.Descriptor instead.
 func (*AdapterActionRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{22}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *AdapterActionRequest) GetInstanceId() string {
@@ -1611,7 +1977,7 @@ type MediaURLRequest struct {
 
 func (x *MediaURLRequest) Reset() {
 	*x = MediaURLRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[23]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1623,7 +1989,7 @@ func (x *MediaURLRequest) String() string {
 func (*MediaURLRequest) ProtoMessage() {}
 
 func (x *MediaURLRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[23]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1636,7 +2002,7 @@ func (x *MediaURLRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaURLRequest.ProtoReflect.Descriptor instead.
 func (*MediaURLRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{23}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *MediaURLRequest) GetToken() string {
@@ -1664,7 +2030,7 @@ type MediaURLResponse struct {
 
 func (x *MediaURLResponse) Reset() {
 	*x = MediaURLResponse{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[24]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1676,7 +2042,7 @@ func (x *MediaURLResponse) String() string {
 func (*MediaURLResponse) ProtoMessage() {}
 
 func (x *MediaURLResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[24]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1689,7 +2055,7 @@ func (x *MediaURLResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaURLResponse.ProtoReflect.Descriptor instead.
 func (*MediaURLResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{24}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *MediaURLResponse) GetUrl() string {
@@ -1717,7 +2083,7 @@ type CommandMenuItem struct {
 
 func (x *CommandMenuItem) Reset() {
 	*x = CommandMenuItem{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[25]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1729,7 +2095,7 @@ func (x *CommandMenuItem) String() string {
 func (*CommandMenuItem) ProtoMessage() {}
 
 func (x *CommandMenuItem) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[25]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1742,7 +2108,7 @@ func (x *CommandMenuItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuItem.ProtoReflect.Descriptor instead.
 func (*CommandMenuItem) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{25}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CommandMenuItem) GetName() string {
@@ -1771,7 +2137,7 @@ type AdapterCommandsSyncRequest struct {
 
 func (x *AdapterCommandsSyncRequest) Reset() {
 	*x = AdapterCommandsSyncRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[26]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1783,7 +2149,7 @@ func (x *AdapterCommandsSyncRequest) String() string {
 func (*AdapterCommandsSyncRequest) ProtoMessage() {}
 
 func (x *AdapterCommandsSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[26]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1796,7 +2162,7 @@ func (x *AdapterCommandsSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterCommandsSyncRequest.ProtoReflect.Descriptor instead.
 func (*AdapterCommandsSyncRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{26}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *AdapterCommandsSyncRequest) GetInstanceId() string {
@@ -1829,7 +2195,7 @@ type AdapterCommandsSyncResponse struct {
 
 func (x *AdapterCommandsSyncResponse) Reset() {
 	*x = AdapterCommandsSyncResponse{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[27]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1841,7 +2207,7 @@ func (x *AdapterCommandsSyncResponse) String() string {
 func (*AdapterCommandsSyncResponse) ProtoMessage() {}
 
 func (x *AdapterCommandsSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[27]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1854,7 +2220,7 @@ func (x *AdapterCommandsSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterCommandsSyncResponse.ProtoReflect.Descriptor instead.
 func (*AdapterCommandsSyncResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{27}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{30}
 }
 
 // CommandMenuConfig 由 Adapter 实例报告菜单模式，Core 无需解析平台配置。
@@ -1868,7 +2234,7 @@ type CommandMenuConfig struct {
 
 func (x *CommandMenuConfig) Reset() {
 	*x = CommandMenuConfig{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[28]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1880,7 +2246,7 @@ func (x *CommandMenuConfig) String() string {
 func (*CommandMenuConfig) ProtoMessage() {}
 
 func (x *CommandMenuConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[28]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1893,7 +2259,7 @@ func (x *CommandMenuConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuConfig.ProtoReflect.Descriptor instead.
 func (*CommandMenuConfig) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{28}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CommandMenuConfig) GetAutoSyncCommands() bool {
@@ -1924,7 +2290,7 @@ type CommandMenuScope struct {
 
 func (x *CommandMenuScope) Reset() {
 	*x = CommandMenuScope{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[29]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1936,7 +2302,7 @@ func (x *CommandMenuScope) String() string {
 func (*CommandMenuScope) ProtoMessage() {}
 
 func (x *CommandMenuScope) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[29]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1949,7 +2315,7 @@ func (x *CommandMenuScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuScope.ProtoReflect.Descriptor instead.
 func (*CommandMenuScope) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{29}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CommandMenuScope) GetType() string {
@@ -1984,7 +2350,7 @@ type CommandMenuEntry struct {
 
 func (x *CommandMenuEntry) Reset() {
 	*x = CommandMenuEntry{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[30]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1996,7 +2362,7 @@ func (x *CommandMenuEntry) String() string {
 func (*CommandMenuEntry) ProtoMessage() {}
 
 func (x *CommandMenuEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[30]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2009,7 +2375,7 @@ func (x *CommandMenuEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuEntry.ProtoReflect.Descriptor instead.
 func (*CommandMenuEntry) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{30}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CommandMenuEntry) GetName() string {
@@ -2038,7 +2404,7 @@ type CommandMenu struct {
 
 func (x *CommandMenu) Reset() {
 	*x = CommandMenu{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[31]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2050,7 +2416,7 @@ func (x *CommandMenu) String() string {
 func (*CommandMenu) ProtoMessage() {}
 
 func (x *CommandMenu) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[31]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2063,7 +2429,7 @@ func (x *CommandMenu) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenu.ProtoReflect.Descriptor instead.
 func (*CommandMenu) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{31}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CommandMenu) GetScope() *CommandMenuScope {
@@ -2100,7 +2466,7 @@ type CommandMenuRequest struct {
 
 func (x *CommandMenuRequest) Reset() {
 	*x = CommandMenuRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[32]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2112,7 +2478,7 @@ func (x *CommandMenuRequest) String() string {
 func (*CommandMenuRequest) ProtoMessage() {}
 
 func (x *CommandMenuRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[32]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2125,7 +2491,7 @@ func (x *CommandMenuRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuRequest.ProtoReflect.Descriptor instead.
 func (*CommandMenuRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{32}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *CommandMenuRequest) GetInstanceId() string {
@@ -2169,7 +2535,7 @@ type CommandMenuPosition struct {
 
 func (x *CommandMenuPosition) Reset() {
 	*x = CommandMenuPosition{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[33]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2181,7 +2547,7 @@ func (x *CommandMenuPosition) String() string {
 func (*CommandMenuPosition) ProtoMessage() {}
 
 func (x *CommandMenuPosition) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[33]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2194,7 +2560,7 @@ func (x *CommandMenuPosition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuPosition.ProtoReflect.Descriptor instead.
 func (*CommandMenuPosition) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{33}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *CommandMenuPosition) GetScope() *CommandMenuScope {
@@ -2239,7 +2605,7 @@ type CommandMenuResponse struct {
 
 func (x *CommandMenuResponse) Reset() {
 	*x = CommandMenuResponse{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[34]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2251,7 +2617,7 @@ func (x *CommandMenuResponse) String() string {
 func (*CommandMenuResponse) ProtoMessage() {}
 
 func (x *CommandMenuResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[34]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2264,7 +2630,7 @@ func (x *CommandMenuResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommandMenuResponse.ProtoReflect.Descriptor instead.
 func (*CommandMenuResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{34}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CommandMenuResponse) GetCommands() []*CommandMenuEntry {
@@ -2315,7 +2681,7 @@ type AdapterReadNodesRequest struct {
 
 func (x *AdapterReadNodesRequest) Reset() {
 	*x = AdapterReadNodesRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[35]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2327,7 +2693,7 @@ func (x *AdapterReadNodesRequest) String() string {
 func (*AdapterReadNodesRequest) ProtoMessage() {}
 
 func (x *AdapterReadNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[35]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2340,7 +2706,7 @@ func (x *AdapterReadNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterReadNodesRequest.ProtoReflect.Descriptor instead.
 func (*AdapterReadNodesRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{35}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AdapterReadNodesRequest) GetInstanceId() string {
@@ -2382,7 +2748,7 @@ type AdapterOperationsRequest struct {
 
 func (x *AdapterOperationsRequest) Reset() {
 	*x = AdapterOperationsRequest{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[36]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2394,7 +2760,7 @@ func (x *AdapterOperationsRequest) String() string {
 func (*AdapterOperationsRequest) ProtoMessage() {}
 
 func (x *AdapterOperationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[36]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2407,7 +2773,7 @@ func (x *AdapterOperationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterOperationsRequest.ProtoReflect.Descriptor instead.
 func (*AdapterOperationsRequest) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{36}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *AdapterOperationsRequest) GetInstanceId() string {
@@ -2434,7 +2800,7 @@ type AdapterOperationsResponse struct {
 
 func (x *AdapterOperationsResponse) Reset() {
 	*x = AdapterOperationsResponse{}
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[37]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2446,7 +2812,7 @@ func (x *AdapterOperationsResponse) String() string {
 func (*AdapterOperationsResponse) ProtoMessage() {}
 
 func (x *AdapterOperationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_alonabot_v1_adapter_proto_msgTypes[37]
+	mi := &file_alonabot_v1_adapter_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2459,7 +2825,7 @@ func (x *AdapterOperationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdapterOperationsResponse.ProtoReflect.Descriptor instead.
 func (*AdapterOperationsResponse) Descriptor() ([]byte, []int) {
-	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{37}
+	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *AdapterOperationsResponse) GetOperations() []*ActionDeclaration {
@@ -2473,7 +2839,7 @@ var File_alonabot_v1_adapter_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\n" +
-	"\x19alonabot/v1/adapter.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\x1a\x18alonabot/v1/errors.proto\"\x82\x04\n" +
+	"\x19alonabot/v1/adapter.proto\x12\valonabot.v1\x1a\x1aalonabot/v1/identity.proto\x1a\x19alonabot/v1/message.proto\x1a\x18alonabot/v1/errors.proto\x1a\x16alonabot/v1/tool.proto\"\x82\x04\n" +
 	"\x11AdapterDescriptor\x12\x1d\n" +
 	"\n" +
 	"adapter_id\x18\x01 \x01(\tR\tadapterId\x12;\n" +
@@ -2485,23 +2851,26 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x06events\x18\x05 \x03(\v2\x1d.alonabot.v1.EventDeclarationR\x06events\x128\n" +
 	"\aactions\x18\x06 \x03(\v2\x1e.alonabot.v1.ActionDeclarationR\aactions\x12C\n" +
 	"\x0fmessage_formats\x18\a \x03(\v2\x1a.alonabot.v1.MessageFormatR\x0emessageFormats\x12R\n" +
-	"\x14message_combinations\x18\b \x03(\v2\x1f.alonabot.v1.MessageCombinationR\x13messageCombinations\"\xaa\x01\n" +
+	"\x14message_combinations\x18\b \x03(\v2\x1f.alonabot.v1.MessageCombinationR\x13messageCombinations\"\xe0\x01\n" +
 	"\x14ExtensionDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12\x1f\n" +
 	"\vschema_json\x18\x03 \x01(\tR\n" +
 	"schemaJson\x12 \n" +
 	"\vdescription\x18\x04 \x01(\tR\vdescription\x12!\n" +
-	"\fexample_json\x18\x05 \x01(\tR\vexampleJson\"b\n" +
+	"\fexample_json\x18\x05 \x01(\tR\vexampleJson\x12\x18\n" +
+	"\ainbound\x18\x06 \x01(\bR\ainbound\x12\x1a\n" +
+	"\boutbound\x18\a \x01(\bR\boutbound\"b\n" +
 	"\x15PermissionDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aimplies\x18\x02 \x03(\tR\aimplies\x12\x1b\n" +
-	"\tlabel_key\x18\x03 \x01(\tR\blabelKey\"a\n" +
+	"\tlabel_key\x18\x03 \x01(\tR\blabelKey\"\x90\x01\n" +
 	"\x10EventDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12\x1f\n" +
 	"\vschema_json\x18\x03 \x01(\tR\n" +
-	"schemaJson\"\xa8\x01\n" +
+	"schemaJson\x12-\n" +
+	"\x05scope\x18\x04 \x01(\x0e2\x17.alonabot.v1.EventScopeR\x05scope\"\xa8\x01\n" +
 	"\x1bAdapterInstanceStartRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x1f\n" +
@@ -2527,25 +2896,31 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"instanceId\x12+\n" +
 	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x12/\n" +
 	"\x05chain\x18\x03 \x01(\v2\x19.alonabot.v1.MessageChainR\x05chain\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"z\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xec\x01\n" +
 	"\x15AdapterDeliverRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
-	"instanceId\x12(\n" +
-	"\x05event\x18\x02 \x01(\v2\x12.alonabot.v1.EventR\x05event\x12\x16\n" +
-	"\x06cursor\x18\x03 \x01(\fR\x06cursor\"4\n" +
-	"\x16AdapterDeliverResponse\x12\x1a\n" +
-	"\baccepted\x18\x01 \x01(\bR\baccepted\"O\n" +
+	"instanceId\x12*\n" +
+	"\x06events\x18\x04 \x03(\v2\x12.alonabot.v1.EventR\x06events\x12(\n" +
+	"\rupdate_cursor\x18\x05 \x01(\fH\x00R\fupdateCursor\x88\x01\x01\x12/\n" +
+	"\x13instance_generation\x18\x06 \x01(\x04R\x12instanceGenerationB\x10\n" +
+	"\x0e_update_cursorJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x05eventR\x06cursor\"H\n" +
+	"\x16AdapterDeliverResponse\x12\x1e\n" +
+	"\n" +
+	"admissions\x18\x02 \x03(\bR\n" +
+	"admissionsJ\x04\b\x01\x10\x02R\baccepted\"\x80\x01\n" +
 	"\x14AdapterCursorRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\fR\x06cursor\"\x17\n" +
-	"\x15AdapterCursorResponse\"\xa7\x01\n" +
+	"\x06cursor\x18\x02 \x01(\fR\x06cursor\x12/\n" +
+	"\x13instance_generation\x18\x03 \x01(\x04R\x12instanceGeneration\"\x17\n" +
+	"\x15AdapterCursorResponse\"\xd8\x01\n" +
 	"\x14AdapterStatusRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
 	"instanceId\x127\n" +
 	"\x05state\x18\x02 \x01(\x0e2!.alonabot.v1.AdapterInstanceStateR\x05state\x125\n" +
 	"\n" +
-	"safe_error\x18\x03 \x01(\v2\x16.alonabot.v1.ErrorInfoR\tsafeError\"\x17\n" +
+	"safe_error\x18\x03 \x01(\v2\x16.alonabot.v1.ErrorInfoR\tsafeError\x12/\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\x17\n" +
 	"\x15AdapterStatusResponse\"\xb4\x01\n" +
 	"\x17AdapterMediaReadRequest\x12\x1f\n" +
 	"\vinstance_id\x18\x01 \x01(\tR\n" +
@@ -2571,13 +2946,34 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"instanceId\x12+\n" +
 	"\x06target\x18\x02 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x120\n" +
 	"\x14platform_message_ids\x18\x03 \x03(\tR\x12platformMessageIds\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xcd\x01\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xc3\x02\n" +
 	"\x11ActionDeclaration\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\rR\aversion\x12.\n" +
 	"\x05scope\x18\x03 \x01(\x0e2\x18.alonabot.v1.ActionScopeR\x05scope\x12,\n" +
 	"\x12params_schema_json\x18\x04 \x01(\tR\x10paramsSchemaJson\x12,\n" +
-	"\x12result_schema_json\x18\x05 \x01(\tR\x10resultSchemaJson\"\xe1\x01\n" +
+	"\x12result_schema_json\x18\x05 \x01(\tR\x10resultSchemaJson\x12 \n" +
+	"\vdescription\x18\x06 \x01(\tR\vdescription\x12!\n" +
+	"\fexample_json\x18\a \x01(\tR\vexampleJson\x12/\n" +
+	"\x06effect\x18\b \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\"m\n" +
+	"\x16AdapterDiscoverRequest\x12#\n" +
+	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12.\n" +
+	"\x13adapter_instance_id\x18\x02 \x01(\tR\x11adapterInstanceId\"\xfb\x01\n" +
+	"\x10DiscoveredAction\x12@\n" +
+	"\vdeclaration\x18\x01 \x01(\v2\x1e.alonabot.v1.ActionDeclarationR\vdeclaration\x124\n" +
+	"\asupport\x18\x02 \x01(\x0e2\x1a.alonabot.v1.SupportStatusR\asupport\x12>\n" +
+	"\favailability\x18\x03 \x01(\x0e2\x1a.alonabot.v1.SupportStatusR\favailability\x12/\n" +
+	"\x06policy\x18\x04 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\x06policy\"\xa3\x03\n" +
+	"\x17AdapterDiscoverResponse\x12+\n" +
+	"\x06target\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x06target\x127\n" +
+	"\aactions\x18\x02 \x03(\v2\x1d.alonabot.v1.DiscoveredActionR\aactions\x12;\n" +
+	"\bmessages\x18\x03 \x01(\v2\x1f.alonabot.v1.MessageDescriptionR\bmessages\x125\n" +
+	"\x06events\x18\x04 \x03(\v2\x1d.alonabot.v1.EventDeclarationR\x06events\x12D\n" +
+	"\vpermissions\x18\x05 \x03(\v2\".alonabot.v1.PermissionDeclarationR\vpermissions\x12A\n" +
+	"\n" +
+	"extensions\x18\x06 \x03(\v2!.alonabot.v1.ExtensionDeclarationR\n" +
+	"extensions\x12%\n" +
+	"\x0eregistry_epoch\x18\a \x01(\x04R\rregistryEpoch\"\xd8\x02\n" +
 	"\rActionRequest\x12#\n" +
 	"\x02to\x18\x01 \x01(\v2\x13.alonabot.v1.TargetR\x02to\x12.\n" +
 	"\x13adapter_instance_id\x18\x02 \x01(\tR\x11adapterInstanceId\x12\x12\n" +
@@ -2585,7 +2981,10 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\aversion\x18\x04 \x01(\rR\aversion\x12\x1f\n" +
 	"\vparams_json\x18\x05 \x01(\tR\n" +
 	"paramsJson\x12,\n" +
-	"\x12use_default_target\x18\x06 \x01(\bR\x10useDefaultTarget\"1\n" +
+	"\x12use_default_target\x18\x06 \x01(\bR\x10useDefaultTarget\x12#\n" +
+	"\rresolve_scope\x18\a \x01(\bR\fresolveScope\x12%\n" +
+	"\x0eregistry_epoch\x18\b \x01(\x04R\rregistryEpoch\x12)\n" +
+	"\x10expected_account\x18\t \x01(\tR\x0fexpectedAccount\"1\n" +
 	"\x0eActionResponse\x12\x1f\n" +
 	"\vresult_json\x18\x01 \x01(\tR\n" +
 	"resultJson\"\xe4\x01\n" +
@@ -2664,7 +3063,12 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"operations*a\n" +
 	"\x14AdapterInstanceState\x12&\n" +
 	"\"ADAPTER_INSTANCE_STATE_UNSPECIFIED\x10\x00\x12!\n" +
-	"\x1dADAPTER_INSTANCE_STATE_FAILED\x10\x01*\\\n" +
+	"\x1dADAPTER_INSTANCE_STATE_FAILED\x10\x01*X\n" +
+	"\n" +
+	"EventScope\x12\x1b\n" +
+	"\x17EVENT_SCOPE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10EVENT_SCOPE_CHAT\x10\x01\x12\x17\n" +
+	"\x13EVENT_SCOPE_ACCOUNT\x10\x02*\\\n" +
 	"\vActionScope\x12\x1c\n" +
 	"\x18ACTION_SCOPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11ACTION_SCOPE_CHAT\x10\x01\x12\x18\n" +
@@ -2682,97 +3086,118 @@ func file_alonabot_v1_adapter_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_adapter_proto_rawDescData
 }
 
-var file_alonabot_v1_adapter_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_alonabot_v1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 39)
+var file_alonabot_v1_adapter_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_alonabot_v1_adapter_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(AdapterInstanceState)(0),            // 0: alonabot.v1.AdapterInstanceState
-	(ActionScope)(0),                     // 1: alonabot.v1.ActionScope
-	(*AdapterDescriptor)(nil),            // 2: alonabot.v1.AdapterDescriptor
-	(*ExtensionDeclaration)(nil),         // 3: alonabot.v1.ExtensionDeclaration
-	(*PermissionDeclaration)(nil),        // 4: alonabot.v1.PermissionDeclaration
-	(*EventDeclaration)(nil),             // 5: alonabot.v1.EventDeclaration
-	(*AdapterInstanceStartRequest)(nil),  // 6: alonabot.v1.AdapterInstanceStartRequest
-	(*AdapterInstanceStartResponse)(nil), // 7: alonabot.v1.AdapterInstanceStartResponse
-	(*AdapterInstanceStopRequest)(nil),   // 8: alonabot.v1.AdapterInstanceStopRequest
-	(*AdapterInstanceStopResponse)(nil),  // 9: alonabot.v1.AdapterInstanceStopResponse
-	(*AdapterSendRequest)(nil),           // 10: alonabot.v1.AdapterSendRequest
-	(*AdapterDeliverRequest)(nil),        // 11: alonabot.v1.AdapterDeliverRequest
-	(*AdapterDeliverResponse)(nil),       // 12: alonabot.v1.AdapterDeliverResponse
-	(*AdapterCursorRequest)(nil),         // 13: alonabot.v1.AdapterCursorRequest
-	(*AdapterCursorResponse)(nil),        // 14: alonabot.v1.AdapterCursorResponse
-	(*AdapterStatusRequest)(nil),         // 15: alonabot.v1.AdapterStatusRequest
-	(*AdapterStatusResponse)(nil),        // 16: alonabot.v1.AdapterStatusResponse
-	(*AdapterMediaReadRequest)(nil),      // 17: alonabot.v1.AdapterMediaReadRequest
-	(*AdapterMediaReadResponse)(nil),     // 18: alonabot.v1.AdapterMediaReadResponse
-	(*AdapterEditRequest)(nil),           // 19: alonabot.v1.AdapterEditRequest
-	(*AdapterDeleteRequest)(nil),         // 20: alonabot.v1.AdapterDeleteRequest
-	(*ActionDeclaration)(nil),            // 21: alonabot.v1.ActionDeclaration
-	(*ActionRequest)(nil),                // 22: alonabot.v1.ActionRequest
-	(*ActionResponse)(nil),               // 23: alonabot.v1.ActionResponse
-	(*AdapterActionRequest)(nil),         // 24: alonabot.v1.AdapterActionRequest
-	(*MediaURLRequest)(nil),              // 25: alonabot.v1.MediaURLRequest
-	(*MediaURLResponse)(nil),             // 26: alonabot.v1.MediaURLResponse
-	(*CommandMenuItem)(nil),              // 27: alonabot.v1.CommandMenuItem
-	(*AdapterCommandsSyncRequest)(nil),   // 28: alonabot.v1.AdapterCommandsSyncRequest
-	(*AdapterCommandsSyncResponse)(nil),  // 29: alonabot.v1.AdapterCommandsSyncResponse
-	(*CommandMenuConfig)(nil),            // 30: alonabot.v1.CommandMenuConfig
-	(*CommandMenuScope)(nil),             // 31: alonabot.v1.CommandMenuScope
-	(*CommandMenuEntry)(nil),             // 32: alonabot.v1.CommandMenuEntry
-	(*CommandMenu)(nil),                  // 33: alonabot.v1.CommandMenu
-	(*CommandMenuRequest)(nil),           // 34: alonabot.v1.CommandMenuRequest
-	(*CommandMenuPosition)(nil),          // 35: alonabot.v1.CommandMenuPosition
-	(*CommandMenuResponse)(nil),          // 36: alonabot.v1.CommandMenuResponse
-	(*AdapterReadNodesRequest)(nil),      // 37: alonabot.v1.AdapterReadNodesRequest
-	(*AdapterOperationsRequest)(nil),     // 38: alonabot.v1.AdapterOperationsRequest
-	(*AdapterOperationsResponse)(nil),    // 39: alonabot.v1.AdapterOperationsResponse
-	nil,                                  // 40: alonabot.v1.CommandMenuItem.DescriptionsEntry
-	(*Capability)(nil),                   // 41: alonabot.v1.Capability
-	(*MessageFormat)(nil),                // 42: alonabot.v1.MessageFormat
-	(*MessageCombination)(nil),           // 43: alonabot.v1.MessageCombination
-	(*Target)(nil),                       // 44: alonabot.v1.Target
-	(*MessageChain)(nil),                 // 45: alonabot.v1.MessageChain
-	(*Event)(nil),                        // 46: alonabot.v1.Event
-	(*ErrorInfo)(nil),                    // 47: alonabot.v1.ErrorInfo
-	(*ForwardSegment)(nil),               // 48: alonabot.v1.ForwardSegment
+	(EventScope)(0),                      // 1: alonabot.v1.EventScope
+	(ActionScope)(0),                     // 2: alonabot.v1.ActionScope
+	(*AdapterDescriptor)(nil),            // 3: alonabot.v1.AdapterDescriptor
+	(*ExtensionDeclaration)(nil),         // 4: alonabot.v1.ExtensionDeclaration
+	(*PermissionDeclaration)(nil),        // 5: alonabot.v1.PermissionDeclaration
+	(*EventDeclaration)(nil),             // 6: alonabot.v1.EventDeclaration
+	(*AdapterInstanceStartRequest)(nil),  // 7: alonabot.v1.AdapterInstanceStartRequest
+	(*AdapterInstanceStartResponse)(nil), // 8: alonabot.v1.AdapterInstanceStartResponse
+	(*AdapterInstanceStopRequest)(nil),   // 9: alonabot.v1.AdapterInstanceStopRequest
+	(*AdapterInstanceStopResponse)(nil),  // 10: alonabot.v1.AdapterInstanceStopResponse
+	(*AdapterSendRequest)(nil),           // 11: alonabot.v1.AdapterSendRequest
+	(*AdapterDeliverRequest)(nil),        // 12: alonabot.v1.AdapterDeliverRequest
+	(*AdapterDeliverResponse)(nil),       // 13: alonabot.v1.AdapterDeliverResponse
+	(*AdapterCursorRequest)(nil),         // 14: alonabot.v1.AdapterCursorRequest
+	(*AdapterCursorResponse)(nil),        // 15: alonabot.v1.AdapterCursorResponse
+	(*AdapterStatusRequest)(nil),         // 16: alonabot.v1.AdapterStatusRequest
+	(*AdapterStatusResponse)(nil),        // 17: alonabot.v1.AdapterStatusResponse
+	(*AdapterMediaReadRequest)(nil),      // 18: alonabot.v1.AdapterMediaReadRequest
+	(*AdapterMediaReadResponse)(nil),     // 19: alonabot.v1.AdapterMediaReadResponse
+	(*AdapterEditRequest)(nil),           // 20: alonabot.v1.AdapterEditRequest
+	(*AdapterDeleteRequest)(nil),         // 21: alonabot.v1.AdapterDeleteRequest
+	(*ActionDeclaration)(nil),            // 22: alonabot.v1.ActionDeclaration
+	(*AdapterDiscoverRequest)(nil),       // 23: alonabot.v1.AdapterDiscoverRequest
+	(*DiscoveredAction)(nil),             // 24: alonabot.v1.DiscoveredAction
+	(*AdapterDiscoverResponse)(nil),      // 25: alonabot.v1.AdapterDiscoverResponse
+	(*ActionRequest)(nil),                // 26: alonabot.v1.ActionRequest
+	(*ActionResponse)(nil),               // 27: alonabot.v1.ActionResponse
+	(*AdapterActionRequest)(nil),         // 28: alonabot.v1.AdapterActionRequest
+	(*MediaURLRequest)(nil),              // 29: alonabot.v1.MediaURLRequest
+	(*MediaURLResponse)(nil),             // 30: alonabot.v1.MediaURLResponse
+	(*CommandMenuItem)(nil),              // 31: alonabot.v1.CommandMenuItem
+	(*AdapterCommandsSyncRequest)(nil),   // 32: alonabot.v1.AdapterCommandsSyncRequest
+	(*AdapterCommandsSyncResponse)(nil),  // 33: alonabot.v1.AdapterCommandsSyncResponse
+	(*CommandMenuConfig)(nil),            // 34: alonabot.v1.CommandMenuConfig
+	(*CommandMenuScope)(nil),             // 35: alonabot.v1.CommandMenuScope
+	(*CommandMenuEntry)(nil),             // 36: alonabot.v1.CommandMenuEntry
+	(*CommandMenu)(nil),                  // 37: alonabot.v1.CommandMenu
+	(*CommandMenuRequest)(nil),           // 38: alonabot.v1.CommandMenuRequest
+	(*CommandMenuPosition)(nil),          // 39: alonabot.v1.CommandMenuPosition
+	(*CommandMenuResponse)(nil),          // 40: alonabot.v1.CommandMenuResponse
+	(*AdapterReadNodesRequest)(nil),      // 41: alonabot.v1.AdapterReadNodesRequest
+	(*AdapterOperationsRequest)(nil),     // 42: alonabot.v1.AdapterOperationsRequest
+	(*AdapterOperationsResponse)(nil),    // 43: alonabot.v1.AdapterOperationsResponse
+	nil,                                  // 44: alonabot.v1.CommandMenuItem.DescriptionsEntry
+	(*Capability)(nil),                   // 45: alonabot.v1.Capability
+	(*MessageFormat)(nil),                // 46: alonabot.v1.MessageFormat
+	(*MessageCombination)(nil),           // 47: alonabot.v1.MessageCombination
+	(*Target)(nil),                       // 48: alonabot.v1.Target
+	(*MessageChain)(nil),                 // 49: alonabot.v1.MessageChain
+	(*Event)(nil),                        // 50: alonabot.v1.Event
+	(*ErrorInfo)(nil),                    // 51: alonabot.v1.ErrorInfo
+	(ToolEffect)(0),                      // 52: alonabot.v1.ToolEffect
+	(SupportStatus)(0),                   // 53: alonabot.v1.SupportStatus
+	(ToolPolicy)(0),                      // 54: alonabot.v1.ToolPolicy
+	(*MessageDescription)(nil),           // 55: alonabot.v1.MessageDescription
+	(*ForwardSegment)(nil),               // 56: alonabot.v1.ForwardSegment
 }
 var file_alonabot_v1_adapter_proto_depIdxs = []int32{
-	41, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
-	3,  // 1: alonabot.v1.AdapterDescriptor.extensions:type_name -> alonabot.v1.ExtensionDeclaration
-	4,  // 2: alonabot.v1.AdapterDescriptor.permissions:type_name -> alonabot.v1.PermissionDeclaration
-	5,  // 3: alonabot.v1.AdapterDescriptor.events:type_name -> alonabot.v1.EventDeclaration
-	21, // 4: alonabot.v1.AdapterDescriptor.actions:type_name -> alonabot.v1.ActionDeclaration
-	42, // 5: alonabot.v1.AdapterDescriptor.message_formats:type_name -> alonabot.v1.MessageFormat
-	43, // 6: alonabot.v1.AdapterDescriptor.message_combinations:type_name -> alonabot.v1.MessageCombination
-	41, // 7: alonabot.v1.AdapterInstanceStartResponse.capabilities:type_name -> alonabot.v1.Capability
-	30, // 8: alonabot.v1.AdapterInstanceStartResponse.command_menu:type_name -> alonabot.v1.CommandMenuConfig
-	44, // 9: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
-	45, // 10: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
-	46, // 11: alonabot.v1.AdapterDeliverRequest.event:type_name -> alonabot.v1.Event
-	0,  // 12: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
-	47, // 13: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
-	44, // 14: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
-	45, // 15: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
-	44, // 16: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
-	1,  // 17: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
-	44, // 18: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
-	44, // 19: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
-	40, // 20: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
-	27, // 21: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
-	31, // 22: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
-	32, // 23: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
-	33, // 24: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
-	31, // 25: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
-	32, // 26: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
-	30, // 27: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
-	35, // 28: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
-	44, // 29: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
-	48, // 30: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	21, // 31: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	45, // 0: alonabot.v1.AdapterDescriptor.capabilities:type_name -> alonabot.v1.Capability
+	4,  // 1: alonabot.v1.AdapterDescriptor.extensions:type_name -> alonabot.v1.ExtensionDeclaration
+	5,  // 2: alonabot.v1.AdapterDescriptor.permissions:type_name -> alonabot.v1.PermissionDeclaration
+	6,  // 3: alonabot.v1.AdapterDescriptor.events:type_name -> alonabot.v1.EventDeclaration
+	22, // 4: alonabot.v1.AdapterDescriptor.actions:type_name -> alonabot.v1.ActionDeclaration
+	46, // 5: alonabot.v1.AdapterDescriptor.message_formats:type_name -> alonabot.v1.MessageFormat
+	47, // 6: alonabot.v1.AdapterDescriptor.message_combinations:type_name -> alonabot.v1.MessageCombination
+	1,  // 7: alonabot.v1.EventDeclaration.scope:type_name -> alonabot.v1.EventScope
+	45, // 8: alonabot.v1.AdapterInstanceStartResponse.capabilities:type_name -> alonabot.v1.Capability
+	34, // 9: alonabot.v1.AdapterInstanceStartResponse.command_menu:type_name -> alonabot.v1.CommandMenuConfig
+	48, // 10: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
+	49, // 11: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
+	50, // 12: alonabot.v1.AdapterDeliverRequest.events:type_name -> alonabot.v1.Event
+	0,  // 13: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
+	51, // 14: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
+	48, // 15: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
+	49, // 16: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
+	48, // 17: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
+	2,  // 18: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
+	52, // 19: alonabot.v1.ActionDeclaration.effect:type_name -> alonabot.v1.ToolEffect
+	48, // 20: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
+	22, // 21: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
+	53, // 22: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
+	53, // 23: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
+	54, // 24: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
+	48, // 25: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
+	24, // 26: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
+	55, // 27: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
+	6,  // 28: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
+	5,  // 29: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
+	4,  // 30: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
+	48, // 31: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
+	48, // 32: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
+	44, // 33: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
+	31, // 34: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
+	35, // 35: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 36: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
+	37, // 37: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
+	35, // 38: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 39: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
+	34, // 40: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
+	39, // 41: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
+	48, // 42: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
+	56, // 43: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	22, // 44: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_adapter_proto_init() }
@@ -2783,14 +3208,16 @@ func file_alonabot_v1_adapter_proto_init() {
 	file_alonabot_v1_identity_proto_init()
 	file_alonabot_v1_message_proto_init()
 	file_alonabot_v1_errors_proto_init()
+	file_alonabot_v1_tool_proto_init()
 	file_alonabot_v1_adapter_proto_msgTypes[5].OneofWrappers = []any{}
+	file_alonabot_v1_adapter_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_adapter_proto_rawDesc), len(file_alonabot_v1_adapter_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   39,
+			NumEnums:      3,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

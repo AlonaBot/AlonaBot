@@ -12,11 +12,11 @@ type OperationCatalog interface {
 }
 
 type instanceContextKey struct{}
-type instanceEpoch [1]byte // 保持非零大小，使不同登记的指针身份始终不同。
+
 type instanceBinding struct {
 	registry *Registry
 	id       string
-	epoch    *instanceEpoch
+	epoch    uint64
 }
 
 // Pin 将后续调用绑定到此刻的实例登记代次，替换或撤销登记使本次调用失效。
@@ -32,6 +32,12 @@ func (r *Registry) Pin(ctx context.Context, id string) (context.Context, Instanc
 		return ctx, nil, false
 	}
 	return context.WithValue(ctx, instanceContextKey{}, instanceBinding{r, id, r.epochs[id]}), instance, true
+}
+
+// PinnedEpoch 返回本次调用绑定的登记号，不重新解析当前实例。
+func PinnedEpoch(ctx context.Context) uint64 {
+	binding, _ := ctx.Value(instanceContextKey{}).(instanceBinding)
+	return binding.epoch
 }
 
 // Resolve 读取当前实例，并复核可信入口绑定的登记代次。

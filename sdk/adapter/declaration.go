@@ -12,17 +12,6 @@ import (
 // ExtensionDeclaration holds a platform format declaration derived from a Go payload type.
 type ExtensionDeclaration = convert.ExtensionDeclaration
 
-// Extension derives a declaration for a platform-specific message segment.
-//
-//	receipt := adapter.Extension[Receipt]("shop.receipt", 1)
-//
-// T must be a struct. [Descriptor.Validate] reports schema errors before
-// registration. To register a typed sender, use [message.ExtensionFormat]
-// with [Handle] and [Registry.Messages].
-func Extension[T any](name string, version uint32) ExtensionDeclaration {
-	return convert.DeclareExtension[T](name, version)
-}
-
 // EventDeclaration describes an adapter event and the schema of its Go payload.
 type EventDeclaration = event.Declaration
 

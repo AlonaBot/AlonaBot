@@ -11,6 +11,8 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
@@ -114,7 +116,15 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 // checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
 func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
 	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
-	if !validate.IsServiceName(item.Service) {
+	installed, err := s.installed(ctx, item.PluginID)
+	if err != nil {
+		return row, err
+	}
+	if installed.Role == component.RoleAdapter {
+		if !profile.IsAdapterActionOperation(installed.AdapterID, item.Service) {
+			return row, invalid("adapter tool policy requires a versioned action operation in its namespace")
+		}
+	} else if !validate.IsServiceName(item.Service) {
 		// 操作名独立于 Service 语法，只接纳目录已记录的完整名字。
 		entries, err := s.opt.Tools.Policies(ctx)
 		if err != nil {
@@ -138,8 +148,7 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 	default:
 		return row, invalid("unknown tool policy")
 	}
-	_, err := s.installed(ctx, item.PluginID)
-	return row, err
+	return row, nil
 }
 
 // toolEffectName 将协议中的工具副作用转换为管理 API 名称。

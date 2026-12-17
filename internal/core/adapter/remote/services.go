@@ -51,6 +51,7 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		return serviceError(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "caller does not own adapter process")
 	}
 	var id string
+	var generation uint64
 	var request proto.Message
 	switch in.Target {
 	case wire.ServiceCoreAdapterDeliver:
@@ -65,11 +66,11 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	}
 	switch r := request.(type) {
 	case *pb.AdapterDeliverRequest:
-		id = r.InstanceId
+		id, generation = r.InstanceId, r.InstanceGeneration
 	case *pb.AdapterCursorRequest:
-		id = r.InstanceId
+		id, generation = r.InstanceId, r.InstanceGeneration
 	case *pb.AdapterStatusRequest:
-		id = r.InstanceId
+		id, generation = r.InstanceId, r.InstanceGeneration
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -81,16 +82,28 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	if expected != nil && entry != expected {
 		return invalid()
 	}
-	if ctx.Err() != nil || p.session == nil || caller != p.caller || entry == nil || !entry.running || entry.session != p.session.Session {
+	if p.session == nil || caller != p.caller || entry == nil || !entry.running || entry.session != p.session.Session {
 		return invalid()
+	}
+
+	if generation != entry.generation {
+		return serviceError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance generation changed")
+	}
+
+	if err := ctx.Err(); err != nil {
+		code := pb.ErrorCode_ERROR_CODE_CANCELLED
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = pb.ErrorCode_ERROR_CODE_DEADLINE_EXCEEDED
+		}
+		return serviceError(code, err.Error())
 	}
 
 	// 2. 仅对当前 Session 拥有的在线实例执行服务。
 	switch r := request.(type) {
 	case *pb.AdapterDeliverRequest:
-		return p.deliverEvent(ctx, entry, r, expected != nil, invalid)
+		return p.deliverUpdate(ctx, entry, r, expected != nil)
 	case *pb.AdapterCursorRequest:
-		if err := p.opt.Store.PutAdapterCursor(ctx, p.opt.PluginID, id, r.Cursor, nil, nil, nil); err != nil {
+		if err := p.opt.Store.PutAdapterCursor(ctx, p.opt.PluginID, id, r.Cursor); err != nil {
 			return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 		}
 		return serviceResponse(&pb.AdapterCursorResponse{})
@@ -107,13 +120,57 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	panic("unreachable adapter service")
 }
 
-// deliverEvent 在 Process 锁内校验并持久化事件，再交给 Core。injected 为 true 时禁止登记平台媒体，并保留平台游标。
-func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.AdapterDeliverRequest, injected bool, invalid func() wire.Response) wire.Response {
-	// 1. 核对事件归属与平台资源，再允许更新会话目录和游标。
-	id := r.InstanceId
-	ev := r.Event
+// deliverUpdate 在 Process 锁内完整验证一次平台更新，再提交状态并按顺序尝试入队。
+func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.AdapterDeliverRequest, injected bool) wire.Response {
+	if len(r.Events) == 0 {
+		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "an adapter update requires at least one event")
+	}
+
+	// 1. 验证批次；不能在这里写游标、登记资源或投递事件。
+	observations := make([]chat.AdapterObservation, len(r.Events))
+	for index, ev := range r.Events {
+		if err := p.validateDelivery(entry, ev, injected); err != nil {
+			return serviceError(err.Code, fmt.Sprintf("event %d: %s", index, err.Message))
+		}
+		observations[index] = p.observeDelivery(entry, ev)
+	}
+
+	// 2. 在同一个事务中提交整批观察结果和可选游标。
+	cursor := r.UpdateCursor
+	if injected {
+		cursor = nil
+	}
+	if err := p.opt.Store.RecordAdapterUpdate(ctx, p.opt.PluginID, entry.id, cursor, observations); err != nil {
+		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
+	}
+
+	// 3. 游标已提交，不因某项队列拒绝而重放或中断后续投递。
+	admissions := make([]bool, len(r.Events))
+	for index, ev := range r.Events {
+		ev = proto.CloneOf(ev)
+		ev.EventId = p.event(entry, ev.EventType).EventId
+		ev.SourceKind = pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER
+		ev.Capabilities = entry.capabilities
+		if ev.Actor != nil {
+			ev.Actor.Permissions = p.platformPermissions(entry.id, ev.Actor.Permissions)
+		}
+		err := p.deliver(ctx, entry, ev)
+		admissions[index] = err == nil
+		if err != nil && !errors.Is(err, adapter.ErrQueueFull) {
+			slog.Warn("Core could not enqueue an event from a committed adapter update", "plugin_id", p.opt.PluginID, "instance_id", entry.id, "event_index", index, "error", err)
+		}
+	}
+	return serviceResponse(&pb.AdapterDeliverResponse{Admissions: admissions})
+}
+
+// validateDelivery 核对一条入站事件的实例身份、载荷和资源；不修改事件和状态。
+func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool) *validate.Error {
+	invalid := func(message string) *validate.Error {
+		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
+	}
+	id := entry.id
 	if ev == nil || ev.GetAdapterId() != p.opt.AdapterID || ev.GetAdapterInstanceId() != id || ev.GetAccountId() != entry.account {
-		return invalid()
+		return invalid("adapter instance or event identity mismatch")
 	}
 	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{
 		Chain: func(chain *pb.MessageChain, target *pb.Target) error {
@@ -135,50 +192,53 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 			return validate.IncomingChain(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: "resource"}}}, {Data: &pb.Segment_Buttons{Buttons: buttons}}}})
 		},
 	}); err != nil {
-		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+		return invalid(err.Error())
 	}
 
 	if ev.Target == nil && ev.ChatTitle != nil {
-		slog.Warn(fmt.Sprintf("Rejected a chat title from adapter %s because the event has no target", p.opt.AdapterID), "adapter_id", p.opt.AdapterID, "chat_id", ev.GetTarget().GetChatId())
-		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "chat_title requires target")
+		return invalid("chat_title requires target")
 	}
 	if _, known := pb.ChatType_name[int32(ev.ChatType)]; !known || (ev.Target == nil && ev.ChatType != pb.ChatType_CHAT_TYPE_UNSPECIFIED) {
-		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "chat_type must be known and requires target")
+		return invalid("chat_type must be known and requires target")
 	}
 	if err := wire.ValidateAdapterEvent(ev); err != nil {
-		return serviceError(err.Code, err.Message)
+		return err
 	}
 	if target := ev.Target; target != nil {
 		if target.AdapterId != p.opt.AdapterID || target.AdapterInstanceId != id || target.AccountId != entry.account {
-			return invalid()
+			return invalid("adapter instance or event identity mismatch")
 		}
 		_, chatType, _, _, err := message.ParseSID(message.SessionFromProto(target))
 		if err != nil {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+			return invalid(err.Error())
 		}
 		if chatType != ev.ChatType {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target chat type does not match the event")
+			return invalid("target chat type does not match the event")
 		}
 	}
 	if actor := ev.Actor; actor != nil && actor.GetAdapterInstanceId() != id {
-		return invalid()
+		return invalid("adapter instance or event identity mismatch")
 	}
 	for _, chain := range eventChains(ev) {
 		if chain == nil {
 			continue
 		}
 		if err := validate.IncomingChain(chain); err != nil {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+			return invalid(err.Error())
 		}
 		if err := validate.IncomingSnapshots(chain, ev.Target); err != nil {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
+			return invalid(err.Error())
 		}
 	}
 
-	// 2. 记录会话和成员变化；调试注入只观察事件，平台交付同时推进游标。
+	return nil
+}
+
+// observeDelivery 计算会话目录与菜单成员观察结果，不写入状态库。
+func (p *Process) observeDelivery(entry *instance, ev *pb.Event) chat.AdapterObservation {
 	var observed *chat.Chat
 	if ev.Target != nil {
-		observed = &chat.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: id}
+		observed = &chat.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: entry.id}
 		observed.ChatType, _, _ = strings.Cut(ev.Target.ChatId, ":")
 	}
 	var menu *chat.CommandMenuChat
@@ -192,27 +252,5 @@ func (p *Process) deliverEvent(ctx context.Context, entry *instance, r *pb.Adapt
 			membership = proto.Bool(false)
 		}
 	}
-	var persistenceError error
-	if injected {
-		persistenceError = p.opt.Store.ObserveAdapterEvent(ctx, p.opt.PluginID, id, observed, menu, membership)
-	} else {
-		persistenceError = p.opt.Store.PutAdapterCursor(ctx, p.opt.PluginID, id, r.Cursor, observed, menu, membership)
-	}
-	if err := persistenceError; err != nil {
-		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
-	}
-
-	// 3. Core 重建可信事件字段，只保留本 Session 声明的平台权限及其展开结果。
-	ev = proto.Clone(ev).(*pb.Event)
-	ev.EventId = p.event(entry, ev.EventType).EventId
-	ev.SourceKind = pb.EventSourceKind_EVENT_SOURCE_KIND_ADAPTER
-	ev.Capabilities = entry.capabilities
-	if ev.Actor != nil {
-		ev.Actor.Permissions = p.platformPermissions(id, ev.Actor.Permissions)
-	}
-	err := p.deliver(ctx, entry, ev)
-	if err != nil && !errors.Is(err, adapter.ErrQueueFull) {
-		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
-	}
-	return serviceResponse(&pb.AdapterDeliverResponse{Accepted: err == nil})
+	return chat.AdapterObservation{Chat: observed, Menu: menu, Membership: membership}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // builder 汇总一次插件测试的启动设置。
@@ -89,6 +90,7 @@ func (o *builder) Capabilities(names ...string) *builder {
 type testPlatform struct {
 	descriptor adapter.Descriptor
 	actions    []adapter.ActionBinding[*testInstance]
+	messages   []message.Registration
 }
 
 // platform 取得或创建指定平台在本次启动中的测试声明。
@@ -107,6 +109,7 @@ func (o *builder) Adapter(id string, definitions ...any) *builder {
 		o.adapterID = id
 		p := o.platform(id)
 		p.descriptor = adapter.Descriptor{AdapterID: id}
+		p.messages = nil
 		for _, definition := range definitions {
 			switch d := definition.(type) {
 			case adapter.PermissionDefinition:
@@ -117,6 +120,8 @@ func (o *builder) Adapter(id string, definitions ...any) *builder {
 				p.descriptor.Permissions = append(p.descriptor.Permissions, d)
 			case adapter.EventDeclaration:
 				p.descriptor.Events = append(p.descriptor.Events, d)
+			case message.Registration:
+				p.messages = append(p.messages, d)
 			case adapter.ExtensionDeclaration:
 				p.descriptor.Extensions = append(p.descriptor.Extensions, d)
 			case adapter.ActionDeclaration:
@@ -136,7 +141,7 @@ func (o *builder) AdminOn(adapterID, userID string) *builder {
 }
 
 // Action 在 Start 时绑定平台动作定义，响应由 Operations 的 Action 回调提供。
-func (o *builder) Action[P, R any](definition adapter.ActionDefinition[P, R]) *builder {
+func (o *builder) Action(definition adapter.ActionDefinition) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {
 		d := definition.Declaration()
 		platform, _, ok := strings.Cut(d.Name(), ".")
@@ -144,7 +149,7 @@ func (o *builder) Action[P, R any](definition adapter.ActionDefinition[P, R]) *b
 			o.t.Fatalf("adapter action %q is missing its platform prefix", d.Name())
 		}
 		p := o.platform(platform)
-		p.actions = append(p.actions, bindFixtureAction(definition))
+		p.actions = append(p.actions, fixtureAction{d})
 	})
 	return o
 }

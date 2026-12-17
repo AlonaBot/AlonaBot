@@ -44,10 +44,10 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		key := message.FormatKey{Name: standard.Name, Version: standard.Version}
 		_, supported := b.standards[key]
 		policy, declared := policies[key]
-		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
+		if b.chain && declared {
 			supported = true
 		}
-		if (key == message.StandardQuote.Key() || key == message.StandardButtons.Key()) && declared && b.chain {
+		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
 			supported = true
 		}
 		standard.Status = message.SupportUnsupported
@@ -119,7 +119,7 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),
 	}
 	derived := map[string]bool{
-		adapterops.SendCapability: len(d.Extensions) > 0,
+		adapterops.SendCapability: slices.ContainsFunc(d.Extensions, ExtensionDeclaration.Outbound),
 	}
 	for _, operation := range adapterops.All() {
 		if operation.Capability != "" {

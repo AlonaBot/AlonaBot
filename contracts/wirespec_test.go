@@ -1,6 +1,7 @@
 package contracts_test
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -520,9 +521,9 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"MediaURLResponse":             {"url", "expires_at_unix_ms"},
 		"AdapterDescriptor":            {"adapter_id", "capabilities", "extensions", "permissions", "events", "actions", "message_formats", "message_combinations"},
 		"PermissionDeclaration":        {"name", "implies", "label_key"},
-		"EventDeclaration":             {"name", "version", "schema_json"},
+		"EventDeclaration":             {"name", "version", "schema_json", "scope"},
 		"AdapterEventPayload":          {"version", "payload_json"},
-		"ExtensionDeclaration":         {"name", "version", "schema_json", "description", "example_json"},
+		"ExtensionDeclaration":         {"name", "version", "schema_json", "description", "example_json", "inbound", "outbound"},
 		"AdapterInstanceStartRequest":  {"instance_id", "config_json", "cursor", "instance_generation"},
 		"AdapterInstanceStartResponse": {"account_id", "account_display_name", "capabilities", "account_username", "command_menu"},
 		"AdapterInstanceStopRequest":   {"instance_id"},
@@ -546,13 +547,14 @@ func TestAdapterFieldNumbers(t *testing.T) {
 		"DeleteItemResult":             {"platform_message_id", "status", "error"},
 		"DeleteResult":                 {"target", "items"},
 		"AdapterDeleteRequest":         {"instance_id", "target", "platform_message_ids", "instance_generation"},
-		"AdapterDeliverRequest":        {"instance_id", "event", "cursor"},
-		"AdapterDeliverResponse":       {"accepted"},
-		"AdapterCursorRequest":         {"instance_id", "cursor"},
+		"AdapterCursorRequest":         {"instance_id", "cursor", "instance_generation"},
 		"AdapterCursorResponse":        {},
-		"AdapterStatusRequest":         {"instance_id", "state", "safe_error"},
+		"AdapterStatusRequest":         {"instance_id", "state", "safe_error", "instance_generation"},
 		"AdapterStatusResponse":        {},
 		"AdapterMediaReadRequest":      {"instance_id", "file_id", "offset", "length", "instance_generation"},
+		"AdapterDiscoverRequest":       {"to", "adapter_instance_id"},
+		"DiscoveredAction":             {"declaration", "support", "availability", "policy"},
+		"AdapterDiscoverResponse":      {"target", "actions", "messages", "events", "permissions", "extensions", "registry_epoch"},
 		"AdapterOperationsRequest":     {"instance_id", "instance_generation"},
 		"AdapterMediaReadResponse":     {"data", "next_offset", "eof"},
 		"BotOnlinePayload":             {"adapter_id", "adapter_instance_id", "account_id", "account_display_name"},
@@ -700,6 +702,7 @@ func TestPermissionProtocolFields(t *testing.T) {
 		{&pb.EventDeclaration{}, 1, "name", protoreflect.StringKind, false, "", ""},
 		{&pb.EventDeclaration{}, 2, "version", protoreflect.Uint32Kind, false, "", ""},
 		{&pb.EventDeclaration{}, 3, "schema_json", protoreflect.StringKind, false, "", ""},
+		{&pb.EventDeclaration{}, 4, "scope", protoreflect.EnumKind, false, "", ""},
 		{&pb.EventPayload{}, 11, "adapter_event", protoreflect.MessageKind, false, "kind", "alonabot.v1.AdapterEventPayload"},
 		{&pb.AdapterEventPayload{}, 1, "version", protoreflect.Uint32Kind, false, "", ""},
 		{&pb.AdapterEventPayload{}, 2, "payload_json", protoreflect.StringKind, false, "", ""},
@@ -896,8 +899,8 @@ func TestActionFieldNumbers(t *testing.T) {
 		names   []protoreflect.Name
 		kinds   []protoreflect.Kind
 	}{
-		{&pb.ActionDeclaration{}, []protoreflect.Name{"name", "version", "scope", "params_schema_json", "result_schema_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind}},
-		{&pb.ActionRequest{}, []protoreflect.Name{"to", "adapter_instance_id", "name", "version", "params_json", "use_default_target"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.BoolKind}},
+		{&pb.ActionDeclaration{}, []protoreflect.Name{"name", "version", "scope", "params_schema_json", "result_schema_json", "description", "example_json", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.EnumKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind}},
+		{&pb.ActionRequest{}, []protoreflect.Name{"to", "adapter_instance_id", "name", "version", "params_json", "use_default_target", "resolve_scope", "registry_epoch", "expected_account"}, []protoreflect.Kind{protoreflect.MessageKind, protoreflect.StringKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.BoolKind, protoreflect.BoolKind, protoreflect.Uint64Kind, protoreflect.StringKind}},
 		{&pb.AdapterActionRequest{}, []protoreflect.Name{"instance_id", "target", "name", "version", "params_json", "instance_generation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind, protoreflect.StringKind, protoreflect.Uint32Kind, protoreflect.StringKind, protoreflect.Uint64Kind}},
 		{&pb.ActionResponse{}, []protoreflect.Name{"result_json"}, []protoreflect.Kind{protoreflect.StringKind}},
 	} {
@@ -914,7 +917,7 @@ func TestActionFieldNumbers(t *testing.T) {
 			if f != nil && f.Kind() == protoreflect.MessageKind && f.Message().FullName() != "alonabot.v1.Target" {
 				t.Errorf("%s.%s target type = %v", descriptor.Name(), name, f.Message().FullName())
 			}
-			if f != nil && f.Kind() == protoreflect.EnumKind && f.Enum().FullName() != "alonabot.v1.ActionScope" {
+			if f != nil && f.Kind() == protoreflect.EnumKind && f.Enum().FullName() != map[protoreflect.Name]protoreflect.FullName{"scope": "alonabot.v1.ActionScope", "effect": "alonabot.v1.ToolEffect"}[name] {
 				t.Errorf("%s.%s scope type = %v", descriptor.Name(), name, f.Enum().FullName())
 			}
 		}
@@ -1291,5 +1294,38 @@ func TestKeepSegmentIndexesFieldNumber(t *testing.T) {
 	field := (&pb.SendRequest{}).ProtoReflect().Descriptor().Fields().ByNumber(3)
 	if field == nil || field.Name() != "keep_segment_indexes" || field.Kind() != protoreflect.BoolKind || field.HasPresence() || field.IsList() {
 		t.Fatalf("SendRequest field 3 = %v", field)
+	}
+}
+
+// TestAdapterDeliveryWire 保留旧字段编号并验证空游标不等同于省略游标。
+func TestAdapterDeliveryWire(t *testing.T) {
+	request := (&pb.AdapterDeliverRequest{}).ProtoReflect().Descriptor()
+	for i, name := range []string{"event", "cursor"} {
+		if !request.ReservedRanges().Has(2+protoreflect.FieldNumber(i)) || !request.ReservedNames().Has(protoreflect.Name(name)) {
+			t.Errorf("old adapter delivery field %s is not reserved", name)
+		}
+	}
+	if fields := request.Fields(); fields.ByNumber(4).Name() != "events" || !fields.ByNumber(4).IsList() ||
+		fields.ByNumber(5).Name() != "update_cursor" || !fields.ByNumber(5).HasPresence() ||
+		fields.ByNumber(6).Name() != "instance_generation" {
+		t.Fatal("unexpected batch fields")
+	}
+	response := (&pb.AdapterDeliverResponse{}).ProtoReflect().Descriptor()
+	if !response.ReservedRanges().Has(1) || !response.ReservedNames().Has("accepted") ||
+		response.Fields().ByNumber(2).Name() != "admissions" || !response.Fields().ByNumber(2).IsList() {
+		t.Fatal("unexpected admission fields")
+	}
+	for _, cursor := range [][]byte{nil, {}, {0}} {
+		raw, err := proto.Marshal(&pb.AdapterDeliverRequest{UpdateCursor: cursor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded pb.AdapterDeliverRequest
+		if err := proto.Unmarshal(raw, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if (decoded.UpdateCursor == nil) != (cursor == nil) || !bytes.Equal(decoded.UpdateCursor, cursor) {
+			t.Fatalf("cursor changed after encoding: got %#v, want %#v", decoded.UpdateCursor, cursor)
+		}
 	}
 }

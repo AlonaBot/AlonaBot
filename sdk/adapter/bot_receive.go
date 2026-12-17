@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,8 +14,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/adapteremit"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
-	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -32,75 +31,67 @@ func (e botReceiveError) Error() string { return e.ErrorValue.Error() }
 
 var _ Core = (*botCore)(nil)
 
-// Deliver normalizes the event, calls the host and commits the cursor before acknowledging delivery.
-func (c *botCore) Deliver(ctx context.Context, event *message.Event, cursor []byte) (bool, error) {
+// Emit submits a single event using the batch path.
+func (c *botCore) Emit(ctx context.Context, event *message.Event, options ...EmitOption) (bool, error) {
+	admissions, err := c.EmitBatch(ctx, []*message.Event{event}, options...)
+	if len(admissions) == 0 {
+		return false, err
+	}
+	return admissions[0], err
+}
+
+// EmitBatch validates the entire update, dispatches in order and commits after the callbacks succeed.
+func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, options ...EmitOption) ([]bool, error) {
 	bot := (*Bot)(c)
 	ctx, finish, safe := bot.begin(ctx)
 	if safe != nil {
-		return false, safe
+		return nil, safe
 	}
 	defer finish()
 
-	received, err := bot.event(event)
-	if err != nil {
-		return false, err
+	if len(events) == 0 {
+		return nil, errcode.InvalidArgument.New("an adapter update requires at least one event")
 	}
-	if bot.onEvent != nil {
-		bot.dispatchEvent(ctx, received)
+	received := make([]*message.Event, len(events))
+	for index, event := range events {
+		bound, err := bot.event(event)
+		if err != nil {
+			return nil, adapteremit.EventError(index, err)
+		}
+		received[index] = bound
 	}
-	if err := c.SaveCursor(ctx, cursor); err != nil {
-		return false, err
+	admissions := make([]bool, len(events))
+	for index, event := range received {
+		if err := ctx.Err(); err != nil {
+			return admissions, adapteremit.EventError(index, err)
+		}
+		if bot.onEvent != nil {
+			if err := bot.dispatchEvent(ctx, event); err != nil {
+				return admissions, adapteremit.EventError(index, err)
+			}
+		}
+		admissions[index] = true
 	}
-	return true, nil
+	if cursor := adapteremit.Cursor(options); cursor != nil {
+		return admissions, c.SaveCursor(ctx, cursor)
+	}
+	return admissions, nil
 }
 
 // event validates the adapter envelope and returns a handler-owned event with this bot's identity.
 func (b *Bot) event(event *message.Event) (*message.Event, error) {
-	if event == nil {
-		return nil, errcode.InvalidArgument.New("adapter event is nil")
-	}
-
-	// 1. Fill account, instance and chat identity before validating the submitted event.
-	received := *event
-	if account := b.accountID.Load(); account != nil {
-		if received.AccountID != "" && received.AccountID != *account {
-			return nil, errcode.InvalidArgument.New("event account does not match the bot instance")
-		}
-		received.AccountID = *account
-	} else if received.AccountID == "" {
+	account := b.accountID.Load()
+	if account == nil {
 		return nil, errcode.FailedPrecondition.New("adapter account is still starting")
 	}
-
-	if (received.AdapterID != "" && received.AdapterID != b.adapterID) ||
-		(received.AdapterInstanceID != "" && received.AdapterInstanceID != b.instanceID) {
-		return nil, errcode.InvalidArgument.New("event adapter or instance does not match the bot instance")
+	received, err := adapteremit.Bind(event, b.adapterID, b.instanceID, *account)
+	if err != nil {
+		return nil, err
 	}
-	received.AdapterID = b.adapterID
-	received.AdapterInstanceID = b.instanceID
 	if received.Actor != nil {
-		actor := *received.Actor
-		if actor.AdapterInstanceID != "" && actor.AdapterInstanceID != b.instanceID {
-			return nil, errcode.InvalidArgument.New("event actor does not match the bot instance")
-		}
-		actor.AdapterInstanceID = b.instanceID
-		actor.Permissions = nil
-		received.Actor = &actor
-	}
-	if received.Session != "" {
-		id, chatType, chatID, threadID, err := message.ParseSID(received.Session)
-		if err != nil {
-			return nil, err
-		}
-		if id != b.instanceID || received.ChatType != message.ChatUnspecified && received.ChatType != chatType {
-			return nil, errcode.InvalidArgument.New("event session does not match the bot instance or chat type")
-		}
-		received.ChatType = chatType
-		received.Session = message.SID(id, chatType, chatID, threadID)
-	} else if received.ChatType != message.ChatUnspecified || received.ChatTitle != "" {
-		return nil, errcode.InvalidArgument.New("event chat type and title require a session")
+		received.Actor.Permissions = nil
 	}
 
-	// 2. Use the SDK event codec and shared resource rules before publishing the event.
 	encoded, err := convert.EventToProto(&received)
 	if err != nil {
 		return nil, err
@@ -120,14 +111,14 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 	return convert.EventFromProto(encoded), nil
 }
 
-// dispatchEvent isolates callback panics so a failed callback still advances the cursor.
-func (b *Bot) dispatchEvent(ctx context.Context, event *message.Event) {
+// dispatchEvent converts callback panics into errors so failed callbacks do not advance the cursor.
+func (b *Bot) dispatchEvent(ctx context.Context, event *message.Event) (err error) {
 	defer func() {
 		if value := recover(); value != nil {
-			registry.BindLogger(ctx, slog.Default()).Error("The standalone adapter event callback panicked", "adapter_id", b.adapterID, "instance_id", b.instanceID, "event_id", event.ID, "panic", value)
+			err = fmt.Errorf("standalone adapter event callback panicked: %v", value)
 		}
 	}()
-	b.onEvent(ctx, event)
+	return b.onEvent(ctx, event)
 }
 
 // loadCursor exclusively acquires the instance's cursor before reading its previous value.

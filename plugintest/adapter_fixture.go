@@ -25,17 +25,13 @@ func (d fixtureEvent) Declaration() adapter.EventDeclaration { return d.value }
 
 type fixtureAction struct{ value adapter.ActionDeclaration }
 
-// Declaration 返回套件已保存的动作声明。
-func (d fixtureAction) Declaration() adapter.ActionDeclaration { return d.value }
+// Declaration 返回套件已保存的动作声明，沿用生产注册检查。
+func (d fixtureAction) Declaration() (adapter.ActionDeclaration, error) { return d.value, nil }
 
-// EncodeParams 原样转交套件的动作参数 JSON。
-func (fixtureAction) EncodeParams(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
-
-// DecodeParams 原样保留已校验的动作参数 JSON。
-func (fixtureAction) DecodeParams(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
-
-// EncodeResult 原样转交套件的动作结果 JSON。
-func (fixtureAction) EncodeResult(raw json.RawMessage) (json.RawMessage, error) { return raw, nil }
+// Invoke 将 Core 已验证的参数交给套件回调，同时保留响应原文和平台错误。
+func (d fixtureAction) Invoke(i *testInstance, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
+	return i.action(ctx, to, d.value.Name(), d.value.Version(), raw)
+}
 
 // configureFixture 补入 config 的默认能力并合并平台声明，显式描述优先；config 必须非 nil。
 func (o *builder) configureFixture(config *InstanceConfig) {
@@ -96,20 +92,4 @@ func fixtureCapabilities(config InstanceConfig) []inproc.AdapterCapability {
 		result = append(result, value)
 	}
 	return result
-}
-
-// bindFixtureAction 将共享动作定义绑定到套件回调，保留类型化参数编码及平台结果原文。
-func bindFixtureAction[P, R any](definition adapter.ActionDefinition[P, R]) adapter.ActionBinding[*testInstance] {
-	d := definition.Declaration()
-	return adapter.HandleAction(definition, func(i *testInstance, ctx context.Context, to string, params P) (*adapter.ActionResult[R], *errcode.Error) {
-		raw, err := definition.EncodeParams(params)
-		if err != nil {
-			return nil, errcode.InvalidArgument.New(err.Error())
-		}
-		result, safe := i.action(ctx, to, d.Name(), d.Version(), raw)
-		if len(result) == 0 {
-			return nil, safe
-		}
-		return &adapter.ActionResult[R]{Raw: result}, safe
-	})
 }

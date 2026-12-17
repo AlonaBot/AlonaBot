@@ -105,6 +105,7 @@ const registryProbe = `package plugin
 
 import (
 	"encoding/json"
+    "errors"
 	"net/http"
 
 	example "example.com/devbot/adapter"
@@ -149,11 +150,26 @@ func New() *sdk.Plugin {
 		if err != nil {
 			return err
 		}
-		echo, err := example.Echo.Call(c, c.Session(), example.EchoParams{Text: "typed echo"})
+		client, err := c.AdapterFor(c.Session())
+        if err != nil {
+            return err
+        }
+        catalog, err := client.Discover()
+        if err != nil {
+            return err
+        }
+        echoAction, actionFound := catalog.Action("devloop.echo", 1)
+        _, futureVersion := catalog.Action("devloop.echo", 2)
+        card, cardFound := catalog.Message("devloop.image_card", 1)
+        _, eventFound := catalog.Event("devloop.media_received")
+        if client.AdapterID() != "devloop" || client.AccountID() == "" || !actionFound || futureVersion || echoAction.Status != message.SupportSupported || len(echoAction.ExampleJSON) == 0 || !cardFound || !card.Outbound || card.Inbound || !eventFound {
+            return errors.New("unexpected live adapter discovery")
+        }
+        echo, err := example.CallEcho(client, example.EchoParams{Text:"typed echo"})
 		if err != nil {
 			return err
 		}
-		r.Echo = echo.Value.Text
+		r.Echo = echo.Text
 		desc, err := c.GetMessageFormats(c.Session())
 		if err != nil {
 			return err

@@ -97,6 +97,9 @@ const ServiceDelete = "core.delete"
 // ServiceAdapterDelete 向账号实例提交消息撤回。
 const ServiceAdapterDelete = adapterops.DeleteRPC
 
+// ServiceAdapterDiscover 查询受调用者访问范围约束的实例声明。
+const ServiceAdapterDiscover = "core.adapter.discover"
+
 // ServiceAction 指定 Core 的平台动作服务。
 const ServiceAction = "core.action"
 

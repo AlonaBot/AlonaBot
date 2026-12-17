@@ -58,14 +58,14 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 		// 2. 向 Core 投递模拟入站消息，根据回执返回状态。
 		number := fmt.Sprint(a.sequence.Add(1))
 		chain := message.Chain{message.Text(text)}
-		accepted, err := core.Deliver(r.Context(), &message.Event{
+		accepted, err := core.Emit(r.Context(), &message.Event{
 			ID: number, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
 			AdapterID: adapterID, AdapterInstanceID: id, AccountID: id,
 			Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate,
 			Actor:   &message.Actor{ExternalUserID: "user", AdapterInstanceID: id},
 			Message: &message.PlatformMessage{PlatformMessageID: number, Chain: chain},
 			Payload: &message.CreatedPayload{PlatformMessageID: number, Chain: chain, ToMe: true},
-		}, nil)
+		})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -82,17 +82,17 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 }
 
 // Start 打开回环账号并登记交付入口。
-func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
+func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
 	var config struct{ Output string }
-	if err := req.Config.Bind(&config); err != nil {
+	if err := ctx.Config().Bind(&config); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
-	a.clients[req.InstanceID] = core
-	a.files[req.InstanceID] = make(map[string][]byte)
+	a.clients[ctx.InstanceID] = ctx.Core
+	a.files[ctx.InstanceID] = make(map[string][]byte)
 	a.mu.Unlock()
-	slog.Info("loopback instance started", "instance_id", req.InstanceID)
-	return &Instance{owner: a, account: req.InstanceID, output: config.Output}, nil
+	slog.Info("loopback instance started", "instance_id", ctx.InstanceID)
+	return &Instance{owner: a, account: ctx.InstanceID, output: config.Output}, nil
 }
 
 // Instance 保存开发回环账号的运行状态。
@@ -151,7 +151,7 @@ type EchoResult struct {
 }
 
 // Echo 定义开发回环平台的会话动作。
-var Echo = action.Action[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
+var Echo, CallEcho = action.Chat[EchoParams, EchoResult](adapterID).Name("echo").Description("Echo the supplied text").Example(EchoParams{Text: "Hello"}).Effect(action.ReadOnly).Export()
 
 //go:embed plugin.yaml adapter_config_schema.json
 var projectFiles embed.FS
@@ -159,10 +159,10 @@ var projectFiles embed.FS
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {
 	return adapter.NewRegistry[*Instance](adapterID, component.FromFS(projectFiles)).
-		Messages(adapter.Handle(ImageCard, (*Instance).SendMediaCard)).
+		Messages(ImageCard.Handle((*Instance).SendMediaCard)).
 		Events(MediaReceived).
 		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).
-		Actions(adapter.HandleAction(Echo, (*Instance).Echo))
+		Actions(Echo.Handle((*Instance).Echo))
 }
 
 // SendText 发送一个文本物理操作。
@@ -181,6 +181,6 @@ func (i *Instance) SendImage(ctx context.Context, to string, s message.ImageSegm
 }
 
 // Echo 回传动作文本。
-func (i *Instance) Echo(_ context.Context, _ string, p EchoParams) (*adapter.ActionResult[EchoResult], *errcode.Error) {
-	return action.Value(EchoResult(p)), nil
+func (i *Instance) Echo(_ context.Context, _ adapter.ChatTarget, p EchoParams) (EchoResult, error) {
+	return EchoResult(p), nil
 }

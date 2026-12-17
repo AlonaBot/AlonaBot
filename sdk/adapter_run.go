@@ -18,10 +18,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/history"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/adapteremit"
+	adapter "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -33,7 +34,7 @@ import (
 type adapterBinding interface {
 	registry.AdapterDispatchSource[adapter.Instance]
 	Owner() any
-	Freeze() (*adapter.Descriptor, error)
+	FreezeDescriptor() (*convert.Descriptor, error)
 	Start(context.Context, adapter.StartRequest, adapter.Core) (adapter.Instance, error)
 	Action(adapter.Instance, context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
@@ -44,7 +45,7 @@ type adapterRuntime struct {
 	fixture            *inproc.AdapterFixture
 	activation         *activation // published before Session.Start; gates outgoing calls
 	adapter            adapterBinding
-	descriptor         *adapter.Descriptor
+	descriptor         *convert.Descriptor
 	protocolDescriptor *pb.AdapterDescriptor
 	config             *Plugin
 	mu                 sync.Mutex // guards instance registration, state and config
@@ -81,29 +82,9 @@ type adapterCore struct {
 	runtime     *adapterRuntime
 	instanceID  string
 	generation  uint64
-	stopped     atomic.Bool // latched when stopping or reporting failure so no new delivery can start
-	commandSync sync.Mutex  // held until the menu callback actually returns, even after RPC expiry
-}
-
-// RunAdapter connects a standalone adapter to Core and serves instance requests until shutdown.
-//
-//	if err := sdk.RunAdapter(New()); err != nil {
-//		log.Fatal(err)
-//	}
-//
-// Pass the configured adapter returned by its entry package. Missing CLI build
-// resources, invalid registration, startup errors and unexpected disconnects
-// are returned to the caller.
-//
-// See [Adapter project].
-//
-// [Adapter project]: https://alonabot.github.io/en/docs/develop/adapter#create-a-project
-func RunAdapter[I adapter.Instance](a adapter.Adapter[I]) error {
-	binding, ok := componentresources.Standalone()
-	if !ok {
-		return missingResources(inproc.AdapterEntry(a))
-	}
-	return runAdapterProcess(adapter.Bind(a), binding)
+	account     atomic.Pointer[string] // verified before the instance start response
+	stopped     atomic.Bool            // latched when stopping or reporting failure so no new delivery can start
+	commandSync sync.Mutex             // held until the menu callback actually returns, even after RPC expiry
 }
 
 // runAdapterProcess reads the standalone launch environment and starts an adapter with its bound resources.
@@ -123,12 +104,12 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	if fixture != nil && fixture.Declarations != nil {
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
 	}
-	descriptor, err := a.Freeze()
+	descriptor, err := a.FreezeDescriptor()
 	if err := errors.Join(err, binding.Resources.Err); err != nil {
 		return reportAdapterDescriptorFailure(l, err)
 	}
 
-	encodedDescriptor, err := convert.DescriptorToProto(&convert.Descriptor{AdapterID: descriptor.AdapterID, Formats: descriptor.Formats, Combinations: descriptor.Combinations, Capabilities: descriptor.Capabilities, Extensions: descriptor.Extensions, Permissions: descriptor.Permissions, Events: descriptor.Events, Actions: descriptor.Actions})
+	encodedDescriptor, err := convert.DescriptorToProto(descriptor)
 	if err != nil {
 		return reportAdapterDescriptorFailure(l, err)
 	}
@@ -530,7 +511,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	r.mu.Unlock()
 	start := adapter.StartRequest{
 		InstanceID: request.InstanceId, ConfigJSON: raw, Cursor: request.Cursor,
-		Config: config.Config(accountConfig.Config),
+		Config: config.Config(accountConfig.Config), DataDir: registry.DataDir(ctx),
 	}
 	instance, err := r.adapter.Start(ctx, start, core)
 	r.mu.Lock()
@@ -553,6 +534,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	capabilities := entry.capabilities
 	r.mu.Unlock()
 	account := instance.Account()
+	core.account.Store(&account.ID)
 	response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities}
 	if controller, ok := instance.(adapter.CommandMenuController); ok && r.supportsOperation(instance, capabilities, adapterops.MenuRPC) {
 		config := controller.CommandMenuConfig()
@@ -863,18 +845,52 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	return registry.Decode(result.Payload, response)
 }
 
-// Deliver submits an event and optional cursor and reports whether Core accepted the event.
-func (c *adapterCore) Deliver(ctx context.Context, ev *message.Event, cursor []byte) (bool, error) {
-	if c.stopped.Load() {
-		return false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
-	}
-	event, err := convert.EventToProto(ev)
+// Emit submits one event through the batch path.
+func (c *adapterCore) Emit(ctx context.Context, ev *message.Event, options ...adapter.EmitOption) (bool, error) {
+	admissions, err := c.EmitBatch(ctx, []*message.Event{ev}, options...)
 	if err != nil {
 		return false, err
 	}
+	return admissions[0], nil
+}
+
+// EmitBatch submits the events and optional cursor produced by one platform update.
+func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, options ...adapter.EmitOption) ([]bool, error) {
+	if c.stopped.Load() {
+		return nil, errcode.FailedPrecondition.New("adapter instance has stopped")
+	}
+	account := c.account.Load()
+	if account == nil {
+		return nil, errcode.FailedPrecondition.New("adapter account is still starting")
+	}
+	if len(events) == 0 {
+		return nil, errcode.InvalidArgument.New("an adapter update requires at least one event")
+	}
+	request := &pb.AdapterDeliverRequest{
+		InstanceId:         c.instanceID,
+		InstanceGeneration: c.generation,
+		Events:             make([]*pb.Event, len(events)),
+		UpdateCursor:       adapteremit.Cursor(options),
+	}
+	for index, event := range events {
+		bound, err := adapteremit.Bind(event, c.runtime.protocolDescriptor.AdapterId, c.instanceID, *account)
+		if err != nil {
+			return nil, adapteremit.EventError(index, err)
+		}
+		encoded, err := convert.EventToProto(&bound)
+		if err != nil {
+			return nil, adapteremit.EventError(index, err)
+		}
+		request.Events[index] = encoded
+	}
 	response := &pb.AdapterDeliverResponse{}
-	err = c.call(ctx, wire.ServiceCoreAdapterDeliver, &pb.AdapterDeliverRequest{InstanceId: c.instanceID, Event: event, Cursor: cursor}, response)
-	return response.Accepted, err
+	if err := c.call(ctx, wire.ServiceCoreAdapterDeliver, request, response); err != nil {
+		return nil, err
+	}
+	if len(response.Admissions) != len(events) {
+		return nil, errcode.Internal.New("adapter update reply has an invalid admission count")
+	}
+	return response.Admissions, nil
 }
 
 // SaveCursor submits a cursor for the current instance independently of event delivery.
@@ -882,7 +898,7 @@ func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	if c.stopped.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
 	}
-	return c.call(ctx, wire.ServiceCoreAdapterCursor, &pb.AdapterCursorRequest{InstanceId: c.instanceID, Cursor: cursor}, &pb.AdapterCursorResponse{})
+	return c.call(ctx, wire.ServiceCoreAdapterCursor, &pb.AdapterCursorRequest{InstanceId: c.instanceID, InstanceGeneration: c.generation, Cursor: cursor}, &pb.AdapterCursorResponse{})
 }
 
 // ReadMedia reads a chunk and returns its bytes, next offset and end-of-file flag.
@@ -900,7 +916,7 @@ func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64
 // ReportFailure reports a safe error to Core and closes delivery even if the report fails.
 func (c *adapterCore) ReportFailure(ctx context.Context, safe *errcode.Error) error {
 	c.stopped.Store(true)
-	return c.call(ctx, wire.ServiceCoreAdapterStatus, &pb.AdapterStatusRequest{InstanceId: c.instanceID, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED, SafeError: convert.ErrorToProto(safe)}, &pb.AdapterStatusResponse{})
+	return c.call(ctx, wire.ServiceCoreAdapterStatus, &pb.AdapterStatusRequest{InstanceId: c.instanceID, InstanceGeneration: c.generation, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED, SafeError: convert.ErrorToProto(safe)}, &pb.AdapterStatusResponse{})
 }
 
 // MediaURL returns an accessible media URL and its expiration time.

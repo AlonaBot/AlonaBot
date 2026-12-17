@@ -64,12 +64,15 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	}
 
 	// 3. 实例启用与账号、Adapter 绑定先于声明检查和任何平台调用。
-	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
+	ctx, instance, ok := s.adapters.Pin(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
 	}
 	if adapterID != instance.AdapterID() || target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action adapter or target account does not match instance")
+	}
+	if (request.RegistryEpoch != 0 && request.RegistryEpoch != adapter.PinnedEpoch(ctx)) || (request.ExpectedAccount != "" && request.ExpectedAccount != instance.AccountID()) {
+		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter account changed since discovery")
 	}
 	executor, ok := instance.(adapter.ActionExecutor)
 	if !ok {
@@ -99,11 +102,42 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 			return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action target does not match instance")
 		}
 	}
-	if (scope == pb.ActionScope_ACTION_SCOPE_CHAT && request.To == nil) || (scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT && request.To != nil) {
+	if request.ResolveScope && request.To == nil {
+		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "scope resolution requires an explicit chat")
+	}
+	if (scope == pb.ActionScope_ACTION_SCOPE_CHAT && request.To == nil) || (scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT && request.To != nil && !request.ResolveScope) {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action scope does not match target")
 	}
 
-	// 4. 通过全部准入后提交一次，保留结果 JSON 原文及同时返回的错误。
+	if request.ResolveScope && scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
+		if safe := s.policy.CheckInstance(ctx, caller.PluginID, invocation, target.AdapterInstanceId); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 4. 账号目标尚未去除，确认时必须绑定实际账号；普通插件仍沿用原有准入。
+	if s.authorizeAdapterAction != nil {
+		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 5. 等待确认时管理员可能切换账号或撤销许可，提交前重新检查。
+	if _, ok := s.adapters.Resolve(ctx, target.AdapterInstanceId); !ok {
+		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during authorization")
+	}
+	if request.To != nil {
+		if safe := s.policy.CheckSend(ctx, caller.PluginID, invocation, target); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
+		if safe := s.policy.CheckInstance(ctx, caller.PluginID, invocation, target.AdapterInstanceId); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 6. 通过全部准入后提交一次，保留结果 JSON 原文及同时返回的错误。
 	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
 	}

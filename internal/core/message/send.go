@@ -39,20 +39,22 @@ type Hooks interface {
 
 // Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
 type Service struct {
-	router          *router.Router
-	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
-	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
-	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
-	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
-	replyRoots      map[*router.Invocation]struct{}
-	replySessions   map[router.Caller]*replySession
-	replyDB         *gorm.DB
-	requestTimeout  time.Duration
-	adapters        *adapter.Registry
-	policy          *policy.Policy
-	hooks           Hooks // nil 时跳过出站 Hook
-	issue           func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error
-	lease           func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error)
+	router                 *router.Router
+	adapterActionPolicies  func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo)
+	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo
+	checkSource            func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
+	prepareIncoming        func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
+	replyMu                sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
+	resolveReply           func(context.Context, *pb.Target) (settings.Reply, error)
+	replyRoots             map[*router.Invocation]struct{}
+	replySessions          map[router.Caller]*replySession
+	replyDB                *gorm.DB
+	requestTimeout         time.Duration
+	adapters               *adapter.Registry
+	policy                 *policy.Policy
+	hooks                  Hooks // nil 时跳过出站 Hook
+	issue                  func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error
+	lease                  func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error)
 }
 
 // New 创建消息服务；装配处登记发送、描述、预检等入口，

@@ -49,14 +49,15 @@ type Registry struct {
 		Delete(context.Context, *pb.Target, []string)
 	} // 装配时可选绑定，实例运行期间只读。
 	mu        sync.RWMutex // 保护 instances 与 defaults；不在锁内调用平台操作
-	epochs    map[string]*instanceEpoch
+	epochs    map[string]uint64
+	nextEpoch uint64 // 在同一次 Core 生命周期内不复用旧登记号。
 	instances map[string]Instance
 	defaults  map[string]string
 }
 
 // NewRegistry 创建空的实例注册表。
 func NewRegistry() *Registry {
-	return &Registry{instances: make(map[string]Instance), epochs: make(map[string]*instanceEpoch)}
+	return &Registry{instances: make(map[string]Instance), epochs: make(map[string]uint64)}
 }
 
 // Add 注册实例；重复的 instance_id 返回错误，原实例保持不变。
@@ -68,7 +69,8 @@ func (r *Registry) Add(in Instance) error {
 		return fmt.Errorf("adapter instance %q already registered", id)
 	}
 	r.instances[id] = in
-	r.epochs[id] = &instanceEpoch{}
+	r.nextEpoch++
+	r.epochs[id] = r.nextEpoch
 	return nil
 }
 

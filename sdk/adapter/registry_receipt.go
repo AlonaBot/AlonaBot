@@ -12,23 +12,34 @@ import (
 
 // sendSegments sends standalone segments in order and preserves partial receipts. It marks later segments unattempted after cancellation, an error or an incomplete send.
 func sendSegments[I Instance](instance I, ctx context.Context, to string, operations []sendSegment[I]) (*message.SendResult, *errcode.Error) {
+	plan := make([]SendOperation, len(operations))
+	for index, send := range operations {
+		plan[index] = SendOperation{SegmentIndexes: []uint32{uint32(index)}, Execute: func(ctx context.Context) (*message.SendResult, *errcode.Error) {
+			return send(instance, ctx, to)
+		}}
+	}
+	return executeSendPlan(ctx, to, plan)
+}
+
+// executeSendPlan records partial results and marks remaining operations on the first failed operation.
+func executeSendPlan(ctx context.Context, to string, operations []SendOperation) (*message.SendResult, *errcode.Error) {
 	receipt := NewReceipt(to)
 	var acceptedAt time.Time
 	var capabilities []message.Capability
 	var firstError *errcode.Error
 	var confirmedPartialIDs []string
 	primary := ""
-	for index, send := range operations {
-		// 1. Check cancellation before attempting the next standalone segment.
+	for index, operation := range operations {
+		// 1. Check cancellation before attempting the next operation.
 		if safe := sendContextError(ctx); safe != nil {
 			firstError = safe
 			for next := index; next < len(operations); next++ {
-				receipt.MarkNotAttempted([]uint32{uint32(next)})
+				receipt.MarkNotAttempted(operations[next].SegmentIndexes)
 			}
 			break
 		}
 
-		result, safe := send(instance, ctx, to)
+		result, safe := operation.Execute(ctx)
 		parts := segmentParts(result)
 		if result != nil {
 			// A partial result without operation details still confirms these IDs at the send level.
@@ -76,7 +87,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 		accepted := result != nil && result.Status == message.SendAccepted
 		for _, part := range parts {
 			accepted = accepted && part.Status == message.PartAccepted
-			part.SegmentIndexes = []uint32{uint32(index)}
+			part.SegmentIndexes = operation.SegmentIndexes
 			receipt.Add(part)
 		}
 		if safe == nil && accepted {
@@ -86,7 +97,7 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 		// 3. Mark the remaining segments unattempted and keep the failure that stopped the loop.
 		firstError = safe
 		for next := index + 1; next < len(operations); next++ {
-			receipt.MarkNotAttempted([]uint32{uint32(next)})
+			receipt.MarkNotAttempted(operations[next].SegmentIndexes)
 		}
 		break
 	}

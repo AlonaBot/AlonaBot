@@ -1,6 +1,4 @@
-// Package action calls platform actions declared by adapters. Use a
-// [Definition] for typed parameters and results, and a [Client] for
-// background calls.
+// Package action calls platform actions declared by adapters. Use [Chat] or [Account] for typed parameters and results, and a [Client] for background calls.
 //
 // # Action targets and errors
 //

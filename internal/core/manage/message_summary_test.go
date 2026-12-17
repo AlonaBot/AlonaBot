@@ -57,7 +57,7 @@ func TestMessageSummarySettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const adapterID, instanceID, accountID = "test", "test-instance", "bot"
-	if err := store.Chat.ObserveAdapterEvent(t.Context(), "platform", instanceID, &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: contractmessage.ChatNameGroup, Title: "Test group"}, nil, nil); err != nil {
+	if err := store.Chat.RecordAdapterUpdate(t.Context(), "platform", instanceID, nil, []chat.AdapterObservation{{Chat: &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: contractmessage.ChatNameGroup, Title: "Test group"}}}); err != nil {
 		t.Fatal(err)
 	}
 	registry := adapter.NewRegistry()

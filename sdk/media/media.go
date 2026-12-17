@@ -38,6 +38,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/mediareader"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
@@ -89,66 +90,14 @@ func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	if token == "" {
 		return nil, errcode.InvalidArgument.New("media source requires a token")
 	}
-	r := &mediaReader{ctx: ctx, token: token}
-	if err := r.nextChunk(); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return mediareader.Open(ctx, token, readChunk)
 }
 
-type mediaReader struct {
-	ctx         context.Context
-	token       string
-	data        []byte
-	next        uint64
-	eof, closed bool
+// readChunk reads plugin-side media through the authorized invocation session.
+func readChunk(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+	result, err := registry.Proto[*pb.ReadRequest, *pb.ReadResponse](wire.ServiceMediaRead).Call(ctx, &pb.ReadRequest{Token: token, Offset: offset, Length: length})
+	return result.GetData(), result.GetNextOffset(), result.GetEof(), err
 }
-
-// nextChunk fetches the chunk at the current offset and updates data, next and
-// eof. On failure it leaves all three unchanged.
-func (r *mediaReader) nextChunk() error {
-	if err := r.ctx.Err(); err != nil {
-		return err
-	}
-	result, err := registry.Proto[*pb.ReadRequest, *pb.ReadResponse](wire.ServiceMediaRead).Call(r.ctx, &pb.ReadRequest{Token: r.token, Offset: r.next, Length: wire.MaxMediaChunk})
-	if err != nil {
-		if cancelled := r.ctx.Err(); cancelled != nil {
-			return cancelled
-		}
-		return err
-	}
-	r.data, r.next, r.eof = result.Data, result.NextOffset, result.Eof
-	return nil
-}
-
-// Read implements [io.Reader]. It returns [io.ErrClosedPipe] after Close, and the
-// context's error once the context passed to [Open] is done.
-func (r *mediaReader) Read(p []byte) (int, error) {
-	if r.closed {
-		return 0, io.ErrClosedPipe
-	}
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	for len(r.data) == 0 {
-		if r.eof {
-			return 0, io.EOF
-		}
-		if err := r.nextChunk(); err != nil {
-			return 0, err
-		}
-	}
-	n := copy(p, r.data)
-	r.data = r.data[n:]
-	return n, nil
-}
-
-// Close discards buffered data and makes later reads return [io.ErrClosedPipe].
-// It always returns nil.
-func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil }
 
 // Grant gives another plugin a token to read media and optionally send it to
 // specific chats.

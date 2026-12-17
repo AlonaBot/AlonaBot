@@ -6,7 +6,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
-	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	adapter "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 

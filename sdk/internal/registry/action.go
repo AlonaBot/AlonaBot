@@ -17,11 +17,25 @@ func Action(ctx context.Context, to, name string, version uint32, params any) (j
 
 // CallAction uses the active Session to execute an action, preserving parent identity and partial results.
 func CallAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, instance string) (json.RawMessage, error) {
+	return callAction(ctx, parent, to, name, version, params, instance, false, 0, "")
+}
+
+// CallSelectedAction preserves the selected conversation for profile checks,
+// even when Core dispatches an account action without a chat target.
+func CallSelectedAction(ctx context.Context, parent *wire.Inbound, to, name string, version uint32, params any, epoch uint64, account string) (json.RawMessage, error) {
+	return callAction(ctx, parent, to, name, version, params, "", true, epoch, account)
+}
+
+// callAction keeps handler and background invocations on the same wire path.
+func callAction(ctx context.Context, parent *wire.Inbound, to, name string, version uint32, params any, instance string, resolve bool, epoch uint64, account string) (json.RawMessage, error) {
 	// 1. Resolve and encode the action's target and parameters.
 	request, err := convert.ActionRequestToProto(to, name, version, params)
 	if err != nil {
 		return nil, err
 	}
+	request.ResolveScope = resolve && request.To != nil
+	request.RegistryEpoch = epoch
+	request.ExpectedAccount = account
 	if to == "" && instance != "" {
 		request.AdapterInstanceId = instance
 		request.UseDefaultTarget = true

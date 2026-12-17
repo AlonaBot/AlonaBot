@@ -125,7 +125,7 @@ type pluginContextKey struct{}
 // [The New function]: https://alonabot.github.io/en/docs/tutorial/project#the-new-function
 func NewPlugin(metadata ...component.Metadata) *Plugin {
 	pc, _, _, _ := runtime.Caller(1)
-	pkgPath, _ := runtimeFunctionParts(runtime.FuncForPC(pc).Name())
+	pkgPath, _ := inproc.RuntimeFunctionParts(runtime.FuncForPC(pc).Name())
 	p := &Plugin{launchAccess: inproc.NewAccess[componentRunner](pkgPath), callbacks: make(map[string]bool), jobSubPlugins: make(map[string]string)}
 	m, err := componentresources.Declaration(metadata, func(value component.Metadata) componentresources.Metadata {
 		return componentresources.WithPrivateMetadata(value, componentresources.Metadata{

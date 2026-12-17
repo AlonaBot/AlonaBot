@@ -58,6 +58,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if key.version == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter extension %q has no version", key.name)
 		}
+		if !extension.Inbound && !extension.Outbound {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter extension %q has no message direction", key.name)
+		}
 		resolved, err := ResolveExtensionSchema(key.name, extension.GetSchemaJson())
 		if err != nil {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "%v", err)
@@ -89,6 +92,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if event.GetVersion() == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q has no version", name)
 		}
+		if event.Scope != pb.EventScope_EVENT_SCOPE_CHAT && event.Scope != pb.EventScope_EVENT_SCOPE_ACCOUNT {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q has no valid scope", name)
+		}
 		if !IsJSONObject([]byte(event.GetSchemaJson())) {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q schema_json is not a JSON object", name)
 		}
@@ -111,6 +117,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if action.GetScope() != pb.ActionScope_ACTION_SCOPE_CHAT && action.GetScope() != pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q scope", key.name)
 		}
+		if _, known := pb.ToolEffect_name[int32(action.GetEffect())]; !known {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q effect", key.name)
+		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
 			if err := DefinitionSchema(entry.raw); err != nil {
 				return fmt.Errorf("adapter action %q %s schema: %w", key.name, entry.name, err)
@@ -122,8 +131,15 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			if err := json.Unmarshal([]byte(entry.raw), &schema); err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse adapter action %q %s schema: %v", key.name, entry.name, err)
 			}
-			if _, err := schema.Resolve(nil); err != nil {
+			resolved, err := schema.Resolve(nil)
+			if err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter action %q %s schema: %v", key.name, entry.name, err)
+			}
+			if entry.name == "params" && action.ExampleJson != "" {
+				var example any
+				if err := json.Unmarshal([]byte(action.ExampleJson), &example); err != nil || resolved.Validate(example) != nil {
+					return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q example", key.name)
+				}
 			}
 		}
 	}

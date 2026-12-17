@@ -20,7 +20,7 @@
 // A command can use Reply to send immediately or return [message.Content]
 // for Core to send after explicit sends. [CommandContext.Stream] sends
 // incremental text. [Plugin.Every] and [Plugin.Cron] register jobs that Core
-// triggers. [RunAdapter] is the entry point for standalone adapters.
+// triggers. Use adapter.Run for standalone adapters.
 //
 // [Plugin project layout]: https://alonabot.github.io/en/docs/tutorial/project
 package sdk
@@ -31,7 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
+
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -334,7 +334,7 @@ func handlerParamNames(g componentresources.Resources, handler any) []string {
 		return nil
 	}
 	fn := runtime.FuncForPC(reflect.ValueOf(handler).Pointer())
-	packagePath, function := runtimeFunctionParts(handlerFunctionName(fn.Name()))
+	packagePath, function := inproc.RuntimeFunctionParts(handlerFunctionName(fn.Name()))
 	if names, ok := g.ParamNames[packagePath+function]; ok {
 		return names
 	}
@@ -348,15 +348,6 @@ func handlerParamNames(g componentresources.Resources, handler any) []string {
 		return names
 	}
 	return g.ParamNames["main"+suffix]
-}
-
-// runtimeFunctionParts splits a runtime symbol into its decoded package path and original function suffix.
-func runtimeFunctionParts(name string) (pkgPath, function string) {
-	start := strings.LastIndexByte(name, '/') + 1
-	end := start + strings.IndexByte(name[start:], '.')
-	// Go escapes only the package path. Keep the function suffix intact for declaration lookups.
-	pkgPath, _ = url.PathUnescape(name[:end])
-	return pkgPath, name[end:]
 }
 
 // handlerFunctionName removes generic arguments and method-value suffixes to match the source declaration key.

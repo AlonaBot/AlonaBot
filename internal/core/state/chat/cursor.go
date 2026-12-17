@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
@@ -30,37 +31,41 @@ func (s *Store) AdapterCursor(ctx context.Context, instanceID string) ([]byte, e
 	return row.Cursor, err
 }
 
-// PutAdapterCursor 在同一事务中持久化游标、聊天与账号菜单关系；nil 项保持原记录。
-// 空名称与未知类型保留已有值，首次活跃时刻在聊天更新时保持不变。
-func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID string, cursor []byte, chat *Chat, menu *CommandMenuChat, membership *bool) error {
-	// 空游标对无重放能力的平台有效，以空 BLOB 保存，满足 NOT NULL 契约。
+// AdapterObservation 保存单条入站事件的会话目录、菜单及 Bot 成员身份变化。
+type AdapterObservation struct {
+	Chat       *Chat
+	Menu       *CommandMenuChat
+	Membership *bool // nil 表示没有成员变化。
+}
+
+// PutAdapterCursor 显式保存游标，即使它为空。
+func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID string, cursor []byte) error {
 	if cursor == nil {
 		cursor = []byte{}
 	}
-	return s.recordAdapterEvent(ctx, pluginID, instanceID, cursor, chat, menu, membership, true)
+	return s.RecordAdapterUpdate(ctx, pluginID, instanceID, cursor, nil)
 }
 
-// ObserveAdapterEvent 保存管理注入的聊天与菜单关系，保留真实 Adapter 接收游标。
-func (s *Store) ObserveAdapterEvent(ctx context.Context, pluginID, instanceID string, chat *Chat, menu *CommandMenuChat, membership *bool) error {
-	return s.recordAdapterEvent(ctx, pluginID, instanceID, nil, chat, menu, membership, false)
-}
-
-// recordAdapterEvent 在同一事务内保存需要更新的 Adapter 游标、会话、菜单和成员状态。
-func (s *Store) recordAdapterEvent(ctx context.Context, pluginID, instanceID string, cursor []byte, chat *Chat, menu *CommandMenuChat, membership *bool, saveCursor bool) error {
+// RecordAdapterUpdate 在同一事务中按顺序处理观察结果和游标。nil 游标保持原值。
+func (s *Store) RecordAdapterUpdate(ctx context.Context, pluginID, instanceID string, cursor []byte, observations []AdapterObservation) error {
 	now := time.Now().UTC()
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		if saveCursor {
+		if cursor != nil {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err
 			}
 		}
-		if chat != nil {
-			if err := putChat(tx, chat, now); err != nil {
-				return err
+		for index, observation := range observations {
+			if observation.Chat != nil {
+				if err := putChat(tx, observation.Chat, now); err != nil {
+					return fmt.Errorf("event %d: %w", index, err)
+				}
 			}
-		}
-		if menu != nil {
-			return observeMenuChat(tx, *menu, membership)
+			if observation.Menu != nil {
+				if err := observeMenuChat(tx, *observation.Menu, observation.Membership); err != nil {
+					return fmt.Errorf("event %d: %w", index, err)
+				}
+			}
 		}
 		return nil
 	})

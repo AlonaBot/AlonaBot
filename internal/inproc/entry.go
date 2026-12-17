@@ -1,13 +1,18 @@
 package inproc
 
 import (
+	"net/url"
 	"reflect"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
 // AdapterEntry 返回 Adapter 具体实现所属的包路径。
 func AdapterEntry(owner any) string {
+	if source, ok := owner.(interface{ pluginEntry() string }); ok {
+		return source.pluginEntry()
+	}
 	typ := reflect.TypeOf(owner)
 	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -70,4 +75,13 @@ type AdapterSource interface {
 // AdapterDeclaration 读取绑定时选定的注册表声明。
 func AdapterDeclaration(source AdapterSource) *componentresources.Metadata {
 	return source.adapterDeclaration()
+}
+
+// RuntimeFunctionParts 从运行时符号还原组件入口包及函数名。
+func RuntimeFunctionParts(name string) (pkgPath, function string) {
+	start := strings.LastIndexByte(name, '/') + 1
+	end := start + strings.IndexByte(name[start:], '.')
+	// 仅包路径包含 Go 的转义，函数名须保持原样才能匹配声明。
+	pkgPath, _ = url.PathUnescape(name[:end])
+	return pkgPath, name[end:]
 }

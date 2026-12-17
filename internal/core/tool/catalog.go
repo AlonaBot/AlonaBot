@@ -38,10 +38,12 @@ const (
 
 // Catalog 合并插件工具声明与状态库中的策略覆盖。
 type Catalog struct {
-	store    *state.Store
-	router   *router.Router
-	agent    func(context.Context) (string, error) // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
-	profiles profile.Reader
+	store              *state.Store
+	router             *router.Router
+	agent              func(context.Context) (string, error) // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
+	profiles           profile.Reader
+	adapterDescriptors func(string) *pb.AdapterDescriptor // 装配后只读；运行时返回已激活组件的声明。
+	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo)
 }
 
 // ToolPolicyEntry 列出当前目录身份、缺省策略与已保存的覆盖。
@@ -158,6 +160,9 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 		}
 	}
 
+	if err := c.mergeAdapterActions(ctx, entries); err != nil {
+		return nil, err
+	}
 	result := make([]ToolPolicyEntry, 0, len(entries))
 	for _, entry := range entries {
 		result = append(result, entry)

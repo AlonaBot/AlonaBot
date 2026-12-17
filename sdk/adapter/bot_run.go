@@ -165,7 +165,7 @@ func readBotSettings() (botSettings, error) {
 }
 
 // printBotEvent writes the event type, SID, sender and text for standalone command-line use.
-func printBotEvent(_ context.Context, event *message.Event) {
+func printBotEvent(_ context.Context, event *message.Event) error {
 	var sender, body string
 	if event.Actor != nil {
 		sender = event.Actor.ExternalUserID
@@ -180,5 +180,6 @@ func printBotEvent(_ context.Context, event *message.Event) {
 			body = event.Message.Chain.Text()
 		}
 	}
-	fmt.Printf("%s session=%q sender=%q text=%q\n", event.Type, event.Session, sender, body)
+	_, err := fmt.Printf("%s session=%q sender=%q text=%q\n", event.Type, event.Session, sender, body)
+	return err
 }

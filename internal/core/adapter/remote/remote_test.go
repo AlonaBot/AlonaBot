@@ -222,7 +222,7 @@ func registerLoopEvents(r *sdk.Plugin) {
 		return
 	}
 	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
-	r.On(eventapi.Event[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(eventapi.Chat[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
 	r.On(eventapi.MessageDeleted).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
@@ -395,14 +395,14 @@ type loopPlatformInstance interface {
 	sdkadapter.ChainSender
 }
 
-var loopEcho = action.Action[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
-var loopAccount = action.Action[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
+var loopEcho = action.Chat[loopActionParams, loopActionResult]("loop").Name("echo").Description("Echo a value").Effect(action.ReadOnly)
+var loopAccount = action.Account[loopActionParams, loopActionResult]("loop").Name("account")
 
 // Registry 将当前静态实例类型的方法集与共享定义冻结到同一 Session。
 func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 	r := sdkadapter.NewRegistry[I]("loop").
 		Permissions(permissionapi.Platform("loop.owner").Implies(permissionapi.Platform("loop.admin")).LabelKey("permissions.owner"), permissionapi.Platform("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
-		Events(eventapi.Event[poke]("loop.poke", 1)).
+		Events(eventapi.Chat[poke]("loop.poke", 1)).
 		Support(message.StandardMarkdown.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
@@ -415,11 +415,11 @@ func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 		r.WithCapabilities(streamCapabilities()[0])
 	}
 	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
-		r.Actions(sdkadapter.HandleAction(loopEcho, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
-			return loopCall(i, ctx, to, loopEcho, p)
+		r.Actions(loopEcho.HandleResult(func(i I, ctx context.Context, target sdkadapter.ChatTarget, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+			return loopCall(i, ctx, target.SID, loopEcho.Definition, p)
 		}),
-			sdkadapter.HandleAction(loopAccount, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
-				return loopCall(i, ctx, to, loopAccount, p)
+			loopAccount.HandleResult(func(i I, ctx context.Context, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+				return loopCall(i, ctx, "", loopAccount.Definition, p)
 			}))
 	}
 	return r
@@ -451,11 +451,11 @@ func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 	return &pb.AdapterDescriptor{AdapterId: "loop", Permissions: []*pb.PermissionDeclaration{
 		{Name: "loop.owner", Implies: []string{"loop.admin"}, LabelKey: "permissions.owner"},
 		{Name: "loop.admin", Implies: []string{"chat_admin"}, LabelKey: "permissions.admin"},
-	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw)}}}
+	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw), Scope: pb.EventScope_EVENT_SCOPE_CHAT}}}
 }
 
 // Start 验证实例配置并由 Session 固定的构造器创建账号对象。
-func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (I, error) {
+func (a *loopAdapter[I]) Start(ctx *sdkadapter.Context) (I, error) {
 	var zero I
 	var config struct {
 		Account       string `json:"account"`
@@ -469,21 +469,21 @@ func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, c
 		DeleteAudit   string `json:"delete_audit"`
 		Segments      bool   `json:"segments"`
 	}
-	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
+	if err := json.Unmarshal(ctx.ConfigJSON, &config); err != nil {
 		return zero, err
 	}
 	if config.Account == "start-error" {
 		return zero, fmt.Errorf("invalid token: %s", config.Token)
 	}
 	n := 0
-	if len(req.Cursor) > 0 {
+	if len(ctx.Cursor) > 0 {
 		var err error
-		n, err = strconv.Atoi(string(req.Cursor))
+		n, err = strconv.Atoi(string(ctx.Cursor))
 		if err != nil {
 			return zero, err
 		}
 	}
-	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
+	instance := &loopInstance{id: ctx.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: ctx.Core, sequence: n, initial: string(ctx.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
 	instance.deleteAudit = config.DeleteAudit
 	return a.create(instance), nil
 }
@@ -607,7 +607,7 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		if err := i.core.ReportFailure(ctx, errcode.Unauthenticated.New("account rejected")); err != nil {
 			return nil, errcode.Internal.New(err.Error())
 		}
-		if _, err := i.core.Deliver(ctx, &message.Event{}, nil); err == nil {
+		if _, err := i.core.Emit(ctx, &message.Event{}); err == nil {
 			return nil, errcode.Internal.New("failed client accepted event")
 		}
 		return &message.SendResult{Status: message.SendAccepted}, nil
@@ -650,7 +650,35 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		payload := &message.AdapterEventPayload{Version: 1, PayloadJSON: `{"user":"external-7"}`}
 		ev.Payload = payload
 	}
-	accepted, err := i.core.Deliver(ctx, ev, []byte(strconv.Itoa(i.sequence)))
+	// 演示一次平台更新中多条事件的入队回执，中间一条故意填满队列。
+	switch text {
+	case "batch-valid", "batch-invalid", "batch-no-cursor", "batch-clear":
+		batch := make([]*message.Event, 3)
+		for index, id := range []string{"first", "full", "last"} {
+			item := *ev
+			item.Payload = &message.CreatedPayload{Chain: chain, PlatformMessageID: id}
+			batch[index] = &item
+		}
+		var options []sdkadapter.EmitOption
+		switch text {
+		case "batch-valid":
+			options = append(options, sdkadapter.Cursor([]byte("committed")))
+		case "batch-invalid":
+			batch[1].Payload = &message.DeletedPayload{}
+			options = append(options, sdkadapter.Cursor([]byte("invalid")))
+		case "batch-clear":
+			options = append(options, sdkadapter.Cursor(nil))
+		}
+		admissions, err := i.core.EmitBatch(ctx, batch, options...)
+		if err != nil {
+			return nil, errcode.InvalidArgument.New(err.Error())
+		}
+		if !slices.Equal(admissions, []bool{true, false, true}) {
+			return nil, errcode.Internal.New(fmt.Sprintf("unexpected admissions: %v", admissions))
+		}
+		return &message.SendResult{Status: message.SendAccepted}, nil
+	}
+	accepted, err := i.core.Emit(ctx, ev, sdkadapter.Cursor([]byte(strconv.Itoa(i.sequence))))
 	if err != nil {
 		return nil, errcode.InvalidArgument.New(err.Error())
 	}
@@ -677,12 +705,16 @@ func (*eventSink) StartCommandSync(adapter.Instance) {}
 func (*eventSink) StopCommandSync(adapter.Instance) {}
 
 type eventSink struct {
-	mu     sync.Mutex
-	events []*pb.Event
+	mu              sync.Mutex
+	events          []*pb.Event
+	rejectMessageID string // 模拟 Router 的有界队列，仅对指定下标返回 ErrQueueFull。
 }
 
 // Deliver 将收到的 Core 事件深拷贝后追加到测试探针。
 func (s *eventSink) Deliver(_ context.Context, ev *pb.Event) error {
+	if s.rejectMessageID != "" && ev.GetEventPayload().GetMessageCreated().GetPlatformMessageId() == s.rejectMessageID {
+		return adapter.ErrQueueFull
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, proto.Clone(ev).(*pb.Event))
@@ -992,7 +1024,7 @@ func TestRemoteMediaRead(t *testing.T) {
 			}
 
 			// 旧版 Adapter 从协议直接提交旧消息链，保留 Core 对该字段的媒体归属检查。
-			if edited := request.GetEvent().GetEventPayload().GetMessageEdited(); edited != nil {
+			if edited := request.GetEvents()[0].GetEventPayload().GetMessageEdited(); edited != nil {
 				edited.OldChain = proto.CloneOf(edited.Chain)
 				encoded, err := proto.Marshal(&request)
 				if err != nil {

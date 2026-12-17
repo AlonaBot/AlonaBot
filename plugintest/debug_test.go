@@ -71,7 +71,7 @@ func TestDebugHarness(t *testing.T) {
 			return c.Params, errcode.Unavailable.New("platform response contains warning")
 		},
 	}
-	h := plugintest.New(t).Plugin(p).Operations(behavior).Action(action.Action[params, params]("plugintest.echo", 1, action.ScopeChat)).Start()
+	h := plugintest.New(t).Plugin(p).Operations(behavior).Action(action.Chat[params, params]("plugintest").Name("echo")).Start()
 	user := plugintest.User{ID: "alice"}
 	chat := plugintest.Private(user.ID)
 	imageData := image.NewRGBA(image.Rect(0, 0, 2, 1))

@@ -2,8 +2,20 @@ package adapter
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk/event"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/adapteremit"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
+
+// EmitOption configures the delivery of one platform update.
+type EmitOption = adapteremit.Option
+
+// Cursor replaces the saved receive cursor when a platform update commits.
+//
+//	admitted, err := core.Emit(ctx, incoming, adapter.Cursor(next))
+//
+// Pass nil or an empty byte slice to clear the cursor. Omit Cursor to keep it.
+// See https://alonabot.github.io/en/docs/develop/adapter.
+func Cursor(value []byte) EmitOption { return adapteremit.WithCursor(value) }
 
 // MessageCreated builds the standard event for a new message.
 //
@@ -12,9 +24,7 @@ import (
 //	})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver]. Use [message.SID] for Session, and set
-// Actor.AdapterInstanceID to the same instance as base.AdapterInstanceID when
-// including a sender.
+// chat fields required by [Core.Emit]. Use [message.SID] for Session.
 func MessageCreated(base message.Event, payload message.CreatedPayload) *message.Event {
 	base.Type = event.MessageCreatedName
 	base.Payload = &payload
@@ -26,7 +36,7 @@ func MessageCreated(base message.Event, payload message.CreatedPayload) *message
 //	ev := adapter.MessageEdited(base, message.EditedPayload{PlatformMessageID: "42", Chain: message.Chain{message.Text("Updated")}})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver].
+// chat fields required by [Core.Emit].
 func MessageEdited(base message.Event, payload message.EditedPayload) *message.Event {
 	base.Type = event.MessageEditedName
 	base.Payload = &payload
@@ -38,7 +48,7 @@ func MessageEdited(base message.Event, payload message.EditedPayload) *message.E
 //	ev := adapter.MessageDeleted(base, message.DeletedPayload{PlatformMessageIDs: []string{"42"}})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver].
+// chat fields required by [Core.Emit].
 func MessageDeleted(base message.Event, payload message.DeletedPayload) *message.Event {
 	base.Type = event.MessageDeletedName
 	base.Payload = &payload
@@ -50,7 +60,7 @@ func MessageDeleted(base message.Event, payload message.DeletedPayload) *message
 //	ev := adapter.MemberJoined(base, message.MemberPayload{MemberExternalUserID: "42"})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver].
+// chat fields required by [Core.Emit].
 func MemberJoined(base message.Event, payload message.MemberPayload) *message.Event {
 	base.Type = event.MemberJoinedName
 	base.Payload = &payload
@@ -62,7 +72,7 @@ func MemberJoined(base message.Event, payload message.MemberPayload) *message.Ev
 //	ev := adapter.MemberLeft(base, message.MemberPayload{MemberExternalUserID: "42"})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver].
+// chat fields required by [Core.Emit].
 func MemberLeft(base message.Event, payload message.MemberPayload) *message.Event {
 	base.Type = event.MemberLeftName
 	base.Payload = &payload
@@ -74,7 +84,7 @@ func MemberLeft(base message.Event, payload message.MemberPayload) *message.Even
 //	ev := adapter.ReactionAdded(base, message.ReactionAddedPayload{PlatformMessageID: "42", Reaction: "👍"})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Deliver].
+// chat fields required by [Core.Emit].
 func ReactionAdded(base message.Event, payload message.ReactionAddedPayload) *message.Event {
 	base.Type = event.ReactionAddedName
 	base.Payload = &payload
@@ -88,7 +98,7 @@ func ReactionAdded(base message.Event, payload message.ReactionAddedPayload) *me
 //	})
 //
 // It replaces Type and Payload in a shallow copy of base. Set the instance,
-// chat and clicking actor using the identity rules in [Core.Deliver]. Pass
+// chat and clicking actor using the identity rules in [Core.Emit]. Pass
 // the platform's callback data as Value so Core can resolve the signed action.
 func ButtonClicked(base message.Event, payload message.ButtonClickedPayload) *message.Event {
 	base.Type = event.ButtonClickedName
