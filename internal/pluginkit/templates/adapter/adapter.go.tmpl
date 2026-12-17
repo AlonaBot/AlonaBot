@@ -7,19 +7,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-type platform struct{}
 type instance struct{ account adapter.Account }
 
-// New 创建平台 Adapter。
-func New() adapter.Adapter[*instance] { return &platform{} }
-
-// Registry 登记平台格式和定义。
-func (*platform) Registry() *adapter.Registry[*instance] {
-	return adapter.NewRegistry[*instance]({{printf "%q" .AdapterID}})
+// New 创建 Adapter。SDK 由 Start 的返回值推断账号类型。
+func New() adapter.Adapter[*instance] {
+	return adapter.New(adapter.Namespace({{printf "%q" .AdapterID}}), Start)
 }
 
-// Start 报告尚未实现账号启动。
-func (*platform) Start(context.Context, adapter.StartRequest, adapter.Core) (*instance, error) {
+// Start 用 ctx.Config().Bind 读取本账号配置，连接平台并核对账号 ID。
+func Start(ctx *adapter.Context) (*instance, error) {
 	return nil, errcode.Unsupported.New("implement platform instance startup")
 }
 

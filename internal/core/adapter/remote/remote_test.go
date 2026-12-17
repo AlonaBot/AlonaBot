@@ -66,8 +66,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// helperEnv 让同一个测试可执行文件启动时选择角色，而不是重新执行整套测试。
 const helperEnv = "ALONABOT_LOOP_ADAPTER"
+
+// observerAuditEnv 指定观察进程向父测试报告收到请求的临时文件。
 const observerAuditEnv = "ALONABOT_LOOP_OBSERVER_AUDIT"
+
+// streamAuditEnv 指定流式适配器向父测试记录发送片段的临时文件。
 const streamAuditEnv = "ALONABOT_LOOP_STREAM_AUDIT"
 
 // TestMain 将测试二进制切换为经真实 SDK 运行的回环 Adapter 或插件。
@@ -222,7 +227,7 @@ func registerLoopEvents(r *sdk.Plugin) {
 		return
 	}
 	r.On(eventapi.MessageCreated).ID("loop").Handle(func(c *sdk.EventContext) error { return observe("loop", c, nil) })
-	r.On(eventapi.Event[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
+	r.On(eventapi.Chat[poke]("loop.poke", 1)).ID("extension").Handle(func(c *sdk.EventContext, value *poke) error { return observe("extension", c, value) })
 	r.On(eventapi.MessageDeleted).ID("barrier").Handle(func(c *sdk.EventContext) error { return observe("barrier", c, nil) })
 }
 
@@ -257,6 +262,7 @@ func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error 
 	return inproc.Entrypoints[sdk.Plugin]().AdapterProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 }
 
+// httpPlatformToken 让本地模拟平台验证请求头，无需任何真实账号。
 const httpPlatformToken = "loop-platform-test-token"
 
 type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
@@ -383,6 +389,7 @@ func TestRemoteHTTPUpgrade(t *testing.T) {
 	}
 }
 
+// loopPlatformInstance 限定各账号夹具共同拥有的发送方法，避免目录误声明可选能力。
 type loopPlatformInstance interface {
 	sdkadapter.Instance
 	sdkadapter.TextSender
@@ -395,14 +402,15 @@ type loopPlatformInstance interface {
 	sdkadapter.ChainSender
 }
 
-var loopEcho = action.Action[loopActionParams, loopActionResult]("loop.echo", 1, action.ScopeChat)
-var loopAccount = action.Action[loopActionParams, loopActionResult]("loop.account", 1, action.ScopeAccount)
+// loopEcho 和 loopAccount 共用请求结构体，但动作范围与目标处理必须分开验证。
+var loopEcho = action.Chat[loopActionParams, loopActionResult]("loop").Name("echo").Description("Echo a value").Effect(action.ReadOnly)
+var loopAccount = action.Account[loopActionParams, loopActionResult]("loop").Name("account")
 
 // Registry 将当前静态实例类型的方法集与共享定义冻结到同一 Session。
 func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 	r := sdkadapter.NewRegistry[I]("loop").
 		Permissions(permissionapi.Platform("loop.owner").Implies(permissionapi.Platform("loop.admin")).LabelKey("permissions.owner"), permissionapi.Platform("loop.admin").Implies(permissionapi.ChatAdmin).LabelKey("permissions.admin")).
-		Events(eventapi.Event[poke]("loop.poke", 1)).
+		Events(eventapi.Chat[poke]("loop.poke", 1)).
 		Support(message.StandardMarkdown.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), sdkadapter.FormatPolicy{}).
 		Support(message.StandardButtons.Key(), sdkadapter.FormatPolicy{}).
@@ -415,11 +423,11 @@ func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 		r.WithCapabilities(streamCapabilities()[0])
 	}
 	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
-		r.Actions(sdkadapter.HandleAction(loopEcho, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
-			return loopCall(i, ctx, to, loopEcho, p)
+		r.Actions(loopEcho.HandleResult(func(i I, ctx context.Context, target sdkadapter.ChatTarget, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+			return loopCall(i, ctx, target.SID, loopEcho.Definition, p)
 		}),
-			sdkadapter.HandleAction(loopAccount, func(i I, ctx context.Context, to string, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
-				return loopCall(i, ctx, to, loopAccount, p)
+			loopAccount.HandleResult(func(i I, ctx context.Context, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+				return loopCall(i, ctx, "", loopAccount.Definition, p)
 			}))
 	}
 	return r
@@ -451,11 +459,11 @@ func expectedDescriptor(t *testing.T) *pb.AdapterDescriptor {
 	return &pb.AdapterDescriptor{AdapterId: "loop", Permissions: []*pb.PermissionDeclaration{
 		{Name: "loop.owner", Implies: []string{"loop.admin"}, LabelKey: "permissions.owner"},
 		{Name: "loop.admin", Implies: []string{"chat_admin"}, LabelKey: "permissions.admin"},
-	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw)}}}
+	}, Events: []*pb.EventDeclaration{{Name: "loop.poke", Version: 1, SchemaJson: string(raw), Scope: pb.EventScope_EVENT_SCOPE_CHAT}}}
 }
 
 // Start 验证实例配置并由 Session 固定的构造器创建账号对象。
-func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, core sdkadapter.Core) (I, error) {
+func (a *loopAdapter[I]) Start(ctx *sdkadapter.Context) (I, error) {
 	var zero I
 	var config struct {
 		Account       string `json:"account"`
@@ -469,21 +477,21 @@ func (a *loopAdapter[I]) Start(_ context.Context, req sdkadapter.StartRequest, c
 		DeleteAudit   string `json:"delete_audit"`
 		Segments      bool   `json:"segments"`
 	}
-	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
+	if err := json.Unmarshal(ctx.ConfigJSON, &config); err != nil {
 		return zero, err
 	}
 	if config.Account == "start-error" {
 		return zero, fmt.Errorf("invalid token: %s", config.Token)
 	}
 	n := 0
-	if len(req.Cursor) > 0 {
+	if len(ctx.Cursor) > 0 {
 		var err error
-		n, err = strconv.Atoi(string(req.Cursor))
+		n, err = strconv.Atoi(string(ctx.Cursor))
 		if err != nil {
 			return zero, err
 		}
 	}
-	instance := &loopInstance{id: req.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: core, sequence: n, initial: string(req.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
+	instance := &loopInstance{id: ctx.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: ctx.Core, sequence: n, initial: string(ctx.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
 	instance.deleteAudit = config.DeleteAudit
 	return a.create(instance), nil
 }
@@ -505,6 +513,7 @@ func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, o
 	if fileID != "platform-file" {
 		return nil, 0, false, &sdk.Error{Code: errcode.NotFound, Message: "platform file not found"}
 	}
+	// content 固定媒体字节，使测试能比较消费后的结果是否完整。
 	const content = "image bytes"
 	if offset > uint64(len(content)) {
 		return nil, 0, false, &sdk.Error{Code: errcode.InvalidArgument, Message: "media offset exceeds file size"}
@@ -607,7 +616,7 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		if err := i.core.ReportFailure(ctx, errcode.Unauthenticated.New("account rejected")); err != nil {
 			return nil, errcode.Internal.New(err.Error())
 		}
-		if _, err := i.core.Deliver(ctx, &message.Event{}, nil); err == nil {
+		if _, err := i.core.Emit(ctx, &message.Event{}); err == nil {
 			return nil, errcode.Internal.New("failed client accepted event")
 		}
 		return &message.SendResult{Status: message.SendAccepted}, nil
@@ -650,7 +659,35 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		payload := &message.AdapterEventPayload{Version: 1, PayloadJSON: `{"user":"external-7"}`}
 		ev.Payload = payload
 	}
-	accepted, err := i.core.Deliver(ctx, ev, []byte(strconv.Itoa(i.sequence)))
+	// 三条事件属于同一次平台更新；探针只拒绝中间项，验证既不回滚游标也不中断最后一项。
+	switch text {
+	case "batch-valid", "batch-invalid", "batch-no-cursor", "batch-clear":
+		batch := make([]*message.Event, 3)
+		for index, id := range []string{"first", "full", "last"} {
+			item := *ev
+			item.Payload = &message.CreatedPayload{Chain: chain, PlatformMessageID: id}
+			batch[index] = &item
+		}
+		var options []sdkadapter.EmitOption
+		switch text {
+		case "batch-valid":
+			options = append(options, sdkadapter.Cursor([]byte("committed")))
+		case "batch-invalid":
+			batch[1].Payload = &message.DeletedPayload{}
+			options = append(options, sdkadapter.Cursor([]byte("invalid")))
+		case "batch-clear":
+			options = append(options, sdkadapter.Cursor(nil))
+		}
+		admissions, err := i.core.EmitBatch(ctx, batch, options...)
+		if err != nil {
+			return nil, errcode.InvalidArgument.New(err.Error())
+		}
+		if !slices.Equal(admissions, []bool{true, false, true}) {
+			return nil, errcode.Internal.New(fmt.Sprintf("unexpected admissions: %v", admissions))
+		}
+		return &message.SendResult{Status: message.SendAccepted}, nil
+	}
+	accepted, err := i.core.Emit(ctx, ev, sdkadapter.Cursor([]byte(strconv.Itoa(i.sequence))))
 	if err != nil {
 		return nil, errcode.InvalidArgument.New(err.Error())
 	}
@@ -677,12 +714,16 @@ func (*eventSink) StartCommandSync(adapter.Instance) {}
 func (*eventSink) StopCommandSync(adapter.Instance) {}
 
 type eventSink struct {
-	mu     sync.Mutex
-	events []*pb.Event
+	mu              sync.Mutex
+	events          []*pb.Event
+	rejectMessageID string // 模拟 Router 的有界队列，仅对指定下标返回 ErrQueueFull。
 }
 
-// Deliver 将收到的 Core 事件深拷贝后追加到测试探针。
+// Deliver 只模拟接纳边界。指定消息返回 ErrQueueFull 且不记录，其余事件深拷贝后按接纳顺序保存。
 func (s *eventSink) Deliver(_ context.Context, ev *pb.Event) error {
+	if s.rejectMessageID != "" && ev.GetEventPayload().GetMessageCreated().GetPlatformMessageId() == s.rejectMessageID {
+		return adapter.ErrQueueFull
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.events = append(s.events, proto.Clone(ev).(*pb.Event))
@@ -992,7 +1033,7 @@ func TestRemoteMediaRead(t *testing.T) {
 			}
 
 			// 旧版 Adapter 从协议直接提交旧消息链，保留 Core 对该字段的媒体归属检查。
-			if edited := request.GetEvent().GetEventPayload().GetMessageEdited(); edited != nil {
+			if edited := request.GetEvents()[0].GetEventPayload().GetMessageEdited(); edited != nil {
 				edited.OldChain = proto.CloneOf(edited.Chain)
 				encoded, err := proto.Marshal(&request)
 				if err != nil {
@@ -1500,6 +1541,7 @@ func TestRemoteCommandSync(t *testing.T) {
 	}
 }
 
+// streamFixtureTrigger 区分启动流式回调的第一条文本与回调过程中发出的消息。
 const streamFixtureTrigger = "start"
 
 // streamCapabilities 让 REGISTER 与实例返回同一份 UTF-16 限额。
@@ -1823,6 +1865,7 @@ func TestCommandNameOverride(t *testing.T) {
 	check("renamed echo", false)
 }
 
+// objectConfigSchema 使测试能同时覆盖整份配置和嵌套对象的缺省值。
 const objectConfigSchema = `{"root":{"type":"string","default":"whole"},"part":{"type":"object","items":{"prefix":{"type":"string","default":"config"}}}}`
 
 // objectI18n 返回对象式命令的本地化资源。
@@ -1946,6 +1989,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	}
 }
 
+// optionsConfigSchema 固定嵌套选项的动态来源，让测试验证适配器上下文不会丢失读取参数。
 const optionsConfigSchema = `{"selection":{"type":"object","items":{"choice":{"type":"string","options_from":{"source":"options-plugin/choices","filter":{"group":"all"}}}}}}`
 
 // newOptionsPlugin 声明供配置页面查询的测试选项。

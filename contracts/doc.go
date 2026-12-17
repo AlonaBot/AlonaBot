@@ -1,4 +1,4 @@
-// Package contracts 存放 AlonaBot 协议 2.0 的 Protobuf 源文件、生成类型和纯函数校验。
+// Package contracts 存放 AlonaBot 协议 3.0 的 Protobuf 源文件、生成类型和纯函数校验。
 //
 // proto/ 下是协议源文件，pb/ 下是生成的 Go 类型，子包 validate、manifest、release 提供
 // 不依赖运行时状态的校验。子包 command 定义命令枚举，message 保存共用消息资源模型、

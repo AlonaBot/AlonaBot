@@ -19,6 +19,7 @@ type testAdapter struct {
 	h          *Harness
 	descriptor adapter.Descriptor
 	actions    []adapter.ActionBinding[*testInstance]
+	messages   []message.Registration
 }
 
 // resources 返回本套件 Adapter 的合成 manifest 和实例 Schema。
@@ -32,6 +33,7 @@ func (a *testAdapter) resources() componentresources.Binding {
 func (a *testAdapter) Registry() *adapter.Registry[*testInstance] {
 	registry := adapter.NewRegistry[*testInstance](a.descriptor.AdapterID).
 		Actions(a.actions...).
+		Messages(a.messages...).
 		WithCombinations(a.descriptor.Combinations...).
 		Support(message.StandardMarkdown.Key(), adapter.FormatPolicy{}).
 		Support(message.StandardQuote.Key(), adapter.FormatPolicy{}).
@@ -49,18 +51,19 @@ func (a *testAdapter) Registry() *adapter.Registry[*testInstance] {
 		registry.Events(fixtureEvent{definition})
 	}
 	for _, definition := range a.descriptor.Actions {
-		registry.Actions(bindFixtureAction(fixtureAction{definition}))
+		registry.Actions(fixtureAction{definition})
 	}
 	return registry
 }
 
-// Start 发布真实 Session 绑定的交付入口，返回固定账号实例。
-func (a *testAdapter) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*testInstance, error) {
-	config := a.h.instances[req.InstanceID]
+// Start 把交付客户端和菜单绑定到请求指定的测试账号，不与其他账号共用。
+// 测试注入用这个客户端交给 Core，经过与正常事件相同的入站检查。
+func (a *testAdapter) Start(ctx *adapter.Context) (*testInstance, error) {
+	config := a.h.instances[ctx.InstanceID]
 	a.h.mu.Lock()
-	a.h.cores[req.InstanceID] = core
+	a.h.cores[ctx.InstanceID] = ctx.Core
 	a.h.mu.Unlock()
-	return &testInstance{testAdapter: a, config: config, core: core, menus: map[menuLocation][]adapter.CommandMenuEntry{}}, nil
+	return &testInstance{testAdapter: a, config: config, core: ctx.Core, menus: map[menuLocation][]adapter.CommandMenuEntry{}}, nil
 }
 
 type testInstance struct {
@@ -150,7 +153,6 @@ func (a *testInstance) call(ctx context.Context, operation, to string) Call {
 func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Media, error) {
 	var result []Media
 	for _, segment := range chain {
-		// 1. 定位当前片段的媒体源；转发节点按原顺序递归采集。
 		var source message.MediaSource
 		var name string
 		switch s := segment.(type) {
@@ -179,7 +181,6 @@ func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Medi
 			continue
 		}
 
-		// 2. 按来源读取完整媒体内容，读取失败时返回此前采集成功的媒体。
 		var data []byte
 		if source.MediaRef != "" {
 			var offset uint64
@@ -230,6 +231,7 @@ func (a *testInstance) supports(name string) bool {
 
 // checkSend 在套件发送前核对通用发送能力及整链的格式组合。
 func (a *testInstance) checkSend(chain message.Chain) *errcode.Error {
+	// name 指定测试实例报告的标准发送能力，而不是扩展平台动作。
 	const name = "message.send"
 	if !a.supports(name) {
 		return errcode.Unsupported.New("adapter capability is not declared: " + name)

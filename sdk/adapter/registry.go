@@ -20,55 +20,52 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// FormatPolicy supplements support for a standard format with media sources and text limits. Omitted fields mean no declaration.
+// FormatPolicy adds media source rules and text limits to a standard format.
+// Leave a field empty to omit that rule.
 type FormatPolicy struct {
 	Sources          []message.MediaSourceName
 	TextLimit        *message.TextLimit
 	ButtonLabelLimit *message.TextLimit
 }
 
-// MessageBinding pairs an extension definition with a typed sender on an adapter instance.
-type MessageBinding[I Instance] struct {
-	declaration  ExtensionDeclaration
-	bindingError error
-	prepare      func(message.Segment) (sendSegment[I], *errcode.Error)
+// ActionBinding is the checked result of a chat or account definition's Handle method.
+type ActionBinding[I Instance] interface {
+	Declaration() (ActionDeclaration, error)
+	Invoke(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
-// ActionBinding pairs an action definition with its implementation on an adapter instance.
-type ActionBinding[I Instance] struct {
-	declaration  ActionDeclaration
-	bindingError error
-	call         func(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
-}
-
-// Registry builds the declarations and dispatch table for instances of one adapter. Each Session freezes a snapshot, so later changes apply only to later Sessions.
+// Registry collects the definitions and handlers for one adapter.
+// Start with [NewRegistry]. Add formats with [Registry.Messages], actions
+// with [Registry.Actions], events with [Registry.Events] and roles with
+// [Registry.Permissions].
 //
-// Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
+// # Which methods count
 //
-// # Freezing
+// The SDK checks the methods of I. If I is an interface, methods that appear
+// only on the concrete instance do not add capabilities. For example, a
+// standalone SendText method is not registered unless I exposes it.
+// [CommandSynchronizer] and [CommandMenuController] both advertise commands.sync.
+// The SDK still checks the required interface before serving each command operation.
 //
-// I may be an interface; the freeze uses its static method set, and extra
-// methods on a production account's dynamic type do not add capabilities.
-// [CommandSynchronizer] and [CommandMenuController] share the commands.sync
-// capability name; the operation catalog, menu configuration and direct RPCs
-// each admit calls by the frozen interface eligibility. Each Session freezes the
-// declarations and dispatch table before the runtime lock and business
-// preparation, and registration, operation discovery and dispatch share that
-// snapshot. [Descriptor.Validate] collects the errors.
+// # What happens on startup
 //
-// When the declarations are invalid, the Session completes only the
-// authenticated handshake and then reports the REGISTER phase and a typed code
-// through SESSION_ERROR, before the runtime lock, configuration preparation,
-// HTTP listener, configuration snapshot and PREPARED. Duplicate events are
-// detected by name, and duplicate extensions and actions by name and version;
-// both report ALREADY_EXISTS. The adapter logs the full aggregated cause, and
-// Core receives the safe message "invalid adapter descriptor".
+// Each Session takes one copy of the registrations before preparing the
+// adapter. Registration, discovery and calls all use that copy. Changes to
+// the builder are visible to a later Session, not the active one.
+//
+// If [Descriptor.Validate] finds an error, the adapter finishes the
+// authenticated handshake and reports SESSION_ERROR for REGISTER. It does not
+// take the runtime lock, prepare configuration, start HTTP or report PREPARED.
+// A repeated event name or a repeated action or extension name and version
+// reports ALREADY_EXISTS. The adapter logs the detailed errors. Core receives
+// the safe message "invalid adapter descriptor".
 type Registry[I Instance] struct {
-	mu sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
+	// mu guards registration while the SDK copies the declarations for a new Session.
+	mu sync.Mutex
 	adapterMetadata
 	metadataError error
 	descriptor    Descriptor
-	messages      []MessageBinding[I]
+	messages      []message.Registration
 	actions       []ActionBinding[I]
 	policies      map[message.FormatKey]FormatPolicy
 	check         func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
@@ -84,7 +81,7 @@ type Registry[I Instance] struct {
 //
 //	registry := adapter.NewRegistry[*ShopInstance]("shop").
 //		Events(receipt).
-//		Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
+//		Actions(restrict.Handle((*ShopInstance).Restrict))
 //
 // For ordinary builds, pass at most one Metadata value. ConfigSchema describes
 // account configuration. Startup reports invalid resources and registration.
@@ -106,71 +103,19 @@ func NewRegistry[I Instance](adapterID string, metadata ...component.Metadata) *
 // AdapterID returns the platform identifier passed to [NewRegistry].
 func (r *Registry[I]) AdapterID() string { return r.descriptor.AdapterID }
 
-// Handle binds an extension's typed payload to an instance send method.
+// Messages adds the send and receive declarations for typed extensions.
 //
-//	registry.Messages(adapter.Handle(receiptFormat, (*ShopInstance).SendReceipt))
+//	registry.Messages(receipt.Handle((*ShopInstance).SendReceipt), broadcast.Directions(true, false))
 //
-// The callback receives the destination SID and the decoded payload. Registry freeze reports invalid definitions and nil handlers.
-func Handle[I Instance, T any](definition message.ExtensionDefinition[T], handler func(I, context.Context, string, T) (*message.SendResult, *errcode.Error)) MessageBinding[I] {
-	format, err := definition.Descriptor()
-	var bindingError error
-	if handler == nil {
-		bindingError = fmt.Errorf("extension %q version %d has a nil message handler", format.Name, format.Version)
-	}
-	return MessageBinding[I]{declaration: convert.DeclareExtensionFrom(format, err), bindingError: bindingError, prepare: func(segment message.Segment) (sendSegment[I], *errcode.Error) {
-		payload, err := definition.Decode(segment)
-		if err != nil {
-			return nil, errcode.InvalidArgument.New(err.Error())
-		}
-		return func(instance I, ctx context.Context, to string) (*message.SendResult, *errcode.Error) {
-			return handler(instance, ctx, to, payload)
-		}, nil
-	}}
-}
-
-// HandleAction binds a typed platform action to an instance method.
+// Use one registration per name and version. A standalone sender must
+// accept this registry's instance type; chain senders and planners can
+// declare directions without binding an individual method. These checks
+// run when the registry freezes, not while the call is building the list.
 //
-//	registry.Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
+// See [Declare message formats].
 //
-// A chat action receives the destination SID. An account action receives an empty destination. A nonempty Raw result is forwarded as supplied; otherwise the typed Value is encoded. Registry freeze reports invalid declarations and nil handlers.
-func HandleAction[I Instance, P, R any](definition ActionDefinition[P, R], handler func(I, context.Context, string, P) (*ActionResult[R], *errcode.Error)) ActionBinding[I] {
-	declaration := definition.Declaration()
-	var bindingError error
-	if handler == nil {
-		bindingError = fmt.Errorf("action %q version %d has a nil action handler", declaration.Name(), declaration.Version())
-	}
-	return ActionBinding[I]{declaration: declaration, bindingError: bindingError, call: func(instance I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
-		// 1. Decode the parameters before calling the platform. Keep any result returned alongside a platform error.
-		params, err := definition.DecodeParams(raw)
-		if err != nil {
-			return nil, errcode.InvalidArgument.New(err.Error())
-		}
-		result, safe := handler(instance, ctx, to, params)
-		if result == nil {
-			return nil, safe
-		}
-		if len(result.Raw) > 0 {
-			return result.Raw, safe
-		}
-
-		// 2. Encode the typed result only when the handler supplies no raw JSON. Keep the platform error code if encoding also fails.
-		encoded, err := definition.EncodeResult(result.Value)
-		if err != nil {
-			if safe != nil {
-				return nil, &errcode.Error{Code: safe.Code, Message: safe.Message + "; encode action result: " + err.Error()}
-			}
-			return nil, errcode.Internal.New("encode action result: " + err.Error())
-		}
-		return encoded, safe
-	}}
-}
-
-// Messages adds typed extension senders to the registry.
-//
-//	registry.Messages(adapter.Handle(receiptFormat, (*ShopInstance).SendReceipt))
-//
-// Registry freeze checks the definitions and reports conflicting registrations.
-func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+func (r *Registry[I]) Messages(bindings ...message.Registration) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.messages = append(r.messages, bindings...)
@@ -181,8 +126,11 @@ func (r *Registry[I]) Messages(bindings ...MessageBinding[I]) *Registry[I] {
 //
 //	registry.Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}})
 //
-// The registry copies policy. Registry freeze rejects unknown format keys. Use a sender method to declare actual standalone support.
-// Markdown requires a [TextSender]; references and buttons also require a [ChainSender].
+// The registry copies policy. It rejects unknown format keys at startup.
+//
+// A standalone sender advertises support by implementing the relevant
+// sender interface. Markdown needs [TextSender]. A whole-chain sender or
+// planner instead lists each format it accepts.
 func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -233,11 +181,17 @@ func (r *Registry[I]) WithCheck(check func(I, context.Context, string, message.C
 	return r
 }
 
-// Actions adds typed action bindings to the registry.
+// Actions registers handlers for a specific instance type.
 //
-//	registry.Actions(adapter.HandleAction(restrict, (*ShopInstance).Restrict))
+//	registry.Actions(restrict.Handle((*ShopInstance).Restrict))
 //
-// Registry freeze checks the definitions and reports conflicting registrations.
+// Use the same typed definition for client calls and handler binding.
+// Freeze rejects a nil handler or a duplicate qualified name and version;
+// a later binding does not override an earlier one.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (r *Registry[I]) Actions(bindings ...ActionBinding[I]) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -247,7 +201,7 @@ func (r *Registry[I]) Actions(bindings ...ActionBinding[I]) *Registry[I] {
 
 // Events adds typed event declarations to the registry.
 //
-//	registry.Events(event.Event[Receipt]("shop.receipt", 1))
+//	registry.Events(event.Chat[Receipt]("shop.receipt", 1))
 //
 // Register at most one version per event name.
 func (r *Registry[I]) Events(definitions ...EventDefinition) *Registry[I] {
@@ -292,7 +246,18 @@ func clonePolicy(policy FormatPolicy) FormatPolicy {
 	return policy
 }
 
-// Bind captures an adapter and its registry for SDK startup or an in-process fixture.
+// Bind pairs an adapter with the registry used by one Session.
+//
+//	bound := adapter.Bind(platform)
+//	descriptor, err := bound.Freeze()
+//
+// Bind does not start an account. The first Freeze seals this binding's
+// declarations and handlers, including validation failures. Create a new
+// binding for a later Session instead of mutating a running one.
+//
+// See [Adapter and Instance interfaces].
+//
+// [Adapter and Instance interfaces]: https://alonabot.github.io/en/docs/develop/adapter#adapter-and-instance-interfaces
 func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 	b := &boundAdapter[I]{owner: a, registry: a.Registry()}
 	b.adapterSource = b.registry
@@ -306,7 +271,9 @@ func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 type sendSegment[I Instance] func(I, context.Context, string) (*message.SendResult, *errcode.Error)
 
 type frozenExtension[I Instance] struct {
-	schema  *validate.ExtensionSchema
+	schema *validate.ExtensionSchema
+	// prepare checks the payload before building its send callback.
+	// A nil function means this format has no standalone sender.
 	prepare func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
@@ -316,13 +283,17 @@ type adapterMetadata = inproc.AdapterMetadata
 // adapterSource retains the selected registry without exposing its declaration.
 type adapterSource interface{ inproc.AdapterSource }
 
+// boundAdapter keeps one Session's declarations and dispatch tables together.
+// Freeze publishes both through once, so discovery and invocation cannot
+// observe different registrations for the same name and version.
 type boundAdapter[I Instance] struct {
 	adapterSource
 	registry.AdapterDispatch[Instance]
-	owner             Adapter[I]
-	registry          *Registry[I]
-	once              sync.Once
-	descriptor        Descriptor
+	owner      Adapter[I]
+	registry   *Registry[I]
+	once       sync.Once // Publishes descriptor, validation tables and dispatch together.
+	descriptor Descriptor
+	// An invalid registration stays invalid for this Session; do not publish a partial catalog.
 	freezeError       error
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
 	operations        map[string]bool // Standard RPC support derived from I, read-only after freeze.
@@ -330,7 +301,8 @@ type boundAdapter[I Instance] struct {
 	fixtureDescriptor *Descriptor // Declarations supplied only by in-process fixtures.
 	actions           map[message.FormatKey]ActionBinding[I]
 	check             func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
-	chain             bool
+	chain             bool // Derived from I's static method set, not the dynamic account type.
+	planner           bool // Enables plan dispatch before whole-chain and standalone senders.
 	definitions       *validate.Definitions
 	formats           *pb.MessageDescription
 }
@@ -348,25 +320,38 @@ func (b *boundAdapter[I]) NewSession() *boundAdapter[I] {
 
 // Start starts the bound adapter's account instance.
 func (b *boundAdapter[I]) Start(ctx context.Context, req StartRequest, core Core) (Instance, error) {
-	return b.owner.Start(ctx, req, core)
+	return b.owner.Start(NewContext(ctx, req, core))
+}
+
+// FreezeDescriptor exposes a copy of the frozen declarations to the host.
+// The internal type keeps the public builder out of the host's import graph.
+// Failure returns no descriptor, even if some declarations were valid.
+func (b *boundAdapter[I]) FreezeDescriptor() (*convert.Descriptor, error) {
+	d, err := b.Freeze()
+	if err != nil {
+		return nil, err
+	}
+	return (*convert.Descriptor)(d), nil
 }
 
 // Freeze builds this Session's descriptor and dispatch table once. On success it returns an independent descriptor. On failure it returns the stored validation error.
 func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 	b.once.Do(func() {
-		// 1. Lock the registry so declarations, methods and policies come from the same snapshot.
+		// 1. Build one candidate under the registry lock, so a Session cannot mix old declarations with newly registered handlers.
 		r := b.registry
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		d := r.descriptor.clone()
+		b.freezeError = r.metadataError
 		b.check = r.check
 		instance := reflect.TypeFor[I]()
-		b.chain = instance.Implements(reflect.TypeFor[ChainSender]())
+		b.planner = instance.Implements(reflect.TypeFor[SendPlanner]())
+		b.chain = b.planner || instance.Implements(reflect.TypeFor[ChainSender]())
 		b.standards = make(map[message.FormatKey]func(message.Segment) sendSegment[I])
 		b.extensions = make(map[message.FormatKey]frozenExtension[I])
 		b.actions = make(map[message.FormatKey]ActionBinding[I])
 
-		// 2. Index typed extensions and actions for dispatch, collecting any binding errors.
+		// 2. Match extension senders and platform actions to their wire keys. Collect all bad bindings rather than registering a partial catalog.
 		bindExtension := func(e ExtensionDeclaration, prepare func(message.Segment) (sendSegment[I], *errcode.Error)) {
 			d.Extensions = append(d.Extensions, e)
 			schema, err := convert.ResolveExtension(e)
@@ -375,23 +360,52 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			}
 			b.extensions[message.FormatKey{Name: e.Name(), Version: e.Version()}] = frozenExtension[I]{schema: schema, prepare: prepare}
 		}
-		for _, binding := range r.messages {
-			b.freezeError = errors.Join(b.freezeError, binding.bindingError)
-			bindExtension(binding.declaration, binding.prepare)
+		for _, registered := range r.messages {
+			binding, err := registered.MessageRegistration()
+			if err != nil {
+				b.freezeError = errors.Join(b.freezeError, err)
+				continue
+			}
+			var prepare func(message.Segment) (sendSegment[I], *errcode.Error)
+			switch {
+			case binding.Prepare != nil:
+				// Message registrations can cross package boundaries without an
+				// instance type parameter. Reject a receiver mismatch before any send.
+				if !instance.AssignableTo(binding.InstanceType) {
+					b.freezeError = errors.Join(b.freezeError, fmt.Errorf("extension %q sender expects instance %s, got %s", binding.Format.Name, binding.InstanceType, instance))
+					continue
+				}
+				prepare = func(segment message.Segment) (sendSegment[I], *errcode.Error) {
+					send, safe := binding.Prepare(segment)
+					if safe != nil {
+						return nil, safe
+					}
+					return func(i I, ctx context.Context, to string) (*message.SendResult, *errcode.Error) {
+						return send(i, ctx, to)
+					}, nil
+				}
+			case binding.Outbound && !b.chain:
+				b.freezeError = errors.Join(b.freezeError, fmt.Errorf("outgoing extension %q requires a standalone sender or chain sender", binding.Format.Name))
+			}
+			bindExtension(convert.DeclareExtensionFrom(binding, nil), prepare)
 		}
 		if b.fixtureDescriptor != nil {
 			for _, e := range b.fixtureDescriptor.Extensions {
 				bindExtension(e, nil)
 			}
 		}
+
+		// Use the declaration's wire key, never the Go method name. Validation
+		// below rejects duplicates before the map can serve requests.
 		for _, binding := range r.actions {
-			b.freezeError = errors.Join(b.freezeError, binding.bindingError)
-			a := binding.declaration
+			a, err := binding.Declaration()
+			b.freezeError = errors.Join(b.freezeError, err)
 			d.Actions = append(d.Actions, a)
 			b.actions[message.FormatKey{Name: a.Name(), Version: a.Version()}] = binding
 		}
 
-		// 3. Derive standard formats from the instance method set, then validate and compile the complete descriptor.
+		// 3. Add the standard formats this instance type supports. Publish the candidate only when both the full declaration
+		// and its compiled validation rules succeed.
 		b.freezeError = errors.Join(b.freezeError, b.standardFormats(&d, r.policies, instance))
 		if b.fixtureDescriptor != nil {
 			b.applyFixtureFormats(&d)
@@ -413,20 +427,23 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			b.definitions, b.freezeError = validate.CompileDefinitions(descriptor)
 		}
 	})
-	if err := errors.Join(b.freezeError, b.registry.metadataError); err != nil {
-		return nil, err
+	if b.freezeError != nil {
+		return nil, b.freezeError
 	}
 	d := b.descriptor.clone()
 	return &d, nil
 }
 
-// Action calls the method bound to name and version. An undeclared action returns [errcode.Unsupported].
+// Action invokes the binding for an exact qualified name and version.
+// The host must pass an instance created by this binding after a successful
+// freeze. A missing key returns [errcode.Unsupported]. Preserve partial JSON
+// when the method also reports a platform error.
 func (b *boundAdapter[I]) Action(instance Instance, ctx context.Context, to, name string, version uint32, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
 	binding, ok := b.actions[message.FormatKey{Name: name, Version: version}]
 	if !ok {
 		return nil, errcode.Unsupported.New("adapter action is not declared")
 	}
-	return binding.call(instance.(I), ctx, to, raw)
+	return binding.Invoke(instance.(I), ctx, to, raw)
 }
 
 // applyFixtureFormats replaces matching generated formats in d.Formats with the fixture's copies. Other descriptor fields are unchanged.

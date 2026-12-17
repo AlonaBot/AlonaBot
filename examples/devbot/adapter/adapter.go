@@ -40,7 +40,6 @@ func New() adapter.Adapter[*Instance] {
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. 验证请求参数并取得目标实例的 Core 连接，锁仅覆盖实例表读取。
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
@@ -56,17 +55,16 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 			return
 		}
 
-		// 2. 向 Core 投递模拟入站消息，根据回执返回状态。
 		number := fmt.Sprint(a.sequence.Add(1))
 		chain := message.Chain{message.Text(text)}
-		accepted, err := core.Deliver(r.Context(), &message.Event{
+		accepted, err := core.Emit(r.Context(), &message.Event{
 			ID: number, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
 			AdapterID: adapterID, AdapterInstanceID: id, AccountID: id,
 			Session: message.SID(id, message.ChatPrivate, "chat", ""), ChatType: message.ChatPrivate,
 			Actor:   &message.Actor{ExternalUserID: "user", AdapterInstanceID: id},
 			Message: &message.PlatformMessage{PlatformMessageID: number, Chain: chain},
 			Payload: &message.CreatedPayload{PlatformMessageID: number, Chain: chain, ToMe: true},
-		}, nil)
+		})
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -82,22 +80,22 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
-// Start 从账号配置读取输出路径，再启动回环账号。
-// 如果读取配置失败，不登记该账号，也不清空它已有的文件表。
-// 路径为空时仍能发送消息，只是不把内容写入文件。
-func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
+// Start 读取本账号的输出路径，再启动回环账号。
+// 配置绑定失败时，不登记新客户端，也不清空已有文件。
+// 输出路径留空时仍可发送消息，只是不把发送记录写入文件。
+func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
 	var config struct{ Output string }
-	if err := req.Config.Bind(&config); err != nil {
+	if err := ctx.Config().Bind(&config); err != nil {
 		return nil, err
 	}
 
-	// 等配置有效后再登记账号。入口和文件表一起写入，避免请求看到半个账号。
+	// 一起登记客户端和文件表，防止 HTTP 注入看到半个实例。
 	a.mu.Lock()
-	a.clients[req.InstanceID] = core
-	a.files[req.InstanceID] = make(map[string][]byte)
+	a.clients[ctx.InstanceID] = ctx.Core
+	a.files[ctx.InstanceID] = make(map[string][]byte)
 	a.mu.Unlock()
-	slog.Info("loopback instance started", "instance_id", req.InstanceID)
-	return &Instance{owner: a, account: req.InstanceID, output: config.Output}, nil
+	slog.Info("loopback instance started", "instance_id", ctx.InstanceID)
+	return &Instance{owner: a, account: ctx.InstanceID, output: config.Output}, nil
 }
 
 // Instance 保存开发回环账号的运行状态。
@@ -114,7 +112,6 @@ func (i *Instance) Account() adapter.Account { return adapter.Account{ID: i.acco
 
 // send 在实例存活时写入已配置的观察文件，再返回一次真实物理操作的回执。
 func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
-	// 1. 停止后拒绝发送，观察文件的截断与写入在实例锁内完成。
 	if i.stopped.Load() {
 		return nil, errcode.FailedPrecondition.New("loopback instance has stopped")
 	}
@@ -128,7 +125,6 @@ func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*mes
 		}
 	}
 
-	// 2. 为本次操作分配消息 ID，记录原片段与平台确认时间。
 	number := fmt.Sprint(i.owner.sequence.Add(1))
 	receipt := adapter.NewReceipt(to)
 	receipt.Add(message.PartResult{SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{number}})
@@ -156,7 +152,7 @@ type EchoResult struct {
 }
 
 // Echo 定义开发回环平台的会话动作。
-var Echo = action.Action[EchoParams, EchoResult]("devloop.echo", 1, action.ScopeChat)
+var Echo, CallEcho = action.Chat[EchoParams, EchoResult](adapterID).Name("echo").Description("Echo the supplied text").Example(EchoParams{Text: "Hello"}).Effect(action.ReadOnly).Export()
 
 //go:embed plugin.yaml adapter_config_schema.json
 var projectFiles embed.FS
@@ -164,10 +160,10 @@ var projectFiles embed.FS
 // Registry 登记回环平台的发送格式与动作。
 func (*loopback) Registry() *adapter.Registry[*Instance] {
 	return adapter.NewRegistry[*Instance](adapterID, component.FromFS(projectFiles)).
-		Messages(adapter.Handle(ImageCard, (*Instance).SendMediaCard)).
+		Messages(ImageCard.Handle((*Instance).SendMediaCard)).
 		Events(MediaReceived).
 		Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL, message.SourceInlineBase64, message.SourceMediaRef, message.SourceIncoming}}).
-		Actions(adapter.HandleAction(Echo, (*Instance).Echo))
+		Actions(Echo.Handle((*Instance).Echo))
 }
 
 // SendText 发送一个文本物理操作。
@@ -185,7 +181,8 @@ func (i *Instance) SendImage(ctx context.Context, to string, s message.ImageSegm
 	return i.send(ctx, to, message.Chain{s})
 }
 
-// Echo 回传动作文本。
-func (i *Instance) Echo(_ context.Context, _ string, p EchoParams) (*adapter.ActionResult[EchoResult], *errcode.Error) {
-	return action.Value(EchoResult(p)), nil
+// Echo 将已校验的输入原样返回，不另发消息。
+// 会话目标由调用链提供，示例不从参数中读取或改写目标身份。
+func (i *Instance) Echo(_ context.Context, _ adapter.ChatTarget, p EchoParams) (EchoResult, error) {
+	return EchoResult(p), nil
 }

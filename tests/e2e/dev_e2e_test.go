@@ -22,6 +22,7 @@ import (
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
+// consoleAdapterID 标识本地控制台的适配器命名空间。
 const consoleAdapterID = "console"
 
 // TestDevelopmentConsole 通过真实 CLI 创建工程、输入命令，并核对临时实例与管理员未写入设置。
@@ -324,6 +325,7 @@ func developmentReply(t *testing.T, c *core, dir, want string) {
 	}
 }
 
+// developmentPluginSource 固定从源码启动的插件入口，不依赖预先安装的归档。
 const developmentPluginSource = `package main
 import (
  "github.com/AlonaBot/AlonaBot/sdk"
@@ -336,6 +338,7 @@ func New() *sdk.Plugin {
 }
 `
 
+// developmentAdapterSource 固定从源码启动的适配器入口，供开发模式测试识别。
 const developmentAdapterSource = `package loopback
 import (
  "context"
@@ -360,16 +363,16 @@ func (a *Loopback) RegisterHTTP(routes web.Registrar) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))
-  _,err:=core.Deliver(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}}, nil)
+  _,err:=core.Emit(r.Context(), &message.Event{ID:number,Type:"message.created",Source:message.SourceAdapter,OccurredAt:time.Now(),AdapterID:"loopback",AdapterInstanceID:id,AccountID:"bot-"+id,Session:message.SID(id,message.ChatPrivate,"chat",""),ChatType:message.ChatPrivate,Actor:&message.Actor{ExternalUserID:"user",AdapterInstanceID:id},Message:&message.PlatformMessage{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")}},Payload:&message.CreatedPayload{PlatformMessageID:number,Chain:message.Chain{message.Text("/hello")},ToMe:true}})
   if err!=nil { http.Error(w,err.Error(),http.StatusInternalServerError); return }; w.WriteHeader(http.StatusNoContent)
  }))
 }
 type instance struct { owner *Loopback; id, output string }
-func (a *Loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*instance,error) {
- var config struct { Output string }; if err:=json.Unmarshal(req.ConfigJSON,&config);err!=nil{return nil,err}
- a.mu.Lock(); a.clients[req.InstanceID]=core; a.mu.Unlock()
+func (a *Loopback) Start(ctx *adapter.Context) (*instance,error) {
+ var config struct { Output string }; if err:=json.Unmarshal(ctx.ConfigJSON,&config);err!=nil{return nil,err}
+ a.mu.Lock(); a.clients[ctx.InstanceID]=ctx.Core; a.mu.Unlock()
  if err:=os.WriteFile(config.Output+".started",[]byte(fmt.Sprintf("%d",time.Now().UnixNano())),0600);err!=nil{return nil,err}
- return &instance{owner:a,id:req.InstanceID,output:config.Output},nil
+ return &instance{owner:a,id:ctx.InstanceID,output:config.Output},nil
 }
 func (i *instance) Account() adapter.Account {return adapter.Account{ID:"bot-"+i.id}}
 func (i *instance) Stop(context.Context) error {i.owner.mu.Lock();delete(i.owner.clients,i.id);i.owner.mu.Unlock();return nil}

@@ -141,3 +141,9 @@ Core 广告服务发现、角色别名授权、重入和流式传输四项 capab
 `ServiceSpec` 声明重入（`reentrant`）、增量 Schema（`delta_schema_id`、`delta_schema_version`）与可选（`optional`）；排序使用已有的 `RouteDescriptor.priority`。`ServiceInvocation.stream_id` 由 Core 绑定真实在途调用；`ServiceInvocation.continuation_of` 只在服务延续中出现，值为原服务调用的 call_id。流式调用与增量消息的字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)。
 
 父调用、Session、权限、期限、序号在 Core 边界复核；stream_id 是关联值，认证由 Session 与在途父调用提供。
+
+## Adapter 批量入站
+
+`core.adapter.deliver` 接收同一平台更新产生的有序事件列表，绑定实例及启动代次。请求的 `update_cursor` 具有存在性：省略时不更新、空字节序列清空。只有游标而无事件时使用 `core.adapter.cursor`。
+
+Core 先验证整批的身份、事件声明和消息资源；错误使用从 0 开始的事件下标。验证后用同一事务写入会话、菜单成员状态及游标，再依次尝试入队并返回 `admissions`。单项入队失败不回滚事务或中断后续事件。游标已写而内存队列尚未处理时，进程退出仍可能丢失事件；该协议不提供恰好一次执行。

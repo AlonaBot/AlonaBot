@@ -17,11 +17,29 @@ func Action(ctx context.Context, to, name string, version uint32, params any) (j
 
 // CallAction uses the active Session to execute an action, preserving parent identity and partial results.
 func CallAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, instance string) (json.RawMessage, error) {
+	return callAction(ctx, parent, to, name, version, params, instance, false, 0, "")
+}
+
+// CallSelectedAction passes a bound target and its discovered identity.
+// Core may omit the conversation from an account-scoped platform request,
+// but must still check the selected conversation's profile. An undiscovered
+// client supplies zero for epoch; that is not an authorization bypass.
+func CallSelectedAction(ctx context.Context, parent *wire.Inbound, to, name string, version uint32, params any, epoch uint64, account string) (json.RawMessage, error) {
+	return callAction(ctx, parent, to, name, version, params, "", true, epoch, account)
+}
+
+// callAction keeps handler and background invocations on the same wire path.
+func callAction(ctx context.Context, parent *wire.Inbound, to, name string, version uint32, params any, instance string, resolve bool, epoch uint64, account string) (json.RawMessage, error) {
 	// 1. Resolve and encode the action's target and parameters.
 	request, err := convert.ActionRequestToProto(to, name, version, params)
 	if err != nil {
 		return nil, err
 	}
+	// Scope resolution is meaningful only for a selected conversation.
+	// A plain instance ID must not synthesize a chat for a chat-only action.
+	request.ResolveScope = resolve && request.To != nil
+	request.RegistryEpoch = epoch
+	request.ExpectedAccount = account
 	if to == "" && instance != "" {
 		request.AdapterInstanceId = instance
 		request.UseDefaultTarget = true

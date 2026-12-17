@@ -16,7 +16,9 @@ import (
 )
 
 const (
-	botConfigFile    = "bot.json"
+	// botConfigFile is read by Run when no account was provided.
+	botConfigFile = "bot.json"
+	// botDefaultListen supplies the address when bot.json leaves listen empty.
 	botDefaultListen = "127.0.0.1:8090"
 )
 
@@ -75,7 +77,7 @@ func (b *botBuilder[I]) Listen(addr, token string) *botBuilder[I] {
 //
 // See https://alonabot.github.io/en/docs/develop/adapter.
 func (b *botBuilder[I]) Run() error {
-	// 1. Read the file only for an account supplied by the file.
+	// 1. Resolve the Bot settings before opening an account. An account supplied by the builder never reads bot.json.
 	options := *b
 	if !options.configured {
 		settings, err := readBotSettings()
@@ -101,7 +103,7 @@ func (b *botBuilder[I]) Run() error {
 		return err
 	}
 
-	// 2. Tie both run modes to the same signal context.
+	// 2. Open the account and serve HTTP only when configured. In either mode, a process signal stops the Bot.
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if options.http != nil {
@@ -116,7 +118,8 @@ func (b *botBuilder[I]) Run() error {
 
 // runHTTP reserves the configured address before starting the adapter and stops both resources together.
 func (b *botBuilder[I]) runHTTP(ctx context.Context, config []byte) error {
-	// 1. Reserve the HTTP address before opening the account.
+	// 1. Reserve the listening address before platform startup. If the address is taken, never open the account;
+	// if account startup fails, release the listener.
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", b.http.Listen)
 	if err != nil {
 		return fmt.Errorf("listen for bot HTTP: %w", err)
@@ -126,7 +129,7 @@ func (b *botBuilder[I]) runHTTP(ctx context.Context, config []byte) error {
 		return errors.Join(err, listener.Close())
 	}
 
-	// 2. Stop both resources on a signal, an adapter receive failure or an HTTP listener failure.
+	// 2. Serve until the Bot or listener stops, then close the other resource too. Return any shutdown errors.
 	server := &http.Server{Handler: bot.Handler(b.http.Token)}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
@@ -165,7 +168,7 @@ func readBotSettings() (botSettings, error) {
 }
 
 // printBotEvent writes the event type, SID, sender and text for standalone command-line use.
-func printBotEvent(_ context.Context, event *message.Event) {
+func printBotEvent(_ context.Context, event *message.Event) error {
 	var sender, body string
 	if event.Actor != nil {
 		sender = event.Actor.ExternalUserID
@@ -180,5 +183,6 @@ func printBotEvent(_ context.Context, event *message.Event) {
 			body = event.Message.Chain.Text()
 		}
 	}
-	fmt.Printf("%s session=%q sender=%q text=%q\n", event.Type, event.Session, sender, body)
+	_, err := fmt.Printf("%s session=%q sender=%q text=%q\n", event.Type, event.Session, sender, body)
+	return err
 }

@@ -9,7 +9,7 @@ CLI 根入口和 `run` 共用信号 context，覆盖开发构建、Core 和热�
 
 ## 组件资源入口
 
-单组件构建选择一个资源入口；库应用合并依赖图中的组件入口。两条路径都替换所选 SDK 的 `internal/componentresources/lookup.go`，作者入口可继续使用 `sdk.Run`、`sdk.RunAdapter` 或 `embedded`。本地 SDK 直接走 overlay，缓存 SDK 在临时模块视图中使用原版本源码的副本。库模式在验证组件身份后传递绑定；插件在运行锁内绑定资源、冻结登记并收集路由，随后进入握手。Adapter 保留 Session 描述的认证诊断路径，正常启动时将相同绑定交给配置对象。
+单组件构建选择一个资源入口；库应用合并依赖图中的组件入口。两条路径都替换所选 SDK 的 `internal/componentresources/lookup.go`，作者入口可继续使用 `sdk.Run`、`adapter.Run` 或 `embedded`。本地 SDK 直接走 overlay，缓存 SDK 在临时模块视图中使用原版本源码的副本。库模式在验证组件身份后传递绑定；插件在运行锁内绑定资源、冻结登记并收集路由，随后进入握手。Adapter 保留 Session 描述的认证诊断路径，正常启动时将相同绑定交给配置对象。
 
 ## 管理服务接线
 

@@ -32,6 +32,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
+// sdkPath 是入口分析识别的 SDK 导入路径。
 const sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
 
 // Options 指定构建入口和目标环境。
@@ -116,7 +117,6 @@ type Diagnostic struct {
 // Result 保存扫描描述、资源绑定和全部构建诊断。
 type Result struct {
 	PluginConstructor string                      // 插件的导入路径.New；Adapter 或只有实例声明时为空。
-	AdapterType       string                      // Adapter 的导入路径.具体类型名；插件或只有实例声明时为空。
 	HTTP              bool                        // 入口工程在所选目标下登记 HTTP 路由；构建据此向包内 required_capabilities 写入 http_listener。
 	ConfigSchema      []byte                      // plugin_config_schema.json 的规范 JSON；没有该文件时为 nil
 	Binding           *componentresources.Binding // 有诊断或只有实例声明时为 nil。
@@ -138,12 +138,6 @@ type listedPackage struct {
 	}
 }
 
-type declaration struct {
-	name string
-	pos  token.Pos
-	pkg  string
-}
-
 type scan struct {
 	resources                 map[string][]byte
 	overlay                   Overlay
@@ -154,7 +148,6 @@ type scan struct {
 	constructors              []token.Pos
 	adapterProject            bool
 	requireAdapterConstructor bool
-	adapterRoot               declaration
 	projectManifest           []byte
 	instanceJSON              []byte
 	paramNames                map[string][]string
@@ -167,7 +160,7 @@ type scan struct {
 // 工具链或 IO 失败返回 error，go list 失败时保留 stderr。
 // 有实例声明且没有插件 New 时仅检查实例声明，返回的 PluginConstructor 为空、Binding 为 nil。
 func Scan(ctx context.Context, opt Options) (*Result, error) {
-	// 1. 由调用方的 module 构建列表定位入口，再读取该入口的资源。
+	// 1. 用实际 Go 构建环境找入口和资源。只读 Schema 的工程可以提前返回；Adapter 没有入口或实例 Schema 时报告诊断。
 	dir, err := filepath.Abs(opt.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve plugin directory: %w", err)
@@ -193,7 +186,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 			}
 			if hasSchema || len(s.result.Diagnostics) != 0 {
 				if s.adapterProject {
-					s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "expected exactly one concrete Adapter type, found 0"})
+					s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "adapter project requires an entrypoint"})
 				}
 				return &s.result, nil
 			}
@@ -252,7 +245,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		}
 		if !hasSource {
 			if s.adapterProject {
-				s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "expected exactly one concrete Adapter type, found 0"})
+				s.result.Diagnostics = append(s.result.Diagnostics, Diagnostic{projectFileName + ":1:1", "adapter project requires an entrypoint"})
 			}
 			return &s.result, nil
 		}
@@ -263,7 +256,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 	})
 	slices.SortFunc(packages, func(a, b listedPackage) int { return strings.Compare(a.ImportPath, b.ImportPath) })
 
-	// 2. 解析源码、聚合类型声明；每个文件的问题独立保留。
+	// 2. 读取本模块的源码和资源，检查注册入口，再按实际 SDK 推导 Schema。已有诊断时不生成绑定。
 	for _, pkg := range packages {
 		slices.Sort(pkg.GoFiles)
 		for _, name := range pkg.GoFiles {
@@ -297,7 +290,7 @@ func Scan(ctx context.Context, opt Options) (*Result, error) {
 		return strings.Compare(a.Message, b.Message)
 	})
 
-	// 3. 诊断通过后发布只读绑定，main 使用运行时 Schema ID 的入口名称。
+	// 3. 只有扫描无诊断才把入口和资源一起交给构建器。main 使用运行时识别的入口名。
 	if len(s.result.Diagnostics) == 0 {
 		entry := s.entry.ImportPath
 		if s.entry.Name == "main" {
@@ -347,7 +340,6 @@ func (s *scan) parseFile(path string) (*ast.File, error) {
 
 // readFile 把已解析的源码加入包的 AST 列表，并登记入口包的 New 声明。
 func (s *scan) readFile(pkg listedPackage, path string) error {
-	// 1. 在文件系统边界读取文件，解析器统一使用相对入口目录的文件名。
 	file, err := s.parseFile(path)
 	if err != nil {
 		return err

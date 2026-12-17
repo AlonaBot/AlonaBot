@@ -12,10 +12,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Action 先按发信规则准入目标，再核对动作声明、范围和参数并执行一次。
-// 装配处将其注册为 wire.ServiceAction；JSON 结果与安全错误同时保留。
+// Action 执行调用方指定名称和版本的平台动作，不自动重试。
+// Core 根据 caller 和 in 中记录的原始会话检查权限，不信任请求自报的身份。
+// 如果目标、参数或权限检查未通过，不会调用平台。
+// 回执保留平台返回的原始 JSON。有部分结果时，即使失败也一并返回。
 func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 在协议边界核对载荷与互斥目标字段，动作完整名决定所属 Adapter。
+	// 1. 接受一个明确的动作版本。目标不能同时用会话和实例来指定。
 	reject := func(code pb.ErrorCode, message string) wire.Response {
 		return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 	}
@@ -45,7 +47,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "default action target requires a parent invocation and an instance without to")
 	}
 
-	// 2. 会话动作沿用完整发信准入，账号动作只检查实例许可。
+	// 2. 核对调用方能否使用请求选中的会话或 Adapter 实例。
+	// 会话仅用于选出账号也不能跳过会话权限检查。
 	var target *pb.Target
 	var safe *pb.ErrorInfo
 	if request.To != nil {
@@ -63,13 +66,17 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return wire.Response{Err: safe}
 	}
 
-	// 3. 实例启用与账号、Adapter 绑定先于声明检查和任何平台调用。
-	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
+	// 3. 固定要执行的实例，再依动作定义确定实际执行目标。
+	// SDK 以前查过目录时，检查它查的是不是现在这个实例。
+	ctx, instance, ok := s.adapters.Pin(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
 	}
 	if adapterID != instance.AdapterID() || target.GetAdapterId() != instance.AdapterID() || target.GetAccountId() != instance.AccountID() {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action adapter or target account does not match instance")
+	}
+	if (request.RegistryEpoch != 0 && request.RegistryEpoch != adapter.PinnedEpoch(ctx)) || (request.ExpectedAccount != "" && request.ExpectedAccount != instance.AccountID()) {
+		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter account changed since discovery")
 	}
 	executor, ok := instance.(adapter.ActionExecutor)
 	if !ok {
@@ -79,6 +86,9 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	if safe != nil {
 		return wire.Response{Err: safe}
 	}
+
+	// 只有会话动作才使用触发本次调用的默认会话。
+	// 选定会话后，仍要检查账号是否匹配，以及调用方能否向该会话发消息。
 	if request.UseDefaultTarget && scope == pb.ActionScope_ACTION_SCOPE_CHAT {
 		if defaultTarget.GetChatId() == "" {
 			return reject(pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, "no default target")
@@ -99,11 +109,44 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 			return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action target does not match instance")
 		}
 	}
-	if (scope == pb.ActionScope_ACTION_SCOPE_CHAT && request.To == nil) || (scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT && request.To != nil) {
+	if request.ResolveScope && request.To == nil {
+		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "scope resolution requires an explicit chat")
+	}
+	if (scope == pb.ActionScope_ACTION_SCOPE_CHAT && request.To == nil) || (scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT && request.To != nil && !request.ResolveScope) {
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action scope does not match target")
 	}
 
-	// 4. 通过全部准入后提交一次，保留结果 JSON 原文及同时返回的错误。
+	// 如果通过显式会话选择了账号动作，调用方还须有权使用该 Adapter 实例。
+	if request.ResolveScope && scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
+		if safe := s.policy.CheckInstance(ctx, caller.PluginID, invocation, target.AdapterInstanceId); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 4. 对 Agent 应用实际目标的策略。需要确认时，向原会话中的用户展示真实目标和原始参数。
+	if s.authorizeAdapterAction != nil {
+		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 5. 等待确认期间，实例和权限可能变化。提交前重新核对实例和目标权限。
+	if _, ok := s.adapters.Resolve(ctx, target.AdapterInstanceId); !ok {
+		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during authorization")
+	}
+	if request.To != nil {
+		if safe := s.policy.CheckSend(ctx, caller.PluginID, invocation, target); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
+		if safe := s.policy.CheckInstance(ctx, caller.PluginID, invocation, target.AdapterInstanceId); safe != nil {
+			return wire.Response{Err: safe}
+		}
+	}
+
+	// 6. 向已检查的 Adapter 提交一次。账号动作不带会话地址。
+	// 如果平台给出了部分结果和错误，两者都返回。
 	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
 	}

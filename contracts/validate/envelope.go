@@ -1,4 +1,4 @@
-// Package validate 提供协议 2.0 的纯函数校验。
+// Package validate 提供协议 3.0 的纯函数校验。
 //
 // 它检查 Envelope 结构、控制帧载荷、REGISTER 载荷、MessageChain 结构，以及握手时的版本与能力协商。
 //
@@ -18,16 +18,20 @@ import (
 
 // 本实现支持的传输协议版本。
 const (
-	ProtocolMajor uint32 = 2 // 传输协议主版本
-	ProtocolMinor uint32 = 0 // 本实现支持的最高次版本
+	// ProtocolMajor 是所有传输帧必须匹配的协议主版本。
+	ProtocolMajor uint32 = 3
+	// ProtocolMinor 是本实现握手时支持的最高次版本。
+	ProtocolMinor uint32 = 0
 	// SchemaVersion 固定控制帧与 Core 固定载荷的首发版本。
 	SchemaVersion uint32 = 1
 )
 
 // session_id 与 trace_id 的固定字节长度。
 const (
+	// SessionIDLen 是 HELLO 以外各帧必须携带的 Session ID 字节数。
 	SessionIDLen = 16
-	TraceIDLen   = 16
+	// TraceIDLen 是非空 trace_id 必须匹配的字节数。
+	TraceIDLen = 16
 )
 
 // SessionSecretBytes 指定 Core 下发的 Session Secret 长度。

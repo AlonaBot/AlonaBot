@@ -11,9 +11,14 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// AdapterRegister 原子校验 Adapter 身份与角色互斥的注册集。
+// AdapterRegister 校验组件启动时提交的 Adapter 声明。
+// 声明必须与已安装的 Adapter 身份一致，不能混入其他组件角色的字段。
+// 消息格式按名称和版本查重，事件只按名称查重。
+// 消息格式至少要声明接收或发送，允许同时声明两个方向。事件必须选定会话或账号。
+// 校验失败时拒绝整份声明；校验成功也不会授予账号执行动作的权限。
 func AdapterRegister(r *pb.Register, adapterID string) error {
-	// 1. 核对安装身份以及角色互斥的注册字段。
+	// 1. 先确认这份注册确实属于已安装的 Adapter。
+	// 不允许插件专用的迁移或事件路由混入，再继续检查平台声明。
 	descriptor := r.GetAdapter()
 	if descriptor == nil || descriptor.GetAdapterId() != adapterID {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter descriptor does not match installation")
@@ -30,7 +35,8 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		return err
 	}
 
-	// 2. 校验能力及名称唯一性，并在接纳 extension 声明前解析 Schema 的引用。
+	// 2. 建立后续消息目录可引用的能力和扩展格式。
+	// 扩展必须声明收发方向；先解析 Schema 并检查示例，再接纳这个格式。
 	if err := Capabilities(descriptor.GetCapabilities()); err != nil {
 		return err
 	}
@@ -58,6 +64,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if key.version == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter extension %q has no version", key.name)
 		}
+		if !extension.Inbound && !extension.Outbound {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter extension %q has no message direction", key.name)
+		}
 		resolved, err := ResolveExtensionSchema(key.name, extension.GetSchemaJson())
 		if err != nil {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "%v", err)
@@ -70,12 +79,14 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		extensions[key] = true
 	}
 
-	// 3. 权限先建立完整名称表，再校验引用与无环关系，允许声明顺序任意。
+	// 3. 确认权限声明可以交给 Core 计算权限关系。
+	// 权限可以引用后面的条目，但引用必须存在，且不能形成环。
 	if err := AdapterPermissions(descriptor); err != nil {
 		return err
 	}
 
-	// 4. 扩展事件按名称唯一注册，并在接纳前解析 Schema 的引用。
+	// 4. 建立实例上报事件时要用的规则。
+	// 同一事件名只登记一次；先确定会话范围并解析载荷 Schema。
 	events := make(map[string]bool)
 	for _, event := range descriptor.GetEvents() {
 		name := event.GetName()
@@ -89,6 +100,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if event.GetVersion() == 0 {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q has no version", name)
 		}
+		if event.Scope != pb.EventScope_EVENT_SCOPE_CHAT && event.Scope != pb.EventScope_EVENT_SCOPE_ACCOUNT {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q has no valid scope", name)
+		}
 		if !IsJSONObject([]byte(event.GetSchemaJson())) {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter event %q schema_json is not a JSON object", name)
 		}
@@ -97,7 +111,8 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		}
 	}
 
-	// 5. 动作按名称与版本唯一注册，参数和结果的引用都须在注册时解析。
+	// 5. 验证可供客户端发现的动作声明。
+	// 名称与版本一起标识动作；参数和结果的 Schema 都必须能解析。
 	actions := make(map[extensionKey]bool)
 	for _, action := range descriptor.GetActions() {
 		key := extensionKey{action.GetName(), action.GetVersion()}
@@ -111,6 +126,9 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 		if action.GetScope() != pb.ActionScope_ACTION_SCOPE_CHAT && action.GetScope() != pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q scope", key.name)
 		}
+		if _, known := pb.ToolEffect_name[int32(action.GetEffect())]; !known {
+			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q effect", key.name)
+		}
 		for _, entry := range []struct{ name, raw string }{{"params", action.GetParamsSchemaJson()}, {"result", action.GetResultSchemaJson()}} {
 			if err := DefinitionSchema(entry.raw); err != nil {
 				return fmt.Errorf("adapter action %q %s schema: %w", key.name, entry.name, err)
@@ -122,13 +140,22 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			if err := json.Unmarshal([]byte(entry.raw), &schema); err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse adapter action %q %s schema: %v", key.name, entry.name, err)
 			}
-			if _, err := schema.Resolve(nil); err != nil {
+			resolved, err := schema.Resolve(nil)
+			if err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter action %q %s schema: %v", key.name, entry.name, err)
+			}
+			// 只用参数的 Schema 检查示例，因为示例里的 JSON 是调用者要传的输入。
+			if entry.name == "params" && action.ExampleJson != "" {
+				var example any
+				if err := json.Unmarshal([]byte(action.ExampleJson), &example); err != nil || resolved.Validate(example) != nil {
+					return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid adapter action %q example", key.name)
+				}
 			}
 		}
 	}
 
-	// 6. 扩展名称已齐备，再校验标准格式及组合中的名称引用。
+	// 6. 扩展目录齐备后，核对标准格式和消息组合引用的名称。
+	// 不让发送目录引用未声明的格式。
 	return messageDeclarations(descriptor)
 }
 

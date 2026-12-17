@@ -45,13 +45,10 @@ import (
 
 // prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
-	// 1. 先把 demo 做成可安装的包，供生命周期用例触发启停。
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
 
-	// 2. 生成管理用例要启动的回环和任务进程。
-	// 回环进程内嵌账号 Schema，才能读取 Core 从安装包准备的 output。
 	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
@@ -60,6 +57,7 @@ func prepareTestPackages() error {
 
 		var resources componentresources.Resources
 		if name == "adapter-fixture" {
+			// 回环进程要内嵌和安装包相同的 Schema，才能读到 Core 为它准备的 output。
 			schema, err := os.ReadFile(loopbackSchemaFile)
 			if err != nil {
 				return err
@@ -71,13 +69,12 @@ func prepareTestPackages() error {
 		}
 	}
 
-	// 3. 生成并构建命令测试插件。生成失败时不交付一个缺少工具声明的测试插件。
 	return buildCommandFixture()
 }
 
 // buildCommandFixture 通过 pluginkit 生成工具 Schema 并构建管理测试共用的提供方。
 func buildCommandFixture() error {
-	// 1. 写入独立组件工程，工具注册跨越当前包的泛型转发和外部包包装。
+	// 用独立模块覆盖工程构建时的跨包工具注册，而不是直接在测试包注册工具。
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		return err
@@ -96,7 +93,6 @@ func buildCommandFixture() error {
 		}
 	}
 
-	// 2. 允许临时 module 填充依赖，再把生成的二进制交给现有安装测试。
 	command := exec.Command("go", "mod", "tidy")
 	command.Dir = dir
 	if output, err := command.CombinedOutput(); err != nil {
@@ -1689,7 +1685,6 @@ import (
  "net/http"
  "os"
  "sync"
- "github.com/AlonaBot/AlonaBot/sdk"
  "github.com/AlonaBot/AlonaBot/sdk/adapter"
  "github.com/AlonaBot/AlonaBot/sdk/message"
  "github.com/AlonaBot/AlonaBot/sdk/errcode"
@@ -1699,11 +1694,11 @@ import (
 type operation struct{Operation,Instance,Session,ID string;Chain message.Chain}
 type platform struct {adapter.Adapter[*example.Instance]; mu sync.Mutex; cores map[string]adapter.Core; sent []string; records []operation; tokens []string}
 type instance struct {*example.Instance; platform *platform; id string}
-func (p *platform) Start(ctx context.Context,req adapter.StartRequest,core adapter.Core)(*instance,error){
- base,err:=p.Adapter.Start(ctx,req,core);if err!=nil{return nil,err}
- p.mu.Lock();p.cores[req.InstanceID]=core;p.mu.Unlock()
- slog.Info("fixture instance "+req.InstanceID+" started")
- return &instance{Instance:base,platform:p,id:req.InstanceID},nil
+func (p *platform) Start(ctx *adapter.Context)(*instance,error){
+ base,err:=p.Adapter.Start(ctx);if err!=nil{return nil,err}
+ p.mu.Lock();p.cores[ctx.InstanceID]=ctx.Core;p.mu.Unlock()
+ slog.Info("fixture instance "+ctx.InstanceID+" started")
+ return &instance{Instance:base,platform:p,id:ctx.InstanceID},nil
 }
 
 // SendChain 委托一次文本操作发送整链，并将物理回执关联到全部顶层片段。
@@ -1736,7 +1731,7 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock()
   if core==nil{http.Error(w,"instance missing",404);return}
   chat:=r.URL.Query().Get("chat");if chat==""{chat="chat"};kind:=message.ChatUnspecified;if r.URL.Query().Get("group")=="1"{kind=message.ChatGroup}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,kind,chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}},nil)
+  _,err:=core.Emit(r.Context(),&message.Event{Type:"message.created",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,kind,chat,""),ChatType:kind,Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.CreatedPayload{PlatformMessageID:"fixture",Chain:message.Chain{message.Text(r.URL.Query().Get("text"))}}})
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  }))
  routes.HTTP("GET", "/sent").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.sent);err!=nil{slog.Error("write sent failed","error",err)}}))
@@ -1744,11 +1739,11 @@ func(p *platform) RegisterHTTP(routes web.Registrar){
  routes.HTTP("GET", "/tokens").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){p.mu.Lock();defer p.mu.Unlock();if err:=json.NewEncoder(w).Encode(p.tokens);err!=nil{slog.Error("write tokens failed","error",err)}}))
  routes.HTTP("POST", "/click").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
   id:=r.URL.Query().Get("instance");p.mu.Lock();core:=p.cores[id];p.mu.Unlock();if core==nil{http.Error(w,"instance missing",404);return}
-  _,err:=core.Deliver(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,message.ChatUnspecified,"chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}},nil)
+  _,err:=core.Emit(r.Context(),&message.Event{Type:"button.clicked",AdapterID:"devloop",AdapterInstanceID:id,AccountID:id,Session:message.SID(id,message.ChatUnspecified,"chat",""),Actor:&message.Actor{ExternalUserID:r.URL.Query().Get("user"),AdapterInstanceID:id},Payload:&message.ButtonClickedPayload{Value:r.URL.Query().Get("token")}})
   if err!=nil{http.Error(w,err.Error(),500);return};w.WriteHeader(204)
  }))
 }
-func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=sdk.RunAdapter(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
+func main(){p:=&platform{Adapter:example.New(),cores:map[string]adapter.Core{}};if err:=adapter.Run(p);err!=nil{slog.Error("fixture failed","error",err);os.Exit(1)}}
 `
 
 // writeTestPackage 把真实二进制与内层 manifest 打成独立安装归档。

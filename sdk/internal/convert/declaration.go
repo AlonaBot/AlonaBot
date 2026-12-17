@@ -26,46 +26,35 @@ type declaration struct {
 // ExtensionDeclaration carries a type-derived declaration with optional display metadata.
 type ExtensionDeclaration struct {
 	declaration
-	description string // Optional description shown to callers.
-	example     string // Encoded payload example. Empty omits it from Core's registration validation.
-}
-
-// Describe returns a declaration with a description and an encoded example.
-//
-//	receipt := adapter.Extension[Receipt]("shop.receipt", 1).
-//		Describe("A completed order.", Receipt{Count: 1})
-//	descriptor := adapter.Descriptor{
-//		AdapterID: "shop", Extensions: []adapter.ExtensionDeclaration{receipt},
-//	}
-//	err := descriptor.Validate()
-//
-// The example must match the declared payload schema. Pass nil to omit it.
-// An encoding failure leaves the previous example in the returned copy and
-// records the error. Later calls on that copy keep the recorded error, even
-// when replacing or omitting the example, and registration still rejects it.
-func (d ExtensionDeclaration) Describe(description string, example any) ExtensionDeclaration {
-	d.description = description
-	if example == nil {
-		d.example = ""
-		return d
-	}
-	raw, err := json.Marshal(example)
-	if err != nil {
-		d.err = errors.Join(d.err, fmt.Errorf("extension %q example: %w", d.name, err))
-	} else {
-		d.example = string(raw)
-	}
-	return d
+	description       string // Optional description shown to callers.
+	inbound, outbound bool
+	example           string // Encoded payload example. Empty omits it from Core's registration validation.
 }
 
 // EventDeclaration carries the identity and schema of an adapter extension event.
-type EventDeclaration struct{ declaration }
+type EventDeclaration struct {
+	declaration
+	scope pb.EventScope
+}
 
 // ActionDeclaration carries the action scope and type-derived parameter and result schemas, with any inference errors.
 type ActionDeclaration struct {
-	params declaration
-	result declaration
-	scope  int
+	params               declaration
+	result               declaration
+	scope                int
+	description, example string
+	effect               pb.ToolEffect
+}
+
+// Describe returns a copy with discovery metadata. An example encoding
+// error is joined with parameter schema errors so neither is lost at
+// freeze. Effect is descriptive and does not grant permission.
+func (d ActionDeclaration) Describe(description string, example string, effect pb.ToolEffect, err error) ActionDeclaration {
+	d.description = description
+	d.example = example
+	d.effect = effect
+	d.params.err = errors.Join(d.params.err, err)
+	return d
 }
 
 // PermissionDeclaration contains a platform permission, implied permissions and a label key.
@@ -85,21 +74,18 @@ type Descriptor struct {
 
 // declare builds a registration schema for a struct payload, storing any inference or encoding error.
 func declare[T any](name string, version uint32) declaration {
-	// 1. Record the name and version, then reject non-struct payloads.
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
 
-	// 2. Infer the schema from the payload's JSON representation.
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
 		return d
 	}
 
-	// 3. Encode the schema for the registration request.
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
@@ -109,18 +95,19 @@ func declare[T any](name string, version uint32) declaration {
 	return d
 }
 
-// DeclareExtension derives the JSON schema for the extension payload.
-func DeclareExtension[T any](name string, version uint32) ExtensionDeclaration {
-	return ExtensionDeclaration{declaration: declare[T](name, version)}
-}
-
-// DeclareExtensionFrom reuses a format's identity, schema and display metadata and retains its error.
-func DeclareExtensionFrom(format message.MessageFormat, err error) ExtensionDeclaration {
+// DeclareExtensionFrom snapshots the format identity, JSON and directions
+// from one registration. The supplied error travels with the declaration;
+// descriptor conversion must fail rather than publish a partial format.
+func DeclareExtensionFrom(binding message.FormatBinding, err error) ExtensionDeclaration {
+	format := binding.Format
 	return ExtensionDeclaration{
 		declaration: declaration{name: format.Name, version: format.Version, schema: string(format.SchemaJSON), err: err},
-		description: format.Description, example: string(format.ExampleJSON),
+		description: format.Description, example: string(format.ExampleJSON), inbound: binding.Inbound, outbound: binding.Outbound,
 	}
 }
+
+// Outbound reports whether the registered extension can be sent.
+func (d ExtensionDeclaration) Outbound() bool { return d.outbound }
 
 // ResolveExtension compiles the schema in the declaration that will be sent to Core.
 func ResolveExtension(d ExtensionDeclaration) (*validate.ExtensionSchema, error) {
@@ -134,18 +121,20 @@ func (d ExtensionDeclaration) Name() string { return d.name }
 func (d ExtensionDeclaration) Version() uint32 { return d.version }
 
 // DeclareEvent derives the JSON schema for the adapter event payload.
-func DeclareEvent[T any](name string, version uint32) EventDeclaration {
-	return EventDeclaration{declare[T](name, version)}
+func DeclareEvent[T any](name string, version uint32, scope pb.EventScope) EventDeclaration {
+	return EventDeclaration{declaration: declare[T](name, version), scope: scope}
 }
 
 // DeclareAction derives the parameter and result schemas. P must be a struct. Result objects allow extra properties where inference would otherwise forbid them.
 func DeclareAction[P, R any](name string, version uint32, scope int) ActionDeclaration {
 	d := ActionDeclaration{params: declare[P](name, version), result: declaration{name: name, version: version}, scope: scope}
-	schema, err := messagecodec.Schema[R]()
+	schema, err := messagecodec.ResultSchema[R]()
 	if err != nil {
 		d.result.err = fmt.Errorf("action %q result schema: %w", name, err)
 		return d
 	}
+	// Platform responses may carry additional JSON beyond the typed view.
+	// Only the result is widened; input constraints remain unchanged.
 	allowResultProperties(schema)
 	raw, err := json.Marshal(schema)
 	if err != nil {
@@ -178,13 +167,13 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 		if e.err != nil {
 			return nil, e.err
 		}
-		out.Extensions = append(out.Extensions, &pb.ExtensionDeclaration{Name: e.name, Version: e.version, SchemaJson: e.schema, Description: e.description, ExampleJson: e.example})
+		out.Extensions = append(out.Extensions, &pb.ExtensionDeclaration{Name: e.name, Version: e.version, SchemaJson: e.schema, Description: e.description, ExampleJson: e.example, Inbound: e.inbound, Outbound: e.outbound})
 	}
 	for _, e := range d.Events {
 		if e.err != nil {
 			return nil, e.err
 		}
-		out.Events = append(out.Events, &pb.EventDeclaration{Name: e.name, Version: e.version, SchemaJson: e.schema})
+		out.Events = append(out.Events, &pb.EventDeclaration{Name: e.name, Version: e.version, SchemaJson: e.schema, Scope: e.scope})
 	}
 	for _, p := range d.Permissions {
 		out.Permissions = append(out.Permissions, &pb.PermissionDeclaration{Name: p.Name, Implies: p.Implies, LabelKey: p.LabelKey})
@@ -196,7 +185,7 @@ func DescriptorToProto(d *Descriptor) (*pb.AdapterDescriptor, error) {
 		if a.result.err != nil {
 			return nil, a.result.err
 		}
-		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema})
+		out.Actions = append(out.Actions, &pb.ActionDeclaration{Name: a.params.name, Version: a.params.version, Scope: pb.ActionScope(a.scope), ParamsSchemaJson: a.params.schema, ResultSchemaJson: a.result.schema, Description: a.description, ExampleJson: a.example, Effect: a.effect})
 	}
 	return out, nil
 }

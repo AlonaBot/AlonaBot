@@ -45,9 +45,13 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	return b.sendChain(instance, ctx, target, raw, true)
 }
 
-// sendChain validates and dispatches a chain, preserving partial receipts. prepared indicates that Core handled managed resources.
+// sendChain sends through a plan, a whole-chain sender or standalone methods,
+// in that order. prepared means Core already handled resources such as media
+// and buttons. If a platform operation fails, the receipt can still record
+// earlier operations that succeeded.
 func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, prepared bool) (*message.SendResult, *errcode.Error) {
-	// 1. Validate the chain and prepare typed extensions before sending anything.
+	// 1. Validate every segment and build any typed standalone callbacks before contacting the platform.
+	// An invalid last segment must not cause the valid prefix to be sent.
 	validateChain := validate.Chain
 	if prepared {
 		validateChain = validate.AdapterChain
@@ -63,7 +67,7 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		return nil, safe
 	}
 
-	// 2. Standalone sends always check combinations here. Core preflights chains that require leases or button tokens earlier.
+	// 2. Check the complete combination, except where Core already did so before preparing media leases or buttons.
 	checkCombination := true
 	if prepared {
 		needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
@@ -86,8 +90,19 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		}
 	}
 
-	// 3. Prefer the whole-chain sender. Standalone dispatch records each attempted or skipped segment.
+	// 3. Use exactly one path: plan, whole chain, then standalone callbacks by preference.
+	// Do not try another path after failure; the first sender may have sent part of the chain.
+	if b.planner {
+		plan, safe := instance.(SendPlanner).SendPlan(ctx, to, chain)
+		if safe != nil {
+			return nil, safe
+		}
+		return ExecuteSendPlan(ctx, to, len(chain), plan)
+	}
+
 	if safe := sendContextError(ctx); safe != nil {
+		// Standalone callbacks use the same receipt path even on cancellation,
+		// so each input segment is still represented as not attempted.
 		if !b.chain {
 			return sendSegments(instance.(I), ctx, to, operations)
 		}
@@ -99,12 +114,16 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 	return sendSegments(instance.(I), ctx, to, operations)
 }
 
-// checkChain checks the chain against frozen formats and validates extension resource structure. It returns the original chain or the Markdown-rendered result.
-// Resource validation walks a clone and leaves raw unchanged.
-// prepared tells the format checker that Core already checked the original media sources.
-// validateChain controls whether structure checks accept Core metadata, including during Core preflight.
+// checkChain validates the chain against the registered formats and checks
+// resources inside extension payloads. Resource checks use a copy and leave
+// raw unchanged. The return value is raw or a chain with Markdown rendered.
+//
+// Set prepared when Core has already checked the original media sources.
+// Pass a validateChain function that allows Core metadata only when the
+// caller is entitled to use it.
 func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool, validateChain func(*pb.MessageChain) error) (*pb.MessageChain, *errcode.Error) {
-	// 1. Reject attached formats without a whole-chain sender before generic chain and resource validation, so the caller receives Unsupported.
+	// 1. Validate the original chain, including resources embedded in extensions. Reject attachments with no
+	// whole-chain sender first so the caller sees Unsupported rather than a resource error.
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
 			if segment.GetReference() != nil || segment.GetButtons() != nil {
@@ -119,12 +138,12 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 		return nil, registryValidationError(err)
 	}
 
-	// 2. Check format support and limits. For prepared media, keep Core's decision on the original source.
+	// 2. Apply the registered format and size rules to the original segments. Keep Core's decisions on prepared media.
 	if err := b.definitions.CheckFormats(raw, target, b.formats, prepared); err != nil {
 		return nil, registryValidationError(err)
 	}
 
-	// 3. Render Markdown after checking its declared format. Standalone dispatch uses the registered TextSender for the rendered segment.
+	// 3. Render Markdown only after its original format has passed validation. Recheck the result before giving it to a sender.
 	rendered, err := markdown.RichChain(raw)
 	if err != nil {
 		return nil, errcode.Unsupported.New(err.Error())
@@ -161,10 +180,14 @@ func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target 
 }
 
 // prepareSegments validates extension payloads, including nested forwards, and returns the top-level operations ready to send.
-// Call it after format validation. With a ChainSender, standard segments are left to SendChain.
+// Call it after format validation. Whole-chain senders and planners receive
+// standard segments directly rather than using the returned closures.
+// Nested forwards are traversed for validation, not flattened into top-level
+// send operations.
 func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I], *errcode.Error) {
 	operations := make([]sendSegment[I], 0, len(chain))
 	for _, segment := range chain {
+		// Check nested forwards without promoting their children to top-level sends.
 		if forward, ok := segment.(message.ForwardSegment); ok {
 			for _, item := range forward.Items {
 				if _, safe := b.prepareSegments(item.Chain); safe != nil {
@@ -173,6 +196,7 @@ func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I]
 			}
 		}
 
+		// Only the exact registered extension version supplies a payload validator and sender.
 		if extension, ok := segment.(message.ExtensionSegment); ok {
 			key := message.FormatKey{Name: extension.Name, Version: extension.Version}
 			binding, declared := b.extensions[key]

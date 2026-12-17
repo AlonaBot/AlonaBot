@@ -37,17 +37,20 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 	}
 
-	// 2. Derive standalone support from sender methods. Markdown and attached formats also require an explicit policy.
+	// 2. Infer standalone support from typed sender methods. An explicit
+	// policy can enable formats implemented by a planner or whole-chain
+	// sender without adding unused standalone methods. Standalone Markdown
+	// also needs a TextSender for its rendered output.
 	b.bindStandardSenders(instance)
 
 	for _, standard := range message.StandardFormats() {
 		key := message.FormatKey{Name: standard.Name, Version: standard.Version}
 		_, supported := b.standards[key]
 		policy, declared := policies[key]
-		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
+		if b.chain && declared {
 			supported = true
 		}
-		if (key == message.StandardQuote.Key() || key == message.StandardButtons.Key()) && declared && b.chain {
+		if key == message.StandardMarkdown.Key() && declared && instance.Implements(reflect.TypeFor[TextSender]()) {
 			supported = true
 		}
 		standard.Status = message.SupportUnsupported
@@ -119,7 +122,7 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),
 	}
 	derived := map[string]bool{
-		adapterops.SendCapability: len(d.Extensions) > 0,
+		adapterops.SendCapability: slices.ContainsFunc(d.Extensions, ExtensionDeclaration.Outbound),
 	}
 	for _, operation := range adapterops.All() {
 		if operation.Capability != "" {

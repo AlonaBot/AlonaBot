@@ -38,6 +38,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/mediareader"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
@@ -76,8 +77,11 @@ import (
 // fails here with [errcode.NotFound] instead of on the first Read. Media the
 // platform cannot serve fails with [errcode.Unsupported].
 //
-// The reader keeps using ctx: once ctx is done, Read returns its error. The
-// caller must close the reader; closing it leaves the token valid.
+// The reader keeps using ctx. Cancellation stops reads even with bytes
+// buffered. A malformed response range fails with [errcode.ProtocolError]
+// instead of letting the reader skip bytes or repeat an offset. Use the
+// reader sequentially and close it when finished. Closing it leaves the
+// token valid and makes subsequent reads return [io.ErrClosedPipe].
 func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	if src.InlineBase64 != "" || src.HTTPSURL != "" || src.PlatformFile != "" || (src.Incoming != nil && src.MediaRef != "") {
 		return nil, errcode.InvalidArgument.New("media source must contain only an incoming or media_ref token")
@@ -89,66 +93,16 @@ func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	if token == "" {
 		return nil, errcode.InvalidArgument.New("media source requires a token")
 	}
-	r := &mediaReader{ctx: ctx, token: token}
-	if err := r.nextChunk(); err != nil {
-		return nil, err
-	}
-	return r, nil
+	return mediareader.Open(ctx, token, readChunk)
 }
 
-type mediaReader struct {
-	ctx         context.Context
-	token       string
-	data        []byte
-	next        uint64
-	eof, closed bool
+// readChunk requests an authorized byte range through the active plugin
+// invocation. The shared reader, not this transport call, checks whether
+// the returned offset, data length and end marker are consistent.
+func readChunk(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+	result, err := registry.Proto[*pb.ReadRequest, *pb.ReadResponse](wire.ServiceMediaRead).Call(ctx, &pb.ReadRequest{Token: token, Offset: offset, Length: length})
+	return result.GetData(), result.GetNextOffset(), result.GetEof(), err
 }
-
-// nextChunk fetches the chunk at the current offset and updates data, next and
-// eof. On failure it leaves all three unchanged.
-func (r *mediaReader) nextChunk() error {
-	if err := r.ctx.Err(); err != nil {
-		return err
-	}
-	result, err := registry.Proto[*pb.ReadRequest, *pb.ReadResponse](wire.ServiceMediaRead).Call(r.ctx, &pb.ReadRequest{Token: r.token, Offset: r.next, Length: wire.MaxMediaChunk})
-	if err != nil {
-		if cancelled := r.ctx.Err(); cancelled != nil {
-			return cancelled
-		}
-		return err
-	}
-	r.data, r.next, r.eof = result.Data, result.NextOffset, result.Eof
-	return nil
-}
-
-// Read implements [io.Reader]. It returns [io.ErrClosedPipe] after Close, and the
-// context's error once the context passed to [Open] is done.
-func (r *mediaReader) Read(p []byte) (int, error) {
-	if r.closed {
-		return 0, io.ErrClosedPipe
-	}
-	if err := r.ctx.Err(); err != nil {
-		return 0, err
-	}
-	if len(p) == 0 {
-		return 0, nil
-	}
-	for len(r.data) == 0 {
-		if r.eof {
-			return 0, io.EOF
-		}
-		if err := r.nextChunk(); err != nil {
-			return 0, err
-		}
-	}
-	n := copy(p, r.data)
-	r.data = r.data[n:]
-	return n, nil
-}
-
-// Close discards buffered data and makes later reads return [io.ErrClosedPipe].
-// It always returns nil.
-func (r *mediaReader) Close() error { r.closed = true; r.data = nil; return nil }
 
 // Grant gives another plugin a token to read media and optionally send it to
 // specific chats.
@@ -237,7 +191,7 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 // exhausted upload quota with [errcode.ResourceExhausted]. The reference expires
 // at ref.ExpiresAt.
 func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRef, err error) {
-	// 1. Check that the session is ready, then prepare a source that can be read twice.
+	// 1. Record the reader's starting position or create a temporary file for the second pass.
 	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return nil, err
@@ -266,14 +220,16 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		input = spool
 	}
 
-	// 2. Compute the digest and size in one pass, keeping only the prefix that MIME detection needs.
+	// 2. Read once to measure and hash the content. Spool non-seekable input during this pass.
+	// Detect MIME only if omitted, then rewind before asking Core to start the upload.
 	hash := sha256.New()
 	var writer io.Writer = hash
 	if spool != nil {
 		writer = io.MultiWriter(hash, spool)
 	}
 	buffer := make([]byte, wire.MaxMediaChunk)
-	const sniffBytes = 512 // http.DetectContentType considers at most 512 bytes.
+	// sniffBytes matches the maximum input examined by http.DetectContentType.
+	const sniffBytes = 512
 	var prefix []byte
 	var size uint64
 	for {
@@ -319,12 +275,13 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		}
 		return nil
 	}
+
+	// 3. Open the upload using that metadata, then write chunks at the offsets Core confirms.
 	begin := &pb.BeginUploadResponse{}
 	if err := call(wire.ServiceMediaBeginUpload, &pb.BeginUploadRequest{Size: size, Mime: mime, Sha256: hash.Sum(nil)}, begin); err != nil {
 		return nil, err
 	}
 
-	// 3. Send the second pass at the offsets Core confirms; Core rejects content that changed in between.
 	var offset uint64
 	for {
 		n, readErr := io.ReadFull(input, buffer)
@@ -342,6 +299,8 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 			break
 		}
 	}
+
+	// 4. Commit the upload and return its reference. Only this reply confirms that the uploaded bytes matched the stated size and digest.
 	commit := &pb.CommitUploadResponse{}
 	if err := call(wire.ServiceMediaCommitUpload, &pb.CommitUploadRequest{UploadId: begin.UploadId}, commit); err != nil {
 		return nil, err

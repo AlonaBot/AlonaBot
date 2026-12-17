@@ -11,22 +11,26 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/profile"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
 
+// toolPolicy 描述管理界面的一行策略。它说明怎样保存配置，不表示动作现在可以执行。
 type toolPolicy struct {
 	PluginID   string   `json:"plugin_id"`
 	Service    string   `json:"service"`
-	Identities []string `json:"identities"`
-	Default    string   `json:"default"`
-	Override   string   `json:"override"`
-	Effect     string   `json:"effect"`
+	Identities []string `json:"identities"` // 空数组表示只保存了覆盖，没有可用的目录身份。
+	Default    string   `json:"default"`    // unknown 表示没有已知的缺省策略。
+	Override   string   `json:"override"`   // inherit 表示没有全局覆盖。
+	Effect     string   `json:"effect"`     // 副作用说明不参与执行授权。
 }
 
+// toolPolicyUpdate 按组件 ID 和服务名修改全局策略。传入 inherit 会删除这条覆盖。
 type toolPolicyUpdate struct {
 	PluginID string `json:"plugin_id"`
-	Service  string `json:"service"`
+	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>@<版本>。
 	Policy   string `json:"policy"`
 }
 
@@ -45,12 +49,14 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			toolPolicyUpdate
-			Items *[]json.RawMessage `json:"items"`
+			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。
 		}
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
+
+		// 批量中的每一项都必须符合相同的 JSON 格式。报错保留下标，便于修正对应条目。
 		items := []toolPolicyUpdate{request.toolPolicyUpdate}
 		if request.Items != nil {
 			items = make([]toolPolicyUpdate, 0, len(*request.Items))
@@ -72,7 +78,8 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 
 // putToolPolicies 按安装替换的锁顺序校验并提交策略；批量请求保留条目索引与错误码映射。
 func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate, batch bool) error {
-	// 1. 批量先持有 catalog，再按组件 ID 顺序加锁。
+	// 1. 锁住本次修改涉及的安装记录，避免校验通过后、提交前组件身份发生变化。
+	// 批量请求遵循目录锁在前、组件锁按 ID 排序的顺序。
 	if batch {
 		s.catalog.Lock()
 		defer s.catalog.Unlock()
@@ -87,7 +94,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		defer unlock()
 	}
 
-	// 2. 写入前校验全部条目，沿用全局策略事务。
+	// 2. 为整批策略核对安装归属与策略值。有无效条目时只返回错误，不写库。
 	rows := make([]policy.Tool, 0, len(items))
 	for index, item := range items {
 		row, err := s.checkToolPolicy(ctx, item)
@@ -108,13 +115,25 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		rows = append(rows, row)
 	}
 
+	// 3. 所有条目通过后在同一次事务写入，管理员不会只保存成功的几项。
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 
-// checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
+// checkToolPolicy 检查 item 是否属于已安装组件，返回要写入的全局策略。
+// 即使 Adapter 离线，也能为它的动作设置策略。
+// 设置策略不会注册动作，也不会触发执行。
 func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
+	// 按安装记录判断组件角色。请求中的动作键不能替组件声明身份。
 	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
-	if !validate.IsServiceName(item.Service) {
+	installed, err := s.installed(ctx, item.PluginID)
+	if err != nil {
+		return row, err
+	}
+	if installed.Role == component.RoleAdapter {
+		if !profile.IsAdapterActionOperation(installed.AdapterID, item.Service) {
+			return row, invalid("adapter tool policy requires a versioned action operation in its namespace")
+		}
+	} else if !validate.IsServiceName(item.Service) {
 		// 操作名独立于 Service 语法，只接纳目录已记录的完整名字。
 		entries, err := s.opt.Tools.Policies(ctx)
 		if err != nil {
@@ -126,6 +145,8 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 			return row, invalid("invalid tool service or unknown operation name")
 		}
 	}
+
+	// inherit 只移除全局覆盖，不修改已注册的动作或默认策略。
 	switch item.Policy {
 	case "inherit":
 		row.Policy = pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED
@@ -138,8 +159,7 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 	default:
 		return row, invalid("unknown tool policy")
 	}
-	_, err := s.installed(ctx, item.PluginID)
-	return row, err
+	return row, nil
 }
 
 // toolEffectName 将协议中的工具副作用转换为管理 API 名称。

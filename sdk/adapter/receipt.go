@@ -8,7 +8,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Receipt records the platform operations of one logical send in execution order.
+// Receipt records the platform operations of one logical send in execution
+// order. Use one recorder per send; mutation is not synchronized.
 type Receipt struct {
 	to    string
 	parts []message.PartResult
@@ -17,6 +18,8 @@ type Receipt struct {
 // NewReceipt starts a receipt for the destination chat SID.
 //
 //	receipt := adapter.NewReceipt(to)
+//
+// to is copied into the final receipt. It is not parsed or authorized here.
 func NewReceipt(to string) *Receipt {
 	return &Receipt{to: to}
 }
@@ -25,7 +28,9 @@ func NewReceipt(to string) *Receipt {
 //
 //	receipt.Add(message.PartResult{Status: message.PartAccepted, SegmentIndexes: []uint32{0}, PlatformMessageIDs: []string{"42"}})
 //
-// The input slices can be reused after the call. The receipt retains the original Error pointer.
+// Add sets PartIndex to the next operation number. SegmentIndexes still
+// refer to positions in the original input chain. Add copies both input slices
+// but keeps the original Error pointer.
 func (r *Receipt) Add(part message.PartResult) {
 	part.PartIndex = uint32(len(r.parts))
 	part.SegmentIndexes = slices.Clone(part.SegmentIndexes)
@@ -46,9 +51,15 @@ func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 //
 //	return receipt.Result(time.Now(), nil)
 //
-// The result includes all recorded operations and unique accepted message IDs
-// in first-seen order. It shares the nested receipt slices with the recorder
-// and retains the supplied capabilitiesUsed slice.
+// The result lists every recorded operation. Repeated accepted message IDs
+// appear once, in the order first seen. A successful operation can have no ID.
+//
+// The result shares its nested receipt slices and capabilitiesUsed. Pass
+// the platform acceptance time as providerAcceptedAt, or the zero time if
+// the platform did not report one.
+//
+// Keep the result even if Result also returns an error. An earlier operation
+// may have succeeded.
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
 	// 1. Collect accepted message IDs and the first error in operation order.
 	result := &message.SendResult{
@@ -81,7 +92,8 @@ func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []messag
 		result.PrimaryPlatformMessageID = result.PlatformMessageIDs[0]
 	}
 
-	// 2. Derive the overall status from accepted operations, falling back to unknown or rejected if none were accepted.
+	// 2. Set the overall status from the operation receipts.
+	// If no operation was accepted, distinguish an unknown result from a rejection.
 	switch {
 	case accepted > 0 && accepted == len(r.parts):
 		result.Status = message.SendAccepted

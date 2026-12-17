@@ -15,6 +15,21 @@ import (
 
 // Schema derives the schema for a payload's Go JSON representation. It reports unsupported or recursive Go types.
 func Schema[T any]() (*jsonschema.Schema, error) {
+	return inferSchema[T](false)
+}
+
+// ResultSchema derives an action result schema without assuming the structure
+// of json.RawMessage fields supplied by the platform. It accepts json.Number
+// represented as a JSON number or a quoted numeric value. Unknown custom
+// codecs still fail because their wire representations cannot be inferred.
+func ResultSchema[T any]() (*jsonschema.Schema, error) {
+	return inferSchema[T](true)
+}
+
+// inferSchema matches JSON-visible fields to their wire representation.
+// When result is true it allows opaque response JSON; inputs keep schema
+// checks so resource-bearing fields cannot be hidden in arbitrary data.
+func inferSchema[T any](result bool) (*jsonschema.Schema, error) {
 	types, chain, err := resourceSchemas()
 	if err != nil {
 		return nil, err
@@ -22,7 +37,12 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 
 	// 1. Project fields as encoding/json sees them. Preserve json.Number as a JSON number.
 	types[reflect.TypeFor[json.Number]()] = &jsonschema.Schema{Type: "number"}
-	projected, err := inferenceType(reflect.TypeFor[T](), make(map[reflect.Type]bool))
+	if result {
+		types[reflect.TypeFor[json.RawMessage]()] = &jsonschema.Schema{}
+		// encoding/json accepts both JSON numbers and quoted numeric identifiers.
+		types[reflect.TypeFor[json.Number]()] = &jsonschema.Schema{Types: []string{"number", "string"}}
+	}
+	projected, err := inferenceType(reflect.TypeFor[T](), make(map[reflect.Type]bool), result)
 	if err != nil {
 		return nil, err
 	}
@@ -48,12 +68,11 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 
 // matchJSONEncoding adjusts schema and its descendants to match t's encoding. Pass the inferred schema for t's projection. An error may leave some nodes updated.
 func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
-	// 1. Resolve pointers and identify types with known encodings. Reject custom encodings the schema cannot infer.
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 
-	if resourceType(t) || t == reflect.TypeFor[json.Number]() {
+	if resourceType(t) || t == reflect.TypeFor[json.Number]() || t == reflect.TypeFor[json.RawMessage]() {
 		return nil
 	}
 
@@ -68,7 +87,6 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 		}
 	}
 
-	// 2. Walk JSON fields and container elements to correct their encoded types.
 	switch t.Kind() {
 	case reflect.Struct:
 		for _, field := range jsonFields(t) {
@@ -108,8 +126,13 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 }
 
 // inferenceType projects structs to JSON-visible fields and keeps their tags and container shapes. It reports a cycle in the active type path.
-func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, error) {
-	// 1. Keep types whose encodings are already known and detect cycles before traversing other types.
+func inferenceType(t reflect.Type, active map[reflect.Type]bool, result bool) (reflect.Type, error) {
+	if t == reflect.TypeFor[json.RawMessage]() {
+		if !result {
+			return nil, fmt.Errorf("opaque JSON is only supported in platform action results")
+		}
+		return t, nil
+	}
 	if resourceType(t) || t == reflect.TypeFor[time.Time]() || t == reflect.TypeFor[slog.Level]() {
 		return t, nil
 	}
@@ -119,12 +142,11 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 	active[t] = true
 	defer delete(active, t)
 
-	// 2. Project the visible fields and preserve each pointer and container around its projected element type.
 	switch t.Kind() {
 	case reflect.Struct:
 		fields := jsonFields(t)
 		for i, field := range fields {
-			projected, err := inferenceType(field.Type, active)
+			projected, err := inferenceType(field.Type, active, result)
 			if err != nil {
 				return nil, fmt.Errorf("field %v.%s: %w", t, field.Name, err)
 			}
@@ -134,7 +156,7 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool) (reflect.Type, 
 		}
 		return reflect.StructOf(fields), nil
 	case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
-		element, err := inferenceType(t.Elem(), active)
+		element, err := inferenceType(t.Elem(), active, result)
 		if err != nil {
 			return nil, err
 		}

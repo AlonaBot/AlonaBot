@@ -1,13 +1,21 @@
 package inproc
 
 import (
+	"net/url"
 	"reflect"
+	"strings"
 
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-// AdapterEntry 返回 Adapter 具体实现所属的包路径。
+// AdapterEntry 返回组件工程的入口包路径，供宿主定位清单和配置资源。
+// SDK 建造者的类型定义在 SDK 包里。宿主要找的是组件自己的资源，
+// 因此先使用建造者创建时记下的入口包。自定义实现没有这个标记时，
+// 才从它的具体类型或指针指向的类型找到包路径。
 func AdapterEntry(owner any) string {
+	if source, ok := owner.(interface{ pluginEntry() string }); ok {
+		return source.pluginEntry()
+	}
 	typ := reflect.TypeOf(owner)
 	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
@@ -45,7 +53,9 @@ func (Access[R]) runner() R {
 	return r
 }
 
-// Entrypoints 按 SDK 类型取得启动入口，无需构造组件或登记全局回调。
+// Entrypoints 从 SDK 类型的零值取得无状态启动入口，不构造业务组件。
+// T 的零值必须能调用 runner。若方法由嵌入值提升，应传值类型：
+// 空指针接收者会在进入方法前因解引用失败。
 func Entrypoints[T Source[R], R any]() R {
 	var source T
 	return source.runner()
@@ -70,4 +80,13 @@ type AdapterSource interface {
 // AdapterDeclaration 读取绑定时选定的注册表声明。
 func AdapterDeclaration(source AdapterSource) *componentresources.Metadata {
 	return source.adapterDeclaration()
+}
+
+// RuntimeFunctionParts 从运行时符号还原组件入口包及函数名。
+func RuntimeFunctionParts(name string) (pkgPath, function string) {
+	start := strings.LastIndexByte(name, '/') + 1
+	end := start + strings.IndexByte(name[start:], '.')
+	// 仅包路径包含 Go 的转义，函数名须保持原样才能匹配声明。
+	pkgPath, _ = url.PathUnescape(name[:end])
+	return pkgPath, name[end:]
 }

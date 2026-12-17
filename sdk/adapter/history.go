@@ -1,14 +1,13 @@
 package adapter
 
-import (
-	"context"
-	"github.com/AlonaBot/AlonaBot/sdk/history"
-	"github.com/AlonaBot/AlonaBot/sdk/message"
-)
+import "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 
-// HistoryReader declares optional per-instance platform history access.
-// Return false for unsupported chat types. Preserve partial pages alongside errors.
-type HistoryReader interface {
-	SupportsHistory(chatType message.ChatType) bool
-	PullHistory(context.Context, history.PullRequest) (*history.Page, error)
-}
+// HistoryReader reads pages from the platform rather than Core's archive.
+// Report unsupported chat types without requesting records. Use the request's
+// session, half-open time bounds and limit, and return the platform cursor for
+// the next call. Preserve records already read when returning an error.
+//
+// See [Platform history retrieval].
+//
+// [Platform history retrieval]: https://alonabot.github.io/en/docs/develop/adapter#history-reader
+type HistoryReader = adapterhost.HistoryReader

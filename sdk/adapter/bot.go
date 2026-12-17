@@ -33,7 +33,7 @@ type botBuilder[I Instance] struct {
 	instanceID      string
 	config          map[string]any
 	directory       string
-	onEvent         func(context.Context, *message.Event)
+	onEvent         func(context.Context, *message.Event) error
 	eventConfigured bool
 	http            *botHTTPSettings // Nil unless Listen was called.
 	settingError    error
@@ -93,14 +93,15 @@ func (b *botBuilder[I]) DataDir(dir string) *botBuilder[I] {
 
 // OnEvent sets the callback that completes before the receive cursor is saved.
 //
-//	builder.OnEvent(func(ctx context.Context, event *message.Event) { log.Print(event.Session) })
+//	builder.OnEvent(func(ctx context.Context, event *message.Event) error { log.Print(event.Session); return nil })
 //
 // A nil callback discards events. The adapter controls delivery concurrency.
-// Panics are logged and acknowledged. To stop from a callback, cancel the
-// startup context and let the callback return before waiting for shutdown.
+// If a callback returns an error or panics, the Bot keeps the old cursor.
+// To stop from a callback, cancel the startup context and return. Wait for
+// the Bot to stop only after the callback has returned.
 //
 // See https://alonabot.github.io/en/docs/develop/adapter.
-func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event)) *botBuilder[I] {
+func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event) error) *botBuilder[I] {
 	b.onEvent, b.eventConfigured = handler, true
 	return b
 }
@@ -117,17 +118,19 @@ type Bot struct {
 	definitions  *validate.Definitions
 	operations   []botOperation
 	routes       []registry.HTTPRoute
-	onEvent      func(context.Context, *message.Event)
+	onEvent      func(context.Context, *message.Event) error
 	directory    string
-	cursorPath   string
+	cursorPath   string       // Scoped to the configured data directory, platform and instance.
 	cursorLock   *oslock.Lock // Held from before reading the cursor until callbacks drain.
-	temporary    bool
+	temporary    bool         // Only directories allocated by the SDK are removed on cleanup.
 	lifetime     context.Context
 	cancel       context.CancelCauseFunc
-	mu           sync.Mutex // Serializes cursor commits, fatal reports and admission before draining.
-	inflight     sync.WaitGroup
-	done         chan struct{}
-	waitError    error // Published by closing done.
+	// mu protects cursor writes and fatal reports. When shutdown starts, it
+	// prevents new callbacks from being admitted while existing ones drain.
+	mu        sync.Mutex
+	inflight  sync.WaitGroup // Admission increments under mu before cleanup can wait.
+	done      chan struct{}  // Closed after cleanup publishes waitError.
+	waitError error          // Published by closing done.
 }
 
 type botDispatch interface {
@@ -202,9 +205,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 2. Reserve the data directory and load the receive cursor before
-	// the platform can read events. On a later failure, release the lock
-	// and remove a temporary directory, but leave permanent data in place.
+	// 2. Reserve the data directory and load the cursor before starting the platform. On later failure,
+	// release the cursor lock and remove only a temporary directory; keep existing account data.
 	directory, err := openBotDirectory(b.directory)
 	if err != nil {
 		return nil, err
@@ -228,10 +230,9 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 3. Start the platform using the prepared settings and saved cursor.
-	// Return a bot only after the platform gives us an account ID and
-	// startup has not been canceled.
-	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config)}
+	// 3. Start the platform with the prepared settings and saved cursor. Return a Bot only after the platform
+	// provides its account ID and startup has not been canceled.
+	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config), DataDir: directory}
 	instance, err := binding.Start(lifetime, request, (*botCore)(bot))
 	if err != nil {
 		return nil, fmt.Errorf("start bot instance %q: %w", b.instanceID, err)
@@ -361,17 +362,19 @@ func (b *Bot) finish() {
 
 // cleanup stops adapter I/O and removes temporary files after admitted calls finish.
 func (b *Bot) cleanup() error {
-	// 1. End admission under the same lock as cursor commits and inflight.Add.
+	// 1. Cancel the Bot under the admission lock so no new callbacks start while the existing ones drain.
 	b.mu.Lock()
 	b.cancel(nil)
 	b.mu.Unlock()
 
-	// 2. Stop receiving before releasing the directory shared by admitted callbacks.
+	// 2. Stop platform I/O and wait for callbacks already using the directory.
 	var err error
 	if b.instance != nil {
 		err = b.instance.Stop(context.WithoutCancel(b.lifetime))
 	}
 	b.inflight.Wait()
+
+	// 3. After the last callback returns, release the cursor lock and remove only SDK-owned temporary data.
 	if b.cursorLock != nil {
 		err = errors.Join(err, b.cursorLock.Unlock())
 	}

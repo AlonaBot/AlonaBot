@@ -7,7 +7,7 @@
 
 ## 当前版本
 
-组件协议版本为 **2.0**，与产品版本独立。Core、插件、Adapter、Agent 和 WebUI 须配套构建；Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，见[原生扩展资源](../message/model.md#原生扩展资源)。
+组件协议版本为 **3.0**，与产品版本独立。Core、插件、Adapter、Agent 和带后台进程的 WebUI 须配套构建，不兼容协议 2.0；静态 WebUI 不握手，仍校验 Admin API 主版本；Protobuf 包路径 `alonabot/v1` 和既有载荷 `schemaVersion=1` 保留。扩展资源按定义 Schema 的 `x-alonabot-resource` 注解处理，见[原生扩展资源](../message/model.md#原生扩展资源)。
 
 ## 主版本检查
 

@@ -12,17 +12,6 @@ import (
 // ExtensionDeclaration holds a platform format declaration derived from a Go payload type.
 type ExtensionDeclaration = convert.ExtensionDeclaration
 
-// Extension derives a declaration for a platform-specific message segment.
-//
-//	receipt := adapter.Extension[Receipt]("shop.receipt", 1)
-//
-// T must be a struct. [Descriptor.Validate] reports schema errors before
-// registration. To register a typed sender, use [message.ExtensionFormat]
-// with [Handle] and [Registry.Messages].
-func Extension[T any](name string, version uint32) ExtensionDeclaration {
-	return convert.DeclareExtension[T](name, version)
-}
-
 // EventDeclaration describes an adapter event and the schema of its Go payload.
 type EventDeclaration = event.Declaration
 
@@ -41,9 +30,9 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
-// clone returns an independent descriptor for a Session, copying mutable format, capability and permission fields.
+// clone copies the descriptor before registration. The new Session can keep
+// its own formats, limits and permissions even if the builder changes later.
 func (d Descriptor) clone() Descriptor {
-	// 1. Copy formats and combination rules so later registrations cannot change this snapshot.
 	d.Formats = slices.Clone(d.Formats)
 	for i, f := range d.Formats {
 		f.SchemaJSON = slices.Clone(f.SchemaJSON)
@@ -61,7 +50,6 @@ func (d Descriptor) clone() Descriptor {
 		d.Combinations[i] = rule
 	}
 
-	// 2. Copy capability limits and implied permissions. Typed declarations contain immutable values.
 	d.Capabilities = slices.Clone(d.Capabilities)
 	for i := range d.Capabilities {
 		d.Capabilities[i].TextLimit = cloneLimit(d.Capabilities[i].TextLimit)
@@ -71,6 +59,7 @@ func (d Descriptor) clone() Descriptor {
 	for i := range d.Permissions {
 		d.Permissions[i].Implies = slices.Clone(d.Permissions[i].Implies)
 	}
+	// The declaration elements are immutable; copying the slice is sufficient.
 	d.Events = slices.Clone(d.Events)
 	d.Actions = slices.Clone(d.Actions)
 	return d

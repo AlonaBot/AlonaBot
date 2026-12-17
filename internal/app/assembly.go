@@ -104,7 +104,8 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 	a.assembleOptions(values)
 	a.assembleScheduler(values, runtimeClock, ensureActive)
 
-	// 4. 已绑定的业务服务交给 runtime，返回前打开回复记录库。
+	// 4. 用装配好的服务创建 runtime，再接入回复记录和会话历史。
+	// 历史库打不开时关闭先打开的回复记录库，不返回半初始化的 Core。
 	a.assembleRuntime(values, runtimeOptions, profiles)
 	if err := a.messages.OpenReplyStore(filepath.Join(dir, "runtime")); err != nil {
 		return nil, err
@@ -120,7 +121,7 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 
 // assembleShared 打开媒体存储，并准备路由依赖的初始权限、默认实例和按钮服务。
 func (a *assembly) assembleShared(values tune.Values, acquireActivity func(router.Caller) (func(), error)) error {
-	// 1. 媒体操作沿用 runtime 的活动引用，阻止进行中的会话休眠。
+	// 媒体操作持有活动引用，阻止读写中的会话休眠。
 	var err error
 	a.media, err = media.Open(filepath.Join(a.dir, "media"), media.NewLimits(values), time.Now)
 	if err != nil {
@@ -128,7 +129,7 @@ func (a *assembly) assembleShared(values tune.Values, acquireActivity func(route
 	}
 	a.media.SetActivity(acquireActivity)
 
-	// 2. 权限和实例缺省值先于 Router 加载，使菜单和分发读取同一份初始状态。
+	// 先加载权限和默认实例，再允许 Router 使用这些初始设置。
 	p := policy.New(a.store)
 	a.policy = p
 
@@ -142,7 +143,7 @@ func (a *assembly) assembleShared(values tune.Values, acquireActivity func(route
 		return fmt.Errorf("load command names: %w", err)
 	}
 
-	// 3. 按钮在实际请求时读取 Router，优先使用已提交路由快照。
+	// 按钮解析在收到请求时读 Router，不在装配时访问还未创建的 Router。
 	a.buttons = buttons.New(a.store.Button, time.Now, values.ButtonTokenTTL, func(id string) (string, []*pb.RouteDescriptor, bool) {
 		if generation, routes, ok := a.router.RouteSnapshot(id); ok {
 			return generation, routes, true
@@ -196,6 +197,9 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.mux.HandleResult(wire.ServiceEdit, messages.Edit)
 	a.mux.HandleResult(wire.ServiceDelete, messages.Delete)
 	a.mux.Handle(wire.ServiceAction, messages.Action)
+	// 查询动作和发起调用都走消息服务。
+	// 服务先检查谁在请求、请求发往哪里，再读取当前 Adapter 的注册声明。
+	a.mux.Handle(wire.ServiceAdapterDiscover, messages.Discover)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
 
@@ -212,6 +216,11 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
 	a.tools.Register(a.mux)
+
+	// 管理目录的 Adapter 动作声明来自当前活动的组件。
+	// 发现时筛掉不可见动作；真正执行前仍要重新读取策略。
+	a.tools.SetAdapterDescriptors(func(id string) *pb.AdapterDescriptor { return a.runtime.Descriptor(id) })
+	a.messages.SetAdapterActionPolicy(a.tools.AdapterActionPolicies, a.tools.AuthorizeAdapterAction)
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: acquireActivity})
 	a.pubsub.Register(a.mux)
 
@@ -244,7 +253,6 @@ func (a *assembly) assembleOptions(v tune.Values) {
 
 // assembleScheduler 构造调度器并登记固定服务，将手动触发入口交给本次同进程套件。
 func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, ensureActive func(context.Context, string, int64) (func(), error)) {
-	// 1. 沿用业务路由使用的时钟和唤醒入口，登记调度服务。
 	var onRun func(string, string, bool)
 	if harness := a.harness; harness != nil {
 		onRun = harness.Scheduled
@@ -252,7 +260,6 @@ func (a *assembly) assembleScheduler(v tune.Values, runtimeClock clock.Clock, en
 	a.scheduler = scheduler.New(scheduler.Options{Trace: a.trace, OnRun: onRun, Clock: runtimeClock, JobTimeout: v.JobTimeout, Store: a.store, TasksPerPlugin: v.TasksPerPlugin, TaskPayloadBytes: v.TaskPayloadBytes, TaskConcurrency: v.TaskConcurrency, EnsureActive: ensureActive})
 	a.scheduler.Services(a.mux, a.router)
 
-	// 2. 调度服务就绪后，再让同进程套件触发任务。
 	if harness := a.harness; harness != nil {
 		a.bindHarnessScheduler(harness)
 	}
@@ -314,7 +321,6 @@ func (a *assembly) optionInstances(ctx context.Context) ([]coreoptions.AdapterIn
 
 // validateComponents 核对开发描述之间及其与现有安装的身份，拒绝重复或冲突的组件声明。
 func validateComponents(components []runtime.Development, installs []component.Install) error {
-	// 1. 对本次开发描述检查组件 ID、Adapter ID 和 Agent 的唯一性。
 	ids := make(map[string]bool)
 	adapters := make(map[string]bool)
 	agent := false
@@ -339,7 +345,7 @@ func validateComponents(components []runtime.Development, installs []component.I
 			adapters[m.AdapterID] = true
 		}
 
-		// 2. 与未卸载的安装记录核对身份；已有同 ID 的开发组件须保留角色和 Adapter ID。
+		// 开发组件只能替换同角色、同平台的开发安装，不能占用正式安装或其他实例的身份。
 		for _, installed := range installs {
 			if installed.Uninstalled {
 				continue

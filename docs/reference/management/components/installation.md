@@ -63,11 +63,11 @@ reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交�
 
 ## 组件协议与升级
 
-使用协议 1 的插件、Agent、Adapter 和带入口进程的 WebUI 需要配套版本。运行 `alonabot update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。
+旧组件协议（包括 2.0）的插件、Agent、Adapter 和带入口进程的 WebUI 必须更新为协议 3.0。运行 `alonabot update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。升级前准备整套新旧组件归档和状态目录备份；平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../agent/development/upgrade-component-protocol-3.md)。
 
 安装与更新在确认或停止旧组件前检查清单的 `protocol_min_major`、`protocol_max_major` 和 `required_capabilities`。
 
-协议不匹配返回 `FAILED_PRECONDITION`，例如 `component demo supports protocol major versions 1–1 (Core uses 2); install a component version compatible with this Core`。缺少必需能力时，消息还列出能力名称和版本。
+协议不匹配返回 `FAILED_PRECONDITION`，例如 `component demo supports protocol major versions 2–2 (Core uses 3); install a component version compatible with this Core`。缺少必需能力时，消息还列出能力名称和版本。
 
 启动、唤醒与回退也先核对目标包。启动或唤醒失败会保留诊断，Core 和其他组件继续运行。
 
@@ -95,7 +95,7 @@ Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`re
 
 ### 更新不兼容的 WebUI
 
-WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须覆盖 2。安装和启用不兼容的 WebUI 会得到 `FAILED_PRECONDITION`，其中包括组件支持的范围、Core 当前版本及更新说明。Core 升级后，已启用的不兼容 WebUI 停止提供管理页，访问首页时会看到相同的说明。Core 与其他组件继续运行。
+WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须覆盖 2；带后台进程的包同时需要组件协议 3.0。安装和启用不兼容的 WebUI 会得到 `FAILED_PRECONDITION`，其中包括组件支持的范围、Core 当前版本及更新说明。Core 升级后，已启用的不兼容 WebUI 停止提供管理页，访问首页时会看到相同的说明。Core 与其他组件继续运行。
 
 用 Core 的 CLI 执行 `alonabot update <WebUI ID> --archive <兼容归档> --yes`。此前已经启用的 WebUI 会沿用启用意图；此前已停用的 WebUI 再执行 `alonabot enable <WebUI ID>`。客户端请求的 v2 写法见[升级到 v0.6](../../../agent/development/upgrade-v0.6.md#管理-api-v1v2)。
 

@@ -10,6 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // builder 汇总一次插件测试的启动设置。
@@ -89,6 +90,7 @@ func (o *builder) Capabilities(names ...string) *builder {
 type testPlatform struct {
 	descriptor adapter.Descriptor
 	actions    []adapter.ActionBinding[*testInstance]
+	messages   []message.Registration
 }
 
 // platform 取得或创建指定平台在本次启动中的测试声明。
@@ -101,12 +103,16 @@ func (o *builder) platform(id string) *testPlatform {
 	return p
 }
 
-// Adapter 选择缺省平台并在 Start 时解析测试使用的平台定义或声明。
+// Adapter 选择套件的缺省平台，按登记顺序在 Start 时装配定义。
+// 再次选择同一平台会重设它的描述和消息格式。
+// 传入无法识别的定义会使测试在 Start 时失败。
+// 需要保留收发方向与原生编解码的格式应传入消息注册项。
 func (o *builder) Adapter(id string, definitions ...any) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {
 		o.adapterID = id
 		p := o.platform(id)
 		p.descriptor = adapter.Descriptor{AdapterID: id}
+		p.messages = nil
 		for _, definition := range definitions {
 			switch d := definition.(type) {
 			case adapter.PermissionDefinition:
@@ -117,6 +123,8 @@ func (o *builder) Adapter(id string, definitions ...any) *builder {
 				p.descriptor.Permissions = append(p.descriptor.Permissions, d)
 			case adapter.EventDeclaration:
 				p.descriptor.Events = append(p.descriptor.Events, d)
+			case message.Registration:
+				p.messages = append(p.messages, d)
 			case adapter.ExtensionDeclaration:
 				p.descriptor.Extensions = append(p.descriptor.Extensions, d)
 			case adapter.ActionDeclaration:
@@ -135,8 +143,10 @@ func (o *builder) AdminOn(adapterID, userID string) *builder {
 	return o
 }
 
-// Action 在 Start 时绑定平台动作定义，响应由 Operations 的 Action 回调提供。
-func (o *builder) Action[P, R any](definition adapter.ActionDefinition[P, R]) *builder {
+// Action 根据定义的完整名称将动作登记到所属平台，而不是最近选择的平台。
+// Start 时复用生产注册校验，缺少平台前缀会使测试失败。实际响应由
+// Operations 的 Action 回调提供，不会连接真实平台。
+func (o *builder) Action(definition adapter.ActionDefinition) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {
 		d := definition.Declaration()
 		platform, _, ok := strings.Cut(d.Name(), ".")
@@ -144,7 +154,7 @@ func (o *builder) Action[P, R any](definition adapter.ActionDefinition[P, R]) *b
 			o.t.Fatalf("adapter action %q is missing its platform prefix", d.Name())
 		}
 		p := o.platform(platform)
-		p.actions = append(p.actions, bindFixtureAction(definition))
+		p.actions = append(p.actions, fixtureAction{d})
 	})
 	return o
 }

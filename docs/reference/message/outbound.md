@@ -133,6 +133,12 @@ Core 对每个 BeforeSend 回传先执行既有的无副作用归一化与校验
 
 多个 Hook 中首个改链即拒绝，后续恢复原内容的 Hook 不再执行。普通 Send、SendTo、SendText 和 Stream 保持现有调用前提和 Hook 改链行为；需要原始 parts 回执的富消息发送须显式传入此选项。
 
+### 发送模式与优先顺序
+
+同一逻辑消息只使用一种发送路径：`SendPlanner.SendPlan`、`ChainSender.SendChain`、单段 Sender，按此顺序选择。整链或计划失败不会退回下一路径重发。整链和计划通过 `Registry.Support` 声明支持的标准格式，单段发送仍按实例方法推导支持情况。
+
+计划的每项 `SendOperation` 包含原始顶层下标和执行回调。所有下标须恰好归属于一项计划操作，计划创建只能校验和分组；读取媒体、展开平台引用及写入平台属于相应的执行回调。SDK 依序执行，在失败或取消后标记未尝试项。媒体可以通过 `Context.OpenMedia` 或 `adapter.OpenMedia` 按当前操作的上下文分块读取。
+
 ### 整链发送与片段下标
 
 `ChainSender` 自行填写 `SendResult.PartResults`，`SegmentIndexes` 指向本次收到的链的零基顶层下标；一项物理操作消费整链时列出全部下标，拆分发送按实际操作分组。Core 用主消息 ID 对应的 accepted 部件确认哪些回复前缀与提及已投递，再为后续 Edit 恢复修饰。
