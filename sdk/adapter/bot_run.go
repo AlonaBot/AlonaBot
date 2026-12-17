@@ -16,7 +16,9 @@ import (
 )
 
 const (
-	botConfigFile    = "bot.json"
+	// botConfigFile names the optional configuration file within the standalone Bot's data directory.
+	botConfigFile = "bot.json"
+	// botDefaultListen binds the standalone Bot to loopback if no listening address is supplied.
 	botDefaultListen = "127.0.0.1:8090"
 )
 

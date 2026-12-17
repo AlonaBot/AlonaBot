@@ -63,6 +63,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	// path 指向全局工具策略管理入口，与具体 Profile 的入口区分。
 	const path = "/api/v2/tools/policies"
 	if raw := request(http.MethodGet, path, ""); strings.TrimSpace(string(raw)) != `{"policies":[]}` {
 		t.Fatalf("empty directory: %s", raw)
@@ -142,6 +143,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	if err := store.Profile.Create(t.Context(), profile.Profile{ID: "other", Name: "Other"}, "", nil); err != nil {
 		t.Fatal(err)
 	}
+	// profilePath 固定覆盖策略所属的 Profile，避免测试误改默认策略。
 	const profilePath = "/api/v2/profiles/other/tools"
 	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"allow"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"}]}`)
 	request(http.MethodPut, defaultPath, `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"inherit"}]}`)
@@ -172,6 +174,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// owner 固定平台动作所属的适配器组件，策略键还要区分版本。
 	const owner = "alonabot-adapter-loop"
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: owner, Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
@@ -211,6 +214,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 		}
 		return w.Body.String()
 	}
+	// path 指向全局工具策略管理入口，与具体 Profile 的入口区分。
 	const path = "/api/v2/tools/policies"
 	keys := []string{adapterops.ActionOperation("loop.mute", 1), adapterops.ActionOperation("loop.mute", 2)}
 	rows, err := catalog.Policies(ctx)
@@ -225,6 +229,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 
 	// 2. 在指定 Profile 配置确认后，同动作的新版本继承自身缺省策略。
 	request(http.MethodPut, path, map[string]string{"plugin_id": owner, "service": keys[0], "policy": "deny"}, http.StatusOK)
+	// profilePath 固定覆盖策略所属的 Profile，避免测试误改默认策略。
 	const profilePath = "/api/v2/profiles/restricted/tools"
 	item := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: keys[0]}, Policy: "confirm"}
 	request(http.MethodPut, profilePath, coreprofile.ToolPolicies{Items: []coreprofile.ToolPolicy{item}}, http.StatusOK)

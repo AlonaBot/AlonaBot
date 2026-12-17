@@ -166,7 +166,7 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 // A missing extension in the outbound response does not erase its inbound
 // declaration. Reject an unknown action policy instead of defaulting to allow.
 func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery, error) {
-	// 1. Project only policies the caller is allowed to see.
+	// 1. Decode Core's visible actions; reject unknown policy values instead of widening access.
 	d := &AdapterDiscovery{AdapterID: result.Target.AdapterId, InstanceID: result.Target.AdapterInstanceId, AccountID: result.Target.AccountId}
 	for _, entry := range result.Actions {
 		spec := entry.Declaration

@@ -32,6 +32,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
+// sdkPath 指定入口分析识别的官方 SDK 导入路径，而不是本地包别名。
 const sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
 
 // Options 指定构建入口和目标环境。

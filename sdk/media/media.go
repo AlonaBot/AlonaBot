@@ -227,7 +227,8 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		writer = io.MultiWriter(hash, spool)
 	}
 	buffer := make([]byte, wire.MaxMediaChunk)
-	const sniffBytes = 512 // http.DetectContentType considers at most 512 bytes.
+	// sniffBytes matches the maximum input examined by http.DetectContentType.
+	const sniffBytes = 512
 	var prefix []byte
 	var size uint64
 	for {

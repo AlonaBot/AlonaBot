@@ -30,6 +30,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+// schemaVersion 固定工具目录、搜索和执行接口共用的载荷版本。
 const schemaVersion = 1
 
 // visibilityBudgetParts 将剩余期限平分给并行判断与目录回传，避免判断耗尽父请求期限。
@@ -57,9 +58,9 @@ type Catalog struct {
 type ToolPolicyEntry struct {
 	PluginID, Service string
 	Identities        []string      // 按 tool、operation 排列；仅保存覆盖时为空数组。
-	Default           pb.ToolPolicy // UNSPECIFIED 表示当前没有声明与确认记录
-	Override          pb.ToolPolicy // UNSPECIFIED 表示没有覆盖
-	Effect            pb.ToolEffect
+	Default           pb.ToolPolicy // UNSPECIFIED 表示目录没有可用的缺省策略。
+	Override          pb.ToolPolicy // UNSPECIFIED 表示没有已保存覆盖。
+	Effect            pb.ToolEffect // 仅描述副作用，不授予执行权限。
 }
 
 // New 创建从 r 读取工具声明、从 store 读取策略、经 agent 解析 Agent 别名的目录。
@@ -172,6 +173,8 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	if err := c.mergeAdapterActions(ctx, entries); err != nil {
 		return nil, err
 	}
+
+	// 4. 按组件和完整操作名字典序返回目录；结果不受映射遍历顺序影响。
 	result := make([]ToolPolicyEntry, 0, len(entries))
 	for _, entry := range entries {
 		result = append(result, entry)

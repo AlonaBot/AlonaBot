@@ -176,12 +176,14 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 	invalid := func(message string) *validate.Error {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
 	}
+
+	// 1. 确认事件声明的适配器、实例和账号归属，先拒绝身份错配。
 	id := entry.id
 	if ev == nil || ev.GetAdapterId() != p.opt.AdapterID || ev.GetAdapterInstanceId() != id || ev.GetAccountId() != entry.account {
 		return invalid("adapter instance or event identity mismatch")
 	}
 
-	// 扩展载荷中的资源也必须经过与标准片段相同的入站检查，不能绕过会话归属。
+	// 2. 按冻结定义校验扩展资源的结构和目标；管理端注入不能登记平台媒体。
 	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{
 		Chain: func(chain *pb.MessageChain, target *pb.Target) error {
 			if err := validate.IncomingChain(chain); err != nil {
@@ -205,6 +207,7 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 		return invalid(err.Error())
 	}
 
+	// 3. 校验事件信封及会话、发起者归属，不允许载荷描述其他实例。
 	if ev.Target == nil && ev.ChatTitle != nil {
 		return invalid("chat_title requires target")
 	}
@@ -229,6 +232,8 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 	if actor := ev.Actor; actor != nil && actor.GetAdapterInstanceId() != id {
 		return invalid("adapter instance or event identity mismatch")
 	}
+
+	// 4. 核对标准消息链及其会话快照；全部校验完成前不允许入站写入。
 	for _, chain := range eventChains(ev) {
 		if chain == nil {
 			continue
@@ -247,11 +252,14 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 // observeDelivery 从已校验事件提取会话目录、菜单关系与机器人自身成员变化，不写状态库。
 // 普通成员进退群不更改 Bot 的身份；没有会话目标的账号事件不产生会话观察。
 func (p *Process) observeDelivery(entry *instance, ev *pb.Event) chat.AdapterObservation {
+	// 1. 只有带会话目标的事件才补充会话目录；账号级事件不生成会话。
 	var observed *chat.Chat
 	if ev.Target != nil {
 		observed = &chat.Chat{AdapterID: p.opt.AdapterID, ChatID: ev.Target.ChatId, Title: ev.GetChatTitle(), InstanceID: entry.id}
 		observed.ChatType, _, _ = strings.Cut(ev.Target.ChatId, ":")
 	}
+
+	// 2. 为支持菜单的实例记录会话关系，只将机器人自身进退群视为成员变化。
 	var menu *chat.CommandMenuChat
 	var membership *bool
 	if observed != nil && entry.commandMenu != nil {

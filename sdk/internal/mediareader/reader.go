@@ -32,9 +32,9 @@ type reader struct {
 	ctx         context.Context
 	token       string
 	fetch       Fetch
-	data        []byte
-	next        uint64
-	eof, closed bool
+	data        []byte // Unread bytes of the last validated chunk.
+	next        uint64 // Next absolute byte offset to request; consuming data does not change it.
+	eof, closed bool   // eof can coexist with buffered data; closed prevents reads immediately.
 }
 
 // nextChunk advances the buffer and offset only after a successful,
@@ -64,6 +64,7 @@ func (r *reader) nextChunk() error {
 // final chunk or [io.ErrClosedPipe] after Close. Cancellation discards
 // access to any unread buffered bytes.
 func (r *reader) Read(p []byte) (int, error) {
+	// 1. Honor close and cancellation before returning any buffered bytes.
 	if r.closed {
 		return 0, io.ErrClosedPipe
 	}
@@ -73,6 +74,8 @@ func (r *reader) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
+
+	// 2. Fetch another chunk only after the current buffer is exhausted and the stream is not done.
 	if len(r.data) == 0 {
 		if r.eof {
 			return 0, io.EOF
@@ -81,6 +84,8 @@ func (r *reader) Read(p []byte) (int, error) {
 			return 0, err
 		}
 	}
+
+	// 3. Return only the bytes consumed by this read; keep the rest in the current chunk.
 	n := copy(p, r.data)
 	r.data = r.data[n:]
 	if n == 0 {

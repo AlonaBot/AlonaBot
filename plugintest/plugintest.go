@@ -50,10 +50,14 @@ const InstanceID = "test"
 const AccountID = "bot"
 
 const (
+	// adapterComponentID 标识由测试环境管理的内置适配器组件。
 	adapterComponentID = "plugintest_adapter"
-	coreConfigFile     = "core_config.json"
-	pluginConfigFile   = "config.json"
-	loopbackListen     = "127.0.0.1:0"
+	// coreConfigFile 指定测试 Core 状态目录下的全局配置文件名。
+	coreConfigFile = "core_config.json"
+	// pluginConfigFile 指定测试应用读取的插件配置文件名。
+	pluginConfigFile = "config.json"
+	// loopbackListen 只监听本地回环地址，并让操作系统选取空闲端口。
+	loopbackListen = "127.0.0.1:0"
 )
 
 // Chat 保存测试会话的身份与类别。

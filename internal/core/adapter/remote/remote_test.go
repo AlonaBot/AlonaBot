@@ -66,8 +66,13 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// helperEnv 让同一个测试可执行文件启动时选择角色，而不是重新执行整套测试。
 const helperEnv = "ALONABOT_LOOP_ADAPTER"
+
+// observerAuditEnv 指定观察进程向父测试报告收到请求的临时文件。
 const observerAuditEnv = "ALONABOT_LOOP_OBSERVER_AUDIT"
+
+// streamAuditEnv 指定流式适配器向父测试记录发送片段的临时文件。
 const streamAuditEnv = "ALONABOT_LOOP_STREAM_AUDIT"
 
 // TestMain 将测试二进制切换为经真实 SDK 运行的回环 Adapter 或插件。
@@ -257,6 +262,7 @@ func runLoopAdapter[I loopPlatformInstance](create func(*loopInstance) I) error 
 	return inproc.Entrypoints[sdk.Plugin]().AdapterProcess(sdkadapter.Bind(a), componentresources.Binding{Entry: inproc.AdapterEntry(a)})
 }
 
+// httpPlatformToken 让本地模拟平台验证请求头，无需任何真实账号。
 const httpPlatformToken = "loop-platform-test-token"
 
 type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
@@ -507,6 +513,7 @@ func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, o
 	if fileID != "platform-file" {
 		return nil, 0, false, &sdk.Error{Code: errcode.NotFound, Message: "platform file not found"}
 	}
+	// content 固定媒体字节，使测试能比较消费后的结果是否完整。
 	const content = "image bytes"
 	if offset > uint64(len(content)) {
 		return nil, 0, false, &sdk.Error{Code: errcode.InvalidArgument, Message: "media offset exceeds file size"}
@@ -1534,6 +1541,7 @@ func TestRemoteCommandSync(t *testing.T) {
 	}
 }
 
+// streamFixtureTrigger 区分启动流式回调的第一条文本与回调过程中发出的消息。
 const streamFixtureTrigger = "start"
 
 // streamCapabilities 让 REGISTER 与实例返回同一份 UTF-16 限额。
@@ -1857,6 +1865,7 @@ func TestCommandNameOverride(t *testing.T) {
 	check("renamed echo", false)
 }
 
+// objectConfigSchema 使测试能同时覆盖整份配置和嵌套对象的缺省值。
 const objectConfigSchema = `{"root":{"type":"string","default":"whole"},"part":{"type":"object","items":{"prefix":{"type":"string","default":"config"}}}}`
 
 // objectI18n 返回对象式命令的本地化资源。
@@ -1980,6 +1989,7 @@ func TestPluginObjectCommand(t *testing.T) {
 	}
 }
 
+// optionsConfigSchema 固定嵌套选项的动态来源，让测试验证适配器上下文不会丢失读取参数。
 const optionsConfigSchema = `{"selection":{"type":"object","items":{"choice":{"type":"string","options_from":{"source":"options-plugin/choices","filter":{"group":"all"}}}}}}`
 
 // newOptionsPlugin 声明供配置页面查询的测试选项。

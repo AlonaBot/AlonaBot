@@ -19,7 +19,9 @@ type definitionKey struct {
 type segmentDirection uint8
 
 const (
+	// inboundSegment 要求扩展消息格式声明接收方向。
 	inboundSegment segmentDirection = iota + 1
+	// outboundSegment 要求扩展消息格式声明发送方向。
 	outboundSegment
 )
 
@@ -56,6 +58,7 @@ type ResourceVisitor struct {
 // 调用方应先执行注册校验。任一 Schema 解析失败时不返回部分结果；
 // 应让已入队事件持有原快照，避免重连后的同名格式改变旧载荷的解释。
 func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) {
+	// 1. 编译同一注册中的消息扩展；名称与版本一起确定载荷结构和收发方向。
 	d := &Definitions{adapterID: descriptor.GetAdapterId(), extensions: make(map[definitionKey]extensionDefinition), events: make(map[string]eventDefinition)}
 	for _, extension := range descriptor.GetExtensions() {
 		schema, err := ResolveExtensionSchema(extension.Name, extension.SchemaJson)
@@ -64,6 +67,8 @@ func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) 
 		}
 		d.extensions[definitionKey{extension.Name, extension.Version}] = extensionDefinition{schema: schema, inbound: extension.Inbound, outbound: extension.Outbound}
 	}
+
+	// 2. 单独编译事件作用域和结构；任一声明失败就丢弃整个候选快照。
 	for _, event := range descriptor.GetEvents() {
 		schema, err := ResolveExtensionSchema(event.Name, event.SchemaJson)
 		if err != nil {
@@ -178,12 +183,15 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 
 // CheckFormats 按冻结描述校验所有内部链以及扩展资源的来源和按钮标签策略。
 func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, description *pb.MessageDescription, prepared bool) error {
+	// 1. 按资源是否已预处理选择校验规则，避免把准备后的凭证当成原始来源。
 	check := DeclaredFormats
 	if prepared {
 		check = AdapterFormats
 	}
 
 	extensions := slices.Concat(description.GetFormats(), description.GetExtensions())
+
+	// 2. 按发送方向遍历内层消息链与扩展资源；策略只匹配同名同版本的格式。
 	return d.WalkChain(chain, target, ResourceVisitor{
 		direction: outboundSegment,
 		Chain: func(chain *pb.MessageChain, _ *pb.Target) error {
@@ -345,6 +353,7 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 			}
 		}
 
+		// 只撤销经资源转换实际删除的字段；不在转换模型里的原始字段仍保留。
 		for name := range base {
 			if _, exists := changed[name]; !exists {
 				delete(original, name)
@@ -377,6 +386,7 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 			}
 		}
 
+		// 三份列表长度相同才有可用的位置对应；结构变化时用转换后的完整数组。
 		if len(original) == len(base) && len(base) == len(changed) {
 			for i, next := range changed {
 				var err error

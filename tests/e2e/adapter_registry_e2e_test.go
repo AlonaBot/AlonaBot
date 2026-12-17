@@ -101,6 +101,7 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 	stopTestCore(t, c)
 }
 
+// registryProbe 提供可独立编译的插件入口，启动后向适配器查询登记结果。
 const registryProbe = `package plugin
 
 import (

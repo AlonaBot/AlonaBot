@@ -233,6 +233,7 @@ func (a *testInstance) supports(name string) bool {
 
 // checkSend 在套件发送前核对通用发送能力及整链的格式组合。
 func (a *testInstance) checkSend(chain message.Chain) *errcode.Error {
+	// name 指定测试实例报告的标准发送能力，而不是扩展平台动作。
 	const name = "message.send"
 	if !a.supports(name) {
 		return errcode.Unsupported.New("adapter capability is not declared: " + name)

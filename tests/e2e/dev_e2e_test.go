@@ -22,6 +22,7 @@ import (
 	contractmanifest "github.com/AlonaBot/AlonaBot/contracts/manifest"
 )
 
+// consoleAdapterID 标识本地控制台的适配器命名空间。
 const consoleAdapterID = "console"
 
 // TestDevelopmentConsole 通过真实 CLI 创建工程、输入命令，并核对临时实例与管理员未写入设置。
@@ -324,6 +325,7 @@ func developmentReply(t *testing.T, c *core, dir, want string) {
 	}
 }
 
+// developmentPluginSource 固定从源码启动的插件入口，不依赖预先安装的归档。
 const developmentPluginSource = `package main
 import (
  "github.com/AlonaBot/AlonaBot/sdk"
@@ -336,6 +338,7 @@ func New() *sdk.Plugin {
 }
 `
 
+// developmentAdapterSource 固定从源码启动的适配器入口，供开发模式测试识别。
 const developmentAdapterSource = `package loopback
 import (
  "context"

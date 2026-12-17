@@ -30,12 +30,18 @@ import (
 )
 
 const (
+	// projectFile 指定工程根目录下供构建和打包共用的组件清单。
 	projectFile = "plugin.yaml"
-	entryFile   = "alonabot_main.go"
-	entryDir    = ".alonabot-dev"
-	sdkPath     = "github.com/AlonaBot/AlonaBot/sdk"
+	// entryFile 指定开发入口在 Go overlay 中呈现的虚拟源文件名。
+	entryFile = "alonabot_main.go"
+	// entryDir 保存开发构建自动生成的入口，避免把它写入组件源码目录。
+	entryDir = ".alonabot-dev"
+	// sdkPath 指定入口分析识别的官方 SDK 导入路径，而不是本地包别名。
+	sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
+	// privateMode 限制开发构建临时目录仅可由当前用户访问。
 	privateMode = 0o700
-	fileMode    = 0o600
+	// fileMode 限制生成的入口和 overlay 配置仅可由当前用户读写。
+	fileMode = 0o600
 )
 
 // Build 保存可执行文件、工程 manifest 原文与组件身份。

@@ -25,7 +25,7 @@ type AdapterClient struct {
 type discoveredAccount struct {
 	platform string
 	account  string
-	epoch    uint64
+	epoch    uint64 // Core registration epoch; it changes on replacement, not on action version changes.
 }
 
 // Adapter captures the current target or the source of an account event.
@@ -113,6 +113,7 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
+	// 1. Resolve the target while the handler is active. A different target needs its own authorization.
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -121,9 +122,10 @@ func (a *AdapterClient) CallAction(to string, name string, version uint32, param
 		selected = a.instanceID
 	}
 	if to != "" && to != selected {
-		// A different target must get its own authorization, not this client's epoch.
 		return a.context.platformAction(to, name, version, params)
 	}
+
+	// 2. Carry the original target and its discovery snapshot together; never use it for another target.
 	account, epoch := a.accountID, uint64(0)
 	if live := a.discovered.Load(); live != nil {
 		account, epoch = live.account, live.epoch

@@ -182,6 +182,7 @@ func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target 
 func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I], *errcode.Error) {
 	operations := make([]sendSegment[I], 0, len(chain))
 	for _, segment := range chain {
+		// Check nested forwards without promoting their children to top-level sends.
 		if forward, ok := segment.(message.ForwardSegment); ok {
 			for _, item := range forward.Items {
 				if _, safe := b.prepareSegments(item.Chain); safe != nil {
@@ -190,6 +191,7 @@ func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I]
 			}
 		}
 
+		// Only the exact registered extension version supplies a payload validator and sender.
 		if extension, ok := segment.(message.ExtensionSegment); ok {
 			key := message.FormatKey{Name: extension.Name, Version: extension.Version}
 			binding, declared := b.extensions[key]

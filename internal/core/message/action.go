@@ -123,7 +123,7 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 	}
 
 	// 4. Agent 按实际目标的 Profile 读取策略与确认；普通插件不套用这层工具策略。
-	// 此时保留目标，让确认流程能够标明真正运行的账号、会话及参数。
+	// 保留实际会话 SID 或实例 ID 与原始参数，供确认时展示。
 	if s.authorizeAdapterAction != nil {
 		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
 			return wire.Response{Err: safe}

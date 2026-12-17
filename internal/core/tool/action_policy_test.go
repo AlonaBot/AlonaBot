@@ -50,8 +50,11 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// agentID 标识只在回归测试内启用的 Agent，便于检查规则的调用者范围。
 	const agentID = "alonabot-agent-fixture"
+	// provider 标识测试动作所属的适配器组件，不随当前会话实例变化。
 	const provider = "alonabot-adapter-loop"
+	// action 固定测试声明与运行时目录共用的限定动作名。
 	const action = "loop.mute"
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: provider, Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)

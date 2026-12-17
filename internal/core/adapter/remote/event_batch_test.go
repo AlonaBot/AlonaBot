@@ -56,6 +56,7 @@ func TestRemoteEventBatch(t *testing.T) {
 	if err := process.Bind(ctx, running.Instance, caller); err != nil {
 		t.Fatal(err)
 	}
+	// id 标识批量入站测试的实例，使游标和事件都归于同一账号。
 	const id = "batch"
 	if err := process.StartInstance(ctx, id, []byte(`{"account":"bot"}`)); err != nil {
 		t.Fatal(err)

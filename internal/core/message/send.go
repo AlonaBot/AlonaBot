@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// schemaVersion 固定本服务构造的 Core 消息请求与响应所使用的载荷版本。
 const schemaVersion = 1
 
 // Hooks 在每次 Send/Edit 的预检后改写或拒绝消息，并在平台操作后观察完整结果。
@@ -237,11 +238,14 @@ func (s *Service) checkSendResources(ctx context.Context, caller router.Caller, 
 // rewriteBeforeSend 校验逐个 Hook 的改写，成功后以返回链更新 request.Chain。
 // 普通发送的整链改写会清除片段来源映射，严格回执请求遇到非等值链则返回错误。
 func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.SendRequest, invocation *router.Invocation, replyIndexes replySources) (replySources, *pb.ErrorInfo) {
+	// 1. 保存上一条有效链供 Markdown 来源比较；需要保留索引时另外记录原链。
 	var beforeHook *pb.MessageChain
 	if replyIndexes != nil {
 		beforeHook = proto.CloneOf(request.Chain)
 	}
 	previousHook := proto.CloneOf(request.Chain)
+
+	// 2. 逐个检查 Hook 输出；先归一化目标与来源，再做格式和资源预检，不发平台请求。
 	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
 		if safe := s.completeReferences(instance, chain, target); safe != nil {
 			return safe
@@ -274,8 +278,9 @@ func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, t
 	if safe != nil {
 		return replyIndexes, safe
 	}
+
+	// 3. 全部 Hook 通过后才替换请求链；普通改写破坏片段对应时丢弃索引映射。
 	if chain != nil {
-		// 普通发送保留既有整链改写；严格请求已在逐 Hook 检查中拒绝非等值结果。
 		if replyIndexes != nil && !proto.Equal(beforeHook, chain) {
 			replyIndexes = nil
 		}

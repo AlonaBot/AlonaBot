@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
+// botIdentifierBytes defines the byte length of the random Bot session identifiers before hex encoding.
 const botIdentifierBytes = 16
 
 type botCore Bot

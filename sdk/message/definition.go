@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/platform"
 )
 
+// standardFormatVersion identifies the built-in message format used when a standard segment has no explicit version.
 const standardFormatVersion uint32 = 1
 
 // FormatKey identifies a standard or extension format by name and version.

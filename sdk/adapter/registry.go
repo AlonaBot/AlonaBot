@@ -263,7 +263,8 @@ func Bind[I Instance](a Adapter[I]) *boundAdapter[I] {
 type sendSegment[I Instance] func(I, context.Context, string) (*message.SendResult, *errcode.Error)
 
 type frozenExtension[I Instance] struct {
-	schema  *validate.ExtensionSchema
+	schema *validate.ExtensionSchema
+	// prepare validates and captures the payload before handing back a send operation; nil means no standalone sender.
 	prepare func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
@@ -281,17 +282,17 @@ type boundAdapter[I Instance] struct {
 	registry.AdapterDispatch[Instance]
 	owner             Adapter[I]
 	registry          *Registry[I]
-	once              sync.Once
+	once              sync.Once // Publishes descriptor, validation tables and dispatch together.
 	descriptor        Descriptor
-	freezeError       error
+	freezeError       error // Kept with the snapshot; a failed freeze does not publish partial declarations.
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
 	operations        map[string]bool // Standard RPC support derived from I, read-only after freeze.
 	extensions        map[message.FormatKey]frozenExtension[I]
 	fixtureDescriptor *Descriptor // Declarations supplied only by in-process fixtures.
 	actions           map[message.FormatKey]ActionBinding[I]
 	check             func(I, context.Context, string, message.Chain) (message.SupportStatus, *errcode.Error)
-	chain             bool
-	planner           bool
+	chain             bool // Derived from I's static method set, not the dynamic account type.
+	planner           bool // Enables plan dispatch before whole-chain and standalone senders.
 	definitions       *validate.Definitions
 	formats           *pb.MessageDescription
 }

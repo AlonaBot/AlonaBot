@@ -21,16 +21,16 @@ import (
 type toolPolicy struct {
 	PluginID   string   `json:"plugin_id"`
 	Service    string   `json:"service"`
-	Identities []string `json:"identities"`
-	Default    string   `json:"default"`
-	Override   string   `json:"override"`
-	Effect     string   `json:"effect"`
+	Identities []string `json:"identities"` // 空数组表示只保存了覆盖，没有可用的目录身份。
+	Default    string   `json:"default"`    // unknown 表示没有已知的缺省策略。
+	Override   string   `json:"override"`   // inherit 表示没有全局覆盖。
+	Effect     string   `json:"effect"`     // 副作用说明不参与执行授权。
 }
 
 // toolPolicyUpdate 以原始组件 ID 和服务键定位全局覆盖；inherit 删除覆盖。
 type toolPolicyUpdate struct {
 	PluginID string `json:"plugin_id"`
-	Service  string `json:"service"`
+	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>@<版本>。
 	Policy   string `json:"policy"`
 }
 
@@ -47,14 +47,17 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 		}{result}, err)
 	})
 	mux.HandleFunc("PUT /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
+		// 1. 解码请求，区分批量数组与单条写入；items 缺失或 null 时按单条处理。
 		var request struct {
 			toolPolicyUpdate
-			Items *[]json.RawMessage `json:"items"`
+			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。
 		}
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
 			return
 		}
+
+		// 2. 严格校验批量中的每个 JSON 条目；字段错误带条目下标，且不写库。
 		items := []toolPolicyUpdate{request.toolPolicyUpdate}
 		if request.Items != nil {
 			items = make([]toolPolicyUpdate, 0, len(*request.Items))
@@ -70,6 +73,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			}
 		}
 
+		// 3. 把条目交给共同的校验和写入流程，保留批量或单条的错误格式。
 		respond(w, struct{}{}, s.putToolPolicies(r.Context(), items, request.Items != nil))
 	})
 }
@@ -91,7 +95,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		defer unlock()
 	}
 
-	// 2. 写入前校验全部条目，沿用全局策略事务。
+	// 2. 核对全部条目的安装归属与策略；批量校验的错误保留条目下标。
 	rows := make([]policy.Tool, 0, len(items))
 	for index, item := range items {
 		row, err := s.checkToolPolicy(ctx, item)
@@ -112,6 +116,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		rows = append(rows, row)
 	}
 
+	// 3. 所有条目通过后才写全局策略，避免留下部分修改。
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 

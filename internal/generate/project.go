@@ -10,7 +10,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
+// projectFileName 沿用组件清单的标准名称，使代码生成和打包读取同一份元信息。
 const projectFileName = componentresources.ManifestFile
+
+// adapterPath 标识生成器认可的适配器构造器和入口接口所属的包。
 const adapterPath = sdkPath + "/adapter"
 
 // readProject 读取可选工程清单并记录组件角色，清单格式错误加入扫描诊断。

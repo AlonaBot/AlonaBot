@@ -94,6 +94,7 @@ type NativeBinding[N any] interface {
 // key. An error can leave c partly updated; callers must pass an unpublished
 // candidate and discard it on failure.
 func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error {
+	// 1. Key the outbound conversion by the declared format and version, never by the native segment's type.
 	key := FormatKey{Name: registration.Format.Name, Version: registration.Format.Version}
 	if b.encoder != nil {
 		if c.encoders[key] != nil {
@@ -107,6 +108,8 @@ func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error
 			return b.encoder(payload)
 		}
 	}
+
+	// 2. Key inbound conversions by their native names and normalize the payloads into one extension format.
 	for _, decl := range b.decoders {
 		if c.decoders[decl.key] != nil {
 			return fmt.Errorf("duplicate native decoder %q", decl.key)

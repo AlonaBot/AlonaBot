@@ -75,6 +75,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	// 2. 验证会话实例成功接收动作，撤销权限后同一请求不再送达。
 	t.Run("explicit session and permission revocation", func(t *testing.T) {
 		registry.SetDefaults(map[string]string{"loop": "one"})
+		// pluginID 标识从 Core 发起已注册平台动作的测试插件。
 		const pluginID = "action-caller"
 		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 			t.Fatal(err)
@@ -118,6 +119,7 @@ func TestBoundPlatformAction(t *testing.T) {
 			t.Fatal(err)
 		}
 		registry.SetDefaults(map[string]string{"loop": "two"})
+		// pluginID 标识必须沿用可信父调用目标的测试插件。
 		const pluginID = "bound-caller"
 		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{1}}); err != nil {
 			t.Fatal(err)
@@ -184,6 +186,7 @@ func TestBoundPlatformAction(t *testing.T) {
 	// 4. 目录不能枚举未准入的账号和会话。停用再启动时即使平台、实例名、账号相同，
 	// 旧目录的登记代次也不能提交动作；发现新代次后用实际平台调用计数验证执行。
 	t.Run("discovery pins one live account", func(t *testing.T) {
+		// pluginID 标识发起只读动作发现请求的测试插件。
 		const pluginID = "discovery-caller"
 		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{2}}); err != nil {
 			t.Fatal(err)

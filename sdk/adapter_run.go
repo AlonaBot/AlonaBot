@@ -48,7 +48,7 @@ type adapterRuntime struct {
 	activation         *activation // published before Session.Start; gates outgoing calls
 	adapter            adapterBinding
 	descriptor         *convert.Descriptor
-	protocolDescriptor *pb.AdapterDescriptor
+	protocolDescriptor *pb.AdapterDescriptor // Wire form of the frozen declaration shared by registration and capability queries.
 	config             *Plugin
 	mu                 sync.Mutex // guards instance registration, state and config
 	stopping           bool       // set with the stop snapshot to prevent pending starts
@@ -83,7 +83,7 @@ type adapterEntry struct {
 type adapterCore struct {
 	runtime     *adapterRuntime
 	instanceID  string
-	generation  uint64
+	generation  uint64                 // Startup generation carried by requests for this particular instance.
 	account     atomic.Pointer[string] // verified before the instance start response
 	stopped     atomic.Bool            // latched when stopping or reporting failure so no new delivery can start
 	commandSync sync.Mutex             // held until the menu callback actually returns, even after RPC expiry
@@ -367,6 +367,7 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 
 // history checks the live instance and chat type before an explicit pull.
 func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. Tie the request to the current instance generation and verify that it owns the account.
 	q := new(pb.HistoryRequest)
 	if err := registry.Decode(in.Payload, q); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -383,6 +384,8 @@ func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Res
 	if t.AdapterId != r.descriptor.AdapterID || t.AccountId != instance.Account().ID {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "history target does not match instance")
 	}
+
+	// 2. Resolve live support for the target's chat type; a capability probe does not pull history.
 	reader, ok := instance.(adapter.HistoryReader)
 	request := convert.HistoryPullFromProto(q)
 	_, chat, _, _, err := message.ParseSID(request.Session)
@@ -396,6 +399,8 @@ func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Res
 	if !supported {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "platform history is unsupported")
 	}
+
+	// 3. Pull through the verified instance and keep any page returned alongside a platform error.
 	page, err := reader.PullHistory(ctx, request)
 	return historyResponse(t, page, err)
 }
@@ -719,6 +724,7 @@ func (r *adapterRuntime) invokeAction(ctx context.Context, in *wire.Inbound) wir
 
 // editMessage edits on the current instance generation and returns the receipt with any platform error.
 func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. Resolve the edit capability on the matching instance generation before releasing the state lock.
 	request := &pb.AdapterEditRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -734,11 +740,14 @@ func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire
 	if !supported {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
 	}
-	// Release the state lock before platform I/O so independent instance operations can continue.
+
+	// 2. Edit through the captured instance outside the state lock.
 	result, safe := editor.Edit(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageId, convert.ChainFromProto(request.Chain, request.Target))
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
 	}
+
+	// 3. Return a receipt and safe error together when the platform reports both.
 	encoded, err := convert.SendResultToProto(result, request.Target)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -748,6 +757,7 @@ func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire
 
 // deleteMessages verifies the account and retracts messages on the current instance generation.
 func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. Decode the request and capture the matching live instance before releasing the state lock.
 	request := &pb.AdapterDeleteRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -760,7 +770,8 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 	}
 	instance := entry.instance
 	r.mu.Unlock()
-	// Use the same instance for the account check and deletion to avoid crossing accounts on restart.
+
+	// 2. Verify the target account and deletion capability on that same instance, not a replacement.
 	if instance.Account().ID != request.Target.GetAccountId() {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
 	}
@@ -768,7 +779,8 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 	if !supported {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message deletion")
 	}
-	// Release the state lock before platform I/O so independent instance operations can continue.
+
+	// 3. Delete outside the lock and pass through the per-message receipts and platform error.
 	result, safe := deleter.Delete(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageIds)
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
@@ -778,6 +790,7 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 
 // sendMessage uses the frozen adapter registry to send and returns the receipt with any platform error.
 func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire.Response {
+	// 1. Decode and bind the send to the live instance that matches the request generation.
 	request := &pb.AdapterSendRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -790,10 +803,14 @@ func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire
 	}
 	instance := entry.instance
 	r.mu.Unlock()
+
+	// 2. Dispatch using the frozen registry without keeping the state lock across platform I/O.
 	result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
 	}
+
+	// 3. Encode any receipt even when the platform reported an error after accepting part of the send.
 	encoded, err := convert.SendResultToProto(result, request.Target)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())

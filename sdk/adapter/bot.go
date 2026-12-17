@@ -119,15 +119,15 @@ type Bot struct {
 	routes       []registry.HTTPRoute
 	onEvent      func(context.Context, *message.Event) error
 	directory    string
-	cursorPath   string
+	cursorPath   string       // Scoped to the configured data directory, platform and instance.
 	cursorLock   *oslock.Lock // Held from before reading the cursor until callbacks drain.
-	temporary    bool
+	temporary    bool         // Only directories allocated by the SDK are removed on cleanup.
 	lifetime     context.Context
 	cancel       context.CancelCauseFunc
-	mu           sync.Mutex // Serializes cursor commits, fatal reports and admission before draining.
-	inflight     sync.WaitGroup
-	done         chan struct{}
-	waitError    error // Published by closing done.
+	mu           sync.Mutex     // Serializes cursor commits, fatal reports and admission before draining.
+	inflight     sync.WaitGroup // Admission increments under mu before cleanup can wait.
+	done         chan struct{}  // Closed after cleanup publishes waitError.
+	waitError    error          // Published by closing done.
 }
 
 type botDispatch interface {

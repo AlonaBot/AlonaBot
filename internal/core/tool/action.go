@@ -83,6 +83,7 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 // adapterActionProvider 为当前认证的 Agent Session 查找 target 所属 Adapter 的安装 ID。
 // 调试与普通插件返回空 ID 且无错误；旧 Agent Session 返回 CANCELLED，提供方已卸载时返回 UNAVAILABLE。
 func (c *Catalog) adapterActionProvider(ctx context.Context, caller router.Caller, target *pb.Target) (string, *pb.ErrorInfo) {
+	// 1. 从可信 Session 判定本次请求是否来自当前 Agent；普通插件不使用这套策略。
 	if c.agent == nil || caller.PluginID == "" || caller.PluginID == router.DebugCallerID {
 		return "", nil
 	}
@@ -96,7 +97,8 @@ func (c *Catalog) adapterActionProvider(ctx context.Context, caller router.Calle
 	if plugin, current := c.router.PluginFor(caller); !current || !plugin.Activated() {
 		return "", failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "agent session is no longer active").Err
 	}
-	// 策略归属来自平台的可信安装记录，而不是主叫提供的动作前缀或实例别名。
+
+	// 2. 查可信安装记录找到策略归属；不由动作前缀或实例别名推导组件。
 	installs, err := c.store.Component.Installs(ctx)
 	if err != nil {
 		return "", failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve action provider: "+err.Error()).Err
@@ -132,14 +134,19 @@ func sameActionProfileTarget(target, parent *pb.Target) bool {
 // adapterActionPolicy 按当前 Profile、全局覆盖与声明缺省值解析执行策略。
 // name 使用限定名，version 必须与已经校验的动作版本一致；普通调用者不读取该 Agent 的策略。
 func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, name string, version uint32) (pb.ToolPolicy, *pb.ErrorInfo) {
+	// 1. 识别策略归属；普通插件不经过 Agent 的 Profile 策略。
 	provider, safe := c.adapterActionProvider(ctx, caller, target)
 	if safe != nil || provider == "" {
 		return defaultAdapterActionPolicy, safe
 	}
+
+	// 2. 读取实际目标的 Profile，不沿用发现时的策略快照。
 	view, err := c.adapterActionView(ctx, in, target)
 	if err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action profile: "+err.Error()).Err
 	}
+
+	// 3. 用完整版本键合并 Profile、全局覆盖和缺省策略。
 	operation := adapterops.ActionOperation(name, version)
 	policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
 		return c.store.Policy.GetTool(ctx, provider, operation)

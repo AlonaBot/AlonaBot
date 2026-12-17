@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// actionOperationPrefix 隔开平台动作和普通插件操作，以便策略表按原有的操作键持久化。
 const actionOperationPrefix = "adapter.action/"
 
 // ActionOperation 将带平台前缀的动作名和声明版本编码为工具及策略共用的键。

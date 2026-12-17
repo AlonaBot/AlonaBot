@@ -17,11 +17,16 @@ import (
 )
 
 const (
-	consoleAdapterID   = "console"
+	// consoleAdapterID 标识本地控制台的适配器命名空间。
+	consoleAdapterID = "console"
+	// consoleComponentID 标识 Core 内置控制台组件的来源，不指向外部进程包。
 	consoleComponentID = "alonabot-adapter-console"
-	consoleInstanceID  = "console"
-	consoleUserID      = "local"
-	consoleAccountID   = "bot"
+	// consoleInstanceID 标识控制台注入的会话所绑定的固定实例。
+	consoleInstanceID = "console"
+	// consoleUserID 标识控制台输入在本地会话中的虚拟发起者。
+	consoleUserID = "local"
+	// consoleAccountID 标识本地控制台适配器代表的机器人账号。
+	consoleAccountID = "bot"
 )
 
 type consoleAdapter struct {

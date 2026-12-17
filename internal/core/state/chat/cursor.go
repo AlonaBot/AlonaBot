@@ -15,7 +15,7 @@ type adapterCursor struct {
 	InstanceID string `gorm:"column:instance_id;primaryKey"`
 	PluginID   string `gorm:"column:plugin_id"`
 	Cursor     []byte `gorm:"column:cursor"`
-	UpdatedAt  int64  `gorm:"column:updated_at;autoUpdateTime:false"` // 毫秒
+	UpdatedAt  int64  `gorm:"column:updated_at;autoUpdateTime:false"` // 自 Unix 纪元起的毫秒数。
 }
 
 // TableName 返回 Adapter 实例游标使用的表名。
@@ -53,12 +53,14 @@ func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID strin
 func (s *Store) RecordAdapterUpdate(ctx context.Context, pluginID, instanceID string, cursor []byte, observations []AdapterObservation) error {
 	now := time.Now().UTC()
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 游标与观察共用事务；提前写入的游标也会随晚发生的观察错误一起回滚。
+		// 1. 只在提供游标时写入新值，写入随当前事务一起提交或回滚。
 		if cursor != nil {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err
 			}
 		}
+
+		// 2. 按平台顺序保存会话、菜单和成员观察；失败保留事件下标并撤销整批写入。
 		for index, observation := range observations {
 			if observation.Chat != nil {
 				if err := putChat(tx, observation.Chat, now); err != nil {
