@@ -14,18 +14,25 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 )
 
-// Config provides read-only access to prepared configuration. Reads may run
-// concurrently. Object and template slices belong to the snapshot.
-// Reading an undeclared key or using the wrong accessor panics with its dotted path.
+// Config represents a resolved, immutable object or a lazy subplugin view.
+// Resolve a lazy view once per read operation before inspecting its fields.
+// Nested views stay attached to the selected revision. Concurrent readers
+// may share it, but must not write to its borrowed maps, slices or raw JSON.
+//
+// Accessors panic on undeclared paths and type mismatches. The public
+// struct binder uses [Config.BindField] to report lookup errors instead.
 type Config struct {
-	resolve      func() Config // Subplugins resolve the current base snapshot on each read.
+	resolve func() Config // Non-nil only on a lazy view. Each read resolves a new snapshot.
+
 	fields       map[string]valueEntry
-	path         valuePath
-	templateKey  string       // Empty for ordinary objects or unselected templates.
-	source       *valueSource // Root document used to apply overrides from nested views.
-	declarations []*configschema.Field
+	path         valuePath // From the root, including list indices and template selections.
+	templateKey  string    // Empty for ordinary objects or unselected templates.
+	source       *valueSource
+	declarations []*configschema.Field // Fields needed to rebuild this view after overrides.
 }
 
+// valueSource keeps the root document shared by all views of one revision.
+// Its private bytes include undeclared keys and must not alias a caller's buffer.
 type valueSource struct {
 	schema *configschema.Schema
 	raw    json.RawMessage
@@ -35,6 +42,8 @@ type valueSource struct {
 // Reading fields from an unselected template panics.
 type ConfigTemplate struct{ Config }
 
+// valueEntry preserves both schema type and accessor shape. For example,
+// an int and an int range have the same fieldType but different Go values.
 type valueEntry struct {
 	fieldType configschema.FieldType
 	value     any
@@ -112,8 +121,12 @@ func (v Config) Dict(key string) map[string]json.RawMessage {
 	return result
 }
 
-// DecodeDictEntry decodes one dictionary value without rounding interface
-// numbers or exposing input data in errors from user-defined JSON methods.
+// DecodeDictEntry decodes one prepared JSON value into a non-nil pointer.
+// The caller supplies fresh storage and must discard it on error: decoding
+// can modify dst before a mismatch is detected. A RawMessage receives its
+// own copy. Other targets must preserve the JSON value when re-encoded.
+//
+// Errors omit decoder text because a custom unmarshaler may quote secrets.
 func DecodeDictEntry(raw json.RawMessage, dst any) error {
 	if message, ok := dst.(*json.RawMessage); ok {
 		*message = bytes.Clone(raw)
@@ -134,6 +147,8 @@ func DecodeDictEntry(raw json.RawMessage, dst any) error {
 		return errors.New("cannot encode decoded value")
 	}
 	if !bytes.Equal(raw, encoded) {
+		// Key order, whitespace and equivalent number spellings may change.
+		// Compare decoded values without first rounding numbers to float64.
 		before, _ := prepareJSON(raw) // Both inputs are already valid JSON.
 		after, _ := prepareJSON(encoded)
 		if !configschema.EqualValues(before, after) {
@@ -156,11 +171,10 @@ func (v Config) TemplateList(key string) []ConfigTemplate {
 // Key returns the selected template key, or an empty string if none was selected.
 func (t ConfigTemplate) Key() string { return t.templateKey }
 
-// WithOverrides returns a new view with the supplied overrides applied to its root configuration.
-// Use full dotted paths to fields declared with profile: true, even on a nested
-// view. The call requires a prepared Config and returns to the same view path. Override values
-// are validated without running the loader or filling new defaults. Invalid
-// paths or values return an error.
+// WithOverrides applies root-relative profile paths to a prepared snapshot
+// and returns the same object, list element or selected template in the
+// result. Invalid overrides or a missing path leave the source untouched.
+// A nil map makes no changes. The zero Config has no root to override.
 func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
 	v = v.Snapshot()
 
@@ -171,7 +185,8 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 	}
 	source := &valueSource{schema: v.source.schema, raw: raw}
 
-	// 2. Find and decode the same view in the updated document.
+	// 2. Follow the saved path through the new document. Internal paths
+	// can include indices and template keys, unlike public field lookups.
 	if len(v.path) != 0 {
 		selected, err := prepareJSON(raw)
 		if err != nil {
@@ -201,12 +216,17 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 		}
 	}
 
+	// 3. Decode only this view. Its selected key belongs to the parent
+	// object and is not present in the child document passed to decodeValues.
 	values, err := decodeValues(v.declarations, raw, v.path, source)
 	values.templateKey = v.templateKey
 	return values, err
 }
 
-// Snapshot resolves a subplugin once so every field read sees the same revision.
+// Snapshot resolves a lazy view against the current plugin base once.
+// It returns an already resolved view unchanged, without copying its tree.
+// Keep the result throughout a multi-field read; resolving each field
+// separately could combine revisions across a hot update.
 func (v Config) Snapshot() Config {
 	if v.resolve != nil {
 		return v.resolve()
@@ -214,14 +234,18 @@ func (v Config) Snapshot() Config {
 	return v
 }
 
-// BindField returns the full path and borrowed value from a resolved snapshot.
-// The binder must not expose the snapshot's slices, maps or raw bytes to callers.
+// BindField looks up a relative key on a resolved snapshot. It returns
+// the full diagnostic path even on failure, so the binder can identify the
+// destination field without including the source value in the error.
+// On success the value is borrowed: copy mutable storage before exposing it.
 func (v Config) BindField(key string) (string, any, error) {
 	entry, err := v.lookup(key)
 	return v.path.child(key).String(), entry.value, err
 }
 
-// lookup follows only declared object fields, relative to the current view.
+// lookup follows a relative path through declared objects in a resolved
+// view. Empty segments, unknown keys and descent through a non-object fail.
+// List indices, template selections and dictionary keys are not path syntax.
 func (v Config) lookup(key string) (valueEntry, error) {
 	for {
 		name, rest, more := strings.Cut(key, ".")
@@ -236,6 +260,8 @@ func (v Config) lookup(key string) (valueEntry, error) {
 			return entry, nil
 		}
 
+		// A template embeds Config, but selecting a template is the
+		// caller's decision. Only a plain object can continue this path.
 		child, ok := entry.value.(Config)
 		if !ok {
 			return valueEntry{}, fmt.Errorf("%s is %s, not object", v.path.child(name), entry.label())
@@ -244,7 +270,8 @@ func (v Config) lookup(key string) (valueEntry, error) {
 	}
 }
 
-// entry preserves the accessor panic contract for an invalid path.
+// entry converts lookup errors into the accessor panic with the full path.
+// BindField bypasses entry so the binder can report errors without recovery.
 func (v Config) entry(key string) valueEntry {
 	entry, err := v.lookup(key)
 	if err != nil {
@@ -253,7 +280,9 @@ func (v Config) entry(key string) valueEntry {
 	return entry
 }
 
-// read returns a field only when both its schema type and accessor shape match.
+// read resolves v once, then checks the declared type and Go shape.
+// Checking only T would make dates and timestamps interchangeable; checking
+// only typ would accept scalar accessors for range fields.
 func read[T any](v Config, key string, typ configschema.FieldType) T {
 	v = v.Snapshot()
 	entry := v.entry(key)
@@ -309,7 +338,10 @@ func decodeValues(declarations []*configschema.Field, raw []byte, path valuePath
 	return values, nil
 }
 
-// decodeValue decodes a validated field into its matching accessor type and keeps the source for nested views.
+// decodeValue converts a validated field to the shape shared by direct
+// accessors and the binder. Schema validation establishes range lengths
+// and integer bounds. A missing template has no selected fields.
+// Pass the same source to every child so its overrides use this revision.
 func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valuePath, source *valueSource) (valueEntry, error) {
 	entry := valueEntry{fieldType: declaration.Type()}
 	var err error
@@ -330,6 +362,9 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 			}
 			entry.value, err = time.Parse(layout, text)
 		}
+
+		// Store the accessor's duration, not the parser's placeholder
+		// date. Empty values and midnight both mean zero elapsed time.
 		if declaration.Type() == configschema.TypeTime {
 			clock := entry.value.(time.Time)
 			entry.value = time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
@@ -437,5 +472,7 @@ func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.R
 	return ConfigTemplate{Config: Config{path: path, source: source}}, nil
 }
 
-// BindConfig resolves a subplugin's view on each read so updates remain visible.
+// BindConfig returns a lazy subplugin view without reading it at registration.
+// resolve must be safe for concurrent reads after preparation and return a
+// resolved object, not another lazy view. Each new read sees the current base.
 func BindConfig(resolve func() Config) Config { return Config{resolve: resolve} }

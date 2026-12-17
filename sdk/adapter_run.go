@@ -456,10 +456,13 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	return handler(r, ctx, in)
 }
 
-// startInstance starts one generation, publishing the instance and returning validated account metadata on success.
-// On failure it clears the startup configuration and closes delivery for that generation.
+// startInstance opens one account generation from a request prepared by Core.
+// Invalid configuration is rejected before any instance state is changed.
+// A failed platform start closes delivery for that generation and discards
+// its saved settings. Success returns the account identity and capabilities.
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Decode and validate the request and find the per-instance lifecycle lock.
+	// 1. Check the generation and account snapshot before reserving the
+	// instance. Invalid input must not interrupt an existing account.
 	request := &pb.AdapterInstanceStartRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -468,8 +471,9 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
 	}
 
-	// Core already applied the schema. Require the same effective values,
-	// including any implicit defaults, without running the plugin loader.
+	// Core already applied the account schema. Reject values that would
+	// need correction here rather than starting with different settings.
+	// The plugin loader belongs to the component, not to individual accounts.
 	raw := []byte(request.ConfigJson)
 	accountConfig, err := registry.PrepareConfig(ctx, nil, r.config.binding.Resources.AdapterConfigSchema, raw, true)
 	if err != nil {
@@ -492,7 +496,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	}
 	r.mu.Unlock()
 
-	// 2. Serialize with Stop, then recheck shutdown and any existing instance after waiting for the lock.
+	// 2. Wait for this account's Start or Stop without holding r.mu.
+	// Recheck shutdown and the running instance after acquiring the lock.
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -505,12 +510,15 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
 	}
 
-	// 3. Publish the Core client required by Start, then validate and start the platform outside the state lock.
+	// 3. Make the Core client available to Start without holding r.mu
+	// across platform calls. Keep a separate copy of the input so error
+	// redaction does not depend on how the adapter uses ConfigJSON.
 	core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
 	entry.busy = true
 	entry.core = core
 	entry.config = []byte(request.ConfigJson)
 	r.mu.Unlock()
+
 	start := adapter.StartRequest{
 		InstanceID: request.InstanceId, ConfigJSON: raw, Cursor: request.Cursor,
 		Config: config.Config(accountConfig.Config), DataDir: registry.DataDir(ctx),
