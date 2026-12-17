@@ -7,24 +7,30 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Config provides concurrent, read-only access to prepared configuration.
+// Config lets callers read configuration without changing it.
 //
 //	limit := c.Config().Int("database.pool.max_connections")
 //
-// Paths are relative to this view and preserve the exact spelling of
-// schema keys. Dots descend through objects only. Select a list element
-// or a template before reading its fields. [Config.WithOverrides] is the
-// exception: it always takes paths from the root.
+// Paths start at the object you are reading. After selecting database,
+// read its port with "port", not "database.port". Use the schema's spelling.
+// A dot enters a nested object. To read a list item or a template's
+// fields, call the corresponding accessor first.
 //
-// The zero value declares no fields. Direct accessors panic on an empty
-// path segment, an unknown field or a type mismatch. [Config.Bind]
-// returns an error for these mapping failures instead. Neither API grants
-// access to undeclared fields, even if they appear in the original JSON.
+// [Config.WithOverrides] is different. Its keys always start at the root,
+// so use "database.port" even on the database view.
 //
-// A subplugin may save a lazy view during registration, but reading it
-// before preparation panics. Separate reads on that view can see different
-// revisions. One Bind call and any child views it returns stay on a single
-// revision. Callers own the collections returned by public accessors.
+// A zero Config has no fields. An accessor such as String panics if
+// the path has an empty segment, the field is missing or the type is wrong.
+// [Config.Bind] returns an error instead. Neither reads fields that
+// the schema does not declare.
+//
+// Multiple goroutines may read a Config. They can edit the slices and
+// maps returned by the public accessors without changing the original.
+//
+// A subplugin can save its view when it registers. Do not read it
+// until the configuration is ready. A saved subplugin view reads the
+// latest configuration on each call, so two calls can see different values.
+// One call to Bind uses just one revision, including for any child views.
 //
 // See [Read values].
 //
@@ -38,16 +44,17 @@ type Config registry.Config
 //		return provider.String("path")
 //	}
 //
-// An unselected template has an empty [Template.Key] and no fields.
-// A direct read then panics; binding a field returns a path error instead.
-// Select the destination type by key before calling [Config.Bind].
+// If no template was selected, [Template.Key] returns an empty string.
+// There are no fields to read in that case. An accessor panics if you
+// ask for a field. [Config.Bind] reports a missing path instead.
+// Check Key before choosing which struct to bind.
 // See [Templates].
 //
 // [Templates]: https://alonabot.github.io/en/docs/reference/config-schema#templates
 type Template struct{ Config }
 
 // String returns a string or text field, including a resolved secret.
-// The value is not redacted; do not include secrets in logs or errors.
+// The returned value can contain a secret. Do not put it in logs or errors.
 func (v Config) String(key string) string {
 	return registry.Config(v).String(key)
 }
@@ -138,9 +145,9 @@ func (v Config) Strings(key string) []string {
 //	pool := c.Config().Object("database.pool")
 //	limit := pool.Int("max_connections")
 //
-// The child keeps its revision even if the parent is a lazy view.
-// A missing or non-object key panics. To report a missing parent as an
-// error, use [Config.Bind] on the parent with a dotted field tag.
+// A child keeps the values it had when Object was called.
+// If key is missing or not an object, Object panics. For an error
+// instead, use [Config.Bind] with the full path from the current view.
 // See [Read values].
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
@@ -148,10 +155,10 @@ func (v Config) Object(key string) Config {
 	return Config(registry.Config(v).Object(key))
 }
 
-// Objects returns object views in list order. Each view has its own
-// relative paths, including the list index in diagnostics. Reordering the
-// returned slice does not change the snapshot. Use [Config.Strings] for
-// a list declared without items.
+// Objects returns views of the list's objects in order.
+// Read a field from each item. If a read fails, its path includes the list
+// index, as in mirrors.2.url. Reordering the result does not change the
+// configuration. Use [Config.Strings] for a list of strings.
 func (v Config) Objects(key string) []Config {
 	values := registry.Config(v).Objects(key)
 	result := make([]Config, len(values))
@@ -161,9 +168,9 @@ func (v Config) Objects(key string) []Config {
 	return result
 }
 
-// Dict returns independent copies of the map and each raw JSON value.
-// Look up arbitrary keys on the map itself; dots in dictionary keys are
-// not object path separators.
+// Dict copies the map and the JSON bytes for each entry.
+// To look up a key such as "host.example", use it as a map key.
+// The dot does not mean a nested object here.
 func (v Config) Dict(key string) map[string]json.RawMessage {
 	return registry.Config(v).Dict(key)
 }
@@ -196,15 +203,17 @@ func (t Template) Key() string {
 //		"database.port": json.RawMessage("5432"),
 //	})
 //
-// Use a prepared view; the zero [Config] has no root and panics here.
-// Keys in overrides start at the root even when v is nested. Read the
-// result with the same relative paths as v. A nil or empty map requests
-// no changes. Only fields marked for profile overrides can be replaced.
-// Validation does not invoke the loader or fill new defaults.
+// Start with a real configuration view. A zero [Config] panics here
+// because there is no document to update.
 //
-// Invalid paths or values, or a missing child after the update, return an
-// error and no usable view. Neither the source snapshot nor the active
-// profile is modified.
+// Keys in overrides start at the root. In the example, the map uses
+// "database.port". Read the result with view.Int("port").
+// An empty or nil map requests no changes. The schema must allow Profile
+// overrides for each key. This call does not run the loader or add defaults.
+//
+// An invalid key or value returns an error. If the selected child would
+// disappear, that also returns an error. This call does not change v
+// or the active Profile.
 //
 // See [Overridable fields].
 //

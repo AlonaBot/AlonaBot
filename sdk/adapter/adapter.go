@@ -23,17 +23,18 @@ import (
 // Account contains the identity verified by the platform.
 type Account = adapterhost.Account
 
-// StartRequest supplies one account's prepared settings and opaque receive
-// cursor to the host. Adapter implementations normally receive [Context]
-// rather than assembling a request themselves. Call [Context.Config] to bind
-// declared settings; custom hosts that construct StartRequest provide the
-// raw bytes and schema-backed snapshot independently.
+// StartRequest carries one account's settings and saved receive cursor.
+// Managed adapters receive [Context] in Start. Call [Context.Config] to
+// read the fields declared in the account schema.
+//
+// When constructing StartRequest in a custom host, supply ConfigJSON and
+// Config separately. Writing ConfigJSON does not update Config.
 type StartRequest = adapterhost.StartRequest
 
 // Core provides the account's event, cursor and media services.
-// EmitBatch returns one admission flag per event in order. When a managed
-// call succeeds, a false flag does not roll back its cursor. Stop receiver
-// goroutines before returning from [Instance.Stop].
+// EmitBatch returns one flag per event in order. In managed mode, a false
+// flag means that event did not enter the queue. Core does not roll the cursor
+// back. Stop all receivers before returning from [Instance.Stop].
 type Core = adapterhost.Core
 
 // PlatformFileReader optionally reads a platform file in chunks.

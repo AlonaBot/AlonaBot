@@ -18,7 +18,7 @@ const (
 	skipField = "-"
 )
 
-// Bind fills the exported fields of a struct from one snapshot of this view.
+// Bind fills a struct with values from this view of the configuration.
 //
 //	var settings struct {
 //		Host string `config:"database.host"`
@@ -28,32 +28,41 @@ const (
 //		return err
 //	}
 //
-// Bind returns an error unless dst is a non-nil pointer to a struct.
-// Declare only the fields you need. A config tag overrides the name in a
-// json tag, which overrides the snake_case field name. A "-" skips the
-// field. Multiple fields may read the same path if each accepts its value.
-// All paths start at this view (see [Config]).
+// Pass a non-nil pointer to a struct as dst. You only need to declare
+// the fields you want to read.
 //
-// Strings and booleans may use named types. Integers must fit their signed
-// or unsigned destination. A float32 must represent the float64 value
-// exactly. Use a two-element array for range bounds, time.Time for dates
-// and timestamps, and time.Duration for a time of day.
+// A config tag sets the path, as in the example above. If there is no
+// config tag, Bind uses the name in the json tag. Without either name,
+// Bind converts the Go field name to snake_case, such as BaseURL to base_url.
+// A "-" tag value leaves that field alone. Two fields may read the same path.
+// Paths start at the current object, not always at the root. See [Config].
 //
-// Use a struct or [Config] for an object and [Template] for a template.
-// For a list, use a slice of the corresponding string, object or template
-// type. A dictionary requires a string-keyed map whose values can
-// round-trip through JSON without loss.
-// Use map[string]json.RawMessage to retain arbitrary entries.
+// Strings and booleans accept named Go types. Integers must fit the
+// destination type. For example, a negative value cannot go into uint16.
+// A float32 is accepted only if no precision is lost.
 //
-// On a missing path or incompatible value, Bind reports the path and
-// destination type and leaves dst unchanged. Unexported and skipped fields
-// keep their values, including at matching indices in a list of structs.
-// Bound collections do not share writable storage with the snapshot.
+// Use a two-element array for the lower and upper range bounds.
+// Use time.Time for a date or timestamp. Use time.Duration for a time of day.
 //
-// Bind resolves a lazy subplugin view once, even when dst retains nested
-// views. It does not retain dst. After a hot update, bind the new view
-// or read the lazy view again. Synchronize access to dst if other
-// goroutines also use it.
+// Use a struct or [Config] for an object. Use [Template] for a template.
+// Use a slice for a list. Its element type must match the kind of list.
+//
+// A dictionary needs a map with string keys. If decoding and re-encoding
+// an entry would lose information, Bind returns an error. Use
+// map[string]json.RawMessage to keep the original JSON for each entry.
+//
+// If a field is missing or has the wrong type, Bind returns an error
+// with its path and expected Go type. It leaves dst as it was before the call.
+// It keeps skipped and unexported fields, including in list elements at
+// the same index. Editing a bound map or slice does not change the configuration.
+//
+// If a saved subplugin view reads configuration A, every field in the
+// result comes from A. This also applies to child views stored in dst.
+// A later update to B does not change that result. Bind the new view
+// (or call Bind again on the saved subplugin view) to read B.
+//
+// The SDK does not keep dst. If another goroutine reads or writes dst,
+// synchronize its access with this call.
 //
 // See [Read values].
 //
@@ -64,25 +73,25 @@ func (v Config) Bind(dst any) error {
 		return fmt.Errorf("config: expected a non-nil pointer to a struct, got %T", dst)
 	}
 
-	// 1. Seed a private copy with the destination's current values so
-	// skipped fields survive. Converters replace, not reuse, collections.
+	// 1. Copy dst before changing it.
+	// Start with its existing values so we can leave skipped fields alone.
 	next := reflect.New(target.Elem().Type()).Elem()
 	next.Set(target.Elem())
 
-	// 2. Convert all requested fields from the same revision. Resolve a
-	// lazy view here, not in each field lookup or recursion.
+	// 2. Read the configuration once and fill the copy.
+	// If the read sees A, every field comes from A even after an update to B.
 	if err := bindStruct(next, registry.Config(v).Snapshot()); err != nil {
 		return err
 	}
 
-	// 3. Publish the result only after the last conversion succeeds.
+	// 3. Replace dst only after all fields have been filled successfully.
 	target.Elem().Set(next)
 	return nil
 }
 
-// bindStruct fills a writable struct from an already resolved view.
-// It visits exported fields in declaration order without consuming paths.
-// On the first error, the caller must discard the partially filled copy.
+// bindStruct fills a copy of the destination from the configuration
+// that the caller already chose. Two fields can read the same value.
+// If a later field fails, the caller discards the whole copy.
 func bindStruct(dst reflect.Value, view registry.Config) error {
 	for i := range dst.NumField() {
 		field := dst.Type().Field(i)
@@ -106,12 +115,12 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 }
 
 // fieldPath returns a path relative to the current object or "-" to skip.
-// An explicit config tag is literal, including an empty path that lookup
-// will reject. An unnamed json tag such as ",omitempty" still uses the
-// inferred field name; encoding options never affect config reads.
+// A config tag uses its exact text. An empty config tag is an error at
+// lookup time. A json tag like ",omitempty" does not name the field.
+// In that case use the Go field name and ignore the option.
 func fieldPath(field reflect.StructField) string {
-	// 1. Respect explicit names before inferring one. An empty config tag
-	// is an invalid path, not a request to fall back to the field name.
+	// 1. Check the tags before using the Go field name.
+	// Pass through an empty config tag so lookup can report it as invalid.
 	if path, ok := field.Tag.Lookup(configTag); ok {
 		return path
 	}
@@ -119,8 +128,8 @@ func fieldPath(field reflect.StructField) string {
 		return name
 	}
 
-	// 2. Infer a snake_case key. Split before the last capital in a run
-	// followed by lowercase, so URLValue becomes url_value.
+	// 2. Convert the Go name to snake_case.
+	// Keep acronyms together. For example, URLValue becomes url_value.
 	chars := []rune(field.Name)
 	var name strings.Builder
 	for i, ch := range chars {
@@ -134,9 +143,9 @@ func fieldPath(field reflect.StructField) string {
 	return name.String()
 }
 
-// bindValue writes one prepared value to the caller's scratch destination.
-// path includes the parent view and any list indices for diagnostics.
-// Mismatch errors identify types, not values that might contain secrets.
+// bindValue writes one field into the copy of dst.
+// Include list positions in path so an error can name a field like mirrors.2.url.
+// Report the types, not the original value, which may contain a secret.
 func bindValue(dst reflect.Value, value any, path string) error {
 	switch v := value.(type) {
 	case string:
@@ -160,7 +169,7 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case [2]int64, [2]float64:
-		// Apply the scalar width and precision checks to each bound.
+		// Check both ends of the range just as we check a single number.
 		src := reflect.ValueOf(v)
 		if dst.Kind() == reflect.Array && dst.Len() == src.Len() {
 			for i := range src.Len() {
@@ -171,14 +180,14 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case time.Time, time.Duration:
-		// Keep time of day distinct from int64 despite its underlying type.
+		// A time-of-day field takes time.Duration, not a plain int64.
 		if dst.Type() == reflect.TypeOf(v) {
 			dst.Set(reflect.ValueOf(v))
 			return nil
 		}
 	case registry.Config:
-		// Preserve the resolved view itself when requested. Recursing into
-		// its unexported fields would silently leave a zero Config.
+		// Assign a Config directly so it keeps the current values.
+		// Binding it as a struct would skip its unexported fields.
 		if dst.Type() == reflect.TypeFor[Config]() {
 			dst.Set(reflect.ValueOf(Config(v)))
 			return nil
@@ -213,16 +222,15 @@ func bindValue(dst reflect.Value, value any, path string) error {
 	return fmt.Errorf("config: %s: expected %s, got %T", path, dst.Type(), value)
 }
 
-// objectTarget accepts structs and Config views as object destinations.
-// Exclude the SDK's other structured values even for empty object lists,
-// where no element would reach bindValue to report the mismatch.
+// objectTarget reports whether a Go type can hold a configuration object.
+// Even an empty list of objects must reject types such as []time.Time.
 func objectTarget(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && t != reflect.TypeFor[Template]() && t != reflect.TypeFor[time.Time]()
 }
 
-// bindInteger assigns value only if it fits dst's actual integer width.
-// Check the sign before converting to uint64: conversion alone would accept
-// a negative input as a large unsigned value.
+// bindInteger writes value only if it fits dst's integer type.
+// Check the sign first for unsigned types. Converting -1 to uint64
+// before checking would turn it into a large positive value.
 func bindInteger(dst reflect.Value, value int64, path string) error {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -241,32 +249,35 @@ func bindInteger(dst reflect.Value, value int64, path string) error {
 	return fmt.Errorf("config: %s: integer overflows %s", path, dst.Type())
 }
 
-// bindList replaces dst with a new slice only after every element converts.
-// Copying the overlapping prefix preserves skipped struct fields by position,
-// not by an application-specific ID. New elements start at their zero value.
+// bindList builds a replacement slice and assigns it after every item converts.
+// An existing element keeps its skipped fields if the new list has the same
+// index. We do not match elements by an ID. New elements start at zero.
 func bindList[T any](dst reflect.Value, values []T, path string) error {
-	// 1. Seed the new elements without reusing the caller's backing array.
+	// 1. Make a new slice and copy the items that fit.
+	// The old slice stays untouched if a later conversion fails.
 	list := reflect.MakeSlice(dst.Type(), len(values), len(values))
 	reflect.Copy(list, dst)
 
-	// 2. Convert in order so a failure identifies the first invalid index.
+	// 2. Convert the items in order.
+	// If one fails, include its index in the error.
 	for i, value := range values {
 		if err := bindValue(list.Index(i), value, fmt.Sprintf("%s.%d", path, i)); err != nil {
 			return err
 		}
 	}
 
-	// 3. Publish the replacement only after the entire list converts.
+	// 3. Assign the new slice after all items succeed.
 	dst.Set(list)
 	return nil
 }
 
-// bindDict replaces dst with a fresh map of the declared key and value
-// types. Each entry starts at its zero value; absent keys are not retained.
-// On failure, leave dst unchanged and identify only the dictionary path
-// and target type. Both keys and JSON decoder messages may contain secrets.
+// bindDict builds a new map with the destination's key and value types.
+// Start each entry at zero. If all entries convert, replace the whole map.
+// If one fails, leave dst unchanged and report the map's path.
+// Do not quote the key or the decoder's message. Either can contain a secret.
 func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string) error {
-	// 1. Decode each entry into new storage without exposing its key on error.
+	// 1. Decode each entry into the new map.
+	// Report an error without printing the entry's key.
 	result := reflect.MakeMapWithSize(dst.Type(), len(values))
 	for key, raw := range values {
 		item := reflect.New(dst.Type().Elem())

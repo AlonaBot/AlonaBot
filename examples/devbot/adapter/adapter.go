@@ -82,11 +82,12 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
-// Start 从当前账号快照读取输出路径，返回独立的回环实例。
+// Start 读取本账号的输出路径，再启动回环账号。
 // 配置绑定失败时，不登记新客户端，也不清空已有文件。
 // 输出路径留空时仍可发送消息，只是不把发送记录写入文件。
 func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
-	// 1. 只绑定本账号需要的字段，不重复解析可能含凭据的原始配置。
+	// 1. 从声明的账号配置读取 output。
+	// 不解析可能还含凭据的原始 JSON。
 	var config struct{ Output string }
 	if err := ctx.Config().Bind(&config); err != nil {
 		return nil, err

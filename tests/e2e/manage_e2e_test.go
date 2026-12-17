@@ -57,8 +57,8 @@ func prepareTestPackages() error {
 			return err
 		}
 
-		// Core 读取归档中的 Schema，回环进程读取二进制内嵌的 Schema。
-		// 两者都要声明 output，否则接收启动请求后无法绑定该字段。
+		// Core 从安装包读取 Schema。回环进程读的是编译进二进制的 Schema。
+		// 两处都要声明 output，Core 才会准备这个字段，回环进程才能读取。
 		var resources componentresources.Resources
 		if name == "adapter-fixture" {
 			schema, err := os.ReadFile(loopbackSchemaFile)
@@ -556,7 +556,8 @@ func TestManagementLifecycle(t *testing.T) {
 		// 1. 使用真实构建产物安装 WebUI、Adapter 与命令组件。
 		archive := packWebUIFixture(t, "1.0.0", webUIFixtureSource, nil)
 		dir := t.TempDir()
-		// origin 同时用作 Core 的公开基址和请求 Origin，构造同源管理请求。
+		// origin 同时写入 Core 的公开地址和请求的 Origin 头。
+		// 这样测试的是浏览器向同一站点发起的管理请求。
 		const origin = "http://webui.test:7650"
 		if err := os.WriteFile(filepath.Join(dir, settings.FileName), []byte(`{"listen":"127.0.0.1:0","base_url":"`+origin+`"}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -1497,9 +1498,9 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 // loopbackSchemaFile 让回环二进制与安装包使用同一份账号 Schema。
 const loopbackSchemaFile = "../../examples/devbot/adapter/adapter_config_schema.json"
 
-// loopbackPackage 返回使用回环示例账号 Schema 的测试归档路径。
-// 归档和测试二进制分别读取同一份声明，避免空 Schema 使 Core 省略账号默认值。
-// 读取或打包失败时终止当前测试。
+// loopbackPackage 返回回环 Adapter 安装包的路径。
+// 将示例的账号 Schema 放入包里，Core 才会为 output 填上默认值。
+// 如果读取或打包失败，终止当前测试。
 func loopbackPackage(t *testing.T) string {
 	t.Helper()
 	schema, err := os.ReadFile(loopbackSchemaFile)

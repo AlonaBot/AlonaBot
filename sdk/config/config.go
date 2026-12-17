@@ -2,15 +2,16 @@
 //
 // # Choosing a view
 //
-// A plugin reads its base configuration. A handler reads the configuration
-// captured for its invocation, including the selected profile's overrides.
-// An adapter's start request carries one account's settings, not the plugin's
-// settings. Binding a view does not load a different configuration.
+// A plugin reads its base settings, before any Profile overrides.
+// A handler reads the settings chosen when its call started.
+// These include the overrides for that call's Profile.
 //
-// Read individual fields by relative path or use [Config.Bind] to read
-// several fields from one snapshot. After a hot update, obtain a new view
-// or bind the new snapshot from [Change]. The SDK does not update structs
-// that a caller has already bound. See [Read values].
+// An adapter starts with settings for one account, not the adapter's
+// plugin settings. Binding reads only the view that you give it.
+//
+// Read one field by its path or pass a struct to [Config.Bind] to read
+// several together. After an update, bind the new view or use [Change.New].
+// The SDK does not update a struct you already filled. See [Read values].
 //
 // # Package layout
 //

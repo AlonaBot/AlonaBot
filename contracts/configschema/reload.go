@@ -124,10 +124,11 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 	return mode, paths, nil
 }
 
-// EqualValues 判断两个 JSON 配置值的内容是否相同。
-// a 和 b 均须用 [json.Decoder.UseNumber] 解码，避免比较前丢失大整数精度。
-// 数字按数值比较，因而 1 和 1.0 相等；数组按顺序比较，对象忽略键顺序。
-// 对象缺少某个键与该键的值为 null 不等价。
+// EqualValues 比较从 JSON 读出的两个配置值。
+// 请用 [json.Decoder.UseNumber] 解码 a 和 b。否则大整数可能在比较前被舍入。
+// 数字按实际值比较，所以 1 和 1.0 相等。
+// 数组按顺序比较。对象里的键顺序不影响结果。
+// 一个键不存在，不等于这个键的值为 null。
 func EqualValues(a, b any) bool {
 	if x, ok := a.(json.Number); ok {
 		y, ok := b.(json.Number)
