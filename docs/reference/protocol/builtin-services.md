@@ -37,11 +37,13 @@ Adapter 上报标准事件仍沿用原白名单。定义见 [Adapter 协议](../
 
 派发时，主名和别名都在绑定参数前重新判断，不可用或出错时跳过 Handler。
 
-## 平台动作
+## 平台动作与发现
 
-插件经 `core.action` 提交平台动作，Core 校验后经 `adapter.action` 交给目标实例；`ActionRequest` 的 `to` 与 `adapter_instance_id` 互斥，字段见 [adapter.proto](../../../contracts/proto/alonabot/v1/adapter.proto)。会话动作以会话 SID 为目标并核对发送权限，账号动作以实例名为目标并核对实例访问。
+插件经 `core.adapter.discover` 查询一个目标实例，提交 `AdapterDiscoverRequest`，取得 `AdapterDiscoverResponse`，字段见 [adapter.proto](../../../contracts/proto/alonabot/v1/adapter.proto)。`to` 与 `adapter_instance_id` 互斥；都省略时使用可信父调用目标。会话目标校验会话与发送准入，账号目标校验实例访问。
 
-`ActionRequest.use_default_target` 只由绑定 Handler 的客户端设置，Core 按动作声明的范围选取父调用的可信默认会话或账号，父调用没有对应目标时返回 `NO_DEFAULT_TARGET`。没有父调用的后台账号动作省略目标时，Core 使用该 Adapter 在 Core 设置中的 `default_instance`，未配置时返回 `FAILED_PRECONDITION`；后台会话动作须给出 SID。动作声明、Schema、实例许可、出站 Hook 内禁用与生命周期检查沿用同一条链路。平台返回的 JSON 原文可以与安全错误同时返回。
+目录提供当前实例的动作、消息格式、事件和权限。同名动作和扩展格式按名称及版本查找。动作的定义、实例支持、目标可用性是三个不同信息；无法在不调用平台时判明的目标可用性为未知。Agent 的拒绝项不进入目录，确认项返回确认策略。账号更换或实例代次变更时重新发现，不能继续沿用旧 SDK 客户端的登记代次。
+
+执行经 `core.action`，Core 校验后经 `adapter.action` 提交。选择显式会话时，绑定客户端按动作范围决定平台请求是否需要会话参数；同一账号动作仍先核对原显式目标的准入。只选择实例会拒绝缺少会话的聊天动作。Core 在执行前校验名称、版本、参数、会话、账号身份与实例代次，且不会在出站 Hook 中执行平台动作。Agent 另检查当前 Profile 动作策略；确认在可信父调用中完成，调用端不能自行声明已确认。平台返回的 JSON 原文可以与安全错误同时返回。
 
 ## 工具服务
 

@@ -18,3 +18,4 @@
 | [`local-run.md`](local-run.md) | 构建、开发运行、热部署与 `plugintest` 插件测试 |
 | [`embedded-core.md`](embedded-core.md) | 在 Go 程序中嵌入运行 Core 与挂载 HTTP |
 | [`upgrade-v0.6.md`](upgrade-v0.6.md) | 从 v0.5 及更早版本升级到 v0.6 的代码、CLI 与管理 API 迁移 |
+| [`upgrade-component-protocol-3.md`](upgrade-component-protocol-3.md) | 从组件协议 2.0 成套升级，迁移 Adapter SDK 和 Agent 动作权限 |
