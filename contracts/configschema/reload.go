@@ -80,7 +80,7 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 		for key := range keys {
 			x, oldOK := a[key]
 			y, newOK := b[key]
-			if oldOK == newOK && equalConfig(x, y) {
+			if oldOK == newOK && EqualValues(x, y) {
 				continue
 			}
 
@@ -124,8 +124,9 @@ func (s *Schema) Changes(old, next []byte) (ReloadMode, []string, error) {
 	return mode, paths, nil
 }
 
-// equalConfig 递归比较配置值，数值按实际数值而非 JSON 拼写比较。
-func equalConfig(a, b any) bool {
+// EqualValues 比较用 json.Decoder.UseNumber 解码的配置值。对象忽略键顺序，
+// 数字按实际数值比较，数组保留元素顺序。
+func EqualValues(a, b any) bool {
 	if x, ok := a.(json.Number); ok {
 		y, ok := b.(json.Number)
 		return ok && compareNumbers(x, y) == 0
@@ -140,7 +141,7 @@ func equalConfig(a, b any) bool {
 
 		for k, v := range x {
 			other, found := y[k]
-			if !found || !equalConfig(v, other) {
+			if !found || !EqualValues(v, other) {
 				return false
 			}
 		}
@@ -152,7 +153,7 @@ func equalConfig(a, b any) bool {
 		}
 
 		for i, v := range x {
-			if !equalConfig(v, y[i]) {
+			if !EqualValues(v, y[i]) {
 				return false
 			}
 		}

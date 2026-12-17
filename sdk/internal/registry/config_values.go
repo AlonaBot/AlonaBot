@@ -3,6 +3,7 @@ package registry
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"slices"
@@ -41,6 +42,7 @@ type valueEntry struct {
 
 // String returns a string or text field, including the resolved value of a secret.
 func (v Config) String(key string) string {
+	v = v.Snapshot()
 	entry := v.entry(key)
 	if entry.fieldType != configschema.TypeString && entry.fieldType != configschema.TypeText {
 		v.wrongType(key, entry, valueEntry{fieldType: configschema.TypeString})
@@ -81,8 +83,7 @@ func (v Config) DateTime(key string) time.Time {
 // TimeOfDay returns the duration since midnight for key, or zero when empty.
 // A missing key or wrong type panics with the full field path.
 func (v Config) TimeOfDay(key string) time.Duration {
-	clock := read[time.Time](v, key, configschema.TypeTime)
-	return time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
+	return read[time.Duration](v, key, configschema.TypeTime)
 }
 
 // Bool returns a bool field.
@@ -111,6 +112,37 @@ func (v Config) Dict(key string) map[string]json.RawMessage {
 	return result
 }
 
+// DecodeDictEntry decodes one dictionary value without rounding interface
+// numbers or exposing input data in errors from user-defined JSON methods.
+func DecodeDictEntry(raw json.RawMessage, dst any) error {
+	if message, ok := dst.(*json.RawMessage); ok {
+		*message = bytes.Clone(raw)
+		return nil
+	}
+
+	// 1. Decode straight into the requested type, including wide integers.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if err := decoder.Decode(dst); err != nil {
+		return errors.New("incompatible JSON value")
+	}
+
+	// 2. Reject silent changes such as a dropped object field, a rounded
+	// integer, a truncated array or null decoding to a scalar's zero value.
+	encoded, err := json.Marshal(dst)
+	if err != nil {
+		return errors.New("cannot encode decoded value")
+	}
+	if !bytes.Equal(raw, encoded) {
+		before, _ := prepareJSON(raw) // Both inputs are already valid JSON.
+		after, _ := prepareJSON(encoded)
+		if !configschema.EqualValues(before, after) {
+			return errors.New("conversion loses information")
+		}
+	}
+	return nil
+}
+
 // Template returns a template field. If none is selected, its Key is empty.
 func (v Config) Template(key string) ConfigTemplate {
 	return read[ConfigTemplate](v, key, configschema.TypeTemplate)
@@ -130,9 +162,7 @@ func (t ConfigTemplate) Key() string { return t.templateKey }
 // are validated without running the loader or filling new defaults. Invalid
 // paths or values return an error.
 func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
-	if v.resolve != nil {
-		return v.resolve().WithOverrides(overrides)
-	}
+	v = v.Snapshot()
 
 	// 1. Apply overrides to the root so a nested view uses the same field paths.
 	raw, err := v.source.schema.ApplyProfile(v.source.raw, overrides)
@@ -176,13 +206,48 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 	return values, err
 }
 
-// entry reads the declared field and panics with its full path if it is missing.
-func (v Config) entry(key string) valueEntry {
+// Snapshot resolves a subplugin once so every field read sees the same revision.
+func (v Config) Snapshot() Config {
 	if v.resolve != nil {
-		return v.resolve().entry(key)
+		return v.resolve()
 	}
-	entry, ok := v.fields[key]
-	if !ok {
+	return v
+}
+
+// BindField returns the full path and borrowed value from a resolved snapshot.
+// The binder must not expose the snapshot's slices, maps or raw bytes to callers.
+func (v Config) BindField(key string) (string, any, error) {
+	entry, err := v.lookup(key)
+	return v.path.child(key).String(), entry.value, err
+}
+
+// lookup follows only declared object fields, relative to the current view.
+func (v Config) lookup(key string) (valueEntry, error) {
+	for {
+		name, rest, more := strings.Cut(key, ".")
+		if name == "" {
+			return valueEntry{}, errors.New("empty path segment")
+		}
+		entry, ok := v.fields[name]
+		if !ok {
+			return valueEntry{}, errors.New("undeclared field")
+		}
+		if !more {
+			return entry, nil
+		}
+
+		child, ok := entry.value.(Config)
+		if !ok {
+			return valueEntry{}, fmt.Errorf("%s is %s, not object", v.path.child(name), entry.label())
+		}
+		v, key = child, rest
+	}
+}
+
+// entry preserves the accessor panic contract for an invalid path.
+func (v Config) entry(key string) valueEntry {
+	entry, err := v.lookup(key)
+	if err != nil {
 		panic(fmt.Sprintf("config key %q is not declared", v.path.child(key)))
 	}
 	return entry
@@ -190,6 +255,7 @@ func (v Config) entry(key string) valueEntry {
 
 // read returns a field only when both its schema type and accessor shape match.
 func read[T any](v Config, key string, typ configschema.FieldType) T {
+	v = v.Snapshot()
 	entry := v.entry(key)
 	value, ok := entry.value.(T)
 	if entry.fieldType != typ || !ok {
@@ -213,13 +279,10 @@ func (e valueEntry) label() string {
 
 // wrongType panics with the full path, actual type and expected type.
 func (v Config) wrongType(key string, actual, want valueEntry) {
-	if v.resolve != nil {
-		v = v.resolve()
-	}
 	panic(fmt.Sprintf("config key %q is %s, not %s", v.path.child(key), actual.label(), want.label()))
 }
 
-// valuePath keeps keys intact even when a key contains a dot.
+// valuePath tracks declared fields, list indices and selected template keys.
 type valuePath []string
 
 // child extends a path without sharing writable capacity with its siblings.
@@ -266,6 +329,10 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 				layout = time.RFC3339
 			}
 			entry.value, err = time.Parse(layout, text)
+		}
+		if declaration.Type() == configschema.TypeTime {
+			clock := entry.value.(time.Time)
+			entry.value = time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
 		}
 	case configschema.TypeInt:
 		number, parseErr := prepareJSON(raw)
