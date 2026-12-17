@@ -38,7 +38,8 @@ type Account struct {
 //		return nil, err
 //	}
 //
-// Prefer Config for schema fields. It captures this account at startup,
+// InstanceID is the configured name, not [Account.ID] verified by the
+// platform. Config captures this account's settings at startup,
 // not the adapter's plugin settings or an invocation's profile. Use
 // ConfigJSON only for platform data outside the schema. Neither form
 // redacts credentials. Changes to ConfigJSON do not update Config.
@@ -47,10 +48,17 @@ type Account struct {
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type StartRequest struct {
-	InstanceID string        // Configured instance name, not the platform account ID.
-	ConfigJSON []byte        // Full account document, including undeclared keys.
-	Cursor     []byte        // Opaque receive position; may be empty on first start.
-	Config     config.Config // Read-only; no declared fields without an account schema.
+	InstanceID string
+
+	// ConfigJSON includes undeclared keys and can contain credentials.
+	ConfigJSON []byte
+
+	// Cursor resumes event delivery. An empty cursor has no saved position.
+	Cursor []byte
+
+	// Config is the startup snapshot for declared fields. Without an account
+	// schema the view has no fields, even if ConfigJSON is non-empty.
+	Config config.Config
 }
 
 // Core connects one adapter instance to its host.

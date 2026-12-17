@@ -12,7 +12,9 @@ import (
 )
 
 const (
+	// configTag names the struct tag for an explicit path relative to the view.
 	configTag = "config"
+	// skipField preserves the destination field when used in a config or json tag.
 	skipField = "-"
 )
 
@@ -62,17 +64,18 @@ func (v Config) Bind(dst any) error {
 		return fmt.Errorf("config: expected a non-nil pointer to a struct, got %T", dst)
 	}
 
-	// 1. Keep skipped fields without modifying the caller's value. This
-	// copy is shallow, so list and dictionary conversion must replace
-	// their backing storage rather than write through the copied headers.
+	// 1. Seed a private copy with the destination's current values so
+	// skipped fields survive. Converters replace, not reuse, collections.
 	next := reflect.New(target.Elem().Type()).Elem()
 	next.Set(target.Elem())
+
+	// 2. Convert all requested fields from the same revision. Resolve a
+	// lazy view here, not in each field lookup or recursion.
 	if err := bindStruct(next, registry.Config(v).Snapshot()); err != nil {
 		return err
 	}
 
-	// 2. Replace the whole destination only after the last conversion
-	// succeeds. A failed conversion may have changed several fields of next.
+	// 3. Publish the result only after the last conversion succeeds.
 	target.Elem().Set(next)
 	return nil
 }
@@ -107,6 +110,8 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 // will reject. An unnamed json tag such as ",omitempty" still uses the
 // inferred field name; encoding options never affect config reads.
 func fieldPath(field reflect.StructField) string {
+	// 1. Respect explicit names before inferring one. An empty config tag
+	// is an invalid path, not a request to fall back to the field name.
 	if path, ok := field.Tag.Lookup(configTag); ok {
 		return path
 	}
@@ -114,7 +119,8 @@ func fieldPath(field reflect.StructField) string {
 		return name
 	}
 
-	// Keep acronyms together but split the last capital before a lowercase letter.
+	// 2. Infer a snake_case key. Split before the last capital in a run
+	// followed by lowercase, so URLValue becomes url_value.
 	chars := []rune(field.Name)
 	var name strings.Builder
 	for i, ch := range chars {
@@ -165,6 +171,7 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case time.Time, time.Duration:
+		// Keep time of day distinct from int64 despite its underlying type.
 		if dst.Type() == reflect.TypeOf(v) {
 			dst.Set(reflect.ValueOf(v))
 			return nil
@@ -186,6 +193,7 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case []string:
+		// Check the element type even for an empty source list.
 		if dst.Kind() == reflect.Slice && dst.Type().Elem().Kind() == reflect.String {
 			return bindList(dst, v, path)
 		}
@@ -247,6 +255,8 @@ func bindList[T any](dst reflect.Value, values []T, path string) error {
 			return err
 		}
 	}
+
+	// 3. Publish the replacement only after the entire list converts.
 	dst.Set(list)
 	return nil
 }
@@ -256,6 +266,7 @@ func bindList[T any](dst reflect.Value, values []T, path string) error {
 // On failure, leave dst unchanged and identify only the dictionary path
 // and target type. Both keys and JSON decoder messages may contain secrets.
 func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string) error {
+	// 1. Decode each entry into new storage without exposing its key on error.
 	result := reflect.MakeMapWithSize(dst.Type(), len(values))
 	for key, raw := range values {
 		item := reflect.New(dst.Type().Elem())
@@ -264,6 +275,8 @@ func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string)
 		}
 		result.SetMapIndex(reflect.ValueOf(key).Convert(dst.Type().Key()), item.Elem())
 	}
+
+	// 2. Replace the entire map so old keys cannot survive a successful bind.
 	dst.Set(result)
 	return nil
 }

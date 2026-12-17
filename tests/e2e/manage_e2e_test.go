@@ -45,9 +45,12 @@ import (
 
 // prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
+	// 1. 为生命周期用例打包已构建的 demo 进程。
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
+
+	// 2. 构建管理用例共用的回环与定时任务测试进程。
 	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
@@ -68,6 +71,8 @@ func prepareTestPackages() error {
 			return err
 		}
 	}
+
+	// 3. 用独立工程生成工具声明并构建命令测试插件。
 	return buildCommandFixture()
 }
 
@@ -183,6 +188,7 @@ func TestManagementLifecycle(t *testing.T) {
 	stopTestCore(t, c)
 	t.Run("plugin-data", testManagementPluginData)
 	t.Run("sleep-capable-runtime", func(t *testing.T) {
+		// id 和 source 标识本用例安装的休眠测试插件。
 		const id, source = "demo", "github.com/example/lifecycle"
 		archive := testPackage(t, id, "plugin", "", source, "sleep_capable: true\n", nil)
 		dir := t.TempDir()
@@ -550,6 +556,7 @@ func TestManagementLifecycle(t *testing.T) {
 		// 1. 使用真实构建产物安装 WebUI、Adapter 与命令组件。
 		archive := packWebUIFixture(t, "1.0.0", webUIFixtureSource, nil)
 		dir := t.TempDir()
+		// origin 同时用作 Core 的公开基址和请求 Origin，构造同源管理请求。
 		const origin = "http://webui.test:7650"
 		if err := os.WriteFile(filepath.Join(dir, settings.FileName), []byte(`{"listen":"127.0.0.1:0","base_url":"`+origin+`"}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -1079,6 +1086,7 @@ func TestManagementLifecycle(t *testing.T) {
 
 }
 
+// webUIFixtureManifest 声明测试管理端的资产入口和管理 API 版本。
 const webUIFixtureManifest = `id: alonabot-webui-fixture
 name: WebUI Fixture
 version: %s
@@ -1089,6 +1097,7 @@ admin_api_min_major: 2
 admin_api_max_major: 2
 `
 
+// webUIFixtureSource 捕获命令调用事件，供测试通过状态路由读取。
 const webUIFixtureSource = `package fixture
 
 import (
@@ -1485,6 +1494,7 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 	return response.StatusCode, raw
 }
 
+// loopbackSchemaFile 让回环二进制与安装包使用同一份账号 Schema。
 const loopbackSchemaFile = "../../examples/devbot/adapter/adapter_config_schema.json"
 
 // loopbackPackage 返回使用回环示例账号 Schema 的测试归档路径。
@@ -1572,6 +1582,7 @@ func managementFailure(t *testing.T, c *core, dir string, args ...string) string
 	return string(output)
 }
 
+// commandFixtureSource 登记测试命令、工具与观测入口。
 const commandFixtureSource = `package fixture
 import (
  "encoding/json"
@@ -1615,6 +1626,7 @@ func New() *sdk.Plugin {
 }
 `
 
+// commandToolWrapperSource 让生成器验证跨包的泛型工具注册。
 const commandToolWrapperSource = `package registertool
 import (
  "github.com/AlonaBot/AlonaBot/sdk"
@@ -1624,6 +1636,7 @@ import (
 func Register[In,Out any](owner *sdk.Plugin, name string, effect tool.Effect, fn func(*sdk.ToolContext, In)(Out,error)) { owner.Tool(name).Description("Fixture tool").Access(tool.AccessPublic).DefaultPolicy(tool.DefaultConfirm).Effect(effect).Handle(fn) }
 `
 
+// profileToolCallerSource 记录会话列出和调用工具的结果，供 Profile 用例核对。
 const profileToolCallerSource = `package fixture
 import (
  "encoding/json"
@@ -1648,6 +1661,7 @@ func New()*sdk.Plugin{
 }
 `
 
+// jobFixtureSource 提供测试调度的任务插件源码。
 const jobFixtureSource = `package main
 import (
  "encoding/json"
@@ -1667,6 +1681,7 @@ func main(){
 }
 `
 
+// adapterFixtureSource 包装回环 Adapter，提供入站投递与出站观察入口。
 const adapterFixtureSource = `package main
 import (
  "context"
@@ -1848,6 +1863,7 @@ func testManagementPluginData(t *testing.T) {
 	c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 	c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
 	c.waitFor("fixture instance one started")
+	// id 标识本用例安装并检查数据生命周期的存储插件。
 	const id = "alonabot-plugin-configdb"
 	c.management(t, dir, "", "install", archive, "--yes")
 	c.management(t, dir, "", "enable", id)
