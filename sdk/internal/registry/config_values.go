@@ -22,13 +22,22 @@ import (
 // Accessors panic on undeclared paths and type mismatches. The public
 // struct binder uses [Config.BindField] to report lookup errors instead.
 type Config struct {
-	resolve func() Config // Non-nil only on a lazy view. Each read resolves a new snapshot.
+	// resolve is non-nil only on a lazy view and reads the current base revision.
+	resolve func() Config
 
-	fields       map[string]valueEntry
-	path         valuePath // From the root, including list indices and template selections.
-	templateKey  string    // Empty for ordinary objects or unselected templates.
-	source       *valueSource
-	declarations []*configschema.Field // Fields needed to rebuild this view after overrides.
+	fields map[string]valueEntry
+
+	// path includes list indices and selections to recover this child from the root.
+	path valuePath
+
+	// templateKey is empty for ordinary objects and unselected templates.
+	templateKey string
+
+	// source shares the root across all views from one revision.
+	source *valueSource
+
+	// declarations let overrides rebuild this view without changing the source.
+	declarations []*configschema.Field
 }
 
 // valueSource keeps the root document shared by all views of one revision.
@@ -322,10 +331,14 @@ func (path valuePath) String() string { return strings.Join(path, ".") }
 
 // decodeValues decodes the declared fields of a JSON object and returns a field path on failure.
 func decodeValues(declarations []*configschema.Field, raw []byte, path valuePath, source *valueSource) (Config, error) {
+	// 1. Read raw children without converting their numbers or guessing their types.
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return Config{}, fmt.Errorf("decode config object at %q: %w", path, err)
 	}
+
+	// 2. Decode declared fields only. Keep the root and path so overrides
+	// can reconstruct any child view later without changing this snapshot.
 	values := Config{fields: make(map[string]valueEntry, len(declarations)), path: path, source: source, declarations: declarations}
 	for _, declaration := range declarations {
 		key := declaration.Name()
@@ -370,6 +383,7 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 			entry.value = time.Duration(clock.Hour())*time.Hour + time.Duration(clock.Minute())*time.Minute
 		}
 	case configschema.TypeInt:
+		// Keep decimal and exponent spellings exact until integer conversion.
 		number, parseErr := prepareJSON(raw)
 		if parseErr != nil {
 			return valueEntry{}, parseErr
@@ -393,6 +407,7 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 	case configschema.TypeObject:
 		entry.value, err = decodeValues(declaration.Items(), raw, path, source)
 	case configschema.TypeList:
+		// The schema decides the list shape even when there are no elements.
 		items := declaration.Items()
 		if items == nil {
 			var values []string
@@ -413,12 +428,14 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 			entry.value = values
 		}
 	case configschema.TypeDict:
+		// Defer entry conversion until the caller supplies a destination type.
 		var values map[string]json.RawMessage
 		err = json.Unmarshal(raw, &values)
 		entry.value = values
 	case configschema.TypeTemplate:
 		entry.value, err = decodeTemplate(declaration.TemplateItems, raw, path, source)
 	case configschema.TypeTemplateList:
+		// 1. Read raw selections and prepare to reuse field declarations by key.
 		var objects []json.RawMessage
 		if err = json.Unmarshal(raw, &objects); err != nil {
 			return valueEntry{}, err
@@ -432,6 +449,8 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 			}
 			return items
 		}
+
+		// 2. Rebuild each view in order, retaining its index for errors and overrides.
 		values := make([]ConfigTemplate, len(objects))
 		for i, object := range objects {
 			values[i], err = decodeTemplate(templateItems, object, path.child(strconv.Itoa(i)), source)
@@ -457,10 +476,15 @@ func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.R
 	if len(raw) == 0 {
 		return ConfigTemplate{Config: Config{path: path, source: source}}, nil
 	}
+
+	// 1. Read the selection object. The schema permits at most one key.
 	var selection map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &selection); err != nil {
 		return ConfigTemplate{}, err
 	}
+
+	// 2. Decode the selected fields and retain their selection key. An
+	// empty object still yields a view rooted in this revision.
 	for key, raw := range selection {
 		values, err := decodeValues(templateItems(key), raw, path.child(key), source)
 		if err != nil {
