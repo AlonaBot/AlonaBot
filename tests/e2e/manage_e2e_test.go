@@ -53,7 +53,16 @@ func prepareTestPackages() error {
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
-		if err := buildResourceFixture(filepath.Join(binDir, name), file, componentresources.Resources{}, nil); err != nil {
+		// 回环实例按二进制内嵌的 Schema 绑定账号，归档中的同一份声明供 Core 准备配置。
+		var resources componentresources.Resources
+		if name == "adapter-fixture" {
+			schema, err := os.ReadFile(loopbackSchemaFile)
+			if err != nil {
+				return err
+			}
+			resources.AdapterConfigSchema = schema
+		}
+		if err := buildResourceFixture(filepath.Join(binDir, name), file, resources, nil); err != nil {
 			return err
 		}
 	}
@@ -544,7 +553,7 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := startEmptyCore(t, dir)
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		commands, err := writeTestPackage(t.TempDir(), "commands", "plugin", "", "github.com/example/commands", "1.0.0", filepath.Join(binDir, "command-fixture"), "", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -649,7 +658,7 @@ func TestManagementLifecycle(t *testing.T) {
 		archive := weatherProfilePackage(t, `{"city":{"type":"string","profile":true},"plain":{"type":"string"}}`, "1.0.0")
 		c.management(t, dir, "", "install", archive, "--yes")
 		c.management(t, dir, "", "enable", "weather")
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		c.management(t, dir, "", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 		var created struct {
@@ -710,7 +719,7 @@ func TestManagementLifecycle(t *testing.T) {
 		// 1. 真实 Core、SDK 插件、回环 Adapter 与既有事件观察组件。
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		weather := weatherProfilePackage(t, `{"city":{"type":"string","profile":true,"default":"base"}}`, "1.0.0")
 		observer := packWebUIFixture(t, "1.0.0", webUIFixtureSource, nil)
 		for _, archive := range []string{adapter, observer, weather} {
@@ -810,7 +819,7 @@ func TestManagementLifecycle(t *testing.T) {
 		// 1. 复用真实插件子进程和回环 Adapter，给两个会话设置不同回复。
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		commands, err := writeTestPackage(t.TempDir(), "commands", "plugin", "", "github.com/example/commands", "1.0.0", filepath.Join(binDir, "command-fixture"), "", nil)
 		if err != nil {
 			t.Fatal(err)
@@ -921,7 +930,7 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		caller := packWebUIFixture(t, "1.0.0", profileToolCallerSource, map[string]string{"plugin.yaml": "id: tool-caller\nname: Tool Caller\nversion: 1.0.0\nsource: example.com/webui\nrole: plugin\n"})
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		for _, archive := range []string{provider, caller, adapter} {
 			c.management(t, dir, "", "install", archive, "--yes")
 		}
@@ -1309,7 +1318,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startEmptyCore(t, dir)
-	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{"token":{"type":"string","required":true,"secret":true}}`)})
+	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{"output":{"type":"string"},"token":{"type":"string","required":true,"secret":true}}`)})
 	commands, err := writeTestPackage(t.TempDir(), "commands", "plugin", "", "github.com/example/commands", "1.0.0", filepath.Join(binDir, "command-fixture"), "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -1470,6 +1479,18 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 		t.Fatalf("read fixture HTTP: %v %v", err, closeErr)
 	}
 	return response.StatusCode, raw
+}
+
+const loopbackSchemaFile = "../../examples/devbot/adapter/adapter_config_schema.json"
+
+// loopbackPackage 复用回环示例的真实账号配置，保证测试实例与示例绑定同一组字段。
+func loopbackPackage(t *testing.T) string {
+	t.Helper()
+	schema, err := os.ReadFile(loopbackSchemaFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": schema})
 }
 
 // testPackage 构建管理场景使用的组件归档。
@@ -1816,7 +1837,7 @@ func testManagementPluginData(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+	adapter := loopbackPackage(t)
 	c.management(t, dir, "", "install", adapter, "--yes")
 	c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 	c.management(t, dir, "", "enable", "alonabot-adapter-fixture")

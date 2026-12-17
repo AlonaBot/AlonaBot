@@ -252,7 +252,7 @@ func TestPluginStorageCLI(t *testing.T) {
 		}
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
-		adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
+		adapter := loopbackPackage(t)
 		c.management(t, dir, "", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 		c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
