@@ -38,11 +38,13 @@ type Account struct {
 //		return nil, err
 //	}
 //
-// InstanceID is the configured name, not [Account.ID] verified by the
-// platform. Config captures this account's settings at startup,
-// not the adapter's plugin settings or an invocation's profile. Use
-// ConfigJSON only for platform data outside the schema. Neither form
-// redacts credentials. Changes to ConfigJSON do not update Config.
+// InstanceID is the name from the configuration, such as "work".
+// [Account.ID] comes from the platform.
+//
+// Use Config to read this account's declared settings. It does not
+// read the adapter plugin's configuration or apply a chat's Profile overrides.
+// Use ConfigJSON only if you need a key that the schema does not declare.
+// Both can contain credentials. Do not log them.
 //
 // See [Read values].
 //
@@ -50,14 +52,16 @@ type Account struct {
 type StartRequest struct {
 	InstanceID string
 
-	// ConfigJSON includes undeclared keys and can contain credentials.
+	// ConfigJSON contains the full account JSON, including undeclared keys.
+	// Editing these bytes does not change Config.
 	ConfigJSON []byte
 
-	// Cursor resumes event delivery. An empty cursor has no saved position.
+	// Cursor records where to resume reading events.
+	// If it is empty, there is no saved position.
 	Cursor []byte
 
-	// Config is the startup snapshot for declared fields. Without an account
-	// schema the view has no fields, even if ConfigJSON is non-empty.
+	// Config reads this account's declared fields as they were at startup.
+	// If there is no account schema, it has no fields to read.
 	Config config.Config
 }
 
