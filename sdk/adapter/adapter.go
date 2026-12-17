@@ -18,6 +18,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
@@ -33,8 +34,9 @@ type Account struct {
 // StartRequest carries instance settings and the last opaque receive cursor stored by Core.
 type StartRequest struct {
 	InstanceID string
-	ConfigJSON []byte // May contain credentials. Use it to start the instance.
+	ConfigJSON []byte // Includes undeclared keys and may contain credentials.
 	Cursor     []byte
+	Config     config.Config // Read-only snapshot of this instance's declared account fields.
 }
 
 // Core connects one adapter instance to its host.

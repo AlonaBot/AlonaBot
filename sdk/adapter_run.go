@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/history"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
@@ -57,8 +58,8 @@ type adapterRuntime struct {
 // Register OnConfigLoad and OnConfigChanged on the returned Plugin while
 // constructing the adapter; Adapter.Start then reads the prepared Config. The
 // SDK reads plugin_config_schema.json from the adapter's own resources and uses
-// the same update protocol as plugins. Account configuration still arrives in
-// adapter.StartRequest.ConfigJSON.
+// the same update protocol as plugins. Each account has its own snapshot in
+// [adapter.StartRequest].Config, separate from this plugin configuration.
 type AdapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.
@@ -483,6 +484,19 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	if request.InstanceGeneration == 0 {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
 	}
+
+	// Core already applied the schema. Require the same effective values,
+	// including any implicit defaults, without running the plugin loader.
+	raw := []byte(request.ConfigJson)
+	accountConfig, err := registry.PrepareConfig(ctx, nil, r.config.binding.Resources.AdapterConfigSchema, raw, true)
+	if err != nil {
+		failure := err.(*validate.Error)
+		if failure.Code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance configuration is not prepared")
+		}
+		return dispatchError(failure.Code, failure.Message)
+	}
+
 	r.mu.Lock()
 	if r.stopping {
 		r.mu.Unlock()
@@ -514,7 +528,11 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	entry.core = core
 	entry.config = []byte(request.ConfigJson)
 	r.mu.Unlock()
-	instance, err := r.adapter.Start(ctx, adapter.StartRequest{InstanceID: request.InstanceId, ConfigJSON: []byte(request.ConfigJson), Cursor: request.Cursor}, core)
+	start := adapter.StartRequest{
+		InstanceID: request.InstanceId, ConfigJSON: raw, Cursor: request.Cursor,
+		Config: config.Config(accountConfig.Config),
+	}
+	instance, err := r.adapter.Start(ctx, start, core)
 	r.mu.Lock()
 	entry.busy = false
 	if err != nil {

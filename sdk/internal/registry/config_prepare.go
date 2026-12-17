@@ -82,16 +82,27 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 	if restart && !bytes.Equal(before, canonical) {
 		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
 	}
-	source := &valueSource{schema: description, raw: bytes.Clone(canonical)}
-	values, err := decodeValues(description.Fields(), canonical, nil, source)
+	prepared, err := PreparedValues(description, canonical)
 	if err != nil {
-		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config value decoding failed at $")
+		return PreparedConfig{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return PreparedConfig{}, prepareContextError(err)
 	}
 	WarnLegacyChatOptions(ctx, description, "", canonical)
-	return PreparedConfig{JSON: canonical, Corrections: corrections, Schema: description, Config: values}, nil
+	prepared.Corrections = corrections
+	return prepared, nil
+}
+
+// PreparedValues builds a view of validated fields. It owns the root bytes
+// independently of the JSON exposed to plugin and adapter code.
+func PreparedValues(schema *configschema.Schema, raw []byte) (PreparedConfig, error) {
+	source := &valueSource{schema: schema, raw: bytes.Clone(raw)}
+	values, err := decodeValues(schema.Fields(), raw, nil, source)
+	if err != nil {
+		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "config value decoding failed at $")
+	}
+	return PreparedConfig{JSON: raw, Schema: schema, Config: values}, nil
 }
 
 // prepareError builds a config validation error with a protocol code and safe message.
