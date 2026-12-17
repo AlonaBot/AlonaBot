@@ -6,7 +6,6 @@ package adapter
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -85,7 +84,7 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 // Start 打开回环账号并登记交付入口。
 func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
 	var config struct{ Output string }
-	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
+	if err := req.Config.Bind(&config); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
