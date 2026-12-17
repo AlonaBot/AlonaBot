@@ -74,7 +74,7 @@ type AdapterConfig interface {
 type adapterEntry struct {
 	lifecycle    sync.Mutex // serializes Start and Stop for this instance
 	busy         bool       // true while starting or stopping
-	config       []byte     // retained for error redaction
+	config       []byte     // copy kept for redaction; clear on failed start or successful stop
 	instance     adapter.Instance
 	capabilities []*pb.Capability // immutable after publication; fixtures can supply explicit capabilities
 	core         *adapterCore
@@ -466,8 +466,8 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 // A failed platform start closes delivery for that generation and discards
 // its saved settings. Success returns the account identity and capabilities.
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Check the generation and account snapshot before reserving the
-	// instance. Invalid input must not interrupt an existing account.
+	// 1. Prepare the requested account snapshot without writing runtime state.
+	// Invalid configuration must not interrupt an existing account.
 	request := &pb.AdapterInstanceStartRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -489,6 +489,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(failure.Code, failure.Message)
 	}
 
+	// 2. Reserve this instance and serialize with other lifecycle calls.
+	// Release r.mu before waiting for the instance lock.
 	r.mu.Lock()
 	if r.stopping {
 		r.mu.Unlock()
@@ -501,8 +503,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	}
 	r.mu.Unlock()
 
-	// 2. Wait for this account's Start or Stop without holding r.mu.
-	// Recheck shutdown and the running instance after acquiring the lock.
+	// The runtime can change while waiting for the instance lock. Recheck
+	// shutdown and the running instance under r.mu after acquiring it.
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()

@@ -22,7 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
-// adapterID 标识开发机器人所用的回环平台，不依赖线上账号。
+// adapterID 与组件声明一致，也用作回环事件的 Adapter 标识。
 const adapterID = "devloop"
 
 type loopback struct {

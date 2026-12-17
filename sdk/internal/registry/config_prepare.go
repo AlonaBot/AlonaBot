@@ -18,10 +18,15 @@ type loader func(context.Context, json.RawMessage) (json.RawMessage, error)
 // read-only fields declared by its schema. Treat Schema as immutable.
 // JSON can contain credentials and unknown fields that Config cannot read.
 type PreparedConfig struct {
-	JSON        []byte                    // Effective settings, separate from Config's root bytes.
-	Corrections []configschema.Correction // Only populated when preparation corrects input.
-	Schema      *configschema.Schema      // Nil for a standalone account without a schema.
-	Config      Config                    // No fields are visible without a schema.
+	// JSON includes undeclared keys and is separate from the view's private root bytes.
+	JSON []byte
+
+	// Corrections records schema rewrites made by PrepareConfig, not loader changes.
+	Corrections []configschema.Correction
+
+	// Schema is nil for a standalone account without a schema; Config then has no fields.
+	Schema *configschema.Schema
+	Config Config
 }
 
 // PrepareConfig validates one JSON object and returns its effective snapshot.
@@ -35,6 +40,8 @@ type PreparedConfig struct {
 // default, fails with FAILED_PRECONDITION. Managed accounts use this because
 // Core already chose the effective values. A failure returns no snapshot.
 func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, restart bool) (PreparedConfig, error) {
+	// 1. Validate the input and schema before starting any callback.
+	// Keep the original values for comparison on restart.
 	object, err := prepareObject(raw)
 	if err != nil {
 		return PreparedConfig{}, err
@@ -52,7 +59,7 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 
 	before, _ := json.Marshal(object) // Objects decoded with UseNumber can be marshaled directly.
 
-	// 1. Let the loader transform a copy of the original object within the preparation deadline.
+	// 2. Run the optional loader against a copy within the preparation deadline.
 	if load != nil {
 		type loadResult struct {
 			raw json.RawMessage
@@ -84,7 +91,7 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 		}
 	}
 
-	// 2. Apply schema corrections and compare the full result on restart, including any loader changes.
+	// 3. Apply schema corrections. On restart, reject both loader and schema changes.
 	candidate, _ := json.Marshal(object)
 	canonical, corrections, err := description.Correct(candidate)
 	if err != nil {
@@ -94,7 +101,7 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
 	}
 
-	// 3. Build the view only from accepted values. Do not return a
+	// 4. Build the view only from accepted values. Do not return a
 	// snapshot or emit warnings if the deadline elapsed during decoding.
 	prepared, err := PreparedValues(description, canonical)
 	if err != nil {

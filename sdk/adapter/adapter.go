@@ -25,7 +25,9 @@ type Account = adapterhost.Account
 
 // StartRequest supplies one account's prepared settings and opaque receive
 // cursor to the host. Adapter implementations normally receive [Context]
-// rather than assembling a request themselves.
+// rather than assembling a request themselves. Call [Context.Config] to bind
+// declared settings; custom hosts that construct StartRequest provide the
+// raw bytes and schema-backed snapshot independently.
 type StartRequest = adapterhost.StartRequest
 
 // Core provides the account's event, cursor and media services.

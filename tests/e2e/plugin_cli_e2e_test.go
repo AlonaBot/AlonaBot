@@ -246,6 +246,7 @@ func main() {
 // TestPluginStorageCLI 通过真实 Core 与 configdb 进程验证插件存储的生命周期。
 func TestPluginStorageCLI(t *testing.T) {
 	t.Run("kv-and-data-dir", func(t *testing.T) {
+		// 1. 打包真实插件并用临时目录启动 Core，避免残留数据影响断言。
 		archive, err := pluginkit.Pack(t.Context(), generate.Options{Dir: "../../examples/plugins/configdb"}, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -253,16 +254,18 @@ func TestPluginStorageCLI(t *testing.T) {
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 
-		// 先等回环账号按真实 Schema 启动，再通过它投递命令，验证插件的持久化结果。
+		// 2. 等回环账号按真实 Schema 启动，再安装持久化测试插件。
 		adapter := loopbackPackage(t)
 		c.management(t, dir, "", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 		c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
 		c.waitFor("fixture instance one started")
+		// id 标识本用例重新启动和清理的存储插件。
 		const id = "alonabot-plugin-configdb"
 		c.management(t, dir, "", "install", archive, "--yes")
 		c.management(t, dir, "", "enable", id)
 
+		// 3. 经回环入口发送命令，同时核对回执和实际落盘的文件。
 		deliver := func(text string) {
 			t.Helper()
 			path := "/plugins/alonabot-adapter-fixture/deliver?instance=one&user=alice&text=" + url.QueryEscape(text)
@@ -300,6 +303,8 @@ func TestPluginStorageCLI(t *testing.T) {
 		if raw := developmentRead(t, filepath.Join(dataDir, "note.txt")); string(raw) != "retained-file" {
 			t.Fatalf("unexpected plugin file: %q", raw)
 		}
+
+		// 4. 核对重启后继续读取原数据，并确认指定清理时目录被移除。
 		c.management(t, dir, "", "restart", id)
 		check("/note kvget topic", "topic: retained-kv")
 		check("/note fileget", "note.txt: retained-file")

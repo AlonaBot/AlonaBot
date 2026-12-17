@@ -29,6 +29,7 @@ type Account struct {
 //		return nil, err
 //	}
 //
+// InstanceID is the configured name, not the verified platform account ID.
 // Config is the schema-backed snapshot for this account at startup, not
 // the component's plugin settings or a caller's profile. ConfigJSON can
 // also contain undeclared fields. Changing the raw bytes does not update
@@ -38,7 +39,7 @@ type Account struct {
 //
 // [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type StartRequest struct {
-	InstanceID string        // Configured instance name, not the platform account ID.
+	InstanceID string
 	ConfigJSON []byte        // Includes undeclared keys and may contain credentials.
 	Cursor     []byte        // Opaque receive position; may be empty on first start.
 	DataDir    string        // Working directory shared by this adapter process.
