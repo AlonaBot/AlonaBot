@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/oslock"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
@@ -172,21 +173,26 @@ func (b *botBuilder[I]) configurationJSON() ([]byte, error) {
 	return config, errors.Join(b.settingError, idError, encodeError)
 }
 
-// start freezes declarations, restores the receive cursor and starts the configured adapter account.
-func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err error) {
+// start opens a standalone account with the JSON settings in raw.
+// The bot holds the cursor lock until it shuts down.
+// If startup fails after opening the directory, clean it up. Report
+// any cleanup errors with the startup error. Leave permanent directories in place.
+func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	// 1. Validate both registrations before opening the account or creating files.
+	// 1. Validate registration and account settings before taking any
+	// data-directory resources. Report the validation errors together.
 	binding := Bind(b.adapter)
 	descriptor, declarationError := binding.Freeze()
 	routes, routeError := adapterhttp.Collect(binding.Owner())
 	routeError = errors.Join(routeError, checkBotRoutes(routes))
 	resources, resourceError := binding.botResources()
+	var prepared registry.PreparedConfig
 	var configError error
 	if resourceError == nil {
-		config, configError = prepareBotAccount(config, resources.AdapterConfigSchema)
+		prepared, configError = prepareBotAccount(raw, resources.AdapterConfigSchema)
 	}
 	if err := errors.Join(declarationError, routeError, resourceError, resources.Err, configError); err != nil {
 		return nil, err
@@ -196,7 +202,9 @@ func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err e
 		return nil, err
 	}
 
-	// 2. Give the adapter its directory and previous cursor before its receive loop can start.
+	// 2. Reserve the data directory and load the receive cursor before
+	// the platform can read events. On a later failure, release the lock
+	// and remove a temporary directory, but leave permanent data in place.
 	directory, err := openBotDirectory(b.directory)
 	if err != nil {
 		return nil, err
@@ -220,8 +228,11 @@ func (b *botBuilder[I]) start(ctx context.Context, config []byte) (_ *Bot, err e
 		return nil, err
 	}
 
-	// 3. Publish the verified account before handing the running bot to the caller.
-	instance, err := binding.Start(lifetime, StartRequest{InstanceID: b.instanceID, ConfigJSON: config, Cursor: cursor}, (*botCore)(bot))
+	// 3. Start the platform using the prepared settings and saved cursor.
+	// Return a bot only after the platform gives us an account ID and
+	// startup has not been canceled.
+	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config)}
+	instance, err := binding.Start(lifetime, request, (*botCore)(bot))
 	if err != nil {
 		return nil, fmt.Errorf("start bot instance %q: %w", b.instanceID, err)
 	}
@@ -261,30 +272,47 @@ func (b *boundAdapter[I]) botResources() (componentresources.Resources, error) {
 	return binding.Resources, componentresources.CheckIdentity(project.Manifest, manifest.RoleAdapter, b.AdapterID())
 }
 
-// prepareBotAccount fills defaults, expands declared values and validates against the account schema.
-func prepareBotAccount(config, rawSchema []byte) ([]byte, error) {
+// prepareBotAccount builds the settings used to start a standalone bot.
+// If rawSchema is nil, keep the original JSON and leave Config empty.
+// Otherwise build Config from the fields named in the schema.
+// Keep the other JSON keys in the full document. Return no settings on error.
+func prepareBotAccount(config, rawSchema []byte) (registry.PreparedConfig, error) {
+	// 1. Decide whether there is a schema to apply. Without one, give the
+	// bot the original JSON and no typed fields. Otherwise parse the schema
+	// and read the JSON without rounding integers.
 	if rawSchema == nil {
-		return config, nil
+		return registry.PreparedConfig{JSON: config}, nil
 	}
+
 	schema, problems := configschema.Parse(rawSchema)
 	if len(problems) != 0 {
-		return nil, fmt.Errorf("adapter instance schema: %v", problems)
+		return registry.PreparedConfig{}, fmt.Errorf("adapter instance schema: %v", problems)
 	}
 
 	var values map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(config))
 	decoder.UseNumber()
 	if err := decoder.Decode(&values); err != nil {
-		return nil, fmt.Errorf("decode bot account configuration: %w", err)
+		return registry.PreparedConfig{}, fmt.Errorf("decode bot account configuration: %w", err)
 	}
+
+	// 2. Complete the settings before validation so required fields and
+	// constraints are checked against defaults and expanded values.
 	schema.Complete(values)
 	if err := configenv.ExpandDeclared(schema.Fields(), values); err != nil {
-		return nil, err
+		return registry.PreparedConfig{}, err
 	}
 	if err := schema.Validate(values); err != nil {
-		return nil, err
+		return registry.PreparedConfig{}, err
 	}
-	return json.Marshal(values)
+
+	// 3. Return the full JSON and the typed view from the same verified
+	// settings. PreparedValues does not run another round of corrections.
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return registry.PreparedConfig{}, fmt.Errorf("encode prepared bot account: %w", err)
+	}
+	return registry.PreparedValues(schema, raw)
 }
 
 // openBotDirectory creates the configured directory or an isolated temporary directory.

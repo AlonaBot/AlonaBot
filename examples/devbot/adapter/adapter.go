@@ -6,7 +6,6 @@ package adapter
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,6 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
+// adapterID 是回环组件声明和事件共用的平台标识。
 const adapterID = "devloop"
 
 type loopback struct {
@@ -82,12 +82,16 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
-// Start 打开回环账号并登记交付入口。
+// Start 从账号配置读取输出路径，再启动回环账号。
+// 如果读取配置失败，不登记该账号，也不清空它已有的文件表。
+// 路径为空时仍能发送消息，只是不把内容写入文件。
 func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
 	var config struct{ Output string }
-	if err := json.Unmarshal(req.ConfigJSON, &config); err != nil {
+	if err := req.Config.Bind(&config); err != nil {
 		return nil, err
 	}
+
+	// 等配置有效后再登记账号。入口和文件表一起写入，避免请求看到半个账号。
 	a.mu.Lock()
 	a.clients[req.InstanceID] = core
 	a.files[req.InstanceID] = make(map[string][]byte)

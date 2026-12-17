@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/history"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/adapterhttp"
@@ -57,8 +58,8 @@ type adapterRuntime struct {
 // Register OnConfigLoad and OnConfigChanged on the returned Plugin while
 // constructing the adapter; Adapter.Start then reads the prepared Config. The
 // SDK reads plugin_config_schema.json from the adapter's own resources and uses
-// the same update protocol as plugins. Account configuration still arrives in
-// adapter.StartRequest.ConfigJSON.
+// the same update protocol as plugins. Each account has its own snapshot in
+// [adapter.StartRequest].Config, separate from this plugin configuration.
 type AdapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.
@@ -70,7 +71,7 @@ type AdapterConfig interface {
 type adapterEntry struct {
 	lifecycle    sync.Mutex // serializes Start and Stop for this instance
 	busy         bool       // true while starting or stopping
-	config       []byte     // retained for error redaction
+	config       []byte     // copy kept for redaction; clear on failed start or successful stop
 	instance     adapter.Instance
 	capabilities []*pb.Capability // immutable after publication; fixtures can supply explicit capabilities
 	core         *adapterCore
@@ -472,10 +473,13 @@ func (r *adapterRuntime) handle(ctx context.Context, in *wire.Inbound) wire.Resp
 	return handler(r, ctx, in)
 }
 
-// startInstance starts one generation, publishing the instance and returning validated account metadata on success.
-// On failure it clears the startup configuration and closes delivery for that generation.
+// startInstance starts the account requested by Core.
+// If its settings are invalid, leave the running instance alone.
+// If the platform fails to start, disable delivery and discard the settings
+// for this attempt. On success, return the account ID and supported operations.
 func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Decode and validate the request and find the per-instance lifecycle lock.
+	// 1. Require a valid generation and settings already prepared by Core.
+	// On failure, return before changing runtime state.
 	request := &pb.AdapterInstanceStartRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -483,6 +487,23 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	if request.InstanceGeneration == 0 {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance generation is required")
 	}
+
+	// Core has already applied the account defaults and checked the fields.
+	// Reject the request if we would have to change those settings here.
+	// Do not run the plugin loader for an account.
+	raw := []byte(request.ConfigJson)
+	accountConfig, err := registry.PrepareConfig(ctx, nil, r.config.binding.Resources.AdapterConfigSchema, raw, true)
+	if err != nil {
+		failure := err.(*validate.Error)
+		if failure.Code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter instance configuration is not prepared")
+		}
+		return dispatchError(failure.Code, failure.Message)
+	}
+
+	// 2. Take the account's lifecycle lock, then reject shutdown or a
+	// duplicate start. Release r.mu while waiting for that lock because the
+	// current Start or Stop needs r.mu to finish.
 	r.mu.Lock()
 	if r.stopping {
 		r.mu.Unlock()
@@ -495,7 +516,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	}
 	r.mu.Unlock()
 
-	// 2. Serialize with Stop, then recheck shutdown and any existing instance after waiting for the lock.
+	// Another call could start the account or shut down the runtime
+	// while we wait. Check both again after taking the instance lock.
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -508,13 +530,20 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "adapter instance already started")
 	}
 
-	// 3. Publish the Core client required by Start, then validate and start the platform outside the state lock.
+	// 3. Call the platform outside r.mu so Start can use the Core client.
+	// If Start fails, disable this client's delivery and clear the account
+	// settings. Do not register a running instance.
 	core := &adapterCore{runtime: r, instanceID: request.InstanceId, generation: request.InstanceGeneration}
 	entry.busy = true
 	entry.core = core
-	entry.config = []byte(request.ConfigJson)
+	entry.config = []byte(request.ConfigJson) // Keep our own copy for error redaction.
 	r.mu.Unlock()
-	instance, err := r.adapter.Start(ctx, adapter.StartRequest{InstanceID: request.InstanceId, ConfigJSON: []byte(request.ConfigJson), Cursor: request.Cursor}, core)
+
+	start := adapter.StartRequest{
+		InstanceID: request.InstanceId, ConfigJSON: raw, Cursor: request.Cursor,
+		Config: config.Config(accountConfig.Config),
+	}
+	instance, err := r.adapter.Start(ctx, start, core)
 	r.mu.Lock()
 	entry.busy = false
 	if err != nil {
@@ -529,7 +558,8 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
 	}
 
-	// 4. Publish the running instance and its frozen capabilities together, then return account metadata.
+	// 4. After a successful Start, publish the instance and its supported
+	// operations together. Then return the platform account details to Core.
 	entry.instance = instance
 	entry.capabilities = r.instanceCapabilities(request.InstanceId, instance)
 	capabilities := entry.capabilities

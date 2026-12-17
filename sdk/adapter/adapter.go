@@ -18,6 +18,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/sdk/config"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
@@ -30,11 +31,38 @@ type Account struct {
 	Username    string // Addressable username, if the platform supplies one.
 }
 
-// StartRequest carries instance settings and the last opaque receive cursor stored by Core.
+// StartRequest carries the settings and receive position for one account.
+//
+//	var account struct{ Token string }
+//	if err := req.Config.Bind(&account); err != nil {
+//		return nil, err
+//	}
+//
+// InstanceID is the name from the configuration, such as "work".
+// [Account.ID] comes from the platform.
+//
+// Use Config to read this account's declared settings. It does not
+// read the adapter plugin's configuration or apply a chat's Profile overrides.
+// Use ConfigJSON only if you need a key that the schema does not declare.
+// Both can contain credentials. Do not log them.
+//
+// See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type StartRequest struct {
 	InstanceID string
-	ConfigJSON []byte // May contain credentials. Use it to start the instance.
-	Cursor     []byte
+
+	// ConfigJSON contains the full account JSON, including undeclared keys.
+	// Editing these bytes does not change Config.
+	ConfigJSON []byte
+
+	// Cursor records where to resume reading events.
+	// If it is empty, there is no saved position.
+	Cursor []byte
+
+	// Config reads this account's declared fields as they were at startup.
+	// If there is no account schema, it has no fields to read.
+	Config config.Config
 }
 
 // Core connects one adapter instance to its host.
