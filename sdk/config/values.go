@@ -9,11 +9,15 @@ import (
 
 // Config provides read-only access to prepared configuration. Reads may run
 // concurrently. Collections returned by accessors can be edited independently.
-// Reading an undeclared key or using the wrong accessor panics with its dotted path.
+// Field paths are relative to this view. Dots descend through objects only;
+// select list elements and templates before reading their fields.
+// Reading an undeclared key or using the wrong accessor panics with its dotted
+// path. [Config.Bind] returns mapping errors instead.
 type Config registry.Config
 
 // Template holds the selected template key and a read-only view of its fields. Key is empty when no template is selected.
-// Reading fields from an unselected template panics.
+// Reading fields from an unselected template panics with a direct accessor;
+// [Config.Bind] reports the missing path instead.
 type Template struct{ Config }
 
 // String returns a string or text field, including the resolved value of a secret.
