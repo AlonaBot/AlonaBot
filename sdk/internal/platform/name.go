@@ -1,4 +1,7 @@
-// Package platform derives stable local identifiers for typed adapter definitions.
+// Package platform derives local wire identifiers for typed declarations.
+//
+// Only named Go types supply stable defaults. This package never discovers
+// handlers, chooses a platform prefix or negotiates a version.
 package platform
 
 import (

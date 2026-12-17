@@ -13,13 +13,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
-// IsAdapterActionOperation 校验已安装 Adapter 与操作键的命名空间，不依赖在线实例。
+// IsAdapterActionOperation 核对 operation 是 platform 命名空间下的规范动作键，并含有效版本。
+// 这里只校验身份格式，不要求实例在线，也不证明该版本已登记或可以执行。
 func IsAdapterActionOperation(platform, operation string) bool {
 	name := adapterops.ActionOperationName(operation)
 	return validate.IsAdapterEventType(name) && strings.HasPrefix(name, platform+".")
 }
 
-// Operation 标识插件内的稳定确认操作名。
+// Operation 用组件 ID 和原始操作名标识持久化覆盖。
+// 平台动作由 Adapter 组件持有，Name 包含限定动作名与版本。
 type Operation struct {
 	PluginID string `json:"plugin_id"`
 	Name     string `json:"name"`
@@ -101,7 +103,8 @@ func toolKey(item ToolPolicy) string {
 	return item.Tool + "/tool"
 }
 
-// PutTools 原子更新非默认配置文件的工具与操作策略，inherit 删除覆盖。
+// PutTools 为 id 指定的非默认 Profile 原子更新 policies 中的工具和操作覆盖。
+// inherit 删除对应覆盖，未列出的键保持不变；任一条目校验失败时不提交。
 func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies) error {
 	if _, err := s.find(id); err != nil {
 		return err
@@ -150,7 +153,9 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	return s.refreshAfterCommit(ctx)
 }
 
-// checkToolProvider 允许为安装的 Adapter 单独设置动作策略，不改变 Profile 的插件设置范围。
+// checkToolProvider 核对 row 的组件归属与操作身份。
+// 已安装的 Adapter 可离线配置本平台的版本化动作，不接受工具身份或其他平台的动作键。
+// 非 Adapter 的条目仍使用既有插件与 Agent 安装校验。
 func (s *Service) checkToolProvider(row profile.Tool) error {
 	for _, installed := range s.installs {
 		if installed.PluginID != row.PluginID || installed.Uninstalled || installed.Role != component.RoleAdapter {

@@ -37,7 +37,10 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		}
 	}
 
-	// 2. Derive standalone support from sender methods. Markdown and attached formats also require an explicit policy.
+	// 2. Infer standalone support from typed sender methods. An explicit
+	// policy can enable formats implemented by a planner or whole-chain
+	// sender without adding unused standalone methods. Standalone Markdown
+	// also needs a TextSender for its rendered output.
 	b.bindStandardSenders(instance)
 
 	for _, standard := range message.StandardFormats() {

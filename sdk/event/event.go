@@ -1,7 +1,11 @@
 // Package event declares typed standard and adapter events for SDK registration.
 //
-// Use built-in declarations such as [MessageCreated] when attaching a plugin
-// handler, and [Chat] or [Account] to define a platform event. Core accepts [MessageFilter]
+// Use built-in declarations such as [MessageCreated] to attach a plugin
+// handler. Define platform extensions with [Chat] for events with a session
+// or [Account] for events with no chat target. Both definitions keep the same
+// format name and version for registration, delivery, and decoding.
+//
+// Core accepts [MessageFilter]
 // on routes for [MessageCreated], [MessageEdited] and [MessageDeleted]. The
 // SDK's OnMessage().Filter builder registers a new-message route.
 //

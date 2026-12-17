@@ -1,4 +1,7 @@
-// Package mediareader implements the sequential reader shared by plugin and adapter media transports.
+// Package mediareader provides a sequential reader shared by the plugin and
+// adapter transports. It validates chunk ranges but leaves token authorization
+// and token lifetime to the transport. [Open] starts the read; [Fetch] defines
+// the boundary with Core's media service.
 package mediareader
 
 import (
@@ -9,10 +12,14 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 )
 
-// Fetch reads a bounded chunk from the transport and returns the next byte offset and EOF.
+// Fetch reads up to length bytes starting at offset. The returned next
+// offset must equal offset plus the number of returned bytes. Set eof only
+// when no more data remains after this chunk.
 type Fetch func(ctx context.Context, token string, offset uint64, length uint32) (data []byte, next uint64, eof bool, err error)
 
-// Open validates the token by fetching the first chunk and binds subsequent reads to ctx.
+// Open fetches the first chunk so authorization and malformed-range errors
+// precede a successful open. Subsequent reads use ctx; the reader does not
+// support concurrent Read and Close.
 func Open(ctx context.Context, token string, fetch Fetch) (io.ReadCloser, error) {
 	r := &reader{ctx: ctx, token: token, fetch: fetch}
 	if err := r.nextChunk(); err != nil {
@@ -30,7 +37,9 @@ type reader struct {
 	eof, closed bool
 }
 
-// nextChunk fetches the current offset and only publishes the chunk on success.
+// nextChunk advances the buffer and offset only after a successful,
+// internally consistent chunk. Cancellation during the transport call
+// takes precedence over its output.
 func (r *reader) nextChunk() error {
 	if err := r.ctx.Err(); err != nil {
 		return err
@@ -42,6 +51,8 @@ func (r *reader) nextChunk() error {
 	if err != nil {
 		return err
 	}
+	// A zero-byte nonfinal chunk cannot advance the offset. Reject it
+	// instead of repeatedly fetching from the same position.
 	if next < r.next || next-r.next != uint64(len(data)) || len(data) > wire.MaxMediaChunk || len(data) == 0 && !eof {
 		return errcode.ProtocolError.New("invalid media read range")
 	}
@@ -49,7 +60,9 @@ func (r *reader) nextChunk() error {
 	return nil
 }
 
-// Read returns sequential media bytes and stops on cancellation even with buffered data.
+// Read advances through sequential bytes, returning [io.EOF] after the
+// final chunk or [io.ErrClosedPipe] after Close. Cancellation discards
+// access to any unread buffered bytes.
 func (r *reader) Read(p []byte) (int, error) {
 	if r.closed {
 		return 0, io.ErrClosedPipe

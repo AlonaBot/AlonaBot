@@ -27,20 +27,33 @@ type ChatDefinition[P, R any] struct{ Definition[P, R] }
 // AccountDefinition binds only handlers without a conversation target.
 type AccountDefinition[P, R any] struct{ Definition[P, R] }
 
-// Chat declares a version 1 action for one conversation.
+// Chat declares a version 1 action that receives a verified conversation.
 //
 //	def, lookup := action.Chat[GetGroupInfo, Group](onebot).Export()
 //
-// See https://alonabot.github.io/en/docs/develop/adapter.
+// P must be a struct. Its Go type name becomes the local snake_case wire
+// name, preserving suffixes such as Params. Use [ChatDefinition.Name] to
+// keep a stable name when P is anonymous, shared or renamed. R describes
+// the decoded response; the caller can also keep the original JSON.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
 	return ChatDefinition[P, R]{newDefinition[P, R](ns, ScopeChat)}
 }
 
-// Account declares an action for one account without a conversation.
+// Account declares a version 1 operation on an adapter account.
 //
 //	def, lookup := action.Account[Empty, User](platform).Name("get_me").Export()
 //
-// See https://alonabot.github.io/en/docs/develop/adapter.
+// Unlike [Chat], the bound method takes no conversation. Give each action
+// sharing an empty parameter struct a distinct local name. Account scope
+// does not bypass the identity or policy checks of the initiating caller.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func Account[P, R any](ns adapter.Namespace) AccountDefinition[P, R] {
 	return AccountDefinition[P, R]{newDefinition[P, R](ns, ScopeAccount)}
 }
@@ -50,7 +63,9 @@ func newDefinition[P, R any](ns adapter.Namespace, scope Scope) Definition[P, R]
 	return Definition[P, R]{prefix: ns, name: platform.Identifier[P](), version: 1, scope: scope}
 }
 
-// snapshotExample captures nested maps and slices now, not at a later freeze.
+// snapshotExample encodes p immediately so later mutations of nested maps
+// or slices cannot change the registration. An encoding failure stays on
+// the definition and is reported when the registry is frozen.
 func (d *Definition[P, R]) snapshotExample(p P) {
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -60,59 +75,132 @@ func (d *Definition[P, R]) snapshotExample(p P) {
 	d.example = string(raw)
 }
 
-// Name fixes the local wire identity independently of the parameter type.
+// Name returns a copy with a stable local name, without the platform prefix.
+//
+//	def := action.Chat[GetGroupInfo, Group](onebot).Name("get_group_info")
+//
+// The namespace supplies the prefix. This does not register an additional
+// alias for the inferred name.
 func (d ChatDefinition[P, R]) Name(name string) ChatDefinition[P, R] { d.name = name; return d }
 
-// Name fixes the local wire identity independently of the parameter type.
+// Name returns a copy with a stable local name, without the platform prefix.
+//
+//	def := action.Account[Empty, User](platform).Name("get_me")
+//
+// The namespace supplies the prefix. This does not register an additional
+// alias for the inferred name.
 func (d AccountDefinition[P, R]) Name(name string) AccountDefinition[P, R] { d.name = name; return d }
 
-// Version selects an explicit nonzero protocol version.
+// Version selects an exact action version, not a component protocol version.
+//
+//	v2 := def.Version(2)
+//
+// The default is 1. Zero is invalid. No call falls back to a different
+// version, so keep the returned copy for both registration and invocation.
 func (d ChatDefinition[P, R]) Version(v uint32) ChatDefinition[P, R] { d.version = v; return d }
 
-// Version selects an explicit nonzero protocol version.
+// Version selects an exact action version, not a component protocol version.
+//
+//	v2 := def.Version(2)
+//
+// The default is 1. Zero is invalid. No call falls back to a different
+// version, so keep the returned copy for both registration and invocation.
 func (d AccountDefinition[P, R]) Version(v uint32) AccountDefinition[P, R] { d.version = v; return d }
 
-// Description supplies the purpose shown in the instance catalog.
+// Description returns a copy with text for users browsing this action.
+//
+//	def = def.Description("Read the current conversation")
 func (d ChatDefinition[P, R]) Description(text string) ChatDefinition[P, R] {
 	d.description = text
 	return d
 }
 
-// Description supplies the purpose shown in the instance catalog.
+// Description returns a copy with text for users browsing this action.
+//
+//	def = def.Description("Read the current account")
 func (d AccountDefinition[P, R]) Description(text string) AccountDefinition[P, R] {
 	d.description = text
 	return d
 }
 
-// Example supplies a typed input sample for discovery and schema validation.
+// Example captures one typed input for discovery and validation.
+//
+//	def = def.Example(GetGroupInfo{})
+//
+// The sample is encoded now; registration reports any encoding error.
+// Use representative values without real account data or credentials.
 func (d ChatDefinition[P, R]) Example(p P) ChatDefinition[P, R] { d.snapshotExample(p); return d }
 
-// Example supplies a typed input sample for discovery and schema validation.
+// Example captures one typed input for discovery and validation.
+//
+//	def = def.Example(Empty{})
+//
+// The sample is encoded now; registration reports any encoding error.
+// Use representative values without real account data or credentials.
 func (d AccountDefinition[P, R]) Example(p P) AccountDefinition[P, R] { d.snapshotExample(p); return d }
 
-// Effect describes possible side effects without granting access.
+// Effect describes the operation to clients without granting access.
+//
+//	def = def.Effect(action.ReadOnly)
+//
+// It does not replace the Agent policy or the platform's own checks.
 func (d ChatDefinition[P, R]) Effect(effect tool.Effect) ChatDefinition[P, R] {
 	d.effect = pb.ToolEffect(effect)
 	return d
 }
 
-// Effect describes possible side effects without granting access.
+// Effect describes the operation to clients without granting access.
+//
+//	def = def.Effect(action.ReadOnly)
+//
+// It does not replace the Agent policy or the platform's own checks.
 func (d AccountDefinition[P, R]) Effect(effect tool.Effect) AccountDefinition[P, R] {
 	d.effect = pb.ToolEffect(effect)
 	return d
 }
 
-// Export returns the declaration and a directly callable typed function.
+// Export returns this definition and a typed call bound to the same copy.
+//
+//	def, lookup := action.Chat[GetGroupInfo, Group](onebot).Name("get_group_info").Export()
+//
+// Bind def in the adapter and expose lookup to clients. Export alone
+// does not register the action. Use [Definition.CallRaw] when callers
+// must distinguish no response from a decoded zero value.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R, error)) {
 	return d, d.Call
 }
 
-// Export returns the declaration and a directly callable typed function.
+// Export returns this definition and a typed call bound to the same copy.
+//
+//	def, lookup := action.Account[Empty, User](platform).Name("get_me").Export()
+//
+// Bind def in the adapter and expose lookup to clients. Export alone
+// does not register the action. Use [Definition.CallRaw] when callers
+// must distinguish no response from a decoded zero value.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) Export() (AccountDefinition[P, R], func(Caller, P) (R, error)) {
 	return d, d.Call
 }
 
-// Handle checks the instance, conversation, parameters and result before type erasure.
+// Handle binds a conversation operation to a method on the selected instance.
+//
+//	r.Actions(def.Handle((*instance).getGroup))
+//
+// The target is parsed from the SID checked by Core, not from P.
+// The handler always supplies a value, even on error. Use
+// [ChatDefinition.HandleResult] if an error can leave the body absent.
+// A nil handler makes registration fail before dispatch.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Context, adapter.ChatTarget, P) (R, error)) adapter.ActionBinding[I] {
 	if fn == nil {
 		return d.HandleResult[I](nil)
@@ -123,7 +211,18 @@ func (d ChatDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Cont
 	})
 }
 
-// Handle checks the instance, parameters and result without accepting a chat argument.
+// Handle binds a account operation to a method on the selected instance.
+//
+//	r.Actions(def.Handle((*instance).getMe))
+//
+// Core selects the account; the method receives no chat argument.
+// The handler always supplies a value, even on error. Use
+// [AccountDefinition.HandleResult] if an error can leave the body absent.
+// A nil handler makes registration fail before dispatch.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Context, P) (R, error)) adapter.ActionBinding[I] {
 	if fn == nil {
 		return d.HandleResult[I](nil)
@@ -134,7 +233,17 @@ func (d AccountDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.C
 	})
 }
 
-// HandleResult preserves an optional response body and platform-specific fields.
+// HandleResult binds a conversation method that can retain the original response.
+//
+//	r.Actions(def.HandleResult((*instance).getGroupResult))
+//
+// Return a nil result when the platform supplied no body. For a present
+// response, nonempty Raw takes precedence over encoding Value. A result
+// may accompany an error; only safe SDK errors cross the process boundary.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, context.Context, adapter.ChatTarget, P) (*Result[R], error)) adapter.ActionBinding[I] {
 	return registry.BindAction(d.Declaration(), fn == nil, func(i I, ctx context.Context, sid string, p P) (*Result[R], error) {
 		target, err := adapter.ParseChatTarget(sid)
@@ -145,7 +254,17 @@ func (d ChatDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, contex
 	})
 }
 
-// HandleResult preserves an optional response body and platform-specific fields.
+// HandleResult binds a account method that can retain the original response.
+//
+//	r.Actions(def.HandleResult((*instance).getMeResult))
+//
+// Return a nil result when the platform supplied no body. For a present
+// response, nonempty Raw takes precedence over encoding Value. A result
+// may accompany an error; only safe SDK errors cross the process boundary.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, context.Context, P) (*Result[R], error)) adapter.ActionBinding[I] {
 	return registry.BindAction(d.Declaration(), fn == nil, func(i I, ctx context.Context, _ string, p P) (*Result[R], error) {
 		return fn(i, ctx, p)

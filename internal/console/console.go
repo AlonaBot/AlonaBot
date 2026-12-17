@@ -43,7 +43,8 @@ func (*consoleAdapter) Registry() *adapter.Registry[*consoleInstance] {
 		Support(message.StandardButtons.Key(), adapter.FormatPolicy{})
 }
 
-// Start 绑定真实 Core；stdin 的读取由 CLI 在全部组件激活后启动。
+// Start 为当前终端账号保存交付客户端，暂不读取标准输入。
+// 实例接收期不受启动期限约束；CLI 在全部组件激活后才读取输入，Stop 取消接收。
 func (a *consoleAdapter) Start(ctx *adapter.Context) (*consoleInstance, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	instance := &consoleInstance{adapter: a, core: ctx.Core, ctx: lifetime, cancel: cancel}

@@ -20,8 +20,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TestRemoteEventBatch 核对跨进程交付的全批校验、游标存在性和有序回执。
+// TestRemoteEventBatch 在子进程 Adapter 和真实状态库上核对批次、游标与逐项接纳的协议契约。
+// 接纳探针只拒绝特定事件，用来检验容量不足时不会回滚或中断后续事件。
 func TestRemoteEventBatch(t *testing.T) {
+	// 1. 固定唯一拒绝项与真实会话身份，记录测试请求实际使用的启动代次。
 	ctx := t.Context()
 	store, spec, _ := setup(t)
 	registry := adapter.NewRegistry()
@@ -63,6 +65,8 @@ func TestRemoteEventBatch(t *testing.T) {
 		t.Fatal("started instance was not registered")
 	}
 	target := &pb.Target{AdapterId: "loop", AdapterInstanceId: id, AccountId: instance.AccountID(), ChatId: "group:updates"}
+
+	// 2. 逐批验证原序、无效事件不产生副作用，以及缺省与显式空游标的区别。
 	for _, check := range []struct {
 		text   string
 		cursor string
@@ -97,7 +101,7 @@ func TestRemoteEventBatch(t *testing.T) {
 		})
 	}
 
-	// 同一 Session 中停止再启动实例后，旧代次的状态和游标不能修改新实例。
+	// 3. 在同一 Session 内停止再启动。旧代次的游标和故障报告不能落给新实例。
 	old := generation.Load()
 	if old == 0 {
 		t.Fatal("delivery did not carry the old instance generation")
@@ -128,7 +132,7 @@ func TestRemoteEventBatch(t *testing.T) {
 		t.Fatal("instance reused the old generation")
 	}
 
-	// 截止已到的请求不得写游标。
+	// 4. 即使代次匹配，已超时的请求也不能推进游标。
 	expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
 	defer cancel()
 	body := &pb.AdapterCursorRequest{InstanceId: id, InstanceGeneration: generation.Load(), Cursor: []byte("expired")}

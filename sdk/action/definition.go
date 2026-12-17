@@ -20,7 +20,9 @@ const (
 	ScopeAccount = adapter.ActionScopeAccount
 )
 
-// Definition binds an action name, version and scope to its Go parameter and result types.
+// Definition stores the shared wire identity and payload types of an action.
+// Construct it through [Chat] or [Account]. Builder methods return copies;
+// retain the final copy so clients and registrations use the same version.
 type Definition[P, R any] struct {
 	prefix      adapter.Namespace
 	name        string
@@ -32,23 +34,44 @@ type Definition[P, R any] struct {
 	scope       Scope
 }
 
-// Result contains the decoded action result and its original JSON.
+// Result carries the decoded value and the platform's original JSON.
+// A nil *Result means no body; JSON null is still a body. Raw may remain
+// usable when decoding Value failed.
 type Result[R any] = adapter.ActionResult[R]
 
 // LocalName returns the native operation name without its namespace prefix.
 func (d Definition[P, R]) LocalName() string { return d.name }
 
-// Declaration snapshots the type-derived schemas and optional discovery metadata.
+// Declaration snapshots the schemas and discovery metadata for this action.
+//
+//	decl := def.Declaration()
+//
+// Parameter and result type inference errors are reported during
+// registration. Producing a declaration does not register the handler.
 func (d Definition[P, R]) Declaration() adapter.ActionDeclaration {
 	return convert.DeclareAction[P, R](d.prefix.Qualify(d.name), d.version, int(d.scope)).Describe(d.description, d.example, d.effect, d.exampleErr)
 }
 
-// EncodeParams marshals params as JSON and returns any encoding error.
+// EncodeParams marshals params without calling the platform.
+//
+//	raw, err := def.EncodeParams(params)
+//
+// Encoding success does not imply that the target permits the action or
+// that the request satisfies constraints enforced by Core.
 func (d Definition[P, R]) EncodeParams(params P) (json.RawMessage, error) {
 	return json.Marshal(params)
 }
 
-// Call returns the decoded value alongside any error. Use CallRaw to distinguish a missing body from a valid zero.
+// Call returns the decoded value alongside any call or decoding error.
+//
+//	value, err := def.Call(caller, params)
+//
+// A missing response yields the zero value of R. Use [Definition.CallRaw]
+// to distinguish that case from a valid zero or inspect undecoded data.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 	result, err := d.CallRaw(caller, params)
 	if result == nil {
@@ -58,19 +81,24 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 	return result.Value, err
 }
 
-// CallRaw executes the action and preserves its raw result, decoded value, and any error.
+// CallRaw preserves the platform response even when the action reports an error.
 //
-//	result, err := restrict.CallRaw(c, RestrictParams{UserID: "42"})
+//	result, err := def.CallRaw(caller, params)
+//	if result != nil {
+//		raw = result.Raw
+//	}
 //
-// With an SDK handler caller and an empty to, Core uses the handler's instance
-// when available. A chat action on that instance also uses the handler's
-// default chat, returning NO_DEFAULT_TARGET if it has none. If the handler
-// has no instance, an empty to follows the same rules as [Client.CallAction].
-// See Action targets and errors in the package documentation.
+// The caller selects the target. In a handler this normally means the
+// current conversation or account. Background calls follow [Client.CallAction].
+// A parameter encoding error stops the request before dispatch.
 //
-// If caller returns no JSON, CallRaw returns a nil result and the caller's error,
-// if any. Check err even when result is present. If decoding fails, Raw remains
-// available and the error preserves both the call and decoding failures.
+// No JSON yields a nil result. Otherwise Raw remains available even if
+// Value could not be decoded. Check err before relying on Value: it can
+// contain both the platform error and the JSON decoding error.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d Definition[P, R]) CallRaw(caller Caller, params P) (*Result[R], error) {
 	// 1. Keep any result returned alongside a platform error.
 	raw, callErr := d.callRaw(caller, params)

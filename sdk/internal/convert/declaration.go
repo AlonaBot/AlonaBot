@@ -46,7 +46,9 @@ type ActionDeclaration struct {
 	effect               pb.ToolEffect
 }
 
-// Describe adds optional discovery metadata and preserves example errors for registry freeze.
+// Describe returns a copy with discovery metadata. An example encoding
+// error is joined with parameter schema errors so neither is lost at
+// freeze. Effect is descriptive and does not grant permission.
 func (d ActionDeclaration) Describe(description string, example string, effect pb.ToolEffect, err error) ActionDeclaration {
 	d.description = description
 	d.example = example
@@ -96,7 +98,9 @@ func declare[T any](name string, version uint32) declaration {
 	return d
 }
 
-// DeclareExtensionFrom snapshots a message registration for validation and transmission.
+// DeclareExtensionFrom snapshots the format identity, JSON and directions
+// from one registration. The supplied error travels with the declaration;
+// descriptor conversion must fail rather than publish a partial format.
 func DeclareExtensionFrom(binding message.FormatBinding, err error) ExtensionDeclaration {
 	format := binding.Format
 	return ExtensionDeclaration{
@@ -132,6 +136,8 @@ func DeclareAction[P, R any](name string, version uint32, scope int) ActionDecla
 		d.result.err = fmt.Errorf("action %q result schema: %w", name, err)
 		return d
 	}
+	// Platform responses may carry additional JSON beyond the typed view.
+	// Only the result is widened; input constraints remain unchanged.
 	allowResultProperties(schema)
 	raw, err := json.Marshal(schema)
 	if err != nil {

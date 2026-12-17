@@ -1,16 +1,27 @@
-// Package action calls platform actions declared by adapters. Use [Chat] or [Account] for typed parameters and results, and a [Client] for background calls.
+// Package action declares and calls versioned operations owned by one platform.
+//
+// Use [Chat] for operations that receive a conversation and [Account] for
+// operations that only need an account. The definition and the typed
+// function returned by Export refer to the same wire name and version.
+// Importing them does not start an adapter or register a handler.
 //
 // # Action targets and errors
 //
-// Pass an instance-qualified SID for a chat action or an adapter instance name
-// for an account action. Core checks send permission for a chat action and
-// instance access for an account action.
+// A handler can supply its current target through [Caller]. To select a
+// different one, bind an instance-qualified SID or account instance to a
+// platform client. Background jobs can use [NewClient]. Core checks send
+// permission for a conversation and instance access for an account; a
+// declaration or a previous discovery result never grants access.
 //
-// Core returns PERMISSION_DENIED when access is denied, UNSUPPORTED when the
-// selected instance does not support the named action and version, and
-// INVALID_ARGUMENT for invalid parameters, including a mismatch with the
-// declared JSON schema, or a target that does not fit the declared scope.
-// See [Client.CallAction] and [Definition.Call] for empty targets.
+// Core returns PERMISSION_DENIED for denied access, UNSUPPORTED for an
+// unavailable action version and INVALID_ARGUMENT for a mismatched scope
+// or parameters outside the declared schema. A platform error need not
+// discard the response. Use [Definition.CallRaw] when the distinction
+// between a missing body and a valid zero value matters.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 package action
 
 import (

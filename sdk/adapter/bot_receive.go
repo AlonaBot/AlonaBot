@@ -31,7 +31,9 @@ func (e botReceiveError) Error() string { return e.ErrorValue.Error() }
 
 var _ Core = (*botCore)(nil)
 
-// Emit submits a single event using the batch path.
+// Emit submits one event through the same validation and checkpoint path
+// as [botCore.EmitBatch]. It reports whether the callback stage completed;
+// a cursor write can still fail after that stage.
 func (c *botCore) Emit(ctx context.Context, event *message.Event, options ...EmitOption) (bool, error) {
 	admissions, err := c.EmitBatch(ctx, []*message.Event{event}, options...)
 	if len(admissions) == 0 {
@@ -40,8 +42,13 @@ func (c *botCore) Emit(ctx context.Context, event *message.Event, options ...Emi
 	return admissions[0], err
 }
 
-// EmitBatch validates the entire update, dispatches in order and commits after the callbacks succeed.
+// EmitBatch validates all events before any standalone callback runs. The
+// returned slice has one position per input after validation succeeds; true
+// means the callback succeeded or was not configured. The cursor is updated
+// only after every callback succeeds. A callback or cursor write failure does
+// not roll back work already done by callbacks in standalone mode.
 func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, options ...EmitOption) ([]bool, error) {
+	// 1. Bind delivery to the running instance so Stop can cancel and drain it.
 	bot := (*Bot)(c)
 	ctx, finish, safe := bot.begin(ctx)
 	if safe != nil {
@@ -49,6 +56,7 @@ func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, option
 	}
 	defer finish()
 
+	// 2. Validate the full batch before handing any event to the application.
 	if len(events) == 0 {
 		return nil, errcode.InvalidArgument.New("an adapter update requires at least one event")
 	}
@@ -60,6 +68,9 @@ func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, option
 		}
 		received[index] = bound
 	}
+
+	// 3. Dispatch in input order and keep evidence of successful callbacks
+	// even when a later callback fails or the context is canceled.
 	admissions := make([]bool, len(events))
 	for index, event := range received {
 		if err := ctx.Err(); err != nil {
@@ -72,14 +83,20 @@ func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, option
 		}
 		admissions[index] = true
 	}
+
+	// 4. Checkpoint the platform update only after its final callback. A nil
+	// cursor means leave it unchanged; an explicitly empty cursor clears it.
 	if cursor := adapteremit.Cursor(options); cursor != nil {
 		return admissions, c.SaveCursor(ctx, cursor)
 	}
 	return admissions, nil
 }
 
-// event validates the adapter envelope and returns a handler-owned event with this bot's identity.
+// event returns a validated event with the running bot's adapter, instance
+// and account identity. It produces a separate handler copy and does not
+// grant permissions claimed by the input actor.
 func (b *Bot) event(event *message.Event) (*message.Event, error) {
+	// 1. Bind identity from the ready instance and remove untrusted permissions.
 	account := b.accountID.Load()
 	if account == nil {
 		return nil, errcode.FailedPrecondition.New("adapter account is still starting")
@@ -92,6 +109,7 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 		received.Actor.Permissions = nil
 	}
 
+	// 2. Apply wire and registry validation before exposing a typed callback.
 	encoded, err := convert.EventToProto(&received)
 	if err != nil {
 		return nil, err
@@ -103,6 +121,7 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 		return nil, registryValidationError(err)
 	}
 
+	// 3. Attribute the validated event to this instance before delivery.
 	id := make([]byte, botIdentifierBytes)
 	rand.Read(id)
 	encoded.EventId = hex.EncodeToString(id)
@@ -149,7 +168,9 @@ func (b *Bot) loadCursor() ([]byte, error) {
 	return cursor, nil
 }
 
-// SaveCursor persists the new opaque cursor while the instance still accepts updates.
+// SaveCursor persists cursor while the instance still accepts updates. Nil
+// and empty both clear it. A stopped bot returns [errcode.FailedPrecondition];
+// a context already canceled before the file write returns its error.
 func (c *botCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	b := (*Bot)(c)
 	b.mu.Lock()
@@ -163,8 +184,11 @@ func (c *botCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	return replaceBotCursor(b.cursorPath, cursor)
 }
 
-// replaceBotCursor publishes a complete cursor by replacing the old file from the same directory.
+// replaceBotCursor publishes the new cursor only after the temporary file is
+// written, synced, and closed. Keeping the temporary file beside path allows
+// rename without crossing filesystems; failures attempt temporary cleanup.
 func replaceBotCursor(path string, cursor []byte) (err error) {
+	// 1. Stage the replacement without truncating the current checkpoint.
 	file, err := os.CreateTemp(filepath.Dir(path), ".cursor-*")
 	if err != nil {
 		return fmt.Errorf("create temporary bot cursor: %w", err)
@@ -175,6 +199,7 @@ func replaceBotCursor(path string, cursor []byte) (err error) {
 		}
 	}()
 
+	// 2. Finish writing and close the replacement before exposing it.
 	_, err = file.Write(cursor)
 	if err == nil {
 		err = file.Sync()
@@ -183,13 +208,16 @@ func replaceBotCursor(path string, cursor []byte) (err error) {
 		return fmt.Errorf("write bot cursor: %w", err)
 	}
 
+	// 3. Publish the complete checkpoint in place of the previous file.
 	if err := os.Rename(file.Name(), path); err != nil {
 		return fmt.Errorf("replace bot cursor: %w", err)
 	}
 	return nil
 }
 
-// ReportFailure closes delivery and makes safe available as the terminal error.
+// ReportFailure cancels delivery and records safe as the terminal cause when
+// it wins cancellation of the instance. It does not wait for in-flight work.
+// A nil safe still cancels delivery but returns [errcode.InvalidArgument].
 func (c *botCore) ReportFailure(_ context.Context, safe *errcode.Error) error {
 	b := (*Bot)(c)
 	b.mu.Lock()

@@ -8,8 +8,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// AdapterClient carries the trusted adapter, instance and account IDs of a handler.
-// Obtain it with a callback context's Adapter method and use it before that callback returns.
+// AdapterClient selects one target for the lifetime of its handler.
+// Obtain a pointer through Adapter or AdapterFor; do not copy a client after
+// first use. A client chosen by explicit ID may not know the platform or
+// account until [AdapterClient.Discover] succeeds.
 type AdapterClient struct {
 	context    *invocation
 	adapterID  string
@@ -26,7 +28,17 @@ type discoveredAccount struct {
 	epoch    uint64
 }
 
-// Adapter captures the identity of the current target or account event while the handler is active.
+// Adapter captures the current target or the source of an account event.
+//
+//	client, err := ctx.Adapter()
+//
+// The selected identity belongs to the active callback. If there is no
+// complete identity, the result is nil with [errcode.NoDefaultTarget].
+// After the callback returns, selection fails with [errcode.FailedPrecondition].
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (c *invocation) Adapter() (*AdapterClient, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -44,7 +56,8 @@ func (c *invocation) Adapter() (*AdapterClient, error) {
 	return client, nil
 }
 
-// AdapterID returns the adapter's platform ID.
+// AdapterID returns the platform ID, which can be empty before discovery
+// when the caller explicitly selected a target by SID or instance ID.
 func (a *AdapterClient) AdapterID() string {
 	if live := a.discovered.Load(); live != nil {
 		return live.platform
@@ -55,7 +68,8 @@ func (a *AdapterClient) AdapterID() string {
 // InstanceID returns the configured instance ID.
 func (a *AdapterClient) InstanceID() string { return a.instanceID }
 
-// AccountID returns the platform account ID.
+// AccountID returns the platform account ID, not the configured instance
+// name. It can be empty until an explicitly selected target is resolved.
 func (a *AdapterClient) AccountID() string {
 	if live := a.discovered.Load(); live != nil {
 		return live.account
@@ -66,28 +80,38 @@ func (a *AdapterClient) AccountID() string {
 // Session returns the default chat's SID, or an empty string for an account event.
 func (a *AdapterClient) Session() string { return a.session }
 
-// Call executes a platform action in the handler's default chat or account.
+// Call invokes an action on the selected conversation or account.
 //
-//	body, err := client.Call(name, version, params)
+//	body, err := client.Call("demo.inspect_chat", 1, params)
 //
-// Core selects the target from the declared action scope. See [AdapterClient.CallAction]
-// for the action name, version, encoding and error contract.
+// For account-scoped operations, Core uses the selected conversation for
+// policy checks without passing it to the handler. See [AdapterClient.CallAction]
+// for the result and error contract.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawMessage, error) {
 	return a.CallAction("", name, version, params)
 }
 
-// CallAction executes a platform action and returns its raw JSON result.
+// CallAction invokes a qualified platform action and returns its raw JSON.
 //
-//	body, err := client.CallAction("mybot:group:42", name, version, params)
+//	body, err := client.CallAction("bot:group:42", "demo.inspect_chat", 1, params)
 //
-// Pass the action's qualified name, nonzero declared version and JSON-encodable
-// parameters that match its input schema. to is a chat SID for a chat action or
-// an instance ID for an account action. An empty to asks Core to use the
-// handler's identity according to the action scope.
+// Pass a nonzero declared version and JSON-encodable params matching the
+// input schema. Empty to uses this client's selection. The selected target
+// also carries the identity pinned by [AdapterClient.Discover], if any.
+// An explicit different SID or instance ID is authorized independently;
+// it does not change this client's target or reuse its discovery results.
 //
-// Core checks the target and action permissions before dispatch. A platform
-// error can accompany a result. After the handler returns, calls fail with
+// A platform error can accompany useful data. Check err even when a body
+// is present. After the handler returns, calls fail with
 // [errcode.FailedPrecondition].
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")

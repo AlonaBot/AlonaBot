@@ -285,7 +285,9 @@ func prepareComponentBuild(ctx context.Context, options generate.Options, stagin
 	return componentBuildInputs{options: options, target: target, migrationMode: mode, prepareEffects: effects}, nil
 }
 
-// overlayEntrypoint 选择构建入口，缺少 main 时生成引导代码；只在写入成功后更新 overlay。
+// overlayEntrypoint 按角色选择 SDK 启动包，并为缺少 main 的工程生成进程入口。
+// 非 main 包通过导入路径调用组件的 New；自带 main 时不覆盖作者的启动逻辑。
+// 生成物写在暂存目录中，只有写入成功才更新 overlay，不修改工程源文件。
 func overlayEntrypoint(dir, staging, entryName, importPath string, files []string, role manifest.Role, overlay generate.Overlay) (string, error) {
 	write := func(virtual string, source string) error {
 		path := filepath.Join(staging, entryFile)
@@ -295,6 +297,8 @@ func overlayEntrypoint(dir, staging, entryName, importPath string, files []strin
 		overlay[virtual] = path
 		return nil
 	}
+
+	// 两类组件都有 Run，但只有适配器入口能从返回值推导账号实例类型。
 	entrySDK := sdkPath
 	if role == manifest.RoleAdapter {
 		entrySDK += "/adapter"

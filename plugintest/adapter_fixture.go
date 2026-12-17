@@ -28,7 +28,8 @@ type fixtureAction struct{ value adapter.ActionDeclaration }
 // Declaration 返回套件已保存的动作声明，沿用生产注册检查。
 func (d fixtureAction) Declaration() (adapter.ActionDeclaration, error) { return d.value, nil }
 
-// Invoke 将 Core 已验证的参数交给套件回调，同时保留响应原文和平台错误。
+// Invoke 将 Core 已核验的原始参数交给测试回调，不重复解码平台结构。
+// 声明决定动作名称和版本；平台错误与部分响应可以同时返回。
 func (d fixtureAction) Invoke(i *testInstance, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
 	return i.action(ctx, to, d.value.Name(), d.value.Version(), raw)
 }

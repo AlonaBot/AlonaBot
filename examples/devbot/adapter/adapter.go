@@ -81,12 +81,15 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
-// Start 打开回环账号并登记交付入口。
+// Start 读取本账号的输出设置，再发布供 HTTP 注入使用的交付入口。
+// 绑定失败时不登记账号。交付客户端与临时文件表按实例隔离，后续注入不复用启动期限。
 func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
 	var config struct{ Output string }
 	if err := ctx.Config().Bind(&config); err != nil {
 		return nil, err
 	}
+
+	// 客户端和资源表必须同时可见，防止首条注入找到账号却没有资源表。
 	a.mu.Lock()
 	a.clients[ctx.InstanceID] = ctx.Core
 	a.files[ctx.InstanceID] = make(map[string][]byte)
@@ -180,7 +183,8 @@ func (i *Instance) SendImage(ctx context.Context, to string, s message.ImageSegm
 	return i.send(ctx, to, message.Chain{s})
 }
 
-// Echo 回传动作文本。
+// Echo 将已校验的输入原样返回，不另发消息。
+// 会话目标由调用链提供，示例不从参数中读取或改写目标身份。
 func (i *Instance) Echo(_ context.Context, _ adapter.ChatTarget, p EchoParams) (EchoResult, error) {
 	return EchoResult(p), nil
 }

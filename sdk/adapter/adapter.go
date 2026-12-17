@@ -1,11 +1,12 @@
 // Package adapter defines platform integration interfaces for adapters and standalone bots.
 //
-// [Adapter] creates account instances, [Registry] freezes declarations and dispatch,
+// [New] builds an [Adapter] from a namespace and an account start function.
+// [Registry] freezes declarations and dispatch for one Session,
 // and [PlatformFileReader] provides optional access to platform files.
 // [Editor] supports optional message editing, [CommandSynchronizer] synchronizes command menus,
 // and [Registry.WithCheck] registers read-only checks for message combinations.
 // [Core] delivers events and cursors to the host and reads outbound media.
-// Instance configuration is supplied at startup. Run connects to a
+// [Context] carries each account's startup configuration. [Run] connects to a
 // Core Session and [NewBot] runs an account directly in the host process.
 // [HTTPRegistrar] declares component HTTP routes for either mode.
 //
@@ -22,10 +23,15 @@ import (
 // Account contains the identity verified by the platform.
 type Account = adapterhost.Account
 
-// StartRequest supplies a host's account settings and opaque receive cursor.
+// StartRequest supplies one account's prepared settings and opaque receive
+// cursor to the host. Adapter implementations normally receive [Context]
+// rather than assembling a request themselves.
 type StartRequest = adapterhost.StartRequest
 
-// Core delivers events, persists cursors and reads leased media until Stop.
+// Core provides the account's event, cursor and media services.
+// EmitBatch returns one admission flag per event in order. When a managed
+// call succeeds, a false flag does not roll back its cursor. Stop receiver
+// goroutines before returning from [Instance.Stop].
 type Core = adapterhost.Core
 
 // PlatformFileReader optionally reads a platform file in chunks.
@@ -37,10 +43,16 @@ type Instance = adapterhost.Instance
 // NodesReader expands an inbound forward or reference in the same chat.
 type NodesReader = adapterhost.NodesReader
 
-// Adapter exposes the platform registry and starts account instances of type I.
+// Adapter shares one registry across a platform's accounts and creates
+// a separate instance for each successful start. The host freezes the
+// registry before starting accounts; changing it cannot retarget an active
+// session. [New] supplies both methods for ordinary adapters.
 type Adapter[I Instance] interface {
+	// Registry supplies the declarations and handlers used by the next Session.
 	Registry() *Registry[I]
-	// Start verifies the configured account and starts receiving. The Core client belongs to the instance and is valid until shutdown.
+	// Start verifies one account before returning its live instance. The
+	// startup deadline belongs to this call, not the receiver's lifetime.
+	// On failure, release any resources acquired before returning the error.
 	Start(ctx *Context) (I, error)
 }
 

@@ -50,7 +50,9 @@ func (f StandardFormat) Key() FormatKey {
 	return FormatKey{Name: string(f), Version: standardFormatVersion}
 }
 
-// Definition binds an adapter's format name and version to its Go payload type and optional display metadata.
+// Definition binds an adapter's format name and version to a Go payload type
+// and optional discovery metadata. Builder methods return a modified copy;
+// retain that copy before registering or exporting it.
 type Definition[T any] struct {
 	namespace    string
 	key          FormatKey
@@ -63,19 +65,33 @@ type Definition[T any] struct {
 //
 //	face := message.Define[Face](onebot)
 //
-// T must be a struct. The default local name is the type's snake_case name.
-// See https://alonabot.github.io/en/docs/develop/adapter.
+// ns supplies the adapter ID and must not be nil. T must be a struct. The
+// default local name is the type's snake_case name. Call [Definition.Name]
+// when several formats share a payload type or need an explicit wire name.
+//
+// See [Declare message formats].
+//
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
 func Define[T any](ns interface{ AdapterID() string }) Definition[T] {
 	return Definition[T]{namespace: ns.AdapterID()}.Name(platform.Identifier[T]()).Version(standardFormatVersion)
 }
 
-// Name sets the format's local name, without a platform prefix.
+// Name overrides the local name while retaining the namespace.
+//
+//	face := message.Define[Face](onebot).Name("face")
+//
+// Pass a name without the adapter prefix; Name adds it from the namespace.
 func (d Definition[T]) Name(name string) Definition[T] {
 	d.key.Name = d.namespace + "." + name
 	return d
 }
 
-// Version sets the format's explicitly declared protocol version.
+// Version overrides the default format version of 1.
+//
+//	face := message.Define[Face](onebot).Version(2)
+//
+// Use a nonzero version. The version contributes to format identity, so a
+// decoder for one version does not accept a segment of another.
 func (d Definition[T]) Version(version uint32) Definition[T] {
 	d.key.Version = version
 	return d
@@ -84,13 +100,20 @@ func (d Definition[T]) Version(version uint32) Definition[T] {
 // Key returns the extension format name and version.
 func (d Definition[T]) Key() FormatKey { return d.key }
 
-// Description annotates the format with usage information for discovery.
+// Description records usage information for discovery without changing the
+// format's identity or schema. An empty text omits the description.
 func (d Definition[T]) Description(text string) Definition[T] {
 	d.description = text
 	return d
 }
 
-// Example snapshots a typed payload for format discovery and validation.
+// Example serializes a representative payload for format discovery.
+//
+//	receipt := message.Define[Receipt](shop).Example(Receipt{Count: 1})
+//
+// It captures the payload at the time of the call, so later edits to example
+// do not alter it. If JSON encoding fails, [Definition.Descriptor] returns
+// that error.
 func (d Definition[T]) Example(example T) Definition[T] {
 	d.example, d.exampleError = json.Marshal(example)
 	if d.exampleError != nil {
@@ -103,6 +126,10 @@ func (d Definition[T]) Example(example T) Definition[T] {
 //
 //	receipt, segment := message.Define[Receipt](shop).Export()
 //	part := segment(Receipt{Count: 1})
+//
+// Export returns a constructor bound to the definition's current name and
+// version. Use the definition to register the format and the constructor to
+// build matching segments.
 func (d Definition[T]) Export() (Definition[T], func(T) Segment) {
 	return d, d.Segment
 }
@@ -111,7 +138,9 @@ func (d Definition[T]) Export() (Definition[T], func(T) Segment) {
 //
 //	format, err := receipt.Descriptor()
 //
-// The result retains the format identity, description and a copy of any example even on error. Schema inference and example encoding errors can both be reported.
+// The result retains the format identity, description, and a copy of any
+// example even on error. Schema inference and example encoding errors can
+// both be reported. A failed schema leaves SchemaJSON unset.
 func (d Definition[T]) Descriptor() (format MessageFormat, err error) {
 	// 1. Copy display metadata for the result, including when schema inference fails.
 	format = MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.namespace, Status: SupportSupported, Description: d.description, ExampleJSON: bytes.Clone(d.example)}
@@ -147,7 +176,9 @@ func (d Definition[T]) Segment(payload T) Segment {
 //
 //	order, err := receipt.Decode(part)
 //
-// A mismatch in the adapter, format name or version returns an error. Encoding and JSON decoding errors are also returned.
+// A non-extension segment, or a mismatch in adapter ID, format name, or
+// version, fails before decoding. Decode also returns errors recorded when
+// the segment was constructed or encountered when decoding its JSON.
 func (d Definition[T]) Decode(segment Segment) (T, error) {
 	// 1. Check the extension identity and any error saved when the segment was built.
 	var value T

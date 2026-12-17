@@ -37,12 +37,13 @@ type Hooks interface {
 	PrepareAfterSend(ctx context.Context, source router.Caller, op pb.SendOperation, edited string, target *pb.Target, chain *pb.MessageChain, parent *router.Invocation) (complete func(*pb.SendResult, *pb.ErrorInfo), release func(), err error)
 }
 
-// Service 按插件发信许可准入目标，再由注册的 Adapter 实例执行发送或编辑。
+// Service 提供受会话和实例准入约束的消息操作及平台动作。
+// 动作发现与执行分别使用 Agent 的目录策略和执行策略；真正的平台请求归注册实例执行。
 type Service struct {
 	router                 *router.Router
-	adapterActionPolicies  func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo)
-	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo
-	checkSource            func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error) // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
+	adapterActionPolicies  func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo) // 只决定一次发现的可见性。
+	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo                                             // 提交前读取执行策略，可等待可信用户确认。
+	checkSource            func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)                                      // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
 	prepareIncoming        func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
 	replyMu                sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
 	resolveReply           func(context.Context, *pb.Target) (settings.Reply, error)

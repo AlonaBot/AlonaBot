@@ -56,6 +56,7 @@ func TestMessageSummarySettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 按真实入站记录路径预置群名，使摘要检查覆盖会话目录查找，而不是测试固定文案。
 	const adapterID, instanceID, accountID = "test", "test-instance", "bot"
 	if err := store.Chat.RecordAdapterUpdate(t.Context(), "platform", instanceID, nil, []chat.AdapterObservation{{Chat: &chat.Chat{AdapterID: adapterID, ChatID: "group:7890", InstanceID: instanceID, ChatType: contractmessage.ChatNameGroup, Title: "Test group"}}}); err != nil {
 		t.Fatal(err)

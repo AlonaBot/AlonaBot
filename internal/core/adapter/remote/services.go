@@ -43,8 +43,9 @@ func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.In
 	return p.serviceRequest(ctx, caller, in, nil)
 }
 
-// serviceRequest 按当前 Session 与账号归属校验交付、游标和故障请求，再持久化状态或交付可信事件。
-// expected 非 nil 时绑定调试注入的实例身份，禁止登记平台媒体且不推进平台游标；nil 时接收 Adapter 请求。
+// serviceRequest 核对 caller 的组件和 Session 以及请求中的实例启动代次，再执行业务服务。
+// expected 非 nil 时绑定管理端已选中的注入实例，禁止登记平台媒体且不推进平台游标。
+// 过期的启动代次或已结束的请求不会更改当前实例、持久目录和游标。
 func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *wire.Inbound, expected *instance) wire.Response {
 	// 1. 身份先于载荷处理；无权调用者不会得到实例信息。
 	if caller.PluginID != p.opt.PluginID {
@@ -72,6 +73,8 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	case *pb.AdapterStatusRequest:
 		id, generation = r.InstanceId, r.InstanceGeneration
 	}
+
+	// 2. 在实例锁内核对当前登记和启动代次，防止停止或重启发生在核验与状态提交之间。
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	entry := p.instances[id]
@@ -98,7 +101,7 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		return serviceError(code, err.Error())
 	}
 
-	// 2. 仅对当前 Session 拥有的在线实例执行服务。
+	// 3. 按服务区分批量交付、显式游标更新与主动报告故障。
 	switch r := request.(type) {
 	case *pb.AdapterDeliverRequest:
 		return p.deliverUpdate(ctx, entry, r, expected != nil)
@@ -120,13 +123,16 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 	panic("unreachable adapter service")
 }
 
-// deliverUpdate 在 Process 锁内完整验证一次平台更新，再提交状态并按顺序尝试入队。
+// deliverUpdate 在调用方持有 Process 锁时验证 r 的整个事件列表，再提交观察状态并按原序尝试入队。
+// 校验或状态提交失败时不入队。提交后返回与原事件位置一一对应的接纳结果；
+// false 不回滚游标，成功也不等待 Handler 执行完成。injected 始终保留真实平台游标。
 func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.AdapterDeliverRequest, injected bool) wire.Response {
 	if len(r.Events) == 0 {
 		return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "an adapter update requires at least one event")
 	}
 
-	// 1. 验证批次；不能在这里写游标、登记资源或投递事件。
+	// 1. 先核对每条事件并计算观察结果，不登记媒体、不写游标、不入队。
+	// 这样无效的后续事件不会让前一条事件及其游标提前生效。
 	observations := make([]chat.AdapterObservation, len(r.Events))
 	for index, ev := range r.Events {
 		if err := p.validateDelivery(entry, ev, injected); err != nil {
@@ -135,7 +141,7 @@ func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.Adap
 		observations[index] = p.observeDelivery(entry, ev)
 	}
 
-	// 2. 在同一个事务中提交整批观察结果和可选游标。
+	// 2. 在同一个事务中提交整批观察与可选游标。保留 nil 的缺省语义，与显式清空区分。
 	cursor := r.UpdateCursor
 	if injected {
 		cursor = nil
@@ -144,7 +150,8 @@ func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.Adap
 		return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 	}
 
-	// 3. 游标已提交，不因某项队列拒绝而重放或中断后续投递。
+	// 3. 游标已提交；按本实例重建可信事件元数据并记录逐项接纳。
+	// 队列拒绝不回滚、不重放，也不中断后续投递；提交后进程退出仍可能丢失未入队事件。
 	admissions := make([]bool, len(r.Events))
 	for index, ev := range r.Events {
 		ev = proto.CloneOf(ev)
@@ -163,7 +170,8 @@ func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.Adap
 	return serviceResponse(&pb.AdapterDeliverResponse{Admissions: admissions})
 }
 
-// validateDelivery 核对一条入站事件的实例身份、载荷和资源；不修改事件和状态。
+// validateDelivery 对照当前实例及其冻结扩展声明验证 ev；不修改字段、不登记资源、不写持久状态。
+// injected 不接受新登记的平台文件；按事件归属校验会话、Actor、资源引用和标准载荷。
 func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool) *validate.Error {
 	invalid := func(message string) *validate.Error {
 		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: message}
@@ -172,6 +180,8 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 	if ev == nil || ev.GetAdapterId() != p.opt.AdapterID || ev.GetAdapterInstanceId() != id || ev.GetAccountId() != entry.account {
 		return invalid("adapter instance or event identity mismatch")
 	}
+
+	// 扩展载荷中的资源也必须经过与标准片段相同的入站检查，不能绕过会话归属。
 	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{
 		Chain: func(chain *pb.MessageChain, target *pb.Target) error {
 			if err := validate.IncomingChain(chain); err != nil {
@@ -234,7 +244,8 @@ func (p *Process) validateDelivery(entry *instance, ev *pb.Event, injected bool)
 	return nil
 }
 
-// observeDelivery 计算会话目录与菜单成员观察结果，不写入状态库。
+// observeDelivery 从已校验事件提取会话目录、菜单关系与机器人自身成员变化，不写状态库。
+// 普通成员进退群不更改 Bot 的身份；没有会话目标的账号事件不产生会话观察。
 func (p *Process) observeDelivery(entry *instance, ev *pb.Event) chat.AdapterObservation {
 	var observed *chat.Chat
 	if ev.Target != nil {

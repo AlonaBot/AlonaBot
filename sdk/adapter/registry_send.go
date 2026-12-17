@@ -45,7 +45,10 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	return b.sendChain(instance, ctx, target, raw, true)
 }
 
-// sendChain validates and dispatches a chain, preserving partial receipts. prepared indicates that Core handled managed resources.
+// sendChain dispatches a validated message using the instance's strongest
+// send capability. prepared distinguishes a Core chain whose managed
+// resources were already handled from a direct standalone send. An error
+// after dispatch can accompany a receipt for completed platform operations.
 func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, prepared bool) (*message.SendResult, *errcode.Error) {
 	// 1. Validate the chain and prepare typed extensions before sending anything.
 	validateChain := validate.Chain
@@ -86,7 +89,8 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		}
 	}
 
-	// 3. A physical plan takes precedence, followed by whole-chain and standalone sends.
+	// 3. Choose a single sender. Falling back after a failed plan or whole-chain
+	// attempt could duplicate operations already accepted by the platform.
 	if b.planner {
 		plan, safe := instance.(SendPlanner).SendPlan(ctx, to, chain)
 		if safe != nil {
@@ -96,6 +100,8 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 	}
 
 	if safe := sendContextError(ctx); safe != nil {
+		// Standalone callbacks use the same receipt path even on cancellation,
+		// so each input segment is still represented as not attempted.
 		if !b.chain {
 			return sendSegments(instance.(I), ctx, to, operations)
 		}
@@ -169,7 +175,10 @@ func (b *boundAdapter[I]) checkResourceStructure(chain *pb.MessageChain, target 
 }
 
 // prepareSegments validates extension payloads, including nested forwards, and returns the top-level operations ready to send.
-// Call it after format validation. With a ChainSender, standard segments are left to SendChain.
+// Call it after format validation. Whole-chain senders and planners receive
+// standard segments directly rather than using the returned closures.
+// Nested forwards are traversed for validation, not flattened into top-level
+// send operations.
 func (b *boundAdapter[I]) prepareSegments(chain message.Chain) ([]sendSegment[I], *errcode.Error) {
 	operations := make([]sendSegment[I], 0, len(chain))
 	for _, segment := range chain {

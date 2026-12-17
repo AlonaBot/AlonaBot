@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
 
+// toolPolicy 返回管理目录中的持久键、身份与声明策略，不表达目标的实时准入。
 type toolPolicy struct {
 	PluginID   string   `json:"plugin_id"`
 	Service    string   `json:"service"`
@@ -26,6 +27,7 @@ type toolPolicy struct {
 	Effect     string   `json:"effect"`
 }
 
+// toolPolicyUpdate 以原始组件 ID 和服务键定位全局覆盖；inherit 删除覆盖。
 type toolPolicyUpdate struct {
 	PluginID string `json:"plugin_id"`
 	Service  string `json:"service"`
@@ -113,8 +115,10 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 
-// checkToolPolicy 校验工具的服务标识与策略，返回可保存的持久化记录。
+// checkToolPolicy 按已安装组件角色校验策略键，将 item 转为待事务写入的全局覆盖。
+// 平台动作校验限定名和版本，不要求当前实例在线；配置策略不等于登记或执行动作。
 func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
+	// 1. 从安装记录区分 Adapter 动作和插件工具，不接受请求自行声明组件角色。
 	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
 	installed, err := s.installed(ctx, item.PluginID)
 	if err != nil {
@@ -136,6 +140,8 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 			return row, invalid("invalid tool service or unknown operation name")
 		}
 	}
+
+	// 2. 区分继承和显式授权；继承只移除全局覆盖，不改当前动作声明。
 	switch item.Policy {
 	case "inherit":
 		row.Policy = pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED

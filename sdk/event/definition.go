@@ -13,13 +13,15 @@ import (
 // Declaration describes the extension event registered by an adapter.
 type Declaration = convert.EventDeclaration
 
-// Definition binds a conversation event to a Go payload.
+// Definition describes a typed platform event that always belongs to a chat
+// session. Plugins can subscribe or rewrite its payload in chat context.
 type Definition[T any] struct {
 	rewriteEvent[*T]
 	extension[T]
 }
 
-// AccountDefinition binds an account event to a Go payload.
+// AccountDefinition describes a typed platform event that has no chat
+// session. Account handlers do not receive a chat reply target.
 type AccountDefinition[T any] struct {
 	rewriteAccount[*T]
 	extension[T]
@@ -38,8 +40,13 @@ type extension[T any] struct {
 //		return c.Reply(fmt.Sprintf("Receipt has %d entries.", e.Count))
 //	})
 //
-// T must be a struct, and version must be nonzero.
-// See https://alonabot.github.io/en/docs/reference/events.
+// T must be a struct and version must be nonzero. Use the same full name
+// and version in the adapter declaration and plugin subscription. [Definition.New]
+// requires a nonempty Session for chat events.
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
 func Chat[T any](name string, version uint32) Definition[T] {
 	base := definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
 	return Definition[T]{rewriteEvent[*T]{conversation[*T]{base}}, extension[T]{name, version, pb.EventScope_EVENT_SCOPE_CHAT}}
@@ -49,8 +56,13 @@ func Chat[T any](name string, version uint32) Definition[T] {
 //
 //	status := event.Account[LoginStatus]("shop.login_status", 1)
 //
-// T must be a struct, and version must be nonzero.
-// See https://alonabot.github.io/en/docs/reference/events.
+// T must be a struct and version must be nonzero. Use the same full name
+// and version in the adapter declaration and plugin subscription. An account
+// event must leave Session empty.
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
 func Account[T any](name string, version uint32) AccountDefinition[T] {
 	base := definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
 	return AccountDefinition[T]{rewriteAccount[*T]{accountEvent[*T]{base}}, extension[T]{name, version, pb.EventScope_EVENT_SCOPE_ACCOUNT}}
@@ -59,6 +71,9 @@ func Account[T any](name string, version uint32) AccountDefinition[T] {
 // Declaration builds the event declaration used by the adapter registry.
 //
 //	declaration := receipt.Declaration()
+//
+// The declaration retains the selected scope and the payload schema inferred
+// from T. Register it on the adapter before emitting events of this type.
 func (d extension[T]) Declaration() Declaration {
 	return convert.DeclareEvent[T](d.name, d.version, d.scope)
 }
@@ -67,7 +82,10 @@ func (d extension[T]) Declaration() Declaration {
 //
 //	incoming, err := receipt.New(base, Receipt{Count: 1})
 //
-// An encoding failure returns the original error with the event name.
+// base must have a nonempty Session for a chat definition and no Session for
+// an account definition. New keeps its source fields in the shallow copy and
+// replaces Type and Payload. It returns no event on scope mismatch or on a
+// JSON encoding failure, and does not dispatch the resulting event.
 func (d extension[T]) New(base message.Event, payload T) (*message.Event, error) {
 	// 1. Check the declared scope and encode before changing the event copy.
 	if (d.scope == pb.EventScope_EVENT_SCOPE_CHAT) != (base.Session != "") {
@@ -88,7 +106,9 @@ func (d extension[T]) New(base message.Event, payload T) (*message.Event, error)
 //
 //	payload, err := receipt.Decode(incoming)
 //
-// It returns an error if incoming has the wrong event name, version, or JSON payload.
+// Decode rejects nil events, mismatched scopes or names, and absent or
+// mismatched versioned payloads. A JSON decoding error returns the partially
+// decoded value and the error; do not use the value unless the error is nil.
 func (d extension[T]) Decode(event *message.Event) (T, error) {
 	// 1. Verify that the event identity and envelope match the declaration.
 	var value T

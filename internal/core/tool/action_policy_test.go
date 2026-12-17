@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
+// activeAgentFixture 只为授权路径提供一个已连接身份；测试不把目录调用转给真实平台。
 type activeAgentFixture struct {
 	router.Plugin // 本测试只通过真实目录查找身份与激活状态，未派发任何回调。
 	id            string
@@ -36,7 +37,8 @@ func (p activeAgentFixture) Messages() *i18n.Catalog { return nil }
 // DefaultLocale 返回夹具未设置的账号语言。
 func (p activeAgentFixture) DefaultLocale() string { return "" }
 
-// TestAdapterActionAuthorizationAcrossProfiles 验证发现和执行使用同一键，同时隔离目标、版本与撤权。
+// TestAdapterActionAuthorizationAcrossProfiles 用真实状态库验证目标 Profile 与版本隔离，
+// 并在确认回调中撤权，证明一次确认不能带过最新策略。
 func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	store, err := state.Open(ctx, t.TempDir())

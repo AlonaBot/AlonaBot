@@ -8,7 +8,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-// AdapterEntry 返回 Adapter 具体实现所属的包路径。
+// AdapterEntry 返回组件工程的入口包路径，供宿主定位清单和配置资源。
+// SDK 建造者的具体类型属于公共包，必须优先取构造时记录的调用方；
+// 自定义实现没有入口标记时，才从具体值或指针指向的类型取得包路径。
 func AdapterEntry(owner any) string {
 	if source, ok := owner.(interface{ pluginEntry() string }); ok {
 		return source.pluginEntry()
@@ -50,7 +52,9 @@ func (Access[R]) runner() R {
 	return r
 }
 
-// Entrypoints 按 SDK 类型取得启动入口，无需构造组件或登记全局回调。
+// Entrypoints 从 SDK 类型的零值取得无状态启动入口，不构造业务组件。
+// T 的零值必须能调用 runner。若方法由嵌入值提升，应传值类型：
+// 空指针接收者会在进入方法前因解引用失败。
 func Entrypoints[T Source[R], R any]() R {
 	var source T
 	return source.runner()

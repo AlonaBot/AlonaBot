@@ -4,7 +4,9 @@
 //
 // # 包的组成
 //
-// [Chat] 是目录条目，[Store.Get] 和 [Store.List] 提供查询。[Store.RecordAdapterUpdate] 保存事件关联状态及可选游标。
+// [Chat] 是目录条目，[Store.Get] 和 [Store.List] 提供查询。
+// [Store.RecordAdapterUpdate] 原子保存同一平台更新的观察及可选游标，不负责内存事件队列；
+// [Store.PutAdapterCursor] 处理没有事件的显式游标更新。
 // [CommandMenuAccount]、[CommandMenuChat] 和 [CommandMenuPosition] 记录菜单模式、账号关系与位置归属。
 package chat
 

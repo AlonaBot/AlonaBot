@@ -11,7 +11,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// DescribeMessage 读取本次运行所属 REGISTER 声明及实例能力快照。
+// DescribeMessage 返回本次运行所属 REGISTER 声明的出站格式与实例能力快照。
+// 只接收的扩展由 Discover 保留，但不会进入出站目录；旧 Session 或上下文结束时不返回旧能力。
 func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription, *pb.ErrorInfo) {
 	// 1. 在状态锁下核对所属 Session，读取一致的注册与实例能力快照。
 	if err := ctx.Err(); err != nil {
@@ -49,6 +50,7 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 		}
 		description.Formats = append(description.Formats, format)
 	}
+	// 扩展解码可独立于发送存在；出站提示不能把只接收的格式发布为可发送。
 	for _, e := range descriptor.GetExtensions() {
 		if !e.Outbound {
 			continue

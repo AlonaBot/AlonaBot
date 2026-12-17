@@ -21,7 +21,9 @@ func sendSegments[I Instance](instance I, ctx context.Context, to string, operat
 	return executeSendPlan(ctx, to, plan)
 }
 
-// executeSendPlan records partial results and marks remaining operations on the first failed operation.
+// executeSendPlan runs a validated plan in order, records all attempted
+// operations, and returns the stopping error with the aggregate receipt.
+// Callers must supply non-nil callbacks whose indexes cover the input chain.
 func executeSendPlan(ctx context.Context, to string, operations []SendOperation) (*message.SendResult, *errcode.Error) {
 	receipt := NewReceipt(to)
 	var acceptedAt time.Time
@@ -39,6 +41,8 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			break
 		}
 
+		// 2. Execute one operation and collect its send-level metadata. Some
+		// platforms confirm message IDs without itemizing the partial result.
 		result, safe := operation.Execute(ctx)
 		parts := segmentParts(result)
 		if result != nil {
@@ -67,7 +71,9 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			}
 		}
 
-		// 2. Record the platform's results against this segment. Attach a separately returned error only when the parts contain no error of their own.
+		// 3. Attach each result to the operation's original input positions.
+		// Preserve part-specific errors instead of overwriting them with a
+		// broader error returned by the callback.
 		if safe != nil && !slices.ContainsFunc(parts, func(part message.PartResult) bool { return part.Error != nil }) {
 			for i := range parts {
 				if parts[i].Status == message.PartRejected || parts[i].Status == message.PartUnknown {
@@ -94,7 +100,8 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			continue
 		}
 
-		// 3. Mark the remaining segments unattempted and keep the failure that stopped the loop.
+		// 4. Keep the stopping error and record the remaining operations as
+		// unattempted, without running their callbacks.
 		firstError = safe
 		for next := index + 1; next < len(operations); next++ {
 			receipt.MarkNotAttempted(operations[next].SegmentIndexes)
@@ -102,7 +109,8 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 		break
 	}
 
-	// Finalize the receipt with any IDs confirmed only at the send level and the first primary ID.
+	// Merge IDs confirmed only at the send level without treating their
+	// individual operations as accepted.
 	result, safe := receipt.Result(acceptedAt, capabilities)
 	for _, id := range confirmedPartialIDs {
 		if !slices.Contains(result.PlatformMessageIDs, id) {
@@ -121,7 +129,10 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 	return result, safe
 }
 
-// segmentParts returns the platform's operation details, or represents a send without details as one operation. A partial send has an unknown operation status and may still carry confirmed IDs.
+// segmentParts returns a shallow copy of detailed receipts, or describes
+// a result without details as one operation. A nil result is rejected. A
+// partial result has an unknown operation status but may confirm message IDs;
+// an accepted result without IDs remains accepted.
 func segmentParts(result *message.SendResult) []message.PartResult {
 	if result == nil {
 		return []message.PartResult{{Status: message.PartRejected}}

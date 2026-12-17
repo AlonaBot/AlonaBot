@@ -191,6 +191,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.mux.HandleResult(wire.ServiceEdit, messages.Edit)
 	a.mux.HandleResult(wire.ServiceDelete, messages.Delete)
 	a.mux.Handle(wire.ServiceAction, messages.Action)
+	// 发现与调用复用同一消息服务，先核对调用者和目标，再使用 Adapter 冻结声明。
 	a.mux.Handle(wire.ServiceAdapterDiscover, messages.Discover)
 	a.mux.Handle(wire.ServiceReadNodes, messages.ReadNodes)
 	a.mux.Handle(wire.ServiceDescribeMessage, messages.DescribeMessage)
@@ -208,6 +209,8 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
 	a.tools.Register(a.mux)
+
+	// 管理目录在查询时读取已激活声明；发现与执行分别接入策略，避免沿用目录快照授权。
 	a.tools.SetAdapterDescriptors(func(id string) *pb.AdapterDescriptor { return a.runtime.Descriptor(id) })
 	a.messages.SetAdapterActionPolicy(a.tools.AdapterActionPolicies, a.tools.AuthorizeAdapterAction)
 	a.pubsub = pubsub.New(pubsub.Options{QueueEvents: v.BusQueueEvents, QueueBytes: v.BusQueueBytes, Metrics: a.metrics, AcquireActivity: acquireActivity})

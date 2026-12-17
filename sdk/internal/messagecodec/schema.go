@@ -18,13 +18,17 @@ func Schema[T any]() (*jsonschema.Schema, error) {
 	return inferSchema[T](false)
 }
 
-// ResultSchema preserves explicitly opaque platform response fields. Inputs and
-// message resources still reject types with unrecognized custom JSON codecs.
+// ResultSchema derives an action result schema without assuming the structure
+// of json.RawMessage fields supplied by the platform. It accepts json.Number
+// represented as a JSON number or a quoted numeric value. Unknown custom
+// codecs still fail because their wire representations cannot be inferred.
 func ResultSchema[T any]() (*jsonschema.Schema, error) {
 	return inferSchema[T](true)
 }
 
-// inferSchema projects Go types onto the wire, retaining JSON response bodies where allowed.
+// inferSchema matches JSON-visible fields to their wire representation.
+// When result is true it allows opaque response JSON; inputs keep schema
+// checks so resource-bearing fields cannot be hidden in arbitrary data.
 func inferSchema[T any](result bool) (*jsonschema.Schema, error) {
 	types, chain, err := resourceSchemas()
 	if err != nil {

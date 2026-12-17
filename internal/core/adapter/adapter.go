@@ -41,16 +41,17 @@ type Instance interface {
 	Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo)
 }
 
-// Registry 并发安全地按实例 ID 保存 Adapter 实例；使用 NewRegistry 创建。
+// Registry 并发安全地保存 Adapter 实例及 Core 进程内的登记代次；使用 NewRegistry 创建。
+// 实例 ID 允许在停用后复用，登记代次不复用，因此发现得到的旧目录不会绑定到后来启用的账号。
 type Registry struct {
 	Archive interface {
 		Receive(context.Context, *pb.Event)
 		Sent(context.Context, *pb.Target, *pb.MessageChain, *pb.SendResult, string, string)
 		Delete(context.Context, *pb.Target, []string)
 	} // 装配时可选绑定，实例运行期间只读。
-	mu        sync.RWMutex // 保护 instances 与 defaults；不在锁内调用平台操作
-	epochs    map[string]uint64
-	nextEpoch uint64 // 在同一次 Core 生命周期内不复用旧登记号。
+	mu        sync.RWMutex      // 保护登记、代次和缺省选择，只在锁内访问本地状态。
+	epochs    map[string]uint64 // 仅保存当前仍登记的实例代次。
+	nextEpoch uint64            // 在同一次 Core 生命周期内不复用旧登记号。
 	instances map[string]Instance
 	defaults  map[string]string
 }
@@ -60,7 +61,7 @@ func NewRegistry() *Registry {
 	return &Registry{instances: make(map[string]Instance), epochs: make(map[string]uint64)}
 }
 
-// Add 注册实例；重复的 instance_id 返回错误，原实例保持不变。
+// Add 注册 in 并分配新的登记代次。实例已登记时返回错误，保留原实例和代次。
 func (r *Registry) Add(in Instance) error {
 	id := in.InstanceID()
 	r.mu.Lock()

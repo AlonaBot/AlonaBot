@@ -14,6 +14,8 @@ type definitionKey struct {
 	name    string
 	version uint32
 }
+
+// segmentDirection 区分收发校验；零值仅遍历资源，不额外限制声明方向。
 type segmentDirection uint8
 
 const (
@@ -21,6 +23,7 @@ const (
 	outboundSegment
 )
 
+// extensionDefinition 把收发方向和同一版本的载荷结构放在一起，避免跨版本借用能力。
 type extensionDefinition struct {
 	schema            *ExtensionSchema
 	inbound, outbound bool
@@ -49,7 +52,9 @@ type ResourceVisitor struct {
 	direction segmentDirection
 }
 
-// CompileDefinitions 从同一注册描述编译扩展格式与扩展事件。
+// CompileDefinitions 从同一次注册中编译格式、方向和事件作用域。
+// 调用方应先执行注册校验。任一 Schema 解析失败时不返回部分结果；
+// 应让已入队事件持有原快照，避免重连后的同名格式改变旧载荷的解释。
 func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) {
 	d := &Definitions{adapterID: descriptor.GetAdapterId(), extensions: make(map[definitionKey]extensionDefinition), events: make(map[string]eventDefinition)}
 	for _, extension := range descriptor.GetExtensions() {
@@ -232,7 +237,8 @@ func (d *Definitions) NeedsPreparation(chain *pb.MessageChain, target *pb.Target
 	return needed, err
 }
 
-// CheckExtension 校验指定格式是否允许发送并核对完整载荷。
+// CheckExtension 按名称和精确版本校验出站扩展及其完整 JSON 载荷。
+// 未声明和只收格式都返回 UNSUPPORTED；支持该方向也不保证平台已接受消息。
 func (d *Definitions) CheckExtension(name string, version uint32, raw string) error {
 	if d == nil {
 		return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "adapter extension is not declared"}
@@ -385,7 +391,9 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 	return after, nil
 }
 
-// WalkEvent 校验并改写标准事件与扩展事件的全部资源，始终使用此接收快照。
+// WalkEvent 按接收时的冻结定义检查入站事件并原地改写资源。
+// 会话扩展必须带目标，账号扩展不能携带会话目标。返回错误时不回滚已经
+// 执行的访问回调，调用方不得继续投递这个事件。
 func (d *Definitions) WalkEvent(ev *pb.Event, visit ResourceVisitor) error {
 	visit.direction = inboundSegment
 	payload := ev.GetEventPayload()

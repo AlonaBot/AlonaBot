@@ -10,7 +10,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 )
 
-// ActionResult distinguishes no body, a typed zero and platform JSON.
+// ActionResult distinguishes a missing body (a nil pointer) from a typed
+// zero value. A nonempty Raw is authoritative on the wire; the handler
+// must supply a complete response, not just the fields missing from Value.
 type ActionResult[R any] struct {
 	Value R
 	Raw   json.RawMessage
@@ -23,7 +25,10 @@ type ActionBinding[I any] struct {
 	call         func(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
-// BindAction erases the payload types only after the public scope-specific method has checked them.
+// BindAction retains the instance type while erasing the checked payload
+// types for the dispatch table. A missing handler records a freeze error
+// without creating a callable binding. For valid handlers, a typed safe
+// error and a partial response may cross the wire together.
 func BindAction[I, P, R any](declaration convert.ActionDeclaration, missing bool, handler func(I, context.Context, string, P) (*ActionResult[R], error)) ActionBinding[I] {
 	binding := ActionBinding[I]{declaration: declaration}
 	if missing {
@@ -36,13 +41,16 @@ func BindAction[I, P, R any](declaration convert.ActionDeclaration, missing bool
 		if err := json.Unmarshal(raw, &params); err != nil {
 			return nil, errcode.InvalidArgument.New(err.Error())
 		}
+
+		// 2. Keep platform diagnostics local unless the handler explicitly
+		// returned a safe SDK error. This does not discard the response body.
 		result, err := handler(instance, ctx, to, params)
 		var safe *errcode.Error
 		if err != nil && !errors.As(err, &safe) {
 			safe = errcode.Internal.New("platform action failed")
 		}
 
-		// 2. Prefer the original response. A nil result means no body, not an encoded zero.
+		// 3. Prefer the original response. A nil result means no body, not an encoded zero.
 		if result == nil {
 			return nil, safe
 		}
@@ -66,7 +74,9 @@ func (b ActionBinding[I]) Declaration() (convert.ActionDeclaration, error) {
 	return b.declaration, b.bindingError
 }
 
-// Invoke dispatches to the frozen handler.
+// Invoke dispatches with the instance and destination selected by the host.
+// Call only after Declaration has returned no error. It does not repeat
+// Core's authorization checks or infer a target from the payload.
 func (b ActionBinding[I]) Invoke(i I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
 	return b.call(i, ctx, to, raw)
 }

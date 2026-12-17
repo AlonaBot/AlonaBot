@@ -30,7 +30,8 @@ type InvokeOptions struct {
 	DefaultLocale      func() string // 每次确认读取当前 Core 设置
 }
 
-// RegisterInvoke 注册工具调用与操作确认，并接入确认按钮的点击处理。
+// RegisterInvoke 在服务发布前注册工具调用与操作确认，并接入确认按钮的点击处理。
+// 普通工具与平台动作共用一个等待表，使按钮权限、父调用取消与期限无需另建一套。
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation)}
 	opt.Buttons.OnConfirm(i.clicked)

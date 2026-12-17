@@ -31,14 +31,15 @@ func (s *Store) AdapterCursor(ctx context.Context, instanceID string) ([]byte, e
 	return row.Cursor, err
 }
 
-// AdapterObservation 保存单条入站事件的会话目录、菜单及 Bot 成员身份变化。
+// AdapterObservation 保存一条已验证事件产生的待提交会话、菜单与 Bot 成员变更。
 type AdapterObservation struct {
-	Chat       *Chat
-	Menu       *CommandMenuChat
-	Membership *bool // nil 表示没有成员变化。
+	Chat       *Chat            // nil 表示当前事件不更新会话目录。
+	Menu       *CommandMenuChat // nil 表示当前事件不更新菜单关系。
+	Membership *bool            // 与 Menu 一起保存；nil 保留原 Bot 成员身份。
 }
 
-// PutAdapterCursor 显式保存游标，即使它为空。
+// PutAdapterCursor 为 instanceID 显式保存 pluginID 的接收游标，不记录新事件。
+// nil 与空切片都清空已有游标；保留原值的调用应通过 RecordAdapterUpdate 省略游标。
 func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID string, cursor []byte) error {
 	if cursor == nil {
 		cursor = []byte{}
@@ -46,10 +47,13 @@ func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID strin
 	return s.RecordAdapterUpdate(ctx, pluginID, instanceID, cursor, nil)
 }
 
-// RecordAdapterUpdate 在同一事务中按顺序处理观察结果和游标。nil 游标保持原值。
+// RecordAdapterUpdate 在同一事务内按输入顺序为 instanceID 写入 observations 与可选游标。
+// cursor 为 nil 时保留原值，非 nil 空切片清空。任何写入失败会回滚整个事务；
+// 观察失败附带从零开始的事件下标。此方法不投递事件，调用方只在提交成功后入队。
 func (s *Store) RecordAdapterUpdate(ctx context.Context, pluginID, instanceID string, cursor []byte, observations []AdapterObservation) error {
 	now := time.Now().UTC()
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
+		// 游标与观察共用事务；提前写入的游标也会随晚发生的观察错误一起回滚。
 		if cursor != nil {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err

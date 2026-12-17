@@ -103,7 +103,9 @@ func (o *builder) platform(id string) *testPlatform {
 	return p
 }
 
-// Adapter 选择缺省平台并在 Start 时解析测试使用的平台定义或声明。
+// Adapter 选择套件的缺省平台，按登记顺序在 Start 时装配定义。
+// 同一平台再次调用会重设描述和消息格式；传入未知定义时，Start 使测试失败。
+// 需要保留收发方向与原生编解码的格式应传入消息注册项。
 func (o *builder) Adapter(id string, definitions ...any) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {
 		o.adapterID = id
@@ -140,7 +142,9 @@ func (o *builder) AdminOn(adapterID, userID string) *builder {
 	return o
 }
 
-// Action 在 Start 时绑定平台动作定义，响应由 Operations 的 Action 回调提供。
+// Action 根据定义的完整名称将动作登记到所属平台，而不是最近选择的平台。
+// Start 时复用生产注册校验，缺少平台前缀会使测试失败。实际响应由
+// Operations 的 Action 回调提供，不会连接真实平台。
 func (o *builder) Action(definition adapter.ActionDefinition) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {
 		d := definition.Declaration()

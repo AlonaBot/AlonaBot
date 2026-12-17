@@ -13,8 +13,14 @@ type EmitOption = adapteremit.Option
 //
 //	admitted, err := core.Emit(ctx, incoming, adapter.Cursor(next))
 //
-// Pass nil or an empty byte slice to clear the cursor. Omit Cursor to keep it.
-// See https://alonabot.github.io/en/docs/develop/adapter.
+// Cursor copies value. Pass nil or an empty byte slice to clear the saved
+// cursor, or omit the option to preserve it. If several Cursor options are
+// present, the last supplied value wins. For an update with no events, use
+// [Core.SaveCursor] instead.
+//
+// See [Resume reception].
+//
+// [Resume reception]: https://alonabot.github.io/en/docs/develop/adapter#resume-reception
 func Cursor(value []byte) EmitOption { return adapteremit.WithCursor(value) }
 
 // MessageCreated builds the standard event for a new message.
@@ -23,8 +29,9 @@ func Cursor(value []byte) EmitOption { return adapteremit.WithCursor(value) }
 //		PlatformMessageID: "42", Chain: message.Chain{message.Text("Hello")},
 //	})
 //
-// It replaces Type and Payload in a shallow copy of base. Set the instance and
-// chat fields required by [Core.Emit]. Use [message.SID] for Session.
+// It replaces Type and Payload in a shallow copy of base; it does not
+// validate or submit the event. Supply a valid chat Session from [message.SID]
+// or [ChatEvent.Base]; [Core.Emit] binds and checks the emitting instance.
 func MessageCreated(base message.Event, payload message.CreatedPayload) *message.Event {
 	base.Type = event.MessageCreatedName
 	base.Payload = &payload

@@ -158,7 +158,8 @@ func TestToolPolicyIdentities(t *testing.T) {
 	}
 }
 
-// TestAdapterActionPoliciesAcrossProfiles 验证同一版本化操作可经管理 API 独立设置全局和 Profile 策略。
+// TestAdapterActionPoliciesAcrossProfiles 通过已认证的管理 HTTP 请求验证全局与 Profile 独立写入，
+// 并锁定同名多版本的默认值和错误命名空间的拒绝行为。
 func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()

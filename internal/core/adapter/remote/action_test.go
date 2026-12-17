@@ -181,7 +181,8 @@ func TestBoundPlatformAction(t *testing.T) {
 		assertActionDelta(t, "two", beforeTwo, 1)
 	})
 
-	// 4. 目录沿用父调用边界。即使重建后的平台、实例名、账号都没变，旧目录也不能再提交。
+	// 4. 目录不能枚举未准入的账号和会话。停用再启动时即使平台、实例名、账号相同，
+	// 旧目录的登记代次也不能提交动作；发现新代次后用实际平台调用计数验证执行。
 	t.Run("discovery pins one live account", func(t *testing.T) {
 		const pluginID = "discovery-caller"
 		if err := store.Component.AddInstall(ctx, component.Install{PluginID: pluginID, Role: component.RolePlugin, BuildDigest: []byte{2}}); err != nil {
@@ -228,6 +229,7 @@ func TestBoundPlatformAction(t *testing.T) {
 				t.Fatalf("echo metadata: %v", spec)
 			}
 		}
+		// 按账号发现仍列出会话动作的注册事实，但不把它标成当前可执行。
 		account := discover(&pb.AdapterDiscoverRequest{AdapterInstanceId: "one"})
 		for _, a := range account.Actions {
 			if a.Declaration.Scope == pb.ActionScope_ACTION_SCOPE_CHAT && a.Availability != pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED {

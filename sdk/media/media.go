@@ -77,8 +77,11 @@ import (
 // fails here with [errcode.NotFound] instead of on the first Read. Media the
 // platform cannot serve fails with [errcode.Unsupported].
 //
-// The reader keeps using ctx: once ctx is done, Read returns its error. The
-// caller must close the reader; closing it leaves the token valid.
+// The reader keeps using ctx. Cancellation stops reads even with bytes
+// buffered. A malformed response range fails with [errcode.ProtocolError]
+// instead of letting the reader skip bytes or repeat an offset. Use the
+// reader sequentially and close it when finished. Closing it leaves the
+// token valid and makes subsequent reads return [io.ErrClosedPipe].
 func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	if src.InlineBase64 != "" || src.HTTPSURL != "" || src.PlatformFile != "" || (src.Incoming != nil && src.MediaRef != "") {
 		return nil, errcode.InvalidArgument.New("media source must contain only an incoming or media_ref token")
@@ -93,7 +96,9 @@ func Open(ctx context.Context, src message.MediaSource) (io.ReadCloser, error) {
 	return mediareader.Open(ctx, token, readChunk)
 }
 
-// readChunk reads plugin-side media through the authorized invocation session.
+// readChunk requests an authorized byte range through the active plugin
+// invocation. The shared reader, not this transport call, checks whether
+// the returned offset, data length and end marker are consistent.
 func readChunk(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
 	result, err := registry.Proto[*pb.ReadRequest, *pb.ReadResponse](wire.ServiceMediaRead).Call(ctx, &pb.ReadRequest{Token: token, Offset: offset, Length: length})
 	return result.GetData(), result.GetNextOffset(), result.GetEof(), err

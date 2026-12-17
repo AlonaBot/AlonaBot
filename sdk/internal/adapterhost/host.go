@@ -22,30 +22,52 @@ type Account struct {
 	Username    string // Addressable username, if the platform supplies one.
 }
 
-// StartRequest carries instance settings and the last opaque receive cursor stored by Core.
+// StartRequest carries the prepared account settings and receive position.
+//
+//	var account struct{ Token string }
+//	if err := req.Config.Bind(&account); err != nil {
+//		return nil, err
+//	}
+//
+// Config is the schema-backed snapshot for this account at startup, not
+// the component's plugin settings or a caller's profile. ConfigJSON can
+// also contain undeclared fields. Changing the raw bytes does not update
+// Config. Neither representation redacts credentials.
+//
+// See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type StartRequest struct {
-	InstanceID string
-	ConfigJSON []byte // Includes undeclared keys and may contain credentials.
-	Cursor     []byte
+	InstanceID string        // Configured instance name, not the platform account ID.
+	ConfigJSON []byte        // Includes undeclared keys and may contain credentials.
+	Cursor     []byte        // Opaque receive position; may be empty on first start.
 	DataDir    string        // Working directory shared by this adapter process.
-	Config     config.Config // Read-only snapshot of this instance's declared account fields.
+	Config     config.Config // Read-only; no declared fields without an account schema.
 }
 
-// Core connects one adapter instance to its host.
+// Core connects one verified account to the host that started it.
 //
-//	accepted, err := core.Emit(ctx, incoming, Cursor(cursor))
+//	accepted, err := core.Emit(ctx, incoming, adapter.Cursor(cursor))
 //
-// Use the client passed to Adapter.Start. Keep processing on a nil error even
-// when accepted is false, since Core has already advanced the receive cursor.
+// Use the client supplied to Start for this account only. A successful
+// managed delivery commits any supplied cursor before queue admission;
+// a false flag is not an instruction to replay the event. Standalone bots
+// instead invoke the configured callbacks before saving a cursor.
+//
+// See [Resume reception].
+//
+// [Resume reception]: https://alonabot.github.io/en/docs/develop/adapter#resume-reception
 type Core interface {
 	// Emit submits a single event using the same protocol as EmitBatch.
 	Emit(ctx context.Context, ev *message.Event, options ...EmitOption) (bool, error)
 	// EmitBatch submits the ordered events from a single platform update.
 	//
-	//	admissions, err := core.EmitBatch(ctx, incoming, Cursor(cursor))
+	//	admissions, err := core.EmitBatch(ctx, events, adapter.Cursor(cursor))
 	//
 	// The SDK fills the adapter, instance, account and actor instance IDs.
-	// A supplied SID must name the instance. The Core commits the entire
+	// A supplied SID must name the instance. An omitted cursor leaves the
+	// resume position unchanged; an explicitly empty cursor clears it.
+	// Core commits the observations and cursor for the entire
 	// update before trying to enqueue its events. A false admission does
 	// not undo the cursor commit and must not cause a replay. A standalone
 	// Bot commits the cursor only after all callbacks succeed.

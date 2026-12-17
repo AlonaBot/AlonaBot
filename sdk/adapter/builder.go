@@ -15,20 +15,37 @@ import (
 // entryAccess preserves the entry package for ordinary builds and CLI resource overlays.
 type entryAccess = inproc.Access[struct{}]
 
-// Builder collects one platform's declarations and creates independent account instances.
+// Builder owns the declarations and account factory for one platform.
+// Its registration methods mutate the same registry and return the receiver
+// for chaining. Register before launch. An active session uses a frozen
+// snapshot, not the builder's evolving state.
 type Builder[I Instance] struct {
 	entryAccess
 	registry *Registry[I]
 	start    func(*Context) (I, error)
 }
 
-// New infers the platform's instance type from its start function.
+// New constructs a platform and infers the instance type from start.
 //
 //	platform := adapter.New(shop, Start).Use(Group, Media)
 //
-// Supply at most one metadata value for ordinary builds. Register modules before
-// running the component. Merely importing a definition package starts no process.
+// For a component with an explicit registry constructor:
+//
+//	func New() adapter.Adapter[*instance] {
+//		return adapter.New(shop, Start).Use(Group, Media)
+//	}
+//
+// Call New from the entry package so resource binding can identify it.
+// Supply at most one metadata value for an ordinary build. A nil start or
+// invalid registration is reported when the registry is frozen. Importing
+// a shared definition package does not start any account.
+//
+// See [Adapter and Instance interfaces].
+//
+// [Adapter and Instance interfaces]: https://alonabot.github.io/en/docs/develop/adapter#adapter-and-instance-interfaces
 func New[I Instance](platform Namespace, start func(*Context) (I, error), metadata ...component.Metadata) *Builder[I] {
+	// A generic builder's concrete type lives in the SDK. Bind resources to
+	// the calling component instead of looking them up in the SDK package.
 	pc, _, _, _ := runtime.Caller(1)
 	entry, _ := inproc.RuntimeFunctionParts(runtime.FuncForPC(pc).Name())
 	r := NewRegistry[I](platform.AdapterID(), metadata...)
@@ -38,9 +55,16 @@ func New[I Instance](platform Namespace, start func(*Context) (I, error), metada
 	return &Builder[I]{entryAccess: inproc.NewAccess[struct{}](entry), registry: r, start: start}
 }
 
-// Use runs modules in declaration order on this platform's registry.
+// Use invokes each module synchronously against the shared registry.
 //
-//	platform.Use(Group, Friend, Media)
+//	platform.Use(Group, Media)
+//
+// The order is the argument order. A nil module records a registration
+// error; later modules still run so startup can report other errors too.
+//
+// See [Adapter and Instance interfaces].
+//
+// [Adapter and Instance interfaces]: https://alonabot.github.io/en/docs/develop/adapter#adapter-and-instance-interfaces
 func (b *Builder[I]) Use(modules ...func(*Registry[I])) *Builder[I] {
 	for _, register := range modules {
 		if register == nil {
@@ -54,25 +78,59 @@ func (b *Builder[I]) Use(modules ...func(*Registry[I])) *Builder[I] {
 	return b
 }
 
-// Actions binds platform operations directly on a small adapter.
+// Actions registers instance-bound handlers without a separate module.
+//
+//	platform.Actions(inspect.Handle((*instance).inspect))
+//
+// Bindings must use this builder's instance type. The registry checks
+// duplicate names and versions before starting the first account.
+//
+// See [Declare and discover an action].
+//
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (b *Builder[I]) Actions(bindings ...ActionBinding[I]) *Builder[I] {
 	b.registry.Actions(bindings...)
 	return b
 }
 
-// Messages registers extension formats directly without a separate module.
+// Messages declares extension formats and their supported directions.
+//
+//	platform.Messages(receipt.Directions(true, false))
+//
+// A receive-only format needs no sender. For a standalone sender, bind
+// the method to the same instance type used by the builder.
+//
+// See [Declare message formats].
+//
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
 func (b *Builder[I]) Messages(bindings ...message.Registration) *Builder[I] {
 	b.registry.Messages(bindings...)
 	return b
 }
 
-// Events registers the event types this adapter can emit.
+// Events registers the extension events this platform can emit.
+//
+//	platform.Events(event.Chat[Receipt]("shop.receipt", 1))
+//
+// Register at most one version for each qualified event name.
+//
+// See [Platform-specific events and segments].
+//
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
 func (b *Builder[I]) Events(definitions ...EventDefinition) *Builder[I] {
 	b.registry.Events(definitions...)
 	return b
 }
 
-// Permissions declares platform permissions and their implications.
+// Permissions declares platform roles and the permissions they imply.
+//
+//	platform.Permissions(permission.Platform("shop.moderator").Implies(permission.ChatAdmin))
+//
+// Declaring a role does not assign it to a sender or change Agent policy.
+//
+// See [Platform permissions].
+//
+// [Platform permissions]: https://alonabot.github.io/en/docs/develop/adapter#platform-permissions
 func (b *Builder[I]) Permissions(definitions ...PermissionDefinition) *Builder[I] {
 	b.registry.Permissions(definitions...)
 	return b
@@ -81,7 +139,10 @@ func (b *Builder[I]) Permissions(definitions ...PermissionDefinition) *Builder[I
 // Registry returns the declarations shared by all instances of this platform.
 func (b *Builder[I]) Registry() *Registry[I] { return b.registry }
 
-// Start verifies the configured account and starts one instance.
+// Start invokes the supplied factory for one prepared account.
+// The host owns ctx and its startup deadline. A missing factory returns
+// the zero instance and an error; otherwise the factory's result and
+// error are returned unchanged.
 func (b *Builder[I]) Start(ctx *Context) (I, error) {
 	if b.start == nil {
 		var zero I
@@ -90,20 +151,31 @@ func (b *Builder[I]) Start(ctx *Context) (I, error) {
 	return b.start(ctx)
 }
 
-// Run connects the configured adapter to Core until shutdown.
+// Run serves this adapter on a Core Session until shutdown.
 //
 //	return adapter.New(shop, Start).Use(Group, Media).Run()
+//
+// This is the method form of [Run], with the same CLI resource and error
+// requirements. It does not create a standalone in-process bot.
+//
+// See [Run].
+//
+// [Run]: https://alonabot.github.io/en/docs/develop/adapter#run
 func (b *Builder[I]) Run() error { return Run(b) }
 
-// Run starts a standalone process for an adapter with its bound CLI resources.
+// Run serves a standalone adapter process using its bound CLI resources.
 //
 //	if err := adapter.Run(telegram.New()); err != nil {
-//	    log.Fatal(err)
+//		log.Fatal(err)
 //	}
 //
 // Missing resources, invalid declarations, startup failures and unexpected
-// disconnects are returned to the caller. To run a single account independently
-// of Core use NewBot instead.
+// disconnects are returned to the caller. To run one account independently
+// of a Core Session, use [NewBot] instead.
+//
+// See [Run].
+//
+// [Run]: https://alonabot.github.io/en/docs/develop/adapter#run
 func Run[I Instance](a Adapter[I]) error {
 	binding, ok := componentresources.Standalone()
 	if !ok {

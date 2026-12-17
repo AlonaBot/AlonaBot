@@ -2,6 +2,8 @@ package adapter
 
 import "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 
-// Editor optionally edits a message on an adapter instance. Preserve the platform receipt even when an error accompanies it.
-// An instance without Editor returns [errcode.Unsupported] when Core requests an edit.
+// Editor optionally changes a platform message within an authorized SID.
+// Preserve the platform receipt when an error accompanies an accepted part.
+// If the instance does not implement Editor, the SDK returns Unsupported
+// when Core requests an edit.
 type Editor = adapterhost.Editor

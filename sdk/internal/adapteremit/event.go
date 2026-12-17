@@ -1,4 +1,7 @@
-// Package adapteremit prepares one platform update for either adapter runtime.
+// Package adapteremit binds platform events to a running adapter's identity
+// and carries optional receive checkpoints. [Bind] validates identity for
+// both adapter runtimes. [WithCursor] preserves whether an update replaces
+// the saved position or leaves it unchanged.
 package adapteremit
 
 import (
@@ -12,7 +15,8 @@ import (
 // Option supplies the cursor for a platform update without changing its events.
 type Option struct{ cursor []byte }
 
-// WithCursor copies the supplied cursor, retaining an explicitly empty value.
+// WithCursor copies the supplied cursor. A nil input becomes an explicitly
+// empty cursor, which clears the saved position rather than preserving it.
 func WithCursor(cursor []byte) Option {
 	return Option{cursor: append([]byte{}, cursor...)}
 }
@@ -31,13 +35,18 @@ func Cursor(options []Option) []byte {
 	return cursor
 }
 
-// EventError adds an event index without losing a safe SDK error code.
+// EventError labels a batch failure with its zero-based input index while
+// keeping the original error available to errors.Is and errors.As.
 func EventError(index int, err error) error {
 	return fmt.Errorf("event %d: %w", index, err)
 }
 
-// Bind validates attributed identity and copies the event with the trusted instance identity.
+// Bind returns an event attributed to the supplied adapter, instance, and
+// account. It rejects a nil event, contradictory identity, or invalid chat
+// scope. It copies Actor before changing it; other nested data remains shared.
+// Bind does not validate the event payload or authorize actor permissions.
 func Bind(event *message.Event, adapterID, instanceID, accountID string) (message.Event, error) {
+	// 1. Fill identity from the emitting instance; reject conflicting claims.
 	if event == nil {
 		return message.Event{}, errcode.InvalidArgument.New("adapter event is nil")
 	}
@@ -56,6 +65,9 @@ func Bind(event *message.Event, adapterID, instanceID, accountID string) (messag
 		actor.AdapterInstanceID = instanceID
 		result.Actor = &actor
 	}
+
+	// 2. Normalize a chat SID to that instance, or require empty chat fields
+	// when the event is scoped to the account.
 	if result.Session != "" {
 		id, chatType, chatID, threadID, err := message.ParseSID(result.Session)
 		if err != nil {

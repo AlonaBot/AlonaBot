@@ -383,6 +383,7 @@ func TestRemoteHTTPUpgrade(t *testing.T) {
 	}
 }
 
+// loopPlatformInstance 限定各账号夹具共同拥有的发送方法，避免目录误声明可选能力。
 type loopPlatformInstance interface {
 	sdkadapter.Instance
 	sdkadapter.TextSender
@@ -395,6 +396,7 @@ type loopPlatformInstance interface {
 	sdkadapter.ChainSender
 }
 
+// loopEcho 和 loopAccount 共用请求结构体，但动作范围与目标处理必须分开验证。
 var loopEcho = action.Chat[loopActionParams, loopActionResult]("loop").Name("echo").Description("Echo a value").Effect(action.ReadOnly)
 var loopAccount = action.Account[loopActionParams, loopActionResult]("loop").Name("account")
 
@@ -650,7 +652,7 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		payload := &message.AdapterEventPayload{Version: 1, PayloadJSON: `{"user":"external-7"}`}
 		ev.Payload = payload
 	}
-	// 演示一次平台更新中多条事件的入队回执，中间一条故意填满队列。
+	// 三条事件属于同一次平台更新；探针只拒绝中间项，验证既不回滚游标也不中断最后一项。
 	switch text {
 	case "batch-valid", "batch-invalid", "batch-no-cursor", "batch-clear":
 		batch := make([]*message.Event, 3)
@@ -710,7 +712,7 @@ type eventSink struct {
 	rejectMessageID string // 模拟 Router 的有界队列，仅对指定下标返回 ErrQueueFull。
 }
 
-// Deliver 将收到的 Core 事件深拷贝后追加到测试探针。
+// Deliver 只模拟接纳边界。指定消息返回 ErrQueueFull 且不记录，其余事件深拷贝后按接纳顺序保存。
 func (s *eventSink) Deliver(_ context.Context, ev *pb.Event) error {
 	if s.rejectMessageID != "" && ev.GetEventPayload().GetMessageCreated().GetPlatformMessageId() == s.rejectMessageID {
 		return adapter.ErrQueueFull

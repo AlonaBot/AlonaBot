@@ -30,7 +30,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// adapterBinding provides the runtime entry points of a typed adapter registry.
+// adapterBinding lets the runtime serve a typed adapter without importing
+// the public builder. Its declarations and dispatch tables must come from
+// one registry snapshot for the lifetime of a Session.
 type adapterBinding interface {
 	registry.AdapterDispatchSource[adapter.Instance]
 	Owner() any
@@ -60,7 +62,7 @@ type adapterRuntime struct {
 // constructing the adapter; Adapter.Start then reads the prepared Config. The
 // SDK reads plugin_config_schema.json from the adapter's own resources and uses
 // the same update protocol as plugins. Each account has its own snapshot in
-// [adapter.StartRequest].Config, separate from this plugin configuration.
+// the account start context, separate from this plugin configuration.
 type AdapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.
@@ -845,7 +847,8 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	return registry.Decode(result.Payload, response)
 }
 
-// Emit submits one event through the batch path.
+// Emit submits a single event through the batch path. A false result and
+// nil error mean the event was not enqueued, not that the update failed.
 func (c *adapterCore) Emit(ctx context.Context, ev *message.Event, options ...adapter.EmitOption) (bool, error) {
 	admissions, err := c.EmitBatch(ctx, []*message.Event{ev}, options...)
 	if err != nil {
@@ -854,8 +857,24 @@ func (c *adapterCore) Emit(ctx context.Context, ev *message.Event, options ...ad
 	return admissions[0], nil
 }
 
-// EmitBatch submits the events and optional cursor produced by one platform update.
+// EmitBatch submits the nonempty event list for one platform update.
+//
+//	accepted, err := core.EmitBatch(ctx, events, adapter.Cursor(next))
+//
+// A supplied cursor is committed with the observations before queue
+// admission. An omitted cursor preserves the stored position; a present
+// empty value clears it. Success returns one flag per input event in order.
+// A false flag does not undo the commit and must not trigger a replay.
+//
+// An empty batch returns [errcode.InvalidArgument]. Delivery before account
+// verification or after Stop returns [errcode.FailedPrecondition]. A failed
+// RPC returns no admission vector, not a guarantee that Core did not commit.
+//
+// See [Resume reception].
+//
+// [Resume reception]: https://alonabot.github.io/en/docs/develop/adapter#resume-reception
 func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, options ...adapter.EmitOption) ([]bool, error) {
+	// 1. Pin the verified account once for the entire platform update.
 	if c.stopped.Load() {
 		return nil, errcode.FailedPrecondition.New("adapter instance has stopped")
 	}
@@ -866,6 +885,9 @@ func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, op
 	if len(events) == 0 {
 		return nil, errcode.InvalidArgument.New("an adapter update requires at least one event")
 	}
+
+	// 2. Bind and encode every event before sending one RPC. A local error
+	// reports the input index without publishing an earlier valid prefix.
 	request := &pb.AdapterDeliverRequest{
 		InstanceId:         c.instanceID,
 		InstanceGeneration: c.generation,
@@ -883,6 +905,9 @@ func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, op
 		}
 		request.Events[index] = encoded
 	}
+
+	// 3. Never infer missing admissions. Each flag corresponds to the event
+	// at the same position, not to its platform message identifier.
 	response := &pb.AdapterDeliverResponse{}
 	if err := c.call(ctx, wire.ServiceCoreAdapterDeliver, request, response); err != nil {
 		return nil, err
@@ -893,7 +918,9 @@ func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, op
 	return response.Admissions, nil
 }
 
-// SaveCursor submits a cursor for the current instance independently of event delivery.
+// SaveCursor stores the current instance's receive position without
+// emitting an event. A nil or empty cursor explicitly clears the position;
+// it is not the same as omitting the cursor option from EmitBatch.
 func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	if c.stopped.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}

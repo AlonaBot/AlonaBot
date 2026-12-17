@@ -8,7 +8,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Receipt records the platform operations of one logical send in execution order.
+// Receipt records the platform operations of one logical send in execution
+// order. Use one recorder per send; mutation is not synchronized.
 type Receipt struct {
 	to    string
 	parts []message.PartResult
@@ -17,6 +18,8 @@ type Receipt struct {
 // NewReceipt starts a receipt for the destination chat SID.
 //
 //	receipt := adapter.NewReceipt(to)
+//
+// to is copied into the final receipt. It is not parsed or authorized here.
 func NewReceipt(to string) *Receipt {
 	return &Receipt{to: to}
 }
@@ -25,7 +28,9 @@ func NewReceipt(to string) *Receipt {
 //
 //	receipt.Add(message.PartResult{Status: message.PartAccepted, SegmentIndexes: []uint32{0}, PlatformMessageIDs: []string{"42"}})
 //
-// The input slices can be reused after the call. The receipt retains the original Error pointer.
+// Add replaces the supplied PartIndex with the next operation index, which
+// is distinct from SegmentIndexes in the original chain. It copies both
+// input slices and retains the original Error pointer.
 func (r *Receipt) Add(part message.PartResult) {
 	part.PartIndex = uint32(len(r.parts))
 	part.SegmentIndexes = slices.Clone(part.SegmentIndexes)
@@ -48,7 +53,10 @@ func (r *Receipt) MarkNotAttempted(segmentGroups ...[]uint32) {
 //
 // The result includes all recorded operations and unique accepted message IDs
 // in first-seen order. It shares the nested receipt slices with the recorder
-// and retains the supplied capabilitiesUsed slice.
+// and retains the supplied capabilitiesUsed slice. providerAcceptedAt is
+// the platform acceptance time; pass the zero time when it is unavailable.
+// An accepted operation need not supply a message ID. Retain the receipt
+// when an error accompanies a successful part.
 func (r *Receipt) Result(providerAcceptedAt time.Time, capabilitiesUsed []message.Capability) (*message.SendResult, *errcode.Error) {
 	// 1. Collect accepted message IDs and the first error in operation order.
 	result := &message.SendResult{

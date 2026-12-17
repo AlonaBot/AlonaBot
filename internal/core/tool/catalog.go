@@ -3,6 +3,12 @@
 // [Catalog] 合并在线及休眠路由、动态操作目录与状态库策略覆盖。
 // 工具列表只返回调用方可访问且策略允许的工具；管理查询同时保留未声明工具的覆盖。
 // [Catalog.RegisterInvoke] 装配 Broker 转发与 Core 直接发送的确认消息，确认随父调用失效。
+//
+// 包的组成：
+//
+//   - [Catalog.Policies] 汇总工具、托管操作与平台动作的管理目录。
+//   - [Catalog.AdapterActionPolicies] 为 Agent 发现计算可见策略；
+//     [Catalog.AuthorizeAdapterAction] 执行前复核策略，不等待平台请求或结果。
 package tool
 
 import (
@@ -36,14 +42,15 @@ const (
 	OperationIdentity = "operation"
 )
 
-// Catalog 合并插件工具声明与状态库中的策略覆盖。
+// Catalog 合并已安装组件的工具和动作声明与状态库覆盖。
+// 先装配路由和确认入口再对外服务；发现得到的策略视图只在本次查询内使用。
 type Catalog struct {
 	store              *state.Store
 	router             *router.Router
 	agent              func(context.Context) (string, error) // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
 	profiles           profile.Reader
-	adapterDescriptors func(string) *pb.AdapterDescriptor // 装配后只读；运行时返回已激活组件的声明。
-	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo)
+	adapterDescriptors func(string) *pb.AdapterDescriptor                                                                   // 装配后只读；运行时返回已激活组件的声明。
+	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo) // 与普通工具共用确认按钮和父调用期限。
 }
 
 // ToolPolicyEntry 列出当前目录身份、缺省策略与已保存的覆盖。
@@ -120,7 +127,8 @@ func (c *Catalog) SetPolicy(ctx context.Context, rows ...policy.Tool) error {
 	return err
 }
 
-// Policies 按完整名字典序列出已声明工具、当前代次的操作与保存覆盖的并集。
+// Policies 按组件和完整名字典序列出工具、当前代次的操作、在线平台动作与保存覆盖的并集。
+// 返回目录供管理端写策略，不表示请求者已获得动作的执行权限。
 func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	// 1. 保存的覆盖先占位，使未 Attach 或已移除的声明仍可被管理。
 	entries, err := c.overrides(ctx)
@@ -160,6 +168,7 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 		}
 	}
 
+	// 3. 平台动作使用独立的版本化操作键，不占用插件工具的路由名称。
 	if err := c.mergeAdapterActions(ctx, entries); err != nil {
 		return nil, err
 	}
