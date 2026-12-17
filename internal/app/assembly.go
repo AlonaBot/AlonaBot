@@ -63,6 +63,8 @@ type assembly struct {
 	metrics   *metrics.Counters
 	store     *state.Store
 	policy    *policy.Policy
+	// continuations 由消息路由装配创建，服务 Broker 共用它登记服务延续。
+	continuations *continuation.Manager
 
 	options  *coreoptions.Service
 	tools    *tool.Catalog
@@ -161,15 +163,18 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	acquireActivity func(router.Caller) (func(), error), ensureActive func(context.Context, string, int64) (func(), error),
 ) {
 	// 1. Router 先接入延续和准入，延续回调在实际调用时读取 Router。
-	continuations := continuation.New(continuation.Options{Clock: runtimeClock, Max: v.ContinuationMax, Timeout: v.ContinuationTimeout, Prepare: a.media.PrepareIncoming, AcquireActivity: acquireActivity,
+	a.continuations = continuation.New(continuation.Options{Clock: runtimeClock, Max: v.ContinuationMax, Timeout: v.ContinuationTimeout, Prepare: a.media.PrepareIncoming, AcquireActivity: acquireActivity,
 		Caller: func(id string) (router.Caller, bool) { return a.router.Caller(id) },
 		Call: func(ctx context.Context, inv *router.Invocation, parent uint64, deadline time.Time) (wire.Response, error) {
+			if inv.ServiceContinuation != nil {
+				return inv.ServiceContinuation(ctx, parent, deadline)
+			}
 			return a.router.CallContinuation(ctx, inv, parent, deadline)
 		}})
 
 	a.router = router.New(router.Options{MessageContent: a.settings.LogMessageContent, Trace: a.trace, Agent: a.agentID, Dispatched: a.dispatchObserver(), Profiles: profiles, EnsureActive: ensureActive, RequestTimeout: v.RequestTimeout, Concurrency: v.DispatchConcurrency, QueueEvents: v.DispatchQueueEvents, QueueBytes: v.DispatchQueueBytes,
 		Global: a.global, Adapters: a.adapters, Prepare: a.media.PrepareIncoming, Buttons: a.buttons.Resolve, Intercept: a.buttons.InterceptConfirm, Policy: a.policy, CommandState: a.policy.CommandState, CommandNames: a.policy.CommandNames,
-		Continuations: continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
+		Continuations: a.continuations, Metrics: a.metrics, MenuStore: a.store, PluginMetadata: a.commandMetadata,
 		Send: a.mux.Call,
 		PreEvent: func(ctx context.Context, ev *pb.Event) (*pb.EventPayload, bool, error) {
 			return a.hooks.PreEvent(ctx, ev)
@@ -187,7 +192,7 @@ func (a *assembly) assembleMessageRoutes(v tune.Values, runtimeClock clock.Clock
 	a.policy.SetCommandsChanged(a.router.CommandsChanged)
 
 	// 3. 统一登记消息、延续和媒体 RPC，之后才会有组件调用。
-	continuations.Register(a.mux)
+	a.continuations.Register(a.mux)
 	a.mux.HandleResult(wire.ServiceSend, messages.Send)
 	a.mux.HandleResult(wire.ServiceEdit, messages.Edit)
 	a.mux.HandleResult(wire.ServiceDelete, messages.Delete)
@@ -220,7 +225,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 	a.pubsub.Register(a.mux)
 
 	// 2. 让工具调用与请求转发共用 Broker 的调用链。
-	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: ensureActive})
+	a.broker = broker.New(broker.Options{Router: a.router, RequestTimeout: v.RequestTimeout, MaxDepth: v.CallChainMaxDepth, Metrics: a.metrics, Agent: a.agentID, EnsureActive: ensureActive, Continuations: a.continuations})
 	a.tools.RegisterInvoke(a.mux, tool.InvokeOptions{Dispatch: a.broker.DispatchTool, EnsureActive: ensureActive, Adapters: a.adapters, Buttons: a.buttons, CheckSessionAccess: a.policy.CheckSessionAccess,
 		ConfirmTimeout: v.ToolConfirmTimeout, DefaultLocale: func() string { return a.settings.Settings().DefaultLocale }})
 	a.mux.Forward(a.broker.Call)

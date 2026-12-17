@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -65,7 +66,13 @@ type Invocation struct {
 	CheckingToolVisibility bool     // 判断期间的派生调用也禁止查询工具目录。
 	candidate              candidate
 	request                *pb.HandlerRequest // 保留原参数与已为所属 Session 准备的事件。
+
+	// ServiceContinuation 由 Broker 为普通服务调用设置，按原路由重发服务延续；nil 表示本调用不支持服务延续。
+	ServiceContinuation func(ctx context.Context, continuationOf uint64, deadline time.Time) (wire.Response, error)
 }
+
+// EventHandler 报告本调用是否为 Router 派发的事件或命令 Handler；只有这类调用能经 CallContinuation 重发。
+func (inv *Invocation) EventHandler() bool { return inv.request != nil }
 
 // ParentInvocation 读取 Router 发起子调用时存入的可信父调用附件。
 // 附件缺失或类型不符时返回 nil、false。

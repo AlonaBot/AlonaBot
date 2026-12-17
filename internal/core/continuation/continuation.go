@@ -51,6 +51,7 @@ type continuation struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	started  bool
+	expires  time.Time // 协议绝对时间上的保留截止时刻：原 Handler 期限加上通告给登记方的保留时长。
 }
 
 type waitKey struct{ instanceID, chatID, threadID, userID string }
@@ -79,10 +80,13 @@ func (m *Manager) Register(mux *router.Mux) {
 
 // start 验证入站 Handler 身份，为同一调用登记一次延续。
 func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 只接受具备可信 Actor 和默认目标的入站 Handler 延续请求。
+	// 1. 只接受能被重发的调用：普通服务 Handler 沿用服务调用实际继承的上下文，Actor 与默认目标可以为空；
+	// 事件 Handler 须具备可信 Actor 和默认目标。流式服务、工具与 Hook 等调用没有重发路径，一律拒绝。
 	inv, ok := router.ParentInvocation(in)
-	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || inv.Event.GetActor() == nil || inv.DefaultTarget == nil {
-		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "continuation requires an inbound Handler with an Actor and default Target")
+	service := ok && inv.ServiceContinuation != nil
+	handler := ok && inv.EventHandler() && inv.Event.GetActor() != nil && inv.DefaultTarget != nil
+	if in.ParentCallID == 0 || !ok || inv.PluginID != caller.PluginID || inv.Continuation || !service && !handler {
+		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "continuation requires a Service handler or an inbound Handler with an Actor and default Target")
 	}
 	if err := decode(in, &pb.ContinuationStartRequest{}); err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -124,12 +128,20 @@ func (m *Manager) start(ctx context.Context, caller router.Caller, in *wire.Inbo
 	// 延续与原请求的有效期独立，只在释放或自身期限结束时取消。
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	call := &continuation{caller: caller, parentID: in.ParentCallID, ctx: lifetime, cancel: cancel, release: release}
+
+	// 登记方在原 Handler 期限之后再保留 timeout 才丢弃回调；延续执行不晚于同一时刻。保留截止时刻直接取协议帧上的
+	// 绝对期限加整毫秒时长，两端计算一致，不随 Core 时钟换算。
+	timeout := m.opt.Timeout.Truncate(time.Millisecond)
+	call.expires = in.Deadline.Add(timeout)
+	if in.Deadline.IsZero() {
+		call.expires = time.Now().Add(timeout)
+	}
 	if inv.OnContinuation != nil {
 		call.finish = inv.OnContinuation()
 	}
 	m.calls[inv] = call
 	recordRegistration(ctx)
-	return response(&pb.ContinuationStartResponse{})
+	return response(&pb.ContinuationStartResponse{TimeoutMs: uint64(timeout.Milliseconds())})
 }
 
 // Finished 在原调用成功结束后交接登记，失败则立即释放名额。
@@ -163,12 +175,14 @@ func (m *Manager) Finished(inv *router.Invocation, ok bool) {
 	}, func() { m.remove(inv, call) })
 }
 
-// run 在独立期限内调用已登记的 Handler，并交回实际响应和错误。
+// run 在独立期限内调用已登记的 Handler，并交回实际响应和错误；期限不晚于登记时通告的保留截止时刻。
 func (m *Manager) run(ctx context.Context, inv *router.Invocation, call *continuation) (wire.Response, error) {
-	deadline := m.opt.Clock.Now().Add(m.opt.Timeout)
-	ctx, cancel := clock.WithDeadline(ctx, m.opt.Clock, deadline)
+	// 执行超时按 Core 时钟计，保留截止时刻是双方约定的协议绝对时间，两者同时约束。
+	ctx, cancel := clock.WithDeadline(ctx, m.opt.Clock, m.opt.Clock.Now().Add(m.opt.Timeout))
 	defer cancel()
-	deadline, _ = ctx.Deadline()
+	ctx, cancelExpiry := context.WithDeadline(ctx, call.expires)
+	defer cancelExpiry()
+	deadline, _ := ctx.Deadline()
 	result, err := m.opt.Call(ctx, inv, call.parentID, deadline)
 
 	// 日志只保留身份与错误码，插件参数和错误文本可能含业务数据。

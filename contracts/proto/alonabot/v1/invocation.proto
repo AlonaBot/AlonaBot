@@ -48,7 +48,11 @@ message HandlerRequest {
 message ContinuationStartRequest {}
 
 // ContinuationStartResponse 确认本次父调用已登记延续。
-message ContinuationStartResponse {}
+message ContinuationStartResponse {
+  // 登记保留时长，取整毫秒的 CONTINUATION_TIMEOUT。保留截止时刻为原 Handler 期限加上这段时长：Core 不晚于该时刻
+  // 结束延续执行，登记方过了该时刻仍未收到重发即可丢弃回调。
+  uint64 timeout_ms = 1;
+}
 
 // WaitRequest 指定等待下一条消息的期限，单位为毫秒。
 message WaitRequest {
@@ -97,7 +101,8 @@ message ArgValue {
 }
 
 // ServiceInvocation 描述 Core→目标插件的 Service 调用载荷：可信上下文与业务载荷分开，业务载荷按服务声明的编码与
-// input schema 解释。服务响应直接把业务载荷放进 Envelope（output schema）。
+// input schema 解释。普通调用的响应直接把业务载荷放进 Envelope（output schema）；带 continuation_of 的延续调用
+// 成功时返回 HandlerOutcome，失败时只返回错误。
 message ServiceInvocation {
   // 被调用的服务路由 ID。
   string route_id = 1;
@@ -113,6 +118,8 @@ message ServiceInvocation {
   bytes payload = 6;
   // 流式调用的不透明关联 ID，由 Core 绑定真实在途父调用。
   string stream_id = 7;
+  // 延续调用所对应的原服务调用 call_id；普通调用 absent。
+  optional uint64 continuation_of = 8;
 }
 
 // ToolInvocation 描述 Core 发给工具提供方的可信上下文及 JSON 参数。
