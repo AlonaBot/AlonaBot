@@ -45,20 +45,19 @@ import (
 
 // prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
-	// 1. 为生命周期用例打包已构建的 demo 进程。
+	// 1. 先把 demo 做成可安装的包，供生命周期用例触发启停。
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
 
-	// 2. 构建管理用例共用的回环与定时任务测试进程。
+	// 2. 生成管理用例要启动的回环和任务进程。
+	// 回环进程内嵌账号 Schema，才能读取 Core 从安装包准备的 output。
 	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
 
-		// Core 从安装包读取 Schema。回环进程读的是编译进二进制的 Schema。
-		// 两处都要声明 output，Core 才会准备这个字段，回环进程才能读取。
 		var resources componentresources.Resources
 		if name == "adapter-fixture" {
 			schema, err := os.ReadFile(loopbackSchemaFile)
@@ -72,7 +71,7 @@ func prepareTestPackages() error {
 		}
 	}
 
-	// 3. 用独立工程生成工具声明并构建命令测试插件。
+	// 3. 生成并构建命令测试插件。生成失败时不交付一个缺少工具声明的测试插件。
 	return buildCommandFixture()
 }
 
@@ -556,8 +555,7 @@ func TestManagementLifecycle(t *testing.T) {
 		// 1. 使用真实构建产物安装 WebUI、Adapter 与命令组件。
 		archive := packWebUIFixture(t, "1.0.0", webUIFixtureSource, nil)
 		dir := t.TempDir()
-		// origin 同时写入 Core 的公开地址和请求的 Origin 头。
-		// 这样测试的是浏览器向同一站点发起的管理请求。
+		// origin 用作 Core 的 base_url 和测试 HTTP 请求的 Origin。
 		const origin = "http://webui.test:7650"
 		if err := os.WriteFile(filepath.Join(dir, settings.FileName), []byte(`{"listen":"127.0.0.1:0","base_url":"`+origin+`"}`), 0o600); err != nil {
 			t.Fatal(err)
@@ -726,7 +724,7 @@ func TestManagementLifecycle(t *testing.T) {
 		stopTestCore(t, c)
 	})
 	t.Run("profile-dispatch", func(t *testing.T) {
-		// 1. 真实 Core、SDK 插件、回环 Adapter 与既有事件观察组件。
+		// 1. 启动天气插件和两个账号。只给第一个账号的会话分配 Profile。
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 		adapter := loopbackPackage(t)
@@ -790,7 +788,7 @@ func TestManagementLifecycle(t *testing.T) {
 			}
 		}
 
-		// 2. 相同命令按会话读取各自视图，在线更新无需更换 Session。
+		// 2. 先确认两会话读取各自的配置。更新 Profile 后，确认只有第一个会话的结果变了。
 		invoke("one", "first", "ok")
 		invoke("two", "base", "ok")
 		c.management(t, dir, "", "profile", "set", created.ID, "weather", "city", `"updated"`)
@@ -826,7 +824,7 @@ func TestManagementLifecycle(t *testing.T) {
 		stopTestCore(t, c)
 	})
 	t.Run("platform-replies", func(t *testing.T) {
-		// 1. 复用真实插件子进程和回环 Adapter，给两个会话设置不同回复。
+		// 1. 启动回环账号和命令插件，给两个群会话配置不同的回复规则。
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 		adapter := loopbackPackage(t)
@@ -932,7 +930,7 @@ func TestManagementLifecycle(t *testing.T) {
 		stopTestCore(t, c)
 	})
 	t.Run("profile-tool-policies", func(t *testing.T) {
-		// 1. 复用动态构建宿主，运行真实提供方、调用方与回环 Adapter。
+		// 1. 启动工具提供方和调用方，给会话分配不同 Profile，作为权限对照。
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 		provider, err := writeTestPackage(t.TempDir(), "commands", "plugin", "", "github.com/example/commands", "1.0.0", filepath.Join(binDir, "command-fixture"), "", nil)
@@ -1087,7 +1085,7 @@ func TestManagementLifecycle(t *testing.T) {
 
 }
 
-// webUIFixtureManifest 声明测试管理端的资产入口和管理 API 版本。
+// webUIFixtureManifest 固定测试 WebUI 的资产路径与管理 API 主版本。
 const webUIFixtureManifest = `id: alonabot-webui-fixture
 name: WebUI Fixture
 version: %s
@@ -1495,7 +1493,7 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 	return response.StatusCode, raw
 }
 
-// loopbackSchemaFile 让回环二进制与安装包使用同一份账号 Schema。
+// loopbackSchemaFile 指向回环示例的账号 Schema，供测试构建和打包复用。
 const loopbackSchemaFile = "../../examples/devbot/adapter/adapter_config_schema.json"
 
 // loopbackPackage 返回回环 Adapter 安装包的路径。
@@ -1627,7 +1625,7 @@ func New() *sdk.Plugin {
 }
 `
 
-// commandToolWrapperSource 让生成器验证跨包的泛型工具注册。
+// commandToolWrapperSource 提供跨包的泛型工具注册入口。
 const commandToolWrapperSource = `package registertool
 import (
  "github.com/AlonaBot/AlonaBot/sdk"
@@ -1852,7 +1850,7 @@ func main(){
 
 // testManagementPluginData 经认证 API 修改运行中的受管数据，再由真实插件读取。
 func testManagementPluginData(t *testing.T) {
-	// 1. 复用动态构建和安装包工程，启动实际 Core、Adapter 与 SQLite 插件。
+	// 1. 启动回环账号和存储插件，准备发命令和调用管理 API 的入口。
 	archive, err := pluginkit.Pack(t.Context(), generate.Options{Dir: "../../examples/plugins/configdb"}, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -1927,7 +1925,7 @@ func testManagementPluginData(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 
-	// 2. 行、KV 与共用文件均在运行中改写；插件下一次调用读取同一数据。
+	// 2. 用管理 API 改写行、KV 和文件，再发命令确认运行中的插件读到了变化。
 	raw := api("POST", "tables/configdb_note/rows", `{"values":{"key":"api","value":"initial"}}`)
 	var inserted struct {
 		RowID int64 `json:"rowid"`
@@ -1952,7 +1950,7 @@ func testManagementPluginData(t *testing.T) {
 	}
 	api("DELETE", "tables/configdb_note/rows/"+strconv.FormatInt(seeded.Rows[0].RowID, 10), "")
 
-	// 3. 打开导出快照并核对文件，随后验证清空保留结构和真实迁移账本。
+	// 3. 读取导出包，核对 SQLite 内容和插件文件都包含刚才的改动。
 	raw = api("GET", "export", "")
 	exported, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
@@ -2001,6 +1999,8 @@ func testManagementPluginData(t *testing.T) {
 	if !foundDatabase || !foundFile {
 		t.Fatal("export omitted database or plugin file")
 	}
+
+	// 4. 清空数据。确认插件仍在运行，表结构与迁移账本仍可读取。
 	api("POST", "clear", `{"confirm":true}`)
 	for _, table := range []string{"configdb_note", "configdb_startup"} {
 		if raw := api("GET", "tables/"+table+"/rows", ""); !bytes.Contains(raw, []byte(`"total":0`)) {
