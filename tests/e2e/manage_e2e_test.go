@@ -53,7 +53,9 @@ func prepareTestPackages() error {
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
 			return err
 		}
-		// 回环实例按二进制内嵌的 Schema 绑定账号，归档中的同一份声明供 Core 准备配置。
+
+		// Core 读取归档中的 Schema，回环进程读取二进制内嵌的 Schema。
+		// 两者都要声明 output，否则接收启动请求后无法绑定该字段。
 		var resources componentresources.Resources
 		if name == "adapter-fixture" {
 			schema, err := os.ReadFile(loopbackSchemaFile)
@@ -1318,6 +1320,8 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startEmptyCore(t, dir)
+
+	// 此场景额外声明必填的秘密字段，验证管理命令时仍需保留回环账号的 output。
 	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{"output":{"type":"string"},"token":{"type":"string","required":true,"secret":true}}`)})
 	commands, err := writeTestPackage(t.TempDir(), "commands", "plugin", "", "github.com/example/commands", "1.0.0", filepath.Join(binDir, "command-fixture"), "", nil)
 	if err != nil {
@@ -1483,7 +1487,9 @@ func fixtureHTTP(t *testing.T, c *core, dir, method, path string, body ...string
 
 const loopbackSchemaFile = "../../examples/devbot/adapter/adapter_config_schema.json"
 
-// loopbackPackage 复用回环示例的真实账号配置，保证测试实例与示例绑定同一组字段。
+// loopbackPackage 返回使用回环示例账号 Schema 的测试归档路径。
+// 归档和测试二进制分别读取同一份声明，避免空 Schema 使 Core 省略账号默认值。
+// 读取或打包失败时终止当前测试。
 func loopbackPackage(t *testing.T) string {
 	t.Helper()
 	schema, err := os.ReadFile(loopbackSchemaFile)

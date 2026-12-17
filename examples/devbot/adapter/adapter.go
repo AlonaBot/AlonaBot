@@ -81,12 +81,17 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
 }
 
-// Start 打开回环账号并登记交付入口。
+// Start 从 req 的账号快照读取输出路径，返回与该实例对应的回环账号。
+// 绑定失败时不登记 core，也不重置已有的文件表。输出路径为空时仍能发送消息，
+// 但不会写入观察文件。
 func (a *loopback) Start(_ context.Context, req adapter.StartRequest, core adapter.Core) (*Instance, error) {
+	// 1. 只绑定示例需要的字段，不重复解析可能含凭据的原始配置。
 	var config struct{ Output string }
 	if err := req.Config.Bind(&config); err != nil {
 		return nil, err
 	}
+
+	// 2. 同时登记交付入口和文件表，避免 HTTP 请求读到尚未就绪的账号。
 	a.mu.Lock()
 	a.clients[req.InstanceID] = core
 	a.files[req.InstanceID] = make(map[string][]byte)

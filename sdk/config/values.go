@@ -7,80 +7,118 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Config provides read-only access to prepared configuration. Reads may run
-// concurrently. Collections returned by accessors can be edited independently.
-// Field paths are relative to this view. Dots descend through objects only;
-// select list elements and templates before reading their fields.
-// Reading an undeclared key or using the wrong accessor panics with its dotted
-// path. [Config.Bind] returns mapping errors instead.
+// Config provides concurrent, read-only access to prepared configuration.
+//
+//	limit := c.Config().Int("database.pool.max_connections")
+//
+// Paths are relative to this view and preserve the exact spelling of
+// schema keys. Dots descend through objects only. Select a list element
+// or a template before reading its fields. [Config.WithOverrides] is the
+// exception: it always takes paths from the root.
+//
+// The zero value declares no fields. Direct accessors panic on an empty
+// path segment, an unknown field or a type mismatch. [Config.Bind]
+// returns an error for these mapping failures instead. Neither API grants
+// access to undeclared fields, even if they appear in the original JSON.
+//
+// A subplugin may save a lazy view during registration, but reading it
+// before preparation panics. Separate reads on that view can see different
+// revisions. One Bind call and any child views it returns stay on a single
+// revision. Callers own the collections returned by public accessors.
+//
+// See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type Config registry.Config
 
-// Template holds the selected template key and a read-only view of its fields. Key is empty when no template is selected.
-// Reading fields from an unselected template panics with a direct accessor;
-// [Config.Bind] reports the missing path instead.
+// Template is the selection key and field view of one template entry.
+//
+//	provider := c.Config().Template("provider")
+//	if provider.Key() == "local" {
+//		return provider.String("path")
+//	}
+//
+// An unselected template has an empty [Template.Key] and no fields.
+// A direct read then panics; binding a field returns a path error instead.
+// Select the destination type by key before calling [Config.Bind].
+// See [Templates].
+//
+// [Templates]: https://alonabot.github.io/en/docs/reference/config-schema#templates
 type Template struct{ Config }
 
-// String returns a string or text field, including the resolved value of a secret.
+// String returns a string or text field, including a resolved secret.
+// The value is not redacted; do not include secrets in logs or errors.
 func (v Config) String(key string) string {
 	return registry.Config(v).String(key)
 }
 
-// Int returns an int field with full int64 precision.
+// Int returns a scalar integer without passing it through float64.
+// Use [Config.IntRange] for a pair of bounds, even when the bounds match.
 func (v Config) Int(key string) int64 {
 	return registry.Config(v).Int(key)
 }
 
-// Float returns a finite float field.
+// Float returns a finite scalar. Use [Config.FloatRange] for a range.
 func (v Config) Float(key string) float64 {
 	return registry.Config(v).Float(key)
 }
 
-// IntRange returns the inclusive bounds of the integer range named by key.
-// A missing key or wrong type panics with the full field path.
+// IntRange returns the inclusive lower and upper integer bounds.
 //
-//	read := func(v config.Config) (int64, int64) { return v.IntRange("length") }
+//	low, high := c.Config().IntRange("length")
 //
-// See https://alonabot.github.io/docs/reference/config-schema
+// The field must be an integer range, not a scalar or a two-item list.
+// See [Config] for path and panic behavior and [Field types] for the schema.
+//
+// [Field types]: https://alonabot.github.io/en/docs/reference/config-schema#types
 func (v Config) IntRange(key string) (low, high int64) {
 	return registry.Config(v).IntRange(key)
 }
 
-// FloatRange returns the inclusive bounds of the floating-point range named by key.
-// A missing key or wrong type panics with the full field path.
+// FloatRange returns the inclusive lower and upper floating-point bounds.
 //
-//	read := func(v config.Config) (float64, float64) { return v.FloatRange("ratio") }
+//	low, high := c.Config().FloatRange("ratio")
 //
-// See https://alonabot.github.io/docs/reference/config-schema
+// The field must be a floating-point range, not a scalar.
+// See [Config] for path and panic behavior and [Field types] for the schema.
+//
+// [Field types]: https://alonabot.github.io/en/docs/reference/config-schema#types
 func (v Config) FloatRange(key string) (low, high float64) {
 	return registry.Config(v).FloatRange(key)
 }
 
-// Date returns the date named by key at midnight UTC, or the zero time when empty.
-// A missing key or wrong type panics with the full field path.
+// Date returns the date at midnight UTC.
 //
-//	read := func(v config.Config) time.Time { return v.Date("start") }
+//	start := c.Config().Date("start")
 //
-// See https://alonabot.github.io/docs/reference/config-schema
+// An empty date returns the zero time. Use [Config.DateTime] for a timestamp.
+// See [Config] for path and panic behavior and [Field types] for the schema.
+//
+// [Field types]: https://alonabot.github.io/en/docs/reference/config-schema#types
 func (v Config) Date(key string) time.Time {
 	return registry.Config(v).Date(key)
 }
 
-// DateTime returns the instant named by key with its RFC 3339 offset, or the zero time when empty.
-// A missing key or wrong type panics with the full field path.
+// DateTime returns the timestamp with its RFC 3339 offset.
 //
-//	read := func(v config.Config) time.Time { return v.DateTime("deadline") }
+//	deadline := c.Config().DateTime("deadline")
 //
-// See https://alonabot.github.io/docs/reference/config-schema
+// An empty timestamp returns the zero time.
+// See [Config] for path and panic behavior and [Field types] for the schema.
+//
+// [Field types]: https://alonabot.github.io/en/docs/reference/config-schema#types
 func (v Config) DateTime(key string) time.Time {
 	return registry.Config(v).DateTime(key)
 }
 
-// TimeOfDay returns the duration since midnight for key, or zero when empty.
-// A missing key or wrong type panics with the full field path.
+// TimeOfDay returns the duration since midnight.
 //
-//	read := func(v config.Config) time.Duration { return v.TimeOfDay("remind_at") }
+//	reminder := c.Config().TimeOfDay("remind_at")
 //
-// See https://alonabot.github.io/docs/reference/config-schema
+// Both an empty value and midnight return zero. No date or zone is implied.
+// See [Config] for path and panic behavior and [Field types] for the schema.
+//
+// [Field types]: https://alonabot.github.io/en/docs/reference/config-schema#types
 func (v Config) TimeOfDay(key string) time.Duration {
 	return registry.Config(v).TimeOfDay(key)
 }
@@ -95,12 +133,25 @@ func (v Config) Strings(key string) []string {
 	return registry.Config(v).Strings(key)
 }
 
-// Object returns the view of an object field's items.
+// Object returns a child view rooted at key in the current snapshot.
+//
+//	pool := c.Config().Object("database.pool")
+//	limit := pool.Int("max_connections")
+//
+// The child keeps its revision even if the parent is a lazy view.
+// A missing or non-object key panics. To report a missing parent as an
+// error, use [Config.Bind] on the parent with a dotted field tag.
+// See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 func (v Config) Object(key string) Config {
 	return Config(registry.Config(v).Object(key))
 }
 
-// Objects returns a copy of the list of read-only object views.
+// Objects returns object views in list order. Each view has its own
+// relative paths, including the list index in diagnostics. Reordering the
+// returned slice does not change the snapshot. Use [Config.Strings] for
+// a list declared without items.
 func (v Config) Objects(key string) []Config {
 	values := registry.Config(v).Objects(key)
 	result := make([]Config, len(values))
@@ -110,7 +161,9 @@ func (v Config) Objects(key string) []Config {
 	return result
 }
 
-// Dict returns a copy of a dict, including independent copies of each raw JSON value.
+// Dict returns independent copies of the map and each raw JSON value.
+// Look up arbitrary keys on the map itself; dots in dictionary keys are
+// not object path separators.
 func (v Config) Dict(key string) map[string]json.RawMessage {
 	return registry.Config(v).Dict(key)
 }
@@ -120,7 +173,8 @@ func (v Config) Template(key string) Template {
 	return Template{Config: Config(registry.Config(v).Template(key).Config)}
 }
 
-// TemplateList returns a copy of the list of selected templates.
+// TemplateList returns a copy of the selections in list order.
+// Entries may use different templates; check [Template.Key] on each one.
 func (v Config) TemplateList(key string) []Template {
 	values := registry.Config(v).TemplateList(key)
 	result := make([]Template, len(values))
@@ -135,14 +189,26 @@ func (t Template) Key() string {
 	return registry.ConfigTemplate{Config: registry.Config(t.Config)}.Key()
 }
 
-// WithOverrides returns a new view with the supplied overrides applied to its root configuration.
+// WithOverrides returns this view in a new snapshot with profile overrides.
 //
-//	view, err := c.Config().WithOverrides(map[string]json.RawMessage{"limit": json.RawMessage(`20`)})
+//	db := c.Config().Object("database")
+//	view, err := db.WithOverrides(map[string]json.RawMessage{
+//		"database.port": json.RawMessage("5432"),
+//	})
 //
-// Use full dotted paths to fields declared with profile: true, even on a nested
-// view. The call requires a prepared Config and returns to the same view path. Override values
-// are validated without running the loader or filling new defaults. Invalid
-// paths or values return an error.
+// Use a prepared view; the zero [Config] has no root and panics here.
+// Keys in overrides start at the root even when v is nested. Read the
+// result with the same relative paths as v. A nil or empty map requests
+// no changes. Only fields marked for profile overrides can be replaced.
+// Validation does not invoke the loader or fill new defaults.
+//
+// Invalid paths or values, or a missing child after the update, return an
+// error and no usable view. Neither the source snapshot nor the active
+// profile is modified.
+//
+// See [Overridable fields].
+//
+// [Overridable fields]: https://alonabot.github.io/en/docs/advanced/profiles#declare-overridable-fields
 func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
 	view, err := registry.Config(v).WithOverrides(overrides)
 	return Config(view), err

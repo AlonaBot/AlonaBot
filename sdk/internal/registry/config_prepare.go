@@ -14,15 +14,26 @@ import (
 
 type loader func(context.Context, json.RawMessage) (json.RawMessage, error)
 
-// PreparedConfig carries the parsed schema and its corresponding snapshot across the SDK package boundary.
+// PreparedConfig pairs a complete account or plugin document with the
+// read-only fields declared by its schema. Treat Schema as immutable.
+// JSON can contain credentials and unknown fields that Config cannot read.
 type PreparedConfig struct {
-	JSON        []byte
-	Corrections []configschema.Correction
-	Schema      *configschema.Schema
-	Config      Config
+	JSON        []byte                    // Effective settings, separate from Config's root bytes.
+	Corrections []configschema.Correction // Only populated when preparation corrects input.
+	Schema      *configschema.Schema      // Nil for a standalone account without a schema.
+	Config      Config                    // No fields are visible without a schema.
 }
 
-// PrepareConfig validates, transforms and corrects a candidate, rejecting changes on restart.
+// PrepareConfig validates one JSON object and returns its effective snapshot.
+//
+// An empty schema declares no fields. A nil load skips the plugin callback.
+// A non-nil loader receives a private copy, and must honor ctx: cancellation
+// can return before the loader exits. A loader rejection returns
+// INVALID_ARGUMENT without forwarding the callback error to the host.
+//
+// With restart set, a change to the effective document, including an added
+// default, fails with FAILED_PRECONDITION. Managed accounts use this because
+// Core already chose the effective values. A failure returns no snapshot.
 func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, restart bool) (PreparedConfig, error) {
 	object, err := prepareObject(raw)
 	if err != nil {
@@ -82,6 +93,9 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 	if restart && !bytes.Equal(before, canonical) {
 		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
 	}
+
+	// 3. Build the view only from accepted values. Do not return a
+	// snapshot or emit warnings if the deadline elapsed during decoding.
 	prepared, err := PreparedValues(description, canonical)
 	if err != nil {
 		return PreparedConfig{}, err
@@ -94,8 +108,13 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 	return prepared, nil
 }
 
-// PreparedValues builds a view of validated fields. It owns the root bytes
-// independently of the JSON exposed to plugin and adapter code.
+// PreparedValues builds a read-only view from a non-nil schema and an
+// already validated JSON object. Callers must supply completed field values;
+// this step does not run a loader, apply defaults or correct invalid input.
+//
+// The result's JSON aliases raw, but its view keeps a separate copy of the
+// root for later profile overrides. A decoding failure returns INVALID_ARGUMENT
+// without exposing the offending value to the host.
 func PreparedValues(schema *configschema.Schema, raw []byte) (PreparedConfig, error) {
 	source := &valueSource{schema: schema, raw: bytes.Clone(raw)}
 	values, err := decodeValues(schema.Fields(), raw, nil, source)
