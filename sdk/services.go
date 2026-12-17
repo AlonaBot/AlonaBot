@@ -99,8 +99,46 @@ func (c *invocation) Reentrant() bool { return c.reentrant }
 // Reentrant reports whether this RPC already has the current plugin in its ancestry.
 func (c *RPCContext) Reentrant() bool { return c.call.Reentrant() }
 
-// serviceHandler indexes the frozen services by route ID and dispatches matching requests.
-func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wire.Response, bool) {
+// Continue requests a separate callback after this RPC handler returns successfully.
+//
+// Return a reference at once and finish the work in the background. The
+// callback keeps this call's trusted identity, so tool calls, authorization,
+// confirmation and sends inside it behave as they would in the original call.
+//
+//	type ReportTicket struct {
+//		Accepted bool `json:"accepted"`
+//	}
+//
+//	if err := c.Continue(func(next *sdk.ContinuationContext) error {
+//		return next.Reply("The report is ready.")
+//	}); err != nil {
+//		return ReportTicket{}, err
+//	}
+//	return ReportTicket{Accepted: true}, nil
+//
+// Agree with the caller which side sends the final message so the chat does
+// not receive two replies. The callback may run before the caller handles
+// the returned result.
+//
+// Call Continue at most once from an active unary RPC handler; streaming
+// handlers and a second call return [errcode.FailedPrecondition]. The callback
+// is dropped if the handler returns an error. A nil callback returns
+// [errcode.InvalidArgument]. Core limits the number of pending continuations
+// per plugin and returns [errcode.ResourceExhausted] when the limit is reached.
+//
+// The callback has no incoming event, so [ContinuationContext.Event] returns
+// nil and the message text is empty. The actor and default chat may also be empty, for example
+// when a scheduled task called this RPC; the callback then cannot reply to a
+// default chat or [ContinuationContext.Wait], and tools that require user
+// permission or confirmation are refused. See [Starting a continuation].
+//
+// [Starting a continuation]: https://alonabot.github.io/en/docs/tutorial/conversation#continue-from-inside-a-handler
+func (c *RPCContext) Continue(fn func(*ContinuationContext) error) error {
+	return c.call.Continue(fn)
+}
+
+// serviceHandler indexes the frozen services by route ID and dispatches matching requests and their continuations.
+func serviceHandler(reg *registration, functions *continuationFunctions) func(context.Context, *wire.Inbound) (wire.Response, bool) {
 	routes := make(map[string]serviceRoute, len(reg.services))
 	for _, service := range reg.services {
 		routes[service.Descriptor.GetRouteId()] = service
@@ -110,12 +148,12 @@ func serviceHandler(reg *registration) func(context.Context, *wire.Inbound) (wir
 		if !ok {
 			return wire.Response{}, false
 		}
-		return invokeService(ctx, in, service), true
+		return invokeService(ctx, in, service, functions), true
 	}
 }
 
-// invokeService validates and runs an RPC. An encoded result can accompany a safe business error.
-func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) (response wire.Response) {
+// invokeService validates and runs an RPC or its continuation. An encoded result can accompany a safe business error.
+func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute, functions *continuationFunctions) (response wire.Response) {
 	// 1. Validate the envelope and decode its input using the registered service contract before calling user code.
 	request := &pb.ServiceInvocation{}
 	if err := registry.Decode(in.Payload, request); err != nil {
@@ -135,9 +173,34 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute) 
 			c.Logger().Error("service handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "service panicked")
 		}
+		// A failed, panicked or canceled call drops the continuation it requested.
+		if response.Err != nil || ctx.Err() != nil {
+			c.discardContinuation()
+		}
 	}()
 
-	// 3. Use the registered encoding and schema for the result, preserving any safe business error.
+	// 3. A continuation runs only the callback registered by the original call on this route.
+	if request.ContinuationOf != nil {
+		c.continuation = true
+		fn, ok := functions.take(request.GetContinuationOf(), in.Target)
+		if !ok {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "continuation function not found")
+		}
+		if err := fn(c.continuationView()); err != nil {
+			return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), nil, err, "service continuation")
+		}
+		// A completed continuation answers with a matched HandlerOutcome, as an event continuation does.
+		payload, err := registry.EncodeProtoPayload(&pb.HandlerOutcome{Matched: true})
+		if err != nil {
+			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode HandlerOutcome: "+err.Error())
+		}
+		return wire.Response{Payload: payload}
+	}
+
+	// 4. Use the registered encoding and schema for the result, preserving any safe business error.
+	// Only unary calls may request a continuation; Core never resends a streaming call.
+	c.continuations = functions
+	c.inHandler = request.GetStreamId() == ""
 	encoded, err := service.Invoke(serviceView{callContext{c}, sessionView{c}}, request.GetPayload(), finish)
 	return invocationResponse(c, descriptor, descriptor.GetService().GetEncoding(), encoded, err, "service")
 }

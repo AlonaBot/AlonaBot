@@ -140,6 +140,7 @@ type BeforeSendContext struct{ outboundContext }
 type AfterSendContext struct{ outboundContext }
 
 // ContinuationContext exposes replies and the event in a continuation, which may wait for another message.
+// A continuation started by [RPCContext.Continue] has no event, so Event returns nil.
 type ContinuationContext struct {
 	eventContext
 	incomingMessage

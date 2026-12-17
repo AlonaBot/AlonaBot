@@ -16,13 +16,14 @@ import (
 )
 
 // businessHandler dispatches Core requests through the frozen registration and binds callbacks to their subplugin.
-func businessHandler(reg *registration) wire.Handler {
+// Pending continuation callbacks are dropped when lifetime ends.
+func businessHandler(reg *registration, lifetime context.Context) wire.Handler {
 	// 1. Index routes and callback rules once for this Session.
 	handlers := make(map[string]func(*invocation) error, len(reg.Events)+len(reg.Schedules))
 	rules := make(map[string][]Rule, len(reg.Events))
 	commands := make(map[string]command, len(reg.Commands))
 	deferredRoutes := make(map[string]bool, len(reg.Events))
-	functions := &continuationFunctions{functions: make(map[uint64]continuationFunction)}
+	functions := newContinuationFunctions(lifetime)
 	for _, route := range reg.Events {
 		route := route
 		handlers[route.RouteID] = func(c *invocation) error { return route.invoke(c, route.RouteID) }
@@ -41,7 +42,7 @@ func businessHandler(reg *registration) wire.Handler {
 	for _, command := range reg.Commands {
 		commands[commandRouteID(command)] = command
 	}
-	services := serviceHandler(reg)
+	services := serviceHandler(reg, functions)
 	tools := toolHandler(reg)
 	hooks := hookHandler(reg)
 
@@ -284,16 +285,11 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	if c.continuation {
 		rules = nil // the original invocation already ran the rules
 		if !deferred {
-			functions.mu.Lock()
-			fn, ok := functions.functions[request.GetContinuationOf()]
-			if ok && fn.routeID == in.Target {
-				delete(functions.functions, request.GetContinuationOf())
-			}
-			functions.mu.Unlock()
-			if !ok || fn.routeID != in.Target {
+			fn, ok := functions.take(request.GetContinuationOf(), in.Target)
+			if !ok {
 				return dispatchError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "continuation function not found")
 			}
-			handler = func(c *invocation) (message.Content, error) { return nil, fn.fn(c.continuationView()) }
+			handler = func(c *invocation) (message.Content, error) { return nil, fn(c.continuationView()) }
 		}
 	}
 

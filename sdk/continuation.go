@@ -17,10 +17,32 @@ import (
 type continuationFunction struct {
 	routeID string
 	fn      func(*ContinuationContext) error
+	expiry  *time.Timer // drops the callback if Core never resends; nil until registration succeeds
 }
 type continuationFunctions struct {
 	mu        sync.Mutex
-	functions map[uint64]continuationFunction // call IDs are scoped to this Session
+	functions map[uint64]*continuationFunction // call IDs are scoped to this Session
+	closed    bool                             // set when the Session ends; later registrations are refused
+}
+
+// newContinuationFunctions creates the callback table of one Session and clears it when lifetime ends.
+func newContinuationFunctions(lifetime context.Context) *continuationFunctions {
+	f := &continuationFunctions{functions: make(map[uint64]*continuationFunction)}
+	context.AfterFunc(lifetime, f.close)
+	return f
+}
+
+// close stops every expiry timer and drops all callbacks of the ended Session.
+func (f *continuationFunctions) close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	for callID, entry := range f.functions {
+		if entry.expiry != nil {
+			entry.expiry.Stop()
+		}
+		delete(f.functions, callID)
+	}
 }
 
 // Continue requests one follow-up callback after the original handler succeeds.
@@ -33,15 +55,60 @@ func (c *invocation) Continue(fn func(*ContinuationContext) error) error {
 	if fn == nil {
 		return errcode.InvalidArgument.New("continuation function is nil")
 	}
-	c.continued = true
 	c.continuations.mu.Lock()
-	c.continuations.functions[c.inbound.CallID] = continuationFunction{routeID: c.inbound.Target, fn: fn}
-	c.continuations.mu.Unlock()
-	err := c.callContinuation(wire.ServiceContinuationStart, &pb.ContinuationStartRequest{}, &pb.ContinuationStartResponse{})
-	if err != nil {
-		c.discardContinuation()
+	if c.continuations.closed {
+		c.continuations.mu.Unlock()
+		return errcode.Unavailable.New("plugin Session has ended")
 	}
-	return err
+	c.continued = true
+	c.continuations.functions[c.inbound.CallID] = &continuationFunction{routeID: c.inbound.Target, fn: fn}
+	c.continuations.mu.Unlock()
+	registered := &pb.ContinuationStartResponse{}
+	if err := c.callContinuation(wire.ServiceContinuationStart, &pb.ContinuationStartRequest{}, registered); err != nil {
+		c.discardContinuation()
+		return err
+	}
+
+	// Core ends the continuation by this handler's deadline plus timeout_ms; past that the callback can never run.
+	wait := time.Duration(registered.GetTimeoutMs()) * time.Millisecond
+	if deadline, ok := c.ctx.Deadline(); ok {
+		wait += time.Until(deadline)
+	}
+	c.continuations.expire(c.inbound.CallID, wait)
+	return nil
+}
+
+// expire drops the callback registered by callID after wait unless take or discard removes it first.
+func (f *continuationFunctions) expire(callID uint64, wait time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry, ok := f.functions[callID]
+	if !ok {
+		return
+	}
+	entry.expiry = time.AfterFunc(wait, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.functions[callID] == entry {
+			delete(f.functions, callID)
+		}
+	})
+}
+
+// take removes and returns the callback registered by callID for routeID.
+// It reports false if no callback was registered for that call and route.
+func (f *continuationFunctions) take(callID uint64, routeID string) (func(*ContinuationContext) error, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry, ok := f.functions[callID]
+	if !ok || entry.routeID != routeID {
+		return nil, false
+	}
+	delete(f.functions, callID)
+	if entry.expiry != nil {
+		entry.expiry.Stop()
+	}
+	return entry.fn, true
 }
 
 // discardContinuation removes only the callback registered for this call ID.
@@ -50,8 +117,11 @@ func (c *invocation) discardContinuation() {
 		return
 	}
 	c.continuations.mu.Lock()
+	defer c.continuations.mu.Unlock()
+	if entry, ok := c.continuations.functions[c.inbound.CallID]; ok && entry.expiry != nil {
+		entry.expiry.Stop()
+	}
 	delete(c.continuations.functions, c.inbound.CallID)
-	c.continuations.mu.Unlock()
 }
 
 // Wait returns a view of the next event from the same actor and chat, with the current call lifetime and config snapshot.

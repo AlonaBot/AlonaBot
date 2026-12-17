@@ -36,6 +36,7 @@ type Options struct {
 	Metrics        *metrics.Counters                         // nil 时关闭原因计数。
 	Agent          func(ctx context.Context) (string, error) // 解析目标与授权中的 @agent；空 ID 表示未安装。
 	EnsureActive   func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)
+	Continuations  router.Continuations // nil 时服务 Handler 不能登记延续。
 }
 
 // Broker 保存路由入口和在途转发关系；New 创建，Call 接入 Mux.Forward。
@@ -48,6 +49,7 @@ type Broker struct {
 	metrics        *metrics.Counters
 	agent          func(ctx context.Context) (string, error)
 	ensureActive   func(context.Context, string, int64) (func(), error)
+	continuations  router.Continuations
 	mu             sync.Mutex // 只保护 calls，转发期间不持锁
 	calls          map[*router.Invocation]callOrigin
 }
@@ -62,7 +64,7 @@ type callOrigin struct {
 
 // New 按装配处传入的请求期限和调用链深度上限创建 Broker。
 func New(opt Options) *Broker {
-	return &Broker{router: opt.Router, requestTimeout: opt.RequestTimeout, maxDepth: opt.MaxDepth, metrics: opt.Metrics, agent: opt.Agent, ensureActive: opt.EnsureActive, calls: make(map[*router.Invocation]callOrigin)}
+	return &Broker{router: opt.Router, requestTimeout: opt.RequestTimeout, maxDepth: opt.MaxDepth, metrics: opt.Metrics, agent: opt.Agent, ensureActive: opt.EnsureActive, continuations: opt.Continuations, calls: make(map[*router.Invocation]callOrigin)}
 }
 
 // Call 依次完成定位、访问与输入准入，再以独立编号调用目标 Session。
@@ -263,10 +265,15 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 		}
 	}
 
-	// 3. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力。
-	outbound, rejected := b.encodeServiceInvocation(destination, service, stream, payload, invocation, trusted)
+	// 3. 按已核对的路由编码请求。流式调用还须核对目标 Session 的能力；未声明增量的普通服务可登记一次延续。
+	request, outbound, rejected := b.encodeServiceInvocation(destination, service, stream, payload, invocation, trusted)
 	if rejected != nil {
 		return wire.Response{Err: rejected}
+	}
+	invocation.RouteID = service.GetRouteId()
+	if stream == nil && spec.GetDeltaSchemaId() == "" && b.continuations != nil {
+		invocation.ServiceContinuation = b.serviceContinuation(invocation, plugin, destination, request)
+		invocation.OnContinuation = invocation.Begin
 	}
 
 	// 4. wire.Session 为本跳分配 call_id，并将它与此附件绑定；不回填源请求编号。
@@ -284,8 +291,41 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 	response, err := plugin.Call(ctx, wire.Request{Target: service.GetRouteId(), Deadline: deadline, Attach: invocation,
 		Payload: outbound})
 
-	// 5. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约。
-	return b.serviceResult(pluginID, spec.GetServiceName(), service, response, err)
+	// 5. 保留目标的业务错误与有效载荷；成功结果必须符合声明的输出契约，校验通过后才启动已登记的延续。
+	// 延续可能早于调用方收到本次响应开始执行。
+	result := b.serviceResult(pluginID, spec.GetServiceName(), service, response, err)
+	if invocation.ServiceContinuation != nil {
+		b.continuations.Finished(invocation, result.Err == nil)
+	}
+	return result
+}
+
+// serviceContinuation 返回按原服务路由重发延续的函数。延续沿用原调用的可信上下文与调用链，
+// 标记为延续调用，目标 Session 已替换或释放时返回 UNAVAILABLE。
+func (b *Broker) serviceContinuation(invocation *router.Invocation, plugin router.Plugin, destination router.Caller, request *pb.ServiceInvocation) func(context.Context, uint64, time.Time) (wire.Response, error) {
+	return func(ctx context.Context, continuationOf uint64, deadline time.Time) (wire.Response, error) {
+		// 1. 带上原调用编号重新编码同一请求。
+		resend := proto.CloneOf(request)
+		resend.ContinuationOf = proto.Uint64(continuationOf)
+		payload, rejected := marshalServiceInvocation(destination.PluginID, resend)
+		if rejected != nil {
+			return wire.Response{Err: rejected}, nil
+		}
+
+		// 2. 派生延续调用：保留原身份与根调用，延续内不能再次登记延续。
+		next := &router.Invocation{Definitions: invocation.Definitions, ProfileID: invocation.ProfileID, Root: invocation.Root, Depth: invocation.Depth, PluginID: invocation.PluginID,
+			Event: invocation.Event, DefaultTarget: invocation.DefaultTarget, Chain: slices.Clone(invocation.Chain), Scopes: slices.Clone(invocation.Scopes),
+			SendForbidden: invocation.SendForbidden, ToolCall: invocation.ToolCall, CheckingToolVisibility: invocation.CheckingToolVisibility,
+			RouteID: invocation.RouteID, Continuation: true}
+		ctx, finish, rejected := b.beginCall(ctx, plugin, next, callOrigin{target: destination})
+		if rejected != nil {
+			return wire.Response{Err: rejected}, nil
+		}
+		defer finish()
+
+		// 3. 重发到原服务路由，响应只交给延续管理记录结果。
+		return plugin.Call(ctx, wire.Request{Target: request.GetRouteId(), Deadline: deadline, Attach: next, Payload: payload})
+	}
 }
 
 // serviceInvocation 从 Core 持有的父附件派生本跳可信上下文，并检查环路与深度。
@@ -302,7 +342,7 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 		invocation.SendForbidden = parent.SendForbidden
 		invocation.ToolCall = parent.ToolCall
 		invocation.CheckingToolVisibility = parent.CheckingToolVisibility
-		invocation.Event = parent.Event
+		invocation.Event, invocation.Definitions = parent.Event, parent.Definitions
 		invocation.DefaultTarget = parent.DefaultTarget
 		invocation.Depth = parent.Depth + 1
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
@@ -321,8 +361,8 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 	return invocation, trusted, nil
 }
 
-// encodeServiceInvocation 为目标 Session 编码 ServiceInvocation；流式模式另写入增量契约。
-func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (wire.Payload, *pb.ErrorInfo) {
+// encodeServiceInvocation 为目标 Session 构造并编码 ServiceInvocation，同时交回请求供服务延续重发；流式模式另写入增量契约。
+func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.RouteDescriptor, stream *serviceStream, payload wire.Payload, invocation *router.Invocation, trusted *pb.InvocationContext) (*pb.ServiceInvocation, wire.Payload, *pb.ErrorInfo) {
 	spec := service.GetService()
 	if invocation.ProfileID != "default" {
 		trusted.ProfileId = invocation.ProfileID
@@ -335,7 +375,7 @@ func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.
 	// 流式调用要求目标 Session 已协商 service_stream，并写入 Core 分配的 stream_id 与服务声明的增量编码和 Schema。
 	if stream != nil {
 		if !b.router.SupportsCapability(destination, validate.CapabilityServiceStream, validate.ServiceCapabilityVersion) {
-			return wire.Payload{}, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", validate.CapabilityServiceStream, validate.ServiceCapabilityVersion)).Err
+			return nil, wire.Payload{}, failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, fmt.Sprintf("target session has not negotiated %s@%d", validate.CapabilityServiceStream, validate.ServiceCapabilityVersion)).Err
 		}
 		request.StreamId = stream.id
 		stream.encoding = spec.GetEncoding()
@@ -343,10 +383,15 @@ func (b *Broker) encodeServiceInvocation(destination router.Caller, service *pb.
 		stream.schemaVersion = spec.GetDeltaSchemaVersion()
 	}
 
+	encoded, rejected := marshalServiceInvocation(destination.PluginID, request)
+	return request, encoded, rejected
+}
+
+// marshalServiceInvocation 按调用信封契约编码 request；编码失败时记录日志并只返回内部错误。
+func marshalServiceInvocation(pluginID string, request *pb.ServiceInvocation) (wire.Payload, *pb.ErrorInfo) {
 	encoded, err := proto.Marshal(request)
 	if err != nil {
-		name, pluginID := spec.GetServiceName(), destination.PluginID
-		slog.Error(fmt.Sprintf("Failed to encode the invocation of service %s for component %s: %v", name, pluginID, err), "plugin_id", pluginID, "service_name", name, "error", err)
+		slog.Error(fmt.Sprintf("Failed to encode the invocation of route %s for component %s: %v", request.GetRouteId(), pluginID, err), "plugin_id", pluginID, "route_id", request.GetRouteId(), "error", err)
 		return wire.Payload{}, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "encode service invocation failed").Err
 	}
 	return wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: invocationSchemaVersion, Bytes: encoded}, nil
