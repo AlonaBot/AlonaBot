@@ -31,12 +31,26 @@ type Account struct {
 	Username    string // Addressable username, if the platform supplies one.
 }
 
-// StartRequest carries instance settings and the last opaque receive cursor stored by Core.
+// StartRequest carries the settings and receive position for one account.
+//
+//	var account struct{ Token string }
+//	if err := req.Config.Bind(&account); err != nil {
+//		return nil, err
+//	}
+//
+// Prefer Config for schema fields. It captures this account at startup,
+// not the adapter's plugin settings or an invocation's profile. Use
+// ConfigJSON only for platform data outside the schema. Neither form
+// redacts credentials. Changes to ConfigJSON do not update Config.
+//
+// See [Read values].
+//
+// [Read values]: https://alonabot.github.io/en/docs/tutorial/config#read-values
 type StartRequest struct {
-	InstanceID string
-	ConfigJSON []byte // Includes undeclared keys and may contain credentials.
-	Cursor     []byte
-	Config     config.Config // Read-only snapshot of this instance's declared account fields.
+	InstanceID string        // Configured instance name, not the platform account ID.
+	ConfigJSON []byte        // Full account document, including undeclared keys.
+	Cursor     []byte        // Opaque receive position; may be empty on first start.
+	Config     config.Config // Read-only; no declared fields without an account schema.
 }
 
 // Core connects one adapter instance to its host.

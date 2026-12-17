@@ -252,6 +252,8 @@ func TestPluginStorageCLI(t *testing.T) {
 		}
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
+
+		// 先等回环账号按真实 Schema 启动，再通过它投递命令，验证插件的持久化结果。
 		adapter := loopbackPackage(t)
 		c.management(t, dir, "", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")

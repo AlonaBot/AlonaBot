@@ -16,7 +16,7 @@ const (
 	skipField = "-"
 )
 
-// Bind fills the exported fields of a struct from one snapshot of the current view.
+// Bind fills the exported fields of a struct from one snapshot of this view.
 //
 //	var settings struct {
 //		Host string `config:"database.host"`
@@ -26,13 +26,32 @@ const (
 //		return err
 //	}
 //
-// dst must be a non-nil pointer to a struct. Fields use their config tag,
-// then the name in their json tag, then the field name in snake_case.
-// Paths are relative to this view and may only cross objects. Unexported
-// fields and fields named "-" by a tag keep their values.
+// Bind returns an error unless dst is a non-nil pointer to a struct.
+// Declare only the fields you need. A config tag overrides the name in a
+// json tag, which overrides the snake_case field name. A "-" skips the
+// field. Multiple fields may read the same path if each accepts its value.
+// All paths start at this view (see [Config]).
 //
-// If any path or conversion fails, Bind returns an error without changing
-// dst. The SDK does not retain dst. Bind again to read a newer snapshot.
+// Strings and booleans may use named types. Integers must fit their signed
+// or unsigned destination. A float32 must represent the float64 value
+// exactly. Use a two-element array for range bounds, time.Time for dates
+// and timestamps, and time.Duration for a time of day.
+//
+// Use a struct or [Config] for an object and [Template] for a template.
+// For a list, use a slice of the corresponding string, object or template
+// type. A dictionary requires a string-keyed map whose values can
+// round-trip through JSON without loss.
+// Use map[string]json.RawMessage to retain arbitrary entries.
+//
+// On a missing path or incompatible value, Bind reports the path and
+// destination type and leaves dst unchanged. Unexported and skipped fields
+// keep their values, including at matching indices in a list of structs.
+// Bound collections do not share writable storage with the snapshot.
+//
+// Bind resolves a lazy subplugin view once, even when dst retains nested
+// views. It does not retain dst. After a hot update, bind the new view
+// or read the lazy view again. Synchronize access to dst if other
+// goroutines also use it.
 //
 // See [Read values].
 //
@@ -43,19 +62,24 @@ func (v Config) Bind(dst any) error {
 		return fmt.Errorf("config: expected a non-nil pointer to a struct, got %T", dst)
 	}
 
-	// 1. Preserve skipped fields in a private copy. Bind collections into new storage.
+	// 1. Keep skipped fields without modifying the caller's value. This
+	// copy is shallow, so list and dictionary conversion must replace
+	// their backing storage rather than write through the copied headers.
 	next := reflect.New(target.Elem().Type()).Elem()
 	next.Set(target.Elem())
 	if err := bindStruct(next, registry.Config(v).Snapshot()); err != nil {
 		return err
 	}
 
-	// 2. Publish the result only after every field has been converted.
+	// 2. Replace the whole destination only after the last conversion
+	// succeeds. A failed conversion may have changed several fields of next.
 	target.Elem().Set(next)
 	return nil
 }
 
-// bindStruct reads the requested fields relative to one resolved object or template.
+// bindStruct fills a writable struct from an already resolved view.
+// It visits exported fields in declaration order without consuming paths.
+// On the first error, the caller must discard the partially filled copy.
 func bindStruct(dst reflect.Value, view registry.Config) error {
 	for i := range dst.NumField() {
 		field := dst.Type().Field(i)
@@ -78,7 +102,10 @@ func bindStruct(dst reflect.Value, view registry.Config) error {
 	return nil
 }
 
-// fieldPath prefers the explicit config path over a JSON name or an inferred name.
+// fieldPath returns a path relative to the current object or "-" to skip.
+// An explicit config tag is literal, including an empty path that lookup
+// will reject. An unnamed json tag such as ",omitempty" still uses the
+// inferred field name; encoding options never affect config reads.
 func fieldPath(field reflect.StructField) string {
 	if path, ok := field.Tag.Lookup(configTag); ok {
 		return path
@@ -101,7 +128,9 @@ func fieldPath(field reflect.StructField) string {
 	return name.String()
 }
 
-// bindValue converts one prepared value without routing typed fields through JSON.
+// bindValue writes one prepared value to the caller's scratch destination.
+// path includes the parent view and any list indices for diagnostics.
+// Mismatch errors identify types, not values that might contain secrets.
 func bindValue(dst reflect.Value, value any, path string) error {
 	switch v := value.(type) {
 	case string:
@@ -125,6 +154,7 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case [2]int64, [2]float64:
+		// Apply the scalar width and precision checks to each bound.
 		src := reflect.ValueOf(v)
 		if dst.Kind() == reflect.Array && dst.Len() == src.Len() {
 			for i := range src.Len() {
@@ -140,6 +170,8 @@ func bindValue(dst reflect.Value, value any, path string) error {
 			return nil
 		}
 	case registry.Config:
+		// Preserve the resolved view itself when requested. Recursing into
+		// its unexported fields would silently leave a zero Config.
 		if dst.Type() == reflect.TypeFor[Config]() {
 			dst.Set(reflect.ValueOf(Config(v)))
 			return nil
@@ -173,12 +205,16 @@ func bindValue(dst reflect.Value, value any, path string) error {
 	return fmt.Errorf("config: %s: expected %s, got %T", path, dst.Type(), value)
 }
 
-// objectTarget accepts structs and Config views but not the other structured configuration types.
+// objectTarget accepts structs and Config views as object destinations.
+// Exclude the SDK's other structured values even for empty object lists,
+// where no element would reach bindValue to report the mismatch.
 func objectTarget(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && t != reflect.TypeFor[Template]() && t != reflect.TypeFor[time.Time]()
 }
 
-// bindInteger checks the actual destination width before signed or unsigned assignment.
+// bindInteger assigns value only if it fits dst's actual integer width.
+// Check the sign before converting to uint64: conversion alone would accept
+// a negative input as a large unsigned value.
 func bindInteger(dst reflect.Value, value int64, path string) error {
 	switch dst.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -197,10 +233,15 @@ func bindInteger(dst reflect.Value, value int64, path string) error {
 	return fmt.Errorf("config: %s: integer overflows %s", path, dst.Type())
 }
 
-// bindList keeps skipped fields at matching indices without mutating the old backing array.
+// bindList replaces dst with a new slice only after every element converts.
+// Copying the overlapping prefix preserves skipped struct fields by position,
+// not by an application-specific ID. New elements start at their zero value.
 func bindList[T any](dst reflect.Value, values []T, path string) error {
+	// 1. Seed the new elements without reusing the caller's backing array.
 	list := reflect.MakeSlice(dst.Type(), len(values), len(values))
 	reflect.Copy(list, dst)
+
+	// 2. Convert in order so a failure identifies the first invalid index.
 	for i, value := range values {
 		if err := bindValue(list.Index(i), value, fmt.Sprintf("%s.%d", path, i)); err != nil {
 			return err
@@ -210,8 +251,10 @@ func bindList[T any](dst reflect.Value, values []T, path string) error {
 	return nil
 }
 
-// bindDict decodes each entry directly into its target. Decoder errors can
-// include the input, so diagnostics omit dictionary keys and values.
+// bindDict replaces dst with a fresh map of the declared key and value
+// types. Each entry starts at its zero value; absent keys are not retained.
+// On failure, leave dst unchanged and identify only the dictionary path
+// and target type. Both keys and JSON decoder messages may contain secrets.
 func bindDict(dst reflect.Value, values map[string]json.RawMessage, path string) error {
 	result := reflect.MakeMapWithSize(dst.Type(), len(values))
 	for key, raw := range values {

@@ -1,9 +1,16 @@
 // Package config provides read-only access to plugin and adapter configuration.
 //
-// Read fields from [Config] on a plugin, a handler context or an adapter's
-// start request. [Template] adds the selected template key. A view can be read
-// concurrently, and its returned collections can be edited independently.
-// See [Read values].
+// # Choosing a view
+//
+// A plugin reads its base configuration. A handler reads the configuration
+// captured for its invocation, including the selected profile's overrides.
+// An adapter's start request carries one account's settings, not the plugin's
+// settings. Binding a view does not load a different configuration.
+//
+// Read individual fields by relative path or use [Config.Bind] to read
+// several fields from one snapshot. After a hot update, obtain a new view
+// or bind the new snapshot from [Change]. The SDK does not update structs
+// that a caller has already bound. See [Read values].
 //
 // # Package layout
 //
