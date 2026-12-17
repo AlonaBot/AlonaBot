@@ -80,6 +80,20 @@ RPCContext.Reentrant() bool
 
 由此支持 `A → Agent.Run → A 的钩子／工具服务`，授权范围由 A 的服务声明决定。
 
+## 服务延续
+
+```text
+RPCContext.Continue(func(*ContinuationContext) error) error
+```
+
+- 普通 Service Handler 执行期间可以请求一次延续，用于先返回结果、再在后台完成工作。声明了增量 Schema 的流式 Service、工具与 Hook 不提供延续，Core 拒绝其登记。
+- 服务 Handler 成功返回且 Core 校验输出契约通过后，Core 以带 `ServiceInvocation.continuation_of` 的请求重发到同一服务路由启动延续，调用方收到响应与延续开始执行之间没有先后保证；SDK 只运行登记的回调，不再调用原 Handler；回调成功时返回 `Matched` 的 `HandlerOutcome`，与事件延续一致。原调用失败、输出不符合契约、被取消或 Session 释放时丢弃登记。
+- 延续沿用原服务调用的可信上下文：插件链、权限范围、禁止发送标记、Profile、`actor`、`default_target` 与 `chat_type`。回调作为活跃父调用发起工具调用、授权、确认、派生服务调用和发送，直接调用方仍是原调用方。回调没有入站事件。
+- 定时任务等没有真实入站事件的调用，`actor` 与 `default_target` 为空，延续照常登记。工具仍按访问策略、Actor 权限与确认条件检查，需要用户权限或交互确认的工具会被拒绝；回调不能回复默认会话，也不能 `Wait`。
+- 延续与事件 Handler 的延续共用 `CONTINUATION_MAX` 名额与 `CONTINUATION_TIMEOUT` 期限，延续内不能再次请求延续。
+- Core 在登记响应 `ContinuationStartResponse.timeout_ms` 中返回取整毫秒的 `CONTINUATION_TIMEOUT`。原 Handler 期限加上这段时长是两端共用的保留截止时刻：Core 的延续执行期限不晚于该时刻；重发因预算不足等原因没有送达时，SDK 过了该时刻就丢弃登记的回调，Session 结束时也一并清空。事件与服务延续相同。
+- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `agent.RunTurn`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
+
 ## 通用流式服务
 
 ```text
@@ -124,6 +138,6 @@ Core 广告服务发现、角色别名授权、重入和流式传输四项 capab
 - [route.proto](../../../contracts/proto/alonabot/v1/route.proto)
 - [invocation.proto](../../../contracts/proto/alonabot/v1/invocation.proto)
 
-`ServiceSpec` 声明重入（`reentrant`）、增量 Schema（`delta_schema_id`、`delta_schema_version`）与可选（`optional`）；排序使用已有的 `RouteDescriptor.priority`。`ServiceInvocation.stream_id` 由 Core 绑定真实在途调用。流式调用与增量消息的字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)。
+`ServiceSpec` 声明重入（`reentrant`）、增量 Schema（`delta_schema_id`、`delta_schema_version`）与可选（`optional`）；排序使用已有的 `RouteDescriptor.priority`。`ServiceInvocation.stream_id` 由 Core 绑定真实在途调用；`ServiceInvocation.continuation_of` 只在服务延续中出现，值为原服务调用的 call_id。流式调用与增量消息的字段见 [service.proto](../../../contracts/proto/alonabot/v1/service.proto)。
 
 父调用、Session、权限、期限、序号在 Core 边界复核；stream_id 是关联值，认证由 Session 与在途父调用提供。

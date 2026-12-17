@@ -122,11 +122,15 @@ func TestCommandConsumedFieldNumber(t *testing.T) {
 	}
 }
 
-// TestContinuationFieldNumbers 固定延续调用与等待载荷的编号、类型及 presence。
+// TestContinuationFieldNumbers 固定事件与服务延续调用、等待载荷的编号、类型及 presence。
 func TestContinuationFieldNumbers(t *testing.T) {
 	field := (&pb.HandlerRequest{}).ProtoReflect().Descriptor().Fields().ByNumber(5)
 	if field == nil || field.Name() != "continuation_of" || field.Kind() != protoreflect.Uint64Kind || !field.HasOptionalKeyword() || !field.HasPresence() || field.IsList() {
 		t.Fatalf("HandlerRequest field 5 should be optional uint64 continuation_of, got %v", field)
+	}
+	field = (&pb.ServiceInvocation{}).ProtoReflect().Descriptor().Fields().ByNumber(8)
+	if field == nil || field.Name() != "continuation_of" || field.Kind() != protoreflect.Uint64Kind || !field.HasOptionalKeyword() || !field.HasPresence() || field.IsList() {
+		t.Fatalf("ServiceInvocation field 8 should be optional uint64 continuation_of, got %v", field)
 	}
 	for _, c := range []struct {
 		message proto.Message
@@ -134,7 +138,7 @@ func TestContinuationFieldNumbers(t *testing.T) {
 		kind    protoreflect.Kind
 	}{
 		{&pb.ContinuationStartRequest{}, "", 0},
-		{&pb.ContinuationStartResponse{}, "", 0},
+		{&pb.ContinuationStartResponse{}, "timeout_ms", protoreflect.Uint64Kind},
 		{&pb.WaitRequest{}, "timeout_ms", protoreflect.Uint32Kind},
 		{&pb.WaitResponse{}, "event", protoreflect.MessageKind},
 	} {

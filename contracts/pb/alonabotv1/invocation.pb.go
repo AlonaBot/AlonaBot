@@ -353,7 +353,10 @@ func (*ContinuationStartRequest) Descriptor() ([]byte, []int) {
 
 // ContinuationStartResponse 确认本次父调用已登记延续。
 type ContinuationStartResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 登记保留时长，取整毫秒的 CONTINUATION_TIMEOUT。保留截止时刻为原 Handler 期限加上这段时长：Core 不晚于该时刻
+	// 结束延续执行，登记方过了该时刻仍未收到重发即可丢弃回调。
+	TimeoutMs     uint64 `protobuf:"varint,1,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -386,6 +389,13 @@ func (x *ContinuationStartResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ContinuationStartResponse.ProtoReflect.Descriptor instead.
 func (*ContinuationStartResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_invocation_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ContinuationStartResponse) GetTimeoutMs() uint64 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
 }
 
 // WaitRequest 指定等待下一条消息的期限，单位为毫秒。
@@ -734,7 +744,8 @@ func (*ArgValue_Image) isArgValue_Value() {}
 func (*ArgValue_Message) isArgValue_Value() {}
 
 // ServiceInvocation 描述 Core→目标插件的 Service 调用载荷：可信上下文与业务载荷分开，业务载荷按服务声明的编码与
-// input schema 解释。服务响应直接把业务载荷放进 Envelope（output schema）。
+// input schema 解释。普通调用的响应直接把业务载荷放进 Envelope（output schema）；带 continuation_of 的延续调用
+// 成功时返回 HandlerOutcome，失败时只返回错误。
 type ServiceInvocation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 被调用的服务路由 ID。
@@ -750,9 +761,11 @@ type ServiceInvocation struct {
 	// 业务载荷。
 	Payload []byte `protobuf:"bytes,6,opt,name=payload,proto3" json:"payload,omitempty"`
 	// 流式调用的不透明关联 ID，由 Core 绑定真实在途父调用。
-	StreamId      string `protobuf:"bytes,7,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	StreamId string `protobuf:"bytes,7,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	// 延续调用所对应的原服务调用 call_id；普通调用 absent。
+	ContinuationOf *uint64 `protobuf:"varint,8,opt,name=continuation_of,json=continuationOf,proto3,oneof" json:"continuation_of,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ServiceInvocation) Reset() {
@@ -832,6 +845,13 @@ func (x *ServiceInvocation) GetStreamId() string {
 		return x.StreamId
 	}
 	return ""
+}
+
+func (x *ServiceInvocation) GetContinuationOf() uint64 {
+	if x != nil && x.ContinuationOf != nil {
+		return *x.ContinuationOf
+	}
+	return 0
 }
 
 // ToolInvocation 描述 Core 发给工具提供方的可信上下文及 JSON 参数。
@@ -1413,8 +1433,10 @@ const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\acommand\x18\x04 \x01(\v2\x1e.alonabot.v1.CommandInvocationR\acommand\x12,\n" +
 	"\x0fcontinuation_of\x18\x05 \x01(\x04H\x00R\x0econtinuationOf\x88\x01\x01B\x12\n" +
 	"\x10_continuation_of\"\x1a\n" +
-	"\x18ContinuationStartRequest\"\x1b\n" +
-	"\x19ContinuationStartResponse\",\n" +
+	"\x18ContinuationStartRequest\":\n" +
+	"\x19ContinuationStartResponse\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x01 \x01(\x04R\ttimeoutMs\",\n" +
 	"\vWaitRequest\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x01 \x01(\rR\ttimeoutMs\"8\n" +
@@ -1437,7 +1459,7 @@ const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\auser_id\x18\x06 \x01(\tH\x00R\x06userId\x121\n" +
 	"\x05image\x18\a \x01(\v2\x19.alonabot.v1.ImageSegmentH\x00R\x05image\x125\n" +
 	"\amessage\x18\b \x01(\v2\x19.alonabot.v1.MessageChainH\x00R\amessageB\a\n" +
-	"\x05value\"\x9d\x02\n" +
+	"\x05value\"\xdf\x02\n" +
 	"\x11ServiceInvocation\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x128\n" +
 	"\acontext\x18\x02 \x01(\v2\x1e.alonabot.v1.InvocationContextR\acontext\x128\n" +
@@ -1445,7 +1467,9 @@ const file_alonabot_v1_invocation_proto_rawDesc = "" +
 	"\tschema_id\x18\x04 \x01(\tR\bschemaId\x12%\n" +
 	"\x0eschema_version\x18\x05 \x01(\rR\rschemaVersion\x12\x18\n" +
 	"\apayload\x18\x06 \x01(\fR\apayload\x12\x1b\n" +
-	"\tstream_id\x18\a \x01(\tR\bstreamId\"\xfa\x01\n" +
+	"\tstream_id\x18\a \x01(\tR\bstreamId\x12,\n" +
+	"\x0fcontinuation_of\x18\b \x01(\x04H\x00R\x0econtinuationOf\x88\x01\x01B\x12\n" +
+	"\x10_continuation_of\"\xfa\x01\n" +
 	"\x0eToolInvocation\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x128\n" +
 	"\acontext\x18\x02 \x01(\v2\x1e.alonabot.v1.InvocationContextR\acontext\x12\x1b\n" +
@@ -1597,6 +1621,7 @@ func file_alonabot_v1_invocation_proto_init() {
 		(*ArgValue_Image)(nil),
 		(*ArgValue_Message)(nil),
 	}
+	file_alonabot_v1_invocation_proto_msgTypes[8].OneofWrappers = []any{}
 	file_alonabot_v1_invocation_proto_msgTypes[13].OneofWrappers = []any{}
 	file_alonabot_v1_invocation_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
