@@ -143,22 +143,22 @@ func (v Config) Dict(key string) map[string]json.RawMessage {
 // encoding the decoded value again must preserve the whole value.
 // Errors omit the decoder's message because it may quote secret data.
 func DecodeDictEntry(raw json.RawMessage, dst any) error {
+	// 1. Copy raw bytes for RawMessage. For a typed destination, decode
+	// directly into its type to avoid rounding large integers.
 	if message, ok := dst.(*json.RawMessage); ok {
 		*message = bytes.Clone(raw)
 		return nil
 	}
 
-	// 1. Decode into dst without first converting numbers to float64.
-	// That keeps large integers exact.
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	if err := decoder.Decode(dst); err != nil {
 		return errors.New("incompatible JSON value")
 	}
 
-	// 2. Encode dst again and check that it still represents the same JSON.
-	// For example, reject an integer rounded during decoding or a field
-	// that disappeared because dst did not declare it.
+	// 2. Reject a destination that cannot preserve the original value.
+	// Compare it after re-encoding: formatting may differ, but a rounded
+	// number or a missing object field is an error.
 	encoded, err := json.Marshal(dst)
 	if err != nil {
 		return errors.New("cannot encode decoded value")
@@ -194,18 +194,18 @@ func (t ConfigTemplate) Key() string { return t.templateKey }
 // If an override is invalid or the child is missing, return an error and
 // keep the old configuration. A nil map requests no changes.
 func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
+	// 1. Take one snapshot and apply overrides to a copy of its root.
+	// Keys such as "database.port" keep their meaning from any child view.
 	v = v.Snapshot()
-
-	// 1. Apply overrides to a new document starting at the root.
-	// For example, use "database.port", not "port".
 	raw, err := v.source.schema.ApplyProfile(v.source.raw, overrides)
 	if err != nil {
 		return Config{}, err
 	}
 	source := &valueSource{schema: v.source.schema, raw: raw}
 
-	// 2. Find the same child in the new document.
-	// The saved path can include a list index or a template key.
+	// 2. Restore the caller's position in the new document.
+	// Follow the saved path, including list indices and template keys.
+	// Return an error if the child no longer exists; do not read the root.
 	if len(v.path) != 0 {
 		selected, err := prepareJSON(raw)
 		if err != nil {
@@ -235,9 +235,9 @@ func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, err
 		}
 	}
 
-	// 3. Read the fields of that child.
-	// If it was a template, copy its key from the original view. The
-	// child JSON contains the fields, not the key that selected it.
+	// 3. Return the same view backed by the new root.
+	// Keep the template key separately because the child's JSON has only
+	// the selected template's fields.
 	values, err := decodeValues(v.declarations, raw, v.path, source)
 	values.templateKey = v.templateKey
 	return values, err
@@ -343,14 +343,13 @@ func (path valuePath) String() string { return strings.Join(path, ".") }
 
 // decodeValues decodes the declared fields of a JSON object and returns a field path on failure.
 func decodeValues(declarations []*configschema.Field, raw []byte, path valuePath, source *valueSource) (Config, error) {
-	// 1. Read the object's keys and keep the original JSON for each value.
 	var object map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &object); err != nil {
 		return Config{}, fmt.Errorf("decode config object at %q: %w", path, err)
 	}
 
-	// 2. Decode only the fields named in the schema.
-	// Save the root document and this object's path for later overrides.
+	// The raw object can contain other keys. Only the schema decides
+	// which keys become readable fields.
 	values := Config{fields: make(map[string]valueEntry, len(declarations)), path: path, source: source, declarations: declarations}
 	for _, declaration := range declarations {
 		key := declaration.Name()
@@ -449,12 +448,12 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 	case configschema.TypeTemplate:
 		entry.value, err = decodeTemplate(declaration.TemplateItems, raw, path, source)
 	case configschema.TypeTemplateList:
-		// 1. Read the list of selections.
-		// Reuse the schema fields when two entries select the same key.
 		var objects []json.RawMessage
 		if err = json.Unmarshal(raw, &objects); err != nil {
 			return valueEntry{}, err
 		}
+
+		// Fetch schema fields once per key. A list can use different templates.
 		itemsByKey := make(map[string][]*configschema.Field)
 		templateItems := func(key string) []*configschema.Field {
 			items, ok := itemsByKey[key]
@@ -465,8 +464,7 @@ func decodeValue(declaration *configschema.Field, raw json.RawMessage, path valu
 			return items
 		}
 
-		// 2. Read the fields of each selection in list order.
-		// Keep its index in the path so errors and overrides point to the right item.
+		// Include the list index so errors and overrides locate the right item.
 		values := make([]ConfigTemplate, len(objects))
 		for i, object := range objects {
 			values[i], err = decodeTemplate(templateItems, object, path.child(strconv.Itoa(i)), source)
@@ -493,14 +491,12 @@ func decodeTemplate(templateItems func(string) []*configschema.Field, raw json.R
 		return ConfigTemplate{Config: Config{path: path, source: source}}, nil
 	}
 
-	// 1. Read the template key and its JSON object if a key was selected.
 	var selection map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &selection); err != nil {
 		return ConfigTemplate{}, err
 	}
 
-	// 2. Read the fields for the selected key.
-	// If none was selected, keep an empty view of this revision.
+	// The schema allows one selection. Unwrap that key to read its fields.
 	for key, raw := range selection {
 		values, err := decodeValues(templateItems(key), raw, path.child(key), source)
 		if err != nil {

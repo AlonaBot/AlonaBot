@@ -45,8 +45,8 @@ type PreparedConfig struct {
 // FAILED_PRECONDITION. Core has already prepared managed account settings.
 // Do not return a view when preparation fails.
 func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, restart bool) (PreparedConfig, error) {
-	// 1. Read the JSON object and its schema before calling the loader.
-	// Keep the original JSON so we can check whether restart would change it.
+	// 1. Check the input object and schema before calling the loader.
+	// Keep the input document to compare with the result on restart.
 	object, err := prepareObject(raw)
 	if err != nil {
 		return PreparedConfig{}, err
@@ -64,8 +64,8 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 
 	before, _ := json.Marshal(object) // Objects decoded with UseNumber can be marshaled directly.
 
-	// 2. If a loader was provided, pass it a copy of the settings.
-	// Stop waiting when ctx ends.
+	// 2. Let an optional loader propose changes on a copy of the input.
+	// Continue only with a valid object returned before ctx ends.
 	if load != nil {
 		type loadResult struct {
 			raw json.RawMessage
@@ -97,8 +97,9 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 		}
 	}
 
-	// 3. Apply defaults and corrections from the schema.
-	// On restart, reject changes because the host already supplied the values.
+	// 3. Apply the schema to get the effective settings.
+	// On restart, reject any change from the original document, whether it
+	// came from the loader or the schema.
 	candidate, _ := json.Marshal(object)
 	canonical, corrections, err := description.Correct(candidate)
 	if err != nil {
@@ -108,8 +109,9 @@ func PrepareConfig(ctx context.Context, load loader, schema []byte, raw []byte, 
 		return PreparedConfig{}, prepareError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "config changed during restart")
 	}
 
-	// 4. Build the read-only view from the accepted settings.
-	// If ctx ended while decoding, return an error before logging warnings.
+	// 4. Return the read-only view and corrections together.
+	// Decode the accepted document first. Return neither if decoding fails
+	// or ctx ends.
 	prepared, err := PreparedValues(description, canonical)
 	if err != nil {
 		return PreparedConfig{}, err
