@@ -15,7 +15,7 @@ type definitionKey struct {
 	version uint32
 }
 
-// segmentDirection 区分收发校验；零值仅遍历资源，不额外限制声明方向。
+// segmentDirection 指定检查接收还是发送。为零时遍历资源，但不检查格式的收发方向。
 type segmentDirection uint8
 
 const (
@@ -25,7 +25,7 @@ const (
 	outboundSegment
 )
 
-// extensionDefinition 把收发方向和同一版本的载荷结构放在一起，避免跨版本借用能力。
+// extensionDefinition 记录一个版本的载荷结构，以及这个版本能接收还是能发送。
 type extensionDefinition struct {
 	schema            *ExtensionSchema
 	inbound, outbound bool
@@ -54,11 +54,11 @@ type ResourceVisitor struct {
 	direction segmentDirection
 }
 
-// CompileDefinitions 从同一次注册中编译格式、方向和事件作用域。
-// 调用方应先执行注册校验。任一 Schema 解析失败时不返回部分结果；
-// 应让已入队事件持有原快照，避免重连后的同名格式改变旧载荷的解释。
+// CompileDefinitions 把这次注册声明中的扩展消息和事件整理成校验规则。
+// 调用方必须先校验注册声明。任何 Schema 解析失败时，不返回部分规则。
+// 已入队的事件要保留当初的规则，不能在重连后换成新 Session 的同名声明。
 func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) {
-	// 1. 编译同一注册中的消息扩展；名称与版本一起确定载荷结构和收发方向。
+	// 1. 按消息格式的名称和版本记录 JSON 结构，以及是否可以接收、发送。
 	d := &Definitions{adapterID: descriptor.GetAdapterId(), extensions: make(map[definitionKey]extensionDefinition), events: make(map[string]eventDefinition)}
 	for _, extension := range descriptor.GetExtensions() {
 		schema, err := ResolveExtensionSchema(extension.Name, extension.SchemaJson)
@@ -68,7 +68,7 @@ func CompileDefinitions(descriptor *pb.AdapterDescriptor) (*Definitions, error) 
 		d.extensions[definitionKey{extension.Name, extension.Version}] = extensionDefinition{schema: schema, inbound: extension.Inbound, outbound: extension.Outbound}
 	}
 
-	// 2. 单独编译事件作用域和结构；任一声明失败就丢弃整个候选快照。
+	// 2. 另存事件的 JSON 结构，以及它属于会话还是账号。解析失败时不返回部分结果。
 	for _, event := range descriptor.GetEvents() {
 		schema, err := ResolveExtensionSchema(event.Name, event.SchemaJson)
 		if err != nil {
@@ -183,7 +183,8 @@ func (d *Definitions) walkChain(chain *pb.MessageChain, target *pb.Target, visit
 
 // CheckFormats 按冻结描述校验所有内部链以及扩展资源的来源和按钮标签策略。
 func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, description *pb.MessageDescription, prepared bool) error {
-	// 1. 按资源是否已预处理选择校验规则，避免把准备后的凭证当成原始来源。
+	// 1. 检查原始消息时按媒体来源校验。
+	// 如果 Core 已把媒体换成令牌等发送用的凭证，就按交给 Adapter 的格式校验。
 	check := DeclaredFormats
 	if prepared {
 		check = AdapterFormats
@@ -191,7 +192,8 @@ func (d *Definitions) CheckFormats(chain *pb.MessageChain, target *pb.Target, de
 
 	extensions := slices.Concat(description.GetFormats(), description.GetExtensions())
 
-	// 2. 按发送方向遍历内层消息链与扩展资源；策略只匹配同名同版本的格式。
+	// 2. 检查消息链中的每个发送格式，包括扩展里嵌套的消息。
+	// 媒体来源和按钮字数等限制只取自同名、同版本的格式。
 	return d.WalkChain(chain, target, ResourceVisitor{
 		direction: outboundSegment,
 		Chain: func(chain *pb.MessageChain, _ *pb.Target) error {
@@ -245,8 +247,9 @@ func (d *Definitions) NeedsPreparation(chain *pb.MessageChain, target *pb.Target
 	return needed, err
 }
 
-// CheckExtension 按名称和精确版本校验出站扩展及其完整 JSON 载荷。
-// 未声明和只收格式都返回 UNSUPPORTED；支持该方向也不保证平台已接受消息。
+// CheckExtension 按名称和版本查找扩展的声明，再校验消息的 JSON 内容。
+// 找不到对应版本，或这个版本只支持接收时，返回 UNSUPPORTED。
+// 校验通过不表示消息已经发送。
 func (d *Definitions) CheckExtension(name string, version uint32, raw string) error {
 	if d == nil {
 		return &Error{Code: pb.ErrorCode_ERROR_CODE_UNSUPPORTED, Message: "adapter extension is not declared"}
@@ -353,7 +356,8 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 			}
 		}
 
-		// 只撤销经资源转换实际删除的字段；不在转换模型里的原始字段仍保留。
+		// 只有字段在转换前存在、转换后消失，才从原始 JSON 删除它。
+		// 转换没有读过的字段继续保留。
 		for name := range base {
 			if _, exists := changed[name]; !exists {
 				delete(original, name)
@@ -386,7 +390,8 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 			}
 		}
 
-		// 三份列表长度相同才有可用的位置对应；结构变化时用转换后的完整数组。
+		// 原始数组、转换前数组和转换后数组等长时，才能逐项更新。
+		// 长度不同时，用转换后的完整数组替换。
 		if len(original) == len(base) && len(base) == len(changed) {
 			for i, next := range changed {
 				var err error
@@ -401,9 +406,9 @@ func applyResourceChanges(raw, before, after json.RawMessage) (json.RawMessage, 
 	return after, nil
 }
 
-// WalkEvent 按接收时的冻结定义检查入站事件并原地改写资源。
-// 会话扩展必须带目标，账号扩展不能携带会话目标。返回错误时不回滚已经
-// 执行的访问回调，调用方不得继续投递这个事件。
+// WalkEvent 用注册时的规则检查入站事件，并把回调转换过的资源写回事件。
+// 会话事件必须带会话目标；账号事件不能带会话目标。
+// 中途出错不会撤销已经执行的回调。调用方收到错误后不能继续投递这个事件。
 func (d *Definitions) WalkEvent(ev *pb.Event, visit ResourceVisitor) error {
 	visit.direction = inboundSegment
 	payload := ev.GetEventPayload()

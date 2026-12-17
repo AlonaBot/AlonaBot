@@ -41,14 +41,18 @@ type adapterBinding interface {
 	Action(adapter.Instance, context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
-// adapterRuntime serializes start and stop per instance and keeps platform calls outside the shared state lock.
-// The Session uses activation, while each instance can close its own delivery entry point.
+// adapterRuntime ensures Start and Stop do not run together for one instance.
+// It releases the shared state lock before calling the platform. The Session
+// must activate before an account can send requests to Core. Stopping one
+// instance blocks its delivery without stopping the other accounts.
 type adapterRuntime struct {
-	fixture            *inproc.AdapterFixture
-	activation         *activation // published before Session.Start; gates outgoing calls
-	adapter            adapterBinding
-	descriptor         *convert.Descriptor
-	protocolDescriptor *pb.AdapterDescriptor // Wire form of the frozen declaration shared by registration and capability queries.
+	fixture    *inproc.AdapterFixture
+	activation *activation // published before Session.Start; gates outgoing calls
+	adapter    adapterBinding
+	descriptor *convert.Descriptor
+	// protocolDescriptor is the protobuf declaration sent to Core at registration.
+	// Instance capability queries read the same declaration rather than the mutable builder.
+	protocolDescriptor *pb.AdapterDescriptor
 	config             *Plugin
 	mu                 sync.Mutex // guards instance registration, state and config
 	stopping           bool       // set with the stop snapshot to prevent pending starts
@@ -58,11 +62,12 @@ type adapterRuntime struct {
 
 // AdapterConfig lets an adapter use plugin configuration and hot-update callbacks.
 //
-// Register OnConfigLoad and OnConfigChanged on the returned Plugin while
-// constructing the adapter; Adapter.Start then reads the prepared Config. The
-// SDK reads plugin_config_schema.json from the adapter's own resources and uses
-// the same update protocol as plugins. Each account has its own snapshot in
-// the account start context, separate from this plugin configuration.
+// Register OnConfigLoad and OnConfigChanged while building the adapter.
+// The SDK reads plugin_config_schema.json from this adapter's resources
+// and prepares the Plugin configuration before calling Adapter.Start.
+//
+// That configuration belongs to the component as a whole. For the settings
+// of the account being started, read Config from its adapter.Context.
 type AdapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.
@@ -337,8 +342,10 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	return nil
 }
 
-// operationEntry verifies that id names a ready instance of the requested generation that supports rpc.
-// Hold r.mu until the needed instance state has been copied. An empty rpc checks readiness alone.
+// operationEntry finds the running instance for id and generation. If id was
+// reused after a restart, a request with the old generation is rejected. A
+// nonempty rpc must be supported by the instance. Hold r.mu from this check
+// until the caller has copied the instance it needs.
 func (r *adapterRuntime) operationEntry(id string, generation uint64, rpc string) (*adapterEntry, *pb.ErrorInfo) {
 	entry := r.instances[id]
 	if entry == nil {
@@ -367,7 +374,8 @@ func adapterResponse(message proto.Message, safe *pb.ErrorInfo) wire.Response {
 
 // history checks the live instance and chat type before an explicit pull.
 func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Tie the request to the current instance generation and verify that it owns the account.
+	// 1. Find the running instance named in the request.
+	// Reject an old startup generation or a target in another account.
 	q := new(pb.HistoryRequest)
 	if err := registry.Decode(in.Payload, q); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -385,7 +393,8 @@ func (r *adapterRuntime) history(ctx context.Context, in *wire.Inbound) wire.Res
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "history target does not match instance")
 	}
 
-	// 2. Resolve live support for the target's chat type; a capability probe does not pull history.
+	// 2. Check whether the instance supports history for this type of chat.
+	// A support query stops here and does not load records.
 	reader, ok := instance.(adapter.HistoryReader)
 	request := convert.HistoryPullFromProto(q)
 	_, chat, _, _, err := message.ParseSID(request.Session)
@@ -806,13 +815,15 @@ func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire
 	instance := entry.instance
 	r.mu.Unlock()
 
-	// 2. Dispatch using the frozen registry without keeping the state lock across platform I/O.
+	// 2. Send with the registry chosen when this Session started.
+	// The lock is already released, so this request does not block other instances.
 	result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
 	}
 
-	// 3. Encode any receipt even when the platform reported an error after accepting part of the send.
+	// 3. Return the receipt even if the platform also reports an error.
+	// The caller can see which parts went through without assuming the whole send succeeded.
 	encoded, err := convert.SendResultToProto(result, request.Target)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())

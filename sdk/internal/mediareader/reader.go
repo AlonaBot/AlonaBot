@@ -37,9 +37,9 @@ type reader struct {
 	eof, closed bool   // eof can coexist with buffered data; closed prevents reads immediately.
 }
 
-// nextChunk advances the buffer and offset only after a successful,
-// internally consistent chunk. Cancellation during the transport call
-// takes precedence over its output.
+// nextChunk fetches bytes starting at r.next. It changes the buffer and
+// offset only if the returned range is valid. If ctx is canceled during
+// the fetch, it returns that error and ignores the fetched bytes.
 func (r *reader) nextChunk() error {
 	if err := r.ctx.Err(); err != nil {
 		return err
@@ -60,9 +60,9 @@ func (r *reader) nextChunk() error {
 	return nil
 }
 
-// Read advances through sequential bytes, returning [io.EOF] after the
-// final chunk or [io.ErrClosedPipe] after Close. Cancellation discards
-// access to any unread buffered bytes.
+// Read returns the next bytes in order. Once the last chunk has been read,
+// it returns [io.EOF]. After Close, it returns [io.ErrClosedPipe]. If the
+// context is canceled, it returns the context error even with bytes buffered.
 func (r *reader) Read(p []byte) (int, error) {
 	// 1. Honor close and cancellation before returning any buffered bytes.
 	if r.closed {
@@ -85,7 +85,7 @@ func (r *reader) Read(p []byte) (int, error) {
 		}
 	}
 
-	// 3. Return only the bytes consumed by this read; keep the rest in the current chunk.
+	// 3. Copy what fits in p and keep the rest for the next read.
 	n := copy(p, r.data)
 	r.data = r.data[n:]
 	if n == 0 {

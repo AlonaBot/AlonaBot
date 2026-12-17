@@ -43,11 +43,12 @@ func (c *botCore) Emit(ctx context.Context, event *message.Event, options ...Emi
 	return admissions[0], err
 }
 
-// EmitBatch validates all events before any standalone callback runs. The
-// returned slice has one position per input after validation succeeds; true
-// means the callback succeeded or was not configured. The cursor is updated
-// only after every callback succeeds. A callback or cursor write failure does
-// not roll back work already done by callbacks in standalone mode.
+// EmitBatch validates the whole list before calling the event handler.
+// After validation, the result has one flag per event. A flag is true if the
+// handler finished successfully or if there was no handler.
+//
+// The Bot saves the cursor only after all callbacks succeed. If a later
+// callback or the cursor write fails, any earlier callback work remains done.
 func (c *botCore) EmitBatch(ctx context.Context, events []*message.Event, options ...EmitOption) ([]bool, error) {
 	// 1. Bind delivery to the running instance so Stop can cancel and drain it.
 	bot := (*Bot)(c)
@@ -110,7 +111,7 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 		received.Actor.Permissions = nil
 	}
 
-	// 2. Apply wire and registry validation before exposing a typed callback.
+	// 2. Check the event payload against the protocol and the registered event definition.
 	encoded, err := convert.EventToProto(&received)
 	if err != nil {
 		return nil, err
@@ -122,7 +123,7 @@ func (b *Bot) event(event *message.Event) (*message.Event, error) {
 		return nil, registryValidationError(err)
 	}
 
-	// 3. Attribute the validated event to this instance before delivery.
+	// 3. Set the event ID, mark its source and report the running account's capabilities.
 	id := make([]byte, botIdentifierBytes)
 	rand.Read(id)
 	encoded.EventId = hex.EncodeToString(id)
@@ -144,7 +145,8 @@ func (b *Bot) dispatchEvent(ctx context.Context, event *message.Event) (err erro
 // loadCursor exclusively acquires the instance's cursor before reading its previous value.
 // Cleanup releases the lock even if reading the cursor fails.
 func (b *Bot) loadCursor() ([]byte, error) {
-	// 1. Lock a sibling file so atomic replacement of the cursor preserves exclusion.
+	// 1. Lock a separate file beside the cursor.
+	// Replacing the cursor file must not release the lock.
 	directory := filepath.Dir(b.cursorPath)
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, fmt.Errorf("create bot cursor directory: %w", err)
@@ -169,9 +171,10 @@ func (b *Bot) loadCursor() ([]byte, error) {
 	return cursor, nil
 }
 
-// SaveCursor persists cursor while the instance still accepts updates. Nil
-// and empty both clear it. A stopped bot returns [errcode.FailedPrecondition];
-// a context already canceled before the file write returns its error.
+// SaveCursor writes the cursor for the running Bot. Pass nil or an empty
+// slice to clear it. If the Bot has stopped, the call returns
+// [errcode.FailedPrecondition]. Cancellation before the write returns
+// the context error without writing a new cursor.
 func (c *botCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	b := (*Bot)(c)
 	b.mu.Lock()

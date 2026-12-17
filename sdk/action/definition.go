@@ -21,8 +21,9 @@ const (
 )
 
 // Definition stores the shared wire identity and payload types of an action.
-// Construct it through [Chat] or [Account]. Builder methods return copies;
-// retain the final copy so clients and registrations use the same version.
+// Start with [Chat] or [Account]. These builder methods return a new value.
+// Use the final value for both the handler registration and the client call,
+// so both refer to the same action name and version.
 type Definition[P, R any] struct {
 	prefix      adapter.Namespace
 	name        string
@@ -35,8 +36,8 @@ type Definition[P, R any] struct {
 }
 
 // Result carries the decoded value and the platform's original JSON.
-// A nil *Result means no body; JSON null is still a body. Raw may remain
-// usable when decoding Value failed.
+// A nil *Result means the platform returned no body. A body containing JSON
+// null still has a result. If decoding fails, Raw still contains the body.
 type Result[R any] = adapter.ActionResult[R]
 
 // LocalName returns the native operation name without its namespace prefix.
@@ -92,9 +93,9 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 // current conversation or account. Background calls follow [Client.CallAction].
 // A parameter encoding error stops the request before dispatch.
 //
-// No JSON yields a nil result. Otherwise Raw remains available even if
-// Value could not be decoded. Check err before relying on Value: it can
-// contain both the platform error and the JSON decoding error.
+// If the platform returned no JSON, the result is nil. If it returned a
+// body, Raw keeps it even when decoding fails. Check err before using Value.
+// The error can include both the platform error and the JSON decoding error.
 //
 // See [Declare and discover an action].
 //

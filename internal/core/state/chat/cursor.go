@@ -31,15 +31,15 @@ func (s *Store) AdapterCursor(ctx context.Context, instanceID string) ([]byte, e
 	return row.Cursor, err
 }
 
-// AdapterObservation 保存一条已验证事件产生的待提交会话、菜单与 Bot 成员变更。
+// AdapterObservation 记录一条事件要写入数据库的会话和菜单变化。
 type AdapterObservation struct {
 	Chat       *Chat            // nil 表示当前事件不更新会话目录。
 	Menu       *CommandMenuChat // nil 表示当前事件不更新菜单关系。
 	Membership *bool            // 与 Menu 一起保存；nil 保留原 Bot 成员身份。
 }
 
-// PutAdapterCursor 为 instanceID 显式保存 pluginID 的接收游标，不记录新事件。
-// nil 与空切片都清空已有游标；保留原值的调用应通过 RecordAdapterUpdate 省略游标。
+// PutAdapterCursor 保存这个实例的接收位置，不需要传入事件。
+// cursor 为 nil 或空切片时，都清空旧游标。要保留旧游标，请在 RecordAdapterUpdate 中传 nil。
 func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID string, cursor []byte) error {
 	if cursor == nil {
 		cursor = []byte{}
@@ -47,20 +47,22 @@ func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID strin
 	return s.RecordAdapterUpdate(ctx, pluginID, instanceID, cursor, nil)
 }
 
-// RecordAdapterUpdate 在同一事务内按输入顺序为 instanceID 写入 observations 与可选游标。
-// cursor 为 nil 时保留原值，非 nil 空切片清空。任何写入失败会回滚整个事务；
-// 观察失败附带从零开始的事件下标。此方法不投递事件，调用方只在提交成功后入队。
+// RecordAdapterUpdate 在一次事务里保存实例的游标和这批事件带来的会话、菜单变更。
+// cursor 为 nil 就保留旧值，非 nil 但为空就清空。
+// 有一条记录保存失败时，撤销整批写入。错误里的事件下标从 0 开始。
+// 这里只写数据库，事件由调用方在提交成功 后入队。
 func (s *Store) RecordAdapterUpdate(ctx context.Context, pluginID, instanceID string, cursor []byte, observations []AdapterObservation) error {
 	now := time.Now().UTC()
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 1. 只在提供游标时写入新值，写入随当前事务一起提交或回滚。
+		// 1. 如果传了游标，就先保存。下面保存会话或菜单失败时，这笔写入也会撤销。
 		if cursor != nil {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err
 			}
 		}
 
-		// 2. 按平台顺序保存会话、菜单和成员观察；失败保留事件下标并撤销整批写入。
+		// 2. 按事件顺序保存会话、菜单和机器人的成员状态。
+		// 保存失败时附上事件下标，由事务撤销整批写入。
 		for index, observation := range observations {
 			if observation.Chat != nil {
 				if err := putChat(tx, observation.Chat, now); err != nil {

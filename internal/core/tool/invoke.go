@@ -22,18 +22,20 @@ import (
 // InvokeOptions 提供工具转发与 Core 直接确认所需的装配依赖。
 type InvokeOptions struct {
 	Dispatch func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response
-	// EnsureActive 按参数字节数占用唤醒预算，并返回请求结束时的释放函数。
+	// EnsureActive 唤醒休眠组件。第三个参数是请求原始参数的字节数，用来计算唤醒预算。
+	// 首次返回值是在请求结束时调用的释放函数。
 	EnsureActive func(context.Context, string, int64) (func(), error)
 	Adapters     *adapter.Registry
 	Buttons      *buttons.Service
-	// CheckSessionAccess 在发送和点击确认时复查会话，不代替动作目标准入。
+	// CheckSessionAccess 检查能否在该会话发确认，以及能否接受该会话的按钮点击。
+	// 它不批准动作目标。
 	CheckSessionAccess func(context.Context, *pb.Target) *pb.ErrorInfo
 	ConfirmTimeout     time.Duration // 确认等待上限，同时受父调用期限约束。
 	DefaultLocale      func() string // 每次确认读取当前 Core 设置
 }
 
-// RegisterInvoke 在服务发布前注册工具调用与操作确认，并接入确认按钮的点击处理。
-// 普通工具与平台动作共用一个等待表，使按钮权限、父调用取消与期限无需另建一套。
+// RegisterInvoke 在服务开始接收请求前注册调用入口和确认按钮回调。
+// 普通工具和平台动作共用确认记录。如果原始调用取消或到期，两者都停止等待。
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation)}
 	opt.Buttons.OnConfirm(i.clicked)
@@ -50,7 +52,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		}
 	}()
 
-	// 1. 解码请求并定位工具声明，固定在线绑定或可唤醒的提交快照。
+	// 1. 找到请求指定的工具。如果组件在线，就记下当前连接；若休眠，就记下待唤醒的版本。
 	request := &pb.ToolInvokeRequest{}
 	if err := decodeRequest(in, request); err != nil {
 		return router.ServiceResult{Response: wire.Response{Err: err}}
@@ -73,7 +75,7 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 		return router.ServiceResult{Response: failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "tool not found"), AccessHidden: true}
 	}
 
-	// 3. 把已固定的工具交给本次授权与执行，为结果保留原路由 ID。
+	// 3. 检查这一次调用的权限并执行。返回结果时附上刚才选定的路由 ID。
 	located := locatedTool{route: route, destination: destination, generation: generation, pluginID: pluginID, name: name}
 	response := i.invokeAccessible(ctx, caller, in, request, located)
 	return router.ServiceResult{Response: response, Name: route.GetRouteId()}
@@ -82,8 +84,8 @@ func (i *invoker) invoke(ctx context.Context, caller router.Caller, in *wire.Inb
 // locatedTool 固定一次定位取得的工具声明与在线绑定或待唤醒代次。
 type locatedTool struct {
 	route       *pb.RouteDescriptor
-	destination router.Caller // 已在线时固定原会话；唤醒后由 generation 约束重新定位。
-	generation  string        // 待唤醒工具所属的已提交代次；在线绑定不走唤醒。
+	destination router.Caller // 在线组件使用此连接；休眠组件要等唤醒后再取连接。
+	generation  string        // 只在组件休眠时使用；唤醒后的组件必须仍是这一代。
 	pluginID    string
 	name        string
 }
@@ -93,7 +95,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	route, destination := located.route, located.destination
 	spec := route.GetTool()
 
-	// 1. 从可信父调用读取生效 Profile 与工具策略；拒绝时不校验参数或唤醒提供方。
+	// 1. 按原始调用的 Profile 查工具策略。如果策略拒绝，就不校验参数、不唤醒组件。
 	view, err := i.catalog.profileSnapshot(ctx, in)
 	if err != nil {
 		return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read profile policies: "+err.Error())
@@ -108,7 +110,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool policy denies invocation")
 	}
 
-	// 2. 校验参数及发起者权限；Schema 检查使用副本，确认和转发保留参数原文。
+	// 2. 检查参数和原始发起者的权限。Schema 检查用解码后的参数，确认和转发使用原始 JSON。
 	arguments := request.GetArgumentsJson()
 	if safe := checkToolArguments(request.GetName(), route, arguments); safe != nil {
 		return wire.Response{Err: safe}
@@ -119,7 +121,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "tool permission denied")
 	}
 
-	// 3. 策略快照只约束本次调用；确认等待继承父调用的取消与期限。
+	// 3. 如果工具需要确认，就等待用户选择。原始调用取消或到期时，停止等待。
 	var decision *pb.ErrorInfo
 	if policy == pb.ToolPolicy_TOOL_POLICY_CONFIRM {
 		var decided bool
@@ -132,7 +134,8 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return contextFailure(ctx)
 	}
 
-	// 4. 复核原调用方与提供方。确认通过后才允许唤醒，在线提供方仍绑定原 Session。
+	// 4. 再检查调用方是否在线，以及提供方是否还是先前选定的组件。
+	// 有确认要求时先取得许可，再唤醒休眠组件；在线组件必须仍用原连接。
 	if plugin, current := i.catalog.router.PluginFor(caller); !current || !plugin.Activated() {
 		return failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "caller session is no longer active")
 	}
@@ -171,7 +174,8 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		return wire.Response{Err: decision}
 	}
 
-	// 5. Broker 登记调用时再次核对两个 Session，保留部分结果与原错误。
+	// 5. 交给 Broker 转发；它再次检查调用方和提供方的连接。
+	// 如果提供方返回了部分结果，就和原错误一起返回。
 	response := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" {
 		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes)})

@@ -17,7 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/tool"
 )
 
-// toolPolicy 返回管理目录中的持久键、身份与声明策略，不表达目标的实时准入。
+// toolPolicy 描述管理界面的一行策略。它说明怎样保存配置，不表示动作现在可以执行。
 type toolPolicy struct {
 	PluginID   string   `json:"plugin_id"`
 	Service    string   `json:"service"`
@@ -27,7 +27,7 @@ type toolPolicy struct {
 	Effect     string   `json:"effect"`     // 副作用说明不参与执行授权。
 }
 
-// toolPolicyUpdate 以原始组件 ID 和服务键定位全局覆盖；inherit 删除覆盖。
+// toolPolicyUpdate 按组件 ID 和服务名修改全局策略。传入 inherit 会删除这条覆盖。
 type toolPolicyUpdate struct {
 	PluginID string `json:"plugin_id"`
 	Service  string `json:"service"` // 平台动作使用 adapter.action/<限定名>@<版本>。
@@ -47,7 +47,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 		}{result}, err)
 	})
 	mux.HandleFunc("PUT /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
-		// 1. 解码请求，区分批量数组与单条写入；items 缺失或 null 时按单条处理。
+		// 1. 读取请求。只有传入 items 数组才走批量写入；不传或传 null 都按单条处理。
 		var request struct {
 			toolPolicyUpdate
 			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。
@@ -57,7 +57,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		// 2. 严格校验批量中的每个 JSON 条目；字段错误带条目下标，且不写库。
+		// 2. 逐条检查批量 JSON 的字段。有一项无效就返回它的下标，不写入任何策略。
 		items := []toolPolicyUpdate{request.toolPolicyUpdate}
 		if request.Items != nil {
 			items = make([]toolPolicyUpdate, 0, len(*request.Items))
@@ -73,7 +73,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			}
 		}
 
-		// 3. 把条目交给共同的校验和写入流程，保留批量或单条的错误格式。
+		// 3. 将整理好的条目交给策略写入入口。批量和单条请求使用各自的错误格式。
 		respond(w, struct{}{}, s.putToolPolicies(r.Context(), items, request.Items != nil))
 	})
 }
@@ -120,8 +120,9 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 
-// checkToolPolicy 按已安装组件角色校验策略键，将 item 转为待事务写入的全局覆盖。
-// 平台动作校验限定名和版本，不要求当前实例在线；配置策略不等于登记或执行动作。
+// checkToolPolicy 检查 item 是否属于已安装组件，返回要写入的全局策略。
+// 即使 Adapter 离线，也能为它的动作设置策略。
+// 设置策略不会注册动作，也不会触发执行。
 func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
 	// 1. 从安装记录区分 Adapter 动作和插件工具，不接受请求自行声明组件角色。
 	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}

@@ -96,8 +96,9 @@ func (b *botBuilder[I]) DataDir(dir string) *botBuilder[I] {
 //	builder.OnEvent(func(ctx context.Context, event *message.Event) error { log.Print(event.Session); return nil })
 //
 // A nil callback discards events. The adapter controls delivery concurrency.
-// A callback error or panic prevents that update from advancing the cursor. To stop from a callback, cancel the
-// startup context and let the callback return before waiting for shutdown.
+// If a callback returns an error or panics, the Bot keeps the old cursor.
+// To stop from a callback, cancel the startup context and return. Wait for
+// the Bot to stop only after the callback has returned.
 //
 // See https://alonabot.github.io/en/docs/develop/adapter.
 func (b *botBuilder[I]) OnEvent(handler func(context.Context, *message.Event) error) *botBuilder[I] {
@@ -124,10 +125,12 @@ type Bot struct {
 	temporary    bool         // Only directories allocated by the SDK are removed on cleanup.
 	lifetime     context.Context
 	cancel       context.CancelCauseFunc
-	mu           sync.Mutex     // Serializes cursor commits, fatal reports and admission before draining.
-	inflight     sync.WaitGroup // Admission increments under mu before cleanup can wait.
-	done         chan struct{}  // Closed after cleanup publishes waitError.
-	waitError    error          // Published by closing done.
+	// mu protects cursor writes and fatal reports. When shutdown starts, it
+	// prevents new callbacks from being admitted while existing ones drain.
+	mu        sync.Mutex
+	inflight  sync.WaitGroup // Admission increments under mu before cleanup can wait.
+	done      chan struct{}  // Closed after cleanup publishes waitError.
+	waitError error          // Published by closing done.
 }
 
 type botDispatch interface {

@@ -29,11 +29,13 @@ type Account struct {
 //		return nil, err
 //	}
 //
-// InstanceID is the configured name, not the verified platform account ID.
-// Config is the schema-backed snapshot for this account at startup, not
-// the component's plugin settings or a caller's profile. ConfigJSON can
-// also contain undeclared fields. Changing the raw bytes does not update
-// Config. Neither representation redacts credentials.
+// InstanceID is the name in the adapter configuration. The platform account
+// ID is established later, when the account starts.
+//
+// Config reads this account's declared settings from startup. It does not read
+// plugin settings or the calling Profile. ConfigJSON may have extra keys.
+// Editing ConfigJSON does not change Config. Do not log either value; both can
+// contain credentials.
 //
 // See [Read values].
 //
@@ -50,10 +52,12 @@ type StartRequest struct {
 //
 //	accepted, err := core.Emit(ctx, incoming, adapter.Cursor(cursor))
 //
-// Use the client supplied to Start for this account only. A successful
-// managed delivery commits any supplied cursor before queue admission;
-// a false flag is not an instruction to replay the event. Standalone bots
-// instead invoke the configured callbacks before saving a cursor.
+// Use the client passed to Start only for that account.
+//
+// A managed adapter saves a supplied cursor before Core tries to queue the
+// events. A false admission flag does not roll back the cursor, so do not
+// replay the batch based on that flag. A standalone Bot instead runs all the
+// callbacks before saving its cursor.
 //
 // See [Resume reception].
 //

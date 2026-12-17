@@ -30,7 +30,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// schemaVersion 固定工具目录、搜索和执行接口共用的载荷版本。
+// schemaVersion 是 Core 工具接口请求和响应的载荷版本，不是组件协议版本。
 const schemaVersion = 1
 
 // visibilityBudgetParts 将剩余期限平分给并行判断与目录回传，避免判断耗尽父请求期限。
@@ -43,8 +43,8 @@ const (
 	OperationIdentity = "operation"
 )
 
-// Catalog 合并已安装组件的工具和动作声明与状态库覆盖。
-// 先装配路由和确认入口再对外服务；发现得到的策略视图只在本次查询内使用。
+// Catalog 将已安装组件声明的工具和动作，与数据库保存的策略整合成一份目录。
+// 开始收请求前必须设置路由和确认回调。查询得到的策略只对当前查询有效。
 type Catalog struct {
 	store              *state.Store
 	router             *router.Router
@@ -128,8 +128,8 @@ func (c *Catalog) SetPolicy(ctx context.Context, rows ...policy.Tool) error {
 	return err
 }
 
-// Policies 按组件和完整名字典序列出工具、当前代次的操作、在线平台动作与保存覆盖的并集。
-// 返回目录供管理端写策略，不表示请求者已获得动作的执行权限。
+// Policies 返回管理界面的完整策略目录。它包括已声明的工具、当前操作、在线平台动作，以及已保存但没有声明的覆盖。
+// 结果按组件 ID 和完整名称排序，不能用来判断动作是否有权执行。
 func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 	// 1. 保存的覆盖先占位，使未 Attach 或已移除的声明仍可被管理。
 	entries, err := c.overrides(ctx)

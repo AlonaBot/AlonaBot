@@ -31,10 +31,12 @@ type AccountDefinition[P, R any] struct{ Definition[P, R] }
 //
 //	def, lookup := action.Chat[GetGroupInfo, Group](onebot).Export()
 //
-// P must be a struct. Its Go type name becomes the local snake_case wire
-// name, preserving suffixes such as Params. Use [ChatDefinition.Name] to
-// keep a stable name when P is anonymous, shared or renamed. R describes
-// the decoded response; the caller can also keep the original JSON.
+// P must be a struct. Its Go type name becomes the local snake_case name;
+// for example GetGroupInfoParams becomes get_group_info_params. Use
+// [ChatDefinition.Name] to choose a name that stays the same even if P
+// changes. Specify a name if more than one action uses P.
+//
+// R is the decoded response. CallRaw can also return the platform's JSON.
 //
 // See [Declare and discover an action].
 //
@@ -47,9 +49,9 @@ func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
 //
 //	def, lookup := action.Account[Empty, User](platform).Name("get_me").Export()
 //
-// Unlike [Chat], the bound method takes no conversation. Give each action
-// sharing an empty parameter struct a distinct local name. Account scope
-// does not bypass the identity or policy checks of the initiating caller.
+// Unlike [Chat], the handler takes no conversation argument. If several
+// actions use the same parameter struct, give each a different name.
+// Core still checks the caller's identity and permission to use the account.
 //
 // See [Declare and discover an action].
 //
@@ -63,9 +65,9 @@ func newDefinition[P, R any](ns adapter.Namespace, scope Scope) Definition[P, R]
 	return Definition[P, R]{prefix: ns, name: platform.Identifier[P](), version: 1, scope: scope}
 }
 
-// snapshotExample encodes p immediately so later mutations of nested maps
-// or slices cannot change the registration. An encoding failure stays on
-// the definition and is reported when the registry is frozen.
+// snapshotExample saves the JSON now. Editing maps or slices in p later
+// does not change the sample. If encoding fails, the SDK reports the error
+// during registration.
 func (d *Definition[P, R]) snapshotExample(p P) {
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -163,9 +165,9 @@ func (d AccountDefinition[P, R]) Effect(effect tool.Effect) AccountDefinition[P,
 //
 //	def, lookup := action.Chat[GetGroupInfo, Group](onebot).Name("get_group_info").Export()
 //
-// Bind def in the adapter and expose lookup to clients. Export alone
-// does not register the action. Use [Definition.CallRaw] when callers
-// must distinguish no response from a decoded zero value.
+// Register def in the adapter and give lookup to clients. Calling Export
+// does not register anything. [Definition.CallRaw] distinguishes no body
+// from a body that decodes to the zero value.
 //
 // See [Declare and discover an action].
 //
@@ -178,9 +180,9 @@ func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R
 //
 //	def, lookup := action.Account[Empty, User](platform).Name("get_me").Export()
 //
-// Bind def in the adapter and expose lookup to clients. Export alone
-// does not register the action. Use [Definition.CallRaw] when callers
-// must distinguish no response from a decoded zero value.
+// Register def in the adapter and give lookup to clients. Calling Export
+// does not register anything. [Definition.CallRaw] distinguishes no body
+// from a body that decodes to the zero value.
 //
 // See [Declare and discover an action].
 //
@@ -211,7 +213,7 @@ func (d ChatDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Cont
 	})
 }
 
-// Handle binds a account operation to a method on the selected instance.
+// Handle binds an account operation to a method on the selected instance.
 //
 //	r.Actions(def.Handle((*instance).getMe))
 //
@@ -237,9 +239,9 @@ func (d AccountDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.C
 //
 //	r.Actions(def.HandleResult((*instance).getGroupResult))
 //
-// Return a nil result when the platform supplied no body. For a present
-// response, nonempty Raw takes precedence over encoding Value. A result
-// may accompany an error; only safe SDK errors cross the process boundary.
+// Return nil if the platform sent no body. If Raw is not empty, the SDK
+// sends those bytes instead of encoding Value. Return the result even if
+// the platform also gave an error. Only safe SDK errors are sent to Core.
 //
 // See [Declare and discover an action].
 //
@@ -254,13 +256,13 @@ func (d ChatDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, contex
 	})
 }
 
-// HandleResult binds a account method that can retain the original response.
+// HandleResult binds an account method that can retain the original response.
 //
 //	r.Actions(def.HandleResult((*instance).getMeResult))
 //
-// Return a nil result when the platform supplied no body. For a present
-// response, nonempty Raw takes precedence over encoding Value. A result
-// may accompany an error; only safe SDK errors cross the process boundary.
+// Return nil if the platform sent no body. If Raw is not empty, the SDK
+// sends those bytes instead of encoding Value. Return the result even if
+// the platform also gave an error. Only safe SDK errors are sent to Core.
 //
 // See [Declare and discover an action].
 //

@@ -12,10 +12,10 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Action 用可信 caller 与 in 的父调用执行一个版本化平台动作，不自动重试。
-// 目标缺失、实例代次变化、参数不符或当前策略拒绝时在调用平台前返回安全错误。
-// 声明范围决定传给 Adapter 的目标形状，不免除调用方选择该会话或账号时的准入检查。
-// wire.ServiceAction 的回执保留平台原始 JSON，部分结果可与安全错误同时返回。
+// Action 执行调用方指定名称和版本的平台动作，不自动重试。
+// Core 根据 caller 和 in 中记录的原始会话检查权限，不信任请求自报的身份。
+// 如果目标、参数或权限检查未通过，不会调用平台。
+// 回执保留平台返回的原始 JSON。有部分结果时，即使失败也一并返回。
 func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 在协议边界核对载荷与互斥目标字段，动作完整名决定所属 Adapter。
 	reject := func(code pb.ErrorCode, message string) wire.Response {
@@ -47,8 +47,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "default action target requires a parent invocation and an instance without to")
 	}
 
-	// 2. 显式会话先核对发信准入；没有会话时先准入账号实例。
-	// 即使最终执行的是账号动作，也不能把未经授权的会话当成定位实例的入口。
+	// 2. 如果请求指定了会话，先检查调用方能否向该会话发消息。
+	// 如果没有指定会话，则先检查调用方能否使用对应的 Adapter 实例。
 	var target *pb.Target
 	var safe *pb.ErrorInfo
 	if request.To != nil {
@@ -66,8 +66,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return wire.Response{Err: safe}
 	}
 
-	// 3. 固定实例代次、核对账号与声明；按动作的真实范围解析默认目标。
-	// SDK 回传的发现代次只用于防止旧目录调用新实例，不作为执行授权。
+	// 3. 检查请求选择的账号，读取该实例上登记的动作。
+	// 如果 SDK 之前查过目录，比较查目录时的代次，防止请求跑到后来替换的实例。
 	ctx, instance, ok := s.adapters.Pin(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
@@ -87,7 +87,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return wire.Response{Err: safe}
 	}
 
-	// 只有声明确认为会话动作才从可信父调用取会话；重建目标后仍检查实际账号和会话准入。
+	// 只有会话动作才使用触发本次调用的默认会话。
+	// 选定会话后，仍要检查账号是否匹配，以及调用方能否向该会话发消息。
 	if request.UseDefaultTarget && scope == pb.ActionScope_ACTION_SCOPE_CHAT {
 		if defaultTarget.GetChatId() == "" {
 			return reject(pb.ErrorCode_ERROR_CODE_NO_DEFAULT_TARGET, "no default target")
@@ -115,23 +116,23 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "action scope does not match target")
 	}
 
-	// 从显式会话选择账号动作时，新增加的账号准入不能替代前面的会话准入。
+	// 如果通过显式会话选择了账号动作，调用方还须有权使用该 Adapter 实例。
 	if request.ResolveScope && scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		if safe := s.policy.CheckInstance(ctx, caller.PluginID, invocation, target.AdapterInstanceId); safe != nil {
 			return wire.Response{Err: safe}
 		}
 	}
 
-	// 4. Agent 按实际目标的 Profile 读取策略与确认；普通插件不套用这层工具策略。
-	// 保留实际会话 SID 或实例 ID 与原始参数，供确认时展示。
+	// 4. 按目标的 Profile 检查这次 Agent 调用是允许、拒绝还是需要确认。
+	// 确认提示显示会话 SID 或实例 ID，以及本次请求的原始参数。
 	if s.authorizeAdapterAction != nil {
 		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
 			return wire.Response{Err: safe}
 		}
 	}
 
-	// 5. 确认期间实例可能被替换，实例许可或会话准入也可能被管理员撤销。
-	// 复查固定代次与实际目标的权限；不能用刚才的 Agent 确认替代这些检查。
+	// 5. 提交前再检查 Adapter 实例和目标权限。
+	// 用户等待确认时，管理员可能已经替换实例或收回权限。
 	if _, ok := s.adapters.Resolve(ctx, target.AdapterInstanceId); !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during authorization")
 	}
@@ -146,8 +147,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		}
 	}
 
-	// 6. 只提交一次。账号动作不把用于授权的会话或账号地址转发为平台参数。
-	// Adapter 已返回的数据与错误分别编码，避免部分成功被误认为没有结果。
+	// 6. 向 Adapter 提交一次动作请求。账号动作不接收会话地址。
+	// 如果 Adapter 同时返回数据和错误，回执保留两者。
 	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
 	}

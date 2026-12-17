@@ -8,10 +8,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// AdapterClient selects one target for the lifetime of its handler.
-// Obtain a pointer through Adapter or AdapterFor; do not copy a client after
-// first use. A client chosen by explicit ID may not know the platform or
-// account until [AdapterClient.Discover] succeeds.
+// AdapterClient sends requests to one target while the handler is running.
+// Use Adapter or AdapterFor to get a client. Do not copy it after first use.
+// If you select a target by ID, [AdapterClient.Discover] fills in its platform and account.
 type AdapterClient struct {
 	context    *invocation
 	adapterID  string
@@ -25,7 +24,9 @@ type AdapterClient struct {
 type discoveredAccount struct {
 	platform string
 	account  string
-	epoch    uint64 // Core registration epoch; it changes on replacement, not on action version changes.
+	// epoch identifies this registration in Core. Replacing the instance changes it,
+	// even if the instance ID and action version stay the same.
+	epoch uint64
 }
 
 // Adapter captures the current target or the source of an account event.
@@ -99,11 +100,13 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 //
 //	body, err := client.CallAction("bot:group:42", "demo.inspect_chat", 1, params)
 //
-// Pass a nonzero declared version and JSON-encodable params matching the
-// input schema. Empty to uses this client's selection. The selected target
-// also carries the identity pinned by [AdapterClient.Discover], if any.
-// An explicit different SID or instance ID is authorized independently;
-// it does not change this client's target or reuse its discovery results.
+// Use the declared action version and pass params that can be encoded as JSON.
+// The encoded parameters must match the action's input schema.
+//
+// Leave to empty to use the client's current target. If [AdapterClient.Discover]
+// recorded its account and registration, Core checks that both still match.
+// To call a different chat SID or instance ID, pass it in to. Core checks that
+// target separately. The client does not change its current target.
 //
 // A platform error can accompany useful data. Check err even when a body
 // is present. After the handler returns, calls fail with
@@ -113,7 +116,8 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
-	// 1. Resolve the target while the handler is active. A different target needs its own authorization.
+	// 1. Check that the handler is still running.
+	// Send an explicit alternate target through a separate request.
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -125,7 +129,8 @@ func (a *AdapterClient) CallAction(to string, name string, version uint32, param
 		return a.context.platformAction(to, name, version, params)
 	}
 
-	// 2. Carry the original target and its discovery snapshot together; never use it for another target.
+	// 2. Send the original target with its discovered account and registration, if known.
+	// Core uses them to reject the request if the instance was replaced.
 	account, epoch := a.accountID, uint64(0)
 	if live := a.discovered.Load(); live != nil {
 		account, epoch = live.account, live.epoch

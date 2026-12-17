@@ -291,9 +291,9 @@ func prepareComponentBuild(ctx context.Context, options generate.Options, stagin
 	return componentBuildInputs{options: options, target: target, migrationMode: mode, prepareEffects: effects}, nil
 }
 
-// overlayEntrypoint 按角色选择 SDK 启动包，并为缺少 main 的工程生成进程入口。
-// 非 main 包通过导入路径调用组件的 New；自带 main 时不覆盖作者的启动逻辑。
-// 生成物写在暂存目录中，只有写入成功才更新 overlay，不修改工程源文件。
+// overlayEntrypoint 为没有 main 的组件生成入口，并按组件角色选择 SDK 启动包。
+// 生成的入口导入组件并调用 New。工程已有 main 时沿用原入口。
+// 文件写在暂存目录。写成后才更新 Go overlay，不改工程源文件。
 func overlayEntrypoint(dir, staging, entryName, importPath string, files []string, role manifest.Role, overlay generate.Overlay) (string, error) {
 	write := func(virtual string, source string) error {
 		path := filepath.Join(staging, entryFile)

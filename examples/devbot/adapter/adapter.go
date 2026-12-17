@@ -83,8 +83,8 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 }
 
 // Start 从当前账号快照读取输出路径，返回独立的回环实例。
-// 绑定失败时不发布交付客户端，也不重置已有文件表。空输出路径只关闭文件观察，
-// 不影响消息发送。
+// 配置绑定失败时，不登记新客户端，也不清空已有文件。
+// 输出路径留空时仍可发送消息，只是不把发送记录写入文件。
 func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
 	// 1. 只绑定本账号需要的字段，不重复解析可能含凭据的原始配置。
 	var config struct{ Output string }
@@ -92,7 +92,8 @@ func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
 		return nil, err
 	}
 
-	// 2. 客户端和资源表必须同时可见，防止首条注入找到账号却没有资源表。
+	// 2. 在同一把锁下登记客户端和它的文件表。
+	// 首条注入要么看见完整实例，要么看不到这个实例。
 	a.mu.Lock()
 	a.clients[ctx.InstanceID] = ctx.Core
 	a.files[ctx.InstanceID] = make(map[string][]byte)

@@ -9,8 +9,9 @@ import (
 )
 
 // AdapterEntry 返回组件工程的入口包路径，供宿主定位清单和配置资源。
-// SDK 建造者的具体类型属于公共包，必须优先取构造时记录的调用方；
-// 自定义实现没有入口标记时，才从具体值或指针指向的类型取得包路径。
+// SDK 建造者的类型定义在 SDK 包里。宿主要找的是组件自己的资源，
+// 因此先使用建造者创建时记下的入口包。自定义实现没有这个标记时，
+// 才从它的具体类型或指针指向的类型找到包路径。
 func AdapterEntry(owner any) string {
 	if source, ok := owner.(interface{ pluginEntry() string }); ok {
 		return source.pluginEntry()

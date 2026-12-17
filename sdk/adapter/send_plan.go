@@ -10,11 +10,14 @@ import (
 
 // SendPlanner describes the platform operations required for a logical send.
 //
-// A plan takes precedence over [ChainSender] and standalone senders. Plan using
-// the authorized SID and normalized chain. Group segments that the platform
-// must send together, such as an album. Defer media reads and platform writes
-// to each operation's Execute callback so unattempted operations have no
-// effects. The SDK does not fall back to another sender after a plan fails.
+// If the instance implements SendPlanner, the SDK calls it before considering
+// [ChainSender] or standalone send methods. The SDK does not try another sender
+// when the plan fails.
+//
+// Use the supplied SID and message chain. Put segments that must be sent
+// together in one operation, for example the images in an album. Wait until
+// Execute runs to read media or send a request to the platform. An operation
+// that never runs must not have sent anything.
 //
 // See [Send messages].
 //
@@ -66,23 +69,26 @@ func Unknown() *message.SendResult {
 //
 //	return adapter.ExecuteSendPlan(ctx, to, len(chain), operations)
 //
-// segments is the count of top-level segments in the chain; to identifies
-// the destination in the receipt. Each input index must belong to exactly
-// one operation. A single operation can return several physical receipts,
-// such as uploads followed by a message. An empty or invalid plan returns
-// [errcode.InvalidArgument] without executing callbacks.
+// Pass the total number of top-level input segments as segments. The receipt
+// uses to as the destination. Assign every input index to exactly one operation.
+// One operation may report multiple receipts, such as uploads and the resulting
+// message. An empty or invalid plan returns [errcode.InvalidArgument] without
+// calling Execute.
 //
-// Operations run in slice order. The first unsuccessful operation, error,
-// or cancellation stops execution; later operations are marked not attempted.
-// Preserve a non-nil receipt even when an error accompanies it. When ctx
-// ends between operations, the error is [errcode.Cancelled] or
-// [errcode.DeadlineExceeded]. Callbacks must honor ctx during their own work.
+// Operations run in the order supplied. If one is unsuccessful or returns an
+// error, the SDK marks the remaining operations as not attempted. Cancellation
+// between operations also stops the plan and returns [errcode.Cancelled] or
+// [errcode.DeadlineExceeded]. Each callback must honor ctx while it runs.
+//
+// Keep the receipt even if the function also returns an error. An earlier
+// operation may already have sent a message.
 //
 // See [Send messages].
 //
 // [Send messages]: https://alonabot.github.io/en/docs/develop/adapter#send-messages-segment-chain-or-plan
 func ExecuteSendPlan(ctx context.Context, to string, segments int, operations []SendOperation) (*message.SendResult, *errcode.Error) {
-	// 1. Require complete, disjoint coverage before allowing a platform operation.
+	// 1. Check that each input segment has exactly one operation.
+	// No callback runs if an index is missing, duplicated or out of range.
 	if segments <= 0 || len(operations) == 0 {
 		return nil, errcode.InvalidArgument.New("send plan requires at least one segment and operation")
 	}
@@ -104,6 +110,6 @@ func ExecuteSendPlan(ctx context.Context, to string, segments int, operations []
 		return nil, errcode.InvalidArgument.New("send plan does not cover every input segment")
 	}
 
-	// 2. Run the validated plan without reassigning source indexes.
+	// 2. Run operations in order and keep the original segment indexes in the receipts.
 	return executeSendPlan(ctx, to, operations)
 }

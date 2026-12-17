@@ -20,7 +20,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// FormatPolicy supplements support for a standard format with media sources and text limits. Omitted fields mean no declaration.
+// FormatPolicy adds media source rules and text limits to a standard format.
+// Leave a field empty to omit that rule.
 type FormatPolicy struct {
 	Sources          []message.MediaSourceName
 	TextLimit        *message.TextLimit
@@ -33,30 +34,34 @@ type ActionBinding[I Instance] interface {
 	Invoke(I, context.Context, string, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
 
-// Registry builds the declarations and dispatch table for instances of one adapter. Each Session freezes a snapshot, so later changes apply only to later Sessions.
+// Registry collects the definitions and handlers for one adapter.
+// Start with [NewRegistry]. Add formats with [Registry.Messages], actions
+// with [Registry.Actions], events with [Registry.Events] and roles with
+// [Registry.Permissions].
 //
-// Start with [NewRegistry]. Register extension senders with [Registry.Messages], platform actions with [Registry.Actions] and event and permission declarations with [Registry.Events] and [Registry.Permissions].
+// # Which methods count
 //
-// # Freezing
+// The SDK checks the methods of I. If I is an interface, methods that appear
+// only on the concrete instance do not add capabilities. For example, a
+// standalone SendText method is not registered unless I exposes it.
+// [CommandSynchronizer] and [CommandMenuController] both advertise commands.sync.
+// The SDK still checks the required interface before serving each command operation.
 //
-// I may be an interface; the freeze uses its static method set, and extra
-// methods on a production account's dynamic type do not add capabilities.
-// [CommandSynchronizer] and [CommandMenuController] share the commands.sync
-// capability name; the operation catalog, menu configuration and direct RPCs
-// each admit calls by the frozen interface eligibility. Each Session freezes the
-// declarations and dispatch table before the runtime lock and business
-// preparation, and registration, operation discovery and dispatch share that
-// snapshot. [Descriptor.Validate] collects the errors.
+// # What happens on startup
 //
-// When the declarations are invalid, the Session completes only the
-// authenticated handshake and then reports the REGISTER phase and a typed code
-// through SESSION_ERROR, before the runtime lock, configuration preparation,
-// HTTP listener, configuration snapshot and PREPARED. Duplicate events are
-// detected by name, and duplicate extensions and actions by name and version;
-// both report ALREADY_EXISTS. The adapter logs the full aggregated cause, and
-// Core receives the safe message "invalid adapter descriptor".
+// Each Session takes one copy of the registrations before preparing the
+// adapter. Registration, discovery and calls all use that copy. Changes to
+// the builder are visible to a later Session, not the active one.
+//
+// If [Descriptor.Validate] finds an error, the adapter finishes the
+// authenticated handshake and reports SESSION_ERROR for REGISTER. It does not
+// take the runtime lock, prepare configuration, start HTTP or report PREPARED.
+// A repeated event name or a repeated action or extension name and version
+// reports ALREADY_EXISTS. The adapter logs the detailed errors. Core receives
+// the safe message "invalid adapter descriptor".
 type Registry[I Instance] struct {
-	mu sync.Mutex // Serializes registration and snapshot creation. AdapterID is immutable.
+	// mu guards registration while the SDK copies the declarations for a new Session.
+	mu sync.Mutex
 	adapterMetadata
 	metadataError error
 	descriptor    Descriptor
@@ -121,8 +126,11 @@ func (r *Registry[I]) Messages(bindings ...message.Registration) *Registry[I] {
 //
 //	registry.Support(message.StandardImage.Key(), adapter.FormatPolicy{Sources: []message.MediaSourceName{message.SourceHTTPSURL}})
 //
-// The registry copies policy. Registry freeze rejects unknown format keys. Use a sender method to declare actual standalone support.
-// Whole-chain senders and planners declare every supported format. A standalone Markdown sender needs [TextSender].
+// The registry copies policy. It rejects unknown format keys at startup.
+//
+// A standalone sender advertises support by implementing the relevant
+// sender interface. Markdown needs [TextSender]. A whole-chain sender or
+// planner instead lists each format it accepts.
 func (r *Registry[I]) Support(format message.FormatKey, policy FormatPolicy) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -264,7 +272,8 @@ type sendSegment[I Instance] func(I, context.Context, string) (*message.SendResu
 
 type frozenExtension[I Instance] struct {
 	schema *validate.ExtensionSchema
-	// prepare validates and captures the payload before handing back a send operation; nil means no standalone sender.
+	// prepare checks the payload before building its send callback.
+	// A nil function means this format has no standalone sender.
 	prepare func(message.Segment) (sendSegment[I], *errcode.Error)
 }
 
@@ -280,11 +289,12 @@ type adapterSource interface{ inproc.AdapterSource }
 type boundAdapter[I Instance] struct {
 	adapterSource
 	registry.AdapterDispatch[Instance]
-	owner             Adapter[I]
-	registry          *Registry[I]
-	once              sync.Once // Publishes descriptor, validation tables and dispatch together.
-	descriptor        Descriptor
-	freezeError       error // Kept with the snapshot; a failed freeze does not publish partial declarations.
+	owner      Adapter[I]
+	registry   *Registry[I]
+	once       sync.Once // Publishes descriptor, validation tables and dispatch together.
+	descriptor Descriptor
+	// An invalid registration stays invalid for this Session; do not publish a partial catalog.
+	freezeError       error
 	standards         map[message.FormatKey]func(message.Segment) sendSegment[I]
 	operations        map[string]bool // Standard RPC support derived from I, read-only after freeze.
 	extensions        map[message.FormatKey]frozenExtension[I]

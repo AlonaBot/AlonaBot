@@ -7,9 +7,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Discover 返回当前实例所属 Session 冻结声明的独立副本。
-// 调用方可以安全过滤副本；实例支持另经 Operations 查询，声明不代表实际目标已获准。
-// ctx 已结束或原实例不再在线时返回安全错误，不读取接替实例的声明。
+// Discover 复制当前 Session 注册时提交的声明，调用方可以直接筛选副本。
+// 要确认这个实例实际支持哪些操作，另查 Operations。声明本身不授予执行权限。
+// ctx 已结束或实例已经更换时，返回错误而不是读取新实例的声明。
 func (i *instance) Discover(ctx context.Context) (*pb.AdapterDescriptor, *pb.ErrorInfo) {
 	if err := ctx.Err(); err != nil {
 		return nil, messageCheckError(err)
@@ -21,6 +21,6 @@ func (i *instance) Discover(ctx context.Context) (*pb.AdapterDescriptor, *pb.Err
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
 
-	// 核验实例与复制声明在同一把锁下完成，避免使用重连后另一个 Session 的目录。
+	// 检查完实例后先复制声明，再释放锁。这样不会在重连时误读新 Session 的声明。
 	return proto.CloneOf(p.session.Adapter), nil
 }

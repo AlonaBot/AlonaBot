@@ -10,7 +10,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 )
 
-// projectFileName 沿用组件清单的标准名称，使代码生成和打包读取同一份元信息。
+// projectFileName 指定组件清单的名称。生成入口和打包都读这份文件。
 const projectFileName = componentresources.ManifestFile
 
 // adapterPath 标识生成器认可的适配器构造器和入口接口所属的包。
@@ -35,8 +35,8 @@ func (s *scan) readProject() error {
 	return nil
 }
 
-// checkAdapterType 根据构造器的返回类型检查 Adapter 契约。
-// SDK 建造者不在入口包声明具体类型，不能靠枚举本地类型推断入口。
+// checkAdapterType 检查 New 返回的类型是否实现 SDK 的 Adapter 接口。
+// 建造者的类型定义在 SDK，不在当前工程。只找当前包的类型会漏掉它。
 func (s *scan) checkAdapterType(importer *schemaImporter) error {
 	// 1. 热开发允许 main 包直接调用建造者的 Run，由 Go 编译器校验该入口。
 	entry, err := importer.Import(s.entry.ImportPath)
@@ -49,7 +49,8 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		}
 	}
 
-	// 2. 从作者实际导入的 SDK 取得 Adapter[I]，按 Start 返回的实例类型验证方法集。
+	// 2. 读取工程实际导入的 Adapter 接口。
+	// 用 Start 返回的实例类型确定 I，再检查 New 的返回值是否实现该接口。
 	contractPackage, err := importer.Import(adapterPath)
 	if err != nil {
 		return fmt.Errorf("import Adapter contract: %w", err)

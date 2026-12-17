@@ -56,8 +56,8 @@ func (a *testAdapter) Registry() *adapter.Registry[*testInstance] {
 	return registry
 }
 
-// Start 把本次 Session 的交付客户端登记到请求指定的测试账号。
-// 实例按账号独立保存菜单；测试注入通过真实 Core 客户端进入正常准入流程。
+// Start 把交付客户端和菜单绑定到请求指定的测试账号，不与其他账号共用。
+// 测试注入用这个客户端交给 Core，经过与正常事件相同的入站检查。
 func (a *testAdapter) Start(ctx *adapter.Context) (*testInstance, error) {
 	config := a.h.instances[ctx.InstanceID]
 	a.h.mu.Lock()

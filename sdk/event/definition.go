@@ -82,10 +82,11 @@ func (d extension[T]) Declaration() Declaration {
 //
 //	incoming, err := receipt.New(base, Receipt{Count: 1})
 //
-// base must have a nonempty Session for a chat definition and no Session for
-// an account definition. New keeps its source fields in the shallow copy and
-// replaces Type and Payload. It returns no event on scope mismatch or on a
-// JSON encoding failure, and does not dispatch the resulting event.
+// For a chat event, base must name the conversation in Session. For an
+// account event, leave Session empty. New makes a shallow copy of base and
+// replaces Type and Payload. If Session does not match the definition, or
+// if the payload cannot be encoded as JSON, the call returns no event.
+// The caller still needs to deliver a successfully built event.
 func (d extension[T]) New(base message.Event, payload T) (*message.Event, error) {
 	// 1. Check the declared scope and encode before changing the event copy.
 	if (d.scope == pb.EventScope_EVENT_SCOPE_CHAT) != (base.Session != "") {

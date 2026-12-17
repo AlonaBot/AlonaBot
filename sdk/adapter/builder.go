@@ -16,9 +16,9 @@ import (
 type entryAccess = inproc.Access[struct{}]
 
 // Builder owns the declarations and account factory for one platform.
-// Its registration methods mutate the same registry and return the receiver
-// for chaining. Register before launch. An active session uses a frozen
-// snapshot, not the builder's evolving state.
+// Registration methods update the same builder and return it, so calls can
+// be chained. A Session copies the registrations when it starts. Adding a
+// handler later does not change the actions that an active Session can call.
 type Builder[I Instance] struct {
 	entryAccess
 	registry *Registry[I]
@@ -36,9 +36,9 @@ type Builder[I Instance] struct {
 //	}
 //
 // Call New from the entry package so resource binding can identify it.
-// Supply at most one metadata value for an ordinary build. A nil start or
-// invalid registration is reported when the registry is frozen. Importing
-// a shared definition package does not start any account.
+// Supply at most one metadata value for an ordinary build. The SDK reports
+// a missing start function or an invalid registration before starting an
+// account. Importing definitions alone does not start an account.
 //
 // See [Adapter and Instance interfaces].
 //
@@ -59,8 +59,8 @@ func New[I Instance](platform Namespace, start func(*Context) (I, error), metada
 //
 //	platform.Use(Group, Media)
 //
-// The order is the argument order. A nil module records a registration
-// error; later modules still run so startup can report other errors too.
+// Modules run in the order supplied. A nil module records an error but does
+// not stop later modules. Startup can then report all registration errors.
 //
 // See [Adapter and Instance interfaces].
 //

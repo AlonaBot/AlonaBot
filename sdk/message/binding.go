@@ -18,11 +18,12 @@ type Registration interface {
 // FormatBinding carries the erased registry metadata and optional standalone sender.
 type FormatBinding struct {
 	Format       MessageFormat
-	Inbound      bool         // Accept this format in incoming chains.
-	Outbound     bool         // Allow this format in outgoing chains.
+	Inbound      bool
+	Outbound     bool
 	InstanceType reflect.Type // Nil when the registry does not bind a standalone receiver.
-	// Prepare decodes a validated extension into a send operation without sending it.
-	// A nil callback leaves outgoing conversion to the plan or whole-chain sender.
+	// Prepare decodes the extension and returns a function that can send it.
+	// Prepare itself does not send. If nil, the plan or whole-chain sender
+	// converts the extension instead.
 	Prepare func(Segment) (func(any, context.Context, string) (*SendResult, *errcode.Error), *errcode.Error)
 }
 

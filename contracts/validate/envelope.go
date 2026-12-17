@@ -18,9 +18,9 @@ import (
 
 // 本实现支持的传输协议版本。
 const (
-	// ProtocolMajor 指定 Core 和进程组件握手必须匹配的主版本，详见协议版本指南。
+	// ProtocolMajor 是传输协议的主版本。Core 和组件的主版本不同，就不能握手。
 	ProtocolMajor uint32 = 3
-	// ProtocolMinor 指定本实现握手时支持的最高次版本，详见协议版本指南。
+	// ProtocolMinor 是本实现握手时支持的最高次版本。
 	ProtocolMinor uint32 = 0
 	// SchemaVersion 固定控制帧与 Core 固定载荷的首发版本。
 	SchemaVersion uint32 = 1
@@ -28,9 +28,10 @@ const (
 
 // session_id 与 trace_id 的固定字节长度。
 const (
-	// SessionIDLen 规定协议 Session ID 的固定字节长度；未分配时由所在帧的约定决定是否允许为空。
+	// SessionIDLen 是已分配的 Session ID 的字节数。
+	// 还没有分配 ID 时，能否留空取决于帧类型。
 	SessionIDLen = 16
-	// TraceIDLen 规定协议调用链标识的固定字节长度；同一条调用链沿用相同标识。
+	// TraceIDLen 是调用链标识的字节数。同一条调用链沿用同一个标识。
 	TraceIDLen = 16
 )
 

@@ -7,9 +7,9 @@ import (
 )
 
 // Context supplies one account's identity, configuration and host services.
-// The embedded context expires with Start. A long-lived receiver needs its
-// own cancellation and must finish before Stop returns. Use Core only for
-// the account that received it.
+// The embedded context is valid only while Start runs. A receiver that keeps
+// running after Start returns needs its own cancellation. Stop that receiver
+// before returning from Stop. Do not share Core with another account.
 type Context struct {
 	context.Context
 	Core
@@ -24,9 +24,9 @@ type Context struct {
 //
 //	account := adapter.NewContext(ctx, req, core)
 //
-// Custom hosts and tests must supply a live startup context and the
-// account's own Core. The request's byte slices are shared, not copied;
-// treat them as read-only. Managed adapters receive this value in Start.
+// Custom hosts and tests supply a live startup context and this account's
+// Core client. Both sides see the same request byte slices, so do not modify
+// them. A managed adapter receives its Context through Start.
 //
 // See [Adapter and Instance interfaces].
 //
@@ -38,16 +38,16 @@ func NewContext(ctx context.Context, req StartRequest, core Core) *Context {
 	}
 }
 
-// Config returns the schema-backed snapshot for this account.
+// Config returns the settings prepared for this account at startup.
 //
 //	var cfg Config
 //	if err := ctx.Config().Bind(&cfg); err != nil {
 //		return nil, err
 //	}
 //
-// This is not the process-wide plugin configuration. Only declared
-// fields are visible here. The raw ConfigJSON can contain additional
-// keys and credentials; do not log either representation.
+// This view contains only fields declared by the account schema. It does not
+// read the adapter's process-wide plugin configuration. ConfigJSON can include
+// extra keys. Either form can contain credentials, so do not log them.
 //
 // See [Validate accounts at startup].
 //

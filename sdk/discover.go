@@ -17,9 +17,10 @@ import (
 )
 
 // AdapterAction describes one declared action version visible to this caller.
-// Status answers whether the running instance implements it. Availability
-// answers whether it can run at this target; an unresolved platform check
-// leaves it unknown. Neither value authorizes a later request.
+// Status tells you whether this running instance implements the action.
+// Availability is unknown unless Core can rule out the selected target.
+// For example, a chat-only action is unavailable when only an account was selected.
+// Core checks permission again when you call the action.
 type AdapterAction struct {
 	Name             string // Qualified platform name, e.g. demo.inspect_chat.
 	Version          uint32
@@ -35,9 +36,9 @@ type AdapterAction struct {
 }
 
 // AdapterMessage describes a standard format or a versioned extension.
-// For extensions, Inbound and Outbound describe the declared directions;
-// MessageFormat.Status reports current send support. A receive-only format
-// can therefore appear here even when sending it is unsupported.
+// For extensions, Inbound and Outbound say which directions the adapter declared.
+// MessageFormat.Status says whether the running instance supports sending it.
+// A receive-only extension can appear here with sending marked unsupported.
 type AdapterMessage struct {
 	message.MessageFormat
 	Inbound  bool
@@ -52,9 +53,9 @@ type AdapterEvent struct {
 	SchemaJSON json.RawMessage
 }
 
-// AdapterDiscovery is a point-in-time view of one authorized target.
-// Changing the target, account, registration or policy can make it stale.
-// A listing is not a lease: Core checks the actual request again.
+// AdapterDiscovery describes one target as it was when Core answered the query.
+// The target, account, instance registration, or policy may change afterward.
+// Core checks the actual target and permissions again for each action request.
 //
 // List methods copy the outer slice. Treat nested data, including schema
 // bytes and permission implications, as read-only. Lookup methods return
@@ -110,10 +111,10 @@ func (c messageContext) AdapterFor(to string) (*AdapterClient, error) {
 //	}
 //	op, found := catalog.Action("demo.inspect_chat", 1)
 //
-// The first successful call pins this client to one account and registry
-// epoch. Repeating the query can refresh policy, but never rebinds the
-// client to a replacement instance. If the identity changes, select the
-// target again. A failed query returns no partial catalog.
+// The first successful query records the account and its Core registration.
+// A later query can read updated policies but cannot switch this client to a
+// replacement instance. If the instance was replaced, select the target again.
+// On failure, Discover returns an error and no catalog.
 //
 // An expired callback returns [errcode.FailedPrecondition]. A replaced
 // instance returns [errcode.Unavailable]. A missing catalog returns
@@ -144,7 +145,7 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 		return nil, err
 	}
 
-	// 2. Reject an account replacement between obtaining a handler and discovering its catalog.
+	// 2. Check that the returned instance, platform, and account match any IDs already known.
 	if result.Target.GetAdapterInstanceId() != a.instanceID || (a.accountID != "" && result.Target.GetAccountId() != a.accountID) || (a.adapterID != "" && result.Target.GetAdapterId() != a.adapterID) {
 		return nil, errcode.Unavailable.New("adapter identity changed during discovery")
 	}
@@ -153,8 +154,8 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 		return nil, err
 	}
 
-	// 3. Publish the identity as one unit. Even concurrent discoveries must
-	// agree on the generation before subsequent calls may reuse this client.
+	// 3. Save the account and registration together.
+	// If two queries see different registrations, the second cannot replace the first.
 	live := &discoveredAccount{platform: catalog.AdapterID, account: catalog.AccountID, epoch: result.RegistryEpoch}
 	if !a.discovered.CompareAndSwap(nil, live) && *a.discovered.Load() != *live {
 		return nil, errcode.Unavailable.New("adapter instance changed; select the target again")
@@ -162,11 +163,11 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 	return catalog, nil
 }
 
-// newAdapterDiscovery separates registered formats from current send support.
-// A missing extension in the outbound response does not erase its inbound
-// declaration. Reject an unknown action policy instead of defaulting to allow.
+// newAdapterDiscovery converts Core's response to the SDK catalog.
+// It keeps declared extensions that cannot be sent and rejects unknown action policies.
 func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery, error) {
-	// 1. Decode Core's visible actions; reject unknown policy values instead of widening access.
+	// 1. Copy Core's visible actions and their policies.
+	// If Core returns an unknown policy, fail the query rather than treating it as allow.
 	d := &AdapterDiscovery{AdapterID: result.Target.AdapterId, InstanceID: result.Target.AdapterInstanceId, AccountID: result.Target.AccountId}
 	for _, entry := range result.Actions {
 		spec := entry.Declaration
@@ -181,7 +182,8 @@ func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery,
 		d.actions = append(d.actions, AdapterAction{Name: spec.Name, Version: spec.Version, Scope: adapter.ActionScope(spec.Scope), Description: spec.Description, Effect: tool.Effect(spec.Effect), Policy: policy, ParamsSchemaJSON: json.RawMessage(spec.ParamsSchemaJson), ResultSchemaJSON: json.RawMessage(spec.ResultSchemaJson), ExampleJSON: json.RawMessage(spec.ExampleJson), Status: convert.SupportStatusFromProto(entry.Support), Availability: convert.SupportStatusFromProto(entry.Availability)})
 	}
 
-	// 2. Join the live send catalog to declarations by both name and version.
+	// 2. Match each declared extension to send support by both name and version.
+	// Keep extensions that Core does not list as sendable, including receive-only ones.
 	formats := convert.OutboundDescriptionFromProto(result.Messages)
 	d.combinations = formats.Combinations
 	for _, f := range formats.Formats {

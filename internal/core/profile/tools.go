@@ -13,15 +13,15 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/profile"
 )
 
-// IsAdapterActionOperation 核对 operation 是 platform 命名空间下的规范动作键，并含有效版本。
-// 这里只校验身份格式，不要求实例在线，也不证明该版本已登记或可以执行。
+// IsAdapterActionOperation 检查 operation 是否为带版本的动作键，以及动作名是否以 platform 加点号开头。
+// 它不查在线实例，也不检查动作是否已经注册。
 func IsAdapterActionOperation(platform, operation string) bool {
 	name := adapterops.ActionOperationName(operation)
 	return validate.IsAdapterEventType(name) && strings.HasPrefix(name, platform+".")
 }
 
-// Operation 用组件 ID 和原始操作名标识持久化覆盖。
-// 平台动作由 Adapter 组件持有，Name 包含限定动作名与版本。
+// Operation 标识某个组件下的一条策略。
+// 如果是平台动作，PluginID 指 Adapter 的安装 ID，Name 包含动作的限定名和版本。
 type Operation struct {
 	PluginID string `json:"plugin_id"`
 	Name     string `json:"name"`
@@ -43,7 +43,7 @@ type ToolPolicies struct {
 // ToolPolicy 从本次快照读取工具或确认操作的覆盖及所属插件开关。
 // 缺少覆盖返回 UNSPECIFIED，缺少开关表示启用。
 func (s *Service) ToolPolicy(id, pluginID, name string, operation bool) (policy pb.ToolPolicy, enabled bool, err error) {
-	// 1. 从同一快照读组件开关；默认 Profile 保留开关，但没有独立的工具策略覆盖。
+	// 1. 从当前 Profile 读取组件开关。默认 Profile 没有单独的工具覆盖，到这里就返回。
 	if _, err := s.find(id); err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, false, err
 	}
@@ -58,7 +58,7 @@ func (s *Service) ToolPolicy(id, pluginID, name string, operation bool) (policy 
 		return policy, enabled, nil
 	}
 
-	// 2. 以组件、完整名字和工具或操作身份查找覆盖，不让同名项碰撞。
+	// 2. 按组件 ID 和完整名称查找策略。工具和操作即使同名，也有各自的设置。
 	for _, row := range s.snapshot.Tools {
 		if row.ProfileID != id || row.PluginID != pluginID || row.Name != name || row.Operation != operation {
 			continue
@@ -106,8 +106,8 @@ func toolKey(item ToolPolicy) string {
 	return item.Tool + "/tool"
 }
 
-// PutTools 为 id 指定的非默认 Profile 原子更新 policies 中的工具和操作覆盖。
-// inherit 删除对应覆盖，未列出的键保持不变；任一条目校验失败时不提交。
+// PutTools 为 id 指定的非默认 Profile 保存 policies。
+// inherit 删除对应条目的覆盖；请求没列出的条目不变。任一条目无效时都不写入。
 func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies) error {
 	if _, err := s.find(id); err != nil {
 		return err
@@ -158,9 +158,9 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 	return s.refreshAfterCommit(ctx)
 }
 
-// checkToolProvider 核对 row 的组件归属与操作身份。
-// 已安装的 Adapter 可离线配置本平台的版本化动作，不接受工具身份或其他平台的动作键。
-// 非 Adapter 的条目仍使用既有插件与 Agent 安装校验。
+// checkToolProvider 检查 row 是否属于一个已安装的组件。
+// Adapter 离线也可配置，但只能配置本平台带版本的动作，不能配置成插件工具。
+// 其他组件仍按插件和 Agent 的安装记录检查。
 func (s *Service) checkToolProvider(row profile.Tool) error {
 	for _, installed := range s.installs {
 		if installed.PluginID != row.PluginID || installed.Uninstalled || installed.Role != component.RoleAdapter {

@@ -9,20 +9,20 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// instanceCatalog 分别提供冻结声明、发送格式与当前实例支持的动作。
-// 不查询平台发起者的实时权限，声明和实例状态都不是动作授权。
+// instanceCatalog 提供 Adapter 注册时提交的定义，以及它现在支持的格式和动作。
+// 目录不检查用户在平台上的当前权限，不能当作执行许可。
 type instanceCatalog interface {
 	adapter.MessageDescriber
 	adapter.OperationCatalog
 	Discover(context.Context) (*pb.AdapterDescriptor, *pb.ErrorInfo)
 }
 
-// Discover 在父调用期限内返回 caller 已准入的单个实例目录。
-// in 可以显式指定会话或账号实例，均不指定时从可信父调用取得目标；不提供跨账号枚举。
-// 目录保留声明、实例支持和目标可用性的区别。Agent 的拒绝项不返回，确认项保留策略；
-// 实例代次已变更或查询失败时返回安全错误，不返回旧目录或部分目录。
+// Discover 返回 caller 有权查阅的单个 Adapter 实例目录。
+// in 可以指定会话或账号实例。不指定时，使用触发本次调用的默认目标。
+// 对 Agent 隐藏被拒绝的动作，并标出哪些动作执行前需要确认。
+// 查询失败或实例被替换时只返回错误，不返回旧目录或部分结果。
 func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 绑定请求期限，核对请求只有一个可解析的目标选择。
+	// 1. 设置查询期限；请求不能同时指定会话和实例。
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	req := &pb.AdapterDiscoverRequest{}
@@ -36,7 +36,8 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "select a chat or an account, not both")
 	}
 
-	// 2. 从可信父调用补足缺省目标；固定实例代次后再做会话或账号准入。
+	// 2. 选定实例，并检查调用方能否访问请求中的会话或实例。
+	// 没有显式目标时，只使用 Core 在原始调用中记录的目标。
 	parent, _ := router.ParentInvocation(in)
 	if parent != nil && parent.SendForbidden {
 		return reject(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "platform actions are forbidden in outbound hooks")
@@ -78,7 +79,8 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not expose a catalog")
 	}
 
-	// 3. 在同一个实例代次下读取冻结声明与当前能力，不能用声明推断实例支持。
+	// 3. 向同一个实例读取注册定义和当前支持的格式、动作。
+	// 注册时声明过的动作，不一定能在当前实例上运行。
 	descriptor, safe := catalog.Discover(ctx)
 	if safe != nil {
 		return wire.Response{Err: safe}
@@ -101,7 +103,8 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 	}
 	result := &pb.AdapterDiscoverResponse{Target: target, RegistryEpoch: adapter.PinnedEpoch(ctx), Messages: formats, Events: descriptor.Events, Permissions: descriptor.Permissions, Extensions: descriptor.Extensions}
 
-	// 4. 一次读取该目标的 Agent 策略；发现只暴露当前可见项，确认与其他准入留到执行。
+	// 4. 按目标的 Profile 筛掉 Agent 被禁止的动作。
+	// 这里只标记哪些动作需要确认；真正提交动作前才向用户询问。
 	var policies map[*pb.ActionDeclaration]pb.ToolPolicy
 	if s.adapterActionPolicies != nil {
 		policies, safe = s.adapterActionPolicies(ctx, caller, in, target, descriptor.Actions)
@@ -121,14 +124,15 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		if active[key{d.Name, d.Version}] {
 			item.Support = pb.SupportStatus_SUPPORT_STATUS_SUPPORTED
 		}
-		// 只对缺少会话的会话动作明确标记不可用；其他目标可用性未知，不承诺平台放行。
+		// 如果动作必须指定会话，而请求没有会话，就标记为不可用。
+		// 其余情况下保持未知，由实际平台调用判断。
 		if target.GetChatId() == "" && d.Scope == pb.ActionScope_ACTION_SCOPE_CHAT {
 			item.Availability = pb.SupportStatus_SUPPORT_STATUS_UNSUPPORTED
 		}
 		result.Actions = append(result.Actions, item)
 	}
 
-	// 5. 查询期间实例可能被替换，即使身份字符串相同也不返回旧目录。
+	// 5. 返回前确认实例没有被替换。即使实例 ID 没变，也不能返回旧目录。
 	if _, ok := s.adapters.Resolve(ctx, id); !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during discovery")
 	}

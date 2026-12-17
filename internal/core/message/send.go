@@ -38,25 +38,29 @@ type Hooks interface {
 	PrepareAfterSend(ctx context.Context, source router.Caller, op pb.SendOperation, edited string, target *pb.Target, chain *pb.MessageChain, parent *router.Invocation) (complete func(*pb.SendResult, *pb.ErrorInfo), release func(), err error)
 }
 
-// Service 提供受会话和实例准入约束的消息操作及平台动作。
-// 动作发现与执行分别使用 Agent 的目录策略和执行策略；真正的平台请求归注册实例执行。
+// Service 先检查调用方能否访问会话或 Adapter 实例，再转发消息和平台动作。
+// 查目录时按 Agent 筛选动作。执行前再检查策略，最终由注册的 Adapter 调用平台。
 type Service struct {
-	router                 *router.Router
-	adapterActionPolicies  func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo) // 只决定一次发现的可见性。
-	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo                                             // 提交前读取执行策略，可等待可信用户确认。
-	checkSource            func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)                                      // 服务开放前绑定，只读核验来源授权、实例复用和可信元数据。
-	prepareIncoming        func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
-	replyMu                sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
-	resolveReply           func(context.Context, *pb.Target) (settings.Reply, error)
-	replyRoots             map[*router.Invocation]struct{}
-	replySessions          map[router.Caller]*replySession
-	replyDB                *gorm.DB
-	requestTimeout         time.Duration
-	adapters               *adapter.Registry
-	policy                 *policy.Policy
-	hooks                  Hooks // nil 时跳过出站 Hook
-	issue                  func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error
-	lease                  func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error)
+	router *router.Router
+	// adapterActionPolicies 决定本次目录查询向 Agent 显示哪些动作。
+	adapterActionPolicies func(context.Context, router.Caller, *wire.Inbound, *pb.Target, []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo)
+	// authorizeAdapterAction 在提交动作前读取当前策略。需要确认时，等待原会话中的用户答复。
+	authorizeAdapterAction func(context.Context, router.Caller, *wire.Inbound, *pb.Target, string, uint32, string) *pb.ErrorInfo
+	// checkSource 检查调用方能否读取该媒体，以及目标实例能否复用它。
+	// 返回经过核实的来源信息，不在这一步发放下载令牌。
+	checkSource     func(context.Context, router.Caller, *pb.Target, adapter.Instance, *pb.MediaSource) (*pb.MediaSource, error)
+	prepareIncoming func(*pb.MessageChain, router.Caller, *pb.Target, *adapter.Definitions) (*pb.MessageChain, error)
+	replyMu         sync.Mutex // 保护根首条标记与 Session 回执关联，不跨配置读取和平台调用持锁。
+	resolveReply    func(context.Context, *pb.Target) (settings.Reply, error)
+	replyRoots      map[*router.Invocation]struct{}
+	replySessions   map[router.Caller]*replySession
+	replyDB         *gorm.DB
+	requestTimeout  time.Duration
+	adapters        *adapter.Registry
+	policy          *policy.Policy
+	hooks           Hooks // nil 时跳过出站 Hook
+	issue           func(context.Context, router.Caller, *pb.Target, *pb.MessageChain) error
+	lease           func(context.Context, router.Caller, string, *pb.Target, *pb.MediaSource, time.Time) (*pb.MediaSource, func(), error)
 }
 
 // New 创建消息服务；装配处登记发送、描述、预检等入口，
@@ -238,14 +242,15 @@ func (s *Service) checkSendResources(ctx context.Context, caller router.Caller, 
 // rewriteBeforeSend 校验逐个 Hook 的改写，成功后以返回链更新 request.Chain。
 // 普通发送的整链改写会清除片段来源映射，严格回执请求遇到非等值链则返回错误。
 func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.SendRequest, invocation *router.Invocation, replyIndexes replySources) (replySources, *pb.ErrorInfo) {
-	// 1. 保存上一条有效链供 Markdown 来源比较；需要保留索引时另外记录原链。
+	// 1. 保存 Hook 之前的消息。需要回传原片段索引时，另外保留请求的原始消息。
 	var beforeHook *pb.MessageChain
 	if replyIndexes != nil {
 		beforeHook = proto.CloneOf(request.Chain)
 	}
 	previousHook := proto.CloneOf(request.Chain)
 
-	// 2. 逐个检查 Hook 输出；先归一化目标与来源，再做格式和资源预检，不发平台请求。
+	// 2. 逐个检查 Hook 改写后的消息。先补齐引用和来源，再检查格式与媒体权限。
+	// 这一步不调用平台发送消息。
 	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
 		if safe := s.completeReferences(instance, chain, target); safe != nil {
 			return safe
@@ -279,7 +284,8 @@ func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, t
 		return replyIndexes, safe
 	}
 
-	// 3. 全部 Hook 通过后才替换请求链；普通改写破坏片段对应时丢弃索引映射。
+	// 3. 所有 Hook 检查通过后再替换消息。
+	// 如果普通改写让新旧片段无法对应，就不再回传原索引。
 	if chain != nil {
 		if replyIndexes != nil && !proto.Equal(beforeHook, chain) {
 			replyIndexes = nil

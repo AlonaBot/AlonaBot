@@ -104,7 +104,8 @@ func (o *builder) platform(id string) *testPlatform {
 }
 
 // Adapter 选择套件的缺省平台，按登记顺序在 Start 时装配定义。
-// 同一平台再次调用会重设描述和消息格式；传入未知定义时，Start 使测试失败。
+// 再次选择同一平台会重设它的描述和消息格式。
+// 传入无法识别的定义会使测试在 Start 时失败。
 // 需要保留收发方向与原生编解码的格式应传入消息注册项。
 func (o *builder) Adapter(id string, definitions ...any) *builder {
 	o.registrations = append(o.registrations, func(o *builder) {

@@ -49,7 +49,8 @@ func (*consoleAdapter) Registry() *adapter.Registry[*consoleInstance] {
 }
 
 // Start 为当前终端账号保存交付客户端，暂不读取标准输入。
-// 实例接收期不受启动期限约束；CLI 在全部组件激活后才读取输入，Stop 取消接收。
+// CLI 等全部组件激活后才读取输入。启动期限不会中断后续读取。
+// Stop 会结束终端接收。
 func (a *consoleAdapter) Start(ctx *adapter.Context) (*consoleInstance, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	instance := &consoleInstance{adapter: a, core: ctx.Core, ctx: lifetime, cancel: cancel}

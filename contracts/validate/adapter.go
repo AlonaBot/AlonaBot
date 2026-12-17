@@ -11,9 +11,11 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-// AdapterRegister 核对安装身份、角色互斥字段与完整的 Adapter 声明。
-// 格式按名称和版本区分，事件按名称区分；消息方向和事件作用域必须显式声明。
-// 返回错误时调用方不得接纳部分声明。校验通过不代表当前账号有权执行动作。
+// AdapterRegister 校验组件启动时提交的 Adapter 声明。
+// 声明必须与已安装的 Adapter 身份一致，不能混入其他组件角色的字段。
+// 消息格式按名称和版本查重，事件只按名称查重。
+// 消息格式要写明可收还是可发，事件要写明属于会话还是账号。
+// 校验失败时拒绝整份声明；校验成功也不会授予账号执行动作的权限。
 func AdapterRegister(r *pb.Register, adapterID string) error {
 	// 1. 核对安装身份以及角色互斥的注册字段。
 	descriptor := r.GetAdapter()
@@ -137,7 +139,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 			if err != nil {
 				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "resolve adapter action %q %s schema: %v", key.name, entry.name, err)
 			}
-			// 示例只描述输入。先按实际参数 Schema 校验，避免向发现目录发布不可调用的示例。
+			// 只用参数的 Schema 检查示例，因为示例里的 JSON 是调用者要传的输入。
 			if entry.name == "params" && action.ExampleJson != "" {
 				var example any
 				if err := json.Unmarshal([]byte(action.ExampleJson), &example); err != nil || resolved.Validate(example) != nil {

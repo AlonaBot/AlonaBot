@@ -45,10 +45,10 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 	return b.sendChain(instance, ctx, target, raw, true)
 }
 
-// sendChain dispatches a validated message using the instance's strongest
-// send capability. prepared distinguishes a Core chain whose managed
-// resources were already handled from a direct standalone send. An error
-// after dispatch can accompany a receipt for completed platform operations.
+// sendChain sends through a plan, a whole-chain sender or standalone methods,
+// in that order. prepared means Core already handled resources such as media
+// and buttons. If a platform operation fails, the receipt can still record
+// earlier operations that succeeded.
 func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, prepared bool) (*message.SendResult, *errcode.Error) {
 	// 1. Validate the chain and prepare typed extensions before sending anything.
 	validateChain := validate.Chain
@@ -66,7 +66,8 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		return nil, safe
 	}
 
-	// 2. Standalone sends always check combinations here. Core preflights chains that require leases or button tokens earlier.
+	// 2. Check whether this mix of segments can be sent together.
+	// For a managed send with media leases or button tokens, Core already checked the original chain.
 	checkCombination := true
 	if prepared {
 		needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
@@ -113,12 +114,16 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 	return sendSegments(instance.(I), ctx, to, operations)
 }
 
-// checkChain checks the chain against frozen formats and validates extension resource structure. It returns the original chain or the Markdown-rendered result.
-// Resource validation walks a clone and leaves raw unchanged.
-// prepared tells the format checker that Core already checked the original media sources.
-// validateChain controls whether structure checks accept Core metadata, including during Core preflight.
+// checkChain validates the chain against the registered formats and checks
+// resources inside extension payloads. Resource checks use a copy and leave
+// raw unchanged. The return value is raw or a chain with Markdown rendered.
+//
+// Set prepared when Core has already checked the original media sources.
+// Pass a validateChain function that allows Core metadata only when the
+// caller is entitled to use it.
 func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool, validateChain func(*pb.MessageChain) error) (*pb.MessageChain, *errcode.Error) {
-	// 1. Reject attached formats without a whole-chain sender before generic chain and resource validation, so the caller receives Unsupported.
+	// 1. Check that the sender can handle attachments such as buttons or quotes.
+	// Report Unsupported before validating individual resources if it cannot.
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
 			if segment.GetReference() != nil || segment.GetButtons() != nil {
@@ -133,12 +138,14 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 		return nil, registryValidationError(err)
 	}
 
-	// 2. Check format support and limits. For prepared media, keep Core's decision on the original source.
+	// 2. Check that the formats and limits match the registered sender.
+	// For media Core already prepared, use its check of the original source.
 	if err := b.definitions.CheckFormats(raw, target, b.formats, prepared); err != nil {
 		return nil, registryValidationError(err)
 	}
 
-	// 3. Render Markdown after checking its declared format. Standalone dispatch uses the registered TextSender for the rendered segment.
+	// 3. Turn valid Markdown into a text segment.
+	// A standalone sender passes that segment to TextSender.
 	rendered, err := markdown.RichChain(raw)
 	if err != nil {
 		return nil, errcode.Unsupported.New(err.Error())

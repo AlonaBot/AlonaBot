@@ -30,7 +30,8 @@ type Descriptor struct {
 	Actions      []ActionDeclaration
 }
 
-// clone returns an independent descriptor for a Session, copying mutable format, capability and permission fields.
+// clone copies the descriptor before registration. The new Session can keep
+// its own formats, limits and permissions even if the builder changes later.
 func (d Descriptor) clone() Descriptor {
 	// 1. Copy formats and combination rules so later registrations cannot change this snapshot.
 	d.Formats = slices.Clone(d.Formats)
@@ -50,7 +51,8 @@ func (d Descriptor) clone() Descriptor {
 		d.Combinations[i] = rule
 	}
 
-	// 2. Copy capability limits and implied permissions. Typed declarations contain immutable values.
+	// 2. Copy capability limits and permission lists that the builder can still change.
+	// The remaining typed declarations contain only immutable values.
 	d.Capabilities = slices.Clone(d.Capabilities)
 	for i := range d.Capabilities {
 		d.Capabilities[i].TextLimit = cloneLimit(d.Capabilities[i].TextLimit)

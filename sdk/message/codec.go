@@ -90,11 +90,12 @@ type NativeBinding[N any] interface {
 	addTo(*Codec[N], FormatBinding) error
 }
 
-// addTo installs an encoder by format name and version, and decoders by native
-// key. An error can leave c partly updated; callers must pass an unpublished
-// candidate and discard it on failure.
+// addTo installs the encoder for this format version and the decoders for
+// each native key. If a decoder conflicts with an earlier one, some callbacks
+// may already have been installed. Use a new codec that callers cannot see
+// yet, and discard it if registration fails.
 func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error {
-	// 1. Key the outbound conversion by the declared format and version, never by the native segment's type.
+	// 1. Register the encoder for this format name and version.
 	key := FormatKey{Name: registration.Format.Name, Version: registration.Format.Version}
 	if b.encoder != nil {
 		if c.encoders[key] != nil {
@@ -109,7 +110,8 @@ func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error
 		}
 	}
 
-	// 2. Key inbound conversions by their native names and normalize the payloads into one extension format.
+	// 2. Register each decoder by the key read from the platform segment.
+	// Its outputs all use this binding's extension format.
 	for _, decl := range b.decoders {
 		if c.decoders[decl.key] != nil {
 			return fmt.Errorf("duplicate native decoder %q", decl.key)
@@ -129,9 +131,9 @@ func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error
 	return nil
 }
 
-// IndexedSegment identifies a converted segment and the zero-based index of
-// its input. Multiple outputs for one input share the same Index; omitted
-// inputs make gaps without shifting subsequent indexes.
+// IndexedSegment keeps a converted segment and its zero-based input index.
+// If input 2 produces two segments, both have Index 2. If input 3 is skipped,
+// the next input still has Index 4.
 type IndexedSegment[S any] struct {
 	Index   int
 	Segment S

@@ -37,8 +37,8 @@ func (p activeAgentFixture) Messages() *i18n.Catalog { return nil }
 // DefaultLocale 返回夹具未设置的账号语言。
 func (p activeAgentFixture) DefaultLocale() string { return "" }
 
-// TestAdapterActionAuthorizationAcrossProfiles 用真实状态库验证目标 Profile 与版本隔离，
-// 并在确认回调中撤权，证明一次确认不能带过最新策略。
+// TestAdapterActionAuthorizationAcrossProfiles 验证同一个动作的不同版本和目标可以有不同策略。
+// 测试在等待确认时改为拒绝，用户点击同意也不能执行。
 func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	ctx := t.Context()
 	store, err := state.Open(ctx, t.TempDir())
@@ -77,7 +77,7 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	v1 := &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE}
 	v2 := &pb.ActionDeclaration{Name: action, Version: 2, Effect: pb.ToolEffect_TOOL_EFFECT_UNSPECIFIED}
 
-	// 1. 同一个 Action 的不同版本允许独立覆盖，目标会话的 Profile 优先于全局项。
+	// 1. 为同一动作的不同版本设置不同策略。目标会话的 Profile 优先于全局设置。
 	global := func(value pb.ToolPolicy) {
 		t.Helper()
 		if err := catalog.SetPolicy(ctx, policy.Tool{PluginID: provider, Service: operation, Policy: value}); err != nil {
@@ -103,7 +103,7 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 		t.Fatalf("v2 should keep default allow: %v", safe)
 	}
 
-	// 2. 非交互请求无法确认；交互确认等待期间撤权，点击同意也不能放行动作。
+	// 2. 没有用户的调用无法完成确认。等待用户时改为拒绝，随后点击同意也不能执行。
 	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, action, 1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("unattended action was not rejected: %v", safe)
 	}
