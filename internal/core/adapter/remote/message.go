@@ -15,7 +15,8 @@ import (
 // 只接收的扩展仍可通过 Discover 查看，但不会出现在这里。
 // ctx 结束或实例更换时返回错误，不使用上一次运行的数据。
 func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription, *pb.ErrorInfo) {
-	// 1. 在状态锁下核对所属 Session，读取一致的注册与实例能力快照。
+	// 1. 在锁内确认原实例仍然在线，并从同一次运行取声明和能力。
+	// 这样重连前的声明不会和重连后的实例能力混用。
 	if err := ctx.Err(); err != nil {
 		return nil, messageCheckError(err)
 	}
@@ -26,7 +27,8 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "adapter instance is unavailable"}
 	}
 
-	// 2. 复制声明，以实例能力覆盖明确拒绝项和文本限额。
+	// 2. 以注册声明为起点，按这个实例的能力生成发送目录。
+	// 注册支持不意味着每个实例都支持；明确禁用的格式和仅接收的扩展不能作为可发送格式。
 	descriptor := p.session.Adapter
 	description := &pb.MessageDescription{}
 	for _, f := range descriptor.GetMessageFormats() {
@@ -66,7 +68,8 @@ func (i *instance) DescribeMessage(ctx context.Context) (*pb.MessageDescription,
 		description.Combinations = append(description.Combinations, proto.CloneOf(r))
 	}
 
-	// 3. 缺少格式声明时仍保留实例文本限额，支持状态为 unknown。
+	// 3. 没有单独声明文本或 Markdown 时，仍让调用方拿到已知的长度限制。
+	// 只知道限额不等于知道能否发送，支持状态保持 unknown。
 	for _, capability := range i.capabilities {
 		if capability.Name != adapterops.SendCapability || capability.Version != 1 || capability.TextLimit == nil {
 			continue

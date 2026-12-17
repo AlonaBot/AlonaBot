@@ -50,19 +50,19 @@ func (s *Store) PutAdapterCursor(ctx context.Context, pluginID, instanceID strin
 // RecordAdapterUpdate 在一次事务里保存实例的游标和这批事件带来的会话、菜单变更。
 // cursor 为 nil 就保留旧值，非 nil 但为空就清空。
 // 有一条记录保存失败时，撤销整批写入。错误里的事件下标从 0 开始。
-// 这里只写数据库，事件由调用方在提交成功 后入队。
+// 这里只写数据库，事件由调用方在提交成功后入队。
 func (s *Store) RecordAdapterUpdate(ctx context.Context, pluginID, instanceID string, cursor []byte, observations []AdapterObservation) error {
 	now := time.Now().UTC()
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
-		// 1. 如果传了游标，就先保存。下面保存会话或菜单失败时，这笔写入也会撤销。
+		// 1. 把传入的游标写到同一事务里。它不能在会话状态之前单独提交。
 		if cursor != nil {
 			if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&adapterCursor{InstanceID: instanceID, PluginID: pluginID, Cursor: cursor, UpdatedAt: now.UnixMilli()}).Error; err != nil {
 				return err
 			}
 		}
 
-		// 2. 按事件顺序保存会话、菜单和机器人的成员状态。
-		// 保存失败时附上事件下标，由事务撤销整批写入。
+		// 2. 按输入顺序应用事件的会话和菜单变化，保留同一会话的状态变化顺序。
+		// 任一条失败时附上事件下标，事务同时撤销前面的变化和游标写入。
 		for index, observation := range observations {
 			if observation.Chat != nil {
 				if err := putChat(tx, observation.Chat, now); err != nil {

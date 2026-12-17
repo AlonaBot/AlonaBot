@@ -17,7 +17,7 @@ import (
 // 如果目标、参数或权限检查未通过，不会调用平台。
 // 回执保留平台返回的原始 JSON。有部分结果时，即使失败也一并返回。
 func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 在协议边界核对载荷与互斥目标字段，动作完整名决定所属 Adapter。
+	// 1. 接受一个明确的动作版本。目标不能同时用会话和实例来指定。
 	reject := func(code pb.ErrorCode, message string) wire.Response {
 		return wire.Response{Err: &pb.ErrorInfo{Code: code, SafeMessage: message}}
 	}
@@ -47,8 +47,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "default action target requires a parent invocation and an instance without to")
 	}
 
-	// 2. 如果请求指定了会话，先检查调用方能否向该会话发消息。
-	// 如果没有指定会话，则先检查调用方能否使用对应的 Adapter 实例。
+	// 2. 核对调用方能否使用请求选中的会话或 Adapter 实例。
+	// 会话仅用于选出账号也不能跳过会话权限检查。
 	var target *pb.Target
 	var safe *pb.ErrorInfo
 	if request.To != nil {
@@ -66,8 +66,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		return wire.Response{Err: safe}
 	}
 
-	// 3. 检查请求选择的账号，读取该实例上登记的动作。
-	// 如果 SDK 之前查过目录，比较查目录时的代次，防止请求跑到后来替换的实例。
+	// 3. 固定要执行的实例，再依动作定义确定实际执行目标。
+	// SDK 以前查过目录时，检查它查的是不是现在这个实例。
 	ctx, instance, ok := s.adapters.Pin(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
@@ -123,16 +123,14 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		}
 	}
 
-	// 4. 按目标的 Profile 检查这次 Agent 调用是允许、拒绝还是需要确认。
-	// 确认提示显示会话 SID 或实例 ID，以及本次请求的原始参数。
+	// 4. 对 Agent 应用实际目标的策略。需要确认时，向原会话中的用户展示真实目标和原始参数。
 	if s.authorizeAdapterAction != nil {
 		if safe := s.authorizeAdapterAction(ctx, caller, in, target, request.Name, request.Version, request.ParamsJson); safe != nil {
 			return wire.Response{Err: safe}
 		}
 	}
 
-	// 5. 提交前再检查 Adapter 实例和目标权限。
-	// 用户等待确认时，管理员可能已经替换实例或收回权限。
+	// 5. 等待确认期间，实例和权限可能变化。提交前重新核对实例和目标权限。
 	if _, ok := s.adapters.Resolve(ctx, target.AdapterInstanceId); !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during authorization")
 	}
@@ -147,8 +145,8 @@ func (s *Service) Action(ctx context.Context, caller router.Caller, in *wire.Inb
 		}
 	}
 
-	// 6. 向 Adapter 提交一次动作请求。账号动作不接收会话地址。
-	// 如果 Adapter 同时返回数据和错误，回执保留两者。
+	// 6. 向已检查的 Adapter 提交一次。账号动作不带会话地址。
+	// 如果平台给出了部分结果和错误，两者都返回。
 	if scope == pb.ActionScope_ACTION_SCOPE_ACCOUNT {
 		target = nil
 	}

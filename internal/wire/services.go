@@ -97,8 +97,7 @@ const ServiceDelete = "core.delete"
 // ServiceAdapterDelete 向账号实例提交消息撤回。
 const ServiceAdapterDelete = adapterops.DeleteRPC
 
-// ServiceAdapterDiscover 查询一个目标支持哪些动作，以及它当前的注册代次。
-// 调用者必须能访问这个目标。真正调用时，ServiceAction 会重新检查权限。
+// ServiceAdapterDiscover 查询指定目标的适配器目录与注册代次。
 const ServiceAdapterDiscover = "core.adapter.discover"
 
 // ServiceAction 指定 Core 的平台动作服务。

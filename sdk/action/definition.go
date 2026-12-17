@@ -101,26 +101,22 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (d Definition[P, R]) CallRaw(caller Caller, params P) (*Result[R], error) {
-	// 1. Keep any result returned alongside a platform error.
 	raw, callErr := d.callRaw(caller, params)
 	if len(raw) == 0 {
 		return nil, callErr
 	}
 
-	// 2. Preserve the raw result and both causes when decoding fails.
 	result, decodeErr := fromRaw[R](raw)
 	return result, errors.Join(callErr, decodeErr)
 }
 
 // callRaw executes the action and preserves its raw JSON result and any error.
 func (d Definition[P, R]) callRaw(caller Caller, params P) (json.RawMessage, error) {
-	// 1. Encode the typed action parameters before calling the platform.
 	raw, err := d.EncodeParams(params)
 	if err != nil {
 		return nil, fmt.Errorf("encode action %q params: %w", d.name, err)
 	}
 
-	// 2. Return the platform response with any error.
 	return caller.CallAction("", d.prefix.Qualify(d.name), d.version, raw)
 }
 

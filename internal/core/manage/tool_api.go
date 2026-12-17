@@ -47,7 +47,6 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 		}{result}, err)
 	})
 	mux.HandleFunc("PUT /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
-		// 1. 读取请求。只有传入 items 数组才走批量写入；不传或传 null 都按单条处理。
 		var request struct {
 			toolPolicyUpdate
 			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。
@@ -57,7 +56,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			return
 		}
 
-		// 2. 逐条检查批量 JSON 的字段。有一项无效就返回它的下标，不写入任何策略。
+		// 批量中的每一项都必须符合相同的 JSON 格式。报错保留下标，便于修正对应条目。
 		items := []toolPolicyUpdate{request.toolPolicyUpdate}
 		if request.Items != nil {
 			items = make([]toolPolicyUpdate, 0, len(*request.Items))
@@ -73,14 +72,14 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			}
 		}
 
-		// 3. 将整理好的条目交给策略写入入口。批量和单条请求使用各自的错误格式。
 		respond(w, struct{}{}, s.putToolPolicies(r.Context(), items, request.Items != nil))
 	})
 }
 
 // putToolPolicies 按安装替换的锁顺序校验并提交策略；批量请求保留条目索引与错误码映射。
 func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate, batch bool) error {
-	// 1. 批量先持有 catalog，再按组件 ID 顺序加锁。
+	// 1. 锁住本次修改涉及的安装记录，避免校验通过后、提交前组件身份发生变化。
+	// 批量请求遵循目录锁在前、组件锁按 ID 排序的顺序。
 	if batch {
 		s.catalog.Lock()
 		defer s.catalog.Unlock()
@@ -95,7 +94,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		defer unlock()
 	}
 
-	// 2. 核对全部条目的安装归属与策略；批量校验的错误保留条目下标。
+	// 2. 为整批策略核对安装归属与策略值。有无效条目时只返回错误，不写库。
 	rows := make([]policy.Tool, 0, len(items))
 	for index, item := range items {
 		row, err := s.checkToolPolicy(ctx, item)
@@ -116,7 +115,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 		rows = append(rows, row)
 	}
 
-	// 3. 所有条目通过后才写全局策略，避免留下部分修改。
+	// 3. 所有条目通过后在同一次事务写入，管理员不会只保存成功的几项。
 	return s.opt.Tools.SetPolicy(ctx, rows...)
 }
 
@@ -124,7 +123,7 @@ func (s *Service) putToolPolicies(ctx context.Context, items []toolPolicyUpdate,
 // 即使 Adapter 离线，也能为它的动作设置策略。
 // 设置策略不会注册动作，也不会触发执行。
 func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (policy.Tool, error) {
-	// 1. 从安装记录区分 Adapter 动作和插件工具，不接受请求自行声明组件角色。
+	// 按安装记录判断组件角色。请求中的动作键不能替组件声明身份。
 	row := policy.Tool{PluginID: item.PluginID, Service: item.Service}
 	installed, err := s.installed(ctx, item.PluginID)
 	if err != nil {
@@ -147,7 +146,7 @@ func (s *Service) checkToolPolicy(ctx context.Context, item toolPolicyUpdate) (p
 		}
 	}
 
-	// 2. 区分继承和显式授权；继承只移除全局覆盖，不改当前动作声明。
+	// inherit 只移除全局覆盖，不修改已注册的动作或默认策略。
 	switch item.Policy {
 	case "inherit":
 		row.Policy = pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED

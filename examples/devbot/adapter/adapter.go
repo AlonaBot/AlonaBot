@@ -40,7 +40,6 @@ func New() adapter.Adapter[*Instance] {
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
 	routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. 验证请求参数并取得目标实例的 Core 连接，锁仅覆盖实例表读取。
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
@@ -56,7 +55,6 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 			return
 		}
 
-		// 2. 向 Core 投递模拟入站消息，根据回执返回状态。
 		number := fmt.Sprint(a.sequence.Add(1))
 		chain := message.Chain{message.Text(text)}
 		accepted, err := core.Emit(r.Context(), &message.Event{
@@ -86,15 +84,12 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 // 配置绑定失败时，不登记新客户端，也不清空已有文件。
 // 输出路径留空时仍可发送消息，只是不把发送记录写入文件。
 func (a *loopback) Start(ctx *adapter.Context) (*Instance, error) {
-	// 1. 从声明的账号配置读取 output。
-	// 不解析可能还含凭据的原始 JSON。
 	var config struct{ Output string }
 	if err := ctx.Config().Bind(&config); err != nil {
 		return nil, err
 	}
 
-	// 2. 在同一把锁下登记客户端和它的文件表。
-	// 首条注入要么看见完整实例，要么看不到这个实例。
+	// 一起登记客户端和文件表，防止 HTTP 注入看到半个实例。
 	a.mu.Lock()
 	a.clients[ctx.InstanceID] = ctx.Core
 	a.files[ctx.InstanceID] = make(map[string][]byte)
@@ -117,7 +112,6 @@ func (i *Instance) Account() adapter.Account { return adapter.Account{ID: i.acco
 
 // send 在实例存活时写入已配置的观察文件，再返回一次真实物理操作的回执。
 func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*message.SendResult, *errcode.Error) {
-	// 1. 停止后拒绝发送，观察文件的截断与写入在实例锁内完成。
 	if i.stopped.Load() {
 		return nil, errcode.FailedPrecondition.New("loopback instance has stopped")
 	}
@@ -131,7 +125,6 @@ func (i *Instance) send(_ context.Context, to string, chain message.Chain) (*mes
 		}
 	}
 
-	// 2. 为本次操作分配消息 ID，记录原片段与平台确认时间。
 	number := fmt.Sprint(i.owner.sequence.Add(1))
 	receipt := adapter.NewReceipt(to)
 	receipt.Add(message.PartResult{SegmentIndexes: []uint32{0}, Status: message.PartAccepted, PlatformMessageIDs: []string{number}})

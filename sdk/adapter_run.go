@@ -107,7 +107,8 @@ func runAdapterProcess(a adapterBinding, binding componentresources.Binding) err
 // runAdapterSession freezes the adapter declarations and serves instance requests until the Session stops.
 // Invalid declarations are reported over an authenticated connection before runtime preparation.
 func runAdapterSession(a adapterBinding, l launch, binding componentresources.Binding, fixture *inproc.AdapterFixture) (err error) {
-	// 1. Freeze and encode the declarations before taking the runtime lock. On failure, connect only to report the error.
+	// 1. Validate and encode the Session's declarations without starting any services.
+	// On failure, authenticate only to report the error to Core.
 	if fixture != nil && fixture.Declarations != nil {
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
 	}
@@ -121,7 +122,8 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 		return reportAdapterDescriptorFailure(l, err)
 	}
 
-	// 2. Take the runtime lock and bind configuration and HTTP routes for this launch.
+	// 2. Reserve the runtime and bind the adapter's own configuration and HTTP routes.
+	// Release the resources opened here if later preparation fails.
 	lock, err := acquireRuntimeLock(l.runtimeLockPath)
 	if err != nil {
 		return err
@@ -152,7 +154,8 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	l.http = newHTTPListener(httpRoutes, l.runtime)
 	defer func() { l.closeHTTP(time.Now().Add(onStopBudget)) }()
 
-	// 3. Authenticate, prepare component configuration and wait for Core to accept the registration.
+	// 3. Authenticate and send the prepared configuration and declarations to Core.
+	// Do not start serving instance requests unless Core accepts the registration.
 	conn, err := dial(l)
 	if err != nil {
 		return err
@@ -167,7 +170,8 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 		return err
 	}
 
-	// 4. Start the instance RPC handlers behind the same activation and stop protocol as plugins.
+	// 4. Publish the runtime before the read loop can dispatch callbacks.
+	// Wait for Core to activate this Session, then serve instance calls until shutdown.
 	runtime := &adapterRuntime{fixture: fixture, adapter: a, descriptor: descriptor, protocolDescriptor: encodedDescriptor, config: configuration, instances: make(map[string]*adapterEntry)}
 	active := &activation{l: l, ack: ack, onStop: runtime.OnStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
 	active.lifetime, active.stopLifetime = context.WithCancel(l.runtime.ctx)
@@ -190,7 +194,6 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 // reportAdapterDescriptorFailure sends a safe registration error to Core and retains the full cause locally.
 // Connection or authentication failures are joined with the original declaration error.
 func reportAdapterDescriptorFailure(l launch, cause error) (err error) {
-	// 1. Allocate a temporary connection and Session state for the diagnostic.
 	l.runtime = newComponentSession(l.inProcess)
 	defer func() { err = errors.Join(err, l.runtime.close()) }()
 	conn, err := dial(l)
@@ -198,13 +201,12 @@ func reportAdapterDescriptorFailure(l launch, cause error) (err error) {
 		return errors.Join(cause, err)
 	}
 
-	// 2. Authenticate with the launch identity and secret so Core can attribute the error.
+	// The diagnostic must belong to an authenticated Session even though no runtime will start.
 	ack, err := clientHandshake(conn, l)
 	if err != nil {
 		return errors.Join(cause, err, conn.Close())
 	}
 
-	// 3. Preserve a typed error code when available, otherwise report an invalid declaration.
 	code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
 	var failure *validate.Error
 	if errors.As(cause, &failure) {
@@ -219,7 +221,8 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	boot := ack.GetBootstrap()
 	limits := boot.GetSessionLimits()
 
-	// 1. Prepare component config within Core's phase budget. Account config arrives separately at instance start.
+	// 1. Prepare component settings and profile overrides within the budget from Core.
+	// If preparation fails, report a CONFIG error and do not register.
 	if boot.GetPhaseLimits().GetConfigMs() == 0 || boot.GetPhaseLimits().GetOnStartMs() == 0 || boot.GetPreparationDeadlineUnixMs() == 0 || limits.GetMaxInflight() == 0 || limits.GetMaxPayloadBytes() == 0 || limits.GetRequestTimeoutMs() == 0 {
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "Bootstrap is missing valid phase or session limits", nil)
 	}
@@ -236,6 +239,9 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return sessionFailure(conn, ack.SessionId, ack.ChosenMinor, l.pluginID, pb.SessionPhase_SESSION_PHASE_CONFIG, pb.FrameKind_FRAME_KIND_HELLO_ACK, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid profile overrides", err)
 	}
 	l.runtime.Source = append(l.runtime.Source, slog.String("adapter_id", descriptor.GetAdapterId()))
+
+	// 2. Collect the prepared settings, Adapter declarations and HTTP routes in REGISTER.
+	// Advertise HTTP only after its listener can start.
 	reg := buildRegister(&registration{}, string(preparedConfig.JSON), root.configSchemaHash())
 	reg.Adapter = descriptor
 	for _, correction := range preparedConfig.Corrections {
@@ -259,7 +265,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 		return err
 	}
 
-	// 2. Wait for Core to accept the registration or return a Session error.
+	// 3. Accept only a matching PREPARED reply; Core can reject the registration before activation.
 	frame, err = conn.ReadFrame()
 	if err != nil {
 		return err
@@ -283,7 +289,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 
 // OnStop closes admission to new instances and aggregates errors from stopping existing ones.
 func (r *adapterRuntime) OnStop(ctx context.Context) error {
-	// 1. Block starts and event delivery before taking the instance snapshot.
+	// 1. Block new starts and delivery for every account before waiting for any one account to stop.
 	r.mu.Lock()
 	r.stopping = true
 	entries := make([]*adapterEntry, 0, len(r.instances))
@@ -295,7 +301,7 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 	}
 	r.mu.Unlock()
 
-	// 2. Stop instances outside the state lock, waiting for each active menu callback to finish.
+	// 2. Stop the accounts outside the shared lock. Keep going if one fails so the others still get stopped.
 	var errs []error
 	for _, entry := range entries {
 		if err := r.stopEntry(ctx, entry); err != nil {
@@ -308,7 +314,7 @@ func (r *adapterRuntime) OnStop(ctx context.Context) error {
 // stopEntry closes delivery and stops the platform under the instance lifecycle lock.
 // It clears busy after Stop returns. On success it also clears instance and config. core and capabilities are preserved.
 func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) error {
-	// 1. Capture the instance and close its delivery entry point before releasing the state lock.
+	// 1. Close delivery for this account and hold its lifecycle lock so Start cannot replace it mid-stop.
 	entry.lifecycle.Lock()
 	defer entry.lifecycle.Unlock()
 	r.mu.Lock()
@@ -323,12 +329,14 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	config := entry.config
 	r.mu.Unlock()
 
-	// 2. Wait for the menu callback to return so it cannot update the platform after a restart.
+	// 2. Let any menu callback finish before calling the platform's Stop.
+	// Otherwise the callback could still update the account while it shuts down.
 	core.commandSync.Lock()
 	defer core.commandSync.Unlock()
 	err := instance.Stop(ctx)
 
-	// 3. Retain the instance on failure so it remains available for another stop attempt.
+	// 3. Clear the account and its config only on success. If Stop fails, keep them for another stop attempt;
+	// delivery remains closed.
 	r.mu.Lock()
 	entry.busy = false
 	if err == nil {
@@ -596,7 +604,7 @@ func (r *adapterRuntime) stopInstance(ctx context.Context, in *wire.Inbound) wir
 
 // readPlatformMedia returns a platform file chunk, its next offset and any safe platform error.
 func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Validate the requested range and pin the live instance and its redaction config.
+	// 1. Reject reads outside the chunk limit or meant for an old instance. Keep the matched reader and its redaction settings.
 	request := &pb.AdapterMediaReadRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -617,7 +625,7 @@ func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support media reads")
 	}
 
-	// 2. Read from the platform outside the state lock and return any partial chunk and offset.
+	// 2. Read without holding the state lock. Return partial bytes and the next offset even if the platform reports an error.
 	data, next, eof, err := source.ReadPlatformFile(ctx, request.FileId, request.Offset, request.Length)
 	if err != nil {
 		code := pb.ErrorCode_ERROR_CODE_UNAVAILABLE
@@ -676,7 +684,7 @@ func (r *adapterRuntime) syncCommands(ctx context.Context, in *wire.Inbound) wir
 
 // readNodes validates a forwarded message's account and returns its nodes with any platform error.
 func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Require an eligible running instance and capture it for the whole request.
+	// 1. Authorize the read against one running instance. The request generation, chat and reference must match it.
 	request := &pb.AdapterReadNodesRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -694,7 +702,7 @@ func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.R
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support node reads")
 	}
 
-	// 2. Validate the reference against the same instance that will read it, even if the instance restarts.
+	// Check ownership on the captured account, not whatever is currently registered under its name.
 	target := request.Target
 	if target.GetAdapterInstanceId() != request.InstanceId || target.GetAccountId() != instance.Account().ID || target.GetAdapterId() != r.descriptor.AdapterID || target.GetChatId() == "" {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "node target does not match instance")
@@ -703,7 +711,7 @@ func (r *adapterRuntime) readNodes(ctx context.Context, in *wire.Inbound) wire.R
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
 	}
 
-	// 3. Encode the available nodes and preserve any accompanying platform error.
+	// 2. Fetch nodes through that account and return any recovered nodes with the platform error.
 	decoded := convert.ChainFromProto(&pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Forward{Forward: request.Segment}}}}, target)[0].(message.ForwardSegment)
 	nodes, safe := reader.ReadNodes(ctx, convert.SessionFromProto(target), decoded)
 	chain, err := convert.ChainToProto(message.Chain{message.ForwardSegment{Items: nodes}}, target)
@@ -736,7 +744,6 @@ func (r *adapterRuntime) invokeAction(ctx context.Context, in *wire.Inbound) wir
 
 // editMessage edits on the current instance generation and returns the receipt with any platform error.
 func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Resolve the edit capability on the matching instance generation before releasing the state lock.
 	request := &pb.AdapterEditRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -753,13 +760,11 @@ func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message editing")
 	}
 
-	// 2. Edit through the captured instance outside the state lock.
 	result, safe := editor.Edit(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageId, convert.ChainFromProto(request.Chain, request.Target))
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
 	}
 
-	// 3. Return a receipt and safe error together when the platform reports both.
 	encoded, err := convert.SendResultToProto(result, request.Target)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -769,7 +774,6 @@ func (r *adapterRuntime) editMessage(ctx context.Context, in *wire.Inbound) wire
 
 // deleteMessages verifies the account and retracts messages on the current instance generation.
 func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Decode the request and capture the matching live instance before releasing the state lock.
 	request := &pb.AdapterDeleteRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -783,7 +787,7 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 	instance := entry.instance
 	r.mu.Unlock()
 
-	// 2. Verify the target account and deletion capability on that same instance, not a replacement.
+	// Check the account on the instance the request is about to use, not on a replacement.
 	if instance.Account().ID != request.Target.GetAccountId() {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "target adapter or account does not match instance")
 	}
@@ -792,7 +796,6 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 		return dispatchError(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not support message deletion")
 	}
 
-	// 3. Delete outside the lock and pass through the per-message receipts and platform error.
 	result, safe := deleter.Delete(ctx, convert.SessionFromProto(request.Target), request.PlatformMessageIds)
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
@@ -802,7 +805,6 @@ func (r *adapterRuntime) deleteMessages(ctx context.Context, in *wire.Inbound) w
 
 // sendMessage uses the frozen adapter registry to send and returns the receipt with any platform error.
 func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire.Response {
-	// 1. Decode and bind the send to the live instance that matches the request generation.
 	request := &pb.AdapterSendRequest{}
 	if err := registry.Decode(in.Payload, request); err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -816,15 +818,12 @@ func (r *adapterRuntime) sendMessage(ctx context.Context, in *wire.Inbound) wire
 	instance := entry.instance
 	r.mu.Unlock()
 
-	// 2. Send with the registry chosen when this Session started.
-	// The lock is already released, so this request does not block other instances.
 	result, safe := registry.SendAdapterMessage(r.adapter, instance, ctx, request.Target, request.Chain)
 	if result == nil {
 		return wire.Response{Err: convert.ErrorToProto(safe)}
 	}
 
-	// 3. Return the receipt even if the platform also reports an error.
-	// The caller can see which parts went through without assuming the whole send succeeded.
+	// Keep the receipt on error so the caller can tell which parts went through.
 	encoded, err := convert.SendResultToProto(result, request.Target)
 	if err != nil {
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, err.Error())
@@ -864,7 +863,6 @@ func (r *adapterRuntime) instanceCapabilities(id string, instance adapter.Instan
 
 // call sends a Core service request on an active adapter Session and decodes a successful result.
 func (c *adapterCore) call(ctx context.Context, target string, request, response proto.Message) error {
-	// 1. Require an active adapter Session before sending the encoded request.
 	a := c.runtime.activation
 	if !a.ready.Load() || a.stopping.Load() {
 		return &Error{Code: errcode.FailedPrecondition, Message: "adapter session is not active"}
@@ -876,7 +874,6 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	}
 	result, err := c.runtime.session.Call(ctx, wire.Request{Target: target, Payload: payload})
 
-	// 2. Return Core's safe error when present. Decode the reply only on success.
 	if result.Err != nil {
 		return &Error{Code: errcode.Code(validate.PublicCode(result.Err.GetCode())), Message: result.Err.GetSafeMessage()}
 	}
@@ -945,8 +942,8 @@ func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, op
 		request.Events[index] = encoded
 	}
 
-	// 3. Never infer missing admissions. Each flag corresponds to the event
-	// at the same position, not to its platform message identifier.
+	// 3. Send the complete batch once. Use only Core's admission flags in input order.
+	// A missing flag is a protocol error, not permission to replay the whole batch.
 	response := &pb.AdapterDeliverResponse{}
 	if err := c.call(ctx, wire.ServiceCoreAdapterDeliver, request, response); err != nil {
 		return nil, err

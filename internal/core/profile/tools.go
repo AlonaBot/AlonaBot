@@ -43,7 +43,6 @@ type ToolPolicies struct {
 // ToolPolicy 从本次快照读取工具或确认操作的覆盖及所属插件开关。
 // 缺少覆盖返回 UNSPECIFIED，缺少开关表示启用。
 func (s *Service) ToolPolicy(id, pluginID, name string, operation bool) (policy pb.ToolPolicy, enabled bool, err error) {
-	// 1. 从当前 Profile 读取组件开关。默认 Profile 没有单独的工具覆盖，到这里就返回。
 	if _, err := s.find(id); err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, false, err
 	}
@@ -58,7 +57,7 @@ func (s *Service) ToolPolicy(id, pluginID, name string, operation bool) (policy 
 		return policy, enabled, nil
 	}
 
-	// 2. 按组件 ID 和完整名称查找策略。工具和操作即使同名，也有各自的设置。
+	// 工具和操作即使同名，也要分开读取覆盖。
 	for _, row := range s.snapshot.Tools {
 		if row.ProfileID != id || row.PluginID != pluginID || row.Name != name || row.Operation != operation {
 			continue
@@ -119,7 +118,7 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 		return invalid("items array is required")
 	}
 
-	// 1. 先校验全部策略、身份与安装记录。
+	// 1. 在写入前确认每个条目都指向已安装组件，并明确是工具还是操作。任一项无效就拒绝整批请求。
 	rows := make([]profile.Tool, 0, len(policies.Items))
 	for _, item := range policies.Items {
 		switch item.Policy {
@@ -149,12 +148,12 @@ func (s *Service) PutTools(ctx context.Context, id string, policies ToolPolicies
 		rows = append(rows, row)
 	}
 
-	// 2. 按工具或操作身份原子更新配置文件。
+	// 2. 在一个事务中保存 Profile 的全部修改。请求没有列出的条目不受影响。
 	if err := s.opt.Store.Profile.PutTools(ctx, rows); err != nil {
 		return err
 	}
 
-	// 3. 持久化后刷新运行时快照；刷新失败不撤回已提交的策略。
+	// 3. 提交后刷新运行时读到的策略。若刷新失败，返回已提交错误，不回滚数据库。
 	return s.refreshAfterCommit(ctx)
 }
 

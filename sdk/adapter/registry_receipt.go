@@ -31,8 +31,10 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 	var firstError *errcode.Error
 	var confirmedPartialIDs []string
 	primary := ""
+
+	// 1. Attempt operations in plan order, retaining which input segments each affected.
+	// Stop at cancellation or the first operation not fully accepted. Mark anything left as unattempted.
 	for index, operation := range operations {
-		// 1. Check cancellation before attempting the next operation.
 		if safe := sendContextError(ctx); safe != nil {
 			firstError = safe
 			for next := index; next < len(operations); next++ {
@@ -41,8 +43,6 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			break
 		}
 
-		// 2. Execute one operation and collect its send-level metadata. Some
-		// platforms confirm message IDs without itemizing the partial result.
 		result, safe := operation.Execute(ctx)
 		parts := segmentParts(result)
 		if result != nil {
@@ -71,9 +71,7 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			}
 		}
 
-		// 3. Attach each result to the operation's original input positions.
-		// Preserve part-specific errors instead of overwriting them with a
-		// broader error returned by the callback.
+		// A callback-wide error does not replace a more precise part error.
 		if safe != nil && !slices.ContainsFunc(parts, func(part message.PartResult) bool { return part.Error != nil }) {
 			for i := range parts {
 				if parts[i].Status == message.PartRejected || parts[i].Status == message.PartUnknown {
@@ -100,8 +98,6 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 			continue
 		}
 
-		// 4. Keep the stopping error and record the remaining operations as
-		// unattempted, without running their callbacks.
 		firstError = safe
 		for next := index + 1; next < len(operations); next++ {
 			receipt.MarkNotAttempted(operations[next].SegmentIndexes)
@@ -109,8 +105,8 @@ func executeSendPlan(ctx context.Context, to string, operations []SendOperation)
 		break
 	}
 
-	// Merge IDs confirmed only at the send level without treating their
-	// individual operations as accepted.
+	// 2. Return one receipt and the stopping error, if any.
+	// Include IDs confirmed by the platform even when it did not say which parts succeeded.
 	result, safe := receipt.Result(acceptedAt, capabilities)
 	for _, id := range confirmedPartialIDs {
 		if !slices.Contains(result.PlatformMessageIDs, id) {

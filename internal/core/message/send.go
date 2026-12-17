@@ -27,7 +27,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// schemaVersion 固定本服务构造的 Core 消息请求与响应所使用的载荷版本。
+// schemaVersion 是 Core 消息服务请求与响应的 Protobuf 载荷版本。
 const schemaVersion = 1
 
 // Hooks 在每次 Send/Edit 的预检后改写或拒绝消息，并在平台操作后观察完整结果。
@@ -78,7 +78,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 
-	// 1. 取得已知的可信目标供拒绝回执使用，再校验协议载荷。
+	// 1. 接受请求并确认应该发往哪一个会话。不接受出站 Hook 中发起的发送。
 	invocation, _ := router.ParentInvocation(in)
 	var defaultTarget *pb.Target
 	if invocation != nil {
@@ -96,7 +96,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 	clearMarkdownOrigins(request.Chain)
 
-	// 2. 显式目标先补齐实例与账号，否则沿用可信父调用的默认目标，再检查发送许可。
+	// 检查调用方能否向选定会话发消息。拒绝时不要在回执中泄露补出的账号和实例。
 	target := request.To
 	if target == nil {
 		target = defaultTarget
@@ -125,7 +125,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: rejectedTarget}, sendError)
 	}
 
-	// 3. 固定目标实例，后续声明、媒体与平台调用始终使用同一 Session。
+	// 2. 在已选定的 Adapter 上准备可发送的回复。先检查原始消息；添加引用等回复内容后再检查一遍。
 	instance, ok := s.adapters.Resolve(ctx, target.GetAdapterInstanceId())
 	if !ok {
 		return reject(target, pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance is unavailable")
@@ -137,7 +137,6 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
-	// 4. 保留回复修饰和原片段来源，再完成整链结构校验。
 	chain, decoration, session, replyIndexes, err := s.prepareReply(ctx, caller, invocation, target, instance, request)
 	if err != nil {
 		return rejectError(target, err)
@@ -150,7 +149,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
 
-	// 5. 逐个 Hook 归一化并校验回包，严格回执仅接受等值链。
+	// 3. 允许 Hook 修改已准备好的回复，但要求改写后的消息仍能在目标发送。
 	if s.hooks != nil {
 		var safe *pb.ErrorInfo
 		replyIndexes, safe = s.rewriteBeforeSend(ctx, caller, target, instance, request, invocation, replyIndexes)
@@ -159,7 +158,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 6. 按冻结定义核对最终格式和可信资源，再做签发前的只读组合预检。
+	// 4. 核对最终消息和资源权限，再签发发送所需的资源。检查不通过就不签发。
 	if safe := s.checkSendResources(ctx, caller, target, instance, request); safe != nil {
 		return response(&pb.SendResult{Status: pb.SendStatus_SEND_STATUS_REJECTED, Target: target}, safe)
 	}
@@ -170,14 +169,15 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return rejectError(target, err)
 	}
 
-	// 7. 使用请求的同一期限准备媒体；失败和完成都回收所有已取得租约。
+	// 用同一次请求的期限准备媒体，结束时统一归还已取得的租约。
 	release, err := s.leaseResources(ctx, caller, target, instance, request.Chain)
 	defer release()
 	if err != nil {
 		return rejectError(target, err)
 	}
 
-	// 8. 固定实际发送链，再于平台操作前预留观察容量。
+	// 5. 发送前为观察发送结果预留容量。
+	// 准备失败或请求已经结束时，不调用平台。
 	observedChain, err := markdown.RichChain(request.Chain)
 	if err != nil {
 		return rejectError(target, err)
@@ -196,7 +196,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		return rejectError(target, err)
 	}
 
-	// 9. 发送后将平台原回执交给 Hook、观察和回复记账。
+	// 6. 调用平台一次。把平台原回执交给观察方和回复记账，哪怕它同时带有错误。
 	started := time.Now()
 	result, sendError := instance.Send(ctx, target, request.Chain)
 	if complete != nil {
@@ -213,7 +213,7 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 10. 最后映射调用方回执，观察与回复记账已使用实际发送链的下标。
+	// 7. 按调用方原片段索引整理回执。此时平台调用已经结束，回执处理失败也不能重发。
 	mapped, err := replyIndexes.result(result)
 	if err != nil {
 		if sendError == nil {
@@ -242,15 +242,15 @@ func (s *Service) checkSendResources(ctx context.Context, caller router.Caller, 
 // rewriteBeforeSend 校验逐个 Hook 的改写，成功后以返回链更新 request.Chain。
 // 普通发送的整链改写会清除片段来源映射，严格回执请求遇到非等值链则返回错误。
 func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, target *pb.Target, instance adapter.Instance, request *pb.SendRequest, invocation *router.Invocation, replyIndexes replySources) (replySources, *pb.ErrorInfo) {
-	// 1. 保存 Hook 之前的消息。需要回传原片段索引时，另外保留请求的原始消息。
+	// 1. 保留比对依据：上一条有效消息用于还原 Markdown 来源，原消息用于核对严格回执。
 	var beforeHook *pb.MessageChain
 	if replyIndexes != nil {
 		beforeHook = proto.CloneOf(request.Chain)
 	}
 	previousHook := proto.CloneOf(request.Chain)
 
-	// 2. 逐个检查 Hook 改写后的消息。先补齐引用和来源，再检查格式与媒体权限。
-	// 这一步不调用平台发送消息。
+	// 2. 让 Hook 逐次改写，只有本次改写仍符合目标的发送规则，才交给下一个 Hook。
+	// 严格回执还要求消息内容保持等价，否则不能承诺原片段索引仍然有效。
 	check := func(chain *pb.MessageChain) *pb.ErrorInfo {
 		if safe := s.completeReferences(instance, chain, target); safe != nil {
 			return safe
@@ -284,8 +284,8 @@ func (s *Service) rewriteBeforeSend(ctx context.Context, caller router.Caller, t
 		return replyIndexes, safe
 	}
 
-	// 3. 所有 Hook 检查通过后再替换消息。
-	// 如果普通改写让新旧片段无法对应，就不再回传原索引。
+	// 3. 全部改写通过后才替换请求消息。
+	// 普通改写如果改变了消息内容，就放弃旧索引映射。
 	if chain != nil {
 		if replyIndexes != nil && !proto.Equal(beforeHook, chain) {
 			replyIndexes = nil
@@ -309,7 +309,7 @@ func (s *Service) checkChain(ctx context.Context, chain *pb.MessageChain, target
 // checkRenderedChain 替换 chain 的标准 Markdown 片段并检查结构；引用须已按 target 归一化。
 // 扩展内的原生链以渲染视图校验，JSON 保留显式 Markdown；失败时保留此前完成的变换。
 func (s *Service) checkRenderedChain(ctx context.Context, chain *pb.MessageChain, target *pb.Target, instance adapter.Instance) *pb.ErrorInfo {
-	// 1. Hook 接收渲染后的文本与回复修饰，Core 归属保留到最终策略门禁。
+	// 1. 将顶层 Markdown 渲染成实际消息，让后续校验和 Hook 针对同一份内容。
 	rendered, safe := s.renderMarkdown(ctx, chain, instance)
 	if safe != nil {
 		return safe
@@ -318,7 +318,7 @@ func (s *Service) checkRenderedChain(ctx context.Context, chain *pb.MessageChain
 		chain.Segments = rendered.Segments
 	}
 
-	// 2. 校验整链及嵌套资源；原生 JSON 内的显式 Markdown 在其资源链中核验。
+	// 2. 检查顶层与所有嵌套内容。嵌套 JSON 只检查其渲染结果，不覆盖原始内容。
 	err := s.walkResources(instance, chain, target, adapter.ResourceVisitor{
 		Chain: func(current *pb.MessageChain, _ *pb.Target) error {
 			if current != chain {

@@ -74,21 +74,18 @@ type Descriptor struct {
 
 // declare builds a registration schema for a struct payload, storing any inference or encoding error.
 func declare[T any](name string, version uint32) declaration {
-	// 1. Record the name and version, then reject non-struct payloads.
 	d := declaration{name: name, version: version}
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		d.err = fmt.Errorf("declaration %q payload must be a struct", name)
 		return d
 	}
 
-	// 2. Infer the schema from the payload's JSON representation.
 	schema, err := messagecodec.Schema[T]()
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)
 		return d
 	}
 
-	// 3. Encode the schema for the registration request.
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		d.err = fmt.Errorf("declaration %q schema: %w", name, err)

@@ -11,7 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/platform"
 )
 
-// standardFormatVersion identifies the built-in message format used when a standard segment has no explicit version.
+// standardFormatVersion is the standard format version and the default for new extensions.
 const standardFormatVersion uint32 = 1
 
 // FormatKey identifies a standard or extension format by name and version.
@@ -143,11 +143,9 @@ func (d Definition[T]) Export() (Definition[T], func(T) Segment) {
 // example even on error. Schema inference and example encoding errors can
 // both be reported. A failed schema leaves SchemaJSON unset.
 func (d Definition[T]) Descriptor() (format MessageFormat, err error) {
-	// 1. Copy display metadata for the result, including when schema inference fails.
 	format = MessageFormat{Name: d.key.Name, Version: d.key.Version, AdapterID: d.namespace, Status: SupportSupported, Description: d.description, ExampleJSON: bytes.Clone(d.example)}
 	defer func() { err = errors.Join(err, d.exampleError) }()
 
-	// 2. Derive the schema from the Go payload type used to encode and decode segments.
 	if reflect.TypeFor[T]().Kind() != reflect.Struct {
 		return format, fmt.Errorf("extension %q payload must be a struct", d.key.Name)
 	}
@@ -181,7 +179,6 @@ func (d Definition[T]) Segment(payload T) Segment {
 // version, fails before decoding. Decode also returns errors recorded when
 // the segment was constructed or encountered when decoding its JSON.
 func (d Definition[T]) Decode(segment Segment) (T, error) {
-	// 1. Check the extension identity and any error saved when the segment was built.
 	var value T
 	extension, ok := segment.(ExtensionSegment)
 	if !ok || extension.Name != d.key.Name || extension.Version != d.key.Version || extension.AdapterID != d.namespace {
@@ -191,7 +188,6 @@ func (d Definition[T]) Decode(segment Segment) (T, error) {
 		return value, err
 	}
 
-	// 2. Decode the matching payload into the declared Go type.
 	if err := json.Unmarshal([]byte(extension.PayloadJSON), &value); err != nil {
 		return value, fmt.Errorf("decode extension %q: %w", d.key.Name, err)
 	}

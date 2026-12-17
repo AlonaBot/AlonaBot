@@ -88,7 +88,6 @@ func (d extension[T]) Declaration() Declaration {
 // if the payload cannot be encoded as JSON, the call returns no event.
 // The caller still needs to deliver a successfully built event.
 func (d extension[T]) New(base message.Event, payload T) (*message.Event, error) {
-	// 1. Check the declared scope and encode before changing the event copy.
 	if (d.scope == pb.EventScope_EVENT_SCOPE_CHAT) != (base.Session != "") {
 		return nil, fmt.Errorf("adapter event %q does not match its declared scope", d.name)
 	}
@@ -97,7 +96,6 @@ func (d extension[T]) New(base message.Event, payload T) (*message.Event, error)
 		return nil, fmt.Errorf("encode adapter event %q: %w", d.name, err)
 	}
 
-	// 2. Bind the declaration to the copy while retaining its original source fields.
 	base.Type = d.name
 	base.Payload = &message.AdapterEventPayload{Version: d.version, PayloadJSON: string(raw)}
 	return &base, nil
@@ -111,7 +109,6 @@ func (d extension[T]) New(base message.Event, payload T) (*message.Event, error)
 // mismatched versioned payloads. A JSON decoding error returns the partially
 // decoded value and the error; do not use the value unless the error is nil.
 func (d extension[T]) Decode(event *message.Event) (T, error) {
-	// 1. Verify that the event identity and envelope match the declaration.
 	var value T
 	if event == nil || event.Type != d.name || (d.scope == pb.EventScope_EVENT_SCOPE_CHAT) != (event.Session != "") {
 		return value, fmt.Errorf("adapter event does not match %q", d.name)
@@ -121,7 +118,6 @@ func (d extension[T]) Decode(event *message.Event) (T, error) {
 		return value, fmt.Errorf("adapter event %q payload version does not match %d", d.name, d.version)
 	}
 
-	// 2. Decode the validated envelope into the declared payload type.
 	if err := json.Unmarshal([]byte(payload.PayloadJSON), &value); err != nil {
 		return value, fmt.Errorf("decode adapter event %q: %w", d.name, err)
 	}

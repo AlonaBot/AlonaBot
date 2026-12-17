@@ -95,7 +95,7 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 		return nil, errcode.FailedPrecondition.New("console instance has stopped")
 	}
 
-	// 1. 将片段渲染成一段终端文字，同时收集附着的按钮。
+	// 1. 准备一次完整输出：渲染所有片段，并把终端能回调的按钮编号。
 	var text strings.Builder
 	text.WriteString(prefix)
 	var buttons []message.Button
@@ -131,7 +131,7 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 		text.WriteByte('\n')
 	}
 
-	// 2. 为回调按钮编号；链接按钮单独显示地址，不占用编号。
+	// 只有能回调的按钮消耗编号；链接直接显示地址。
 	var callbacks []message.Button
 	for _, button := range buttons {
 		if button.URL != "" {
@@ -142,7 +142,7 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 		}
 	}
 
-	// 3. 写出整段文字，成功后才让新编号和来源消息对输入有效。
+	// 2. 写出完整文本后再发布新按钮编号。写入失败时保留旧编号，也不返回成功回执。
 	if err := i.adapter.write(text.String()); err != nil {
 		return nil, errcode.Internal.Errorf("write console message: %v", err)
 	}
@@ -151,7 +151,7 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 		i.origin = id
 	}
 
-	// 4. 返回覆盖整个消息链的一条投递回执。
+	// 3. 用一条回执确认这次输出。它覆盖整条链，而不是每个终端文本片段。
 	indexes := make([]uint32, len(chain))
 	for n := range chain {
 		indexes[n] = uint32(n)
@@ -194,7 +194,7 @@ func (a *consoleAdapter) readInput() error {
 		}
 		a.mu.Unlock()
 
-		// 2. 在锁外等输入，CLI 进程退出时释放 stdin。
+		// 2. 在锁外等待输入，让发送和实例替换在等键盘时继续工作。
 		line, readErr := reader.ReadString('\n')
 
 		// 3. 收起提示符并选取读取结束时的实例，避免投递给读取期间已替换的实例。

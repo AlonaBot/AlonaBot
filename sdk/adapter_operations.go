@@ -50,7 +50,6 @@ func (r *adapterRuntime) operations(_ context.Context, in *wire.Inbound) wire.Re
 
 // supportsOperation uses frozen declarations in production and explicit capabilities and interfaces in fixtures.
 func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabilities []*pb.Capability, rpc string) bool {
-	// 1. Use the frozen registry in production. An empty RPC only requires a running instance.
 	if rpc == "" {
 		return true
 	}
@@ -58,7 +57,7 @@ func (r *adapterRuntime) supportsOperation(instance adapter.Instance, capabiliti
 		return registry.AdapterSupportsOperation(r.adapter, rpc)
 	}
 
-	// 2. For a fixture, require both the relevant interface and the standard capability.
+	// A fixture may supply capability flags. They cannot add an interface the instance lacks.
 	supported := false
 	switch rpc {
 	case adapterops.SendRPC, adapterops.CheckMessageRPC:

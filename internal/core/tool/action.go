@@ -11,8 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// defaultAdapterActionPolicy 在没有 Profile 或全局覆盖时允许平台动作。
-// Effect 只描述副作用，不改变这个默认值。
+// defaultAdapterActionPolicy 是平台动作没有策略覆盖时使用的默认值。
 const defaultAdapterActionPolicy = pb.ToolPolicy_TOOL_POLICY_ALLOW
 
 // SetAdapterDescriptors 在服务发布前绑定只读的 Adapter 声明查询。
@@ -48,7 +47,6 @@ func (c *Catalog) mergeAdapterActions(ctx context.Context, entries map[string]To
 // 如果调用方不是 Agent，或没有动作可查，返回 nil、nil。
 // 返回的映射以动作声明指针为键，保留允许、确认和拒绝项。读取失败时不返回部分结果。
 func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, actions []*pb.ActionDeclaration) (map[*pb.ActionDeclaration]pb.ToolPolicy, *pb.ErrorInfo) {
-	// 1. 核实请求来自当前连接的 Agent，找到保存这些动作策略的 Adapter 组件。
 	if len(actions) == 0 {
 		return nil, nil
 	}
@@ -57,7 +55,8 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 		return nil, safe
 	}
 
-	// 2. 读取一次目标 Profile 和全局覆盖。同一份目录里的动作使用同一组设置。
+	// 1. 为这次 Agent 目录查询各读取一次目标 Profile 和全局覆盖。
+	// 整份目录都用这两份设置，不为每个动作重新读取。
 	view, err := c.adapterActionView(ctx, in, target)
 	if err != nil {
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action profile: "+err.Error()).Err
@@ -67,7 +66,7 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 		return nil, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action policies: "+err.Error()).Err
 	}
 
-	// 3. 分别查找每个版本的策略。拒绝项也返回给目录服务，由它从结果中删掉。
+	// 2. 计算各动作版本的策略。保留拒绝项，让上层目录服务筛选，不在这里执行任何动作。
 	policies := make(map[*pb.ActionDeclaration]pb.ToolPolicy, len(actions))
 	for _, action := range actions {
 		operation := adapterops.ActionOperation(action.GetName(), action.GetVersion())
@@ -86,7 +85,6 @@ func (c *Catalog) AdapterActionPolicies(ctx context.Context, caller router.Calle
 // 调试和普通插件返回空 ID，不报错。旧 Agent 连接返回 CANCELLED。
 // Adapter 已卸载时返回 UNAVAILABLE。
 func (c *Catalog) adapterActionProvider(ctx context.Context, caller router.Caller, target *pb.Target) (string, *pb.ErrorInfo) {
-	// 1. 从可信 Session 判定本次请求是否来自当前 Agent；普通插件不使用这套策略。
 	if c.agent == nil || caller.PluginID == "" || caller.PluginID == router.DebugCallerID {
 		return "", nil
 	}
@@ -101,7 +99,7 @@ func (c *Catalog) adapterActionProvider(ctx context.Context, caller router.Calle
 		return "", failure(pb.ErrorCode_ERROR_CODE_CANCELLED, "agent session is no longer active").Err
 	}
 
-	// 2. 查可信安装记录找到策略归属；不由动作前缀或实例别名推导组件。
+	// 策略属于已安装的 Adapter 组件，不能从请求的动作名或实例别名猜测。
 	installs, err := c.store.Component.Installs(ctx)
 	if err != nil {
 		return "", failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve action provider: "+err.Error()).Err
@@ -138,19 +136,17 @@ func sameActionProfileTarget(target, parent *pb.Target) bool {
 // adapterActionPolicy 为本次动作调用选出允许、确认或拒绝。
 // name 是动作限定名，version 是已通过检查的请求版本。普通插件不读取 Agent 策略。
 func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, name string, version uint32) (pb.ToolPolicy, *pb.ErrorInfo) {
-	// 1. 识别策略归属；普通插件不经过 Agent 的 Profile 策略。
 	provider, safe := c.adapterActionProvider(ctx, caller, target)
 	if safe != nil || provider == "" {
 		return defaultAdapterActionPolicy, safe
 	}
 
-	// 2. 读取实际目标的 Profile，不沿用发现时的策略快照。
 	view, err := c.adapterActionView(ctx, in, target)
 	if err != nil {
 		return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "read action profile: "+err.Error()).Err
 	}
 
-	// 3. 查询这个动作版本。先看目标 Profile，再看全局覆盖；都没设置就用默认值。
+	// 按目标 Profile、全局覆盖、默认值的顺序查找这个动作版本的策略。
 	operation := adapterops.ActionOperation(name, version)
 	policy, err := view.effective(provider, operation, true, defaultAdapterActionPolicy, func() (pb.ToolPolicy, error) {
 		return c.store.Policy.GetTool(ctx, provider, operation)
@@ -166,18 +162,17 @@ func (c *Catalog) adapterActionPolicy(ctx context.Context, caller router.Caller,
 // 用户拒绝、无法确认、确认期间权限被收回或调用结束时，返回错误。
 // 返回 nil 只表示策略检查通过。调用方仍须检查目标权限和实例是否被替换，再提交动作。
 func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Caller, in *wire.Inbound, target *pb.Target, name string, version uint32, arguments string) *pb.ErrorInfo {
-	// 1. 重新读取执行策略，不把发现时的可见性当成授权。
+	// 1. 读取目标的当前策略。若策略拒绝就返回，不能沿用查目录时的结果。
 	policy, safe := c.adapterActionPolicy(ctx, caller, in, target, name, version)
 	if safe != nil {
 		return safe
 	}
 
-	// 2. 如果策略要求确认，向触发本次调用的用户发确认消息。
-	// 消息显示本次实际选择的会话或实例，以及要发给平台的参数。
 	switch policy {
 	case pb.ToolPolicy_TOOL_POLICY_DENY:
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "agent profile denies this adapter action").Err
 	case pb.ToolPolicy_TOOL_POLICY_CONFIRM:
+		// 2. 向原会话中的用户确认本次目标和原始参数。
 		parent, ok := router.ParentInvocation(in)
 		if !ok {
 			return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "adapter action confirmation requires an interactive parent").Err
@@ -195,7 +190,7 @@ func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Call
 			return safe
 		}
 
-		// 用户点击只同意本次请求；等待期间新增的拒绝仍优先。
+		// 3. 用户同意后重新读取同一动作的策略。等待期间如果改为拒绝，同意也不能放行。
 		policy, safe = c.adapterActionPolicy(ctx, caller, in, target, name, version)
 		if safe != nil {
 			return safe
@@ -205,7 +200,7 @@ func (c *Catalog) AuthorizeAdapterAction(ctx context.Context, caller router.Call
 		}
 	}
 
-	// 3. 父调用结束时不能携带刚获得的确认继续执行。
+	// 父调用已经结束时，即使刚取得同意也不能继续。
 	if ctx.Err() != nil {
 		return contextFailure(ctx).Err
 	}

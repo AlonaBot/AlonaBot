@@ -337,7 +337,7 @@ func (b *boundAdapter[I]) FreezeDescriptor() (*convert.Descriptor, error) {
 // Freeze builds this Session's descriptor and dispatch table once. On success it returns an independent descriptor. On failure it returns the stored validation error.
 func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 	b.once.Do(func() {
-		// 1. Lock the registry so declarations, methods and policies come from the same snapshot.
+		// 1. Build one candidate under the registry lock, so a Session cannot mix old declarations with newly registered handlers.
 		r := b.registry
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -351,7 +351,7 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 		b.extensions = make(map[message.FormatKey]frozenExtension[I])
 		b.actions = make(map[message.FormatKey]ActionBinding[I])
 
-		// 2. Index typed extensions and actions for dispatch, collecting any binding errors.
+		// 2. Match extension senders and platform actions to their wire keys. Collect all bad bindings rather than registering a partial catalog.
 		bindExtension := func(e ExtensionDeclaration, prepare func(message.Segment) (sendSegment[I], *errcode.Error)) {
 			d.Extensions = append(d.Extensions, e)
 			schema, err := convert.ResolveExtension(e)
@@ -404,7 +404,8 @@ func (b *boundAdapter[I]) Freeze() (*Descriptor, error) {
 			b.actions[message.FormatKey{Name: a.Name(), Version: a.Version()}] = binding
 		}
 
-		// 3. Derive standard formats from the instance method set, then validate and compile the complete descriptor.
+		// 3. Add the standard formats this instance type supports. Publish the candidate only when both the full declaration
+		// and its compiled validation rules succeed.
 		b.freezeError = errors.Join(b.freezeError, b.standardFormats(&d, r.policies, instance))
 		if b.fixtureDescriptor != nil {
 			b.applyFixtureFormats(&d)

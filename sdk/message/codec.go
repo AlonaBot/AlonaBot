@@ -95,7 +95,6 @@ type NativeBinding[N any] interface {
 // may already have been installed. Use a new codec that callers cannot see
 // yet, and discard it if registration fails.
 func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error {
-	// 1. Register the encoder for this format name and version.
 	key := FormatKey{Name: registration.Format.Name, Version: registration.Format.Version}
 	if b.encoder != nil {
 		if c.encoders[key] != nil {
@@ -110,8 +109,6 @@ func (b CodecBinding[T, N]) addTo(c *Codec[N], registration FormatBinding) error
 		}
 	}
 
-	// 2. Register each decoder by the key read from the platform segment.
-	// Its outputs all use this binding's extension format.
 	for _, decl := range b.decoders {
 		if c.decoders[decl.key] != nil {
 			return fmt.Errorf("duplicate native decoder %q", decl.key)
@@ -189,7 +186,7 @@ func (c *Codec[N]) Register(bindings ...NativeBinding[N]) error {
 		next.encoders[key] = encode
 	}
 
-	// 2. Install the whole group in the candidate before publishing its maps.
+	// 2. Check and install every binding on the copy. A conflict leaves the active codecs unchanged.
 	for _, binding := range bindings {
 		registration, err := binding.MessageRegistration()
 		if err != nil {

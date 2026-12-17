@@ -191,7 +191,7 @@ func Grant(ctx context.Context, token, granteePluginID string, sessions ...strin
 // exhausted upload quota with [errcode.ResourceExhausted]. The reference expires
 // at ref.ExpiresAt.
 func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRef, err error) {
-	// 1. Check that the session is ready, then prepare a source that can be read twice.
+	// 1. Open a way to read the same content twice: rewind a seeker or use a temporary spool.
 	session, err := registry.WireSession(ctx)
 	if err != nil {
 		return nil, err
@@ -220,7 +220,7 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		input = spool
 	}
 
-	// 2. Compute the digest and size in one pass, keeping only the prefix that MIME detection needs.
+	// 2. Compute the size, digest and MIME before opening an upload. Spool non-seekable input during this pass.
 	hash := sha256.New()
 	var writer io.Writer = hash
 	if spool != nil {
@@ -274,12 +274,13 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 		}
 		return nil
 	}
+
+	// 3. Open the upload using that metadata, then write chunks at the offsets Core confirms.
 	begin := &pb.BeginUploadResponse{}
 	if err := call(wire.ServiceMediaBeginUpload, &pb.BeginUploadRequest{Size: size, Mime: mime, Sha256: hash.Sum(nil)}, begin); err != nil {
 		return nil, err
 	}
 
-	// 3. Send the second pass at the offsets Core confirms; Core rejects content that changed in between.
 	var offset uint64
 	for {
 		n, readErr := io.ReadFull(input, buffer)
@@ -297,6 +298,8 @@ func Upload(ctx context.Context, r io.Reader, mime string) (ref *message.MediaRe
 			break
 		}
 	}
+
+	// 4. Commit the upload and return its reference. Only this reply confirms that the uploaded bytes matched the stated size and digest.
 	commit := &pb.CommitUploadResponse{}
 	if err := call(wire.ServiceMediaCommitUpload, &pb.CommitUploadRequest{UploadId: begin.UploadId}, commit); err != nil {
 		return nil, err

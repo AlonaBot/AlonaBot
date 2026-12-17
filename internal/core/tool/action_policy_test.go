@@ -50,11 +50,11 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	// agentID 标识只在回归测试内启用的 Agent，便于检查规则的调用者范围。
+	// agentID 是测试中模拟的 Agent 组件 ID。
 	const agentID = "alonabot-agent-fixture"
-	// provider 标识测试动作所属的适配器组件，不随当前会话实例变化。
+	// provider 是测试动作所属的 Adapter 组件 ID。
 	const provider = "alonabot-adapter-loop"
-	// action 固定测试声明与运行时目录共用的限定动作名。
+	// action 是此测试使用的限定动作名。
 	const action = "loop.mute"
 	if err := store.Component.AddInstall(ctx, component.Install{PluginID: provider, Role: component.RoleAdapter, AdapterID: "loop", BuildDigest: []byte{}}); err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 	v1 := &pb.ActionDeclaration{Name: action, Version: 1, Effect: pb.ToolEffect_TOOL_EFFECT_DESTRUCTIVE}
 	v2 := &pb.ActionDeclaration{Name: action, Version: 2, Effect: pb.ToolEffect_TOOL_EFFECT_UNSPECIFIED}
 
-	// 1. 为同一动作的不同版本设置不同策略。目标会话的 Profile 优先于全局设置。
+	// 1. 先建立不同目标和版本的策略，确认执行使用的是目标会话的设置，不是触发调用的会话。
 	global := func(value pb.ToolPolicy) {
 		t.Helper()
 		if err := catalog.SetPolicy(ctx, policy.Tool{PluginID: provider, Service: operation, Policy: value}); err != nil {
@@ -103,7 +103,7 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 		t.Fatalf("v2 should keep default allow: %v", safe)
 	}
 
-	// 2. 没有用户的调用无法完成确认。等待用户时改为拒绝，随后点击同意也不能执行。
+	// 2. 再测试两条不能执行的路线：没有用户可确认，以及等待时管理员收回权限。
 	if safe := catalog.AuthorizeAdapterAction(ctx, caller, &wire.Inbound{}, target, action, 1, "{}"); safe.GetCode() != pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED {
 		t.Fatalf("unattended action was not rejected: %v", safe)
 	}
@@ -118,7 +118,7 @@ func TestAdapterActionAuthorizationAcrossProfiles(t *testing.T) {
 		t.Fatalf("revoked action after confirmation was not denied: %v", safe)
 	}
 
-	// 3. 配置只影响 Agent，普通插件仍依靠原实例、会话和平台准入。
+	// 3. 最后用普通插件重复调用，确认 Agent 的策略没有扩展到普通插件。
 	if safe := catalog.AuthorizeAdapterAction(ctx, router.NewCaller("plugin", "mock"), in, target, action, 1, "{}"); safe != nil {
 		t.Fatalf("agent policy leaked into plugin action: %v", safe)
 	}

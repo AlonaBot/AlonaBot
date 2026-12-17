@@ -45,12 +45,10 @@ import (
 
 // prepareTestPackages 构建测试进程与初始安装包；失败时保留生成或编译错误。
 func prepareTestPackages() error {
-	// 1. 为生命周期用例打包已构建的 demo 进程。
 	if _, err := writeTestPackage(filepath.Join(binDir, "demo-package"), "demo", "plugin", "", "github.com/example/lifecycle", "1.0.0", filepath.Join(binDir, "lifecycle"), "", nil); err != nil {
 		return err
 	}
 
-	// 2. 构建管理用例共用的回环与定时任务测试进程。
 	for name, source := range map[string]string{"adapter-fixture": adapterFixtureSource, "job-fixture": jobFixtureSource} {
 		file := filepath.Join(binDir, name+".go")
 		if err := os.WriteFile(file, []byte(source), 0o600); err != nil {
@@ -72,13 +70,12 @@ func prepareTestPackages() error {
 		}
 	}
 
-	// 3. 用独立工程生成工具声明并构建命令测试插件。
 	return buildCommandFixture()
 }
 
 // buildCommandFixture 通过 pluginkit 生成工具 Schema 并构建管理测试共用的提供方。
 func buildCommandFixture() error {
-	// 1. 写入独立组件工程，工具注册跨越当前包的泛型转发和外部包包装。
+	// 用独立模块覆盖工程构建时的跨包工具注册，而不是直接在测试包注册工具。
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		return err
@@ -97,7 +94,6 @@ func buildCommandFixture() error {
 		}
 	}
 
-	// 2. 允许临时 module 填充依赖，再把生成的二进制交给现有安装测试。
 	command := exec.Command("go", "mod", "tidy")
 	command.Dir = dir
 	if output, err := command.CombinedOutput(); err != nil {

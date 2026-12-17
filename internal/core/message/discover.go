@@ -22,7 +22,6 @@ type instanceCatalog interface {
 // 对 Agent 隐藏被拒绝的动作，并标出哪些动作执行前需要确认。
 // 查询失败或实例被替换时只返回错误，不返回旧目录或部分结果。
 func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 设置查询期限；请求不能同时指定会话和实例。
 	ctx, cancel := s.requestContext(ctx, in)
 	defer cancel()
 	req := &pb.AdapterDiscoverRequest{}
@@ -36,8 +35,8 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		return reject(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "select a chat or an account, not both")
 	}
 
-	// 2. 选定实例，并检查调用方能否访问请求中的会话或实例。
-	// 没有显式目标时，只使用 Core 在原始调用中记录的目标。
+	// 1. 确定唯一的查询目标并检查访问权限。
+	// 请求没有指定目标时，取 Core 记录的原始调用目标。
 	parent, _ := router.ParentInvocation(in)
 	if parent != nil && parent.SendForbidden {
 		return reject(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "platform actions are forbidden in outbound hooks")
@@ -79,8 +78,7 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		return reject(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, "adapter instance does not expose a catalog")
 	}
 
-	// 3. 向同一个实例读取注册定义和当前支持的格式、动作。
-	// 注册时声明过的动作，不一定能在当前实例上运行。
+	// 2. 从这一次实例注册读取声明与运行能力。注册时声明的动作不一定在当前实例上可用。
 	descriptor, safe := catalog.Discover(ctx)
 	if safe != nil {
 		return wire.Response{Err: safe}
@@ -103,8 +101,7 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 	}
 	result := &pb.AdapterDiscoverResponse{Target: target, RegistryEpoch: adapter.PinnedEpoch(ctx), Messages: formats, Events: descriptor.Events, Permissions: descriptor.Permissions, Extensions: descriptor.Extensions}
 
-	// 4. 按目标的 Profile 筛掉 Agent 被禁止的动作。
-	// 这里只标记哪些动作需要确认；真正提交动作前才向用户询问。
+	// 3. 按目标的策略生成 Agent 可见目录。拒绝项隐藏，需确认的项保留；执行时仍须重新检查。
 	var policies map[*pb.ActionDeclaration]pb.ToolPolicy
 	if s.adapterActionPolicies != nil {
 		policies, safe = s.adapterActionPolicies(ctx, caller, in, target, descriptor.Actions)
@@ -132,7 +129,7 @@ func (s *Service) Discover(ctx context.Context, caller router.Caller, in *wire.I
 		result.Actions = append(result.Actions, item)
 	}
 
-	// 5. 返回前确认实例没有被替换。即使实例 ID 没变，也不能返回旧目录。
+	// 4. 如果读取期间实例被替换，不返回目录。相同实例 ID 不表示这是先前的实例。
 	if _, ok := s.adapters.Resolve(ctx, id); !ok {
 		return reject(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "adapter instance changed during discovery")
 	}

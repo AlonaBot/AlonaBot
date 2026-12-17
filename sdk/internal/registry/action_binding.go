@@ -36,21 +36,20 @@ func BindAction[I, P, R any](declaration convert.ActionDeclaration, missing bool
 		return binding
 	}
 	binding.call = func(instance I, ctx context.Context, to string, raw json.RawMessage) (json.RawMessage, *errcode.Error) {
-		// 1. Decode only after Core has checked the action, version, target and permissions.
+		// 1. Reject malformed JSON before invoking the typed handler. The host owns target and permission checks.
 		var params P
 		if err := json.Unmarshal(raw, &params); err != nil {
 			return nil, errcode.InvalidArgument.New(err.Error())
 		}
 
-		// 2. Keep platform diagnostics local unless the handler explicitly
-		// returned a safe SDK error. This does not discard the response body.
+		// 2. Invoke the platform handler. Replace ordinary errors with a safe message, but keep any body it supplied.
 		result, err := handler(instance, ctx, to, params)
 		var safe *errcode.Error
 		if err != nil && !errors.As(err, &safe) {
 			safe = errcode.Internal.New("platform action failed")
 		}
 
-		// 3. Prefer the original response. A nil result means no body, not an encoded zero.
+		// 3. Use raw response bytes when available. If the platform sent no body, do not encode an artificial zero value.
 		if result == nil {
 			return nil, safe
 		}

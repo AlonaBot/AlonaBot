@@ -19,7 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// botIdentifierBytes defines the byte length of the random Bot session identifiers before hex encoding.
+// botIdentifierBytes is the raw byte length of standalone event and trace IDs.
 const botIdentifierBytes = 16
 
 type botCore Bot
@@ -145,8 +145,7 @@ func (b *Bot) dispatchEvent(ctx context.Context, event *message.Event) (err erro
 // loadCursor exclusively acquires the instance's cursor before reading its previous value.
 // Cleanup releases the lock even if reading the cursor fails.
 func (b *Bot) loadCursor() ([]byte, error) {
-	// 1. Lock a separate file beside the cursor.
-	// Replacing the cursor file must not release the lock.
+	// Lock the sibling file so replacing the cursor cannot release the lock.
 	directory := filepath.Dir(b.cursorPath)
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, fmt.Errorf("create bot cursor directory: %w", err)
@@ -160,7 +159,6 @@ func (b *Bot) loadCursor() ([]byte, error) {
 	}
 	b.cursorLock = lock
 
-	// 2. Read the previous cursor only while holding its lock.
 	cursor, err := os.ReadFile(b.cursorPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil

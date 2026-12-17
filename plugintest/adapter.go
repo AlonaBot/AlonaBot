@@ -153,7 +153,6 @@ func (a *testInstance) call(ctx context.Context, operation, to string) Call {
 func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Media, error) {
 	var result []Media
 	for _, segment := range chain {
-		// 1. 定位当前片段的媒体源；转发节点按原顺序递归采集。
 		var source message.MediaSource
 		var name string
 		switch s := segment.(type) {
@@ -182,7 +181,6 @@ func (a *testInstance) capture(ctx context.Context, chain message.Chain) ([]Medi
 			continue
 		}
 
-		// 2. 按来源读取完整媒体内容，读取失败时返回此前采集成功的媒体。
 		var data []byte
 		if source.MediaRef != "" {
 			var offset uint64

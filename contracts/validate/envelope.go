@@ -18,7 +18,7 @@ import (
 
 // 本实现支持的传输协议版本。
 const (
-	// ProtocolMajor 是传输协议的主版本。Core 和组件的主版本不同，就不能握手。
+	// ProtocolMajor 是所有传输帧必须匹配的协议主版本。
 	ProtocolMajor uint32 = 3
 	// ProtocolMinor 是本实现握手时支持的最高次版本。
 	ProtocolMinor uint32 = 0
@@ -28,10 +28,9 @@ const (
 
 // session_id 与 trace_id 的固定字节长度。
 const (
-	// SessionIDLen 是已分配的 Session ID 的字节数。
-	// 还没有分配 ID 时，能否留空取决于帧类型。
+	// SessionIDLen 是 HELLO 以外各帧必须携带的 Session ID 字节数。
 	SessionIDLen = 16
-	// TraceIDLen 是调用链标识的字节数。同一条调用链沿用同一个标识。
+	// TraceIDLen 是非空 trace_id 必须匹配的字节数。
 	TraceIDLen = 16
 )
 

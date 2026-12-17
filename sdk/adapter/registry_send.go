@@ -50,7 +50,8 @@ func (b *boundAdapter[I]) send(instance Instance, ctx context.Context, target *p
 // and buttons. If a platform operation fails, the receipt can still record
 // earlier operations that succeeded.
 func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, target *pb.Target, raw *pb.MessageChain, prepared bool) (*message.SendResult, *errcode.Error) {
-	// 1. Validate the chain and prepare typed extensions before sending anything.
+	// 1. Validate every segment and build any typed standalone callbacks before contacting the platform.
+	// An invalid last segment must not cause the valid prefix to be sent.
 	validateChain := validate.Chain
 	if prepared {
 		validateChain = validate.AdapterChain
@@ -66,8 +67,7 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		return nil, safe
 	}
 
-	// 2. Check whether this mix of segments can be sent together.
-	// For a managed send with media leases or button tokens, Core already checked the original chain.
+	// 2. Check the complete combination, except where Core already did so before preparing media leases or buttons.
 	checkCombination := true
 	if prepared {
 		needsPreparation, err := b.definitions.NeedsPreparation(raw, target)
@@ -90,8 +90,8 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 		}
 	}
 
-	// 3. Choose a single sender. Falling back after a failed plan or whole-chain
-	// attempt could duplicate operations already accepted by the platform.
+	// 3. Use exactly one path: plan, whole chain, then standalone callbacks by preference.
+	// Do not try another path after failure; the first sender may have sent part of the chain.
 	if b.planner {
 		plan, safe := instance.(SendPlanner).SendPlan(ctx, to, chain)
 		if safe != nil {
@@ -122,8 +122,8 @@ func (b *boundAdapter[I]) sendChain(instance Instance, ctx context.Context, targ
 // Pass a validateChain function that allows Core metadata only when the
 // caller is entitled to use it.
 func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, prepared bool, validateChain func(*pb.MessageChain) error) (*pb.MessageChain, *errcode.Error) {
-	// 1. Check that the sender can handle attachments such as buttons or quotes.
-	// Report Unsupported before validating individual resources if it cannot.
+	// 1. Validate the original chain, including resources embedded in extensions. Reject attachments with no
+	// whole-chain sender first so the caller sees Unsupported rather than a resource error.
 	if !b.chain {
 		for _, segment := range raw.GetSegments() {
 			if segment.GetReference() != nil || segment.GetButtons() != nil {
@@ -138,14 +138,12 @@ func (b *boundAdapter[I]) checkChain(raw *pb.MessageChain, target *pb.Target, pr
 		return nil, registryValidationError(err)
 	}
 
-	// 2. Check that the formats and limits match the registered sender.
-	// For media Core already prepared, use its check of the original source.
+	// 2. Apply the registered format and size rules to the original segments. Keep Core's decisions on prepared media.
 	if err := b.definitions.CheckFormats(raw, target, b.formats, prepared); err != nil {
 		return nil, registryValidationError(err)
 	}
 
-	// 3. Turn valid Markdown into a text segment.
-	// A standalone sender passes that segment to TextSender.
+	// 3. Render Markdown only after its original format has passed validation. Recheck the result before giving it to a sender.
 	rendered, err := markdown.RichChain(raw)
 	if err != nil {
 		return nil, errcode.Unsupported.New(err.Error())

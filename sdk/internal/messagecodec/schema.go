@@ -68,7 +68,6 @@ func inferSchema[T any](result bool) (*jsonschema.Schema, error) {
 
 // matchJSONEncoding adjusts schema and its descendants to match t's encoding. Pass the inferred schema for t's projection. An error may leave some nodes updated.
 func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
-	// 1. Resolve pointers and identify types with known encodings. Reject custom encodings the schema cannot infer.
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
@@ -88,7 +87,6 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 		}
 	}
 
-	// 2. Walk JSON fields and container elements to correct their encoded types.
 	switch t.Kind() {
 	case reflect.Struct:
 		for _, field := range jsonFields(t) {
@@ -129,7 +127,6 @@ func matchJSONEncoding(t reflect.Type, schema *jsonschema.Schema) error {
 
 // inferenceType projects structs to JSON-visible fields and keeps their tags and container shapes. It reports a cycle in the active type path.
 func inferenceType(t reflect.Type, active map[reflect.Type]bool, result bool) (reflect.Type, error) {
-	// 1. Keep types whose encodings are already known and detect cycles before traversing other types.
 	if t == reflect.TypeFor[json.RawMessage]() {
 		if !result {
 			return nil, fmt.Errorf("opaque JSON is only supported in platform action results")
@@ -145,7 +142,6 @@ func inferenceType(t reflect.Type, active map[reflect.Type]bool, result bool) (r
 	active[t] = true
 	defer delete(active, t)
 
-	// 2. Project the visible fields and preserve each pointer and container around its projected element type.
 	switch t.Kind() {
 	case reflect.Struct:
 		fields := jsonFields(t)

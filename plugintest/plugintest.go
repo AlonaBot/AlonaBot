@@ -56,7 +56,7 @@ const (
 	coreConfigFile = "core_config.json"
 	// pluginConfigFile 指定测试应用读取的插件配置文件名。
 	pluginConfigFile = "config.json"
-	// loopbackListen 只监听本地回环地址，并让操作系统选取空闲端口。
+	// loopbackListen 让系统为测试 Core 分配回环端口。
 	loopbackListen = "127.0.0.1:0"
 )
 
@@ -299,13 +299,12 @@ func (o builder) Start() *Harness {
 func (o *builder) writeCoreConfig(t testing.TB, dir string) (map[string]InstanceConfig, map[string]adapter.Descriptor) {
 	t.Helper()
 
-	// 1. 合并显式平台管理员与缺省 Adapter 的管理员。
+	// 1. 从测试夹具生成管理员列表、实例表和平台声明。它们需描述同一批实例。
 	admins := slices.Clone(o.platformAdmins)
 	for _, userID := range o.admins {
 		admins = append(admins, o.adapterID+":"+userID)
 	}
 
-	// 2. 按实例索引测试配置，按 Adapter 合并实例能力和平台声明。
 	instances := o.instances
 	if len(instances) == 0 {
 		instances = []InstanceConfig{{AdapterID: o.adapterID, InstanceID: InstanceID, AccountID: AccountID, Capabilities: o.capabilities, Behavior: o.behavior}}
@@ -331,7 +330,7 @@ func (o *builder) writeCoreConfig(t testing.TB, dir string) (map[string]Instance
 		group["instances"].(map[string]any)[config.InstanceID] = map[string]any{}
 	}
 
-	// 3. 在启动 Core 前写入配置，确保文件与本次桥接使用同一批实例。
+	// 2. 在启动 Core 前写入配置，并把同批实例和声明交给进程内桥接。
 	configuration, err := json.Marshal(map[string]any{"admins": admins, "adapters": groups})
 	if err != nil {
 		t.Fatal(err)

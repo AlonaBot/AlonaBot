@@ -34,13 +34,13 @@ const (
 	projectFile = "plugin.yaml"
 	// entryFile 指定开发入口在 Go overlay 中呈现的虚拟源文件名。
 	entryFile = "alonabot_main.go"
-	// entryDir 保存开发构建自动生成的入口，避免把它写入组件源码目录。
+	// entryDir 是非 main 组件的虚拟入口包目录。
 	entryDir = ".alonabot-dev"
-	// sdkPath 指定入口分析识别的官方 SDK 导入路径，而不是本地包别名。
+	// sdkPath 是构建器解析组件 SDK 所用的导入路径。
 	sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
-	// privateMode 限制开发构建临时目录仅可由当前用户访问。
+	// privateMode 是构建器新建目录时请求的权限位。
 	privateMode = 0o700
-	// fileMode 限制生成的入口和 overlay 配置仅可由当前用户读写。
+	// fileMode 是构建器新建文件时请求的权限位。
 	fileMode = 0o600
 )
 
@@ -68,7 +68,7 @@ func Compile(ctx context.Context, options generate.Options, outDir string) (Buil
 func buildComponent(ctx context.Context, options generate.Options, outDir string, development bool, snapshot *projectScan) (build Build, err error) {
 	dir := options.Dir
 
-	// 1. 身份与生成诊断先于产物发布；开发构建保持工程目录只读。
+	// 1. 确定组件身份、目标平台和输出位置，拒绝覆盖作者清单。纯静态 WebUI 在这里写资源后结束，不编译进程。
 	dir, err = filepath.Abs(dir)
 	if err != nil {
 		return build, err
@@ -139,7 +139,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 
-	// 2. 在临时模块视图解析目标依赖，再定位最终选中的 SDK 并扫描资源。
+	// 2. 在暂存目录准备依赖、入口和资源。构建所用 Schema 必须与实际链接的 SDK 来自同一构建环境。
 	if err := os.MkdirAll(outDir, privateMode); err != nil {
 		return build, err
 	}
@@ -155,7 +155,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	options = prepared.options
 	result := snapshot.generated
 
-	// 3. 链接到临时路径，避免编译失败或运行中的旧二进制受到写入影响。
+	// 3. 按实际链接的 SDK 生成安装清单，再将可执行文件编译到暂存目录。编译失败不会覆盖旧入口。
 	name := build.ID
 	if !development {
 		name = "component"
@@ -195,7 +195,7 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 
-	// 4. 正式构建写入包清单，WebUI 同时写入项目资源。最后发布摘要资源和入口。
+	// 4. 编译成功后发布产物。正式包先写清单和 WebUI 资源，再将摘要对应的资源和可执行文件放到输出目录。
 	if !development {
 		if build.Role == manifest.RoleWebUI {
 			if err := writeProjectResources(outDir, snapshot.files); err != nil {

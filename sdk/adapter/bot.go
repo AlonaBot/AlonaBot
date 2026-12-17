@@ -205,8 +205,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 2. Open the data directory and read the last saved cursor.
-	// The adapter needs both before it can start receiving events.
+	// 2. Reserve the account's data directory and cursor before handing control to the platform.
+	// Any failure from now on releases the account's resources.
 	directory, err := openBotDirectory(b.directory)
 	if err != nil {
 		return nil, err
@@ -230,9 +230,8 @@ func (b *botBuilder[I]) start(ctx context.Context, raw []byte) (_ *Bot, err erro
 		return nil, err
 	}
 
-	// 3. Start the adapter with the full JSON and the declared fields from
-	// the same settings. Return the Bot only after the platform account ID
-	// has been checked.
+	// 3. Give the adapter the prepared settings and saved cursor. Return a running Bot only when it has a
+	// verified account ID and has not reported a receive failure during startup.
 	request := StartRequest{InstanceID: b.instanceID, ConfigJSON: prepared.JSON, Cursor: cursor, Config: config.Config(prepared.Config), DataDir: directory}
 	instance, err := binding.Start(lifetime, request, (*botCore)(bot))
 	if err != nil {
@@ -362,17 +361,19 @@ func (b *Bot) finish() {
 
 // cleanup stops adapter I/O and removes temporary files after admitted calls finish.
 func (b *Bot) cleanup() error {
-	// 1. End admission under the same lock as cursor commits and inflight.Add.
+	// 1. Cancel the Bot under the admission lock so no new callbacks start while the existing ones drain.
 	b.mu.Lock()
 	b.cancel(nil)
 	b.mu.Unlock()
 
-	// 2. Stop receiving before releasing the directory shared by admitted callbacks.
+	// 2. Stop platform I/O and wait for callbacks already using the directory.
 	var err error
 	if b.instance != nil {
 		err = b.instance.Stop(context.WithoutCancel(b.lifetime))
 	}
 	b.inflight.Wait()
+
+	// 3. After the last callback returns, release the cursor lock and remove only SDK-owned temporary data.
 	if b.cursorLock != nil {
 		err = errors.Join(err, b.cursorLock.Unlock())
 	}

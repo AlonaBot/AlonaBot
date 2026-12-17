@@ -116,8 +116,6 @@ func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawM
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
-	// 1. Check that the handler is still running.
-	// Send an explicit alternate target through a separate request.
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -129,8 +127,7 @@ func (a *AdapterClient) CallAction(to string, name string, version uint32, param
 		return a.context.platformAction(to, name, version, params)
 	}
 
-	// 2. Send the original target with its discovered account and registration, if known.
-	// Core uses them to reject the request if the instance was replaced.
+	// Only reuse this client's discovered account and registration for its original target.
 	account, epoch := a.accountID, uint64(0)
 	if live := a.discovered.Load(); live != nil {
 		account, epoch = live.account, live.epoch

@@ -124,7 +124,7 @@ func (c messageContext) AdapterFor(to string) (*AdapterClient, error) {
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
-	// 1. Send the selected target inside the original handler's call chain.
+	// 1. Ask Core for the catalog using the active handler. Core checks access to the requested target.
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
@@ -145,7 +145,7 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 		return nil, err
 	}
 
-	// 2. Check that the returned instance, platform, and account match any IDs already known.
+	// 2. Check that the reply still describes the selected account and instance before decoding its catalog.
 	if result.Target.GetAdapterInstanceId() != a.instanceID || (a.accountID != "" && result.Target.GetAccountId() != a.accountID) || (a.adapterID != "" && result.Target.GetAdapterId() != a.adapterID) {
 		return nil, errcode.Unavailable.New("adapter identity changed during discovery")
 	}
@@ -154,8 +154,8 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 		return nil, err
 	}
 
-	// 3. Save the account and registration together.
-	// If two queries see different registrations, the second cannot replace the first.
+	// 3. Keep the account and registration from the first successful query.
+	// Later queries can refresh the catalog but cannot change the registration.
 	live := &discoveredAccount{platform: catalog.AdapterID, account: catalog.AccountID, epoch: result.RegistryEpoch}
 	if !a.discovered.CompareAndSwap(nil, live) && *a.discovered.Load() != *live {
 		return nil, errcode.Unavailable.New("adapter instance changed; select the target again")
@@ -166,8 +166,7 @@ func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 // newAdapterDiscovery converts Core's response to the SDK catalog.
 // It keeps declared extensions that cannot be sent and rejects unknown action policies.
 func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery, error) {
-	// 1. Copy Core's visible actions and their policies.
-	// If Core returns an unknown policy, fail the query rather than treating it as allow.
+	// 1. Convert the action list. An unknown policy invalidates the whole response rather than implying permission.
 	d := &AdapterDiscovery{AdapterID: result.Target.AdapterId, InstanceID: result.Target.AdapterInstanceId, AccountID: result.Target.AccountId}
 	for _, entry := range result.Actions {
 		spec := entry.Declaration
@@ -182,8 +181,7 @@ func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery,
 		d.actions = append(d.actions, AdapterAction{Name: spec.Name, Version: spec.Version, Scope: adapter.ActionScope(spec.Scope), Description: spec.Description, Effect: tool.Effect(spec.Effect), Policy: policy, ParamsSchemaJSON: json.RawMessage(spec.ParamsSchemaJson), ResultSchemaJSON: json.RawMessage(spec.ResultSchemaJson), ExampleJSON: json.RawMessage(spec.ExampleJson), Status: convert.SupportStatusFromProto(entry.Support), Availability: convert.SupportStatusFromProto(entry.Availability)})
 	}
 
-	// 2. Match each declared extension to send support by both name and version.
-	// Keep extensions that Core does not list as sendable, including receive-only ones.
+	// 2. Match declared formats with current send support. Keep receive-only extensions even without a send entry.
 	formats := convert.OutboundDescriptionFromProto(result.Messages)
 	d.combinations = formats.Combinations
 	for _, f := range formats.Formats {
@@ -200,7 +198,6 @@ func newAdapterDiscovery(result *pb.AdapterDiscoverResponse) (*AdapterDiscovery,
 		d.messages = append(d.messages, AdapterMessage{MessageFormat: f, Inbound: ext.Inbound, Outbound: ext.Outbound})
 	}
 
-	// 3. Expose event schemas and role definitions separately from actions.
 	for _, e := range result.Events {
 		d.events = append(d.events, AdapterEvent{Name: e.Name, Version: e.Version, Account: e.Scope == pb.EventScope_EVENT_SCOPE_ACCOUNT, SchemaJSON: json.RawMessage(e.SchemaJson)})
 	}

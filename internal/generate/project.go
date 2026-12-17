@@ -38,7 +38,7 @@ func (s *scan) readProject() error {
 // checkAdapterType 检查 New 返回的类型是否实现 SDK 的 Adapter 接口。
 // 建造者的类型定义在 SDK，不在当前工程。只找当前包的类型会漏掉它。
 func (s *scan) checkAdapterType(importer *schemaImporter) error {
-	// 1. 热开发允许 main 包直接调用建造者的 Run，由 Go 编译器校验该入口。
+	// 1. 检查是否可沿用作者的 main。只有开发模式允许跳过生成入口的 New 检查。
 	entry, err := importer.Import(s.entry.ImportPath)
 	if err != nil {
 		return err
@@ -49,8 +49,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		}
 	}
 
-	// 2. 读取工程实际导入的 Adapter 接口。
-	// 用 Start 返回的实例类型确定 I，再检查 New 的返回值是否实现该接口。
+	// 2. 用工程实际导入的 SDK 接口建立检查。I 由候选返回值的 Start 方法决定，不靠搜索本包的具体类型。
 	contractPackage, err := importer.Import(adapterPath)
 	if err != nil {
 		return fmt.Errorf("import Adapter contract: %w", err)
@@ -75,7 +74,7 @@ func (s *scan) checkAdapterType(importer *schemaImporter) error {
 		return types.Implements(t, instantiated.Underlying().(*types.Interface))
 	}
 
-	// 3. CLI 生成的引导只调用 New()，其他同样实现接口的类型不参与选择。
+	// 3. 验证生成入口将调用的 New。签名或返回类型不匹配时，在入口处报告诊断，不生成无效引导。
 	constructor := entry.Scope().Lookup("New")
 	if fn, ok := constructor.(*types.Func); ok {
 		sig := fn.Signature()

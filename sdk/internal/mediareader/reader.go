@@ -64,7 +64,6 @@ func (r *reader) nextChunk() error {
 // it returns [io.EOF]. After Close, it returns [io.ErrClosedPipe]. If the
 // context is canceled, it returns the context error even with bytes buffered.
 func (r *reader) Read(p []byte) (int, error) {
-	// 1. Honor close and cancellation before returning any buffered bytes.
 	if r.closed {
 		return 0, io.ErrClosedPipe
 	}
@@ -75,7 +74,6 @@ func (r *reader) Read(p []byte) (int, error) {
 		return 0, nil
 	}
 
-	// 2. Fetch another chunk only after the current buffer is exhausted and the stream is not done.
 	if len(r.data) == 0 {
 		if r.eof {
 			return 0, io.EOF
@@ -85,7 +83,6 @@ func (r *reader) Read(p []byte) (int, error) {
 		}
 	}
 
-	// 3. Copy what fits in p and keep the rest for the next read.
 	n := copy(p, r.data)
 	r.data = r.data[n:]
 	if n == 0 {

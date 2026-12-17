@@ -30,10 +30,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// schemaVersion 是 Core 工具接口请求和响应的载荷版本，不是组件协议版本。
+// schemaVersion 是 Core 工具接口的 Protobuf 载荷版本。
 const schemaVersion = 1
 
-// visibilityBudgetParts 将剩余期限平分给并行判断与目录回传，避免判断耗尽父请求期限。
+// visibilityBudgetParts 是可见性查询超时计算使用的剩余期限除数。
 const visibilityBudgetParts = 2
 
 const (
@@ -78,13 +78,12 @@ func (c *Catalog) Register(m *router.Mux) {
 // Effective 优先返回持久化覆盖，否则读取已声明工具的缺省策略。
 // 没有覆盖且缺少工具声明时返回 NOT_FOUND；激活与访问检查由调用方负责。
 func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.ToolPolicy, error) {
-	// 1. 覆盖独立于当前声明与激活状态，读取失败保留原始错误。
 	p, err := c.store.Policy.GetTool(ctx, pluginID, service)
 	if !errors.Is(err, database.ErrNotFound) {
 		return p, err
 	}
 
-	// 2. 缺少覆盖时使用当前绑定或已提交快照中的缺省策略。
+	// 没有覆盖时才看声明；组件休眠时仍可从已提交的声明取得默认值。
 	if route := toolRoute(c.router.PluginRoutes(pluginID), service); route != nil {
 		return route.GetTool().GetDefaultPolicy(), nil
 	}
@@ -131,13 +130,13 @@ func (c *Catalog) SetPolicy(ctx context.Context, rows ...policy.Tool) error {
 // Policies 返回管理界面的完整策略目录。它包括已声明的工具、当前操作、在线平台动作，以及已保存但没有声明的覆盖。
 // 结果按组件 ID 和完整名称排序，不能用来判断动作是否有权执行。
 func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
-	// 1. 保存的覆盖先占位，使未 Attach 或已移除的声明仍可被管理。
+	// 1. 从数据库的覆盖项开始建目录，这样没启动或已撤下声明的条目也可以管理。
 	entries, err := c.overrides(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. 读取绑定或已提交快照，并合并同代次的操作身份。
+	// 2. 把插件工具和当前代次的操作补进目录。若同名，保留不同身份，不覆盖管理员的设置。
 	for pluginID, declaration := range c.router.PluginDeclarations() {
 		for _, route := range declaration.Routes {
 			if route.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
@@ -169,12 +168,11 @@ func (c *Catalog) Policies(ctx context.Context) ([]ToolPolicyEntry, error) {
 		}
 	}
 
-	// 3. 平台动作使用独立的版本化操作键，不占用插件工具的路由名称。
+	// 3. 补入在线 Adapter 的动作。每个动作版本单独列出，不借用插件工具的名称。
 	if err := c.mergeAdapterActions(ctx, entries); err != nil {
 		return nil, err
 	}
 
-	// 4. 按组件和完整操作名字典序返回目录；结果不受映射遍历顺序影响。
 	result := make([]ToolPolicyEntry, 0, len(entries))
 	for _, entry := range entries {
 		result = append(result, entry)
@@ -214,7 +212,7 @@ func (c *Catalog) overrides(ctx context.Context) (map[string]ToolPolicyEntry, er
 
 // list 返回在线及可唤醒插件中策略允许调用方使用的工具，按完整名字排序。
 func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
-	// 1. 校验固定服务请求并读取本次调用的策略快照。
+	// 1. 建立本次查询使用的策略视图。正在检查可见性的工具不能再查目录，以免递归调用。
 	if err := decodeCatalogRequest(in, &pb.ToolListRequest{}); err != nil {
 		return wire.Response{Err: err}
 	}
@@ -229,7 +227,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	}
 	global := sync.OnceValues(func() (map[string]ToolPolicyEntry, error) { return c.overrides(ctx) })
 
-	// 2. 从在线绑定或可唤醒快照筛选工具，查询本身不唤醒插件。
+	// 2. 从在线或可唤醒的工具里排除调用方无权使用的项。条件工具留到下一步判断。
 	result := &pb.ToolListResponse{}
 	batches := make(map[string][]visibilityCandidate)
 	for pluginID, routes := range c.router.CallableRoutes(pb.RouteKind_ROUTE_KIND_TOOL) {
@@ -266,7 +264,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 		}
 	}
 
-	// 3. 仅在整批判断成功后填写结果，失败的组件保留延后可见。
+	// 3. 在剩余期限内按组件查询条件工具。某个组件查询失败时，延后显示它的工具，不丢弃整个目录。
 	if len(batches) > 0 {
 		if deadline, ok := ctx.Deadline(); ok {
 			var cancel context.CancelFunc
