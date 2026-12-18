@@ -47,6 +47,15 @@ type SendResult struct {
 	PartResults              []PartResult
 }
 
+// StreamMessage describes one platform message produced by Stream.
+type StreamMessage struct {
+	Ref      string        // Reference from the first send; empty when it failed.
+	Text     string        // All text generated for this message.
+	Accepted string        // Prefix of Text the platform last confirmed.
+	Unknown  bool          // The last request has an unknown outcome.
+	Results  []*SendResult // Send and edit receipts for this message, in request order.
+}
+
 // Ref returns the primary message reference, or an empty string if it is unavailable.
 //
 //	ref := result.Ref()
