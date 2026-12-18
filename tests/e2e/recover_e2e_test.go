@@ -338,7 +338,7 @@ func buildRecoveryFixture(t *testing.T, dir string) (string, string) {
 			{"r.record.Phase = component.JournalCommitted", "recoveryCheckpoint(\"committed\")\n\t\tr.record.Phase = component.JournalCommitted"},
 		},
 		"internal/core/journal/prepare.go": {{"r.stopAttempted = true", "recoveryCheckpoint(\"started\")\n\tr.stopAttempted = true"}},
-		"sdk/sdk.go": {{"\"log/slog\"", "\"log/slog\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {
+		"sdk/sdk.go": {{"\"errors\"", "\"errors\"\n\t\"os\""}, {"defer func() { err = errors.Join(err, lock.Unlock()) }()", `defer func() {
  if err != nil { if _, statErr := os.Stat("hold-runtime"); statErr == nil {
   if writeErr := os.WriteFile("runtime-held", []byte(fmt.Sprint(os.Getpid())), 0600); writeErr != nil { panic(writeErr) }
   file, openErr := os.Open("hold-runtime"); if openErr != nil { panic(openErr) }; file.Close()
