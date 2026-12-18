@@ -2,6 +2,7 @@
 
 ### Added
 
+- Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。三组正文可分别关闭；模型请求用量独立保存。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
 - 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 或 `All` 组合。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
 - SDK 新增 `agent.GetContext`，返回的 `agent.Context` 包含人格、对话历史、归档消息、归档可用状态和模型信息。调用需要 Agent 提供 `@agent/agent.context` 服务。

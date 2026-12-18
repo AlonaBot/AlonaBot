@@ -71,12 +71,17 @@ type RunStep struct {
 }
 
 // RunResult holds steps in execution order and output text. Token totals are present only when every request reports the corresponding usage.
+// InputTokens and OutputTokens are totals; ReasoningTokens is part of OutputTokens,
+// and CacheReadTokens and CacheWriteTokens are part of InputTokens.
 type RunResult struct {
-	RunID        string    `json:"run_id"`
-	Text         string    `json:"text"`
-	Steps        []RunStep `json:"steps"`
-	InputTokens  *int      `json:"input_tokens,omitempty"`
-	OutputTokens *int      `json:"output_tokens,omitempty"`
+	RunID            string    `json:"run_id"`
+	Text             string    `json:"text"`
+	Steps            []RunStep `json:"steps"`
+	InputTokens      *int      `json:"input_tokens,omitempty"`
+	OutputTokens     *int      `json:"output_tokens,omitempty"`
+	ReasoningTokens  *int      `json:"reasoning_tokens,omitempty"`   // Part of OutputTokens. Nil when omitted.
+	CacheReadTokens  *int      `json:"cache_read_tokens,omitempty"`  // Part of InputTokens. Nil when omitted.
+	CacheWriteTokens *int      `json:"cache_write_tokens,omitempty"` // Part of InputTokens. Nil when omitted.
 }
 
 // EventKind identifies the payload in a streamed event.

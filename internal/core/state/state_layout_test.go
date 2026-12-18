@@ -148,7 +148,7 @@ func TestStateLayoutUpgrade(t *testing.T) {
 		t.Fatalf("fresh and upgraded schemas differ: %v", err)
 	}
 	tables, err := s.db.Migrator().GetTables()
-	if err != nil || len(tables) != 34 {
+	if err != nil || len(tables) != 35 {
 		t.Fatalf("tables = %v, %v", tables, err)
 	}
 	if err := s.Close(); err != nil {

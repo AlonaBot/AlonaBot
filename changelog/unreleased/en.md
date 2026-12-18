@@ -2,6 +2,7 @@
 
 ### Added
 
+- Core accepts execution records from the official Agent and exposes details to administrators by `trace_id`. Three content groups can be disabled independently. Model usage persists separately. SDK `llm.Response` and `agent.RunResult` now include optional reasoning and cache read/write token counts.
 - Plugins can declare integer and floating-point ranges with `slider.range`, as well as `date`, `time` and `datetime` fields. Core validates bounds and date and time formats, and the SDK provides typed accessors for all five fields.
 - Plugins can use `Visible()` or `Visible(check)` to show full tool definitions to the model up front, always or based on the current caller. `sdk/visible` provides checks for private chats, group chats, permissions and adapter IDs that plugins can combine with `Any` or `All`. `tool.List` reports the result in `Info.AlwaysVisible` for compatible Agents.
 - The SDK adds `agent.GetContext`, which returns an `agent.Context` containing the persona, conversation history, archived messages, archive availability, and model details. It requires an Agent that provides `@agent/agent.context`.
