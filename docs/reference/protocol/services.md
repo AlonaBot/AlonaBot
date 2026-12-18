@@ -9,7 +9,7 @@ Core 已实现下列通用运行时，通过认证 Session 的能力交集检查
 
 使用 `rpc.JSON[In, Out](target)` 或 `rpc.Proto[In, Out](target)` 声明普通方法，提供方通过 `owner.RPC(method).Handle(handler)` 登记，调用方通过 `method.Call(ctx, in)` 获取结果。
 
-Handler 接收 `*sdk.RPCContext`，传入 `c` 或 `c.Context()` 都可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
+Handler 接收 `*sdk.RPCContext`，直接传入 `c` 可继承当前父调用，关联在 Handler 返回时撤销。普通方法与流式方法都可同时返回有效结果和业务错误。
 
 回调签名：
 
@@ -21,7 +21,7 @@ RPC Handler 可读取继承的可信用户与会话。将结果返回调用方�
 ```go
 p.RPC(rpc.JSON[Note, Note]("/echo")).Handle(
     func(c *sdk.RPCContext, note Note) (Note, error) {
-        c.Logger().Info("echo requested", "caller", c.Caller())
+        slog.Info("echo requested", "caller", c.Caller())
         return note, nil
     })
 ```

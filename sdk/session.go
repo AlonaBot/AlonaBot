@@ -427,7 +427,8 @@ func prepareMigrations(ctx context.Context, runtime *componentSession, root *Plu
 	runtime.callbacks.Add(1)
 	go func() {
 		defer runtime.callbacks.Done()
-		defer enterComponentLog(ctx)()
+		ctx, leave := enterComponentLog(ctx)
+		defer leave()
 		defer func() {
 			if p := recover(); p != nil {
 				logPanic(ctx, "migration", p)

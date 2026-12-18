@@ -61,11 +61,6 @@ func (h *contextHandler) componentTarget(ctx context.Context) slog.Handler {
 
 // target 优先沿用显式调用；默认日志从当前登记恢复所属 Core 或组件。
 func (h *contextHandler) target(ctx context.Context) (slog.Handler, context.Context) {
-	// 已绑定的记录携带调用身份，沿原出口转发。
-	if logscope.HasBoundCall(ctx) {
-		return h.fallback, ctx
-	}
-
 	// 显式上下文可指定组件出口或 Core 调用，优先于协程登记。
 	if target := h.componentTarget(ctx); target != nil {
 		return h.bind(target), ctx

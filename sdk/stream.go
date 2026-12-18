@@ -44,7 +44,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 			if err := c.ctx.Err(); err != nil {
 				return nil, err
 			}
-			delta, err := next(c.Context())
+			delta, err := next(c.ctx)
 			text.WriteString(delta)
 			if canceled := c.ctx.Err(); canceled != nil {
 				return nil, canceled
@@ -64,7 +64,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 		if err := c.ctx.Err(); err != nil {
 			return stream.results, err
 		}
-		delta, err := next(c.Context())
+		delta, err := next(c.ctx)
 		if canceled := c.ctx.Err(); canceled != nil {
 			return stream.results, canceled
 		}

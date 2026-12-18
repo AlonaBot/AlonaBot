@@ -54,7 +54,7 @@ type Entry struct {
 type Param struct {
 	Name     string
 	Optional bool
-	RawTail  bool // Receives the remaining text as declared by the builder's RawTail method.
+	RawTail  bool // Receives the remaining text as declared by the raw argument tag.
 }
 
 // List returns commands available to the current actor in the current chat, sorted by primary path.

@@ -171,7 +171,8 @@ func (p *Plugin) applyConfigUpdate(ctx context.Context, update *configUpdate) wi
 // callConfigLoad invokes the load callback, logs its failure and converts a panic to an error.
 // The SDK runs it on a separate goroutine, where an unrecovered panic would end the process.
 func callConfigLoad(ctx context.Context, p *Plugin, raw json.RawMessage) (loaded json.RawMessage, err error) {
-	defer enterComponentLog(ctx)()
+	ctx, leave := enterComponentLog(ctx)
+	defer leave()
 	defer func() {
 		if value := recover(); value != nil {
 			logPanic(ctx, "OnConfigLoad", value)

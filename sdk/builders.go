@@ -219,48 +219,6 @@ func (b *commandRoute[C]) Alias(path ...string) *commandRoute[C] {
 	return b
 }
 
-// Args sets the command parameter names in handler argument order.
-//
-//	p.Command("say").Args("text").Handle(func(c *sdk.CommandContext, text string) error {
-//		return c.Reply(text)
-//	})
-//
-// Run checks that the names match the handler signature.
-//
-// See [Argument binding].
-//
-// [Argument binding]: https://alonabot.github.io/en/docs/tutorial/commands#argument-binding
-func (b *commandRoute[C]) Args(names ...string) *commandRoute[C] {
-	b.state.Args(names...)
-	return b
-}
-
-// Optional uses a supplied default or the zero value when the argument is omitted.
-//
-//	p.Command("count").Args("times").Optional("times", "1").
-//		Handle(func(c *sdk.CommandContext, times int) error {
-//			return c.Reply(strconv.Itoa(times))
-//		})
-//
-// Run rejects an undeclared name, more than one default, or an invalid default.
-func (b *commandRoute[C]) Optional(name string, def ...string) *commandRoute[C] {
-	b.state.Optional(name, def...)
-	return b
-}
-
-// RawTail passes the remaining text unchanged to the last parameter.
-//
-//	p.Command("say").RawTail().Handle(func(c *sdk.CommandContext, text string) error {
-//		return c.Reply(text)
-//	})
-//
-// Run requires the last parameter to accept raw text. command.List marks that
-// parameter with command.Param.RawTail.
-func (b *commandRoute[C]) RawTail() *commandRoute[C] {
-	b.state.RawTail()
-	return b
-}
-
 // Description sets English text for menus and help. An empty string removes it.
 //
 //	p.Command("help").Description("Show help").Handle(func(c *sdk.CommandContext) error {

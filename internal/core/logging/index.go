@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -42,10 +41,7 @@ func (r Record) fileJSON(ctx context.Context, coreCall bool, session string, att
 		}
 	}
 	if session != "" {
-		var call uint64
-		if !logscope.HasBoundCall(ctx) {
-			_, call = wire.CallLog(ctx)
-		}
+		_, call := wire.CallLog(ctx)
 		if call == 0 {
 			for _, key := range []string{wire.LogCallIDKey, "call_id"} {
 				if value, ok := attrs[key].(json.Number); ok {

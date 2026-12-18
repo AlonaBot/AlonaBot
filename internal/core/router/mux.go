@@ -156,7 +156,8 @@ func (m *Mux) Call(ctx context.Context, c Caller, in *wire.Inbound) wire.Respons
 
 	operation, rule := captureFor(in.Target, fixed, !fixed, false)
 	if rule.skip {
-		defer logscope.Enter(ctx)()
+		ctx, leave := logscope.Enter(ctx)
+		defer leave()
 		result := fn(ctx, c, in)
 		if rule.delta && result.Err == nil {
 			tracing.From(ctx).AcceptDelta()

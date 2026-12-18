@@ -262,7 +262,7 @@ func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *re
 	limits := ack.GetBootstrap().GetSessionLimits()
 	a.sess = wire.New(conn, wire.Options{
 		Local: pb.InitiatorSide_INITIATOR_SIDE_PLUGIN, SessionID: ack.GetSessionId(), ProtocolMinor: ack.GetChosenMinor(),
-		SourcePluginID: l.pluginID, Handler: l.runtime.handler(businessHandler(reg, a.lifetime)), Admit: a.admit, Control: a.control,
+		SourcePluginID: l.pluginID, Handler: l.runtime.handler(businessHandler(reg, a.lifetime), reg.subPlugins), Admit: a.admit, Control: a.control,
 		Event:       subscriptionEvents(a, reg),
 		MaxInflight: int(limits.GetMaxInflight()), MaxBytes: int64(limits.GetMaxPayloadBytes()), DefaultDeadline: time.Duration(limits.GetRequestTimeoutMs()) * time.Millisecond,
 	})
@@ -319,7 +319,8 @@ func runStopCallback(ctx context.Context, phase string, fn func(context.Context)
 
 // invokeLifecycle routes logs from a lifecycle callback through the component's destination.
 func invokeLifecycle(ctx context.Context, fn func(context.Context) error) error {
-	defer enterComponentLog(ctx)()
+	ctx, leave := enterComponentLog(ctx)
+	defer leave()
 	return fn(ctx)
 }
 

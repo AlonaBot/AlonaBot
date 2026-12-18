@@ -15,5 +15,7 @@
 
 ### Changed
 
+- 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
+- 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
 - **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。需要平台 ID 时改用新增的只读 `c.AdapterID()`，所有带可信身份的回调上下文均提供。

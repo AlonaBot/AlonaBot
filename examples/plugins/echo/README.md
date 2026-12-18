@@ -17,11 +17,11 @@ For Telegram configuration and the shared echo/media startup command, see the [m
 
 ### `/echo hello world`
 
-`p.Command(...).Args(...).Optional(...).RawTail().Handle(echoText)` explicitly binds a package function and uses `c.Reply`; omitted text replies with `echo`.
+`p.Command(...).Handle(echoText)` explicitly binds a package function and uses `c.Reply`; omitted text replies with `echo`.
 
 ### `/note add first  note`, `/n add second note`
 
-`Group("note")` in subplugin `notebook`; positional `RawTail` retains internal whitespace and method values bind an explicitly created `notebook` object.
+`Group("note")` in subplugin `notebook`; the `arg:"text,raw"` field retains internal whitespace and method values bind an explicitly created `notebook` object.
 
 ### `/note list`, `/n list`
 

@@ -8,6 +8,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
 // Scope identifies an action's destination as a chat or an adapter account.
@@ -90,7 +91,7 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 //	}
 //
 // The caller selects the target. In a handler this normally means the
-// current conversation or account. Background calls follow [Client.CallAction].
+// current conversation or account. Background chat calls require an explicit SID.
 // A parameter encoding error stops the request before dispatch.
 //
 // If the platform returned no JSON, the result is nil. If it returned a
@@ -117,7 +118,7 @@ func (d Definition[P, R]) callRaw(caller Caller, params P) (json.RawMessage, err
 		return nil, fmt.Errorf("encode action %q params: %w", d.name, err)
 	}
 
-	return caller.CallAction("", d.prefix.Qualify(d.name), d.version, raw)
+	return registry.DispatchAction(caller, "", d.prefix.Qualify(d.name), d.version, raw)
 }
 
 // Value wraps a result for an adapter action handler to return.

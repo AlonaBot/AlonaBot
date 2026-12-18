@@ -24,7 +24,8 @@ type profileReplacement struct {
 func startProfileReload(ctx context.Context, pluginID string, reload func(context.Context) error) {
 	go func() {
 		ctx := context.WithoutCancel(ctx)
-		defer logscope.Enter(ctx)()
+		ctx, leave := logscope.Enter(ctx)
+		defer leave()
 		if err := reload(ctx); err != nil {
 			slog.Error(fmt.Sprintf("Failed to reload profile configuration for component %s: %v", pluginID, err), "plugin_id", pluginID, "error", err)
 		}

@@ -10,11 +10,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 )
 
-// Action sends a background action without a handler target or parent.
-func Action(ctx context.Context, to, name string, version uint32, params any) (json.RawMessage, error) {
-	return CallAction(ctx, nil, to, name, version, params, "")
-}
-
 // CallAction uses the active Session to execute an action, preserving parent identity and partial results.
 func CallAction(ctx context.Context, parent *wire.Inbound, to string, name string, version uint32, params any, instance string) (json.RawMessage, error) {
 	return callAction(ctx, parent, to, name, version, params, instance, false, 0, "")
@@ -82,4 +77,18 @@ func callAction(ctx context.Context, parent *wire.Inbound, to, name string, vers
 		return nil, errcode.Internal.New("missing action result")
 	}
 	return result, nil
+}
+
+// ActionCaller restricts raw dispatch to SDK implementations.
+type ActionCaller interface{ actionCall() ActionCall }
+
+// ActionCall binds dispatch to the original caller's identity and target.
+type ActionCall func(to, name string, version uint32, params any) (json.RawMessage, error)
+
+// actionCall exposes the bound operation only inside the registry.
+func (f ActionCall) actionCall() ActionCall { return f }
+
+// DispatchAction runs the bound operation and preserves partial results.
+func DispatchAction(c ActionCaller, to, name string, version uint32, params any) (json.RawMessage, error) {
+	return c.actionCall()(to, name, version, params)
 }

@@ -15,5 +15,7 @@
 
 ### Changed
 
+- Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
+- Breaking: replace `FromAdapters` with `rule.FromAdapterIDs` and `WithCapabilities` with instance methods and format policies. Use typed `Segment`, `Call` and `CallRaw` instead of `message.Extension` and `CallAction`.
 - **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.
 - **Breaking SDK change**: `*sdk.RPCContext` no longer provides messaging or platform action methods in unary or streaming RPC handlers. Return results to the caller so it can handle messages and platform actions. `AgentHook` and `AgentObserver` callbacks now take `*sdk.AgentHookContext`. Use the new read-only `c.AdapterID()`, available on every callback context with a trusted identity, to read the platform ID.

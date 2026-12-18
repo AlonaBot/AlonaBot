@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 
+	native "github.com/AlonaBot/AlonaBot/contracts/message"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/messagecodec"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/platform"
 )
@@ -168,7 +169,7 @@ func (d Definition[T]) Descriptor() (format MessageFormat, err error) {
 //
 // An encoding error stays in the segment and is reported when the SDK serializes it for sending.
 func (d Definition[T]) Segment(payload T) Segment {
-	return Extension(d.namespace, d.key.Name, d.key.Version, payload)
+	return native.Extension(d.namespace, d.key.Name, d.key.Version, payload)
 }
 
 // Decode reads the payload from a segment that matches this declaration.

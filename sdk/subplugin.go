@@ -86,7 +86,7 @@ func (s *SubPlugin) Permission(p permissionapi.Permission) *SubPlugin {
 //
 //	values := sub.Config()
 //	sub.Command("limit").Handle(func(c *sdk.CommandContext) error {
-//		c.Logger().Info("Configured limit", "limit", values.Int("limit"))
+//		slog.Info("Configured limit", "limit", values.Int("limit"))
 //		return nil
 //	})
 //
@@ -242,7 +242,7 @@ func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 // Raw starts registering a catch-all message route after text matches and the Agent.
 //
 //	sub.Raw().Handle(func(c *sdk.MessageContext) error {
-//		c.Logger().Info("message reached the Raw stage")
+//		slog.Info("message reached the Raw stage")
 //		return nil
 //	})
 //
@@ -261,7 +261,7 @@ func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 // Every returns an [IntervalBuilder] for a job with a fixed interval.
 //
 //	sub.Every("refresh", time.Hour).Handle(func(c *sdk.TaskContext) error {
-//		c.Logger().Info("refresh started")
+//		slog.Info("refresh started")
 //		return nil
 //	})
 //
@@ -275,7 +275,7 @@ func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 // Cron returns a [CronBuilder] for a job with a five-field cron expression.
 //
 //	sub.Cron("digest", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
-//		c.Logger().Info("digest started")
+//		slog.Info("digest started")
 //		return nil
 //	})
 //

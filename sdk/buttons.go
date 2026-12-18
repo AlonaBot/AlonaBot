@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"encoding/json"
+	"log/slog"
 
 	"github.com/AlonaBot/AlonaBot/sdk/button"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
@@ -19,16 +20,16 @@ func (c *invocation) buttonView() *ButtonContext {
 
 // bindButtonHandler checks the signed click payload before handing the decoded value to the button callback.
 func bindButtonHandler[C, T any](state *eventBuilder, handle func(C, T) error, continuation bool, view func(*invocation) C) {
-	var invoke func(*invocation, string) error
+	var invoke func(*invocation) error
 	if handle != nil {
-		invoke = func(c *invocation, routeID string) error {
+		invoke = func(c *invocation) error {
 			button, ok := c.Event().Payload.(*message.ButtonClickedPayload)
 			if !ok || button == nil {
-				return logEventPayloadMismatch(c)
+				return logEventPayloadMismatch()
 			}
 			var decoded T
 			if err := json.Unmarshal([]byte(button.Value), &decoded); err != nil {
-				c.Logger().Warn("decode button value", "route_id", routeID, "error", err)
+				slog.Warn("decode button value", "error", err)
 				return nil
 			}
 			return handle(view(c), decoded)

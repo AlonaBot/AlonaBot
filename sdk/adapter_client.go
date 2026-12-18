@@ -12,6 +12,7 @@ import (
 // Use Adapter or AdapterFor to get a client. Do not copy it after first use.
 // If you select a target by ID, [AdapterClient.Discover] fills in its platform and account.
 type AdapterClient struct {
+	actionCall
 	context    *invocation
 	adapterID  string
 	instanceID string
@@ -46,6 +47,7 @@ func (c *invocation) Adapter() (*AdapterClient, error) {
 	}
 	target := c.target()
 	client := &AdapterClient{context: c, adapterID: target.GetAdapterId(), instanceID: target.GetAdapterInstanceId(), accountID: target.GetAccountId(), session: c.Session()}
+	client.actionCall = client.call
 	if target == nil && c.event != nil {
 		client.adapterID = c.event.GetAdapterId()
 		client.instanceID = c.event.GetAdapterInstanceId()
@@ -86,36 +88,18 @@ func (a *AdapterClient) Session() string { return a.session }
 //	body, err := client.Call("demo.inspect_chat", 1, params)
 //
 // For account-scoped operations, Core uses the selected conversation for
-// policy checks without passing it to the handler. See [AdapterClient.CallAction]
-// for the result and error contract.
+// policy checks without passing it to the handler. A platform error may
+// accompany useful JSON. After the handler returns, calls fail with [errcode.FailedPrecondition].
 //
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
 func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawMessage, error) {
-	return a.CallAction("", name, version, params)
+	return a.call("", name, version, params)
 }
 
-// CallAction invokes a qualified platform action and returns its raw JSON.
-//
-//	body, err := client.CallAction("bot:group:42", "demo.inspect_chat", 1, params)
-//
-// Use the declared action version and pass params that can be encoded as JSON.
-// The encoded parameters must match the action's input schema.
-//
-// Leave to empty to use the client's current target. If [AdapterClient.Discover]
-// recorded its account and registration, Core checks that both still match.
-// To call a different chat SID or instance ID, pass it in to. Core checks that
-// target separately. The client does not change its current target.
-//
-// A platform error can accompany useful data. Check err even when a body
-// is present. After the handler returns, calls fail with
-// [errcode.FailedPrecondition].
-//
-// See [Declare and discover an action].
-//
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
-func (a *AdapterClient) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
+// call reuses discovery only for the selected target.
+func (a *AdapterClient) call(to string, name string, version uint32, params any) (json.RawMessage, error) {
 	if !a.context.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}

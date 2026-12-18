@@ -36,7 +36,8 @@ func (operation *menuOperation) run(r *Router, worker *commandSync) wire.Respons
 	ctx, cancel := context.WithCancel(operation.ctx)
 	defer context.AfterFunc(worker.ctx, cancel)()
 	defer cancel()
-	defer logscope.Enter(ctx)()
+	ctx, leave := logscope.Enter(ctx)
+	defer leave()
 	return r.executeMenuOperation(ctx, worker, operation)
 }
 

@@ -71,7 +71,7 @@ func AfterToolCall(id string) rpc.Method[ToolResultInput, ToolResultPatch] {
 // OnResponse declares the hook that observes the response, including partial results and errors.
 //
 //	p.AgentObserver(hook.OnResponse, "response").Handle(func(c *sdk.AgentHookContext, out hook.ResponseOutcome) error {
-//		c.Logger().Info("The model response was processed.", "stop_reason", out.Response.StopReason)
+//		slog.Info("The model response was processed.", "stop_reason", out.Response.StopReason)
 //		return nil
 //	})
 //
@@ -83,7 +83,7 @@ func OnResponse(id string) rpc.Method[ResponseOutcome, Observed] {
 // AfterRun declares the hook that observes the outcome of a run.
 //
 //	p.AgentObserver(hook.AfterRun, "run").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
-//		c.Logger().Info("The Agent run ended.", "run_id", out.Meta.RunID)
+//		slog.Info("The Agent run ended.", "run_id", out.Meta.RunID)
 //		return nil
 //	})
 //
@@ -108,7 +108,7 @@ func BeforeCompact(id string) rpc.Method[CompactInput, CompactPatch] {
 // AfterCompact observes a published checkpoint. Observer errors leave it intact.
 //
 //	p.AgentObserver(hook.AfterCompact, "memory").Handle(func(c *sdk.AgentHookContext, out hook.CompactOutcome) error {
-//		c.Logger().Info("The Agent published a checkpoint.", "removed_records", len(out.Records))
+//		slog.Info("The Agent published a checkpoint.", "removed_records", len(out.Records))
 //		return nil
 //	})
 //

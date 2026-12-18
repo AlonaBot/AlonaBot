@@ -117,7 +117,7 @@ func (s *componentSession) beginCallback() bool {
 }
 
 // handler binds each incoming callback to this component and its log destination.
-func (s *componentSession) handler(next wire.Handler) wire.Handler {
+func (s *componentSession) handler(next wire.Handler, subPlugins map[string]string) wire.Handler {
 	return func(ctx context.Context, in *wire.Inbound) wire.Response {
 		if !s.beginCallback() {
 			return dispatchError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin session has stopped")
@@ -127,25 +127,35 @@ func (s *componentSession) handler(next wire.Handler) wire.Handler {
 			return s.changeLogLevel(in)
 		}
 		ctx = s.context(ctx)
+		ctx = context.WithValue(ctx, registry.LogRoute{}, registry.LogRoute{ID: in.Target, SubPlugin: subPlugins[in.Target]})
 		if s.InProcess && s.Log != nil {
 			ctx = inproc.WithLogHandler(ctx, registry.ComponentLogger(ctx).Handler(), s.Log)
 		}
-		scope := ctx
-		if in.Target == wire.ServiceAdapterInstanceStart || in.Target == wire.ServiceAdapterInstanceStop {
-			// Account lifecycle callbacks use the component identity even when Core invokes them over Wire.
-			scope = s.ctx
-		}
-		defer enterComponentLog(scope)()
+		ctx, leave := enterComponentLog(ctx)
+		defer leave()
 		return next(ctx, in)
 	}
 }
 
 // enterComponentLog registers the component on the goroutine that executes the callback.
-func enterComponentLog(ctx context.Context) func() {
+func enterComponentLog(ctx context.Context) (context.Context, func()) {
 	if handler := registry.InProcessHandler(ctx); handler != nil {
 		if current, _ := inproc.LogHandler(ctx); current == nil {
 			ctx = inproc.WithLogHandler(ctx, registry.ComponentLogger(ctx).Handler(), handler)
 		}
 	}
-	return logscope.Enter(ctx)
+	var component context.Context
+	if handler, source := inproc.LogHandler(ctx); handler != nil {
+		component = inproc.WithLogHandler(context.Background(), handler, source)
+	}
+	owner := ctx
+	route, _ := ctx.Value(registry.LogRoute{}).(registry.LogRoute)
+	if route.ID == wire.ServiceAdapterInstanceStart || route.ID == wire.ServiceAdapterInstanceStop {
+		// Account lifecycle logs use only the component identity; callbacks still need the wire deadline.
+		owner = component
+		if owner == nil {
+			owner = context.Background()
+		}
+	}
+	return logscope.EnterComponent(ctx, owner, component)
 }

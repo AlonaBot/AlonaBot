@@ -104,10 +104,10 @@ func structParameters(t reflect.Type) ([]*pb.CommandParam, error) {
 		seen[name] = true
 
 		typ := field.Type
-		optional := typ.Kind() == reflect.Pointer
+		optional := typ.Kind() == reflect.Pointer && typ != reflect.TypeFor[*message.ImageSegment]()
 
 		// Image parameters use pointers even in the wire type mapping. Other pointers represent an optional value.
-		if optional && typ != reflect.TypeFor[*message.ImageSegment]() {
+		if optional {
 			typ = typ.Elem()
 		}
 		paramType, err := parameterType(typ)

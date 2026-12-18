@@ -51,7 +51,7 @@ type Descriptor struct {
 //		return err
 //	}
 //	for _, service := range services {
-//		c.Logger().Debug("visible service", "target", service.Target)
+//		slog.Debug("visible service", "target", service.Target)
 //	}
 //
 // Require a compatible input and output before choosing a provider.

@@ -31,7 +31,8 @@ func (op operation) run(lifetime context.Context) error {
 	ctx, cancel := context.WithCancel(op.ctx)
 	defer cancel()
 	defer context.AfterFunc(lifetime, cancel)()
-	defer logscope.Enter(ctx)()
+	ctx, leave := logscope.Enter(ctx)
+	defer leave()
 	return op.apply(ctx)
 }
 

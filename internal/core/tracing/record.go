@@ -20,7 +20,8 @@ func RootContext(ctx context.Context) context.Context {
 // Record 登记当前调用并按内部返回值完成步骤；返回或 panic 时恢复外层调用。
 func Record[T any](ctx context.Context, step Step, run func(context.Context) T, outcome func(T) Outcome) T {
 	ctx, span := start(ctx, step)
-	defer logscope.Enter(ctx)()
+	ctx, leave := logscope.Enter(ctx)
+	defer leave()
 	if span == nil {
 		return run(ctx)
 	}
@@ -60,7 +61,8 @@ func Go(ctx, lifetime context.Context, run func(context.Context), finish func())
 	go func() {
 		defer finish()
 		defer release()
-		defer logscope.Enter(lifetime)()
+		lifetime, leave := logscope.Enter(lifetime)
+		defer leave()
 		run(lifetime)
 	}()
 }

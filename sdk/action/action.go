@@ -34,14 +34,12 @@ import (
 // Caller executes an adapter action and returns its raw JSON result.
 // Callback contexts such as *sdk.CommandContext, a bound *sdk.AdapterClient and
 // a background [Client] satisfy Caller.
-type Caller interface {
-	CallAction(to string, name string, version uint32, params any) (json.RawMessage, error)
-}
+type Caller interface{ registry.ActionCaller }
+
+type actionCall = registry.ActionCall
 
 // Client calls actions independently of any handler. It keeps the cancellation and deadline of its creation context and uses the active Session for each call.
-type Client struct {
-	ctx context.Context
-}
+type Client struct{ actionCall }
 
 var _ Caller = (*Client)(nil)
 
@@ -50,19 +48,8 @@ var _ Caller = (*Client)(nil)
 //	client := action.NewClient(ctx)
 //
 // Pass a context from an active component, such as the context passed to OnActivated. The client uses it for each action's cancellation and deadline.
-func NewClient(ctx context.Context) *Client { return &Client{ctx: ctx} }
-
-// CallAction executes a platform action independently and preserves partial results.
-//
-//	body, err := client.CallAction(session, "shop.restrict", 1, map[string]string{"user_id": "42"})
-//
-// An empty to selects the adapter's default instance for an account action.
-// Without a configured default, Core returns FAILED_PRECONDITION. A background
-// chat action needs an explicit SID. See Action targets and errors in the
-// package documentation.
-//
-// Check the error even when JSON is present. A call that supplies neither
-// JSON nor a call error returns a nil result and INTERNAL.
-func (c *Client) CallAction(to string, name string, version uint32, params any) (json.RawMessage, error) {
-	return registry.Action(c.ctx, to, name, version, params)
+func NewClient(ctx context.Context) *Client {
+	return &Client{func(to, name string, version uint32, params any) (json.RawMessage, error) {
+		return registry.CallAction(ctx, nil, to, name, version, params, "")
+	}}
 }

@@ -92,6 +92,7 @@ func (c messageContext) AdapterFor(to string) (*AdapterClient, error) {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
 	client := &AdapterClient{context: c.call, instanceID: to}
+	client.actionCall = client.call
 	if strings.ContainsRune(to, ':') {
 		target, err := convert.TargetToProto(to)
 		if err != nil {
