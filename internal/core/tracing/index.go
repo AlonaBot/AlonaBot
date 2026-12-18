@@ -108,7 +108,9 @@ func (s *Store) maintain() (bool, error) {
 		return false, nil
 	}
 	more, err := s.prune(pressure)
-	if !more && err == nil {
+	if more {
+		s.lastPruneDay = ""
+	} else if err == nil {
 		s.lastPruneDay = today
 	}
 	return more, err
@@ -276,6 +278,11 @@ func (s *Store) prune(pressure bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
+	// 1. 清完到期内容再统计有效页，避免用清理前的占用提前删除记录。
+	if more, err := s.expireExecutions(now); more || err != nil {
+		return more, err
+	}
 	var pages, free, pageSize int64
 	for _, probe := range []struct {
 		sql   string
@@ -291,6 +298,16 @@ func (s *Store) prune(pressure bool) (bool, error) {
 	var locations []locationRow
 	var summaries []traceRow
 	over := (pages-free)*pageSize > s.options.MaxTotal
+
+	// 2. 内容优先回收；没有内容时，执行信息与其他追踪数据按同一预算分批清理。
+	var trimmed bool
+	if over {
+		var content bool
+		content, trimmed, err = s.trimExecutions()
+		if err != nil || content {
+			return content, err
+		}
+	}
 	spanQuery := s.db.Table("spans").Where(clause.Neq{Column: "status", Value: Running})
 	locationQuery := s.db.Table("log_locations")
 	traceQuery := s.db.Table("traces").Where(clause.Neq{Column: "status", Value: Running})
@@ -317,9 +334,9 @@ func (s *Store) prune(pressure bool) (bool, error) {
 			s.signalReaders()
 		}
 		if pressure || (free > 0 && pages*pageSize > s.options.MaxTotal) {
-			return false, s.reclaim()
+			return trimmed, s.reclaim()
 		}
-		return false, nil
+		return trimmed, nil
 	}
 
 	var removed bool
@@ -380,7 +397,7 @@ func (s *Store) prune(pressure bool) (bool, error) {
 			return false, err
 		}
 	}
-	return removed && (over || len(spans) == batchCapacity || len(locations) == batchCapacity), nil
+	return trimmed || removed && (over || len(spans) == batchCapacity || len(locations) == batchCapacity || len(summaries) == batchCapacity), nil
 }
 
 // reclaim 归还派生库空闲页，并允许 SQLite 截断已完成的 WAL。

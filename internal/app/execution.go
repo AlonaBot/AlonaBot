@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -29,22 +30,9 @@ const (
 // recordExecution 仅允许在任的官方 Agent Session 写入，关联身份取自 Core 持有的父调用。
 func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
 	// 1. 核对当前绑定和安装角色，再解码外部载荷。
-	denied := wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "official agent session required"}}
-	current, ok := a.router.Caller(officialAgent)
-	if !ok || current != caller {
-		return denied
-	}
-	installed, err := a.store.Component.GetInstall(ctx, officialAgent)
-	if err != nil {
-		return executionFailure(err)
-	}
-	if installed.Role != component.RoleAgent || installed.Uninstalled {
-		return denied
-	}
-	// Session 从在途父调用继承 ctx，独立服务调用也由 Broker 附上 Invocation。
-	parent, ok := router.ParentInvocation(in)
-	if !ok || in.ParentCallID == 0 || wire.TraceID(ctx) == "" {
-		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "active parent invocation required"}}
+	parent, denied := a.agentParent(ctx, caller, in)
+	if denied != nil {
+		return wire.Response{Err: denied}
 	}
 	p := in.Payload
 	var report execution.Report
@@ -84,6 +72,28 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 		}
 	}
 	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: executionSchema + "Receipt", SchemaVersion: executionVersion, Bytes: []byte("{}")}}
+}
+
+// agentParent 仅接受在任官方 Agent 的 Session，返回 Core 持有的父调用。
+func (a *assembly) agentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
+	denied := &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "official agent session required"}
+	current, ok := a.router.Caller(officialAgent)
+	if !ok || current != caller {
+		return nil, denied
+	}
+	installed, err := a.store.Component.GetInstall(ctx, officialAgent)
+	if err != nil {
+		return nil, executionFailure(err).Err
+	}
+	if installed.Role != component.RoleAgent || installed.Uninstalled {
+		return nil, denied
+	}
+	// Session 从在途父调用继承 ctx，独立服务调用也由 Broker 附上 Invocation。
+	parent, ok := router.ParentInvocation(in)
+	if !ok || in.ParentCallID == 0 || wire.TraceID(ctx) == "" {
+		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: "active parent invocation required"}
+	}
+	return parent, nil
 }
 
 // executionFailure 报告 ID 冲突；存储故障保留在 Core，避免向组件暴露数据库细节。
@@ -164,4 +174,41 @@ func filterExecution(r *execution.Report, s settings.ExecutionCapture) {
 			*field = diagnostics.RedactCredentials(*field)
 		}
 	}
+}
+
+// queryUsage 返回父调用所属用户在该平台实例上的用量。
+func (a *assembly) queryUsage(ctx context.Context, caller router.Caller, in *wire.Inbound) wire.Response {
+	// 1. 授权沿用执行记录；缺少请求者时拒绝，避免空身份匹配到全部用户。
+	parent, denied := a.agentParent(ctx, caller, in)
+	if denied != nil {
+		return wire.Response{Err: denied}
+	}
+	actor := parent.Event.GetActor()
+	p := in.Payload
+	var request execution.UsageRequest
+	decoder := json.NewDecoder(bytes.NewReader(p.Bytes))
+	decoder.DisallowUnknownFields()
+	if p.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || p.SchemaID != executionSchema+"UsageRequest" || p.SchemaVersion != executionVersion || !json.Valid(p.Bytes) || decoder.Decode(&request) != nil || request.ToMS <= request.FromMS {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "invalid usage request"}}
+	}
+
+	// 2. 身份与上报使用相同的实例和外部用户，缺失时拒绝查询。
+	response, err := a.store.UserUsage(ctx, actor.GetAdapterInstanceId(), actor.GetExternalUserId(), request)
+	if errors.Is(err, state.ErrUsageIdentity) {
+		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, SafeMessage: err.Error()}}
+	}
+	if err != nil {
+		return usageFailure(err)
+	}
+	raw, err := json.Marshal(response)
+	if err != nil {
+		return usageFailure(err)
+	}
+	return wire.Response{Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: executionSchema + "UsageResponse", SchemaVersion: executionVersion, Bytes: raw}}
+}
+
+// usageFailure 在 Core 记录原因，只向组件返回固定说明。
+func usageFailure(err error) wire.Response {
+	slog.Error("Core could not query agent usage", "error", err)
+	return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "could not query agent usage"}}
 }

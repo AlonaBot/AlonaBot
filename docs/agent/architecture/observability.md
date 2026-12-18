@@ -41,7 +41,7 @@ Core 接管默认日志时，调用协程内的普通 `slog` 日志自动关联�
 
 ### 保留预算
 
-关闭 `log.file.enabled` 时停止文件与追踪详情写入；模型用量继续写入状态库。追踪库复用 `log.file.max_age_days`，使用独立一份 `log.file.max_total` 保留预算。执行记录尚未接入清理，可能占用追踪库预算。recent、history 和 stream 的请求方式及响应结构独立于追踪库。
+关闭 `log.file.enabled` 时停止文件与追踪详情写入；模型用量继续写入状态库。追踪库复用 `log.file.max_age_days`，使用独立一份 `log.file.max_total` 保留预算。执行记录按 `log` 下的三项保留天数清理，共用该预算。recent、history 和 stream 的请求方式及响应结构独立于追踪库。
 
 ## 诊断包采集
 
