@@ -12,6 +12,7 @@ linters:
           files:
             - "$all"
             - "!**/internal/app/assembly.go"
+            - "!**/internal/app/execution.go"
             - "!**/internal/app/start.go"
             - "!**/internal/core/adapter/remote/send_trace.go"
             - "!**/internal/core/continuation/continuation.go"

@@ -36,6 +36,9 @@ const (
 //go:embed sql/schema.sql
 var schema string
 
+//go:embed sql/executions.sql
+var executionSchema string
+
 var errSchemaVersion = errors.New("unrecognized trace database schema")
 
 type mutation struct {
@@ -244,6 +247,9 @@ func openDatabase(path string) (*gorm.DB, error) {
 		if err != nil {
 			return nil, errors.Join(err, connection.Close())
 		}
+	}
+	if err := db.Exec(executionSchema).Error; err != nil {
+		return nil, errors.Join(err, connection.Close())
 	}
 	return db, nil
 }

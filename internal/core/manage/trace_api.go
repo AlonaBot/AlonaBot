@@ -42,6 +42,7 @@ type traceErrorBody struct {
 func (s *Service) traceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v2/logs/query", s.queryTraceLogs)
 	mux.HandleFunc("GET /api/v2/traces/{id}", s.traceDetail)
+	mux.HandleFunc("GET /api/v2/traces/{id}/executions", s.traceExecutions)
 	mux.HandleFunc("GET /api/v2/traces/{id}/spans", s.traceSpans)
 	mux.HandleFunc("GET /api/v2/traces/{id}/logs", s.traceLogs)
 }
@@ -339,4 +340,18 @@ func (s *Service) traceLogs(w http.ResponseWriter, r *http.Request) {
 			Logs []*tracing.LogRecord `json:"logs"`
 		}{tracePageFor(base, page, scope, snapshot.Current, watermark), page.Rows}, err
 	})
+}
+
+// traceExecutions 返回同一追踪下按时间排列的 Agent 事件。
+func (s *Service) traceExecutions(w http.ResponseWriter, r *http.Request) {
+	id, _, err := detailTraceID(r)
+	if err == nil {
+		err = s.traceAvailable()
+	}
+	if err != nil {
+		traceFailure(w, r, err, tracing.CaptureStatus{})
+		return
+	}
+	events, err := s.opt.Trace.Executions(r.Context(), id)
+	respond(w, events, err)
 }

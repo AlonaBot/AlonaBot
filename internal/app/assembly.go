@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/clock"
@@ -213,6 +214,7 @@ func (a *assembly) assembleServices(v tune.Values, profiles profile.Reader,
 ) {
 	// 1. 登记只有 Core 能提供的固定服务。
 	conversation.New(a.store.Conversation).Register(a.mux)
+	a.mux.Handle(execution.Service, a.recordExecution)
 	a.mux.Handle(wire.ServiceRenderSettings, a.renderSettings)
 	a.tools = tool.New(a.store, a.router, profiles, a.agentID)
 	a.tools.Register(a.mux)

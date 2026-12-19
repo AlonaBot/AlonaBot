@@ -65,6 +65,9 @@ type AdapterSettings struct {
 	Configurations  map[string]json.RawMessage // 包含 required 失败实例的校正副本，供管理修订。
 }
 
+// ExecutionCapture 指定执行记录中允许持久化的三组内容。
+type ExecutionCapture struct{ Context, Response, Tools bool }
+
 // Settings 保存有效的 Core 设置；日志文件大小以字节计。
 type Settings struct {
 	Listen, BaseURL   string
@@ -72,6 +75,7 @@ type Settings struct {
 	LogLevel          slog.Level
 	LogFormat         string
 	LogMessageContent bool
+	Capture           ExecutionCapture
 	LogFile           struct {
 		Enabled           bool
 		MaxSize, MaxTotal int64 // 字节
@@ -116,7 +120,7 @@ type fileState struct {
 // ALONABOT_CONTAINER=1 时监听所有接口，BaseURL 保持本机地址。
 func Defaults() Settings {
 	s := Settings{Listen: defaultListen, BaseURL: "http://" + defaultListen,
-		LogLevel: slog.LevelInfo, LogMessageContent: true,
+		LogLevel: slog.LevelInfo, LogMessageContent: true, Capture: ExecutionCapture{Context: true, Response: true, Tools: true},
 		LogFormat: string(logging.FormatText), CommandPrefixes: []string{"/"}, DefaultLocale: defaultLocale,
 		GoDownloadBase: defaultGoDownloadBase, GoProxy: defaultGoProxy}
 	if os.Getenv("ALONABOT_CONTAINER") == "1" {
@@ -225,7 +229,7 @@ func defaultDocument() ([]byte, error) {
 		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
-		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "sources": map[string]string{},
+		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "capture_context": s.Capture.Context, "capture_response": s.Capture.Response, "capture_tools": s.Capture.Tools, "sources": map[string]string{},
 			"file": map[string]any{"enabled": s.LogFile.Enabled, "max_size": fmt.Sprintf("%dMiB", s.LogFile.MaxSize>>20),
 				"max_total": fmt.Sprintf("%dGiB", s.LogFile.MaxTotal>>30), "max_age_days": s.LogFile.MaxAgeDays}},
 	}, "", "  ")
@@ -405,14 +409,21 @@ func readValue(n *node, key string, s *Settings) error {
 		return readAdmins(n, s)
 	case "adapters":
 		return readAdapters(n, s)
-	case "log.file.enabled", "log.message_content":
+	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools":
 		enabled, ok := n.value.(bool)
 		if !ok {
 			return n.fail(errors.New("expected a boolean"))
 		}
-		if key == "log.message_content" {
+		switch key {
+		case "log.capture_context":
+			s.Capture.Context = enabled
+		case "log.capture_response":
+			s.Capture.Response = enabled
+		case "log.capture_tools":
+			s.Capture.Tools = enabled
+		case "log.message_content":
 			s.LogMessageContent = enabled
-		} else {
+		default:
 			s.LogFile.Enabled = enabled
 		}
 		return nil
@@ -782,4 +793,11 @@ func (f *File) LogMessageContent() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.current.LogMessageContent
+}
+
+// ExecutionCapture 在同一读锁内取得三组开关，避免每次上报复制完整配置。
+func (f *File) ExecutionCapture() ExecutionCapture {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.current.Capture
 }

@@ -1,6 +1,7 @@
 package router
 
 import (
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -40,6 +41,7 @@ var serviceCaptures = map[string]serviceCapture{
 	wire.ServiceCoreAdapterCursor:  {category: tracing.Service, skip: true, adapter: true},
 	wire.ServiceCoreAdapterStatus:  {category: tracing.Service, skip: true, adapter: true},
 	wire.ServiceBusPublish:         {skip: true},
+	execution.Service:              {skip: true},
 	forwardedService:               {category: tracing.Service, read: brokerOutcome},
 }
 

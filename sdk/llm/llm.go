@@ -87,12 +87,18 @@ type Request struct {
 }
 
 // Response holds generated text, the chosen model and any usage reported by the provider.
+// InputTokens and OutputTokens are totals; ReasoningTokens is part of OutputTokens,
+// and CacheReadTokens and CacheWriteTokens are part of InputTokens. A nil field means
+// the provider omitted that value, while a reported zero is preserved.
 type Response struct {
-	Text         string `json:"text"`
-	StopReason   string `json:"stop_reason,omitempty"`   // Provider stop reason, passed through unchanged.
-	Model        string `json:"model"`                   // Name of the model configuration used.
-	InputTokens  *int   `json:"input_tokens,omitempty"`  // Nil when the provider omits input usage.
-	OutputTokens *int   `json:"output_tokens,omitempty"` // Nil when omitted. A reported zero is preserved.
+	Text             string `json:"text"`
+	StopReason       string `json:"stop_reason,omitempty"`        // Provider stop reason, passed through unchanged.
+	Model            string `json:"model"`                        // Name of the model configuration used.
+	InputTokens      *int   `json:"input_tokens,omitempty"`       // Nil when the provider omits input usage.
+	OutputTokens     *int   `json:"output_tokens,omitempty"`      // Nil when omitted. A reported zero is preserved.
+	ReasoningTokens  *int   `json:"reasoning_tokens,omitempty"`   // Part of OutputTokens. Nil when omitted.
+	CacheReadTokens  *int   `json:"cache_read_tokens,omitempty"`  // Part of InputTokens. Nil when omitted.
+	CacheWriteTokens *int   `json:"cache_write_tokens,omitempty"` // Part of InputTokens. Nil when omitted.
 }
 
 // GenerateService binds the input and output types of the Agent text generation service.

@@ -16,7 +16,12 @@ const redacted = "[REDACTED]"
 var (
 	authorization        = regexp.MustCompile(`(?i)\b(Bearer|Basic)([\t ]+)[^\s"'<>\\]+`)
 	urlUser              = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/?#\s"'<>@]+@`)
-	querySecret          = regexp.MustCompile(`(?i)([?&](?:token|key|secret|password)=)[^&\s"'<>\\]*`)
+	bearer               = regexp.MustCompile(`(?i)\b(Bearer[\t ]+)[^\s"'<>\\]+`)
+	basic                = regexp.MustCompile(`(?i)\b(Basic[\t ]+)[a-z0-9+/]*[0-9+/=][a-z0-9+/=]*`)
+	querySecret          = regexp.MustCompile(`(?i)([?&](?:token|key|secret|password|sig|signature|x-amz-signature|x-goog-signature|x-amz-security-token|access_token|refresh_token|media_token|api_key)=)[^&\s"'<>\\]*`)
+	credentialField      = regexp.MustCompile(`(?i)(\b(?:(?:x[-_](?:goog[-_])?)?api[-_]?(?:key|secret)|x-auth-token|(?:access|refresh|media|admin)[-_]?token|media[-_]?ref|client[-_]?secret|(?:proxy-)?authorization|(?:set-)?cookie|password)\b[\\"']*\s*[:=]\s*(?:\[\s*)?)(?:([\\]*["'])[^"'\\\r\n]*|(?:Bearer|Basic)\s+[^\s"'\\,}&]+|[^\s"'\\,}&]+)`)
+	cookieHeader         = regexp.MustCompile(`(?im)(\b(?:set-)?cookie:[ \t]*)[^\r\n"'\\]+`)
+	apiKey               = regexp.MustCompile(`\bsk-[a-zA-Z0-9_-]+`)
 	urlQuery             = regexp.MustCompile(`(?i)(https?://[^?\s"'<>\\]+)\?[^\s"'<>\\]*`)
 	telegramToken        = regexp.MustCompile(`\bbot[0-9]+:[A-Za-z0-9_-]+`)
 	ipv6                 = regexp.MustCompile(`[0-9A-Fa-f]*:[0-9A-Fa-f:.]+(?:%[A-Za-z0-9_.-]+)?`)
@@ -30,12 +35,21 @@ func RedactText(value string) string { return redactText(value) }
 // OmitURLQueries 移除下载错误中 URL 的完整查询串，包括非标准凭据键。
 func OmitURLQueries(value string) string { return urlQuery.ReplaceAllString(value, "${1}") }
 
-// redactText 在自由文本中遮盖已知凭证格式与公网 IP，保留私网和本地地址。
-func redactText(value string) string {
-	value = authorization.ReplaceAllString(value, "${1}${2}"+redacted)
+// RedactCredentials 仅遮盖已知认证材料，保留公网地址、普通查询参数和 Basic English 一类普通短语。
+func RedactCredentials(value string) string {
+	value = cookieHeader.ReplaceAllString(value, "${1}"+redacted)
+	value = credentialField.ReplaceAllString(value, "${1}${2}"+redacted)
+	value = apiKey.ReplaceAllString(value, redacted)
+	value = bearer.ReplaceAllString(value, "${1}"+redacted)
+	value = basic.ReplaceAllString(value, "${1}"+redacted)
 	value = urlUser.ReplaceAllString(value, "${1}"+redacted+"@")
 	value = querySecret.ReplaceAllString(value, "${1}"+redacted)
-	value = telegramToken.ReplaceAllString(value, "bot"+redacted)
+	return telegramToken.ReplaceAllString(value, "bot"+redacted)
+}
+
+// redactText 在凭据脱敏后遮盖公网 IP，保留私网和本地地址。
+func redactText(value string) string {
+	value = authorization.ReplaceAllString(RedactCredentials(value), "${1}${2}"+redacted)
 	publicIP := func(text string) string {
 		addr, err := netip.ParseAddr(text)
 		if err != nil {
