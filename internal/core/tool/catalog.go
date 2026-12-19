@@ -52,6 +52,7 @@ type Catalog struct {
 	profiles           profile.Reader
 	adapterDescriptors func(string) *pb.AdapterDescriptor                                                                   // 装配后只读；运行时返回已激活组件的声明。
 	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo) // 与普通工具共用确认按钮和父调用期限。
+	invoker            *invoker
 }
 
 // ToolPolicyEntry 列出当前目录身份、缺省策略与已保存的覆盖。

@@ -2,6 +2,7 @@ package diagnostics
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"regexp"
@@ -19,7 +20,7 @@ var (
 	bearer               = regexp.MustCompile(`(?i)\b(Bearer[\t ]+)[^\s"'<>\\]+`)
 	basic                = regexp.MustCompile(`(?i)\b(Basic[\t ]+)[a-z0-9+/]*[0-9+/=][a-z0-9+/=]*`)
 	querySecret          = regexp.MustCompile(`(?i)([?&](?:token|key|secret|password|sig|signature|x-amz-signature|x-goog-signature|x-amz-security-token|access_token|refresh_token|media_token|api_key)=)[^&\s"'<>\\]*`)
-	credentialField      = regexp.MustCompile(`(?i)(\b(?:(?:x[-_](?:goog[-_])?)?api[-_]?(?:key|secret)|x-auth-token|(?:access|refresh|media|admin)[-_]?token|media[-_]?ref|client[-_]?secret|(?:proxy-)?authorization|(?:set-)?cookie|password)\b[\\"']*\s*[:=]\s*(?:\[\s*)?)(?:([\\]*["'])[^"'\\\r\n]*|(?:Bearer|Basic)\s+[^\s"'\\,}&]+|[^\s"'\\,}&]+)`)
+	credentialField      = regexp.MustCompile(`(?i)(\b(?:(?:x[-_](?:goog[-_])?)?api[-_]?(?:key|secret)|x-auth-token|(?:access|refresh|media|admin)[-_]?token|media[-_]?ref|client[-_]?secret|(?:proxy-)?authorization|(?:set-)?cookie|password|token|secret)\b[\\"']*\s*[:=]\s*(?:\[\s*)?)(?:([\\]*["'])[^"'\\\r\n]*|(?:Bearer|Basic)\s+[^\s"'\\,}&]+|[^\s"'\\,}&]+)`)
 	cookieHeader         = regexp.MustCompile(`(?im)(\b(?:set-)?cookie:[ \t]*)[^\r\n"'\\]+`)
 	apiKey               = regexp.MustCompile(`\bsk-[a-zA-Z0-9_-]+`)
 	urlQuery             = regexp.MustCompile(`(?i)(https?://[^?\s"'<>\\]+)\?[^\s"'<>\\]*`)
@@ -202,29 +203,45 @@ func (s snapshot) references(ctx context.Context, id string, value any, redact b
 	return value, nil
 }
 
-// maskCredentials 同时遮盖 Adapter 旧配置中的凭证名与设置 URL 内的凭证。
-func maskCredentials(value any) {
-	switch value := value.(type) {
+// maskCredentials 递归遮盖敏感字段及字符串中的凭据，保留普通查询参数。
+func maskCredentials(value any) any {
+	switch v := value.(type) {
+	case string:
+		return RedactCredentials(v)
 	case map[string]any:
-		for key, child := range value {
-			name := strings.ToLower(key)
-			switch name {
+		for key, child := range v {
+			switch strings.ToLower(key) {
 			case "token", "key", "secret", "password", "authorization", "access_token", "api_key", "client_secret", "admin_token":
-				value[key] = mask(child)
+				v[key] = mask(child)
 			default:
-				if text, ok := child.(string); ok {
-					if key == "github_api_base" || key == "github_download_prefix" {
-						value[key] = redactText(text)
-					} else {
-						value[key] = urlUser.ReplaceAllString(text, "${1}"+redacted+"@")
-					}
+				if text, ok := child.(string); ok && (key == "github_api_base" || key == "github_download_prefix") {
+					v[key] = redactText(text)
+				} else {
+					v[key] = maskCredentials(child)
 				}
-				maskCredentials(child)
 			}
 		}
 	case []any:
-		for _, child := range value {
-			maskCredentials(child)
+		for index, child := range v {
+			v[index] = maskCredentials(child)
 		}
 	}
+	return value
+}
+
+// RedactDetail 在编码前遮盖 JSON 字符串中的凭据，仅按需缩进工具参数。
+func RedactDetail(text string, indent bool) string {
+	value, err := decodeJSON([]byte(text))
+	if err != nil {
+		return RedactCredentials(text)
+	}
+	var formatted strings.Builder
+	encoder := json.NewEncoder(&formatted)
+	encoder.SetEscapeHTML(false)
+	if indent {
+		encoder.SetIndent("", "  ")
+	}
+	// 解码所得的 JSON 值均可重新编码，末尾换行由编码器添加。
+	_ = encoder.Encode(maskCredentials(value))
+	return RedactCredentials(strings.TrimSuffix(formatted.String(), "\n"))
 }

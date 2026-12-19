@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
@@ -139,6 +140,11 @@ func (b *Broker) call(ctx context.Context, c router.Caller, in *wire.Inbound, ta
 	}
 }
 
+// taskManagementService 标识仅供管理端直连的服务，供转发和发现共同排除。
+func taskManagementService(pluginID, name string) bool {
+	return pluginID == execution.OfficialAgentID && (name == execution.LiveTasksService || name == execution.CancelTaskService)
+}
+
 // locateService 查找目标组件和 Service；固定 Session 调用只使用传入的绑定。
 func (b *Broker) locateService(ctx context.Context, c router.Caller, requested string, target *router.Caller) (locatedService, *pb.ErrorInfo) {
 	// 1. 先校验目标语法并解析 Agent 别名。
@@ -154,6 +160,11 @@ func (b *Broker) locateService(ctx context.Context, c router.Caller, requested s
 		}
 	} else if _, err := validate.PluginID(pluginID); err != nil {
 		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "invalid service target").Err
+	}
+
+	// 管理服务只接受 Core 直连，别名、固定 Session 和流式调用共用此准入点。
+	if taskManagementService(pluginID, name) {
+		return locatedService{}, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "task management requires core").Err
 	}
 
 	// 2. 固定当前 Session 或已提交路由快照，再匹配 Service 声明。

@@ -39,6 +39,7 @@ type InvokeOptions struct {
 // 普通工具和平台动作共用确认记录。如果原始调用取消或到期，两者都停止等待。
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation), voided: make(map[*router.Invocation]int)}
+	c.invoker = i
 	opt.Buttons.OnConfirm(i.clicked)
 	c.confirmAction = i.confirmation
 	m.HandleResult(wire.ServiceToolInvoke, i.invoke)

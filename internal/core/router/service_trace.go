@@ -44,6 +44,8 @@ var serviceCaptures = map[string]serviceCapture{
 	execution.Service:              {skip: true},
 	execution.UsageService:         {skip: true},
 	execution.VoidConfirmations:    {skip: true},
+	execution.LiveTasksService:     {skip: true},
+	execution.CancelTaskService:    {skip: true},
 	forwardedService:               {category: tracing.Service, read: brokerOutcome},
 }
 

@@ -44,6 +44,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	s.jobRoutes(mux)
 	s.dataRoutes(mux)
 	s.taskRoutes(mux)
+	s.liveTaskRoutes(mux)
 	s.buildEnvironmentRoutes(mux)
 	mux.HandleFunc("GET /api/v2/plugins/{id}/generations", s.generations)
 	mux.HandleFunc("GET /api/v2/adapter/instances", s.listInstances)

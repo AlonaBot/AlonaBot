@@ -1,18 +1,20 @@
 package tool
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -36,12 +38,54 @@ type invoker struct {
 }
 
 type confirmation struct {
-	ctx      context.Context // 父调用结束、Session 失效、确认超时或被作废均结束本记录
-	cancel   context.CancelFunc
-	parent   *router.Invocation
-	actor    *pb.Actor
-	caller   router.Caller
-	decision chan bool // 缓冲一个结果，点击处理无需等待平台 Send 返回
+	ctx         context.Context // 父调用结束、Session 失效、确认超时或被作废均结束本记录
+	cancel      context.CancelFunc
+	parent      *router.Invocation
+	actor       *pb.Actor
+	caller      router.Caller
+	id          string
+	traceID     string
+	startedAtMS int64
+	toolName    string
+	detail      string
+	decision    chan bool // 缓冲一个结果，点击处理无需等待平台 Send 返回
+}
+
+// PendingConfirmation 是管理端展示的待处理确认快照；detail 已经经过平台展示前的脱敏和截断。
+type PendingConfirmation struct {
+	ID          string `json:"id"`
+	TraceID     string `json:"trace_id,omitempty"`
+	StartedAtMS int64  `json:"started_at_ms"`
+	ToolName    string `json:"tool_name"`
+	Detail      string `json:"detail"`
+	PluginID    string `json:"plugin_id"`
+	ProfileID   string `json:"profile_id"`
+	InstanceID  string `json:"instance_id"`
+	ChatID      string `json:"chat_id"`
+	UserID      string `json:"user_id"`
+}
+
+// ConfirmationDecision 是管理端处理确认后的结果。
+type ConfirmationDecision struct {
+	ID          string `json:"id"`
+	Decision    string `json:"decision"`
+	Status      string `json:"status"`
+	Operator    string `json:"operator"`
+	HandledAtMS int64  `json:"handled_at_ms"`
+	TraceID     string `json:"-"`
+}
+
+// ErrConfirmationGone 表示确认已超时、作废或被其他入口处理。
+var ErrConfirmationGone = errors.New("confirmation is no longer pending")
+
+// PendingConfirmations 返回按签发时间排序的待处理确认快照。
+func (c *Catalog) PendingConfirmations() []PendingConfirmation {
+	return c.invoker.pendingConfirmations()
+}
+
+// DecideConfirmation 原子处理一条待处理确认，迟到的按钮和重复请求都会被拒绝。
+func (c *Catalog) DecideConfirmation(ctx context.Context, id string, allow bool, operator string) (ConfirmationDecision, error) {
+	return c.invoker.decideConfirmation(ctx, id, allow, operator)
 }
 
 // confirm 按可信父调用与操作策略决定是否向原会话发起确认；失败时返回相应的拒绝、取消或期限错误。
@@ -126,19 +170,25 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	text := func(key string, args map[string]string) (string, error) {
 		return corei18n.Messages().Format(locales, key, args)
 	}
+	detail = diagnostics.RedactDetail(detail, arguments)
+	limit := maxSummaryBytes
 	if arguments {
-		detail = displayArguments(detail)
-		if len(detail) > maxArgumentsDisplayBytes {
-			detail = detail[:maxArgumentsDisplayBytes]
-			for !utf8.ValidString(detail) {
-				detail = detail[:len(detail)-1]
-			}
+		limit = maxArgumentsDisplayBytes
+	}
+	if len(detail) > limit {
+		suffix := "…"
+		if arguments {
 			note, err := text("core.tool.truncated", nil)
 			if err != nil {
 				return false, failure(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()).Err
 			}
-			detail += "\n" + note
+			suffix = "\n" + note
 		}
+		limit -= len(suffix)
+		for !utf8.RuneStart(detail[limit]) {
+			limit--
+		}
+		detail = detail[:limit] + suffix
 	}
 	body, err := text("core.tool.confirm", map[string]string{"name": name, "detail": detail})
 	if err != nil {
@@ -177,7 +227,11 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 
 	// 3. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
 	id := rand.Text()
-	record := &confirmation{ctx: ctx, cancel: cancel, parent: parent, actor: actor, caller: caller, decision: make(chan bool, 1)}
+	record := &confirmation{
+		id: id, ctx: ctx, cancel: cancel, parent: parent, actor: actor, caller: caller,
+		traceID: wire.TraceID(ctx), startedAtMS: time.Now().UnixMilli(),
+		toolName: name, detail: detail, decision: make(chan bool, 1),
+	}
 	i.mu.Lock()
 	if i.voided[parent] > 0 {
 		cancel()
@@ -238,6 +292,48 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 	return true, nil
 }
 
+// pendingConfirmations 在确认锁内复制管理端所需的安全快照。
+func (i *invoker) pendingConfirmations() []PendingConfirmation {
+	i.mu.Lock()
+	result := make([]PendingConfirmation, 0, len(i.pending))
+	for _, record := range i.pending {
+		if record.ctx.Err() != nil {
+			continue
+		}
+		target := record.parent.DefaultTarget
+		result = append(result, PendingConfirmation{
+			ID: record.id, TraceID: record.traceID, StartedAtMS: record.startedAtMS,
+			ToolName: record.toolName, Detail: record.detail, PluginID: record.caller.PluginID,
+			ProfileID: record.parent.ProfileID, InstanceID: target.GetAdapterInstanceId(),
+			ChatID: target.GetChatId(), UserID: record.actor.GetExternalUserId(),
+		})
+	}
+	i.mu.Unlock()
+	slices.SortFunc(result, func(a, b PendingConfirmation) int {
+		return cmp.Compare(a.StartedAtMS, b.StartedAtMS)
+	})
+	return result
+}
+
+// decideConfirmation 在确认锁内选定唯一结果，沿用 ask 的收尾和按钮回收流程。
+func (i *invoker) decideConfirmation(ctx context.Context, id string, allow bool, operator string) (ConfirmationDecision, error) {
+	decision := ConfirmationDecision{ID: id, Decision: "deny", Status: "denied", Operator: operator}
+	if allow {
+		decision.Decision, decision.Status = "allow", "allowed"
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	record := i.pending[id]
+	if record == nil || record.ctx.Err() != nil {
+		return ConfirmationDecision{}, ErrConfirmationGone
+	}
+	decision.HandledAtMS = time.Now().UnixMilli()
+	decision.TraceID = record.traceID
+	delete(i.pending, id)
+	record.decision <- allow
+	return decision, nil
+}
+
 // void 使父调用下尚未决定的确认失效，并在请求结束前拒绝该父调用的新确认。
 func (i *invoker) void(ctx context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
 	parent, ok := router.ParentInvocation(in)
@@ -287,14 +383,6 @@ func (i *invoker) clicked(ctx context.Context, id string, allow bool, ev *pb.Eve
 	delete(i.pending, id)
 	// 从表中移除即选定唯一结果；另一枚 token 也无法再次完成该记录。
 	record.decision <- allow
-}
-
-// displayArguments 缩进已校验的 JSON 参数，保留实际转发的参数原文。
-func displayArguments(arguments string) string {
-	var formatted bytes.Buffer
-	// invoke 已校验 JSON，缩进只改变展示，不影响转发的原始参数。
-	_ = json.Indent(&formatted, []byte(arguments), "", "  ")
-	return formatted.String()
 }
 
 // textChain 构造仅包含给定文本的消息链。
