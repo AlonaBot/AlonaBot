@@ -4,6 +4,6 @@
     "media.prompt": "Click to edit this text.",
     "media.button": "Edit text",
     "media.edited": "Text edited.",
-    "media.render_settings": "Cannot create the image. Check the rendering service endpoint and token in Core settings."
+    "media.render_settings": "Cannot create the image. Check the rendering switch, endpoint and token in Core settings."
   }
 }

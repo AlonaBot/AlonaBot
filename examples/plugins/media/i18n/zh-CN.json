@@ -4,6 +4,6 @@
     "media.prompt": "点击按钮编辑这条文字。",
     "media.button": "编辑文字",
     "media.edited": "文字已编辑。",
-    "media.render_settings": "暂时不能生成图片，请检查 Core 设置中的渲染服务地址和 token。"
+    "media.render_settings": "暂时不能生成图片，请检查 Core 设置中的渲染服务开关、地址和令牌。"
   }
 }

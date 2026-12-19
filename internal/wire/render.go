@@ -10,27 +10,30 @@ import (
 
 const renderSettingsSchema = "alonabot.render.settings.v1"
 
-// renderSettings 携带经认证 Session 交付的地址和凭据。
+// renderSettings 携带经认证 Session 交付的开关、地址和凭据。
+// Enabled 为指针：省略时按启用处理，使新 SDK 读取不含该字段的旧 Core 载荷时保持原行为。
 type renderSettings struct {
+	Enabled  *bool  `json:"enabled,omitempty"`
 	Endpoint string `json:"endpoint"`
 	Token    string `json:"token"`
 }
 
 // RenderSettingsPayload 编码只经组件 Session 交付的渲染服务设置。
-func RenderSettingsPayload(endpoint, token string) Payload {
-	body, _ := json.Marshal(renderSettings{Endpoint: endpoint, Token: token}) // 载荷只含字符串。
+func RenderSettingsPayload(enabled bool, endpoint, token string) Payload {
+	body, _ := json.Marshal(renderSettings{Enabled: &enabled, Endpoint: endpoint, Token: token}) // 载荷只含布尔和字符串。
 	return Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, SchemaID: renderSettingsSchema, SchemaVersion: validate.SchemaVersion, Bytes: body}
 }
 
-// ReadRenderSettings 核对固定服务的载荷契约并读取地址和凭据。
-func ReadRenderSettings(payload Payload) (endpoint, token string, err error) {
+// ReadRenderSettings 核对固定服务的载荷契约并读取开关、地址和凭据。
+func ReadRenderSettings(payload Payload) (enabled bool, endpoint, token string, err error) {
 	if payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || payload.SchemaID != renderSettingsSchema || payload.SchemaVersion != validate.SchemaVersion {
-		return "", "", errors.New("invalid render settings payload metadata")
+		return false, "", "", errors.New("invalid render settings payload metadata")
 	}
 
 	var settings renderSettings
 	if err := json.Unmarshal(payload.Bytes, &settings); err != nil {
-		return "", "", err
+		return false, "", "", err
 	}
-	return settings.Endpoint, settings.Token, nil
+	enabled = settings.Enabled == nil || *settings.Enabled
+	return enabled, settings.Endpoint, settings.Token, nil
 }

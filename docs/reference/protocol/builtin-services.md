@@ -85,7 +85,7 @@ Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码�
 
 ### 请求与响应
 
-`core.render.settings` 接受已就绪组件的无载荷请求，允许沿在途父调用发起，也允许后台根调用。成功载荷使用 JSON schema ID `alonabot.render.settings.v1`、版本 1，包含 `endpoint` 与 `token` 两个字符串。请求走固定服务门禁并拒绝管理调试身份。
+`core.render.settings` 接受已就绪组件的无载荷请求，允许沿在途父调用发起，也允许后台根调用。成功载荷使用 JSON schema ID `alonabot.render.settings.v1`、版本 1，包含布尔值 `enabled` 和字符串 `endpoint`、`token`。关闭时两个字符串均为空，磁盘设置保留。旧载荷省略开关时 SDK 沿用地址判断，空地址返回 `render.Unconfigured`。请求走固定服务门禁并拒绝管理调试身份。
 
 ### 兼容与凭据
 
