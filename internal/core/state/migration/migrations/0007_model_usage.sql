@@ -9,3 +9,4 @@ CREATE TABLE model_usage (
     input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER
 );
 CREATE INDEX model_usage_time ON model_usage(started_at_ms);
+CREATE INDEX model_usage_user ON model_usage(instance_id, user_id, started_at_ms);

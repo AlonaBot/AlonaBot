@@ -40,6 +40,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	s.conversationRoutes(mux)
 	s.logRoutes(mux)
 	s.traceRoutes(mux)
+	mux.HandleFunc("GET /api/v2/usage", s.usage)
 	s.jobRoutes(mux)
 	s.dataRoutes(mux)
 	s.taskRoutes(mux)

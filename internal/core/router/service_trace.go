@@ -42,6 +42,7 @@ var serviceCaptures = map[string]serviceCapture{
 	wire.ServiceCoreAdapterStatus:  {category: tracing.Service, skip: true, adapter: true},
 	wire.ServiceBusPublish:         {skip: true},
 	execution.Service:              {skip: true},
+	execution.UsageService:         {skip: true},
 	forwardedService:               {category: tracing.Service, read: brokerOutcome},
 }
 

@@ -554,7 +554,7 @@
 
 ### `model_usage`
 
-状态库迁移 7；`model_usage_time` 索引按 `started_at_ms` 排序。各列均无默认值。
+状态库迁移 7；`model_usage_time` 索引按 `started_at_ms` 排序，`model_usage_user` 覆盖 `instance_id`、`user_id`、`started_at_ms`。各列均无默认值。
 
 | 字段 | SQLite 类型 | 非空 | 约束 | 字段作用 |
 | --- | --- | --- | --- | --- |
@@ -570,7 +570,7 @@
 
 ### `executions`
 
-追踪库打开时增量建表。`executions_trace` 索引覆盖 `trace_id`、`started_at_ms`。各列均无默认值。
+追踪库打开时增量建表。`executions_trace` 索引覆盖 `trace_id`、`started_at_ms`，`executions_time` 供到期清理按 `started_at_ms` 查找。另有三个按 `started_at_ms` 排序的部分索引：`executions_body`、`executions_preview` 分别只包含正文、预览非 NULL 的行，`executions_content` 包含任一内容非 NULL 的行，供超预算时按时间回收。各列均无默认值。
 
 | 字段 | SQLite 类型 | 非空 | 约束 | 字段作用 |
 | --- | --- | --- | --- | --- |

@@ -1,0 +1,81 @@
+package manage
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/internal/core/state"
+)
+
+// usage 一次返回统计页需要的全部图表数据；数据来自状态库，不依赖文件日志和追踪库。
+func (s *Service) usage(w http.ResponseWriter, r *http.Request) {
+	// 1. 解析范围与筛选，时区缺省取 Core 本地时区。
+	q := r.URL.Query()
+	from, fromErr := strconv.ParseInt(q.Get("from"), 10, 64)
+	to, toErr := strconv.ParseInt(q.Get("to"), 10, 64)
+	if fromErr != nil || toErr != nil || from < 0 || to <= from {
+		respond(w, nil, invalid("from and to must be Unix milliseconds with from before to"))
+		return
+	}
+	bucket := q.Get("bucket")
+	if bucket != "hour" && bucket != "day" {
+		respond(w, nil, invalid("bucket must be hour or day"))
+		return
+	}
+	zone := time.Local
+	if name := q.Get("timezone"); name != "" {
+		var err error
+		if zone, err = time.LoadLocation(name); err != nil {
+			respond(w, nil, invalid("timezone must be an IANA name"))
+			return
+		}
+	}
+	filter := state.UsageFilter{FromMS: from, ToMS: to, InstanceID: q.Get("instance"), UserID: q.Get("user"), ChatID: q.Get("chat"),
+		PluginID: q.Get("plugin"), Provider: q.Get("provider"), Model: q.Get("model")}
+
+	// 2. 先计算当地时间边界，再从同一个快照生成所有图表。
+	bounds, err := usageBounds(r.Context(), from, to, bucket == "day", zone)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	out, err := s.opt.Store.SummarizeUsage(r.Context(), filter, bounds)
+	respond(w, out, err)
+}
+
+// usageBounds 按当地日历或整点切分 [from,to)，保留重复小时，跳过不存在的日期。
+func usageBounds(ctx context.Context, from, to int64, day bool, zone *time.Location) ([]int64, error) {
+	bounds := []int64{from}
+	end := time.UnixMilli(to)
+	for at := time.UnixMilli(from).In(zone); at.Before(end); {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+
+		// 在独立日历上求下一边界，用当前时区段的偏移还原为实际时刻。
+		y, m, d := at.Date()
+		target := time.Date(y, m, d, at.Hour()+1, 0, 0, 0, time.UTC)
+		if day {
+			target = time.Date(y, m, d+1, 0, 0, 0, 0, time.UTC)
+		}
+		_, offset := at.Zone()
+		next := target.Add(-time.Duration(offset) * time.Second).In(zone)
+
+		// 边界前发生跳时，先走到切换点；同一天内的切换无需切分日桶。
+		if _, change := at.ZoneBounds(); change.After(at) && !change.After(next) {
+			next = change.In(zone)
+			if day && next.Year() == y && next.YearDay() == at.YearDay() {
+				at = next
+				continue
+			}
+		}
+		if !next.Before(end) {
+			break
+		}
+		bounds = append(bounds, next.UnixMilli())
+		at = next
+	}
+	return append(bounds, to), nil
+}

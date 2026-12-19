@@ -77,8 +77,10 @@ func (f logFilter) match(record logging.Record) bool {
 	return (f.source == "" || f.source == record.Source) && record.Level >= f.level && (f.trace == "" || f.trace == record.TraceID)
 }
 
-// logRoutes 注册近期、历史与实时日志，以及日志级别和消息摘要设置。
+// logRoutes 注册近期、历史与实时日志，以及日志级别、消息摘要和执行记录设置。
 func (s *Service) logRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v2/logs/execution-settings", func(w http.ResponseWriter, r *http.Request) { respond(w, s.executionSettings(), nil) })
+	mux.HandleFunc("PUT /api/v2/logs/execution-settings", s.updateExecutionSettings)
 	mux.HandleFunc("GET /api/v2/logs/message-content", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, map[string]bool{"message_content": s.opt.Settings.Settings().LogMessageContent}, nil)
 	})
@@ -348,4 +350,60 @@ func (s *Service) applyLogLevels(ctx context.Context, request logLevelUpdate, be
 		}
 	}
 	return s.logLevels(), resultErr
+}
+
+// executionSettings 返回同一配置快照中的采集开关和保留天数。
+func (s *Service) executionSettings() map[string]any {
+	current := s.opt.Settings.Settings()
+	return map[string]any{
+		"capture_context": current.Capture.Context, "capture_response": current.Capture.Response, "capture_tools": current.Capture.Tools,
+		"execution_max_age_days": current.Retention.Execution, "body_max_age_days": current.Retention.Body, "preview_max_age_days": current.Retention.Preview,
+	}
+}
+
+// updateExecutionSettings 仅更新提交的字段；采集即时生效，保留期在重启后生效。
+func (s *Service) updateExecutionSettings(w http.ResponseWriter, r *http.Request) {
+	// 1. 以返回字段为白名单，拒绝空值和非正整数天数。
+	var patch map[string]json.RawMessage
+	if err := decode(r, &patch); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if len(patch) == 0 {
+		respond(w, nil, invalid("at least one execution setting is required"))
+		return
+	}
+	fields := s.executionSettings()
+	for key, raw := range patch {
+		switch fields[key].(type) {
+		case bool:
+			var value *bool
+			if json.Unmarshal(raw, &value) != nil || value == nil {
+				respond(w, nil, invalid(key+" must be a boolean"))
+				return
+			}
+		case int:
+			var days int
+			if json.Unmarshal(raw, &days) != nil || days <= 0 {
+				respond(w, nil, invalid(key+" must be a positive integer"))
+				return
+			}
+		default:
+			respond(w, nil, invalid("unknown execution setting: "+key))
+			return
+		}
+	}
+
+	// 2. 一次写入全部变更，返回提交后的完整设置。
+	s.logs.Lock()
+	defer s.logs.Unlock()
+	err := s.opt.Settings.Update(func(doc *settings.Document) error {
+		for key, value := range patch {
+			if err := doc.Set([]string{"log", key}, value); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	respond(w, s.executionSettings(), err)
 }

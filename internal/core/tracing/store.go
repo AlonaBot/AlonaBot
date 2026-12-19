@@ -53,6 +53,7 @@ type mutation struct {
 // Store 独立保存调用追踪，业务只接触内存队列。
 type Store struct {
 	options      logging.FileOptions
+	retention    Retention
 	logRoot      *os.Root
 	db           *gorm.DB
 	reader       *gorm.DB
@@ -80,7 +81,7 @@ type Store struct {
 }
 
 // Open 验证或创建追踪库，标记上次中断并开始回放保留日志。
-func Open(options logging.FileOptions, report func(error)) (_ *Store, failure error) {
+func Open(options logging.FileOptions, retention Retention, report func(error)) (_ *Store, failure error) {
 	if err := os.MkdirAll(options.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create trace directory: %w", err)
 	}
@@ -115,7 +116,7 @@ func Open(options logging.FileOptions, report func(error)) (_ *Store, failure er
 		connection, _ := db.DB()
 		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
 	}
-	s := &Store{options: options, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{options: options, retention: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
 		readConnection, _ := reader.DB()
@@ -372,7 +373,7 @@ func (s *Store) reconcile() error {
 	return s.write(batch)
 }
 
-// Wake 合并日志追加和轮转通知，文件内容不进入队列。
+// Wake 合并执行记录写入、分批清理及日志追加和轮转通知，文件内容不进入队列。
 func (s *Store) Wake() {
 	s.fileNotices.Add(1)
 	select {

@@ -86,9 +86,9 @@ func defaultFields(object *node, path string) map[string]any {
 		if name == "sleep.mode" {
 			declaration["options"] = []string{"always_on", "component_idle"}
 		}
-		if name == "reply.forward_threshold" || name == "log.file.max_age_days" {
+		if name == "reply.forward_threshold" || strings.HasSuffix(name, "max_age_days") {
 			min := 0
-			if name == "log.file.max_age_days" {
+			if name != "reply.forward_threshold" {
 				min = 1
 			}
 			declaration["slider"] = map[string]any{"min": min, "max": json.Number("9223372036854775807")}
