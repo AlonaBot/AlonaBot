@@ -253,7 +253,7 @@ type Instance[T any] struct {
 //		return err
 //	}
 //	for _, instance := range instances {
-//		c.Logger().Info("reminder schedule", "key", instance.Key, "next", instance.NextAt)
+//		slog.Info("reminder schedule", "key", instance.Key, "next", instance.NextAt)
 //	}
 //
 // Each instance carries its original args and trigger. A page or decode

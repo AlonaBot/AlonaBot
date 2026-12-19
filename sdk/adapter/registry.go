@@ -154,21 +154,6 @@ func (r *Registry[I]) WithCombinations(rules ...message.CombinationRule) *Regist
 	return r
 }
 
-// WithCapabilities adds explicit platform capability declarations.
-//
-//	registry.WithCapabilities(message.Capability{Name: "shop.orders", Version: 1, Supported: true})
-//
-// An explicit declaration for a derived capability must agree with its version and support status.
-func (r *Registry[I]) WithCapabilities(capabilities ...message.Capability) *Registry[I] {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, capability := range capabilities {
-		capability.TextLimit = cloneLimit(capability.TextLimit)
-		r.descriptor.Capabilities = append(r.descriptor.Capabilities, capability)
-	}
-	return r
-}
-
 // WithCheck sets the callback that tests a chain's platform-specific composition.
 //
 //	registry.WithCheck((*ShopInstance).CheckMessage)

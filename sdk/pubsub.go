@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"sync"
 	"unicode/utf8"
@@ -170,7 +171,8 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 
 	// 2. Invoke the callback with the subscriber's identity and lifetime, without an actor, default target or parent call.
 	ctx, cancel := context.WithCancel(a.lifetime)
-	defer enterComponentLog(ctx)()
+	ctx, leave := enterComponentLog(ctx)
+	defer leave()
 	c := &invocation{plugin: sub.Plugin, subID: sub.SubID, ctx: ctx, inbound: &wire.Inbound{Target: env.GetTarget()}}
 	c.freezeProfile(nil)
 	bindServiceContext(c)
@@ -179,11 +181,11 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 		c.active.Store(false)
 		cancel()
 		if p := recover(); p != nil {
-			c.Logger().Error("subscription callback panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			slog.Error("subscription callback panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 		}
 	}()
 	if err := sub.Invoke(&SubscriptionContext{c.messages()}, ev.GetPayload()); err != nil {
-		c.Logger().Error("subscription callback returned an error", "error", err)
+		slog.Error("subscription callback returned an error", "error", err)
 	}
 }
 
@@ -193,14 +195,14 @@ func invokeSubscription(a *activation, routes map[string]subscriptionRoute, deli
 //
 //	ticketsChanged := pubsub.Topic[TicketStatus]("tickets-changed")
 //	p.Subscribe(ticketsChanged).Handle(func(c *sdk.SubscriptionContext, status TicketStatus) error {
-//		c.Logger().Info("A ticket changed.", "status", status.Status)
+//		slog.Info("A ticket changed.", "status", status.Status)
 //		return nil
 //	})
 //
 // Give a second subscriber on the same topic its own route ID.
 //
 //	p.Subscribe(ticketsChanged).ID("audit-ticket-changes").Handle(func(c *sdk.SubscriptionContext, status TicketStatus) error {
-//		c.Logger().Info("ticket changed", "status", status.Status)
+//		slog.Info("ticket changed", "status", status.Status)
 //		return nil
 //	})
 //
@@ -224,7 +226,7 @@ func (p *Plugin) Subscribe[T any](topic pubsub.Event[T]) *subscriptionBuilder[T]
 //
 //	notes := pubsub.Topic[Note]("notes")
 //	sub.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
-//		c.Logger().Info("A note arrived.", "note", note)
+//		slog.Info("A note arrived.", "note", note)
 //		return nil
 //	})
 //
@@ -272,7 +274,7 @@ func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscri
 		}, Invoke: func(c *SubscriptionContext, payload []byte) error {
 			var input T
 			if err := json.Unmarshal(payload, &input); err != nil {
-				c.Logger().Warn("decode bus event payload failed", "error", err)
+				slog.Warn("decode bus event payload failed", "error", err)
 				return nil
 			}
 			return handler(c, input)
@@ -286,7 +288,7 @@ func registerSubscription[T any](scope *pluginScope, e pubsub.Event[T]) *subscri
 //
 //	notes := pubsub.Topic[Note]("notes")
 //	p.Subscribe(notes).ID("log-notes").Handle(func(c *sdk.SubscriptionContext, note Note) error {
-//		c.Logger().Info("A note arrived.", "note", note)
+//		slog.Info("A note arrived.", "note", note)
 //		return nil
 //	})
 //
@@ -305,7 +307,7 @@ func (s *subscriptionBuilder[T]) ID(routeID string) *subscriptionBuilder[T] {
 //
 //	notes := pubsub.Topic[Note]("notes")
 //	p.Subscribe(notes).Handle(func(c *sdk.SubscriptionContext, note Note) error {
-//		c.Logger().Info("A note arrived.", "note", note)
+//		slog.Info("A note arrived.", "note", note)
 //		return nil
 //	})
 //

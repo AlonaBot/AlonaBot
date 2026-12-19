@@ -234,8 +234,8 @@ func registerLoopEvents(r *sdk.Plugin) {
 // registerLoopCommands 让扩展事件误入命令层时留下可观察记录。
 func registerLoopCommands(r *sdk.Plugin) {
 	if os.Getenv(helperEnv) == "names-plugin" {
-		r.Command("echo").Alias("e").Args("value").Handle(func(c *sdk.CommandContext, value string) error {
-			return observe("cmd.echo:"+value, c, nil)
+		r.Command("echo").Alias("e").Handle(func(c *sdk.CommandContext, args struct{ Value string }) error {
+			return observe("cmd.echo:"+args.Value, c, nil)
 		})
 		return
 	}
@@ -420,7 +420,7 @@ func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 			return loopMediaCheck(i, ctx, to, chain)
 		})
 	if os.Getenv(helperEnv) == "stream-adapter" {
-		r.WithCapabilities(streamCapabilities()[0])
+		r.Support(message.StandardText.Key(), sdkadapter.FormatPolicy{TextLimit: streamCapabilities()[0].TextLimit})
 	}
 	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
 		r.Actions(loopEcho.HandleResult(func(i I, ctx context.Context, target sdkadapter.ChatTarget, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {

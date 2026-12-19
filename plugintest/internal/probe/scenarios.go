@@ -60,8 +60,8 @@ func registerScenarios(p *sdk.Plugin) {
 		_, err := c.SendTo(args.Session, message.Text(args.Text))
 		return err
 	})
-	p.Command("remind").Args("key", "text").Handle(func(c *sdk.CommandContext, key, text string) error {
-		_, err := task.At(c, time.Now().Add(scheduleInterval), TaskArgs{Session: c.Session(), Text: text}, taskapi.Key(key))
+	p.Command("remind").Handle(func(c *sdk.CommandContext, args struct{ Key, Text string }) error {
+		_, err := task.At(c, time.Now().Add(scheduleInterval), TaskArgs{Session: c.Session(), Text: args.Text}, taskapi.Key(args.Key))
 		return err
 	})
 	p.Command("tasks").Handle(func(c *sdk.CommandContext) error {

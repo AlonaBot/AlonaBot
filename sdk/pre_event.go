@@ -43,7 +43,7 @@ type preEventCallback[P, R, O, A any] interface {
 // Observe an event that has no rewrite callback.
 //
 //	p.PreEvent(event.MessageDeleted).Handle(func(c *sdk.PreEventContext, e *message.DeletedPayload) error {
-//		c.Logger().Info("messages deleted", "count", len(e.PlatformMessageIDs))
+//		slog.Info("messages deleted", "count", len(e.PlatformMessageIDs))
 //		return nil
 //	})
 //

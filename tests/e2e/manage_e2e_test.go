@@ -1612,7 +1612,7 @@ func New() *sdk.Plugin {
  var calls atomic.Int64
  p.HTTP("GET", "/calls").Handle(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){if err:=json.NewEncoder(w).Encode(calls.Load());err!=nil{slog.Error("write calls failed","error",err)}}))
  p.Command("inspect").Handle(func(c *sdk.CommandContext)(message.Content,error){return message.Chain{message.Text(fmt.Sprintf("admin=%t",c.Has(permission.Admin)))},nil})
- p.Command("number").Args("n").Handle(func(*sdk.CommandContext,int64)error{return nil})
+ p.Command("number").Handle(func(*sdk.CommandContext,struct{N int64})error{return nil})
  for _,entry:=range []struct{name string; effect tool.Effect}{{"read",tool.ReadOnly},{"write",tool.Write},{"remove",tool.Destructive},{"unknown",tool.Unspecified}}{
   register(p,entry.name,entry.effect,
    func(*sdk.ToolContext,argumentsAlias)(argumentsAlias,error){calls.Add(1);return argumentsAlias{},nil})
@@ -1645,9 +1645,9 @@ import (
 type toolResult struct { Code,Error,Result string; Tools []tool.Info }
 func New()*sdk.Plugin{
  p:=sdk.NewPlugin();var mu sync.Mutex;results:=[]toolResult{}
- p.Command("tools").Args("action").Handle(func(c *sdk.CommandContext,action string)error{
+ p.Command("tools").Handle(func(c *sdk.CommandContext,args struct{Action string})error{
   var out toolResult;var err error
-  switch action {case "list":out.Tools,err=tool.List(c.Context());case "invoke":var result json.RawMessage;result,err=tool.Invoke(c.Context(),"commands/read",json.RawMessage("{}"));out.Result=string(result)}
+  switch args.Action {case "list":out.Tools,err=tool.List(c);case "invoke":var result json.RawMessage;result,err=tool.Invoke(c,"commands/read",json.RawMessage("{}"));out.Result=string(result)}
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
  })

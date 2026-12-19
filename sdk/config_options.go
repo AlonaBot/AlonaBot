@@ -90,7 +90,7 @@ func registerConfigOptions(scope *pluginScope, serviceName string, fn func(conte
 			}
 			page, err := func() (options.Page, error) {
 				defer finish()
-				return fn(c.Context(), q)
+				return fn(c, q)
 			}()
 			if err != nil {
 				return nil, err

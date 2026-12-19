@@ -467,7 +467,7 @@ func (r *Plugin) Group(name string) *CommandGroup { return r.scope.commands.Grou
 // Bind positional arguments and return the reply to the SDK.
 //
 //	// "/repeat ha 3" replies "hahaha".
-//	p.Command("repeat").Args("word", "count").
+//	p.Command("repeat").
 //		Handle(func(c *sdk.CommandContext, word string, count int) (message.Content, error) {
 //			if count < 1 || count > 5 {
 //				return nil, errcode.InvalidArgument.New("count must be between 1 and 5")
@@ -493,9 +493,12 @@ func (r *Plugin) Group(name string) *CommandGroup { return r.scope.commands.Grou
 // and restrict it to Core administrators.
 //
 //	// "/ann The server restarts at noon." passes the whole sentence as text.
-//	p.Command("announce").Alias("ann").Args("text").RawTail().
-//		Permission(permission.Admin).Handle(func(c *sdk.CommandContext, text string) error {
-//			return c.Reply(text)
+//
+//	type Announcement struct { Text string `arg:"text,raw"` }
+//
+//	p.Command("announce").Alias("ann").
+//		Permission(permission.Admin).Handle(func(c *sdk.CommandContext, args Announcement) error {
+//			return c.Reply(args.Text)
 //		})
 //
 // Each element of path is one case-sensitive word. The leading "/" is the command
@@ -617,7 +620,7 @@ func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 // Log that dispatch reached the Raw stage.
 //
 //	p.Raw().Handle(func(c *sdk.MessageContext) error {
-//		c.Logger().Info("message reached the Raw stage", "session", c.Session())
+//		slog.Info("message reached the Raw stage", "session", c.Session())
 //		return nil
 //	})
 //
@@ -686,7 +689,7 @@ func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 // Run your weekly maintenance handler on the default UTC schedule.
 //
 //	p.Cron("archive", "0 2 * * 1").Handle(func(c *sdk.TaskContext) error {
-//		c.Logger().Info("The weekly archive task started.")
+//		slog.Info("The weekly archive task started.")
 //		return nil
 //	})
 //

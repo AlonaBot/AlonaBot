@@ -58,18 +58,9 @@ type CommandGroup struct {
 type routeOptions struct {
 	aliases    [][]string
 	priority   int32
-	names      []string
-	argsSet    bool // distinguishes omitted Args from explicit Args(), which struct arguments reject
-	optional   []optionalArgument
-	raw        bool
 	usageMode  pb.UsageMode
 	usageKey   string
 	ignoreCase bool
-}
-
-type optionalArgument struct {
-	name     string
-	defaults []string
 }
 
 // Group returns a child group with one more command path component.
@@ -184,24 +175,6 @@ func (b *commandBuilder) Alias(path ...string) *commandBuilder {
 	b.options.aliases = append(b.options.aliases, slices.Clone(path))
 	return b
 }
-
-// Args replaces the positional parameter names.
-func (b *commandBuilder) Args(names ...string) *commandBuilder {
-	b.touch()
-	b.options.names = slices.Clone(names)
-	b.options.argsSet = true
-	return b
-}
-
-// Optional records an optional parameter and its optional string default.
-func (b *commandBuilder) Optional(name string, def ...string) *commandBuilder {
-	b.touch()
-	b.options.optional = append(b.options.optional, optionalArgument{name: name, defaults: slices.Clone(def)})
-	return b
-}
-
-// RawTail keeps the final parameter's input text unparsed.
-func (b *commandBuilder) RawTail() *commandBuilder { b.touch(); b.options.raw = true; return b }
 
 // Description records the English description. An empty string clears it.
 func (b *commandBuilder) Description(text string) *commandBuilder {
@@ -347,62 +320,20 @@ func (r *CommandGroup) register(c command, options routeOptions) {
 	c.Aliases, c.Priority = options.aliases, options.priority
 	spec := proto.Clone(c.spec).(*pb.CommandSpec)
 	c.spec = spec
-	if structure != nil && (options.argsSet || len(options.optional) != 0 || options.raw) {
-		r.errs = append(r.errs, invalidCommand("command %q uses struct parameters with Args, Optional or RawTail", commandRouteID(c)))
-		return
-	}
 	spec.Path, spec.HandlerMode = c.Path, mode
 	spec.UsageMode, spec.UsageKey, spec.IgnoreCase = options.usageMode, options.usageKey, options.ignoreCase
 	spec.Params = params
-	if pathCommand && !options.argsSet && structure == nil {
-		options.names = handlerParamNames(r.plugin.binding.Resources, c.Handler)
-	}
-	if options.argsSet && len(options.names) != len(params) {
-		r.errs = append(r.errs, invalidCommand("command %q has %d argument names for %d parameters", commandRouteID(c), len(options.names), len(params)))
-		return
-	}
-	if len(options.names) > len(params) {
-		r.errs = append(r.errs, invalidCommand("command %q has more argument names than parameters", commandRouteID(c)))
-		return
-	}
-	for i, name := range options.names {
-		if options.argsSet || name != "" {
-			spec.Params[i].Name = name
-		}
-	}
-	for _, optional := range options.optional {
-		if len(optional.defaults) > 1 {
-			r.errs = append(r.errs, invalidCommand("parameter %q has more than one default", optional.name))
+	if pathCommand && structure == nil {
+		names := handlerParamNames(r.plugin.binding.Resources, c.Handler)
+		if len(names) > len(params) {
+			r.errs = append(r.errs, invalidCommand("command %q has more argument names than parameters", commandRouteID(c)))
 			return
 		}
-		found := false
-		for _, param := range spec.Params {
-			if param.Name != optional.name {
-				continue
-			}
-			found = true
-			param.Required = false
-			param.DefaultValue = nil
-			if len(optional.defaults) == 1 {
-				value := optional.defaults[0]
-				param.DefaultValue = &value
+		for i, name := range names {
+			if name != "" {
+				spec.Params[i].Name = name
 			}
 		}
-		if !found {
-			if r.plugin.binding.Resources.InferSchemas && !options.argsSet {
-				r.errs = append(r.errs, invalidCommand("command %q has no inferred parameter %q; declare names with .Args(...)", commandRouteID(c), optional.name))
-				return
-			}
-			r.errs = append(r.errs, invalidCommand("command %q has no parameter %q", commandRouteID(c), optional.name))
-			return
-		}
-	}
-	if options.raw {
-		if len(spec.Params) == 0 {
-			r.errs = append(r.errs, invalidCommand("command %q has no parameter for RawTail", commandRouteID(c)))
-			return
-		}
-		spec.Params[len(spec.Params)-1].Raw = true
 	}
 	for _, path := range c.Aliases {
 		spec.Aliases = append(spec.Aliases, &pb.CommandAlias{Path: path})
@@ -522,7 +453,7 @@ type scheduleBuilder struct {
 // Timezone sets the IANA time zone for the cron expression. An empty name uses UTC.
 //
 //	p.Cron("morning", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
-//		c.Logger().Info("The morning task started.")
+//		slog.Info("The morning task started.")
 //		return nil
 //	})
 func (b *CronBuilder) Timezone(name string) *CronBuilder {
@@ -537,7 +468,7 @@ func (b *CronBuilder) Timezone(name string) *CronBuilder {
 // Handle registers the handler for each scheduled trigger.
 //
 //	p.Every("cleanup", time.Hour).Handle(func(c *sdk.TaskContext) error {
-//		c.Logger().Info("Cleanup started.")
+//		slog.Info("Cleanup started.")
 //		return nil
 //	})
 //

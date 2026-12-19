@@ -21,7 +21,7 @@ import (
 //	if err != nil {
 //		return err
 //	}
-//	c.Logger().Debug("received images", "count", len(images))
+//	slog.Debug("received images", "count", len(images))
 //
 // Read quoted content when the reference has an available snapshot.
 //
@@ -31,7 +31,7 @@ import (
 //	}
 //	for _, quote := range quotes {
 //		if quote.Snapshot != nil {
-//			c.Logger().Debug("quoted segments", "count", len(quote.Snapshot.Chain))
+//			slog.Debug("quoted segments", "count", len(quote.Snapshot.Chain))
 //		}
 //	}
 //

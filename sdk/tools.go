@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"slices"
 
@@ -104,7 +105,7 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 	defer func() {
 		finish()
 		if p := recover(); p != nil {
-			c.Logger().Error("tool handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			slog.Error("tool handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "tool panicked")
 		}
 	}()

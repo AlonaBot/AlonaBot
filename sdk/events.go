@@ -3,6 +3,7 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ const commandRoutePrefix = "cmd."
 type eventRoute struct {
 	RouteID       string
 	EventType     event.Type
-	invoke        func(*invocation, string) error
+	invoke        func(*invocation) error
 	permission    permissionapi.Permission
 	rules         []Rule
 	filter        *event.MessageFilter
@@ -66,7 +67,7 @@ func (b *eventBuilder) touch() {
 }
 
 // handle installs the dispatch entry and verifies that it belongs to the active builder.
-func (b *eventBuilder) handle(invoke func(*invocation, string) error, continuation bool) {
+func (b *eventBuilder) handle(invoke func(*invocation) error, continuation bool) {
 	b.plugin.checkRegistration()
 	b.handles++
 	b.afterHandle = b.afterHandle || b.route.continuation != continuation
@@ -113,7 +114,7 @@ func (b *eventSettings[Self]) Priority(priority int32) Self {
 //
 //	p.OnAccount(event.BotOnline).Rule(rule.FromAdapterIDs("telegram")).
 //		Handle(func(c *sdk.AccountContext) error {
-//			c.Logger().Info("The bot is online.", "instance", c.Instance())
+//			slog.Info("The bot is online.", "instance", c.Instance())
 //			return nil
 //		})
 func (b *eventSettings[Self]) Rule(rules ...Rule) Self {
@@ -250,7 +251,7 @@ func newAccountEventBuilder[P any](state *eventBuilder) *accountEventBuilder[P] 
 // Handle registers an account callback with or without a payload argument.
 //
 //	p.OnAccount(event.BotOnline).Handle(func(c *sdk.AccountContext) error {
-//		c.Logger().Info("The bot is online", "instance", c.Instance())
+//		slog.Info("The bot is online", "instance", c.Instance())
 //		return nil
 //	})
 //
@@ -263,16 +264,16 @@ func (b *accountEventBuilder[P]) Handle[H eventCallback[*AccountContext, P]](h H
 func bindEventHandler[C eventRouteContext, P any, H eventCallback[C, P]](state *eventBuilder, h H) {
 	var context C
 	_, continuation := any(context).(*ContinuationContext)
-	var invoke func(*invocation, string) error
+	var invoke func(*invocation) error
 	switch {
 	case h == nil:
 	case reflect.TypeFor[H]().NumIn() == 1:
 		handler := reflect.ValueOf(h).Convert(reflect.TypeFor[func(C) error]()).Interface().(func(C) error)
 		decl := state.route.EventType
-		invoke = func(c *invocation, _ string) error {
+		invoke = func(c *invocation) error {
 			// Context-only extension handlers historically inspect the raw event themselves.
 			if !decl.IsAdapter() && !matchesStandardPayload(c.Event().Payload, decl) {
-				return logEventPayloadMismatch(c)
+				return logEventPayloadMismatch()
 			}
 			return handler(eventCallbackContext[C](c))
 		}
@@ -299,27 +300,27 @@ func eventCallbackContext[C eventRouteContext](c *invocation) C {
 }
 
 // bindEventPayload decodes the declared payload and preserves existing mismatch handling.
-func bindEventPayload[C eventRouteContext, P any](decl event.Type, handler func(C, P) error) func(*invocation, string) error {
-	return func(c *invocation, routeID string) error {
+func bindEventPayload[C eventRouteContext, P any](decl event.Type, handler func(C, P) error) func(*invocation) error {
+	return func(c *invocation) error {
 		payload := c.Event().Payload
 		if !decl.IsAdapter() {
 			if !matchesStandardPayload(payload, decl) {
-				return logEventPayloadMismatch(c)
+				return logEventPayloadMismatch()
 			}
 			return handler(eventCallbackContext[C](c), any(payload).(P))
 		}
 
 		raw, ok := payload.(*message.AdapterEventPayload)
 		if !ok {
-			return logEventPayloadMismatch(c)
+			return logEventPayloadMismatch()
 		}
 		if raw.Version != decl.Version() {
-			c.Logger().Warn("adapter event version mismatch", "route_id", routeID, "version", raw.Version, "expected_version", decl.Version())
+			slog.Warn("adapter event version mismatch", "version", raw.Version, "expected_version", decl.Version())
 			return nil
 		}
 		decoded, err := decodeAdapterPayload[P](decl, raw.PayloadJSON)
 		if err != nil {
-			c.Logger().Warn("decode adapter event", "route_id", routeID, "event_type", decl.Name(), "error_type", fmt.Sprintf("%T", err))
+			slog.Warn("decode adapter event", "event_type", decl.Name(), "error_type", fmt.Sprintf("%T", err))
 			return nil
 		}
 		return handler(eventCallbackContext[C](c), decoded)
@@ -338,8 +339,8 @@ func decodeAdapterPayload[P any](declaration event.Type, raw string) (P, error) 
 }
 
 // logEventPayloadMismatch reports that Core delivered a payload of the wrong type.
-func logEventPayloadMismatch(c *invocation) error {
-	c.Logger().Error("event payload type mismatch")
+func logEventPayloadMismatch() error {
+	slog.Error("event payload type mismatch")
 	return errcode.Internal.New("event payload type mismatch")
 }
 
@@ -430,7 +431,7 @@ func commandRouteID(command command) string {
 // Read the payload of each new message that reaches event dispatch.
 //
 //	p.OnMessage().Handle(func(c *sdk.MessageContext, e *message.CreatedPayload) error {
-//		c.Logger().Debug("received message", "segments", len(e.Chain))
+//		slog.Debug("received message", "segments", len(e.Chain))
 //		return nil
 //	})
 //
@@ -474,7 +475,7 @@ func (s *SubPlugin) OnMessage() *MessageBuilder {
 // Record the instance when an account goes online.
 //
 //	p.OnAccount(event.BotOnline).Handle(func(c *sdk.AccountContext) error {
-//		c.Logger().Info("account is online", "instance", c.Instance())
+//		slog.Info("account is online", "instance", c.Instance())
 //		return nil
 //	})
 //
@@ -482,7 +483,7 @@ func (s *SubPlugin) OnMessage() *MessageBuilder {
 //
 //	p.OnAccount(event.BotOnline).ID("login-metadata").
 //		Handle(func(c *sdk.AccountContext, e *message.BotOnlinePayload) error {
-//			c.Logger().Info("The bot is online.", "account", e.AccountID)
+//			slog.Info("The bot is online.", "account", e.AccountID)
 //			return nil
 //		})
 //
@@ -496,7 +497,7 @@ func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuild
 // OnAccount starts an account event route in the subplugin's configuration scope.
 //
 //	sub.OnAccount(event.BotOffline).Handle(func(c *sdk.AccountContext) error {
-//		c.Logger().Info("The bot is offline.", "instance", c.Instance())
+//		slog.Info("The bot is offline.", "instance", c.Instance())
 //		return nil
 //	})
 //

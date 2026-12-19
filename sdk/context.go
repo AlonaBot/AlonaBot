@@ -2,8 +2,6 @@ package sdk
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/config"
@@ -29,7 +27,12 @@ type incomingText struct{ source *invocation }
 // incomingMessage adds message reads to contexts that can access the incoming event.
 type incomingMessage struct{ incomingText }
 
-type messageContext struct{ callContext }
+type messageContext struct {
+	callContext
+	actionCall
+}
+
+type actionCall = registry.ActionCall
 
 type conversationContext struct {
 	messageContext
@@ -168,27 +171,17 @@ var (
 	_ context.Context = (*ContinuationContext)(nil)
 )
 
-// Context returns the call's context, including its component and parent call.
-func (c callContext) Context() context.Context { return c.call.ctx }
-
 // Deadline returns the call's deadline and whether one is set.
-func (c callContext) Deadline() (time.Time, bool) { return c.Context().Deadline() }
+func (c callContext) Deadline() (time.Time, bool) { return c.call.ctx.Deadline() }
 
 // Done returns the channel closed when the call's context ends.
-func (c callContext) Done() <-chan struct{} { return c.Context().Done() }
+func (c callContext) Done() <-chan struct{} { return c.call.ctx.Done() }
 
 // Err reports why the call's context ended, or returns nil while it is active.
-func (c callContext) Err() error { return c.Context().Err() }
+func (c callContext) Err() error { return c.call.ctx.Err() }
 
 // Value returns the value associated with key in the call's context.
-func (c callContext) Value(key any) any { return c.Context().Value(key) }
-
-// Logger returns the component logger with this call's trace, route and call ID.
-//
-// See [Logging].
-//
-// [Logging]: https://alonabot.github.io/en/docs/tutorial/messages#logging
-func (c callContext) Logger() *slog.Logger { return c.call.Logger() }
+func (c callContext) Value(key any) any { return c.call.ctx.Value(key) }
 
 // Config returns the plugin configuration snapshot for this call.
 //
@@ -233,7 +226,7 @@ func (c callContext) T(key string, args ...any) string { return c.call.T(key, ar
 //	if err != nil {
 //		return err
 //	}
-//	c.Logger().Info("report delivered", "refs", receipt.Refs())
+//	slog.Info("report delivered", "refs", receipt.Refs())
 //
 // sid must be a chat SID, such as "mybot:group:42". Pass at most one options
 // value. An invalid SID or excess options returns [errcode.InvalidArgument].
@@ -288,30 +281,6 @@ func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult
 // [Edit and delete]: https://alonabot.github.io/en/docs/advanced/media#edit-and-delete
 func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
-}
-
-// CallAction executes a platform action for a chat or adapter account.
-//
-// Call the adapter's declared chat action with an explicit chat target.
-//
-//	body, err := c.CallAction("mybot:group:42", "example.rename_chat", 1, map[string]string{"title": "Support"})
-//	if err != nil {
-//		return err
-//	}
-//	c.Logger().Debug("rename result", "bytes", len(body))
-//
-// Call the adapter's declared account action on the current handler's account.
-//
-//	body, err := c.CallAction("", "example.account_status", 1, struct{}{})
-//	if err != nil {
-//		return err
-//	}
-//	c.Logger().Debug("account status result", "bytes", len(body))
-//
-// See [AdapterClient.CallAction] for how to choose a target, qualify the name,
-// and handle a result returned alongside a platform error.
-func (c messageContext) CallAction(to, name string, version uint32, params any) (json.RawMessage, error) {
-	return c.call.platformAction(to, name, version, params)
 }
 
 // Reply sends text and optional segments to the default chat using its reply settings.
@@ -624,7 +593,9 @@ func (c *ContinuationContext) Wait(timeout time.Duration) (*ContinuationContext,
 func (c outboundContext) EditingRef() string { return c.call.editingRef() }
 
 // messages builds a message context that shares this invocation's state.
-func (c *invocation) messages() messageContext { return messageContext{callContext{c}} }
+func (c *invocation) messages() messageContext {
+	return messageContext{callContext{c}, c.platformAction}
+}
 
 // conversation adds the trusted chat view to message and call operations.
 func (c *invocation) conversation() conversationContext {

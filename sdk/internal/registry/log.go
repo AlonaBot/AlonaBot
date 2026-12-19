@@ -14,11 +14,6 @@ func BindLogger(ctx context.Context, logger *slog.Logger) *slog.Logger {
 	return slog.New(&boundLogHandler{Handler: logger.Handler(), bind: func(context.Context) context.Context { return ctx }})
 }
 
-// BindCallLogger keeps the call encoded in the logger's attributes and preserves the supplied context for the host.
-func BindCallLogger(logger *slog.Logger) *slog.Logger {
-	return slog.New(&boundLogHandler{Handler: logger.Handler(), bind: logscope.WithBoundCall})
-}
-
 // boundLogHandler applies the same context binding to filtering and delivery.
 type boundLogHandler struct {
 	slog.Handler
@@ -104,11 +99,7 @@ func (h *callLogHandler) Handle(ctx context.Context, record slog.Record) error {
 			ctx = active
 		}
 	}
-	var trace string
-	var call uint64
-	if !logscope.HasBoundCall(ctx) {
-		trace, call = wire.CallLog(ctx)
-	}
+	trace, call := wire.CallLog(ctx)
 	if call != 0 && len(h.bindings) != 0 {
 		target = target.WithAttrs([]slog.Attr{slog.Uint64(wire.LogCallIDKey, call)})
 	}
@@ -117,6 +108,12 @@ func (h *callLogHandler) Handle(ctx context.Context, record slog.Record) error {
 	}
 	if call != 0 {
 		record.AddAttrs(slog.String("trace_id", trace), slog.Uint64("call_id", call))
+		if route, ok := ctx.Value(LogRoute{}).(LogRoute); ok {
+			record.AddAttrs(slog.String("route_id", route.ID))
+			if route.SubPlugin != "" {
+				record.AddAttrs(slog.String("sub_plugin", route.SubPlugin))
+			}
+		}
 	}
 	return target.Handle(ctx, record)
 }
@@ -155,3 +152,6 @@ func InProcessHandler(ctx context.Context) slog.Handler {
 	}
 	return s.Log
 }
+
+// LogRoute identifies the registered callback and its owning subplugin.
+type LogRoute struct{ ID, SubPlugin string }

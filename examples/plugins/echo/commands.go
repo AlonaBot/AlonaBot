@@ -52,9 +52,9 @@ func registerCommands(p *sdk.Plugin) {
 	book := &notebook{}
 
 	// 1. 登记命令和文本路由，发布命令将当前笔记列表发到总线。
-	p.Command("echo").Menu().Args("text").Optional("text", "echo").RawTail().Handle(echoText)
+	p.Command("echo").Menu().Handle(echoText)
 	notes := p.Sub("notebook").Permission(permissionapi.User).Group("note")
-	notes.Command("add").Alias("n", "add").Args("text").RawTail().Handle(book.add)
+	notes.Command("add").Alias("n", "add").Handle(book.add)
 	notes.Command("list").Alias("n", "list").Handle(book.list)
 	notes.Command("publish").Handle(func(c *sdk.CommandContext) error {
 		_, err := notesPublished.Publish(c, book.copyNotes())
@@ -89,13 +89,20 @@ func registerCommands(p *sdk.Plugin) {
 	})
 }
 
+type echoArgs struct {
+	Text string `arg:"text,raw" default:"echo"`
+}
+type noteArgs struct {
+	Text string `arg:"text,raw"`
+}
+
 // echoText 用当前命令的默认会话回复传入的文本。
-func echoText(c *sdk.CommandContext, text string) error { return c.Reply(text) }
+func echoText(c *sdk.CommandContext, args echoArgs) error { return c.Reply(args.Text) }
 
 // add 追加一条笔记并回复确认，即使回复失败也保留笔记。
-func (b *notebook) add(c *sdk.CommandContext, text string) error {
+func (b *notebook) add(c *sdk.CommandContext, args noteArgs) error {
 	b.mu.Lock()
-	b.notes = append(b.notes, text)
+	b.notes = append(b.notes, args.Text)
 	b.mu.Unlock()
 	return c.Reply(c.T("echo.added"))
 }

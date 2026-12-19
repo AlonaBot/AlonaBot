@@ -17,11 +17,11 @@ Telegram 配置与 echo/media 共用启动命令见 [media 示例](../media/READ
 
 ### `/echo hello world`
 
-`p.Command(...).Args(...).Optional(...).RawTail().Handle(echoText)` 显式绑定包级函数，使用 `c.Reply`；省略文字时回复 `echo`。
+`p.Command(...).Handle(echoText)` 显式绑定包级函数，使用 `c.Reply`；省略文字时回复 `echo`。
 
 ### `/note add first  note`、`/n add second note`
 
-子插件 `notebook` 中的 `Group("note")`；位置参数 `RawTail` 保留内部空白，方法值绑定显式创建的 `notebook` 对象。
+子插件 `notebook` 中的 `Group("note")`；结构体字段标签 `arg:"text,raw"` 保留内部空白，方法值绑定显式创建的 `notebook` 对象。
 
 ### `/note list`、`/n list`
 

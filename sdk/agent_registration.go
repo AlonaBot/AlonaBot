@@ -49,7 +49,7 @@ func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
 //	p.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
-//		c.Logger().Info("The Agent run ended.", "run_id", out.Meta.RunID)
+//		slog.Info("The Agent run ended.", "run_id", out.Meta.RunID)
 //		return nil
 //	})
 //
@@ -63,7 +63,7 @@ func (p *Plugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Ob
 // AgentObserver starts registering a read-only Agent observer with a stable ID.
 //
 //	sub.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
-//		c.Logger().Info("The Agent run ended.", "run_id", out.Meta.RunID)
+//		slog.Info("The Agent run ended.", "run_id", out.Meta.RunID)
 //		return nil
 //	})
 //
@@ -115,7 +115,7 @@ func (b *agentHookBuilder[In, Out]) Optional() *agentHookBuilder[In, Out] {
 // Handle binds the typed callback for this hook or checker.
 //
 //	p.AgentHook(hook.BeforeRun, "initialize").Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
-//		c.Logger().Info("Agent run is starting", "run_id", in.Meta.RunID, "caller", c.Caller())
+//		slog.Info("Agent run is starting", "run_id", in.Meta.RunID, "caller", c.Caller())
 //		return hook.RunPatch{}, nil
 //	})
 //
@@ -156,7 +156,7 @@ func (b *agentObserverBuilder[In]) Optional() *agentObserverBuilder[In] {
 // Handle binds the callback. The Agent logs execution errors and continues to the next observer.
 //
 //	p.AgentObserver(hook.AfterRun, "audit").Handle(func(c *sdk.AgentHookContext, out hook.RunOutcome) error {
-//		c.Logger().Info("Agent run finished", "run_id", out.Meta.RunID, "history_written", out.HistoryWritten)
+//		slog.Info("Agent run finished", "run_id", out.Meta.RunID, "history_written", out.HistoryWritten)
 //		return nil
 //	})
 //

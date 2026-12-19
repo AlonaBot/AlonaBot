@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -24,9 +25,9 @@ func (n Namespace) AdapterID() string { return string(n) }
 func (n Namespace) Qualify(local string) string { return n.AdapterID() + "." + local }
 
 // Caller preserves the identity, cancellation and permissions of the original caller.
-type Caller interface {
-	CallAction(to, name string, version uint32, params any) (json.RawMessage, error)
-}
+type Caller interface{ registry.ActionCaller }
+
+type actionCall = registry.ActionCall
 
 // Client binds the platform prefix to the supplied caller.
 //
@@ -38,13 +39,13 @@ type Caller interface {
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
-func (n Namespace) Client(c Caller) Client { return Client{platform: n, caller: c} }
+func (n Namespace) Client(c Caller) Client { return Client{platform: n, caller: c}.To("") }
 
 // Client is a caller bound to a platform and an optional explicit target.
 type Client struct {
 	platform Namespace
 	caller   Caller
-	to       string
+	actionCall
 }
 
 // To returns a copy bound to a conversation SID or an instance name.
@@ -57,27 +58,18 @@ type Client struct {
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
-func (c Client) To(to string) Client { c.to = to; return c }
-
-// CallAction invokes a qualified name on this client's platform.
-//
-//	body, err := client.CallAction("", name, 1, params)
-//
-// An explicit to overrides [Client.To] for this call only. A mismatched
-// platform prefix returns [errcode.InvalidArgument] before delegation.
-// The underlying caller can return a partial body alongside an error.
-//
-// See [Declare and discover an action].
-//
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
-func (c Client) CallAction(to, name string, version uint32, params any) (json.RawMessage, error) {
-	if !strings.HasPrefix(name, string(c.platform)+".") {
-		return nil, errcode.InvalidArgument.New("action does not belong to the selected platform")
+func (c Client) To(to string) Client {
+	platform, caller := c.platform, c.caller
+	c.actionCall = func(target, name string, version uint32, params any) (json.RawMessage, error) {
+		if !strings.HasPrefix(name, string(platform)+".") {
+			return nil, errcode.InvalidArgument.New("action does not belong to the selected platform")
+		}
+		if target == "" {
+			target = to
+		}
+		return registry.DispatchAction(caller, target, name, version, params)
 	}
-	if to == "" {
-		to = c.to
-	}
-	return c.caller.CallAction(to, name, version, params)
+	return c
 }
 
 // ChatTarget retains the account's SID and topic without mixing them into platform parameters.

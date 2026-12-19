@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/internal/inproc"
-	"github.com/AlonaBot/AlonaBot/internal/logscope"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
@@ -346,7 +345,7 @@ func (h *bufferedHandler) Handle(ctx context.Context, r slog.Record) error {
 	attrs = appendGrouped(attrs, h.groups, live)
 	_, componentSource := inproc.LogHandler(ctx)
 	owner := coreOutput(ctx)
-	coreCall := isCore && componentSource == nil && !logscope.HasBoundCall(ctx) && (owner == nil || owner == h.output)
+	coreCall := isCore && componentSource == nil && (owner == nil || owner == h.output)
 	if coreCall {
 		if trace := wire.TraceID(ctx); trace != "" {
 			attrs = slices.DeleteFunc(attrs, func(a slog.Attr) bool { return a.Key == KeyTraceID })

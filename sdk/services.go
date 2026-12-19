@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -55,6 +56,7 @@ func collectServices(root *Plugin, reg *registration) error {
 			continue
 		}
 		r.Services = append(r.Services, route)
+		reg.subPlugins[route.Descriptor.GetRouteId()] = route.SubID
 	}
 
 	// 3. Validate the resulting descriptors with Core's REGISTER rules.
@@ -170,7 +172,7 @@ func invokeService(ctx context.Context, in *wire.Inbound, service serviceRoute, 
 	defer func() {
 		finish()
 		if p := recover(); p != nil {
-			c.Logger().Error("service handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			slog.Error("service handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "service panicked")
 		}
 		// A failed, panicked or canceled call drops the continuation it requested.
@@ -235,7 +237,7 @@ func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.Pa
 		if errors.As(err, &public) {
 			failure = dispatchError(pb.ErrorCode(public.Code), public.Message)
 		} else {
-			c.Logger().Error(message, "error", err)
+			slog.Error(message, "error", err)
 		}
 		response.Err = failure.Err
 		if encoded == nil {

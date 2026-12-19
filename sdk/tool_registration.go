@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -313,7 +314,7 @@ func prepareTool[In, Out any](plugin *Plugin, schemas map[string][]byte, subID s
 			return nil, errors.Join(handlerErr, fmt.Errorf("encode tool output: %w", err))
 		}
 		if err := registry.ValidateJSON(outputSchema, encoded); err != nil {
-			toolContext.Logger().Error("tool output schema validation failed", "schema_id", outputID)
+			slog.Error("tool output schema validation failed", "schema_id", outputID)
 			return nil, errors.Join(handlerErr, fmt.Errorf("%w: %w", errcode.Internal.New("invalid tool output"), err))
 		}
 		return encoded, handlerErr

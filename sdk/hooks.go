@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"runtime/debug"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -135,7 +136,7 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 //
 //	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, receipt *message.SendResult, _ error) error {
 //		if receipt != nil {
-//			c.Logger().Info("delivery receipt", "session", to, "refs", receipt.Refs())
+//			slog.Info("delivery receipt", "session", to, "refs", receipt.Refs())
 //		}
 //		return nil
 //	})
@@ -144,7 +145,7 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 //
 //	p.AfterSend().ID("delivery-metrics").Priority(-1).
 //		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
-//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
 //
@@ -158,7 +159,7 @@ func (p *Plugin) AfterSend() *AfterSendBuilder {
 // AfterSend starts an outgoing result hook in the subplugin's configuration scope.
 //
 //	sub.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
-//		c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//		slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //		return nil
 //	})
 //
@@ -176,7 +177,7 @@ var _ Builder[func(*AfterSendContext, string, *message.SendResult, error) error]
 //
 //	p.AfterSend().ID("observe").
 //		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
-//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
 func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
@@ -190,7 +191,7 @@ func (b *AfterSendBuilder) ID(routeID string) *AfterSendBuilder {
 //
 //	p.AfterSend().Priority(-1).
 //		Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
-//			c.Logger().Info("The delivery attempt finished.", "session", to, "error", sendErr)
+//			slog.Info("The delivery attempt finished.", "session", to, "error", sendErr)
 //			return nil
 //		})
 func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
@@ -203,7 +204,7 @@ func (b *AfterSendBuilder) Priority(p int32) *AfterSendBuilder {
 //
 //	p.AfterSend().Handle(func(c *sdk.AfterSendContext, to string, _ *message.SendResult, sendErr error) error {
 //		if sendErr != nil {
-//			c.Logger().Warn("The outgoing operation failed", "session", to, "error", sendErr)
+//			slog.Warn("The outgoing operation failed", "session", to, "error", sendErr)
 //		}
 //		return nil
 //	})
@@ -336,7 +337,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		c.propagationMu.Unlock()
 		cancel()
 		if p := recover(); p != nil {
-			c.Logger().Error("hook panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			slog.Error("hook panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response = dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "hook panicked")
 		}
 	}()
@@ -384,7 +385,7 @@ func invokeHook(ctx context.Context, in *wire.Inbound, route hookRoute) (respons
 		if errors.As(err, &public) {
 			return wire.Response{Err: convert.ErrorToProto(public)}
 		}
-		c.Logger().Error("hook returned an error", "error", err)
+		slog.Error("hook returned an error", "error", err)
 		return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "hook returned an error")
 	}
 	payload, err := registry.EncodeProtoPayload(result)

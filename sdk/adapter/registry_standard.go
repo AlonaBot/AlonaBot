@@ -63,8 +63,8 @@ func (b *boundAdapter[I]) standardFormats(d *Descriptor, policies map[message.Fo
 		d.Formats = append(d.Formats, standard)
 	}
 
-	// 3. Derive capabilities from registered interfaces and formats, and report inconsistent limits.
-	failures = append(failures, b.deriveStandardCapabilities(d, instance)...)
+	// 3. Derive capabilities from registered interfaces and formats.
+	b.deriveStandardCapabilities(d, instance)
 	return errors.Join(failures...)
 }
 
@@ -107,10 +107,9 @@ func (b *boundAdapter[I]) bindStandardSenders(instance reflect.Type) {
 	}
 }
 
-// deriveStandardCapabilities sets b.operations, fills missing text limits in d.Formats and adds inferred capabilities to d.Capabilities.
-// d must be non-nil. It completes derivation and returns all explicit declaration conflicts.
-func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance reflect.Type) []error {
-	// 1. Derive supported operations and capabilities from the instance methods and formats, then compare them with explicit declarations.
+// deriveStandardCapabilities derives operations and capabilities from methods and formats.
+func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance reflect.Type) {
+	// 1. Derive supported operations and capabilities from the instance methods and formats.
 	b.operations = map[string]bool{
 		adapterops.SendRPC:         true,
 		adapterops.CheckMessageRPC: true,
@@ -129,11 +128,13 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 			derived[operation.Capability] = derived[operation.Capability] || b.operations[operation.RPC]
 		}
 	}
+	var textPolicy *message.TextLimit
 	for _, format := range d.Formats {
 		supported := format.Status == message.SupportSupported
 		switch format.Name {
 		case string(message.StandardText):
 			derived["message.text"] = supported
+			textPolicy = format.TextLimit
 		}
 		name := validate.FormatCapability(format.Name)
 		derived[name] = derived[name] || supported
@@ -142,51 +143,10 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		}
 	}
 
-	explicit := make(map[string]bool, len(d.Capabilities))
-	var failures []error
-	var legacyText, textPolicy *message.TextLimit
-	for _, capability := range d.Capabilities {
-		explicit[capability.Name] = true
-		if supported, reserved := derived[capability.Name]; reserved && (capability.Supported != supported || capability.Version != adapterops.Version) {
-			failures = append(failures, fmt.Errorf("capability %q conflicts with registered version 1 support (%t)", capability.Name, supported))
-		}
-		if capability.Name == adapterops.SendCapability {
-			legacyText = capability.TextLimit
-		}
-	}
-
-	// 2. Reconcile the message.send text limit with the standard text format policy. Report a conflict if both limits exist and differ.
-	for i := range d.Formats {
-		if d.Formats[i].Name == string(message.StandardText) {
-			textPolicy = d.Formats[i].TextLimit
-		}
-	}
-	for i := range d.Formats {
-		format := &d.Formats[i]
-		switch format.Name {
-		case string(message.StandardText), string(message.StandardMarkdown):
-		default:
-			continue
-		}
-		if format.TextLimit == nil {
-			format.TextLimit = legacyText
-		}
-	}
-	if legacyText != nil && textPolicy != nil && *legacyText != *textPolicy {
-		failures = append(failures, fmt.Errorf("message.send text limit conflicts with text format policy"))
-	}
-	if textPolicy != nil && legacyText == nil {
-		for i := range d.Capabilities {
-			if d.Capabilities[i].Name == adapterops.SendCapability {
-				d.Capabilities[i].TextLimit = textPolicy
-			}
-		}
-	}
-
-	// 3. Append supported capabilities that were not declared explicitly, ordered by name.
+	// 2. Publish supported capabilities in stable order.
 	names := make([]string, 0, len(derived))
 	for name, supported := range derived {
-		if supported && !explicit[name] {
+		if supported {
 			names = append(names, name)
 		}
 	}
@@ -198,5 +158,4 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		}
 		d.Capabilities = append(d.Capabilities, capability)
 	}
-	return failures
 }

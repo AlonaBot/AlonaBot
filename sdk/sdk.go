@@ -27,10 +27,8 @@ package sdk
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"path/filepath"
 	"reflect"
@@ -87,9 +85,6 @@ type invocation struct {
 	continued       bool
 }
 
-// Context returns the lifetime and deadline context for the call.
-func (c *invocation) Context() context.Context { return c.ctx }
-
 // CommandConsumed reports whether Core's command stage consumed the message.
 func (c *invocation) CommandConsumed() bool { return c.commandConsumed }
 
@@ -138,15 +133,6 @@ func (c *invocation) Reply(text string, more ...message.Segment) error {
 	chain := append(message.Chain{message.Text(text)}, more...)
 	_, err := c.send(chain, registry.SendOptions{ReplyConfig: true})
 	return err
-}
-
-// Logger adds trace, route, call and any subplugin identity to the component logger.
-func (c *invocation) Logger() *slog.Logger {
-	logger := registry.ComponentLogger(c.ctx).With("trace_id", hex.EncodeToString(c.inbound.TraceID), "route_id", c.inbound.Target, "call_id", c.inbound.CallID)
-	if c.subID != "" {
-		logger = logger.With("sub_plugin", c.subID)
-	}
-	return registry.BindCallLogger(logger)
 }
 
 // StopPropagation latches the stop decision while the call is active, even if the handler later fails.

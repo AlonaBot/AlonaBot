@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -137,7 +138,7 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler func(serviceView, In) (Out, er
 			return nil, errors.Join(handlerErr, fmt.Errorf("encode service output: %w", err))
 		}
 		if err := registry.ValidateJSON(outputSchema, encoded); err != nil {
-			c.Logger().Error("service output schema validation failed", "schema_id", outputID)
+			slog.Error("service output schema validation failed", "schema_id", outputID)
 			return nil, errors.Join(handlerErr, &Error{Code: errcode.Internal, Message: "invalid service output"})
 		}
 		return encoded, handlerErr

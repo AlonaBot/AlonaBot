@@ -3,6 +3,7 @@ package sdk
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"strings"
 
@@ -116,12 +117,12 @@ func registerTask[T any](scope *pluginScope, t task.Type[T]) *taskBuilder[T] {
 			event, inbound := c.call.event, c.call.inbound
 			payload := event.GetEventPayload().GetScheduled()
 			if event.GetEventType() != "scheduled" || payload == nil || payload.GetTaskName() != name || payload.GetJobId() != taskRoutePrefix+name || inbound.Target != taskRoutePrefix+name {
-				c.Logger().Warn("task invocation does not match registered task", "task_name", name)
+				slog.Warn("task invocation does not match registered task", "task_name", name)
 				return errcode.InvalidArgument.Errorf("task %q invocation does not match registered task", name)
 			}
 			var args T
 			if err := registry.DecodeTaskArgs(payload.GetTaskPayloadJson(), &args); err != nil {
-				c.Logger().Warn("decode task payload failed", "task_name", name, "error", err)
+				slog.Warn("decode task payload failed", "task_name", name, "error", err)
 				return errcode.InvalidArgument.Errorf("task %q payload: %v", name, err)
 			}
 			return handler(c, args)

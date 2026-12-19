@@ -26,7 +26,7 @@ func businessHandler(reg *registration, lifetime context.Context) wire.Handler {
 	functions := newContinuationFunctions(lifetime)
 	for _, route := range reg.Events {
 		route := route
-		handlers[route.RouteID] = func(c *invocation) error { return route.invoke(c, route.RouteID) }
+		handlers[route.RouteID] = route.invoke
 		rules[route.RouteID] = route.rules
 		deferredRoutes[route.RouteID] = route.continuation
 	}
@@ -155,7 +155,10 @@ func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, route
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("route %q has no visibility callback", id))
 		}
 		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.SubID})
+		scope = context.WithValue(scope, registry.LogRoute{}, registry.LogRoute{ID: id, SubPlugin: route.SubID})
 		visible, err := func() (bool, error) {
+			scope, leave := enterComponentLog(scope)
+			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.SubID, request.GetContext())
 			defer finish()
 			return route.visibleWhen(&VisibilityContext{serviceView{callContext{c}, sessionView{c}}})
@@ -165,7 +168,7 @@ func toolVisibility(ctx context.Context, in *wire.Inbound, plugin *Plugin, route
 			if errors.As(err, &public) {
 				return dispatchError(pb.ErrorCode(public.Code), public.Message)
 			}
-			slog.Error("tool visibility check failed", "route_id", id, "error", err)
+			slog.Error("tool visibility check failed", "checked_route_id", id, "error", err)
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "tool visibility check failed")
 		}
 		result.AlwaysVisible = append(result.AlwaysVisible, visible)
@@ -205,7 +208,10 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, fmt.Sprintf("route %q has no availability callback", id))
 		}
 		scope := context.WithValue(ctx, pluginContextKey{}, pluginScope{plugin: plugin, subID: route.subID})
+		scope = context.WithValue(scope, registry.LogRoute{}, registry.LogRoute{ID: id, SubPlugin: route.subID})
 		available, err := func() (bool, error) {
+			scope, leave := enterComponentLog(scope)
+			defer leave()
 			c, finish := rpcInvocation(scope, in, plugin, route.subID, request.GetContext())
 			defer finish()
 			return route.availableWhen(&AvailabilityContext{serviceView{callContext{c}, sessionView{c}}})
@@ -215,7 +221,7 @@ func commandAvailability(ctx context.Context, in *wire.Inbound, plugin *Plugin, 
 			if errors.As(err, &public) {
 				return dispatchError(pb.ErrorCode(public.Code), public.Message)
 			}
-			slog.Error("command availability check failed", "route_id", id, "error", err)
+			slog.Error("command availability check failed", "checked_route_id", id, "error", err)
 			return dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, "command availability check failed")
 		}
 		result.Available = append(result.Available, available)
@@ -254,7 +260,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 	defer func() {
 		finish()
 		if p := recover(); p != nil {
-			c.Logger().Error("handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			slog.Error("handler panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler panicked"}
 			outcome.Chain = nil
 		}
@@ -321,7 +327,7 @@ func invokeHandler(ctx context.Context, in *wire.Inbound, request *pb.HandlerReq
 		if errors.As(err, &public) {
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode(public.Code), SafeMessage: public.Message}
 		} else {
-			c.Logger().Error("handler returned an error", "error", err)
+			slog.Error("handler returned an error", "error", err)
 			response.Err = &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "handler returned an error"}
 		}
 	}

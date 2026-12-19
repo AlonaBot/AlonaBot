@@ -45,7 +45,7 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]messa
 		var inputError error
 		stop := c.ctx.Err()
 		if stop == nil {
-			delta, inputError = next(c.Context())
+			delta, inputError = next(c.ctx)
 			stop = c.ctx.Err()
 			if stop != nil && inputError != nil && inputError != stop && !errors.Is(inputError, io.EOF) {
 				stop = errors.Join(stop, inputError)
