@@ -18,8 +18,9 @@ import (
 )
 
 // Stream sends text increments to the default chat, using edits when advertised by the event.
-// It returns receipts in request order, including those obtained before a later error.
-func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
+// It returns one [message.StreamMessage] per platform message in send order, including entries
+// produced before a later error.
+func (c *invocation) Stream(next func(context.Context) (string, error)) ([]message.StreamMessage, error) {
 	// 1. Resolve the trusted target and its text limits before reading from next.
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -37,46 +38,39 @@ func (c *invocation) Stream(next func(context.Context) (string, error)) ([]*mess
 	}
 	stream := streamOutput{context: c, target: target, limit: limit}
 
-	// 2. Without edit support, buffer until EOF and send the resulting text in bounded messages.
-	if !edit {
-		var text strings.Builder
-		for {
-			if err := c.ctx.Err(); err != nil {
-				return nil, err
-			}
-			delta, err := next(c.ctx)
-			text.WriteString(delta)
-			if canceled := c.ctx.Err(); canceled != nil {
-				return nil, canceled
-			}
-			if errors.Is(err, io.EOF) {
-				sendError := stream.append(text.String())
-				return stream.results, sendError
-			}
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	// 3. With edit support, append increments, finish each full message and flush the final text at EOF.
+	// 2. Buffer non-editable replies until EOF. Keep returned text even if next cancels the call.
+	var buffered strings.Builder
 	for {
-		if err := c.ctx.Err(); err != nil {
-			return stream.results, err
-		}
-		delta, err := next(c.ctx)
-		if canceled := c.ctx.Err(); canceled != nil {
-			return stream.results, canceled
-		}
-		if outputError := stream.append(delta); outputError != nil {
-			return stream.results, outputError
-		}
-		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				return stream.results, err
+		var delta string
+		var inputError error
+		stop := c.ctx.Err()
+		if stop == nil {
+			delta, inputError = next(c.ctx)
+			stop = c.ctx.Err()
+			if stop != nil && inputError != nil && inputError != stop && !errors.Is(inputError, io.EOF) {
+				stop = errors.Join(stop, inputError)
 			}
-			flushError := stream.flush(true)
-			return stream.results, flushError
+		}
+		if !edit {
+			buffered.WriteString(delta)
+			if stop == nil && inputError == nil {
+				continue
+			}
+			delta = buffered.String()
+			if stop == nil && !errors.Is(inputError, io.EOF) {
+				stop = inputError
+			}
+		}
+
+		// 3. Split interrupted input as usual, without sending buffered or canceled text.
+		if outputError := stream.append(delta, stop); outputError != nil {
+			return stream.entries(), outputError
+		}
+		if inputError != nil {
+			if errors.Is(inputError, io.EOF) {
+				inputError = stream.flush(true)
+			}
+			return stream.entries(), inputError
 		}
 	}
 }
@@ -111,23 +105,31 @@ func (c *invocation) streamCapabilities() (edit bool, limit *message.TextLimit, 
 	return false, nil, nil
 }
 
-// streamOutput tracks the target, the current message and receipts from the whole stream.
+// streamOutput accumulates receipts and confirmed text independently for each platform message.
 type streamOutput struct {
 	context   *invocation
 	target    *pb.Target
 	limit     *message.TextLimit
 	text      strings.Builder
 	units     uint64
-	sent      bool
-	displayed int    // UTF-8 byte length acknowledged by the last successful request for this message
-	ref       string // editable reference from the first send receipt
-	results   []*message.SendResult
+	attempted int // Byte length last submitted, even if the platform did not confirm it.
+	current   message.StreamMessage
+	messages  []message.StreamMessage
+}
+
+// entries includes pending text even when cancellation prevents the final edit.
+func (s *streamOutput) entries() []message.StreamMessage {
+	if s.text.Len() == 0 {
+		return s.messages
+	}
+	s.current.Text = s.text.String()
+	return append(s.messages, s.current)
 }
 
 // append fills messages up to the text limit, finishing each before starting the next.
-func (s *streamOutput) append(delta string) error {
+func (s *streamOutput) append(delta string, stop error) error {
 	if delta == "" {
-		return nil
+		return stop
 	}
 
 	// 1. Fill the current message at rune boundaries using the adapter's text limit.
@@ -148,10 +150,14 @@ func (s *streamOutput) append(delta string) error {
 				}
 				if units > s.limit.Max {
 					s.text.WriteString(delta[:end])
+					limitError := errcode.InvalidArgument.New("a code point exceeds the text limit")
+					if stop != nil {
+						return errors.Join(stop, limitError)
+					}
 					if err := s.flush(true); err != nil {
 						return err
 					}
-					return errcode.InvalidArgument.New("a code point exceeds the text limit")
+					return limitError
 				}
 				if units > s.limit.Max-s.units {
 					break
@@ -163,23 +169,32 @@ func (s *streamOutput) append(delta string) error {
 		s.text.WriteString(delta[:end])
 		delta = delta[end:]
 
-		// 2. Finish the full message before resetting its state and consuming the rest.
+		// 2. Finish the full message before recording its entry and consuming the rest.
 		if delta != "" {
-			if err := s.flush(true); err != nil {
-				return err
+			if stop == nil {
+				stop = s.flush(true)
+				if stop != nil && s.context.ctx.Err() == nil {
+					return stop
+				}
 			}
+			s.messages = s.entries()
 			s.text.Reset()
-			s.units, s.displayed, s.sent, s.ref = 0, 0, false, ""
+			s.units, s.attempted = 0, 0
+			s.current = message.StreamMessage{}
 		}
 	}
 
 	// 3. Send the first text of a new message or try an edit without waiting for the target's throttle.
+	if stop != nil {
+		return stop
+	}
 	return s.flush(false)
 }
 
-// flush sends or edits the current message and appends any receipt. It advances displayed only on success.
+// flush sends or edits the current message and appends any receipt.
+// Only SendAccepted advances the confirmed prefix; SendUnknown keeps the previous prefix and marks the last request unknown.
 func (s *streamOutput) flush(wait bool) error {
-	if s.text.Len() == s.displayed {
+	if s.text.Len() == s.attempted {
 		return nil
 	}
 	if err := s.context.ctx.Err(); err != nil {
@@ -189,14 +204,13 @@ func (s *streamOutput) flush(wait bool) error {
 	// 1. Send the first text with reply settings, or edit the existing message under its throttle.
 	var result *message.SendResult
 	var err error
-	if !s.sent {
+	if s.attempted == 0 {
 		result, err = s.context.send(message.Text(s.text.String()), registry.SendOptions{ReplyConfig: true})
-		s.sent = true
-		if result != nil {
-			s.ref = result.Ref()
+		if result != nil && result.Status == message.SendAccepted {
+			s.current.Ref = result.Ref()
 		}
 	} else {
-		if s.ref == "" {
+		if s.current.Ref == "" {
 			return errcode.FailedPrecondition.New("stream message has no editable ID")
 		}
 		session, sessionError := registry.WireSession(s.context.ctx)
@@ -212,16 +226,21 @@ func (s *streamOutput) flush(wait bool) error {
 		result, err = s.edit()
 		throttle.release()
 	}
+	s.attempted = s.text.Len()
 
-	// 2. Keep any receipt and mark the text current only after a successful request.
+	// 2. Keep any receipt, update the confirmed prefix before reporting cancellation and return the request error.
+	s.current.Unknown = result != nil && result.Status == message.SendUnknown
 	if result != nil {
-		s.results = append(s.results, result)
+		s.current.Results = append(s.current.Results, result)
+		if result.Status == message.SendAccepted {
+			s.current.Accepted = s.text.String()
+		}
 	}
 	if canceled := s.context.ctx.Err(); canceled != nil {
+		if err != nil {
+			return errors.Join(canceled, err)
+		}
 		return canceled
-	}
-	if err == nil {
-		s.displayed = s.text.Len()
 	}
 	return err
 }
@@ -233,7 +252,7 @@ func (s *streamOutput) edit() (*message.SendResult, error) {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
 	}
 
-	_, id, err := convert.RefToProto(s.ref)
+	_, id, err := convert.RefToProto(s.current.Ref)
 	if err != nil {
 		return nil, err
 	}

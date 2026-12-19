@@ -8,6 +8,8 @@
 
 | 表名 | 所属包 | 职责 |
 | --- | --- | --- |
+| [`model_usage`](#model_usage) | `internal/core/state` | 按实际请求长期保存统计维度和用量。 |
+| [`executions`](#executions) | `internal/core/tracing` | 按追踪 ID 读取官方 Agent 的执行详情。 |
 | [`schema_version`](#schema_version) | [`internal/core/state/migration`](../../../internal/core/state/migration/) | 记录状态库已完成的迁移版本，决定启动时需要执行的迁移。 |
 | [`core_initialization`](#core_initialization) | [`internal/core/state/component`](../../../internal/core/state/component/) | 记录首次预装是否完成，避免后续启动重复执行首次预装。 |
 | [`install`](#install) | [`internal/core/state/component`](../../../internal/core/state/component/) | 保存组件身份、程序来源、版本约束及卸载后保留的安装绑定。 |
@@ -549,3 +551,32 @@
 | `target_key` | TEXT | 是 | 联合主键第 2 列 | — | 目标、消息键及话题是否省略等字段的有序 JSON 编码。 | — |
 | `prefix` | TEXT | 是 | — | — | 原发送消息的文本前缀，编辑消息时恢复。 | — |
 | `mention` | BLOB | 否 | — | — | 原发送消息的提及修饰，保存为 MentionSegment 的 Protobuf 字节，编辑时恢复 | NULL 表示无提及。 |
+
+### `model_usage`
+
+状态库迁移 7；`model_usage_time` 索引按 `started_at_ms` 排序，`model_usage_user` 覆盖 `instance_id`、`user_id`、`started_at_ms`。各列均无默认值。
+
+| 字段 | SQLite 类型 | 非空 | 约束 | 字段作用 |
+| --- | --- | --- | --- | --- |
+| `id` | TEXT | 是（写入校验） | 主键 | 实际上游请求的全局 ID |
+| `trace_id`, `run_id`, `turn_id` | TEXT | 是 | — | 追踪、执行、可选轮次（无轮次为空串） |
+| `instance_id`, `account_id`, `user_id`, `chat_id`, `plugin_id`, `profile_id` | TEXT | 是 | — | 父调用的实例、账号、请求者、会话、来源插件及 Profile；无对应身份时为空串 |
+| `started_at_ms`, `duration_ms` | INTEGER | 是 | — | Unix 毫秒及耗时毫秒 |
+| `status`, `error_code`, `fallback_reason` | TEXT | 是 | — | 结果、错误与回退原因码 |
+| `target_provider`, `target_model`, `provider`, `model`, `key_id` | TEXT | 是 | — | 目标与实际路由、密钥代号 |
+| `http_status`, `rate_limited` | INTEGER | 是 | — | HTTP 状态（无响应为 0）及限流标志 |
+| `cooldown_ms`, `first_delta_ms` | INTEGER | 否 | — | 冷却时长及首增量延迟 |
+| `input_tokens`, `output_tokens`, `reasoning_tokens`, `cache_read_tokens`, `cache_write_tokens` | INTEGER | 否 | — | 各项独立，NULL 表示未知 |
+
+### `executions`
+
+追踪库打开时增量建表。`executions_trace` 索引覆盖 `trace_id`、`started_at_ms`，`executions_time` 供到期清理按 `started_at_ms` 查找。另有三个按 `started_at_ms` 排序的部分索引：`executions_body`、`executions_preview` 分别只包含正文、预览非 NULL 的行，`executions_content` 包含任一内容非 NULL 的行，供超预算时按时间回收。各列均无默认值。
+
+| 字段 | SQLite 类型 | 非空 | 约束 | 字段作用 |
+| --- | --- | --- | --- | --- |
+| `id` | TEXT | 是（写入校验） | 主键 | 全局事件 ID |
+| `trace_id` | TEXT | 是 | — | RPC 追踪 ID |
+| `started_at_ms` | INTEGER | 是 | — | 事件开始时间，Unix 毫秒 |
+| `detail` | TEXT | 是 | — | 去掉正文和预览的事件 JSON |
+| `body` | TEXT | 否 | — | 过滤后的正文 JSON |
+| `preview` | TEXT | 否 | — | Base64 媒体副本 |

@@ -63,6 +63,24 @@ return err
 
 编辑正文须恰为一条 text 或一条已声明 extension，可附既有 buttons；文本编辑的原消息 ID、实例编辑能力与回复修饰条件保持原样。Core 完成资源门禁和准备后调用一次 `Editor.Edit`，平台返回的回执与错误同时保留。
 
+### 流式回复
+
+`c.Stream(next)` 按发送顺序返回 `[]message.StreamMessage`。即使返回错误，也应先处理已有条目。按消息遍历 `Results` 可依次取得首发和每次编辑的回执：
+
+```go
+messages, err := c.Stream(next)
+for _, m := range messages {
+    for _, result := range m.Results {
+        recordReceipt(m.Ref, result)
+    }
+}
+return err
+```
+
+每条消息的 `Text` 包含已生成的正文。编辑节流会合并增量，每次编辑提交完整前缀。只有 `SendAccepted` 更新 `Accepted`，取消同时到达时也保留该确认。最后一次请求返回 `SendUnknown` 时，`Unknown` 为真。例如首发「今天」成功，编辑为「今天下雨」的结果未知，`Accepted` 仍为「今天」。
+
+平台未声明编辑能力时，SDK 缓冲到 `io.EOF` 后按文本限额分条发送，每条的 `Accepted` 为全文或空串。调用取消时，SDK 仍把回调已返回的增量填入当前消息，超出限额的部分按相同规则拆成后续条目。缓冲期间取消或回调报错时，全部缓冲正文也按此规则拆分。未发送的条目只含 `Text`，`Ref`、`Accepted` 和 `Results` 为空，`Unknown` 为假。
+
 ## 协议字段
 
 消息定义见 [message.proto](../../../contracts/proto/alonabot/v1/message.proto)。

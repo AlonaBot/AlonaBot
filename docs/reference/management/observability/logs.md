@@ -50,3 +50,76 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 ## 启动日志
 
 组件各启动路径统一记录一条 INFO：`Component alonabot-agent-official started (v0.4.0, PID 84820)`。代次、启动方式留在结构化字段，状态转换为 DEBUG。首次生成管理令牌时输出数据目录和令牌文件完整路径；后续启动显示管理地址与监听地址。
+
+## Agent 执行记录
+
+管理员用 `GET /api/v2/traces/{id}/executions` 查询一次调用，`id` 为 32 位十六进制 `trace_id`。沿用管理鉴权，按开始时间升序，同毫秒按入库顺序返回。没有事件时返回 `[]`；追踪关闭返回 412，追踪库不可用返回 503。
+
+```json
+[{"id":"req-1","run_id":"run-1","stage":"model","status":"failed","started_at_ms":1797580800000,"duration_ms":210,"error_code":"rate_limited","attempt":{"target_provider":"p","target_model":"a","provider":"p","model":"a","key_id":"key-1","http_status":429,"rate_limited":true,"cooldown_ms":30000}},{"id":"req-2","run_id":"run-1","stage":"model","status":"succeeded","started_at_ms":1797580800210,"duration_ms":830,"attempt":{"target_provider":"p","target_model":"a","provider":"q","model":"b","key_id":"key-2","rate_limited":false,"fallback_reason":"rate_limited","first_delta_ms":120,"input_tokens":90,"output_tokens":12,"cache_read_tokens":0},"body":{"response":"完成"}}]
+```
+
+### 官方 Agent 写入
+
+[Go 契约](../../../../contracts/execution/report.go)使用 `rpc.JSON[execution.Report, execution.Receipt](execution.Service).Call(ctx, report)`，目标 `core.agent.execution`，JSON Schema v1，成功返回 `{}`。调用方须为当前激活且安装角色为 Agent 的 `alonabot-agent-official` Session。必须在 Core 父调用结束前沿用其上下文上报，缺少有效父调用返回 `FAILED_PRECONDITION`。Core 从父调用继承追踪 ID、用户、会话和直接调用插件；后台插件无请求者。独立 `llm.Generate` 和 `agent.Run` 也分配 `run_id`，可省略 `turn_id`。
+
+每个事件使用全局唯一 `id`，重发沿用原值，首次写入生效。重发时，Core 核对归属和除正文外的全部字段，任一不符返回 `ALREADY_EXISTS`；一致时可补写缺失详情，采集开关导致的正文差异不参与比较。`id`、`run_id`、`turn_id`、`status`、`error_code` 和 `fallback_reason` 使用 ASCII 字母、数字或 `_.:-`。`started_at_ms` 为 Unix 毫秒，时长与延迟均为非负毫秒。`stage` 取 `queue`、`context`、`model`、`tool`、`confirmation`、`delivery`、`run`；`name` 对应工具名、确认 ID 或投递分段 ID；名称、供应商和模型含凭据时拒绝上报。`status` 使用机器码，例如 `queued`、`running`、`waiting_confirmation`、`succeeded`、`failed`、`silent`、`canceled`、`executed`、`skipped`、`unknown`、`partial`。状态变化另发事件。
+
+每次实际发出的上游请求结束或中断时发一条 `model`，仅该阶段携带 `attempt`，`id` 使用本次请求的全局 ID。`key_id` 只传 `key-` 加十进制序号。`fallback_reason` 描述进入本次尝试的原因。用量字段独立可缺，零保留；推理已计入输出，缓存读写已计入输入。SDK `llm.Response` 和 `agent.RunResult` 同义；汇总某项时须每次请求均已报告该项。状态库先保存用量，再写追踪库，文件日志关闭时仅保存用量。
+
+### 写入前过滤
+
+`core_config.json` 的 `log` 下三个布尔值默认均为 `true`，全部设为 `false` 即仅记录执行信息。普通日志继续使用 `message_content`。
+
+- `capture_context`：`body.context`，含输入、历史（含旧回复和旧工具结果）、系统提示词、人格和插件注入。
+- `capture_response`：`body.response`、`reasoning` 和完整候选 `candidate`。
+- `capture_tools`：`body.arguments`、工具结果 `result`、投递正文 `delivery`、已确认正文 `confirmed` 和顶层 `preview`（标准 Base64 副本）。
+
+请求快照 `body.request` 和错误详情 `error` 仅在三项全开时保留。`status`、`error_code` 和回退原因等机器字段始终保留。Agent 须按组构造正文，避免跨组复制，移除凭据及媒体句柄。Core 按整个字段取舍，工具结果仅受工具开关控制；保留的正文只遮盖已知认证材料及 URL 凭据，保留普通查询参数与公网 IP。开关只影响新写入。
+
+### 执行记录设置
+
+`GET /api/v2/logs/execution-settings` 返回 `core_config.json` 中 `log` 下的六项设置。默认响应：
+
+```json
+{
+  "capture_context": true,
+  "capture_response": true,
+  "capture_tools": true,
+  "execution_max_age_days": 30,
+  "body_max_age_days": 7,
+  "preview_max_age_days": 7
+}
+```
+
+`PUT /api/v2/logs/execution-settings` 接受其中一项或多项，未提交的字段保持原值。成功返回更新后的完整对象。例如提交 `{"capture_context":false,"body_max_age_days":3}`，新事件立即停止采集上下文，重启 Core 后按 3 天清理正文。空对象、未知字段、`null`、非布尔开关或非正整数天数返回 400，整次更新不写入。
+
+### 保留期
+
+`core_config.json` 的 `log` 下三项天数均为正整数，重启后生效：`execution_max_age_days`（执行信息，默认 30）、`body_max_age_days`（正文，默认 7）、`preview_max_age_days`（媒体预览，默认 7）。按 Core 本地日期分批清理；正文和预览到期后只清空内容，执行信息到期后删除整条，同时删除其正文和预览。清完到期数据后，若追踪库有效页仍超出 `log.file.max_total`，先按时间从旧到新分批清空正文和预览，每批后重新计算占用。内容清完仍超预算时，最旧的执行信息与其他可回收的追踪数据一起分批删除。模型用量不受影响。
+
+## 用量统计
+
+`GET /api/v2/usage` 按请求开始时间升序扫描一次，从同一快照返回全部图表。数据来自状态库，关闭文件日志后仍可查询。
+
+| 参数 | 说明 |
+| --- | --- |
+| `from`、`to` | 必填，Unix 毫秒，包含 `from`、不含 `to` |
+| `bucket` | 必填，`hour` 或 `day` |
+| `timezone` | IANA 时区名，缺省为 Core 本地时区；按当地整点或零点分段 |
+| `instance`、`user`、`chat`、`plugin`、`provider`、`model` | 可选，精确筛选 |
+
+```json
+{"totals":{"requests":2,"succeeded":1,"fallbacks":1,"rate_limited":1,"cooldowns":1,"first_delta_ms":40,"first_delta_samples":1,"duration_ms":30,"duration_samples":2,
+  "tokens":{"input":10,"output":0,"reasoning":0,"cache_read":0,"cache_write":0,"input_reported":1,"output_reported":0,"reasoning_reported":0,"cache_read_reported":0,"cache_write_reported":0}},
+ "trend":[{"from":1797580800000,"to":1797584400000,"requests":2}],
+ "models":[{"provider":"p","model":"m","requests":2}],
+ "users":[{"instance_id":"one","user_id":"1","requests":2}],
+ "chats":[{"instance_id":"one","chat_id":"9","requests":2}],
+ "plugins":[{"plugin_id":"example","requests":2}],
+ "keys":[{"provider":"p","key_id":"key-1","requests":2}]}
+```
+
+`trend` 和各排行的每一项都带有与 `totals` 相同的统计字段，示例只保留 `requests`。`trend` 覆盖整个查询区间，空桶的 `requests` 为 0；夏令时回拨时重复的小时按 Unix 毫秒区分，跳过的日期不生成桶。无分组时返回 `[]`。排行按请求数降序，包含全部分组；后台任务没有用户或会话时省略对应 ID。`first_delta_ms` 和 `duration_ms` 是平均值，样本数分别为 `first_delta_samples`、`duration_samples`，没有样本时平均值为 `null`。`cooldowns` 统计报告 `cooldown_ms` 的请求数。成功率、回退率分别用 `succeeded`、`fallbacks` 除以 `requests`，空桶不计算比率。`models` 按实际处理请求的模型统计，失败请求计入 `requests`。推理属于输出，缓存读写属于输入，不要与总量相加；`*_reported` 是上游报告了该项的请求数，小于 `requests` 时合计不完整。
+
+官方 Agent 用 `core.agent.usage`（[契约](../../../../contracts/execution/usage.go)）查询本人用量。请求只接受 `from_ms` 和 `to_ms`，时间区间同上；响应为 `requests`、`tokens` 和按实际供应商、模型分组的 `models`。用户与平台实例取自 Core 持有的父调用，没有请求者时返回 `FAILED_PRECONDITION`。

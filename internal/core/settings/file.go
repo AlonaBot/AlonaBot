@@ -205,7 +205,7 @@ func settingsValues(s Settings) (map[string]any, error) {
 		"reply":            s.Reply,
 		"sleep":            s.Sleep,
 		"default_locale":   s.DefaultLocale, "adapters": adapters,
-		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "message_content": s.LogMessageContent, "file": s.LogFile, "sources": s.LogSources},
+		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "message_content": s.LogMessageContent, "capture_context": s.Capture.Context, "capture_response": s.Capture.Response, "capture_tools": s.Capture.Tools, "execution_max_age_days": s.Retention.Execution, "body_max_age_days": s.Retention.Body, "preview_max_age_days": s.Retention.Preview, "file": s.LogFile, "sources": s.LogSources},
 	}, nil
 }
 

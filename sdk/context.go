@@ -364,14 +364,19 @@ func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
 //	return err
 //
 // next returns a text increment and can return [io.EOF] with its final text.
-// For a chat without edit support, Stream buffers the text until EOF. Its
-// receipts are in request order and can accompany an error. Pass a non-nil
-// callback and use its context to stop reading when the call is canceled.
+// Stream returns one [message.StreamMessage] per platform message in send order,
+// including entries produced before an error. Only a [message.SendAccepted]
+// receipt advances Accepted; a final [message.SendUnknown] receipt keeps the
+// previous prefix and sets Unknown. For a chat without edit support, Stream
+// buffers the text until EOF. On cancellation or a buffered input error,
+// generated text is split at the same limits. Unsent entries have only Text.
+// Pass a non-nil callback and use its context to
+// stop reading when the call is canceled.
 //
 // See [Streaming replies].
 //
 // [Streaming replies]: https://alonabot.github.io/en/docs/advanced/media#streaming
-func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]*message.SendResult, error) {
+func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]message.StreamMessage, error) {
 	return c.call.Stream(next)
 }
 

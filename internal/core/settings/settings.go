@@ -65,6 +65,12 @@ type AdapterSettings struct {
 	Configurations  map[string]json.RawMessage // 包含 required 失败实例的校正副本，供管理修订。
 }
 
+// ExecutionCapture 指定执行记录中允许持久化的三组内容。
+type ExecutionCapture struct{ Context, Response, Tools bool }
+
+// ExecutionRetention 指定执行信息、正文和媒体预览各自的保留天数。
+type ExecutionRetention struct{ Execution, Body, Preview int }
+
 // Settings 保存有效的 Core 设置；日志文件大小以字节计。
 type Settings struct {
 	Listen, BaseURL   string
@@ -72,6 +78,8 @@ type Settings struct {
 	LogLevel          slog.Level
 	LogFormat         string
 	LogMessageContent bool
+	Capture           ExecutionCapture
+	Retention         ExecutionRetention
 	LogFile           struct {
 		Enabled           bool
 		MaxSize, MaxTotal int64 // 字节
@@ -116,7 +124,7 @@ type fileState struct {
 // ALONABOT_CONTAINER=1 时监听所有接口，BaseURL 保持本机地址。
 func Defaults() Settings {
 	s := Settings{Listen: defaultListen, BaseURL: "http://" + defaultListen,
-		LogLevel: slog.LevelInfo, LogMessageContent: true,
+		LogLevel: slog.LevelInfo, LogMessageContent: true, Capture: ExecutionCapture{Context: true, Response: true, Tools: true}, Retention: ExecutionRetention{Execution: 30, Body: 7, Preview: 7},
 		LogFormat: string(logging.FormatText), CommandPrefixes: []string{"/"}, DefaultLocale: defaultLocale,
 		GoDownloadBase: defaultGoDownloadBase, GoProxy: defaultGoProxy}
 	if os.Getenv("ALONABOT_CONTAINER") == "1" {
@@ -225,7 +233,7 @@ func defaultDocument() ([]byte, error) {
 		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
-		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "sources": map[string]string{},
+		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "capture_context": s.Capture.Context, "capture_response": s.Capture.Response, "capture_tools": s.Capture.Tools, "execution_max_age_days": s.Retention.Execution, "body_max_age_days": s.Retention.Body, "preview_max_age_days": s.Retention.Preview, "sources": map[string]string{},
 			"file": map[string]any{"enabled": s.LogFile.Enabled, "max_size": fmt.Sprintf("%dMiB", s.LogFile.MaxSize>>20),
 				"max_total": fmt.Sprintf("%dGiB", s.LogFile.MaxTotal>>30), "max_age_days": s.LogFile.MaxAgeDays}},
 	}, "", "  ")
@@ -405,18 +413,25 @@ func readValue(n *node, key string, s *Settings) error {
 		return readAdmins(n, s)
 	case "adapters":
 		return readAdapters(n, s)
-	case "log.file.enabled", "log.message_content":
+	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools":
 		enabled, ok := n.value.(bool)
 		if !ok {
 			return n.fail(errors.New("expected a boolean"))
 		}
-		if key == "log.message_content" {
+		switch key {
+		case "log.capture_context":
+			s.Capture.Context = enabled
+		case "log.capture_response":
+			s.Capture.Response = enabled
+		case "log.capture_tools":
+			s.Capture.Tools = enabled
+		case "log.message_content":
 			s.LogMessageContent = enabled
-		} else {
+		default:
 			s.LogFile.Enabled = enabled
 		}
 		return nil
-	case "log.file.max_age_days":
+	case "log.file.max_age_days", "log.execution_max_age_days", "log.body_max_age_days", "log.preview_max_age_days":
 		days, err := n.integer()
 		if err != nil {
 			return err
@@ -424,7 +439,16 @@ func readValue(n *node, key string, s *Settings) error {
 		if days <= 0 {
 			return n.fail(errors.New("must be positive"))
 		}
-		s.LogFile.MaxAgeDays = days
+		switch key {
+		case "log.execution_max_age_days":
+			s.Retention.Execution = days
+		case "log.body_max_age_days":
+			s.Retention.Body = days
+		case "log.preview_max_age_days":
+			s.Retention.Preview = days
+		default:
+			s.LogFile.MaxAgeDays = days
+		}
 		return nil
 	case "listen", "base_url", "log.level", "log.format", "log.file.max_size", "log.file.max_total", "proxy", "default_locale",
 		"github_api_base", "github_download_prefix", "go_download_base", "goproxy", "render.endpoint", "render.token":
@@ -782,4 +806,11 @@ func (f *File) LogMessageContent() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.current.LogMessageContent
+}
+
+// ExecutionCapture 在同一读锁内取得三组开关，避免每次上报复制完整配置。
+func (f *File) ExecutionCapture() ExecutionCapture {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.current.Capture
 }

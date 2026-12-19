@@ -76,10 +76,12 @@ const (
 	SteerRejected SteerReceipt = "rejected"
 )
 
-// TurnDelivery records one attempted segment in send order.
+// TurnDelivery records one delivery attempt in send order, grouped by platform message for streams.
 type TurnDelivery struct {
 	Text     string   `json:"text"`               // Attempted text, retained even on failure.
 	Messages []string `json:"messages,omitempty"` // Platform-accepted message handles only.
+	Accepted string   `json:"accepted"`           // Prefix of Text the platform last confirmed.
+	Unknown  bool     `json:"unknown,omitempty"`  // The last request has an unknown outcome.
 	Failure  *Failure `json:"failure,omitempty"`
 }
 
