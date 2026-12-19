@@ -8,7 +8,7 @@ Core 使用 `go.mod`、`go.sum` 中的锁定版本；官方组件各自维护 mo
 | x/sys | 操作系统能力 |
 | google/jsonschema-go | Schema |
 | github.com/yuin/goldmark v1.7.16 | 已批准用于 `contracts/markdown` 的 CommonMark 与删除线解析 |
-| github.com/AlonaBot/htmlrender v0.1.0 | `sdk/render` 的 HTTP 请求和素材装配 |
+| github.com/AlonaBot/htmlrender v0.2.0 | `sdk/render` 的 HTTP 请求和素材装配 |
 | github.com/yuin/goldmark/v2 v2.1.16 | `sdk/render` 的 HTTP 请求和素材装配 |
 | modernc.org/sqlite | Core 状态库与按需导入的 SQLite/GORM SDK 包 |
 | libtnb/sqlite | Core 状态库与按需导入的 SQLite/GORM SDK 包 |

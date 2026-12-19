@@ -91,6 +91,7 @@ type Settings struct {
 	GitHubDownloadPrefix string
 	GoDownloadBase       string // Go 发行版目录，以 / 结尾。
 	GoProxy              string // 源码构建使用的 GOPROXY。
+	renderEnabled        bool
 	renderEndpoint       string
 	renderToken          *string // 间接保存凭据，格式化设置快照时只显示指针。
 	Admins               []Admin
@@ -229,7 +230,7 @@ func defaultDocument() ([]byte, error) {
 		"trusted_proxies": []string{}, "proxy": s.Proxy, "admins": []string{},
 		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
-		"render":           map[string]string{"endpoint": s.renderEndpoint, "token": ""},
+		"render":           map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": ""},
 		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
@@ -271,6 +272,10 @@ func (d *Document) settings(requireValidInstances ...bool) (Settings, error) {
 	s.Corrections, s.Unknown = corrections, unknown
 	if err := readCorrectedMapping(root, defaults, fields, "", &s); err != nil {
 		return Settings{}, err
+	}
+	// 旧配置没有 render.enabled 时按地址是否非空推导启用状态；显式关闭不受影响。
+	if !d.renderEnabledSpecified() {
+		s.renderEnabled = s.renderEndpoint != ""
 	}
 
 	// 2. 联合校验 Base URL、监听安全边界与日志文件限额。
@@ -413,7 +418,7 @@ func readValue(n *node, key string, s *Settings) error {
 		return readAdmins(n, s)
 	case "adapters":
 		return readAdapters(n, s)
-	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools":
+	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools", "render.enabled":
 		enabled, ok := n.value.(bool)
 		if !ok {
 			return n.fail(errors.New("expected a boolean"))
@@ -427,6 +432,8 @@ func readValue(n *node, key string, s *Settings) error {
 			s.Capture.Tools = enabled
 		case "log.message_content":
 			s.LogMessageContent = enabled
+		case "render.enabled":
+			s.renderEnabled = enabled
 		default:
 			s.LogFile.Enabled = enabled
 		}

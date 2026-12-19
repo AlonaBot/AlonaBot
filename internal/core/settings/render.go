@@ -18,12 +18,37 @@ func ValidateRenderEndpoint(value string) error {
 	return nil
 }
 
-// RenderSettings 在同一读锁内读取渲染地址和展开后的凭据。
-func (f *File) RenderSettings() (endpoint, token string) {
+// renderEnabledSpecified 报告原文是否显式包含 render.enabled，用于区分旧配置与主动关闭。
+func (d *Document) renderEnabledSpecified() bool {
+	index := d.root.index("render")
+	if index < 0 {
+		return false
+	}
+	render := d.root.members[index].value
+	return render.delimiter == '{' && render.index("enabled") >= 0
+}
+
+// SetRenderEnabled 在编辑地址前写入指定开关；省略时固定旧文档按原地址推导的有效值。
+func (d *Document) SetRenderEnabled(enabled *bool) error {
+	if enabled == nil {
+		if d.renderEnabledSpecified() {
+			return nil
+		}
+		current, err := d.settings()
+		if err != nil {
+			return err
+		}
+		enabled = &current.renderEnabled
+	}
+	return d.Set([]string{"render", "enabled"}, *enabled)
+}
+
+// RenderSettings 在同一读锁内读取开关、渲染地址和展开后的凭据。
+func (f *File) RenderSettings() (enabled bool, endpoint, token string) {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	if f.current.renderToken != nil {
 		token = *f.current.renderToken
 	}
-	return f.current.renderEndpoint, token
+	return f.current.renderEnabled, f.current.renderEndpoint, token
 }

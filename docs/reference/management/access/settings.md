@@ -92,19 +92,30 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 
 ### 部署与设置
 
-按 [htmlrender 部署指南](https://github.com/AlonaBot/htmlrender/blob/v0.1.0/docs/deployment.zh-CN.md) 启动服务。在 Core 的 `core_config.json` 填入插件进程可访问的地址：
+按 [htmlrender 部署指南](https://github.com/AlonaBot/htmlrender/blob/v0.2.0/docs/deployment.zh-CN.md) 启动服务。在 Core 的 `core_config.json` 填入 Core 和组件进程均可访问的地址：
 
 ```json
-{"render":{"endpoint":"http://127.0.0.1:8999","token":"${RENDER_TOKEN}"}}
+{"render":{"enabled":true,"endpoint":"http://127.0.0.1:8999","token":"${RENDER_TOKEN}"}}
 ```
 
-两个字段缺省均为空。空地址停用渲染，空 token 适用于无需鉴权的服务。地址须为带主机的 HTTP(S) 基址，省略用户名、密码、查询和片段。手工文件中的无效地址在运行时校正为空，管理接口写入无效地址时返回 400。token 支持完整的环境变量引用。使用管理接口更新设置，或编辑文件后重读 Core 设置，下一次渲染立即使用新值。
+新安装时 `enabled` 为 `false`，地址与令牌为空。旧文件省略 `enabled` 时，按展开、校正后的地址非空启用。只修改开关会保留地址和令牌。开启后空地址表示尚未配置，空 token 适用于无需鉴权的服务。地址须为带主机的 HTTP(S) 基址，省略用户名、密码、查询和片段。手工文件中的无效地址在运行时校正为空，管理接口写入无效地址时返回 400。token 支持完整的环境变量引用。使用管理接口更新设置，或编辑文件后重读 Core 设置，下一次渲染立即使用新值。
 
 ### 管理端点
 
-`GET`/`PUT /api/v2/core/render`。GET 返回 `{"endpoint":"http://renderer:8999","token":{"$secret_set":true}}`。PUT 返回 `{}`。
+以下端点沿用管理认证。先保存设置，再查询状态或执行试渲染。
 
-省略字段即保留，`endpoint: null` 也保留地址。token 接受字符串或完整环境变量引用，显式 `null` 或空串清除。非法地址和提交占位对象返回 400。保存后下一次渲染生效。
+| 方法与路径 | 请求 | 成功响应 |
+| --- | --- | --- |
+| `GET /api/v2/core/render` | 无请求体 | `{"enabled":true,"endpoint":"http://renderer:8999","token":{"$secret_set":true}}` |
+| `PUT /api/v2/core/render` | `{"enabled":true,"endpoint":"http://renderer:8999","token":"${RENDER_TOKEN}"}` | `{}` |
+| `GET /api/v2/core/render/status` | 无请求体 | `{"status":"ready","enabled":true,"endpoint":"http://renderer:8999","configured":true,"service":{"version":"0.2.0","capabilities":["restricted"],"engines":{"chromium":{"state":"ready","concurrency":1}}}}` |
+| `POST /api/v2/core/render/test` | `{}` 或空请求体 | `{"ok":true,"image":{"media_type":"image/png","data_base64":"…","width":408,"height":178},"duration_ms":52,"engine":"chromium"}` |
+
+PUT 省略字段或传 `enabled: null`、`endpoint: null` 保留原值。`token` 接受字符串或完整环境变量引用，显式 `null` 或空串清除。非法地址和提交占位对象返回 400。旧文件缺少 `enabled` 时，首次 PUT 会保存修改前的有效开关，显式传入布尔值时以请求为准。关闭只需 `{"enabled":false}`。
+
+`configured` 仅表示地址非空。`disabled`（关闭）和 `unconfigured`（已开启、地址空）跳过网络访问。其余情况仅查公开的 `/healthz`，成功时附 `service`，引擎可带 `error`，旧服务的 `capabilities` 可为 `null`。含 `restricted` 时为 `ready`，否则为 `restricted_unsupported`。查询失败返回 `status: "unavailable"`，附 `error_stage` 和脱敏的 `error`。健康检查不验证令牌。健康检查和试渲染的 HTTP 错误优先提取 JSON 的 `error` 文本，回传前遮盖令牌原文及其 JSON 转义形式。
+
+试渲染先检查开关、地址和能力，再用已保存的凭据提交固定的受限 Chromium 文档。`data_base64` 为原始 PNG 的 Base64，Core 完整解码 PNG 并核对 `X-Render-Width`、`X-Render-Height`（像素），图片损坏或尺寸头缺失、无效、与图片不符时返回 `response` 阶段错误。`duration_ms` 为后端耗时。最近一次结果由界面单独保存。服务失败仍返回 HTTP 200，例如 `{"ok":false,"error_stage":"auth","error":"render service returned HTTP 401: invalid bearer token"}`。失败时省略耗时。阶段包括 `config`（设置）、`connect`（连接）、`health`（健康检查 HTTP 错误）、`capability`（缺受限能力）、`request`（构造请求）、`auth`（鉴权）、`input`（输入）、`render`（渲染）和 `response`（读取或解析响应）。
 
 ### 插件访问
 

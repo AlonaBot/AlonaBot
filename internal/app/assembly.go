@@ -243,8 +243,12 @@ func (a *assembly) renderSettings(_ context.Context, caller router.Caller, in *w
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "render settings request takes no payload"}}
 	}
 
-	endpoint, token := a.settings.RenderSettings()
-	return wire.Response{Payload: wire.RenderSettingsPayload(endpoint, token)}
+	enabled, endpoint, token := a.settings.RenderSettings()
+	if !enabled {
+		// 停用时保留磁盘设置，组件无需取得地址和凭据。
+		endpoint, token = "", ""
+	}
+	return wire.Response{Payload: wire.RenderSettingsPayload(enabled, endpoint, token)}
 }
 
 // assembleOptions 构造动态选项服务，查询时读取当前 runtime 的 Schema 和已配置实例。
