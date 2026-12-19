@@ -13,7 +13,7 @@ type Report struct {
 	RunID       string   `json:"run_id"`
 	TurnID      string   `json:"turn_id,omitempty"`
 	Stage       string   `json:"stage"`          // 阶段决定 Name 和 Status 的业务含义。
-	Name        string   `json:"name,omitempty"` // 工具名、确认 ID 或投递分段 ID。
+	Name        string   `json:"name,omitempty"` // 工具名、确认 ID、投递分段 ID 或管理操作人。
 	Status      string   `json:"status"`
 	ErrorCode   string   `json:"error_code,omitempty"` // 机器错误码，错误正文单独采集。
 	StartedAtMS int64    `json:"started_at_ms"`        // Unix 毫秒。

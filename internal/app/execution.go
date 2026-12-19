@@ -3,17 +3,14 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"regexp"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
-	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
@@ -21,10 +18,8 @@ import (
 )
 
 const (
-	officialAgent    = "alonabot-agent-official"
 	executionSchema  = "github.com/AlonaBot/AlonaBot/contracts/execution."
 	executionVersion = 1
-	modelStage       = "model"
 )
 
 // recordExecution 仅允许在任的官方 Agent Session 写入，关联身份取自 Core 持有的父调用。
@@ -36,12 +31,12 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 	}
 	p := in.Payload
 	var report execution.Report
-	if p.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || p.SchemaID != executionSchema+"Report" || p.SchemaVersion != executionVersion || json.Unmarshal(p.Bytes, &report) != nil || !validExecution(report) {
+	if p.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || p.SchemaID != executionSchema+"Report" || p.SchemaVersion != executionVersion || json.Unmarshal(p.Bytes, &report) != nil || !diagnostics.ValidExecution(report) {
 		return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, SafeMessage: "invalid execution report"}}
 	}
 
 	// 2. 先持久化用量，即使文件日志关闭或追踪写入失败也保留请求。
-	filterExecution(&report, a.settings.ExecutionCapture())
+	diagnostics.FilterExecution(&report, a.settings.ExecutionCapture())
 	if report.Attempt != nil {
 		usage := state.ModelUsage{
 			ID: report.ID, TraceID: wire.TraceID(ctx), RunID: report.RunID, TurnID: report.TurnID,
@@ -77,11 +72,11 @@ func (a *assembly) recordExecution(ctx context.Context, caller router.Caller, in
 // agentParent 仅接受在任官方 Agent 的 Session，返回 Core 持有的父调用。
 func (a *assembly) agentParent(ctx context.Context, caller router.Caller, in *wire.Inbound) (*router.Invocation, *pb.ErrorInfo) {
 	denied := &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, SafeMessage: "official agent session required"}
-	current, ok := a.router.Caller(officialAgent)
+	current, ok := a.router.Caller(execution.OfficialAgentID)
 	if !ok || current != caller {
 		return nil, denied
 	}
-	installed, err := a.store.Component.GetInstall(ctx, officialAgent)
+	installed, err := a.store.Component.GetInstall(ctx, execution.OfficialAgentID)
 	if err != nil {
 		return nil, executionFailure(err).Err
 	}
@@ -103,77 +98,6 @@ func executionFailure(err error) wire.Response {
 	}
 	slog.Error("Core could not record an agent execution", "error", err)
 	return wire.Response{Err: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "could not record agent execution"}}
-}
-
-// validExecution 核对请求与事件的一一对应关系及用量的取值范围，拒绝长期保存的名称中出现凭据。
-func validExecution(r execution.Report) bool {
-	if _, err := base64.StdEncoding.DecodeString(r.Preview); err != nil {
-		return false
-	}
-	if !machineCode.MatchString(r.Status) || !machineCode.MatchString(r.ID) || !machineCode.MatchString(r.RunID) || r.StartedAtMS <= 0 || r.DurationMS < 0 {
-		return false
-	}
-	for _, value := range []string{r.TurnID, r.ErrorCode} {
-		if value != "" && !machineCode.MatchString(value) {
-			return false
-		}
-	}
-	names := []string{r.Name}
-	if m := r.Attempt; m != nil {
-		names = append(names, m.TargetProvider, m.TargetModel, m.Provider, m.Model)
-	}
-	for _, name := range names {
-		if diagnostics.RedactCredentials(name) != name {
-			return false
-		}
-	}
-	switch r.Stage {
-	case "queue", "context", "tool", "confirmation", "delivery", "run":
-		return r.Attempt == nil
-	case modelStage:
-		m := r.Attempt
-		if m == nil || (m.FallbackReason != "" && !machineCode.MatchString(m.FallbackReason)) || (m.KeyID != "" && !keyAlias.MatchString(m.KeyID)) || m.Provider == "" || m.Model == "" || m.TargetProvider == "" || m.TargetModel == "" {
-			return false
-		}
-		for _, v := range []*int{m.InputTokens, m.OutputTokens, m.ReasoningTokens, m.CacheReadTokens, m.CacheWriteTokens} {
-			if v != nil && *v < 0 {
-				return false
-			}
-		}
-		return (m.FirstDeltaMS == nil || *m.FirstDeltaMS >= 0) && (m.CooldownMS == nil || *m.CooldownMS >= 0)
-	}
-	return false
-}
-
-var machineCode = regexp.MustCompile(`^[a-zA-Z0-9_.:-]+$`)
-var keyAlias = regexp.MustCompile(`^key-[0-9]+$`)
-
-// filterExecution 在两处写入前执行同一采集策略；混合快照和错误可能回显任一组正文。
-func filterExecution(r *execution.Report, s settings.ExecutionCapture) {
-	if !s.Tools {
-		r.Preview = ""
-	}
-	if b := r.Body; b != nil {
-		if !s.Context {
-			b.Context = ""
-		}
-		if !s.Response {
-			b.Response, b.Reasoning, b.Candidate = "", "", ""
-		}
-		if !s.Tools {
-			b.Arguments, b.Result, b.Delivery, b.Confirmed = "", "", "", ""
-		}
-		if !s.Context || !s.Response || !s.Tools {
-			b.Request, b.Error = "", ""
-		}
-		if *b == (execution.Body{}) {
-			r.Body = nil
-			return
-		}
-		for _, field := range []*string{&b.Context, &b.Request, &b.Response, &b.Reasoning, &b.Candidate, &b.Confirmed, &b.Arguments, &b.Result, &b.Delivery, &b.Error} {
-			*field = diagnostics.RedactCredentials(*field)
-		}
-	}
 }
 
 // queryUsage 返回父调用所属用户在该平台实例上的用量。

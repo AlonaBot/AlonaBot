@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
+	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
@@ -21,7 +22,7 @@ func TestExecutionCaptureIsolation(t *testing.T) {
 	} {
 		const snapshot = `{"context":"private-input","response":"private-output","arguments":"private-tool","headers":{"Authorization":"Bearer private-secret"},"nested":[{"media_ref":"private-secret"}]}`
 		r := execution.Report{Status: "failed", Body: &execution.Body{Context: "private-input", Response: "private-output", Arguments: "private-tool", Request: snapshot, Error: snapshot, Result: `{"output":"private-tool","x-auth-token":"private-secret"}`, Reasoning: "private-output", Delivery: "https://example.org/image?sig=private-secret"}, Preview: "AQ=="}
-		filterExecution(&r, tc.capture)
+		diagnostics.FilterExecution(&r, tc.capture)
 		raw, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)

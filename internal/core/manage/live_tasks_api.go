@@ -1,0 +1,231 @@
+package manage
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
+	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/tool"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"google.golang.org/protobuf/proto"
+)
+
+const (
+	adminOperator   = "admin"
+	executionSchema = "github.com/AlonaBot/AlonaBot/contracts/execution."
+)
+
+type liveTasksResponse struct {
+	AgentOnline   bool                       `json:"agent_online"`
+	Tasks         []execution.LiveTask       `json:"tasks"`
+	Confirmations []tool.PendingConfirmation `json:"confirmations"`
+}
+
+type cancelTaskResult struct {
+	RunID       string `json:"run_id"`
+	Status      string `json:"status"`
+	Detail      string `json:"detail"`
+	Operator    string `json:"operator"`
+	HandledAtMS int64  `json:"handled_at_ms"`
+}
+
+// liveTaskRoutes 注册实时任务查询、取消和确认管理接口。
+func (s *Service) liveTaskRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v2/execution/tasks", s.listLiveTasks)
+	mux.HandleFunc("POST /api/v2/execution/tasks/{run_id}/cancel", s.cancelLiveTask)
+	mux.HandleFunc("POST /api/v2/execution/confirmations/{id}", s.decideLiveConfirmation)
+}
+
+// listLiveTasks 在 Agent 离线或缺少服务时仍返回 Core 待确认项。
+func (s *Service) listLiveTasks(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	result := liveTasksResponse{Tasks: []execution.LiveTask{}}
+	if caller, ok := s.opt.Router.Caller(execution.OfficialAgentID); ok {
+		tasks, err := s.queryLiveTasks(ctx, caller)
+		if err == nil {
+			result.AgentOnline = true
+			if tasks != nil {
+				result.Tasks = tasks
+			}
+		} else if code := wire.CodeOf(err); code != pb.ErrorCode_ERROR_CODE_NOT_FOUND && code != pb.ErrorCode_ERROR_CODE_UNAVAILABLE && code != pb.ErrorCode_ERROR_CODE_UNSUPPORTED {
+			slog.Error("Core could not query live tasks", "error", diagnostics.RedactCredentials(err.Error()))
+			writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "could not query live tasks")
+			return
+		}
+	}
+	result.Confirmations = s.opt.Tools.PendingConfirmations()
+	respond(w, result, nil)
+}
+
+// queryLiveTasks 从指定 Session 读取任务快照。
+func (s *Service) queryLiveTasks(ctx context.Context, caller router.Caller) ([]execution.LiveTask, error) {
+	var response execution.LiveTasksResponse
+	err := s.callAgent(ctx, caller, execution.LiveTasksService, execution.LiveTasksRequest{}, &response, "LiveTasksRequest", "LiveTasksResponse")
+	return response.Tasks, err
+}
+
+// cancelLiveTask 固定一次 Session，先关联追踪，再取消并审计所有结果。
+func (s *Service) cancelLiveTask(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	runID := r.PathValue("run_id")
+	result := cancelTaskResult{RunID: runID, Operator: adminOperator, Status: "unavailable"}
+	var trace string
+	defer func() {
+		slog.Info("Admin requested task cancellation", "operator", adminOperator, "action", "cancel_task", "run_id", diagnostics.RedactCredentials(runID), "status", result.Status, "handled_at_ms", result.HandledAtMS)
+		s.recordAuditEvent(ctx, runID, trace, "run", result.Status, result.HandledAtMS)
+	}()
+	if strings.TrimSpace(runID) == "" {
+		result.Status = "invalid_argument"
+		result.HandledAtMS = time.Now().UnixMilli()
+		respond(w, nil, invalid("run_id is required"))
+		return
+	}
+	caller, ok := s.opt.Router.Caller(execution.OfficialAgentID)
+	if !ok {
+		result.HandledAtMS = time.Now().UnixMilli()
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "official agent is offline")
+		return
+	}
+
+	// 仅追踪可用时查询关联，查询失败仍允许同一 Session 处理取消。
+	if s.opt.Trace != nil {
+		tasks, err := s.queryLiveTasks(ctx, caller)
+		if err != nil {
+			slog.Warn("Core could not associate the cancellation with a trace", "error", diagnostics.RedactCredentials(err.Error()))
+		} else {
+			for _, task := range tasks {
+				if task.RunID == runID {
+					trace = task.TraceID
+					break
+				}
+			}
+		}
+	}
+
+	var response execution.CancelTaskResponse
+	err := s.callAgent(ctx, caller, execution.CancelTaskService, execution.CancelTaskRequest{RunID: runID, Operator: adminOperator}, &response, "CancelTaskRequest", "CancelTaskResponse")
+	result.HandledAtMS = time.Now().UnixMilli()
+	if err != nil {
+		slog.Error("Core could not cancel the live task", "error", diagnostics.RedactCredentials(err.Error()))
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "official agent cancellation service is unavailable")
+		return
+	}
+	result.Detail = diagnostics.RedactCredentials(response.Detail)
+	switch response.Status {
+	case "not_found":
+		result.Status = response.Status
+		writeLiveTaskError(w, http.StatusNotFound, "NOT_FOUND", result.Detail)
+	case "canceled", "already_finished":
+		result.Status = response.Status
+		respond(w, result, nil)
+	default:
+		writeLiveTaskError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "invalid cancellation status")
+	}
+}
+
+// callAgent 按 SDK 注册的服务信封调用固定代次，在派发前复核角色和活跃绑定。
+func (s *Service) callAgent(ctx context.Context, caller router.Caller, target string, request, response any, requestName, responseName string) error {
+	body, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+	invocation := &pb.ServiceInvocation{
+		RouteId: "svc." + target, Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_JSON,
+		SchemaId: executionSchema + requestName, SchemaVersion: execution.SchemaVersion, Payload: body,
+	}
+	encoded, err := proto.Marshal(invocation)
+	if err != nil {
+		return err
+	}
+
+	install, err := s.opt.Store.Component.GetInstall(ctx, execution.OfficialAgentID)
+	if err != nil {
+		return err
+	}
+	plugin, ok := s.opt.Router.PluginFor(caller)
+	if install.Role != component.RoleAgent || install.Uninstalled || !ok || !plugin.Activated() {
+		return &wire.CallError{ErrorInfo: &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "official agent session is unavailable"}}
+	}
+	result, err := plugin.Call(ctx, wire.Request{Target: invocation.RouteId, Payload: wire.Payload{
+		Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(invocation),
+		SchemaVersion: execution.SchemaVersion, Bytes: encoded,
+	}})
+	if err != nil {
+		return err
+	}
+	if result.Err != nil {
+		return &wire.CallError{ErrorInfo: result.Err}
+	}
+	if result.Payload.Encoding != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON || result.Payload.SchemaID != executionSchema+responseName || result.Payload.SchemaVersion != execution.SchemaVersion {
+		return errors.New("invalid official agent response metadata")
+	}
+	return json.Unmarshal(result.Payload.Bytes, response)
+}
+
+// decideLiveConfirmation 通过管理端批准或拒绝一条 Core 工具确认。
+func (s *Service) decideLiveConfirmation(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var request struct {
+		Decision string `json:"decision"`
+	}
+	if err := decode(r, &request); err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if request.Decision != "allow" && request.Decision != "deny" {
+		respond(w, nil, invalid("decision must be allow or deny"))
+		return
+	}
+	result, err := s.opt.Tools.DecideConfirmation(r.Context(), id, request.Decision == "allow", adminOperator)
+	if errors.Is(err, tool.ErrConfirmationGone) {
+		writeLiveTaskError(w, http.StatusConflict, "CONFIRMATION_GONE", err.Error())
+		return
+	}
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	slog.Info("Admin handled a tool confirmation", "operator", result.Operator, "action", "confirm_"+result.Decision, "target_id", result.ID, "result", result.Status, "handled_at_ms", result.HandledAtMS)
+	s.recordAuditEvent(r.Context(), result.ID, result.TraceID, "confirmation", result.Status, result.HandledAtMS)
+	respond(w, result, nil)
+}
+
+// recordAuditEvent 对管理事件应用与 Agent 上报相同的校验和采集策略。
+func (s *Service) recordAuditEvent(ctx context.Context, id, trace, stage, status string, handled int64) {
+	if s.opt.Trace == nil || trace == "" {
+		return
+	}
+	report := execution.Report{
+		ID: rand.Text(), RunID: id, Stage: stage, Name: adminOperator, Status: status, StartedAtMS: handled,
+		Body: &execution.Body{Result: "operator=" + adminOperator + "; result=" + status},
+	}
+	normalized, err := traceID(trace)
+	if err != nil || !diagnostics.ValidExecution(report) || diagnostics.RedactCredentials(id) != id {
+		slog.Warn("Core rejected invalid management audit metadata")
+		return
+	}
+	diagnostics.FilterExecution(&report, s.opt.Settings.ExecutionCapture())
+	if err := s.opt.Trace.RecordExecution(context.WithoutCancel(ctx), normalized, report); err != nil {
+		slog.Warn("Core could not record the management audit event", "error", err)
+	}
+}
+
+// writeLiveTaskError 返回实时任务专用错误码和安全说明。
+func writeLiveTaskError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(managementErrorBody{Code: code, Message: message}); err != nil {
+		slog.Error("Core could not write the task management error", "error", err)
+	}
+}

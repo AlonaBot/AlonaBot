@@ -123,3 +123,85 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 `trend` 和各排行的每一项都带有与 `totals` 相同的统计字段，示例只保留 `requests`。`trend` 覆盖整个查询区间，空桶的 `requests` 为 0；夏令时回拨时重复的小时按 Unix 毫秒区分，跳过的日期不生成桶。无分组时返回 `[]`。排行按请求数降序，包含全部分组；后台任务没有用户或会话时省略对应 ID。`first_delta_ms` 和 `duration_ms` 是平均值，样本数分别为 `first_delta_samples`、`duration_samples`，没有样本时平均值为 `null`。`cooldowns` 统计报告 `cooldown_ms` 的请求数。成功率、回退率分别用 `succeeded`、`fallbacks` 除以 `requests`，空桶不计算比率。`models` 按实际处理请求的模型统计，失败请求计入 `requests`。推理属于输出，缓存读写属于输入，不要与总量相加；`*_reported` 是上游报告了该项的请求数，小于 `requests` 时合计不完整。
 
 官方 Agent 用 `core.agent.usage`（[契约](../../../../contracts/execution/usage.go)）查询本人用量。请求只接受 `from_ms` 和 `to_ms`，时间区间同上；响应为 `requests`、`tokens` 和按实际供应商、模型分组的 `models`。用户与平台实例取自 Core 持有的父调用，没有请求者时返回 `FAILED_PRECONDITION`。
+
+## 实时任务管理
+
+管理端在认证路由下提供三组接口。官方 Agent 的内部 JSON RPC 契约定义在 [`contracts/execution/tasks.go`](../../../../contracts/execution/tasks.go)，Schema 版本为 `1`；Core 只通过官方 Agent 的当前 `RoleAgent` Session 调用，SDK 使用 `p.RPC(rpc.JSON[In, Out]("/agent.tasks.list"))` 或 `/agent.tasks.cancel` 注册，Core 将 JSON 放入 `pb.ServiceInvocation`，目标为 `svc.` 加服务名。Broker 在解析 `@agent` 后拒绝组件转发（`PERMISSION_DENIED`）。三个接口未认证均返回 `401`。
+
+### 查询实时任务
+
+`GET /api/v2/execution/tasks`
+
+```json
+{
+  "agent_online": true,
+  "tasks": [{
+    "run_id": "run-1",
+    "turn_id": "turn-1",
+    "trace_id": "0123456789abcdef0123456789abcdef",
+    "status": "running",
+    "stage": "executing_tool",
+    "profile_id": "default",
+    "instance_id": "qq:main",
+    "chat_id": "chat-1",
+    "user_id": "user-1",
+    "plugin_id": "example.plugin",
+    "target_provider": "openai",
+    "target_model": "gpt-5",
+    "model": "gpt-5",
+    "started_at_ms": 1797580800000,
+    "updated_at_ms": 1797580800123,
+    "summary": "正在执行工具"
+  }],
+  "confirmations": [{
+    "id": "confirm-1",
+    "trace_id": "0123456789abcdef0123456789abcdef",
+    "started_at_ms": 1797580800000,
+    "tool_name": "example.plugin/delete",
+    "detail": "删除文件 /tmp/example.txt",
+    "plugin_id": "example.plugin",
+    "profile_id": "default",
+    "instance_id": "qq:main",
+    "chat_id": "chat-1",
+    "user_id": "user-1"
+  }]
+}
+```
+
+官方 Agent 离线或尚未实现 `agent.tasks.list` 时返回 `200`、`agent_online: false`、空 `tasks`，Core 内存中的 `confirmations` 仍照常返回。其他查询故障返回 `503 SERVICE_UNAVAILABLE`。平台和管理端共用先脱敏再截断的确认详情。
+
+### 取消任务
+
+`POST /api/v2/execution/tasks/{run_id}/cancel`
+
+成功响应：
+
+```json
+{"run_id":"run-1","status":"canceled","detail":"task canceled","operator":"admin","handled_at_ms":1797580800456}
+```
+
+Core 向 `agent.tasks.cancel` 发送 `{"run_id":"run-1","operator":"admin"}`。`400` 表示 `run_id` 为空，`404` 表示官方 Agent 返回 `not_found`，`503 SERVICE_UNAVAILABLE` 表示 Agent 离线、服务未注册、Session 已替换或 RPC 失败。查询关联追踪和取消固定在同一 Session。成功和失败结果均以结构化 INFO 审计日志记录；有关联追踪时追加 `stage: run` 的不可变执行事件。操作人写在 `name`，结果写在 `status`。取消和确认事件均遵循执行采集设置，关闭 `capture_tools` 时省略 `body.result`。
+
+### 处理确认
+
+`POST /api/v2/execution/confirmations/{id}`
+
+请求：
+
+```json
+{"decision":"allow"}
+```
+
+成功响应：
+
+```json
+{"id":"confirm-1","decision":"allow","status":"allowed","operator":"admin","handled_at_ms":1797580800567}
+```
+
+`decision` 只接受 `allow` 或 `deny`，未知字段和非法值返回 `400`。确认已超时、被 `core.tool.confirm.void` 作废、被平台按钮处理或已被其他管理员处理时返回 `409`：
+
+```json
+{"code":"CONFIRMATION_GONE","safe_message":"confirmation is no longer pending"}
+```
+
+管理端处理与平台按钮共用确认锁，先从待处理表中移除再交付结果，因此一条确认只会生效一次。操作人、动作、目标、结果和处理时间进入结构化审计日志；存在 `trace_id` 且追踪库可用时，同时写入 `stage` 为 `confirmation` 的执行事件。
