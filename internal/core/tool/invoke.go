@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
@@ -37,11 +38,12 @@ type InvokeOptions struct {
 // RegisterInvoke 在服务开始接收请求前注册调用入口和确认按钮回调。
 // 普通工具和平台动作共用确认记录。如果原始调用取消或到期，两者都停止等待。
 func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
-	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation)}
+	i := &invoker{catalog: c, options: opt, pending: make(map[string]*confirmation), voided: make(map[*router.Invocation]int)}
 	opt.Buttons.OnConfirm(i.clicked)
 	c.confirmAction = i.confirmation
 	m.HandleResult(wire.ServiceToolInvoke, i.invoke)
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
+	m.Handle(execution.VoidConfirmations, i.void)
 }
 
 // invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；在线提供方只允许原 Session 和原路由，休眠提供方只允许唤醒后的同代次同路由。

@@ -30,12 +30,15 @@ const (
 type invoker struct {
 	catalog *Catalog
 	options InvokeOptions
-	mu      sync.Mutex // 保护 pending 和首次点击；不在锁内执行数据库或平台操作
+	mu      sync.Mutex // 保护 pending、voided 和首次点击；不在锁内执行数据库或平台操作
 	pending map[string]*confirmation
+	voided  map[*router.Invocation]int // 正在使确认失效的父调用及其请求数
 }
 
 type confirmation struct {
-	ctx      context.Context // 父调用结束、Session 失效或确认超时均结束本记录
+	ctx      context.Context // 父调用结束、Session 失效、确认超时或被作废均结束本记录
+	cancel   context.CancelFunc
+	parent   *router.Invocation
 	actor    *pb.Actor
 	caller   router.Caller
 	decision chan bool // 缓冲一个结果，点击处理无需等待平台 Send 返回
@@ -174,8 +177,11 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 
 	// 3. 记录先于 Send 可见，平台即时点击也由同一个等待者收束与编辑。
 	id := rand.Text()
-	record := &confirmation{ctx: ctx, actor: actor, caller: caller, decision: make(chan bool, 1)}
+	record := &confirmation{ctx: ctx, cancel: cancel, parent: parent, actor: actor, caller: caller, decision: make(chan bool, 1)}
 	i.mu.Lock()
+	if i.voided[parent] > 0 {
+		cancel()
+	}
 	i.pending[id] = record
 	i.mu.Unlock()
 	defer func() {
@@ -190,6 +196,9 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 			}
 		}
 	}()
+	if ctx.Err() != nil {
+		return false, contextFailure(ctx).Err
+	}
 	allow, deny, err := i.options.Buttons.IssueConfirm(ctx, caller, target, id)
 	if err != nil {
 		return false, failure(wire.CodeOf(err), err.Error()).Err
@@ -227,6 +236,31 @@ func (i *invoker) ask(ctx context.Context, caller router.Caller, parent *router.
 		return true, failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "user denied confirmation").Err
 	}
 	return true, nil
+}
+
+// void 使父调用下尚未决定的确认失效，并在请求结束前拒绝该父调用的新确认。
+func (i *invoker) void(ctx context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
+	parent, ok := router.ParentInvocation(in)
+	if !ok {
+		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "active parent invocation required")
+	}
+	i.mu.Lock()
+	i.voided[parent]++
+	for id, record := range i.pending {
+		if record.parent == parent {
+			delete(i.pending, id)
+			record.cancel()
+		}
+	}
+	i.mu.Unlock()
+
+	<-ctx.Done()
+	i.mu.Lock()
+	if i.voided[parent]--; i.voided[parent] == 0 {
+		delete(i.voided, parent)
+	}
+	i.mu.Unlock()
+	return contextFailure(ctx)
 }
 
 // clicked 接纳已核对目标的按钮点击；仅可信 Actor 的首次决定会移除 pending 中的记录并唤醒等待者。
