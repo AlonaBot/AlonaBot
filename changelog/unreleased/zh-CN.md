@@ -18,3 +18,4 @@
 
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
 - **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。需要平台 ID 时改用新增的只读 `c.AdapterID()`，所有带可信身份的回调上下文均提供。
+- **SDK 不兼容变更**：消息、事件与命令上下文上的 `c.Stream` 返回类型由 `[]*message.SendResult` 改为 `[]message.StreamMessage`。每项按发送顺序描述一条平台消息，包含消息引用、本次生成的全文、平台最后确认的前缀 `Accepted`、最后一次请求结果是否未知 `Unknown`，以及 `Results` 中全部发送和编辑回执。出错时仍返回已产生的条目，无编辑能力平台取消或部分失败时同样保留。`agent.TurnDelivery` 新增 `accepted` 与 `unknown` 字段记录逐条投递状态。

@@ -214,7 +214,7 @@ func registerLoopEvents(r *sdk.Plugin) {
 				index++
 				return text, nil
 			})
-			report := streamReport{Results: results, Capabilities: c.Event().Capabilities}
+			report := streamReport{Messages: results, Capabilities: c.Event().Capabilities}
 			if err != nil {
 				report.Error = err.Error()
 			}
@@ -1553,7 +1553,7 @@ func streamCapabilities() []message.Capability {
 }
 
 type streamReport struct {
-	Results      []*message.SendResult
+	Messages     []message.StreamMessage
 	Capabilities []message.Capability
 	Error        string
 }
@@ -1715,17 +1715,28 @@ func TestRemoteStream(t *testing.T) {
 	}
 	wantOperations := []string{"send", "edit", "edit", "send"}
 	wantText := []string{"a😀", "a😀b", "a😀bcd", "😀"}
-	if len(observed) != len(wantOperations) || len(report.Results) != len(observed) {
-		t.Fatalf("requests=%+v results=%+v", observed, report.Results)
+	var results []*message.SendResult
+	for _, stream := range report.Messages {
+		results = append(results, stream.Results...)
+	}
+	if len(observed) != len(wantOperations) || len(results) != len(observed) {
+		t.Fatalf("requests=%+v messages=%+v", observed, report.Messages)
+	}
+	if len(report.Messages) != 2 || report.Messages[0].Text != "a😀bcd" || report.Messages[0].Accepted != "a😀bcd" || report.Messages[0].Unknown || len(report.Messages[0].Results) != 3 ||
+		report.Messages[1].Text != "😀" || report.Messages[1].Accepted != "😀" || report.Messages[1].Unknown || len(report.Messages[1].Results) != 1 {
+		t.Fatalf("stream messages=%+v", report.Messages)
 	}
 	for index, call := range observed {
-		result := report.Results[index]
+		result := results[index]
 		if call.Operation != wantOperations[index] || call.Text != wantText[index] || call.Session != message.SID("one", message.ChatUnspecified, "chat", "topic") {
 			t.Fatalf("request %d=%+v", index, call)
 		}
 		if result.PrimaryPlatformMessageID != call.ID || !reflect.DeepEqual(result.PlatformMessageIDs, []string{call.ID}) || result.Ref() != message.Ref(call.Session, call.ID) || result.ProviderAcceptedAt.UnixMilli() != 1234 || !reflect.DeepEqual(result.CapabilitiesUsed, streamCapabilities()) || len(result.PartResults) != 1 || result.PartResults[0].PlatformMessageIDs[0] != call.ID {
 			t.Fatalf("receipt %d=%+v", index, result)
 		}
+	}
+	if report.Messages[0].Ref != results[0].Ref() || report.Messages[1].Ref != results[3].Ref() {
+		t.Fatalf("message refs=%+v", report.Messages)
 	}
 	if observed[2].At.Sub(observed[1].At) < time.Second {
 		t.Fatalf("edit interval=%v", observed[2].At.Sub(observed[1].At))
