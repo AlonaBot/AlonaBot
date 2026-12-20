@@ -2,6 +2,7 @@
 
 ### Added
 
+- 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
 - Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 管理员可开关渲染服务、查询后端能力并试渲染预览图。新安装默认关闭。组件可用 `render.Available` 查询受限渲染能力，使用 `render.Request.Restricted` 渲染模型内容。
@@ -18,6 +19,7 @@
 
 ### Changed
 
+- Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
 - 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。

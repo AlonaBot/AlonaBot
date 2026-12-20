@@ -2,6 +2,7 @@
 
 ### Added
 
+- Manifests can restrict build and runtime targets with `platforms` and recommend adapter versions with `adapters`. Administrators can preview packages through `POST /api/v2/packages/install/preview`.
 - Core now exposes live task management under the authenticated management API: `GET /api/v2/execution/tasks`, task cancellation, and tool-confirmation decisions. Core queries and cancels tasks through the official Agent's internal JSON RPC, shares one atomic state with platform confirmation buttons, and records administrator audit results.
 - Core accepts execution records from the official Agent and exposes details to administrators by `trace_id`. Administrators can use `GET/PUT /api/v2/logs/execution-settings` to control capture by group and set separate retention periods for execution records, content and media previews. Model usage persists separately; `GET /api/v2/usage` reports it by time, user, chat, plugin, provider and model. The official Agent can query the requesting user’s own usage. SDK `llm.Response` and `agent.RunResult` now include optional reasoning and cache read/write token counts.
 - Administrators can switch rendering on or off, check backend capabilities and preview a test render. New installations start with rendering off. Components can use `render.Available` and `render.Request.Restricted` for model content.
@@ -18,6 +19,7 @@
 
 ### Changed
 
+- Core ignores `adapter_dependencies`. Use `adapters` to recommend implementations. Upgrade Core, the store generator and WebUI before publishing manifests with the new keys because older parsers reject them.
 - Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
 - Breaking: replace `FromAdapters` with `rule.FromAdapterIDs` and `WithCapabilities` with instance methods and format policies. Use typed `Segment`, `Call` and `CallRaw` instead of `message.Extension` and `CallAction`.
 - **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.

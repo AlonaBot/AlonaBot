@@ -1167,25 +1167,24 @@ func packWebUIFixture(t *testing.T, version, source string, files map[string]str
 	return archive
 }
 
-// TestManagementDependencies 验证管理接口拒绝不满足依赖的启用操作。
+// TestManagementDependencies 验证忽略旧适配器依赖后仍检查必需插件。
 func TestManagementDependencies(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	plugin := testPackage(t, "dependent", "plugin", "", "github.com/example/dependent", "adapter_dependencies:\n  - adapter_id: devloop\n    required: true\n", nil)
 	c.management(t, dir, "", "install", plugin, "--yes")
-	if output := managementFailure(t, c, dir, "enable", "dependent"); !strings.Contains(output, "FAILED_PRECONDITION") || !strings.Contains(output, "devloop") {
-		t.Fatal(output)
-	}
+	c.management(t, dir, "", "enable", "dependent")
 	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{"token":{"type":"string","required":true}}`)})
 	c.management(t, dir, "", "install", adapter, "--yes")
 	c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
-	c.management(t, dir, "", "enable", "dependent")
-	if output := managementFailure(t, c, dir, "disable", "alonabot-adapter-fixture"); !strings.Contains(output, "dependent") || !strings.Contains(output, "--yes") {
-		t.Fatal(output)
-	}
-	c.management(t, dir, "", "disable", "alonabot-adapter-fixture", "--yes")
+	c.management(t, dir, "", "disable", "alonabot-adapter-fixture")
 	if findPackage(t, c, dir, "dependent").State != "Activated" || findPackage(t, c, dir, "alonabot-adapter-fixture").Enabled {
-		t.Fatal("dependency confirmation changed dependents")
+		t.Fatal("disabling the adapter changed the running plugin")
+	}
+	required := testPackage(t, "needs-plugin", "plugin", "", "github.com/example/needs-plugin", "plugin_dependencies: [{plugin_id: absent, required: true}]\n", nil)
+	c.management(t, dir, "", "install", required, "--yes")
+	if output := managementFailure(t, c, dir, "enable", "needs-plugin"); !strings.Contains(output, "FAILED_PRECONDITION") || !strings.Contains(output, "absent") {
+		t.Fatal(output)
 	}
 	stopTestCore(t, c)
 }

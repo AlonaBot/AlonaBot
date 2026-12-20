@@ -77,6 +77,13 @@ func packTargets(ctx context.Context, options generate.Options, targets []manife
 		if err != nil {
 			return nil, err
 		}
+		if i == 0 && len(targets) > 1 {
+			for _, t := range targets {
+				if err := snapshot.project.Manifest.CheckPlatform(t.OS, t.Arch); err != nil {
+					return nil, err
+				}
+			}
+		}
 		name, compressed, err := packArchive(ctx, options, snapshot, filepath.Join(staging, fmt.Sprintf("build-%d", i)))
 		if err != nil {
 			return nil, err

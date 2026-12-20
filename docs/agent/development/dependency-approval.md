@@ -4,6 +4,7 @@ Core 使用 `go.mod`、`go.sum` 中的锁定版本；官方组件各自维护 mo
 
 | 模块 | 允许用途 |
 | --- | --- |
+| github.com/Masterminds/semver/v3 v3.5.0（MIT） | `contracts/manifest` 校验 `adapters` 版本范围，安装预览比较候选版本 |
 | protobuf | 协议 |
 | x/sys | 操作系统能力 |
 | google/jsonschema-go | Schema |
@@ -29,7 +30,7 @@ SDK 根包还通过消息模型链接 Goldmark v1.7.16，供 Core 发送/编辑�
 
 htmlrender 和 Goldmark v2 只由显式导入 `sdk/render` 的组件链接。Core、SDK 根包和普通插件的链接范围保持原样。
 
-Core 可执行文件允许链接协议、Goldmark、SQLite/GORM、yaml、x/sys、Schema 与 CLI 所需模块；模型 SDK、MCP 和平台连接客户端归对应组件。插件只在导入 `sdk/gormdb` 时链接 GORM。审查时核对实际链接范围：
+Core 与 SDK 根包经 `contracts/manifest` 引入 SemVer 范围解析。Core 可执行文件允许链接协议、Goldmark、SQLite/GORM、yaml、x/sys、Schema 与 CLI 所需模块；模型 SDK、MCP 和平台连接客户端归对应组件。插件只在导入 `sdk/gormdb` 时链接 GORM。审查时核对实际链接范围：
 
 ```fish
 go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}' ./cmd/alonabot ./sdk | sort -u

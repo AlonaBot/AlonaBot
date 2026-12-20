@@ -2,6 +2,7 @@ package packages
 
 import (
 	"fmt"
+	"runtime"
 	"slices"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
@@ -20,8 +21,11 @@ func CheckWebUIVersion(m *manifest.Manifest) error {
 	return nil
 }
 
-// CheckProtocol 校验已解析的进程包能否与本 Core 建立 Session；静态 WebUI 无需协商。
+// CheckProtocol 检查宿主平台，独立进程另检查 Session 协议与能力。
 func CheckProtocol(m *manifest.Manifest) error {
+	if err := m.CheckPlatform(runtime.GOOS, runtime.GOARCH); err != nil {
+		return failure(pb.ErrorCode_ERROR_CODE_UNSUPPORTED, err.Error())
+	}
 	if m.Entrypoint == "" {
 		return nil
 	}
