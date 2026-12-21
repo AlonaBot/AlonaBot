@@ -31,7 +31,6 @@
     <g transform="translate(28 28)" fill="none" stroke="#34C46F" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="5.8" height="5.8" rx="1.3"/><rect x="10.2" y="2" width="5.8" height="5.8" rx="1.3"/><rect x="2" y="10.2" width="5.8" height="5.8" rx="1.3"/><path d="M13.1 10.6 V15.6 M10.6 13.1 H15.6"/></g>
     <text class="sans" x="68" y="34" font-size="15" font-weight="700" fill="#EEF4FA">Modular Runtime</text>
     <text class="mono" x="424" y="32" text-anchor="end" font-size="9.8" font-weight="600" letter-spacing="0.8" fill="#7D92B2">MODULAR</text>
-    
     <text class="sans" x="68" y="62" font-size="12.6" fill="#A9B8CF">Adapters, AI and WebUI stay decoupled from Core,</text>
     <text class="sans" x="68" y="82" font-size="12.6" fill="#A9B8CF">with composable swaps and unified service &amp; tool routing.</text>
   </g>
@@ -41,7 +40,6 @@
     <g transform="translate(28 28)" fill="none" stroke="#5B8DEF" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 4.8 L2 9 L6.2 13.2 M11.8 4.8 L16 9 L11.8 13.2 M10.3 3.4 L7.7 14.6"/></g>
     <text class="sans" x="68" y="34" font-size="15" font-weight="700" fill="#EEF4FA">Go SDK &amp; Console</text>
     <text class="mono" x="424" y="32" text-anchor="end" font-size="9.8" font-weight="600" letter-spacing="0.8" fill="#7D92B2">SDK &amp; OPS</text>
-    
     <text class="sans" x="68" y="62" font-size="12.6" fill="#A9B8CF">Chainable routes, hot reload, SQLite &amp; auto WebUI forms,</text>
     <text class="sans" x="68" y="82" font-size="12.6" fill="#A9B8CF">plus centralized operations across WebUI and CLI.</text>
   </g>
