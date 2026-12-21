@@ -21,6 +21,12 @@
 
 `p.Tool(name).Description(text).Handle(fn)` 为根插件或子插件登记独立工具，二者共享短名空间，回调保留子插件配置作用域。`internal/generate` 为工具的具名输入输出类型生成 JSON Schema，工具目录与提供方使用同一份输入 Schema。`sdk/tool.List` 通过 `Info.Effect` 返回声明的副作用类别，Agent 将 MCP 注解换算后的类别交给 `sdk/tool.Authorize`。`internal/core/tool` 合并声明、确认记录与策略覆盖；管理层批量写入时先持有 catalog 锁，再按组件 ID 顺序取锁，与安装替换使用同一锁层级。`Catalog.SetPolicy` 将 `state/policy.Tool` 交给 `state.Store.SetToolPolicy`，在同一事务内核对安装记录并保存或删除覆盖。
 
+### 工具参数定义
+
+`internal/generate` 和 SDK 运行时反射共用 `internal/payloadschema`。它将 `jsonschema` 原文写入字段的 `description`，按逗号拆分 `enum` 并去掉每项首尾空白，再按字段类型和目标位宽解析字符串、整数、浮点数或布尔值。空项、类型不符或越界会在生成时报字段诊断，普通 Go 构建则在登记时报错。相同规则适用于共用推导器的工具输出和 Service 载荷。
+
+SDK 将输入 Schema 写入 `ToolSpec.InputSchemaJson`，Core 经 `tool.List` 将它交给 Agent。Core 和 SDK 都在调用前校验参数。输入 Schema 随完整路由参与同一代次的快照比对。已发布插件重新构建后按正常升级流程安装，新候选代次保存自己的快照。直接替换原代次的程序会触发构建或路由摘要不匹配。
+
 ### 可见性
 
 工具默认延后可见。登记时在 `Handle` 前调用 `Visible()` 可让模型直接看到完整定义，`Visible(check)` 则按本次调用判断。`tool.List` 先筛选访问范围和生效策略，再按在线提供方批量查询条件工具。判断继承父调用的用户和目标，使用提供方生效的 Profile；判断中调用 `tool.List` 返回 `CALL_CYCLE`。缺少父调用、提供方休眠或判断失败时，该批工具保持延后可见。Agent 读取 `Info.AlwaysVisible` 决定是否直接加载定义。
