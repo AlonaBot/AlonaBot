@@ -14,7 +14,7 @@
   <a href="https://qm.qq.com/q/YD36YEiCqI"><img src="https://img.shields.io/badge/QQ-Group-0284C7?style=flat-square&amp;logo=qq&amp;logoColor=white&amp;labelColor=1F2A44" alt="QQ Group"></a>
 </p>
 
-<p align="center">轻量级、跨平台的 Go 聊天机器人框架。<br>按需安装组件，把机器人搭成你需要的样子。</p>
+<p align="center"><strong>轻量级、跨平台的 Go 聊天机器人框架。</strong><br>独立进程隔离运行，按需组合聊天平台、功能插件与 AI Agent，通过 WebUI 与 CLI 集中运维。</p>
 
 <p align="center">
   <a href="https://alonabot.github.io/">文档</a> ·
@@ -27,28 +27,48 @@
   <a href="SECURITY.md">安全报告</a>
 </p>
 
-## 核心特性
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-features-night.svg">
+  <img src="docs/assets/sec-features-day.svg" alt="核心特性" width="100%">
+</picture>
 
-- **故障隔离**：独立进程部署时，插件、Adapter 与 Agent 各自运行，单个组件崩溃不会拖垮主程序，由 Core 负责启停与自动拉起。
-- **模块解耦**：平台接入（Adapter）、AI 能力（Agent）与管理界面（WebUI）均与 Core 分离，不绑定官方实现，可随时替换为社区或自研组件。
-- **轻量低耗**：未启用的组件不启动进程；支持休眠的插件空闲时自动退出以释放内存，在收到消息、HTTP 请求、定时任务或跨组件调用时自动唤醒。
-- **插件开发**：提供链式命令与事件注册、热重载、开箱即用的 SQLite 存储、自动渲染为 WebUI 表单的配置声明、i18n，以及基于真实 Core 的测试套件。
-- **集中运维**：通过 WebUI 与 CLI 统一处理组件更新、账号与权限、模型、会话配置和运行日志，同时适配桌面端与移动端。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/features-zh-night.svg">
+  <img src="docs/assets/features-zh-day.svg" alt="进程隔离、空闲休眠、模块解耦、Go SDK 与运维" width="100%">
+</picture>
 
-## 官方组件
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-quickstart-night.svg">
+  <img src="docs/assets/sec-quickstart-day.svg" alt="快速开始" width="100%">
+</picture>
 
-| 组件 | 仓库 | 整合包 |
+```sh
+curl --fail --location -o docker-compose.yml https://raw.githubusercontent.com/AlonaBot/AlonaBot/main/docker-compose.yml
+docker compose up -d
+```
+
+启动后访问 `http://127.0.0.1:7650` 进入 WebUI（默认预装 WebUI、Agent 与内置插件）。Linux / macOS 安装脚本、手动部署与插件开发请查看[安装文档](https://alonabot.github.io/docs/usage/install)与[快速上手](https://alonabot.github.io/docs/quick-start)。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-components-night.svg">
+  <img src="docs/assets/sec-components-day.svg" alt="官方组件" width="100%">
+</picture>
+
+| 类型 | 仓库 | 说明与整合包状态 |
 | --- | --- | --- |
-| WebUI | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 预装并启用 |
-| Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 预装并启用，配置模型后可用 |
-| 内置插件 | [alonabot-plugin-builtin](https://github.com/AlonaBot/alonabot-plugin-builtin) | 预装并启用 |
-| Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 按需安装 |
-| OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 按需安装，支持正反向 WebSocket、媒体与平台动作 |
-| QQ | [alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | 按需安装 |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-console-night.svg"><img alt="WEBUI" src="docs/assets/tag-console-day.svg"></picture> | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 官方 Web 控制台：账号、权限、模型配置、商店安装与实时日志（预装并启用） |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-agent-night.svg"><img alt="AGENT" src="docs/assets/tag-agent-day.svg"></picture> | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | 官方 AI Agent：多模型、人格、记忆、MCP、Skills 与工具调用（预装，配置模型后可用） |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-plugin-night.svg"><img alt="PLUGIN" src="docs/assets/tag-plugin-day.svg"></picture> | [alonabot-plugin-builtin](https://github.com/AlonaBot/alonabot-plugin-builtin) | 内置基础插件：帮助菜单、会话状态查询与常用管理命令（预装并启用） |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-adapter-night.svg"><img alt="ADAPTER" src="docs/assets/tag-adapter-day.svg"></picture> | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | Telegram Bot API 平台接入，支持私聊、群组、回调按钮与媒体收发（按需安装） |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-adapter-night.svg"><img alt="ADAPTER" src="docs/assets/tag-adapter-day.svg"></picture> | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | OneBot 11 协议接入，完整支持正反向 WebSocket、媒体与平台动作（按需安装） |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/tag-adapter-night.svg"><img alt="ADAPTER" src="docs/assets/tag-adapter-day.svg"></picture> | [alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | QQ 官方机器人接入，支持群聊、私聊与频道消息事件（按需安装） |
 
-预装组件由 [`internal/core/trust/preinstall.yaml`](internal/core/trust/preinstall.yaml) 集中登记。
+预装组件由 [`internal/core/trust/preinstall.yaml`](internal/core/trust/preinstall.yaml) 集中登记，也可在 [plugin-store](https://github.com/AlonaBot/plugin-store) 发现或提交社区组件。
 
-## 文档与贡献
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-docs-night.svg">
+  <img src="docs/assets/sec-docs-day.svg" alt="文档与贡献" width="100%">
+</picture>
 
 | 你想做什么 | 从这里开始 |
 | --- | --- |
@@ -62,6 +82,14 @@
 
 欢迎修复问题、改善跨平台行为、补充文档和开发社区组件。提交问题时附上版本、系统和复现步骤，日志与配置先脱敏；较大的改动请先通过 Issue 讨论。
 
-## 许可证
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-license-night.svg">
+  <img src="docs/assets/sec-license-day.svg" alt="许可证" width="100%">
+</picture>
 
 AlonaBot 与官方组件采用 [MIT License](LICENSE)。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/footer-night.svg">
+  <img src="docs/assets/footer-day.svg" alt="AlonaBot" width="100%">
+</picture>
