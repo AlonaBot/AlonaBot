@@ -17,7 +17,7 @@ Core 是宿主进程；插件、Adapter、Agent、WebUI 都是独立进程，经
 5. 日志正文写成能独立读懂的句子，用普通 `slog` 写法记录，不传日志 ctx、不手填 `trace_id`、不为日志新增构造参数、结构字段或 context 值，见[日志与程序输出](docs/agent/standards/logging-output.md)。
 6. 文件、标识符和测试名按行为或职责命名，不用任务编号、`Kind`/`Info`/`Data`/`Manager`/`Util` 等泛词或 `Cfg`/`Mgr`/`Msg`/`Req` 等缩写，包名不用 `util`、`common`、`types`，见[命名与常量](docs/agent/standards/naming.md#命名)。
 7. 有含义的数值和字符串写成命名常量，同一个值只定义一次，见[不写魔法值](docs/agent/standards/naming.md#不写魔法值)。
-8. 导出声明和所有具名函数、方法（含私有）写以标识符开头、直接说明职责与契约的文档注释，多阶段流程用 step 注释，只写现状，`sdk/` 导出函数另附用法代码与文档站链接，见[包文档与注释](docs/agent/standards/comments.md)。
+8. 每个包和导出声明都写文档注释。私有函数和方法须写明名称与签名未表达的契约。声明注释以标识符开头，多阶段流程用编号 step 注释，只写现状。`sdk/` 中供开发者直接调用的入口附用法代码，getter 和一句话已说清的函数省略用法代码。文档站有对应章节时，导出函数和方法须附该章节的英文链接。详见[SDK 注释](docs/agent/standards/comments.md#sdk-注释)。
 9. 修改内部签名或语义时同步全部调用方，已发布的状态库迁移和公开接口按[版本与兼容性](docs/agent/standards/compatibility.md#版本与兼容性)维护。
 10. 只为核心契约（协议兼容、状态库迁移与持久化恢复、权限与安全边界、跨进程会话生命周期）新增提交的测试，其余写在被忽略的 `*_local_test.go`，见[测试提交规则](docs/agent/standards/tests.md#测试提交规则)。
 11. Core 状态库（`internal/core/state`）经 GORM 读写，不写 SQL 文本或 `Where("col = ?")` 字符串条件，DDL 按[分目录规则](docs/agent/standards/code-structure.md#sql-文件)放在 SQL 文件，见[状态库规范](docs/agent/standards/state-store.md)。

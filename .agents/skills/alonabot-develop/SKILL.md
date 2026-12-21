@@ -19,7 +19,7 @@ description: 实现、诊断、重构或设计 AlonaBot 的 Go 代码时使用�
 
 修改协议按[协议演进规则](../../../docs/agent/standards/protocol-evolution.md)只编辑 `.proto` 或生成器，再按[代码生成](../../../docs/agent/development/codegen.md)运行 `go generate ./...`。注意 Session 身份、就绪门禁、父调用权限、payload 与 error、停止预算、进程树与锁的顺序；这些机制变化时核查双方调用者及真实失败路径。内部签名或语义变化时同步全部调用方；已发布接口与持久化数据按[版本与兼容性](../../../docs/agent/standards/compatibility.md#版本与兼容性)维护。
 
-本次触及的包文档、类型字段和函数阶段按[注释技能](../alonabot-code-commenting/SKILL.md)补齐。新依赖按[依赖管理](../../../docs/agent/development/dependency-approval.md)取得批准；限额、重试、降级的依据与可调参数登记见[限额与故障处理](../../../docs/agent/standards/code-structure.md#限额与故障处理)。
+通读受影响的文件和完整函数，按[代码组织](../../../docs/agent/standards/code-structure.md#按职责分文件)核对状态归属与决策位置。按[注释技能](../alonabot-code-commenting/SKILL.md)检查包文档、导出声明和字段，写明私有函数与方法隐藏的调用约束，并按执行顺序标出阶段。新依赖按[依赖管理](../../../docs/agent/development/dependency-approval.md)取得批准；限额、重试、降级的依据与可调参数登记见[限额与故障处理](../../../docs/agent/standards/code-structure.md#限额与故障处理)。
 
 ## 验证并交付
 
