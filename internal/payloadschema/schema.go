@@ -17,7 +17,13 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-const draft = "https://json-schema.org/draft/2020-12/schema"
+const (
+	draft = "https://json-schema.org/draft/2020-12/schema"
+	// descriptionTag 是插件作者写字段说明的结构体标签，与 google/jsonschema-go 读取的标签同名。
+	descriptionTag = "jsonschema"
+	// enumTag 是插件作者写可选值的结构体标签，值以逗号分隔。
+	enumTag = "enum"
+)
 
 // Type 保存当前类型的 JSON 属性，容器和字段保留类型身份以检查递归。
 type Type[T comparable] struct {
@@ -202,8 +208,8 @@ func (b *builder[T]) structure(fields []Field[T]) *jsonschema.Schema {
 		if name == "" {
 			name = field.Name
 		}
-		child.Description = field.Tag.Get("jsonschema")
-		if tag, ok := field.Tag.Lookup("enum"); ok {
+		child.Description = field.Tag.Get(descriptionTag)
+		if tag, ok := field.Tag.Lookup(enumTag); ok {
 			values, err := enumValues(tag, t.Kind, t.Bits)
 			if err != nil {
 				b.diagnostic(field.Position, fmt.Sprintf("invalid enum for field %s: %v", field.Name, err))
