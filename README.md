@@ -1,18 +1,17 @@
 English · [简体中文](README.zh-CN.md)
 
-<p align="center">
-  <img src="docs/assets/mascot.png" alt="AlonaBot" width="200">
-</p>
-
-<h1 align="center">AlonaBot</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-night.svg">
+  <img src="docs/assets/hero-day.svg" alt="AlonaBot" width="100%">
+</picture>
 
 <p align="center">
   <a href="https://github.com/AlonaBot/AlonaBot/actions/workflows/ci.yml"><img src="https://github.com/AlonaBot/AlonaBot/actions/workflows/ci.yml/badge.svg?branch=main" alt="Quality gate"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT"></a>
-  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.1-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white" alt="Go 1.27.1"></a>
-  <a href="https://github.com/AlonaBot/AlonaBot/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/AlonaBot?style=flat-square&amp;color=22B8CF" alt="Release"></a>
-  <a href="https://hits.sh/github.com/AlonaBot/AlonaBot/"><img src="https://hits.sh/github.com/AlonaBot/AlonaBot.svg?style=flat-square&amp;label=Views&amp;color=22B8CF" alt="Views"></a>
-  <a href="https://qm.qq.com/q/YD36YEiCqI"><img src="https://img.shields.io/badge/QQ-Group-12B7F5?style=flat-square&amp;logo=qq&amp;logoColor=white" alt="QQ Group"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-129463?style=flat-square&amp;labelColor=1F2A44" alt="MIT"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/Go-1.27.1-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white&amp;labelColor=1F2A44" alt="Go 1.27.1"></a>
+  <a href="https://github.com/AlonaBot/AlonaBot/releases/latest"><img src="https://img.shields.io/github/v/release/AlonaBot/AlonaBot?style=flat-square&amp;color=22B8CF&amp;labelColor=1F2A44" alt="Release"></a>
+  <a href="https://hits.sh/github.com/AlonaBot/AlonaBot/"><img src="https://hits.sh/github.com/AlonaBot/AlonaBot.svg?style=flat-square&amp;label=Views&amp;color=18A7BE&amp;labelColor=1F2A44" alt="Views"></a>
+  <a href="https://qm.qq.com/q/YD36YEiCqI"><img src="https://img.shields.io/badge/QQ-Group-0284C7?style=flat-square&amp;logo=qq&amp;logoColor=white&amp;labelColor=1F2A44" alt="QQ Group"></a>
 </p>
 
 <p align="center">A lightweight, cross-platform chatbot framework in Go.<br>Install the components you need to build your bot.</p>
@@ -44,7 +43,7 @@ English · [简体中文](README.zh-CN.md)
 | Agent | [alonabot-agent](https://github.com/AlonaBot/alonabot-agent) | Preinstalled and enabled; usable after a model is configured |
 | Built-in plugin | [alonabot-plugin-builtin](https://github.com/AlonaBot/alonabot-plugin-builtin) | Preinstalled and enabled |
 | Telegram | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | Install as needed |
-| OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | Install as needed; currently supports receiving |
+| OneBot 11 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | Install as needed; forward/reverse WebSocket, media and platform actions |
 | QQ | [alonabot-adapter-qq](https://github.com/AlonaBot/alonabot-adapter-qq) | Install as needed |
 
 Preinstalled components are listed in [`internal/core/trust/preinstall.yaml`](internal/core/trust/preinstall.yaml).

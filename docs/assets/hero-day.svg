@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 156" width="900" height="156" role="img" aria-label="AlonaBot">
+  <defs>
+    <linearGradient id="hero-bg-day" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F4F8FC"/>
+    </linearGradient>
+    <radialGradient id="hero-glow-cyan-day" cx="0.80" cy="0.24" r="0.46">
+      <stop offset="0%" stop-color="#22B8CF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#22B8CF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="hero-glow-orange-day" cx="0.20" cy="0.26" r="0.42">
+      <stop offset="0%" stop-color="#FF8A2B" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#FF8A2B" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="hero-dots-day" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1.15" fill="#C4D4E6" opacity="0.58"/>
+    </pattern>
+    <clipPath id="hero-clip-day">
+      <rect x="1" y="1" width="898" height="154" rx="15"/>
+    </clipPath>
+  </defs>
+
+  <rect x="0.75" y="0.75" width="898.5" height="154.5" rx="16" fill="url(#hero-bg-day)" stroke="#DCE5F0" stroke-width="1.2"/>
+  <g clip-path="url(#hero-clip-day)">
+    <rect x="0" y="0" width="900" height="156" fill="url(#hero-dots-day)"/>
+    <rect x="0" y="0" width="900" height="156" fill="url(#hero-glow-cyan-day)"/>
+    <rect x="0" y="0" width="900" height="156" fill="url(#hero-glow-orange-day)"/>
+  </g>
+
+  <g fill="none" stroke="#B8CADC" stroke-width="1.1" stroke-linecap="round" opacity="0.65">
+    <path d="M16 24 V16 H24"/>
+    <path d="M876 16 H884 V24"/>
+    <path d="M16 132 V140 H24"/>
+    <path d="M876 140 H884 V132"/>
+  </g>
+
+  <g transform="translate(268.52 29.36) scale(1.52)">
+      <path d="M 33.90 6.60 L 50.32 16.08 Q 54.95 18.75 54.95 24.10 L 54.95 43.06 L 44.56 37.06 L 44.56 26.23 Q 44.56 24.75 43.28 24.01 L 33.90 18.60 Z" fill="#22B8CF"><animate attributeName="opacity" values="1;0.78;1" dur="5.4s" begin="0s" repeatCount="indefinite"/></path>
+      <path d="M 33.90 6.60 L 50.32 16.08 Q 54.95 18.75 54.95 24.10 L 54.95 43.06 L 44.56 37.06 L 44.56 26.23 Q 44.56 24.75 43.28 24.01 L 33.90 18.60 Z" fill="#1F2A44" transform="rotate(120 32 32)"><animate attributeName="opacity" values="1;0.82;1" dur="5.4s" begin="1.8s" repeatCount="indefinite"/></path>
+      <path d="M 33.90 6.60 L 50.32 16.08 Q 54.95 18.75 54.95 24.10 L 54.95 43.06 L 44.56 37.06 L 44.56 26.23 Q 44.56 24.75 43.28 24.01 L 33.90 18.60 Z" fill="#FF8A2B" transform="rotate(240 32 32)"><animate attributeName="opacity" values="1;0.78;1" dur="5.4s" begin="3.6s" repeatCount="indefinite"/></path>
+  </g>
+  <g transform="translate(374.53 60.0) scale(1.52)">
+    <g fill="#1F2A44" fill-rule="evenodd"><g transform="translate(1)"><path transform="translate(0)" d="M0 24L11 1H17L27 24H21L14 8L6 24ZM9 21L11 17H16L18 21Z"/><path transform="translate(28)" d="M0 3L5 0V24H0Z"/><path transform="translate(36)" d="M9 5L18 10V20L9 25L0 20V10ZM9 10L5 12.3V17.7L9 20L13 17.7V12.3Z"/><path transform="translate(57)" d="M0 24V6H5V8Q7 5.5 11 5.5Q18 5.5 18 13V24H13V14Q13 10 9 10Q5 10 5 14V24Z"/><path transform="translate(78)" d="M18 6V24H13V22Q11 24.5 8 24.5C-3 24.5 -3 5.5 8 5.5Q11 5.5 13 8V6ZM9 10C3.5 10 3.5 20 9 20C15 20 15 10 9 10Z"/><g fill="#087B91"><path transform="translate(100)" d="M0 1H13L19 5V10L16 12L20 15V20L14 24H0ZM5 6V10H12L14 9V7L12 6ZM5 15V19H13L15 18V16L13 15Z"/><path transform="translate(123)" d="M9 5L18 10V20L9 25L0 20V10ZM9 10L5 12.3V17.7L9 20L13 17.7V12.3Z"/><path transform="translate(143)" d="M3 4L8 1V6H16L14 11H8V17L11 19H16L14 24H9L3 20V11H0V6H3Z"/></g></g></g>
+  </g>
+</svg>
