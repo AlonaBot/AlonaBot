@@ -38,18 +38,6 @@
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-quickstart-night.svg">
-  <img src="docs/assets/sec-quickstart-day.svg" alt="快速开始" width="100%">
-</picture>
-
-```sh
-curl --fail --location -o docker-compose.yml https://raw.githubusercontent.com/AlonaBot/AlonaBot/main/docker-compose.yml
-docker compose up -d
-```
-
-启动后访问 `http://127.0.0.1:7650` 进入 WebUI（默认预装 WebUI、Agent 与内置插件）。Linux / macOS 安装脚本、手动部署与插件开发请查看[安装文档](https://alonabot.github.io/docs/usage/install)与[快速上手](https://alonabot.github.io/docs/quick-start)。
-
-<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-components-night.svg">
   <img src="docs/assets/sec-components-day.svg" alt="官方组件" width="100%">
 </picture>

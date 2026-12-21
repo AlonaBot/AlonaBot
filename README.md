@@ -38,18 +38,6 @@ English · [简体中文](README.zh-CN.md)
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-quickstart-night.svg">
-  <img src="docs/assets/sec-quickstart-day.svg" alt="Quick start" width="100%">
-</picture>
-
-```sh
-curl --fail --location -o docker-compose.yml https://raw.githubusercontent.com/AlonaBot/AlonaBot/main/docker-compose.yml
-docker compose up -d
-```
-
-Open `http://127.0.0.1:7650` to access WebUI (WebUI, Agent and Built-in plugin come preinstalled). For Linux/macOS install scripts, manual setup or plugin development, see the [installation guide](https://alonabot.github.io/en/docs/usage/install) and [quick start](https://alonabot.github.io/en/docs/quick-start).
-
-<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/sec-components-night.svg">
   <img src="docs/assets/sec-components-day.svg" alt="Official components" width="100%">
 </picture>
