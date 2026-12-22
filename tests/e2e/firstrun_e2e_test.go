@@ -51,7 +51,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("first token permissions: %v %v", info, err)
 	}
-	output, err := exec.CommandContext(t.Context(), binary, "admin-token", "show", "--data-dir", data).CombinedOutput()
+	output, err := exec.CommandContext(t.Context(), binary, "admin", "token", "show", "--data-dir", data).CombinedOutput()
 	if err != nil {
 		t.Fatalf("show token: %v %s", err, output)
 	}
@@ -110,7 +110,7 @@ func TestFirstRunDistribution(t *testing.T) {
 	if err := json.Unmarshal(call(http.MethodGet, "/api/v2/packages", ""), &api); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(cli("list"), &listed); err != nil {
+	if err := json.Unmarshal(cli("plugin", "list"), &listed); err != nil {
 		t.Fatal(err)
 	}
 	if len(api) != 0 || !reflect.DeepEqual(api, listed) {

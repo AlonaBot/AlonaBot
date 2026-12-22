@@ -29,10 +29,10 @@ API 基址可含路径，须省略查询参数；两个地址均省略用户凭�
 CLI 可逐字段覆盖本次操作，覆盖值保留在当前请求中：
 
 ```fish
-alonabot install --source AlonaBot/alonabot-agent --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
-alonabot update alonabot-agent-official --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
+alonabot plugin install --source AlonaBot/alonabot-agent --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
+alonabot plugin update alonabot-agent-official --github-api-base https://api-mirror.example --github-download-prefix https://proxy.example/ --yes
 # 本次直连归档，API 继续沿用持久设置
-alonabot update alonabot-agent-official --github-download-prefix '' --yes
+alonabot plugin update alonabot-agent-official --github-download-prefix '' --yes
 ```
 
 ## 管理 API 与下载校验

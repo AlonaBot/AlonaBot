@@ -253,9 +253,9 @@ fi
 # 先由当前用户打开控制终端，再把同一描述符交给服务身份，避免终端属主限制。
 if ( : </dev/tty >/dev/tty ) 2>/dev/null; then
     if [ "$os" = linux ]; then
-        runuser -u alonabot -- "$program_dir/alonabot" admin-token init --if-missing --data-dir "$data_dir" </dev/tty 2>/dev/tty
+        runuser -u alonabot -- "$program_dir/alonabot" admin token init --if-missing --data-dir "$data_dir" </dev/tty 2>/dev/tty
     else
-        "$program_dir/alonabot" admin-token init --if-missing --data-dir "$data_dir" </dev/tty 2>/dev/tty
+        "$program_dir/alonabot" admin token init --if-missing --data-dir "$data_dir" </dev/tty 2>/dev/tty
     fi
 fi
 
@@ -303,10 +303,10 @@ fi
 printf 'Installed AlonaBot %s. Data directory: %s\n' "$version" "$data_dir"
 printf 'If %s/admin_token exists, retrieve the token for remote WebUI login with:\n' "$data_dir"
 if [ "$os" = linux ]; then
-    printf '  runuser -u alonabot -- /opt/alonabot/alonabot admin-token show --data-dir /var/lib/alonabot\n'
+    printf '  runuser -u alonabot -- /opt/alonabot/alonabot admin token show --data-dir /var/lib/alonabot\n'
 else
     # 显示的命令可直接粘贴到 shell，包含空格与单引号的主目录同样可用。
     quoted_program=$(printf '%s' "$program_dir" | sed "s/'/'\\\\''/g")
-    printf "  '%s/alonabot' admin-token show --data-dir '%s/data'\n" "$quoted_program" "$quoted_program"
+    printf "  '%s/alonabot' admin token show --data-dir '%s/data'\n" "$quoted_program" "$quoted_program"
 fi
 printf 'Local management commands read this persistent file automatically.\n'

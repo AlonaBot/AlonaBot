@@ -184,7 +184,7 @@ func TestHello(t *testing.T) {
 	}
 	t.Chdir(out)
 	var installed manage.Package
-	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "install", "--yes")), &installed); err != nil {
+	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "install", "--yes")), &installed); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(cwd)
@@ -192,7 +192,7 @@ func TestHello(t *testing.T) {
 		t.Fatalf("installed: %+v", installed)
 	}
 	var registered []manage.Package
-	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "list")), &registered); err != nil {
+	if err := json.Unmarshal([]byte(c.management(t, coreDir, "", "plugin", "list")), &registered); err != nil {
 		t.Fatal(err)
 	}
 	if len(registered) != 1 || registered[0].ID != installed.ID || registered[0].Source != installed.Source {
@@ -255,14 +255,14 @@ func TestPluginStorageCLI(t *testing.T) {
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 
 		adapter := loopbackPackage(t)
-		c.management(t, dir, "", "install", adapter, "--yes")
+		c.management(t, dir, "", "plugin", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
-		c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
+		c.management(t, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
 		c.waitFor("fixture instance one started")
 		// id 标识本用例重新启动和清理的存储插件。
 		const id = "alonabot-plugin-configdb"
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", id)
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", id)
 
 		// 2. 经回环账号写入 KV 和文件，记录重启后应该读到的值。
 		deliver := func(text string) {
@@ -304,12 +304,12 @@ func TestPluginStorageCLI(t *testing.T) {
 		}
 
 		// 3. 重启插件，再发命令确认 KV 和文件都保留了原值。
-		c.management(t, dir, "", "restart", id)
+		c.management(t, dir, "", "plugin", "restart", id)
 		check("/note kvget topic", "topic: retained-kv")
 		check("/note fileget", "note.txt: retained-file")
 
 		// 4. 卸载时显式要求清理数据，确认数据目录随之删除。
-		c.management(t, dir, "", "uninstall", id, "--purge-data", "--yes")
+		c.management(t, dir, "", "plugin", "uninstall", id, "--purge-data", "--yes")
 		if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
 			t.Fatalf("plugin data directory remains: %v", err)
 		}

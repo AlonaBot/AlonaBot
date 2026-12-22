@@ -164,18 +164,18 @@ func buildResourceFixture(executable, source string, resources componentresource
 func TestManagementLifecycle(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
-	c.management(t, dir, "", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
+	c.management(t, dir, "", "plugin", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
 	item := findPackage(t, c, dir, "demo")
 	if item.Enabled || item.Active != "" || item.State != "Installed" || item.Signed {
 		t.Fatalf("installed: %+v", item)
 	}
-	c.management(t, dir, "", "enable", "demo")
+	c.management(t, dir, "", "plugin", "enable", "demo")
 	first := findPackage(t, c, dir, "demo")
 	session := lastSession(t, c)
 	if !first.Enabled || first.Active == "" || first.State != "Activated" {
 		t.Fatalf("enabled: %+v", first)
 	}
-	c.management(t, dir, "", "restart", "demo")
+	c.management(t, dir, "", "plugin", "restart", "demo")
 	second := findPackage(t, c, dir, "demo")
 	if second.Active != first.Active || lastSession(t, c) == session {
 		t.Fatalf("restart changed generation or reused session: %+v", second)
@@ -189,13 +189,13 @@ func TestManagementLifecycle(t *testing.T) {
 		dir := t.TempDir()
 		start := func() *core { return startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json") }
 		c := start()
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", id)
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", id)
 		active := findPackage(t, c, dir, id)
 		if !active.Enabled || active.Active == "" || active.State != "Activated" || active.RuntimeState != string(component.RuntimeActive) {
 			t.Fatalf("enabled package: %+v", active)
 		}
-		c.management(t, dir, "", "disable", id)
+		c.management(t, dir, "", "plugin", "disable", id)
 		checkStopped := func(c *core) {
 			t.Helper()
 			item := findPackage(t, c, dir, id)
@@ -261,8 +261,8 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.management(t, dir, token, "install", archive, "--yes")
-		c.management(t, dir, token, "enable", "jobs")
+		c.management(t, dir, token, "plugin", "install", archive, "--yes")
+		c.management(t, dir, token, "plugin", "enable", "jobs")
 		if status, raw, _ := call(http.MethodPost, "/api/v2/plugins/jobs/jobs/pulse/pause", "", login.CSRFToken, cookie); status != http.StatusOK {
 			t.Fatalf("pause status=%d: %s", status, raw)
 		}
@@ -334,8 +334,8 @@ func TestManagementLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", "commands")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", "commands")
 		check := func(overridden bool) {
 			t.Helper()
 			status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/tools/policies")
@@ -392,7 +392,7 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
-		c.management(t, dir, "", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		status, raw := fixtureHTTP(t, c, dir, http.MethodGet, "/api/v2/packages/showcase/changelog")
 		var got struct {
 			Locale  string `json:"locale"`
@@ -419,7 +419,7 @@ func TestManagementLifecycle(t *testing.T) {
 		archive := weatherProfilePackage(t, `{"count":{"type":"int","default":7}}`, "1.0.0")
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-		c.management(t, dir, "", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		name := filepath.Join(dir, "plugins", "weather", "config.json")
 		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
 			t.Fatal(err)
@@ -427,7 +427,7 @@ func TestManagementLifecycle(t *testing.T) {
 		if err := os.WriteFile(name, []byte(`{"count":{},"obsolete":"kept"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		c.management(t, dir, "", "enable", "weather")
+		c.management(t, dir, "", "plugin", "enable", "weather")
 		initial := findPackage(t, c, dir, "weather")
 		if initial.State != "Activated" {
 			t.Fatalf("corrected plugin did not start: %+v", initial)
@@ -494,8 +494,8 @@ func TestManagementLifecycle(t *testing.T) {
 		}
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", "showcase")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", "showcase")
 		token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 		if err != nil {
 			t.Fatal(err)
@@ -563,11 +563,11 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, path := range []string{archive, adapter, commands} {
-			c.management(t, dir, "", "install", path, "--yes")
+			c.management(t, dir, "", "plugin", "install", path, "--yes")
 		}
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 		for _, id := range []string{"alonabot-webui-fixture", "alonabot-adapter-fixture", "commands"} {
-			c.management(t, dir, "", "enable", id)
+			c.management(t, dir, "", "plugin", "enable", id)
 		}
 		c.waitFor("fixture instance one started")
 		var cookie *http.Cookie
@@ -660,10 +660,10 @@ func TestManagementLifecycle(t *testing.T) {
 		dir := t.TempDir()
 		c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 		archive := weatherProfilePackage(t, `{"city":{"type":"string","profile":true},"plain":{"type":"string"}}`, "1.0.0")
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", "weather")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", "weather")
 		adapter := loopbackPackage(t)
-		c.management(t, dir, "", "install", adapter, "--yes")
+		c.management(t, dir, "", "plugin", "install", adapter, "--yes")
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
 		var created struct {
 			ID string `json:"id"`
@@ -727,14 +727,14 @@ func TestManagementLifecycle(t *testing.T) {
 		weather := weatherProfilePackage(t, `{"city":{"type":"string","profile":true,"default":"base"}}`, "1.0.0")
 		observer := packWebUIFixture(t, "1.0.0", webUIFixtureSource, nil)
 		for _, archive := range []string{adapter, observer, weather} {
-			c.management(t, dir, "", "install", archive, "--yes")
+			c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		}
 		for _, instance := range []string{"one", "two"} {
 			c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", instance)
 		}
 		// weather 最后启动，lastSession 记录它自己的真实 Session。
 		for _, id := range []string{"alonabot-adapter-fixture", "alonabot-webui-fixture", "weather"} {
-			c.management(t, dir, "", "enable", id)
+			c.management(t, dir, "", "plugin", "enable", id)
 		}
 		c.waitFor("fixture instance two started")
 		session := lastSession(t, c)
@@ -829,12 +829,12 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, archive := range []string{adapter, commands} {
-			c.management(t, dir, "", "install", archive, "--yes")
+			c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		}
 		c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
-		c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
+		c.management(t, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
 		c.waitFor("fixture instance one started")
-		c.management(t, dir, "", "enable", "commands")
+		c.management(t, dir, "", "plugin", "enable", "commands")
 		var created struct{ ID string }
 		output := c.management(t, dir, "", "profile", "create", "回复会话")
 		if err := json.Unmarshal([]byte(output), &created); err != nil || created.ID == "" {
@@ -936,13 +936,13 @@ func TestManagementLifecycle(t *testing.T) {
 		caller := packWebUIFixture(t, "1.0.0", profileToolCallerSource, map[string]string{"plugin.yaml": "id: tool-caller\nname: Tool Caller\nversion: 1.0.0\nsource: example.com/webui\nrole: plugin\n"})
 		adapter := loopbackPackage(t)
 		for _, archive := range []string{provider, caller, adapter} {
-			c.management(t, dir, "", "install", archive, "--yes")
+			c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		}
 		for _, instance := range []string{"one", "two"} {
 			c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", instance)
 		}
 		for _, id := range []string{"commands", "tool-caller", "alonabot-adapter-fixture"} {
-			c.management(t, dir, "", "enable", id)
+			c.management(t, dir, "", "plugin", "enable", id)
 		}
 		c.waitFor("fixture instance two started")
 		update := func(method, path, body string) {
@@ -1187,18 +1187,18 @@ func TestManagementDependencies(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	plugin := testPackage(t, "dependent", "plugin", "", "github.com/example/dependent", "adapter_dependencies:\n  - adapter_id: devloop\n    required: true\n", nil)
-	c.management(t, dir, "", "install", plugin, "--yes")
-	c.management(t, dir, "", "enable", "dependent")
+	c.management(t, dir, "", "plugin", "install", plugin, "--yes")
+	c.management(t, dir, "", "plugin", "enable", "dependent")
 	adapter := testPackage(t, "alonabot-adapter-fixture", "adapter", "devloop", "github.com/example/adapter", "", map[string][]byte{"adapter_config_schema.json": []byte(`{"token":{"type":"string","required":true}}`)})
-	c.management(t, dir, "", "install", adapter, "--yes")
-	c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
-	c.management(t, dir, "", "disable", "alonabot-adapter-fixture")
+	c.management(t, dir, "", "plugin", "install", adapter, "--yes")
+	c.management(t, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
+	c.management(t, dir, "", "plugin", "disable", "alonabot-adapter-fixture")
 	if findPackage(t, c, dir, "dependent").State != "Activated" || findPackage(t, c, dir, "alonabot-adapter-fixture").Enabled {
 		t.Fatal("disabling the adapter changed the running plugin")
 	}
 	required := testPackage(t, "needs-plugin", "plugin", "", "github.com/example/needs-plugin", "plugin_dependencies: [{plugin_id: absent, required: true}]\n", nil)
-	c.management(t, dir, "", "install", required, "--yes")
-	if output := managementFailure(t, c, dir, "enable", "needs-plugin"); !strings.Contains(output, "FAILED_PRECONDITION") || !strings.Contains(output, "absent") {
+	c.management(t, dir, "", "plugin", "install", required, "--yes")
+	if output := managementFailure(t, c, dir, "plugin", "enable", "needs-plugin"); !strings.Contains(output, "FAILED_PRECONDITION") || !strings.Contains(output, "absent") {
 		t.Fatal(output)
 	}
 	stopTestCore(t, c)
@@ -1245,26 +1245,26 @@ func TestManagementUninstallScopes(t *testing.T) {
 	}
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	c.waitActivation("demo")
-	c.management(t, dir, "", "uninstall", "demo")
+	c.management(t, dir, "", "plugin", "uninstall", "demo")
 	if !findPackage(t, c, dir, "demo").Uninstalled {
 		t.Fatal("installation was not retained")
 	}
 	other := testPackage(t, "demo", "plugin", "", "github.com/other/lifecycle", "", nil)
-	if output := managementFailure(t, c, dir, "install", other, "--yes"); !strings.Contains(output, "PERMISSION_DENIED") {
+	if output := managementFailure(t, c, dir, "plugin", "install", other, "--yes"); !strings.Contains(output, "PERMISSION_DENIED") {
 		t.Fatal(output)
 	}
-	c.management(t, dir, "", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
+	c.management(t, dir, "", "plugin", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
 	if raw, err := os.ReadFile(marker); err != nil || string(raw) != "retained" {
 		t.Fatalf("reinstall lost data: %s %v", raw, err)
 	}
-	c.management(t, dir, "", "enable", "demo")
+	c.management(t, dir, "", "plugin", "enable", "demo")
 	if findPackage(t, c, dir, "demo").Active != active {
 		t.Fatal("reinstall did not reuse active data")
 	}
-	if output := managementFailure(t, c, dir, "uninstall", "demo", "--purge-data"); !strings.Contains(output, "generation") {
+	if output := managementFailure(t, c, dir, "plugin", "uninstall", "demo", "--purge-data"); !strings.Contains(output, "generation") {
 		t.Fatal(output)
 	}
-	c.management(t, dir, "", "uninstall", "demo", "--purge-data", "--yes")
+	c.management(t, dir, "", "plugin", "uninstall", "demo", "--purge-data", "--yes")
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("data remains: %v", err)
 	}
@@ -1288,11 +1288,11 @@ func TestManagementUninstallScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
-	if output := managementFailure(t, c, dir, "uninstall", "demo", "--purge"); !strings.Contains(output, "secret") || !strings.Contains(output, "command_policy") {
+	if output := managementFailure(t, c, dir, "plugin", "uninstall", "demo", "--purge"); !strings.Contains(output, "secret") || !strings.Contains(output, "command_policy") {
 		t.Fatal(output)
 	}
-	c.management(t, dir, "", "uninstall", "demo", "--purge", "--yes")
-	if output := c.management(t, dir, "", "list"); strings.TrimSpace(output) != "[]" {
+	c.management(t, dir, "", "plugin", "uninstall", "demo", "--purge", "--yes")
+	if output := c.management(t, dir, "", "plugin", "list"); strings.TrimSpace(output) != "[]" {
 		t.Fatal(output)
 	}
 	if _, err := os.Stat(configuration); !errors.Is(err, os.ErrNotExist) {
@@ -1307,21 +1307,21 @@ func TestManagementReplacement(t *testing.T) {
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	first := testPackage(t, "alonabot-agent-first", "agent", "", "github.com/example/agent1", "", nil)
 	second := testPackage(t, "alonabot-agent-second", "agent", "", "github.com/example/agent2", "", nil)
-	c.management(t, dir, "", "install", first, "--yes")
-	c.management(t, dir, "", "enable", "alonabot-agent-first")
-	if output := managementFailure(t, c, dir, "install", second, "--yes"); !strings.Contains(output, "ALREADY_EXISTS") || !strings.Contains(output, "alonabot-agent-first") {
+	c.management(t, dir, "", "plugin", "install", first, "--yes")
+	c.management(t, dir, "", "plugin", "enable", "alonabot-agent-first")
+	if output := managementFailure(t, c, dir, "plugin", "install", second, "--yes"); !strings.Contains(output, "ALREADY_EXISTS") || !strings.Contains(output, "alonabot-agent-first") {
 		t.Fatal(output)
 	}
-	if output := managementFailure(t, c, dir, "install", second, "--replace"); !strings.Contains(output, "alonabot-agent-first") {
+	if output := managementFailure(t, c, dir, "plugin", "install", second, "--replace"); !strings.Contains(output, "alonabot-agent-first") {
 		t.Fatal(output)
 	}
-	c.management(t, dir, "", "install", second, "--replace", "--yes")
+	c.management(t, dir, "", "plugin", "install", second, "--replace", "--yes")
 	if !findPackage(t, c, dir, "alonabot-agent-first").Uninstalled || !findPackage(t, c, dir, "alonabot-agent-second").Enabled {
 		t.Fatal("replacement lost enabled state")
 	}
 	for _, id := range []string{"devloop", "another"} {
 		archive := testPackage(t, "alonabot-adapter-"+id, "adapter", id, "github.com/example/"+id, "", map[string][]byte{"adapter_config_schema.json": []byte(`{}`)})
-		c.management(t, dir, "", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
 		if findPackage(t, c, dir, "alonabot-adapter-"+id).Uninstalled {
 			t.Fatal("different adapter IDs conflict")
 		}
@@ -1345,8 +1345,8 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.management(t, dir, "", "install", adapter, "--yes")
-	c.management(t, dir, "", "install", commands, "--yes")
+	c.management(t, dir, "", "plugin", "install", adapter, "--yes")
+	c.management(t, dir, "", "plugin", "install", commands, "--yes")
 	configFile := filepath.Join(t.TempDir(), "instance.json")
 	if err := os.WriteFile(configFile, []byte(`{"token":"${MANAGE_E2E_TOKEN}"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -1364,7 +1364,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	if adapter := findPackage(t, c, dir, "alonabot-adapter-fixture"); !adapter.Enabled || adapter.State != "Activated" {
 		t.Fatalf("adapter was not automatically enabled: %+v", adapter)
 	}
-	c.management(t, dir, "", "enable", "commands")
+	c.management(t, dir, "", "plugin", "enable", "commands")
 	for _, id := range []string{"one", "two"} {
 		c.waitFor("fixture instance " + id + " started")
 	}
@@ -1424,7 +1424,7 @@ func TestManagementInstancesAndCommands(t *testing.T) {
 	for _, id := range []string{"one", "two"} {
 		c.waitFor("fixture instance " + id + " started")
 	}
-	listed := c.management(t, dir, "", "list")
+	listed := c.management(t, dir, "", "plugin", "list")
 	if strings.Contains(listed, "fixture-credential-value") || strings.Contains(listed, "MANAGE_E2E_TOKEN") || strings.Contains(c.log(), "fixture-credential-value") {
 		t.Fatal("credentials escaped through management or logs")
 	}
@@ -1536,7 +1536,7 @@ func testPackage(t *testing.T, id string, role contractmanifest.Role, adapter, s
 func findPackage(t *testing.T, c *core, dir, id string) manage.Package {
 	t.Helper()
 	var packages []manage.Package
-	if err := json.Unmarshal([]byte(c.management(t, dir, "", "list")), &packages); err != nil {
+	if err := json.Unmarshal([]byte(c.management(t, dir, "", "plugin", "list")), &packages); err != nil {
 		t.Fatal(err)
 	}
 	for _, item := range packages {
@@ -1873,14 +1873,14 @@ func testManagementPluginData(t *testing.T) {
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	adapter := loopbackPackage(t)
-	c.management(t, dir, "", "install", adapter, "--yes")
+	c.management(t, dir, "", "plugin", "install", adapter, "--yes")
 	c.management(t, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
-	c.management(t, dir, "", "enable", "alonabot-adapter-fixture")
+	c.management(t, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
 	c.waitFor("fixture instance one started")
 	// id 标识本用例安装并检查数据生命周期的存储插件。
 	const id = "alonabot-plugin-configdb"
-	c.management(t, dir, "", "install", archive, "--yes")
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "install", archive, "--yes")
+	c.management(t, dir, "", "plugin", "enable", id)
 	token, err := os.ReadFile(filepath.Join(dir, "admin_token"))
 	if err != nil {
 		t.Fatal(err)

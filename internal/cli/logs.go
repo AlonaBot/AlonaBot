@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bufio"
@@ -26,13 +26,19 @@ type logLevelSettings struct {
 	Sources map[string]string `json:"sources"`
 }
 
-// logCommands 构造历史查询、实时日志及日志级别管理命令。
-func logCommands(code *int) []*cobra.Command {
+// newLogsCommand 构造日志查询、实时跟随及日志级别子命令。
+func newLogsCommand() *cobra.Command {
 	options := &managementOptions{}
 	var source, level, trace, date string
 	var follow bool
-	logs := &cobra.Command{Use: "logs", Short: "Read and follow Core logs", Args: cobra.NoArgs}
-	options.flags(logs)
+
+	logs := &cobra.Command{
+		Use:     "logs",
+		Short:   "Read, follow and configure Core logs",
+		GroupID: groupCore,
+		Args:    cobra.NoArgs,
+	}
+	options.bindPersistent(logs)
 	logs.Flags().StringVar(&source, "source", "", "component ID (history: displayed source)")
 	logs.Flags().StringVar(&level, "level", "", "minimum record level: debug, info, warn, error or critical")
 	logs.Flags().StringVar(&trace, "trace", "", "trace ID (history: first eight digits)")
@@ -44,7 +50,6 @@ func logCommands(code *int) []*cobra.Command {
 		if date != "" && follow {
 			return errors.New("--date and --follow are mutually exclusive")
 		}
-		*code = exitFailure
 		client, err := options.client(true)
 		if err != nil {
 			return err
@@ -69,83 +74,87 @@ func logCommands(code *int) []*cobra.Command {
 		defer cancel()
 		output, err := logging.Open(logging.Options{Format: logging.FormatText, Level: slog.LevelDebug, Stderr: cmd.OutOrStdout(), BufferRecords: 1})
 		if err != nil {
-			return err
+			return fail(err)
 		}
-		defer output.Close()
+		defer func() { _ = output.Close() }()
 
 		// 3. 将流式记录或完整快照写到终端，历史记录使用文件日志的格式。
 		path := logsPath + endpoint + "?" + query.Encode()
 		if follow {
-			return followLogs(ctx, client, path, func(record logging.Record) error { return printLogRecord(ctx, output, record) }, cmd.ErrOrStderr())
+			return fail(followLogs(ctx, client, path, func(record logging.Record) error { return printLogRecord(ctx, output, record) }, cmd.ErrOrStderr()))
 		}
 		raw, err := client.request(ctx, http.MethodGet, path, nil)
 		if err != nil {
-			return err
+			return fail(err)
 		}
 
 		var records []logging.Record
 		if err := json.Unmarshal(raw, &records); err != nil {
-			return fmt.Errorf("decode logs: %w", err)
+			return fail(fmt.Errorf("decode logs: %w", err))
 		}
 		for _, record := range records {
 			if date != "" {
 				if err := printHistoryRecord(cmd.OutOrStdout(), record); err != nil {
-					return err
+					return fail(err)
 				}
 			} else if err := printLogRecord(ctx, output, record); err != nil {
-				return err
+				return fail(err)
 			}
 		}
 		return nil
 	}
 
-	levelOptions := &managementOptions{}
-	change := &cobra.Command{Use: "log-level [ID] [LEVEL]", Short: "Inspect or update output levels (ID global selects Core)", Args: cobra.MaximumNArgs(2)}
-	levelOptions.flags(change)
+	logs.AddCommand(newLogsLevelCommand(options))
+	return logs
+}
 
-	change.RunE = func(cmd *cobra.Command, args []string) error {
-		*code = exitFailure
-		client, err := levelOptions.client(true)
-		if err != nil {
-			return err
-		}
-
-		method := http.MethodGet
-		var body any
-		if len(args) == 2 {
-			method = http.MethodPut
-			if args[0] == "global" {
-				body = map[string]any{"global": args[1]}
-			} else {
-				body = map[string]any{"sources": map[string]string{args[0]: args[1]}}
+// newLogsLevelCommand 构造查询或调整全局及按来源日志级别的子命令。
+func newLogsLevelCommand(options *managementOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "level [ID] [LEVEL]",
+		Short: "Inspect or update output levels (ID global selects Core)",
+		Args:  cobra.MaximumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := options.client(true)
+			if err != nil {
+				return err
 			}
-		}
 
-		raw, err := client.request(cmd.Context(), method, logsPath+"levels", body)
-		if err != nil {
-			return err
-		}
-		if len(args) != 1 {
-			_, err = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
-			return err
-		}
-
-		var levels logLevelSettings
-		if err := json.Unmarshal(raw, &levels); err != nil {
-			return err
-		}
-		value := levels.Global
-		if args[0] != "global" {
-			value = levels.Sources[args[0]]
-			if value == "" {
-				value = "inherit"
+			method := http.MethodGet
+			var body any
+			if len(args) == 2 {
+				method = http.MethodPut
+				if args[0] == "global" {
+					body = map[string]any{"global": args[1]}
+				} else {
+					body = map[string]any{"sources": map[string]string{args[0]: args[1]}}
+				}
 			}
-		}
 
-		_, err = fmt.Fprintln(cmd.OutOrStdout(), value)
-		return err
+			raw, err := client.request(cmd.Context(), method, logsPath+"levels", body)
+			if err != nil {
+				return fail(err)
+			}
+			if len(args) != 1 {
+				_, err = fmt.Fprintln(cmd.OutOrStdout(), string(raw))
+				return fail(err)
+			}
+
+			var levels logLevelSettings
+			if err := json.Unmarshal(raw, &levels); err != nil {
+				return fail(err)
+			}
+			value := levels.Global
+			if args[0] != "global" {
+				value = levels.Sources[args[0]]
+				if value == "" {
+					value = "inherit"
+				}
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), value)
+			return fail(err)
+		},
 	}
-	return []*cobra.Command{logs, change}
 }
 
 // followLogs 从管理连接读取日志流，把完整记录交给 print，退出时关闭响应体。

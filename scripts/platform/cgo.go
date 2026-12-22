@@ -221,7 +221,7 @@ func (r *report) runCGO(ctx context.Context, opt options, original *adminSession
 	defer cli.Close()
 
 	// 2. 安装并启用 CGO 组件，等待它和已有组件一同激活。
-	if err := r.command(ctx, "install_"+cgoPackageID, opt.core, "install", r.CGO.Build.Archive, "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
+	if err := r.command(ctx, "install_"+cgoPackageID, opt.core, "plugin", "install", r.CGO.Build.Archive, "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
 		return err
 	}
 	if _, err := session.request(ctx, "enable_"+cgoPackageID, http.MethodPost, "/api/v2/packages/enable", map[string]string{"id": cgoPackageID}, http.StatusOK, false); err != nil {

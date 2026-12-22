@@ -43,14 +43,14 @@ func TestManualMigrationApproval(t *testing.T) {
 	pluginDir := filepath.Join(dir, "plugins", "recovery")
 	call := func(args ...string) {
 		t.Helper()
-		command := recoveryCommand(t, c, dir, args...)
+		command := recoveryCommand(t, c, dir, append([]string{"plugin"}, args...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("%v: %v\n%s\n%s", args, err, output, c.log())
 		}
 	}
 	reject := func(message string, args ...string) {
 		t.Helper()
-		output, err := recoveryCommand(t, c, dir, args...).CombinedOutput()
+		output, err := recoveryCommand(t, c, dir, append([]string{"plugin"}, args...)...).CombinedOutput()
 		if err == nil || !strings.Contains(string(output), message) {
 			t.Fatalf("%v: %v, %s; want %s", args, err, output, message)
 		}
@@ -190,7 +190,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		old := findPackage(t, c, dir, "recovery").Active
 		stopTestCore(t, c)
 		c = startRecoveryCore(t, crashCore, dir, phase)
-		request := recoveryCommand(t, c, dir, "reload", "recovery", "--manual-migration-approved")
+		request := recoveryCommand(t, c, dir, "plugin", "reload", "recovery", "--manual-migration-approved")
 		var output strings.Builder
 		request.Stdout, request.Stderr = &output, &output
 		if err := request.Start(); err != nil {

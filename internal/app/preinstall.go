@@ -180,7 +180,7 @@ func (c *Core) configureAdapter(ctx context.Context, management *manage.Service,
 
 	// 2. 仅当安装记录仍有效且提供指定 Adapter ID 时才进入启用流程。
 	if in.Uninstalled {
-		return fmt.Errorf("configured adapter %s is uninstalled; use alonabot install to install it manually", id)
+		return fmt.Errorf("configured adapter %s is uninstalled; use alonabot plugin install to install it manually", id)
 	}
 	if in.Role != component.RoleAdapter || in.AdapterID != adapterID {
 		return fmt.Errorf("configured adapter %s does not provide adapter_id %s", id, adapterID)

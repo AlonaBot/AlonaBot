@@ -41,8 +41,8 @@ func TestWebHTTPRouteContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startEmptyCore(t, dir)
-	c.management(t, dir, "", "install", archive, "--yes")
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "install", archive, "--yes")
+	c.management(t, dir, "", "plugin", "enable", id)
 	c.waitActivation(id)
 	component := "/plugins/" + id
 	client := &http.Client{Timeout: 5 * time.Second}

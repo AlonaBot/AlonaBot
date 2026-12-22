@@ -10,6 +10,8 @@
 | Core | 宿主进程 |
 | 插件（Plugin） | 独立进程运行的插件 |
 | 同进程模式 | Core 和代码登记的组件运行在同一 Go 进程。嵌入时由宿主管理进程和 HTTP Server，已安装组件仍使用独立进程。 |
+| 终端控制台（Console） | `alonabot run --console` 与 `embedded.Console()` 提供的内置本地对话适配器，用于在交互终端内直接收发消息与点击回调按钮。 |
+| 控制台日志 | Core 写往 stderr 的人类可读文本日志格式，与是否启用终端控制台相互独立。 |
 | Adapter | 平台适配器 |
 | Adapter 实例（Instance） | 一个已配置的平台账号接入 |
 | 独立 Bot | 由 `adapter.NewBot` 在宿主进程中直接启动的单个 Adapter 实例。 |

@@ -44,8 +44,8 @@ func TestRecoveryEndToEnd(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			dir := t.TempDir()
 			c := start(t, dir, "")
-			c.management(t, dir, "", "install", archive, "--yes")
-			c.management(t, dir, "", "enable", "recovery")
+			c.management(t, dir, "", "plugin", "install", archive, "--yes")
+			c.management(t, dir, "", "plugin", "enable", "recovery")
 			old := findPackage(t, c, dir, "recovery").Active
 			stopTestCore(t, c)
 			c = start(t, dir, phase)
@@ -76,7 +76,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			// CLI 阻塞在真实准备操作；钩子只在临时 overlay 二进制中存在。
-			request := recoveryCommand(t, c, dir, "reload", "recovery")
+			request := recoveryCommand(t, c, dir, "plugin", "reload", "recovery")
 			var output strings.Builder
 			request.Stdout, request.Stderr = &output, &output
 			if err := request.Start(); err != nil {
@@ -147,7 +147,7 @@ func TestRecoveryEndToEnd(t *testing.T) {
 				if err := os.Remove(filepath.Join(pluginDir, "hold-runtime")); err != nil {
 					t.Fatal(err)
 				}
-				c.management(t, dir, "", "restart", "recovery")
+				c.management(t, dir, "", "plugin", "restart", "recovery")
 			} else {
 				waitRecoveryRuntime(t, pluginDir)
 				c = start(t, dir, "")
@@ -181,8 +181,8 @@ func TestRecoveryEndToEnd(t *testing.T) {
 	t.Run("rollback", func(t *testing.T) {
 		dir := t.TempDir()
 		c := start(t, dir, "")
-		c.management(t, dir, "", "install", archive, "--yes")
-		c.management(t, dir, "", "enable", "recovery")
+		c.management(t, dir, "", "plugin", "install", archive, "--yes")
+		c.management(t, dir, "", "plugin", "enable", "recovery")
 		old := findPackage(t, c, dir, "recovery").Active
 		stopTestCore(t, c)
 		st := recoveryStore(t, dir)
@@ -216,13 +216,13 @@ func TestRecoveryEndToEnd(t *testing.T) {
 		c = start(t, dir, "")
 		c.waitActivation("recovery")
 		newArchive := recoveryPackage(t, fixture, plugin, "2.0.0")
-		c.management(t, dir, "", "update", "recovery", "--archive", newArchive, "--yes")
+		c.management(t, dir, "", "plugin", "update", "recovery", "--archive", newArchive, "--yes")
 		current := findPackage(t, c, dir, "recovery").Active
 		status, body := fixtureHTTP(t, c, dir, http.MethodPut, "/plugins/recovery/value?n=2")
 		if status != http.StatusNoContent {
 			t.Fatalf("write new database: %d %s", status, body)
 		}
-		c.management(t, dir, "", "rollback", "recovery", old, "--yes")
+		c.management(t, dir, "", "plugin", "rollback", "recovery", old, "--yes")
 		item := findPackage(t, c, dir, "recovery")
 		if item.Active == old || item.Active == current || item.Version != "1.0.0" || item.State != "Activated" {
 			t.Fatalf("rollback package: %+v", item)

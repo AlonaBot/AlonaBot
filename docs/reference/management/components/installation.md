@@ -89,7 +89,7 @@ reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交�
 
 ## 组件协议与升级
 
-旧组件协议（包括 2.0）的插件、Agent、Adapter 和带入口进程的 WebUI 必须更新为协议 3.0。运行 `alonabot update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。升级前准备整套新旧组件归档和状态目录备份；平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../agent/development/upgrade-component-protocol-3.md)。
+旧组件协议（包括 2.0）的插件、Agent、Adapter 和带入口进程的 WebUI 必须更新为协议 3.0。运行 `alonabot plugin update <id> --archive <compatible-archive>`，组件处于停用状态时再运行 `alonabot plugin enable <id>`。更新保留配置与数据，并为使用路由快照的组件生成新快照。升级前准备整套新旧组件归档和状态目录备份；平台动作默认权限的变化与回退步骤见[组件协议 3.0 升级](../../../agent/development/upgrade-component-protocol-3.md)。
 
 安装与更新在确认或停止旧组件前检查清单的 `protocol_min_major`、`protocol_max_major` 和 `required_capabilities`。
 
@@ -113,7 +113,7 @@ Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`re
 
 保留数据重装后，如果旧代次或新包声明 `prepare_effects: external`，`enable` 会返回 `NEEDS_MANUAL_MIGRATION`。旧版卸载后找不到原代次清单时也需确认。
 
-保持组件停用，备份外部数据，执行 `alonabot reload <id> --manual-migration-approved` 提交新代次，再执行 `alonabot enable <id>`。
+保持组件停用，备份外部数据，执行 `alonabot plugin reload <id> --manual-migration-approved` 提交新代次，再执行 `alonabot plugin enable <id>`。
 
 ### 外部数据迁移
 
@@ -123,8 +123,8 @@ Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`re
 
 WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须覆盖 2；带后台进程的包同时需要组件协议 3.0。安装和启用不兼容的 WebUI 会得到 `FAILED_PRECONDITION`，其中包括组件支持的范围、Core 当前版本及更新说明。Core 升级后，已启用的不兼容 WebUI 停止提供管理页，访问首页时会看到相同的说明。Core 与其他组件继续运行。
 
-用 Core 的 CLI 执行 `alonabot update <WebUI ID> --archive <兼容归档> --yes`。此前已经启用的 WebUI 会沿用启用意图；此前已停用的 WebUI 再执行 `alonabot enable <WebUI ID>`。客户端请求的 v2 写法见[升级到 v0.6](../../../agent/development/upgrade-v0.6.md#管理-api-v1v2)。
+用 Core 的 CLI 执行 `alonabot plugin update <WebUI ID> --archive <兼容归档> --yes`。此前已经启用的 WebUI 会沿用启用意图；此前已停用的 WebUI 再执行 `alonabot plugin enable <WebUI ID>`。客户端请求的 v2 写法见[升级到 v0.6](../../../agent/development/upgrade-v0.6.md#管理-api-v1v2)。
 
-更新归档和回退目标的清单也须覆盖 Admin API 2。若操作返回 HTTP 412（`FAILED_PRECONDITION`）并提示 WebUI 版本范围，当前兼容代次继续服务。更新时换用兼容归档再执行 `alonabot update`。
+更新归档和回退目标的清单也须覆盖 Admin API 2。若操作返回 HTTP 412（`FAILED_PRECONDITION`）并提示 WebUI 版本范围，当前兼容代次继续服务。更新时换用兼容归档再执行 `alonabot plugin update`。
 
-回退时用 `GET /api/v2/plugins/{id}/generations` 查保留代次及其版本，确认目标包的清单覆盖 2，再执行 `alonabot rollback <WebUI ID> <兼容代次 ID>` 查看影响，确认后加 `--yes` 重试。没有兼容的保留代次时，使用兼容归档更新。
+回退时用 `GET /api/v2/plugins/{id}/generations` 查保留代次及其版本，确认目标包的清单覆盖 2，再执行 `alonabot plugin rollback <WebUI ID> <兼容代次 ID>` 查看影响，确认后加 `--yes` 重试。没有兼容的保留代次时，使用兼容归档更新。

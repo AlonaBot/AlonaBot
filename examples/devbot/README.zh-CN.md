@@ -35,10 +35,10 @@ bin/alonabot run examples/devbot/plugin examples/devbot/adapter --data-dir $DEVB
 
 命令占用前台。另开终端，将 `DEVBOT_DATA`、`DEVBOT_OUTPUT` 设为上一步的实际路径。首次启动时，Core 将管理 token 以 0600 权限持久保存在 `$DEVBOT_DATA/admin_token`，启动只显示文件位置。
 
-管理 CLI 通过 `--data-dir` 自动读取凭据；手工请求 HTTP API 时，用 `admin-token show` 显式读取：
+管理 CLI 通过 `--data-dir` 自动读取凭据；手工请求 HTTP API 时，用 `admin token show` 显式读取：
 
 ```fish
-set token (bin/alonabot admin-token show --data-dir $DEVBOT_DATA)
+set token (bin/alonabot admin token show --data-dir $DEVBOT_DATA)
 ```
 
 ### 注入命令

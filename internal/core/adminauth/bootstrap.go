@@ -135,12 +135,12 @@ func (a *Auth) bootstrap(w http.ResponseWriter, r *http.Request) {
 
 	raw, err := os.ReadFile(a.firstTokenPath)
 	if err != nil {
-		a.respondError(w, fmt.Errorf("read admin token; run admin-token reset if missing: %w", err))
+		a.respondError(w, fmt.Errorf("read admin token; run admin token reset if missing: %w", err))
 		return
 	}
 	token := strings.TrimSpace(string(raw))
 	if !matchesToken(token, credential.TokenSHA256) {
-		a.respondError(w, fmt.Errorf("admin token file does not match current credential; run admin-token reset"))
+		a.respondError(w, fmt.Errorf("admin token file does not match current credential; run admin token reset"))
 		return
 	}
 

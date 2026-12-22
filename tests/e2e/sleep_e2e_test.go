@@ -58,9 +58,9 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if raw := api("GET", "/api/v2/core/sleep", ""); json.Unmarshal(raw, &sleep) != nil || sleep.Mode != "always_on" || sleep.IdleTimeout != "15m0s" || sleep.Plugins["future"] != "never" {
 		t.Fatalf("default sleep: %s", raw)
 	}
-	c.management(t, dir, "", "install", archive, "--yes")
+	c.management(t, dir, "", "plugin", "install", archive, "--yes")
 	api("PUT", "/api/v2/core/sleep", `{"mode":"component_idle","idle_timeout":"300ms"}`)
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "enable", id)
 	first := findPackage(t, c, dir, id)
 	if first.Active == "" || !first.Enabled {
 		t.Fatalf("initial package: %+v", first)
@@ -117,11 +117,11 @@ func TestSleepPolicyManagement(t *testing.T) {
 		Sleep   json.RawMessage `json:"sleep"`
 		Plugins []sleepPlugin   `json:"plugins"`
 	}
-	if raw := c.management(t, dir, "", "sleep-policy"); json.Unmarshal([]byte(raw), &listed) != nil || len(listed.Plugins) != 1 || listed.Plugins[0].ID != id {
+	if raw := c.management(t, dir, "", "plugin", "sleep"); json.Unmarshal([]byte(raw), &listed) != nil || len(listed.Plugins) != 1 || listed.Plugins[0].ID != id {
 		t.Fatalf("CLI list: %s", raw)
 	}
 	var single sleepPlugin
-	if raw := c.management(t, dir, "", "sleep-policy", id); json.Unmarshal([]byte(raw), &single) != nil || single.ID != id || !bytes.Equal(single.Policy, listed.Plugins[0].Policy) || !bytes.Equal(single.Runtime, listed.Plugins[0].Runtime) {
+	if raw := c.management(t, dir, "", "plugin", "sleep", id); json.Unmarshal([]byte(raw), &single) != nil || single.ID != id || !bytes.Equal(single.Policy, listed.Plugins[0].Policy) || !bytes.Equal(single.Runtime, listed.Plugins[0].Runtime) {
 		t.Fatalf("CLI single: %s", raw)
 	}
 	item := findPackage(t, c, dir, id)
@@ -134,17 +134,17 @@ func TestSleepPolicyManagement(t *testing.T) {
 	}
 
 	// 2. never、auto 与全局模式复用原代次，在线时长编辑保持原 Session。
-	c.management(t, dir, "", "sleep-policy", id, "never")
+	c.management(t, dir, "", "plugin", "sleep", id, "never")
 	waitRuntime(component.RuntimeActive)
 	secondSession := lastSession(t, c)
 	if secondSession == firstSession || runtime.GenerationID != first.Active || runtime.LastWake == nil || runtime.LastWake.Reason == "" || runtime.LastSuspend.At != suspendedAt {
 		t.Fatalf("never restore: %+v\n%s", runtime, c.log())
 	}
-	c.management(t, dir, "", "sleep-policy", id, "10s")
+	c.management(t, dir, "", "plugin", "sleep", id, "10s")
 	if lastSession(t, c) != secondSession {
 		t.Fatal("duration change reloaded plugin")
 	}
-	c.management(t, dir, "", "sleep-policy", id, "auto")
+	c.management(t, dir, "", "plugin", "sleep", id, "auto")
 	if raw := api("GET", path+"/sleep-policy", ""); json.Unmarshal(raw, &policy) != nil || policy.Policy != nil {
 		t.Fatalf("auto kept override: %s", raw)
 	}
@@ -195,7 +195,7 @@ func TestSleepPolicyManagement(t *testing.T) {
 	if err := errors.Join(readErr, response.Body.Close()); err != nil || response.StatusCode != http.StatusOK || strings.TrimSpace(string(raw)) != "{}" {
 		t.Fatalf("Cookie write: %d %s %v", response.StatusCode, raw, err)
 	}
-	if raw := c.management(t, dir, strings.TrimSpace(string(token)), "sleep-policy", id); !strings.Contains(raw, `"policy":"never"`) {
+	if raw := c.management(t, dir, strings.TrimSpace(string(token)), "plugin", "sleep", id); !strings.Contains(raw, `"policy":"never"`) {
 		t.Fatalf("Cookie policy missing: %s", raw)
 	}
 	stopTestCore(t, c)

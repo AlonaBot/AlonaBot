@@ -23,7 +23,7 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 
 用 `alonabot logs --level critical` 只看严重故障，或用 `alonabot run --log-level critical` 为本次启动提高全局输出阈值。
 
-运行中用 `alonabot log-level global critical` 保存全局阈值，用 `alonabot log-level <组件 ID> critical` 单独设置来源。
+运行中用 `alonabot logs level global critical` 保存全局阈值，用 `alonabot logs level <组件 ID> critical` 单独设置来源。
 
 ## 日志端点
 

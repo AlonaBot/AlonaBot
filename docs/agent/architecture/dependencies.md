@@ -76,19 +76,19 @@
 | `sdk/message -> contracts/message`、`-> contracts/adapterops` | 复用会话、消息句柄与用户字符串的校验规则，并导出契约层定义的会话场景、媒体来源与发送能力名称 |
 | `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 共用载荷 Schema 推导和资源注解，转交消息编码错误，避免 message 与 convert 循环依赖 |
 | `alonabot-adapter-{telegram,onebot11}/... -> sdk/...`、`-> contracts` | Adapter 通过公共 SDK 与 Core 通信，其中 `sdk/adapter` 定义平台接入接口，`sdk/web` 声明组件 HTTP 路由 |
-| `cmd/alonabot -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug` | 装配；`run` 经 `internal/app` 复用库模式的 Core 装配；`--args` 与 `tune list` 使用调优参数表 |
+| `cmd/alonabot -> internal/cli`；`internal/cli -> internal/core/...`、`-> contracts`、`-> internal/tune`、`-> sdk/debug`、`-> sdk/message` | 入口分离：`cmd/alonabot` 只注入构建版本并转交 `internal/cli`；`internal/cli` 装配三层命令树、管理 HTTP 客户端、`run` 与 `tune list` |
 | `internal/app -> internal/core/...`、`-> contracts`、`-> internal/wire`、`-> internal/tune` | 装配 Core，把已解析的开发描述交给 runtime，将 `*runtime.Runtime` 绑定到管理服务定义的 `manage.Components` 接口 |
 | `internal/app`、`internal/development`、`internal/core/runtime`、`sdk/...` -> `internal/inproc` | development 通过 `inproc.Entrypoints[sdk.Plugin]()` 取得启动入口并绑定本次组件，runtime 提供本次 Session 的认证参数与构建资源，app 通过启动参数与 runtime 共享本次测试的 `*inproc.Harness` |
 | `internal/core/runtime -> internal/componentresources` | 启动时读取本次资源绑定及 Schema |
-| `cmd/alonabot -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |
+| `internal/cli -> internal/generate` | `init`/`check`/`build`/`pack` 复用扫描与资源生成器 |
 | `internal/generate -> internal/core/process` | 受管 Go 构建复用进程组／Job 的取消与回收，确认编译后代退出后归还构建锁及临时目录 |
 | `internal/pluginkit`、`plugintest -> internal/generate`；`internal/generate`、`internal/pluginkit`、`sdk`、`sdk/component`、`sdk/adapter`、`internal/inproc`、`internal/development`、`plugintest -> internal/componentresources`；仓内相关测试 `-> internal/componentresources`、`-> internal/generate` | CLI 与测试复用扫描和生成；普通构建按入口装配 Metadata 并通过启动参数绑定到 Session；插件与 Adapter 构造时读取工程资源，公开 Metadata 保留独立的类型身份，私有字段由 `componentresources.PrivateMetadata` 持有 |
 | `internal/componentresources`、`sdk/adapter -> contracts/manifest`；`internal/componentresources -> contracts/configschema` | 普通构建沿用项目清单校验。Core 和独立 Bot 核对资源清单的角色及平台归属。源码扫描与运行时共用配置翻译检查 |
 | `internal/generate`、`sdk/internal/registry -> internal/payloadschema` | 生成器和 SDK 共用 Service、工具载荷 Schema 与任务参数检查，源码扫描留在生成器 |
 | `internal/core/adapter/remote` 的测试 `-> internal/inproc` | 自启动的 SDK 协议夹具经内部入口显式交接资源，继续走独立进程的环境与认证流程 |
-| `embedded -> internal/core/{runtime,settings}`；`embedded`、`cmd/alonabot -> internal/app`、`-> internal/development`、`-> internal/console`；`internal/console -> internal/app`、`-> internal/development`、`-> internal/core/settings`、`-> sdk/...` | CLI 与建造者共用 Core 和终端 Adapter 装配。嵌入入口只装配宿主挂载所需的公开路由 |
+| `embedded -> internal/core/{runtime,settings}`；`embedded`、`internal/cli -> internal/app`、`-> internal/development`、`-> internal/console`；`internal/console -> internal/app`、`-> internal/development`、`-> internal/core/{settings,logging}`、`-> sdk/...` | CLI 与建造者共用 Core 和终端控制台装配。嵌入入口只装配宿主挂载所需的公开路由 |
 | `internal/development -> internal/core/runtime`、`-> internal/core/{state,host,supervisor,logging,packages}`、`-> internal/{pluginkit,generate,tune}`、`-> sdk/...`、`-> contracts` | 准备开发描述与构建产物，独立进程复用包清单协议检查；离线测试复用临时状态库与 Session 停止流程；热重载通过消费方接口提交操作 |
-| `cmd/alonabot -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
+| `internal/cli -> internal/pluginkit`、`internal/pluginkit -> contracts/...`、`-> internal/generate` | CLI 的 init 和 pack 复用生成器与契约包 |
 | `internal/core/manage -> internal/pluginkit`、`-> internal/generate` | 源码安装复用开发 CLI 的打包，并为 go 命令指定下载的工具链与隔离环境 |
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
 | `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明并复用 WebUI 版本检查；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |

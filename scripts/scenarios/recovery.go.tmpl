@@ -39,8 +39,8 @@ func TestScenarioRecovery(t *testing.T) {
 	probe := os.Getenv("ALONABOT_SCENARIO_PROBE_PACKAGE")
 	install := func(t *testing.T, c *core, dir string) string {
 		t.Helper()
-		scenarioManagement(t, c, dir, "", "install", v1, "--yes")
-		scenarioManagement(t, c, dir, "", "enable", "recovery")
+		scenarioManagement(t, c, dir, "", "plugin", "install", v1, "--yes")
+		scenarioManagement(t, c, dir, "", "plugin", "enable", "recovery")
 		scenarioRecoveryWrite(t, filepath.Join(dir, "plugins", "recovery", "config.json"), "{}")
 		scenarioRecoveryValue(t, c, dir, "41", true)
 		return scenarioPackage(t, c, dir, "recovery").Active
@@ -53,7 +53,7 @@ func TestScenarioRecovery(t *testing.T) {
 			c := scenarioRecoveryStart(t, binary, dir, "")
 			old := ""
 			if phase == "first-prepared" {
-				scenarioManagement(t, c, dir, "", "install", v1, "--yes")
+				scenarioManagement(t, c, dir, "", "plugin", "install", v1, "--yes")
 			} else {
 				old = install(t, c, dir)
 			}
@@ -72,7 +72,7 @@ func TestScenarioRecovery(t *testing.T) {
 			if old == "" {
 				action = "enable"
 			}
-			request := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, action, "recovery"))
+			request := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, "plugin", action, "recovery"))
 			scenarioRecoveryWaitFile(t, filepath.Join(dir, "checkpoint"))
 			scenarioRecoveryKillCore(t, c)
 			if result := request.wait(t); result.err == nil {
@@ -149,7 +149,7 @@ func TestScenarioRecovery(t *testing.T) {
 		old := install(t, c, dir)
 		scenarioRecoveryWrite(t, filepath.Join(pluginDir, "candidate-value"), "77")
 		scenarioRecoveryWrite(t, filepath.Join(pluginDir, "fail-ready"), "")
-		output, err := recoveryCommand(t, c, dir, "reload", "recovery").CombinedOutput()
+		output, err := recoveryCommand(t, c, dir, "plugin", "reload", "recovery").CombinedOutput()
 		if err == nil || !strings.Contains(string(output)+c.log(), "fixture ready failed") {
 			t.Fatalf("OnReady failure: %v %s\n%s", err, output, c.log())
 		}
@@ -438,13 +438,13 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	probeDir := filepath.Join(dir, "plugins", "gateprobe")
 	c := scenarioRecoveryStart(t, binary, dir, "")
 	adapter := os.Getenv("ALONABOT_SCENARIO_ADAPTER_PACKAGE")
-	scenarioManagement(t, c, dir, "", "install", adapter, "--yes")
+	scenarioManagement(t, c, dir, "", "plugin", "install", adapter, "--yes")
 	scenarioManagement(t, c, dir, "", "adapter", "instance", "create", "alonabot-adapter-fixture", "one")
-	scenarioManagement(t, c, dir, "", "enable", "alonabot-adapter-fixture")
-	scenarioManagement(t, c, dir, "", "install", probe, "--yes")
-	scenarioManagement(t, c, dir, "", "enable", "gateprobe")
-	scenarioManagement(t, c, dir, "", "install", archive, "--yes")
-	scenarioManagement(t, c, dir, "", "enable", "recovery")
+	scenarioManagement(t, c, dir, "", "plugin", "enable", "alonabot-adapter-fixture")
+	scenarioManagement(t, c, dir, "", "plugin", "install", probe, "--yes")
+	scenarioManagement(t, c, dir, "", "plugin", "enable", "gateprobe")
+	scenarioManagement(t, c, dir, "", "plugin", "install", archive, "--yes")
+	scenarioManagement(t, c, dir, "", "plugin", "enable", "recovery")
 	scenarioRecoveryWrite(t, filepath.Join(pluginDir, "config.json"), "{}")
 	old := scenarioPackage(t, c, dir, "recovery").Active
 	// 1. 同一套驱动先证明六类入口在正常绑定后都实际执行。
@@ -478,7 +478,7 @@ func scenarioRecoveryCandidateGates(t *testing.T, binary, archive, probe, phase 
 	scenarioRecoveryReleasePipe(t, dir)
 	c = scenarioRecoveryStart(t, binary, dir, phase)
 	c.waitActivation("recovery")
-	reload := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, "reload", "recovery"))
+	reload := scenarioRecoveryStartCommand(t, recoveryCommand(t, c, dir, "plugin", "reload", "recovery"))
 	scenarioRecoveryWaitFile(t, filepath.Join(dir, "checkpoint"))
 	before := string(scenarioRecoveryRead(t, filepath.Join(pluginDir, "requests")))
 	attempts := strings.Fields(string(scenarioRecoveryRead(t, filepath.Join(probeDir, "attempts"))))

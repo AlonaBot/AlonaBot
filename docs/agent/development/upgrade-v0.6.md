@@ -286,4 +286,4 @@ Core 在状态库事务中迁移聊天目录、配置文件指派和黑白名单
 
 脚本调用 `enable`、`restart`、`pin` 或 `reload` 时，删去原有的 `--yes`。
 
-旧 WebUI 用新 Core 的 CLI 执行 `alonabot update <WebUI ID> --archive <兼容归档> --yes`，详见[更新不兼容的 WebUI](../../reference/management/components/installation.md#更新不兼容的-webui)。客户端请求按[管理 API v1→v2](#管理-api-v1v2) 修改。
+旧 WebUI 用新 Core 的 CLI 执行 `alonabot plugin update <WebUI ID> --archive <兼容归档> --yes`，详见[更新不兼容的 WebUI](../../reference/management/components/installation.md#更新不兼容的-webui)。客户端请求按[管理 API v1→v2](#管理-api-v1v2) 修改。

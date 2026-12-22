@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,15 +30,26 @@ const (
 	consoleAccountID = "bot"
 )
 
+type messageSummary struct {
+	sender  string
+	preview string
+}
+
 type consoleAdapter struct {
 	input         io.Reader
 	output        io.Writer
-	terminal      bool       // stdout 为终端时显示提示符。
-	inputTerminal bool       // stdin 的终端回显自行换行；管道输入由读取方换行。
-	mu            sync.Mutex // 串行化实例切换、输出与提示符状态。
+	outputFile    *os.File // 用于动态查询终端宽度；测试或非文件流可为 nil。
+	terminal      bool     // stdout 为终端时启用排版与提示符。
+	inputTerminal bool     // stdin 的终端回显自行换行；管道输入由读取方换行。
+	vt            bool     // 终端支持 ANSI 行清除等控制序列。
+	color         bool     // 终端支持色彩且未设置 NO_COLOR 时启用 ANSI 配色。
+	mu            sync.Mutex
 	current       *consoleInstance
 	waiting       bool // 唯一 stdin 读取器正在等待下一行，跨实例重启保留。
 	prompted      bool
+	trailingBlank bool             // 上次输出末尾已带空行，避免连续块叠加双空行。
+	now           func() time.Time // 为 nil 时使用 time.Now。
+	widthOverride int              // 大于 0 时优先用作渲染列宽，供无终端测试使用。
 }
 
 // Registry 声明内置终端支持的格式。
@@ -53,7 +65,13 @@ func (*consoleAdapter) Registry() *adapter.Registry[*consoleInstance] {
 // Stop 会结束终端接收。
 func (a *consoleAdapter) Start(ctx *adapter.Context) (*consoleInstance, error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	instance := &consoleInstance{adapter: a, core: ctx.Core, ctx: lifetime, cancel: cancel}
+	instance := &consoleInstance{
+		adapter: a,
+		core:    ctx.Core,
+		ctx:     lifetime,
+		cancel:  cancel,
+		history: make(map[string]messageSummary),
+	}
 	a.mu.Lock()
 	a.current = instance
 	a.mu.Unlock()
@@ -68,6 +86,7 @@ type consoleInstance struct {
 	sequence uint64
 	buttons  []message.Button
 	origin   string
+	history  map[string]messageSummary
 	stopped  bool
 }
 
@@ -79,76 +98,42 @@ func (i *consoleInstance) SendChain(_ context.Context, to string, chain message.
 	i.adapter.mu.Lock()
 	defer i.adapter.mu.Unlock()
 	i.sequence++
-	return i.writeMessage(to, strconv.FormatUint(i.sequence, 10), chain, "")
+	return i.writeMessage(to, strconv.FormatUint(i.sequence, 10), chain, false)
 }
 
 // Edit 将编辑结果写为带标记的新段，并沿用原消息 ID。
 func (i *consoleInstance) Edit(_ context.Context, to, platformMessageID string, chain message.Chain) (*message.SendResult, *errcode.Error) {
 	i.adapter.mu.Lock()
 	defer i.adapter.mu.Unlock()
-	return i.writeMessage(to, platformMessageID, chain, "(edited) ")
+	return i.writeMessage(to, platformMessageID, chain, true)
 }
 
-// writeMessage 由持锁的发送与编辑入口调用，整段输出后才发布按钮快照。
-func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefix string) (*message.SendResult, *errcode.Error) {
+// writeMessage 由持锁的发送与编辑入口调用，整段输出后才发布按钮快照与引用摘要。
+func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, edited bool) (*message.SendResult, *errcode.Error) {
 	if i.stopped {
 		return nil, errcode.FailedPrecondition.New("console instance has stopped")
 	}
 
-	// 1. 准备一次完整输出：渲染所有片段，并把终端能回调的按钮编号。
-	var text strings.Builder
-	text.WriteString(prefix)
-	var buttons []message.Button
-	hasButtons := false
-	for _, segment := range chain {
-		switch s := segment.(type) {
-		case message.TextSegment:
-			text.WriteString(s.Text)
-		case message.ImageSegment:
-			text.WriteString("[image]")
-		case message.FileSegment:
-			fmt.Fprintf(&text, "[file: %s]", s.Filename)
-		case message.VideoSegment:
-			text.WriteString("[video]")
-		case message.VoiceSegment:
-			text.WriteString("[voice]")
-		case message.MentionSegment:
-			text.WriteString("[mention]")
-		case message.ReferenceSegment:
-			text.WriteString("[reference]")
-		case message.ForwardSegment:
-			text.WriteString("[forward]")
-		case message.ExtensionSegment:
-			text.WriteString("[extension]")
-		case message.ButtonsSegment:
-			hasButtons = true
-			for _, row := range s.Rows {
-				buttons = append(buttons, row...)
-			}
-		}
-	}
-	if !strings.HasSuffix(text.String(), "\n") {
-		text.WriteByte('\n')
-	}
-
-	// 只有能回调的按钮消耗编号；链接直接显示地址。
+	// 1. 按当前输出目标决定纯文本或交互排版，并收集可回调按钮列表。
+	var rendered string
 	var callbacks []message.Button
-	for _, button := range buttons {
-		if button.URL != "" {
-			fmt.Fprintf(&text, "%s <%s>\n", button.Label, button.URL)
-		} else {
-			callbacks = append(callbacks, button)
-			fmt.Fprintf(&text, "#%d %s\n", len(callbacks), button.Label)
-		}
+	var hasButtons bool
+	if i.adapter.terminal {
+		rendered, callbacks, hasButtons = renderBotMessage(i.adapter.color, i.adapter.terminalWidth(), i.adapter.currentTime(), edited, chain, i.lookupQuote)
+	} else {
+		rendered, callbacks, hasButtons = renderPlainMessage(edited, chain)
 	}
 
-	// 2. 写出完整文本后再发布新按钮编号。写入失败时保留旧编号，也不返回成功回执。
-	if err := i.adapter.write(text.String()); err != nil {
+	// 2. 写出完整文本后再发布新按钮编号与引用缓存。写入失败时保留旧编号，也不返回成功回执。
+	if err := i.adapter.writeBlock(rendered, i.adapter.terminal); err != nil {
 		return nil, errcode.Internal.Errorf("write console message: %v", err)
 	}
-	if hasButtons || prefix != "" && id == i.origin {
+	if hasButtons || (edited && id == i.origin) {
 		i.buttons = callbacks
 		i.origin = id
+	}
+	if i.history != nil {
+		i.history[id] = messageSummary{sender: consoleAccountID, preview: summarizeChain(chain)}
 	}
 
 	// 3. 用一条回执确认这次输出。它覆盖整条链，而不是每个终端文本片段。
@@ -156,26 +141,98 @@ func (i *consoleInstance) writeMessage(to, id string, chain message.Chain, prefi
 	for n := range chain {
 		indexes[n] = uint32(n)
 	}
-	return &message.SendResult{Status: message.SendAccepted, Session: to,
-		PrimaryPlatformMessageID: id, PlatformMessageIDs: []string{id},
-		PartResults: []message.PartResult{{PartIndex: 0, SegmentIndexes: indexes, Status: message.PartAccepted, PlatformMessageIDs: []string{id}}}}, nil
+	return &message.SendResult{
+		Status:                   message.SendAccepted,
+		Session:                  to,
+		PrimaryPlatformMessageID: id,
+		PlatformMessageIDs:       []string{id},
+		PartResults: []message.PartResult{{
+			PartIndex:          0,
+			SegmentIndexes:     indexes,
+			Status:             message.PartAccepted,
+			PlatformMessageIDs: []string{id},
+		}},
+	}, nil
 }
 
-// write 将异步输出移到提示符后的新行，再恢复仍在等待输入的提示符；调用方持有 mu。
-func (a *consoleAdapter) write(text string) error { return a.writeTo(a.output, text) }
+// lookupQuote 按消息句柄查找当前控制台会话内已发送或接收的消息摘要；调用方持有 adapter.mu。
+func (i *consoleInstance) lookupQuote(ref string) (messageSummary, bool) {
+	if i.history == nil {
+		return messageSummary{}, false
+	}
+	_, msgID, err := message.ParseRef(ref)
+	if err != nil {
+		return messageSummary{}, false
+	}
+	summary, ok := i.history[msgID]
+	return summary, ok
+}
 
-// writeTo 串行输出整条消息或日志，最后恢复一次提示符；调用方持有 mu。
-func (a *consoleAdapter) writeTo(output io.Writer, text string) error {
-	if a.prompted {
-		text = "\n" + text
-		a.prompted = false
+// currentTime 返回用于时间戳展示的本地时间；调用方持有 mu。
+func (a *consoleAdapter) currentTime() time.Time {
+	if a.now != nil {
+		return a.now()
 	}
-	if a.waiting && a.terminal {
-		text += "> "
-		a.prompted = true
+	return time.Now()
+}
+
+// terminalWidth 返回当前用于排版的终端列宽；无法读取时回退默认宽度。
+func (a *consoleAdapter) terminalWidth() int {
+	if a.widthOverride > 0 {
+		return a.widthOverride
 	}
+	if a.outputFile != nil {
+		if width := TerminalWidth(a.outputFile); width > 0 {
+			return width
+		}
+	}
+	return defaultTerminalWidth
+}
+
+// promptText 返回当前交互提示符文本。
+func (a *consoleAdapter) promptText() string {
+	return renderPrompt(a.color)
+}
+
+// writeRaw 直接写入指定输出，不改动提示符状态；调用方持有 mu。
+func (a *consoleAdapter) writeRaw(output io.Writer, text string) error {
 	_, err := io.WriteString(output, text)
 	return err
+}
+
+// writeBlock 输出块级消息，并在交互终端下维持块间单一空行；调用方持有 mu。
+func (a *consoleAdapter) writeBlock(text string, spaced bool) error {
+	return a.writeTo(a.output, text, spaced, spaced)
+}
+
+// writeTo 串行输出整条消息或日志，清掉空提示符并在 stdout 恢复提示符；调用方持有 mu。
+func (a *consoleAdapter) writeTo(output io.Writer, text string, leadingSpace, trailingBlank bool) error {
+	if a.prompted {
+		clear := "\n"
+		if a.vt {
+			clear = "\r\x1b[2K"
+		}
+		if _, err := io.WriteString(a.output, clear); err != nil {
+			return err
+		}
+		a.prompted = false
+	}
+	if leadingSpace && !a.trailingBlank {
+		if _, err := io.WriteString(output, "\n"); err != nil {
+			return err
+		}
+	}
+	if _, err := io.WriteString(output, text); err != nil {
+		return err
+	}
+	a.trailingBlank = trailingBlank
+	if a.waiting && a.terminal {
+		if _, err := io.WriteString(a.output, a.promptText()); err != nil {
+			return err
+		}
+		a.prompted = true
+	}
+	return nil
 }
 
 // readInput 在首次激活后启动一次，每行交给 Start 最近发布的实例。
@@ -186,7 +243,7 @@ func (a *consoleAdapter) readInput() error {
 		a.mu.Lock()
 		a.waiting = true
 		if a.terminal && !a.prompted {
-			if _, err := io.WriteString(a.output, "> "); err != nil {
+			if _, err := io.WriteString(a.output, a.promptText()); err != nil {
 				a.mu.Unlock()
 				return err
 			}
@@ -205,6 +262,7 @@ func (a *consoleAdapter) readInput() error {
 			_, promptErr = io.WriteString(a.output, "\n")
 		}
 		a.prompted = false
+		a.trailingBlank = false
 		instance := a.current
 		a.mu.Unlock()
 		if promptErr != nil {
@@ -240,23 +298,39 @@ func (i *consoleInstance) deliver(line string) error {
 	// 1. 持锁分配事件 ID，并用当前按钮快照或输入文字组装事件。
 	i.sequence++
 	id := "input-" + strconv.FormatUint(i.sequence, 10)
-	event := &message.Event{ID: id, Type: "message.created", Source: message.SourceAdapter, OccurredAt: time.Now(),
-		AdapterID: consoleAdapterID, AdapterInstanceID: consoleInstanceID, AccountID: consoleAccountID,
-		Session: message.SID(consoleInstanceID, message.ChatPrivate, consoleUserID, ""), ChatType: message.ChatPrivate,
-		Actor: &message.Actor{ExternalUserID: consoleUserID, AdapterInstanceID: consoleInstanceID}}
+	event := &message.Event{
+		ID:                id,
+		Type:              "message.created",
+		Source:            message.SourceAdapter,
+		OccurredAt:        time.Now(),
+		AdapterID:         consoleAdapterID,
+		AdapterInstanceID: consoleInstanceID,
+		AccountID:         consoleAccountID,
+		Session:           message.SID(consoleInstanceID, message.ChatPrivate, consoleUserID, ""),
+		ChatType:          message.ChatPrivate,
+		Actor:             &message.Actor{ExternalUserID: consoleUserID, AdapterInstanceID: consoleInstanceID},
+	}
 	if strings.HasPrefix(line, "#") && len(line) > 1 && strings.Trim(line[1:], "0123456789") == "" {
 		n, err := strconv.Atoi(line[1:])
 		if err != nil || n < 1 || n > len(i.buttons) {
-			err = i.adapter.write("Invalid callback button number.\n")
+			notice := renderInvalidButton(i.adapter.terminal, i.adapter.color, line, len(i.buttons))
+			err = i.adapter.writeBlock(notice, i.adapter.terminal)
 			i.adapter.mu.Unlock()
 			return err
 		}
 		event.Type = "button.clicked"
-		event.Payload = &message.ButtonClickedPayload{Value: i.buttons[n-1].CoreToken, CallbackID: id, OriginPlatformMessageID: i.origin}
+		event.Payload = &message.ButtonClickedPayload{
+			Value:                   i.buttons[n-1].CoreToken,
+			CallbackID:              id,
+			OriginPlatformMessageID: i.origin,
+		}
 	} else {
 		chain := message.Chain{message.Text(line)}
 		event.Message = &message.PlatformMessage{PlatformMessageID: id, Chain: chain}
 		event.Payload = &message.CreatedPayload{PlatformMessageID: id, Chain: chain, ToMe: true}
+		if i.history != nil {
+			i.history[id] = messageSummary{sender: "you", preview: collapseWhitespace(sanitizeText(line))}
+		}
 	}
 	i.adapter.mu.Unlock()
 
@@ -290,7 +364,7 @@ type consoleLogWriter struct {
 func (w consoleLogWriter) Write(p []byte) (int, error) {
 	w.console.mu.Lock()
 	defer w.console.mu.Unlock()
-	if err := w.console.writeTo(w.output, string(p)); err != nil {
+	if err := w.console.writeTo(w.output, string(p), false, false); err != nil {
 		return 0, err
 	}
 	return len(p), nil

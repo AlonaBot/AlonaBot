@@ -183,7 +183,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		if _, err := host.cli("install", initial.args("install", id)...); err != nil {
 			return err
 		}
-		if _, err := host.cli("enable", "enable", id); err != nil {
+		if _, err := host.cli("enable", "plugin", "enable", id); err != nil {
 			return err
 		}
 		var err error
@@ -211,7 +211,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		name, message string
 		args          []string
 	}{
-		{"bad-archive", "archive is not valid gzip data", []string{"update", id, "--archive", badArchive, "--yes"}},
+		{"bad-archive", "archive is not valid gzip data", []string{"plugin", "update", id, "--archive", badArchive, "--yes"}},
 		{"wrong-source", "candidate source differs from installed binding", wrongSource.args("update", id)},
 	} {
 		if err := r.perform("runtime/reject-"+rejection.name, func() error {
@@ -221,7 +221,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 		}
 	}
 	if err := r.perform("runtime/pin", func() error {
-		if _, err := host.cli("pin", "pin", id, active.Version); err != nil {
+		if _, err := host.cli("pin", "plugin", "pin", id, active.Version); err != nil {
 			return err
 		}
 		active.Pin = active.Version
@@ -232,7 +232,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 
 	// 4. 解除 pin 后更新，核对新 Active 和数据库内容。
 	if err := r.perform("runtime/update", func() error {
-		if _, err := host.cli("unpin", "pin", id); err != nil {
+		if _, err := host.cli("unpin", "plugin", "pin", id); err != nil {
 			return err
 		}
 		if _, err := host.cli("update", updated.args("update", id)...); err != nil {
@@ -262,7 +262,7 @@ func (host *runtimeHost) verifyPackageLifecycle(r *report, initial, updated, wro
 func (host *runtimeHost) verifyReinstall(r *report, id string, active packageState, updated, wrongSource *runtimeCandidate) error {
 	// 1. 普通卸载保留代次、数据与绑定，再核对异源候选被拒绝。
 	if err := r.perform("runtime/uninstall", func() error {
-		if _, err := host.cli("uninstall", "uninstall", id, "--yes"); err != nil {
+		if _, err := host.cli("uninstall", "plugin", "uninstall", id, "--yes"); err != nil {
 			return err
 		}
 		removed, err := host.snapshot("uninstalled", id, r)
@@ -291,7 +291,7 @@ func (host *runtimeHost) verifyReinstall(r *report, id string, active packageSta
 		if _, err := host.cli("reinstall", updated.args("install", id)...); err != nil {
 			return err
 		}
-		if _, err := host.cli("reenable", "enable", id); err != nil {
+		if _, err := host.cli("reenable", "plugin", "enable", id); err != nil {
 			return err
 		}
 		reinstalled, err := host.snapshot("reinstalled", id, r)
@@ -366,7 +366,7 @@ func prepareRuntimeCandidate(dir, destination string) (*runtimeCandidate, error)
 
 // args 构造以候选发行归档执行组件管理操作的命令参数。
 func (c *runtimeCandidate) args(action, id string) []string {
-	args := []string{action}
+	args := []string{"plugin", action}
 	if action == "update" {
 		args = append(args, id, "--archive", c.archive)
 	} else {
@@ -377,7 +377,7 @@ func (c *runtimeCandidate) args(action, id string) []string {
 
 // list 通过管理 API 读取已登记组件。
 func (h *runtimeHost) list(name string) (map[string]packageState, error) {
-	raw, err := h.cli(name, "list")
+	raw, err := h.cli(name, "plugin", "list")
 	if err != nil {
 		return nil, err
 	}

@@ -79,6 +79,7 @@ type Core struct {
 	trace               *tracing.Store
 	traceEnabled        bool
 	logLevel            *slog.Level // 本次显式覆盖；nil 时随 core_config.json 的 log.level 刷新。
+	stderrLevel         *slog.Level // 未覆盖 LogLevel 时的 stderr 额外阈值；nil 表示跟随全局。
 	values              tune.Values
 	developmentAdapters map[string]string // Adapter ID 到开发组件 ID，供配置实例归属使用。
 	stdio               bool              // 热重载描述沿用本次 Native 传输覆盖。
@@ -347,7 +348,7 @@ func (s *startup) bootstrapCore() error {
 	}
 
 	s.core = &Core{
-		output: output, values: s.values, dir: s.dir, logLevel: o.LogLevel,
+		output: output, values: s.values, dir: s.dir, logLevel: o.LogLevel, stderrLevel: s.stderrLevel,
 		done: make(chan struct{}), stopping: make(chan struct{}), startedAt: time.Now().UTC(),
 		initialEnviron: s.initialEnviron, executablePath: s.executablePath, stdio: o.Stdio,
 		restartSupported: o.RestartSupported, lifecycleSignal: make(chan struct{}, 1), embedded: o.Embedded,
