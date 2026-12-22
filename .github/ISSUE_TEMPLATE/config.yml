@@ -7,9 +7,12 @@ contact_links:
   - name: 讨论区 / Discussions
     url: https://github.com/AlonaBot/AlonaBot/discussions
     about: 使用求助、方案交流和开放讨论请前往讨论区。
-  - name: Wiki
+  - name: 贡献者资源 / Contributor resources (Wiki)
     url: https://github.com/AlonaBot/AlonaBot/wiki
-    about: 按使用、插件开发和贡献任务查找文档。
+    about: 查找开发技能、可运行示例和架构图。 Find development skills, runnable examples, and architecture diagrams.
   - name: 文档 / Documentation
-    url: https://github.com/AlonaBot/AlonaBot/blob/main/README.md
-    about: 查找使用指南、组件开发教程和中文维护文档。Find usage, component development and maintainer documentation.
+    url: https://alonabot.github.io/
+    about: 查阅部署、使用和组件开发指南。 Read the deployment, usage, and component development guides.
+  - name: 文档站反馈 / Documentation feedback
+    url: https://github.com/AlonaBot/alonabot.github.io/issues/new/choose
+    about: 请附上页面链接，说明在哪一步遇到困难及相关命令或行为。 Include the page URL, the step where you got stuck, and the relevant command or behavior.
