@@ -42,8 +42,8 @@
 - `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
 - 在 WebUI 删除模型供应商或换成其他类型后，配置能正常应用。此前新供应商会混入同一位置旧供应商的密钥，应用配置总是失败。已处于这种状态的配置重新保存一次即可恢复。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
 - 组件首次启用前保存的配置现在会在启用时生效。此前保存成功，但启用后全部恢复默认值。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
-- 启动失败的账号现在可以停用，停用后重启 Core 或适配器也不会再自动连接。此前会报 `adapter instance is not running`，只能修好配置或删除账号。
-- 没有创建过数据库的插件也能导出数据，归档只含数据文件。此前返回 404，错误信息还带有服务器上的文件路径。
-- 账号启动失败的错误信息不再重复错误码。
-- 用 `--listen` 换端口时，`base_url` 若指向本机同一端口，会在本次运行中一起改变，启动日志和媒体链接因此使用实际端口。指向反向代理的地址不变。
-- 配置声明同时写了 `required` 和 `condition` 的字段，只在条件成立时要求填写。适配器作者可据此标注只在某种模式下必填的字段。
+- 启动失败的账号现在可以停用，停用后重启 Core 或适配器也不会再自动连接。此前会报 `adapter instance is not running`，只能修好配置或删除账号。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 没有创建过数据库的插件也能导出数据，归档只含数据文件。此前返回 404，错误信息还带有服务器上的文件路径。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 账号启动失败的错误信息不再重复错误码。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 用 `--listen` 换端口时，`base_url` 若指向本机同一端口，会在本次运行中一起改变，启动日志和媒体链接因此使用实际端口。指向反向代理的地址不变。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 配置声明同时写了 `required` 和 `condition` 的字段，只在条件成立时要求填写。适配器作者可据此标注只在某种模式下必填的字段。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
