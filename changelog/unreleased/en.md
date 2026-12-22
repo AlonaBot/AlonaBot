@@ -16,6 +16,7 @@
 - Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands, and the management API returns `dynamic_availability` for each command in the policy response.
 - `llm.Request` adds `Fallback`. When a plugin sets `Model`, a compatible Agent calls only that model unless `Fallback` is true. An empty `Model` still uses the fallback chain. The field also applies to `agent.Run`.
 - Unary RPC handlers can call `RPCContext.Continue` to return immediately and finish the work in a callback. The callback keeps the caller's trusted identity, so tool calls, authorization, confirmation and sends inside it behave as they would in the original call. Calls without a chat, such as those from scheduled tasks, can also continue, but the callback cannot reply to a default chat or `Wait`, and tools that need user permission or confirmation are refused. Services that deliver results asynchronously should agree with callers on who sends the final message.
+- Administrators can suspend an idle plugin or Agent immediately with `POST /api/v2/plugins/{id}/suspend`, even when the global sleep mode is `always_on`. Busy components keep running and the request is rejected. `GET /api/v2/plugins/{id}/sleep-policy` adds `suspension` with eligibility, the reason when unavailable and resident-route warnings. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
 
 ### Changed
 

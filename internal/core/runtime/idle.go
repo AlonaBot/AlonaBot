@@ -7,17 +7,20 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/idle"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
+	"github.com/AlonaBot/AlonaBot/internal/core/supervisor"
 )
 
 // IdleCheckInterval 定义运行队列检查空闲组件的周期。
 const IdleCheckInterval = time.Second
 
 // SleepPolicy 读取已提交代次的休眠准入及同一份路由快照。
+// 快照缺失或无效时随错误返回手动休眠的拒绝原因，供常驻模式的策略查询使用。
 func (c *Runtime) SleepPolicy(ctx context.Context, in component.Install, sleep settings.Sleep) (idle.Policy, component.RouteSnapshot, error) {
 	directory, err := InstalledDirectory(c.dir, in)
 	if err != nil {
@@ -33,6 +36,10 @@ func (c *Runtime) SleepPolicy(ctx context.Context, in component.Install, sleep s
 
 	snapshot, err := c.store.Component.ActiveRouteSnapshot(ctx, in.PluginID)
 	if err != nil {
+		var detail *validate.Error
+		if errors.As(err, &detail) && detail.Code == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+			return idle.Policy{Suspension: idle.Suspension{Reason: idle.ReasonRouteSnapshotUnavailable}}, component.RouteSnapshot{}, err
+		}
 		return idle.Policy{}, component.RouteSnapshot{}, err
 	}
 	return idle.Resolve(sleep, parsed.Manifest, in.UsesRouteSnapshot(), snapshot.Routes), snapshot, nil
@@ -89,11 +96,91 @@ func (c *Runtime) idleComponent(ctx context.Context, in component.Install, sleep
 	}
 
 	// 3. 只停止仍与活动快照和路由代次相符的运行槽。
-	running := c.current(in.PluginID)
-	if running != nil && running.activity && running.instance.Session == activity.Session && snapshot.GenerationID == running.instance.GenerationID {
+	return c.stopIdle(in.PluginID, activity, snapshot.GenerationID)
+}
+
+// stopIdle 按活动快照发起休眠停止；运行槽、Session、代次或活动已变化时保留原 Session 并返回 nil。
+// 调用方持有运行操作，且已确认 activity 就绪；需要区分取消时读取持久运行状态。
+func (c *Runtime) stopIdle(id string, activity supervisor.ActivityStatus, generationID string) error {
+	running := c.current(id)
+	if running != nil && running.activity && running.instance.Session == activity.Session && generationID == running.instance.GenerationID {
 		return c.stop(running, time.Now(), host.NewStopTiming(c.values), pb.StopReason_STOP_REASON_IDLE, &activity.LastActivityAt)
 	}
 	return nil
+}
+
+// suspensionRefusals 按手动休眠的拒绝原因给出接在组件名之后的说明。
+var suspensionRefusals = map[string]string{
+	idle.ReasonManifestRequiresResident: "cannot be suspended because its manifest requires it to stay running",
+	idle.ReasonInProcess:                "cannot be suspended because it is a development component",
+	idle.ReasonPolicyNever:              "cannot be suspended because its sleep policy is never",
+}
+
+// Suspend 让空闲的已安装插件或 Agent 立即休眠，返回常驻路由警告；已休眠时直接成功。
+// 资格不符、未启用、未运行、忙碌或停止前活动变化时返回 FAILED_PRECONDITION，不中断进行中的工作。
+// 空闲时长、最短运行时间和冷启动冷却只约束自动休眠，此处不检查。
+func (c *Runtime) Suspend(ctx context.Context, id string) (warnings []string, err error) {
+	refuse := func(reason string) error {
+		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, Message: fmt.Sprintf("component %s %s", id, reason)}
+	}
+	err = c.Do(ctx, func(ctx context.Context) error {
+		// 1. 核对组件来源、启用意图和手动休眠资格。
+		in, err := c.store.Component.GetInstall(ctx, id)
+		if err != nil {
+			return err
+		}
+		if _, development := c.Development(id); development || !in.UsesRouteSnapshot() {
+			return refuse(suspensionRefusals[idle.ReasonInProcess])
+		}
+		enabled, err := c.store.Component.Enabled(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			return refuse("cannot be suspended because it is not enabled")
+		}
+		policy, snapshot, err := c.SleepPolicy(ctx, in, c.settings.Settings().Sleep)
+		if err != nil {
+			return err
+		}
+		if !policy.Suspension.Eligible {
+			return refuse(suspensionRefusals[policy.Suspension.Reason])
+		}
+		warnings = policy.Suspension.Warnings
+
+		// 2. 已休眠时直接成功，否则要求组件正在运行、就绪且没有活动引用。
+		status, err := c.store.Component.RuntimeStatus(ctx, id)
+		if err != nil {
+			return err
+		}
+		if status.State == component.RuntimeSuspended {
+			return nil
+		}
+		if status.State != component.RuntimeActive {
+			return refuse(fmt.Sprintf("cannot be suspended because it is not running (state %s)", status.State))
+		}
+		activity := c.waker.Activity(id)
+		if !activity.Ready {
+			return refuse("cannot be suspended because it is not ready to accept work; try again later")
+		}
+		if activity.References != 0 {
+			return refuse(fmt.Sprintf("is busy with %d active operations; try again after they finish", activity.References))
+		}
+
+		// 3. 停止被活动门禁取消时没有错误，以持久状态确认是否真正休眠；请求取消不影响确认。
+		if err := c.stopIdle(id, activity, snapshot.GenerationID); err != nil {
+			return err
+		}
+		status, err = c.store.Component.RuntimeStatus(context.WithoutCancel(ctx), id)
+		if err != nil {
+			return err
+		}
+		if status.State != component.RuntimeSuspended {
+			return refuse(fmt.Sprintf("was not suspended because its activity or runtime state changed (state %s); try again later", status.State))
+		}
+		return nil
+	})
+	return warnings, err
 }
 
 // ApplySleep 在运行循环中读取生效策略和运行状态，在循环外逐个等待原代次唤醒。

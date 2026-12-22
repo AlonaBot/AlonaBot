@@ -16,6 +16,7 @@
 - 路径命令可通过 `AvailableWhen` 根据当前业务状态决定是否在命令目录中显示，执行前会再次判断。平台自动菜单跳过这类命令，管理接口的命令策略返回 `dynamic_availability`。
 - `llm.Request` 新增 `Fallback`。插件显式指定 `Model` 时，配套 Agent 默认只调用该模型；设为 `true` 才在失败后继续尝试 Agent 的回退模型。未指定模型时照常使用回退链。该字段同样适用于 `agent.Run`。
 - 普通 RPC 回调可调用 `RPCContext.Continue` 先返回结果，再在延续回调中完成后台工作。回调沿用调用方的可信身份，其中的工具调用、授权、确认和发送与原调用一致。定时任务等不带会话的调用同样可以延续，但回调不能回复默认会话或 `Wait`，需要用户权限或确认的工具会被拒绝。异步交付结果的服务应与调用方约定由谁发送最终消息。
+- 管理员可通过 `POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v2/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
 
 ### Changed
 
