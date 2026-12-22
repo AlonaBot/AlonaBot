@@ -396,7 +396,7 @@ func (s *Service) downloadCoreArchive(ctx context.Context, targetDir, downloadPr
 	if expectedDigest != nil {
 		writers = append(writers, hasher)
 	}
-	written, copyErr := s.copyGitHubArchive(ctx, downloadPrefix, asset.URL, io.MultiWriter(writers...), max(s.opt.Limits.MaxArchiveBytes, int64(coreUpdateMaxBinaryBytes)))
+	written, _, copyErr := s.copyGitHubArchive(ctx, downloadPrefix, asset.URL, io.MultiWriter(writers...), max(s.opt.Limits.MaxArchiveBytes, int64(coreUpdateMaxBinaryBytes)))
 	if err = errors.Join(copyErr, file.Close()); err != nil {
 		return "", written, err
 	}

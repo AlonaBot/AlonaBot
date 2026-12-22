@@ -30,5 +30,6 @@
 
 ### Fixed
 
+- You can install or update components from source even after reaching the anonymous GitHub API rate limit. Core downloads the source archive directly. If a branch and a tag share a non-SemVer name, set `Ref` to `refs/heads/<name>` or `refs/tags/<name>`. ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
 - Saving plugin configuration now reports empty secrets the same way as reading it. Previously, any blank secret made the WebUI report a false conflict and leave the change pending. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
