@@ -50,7 +50,7 @@ type Config registry.Config
 // Check Key before choosing which struct to bind.
 // See [Templates].
 //
-// [Templates]: https://alonabot.github.io/en/docs/reference/config-schema#templates
+// [Templates]: https://alonabot.github.io/en/docs/reference/config-schema#templates-and-template-lists
 type Template struct{ Config }
 
 // String returns a string or text field, including a resolved secret.
@@ -217,7 +217,7 @@ func (t Template) Key() string {
 //
 // See [Overridable fields].
 //
-// [Overridable fields]: https://alonabot.github.io/en/docs/advanced/profiles#declare-overridable-fields
+// [Overridable fields]: https://alonabot.github.io/en/docs/advanced/config#overridable-fields
 func (v Config) WithOverrides(overrides map[string]json.RawMessage) (Config, error) {
 	view, err := registry.Config(v).WithOverrides(overrides)
 	return Config(view), err

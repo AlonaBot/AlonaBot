@@ -32,11 +32,23 @@ import (
 //			return TicketStatus{}, nil
 //		})
 //
+// Describe an input field with jsonschema and restrict its values with enum.
+// The model sees both in the tool definition.
+//
+//	type EditInput struct {
+//		Op string `json:"op" jsonschema:"Operation to perform" enum:"add,patch,remove"`
+//	}
+//
+// Enum entries are comma-separated and trimmed. Each must be a non-empty
+// string, integer, floating-point number or boolean matching the field type.
+// A value cannot contain a comma. Invalid tags fail schema generation or
+// startup inference. Values outside the list are rejected before the handler runs.
+//
 // Plugins and subplugins share one tool name space. Registration after startup panics.
 //
 // See [Register an AI tool].
 //
-// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/services#register-an-ai-tool
+// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/tools#register-an-ai-tool
 func (p *Plugin) Tool(name string) *toolBuilder {
 	return registerTool(&p.scope, name)
 }

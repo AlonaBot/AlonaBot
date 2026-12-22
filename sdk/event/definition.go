@@ -46,7 +46,7 @@ type extension[T any] struct {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func Chat[T any](name string, version uint32) Definition[T] {
 	base := definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
 	return Definition[T]{rewriteEvent[*T]{conversation[*T]{base}}, extension[T]{name, version, pb.EventScope_EVENT_SCOPE_CHAT}}
@@ -62,7 +62,7 @@ func Chat[T any](name string, version uint32) Definition[T] {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func Account[T any](name string, version uint32) AccountDefinition[T] {
 	base := definition{name: name, payload: reflect.TypeFor[*T](), version: version, adapter: true}
 	return AccountDefinition[T]{rewriteAccount[*T]{accountEvent[*T]{base}}, extension[T]{name, version, pb.EventScope_EVENT_SCOPE_ACCOUNT}}

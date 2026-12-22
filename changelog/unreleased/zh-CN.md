@@ -3,6 +3,8 @@
 ### Added
 
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
+- 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
+- 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
 - Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 管理员可开关渲染服务、查询后端能力并试渲染预览图。新安装默认关闭。组件可用 `render.Available` 查询受限渲染能力，使用 `render.Request.Restricted` 渲染模型内容。
@@ -16,12 +18,22 @@
 - 路径命令可通过 `AvailableWhen` 根据当前业务状态决定是否在命令目录中显示，执行前会再次判断。平台自动菜单跳过这类命令，管理接口的命令策略返回 `dynamic_availability`。
 - `llm.Request` 新增 `Fallback`。插件显式指定 `Model` 时，配套 Agent 默认只调用该模型；设为 `true` 才在失败后继续尝试 Agent 的回退模型。未指定模型时照常使用回退链。该字段同样适用于 `agent.Run`。
 - 普通 RPC 回调可调用 `RPCContext.Continue` 先返回结果，再在延续回调中完成后台工作。回调沿用调用方的可信身份，其中的工具调用、授权、确认和发送与原调用一致。定时任务等不带会话的调用同样可以延续，但回调不能回复默认会话或 `Wait`，需要用户权限或确认的工具会被拒绝。异步交付结果的服务应与调用方约定由谁发送最终消息。
+- 整合镜像新增预装官方插件 Web Search，为 Agent 提供网页搜索工具。搜索默认关闭，在插件配置中开启并填写供应商 API Key 或 SearXNG 地址后可用。只对首次启动的新部署生效，已有部署可从插件商店安装。
+- 管理员可通过 `POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v2/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
+- 管理员可开启「直接查看密钥」（`core_config.json` 的 `direct_secret_reveal`，默认关闭），读取已保存的秘密时不再每次提交管理令牌。开启时须验证一次令牌。账号配置和渲染服务令牌新增原值读取接口。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 
 ### Changed
 
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
+- `GET /api/v2/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
 - 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
 - **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。需要平台 ID 时改用新增的只读 `c.AdapterID()`，所有带可信身份的回调上下文均提供。
 - **SDK 不兼容变更**：消息、事件与命令上下文上的 `c.Stream` 返回类型由 `[]*message.SendResult` 改为 `[]message.StreamMessage`。每项按发送顺序描述一条平台消息，包含消息引用、本次生成的全文、平台最后确认的前缀 `Accepted`、最后一次请求结果是否未知 `Unknown`，以及 `Results` 中全部发送和编辑回执。出错时仍返回已产生的条目，无编辑能力平台取消或部分失败时同样保留。`agent.TurnDelivery` 新增 `accepted` 与 `unknown` 字段记录逐条投递状态。
+
+### Fixed
+
+- 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
+- 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
+- `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))

@@ -26,7 +26,7 @@ const shortCommitLength = 12
 
 var (
 	commitName = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	// refName 只允许分支、标签与提交常用的字符，拼进 API 路径前在此拒绝其余输入。
+	// refName 只允许分支、标签与提交常用的字符，这些字符在地址中无需转义；拼进下载地址前在此拒绝其余输入。
 	refName = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,255}$`)
 )
 
@@ -41,10 +41,10 @@ type builtSource struct {
 func (b *builtSource) remove() error { return os.RemoveAll(b.dir) }
 
 // buildSource 下载 GitHub 源码 tarball，并用按需下载的 Go 工具链为本机平台打包。
-// 标签构建的版本取标签，并由预检核对 plugin.yaml；其他提交的版本为 plugin.yaml 的版本加
+// 直接以 SemVer 标签名指定 Ref 时，版本取标签，并由预检核对 plugin.yaml；其他提交的版本为 plugin.yaml 的版本加
 // 「+<12 位提交>」的 build metadata。构建之间串行执行。
 func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Writer) (_ *builtSource, err error) {
-	// 1. 校验请求并解析提交；标签按 GitHub 的 tag ref 判断。
+	// 1. 校验请求，取得下载前缀，并等待其他构建结束。
 	if req.Archive != "" || req.Source == "" {
 		return nil, invalid("source builds require source and no local archive")
 	}
@@ -58,7 +58,7 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 	if !refName.MatchString(ref) || strings.Contains(ref, "..") {
 		return nil, invalid("invalid ref")
 	}
-	apiBase, prefix, err := s.githubEndpoints(req)
+	_, prefix, err := s.githubEndpoints(req)
 	if err != nil {
 		return nil, err
 	}
@@ -72,28 +72,8 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 		s.builds.Lock()
 	}
 	defer s.builds.Unlock()
-	api := strings.TrimRight(apiBase, "/") + "/repos/" + req.Source
-	fmt.Fprintf(log, "resolve %s@%s\n", req.Source, ref)
-	commit, _, err := s.readGitHubAPI(ctx, api+"/commits/"+ref, "application/vnd.github.sha")
-	if err != nil {
-		return nil, err
-	}
-	if !commitName.Match(commit) {
-		return nil, fmt.Errorf("GitHub returned an invalid commit for %s: %q", ref, commit)
-	}
-	if req.Expected != nil && req.Expected.Commit != string(commit) {
-		return nil, precondition("source changed; review the installation again")
-	}
-	version := ""
-	if tag := strings.TrimPrefix(req.Ref, "v"); req.Ref != "" && manifest.ValidVersion(tag) {
-		if _, status, err := s.readGitHubAPI(ctx, api+"/git/ref/tags/"+req.Ref, "application/vnd.github+json"); err == nil {
-			version = tag
-		} else if status != http.StatusNotFound {
-			return nil, err
-		}
-	}
 
-	// 2. 下载并解压源码；GitHub 不公布源码 tarball 的摘要。
+	// 2. 下载并解压源码；GitHub 不公布源码 tarball 的摘要。版本号形式的 ref 先按标签下载，标签不存在时再当作分支或提交。
 	staging := filepath.Join(s.dataDirectory(), "staging")
 	if err := os.MkdirAll(staging, 0o700); err != nil {
 		return nil, err
@@ -102,7 +82,7 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 	if err != nil {
 		return nil, err
 	}
-	built := &builtSource{dir: dir, commit: string(commit)}
+	built := &builtSource{dir: dir}
 	defer func() {
 		if err != nil {
 			err = errors.Join(err, built.remove())
@@ -113,21 +93,42 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 	if err != nil {
 		return nil, err
 	}
-	address := "https://github.com/" + req.Source + "/archive/" + string(commit) + ".tar.gz"
-	fmt.Fprintf(log, "download %s\n", address)
 	if prefix != "" {
 		fmt.Fprintln(log, "WARNING: Source archive is fetched through the GitHub download prefix without digest verification.")
 	}
-	_, err = s.copyGitHubArchive(ctx, prefix, address, file, s.opt.Limits.MaxArchiveBytes)
+	download := func(ref string) (int, error) {
+		address := "https://github.com/" + req.Source + "/archive/" + ref + ".tar.gz"
+		_, _ = fmt.Fprintf(log, "download %s\n", address)
+		_, status, err := s.copyGitHubArchive(ctx, prefix, address, file, s.opt.Limits.MaxArchiveBytes)
+		return status, err
+	}
+	version, status := "", http.StatusNotFound
+	if tag := strings.TrimPrefix(ref, "v"); manifest.ValidVersion(tag) {
+		if status, err = download("refs/tags/" + ref); err == nil {
+			version = tag
+		}
+	}
+	if status == http.StatusNotFound {
+		_, err = download(ref)
+	}
 	if err := errors.Join(err, file.Close()); err != nil {
 		return nil, err
 	}
+	commit, err := archiveCommit(tarball)
+	if err != nil {
+		return nil, fmt.Errorf("read source commit: %w", err)
+	}
+	_, _ = fmt.Fprintf(log, "source %s@%s is commit %s\n", req.Source, ref, commit)
+	if req.Expected != nil && req.Expected.Commit != commit {
+		return nil, precondition("source changed; review the installation again")
+	}
+	built.commit = commit
 	source := filepath.Join(dir, "source")
 	if err := unpackFile(tarball, source, s.opt.Limits.MaxEntries, s.opt.Limits.MaxExpandedBytes); err != nil {
 		return nil, fmt.Errorf("unpack source: %w", err)
 	}
 	if version == "" {
-		if version, err = stampCommit(filepath.Join(source, "plugin.yaml"), string(commit)[:shortCommitLength]); err != nil {
+		if version, err = stampCommit(filepath.Join(source, "plugin.yaml"), commit[:shortCommitLength]); err != nil {
 			return nil, err
 		}
 	}
@@ -170,6 +171,32 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 	built.version = version
 	fmt.Fprintf(log, "packed %s\n", filepath.Base(built.archive))
 	return built, nil
+}
+
+// archiveCommit 返回 GitHub 写在源码 tar.gz 开头 pax 全局头 comment 中的提交号；缺失或格式不符时返回错误。
+func archiveCommit(archivePath string) (_ string, err error) {
+	archive, err := os.Open(archivePath)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, archive.Close()) }()
+	compressed, err := gzip.NewReader(archive)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Join(err, compressed.Close()) }()
+	header, err := tar.NewReader(compressed).Next()
+	if err != nil {
+		return "", err
+	}
+	if header.Typeflag != tar.TypeXGlobalHeader {
+		return "", errors.New("archive does not start with a pax global header")
+	}
+	commit := header.PAXRecords["comment"]
+	if !commitName.MatchString(commit) {
+		return "", fmt.Errorf("archive pax global header has an invalid commit %q", commit)
+	}
+	return commit, nil
 }
 
 // stampCommit 把 plugin.yaml 的 version 改为「原版本（去掉 build metadata）+commit」，返回新版本。

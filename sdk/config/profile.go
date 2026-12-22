@@ -16,7 +16,7 @@ import (
 //
 // See [Configuration profiles].
 //
-// [Configuration profiles]: https://alonabot.github.io/en/docs/advanced/profiles
+// [Configuration profiles]: https://alonabot.github.io/en/docs/usage/profiles
 func ProfileOverrides(ctx context.Context) (map[string]map[string]json.RawMessage, error) {
 	return registry.ProfileOverrides(ctx)
 }

@@ -252,7 +252,7 @@ func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 //
 // See [URLs and authentication].
 //
-// [URLs and authentication]: https://alonabot.github.io/en/docs/advanced/http#urls-and-authentication
+// [URLs and authentication]: https://alonabot.github.io/en/docs/advanced/http#urls-authentication-and-admin-grants
 func (p *Plugin) HTTP(method, path string) *web.RouteBuilder {
 	return (*web.RouteBuilder)(registry.RegisterHTTP(p, method, path))
 }

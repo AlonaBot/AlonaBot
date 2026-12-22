@@ -4,7 +4,7 @@
 // Use [Run] for a final result or [RunStream] to receive text and tool events as
 // they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
 //
-// [Tool loop]: https://alonabot.github.io/en/docs/advanced/llm#tool-loop
+// [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 package agent
 
 import (
@@ -75,7 +75,7 @@ type RunStep struct {
 // and CacheReadTokens and CacheWriteTokens are part of InputTokens.
 type RunResult struct {
 	RunID            string    `json:"run_id"`
-	Text             string    `json:"text"`
+	Text             string    `json:"text"` // Excludes undelivered text invalidated by Steer. That text remains in Steps.
 	Steps            []RunStep `json:"steps"`
 	InputTokens      *int      `json:"input_tokens,omitempty"`
 	OutputTokens     *int      `json:"output_tokens,omitempty"`

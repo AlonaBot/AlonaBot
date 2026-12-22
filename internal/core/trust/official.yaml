@@ -6,6 +6,8 @@
   source: github.com/AlonaBot/alonabot-webui
 - id: alonabot-plugin-builtin-official
   source: github.com/AlonaBot/alonabot-plugin-builtin
+- id: alonabot-plugin-websearch
+  source: github.com/AlonaBot/alonabot-plugin-websearch
 - id: alonabot-adapter-telegram
   source: github.com/AlonaBot/alonabot-adapter-telegram
 - id: alonabot-adapter-onebot11

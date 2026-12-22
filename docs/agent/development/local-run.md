@@ -17,7 +17,7 @@
 
 独立开发组件的构建产物沿用包清单协议检查。`run` 和 `test` 在创建状态库前拒绝不兼容的 SDK。`run --reload` 会报告拒绝原因并清理本次构建，原开发进程继续服务。
 
-组件作者的完整用法在文档站：命令与参数见 [CLI 参考](https://alonabot.github.io/docs/reference/cli)，插件测试见[插件测试](https://alonabot.github.io/docs/tutorial/testing)与[测试进阶](https://alonabot.github.io/docs/advanced/testing)，同进程运行见[架构页「同进程模式」](https://alonabot.github.io/docs/internals/architecture#同进程模式)。普通 Go 构建的组件资源见[组件资源](https://alonabot.github.io/docs/tutorial/embedded#普通-go-构建的组件资源)。
+组件作者的完整用法在文档站：命令与参数见 [CLI 参考](https://alonabot.github.io/docs/reference/cli)，插件测试见[插件测试](https://alonabot.github.io/docs/tutorial/testing)与[测试进阶](https://alonabot.github.io/docs/advanced/testing)，同进程运行见[架构页「同进程模式」](https://alonabot.github.io/docs/internals/architecture#同进程模式与独立-bot)。普通 Go 构建的组件资源见[组件资源](https://alonabot.github.io/docs/tutorial/embedded#普通-go-构建的组件资源)。
 
 在 Go 程序中运行 Core 见[嵌入 Core](embedded-core.md)。
 

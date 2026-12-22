@@ -47,7 +47,7 @@ Core 在入站事件、节点查询结果和 PreEvent 回传边界校验快照�
 
 ## 原生扩展资源
 
-扩展格式与扩展事件可直接包含 `message.MediaSource`、`ReferenceSegment`、`ButtonsSegment` 和 `Chain`。扩展本身的定义方式见[平台特有的事件和消息片段](https://alonabot.github.io/docs/develop/adapter#平台特有的事件和消息片段)。
+扩展格式与扩展事件可直接包含 `message.MediaSource`、`ReferenceSegment`、`ButtonsSegment` 和 `Chain`。扩展本身的定义方式见[平台特有的事件和消息片段](https://alonabot.github.io/docs/develop/adapter-extensions#平台特有的事件和消息片段)。
 
 ### Schema 注解
 

@@ -119,7 +119,7 @@ type matchSettings[Self any] struct{ routeSettings[Self] }
 //
 // See [Route IDs].
 //
-// [Route IDs]: https://alonabot.github.io/en/docs/advanced/matching#route-ids
+// [Route IDs]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
 func (b *matchSettings[Self]) ID(id string) Self {
 	b.state.ID(id)
 	return b.self

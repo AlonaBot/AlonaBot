@@ -94,6 +94,7 @@ type Settings struct {
 	renderEnabled        bool
 	renderEndpoint       string
 	renderToken          *string // 间接保存凭据，格式化设置快照时只显示指针。
+	DirectSecretReveal   bool    // 查看秘密原值时省去再次提交管理令牌。
 	Admins               []Admin
 	CommandPrefixes      []string
 	Reply                Reply
@@ -230,8 +231,9 @@ func defaultDocument() ([]byte, error) {
 		"trusted_proxies": []string{}, "proxy": s.Proxy, "admins": []string{},
 		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
-		"render":           map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": ""},
-		"command_prefixes": s.CommandPrefixes, "reply": s.Reply,
+		"render":               map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": ""},
+		"direct_secret_reveal": s.DirectSecretReveal,
+		"command_prefixes":     s.CommandPrefixes, "reply": s.Reply,
 		"default_locale": s.DefaultLocale, "adapters": map[string]any{},
 		"sleep": map[string]any{"mode": s.Sleep.Mode, "idle_timeout": s.Sleep.IdleTimeout.String(), "plugins": s.Sleep.Plugins},
 		"log": map[string]any{"level": strings.ToLower(s.LogLevel.String()), "format": s.LogFormat, "message_content": s.LogMessageContent, "capture_context": s.Capture.Context, "capture_response": s.Capture.Response, "capture_tools": s.Capture.Tools, "execution_max_age_days": s.Retention.Execution, "body_max_age_days": s.Retention.Body, "preview_max_age_days": s.Retention.Preview, "sources": map[string]string{},
@@ -418,7 +420,7 @@ func readValue(n *node, key string, s *Settings) error {
 		return readAdmins(n, s)
 	case "adapters":
 		return readAdapters(n, s)
-	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools", "render.enabled":
+	case "log.file.enabled", "log.message_content", "log.capture_context", "log.capture_response", "log.capture_tools", "render.enabled", "direct_secret_reveal":
 		enabled, ok := n.value.(bool)
 		if !ok {
 			return n.fail(errors.New("expected a boolean"))
@@ -434,6 +436,8 @@ func readValue(n *node, key string, s *Settings) error {
 			s.LogMessageContent = enabled
 		case "render.enabled":
 			s.renderEnabled = enabled
+		case "direct_secret_reveal":
+			s.DirectSecretReveal = enabled
 		default:
 			s.LogFile.Enabled = enabled
 		}
@@ -813,6 +817,13 @@ func (f *File) LogMessageContent() bool {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
 	return f.current.LogMessageContent
+}
+
+// ExecutionRetention 读取当前三项保留天数。
+func (f *File) ExecutionRetention() ExecutionRetention {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.current.Retention
 }
 
 // ExecutionCapture 在同一读锁内取得三组开关，避免每次上报复制完整配置。

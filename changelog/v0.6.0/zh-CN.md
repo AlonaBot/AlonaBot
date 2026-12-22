@@ -14,7 +14,7 @@
 - Agent 钩子可读取所在会话、历史键与人格，运行结果列出按序输入、投递结果和是否写入历史；新增 `llm.Embed` 向量化契约。 ([#373](https://github.com/AlonaBot/AlonaBot/pull/373))
 - 插件管理页可调用 `core.profile.replace_field`，在重命名或删除被引用的值时批量替换 Profile 字段引用；插件用 `web.AdminGrant(r)` 读取本次管理请求的凭证。管理 API 新增 `DELETE /api/v2/chats?session=<sid>` 删除会话目录条目。 ([#379](https://github.com/AlonaBot/AlonaBot/pull/379))
 - `GET /api/v2/chats` 的每条会话返回所属平台 `adapter_id`，机器人实例从配置移除后，管理界面仍能识别会话平台。 ([#408](https://github.com/AlonaBot/AlonaBot/pull/408))
-- Adapter 可用 `message.ExtensionFormat`、`event.Event`、`action.Action`、`permission.Platform` 在共享包中定义平台功能，并用标准事件构造器上报事件；`Receipt` 汇总完整的物理发送回执，`Descriptor.Validate` 在启动前汇总声明错误。见[在共享包定义平台功能](https://alonabot.github.io/docs/develop/adapter#平台特有的事件和消息片段)。 ([#385](https://github.com/AlonaBot/AlonaBot/pull/385))
+- Adapter 可用 `message.ExtensionFormat`、`event.Event`、`action.Action`、`permission.Platform` 在共享包中定义平台功能，并用标准事件构造器上报事件；`Receipt` 汇总完整的物理发送回执，`Descriptor.Validate` 在启动前汇总声明错误。见[在共享包定义平台功能](https://alonabot.github.io/docs/develop/adapter-extensions#平台特有的事件和消息片段)。 ([#385](https://github.com/AlonaBot/AlonaBot/pull/385))
 - 平台扩展格式和扩展事件可以直接携带媒体、引用、按钮与消息链，Schema 中用 `x-alonabot-resource` 标注资源字段，Core 负责授权与转换。编辑消息支持替换为一条已声明的扩展及可选按钮。见[原生扩展资源](../../docs/reference/message/model.md#原生扩展资源)。 ([#387](https://github.com/AlonaBot/AlonaBot/pull/387), [#400](https://github.com/AlonaBot/AlonaBot/pull/400))
 - `rule.FromAdapters` 与 `rule.FromAdapterIDs` 只匹配来自指定平台的消息，可与 `rule.Any` 组合。 ([#384](https://github.com/AlonaBot/AlonaBot/pull/384))
 - 组件可在 `Plugin.OnActivated` 后同步动态操作，并用 `tool.OperationPolicies` 读取当前会话的策略、过滤已拒绝的操作。组件撤回的操作会从工具策略目录中移除。 ([#392](https://github.com/AlonaBot/AlonaBot/pull/392), [#394](https://github.com/AlonaBot/AlonaBot/pull/394))

@@ -348,7 +348,7 @@ func (s *Service) downloadArchive(ctx context.Context, staging, prefix string, a
 	if expected != nil {
 		dest = io.MultiWriter(file, digest)
 	}
-	n, err := s.copyGitHubArchive(ctx, prefix, asset.URL, dest, s.opt.Limits.MaxArchiveBytes)
+	n, _, err := s.copyGitHubArchive(ctx, prefix, asset.URL, dest, s.opt.Limits.MaxArchiveBytes)
 	if err := errors.Join(err, file.Close()); err != nil {
 		return "", err
 	}

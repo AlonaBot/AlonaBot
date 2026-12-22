@@ -528,7 +528,7 @@ func (s *startup) configureStartupLogging() error {
 	c.traceEnabled = configuration.LogFile.Enabled && !o.Embedded
 	if c.traceEnabled {
 		options := logging.FileOptions{Dir: filepath.Join(s.dir, "logs"), MaxSize: configuration.LogFile.MaxSize, MaxTotal: configuration.LogFile.MaxTotal, MaxAgeDays: configuration.LogFile.MaxAgeDays}
-		trace, err := tracing.Open(options, tracing.Retention(configuration.Retention), output.ReportTraceError)
+		trace, err := tracing.Open(options, func() tracing.Retention { return tracing.Retention(s.file.ExecutionRetention()) }, output.ReportTraceError)
 		if err != nil {
 			output.ReportTraceError(err)
 		} else {

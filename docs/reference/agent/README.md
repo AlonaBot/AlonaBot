@@ -1,7 +1,7 @@
 # Agent API
 
-本目录说明 Agent 组件的模型生成、Run、主动对话、钩子、Goal、会话上下文与向量生成契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
-更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、会话上下文与向量生成契约、服务目标变化时。
+本目录说明 Agent 组件的模型服务、Run、主动对话、钩子、Goal、会话上下文契约，以及各项接口的可用状态和服务目标，面向编写 Agent 以及调用 Agent 能力的组件作者。
+更新时机：新增、改名或删除本目录的页面，或 Agent 接口的实现状态、会话上下文与模型服务契约、服务目标变化时。
 
 | 页面 | 内容 |
 | --- | --- |
@@ -23,6 +23,7 @@
 | 四类 matcher builder | 完成 SDK 实现及调用方调整 |
 | `OnSleep` | 完成 SDK 实现，消费已有 `STOPPING(IDLE)`，见[插件休眠](../management/conversations/hibernation.md) |
 | `llm.Generate` | 完成命名及调用接口调整，复用现有生成服务 |
+| `llm.Transcribe`、`llm.Synthesize`、`llm.Rerank`、`llm.Decide` | SDK 已提供调用入口，服务实现由配套 Agent 提供，见[语音、重排与决策服务](#语音重排与决策服务) |
 | `agent.Run`、AI 钩子、流式接口、Goal | 定义完整接口、数据契约及 SDK 调用／注册入口 |
 | [主动对话](turn.md)、`RunPatch.Skip` | SDK 契约已提供；轮次管理、钩子执行与自动交付需要配套 Agent。官方 Agent 还需补注册 `agent.run` 和 `agent.run.stream`。 |
 | 服务发现、角色授权、回调重入、流式传输 | Core 运行时已支持，按会话协商四项能力 @1 |
@@ -45,6 +46,34 @@ EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model 
 
 输入校验归 Agent。Schema ID 分别为 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedRequest 与 github.com/AlonaBot/AlonaBot/sdk/llm.EmbedResponse，版本均为 1。
 
+## 语音、重排与决策服务
+
+以下四个 `sdk/llm` 入口需要配套 Agent 注册相应服务。插件每次调用都要在 `Model` 中指定模型配置名。Agent 校验输入和模型类型，并在响应的 `Model` 中返回实际使用的配置名。服务返回错误时，SDK 会一并返回已收到的有效结果。
+
+### 语音识别
+
+`llm.Transcribe` 将 `Audio` 中的语音转写为 `Text`。SDK 先用 `media.Grant` 为 Agent 授权，再将新令牌放入请求副本。授权失败时直接返回错误，调用方保留原令牌。
+
+### 语音合成
+
+`llm.Synthesize` 将 `Text` 合成为 `Audio`。`Voice` 留空时使用模型配置的声音。Agent 将 `Audio.Token` 授权给调用插件。有当前会话时，插件可将令牌作为 `message.MediaSource` 的 `MediaRef`，直接向该会话发送语音。
+
+### 文档重排
+
+`llm.Rerank` 按 `Query` 与各文档的相关性对 `Documents` 排序。`Results` 按 `Score` 降序排列，每个输入文档对应一项。用 `Index` 从原始 `Documents` 取回文档，下标从 0 开始。
+
+### 决策
+
+`llm.Decide` 针对同一段 `Input` 回答 `Questions` 中的具名问题。`Model` 可选 `decision` 或 `chat` 模型。配套 Agent 的 `llm.models` 选项来源支持将 `options_from.filter.type` 设为 `"chat,decision"`。对话模型自行估计概率，结果未经校准。
+
+`Answers` 与 `Questions` 同键。逐题先检查 `Refused`，为 `true` 时模型拒答，其余字段均为零值。正常回答的 `Probability` 或 `Score` 恰为 0 时，JSON 可省略该字段，SDK 解码后仍为 0。`InputTokens` 仅在供应商报告用量时提供。
+
+| 题型 | 输入 | 回答 |
+| --- | --- | --- |
+| `yes_no` | `Instructions` 描述判断条件 | `Probability` 为回答“是”的概率 |
+| `choice` | `Choices` 至少两项，选项名对应的说明可为空 | `Choice` 为概率最高的选项，`Probabilities` 按选项名索引 |
+| `score` | `Levels` 至少两级，从低到高排列 | `Score` 为从 0 开始的等级下标按概率加权的平均值，`Probabilities` 以 `"0"`、`"1"` 等为键 |
+
 ## 会话上下文
 
 插件调用 `agent.GetContext` 获取 `agent.Context`。读取不启动 Run，也不写入历史。SDK 通过 `agent.ContextService` 调用 `@agent/agent.context`，官方 Agent 服务端另行实现。
@@ -66,6 +95,11 @@ EmbedResponse 包含 Vectors [][]float32（vectors，与输入同序）、Model 
 | --- | --- | --- |
 | `sdk/llm` | `Generate` | `@agent/llm.generate` |
 | `sdk/llm` | `GenerateStream` | `@agent/llm.generate.stream` |
+| `sdk/llm` | `Embed` | `@agent/llm.embed` |
+| `sdk/llm` | `Transcribe` | `@agent/llm.transcribe` |
+| `sdk/llm` | `Synthesize` | `@agent/llm.synthesize` |
+| `sdk/llm` | `Rerank` | `@agent/llm.rerank` |
+| `sdk/llm` | `Decide` | `@agent/llm.decide` |
 | `sdk/agent` | `Run` | `@agent/agent.run` |
 | `sdk/agent` | `RunStream` | `@agent/agent.run.stream` |
 | `sdk/agent` | `GetContext` | `@agent/agent.context` |

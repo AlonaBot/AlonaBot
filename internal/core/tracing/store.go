@@ -53,7 +53,8 @@ type mutation struct {
 // Store 独立保存调用追踪，业务只接触内存队列。
 type Store struct {
 	options      logging.FileOptions
-	retention    Retention
+	settings     func() Retention // 读取当前设置中的保留天数。
+	retention    Retention        // 写入协程最近采用的保留天数。
 	logRoot      *os.Root
 	db           *gorm.DB
 	reader       *gorm.DB
@@ -81,7 +82,8 @@ type Store struct {
 }
 
 // Open 验证或创建追踪库，标记上次中断并开始回放保留日志。
-func Open(options logging.FileOptions, retention Retention, report func(error)) (_ *Store, failure error) {
+// 每次维护都通过 retention 读取保留天数，修改后调用 [Store.Wake] 立即按新天数清理。
+func Open(options logging.FileOptions, retention func() Retention, report func(error)) (_ *Store, failure error) {
 	if err := os.MkdirAll(options.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create trace directory: %w", err)
 	}
@@ -116,7 +118,7 @@ func Open(options logging.FileOptions, retention Retention, report func(error)) 
 		connection, _ := db.DB()
 		return nil, errors.Join(fmt.Errorf("open read-only trace database: %w", err), connection.Close())
 	}
-	s := &Store{options: options, retention: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	s := &Store{options: options, settings: retention, logRoot: root, db: db, reader: reader, changed: make(chan struct{}), report: report, queue: make(chan mutation, queueCapacity), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	if err := s.begin(replaced); err != nil {
 		connection, _ := db.DB()
 		readConnection, _ := reader.DB()

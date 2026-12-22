@@ -9,5 +9,5 @@ import "github.com/AlonaBot/AlonaBot/sdk/internal/adapterhost"
 //
 // See [Platform history retrieval].
 //
-// [Platform history retrieval]: https://alonabot.github.io/en/docs/develop/adapter#history-reader
+// [Platform history retrieval]: https://alonabot.github.io/en/docs/develop/adapter-messaging#history-reader
 type HistoryReader = adapterhost.HistoryReader

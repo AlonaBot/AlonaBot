@@ -21,7 +21,7 @@ import (
 //
 // See [Send messages].
 //
-// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter#send-messages-segment-chain-or-plan
+// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter-messaging#send-messages-segment-chain-or-plan
 type SendPlanner interface {
 	// SendPlan returns the operations in platform execution order. On error,
 	// the SDK discards the plan without executing any of its operations.
@@ -85,7 +85,7 @@ func Unknown() *message.SendResult {
 //
 // See [Send messages].
 //
-// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter#send-messages-segment-chain-or-plan
+// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter-messaging#send-messages-segment-chain-or-plan
 func ExecuteSendPlan(ctx context.Context, to string, segments int, operations []SendOperation) (*message.SendResult, *errcode.Error) {
 	if segments <= 0 || len(operations) == 0 {
 		return nil, errcode.InvalidArgument.New("send plan requires at least one segment and operation")

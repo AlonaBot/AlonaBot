@@ -14,12 +14,12 @@ import (
 
 // LogQuery 选择主列表视图、成员证据与分页锚点。
 type LogQuery struct {
-	TraceView                                                bool
-	From, To                                                 *int64
-	Sources, Instances                                       []string
-	Levels                                                   []slog.Level
-	Keyword, TraceID, SpanID, RootCategory, ContainsCategory string
-	Page                                                     PageRequest
+	TraceView                                  bool
+	From, To                                   *int64
+	Sources, Instances, RootCategories         []string
+	Levels                                     []slog.Level
+	Keyword, TraceID, SpanID, ContainsCategory string
+	Page                                       PageRequest
 }
 
 // LogCounts 分别统计匹配的 Trace 和原始日志。
@@ -68,8 +68,8 @@ func levelFilter(levels []slog.Level) clause.Expression {
 
 // categories 依据快照内已采集的 Trace 和步骤判断类别。
 func (s *Snapshot) categories(query *gorm.DB, f LogQuery) *gorm.DB {
-	if f.RootCategory != "" {
-		root := s.members(s.db.Table("traces"), "first_seq").Select("trace_id").Where(eq("traces.trace_id", column("log_locations.trace_id"))).Where(eq("root_category", f.RootCategory))
+	if len(f.RootCategories) > 0 {
+		root := s.members(s.db.Table("traces"), "first_seq").Select("trace_id").Where(eq("traces.trace_id", column("log_locations.trace_id"))).Where(inStrings("root_category", f.RootCategories))
 		query = query.Where(exists{query: root})
 	}
 	if f.ContainsCategory != "" {
@@ -115,8 +115,8 @@ func (s *Snapshot) filterTraces(f LogQuery) *gorm.DB {
 	if f.TraceID != "" {
 		query = query.Where(eq("trace_id", f.TraceID))
 	}
-	if f.RootCategory != "" {
-		query = query.Where(eq("root_category", f.RootCategory))
+	if len(f.RootCategories) > 0 {
+		query = query.Where(inStrings("root_category", f.RootCategories))
 	}
 	if f.ContainsCategory != "" {
 		query = query.Where(s.hasCategory("traces.trace_id", f.ContainsCategory))
@@ -127,7 +127,7 @@ func (s *Snapshot) filterTraces(f LogQuery) *gorm.DB {
 	}
 	if f.Keyword == "" && (len(f.Levels) > 0 || len(f.Sources) > 0 || len(f.Instances) > 0) {
 		related := f
-		related.TraceID, related.RootCategory, related.ContainsCategory = "", "", ""
+		related.TraceID, related.RootCategories, related.ContainsCategory = "", nil, ""
 		logs := s.filterLogs(related).Select("trace_id").Where(eq("log_locations.trace_id", column("traces.trace_id")))
 		var match clause.Expression = exists{query: logs}
 		if len(f.Levels) == 0 && len(f.Sources) > 0 {

@@ -21,7 +21,7 @@ import (
 //
 // See [Messages addressed to the bot].
 //
-// [Messages addressed to the bot]: https://alonabot.github.io/en/docs/advanced/matching#messages-addressed-to-the-bot
+// [Messages addressed to the bot]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
 func (b *messageEventBuilder[C]) Filter(filter event.MessageFilter) *messageEventBuilder[C] {
 	b.state.touch()
 	if b.state.route.filter != nil {

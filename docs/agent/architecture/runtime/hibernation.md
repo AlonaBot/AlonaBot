@@ -1,6 +1,6 @@
 # 唤醒与休眠控制
 
-本页说明 Core 的唯一 Waker、各入口的唤醒与活动引用、调度到期唤醒、空闲控制器及休眠策略管理的装配，面向修改休眠、唤醒或空闲停止流程的贡献者。
+本页说明 Core 的唯一 Waker、各入口的唤醒与活动引用、调度到期唤醒、空闲控制器、手动休眠及休眠策略管理的装配，面向修改休眠、唤醒或空闲停止流程的贡献者。
 更新时机：Waker 接口、活动引用、调度唤醒或空闲判定变化时。
 
 休眠的管理契约见[插件休眠](../../../reference/management/conversations/hibernation.md)。
@@ -23,8 +23,12 @@ Waker 通过 `Activity(pluginID string) ActivityStatus` 提供 Session、Ready�
 
 ## 空闲控制器
 
-`internal/core/idle/` 提供：`Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []*pb.RouteDescriptor) Policy` 只读判定准入、原因与全路由 warnings；`New(values tune.Values) *Controller` 与 `CanStop(pluginID string, policy Policy, runtime component.RuntimeStatus, activity supervisor.ActivityStatus, now time.Time) bool` 判定实际空闲、最短运行及固定冷却，由 runtime 操作队列每秒检查并调用 StopIdle。管理设置使用 `File.WithPublisher(publish func(change func() error) error) *File` 共享文档、快照与锁，Update/Reload 交给 runtime.Do 串行发布；有效 sleep 变化后，在循环及文件锁、插件锁外等待原代次恢复并聚合错误。
+`internal/core/idle/` 提供：`Resolve(s settings.Sleep, m *manifest.Manifest, independent bool, routes []*pb.RouteDescriptor) Policy` 只读判定自动准入、原因与全路由 warnings，并在 `Policy.Suspension` 给出不受全局模式影响的手动休眠资格；`New(values tune.Values) *Controller` 与 `CanStop(pluginID string, policy Policy, runtime component.RuntimeStatus, activity supervisor.ActivityStatus, now time.Time) bool` 判定实际空闲、最短运行及固定冷却，由 runtime 操作队列每秒检查并调用 StopIdle。管理设置使用 `File.WithPublisher(publish func(change func() error) error) *File` 共享文档、快照与锁，Update/Reload 交给 runtime.Do 串行发布；有效 sleep 变化后，在循环及文件锁、插件锁外等待原代次恢复并聚合错误。
+
+## 手动休眠
+
+`runtime.Runtime.Suspend(ctx, id)` 在运行操作内核对手动休眠资格、运行状态与活动快照，再与空闲控制器共用 `stopIdle` 和 `StopIdle`。活动门禁取消停止时没有错误返回，因此停止后读取持久运行状态：唤醒须再次进入同一运行队列，本次操作返回前 SUSPENDED 不会被改写。
 
 ## 休眠策略查询与写入
 
-`manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idle.Resolve` 与已提交的身份匹配快照，管理层沿用原依赖方向。六个休眠管理端点共享管理认证和受管设置发布；CLI 经同一 HTTP 管理服务查询/写入。查询不启动组件，缺有效快照时返回实际 412；写入沿既有锁外恢复并完整返回持久化和唤醒错误。
+`manage.Options.SleepPolicy` 由 app 注入只读策略：复用 `idle.Resolve` 与已提交的身份匹配快照，管理层沿用原依赖方向。休眠管理端点共享管理认证，写入策略时经受管设置发布；CLI 经同一 HTTP 管理服务查询/写入。查询不启动组件，自动准入缺有效快照时返回实际 412，全局 `always_on` 下只将手动休眠标为 `route_snapshot_unavailable`；写入沿既有锁外恢复并完整返回持久化和唤醒错误。

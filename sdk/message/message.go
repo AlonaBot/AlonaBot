@@ -160,7 +160,7 @@ func VoiceURL(httpsURL string) VoiceSegment { return native.VoiceURL(httpsURL) }
 //
 // See [Read forwarded messages].
 //
-// [Read forwarded messages]: https://alonabot.github.io/en/docs/advanced/media#read-forwarded-messages
+// [Read forwarded messages]: https://alonabot.github.io/en/docs/advanced/media#forwarded-messages
 func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items...) }
 
 // Markdown creates a CommonMark segment with support for strikethrough.
@@ -182,5 +182,5 @@ func Forward(items ...ForwardItem) ForwardSegment { return native.Forward(items.
 //
 // See [Send Markdown].
 //
-// [Send Markdown]: https://alonabot.github.io/en/docs/advanced/media#send-markdown
+// [Send Markdown]: https://alonabot.github.io/en/docs/advanced/messaging#send-markdown
 func Markdown(content string) MarkdownSegment { return native.Markdown(content) }
