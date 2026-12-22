@@ -1,7 +1,7 @@
 # Core 设置
 
 本页说明 `core_config.json` 的读取、校正、环境变量展开、写回与命令行覆盖，Core 唯一公开 HTTP 入口的 Host 校验、插件与 Adapter 路由转发和容器内监听，出站代理来源，以及渲染服务地址与凭据，面向部署 Core 的运维者、编写 HTTP 路由的组件作者与维护设置代码的贡献者。
-更新时机：设置文件的读取、校正、写回规则、命令行覆盖、监听与 Host 规则、插件响应头、代理凭证、容器监听、`proxy` 或 `render` 设置变化时。
+更新时机：设置文件的读取、校正、写回规则、命令行覆盖、监听与 Host 规则、插件响应头、代理凭证、容器监听、`proxy`、`render` 或 `direct_secret_reveal` 设置变化时。
 
 `run` 取得 core.lock 后读取 `<data_dir>/core_config.json`，Core 设置统一从这个 JSON 对象读取；文件不存在时以 0600 权限写入缺省内容。JSON 语法、重复键或根节点错误时，以 usage 退出码报告键路径与行列号。未知键保留并忽略，类型或取值错误在运行副本中校正，记录路径与原因。
 
@@ -87,6 +87,20 @@ CLI 和 `embedded.New().Run()` 启动时将 `proxy` 应用于进程的 `HTTP_PRO
 ### 读写与生效
 
 `GET`/`PUT /api/v2/core/downloads` 同时读写 `proxy`，见[源码构建](../components/source-build.md#go-下载与模块代理)。修改 `proxy` 后要重启 Core。由插件进程直接发起的图片渲染见[渲染服务设置](#渲染服务设置)。
+
+## 查看已保存的秘密
+
+配置读取接口只用 `{"$secret_set":true}` 报告秘密已设置。原值逐个读取，响应为 `{"value":"…"}`：
+
+| 位置 | 方法与路径 |
+| --- | --- |
+| 组件配置，包括官方 Agent 的模型提供商 | `POST /api/v2/secrets/{plugin}/{path}/reveal` |
+| Adapter 实例配置 | `POST /api/v2/adapters/{adapter_id}/instances/{instance_id}/secrets/{path}/reveal` |
+| 渲染服务令牌 | `POST /api/v2/core/render/token/reveal` |
+
+`path` 用点连接各段，数组下标单独占一段，键内的 `~` 与 `.` 分别写成 `~0` 与 `~1`。实例配置和渲染令牌返回设置文件中的原文，`${NAME}` 引用不展开。由宿主代码提供的配置不能读取。
+
+`core_config.json` 的 `direct_secret_reveal` 缺省为 `false`，此时请求体须再次提交管理令牌 `{"token":"…"}`，否则返回 403。设为 `true` 后可省略请求体，任何通过管理认证的会话都能读取全部秘密。`GET`/`PUT /api/v2/core/secret-reveal` 读写 `{"direct":true}`，开启时须附带 `token`，关闭时不需要，修改立即生效。每次成功读取都写入一条 Core 日志，只含位置，不含原值。
 
 ## 渲染服务设置
 

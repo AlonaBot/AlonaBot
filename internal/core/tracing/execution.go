@@ -69,6 +69,21 @@ func (s *Store) Executions(ctx context.Context, trace string) ([]execution.Repor
 	return reports, nil
 }
 
+// RunTraces 返回各轮次执行事件所属的追踪编号，since 为这些轮次中最早的开始时间（毫秒）；没有事件的轮次不在结果中。
+func (s *Store) RunTraces(ctx context.Context, runs []string, since int64) (map[string]string, error) {
+	var rows []struct{ RunID, TraceID string }
+	err := s.reader.WithContext(ctx).Table("executions").Distinct("detail->>'run_id' AS run_id", "trace_id").
+		Where("started_at_ms >= ? AND detail->>'run_id' IN ?", since, runs).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	traces := make(map[string]string, len(rows))
+	for _, row := range rows {
+		traces[row.RunID] = row.TraceID
+	}
+	return traces, nil
+}
+
 // expireExecutions 分批清理到期记录和内容；满批时交还写入协程，下一轮继续。
 func (s *Store) expireExecutions(now time.Time) (bool, error) {
 	// 用当地日期计算日历天数，先排除早于 Unix 纪元的保留边界，避免超大天数参与日期运算。
