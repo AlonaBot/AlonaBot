@@ -40,7 +40,7 @@ type discoveredAccount struct {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (c *invocation) Adapter() (*AdapterClient, error) {
 	if !c.active.Load() {
 		return nil, errcode.FailedPrecondition.New("handler context has expired")
@@ -93,7 +93,7 @@ func (a *AdapterClient) Session() string { return a.session }
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (a *AdapterClient) Call(name string, version uint32, params any) (json.RawMessage, error) {
 	return a.call("", name, version, params)
 }

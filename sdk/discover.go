@@ -83,7 +83,7 @@ type AdapterDiscovery struct {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (c messageContext) AdapterFor(to string) (*AdapterClient, error) {
 	if to == "" {
 		return c.call.Adapter()
@@ -123,7 +123,7 @@ func (c messageContext) AdapterFor(to string) (*AdapterClient, error) {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (a *AdapterClient) Discover() (*AdapterDiscovery, error) {
 	// 1. Ask Core for the catalog using the active handler. Core checks access to the requested target.
 	if !a.context.active.Load() {
@@ -220,7 +220,7 @@ func (d *AdapterDiscovery) Actions() []AdapterAction { return slices.Clone(d.act
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d *AdapterDiscovery) Action(name string, version uint32) (AdapterAction, bool) {
 	for _, a := range d.actions {
 		if a.Name == name && a.Version == version {
@@ -242,7 +242,7 @@ func (d *AdapterDiscovery) Messages() []AdapterMessage { return slices.Clone(d.m
 //
 // See [Declare message formats].
 //
-// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
 func (d *AdapterDiscovery) Message(name string, version uint32) (AdapterMessage, bool) {
 	for _, m := range d.messages {
 		if m.Name == name && m.Version == version {
@@ -268,7 +268,7 @@ func (d *AdapterDiscovery) Events() []AdapterEvent { return slices.Clone(d.event
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (d *AdapterDiscovery) Event(name string) (AdapterEvent, bool) {
 	for _, e := range d.events {
 		if e.Name == name {
@@ -291,7 +291,7 @@ func (d *AdapterDiscovery) Permissions() []permission.Declaration {
 //
 // See [Platform permissions].
 //
-// [Platform permissions]: https://alonabot.github.io/en/docs/develop/adapter#platform-permissions
+// [Platform permissions]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-permissions
 func (d *AdapterDiscovery) Permission(name string) (permission.Declaration, bool) {
 	for _, p := range d.permissions {
 		if p.Name == name {

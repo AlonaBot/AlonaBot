@@ -5,7 +5,7 @@
 //
 // See [Manage components as an administrator].
 //
-// [Manage components as an administrator]: https://alonabot.github.io/en/docs/advanced/services#manage-components-as-an-administrator
+// [Manage components as an administrator]: https://alonabot.github.io/en/docs/advanced/packages#list-and-install-components
 package packages
 
 import (

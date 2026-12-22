@@ -73,7 +73,7 @@ type Definition[T any] struct {
 //
 // See [Declare message formats].
 //
-// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
 func Define[T any](ns interface{ AdapterID() string }) Definition[T] {
 	return Definition[T]{namespace: ns.AdapterID()}.Name(platform.Identifier[T]()).Version(standardFormatVersion)
 }

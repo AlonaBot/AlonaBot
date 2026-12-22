@@ -4,7 +4,7 @@
 // Use [Run] for a final result or [RunStream] to receive text and tool events as
 // they arrive. Use [llm.Generate] to generate text without a tool loop. See [Tool loop].
 //
-// [Tool loop]: https://alonabot.github.io/en/docs/advanced/llm#tool-loop
+// [Tool loop]: https://alonabot.github.io/en/docs/advanced/agent-sdk#tool-loop
 package agent
 
 import (

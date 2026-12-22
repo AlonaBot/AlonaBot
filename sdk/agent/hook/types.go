@@ -14,7 +14,7 @@
 //
 // See [AI Hook].
 //
-// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
 package hook
 
 import (

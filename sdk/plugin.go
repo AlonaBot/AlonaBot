@@ -233,7 +233,7 @@ func (p *Plugin) OnReady(fn func(context.Context) error) { p.callback("OnReady")
 //
 // See [Background goroutines].
 //
-// [Background goroutines]: https://alonabot.github.io/en/docs/advanced/hooks#background-goroutines
+// [Background goroutines]: https://alonabot.github.io/en/docs/advanced/hooks#lifecycle-callbacks
 func (p *Plugin) OnActivated(fn func(context.Context)) {
 	p.callback("OnActivated")
 	p.onActivated = fn
@@ -325,7 +325,7 @@ func (p *Plugin) OnStop(fn func(context.Context) error) { p.callback("OnStop"); 
 //
 // See [Invalid values].
 //
-// [Invalid values]: https://alonabot.github.io/en/docs/reference/config-schema#invalid-values
+// [Invalid values]: https://alonabot.github.io/en/docs/advanced/config#config-migration
 func (p *Plugin) OnConfigLoad(fn func(context.Context, json.RawMessage) (json.RawMessage, error)) {
 	p.callback("OnConfigLoad")
 	p.onConfigLoad = fn
@@ -537,7 +537,7 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 //
 // See [Regular expressions].
 //
-// [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#regular-expressions
+// [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#match-content
 func (r *Plugin) Regex(expr string) *RegexBuilder {
 	return r.scope.regex(expr)
 }
@@ -663,7 +663,7 @@ func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 //
 // See [Other events].
 //
-// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
+// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#chat-and-account-events
 func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }

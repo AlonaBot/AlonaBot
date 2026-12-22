@@ -3,7 +3,7 @@
 本页说明插件与 Agent 的休眠准入、同代次唤醒、等待预算、自动空闲策略、重启恢复和休眠策略端点，面向部署 Core 的运维者与维护休眠流程的贡献者。
 更新时机：休眠准入、唤醒预算、空闲策略或策略端点变化时。
 
-SDK 侧的 `OnSleep` 回调见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#生命周期回调)，动态操作策略的持久化见[工具策略](policies.md#动态操作的持久化)。
+SDK 侧的 `OnSleep` 回调见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#lifecycle-callbacks)，动态操作策略的持久化见[工具策略](policies.md#动态操作的持久化)。
 
 plugin/agent 的 `sleep_capable` 缺省为 true，显式 false 要求常驻。全局 `always_on`、开发组件、Adapter、WebUI、活动引用与现有路由判断继续生效。
 

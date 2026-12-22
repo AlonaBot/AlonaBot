@@ -489,7 +489,7 @@ func (s *SubPlugin) OnMessage() *MessageBuilder {
 //
 // See [Other events].
 //
-// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#other-events
+// [Other events]: https://alonabot.github.io/en/docs/advanced/matching#chat-and-account-events
 func (p *Plugin) OnAccount[P any](event accountSubscriber[P]) *accountEventBuilder[P] {
 	return newAccountEventBuilder[P](p.scope.on("", event))
 }

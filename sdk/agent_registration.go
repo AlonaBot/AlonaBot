@@ -27,7 +27,7 @@ import (
 //
 // See [AI Hook].
 //
-// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
 func (p *Plugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], id string) *agentHookBuilder[In, Out] {
 	return registerAgentHook(&p.scope, phase, id)
 }
@@ -55,7 +55,7 @@ func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out
 //
 // See [AI Hook].
 //
-// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
 func (p *Plugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook.Observed], id string) *agentObserverBuilder[In] {
 	return registerAgentObserver[In](&p.scope, phase, id)
 }

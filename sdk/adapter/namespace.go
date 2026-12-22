@@ -38,7 +38,7 @@ type actionCall = registry.ActionCall
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (n Namespace) Client(c Caller) Client { return Client{platform: n, caller: c}.To("") }
 
 // Client is a caller bound to a platform and an optional explicit target.
@@ -57,7 +57,7 @@ type Client struct {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (c Client) To(to string) Client {
 	platform, caller := c.platform, c.caller
 	c.actionCall = func(target, name string, version uint32, params any) (json.RawMessage, error) {
@@ -91,7 +91,7 @@ type ChatTarget struct {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func ParseChatTarget(sid string) (ChatTarget, error) {
 	instance, typ, id, thread, err := message.ParseSID(sid)
 	if err != nil {

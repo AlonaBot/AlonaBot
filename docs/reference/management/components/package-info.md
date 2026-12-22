@@ -23,4 +23,4 @@
 
 WebUI 读取页面 HTML 后统一注入自己选择的公共样式和脚本，再以 `srcDoc` 装载；扩展只引用自身业务资源，通过 `window.AlonaBot` 使用公共 API。相对地址按原页面的有效 `<base>` 解析，页面可通过 `document.baseURI` 读取该地址。
 
-见[页面套件](https://alonabot.github.io/docs/advanced/http#插件页面)与[账号配置页面](https://alonabot.github.io/docs/develop/adapter#账号配置页面)。
+见[页面套件](https://alonabot.github.io/docs/advanced/http#插件页面与页面套件)与[账号配置页面](https://alonabot.github.io/docs/develop/adapter-http#账号配置页面)。
