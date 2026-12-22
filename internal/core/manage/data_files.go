@@ -439,20 +439,22 @@ func dataWalk(root *os.Root, name string, visit func(*os.Root, string, fs.FileIn
 
 // dataArchive 将 SQLite 快照和组件文件写入 ZIP，并保留归档关闭错误。
 func dataArchive(ctx context.Context, root *os.Root, snapshot string, destination io.Writer) (err error) {
-	// 1. 在 ZIP 顶层写入 SQLite 快照并关闭源文件，成功后再遍历普通数据目录。
+	// 1. 有 SQLite 快照时写入 ZIP 顶层并关闭源文件，成功后再遍历普通数据目录。
 	archive := zip.NewWriter(destination)
 	defer func() { err = errors.Join(err, archive.Close()) }()
-	database, err := os.Open(snapshot)
-	if err != nil {
-		return err
-	}
-	entry, err := archive.Create("db.sqlite")
-	if err != nil {
-		return errors.Join(err, database.Close())
-	}
-	_, copyErr := io.Copy(entry, database)
-	if err := errors.Join(copyErr, database.Close()); err != nil {
-		return err
+	if snapshot != "" {
+		database, err := os.Open(snapshot)
+		if err != nil {
+			return err
+		}
+		entry, err := archive.Create("db.sqlite")
+		if err != nil {
+			return errors.Join(err, database.Close())
+		}
+		_, copyErr := io.Copy(entry, database)
+		if err := errors.Join(copyErr, database.Close()); err != nil {
+			return err
+		}
 	}
 
 	// 2. 在 plugin_data 下归档目录和普通文件，遍历时尊重请求取消并保留关闭错误。

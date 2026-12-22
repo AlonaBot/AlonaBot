@@ -393,14 +393,23 @@ func (s *startup) validateStartupSources(readOnly bool) error {
 }
 
 // validateStartupListen 解析 base_url，校验显式监听覆盖并记录容器监听提示的条件。
+// base_url 指向本机且端口与原监听端口相同时，端口随 --listen 改变；经反向代理或由宿主指定的地址保持不变。
 func (s *startup) validateStartupListen() error {
 	baseURL, err := url.Parse(s.configuration.BaseURL)
 	if err != nil {
 		return fmt.Errorf("parse base_url: %w", err)
 	}
+	baseIP, _ := netip.ParseAddr(baseURL.Hostname())
+	localBaseURL := baseIP.IsLoopback() || strings.EqualFold(strings.TrimSuffix(baseURL.Hostname(), "."), "localhost")
 	if override := s.options.Listen; override != nil {
 		if err := settings.ValidateListen(*override); err != nil {
 			return startupUsage(fmt.Errorf("--listen: %w", err))
+		}
+		_, previous, _ := net.SplitHostPort(s.configuration.Listen)
+		_, port, _ := net.SplitHostPort(*override)
+		if localBaseURL && baseURL.Scheme == "http" && baseURL.Port() == previous && port != "0" && s.options.Settings.BaseURL == "" {
+			baseURL.Host = net.JoinHostPort(baseURL.Hostname(), port)
+			s.configuration.BaseURL = baseURL.String()
 		}
 		s.configuration.Listen = *override
 	}
@@ -408,8 +417,6 @@ func (s *startup) validateStartupListen() error {
 	hostname, _, _ := net.SplitHostPort(s.configuration.Listen)
 	ip, _ := netip.ParseAddr(hostname)
 	nonLoopback := !ip.IsLoopback() && !strings.EqualFold(strings.TrimSuffix(hostname, "."), "localhost")
-	baseIP, _ := netip.ParseAddr(baseURL.Hostname())
-	localBaseURL := baseIP.IsLoopback() || strings.EqualFold(strings.TrimSuffix(baseURL.Hostname(), "."), "localhost")
 	containerHTTP := os.Getenv("ALONABOT_CONTAINER") == "1" && baseURL.Scheme == "http" && localBaseURL
 	explicitPublicListen := s.options.Listen != nil && nonLoopback
 	hasTrustedProxy := len(s.configuration.TrustedProxies) != 0

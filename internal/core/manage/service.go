@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -282,16 +283,18 @@ func failure(err error) error {
 	if errors.As(err, &typed) {
 		return err
 	}
-	code := pb.ErrorCode_ERROR_CODE_INTERNAL
+	code, message := pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error()
 	var coded interface{ Code() pb.ErrorCode }
 	if errors.As(err, &coded) {
 		code = coded.Code()
+		// 组件调用错误的文本以错误码开头，validate.Error 会再写一次。
+		message = strings.TrimPrefix(message, code.String()+": ")
 	} else if errors.Is(err, database.ErrNotFound) {
 		code = pb.ErrorCode_ERROR_CODE_NOT_FOUND
 	} else if errors.Is(err, context.Canceled) || database.Interrupted(err) {
 		code = pb.ErrorCode_ERROR_CODE_CANCELLED
 	}
-	return &validate.Error{Code: code, Message: err.Error()}
+	return &validate.Error{Code: code, Message: message}
 }
 
 // finish 将返回的错误指针更新为对外的管理错误，保留成功的 nil。

@@ -277,10 +277,18 @@ func (s *Service) StopInstance(ctx context.Context, instanceID string) (err erro
 	}
 	unlock := s.lock(owner)
 	defer unlock()
-	if _, ok := s.opt.Adapters.Get(instanceID); ok {
-		return s.opt.Components.StopInstance(ctx, owner, instanceID)
+	if s.opt.Components.State(owner) != "Activated" {
+		return precondition("adapter is not activated")
 	}
-	return precondition("adapter instance is not running")
+	// 启动失败的实例没有注册，停用会清除失败记录并取消后续自动启动。
+	state, _, err := s.opt.Components.InstanceStatus(ctx, owner, instanceID)
+	if err != nil {
+		return err
+	}
+	if state == "stopped" {
+		return precondition("adapter instance is not running")
+	}
+	return s.opt.Components.StopInstance(ctx, owner, instanceID)
 }
 
 // instanceOwner 查找已配置实例所属的组件和平台标识。
