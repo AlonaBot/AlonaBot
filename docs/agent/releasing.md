@@ -1,6 +1,6 @@
 # 发行维护
 
-Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core 与 [`internal/core/trust/preinstall.yaml`](../../internal/core/trust/preinstall.yaml) 列出的预装组件（当前为 Agent、WebUI、Builtin）。预装组件及 Telegram、OneBot 11、QQ Adapter 在各自仓库发布；纯 Core 部署可按需安装。
+Core 发行与整合镜像保留在主仓。公开五平台归档只包含 Core；Docker Compose 镜像包含 Core 与 [`internal/core/trust/preinstall.yaml`](../../internal/core/trust/preinstall.yaml) 列出的预装组件（当前为 Agent、WebUI、Builtin、Web Search）。预装组件及 Telegram、OneBot 11、QQ Adapter 在各自仓库发布；纯 Core 部署可按需安装。
 
 安装步骤见[用户文档](https://alonabot.github.io/docs/usage/install)，组件作者的发布流程见[插件指南](https://alonabot.github.io/docs/advanced/publish)。
 
