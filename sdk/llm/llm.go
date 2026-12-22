@@ -1,8 +1,10 @@
-// Package llm calls the installed Agent for text generation and embeddings.
+// Package llm calls the installed Agent for model services.
 //
 // [Generate] returns a text response, [GenerateStream] delivers text as it
 // arrives, and [Embed] turns input strings into vectors. Core resolves [AgentTarget]
-// to the installed Agent. See [Generate text] for model configuration and use.
+// to the installed Agent. [Transcribe] and [Synthesize] convert between speech
+// and text. [Rerank] orders documents by relevance and [Decide] answers named
+// questions. See [Generate text] for text generation settings.
 //
 // [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 package llm
@@ -49,9 +51,9 @@ type Message struct {
 }
 
 // MediaPart accepts an uploaded ref.Token or an incoming segment's Source.Incoming.Token,
-// together with its MIME, byte size and optional filename. Generate and Run grant read access.
+// together with its MIME, byte size and optional filename. Generate, Run and Transcribe grant read access.
 type MediaPart struct {
-	Token    string `json:"token,omitempty"` // Required for generation and runs; omitted from hook views by the Agent.
+	Token    string `json:"token,omitempty"` // Required for generation, runs and transcription; omitted from hook views by the Agent.
 	MIME     string `json:"mime"`            // Required for modality selection.
 	Size     uint64 `json:"size,omitempty"`
 	Filename string `json:"filename,omitempty"`

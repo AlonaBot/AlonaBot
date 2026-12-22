@@ -2,6 +2,7 @@
 
 ### Added
 
+- 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
 - Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。

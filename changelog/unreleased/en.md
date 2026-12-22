@@ -2,6 +2,7 @@
 
 ### Added
 
+- Plugin authors can use `sdk/llm` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - Plugin authors can describe tool parameters with `jsonschema` and restrict values with tags such as `enum:"add,patch,remove"`. Rebuild with the updated CLI or, for ordinary Go builds, the updated SDK. The tool definition includes both tags' effects, and calls with unlisted values are rejected before the handler runs.
 - Core now exposes live task management under the authenticated management API: `GET /api/v2/execution/tasks`, task cancellation, and tool-confirmation decisions. Core queries and cancels tasks through the official Agent's internal JSON RPC, shares one atomic state with platform confirmation buttons, and records administrator audit results.
 - Core accepts execution records from the official Agent and exposes details to administrators by `trace_id`. Administrators can use `GET/PUT /api/v2/logs/execution-settings` to control capture by group and set separate retention periods for execution records, content and media previews. Model usage persists separately; `GET /api/v2/usage` reports it by time, user, chat, plugin, provider and model. The official Agent can query the requesting user’s own usage. SDK `llm.Response` and `agent.RunResult` now include optional reasoning and cache read/write token counts.
