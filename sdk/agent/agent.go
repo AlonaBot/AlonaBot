@@ -75,7 +75,7 @@ type RunStep struct {
 // and CacheReadTokens and CacheWriteTokens are part of InputTokens.
 type RunResult struct {
 	RunID            string    `json:"run_id"`
-	Text             string    `json:"text"`
+	Text             string    `json:"text"` // Excludes undelivered text invalidated by Steer. That text remains in Steps.
 	Steps            []RunStep `json:"steps"`
 	InputTokens      *int      `json:"input_tokens,omitempty"`
 	OutputTokens     *int      `json:"output_tokens,omitempty"`
