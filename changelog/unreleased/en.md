@@ -27,4 +27,4 @@
 
 ### Fixed
 
-- You can install or update components from source even after reaching the anonymous GitHub API rate limit. Core downloads the source archive directly. If a branch and a tag share a non-SemVer name, set `Ref` to `refs/heads/<name>` or `refs/tags/<name>`. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
+- You can install or update components from source even after reaching the anonymous GitHub API rate limit. Core downloads the source archive directly. If a branch and a tag share a non-SemVer name, set `Ref` to `refs/heads/<name>` or `refs/tags/<name>`. ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
