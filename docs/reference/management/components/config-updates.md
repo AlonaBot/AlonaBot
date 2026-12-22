@@ -63,6 +63,6 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 
 ## 应用状态与结果核对
 
-应用要求组件已激活。操作状态为 `preparing → prepared → applying/restarting → applied`；确定失败为 `failed`，待核对为 `unknown`。
+应用要求组件已激活，休眠中的组件会先按原代次唤醒。操作状态为 `preparing → prepared → applying/restarting → applied`；确定失败为 `failed`，待核对为 `unknown`。
 
 重复提交同一 `operation_id` 查询原结果；该 ID 的基线保持固定。ACK 丢失后查询原 Session，完整错误保存在操作记录中，管理响应隐藏秘密。原 Session 结束后未知结果继续保留；新 Session 从确认修订恢复后可接受新的应用。显式 `/reload` 继续按原条件创建候选代次。
