@@ -10,6 +10,9 @@ func (p *Process) InstanceStatus(instanceID string) (state, safeError string) {
 		}
 		return "running", ""
 	}
+	if entry := p.instances[instanceID]; entry != nil && entry.retry != nil {
+		return "reconnecting", entry.reconnecting.SafeMessage
+	}
 	if message, failed := p.failures[instanceID]; failed {
 		return "failed", message
 	}

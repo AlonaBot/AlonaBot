@@ -1,7 +1,7 @@
 // Package remote 将独立 Adapter 进程中的账号包装为 Core 的 adapter.Instance。
 //
 // [Process] 用 Bind 更换 Session、恢复已启用实例，用 Unbind 撤销运行登记。
-// 启停串行执行，入站交付独立处理；平台请求期间释放状态锁，允许同步回调 Core。
+// 启停串行执行，启动时连不上平台的实例在后台重试，入站交付独立处理；平台请求期间释放状态锁，允许同步回调 Core。
 package remote
 
 import (
@@ -58,7 +58,7 @@ type Process struct {
 	failures     map[string]string // 最近失败的 safe_message，成功启动、停止或忘记实例时清除；mu 保护。
 	declarations declarations      // 当前绑定 Session 的声明缓存，由 mu 保护
 
-	nextGeneration uint64 // 由 operations 保护；每次启动尝试独占一代。
+	nextGeneration uint64 // 由 mu 保护；每次启动尝试独占一代。
 }
 
 // instance 保存远端账号身份与启停状态；可变字段统一由 Process.mu 保护。
@@ -73,7 +73,8 @@ type instance struct {
 	config       []byte           // 只保留在内存中，恢复时重新下发
 	enabled      bool             // 管理员要求运行，Bind 时恢复
 	running      bool             // 已登记到 Registry，绑定当前 Session
-	reconnecting *pb.ErrorInfo    // 平台连接中断的原因；连接正常时为 nil。
+	reconnecting *pb.ErrorInfo    // 平台连接中断或启动时连不上平台的原因；连接正常时为 nil。
+	retry        *startRetry      // 启动时连不上平台，正在后台重试；其余情况为 nil。
 	account      string
 	displayName  *string
 	username     string
@@ -154,6 +155,7 @@ func (p *Process) watchSession(in *host.Instance) {
 
 // unbind 清除绑定 Session 和声明，并把在线实例切为离线。调用方持有 operations 锁，实例的启用选择与配置保留。
 func (p *Process) unbind() {
+	p.stopRetries()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.session = nil
@@ -168,31 +170,46 @@ func (p *Process) unbind() {
 }
 
 // StartInstance 启动实例并登记账号归属；成功后交付 bot.online。
+// 连不上平台时返回 nil，实例处于正在重连的状态，由后台继续启动。
 func (p *Process) StartInstance(ctx context.Context, instanceID string, configJSON []byte) error {
 	p.operations.Lock()
 	defer p.operations.Unlock()
 	return p.start(ctx, instanceID, configJSON)
 }
 
-// start 在 operations 锁保护下启动实例，校验并登记账号和能力。失败时仅为未运行的实例保存安全摘要。
-func (p *Process) start(ctx context.Context, id string, config []byte) (err error) {
-	// 失败快照独立于运行实例，保留既有 Bind 恢复与启用选择。
-	defer func() {
-		if err != nil {
-			// 协议错误已提供安全消息；存储或解码错误的完整文本仅由原调用方接收。
-			message := "adapter instance start failed"
-			var callErr *wire.CallError
-			if errors.As(err, &callErr) {
-				message = callErr.ErrorInfo.GetSafeMessage()
-			}
-			p.mu.Lock()
-			if entry := p.instances[id]; entry == nil || !entry.running {
-				p.failures[id] = message
-			}
-			p.mu.Unlock()
-		}
-	}()
+// start 启动实例，取代它正在进行的后台重试。连不上平台时转入后台重试，其余失败保存安全摘要。
+// 调用方持有 operations 锁。
+func (p *Process) start(ctx context.Context, id string, config []byte) error {
+	p.stopRetry(id)
+	err := p.attempt(ctx, id, config)
+	if reason := unreachable(err); reason != nil {
+		p.retryStart(id, config, reason)
+		return nil
+	}
+	if err != nil {
+		p.recordStartFailure(id, err)
+	}
+	return err
+}
 
+// recordStartFailure 为未运行的实例保存启动失败的安全摘要。
+func (p *Process) recordStartFailure(id string, err error) {
+	// 协议错误已提供安全消息；存储或解码错误的完整文本仅由原调用方接收。
+	message := "adapter instance start failed"
+	var callErr *wire.CallError
+	if errors.As(err, &callErr) {
+		message = callErr.ErrorInfo.GetSafeMessage()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if entry := p.instances[id]; entry == nil || !entry.running {
+		p.failures[id] = message
+	}
+}
+
+// attempt 启动一次实例，校验并登记账号和能力。
+// 调用方持有 operations 锁，或是该实例唯一的后台重试。
+func (p *Process) attempt(ctx context.Context, id string, config []byte) error {
 	// 1. 核对本地运行状态并读取 Core 持久化的游标。
 	p.mu.Lock()
 	bound := p.session
@@ -219,14 +236,17 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 		return err
 	}
 	response := &pb.AdapterInstanceStartResponse{}
+	p.mu.Lock()
 	p.nextGeneration++
 	generation := p.nextGeneration
+	p.mu.Unlock()
 	err = call(ctx, bound.Session, wire.ServiceAdapterInstanceStart, &pb.AdapterInstanceStartRequest{InstanceId: id, ConfigJson: string(config), Cursor: cursor, InstanceGeneration: generation}, response)
 	if err != nil {
 		return err
 	}
 
 	// 2. 实例能力与账号均在发布前校验，失败时停止刚启动的实例。
+	// 其他实例可能同时在后台启动，账号查重与登记必须在同一段状态锁内完成。
 	if err := validate.Capabilities(response.Capabilities); err != nil {
 		stopErr := call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: id}, &pb.AdapterInstanceStopResponse{})
 		return errors.Join(err, stopErr)
@@ -238,8 +258,8 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 			conflict = true
 		}
 	}
-	p.mu.Unlock()
 	if response.AccountId == "" || conflict {
+		p.mu.Unlock()
 		stopErr := call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: id}, &pb.AdapterInstanceStopResponse{})
 		code := pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT
 		message := "adapter returned an empty account_id"
@@ -251,7 +271,6 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 	}
 
 	// 3. 运行登记与在线事件在状态锁内完成，服务只接纳已登记实例。
-	p.mu.Lock()
 	entry := &instance{definitions: p.declarations.resources, needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, reconnecting: response.ConnectionError, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
 	entry.sessionKey = p.caller.SessionKey
 	var registered adapter.Instance = entry
@@ -285,6 +304,7 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	// 1. 串行化实例操作，在锁内确认停止请求应交给哪个已绑定的 Session。
 	p.operations.Lock()
 	defer p.operations.Unlock()
+	p.stopRetry(instanceID)
 	p.mu.Lock()
 	entry, ok := p.instances[instanceID]
 	bound := p.session
@@ -305,9 +325,12 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	var stopErr error
 	if cleanup {
 		// 先取消菜单回调，再等待 SDK 排空；反向顺序会让 stop 等待仍在途的菜单。
-		entry.syncMu.Lock()
-		p.opt.Sink.StopCommandSync(entry.registered)
-		entry.syncMu.Unlock()
+		// 从未连上平台的实例没有登记，也就没有菜单回调。
+		if entry.registered != nil {
+			entry.syncMu.Lock()
+			p.opt.Sink.StopCommandSync(entry.registered)
+			entry.syncMu.Unlock()
+		}
 		stopErr = call(ctx, bound.Session, wire.ServiceAdapterInstanceStop, &pb.AdapterInstanceStopRequest{InstanceId: instanceID}, &pb.AdapterInstanceStopResponse{})
 	}
 

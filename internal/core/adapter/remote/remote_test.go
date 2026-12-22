@@ -476,9 +476,15 @@ func (a *loopAdapter[I]) Start(ctx *sdkadapter.Context) (I, error) {
 		Delete        bool   `json:"delete"`
 		DeleteAudit   string `json:"delete_audit"`
 		Segments      bool   `json:"segments"`
+		Platform      string `json:"platform"`
 	}
 	if err := json.Unmarshal(ctx.ConfigJSON, &config); err != nil {
 		return zero, err
+	}
+	if config.Platform != "" {
+		if _, err := os.Stat(config.Platform); err != nil {
+			return zero, errcode.Unavailable.New("platform is offline")
+		}
 	}
 	if config.Account == "start-error" {
 		return zero, fmt.Errorf("invalid token: %s", config.Token)
@@ -943,6 +949,40 @@ func TestRemoteLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	status("waiting", "stopped", "")
+	// 启动时连不上平台的账号等待平台恢复，停用后不再重试。
+	platform := filepath.Join(t.TempDir(), "online")
+	offline := []byte(`{"account":"away","platform":"` + platform + `"}`)
+	for range 2 {
+		if err := p.StartInstance(ctx, "offline", offline); err != nil {
+			t.Fatal(err)
+		}
+		status("offline", "reconnecting", "platform is offline")
+		if err := p.StopInstance(ctx, "offline"); err != nil {
+			t.Fatal(err)
+		}
+		status("offline", "stopped", "")
+	}
+	if err := p.StartInstance(ctx, "offline", offline); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(platform, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if state, _ := p.InstanceStatus("offline"); state == "running" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("instance did not start after its platform came back")
+		}
+	}
+	mustSend("offline", "hello")
+	if count("bot.online", "offline", 0) != 1 {
+		t.Fatal("wrong online event count after retrying")
+	}
+	if err := p.StopInstance(ctx, "offline"); err != nil {
+		t.Fatal(err)
+	}
 	start("failed", "c")
 	mustSend("failed", "fail")
 	if _, ok := registry.Get("failed"); ok {
