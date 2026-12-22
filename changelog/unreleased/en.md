@@ -2,6 +2,7 @@
 
 ### Added
 
+- Manifests can restrict build and runtime targets with `platforms` and recommend adapter versions with `adapters`. Administrators can preview packages through `POST /api/v2/packages/install/preview`.
 - Plugin authors can use `sdk/llm` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - Plugin authors can describe tool parameters with `jsonschema` and restrict values with tags such as `enum:"add,patch,remove"`. Rebuild with the updated CLI or, for ordinary Go builds, the updated SDK. The tool definition includes both tags' effects, and calls with unlisted values are rejected before the handler runs.
 - Core now exposes live task management under the authenticated management API: `GET /api/v2/execution/tasks`, task cancellation, and tool-confirmation decisions. Core queries and cancels tasks through the official Agent's internal JSON RPC, shares one atomic state with platform confirmation buttons, and records administrator audit results.
@@ -23,6 +24,7 @@
 
 ### Changed
 
+- Core ignores `adapter_dependencies`. Use `adapters` to recommend implementations. Upgrade Core, the store generator and WebUI before publishing manifests with the new keys because older parsers reject them.
 - `GET /api/v2/logs/query` accepts repeated `root_category` parameters. For example, `root_category=event&root_category=command` returns both event and command calls and leaves out ungrouped logs. Passing a single value works as before. ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
 - Breaking: replace `FromAdapters` with `rule.FromAdapterIDs` and `WithCapabilities` with instance methods and format policies. Use typed `Segment`, `Call` and `CallRaw` instead of `message.Extension` and `CallAction`.

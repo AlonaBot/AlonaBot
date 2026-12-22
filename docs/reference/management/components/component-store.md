@@ -11,6 +11,8 @@
 
 商店读取源仓库 `index` 分支上的 `store.json`，这是该仓库 CI 生成的快照（见 [plugin-store README](https://github.com/AlonaBot/plugin-store#readme)），不逐条调用 GitHub API 或下载归档。
 
+适配器条目可带 `adapter_id`。安装插件时，WebUI 先按平台精确匹配本地适配器，包括已停用和自行开发的实现。缺少本地实现时，WebUI 汇总所有已配置商店中 `role` 为 `adapter` 且 `adapter_id` 匹配的条目，按仓库去重。旧快照缺少该字段时仍可手动安装。用户勾选候选后再通过[安装预览](installation.md#安装预览)核对归档的角色、平台、来源和版本。
+
 ## 读取线路
 
 `mirror` 选择读取线路：`auto`（缺省）同时请求 `https://raw.githubusercontent.com/<source>/index/store.json` 与 `https://cdn.jsdelivr.net/gh/<source>@index/store.json`，取先成功者。

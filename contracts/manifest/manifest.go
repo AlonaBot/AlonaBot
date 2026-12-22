@@ -105,8 +105,10 @@ type Manifest struct {
 	Assets               string              `yaml:"assets"`      // webui 的包内静态根目录
 	AdminAPIMinMajor     uint32              `yaml:"admin_api_min_major"`
 	AdminAPIMaxMajor     uint32              `yaml:"admin_api_max_major"`
-	AdapterDependencies  []AdapterDependency `yaml:"adapter_dependencies"`
 	PluginDependencies   []PluginDependency  `yaml:"plugin_dependencies"`
+	Platforms            []string            `yaml:"platforms,omitempty"`
+	Adapters             []AdapterHint       `yaml:"adapters,omitempty"`
+	AdapterDependencies  []AdapterDependency `yaml:"-"`                     // Deprecated: 仅保留 Go 字段，旧清单键已忽略。
 	ManifestVersion      *int                `yaml:"manifest_version"`      // manifest 格式版本，目前必须为 1
 	ID                   string              `yaml:"id"`                    // 组件 ID，市场前缀与 Role 一致
 	Version              string              `yaml:"version"`               // 组件版本，SemVer 2.0
@@ -152,14 +154,30 @@ func parse(data []byte, project bool) (*Result, error) {
 	// 2. 严格解码单份 YAML 文档，拒绝未知字段和额外文档。
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
-	var m Manifest
-	if err := dec.Decode(&m); err != nil {
+	var document struct {
+		Manifest `yaml:",inline"`
+		Legacy   yaml.Node `yaml:"adapter_dependencies"`
+	}
+	if err := dec.Decode(&document); err != nil {
 		return nil, fmt.Errorf("parse plugin.yaml: %w", err)
 	}
 
 	var extra any
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, errors.New("plugin.yaml must contain exactly one YAML document")
+	}
+
+	m := document.Manifest
+	if err := m.normalizePlatforms(); err != nil {
+		return nil, err
+	}
+	seen := map[[2]string]bool{}
+	for i, h := range m.Adapters {
+		k := [2]string{h.AdapterID, h.Source}
+		if h.AdapterID == "" || seen[k] {
+			return nil, fmt.Errorf("adapters[%d]: invalid or duplicate adapter %q source %q", i, h.AdapterID, h.Source)
+		}
+		seen[k] = true
 	}
 
 	// 3. 两种声明共用作者字段与角色校验。
@@ -225,7 +243,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	// 2. WebUI 总是要求静态资源；包内入口决定是否继续校验进程字段。
 	if m.Role == RoleWebUI {
 		if project {
-			for _, name := range []string{"adapter_dependencies", "plugin_dependencies", "prepare_effects"} {
+			for _, name := range []string{"plugin_dependencies", "prepare_effects"} {
 				if _, present := declared[name]; present {
 					m.webUIProcessField = name
 					break
@@ -241,7 +259,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 		}
 
 		if !project && m.Entrypoint == "" {
-			if err := forbidFields(declared, string(m.Role), "adapter_id", "entrypoint", "protocol_min_major", "protocol_max_major", "required_capabilities", "migration_mode", "prepare_effects", "adapter_dependencies", "plugin_dependencies"); err != nil {
+			if err := forbidFields(declared, string(m.Role), "adapter_id", "entrypoint", "protocol_min_major", "protocol_max_major", "required_capabilities", "migration_mode", "prepare_effects", "plugin_dependencies"); err != nil {
 				return nil, err
 			}
 			if m.OS != "any" || m.Arch != "any" {
@@ -258,7 +276,7 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 		if err := CheckAdapterID(m.AdapterID); err != nil {
 			return nil, fmt.Errorf("adapter_id: %w", err)
 		}
-		if err := forbidFields(declared, string(m.Role), "adapter_dependencies", "plugin_dependencies", "migration_mode", "prepare_effects"); err != nil {
+		if err := forbidFields(declared, string(m.Role), "plugin_dependencies", "migration_mode", "prepare_effects"); err != nil {
 			return nil, err
 		}
 	} else if err := forbidFields(declared, string(m.Role), "adapter_id"); err != nil {

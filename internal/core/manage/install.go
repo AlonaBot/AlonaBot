@@ -26,8 +26,10 @@ import (
 
 // InstallRequest 指定本地归档，或由 Core 下载的 GitHub 来源。
 type InstallRequest struct {
-	GitHubAPIBase        *string `json:"github_api_base,omitempty"`        // nil 沿用 Core 设置，空串使用官方 API。
-	GitHubDownloadPrefix *string `json:"github_download_prefix,omitempty"` // nil 沿用 Core 设置，空串直连原资产。
+	Expected             *InstallTarget `json:",omitempty"`
+	RecommendedVersion   string         `json:",omitempty"`                       // 选装预览时比较适配器的实际版本。
+	GitHubAPIBase        *string        `json:"github_api_base,omitempty"`        // nil 沿用 Core 设置，空串使用官方 API。
+	GitHubDownloadPrefix *string        `json:"github_download_prefix,omitempty"` // nil 沿用 Core 设置，空串直连原资产。
 	Archive              string
 	Source               string // GitHub 的 owner/repo；本地安装时留空。
 	ID                   string // 自动预装时指定期望的组件身份。
@@ -35,6 +37,7 @@ type InstallRequest struct {
 	Build                bool   // 从 Source 的源码构建，而不是下载最新 Release 资产。
 	Ref                  string // 构建的分支、标签或提交；空串为默认分支。仅用于 Build。
 
+	preview    bool         // 只由安装预览端点设置。
 	built      *builtSource // Install 与 Update 在取得目录锁之前完成的构建产物。
 	log        io.Writer    // 源码构建日志；nil 时丢弃。
 	invocation bool         // 固定服务立即尝试管理锁，避免与调用方排空互等。
@@ -52,11 +55,13 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	defer doneWork()
 
 	// 1. 在目录锁外完成可选的源码构建，避免阻塞其他管理操作。
+	commit := ""
 	if req.Build {
 		if req.built, err = s.buildSource(ctx, req, req.buildLog()); err != nil {
 			return result, err
 		}
 		defer func() { err = errors.Join(err, req.built.remove()) }()
+		commit = req.built.commit
 	}
 
 	// 2. 按目录、实例、组件的顺序取得管理锁，并核对包的安装身份。
@@ -64,12 +69,21 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		return result, precondition("component management is in progress")
 	}
 	defer s.catalog.Unlock()
-	staged, err := s.prepare(ctx, req)
-	if err != nil {
-		return result, err
+	var staged *packages.Staged
+	sourcePreview := req.Build && req.preview
+	if sourcePreview {
+		staged = &packages.Staged{Manifest: req.built.project}
+	} else {
+		staged, err = s.prepare(ctx, req)
+		if err != nil {
+			return result, err
+		}
+		defer func() { err = errors.Join(err, staged.Discard()) }()
 	}
-	defer func() { err = errors.Join(err, staged.Discard()) }()
 	m := staged.Manifest
+	if req.Expected != nil && !req.Expected.matches(m, commit) {
+		return result, precondition("package changed; review the installation again")
+	}
 	if !req.lock(&s.instances) {
 		return result, precondition("adapter instance management is in progress")
 	}
@@ -92,7 +106,7 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 		if previous.Source != in.Source || previous.Role != in.Role || previous.AdapterID != in.AdapterID {
 			return result, denied("reinstallation source or identity differs from retained binding")
 		}
-		if in.Role == component.RoleWebUI && in.Entrypoint == "" {
+		if !sourcePreview && in.Role == component.RoleWebUI && in.Entrypoint == "" {
 			active, err := s.opt.Store.Component.Active(ctx, in.PluginID)
 			if err != nil {
 				return result, err
@@ -106,8 +120,13 @@ func (s *Service) Install(ctx context.Context, req InstallRequest) (result Packa
 	}
 
 	// 3. 预览替换影响和来源信任要求。确认并通过依赖环检查后才改动已安装组件。
-	replaced, confirmation, err := s.planInstallReplacement(ctx, in, req.Replace)
+	replaced, confirmation, err := s.planInstallReplacement(ctx, in, req.Replace || req.preview)
 	if err != nil {
+		return result, err
+	}
+	if req.preview {
+		result, err = s.previewPackage(ctx, m, commit, req.RecommendedVersion)
+		result.Affected = confirmation
 		return result, err
 	}
 	result.Affected = confirmation

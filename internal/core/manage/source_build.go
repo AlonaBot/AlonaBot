@@ -32,6 +32,8 @@ var (
 
 // builtSource 是一次源码构建产出的组件归档；dir 是 data_dir/staging 下的独占目录。
 type builtSource struct {
+	commit                string
+	project               *manifest.Manifest
 	dir, archive, version string
 }
 
@@ -117,6 +119,10 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 		return nil, fmt.Errorf("read source commit: %w", err)
 	}
 	_, _ = fmt.Fprintf(log, "source %s@%s is commit %s\n", req.Source, ref, commit)
+	if req.Expected != nil && req.Expected.Commit != commit {
+		return nil, precondition("source changed; review the installation again")
+	}
+	built.commit = commit
 	source := filepath.Join(dir, "source")
 	if err := unpackFile(tarball, source, s.opt.Limits.MaxEntries, s.opt.Limits.MaxExpandedBytes); err != nil {
 		return nil, fmt.Errorf("unpack source: %w", err)
@@ -125,6 +131,25 @@ func (s *Service) buildSource(ctx context.Context, req InstallRequest, log io.Wr
 		if version, err = stampCommit(filepath.Join(source, "plugin.yaml"), commit[:shortCommitLength]); err != nil {
 			return nil, err
 		}
+	}
+
+	if req.preview {
+		raw, err := os.ReadFile(filepath.Join(source, "plugin.yaml"))
+		if err != nil {
+			return nil, err
+		}
+		project, err := manifest.ParseProject(raw)
+		if err != nil {
+			return nil, err
+		}
+		if project.Manifest.Source != "github.com/"+req.Source || project.Manifest.Version != version || (req.ID != "" && project.Manifest.ID != req.ID) {
+			return nil, denied("source manifest does not match requested repository, version or ID")
+		}
+		if err := project.Manifest.CheckPlatform(runtime.GOOS, runtime.GOARCH); err != nil {
+			return nil, precondition(err.Error())
+		}
+		built.project = project.Manifest
+		return built, nil
 	}
 
 	// 3. 为本机平台打包；cgo 关闭，模块经 goproxy 下载。

@@ -837,7 +837,7 @@ func (c *Core) startDevelopmentComponents(ctx context.Context, components []runt
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		installed, err := manage.InstalledDependencies(ctx, c.store.Component, componentsRuntime.Descriptor)
+		installed, err := manage.InstalledDependencies(ctx, c.store.Component)
 		if err != nil {
 			return err
 		}

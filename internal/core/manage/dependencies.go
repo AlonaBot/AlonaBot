@@ -8,51 +8,36 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
 // dependencies 读取已安装的依赖并检查候选声明的依赖。
 func (s *Service) dependencies(ctx context.Context, m *manifest.Manifest) error {
-	in, err := InstalledDependencies(ctx, s.opt.Store.Component, s.opt.Components.Descriptor)
+	in, err := InstalledDependencies(ctx, s.opt.Store.Component)
 	if err != nil {
 		return err
 	}
 	return CheckDependencies(m, in)
 }
 
-// InstalledDependencies 读取已启用组件的版本与当前运行 Adapter 的声明，供启动和管理共用。
-func InstalledDependencies(ctx context.Context, store *component.Store, descriptor func(string) *pb.AdapterDescriptor) (manifest.Installed, error) {
+// InstalledDependencies 读取已启用组件的版本，供启动和管理共用。
+func InstalledDependencies(ctx context.Context, store *component.Store) (manifest.Installed, error) {
 	installs, err := store.Installs(ctx)
 	if err != nil {
 		return manifest.Installed{}, failure(err)
 	}
 
-	in := manifest.Installed{Plugins: map[string]string{}, Adapters: map[string][]manifest.ExtensionRequirement{}, Actions: map[string][]manifest.ActionRequirement{}}
+	in := manifest.Installed{Plugins: map[string]string{}}
 	for _, installed := range installs {
-		if installed.Uninstalled {
+		if installed.Uninstalled || installed.Role == component.RoleAdapter {
 			continue
 		}
 		enabled, err := store.Enabled(ctx, installed.PluginID)
 		if err != nil {
 			return manifest.Installed{}, failure(err)
 		}
-		if !enabled {
-			continue
-		}
-
-		if installed.Role != component.RoleAdapter {
+		if enabled {
 			in.Plugins[installed.PluginID] = installed.Version
-			continue
-		}
-		if descriptor := descriptor(installed.PluginID); descriptor != nil {
-			in.Adapters[installed.AdapterID] = nil
-			for _, extension := range descriptor.Extensions {
-				in.Adapters[installed.AdapterID] = append(in.Adapters[installed.AdapterID], manifest.ExtensionRequirement{Name: extension.Name, Version: extension.Version})
-			}
-			for _, action := range descriptor.Actions {
-				in.Actions[installed.AdapterID] = append(in.Actions[installed.AdapterID], manifest.ActionRequirement{Name: action.Name, Version: action.Version})
-			}
 		}
 	}
 	return in, nil
@@ -76,6 +61,9 @@ func CheckDependencies(m *manifest.Manifest, in manifest.Installed) error {
 
 // affected 返回指定组件变更后不再满足依赖的已启用组件。
 func (s *Service) affected(ctx context.Context, target component.Install, version string) ([]string, error) {
+	if target.Role == component.RoleAdapter {
+		return nil, nil
+	}
 	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return nil, failure(err)
@@ -100,12 +88,6 @@ func (s *Service) affected(ctx context.Context, target component.Install, versio
 		}
 
 		broken := false
-		for _, dependency := range m.AdapterDependencies {
-			if target.Role == component.RoleAdapter && version == "" && dependency.Required && dependency.AdapterID == target.AdapterID {
-				broken = true
-			}
-		}
-
 		for _, dependency := range m.PluginDependencies {
 			if dependency.PluginID != target.PluginID || !dependency.Required {
 				continue

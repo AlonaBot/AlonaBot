@@ -22,6 +22,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/AlonaBot/AlonaBot/internal/core/media"
 	"github.com/AlonaBot/AlonaBot/internal/core/message"
+	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/process"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/pubsub"
@@ -273,7 +274,7 @@ func (c *Runtime) Restore(ctx context.Context, in component.Install, retainFailu
 
 // Restart 停止旧开发实例，资源归还后发布并启动已核对的新描述。
 func (c *Runtime) Restart(ctx context.Context, entry Development) error {
-	if err := checkDevelopmentProtocol(entry); err != nil {
+	if err := packages.CheckProtocol(entry.Manifest); err != nil {
 		return err
 	}
 	if err := c.Stop(entry.Manifest.ID, pb.StopReason_STOP_REASON_RESTART); err != nil {
