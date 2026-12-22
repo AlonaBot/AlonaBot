@@ -56,7 +56,7 @@ Core 清除插件设置的全部 `Set-Cookie` 和 `Access-Control-Allow-Credenti
 
 ### Adapter 路由与代理凭证
 
-Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。路由规则与插件相同：私有路由需要 Core 会话，非 GET/HEAD 的 Cookie 请求还要验证 CSRF 与 Origin。
+Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。路由规则与插件相同：私有路由需要 Core 会话，非 GET/HEAD 的 Cookie 请求还要验证 CSRF 与 Origin。
 
 `Auth` 的零值要求 Core 会话；使用 `.Auth(web.AuthPlatformToken)` 时，Core 代理保留入站的 `Authorization`，由 Adapter 校验平台凭证并按平台约定响应。插件路由的 `Authorization` 一律被清除。
 

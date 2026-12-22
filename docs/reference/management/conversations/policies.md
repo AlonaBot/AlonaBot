@@ -47,4 +47,4 @@ Adapter 动作以提供方的组件 ID 为 `plugin_id`，其 `service` 为 `adap
 
 动态操作同步在成功响应前写入 `plugin_operation`，卸载时随安装状态事务清理。管理策略目录中的 `default` 对未声明项返回 `unknown`，`override` 的 `inherit` 表示未设置覆盖；操作策略键在休眠与恢复过程中保持一致。
 
-工具固定服务的协议见[工具服务](../../protocol/builtin-services.md#工具服务)，SDK 侧的确认用法见[每次操作都请求确认](https://alonabot.github.io/docs/advanced/services#每次操作都请求确认)。
+工具固定服务的协议见[工具服务](../../protocol/builtin-services.md#工具服务)，SDK 侧的确认用法见[每次操作都请求确认](https://alonabot.github.io/docs/advanced/tools#需要人工确认)。

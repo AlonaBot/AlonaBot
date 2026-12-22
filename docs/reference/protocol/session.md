@@ -30,7 +30,7 @@ TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope
 5. `ACTIVATE`：Core 在状态库提交唯一的 Active 代次后通知组件。
 6. `ACTIVATED`：组件的 `OnReady` 成功，开始接收业务调用。
 
-SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#生命周期回调)。
+SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](https://alonabot.github.io/docs/advanced/hooks#lifecycle-callbacks)。
 
 ## 调用与取消
 

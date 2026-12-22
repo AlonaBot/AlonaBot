@@ -215,7 +215,7 @@ Rule 应保持无副作用。原来在 Rule 中调用发送、查询、平台动
 
 已有富文本实体可继续通过 `message.TextSegment{Text: text, Entities: entities}` 发送。Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送，方言参数留在该 Action 的载荷中。
 
-平台功能的现行定义方式见[平台特有的事件和消息片段](https://alonabot.github.io/docs/develop/adapter#平台特有的事件和消息片段)。
+平台功能的现行定义方式见[平台特有的事件和消息片段](https://alonabot.github.io/docs/develop/adapter-extensions#平台特有的事件和消息片段)。
 
 ## 已保存的消息链
 
