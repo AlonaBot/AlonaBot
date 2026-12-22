@@ -2,6 +2,7 @@
 
 ### Added
 
+- 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
 - Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
@@ -20,6 +21,7 @@
 
 ### Changed
 
+- `GET /api/v2/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
 - 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
@@ -29,3 +31,4 @@
 ### Fixed
 
 - 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
+- `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))

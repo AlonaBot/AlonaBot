@@ -68,11 +68,27 @@ func (s *Service) listLiveTasks(w http.ResponseWriter, r *http.Request) {
 	respond(w, result, nil)
 }
 
-// queryLiveTasks 从指定 Session 读取任务快照。
+// queryLiveTasks 从指定 Session 读取任务快照，并按已保存的执行事件补上追踪编号；追踪不可用时仍返回任务。
 func (s *Service) queryLiveTasks(ctx context.Context, caller router.Caller) ([]execution.LiveTask, error) {
 	var response execution.LiveTasksResponse
 	err := s.callAgent(ctx, caller, execution.LiveTasksService, execution.LiveTasksRequest{}, &response, "LiveTasksRequest", "LiveTasksResponse")
-	return response.Tasks, err
+	tasks := response.Tasks
+	if err != nil || s.opt.Trace == nil || len(tasks) == 0 {
+		return tasks, err
+	}
+	runs, since := make([]string, len(tasks)), tasks[0].StartedAtMS
+	for i, task := range tasks {
+		runs[i], since = task.RunID, min(since, task.StartedAtMS)
+	}
+	traces, err := s.opt.Trace.RunTraces(ctx, runs, since)
+	if err != nil {
+		slog.Warn("Core could not associate live tasks with their traces", "error", diagnostics.RedactCredentials(err.Error()))
+		return tasks, nil
+	}
+	for i := range tasks {
+		tasks[i].TraceID = traces[tasks[i].RunID]
+	}
+	return tasks, nil
 }
 
 // cancelLiveTask 固定一次 Session，先关联追踪，再取消并审计所有结果。
