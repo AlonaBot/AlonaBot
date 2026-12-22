@@ -126,6 +126,21 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		return component.ConfigOperation{}, unsupported()
 	}
 	plugin, caller, online := s.opt.Router.PluginSession(id)
+	if !online {
+		// Adapter 与 WebUI 没有休眠状态记录，沿用未激活的提示。
+		runtime, err := s.opt.Store.Component.RuntimeStatus(ctx, id)
+		if err != nil && !errors.Is(err, database.ErrNotFound) {
+			return component.ConfigOperation{}, err
+		}
+		if runtime.State == component.RuntimeSuspended {
+			release, err := s.opt.Components.EnsureActive(ctx, id, 0)
+			if err != nil {
+				return component.ConfigOperation{}, err
+			}
+			release() // 管理锁已阻止手动休眠；继续持有会让重启生效等待自身。
+			plugin, caller, online = s.opt.Router.PluginSession(id)
+		}
+	}
 	if !online || !plugin.Activated() {
 		return component.ConfigOperation{}, precondition("config apply requires an activated component")
 	}

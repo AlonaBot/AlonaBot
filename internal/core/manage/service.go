@@ -57,6 +57,8 @@ type Components interface {
 	ForgetInstance(ctx context.Context, id, instance string) error
 	Enable(ctx context.Context, id string) error
 	RestartManaged(ctx context.Context, id string) error
+	Suspend(ctx context.Context, id string) (warnings []string, err error)
+	EnsureActive(ctx context.Context, id string, payloadBytes int64) (release func(), err error)
 	StopManaged(ctx context.Context, id string, reason pb.StopReason) error
 	NotifyProfileOverrides(ctx context.Context, id string) error
 	NotifyLogLevel(ctx context.Context, id string, level pb.LogLevel) error

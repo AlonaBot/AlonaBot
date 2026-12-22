@@ -18,6 +18,8 @@
 - `llm.Request` 新增 `Fallback`。插件显式指定 `Model` 时，配套 Agent 默认只调用该模型；设为 `true` 才在失败后继续尝试 Agent 的回退模型。未指定模型时照常使用回退链。该字段同样适用于 `agent.Run`。
 - 普通 RPC 回调可调用 `RPCContext.Continue` 先返回结果，再在延续回调中完成后台工作。回调沿用调用方的可信身份，其中的工具调用、授权、确认和发送与原调用一致。定时任务等不带会话的调用同样可以延续，但回调不能回复默认会话或 `Wait`，需要用户权限或确认的工具会被拒绝。异步交付结果的服务应与调用方约定由谁发送最终消息。
 - 整合镜像新增预装官方插件 Web Search，为 Agent 提供网页搜索工具。搜索默认关闭，在插件配置中开启并填写供应商 API Key 或 SearXNG 地址后可用。只对首次启动的新部署生效，已有部署可从插件商店安装。
+- 管理员可通过 `POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v2/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
+- 管理员可开启「直接查看密钥」（`core_config.json` 的 `direct_secret_reveal`，默认关闭），读取已保存的秘密时不再每次提交管理令牌。开启时须验证一次令牌。账号配置和渲染服务令牌新增原值读取接口。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 
 ### Changed
 
@@ -30,4 +32,6 @@
 
 ### Fixed
 
+- 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
+- 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))

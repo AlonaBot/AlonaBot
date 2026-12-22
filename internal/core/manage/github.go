@@ -77,29 +77,29 @@ func parseAssetSHA256(rawDigest string, requireDigest bool) ([]byte, error) {
 	return expected, nil
 }
 
-// copyGitHubArchive 共用 Release 资产与源码归档的请求期限，按调用方的上限传输。
-func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string, dest io.Writer, maxBytes int64) (int64, error) {
+// copyGitHubArchive 共用 Release 资产与源码归档的请求期限，按调用方的上限传输，并保留 HTTP 状态供调用方解释 404。
+func (s *Service) copyGitHubArchive(ctx context.Context, prefix, original string, dest io.Writer, maxBytes int64) (int64, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opt.Tuning.InstallDownloadTimeout)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, prefix+original, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	response, err := s.opt.HTTPClient.Do(request)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if response.StatusCode != http.StatusOK {
-		return 0, s.githubHTTPError(request.URL.String(), response)
+		return 0, response.StatusCode, s.githubHTTPError(request.URL.String(), response)
 	}
 	n, err := io.Copy(dest, io.LimitReader(response.Body, maxBytes+1))
 	if err := errors.Join(err, response.Body.Close()); err != nil {
-		return n, err
+		return n, response.StatusCode, err
 	}
 	if n > maxBytes {
-		return n, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "archive exceeds the size limit"}
+		return n, response.StatusCode, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_RESOURCE_EXHAUSTED, Message: "archive exceeds the size limit"}
 	}
-	return n, nil
+	return n, response.StatusCode, nil
 }
 
 // readGitHubAPI 读取受限的 GitHub API 响应，保留 HTTP 状态供调用方解释 404。

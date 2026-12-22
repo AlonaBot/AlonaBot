@@ -361,7 +361,7 @@ func (s *Service) executionSettings() map[string]any {
 	}
 }
 
-// updateExecutionSettings 仅更新提交的字段；采集即时生效，保留期在重启后生效。
+// updateExecutionSettings 仅更新提交的字段；采集开关和保留期均立即生效。
 func (s *Service) updateExecutionSettings(w http.ResponseWriter, r *http.Request) {
 	// 1. 以返回字段为白名单，拒绝空值和非正整数天数。
 	var patch map[string]json.RawMessage
@@ -405,5 +405,8 @@ func (s *Service) updateExecutionSettings(w http.ResponseWriter, r *http.Request
 		}
 		return nil
 	})
+	if err == nil && s.opt.Trace != nil {
+		s.opt.Trace.Wake()
+	}
 	respond(w, s.executionSettings(), err)
 }

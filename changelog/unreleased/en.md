@@ -18,6 +18,8 @@
 - `llm.Request` adds `Fallback`. When a plugin sets `Model`, a compatible Agent calls only that model unless `Fallback` is true. An empty `Model` still uses the fallback chain. The field also applies to `agent.Run`.
 - Unary RPC handlers can call `RPCContext.Continue` to return immediately and finish the work in a callback. The callback keeps the caller's trusted identity, so tool calls, authorization, confirmation and sends inside it behave as they would in the original call. Calls without a chat, such as those from scheduled tasks, can also continue, but the callback cannot reply to a default chat or `Wait`, and tools that need user permission or confirmation are refused. Services that deliver results asynchronously should agree with callers on who sends the final message.
 - The bundled image now preinstalls the official Web Search plugin, which gives the Agent a web search tool. Search is off by default; enable it in the plugin settings and add a provider API key or SearXNG URL. This applies to new deployments on first startup; existing deployments can install the plugin from the store.
+- Administrators can suspend an idle plugin or Agent immediately with `POST /api/v2/plugins/{id}/suspend`, even when the global sleep mode is `always_on`. Busy components keep running and the request is rejected. `GET /api/v2/plugins/{id}/sleep-policy` adds `suspension` with eligibility, the reason when unavailable and resident-route warnings. ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
+- Administrators can turn on direct secret reveal (`direct_secret_reveal` in `core_config.json`, off by default) to read saved secrets without submitting the admin token each time. Turning it on requires the token once. Saved values in account configuration and the render service token can now be read back through the management API. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 
 ### Changed
 
@@ -30,4 +32,6 @@
 
 ### Fixed
 
+- You can install or update components from source even after reaching the anonymous GitHub API rate limit. Core downloads the source archive directly. If a branch and a tag share a non-SemVer name, set `Ref` to `refs/heads/<name>` or `refs/tags/<name>`. ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
+- Saving plugin configuration now reports empty secrets the same way as reading it. Previously, any blank secret made the WebUI report a false conflict and leave the change pending. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
