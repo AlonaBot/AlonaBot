@@ -169,8 +169,9 @@ func TestConfigApply(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	// 休眠期间应用配置会先唤醒组件。
+	checkRuntimeRevision("while-suspended", "updated")
 	info("updated", "first", hot.Revision, 0, true)
-	checkRuntimeRevision("after-wake", "updated")
 	c.management(t, dir, "", "sleep-policy", id, "never")
 	stopTestCore(t, c)
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
