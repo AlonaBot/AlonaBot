@@ -7,18 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
-	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
@@ -50,8 +47,8 @@ func (s *Service) configurations() *config.Service {
 	return config.New(s.opt.Store.Component, filepath.Dir(s.opt.Packages))
 }
 
-// configRoutes 注册配置读取、编辑、应用和秘密值揭示入口。
-func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
+// configRoutes 注册配置读取、编辑和应用入口。
+func (s *Service) configRoutes(mux *http.ServeMux) {
 	s.configApplyRoutes(mux)
 
 	mux.HandleFunc("GET /api/v2/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
@@ -110,29 +107,6 @@ func (s *Service) configRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 	mux.HandleFunc("POST /api/v2/plugins/{id}/config/import", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.writeConfig(r.Context(), r.PathValue("id"), nil, nil, false, nil)
 		respond(w, result, err)
-	})
-
-	mux.HandleFunc("POST /api/v2/secrets/{plugin}/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
-		var request struct {
-			Token string `json:"token"`
-		}
-		if err := decode(r, &request); err != nil {
-			respond(w, nil, err)
-			return
-		}
-		if !auth.Reauthenticate(r, request.Token) {
-			respond(w, nil, denied("secret reauthentication failed"))
-			return
-		}
-
-		value, err := s.reveal(r.Context(), r.PathValue("plugin"), r.PathValue("path"))
-		if err == nil {
-			w.Header().Set("Cache-Control", "no-store")
-			slog.Info(fmt.Sprintf("Revealed the secret at %s for component %s through the management API", r.PathValue("path"), r.PathValue("plugin")), "plugin_id", r.PathValue("plugin"), "path", r.PathValue("path"))
-		}
-		respond(w, struct {
-			Value string `json:"value"`
-		}{value}, err)
 	})
 }
 
@@ -463,7 +437,8 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 		}
 		return nil, err
 	}
-	redacted, err := secrets.Redact(saved.ConfigJSON)
+	// 与读取配置同样遮盖，调用方才能逐值比较保存结果；空秘密也写成掩码。
+	redacted, err := s.redactConfig(ctx, active, schema, saved.ConfigJSON)
 	return &pendingConfig{BaseGeneration: saved.BaseGeneration, BaseRevision: saved.BaseRevision, Config: redacted}, err
 }
 
@@ -588,30 +563,16 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 		snapshot = pending.Config
 	}
 
-	// 2. 按秘密路径定位 JSON 值。数组下标单独占一段，~1 和 ~0 分别还原点号和波浪线。
+	// 2. 按秘密路径定位 JSON 值。
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(snapshot))
 	decoder.UseNumber()
 	if err := decoder.Decode(&value); err != nil {
 		return "", err
 	}
-	parts := strings.Split(path, ".")
-	for index, part := range parts {
-		part = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "."), "~0", "~")
-		parts[index] = part
-
-		switch current := value.(type) {
-		case map[string]any:
-			value = current[part]
-		case []any:
-			index, err := strconv.Atoi(part)
-			if err != nil || index < 0 || index >= len(current) {
-				return "", invalid("invalid secret path")
-			}
-			value = current[index]
-		default:
-			return "", invalid("invalid secret path")
-		}
+	value, parts, err := secretAt(value, path)
+	if err != nil {
+		return "", err
 	}
 
 	// 3. 开发组件允许返回 Schema 声明位置的明文；声明中的通配段可匹配对应位置。
@@ -622,23 +583,8 @@ func (s *Service) reveal(ctx context.Context, id, path string) (string, error) {
 		}
 		if len(schema) > 0 {
 			parsed, _ := configschema.Parse(schema)
-			for _, declared := range parsed.SecretPaths() {
-				if len(declared) != len(parts) {
-					continue
-				}
-				match := true
-				for index, part := range declared {
-					if part != "*" && part != parts[index] {
-						match = false
-						break
-					}
-				}
-				if match {
-					text, ok := value.(string)
-					if ok {
-						return text, nil
-					}
-				}
+			if text, ok := value.(string); ok && declaresSecret(parsed, parts) {
+				return text, nil
 			}
 		}
 	}

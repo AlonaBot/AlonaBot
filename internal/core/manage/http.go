@@ -28,7 +28,8 @@ func (e *ErrNeedsConfirm) Error() string {
 func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
-	s.configRoutes(mux, auth)
+	s.configRoutes(mux)
+	s.secretRoutes(mux, auth)
 	s.debugRoutes(mux)
 	s.accessRoutes(mux)
 	s.policyRoutes(mux)
