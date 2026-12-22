@@ -143,8 +143,8 @@ func traceTimeWindow(query url.Values) (*int64, *int64, error) {
 
 // parseTraceLogQuery 规范化主列表的筛选条件与显示方式。
 func (s *Service) parseTraceLogQuery(query url.Values) (tracing.LogQuery, error) {
-	single := []string{"view", "from", "to", "date", "q", "trace_id", "span_id", "root_category", "contains_category", "limit", "cursor"}
-	if err := allowedTraceParameters(query, single, []string{"source", "instance_id", "level"}); err != nil {
+	single := []string{"view", "from", "to", "date", "q", "trace_id", "span_id", "contains_category", "limit", "cursor"}
+	if err := allowedTraceParameters(query, single, []string{"source", "instance_id", "level", "root_category"}); err != nil {
 		return tracing.LogQuery{}, err
 	}
 	filter := tracing.LogQuery{TraceView: true, Sources: canonicalStrings(query["source"]), Instances: canonicalStrings(query["instance_id"]), Keyword: strings.ToLower(strings.TrimSpace(query.Get("q")))}
@@ -177,8 +177,8 @@ func (s *Service) parseTraceLogQuery(query url.Values) (tracing.LogQuery, error)
 		}
 	}
 
-	filter.RootCategory, filter.ContainsCategory = query.Get("root_category"), query.Get("contains_category")
-	for _, category := range []string{filter.RootCategory, filter.ContainsCategory} {
+	filter.RootCategories, filter.ContainsCategory = canonicalStrings(query["root_category"]), query.Get("contains_category")
+	for _, category := range append([]string{filter.ContainsCategory}, filter.RootCategories...) {
 		if strings.Trim(category, "abcdefghijklmnopqrstuvwxyz0123456789_.-") != "" {
 			return filter, invalid("invalid span category")
 		}
