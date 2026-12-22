@@ -40,5 +40,5 @@
 - 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
 - 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
-- 在 WebUI 删除模型供应商或换成其他类型后，配置能正常应用。此前新供应商会混入同一位置旧供应商的密钥，应用配置总是失败。已处于这种状态的配置重新保存一次即可恢复。
-- 组件首次启用前保存的配置现在会在启用时生效。此前保存成功，但启用后全部恢复默认值。
+- 在 WebUI 删除模型供应商或换成其他类型后，配置能正常应用。此前新供应商会混入同一位置旧供应商的密钥，应用配置总是失败。已处于这种状态的配置重新保存一次即可恢复。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
+- 组件首次启用前保存的配置现在会在启用时生效。此前保存成功，但启用后全部恢复默认值。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
