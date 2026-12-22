@@ -166,7 +166,10 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	r := &PreparedCandidate{OpID: "op-" + rand.Text(), Generation: boot.GenerationId, pluginDir: pluginDir,
 		snapshotInput: operation.SnapshotInput, enableReinstalled: operation.EnableReinstalled}
 	if resourceOperation == component.JournalFirstInstall {
-		r.snapshotInput = configuration
+		// 编辑文件可能与先行保存的 Pending 不同，提交后按文件原内容核对才能同步。
+		if r.snapshotInput, err = o.installSnapshot(pluginID); err != nil {
+			return nil, err
+		}
 	}
 	if len(r.snapshotInput) == 0 && active != "" {
 		previous, err := o.opt.Store.EffectiveGenerationConfig(ctx, active)
@@ -373,7 +376,7 @@ func (o *Orchestrator) trialInstances(in component.Install, dir string) error {
 	return nil
 }
 
-// configuration 按操作选择首装快照、Pending、Active 或回退来源。
+// configuration 按操作选择 Pending、首装快照、Active 或回退来源。
 func (o *Orchestrator) configuration(ctx context.Context, id, active string, kind OperationType) ([]byte, error) {
 	if kind == component.JournalRollback {
 		snapshot, err := o.opt.Store.GenerationConfig(ctx, active)
@@ -383,27 +386,32 @@ func (o *Orchestrator) configuration(ctx context.Context, id, active string, kin
 		return config.Canonical([]byte(snapshot))
 	}
 
-	if kind == component.JournalReload || kind == component.JournalUpdate {
-		pending, found, err := o.opt.Config.Pending(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			return pending.ConfigJSON, nil
-		}
+	// 首次启用前也能保存配置，此时 Pending 的基础代次为空。
+	pending, found, err := o.opt.Config.Pending(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return pending.ConfigJSON, nil
+	}
 
-		if kind == component.JournalReload {
-			pending, err := o.opt.Config.ImportSnapshot(ctx, id)
-			return pending.ConfigJSON, err
-		}
-
+	switch kind {
+	case component.JournalReload:
+		pending, err := o.opt.Config.ImportSnapshot(ctx, id)
+		return pending.ConfigJSON, err
+	case component.JournalUpdate:
 		snapshot, err := o.opt.Store.EffectiveGenerationConfig(ctx, active)
 		if err != nil {
 			return nil, err
 		}
 		return config.Canonical([]byte(snapshot))
+	default:
+		return o.installSnapshot(id)
 	}
+}
 
+// installSnapshot 读取首装使用的编辑快照，文件缺失时返回空对象。
+func (o *Orchestrator) installSnapshot(id string) ([]byte, error) {
 	raw, err := os.ReadFile(filepath.Join(o.opt.DataDir, "plugins", id, config.SnapshotFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return []byte(emptyConfig), nil

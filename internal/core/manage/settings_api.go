@@ -422,6 +422,7 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 	if err != nil {
 		return err
 	}
+	omitReplacedTemplates(value, original, schema.Fields())
 	for _, path := range schema.SecretPaths() {
 		preserveInstanceSecret(value, original, path)
 	}

@@ -17,6 +17,10 @@
 
 Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时秘密用 `{"$secret_set":true}` 遮盖；只在需要修改处提交新明文，勿提交掩码或 Core 秘密引用。读取原值见[查看已保存的秘密](../access/settings.md#查看已保存的秘密)。
 
+尚未启用过的组件以空 `base_generation` 和修订号 0 编辑，首次启用时使用这份 Pending。没有 Pending 时读取编辑文件 `config.json`。
+
+省略的秘密按位置沿用旧值。`template` 与 `template_list` 的同一位置换成其他模板时，不沿用旧模板的秘密。
+
 ### 导入与应用
 
 `POST /api/v2/plugins/{id}/config/import` 将编辑文件导入 Pending。
