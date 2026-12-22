@@ -7,16 +7,18 @@
 
 安装请求带 `Build: true` 时，Core 不下载 Release 资产，而是从源码构建，例如 `POST /api/v2/packages/install` 的 `{"Source":"AlonaBot/alonabot-adapter-telegram","Build":true,"Ref":"v0.3.0","Confirm":true}`：
 
-1. Core 经 `github_api_base` 将 `Ref`（分支、标签或提交；空串为默认分支）解析为提交，下载 `https://github.com/<owner>/<repo>/archive/<提交>.tar.gz`，解压到 `<data_dir>/staging`。配置了 `github_download_prefix` 就经该前缀下载。
+1. Core 下载 `https://github.com/<owner>/<repo>/archive/<Ref>.tar.gz`（`Ref` 为分支、标签或提交；空串为默认分支，即 `HEAD`），从归档的 pax 全局头读取提交号，解压到 `<data_dir>/staging`。源码下载不访问 GitHub API。请求显式传入 `github_api_base` 时，Core 仍会校验其格式。配置了 `github_download_prefix` 就经该前缀下载。
 
-   GitHub 未公开源码 tarball 的摘要；使用前缀时，构建任务日志会警告源码经前缀获取、内容未经摘要校验。请使用可信的下载镜像。
+   SemVer 形式的 `Ref` 先按标签下载 `archive/refs/tags/<Ref>.tar.gz`，返回 404 时再按分支或提交下载。其他名称若同时是分支和标签，GitHub 返回 300，构建失败；此时改用 `refs/heads/<名称>` 或 `refs/tags/<名称>`。
+
+   GitHub 未公开源码 tarball 的摘要；使用前缀时，构建任务日志会警告源码经前缀获取、内容未经摘要校验，读出的提交号也来自这份归档。请使用可信的下载镜像。
 2. 按需下载与 Core 构建版本相同的 Go 发行版到 `<data_dir>/toolchain/go`：从 `go_download_base` 的 JSON 列表（`?mode=json&include=all`，`go.dev/dl/` 与 `golang.google.cn/dl/` 都提供）读取大小与 SHA-256 并核对。
 3. 按 `alonabot pack` 的方式为 Core 所在平台打包：`CGO_ENABLED=0`、`GOTOOLCHAIN=auto`，模块经 `goproxy` 下载并按 GOSUMDB（缺省 `sum.golang.org`）校验。
 
    `GOCACHE`、`GOMODCACHE`、`GOTMPDIR`、`TMPDIR` 与 `HOME` 都在 `<data_dir>/cache` 下，因此 scratch 镜像也能构建。
 
    Go 子进程只从 Core 继承 `PATH`、`HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`，Go 设置由构建显式指定（`GOENV=off`、`GOWORK=off`）。
-4. 归档照常经过安装预检、来源信任与同类替换确认，来源绑定为 `github.com/<owner>/<repo>`。`Ref` 是 SemVer 标签时版本取标签，并核对 `plugin.yaml` 的版本；其他提交的版本是 `plugin.yaml` 的版本加 `+<12 位提交>`，例如 `0.3.0+4769d92b0a8f`。
+4. 归档照常经过安装预检、来源信任与同类替换确认，来源绑定为 `github.com/<owner>/<repo>`。`Ref` 直接填写 SemVer 标签名（如 `v1.2.3`）时版本取标签，并核对 `plugin.yaml` 的版本；其他写法（包括 `refs/tags/v1.2.3`）的版本是 `plugin.yaml` 的版本加 `+<12 位提交>`，例如 `0.3.0+4769d92b0a8f`。
 
 更新使用 `POST /api/v2/packages/update` 的 `{"id":"…","confirm":true,"install":{"Build":true,"Ref":"…"}}`，省略 `Source` 时构建已绑定的来源。
 
