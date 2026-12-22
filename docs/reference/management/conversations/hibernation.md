@@ -55,11 +55,11 @@ Core 重启后，已启用且处于 SUSPENDED 的已安装组件先校验安装�
 
 管理 CLI 可直接查询和调整逐插件策略（复用 `--data-dir` 与 `--admin-url`）：
 ```fish
-alonabot sleep-policy
-alonabot sleep-policy my-plugin
-alonabot sleep-policy my-plugin never
-alonabot sleep-policy my-plugin 15m
-alonabot sleep-policy my-plugin auto
+alonabot plugin sleep
+alonabot plugin sleep my-plugin
+alonabot plugin sleep my-plugin never
+alonabot plugin sleep my-plugin 15m
+alonabot plugin sleep my-plugin auto
 ```
 
 无参数返回全局设置与全部已安装 plugin/agent 的策略和运行状态；单 ID 返回对应对象。`auto` 删除覆盖，`never` 与正时长立即写回设置并生效。全局模式与时长通过 `PUT /api/v2/core/sleep` 修改，两项必填。

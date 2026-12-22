@@ -36,7 +36,8 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 | [alonabot-adapter-telegram](https://github.com/AlonaBot/alonabot-adapter-telegram) | 官方 Telegram Adapter 程序：接收、标准化、发送计划、能力与平台映射 | Core 策略、命令路由、游标持久化与按钮 token（归 Core） |
 | [alonabot-adapter-onebot11](https://github.com/AlonaBot/alonabot-adapter-onebot11) | 官方 OneBot 11 Adapter 程序：正向与反向（经 Core 统一端口）WebSocket 连接、接收、标准化、发送计划、能力与平台映射，以及本地模拟服务 | Core 策略、命令路由与按钮 token（归 Core） |
 | `plugintest/` | 插件测试套件：从 `plugintest.New(t)` 链式设置后调用 `Start()`，在 `go test` 中启动真实 Core、测试 Adapter 与被测插件，每个 Harness 在自身范围按入口复用扫描结果，将绑定和测试 Adapter 的显式资源交给本次 Core。配置多平台账号与操作结果，按 trace 归属并行事件和媒体取件记录；Connect 经 sdk/debug 连接运行中的 Core | Core 的检查与派发（照常由 Core 执行，不另建路径） |
-| `cmd/alonabot/` | Core 启停、开发者与管理 CLI 的装配入口：只解析参数和装配 | 业务逻辑；协议、数据库和进程逻辑留在各自的包里 |
+| `internal/cli/` | 三层命令树装配、本地管理 HTTP 客户端与退出码映射 | Core 业务状态与协议实现 |
+| `cmd/alonabot/` | 极薄可执行入口：注入构建版本并转交 `internal/cli` | 命令实现与业务逻辑 |
 | `examples/plugins/` | 随 SDK 编译的示例与集成样例 | 生产代码依赖 |
 | [alonabot-webui](https://github.com/AlonaBot/alonabot-webui) | 官方 WebUI 组件（`role: webui`，）：Vite + TypeScript + React 19 管理界面及 Go 后台进程；进程与同一份 `dist` 按平台同包发行 | Core 管理数据的所有权与写入规则（经 Admin API 操作） |
 | `Dockerfile`、`docker-compose.yml`、`deploy/` | 官方容器镜像、compose 整合包入口与 `install.sh` | Core 行为（镜像与脚本只安装发行归档的内容） |

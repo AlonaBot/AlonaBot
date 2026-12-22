@@ -17,7 +17,7 @@ CLI 发送 `Authorization: Bearer <管理 token>`；浏览器使用管理 Cookie
 
 首次启动统一以 0600 权限持久保存 `<data_dir>/admin_token`，仅输出管理地址和文件路径。本机 WebUI 自动展示待确认的 token；复制保存后点击“我已保存”。远程浏览器可显式读取：
 ```fish
-alonabot admin-token show --data-dir ./data
+alonabot admin token show --data-dir ./data
 ```
 
 `show` 直接读取持久凭据，可在 Core 运行时执行。
@@ -32,7 +32,7 @@ Host 与 Origin 仍须匹配 `base_url` 的本机地址；带 `Forwarded`、`X-F
 
 ## 令牌初始化与轮换
 
-启动前可运行 `alonabot admin-token init --data-dir ./data`。凭据文件遗失时显式执行 `admin-token reset`，旧凭据与会话随之失效，新代次重新待确认；init/reset 输出文件位置，无需 TTY，均须先停止 Core。
+启动前可运行 `alonabot admin token init --data-dir ./data`。凭据文件遗失时显式执行 `admin token reset`，旧凭据与会话随之失效，新代次重新待确认；init/reset 输出文件位置，无需 TTY，均须先停止 Core。
 
 Core 运行且持有当前 token 时，可通过 `POST /api/auth/token/rotate` 在线轮换。响应和持久文件同步更新；旧会话全部撤销，新代次重新待确认。CLI 自动读取更新后的文件。
 

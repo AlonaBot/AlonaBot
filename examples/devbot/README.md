@@ -37,10 +37,10 @@ bin/alonabot run examples/devbot/plugin examples/devbot/adapter --data-dir $DEVB
 
 The command runs in the foreground. Open another terminal and set `DEVBOT_DATA` and `DEVBOT_OUTPUT` to the actual paths from the previous step. On first startup, Core persists the management token in `$DEVBOT_DATA/admin_token` with mode 0600 and prints only its location.
 
-Management CLI commands read it automatically using `--data-dir`; for manual HTTP requests, explicitly read it with `admin-token show`:
+Management CLI commands read it automatically using `--data-dir`; for manual HTTP requests, explicitly read it with `admin token show`:
 
 ```fish
-set token (bin/alonabot admin-token show --data-dir $DEVBOT_DATA)
+set token (bin/alonabot admin token show --data-dir $DEVBOT_DATA)
 ```
 
 ### Inject a command
