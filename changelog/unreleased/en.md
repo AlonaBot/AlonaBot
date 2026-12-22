@@ -27,4 +27,4 @@
 
 ### Fixed
 
-- `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
+- `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
