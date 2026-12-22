@@ -7,8 +7,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/generate"
 )
 
-// buildFlagFiles 按 GOFLAGS、Options、命令行的优先级确定模块文件和 overlay。
-func buildFlagFiles(goFlags string, options generate.Options) (modFile, overlay string, err error) {
+// environmentBuildFlags 按 Go 的引号规则识别文件选项和显式链接选项，空值也算显式指定。
+func environmentBuildFlags(goFlags string) (modFile, overlay string, hasLinkFlags bool, err error) {
 	const space = " \t\n\r"
 	for flags := strings.TrimLeft(goFlags, space); flags != ""; flags = strings.TrimLeft(flags, space) {
 		var argument string
@@ -16,7 +16,7 @@ func buildFlagFiles(goFlags string, options generate.Options) (modFile, overlay 
 			var closed bool
 			argument, flags, closed = strings.Cut(flags[1:], string(quote))
 			if !closed {
-				return "", "", fmt.Errorf("parse GOFLAGS: unterminated %c string", quote)
+				return "", "", false, fmt.Errorf("parse GOFLAGS: unterminated %c string", quote)
 			}
 		} else if end := strings.IndexAny(flags, space); end >= 0 {
 			argument, flags = flags[:end], flags[end:]
@@ -29,7 +29,18 @@ func buildFlagFiles(goFlags string, options generate.Options) (modFile, overlay 
 			modFile = value
 		case "-overlay", "--overlay":
 			overlay = value
+		case "-ldflags", "--ldflags":
+			hasLinkFlags = true
 		}
+	}
+	return modFile, overlay, hasLinkFlags, nil
+}
+
+// buildFlagFiles 按 GOFLAGS、Options、命令行的优先级确定模块文件和 overlay。
+func buildFlagFiles(goFlags string, options generate.Options) (modFile, overlay string, err error) {
+	modFile, overlay, _, err = environmentBuildFlags(goFlags)
+	if err != nil {
+		return "", "", err
 	}
 	if options.ModFile != "" {
 		modFile = options.ModFile

@@ -38,6 +38,8 @@ const (
 	entryDir = ".alonabot-dev"
 	// sdkPath 是构建器解析组件 SDK 所用的导入路径。
 	sdkPath = "github.com/AlonaBot/AlonaBot/sdk"
+	// releaseLinkFlags 去掉正式组件的符号表与 DWARF；日志源码位置和 panic 堆栈取自 pclntab，不受影响。
+	releaseLinkFlags = "-s -w"
 	// privateMode 是构建器新建目录时请求的权限位。
 	privateMode = 0o700
 	// fileMode 是构建器新建文件时请求的权限位。
@@ -85,16 +87,23 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		options.CGOEnabled = "0"
 		options.RequireAdapterConstructor = true
 	}
-	targetEnv, err := goCommand(ctx, options.Toolchain, dir, "env", "GOOS", "GOARCH")
+	targetEnv, err := goCommand(ctx, options.Toolchain, dir, "env", "-json", "GOOS", "GOARCH", "GOFLAGS")
 	if err != nil {
 		return build, err
 	}
-	targetParts := strings.Fields(string(targetEnv))
+	var env struct{ GOOS, GOARCH, GOFLAGS string }
+	if err := json.Unmarshal(targetEnv, &env); err != nil {
+		return build, fmt.Errorf("decode Go build environment: %w", err)
+	}
+	_, _, hasLinkFlags, err := environmentBuildFlags(env.GOFLAGS)
+	if err != nil {
+		return build, err
+	}
 	if options.GOOS == "" {
-		options.GOOS = targetParts[0]
+		options.GOOS = env.GOOS
 	}
 	if options.GOARCH == "" {
-		options.GOARCH = targetParts[1]
+		options.GOARCH = env.GOARCH
 	}
 	if snapshot == nil {
 		snapshot, err = readProject(ctx, options)
@@ -189,6 +198,11 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 	metadataPath := filepath.Join(staging, "resources.json")
 	if err := os.WriteFile(metadataPath, metadata, fileMode); err != nil {
 		return build, err
+	}
+	// 命令行 -ldflags 会整体覆盖 GOFLAGS 中的同名选项，作者在 GOFLAGS 给出时不再追加，以免丢掉 -X 等设置。
+	// 默认值排在 BuildFlags 之前，其中的 -ldflags 仍以后者为准。
+	if !development && !hasLinkFlags {
+		options.BuildFlags = append([]string{"-ldflags=" + releaseLinkFlags}, options.BuildFlags...)
 	}
 	executable := filepath.Join(staging, name)
 	if _, err := targetGoCommand(ctx, options, "build", "-trimpath", "-buildvcs=false", "-o", executable, prepared.target); err != nil {

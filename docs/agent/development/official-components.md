@@ -16,6 +16,8 @@
 
 在组件工程执行 `alonabot check .`、`alonabot run .` 或 `alonabot pack .`。
 
+`build` 与 `pack` 构建的组件默认不含符号表和 DWARF 调试信息，日志源码位置与 panic 堆栈不受影响。断点调试用 `alonabot run .`，它的开发构建保留调试信息。需要带调试信息的正式构建时，执行 `env GOFLAGS=-ldflags= alonabot build .`；`GOFLAGS` 中已有 `-ldflags` 时，构建只使用作者的值。
+
 ## 用未发布的本地 Core 构建组件
 
 新 SDK 发布前，`test`、`build`、`check` 可通过临时 `go.work` 将组件接到本地 Core。
