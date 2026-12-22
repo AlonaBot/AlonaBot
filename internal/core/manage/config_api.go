@@ -403,6 +403,10 @@ func (s *Service) writeConfigLocked(ctx context.Context, id string, base *string
 	if err := decodeConfigObject(previous, &prior); err != nil {
 		return nil, err
 	}
+	// 没有配置声明的组件无从区分模板，直接回填。
+	if parsed, _ := configschema.Parse(schema); parsed != nil {
+		omitReplacedTemplates(current, prior, parsed.Fields())
+	}
 	preserveSecrets(current, prior)
 	candidate, err = json.Marshal(current)
 	if err != nil {
@@ -492,6 +496,55 @@ func decodeConfigObject(raw []byte, target *map[string]any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
 	return decoder.Decode(target)
+}
+
+// omitReplacedTemplates 从 prior 中删除同一位置已换成其他模板的旧内容。
+// 秘密按位置回填，留下旧模板会让一行同时出现两个模板，插件无法启动。
+func omitReplacedTemplates(current, prior map[string]any, fields []*configschema.Field) {
+	for _, field := range fields {
+		next, old := current[field.Name()], prior[field.Name()]
+		switch field.Type() {
+		case configschema.TypeObject:
+			omitReplacedFields(next, old, field.Items())
+		case configschema.TypeTemplate:
+			omitReplacedTemplate(next, old, field)
+		case configschema.TypeList, configschema.TypeTemplateList:
+			rows, _ := next.([]any)
+			previous, _ := old.([]any)
+			for index := range min(len(rows), len(previous)) {
+				if field.Type() == configschema.TypeList {
+					omitReplacedFields(rows[index], previous[index], field.Items())
+				} else {
+					omitReplacedTemplate(rows[index], previous[index], field)
+				}
+			}
+		}
+	}
+}
+
+// omitReplacedFields 只在新旧值都是对象时继续检查子字段。
+func omitReplacedFields(current, prior any, fields []*configschema.Field) {
+	next, submitted := current.(map[string]any)
+	old, saved := prior.(map[string]any)
+	if submitted && saved {
+		omitReplacedTemplates(next, old, fields)
+	}
+}
+
+// omitReplacedTemplate 保留 current 选用的模板并检查其子字段；current 未选模板时不改动 prior。
+func omitReplacedTemplate(current, prior any, field *configschema.Field) {
+	next, _ := current.(map[string]any)
+	old, _ := prior.(map[string]any)
+	if len(next) == 0 {
+		return
+	}
+	for name := range old {
+		if chosen, ok := next[name]; ok {
+			omitReplacedFields(chosen, old[name], field.TemplateItems(name))
+		} else {
+			delete(old, name)
+		}
+	}
 }
 
 // preserveSecrets 将省略的旧 secret 路径回填到 current，保留已提交的字段值。
@@ -711,6 +764,7 @@ func (s *Service) writeDevelopmentConfig(ctx context.Context, id, active string,
 		declaration = []byte("{}")
 	}
 	parsed, _ := configschema.Parse(declaration)
+	omitReplacedTemplates(current, prior, parsed.Fields())
 	for _, path := range parsed.SecretPaths() {
 		preserveInstanceSecret(current, prior, path)
 	}
