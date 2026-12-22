@@ -16,7 +16,7 @@
 - Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands, and the management API returns `dynamic_availability` for each command in the policy response.
 - `llm.Request` adds `Fallback`. When a plugin sets `Model`, a compatible Agent calls only that model unless `Fallback` is true. An empty `Model` still uses the fallback chain. The field also applies to `agent.Run`.
 - Unary RPC handlers can call `RPCContext.Continue` to return immediately and finish the work in a callback. The callback keeps the caller's trusted identity, so tool calls, authorization, confirmation and sends inside it behave as they would in the original call. Calls without a chat, such as those from scheduled tasks, can also continue, but the callback cannot reply to a default chat or `Wait`, and tools that need user permission or confirmation are refused. Services that deliver results asynchronously should agree with callers on who sends the final message.
-- Administrators can turn on direct secret reveal (`direct_secret_reveal` in `core_config.json`, off by default) to read saved secrets without submitting the admin token each time. Turning it on requires the token once. Saved values in account configuration and the render service token can now be read back through the management API. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
+- Administrators can turn on direct secret reveal (`direct_secret_reveal` in `core_config.json`, off by default) to read saved secrets without submitting the admin token each time. Turning it on requires the token once. Saved values in account configuration and the render service token can now be read back through the management API. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 
 ### Changed
 
@@ -28,4 +28,4 @@
 
 ### Fixed
 
-- Saving plugin configuration now reports empty secrets the same way as reading it. Previously, any blank secret made the WebUI report a false conflict and leave the change pending. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
+- Saving plugin configuration now reports empty secrets the same way as reading it. Previously, any blank secret made the WebUI report a false conflict and leave the change pending. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
