@@ -1,5 +1,7 @@
 github.com/AlonaBot/htmlrender v0.2.0 h1:A59reoM1WqWnp7hD6RHgDfrCA0rEP2lDWFmfnxj5d/4=
 github.com/AlonaBot/htmlrender v0.2.0/go.mod h1:XJDp9j02hWJgH/LPtyedn/VPCmjPIPZ5FxQcBQ+hix4=
+github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
+github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
 github.com/dustin/go-humanize v1.1.0/go.mod h1:hc1CvRkJMsgxqjmjMQF3QNRAZBwY8AXBAzKYoSX9sFI=

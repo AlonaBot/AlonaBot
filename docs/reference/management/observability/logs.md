@@ -92,11 +92,11 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 }
 ```
 
-`PUT /api/v2/logs/execution-settings` 接受其中一项或多项，未提交的字段保持原值。成功返回更新后的完整对象。例如提交 `{"capture_context":false,"body_max_age_days":3}`，新事件立即停止采集上下文，重启 Core 后按 3 天清理正文。空对象、未知字段、`null`、非布尔开关或非正整数天数返回 400，整次更新不写入。
+`PUT /api/v2/logs/execution-settings` 接受其中一项或多项，未提交的字段保持原值。成功返回更新后的完整对象。例如提交 `{"capture_context":false,"body_max_age_days":3}`，新事件立即停止采集上下文，并立即按 3 天清理正文。已清理的内容无法恢复。空对象、未知字段、`null`、非布尔开关或非正整数天数返回 400，整次更新不写入。
 
 ### 保留期
 
-`core_config.json` 的 `log` 下三项天数均为正整数，重启后生效：`execution_max_age_days`（执行信息，默认 30）、`body_max_age_days`（正文，默认 7）、`preview_max_age_days`（媒体预览，默认 7）。按 Core 本地日期分批清理；正文和预览到期后只清空内容，执行信息到期后删除整条，同时删除其正文和预览。清完到期数据后，若追踪库有效页仍超出 `log.file.max_total`，先按时间从旧到新分批清空正文和预览，每批后重新计算占用。内容清完仍超预算时，最旧的执行信息与其他可回收的追踪数据一起分批删除。模型用量不受影响。
+`core_config.json` 的 `log` 下三项天数均为正整数，经管理接口修改后立即生效，直接改文件则在重启后生效：`execution_max_age_days`（执行信息，默认 30）、`body_max_age_days`（正文，默认 7）、`preview_max_age_days`（媒体预览，默认 7）。按 Core 本地日期分批清理；正文和预览到期后只清空内容，执行信息到期后删除整条，同时删除其正文和预览。清完到期数据后，若追踪库有效页仍超出 `log.file.max_total`，先按时间从旧到新分批清空正文和预览，每批后重新计算占用。内容清完仍超预算时，最旧的执行信息与其他可回收的追踪数据一起分批删除。模型用量不受影响。
 
 ## 用量统计
 
@@ -167,6 +167,8 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
   }]
 }
 ```
+
+任务的 `trace_id` 由 Core 按 `run_id` 从已保存的执行事件取得，与同一次调用的确认项相同。追踪关闭、不可用或尚无事件时省略。
 
 官方 Agent 离线或尚未实现 `agent.tasks.list` 时返回 `200`、`agent_online: false`、空 `tasks`，Core 内存中的 `confirmations` 仍照常返回。其他查询故障返回 `503 SERVICE_UNAVAILABLE`。平台和管理端共用先脱敏再截断的确认详情。
 

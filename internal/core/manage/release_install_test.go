@@ -32,9 +32,6 @@ type offlineComponents struct{ manage.Components }
 // State 返回安装测试中尚未启动的组件状态。
 func (offlineComponents) State(string) string { return "" }
 
-// Descriptor 表示安装测试中没有在线 Adapter。
-func (offlineComponents) Descriptor(string) *pb.AdapterDescriptor { return nil }
-
 // CodeConfig 让配置文件测试沿用状态库中的配置。
 func (offlineComponents) CodeConfig(string) json.RawMessage { return nil }
 

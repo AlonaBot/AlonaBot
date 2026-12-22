@@ -173,10 +173,6 @@ func (c *Runtime) startInstalled(ctx context.Context, install component.Install)
 		}
 		return nil, err
 	}
-	if staticWebUI {
-		return nil, nil
-	}
-
 	if err := packages.CheckProtocol(parsed.Manifest); err != nil {
 		if generation == "" || !indexed {
 			c.failures.Store(install.PluginID, err)
@@ -185,6 +181,9 @@ func (c *Runtime) startInstalled(ctx context.Context, install component.Install)
 			slog.Error(fmt.Sprintf("Failed to start component %s: %v", install.PluginID, err), "plugin_id", install.PluginID, "error", err)
 		}
 		return nil, err
+	}
+	if staticWebUI {
+		return nil, nil
 	}
 	if generation == "" {
 		return c.prepareCandidate(ctx, journal.Operation{Type: component.JournalFirstInstall, PluginID: install.PluginID})

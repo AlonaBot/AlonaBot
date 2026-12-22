@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +23,7 @@ func multipartUpload(r *http.Request) bool {
 }
 
 // uploadPackage 将上传归档暂存后交给安装或更新入口，并清理上传文件。
-func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err error) {
+func (s *Service) uploadPackage(r *http.Request, update, preview bool) (result any, err error) {
 	doneWork, err := s.lifecycle.tryBeginWork()
 	if err != nil {
 		return nil, err
@@ -54,6 +55,7 @@ func (s *Service) uploadPackage(r *http.Request, update bool) (result any, err e
 	if update {
 		return s.Update(r.Context(), id, request, false)
 	}
+	request.preview = preview
 	return s.Install(r.Context(), request)
 }
 
@@ -89,7 +91,7 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 		}
 		name := parameters["name"]
 		file := name == "archive"
-		text := name == "confirm" || (!update && name == "replace") || (update && name == "id")
+		text := name == "confirm" || (!update && (name == "replace" || name == "expected")) || (update && name == "id")
 		if !file && !text {
 			return request, id, invalid("unknown multipart part: " + name)
 		}
@@ -114,6 +116,13 @@ func (s *Service) readUpload(r *http.Request, directory string, update bool) (re
 		}
 		value := string(raw)
 		switch name {
+		case "expected":
+			if err := json.Unmarshal(raw, &request.Expected); err != nil {
+				return request, id, invalid("invalid expected package: " + err.Error())
+			}
+			if request.Expected == nil {
+				return request, id, invalid("expected must be an installation target")
+			}
 		case "id":
 			id = value
 		case "confirm", "replace":

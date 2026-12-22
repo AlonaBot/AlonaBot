@@ -15,9 +15,35 @@
 
 `--archive` 可显式指定归档。位置参数、`--archive` 和 `--source` 互斥；来源确认、归档预检及 `--yes`、`--replace` 沿用管理服务。浏览器上传安装或更新同样只需归档文件。发布顺序见[发行维护](../../../agent/releasing.md)。
 
+## 运行平台与适配器推荐
+
+想让插件只在 Windows、Linux x64 和 Apple 芯片的 Mac 上运行，同时推荐两种 QQ 适配器，可以在工程 `plugin.yaml` 加入以下字段。
+
+```yaml
+platforms: [windows, linux/x64, macos/aarch64]
+adapters:
+  - qq:
+      source: github.com/example/qq
+      version: "^1.2.0"
+  - qq:
+      source: github.com/community/qq
+      version: ">=2.0.0"
+  - telegram
+```
+
+`platforms` 省略时沿用原有目标。系统名覆盖该系统的全部[发行目标](../../../../contracts/manifest/manifest.go)，`系统/架构` 只匹配指定组合。`macos` 对应 `darwin`，`x64` 和 `x86_64` 对应 `amd64`，`aarch64` 对应 `arm64`。批量打包前检查全部目标，Core 在安装、启动、更新和回退时核对宿主环境。静态 WebUI 归档沿用 `any/any`。
+
+`adapters` 按 `adapter_id` 精确匹配本地实现。只写平台名时，WebUI 从已配置的商店查找该平台。指定实现时同时填写清单中的 `source` 和 SemVer 范围 `version`，同一平台的每个来源只写一次。版本提示只针对同一来源。插件启用和消息订阅独立于推荐列表。旧 `adapter_dependencies` 会被忽略，`plugin_dependencies` 继续生效。
+
+## 安装预览
+
+管理员向 `POST /api/v2/packages/install/preview` 发送与安装相同的请求。返回的 `Target` 包含 `ID`、`Role`、`Source`、`Version`、`AdapterID`、`Platforms`、`Adapters` 和源码 `Commit`。`Affected` 列出信任和替换影响，`Incompatible` 列出超出推荐范围的组件 ID。预览一个待选适配器时可在 JSON 中传入 `RecommendedVersion` 比较实际版本。`Build` 预览返回 202，经[后台任务](source-build.md)读取结果，只解析源码清单。
+
+确认后向安装端点重发请求，将原样的 `Target` 放入 JSON 的 `Expected` 或 multipart 的 `expected` 文本段。目标变化时重新预览。安装仍按需确认信任与替换，原有客户端可直接安装。
+
 ## 安装端点
 
-`POST /api/v2/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`，见[管理类型](../../../../internal/core/manage/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
+`POST /api/v2/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/core/manage/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
 
 ### JSON 安装请求
 
@@ -29,7 +55,7 @@
 
 ### 浏览器上传归档
 
-浏览器对 install/update 端点发送 `multipart/form-data`：必填一个文件 part `archive`；可选文本 `confirm=true|false`；仅 install 可带 `replace=true|false`，仅 update 必填文本 `id`。
+浏览器对 install/update 端点发送 `multipart/form-data`：必填一个文件 part `archive`；可选文本 `confirm=true|false`；仅 install 可带 `replace=true|false` 和 `expected`，仅 update 必填文本 `id`。
 
 文件 part 带 `filename`，文本 part 省略；未知或重复 part、缺文件或更新 ID、错误布尔值和截断请求返回 400 / INVALID_ARGUMENT。
 

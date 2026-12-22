@@ -103,6 +103,9 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		}
 	}
 	project := snapshot.project
+	if err := project.Manifest.CheckPlatform(options.GOOS, options.GOARCH); err != nil {
+		return build, err
+	}
 	build.Manifest = snapshot.manifest
 	build.Role, build.ID, build.AdapterID = project.Manifest.Role, project.Manifest.ID, project.Manifest.AdapterID
 	if outDir == "" {

@@ -34,7 +34,7 @@ func Generate(project *Manifest, build BuildInfo) ([]byte, error) {
 	if staticWebUI && m.webUIProcessField != "" {
 		return nil, fmt.Errorf("static webui must not declare %s", m.webUIProcessField)
 	}
-	if staticWebUI && (len(m.AdapterDependencies) != 0 || len(m.PluginDependencies) != 0 || m.PrepareEffects != "") {
+	if staticWebUI && (len(m.PluginDependencies) != 0 || m.PrepareEffects != "") {
 		return nil, fmt.Errorf("static webui must not declare dependencies or prepare_effects")
 	}
 	if m.Role != RoleAdapter && !staticWebUI {
@@ -74,7 +74,7 @@ func Generate(project *Manifest, build BuildInfo) ([]byte, error) {
 			if !m.sleepCapableDeclared {
 				continue
 			}
-		case "adapter_dependencies", "plugin_dependencies", "migration_mode", "prepare_effects":
+		case "plugin_dependencies", "migration_mode", "prepare_effects":
 			if m.Role == RoleAdapter || staticWebUI {
 				continue
 			}

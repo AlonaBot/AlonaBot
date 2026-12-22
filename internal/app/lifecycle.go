@@ -198,7 +198,7 @@ func (c *Core) RestartDevelopment(ctx context.Context, id string, replacement *r
 			entry.Stdio = c.stdio
 		}
 		// 运行依赖通过后，才允许 runtime 停止旧 Session。
-		installed, err := manage.InstalledDependencies(ctx, c.store.Component, c.assembly.runtime.Descriptor)
+		installed, err := manage.InstalledDependencies(ctx, c.store.Component)
 		if err != nil {
 			return err
 		}

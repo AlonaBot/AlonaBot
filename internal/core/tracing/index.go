@@ -88,8 +88,12 @@ func (s *Store) index() (bool, error) {
 	return false, nil
 }
 
-// maintain 在结构化提交和文件回放之间检查日期和标称磁盘预算。
+// maintain 在结构化提交和文件回放之间检查日期、保留天数和标称磁盘预算。
 func (s *Store) maintain() (bool, error) {
+	// 天数改变后当天重新清理，出错时下一轮继续。
+	if retention := s.settings(); retention != s.retention {
+		s.retention, s.lastPruneDay = retention, ""
+	}
 	today := time.Now().Format(retentionDate)
 	info, err := os.Stat(filepath.Join(s.options.Dir, databaseName))
 	if err != nil {

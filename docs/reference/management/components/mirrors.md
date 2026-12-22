@@ -22,7 +22,7 @@ API 基址可含路径，须省略查询参数；两个地址均省略用户凭�
 
 ## 归档摘要校验
 
-从 Release 安装和更新时，Core 使用 Release API 返回的 SHA-256 摘要核验归档。`github_api_base` 决定摘要的信任根，只应填可信的 GitHub API 反向代理。旧资产缺少摘要时，清空下载前缀再试；直连原资产会校验大小并记一条警告。源码 tarball 见[源码构建](source-build.md)。
+从 Release 安装和更新时，Core 使用 Release API 返回的 SHA-256 摘要核验归档。`github_api_base` 决定摘要的信任根，只应填可信的 GitHub API 反向代理。旧资产缺少摘要时，清空下载前缀再试；直连原资产会校验大小并记一条警告。从源码安装不访问 GitHub API，只使用下载前缀，见[源码构建](source-build.md)。
 
 ## CLI 单次覆盖
 
@@ -39,13 +39,13 @@ alonabot plugin update alonabot-agent-official --github-download-prefix '' --yes
 
 管理 API 使用认证后的 `GET/PUT /api/v2/core/github` 读写两个持久字段，PUT 须同时提供两个字符串。安装请求的 `github_api_base`、`github_download_prefix` 可选，更新请求放在 `install` 对象内；省略沿用设置，显式空串恢复对应官方地址。
 
-Core 先核对原始 GitHub Release 与资产的仓库、标签和地址，再转换访问 URL；下载后核对归档摘要、包身份、平台、版本与 build-info。错误及诊断设置省略下载前缀的查询串，跨主机重定向移除 `Referer`。下载无自动重试或地址回退。
+Core 先核对原始 GitHub Release 与资产的仓库、标签和地址，再转换访问 URL；下载后核对归档摘要、包身份、平台、版本与 build-info。错误及诊断设置省略下载前缀的查询串，跨主机重定向移除 `Referer`。Release 资产下载无自动重试或地址回退。
 
 ## 下载限制
 
 `INSTALL_DOWNLOAD_TIMEOUT` 限制每个 GitHub 请求的时长，覆盖重定向和响应体读取。
 
-`INSTALL_MAX_RELEASE_JSON` 限制 GitHub API 响应的大小，也适用于源码引用解析。
+`INSTALL_MAX_RELEASE_JSON` 限制 GitHub API 响应的大小。
 
 `INSTALL_MAX_ARCHIVE` 同时限制 Release 资产与源码 tarball。
 

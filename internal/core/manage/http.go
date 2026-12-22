@@ -28,7 +28,8 @@ func (e *ErrNeedsConfirm) Error() string {
 func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
-	s.configRoutes(mux, auth)
+	s.configRoutes(mux)
+	s.secretRoutes(mux, auth)
 	s.debugRoutes(mux)
 	s.accessRoutes(mux)
 	s.policyRoutes(mux)
@@ -90,9 +91,11 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 
 // packageRoutes 注册程序包列表、安装与生命周期操作；源码构建通过后台任务返回结果。
 func (s *Service) packageRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v2/packages/install", func(w http.ResponseWriter, r *http.Request) {
+	const previewPath = "/api/v2/packages/install/preview"
+	install := func(w http.ResponseWriter, r *http.Request) {
+		preview := r.URL.Path == previewPath
 		if multipartUpload(r) {
-			result, err := s.uploadPackage(r, false)
+			result, err := s.uploadPackage(r, false, preview)
 			respond(w, result, err)
 			return
 		}
@@ -103,6 +106,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 			return
 		}
 
+		request.preview = preview
 		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v2/tasks/{id} 查询。
 		if request.Build {
 			taskID, err := s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
@@ -119,12 +123,14 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 
 		result, err := s.Install(r.Context(), request)
 		respond(w, result, err)
-	})
+	}
+	mux.HandleFunc("POST /api/v2/packages/install", install)
+	mux.HandleFunc("POST "+previewPath, install)
 
 	for _, action := range []string{"enable", "disable", "restart", "uninstall", "pin", "reload", "update", "rollback"} {
 		mux.HandleFunc("POST /api/v2/packages/"+action, func(w http.ResponseWriter, r *http.Request) {
 			if action == "update" && multipartUpload(r) {
-				result, err := s.uploadPackage(r, true)
+				result, err := s.uploadPackage(r, true, false)
 				respond(w, result, err)
 				return
 			}

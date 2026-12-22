@@ -217,7 +217,7 @@ func (c *Core) bindHTTP(baseURL *url.URL, auth *adminauth.Auth, grants *adminaut
 	}
 }
 
-// managementSleepPolicy 返回组件的实际休眠资格及常驻原因。
+// managementSleepPolicy 返回组件的自动休眠准入与手动休眠资格。
 func (c *Core) managementSleepPolicy(ctx context.Context, in component.Install, development *manifest.Manifest) (manage.SleepPolicy, error) {
 	m := development
 	if m == nil {
@@ -232,15 +232,19 @@ func (c *Core) managementSleepPolicy(ctx context.Context, in component.Install, 
 		m = parsed.Manifest
 	}
 	sleep := c.assembly.settings.Settings().Sleep
-	// 四类常驻原因先于路由；其余结论必须使用有效的已提交快照。
+	// 先按声明和设置判定，仅在允许手动休眠时读取路由。
 	policy := idle.Resolve(sleep, m, development == nil && in.UsesRouteSnapshot(), nil)
-	if policy.Reason == "" {
-		var err error
-		policy, _, err = c.assembly.runtime.SleepPolicy(ctx, in, sleep)
-		if err != nil {
+	if policy.Suspension.Eligible {
+		resolved, _, err := c.assembly.runtime.SleepPolicy(ctx, in, sleep)
+		switch {
+		case err == nil:
+			policy = resolved
+		case policy.Reason == idle.ReasonAlwaysOn && resolved.Suspension.Reason == idle.ReasonRouteSnapshotUnavailable:
+			policy.Suspension = resolved.Suspension
+		default:
 			return manage.SleepPolicy{}, err
 		}
 	}
 	return manage.SleepPolicy{Policy: policy.Policy, EffectivePolicy: policy.EffectivePolicy,
-		SleepCapable: policy.SleepCapable, Eligible: policy.Eligible, Reason: policy.Reason, Warnings: policy.Warnings}, nil
+		SleepCapable: policy.SleepCapable, Eligible: policy.Eligible, Reason: policy.Reason, Warnings: policy.Warnings, Suspension: manage.Suspension(policy.Suspension)}, nil
 }

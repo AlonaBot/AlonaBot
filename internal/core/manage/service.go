@@ -46,7 +46,6 @@ import (
 type Components interface {
 	Candidates
 	State(id string) string
-	Descriptor(id string) *pb.AdapterDescriptor
 	DevelopmentConfig(id string) (json.RawMessage, map[string][]byte, error)
 	CodeConfig(id string) json.RawMessage
 	InstanceSchema(ctx context.Context, id string) (*configschema.Schema, error)
@@ -57,6 +56,8 @@ type Components interface {
 	ForgetInstance(ctx context.Context, id, instance string) error
 	Enable(ctx context.Context, id string) error
 	RestartManaged(ctx context.Context, id string) error
+	Suspend(ctx context.Context, id string) (warnings []string, err error)
+	EnsureActive(ctx context.Context, id string, payloadBytes int64) (release func(), err error)
 	StopManaged(ctx context.Context, id string, reason pb.StopReason) error
 	NotifyProfileOverrides(ctx context.Context, id string) error
 	NotifyLogLevel(ctx context.Context, id string, level pb.LogLevel) error
@@ -171,6 +172,8 @@ func (s *Service) manifest(ctx context.Context, id string) (*manifest.Manifest, 
 
 // Package 返回组件的公开管理状态，省略实例配置与凭证。
 type Package struct {
+	Target                                              *InstallTarget `json:",omitempty"`
+	Incompatible                                        []string       `json:",omitempty"`
 	ID, AdapterID, Version, Source, PublisherKeyID, Pin string
 	Role                                                manifest.Role
 	Enabled, Uninstalled, Signed                        bool

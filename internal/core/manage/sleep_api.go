@@ -11,14 +11,22 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 )
 
-// SleepPolicy 返回插件覆盖、生效策略与自动休眠的准入原因。
+// SleepPolicy 返回插件覆盖、生效策略与自动休眠的准入原因，Suspension 单独说明手动休眠。
 type SleepPolicy struct {
-	Policy          *string  `json:"policy"` // nil 输出 null，表示没有逐插件覆盖。
-	EffectivePolicy string   `json:"effective_policy"`
-	SleepCapable    bool     `json:"sleep_capable"`
-	Eligible        bool     `json:"eligible"`
-	Reason          string   `json:"reason"`
-	Warnings        []string `json:"warnings,omitempty"`
+	Policy          *string    `json:"policy"` // nil 输出 null，表示没有逐插件覆盖。
+	EffectivePolicy string     `json:"effective_policy"`
+	SleepCapable    bool       `json:"sleep_capable"`
+	Eligible        bool       `json:"eligible"`
+	Reason          string     `json:"reason"`
+	Warnings        []string   `json:"warnings,omitempty"`
+	Suspension      Suspension `json:"suspension"`
+}
+
+// Suspension 返回手动休眠的资格、不可用原因与常驻路由警告；是否正在运行或忙碌由运行状态和休眠请求判定。
+type Suspension struct {
+	Eligible bool     `json:"eligible"`
+	Reason   string   `json:"reason"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type sleepEvent struct {
@@ -117,7 +125,30 @@ func (s *Service) sleepRoutes(mux *http.ServeMux) {
 		})
 	}
 
+	mux.HandleFunc("POST /api/v2/plugins/{id}/suspend", func(w http.ResponseWriter, r *http.Request) {
+		warnings, err := s.Suspend(r.Context(), r.PathValue("id"))
+		respond(w, struct {
+			Warnings []string `json:"warnings,omitempty"`
+		}{warnings}, err)
+	})
 	mux.HandleFunc("GET /api/v2/plugins/{id}/runtime", s.sleepRuntime)
+}
+
+// Suspend 让空闲的插件或 Agent 立即休眠并返回常驻路由警告，休眠策略保持不变。
+func (s *Service) Suspend(ctx context.Context, id string) (warnings []string, err error) {
+	defer finish(&err)
+	doneWork, err := s.lifecycle.tryBeginWork()
+	if err != nil {
+		return nil, err
+	}
+	defer doneWork()
+
+	unlock := s.lock(id)
+	defer unlock()
+	if _, err := s.sleepInstall(ctx, id); err != nil {
+		return nil, err
+	}
+	return s.opt.Components.Suspend(ctx, id)
 }
 
 // sleepInstall 查询可配置休眠的已安装插件或 Agent。

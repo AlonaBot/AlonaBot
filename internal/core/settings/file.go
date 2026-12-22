@@ -200,11 +200,12 @@ func settingsValues(s Settings) (map[string]any, error) {
 		"trusted_proxies": s.TrustedProxies, "proxy": s.Proxy, "admins": s.Admins,
 		"github_api_base": s.GitHubAPIBase, "github_download_prefix": s.GitHubDownloadPrefix,
 		"go_download_base": s.GoDownloadBase, "goproxy": s.GoProxy,
-		"render":           map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": s.renderToken},
-		"command_prefixes": s.CommandPrefixes,
-		"reply":            s.Reply,
-		"sleep":            s.Sleep,
-		"default_locale":   s.DefaultLocale, "adapters": adapters,
+		"render":               map[string]any{"enabled": s.renderEnabled, "endpoint": s.renderEndpoint, "token": s.renderToken},
+		"direct_secret_reveal": s.DirectSecretReveal,
+		"command_prefixes":     s.CommandPrefixes,
+		"reply":                s.Reply,
+		"sleep":                s.Sleep,
+		"default_locale":       s.DefaultLocale, "adapters": adapters,
 		"log": map[string]any{"level": s.LogLevel, "format": s.LogFormat, "message_content": s.LogMessageContent, "capture_context": s.Capture.Context, "capture_response": s.Capture.Response, "capture_tools": s.Capture.Tools, "execution_max_age_days": s.Retention.Execution, "body_max_age_days": s.Retention.Body, "preview_max_age_days": s.Retention.Preview, "file": s.LogFile, "sources": s.LogSources},
 	}, nil
 }
