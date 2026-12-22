@@ -73,6 +73,7 @@ type instance struct {
 	config       []byte           // 只保留在内存中，恢复时重新下发
 	enabled      bool             // 管理员要求运行，Bind 时恢复
 	running      bool             // 已登记到 Registry，绑定当前 Session
+	reconnecting *pb.ErrorInfo    // 平台连接中断的原因；连接正常时为 nil。
 	account      string
 	displayName  *string
 	username     string
@@ -251,7 +252,7 @@ func (p *Process) start(ctx context.Context, id string, config []byte) (err erro
 
 	// 3. 运行登记与在线事件在状态锁内完成，服务只接纳已登记实例。
 	p.mu.Lock()
-	entry := &instance{definitions: p.declarations.resources, needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
+	entry := &instance{definitions: p.declarations.resources, needsStop: true, process: p, id: id, generation: generation, config: append([]byte(nil), config...), enabled: true, running: true, reconnecting: response.ConnectionError, account: response.AccountId, displayName: response.AccountDisplayName, username: response.GetAccountUsername(), capabilities: response.Capabilities, commandMenu: response.CommandMenu, session: bound.Session}
 	entry.sessionKey = p.caller.SessionKey
 	var registered adapter.Instance = entry
 	for _, capability := range entry.capabilities {

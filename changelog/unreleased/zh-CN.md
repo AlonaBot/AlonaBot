@@ -23,6 +23,7 @@
 - 整合镜像新增预装官方插件 Web Search，为 Agent 提供网页搜索工具。搜索默认关闭，在插件配置中开启并填写供应商 API Key 或 SearXNG 地址后可用。只对首次启动的新部署生效，已有部署可从插件商店安装。
 - 管理员可通过 `POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v2/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
 - 管理员可开启「直接查看密钥」（`core_config.json` 的 `direct_secret_reveal`，默认关闭），读取已保存的秘密时不再每次提交管理令牌。开启时须验证一次令牌。账号配置和渲染服务令牌新增原值读取接口。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
+- 聊天平台断开后，账号状态显示为 `reconnecting` 并附上原因，恢复后变回 `running`。此前一直显示在线。Adapter 作者可用 `core.ReportConnection` 上报断线和恢复，未接入的 Adapter 表现不变。
 
 ### Changed
 

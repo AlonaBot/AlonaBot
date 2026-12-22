@@ -493,6 +493,11 @@ func (a *loopAdapter[I]) Start(ctx *sdkadapter.Context) (I, error) {
 	}
 	instance := &loopInstance{id: ctx.InstanceID, account: config.Account, displayName: config.DisplayName, username: config.Username, core: ctx.Core, sequence: n, initial: string(ctx.Cursor), token: config.Token, commandsAudit: config.CommandsAudit, stream: config.Stream, segments: config.Segments, mediaReadable: config.Media, deletionAllowed: config.Delete}
 	instance.deleteAudit = config.DeleteAudit
+	if config.Account == "waiting" {
+		if err := ctx.ReportConnection(ctx, errcode.Unavailable.New("waiting for platform")); err != nil {
+			return zero, err
+		}
+	}
 	return a.create(instance), nil
 }
 
@@ -618,6 +623,16 @@ func (i *loopInstance) SendChain(ctx context.Context, target string, chain messa
 		}
 		if _, err := i.core.Emit(ctx, &message.Event{}); err == nil {
 			return nil, errcode.Internal.New("failed client accepted event")
+		}
+		return &message.SendResult{Status: message.SendAccepted}, nil
+	}
+	if text == "disconnect" || text == "reconnect" {
+		var lost *errcode.Error
+		if text == "disconnect" {
+			lost = errcode.Unavailable.New("platform connection lost")
+		}
+		if err := i.core.ReportConnection(ctx, lost); err != nil {
+			return nil, errcode.Internal.New(err.Error())
 		}
 		return &message.SendResult{Status: message.SendAccepted}, nil
 	}
@@ -910,6 +925,24 @@ func TestRemoteLifecycle(t *testing.T) {
 		t.Fatal("instance stop changed process or missed offline")
 	}
 	mustSend("two", "still alive")
+	// 平台断线只改变状态，账号仍可收发；启动完成前的上报随账号一起生效。
+	status := func(id, state, reason string) {
+		t.Helper()
+		if gotState, gotReason := p.InstanceStatus(id); gotState != state || gotReason != reason {
+			t.Fatalf("instance %s status = %q, %q, want %q, %q", id, gotState, gotReason, state, reason)
+		}
+	}
+	start("waiting", "waiting")
+	status("waiting", "reconnecting", "waiting for platform")
+	mustSend("waiting", "reconnect")
+	status("waiting", "running", "")
+	mustSend("waiting", "disconnect")
+	status("waiting", "reconnecting", "platform connection lost")
+	mustSend("waiting", "hello")
+	if err := p.StopInstance(ctx, "waiting"); err != nil {
+		t.Fatal(err)
+	}
+	status("waiting", "stopped", "")
 	start("failed", "c")
 	mustSend("failed", "fail")
 	if _, ok := registry.Get("failed"); ok {

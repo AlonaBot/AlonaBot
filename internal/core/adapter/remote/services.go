@@ -43,7 +43,7 @@ func (p *Process) service(ctx context.Context, caller router.Caller, in *wire.In
 	return p.serviceRequest(ctx, caller, in, nil)
 }
 
-// serviceRequest 处理 Adapter 上报事件、保存游标和报告故障的请求。
+// serviceRequest 处理 Adapter 上报事件、保存游标和报告账号状态的请求。
 // 请求必须来自实例当前使用的 Session，并带有本次启动的代次。
 // 管理端注入事件时，expected 指向它原先选中的实例。
 // 注入事件不能登记平台媒体，也不会更新平台游标。
@@ -115,12 +115,21 @@ func (p *Process) serviceRequest(ctx context.Context, caller router.Caller, in *
 		}
 		return serviceResponse(&pb.AdapterCursorResponse{})
 	case *pb.AdapterStatusRequest:
-		if r.State != pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED {
+		switch r.State {
+		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RUNNING:
+			entry.reconnecting = nil
+		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RECONNECTING:
+			if r.SafeError == nil {
+				return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "a reconnecting adapter instance requires an error")
+			}
+			entry.reconnecting = r.SafeError
+		case pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED:
+			entry.enabled = false
+			if err := p.offline(ctx, entry, pb.BotOfflineReason_BOT_OFFLINE_REASON_INSTANCE_FAILED, r.SafeError); err != nil && !errors.Is(err, adapter.ErrQueueFull) {
+				return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
+			}
+		default:
 			return serviceError(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "unsupported adapter instance state")
-		}
-		entry.enabled = false
-		if err := p.offline(ctx, entry, pb.BotOfflineReason_BOT_OFFLINE_REASON_INSTANCE_FAILED, r.SafeError); err != nil && !errors.Is(err, adapter.ErrQueueFull) {
-			return serviceError(pb.ErrorCode_ERROR_CODE_INTERNAL, err.Error())
 		}
 		return serviceResponse(&pb.AdapterStatusResponse{})
 	}

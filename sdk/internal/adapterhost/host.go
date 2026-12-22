@@ -83,6 +83,22 @@ type Core interface {
 	// ReportFailure closes delivery and cursor writes before reporting a fatal
 	// instance error. They stay closed if reporting returns an error.
 	ReportFailure(ctx context.Context, safe *errcode.Error) error
+	// ReportConnection tells the host whether the account can reach its platform.
+	//
+	//	if err := connect(ctx); err != nil {
+	//		return core.ReportConnection(ctx, errcode.Unavailable.New("platform connection lost"))
+	//	}
+	//	return core.ReportConnection(ctx, nil)
+	//
+	// Pass an error while the adapter is reconnecting. Administrators see the
+	// message, so leave out credentials. Pass nil once the connection works
+	// again. The account keeps running either way. Use [Core.ReportFailure]
+	// when the adapter gives up.
+	//
+	// Reporting nil on every successful receive is cheap: a connected account
+	// sends nothing to the host. A report made before Start returns takes
+	// effect with the started account.
+	ReportConnection(ctx context.Context, safe *errcode.Error) error
 	// ReadMedia reads a chunk using a media token held by this adapter Session.
 	//
 	//	for offset := uint64(0); ; {

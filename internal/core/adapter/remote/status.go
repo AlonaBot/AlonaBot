@@ -1,10 +1,13 @@
 package remote
 
-// InstanceStatus 返回实例的当前运行状态与最近失败说明，配置由装配处提供。
+// InstanceStatus 返回实例的当前运行状态，以及最近失败或正在重连的原因，配置由装配处提供。
 func (p *Process) InstanceStatus(instanceID string) (state, safeError string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if entry := p.instances[instanceID]; entry != nil && entry.running {
+		if entry.reconnecting != nil {
+			return "reconnecting", entry.reconnecting.SafeMessage
+		}
 		return "running", ""
 	}
 	if message, failed := p.failures[instanceID]; failed {
