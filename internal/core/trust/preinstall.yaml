@@ -3,3 +3,4 @@
 - id: alonabot-agent-official
 - id: alonabot-webui-admin
 - id: alonabot-plugin-builtin-official
+- id: alonabot-plugin-websearch

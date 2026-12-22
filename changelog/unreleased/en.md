@@ -17,6 +17,7 @@
 - Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands, and the management API returns `dynamic_availability` for each command in the policy response.
 - `llm.Request` adds `Fallback`. When a plugin sets `Model`, a compatible Agent calls only that model unless `Fallback` is true. An empty `Model` still uses the fallback chain. The field also applies to `agent.Run`.
 - Unary RPC handlers can call `RPCContext.Continue` to return immediately and finish the work in a callback. The callback keeps the caller's trusted identity, so tool calls, authorization, confirmation and sends inside it behave as they would in the original call. Calls without a chat, such as those from scheduled tasks, can also continue, but the callback cannot reply to a default chat or `Wait`, and tools that need user permission or confirmation are refused. Services that deliver results asynchronously should agree with callers on who sends the final message.
+- The bundled image now preinstalls the official Web Search plugin, which gives the Agent a web search tool. Search is off by default; enable it in the plugin settings and add a provider API key or SearXNG URL. This applies to new deployments on first startup; existing deployments can install the plugin from the store.
 
 ### Changed
 
