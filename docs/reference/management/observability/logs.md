@@ -168,6 +168,8 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 }
 ```
 
+任务的 `trace_id` 由 Core 按 `run_id` 从已保存的执行事件取得，与同一次调用的确认项相同。追踪关闭、不可用或尚无事件时省略。
+
 官方 Agent 离线或尚未实现 `agent.tasks.list` 时返回 `200`、`agent_online: false`、空 `tasks`，Core 内存中的 `confirmations` 仍照常返回。其他查询故障返回 `503 SERVICE_UNAVAILABLE`。平台和管理端共用先脱敏再截断的确认详情。
 
 ### 取消任务

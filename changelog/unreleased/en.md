@@ -27,3 +27,7 @@
 - **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.
 - **Breaking SDK change**: `*sdk.RPCContext` no longer provides messaging or platform action methods in unary or streaming RPC handlers. Return results to the caller so it can handle messages and platform actions. `AgentHook` and `AgentObserver` callbacks now take `*sdk.AgentHookContext`. Use the new read-only `c.AdapterID()`, available on every callback context with a trusted identity, to read the platform ID.
 - **Breaking SDK change**: `c.Stream` on message, event and command contexts now returns `[]message.StreamMessage` instead of `[]*message.SendResult`. Each entry describes one platform message in send order with its reference, generated text, last confirmed prefix (`Accepted`), whether the last request has an unknown outcome (`Unknown`) and all send and edit receipts in `Results`. Entries produced before an error are still returned, including when a stream without edit support is canceled or partially fails. `agent.TurnDelivery` adds `accepted` and `unknown` for the same per-message delivery state.
+
+### Fixed
+
+- `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
