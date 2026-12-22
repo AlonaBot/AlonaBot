@@ -288,6 +288,13 @@ func (p *Process) StopInstance(ctx context.Context, instanceID string) error {
 	entry, ok := p.instances[instanceID]
 	bound := p.session
 	cleanup := ok && entry.needsStop && bound != nil && entry.session == bound.Session
+	_, failed := p.failures[instanceID]
+	if !ok && failed {
+		// 从未启动成功的实例只有失败记录，清除后即为停用。
+		delete(p.failures, instanceID)
+		p.mu.Unlock()
+		return nil
+	}
 	p.mu.Unlock()
 	if !ok {
 		return failure(pb.ErrorCode_ERROR_CODE_NOT_FOUND, "adapter instance not found")

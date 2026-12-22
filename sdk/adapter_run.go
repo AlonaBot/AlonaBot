@@ -556,11 +556,14 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		entry.config = nil
 		r.mu.Unlock()
 		code := pb.ErrorCode_ERROR_CODE_INTERNAL
+		message := adapterSafeError(err, []byte(request.ConfigJson))
 		var public *Error
 		if errors.As(err, &public) {
 			code = pb.ErrorCode(public.Code)
+			// The response carries the code separately.
+			message = strings.TrimPrefix(message, public.Code.String()+": ")
 		}
-		return dispatchError(code, adapterSafeError(err, []byte(request.ConfigJson)))
+		return dispatchError(code, message)
 	}
 
 	// 4. Only after Start succeeds, publish the running instance and its capabilities together.

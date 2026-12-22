@@ -257,8 +257,16 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 			err = errors.Join(err, os.RemoveAll(directory))
 		}
 	}()
-	snapshot := filepath.Join(directory, "db.sqlite")
-	if err := dataBackup(r, selected, snapshot); err != nil {
+	if selected.database == "" {
+		return nil, database.ErrNotFound
+	}
+	var snapshot string // 组件没有创建数据库时留空，只导出数据文件。
+	if _, err := os.Stat(selected.database); err == nil {
+		snapshot = filepath.Join(directory, "db.sqlite")
+		if err := dataBackup(r, selected, snapshot); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	root, err := dataFilesRoot(selected)
@@ -281,15 +289,9 @@ func (s *Service) dataExport(r *http.Request, selected *dataSelection) (result a
 	return &dataDownload{file: file, name: selected.id + "-data.zip", mediaType: "application/zip", cleanup: func() error { return os.RemoveAll(directory) }}, nil
 }
 
-// dataBackup 通过 SQLite Backup 将选定的受管数据库复制到导出路径。
+// dataBackup 通过 SQLite Backup 将选定的受管数据库复制到导出路径，调用方确认源数据库存在。
 func dataBackup(r *http.Request, selected *dataSelection, destination string) (err error) {
-	// 1. 确认源数据库存在，取得只读事务及其物理连接。
-	if selected.database == "" {
-		return database.ErrNotFound
-	}
-	if _, err := os.Stat(selected.database); err != nil {
-		return err
-	}
+	// 1. 取得只读事务及其物理连接。
 	db, err := dataDatabase(r.Context(), selected, false)
 	if err != nil {
 		return err

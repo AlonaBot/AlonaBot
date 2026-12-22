@@ -290,7 +290,7 @@ func integerText(number json.Number) (string, bool) {
 	return text, err == nil
 }
 
-// requiredProblem 检查修正后的必填字段及其子对象，返回第一个缺失或空值。
+// requiredProblem 检查修正后的必填字段及其子对象，返回第一个缺失或空值；显示条件不成立的字段不要求必填。
 func requiredProblem(fields []*Field, object map[string]any, path string) *Problem {
 	for _, f := range fields {
 		value := object[f.name]
@@ -305,7 +305,7 @@ func requiredProblem(fields []*Field, object map[string]any, path string) *Probl
 			empty = len(value) == 0
 		}
 
-		if f.declaration.Required && empty {
+		if f.declaration.Required && empty && conditionMet(f, object) {
 			return &Problem{fieldPath, "required value must not be empty"}
 		}
 		if f.declaration.Type == TypeObject {

@@ -23,7 +23,7 @@ Core 设置的记录由 `GET /api/v2/core/settings/corrections` 读取，清理�
 
 ## 设置生效与命令行覆盖
 
-部署运行中，手改设置后重启 Core 生效；[开发运行](../../../agent/development/local-run.md#开发运行与热部署)按变化刷新设置与开发实例，监听地址等启动时装配的设置仍需重启 Core。`--listen`、`--log-level`、`--log-format` 只在命令行显式给出时覆盖设置，只对本次运行有效，文件内容保持不变：
+部署运行中，手改设置后重启 Core 生效；[开发运行](../../../agent/development/local-run.md#开发运行与热部署)按变化刷新设置与开发实例，监听地址等启动时装配的设置仍需重启 Core。`--listen`、`--log-level`、`--log-format` 只在命令行显式给出时覆盖设置，只对本次运行有效，文件内容保持不变。`base_url` 为本机 http 地址且端口与 `listen` 相同时，端口随 `--listen` 改变；指向反向代理的地址保持不变：
 ```fish
 alonabot run --data-dir ./data --listen 127.0.0.1:8080
 ```

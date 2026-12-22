@@ -3,6 +3,7 @@ package configschema
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"time"
 )
@@ -147,7 +148,17 @@ func templateProblem(f *Field, value any, path string) *Problem {
 	return nil
 }
 
-// objectProblem 检查已补齐的对象；只有可选 template 允许保持缺失。
+// conditionMet 报告已补齐的 object 是否满足 f 的显示条件；没有条件时返回 true。
+func conditionMet(f *Field, object map[string]any) bool {
+	for _, expected := range f.declaration.Condition {
+		if !reflect.DeepEqual(plainValue(expected.value), object[expected.name]) {
+			return false
+		}
+	}
+	return true
+}
+
+// objectProblem 检查已补齐的对象；只有可选 template 允许保持缺失，显示条件不成立的字段不要求必填。
 func objectProblem(fields []*Field, object map[string]any, path string) *Problem {
 	for _, f := range fields {
 		value, present := object[f.name]
@@ -157,6 +168,11 @@ func objectProblem(fields []*Field, object map[string]any, path string) *Problem
 				continue
 			}
 			return &Problem{joinPath(path, f.name), "missing declared field"}
+		}
+		if f.declaration.Required && !conditionMet(f, object) {
+			optional := *f
+			optional.declaration.Required = false
+			f = &optional
 		}
 		if problem := valueProblem(f, value, joinPath(path, f.name)); problem != nil {
 			return problem
