@@ -192,6 +192,9 @@ type Levels struct {
 // SetGlobal 修改全局级别，立即生效。
 func (l *Levels) SetGlobal(lv slog.Level) { l.global.Set(lv) }
 
+// Global 返回当前全局日志级别。
+func (l *Levels) Global() slog.Level { return l.global.Level() }
+
 // SetSource 为插件或 Adapter 包 id 单独设置级别（可以是 [LevelOff]），立即生效。
 func (l *Levels) SetSource(id string, lv slog.Level) {
 	l.mu.Lock()

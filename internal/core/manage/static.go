@@ -27,7 +27,7 @@ const (
 )
 
 var (
-	errNoWebUI        = errors.New("no enabled WebUI; use alonabot install to install a WebUI component")
+	errNoWebUI        = errors.New("no enabled WebUI; use alonabot plugin install to install a WebUI component")
 	errStaticNotFound = errors.New("static file not found")
 	errStaticSymlink  = errors.New("static path is a symbolic link")
 	errStaticDir      = errors.New("static directory requires a trailing slash")

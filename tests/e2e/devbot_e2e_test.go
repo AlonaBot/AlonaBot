@@ -28,8 +28,8 @@ func TestDevelopmentExample(t *testing.T) {
 	waitDevbotReply(t, c, dir, "/hello", "Hello from devbot!")
 
 	// 1. 通过管理 CLI 启用真实签名包，保留其进程与 Session 的观察依据。
-	c.management(t, dir, "", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
-	c.management(t, dir, "", "enable", "demo")
+	c.management(t, dir, "", "plugin", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
+	c.management(t, dir, "", "plugin", "enable", "demo")
 	installedPID := c.waitActivation("demo").PID
 	installedSession := lastSession(t, c)
 	pageState := installedDemoPageState(t, c, dir)

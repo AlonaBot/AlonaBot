@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"archive/zip"
@@ -20,14 +20,20 @@ import (
 
 const winsockConnectionRefused syscall.Errno = 10061 // Windows 的 WSAECONNREFUSED。
 
-// diagnoseCommand 构造收集并导出 Core 诊断包的命令。
-func diagnoseCommand(code *int) *cobra.Command {
+// newDiagnoseCommand 构造收集并导出 Core 诊断包的根命令。
+func newDiagnoseCommand() *cobra.Command {
 	options := &managementOptions{}
 	var since time.Duration
 	var noLogs, noSettings, noComponents, noRedact bool
 	var output string
-	command := &cobra.Command{Use: "diagnose", Short: "Write a diagnostic zip from Core or a stopped Core data directory", Args: cobra.NoArgs}
-	options.flags(command)
+
+	command := &cobra.Command{
+		Use:     "diagnose",
+		Short:   "Write a diagnostic zip from Core or a stopped Core data directory",
+		GroupID: groupCore,
+		Args:    cobra.NoArgs,
+	}
+	options.bindFlags(command)
 	flags := command.Flags()
 	flags.DurationVar(&since, "since", 24*time.Hour, "include logs from this positive duration")
 	flags.BoolVar(&noLogs, "no-logs", false, "exclude logs")
@@ -46,14 +52,12 @@ func diagnoseCommand(code *int) *cobra.Command {
 		}
 
 		// 2. 确定归档路径与诊断来源。离线版本缺失时记为 (devel)。
-		*code = exitFailure
 		if output == "" {
 			output = "alonabot-diagnostics-" + time.Now().UTC().Format("20060102T150405.000000000Z") + ".zip"
 		}
-
 		client, err := options.client(false)
 		if err != nil {
-			return err
+			return fail(err)
 		}
 		opts := diagnostics.Options{Since: since, Logs: !noLogs, Settings: !noSettings, Components: !noComponents, Redact: !noRedact}
 		version := "(devel)"
@@ -64,10 +68,10 @@ func diagnoseCommand(code *int) *cobra.Command {
 
 		// 3. 归档写完后才输出路径。
 		if err := writeDiagnosticFile(cmd.Context(), output, client, source, opts); err != nil {
-			return err
+			return fail(err)
 		}
 		_, err = fmt.Fprintln(cmd.OutOrStdout(), output)
-		return err
+		return fail(err)
 	}
 	return command
 }

@@ -65,7 +65,7 @@ JSON 包含运行时 OS/架构/Go 版本、系统版本原始输出、Core 与�
 
 ## 首次启动与业务验证
 
-首次启动无 TTY，管理 token 以 0600 权限持久保存在本次数据目录的 `admin_token`；经 `admin-token show` 显式取得凭证后，使用 Cookie/Origin/CSRF 登录及启用组件。安装走真实 CLI Bearer 认证，由 CLI 自动读取所选 `--data-dir` 的凭据。
+首次启动无 TTY，管理 token 以 0600 权限持久保存在本次数据目录的 `admin_token`；经 `admin token show` 显式取得凭证后，使用 Cookie/Origin/CSRF 登录及启用组件。安装走真实 CLI Bearer 认证，由 CLI 自动读取所选 `--data-dir` 的凭据。
 
 程序显式配置受控的 `base_url`，按现有集成测试的方式转发 Host 到实际动态 Listener。管理 token、登录请求和成功登录响应的凭证值以 `output_redacted` 标记遮蔽；数据目录及凭据文件留在临时目录，供故障复现。首次登录后核对 `admin_token` 仍保留。
 

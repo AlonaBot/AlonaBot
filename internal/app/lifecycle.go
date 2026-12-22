@@ -45,6 +45,33 @@ func (c *Core) DevelopmentMode() bool { return c.developmentMode }
 // CanRestart 报告当前启动入口是否接入了 RestartSpec 接管闭环且解析到可执行文件路径。
 func (c *Core) CanRestart() bool { return c.restartSupported && c.executablePath != "" }
 
+// ListenAddr 返回本次 Core 实际监听的 HTTP 地址；未开启 HTTP 监听时返回空串。
+func (c *Core) ListenAddr() string {
+	if c.http == nil {
+		return ""
+	}
+	return c.http.Addr
+}
+
+// ActiveComponentCount 返回当前已激活组件数，exclude 中的内置组件不计入。
+func (c *Core) ActiveComponentCount(exclude ...string) int {
+	if c.assembly == nil || c.assembly.runtime == nil {
+		return 0
+	}
+	return c.assembly.runtime.ActiveCount(exclude...)
+}
+
+// StderrLevel 返回当前 stderr 文本日志生效的最低级别。
+func (c *Core) StderrLevel() slog.Level {
+	if c.stderrLevel != nil {
+		return *c.stderrLevel
+	}
+	if c.logLevel != nil {
+		return *c.logLevel
+	}
+	return c.output.Levels().Global()
+}
+
 // RequestRestart 向主循环投递优雅重启信号，不经过 c.management.Wait 阻塞链。
 func (c *Core) RequestRestart() error {
 	if !c.CanRestart() {

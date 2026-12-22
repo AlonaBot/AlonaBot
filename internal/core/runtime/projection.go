@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
@@ -50,6 +51,22 @@ func (c *Runtime) State(id string) string {
 		return host.StateDegraded.String()
 	}
 	return ""
+}
+
+// ActiveCount 返回当前已激活的组件数量，exclude 指定的组件 ID 不计入。
+func (c *Runtime) ActiveCount(exclude ...string) int {
+	count := 0
+	c.slots.Range(func(key, value any) bool {
+		id, _ := key.(string)
+		if slices.Contains(exclude, id) {
+			return true
+		}
+		if running, ok := value.(*runningComponent); ok && running.view.Load().state() == host.StateActivated.String() {
+			count++
+		}
+		return true
+	})
+	return count
 }
 
 // state 读取宿主状态和传输状态；断链后的运行端仍在等待退出证据。

@@ -53,8 +53,8 @@ func TestConfigApply(t *testing.T) {
 	}
 	dir := t.TempDir()
 	c := startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--args", "SLEEP_MIN_UPTIME=50ms")
-	c.management(t, dir, "", "install", archive, "--yes")
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "install", archive, "--yes")
+	c.management(t, dir, "", "plugin", "enable", id)
 	type snapshot struct {
 		Generation string          `json:"active_generation"`
 		Revision   uint64          `json:"active_revision"`
@@ -147,10 +147,10 @@ func TestConfigApply(t *testing.T) {
 	info("updated", "first", hot.Revision, 1, true)
 	fixtureHTTP(t, c, dir, "DELETE", "/api/v2/plugins/recovery/config/pending")
 	checkRuntimeRevision("after-rejection", "updated")
-	c.management(t, dir, "", "restart", id)
+	c.management(t, dir, "", "plugin", "restart", id)
 	info("updated", "first", hot.Revision, 0, true)
 	checkRuntimeRevision("after-restart", "updated")
-	c.management(t, dir, "", "sleep-policy", id, "100ms")
+	c.management(t, dir, "", "plugin", "sleep", id, "100ms")
 	if status, raw := fixtureHTTP(t, c, dir, "PUT", "/api/v2/core/sleep", `{"mode":"component_idle","idle_timeout":"100ms"}`); status != http.StatusOK {
 		t.Fatalf("enable idle sleep: %d %s", status, raw)
 	}
@@ -171,7 +171,7 @@ func TestConfigApply(t *testing.T) {
 	}
 	info("updated", "first", hot.Revision, 0, true)
 	checkRuntimeRevision("after-wake", "updated")
-	c.management(t, dir, "", "sleep-policy", id, "never")
+	c.management(t, dir, "", "plugin", "sleep", id, "never")
 	stopTestCore(t, c)
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0")
 	c.waitActivation("recovery")
@@ -187,7 +187,7 @@ func TestConfigApply(t *testing.T) {
 	if next := read(); next.Generation == initial.Generation {
 		t.Fatal("restart did not commit a new generation")
 	}
-	c.management(t, dir, "", "rollback", id, initial.Generation, "--yes")
+	c.management(t, dir, "", "plugin", "rollback", id, initial.Generation, "--yes")
 	rolledBack := read()
 	info("initial", "first", rolledBack.Revision, 0, false)
 	checkRuntimeRevision("after-rollback", "initial")

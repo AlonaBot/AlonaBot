@@ -68,7 +68,7 @@ go build -o /tmp/alonabot-release-check ./scripts/release-check
 
 #### 运行条件
 
-`--platforms` 必须包含当前宿主。程序先完成全部静态检查，再在系统临时目录重新解包宿主归档，以独立空 cwd 和 data_dir 无 TTY 启动，不调用源码或构建工具。它通过 `admin-token show` 获取首次 token：Unix 核对文件权限 0600，Windows 核对从受保护 data_dir 继承的实际 DACL 只授予运行账号访问且允许读取。
+`--platforms` 必须包含当前宿主。程序先完成全部静态检查，再在系统临时目录重新解包宿主归档，以独立空 cwd 和 data_dir 无 TTY 启动，不调用源码或构建工具。它通过 `admin token show` 获取首次 token：Unix 核对文件权限 0600，Windows 核对从受保护 data_dir 继承的实际 DACL 只授予运行账号访问且允许读取。
 
 token 只留在内存和候选自身的私密文件中。管理 CLI 使用 Bearer token 文件；本机转发将随机监听端口的 Host/Origin 对齐候选实际 `base_url`。
 

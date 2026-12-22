@@ -158,24 +158,24 @@ func (h *runtimeHost) authenticate() error {
 	if err := checkTokenPermissions(tokenFile); err != nil {
 		return err
 	}
-	command := exec.CommandContext(h.ctx, h.binary, "admin-token", "show", "--data-dir", h.data)
+	command := exec.CommandContext(h.ctx, h.binary, "admin", "token", "show", "--data-dir", h.data)
 	command.Dir, command.Env = h.cwd, runtimeEnvironment()
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	raw, err := command.Output()
 	if err != nil {
-		return fmt.Errorf("admin-token show: %w: %s", err, stderr.String())
+		return fmt.Errorf("admin token show: %w: %s", err, stderr.String())
 	}
 	h.token = strings.TrimSpace(string(raw))
 	if h.token == "" {
-		return errors.New("admin-token show returned an empty token")
+		return errors.New("admin token show returned an empty token")
 	}
 	stored, err := os.ReadFile(tokenFile)
 	if err != nil {
 		return err
 	}
 	if strings.TrimSpace(string(stored)) != h.token {
-		return errors.New("admin-token show differs from the first token file")
+		return errors.New("admin token show differs from the first token file")
 	}
 	return nil
 }

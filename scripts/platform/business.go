@@ -87,7 +87,7 @@ func (r *report) business(ctx context.Context, opt options) (err error) {
 	}
 	defer cli.Close()
 	for _, id := range ids {
-		if err := r.command(ctx, "install_"+id, opt.core, "install", archives[id], "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
+		if err := r.command(ctx, "install_"+id, opt.core, "plugin", "install", archives[id], "--yes", "--admin-url", cli.URL, "--data-dir", r.DataDir); err != nil {
 			return err
 		}
 		if _, err := session.request(ctx, "enable_"+id, http.MethodPost, "/api/v2/packages/enable", map[string]string{"id": id}, http.StatusOK, false); err != nil {
@@ -180,7 +180,7 @@ func (r *report) loginFirstAdministrator(ctx context.Context, core *coreProcess)
 		if runtime.GOOS != "windows" && info.Mode().Perm() != privateFileMode {
 			return fmt.Errorf("first token permissions %v, want %o", info.Mode(), privateFileMode)
 		}
-		argv := []string{core.run.Command[0], "admin-token", "show", "--data-dir", r.DataDir}
+		argv := []string{core.run.Command[0], "admin", "token", "show", "--data-dir", r.DataDir}
 		command := exec.CommandContext(ctx, argv[0], argv[1:]...)
 		command.Dir = r.Directory
 		step.Command, step.Directory = argv, command.Dir
@@ -200,7 +200,7 @@ func (r *report) loginFirstAdministrator(ctx context.Context, core *coreProcess)
 			return err
 		}
 		if token == "" || token != strings.TrimSpace(string(fileToken)) {
-			return errors.New("admin-token show differs from the first token file")
+			return errors.New("admin token show differs from the first token file")
 		}
 		return nil
 	}); err != nil {

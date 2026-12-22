@@ -268,7 +268,7 @@ func (b *builder) Run() error {
 	if options.DataDir == "" {
 		options.DataDir = "data"
 	}
-	var readConsole func(context.Context)
+	var readConsole func(context.Context, *app.Core)
 	if b.console {
 		readConsole = console.Configure(&options)
 	}
@@ -280,7 +280,7 @@ func (b *builder) Run() error {
 		return err
 	}
 	if readConsole != nil {
-		readConsole(ctx)
+		readConsole(ctx, core)
 	}
 	return core.Wait()
 }

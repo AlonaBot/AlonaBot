@@ -75,13 +75,13 @@ func TestManagementFlow(t *testing.T) {
 			t.Fatalf("write business database: %d %s", status, body)
 		}
 	}
-	c.management(t, dir, "", "install", firstPackage, "--yes")
+	c.management(t, dir, "", "plugin", "install", firstPackage, "--yes")
 	installed := findPackage(t, c, dir, id)
 	if installed.Enabled || installed.Active != "" || installed.Version != "1.0.0" || installed.Signed || installed.Source != source {
 		t.Fatalf("installed package: %+v", installed)
 	}
 	configPath := filepath.Join(dir, "plugins", id, "config.json")
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "enable", id)
 	first := findPackage(t, c, dir, id)
 	if !first.Enabled || first.Active == "" || first.State != "Activated" {
 		t.Fatalf("enabled package: %+v", first)
@@ -98,7 +98,7 @@ func TestManagementFlow(t *testing.T) {
 	// 先导入明文，再重载含引用的快照；历史安装缺文件时也能从 Active 补建。
 	for index := range 3 {
 		previous := first.Active
-		c.management(t, dir, "", "reload", id)
+		c.management(t, dir, "", "plugin", "reload", id)
 		first = findPackage(t, c, dir, id)
 		snapshotOperations[first.Active] = struct{ operation, old string }{"reload", previous}
 		session = nextSession(session)
@@ -128,14 +128,14 @@ func TestManagementFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectState("1.0.0", "initial", "41")
-	c.management(t, dir, "", "restart", id)
+	c.management(t, dir, "", "plugin", "restart", id)
 	restarted := findPackage(t, c, dir, id)
 	if restarted.Active != first.Active || restarted.State != "Activated" {
 		t.Fatalf("restart changed generation: %+v", restarted)
 	}
 	session = nextSession(session)
 	expectState("1.0.0", "initial", "41")
-	c.management(t, dir, "", "reload", id)
+	c.management(t, dir, "", "plugin", "reload", id)
 	reloaded := findPackage(t, c, dir, id)
 	if reloaded.Active == first.Active || reloaded.State != "Activated" {
 		t.Fatalf("reload did not commit a new generation: %+v", reloaded)
@@ -147,7 +147,7 @@ func TestManagementFlow(t *testing.T) {
 	}
 
 	// 3. 更新真实程序版本，pin 拒绝候选时保留运行者，解除后同一候选正常提交。
-	c.management(t, dir, "", "update", id, "--archive", secondPackage, "--yes")
+	c.management(t, dir, "", "plugin", "update", id, "--archive", secondPackage, "--yes")
 	updated := findPackage(t, c, dir, id)
 	if updated.Active == reloaded.Active || updated.Version != "2.0.0" || updated.State != "Activated" {
 		t.Fatalf("updated package: %+v", updated)
@@ -184,11 +184,11 @@ func TestManagementFlow(t *testing.T) {
 	c = startEmptyCore(t, dir, "--listen", "127.0.0.1:0", "--log-format", "json")
 	session = nextSession(session)
 	expectState("2.0.0", "reloaded", "41")
-	c.management(t, dir, "", "pin", id, "2.0.0")
+	c.management(t, dir, "", "plugin", "pin", id, "2.0.0")
 	if pinned := findPackage(t, c, dir, id); pinned.Pin != "2.0.0" {
 		t.Fatalf("pin was not saved: %+v", pinned)
 	}
-	output := managementFailure(t, c, dir, "update", id, "--archive", thirdPackage, "--yes")
+	output := managementFailure(t, c, dir, "plugin", "update", id, "--archive", thirdPackage, "--yes")
 	if !strings.Contains(output, "candidate version does not match pin: 2.0.0") {
 		t.Fatalf("unexpected pinned update failure: %s", output)
 	}
@@ -196,8 +196,8 @@ func TestManagementFlow(t *testing.T) {
 		t.Fatalf("pinned update changed running package: %+v", rejected)
 	}
 	expectState("2.0.0", "reloaded", "41")
-	c.management(t, dir, "", "pin", id)
-	c.management(t, dir, "", "update", id, "--archive", thirdPackage, "--yes")
+	c.management(t, dir, "", "plugin", "pin", id)
+	c.management(t, dir, "", "plugin", "update", id, "--archive", thirdPackage, "--yes")
 	unpinned := findPackage(t, c, dir, id)
 	if unpinned.Pin != "" || unpinned.Active == updated.Active || unpinned.Version != "3.0.0" || unpinned.State != "Activated" {
 		t.Fatalf("unpinned update: %+v", unpinned)
@@ -207,19 +207,19 @@ func TestManagementFlow(t *testing.T) {
 	writeValue("99")
 
 	// 4. 缺省卸载和同来源重装沿用原代次、配置与业务写入。
-	c.management(t, dir, "", "disable", id)
+	c.management(t, dir, "", "plugin", "disable", id)
 	if disabled := findPackage(t, c, dir, id); disabled.Enabled || disabled.Active != unpinned.Active || disabled.State != "Stopped" {
 		t.Fatalf("disabled package: %+v", disabled)
 	}
-	c.management(t, dir, "", "uninstall", id, "--yes")
+	c.management(t, dir, "", "plugin", "uninstall", id, "--yes")
 	if removed := findPackage(t, c, dir, id); !removed.Uninstalled || removed.Enabled || removed.Active != unpinned.Active {
 		t.Fatalf("uninstalled package: %+v", removed)
 	}
-	c.management(t, dir, "", "install", thirdPackage, "--yes")
+	c.management(t, dir, "", "plugin", "install", thirdPackage, "--yes")
 	if reinstalled := findPackage(t, c, dir, id); reinstalled.Uninstalled || reinstalled.Enabled || reinstalled.Active != unpinned.Active || reinstalled.Source != source {
 		t.Fatalf("reinstalled package: %+v", reinstalled)
 	}
-	c.management(t, dir, "", "enable", id)
+	c.management(t, dir, "", "plugin", "enable", id)
 	session = nextSession(session)
 	expectState("3.0.0", "reloaded", "99")
 
@@ -247,7 +247,7 @@ func TestManagementFlow(t *testing.T) {
 	if selected == "" {
 		t.Fatalf("rollback source was not retained: %s", raw)
 	}
-	c.management(t, dir, "", "rollback", id, selected, "--yes")
+	c.management(t, dir, "", "plugin", "rollback", id, selected, "--yes")
 	rolled := findPackage(t, c, dir, id)
 	if rolled.Active == selected || rolled.Active == unpinned.Active || rolled.Version != "2.0.0" || !rolled.Enabled || rolled.State != "Activated" {
 		t.Fatalf("rollback package: %+v", rolled)

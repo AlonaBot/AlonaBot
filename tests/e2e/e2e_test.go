@@ -94,8 +94,8 @@ func startCoreWithToken(t *testing.T, dataDir, token string, extra ...string) *c
 	t.Helper()
 	c := startEmptyCore(t, dataDir, extra...)
 	if _, err := os.Stat(filepath.Join(dataDir, "packages", "demo")); errors.Is(err, os.ErrNotExist) {
-		c.management(t, dataDir, token, "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
-		c.management(t, dataDir, token, "enable", "demo")
+		c.management(t, dataDir, token, "plugin", "install", filepath.Join(binDir, "demo-package", "package.tar.gz"), "--yes")
+		c.management(t, dataDir, token, "plugin", "enable", "demo")
 	}
 	return c
 }
@@ -453,7 +453,7 @@ func TestAdminTokenOffline(t *testing.T) {
 	dir := t.TempDir()
 	previous := ""
 	for _, action := range []string{"init", "reset"} {
-		output, err := exec.Command(filepath.Join(binDir, "alonabot"), "admin-token", action, "--data-dir", dir).CombinedOutput()
+		output, err := exec.Command(filepath.Join(binDir, "alonabot"), "admin", "token", action, "--data-dir", dir).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v %s", action, err, output)
 		}
@@ -478,10 +478,10 @@ func TestAdminTokenResetWhileCoreRunning(t *testing.T) {
 	var command *exec.Cmd
 	if runtime.GOOS == "linux" {
 		// util-linux script 接受单个 shell 命令，用环境传参以保留路径原文。
-		command = exec.Command("script", "-q", "-e", "-c", `exec "$ALONABOT_TEST_BINARY" admin-token reset --data-dir "$ALONABOT_TEST_DATA_DIR"`, os.DevNull)
+		command = exec.Command("script", "-q", "-e", "-c", `exec "$ALONABOT_TEST_BINARY" admin token reset --data-dir "$ALONABOT_TEST_DATA_DIR"`, os.DevNull)
 		command.Env = append(os.Environ(), "ALONABOT_TEST_BINARY="+binary, "ALONABOT_TEST_DATA_DIR="+dir)
 	} else {
-		command = exec.Command("script", "-q", os.DevNull, binary, "admin-token", "reset", "--data-dir", dir)
+		command = exec.Command("script", "-q", os.DevNull, binary, "admin", "token", "reset", "--data-dir", dir)
 	}
 	output, err := command.CombinedOutput()
 	if err == nil || command.ProcessState.ExitCode() != exitFailure || !strings.Contains(string(output), database.ErrDataDirLocked.Error()) || !strings.Contains(string(output), "stop Core") {
@@ -736,7 +736,7 @@ func TestFirstAdminToken(t *testing.T) {
 	}
 
 	binary := filepath.Join(binDir, "alonabot")
-	command := exec.Command(binary, "admin-token", "show", "--data-dir", dir)
+	command := exec.Command(binary, "admin", "token", "show", "--data-dir", dir)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	output, err := command.Output()
@@ -774,7 +774,7 @@ func TestFirstAdminToken(t *testing.T) {
 		t.Fatalf("first token file after login: %v", err)
 	}
 
-	command = exec.Command(binary, "admin-token", "show", "--data-dir", dir)
+	command = exec.Command(binary, "admin", "token", "show", "--data-dir", dir)
 	output, err = command.CombinedOutput()
 	if err != nil || strings.TrimSpace(string(output)) != token {
 		t.Fatalf("show after login: err=%v output=%s", err, output)
