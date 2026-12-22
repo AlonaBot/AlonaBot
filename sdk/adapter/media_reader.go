@@ -26,7 +26,7 @@ import (
 //
 // See [Send messages].
 //
-// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter#send-messages-segment-chain-or-plan
+// [Send messages]: https://alonabot.github.io/en/docs/develop/adapter-messaging#send-messages-segment-chain-or-plan
 func (c *Context) OpenMedia(ctx context.Context, token string) (io.ReadCloser, error) {
 	return OpenMedia(ctx, c.Core, token)
 }

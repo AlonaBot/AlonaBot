@@ -40,7 +40,7 @@ type AccountDefinition[P, R any] struct{ Definition[P, R] }
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
 	return ChatDefinition[P, R]{newDefinition[P, R](ns, ScopeChat)}
 }
@@ -55,7 +55,7 @@ func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func Account[P, R any](ns adapter.Namespace) AccountDefinition[P, R] {
 	return AccountDefinition[P, R]{newDefinition[P, R](ns, ScopeAccount)}
 }
@@ -171,7 +171,7 @@ func (d AccountDefinition[P, R]) Effect(effect tool.Effect) AccountDefinition[P,
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R, error)) {
 	return d, d.Call
 }
@@ -186,7 +186,7 @@ func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) Export() (AccountDefinition[P, R], func(Caller, P) (R, error)) {
 	return d, d.Call
 }
@@ -202,7 +202,7 @@ func (d AccountDefinition[P, R]) Export() (AccountDefinition[P, R], func(Caller,
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Context, adapter.ChatTarget, P) (R, error)) adapter.ActionBinding[I] {
 	if fn == nil {
 		return d.HandleResult[I](nil)
@@ -224,7 +224,7 @@ func (d ChatDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Cont
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.Context, P) (R, error)) adapter.ActionBinding[I] {
 	if fn == nil {
 		return d.HandleResult[I](nil)
@@ -245,7 +245,7 @@ func (d AccountDefinition[P, R]) Handle[I adapter.Instance](fn func(I, context.C
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d ChatDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, context.Context, adapter.ChatTarget, P) (*Result[R], error)) adapter.ActionBinding[I] {
 	return registry.BindAction(d.Declaration(), fn == nil, func(i I, ctx context.Context, sid string, p P) (*Result[R], error) {
 		target, err := adapter.ParseChatTarget(sid)
@@ -266,7 +266,7 @@ func (d ChatDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, contex
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d AccountDefinition[P, R]) HandleResult[I adapter.Instance](fn func(I, context.Context, P) (*Result[R], error)) adapter.ActionBinding[I] {
 	return registry.BindAction(d.Declaration(), fn == nil, func(i I, ctx context.Context, _ string, p P) (*Result[R], error) {
 		return fn(i, ctx, p)

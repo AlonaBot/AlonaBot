@@ -114,7 +114,7 @@ func (r *Registry[I]) AdapterID() string { return r.descriptor.AdapterID }
 //
 // See [Declare message formats].
 //
-// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
 func (r *Registry[I]) Messages(bindings ...message.Registration) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -176,7 +176,7 @@ func (r *Registry[I]) WithCheck(check func(I, context.Context, string, message.C
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (r *Registry[I]) Actions(bindings ...ActionBinding[I]) *Registry[I] {
 	r.mu.Lock()
 	defer r.mu.Unlock()

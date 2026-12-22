@@ -234,7 +234,7 @@ func (c callContext) T(key string, args ...any) string { return c.call.T(key, ar
 //
 // See [Send to another session].
 //
-// [Send to another session]: https://alonabot.github.io/en/docs/advanced/media#send-to-another-session
+// [Send to another session]: https://alonabot.github.io/en/docs/advanced/messaging#send-to-another-session
 func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Options) (*message.SendResult, error) {
 	options, err := sendOptions(opts)
 	if err != nil {
@@ -263,7 +263,7 @@ func (c messageContext) SendTo(sid string, m message.Content, opts ...sendapi.Op
 //
 // See [Edit and delete].
 //
-// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/media#edit-and-delete
+// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/messaging#edit-and-delete
 func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult, error) {
 	return c.call.Edit(ref, m)
 }
@@ -278,7 +278,7 @@ func (c messageContext) Edit(ref string, m message.Content) (*message.SendResult
 //
 // See [Edit and delete].
 //
-// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/media#edit-and-delete
+// [Edit and delete]: https://alonabot.github.io/en/docs/advanced/messaging#edit-and-delete
 func (c messageContext) Delete(refs ...string) (*message.DeleteResult, error) {
 	return c.call.Delete(refs...)
 }
@@ -375,7 +375,7 @@ func sendOptions(opts []sendapi.Options) (registry.SendOptions, error) {
 //
 // See [Streaming replies].
 //
-// [Streaming replies]: https://alonabot.github.io/en/docs/advanced/media#streaming
+// [Streaming replies]: https://alonabot.github.io/en/docs/advanced/messaging#streaming
 func (c conversationContext) Stream(next func(context.Context) (string, error)) ([]message.StreamMessage, error) {
 	return c.call.Stream(next)
 }

@@ -10,7 +10,7 @@ type CommandMenuItem = adapterhost.CommandMenuItem
 //
 // See [Platform command menus].
 //
-// [Platform command menus]: https://alonabot.github.io/en/docs/develop/adapter#platform-command-menus
+// [Platform command menus]: https://alonabot.github.io/en/docs/develop/adapter-messaging#platform-command-menus
 type CommandSynchronizer = adapterhost.CommandSynchronizer
 
 // CommandMenuConfig reports whether Core syncs menus and whether leaving automatic mode clears them.
@@ -33,5 +33,5 @@ type CommandMenu = adapterhost.CommandMenu
 //
 // See [Platform command menus].
 //
-// [Platform command menus]: https://alonabot.github.io/en/docs/develop/adapter#platform-command-menus
+// [Platform command menus]: https://alonabot.github.io/en/docs/develop/adapter-messaging#platform-command-menus
 type CommandMenuController = adapterhost.CommandMenuController

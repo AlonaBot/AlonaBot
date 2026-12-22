@@ -2,7 +2,7 @@
 //
 // See [Dynamic options].
 //
-// [Dynamic options]: https://alonabot.github.io/en/docs/reference/config-schema#dynamic-options
+// [Dynamic options]: https://alonabot.github.io/en/docs/advanced/config#dynamic-options
 package options
 
 // Query searches for options or retrieves options by their stored Values.

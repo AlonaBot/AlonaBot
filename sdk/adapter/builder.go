@@ -87,7 +87,7 @@ func (b *Builder[I]) Use(modules ...func(*Registry[I])) *Builder[I] {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (b *Builder[I]) Actions(bindings ...ActionBinding[I]) *Builder[I] {
 	b.registry.Actions(bindings...)
 	return b
@@ -102,7 +102,7 @@ func (b *Builder[I]) Actions(bindings ...ActionBinding[I]) *Builder[I] {
 //
 // See [Declare message formats].
 //
-// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
 func (b *Builder[I]) Messages(bindings ...message.Registration) *Builder[I] {
 	b.registry.Messages(bindings...)
 	return b
@@ -116,7 +116,7 @@ func (b *Builder[I]) Messages(bindings ...message.Registration) *Builder[I] {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (b *Builder[I]) Events(definitions ...EventDefinition) *Builder[I] {
 	b.registry.Events(definitions...)
 	return b
@@ -130,7 +130,7 @@ func (b *Builder[I]) Events(definitions ...EventDefinition) *Builder[I] {
 //
 // See [Platform permissions].
 //
-// [Platform permissions]: https://alonabot.github.io/en/docs/develop/adapter#platform-permissions
+// [Platform permissions]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-permissions
 func (b *Builder[I]) Permissions(definitions ...PermissionDefinition) *Builder[I] {
 	b.registry.Permissions(definitions...)
 	return b

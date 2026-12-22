@@ -38,7 +38,7 @@ import (
 //
 // See [Dynamic options].
 //
-// [Dynamic options]: https://alonabot.github.io/en/docs/reference/config-schema#dynamic-options
+// [Dynamic options]: https://alonabot.github.io/en/docs/advanced/config#dynamic-options
 func (p *Plugin) ConfigOptions(name string, fn func(context.Context, options.Query) (options.Page, error)) {
 	registerConfigOptions(&p.scope, name, fn)
 }

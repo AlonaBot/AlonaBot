@@ -117,7 +117,7 @@ func List(ctx context.Context) ([]Info, error) {
 //
 // See [Call tools from a plugin].
 //
-// [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/services#call-tools-from-a-plugin
+// [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/tools#call-tools-from-a-plugin
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.RawMessage, error) {
 	result := &pb.ToolInvokeResponse{}
 	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, result)
@@ -155,7 +155,7 @@ func Authorize(ctx context.Context, operation, summary string, effect Effect) er
 //
 // See [Require interactive confirmation].
 //
-// [Require interactive confirmation]: https://alonabot.github.io/en/docs/advanced/services#require-interactive-confirmation
+// [Require interactive confirmation]: https://alonabot.github.io/en/docs/advanced/tools#require-interactive-confirmation
 func RequireConfirmation(ctx context.Context, operation, summary string, effect Effect) error {
 	if effect < Unspecified || effect > Destructive {
 		return errcode.InvalidArgument.Errorf("unknown tool effect %d", effect)

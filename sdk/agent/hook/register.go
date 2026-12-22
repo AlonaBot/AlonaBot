@@ -100,7 +100,7 @@ func AfterRun(id string) rpc.Method[RunOutcome, Observed] {
 //
 // Register with a stable, nonempty id. See [AI Hook].
 //
-// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
 func BeforeCompact(id string) rpc.Method[CompactInput, CompactPatch] {
 	return rpc.JSON[CompactInput, CompactPatch](localTarget("agent.hook.beforecompact", id))
 }
@@ -114,7 +114,7 @@ func BeforeCompact(id string) rpc.Method[CompactInput, CompactPatch] {
 //
 // Register with a stable, nonempty id. See [AI Hook].
 //
-// [AI Hook]: https://alonabot.github.io/en/docs/advanced/hooks#ai-hook
+// [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
 func AfterCompact(id string) rpc.Method[CompactOutcome, Observed] {
 	return rpc.JSON[CompactOutcome, Observed](localTarget("agent.hook.aftercompact", id))
 }

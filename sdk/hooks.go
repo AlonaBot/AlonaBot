@@ -70,7 +70,7 @@ func (r *hookRoute) touch() {
 //
 // See [Before sending].
 //
-// [Before sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-sending-beforesend
+// [Before sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-and-after-sending-beforesend-and-aftersend
 func (p *Plugin) BeforeSend() *BeforeSendBuilder {
 	return &BeforeSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_BEFORE_SEND, nil)}
 }
@@ -151,7 +151,7 @@ func (b *BeforeSendBuilder) Handle(h func(c *BeforeSendContext, to string, m mes
 //
 // See [After sending].
 //
-// [After sending]: https://alonabot.github.io/en/docs/advanced/hooks#after-sending-aftersend
+// [After sending]: https://alonabot.github.io/en/docs/advanced/hooks#before-and-after-sending-beforesend-and-aftersend
 func (p *Plugin) AfterSend() *AfterSendBuilder {
 	return &AfterSendBuilder{route: p.scope.addHook("", pb.HookPhase_HOOK_PHASE_AFTER_SEND, nil)}
 }

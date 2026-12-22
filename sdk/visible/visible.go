@@ -3,7 +3,7 @@
 //
 // See [Register an AI tool].
 //
-// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/services#register-an-ai-tool
+// [Register an AI tool]: https://alonabot.github.io/en/docs/advanced/tools#register-an-ai-tool
 package visible
 
 import (

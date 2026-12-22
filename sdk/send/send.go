@@ -3,7 +3,7 @@
 //
 // See [Send to another session].
 //
-// [Send to another session]: https://alonabot.github.io/en/docs/advanced/media#send-to-another-session
+// [Send to another session]: https://alonabot.github.io/en/docs/advanced/messaging#send-to-another-session
 package send
 
 import (

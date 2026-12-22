@@ -73,7 +73,7 @@ func (d Definition[P, R]) EncodeParams(params P) (json.RawMessage, error) {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 	result, err := d.CallRaw(caller, params)
 	if result == nil {
@@ -100,7 +100,7 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 //
 // See [Declare and discover an action].
 //
-// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter#declare-and-discover-an-action
+// [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func (d Definition[P, R]) CallRaw(caller Caller, params P) (*Result[R], error) {
 	raw, callErr := d.callRaw(caller, params)
 	if len(raw) == 0 {

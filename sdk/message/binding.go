@@ -52,7 +52,7 @@ func (b FormatRegistration) MessageRegistration() (FormatBinding, error) {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (d Definition[T]) Directions(inbound, outbound bool) FormatRegistration {
 	format, err := d.Descriptor()
 	return FormatRegistration{binding: FormatBinding{Format: format, Inbound: inbound, Outbound: outbound}, err: err}
@@ -70,7 +70,7 @@ func (d Definition[T]) Directions(inbound, outbound bool) FormatRegistration {
 //
 // See [Declare message formats].
 //
-// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter#declare-message-formats
+// [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
 func (d Definition[T]) Handle[I any](sender func(I, context.Context, string, T) (*SendResult, *errcode.Error)) FormatRegistration {
 	binding := d.Directions(false, true)
 	binding.binding.InstanceType = reflect.TypeFor[I]()

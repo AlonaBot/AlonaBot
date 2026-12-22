@@ -40,7 +40,7 @@ const (
 // registered paths start at the mount root, such as /ws/<instance> for OneBot 11
 // and /webhook/<instance> for QQ.
 //
-// See https://alonabot.github.io/en/docs/advanced/http#urls-and-authentication.
+// See https://alonabot.github.io/en/docs/advanced/http#urls-authentication-and-admin-grants.
 func (b *Bot) Handler(token string) http.Handler {
 	api := []registry.HTTPRoute{
 		{Method: http.MethodPost, Path: botSendPath, Handler: http.HandlerFunc(b.httpSend)},

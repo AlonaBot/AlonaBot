@@ -30,7 +30,7 @@ type nativeDecoder[T, N any] struct {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (d Definition[T]) Encode[N any](encode func(T) ([]N, error)) CodecBinding[T, N] {
 	b := CodecBinding[T, N]{definition: d, encoder: encode}
 	if encode == nil {
@@ -49,7 +49,7 @@ func (d Definition[T]) Encode[N any](encode func(T) ([]N, error)) CodecBinding[T
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func (d Definition[T]) DecodeFrom[N any](key string, decode func(N) ([]T, error)) CodecBinding[T, N] {
 	return CodecBinding[T, N]{definition: d}.DecodeFrom(key, decode)
 }
@@ -160,7 +160,7 @@ type Codec[N any] struct {
 //
 // See [Platform-specific events and segments].
 //
-// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter#platform-specific-events-and-segments
+// [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
 func NewCodec[N any](key func(N) string) *Codec[N] {
 	return &Codec[N]{key: key, decoders: make(map[string]func(N) (Chain, error)), encoders: make(map[FormatKey]func(Segment) ([]N, error))}
 }
