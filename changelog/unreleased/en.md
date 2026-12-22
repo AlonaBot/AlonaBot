@@ -2,6 +2,7 @@
 
 ### Added
 
+- Plugin authors can use `sdk/llm` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - Plugin authors can describe tool parameters with `jsonschema` and restrict values with tags such as `enum:"add,patch,remove"`. Rebuild with the updated CLI or, for ordinary Go builds, the updated SDK. The tool definition includes both tags' effects, and calls with unlisted values are rejected before the handler runs.
 - Core now exposes live task management under the authenticated management API: `GET /api/v2/execution/tasks`, task cancellation, and tool-confirmation decisions. Core queries and cancels tasks through the official Agent's internal JSON RPC, shares one atomic state with platform confirmation buttons, and records administrator audit results.
 - Core accepts execution records from the official Agent and exposes details to administrators by `trace_id`. Administrators can use `GET/PUT /api/v2/logs/execution-settings` to control capture by group and set separate retention periods for execution records, content and media previews. Model usage persists separately; `GET /api/v2/usage` reports it by time, user, chat, plugin, provider and model. The official Agent can query the requesting user’s own usage. SDK `llm.Response` and `agent.RunResult` now include optional reasoning and cache read/write token counts.
@@ -16,9 +17,11 @@
 - Path commands can register `AvailableWhen` to check live state when listed and again before execution. Automatic platform menus omit these commands, and the management API returns `dynamic_availability` for each command in the policy response.
 - `llm.Request` adds `Fallback`. When a plugin sets `Model`, a compatible Agent calls only that model unless `Fallback` is true. An empty `Model` still uses the fallback chain. The field also applies to `agent.Run`.
 - Unary RPC handlers can call `RPCContext.Continue` to return immediately and finish the work in a callback. The callback keeps the caller's trusted identity, so tool calls, authorization, confirmation and sends inside it behave as they would in the original call. Calls without a chat, such as those from scheduled tasks, can also continue, but the callback cannot reply to a default chat or `Wait`, and tools that need user permission or confirmation are refused. Services that deliver results asynchronously should agree with callers on who sends the final message.
+- Administrators can turn on direct secret reveal (`direct_secret_reveal` in `core_config.json`, off by default) to read saved secrets without submitting the admin token each time. Turning it on requires the token once. Saved values in account configuration and the render service token can now be read back through the management API. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 
 ### Changed
 
+- `GET /api/v2/logs/query` accepts repeated `root_category` parameters. For example, `root_category=event&root_category=command` returns both event and command calls and leaves out ungrouped logs. Passing a single value works as before. ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
 - Breaking: replace `FromAdapters` with `rule.FromAdapterIDs` and `WithCapabilities` with instance methods and format policies. Use typed `Segment`, `Call` and `CallRaw` instead of `message.Extension` and `CallAction`.
 - **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.
@@ -28,3 +31,5 @@
 ### Fixed
 
 - You can install or update components from source even after reaching the anonymous GitHub API rate limit. Core downloads the source archive directly. If a branch and a tag share a non-SemVer name, set `Ref` to `refs/heads/<name>` or `refs/tags/<name>`. ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
+- Saving plugin configuration now reports empty secrets the same way as reading it. Previously, any blank secret made the WebUI report a false conflict and leave the change pending. ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
+- `GET /api/v2/execution/tasks` now returns the task `trace_id`. The field was always empty, so the admin console could not match a running task to its confirmation requests and trace, and canceling a task there left no entry in the trace. ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))

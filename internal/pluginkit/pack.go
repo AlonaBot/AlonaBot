@@ -52,6 +52,14 @@ func PackTargets(ctx context.Context, options generate.Options, targets []manife
 func packTargets(ctx context.Context, options generate.Options, targets []manifest.Platform, outDir string) (archives []string, err error) {
 	options.CGOEnabled = "0"
 	options.RequireAdapterConstructor = true
+	// Go 对同一目标只采用最后一组 -ldflags。保留 GOFLAGS 中的链接选项，显式构建参数也优先于打包默认值。
+	goFlags, err := goCommand(ctx, options.Toolchain, options.Dir, "env", "GOFLAGS")
+	if err != nil {
+		return nil, err
+	}
+	if !bytes.Contains(goFlags, []byte("-ldflags")) {
+		options.BuildFlags = append([]string{"-ldflags=-s"}, options.BuildFlags...)
+	}
 	if outDir == "" {
 		outDir = filepath.Join(options.Dir, "bin")
 	}

@@ -52,3 +52,19 @@ func (f *File) RenderSettings() (enabled bool, endpoint, token string) {
 	}
 	return f.current.renderEnabled, f.current.renderEndpoint, token
 }
+
+// RenderTokenSource 返回设置文件中的凭据原文，环境变量引用不展开；未设置时返回空串。
+func (f *File) RenderTokenSource() (string, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	index := f.document.root.index("render")
+	if index < 0 {
+		return "", nil
+	}
+	render := f.document.root.members[index].value
+	index = render.index("token")
+	if index < 0 {
+		return "", nil
+	}
+	return render.members[index].value.text()
+}
