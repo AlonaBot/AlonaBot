@@ -22,7 +22,7 @@ func serviceCodecs(importer types.Importer) ([]serviceCodec, error) {
 	return codecs, nil
 }
 
-// describeType 从 go/types 读取公共推导器需要的类型信息，整数尺寸来自目标平台。
+// describeType 从 go/types 读取公共推导器需要的类型信息，数值位宽来自目标平台。
 func (b *serviceBuilder) describeType(typ types.Type) payloadschema.Type[types.Type] {
 	typ = types.Unalias(typ)
 	out := payloadschema.Type[types.Type]{Codec: b.codec(typ)}
@@ -43,7 +43,7 @@ func (b *serviceBuilder) describeType(typ types.Type) payloadschema.Type[types.T
 		case value.Info()&types.IsInteger != 0:
 			out.Kind, out.Bits = reflect.Int, int(b.sizes.Sizeof(typ)*8)
 		case value.Info()&types.IsFloat != 0:
-			out.Kind = reflect.Float64
+			out.Kind, out.Bits = reflect.Float64, int(b.sizes.Sizeof(typ)*8)
 		}
 	case *types.Pointer:
 		out.Kind, out.Element = reflect.Pointer, types.Unalias(value.Elem())

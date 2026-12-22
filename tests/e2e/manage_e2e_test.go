@@ -1019,8 +1019,20 @@ func TestManagementLifecycle(t *testing.T) {
 			for _, item := range out.Tools {
 				if item.Name == "commands/read" {
 					found = true
-					if item.Policy != policy || item.Description != "Fixture tool" || !json.Valid(item.InputSchema) || item.Effect != 1 {
+					if item.Policy != policy || item.Description != "Fixture tool" || item.Effect != 1 {
 						t.Fatalf("tool metadata: %+v", item)
+					}
+					var schema struct {
+						Properties map[string]struct {
+							Description string
+							Enum        []string
+						}
+					}
+					if err := json.Unmarshal(item.InputSchema, &schema); err != nil {
+						t.Fatal(err)
+					}
+					if op := schema.Properties["op"]; op.Description != "Operation" || !slices.Equal(op.Enum, []string{"add", "patch", "remove"}) {
+						t.Fatalf("tool input schema: %s", item.InputSchema)
 					}
 				}
 			}
@@ -1032,6 +1044,9 @@ func TestManagementLifecycle(t *testing.T) {
 		// 2. 两个会话共享全局 confirm，分别覆盖 allow 与 deny，核对真实执行次数。
 		checkList("one", "allow", 4)
 		checkList("two", "", 3)
+		deliver("one", "invalid")
+		waitResult("ERROR_CODE_INVALID_ARGUMENT")
+		checkCalls(0)
 		deliver("one", "invoke")
 		if out := waitResult("ERROR_CODE_UNSPECIFIED"); out.Result != "{}" {
 			t.Fatalf("invoke result: %s", out.Result)
@@ -1593,7 +1608,7 @@ import (
  "github.com/AlonaBot/AlonaBot/sdk/send"
  "github.com/AlonaBot/AlonaBot/sdk/tool"
 )
-type toolArguments struct{}
+type toolArguments struct { Op string ` + "`json:\"op,omitempty\" jsonschema:\"Operation\" enum:\"add,patch,remove\"`" + ` }
 type argumentsAlias = toolArguments
 // register 将声明转发到另一个包的注册入口。
 func register[In,Out any](owner *sdk.Plugin, name string, effect tool.Effect, fn func(*sdk.ToolContext, In)(Out,error)) { registertool.Register(owner,name,effect,fn) }
@@ -1647,7 +1662,13 @@ func New()*sdk.Plugin{
  p:=sdk.NewPlugin();var mu sync.Mutex;results:=[]toolResult{}
  p.Command("tools").Handle(func(c *sdk.CommandContext,args struct{Action string})error{
   var out toolResult;var err error
-  switch args.Action {case "list":out.Tools,err=tool.List(c);case "invoke":var result json.RawMessage;result,err=tool.Invoke(c,"commands/read",json.RawMessage("{}"));out.Result=string(result)}
+  switch args.Action {
+  case "list":out.Tools,err=tool.List(c)
+  case "invoke","invalid":
+   input:=json.RawMessage("{\"op\":\"add\"}")
+   if args.Action=="invalid" {input=json.RawMessage("{\"op\":\"other\"}")}
+   result,callErr:=tool.Invoke(c,"commands/read",input);out.Result,err=string(result),callErr
+  }
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
  })

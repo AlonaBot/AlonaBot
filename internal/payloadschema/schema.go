@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,7 +17,13 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 )
 
-const draft = "https://json-schema.org/draft/2020-12/schema"
+const (
+	draft = "https://json-schema.org/draft/2020-12/schema"
+	// descriptionTag 是插件作者写字段说明的结构体标签，与 google/jsonschema-go 读取的标签同名。
+	descriptionTag = "jsonschema"
+	// enumTag 是插件作者写可选值的结构体标签，值以逗号分隔。
+	enumTag = "enum"
+)
 
 // Type 保存当前类型的 JSON 属性，容器和字段保留类型身份以检查递归。
 type Type[T comparable] struct {
@@ -197,9 +204,18 @@ func (b *builder[T]) structure(fields []Field[T]) *jsonschema.Schema {
 			continue
 		}
 
-		// 3. 写入单独字段并记录是否必填。
+		// 3. 字段说明和可选值只作用于当前属性。
 		if name == "" {
 			name = field.Name
+		}
+		child.Description = field.Tag.Get(descriptionTag)
+		if tag, ok := field.Tag.Lookup(enumTag); ok {
+			values, err := enumValues(tag, t.Kind, t.Bits)
+			if err != nil {
+				b.diagnostic(field.Position, fmt.Sprintf("invalid enum for field %s: %v", field.Name, err))
+				continue
+			}
+			child.Enum = values
 		}
 		b.property(schema, name, child, field.Position)
 		if !slices.Contains(opts, "omitempty") && !slices.Contains(opts, "omitzero") {
@@ -207,6 +223,46 @@ func (b *builder[T]) structure(fields []Field[T]) *jsonschema.Schema {
 		}
 	}
 	return schema
+}
+
+// enumValues 按字段位宽解析逗号分隔的标量，拒绝空项和 JSON 无法表示的非有限数。
+func enumValues(tag string, kind reflect.Kind, bits int) ([]any, error) {
+	var values []any
+	for part := range strings.SplitSeq(tag, ",") {
+		text := strings.TrimSpace(part)
+		if text == "" {
+			return nil, errors.New("empty enum value")
+		}
+		var value any
+		var err error
+		switch kind {
+		case reflect.String:
+			value = text
+		case reflect.Bool:
+			value, err = strconv.ParseBool(text)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			value, err = strconv.ParseInt(text, 10, bits)
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+			value, err = strconv.ParseUint(text, 10, bits)
+		case reflect.Float32, reflect.Float64:
+			var number float64
+			number, err = strconv.ParseFloat(text, bits)
+			if err == nil && (math.IsNaN(number) || math.IsInf(number, 0)) {
+				return nil, fmt.Errorf("non-finite enum value %q", text)
+			}
+			value = number
+			if bits == 32 {
+				value = float32(number)
+			}
+		default:
+			return nil, fmt.Errorf("unsupported enum type %s", kind)
+		}
+		if err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, nil
 }
 
 // property 保留声明顺序，并在名称冲突时保留第一个字段和诊断。
@@ -272,7 +328,7 @@ func Reflect(typ reflect.Type) (*Schema, error) {
 func describeReflect(t reflect.Type) Type[reflect.Type] {
 	out := Type[reflect.Type]{Package: t.PkgPath(), Name: t.Name(), Kind: t.Kind(), Codec: reflectCodec(t)}
 	switch t.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr, reflect.Float32, reflect.Float64:
 		out.Bits = t.Bits()
 	case reflect.Map:
 		out.StringKey = t.Key().Kind() == reflect.String

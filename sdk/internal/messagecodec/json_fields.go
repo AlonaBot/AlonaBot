@@ -8,6 +8,9 @@ import (
 	"unicode"
 )
 
+// descriptionTag is the field description tag that google/jsonschema-go reads when inferring schemas.
+const descriptionTag = "jsonschema"
+
 // jsonField records a candidate field's original path, tag precedence and ambiguity count.
 type jsonField struct {
 	field  reflect.StructField
@@ -61,8 +64,8 @@ func jsonFields(t reflect.Type) []reflect.StructField {
 				options += ",omitempty"
 			}
 			field.Tag = reflect.StructTag("json:" + strconv.Quote(name+","+options))
-			if description, ok := current.Field(i).Tag.Lookup("jsonschema"); ok {
-				field.Tag += reflect.StructTag(" jsonschema:" + strconv.Quote(description))
+			if description, ok := current.Field(i).Tag.Lookup(descriptionTag); ok {
+				field.Tag += reflect.StructTag(" " + descriptionTag + ":" + strconv.Quote(description))
 			}
 
 			previous, exists := selected[name]
