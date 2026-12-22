@@ -19,7 +19,7 @@
 
 ### Changed
 
-- `GET /api/v2/logs/query` accepts repeated `root_category` parameters. For example, `root_category=event&root_category=command` returns both event and command calls and leaves out ungrouped logs. Passing a single value works as before. ([#PRNUM](https://github.com/AlonaBot/AlonaBot/pull/PRNUM))
+- `GET /api/v2/logs/query` accepts repeated `root_category` parameters. For example, `root_category=event&root_category=command` returns both event and command calls and leaves out ungrouped logs. Passing a single value works as before. ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
 - Breaking: replace `FromAdapters` with `rule.FromAdapterIDs` and `WithCapabilities` with instance methods and format policies. Use typed `Segment`, `Call` and `CallRaw` instead of `message.Extension` and `CallAction`.
 - **Breaking SDK change**: `config.Values` is now `config.Config`. The SDK removed `config.Prepare`, `config.Loader` and `config.Prepared`. Read prepared configuration through `Config()`.
