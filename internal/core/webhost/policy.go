@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	sandboxCSP         = "sandbox allow-scripts allow-forms allow-popups"
+	// SandboxCSP 隔离组件响应和 Core 提供的页面文件。
+	SandboxCSP         = "sandbox allow-scripts allow-forms allow-popups"
 	untypedContentType = "application/octet-stream"
 )
 
@@ -73,7 +74,7 @@ func publicRoute(path string) bool {
 // pluginHeaders 清理插件响应头，再设置沙箱策略、类型嗅探保护和默认类型。
 func (h *Host) pluginHeaders(header http.Header, pluginID string) {
 	h.stripPluginHeaders(header, pluginID)
-	header.Set("Content-Security-Policy", sandboxCSP)
+	header.Set("Content-Security-Policy", SandboxCSP)
 	header.Set("X-Content-Type-Options", "nosniff")
 	if header.Get("Content-Type") == "" {
 		// 阻止公开 Listener 将缺失 MIME 的正文重新嗅探成 HTML。

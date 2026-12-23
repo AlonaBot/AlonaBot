@@ -80,4 +80,4 @@
 
 `PUT /changelog/seen` 仅接收 `{"component":"core","version":"0.1.0"}`，按 SemVer 单调持久化；GET 返回 `{"version":null}` 或版本。仅复制静态 `dist` 时这些后台路由不可用。
 
-模型、人格、MCP、技能、记忆和任务页面由 Agent 提供，见其 [HTTP 实现](https://github.com/AlonaBot/alonabot-agent/blob/main/internal/agent/pages.go)。组件商店路由见[组件商店](components/component-store.md)。
+Agent 在[组件页面清单](components/package-info.md#组件页面加载)中声明模型、人格、MCP、技能、记忆和任务页面。组件商店路由见[组件商店](components/component-store.md)。

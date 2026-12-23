@@ -6,3 +6,7 @@ author: AlonaBot
 source: github.com/AlonaBot/AlonaBot
 role: plugin
 icon: examples/greeting.png
+pages:
+  dir: pages
+  items:
+    - {id: showcase, title: Showcase}

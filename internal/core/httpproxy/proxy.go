@@ -363,16 +363,20 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.
 			request.Out.Header.Set(wire.HeaderAdminGrant, adminGrant)
 		}
 	}
-	if webUI {
-		proxy.ModifyResponse = func(response *http.Response) error {
+	proxy.ModifyResponse = func(response *http.Response) error {
+		stripCORS(response.Header)
+		stripCORS(response.Trailer)
+		if webUI {
 			// ReverseProxy 追加上游头；统一由上游响应副本写出一条 no-store。
 			w.Header().Del("Cache-Control")
 			response.Header.Set("Cache-Control", "no-store")
-			return nil
+		} else if policy, ok := w.(interface{ ModifyResponse(*http.Response) error }); ok {
+			return policy.ModifyResponse(response)
 		}
-	} else if policy, ok := w.(interface{ ModifyResponse(*http.Response) error }); ok {
-		proxy.ModifyResponse = policy.ModifyResponse
+		return nil
 	}
+	// 上游未预告的 trailer 在正文读完后才写入下游响应。
+	defer stripCORS(w.Header())
 	writer := &upgradeWriter{ResponseWriter: w, binding: current}
 	if s.RequestTimeout > 0 && r.Header.Get("Upgrade") != "" {
 		// 握手前沿用请求期限；成功劫持后停止期限传播，父请求取消仍关闭连接。
@@ -383,6 +387,16 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.
 		r = r.WithContext(ctx)
 	}
 	proxy.ServeHTTP(writer, r)
+}
+
+// stripCORS 将跨域读取权限留给 Core 的静态页面入口。
+func stripCORS(header http.Header) {
+	for key := range header {
+		name := strings.TrimPrefix(strings.ToLower(key), strings.ToLower(http.TrailerPrefix))
+		if strings.HasPrefix(name, "access-control-allow-") {
+			delete(header, key)
+		}
+	}
 }
 
 // authorized 检查管理请求的身份，拒绝时写入 HTTP 错误响应。

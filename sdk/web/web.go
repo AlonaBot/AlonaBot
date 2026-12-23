@@ -1,4 +1,4 @@
-// Package web declares HTTP routes and pages for plugins, subplugins and adapters.
+// Package web declares HTTP routes for plugins, subplugins and adapters.
 //
 // A component starts registration with its [Registrar]. The SDK owns the
 // listener for the component session. Core serves registered routes through
@@ -54,14 +54,6 @@ const (
 	AuthStatic Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC)
 )
 
-// PagePurpose classifies a page. An empty value means a regular page.
-type PagePurpose string
-
-// PageInstanceConfig classifies an adapter's account setup page.
-// An adapter may register at most one. The route must use GET, have a
-// nonblank PageTitle and use [AuthCoreSession] (also the zero-value default).
-const PageInstanceConfig PagePurpose = registry.PageInstanceConfig
-
 // RouteBuilder collects metadata and binds a handler for one HTTP route.
 // Start a declaration with the component's HTTP method.
 type RouteBuilder registry.HTTPRegistration
@@ -75,37 +67,6 @@ type RouteBuilder registry.HTTPRegistration
 func (b *RouteBuilder) Auth(auth Auth) *RouteBuilder {
 	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
 		route.Auth = pb.HttpAuthMode(auth)
-	})
-	return b
-}
-
-// PageTitle adds the route to the page catalog with an English fallback title.
-//
-//	p.HTTP(http.MethodGet, "/settings").PageTitle("Ticket settings").
-//		Handle(http.HandlerFunc(serveSettings))
-//
-// An empty title keeps the route out of the catalog. See [Plugin pages and callbacks].
-func (b *RouteBuilder) PageTitle(title string) *RouteBuilder {
-	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
-		route.PageTitle = title
-	})
-	return b
-}
-
-// PagePurpose classifies an adapter's page, for example as its account configuration page.
-//
-//	routes.HTTP(http.MethodGet, "/accounts").PageTitle("Accounts").
-//		PagePurpose(web.PageInstanceConfig).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-//			if _, err := w.Write([]byte("<h1>Accounts</h1>")); err != nil {
-//				slog.Error("The accounts page could not be sent.", "error", err)
-//			}
-//		}))
-//
-// Startup checks the role, method, title, and authentication. See [PageInstanceConfig]
-// and [Plugin pages and callbacks].
-func (b *RouteBuilder) PagePurpose(purpose PagePurpose) *RouteBuilder {
-	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
-		route.PagePurpose = string(purpose)
 	})
 	return b
 }

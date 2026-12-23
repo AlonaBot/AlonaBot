@@ -163,6 +163,7 @@ func Preflight(in Input, stagingRoot string, lim Limits) (*Staged, error) {
 	if m.Icon != "" {
 		files = append(files, m.Icon)
 	}
+	files = append(files, m.Pages.Files()...)
 	for _, name := range files {
 		entry, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(name)))
 		if err != nil || !entry.Mode().IsRegular() {

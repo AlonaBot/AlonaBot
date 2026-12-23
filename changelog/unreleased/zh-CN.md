@@ -29,6 +29,7 @@
 
 ### Changed
 
+- 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 (#TBD)
 - 管理接口升级至 `/api/v3`（`admin_api_major: 3`）。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v3/instances` 指定安装包创建实例。`PUT /api/v3/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 (#TBD)
 - SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#TBD](https://github.com/AlonaBot/AlonaBot/pull/TBD))
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。

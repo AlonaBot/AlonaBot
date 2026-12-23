@@ -2,6 +2,12 @@
 
 从 v0.6 升级时，按下表修改组件源码、共享声明、测试替身和配置 Schema，重新生成绑定并成套构建 Core 与组件。使用过开发版协议 3 的组件也要重建。部署、备份和回退见[升级到组件协议 3.0](upgrade-component-protocol-3.md)。
 
+## 扩展页面
+
+将 HTTP 处理函数返回的 HTML、脚本、样式和图标移到独立目录，在 `plugin.yaml` 中按[页面清单](../../reference/management/components/package-info.md#组件页面加载)声明。删除路由上的页面声明和 Adapter 账号配置专用用途，保留业务数据接口。把 `i18n/*.json` 的 `pages` 键从路由路径改为页面 ID。库模式将页面目录与 `plugin.yaml` 一起嵌入传给 `component.FromFS` 的文件系统。
+
+管理客户端从包列表读取 `entry` 和 `icon`，以 `component_id` 和 `id` 标识页面。重新发布后刷新地址。示例见 [showcase](../../../examples/plugins/showcase/plugin.yaml)。
+
 ## 模型与 Agent
 
 下表中的包路径均相对 `github.com/AlonaBot/AlonaBot/`。JSON RPC 的 Schema ID 包含 Go 包路径和类型名，服务提供方与调用方须同步迁移。

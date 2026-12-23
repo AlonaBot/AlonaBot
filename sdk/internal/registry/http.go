@@ -5,27 +5,21 @@ import (
 	"fmt"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 )
 
-// PageInstanceConfig identifies an adapter's account configuration page.
-const PageInstanceConfig = "instance_config"
-
 // PluginRegistrationClosed is the common panic message for registration after plugin startup.
 const PluginRegistrationClosed = "plugin registration is closed after Run starts"
 
-// HTTPRoute describes a handler at a path relative to the component URL prefix, with optional page metadata.
+// HTTPRoute describes a handler at a path relative to the component URL prefix.
 type HTTPRoute struct {
-	Method      string
-	Path        string
-	Handler     http.Handler
-	Auth        pb.HttpAuthMode // Registration uses Core Session authentication for the zero value.
-	PageTitle   string
-	PagePurpose string
+	Method  string
+	Path    string
+	Handler http.Handler
+	Auth    pb.HttpAuthMode // Registration uses Core Session authentication for the zero value.
 }
 
 // HTTPOwner identifies the plugin, subplugin or adapter startup state that owns route registration.
@@ -125,7 +119,7 @@ func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
 			route.Auth = pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION
 		}
 
-		// 2. A route reserves its method, path and page purpose only after validation.
+		// 2. A route reserves its method and path only after validation.
 		if err := s.checkRoute(route, routes); err != nil {
 			errs = append(errs, fmt.Errorf("http route %s %q: %w", route.Method, route.Path, err))
 			continue
@@ -135,7 +129,7 @@ func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
 	return routes, errors.Join(errs...)
 }
 
-// checkRoute validates a route's handler, authentication, page role and uniqueness. The caller holds mu.
+// checkRoute validates a route's handler, authentication and uniqueness. The caller holds mu.
 func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 	// 1. Check the handler and public path using the caller's original method and path.
 	handlerFunc, isFunc := route.Handler.(http.HandlerFunc)
@@ -148,7 +142,7 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		return errors.New("path must start with / and be canonical")
 	}
 
-	// 2. Check authentication and page purpose against the component's role.
+	// 2. Check authentication against the component's role.
 	switch route.Auth {
 	case pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION:
 	case pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
@@ -165,21 +159,6 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		}
 	default:
 		return fmt.Errorf("invalid authentication mode %d", route.Auth)
-	}
-	switch route.PagePurpose {
-	case "":
-	case PageInstanceConfig:
-		if !s.adapter {
-			return errors.New("instance_config pages require an adapter component")
-		}
-		if strings.TrimSpace(route.PageTitle) == "" || route.Method != http.MethodGet || route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
-			return errors.New("instance_config page requires a title, GET, and Core session authentication")
-		}
-		if slices.ContainsFunc(routes, func(existing HTTPRoute) bool { return existing.PagePurpose == PageInstanceConfig }) {
-			return errors.New("an adapter can declare only one instance_config page")
-		}
-	default:
-		return fmt.Errorf("unknown page purpose %q", route.PagePurpose)
 	}
 
 	// 3. Reject duplicate methods and paths within the component, including its subplugins.

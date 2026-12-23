@@ -40,6 +40,7 @@ type Development struct {
 	Binding                componentresources.Binding
 	Executable, PackageDir string
 	Digest                 []byte
+	PageRevision           string // 开发描述每次发布时分配，独立于可执行文件摘要。
 	Stdio                  bool
 	RunInProcess           func(*inproc.Launch) error
 }

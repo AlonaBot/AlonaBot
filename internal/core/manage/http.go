@@ -25,7 +25,7 @@ func (e *ErrNeedsConfirm) Error() string {
 	return "confirmation required: " + strings.Join(e.Affected, ", ")
 }
 
-// Handler 将管理端点全部放在相同的 Bearer 或 Cookie/CSRF 认证之后。
+// Handler 认证管理请求，并为沙箱静态资源核对签发地址的管理会话。
 func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	// 1. 在同一 ServeMux 中注册管理路由和未匹配时的响应。
 	mux := http.NewServeMux()
@@ -61,7 +61,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/changelog", s.packageChangelog)
 	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/icon", s.icon)
 	mux.HandleFunc("GET "+adminapi.Prefix+"/packages/{id}/examples/{path...}", s.example)
-	s.packageRoutes(mux)
+	s.packageRoutes(mux, auth)
 	s.adminRoutes(mux)
 	s.instanceLifecycleRoutes(mux)
 
@@ -70,7 +70,7 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 	})
 
 	// 2. 统一认证后派发请求。依赖原始路径的入口先接管，其余请求通过路径校验后再交给 ServeMux。
-	return auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	management := auth.Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if path, ok := strings.CutPrefix(r.URL.EscapedPath(), adminapi.Prefix+"/plugins/"); ok {
 			if s.dataKVRequest(w, r, path) || s.deleteConversation(w, r, path) || s.setJobPaused(w, r, path) {
 				return
@@ -84,10 +84,17 @@ func (s *Service) Handler(auth *adminauth.Auth) http.Handler {
 		}
 		mux.ServeHTTP(w, r)
 	}))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, pagePrefix) {
+			s.servePage(w, r, auth)
+			return
+		}
+		management.ServeHTTP(w, r)
+	})
 }
 
 // packageRoutes 注册程序包列表、安装与生命周期操作；源码构建通过后台任务返回结果。
-func (s *Service) packageRoutes(mux *http.ServeMux) {
+func (s *Service) packageRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 	const previewPath = adminapi.Prefix + "/packages/install/preview"
 	install := func(w http.ResponseWriter, r *http.Request) {
 		preview := r.URL.Path == previewPath
@@ -190,11 +197,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux) {
 	}
 
 	mux.HandleFunc("GET "+adminapi.Prefix+"/packages", func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.List(r.Context())
-		locales := pageLanguages(r.Header.Get("Accept-Language"))
-		for i := range result {
-			result[i].Pages = s.pages(result[i].ID, locales)
-		}
+		result, err := s.list(r.Context(), s.pageRequest(r, auth))
 		respond(w, result, err)
 	})
 }

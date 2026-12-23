@@ -1057,19 +1057,13 @@ func TestTaskFieldNumbers(t *testing.T) {
 	}
 }
 
-// TestPageTitleFieldNumber 固定 HTTP 页面标题的字段编号与类型。
-func TestPageTitleFieldNumber(t *testing.T) {
-	field := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(19)
-	if field == nil || field.Name() != "page_title" || field.Kind() != protoreflect.StringKind || field.IsList() || field.HasPresence() || field.ContainingOneof() != nil {
-		t.Fatalf("RouteDescriptor field 19 should be string page_title, got %v", field)
-	}
-}
-
-// TestPagePurposeFieldNumber 固定 HTTP 页面用途的字段编号与类型。
-func TestPagePurposeFieldNumber(t *testing.T) {
-	field := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(20)
-	if field == nil || field.Name() != "page_purpose" || field.Kind() != protoreflect.StringKind || field.IsList() || field.HasPresence() || field.ContainingOneof() != nil {
-		t.Fatalf("RouteDescriptor field 20 should be string page_purpose, got %v", field)
+// TestReservedRouteFields 确保已移除的页面字段编号保持保留。
+func TestReservedRouteFields(t *testing.T) {
+	d := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor()
+	for _, n := range []protoreflect.FieldNumber{19, 20} {
+		if !d.ReservedRanges().Has(n) {
+			t.Errorf("route field %d is not reserved", n)
+		}
 	}
 }
 

@@ -198,6 +198,18 @@ func buildComponent(ctx context.Context, options generate.Options, outDir string
 		return build, err
 	}
 
+	if pages := project.Manifest.Pages; pages != nil && (development || build.Role != manifest.RoleWebUI) {
+		files := make(map[string][]byte)
+		for name, raw := range snapshot.files {
+			if strings.HasPrefix(name, pages.Dir+"/") {
+				files[name] = raw
+			}
+		}
+		if err := writeProjectResources(outDir, files); err != nil {
+			return build, err
+		}
+	}
+
 	// 4. 编译成功后发布产物。正式包先写清单和 WebUI 资源，再将摘要对应的资源和可执行文件放到输出目录。
 	if !development {
 		if build.Role == manifest.RoleWebUI {
