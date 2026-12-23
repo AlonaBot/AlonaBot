@@ -26,7 +26,7 @@
 - 管理员可开启「直接查看密钥」（`core_config.json` 的 `direct_secret_reveal`，默认关闭），读取已保存的秘密时不再每次提交管理令牌。开启时须验证一次令牌。账号配置和渲染服务令牌新增原值读取接口。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - 聊天平台断开后，账号状态显示为 `reconnecting` 并附上原因，恢复后变回 `running`。此前一直显示在线。Adapter 作者可用 `core.ReportConnection` 上报断线和恢复，未接入的 Adapter 表现不变。 ([#522](https://github.com/AlonaBot/AlonaBot/pull/522))
 - 账号启动时连不上聊天平台，会显示 `reconnecting` 并自动重试，平台恢复后上线。此前直接变为 `failed`，只能等平台恢复后手动启动，重启 Core 或升级 Adapter 时也会遇到。凭据或配置错误仍为 `failed`。Adapter 的 `Start` 需要返回 `errcode.Unavailable` 才会重试，启动超时同样重试。 ([#522](https://github.com/AlonaBot/AlonaBot/pull/522))
-- 插件作者可用 `PageIcon` 为扩展页面设置图标：`p.HTTP(http.MethodGet, "/tickets").PageTitle("Tickets").PageIcon(svg)`，传入单色 SVG 全文。包列表的 `pages` 新增 `icon`，WebUI 按主题着色后显示在导航中，未设置时使用默认图标。
+- 插件作者可用 `PageIcon` 为扩展页面设置图标：`p.HTTP(http.MethodGet, "/tickets").PageTitle("Tickets").PageIcon(svg)`，传入单色 SVG 全文。包列表的 `pages` 新增 `icon`，WebUI 按主题着色后显示在导航中，未设置时使用默认图标。 ([#535](https://github.com/AlonaBot/AlonaBot/pull/535))
 
 ### Changed
 
