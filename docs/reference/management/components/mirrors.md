@@ -37,7 +37,7 @@ alonabot plugin update alonabot-agent-official --github-download-prefix '' --yes
 
 ## 管理 API 与下载校验
 
-管理 API 使用认证后的 `GET/PUT /api/v2/core/github` 读写两个持久字段，PUT 须同时提供两个字符串。安装请求的 `github_api_base`、`github_download_prefix` 可选，更新请求放在 `install` 对象内；省略沿用设置，显式空串恢复对应官方地址。
+管理 API 使用认证后的 `GET/PUT /api/v3/core/github` 读写两个持久字段，PUT 须同时提供两个字符串。安装请求的 `github_api_base`、`github_download_prefix` 可选，更新请求放在 `install` 对象内；省略沿用设置，显式空串恢复对应官方地址。
 
 Core 先核对原始 GitHub Release 与资产的仓库、标签和地址，再转换访问 URL；下载后核对归档摘要、包身份、平台、版本与 build-info。错误及诊断设置省略下载前缀的查询串，跨主机重定向移除 `Referer`。Release 资产下载无自动重试或地址回退。
 

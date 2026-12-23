@@ -37,7 +37,7 @@ SDK 侧的组件资源见[普通 Go 构建的组件资源](https://alonabot.gith
 
 ### 组件 changelog
 
-组件 changelog由 `internal/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/core/manage` 通过 `GET /api/v2/packages/{id}/changelog` 读取当前安装包，通过 `GET /api/v2/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
+组件 changelog由 `internal/pluginkit` 在 `check`、`build`、`pack` 的资源扫描中校验，`pack` 保留文件原文；`internal/core/packages` 在安装包解压后复核。`internal/core/manage` 通过 `GET /api/v3/packages/{id}/changelog` 读取当前安装包，通过 `GET /api/v3/core/changelog` 读取由 `changelog/v<SemVer>/{en,zh-CN}.md` 生成并编入 Core 的 `changelog_core.go`。
 
 ### 普通构建的 Assets 目录
 

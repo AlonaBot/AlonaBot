@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 )
 
@@ -40,11 +41,11 @@ type traceErrorBody struct {
 
 // traceRoutes 注册调用追踪的只读管理端点。
 func (s *Service) traceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/logs/query", s.queryTraceLogs)
-	mux.HandleFunc("GET /api/v2/traces/{id}", s.traceDetail)
-	mux.HandleFunc("GET /api/v2/traces/{id}/executions", s.traceExecutions)
-	mux.HandleFunc("GET /api/v2/traces/{id}/spans", s.traceSpans)
-	mux.HandleFunc("GET /api/v2/traces/{id}/logs", s.traceLogs)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/logs/query", s.queryTraceLogs)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}", s.traceDetail)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/executions", s.traceExecutions)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/spans", s.traceSpans)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/traces/{id}/logs", s.traceLogs)
 }
 
 // traceAvailable 区分本次启动关闭持久化与追踪库失败。

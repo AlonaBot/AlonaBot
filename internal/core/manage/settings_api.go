@@ -15,6 +15,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/configenv"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
@@ -34,7 +35,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 	s.githubRoutes(mux)
 	s.renderRoutes(mux)
 
-	mux.HandleFunc("GET /api/v2/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/settings/corrections", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, struct {
@@ -43,7 +44,7 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		}{current.Corrections, current.Unknown}, nil)
 	})
 
-	mux.HandleFunc("POST /api/v2/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/core/settings/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.admins.Lock() // Update 会重读磁盘，策略跟随同一次发布的管理员快照。
 		defer s.admins.Unlock()
 		err := s.opt.Settings.Update(func(doc *settings.Document) error { return doc.Prune() })
@@ -56,12 +57,12 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct {
 			Locale string `json:"default_locale"`
 		}{s.opt.Settings.Settings().DefaultLocale}, nil)
 	})
-	mux.HandleFunc("PUT /api/v2/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/default-locale", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Locale *string `json:"default_locale"`
 		}
@@ -88,11 +89,11 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		current := s.opt.Settings.Settings()
 		respond(w, downloadSettings{&current.GoDownloadBase, &current.GoProxy, &current.Proxy}, nil)
 	})
-	mux.HandleFunc("PUT /api/v2/core/downloads", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/downloads", func(w http.ResponseWriter, r *http.Request) {
 		var request downloadSettings
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -101,12 +102,12 @@ func (s *Service) settingsRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, s.updateDownloads(request))
 	})
 
-	mux.HandleFunc("GET /api/v2/core/denies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
 		denies, err := s.readDenies(r.Context())
 		respond(w, denies, err)
 	})
 	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" /api/v2/core/denies", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/core/denies", func(w http.ResponseWriter, r *http.Request) {
 			var request globalDenies
 			if err := decode(r, &request); err != nil {
 				respond(w, nil, err)
@@ -256,8 +257,9 @@ func (s *Service) updateDenies(ctx context.Context, request globalDenies, remove
 
 // instanceRoutes 注册 Adapter Schema 查询与实例配置管理入口。
 func (s *Service) instanceRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
-		owner, err := s.adapterPackage(r.Context(), r.PathValue("adapter_id"))
+	mux.HandleFunc("GET "+adminapi.Prefix+"/adapters/{adapter_id}/instance-schema", func(w http.ResponseWriter, r *http.Request) {
+		adapterID := r.PathValue("adapter_id")
+		owner, err := s.adapterPackage(r.Context(), adapterID, s.opt.Settings.Settings().Adapters[adapterID].Package)
 		if err != nil {
 			respond(w, nil, err)
 			return
@@ -270,19 +272,13 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		respond(w, json.RawMessage(schema.Canonical()), nil)
 	})
 
-	mux.HandleFunc("GET /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
-		adapterID, instanceID := r.PathValue("adapter_id"), r.PathValue("instance_id")
-		owner, err := s.adapterPackage(r.Context(), adapterID)
+		instanceID := r.PathValue("id")
+		owner, adapterID, err := s.instanceConfigOwner(r.Context(), instanceID)
 		if err != nil {
 			respond(w, nil, err)
-			return
-		}
-		group := s.opt.Settings.Settings().Adapters[adapterID]
-		_, found := group.Instances[instanceID]
-		if !found {
-			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 			return
 		}
 
@@ -299,7 +295,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}
 
 		// 2. 从准备后的设置快照读取该实例的配置和修正记录，遮盖秘密后返回。
-		group = s.opt.Settings.Settings().Adapters[adapterID]
+		group := s.opt.Settings.Settings().Adapters[adapterID]
 		raw := group.Configurations[instanceID]
 		var value map[string]any
 		if err := decodeConfigObject(raw, &value); err != nil {
@@ -317,21 +313,17 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		}{value, group.Corrections[instanceID], group.Unknown[instanceID]}, nil)
 	})
 
-	mux.HandleFunc("POST /api/v2/adapters/{adapter_id}/instances/{instance_id}/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/instances/{id}/prune", func(w http.ResponseWriter, r *http.Request) {
 		s.instances.Lock()
 		defer s.instances.Unlock()
-		adapterID, instanceID := r.PathValue("adapter_id"), r.PathValue("instance_id")
-		if s.opt.Settings.CodeInstance(adapterID, instanceID) {
-			respond(w, nil, errCodeInstanceConfig)
-			return
-		}
-		owner, err := s.adapterPackage(r.Context(), adapterID)
+		instanceID := r.PathValue("id")
+		owner, adapterID, err := s.instanceConfigOwner(r.Context(), instanceID)
 		if err != nil {
 			respond(w, nil, err)
 			return
 		}
-		if _, found := s.opt.Settings.Settings().Adapters[adapterID].Instances[instanceID]; !found {
-			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
+		if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+			respond(w, nil, errCodeInstanceConfig)
 			return
 		}
 
@@ -346,7 +338,7 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("PUT /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/instances/{id}", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Config json.RawMessage `json:"config"`
 		}
@@ -354,24 +346,29 @@ func (s *Service) instanceRoutes(mux *http.ServeMux) {
 			respond(w, nil, err)
 			return
 		}
-		respond(w, struct{}{}, s.writeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id"), request.Config))
-	})
-
-	mux.HandleFunc("DELETE /api/v2/adapters/{adapter_id}/instances/{instance_id}", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, struct{}{}, s.removeInstance(r.Context(), r.PathValue("adapter_id"), r.PathValue("instance_id")))
+		respond(w, struct{}{}, s.writeInstance(r.Context(), r.PathValue("id"), request.Config))
 	})
 }
 
-// adapterPackage 查询平台当前采用的 Adapter 安装包，未找到时返回错误。
-func (s *Service) adapterPackage(ctx context.Context, adapterID string) (string, error) {
-	group := s.opt.Settings.Settings().Adapters[adapterID]
+// instanceConfigOwner 只允许当前安装且与配置归属一致的组件提供实例 Schema。
+func (s *Service) instanceConfigOwner(ctx context.Context, instanceID string) (string, string, error) {
+	bound, adapterID, err := s.instanceBinding(instanceID)
+	if err != nil {
+		return "", "", err
+	}
+	owner, err := s.adapterPackage(ctx, adapterID, bound)
+	return owner, adapterID, err
+}
+
+// adapterPackage 查询平台当前安装的 Adapter，已绑定的配置须属于该组件。
+func (s *Service) adapterPackage(ctx context.Context, adapterID, bound string) (string, error) {
 	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {
 		return "", err
 	}
 	for _, in := range installs {
 		if in.Role == component.RoleAdapter && in.AdapterID == adapterID && !in.Uninstalled {
-			if group.Package != "" && group.Package != in.PluginID {
+			if bound != "" && bound != in.PluginID {
 				return "", precondition("adapter configuration belongs to another component")
 			}
 			return in.PluginID, nil
@@ -381,26 +378,18 @@ func (s *Service) adapterPackage(ctx context.Context, adapterID string) (string,
 }
 
 // writeInstance 校验并保存 Adapter 实例配置，保留请求中未替换的 secret。
-func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID string, raw []byte) error {
-	if len(instanceID) > validate.MaxPluginIDLen || !instanceName.MatchString(instanceID) {
-		return invalid("invalid adapter instance name")
-	}
+func (s *Service) writeInstance(ctx context.Context, instanceID string, raw []byte) error {
 	s.instances.Lock()
 	defer s.instances.Unlock()
-	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
-		return errCodeInstanceConfig
-	}
-	owner, err := s.adapterPackage(ctx, adapterID)
+	owner, adapterID, err := s.instanceConfigOwner(ctx, instanceID)
 	if err != nil {
 		return err
 	}
+	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
+		return errCodeInstanceConfig
+	}
 	unlock := s.lock(owner)
 	defer unlock()
-	for id, group := range s.opt.Settings.Settings().Adapters {
-		if _, exists := group.Instances[instanceID]; exists && id != adapterID {
-			return existsInstance(instanceID)
-		}
-	}
 	schema, err := s.opt.Components.InstanceSchema(ctx, owner)
 	if err != nil {
 		return err
@@ -435,26 +424,32 @@ func (s *Service) writeInstance(ctx context.Context, adapterID, instanceID strin
 		return err
 	}
 
-	// 2. 显式编辑经 Update 提交，其他实例只校正运行副本。
-	replacement, err := json.Marshal(value)
+	// 2. 用磁盘当前文档试算，配置与安装包归属一起提交。
+	err = s.opt.Settings.Update(func(doc *settings.Document) error {
+		found, problems, err := doc.EditInstance(adapterID, instanceID, owner, value, schema)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
+		}
+		if len(problems) != 0 {
+			return precondition(fmt.Sprintf("adapter instances require attention: %v", problems))
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	_, problems, err := s.opt.Settings.PrepareInstances(adapterID, schema, map[string]json.RawMessage{instanceID: replacement})
+
+	// 3. 刷新运行副本与默认选择，运行实例仍由统一启停入口管理。
+	s.opt.Adapters.SetDefaults(s.opt.Settings.Settings().DefaultInstances())
+	_, problems, err := s.opt.Settings.PrepareInstances(adapterID, schema)
 	if err != nil {
 		return err
 	}
 	if len(problems) != 0 {
 		return precondition(fmt.Sprintf("adapter instances require attention: %v", problems))
-	}
-
-	// 3. 提交后更新默认实例选择，运行实例仍由统一启停入口管理。
-	err = s.opt.Settings.Update(func(doc *settings.Document) error {
-		return doc.Set([]string{"adapters", adapterID, "package"}, owner)
-	})
-	s.opt.Adapters.SetDefaults(s.opt.Settings.Settings().DefaultInstances())
-	if err != nil {
-		return err
 	}
 	return s.opt.Components.ForgetInstance(ctx, owner, instanceID)
 }

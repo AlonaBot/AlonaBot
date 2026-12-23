@@ -1,6 +1,6 @@
 # 升级到组件协议 3.0
 
-组件协议 3.0 与产品版本分开。Core 不混跑协议 2.0 的旧组件；插件、Adapter、Agent 和带后台进程的 WebUI 必须用新 SDK 重新构建。WebUI 的 Admin API 仍是 v2；不含后台进程的静态 WebUI 只受这个 API 版本约束。包预检和握手的报错见[协议版本](../../reference/protocol/versioning.md)。
+组件协议 3.0 与产品版本分开。Core 不混跑协议 2.0 的旧组件；插件、Adapter、Agent 和带后台进程的 WebUI 必须用新 SDK 重新构建。WebUI 的 [Admin API](../../reference/management/api.md) 主版本为 3；不含后台进程的静态 WebUI 只受这个 API 版本约束。包预检和握手的报错见[协议版本](../../reference/protocol/versioning.md)。
 
 ## 先准备和备份
 

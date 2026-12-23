@@ -9,11 +9,11 @@
 
 ### Active 配置
 
-`GET /api/v2/plugins/{id}/config`，查看 `active_revision`、`corrections` 与 `unknown`
+`GET /api/v3/plugins/{id}/config`，查看 `active_revision`、`corrections` 与 `unknown`
 
 ### 编辑 Pending
 
-`PUT`/`PATCH /api/v2/plugins/{id}/config/pending`，带 `base_generation`、新客户端的 `base_revision` 和完整 `config` 或 RFC 7396 `patch`；`DELETE` 丢弃 Pending。
+`PUT`/`PATCH /api/v3/plugins/{id}/config/pending`，带 `base_generation`、新客户端的 `base_revision` 和完整 `config` 或 RFC 7396 `patch`；`DELETE` 丢弃 Pending。
 
 Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时秘密用 `{"$secret_set":true}` 遮盖；只在需要修改处提交新明文，勿提交掩码或 Core 秘密引用。读取原值见[查看已保存的秘密](../access/settings.md#查看已保存的秘密)。
 
@@ -23,23 +23,23 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 
 ### 导入与应用
 
-`POST /api/v2/plugins/{id}/config/import` 将编辑文件导入 Pending。
+`POST /api/v3/plugins/{id}/config/import` 将编辑文件导入 Pending。
 
-`POST /api/v2/plugins/{id}/reload` 准备并提交，代次行为见[组件安装](installation.md#代次)。
+`POST /api/v3/plugins/{id}/reload` 准备并提交，代次行为见[组件安装](installation.md#代次)。
 
 ### 配置应用
 
-`POST /api/v2/plugins/{id}/config/apply`，带唯一 `operation_id`、`base_generation`、`base_revision`；返回 `state`、`mode`、`revision`、`changed_paths` 与可选 `error_message`
+`POST /api/v3/plugins/{id}/config/apply`，带唯一 `operation_id`、`base_generation`、`base_revision`；返回 `state`、`mode`、`revision`、`changed_paths` 与可选 `error_message`
 
 ### 配置操作查询
 
-`GET /api/v2/plugins/{id}/config/operations/{operation_id}`，核对原操作的实际结果。
+`GET /api/v3/plugins/{id}/config/operations/{operation_id}`，核对原操作的实际结果。
 
 ## 配置校正与清理
 
-插件由 SDK 先执行 `OnConfigLoad(ctx, raw)`，再补值与校正；`GET /api/v2/plugins/{id}/config` 返回 Active 的 `corrections` 和 `unknown`。准备阶段的期限见[Session 与调用](../../protocol/session.md#阶段预算)。
+插件由 SDK 先执行 `OnConfigLoad(ctx, raw)`，再补值与校正；`GET /api/v3/plugins/{id}/config` 返回 Active 的 `corrections` 和 `unknown`。准备阶段的期限见[Session 与调用](../../protocol/session.md#阶段预算)。
 
-`POST /api/v2/plugins/{id}/config/prune` 从 Active 删除无效键并保存为 Pending，随后调用配置 apply 生效，或显式 reload 创建新代次。
+`POST /api/v3/plugins/{id}/config/prune` 从 Active 删除无效键并保存为 Pending，随后调用配置 apply 生效，或显式 reload 创建新代次。
 
 开发组件也按此顺序清理：reload 时原子更新其编辑文件，成功启动后清除 Pending；之后的 restart 保持清理结果。
 

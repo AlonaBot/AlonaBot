@@ -37,13 +37,13 @@ adapters:
 
 ## 安装预览
 
-管理员向 `POST /api/v2/packages/install/preview` 发送与安装相同的请求。返回的 `Target` 包含 `ID`、`Role`、`Source`、`Version`、`AdapterID`、`Platforms`、`Adapters` 和源码 `Commit`。`Affected` 列出信任和替换影响，`Incompatible` 列出超出推荐范围的组件 ID。预览一个待选适配器时可在 JSON 中传入 `RecommendedVersion` 比较实际版本。`Build` 预览返回 202，经[后台任务](source-build.md)读取结果，只解析源码清单。
+管理员向 `POST /api/v3/packages/install/preview` 发送与安装相同的请求。返回的 `Target` 包含 `ID`、`Role`、`Source`、`Version`、`AdapterID`、`Platforms`、`Adapters` 和源码 `Commit`。`Affected` 列出信任和替换影响，`Incompatible` 列出超出推荐范围的组件 ID。预览一个待选适配器时可在 JSON 中传入 `RecommendedVersion` 比较实际版本。`Build` 预览返回 202，经[后台任务](source-build.md)读取结果，只解析源码清单。
 
 确认后向安装端点重发请求，将原样的 `Target` 放入 JSON 的 `Expected` 或 multipart 的 `expected` 文本段。目标变化时重新预览。安装仍按需确认信任与替换，原有客户端可直接安装。
 
 ## 安装端点
 
-`POST /api/v2/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/core/manage/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
+`POST /api/v3/packages/install`，使用导出 `InstallRequest` 字段 `Archive`、`Source`、`ID`、`Confirm`、`Replace`、`Build`、`Ref`、`Expected`，见[管理类型](../../../../internal/core/manage/install.go)。`Build` 返回 202 与任务 ID，见[源码构建](source-build.md)。
 
 ### JSON 安装请求
 
@@ -65,27 +65,27 @@ adapters:
 
 ### 启用、停用、重启、重载
 
-`POST /api/v2/packages/{action}`，`{"id":"demo"}`；disable 可能要求 `confirm`
+`POST /api/v3/packages/{action}`，`{"id":"demo"}`；disable 可能要求 `confirm`
 
 ### 更新
 
-`POST /api/v2/packages/update`，`{"id":"demo","confirm":false,"install":{"Source":"owner/repo"}}`
+`POST /api/v3/packages/update`，`{"id":"demo","confirm":false,"install":{"Source":"owner/repo"}}`
 
 ### 回退
 
-`POST /api/v2/packages/rollback`，`{"id":"demo","generation":"retained-generation","confirm":false}`
+`POST /api/v3/packages/rollback`，`{"id":"demo","generation":"retained-generation","confirm":false}`
 
 ### 固定版本
 
-`POST /api/v2/packages/pin`，`{"id":"demo","constraint":"1.2.3"}`，空串解除。
+`POST /api/v3/packages/pin`，`{"id":"demo","constraint":"1.2.3"}`，空串解除。
 
 ### 卸载
 
-`POST /api/v2/packages/uninstall`，`{"id":"demo","purge":0,"confirm":false}`，清理前展示实际对象。
+`POST /api/v3/packages/uninstall`，`{"id":"demo","purge":0,"confirm":false}`，清理前展示实际对象。
 
 ### 代次
 
-reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v2/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
+reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v3/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
 
 ## 组件协议与升级
 
@@ -123,10 +123,10 @@ Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`re
 
 ### 更新不兼容的 WebUI
 
-WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须覆盖 2；带后台进程的包同时需要组件协议 3.0。安装和启用不兼容的 WebUI 会得到 `FAILED_PRECONDITION`，其中包括组件支持的范围、Core 当前版本及更新说明。Core 升级后，已启用的不兼容 WebUI 停止提供管理页，访问首页时会看到相同的说明。Core 与其他组件继续运行。
+WebUI 清单的 `admin_api_min_major` 到 `admin_api_max_major` 必须覆盖 3；带后台进程的包同时需要组件协议 3.0。安装和启用不兼容的 WebUI 会得到 `FAILED_PRECONDITION`，其中包括组件支持的范围、Core 当前版本及更新说明。Core 升级后，已启用的不兼容 WebUI 停止提供管理页，访问首页时会看到相同的说明。Core 与其他组件继续运行。
 
-用 Core 的 CLI 执行 `alonabot plugin update <WebUI ID> --archive <兼容归档> --yes`。此前已经启用的 WebUI 会沿用启用意图；此前已停用的 WebUI 再执行 `alonabot plugin enable <WebUI ID>`。客户端请求的 v2 写法见[升级到 v0.6](../../../agent/development/upgrade-v0.6.md#管理-api-v1v2)。
+官方 WebUI 安装来源与随附包匹配且随附版本更高时，执行 `alonabot plugin update alonabot-webui-admin --yes`。指定本地归档时，用新版 Core 的 CLI 执行 `alonabot plugin update <WebUI ID> --archive <兼容归档> --yes`。此前已经启用的 WebUI 会沿用启用意图；此前已停用的 WebUI 再执行 `alonabot plugin enable <WebUI ID>`。客户端请求见[管理 API](../api.md)。
 
-更新归档和回退目标的清单也须覆盖 Admin API 2。若操作返回 HTTP 412（`FAILED_PRECONDITION`）并提示 WebUI 版本范围，当前兼容代次继续服务。更新时换用兼容归档再执行 `alonabot plugin update`。
+更新归档和回退目标的清单也须覆盖 Admin API 3。若操作返回 HTTP 412（`FAILED_PRECONDITION`）并提示 WebUI 版本范围，当前兼容代次继续服务。更新时换用兼容归档再执行 `alonabot plugin update`。
 
-回退时用 `GET /api/v2/plugins/{id}/generations` 查保留代次及其版本，确认目标包的清单覆盖 2，再执行 `alonabot plugin rollback <WebUI ID> <兼容代次 ID>` 查看影响，确认后加 `--yes` 重试。没有兼容的保留代次时，使用兼容归档更新。
+回退时用 `GET /api/v3/plugins/{id}/generations` 查保留代次及其版本，确认目标包的清单覆盖 3，再执行 `alonabot plugin rollback <WebUI ID> <兼容代次 ID>` 查看影响，确认后加 `--yes` 重试。没有兼容的保留代次时，使用兼容归档更新。

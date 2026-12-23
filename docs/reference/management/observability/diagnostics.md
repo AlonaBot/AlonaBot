@@ -17,4 +17,4 @@ alonabot diagnose --data-dir ./data --since 24h -o diagnose.zip
 
 ## 管理端点
 
-`POST /api/v2/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP。
+`POST /api/v3/diagnostics`，缺省 `{"since":"24h","logs":true,"settings":true,"components":true,"redact":true}`，返回 no-store ZIP。

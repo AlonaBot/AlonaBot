@@ -3,11 +3,11 @@
 ### Added
 
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
-- 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
+- 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v3/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
-- Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
-- Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
+- Core 新增实时任务管理：管理端提供 `GET /api/v3/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
+- Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v3/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v3/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 管理员可开关渲染服务、查询后端能力并试渲染预览图。新安装默认关闭。组件可用 `render.Available` 查询受限渲染能力，使用 `render.Request.Restricted` 渲染模型内容。
 - 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
 - 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 或 `All` 组合。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
@@ -22,16 +22,17 @@
 - CLI 新增 Core 生命周期与自更新根命令：`alonabot status`、`alonabot update [version]`（支持 `--status` 与 `--wait`）、`alonabot restart` 和 `alonabot shutdown --yes`。
 - 交互终端下的 `alonabot run --console` 与 `embedded.New().Console().Run()` 新增紧凑就绪摘要、对话排版与 ANSI 16 色主题，完整渲染全部 9 种富文本实体、多行按钮布局、媒体卡片与引用预览，并保持非 TTY 纯文本输出与 `NO_COLOR` 兼容。
 - 整合镜像新增预装官方插件 Web Search，为 Agent 提供网页搜索工具。搜索默认关闭，在插件配置中开启并填写供应商 API Key 或 SearXNG 地址后可用。只对首次启动的新部署生效，已有部署可从插件商店安装。
-- 管理员可通过 `POST /api/v2/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v2/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
+- 管理员可通过 `POST /api/v3/plugins/{id}/suspend` 让空闲的插件或 Agent 立即休眠，全局休眠模式为 `always_on` 时同样可用。组件忙碌时请求被拒绝，进行中的工作不受影响。`GET /api/v3/plugins/{id}/sleep-policy` 新增 `suspension`，返回手动休眠的资格、不可用原因与常驻路由警告。 ([#511](https://github.com/AlonaBot/AlonaBot/pull/511))
 - 管理员可开启「直接查看密钥」（`core_config.json` 的 `direct_secret_reveal`，默认关闭），读取已保存的秘密时不再每次提交管理令牌。开启时须验证一次令牌。账号配置和渲染服务令牌新增原值读取接口。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - 聊天平台断开后，账号状态显示为 `reconnecting` 并附上原因，恢复后变回 `running`。此前一直显示在线。Adapter 作者可用 `core.ReportConnection` 上报断线和恢复，未接入的 Adapter 表现不变。 ([#522](https://github.com/AlonaBot/AlonaBot/pull/522))
 - 账号启动时连不上聊天平台，会显示 `reconnecting` 并自动重试，平台恢复后上线。此前直接变为 `failed`，只能等平台恢复后手动启动，重启 Core 或升级 Adapter 时也会遇到。凭据或配置错误仍为 `failed`。Adapter 的 `Start` 需要返回 `errcode.Unavailable` 才会重试，启动超时同样重试。 ([#522](https://github.com/AlonaBot/AlonaBot/pull/522))
 
 ### Changed
 
+- 管理接口升级至 `/api/v3`（`admin_api_major: 3`）。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v3/instances` 指定安装包创建实例。`PUT /api/v3/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 (#TBD)
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
-- `GET /api/v2/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
+- `GET /api/v3/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。
 - 破坏性变更：用 `rule.FromAdapterIDs` 替代 `FromAdapters`，实例方法与格式策略取代 `WithCapabilities`。扩展段使用定义的 `Segment`，动作使用 `Call` 或 `CallRaw`，移除 `message.Extension` 和 `CallAction`。
 - **SDK 不兼容变更**：`config.Values` 改名为 `config.Config`，移除 `config.Prepare`、`config.Loader` 和 `config.Prepared`。请通过 `Config()` 读取准备好的配置。
@@ -50,7 +51,7 @@
 - 日志页的「调用」视图现在可按列表标题中的用户消息、步骤名称和模型名搜索。每次调用只显示一次，正文过期后仍可按保留的模型名搜索。 ([#524](https://github.com/AlonaBot/AlonaBot/pull/524))
 - 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
 - 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
-- `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
+- `GET /api/v3/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
 - 在 WebUI 删除模型供应商或换成其他类型后，配置能正常应用。此前新供应商会混入同一位置旧供应商的密钥，应用配置总是失败。已处于这种状态的配置重新保存一次即可恢复。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
 - 组件首次启用前保存的配置现在会在启用时生效。此前保存成功，但启用后全部恢复默认值。 ([#520](https://github.com/AlonaBot/AlonaBot/pull/520))
 - 启动失败的账号现在可以停用，停用后重启 Core 或适配器也不会再自动连接。此前会报 `adapter instance is not running`，只能修好配置或删除账号。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))

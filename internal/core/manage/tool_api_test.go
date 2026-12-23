@@ -64,7 +64,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		return w.Body.Bytes()
 	}
 	// path 指向全局工具策略管理入口，与具体 Profile 的入口区分。
-	const path = "/api/v2/tools/policies"
+	const path = "/api/v3/tools/policies"
 	if raw := request(http.MethodGet, path, ""); strings.TrimSpace(string(raw)) != `{"policies":[]}` {
 		t.Fatalf("empty directory: %s", raw)
 	}
@@ -131,7 +131,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 	check(want)
 
 	// 3. default 与全局策略使用相同键；非默认配置文件保留独立身份。
-	const defaultPath = "/api/v2/profiles/default/tools"
+	const defaultPath = "/api/v3/profiles/default/tools"
 	request(http.MethodPut, defaultPath, `{"items":[{"tool":"demo/shared","policy":"confirm"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"confirm"}]}`)
 	want[2].Override = "confirm"
 	check(want)
@@ -144,7 +144,7 @@ func TestToolPolicyIdentities(t *testing.T) {
 		t.Fatal(err)
 	}
 	// profilePath 固定覆盖策略所属的 Profile，避免测试误改默认策略。
-	const profilePath = "/api/v2/profiles/other/tools"
+	const profilePath = "/api/v3/profiles/other/tools"
 	request(http.MethodPut, profilePath, `{"items":[{"tool":"demo/shared","policy":"allow"},{"operation":{"plugin_id":"demo","name":"shared"},"policy":"deny"}]}`)
 	request(http.MethodPut, defaultPath, `{"items":[{"operation":{"plugin_id":"demo","name":"shared"},"policy":"inherit"}]}`)
 	want[2].Override = "inherit"
@@ -215,7 +215,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 		return w.Body.String()
 	}
 	// path 指向全局工具策略管理入口，与具体 Profile 的入口区分。
-	const path = "/api/v2/tools/policies"
+	const path = "/api/v3/tools/policies"
 	keys := []string{adapterops.ActionOperation("loop.mute", 1), adapterops.ActionOperation("loop.mute", 2)}
 	rows, err := catalog.Policies(ctx)
 	if err != nil || len(rows) != 2 {
@@ -230,7 +230,7 @@ func TestAdapterActionPoliciesAcrossProfiles(t *testing.T) {
 	// 2. 在指定 Profile 配置确认后，同动作的新版本继承自身缺省策略。
 	request(http.MethodPut, path, map[string]string{"plugin_id": owner, "service": keys[0], "policy": "deny"}, http.StatusOK)
 	// profilePath 固定覆盖策略所属的 Profile，避免测试误改默认策略。
-	const profilePath = "/api/v2/profiles/restricted/tools"
+	const profilePath = "/api/v3/profiles/restricted/tools"
 	item := coreprofile.ToolPolicy{Operation: &coreprofile.Operation{PluginID: owner, Name: keys[0]}, Policy: "confirm"}
 	request(http.MethodPut, profilePath, coreprofile.ToolPolicies{Items: []coreprofile.ToolPolicy{item}}, http.StatusOK)
 	if got := request(http.MethodGet, profilePath, nil, http.StatusOK); !strings.Contains(got, keys[0]) || !strings.Contains(got, "confirm") || strings.Contains(got, keys[1]) {

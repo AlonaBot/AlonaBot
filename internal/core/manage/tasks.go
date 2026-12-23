@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 )
 
 // 后台任务的状态。
@@ -129,7 +130,7 @@ func (s *Service) Wait() { s.running.Wait() }
 
 // taskRoutes 注册后台任务列表、带日志的详情，以及取消或删除入口。
 func (s *Service) taskRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/tasks", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/tasks", func(w http.ResponseWriter, r *http.Request) {
 		tasks := make([]taskView, 0)
 		s.tasks.Range(func(_, value any) bool {
 			tasks = append(tasks, value.(*task).view(false))
@@ -142,7 +143,7 @@ func (s *Service) taskRoutes(mux *http.ServeMux) {
 		}{tasks}, nil)
 	})
 
-	mux.HandleFunc("GET /api/v2/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		value, found := s.tasks.Load(r.PathValue("id"))
 		if !found {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "task not found"})
@@ -153,7 +154,7 @@ func (s *Service) taskRoutes(mux *http.ServeMux) {
 	})
 
 	// DELETE 取消运行中的任务，或移除已结束的任务记录。
-	mux.HandleFunc("DELETE /api/v2/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE "+adminapi.Prefix+"/tasks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		value, found := s.tasks.Load(r.PathValue("id"))
 		if !found {
 			respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "task not found"})

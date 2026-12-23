@@ -16,6 +16,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/options"
 	"github.com/AlonaBot/AlonaBot/internal/core/secret"
@@ -51,17 +52,17 @@ func (s *Service) configurations() *config.Service {
 func (s *Service) configRoutes(mux *http.ServeMux) {
 	s.configApplyRoutes(mux)
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/config", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
-	mux.HandleFunc("POST /api/v2/plugins/{id}/config/prune", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/config/prune", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.pruneConfig(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
 
 	for _, method := range []string{"PUT", "PATCH"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				BaseGeneration *string         `json:"base_generation"`
 				BaseRevision   *uint64         `json:"base_revision"`
@@ -86,7 +87,7 @@ func (s *Service) configRoutes(mux *http.ServeMux) {
 		})
 	}
 
-	mux.HandleFunc("DELETE /api/v2/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("DELETE "+adminapi.Prefix+"/plugins/{id}/config/pending", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()
@@ -101,10 +102,10 @@ func (s *Service) configRoutes(mux *http.ServeMux) {
 		respond(w, struct{}{}, err)
 	})
 
-	mux.HandleFunc("POST /api/v2/plugins/{id}/reload", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/reload", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, struct{}{}, s.Reload(r.Context(), r.PathValue("id"), false))
 	})
-	mux.HandleFunc("POST /api/v2/plugins/{id}/config/import", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/config/import", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.writeConfig(r.Context(), r.PathValue("id"), nil, nil, false, nil)
 		respond(w, result, err)
 	})
@@ -664,7 +665,7 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 			suffix = "/resolve"
 		}
 
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/config/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/config/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
 			id := r.PathValue("id")
 			if _, err := s.installed(r.Context(), id); err != nil {
 				respond(w, nil, err)
@@ -680,15 +681,10 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 			respond(w, resolveOptionsPage(r, q, result), err)
 		})
 
-		mux.HandleFunc(method+" /api/v2/adapters/{adapter_id}/instances/{instance_id}/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
-			adapterID := r.PathValue("adapter_id")
-			id, err := s.adapterPackage(r.Context(), adapterID)
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/instances/{id}/options"+suffix, func(w http.ResponseWriter, r *http.Request) {
+			id, _, err := s.instanceConfigOwner(r.Context(), r.PathValue("id"))
 			if err != nil {
 				respond(w, nil, err)
-				return
-			}
-			if _, found := s.opt.Settings.Settings().Adapters[adapterID].Instances[r.PathValue("instance_id")]; !found {
-				respond(w, nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"})
 				return
 			}
 
@@ -701,7 +697,7 @@ func (s *Service) optionRoutes(mux *http.ServeMux) {
 			respond(w, resolveOptionsPage(r, q, result), err)
 		})
 
-		mux.HandleFunc(method+" /api/v2/core/options/{source}"+suffix, func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/core/options/{source}"+suffix, func(w http.ResponseWriter, r *http.Request) {
 			_, q, err := s.optionQuery(r)
 			if err != nil {
 				respond(w, nil, err)

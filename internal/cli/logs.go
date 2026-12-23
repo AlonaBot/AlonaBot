@@ -15,11 +15,12 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/logging"
 	"github.com/spf13/cobra"
 )
 
-const logsPath = "/api/v2/logs/"
+const logsPath = adminapi.Prefix + "/logs/"
 
 type logLevelSettings struct {
 	Global  string            `json:"global"`

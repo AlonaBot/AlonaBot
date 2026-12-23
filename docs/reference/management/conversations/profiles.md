@@ -3,7 +3,7 @@
 本页说明配置文件（Profile）的管理端点、会话与实例指派、聊天目录、会话访问名单、字段批量替换及消息归档策略，面向管理员与管理客户端作者。
 更新时机：Profile 端点、指派规则、会话访问判断、字段替换规则或归档策略字段变化时。
 
-本页的路径省略 `/api/v2` 前缀。
+本页的路径省略 `/api/v3` 前缀。
 
 ## 配置文件
 
@@ -63,7 +63,7 @@ CLI 会话指派用 `alonabot profile assign work tg1:group:-100123`，解除用
 
 ### 管理端点
 
-管理端经 `GET /api/v2/profiles/{id}/history` 读取、`PUT` 整体替换当前 Profile 的策略，含 `default`。例如 `{"enabled":true,"days":30,"per_session":10000}`。
+管理端经 `GET /api/v3/profiles/{id}/history` 读取、`PUT` 整体替换当前 Profile 的策略，含 `default`。例如 `{"enabled":true,"days":30,"per_session":10000}`。
 
 ### 保留规则
 

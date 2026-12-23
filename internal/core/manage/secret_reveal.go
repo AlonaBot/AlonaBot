@@ -9,17 +9,18 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/settings"
 )
 
 // secretRoutes 登记秘密原值的读取入口，以及是否每次读取都要提交管理令牌的开关。
 func (s *Service) secretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
-	mux.HandleFunc("GET /api/v2/core/secret-reveal", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		respond(w, map[string]bool{"direct": s.opt.Settings.Settings().DirectSecretReveal}, nil)
 	})
-	mux.HandleFunc("PUT /api/v2/core/secret-reveal", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/core/secret-reveal", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Direct *bool  `json:"direct"`
 			Token  string `json:"token"`
@@ -48,37 +49,48 @@ func (s *Service) secretRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		respond(w, map[string]bool{"direct": direct}, err)
 	})
 
-	mux.HandleFunc("POST /api/v2/secrets/{plugin}/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
+	// 先完成二次认证，再查询实例归属与密钥。
+	register := func(path string, reveal http.HandlerFunc) {
+		mux.HandleFunc("POST "+adminapi.Prefix+path, func(w http.ResponseWriter, r *http.Request) {
+			var request struct {
+				Token string `json:"token"`
+			}
+			if err := decodeOptional(r, &request); err != nil {
+				respond(w, nil, err)
+				return
+			}
+			if !s.opt.Settings.Settings().DirectSecretReveal && !auth.Reauthenticate(r, request.Token) {
+				respond(w, nil, denied("secret reauthentication failed"))
+				return
+			}
+			reveal(w, r)
+		})
+	}
+	register("/secrets/{plugin}/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
 		plugin, path := r.PathValue("plugin"), r.PathValue("path")
-		s.respondSecret(w, r, auth, func() (string, error) { return s.reveal(r.Context(), plugin, path) },
+		respondSecret(w, func() (string, error) { return s.reveal(r.Context(), plugin, path) },
 			fmt.Sprintf("Revealed the secret at %s for component %s through the management API", path, plugin), "plugin_id", plugin, "path", path)
 	})
-	mux.HandleFunc("POST /api/v2/adapters/{adapter_id}/instances/{instance_id}/secrets/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
-		adapterID, instanceID, path := r.PathValue("adapter_id"), r.PathValue("instance_id"), r.PathValue("path")
-		s.respondSecret(w, r, auth, func() (string, error) { return s.revealInstance(r.Context(), adapterID, instanceID, path) },
+	register("/instances/{id}/secrets/{path}/reveal", func(w http.ResponseWriter, r *http.Request) {
+		instanceID, path := r.PathValue("id"), r.PathValue("path")
+		s.instances.Lock()
+		defer s.instances.Unlock()
+		owner, adapterID, err := s.instanceConfigOwner(r.Context(), instanceID)
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+		respondSecret(w, func() (string, error) { return s.revealInstance(r.Context(), owner, adapterID, instanceID, path) },
 			fmt.Sprintf("Revealed the secret at %s for adapter instance %s through the management API", path, instanceID), "adapter_id", adapterID, "instance_id", instanceID, "path", path)
 	})
-	mux.HandleFunc("POST /api/v2/core/render/token/reveal", func(w http.ResponseWriter, r *http.Request) {
-		s.respondSecret(w, r, auth, s.opt.Settings.RenderTokenSource,
+	register("/core/render/token/reveal", func(w http.ResponseWriter, r *http.Request) {
+		respondSecret(w, s.opt.Settings.RenderTokenSource,
 			"Revealed the render service token through the management API")
 	})
 }
 
-// respondSecret 核对读取条件后返回秘密原值，并记录一次读取；日志只含位置。
-// 未开启直接查看时，请求须再次提交管理令牌。
-func (s *Service) respondSecret(w http.ResponseWriter, r *http.Request, auth *adminauth.Auth, read func() (string, error), message string, attributes ...any) {
-	var request struct {
-		Token string `json:"token"`
-	}
-	if err := decodeOptional(r, &request); err != nil {
-		respond(w, nil, err)
-		return
-	}
-	if !s.opt.Settings.Settings().DirectSecretReveal && !auth.Reauthenticate(r, request.Token) {
-		respond(w, nil, denied("secret reauthentication failed"))
-		return
-	}
-
+// respondSecret 返回秘密原值，成功时只记录读取位置。
+func respondSecret(w http.ResponseWriter, read func() (string, error), message string, attributes ...any) {
 	value, err := read()
 	if err == nil {
 		slog.Info(message, attributes...)
@@ -90,15 +102,9 @@ func (s *Service) respondSecret(w http.ResponseWriter, r *http.Request, auth *ad
 }
 
 // revealInstance 读取账号配置中的秘密原文；环境变量引用保持原样，写回时不会变成展开后的值。
-func (s *Service) revealInstance(ctx context.Context, adapterID, instanceID, path string) (string, error) {
-	s.instances.Lock()
-	defer s.instances.Unlock()
+func (s *Service) revealInstance(ctx context.Context, owner, adapterID, instanceID, path string) (string, error) {
 	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
 		return "", errCodeInstanceConfig
-	}
-	owner, err := s.adapterPackage(ctx, adapterID)
-	if err != nil {
-		return "", err
 	}
 	schema, err := s.opt.Components.InstanceSchema(ctx, owner)
 	if err != nil {

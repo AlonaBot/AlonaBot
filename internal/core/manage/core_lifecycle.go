@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 )
 
 const (
@@ -172,11 +173,11 @@ func (c *coreLifecycleState) updateProgress(downloaded int64) {
 
 // coreLifecycleRoutes 注册 Core 重启、停机和升级的管理入口与状态查询。
 func (s *Service) coreLifecycleRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/core/lifecycle", s.handleCoreLifecycle)
-	mux.HandleFunc("POST /api/v2/core/lifecycle/restart", s.handleCoreRestart)
-	mux.HandleFunc("POST /api/v2/core/lifecycle/shutdown", s.handleCoreShutdown)
-	mux.HandleFunc("GET /api/v2/core/update/status", s.handleCoreUpdateStatus)
-	mux.HandleFunc("POST /api/v2/core/update/apply", s.handleCoreUpdateApply)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/lifecycle", s.handleCoreLifecycle)
+	mux.HandleFunc("POST "+adminapi.Prefix+"/core/lifecycle/restart", s.handleCoreRestart)
+	mux.HandleFunc("POST "+adminapi.Prefix+"/core/lifecycle/shutdown", s.handleCoreShutdown)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/core/update/status", s.handleCoreUpdateStatus)
+	mux.HandleFunc("POST "+adminapi.Prefix+"/core/update/apply", s.handleCoreUpdateApply)
 }
 
 // handleCoreLifecycle 返回 Core 当前环境与可用的生命周期操作。
