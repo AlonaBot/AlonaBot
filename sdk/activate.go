@@ -21,6 +21,7 @@ type activation struct {
 	l             launch
 	ack           *pb.HelloAck // supplies the Session ID, negotiated protocol and Bootstrap
 	onReady       func(context.Context) error
+	readyConfig   []byte // effective configuration used to redact OnReady failures
 	onActivated   func(context.Context)
 	activatedDone chan struct{} // published under readyMu and closed when OnActivated returns
 	onSleep       func(context.Context) error
@@ -161,7 +162,11 @@ func (a *activation) reportFailure(code pb.ErrorCode, safe string, cause error) 
 	env, err := wire.ControlEnvelope(a.ack.GetSessionId(), a.ack.GetChosenMinor(), a.l.pluginID, pb.FrameKind_FRAME_KIND_SESSION_ERROR,
 		&pb.SessionError{FailedPhase: pb.SessionPhase_SESSION_PHASE_ON_READY})
 	if err == nil {
-		env.Error = &pb.ErrorInfo{Code: code, SafeMessage: safe}
+		message := safe
+		if cause != nil {
+			message += ": " + configSafeError(cause, a.readyConfig, []byte(a.ack.GetBootstrap().GetCandidateConfigJson()))
+		}
+		env.Error = &pb.ErrorInfo{Code: code, SafeMessage: message}
 		_ = a.sess.SendEnvelopeSync(env)
 	}
 	_ = a.sess.Close()
@@ -258,6 +263,7 @@ func activate(conn *wire.Conn, l launch, ack *pb.HelloAck, root *Plugin, reg *re
 		}
 	}()
 	a := &activation{l: l, ack: ack, onReady: root.onReady, onActivated: root.onActivated, onSleep: root.onSleep, onStop: root.onStop, readyCh: make(chan struct{}), failErr: make(chan error, 1), finished: make(chan struct{})}
+	a.readyConfig = root.configState.Load().raw
 	a.lifetime, a.stopLifetime = context.WithCancel(l.runtime.ctx)
 	limits := ack.GetBootstrap().GetSessionLimits()
 	a.sess = wire.New(conn, wire.Options{

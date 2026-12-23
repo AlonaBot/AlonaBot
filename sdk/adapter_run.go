@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -347,7 +348,7 @@ func (r *adapterRuntime) stopEntry(ctx context.Context, entry *adapterEntry) err
 	}
 	r.mu.Unlock()
 	if err != nil {
-		return errors.New(adapterSafeError(err, config))
+		return errors.New(configSafeError(err, config))
 	}
 	return nil
 }
@@ -558,7 +559,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		entry.config = nil
 		r.mu.Unlock()
 		code := pb.ErrorCode_ERROR_CODE_INTERNAL
-		message := adapterSafeError(err, []byte(request.ConfigJson))
+		message := configSafeError(err, []byte(request.ConfigJson))
 		var public *Error
 		if errors.As(err, &public) {
 			code = pb.ErrorCode(public.Code)
@@ -643,7 +644,7 @@ func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound
 			code = validate.PublicCode(pb.ErrorCode(public.Code))
 			message = public.Message
 		}
-		return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, &pb.ErrorInfo{Code: code, SafeMessage: adapterSafeError(errors.New(message), config)})
+		return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, &pb.ErrorInfo{Code: code, SafeMessage: configSafeError(errors.New(message), config)})
 	}
 	return adapterResponse(&pb.AdapterMediaReadResponse{Data: data, NextOffset: next, Eof: eof}, nil)
 }
@@ -1032,32 +1033,38 @@ func (c *adapterCore) MediaURL(ctx context.Context, token, baseURL string) (stri
 	return response.Url, time.UnixMilli(response.ExpiresAtUnixMs), nil
 }
 
-// adapterSafeError redacts the raw instance config and its nonempty string values from err.
-func adapterSafeError(err error, config []byte) string {
-	safe := err.Error()
-	if len(config) > 0 {
-		safe = strings.ReplaceAll(safe, string(config), "[redacted]")
-	}
-	var value any
-	if json.Unmarshal(config, &value) == nil {
-		var redact func(any)
-		redact = func(value any) {
-			switch v := value.(type) {
-			case string:
-				if v != "" {
-					safe = strings.ReplaceAll(safe, v, "[redacted]")
-				}
-			case map[string]any:
-				for _, item := range v {
-					redact(item)
-				}
-			case []any:
-				for _, item := range v {
-					redact(item)
-				}
+// configSafeError removes raw documents and their string values, longest first
+// so a shorter value cannot expose a suffix of a longer secret.
+func configSafeError(err error, configs ...[]byte) string {
+	var values []string
+	var collect func(any)
+	collect = func(value any) {
+		switch v := value.(type) {
+		case string:
+			if v != "" {
+				values = append(values, v)
+			}
+		case map[string]any:
+			for _, item := range v {
+				collect(item)
+			}
+		case []any:
+			for _, item := range v {
+				collect(item)
 			}
 		}
-		redact(value)
+	}
+	for _, config := range configs {
+		collect(string(config))
+		var value any
+		if json.Unmarshal(config, &value) == nil {
+			collect(value)
+		}
+	}
+	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
+	safe := err.Error()
+	for _, value := range values {
+		safe = strings.ReplaceAll(safe, value, "[redacted]")
 	}
 	return safe
 }

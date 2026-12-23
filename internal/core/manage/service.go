@@ -46,6 +46,7 @@ import (
 // Components 提供管理服务所需的运行视图，并串行执行组件和实例操作。
 type Components interface {
 	Candidates
+	Do(ctx context.Context, apply func(context.Context) error) error
 	State(id string) string
 	DevelopmentConfig(id string) (json.RawMessage, map[string][]byte, error)
 	CodeConfig(id string) json.RawMessage

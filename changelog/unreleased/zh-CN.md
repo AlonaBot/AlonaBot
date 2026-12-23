@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- 组件因配置错误启动失败，或已被停用时，现在可以直接修改并保存配置。启动失败的组件会用新配置重新启动，仍失败时返回具体原因；已停用的组件在下次启用时使用新配置。此前两种情况都无法保存，只能改动数据文件才能恢复。 ([#525](https://github.com/AlonaBot/AlonaBot/pull/525))
 - 日志页的「调用」视图现在可按列表标题中的用户消息、步骤名称和模型名搜索。每次调用只显示一次，正文过期后仍可按保留的模型名搜索。 ([#524](https://github.com/AlonaBot/AlonaBot/pull/524))
 - 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
 - 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
