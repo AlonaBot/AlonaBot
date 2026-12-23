@@ -115,7 +115,7 @@ func (s *scan) schemaImporter(ctx context.Context, toolchain Toolchain, list *ex
 		// go list -deps 按依赖优先输出；回引源码包的整条链共用同一份类型身份。
 		if !slices.ContainsFunc(pkg.Imports, func(path string) bool {
 			switch path {
-			case sdkPath, rpcPath, taskPath, webPath:
+			case sdkPath, rpcPath, taskPath, webPath, sdkPath + "/permission", sdkPath + "/permission/caller", sdkPath + "/permission/request":
 				return true
 			default:
 				_, source := s.syntax[path]

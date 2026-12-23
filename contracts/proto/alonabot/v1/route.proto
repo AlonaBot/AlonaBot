@@ -106,8 +106,10 @@ message RouteDescriptor {
     // TOOL。
     ToolSpec tool = 21;
   }
-  // 触发者满足其中任一权限即可；空集合不要求 Actor。
-  repeated string required_permissions = 17;
+  reserved 17;
+  reserved "required_permissions";
+  // 按路由类别校验的完整准入条件。
+  Permission permission = 22;
   // HTTP 路由的英文页面标题；非空表示组件页面。
   string page_title = 19;
   // 空串表示普通页面；instance_config 表示 Adapter 账号配置页面。
@@ -247,6 +249,8 @@ message EventSpec {
   uint32 action_schema_version = 5;
   // Core 在交付标准消息事件前匹配的条件；缺省时按事件类型交付。
   MessageFilter message_filter = 6;
+  // 账号事件没有会话用户。
+  bool account = 7;
 }
 
 // MessageFilter 声明按 OR 匹配的消息条件；配置引用只携带字段路径。
@@ -277,15 +281,36 @@ message HookSpec {
   repeated string event_type_filter = 2;
 }
 
-// ServiceAccess 列出服务的访问范围。
-enum ServiceAccess {
-  SERVICE_ACCESS_UNSPECIFIED = 0;
-  // 只允许 Core 与本插件。
-  SERVICE_ACCESS_PRIVATE = 1;
-  // 只允许 allowlist_plugin_ids 中的插件。
-  SERVICE_ACCESS_ALLOWLIST = 2;
-  // 所有已启用插件可调用，不赋予用户 Admin。
-  SERVICE_ACCESS_PUBLIC = 3;
+// Permission 保留条件组合的顺序和分组。
+message Permission {
+  oneof node {
+    bool anyone = 1;
+    string user = 2;
+    CallerPermission caller = 3;
+    RequestPermission request = 4;
+    PermissionGroup all = 5;
+    PermissionGroup any = 6;
+  }
+}
+
+// PermissionGroup 至少包含一个条件。
+message PermissionGroup { repeated Permission children = 1; }
+
+// CallerPermission 由 Core 按直接调用者身份判断。
+message CallerPermission {
+  oneof match {
+    bool self = 1;
+    bool any = 2;
+    string id = 3;
+  }
+}
+
+// RequestPermission 的 CHECK 交给提供方执行。
+enum RequestPermission {
+  REQUEST_PERMISSION_UNSPECIFIED = 0;
+  REQUEST_PERMISSION_OWN_PAGE = 1;
+  REQUEST_PERMISSION_WEB_UI = 2;
+  REQUEST_PERMISSION_CHECK = 3;
 }
 
 // ServiceSpec 描述服务路由的专属描述；请求/响应 Schema 使用公共字段 input_*/output_*。
@@ -294,10 +319,8 @@ message ServiceSpec {
   reserved "tool";
   // 对外公布的服务名。
   string service_name = 1;
-  // 访问范围。
-  ServiceAccess access = 2;
-  // ALLOWLIST 时允许调用的插件。
-  repeated string allowlist_plugin_ids = 3;
+  reserved 2, 3;
+  reserved "access", "allowlist_plugin_ids";
   // 请求与响应载荷的编码。
   PayloadEncoding encoding = 4;
   // 固定 Schema、仅 Core 与本组件可调用的配置选项来源。
@@ -328,22 +351,6 @@ message ScheduleSpec {
   reserved "job_deadline_ms";
 }
 
-// HttpAuthMode 列出 HTTP 路由的认证方式。
-enum HttpAuthMode {
-  HTTP_AUTH_MODE_UNSPECIFIED = 0;
-  // 私有：要求 Core 授权会话。
-  HTTP_AUTH_MODE_CORE_SESSION = 1;
-  // 公开回调，由插件验证 OAuth state。
-  HTTP_AUTH_MODE_CALLBACK_STATE = 2;
-  // 公开回调，由插件验证签名。
-  HTTP_AUTH_MODE_CALLBACK_SIGNATURE = 3;
-  // 公开回调，由插件验证 nonce。
-  HTTP_AUTH_MODE_CALLBACK_NONCE = 4;
-  // Adapter 校验平台传入的凭证。
-  HTTP_AUTH_MODE_PLATFORM_TOKEN = 5;
-  // 公开静态资源：只限 GET 与 HEAD，Core 不校验会话，插件不做额外验证。
-  HTTP_AUTH_MODE_STATIC = 6;
-}
 
 // HttpRouteSpec 描述 HTTP 路由的专属描述。
 message HttpRouteSpec {
@@ -351,10 +358,8 @@ message HttpRouteSpec {
   string method = 1;
   // 插件相对路径，以 / 开头，不含 /plugins/{id} 前缀。
   string path = 2;
-  // 是否无需 Core 会话即可访问。
-  bool is_public = 3;
-  // 认证方式。
-  HttpAuthMode auth_mode = 4;
+  reserved 3, 4;
+  reserved "is_public", "auth_mode";
 }
 
 // BusSubscriptionSpec 描述 Event Bus 订阅的专属描述。

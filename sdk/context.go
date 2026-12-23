@@ -426,7 +426,7 @@ func (c sessionView) IsPrivate() bool { return c.source.IsPrivate() }
 //	group := c.IsGroup()
 func (c sessionView) IsGroup() bool { return c.source.IsGroup() }
 
-// Has reports whether the trusted actor has any permission in p.
+// Has reports whether the trusted actor satisfies the entire permission condition p.
 //
 // Use an actor permission to control which help text to show.
 //

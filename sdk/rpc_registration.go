@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
@@ -13,7 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	internaldecl "github.com/AlonaBot/AlonaBot/sdk/internal/declaration"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -23,14 +22,14 @@ import (
 // Keep a health RPC private to Core and the plugin that provides it.
 //
 //	p.RPC(rpc.Proto[*emptypb.Empty, *wrapperspb.StringValue]("/health")).
-//		Access(rpc.AccessPrivate).Handle(func(_ *sdk.RPCContext, _ *emptypb.Empty) (*wrapperspb.StringValue, error) {
+//		Permission(caller.Self).Handle(func(_ *sdk.RPCContext, _ *emptypb.Empty) (*wrapperspb.StringValue, error) {
 //			return wrapperspb.String("ready"), nil
 //		})
 //
 // Share a typed JSON service with a named consumer instead of opening it to every plugin.
 //
 //	p.RPC(rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")).
-//		Access(rpc.AccessAllowlist, "support-ui").Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
+//		Permission(caller.ID("support-ui")).Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
 //
@@ -75,7 +74,7 @@ func registerRPC[In, Out any](scope *pluginScope, declaration rpc.Method[In, Out
 	} else {
 		_, name, _ = strings.Cut(target, "/")
 	}
-	b := &serviceRegistration{Scope: scope, Target: target, Name: name, Encoding: method.Encoding()}
+	b := &serviceRegistration{Permission: caller.Self, Scope: scope, Target: target, Name: name, Encoding: method.Encoding()}
 
 	// 2. Preserve registration order and compile schemas once build resources are available.
 	s := &rpcBuilder[In, Out]{builder: b}
@@ -178,32 +177,14 @@ func (s *rpcBuilder[In, Out]) prepareProto(handler func(serviceView, In) (Out, e
 	}), nil
 }
 
-// Access sets service access and copies allowlist.
+// Permission sets the complete caller and user condition.
 //
 //	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
-//	p.RPC(method).Access(rpc.AccessAllowlist, "consumer").
+//	p.RPC(method).Permission(caller.Any.And(permission.Admin)).
 //		Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
-//
-// A non-empty allowlist is required with rpc.AccessAllowlist. Other levels
-// must omit it. Run checks the combination when collecting services.
-func (s *rpcBuilder[In, Out]) Access(a rpc.Access, allowlist ...string) *rpcBuilder[In, Out] {
-	s.checkChange()
-	s.builder.Access, s.builder.Allowlist = registry.Access(a), slices.Clone(allowlist)
-	return s
-}
-
-// Permission requires the caller's trusted actor to hold any of the listed permissions.
-//
-//	method := rpc.JSON[TicketQuery, TicketStatus]("/ticket_status")
-//	p.RPC(method).Permission(permission.Admin).
-//		Handle(func(c *sdk.RPCContext, query TicketQuery) (TicketStatus, error) {
-//			return TicketStatus{}, nil
-//		})
-//
-// A zero permission clears the requirement.
-func (s *rpcBuilder[In, Out]) Permission(required permissionapi.Permission) *rpcBuilder[In, Out] {
+func (s *rpcBuilder[In, Out]) Permission(required caller.Condition) *rpcBuilder[In, Out] {
 	s.checkChange()
 	s.builder.Permission = required
 	return s

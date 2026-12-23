@@ -341,11 +341,6 @@ func checkServiceCapabilities(ack *pb.HelloAck, reg *registration) error {
 		if spec.GetDeltaSchemaId() != "" {
 			required = append(required, validate.CapabilityServiceStream)
 		}
-		for _, id := range spec.GetAllowlistPluginIds() {
-			if id == "@agent" {
-				required = append(required, validate.CapabilityServiceRoleAccess)
-			}
-		}
 		for _, name := range required {
 			supported := false
 			for _, capability := range ack.GetCapabilityIntersection() {

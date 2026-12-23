@@ -267,7 +267,7 @@ func (b *Broker) invokeService(ctx context.Context, c router.Caller, in *wire.In
 				return failure(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "committed service route changed during wake")
 			}
 		}
-		allowed, accessError := b.callable(ctx, service.GetService(), c.PluginID, pluginID)
+		allowed, accessError := b.callable(ctx, service, c.PluginID, pluginID, in)
 		if accessError != nil {
 			return wire.Response{Err: accessError}
 		}
@@ -411,22 +411,13 @@ func marshalServiceInvocation(pluginID string, request *pb.ServiceInvocation) (w
 // checkServiceInput 在唤醒前核对认证调用方的服务访问权、父调用权限和输入载荷。
 func (b *Broker) checkServiceInput(ctx context.Context, callerID, pluginID string, in *wire.Inbound, service *pb.RouteDescriptor) *pb.ErrorInfo {
 	spec := service.GetService()
-	allowed, accessError := b.callable(ctx, spec, callerID, pluginID)
+	allowed, accessError := b.callable(ctx, service, callerID, pluginID, in)
 	if accessError != nil {
 		return accessError
 	}
 	if !allowed {
 		b.metrics.Add(pluginID, "service", "denied")
 		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service access denied").Err
-	}
-
-	var granted []string
-	if parent, ok := router.ParentInvocation(in); ok {
-		granted = parent.Event.GetActor().GetPermissions()
-	}
-	if !router.HasRequiredPermission(service.GetRequiredPermissions(), granted) {
-		b.metrics.Add(pluginID, "service", "denied")
-		return failure(pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED, "service permission denied").Err
 	}
 
 	payload := in.Payload

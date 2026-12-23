@@ -106,7 +106,10 @@ func (c *Connection) Message(ctx context.Context, chat Chat, from User, content 
 	}
 	event := &message.Event{Type: "message.created", AdapterID: identity.AdapterID, AdapterInstanceID: identity.InstanceID, AccountID: identity.AccountID, ChatType: chat.chatType, Session: message.SID(identity.InstanceID, chat.chatType, chat.id, ""), Actor: &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: identity.InstanceID, DisplayName: from.Name}, Payload: &message.CreatedPayload{Chain: chain, ToMe: toMe}}
 	for _, permission := range from.Permissions {
-		event.Actor.Permissions = append(event.Actor.Permissions, permission.Names()...)
+		if permission.Name() == "" {
+			return Result{}, fmt.Errorf("expected a single named user permission")
+		}
+		event.Actor.Permissions = append(event.Actor.Permissions, permission.Name())
 	}
 	return c.Event(ctx, event)
 }

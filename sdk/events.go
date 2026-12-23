@@ -24,6 +24,7 @@ type eventRoute struct {
 	permission    permissionapi.Permission
 	rules         []Rule
 	filter        *event.MessageFilter
+	account       bool
 	continuation  bool
 	actionID      string
 	actionVersion uint32
@@ -227,6 +228,7 @@ type accountEventBuilder[P any] struct {
 
 // newAccountEventBuilder binds an account event to its registration state.
 func newAccountEventBuilder[P any](state *eventBuilder) *accountEventBuilder[P] {
+	state.route.account = true
 	b := &accountEventBuilder[P]{}
 	b.state, b.self = state, b
 	return b

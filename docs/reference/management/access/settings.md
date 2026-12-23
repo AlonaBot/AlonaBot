@@ -56,15 +56,15 @@ Core 在 `listen` 地址（缺省 `127.0.0.1:7650`）上提供唯一的公开 HT
 
 插件路由的全部响应（含 Core 的错误响应）统一设置 `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups` 与 `X-Content-Type-Options: nosniff`，覆盖插件的同名头。
 
-Core 清除插件设置的全部 `Set-Cookie` 和 `Access-Control-Allow-Credentials`（含 trailer），Cookie 只以 WARN 记录名称；缺失 Content-Type 时补 `application/octet-stream`。HTML 页面按此沙箱策略返回。
+Core 清除插件设置的全部 `Set-Cookie` 和 `Access-Control-Allow-*`（含 trailer），Cookie 只以 WARN 记录名称；缺失 Content-Type 时补 `application/octet-stream`。只有页面静态资源带 `Access-Control-Allow-Origin: *`。
 
 私有插件路由的认证见[管理认证](authentication.md#私有插件路由认证)。
 
 ### Adapter 路由与代理凭证
 
-Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。路由规则与插件相同：私有路由需要 Core 会话，非 GET/HEAD 的 Cookie 请求还要验证 CSRF 与 Origin。
+Adapter 按[接收平台的回调](https://alonabot.github.io/docs/develop/adapter-http#接收平台的回调)声明路由。Core 在统一端口的 `/plugins/<Adapter 包 ID>/...` 下提供这些路由，例如 OneBot 11 反向 WebSocket。与插件共用[请求权限规则](authentication.md#私有插件路由认证)。
 
-`Auth` 的零值要求 Core 会话；使用 `.Auth(web.AuthPlatformToken)` 时，Core 代理保留入站的 `Authorization`，由 Adapter 校验平台凭证并按平台约定响应。插件路由的 `Authorization` 一律被清除。
+公开入口显式声明 `.Permission(request.Anyone)`。平台回调用 `.Permission(request.Check(verify))`，回调可读取平台 `Authorization`、方法、路径、原始查询串和远端地址，无法读取正文。Core 清除外部 `X-Alonabot-*`、Cookie、代理凭证与管理令牌，包括重复头和 trailer。`Decision` 零值拒绝并返回 403。独立监听的 `Bot.Handler` 将 `OwnPage` 和 `WebUI` 视为假。
 
 两者都会清除入站的 Cookie、CSRF、Forwarded 与 X-Forwarded-*，并注入内部代理凭证；SDK 先恒定时间比较该凭证，比较后移除，再进入用户 Handler。
 

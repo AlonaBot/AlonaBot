@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/debugapi"
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
@@ -32,9 +31,7 @@ const (
 // POST /send, GET /operations and POST /call require an Authorization bearer
 // token. An empty token disables all three endpoints. GET /operations and
 // POST /call use the contracts/debugapi structures and list the adapter's frozen
-// platform actions. Static routes are public;
-// platform-token routes authenticate in the adapter and support WebSocket upgrades.
-// Core-session pages return 401.
+// platform actions. Component routes use their request conditions with WebUI and OwnPage false.
 //
 // Core places adapter routes under /plugins/<component-id>. Here the same
 // registered paths start at the mount root, such as /ws/<instance> for OneBot 11
@@ -62,7 +59,7 @@ func (b *Bot) Handler(token string) http.Handler {
 				return
 			}
 		} else {
-			// 2. Dispatch public component routes directly, keeping the writer available for upgrades.
+			// 2. Match component routes, keeping the writer available for upgrades.
 			var pathExists bool
 			route, pathExists = registry.MatchHTTP(b.routes, r.Method, r.URL.Path)
 			switch {
@@ -71,9 +68,6 @@ func (b *Bot) Handler(token string) http.Handler {
 				return
 			case route == nil:
 				http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-				return
-			case route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN && route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC:
-				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 				return
 			}
 		}
@@ -87,8 +81,20 @@ func (b *Bot) Handler(token string) http.Handler {
 		request := r.WithContext(ctx)
 		if !apiPath {
 			request.Header = r.Header.Clone()
-			request.Header.Del(wire.HeaderAdminGrant)
-			request.Header.Del(wire.HeaderProxyAuth)
+			request.Trailer = r.Trailer.Clone()
+			wire.StripHTTPIdentity(r, request)
+			if route.Permission.HasChecks() {
+				for _, value := range r.Header.Values("Authorization") {
+					scheme, credential, _ := strings.Cut(strings.TrimSpace(value), " ")
+					if strings.EqualFold(scheme, "Bearer") && token != "" && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(credential)), []byte(token)) == 1 {
+						continue
+					}
+					request.Header.Add("Authorization", value)
+				}
+			}
+			if !route.Admit(w, request, false, false) {
+				return
+			}
 		}
 		route.Handler.ServeHTTP(w, request)
 	})

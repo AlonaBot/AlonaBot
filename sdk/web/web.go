@@ -2,7 +2,7 @@
 //
 // A component starts registration with its [Registrar]. The SDK owns the
 // listener for the component session. Core serves registered routes through
-// its shared HTTP endpoint under the package ID. [Auth] selects the credential
+// its shared HTTP endpoint under the package ID. [RouteBuilder.Permission] selects the credential
 // check for a route.
 //
 // See [Plugin pages and callbacks].
@@ -13,9 +13,10 @@ package web
 import (
 	"net/http"
 
-	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 )
 
 // Registrar registers HTTP routes for a plugin or an Adapter startup callback.
@@ -33,49 +34,25 @@ type Registrar interface {
 	HTTP(method, path string) *RouteBuilder
 }
 
-// Auth selects the route's authentication mode. Zero uses Core admin session authentication.
-// The callback modes are available to plugins and subplugins. Only adapters
-// may use [AuthPlatformToken]. Unsupported role and mode combinations fail
-// registration.
-type Auth int32
-
-const (
-	// AuthCoreSession requires a valid Core admin session.
-	AuthCoreSession Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION)
-	// AuthCallbackState leaves public callback state validation to the component.
-	AuthCallbackState Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE)
-	// AuthCallbackSignature leaves public callback signature validation to the component.
-	AuthCallbackSignature Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE)
-	// AuthCallbackNonce leaves public callback nonce validation to the component.
-	AuthCallbackNonce Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE)
-	// AuthPlatformToken lets the adapter check the platform credential forwarded by Core.
-	AuthPlatformToken Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN)
-	// AuthStatic declares a public GET or HEAD route.
-	AuthStatic Auth = Auth(pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC)
-)
-
 // PagePurpose classifies a page. An empty value means a regular page.
 type PagePurpose string
 
 // PageInstanceConfig classifies an adapter's account setup page.
 // An adapter may register at most one. The route must use GET, have a
-// nonblank PageTitle and use [AuthCoreSession] (also the zero-value default).
+// nonblank PageTitle and use request.OwnPage or request.WebUI.
 const PageInstanceConfig PagePurpose = registry.PageInstanceConfig
 
 // RouteBuilder collects metadata and binds a handler for one HTTP route.
 // Start a declaration with the component's HTTP method.
 type RouteBuilder registry.HTTPRegistration
 
-// Auth selects the authentication mode for the route.
+// Permission sets the request condition. The default is request.OwnPage.
 //
-//	p.HTTP(http.MethodGet, "/assets/").Auth(web.AuthStatic).
-//		Handle(http.StripPrefix("/assets/", http.FileServerFS(assets)))
+//	p.HTTP("GET", "/status").Permission(request.WebUI).Handle(status)
 //
-// Omit this setting to require a Core admin session. See [Plugin pages and callbacks].
-func (b *RouteBuilder) Auth(auth Auth) *RouteBuilder {
-	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
-		route.Auth = pb.HttpAuthMode(auth)
-	})
+// See [Plugin pages and callbacks].
+func (b *RouteBuilder) Permission(required request.Condition) *RouteBuilder {
+	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) { route.Permission = expr.RequestTree(required) })
 	return b
 }
 
@@ -112,7 +89,7 @@ func (b *RouteBuilder) PagePurpose(purpose PagePurpose) *RouteBuilder {
 
 // Handle binds the HTTP handler and ends registration.
 //
-//	p.HTTP(http.MethodPost, "/webhook").Auth(web.AuthCallbackSignature).
+//	p.HTTP(http.MethodPost, "/webhook").Permission(request.Anyone).
 //		Handle(http.HandlerFunc(verifyAndAcceptWebhook))
 //
 // Startup rejects a missing, nil or repeated handler and changes after Handle,

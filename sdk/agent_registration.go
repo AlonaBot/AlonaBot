@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"github.com/AlonaBot/AlonaBot/sdk/agent/hook"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -70,7 +71,7 @@ func registerAgentHook[In, Out any](scope *pluginScope, phase func(string) rpc.M
 
 // registerAgentService grants the Agent access and permits controlled reentry by default.
 func registerAgentService[In, Out any](scope *pluginScope, method rpc.Method[In, Out]) *rpcBuilder[In, Out] {
-	return registerRPC(scope, method).Access(rpc.AccessAllowlist, "@agent").Reentrant()
+	return registerRPC(scope, method).Permission(caller.ID("@agent")).Reentrant()
 }
 
 // registerAgentObserver binds the observer to its typed RPC descriptor.

@@ -10,7 +10,7 @@
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v3/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v3/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
 - 管理员可开关渲染服务、查询后端能力并试渲染预览图。新安装默认关闭。组件可用 `render.Available` 查询受限渲染能力，使用 `render.Request.Restricted` 渲染模型内容。
 - 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
-- 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 或 `All` 组合。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
+- 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 组合多种判断，或在 `Has` 内用 `And` 组合权限。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
 - SDK 新增 `agent.GetContext`，返回的 `agent.Context` 包含人格、对话历史、归档消息、归档可用状态和模型信息。调用需要 Agent 提供 `@agent/agent.context` 服务。
 - 插件可通过 `turn.Run` 发起自动交付的对话，按 ID 重新关联轮次、查询结果、订阅实时事件、取消或追加输入。`BeforeRun` 通过 `RunPatch.Skip` 跳过轮次时，Agent 保持沉默，本轮消息不写入历史，`AfterRun` 收到的 `RunOutcome.Skipped` 为 `true`。这些接口需要配套 Agent 支持。
 - 插件可在 `llm.Generate`、`agent.Run` 及其流式调用中附带媒体。SDK 自动向当前 `@agent` 授予读取权限，媒体处理需要配套 Agent 支持。
@@ -28,6 +28,8 @@
 - 账号启动时连不上聊天平台，会显示 `reconnecting` 并自动重试，平台恢复后上线。此前直接变为 `failed`，只能等平台恢复后手动启动，重启 Core 或升级 Adapter 时也会遇到。凭据或配置错误仍为 `failed`。Adapter 的 `Start` 需要返回 `errcode.Unavailable` 才会重试，启动超时同样重试。 ([#522](https://github.com/AlonaBot/AlonaBot/pull/522))
 
 ### Changed
+
+- SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 (#TBD)
 
 - 管理接口升级至 `/api/v3`（`admin_api_major: 3`）。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v3/instances` 指定安装包创建实例。`PUT /api/v3/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 (#TBD)
 - SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#TBD](https://github.com/AlonaBot/AlonaBot/pull/TBD))

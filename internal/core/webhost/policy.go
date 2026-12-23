@@ -86,12 +86,13 @@ func (h *Host) stripPluginHeaders(header http.Header, pluginID string) {
 	// 遍历原始键，同时清除插件直接写入 map 的非规范大小写。
 	for key, values := range header {
 		name := strings.TrimPrefix(strings.ToLower(key), strings.ToLower(http.TrailerPrefix))
+		if strings.HasPrefix(name, "access-control-allow-") {
+			delete(header, key)
+			continue
+		}
 		switch name {
 		case "content-security-policy", "x-content-type-options":
 			delete(header, key)
-		case "access-control-allow-credentials":
-			delete(header, key)
-			slog.Warn(fmt.Sprintf("Removed a credential CORS header from the response of component %s", pluginID), "plugin_id", pluginID)
 		case "set-cookie":
 			delete(header, key)
 			for _, value := range values {

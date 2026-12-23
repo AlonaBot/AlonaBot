@@ -59,7 +59,7 @@ The subplugin ID is `notebook`, command paths are `/note ...`, and route_id reta
 
 ## RPC
 
-`notesService = rpc.JSON[NotesQuery, Notes]("echo/notes")` declares the read-only RPC. The provider registers it with `p.RPC(notesService).Access(rpc.AccessPublic)` and attaches a Handler that receives `*sdk.RPCContext`.
+`notesService = rpc.JSON[NotesQuery, Notes]("echo/notes")` declares the read-only RPC. The provider registers it with `p.RPC(notesService).Permission(caller.Any)` and attaches a Handler that receives `*sdk.RPCContext`.
 
 An activated plugin reads the demonstration list with `notesService.Call(c, NotesQuery{})` inside a valid Handler. Cross-plugin projects should share declarations and named types as source. Local verification reuses `commands.go` in a temporary project to build a real caller process.
 

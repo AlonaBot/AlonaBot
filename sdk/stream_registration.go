@@ -11,7 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	internaldecl "github.com/AlonaBot/AlonaBot/sdk/internal/declaration"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
@@ -20,7 +20,7 @@ import (
 // Wait for the caller to acknowledge a progress update before returning the final result.
 //
 //	p.RPCStream(rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")).
-//		Access(rpc.AccessPrivate).Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
+//		Permission(caller.Self).Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
 //			if err := emit(ExportProgress{Stage: "started"}); err != nil {
 //				return ExportResult{}, err
 //			}
@@ -30,7 +30,7 @@ import (
 // Expose an optional stream to one other plugin.
 //
 //	p.RPCStream(rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/preview")).
-//		Access(rpc.AccessAllowlist, "reports-ui").Optional().
+//		Permission(caller.ID("reports-ui")).Optional().
 //			Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
 //				return ExportResult{}, emit(ExportProgress{Stage: "finished"})
 //			})
@@ -66,26 +66,14 @@ func registerStream[In, Delta, Out any](scope *pluginScope, declaration rpc.Stre
 // streamBuilder binds a typed stream callback and configures its shared RPC route.
 type streamBuilder[In, Delta, Out any] struct{ builder *rpcBuilder[In, Out] }
 
-// Access sets service access and copies the allowlist, as in Plugin.RPC.
+// Permission sets the complete caller and user condition.
 //
 //	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
-//	p.RPCStream(stream).Access(rpc.AccessPublic).
+//	p.RPCStream(stream).Permission(caller.Any.And(permission.Admin)).
 //		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
 //			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
 //		})
-func (b *streamBuilder[In, Delta, Out]) Access(a rpc.Access, ids ...string) *streamBuilder[In, Delta, Out] {
-	b.builder.Access(a, ids...)
-	return b
-}
-
-// Permission requires any of the specified permissions. A zero value clears them.
-//
-//	stream := rpc.StreamJSON[ExportRequest, ExportProgress, ExportResult]("/export")
-//	p.RPCStream(stream).Permission(permission.Admin).
-//		Handle(func(c *sdk.RPCContext, req ExportRequest, emit func(ExportProgress) error) (ExportResult, error) {
-//			return ExportResult{}, emit(ExportProgress{Stage: "finished"})
-//		})
-func (b *streamBuilder[In, Delta, Out]) Permission(required permissionapi.Permission) *streamBuilder[In, Delta, Out] {
+func (b *streamBuilder[In, Delta, Out]) Permission(required caller.Condition) *streamBuilder[In, Delta, Out] {
 	b.builder.Permission(required)
 	return b
 }

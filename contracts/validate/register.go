@@ -30,8 +30,8 @@ const maxServiceNameLength = 64
 // maxToolDescriptionBytes 固定工具说明的注册字节上限。
 const maxToolDescriptionBytes = 1024
 
-// agentAllowlistAlias 引用作为调用方的 Agent 角色。
-const agentAllowlistAlias = "@agent"
+// agentCallerID 引用作为调用方的 Agent 角色。
+const agentCallerID = "@agent"
 
 // ToolRoutePrefix 保留工具路由的插件内命名空间。
 const ToolRoutePrefix = "tool."
@@ -92,6 +92,9 @@ func Register(r *pb.Register) error {
 // register 区分组件角色并检查整份声明，失败时返回首个协议错误。
 func register(r *pb.Register, isAdapter bool) error {
 	// 1. 核对组件角色和公共注册字段，收齐本次声明的路由 ID。
+	if len(r.ProtoReflect().GetUnknown()) != 0 {
+		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "registration has unknown fields")
+	}
 	if !isAdapter && r.GetAdapter() != nil {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "plugin registration contains adapter descriptor")
 	}
@@ -101,7 +104,7 @@ func register(r *pb.Register, isAdapter bool) error {
 	}
 
 	// 2. 收齐路由 ID 后再核对各类型描述，使 Bus 可引用后声明的路由。
-	return registerRouteSpecs(r, isAdapter, seen)
+	return registerRouteSpecs(r, seen)
 }
 
 // registerRouteHeaders 校验路由身份和公共注册字段，成功后返回完整路由 ID 集合。
@@ -130,7 +133,7 @@ func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, erro
 				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires page_title", id)
 			case rd.GetHttp().GetMethod() != http.MethodGet:
 				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires HTTP GET", id)
-			case rd.GetHttp().GetIsPublic():
+			case !ManagementOnly(rd.GetPermission()):
 				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires Core session authentication", id)
 			case hasInstanceConfig:
 				return nil, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "an adapter can declare only one instance_config page")
@@ -145,12 +148,8 @@ func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, erro
 		if strings.HasPrefix(id, ToolRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TOOL {
 			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved tool prefix", id)
 		}
-		permissions := make(map[string]bool, len(rd.GetRequiredPermissions()))
-		for _, permission := range rd.GetRequiredPermissions() {
-			if !IsPermissionName(permission) || permissions[permission] {
-				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has invalid or duplicate required permission %q", id, permission)
-			}
-			permissions[permission] = true
+		if err := RoutePermission(rd); err != nil {
+			return nil, err
 		}
 		seen[id] = true
 		hasHTTP = hasHTTP || rd.GetKind() == pb.RouteKind_ROUTE_KIND_HTTP
@@ -172,7 +171,7 @@ func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, erro
 }
 
 // registerRouteSpecs 按类型检查路由描述，并核对同一注册集内的冲突与回调引用。
-func registerRouteSpecs(r *pb.Register, isAdapter bool, seen map[string]bool) error {
+func registerRouteSpecs(r *pb.Register, seen map[string]bool) error {
 	// 共享路径表覆盖全部命令及其别名，HTTP 按 method/path 检查冲突。
 	paths := make(map[string]string)
 	httpRoutes := make(map[[2]string]string)
@@ -201,7 +200,7 @@ func registerRouteSpecs(r *pb.Register, isAdapter bool, seen map[string]bool) er
 				}
 			}
 		case pb.RouteKind_ROUTE_KIND_HTTP:
-			if err := registerHTTPRoute(httpRoutes, route, isAdapter); err != nil {
+			if err := registerHTTPRoute(httpRoutes, route); err != nil {
 				return err
 			}
 		case pb.RouteKind_ROUTE_KIND_SERVICE:
@@ -435,7 +434,7 @@ func IsEventType(eventType string) bool {
 }
 
 // registerHTTPRoute 校验组件 HTTP 路由的路径和可用的访问范围。
-func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, isAdapter bool) error {
+func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor) error {
 	spec := route.GetHttp()
 	method, rawPath := spec.GetMethod(), spec.GetPath()
 	switch method {
@@ -451,21 +450,6 @@ func registerHTTPRoute(routes map[[2]string]string, route *pb.RouteDescriptor, i
 	}
 	if !strings.HasPrefix(rawPath, "/") || canonical != rawPath || strings.ContainsAny(rawPath, "?#") || strings.Contains(rawPath, "..") {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "HTTP route %q has invalid path %q", route.GetRouteId(), rawPath)
-	}
-
-	if spec.GetIsPublic() {
-		switch mode := spec.GetAuthMode(); {
-		case mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, mode == pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
-		case mode == pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC:
-			if method != http.MethodGet && method != http.MethodHead {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "static HTTP route %q only allows GET and HEAD", route.GetRouteId())
-			}
-		case isAdapter && mode == pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN:
-		default:
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "public HTTP route %q has invalid authentication mode", route.GetRouteId())
-		}
-	} else if spec.GetAuthMode() != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "private HTTP route %q must use Core session authentication", route.GetRouteId())
 	}
 
 	key := [2]string{method, rawPath}
@@ -484,8 +468,7 @@ func registerService(route *pb.RouteDescriptor) error {
 		if service.GetEncoding() != pb.PayloadEncoding_PAYLOAD_ENCODING_JSON ||
 			route.GetInputSchemaId() != OptionsQuerySchemaID || route.GetInputSchemaVersion() != 1 ||
 			route.GetOutputSchemaId() != OptionsPageSchemaID || route.GetOutputSchemaVersion() != 1 ||
-			service.GetAccess() != pb.ServiceAccess_SERVICE_ACCESS_PRIVATE ||
-			len(service.GetAllowlistPluginIds()) != 0 {
+			!route.GetPermission().GetCaller().GetSelf() {
 			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid options source declaration", name)
 		}
 	}
@@ -503,23 +486,6 @@ func registerService(route *pb.RouteDescriptor) error {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has incomplete delta schema", name)
 	}
 
-	switch service.GetAccess() {
-	case pb.ServiceAccess_SERVICE_ACCESS_PRIVATE, pb.ServiceAccess_SERVICE_ACCESS_PUBLIC:
-		if len(service.GetAllowlistPluginIds()) != 0 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has an allowlist without ALLOWLIST access", name)
-		}
-	case pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST:
-		if len(service.GetAllowlistPluginIds()) == 0 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has an empty allowlist", name)
-		}
-		for _, pluginID := range service.GetAllowlistPluginIds() {
-			if _, err := PluginID(pluginID); err != nil && pluginID != agentAllowlistAlias {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid allowlist plugin ID: %v", name, err)
-			}
-		}
-	default:
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "service %q has invalid access", name)
-	}
 	return nil
 }
 
@@ -544,32 +510,7 @@ func registerTool(route *pb.RouteDescriptor) error {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid effect %d", name, spec.GetEffect())
 	}
 
-	// 2. 访问范围必须显式声明，允许名单保留既有 Agent 角色别名。
-	allowlist := spec.GetAllowlistPluginIds()
-	switch spec.GetAccess() {
-	case pb.ToolAccess_TOOL_ACCESS_PRIVATE, pb.ToolAccess_TOOL_ACCESS_PUBLIC:
-		if len(allowlist) != 0 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has an allowlist without ALLOWLIST access", name)
-		}
-	case pb.ToolAccess_TOOL_ACCESS_ALLOWLIST:
-		if len(allowlist) == 0 {
-			return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has an empty allowlist", name)
-		}
-		seen := make(map[string]bool, len(allowlist))
-		for _, pluginID := range allowlist {
-			if _, err := PluginID(pluginID); err != nil && pluginID != agentAllowlistAlias {
-				return fmt.Errorf("%w: %w", errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid allowlist plugin ID %q", name, pluginID), err)
-			}
-			if seen[pluginID] {
-				return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q repeats allowlist plugin ID %q", name, pluginID)
-			}
-			seen[pluginID] = true
-		}
-	default:
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "tool %q has invalid access", name)
-	}
-
-	// 3. 目录与提供方共用此对象 Schema，禁用外部引用加载。
+	// 2. 目录与提供方共用此对象 Schema，禁用外部引用加载。
 	var schema jsonschema.Schema
 	if err := json.Unmarshal([]byte(spec.GetInputSchemaJson()), &schema); err != nil {
 		return fmt.Errorf("%w: %w", errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "parse tool %q input schema", name), err)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
@@ -141,6 +142,9 @@ func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest [
 		route := new(pb.RouteDescriptor)
 		if err := proto.Unmarshal(data, route); err != nil {
 			return RouteSnapshot{}, journalPrecondition(fmt.Sprintf("decode route snapshot for generation %s: %v", generationID, err))
+		}
+		if err := validate.RoutePermission(route); err != nil {
+			return RouteSnapshot{}, fmt.Errorf("restore route permission: %w", err)
 		}
 		snapshot.Routes = append(snapshot.Routes, route)
 		remaining = remaining[size:]

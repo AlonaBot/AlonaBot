@@ -22,6 +22,7 @@ import (
 	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
@@ -48,7 +49,7 @@ const (
 type Catalog struct {
 	store              *state.Store
 	router             *router.Router
-	agent              func(context.Context) (string, error) // 解析 allowlist 中的 Agent 别名；返回空 ID 表示未安装。
+	agent              func(context.Context) (string, error) // 解析调用方条件中的 Agent 别名；返回空 ID 表示未安装。
 	profiles           profile.Reader
 	adapterDescriptors func(string) *pb.AdapterDescriptor                                                                   // 装配后只读；运行时返回已激活组件的声明。
 	confirmAction      func(context.Context, router.Caller, *router.Invocation, string, string, bool) (bool, *pb.ErrorInfo) // 与普通工具共用确认按钮和父调用期限。
@@ -92,23 +93,14 @@ func (c *Catalog) Effective(ctx context.Context, pluginID, service string) (pb.T
 	return pb.ToolPolicy_TOOL_POLICY_UNSPECIFIED, policyError(pb.ErrorCode_ERROR_CODE_NOT_FOUND, fmt.Sprintf("tool %s/%s not found", pluginID, service))
 }
 
-// accessible 按工具声明与直连调用者判断可见性；只有命中 Agent 别名时才解析当前 Agent。
-func (c *Catalog) accessible(ctx context.Context, spec *pb.ToolSpec, callerID, providerID string) (bool, error) {
-	if callerID == "" || callerID == providerID || spec.GetAccess() == pb.ToolAccess_TOOL_ACCESS_PUBLIC {
-		return true, nil
+// accessible 目录查询时只判断调用方是否可能通过。
+func (c *Catalog) accessible(ctx context.Context, route *pb.RouteDescriptor, callerID, providerID string, discover bool, parent *router.Invocation) (bool, error) {
+	input := permission.Input{Caller: callerID, Provider: providerID, Agent: c.agent, Discover: discover}
+	if parent != nil {
+		input.Granted = parent.Event.GetActor().GetPermissions()
 	}
-	if spec.GetAccess() != pb.ToolAccess_TOOL_ACCESS_ALLOWLIST {
-		return false, nil
-	}
-	allowlist := spec.GetAllowlistPluginIds()
-	if slices.Contains(allowlist, callerID) {
-		return true, nil
-	}
-	if c.agent == nil || !slices.Contains(allowlist, router.AgentAlias) {
-		return false, nil
-	}
-	agentID, err := c.agent(ctx)
-	return callerID == agentID, err
+	result, err := input.Evaluate(ctx, route.GetPermission())
+	return result == permission.Allowed, err
 }
 
 // SetPolicy 原子保存一组 ALLOW、CONFIRM 或 DENY 覆盖；UNSPECIFIED 删除覆盖。
@@ -234,7 +226,7 @@ func (c *Catalog) list(ctx context.Context, caller router.Caller, in *wire.Inbou
 	for pluginID, routes := range c.router.CallableRoutes(pb.RouteKind_ROUTE_KIND_TOOL) {
 		for _, route := range routes {
 			spec := route.GetTool()
-			allowed, err := c.accessible(ctx, spec, caller.PluginID, pluginID)
+			allowed, err := c.accessible(ctx, route, caller.PluginID, pluginID, true, nil)
 			if err != nil {
 				return failure(pb.ErrorCode_ERROR_CODE_INTERNAL, "resolve tool access: "+err.Error())
 			}

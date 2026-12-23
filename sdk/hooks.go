@@ -14,13 +14,11 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
-	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
 	"google.golang.org/protobuf/proto"
 )
 
 type hookRoute struct {
 	scope       *pluginScope
-	permission  permissionapi.Permission
 	id          string
 	phase       pb.HookPhase
 	event       eventapi.Type
@@ -254,15 +252,7 @@ func collectHooks(root *Plugin, reg *registration) error {
 		}
 		seen[route.id] = true
 
-		collected := route
-		if inherited := route.scope.commands.permission; inherited != nil {
-			collected.permission = *inherited
-		}
-		if err := checkPermission(collected.permission); err != nil {
-			errs = append(errs, fmt.Errorf("hook route %q: %w", route.id, err))
-			continue
-		}
-		reg.hooks = append(reg.hooks, collected)
+		reg.hooks = append(reg.hooks, route)
 		reg.subPlugins[route.id] = route.scope.subID
 	}
 
@@ -277,7 +267,7 @@ func appendHookRoutes(reg *registration, registration *pb.Register) {
 			spec.EventTypeFilter = []string{route.event.Name()}
 		}
 
-		registration.Routes = append(registration.Routes, &pb.RouteDescriptor{RouteId: route.id, Kind: pb.RouteKind_ROUTE_KIND_HOOK, Priority: route.priority, RequiredPermissions: route.permission.Names(), Spec: &pb.RouteDescriptor_Hook{Hook: spec}})
+		registration.Routes = append(registration.Routes, &pb.RouteDescriptor{RouteId: route.id, Kind: pb.RouteKind_ROUTE_KIND_HOOK, Priority: route.priority, Spec: &pb.RouteDescriptor_Hook{Hook: spec}})
 	}
 }
 

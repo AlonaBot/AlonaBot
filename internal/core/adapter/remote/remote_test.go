@@ -63,6 +63,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	optionsapi "github.com/AlonaBot/AlonaBot/sdk/options"
 	permissionapi "github.com/AlonaBot/AlonaBot/sdk/permission"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/protobuf/proto"
@@ -271,15 +272,18 @@ type httpUpgradeAdapter struct{ loopAdapter[*loopInstance] }
 
 // RegisterHTTP 登记验证平台凭证的 WebSocket 回环路由，回显四字节文本帧。
 func (a *httpUpgradeAdapter) RegisterHTTP(routes web.Registrar) {
-	routes.HTTP(http.MethodGet, "/ws").Auth(web.AuthPlatformToken).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if r.Header.Get("Authorization") == "" {
-			token = r.URL.Query().Get("access_token")
+	routes.HTTP(http.MethodGet, "/ws").Permission(request.Check(func(_ context.Context, head request.Head) (request.Decision, error) {
+		value := head.Header.Get("Authorization")
+		token := strings.TrimPrefix(value, "Bearer ")
+		if value == "" {
+			q, err := url.ParseQuery(head.RawQuery)
+			if err != nil {
+				return request.Decision{}, err
+			}
+			token = q.Get("access_token")
 		}
-		if subtle.ConstantTimeCompare([]byte(token), []byte(httpPlatformToken)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
+		return request.Decision{Allowed: subtle.ConstantTimeCompare([]byte(token), []byte(httpPlatformToken)) == 1, Status: http.StatusUnauthorized}, nil
+	})).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name := range r.Header {
 			lower := strings.ToLower(name)
 			if strings.EqualFold(name, wire.HeaderProxyAuth) || lower == "cookie" || lower == "x-alonabot-csrf" || lower == "forwarded" || strings.HasPrefix(lower, "x-forwarded-") {

@@ -5,11 +5,15 @@
 // [Permissions and rules]: https://alonabot.github.io/en/docs/advanced/permissions
 package permission
 
-import "slices"
+import (
+	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
+)
 
-// Permission holds an immutable set of accepted permission names.
-// An empty set has no actor permission requirement. A nonempty set requires any one name.
-type Permission struct{ names []string }
+type user = expr.User
+
+// Permission is an immutable user condition. Its zero value accepts anyone.
+type Permission struct{ user }
 
 var (
 	// Anyone imposes no actor permission requirement.
@@ -27,9 +31,11 @@ var (
 //	moderator := permission.Named("example.moderator")
 //
 // Registration rejects invalid names.
-func Named(name string) Permission { return Permission{names: []string{name}} }
+func Named(name string) Permission {
+	return Permission{expr.ForUser(&pb.Permission{Node: &pb.Permission_User{User: name}})}
+}
 
-// Or returns the union of the permission names as a sorted set.
+// Or accepts any operand, including Anyone.
 //
 // Accept either kind of administrator.
 //
@@ -45,17 +51,16 @@ func Named(name string) Permission { return Permission{names: []string{name}} }
 //	p.Command("refund").Permission(required).Handle(func(c *sdk.CommandContext) error {
 //		return c.Reply("No pending refunds.")
 //	})
-//
-// Empty sets contribute no names. The result has no actor permission
-// requirement only if every input set is empty.
-func (p Permission) Or(others ...Permission) Permission {
-	names := p.Names()
-	for _, other := range others {
-		names = append(names, other.names...)
-	}
-	slices.Sort(names)
-	return Permission{names: slices.Compact(names)}
+func (p Permission) Or(rest ...Permission) Permission {
+	return Permission{expr.ForUser(expr.Join(false, p, rest))}
 }
 
-// Names returns an independent copy of the permission names.
-func (p Permission) Names() []string { return slices.Clone(p.names) }
+// And requires all operands.
+//
+//	p.Command("review").Permission(permission.Admin.And(permission.ChatAdmin)).Handle(review)
+func (p Permission) And(rest ...Permission) Permission {
+	return Permission{expr.ForUser(expr.Join(true, p, rest))}
+}
+
+// Name returns the single permission name, or an empty string for a group or Anyone.
+func (p Permission) Name() string { return expr.Tree(p).GetUser() }

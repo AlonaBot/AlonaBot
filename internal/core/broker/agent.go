@@ -5,19 +5,23 @@ import (
 	"log/slog"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// callable 按 [router.ServiceAccessible] 判断访问；未配置 Agent 解析时 allowlist 中的别名不授权任何插件。
-func (b *Broker) callable(ctx context.Context, spec *pb.ServiceSpec, caller, target string) (bool, *pb.ErrorInfo) {
-	agent := b.agent
-	if agent == nil {
-		agent = func(context.Context) (string, error) { return "", nil }
+// callable 按完整调用路径判断服务可见性或调用权限。
+func (b *Broker) callable(ctx context.Context, route *pb.RouteDescriptor, caller, target string, in *wire.Inbound) (bool, *pb.ErrorInfo) {
+	input := permission.Input{Caller: caller, Provider: target, Agent: b.agent, Discover: in == nil}
+	if in != nil {
+		if parent, ok := router.ParentInvocation(in); ok {
+			input.Granted = parent.Event.GetActor().GetPermissions()
+		}
 	}
-	allowed, err := router.ServiceAccessible(ctx, spec, caller, target, agent)
+	result, err := input.Evaluate(ctx, route.GetPermission())
 	if err != nil {
 		slog.Error("resolve agent failed", "error", err)
 		return false, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: "resolve agent failed"}
 	}
-	return allowed, nil
+	return result == permission.Allowed, nil
 }

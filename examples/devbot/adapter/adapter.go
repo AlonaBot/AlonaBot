@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/component"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 	"github.com/AlonaBot/AlonaBot/sdk/web"
 )
 
@@ -39,7 +40,7 @@ func New() adapter.Adapter[*Instance] {
 
 // RegisterHTTP 登记向开发回环账号交付消息与媒体的私有路由。
 func (a *loopback) RegisterHTTP(routes web.Registrar) {
-	routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	routes.HTTP(http.MethodPost, "/inject").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("instance")
 		text := r.URL.Query().Get("text")
 		if id == "" || text == "" {
@@ -77,7 +78,7 @@ func (a *loopback) RegisterHTTP(routes web.Registrar) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
 
-	routes.HTTP(http.MethodPost, "/inject-media").Handle(http.HandlerFunc(a.injectMedia))
+	routes.HTTP(http.MethodPost, "/inject-media").Permission(request.WebUI).Handle(http.HandlerFunc(a.injectMedia))
 }
 
 // Start 读取本账号的输出路径，再启动回环账号。

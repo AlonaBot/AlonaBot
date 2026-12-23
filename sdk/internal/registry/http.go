@@ -3,6 +3,7 @@ package registry
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
 	"slices"
@@ -10,6 +11,10 @@ import (
 	"sync"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/request"
 )
 
 // PageInstanceConfig identifies an adapter's account configuration page.
@@ -23,7 +28,7 @@ type HTTPRoute struct {
 	Method      string
 	Path        string
 	Handler     http.Handler
-	Auth        pb.HttpAuthMode // Registration uses Core Session authentication for the zero value.
+	Permission  expr.HTTP
 	PageTitle   string
 	PagePurpose string
 }
@@ -70,7 +75,7 @@ func RegisterHTTP(owner HTTPOwner, method, path string) *HTTPRegistration {
 	defer s.mu.Unlock()
 	s.checkOpen()
 
-	pending := &HTTPRegistration{state: s, route: HTTPRoute{Method: method, Path: path}}
+	pending := &HTTPRegistration{state: s, route: HTTPRoute{Method: method, Path: path, Permission: expr.RequestTree(request.OwnPage)}}
 	s.pending = append(s.pending, pending)
 	return pending
 }
@@ -115,14 +120,11 @@ func CollectHTTP(owner HTTPOwner) ([]HTTPRoute, error) {
 	var routes []HTTPRoute
 	var errs []error
 	for _, pending := range s.pending {
-		// 1. Validate builder completion and apply the default authentication mode.
+		// 1. Validate builder completion before collecting routes.
 		route := pending.route
 		if pending.handles != 1 || pending.afterHandle {
 			errs = append(errs, fmt.Errorf("http route %s %q requires exactly one Handle as the last registration step", route.Method, route.Path))
 			continue
-		}
-		if route.Auth == pb.HttpAuthMode_HTTP_AUTH_MODE_UNSPECIFIED {
-			route.Auth = pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION
 		}
 
 		// 2. A route reserves its method, path and page purpose only after validation.
@@ -149,22 +151,8 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 	}
 
 	// 2. Check authentication and page purpose against the component's role.
-	switch route.Auth {
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION:
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
-		if s.adapter {
-			return fmt.Errorf("invalid adapter authentication mode %d", route.Auth)
-		}
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_PLATFORM_TOKEN:
-		if !s.adapter {
-			return errors.New("platform token authentication is only available to adapters")
-		}
-	case pb.HttpAuthMode_HTTP_AUTH_MODE_STATIC:
-		if route.Method != http.MethodGet && route.Method != http.MethodHead {
-			return errors.New("static routes only allow GET and HEAD")
-		}
-	default:
-		return fmt.Errorf("invalid authentication mode %d", route.Auth)
+	if err := validate.RoutePermission(&pb.RouteDescriptor{Kind: pb.RouteKind_ROUTE_KIND_HTTP, Permission: route.Permission.Descriptor()}); err != nil {
+		return err
 	}
 	switch route.PagePurpose {
 	case "":
@@ -172,7 +160,7 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		if !s.adapter {
 			return errors.New("instance_config pages require an adapter component")
 		}
-		if strings.TrimSpace(route.PageTitle) == "" || route.Method != http.MethodGet || route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION {
+		if strings.TrimSpace(route.PageTitle) == "" || route.Method != http.MethodGet || !validate.ManagementOnly(route.Permission.Descriptor()) {
 			return errors.New("instance_config page requires a title, GET, and Core session authentication")
 		}
 		if slices.ContainsFunc(routes, func(existing HTTPRoute) bool { return existing.PagePurpose == PageInstanceConfig }) {
@@ -225,4 +213,22 @@ func MatchHTTP(routes []HTTPRoute, method, path string) (*HTTPRoute, bool) {
 		}
 	}
 	return selected, pathExists
+}
+
+// Admit runs pending checks before exposing a grant to the handler.
+func (route HTTPRoute) Admit(w http.ResponseWriter, r *http.Request, webUI, own bool) bool {
+	decision, grant, err := route.Permission.Authorize(r, webUI, own)
+	if err != nil {
+		slog.Error("HTTP permission check failed", "error", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return false
+	}
+	if !decision.Allowed {
+		http.Error(w, http.StatusText(decision.Status), decision.Status)
+		return false
+	}
+	if !grant {
+		r.Header.Del(wire.HeaderAdminGrant)
+	}
+	return true
 }

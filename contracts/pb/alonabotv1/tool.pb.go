@@ -129,62 +129,6 @@ func (ToolEffect) EnumDescriptor() ([]byte, []int) {
 	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{1}
 }
 
-// ToolAccess 列出工具的访问范围。
-type ToolAccess int32
-
-const (
-	ToolAccess_TOOL_ACCESS_UNSPECIFIED ToolAccess = 0
-	// 只允许本插件调用。
-	ToolAccess_TOOL_ACCESS_PRIVATE ToolAccess = 1
-	// 允许本插件及 allowlist_plugin_ids 中的插件调用。
-	ToolAccess_TOOL_ACCESS_ALLOWLIST ToolAccess = 2
-	// 允许已启用的插件调用。
-	ToolAccess_TOOL_ACCESS_PUBLIC ToolAccess = 3
-)
-
-// Enum value maps for ToolAccess.
-var (
-	ToolAccess_name = map[int32]string{
-		0: "TOOL_ACCESS_UNSPECIFIED",
-		1: "TOOL_ACCESS_PRIVATE",
-		2: "TOOL_ACCESS_ALLOWLIST",
-		3: "TOOL_ACCESS_PUBLIC",
-	}
-	ToolAccess_value = map[string]int32{
-		"TOOL_ACCESS_UNSPECIFIED": 0,
-		"TOOL_ACCESS_PRIVATE":     1,
-		"TOOL_ACCESS_ALLOWLIST":   2,
-		"TOOL_ACCESS_PUBLIC":      3,
-	}
-)
-
-func (x ToolAccess) Enum() *ToolAccess {
-	p := new(ToolAccess)
-	*p = x
-	return p
-}
-
-func (x ToolAccess) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (ToolAccess) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_tool_proto_enumTypes[2].Descriptor()
-}
-
-func (ToolAccess) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_tool_proto_enumTypes[2]
-}
-
-func (x ToolAccess) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use ToolAccess.Descriptor instead.
-func (ToolAccess) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{2}
-}
-
 // ToolVisibility 声明模型何时直接看到工具定义，未指定时延后加载。
 type ToolVisibility int32
 
@@ -219,11 +163,11 @@ func (x ToolVisibility) String() string {
 }
 
 func (ToolVisibility) Descriptor() protoreflect.EnumDescriptor {
-	return file_alonabot_v1_tool_proto_enumTypes[3].Descriptor()
+	return file_alonabot_v1_tool_proto_enumTypes[2].Descriptor()
 }
 
 func (ToolVisibility) Type() protoreflect.EnumType {
-	return &file_alonabot_v1_tool_proto_enumTypes[3]
+	return &file_alonabot_v1_tool_proto_enumTypes[2]
 }
 
 func (x ToolVisibility) Number() protoreflect.EnumNumber {
@@ -232,7 +176,7 @@ func (x ToolVisibility) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ToolVisibility.Descriptor instead.
 func (ToolVisibility) EnumDescriptor() ([]byte, []int) {
-	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{3}
+	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{2}
 }
 
 // ToolSpec 声明工具的稳定名称、输入 Schema 与访问策略。
@@ -247,10 +191,6 @@ type ToolSpec struct {
 	Effect          ToolEffect `protobuf:"varint,4,opt,name=effect,proto3,enum=alonabot.v1.ToolEffect" json:"effect,omitempty"`
 	// 插件内稳定的工具短名。
 	Name string `protobuf:"bytes,5,opt,name=name,proto3" json:"name,omitempty"`
-	// 注册时显式声明访问范围。
-	Access ToolAccess `protobuf:"varint,6,opt,name=access,proto3,enum=alonabot.v1.ToolAccess" json:"access,omitempty"`
-	// ALLOWLIST 时额外允许调用的插件。
-	AllowlistPluginIds []string `protobuf:"bytes,7,rep,name=allowlist_plugin_ids,json=allowlistPluginIds,proto3" json:"allowlist_plugin_ids,omitempty"`
 	// 显式允许受控回调重入。
 	Reentrant     bool           `protobuf:"varint,8,opt,name=reentrant,proto3" json:"reentrant,omitempty"`
 	Visibility    ToolVisibility `protobuf:"varint,9,opt,name=visibility,proto3,enum=alonabot.v1.ToolVisibility" json:"visibility,omitempty"`
@@ -321,20 +261,6 @@ func (x *ToolSpec) GetName() string {
 		return x.Name
 	}
 	return ""
-}
-
-func (x *ToolSpec) GetAccess() ToolAccess {
-	if x != nil {
-		return x.Access
-	}
-	return ToolAccess_TOOL_ACCESS_UNSPECIFIED
-}
-
-func (x *ToolSpec) GetAllowlistPluginIds() []string {
-	if x != nil {
-		return x.AllowlistPluginIds
-	}
-	return nil
 }
 
 func (x *ToolSpec) GetReentrant() bool {
@@ -1110,19 +1036,17 @@ var File_alonabot_v1_tool_proto protoreflect.FileDescriptor
 
 const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\n" +
-	"\x16alonabot/v1/tool.proto\x12\valonabot.v1\x1a\x1calonabot/v1/invocation.proto\"\x9b\x03\n" +
+	"\x16alonabot/v1/tool.proto\x12\valonabot.v1\x1a\x1calonabot/v1/invocation.proto\"\xe2\x02\n" +
 	"\bToolSpec\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12>\n" +
 	"\x0edefault_policy\x18\x02 \x01(\x0e2\x17.alonabot.v1.ToolPolicyR\rdefaultPolicy\x12*\n" +
 	"\x11input_schema_json\x18\x03 \x01(\tR\x0finputSchemaJson\x12/\n" +
 	"\x06effect\x18\x04 \x01(\x0e2\x17.alonabot.v1.ToolEffectR\x06effect\x12\x12\n" +
-	"\x04name\x18\x05 \x01(\tR\x04name\x12/\n" +
-	"\x06access\x18\x06 \x01(\x0e2\x17.alonabot.v1.ToolAccessR\x06access\x120\n" +
-	"\x14allowlist_plugin_ids\x18\a \x03(\tR\x12allowlistPluginIds\x12\x1c\n" +
+	"\x04name\x18\x05 \x01(\tR\x04name\x12\x1c\n" +
 	"\treentrant\x18\b \x01(\bR\treentrant\x12;\n" +
 	"\n" +
 	"visibility\x18\t \x01(\x0e2\x1b.alonabot.v1.ToolVisibilityR\n" +
-	"visibility\"\xf5\x01\n" +
+	"visibilityJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\x06accessR\x14allowlist_plugin_ids\"\xf5\x01\n" +
 	"\bToolInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12*\n" +
@@ -1176,13 +1100,7 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\x17TOOL_EFFECT_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15TOOL_EFFECT_READ_ONLY\x10\x01\x12\x15\n" +
 	"\x11TOOL_EFFECT_WRITE\x10\x02\x12\x1b\n" +
-	"\x17TOOL_EFFECT_DESTRUCTIVE\x10\x03*u\n" +
-	"\n" +
-	"ToolAccess\x12\x1b\n" +
-	"\x17TOOL_ACCESS_UNSPECIFIED\x10\x00\x12\x17\n" +
-	"\x13TOOL_ACCESS_PRIVATE\x10\x01\x12\x19\n" +
-	"\x15TOOL_ACCESS_ALLOWLIST\x10\x02\x12\x16\n" +
-	"\x12TOOL_ACCESS_PUBLIC\x10\x03*n\n" +
+	"\x17TOOL_EFFECT_DESTRUCTIVE\x10\x03*n\n" +
 	"\x0eToolVisibility\x12\x1f\n" +
 	"\x1bTOOL_VISIBILITY_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TOOL_VISIBILITY_ALWAYS\x10\x01\x12\x1f\n" +
@@ -1200,51 +1118,49 @@ func file_alonabot_v1_tool_proto_rawDescGZIP() []byte {
 	return file_alonabot_v1_tool_proto_rawDescData
 }
 
-var file_alonabot_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_alonabot_v1_tool_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_alonabot_v1_tool_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_alonabot_v1_tool_proto_goTypes = []any{
 	(ToolPolicy)(0),                       // 0: alonabot.v1.ToolPolicy
 	(ToolEffect)(0),                       // 1: alonabot.v1.ToolEffect
-	(ToolAccess)(0),                       // 2: alonabot.v1.ToolAccess
-	(ToolVisibility)(0),                   // 3: alonabot.v1.ToolVisibility
-	(*ToolSpec)(nil),                      // 4: alonabot.v1.ToolSpec
-	(*ToolInfo)(nil),                      // 5: alonabot.v1.ToolInfo
-	(*ToolVisibilityRequest)(nil),         // 6: alonabot.v1.ToolVisibilityRequest
-	(*ToolVisibilityResponse)(nil),        // 7: alonabot.v1.ToolVisibilityResponse
-	(*ToolListRequest)(nil),               // 8: alonabot.v1.ToolListRequest
-	(*ToolListResponse)(nil),              // 9: alonabot.v1.ToolListResponse
-	(*ToolInvokeRequest)(nil),             // 10: alonabot.v1.ToolInvokeRequest
-	(*ToolInvokeResponse)(nil),            // 11: alonabot.v1.ToolInvokeResponse
-	(*ToolConfirmRequest)(nil),            // 12: alonabot.v1.ToolConfirmRequest
-	(*ToolConfirmResponse)(nil),           // 13: alonabot.v1.ToolConfirmResponse
-	(*ToolOperationSpec)(nil),             // 14: alonabot.v1.ToolOperationSpec
-	(*ToolSyncOperationsRequest)(nil),     // 15: alonabot.v1.ToolSyncOperationsRequest
-	(*ToolSyncOperationsResponse)(nil),    // 16: alonabot.v1.ToolSyncOperationsResponse
-	(*ToolOperationPolicy)(nil),           // 17: alonabot.v1.ToolOperationPolicy
-	(*ToolOperationPoliciesRequest)(nil),  // 18: alonabot.v1.ToolOperationPoliciesRequest
-	(*ToolOperationPoliciesResponse)(nil), // 19: alonabot.v1.ToolOperationPoliciesResponse
-	(*InvocationContext)(nil),             // 20: alonabot.v1.InvocationContext
+	(ToolVisibility)(0),                   // 2: alonabot.v1.ToolVisibility
+	(*ToolSpec)(nil),                      // 3: alonabot.v1.ToolSpec
+	(*ToolInfo)(nil),                      // 4: alonabot.v1.ToolInfo
+	(*ToolVisibilityRequest)(nil),         // 5: alonabot.v1.ToolVisibilityRequest
+	(*ToolVisibilityResponse)(nil),        // 6: alonabot.v1.ToolVisibilityResponse
+	(*ToolListRequest)(nil),               // 7: alonabot.v1.ToolListRequest
+	(*ToolListResponse)(nil),              // 8: alonabot.v1.ToolListResponse
+	(*ToolInvokeRequest)(nil),             // 9: alonabot.v1.ToolInvokeRequest
+	(*ToolInvokeResponse)(nil),            // 10: alonabot.v1.ToolInvokeResponse
+	(*ToolConfirmRequest)(nil),            // 11: alonabot.v1.ToolConfirmRequest
+	(*ToolConfirmResponse)(nil),           // 12: alonabot.v1.ToolConfirmResponse
+	(*ToolOperationSpec)(nil),             // 13: alonabot.v1.ToolOperationSpec
+	(*ToolSyncOperationsRequest)(nil),     // 14: alonabot.v1.ToolSyncOperationsRequest
+	(*ToolSyncOperationsResponse)(nil),    // 15: alonabot.v1.ToolSyncOperationsResponse
+	(*ToolOperationPolicy)(nil),           // 16: alonabot.v1.ToolOperationPolicy
+	(*ToolOperationPoliciesRequest)(nil),  // 17: alonabot.v1.ToolOperationPoliciesRequest
+	(*ToolOperationPoliciesResponse)(nil), // 18: alonabot.v1.ToolOperationPoliciesResponse
+	(*InvocationContext)(nil),             // 19: alonabot.v1.InvocationContext
 }
 var file_alonabot_v1_tool_proto_depIdxs = []int32{
 	0,  // 0: alonabot.v1.ToolSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
 	1,  // 1: alonabot.v1.ToolSpec.effect:type_name -> alonabot.v1.ToolEffect
-	2,  // 2: alonabot.v1.ToolSpec.access:type_name -> alonabot.v1.ToolAccess
-	3,  // 3: alonabot.v1.ToolSpec.visibility:type_name -> alonabot.v1.ToolVisibility
-	0,  // 4: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
-	1,  // 5: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
-	20, // 6: alonabot.v1.ToolVisibilityRequest.context:type_name -> alonabot.v1.InvocationContext
-	5,  // 7: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
-	1,  // 8: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
-	0,  // 9: alonabot.v1.ToolOperationSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
-	1,  // 10: alonabot.v1.ToolOperationSpec.effect:type_name -> alonabot.v1.ToolEffect
-	14, // 11: alonabot.v1.ToolSyncOperationsRequest.operations:type_name -> alonabot.v1.ToolOperationSpec
-	0,  // 12: alonabot.v1.ToolOperationPolicy.policy:type_name -> alonabot.v1.ToolPolicy
-	17, // 13: alonabot.v1.ToolOperationPoliciesResponse.policies:type_name -> alonabot.v1.ToolOperationPolicy
-	14, // [14:14] is the sub-list for method output_type
-	14, // [14:14] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	2,  // 2: alonabot.v1.ToolSpec.visibility:type_name -> alonabot.v1.ToolVisibility
+	0,  // 3: alonabot.v1.ToolInfo.policy:type_name -> alonabot.v1.ToolPolicy
+	1,  // 4: alonabot.v1.ToolInfo.effect:type_name -> alonabot.v1.ToolEffect
+	19, // 5: alonabot.v1.ToolVisibilityRequest.context:type_name -> alonabot.v1.InvocationContext
+	4,  // 6: alonabot.v1.ToolListResponse.tools:type_name -> alonabot.v1.ToolInfo
+	1,  // 7: alonabot.v1.ToolConfirmRequest.effect:type_name -> alonabot.v1.ToolEffect
+	0,  // 8: alonabot.v1.ToolOperationSpec.default_policy:type_name -> alonabot.v1.ToolPolicy
+	1,  // 9: alonabot.v1.ToolOperationSpec.effect:type_name -> alonabot.v1.ToolEffect
+	13, // 10: alonabot.v1.ToolSyncOperationsRequest.operations:type_name -> alonabot.v1.ToolOperationSpec
+	0,  // 11: alonabot.v1.ToolOperationPolicy.policy:type_name -> alonabot.v1.ToolPolicy
+	16, // 12: alonabot.v1.ToolOperationPoliciesResponse.policies:type_name -> alonabot.v1.ToolOperationPolicy
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_tool_proto_init() }
@@ -1258,7 +1174,7 @@ func file_alonabot_v1_tool_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_alonabot_v1_tool_proto_rawDesc), len(file_alonabot_v1_tool_proto_rawDesc)),
-			NumEnums:      4,
+			NumEnums:      3,
 			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,

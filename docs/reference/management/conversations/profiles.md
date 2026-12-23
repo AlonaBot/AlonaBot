@@ -51,9 +51,9 @@ CLI 会话指派用 `alonabot profile assign work tg1:group:-100123`，解除用
 
 ## 字段批量替换
 
-`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。Core 管理认证通过后，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。
+`core.profile.replace_field` 要求 `ProfileReplaceFieldRequest.admin_grant` 携带当前私有管理页请求的凭证。请求依赖管理身份通过时，代理签发 `X-Alonabot-Admin-Grant`；插件在 handler 内通过 `web.AdminGrant(r)` 读取并传入，请求返回即注销。
 
-凭证绑定插件与 Session 代次，公开路由和 WebUI 转发均不签发。
+凭证绑定插件与 Session 代次，仅靠 `Anyone` 或 `Check` 通过的请求和转发给 WebUI 后台的请求均无凭证。
 
 ### 发布与异步重载
 

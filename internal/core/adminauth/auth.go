@@ -20,6 +20,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/internal/core/state/admin"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
+	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
 const (
@@ -72,6 +73,7 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 			return
 		}
 		if !ok {
+			w.Header().Set(wire.HeaderAuthFailure, "1")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -79,21 +81,25 @@ func (a *Auth) Require(next http.Handler) http.Handler {
 	})
 }
 
-// Authorize 按管理认证规则检查插件请求；Cookie 的非 GET/HEAD 请求须通过 CSRF 与 Origin 校验。
-// pluginID 仅在状态库故障日志中标识请求目标。
-func (a *Auth) Authorize(r *http.Request, pluginID string) bool {
+// Authorize 校验管理身份并从转发副本剔除所有管理凭证，保留平台认证头。
+func (a *Auth) Authorize(r *http.Request, header http.Header) (bool, error) {
 	credential, err := a.credential(r.Context())
+	if errors.Is(err, ErrNotInitialized) {
+		return false, nil
+	}
 	if err != nil {
-		if !errors.Is(err, ErrNotInitialized) {
-			slog.Error(fmt.Sprintf("Failed to read authentication for a request from component %s: %v", pluginID, err), "plugin_id", pluginID, "err", err)
+		return false, err
+	}
+	values := header.Values("Authorization")
+	header.Del("Authorization")
+	for _, value := range values {
+		scheme, token, ok := strings.Cut(strings.TrimSpace(value), " ")
+		if ok && strings.EqualFold(scheme, "Bearer") && matchesToken(strings.TrimSpace(token), credential.TokenSHA256) {
+			continue
 		}
-		return false
+		header.Add("Authorization", value)
 	}
-	ok, err := a.authorized(r, credential)
-	if err != nil {
-		slog.Error(fmt.Sprintf("Failed to authorize a request from component %s: %v", pluginID, err), "plugin_id", pluginID, "err", err)
-	}
-	return ok && err == nil
+	return a.authorized(r, credential)
 }
 
 // Lookup 返回当前有效 Cookie 会话及其到期时刻。

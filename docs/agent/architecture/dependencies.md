@@ -13,6 +13,8 @@
 | --- | --- |
 | `internal/app -> internal/core/history`；`internal/core/history -> internal/core/{adapter,policy,profile,router,state/database}`、`internal/wire`、`contracts/{pb,validate}` | 装配独立归档库，按配置解析会话、校验父调用和管理员，通过实例发起补拉。Adapter 注册表持有写入接口，避免反向依赖。 |
 | `sdk`、`sdk/adapter -> sdk/history`；`sdk/history -> sdk/internal/{convert,registry}`、`sdk/errcode`、`contracts/pb`、`internal/wire`；`sdk/history`、`sdk/internal/convert -> sdk/internal/historymodel -> sdk/message` | 插件和 Adapter 共用历史类型，转换层通过底层值类型避免循环依赖。 |
+| `internal/core/{router,broker,policy,tool,httpproxy} -> internal/core/permission -> contracts/pb`；`internal/core/adminauth -> internal/wire` | 共用条件求值与 HTTP 身份头约定 |
+| `sdk -> sdk/permission/caller`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/permission/request`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/internal/expr -> contracts/pb` | SDK 组装声明并在组件内执行请求回调 |
 | `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state/component`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
@@ -56,7 +58,7 @@
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
 | `sdk -> sdk/permission`、`-> sdk/event`、`-> sdk/send`、`-> sdk/config`、`-> sdk/internal/rules`；`sdk/rule -> sdk`、`-> sdk/adapter`、`-> sdk/event`、`-> sdk/internal/rules`；`sdk/visible -> sdk`、`-> sdk/permission`、`-> sdk/internal/rules`；`sdk/internal/rules -> contracts/manifest`、`-> sdk/message`、`-> sdk/permission` | 根包共享权限、事件和发送选项的底层身份；Rule 与工具可见性判断的通用逻辑在最小内部包中复用，Adapter 构造及描述仅在创建条件时执行 |
-| `sdk/permission ->` 标准库；`sdk/event -> sdk/message`、`-> sdk/internal/convert`、`-> contracts/validate`；`sdk/adapter -> sdk/event`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包；标准事件的不可变名称由 event 拥有，订阅与 Adapter 构造共用；SDK 收集阶段仍校验注册与 Handler 签名 |
+| `sdk/permission`、`sdk/permission/{caller,request} -> sdk/internal/expr`、`-> contracts/pb`；`sdk/event -> sdk/message`、`-> sdk/internal/convert`、`-> contracts/validate`；`sdk/adapter -> sdk/event`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包；标准事件的不可变名称由 event 拥有，订阅与 Adapter 构造共用；SDK 收集阶段仍校验注册与 Handler 签名 |
 | `sdk/send -> sdk/internal/registry`、`-> sdk/message` | 独立消息操作传空父调用，Context 方法保留 inbound。 |
 | `sdk/internal/registry -> sdk/internal/convert`、`internal/{logscope,payloadschema,wire}`、`sdk/{message,errcode}`、`contracts/{configschema,i18n,message,pb,validate}` | 消息操作与固定服务客户端经当前 Session 调用，按协议校验消息和服务载荷；配置按 Schema 准备与校正，翻译读取 Session 的消息目录。 |
 | `sdk`、`sdk/{action,adapter,command,component,config,conversation,gormdb,history,i18n,media,packages,pubsub,render,rpc,task,tool} -> sdk/internal/registry` | 根 SDK 在启动读循环前发布 Session，关闭时撤销默认值。分类包直接读取同一组件的就绪和停止标志、父调用有效期、目录、翻译、能力与 Profile 覆盖；根包准备配置，`sdk/config` 读取同一配置视图并支持子插件延迟读取。 |

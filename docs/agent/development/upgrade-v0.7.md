@@ -2,6 +2,15 @@
 
 从 v0.6 升级时，按下表修改组件源码、共享声明、测试替身和配置 Schema，重新生成绑定并成套构建 Core 与组件。使用过开发版协议 3 的组件也要重建。部署、备份和回退见[升级到组件协议 3.0](upgrade-component-protocol-3.md)。
 
+## 路由权限
+
+注册入口统一使用 `.Permission(...)`，按原分组组合条件。`a.Or(b).And(c)` 表示 `(a 或 b) 且 c`。**`permission.Anyone.Or(permission.Admin)` 现在等于任何人**。请检查所有用零值开始累加 `Or` 的代码，改从第一项实际条件开始。
+
+- 命令默认 `permission.User`，可继承命令组和子插件设置。按钮默认 `permission.Anyone`。会话事件、`Has` 和 `visible.Has` 也使用 `permission.Permission`。多项同时满足用 `permission.Admin.And(permission.ChatAdmin)`。平台 `Implies` 只接受单名权限或平台定义，组合条件会被拒绝。
+- RPC 和 RPCStream 默认 `caller.Self`。工具必须显式声明，例如 `caller.ID("@agent").And(permission.User)`。允许所有调用方用 `caller.Any`。每个或分支都要覆盖调用方，详见[服务协议](../../reference/protocol/services.md)。
+- **HTTP 默认由公开或管理会话改为仅本插件页面**（`request.OwnPage`）。管理后台用 `request.WebUI`，匿名入口用 `request.Anyone`，平台认证用 `request.Check(verify)`。独立监听须选择可在无管理会话时通过的条件。详见[请求认证](../../reference/management/access/authentication.md#私有插件路由认证)。
+- 账号事件、定时任务和普通 Hook 省略权限字段。管理客户端按[命令策略](../../reference/management/conversations/policies.md#返回字段)分别读取声明树、生效树和覆盖列表。
+
 ## 模型与 Agent
 
 下表中的包路径均相对 `github.com/AlonaBot/AlonaBot/`。JSON RPC 的 Schema ID 包含 Go 包路径和类型名，服务提供方与调用方须同步迁移。

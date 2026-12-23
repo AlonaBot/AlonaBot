@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/dbhook"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/expr"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
@@ -167,12 +168,16 @@ func buildRegister(reg *registration, configJSON string, schemaHash []byte) *pb.
 		spec := c.spec
 		spec.Rule = &pb.RuleDescriptor{HasCustomRule: len(c.rules) != 0}
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{RouteId: commandRouteID(c), Priority: c.Priority, Kind: pb.RouteKind_ROUTE_KIND_COMMAND,
-			DefaultEnabled: true, RequiredPermissions: c.permission.Names(), Spec: &pb.RouteDescriptor_Command{Command: spec}})
+			DefaultEnabled: true, Permission: expr.Tree(c.permission), Spec: &pb.RouteDescriptor_Command{Command: spec}})
 	}
 	for _, event := range reg.Events {
+		var required *pb.Permission
+		if !event.account {
+			required = expr.Tree(event.permission)
+		}
 		r.Routes = append(r.Routes, &pb.RouteDescriptor{RouteId: event.RouteID, Priority: event.Priority, Kind: pb.RouteKind_ROUTE_KIND_EVENT,
-			DefaultEnabled: true, RequiredPermissions: event.permission.Names(),
-			Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{EventTypeFilter: []string{event.EventType.Name()}, ActionId: event.actionID, ActionSchemaVersion: event.actionVersion, HandlerMode: pb.HandlerMode_HANDLER_MODE_MANUAL, Rule: &pb.RuleDescriptor{HasCustomRule: len(event.rules) != 0}, MessageFilter: messageFilterProto(event.filter)}}})
+			DefaultEnabled: true, Permission: required,
+			Spec: &pb.RouteDescriptor_Event{Event: &pb.EventSpec{Account: event.account, EventTypeFilter: []string{event.EventType.Name()}, ActionId: event.actionID, ActionSchemaVersion: event.actionVersion, HandlerMode: pb.HandlerMode_HANDLER_MODE_MANUAL, Rule: &pb.RuleDescriptor{HasCustomRule: len(event.rules) != 0}, MessageFilter: messageFilterProto(event.filter)}}})
 	}
 	for _, job := range reg.Schedules {
 		spec := &pb.ScheduleSpec{JobId: job.JobID, Timezone: job.Timezone}

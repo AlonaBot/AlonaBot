@@ -105,6 +105,8 @@ func TestAdapterRegistryAcrossProcesses(t *testing.T) {
 const registryProbe = `package plugin
 
 import (
+ "github.com/AlonaBot/AlonaBot/sdk/permission/request"
+
 	"encoding/json"
     "errors"
 	"net/http"
@@ -180,7 +182,7 @@ func New() *sdk.Plugin {
 		r.Code = errcode.Of(err)
 		return nil
 	})
-	p.HTTP(http.MethodGet, "/registry-result").Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	p.HTTP(http.MethodGet, "/registry-result").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case result := <-reports:
 			if err := json.NewEncoder(w).Encode(result); err != nil {

@@ -8,7 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
-	"github.com/AlonaBot/AlonaBot/sdk/rpc"
+	"github.com/AlonaBot/AlonaBot/sdk/permission/caller"
 )
 
 // New 按生成器的工程入口约定构造并绑定资源；服务由 Handle 登记。
@@ -20,7 +20,7 @@ func New() *sdk.Plugin {
 
 // Handle 登记生成服务，将本次 Service 的上下文与请求交给 handler。
 func Handle(p *sdk.Plugin, handler func(context.Context, llm.Request) (llm.Response, error)) {
-	p.RPC(llm.GenerateService).Access(rpc.AccessPublic).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
+	p.RPC(llm.GenerateService).Permission(caller.Any).Handle(func(c *sdk.RPCContext, req llm.Request) (llm.Response, error) {
 		return handler(c, req)
 	})
 }

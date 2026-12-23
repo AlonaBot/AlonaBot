@@ -23,18 +23,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Access controls which callers may invoke a service directly.
-type Access int
-
-const (
-	// AccessPrivate allows Core and the owning plugin. This is the default.
-	AccessPrivate Access = Access(registry.AccessPrivate)
-	// AccessAllowlist also allows explicitly listed plugins.
-	AccessAllowlist Access = Access(registry.AccessAllowlist)
-	// AccessPublic allows activated plugins.
-	AccessPublic Access = Access(registry.AccessPublic)
-)
-
 // Method binds an RPC target to its input and output types. The zero value is invalid.
 type Method[In, Out any] internaldecl.Method[In, Out]
 
@@ -47,7 +35,7 @@ type Method[In, Out any] internaldecl.Method[In, Out]
 // Use a local target when registering a provider method.
 //
 //	lookup := rpc.JSON[LookupInput, LookupOutput]("/lookup")
-//	p.RPC(lookup).Access(rpc.AccessPublic).
+//	p.RPC(lookup).Permission(caller.Any).
 //		Handle(func(c *sdk.RPCContext, req LookupInput) (LookupOutput, error) {
 //			return LookupOutput{}, nil
 //		})

@@ -11,6 +11,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 type instanceAccess struct {
@@ -87,7 +88,8 @@ type commandPolicy struct {
 	Descriptions        map[string]string    `json:"descriptions,omitempty"`
 	Enabled             bool                 `json:"enabled"`
 	DynamicAvailability bool                 `json:"dynamic_availability"`
-	Permissions         []string             `json:"permissions"`
+	DeclaredPermission  permissionTree       `json:"declared_permission"`
+	EffectivePermission permissionTree       `json:"effective_permission"`
 	DeclaredNames       [][]string           `json:"declared_names"`
 	EffectiveNames      [][]string           `json:"effective_names"`
 	HasNamesOverride    bool                 `json:"has_names_override"`
@@ -243,7 +245,8 @@ func (s *Service) readPolicies(ctx context.Context, id string) (pluginPolicies, 
 			Match:               commandMatchName(spec.GetMatch()),
 			Enabled:             enabled,
 			DynamicAvailability: spec.GetDynamicAvailability(),
-			Permissions:         permissions,
+			DeclaredPermission:  permissionTree{route.GetPermission()},
+			EffectivePermission: permissionTree{permissions},
 			DeclaredNames:       [][]string{},
 			EffectiveNames:      [][]string{},
 			InvalidNames:        []invalidCommandName{},
@@ -326,3 +329,9 @@ func commandMatchName(match pb.CommandMatch) string {
 		return ""
 	}
 }
+
+// permissionTree 用协议字段名保留条件分组。
+type permissionTree struct{ root *pb.Permission }
+
+// MarshalJSON 将 oneof 编为对应的单键对象。
+func (p permissionTree) MarshalJSON() ([]byte, error) { return protojson.Marshal(p.root) }

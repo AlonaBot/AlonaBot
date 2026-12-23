@@ -341,6 +341,8 @@ func New() *sdk.Plugin {
 // developmentAdapterSource 固定从源码启动的适配器入口，供开发模式测试识别。
 const developmentAdapterSource = `package loopback
 import (
+ "github.com/AlonaBot/AlonaBot/sdk/permission/request"
+
  "context"
  "encoding/json"
  "fmt"
@@ -359,7 +361,7 @@ func New() *Loopback { return &Loopback{clients: map[string]adapter.Core{}} }
 func (a *Loopback) Registry()*adapter.Registry[*instance]{return adapter.NewRegistry[*instance]("loopback")}
 // RegisterHTTP 登记向回环账号交付命令的私有路由。
 func (a *Loopback) RegisterHTTP(routes web.Registrar) {
- routes.HTTP(http.MethodPost, "/inject").Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
+ routes.HTTP(http.MethodPost, "/inject").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
   id:=r.URL.Query().Get("instance"); a.mu.Lock(); core:=a.clients[id]; a.mu.Unlock()
   if core==nil { http.Error(w,"instance unavailable",http.StatusServiceUnavailable); return }
   number:=fmt.Sprint(a.sequence.Add(1))

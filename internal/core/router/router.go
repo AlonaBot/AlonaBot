@@ -17,6 +17,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/metrics"
+	"github.com/AlonaBot/AlonaBot/internal/core/permission"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
@@ -122,7 +123,7 @@ type Router struct {
 	buttons        func(context.Context, *pb.Event) (string, string, error)
 	intercept      func(context.Context, *pb.Event) bool
 	policy         CommandPolicy
-	commandState   func(context.Context, string, *pb.RouteDescriptor) (bool, []string, error)
+	commandState   func(context.Context, string, *pb.RouteDescriptor) (bool, *pb.Permission, error)
 	commandNames   func(string) map[string][][]string
 	pluginMetadata func(context.Context, string) (string, string, error)
 	commandSyncs   map[string]*commandSync // 当前运行实例身份与任务，由 mu 保护。
@@ -281,8 +282,8 @@ func (r *Router) CallableRoutes(kind pb.RouteKind) map[string][]*pb.RouteDescrip
 	return result
 }
 
-// AgentAlias 在服务目标与 allowlist 中代表当前安装的 Agent 组件。
-const AgentAlias = "@agent"
+// AgentAlias 在服务目标与调用方条件中代表当前安装的 Agent 组件。
+const AgentAlias = permission.AgentAlias
 
 // AgentID 按服务别名的解析规则返回当前 Agent，未安装时返回不可用错误。
 func (r *Router) AgentID(ctx context.Context) (string, *pb.ErrorInfo) {
@@ -302,32 +303,6 @@ func ResolveAgent(ctx context.Context, agent func(context.Context) (string, erro
 		}
 	}
 	return "", &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_UNAVAILABLE, SafeMessage: "agent is not available"}
-}
-
-// ServiceCallable 按直接调用插件身份判断服务访问；Core 与目标自身始终允许。
-// agentPluginID 非空时，allowlist 中的 [AgentAlias] 授权该插件；空值表示不解析别名。
-func ServiceCallable(spec *pb.ServiceSpec, callerPluginID, targetPluginID, agentPluginID string) bool {
-	return callerPluginID == "" || callerPluginID == targetPluginID ||
-		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_PUBLIC ||
-		spec.GetAccess() == pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST &&
-			(slices.Contains(spec.GetAllowlistPluginIds(), callerPluginID) ||
-				agentPluginID != "" && callerPluginID == agentPluginID && slices.Contains(spec.GetAllowlistPluginIds(), AgentAlias))
-}
-
-// ServiceAccessible 与 [ServiceCallable] 判断相同，只在 allowlist 含 [AgentAlias] 且其他规则不允许时调用 agent 解析别名。
-// agent 返回空 ID 表示未安装 Agent，此时别名不授权任何插件；agent 的错误原样返回。
-func ServiceAccessible(ctx context.Context, spec *pb.ServiceSpec, callerPluginID, targetPluginID string, agent func(context.Context) (string, error)) (bool, error) {
-	if ServiceCallable(spec, callerPluginID, targetPluginID, "") {
-		return true, nil
-	}
-	if spec.GetAccess() != pb.ServiceAccess_SERVICE_ACCESS_ALLOWLIST || !slices.Contains(spec.GetAllowlistPluginIds(), AgentAlias) {
-		return false, nil
-	}
-	agentPluginID, err := agent(ctx)
-	if err != nil {
-		return false, err
-	}
-	return ServiceCallable(spec, callerPluginID, targetPluginID, agentPluginID), nil
 }
 
 // Caller 返回当前已激活绑定的可信身份；替换、移除或退出后的身份不再返回。
@@ -406,7 +381,7 @@ func (r *Router) candidates(ev *pb.Event) []candidate {
 	var candidates []candidate
 	for id, source := range sources {
 		for _, route := range source.routes {
-			if route.GetKind() == pb.RouteKind_ROUTE_KIND_EVENT && slices.Contains(route.GetEvent().GetEventTypeFilter(), ev.GetEventType()) {
+			if route.GetKind() == pb.RouteKind_ROUTE_KIND_EVENT && (validate.IsEventType(ev.GetEventType()) || route.GetEvent().GetAccount() == (ev.GetTarget() == nil)) && slices.Contains(route.GetEvent().GetEventTypeFilter(), ev.GetEventType()) {
 				candidates = append(candidates, candidate{pluginSession: source.session, pluginID: id, generationID: source.generationID, committed: source.committed, route: route, catalog: source.messages, locale: source.defaultLocale})
 			}
 		}
@@ -643,22 +618,9 @@ func (r *Router) runEvent(ctx context.Context, event *trustedEvent, ev *pb.Event
 	return result
 }
 
-// HasRequiredPermission 在没有权限要求或 Actor 持有任意一项所需权限时放行。
-func HasRequiredPermission(required, granted []string) bool {
-	if len(required) == 0 {
-		return true
-	}
-	for _, name := range required {
-		if slices.Contains(granted, name) {
-			return true
-		}
-	}
-	return false
-}
-
 // permitted 判断 Actor 是否满足路由权限声明，拒绝时记录日志并计数。
 func (r *Router) permitted(c candidate, ev *pb.Event) bool {
-	if HasRequiredPermission(c.route.GetRequiredPermissions(), ev.GetActor().GetPermissions()) {
+	if c.route.GetEvent().GetAccount() || permission.User(c.route.GetPermission(), ev.GetActor().GetPermissions()) {
 		return true
 	}
 	slog.Debug(fmt.Sprintf("Skipped route %s of component %s because the actor lacks a required permission", c.route.GetRouteId(), c.pluginID), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId())

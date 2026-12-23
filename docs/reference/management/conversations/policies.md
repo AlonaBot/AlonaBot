@@ -15,6 +15,17 @@
 
 ### 返回字段
 
+每条命令的 `declared_permission` 保存组件声明，`effective_permission` 表示应用覆盖后的条件。两者使用相同的递归 JSON 结构。`{"anyone":true}` 允许任何人，`{"user":"admin"}` 检查单个权限名。WebUI 按原分组把 `all.children` 显示为「且」，把 `any.children` 显示为「或」。例如下列声明要求用户同时拥有两项权限，生效条件允许其中任一项。
+
+```json
+{
+  "declared_permission": {"all":{"children":[{"user":"admin"},{"user":"chat_admin"}]}},
+  "effective_permission": {"any":{"children":[{"user":"admin"},{"user":"chat_admin"}]}}
+}
+```
+
+顶层 `overrides` 单独列出各作用域的覆盖。读写 `permissions` 时，`null` 继承上层，`[]` 允许任何人，非空列表要求任一项。编辑覆盖时只提交对应作用域的覆盖值，保留原声明树。
+
 命令策略查询始终为每条命令返回布尔字段 `dynamic_availability`，表示是否登记了 `AvailableWhen`。
 
 命令查询的 `match` 为 `path`、`regex`、`keyword`、`startswith`、`endswith`、`fullmatch` 或 `raw`。正则路由附带 `regex`，文本匹配路由附带 `patterns`，启用忽略大小写时返回 `ignore_case: true`。

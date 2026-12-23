@@ -414,7 +414,10 @@ func (h *Harness) submitEvent(from User, ev *message.Event) *Pending {
 	}
 	var permissions []string
 	for _, p := range from.Permissions {
-		permissions = append(permissions, p.Names()...)
+		if p.Name() == "" {
+			h.t.Fatal("expected a single named user permission")
+		}
+		permissions = append(permissions, p.Name())
 	}
 	ev.Source, ev.OccurredAt, ev.SourceEventID = message.SourceAdapter, time.Now(), id
 	ev.Actor = &message.Actor{ExternalUserID: from.ID, AdapterInstanceID: ev.AdapterInstanceID, DisplayName: from.Name, Permissions: permissions}
