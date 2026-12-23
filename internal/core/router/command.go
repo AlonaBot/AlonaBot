@@ -69,7 +69,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 	text := content.String()
 
 	head := commandHead(ev.GetEventPayload().GetMessageCreated().GetChain(), ev.GetAccountId())
-	tokens, prefix, err := r.commandTokens(ctx, head, ev)
+	prefixes, reply, err := r.profiles.PlatformSettings(ctx, ev.GetTarget())
 	if err != nil {
 		plugins := make([]string, 0, len(routes))
 		for _, route := range routes {
@@ -81,6 +81,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 	}
 
 	// 3. 路径命中时只调用该路由，结果即本条命令的结果，不再尝试文本匹配与 Raw。
+	tokens, prefix := r.commandTokens(head, ev, prefixes)
 	if len(tokens) != 0 {
 		if entry, consumed, ok := index.Lookup(tokens); ok {
 			event.commandConsumed = true
@@ -89,7 +90,11 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 					continue
 				}
 				route.names = entry.Names
-				if !r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) {
+				var deniedCommand string
+				if reply.CommandDenied && prefix != "" && !route.route.GetCommand().GetDynamicAvailability() {
+					deniedCommand = prefix + strings.Join(entry.Path, " ")
+				}
+				if !r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, deniedCommand) {
 					return nil, false
 				}
 				tail := strings.TrimPrefix(head, prefix)
@@ -153,7 +158,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 				}
 			}
 		}
-		if matched && r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return invocation, nil }, "") {
+		if matched && r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, "") && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return invocation, nil }, "") {
 			return nil, true
 		}
 	}
@@ -164,7 +169,7 @@ func (r *Router) dispatchCommands(ctx context.Context, ev *pb.Event, event *trus
 // 每条路由仍经命令策略检查，并以空 CommandInvocation 调用；某条返回 STOP 时立即返回 true，结束原消息的分发链。
 func (r *Router) dispatchRaw(ctx context.Context, ev *pb.Event, event *trustedEvent, routes []commandRoute) bool {
 	for _, route := range routes {
-		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch) && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {
+		if r.commandAllowed(ctx, &route.candidate, ev, event.dispatch, "") && r.invokeCommand(ctx, route.candidate, ev, event, func(*pb.Event) (*pb.CommandInvocation, error) { return &pb.CommandInvocation{}, nil }, "") {
 			return true
 		}
 	}
@@ -239,13 +244,8 @@ func commandHead(chain *pb.MessageChain, accountID string) string {
 }
 
 // commandTokens 用目标会话最长匹配的命令前缀切分 text，返回路径 token 和该前缀。没有前缀匹配、前缀后紧跟空白、
-// 或首个 token 的 @账号名不是本 Adapter 账号时返回 nil token；首个 token 带 @本账号时去掉该后缀。读取前缀失败时返回错误。
-func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) ([]string, string, error) {
-	prefixes, err := r.profiles.CommandPrefixes(ctx, ev.GetTarget())
-	if err != nil {
-		return nil, "", fmt.Errorf("read platform for target %v: %w", ev.GetTarget(), err)
-	}
-
+// 或首个 token 的 @账号名不是本 Adapter 账号时返回 nil token；首个 token 带 @本账号时去掉该后缀。
+func (r *Router) commandTokens(text string, ev *pb.Event, prefixes []string) ([]string, string) {
 	prefix := ""
 	matched := false
 	for _, candidate := range prefixes {
@@ -254,32 +254,32 @@ func (r *Router) commandTokens(ctx context.Context, text string, ev *pb.Event) (
 		}
 	}
 	if !matched {
-		return nil, "", nil
+		return nil, ""
 	}
 
 	remainder := strings.TrimPrefix(text, prefix)
 	// 路径紧接前缀，保留 / cmd 不被识别为 /cmd 的既有行为。
 	if remainder != strings.TrimLeftFunc(remainder, unicode.IsSpace) {
-		return nil, "", nil
+		return nil, ""
 	}
 
 	tokens := strings.Fields(remainder)
 	if len(tokens) == 0 {
-		return nil, "", nil
+		return nil, ""
 	}
 	if name, user, hasName := strings.Cut(tokens[0], "@"); hasName {
 		instance, ok := r.adapters.Get(ev.GetTarget().GetAdapterInstanceId())
 		if !ok {
-			return nil, "", nil
+			return nil, ""
 		}
 		named, ok := instance.(adapter.Named)
 		if !ok || user == "" || !strings.EqualFold(user, named.AccountName()) {
-			return nil, "", nil
+			return nil, ""
 		}
 		tokens[0] = name
 	}
 
-	return tokens, prefix, nil
+	return tokens, prefix
 }
 
 // matchPattern 按 Keyword、StartsWith、EndsWith、FullMatch 判断 text 是否匹配 pattern，ignoreCase 时先做大小写折叠；其他匹配方式返回 false。
@@ -420,7 +420,12 @@ func (r *Router) sendReply(ctx context.Context, c candidate, ev *pb.Event, chain
 		return
 	}
 
-	response := r.send(ctx, c.caller, &wire.Inbound{Target: wire.ServiceSend, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
+	// 静态策略在唤醒之前执行，休眠快照只有组件和代次身份。
+	caller := Caller{PluginID: c.pluginID, GenerationID: c.generationID}
+	if c.pluginSession != nil {
+		caller = c.caller
+	}
+	response := r.send(ctx, caller, &wire.Inbound{Target: wire.ServiceSend, ParentAttach: parent, Payload: wire.Payload{Encoding: pb.PayloadEncoding_PAYLOAD_ENCODING_PROTOBUF, SchemaID: validate.SchemaID(request), SchemaVersion: handlerSchemaVersion, Bytes: encoded}})
 
 	result := &pb.SendResult{}
 	if err := proto.Unmarshal(response.Payload.Bytes, result); err != nil {

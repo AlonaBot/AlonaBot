@@ -2,6 +2,7 @@
 
 ### Added
 
+- Administrators can enable `reply.command_denied` per Profile to tell users when they lack permission to run a prefixed path command or when the command or its plugin is disabled. The setting is off by default.
 - Manifests can restrict build and runtime targets with `platforms` and recommend adapter versions with `adapters`. Administrators can preview packages through `POST /api/v2/packages/install/preview`.
 - Plugin authors can use `sdk/llm` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - Plugin authors can describe tool parameters with `jsonschema` and restrict values with tags such as `enum:"add,patch,remove"`. Rebuild with the updated CLI or, for ordinary Go builds, the updated SDK. The tool definition includes both tags' effects, and calls with unlisted values are rejected before the handler runs.

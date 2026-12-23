@@ -156,24 +156,19 @@ func (r Reader) ArchiveSettings(ctx context.Context, target *pb.Target) (Archive
 	return decodeArchive(raw)
 }
 
-// ReplySettings 读取目标 Profile 生效的回复修饰设置。
-func (r Reader) ReplySettings(ctx context.Context, target *pb.Target) (settings.Reply, error) {
+// PlatformSettings 从同一份目标 Profile 快照读取命令前缀和回复设置。
+func (r Reader) PlatformSettings(ctx context.Context, target *pb.Target) ([]string, settings.Reply, error) {
 	profiles, err := NewScoped(ctx, r.Store, r.Settings, "", nil)
 	if err != nil {
-		return settings.Reply{}, err
+		return nil, settings.Reply{}, err
 	}
-	_, reply, err := profiles.EffectivePlatform(targetProfile(profiles, target).ID)
-	return reply, err
+	return profiles.EffectivePlatform(targetProfile(profiles, target).ID)
 }
 
-// CommandPrefixes 读取目标 Profile 生效的命令前缀。
-func (r Reader) CommandPrefixes(ctx context.Context, target *pb.Target) ([]string, error) {
-	profiles, err := NewScoped(ctx, r.Store, r.Settings, "", nil)
-	if err != nil {
-		return nil, err
-	}
-	prefixes, _, err := profiles.EffectivePlatform(targetProfile(profiles, target).ID)
-	return prefixes, err
+// ReplySettings 读取目标 Profile 生效的回复设置。
+func (r Reader) ReplySettings(ctx context.Context, target *pb.Target) (settings.Reply, error) {
+	_, reply, err := r.PlatformSettings(ctx, target)
+	return reply, err
 }
 
 // MessageConfig 返回 Active 基础配置合并会话有效覆盖后的消息匹配视图。

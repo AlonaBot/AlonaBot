@@ -13,6 +13,7 @@ import (
 	contractmessage "github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
+	corei18n "github.com/AlonaBot/AlonaBot/internal/core/i18n"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
@@ -21,16 +22,31 @@ import (
 
 const (
 	commandInvokedEvent = "command.invoked"
+	commandDeniedKey    = "core.command.denied"
+	commandDisabledKey  = "core.command.disabled"
 )
 
-// commandAllowed 核对路由可用性与当前命令策略，记录策略拒绝的分发结果。
-func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event, state *dispatchState) bool {
+// commandAllowed 核对路由可用性与当前命令策略，记录策略拒绝的分发结果。deniedCommand 非空时才回复显式路径命令。
+func (r *Router) commandAllowed(ctx context.Context, c *candidate, ev *pb.Event, state *dispatchState, deniedCommand string) bool {
 	if ctx.Err() != nil || !r.available(*c) {
 		return false
 	}
 	if failure := r.commandPolicyFailure(profile.WithView(ctx), c, ev); failure != nil {
 		r.recordRouteRejection(ctx, state, *c, ev, tracing.Command, failure)
-		r.commandInvoked(*c, ev, commandPolicyResult(failure.GetCode()), 0, adapter.EventDefinitions(ctx))
+		result := commandPolicyResult(failure.GetCode())
+		r.commandInvoked(*c, ev, result, 0, adapter.EventDefinitions(ctx))
+		if deniedCommand != "" && result == contractmessage.CommandDenied {
+			key := commandDeniedKey
+			if failure.GetCode() == pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION {
+				key = commandDisabledKey
+			}
+			text, err := corei18n.Messages().Format([]string{ev.GetActor().GetLocale(), c.defaultLocale()}, key, map[string]string{"command": deniedCommand})
+			if err != nil {
+				slog.Warn(fmt.Sprintf("Failed to format the rejection for command %s of component %s: %v", c.route.GetRouteId(), c.pluginID, err), "plugin_id", c.pluginID, "route_id", c.route.GetRouteId(), "error", err)
+			} else {
+				r.sendReply(ctx, *c, ev, &pb.MessageChain{Segments: []*pb.Segment{{Data: &pb.Segment_Text{Text: &pb.TextSegment{Text: text}}}}}, nil)
+			}
+		}
 		return false
 	}
 	return true

@@ -2,8 +2,9 @@ package settings
 
 import "errors"
 
-// Reply 保存 default 配置文件的回复设置；零值关闭全部回复修饰。
+// Reply 保存 default 配置文件的回复设置；零值关闭回复修饰和命令拒绝提示。
 type Reply struct {
+	CommandDenied    bool   `json:"command_denied"`
 	MentionSender    bool   `json:"mention_sender"`
 	Quote            bool   `json:"quote"`
 	Prefix           string `json:"prefix"`
@@ -14,14 +15,17 @@ type Reply struct {
 func readReply(n *node, reply *Reply) error {
 	return n.object(func(key string, value *node) error {
 		switch key {
-		case "mention_sender", "quote":
+		case "command_denied", "mention_sender", "quote":
 			enabled, ok := value.value.(bool)
 			if !ok {
 				return value.fail(errors.New("expected a boolean"))
 			}
-			if key == "mention_sender" {
+			switch key {
+			case "command_denied":
+				reply.CommandDenied = enabled
+			case "mention_sender":
 				reply.MentionSender = enabled
-			} else {
+			case "quote":
 				reply.Quote = enabled
 			}
 		case "prefix":
