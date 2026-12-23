@@ -32,7 +32,7 @@ type Options struct {
 	Dispatched     func(Dispatch)                                                                           // nil 时不记录分发结果；仅库模式测试套件装配。
 	PreEvent       func(ctx context.Context, ev *pb.Event) (payload *pb.EventPayload, stop bool, err error) // nil 时跳过；返回载荷替换业务副本
 	EnsureActive   func(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error)
-	RequestTimeout time.Duration                                                                 // 现有 REQUEST_TIMEOUT，从事件接纳时刻起算。
+	RequestTimeout time.Duration                                                                 // 从接纳或上一条同键分发结束时起算。
 	Concurrency    int                                                                           // DISPATCH_CONCURRENCY
 	QueueEvents    int                                                                           // DISPATCH_QUEUE_EVENTS
 	QueueBytes     int64                                                                         // DISPATCH_QUEUE_BYTES
@@ -62,9 +62,21 @@ type Stats struct {
 	Running, Queued                                    int
 }
 
+type dispatchKey struct{ instanceID, chatID, threadID, userID string }
+
+// orderKey 与延续等待按相同的会话和平台用户区分事件，派生通知独立分发。
+func orderKey(ev *pb.Event, recipient string) dispatchKey {
+	target, userID := ev.GetTarget(), ev.GetActor().GetExternalUserId()
+	if target == nil || userID == "" || recipient != "" || ev.GetEventType() == commandInvokedEvent {
+		return dispatchKey{}
+	}
+	return dispatchKey{target.GetAdapterInstanceId(), target.GetChatId(), target.GetThreadId(), userID}
+}
+
 type queuedEvent struct {
-	event *trustedEvent
-	bytes int64
+	event   *trustedEvent
+	bytes   int64
+	readyAt time.Time // 从可竞争运行槽时起计入处理期限。
 }
 
 // Stats 取得准入计数与运行状态的同一时刻快照。
@@ -136,18 +148,14 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 		return adapter.ErrQueueFull
 	}
 
-	// 3. 固定来源、接收者和处理期限后入队，运行链统一发布最终结果。
+	// 3. 固定来源、接收者和调用方期限后入队，运行链统一发布最终结果。
 	r.observeMenuChatLocked(ev)
 	event := retainEvent(ev)
 	event.definitions = adapter.EventDefinitions(ctx)
 	event.recipient = recipient
-	if r.requestTimeout > 0 {
-		event.deadline = time.Now().Add(r.requestTimeout)
-	}
-	if deadline, ok := ctx.Deadline(); ok && (event.deadline.IsZero() || deadline.Before(event.deadline)) {
-		event.deadline = deadline
-	}
-	r.queue = append(r.queue, queuedEvent{event: event, bytes: n})
+	event.key = orderKey(ev, recipient)
+	event.deadline, _ = ctx.Deadline()
+	r.queue = append(r.queue, queuedEvent{event: event, bytes: n, readyAt: time.Now()})
 	r.queuedBytes += n
 	r.stats.Accepted++
 	r.stats.Queued++
@@ -155,11 +163,25 @@ func (r *Router) deliverTo(ctx context.Context, ev *pb.Event, recipient string) 
 	return nil
 }
 
-// startLocked 在 mu 下按 FIFO 交接事件；出队即释放等待预算，链在锁外执行。
+// startLocked 在 mu 下按接纳顺序交接可运行事件。同键前驱占用运行槽时，后继留在队列并保留预算。
 func (r *Router) startLocked() {
-	for r.started && !r.closed && r.stats.Running < r.concurrency && len(r.queue) > 0 {
-		next := r.queue[0]
-		r.queue[0] = queuedEvent{} // 释放已出队快照，避免底层切片保留事件。
+	for i := 0; r.started && !r.closed && r.stats.Running < r.concurrency && i < len(r.queue); {
+		next := r.queue[i]
+		if r.runningKeys[next.event.key] {
+			i++
+			continue
+		}
+		if next.event.key != (dispatchKey{}) {
+			r.runningKeys[next.event.key] = true
+		}
+		if r.requestTimeout > 0 {
+			deadline := next.readyAt.Add(r.requestTimeout)
+			if next.event.deadline.IsZero() || deadline.Before(next.event.deadline) {
+				next.event.deadline = deadline
+			}
+		}
+		copy(r.queue[1:i+1], r.queue[:i]) // 只移动跳过的事件，队首出队无需搬移。
+		r.queue[0] = queuedEvent{}        // 释放已出队快照，避免底层切片保留事件。
 		r.queue = r.queue[1:]
 		r.queuedBytes -= next.bytes
 		r.global.Release(next.bytes)
@@ -207,6 +229,16 @@ func (r *Router) run(event *trustedEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.stats.Running--
+	// 同键后继等整条分发链结束。Continue 已独立运行，不占用顺序键或分发槽。
+	if event.key != (dispatchKey{}) {
+		delete(r.runningKeys, event.key)
+		for i, next := range r.queue {
+			if next.event.key == event.key {
+				r.queue[i].readyAt = time.Now()
+				break
+			}
+		}
+	}
 	if r.closed && r.stats.Running == 0 {
 		close(r.drained) // 只有最后一条运行链通知 Close。
 	}

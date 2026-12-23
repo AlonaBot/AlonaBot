@@ -129,6 +129,7 @@ type Router struct {
 	menuStore      *state.Store
 	matches        map[string][]commandRoute // 在 mu 下替换，路由快照发布后只读
 	queue          []queuedEvent
+	runningKeys    map[dispatchKey]bool // 由 mu 保护，只保留正在分发的键。
 	concurrency    int
 	queueEvents    int
 	queueBytes     int64 // 等待队列上限，单位为编码后的字节数
@@ -159,6 +160,7 @@ func New(opt Options) *Router {
 		profiles: opt.Profiles, ensureActive: opt.EnsureActive, requestTimeout: opt.RequestTimeout,
 		concurrency: opt.Concurrency, queueEvents: opt.QueueEvents, queueBytes: opt.QueueBytes, global: opt.Global,
 		ctx: ctx, cancel: cancel, drained: make(chan struct{}),
+		runningKeys:   make(map[dispatchKey]bool),
 		continuations: opt.Continuations, dispatched: opt.Dispatched, metrics: opt.Metrics,
 		matches: make(map[string][]commandRoute), plugins: make(map[string]*pluginSession),
 		snapshots: make(map[string]routeSnapshot),
