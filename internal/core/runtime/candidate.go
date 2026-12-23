@@ -174,9 +174,29 @@ func (c *Runtime) RecoverJournal(ctx context.Context) ([]string, error) {
 	return journal.New(c.journalOptions()).Recover(ctx)
 }
 
+// DoReload 在运行队列外排空已接纳的根事件，让旧 Handler 仍能唤醒依赖组件。
+func (c *Runtime) DoReload(ctx context.Context, id string, apply func(context.Context) error) error {
+	drained, finish, err := c.waker.BeginReload(ctx, id)
+	if err != nil {
+		return err
+	}
+	defer finish()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.stopping:
+		return errors.New("core is stopping")
+	case <-drained:
+		if _, ok := c.Development(id); ok {
+			defer c.router.RetainDevelopmentRoutes(id)()
+		}
+		return c.Do(ctx, apply)
+	}
+}
+
 // Reload 串行激活正式组件的 Pending；缺省导入快照，开发组件沿直接停止与启动路径执行。
 func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved bool, snapshotInput []byte) error {
-	return c.Do(ctx, func(ctx context.Context) error {
+	return c.DoReload(ctx, id, func(ctx context.Context) error {
 		// 1. 在运行循环内读取目标安装身份，以区分正式候选与开发重启。
 		in, err := c.store.Component.GetInstall(ctx, id)
 		if err != nil {
@@ -232,7 +252,7 @@ func (c *Runtime) Reload(ctx context.Context, id string, manualMigrationApproved
 
 // Update 把已预检的候选交给一次 Core 操作。
 func (c *Runtime) Update(ctx context.Context, id string, staged *packages.Staged, manualMigrationApproved bool) error {
-	return c.Do(ctx, func(ctx context.Context) error {
+	return c.DoReload(ctx, id, func(ctx context.Context) error {
 		return c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalUpdate, PluginID: id,
 			Staged: staged, ManualMigrationApproved: manualMigrationApproved})
 	})
@@ -246,7 +266,7 @@ func (c *Runtime) applyCandidate(ctx context.Context, operation journal.Operatio
 
 // Rollback 串行准备保留代次的副本，沿用候选接入、提交与失败停止路径。
 func (c *Runtime) Rollback(ctx context.Context, id, generation string, manualMigrationApproved bool) error {
-	return c.Do(ctx, func(ctx context.Context) error {
+	return c.DoReload(ctx, id, func(ctx context.Context) error {
 		return c.applyCandidate(ctx, journal.Operation{Type: componentstate.JournalRollback, PluginID: id,
 			RollbackGeneration: generation, ManualMigrationApproved: manualMigrationApproved})
 	})

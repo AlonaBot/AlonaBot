@@ -27,12 +27,15 @@ func (a *Runtime) AcquireActivity(c router.Caller) (func(), error) {
 
 // EnsureActive 等待当前组件的完整绑定并取得活动引用。
 func (a *Runtime) EnsureActive(ctx context.Context, id string, n int64) (func(), error) {
+	if router.IsHandlerAdmission(ctx) {
+		return a.waker.EnsureActive(ctx, id, n)
+	}
 	if caller, ok := a.router.Caller(id); ok {
 		if _, tracked := a.wakeSessions.Load(caller); !tracked {
 			return a.AcquireActivity(caller)
 		}
 	}
-	return a.waker.EnsureActive(ctx, id, n)
+	return a.waker.EnsureDependency(ctx, id, n)
 }
 
 // startWake 复用运行队列和原代次启动；共享启动的期限只受 Core 生命周期与原阶段预算约束。

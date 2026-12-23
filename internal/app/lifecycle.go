@@ -184,7 +184,7 @@ func (c *Core) run(ctx context.Context) {
 
 // RestartDevelopment 用当前描述重启，或在身份、依赖核对后原子切换到已构建的描述。
 func (c *Core) RestartDevelopment(ctx context.Context, id string, replacement *runtime.Development) error {
-	return c.assembly.runtime.Do(ctx, func(ctx context.Context) error {
+	return c.assembly.runtime.DoReload(ctx, id, func(ctx context.Context) error {
 		entry, ok := c.assembly.runtime.Development(id)
 		if !ok {
 			return fmt.Errorf("component %s is not a development component", id)

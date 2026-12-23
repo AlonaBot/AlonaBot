@@ -212,7 +212,7 @@ func (c *Runtime) ApplySleep(ctx context.Context) error {
 
 	// 2. 离开运行循环后等待唤醒，以便唤醒流程可以使用运行循环。
 	for _, id := range wake {
-		release, wakeErr := c.waker.EnsureActive(ctx, id, 0)
+		release, wakeErr := c.waker.EnsureDependency(ctx, id, 0)
 		if wakeErr != nil {
 			err = errors.Join(err, fmt.Errorf("apply sleep for %s: %w", id, wakeErr))
 			continue

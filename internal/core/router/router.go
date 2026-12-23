@@ -140,6 +140,7 @@ type Router struct {
 	cancel         context.CancelFunc
 	mu             sync.Mutex // 保护注册、在途调用、命令索引与分发状态
 	plugins        map[string]*pluginSession
+	restarting     map[string]routeSnapshot // 开发组件重启期间只保留事件与命令匹配数据。
 	snapshots      map[string]routeSnapshot // 已提交的定位数据独立于活 Session。
 	inFlight       map[inFlightKey]int      // 同事件原调用与延续可短暂重叠；仅覆盖 Plugin.Call，排队与 prepare 期间不登记
 	commands       *CommandIndex            // 在 mu 下发布；已发布快照只读
@@ -161,8 +162,8 @@ func New(opt Options) *Router {
 		ctx: ctx, cancel: cancel, drained: make(chan struct{}),
 		continuations: opt.Continuations, dispatched: opt.Dispatched, metrics: opt.Metrics,
 		matches: make(map[string][]commandRoute), plugins: make(map[string]*pluginSession),
-		snapshots: make(map[string]routeSnapshot),
-		inFlight:  make(map[inFlightKey]int), commands: &CommandIndex{},
+		restarting: make(map[string]routeSnapshot), snapshots: make(map[string]routeSnapshot),
+		inFlight: make(map[inFlightKey]int), commands: &CommandIndex{},
 		commandState: opt.CommandState, commandNames: opt.CommandNames, commandSyncs: make(map[string]*commandSync), menuStore: opt.MenuStore,
 		pluginMetadata: opt.PluginMetadata,
 	}
@@ -370,7 +371,7 @@ type candidate struct {
 	*pluginSession
 	profileID    string // 本候选准入时选定，Handler 与自动回复沿用。
 	pluginID     string
-	generationID string // 快照定位时固定，唤醒后只接受同代次及同路由。
+	generationID string // 匹配时记录，重新核对路由后更新为当前代次。
 	committed    bool   // 来自已提交快照。唤醒后的快照缺失时拒绝调用。
 	route        *pb.RouteDescriptor
 	names        [][]string // 路径命令匹配时从同一索引快照取得的生效命令名
@@ -455,7 +456,7 @@ func (r *Router) dispatch(ctx context.Context, event *trustedEvent) {
 			return
 		}
 
-		// 先取 Session 快照再解析，解析后发生代次替换时 call 会拒绝旧快照。
+		// 先取路由快照再解析，交付前由 call 复核当前 Session 的声明。
 		snapshot := r.candidates(ev)
 		pluginID, routeID, err := r.buttons(ctx, ev)
 		if err != nil {
@@ -694,7 +695,7 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 		defer cancel()
 	}
 	if r.ensureActive != nil {
-		release, err := r.ensureActive(ctx, c.pluginID, int64(proto.Size(ev)))
+		release, err := r.ensureActive(context.WithValue(ctx, handlerAdmission{}, true), c.pluginID, int64(proto.Size(ev)))
 		if err != nil {
 			return wire.Response{}, err
 		}
@@ -820,19 +821,23 @@ func (r *Router) call(ctx context.Context, c *candidate, event *trustedEvent, bi
 	return response, err
 }
 
-// refreshWokenCandidate 核对唤醒后的代次及路由快照。
-// 已找到同代次的活跃 Session 时更新 c.pluginSession，再报告路由或命令名是否变化。
+type handlerAdmission struct{}
+
+// IsHandlerAdmission 标识尚未交付的根事件，子调用不得等待正在排空自身的重载。
+func IsHandlerAdmission(ctx context.Context) bool { return ctx.Value(handlerAdmission{}) == true }
+
+// refreshWokenCandidate 仅在当前 Session、已提交快照与生效命令名都认可原路由时更新候选。
 func (r *Router) refreshWokenCandidate(c *candidate) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	session := r.plugins[c.pluginID]
-	if session == nil || session.caller.GenerationID != c.generationID || !session.plugin.Activated() {
+	if session == nil || !session.plugin.Activated() {
 		return errors.New("handler generation changed during wake")
 	}
 	matched := slices.ContainsFunc(session.plugin.Routes(), func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
 	if snapshot, ok := r.snapshots[c.pluginID]; ok {
-		matched = matched && snapshot.generationID == c.generationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
+		matched = matched && snapshot.generationID == session.caller.GenerationID && slices.ContainsFunc(snapshot.routes, func(route *pb.RouteDescriptor) bool { return proto.Equal(route, c.route) })
 	} else if c.committed {
 		matched = false
 	}
@@ -840,10 +845,13 @@ func (r *Router) refreshWokenCandidate(c *candidate) error {
 		names := r.commands.names[c.pluginID][c.route.GetRouteId()]
 		matched = matched && slices.EqualFunc(names, c.names, func(a, b []string) bool { return slices.Equal(a, b) })
 	}
-	c.pluginSession = session
 	if !matched {
 		return errors.New("handler route changed during wake")
 	}
+	c.pluginSession = session
+	c.generationID = session.caller.GenerationID
+	c.committed = r.snapshots[c.pluginID].committed
+	c.catalog, c.locale = session.plugin.Messages(), session.plugin.DefaultLocale()
 	return nil
 }
 

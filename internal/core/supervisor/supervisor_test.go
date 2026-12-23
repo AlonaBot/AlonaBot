@@ -970,3 +970,58 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		}
 	})
 }
+
+// TestReloadWaitsForReady 验证旧进程退出后到达的请求只取得完整绑定的新 Session。
+func TestReloadWaitsForReady(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), lifecycleWait)
+	defer cancel()
+	store, spec, logs := rawSpec(t, "none", true)
+	budget := wire.NewBudget(1)
+	w := NewWaker(WakeOptions{Store: store.Component, Global: budget, QueueRequests: 1, QueueBytes: 1})
+	spec.Waker = w
+	id := spec.PluginID
+	old, err := Launch(ctx, store.Component, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Ready(old)
+	if err := store.Component.SetEnabled(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
+	drained, finish, err := w.BeginReload(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-drained
+	if result := old.Stop(time.Now(), pb.StopReason_STOP_REASON_RELOAD); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		release, err := w.EnsureActive(ctx, id, 1)
+		if err == nil {
+			release()
+		}
+		result <- err
+	}()
+	waitLifecycle(t, logs, func() bool { return budget.Used() == 1 })
+	spec.ExpectedOld = spec.GenerationID
+	spec.GenerationID = "gen-2"
+	spec.Bootstrap.GenerationId = spec.GenerationID
+	if err := store.Component.AddGeneration(ctx, id, spec.GenerationID, "{}"); err != nil {
+		t.Fatal(err)
+	}
+	next, err := Launch(ctx, store.Component, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { next.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) }()
+	w.Ready(next)
+	finish()
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+	if w.Activity(id).Session != next.Instance.Session || budget.Used() != 0 {
+		t.Fatal("expected the new Session and a released queue budget")
+	}
+}
