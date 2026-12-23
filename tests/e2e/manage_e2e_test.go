@@ -1144,7 +1144,7 @@ func New() *sdk.Plugin {
 		received = append(received, *payload)
 		return nil
 	})
-	p.HTTP(http.MethodGet, "/status").Permission(request.Anyone).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	p.HTTP(http.MethodGet, "/status").Permission(request.WebUI).Handle(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
