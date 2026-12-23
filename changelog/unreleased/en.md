@@ -50,3 +50,4 @@
 - Errors from accounts that fail to start no longer repeat the error code. ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - When `--listen` changes the port and `base_url` points to the same port on this machine, `base_url` now follows for that run, so the startup log and media links use the actual port. Reverse proxy addresses stay unchanged. ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - Fields that declare both `required` and `condition` are now mandatory only while the condition holds. Adapter authors can use this for fields needed in a single mode. ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- A command whose name contains characters the platform menu does not support, such as Chinese, is now the only one left out of the Telegram command menu, and it can still be called. Previously the menu stopped updating for the whole account. ([#523](https://github.com/AlonaBot/AlonaBot/pull/523))
