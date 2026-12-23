@@ -209,7 +209,7 @@ func (s *Service) Update(ctx context.Context, id string, req InstallRequest, man
 			return result, err
 		}
 		if previous.PrepareEffects == manifest.EffectsExternal || m.PrepareEffects == manifest.EffectsExternal {
-			return result, precondition("NEEDS_MANUAL_MIGRATION")
+			return result, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NEEDS_MANUAL_MIGRATION, Message: "direct package replacement requires manual migration of external data"}
 		}
 
 		if _, err := staged.MoveTo(s.opt.Packages); err != nil {

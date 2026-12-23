@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
+	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/candidate"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
@@ -23,7 +24,10 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-const manualMigrationRequired = "NEEDS_MANUAL_MIGRATION: disable the component, back up external data, then explicitly approve this candidate"
+// manualMigrationRequired 提示管理员在批准候选前停用组件并备份外部数据。
+func manualMigrationRequired() error {
+	return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NEEDS_MANUAL_MIGRATION, Message: "disable the component, back up external data, then explicitly approve this candidate"}
+}
 
 // Prepare 完成静态检查并准备候选 Session，停在 PREPARED。
 // started 落盘后的错误会返回候选，调用方须用 Abort 归还资源。
@@ -117,7 +121,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	if errors.Is(err, os.ErrNotExist) {
 		// 旧版卸载可能没有留下清单，只有明确同意外部迁移才允许继续。
 		if !operation.ManualMigrationApproved {
-			return nil, errors.Join(precondition(manualMigrationRequired), err)
+			return nil, errors.Join(manualMigrationRequired(), err)
 		}
 		previousEffects = manifest.EffectsExternal
 	} else if err != nil {
@@ -131,7 +135,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 			return nil, precondition("manual migration requires a disabled external component with an active generation and no running session")
 		}
 	} else if operationType != component.JournalFirstInstall && external {
-		return nil, precondition(manualMigrationRequired)
+		return nil, manualMigrationRequired()
 	}
 	if in.Role == component.RoleAdapter {
 		if err := o.trialInstances(in, packageDir); err != nil {

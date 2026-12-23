@@ -101,8 +101,8 @@ func TestManualMigrationApproval(t *testing.T) {
 	if initial.Session == resumed.Session || effects() != before {
 		t.Fatal("restart reused Session or reran migration")
 	}
-	reject("NEEDS_MANUAL_MIGRATION", "reload", "recovery")
-	reject("NEEDS_MANUAL_MIGRATION", "update", "recovery", "--archive", v2, "--yes")
+	reject("NEEDS_MANUAL_MIGRATION: disable the component", "reload", "recovery")
+	reject("NEEDS_MANUAL_MIGRATION: disable the component", "update", "recovery", "--archive", v2, "--yes")
 	reject("disabled external component", "reload", "recovery", "--manual-migration-approved")
 	if effects() != before {
 		t.Fatal("rejected operation ran migration")
@@ -120,7 +120,7 @@ func TestManualMigrationApproval(t *testing.T) {
 		t.Fatal("maintenance did not isolate Session/Generation/DB or run exactly one migration")
 	}
 	checkStopped(second)
-	reject("NEEDS_MANUAL_MIGRATION", "rollback", "recovery", first, "--yes")
+	reject("NEEDS_MANUAL_MIGRATION: disable the component", "rollback", "recovery", first, "--yes")
 	call("enable", "recovery")
 	checkBoot("ACTIVATION_REASON_RESUME", false, second)
 	before = effects()
