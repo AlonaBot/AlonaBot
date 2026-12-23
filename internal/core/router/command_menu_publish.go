@@ -127,6 +127,11 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 			if description == "" {
 				description = command.Name
 			}
+
+			// 非法 UTF-8 留给 checkMenu 报错，避免转成 rune 后掩盖错误。
+			if utf8.RuneCountInString(description) > maxMenuDescription && utf8.ValidString(description) {
+				description = string([]rune(description)[:maxMenuDescription-1]) + "…"
+			}
 			menu.Commands = append(menu.Commands, &pb.CommandMenuEntry{Name: command.Name, Description: description})
 		}
 
