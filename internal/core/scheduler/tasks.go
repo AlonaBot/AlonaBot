@@ -17,7 +17,7 @@ import (
 
 // TaskStats 汇总本次 Core 的过期计数、当前缺少处理函数的实例和实际动态槽。
 type TaskStats struct {
-	Expired         uint64
+	Expired         uint64 // 本次 Core 因缺少处理函数而删除的到期一次性任务数。
 	Unregistered    uint64
 	Running, Queued int
 }
@@ -139,19 +139,23 @@ func (s *Scheduler) enqueue(reg *registration, queued *queuedTask) {
 
 // pump 只持锁操作库与运行记录；真正的 IPC 由新 goroutine 执行。
 func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
-	// 1. 确认当前注册仍可调度，并跳过被替换或已经在运行的排队项。
+	// 1. 确认当前注册仍可调度，同键旧调用占槽时保留新实例，待释放后再派发。
 	reg := plugin.current
 	if s.closed || reg == nil || !s.canSchedule(reg) {
 		return
 	}
 
-	for plugin.running < s.concurrency && len(reg.queue) > 0 {
-		queued := reg.queue[0]
-		reg.queue = slices.Delete(reg.queue, 0, 1)
+	for i := 0; plugin.running < s.concurrency && i < len(reg.queue); {
+		queued := reg.queue[i]
+		if queued.task.state.running != nil || !reg.ready && !queued.task.definition.At.IsZero() {
+			i++
+			continue
+		}
+		reg.queue = slices.Delete(reg.queue, i, i+1)
 		task := queued.task
 		task.queued = false
 		key := taskKey{task.definition.Name, task.definition.Key}
-		if reg.tasks[key] != task || task.state.running != nil {
+		if reg.tasks[key] != task {
 			continue
 		}
 
@@ -185,7 +189,7 @@ func (s *Scheduler) pump(pluginID string, plugin *pluginJobs) {
 
 		job := &registeredJob{routeID: "task." + key.name, jobID: "task." + key.name, state: task.state}
 
-		// 派发的时刻决定动态期限；排队时刻仍留在 ScheduledPayload。
+		// 动态期限从派发时计算，ScheduledPayload 保留原定时间。
 		go s.call(ctx, pluginID, reg, job, run, queued.scheduledAt, s.now(), &task.definition)
 	}
 }

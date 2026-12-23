@@ -28,6 +28,7 @@
 
 ### Changed
 
+- 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - `GET /api/v2/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - 破坏性变更：命令移除 `Args`、`Optional`、`RawTail`，固定名称、可选值、默认值和原始尾部改用结构体标签与指针。直接传入 `c` 并使用 `slog`，移除 `c.Context()`、`c.Logger()`。派生协程继承调用日志归属，回调返回后只保留组件来源。

@@ -164,8 +164,8 @@ type CommandInvokedPayload struct {
 // ScheduledPayload identifies a task run and its scheduled time.
 type ScheduledPayload struct {
 	JobID, RunID string
-	ScheduledAt  time.Time
-	TaskKey      string // Dynamic task key. Empty for a static job.
+	ScheduledAt  time.Time // Original due time for an overdue one-time task.
+	TaskKey      string    // Dynamic task key. Empty for a static job.
 }
 
 // BotOnlinePayload identifies an adapter account that came online.
