@@ -92,6 +92,24 @@ func (b *RouteBuilder) PageTitle(title string) *RouteBuilder {
 	return b
 }
 
+// PageIcon sets the page's icon in the WebUI navigation from SVG source.
+//
+//	//go:embed tickets.svg
+//	var ticketsIcon string
+//
+//	p.HTTP(http.MethodGet, "/tickets").PageTitle("Tickets").PageIcon(ticketsIcon).
+//		Handle(http.HandlerFunc(serveTickets))
+//
+// WebUI uses only the shape and paints it in the theme color, so draw on a transparent
+// background. The root element must be svg with xmlns="http://www.w3.org/2000/svg".
+// Startup rejects malformed SVG. Pages without an icon use the default one.
+func (b *RouteBuilder) PageIcon(svg string) *RouteBuilder {
+	(*registry.HTTPRegistration)(b).Configure(func(route *registry.HTTPRoute) {
+		route.PageIcon = svg
+	})
+	return b
+}
+
 // PagePurpose classifies an adapter's page, for example as its account configuration page.
 //
 //	routes.HTTP(http.MethodGet, "/accounts").PageTitle("Accounts").

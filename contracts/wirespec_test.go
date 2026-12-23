@@ -1073,6 +1073,14 @@ func TestPagePurposeFieldNumber(t *testing.T) {
 	}
 }
 
+// TestPageIconFieldNumber 固定 HTTP 页面图标的字段编号与类型。
+func TestPageIconFieldNumber(t *testing.T) {
+	field := (&pb.RouteDescriptor{}).ProtoReflect().Descriptor().Fields().ByNumber(22)
+	if field == nil || field.Name() != "page_icon" || field.Kind() != protoreflect.StringKind || field.IsList() || field.HasPresence() || field.ContainingOneof() != nil {
+		t.Fatalf("RouteDescriptor field 22 should be string page_icon, got %v", field)
+	}
+}
+
 // TestCommandListFieldNumbers 固定命令列表及其复用字段的编号、类型、列表与 presence。
 func TestCommandListFieldNumbers(t *testing.T) {
 	for _, tc := range []struct {

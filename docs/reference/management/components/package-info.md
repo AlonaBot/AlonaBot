@@ -19,7 +19,7 @@
 
 ## 组件页面加载
 
-组件页面在包的 `pages` 中列出，包含 `path`、`title`，账号配置页面另带 `purpose: "instance_config"`。WebUI 经 `/plugins/{id}` 在沙箱打开页面，账号配置页面在添加或编辑账号的对话框里打开。
+组件页面在包的 `pages` 中列出，包含 `path`、`title`，账号配置页面另带 `purpose: "instance_config"`，设置了图标的页面另带 `icon`（SVG 全文）。WebUI 只取图标形状，按主题着色。WebUI 经 `/plugins/{id}` 在沙箱打开页面，账号配置页面在添加或编辑账号的对话框里打开。
 
 WebUI 读取页面 HTML 后统一注入自己选择的公共样式和脚本，再以 `srcDoc` 装载；扩展只引用自身业务资源，通过 `window.AlonaBot` 使用公共 API。相对地址按原页面的有效 `<base>` 解析，页面可通过 `document.baseURI` 读取该地址。
 

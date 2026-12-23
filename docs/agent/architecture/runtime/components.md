@@ -7,7 +7,7 @@
 
 ### 页面声明
 
-组件用 `owner.HTTP(method, path).Handle(handler)` 声明 HTTP 路由，`PageTitle(title)` 为路由登记页面目录标题。子插件路由沿用根插件的 URL 前缀；Adapter 在每次 Session 启动时通过 `RegisterHTTP(web.Registrar)` 登记路由。`examples/plugins/showcase` 演示页面声明与公共 API。
+组件用 `owner.HTTP(method, path).Handle(handler)` 声明 HTTP 路由，`PageTitle(title)` 为路由登记页面目录标题，`PageIcon(svg)` 设置导航图标。子插件路由沿用根插件的 URL 前缀；Adapter 在每次 Session 启动时通过 `RegisterHTTP(web.Registrar)` 登记路由。`examples/plugins/showcase` 演示页面声明与公共 API。
 
 ### 公共页面套件
 

@@ -1,8 +1,10 @@
 package registry
 
 import (
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"path"
 	"slices"
@@ -26,6 +28,7 @@ type HTTPRoute struct {
 	Auth        pb.HttpAuthMode // Registration uses Core Session authentication for the zero value.
 	PageTitle   string
 	PagePurpose string
+	PageIcon    string // SVG source; an empty value selects the default icon.
 }
 
 // HTTPOwner identifies the plugin, subplugin or adapter startup state that owns route registration.
@@ -148,7 +151,7 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		return errors.New("path must start with / and be canonical")
 	}
 
-	// 2. Check authentication and page purpose against the component's role.
+	// 2. Check authentication and page metadata against the component's role.
 	switch route.Auth {
 	case pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION:
 	case pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_STATE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_SIGNATURE, pb.HttpAuthMode_HTTP_AUTH_MODE_CALLBACK_NONCE:
@@ -182,6 +185,12 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		return fmt.Errorf("unknown page purpose %q", route.PagePurpose)
 	}
 
+	if route.PageIcon != "" {
+		if err := checkSVG(route.PageIcon); err != nil {
+			return fmt.Errorf("page icon: %w", err)
+		}
+	}
+
 	// 3. Reject duplicate methods and paths within the component, including its subplugins.
 	for _, existing := range routes {
 		if existing.Method == route.Method && existing.Path == route.Path {
@@ -189,6 +198,31 @@ func (s *HTTPState) checkRoute(route HTTPRoute, routes []HTTPRoute) error {
 		}
 	}
 	return nil
+}
+
+// checkSVG requires well-formed XML whose root is an svg element in the SVG namespace.
+// Browsers draw nothing for an image that fails either condition.
+func checkSVG(source string) error {
+	decoder := xml.NewDecoder(strings.NewReader(source))
+	rooted := false
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			if !rooted {
+				return errors.New("SVG is empty")
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if element, ok := token.(xml.StartElement); ok && !rooted {
+			if element.Name != (xml.Name{Space: "http://www.w3.org/2000/svg", Local: "svg"}) {
+				return errors.New(`root element must be <svg xmlns="http://www.w3.org/2000/svg">`)
+			}
+			rooted = true
+		}
+	}
 }
 
 // validHTTPMethod reports whether method is one of the uppercase methods accepted by the protocol.

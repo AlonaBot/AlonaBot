@@ -162,6 +162,7 @@ func appendHTTPRoutes(r *pb.Register, routes []registry.HTTPRoute) {
 			DefaultEnabled: true,
 			PageTitle:      route.PageTitle,
 			PagePurpose:    route.PagePurpose,
+			PageIcon:       route.PageIcon,
 			Spec:           &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: route.Method, Path: route.Path, IsPublic: route.Auth != pb.HttpAuthMode_HTTP_AUTH_MODE_CORE_SESSION, AuthMode: route.Auth}},
 		})
 	}

@@ -788,7 +788,9 @@ type RouteDescriptor struct {
 	// HTTP 路由的英文页面标题；非空表示组件页面。
 	PageTitle string `protobuf:"bytes,19,opt,name=page_title,json=pageTitle,proto3" json:"page_title,omitempty"`
 	// 空串表示普通页面；instance_config 表示 Adapter 账号配置页面。
-	PagePurpose   string `protobuf:"bytes,20,opt,name=page_purpose,json=pagePurpose,proto3" json:"page_purpose,omitempty"`
+	PagePurpose string `protobuf:"bytes,20,opt,name=page_purpose,json=pagePurpose,proto3" json:"page_purpose,omitempty"`
+	// 组件页面的单色 SVG 图标全文；空串使用 WebUI 的默认图标。
+	PageIcon      string `protobuf:"bytes,22,opt,name=page_icon,json=pageIcon,proto3" json:"page_icon,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -984,6 +986,13 @@ func (x *RouteDescriptor) GetPageTitle() string {
 func (x *RouteDescriptor) GetPagePurpose() string {
 	if x != nil {
 		return x.PagePurpose
+	}
+	return ""
+}
+
+func (x *RouteDescriptor) GetPageIcon() string {
+	if x != nil {
+		return x.PageIcon
 	}
 	return ""
 }
@@ -2054,7 +2063,7 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0eMigrationState\x12.\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04mode\x126\n" +
 	"\x17completed_migration_ids\x18\x02 \x03(\rR\x15completedMigrationIds\x124\n" +
-	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\xca\a\n" +
+	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\xe7\a\n" +
 	"\x0fRouteDescriptor\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.alonabot.v1.RouteKindR\x04kind\x12\x1a\n" +
@@ -2077,7 +2086,8 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x14required_permissions\x18\x11 \x03(\tR\x13requiredPermissions\x12\x1d\n" +
 	"\n" +
 	"page_title\x18\x13 \x01(\tR\tpageTitle\x12!\n" +
-	"\fpage_purpose\x18\x14 \x01(\tR\vpagePurposeB\x06\n" +
+	"\fpage_purpose\x18\x14 \x01(\tR\vpagePurpose\x12\x1b\n" +
+	"\tpage_icon\x18\x16 \x01(\tR\bpageIconB\x06\n" +
 	"\x04specJ\x04\b\x05\x10\x06R\x13required_permission\"R\n" +
 	"\x0eRuleDescriptor\x12&\n" +
 	"\x0fhas_custom_rule\x18\x01 \x01(\bR\rhasCustomRuleJ\x04\b\x02\x10\x03R\x12require_chat_admin\"\xe1\x04\n" +
