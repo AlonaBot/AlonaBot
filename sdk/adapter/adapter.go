@@ -56,6 +56,11 @@ type Adapter[I Instance] interface {
 	// Start verifies one account before returning its live instance. The
 	// startup deadline belongs to this call, not the receiver's lifetime.
 	// On failure, release any resources acquired before returning the error.
+	//
+	// Return errcode.Unavailable when the platform cannot be reached. Core
+	// shows the account as reconnecting and calls Start again until it
+	// succeeds. A start that misses its deadline is retried the same way.
+	// Any other error marks the account as failed.
 	Start(ctx *Context) (I, error)
 }
 

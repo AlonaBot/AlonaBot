@@ -232,6 +232,9 @@ func (c *botCore) ReportFailure(_ context.Context, safe *errcode.Error) error {
 	return nil
 }
 
+// ReportConnection does nothing because a standalone bot has no account list.
+func (*botCore) ReportConnection(context.Context, *errcode.Error) error { return nil }
+
 // ReadMedia rejects Core media tokens in standalone mode.
 func (*botCore) ReadMedia(context.Context, string, uint64, uint32) ([]byte, uint64, bool, error) {
 	return nil, 0, false, unsupportedBotMedia()

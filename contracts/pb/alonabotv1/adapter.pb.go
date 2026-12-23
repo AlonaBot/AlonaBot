@@ -23,12 +23,14 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// AdapterInstanceState 列出实例可上报的终止状态。
+// AdapterInstanceState 列出实例可上报的状态：FAILED 终止本次运行，其余只说明平台连接是否正常。
 type AdapterInstanceState int32
 
 const (
-	AdapterInstanceState_ADAPTER_INSTANCE_STATE_UNSPECIFIED AdapterInstanceState = 0
-	AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED      AdapterInstanceState = 1
+	AdapterInstanceState_ADAPTER_INSTANCE_STATE_UNSPECIFIED  AdapterInstanceState = 0
+	AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED       AdapterInstanceState = 1
+	AdapterInstanceState_ADAPTER_INSTANCE_STATE_RUNNING      AdapterInstanceState = 2
+	AdapterInstanceState_ADAPTER_INSTANCE_STATE_RECONNECTING AdapterInstanceState = 3
 )
 
 // Enum value maps for AdapterInstanceState.
@@ -36,10 +38,14 @@ var (
 	AdapterInstanceState_name = map[int32]string{
 		0: "ADAPTER_INSTANCE_STATE_UNSPECIFIED",
 		1: "ADAPTER_INSTANCE_STATE_FAILED",
+		2: "ADAPTER_INSTANCE_STATE_RUNNING",
+		3: "ADAPTER_INSTANCE_STATE_RECONNECTING",
 	}
 	AdapterInstanceState_value = map[string]int32{
-		"ADAPTER_INSTANCE_STATE_UNSPECIFIED": 0,
-		"ADAPTER_INSTANCE_STATE_FAILED":      1,
+		"ADAPTER_INSTANCE_STATE_UNSPECIFIED":  0,
+		"ADAPTER_INSTANCE_STATE_FAILED":       1,
+		"ADAPTER_INSTANCE_STATE_RUNNING":      2,
+		"ADAPTER_INSTANCE_STATE_RECONNECTING": 3,
 	}
 )
 
@@ -581,9 +587,10 @@ type AdapterInstanceStartResponse struct {
 	Capabilities       []*Capability          `protobuf:"bytes,3,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
 	AccountUsername    *string                `protobuf:"bytes,4,opt,name=account_username,json=accountUsername,proto3,oneof" json:"account_username,omitempty"` // 平台上可寻址的账号标识；平台没有时 absent。
 	// 存在时使用按聊天管理的菜单协议；缺省保留传统同步入口。
-	CommandMenu   *CommandMenuConfig `protobuf:"bytes,5,opt,name=command_menu,json=commandMenu,proto3" json:"command_menu,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CommandMenu     *CommandMenuConfig `protobuf:"bytes,5,opt,name=command_menu,json=commandMenu,proto3" json:"command_menu,omitempty"`
+	ConnectionError *ErrorInfo         `protobuf:"bytes,6,opt,name=connection_error,json=connectionError,proto3" json:"connection_error,omitempty"` // 账号可用但尚未连上平台的原因；连接正常时 absent。
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AdapterInstanceStartResponse) Reset() {
@@ -647,6 +654,13 @@ func (x *AdapterInstanceStartResponse) GetAccountUsername() string {
 func (x *AdapterInstanceStartResponse) GetCommandMenu() *CommandMenuConfig {
 	if x != nil {
 		return x.CommandMenu
+	}
+	return nil
+}
+
+func (x *AdapterInstanceStartResponse) GetConnectionError() *ErrorInfo {
+	if x != nil {
+		return x.ConnectionError
 	}
 	return nil
 }
@@ -1015,7 +1029,7 @@ func (*AdapterCursorResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_adapter_proto_rawDescGZIP(), []int{12}
 }
 
-// AdapterStatusRequest 报告实例致命错误。
+// AdapterStatusRequest 报告实例致命错误或平台连接变化。RECONNECTING 须带 safe_error。
 type AdapterStatusRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	InstanceId         string                 `protobuf:"bytes,1,opt,name=instance_id,json=instanceId,proto3" json:"instance_id,omitempty"`
@@ -1084,7 +1098,7 @@ func (x *AdapterStatusRequest) GetInstanceGeneration() uint64 {
 	return 0
 }
 
-// AdapterStatusResponse 确认实例故障已处理。
+// AdapterStatusResponse 确认实例状态已处理。
 type AdapterStatusResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -2877,14 +2891,15 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\vconfig_json\x18\x02 \x01(\tR\n" +
 	"configJson\x12\x16\n" +
 	"\x06cursor\x18\x03 \x01(\fR\x06cursor\x12/\n" +
-	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\xd2\x02\n" +
+	"\x13instance_generation\x18\x04 \x01(\x04R\x12instanceGeneration\"\x95\x03\n" +
 	"\x1cAdapterInstanceStartResponse\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x125\n" +
 	"\x14account_display_name\x18\x02 \x01(\tH\x00R\x12accountDisplayName\x88\x01\x01\x12;\n" +
 	"\fcapabilities\x18\x03 \x03(\v2\x17.alonabot.v1.CapabilityR\fcapabilities\x12.\n" +
 	"\x10account_username\x18\x04 \x01(\tH\x01R\x0faccountUsername\x88\x01\x01\x12A\n" +
-	"\fcommand_menu\x18\x05 \x01(\v2\x1e.alonabot.v1.CommandMenuConfigR\vcommandMenuB\x17\n" +
+	"\fcommand_menu\x18\x05 \x01(\v2\x1e.alonabot.v1.CommandMenuConfigR\vcommandMenu\x12A\n" +
+	"\x10connection_error\x18\x06 \x01(\v2\x16.alonabot.v1.ErrorInfoR\x0fconnectionErrorB\x17\n" +
 	"\x15_account_display_nameB\x13\n" +
 	"\x11_account_username\"=\n" +
 	"\x1aAdapterInstanceStopRequest\x12\x1f\n" +
@@ -3060,10 +3075,12 @@ const file_alonabot_v1_adapter_proto_rawDesc = "" +
 	"\x19AdapterOperationsResponse\x12>\n" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2\x1e.alonabot.v1.ActionDeclarationR\n" +
-	"operations*a\n" +
+	"operations*\xae\x01\n" +
 	"\x14AdapterInstanceState\x12&\n" +
 	"\"ADAPTER_INSTANCE_STATE_UNSPECIFIED\x10\x00\x12!\n" +
-	"\x1dADAPTER_INSTANCE_STATE_FAILED\x10\x01*X\n" +
+	"\x1dADAPTER_INSTANCE_STATE_FAILED\x10\x01\x12\"\n" +
+	"\x1eADAPTER_INSTANCE_STATE_RUNNING\x10\x02\x12'\n" +
+	"#ADAPTER_INSTANCE_STATE_RECONNECTING\x10\x03*X\n" +
 	"\n" +
 	"EventScope\x12\x1b\n" +
 	"\x17EVENT_SCOPE_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -3137,10 +3154,10 @@ var file_alonabot_v1_adapter_proto_goTypes = []any{
 	(*Capability)(nil),                   // 45: alonabot.v1.Capability
 	(*MessageFormat)(nil),                // 46: alonabot.v1.MessageFormat
 	(*MessageCombination)(nil),           // 47: alonabot.v1.MessageCombination
-	(*Target)(nil),                       // 48: alonabot.v1.Target
-	(*MessageChain)(nil),                 // 49: alonabot.v1.MessageChain
-	(*Event)(nil),                        // 50: alonabot.v1.Event
-	(*ErrorInfo)(nil),                    // 51: alonabot.v1.ErrorInfo
+	(*ErrorInfo)(nil),                    // 48: alonabot.v1.ErrorInfo
+	(*Target)(nil),                       // 49: alonabot.v1.Target
+	(*MessageChain)(nil),                 // 50: alonabot.v1.MessageChain
+	(*Event)(nil),                        // 51: alonabot.v1.Event
 	(ToolEffect)(0),                      // 52: alonabot.v1.ToolEffect
 	(SupportStatus)(0),                   // 53: alonabot.v1.SupportStatus
 	(ToolPolicy)(0),                      // 54: alonabot.v1.ToolPolicy
@@ -3158,46 +3175,47 @@ var file_alonabot_v1_adapter_proto_depIdxs = []int32{
 	1,  // 7: alonabot.v1.EventDeclaration.scope:type_name -> alonabot.v1.EventScope
 	45, // 8: alonabot.v1.AdapterInstanceStartResponse.capabilities:type_name -> alonabot.v1.Capability
 	34, // 9: alonabot.v1.AdapterInstanceStartResponse.command_menu:type_name -> alonabot.v1.CommandMenuConfig
-	48, // 10: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
-	49, // 11: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
-	50, // 12: alonabot.v1.AdapterDeliverRequest.events:type_name -> alonabot.v1.Event
-	0,  // 13: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
-	51, // 14: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
-	48, // 15: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
-	49, // 16: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
-	48, // 17: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
-	2,  // 18: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
-	52, // 19: alonabot.v1.ActionDeclaration.effect:type_name -> alonabot.v1.ToolEffect
-	48, // 20: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
-	22, // 21: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
-	53, // 22: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
-	53, // 23: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
-	54, // 24: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
-	48, // 25: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
-	24, // 26: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
-	55, // 27: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
-	6,  // 28: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
-	5,  // 29: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
-	4,  // 30: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
-	48, // 31: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
-	48, // 32: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
-	44, // 33: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
-	31, // 34: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
-	35, // 35: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 36: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
-	37, // 37: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
-	35, // 38: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
-	36, // 39: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
-	34, // 40: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
-	39, // 41: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
-	48, // 42: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
-	56, // 43: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	22, // 44: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	48, // 10: alonabot.v1.AdapterInstanceStartResponse.connection_error:type_name -> alonabot.v1.ErrorInfo
+	49, // 11: alonabot.v1.AdapterSendRequest.target:type_name -> alonabot.v1.Target
+	50, // 12: alonabot.v1.AdapterSendRequest.chain:type_name -> alonabot.v1.MessageChain
+	51, // 13: alonabot.v1.AdapterDeliverRequest.events:type_name -> alonabot.v1.Event
+	0,  // 14: alonabot.v1.AdapterStatusRequest.state:type_name -> alonabot.v1.AdapterInstanceState
+	48, // 15: alonabot.v1.AdapterStatusRequest.safe_error:type_name -> alonabot.v1.ErrorInfo
+	49, // 16: alonabot.v1.AdapterEditRequest.target:type_name -> alonabot.v1.Target
+	50, // 17: alonabot.v1.AdapterEditRequest.chain:type_name -> alonabot.v1.MessageChain
+	49, // 18: alonabot.v1.AdapterDeleteRequest.target:type_name -> alonabot.v1.Target
+	2,  // 19: alonabot.v1.ActionDeclaration.scope:type_name -> alonabot.v1.ActionScope
+	52, // 20: alonabot.v1.ActionDeclaration.effect:type_name -> alonabot.v1.ToolEffect
+	49, // 21: alonabot.v1.AdapterDiscoverRequest.to:type_name -> alonabot.v1.Target
+	22, // 22: alonabot.v1.DiscoveredAction.declaration:type_name -> alonabot.v1.ActionDeclaration
+	53, // 23: alonabot.v1.DiscoveredAction.support:type_name -> alonabot.v1.SupportStatus
+	53, // 24: alonabot.v1.DiscoveredAction.availability:type_name -> alonabot.v1.SupportStatus
+	54, // 25: alonabot.v1.DiscoveredAction.policy:type_name -> alonabot.v1.ToolPolicy
+	49, // 26: alonabot.v1.AdapterDiscoverResponse.target:type_name -> alonabot.v1.Target
+	24, // 27: alonabot.v1.AdapterDiscoverResponse.actions:type_name -> alonabot.v1.DiscoveredAction
+	55, // 28: alonabot.v1.AdapterDiscoverResponse.messages:type_name -> alonabot.v1.MessageDescription
+	6,  // 29: alonabot.v1.AdapterDiscoverResponse.events:type_name -> alonabot.v1.EventDeclaration
+	5,  // 30: alonabot.v1.AdapterDiscoverResponse.permissions:type_name -> alonabot.v1.PermissionDeclaration
+	4,  // 31: alonabot.v1.AdapterDiscoverResponse.extensions:type_name -> alonabot.v1.ExtensionDeclaration
+	49, // 32: alonabot.v1.ActionRequest.to:type_name -> alonabot.v1.Target
+	49, // 33: alonabot.v1.AdapterActionRequest.target:type_name -> alonabot.v1.Target
+	44, // 34: alonabot.v1.CommandMenuItem.descriptions:type_name -> alonabot.v1.CommandMenuItem.DescriptionsEntry
+	31, // 35: alonabot.v1.AdapterCommandsSyncRequest.commands:type_name -> alonabot.v1.CommandMenuItem
+	35, // 36: alonabot.v1.CommandMenu.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 37: alonabot.v1.CommandMenu.commands:type_name -> alonabot.v1.CommandMenuEntry
+	37, // 38: alonabot.v1.CommandMenuRequest.menu:type_name -> alonabot.v1.CommandMenu
+	35, // 39: alonabot.v1.CommandMenuPosition.scope:type_name -> alonabot.v1.CommandMenuScope
+	36, // 40: alonabot.v1.CommandMenuResponse.commands:type_name -> alonabot.v1.CommandMenuEntry
+	34, // 41: alonabot.v1.CommandMenuResponse.config:type_name -> alonabot.v1.CommandMenuConfig
+	39, // 42: alonabot.v1.CommandMenuResponse.positions:type_name -> alonabot.v1.CommandMenuPosition
+	49, // 43: alonabot.v1.AdapterReadNodesRequest.target:type_name -> alonabot.v1.Target
+	56, // 44: alonabot.v1.AdapterReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	22, // 45: alonabot.v1.AdapterOperationsResponse.operations:type_name -> alonabot.v1.ActionDeclaration
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_adapter_proto_init() }

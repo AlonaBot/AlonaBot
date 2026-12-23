@@ -182,7 +182,12 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 	}
 	unlock := s.lock(owner)
 	defer unlock()
-	if _, ok := s.opt.Adapters.Get(instanceID); ok {
+	// 启动时连不上平台的实例还在后台重试，同样需要停止。
+	state, _, err := s.opt.Components.InstanceStatus(ctx, owner, instanceID)
+	if err != nil {
+		return err
+	}
+	if state == "running" || state == "reconnecting" {
 		if err := s.opt.Components.StopInstance(ctx, owner, instanceID); err != nil {
 			return err
 		}

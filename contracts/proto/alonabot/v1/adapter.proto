@@ -10,10 +10,12 @@ import "alonabot/v1/tool.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
 
-// AdapterInstanceState 列出实例可上报的终止状态。
+// AdapterInstanceState 列出实例可上报的状态：FAILED 终止本次运行，其余只说明平台连接是否正常。
 enum AdapterInstanceState {
   ADAPTER_INSTANCE_STATE_UNSPECIFIED = 0;
   ADAPTER_INSTANCE_STATE_FAILED = 1;
+  ADAPTER_INSTANCE_STATE_RUNNING = 2;
+  ADAPTER_INSTANCE_STATE_RECONNECTING = 3;
 }
 
 // AdapterDescriptor 声明安装包提供的平台能力、片段、权限、扩展事件与动作。
@@ -87,6 +89,7 @@ message AdapterInstanceStartResponse {
   optional string account_username = 4; // 平台上可寻址的账号标识；平台没有时 absent。
   // 存在时使用按聊天管理的菜单协议；缺省保留传统同步入口。
   CommandMenuConfig command_menu = 5;
+  ErrorInfo connection_error = 6; // 账号可用但尚未连上平台的原因；连接正常时 absent。
 }
 
 // AdapterInstanceStopRequest 指定要停止接收的实例。
@@ -135,7 +138,7 @@ message AdapterCursorRequest {
 message AdapterCursorResponse {
 }
 
-// AdapterStatusRequest 报告实例致命错误。
+// AdapterStatusRequest 报告实例致命错误或平台连接变化。RECONNECTING 须带 safe_error。
 message AdapterStatusRequest {
   string instance_id = 1;
   AdapterInstanceState state = 2;
@@ -143,7 +146,7 @@ message AdapterStatusRequest {
   uint64 instance_generation = 4;
 }
 
-// AdapterStatusResponse 确认实例故障已处理。
+// AdapterStatusResponse 确认实例状态已处理。
 message AdapterStatusResponse {
 }
 

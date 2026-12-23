@@ -92,6 +92,8 @@ type adapterCore struct {
 	account     atomic.Pointer[string] // verified before the instance start response
 	stopped     atomic.Bool            // latched when stopping or reporting failure so no new delivery can start
 	commandSync sync.Mutex             // held until the menu callback actually returns, even after RPC expiry
+	connection  sync.Mutex             // orders connection reports with the start response
+	reconnect   *pb.ErrorInfo          // last connection error Core knows or will learn at startup; guarded by connection
 }
 
 // runAdapterProcess reads the standalone launch environment and starts an adapter with its bound resources.
@@ -573,8 +575,10 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 	capabilities := entry.capabilities
 	r.mu.Unlock()
 	account := instance.Account()
+	core.connection.Lock()
 	core.account.Store(&account.ID)
-	response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities}
+	response := &pb.AdapterInstanceStartResponse{AccountId: account.ID, Capabilities: capabilities, ConnectionError: core.reconnect}
+	core.connection.Unlock()
 	if controller, ok := instance.(adapter.CommandMenuController); ok && r.supportsOperation(instance, capabilities, adapterops.MenuRPC) {
 		config := controller.CommandMenuConfig()
 		response.CommandMenu = &pb.CommandMenuConfig{AutoSyncCommands: config.AutoSyncCommands, ClearCommandsOnDisable: config.ClearCommandsOnDisable}
@@ -984,6 +988,36 @@ func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64
 func (c *adapterCore) ReportFailure(ctx context.Context, safe *errcode.Error) error {
 	c.stopped.Store(true)
 	return c.call(ctx, wire.ServiceCoreAdapterStatus, &pb.AdapterStatusRequest{InstanceId: c.instanceID, InstanceGeneration: c.generation, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_FAILED, SafeError: convert.ErrorToProto(safe)}, &pb.AdapterStatusResponse{})
+}
+
+// ReportConnection reports a lost or restored platform connection to Core.
+// Before the account is verified, it keeps the error for the start response.
+func (c *adapterCore) ReportConnection(ctx context.Context, safe *errcode.Error) error {
+	if c.stopped.Load() {
+		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
+	}
+	c.connection.Lock()
+	defer c.connection.Unlock()
+	reported := convert.ErrorToProto(safe)
+	if c.account.Load() == nil {
+		c.reconnect = reported
+		return nil
+	}
+	if reported == nil && c.reconnect == nil {
+		return nil
+	}
+
+	request := &pb.AdapterStatusRequest{InstanceId: c.instanceID, InstanceGeneration: c.generation, State: pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RUNNING}
+	if reported != nil {
+		request.State, request.SafeError = pb.AdapterInstanceState_ADAPTER_INSTANCE_STATE_RECONNECTING, reported
+		// Remember the error even if this call fails, so the next nil clears whatever Core stored.
+		c.reconnect = reported
+	}
+	if err := c.call(ctx, wire.ServiceCoreAdapterStatus, request, &pb.AdapterStatusResponse{}); err != nil {
+		return err
+	}
+	c.reconnect = reported
+	return nil
 }
 
 // MediaURL returns an accessible media URL and its expiration time.
