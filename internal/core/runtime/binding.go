@@ -159,21 +159,33 @@ func (a *Runtime) handler(r *runningComponent, install component.Install) wire.H
 // attach 将本次 Session 发布到业务分发表。
 func (a *Runtime) attach(ctx context.Context, r *runningComponent) (err error) {
 	// 1. 登记装配结果的发布动作，只有成功装配的活动进程才向唤醒方报就绪。
+	enabled := true
 	defer func() {
 		r.completeAttachment(err)
-		if err == nil && r.activity {
+		if err != nil {
+			return
+		}
+		if r.activity {
 			a.waker.Ready(r.process)
+		}
+		if enabled {
+			a.scheduler.Ready(r.id)
 		}
 	}()
 
 	// 2. 发布运行槽和本代次的 Schema，并绑定分发与订阅入口。
-	r.bound = true
-	a.publish(r)
 	plugin := router.FromInstance(r.instance)
 	if r.activity {
+		// 管理启用先启动进程，再写入启用状态；此时 Waker 仍会拒绝派发。
+		enabled, err = a.store.Component.Enabled(ctx, r.id)
+		if err != nil {
+			return err
+		}
 		a.wakeSessions.Store(r.caller, r.instance.Session)
 		plugin = router.WithActivity(plugin, func() (func(), error) { return a.waker.AcquireActivity(r.id, r.instance.Session) })
 	}
+	r.bound = true
+	a.publish(r)
 	r.schemas.generation = r.caller.GenerationID
 	a.schemas.Store(r.id, r.schemas)
 	a.router.Attach(plugin, r.caller)

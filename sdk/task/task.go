@@ -103,6 +103,9 @@ func Timezone(name string) cronOption { return cronZone(name) }
 
 // At creates or replaces a one-time instance and returns its key on success.
 //
+// If the task falls due while offline and its handler is still registered,
+// Core queues it once on recovery, regardless of how late it is.
+//
 // Create a new one-time reminder and keep its generated key.
 //
 //	key, err := reminder.At(ctx, time.Now().Add(10*time.Minute), args)

@@ -61,7 +61,17 @@ func (s *Service) enable(ctx context.Context, in component.Install) error {
 			return err
 		}
 	}
-	return s.opt.Store.Component.SetEnabled(ctx, in.PluginID, true)
+	if !in.UsesRouteSnapshot() {
+		return s.opt.Store.Component.SetEnabled(ctx, in.PluginID, true)
+	}
+	// Activated 可能早于业务绑定完成，启用写入与放行必须和 attach 串行。
+	return s.opt.Components.Do(ctx, func(ctx context.Context) error {
+		if err := s.opt.Store.Component.SetEnabled(ctx, in.PluginID, true); err != nil {
+			return err
+		}
+		s.opt.Scheduler.Ready(in.PluginID)
+		return nil
+	})
 }
 
 // Disable 在明确确认依赖影响后停止组件，保留安装与数据。
