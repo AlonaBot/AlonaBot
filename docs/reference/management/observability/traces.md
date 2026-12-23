@@ -44,8 +44,8 @@ Trace/Span 标识是完整的 32 位十六进制，接受大小写。Trace 详�
 - from、to 分别默认无界，含 from、不含 to；date=YYYY-MM-DD 指 Core 本地日，与 from/to 互斥。原始日志按记录时间，Trace 按入口时间筛选。
 - source 与 instance_id 均可重复，各自及二者之间取 OR。source 精确匹配组件日志来源，instance_id 匹配平台账号标签。未指定时读取全部来源。
 - level 可重复，支持 debug、info、warn、error、critical，默认全部。ERROR 与 CRITICAL 分开。自定义 slog 级别按相邻标准级别的下界归类；原始日志保留实际级别名。
-- q 对字面子串做不区分大小写匹配，日志查正文、结构化属性、原始记录和索引中的 Trace ID，Trace 另查固定标题、ID、步骤类别或操作名。trace_id、span_id 按可信索引精确定位。root_category 筛入口，可重复并取 OR；指定后只返回入口类别匹配的 Trace 及其日志，不含未分组日志。contains_category 要求有对应类别的保留步骤。
-- 不同维度取 AND。Trace 按日志命中时，同一条关联日志须满足指定的来源、级别、关键词、时间窗及步骤条件。未指定级别时也可用固定 Trace 入口来源匹配 source、固定文字匹配 q。账号来源由关联日志证明。
+- q 对字面子串做不区分大小写匹配，日志查正文、结构化属性、原始记录和索引中的 Trace ID，Trace 另查固定标题、ID、步骤类别、操作名和步骤名称。还查执行记录的阶段、名称、目标模型、实际模型及每份保留上下文中最后一条用户消息的文本。trace_id、span_id 按可信索引精确定位。root_category 筛入口，可重复并取 OR；指定后只返回入口类别匹配的 Trace 及其日志，不含未分组日志。contains_category 要求有对应类别的保留步骤。
+- 不同维度取 AND。Trace 按日志命中时，同一条关联日志须满足指定的来源、级别、关键词、时间窗及步骤条件。未指定级别时也可用固定 Trace 入口来源匹配 source、调用或步骤文字匹配 q。账号来源由关联日志证明。
 - limit 缺省 50，上限为生效的 OPTIONS_PAGE 的十倍。下一页使用 prev_cursor 或 next_cursor，重复相同筛选和有效 limit。首屏 counts 分别报告 logs、traces、logs_by_level；后续页省略 counts。
 
 ## 首屏响应

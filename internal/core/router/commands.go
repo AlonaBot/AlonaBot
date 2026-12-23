@@ -217,7 +217,7 @@ func (r *Router) commandMenuForTarget(ctx context.Context, instance adapter.Inst
 			continue
 		}
 		names := index.names[route.pluginID][route.route.GetRouteId()]
-		if len(names) == 0 || len(names[0]) != 1 {
+		if len(names) == 0 || len(names[0]) != 1 || !validMenuName(names[0][0]) {
 			continue
 		}
 		path := names[0]
