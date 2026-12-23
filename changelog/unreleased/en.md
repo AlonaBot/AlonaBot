@@ -41,7 +41,7 @@
 
 ### Fixed
 
-- Scheduled jobs and other long-running handlers no longer hit a fixed 30-second timeout when sending large images, videos or files. The send can now use the time the handler has left. Previously, larger videos always failed on slow connections. Rebuild plugins with the new SDK to get this fix.
+- Scheduled jobs and other long-running handlers no longer hit a fixed 30-second timeout when sending large images, videos or files. The send can now use the time the handler has left. Previously, larger videos always failed on slow connections. Rebuild plugins with the new SDK to get this fix. ([#533](https://github.com/AlonaBot/AlonaBot/pull/533))
 - Automatic command menus now update even when a description exceeds 256 characters. The menu shows the first 255 characters followed by “…” and help retains the full text.
 - Commands and messages sent while a component reloads after a configuration change now wait for it to be ready. For example, `/new` used to go unanswered if sent immediately after switching models with `/provider`. ([#527](https://github.com/AlonaBot/AlonaBot/pull/527))
 - Core now dispatches consecutive messages from the same user in the same chat and thread in the order it accepts them. Time spent waiting for the previous message to finish no longer counts against the next message’s processing timeout. ([#526](https://github.com/AlonaBot/AlonaBot/pull/526))
