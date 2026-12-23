@@ -41,6 +41,7 @@
 
 ### Fixed
 
+- 组件需要手动迁移时，管理 API 现在返回 `NEEDS_MANUAL_MIGRATION`，HTTP 状态仍为 412。客户端可直接按错误码判断。 ([#536](https://github.com/AlonaBot/AlonaBot/pull/536))
 - 定时任务等长时间运行的处理函数发送大图片、视频、文件或平台专有格式的消息时，不再固定在 30 秒后超时，而是使用处理函数剩余的时间。此前网络较慢时，较大的视频总是发送失败。插件需用新版 SDK 重新构建。 ([#533](https://github.com/AlonaBot/AlonaBot/pull/533))
 - Core 不再限制命令说明的长度，改由各平台适配器处理。此前只要有一条说明超过 256 个字符，整份自动菜单就会停止更新。更新 Telegram 适配器后，菜单会缩短过长的说明，帮助中保留完整内容。 ([#534](https://github.com/AlonaBot/AlonaBot/pull/534))
 - 修复了保存配置触发组件重载时，紧接着发送的命令或消息可能没有回应的问题。例如，用 `/provider` 切换模型后立即发送的 `/new` 会等组件就绪后再执行。 ([#527](https://github.com/AlonaBot/AlonaBot/pull/527))

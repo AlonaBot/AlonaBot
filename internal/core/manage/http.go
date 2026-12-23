@@ -275,13 +275,14 @@ type managementErrorBody struct {
 
 // managementHTTPStatus 将管理错误码映射到 HTTP 状态。需要确认或冲突的错误另由 errorResponse 判定。
 var managementHTTPStatus = map[pb.ErrorCode]int{
-	pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT:    http.StatusBadRequest,
-	pb.ErrorCode_ERROR_CODE_NOT_FOUND:           http.StatusNotFound,
-	pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS:      http.StatusConflict,
-	pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED:   http.StatusForbidden,
-	pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION: http.StatusPreconditionFailed,
-	pb.ErrorCode_ERROR_CODE_UNSUPPORTED:         http.StatusNotImplemented,
-	pb.ErrorCode_ERROR_CODE_UNAVAILABLE:         http.StatusServiceUnavailable,
+	pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT:       http.StatusBadRequest,
+	pb.ErrorCode_ERROR_CODE_NOT_FOUND:              http.StatusNotFound,
+	pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS:         http.StatusConflict,
+	pb.ErrorCode_ERROR_CODE_PERMISSION_DENIED:      http.StatusForbidden,
+	pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION:    http.StatusPreconditionFailed,
+	pb.ErrorCode_ERROR_CODE_NEEDS_MANUAL_MIGRATION: http.StatusPreconditionFailed,
+	pb.ErrorCode_ERROR_CODE_UNSUPPORTED:            http.StatusNotImplemented,
+	pb.ErrorCode_ERROR_CODE_UNAVAILABLE:            http.StatusServiceUnavailable,
 }
 
 // errorResponse 把管理错误映射为 HTTP 状态与 JSON 错误体，需要确认时为 409 与 {"affected":[…]}。

@@ -111,11 +111,13 @@ Core 从 Release 的平台归档安装与更新，不读取 `release.json`、`re
 
 ### 保留数据重装
 
-保留数据重装后，如果旧代次或新包声明 `prepare_effects: external`，`enable` 会返回 `NEEDS_MANUAL_MIGRATION`。旧版卸载后找不到原代次清单时也需确认。
+保留数据重装后，如果旧代次或新包声明 `prepare_effects: external`，`enable` 会返回 HTTP 412（`NEEDS_MANUAL_MIGRATION`）。旧版卸载后找不到原代次清单时也返回此错误。
 
 保持组件停用，备份外部数据，执行 `alonabot plugin reload <id> --manual-migration-approved` 提交新代次，再执行 `alonabot plugin enable <id>`。
 
 ### 外部数据迁移
+
+`reload`、`update` 或 `rollback` 需要手动迁移时，管理 API 返回 HTTP 412，响应体的 `code` 为 `NEEDS_MANUAL_MIGRATION`。直接替换安装包时也会检查外部副作用。脚本应读取 `code` 区分手动迁移和普通前置条件错误（`FAILED_PRECONDITION`）。
 
 脚本调用 `enable`、`restart`、`pin` 或 `reload` 时，不传 `--yes`。需要执行外部数据迁移时，先停用和备份，再给 `reload`、`update` 或 `rollback` 传入 `--manual-migration-approved`。
 
