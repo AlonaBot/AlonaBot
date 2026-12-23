@@ -290,7 +290,7 @@ func (p *Process) attempt(ctx context.Context, id string, config []byte) error {
 	delete(p.failures, id)
 	ev := p.event(entry, "bot.online")
 	ev.EventPayload = &pb.EventPayload{Kind: &pb.EventPayload_BotOnline{BotOnline: &pb.BotOnlinePayload{AdapterId: p.opt.AdapterID, AdapterInstanceId: id, AccountId: entry.account, AccountDisplayName: entry.displayName}}}
-	err = p.deliver(ctx, entry, ev)
+	err = p.deliver(ctx, entry, ev, false)
 	p.mu.Unlock()
 	p.startCommandSync(entry)
 	if errors.Is(err, adapter.ErrQueueFull) {
@@ -368,7 +368,7 @@ func (p *Process) offline(ctx context.Context, entry *instance, reason pb.BotOff
 	p.mu.Lock()
 	ev := p.event(entry, "bot.offline")
 	ev.EventPayload = &pb.EventPayload{Kind: &pb.EventPayload_BotOffline{BotOffline: &pb.BotOfflinePayload{AdapterId: p.opt.AdapterID, AdapterInstanceId: entry.id, AccountId: entry.account, Reason: reason, SafeError: safe}}}
-	err := p.deliver(ctx, entry, ev)
+	err := p.deliver(ctx, entry, ev, false)
 	if errors.Is(err, adapter.ErrQueueFull) || errors.Is(err, adapter.ErrClosed) {
 		return nil
 	}
@@ -384,7 +384,7 @@ func (p *Process) event(entry *instance, eventType string) *pb.Event {
 
 // deliver 登记入站媒体并投递事件。只修改媒体的 Token，队列满时累加实例丢弃数并返回 ErrQueueFull。
 // 调用方持有状态锁。
-func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) error {
+func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event, emit bool) error {
 	seen := make(map[*pb.IncomingMedia]bool)
 	if err := entry.definitions.WalkEvent(ev, adapter.ResourceVisitor{Media: func(source *pb.MediaSource) error {
 		if incoming := source.GetIncomingRef(); incoming != nil && !seen[incoming] {
@@ -398,6 +398,10 @@ func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event) er
 	ctx = adapter.WithDefinitions(ctx, entry.definitions)
 	if archive := p.opt.Registry.Archive; archive != nil {
 		archive.Receive(ctx, ev)
+	}
+	// Emit 在入队后即返回，RPC 期限与后续分发无关。已取消的请求仍由 Router 拒绝并计数。
+	if emit && ctx.Err() == nil {
+		ctx = context.WithoutCancel(ctx)
 	}
 	err := p.opt.Sink.Deliver(ctx, ev)
 	if errors.Is(err, adapter.ErrQueueFull) {

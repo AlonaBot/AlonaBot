@@ -27,6 +27,10 @@
 
 ## Hook Runner 与 AfterSend
 
+Router 在检查权限和执行 PreEvent 前，按[会话与用户](../../concepts/events-routing.md#一条消息的处理顺序)选择最早可运行的事件。同键后继留在原位，占用队列条数、字节和全局预算。前一条分发链结束后，紧随其后的同键事件才开始计算自己的 `REQUEST_TIMEOUT`。`Continue` 的延续独立运行，不影响下一条分发。
+
+Adapter 的 `Emit` 在入队后即返回，RPC 截止时间只约束接纳。Router 从接纳时开始计时，等待同键前驱时按上面的规则重新起算，等待空闲运行槽仍消耗期限。直接调用 `Router.Deliver` 时，调用方传入的截止时间始终有效。
+
 `internal/core/hook.Runner` 拥有 AfterSend 的接纳、批次执行与排空。消息服务在平台操作前通过 `PrepareAfterSend` 固定快照并预留容量，平台完成后异步提交；调用方返回独立于观察执行。批次沿用 Hook 顺序，独享 REQUEST_TIMEOUT；Core 停止时调用 `Close` 排空或取消，归还活动及根调用引用。调优表定义并发和总容量。
 
 三个阶段共用执行起点。入站步骤从配置读取开始，随后记录请求准备、实际组件调用与回包校验。入站 Hook 的配置读取失败保留独立步骤，停用的 Hook 跳过执行。

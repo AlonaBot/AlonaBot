@@ -178,7 +178,7 @@ func (p *Process) deliverUpdate(ctx context.Context, entry *instance, r *pb.Adap
 		if ev.Actor != nil {
 			ev.Actor.Permissions = p.platformPermissions(entry.id, ev.Actor.Permissions)
 		}
-		err := p.deliver(ctx, entry, ev)
+		err := p.deliver(ctx, entry, ev, !injected)
 		admissions[index] = err == nil
 		if err != nil && !errors.Is(err, adapter.ErrQueueFull) {
 			slog.Warn("Core could not enqueue an event from a committed adapter update", "plugin_id", p.opt.PluginID, "instance_id", entry.id, "event_index", index, "error", err)
