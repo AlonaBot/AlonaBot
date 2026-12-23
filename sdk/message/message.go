@@ -32,15 +32,19 @@ type TextEntity = native.TextEntity
 type TextSegment = native.TextSegment
 
 // ImageSegment carries an image source and an optional caption.
+// CaptionEntities uses UTF-16 offsets into Caption. Adapters must return UNSUPPORTED if they cannot preserve the formatting.
 type ImageSegment = native.ImageSegment
 
 // VideoSegment carries a video source. A zero Duration means unknown.
+// CaptionEntities uses UTF-16 offsets into Caption. Adapters must return UNSUPPORTED if they cannot preserve the formatting.
 type VideoSegment = native.VideoSegment
 
 // VoiceSegment carries an audio source. A zero Duration means unknown.
+// CaptionEntities uses UTF-16 offsets into Caption. Adapters must return UNSUPPORTED if they cannot preserve the formatting.
 type VoiceSegment = native.VoiceSegment
 
 // FileSegment carries a file source and display metadata. Filename is a name without a path.
+// CaptionEntities uses UTF-16 offsets into Caption. Adapters must return UNSUPPORTED if they cannot preserve the formatting.
 type FileSegment = native.FileSegment
 
 // MentionSegment identifies a platform user. An empty Display lets the platform choose the visible text.
@@ -81,6 +85,10 @@ const (
 	EntityTextLink = native.EntityTextLink
 	// EntityTextMention links a span to a platform user.
 	EntityTextMention = native.EntityTextMention
+	// EntityBlockquote marks a quotation.
+	EntityBlockquote = native.EntityBlockquote
+	// EntityExpandableBlockquote marks a quotation that readers can expand.
+	EntityExpandableBlockquote = native.EntityExpandableBlockquote
 )
 
 // Text creates a plain-text segment.

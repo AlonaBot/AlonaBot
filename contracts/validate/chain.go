@@ -60,19 +60,19 @@ func chain(c *pb.MessageChain, at string, incoming, prepared bool) error {
 			}
 		case *pb.Segment_Text:
 			content++
-			err = text(d.Text, incoming)
+			err = text(d.Text.GetText(), d.Text.GetEntities(), incoming)
 		case *pb.Segment_Image:
 			content++
-			err = media(d.Image.GetSource(), prepared)
+			err = media(d.Image, incoming, prepared)
 		case *pb.Segment_Video:
 			content++
-			err = media(d.Video.GetSource(), prepared)
+			err = media(d.Video, incoming, prepared)
 		case *pb.Segment_Voice:
 			content++
-			err = media(d.Voice.GetSource(), prepared)
+			err = media(d.Voice, incoming, prepared)
 		case *pb.Segment_File:
 			content++
-			if err = media(d.File.GetSource(), prepared); err == nil && d.File.Filename != nil {
+			if err = media(d.File, incoming, prepared); err == nil && d.File.Filename != nil {
 				err = filename(d.File.GetFilename())
 			}
 		case *pb.Segment_Mention:
@@ -131,23 +131,22 @@ func extension(e *pb.ExtensionSegment) error {
 }
 
 // text 校验文本的非空 UTF-8 内容及每个实体的范围与类型约束。
-func text(t *pb.TextSegment, incoming bool) error {
+func text(s string, entities []*pb.TextEntity, incoming bool) error {
 	// 1. 校验文本内容。只有带实体的文本需要检查 UTF-16 边界。
-	s := t.GetText()
 	if s == "" {
 		return fmt.Errorf("text is empty")
 	}
 	if !utf8.ValidString(s) {
 		return fmt.Errorf("text is not valid UTF-8")
 	}
-	if len(t.GetEntities()) == 0 {
+	if len(entities) == 0 {
 		return nil
 	}
 
 	// 2. 只登记实体实际用到的起止偏移，扫描一遍文本判断它们是否落在字符边界上；
 	// 额外内存与实体数成正比，与文本长度无关（文本最长可达帧上限 4 MiB）。
-	boundary := make(map[int]bool, 2*len(t.GetEntities()))
-	for _, e := range t.GetEntities() {
+	boundary := make(map[int]bool, 2*len(entities))
+	for _, e := range entities {
 		start := int(e.GetOffsetUtf16())
 		boundary[start] = false
 		boundary[start+int(e.GetLengthUtf16())] = false
@@ -164,7 +163,7 @@ func text(t *pb.TextSegment, incoming bool) error {
 	}
 
 	// 3. 逐个校验实体。
-	for i, e := range t.GetEntities() {
+	for i, e := range entities {
 		if err := entity(e, n, boundary, incoming); err != nil {
 			return fmt.Errorf("entities[%d]: %w", i, err)
 		}
@@ -207,8 +206,21 @@ func entity(e *pb.TextEntity, utf16Len int, boundary map[int]bool, incoming bool
 	return nil
 }
 
-// media 校验媒体来源恰好设置一种且内容非空，https_url 必须是 https 绝对地址。
-func media(src *pb.MediaSource, prepared bool) error {
+// captionedMedia 提取四种媒体片段共用的来源与说明。
+type captionedMedia interface {
+	GetSource() *pb.MediaSource
+	GetCaption() string
+	GetCaptionEntities() []*pb.TextEntity
+}
+
+// media 仅在说明带实体时要求提供非空文本。
+func media(segment captionedMedia, incoming, prepared bool) error {
+	if entities := segment.GetCaptionEntities(); len(entities) > 0 {
+		if err := text(segment.GetCaption(), entities, incoming); err != nil {
+			return fmt.Errorf("caption: %w", err)
+		}
+	}
+	src := segment.GetSource()
 	if !prepared && src.GetMime() != "" {
 		return fmt.Errorf("media source mime is reserved for Core")
 	}

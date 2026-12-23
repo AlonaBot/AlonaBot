@@ -7,6 +7,18 @@
 
 消息构造函数直接返回具体片段。`message.ImageURL(url)` 可直接设置 `Caption` 等字段。片段仍可直接传给接受 `message.Content` 的发送方法，或放入 `message.Chain`。
 
+图片、视频、语音和文件的 `CaptionEntities` 与正文的 `Entities` 使用相同的 `message.TextEntity`。偏移从各自的 `Caption` 开头算起，偏移和长度都以 UTF-16 码元计。下面的链接只覆盖“详情”，前面的 emoji 占两个码元。
+
+```go
+image := message.ImageURL("https://example.org/photo.jpg")
+image.Caption = "😀详情"
+image.CaptionEntities = []message.TextEntity{
+    {Type: message.EntityTextLink, OffsetUTF16: 2, LengthUTF16: 2, URL: "https://example.org/details"},
+}
+```
+
+正文和说明都可用 `message.EntityBlockquote`（10）标记引用，用 `message.EntityExpandableBlockquote`（11）标记可折叠引用。两者只标记一段文字。引用另一条消息时使用 `message.ReferenceSegment`。
+
 给 `part` 赋不同类型的片段时，声明为 `var part message.Segment = message.Text(text)`。接收 `media.Image`、`media.Video`、`media.File` 的结果时先检查 `err`，出错时片段为对应类型的零值。
 
 文本、富文本与 Markdown 的写法见[文本格式与出站渲染](outbound.md#文本格式与出站渲染)。

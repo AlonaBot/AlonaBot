@@ -130,43 +130,49 @@ func (ChatType) EnumDescriptor() ([]byte, []int) {
 type EntityType int32
 
 const (
-	EntityType_ENTITY_TYPE_UNSPECIFIED   EntityType = 0
-	EntityType_ENTITY_TYPE_BOLD          EntityType = 1
-	EntityType_ENTITY_TYPE_ITALIC        EntityType = 2
-	EntityType_ENTITY_TYPE_UNDERLINE     EntityType = 3
-	EntityType_ENTITY_TYPE_STRIKETHROUGH EntityType = 4
-	EntityType_ENTITY_TYPE_SPOILER       EntityType = 5
-	EntityType_ENTITY_TYPE_CODE          EntityType = 6
-	EntityType_ENTITY_TYPE_PRE           EntityType = 7
-	EntityType_ENTITY_TYPE_TEXT_LINK     EntityType = 8
-	EntityType_ENTITY_TYPE_TEXT_MENTION  EntityType = 9
+	EntityType_ENTITY_TYPE_UNSPECIFIED           EntityType = 0
+	EntityType_ENTITY_TYPE_BOLD                  EntityType = 1
+	EntityType_ENTITY_TYPE_ITALIC                EntityType = 2
+	EntityType_ENTITY_TYPE_UNDERLINE             EntityType = 3
+	EntityType_ENTITY_TYPE_STRIKETHROUGH         EntityType = 4
+	EntityType_ENTITY_TYPE_SPOILER               EntityType = 5
+	EntityType_ENTITY_TYPE_CODE                  EntityType = 6
+	EntityType_ENTITY_TYPE_PRE                   EntityType = 7
+	EntityType_ENTITY_TYPE_TEXT_LINK             EntityType = 8
+	EntityType_ENTITY_TYPE_TEXT_MENTION          EntityType = 9
+	EntityType_ENTITY_TYPE_BLOCKQUOTE            EntityType = 10
+	EntityType_ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE EntityType = 11
 )
 
 // Enum value maps for EntityType.
 var (
 	EntityType_name = map[int32]string{
-		0: "ENTITY_TYPE_UNSPECIFIED",
-		1: "ENTITY_TYPE_BOLD",
-		2: "ENTITY_TYPE_ITALIC",
-		3: "ENTITY_TYPE_UNDERLINE",
-		4: "ENTITY_TYPE_STRIKETHROUGH",
-		5: "ENTITY_TYPE_SPOILER",
-		6: "ENTITY_TYPE_CODE",
-		7: "ENTITY_TYPE_PRE",
-		8: "ENTITY_TYPE_TEXT_LINK",
-		9: "ENTITY_TYPE_TEXT_MENTION",
+		0:  "ENTITY_TYPE_UNSPECIFIED",
+		1:  "ENTITY_TYPE_BOLD",
+		2:  "ENTITY_TYPE_ITALIC",
+		3:  "ENTITY_TYPE_UNDERLINE",
+		4:  "ENTITY_TYPE_STRIKETHROUGH",
+		5:  "ENTITY_TYPE_SPOILER",
+		6:  "ENTITY_TYPE_CODE",
+		7:  "ENTITY_TYPE_PRE",
+		8:  "ENTITY_TYPE_TEXT_LINK",
+		9:  "ENTITY_TYPE_TEXT_MENTION",
+		10: "ENTITY_TYPE_BLOCKQUOTE",
+		11: "ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE",
 	}
 	EntityType_value = map[string]int32{
-		"ENTITY_TYPE_UNSPECIFIED":   0,
-		"ENTITY_TYPE_BOLD":          1,
-		"ENTITY_TYPE_ITALIC":        2,
-		"ENTITY_TYPE_UNDERLINE":     3,
-		"ENTITY_TYPE_STRIKETHROUGH": 4,
-		"ENTITY_TYPE_SPOILER":       5,
-		"ENTITY_TYPE_CODE":          6,
-		"ENTITY_TYPE_PRE":           7,
-		"ENTITY_TYPE_TEXT_LINK":     8,
-		"ENTITY_TYPE_TEXT_MENTION":  9,
+		"ENTITY_TYPE_UNSPECIFIED":           0,
+		"ENTITY_TYPE_BOLD":                  1,
+		"ENTITY_TYPE_ITALIC":                2,
+		"ENTITY_TYPE_UNDERLINE":             3,
+		"ENTITY_TYPE_STRIKETHROUGH":         4,
+		"ENTITY_TYPE_SPOILER":               5,
+		"ENTITY_TYPE_CODE":                  6,
+		"ENTITY_TYPE_PRE":                   7,
+		"ENTITY_TYPE_TEXT_LINK":             8,
+		"ENTITY_TYPE_TEXT_MENTION":          9,
+		"ENTITY_TYPE_BLOCKQUOTE":            10,
+		"ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE": 11,
 	}
 )
 
@@ -1986,7 +1992,7 @@ func (x *TextSegment) GetCoreMarkdown() bool {
 	return false
 }
 
-// TextEntity 描述一个富文本实体；偏移以 UTF-16 码元计，相对本 text，必须落在完整字符边界。
+// TextEntity 描述一个富文本实体；偏移以 UTF-16 码元计，相对所在片段的 text 或 caption，必须落在完整字符边界。
 type TextEntity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 实体类型。
@@ -2232,9 +2238,11 @@ type ImageSegment struct {
 	// 替代文本。
 	Alt *string `protobuf:"bytes,2,opt,name=alt,proto3,oneof" json:"alt,omitempty"`
 	// 附带说明。
-	Caption       *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Caption *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
+	// 偏移相对本段说明。
+	CaptionEntities []*TextEntity `protobuf:"bytes,4,rep,name=caption_entities,json=captionEntities,proto3" json:"caption_entities,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ImageSegment) Reset() {
@@ -2288,6 +2296,13 @@ func (x *ImageSegment) GetCaption() string {
 	return ""
 }
 
+func (x *ImageSegment) GetCaptionEntities() []*TextEntity {
+	if x != nil {
+		return x.CaptionEntities
+	}
+	return nil
+}
+
 // VideoSegment 描述一段视频。
 type VideoSegment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2296,9 +2311,11 @@ type VideoSegment struct {
 	// 时长（毫秒）；未知时 absent。
 	DurationMs *uint64 `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
 	// 附带说明。
-	Caption       *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Caption *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
+	// 偏移相对本段说明。
+	CaptionEntities []*TextEntity `protobuf:"bytes,4,rep,name=caption_entities,json=captionEntities,proto3" json:"caption_entities,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *VideoSegment) Reset() {
@@ -2352,6 +2369,13 @@ func (x *VideoSegment) GetCaption() string {
 	return ""
 }
 
+func (x *VideoSegment) GetCaptionEntities() []*TextEntity {
+	if x != nil {
+		return x.CaptionEntities
+	}
+	return nil
+}
+
 // VoiceSegment 描述一段语音。
 type VoiceSegment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2360,9 +2384,11 @@ type VoiceSegment struct {
 	// 时长（毫秒）；未知时 absent。
 	DurationMs *uint64 `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3,oneof" json:"duration_ms,omitempty"`
 	// 附带说明。
-	Caption       *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Caption *string `protobuf:"bytes,3,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
+	// 偏移相对本段说明。
+	CaptionEntities []*TextEntity `protobuf:"bytes,4,rep,name=caption_entities,json=captionEntities,proto3" json:"caption_entities,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *VoiceSegment) Reset() {
@@ -2416,6 +2442,13 @@ func (x *VoiceSegment) GetCaption() string {
 	return ""
 }
 
+func (x *VoiceSegment) GetCaptionEntities() []*TextEntity {
+	if x != nil {
+		return x.CaptionEntities
+	}
+	return nil
+}
+
 // FileSegment 描述一个文件。
 type FileSegment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2426,9 +2459,11 @@ type FileSegment struct {
 	// MIME 类型；未知时 absent。
 	Mime *string `protobuf:"bytes,3,opt,name=mime,proto3,oneof" json:"mime,omitempty"`
 	// 附带说明。
-	Caption       *string `protobuf:"bytes,4,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Caption *string `protobuf:"bytes,4,opt,name=caption,proto3,oneof" json:"caption,omitempty"`
+	// 偏移相对本段说明。
+	CaptionEntities []*TextEntity `protobuf:"bytes,5,rep,name=caption_entities,json=captionEntities,proto3" json:"caption_entities,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *FileSegment) Reset() {
@@ -2487,6 +2522,13 @@ func (x *FileSegment) GetCaption() string {
 		return *x.Caption
 	}
 	return ""
+}
+
+func (x *FileSegment) GetCaptionEntities() []*TextEntity {
+	if x != nil {
+		return x.CaptionEntities
+	}
+	return nil
 }
 
 // MentionSegment 描述对一个用户的提及，按目标平台实例解释。
@@ -4307,35 +4349,39 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\thttps_url\x18\x03 \x01(\tH\x00R\bhttpsUrl\x12%\n" +
 	"\rinline_base64\x18\x04 \x01(\tH\x00R\finlineBase64\x12%\n" +
 	"\rplatform_file\x18\x05 \x01(\tH\x00R\fplatformFileB\b\n" +
-	"\x06source\"\x8a\x01\n" +
+	"\x06source\"\xce\x01\n" +
 	"\fImageSegment\x120\n" +
 	"\x06source\x18\x01 \x01(\v2\x18.alonabot.v1.MediaSourceR\x06source\x12\x15\n" +
 	"\x03alt\x18\x02 \x01(\tH\x00R\x03alt\x88\x01\x01\x12\x1d\n" +
-	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01B\x06\n" +
+	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01\x12B\n" +
+	"\x10caption_entities\x18\x04 \x03(\v2\x17.alonabot.v1.TextEntityR\x0fcaptionEntitiesB\x06\n" +
 	"\x04_altB\n" +
 	"\n" +
-	"\b_caption\"\xa1\x01\n" +
+	"\b_caption\"\xe5\x01\n" +
 	"\fVideoSegment\x120\n" +
 	"\x06source\x18\x01 \x01(\v2\x18.alonabot.v1.MediaSourceR\x06source\x12$\n" +
 	"\vduration_ms\x18\x02 \x01(\x04H\x00R\n" +
 	"durationMs\x88\x01\x01\x12\x1d\n" +
-	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01B\x0e\n" +
+	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01\x12B\n" +
+	"\x10caption_entities\x18\x04 \x03(\v2\x17.alonabot.v1.TextEntityR\x0fcaptionEntitiesB\x0e\n" +
 	"\f_duration_msB\n" +
 	"\n" +
-	"\b_caption\"\xa1\x01\n" +
+	"\b_caption\"\xe5\x01\n" +
 	"\fVoiceSegment\x120\n" +
 	"\x06source\x18\x01 \x01(\v2\x18.alonabot.v1.MediaSourceR\x06source\x12$\n" +
 	"\vduration_ms\x18\x02 \x01(\x04H\x00R\n" +
 	"durationMs\x88\x01\x01\x12\x1d\n" +
-	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01B\x0e\n" +
+	"\acaption\x18\x03 \x01(\tH\x01R\acaption\x88\x01\x01\x12B\n" +
+	"\x10caption_entities\x18\x04 \x03(\v2\x17.alonabot.v1.TextEntityR\x0fcaptionEntitiesB\x0e\n" +
 	"\f_duration_msB\n" +
 	"\n" +
-	"\b_caption\"\xba\x01\n" +
+	"\b_caption\"\xfe\x01\n" +
 	"\vFileSegment\x120\n" +
 	"\x06source\x18\x01 \x01(\v2\x18.alonabot.v1.MediaSourceR\x06source\x12\x1f\n" +
 	"\bfilename\x18\x02 \x01(\tH\x00R\bfilename\x88\x01\x01\x12\x17\n" +
 	"\x04mime\x18\x03 \x01(\tH\x01R\x04mime\x88\x01\x01\x12\x1d\n" +
-	"\acaption\x18\x04 \x01(\tH\x02R\acaption\x88\x01\x01B\v\n" +
+	"\acaption\x18\x04 \x01(\tH\x02R\acaption\x88\x01\x01\x12B\n" +
+	"\x10caption_entities\x18\x05 \x03(\v2\x17.alonabot.v1.TextEntityR\x0fcaptionEntitiesB\v\n" +
 	"\t_filenameB\a\n" +
 	"\x05_mimeB\n" +
 	"\n" +
@@ -4487,7 +4533,7 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\x15CHAT_TYPE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11CHAT_TYPE_PRIVATE\x10\x01\x12\x13\n" +
 	"\x0fCHAT_TYPE_GROUP\x10\x02\x12\x15\n" +
-	"\x11CHAT_TYPE_CHANNEL\x10\x03*\x8e\x02\n" +
+	"\x11CHAT_TYPE_CHANNEL\x10\x03*\xd1\x02\n" +
 	"\n" +
 	"EntityType\x12\x1b\n" +
 	"\x17ENTITY_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -4499,7 +4545,10 @@ const file_alonabot_v1_message_proto_rawDesc = "" +
 	"\x10ENTITY_TYPE_CODE\x10\x06\x12\x13\n" +
 	"\x0fENTITY_TYPE_PRE\x10\a\x12\x19\n" +
 	"\x15ENTITY_TYPE_TEXT_LINK\x10\b\x12\x1c\n" +
-	"\x18ENTITY_TYPE_TEXT_MENTION\x10\t*\x8f\x01\n" +
+	"\x18ENTITY_TYPE_TEXT_MENTION\x10\t\x12\x1a\n" +
+	"\x16ENTITY_TYPE_BLOCKQUOTE\x10\n" +
+	"\x12%\n" +
+	"!ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE\x10\v*\x8f\x01\n" +
 	"\n" +
 	"SendStatus\x12\x1b\n" +
 	"\x17SEND_STATUS_UNSPECIFIED\x10\x00\x12\x18\n" +
@@ -4642,49 +4691,53 @@ var file_alonabot_v1_message_proto_depIdxs = []int32{
 	2,  // 37: alonabot.v1.TextEntity.type:type_name -> alonabot.v1.EntityType
 	58, // 38: alonabot.v1.MediaSource.incoming_ref:type_name -> alonabot.v1.IncomingMedia
 	25, // 39: alonabot.v1.ImageSegment.source:type_name -> alonabot.v1.MediaSource
-	25, // 40: alonabot.v1.VideoSegment.source:type_name -> alonabot.v1.MediaSource
-	25, // 41: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
-	25, // 42: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
-	55, // 43: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
-	36, // 44: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
-	33, // 45: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
-	34, // 46: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
-	36, // 47: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
-	37, // 48: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
-	20, // 49: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
-	55, // 50: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
-	20, // 51: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
-	3,  // 52: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
-	55, // 53: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
-	57, // 54: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
-	40, // 55: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
-	4,  // 56: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
-	59, // 57: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
-	5,  // 58: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
-	59, // 59: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
-	55, // 60: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
-	20, // 61: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
-	55, // 62: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
-	4,  // 63: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
-	59, // 64: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
-	55, // 65: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
-	46, // 66: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
-	55, // 67: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
-	35, // 68: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
-	36, // 69: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
-	6,  // 70: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
-	60, // 71: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
-	60, // 72: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
-	50, // 73: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
-	50, // 74: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
-	51, // 75: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
-	55, // 76: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
-	6,  // 77: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
-	78, // [78:78] is the sub-list for method output_type
-	78, // [78:78] is the sub-list for method input_type
-	78, // [78:78] is the sub-list for extension type_name
-	78, // [78:78] is the sub-list for extension extendee
-	0,  // [0:78] is the sub-list for field type_name
+	24, // 40: alonabot.v1.ImageSegment.caption_entities:type_name -> alonabot.v1.TextEntity
+	25, // 41: alonabot.v1.VideoSegment.source:type_name -> alonabot.v1.MediaSource
+	24, // 42: alonabot.v1.VideoSegment.caption_entities:type_name -> alonabot.v1.TextEntity
+	25, // 43: alonabot.v1.VoiceSegment.source:type_name -> alonabot.v1.MediaSource
+	24, // 44: alonabot.v1.VoiceSegment.caption_entities:type_name -> alonabot.v1.TextEntity
+	25, // 45: alonabot.v1.FileSegment.source:type_name -> alonabot.v1.MediaSource
+	24, // 46: alonabot.v1.FileSegment.caption_entities:type_name -> alonabot.v1.TextEntity
+	55, // 47: alonabot.v1.ReferenceSegment.target:type_name -> alonabot.v1.Target
+	36, // 48: alonabot.v1.ReferenceSegment.snapshot:type_name -> alonabot.v1.ForwardItem
+	33, // 49: alonabot.v1.ButtonsSegment.rows:type_name -> alonabot.v1.ButtonRow
+	34, // 50: alonabot.v1.ButtonRow.buttons:type_name -> alonabot.v1.Button
+	36, // 51: alonabot.v1.ForwardSegment.items:type_name -> alonabot.v1.ForwardItem
+	37, // 52: alonabot.v1.ForwardItem.source:type_name -> alonabot.v1.ForwardSource
+	20, // 53: alonabot.v1.ForwardItem.chain:type_name -> alonabot.v1.MessageChain
+	55, // 54: alonabot.v1.SendRequest.to:type_name -> alonabot.v1.Target
+	20, // 55: alonabot.v1.SendRequest.chain:type_name -> alonabot.v1.MessageChain
+	3,  // 56: alonabot.v1.SendResult.status:type_name -> alonabot.v1.SendStatus
+	55, // 57: alonabot.v1.SendResult.target:type_name -> alonabot.v1.Target
+	57, // 58: alonabot.v1.SendResult.capabilities_used:type_name -> alonabot.v1.Capability
+	40, // 59: alonabot.v1.SendResult.part_results:type_name -> alonabot.v1.PartResult
+	4,  // 60: alonabot.v1.PartResult.status:type_name -> alonabot.v1.PartStatus
+	59, // 61: alonabot.v1.PartResult.error:type_name -> alonabot.v1.ErrorInfo
+	5,  // 62: alonabot.v1.BotOfflinePayload.reason:type_name -> alonabot.v1.BotOfflineReason
+	59, // 63: alonabot.v1.BotOfflinePayload.safe_error:type_name -> alonabot.v1.ErrorInfo
+	55, // 64: alonabot.v1.EditRequest.to:type_name -> alonabot.v1.Target
+	20, // 65: alonabot.v1.EditRequest.chain:type_name -> alonabot.v1.MessageChain
+	55, // 66: alonabot.v1.DeleteRequest.to:type_name -> alonabot.v1.Target
+	4,  // 67: alonabot.v1.DeleteItemResult.status:type_name -> alonabot.v1.PartStatus
+	59, // 68: alonabot.v1.DeleteItemResult.error:type_name -> alonabot.v1.ErrorInfo
+	55, // 69: alonabot.v1.DeleteResult.target:type_name -> alonabot.v1.Target
+	46, // 70: alonabot.v1.DeleteResult.items:type_name -> alonabot.v1.DeleteItemResult
+	55, // 71: alonabot.v1.ReadNodesRequest.to:type_name -> alonabot.v1.Target
+	35, // 72: alonabot.v1.ReadNodesRequest.segment:type_name -> alonabot.v1.ForwardSegment
+	36, // 73: alonabot.v1.ReadNodesResponse.items:type_name -> alonabot.v1.ForwardItem
+	6,  // 74: alonabot.v1.MessageFormat.status:type_name -> alonabot.v1.SupportStatus
+	60, // 75: alonabot.v1.MessageFormat.text_limit:type_name -> alonabot.v1.TextLimit
+	60, // 76: alonabot.v1.MessageFormat.button_label_limit:type_name -> alonabot.v1.TextLimit
+	50, // 77: alonabot.v1.MessageDescription.formats:type_name -> alonabot.v1.MessageFormat
+	50, // 78: alonabot.v1.MessageDescription.extensions:type_name -> alonabot.v1.MessageFormat
+	51, // 79: alonabot.v1.MessageDescription.combinations:type_name -> alonabot.v1.MessageCombination
+	55, // 80: alonabot.v1.DescribeMessageRequest.to:type_name -> alonabot.v1.Target
+	6,  // 81: alonabot.v1.CheckMessageResponse.status:type_name -> alonabot.v1.SupportStatus
+	82, // [82:82] is the sub-list for method output_type
+	82, // [82:82] is the sub-list for method input_type
+	82, // [82:82] is the sub-list for extension type_name
+	82, // [82:82] is the sub-list for extension extendee
+	0,  // [0:82] is the sub-list for field type_name
 }
 
 func init() { file_alonabot_v1_message_proto_init() }

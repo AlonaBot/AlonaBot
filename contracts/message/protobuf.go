@@ -64,17 +64,13 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 	case MarkdownSegment:
 		out.Data = &pb.Segment_Markdown{Markdown: &pb.MarkdownSegment{Content: v.Content}}
 	case TextSegment:
-		text := &pb.TextSegment{Text: v.Text, CoreMarkdown: v.coreMarkdown}
-		for _, e := range v.Entities {
-			text.Entities = append(text.Entities, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
-		}
-		out.Data = &pb.Segment_Text{Text: text}
+		out.Data = &pb.Segment_Text{Text: &pb.TextSegment{Text: v.Text, Entities: entitiesToProto(v.Entities), CoreMarkdown: v.coreMarkdown}}
 	case ImageSegment:
 		src, err := EncodeMedia(v.Source)
 		if err != nil {
 			return nil, err
 		}
-		out.Data = &pb.Segment_Image{Image: &pb.ImageSegment{Source: src, Alt: optional(v.Alt), Caption: optional(v.Caption)}}
+		out.Data = &pb.Segment_Image{Image: &pb.ImageSegment{Source: src, Alt: optional(v.Alt), Caption: optional(v.Caption), CaptionEntities: entitiesToProto(v.CaptionEntities)}}
 	case VideoSegment:
 		if v.Duration < 0 {
 			return nil, fmt.Errorf("video duration must not be negative")
@@ -84,7 +80,7 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		if err != nil {
 			return nil, err
 		}
-		out.Data = &pb.Segment_Video{Video: &pb.VideoSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption)}}
+		out.Data = &pb.Segment_Video{Video: &pb.VideoSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption), CaptionEntities: entitiesToProto(v.CaptionEntities)}}
 	case VoiceSegment:
 		if v.Duration < 0 {
 			return nil, fmt.Errorf("voice duration must not be negative")
@@ -94,13 +90,13 @@ func segmentToProto(s Segment, enclosingTarget *pb.Target, outbound bool) (*pb.S
 		if err != nil {
 			return nil, err
 		}
-		out.Data = &pb.Segment_Voice{Voice: &pb.VoiceSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption)}}
+		out.Data = &pb.Segment_Voice{Voice: &pb.VoiceSegment{Source: src, DurationMs: optional(uint64(v.Duration.Milliseconds())), Caption: optional(v.Caption), CaptionEntities: entitiesToProto(v.CaptionEntities)}}
 	case FileSegment:
 		src, err := EncodeMedia(v.Source)
 		if err != nil {
 			return nil, err
 		}
-		out.Data = &pb.Segment_File{File: &pb.FileSegment{Source: src, Filename: optional(v.Filename), Mime: optional(v.MIME), Caption: optional(v.Caption)}}
+		out.Data = &pb.Segment_File{File: &pb.FileSegment{Source: src, Filename: optional(v.Filename), Mime: optional(v.MIME), Caption: optional(v.Caption), CaptionEntities: entitiesToProto(v.CaptionEntities)}}
 	case MentionSegment:
 		out.Data = &pb.Segment_Mention{Mention: &pb.MentionSegment{ExternalUserId: v.ExternalUserID, Display: optional(v.Display)}}
 	case ReferenceSegment:
@@ -224,12 +220,28 @@ func incomingToProto(m *IncomingMedia) *pb.IncomingMedia {
 	return &pb.IncomingMedia{Token: m.Token, Size: optional(m.Size), Mime: optional(m.MIME), Readability: pb.MediaReadability(m.Readability), ExpiresAtUnixMs: milliseconds(m.ExpiresAt)}
 }
 
+func entitiesToProto(entities []TextEntity) []*pb.TextEntity {
+	var out []*pb.TextEntity
+	for _, e := range entities {
+		out = append(out, &pb.TextEntity{Type: pb.EntityType(e.Type), OffsetUtf16: e.OffsetUTF16, LengthUtf16: e.LengthUTF16, Url: optional(e.URL), Language: optional(e.Language), ExternalUserId: optional(e.ExternalUserID)})
+	}
+	return out
+}
+
+func entitiesFromProto(entities []*pb.TextEntity) []TextEntity {
+	var out []TextEntity
+	for _, e := range entities {
+		out = append(out, TextEntity{Type: EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
+	}
+	return out
+}
+
 // DecodeImage 转换命令中的 image 参数。
 func DecodeImage(p *pb.ImageSegment) *ImageSegment {
 	if p == nil {
 		return nil
 	}
-	return &ImageSegment{Source: DecodeMedia(p.Source), Alt: p.GetAlt(), Caption: p.GetCaption()}
+	return &ImageSegment{Source: DecodeMedia(p.Source), Alt: p.GetAlt(), Caption: p.GetCaption(), CaptionEntities: entitiesFromProto(p.CaptionEntities)}
 }
 
 // DecodeChain 转换全部原生片段，省略目标的引用继承所属目标。
@@ -243,19 +255,15 @@ func DecodeChain(c *pb.MessageChain, enclosingTarget *pb.Target) Chain {
 		case *pb.Segment_Markdown:
 			out = append(out, Markdown(v.Markdown.GetContent()))
 		case *pb.Segment_Text:
-			text := TextSegment{Text: v.Text.Text, MarkdownOrigin: MarkdownOrigin{coreMarkdown: v.Text.GetCoreMarkdown()}}
-			for _, e := range v.Text.Entities {
-				text.Entities = append(text.Entities, TextEntity{Type: EntityType(e.Type), OffsetUTF16: e.OffsetUtf16, LengthUTF16: e.LengthUtf16, URL: e.GetUrl(), Language: e.GetLanguage(), ExternalUserID: e.GetExternalUserId()})
-			}
-			out = append(out, text)
+			out = append(out, TextSegment{Text: v.Text.Text, Entities: entitiesFromProto(v.Text.Entities), MarkdownOrigin: MarkdownOrigin{coreMarkdown: v.Text.GetCoreMarkdown()}})
 		case *pb.Segment_Image:
 			out = append(out, *DecodeImage(v.Image))
 		case *pb.Segment_Video:
-			out = append(out, VideoSegment{Source: DecodeMedia(v.Video.Source), Duration: time.Duration(v.Video.GetDurationMs()) * time.Millisecond, Caption: v.Video.GetCaption()})
+			out = append(out, VideoSegment{Source: DecodeMedia(v.Video.Source), Duration: time.Duration(v.Video.GetDurationMs()) * time.Millisecond, Caption: v.Video.GetCaption(), CaptionEntities: entitiesFromProto(v.Video.CaptionEntities)})
 		case *pb.Segment_Voice:
-			out = append(out, VoiceSegment{Source: DecodeMedia(v.Voice.Source), Duration: time.Duration(v.Voice.GetDurationMs()) * time.Millisecond, Caption: v.Voice.GetCaption()})
+			out = append(out, VoiceSegment{Source: DecodeMedia(v.Voice.Source), Duration: time.Duration(v.Voice.GetDurationMs()) * time.Millisecond, Caption: v.Voice.GetCaption(), CaptionEntities: entitiesFromProto(v.Voice.CaptionEntities)})
 		case *pb.Segment_File:
-			out = append(out, FileSegment{Source: DecodeMedia(v.File.Source), Filename: v.File.GetFilename(), MIME: v.File.GetMime(), Caption: v.File.GetCaption()})
+			out = append(out, FileSegment{Source: DecodeMedia(v.File.Source), Filename: v.File.GetFilename(), MIME: v.File.GetMime(), Caption: v.File.GetCaption(), CaptionEntities: entitiesFromProto(v.File.CaptionEntities)})
 		case *pb.Segment_Mention:
 			out = append(out, MentionSegment{ExternalUserID: v.Mention.ExternalUserId, Display: v.Mention.GetDisplay()})
 		case *pb.Segment_Reference:

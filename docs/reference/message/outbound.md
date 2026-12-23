@@ -95,6 +95,8 @@ Adapter 在 `AdapterDescriptor` 中声明支持的消息格式（`MessageFormat`
 
 `SupportStatus` 区分 unknown（缺少声明或无法决定）、supported 与 unsupported。
 
+正文实体和媒体说明实体共用同一条发送规则。Core 校验后将实体原样交给 Adapter，不单独协商说明实体能力。Adapter 无法保留格式时必须返回 `UNSUPPORTED`，禁止静默删除格式或链接。旧版 Adapter 可能忽略新增的 Protobuf 字段，使用富文本说明前请升级到已处理 `caption_entities` 的版本。
+
 ### 只读预检
 
 `adapter.message.check` 复用 `AdapterSendRequest` 的实例、目标、消息链和代次，返回 CheckMessageResponse。SDK 注册表通过 `adapter.operations` 公布 `sdk/message.check`。Core 先核对目录、Session 与代次；在发送路径上，只有按钮或需租约的媒体触发此额外预检。
@@ -114,6 +116,8 @@ Store 只读补齐授权 MIME 并保留来源类别和 token，预检状态与�
 ### 文本与 Markdown
 
 普通文本用 `message.Text("原文")`，通用 Markdown 用 `message.Markdown("**原文**")`。已有富文本实体可继续通过 `message.TextSegment{Text: text, Entities: entities}` 发送。
+
+四种媒体片段通过 `caption_entities` 标记[说明中的富文本](model.md#构造消息片段)。回复前缀只影响正文偏移。说明为空却带实体、范围越界、起止位置切断 UTF-16 代理对或缺少实体所需属性（如链接的 URL）时，Core 返回 `INVALID_ARGUMENT`。
 
 Telegram MarkdownV2 等平台方言通过对应 Adapter 声明的 Action 发送，方言参数留在该 Action 的载荷中。
 

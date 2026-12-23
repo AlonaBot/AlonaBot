@@ -102,6 +102,16 @@ func renderInvalidButton(terminal, color bool, input string, available int) stri
 	return style(color, sgrYellow, "!") + " " + style(color, sgrDim, msg) + "\n\n"
 }
 
+// plainText 只为引用添加可见标记，沿用其他正文的纯文本输出。
+func plainText(s message.TextSegment) string {
+	for _, e := range s.Entities {
+		if e.Type == message.EntityBlockquote || e.Type == message.EntityExpandableBlockquote {
+			return renderRichText(false, s)
+		}
+	}
+	return s.Text
+}
+
 // renderPlainMessage 按非 TTY 兼容契约渲染纯文本消息与按钮编号。
 func renderPlainMessage(edited bool, chain message.Chain) (string, []message.Button, bool) {
 	var text strings.Builder
@@ -113,15 +123,15 @@ func renderPlainMessage(edited bool, chain message.Chain) (string, []message.But
 	for _, segment := range chain {
 		switch s := segment.(type) {
 		case message.TextSegment:
-			text.WriteString(s.Text)
+			text.WriteString(plainText(s))
 		case message.ImageSegment:
-			text.WriteString("[image]")
+			text.WriteString("[image]" + captionSuffix(s.Caption, s.CaptionEntities))
 		case message.FileSegment:
-			fmt.Fprintf(&text, "[file: %s]", s.Filename)
+			fmt.Fprintf(&text, "[file: %s]%s", s.Filename, captionSuffix(s.Caption, s.CaptionEntities))
 		case message.VideoSegment:
-			text.WriteString("[video]")
+			text.WriteString("[video]" + captionSuffix(s.Caption, s.CaptionEntities))
 		case message.VoiceSegment:
-			text.WriteString("[voice]")
+			text.WriteString("[voice]" + captionSuffix(s.Caption, s.CaptionEntities))
 		case message.MentionSegment:
 			text.WriteString("[mention]")
 		case message.ReferenceSegment:
@@ -273,7 +283,7 @@ type entitySpan struct {
 	endUTF16   uint32
 }
 
-// renderRichText 按 UTF-16 偏移渲染全部 9 种 TextEntity，并对文本净化终端控制序列。
+// renderRichText 按 UTF-16 偏移渲染 TextEntity，并对文本净化终端控制序列。
 func renderRichText(color bool, seg message.TextSegment) string {
 	if len(seg.Entities) == 0 {
 		return sanitizeText(seg.Text)
@@ -404,6 +414,14 @@ func renderInlineRange(color bool, runs []textRun, spans []entitySpan, from, to 
 					if sp.endUTF16 == segEnd {
 						closingLinks = append(closingLinks, sp)
 					}
+				case message.EntityBlockquote, message.EntityExpandableBlockquote:
+					if sp.startUTF16 == segStart {
+						if sp.entity.Type == message.EntityExpandableBlockquote {
+							out.WriteString(">… ")
+						} else {
+							out.WriteString("> ")
+						}
+					}
 				case message.EntityTextMention:
 					codes.WriteString(sgrCyan)
 				}
@@ -511,9 +529,17 @@ func renderMention(color bool, seg message.MentionSegment) string {
 	return style(color, sgrCyan, name)
 }
 
+// captionSuffix 保留纯文本输出和转发摘要中原有的无格式媒体占位符。
+func captionSuffix(caption string, entities []message.TextEntity) string {
+	if len(entities) == 0 {
+		return ""
+	}
+	return " " + renderCaption(false, caption, entities)
+}
+
 // renderImage 渲染图片片段摘要。
 func renderImage(color bool, seg message.ImageSegment) string {
-	return renderMediaBadge(color, "Image", mediaDetails(seg.Alt, seg.Caption, seg.Source))
+	return renderMediaBadge(color, "Image", mediaDetails(seg.Alt, renderCaption(color, seg.Caption, seg.CaptionEntities), seg.Source))
 }
 
 // renderVideo 渲染视频片段摘要。
@@ -522,7 +548,7 @@ func renderVideo(color bool, seg message.VideoSegment) string {
 	if seg.Duration > 0 {
 		label += " " + formatDuration(seg.Duration)
 	}
-	return renderMediaBadge(color, label, mediaDetails("", seg.Caption, seg.Source))
+	return renderMediaBadge(color, label, mediaDetails("", renderCaption(color, seg.Caption, seg.CaptionEntities), seg.Source))
 }
 
 // renderVoice 渲染语音片段摘要。
@@ -531,7 +557,7 @@ func renderVoice(color bool, seg message.VoiceSegment) string {
 	if seg.Duration > 0 {
 		label += " " + formatDuration(seg.Duration)
 	}
-	return renderMediaBadge(color, label, mediaDetails("", seg.Caption, seg.Source))
+	return renderMediaBadge(color, label, mediaDetails("", renderCaption(color, seg.Caption, seg.CaptionEntities), seg.Source))
 }
 
 // renderFile 渲染文件片段摘要。
@@ -547,7 +573,7 @@ func renderFile(color bool, seg message.FileSegment) string {
 	if mime != "" {
 		parts = append(parts, "("+mime+")")
 	}
-	if caption := sanitizeInline(seg.Caption); caption != "" {
+	if caption := renderCaption(color, seg.Caption, seg.CaptionEntities); caption != "" {
 		parts = append(parts, "· "+caption)
 	}
 	if url := sanitizeInline(seg.Source.HTTPSURL); url != "" {
@@ -565,14 +591,19 @@ func renderMediaBadge(color bool, badge, detail string) string {
 	return prefix + " " + style(color, sgrDim, detail)
 }
 
-// mediaDetails 汇总媒体片段的说明文字、MIME 或链接摘要。
+// renderCaption 在压缩空白前按原文定位实体，保留链接地址。
+func renderCaption(color bool, caption string, entities []message.TextEntity) string {
+	return collapseWhitespace(renderRichText(color, message.TextSegment{Text: caption, Entities: entities}))
+}
+
+// mediaDetails 接收已渲染的说明，避免再次转义颜色序列。
 func mediaDetails(alt, caption string, src message.MediaSource) string {
 	var parts []string
 	if a := sanitizeInline(alt); a != "" {
 		parts = append(parts, a)
 	}
-	if c := sanitizeInline(caption); c != "" && c != alt {
-		parts = append(parts, c)
+	if caption != "" && caption != alt {
+		parts = append(parts, caption)
 	}
 	var meta []string
 	if m := sanitizeInline(src.MIME); m != "" {
@@ -690,7 +721,7 @@ func summarizeChain(chain message.Chain) string {
 	for _, segment := range chain {
 		switch s := segment.(type) {
 		case message.TextSegment:
-			if t := collapseWhitespace(sanitizeText(s.Text)); t != "" {
+			if t := sanitizeInline(plainText(s)); t != "" {
 				parts = append(parts, t)
 			}
 		case message.MentionSegment:
@@ -702,16 +733,16 @@ func summarizeChain(chain message.Chain) string {
 				parts = append(parts, "@"+strings.TrimPrefix(name, "@"))
 			}
 		case message.ImageSegment:
-			parts = append(parts, "[image]")
+			parts = append(parts, "[image]"+captionSuffix(s.Caption, s.CaptionEntities))
 		case message.VideoSegment:
-			parts = append(parts, "[video]")
+			parts = append(parts, "[video]"+captionSuffix(s.Caption, s.CaptionEntities))
 		case message.VoiceSegment:
-			parts = append(parts, "[voice]")
+			parts = append(parts, "[voice]"+captionSuffix(s.Caption, s.CaptionEntities))
 		case message.FileSegment:
 			if name := sanitizeInline(s.Filename); name != "" {
-				parts = append(parts, "[file: "+name+"]")
+				parts = append(parts, "[file: "+name+"]"+captionSuffix(s.Caption, s.CaptionEntities))
 			} else {
-				parts = append(parts, "[file]")
+				parts = append(parts, "[file]"+captionSuffix(s.Caption, s.CaptionEntities))
 			}
 		case message.ForwardSegment:
 			parts = append(parts, "[forward]")

@@ -51,15 +51,17 @@ func (c Chain) GetSegments[T Segment]() []T {
 type EntityType int
 
 const (
-	EntityBold          EntityType = iota + 1 // 粗体。
-	EntityItalic                              // 斜体。
-	EntityUnderline                           // 下划线。
-	EntityStrikethrough                       // 删除线。
-	EntitySpoiler                             // 剧透遮盖。
-	EntityCode                                // 行内代码。
-	EntityPre                                 // 代码块。
-	EntityTextLink                            // 文本链接。
-	EntityTextMention                         // 文本提及。
+	EntityBold                 EntityType = iota + 1 // 粗体。
+	EntityItalic                                     // 斜体。
+	EntityUnderline                                  // 下划线。
+	EntityStrikethrough                              // 删除线。
+	EntitySpoiler                                    // 剧透遮盖。
+	EntityCode                                       // 行内代码。
+	EntityPre                                        // 代码块。
+	EntityTextLink                                   // 文本链接。
+	EntityTextMention                                // 文本提及。
+	EntityBlockquote                                 // 引用。
+	EntityExpandableBlockquote                       // 可折叠引用。
 )
 
 // TextEntity 指定 UTF-16 码元区间及该实体需要的可选属性。
@@ -82,28 +84,32 @@ type TextSegment struct {
 
 // ImageSegment 保存图片来源及可选说明。
 type ImageSegment struct {
-	Source       MediaSource
-	Alt, Caption string
+	Source          MediaSource
+	Alt, Caption    string
+	CaptionEntities []TextEntity `json:",omitempty"` // 偏移相对 Caption，单位为 UTF-16 码元。
 }
 
 // VideoSegment 保存视频来源，Duration 为零表示未知。
 type VideoSegment struct {
-	Source   MediaSource
-	Duration time.Duration
-	Caption  string
+	Source          MediaSource
+	Duration        time.Duration
+	Caption         string
+	CaptionEntities []TextEntity `json:",omitempty"` // 偏移相对 Caption，单位为 UTF-16 码元。
 }
 
 // VoiceSegment 保存语音来源，Duration 为零表示未知。
 type VoiceSegment struct {
-	Source   MediaSource
-	Duration time.Duration
-	Caption  string
+	Source          MediaSource
+	Duration        time.Duration
+	Caption         string
+	CaptionEntities []TextEntity `json:",omitempty"` // 偏移相对 Caption，单位为 UTF-16 码元。
 }
 
 // FileSegment 保存文件来源和展示元数据，Filename 不包含路径。
 type FileSegment struct {
 	Source                  MediaSource
 	Filename, MIME, Caption string
+	CaptionEntities         []TextEntity `json:",omitempty"` // 偏移相对 Caption，单位为 UTF-16 码元。
 }
 
 // MentionSegment 指定平台用户，Display 为空时由平台选择展示文本。

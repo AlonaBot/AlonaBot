@@ -276,13 +276,29 @@ func utf16Units(text string) int {
 	return n
 }
 
+// segmentText 将提及实体与其偏移所用的正文或说明配对。
+func segmentText(segment *pb.Segment) (string, []*pb.TextEntity) {
+	switch s := segment.GetData().(type) {
+	case *pb.Segment_Image:
+		return s.Image.GetCaption(), s.Image.GetCaptionEntities()
+	case *pb.Segment_Video:
+		return s.Video.GetCaption(), s.Video.GetCaptionEntities()
+	case *pb.Segment_Voice:
+		return s.Voice.GetCaption(), s.Voice.GetCaptionEntities()
+	case *pb.Segment_File:
+		return s.File.GetCaption(), s.File.GetCaptionEntities()
+	}
+	return segment.GetText().GetText(), segment.GetText().GetEntities()
+}
+
 // mentionsUser 查找指向指定用户的提及片段或文字实体。
 func mentionsUser(chain *pb.MessageChain, id string) bool {
 	for _, segment := range chain.GetSegments() {
 		if mention := segment.GetMention(); mention != nil && mention.GetExternalUserId() == id {
 			return true
 		}
-		for _, entity := range segment.GetText().GetEntities() {
+		_, entities := segmentText(segment)
+		for _, entity := range entities {
 			if entity.GetType() == pb.EntityType_ENTITY_TYPE_TEXT_MENTION && entity.GetExternalUserId() == id {
 				return true
 			}
@@ -397,9 +413,10 @@ func (s *Service) rememberReply(caller router.Caller, session *replySession, tar
 				}
 				break
 			}
-			for _, entity := range segment.GetText().GetEntities() {
+			value, entities := segmentText(segment)
+			for _, entity := range entities {
 				if entity.GetType() == pb.EntityType_ENTITY_TYPE_TEXT_MENTION && entity.GetExternalUserId() == id {
-					units := utf16.Encode([]rune(segment.GetText().GetText()))
+					units := utf16.Encode([]rune(value))
 					display := string(utf16.Decode(units[entity.OffsetUtf16 : entity.OffsetUtf16+entity.LengthUtf16]))
 					decoration.mention = &pb.MentionSegment{ExternalUserId: id, Display: proto.String(display)}
 					break

@@ -950,6 +950,21 @@ func TestTextSegmentFieldNumbers(t *testing.T) {
 	}
 }
 
+// TestCaptionEntityWireNumbers 固定说明实体的字段号和引用类型，供独立发布的组件互通。
+func TestCaptionEntityWireNumbers(t *testing.T) {
+	for segment, number := range map[proto.Message]protoreflect.FieldNumber{
+		&pb.ImageSegment{}: 4, &pb.VideoSegment{}: 4, &pb.VoiceSegment{}: 4, &pb.FileSegment{}: 5,
+	} {
+		field := segment.ProtoReflect().Descriptor().Fields().ByNumber(number)
+		if field == nil || field.Name() != "caption_entities" || !field.IsList() || field.Kind() != protoreflect.MessageKind || field.Message().FullName() != "alonabot.v1.TextEntity" {
+			t.Errorf("%T field %d = %v", segment, number, field)
+		}
+	}
+	if pb.EntityType_ENTITY_TYPE_BLOCKQUOTE != 10 || pb.EntityType_ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE != 11 {
+		t.Error("blockquote entity numbers changed")
+	}
+}
+
 // TestMessageSegmentFieldNumbers 固定消息片段、节点查询和会话字段的追加编号。
 func TestMessageSegmentFieldNumbers(t *testing.T) {
 	for _, c := range []struct {

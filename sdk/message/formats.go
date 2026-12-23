@@ -93,7 +93,7 @@ func StandardFormats() []MessageFormat {
 	}
 	source := map[string]any{"oneOf": sources}
 	entity := object(map[string]any{
-		"type":         map[string]any{"type": "integer", "enum": []EntityType{EntityBold, EntityItalic, EntityUnderline, EntityStrikethrough, EntitySpoiler, EntityCode, EntityPre, EntityTextLink, EntityTextMention}, "description": "1 bold, 2 italic, 3 underline, 4 strikethrough, 5 spoiler, 6 code, 7 pre, 8 text_link, 9 text_mention. url is required only for text_link; language is optional only for pre; external_user_id is required only for text_mention."},
+		"type":         map[string]any{"type": "integer", "enum": []EntityType{EntityBold, EntityItalic, EntityUnderline, EntityStrikethrough, EntitySpoiler, EntityCode, EntityPre, EntityTextLink, EntityTextMention, EntityBlockquote, EntityExpandableBlockquote}, "description": "1 bold, 2 italic, 3 underline, 4 strikethrough, 5 spoiler, 6 code, 7 pre, 8 text_link, 9 text_mention, 10 blockquote, 11 expandable_blockquote. url is required only for text_link; language is optional only for pre; external_user_id is required only for text_mention."},
 		"offset_utf16": map[string]any{"type": "integer", "minimum": 0},
 		"length_utf16": map[string]any{"type": "integer", "minimum": 1},
 		"url":          text, "language": text, "external_user_id": text,

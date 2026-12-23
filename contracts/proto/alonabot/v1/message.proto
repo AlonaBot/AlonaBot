@@ -273,9 +273,11 @@ enum EntityType {
   ENTITY_TYPE_PRE = 7;
   ENTITY_TYPE_TEXT_LINK = 8;
   ENTITY_TYPE_TEXT_MENTION = 9;
+  ENTITY_TYPE_BLOCKQUOTE = 10;
+  ENTITY_TYPE_EXPANDABLE_BLOCKQUOTE = 11;
 }
 
-// TextEntity 描述一个富文本实体；偏移以 UTF-16 码元计，相对本 text，必须落在完整字符边界。
+// TextEntity 描述一个富文本实体；偏移以 UTF-16 码元计，相对所在片段的 text 或 caption，必须落在完整字符边界。
 message TextEntity {
   // 实体类型。
   EntityType type = 1;
@@ -318,6 +320,8 @@ message ImageSegment {
   optional string alt = 2;
   // 附带说明。
   optional string caption = 3;
+  // 偏移相对本段说明。
+  repeated TextEntity caption_entities = 4;
 }
 
 // VideoSegment 描述一段视频。
@@ -328,6 +332,8 @@ message VideoSegment {
   optional uint64 duration_ms = 2;
   // 附带说明。
   optional string caption = 3;
+  // 偏移相对本段说明。
+  repeated TextEntity caption_entities = 4;
 }
 
 // VoiceSegment 描述一段语音。
@@ -338,6 +344,8 @@ message VoiceSegment {
   optional uint64 duration_ms = 2;
   // 附带说明。
   optional string caption = 3;
+  // 偏移相对本段说明。
+  repeated TextEntity caption_entities = 4;
 }
 
 // FileSegment 描述一个文件。
@@ -350,6 +358,8 @@ message FileSegment {
   optional string mime = 3;
   // 附带说明。
   optional string caption = 4;
+  // 偏移相对本段说明。
+  repeated TextEntity caption_entities = 5;
 }
 
 // MentionSegment 描述对一个用户的提及，按目标平台实例解释。
