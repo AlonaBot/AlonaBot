@@ -42,9 +42,10 @@ func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wir
 }
 
 // sendDeadline lets media uploads use the caller's whole budget instead of the default request timeout.
+// Extensions count as media because their payloads can carry media sources.
 func sendDeadline(ctx context.Context, chain *pb.MessageChain) time.Time {
 	media := slices.ContainsFunc(chain.GetSegments(), func(segment *pb.Segment) bool {
-		return segment.GetImage() != nil || segment.GetVideo() != nil || segment.GetVoice() != nil || segment.GetFile() != nil || segment.GetForward() != nil
+		return segment.GetImage() != nil || segment.GetVideo() != nil || segment.GetVoice() != nil || segment.GetFile() != nil || segment.GetForward() != nil || segment.GetExtension() != nil
 	})
 	if deadline, ok := ctx.Deadline(); ok && media {
 		return deadline
