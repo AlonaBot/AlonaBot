@@ -9,6 +9,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/adapterops"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/sdk/command/menu"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
@@ -117,8 +118,8 @@ func (b *boundAdapter[I]) deriveStandardCapabilities(d *Descriptor, instance ref
 		adapterops.DeleteRPC:       instance.Implements(reflect.TypeFor[Deleter]()),
 		adapterops.MediaReadRPC:    instance.Implements(reflect.TypeFor[PlatformFileReader]()),
 		adapterops.NodesRPC:        instance.Implements(reflect.TypeFor[NodesReader]()),
-		adapterops.SyncRPC:         instance.Implements(reflect.TypeFor[CommandSynchronizer]()),
-		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[CommandMenuController]()),
+		adapterops.SyncRPC:         instance.Implements(reflect.TypeFor[menu.Synchronizer]()),
+		adapterops.MenuRPC:         instance.Implements(reflect.TypeFor[menu.Controller]()),
 	}
 	derived := map[string]bool{
 		adapterops.SendCapability: slices.ContainsFunc(d.Extensions, ExtensionDeclaration.Outbound),

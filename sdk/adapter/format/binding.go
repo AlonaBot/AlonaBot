@@ -1,43 +1,33 @@
-package message
+package format
 
 import (
 	"context"
 	"reflect"
 
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
 // Registration supplies the declaration the adapter registry uses to validate
 // an extension. Create one with [Definition.Directions], [Definition.Handle],
 // or a [CodecBinding] rather than implementing the interface directly.
 type Registration interface {
-	MessageRegistration() (FormatBinding, error)
+	MessageRegistration() (convert.FormatBinding, error)
 	isMessageRegistration()
 }
 
-// FormatBinding carries the erased registry metadata and optional standalone sender.
-type FormatBinding struct {
-	Format       MessageFormat
-	Inbound      bool
-	Outbound     bool
-	InstanceType reflect.Type // Nil when the registry does not bind a standalone receiver.
-	// Prepare decodes the extension and returns a function that can send it.
-	// Prepare itself does not send. If nil, the plan or whole-chain sender
-	// converts the extension instead.
-	Prepare func(Segment) (func(any, context.Context, string) (*SendResult, *errcode.Error), *errcode.Error)
-}
-
-// FormatRegistration is a frozen definition with explicitly selected message directions.
-type FormatRegistration struct {
-	binding FormatBinding
+// registrationBinding is a frozen definition with explicitly selected message directions.
+type registrationBinding struct {
+	binding convert.FormatBinding
 	err     error
 }
 
 // isMessageRegistration restricts registrations to SDK-produced bindings.
-func (b FormatRegistration) isMessageRegistration() {}
+func (b registrationBinding) isMessageRegistration() {}
 
 // MessageRegistration exposes the frozen registration to the adapter SDK.
-func (b FormatRegistration) MessageRegistration() (FormatBinding, error) {
+func (b registrationBinding) MessageRegistration() (convert.FormatBinding, error) {
 	return b.binding, b.err
 }
 
@@ -53,9 +43,9 @@ func (b FormatRegistration) MessageRegistration() (FormatBinding, error) {
 // See [Platform-specific events and segments].
 //
 // [Platform-specific events and segments]: https://alonabot.github.io/en/docs/develop/adapter-extensions#platform-specific-events-and-segments
-func (d Definition[T]) Directions(inbound, outbound bool) FormatRegistration {
+func (d Definition[T]) Directions(inbound, outbound bool) registrationBinding {
 	format, err := d.Descriptor()
-	return FormatRegistration{binding: FormatBinding{Format: format, Inbound: inbound, Outbound: outbound}, err: err}
+	return registrationBinding{binding: convert.FormatBinding{Format: format, Inbound: inbound, Outbound: outbound}, err: err}
 }
 
 // Handle binds a format to a standalone typed sender.
@@ -71,19 +61,19 @@ func (d Definition[T]) Directions(inbound, outbound bool) FormatRegistration {
 // See [Declare message formats].
 //
 // [Declare message formats]: https://alonabot.github.io/en/docs/develop/adapter-messaging#declare-message-formats
-func (d Definition[T]) Handle[I any](sender func(I, context.Context, string, T) (*SendResult, *errcode.Error)) FormatRegistration {
+func (d Definition[T]) Handle[I any](sender func(I, context.Context, string, T) (*message.SendResult, *errcode.Error)) registrationBinding {
 	binding := d.Directions(false, true)
 	binding.binding.InstanceType = reflect.TypeFor[I]()
 	if sender == nil {
 		binding.err = errcode.InvalidArgument.Errorf("extension %q has a nil sender", d.key.Name)
 		return binding
 	}
-	binding.binding.Prepare = func(segment Segment) (func(any, context.Context, string) (*SendResult, *errcode.Error), *errcode.Error) {
+	binding.binding.Prepare = func(segment message.Segment) (func(any, context.Context, string) (*message.SendResult, *errcode.Error), *errcode.Error) {
 		payload, err := d.Decode(segment)
 		if err != nil {
 			return nil, errcode.InvalidArgument.New(err.Error())
 		}
-		return func(instance any, ctx context.Context, to string) (*SendResult, *errcode.Error) {
+		return func(instance any, ctx context.Context, to string) (*message.SendResult, *errcode.Error) {
 			return sender(instance.(I), ctx, to, payload)
 		}, nil
 	}

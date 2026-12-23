@@ -5,7 +5,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
-// AgentHook starts registering a modifying Agent hook or goal checker with a stable ID.
+// AgentHook starts registering a modifying Agent hook with a stable ID.
 //
 // Run your initializer before other hooks in the same phase with the default priority.
 //
@@ -13,17 +13,8 @@ import (
 //		return hook.RunPatch{}, nil
 //	})
 //
-// Register your checker to evaluate saved runs against a goal's condition.
-//
-//	p.AgentHook(goal.Checker, "invoice_total").Handle(func(c *sdk.AgentHookContext, in goal.CheckerInput) (goal.Evaluation, error) {
-//		if len(in.Runs) == 0 || in.Runs[len(in.Runs)-1].Text != "$42.00" {
-//			return goal.Evaluation{Verdict: goal.NotMet, Reason: "The total is not $42.00 yet."}, nil
-//		}
-//		return goal.Evaluation{Verdict: goal.Met}, nil
-//	})
-//
 // The service permits calls from the Agent and supports controlled reentry.
-// Use RPC with the checker declaration if you need to configure its access or reentry.
+// Use RPC with the hook declaration if you need to configure its access or reentry.
 //
 // See [AI Hook].
 //
@@ -32,14 +23,14 @@ func (p *Plugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], 
 	return registerAgentHook(&p.scope, phase, id)
 }
 
-// AgentHook starts registering a modifying Agent hook or goal checker with a stable ID.
+// AgentHook starts registering a modifying Agent hook with a stable ID.
 //
 //	sub.AgentHook(hook.BeforeRun, "initialize").Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
 //		return hook.RunPatch{}, nil
 //	})
 //
 // The service permits calls from the Agent and supports controlled reentry.
-// Use RPC with the checker declaration if you need to configure its access or reentry.
+// Use RPC with the hook declaration if you need to configure its access or reentry.
 //
 // See [Plugin.AgentHook] for more examples.
 func (s *SubPlugin) AgentHook[In, Out any](phase func(string) rpc.Method[In, Out], id string) *agentHookBuilder[In, Out] {
@@ -72,7 +63,7 @@ func (s *SubPlugin) AgentObserver[In any](phase func(string) rpc.Method[In, hook
 	return registerAgentObserver[In](&s.scope, phase, id)
 }
 
-// registerAgentHook binds a modifying hook or checker with fixed service access.
+// registerAgentHook binds a modifying hook with fixed service access.
 func registerAgentHook[In, Out any](scope *pluginScope, phase func(string) rpc.Method[In, Out], id string) *agentHookBuilder[In, Out] {
 	return &agentHookBuilder[In, Out]{service: registerAgentService(scope, phase(id))}
 }
@@ -87,7 +78,7 @@ func registerAgentObserver[In any](scope *pluginScope, phase func(string) rpc.Me
 	return &agentObserverBuilder[In]{service: registerAgentService(scope, phase(id))}
 }
 
-// agentHookBuilder configures a modifying hook or checker with fixed service access.
+// agentHookBuilder configures a modifying hook with fixed service access.
 type agentHookBuilder[In, Out any] struct {
 	service *rpcBuilder[In, Out]
 }
@@ -112,7 +103,7 @@ func (b *agentHookBuilder[In, Out]) Optional() *agentHookBuilder[In, Out] {
 	return b
 }
 
-// Handle binds the typed callback for this hook or checker.
+// Handle binds the typed callback for this hook.
 //
 //	p.AgentHook(hook.BeforeRun, "initialize").Handle(func(c *sdk.AgentHookContext, in hook.RunInput) (hook.RunPatch, error) {
 //		slog.Info("Agent run is starting", "run_id", in.Meta.RunID, "caller", c.Caller())
@@ -170,8 +161,3 @@ func (b *agentObserverBuilder[In]) Handle(fn func(*AgentHookContext, In) error) 
 		return hook.Observed{}, fn(&AgentHookContext{c}, in)
 	})
 }
-
-var (
-	_ Builder[func(*AgentHookContext, hook.RunInput) (hook.RunPatch, error)] = (*agentHookBuilder[hook.RunInput, hook.RunPatch])(nil)
-	_ Builder[func(*AgentHookContext, hook.RunOutcome) error]                = (*agentObserverBuilder[hook.RunOutcome])(nil)
-)

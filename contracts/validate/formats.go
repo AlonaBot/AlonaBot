@@ -137,23 +137,6 @@ func sourceName(source *pb.MediaSource) string {
 	return ""
 }
 
-// NeedsSendPreparation 报告消息在发送前是否需要 Core 签发按钮或解析受管媒体。
-func NeedsSendPreparation(chain *pb.MessageChain) bool {
-	for _, segment := range chain.GetSegments() {
-		if segment.GetButtons() != nil ||
-			isManagedSource(segment.GetImage().GetSource()) || isManagedSource(segment.GetVideo().GetSource()) ||
-			isManagedSource(segment.GetVoice().GetSource()) || isManagedSource(segment.GetFile().GetSource()) {
-			return true
-		}
-		for _, item := range segment.GetForward().GetItems() {
-			if NeedsSendPreparation(item.GetChain()) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // isManagedSource 识别须经 Core 授权或解析的媒体来源。
 func isManagedSource(source *pb.MediaSource) bool {
 	switch source.GetSource().(type) {

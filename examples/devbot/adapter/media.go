@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk/adapter"
+	formatapi "github.com/AlonaBot/AlonaBot/sdk/adapter/format"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/event"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
@@ -21,7 +22,7 @@ type MediaCard struct {
 }
 
 // ImageCard 定义回环平台原生图文格式。
-var ImageCard = message.Define[MediaCard](adapter.Namespace("devloop")).Name("image_card")
+var ImageCard = formatapi.Define[MediaCard](adapter.Namespace("devloop")).Name("image_card")
 
 // MediaReceived 定义带有可读取图片的原生入站事件。
 var MediaReceived = event.Chat[MediaCard]("devloop.media_received", 1)
@@ -81,7 +82,7 @@ func (i *Instance) SendMediaCard(ctx context.Context, to string, card MediaCard)
 }
 
 // ReadPlatformFile 读取本实例通过媒体注入路由接收的文件。
-func (i *Instance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+func (i *Instance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) (data []byte, next uint64, eof bool, err error) {
 	i.owner.mu.Lock()
 	defer i.owner.mu.Unlock()
 	content, ok := i.owner.files[i.account][fileID]

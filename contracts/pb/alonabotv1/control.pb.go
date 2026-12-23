@@ -682,7 +682,7 @@ type Bootstrap struct {
 	DatabaseDescriptor *DatabaseDescriptor `protobuf:"bytes,6,opt,name=database_descriptor,json=databaseDescriptor,proto3" json:"database_descriptor,omitempty"`
 	// 本 Session 的内部 HTTP 代理认证材料；仅在插件声明 HTTP 能力时设置。
 	HttpProxyAuth *HttpProxyAuth `protobuf:"bytes,7,opt,name=http_proxy_auth,json=httpProxyAuth,proto3" json:"http_proxy_auth,omitempty"`
-	// 各阶段预算，由 Core 填写。
+	// Core 下发的配置、迁移和 OnStart 预算。
 	PhaseLimits *PhaseLimits `protobuf:"bytes,8,opt,name=phase_limits,json=phaseLimits,proto3" json:"phase_limits,omitempty"`
 	// 准备阶段（配置、迁移、OnStart）的绝对截止，UTC 毫秒。
 	PreparationDeadlineUnixMs int64 `protobuf:"varint,9,opt,name=preparation_deadline_unix_ms,json=preparationDeadlineUnixMs,proto3" json:"preparation_deadline_unix_ms,omitempty"`
@@ -905,14 +905,10 @@ type DatabaseDescriptor struct {
 	SqlitePath string `protobuf:"bytes,2,opt,name=sqlite_path,json=sqlitePath,proto3" json:"sqlite_path,omitempty"`
 	// 插件声明的迁移方式。
 	MigrationMode MigrationMode `protobuf:"varint,4,opt,name=migration_mode,json=migrationMode,proto3,enum=alonabot.v1.MigrationMode" json:"migration_mode,omitempty"`
-	// versioned 模式下已完成的迁移 ID（升序）。
-	AppliedMigrationIds []uint32 `protobuf:"varint,5,rep,packed,name=applied_migration_ids,json=appliedMigrationIds,proto3" json:"applied_migration_ids,omitempty"`
 	// 本次激活的原因。
 	ActivationReason ActivationReason `protobuf:"varint,6,opt,name=activation_reason,json=activationReason,proto3,enum=alonabot.v1.ActivationReason" json:"activation_reason,omitempty"`
-	// 仅当管理员对本次 Session/Generation/DB 显式给出维护许可时为 true。
-	ManualMigrationApproved bool `protobuf:"varint,7,opt,name=manual_migration_approved,json=manualMigrationApproved,proto3" json:"manual_migration_approved,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DatabaseDescriptor) Reset() {
@@ -966,25 +962,11 @@ func (x *DatabaseDescriptor) GetMigrationMode() MigrationMode {
 	return MigrationMode_MIGRATION_MODE_UNSPECIFIED
 }
 
-func (x *DatabaseDescriptor) GetAppliedMigrationIds() []uint32 {
-	if x != nil {
-		return x.AppliedMigrationIds
-	}
-	return nil
-}
-
 func (x *DatabaseDescriptor) GetActivationReason() ActivationReason {
 	if x != nil {
 		return x.ActivationReason
 	}
 	return ActivationReason_ACTIVATION_REASON_UNSPECIFIED
-}
-
-func (x *DatabaseDescriptor) GetManualMigrationApproved() bool {
-	if x != nil {
-		return x.ManualMigrationApproved
-	}
-	return false
 }
 
 // HttpProxyAuth 描述本 Session 独立的内部 HTTP 代理认证材料，不复用 Admin 凭证。
@@ -1033,21 +1015,15 @@ func (x *HttpProxyAuth) GetToken() []byte {
 	return nil
 }
 
-// PhaseLimits 描述启动与停止阶段的预算（毫秒）。
+// PhaseLimits 描述配置、迁移和 OnStart 的预算（毫秒）。
 type PhaseLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 握手预算。
-	HandshakeMs uint32 `protobuf:"varint,1,opt,name=handshake_ms,json=handshakeMs,proto3" json:"handshake_ms,omitempty"`
 	// 配置转换与校验预算。
 	ConfigMs uint32 `protobuf:"varint,2,opt,name=config_ms,json=configMs,proto3" json:"config_ms,omitempty"`
 	// 数据库迁移预算，独立于普通业务期限。
 	MigrationMs uint32 `protobuf:"varint,3,opt,name=migration_ms,json=migrationMs,proto3" json:"migration_ms,omitempty"`
 	// OnStart 预算。
-	OnStartMs uint32 `protobuf:"varint,4,opt,name=on_start_ms,json=onStartMs,proto3" json:"on_start_ms,omitempty"`
-	// OnReady 预算。
-	OnReadyMs uint32 `protobuf:"varint,5,opt,name=on_ready_ms,json=onReadyMs,proto3" json:"on_ready_ms,omitempty"`
-	// 一次停用的总预算。
-	StopTotalMs   uint32 `protobuf:"varint,6,opt,name=stop_total_ms,json=stopTotalMs,proto3" json:"stop_total_ms,omitempty"`
+	OnStartMs     uint32 `protobuf:"varint,4,opt,name=on_start_ms,json=onStartMs,proto3" json:"on_start_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1082,13 +1058,6 @@ func (*PhaseLimits) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *PhaseLimits) GetHandshakeMs() uint32 {
-	if x != nil {
-		return x.HandshakeMs
-	}
-	return 0
-}
-
 func (x *PhaseLimits) GetConfigMs() uint32 {
 	if x != nil {
 		return x.ConfigMs
@@ -1106,20 +1075,6 @@ func (x *PhaseLimits) GetMigrationMs() uint32 {
 func (x *PhaseLimits) GetOnStartMs() uint32 {
 	if x != nil {
 		return x.OnStartMs
-	}
-	return 0
-}
-
-func (x *PhaseLimits) GetOnReadyMs() uint32 {
-	if x != nil {
-		return x.OnReadyMs
-	}
-	return 0
-}
-
-func (x *PhaseLimits) GetStopTotalMs() uint32 {
-	if x != nil {
-		return x.StopTotalMs
 	}
 	return 0
 }
@@ -1179,15 +1134,11 @@ func (x *HttpListener) GetPort() uint32 {
 	return 0
 }
 
-// Prepared 承载 PREPARED（Core→Plugin）的载荷。digest 由 Core 对持久化快照计算，SDK 只作不透明确认值。
+// Prepared 是 Core 接受注册后发给插件的空确认消息。
 type Prepared struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// 按顺序拼接各 RouteDescriptor 确定性编码后的 SHA256。
-	RouteDescriptorHash []byte `protobuf:"bytes,1,opt,name=route_descriptor_hash,json=routeDescriptorHash,proto3" json:"route_descriptor_hash,omitempty"`
-	// 候选配置快照的 SHA256。
-	CandidateConfigDigest []byte `protobuf:"bytes,2,opt,name=candidate_config_digest,json=candidateConfigDigest,proto3" json:"candidate_config_digest,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Prepared) Reset() {
@@ -1220,27 +1171,11 @@ func (*Prepared) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *Prepared) GetRouteDescriptorHash() []byte {
-	if x != nil {
-		return x.RouteDescriptorHash
-	}
-	return nil
-}
-
-func (x *Prepared) GetCandidateConfigDigest() []byte {
-	if x != nil {
-		return x.CandidateConfigDigest
-	}
-	return nil
-}
-
 // Activate 承载 ACTIVATE（Core→Plugin）的载荷，在 Core 状态库提交唯一 ActiveGeneration 之后发送。
 type Activate struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 已提交的代次 ID。
 	GenerationId string `protobuf:"bytes,1,opt,name=generation_id,json=generationId,proto3" json:"generation_id,omitempty"`
-	// 代次、注册描述与候选配置的绑定摘要，SDK 只作不透明确认值。
-	CommitMarker []byte `protobuf:"bytes,2,opt,name=commit_marker,json=commitMarker,proto3" json:"commit_marker,omitempty"`
 	// OnReady 的绝对截止，UTC 毫秒。
 	OnReadyDeadlineUnixMs int64 `protobuf:"varint,3,opt,name=on_ready_deadline_unix_ms,json=onReadyDeadlineUnixMs,proto3" json:"on_ready_deadline_unix_ms,omitempty"`
 	unknownFields         protoimpl.UnknownFields
@@ -1282,13 +1217,6 @@ func (x *Activate) GetGenerationId() string {
 		return x.GenerationId
 	}
 	return ""
-}
-
-func (x *Activate) GetCommitMarker() []byte {
-	if x != nil {
-		return x.CommitMarker
-	}
-	return nil
 }
 
 func (x *Activate) GetOnReadyDeadlineUnixMs() int64 {
@@ -1633,34 +1561,26 @@ const file_alonabot_v1_control_proto_rawDesc = "" +
 	"\rSessionLimits\x12!\n" +
 	"\fmax_inflight\x18\x01 \x01(\rR\vmaxInflight\x12*\n" +
 	"\x11max_payload_bytes\x18\x02 \x01(\rR\x0fmaxPayloadBytes\x12,\n" +
-	"\x12request_timeout_ms\x18\x03 \x01(\rR\x10requestTimeoutMs\"\xfc\x02\n" +
+	"\x12request_timeout_ms\x18\x03 \x01(\rR\x10requestTimeoutMs\"\xca\x02\n" +
 	"\x12DatabaseDescriptor\x126\n" +
 	"\abackend\x18\x01 \x01(\x0e2\x1c.alonabot.v1.DatabaseBackendR\abackend\x12\x1f\n" +
 	"\vsqlite_path\x18\x02 \x01(\tR\n" +
 	"sqlitePath\x12A\n" +
-	"\x0emigration_mode\x18\x04 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\rmigrationMode\x122\n" +
-	"\x15applied_migration_ids\x18\x05 \x03(\rR\x13appliedMigrationIds\x12J\n" +
-	"\x11activation_reason\x18\x06 \x01(\x0e2\x1d.alonabot.v1.ActivationReasonR\x10activationReason\x12:\n" +
-	"\x19manual_migration_approved\x18\a \x01(\bR\x17manualMigrationApprovedJ\x04\b\x03\x10\x04R\bpostgres\"%\n" +
+	"\x0emigration_mode\x18\x04 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\rmigrationMode\x12J\n" +
+	"\x11activation_reason\x18\x06 \x01(\x0e2\x1d.alonabot.v1.ActivationReasonR\x10activationReasonJ\x04\b\x03\x10\x04J\x04\b\x05\x10\x06J\x04\b\a\x10\bR\bpostgresR\x15applied_migration_idsR\x19manual_migration_approved\"%\n" +
 	"\rHttpProxyAuth\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\fR\x05token\"\xd4\x01\n" +
-	"\vPhaseLimits\x12!\n" +
-	"\fhandshake_ms\x18\x01 \x01(\rR\vhandshakeMs\x12\x1b\n" +
+	"\x05token\x18\x01 \x01(\fR\x05token\"\xa9\x01\n" +
+	"\vPhaseLimits\x12\x1b\n" +
 	"\tconfig_ms\x18\x02 \x01(\rR\bconfigMs\x12!\n" +
 	"\fmigration_ms\x18\x03 \x01(\rR\vmigrationMs\x12\x1e\n" +
-	"\von_start_ms\x18\x04 \x01(\rR\tonStartMs\x12\x1e\n" +
-	"\von_ready_ms\x18\x05 \x01(\rR\tonReadyMs\x12\"\n" +
-	"\rstop_total_ms\x18\x06 \x01(\rR\vstopTotalMs\"6\n" +
+	"\von_start_ms\x18\x04 \x01(\rR\tonStartMsJ\x04\b\x01\x10\x02J\x04\b\x05\x10\x06J\x04\b\x06\x10\aR\fhandshake_msR\von_ready_msR\rstop_total_ms\"6\n" +
 	"\fHttpListener\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
-	"\x04port\x18\x02 \x01(\rR\x04port\"v\n" +
-	"\bPrepared\x122\n" +
-	"\x15route_descriptor_hash\x18\x01 \x01(\fR\x13routeDescriptorHash\x126\n" +
-	"\x17candidate_config_digest\x18\x02 \x01(\fR\x15candidateConfigDigest\"\x8e\x01\n" +
+	"\x04port\x18\x02 \x01(\rR\x04port\"F\n" +
+	"\bPreparedJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\x15route_descriptor_hashR\x17candidate_config_digest\"~\n" +
 	"\bActivate\x12#\n" +
-	"\rgeneration_id\x18\x01 \x01(\tR\fgenerationId\x12#\n" +
-	"\rcommit_marker\x18\x02 \x01(\fR\fcommitMarker\x128\n" +
-	"\x19on_ready_deadline_unix_ms\x18\x03 \x01(\x03R\x15onReadyDeadlineUnixMs\"F\n" +
+	"\rgeneration_id\x18\x01 \x01(\tR\fgenerationId\x128\n" +
+	"\x19on_ready_deadline_unix_ms\x18\x03 \x01(\x03R\x15onReadyDeadlineUnixMsJ\x04\b\x02\x10\x03R\rcommit_marker\"F\n" +
 	"\tActivated\x12#\n" +
 	"\rgeneration_id\x18\x01 \x01(\tR\fgenerationId\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\";\n" +

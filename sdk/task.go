@@ -50,7 +50,7 @@ func collectTasks(root *Plugin, reg *registration) error {
 //		return err
 //	})
 //
-// Declare the task with [task.Task]. SDK registration requires T to be a named,
+// Declare the task with [task.New]. SDK registration requires T to be a named,
 // non-generic struct or map. Build-time schema generation also requires T to be
 // declared at package scope and encode as a JSON object. Map keys must have
 // underlying type string and no custom JSON or text codec.
@@ -64,7 +64,7 @@ func (p *Plugin) OnTask[T any](declaration task.Type[T]) *taskBuilder[T] {
 
 // OnTask starts registering a dynamic task owned by this subplugin.
 //
-//	reminder := task.Task[ReminderArgs]("reminder")
+//	reminder := task.New[ReminderArgs]("reminder")
 //	sub.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
 //		_, err := c.SendTo(args.Chat, message.Text(args.Text))
 //		return err
@@ -81,8 +81,6 @@ type taskBuilder[T any] struct {
 	handles int
 	handler func(*TaskContext, T) error
 }
-
-var _ Builder[func(*TaskContext, struct{}) error] = (*taskBuilder[struct{}])(nil)
 
 // registerTask collects a typed task handler in the shared task registry.
 func registerTask[T any](scope *pluginScope, t task.Type[T]) *taskBuilder[T] {
@@ -134,7 +132,7 @@ func registerTask[T any](scope *pluginScope, t task.Type[T]) *taskBuilder[T] {
 
 // Handle binds the task callback and ends registration.
 //
-//	reminder := task.Task[ReminderArgs]("reminder")
+//	reminder := task.New[ReminderArgs]("reminder")
 //	p.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
 //		_, err := c.SendTo(args.Chat, message.Text(args.Text))
 //		return err

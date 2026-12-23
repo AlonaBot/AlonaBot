@@ -11,16 +11,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
 
-// Scope identifies an action's destination as a chat or an adapter account.
-type Scope = adapter.ActionScope
-
-const (
-	// ScopeChat requires a chat destination.
-	ScopeChat = adapter.ActionScopeChat
-	// ScopeAccount selects an adapter account without a chat.
-	ScopeAccount = adapter.ActionScopeAccount
-)
-
 // Definition stores the shared wire identity and payload types of an action.
 // Start with [Chat] or [Account]. These builder methods return a new value.
 // Use the final value for both the handler registration and the client call,
@@ -33,13 +23,13 @@ type Definition[P, R any] struct {
 	exampleErr  error
 	effect      pb.ToolEffect
 	version     uint32
-	scope       Scope
+	scope       adapter.ActionScope
 }
 
 // Result carries the decoded value and the platform's original JSON.
 // A nil *Result means the platform returned no body. A body containing JSON
 // null still has a result. If decoding fails, Raw still contains the body.
-type Result[R any] = adapter.ActionResult[R]
+type Result[R any] = registry.ActionResult[R]
 
 // LocalName returns the native operation name without its namespace prefix.
 func (d Definition[P, R]) LocalName() string { return d.name }
@@ -74,7 +64,7 @@ func (d Definition[P, R]) EncodeParams(params P) (json.RawMessage, error) {
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
-func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
+func (d Definition[P, R]) Call(caller adapter.Caller, params P) (R, error) {
 	result, err := d.CallRaw(caller, params)
 	if result == nil {
 		var zero R
@@ -101,7 +91,7 @@ func (d Definition[P, R]) Call(caller Caller, params P) (R, error) {
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
-func (d Definition[P, R]) CallRaw(caller Caller, params P) (*Result[R], error) {
+func (d Definition[P, R]) CallRaw(caller adapter.Caller, params P) (*Result[R], error) {
 	raw, callErr := d.callRaw(caller, params)
 	if len(raw) == 0 {
 		return nil, callErr
@@ -112,7 +102,7 @@ func (d Definition[P, R]) CallRaw(caller Caller, params P) (*Result[R], error) {
 }
 
 // callRaw executes the action and preserves its raw JSON result and any error.
-func (d Definition[P, R]) callRaw(caller Caller, params P) (json.RawMessage, error) {
+func (d Definition[P, R]) callRaw(caller adapter.Caller, params P) (json.RawMessage, error) {
 	raw, err := d.EncodeParams(params)
 	if err != nil {
 		return nil, fmt.Errorf("encode action %q params: %w", d.name, err)

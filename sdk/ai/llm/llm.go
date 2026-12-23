@@ -1,10 +1,7 @@
 // Package llm calls the installed Agent for model services.
 //
 // [Generate] returns a text response, [GenerateStream] delivers text as it
-// arrives, and [Embed] turns input strings into vectors. Core resolves [AgentTarget]
-// to the installed Agent. [Transcribe] and [Synthesize] convert between speech
-// and text. [Rerank] orders documents by relevance and [Decide] answers named
-// questions. See [Generate text] for text generation settings.
+// arrives. Core resolves [ai.AgentTarget] to the installed Agent. See [Generate text].
 //
 // [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 package llm
@@ -15,23 +12,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
-const (
-	// ServiceName names the Agent text generation service.
-	ServiceName = "llm.generate"
-	// AgentTarget identifies the Agent selected by Core.
-	AgentTarget = "@agent"
-	// SchemaIn identifies the request JSON schema.
-	SchemaIn = "github.com/AlonaBot/AlonaBot/sdk/llm.Request"
-	// SchemaOut identifies the response JSON schema.
-	SchemaOut = "github.com/AlonaBot/AlonaBot/sdk/llm.Response"
-	// SchemaVersion is the version of the shared request and response schemas.
-	SchemaVersion uint32 = 1
-)
+// ServiceName names the Agent text generation service.
+const ServiceName = "ai.generate"
 
 // Role identifies the speaker in a generation message.
 type Role string
@@ -45,36 +33,9 @@ const (
 
 // Message places media in slice order before Text. Role must be RoleUser or RoleAssistant.
 type Message struct {
-	Role  Role        `json:"role"`
-	Text  string      `json:"text"`
-	Media []MediaPart `json:"media,omitempty"`
-}
-
-// MediaPart accepts an uploaded ref.Token or an incoming segment's Source.Incoming.Token,
-// together with its MIME, byte size and optional filename. Generate, Run and Transcribe grant read access.
-type MediaPart struct {
-	Token    string `json:"token,omitempty"` // Required for generation, runs and transcription; omitted from hook views by the Agent.
-	MIME     string `json:"mime"`            // Required for modality selection.
-	Size     uint64 `json:"size,omitempty"`
-	Filename string `json:"filename,omitempty"`
-}
-
-// Modality classifies the MIME major type and treats other types as files.
-//
-//	modality := part.Modality()
-//
-// See [Generate text].
-//
-// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
-func (p MediaPart) Modality() string {
-	major, _, ok := strings.Cut(p.MIME, "/")
-	if ok {
-		switch name := strings.ToLower(major); name {
-		case "image", "video", "audio":
-			return name
-		}
-	}
-	return "file"
+	Role  Role           `json:"role"`
+	Text  string         `json:"text"`
+	Media []ai.MediaPart `json:"media,omitempty"`
 }
 
 // Request supplies the messages and options for one generation. Messages must be nonempty.
@@ -104,7 +65,7 @@ type Response struct {
 }
 
 // GenerateService binds the input and output types of the Agent text generation service.
-var GenerateService = rpc.JSON[Request, Response](AgentTarget + "/" + ServiceName)
+var GenerateService = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 
 // Delta carries a text chunk with a sequence number starting at zero for each request.
 type Delta struct {
@@ -114,7 +75,7 @@ type Delta struct {
 }
 
 // GenerateStreamService binds the input, delta and result types of streaming text generation.
-var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](AgentTarget + "/" + ServiceName + ".stream")
+var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](ai.AgentTarget + "/" + ServiceName + ".stream")
 
 // Validate checks the message count, roles and output token limit.
 //
@@ -123,6 +84,10 @@ var GenerateStreamService = rpc.StreamJSON[Request, Delta, Response](AgentTarget
 // At least one message is required. Roles must be RoleUser or RoleAssistant and
 // MaxOutputTokens must be nonnegative. Each attachment requires a token and MIME type.
 // Any violation returns [errcode.InvalidArgument].
+//
+// See [Generate text].
+//
+// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 func Validate(req Request) error {
 	if len(req.Messages) == 0 {
 		return errcode.InvalidArgument.New("messages must not be empty")
@@ -158,7 +123,7 @@ func grantMedia(ctx context.Context, messages []Message) ([]Message, error) {
 		}
 		result[i].Media = slices.Clone(msg.Media)
 		for j, part := range msg.Media {
-			token, err := media.Grant(ctx, part.Token, AgentTarget)
+			token, err := media.Grant(ctx, part.Token, ai.AgentTarget)
 			if err != nil {
 				return nil, fmt.Errorf("grant message %d media %d: %w", i, j, err)
 			}
@@ -223,6 +188,10 @@ func Generate(ctx context.Context, req Request) (Response, error) {
 // only the chunks accepted by onDelta. If the stream call succeeds but its
 // final Text differs from those chunks, GenerateStream preserves the service
 // response and returns [errcode.Internal].
+//
+// See [Generate text].
+//
+// [Generate text]: https://alonabot.github.io/en/docs/advanced/llm#generate-text
 func GenerateStream(ctx context.Context, req Request, onDelta func(Delta) error) (Response, error) {
 	if err := Validate(req); err != nil {
 		return Response{}, err

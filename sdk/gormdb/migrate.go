@@ -63,7 +63,7 @@ func Migrate(p *sdk.Plugin, fn func(context.Context, *gorm.DB) error) {
 		if err := fn(ctx, db); err != nil {
 			return nil, err
 		}
-		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_SELF, SelfMigrateCompleted: true}, nil
+		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_SELF}, nil
 	}})
 }
 
@@ -86,10 +86,9 @@ func Migrations(p *sdk.Plugin, list []Migration) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := runVersioned(ctx, db, list); err != nil {
+		if err := runVersioned(ctx, db, list); err != nil {
 			return nil, err
 		}
-		ids, err := appliedMigrations(ctx, db)
-		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED, CompletedMigrationIds: ids}, err
+		return &pb.MigrationState{Mode: pb.MigrationMode_MIGRATION_MODE_VERSIONED}, nil
 	}})
 }

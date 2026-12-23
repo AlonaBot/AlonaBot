@@ -21,7 +21,7 @@ type PermissionDeclaration = permission.Declaration
 // Descriptor describes the capabilities and platform definitions an adapter registers with Core.
 type Descriptor struct {
 	AdapterID    string
-	Formats      []message.MessageFormat   // Support declared for standard formats. An omitted format is reported as unknown by format queries.
+	Formats      []message.Format          // Support declared for standard formats. An omitted format is reported as unknown by format queries.
 	Combinations []message.CombinationRule // Rules advertised to callers. The adapter enforces them in its preflight and send paths.
 	Capabilities []message.Capability
 	Extensions   []ExtensionDeclaration

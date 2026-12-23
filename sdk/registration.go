@@ -31,7 +31,7 @@ type toolDeclaration struct {
 
 // toolRoute binds a frozen tool descriptor and handler to its subplugin.
 type toolRoute struct {
-	visibleWhen VisibilityCheck
+	visibleWhen Check
 	SubID       string
 	Descriptor  *pb.RouteDescriptor
 	// Invoke calls finish as the user's handler returns, before encoding its output.

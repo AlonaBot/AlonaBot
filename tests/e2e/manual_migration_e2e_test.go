@@ -74,12 +74,12 @@ func TestManualMigrationApproval(t *testing.T) {
 			t.Fatalf("maintenance published HTTP: %d %s", status, body)
 		}
 	}
-	checkBoot := func(reason string, approved bool, generation string) manualBootstrap {
+	checkBoot := func(reason string, generation string) manualBootstrap {
 		t.Helper()
 		boots := manualBootstraps(t, pluginDir)
 		boot := boots[len(boots)-1]
-		if boot.Reason != reason || boot.Approved != approved || boot.Generation != generation || !filepath.IsAbs(boot.Path) || filepath.Base(filepath.Dir(boot.Path)) != generation {
-			t.Fatalf("Bootstrap: %+v, want %s/%t/%s", boot, reason, approved, generation)
+		if boot.Reason != reason || boot.Generation != generation || !filepath.IsAbs(boot.Path) || filepath.Base(filepath.Dir(boot.Path)) != generation {
+			t.Fatalf("Bootstrap: %+v, want %s/%s", boot, reason, generation)
 		}
 		return boot
 	}
@@ -91,13 +91,13 @@ func TestManualMigrationApproval(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pluginDir, "config.json"), []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	initial := checkBoot("ACTIVATION_REASON_FIRST_INSTALL", false, first)
+	initial := checkBoot("ACTIVATION_REASON_FIRST_INSTALL", first)
 	if status, body := fixtureHTTP(t, c, dir, http.MethodGet, "/plugins/recovery/value"); status != 200 || string(body) != "active" {
 		t.Fatalf("active HTTP route: %d %s", status, body)
 	}
 	before := effects()
 	call("restart", "recovery")
-	resumed := checkBoot("ACTIVATION_REASON_RESUME", false, first)
+	resumed := checkBoot("ACTIVATION_REASON_RESUME", first)
 	if initial.Session == resumed.Session || effects() != before {
 		t.Fatal("restart reused Session or reran migration")
 	}
@@ -115,19 +115,19 @@ func TestManualMigrationApproval(t *testing.T) {
 	if second == first {
 		t.Fatal("maintenance reload reused generation")
 	}
-	approved := checkBoot("ACTIVATION_REASON_RELOAD", true, second)
+	approved := checkBoot("ACTIVATION_REASON_RELOAD", second)
 	if approved.Session == resumed.Session || approved.Path == resumed.Path || len(strings.Fields(effects())) != 2 {
 		t.Fatal("maintenance did not isolate Session/Generation/DB or run exactly one migration")
 	}
 	checkStopped(second)
 	reject("NEEDS_MANUAL_MIGRATION: disable the component", "rollback", "recovery", first, "--yes")
 	call("enable", "recovery")
-	checkBoot("ACTIVATION_REASON_RESUME", false, second)
+	checkBoot("ACTIVATION_REASON_RESUME", second)
 	before = effects()
 	stopTestCore(t, c)
 	c = start()
 	c.waitActivation("recovery")
-	checkBoot("ACTIVATION_REASON_RESUME", false, second)
+	checkBoot("ACTIVATION_REASON_RESUME", second)
 	if effects() != before {
 		t.Fatal("Core restart reran migration")
 	}
@@ -137,7 +137,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	if updated.Version != "2.0.0" || updated.Active == second {
 		t.Fatalf("maintenance update: %+v", updated)
 	}
-	checkBoot("ACTIVATION_REASON_UPDATE", true, updated.Active)
+	checkBoot("ACTIVATION_REASON_UPDATE", updated.Active)
 	checkStopped(updated.Active)
 	reject("confirmation required", "rollback", "recovery", first, "--manual-migration-approved")
 	call("rollback", "recovery", first, "--yes", "--manual-migration-approved")
@@ -145,7 +145,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	if rolled.Version != "1.0.0" || rolled.Active == first || rolled.Active == updated.Active {
 		t.Fatalf("maintenance rollback: %+v", rolled)
 	}
-	checkBoot("ACTIVATION_REASON_ROLLBACK", true, rolled.Active)
+	checkBoot("ACTIVATION_REASON_ROLLBACK", rolled.Active)
 	checkStopped(rolled.Active)
 
 	// 3. 迁移和激活失败均保留真实外部副作用，提交点决定旧/新 Active，重启保持停机。
@@ -178,7 +178,7 @@ func TestManualMigrationApproval(t *testing.T) {
 			t.Fatal(err)
 		}
 		call("enable", "recovery")
-		checkBoot("ACTIVATION_REASON_RESUME", false, active)
+		checkBoot("ACTIVATION_REASON_RESUME", active)
 		if effects() != before {
 			t.Fatal("explicit resume reran failed migration")
 		}
@@ -229,7 +229,7 @@ func TestManualMigrationApproval(t *testing.T) {
 				operation = record
 			}
 		}
-		if operation.WasEnabled || operation.WasRunning || operation.Phase != phase || hex.EncodeToString(operation.SessionID) != boot.Session || operation.DatabasePath != boot.Path || !boot.Approved {
+		if operation.WasEnabled || operation.WasRunning || operation.Phase != phase || hex.EncodeToString(operation.SessionID) != boot.Session || operation.DatabasePath != boot.Path {
 			t.Fatalf("candidate identity: %+v, Bootstrap %+v", operation, boot)
 		}
 		if err := st.Close(); err != nil {
@@ -271,7 +271,7 @@ func TestManualMigrationApproval(t *testing.T) {
 	reject("disabled external component", "reload", "recovery", "--manual-migration-approved")
 	call("reload", "recovery")
 	managed = findPackage(t, c, dir, "recovery")
-	checkBoot("ACTIVATION_REASON_RELOAD", false, managed.Active)
+	checkBoot("ACTIVATION_REASON_RELOAD", managed.Active)
 	if !managed.Enabled || managed.State != "Activated" {
 		t.Fatalf("ordinary managed candidate: %+v", managed)
 	}
@@ -280,7 +280,6 @@ func TestManualMigrationApproval(t *testing.T) {
 
 type manualBootstrap struct {
 	Session, Generation, Reason, Path string
-	Approved                          bool
 }
 
 // manualBootstraps 从插件目录的审计文件读取所有迁移启动参数。
@@ -321,7 +320,7 @@ func buildManualMigrationPlugin(t *testing.T, dir string) string {
 	}
 	source := strings.Replace(string(raw), marker, `file, openErr := os.OpenFile("bootstraps", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 if openErr != nil { return nil, openErr }
-writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToString(sid), "Generation": boot.GetGenerationId(), "Reason": boot.GetDatabaseDescriptor().GetActivationReason().String(), "Approved": boot.GetDatabaseDescriptor().GetManualMigrationApproved(), "Path": boot.GetDatabaseDescriptor().GetSqlitePath()})
+writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToString(sid), "Generation": boot.GetGenerationId(), "Reason": boot.GetDatabaseDescriptor().GetActivationReason().String(), "Path": boot.GetDatabaseDescriptor().GetSqlitePath()})
 if err := errors.Join(writeErr, file.Close()); err != nil { return nil, err }
 `+marker, 1)
 	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"", 1)

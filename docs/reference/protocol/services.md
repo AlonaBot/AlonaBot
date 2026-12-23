@@ -92,7 +92,7 @@ RPCContext.Continue(func(*ContinuationContext) error) error
 - 定时任务等没有真实入站事件的调用，`actor` 与 `default_target` 为空，延续照常登记。工具仍按访问策略、Actor 权限与确认条件检查，需要用户权限或交互确认的工具会被拒绝；回调不能回复默认会话，也不能 `Wait`。
 - 延续与事件 Handler 的延续共用 `CONTINUATION_MAX` 名额与 `CONTINUATION_TIMEOUT` 期限，延续内不能再次请求延续。
 - Core 在登记响应 `ContinuationStartResponse.timeout_ms` 中返回取整毫秒的 `CONTINUATION_TIMEOUT`。原 Handler 期限加上这段时长是两端共用的保留截止时刻：Core 的延续执行期限不晚于该时刻；重发因预算不足等原因没有送达时，SDK 过了该时刻就丢弃登记的回调，Session 结束时也一并清空。事件与服务延续相同。
-- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `agent.RunTurn`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
+- 同步 RPC 仍把结果交给调用方，由调用方发送受理回执。约定异步交付的服务（例如 `turn.Run`）可以由延续发送最终消息；双方需约定谁发送最终消息，避免重复回复。
 
 ## 通用流式服务
 
@@ -128,7 +128,7 @@ Core 广告服务发现、角色别名授权、重入和流式传输四项 capab
 
 流式调用和发现缺能力返回 `Unsupported`；声明角色授权、重入或流式服务的插件在激活前同样明确返回 `Unsupported`。
 
-普通 `agent.run` 与 Goal 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 复用已存在的生成服务。
+`agent.run` 与 `agent.turn.*` 调用沿用真实服务查找的错误，服务缺失为 `NotFound`；当前 Agent 角色不可用时保留原有 `Unavailable`。完整 `llm.Generate` 调用 `@agent/ai.generate`。
 
 ## 协议字段
 

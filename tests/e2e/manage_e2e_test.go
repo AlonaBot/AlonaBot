@@ -1628,7 +1628,7 @@ func New() *sdk.Plugin {
  p:=sdk.NewPlugin()
  var mu sync.Mutex
  var hooks []message.Chain
- p.BeforeSend().ID("observe").Handle(func(_ *sdk.BeforeSendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
+ p.BeforeSend().ID("observe").Handle(func(_ *sdk.SendContext,_ string,m message.Chain)(message.Chain,error){mu.Lock();hooks=append(hooks,m);mu.Unlock();return nil,nil})
  p.HTTP(http.MethodGet, "/reply-hooks").Handle(http.HandlerFunc(func(w http.ResponseWriter,_ *http.Request){mu.Lock();defer mu.Unlock();if err:=json.NewEncoder(w).Encode(hooks);err!=nil{slog.Error("write hooks","error",err)}}))
  p.Command("reply").Handle(func(c *sdk.CommandContext)(message.Content,error){
   result,err:=c.Send(message.Text("manual"),send.Options{ReplyConfig:true});if err!=nil{return nil,err}

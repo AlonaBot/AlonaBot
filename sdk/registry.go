@@ -20,7 +20,7 @@ type UserID string
 
 // command holds a command after registration has been collected.
 type command struct {
-	availableWhen func(*AvailabilityContext) (bool, error)
+	availableWhen Check
 	Path          []string       // case-sensitive full path, including group prefixes
 	Aliases       [][]string     // absolute alias paths, without group prefixes
 	Priority      int32          // lower values run first; defaults to zero
@@ -123,7 +123,7 @@ func (r *CommandGroup) owner() *CommandGroup {
 //
 // The handler determines the command parameters. Run reports invalid paths
 // and signatures when collecting the registration.
-func (r *CommandGroup) Command(path ...string) *CommandBuilder {
+func (r *CommandGroup) Command(path ...string) *commandRoute[*CommandContext] {
 	return newCommandRoute[*CommandContext](r.start(command{Path: append(slices.Clone(r.prefix), path...), spec: &pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_PATH}}, len(path) == 0))
 }
 
@@ -374,8 +374,8 @@ func defaultCommandRouteID(spec *pb.CommandSpec) string {
 }
 
 // invalidCommand returns an InvalidArgument error for the registration failure.
-func invalidCommand(format string, args ...any) *Error {
-	return &Error{Code: errcode.InvalidArgument, Message: fmt.Sprintf(format, args...)}
+func invalidCommand(format string, args ...any) *errcode.Error {
+	return &errcode.Error{Code: errcode.InvalidArgument, Message: fmt.Sprintf(format, args...)}
 }
 
 // add records a validated command only if its route ID, path and aliases are available.
@@ -431,15 +431,11 @@ type schedule struct {
 	Handler  func(*TaskContext) error // runs on each trigger
 }
 
-// IntervalBuilder registers a job triggered at a fixed interval.
-type IntervalBuilder struct{ *scheduleBuilder }
+// intervalBuilder registers a job triggered at a fixed interval.
+type intervalBuilder struct{ *scheduleBuilder }
 
-var _ Builder[func(*TaskContext) error] = (*IntervalBuilder)(nil)
-
-// CronBuilder registers a job triggered by a five-field cron expression.
-type CronBuilder struct{ *scheduleBuilder }
-
-var _ Builder[func(*TaskContext) error] = (*CronBuilder)(nil)
+// cronBuilder registers a job triggered by a five-field cron expression.
+type cronBuilder struct{ *scheduleBuilder }
 
 // scheduleBuilder holds registration and validation state for interval and cron jobs.
 type scheduleBuilder struct {
@@ -456,7 +452,7 @@ type scheduleBuilder struct {
 //		slog.Info("The morning task started.")
 //		return nil
 //	})
-func (b *CronBuilder) Timezone(name string) *CronBuilder {
+func (b *cronBuilder) Timezone(name string) *cronBuilder {
 	b.registry.plugin.checkRegistration()
 	if b.handles != 0 {
 		b.afterHandle = true

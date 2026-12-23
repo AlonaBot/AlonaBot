@@ -231,7 +231,7 @@ func waitLifecycleFile(path string) error {
 // 缩短的阶段预算与停止预算。
 var (
 	fastLimits = host.Limits{Handshake: 2 * time.Second, Config: 2 * time.Second, Migration: 2 * time.Second,
-		OnStart: 2 * time.Second, OnReady: 2 * time.Second, StopTotal: time.Second,
+		OnStart: 2 * time.Second, OnReady: 2 * time.Second,
 		SessionMaxInflight: tune.Defaults().SessionMaxInflight, SessionMaxPayload: tune.Defaults().SessionMaxPayload, RequestTimeout: tune.Defaults().RequestTimeout}
 	fastStop = host.StopTiming{Drain: 200 * time.Millisecond, Total: 800 * time.Millisecond, OnStopAt: 400 * time.Millisecond}
 )

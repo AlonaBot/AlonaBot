@@ -191,5 +191,3 @@ func (b *streamBuilder[In, Delta, Out]) Handle(handler streamHandler[In, Delta, 
 		})
 	}
 }
-
-var _ Builder[streamHandler[int, int, int]] = (*streamBuilder[int, int, int])(nil)

@@ -15,19 +15,19 @@ var (
 	// Anyone imposes no actor permission requirement.
 	Anyone Permission
 	// User requires a trusted actor.
-	User = PermissionName("user")
+	User = Named("user")
 	// Admin requires Core administrator permission.
-	Admin = PermissionName("admin")
+	Admin = Named("admin")
 	// ChatAdmin requires the platform to identify the user as a chat administrator. Telegram and OneBot 11 support it.
-	ChatAdmin = PermissionName("chat_admin")
+	ChatAdmin = Named("chat_admin")
 )
 
-// PermissionName accepts a single permission by its name.
+// Named accepts a single permission by its name.
 //
-//	moderator := permission.PermissionName("example.moderator")
+//	moderator := permission.Named("example.moderator")
 //
 // Registration rejects invalid names.
-func PermissionName(name string) Permission { return Permission{names: []string{name}} }
+func Named(name string) Permission { return Permission{names: []string{name}} }
 
 // Or returns the union of the permission names as a sorted set.
 //

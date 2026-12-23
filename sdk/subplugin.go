@@ -20,11 +20,6 @@ type SubPlugin struct {
 	usesConfig bool // set during registration to require a matching schema object
 }
 
-var (
-	_ Router = (*SubPlugin)(nil)
-	_ Scope  = (*SubPlugin)(nil)
-)
-
 // Sub groups related registrations under a subplugin ID.
 //
 // Keep registrations for one feature together.
@@ -34,7 +29,7 @@ var (
 //
 // Set an actor permission shared by the feature's commands and buttons.
 //
-//	resolveReport := button.Button[string]("resolve-report")
+//	resolveReport := button.New[string]("resolve-report")
 //	moderation := p.Sub("moderation").Permission(permission.ChatAdmin)
 //	moderation.Command("review").Handle(func(c *sdk.CommandContext) error {
 //		return c.Reply("No pending reports.")
@@ -60,7 +55,7 @@ func (p *Plugin) Sub(id string) *SubPlugin {
 
 // Permission sets the default for commands, text matches, Raw, and buttons, including their continuations.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	sub := p.Sub("notes").Permission(permission.Admin)
 //	sub.OnButton(action).Handle(func(c *sdk.ButtonContext, id string) error { return c.Reply(id) })
 //
@@ -172,7 +167,9 @@ func (r *SubPlugin) Group(name string) *CommandGroup { return r.scope.commands.G
 // when collecting the registration.
 //
 // See [Plugin.Command] for more examples.
-func (r *SubPlugin) Command(path ...string) *CommandBuilder { return r.scope.commands.Command(path...) }
+func (r *SubPlugin) Command(path ...string) *commandRoute[*CommandContext] {
+	return r.scope.commands.Command(path...)
+}
 
 // Regex starts registering a match for a Go regular expression.
 //
@@ -183,7 +180,7 @@ func (r *SubPlugin) Command(path ...string) *CommandBuilder { return r.scope.com
 // Run rejects an invalid expression.
 //
 // See [Plugin.Regex] for more examples.
-func (r *SubPlugin) Regex(expr string) *RegexBuilder {
+func (r *SubPlugin) Regex(expr string) *regexRoute {
 	return r.scope.regex(expr)
 }
 
@@ -196,7 +193,7 @@ func (r *SubPlugin) Regex(expr string) *RegexBuilder {
 // Run requires at least one nonempty pattern.
 //
 // See [Plugin.Keyword] for more examples.
-func (r *SubPlugin) Keyword(patterns ...string) *TextBuilder {
+func (r *SubPlugin) Keyword(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.keyword(patterns...)
 }
 
@@ -209,7 +206,7 @@ func (r *SubPlugin) Keyword(patterns ...string) *TextBuilder {
 // Pattern requirements match [SubPlugin.Keyword].
 //
 // See [Plugin.StartsWith] for more examples.
-func (r *SubPlugin) StartsWith(patterns ...string) *TextBuilder {
+func (r *SubPlugin) StartsWith(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.startsWith(patterns...)
 }
 
@@ -222,7 +219,7 @@ func (r *SubPlugin) StartsWith(patterns ...string) *TextBuilder {
 // Pattern requirements match [SubPlugin.Keyword].
 //
 // See [Plugin.EndsWith] for more examples.
-func (r *SubPlugin) EndsWith(patterns ...string) *TextBuilder {
+func (r *SubPlugin) EndsWith(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.endsWith(patterns...)
 }
 
@@ -235,7 +232,7 @@ func (r *SubPlugin) EndsWith(patterns ...string) *TextBuilder {
 // Pattern requirements match [SubPlugin.Keyword].
 //
 // See [Plugin.FullMatch] for more examples.
-func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
+func (r *SubPlugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.fullMatch(patterns...)
 }
 
@@ -247,18 +244,18 @@ func (r *SubPlugin) FullMatch(patterns ...string) *TextBuilder {
 //	})
 //
 // See [Plugin.Raw] for more examples.
-func (r *SubPlugin) Raw() *RawBuilder { return r.scope.raw() }
+func (r *SubPlugin) Raw() *rawRoute[*MessageContext] { return r.scope.raw() }
 
 // On registers a typed conversation event in this subplugin. See [Plugin.On].
 //
 //	sub.On(event.MemberJoined).Handle(func(c *sdk.EventContext, e *message.MemberPayload) error {
 //		return c.Reply("Welcome " + e.MemberExternalUserID)
 //	})
-func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
+func (r *SubPlugin) On[P any](event eventSubscriber[P]) *conversationEventBuilder[*EventContext, P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }
 
-// Every returns an [IntervalBuilder] for a job with a fixed interval.
+// Every registers a job with a fixed interval.
 //
 //	sub.Every("refresh", time.Hour).Handle(func(c *sdk.TaskContext) error {
 //		slog.Info("refresh started")
@@ -268,11 +265,11 @@ func (r *SubPlugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 // The job ID must be unique within the plugin, and d must be at least one second.
 //
 // See [Plugin.Every] for more examples.
-func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
+func (r *SubPlugin) Every(jobID string, d time.Duration) *intervalBuilder {
 	return r.scope.every(jobID, d)
 }
 
-// Cron returns a [CronBuilder] for a job with a five-field cron expression.
+// Cron registers a job with a five-field cron expression.
 //
 //	sub.Cron("digest", "0 9 * * *").Timezone("Asia/Shanghai").Handle(func(c *sdk.TaskContext) error {
 //		slog.Info("digest started")
@@ -282,6 +279,6 @@ func (r *SubPlugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 // The job ID must be unique within the plugin. The default time zone is UTC.
 //
 // See [Plugin.Cron] for more examples.
-func (r *SubPlugin) Cron(jobID, expr string) *CronBuilder {
+func (r *SubPlugin) Cron(jobID, expr string) *cronBuilder {
 	return r.scope.cron(jobID, expr)
 }

@@ -23,7 +23,7 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 |---|---|
 | `Message.Role llm.Role` | `user` 或 `assistant` |
 | `Message.Text string` | 完整文本 |
-| `Message.Media []llm.MediaPart` | 按切片顺序放在同一条消息的文本之前；需要穿插说明时拆成多条消息 |
+| `Message.Media []ai.MediaPart` | 按切片顺序放在同一条消息的文本之前；需要穿插说明时拆成多条消息 |
 
 ### `Request`
 
@@ -38,7 +38,7 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 
 | 类型／字段 | 参数规格 |
 |---|---|
-| `Response.Text string` | 改写后的完整文本 |
+| `Response.Text string` | 模型返回的完整文本 |
 | `Response.Model string` | 实际使用的模型配置名 |
 | `Response.StopReason string` | 规范化停止原因；未知原因保留原值 |
 | `Response.InputTokens *int` | 缺失表示 Provider 未提供；指针保留实际零值 |
@@ -50,18 +50,18 @@ agent.RunStream(ctx, req RunRequest, onEvent func(RunEvent) error) (RunResult, e
 |---|---|
 | `Delta.RequestID string` | Agent 分配的模型请求标识 |
 | `Delta.Sequence uint64` | 当前请求内从 `0` 开始的交付序号 |
-| `Delta.Text string` | 经过流式钩子处理的文本增量 |
+| `Delta.Text string` | 模型返回的文本增量 |
 
 流式成功时，`Response.Text` 等于所有成功交付增量的拼接。中途失败时返回已确认的部分结果和错误。
 
 ## 媒体输入
 
-每个 `llm.MediaPart` 都要求 `Token` 和 `MIME` 非空，否则 SDK 在授权前返回 `InvalidArgument`。`Size` 以字节计，`Filename` 可选。入站图片可直接取片段的 `Source.Incoming`：
+每个 `ai.MediaPart` 都要求 `Token` 和 `MIME` 非空，否则 SDK 在授权前返回 `InvalidArgument`。`Size` 以字节计，`Filename` 可选。入站图片可直接取片段的 `Source.Incoming`：
 
 ```go
 ref := image.Source.Incoming
-part := llm.MediaPart{Token: ref.Token, MIME: ref.MIME, Size: ref.Size}
-req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Media: []llm.MediaPart{part}, Text: "描述这张图片。"}}}
+part := ai.MediaPart{Token: ref.Token, MIME: ref.MIME, Size: ref.Size}
+req := llm.Request{Messages: []llm.Message{{Role: llm.RoleUser, Media: []ai.MediaPart{part}, Text: "描述这张图片。"}}}
 response, err := llm.Generate(c, req)
 ```
 
@@ -74,7 +74,7 @@ if err != nil {
 }
 response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{
     Role: llm.RoleUser, Text: "Summarize this document.",
-    Media: []llm.MediaPart{{Token: ref.Token, MIME: ref.MIME, Size: ref.Size, Filename: "report.pdf"}},
+    Media: []ai.MediaPart{{Token: ref.Token, MIME: ref.MIME, Size: ref.Size, Filename: "report.pdf"}},
 }}})
 ```
 
@@ -95,7 +95,7 @@ response, err := llm.Generate(c, llm.Request{Messages: []llm.Message{{
 | 字段 | 参数规格 |
 |---|---|
 | `Input llm.Request` | 初始输入、系统提示词、模型和输出 token 配置 |
-| `Tools *ToolSelection` | `nil` 使用当前调用可用的工具目录 |
+| `Tools *ToolSelection` | `nil` 使用开放给 Agent 的工具 |
 | `Tools.Names []string` | 非 nil 的选择对象表示仅使用这些完整工具标识；空列表关闭工具 |
 
 Run 的工作上下文保存在当前版本调用内。聊天历史的读取与持久化由 Agent 的对话入口负责；SDK 服务调用本身返回执行结果。
@@ -125,7 +125,7 @@ ToolCall 的 Name 是完整目标，CallID 是 Provider 工具调用标识，Arg
 `RunEvent` 包含 `RunID`、`RequestID`、序号和事件类型，支持：
 
 - `TextDelta`：文本增量。
-- `ToolStarted`：经过钩子处理、即将执行的工具调用。
+- `ToolStarted`：即将执行的工具调用。
 - `ToolFinished`：工具实际结果及错误。
 
 工具参数以完整 JSON 对象交付。Provider 私有的 replay 数据由 Agent 保留并原样回传。

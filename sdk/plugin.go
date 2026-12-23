@@ -93,11 +93,6 @@ type Plugin struct {
 	errs            []error
 }
 
-var (
-	_ Router = (*Plugin)(nil)
-	_ Scope  = (*Plugin)(nil)
-)
-
 type pluginScope struct {
 	plugin   *Plugin
 	subID    string
@@ -386,46 +381,46 @@ func (p *Plugin) OnConfigChanged(fn func(context.Context, config.Change) error) 
 }
 
 // every starts an interval job and records the subplugin that owns it.
-func (r *pluginScope) every(jobID string, d time.Duration) *IntervalBuilder {
-	b := &IntervalBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Interval: d}, true)}
+func (r *pluginScope) every(jobID string, d time.Duration) *intervalBuilder {
+	b := &intervalBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Interval: d}, true)}
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
 // cron starts a cron job and records the subplugin that owns it.
-func (r *pluginScope) cron(jobID, expr string) *CronBuilder {
-	b := &CronBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Cron: expr}, false)}
+func (r *pluginScope) cron(jobID, expr string) *cronBuilder {
+	b := &cronBuilder{r.plugin.schedules.start(schedule{JobID: jobID, Cron: expr}, false)}
 	r.plugin.jobSubPlugins[jobID] = r.subID
 	return b
 }
 
 // regex starts a regular expression route in this scope.
-func (r *pluginScope) regex(expr string) *RegexBuilder {
+func (r *pluginScope) regex(expr string) *regexRoute {
 	return newRegexRoute(r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_REGEX, Regex: expr}))
 }
 
 // keyword starts a substring match in this scope.
-func (r *pluginScope) keyword(patterns ...string) *TextBuilder {
+func (r *pluginScope) keyword(patterns ...string) *textRoute[*MessageContext] {
 	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_KEYWORD, Patterns: slices.Clone(patterns)}))
 }
 
 // startsWith starts a prefix match in this scope.
-func (r *pluginScope) startsWith(patterns ...string) *TextBuilder {
+func (r *pluginScope) startsWith(patterns ...string) *textRoute[*MessageContext] {
 	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_STARTSWITH, Patterns: slices.Clone(patterns)}))
 }
 
 // endsWith starts a suffix match in this scope.
-func (r *pluginScope) endsWith(patterns ...string) *TextBuilder {
+func (r *pluginScope) endsWith(patterns ...string) *textRoute[*MessageContext] {
 	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_ENDSWITH, Patterns: slices.Clone(patterns)}))
 }
 
 // fullMatch starts a full text match in this scope.
-func (r *pluginScope) fullMatch(patterns ...string) *TextBuilder {
+func (r *pluginScope) fullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return newTextRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_FULLMATCH, Patterns: slices.Clone(patterns)}))
 }
 
 // raw starts a catch-all route in this scope.
-func (r *pluginScope) raw() *RawBuilder {
+func (r *pluginScope) raw() *rawRoute[*MessageContext] {
 	return newRawRoute[*MessageContext](r.commands.text(&pb.CommandSpec{Match: pb.CommandMatch_COMMAND_MATCH_RAW}))
 }
 
@@ -509,7 +504,9 @@ func (r *Plugin) Group(name string) *CommandGroup { return r.scope.commands.Grou
 // [Argument binding] for the supported types.
 //
 // [Argument binding]: https://alonabot.github.io/en/docs/tutorial/commands#argument-binding
-func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.commands.Command(path...) }
+func (r *Plugin) Command(path ...string) *commandRoute[*CommandContext] {
+	return r.scope.commands.Command(path...)
+}
 
 // Regex starts registering a handler for messages whose text matches expr, in the
 // syntax of package [regexp].
@@ -538,7 +535,7 @@ func (r *Plugin) Command(path ...string) *CommandBuilder { return r.scope.comman
 // See [Regular expressions].
 //
 // [Regular expressions]: https://alonabot.github.io/en/docs/advanced/matching#match-content
-func (r *Plugin) Regex(expr string) *RegexBuilder {
+func (r *Plugin) Regex(expr string) *regexRoute {
 	return r.scope.regex(expr)
 }
 
@@ -564,7 +561,7 @@ func (r *Plugin) Regex(expr string) *RegexBuilder {
 // See [Match content].
 //
 // [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
-func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
+func (r *Plugin) Keyword(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.keyword(patterns...)
 }
 
@@ -578,7 +575,7 @@ func (r *Plugin) Keyword(patterns ...string) *TextBuilder {
 // See [Match content].
 //
 // [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
-func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
+func (r *Plugin) StartsWith(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.startsWith(patterns...)
 }
 
@@ -594,7 +591,7 @@ func (r *Plugin) StartsWith(patterns ...string) *TextBuilder {
 // See [Match content].
 //
 // [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
-func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
+func (r *Plugin) EndsWith(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.endsWith(patterns...)
 }
 
@@ -610,7 +607,7 @@ func (r *Plugin) EndsWith(patterns ...string) *TextBuilder {
 // See [Match content].
 //
 // [Match content]: https://alonabot.github.io/en/docs/advanced/matching#match-content
-func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
+func (r *Plugin) FullMatch(patterns ...string) *textRoute[*MessageContext] {
 	return r.scope.fullMatch(patterns...)
 }
 
@@ -637,7 +634,7 @@ func (r *Plugin) FullMatch(patterns ...string) *TextBuilder {
 // See [Handle every message].
 //
 // [Handle every message]: https://alonabot.github.io/en/docs/advanced/matching#handle-every-message
-func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
+func (r *Plugin) Raw() *rawRoute[*MessageContext] { return r.scope.raw() }
 
 // On starts registering a handler for a platform event, such as a new member or an
 // edited message. Package event defines the standard event types.
@@ -664,7 +661,7 @@ func (r *Plugin) Raw() *RawBuilder { return r.scope.raw() }
 // See [Other events].
 //
 // [Other events]: https://alonabot.github.io/en/docs/advanced/matching#chat-and-account-events
-func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
+func (r *Plugin) On[P any](event eventSubscriber[P]) *conversationEventBuilder[*EventContext, P] {
 	return newConversationEventBuilder[*EventContext, P](r.scope.on("", event))
 }
 
@@ -680,7 +677,7 @@ func (r *Plugin) On[P any](event eventSubscriber[P]) *EventBuilder[P] {
 // See [Fixed tasks].
 //
 // [Fixed tasks]: https://alonabot.github.io/en/docs/advanced/schedule#fixed-tasks
-func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
+func (r *Plugin) Every(jobID string, d time.Duration) *intervalBuilder {
 	return r.scope.every(jobID, d)
 }
 
@@ -702,14 +699,14 @@ func (r *Plugin) Every(jobID string, d time.Duration) *IntervalBuilder {
 //
 // jobID identifies the job and must be unique within the plugin. expr has five
 // fields: minute, hour, day of month, month and day of week. Times are in UTC unless
-// [CronBuilder.Timezone] sets another zone.
+// Timezone on the returned builder sets another zone.
 //
 // A run is skipped while the previous one is still active, and runs missed while the
 // plugin was stopped are not made up. A job has no current chat, so it sends with
 // SendTo. See [Fixed tasks].
 //
 // [Fixed tasks]: https://alonabot.github.io/en/docs/advanced/schedule#fixed-tasks
-func (r *Plugin) Cron(jobID, expr string) *CronBuilder {
+func (r *Plugin) Cron(jobID, expr string) *cronBuilder {
 	return r.scope.cron(jobID, expr)
 }
 

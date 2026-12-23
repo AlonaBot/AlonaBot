@@ -2,6 +2,8 @@
 
 package remote_test
 
+import menuapi "github.com/AlonaBot/AlonaBot/sdk/command/menu"
+
 import (
 	"bufio"
 	"bytes"
@@ -423,10 +425,10 @@ func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 		r.Support(message.StandardText.Key(), sdkadapter.FormatPolicy{TextLimit: streamCapabilities()[0].TextLimit})
 	}
 	if strings.HasPrefix(os.Getenv(helperEnv), "actions") {
-		r.Actions(loopEcho.HandleResult(func(i I, ctx context.Context, target sdkadapter.ChatTarget, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+		r.Actions(loopEcho.HandleResult(func(i I, ctx context.Context, target sdkadapter.ChatTarget, p loopActionParams) (*action.Result[loopActionResult], error) {
 			return loopCall(i, ctx, target.SID, loopEcho.Definition, p)
 		}),
-			loopAccount.HandleResult(func(i I, ctx context.Context, p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], error) {
+			loopAccount.HandleResult(func(i I, ctx context.Context, p loopActionParams) (*action.Result[loopActionResult], error) {
 				return loopCall(i, ctx, "", loopAccount.Definition, p)
 			}))
 	}
@@ -434,7 +436,7 @@ func (*loopAdapter[I]) Registry() *sdkadapter.Registry[I] {
 }
 
 // loopCall 通过共享动作定义编码参数，再调用测试实例并保留平台 JSON 与安全错误。
-func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.Definition[loopActionParams, loopActionResult], p loopActionParams) (*sdkadapter.ActionResult[loopActionResult], *errcode.Error) {
+func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.Definition[loopActionParams, loopActionResult], p loopActionParams) (*action.Result[loopActionResult], *errcode.Error) {
 	raw, err := d.EncodeParams(p)
 	if err != nil {
 		return nil, errcode.InvalidArgument.New(err.Error())
@@ -442,7 +444,7 @@ func loopCall(i loopPlatformInstance, ctx context.Context, to string, d action.D
 	result, safe := i.(interface {
 		Action(context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
 	}).Action(ctx, to, d.Declaration().Name(), 1, raw)
-	return &sdkadapter.ActionResult[loopActionResult]{Raw: result}, safe
+	return &action.Result[loopActionResult]{Raw: result}, safe
 }
 
 // expectedDescriptor 构造用于比对的平台注册声明，包含权限关系和扩展事件 Schema。
@@ -514,7 +516,7 @@ type editingLoop struct{ *loopInstance }
 type commandLoop struct{ *loopInstance }
 
 // ReadPlatformFile 按账号取件许可读取固定文件，平台拒绝先于读计数。
-func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
+func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, offset uint64, length uint32) (data []byte, next uint64, eof bool, err error) {
 	if !i.mediaReadable {
 		return nil, 0, false, errcode.Unsupported.New("platform account does not support reads")
 	}
@@ -522,12 +524,12 @@ func (i *mediaLoopInstance) ReadPlatformFile(_ context.Context, fileID string, o
 	i.mediaReads++
 	i.mu.Unlock()
 	if fileID != "platform-file" {
-		return nil, 0, false, &sdk.Error{Code: errcode.NotFound, Message: "platform file not found"}
+		return nil, 0, false, &errcode.Error{Code: errcode.NotFound, Message: "platform file not found"}
 	}
 	// content 固定媒体字节，使测试能比较消费后的结果是否完整。
 	const content = "image bytes"
 	if offset > uint64(len(content)) {
-		return nil, 0, false, &sdk.Error{Code: errcode.InvalidArgument, Message: "media offset exceeds file size"}
+		return nil, 0, false, &errcode.Error{Code: errcode.InvalidArgument, Message: "media offset exceeds file size"}
 	}
 	end := min(offset+uint64(length), uint64(len(content)))
 	return []byte(content[offset:end]), end, end == uint64(len(content)), nil
@@ -1481,7 +1483,7 @@ func commandCatalog() map[string][]byte {
 }
 
 // SyncCommands 记录回环平台收到的命令菜单，供测试核对。
-func (i *commandLoop) SyncCommands(_ context.Context, commands []sdkadapter.CommandMenuItem) *errcode.Error {
+func (i *commandLoop) SyncCommands(_ context.Context, commands []menuapi.LocalizedItem) *errcode.Error {
 	encoded, err := json.Marshal(commands)
 	if err != nil {
 		return errcode.Internal.New(err.Error())
@@ -1538,7 +1540,7 @@ func TestRemoteCommandSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 每条审计记录来自 Adapter 的实际 SyncCommands 调用，启动须先清空菜单。
-	awaitMenu := func(count int) []sdkadapter.CommandMenuItem {
+	awaitMenu := func(count int) []menuapi.LocalizedItem {
 		t.Helper()
 		timer := time.NewTimer(5 * time.Second)
 		defer timer.Stop()
@@ -1551,7 +1553,7 @@ func TestRemoteCommandSync(t *testing.T) {
 			}
 			lines := bytes.Split(encoded, []byte{'\n'})
 			if len(lines)-1 >= count {
-				var menu []sdkadapter.CommandMenuItem
+				var menu []menuapi.LocalizedItem
 				if err := json.Unmarshal(lines[count-1], &menu); err != nil {
 					t.Fatal(err)
 				}
@@ -1597,7 +1599,7 @@ func TestRemoteCommandSync(t *testing.T) {
 		}
 	}()
 	dispatch.Attach(router.FromInstance(plugin.Instance), router.NewCaller(observer.PluginID, observer.GenerationID))
-	want := []sdkadapter.CommandMenuItem{{Name: "bare", Descriptions: map[string]string{"en-US": "bare", "zh-CN": "bare"}}, {Name: "ping", Descriptions: map[string]string{"en-US": "Ping the bot", "zh-CN": "测试机器人"}}}
+	want := []menuapi.LocalizedItem{{Name: "bare", Descriptions: map[string]string{"en-US": "bare", "zh-CN": "bare"}}, {Name: "ping", Descriptions: map[string]string{"en-US": "Ping the bot", "zh-CN": "测试机器人"}}}
 	if got := awaitMenu(2); !reflect.DeepEqual(got, want) {
 		t.Fatalf("menu=%v want=%v", got, want)
 	}

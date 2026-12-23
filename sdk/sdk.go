@@ -53,9 +53,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
-// Error carries a public error code and a message suitable for callers.
-type Error = errcode.Error
-
 // invocation owns one call's state, shared by its callback context views.
 type invocation struct {
 	plugin          *Plugin
@@ -237,7 +234,7 @@ func run(root *Plugin, l launch, binding componentresources.Binding) (err error)
 		return err
 	}
 	l.runtime.configure(l, ack, string(manifest.RolePlugin))
-	if _, err := prepare(conn, l, ack, root, reg); err != nil {
+	if err := prepare(conn, l, ack, root, reg); err != nil {
 		return err
 	}
 	sess, a, err := activate(conn, l, ack, root, reg)
