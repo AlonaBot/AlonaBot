@@ -27,13 +27,16 @@ func (a *Runtime) AcquireActivity(c router.Caller) (func(), error) {
 
 // EnsureActive 等待当前组件的完整绑定并取得活动引用。
 func (a *Runtime) EnsureActive(ctx context.Context, id string, n int64) (func(), error) {
-	if router.IsHandlerAdmission(ctx) {
-		return a.waker.EnsureActive(ctx, id, n)
-	}
-	if caller, ok := a.router.Caller(id); ok {
+	handler := router.IsHandlerAdmission(ctx)
+	_, development := a.Development(id)
+	if caller, ok := a.router.Caller(id); ok && (!handler || !development) {
+		// WebUI 和 Adapter 没有唤醒入口，直接使用当前 Session。
 		if _, tracked := a.wakeSessions.Load(caller); !tracked {
 			return a.AcquireActivity(caller)
 		}
+	}
+	if handler {
+		return a.waker.EnsureActive(ctx, id, n)
 	}
 	return a.waker.EnsureDependency(ctx, id, n)
 }
