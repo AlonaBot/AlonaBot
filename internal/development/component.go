@@ -146,6 +146,18 @@ func validateResources(parsed *manifest.Result, resources componentresources.Res
 	for _, warning := range parsed.Warnings {
 		slog.Warn(fmt.Sprintf("Component %s has a project manifest warning: %s", m.ID, warning), "plugin_id", m.ID, "warning", warning)
 	}
+	for _, name := range m.Pages.Files() {
+		if resources.PageRoot == nil {
+			return fmt.Errorf("missing page filesystem for %q", name)
+		}
+		info, err := componentresources.StaticStat(resources.PageRoot, name)
+		if err != nil {
+			return fmt.Errorf("page file %q: %w", name, err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("page file %q is not a regular file", name)
+		}
+	}
 	if m.Role == manifest.RoleAdapter {
 		_, problems := configschema.Parse(resources.AdapterConfigSchema)
 		if len(problems) != 0 {

@@ -44,7 +44,7 @@ var (
 	// SemVer 2.0 官方正则。
 	semver                = regexp.MustCompile(`^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$`)
 	marketComponentSuffix = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
-	localAdapterID        = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`) // 长度先行检查，避免展开有界重复。
+	localIdentifier       = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 	reservedAdapterID     = regexp.MustCompile(`^(con|prn|aux|nul|com[1-9]|lpt[1-9])$`)
 )
 
@@ -96,13 +96,14 @@ const (
 
 // Manifest 对应 plugin.yaml。必填字段使用指针以区分「缺失」与零值。
 type Manifest struct {
-	Name               string             `yaml:"name"`        // 英文源显示名，必填
-	Description        string             `yaml:"description"` // 英文源描述，可选
-	Author             string             `yaml:"author"`      // 作者，可选
-	Role               Role               `yaml:"role"`        // 缺省为 plugin
-	AdapterID          string             `yaml:"adapter_id"`  // adapter 角色的平台类型
-	Icon               string             `yaml:"icon"`        // 包内图标的相对路径，可选
-	Assets             string             `yaml:"assets"`      // webui 的包内静态根目录
+	Name               string             `yaml:"name"`            // 英文源显示名，必填
+	Description        string             `yaml:"description"`     // 英文源描述，可选
+	Author             string             `yaml:"author"`          // 作者，可选
+	Role               Role               `yaml:"role"`            // 缺省为 plugin
+	AdapterID          string             `yaml:"adapter_id"`      // adapter 角色的平台类型
+	Icon               string             `yaml:"icon"`            // 包内图标的相对路径，可选
+	Pages              *Pages             `yaml:"pages,omitempty"` // 组件页面与静态资源目录。
+	Assets             string             `yaml:"assets"`          // webui 的包内静态根目录
 	AdminAPIMinMajor   uint32             `yaml:"admin_api_min_major"`
 	AdminAPIMaxMajor   uint32             `yaml:"admin_api_max_major"`
 	PluginDependencies []PluginDependency `yaml:"plugin_dependencies"`
@@ -201,6 +202,11 @@ func (m *Manifest) validate(declared map[string]yaml.Node, project bool) ([]stri
 	case RolePlugin, RoleAdapter, RoleAgent, RoleWebUI:
 	default:
 		return nil, fmt.Errorf("unknown role %q", m.Role)
+	}
+	if _, present := declared["pages"]; present {
+		if err := m.Pages.validate(); err != nil {
+			return nil, fmt.Errorf("pages: %w", err)
+		}
 	}
 	if node, ok := declared["sleep_capable"]; ok {
 		m.sleepCapableDeclared = true
@@ -373,7 +379,7 @@ func componentID(id string, role Role) ([]string, error) {
 
 // CheckAdapterID 校验平台标识的格式、长度和保留名称。
 func CheckAdapterID(id string) error {
-	if len(id) > validate.MaxPluginIDLen || !localAdapterID.MatchString(id) || reservedAdapterID.MatchString(id) {
+	if len(id) > validate.MaxPluginIDLen || !localIdentifier.MatchString(id) || reservedAdapterID.MatchString(id) {
 		return fmt.Errorf("invalid local Adapter ID %q", id)
 	}
 	return nil

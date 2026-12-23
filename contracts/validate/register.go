@@ -98,7 +98,7 @@ func register(r *pb.Register, isAdapter bool) error {
 	if !isAdapter && r.GetAdapter() != nil {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "plugin registration contains adapter descriptor")
 	}
-	seen, err := registerRouteHeaders(r, isAdapter)
+	seen, err := registerRouteHeaders(r)
 	if err != nil {
 		return err
 	}
@@ -108,9 +108,9 @@ func register(r *pb.Register, isAdapter bool) error {
 }
 
 // registerRouteHeaders 校验路由身份和公共注册字段，成功后返回完整路由 ID 集合。
-func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, error) {
+func registerRouteHeaders(r *pb.Register) (map[string]bool, error) {
 	seen := make(map[string]bool, len(r.GetRoutes()))
-	hasHTTP, hasInstanceConfig := false, false
+	hasHTTP := false
 	for i, rd := range r.GetRoutes() {
 		id := rd.GetRouteId()
 		switch {
@@ -122,25 +122,6 @@ func registerRouteHeaders(r *pb.Register, isAdapter bool) (map[string]bool, erro
 			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has an invalid kind", id)
 		case routeKindOf(rd) != rd.GetKind():
 			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has kind %s, which does not match its spec", id, rd.GetKind())
-		}
-		switch rd.GetPagePurpose() {
-		case "":
-		case "instance_config":
-			switch {
-			case !isAdapter:
-				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config pages require an adapter component", id)
-			case strings.TrimSpace(rd.GetPageTitle()) == "":
-				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires page_title", id)
-			case rd.GetHttp().GetMethod() != http.MethodGet:
-				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires HTTP GET", id)
-			case !ManagementOnly(rd.GetPermission()):
-				return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q: instance_config page requires Core session authentication", id)
-			case hasInstanceConfig:
-				return nil, errf(pb.ErrorCode_ERROR_CODE_ALREADY_EXISTS, "an adapter can declare only one instance_config page")
-			}
-			hasInstanceConfig = true
-		default:
-			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q has unknown page_purpose %q", id, rd.GetPagePurpose())
 		}
 		if strings.HasPrefix(id, taskRoutePrefix) && rd.GetKind() != pb.RouteKind_ROUTE_KIND_TASK {
 			return nil, errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "route %q occupies reserved task prefix", id)

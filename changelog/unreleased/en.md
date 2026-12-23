@@ -30,7 +30,7 @@
 ### Changed
 
 - SDK routes now use `.Permission` for nested conditions. Tools require an explicit caller condition. HTTP routes default to the component’s own page. Command policies report declared and effective trees separately from overrides. (#TBD)
-
+- Declare extension pages in `plugin.yaml` and key title translations by page ID. Core serves the files while the component sleeps. Migrate route-based pages and Adapter account setup pages to the manifest. (#TBD)
 - The management API now uses `/api/v3` (`admin_api_major: 3`). Update WebUI and management clients. Address Adapter instances by globally unique ID. Create an instance with `POST /api/v3/instances` and a package ID. `PUT /api/v3/instances/{id}` saves the configuration and package binding together and returns 404 for a missing instance. (#TBD)
 - The SDK moves model calls, conversation turns, compaction hooks, platform menus and message formats into dedicated packages. Model services use the `ai.` prefix. `BeforeRun` can patch individual fields. Goal and four undispatched hooks have been removed. Follow the [migration guide](../../docs/agent/development/upgrade-v0.7.md) and rebuild components. ([#TBD](https://github.com/AlonaBot/AlonaBot/pull/TBD))
 - Core now queues overdue one-time `at` tasks once on recovery instead of discarding them if the handler is still registered. `ScheduledPayload.ScheduledAt` retains the original due time. Recurring tasks still skip missed runs.

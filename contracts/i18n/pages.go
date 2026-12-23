@@ -5,7 +5,7 @@ import (
 	"slices"
 )
 
-// parsePages 解析配置页面标题与描述的翻译，按页面标识登记。
+// parsePages 解析页面标题的翻译，按页面标识登记。
 func parsePages(value any, issue func(string, string)) map[string]string {
 	pages, ok := value.(map[string]any)
 	if !ok {
@@ -13,19 +13,19 @@ func parsePages(value any, issue func(string, string)) map[string]string {
 		return nil
 	}
 	titles := make(map[string]string, len(pages))
-	for _, path := range slices.Sorted(maps.Keys(pages)) {
-		text, ok := pages[path].(string)
+	for _, id := range slices.Sorted(maps.Keys(pages)) {
+		text, ok := pages[id].(string)
 		if !ok {
-			issue("pages."+path, "expected a string title")
+			issue("pages."+id, "expected a string title")
 			continue
 		}
-		titles[path] = text
+		titles[id] = text
 	}
 	return titles
 }
 
-// PageTitle 按候选语言逐键选择页面标题，缺失覆盖时返回英文源文案。
-func (c *Catalog) PageTitle(locales []string, path, source string) string {
+// TranslatePage 按候选语言逐键选择页面标题，缺失覆盖时返回英文源文案。
+func (c *Catalog) TranslatePage(locales []string, id, source string) string {
 	for _, candidate := range locales {
 		if candidate == sourceLocale {
 			return source
@@ -34,7 +34,7 @@ func (c *Catalog) PageTitle(locales []string, path, source string) string {
 		if locale == sourceLocale {
 			return source
 		}
-		if text, exists := c.pages[locale][path]; exists {
+		if text, exists := c.pages[locale][id]; exists {
 			return text
 		}
 	}

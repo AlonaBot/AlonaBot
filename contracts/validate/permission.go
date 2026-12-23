@@ -5,11 +5,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-// ManagementOnly 判断页面声明是否只接受管理会话。
-func ManagementOnly(p *pb.Permission) bool {
-	return p.GetRequest() == pb.RequestPermission_REQUEST_PERMISSION_WEB_UI || p.GetRequest() == pb.RequestPermission_REQUEST_PERMISSION_OWN_PAGE
-}
-
 // RoutePermission 在注册和恢复时检查整棵树，包括不会执行的分支。
 func RoutePermission(r *pb.RouteDescriptor) error {
 	p := r.GetPermission()

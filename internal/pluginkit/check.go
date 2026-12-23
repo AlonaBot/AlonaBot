@@ -219,6 +219,16 @@ func projectResources(dir string, project *manifest.Manifest, process bool) (map
 	}
 
 	// 2. 根据角色与入口类型收录页面资产、配置 Schema 和翻译资源。
+	if project.Pages != nil {
+		if err := walk(project.Pages.Dir); err != nil {
+			return nil, err
+		}
+		for _, file := range project.Pages.Files() {
+			if _, ok := files[file]; !ok {
+				return nil, fmt.Errorf("page file %q is missing", file)
+			}
+		}
+	}
 	if project.Role == manifest.RoleWebUI {
 		if err := walk(project.Assets); err != nil {
 			return nil, err

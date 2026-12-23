@@ -11,6 +11,12 @@
 - **HTTP 默认由公开或管理会话改为仅本插件页面**（`request.OwnPage`）。管理后台用 `request.WebUI`，匿名入口用 `request.Anyone`，平台认证用 `request.Check(verify)`。独立监听须选择可在无管理会话时通过的条件。详见[请求认证](../../reference/management/access/authentication.md#私有插件路由认证)。
 - 账号事件、定时任务和普通 Hook 省略权限字段。管理客户端按[命令策略](../../reference/management/conversations/policies.md#返回字段)分别读取声明树、生效树和覆盖列表。
 
+## 扩展页面
+
+将 HTTP 处理函数返回的 HTML、脚本、样式和图标移到独立目录，在 `plugin.yaml` 中按[页面清单](../../reference/management/components/package-info.md#组件页面加载)声明。删除路由上的页面声明和 Adapter 账号配置专用用途，保留业务数据接口。把 `i18n/*.json` 的 `pages` 键从路由路径改为页面 ID。库模式将页面目录与 `plugin.yaml` 一起嵌入传给 `component.FromFS` 的文件系统。
+
+管理客户端从包列表读取 `entry` 和 `icon`，以 `component_id` 和 `id` 标识页面。重新发布后刷新地址。示例见 [showcase](../../../examples/plugins/showcase/plugin.yaml)。
+
 ## 模型与 Agent
 
 下表中的包路径均相对 `github.com/AlonaBot/AlonaBot/`。JSON RPC 的 Schema ID 包含 Go 包路径和类型名，服务提供方与调用方须同步迁移。

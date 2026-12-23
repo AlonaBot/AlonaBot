@@ -81,6 +81,10 @@ func (c *Core) newManagement(ctx context.Context, components []runtime.Developme
 		Tuning:           values,
 		Development:      development,
 		DevelopmentWebUI: webUI,
+		DevelopmentPages: func(id string) (*manifest.Manifest, fs.FS, map[string][]byte, string) {
+			entry, _ := c.assembly.runtime.Development(id)
+			return entry.Manifest, entry.Binding.Resources.PageRoot, entry.Binding.Resources.I18n, entry.PageRevision
+		},
 	}
 	c.bindManagementDebug(&options)
 
@@ -173,6 +177,7 @@ func (c *Core) serveHTTP(baseURL *url.URL, listen string, authentication *admina
 	// 2. 绑定管理、开发页面和组件代理，并保留原始请求路径供各入口校验。
 	adminMux.Handle(adminapi.Prefix+"/", administration)
 	adminMux.Handle("/api/", administration)
+	adminMux.Handle("/plugin-pages/", administration)
 	adminMux.Handle("/api", administration)
 	static := c.management.WebUI()
 	adminMux.Handle("/", static)

@@ -33,7 +33,7 @@ const (
 type Metadata struct {
 	ID, Name, Version                   string
 	ConfigSchema, PluginSchema, Project []byte
-	I18n, Assets                        fs.FS
+	I18n, Assets, PageRoot              fs.FS
 	Err                                 error
 }
 
@@ -89,7 +89,7 @@ func (m Metadata) BindingFor(entry string, role manifest.Role, platform string) 
 	translations, translationErr := readCatalogs(m.I18n)
 	assets, assetsErr := unwrapDirectory(m.Assets, AssetsDirectory)
 	resources := Resources{
-		Manifest: raw, ConfigSchema: m.ConfigSchema, I18n: translations, Assets: assets,
+		Manifest: raw, ConfigSchema: m.ConfigSchema, I18n: translations, Assets: assets, PageRoot: m.PageRoot,
 		InferSchemas: true, Err: errors.Join(m.Err, translationErr, assetsErr),
 	}
 	if role == manifest.RoleAdapter {

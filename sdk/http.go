@@ -169,8 +169,6 @@ func appendHTTPRoutes(r *pb.Register, routes []registry.HTTPRoute) {
 			RouteId:        "http." + route.Method + "." + hex.EncodeToString([]byte(route.Path)),
 			Kind:           pb.RouteKind_ROUTE_KIND_HTTP,
 			DefaultEnabled: true,
-			PageTitle:      route.PageTitle,
-			PagePurpose:    route.PagePurpose,
 			Spec:           &pb.RouteDescriptor_Http{Http: &pb.HttpRouteSpec{Method: route.Method, Path: route.Path}},
 			Permission:     route.Permission.Descriptor(),
 		})
@@ -239,11 +237,6 @@ func (h *httpListener) connectionState(conn net.Conn, state http.ConnState) {
 func (h *httpListener) activate(a *activation) { h.activation.Store(a) }
 
 // HTTP starts registering a route on the plugin's component prefix.
-//
-// Add an admin page to the page catalog.
-//
-//	p.HTTP(http.MethodGet, "/settings").PageTitle("Ticket settings").
-//		Handle(http.HandlerFunc(serveSettings))
 //
 // Expose a webhook whose handler verifies the provider's signature.
 //

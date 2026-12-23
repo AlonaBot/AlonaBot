@@ -360,22 +360,15 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, parent context.
 			request.Out.Header.Set(wire.HeaderAdminGrant, adminGrant)
 		}
 	}
-	if webUI {
-		proxy.ModifyResponse = func(response *http.Response) error {
-			// ReverseProxy 追加上游头；统一由上游响应副本写出一条 no-store。
-			w.Header().Del("Cache-Control")
-			response.Header.Set("Cache-Control", "no-store")
-			return nil
-		}
-	} else if policy, ok := w.(interface{ ModifyResponse(*http.Response) error }); ok {
-		proxy.ModifyResponse = policy.ModifyResponse
-	}
-	modify := proxy.ModifyResponse
 	proxy.ModifyResponse = func(response *http.Response) error {
 		stripResponse(response.Header)
 		stripResponse(response.Trailer)
-		if modify != nil {
-			return modify(response)
+		if webUI {
+			// ReverseProxy 追加上游头；统一由上游响应副本写出一条 no-store。
+			w.Header().Del("Cache-Control")
+			response.Header.Set("Cache-Control", "no-store")
+		} else if policy, ok := w.(interface{ ModifyResponse(*http.Response) error }); ok {
+			return policy.ModifyResponse(response)
 		}
 		return nil
 	}

@@ -136,20 +136,9 @@ func (s *Service) configResources(ctx context.Context, id string) (json.RawMessa
 			return nil, nil, nil, err
 		}
 
-		files = make(map[string][]byte)
-		entries, err := os.ReadDir(filepath.Join(directory, "i18n"))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		files, err = installedTranslations(directory)
+		if err != nil {
 			return nil, nil, nil, err
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
-				continue
-			}
-			content, err := os.ReadFile(filepath.Join(directory, "i18n", entry.Name()))
-			if err != nil {
-				return nil, nil, nil, err
-			}
-			files[entry.Name()] = content
 		}
 	}
 
@@ -833,4 +822,24 @@ func replaceDevelopmentConfig(name string, content []byte) (err error) {
 		return err
 	}
 	return os.Rename(temporary.Name(), name)
+}
+
+// installedTranslations 读取安装包的语言文件，缺少翻译目录时沿用源文案。
+func installedTranslations(directory string) (map[string][]byte, error) {
+	files := make(map[string][]byte)
+	entries, err := os.ReadDir(filepath.Join(directory, "i18n"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(directory, "i18n", entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		files[entry.Name()] = content
+	}
+	return files, nil
 }

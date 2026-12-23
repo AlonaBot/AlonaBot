@@ -207,6 +207,9 @@ func builtDescription(build pluginkit.Build, dir string) (runtime.Development, e
 	}
 
 	resources := componentresources.Resources{Manifest: raw.Manifest, ConfigSchema: raw.ConfigSchema, AdapterConfigSchema: raw.AdapterConfigSchema, I18n: raw.I18n}
+	if parsed.Manifest.Pages != nil {
+		resources.PageRoot = os.DirFS(filepath.Dir(build.Executable))
+	}
 	if err := validateResources(parsed, resources); err != nil {
 		return runtime.Development{}, err
 	}

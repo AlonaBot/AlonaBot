@@ -106,14 +106,10 @@ message RouteDescriptor {
     // TOOL。
     ToolSpec tool = 21;
   }
-  reserved 17;
-  reserved "required_permissions";
+  reserved 17, 19, 20;
+  reserved "required_permissions", "page_title", "page_purpose";
   // 按路由类别校验的完整准入条件。
   Permission permission = 22;
-  // HTTP 路由的英文页面标题；非空表示组件页面。
-  string page_title = 19;
-  // 空串表示普通页面；instance_config 表示 Adapter 账号配置页面。
-  string page_purpose = 20;
 }
 
 // HandlerMode 列出 Handler 的签名形态。

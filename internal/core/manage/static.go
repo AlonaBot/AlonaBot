@@ -13,9 +13,9 @@ import (
 	"path"
 	"strings"
 
-	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/componentresources"
 	"github.com/AlonaBot/AlonaBot/internal/core/packages"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
@@ -29,7 +29,7 @@ const (
 var (
 	errNoWebUI        = errors.New("no enabled WebUI; use alonabot plugin install to install a WebUI component")
 	errStaticNotFound = errors.New("static file not found")
-	errStaticSymlink  = errors.New("static path is a symbolic link")
+	errStaticRegular  = errors.New("static path is not a regular file")
 	errStaticDir      = errors.New("static directory requires a trailing slash")
 )
 
@@ -93,7 +93,7 @@ func (s *Service) WebUI() http.Handler {
 
 // reservedStaticPath 检查路径是否属于 Core 保留的路由命名空间。
 func reservedStaticPath(p string) bool {
-	for _, prefix := range []string{"/api", "/plugins", "/media", "/admin", "/healthz", "/internal", "/auth"} {
+	for _, prefix := range []string{"/plugin-pages", "/api", "/plugins", "/media", "/admin", "/healthz", "/internal", "/auth"} {
 		if p == prefix || strings.HasPrefix(p, prefix+"/") {
 			return true
 		}
@@ -157,7 +157,7 @@ func (s *Service) webUIContent(ctx context.Context, name string) (*staticFile, e
 
 		// 3. 先核对已安装的入口文件，再打开请求的资源。
 		// 已安装入口损坏应报告安装故障，避免资源请求把缺失静态根当作普通 404。
-		index, err := staticStat(root.FS(), m.Assets+"/"+webUIIndex)
+		index, err := componentresources.StaticStat(root.FS(), m.Assets+"/"+webUIIndex)
 		if err != nil {
 			return nil, err
 		}
@@ -175,7 +175,7 @@ func staticContent(fsys fs.FS, prefix, name string) (*staticFile, error) {
 	if name == "" {
 		return openStaticFile(fsys, prefix+webUIIndex)
 	}
-	info, err := staticStat(fsys, prefix+strings.TrimSuffix(name, "/"))
+	info, err := componentresources.StaticStat(fsys, prefix+strings.TrimSuffix(name, "/"))
 	if err == nil {
 		if info.IsDir() {
 			if !strings.HasSuffix(name, "/") {
@@ -201,36 +201,14 @@ func staticContent(fsys fs.FS, prefix, name string) (*staticFile, error) {
 	return openStaticFile(fsys, prefix+webUIIndex)
 }
 
-// staticStat 在打开文件前逐级拒绝链接，保留实际 I/O 错误供响应层记录。
-func staticStat(fsys fs.FS, name string) (fs.FileInfo, error) {
-	if err := manifest.ValidateRelPath(name); err != nil {
-		return nil, err
-	}
-	var info fs.FileInfo
-	for i := 0; i <= len(name); i++ {
-		if i < len(name) && name[i] != '/' {
-			continue
-		}
-		var err error
-		info, err = fs.Lstat(fsys, name[:i])
-		if err != nil {
-			return nil, err
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			return nil, fmt.Errorf("%w: %q", errStaticSymlink, name[:i])
-		}
-	}
-	return info, nil
-}
-
 // openStaticFile 打开常规静态文件并取得响应所需的元数据。
 func openStaticFile(fsys fs.FS, name string) (*staticFile, error) {
-	info, err := staticStat(fsys, name)
+	info, err := componentresources.StaticStat(fsys, name)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("static path %q is not a regular file", name)
+		return nil, fmt.Errorf("%w: %q", errStaticRegular, name)
 	}
 	file, err := fsys.Open(name)
 	if err != nil {
@@ -307,8 +285,8 @@ func (s *Service) iconContent(ctx context.Context, id string) (*staticFile, stri
 		return nil, "", err
 	}
 	defer root.Close()
-	info, err := staticStat(root.FS(), m.Icon)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, errStaticSymlink) || err == nil && !info.Mode().IsRegular() {
+	info, err := componentresources.StaticStat(root.FS(), m.Icon)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, componentresources.ErrStaticSymlink) || err == nil && !info.Mode().IsRegular() {
 		return nil, "", errStaticNotFound
 	}
 	if err != nil {
