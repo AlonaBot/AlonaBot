@@ -41,7 +41,7 @@
 
 ### Fixed
 
-- Core no longer limits the length of command descriptions; each platform adapter applies its own limit. Previously, one description over 256 characters stopped the whole automatic menu from updating. With the updated Telegram adapter, menus shorten long descriptions and help keeps the full text.
+- Core no longer limits the length of command descriptions; each platform adapter applies its own limit. Previously, one description over 256 characters stopped the whole automatic menu from updating. With the updated Telegram adapter, menus shorten long descriptions and help keeps the full text. ([#534](https://github.com/AlonaBot/AlonaBot/pull/534))
 - Commands and messages sent while a component reloads after a configuration change now wait for it to be ready. For example, `/new` used to go unanswered if sent immediately after switching models with `/provider`. ([#527](https://github.com/AlonaBot/AlonaBot/pull/527))
 - Core now dispatches consecutive messages from the same user in the same chat and thread in the order it accepts them. Time spent waiting for the previous message to finish no longer counts against the next message’s processing timeout. ([#526](https://github.com/AlonaBot/AlonaBot/pull/526))
 - You can now save configuration for a component that is disabled or that failed to start because of a bad setting. A failed component restarts with the new configuration and reports the reason if it fails again. A disabled component uses the new configuration the next time you enable it. Previously, neither could be saved, and recovery required editing data files. ([#525](https://github.com/AlonaBot/AlonaBot/pull/525))
