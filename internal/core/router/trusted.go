@@ -19,7 +19,8 @@ type trustedEvent struct {
 	invocation      *Invocation // 最近一次 Handler 的可信附件，自动回复继承。
 	finished        []func()    // 本条事件及自动回复结束后释放根调用。
 	commandConsumed bool        // 当前分发链的命令层消费结果，不接受插件回写。
-	deadline        time.Time   // 接纳时固定的 Handler 绝对期限，排队及唤醒共享。
+	key             dispatchKey // 按接纳时的目标和 Actor 排序，零值允许并发。
+	deadline        time.Time   // 排队时保留调用方期限，出队时取它与分发期限的较早者。
 }
 
 // retainEvent 复制 Adapter 事件并将平台来源绑定与允许 Hook 改写的载荷分开保存。

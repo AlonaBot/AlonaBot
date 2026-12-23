@@ -179,7 +179,8 @@ func (s *Store) ConfigOperations(ctx context.Context, id string) ([]ConfigOperat
 	return operations, err
 }
 
-// CommitConfigOperation 同事务发布有效修订、确认操作并消费 Pending。
+// CommitConfigOperation 同事务发布有效修订、保存调用方指定的操作状态并消费 Pending。
+// 离线启动保留 restarting，等待启动结果后再确认。
 func (s *Store) CommitConfigOperation(ctx context.Context, operation ConfigOperation) error {
 	return database.Transaction(ctx, s.db, func(tx *gorm.DB) error {
 		var head activeConfig
@@ -196,7 +197,6 @@ func (s *Store) CommitConfigOperation(ctx context.Context, operation ConfigOpera
 				return err
 			}
 		}
-		operation.State = "applied"
 		if err := tx.Save(&operation).Error; err != nil {
 			return err
 		}

@@ -65,15 +65,9 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 	names := make(map[string]bool)
 	for _, command := range menu.Commands {
 		name := command.GetName()
-		if name == "" || len(name) > maxMenuName {
+		if !validMenuName(name) {
 			return invalid(fmt.Sprintf("invalid menu command name %q", name))
 		}
-		for _, c := range name {
-			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
-				return invalid(fmt.Sprintf("invalid menu command name %q", name))
-			}
-		}
-
 		if names[name] {
 			return invalid(fmt.Sprintf("duplicate menu command %q", name))
 		}
@@ -84,6 +78,11 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 		}
 	}
 	return nil
+}
+
+// validMenuName 判断名称能否写入平台菜单：1 至 32 个小写 ASCII 字母、数字或下划线。
+func validMenuName(name string) bool {
+	return name != "" && len(name) <= maxMenuName && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz0123456789_") == ""
 }
 
 // localizedMenus 在平台写入前完成 locale 映射、冲突与整份菜单检查。
