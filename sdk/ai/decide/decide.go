@@ -1,13 +1,15 @@
-package llm
+// Package decide asks the Agent to answer named questions about a shared input.
+package decide
 
 import (
 	"context"
 
+	"github.com/AlonaBot/AlonaBot/sdk/ai"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 
-// DecideServiceName names the Agent decision service.
-const DecideServiceName = "llm.decide"
+// ServiceName names the Agent decision service.
+const ServiceName = "ai.decide"
 
 // QuestionType determines which fields describe a question and its answer.
 type QuestionType string
@@ -29,8 +31,8 @@ type Question struct {
 	Levels       []string          `json:"levels,omitempty"`  // Score only. At least two labels from lowest to highest, starting at zero.
 }
 
-// DecideRequest groups named questions about one input for a decision or chat model.
-type DecideRequest struct {
+// Request groups named questions about one input for a decision or chat model.
+type Request struct {
 	Input     string              `json:"input"`
 	Questions map[string]Question `json:"questions"`
 	Model     string              `json:"model"`
@@ -46,24 +48,24 @@ type Answer struct {
 	Refused       bool               `json:"refused,omitempty"`
 }
 
-// DecideResponse maps each question name to its answer, including refusals.
-type DecideResponse struct {
+// Response maps each question name to its answer, including refusals.
+type Response struct {
 	Answers     map[string]Answer `json:"answers"`
 	Model       string            `json:"model"`                  // Name of the model configuration used.
 	InputTokens *int              `json:"input_tokens,omitempty"` // Nil when the provider omits input usage.
 }
 
-// DecideService binds the request and response types for decisions.
-var DecideService = rpc.JSON[DecideRequest, DecideResponse](AgentTarget + "/" + DecideServiceName)
+// Service binds the request and response types for decisions.
+var Service = rpc.JSON[Request, Response](ai.AgentTarget + "/" + ServiceName)
 
-// Decide asks the Agent to answer named questions about the same input.
+// Ask asks the Agent to answer named questions about the same input.
 //
 // Estimate whether a customer wants a refund.
 //
-//	response, err := llm.Decide(ctx, llm.DecideRequest{
+//	response, err := decide.Ask(ctx, decide.Request{
 //		Input: "Please return my payment.", Model: "support",
-//		Questions: map[string]llm.Question{
-//			"refund": {Type: llm.QuestionYesNo, Instructions: "Is the customer requesting a refund?"},
+//		Questions: map[string]decide.Question{
+//			"refund": {Type: decide.QuestionYesNo, Instructions: "Is the customer requesting a refund?"},
 //		},
 //	})
 //	if err != nil {
@@ -77,11 +79,11 @@ var DecideService = rpc.JSON[DecideRequest, DecideResponse](AgentTarget + "/" + 
 //
 // Choose a team to handle a ticket.
 //
-//	response, err := llm.Decide(ctx, llm.DecideRequest{
+//	response, err := decide.Ask(ctx, decide.Request{
 //		Input: "I was billed twice.", Model: "support",
-//		Questions: map[string]llm.Question{
+//		Questions: map[string]decide.Question{
 //			"team": {
-//				Type: llm.QuestionChoice, Instructions: "Which team should handle this ticket?",
+//				Type: decide.QuestionChoice, Instructions: "Which team should handle this ticket?",
 //				Choices: map[string]string{"billing": "Payments and invoices", "other": ""},
 //			},
 //		},
@@ -99,6 +101,10 @@ var DecideService = rpc.JSON[DecideRequest, DecideResponse](AgentTarget + "/" + 
 // estimate their own probabilities, which are uncalibrated. A service error may
 // accompany partial answers. Check Refused for each answer before interpreting
 // its fields. A probability or score of zero is valid even when omitted from JSON.
-func Decide(ctx context.Context, req DecideRequest) (DecideResponse, error) {
-	return DecideService.Call(ctx, req)
+//
+// See [Agent].
+//
+// [Agent]: https://alonabot.github.io/en/docs/advanced/llm
+func Ask(ctx context.Context, req Request) (Response, error) {
+	return Service.Call(ctx, req)
 }

@@ -296,9 +296,6 @@ func registerSchedule(route *pb.RouteDescriptor) error {
 	if spec.GetJobId() == "" || route.GetRouteId() != scheduleRoutePrefix+spec.GetJobId() {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "schedule route %q has invalid job_id or route_id", route.GetRouteId())
 	}
-	if spec.GetJobDeadlineMs() != 0 {
-		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "schedule route %q must use JOB_TIMEOUT instead of job_deadline_ms", route.GetRouteId())
-	}
 	if _, err := schedule.FromSpec(spec); err != nil {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "schedule route %q has invalid trigger: %v", route.GetRouteId(), err)
 	}

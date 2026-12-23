@@ -77,7 +77,7 @@ type toolBuilder struct {
 	permission        permission.Permission
 	reentrant         bool
 	visibility        pb.ToolVisibility
-	visibleWhen       VisibilityCheck
+	visibleWhen       Check
 	invalidVisibility bool
 	handles           int
 	afterHandle       bool
@@ -164,8 +164,8 @@ func (b *toolBuilder) Permission(required permission.Permission) *toolBuilder {
 	return b
 }
 
-// VisibilityCheck decides whether a tool's full definition is shown to the model up front.
-type VisibilityCheck func(*VisibilityContext) (bool, error)
+// Check evaluates command availability or tool visibility for the current caller. Checks should be read-only.
+type Check func(*CheckContext) (bool, error)
 
 // Visible shows the full tool definition up front, always with no argument
 // or only when a read-only check returns true. Omit Visible to defer loading.
@@ -175,14 +175,14 @@ type VisibilityCheck func(*VisibilityContext) (bool, error)
 // See [github.com/AlonaBot/AlonaBot/sdk/visible] for ready-made checks.
 //
 //	p.Tool("lookup").Description("Look up a record").
-//		Visible(func(c *sdk.VisibilityContext) (bool, error) {
+//		Visible(func(c *sdk.CheckContext) (bool, error) {
 //			return c.AdapterID() == "telegram", nil
 //		}).Handle(func(c *sdk.ToolContext, query TicketQuery) (TicketStatus, error) {
 //			return TicketStatus{}, nil
 //		})
 //
 // See [Plugin.Tool].
-func (b *toolBuilder) Visible(check ...VisibilityCheck) *toolBuilder {
+func (b *toolBuilder) Visible(check ...Check) *toolBuilder {
 	b.checkChange()
 	switch {
 	case len(check) == 0:

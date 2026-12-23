@@ -10,8 +10,6 @@ import (
 )
 
 const (
-	// CapabilityDiscover identifies service discovery filtered by caller identity.
-	CapabilityDiscover = validate.CapabilityServiceDiscover
 	// CapabilityStream identifies acknowledged streaming with backpressure.
 	CapabilityStream = validate.CapabilityServiceStream
 )
@@ -80,7 +78,7 @@ func Discover(ctx context.Context, filter Filter) ([]Descriptor, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := session.RequireCapability(CapabilityDiscover); err != nil {
+	if err := session.RequireCapability(validate.CapabilityServiceDiscover); err != nil {
 		return nil, err
 	}
 

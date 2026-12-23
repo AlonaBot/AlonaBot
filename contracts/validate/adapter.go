@@ -23,7 +23,7 @@ func AdapterRegister(r *pb.Register, adapterID string) error {
 	if descriptor == nil || descriptor.GetAdapterId() != adapterID {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter descriptor does not match installation")
 	}
-	if r.GetMigration().GetMode() != pb.MigrationMode_MIGRATION_MODE_NONE || len(r.GetMigration().GetCompletedMigrationIds()) != 0 || r.GetMigration().GetSelfMigrateCompleted() {
+	if r.GetMigration().GetMode() != pb.MigrationMode_MIGRATION_MODE_NONE {
 		return errf(pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "adapter registration contains migration")
 	}
 	for _, route := range r.GetRoutes() {

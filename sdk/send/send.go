@@ -35,11 +35,11 @@ type Options struct {
 	KeepSegmentIndexes bool
 }
 
-// Send delivers content to sid and preserves an available receipt with any error.
+// To delivers content to sid and preserves an available receipt with any error.
 //
 // Send a scheduled update and retain its confirmed references.
 //
-//	receipt, err := send.Send(ctx, session, message.Text("Import complete."))
+//	receipt, err := send.To(ctx, session, message.Text("Import complete."))
 //	if err != nil {
 //		return err
 //	}
@@ -48,7 +48,7 @@ type Options struct {
 //
 // Preserve your segment indexes when tracking individual parts of a multipart delivery.
 //
-//	receipt, err := send.Send(ctx, session, parts, send.Options{KeepSegmentIndexes: true})
+//	receipt, err := send.To(ctx, session, parts, send.Options{KeepSegmentIndexes: true})
 //	if receipt != nil {
 //		recordDelivery(receipt)
 //	}
@@ -58,7 +58,7 @@ type Options struct {
 // plugin's independent send permission. An invalid SID, empty message or more
 // than one options value returns [errcode.InvalidArgument]. For decorations
 // tied to the current chat, use the handler's Send.
-func Send(ctx context.Context, sid string, content message.Content, opts ...Options) (*message.SendResult, error) {
+func To(ctx context.Context, sid string, content message.Content, opts ...Options) (*message.SendResult, error) {
 	var options Options
 	if len(opts) > 1 {
 		return nil, errcode.InvalidArgument.New("send accepts at most one options value")
@@ -69,13 +69,13 @@ func Send(ctx context.Context, sid string, content message.Content, opts ...Opti
 	return registry.Send(ctx, sid, content, registry.SendOptions(options))
 }
 
-// SendText delivers plain text and returns the send error.
+// Text delivers plain text and returns the send error.
 //
-//	err := send.SendText(ctx, session, "hello")
+//	err := send.Text(ctx, session, "hello")
 //
-// [Send] describes the target and options. Use [Send] if you need the receipt.
-func SendText(ctx context.Context, sid, text string, opts ...Options) error {
-	_, err := Send(ctx, sid, message.Text(text), opts...)
+// [To] describes the target and options. Use [To] if you need the receipt.
+func Text(ctx context.Context, sid, text string, opts ...Options) error {
+	_, err := To(ctx, sid, message.Text(text), opts...)
 	return err
 }
 
@@ -109,9 +109,9 @@ func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) 
 	return registry.Delete(ctx, refs...)
 }
 
-// GetMessageFormats queries the outbound formats declared for the target chat.
+// MessageFormats queries the outbound formats declared for the target chat.
 //
-//	description, err := send.GetMessageFormats(ctx, session)
+//	description, err := send.MessageFormats(ctx, session)
 //
 // Pass a valid SID with an adapter instance and a context for an active
 // component. A malformed SID returns [errcode.InvalidArgument], and an
@@ -122,6 +122,6 @@ func Delete(ctx context.Context, refs ...string) (*message.DeleteResult, error) 
 // [message.OutboundDescription] includes extensions and combination rules and
 // marks undeclared standard formats as [message.SupportUnknown]. The adapter
 // can return a description and an error together.
-func GetMessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
-	return registry.GetMessageFormats(ctx, sid)
+func MessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
+	return registry.MessageFormats(ctx, sid)
 }

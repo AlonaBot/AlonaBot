@@ -7,7 +7,7 @@ import (
 	"context"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 	"github.com/AlonaBot/AlonaBot/sdk/rpc"
 )
 

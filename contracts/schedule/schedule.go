@@ -120,7 +120,6 @@ func Cron(expr, timezone string) (Trigger, error) {
 }
 
 // FromSpec 从 REGISTER 中的 ScheduleSpec 构造触发规则；interval_ms 与 cron 必须恰有一个。
-// 不检查 job_deadline_ms。
 func FromSpec(s *pb.ScheduleSpec) (Trigger, error) {
 	switch trigger := s.GetTrigger().(type) {
 	case *pb.ScheduleSpec_IntervalMs:

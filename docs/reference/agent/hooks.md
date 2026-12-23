@@ -1,6 +1,6 @@
-# AI 钩子、提示词与响应修改
+# AI 钩子、提示词与响应观察
 
-本页说明 Agent 钩子的登记、阶段接口、载荷、注入与流式修改契约，面向编写 Agent 钩子与观察者的组件作者。
+本页说明 Agent 钩子的登记、阶段接口、载荷、注入与响应观察契约，面向编写 Agent 钩子与观察者的组件作者。
 更新时机：钩子阶段、载荷字段、注入规则或执行顺序变化时。
 
 插件和子插件用 `AgentHook` 登记修改阶段，用 `AgentObserver` 登记观察阶段。阶段由 `sdk/agent/hook` 声明。
@@ -26,14 +26,10 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 
 | 注册入口 | 输入 | 返回值与作用 |
 |---|---|---|
-| `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `TurnSilent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
+| `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `turn.Silent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
 | `BeforeRequest` | `RequestInput` | `RequestPatch`：调整当前版本模型请求及注入 |
-| `BeforeCompact` | `CompactInput` | `CompactPatch`：追加一段摘要保留重点 |
-| `AfterCompact` | `CompactOutcome` | `error`：观察已发布的检查点 |
-| `RewriteResponse` | `ResponseInput` | `ResponsePatch`：修改完整模式的响应文本 |
-| `RewriteStream` | `StreamInput` | `StreamPatch`：修改、暂存及 flush 流式文本 |
-| `BeforeToolCall` | `ToolCallInput` | `ToolCallPatch`：修改当前工具调用的参数 |
-| `AfterToolCall` | `ToolResultInput` | `ToolResultPatch`：修改提供给模型的工具结果文本 |
+| `compact.Before` | `compact.Input` | `compact.Patch`：追加一段摘要保留重点 |
+| `compact.After` | `compact.Outcome` | `error`：观察已发布的检查点 |
 | `OnResponse` | `ResponseOutcome` | `error`：观察最终响应、用量及错误 |
 | `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误。`BeforeRun` 返回的 `RunPatch.Skip` 生效时，本轮消息不写入历史，`RunOutcome.Skipped` 为 `true`，`HistoryWritten` 为 `false`。 |
 
@@ -44,8 +40,6 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 - `RunID string`：独立 `llm.Generate` 和手动 `/compact` 时为空；手动压缩仍有 `Session`。
 - `RequestID string`：进入模型请求阶段后设置。
 - `Iteration int`：Run 中从 `1` 开始的模型请求轮次。
-- `GoalID string`：由 Goal 发起时设置。
-
 - `Session string`（`session,omitempty`）：会话 SID，仅对话轮次与定时任务有值。
 - `HistoryKey string`（`history_key,omitempty`）：Agent 历史键，仅对话轮次有值。
 - `Persona string`（`persona,omitempty`）：本轮人格名，内置缺省提示时为空。
@@ -88,15 +82,11 @@ Injection 包含可信 PluginID/RouteID、Key、Scope、Text。
 
 ### 补丁与错误处理
 
-Patch 使用指针区分“保持原值”和“设为空值”。响应改写仅修改文本；模型身份、实际 token 用量和执行结果保持真实记录。工具参数修改后按最终参数进行 Schema 校验及既有工具策略检查。
+`RunPatch.Request` 是 `*hook.RunRequestPatch`。`Messages`、`System`、`Model`、`MaxOutputTokens`、`Fallback`、`Tools` 分别应用，缺省字段保留当前值。例如 `hook.RunRequestPatch{Fallback: new(false)}` 只关闭模型回退。`Tools` 指向空的 `agent.ToolSelection` 时关闭工具。
 
-RequestPatch 的 Persona、Messages、Model、MaxOutputTokens、Tools 为指针；RunPatch.Request 也为指针；nil 保持值，指向空值允许显式清空。Replay 保持原样。输出 token 规则沿用 llm.Request。
+`RequestPatch` 的 `Persona`、`Messages`、`Model`、`MaxOutputTokens`、`Tools` 也用指针区分保留原值和显式清空。`Replay` 保持原样，输出 token 规则沿用 `llm.Request`。
 
-ToolCallPatch.Arguments 的 nil 保持参数，非 nil 必须为有效 JSON 对象；ToolResultPatch.Text 和 ResponsePatch.Text 的 nil 保持文本，指向空串显式清空。
-
-### 响应、工具与观察者载荷
-
-ResponseInput/ResponseOutcome.Response 为实际模型响应，后者另含 Failure。ToolCallInput.Call、ToolResultInput.Result 保留实际调用和结果。观察者的公共服务输出为 `Observed {}`，SDK Handle 仍只返回 error。
+`ResponseOutcome.Response` 保存实际模型响应，`Failure` 记录失败原因。观察者的公共服务输出为 `hook.Observed{}`，SDK 的 `Handle` 回调只返回 `error`。
 
 ### 错误处理
 
@@ -112,11 +102,11 @@ ResponseInput/ResponseOutcome.Response 为实际模型响应，后者另含 Fail
 
 SDK 提供注册和 JSON 契约，配套 Agent 按 `hook_allowed_plugins` 准入并同步派发：
 
-1. 每次选定移出记录后调用 `BeforeCompact`。`Records` 按原顺序提供 `Speaker`、`Role`、`Text`，媒体转成文字占位，工具调用转成紧凑摘要。同轮临时工具摘要不触发压缩钩子。
-2. `Trigger` 为 `CompactAuto`（`auto`）或 `CompactManual`（`manual`）。
-   - `Mode` 为 `CompactSummary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。
-   - `CompactTrim`（`trim`）仍调用两阶段，忽略追加内容，`Summary` 为空。
-3. 检查点发布后、下一次模型请求发出前调用 `AfterCompact`，提供同一批记录和新摘要。已有更大范围检查点或 `/new` 重置导致发布作废时跳过。回退到较小模型窗口时，同一请求可再次压缩，两批记录互不重叠；`BeforeRequest` 仍只调用一次。
+1. 每次选定移出记录后调用 `compact.Before`。`Records` 按原顺序提供 `Speaker`、`Role`、`Text`，媒体转成文字占位，工具调用转成紧凑摘要。同轮临时工具摘要不触发压缩钩子。
+2. `Trigger` 为 `compact.Auto`（`auto`）或 `compact.Manual`（`manual`）。
+   - `Mode` 为 `compact.Summary`（`summary`）时，`compression_prompt` 后先放用户 `Focus`，再按钩子顺序放标有插件 ID 的 `Contributions`。后续插件可读前文，只能通过 `AppendFocus` 追加自己的一段。内部摘要请求跳过 `BeforeRequest` 和 `OnResponse`。
+   - `compact.Trim`（`trim`）仍调用两阶段，忽略追加内容，`Summary` 为空。
+3. 检查点发布后、下一次模型请求发出前调用 `compact.After`，提供同一批记录和新摘要。已有更大范围检查点或 `/new` 重置导致发布作废时跳过。回退到较小模型窗口时，同一请求可再次压缩，两批记录互不重叠；`BeforeRequest` 仍只调用一次。
 
 ## 提示词注入
 
@@ -152,38 +142,3 @@ InjectionChange:
 A 在 BeforeRequest 中为 location 返回 Request 注入只覆盖本请求，请求结束恢复 A 的 Run 位置。BeforeRun 返回的 Request 注入只用于第一次请求。
 
 因此，A 的位置与 B 的温度可同时保留至 Run 结束，各自更新也互不覆盖。
-
-## 流式修改
-
-`StreamInput`：
-
-| 字段 | 规格 |
-|---|---|
-| `Meta` | 当前 Run／模型请求信息 |
-| `Phase` | `Start`、`Delta`、`End`、`Abort` |
-| `Text string` | `Delta` 时的输入文本 |
-| `State json.RawMessage` | 当前钩子上一次返回的私有流状态 |
-| `Failure` | `Abort` 时的错误信息 |
-
-`StreamPatch`：
-
-| 字段 | 规格 |
-|---|---|
-| `Texts []string` | 输出零段、一段或多段文本 |
-| `State json.RawMessage` | 后续事件继续使用的状态，返回 nil 清空 |
-
-Agent 按“钩子服务＋RequestID”隔离状态。
-
-- `Start` 初始化状态。
-- `Delta` 可暂存文本，例如等待被拆开的关键词。
-- `End` 输出剩余缓冲；上游 flush 的文本先经过下游 Delta 处理，再执行下游 End。
-- `Abort` 用于清理；已断链时由 Agent 回收本地状态。
-- 流式修改发生在交付前，已交付文本保持确定。
-- `RewriteResponse` 用于完整模式；流式结束后通过 `OnResponse` 观察改写后的汇总结果。
-- 后续模型上下文、Run 结果和聊天历史使用改写后的内容。
-
-### 跨块改写示例
-
-跨 chunk 改写可将 `"sec"` 暂存在 StreamPatch.State，在下一块 `"ret"` 到来时输出 `"[redacted]"`。每次 Delta 合并私有缓冲和当前文本，输出已可确定的前缀，把剩余内容编码回 State。
-
-End 必须输出余下缓冲并将 State 设为 nil。上游 End 输出先经过下游 Delta，再对下游执行 End；Abort 清理状态且无需补发文本。每个钩子服务与 RequestID 分别保存 State。

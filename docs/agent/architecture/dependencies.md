@@ -16,7 +16,7 @@
 | `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
 | `internal/core/scheduler`、`internal/core/continuation`、`internal/app`、`plugintest -> internal/clock` | 同一时钟拥有调度与等待的 Now 和定时器；生产装配真实时钟，测试装配手动时钟 |
 | `internal/core/state/component`、`internal/core/logging`、`internal/core/telemetry`、`internal/core/diagnostics`、`internal/pluginkit`、`scripts/release-check -> contracts/manifest` | 角色类型及常量共用单一定义，日志标签按角色拼写推导 |
-| `internal/core/state/chat`、`internal/core/router`、`sdk/command`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与原生消息资源在契约层定义，数据库和协议边界保留字符串值 |
+| `internal/core/state/chat`、`internal/core/router`、`sdk/command/menu`、`sdk/internal/convert -> contracts/command`；`internal/core/router`、`contracts/validate`、`sdk/message -> contracts/message` | 命令菜单模式、位置类别、命令执行结果与原生消息资源在契约层定义，数据库和协议边界保留字符串值 |
 | `internal/wire -> contracts` | 帧内承载生成的 Envelope 类型 |
 | `sdk/adapter`、`internal/core/adapter/remote -> internal/wire` | 独立 Bot 与 Core 共用 Adapter 标准事件的类型与载荷匹配规则。 |
 | `internal/wire -> internal/tune`、`sdk/... -> internal/tune`、`internal/core/... -> internal/tune` | 读取调优参数的生效值 |
@@ -52,7 +52,7 @@
 | `internal/core/runtime -> internal/core/adapter/remote` | 绑定当前 Adapter Session，管理实例启停、状态查询及配置诊断 |
 | `internal/core/broker -> internal/core/metrics`、`internal/core/pubsub -> internal/core/metrics`、`internal/core/router -> internal/core/metrics`、`internal/app -> internal/core/metrics` | Service、Bus 与事件派发按原因计数，仅在 Core 内存中维护，可通过计数器快照读取 |
 | `sdk/adapter -> sdk`；`sdk`、`sdk/adapter -> sdk/internal/adapterhost`、`sdk/internal/adapteremit` | `adapter.Run` 经 `internal/inproc` 启动独立组件；宿主和公开入口共用同一实例接口及游标选项，根包不反向依赖 `sdk/adapter`。 |
-| `sdk/action -> sdk/adapter`、`sdk/tool`、`sdk/internal/{convert,registry,platform}`；`sdk/message -> sdk/internal/platform`；`sdk/media`、`sdk/adapter -> sdk/internal/mediareader` | 动作统一限定名和类型绑定，扩展格式共用命名规则，插件与实例按各自授权通道分块读取。 |
+| `sdk/action -> sdk/adapter`、`sdk/tool`、`sdk/internal/{convert,registry,platform}`；`sdk/adapter/format -> sdk/internal/{platform,convert,messagecodec}`、`-> contracts/message`、`-> sdk/message`、`-> sdk/errcode`；`sdk/media`、`sdk/adapter -> sdk/internal/mediareader` | 动作统一限定名和类型绑定，扩展格式共用命名规则，插件与实例按各自授权通道分块读取。 |
 | `sdk -> sdk/internal/convert`、`sdk/adapter -> sdk/internal/convert`；`sdk/internal/convert -> contracts`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/errcode` | 集中转换 SDK 自有类型与 pb，并组装 Adapter 的类型化声明；公开 API 使用 SDK 类型 |
 | `sdk -> sdk/errcode`、`sdk/message -> sdk/errcode`、`sdk/adapter -> sdk/errcode` | 共用 SDK 错误码与错误类型；`sdk/errcode` 只依赖标准库 |
 | `sdk -> sdk/permission`、`-> sdk/event`、`-> sdk/send`、`-> sdk/config`、`-> sdk/internal/rules`；`sdk/rule -> sdk`、`-> sdk/adapter`、`-> sdk/event`、`-> sdk/internal/rules`；`sdk/visible -> sdk`、`-> sdk/permission`、`-> sdk/internal/rules`；`sdk/internal/rules -> contracts/manifest`、`-> sdk/message`、`-> sdk/permission` | 根包共享权限、事件和发送选项的底层身份；Rule 与工具可见性判断的通用逻辑在最小内部包中复用，Adapter 构造及描述仅在创建条件时执行 |
@@ -64,14 +64,16 @@
 | `sdk/render -> sdk/errcode`、`-> sdk/internal/registry`、`-> internal/wire`；`internal/core/diagnostics -> internal/core/settings` | SDK 按已就绪 Session 取得渲染设置，直接使用 htmlrender 客户端。诊断归档沿用地址校验，遮盖手工文件中的非法地址和凭据 |
 | `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |
 | `sdk`、`sdk/button`、`sdk/task`、`sdk/pubsub`、`sdk/rpc -> sdk/internal/declaration`；`sdk/internal/declaration -> contracts/pb` | 根 SDK 与分类包共用声明的底层类型，在登记时读取名称、版本、目标或编码 |
-| `sdk/agent`、`sdk/agent/hook`、`sdk/agent/goal`、`sdk/llm -> sdk/rpc` | Agent、钩子、Goal 与模型客户端声明并调用各自的 RPC |
-| `sdk/agent -> sdk/media`、`sdk/llm -> sdk/media` | 两个客户端在完整和流式调用前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
+| `sdk/agent`、`sdk/agent/hook`、`sdk/agent/turn`、`sdk/agent/hook/compact`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、钩子、主动对话与模型客户端声明并调用各自的 RPC |
+| `sdk/ai/{llm,embed,speech,rerank,decide}`、`sdk/agent -> sdk/ai`；`sdk/agent -> sdk/ai/llm`；`sdk/agent`、`sdk/agent/turn`、`sdk/ai/llm -> sdk/errcode`；`sdk/agent/turn -> sdk/message` | 模型客户端共享 Agent 目标和媒体引用，工具循环复用生成请求，主动对话接收消息链 |
+| `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,speech} -> sdk/media` | 客户端在传递媒体前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
 | `sdk/tool -> sdk/errcode`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用 |
 | `sdk/adapter -> sdk/web -> sdk/internal/registry`、`sdk -> sdk/internal/registry`、`sdk/web -> internal/wire` | Adapter、插件与子插件通过 `web.RouteBuilder` 绑定 HTTP 处理函数；插件与子插件共享内部登记状态，根 SDK 消费冻结快照并托管 Listener；`web.AdminGrant` 复用内部协议头名 |
 | `sdk`、`sdk/adapter -> sdk/internal/adapterhttp`；`sdk/internal/adapterhttp -> sdk/web`、`sdk/internal/registry` | Session 与独立 Bot 共用 Adapter 的登记回调和冻结路由；各自负责鉴权和生命周期。 |
 | `sdk/adapter`、`internal/core/manage`、`internal/core/settings -> internal/configenv`；`internal/configenv -> contracts` | Core 与独立 Bot 共用配置环境引用语法、字段声明和列表元素规则，文件校正保留原有的缺失值处理 |
 | `sdk/adapter -> contracts/debugapi`、`-> contracts/configschema`、`-> sdk/config`、`-> internal/wire` | 独立 Bot 复用调试请求与回执结构，以及保留的内部 HTTP 头名称。账号配置经 `contracts/configschema` 补默认值和校验，托管实例与独立 Bot 均通过 `sdk/config` 读取。独立 Bot 不启动 Core，也不要求数据库。 |
-| `sdk/command -> sdk`、`-> sdk/errcode`、`-> sdk/internal/registry`、`-> sdk/internal/convert`、`-> contracts/pb`、`-> internal/wire` | `command.List` 及菜单 SetMenu/GetMenu/DeleteMenu/MenuStatus/SyncMenu 复用固定服务协议；`sdk/internal/convert` 提供 SDK 与 Adapter 共用的菜单值类型 |
+| `sdk/command`、`sdk/command/menu -> sdk/internal/registry`、`-> contracts/pb`、`-> internal/wire`；`sdk/command -> sdk/errcode`；`sdk/command/menu -> sdk/internal/{adapterhost,convert}`；`sdk/adapter -> sdk/command/menu`、`-> sdk/adapter/format` | `command.List` 查询命令目录，`menu.Set`、`Get`、`Delete`、`Status`、`Sync` 操作平台菜单。 |
+| `sdk -> sdk/platform`；`sdk`、`sdk/platform -> sdk/internal/platformclient`；`sdk/internal/platformclient -> sdk/internal/registry`、`-> sdk/errcode`、`-> internal/wire`；`sdk/platform -> sdk/internal/{adapterhost,convert,registry}`、`-> sdk/errcode`、`-> sdk/message`、`-> sdk/permission`、`-> sdk/tool`、`-> contracts/pb`、`-> internal/wire` | 根包传入回调状态，平台目录与动作调用共享已选实例。 |
 | `sdk/kv -> sdk/sqlitedb`、`sdk/kv -> sdk/errcode` | 复用受管 SQLite 的 Session 连接与 SDK 错误码 |
 | `sdk/message -> contracts/message`、`-> contracts/adapterops` | 复用会话、消息句柄与用户字符串的校验规则，并导出契约层定义的会话场景、媒体来源与发送能力名称 |
 | `sdk -> sdk/internal/messagecodec`、`sdk/message -> sdk/internal/messagecodec`、`sdk/internal/convert -> sdk/internal/messagecodec` | 共用载荷 Schema 推导和资源注解，转交消息编码错误，避免 message 与 convert 循环依赖 |
@@ -93,14 +95,14 @@
 | `examples/plugins/... -> sdk/...`、`-> contracts` | 示例只走公共 SDK |
 | `scripts/dist -> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust`、`-> internal/tune`、`-> internal/releasenotes`；`scripts/release-notes -> internal/releasenotes`；`internal/releasenotes -> contracts/manifest`；`scripts/release-check -> contracts/manifest`、`-> contracts/release`、`-> internal/core/packages`、`-> internal/core/trust` | 发行构建复用安装预检核对组件身份与资源，发布复验读取包内声明并复用 WebUI 版本检查；两者从 `internal/core/trust` 读取同一份预装清单与官方来源；其余步骤经 `os/exec` 调用 go 与 alonabot |
 | `scripts/dist -> contracts/validate`（仅测试代码） | 发行收录夹具声明其链接的协议主版本 |
-| `alonabot-webui -> sdk`、`-> sdk/event`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> sdk/web`、`-> contracts/manifest`、`-> contracts/pluginindex` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执、登记 HTTP 路由，只读写自身受管 SQLite；契约包解析插件源和包内声明，Core 管理数据由浏览器经 Admin API 操作 |
+| `alonabot-webui -> sdk`、`-> sdk/event`、`-> sdk/message`、`-> sdk/sqlitedb`、`-> sdk/web`、`-> contracts/manifest` | 官方 WebUI 后台通过公共 SDK 观察事件、发送回执、登记 HTTP 路由，只读写自身受管 SQLite；契约包解析包内声明，Core 管理数据由浏览器经 Admin API 操作 |
 | `examples/devbot -> embedded`、`-> sdk/...` | 库模式示例 |
 | `plugintest -> internal/app`、`-> internal/core/runtime.Development`、`-> internal/development`、`-> sdk/...`、`-> internal/inproc`、`-> internal/wire`、`-> contracts`；`examples/plugins/... -> plugintest`（仅测试代码） | 套件以 `development.Component` 附加显式绑定，经 `internal/app` 的嵌入模式装配 Core，并经 `internal/inproc` 接收分发结束通知，并复用 `internal/wire` 的 trace 与媒体分块参数；示例插件的测试使用套件 |
 | `alonabot-agent/... -> sdk/...`、`-> contracts` | 官方插件与 Agent 组件通过公共 SDK 接入 Core，并用 `sdk/web` 声明 HTTP 路由；Agent 另用已批准的 MCP go-sdk，`alonabot-agent/provider` 另用 openai-go 与 anthropic-sdk-go |
 | `alonabot-plugin-*/...`、`alonabot-agent/... -> alonabot-adapter-<adapter_id>/perm`、`-> alonabot-adapter-<adapter_id>/event`、`-> alonabot-adapter-<adapter_id>/{action,client}`、`-> alonabot-adapter-<adapter_id>/segment` | 共享权限、扩展事件、平台动作与扩展格式定义；这些公开包与 Adapter 运行时分离 |
-| `alonabot-adapter-<adapter_id>/perm -> sdk/permission`；`alonabot-adapter-<adapter_id>/event -> sdk/event`；`alonabot-adapter-<adapter_id>/{action,client} -> sdk/action`、`-> sdk/adapter`、`-> sdk/message`、`-> sdk/errcode`；`alonabot-adapter-<adapter_id>/segment -> sdk/message` | 权限、事件与其类型化定义均由分类包提供；动作通过 `action.Caller` 调用；扩展片段使用消息类型。公开包只依赖标准库及所列 SDK 包 |
+| `alonabot-adapter-<adapter_id>/perm -> sdk/permission`；`alonabot-adapter-<adapter_id>/event -> sdk/event`；`alonabot-adapter-<adapter_id>/{action,client} -> sdk/action`、`-> sdk/adapter`、`-> sdk/message`、`-> sdk/errcode`；`alonabot-adapter-<adapter_id>/segment -> sdk/message`、`-> sdk/adapter/format` | 权限、事件与其类型化定义均由分类包提供；动作通过 `adapter.Caller` 调用；扩展片段使用消息类型。公开包只依赖标准库及所列 SDK 包 |
 
-`sdk/agent/hook` 与 `sdk/agent/goal` 可依赖 `sdk/agent`、`sdk/llm` 和 `sdk/rpc`；两者的职责见[模块与职责](modules.md#agent-hook-与-goal)。
+`sdk/agent/hook` 可依赖 `sdk/agent` 与 `sdk/ai/llm`，`sdk/agent/hook/compact` 依赖 `sdk/agent/hook`，`sdk/agent/turn` 依赖 `sdk/agent` 与 `sdk/ai`。见[模块与职责](modules.md#agent-hook-与主动对话)。
 
 明确禁止（重点）：`sdk/internal/*` 不 import `sdk` 根包；`internal/oslock`、`internal/tune`、`internal/clock` 不 import 本 module 任何包；`contracts ->` 任何本 module 包；`internal/wire -> sdk | internal/core`；`sdk -> internal/core | adapters | plugins | agent | cmd`；`sdk` 根包 -> `sdk/rule`、`sdk/visible`、`sdk/media`、`sdk/conversation`、`sdk/action`、`sdk/command`、`sdk/packages`、`sdk/sqlitedb`、`sdk/gormdb`；`internal/core -> sdk | adapters | plugins | agent | cmd`；`adapters -> internal/core`；`plugins | agent -> internal/core | adapters（上表的公开 perm/event/action/segment 包除外）| cmd`；`plugins`、`agent` 之间不互相 import；`internal/development -> internal/app | embedded`；`internal/app` 生产代码和 `internal/core/runtime -> internal/development | internal/pluginkit | sdk`；`internal/core | internal/app | sdk | adapters | plugins | agent -> embedded`；`internal/core | sdk | adapters | embedded -> plugintest`，以及非测试代码 `-> plugintest`；任何包 `-> examples`。依赖图不允许环。
 

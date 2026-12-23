@@ -121,7 +121,7 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler func(serviceView, In) (Out, er
 	// 2. End the parent call as the handler returns, before encoding its result.
 	return b.route(inputID, outputID, inputVersion, outputVersion, func(c serviceView, data []byte, finish func()) ([]byte, error) {
 		if err := registry.ValidateJSON(inputSchema, data); err != nil {
-			return nil, &Error{Code: errcode.InvalidArgument, Message: "invalid service input"}
+			return nil, &errcode.Error{Code: errcode.InvalidArgument, Message: "invalid service input"}
 		}
 		var input In
 		if err := json.Unmarshal(data, &input); err != nil {
@@ -139,7 +139,7 @@ func (s *rpcBuilder[In, Out]) prepareJSON(handler func(serviceView, In) (Out, er
 		}
 		if err := registry.ValidateJSON(outputSchema, encoded); err != nil {
 			slog.Error("service output schema validation failed", "schema_id", outputID)
-			return nil, errors.Join(handlerErr, &Error{Code: errcode.Internal, Message: "invalid service output"})
+			return nil, errors.Join(handlerErr, &errcode.Error{Code: errcode.Internal, Message: "invalid service output"})
 		}
 		return encoded, handlerErr
 	}), nil
@@ -275,5 +275,3 @@ func (s *rpcBuilder[In, Out]) Optional() *rpcBuilder[In, Out] {
 	s.builder.Optional = true
 	return s
 }
-
-var _ Builder[rpcHandler[int, int]] = (*rpcBuilder[int, int])(nil)

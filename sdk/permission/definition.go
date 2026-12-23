@@ -59,7 +59,7 @@ func (d Definition) Names() []string { return []string{d.declaration.Name} }
 //	p.Command("review").Permission(moderator.Permission()).Handle(func(c *sdk.CommandContext) error {
 //		return c.Reply("No pending reports.")
 //	})
-func (d Definition) Permission() Permission { return PermissionName(d.declaration.Name) }
+func (d Definition) Permission() Permission { return Named(d.declaration.Name) }
 
 // Declaration returns an independent copy for adapter registration.
 func (d Definition) Declaration() Declaration {

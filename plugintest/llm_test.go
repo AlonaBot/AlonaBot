@@ -8,7 +8,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
 	"github.com/AlonaBot/AlonaBot/plugintest/internal/probe"
-	"github.com/AlonaBot/AlonaBot/sdk/llm"
+	"github.com/AlonaBot/AlonaBot/sdk/ai/llm"
 )
 
 // TestLLMHarness 经公开入口验证真实 Agent 定位、Service 调用及回复与错误。

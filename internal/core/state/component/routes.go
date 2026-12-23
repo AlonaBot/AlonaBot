@@ -167,7 +167,7 @@ func encodeRouteSnapshot(snapshot RouteSnapshot) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encode route %q: %w", route.GetRouteId(), err)
 		}
-		// 丢弃未知字段会改变 PREPARED 摘要；拒绝未进入本版本白名单的数据。
+		// 拒绝含未知字段的路由，确保持久化快照可由本版本完整还原。
 		clean := new(pb.RouteDescriptor)
 		if err := (proto.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, clean); err != nil {
 			return nil, fmt.Errorf("decode route %q: %w", route.GetRouteId(), err)

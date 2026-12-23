@@ -25,6 +25,7 @@ func (n Namespace) AdapterID() string { return string(n) }
 func (n Namespace) Qualify(local string) string { return n.AdapterID() + "." + local }
 
 // Caller preserves the identity, cancellation and permissions of the original caller.
+// Handler contexts, a bound *platform.Client and a background *action.Client satisfy Caller.
 type Caller interface{ registry.ActionCaller }
 
 type actionCall = registry.ActionCall

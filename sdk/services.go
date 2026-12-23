@@ -12,6 +12,7 @@ import (
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 	"google.golang.org/protobuf/proto"
 )
@@ -233,7 +234,7 @@ func invocationResponse(c *invocation, route *pb.RouteDescriptor, encoding pb.Pa
 	if err != nil {
 		message := endpoint + " returned an error"
 		failure := dispatchError(pb.ErrorCode_ERROR_CODE_INTERNAL, message)
-		var public *Error
+		var public *errcode.Error
 		if errors.As(err, &public) {
 			failure = dispatchError(pb.ErrorCode(public.Code), public.Message)
 		} else {

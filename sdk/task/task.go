@@ -1,6 +1,6 @@
 // Package task schedules typed instances and controls static jobs.
 //
-// Use [Task] to declare a dynamic task, and register its handler with
+// Use [New] to declare a dynamic task, and register its handler with
 // sdk.Plugin.OnTask. [Type.At], [Type.Every] and [Type.Cron] schedule instances.
 // Use [Type.List] and [Type.Cancel] to inspect or remove them. [Pause], [Resume]
 // and [Status] operate on static jobs registered with the plugin.
@@ -40,11 +40,11 @@ const taskKeyBytes = 16 // Encodes as 32 hexadecimal characters to satisfy the C
 // Type binds a task name to its parameter type. The zero value is invalid.
 type Type[T any] internaldecl.Task[T]
 
-// Task declares a named task with JSON object parameters.
+// New declares a named task with JSON object parameters.
 //
 // Declare the argument type and register the handler during plugin construction.
 //
-//	reminder := task.Task[ReminderArgs]("reminder")
+//	reminder := task.New[ReminderArgs]("reminder")
 //	p.OnTask(reminder).Handle(func(c *sdk.TaskContext, args ReminderArgs) error {
 //		_, err := c.SendTo(args.Chat, message.Text(args.Text))
 //		return err
@@ -55,14 +55,14 @@ type Type[T any] internaldecl.Task[T]
 // ASCII letter. The remaining characters may be lowercase ASCII letters,
 // digits, underscores, dots or hyphens. Register the handler during plugin
 // construction before scheduling an instance.
-func Task[T any](name string) Type[T] { return Type[T](internaldecl.NewTask[T](name)) }
+func New[T any](name string) Type[T] { return Type[T](internaldecl.NewTask[T](name)) }
 
-// cronOption configures a key or time zone for a cron instance.
-type cronOption interface{ apply(*taskOptions) }
+// CronOption configures a key or time zone for a cron instance.
+type CronOption interface{ apply(*taskOptions) }
 
 // Option configures a task instance and can also be used with Cron.
 type Option interface {
-	cronOption
+	CronOption
 	keyOption()
 }
 
@@ -99,7 +99,7 @@ func Key(key string) Option { return instanceKey(key) }
 //	key, err := reminder.Cron(ctx, "0 9 * * *", args, task.Timezone("Asia/Shanghai"))
 //
 // Core rejects Local and unknown time zones with [errcode.InvalidArgument].
-func Timezone(name string) cronOption { return cronZone(name) }
+func Timezone(name string) CronOption { return cronZone(name) }
 
 // At creates or replaces a one-time instance and returns its key on success.
 //
@@ -168,12 +168,12 @@ func (t Type[T]) Every(ctx context.Context, d time.Duration, args T, opts ...Opt
 // special characters such as L, W or #, and expressions with no occurrence.
 // The default time zone is UTC. Use [Timezone] to select an IANA zone.
 // An invalid expression or zone returns [errcode.InvalidArgument].
-func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...cronOption) (string, error) {
+func (t Type[T]) Cron(ctx context.Context, expr string, args T, opts ...CronOption) (string, error) {
 	return t.set(ctx, &pb.TaskTrigger{Trigger: &pb.TaskTrigger_Cron{Cron: expr}}, args, taskSettings(opts))
 }
 
 // taskSettings applies options in call order so the last option for a field wins.
-func taskSettings[O cronOption](opts []O) taskOptions {
+func taskSettings[O CronOption](opts []O) taskOptions {
 	var options taskOptions
 	for _, option := range opts {
 		option.apply(&options)

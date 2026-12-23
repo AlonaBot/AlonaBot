@@ -6,26 +6,6 @@ import (
 	"strings"
 )
 
-// AdapterDependency 声明所依赖的平台类型、extension 与动作版本。
-type AdapterDependency struct {
-	AdapterID  string                 `yaml:"adapter_id"`
-	Extensions []ExtensionRequirement `yaml:"extensions"`
-	Actions    []ActionRequirement    `yaml:"actions"`
-	Required   bool                   `yaml:"required"` // false 表示可选依赖
-}
-
-// ExtensionRequirement 指定一个 extension 的名称与精确版本。
-type ExtensionRequirement struct {
-	Name    string `yaml:"name"`
-	Version uint32 `yaml:"version"`
-}
-
-// ActionRequirement 指定平台动作的完整名称与精确版本。
-type ActionRequirement struct {
-	Name    string `yaml:"name"`
-	Version uint32 `yaml:"version"`
-}
-
 // PluginDependency 声明所依赖的插件与最低版本。
 type PluginDependency struct {
 	PluginID   string `yaml:"plugin_id"`
@@ -35,9 +15,8 @@ type PluginDependency struct {
 
 // Installed 提供依赖检查所需的安装与启用快照。
 type Installed struct {
-	Plugins  map[string]string                 // 只含已启用插件的 ID 与版本
-	Adapters map[string][]ExtensionRequirement // Deprecated: 适配器建议不参与依赖检查。
-	Actions  map[string][]ActionRequirement    // Deprecated: 动作按调用检查。
+	Plugins map[string]string // 只含已启用插件的 ID 与版本
+
 }
 
 // Problem 报告一项依赖缺失或版本不足。

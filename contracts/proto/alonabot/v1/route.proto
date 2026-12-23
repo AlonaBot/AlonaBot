@@ -23,7 +23,7 @@ message Register {
   reserved "candidate_config_version";
   // 仅在声明 HTTP 路由时设置。
   HttpListener http_listener = 5;
-  // 本次准备阶段的迁移结果。
+  // 本次准备阶段的迁移模式。
   MigrationState migration = 6;
   // 仅 Adapter 角色设置。
   AdapterDescriptor adapter = 7;
@@ -41,14 +41,14 @@ message ConfigCorrection {
   string original_json = 3;
 }
 
-// MigrationState 描述本次准备阶段的迁移完成信息。
+// MigrationState 描述本次准备阶段的迁移模式。
 message MigrationState {
   // 插件采用的迁移方式。
   MigrationMode mode = 1;
-  // versioned：本次准备结束时账本中已完成的全部 ID（升序）。
-  repeated uint32 completed_migration_ids = 2;
-  // self：Migrate 已成功返回。
-  bool self_migrate_completed = 3;
+  reserved 2;
+  reserved "completed_migration_ids";
+  reserved 3;
+  reserved "self_migrate_completed";
 }
 
 // RouteKind 列出路由的类别，与 RouteDescriptor.spec 的分支一一对应。
@@ -324,8 +324,8 @@ message ScheduleSpec {
   }
   // cron 使用的 IANA 时区。
   string timezone = 4;
-  // 单次运行的期限（毫秒）。
-  uint32 job_deadline_ms = 5;
+  reserved 5;
+  reserved "job_deadline_ms";
 }
 
 // HttpAuthMode 列出 HTTP 路由的认证方式。

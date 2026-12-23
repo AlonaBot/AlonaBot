@@ -6,7 +6,7 @@
 交互回合用当前 Handler 的 Context 查询目标并发送。定时任务使用已保存的 SID，通过包级入口独立查询或发送。两种查询都沿用发送权限。Context 方法保留可信父调用、Actor 和原目标回复许可。
 
 ```go
-description, err := c.GetMessageFormats(c.Session())
+description, err := c.MessageFormats(c.Session())
 if err != nil {
     return err
 }
@@ -15,11 +15,11 @@ _, err = c.Send(content, send.Options{ReplyConfig: true})
 return err
 ```
 
-包级格式查询用 `send.GetMessageFormats(ctx, sid)`。发送的格式和组合检查由 Core 与 Adapter 的冻结注册表执行。检查拒绝时读取发送返回的错误及已有回执。
+包级格式查询用 `send.MessageFormats(ctx, sid)`。发送的格式和组合检查由 Core 与 Adapter 的冻结注册表执行。检查拒绝时读取发送返回的错误及已有回执。
 
 ## 包级发送与 Context 发送
 
-`sdk/send` 提供 `Send`、`SendText`、`Edit`、`Delete`、`GetMessageFormats` 和 `Options`。`send` 包级函数发起独立调用，Context 同名方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`GetMessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
+`sdk/send` 提供 `To`、`Text`、`Edit`、`Delete`、`MessageFormats` 和 `Options`。`send` 包级函数发起独立调用，Context 的 `Send`、`SendText` 等方法关联 Handler 的 inbound、Trace、权限、取消和期限。发送接收可选的 `send.Options`，部分成功同时返回已有回执和错误。`MessageFormats(sid)` 返回目标的可发送格式、平台扩展和组合规则。
 
 把实例写进会话 SID，直接发送并处理回执和错误。片段与 SID 的构造见[消息片段与会话 SID](model.md)，回复配置与默认目标见[回复](https://alonabot.github.io/docs/tutorial/messages#回复)与[回复配置](#回复配置)。
 
@@ -137,7 +137,7 @@ Core 与 Adapter SDK 须配套构建。
 
 ### 保留原始片段下标
 
-需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ReplyConfig: true})` 保留回复配置，定时发送用 `send.Send(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
+需要将物理回执关联回原始 parts 时，交互发送用 `c.Send(content, send.Options{KeepSegmentIndexes: true, ReplyConfig: true})` 保留回复配置，定时发送用 `send.To(ctx, sid, content, send.Options{KeepSegmentIndexes: true})`。
 
 启用 `KeepSegmentIndexes` 后，Core 为交互与无父调用的包级发送都跟踪原始片段下标。Core 自动添加的引用、提及和独立前缀没有调用方来源；修改已有文本保留其来源，按阈值封装的 forward 关联全部被封装的原始片段。每项物理结果、状态和错误完整保留。AfterSend、调试观察与回复修饰记账继续接收实际发送链及其内部平台下标。
 

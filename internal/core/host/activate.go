@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sync"
@@ -158,9 +157,8 @@ func Activate(ctx context.Context, conn *wire.Conn, prep *Prepared, opt Activate
 	})
 
 	deadline := time.Now().Add(opt.Limits.OnReady)
-	marker := sha256.Sum256(append(append([]byte(opt.GenerationID), prep.RouteHash...), prep.ConfigDigest...))
 	if err := in.Session.SendControl(pb.FrameKind_FRAME_KIND_ACTIVATE,
-		&pb.Activate{GenerationId: opt.GenerationID, CommitMarker: marker[:], OnReadyDeadlineUnixMs: deadline.UnixMilli()}); err != nil {
+		&pb.Activate{GenerationId: opt.GenerationID, OnReadyDeadlineUnixMs: deadline.UnixMilli()}); err != nil {
 		in.Degrade(err)
 		_ = in.Session.Close()
 		return in, err

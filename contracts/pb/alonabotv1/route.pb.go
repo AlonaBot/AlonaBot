@@ -533,7 +533,7 @@ type Register struct {
 	CandidateConfigJson string `protobuf:"bytes,3,opt,name=candidate_config_json,json=candidateConfigJson,proto3" json:"candidate_config_json,omitempty"`
 	// 仅在声明 HTTP 路由时设置。
 	HttpListener *HttpListener `protobuf:"bytes,5,opt,name=http_listener,json=httpListener,proto3" json:"http_listener,omitempty"`
-	// 本次准备阶段的迁移结果。
+	// 本次准备阶段的迁移模式。
 	Migration *MigrationState `protobuf:"bytes,6,opt,name=migration,proto3" json:"migration,omitempty"`
 	// 仅 Adapter 角色设置。
 	Adapter *AdapterDescriptor `protobuf:"bytes,7,opt,name=adapter,proto3" json:"adapter,omitempty"`
@@ -686,17 +686,13 @@ func (x *ConfigCorrection) GetOriginalJson() string {
 	return ""
 }
 
-// MigrationState 描述本次准备阶段的迁移完成信息。
+// MigrationState 描述本次准备阶段的迁移模式。
 type MigrationState struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// 插件采用的迁移方式。
-	Mode MigrationMode `protobuf:"varint,1,opt,name=mode,proto3,enum=alonabot.v1.MigrationMode" json:"mode,omitempty"`
-	// versioned：本次准备结束时账本中已完成的全部 ID（升序）。
-	CompletedMigrationIds []uint32 `protobuf:"varint,2,rep,packed,name=completed_migration_ids,json=completedMigrationIds,proto3" json:"completed_migration_ids,omitempty"`
-	// self：Migrate 已成功返回。
-	SelfMigrateCompleted bool `protobuf:"varint,3,opt,name=self_migrate_completed,json=selfMigrateCompleted,proto3" json:"self_migrate_completed,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	Mode          MigrationMode `protobuf:"varint,1,opt,name=mode,proto3,enum=alonabot.v1.MigrationMode" json:"mode,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *MigrationState) Reset() {
@@ -734,20 +730,6 @@ func (x *MigrationState) GetMode() MigrationMode {
 		return x.Mode
 	}
 	return MigrationMode_MIGRATION_MODE_UNSPECIFIED
-}
-
-func (x *MigrationState) GetCompletedMigrationIds() []uint32 {
-	if x != nil {
-		return x.CompletedMigrationIds
-	}
-	return nil
-}
-
-func (x *MigrationState) GetSelfMigrateCompleted() bool {
-	if x != nil {
-		return x.SelfMigrateCompleted
-	}
-	return false
 }
 
 // RouteDescriptor 描述一条路由的公共描述；target 为 plugin_id/route_id，kind 必须与 spec 分支一致。
@@ -1741,9 +1723,7 @@ type ScheduleSpec struct {
 	//	*ScheduleSpec_IntervalMs
 	Trigger isScheduleSpec_Trigger `protobuf_oneof:"trigger"`
 	// cron 使用的 IANA 时区。
-	Timezone string `protobuf:"bytes,4,opt,name=timezone,proto3" json:"timezone,omitempty"`
-	// 单次运行的期限（毫秒）。
-	JobDeadlineMs uint32 `protobuf:"varint,5,opt,name=job_deadline_ms,json=jobDeadlineMs,proto3" json:"job_deadline_ms,omitempty"`
+	Timezone      string `protobuf:"bytes,4,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1815,13 +1795,6 @@ func (x *ScheduleSpec) GetTimezone() string {
 		return x.Timezone
 	}
 	return ""
-}
-
-func (x *ScheduleSpec) GetJobDeadlineMs() uint32 {
-	if x != nil {
-		return x.JobDeadlineMs
-	}
-	return 0
 }
 
 type isScheduleSpec_Trigger interface {
@@ -2050,11 +2023,9 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x10ConfigCorrection\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12#\n" +
-	"\roriginal_json\x18\x03 \x01(\tR\foriginalJson\"\xae\x01\n" +
+	"\roriginal_json\x18\x03 \x01(\tR\foriginalJson\"}\n" +
 	"\x0eMigrationState\x12.\n" +
-	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04mode\x126\n" +
-	"\x17completed_migration_ids\x18\x02 \x03(\rR\x15completedMigrationIds\x124\n" +
-	"\x16self_migrate_completed\x18\x03 \x01(\bR\x14selfMigrateCompleted\"\xca\a\n" +
+	"\x04mode\x18\x01 \x01(\x0e2\x1a.alonabot.v1.MigrationModeR\x04modeJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\x17completed_migration_idsR\x16self_migrate_completed\"\xca\a\n" +
 	"\x0fRouteDescriptor\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.alonabot.v1.RouteKindR\x04kind\x12\x1a\n" +
@@ -2136,15 +2107,14 @@ const file_alonabot_v1_route_proto_rawDesc = "" +
 	"\x0fdelta_schema_id\x18\b \x01(\tR\rdeltaSchemaId\x120\n" +
 	"\x14delta_schema_version\x18\t \x01(\rR\x12deltaSchemaVersion\x12\x1a\n" +
 	"\boptional\x18\n" +
-	" \x01(\bR\boptionalJ\x04\b\x05\x10\x06R\x04tool\"\xad\x01\n" +
+	" \x01(\bR\boptionalJ\x04\b\x05\x10\x06R\x04tool\"\x9c\x01\n" +
 	"\fScheduleSpec\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x14\n" +
 	"\x04cron\x18\x02 \x01(\tH\x00R\x04cron\x12!\n" +
 	"\vinterval_ms\x18\x03 \x01(\x04H\x00R\n" +
 	"intervalMs\x12\x1a\n" +
-	"\btimezone\x18\x04 \x01(\tR\btimezone\x12&\n" +
-	"\x0fjob_deadline_ms\x18\x05 \x01(\rR\rjobDeadlineMsB\t\n" +
-	"\atrigger\"\x90\x01\n" +
+	"\btimezone\x18\x04 \x01(\tR\btimezoneB\t\n" +
+	"\atriggerJ\x04\b\x05\x10\x06R\x0fjob_deadline_ms\"\x90\x01\n" +
 	"\rHttpRouteSpec\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n" +

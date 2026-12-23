@@ -26,7 +26,7 @@ TCP 与 stdio 均使用四字节无符号大端长度，后接 Protobuf Envelope
 1. `HELLO`：组件出示身份与 secret，双方协商协议版本和能力。
 2. `HELLO_ACK` 附带 `Bootstrap`：Core 下发代次、候选配置、数据库描述、日志级别、阶段与 Session 限额等私有输入。
 3. `REGISTER`：组件完成配置准备与 `OnStart` 后一次性提交全部路由，Core 原子校验整份注册集。
-4. `PREPARED`：Core 确认持久化快照。
+4. `PREPARED`：Core 接受注册并形成待持久化快照，确认帧的载荷为空。
 5. `ACTIVATE`：Core 在状态库提交唯一的 Active 代次后通知组件。
 6. `ACTIVATED`：组件的 `OnReady` 成功，开始接收业务调用。
 
@@ -41,6 +41,8 @@ SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](htt
 ## 阶段预算
 
 阶段预算缺省为 `PHASE_HELLO` 10s、`PHASE_CONFIG` 60s、`PHASE_MIGRATION` 15m、`PHASE_ONSTART` 60s、`PHASE_ONREADY` 30s；停止总预算 `STOP_TOTAL` 10s，其中排空 `STOP_DRAIN` 6s、OnStop `STOP_ONSTOP` 4s。数值以 [`internal/tune/params.go`](../../../internal/tune/params.go) 为准，用 `alonabot tune list` 查看生效值。
+
+Core 通过 Bootstrap 的 `PhaseLimits` 下发配置、迁移和 OnStart 预算，通过 `ACTIVATE` 下发 OnReady 的绝对截止时间。握手和停止总预算由 Core 控制。
 
 配置准备沿用 `PHASE_CONFIG`，覆盖 OnConfigLoad、补值与校正及 required 校验；`PHASE_MIGRATION` 用于数据库迁移。调整方式见[调优参数](../management/access/tuning.md)。
 

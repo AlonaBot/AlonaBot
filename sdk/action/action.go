@@ -7,7 +7,7 @@
 //
 // # Action targets and errors
 //
-// A handler can supply its current target through [Caller]. To select a
+// A handler can supply its current target through [adapter.Caller]. To select a
 // different one, bind an instance-qualified SID or account instance to a
 // platform client. Background jobs can use [NewClient]. Core checks send
 // permission for a conversation and instance access for an account; a
@@ -28,20 +28,16 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/AlonaBot/AlonaBot/sdk/adapter"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
 )
-
-// Caller executes an adapter action and returns its raw JSON result.
-// Callback contexts such as *sdk.CommandContext, a bound *sdk.AdapterClient and
-// a background [Client] satisfy Caller.
-type Caller interface{ registry.ActionCaller }
 
 type actionCall = registry.ActionCall
 
 // Client calls actions independently of any handler. It keeps the cancellation and deadline of its creation context and uses the active Session for each call.
 type Client struct{ actionCall }
 
-var _ Caller = (*Client)(nil)
+var _ adapter.Caller = (*Client)(nil)
 
 // NewClient creates a background action client.
 //

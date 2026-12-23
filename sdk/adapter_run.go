@@ -37,7 +37,6 @@ import (
 type adapterBinding interface {
 	registry.AdapterDispatchSource[adapter.Instance]
 	Owner() any
-	FreezeDescriptor() (*convert.Descriptor, error)
 	Start(context.Context, adapter.StartRequest, adapter.Core) (adapter.Instance, error)
 	Action(adapter.Instance, context.Context, string, string, uint32, json.RawMessage) (json.RawMessage, *errcode.Error)
 }
@@ -61,7 +60,7 @@ type adapterRuntime struct {
 	session            *wire.Session // set before Session.Start and immutable afterward
 }
 
-// AdapterConfig lets an adapter use plugin configuration and hot-update callbacks.
+// adapterConfig lets an adapter use plugin configuration and hot-update callbacks.
 //
 // Register OnConfigLoad and OnConfigChanged while building the adapter.
 // The SDK reads plugin_config_schema.json from this adapter's resources
@@ -69,7 +68,7 @@ type adapterRuntime struct {
 //
 // That configuration belongs to the component as a whole. For the settings
 // of the account being started, read Config from its adapter.Context.
-type AdapterConfig interface {
+type adapterConfig interface {
 	// PluginConfig returns a non-nil Plugin with its configuration callbacks
 	// registered. The SDK prepares it before Start reads its values.
 	PluginConfig() *Plugin
@@ -115,7 +114,7 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	if fixture != nil && fixture.Declarations != nil {
 		registry.SetAdapterFixtureDeclarations(a, fixture.Declarations)
 	}
-	descriptor, err := a.FreezeDescriptor()
+	descriptor, err := registry.FreezeAdapter(a)
 	if err := errors.Join(err, binding.Resources.Err); err != nil {
 		return reportAdapterDescriptorFailure(l, err)
 	}
@@ -138,7 +137,7 @@ func runAdapterSession(a adapterBinding, l launch, binding componentresources.Bi
 	// Reuse the configuration registered by the adapter so Start reads the same values.
 	owner := a.Owner()
 	var configuration *Plugin
-	if configurable, ok := owner.(AdapterConfig); ok {
+	if configurable, ok := owner.(adapterConfig); ok {
 		configuration = configurable.PluginConfig()
 	} else {
 		configuration = NewPlugin()
@@ -284,7 +283,7 @@ func prepareAdapter(conn *wire.Conn, l launch, ack *pb.HelloAck, descriptor *pb.
 	case *pb.Prepared:
 		return nil
 	case *pb.SessionError:
-		return &Error{Code: errcode.Code(validate.PublicCode(frame.GetError().GetCode())), Message: frame.GetError().GetSafeMessage()}
+		return &errcode.Error{Code: errcode.Code(validate.PublicCode(frame.GetError().GetCode())), Message: frame.GetError().GetSafeMessage()}
 	default:
 		return fmt.Errorf("unexpected %s during adapter preparation", frame.GetKind())
 	}
@@ -560,7 +559,7 @@ func (r *adapterRuntime) startInstance(ctx context.Context, in *wire.Inbound) wi
 		r.mu.Unlock()
 		code := pb.ErrorCode_ERROR_CODE_INTERNAL
 		message := configSafeError(err, []byte(request.ConfigJson))
-		var public *Error
+		var public *errcode.Error
 		if errors.As(err, &public) {
 			code = pb.ErrorCode(public.Code)
 			// The response carries the code separately.
@@ -639,7 +638,7 @@ func (r *adapterRuntime) readPlatformMedia(ctx context.Context, in *wire.Inbound
 	if err != nil {
 		code := pb.ErrorCode_ERROR_CODE_UNAVAILABLE
 		message := err.Error()
-		var public *Error
+		var public *errcode.Error
 		if errors.As(err, &public) {
 			code = validate.PublicCode(pb.ErrorCode(public.Code))
 			message = public.Message
@@ -874,7 +873,7 @@ func (r *adapterRuntime) instanceCapabilities(id string, instance adapter.Instan
 func (c *adapterCore) call(ctx context.Context, target string, request, response proto.Message) error {
 	a := c.runtime.activation
 	if !a.ready.Load() || a.stopping.Load() {
-		return &Error{Code: errcode.FailedPrecondition, Message: "adapter session is not active"}
+		return &errcode.Error{Code: errcode.FailedPrecondition, Message: "adapter session is not active"}
 	}
 
 	payload, err := registry.EncodeProtoPayload(request)
@@ -884,7 +883,7 @@ func (c *adapterCore) call(ctx context.Context, target string, request, response
 	result, err := c.runtime.session.Call(ctx, wire.Request{Target: target, Payload: payload})
 
 	if result.Err != nil {
-		return &Error{Code: errcode.Code(validate.PublicCode(result.Err.GetCode())), Message: result.Err.GetSafeMessage()}
+		return &errcode.Error{Code: errcode.Code(validate.PublicCode(result.Err.GetCode())), Message: result.Err.GetSafeMessage()}
 	}
 	if err != nil {
 		return err
@@ -968,7 +967,7 @@ func (c *adapterCore) EmitBatch(ctx context.Context, events []*message.Event, op
 // it is not the same as omitting the cursor option from EmitBatch.
 func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 	if c.stopped.Load() {
-		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
+		return &errcode.Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
 	}
 	return c.call(ctx, wire.ServiceCoreAdapterCursor, &pb.AdapterCursorRequest{InstanceId: c.instanceID, InstanceGeneration: c.generation, Cursor: cursor}, &pb.AdapterCursorResponse{})
 }
@@ -976,7 +975,7 @@ func (c *adapterCore) SaveCursor(ctx context.Context, cursor []byte) error {
 // ReadMedia reads a chunk and returns its bytes, next offset and end-of-file flag.
 func (c *adapterCore) ReadMedia(ctx context.Context, token string, offset uint64, length uint32) ([]byte, uint64, bool, error) {
 	if c.stopped.Load() {
-		return nil, 0, false, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
+		return nil, 0, false, &errcode.Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
 	}
 	response := &pb.ReadResponse{}
 	if err := c.call(ctx, wire.ServiceMediaRead, &pb.ReadRequest{Token: token, Offset: offset, Length: length}, response); err != nil {
@@ -995,7 +994,7 @@ func (c *adapterCore) ReportFailure(ctx context.Context, safe *errcode.Error) er
 // Before the account is verified, it keeps the error for the start response.
 func (c *adapterCore) ReportConnection(ctx context.Context, safe *errcode.Error) error {
 	if c.stopped.Load() {
-		return &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
+		return &errcode.Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
 	}
 	c.connection.Lock()
 	defer c.connection.Unlock()
@@ -1024,7 +1023,7 @@ func (c *adapterCore) ReportConnection(ctx context.Context, safe *errcode.Error)
 // MediaURL returns an accessible media URL and its expiration time.
 func (c *adapterCore) MediaURL(ctx context.Context, token, baseURL string) (string, time.Time, error) {
 	if c.stopped.Load() {
-		return "", time.Time{}, &Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
+		return "", time.Time{}, &errcode.Error{Code: errcode.FailedPrecondition, Message: "adapter instance has stopped"}
 	}
 	response := &pb.MediaURLResponse{}
 	if err := c.call(ctx, wire.ServiceMediaURL, &pb.MediaURLRequest{Token: token, BaseUrl: baseURL}, response); err != nil {

@@ -41,7 +41,6 @@ type Limits struct {
 	Migration          time.Duration // 数据库迁移的预算
 	OnStart            time.Duration
 	OnReady            time.Duration
-	StopTotal          time.Duration // 一次停用的总预算
 	SessionMaxInflight int
 	SessionMaxPayload  int64 // 每方向在途与排队载荷的字节预算
 	RequestTimeout     time.Duration
@@ -50,15 +49,15 @@ type Limits struct {
 // NewLimits 从本次运行的生效调优值构造阶段预算与 Session 限额。
 func NewLimits(v tune.Values) Limits {
 	return Limits{Handshake: v.PhaseHello, Config: v.PhaseConfig, Migration: v.PhaseMigration,
-		OnStart: v.PhaseOnStart, OnReady: v.PhaseOnReady, StopTotal: v.StopTotal,
+		OnStart: v.PhaseOnStart, OnReady: v.PhaseOnReady,
 		SessionMaxInflight: v.SessionMaxInflight, SessionMaxPayload: v.SessionMaxPayload, RequestTimeout: v.RequestTimeout}
 }
 
 // proto 把预算转为 Bootstrap 中的毫秒值。
 func (l Limits) proto() *pb.PhaseLimits {
 	ms := func(d time.Duration) uint32 { return uint32(d / time.Millisecond) }
-	return &pb.PhaseLimits{HandshakeMs: ms(l.Handshake), ConfigMs: ms(l.Config), MigrationMs: ms(l.Migration),
-		OnStartMs: ms(l.OnStart), OnReadyMs: ms(l.OnReady), StopTotalMs: ms(l.StopTotal)}
+	return &pb.PhaseLimits{ConfigMs: ms(l.Config), MigrationMs: ms(l.Migration),
+		OnStartMs: ms(l.OnStart)}
 }
 
 // failNotifyTimeout 限制失败路径上发送 SESSION_ERROR 的时间：会话已经判定失败，只是尽力通知。
@@ -101,10 +100,8 @@ type Prepared struct {
 	Capabilities   []*pb.ProtocolCapability // 双方都支持的协议能力
 	Register       *pb.Register             // 已通过校验的注册载荷
 	Corrections    []configschema.Correction
-	RouteHash      []byte // PREPARED 中的 route_descriptor_hash
+	RouteHash      []byte // 用于核对休眠恢复时的路由快照
 	ConfigSnapshot []byte // 准备持久化的配置，secret 字段只包含引用
-	// PREPARED 中的 candidate_config_digest，对 ConfigSnapshot 计算。
-	ConfigDigest   []byte
 	httpProxyToken []byte // 本 Session 的内部代理凭证；仅交给 Instance，不进入日志
 	defaultLocale  string // 本 Session 下发的 Bootstrap 默认语言快照
 }
@@ -297,7 +294,7 @@ func prepareRegistration(conn *wire.Conn, exp Expect, boot *pb.Bootstrap, sid []
 			return nil, phaseErr(pb.SessionPhase_SESSION_PHASE_REGISTER, pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, "listener reported without declaring HTTP capability")
 		}
 
-		// 2. 注册校验通过后形成持久化快照，PREPARED 只确认该快照的摘要。
+		// 2. 注册校验通过后形成待持久化快照，再发送 PREPARED。
 		snapshot := []byte(registration.GetCandidateConfigJson())
 		if exp.Snapshot != nil {
 			snapshot, err = exp.Snapshot(snapshot, corrections)
@@ -313,8 +310,8 @@ func prepareRegistration(conn *wire.Conn, exp Expect, boot *pb.Bootstrap, sid []
 			}
 		}
 		p := &Prepared{SessionID: sid, Minor: agree.Minor, Capabilities: agree.Intersection, Register: registration, Corrections: corrections,
-			RouteHash: routeHash(registration), ConfigSnapshot: snapshot, ConfigDigest: digest(snapshot), httpProxyToken: boot.GetHttpProxyAuth().GetToken(), defaultLocale: boot.GetDefaultLocale()}
-		prep, err := wire.ControlEnvelope(sid, agree.Minor, "", pb.FrameKind_FRAME_KIND_PREPARED, &pb.Prepared{RouteDescriptorHash: p.RouteHash, CandidateConfigDigest: p.ConfigDigest})
+			RouteHash: routeHash(registration), ConfigSnapshot: snapshot, httpProxyToken: boot.GetHttpProxyAuth().GetToken(), defaultLocale: boot.GetDefaultLocale()}
+		prep, err := wire.ControlEnvelope(sid, agree.Minor, "", pb.FrameKind_FRAME_KIND_PREPARED, &pb.Prepared{})
 		if err == nil {
 			err = conn.WriteFrame(prep)
 		}
@@ -365,7 +362,7 @@ func validateRegistration(exp Expect, boot *pb.Bootstrap, m *pb.Register) ([]con
 	return corrections, registerErr
 }
 
-// checkMigration 核对迁移模式和已应用的迁移历史是否满足 Bootstrap 中的数据库契约。
+// checkMigration 核对迁移模式是否满足 Bootstrap 中的数据库契约。
 func checkMigration(migration *pb.MigrationState, database *pb.DatabaseDescriptor) error {
 	switch migration.GetMode() {
 	case pb.MigrationMode_MIGRATION_MODE_NONE, pb.MigrationMode_MIGRATION_MODE_VERSIONED, pb.MigrationMode_MIGRATION_MODE_SELF:
@@ -374,17 +371,6 @@ func checkMigration(migration *pb.MigrationState, database *pb.DatabaseDescripto
 	}
 	if database.GetMigrationMode() != pb.MigrationMode_MIGRATION_MODE_UNSPECIFIED && migration.GetMode() != database.GetMigrationMode() {
 		return fmt.Errorf("registered migration mode %s does not match Bootstrap mode %s", migration.GetMode(), database.GetMigrationMode())
-	}
-	if migration.GetMode() == pb.MigrationMode_MIGRATION_MODE_VERSIONED {
-		completed := make(map[uint32]bool, len(migration.GetCompletedMigrationIds()))
-		for _, id := range migration.GetCompletedMigrationIds() {
-			completed[id] = true
-		}
-		for _, id := range database.GetAppliedMigrationIds() {
-			if !completed[id] {
-				return fmt.Errorf("registered migrations omit previously applied ID %d", id)
-			}
-		}
 	}
 	return nil
 }
@@ -405,10 +391,4 @@ func routeHash(r *pb.Register) []byte {
 		h.Write(b)
 	}
 	return h.Sum(nil)
-}
-
-// digest 返回 b 的 SHA256。
-func digest(b []byte) []byte {
-	s := sha256.Sum256(b)
-	return s[:]
 }

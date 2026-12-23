@@ -4,7 +4,7 @@
 
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
-- 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
+- 插件作者可通过 `sdk/ai/speech`、`sdk/ai/rerank` 和 `sdk/ai/decide` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。
 - Core 新增实时任务管理：管理端提供 `GET /api/v2/execution/tasks`、任务取消和工具确认审批接口；Core 通过官方 Agent 内部 JSON RPC 查询和取消任务，确认审批与平台按钮共用原子状态，并记录管理员审计结果。
 - Core 接收官方 Agent 的执行记录，管理员可按 `trace_id` 查询详情。管理员可通过 `GET/PUT /api/v2/logs/execution-settings` 分组开关采集、设置执行信息、正文和媒体预览的保留天数；模型请求用量独立保存，可通过 `GET /api/v2/usage` 按时间、用户、会话、插件、供应商和模型统计，官方 Agent 可查询请求者本人的用量。SDK 的 `llm.Response` 和 `agent.RunResult` 新增可选的推理及缓存读写 Token 计数。
@@ -12,9 +12,9 @@
 - 插件可通过 `slider.range` 声明整数或浮点数区间，也可声明 `date`、`time` 和 `datetime` 字段。Core 校验区间边界和日期时间格式，SDK 提供对应的类型化读取方法。
 - 插件可通过 `Visible()` 声明工具常驻可见，或通过 `Visible(check)` 按当前调用身份判断。`sdk/visible` 提供私聊、群聊、权限和来源平台判断，可用 `Any` 或 `All` 组合。配套 Agent 可根据 `tool.List` 返回的 `Info.AlwaysVisible` 直接向模型提供完整工具定义。
 - SDK 新增 `agent.GetContext`，返回的 `agent.Context` 包含人格、对话历史、归档消息、归档可用状态和模型信息。调用需要 Agent 提供 `@agent/agent.context` 服务。
-- 插件可通过 `agent.RunTurn` 发起自动交付的对话，按 ID 重新关联轮次、查询结果、订阅实时事件、取消或追加输入。`BeforeRun` 通过 `RunPatch.Skip` 跳过轮次时，Agent 保持沉默，本轮消息不写入历史，`AfterRun` 收到的 `RunOutcome.Skipped` 为 `true`。这些接口需要配套 Agent 支持。
+- 插件可通过 `turn.Run` 发起自动交付的对话，按 ID 重新关联轮次、查询结果、订阅实时事件、取消或追加输入。`BeforeRun` 通过 `RunPatch.Skip` 跳过轮次时，Agent 保持沉默，本轮消息不写入历史，`AfterRun` 收到的 `RunOutcome.Skipped` 为 `true`。这些接口需要配套 Agent 支持。
 - 插件可在 `llm.Generate`、`agent.Run` 及其流式调用中附带媒体。SDK 自动向当前 `@agent` 授予读取权限，媒体处理需要配套 Agent 支持。
-- 插件可注册 `BeforeCompact` 追加摘要保留重点，或用 `AfterCompact` 观察已发布的压缩结果。派发由配套 Agent 实现。
+- 插件可注册 `compact.Before` 追加摘要保留重点，或用 `compact.After` 观察已发布的压缩结果。派发由配套 Agent 实现。
 - Core 支持按 Profile 开启消息归档，默认关闭。开启后，所有已安装插件都可通过 `sdk/history` 查询共享归档和会话写入缺口摘要。插件可向支持的 Adapter 补拉历史，通过 `history.Page` 查看覆盖范围和完整性。管理员可清除当前会话的归档正文。
 - 路径命令可通过 `AvailableWhen` 根据当前业务状态决定是否在命令目录中显示，执行前会再次判断。平台自动菜单跳过这类命令，管理接口的命令策略返回 `dynamic_availability`。
 - `llm.Request` 新增 `Fallback`。插件显式指定 `Model` 时，配套 Agent 默认只调用该模型；设为 `true` 才在失败后继续尝试 Agent 的回退模型。未指定模型时照常使用回退链。该字段同样适用于 `agent.Run`。
@@ -29,6 +29,7 @@
 
 ### Changed
 
+- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#TBD](https://github.com/AlonaBot/AlonaBot/pull/TBD))
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - `GET /api/v2/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))

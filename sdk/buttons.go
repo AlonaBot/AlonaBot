@@ -42,14 +42,14 @@ func bindButtonHandler[C, T any](state *eventBuilder, handle func(C, T) error, c
 //
 // Decode the signed button value as a ticket ID.
 //
-//	ticket := button.Button[string]("view-ticket")
+//	ticket := button.New[string]("view-ticket")
 //	p.OnButton(ticket).Handle(func(c *sdk.ButtonContext, id string) error {
 //		return c.Reply("Ticket " + id)
 //	})
 //
 // Apply the clicker's permissions before running your confirmation handler in a continuation.
 //
-//	closeTicket := button.Button[string]("close-ticket")
+//	closeTicket := button.New[string]("close-ticket")
 //	p.OnButton(closeTicket).Permission(permission.ChatAdmin).Continue().
 //		Handle(func(c *sdk.ContinuationContext, id string) error {
 //			return c.Reply("Close ticket " + id + "?")
@@ -64,7 +64,7 @@ func (p *Plugin) OnButton[T any](action button.Action[T]) *buttonBuilder[T] {
 
 // OnButton starts registering the signed click route for an action.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	sub.OnButton(action).Handle(func(c *sdk.ButtonContext, id string) error { return c.Reply(id) })
 //
 // With no explicit permission, the click route inherits the subplugin's final default at registration.
@@ -89,7 +89,7 @@ type buttonBuilder[T any] struct{ state *eventBuilder }
 
 // Permission sets the permissions accepted by the click route.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Permission(permission.Admin).Handle(func(c *sdk.ButtonContext, id string) error {
 //		return c.Reply(id)
 //	})
@@ -103,7 +103,7 @@ func (b *buttonBuilder[T]) Permission(required permission.Permission) *buttonBui
 
 // Rule appends click checks in registration order.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Rule(func(c *sdk.RuleContext) (bool, error) { return c.IsGroup(), nil }).
 //		Handle(func(c *sdk.ButtonContext, id string) error {
 //			return c.Reply(id)
@@ -116,7 +116,7 @@ func (b *buttonBuilder[T]) Rule(rules ...Rule) *buttonBuilder[T] {
 
 // Continue runs the click callback in a separate continuation.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Continue().Handle(func(c *sdk.ContinuationContext, id string) error {
 //		return c.Reply(id)
 //	})
@@ -139,7 +139,7 @@ type continuedButtonBuilder[T any] struct{ *buttonBuilder[T] }
 
 // Permission sets the permissions checked before starting the continuation.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Continue().Permission(permission.Admin).
 //		Handle(func(c *sdk.ContinuationContext, id string) error {
 //			return c.Reply(id)
@@ -153,7 +153,7 @@ func (b *continuedButtonBuilder[T]) Permission(required permission.Permission) *
 
 // Rule appends checks performed before the continuation starts.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Continue().Rule(func(c *sdk.RuleContext) (bool, error) { return c.IsGroup(), nil }).
 //		Handle(func(c *sdk.ContinuationContext, id string) error {
 //			return c.Reply(id)
@@ -165,7 +165,7 @@ func (b *continuedButtonBuilder[T]) Rule(rules ...Rule) *continuedButtonBuilder[
 
 // Handle binds the continuation context and the decoded button value.
 //
-//	action := button.Button[string]("view-note")
+//	action := button.New[string]("view-note")
 //	p.OnButton(action).Continue().Handle(func(c *sdk.ContinuationContext, id string) error {
 //		return c.Reply(id)
 //	})
@@ -174,8 +174,3 @@ func (b *continuedButtonBuilder[T]) Rule(rules ...Rule) *continuedButtonBuilder[
 func (b *continuedButtonBuilder[T]) Handle(h func(*ContinuationContext, T) error) {
 	bindButtonHandler(b.state, h, true, (*invocation).continuationView)
 }
-
-var (
-	_ Builder[func(*ButtonContext, int) error]       = (*buttonBuilder[int])(nil)
-	_ Builder[func(*ContinuationContext, int) error] = (*continuedButtonBuilder[int])(nil)
-)

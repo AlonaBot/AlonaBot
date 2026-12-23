@@ -42,7 +42,7 @@ type AccountDefinition[P, R any] struct{ Definition[P, R] }
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
-	return ChatDefinition[P, R]{newDefinition[P, R](ns, ScopeChat)}
+	return ChatDefinition[P, R]{newDefinition[P, R](ns, adapter.ActionScopeChat)}
 }
 
 // Account declares a version 1 operation on an adapter account.
@@ -57,11 +57,11 @@ func Chat[P, R any](ns adapter.Namespace) ChatDefinition[P, R] {
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
 func Account[P, R any](ns adapter.Namespace) AccountDefinition[P, R] {
-	return AccountDefinition[P, R]{newDefinition[P, R](ns, ScopeAccount)}
+	return AccountDefinition[P, R]{newDefinition[P, R](ns, adapter.ActionScopeAccount)}
 }
 
 // newDefinition derives the wire name without stripping Go type suffixes.
-func newDefinition[P, R any](ns adapter.Namespace, scope Scope) Definition[P, R] {
+func newDefinition[P, R any](ns adapter.Namespace, scope adapter.ActionScope) Definition[P, R] {
 	return Definition[P, R]{prefix: ns, name: platform.Identifier[P](), version: 1, scope: scope}
 }
 
@@ -172,7 +172,7 @@ func (d AccountDefinition[P, R]) Effect(effect tool.Effect) AccountDefinition[P,
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
-func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R, error)) {
+func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(adapter.Caller, P) (R, error)) {
 	return d, d.Call
 }
 
@@ -187,7 +187,7 @@ func (d ChatDefinition[P, R]) Export() (ChatDefinition[P, R], func(Caller, P) (R
 // See [Declare and discover an action].
 //
 // [Declare and discover an action]: https://alonabot.github.io/en/docs/develop/adapter-extensions#declare-and-discover-an-action
-func (d AccountDefinition[P, R]) Export() (AccountDefinition[P, R], func(Caller, P) (R, error)) {
+func (d AccountDefinition[P, R]) Export() (AccountDefinition[P, R], func(adapter.Caller, P) (R, error)) {
 	return d, d.Call
 }
 

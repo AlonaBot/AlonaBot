@@ -202,8 +202,8 @@ func CallReadNodes(ctx context.Context, to, target *pb.Target, segment message.F
 	return nodes, nil
 }
 
-// GetMessageFormats queries the target's formats through the component's active Session.
-func GetMessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
+// MessageFormats queries the target's formats through the component's active Session.
+func MessageFormats(ctx context.Context, sid string) (*message.OutboundDescription, error) {
 	target, err := convert.TargetToProto(sid)
 	if err != nil {
 		return nil, err

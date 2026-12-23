@@ -143,7 +143,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 		return nil, err
 	}
 	boot := &pb.Bootstrap{ProfileOverridesJson: "{}", GenerationId: "gen-" + rand.Text(), CandidateConfigJson: string(configuration),
-		DatabaseDescriptor: &pb.DatabaseDescriptor{ActivationReason: activationReason(resourceOperation), ManualMigrationApproved: operation.ManualMigrationApproved}}
+		DatabaseDescriptor: &pb.DatabaseDescriptor{ActivationReason: activationReason(resourceOperation)}}
 	spec, err := operation.BuildSpec(ctx, target, packageDir, boot)
 	if err != nil {
 		return nil, err

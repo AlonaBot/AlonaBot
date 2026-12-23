@@ -49,7 +49,7 @@ type ReminderArgs struct {
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 
-	demo := &Demo{plugin: p, reminder: task.Task[ReminderArgs]("remind")}
+	demo := &Demo{plugin: p, reminder: task.New[ReminderArgs]("remind")}
 	p.OnTask(demo.reminder).Handle(demo.Remind)
 	p.OnConfigLoad(demo.OnConfigLoad)
 	p.OnStart(demo.OnStart)

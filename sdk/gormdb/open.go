@@ -8,9 +8,6 @@ import (
 	"gorm.io/gorm"
 )
 
-// ErrNoDatabase is the same error as [sqlitedb.ErrNoDatabase].
-var ErrNoDatabase = sqlitedb.ErrNoDatabase
-
 // Open wraps the managed SQLite connection in GORM.
 //
 //	db, err := gormdb.Open(ctx)
