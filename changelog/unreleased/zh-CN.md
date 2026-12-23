@@ -2,7 +2,7 @@
 
 ### Added
 
-- 插件可用 `CaptionEntities` 为图片、视频、语音和文件的说明添加格式和链接。正文和说明都支持引用与可折叠引用。请配套使用已更新的 Adapter，无法保留说明格式时 Adapter 须返回 `UNSUPPORTED`。
+- 插件可用 `CaptionEntities` 为图片、视频、语音和文件的说明添加格式和链接。正文和说明都支持引用与可折叠引用。请配套使用已更新的 Adapter，无法保留说明格式时 Adapter 须返回 `UNSUPPORTED`。 ([#532](https://github.com/AlonaBot/AlonaBot/pull/532))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))

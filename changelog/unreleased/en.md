@@ -2,7 +2,7 @@
 
 ### Added
 
-- Plugins can format image, video, voice and file captions with `CaptionEntities`. Both message text and captions support blockquotes and expandable blockquotes. Use an updated adapter that preserves caption formatting or returns `UNSUPPORTED`.
+- Plugins can format image, video, voice and file captions with `CaptionEntities`. Both message text and captions support blockquotes and expandable blockquotes. Use an updated adapter that preserves caption formatting or returns `UNSUPPORTED`. ([#532](https://github.com/AlonaBot/AlonaBot/pull/532))
 - Administrators can enable `reply.command_denied` per Profile to tell users when they lack permission to run a prefixed path command or when the command or its plugin is disabled. The setting is off by default.
 - Manifests can restrict build and runtime targets with `platforms` and recommend adapter versions with `adapters`. Administrators can preview packages through `POST /api/v2/packages/install/preview`.
 - Plugin authors can use `sdk/llm` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
