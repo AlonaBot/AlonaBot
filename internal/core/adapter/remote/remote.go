@@ -466,7 +466,8 @@ func (entry *instance) send(ctx context.Context, target *pb.Target, chain *pb.Me
 	if err != nil {
 		return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 	}
-	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterSend, Payload: request})
+	deadline, _ := ctx.Deadline() // 消息服务已固定请求期限，上传媒体可以超过默认请求期限。
+	response, err := entry.session.Call(ctx, wire.Request{Target: wire.ServiceAdapterSend, Payload: request, Deadline: deadline})
 
 	// 3. 先还原已完成的部分回执，再一起返回远端或传输错误。
 	var result *pb.SendResult

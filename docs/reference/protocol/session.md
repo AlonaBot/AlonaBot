@@ -36,7 +36,7 @@ SDK 在 ACTIVATED 之后异步执行 `OnActivated`，见[生命周期回调](htt
 
 调用按 `(session_id, initiator_side, call_id)` 匹配。call ID 非零、按方向单调递增，在同一 Session 内不复用。子调用用 `parent_call_id` 挂在父调用之下并继承其可信上下文，父调用须为同一 Session 中仍在途的 Core 发起调用。deadline 为绝对 UTC 毫秒，子调用沿用或缩短父期限。取消为协作式，已完成的副作用保留。
 
-载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求缺省超时为 `REQUEST_TIMEOUT`。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
+载荷与 ErrorInfo 可同时存在以表示部分结果，调用方须保留两者。请求缺省超时为 `REQUEST_TIMEOUT`。发送含图片、视频、语音、文件或合并转发的消息时，SDK 使用调用方 Context 的期限，Core 将其传给适配器；Context 没有期限时仍用缺省值。Session 失败时，挂起调用取得真实错误；认证无效时关闭连接，避免暴露凭据。
 
 ## 阶段预算
 
