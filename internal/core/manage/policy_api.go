@@ -8,6 +8,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/i18n"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/policy"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 )
@@ -19,7 +20,7 @@ type instanceAccess struct {
 
 // accessRoutes 注册组件的 Adapter 实例访问权限读取与更新入口。
 func (s *Service) accessRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.installed(r.Context(), id); err != nil {
 			respond(w, nil, err)
@@ -33,7 +34,7 @@ func (s *Service) accessRoutes(mux *http.ServeMux) {
 		respond(w, instanceAccess{all, instances}, err)
 	})
 
-	mux.HandleFunc("PUT /api/v2/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/allowed-instances", func(w http.ResponseWriter, r *http.Request) {
 		request := instanceAccess{All: true}
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -111,12 +112,12 @@ type pluginPolicies struct {
 
 // policyRoutes 注册组件命令策略与命名空间的管理入口。
 func (s *Service) policyRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.readPolicies(r.Context(), r.PathValue("id"))
 		respond(w, result, err)
 	})
 
-	mux.HandleFunc("PUT /api/v2/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/plugins/{id}/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request commandOverride
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -147,7 +148,7 @@ func (s *Service) policyRoutes(mux *http.ServeMux) {
 	})
 
 	for _, method := range []string{"PUT", "DELETE"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/commands/{route_id}/names", func(w http.ResponseWriter, r *http.Request) {
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/commands/{route_id}/names", func(w http.ResponseWriter, r *http.Request) {
 			var request struct {
 				Names [][]string `json:"names"`
 			}

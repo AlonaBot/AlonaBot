@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/console"
 	"github.com/AlonaBot/AlonaBot/internal/core/manage"
 	"github.com/spf13/cobra"
@@ -33,11 +34,11 @@ func newStatusCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		coreInfo, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/core", nil)
+		coreInfo, err := client.request(cmd.Context(), http.MethodGet, adminapi.Prefix+"/core", nil)
 		if err != nil {
 			return fail(err)
 		}
-		lifecycle, err := client.request(cmd.Context(), http.MethodGet, "/api/v2/core/lifecycle", nil)
+		lifecycle, err := client.request(cmd.Context(), http.MethodGet, adminapi.Prefix+"/core/lifecycle", nil)
 		if err != nil {
 			return fail(err)
 		}
@@ -68,7 +69,7 @@ func newUpdateCommand() *cobra.Command {
 			return errors.New("--status cannot be combined with a target version or --wait")
 		}
 		if statusOnly {
-			return options.call(cmd, http.MethodGet, "/api/v2/core/update/status", nil)
+			return options.call(cmd, http.MethodGet, adminapi.Prefix+"/core/update/status", nil)
 		}
 
 		client, err := options.client(true)
@@ -81,7 +82,7 @@ func newUpdateCommand() *cobra.Command {
 				TargetVersion string `json:"target_version"`
 			}{TargetVersion: args[0]}
 		}
-		raw, err := client.request(cmd.Context(), http.MethodPost, "/api/v2/core/update/apply", body)
+		raw, err := client.request(cmd.Context(), http.MethodPost, adminapi.Prefix+"/core/update/apply", body)
 		if err != nil {
 			return fail(err)
 		}
@@ -128,7 +129,7 @@ func waitForCoreUpdate(cmd *cobra.Command, client *managementClient, initial jso
 		case <-ticker.C:
 		}
 
-		raw, err := client.request(ctx, http.MethodGet, "/api/v2/core/update/status", nil)
+		raw, err := client.request(ctx, http.MethodGet, adminapi.Prefix+"/core/update/status", nil)
 		if err != nil {
 			// Core 进入应用或重启阶段后会立即断开本地 HTTP 连接，此时视为已交接重启。
 			if last.State == manage.CoreUpdateApplying || last.State == manage.CoreUpdateRestarting {
@@ -187,7 +188,7 @@ func newRestartCommand() *cobra.Command {
 	}
 	options.bindFlags(cmd)
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
-		return options.call(cmd, http.MethodPost, "/api/v2/core/lifecycle/restart", nil)
+		return options.call(cmd, http.MethodPost, adminapi.Prefix+"/core/lifecycle/restart", nil)
 	}
 	return cmd
 }
@@ -208,7 +209,7 @@ func newShutdownCommand() *cobra.Command {
 		if !yes {
 			return errors.New("shutdown requires --yes")
 		}
-		return options.call(cmd, http.MethodPost, "/api/v2/core/lifecycle/shutdown", struct {
+		return options.call(cmd, http.MethodPost, adminapi.Prefix+"/core/lifecycle/shutdown", struct {
 			Confirm bool `json:"confirm"`
 		}{Confirm: true})
 	}

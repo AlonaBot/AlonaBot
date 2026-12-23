@@ -19,6 +19,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/kv"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
 	"modernc.org/sqlite"
 	sqlitecodes "modernc.org/sqlite/lib"
@@ -44,28 +45,28 @@ type dataOperation func(*http.Request, *dataSelection) (any, error)
 
 // dataRoutes 注册组件的数据文件、受管数据库、KV、导出和清理入口。
 func (s *Service) dataRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/plugins/{id}/data/export", s.dataHandler(s.dataExport))
-	mux.HandleFunc("POST /api/v2/plugins/{id}/data/clear", s.dataHandler(s.dataClear))
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/data/export", s.dataHandler(s.dataExport))
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/data/clear", s.dataHandler(s.dataClear))
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/data/files", s.dataHandler(s.dataFiles))
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/data/files", s.dataHandler(s.dataFiles))
 	for _, method := range []string{"GET", "PUT"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/data/files/content", s.dataHandler(s.dataContent))
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/data/files/content", s.dataHandler(s.dataContent))
 	}
 	for _, action := range []string{"mkdir", "rename", "delete"} {
-		mux.HandleFunc("POST /api/v2/plugins/{id}/data/files/"+action, s.dataHandler(s.dataFileAction))
+		mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/data/files/"+action, s.dataHandler(s.dataFileAction))
 	}
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/data/kv", s.dataHandler(s.dataKVList))
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/data/kv", s.dataHandler(s.dataKVList))
 	for _, method := range []string{"GET", "PUT", "DELETE"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/data/kv/{key...}", s.dataHandler(s.dataKV))
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/data/kv/{key...}", s.dataHandler(s.dataKV))
 	}
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/data/tables", s.dataHandler(s.dataTables))
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/data/tables", s.dataHandler(s.dataTables))
 	for _, method := range []string{"GET", "POST"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/data/tables/{table}/rows", s.dataHandler(s.dataRows))
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/data/tables/{table}/rows", s.dataHandler(s.dataRows))
 	}
 	for _, method := range []string{"PATCH", "DELETE"} {
-		mux.HandleFunc(method+" /api/v2/plugins/{id}/data/tables/{table}/rows/{rowid}", s.dataHandler(s.dataRows))
+		mux.HandleFunc(method+" "+adminapi.Prefix+"/plugins/{id}/data/tables/{table}/rows/{rowid}", s.dataHandler(s.dataRows))
 	}
 }
 

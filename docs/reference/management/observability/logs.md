@@ -27,9 +27,9 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 
 ## 日志端点
 
-- `GET /api/v2/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`
-- `GET`/`PUT /api/v2/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新
-- `GET`/`PUT /api/v2/logs/message-content` 读写 `{"message_content":true}`
+- `GET /api/v3/logs/recent`、`/stream`（SSE）、`/history?date=YYYY-MM-DD`，可筛选 `source`、`level`、`trace`
+- `GET`/`PUT /api/v3/logs/levels` 用 `{"global":"info","sources":{}}` 部分更新
+- `GET`/`PUT /api/v3/logs/message-content` 读写 `{"message_content":true}`
 
 调用追踪的查询端点见[追踪查询与实时更新](traces.md)，采集与日志归属见[调用追踪](../../../agent/architecture/observability.md#调用追踪)。
 
@@ -41,7 +41,7 @@ INFO 记录接入、处理、发送及休眠唤醒摘要，内部事务与中间
 
 ### 正文开关与展示限制
 
-`core_config.json` 的 `log.message_content` 默认为 `true`。`GET /api/v2/logs/message-content` 返回 `{"message_content":true}`；`PUT` 提交 `{"message_content":false}`，保存后立即生效，无需重启。缺少字段、null 或非布尔值返回 400。
+`core_config.json` 的 `log.message_content` 默认为 `true`。`GET /api/v3/logs/message-content` 返回 `{"message_content":true}`；`PUT` 提交 `{"message_content":false}`，保存后立即生效，无需重启。缺少字段、null 或非布尔值返回 400。
 
 关闭后文字和 Markdown 仅显示 `[text 23 chars]`（原文 rune 数），媒体占位保持不变。开启时全部文字共用 80 个 rune 的展示预算，超出显示 `…`；换行显示为 `⏎`，其他控制字符去除。
 
@@ -53,7 +53,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 ## Agent 执行记录
 
-管理员用 `GET /api/v2/traces/{id}/executions` 查询一次调用，`id` 为 32 位十六进制 `trace_id`。沿用管理鉴权，按开始时间升序，同毫秒按入库顺序返回。没有事件时返回 `[]`；追踪关闭返回 412，追踪库不可用返回 503。
+管理员用 `GET /api/v3/traces/{id}/executions` 查询一次调用，`id` 为 32 位十六进制 `trace_id`。沿用管理鉴权，按开始时间升序，同毫秒按入库顺序返回。没有事件时返回 `[]`；追踪关闭返回 412，追踪库不可用返回 503。
 
 ```json
 [{"id":"req-1","run_id":"run-1","stage":"model","status":"failed","started_at_ms":1797580800000,"duration_ms":210,"error_code":"rate_limited","attempt":{"target_provider":"p","target_model":"a","provider":"p","model":"a","key_id":"key-1","http_status":429,"rate_limited":true,"cooldown_ms":30000}},{"id":"req-2","run_id":"run-1","stage":"model","status":"succeeded","started_at_ms":1797580800210,"duration_ms":830,"attempt":{"target_provider":"p","target_model":"a","provider":"q","model":"b","key_id":"key-2","rate_limited":false,"fallback_reason":"rate_limited","first_delta_ms":120,"input_tokens":90,"output_tokens":12,"cache_read_tokens":0},"body":{"response":"完成"}}]
@@ -79,7 +79,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 ### 执行记录设置
 
-`GET /api/v2/logs/execution-settings` 返回 `core_config.json` 中 `log` 下的六项设置。默认响应：
+`GET /api/v3/logs/execution-settings` 返回 `core_config.json` 中 `log` 下的六项设置。默认响应：
 
 ```json
 {
@@ -92,7 +92,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 }
 ```
 
-`PUT /api/v2/logs/execution-settings` 接受其中一项或多项，未提交的字段保持原值。成功返回更新后的完整对象。例如提交 `{"capture_context":false,"body_max_age_days":3}`，新事件立即停止采集上下文，并立即按 3 天清理正文。已清理的内容无法恢复。空对象、未知字段、`null`、非布尔开关或非正整数天数返回 400，整次更新不写入。
+`PUT /api/v3/logs/execution-settings` 接受其中一项或多项，未提交的字段保持原值。成功返回更新后的完整对象。例如提交 `{"capture_context":false,"body_max_age_days":3}`，新事件立即停止采集上下文，并立即按 3 天清理正文。已清理的内容无法恢复。空对象、未知字段、`null`、非布尔开关或非正整数天数返回 400，整次更新不写入。
 
 ### 保留期
 
@@ -100,7 +100,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 ## 用量统计
 
-`GET /api/v2/usage` 按请求开始时间升序扫描一次，从同一快照返回全部图表。数据来自状态库，关闭文件日志后仍可查询。
+`GET /api/v3/usage` 按请求开始时间升序扫描一次，从同一快照返回全部图表。数据来自状态库，关闭文件日志后仍可查询。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -130,7 +130,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 ### 查询实时任务
 
-`GET /api/v2/execution/tasks`
+`GET /api/v3/execution/tasks`
 
 ```json
 {
@@ -174,7 +174,7 @@ URL 和 data URL 显示为 `[url]`；媒体只显示 `[image]`、`[voice 3s]`、
 
 ### 取消任务
 
-`POST /api/v2/execution/tasks/{run_id}/cancel`
+`POST /api/v3/execution/tasks/{run_id}/cancel`
 
 成功响应：
 
@@ -186,7 +186,7 @@ Core 向 `agent.tasks.cancel` 发送 `{"run_id":"run-1","operator":"admin"}`。`
 
 ### 处理确认
 
-`POST /api/v2/execution/confirmations/{id}`
+`POST /api/v3/execution/confirmations/{id}`
 
 请求：
 

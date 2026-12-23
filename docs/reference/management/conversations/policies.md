@@ -7,7 +7,7 @@
 
 ### 命令策略端点
 
-`GET`/`PUT` `/api/v2/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
+`GET`/`PUT` `/api/v3/plugins/{id}/policies`。GET 返回在线或已提交休眠路由、策略与名称覆盖。
 
 ### 约束范围
 
@@ -23,9 +23,9 @@
 
 ### 工具策略端点
 
-`GET`/`PUT /api/v2/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖。
+`GET`/`PUT /api/v3/tools/policies`，写 `{"plugin_id":"demo","service":"echo","policy":"deny"}` 或原子批量 `{"items":[…]}`；allow/confirm/deny/inherit，inherit 删除覆盖。
 
-`GET /api/v2/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v2/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。
+`GET /api/v3/tools/policies` 列出在线及已提交休眠工具声明、当前代次托管操作和已保存覆盖。两类身份可共用 `plugin_id/name` 键。使用 `GET`/`PUT` `/api/v3/profiles/default/tools` 读取或增量更新同一份全局覆盖，`inherit` 删除给定键。
 
 ### 校验与事务
 

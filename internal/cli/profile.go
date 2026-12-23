@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/spf13/cobra"
 )
 
@@ -30,7 +31,7 @@ func newProfileCommand() *cobra.Command {
 	options.bindPersistent(command)
 
 	list := func(cmd *cobra.Command, _ []string) error {
-		return options.call(cmd, http.MethodGet, "/api/v2/profiles", nil)
+		return options.call(cmd, http.MethodGet, adminapi.Prefix+"/profiles", nil)
 	}
 	command.RunE = list
 	command.AddCommand(&cobra.Command{Use: "list", Short: "List profiles and session counts", Args: cobra.NoArgs, RunE: list})
@@ -41,7 +42,7 @@ func newProfileCommand() *cobra.Command {
 		Short: "Create a profile",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return options.call(cmd, http.MethodPost, "/api/v2/profiles", struct {
+			return options.call(cmd, http.MethodPost, adminapi.Prefix+"/profiles", struct {
 				Name     string `json:"name"`
 				Color    string `json:"color"`
 				CopyFrom string `json:"copy_from,omitempty"`
@@ -56,7 +57,7 @@ func newProfileCommand() *cobra.Command {
 		Short: "Rename a profile",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return options.call(cmd, http.MethodPatch, "/api/v2/profiles/"+url.PathEscape(args[0]), struct {
+			return options.call(cmd, http.MethodPatch, adminapi.Prefix+"/profiles/"+url.PathEscape(args[0]), struct {
 				Name string `json:"name"`
 			}{args[1]})
 		},
@@ -67,7 +68,7 @@ func newProfileCommand() *cobra.Command {
 		Short: "Delete a profile",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return options.call(cmd, http.MethodDelete, "/api/v2/profiles/"+url.PathEscape(args[0]), nil)
+			return options.call(cmd, http.MethodDelete, adminapi.Prefix+"/profiles/"+url.PathEscape(args[0]), nil)
 		},
 	})
 
@@ -91,11 +92,11 @@ func newProfileCommand() *cobra.Command {
 
 				target := args[0]
 				if !strings.Contains(target, ":") {
-					return options.call(cmd, http.MethodPut, "/api/v2/profiles/assignments/instances/"+url.PathEscape(target), struct {
+					return options.call(cmd, http.MethodPut, adminapi.Prefix+"/profiles/assignments/instances/"+url.PathEscape(target), struct {
 						Profile *string `json:"profile"`
 					}{id})
 				}
-				return options.call(cmd, http.MethodPut, "/api/v2/profiles/assignments/sessions", struct {
+				return options.call(cmd, http.MethodPut, adminapi.Prefix+"/profiles/assignments/sessions", struct {
 					Session string  `json:"session"`
 					Profile *string `json:"profile"`
 				}{target, id})
@@ -126,7 +127,7 @@ func newProfileCommand() *cobra.Command {
 				if args[0] == defaultProfileID {
 					return profilePending(cmd, options, args[1], args[2], value)
 				}
-				return options.call(cmd, http.MethodPatch, "/api/v2/profiles/"+url.PathEscape(args[0])+"/plugins/"+url.PathEscape(args[1]), struct {
+				return options.call(cmd, http.MethodPatch, adminapi.Prefix+"/profiles/"+url.PathEscape(args[0])+"/plugins/"+url.PathEscape(args[1]), struct {
 					Overrides map[string]json.RawMessage `json:"overrides"`
 				}{map[string]json.RawMessage{args[2]: value}})
 			},
@@ -142,7 +143,7 @@ func profilePending(cmd *cobra.Command, options *managementOptions, pluginID, pa
 	if err != nil {
 		return err
 	}
-	endpoint := "/api/v2/plugins/" + url.PathEscape(pluginID) + "/config"
+	endpoint := adminapi.Prefix + "/plugins/" + url.PathEscape(pluginID) + "/config"
 	raw, err := client.request(cmd.Context(), http.MethodGet, endpoint, nil)
 	if err != nil {
 		return fail(err)

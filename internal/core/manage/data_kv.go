@@ -13,20 +13,20 @@ import (
 )
 
 // dataKVRequest 在 ServeMux 规范化路径前接收不透明的键；管理认证与 CSRF 已完成。
-func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) dataKVRequest(w http.ResponseWriter, r *http.Request, path string) bool {
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "PUT" && r.Method != "DELETE" {
 		return false
 	}
-	parts := strings.SplitN(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/", 7)
-	if len(parts) != 7 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "data" || parts[5] != "kv" {
+	parts := strings.SplitN(path, "/", 4)
+	if len(parts) != 4 || parts[1] != "data" || parts[2] != "kv" {
 		return false
 	}
-	id, err := url.PathUnescape(parts[3])
+	id, err := url.PathUnescape(parts[0])
 	if err != nil {
 		respond(w, nil, invalid(err.Error()))
 		return true
 	}
-	key, err := url.PathUnescape(parts[6])
+	key, err := url.PathUnescape(parts[3])
 	if err != nil {
 		respond(w, nil, invalid(err.Error()))
 		return true

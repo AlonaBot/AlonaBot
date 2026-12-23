@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/execution"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/diagnostics"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
@@ -42,9 +43,9 @@ type cancelTaskResult struct {
 
 // liveTaskRoutes 注册实时任务查询、取消和确认管理接口。
 func (s *Service) liveTaskRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/execution/tasks", s.listLiveTasks)
-	mux.HandleFunc("POST /api/v2/execution/tasks/{run_id}/cancel", s.cancelLiveTask)
-	mux.HandleFunc("POST /api/v2/execution/confirmations/{id}", s.decideLiveConfirmation)
+	mux.HandleFunc("GET "+adminapi.Prefix+"/execution/tasks", s.listLiveTasks)
+	mux.HandleFunc("POST "+adminapi.Prefix+"/execution/tasks/{run_id}/cancel", s.cancelLiveTask)
+	mux.HandleFunc("POST "+adminapi.Prefix+"/execution/confirmations/{id}", s.decideLiveConfirmation)
 }
 
 // listLiveTasks 在 Agent 离线或缺少服务时仍返回 Core 待确认项。

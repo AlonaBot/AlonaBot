@@ -13,6 +13,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/message"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/adapter"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
 	"github.com/AlonaBot/AlonaBot/internal/core/tracing"
@@ -24,7 +25,7 @@ import (
 
 // debugRoutes 注册管理调试的事件注入、操作发现与执行入口。
 func (s *Service) debugRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v2/debug/events", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/debug/events", func(w http.ResponseWriter, r *http.Request) {
 		var request debugapi.EventRequest
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -43,12 +44,12 @@ func (s *Service) debugRoutes(mux *http.ServeMux) {
 		respond(w, result, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/debug/adapters/{instance}/operations", func(w http.ResponseWriter, r *http.Request) {
 		_, ops, err := s.debugOperations(r.Context(), r.PathValue("instance"))
 		respond(w, ops, err)
 	})
 
-	mux.HandleFunc("POST /api/v2/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/debug/adapters/call", func(w http.ResponseWriter, r *http.Request) {
 		request, err := decodeDebugCall(r)
 		if err != nil {
 			respond(w, nil, err)

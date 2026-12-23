@@ -12,6 +12,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/config"
 	"github.com/AlonaBot/AlonaBot/internal/core/host"
 	"github.com/AlonaBot/AlonaBot/internal/core/router"
@@ -39,7 +40,7 @@ type configApplyResult struct {
 
 // configApplyRoutes 注册应用配置与查询配置操作结果的管理入口。
 func (s *Service) configApplyRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v2/plugins/{id}/config/apply", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+adminapi.Prefix+"/plugins/{id}/config/apply", func(w http.ResponseWriter, r *http.Request) {
 		var request configApplyRequest
 		if err := decode(r, &request); err != nil {
 			respond(w, nil, err)
@@ -62,7 +63,7 @@ func (s *Service) configApplyRoutes(mux *http.ServeMux) {
 		respond(w, result, err)
 	})
 
-	mux.HandleFunc("GET /api/v2/plugins/{id}/config/operations/{operation}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/config/operations/{operation}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		unlock := s.lock(id)
 		defer unlock()

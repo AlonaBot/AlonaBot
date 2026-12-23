@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/conversation"
 )
 
@@ -17,7 +18,7 @@ type conversationSummary struct {
 
 // conversationRoutes 注册已安装插件的会话目录与条目查询。
 func (s *Service) conversationRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/plugins/{id}/conversations", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if _, err := s.installed(r.Context(), id); err != nil {
 			respond(w, nil, err)
@@ -34,22 +35,22 @@ func (s *Service) conversationRoutes(mux *http.ServeMux) {
 
 // deleteConversation 在 ServeMux 清理路径前接收不透明的会话键，保留斜杠、冒号及点段。
 // 请求匹配后接管 HTTP 响应并返回 true；认证和 CSRF 由外层入口负责。
-func (s *Service) deleteConversation(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) deleteConversation(w http.ResponseWriter, r *http.Request, path string) bool {
 	if r.Method != http.MethodDelete {
 		return false
 	}
-	parts := strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/"), "/")
-	if len(parts) != 6 || parts[0] != "api" || parts[1] != "v2" || parts[2] != "plugins" || parts[4] != "conversations" {
+	parts := strings.Split(path, "/")
+	if len(parts) != 3 || parts[1] != "conversations" {
 		return false
 	}
 
 	// 1. Require 已完成认证和 CSRF 检查；只解码一次，键值原样交给会话服务。
-	id, err := url.PathUnescape(parts[3])
+	id, err := url.PathUnescape(parts[0])
 	if err != nil {
 		respond(w, nil, invalid("invalid plugin path"))
 		return true
 	}
-	key, err := url.PathUnescape(parts[5])
+	key, err := url.PathUnescape(parts[2])
 	if err != nil {
 		respond(w, nil, invalid("invalid conversation path"))
 		return true

@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/profile"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/component"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/policy"
@@ -36,7 +37,7 @@ type toolPolicyUpdate struct {
 
 // toolRoutes 注册工具策略查询和写入，批量修改先完整校验再事务提交。
 func (s *Service) toolRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+adminapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		entries, err := s.opt.Tools.Policies(r.Context())
 		result := make([]toolPolicy, 0, len(entries))
 		for _, entry := range entries {
@@ -46,7 +47,7 @@ func (s *Service) toolRoutes(mux *http.ServeMux) {
 			Policies []toolPolicy `json:"policies"`
 		}{result}, err)
 	})
-	mux.HandleFunc("PUT /api/v2/tools/policies", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("PUT "+adminapi.Prefix+"/tools/policies", func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			toolPolicyUpdate
 			Items *[]json.RawMessage `json:"items"` // 非 nil 即批量，空数组也是批量。

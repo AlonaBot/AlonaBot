@@ -150,16 +150,13 @@ func (s *Service) CreateInstance(ctx context.Context, adapterPackageID, instance
 }
 
 // DeleteInstance 停止仍在运行的实例，再删除设置中的实例及指向它的缺省选择。
-func (s *Service) DeleteInstance(ctx context.Context, instanceID string) error {
-	return failure(s.removeInstance(ctx, "", instanceID))
-}
+func (s *Service) DeleteInstance(ctx context.Context, instanceID string) (err error) {
+	defer finish(&err)
 
-// removeInstance 从设置和运行登记移除指定实例，检查请求的平台归属。
-func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID string) error {
-	// 1. 查找实例归属并核对请求中的平台。
+	// 1. 查找实例归属，已删除的实例仍可清理遗留状态。
 	s.instances.Lock()
 	defer s.instances.Unlock()
-	owner, actual, err := s.instanceOwner(ctx, instanceID)
+	owner, adapterID, err := s.instanceOwner(ctx, instanceID)
 	if err != nil {
 		var typed *validate.Error
 
@@ -171,12 +168,8 @@ func (s *Service) removeInstance(ctx context.Context, adapterID, instanceID stri
 		}
 		return err
 	}
-	if adapterID != "" && actual != adapterID {
-		return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
-	}
 
 	// 2. 锁定所属组件并停止正在运行的实例，停止失败时保留其配置。
-	adapterID = actual
 	if s.opt.Settings.CodeInstance(adapterID, instanceID) {
 		return errCodeInstanceConfig
 	}
@@ -296,19 +289,21 @@ func (s *Service) StopInstance(ctx context.Context, instanceID string) (err erro
 	return s.opt.Components.StopInstance(ctx, owner, instanceID)
 }
 
-// instanceOwner 查找已配置实例所属的组件和平台标识。
-func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string, string, error) {
-	var adapterID string
-	var packageID string
+// instanceBinding 按全局实例 ID 读取平台和配置中记录的安装包，未绑定时包名为空。
+func (s *Service) instanceBinding(instanceID string) (string, string, error) {
 	for id, group := range s.opt.Settings.Settings().Adapters {
 		if _, ok := group.Instances[instanceID]; ok {
-			adapterID = id
-			packageID = group.Package
-			break
+			return group.Package, id, nil
 		}
 	}
-	if adapterID == "" {
-		return "", "", &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
+	return "", "", &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
+}
+
+// instanceOwner 为启停和删除查找安装记录，允许清理已卸载组件留下的实例。
+func (s *Service) instanceOwner(ctx context.Context, instanceID string) (string, string, error) {
+	packageID, adapterID, err := s.instanceBinding(instanceID)
+	if err != nil {
+		return "", "", err
 	}
 	installs, err := s.opt.Store.Component.Installs(ctx)
 	if err != nil {

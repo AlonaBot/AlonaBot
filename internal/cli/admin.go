@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/AlonaBot/AlonaBot/internal/adminapi"
 	"github.com/AlonaBot/AlonaBot/internal/core/adminauth"
 	"github.com/AlonaBot/AlonaBot/internal/core/state"
 	"github.com/AlonaBot/AlonaBot/internal/core/state/database"
@@ -33,7 +34,7 @@ func newAdminCommand() *cobra.Command {
 			Short: "Update Core administrators",
 			Args:  cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return options.call(cmd, http.MethodPost, "/api/v2/admins/"+action, struct {
+				return options.call(cmd, http.MethodPost, adminapi.Prefix+"/admins/"+action, struct {
 					User string `json:"user"`
 				}{args[0]})
 			},
@@ -47,7 +48,7 @@ func newAdminCommand() *cobra.Command {
 		Short: "List Core administrators",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return options.call(cmd, http.MethodGet, "/api/v2/admins", nil)
+			return options.call(cmd, http.MethodGet, adminapi.Prefix+"/admins", nil)
 		},
 	}
 	list.Flags().StringVar(&options.adminURL, "admin-url", "", "Local Core connection URL (default: listen in core_config.json)")
