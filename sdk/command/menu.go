@@ -36,10 +36,9 @@ type Item = convert.CommandMenuEntry
 // platform default or two lowercase ASCII letters. Core rejects invalid scopes,
 // language codes or entries with INVALID_ARGUMENT.
 //
-// A manual write accepts up to 100 commands. Each name must be unique and contain 1 to
+// A write accepts up to 100 commands. Each name must be unique and contain 1 to
 // 32 lowercase ASCII letters, digits or underscores. Each description must be
-// valid UTF-8 and contain 1 to 256 Unicode code points. For automatic menus,
-// Core shortens longer descriptions to the first 255 code points followed by “…”.
+// nonempty valid UTF-8. Adapters apply their platform's description length limit.
 type Menu = convert.CommandMenu
 
 // Mode selects who manages the platform command menu.
