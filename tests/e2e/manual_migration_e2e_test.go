@@ -319,9 +319,9 @@ func buildManualMigrationPlugin(t *testing.T, dir string) string {
 		t.Fatal("ambiguous Bootstrap observation point")
 	}
 	source := strings.Replace(string(raw), marker, `file, openErr := os.OpenFile("bootstraps", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
-if openErr != nil { return nil, openErr }
+if openErr != nil { return openErr }
 writeErr := json.NewEncoder(file).Encode(map[string]any{"Session": hex.EncodeToString(sid), "Generation": boot.GetGenerationId(), "Reason": boot.GetDatabaseDescriptor().GetActivationReason().String(), "Path": boot.GetDatabaseDescriptor().GetSqlitePath()})
-if err := errors.Join(writeErr, file.Close()); err != nil { return nil, err }
+if err := errors.Join(writeErr, file.Close()); err != nil { return err }
 `+marker, 1)
 	source = strings.Replace(source, `"encoding/hex"`, "\"encoding/hex\"\n\t\"encoding/json\"", 1)
 	modified, input, binary := filepath.Join(dir, "session.go"), filepath.Join(dir, "manual-plugin.go"), filepath.Join(dir, "manual-plugin")
