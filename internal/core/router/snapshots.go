@@ -83,10 +83,30 @@ func (r *Router) RemoveRouteSnapshot(pluginID string) {
 	r.rebuildCommands()
 }
 
+// RetainDevelopmentRoutes 在开发重启期间维持匹配，返回的清理函数在启动或失败后重建索引。
+func (r *Router) RetainDevelopmentRoutes(id string) func() {
+	r.mu.Lock()
+	if session := r.plugins[id]; session != nil {
+		p := session.plugin
+		r.restarting[id] = routeSnapshot{generationID: session.caller.GenerationID, routes: cloneRoutes(p.Routes()), messages: p.Messages(), defaultLocale: p.DefaultLocale()}
+	}
+	r.mu.Unlock()
+	return func() {
+		r.mu.Lock()
+		delete(r.restarting, id)
+		r.rebuildCommands()
+		r.mu.Unlock()
+		r.scheduleCommandSync()
+	}
+}
+
 // routeSourcesLocked 合并已提交定位数据与常驻组件；调用方持有 r.mu。
 func (r *Router) routeSourcesLocked() map[string]routeSnapshot {
 	sources := make(map[string]routeSnapshot, len(r.snapshots)+len(r.plugins))
 	if r.ensureActive != nil {
+		for id, snapshot := range r.restarting {
+			sources[id] = snapshot
+		}
 		for id, snapshot := range r.snapshots {
 			sources[id] = snapshot
 		}

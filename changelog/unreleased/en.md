@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- Commands and messages sent while a component reloads after a configuration change now wait for it to be ready. For example, `/new` used to go unanswered if sent immediately after switching models with `/provider`. ([#527](https://github.com/AlonaBot/AlonaBot/pull/527))
 - Core now dispatches consecutive messages from the same user in the same chat and thread in the order it accepts them. Time spent waiting for the previous message to finish no longer counts against the next message’s processing timeout. ([#526](https://github.com/AlonaBot/AlonaBot/pull/526))
 - You can now save configuration for a component that is disabled or that failed to start because of a bad setting. A failed component restarts with the new configuration and reports the reason if it fails again. A disabled component uses the new configuration the next time you enable it. Previously, neither could be saved, and recovery required editing data files. ([#525](https://github.com/AlonaBot/AlonaBot/pull/525))
 - The trace view on the Logs page now finds calls by the user message in the list title, step name, or model name. Each call appears once. Retained model names remain searchable after message content expires. ([#524](https://github.com/AlonaBot/AlonaBot/pull/524))

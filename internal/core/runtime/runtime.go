@@ -309,7 +309,7 @@ func (c *Runtime) enable(ctx context.Context, id string) error {
 
 // RestartManaged 在当前操作内归还旧槽，再按已提交代次或开发描述重启。
 func (c *Runtime) RestartManaged(ctx context.Context, id string) error {
-	return c.Do(ctx, func(ctx context.Context) error {
+	return c.DoReload(ctx, id, func(ctx context.Context) error {
 		if err := c.Stop(id, pb.StopReason_STOP_REASON_RESTART); err != nil {
 			return err
 		}

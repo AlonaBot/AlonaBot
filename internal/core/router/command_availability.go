@@ -11,7 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// listAvailability 为同一组件的目录候选持有一次唤醒租约，并核对每条路由仍属于原代次。
+// listAvailability 为同一组件的目录候选持有一次唤醒租约，并核对每条路由与当前声明一致。
 func (r *Router) listAvailability(ctx context.Context, parent *Invocation, batch []candidate) ([]bool, error) {
 	if r.ensureActive != nil {
 		release, err := r.ensureActive(ctx, batch[0].pluginID, int64(proto.Size(parent.Event)))

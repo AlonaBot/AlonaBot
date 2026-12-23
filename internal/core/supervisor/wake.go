@@ -38,6 +38,8 @@ type wakePlugin struct {
 	changed           chan struct{} // 状态改变后关闭再替换，广播给全部等待者。
 	current           *activitySession
 	waking            bool
+	reload            *reloadWait
+	handlers          int // 已接纳的根事件，包含准备媒体到 Handler 返回的区间。
 	failure           error
 	coldStarts        []time.Time
 	coldStartSequence uint64 // 实际启动总序号，历史回收后保持单调。
@@ -66,8 +68,67 @@ func (p *wakePlugin) notify() {
 	p.changed = make(chan struct{})
 }
 
-// EnsureActive 等待原代次完整绑定并取得一次活动引用；取消只撤回本等待者。
-func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes int64) (release func(), err error) {
+type reloadWait struct {
+	drained chan struct{}
+	done    chan struct{}
+}
+
+// BeginReload 串行接纳同一组件的管理重载和开发文件热更新。发起方等根事件排空后进入运行队列，退出时通知等待者重新核对状态。
+func (w *Waker) BeginReload(ctx context.Context, id string) (<-chan struct{}, func(), error) {
+	w.mu.Lock()
+	p := w.plugin(id)
+	for p.reload != nil {
+		done := p.reload.done
+		w.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		case <-done:
+		}
+		w.mu.Lock()
+	}
+	defer w.mu.Unlock()
+	wait := &reloadWait{drained: make(chan struct{}), done: make(chan struct{})}
+	p.reload = wait
+	if p.handlers == 0 {
+		close(wait.drained)
+	}
+	p.notify()
+	return wait.drained, func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		p.reload = nil
+		close(wait.done)
+		p.notify()
+	}, nil
+}
+
+// admitHandler 在 w.mu 下登记根事件。排空只等待这些事件，避免把依赖调用和长期订阅算入其中。
+func (w *Waker) admitHandler(p *wakePlugin, release func()) func() {
+	p.handlers++
+	return sync.OnceFunc(func() {
+		release()
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		p.handlers--
+		if p.handlers == 0 && p.reload != nil {
+			close(p.reload.drained)
+		}
+	})
+}
+
+// EnsureActive 等待休眠唤醒或重载完成，为根事件取得活动引用，取消只撤回本等待者。
+func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes int64) (func(), error) {
+	return w.ensureActive(ctx, pluginID, payloadBytes, true)
+}
+
+// EnsureDependency 允许旧调用链继续使用仍活跃的 Session，排空后立即拒绝，避免等待自身。
+func (w *Waker) EnsureDependency(ctx context.Context, pluginID string, payloadBytes int64) (func(), error) {
+	return w.ensureActive(ctx, pluginID, payloadBytes, false)
+}
+
+// ensureActive 在同一门禁内登记根事件与重载，所有等待共用一次预算预留。
+func (w *Waker) ensureActive(ctx context.Context, pluginID string, payloadBytes int64, handler bool) (release func(), err error) {
 	queued := false
 	dropReason := ""
 	defer func() {
@@ -106,7 +167,8 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 		if err != nil {
 			return nil, err
 		}
-		if in.Uninstalled || !in.UsesRouteSnapshot() {
+		development := handler && in.Source == component.DevelopmentSource
+		if in.Uninstalled || !in.UsesRouteSnapshot() && !development {
 			return nil, wakeError(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "plugin has no installed independent runtime")
 		}
 		enabled, err := w.opt.Store.Enabled(ctx, pluginID)
@@ -139,28 +201,38 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			w.mu.Unlock()
 			return nil, wakeContextError(err)
 		}
-		if current := p.current; status.State == component.RuntimeActive && current != nil && current.ready && !current.stopping && current.running.Instance.GenerationID == generation && current.active() {
-			release := w.acquire(current)
+		reload := p.reload
+		current := p.current
+		ready := development || current != nil && current.ready && !current.stopping &&
+			current.running.Instance.GenerationID == generation && current.active()
+		if (reload == nil || !handler) && status.State == component.RuntimeActive && ready {
+			release := func() {}
+			if !development {
+				release = w.acquire(current)
+			}
+			if handler {
+				release = w.admitHandler(p, release)
+			}
 			w.mu.Unlock()
 			return release, nil
 		}
-		if p.failure != nil {
+		if reload != nil && !handler {
+			w.mu.Unlock()
+			return nil, wakeError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, "plugin is reloading")
+		}
+		if reload == nil && p.failure != nil {
 			err := p.failure
 			dropReason = "dropped_failed"
 			w.mu.Unlock()
 			return nil, err
 		}
 		// ACTIVE 可能先于 Session 登记可见；共享启动尚未交接时继续使用同一等待队列。
-		waitable := status.State == component.RuntimeSuspended || status.State == component.RuntimeWaking ||
+		waitable := reload != nil || !development && (status.State == component.RuntimeSuspended || status.State == component.RuntimeWaking ||
 			status.State == component.RuntimeActive && (p.current != nil || p.waking) ||
-			status.State == component.RuntimeQuiescing && p.current != nil && p.current.idleStop
+			status.State == component.RuntimeQuiescing && p.current != nil && p.current.idleStop)
 		if !waitable {
-			err := p.failure
-			if err == nil {
-				err = wakeError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, fmt.Sprintf("plugin runtime is %s: %s", status.State, status.Reason))
-			}
 			w.mu.Unlock()
-			return nil, err
+			return nil, wakeError(pb.ErrorCode_ERROR_CODE_UNAVAILABLE, fmt.Sprintf("plugin runtime is %s: %s", status.State, status.Reason))
 		}
 
 		// 3. 每份等待载荷只预留一次；取消、失败和就绪走同一个归还出口。
@@ -187,6 +259,15 @@ func (w *Waker) EnsureActive(ctx context.Context, pluginID string, payloadBytes 
 			p.count++
 			p.bytes += payloadBytes
 			queued = true
+		}
+		if reload != nil {
+			w.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, wakeContextError(ctx.Err())
+			case <-reload.done:
+				continue // 重载失败但旧代次已恢复时，仍由旧代次处理。
+			}
 		}
 		if status.State == component.RuntimeSuspended && p.current == nil && !p.waking {
 			p.waking, p.failure = true, nil
