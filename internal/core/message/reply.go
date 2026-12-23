@@ -98,7 +98,8 @@ func (s *Service) prepareReply(ctx context.Context, caller router.Caller, inv *r
 		s.replySessions = make(map[router.Caller]*replySession)
 	}
 	session := s.replySessions[caller]
-	if session == nil {
+	// 休眠快照的命令拒绝提示没有可编辑回复的插件 Session。
+	if session == nil && caller.SessionKey != "" {
 		session = &replySession{active: true}
 		s.replySessions[caller] = session
 	}

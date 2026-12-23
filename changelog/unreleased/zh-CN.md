@@ -2,6 +2,7 @@
 
 ### Added
 
+- 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v2/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/llm` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
 - 插件作者可用 `jsonschema` 描述工具参数，用 `enum:"add,patch,remove"` 等标签限定可选值。使用新版 CLI 重新构建插件，普通 Go 构建则升级 SDK 后重新构建。模型可在工具定义中看到说明和可选值，列表外的值会在调用处理函数前被拒绝。

@@ -34,6 +34,8 @@ Router 用 `Target` 的 Adapter 实例 ID、聊天 ID、话题 ID 和 `Actor` �
 
 已识别的路径命令和通过 Rule 的文本命令设置 `CommandConsumed`，Agent 可在事件路由通过 `rule.NotCommand()` 跳过它们。命令和事件候选在各自阶段内按 `(priority, plugin_id, route_id)` 升序排列，五种文本匹配共用同一阶段。
 
+路径索引只选择最长匹配路径的胜出者。策略拒绝后，Core 跳过被遮蔽的候选、文本匹配和 Raw，继续向 Agent 和其余事件路由分发。开启[命令拒绝提示](../../reference/management/access/settings.md#命令拒绝提示)后，允许处理已消费命令的 Agent 仍可能另外回复。会话准入拒绝、策略检查错误、无前缀匹配和声明动态可用性的命令均不触发提示。
+
 Core 在调用事件路由前判断其消息过滤（`MessageFilter`），插件进程在执行 Handler 前检查 Rule。命中路径命令时，Core 在插件检查 Rule 前就绑定参数，绑定失败时可能按命令配置回复用法；路径一旦命中，Core 跳过后续文本匹配和 Raw，与 Rule 的结果无关。
 
 Agent 的消息过滤与 Rule 沿用普通事件流程，提前分发给 Agent 的路由会从其余事件候选中移除。Agent 的事件 Handler 可在成功登记对话续接后调用 `StopPropagation()`，结束原消息的分发。其他事件类型沿用各自的分发顺序。

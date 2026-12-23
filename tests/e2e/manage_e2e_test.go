@@ -816,7 +816,19 @@ func TestManagementLifecycle(t *testing.T) {
 			t.Fatalf("disable: %d %s", response.StatusCode, raw)
 		}
 		invoke("one", "", "denied")
+		putPlatform(t, c, dir, created.ID, `{"reply":{"command_denied":true}}`)
+		invoke("one", "/city is disabled.", "denied")
 		invoke("two", "base", "ok")
+
+		// 4. 旧客户端保存 default 后仍提示权限不足，显式关闭的会话保持静默。
+		putPlatform(t, c, dir, "default", `{"command_prefixes":["/"],"reply":{"command_denied":true,"mention_sender":false,"quote":false,"prefix":"","forward_threshold":0}}`)
+		putPlatform(t, c, dir, "default", `{"command_prefixes":["/"],"reply":{"mention_sender":false,"quote":false,"prefix":"","forward_threshold":0}}`)
+		putPlatform(t, c, dir, created.ID, `{"reply":{"command_denied":false}}`)
+		if status, body := fixtureHTTP(t, c, dir, http.MethodPut, "/api/v2/plugins/weather/policies", `{"scope":{"kind":"plugin"},"permissions":["admin"]}`); status != http.StatusOK {
+			t.Fatalf("set command permissions: %d %s", status, body)
+		}
+		invoke("one", "", "denied")
+		invoke("two", "You do not have permission to use /city.", "denied")
 		stopTestCore(t, c)
 	})
 	t.Run("platform-replies", func(t *testing.T) {

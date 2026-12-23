@@ -107,7 +107,7 @@ Store 只读补齐授权 MIME 并保留来源类别和 token，预检状态与�
 
 ### 回复配置
 
-`SendRequest.reply_config` 缺省关闭。回复、流式发送、自动回复和命令用法提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention`、`quote`、`prefix` 和 `forward_threshold`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。
+`SendRequest.reply_config` 缺省关闭。回复、流式发送、自动回复、命令用法提示和命令拒绝提示显式设置该字段。Core 只在可信原消息的会话应用配置。显式修饰使用 `mention`、`quote`、`prefix` 和 `forward_threshold`；目标离开当前会话时，提及、引用和回复配置请求返回 INVALID_ARGUMENT。
 
 ## 文本格式与出站渲染
 

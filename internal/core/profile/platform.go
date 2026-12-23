@@ -9,6 +9,7 @@ import (
 
 // Reply 按键保存回复覆盖；nil 跟随 default。
 type Reply struct {
+	CommandDenied    *bool   `json:"command_denied"`
 	MentionSender    *bool   `json:"mention_sender"`
 	Quote            *bool   `json:"quote"`
 	Prefix           *string `json:"prefix"`
@@ -28,7 +29,7 @@ func (s *Service) Platform(id string) (Platform, error) {
 	}
 	if id == Default {
 		current := s.opt.Settings.Settings()
-		return Platform{CommandPrefixes: &current.CommandPrefixes, Reply: Reply{MentionSender: &current.Reply.MentionSender, Quote: &current.Reply.Quote, Prefix: &current.Reply.Prefix, ForwardThreshold: &current.Reply.ForwardThreshold}}, nil
+		return Platform{CommandPrefixes: &current.CommandPrefixes, Reply: Reply{CommandDenied: &current.Reply.CommandDenied, MentionSender: &current.Reply.MentionSender, Quote: &current.Reply.Quote, Prefix: &current.Reply.Prefix, ForwardThreshold: &current.Reply.ForwardThreshold}}, nil
 	}
 	for _, row := range s.snapshot.Profiles {
 		if row.ID == id {
@@ -50,6 +51,9 @@ func (s *Service) EffectivePlatform(id string) (prefixes []string, reply setting
 	prefixes, reply = current.CommandPrefixes, current.Reply
 	if platform.CommandPrefixes != nil {
 		prefixes = *platform.CommandPrefixes
+	}
+	if platform.Reply.CommandDenied != nil {
+		reply.CommandDenied = *platform.Reply.CommandDenied
 	}
 	if platform.Reply.MentionSender != nil {
 		reply.MentionSender = *platform.Reply.MentionSender
@@ -79,17 +83,31 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 		return invalid("reply.forward_threshold must not be negative")
 	}
 
-	// 2. default 须提供完整平台设置，通过设置文件更新生效值。
+	// 2. default 逐键写入，旧客户端省略或传 null 时保留磁盘上的 command_denied。
 	if id == Default {
 		reply := platform.Reply
 		if platform.CommandPrefixes == nil || reply.MentionSender == nil || reply.Quote == nil || reply.Prefix == nil || reply.ForwardThreshold == nil {
-			return invalid("default platform settings require all fields and reject null")
+			return invalid("default platform settings require command_prefixes, mention_sender, quote, prefix and forward_threshold")
 		}
 		return s.opt.Settings.Update(func(doc *settings.Document) error {
 			if err := doc.Set([]string{"command_prefixes"}, *platform.CommandPrefixes); err != nil {
 				return err
 			}
-			return doc.Set([]string{"reply"}, settings.Reply{MentionSender: *reply.MentionSender, Quote: *reply.Quote, Prefix: *reply.Prefix, ForwardThreshold: *reply.ForwardThreshold})
+			for _, field := range []struct {
+				key   string
+				value any
+			}{
+				{"mention_sender", *reply.MentionSender}, {"quote", *reply.Quote},
+				{"prefix", *reply.Prefix}, {"forward_threshold", *reply.ForwardThreshold},
+			} {
+				if err := doc.Set([]string{"reply", field.key}, field.value); err != nil {
+					return err
+				}
+			}
+			if reply.CommandDenied != nil {
+				return doc.Set([]string{"reply", "command_denied"}, *reply.CommandDenied)
+			}
+			return nil
 		})
 	}
 
