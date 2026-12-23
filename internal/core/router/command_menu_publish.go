@@ -16,9 +16,8 @@ import (
 )
 
 const (
-	maxMenuCommands    = 100
-	maxMenuName        = 32
-	maxMenuDescription = 256
+	maxMenuCommands = 100
+	maxMenuName     = 32
 )
 
 // checkMenu 按读写操作核验菜单作用域和条目，默认菜单只允许 Core 使用。
@@ -58,7 +57,7 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 		return nil
 	}
 
-	// 2. 写入前检查整组条目，包括名称字符、重复项与描述长度。
+	// 2. 写入前检查整组条目，包括名称字符与重复项；描述长度由各平台适配器处理。
 	if len(menu.Commands) > maxMenuCommands {
 		return invalid(fmt.Sprintf("command menu has %d commands; maximum is %d", len(menu.Commands), maxMenuCommands))
 	}
@@ -73,7 +72,7 @@ func checkMenu(menu *pb.CommandMenu, writing, allowDefault bool) error {
 		}
 		names[name] = true
 		description := command.GetDescription()
-		if !utf8.ValidString(description) || utf8.RuneCountInString(description) == 0 || utf8.RuneCountInString(description) > maxMenuDescription {
+		if !utf8.ValidString(description) || description == "" {
 			return invalid(fmt.Sprintf("invalid menu description for %q", name))
 		}
 	}
@@ -126,11 +125,6 @@ func localizedMenus(scope *pb.CommandMenuScope, commands []*pb.CommandMenuItem) 
 			}
 			if description == "" {
 				description = command.Name
-			}
-
-			// 非法 UTF-8 留给 checkMenu 报错，避免转成 rune 后掩盖错误。
-			if utf8.RuneCountInString(description) > maxMenuDescription && utf8.ValidString(description) {
-				description = string([]rune(description)[:maxMenuDescription-1]) + "…"
 			}
 			menu.Commands = append(menu.Commands, &pb.CommandMenuEntry{Name: command.Name, Description: description})
 		}
