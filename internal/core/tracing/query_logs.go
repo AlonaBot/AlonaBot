@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -432,7 +433,7 @@ func (s *Snapshot) keywordPage(f LogQuery) (Page[LogRow], *LogCounts, error) {
 	return out, counts, err
 }
 
-// keywordTraces 匹配关联日志或 Trace 和步骤的固定文本。
+// keywordTraces 匹配关联日志、调用入口、步骤和执行记录。
 func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (result []traceRow, count int64, failure error) {
 	query := s.filterTraces(f)
 	if full {
@@ -442,7 +443,8 @@ func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (r
 	}
 
 	stepText := make(map[string]bool)
-	if len(f.Levels) == 0 && (len(f.Sources) > 0 || len(f.Instances) == 0) {
+	searchText := len(f.Levels) == 0 && (len(f.Sources) > 0 || len(f.Instances) == 0)
+	if searchText {
 		scan := s.members(s.db.Table("spans"), "first_seq").Where(clause.Neq{Column: column("trace_id"), Value: nil})
 		if f.SpanID != "" {
 			scan = scan.Where(eq("span_id", f.SpanID))
@@ -450,17 +452,17 @@ func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (r
 		if f.TraceID != "" {
 			scan = scan.Where(eq("trace_id", f.TraceID))
 		}
-		rows, err := scan.Select("trace_id", "category", "operation").Rows()
+		rows, err := scan.Select("trace_id", "category", "operation", "name").Rows()
 		if err != nil {
 			return nil, 0, err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var id, category, operation string
-			if err := rows.Scan(&id, &category, &operation); err != nil {
+			var id, category, operation, name string
+			if err := rows.Scan(&id, &category, &operation, &name); err != nil {
 				return nil, 0, err
 			}
-			if strings.Contains(strings.ToLower(category), f.Keyword) || strings.Contains(strings.ToLower(operation), f.Keyword) {
+			if containsKeyword(f.Keyword, category, operation, name) {
 				stepText[id] = true
 			}
 		}
@@ -470,8 +472,10 @@ func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (r
 		if err := rows.Close(); err != nil {
 			return nil, 0, err
 		}
-	}
 
+		// 执行记录归属整个调用，按入口时间和 Trace ID 排序后，同一调用的命中行连续出现。
+		query = withExecutionText(query)
+	}
 	rows, err := query.Rows()
 	if err != nil {
 		return nil, 0, err
@@ -479,16 +483,22 @@ func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (r
 	defer func() { failure = errors.Join(failure, rows.Close()) }()
 	var total int64
 	matches := make([]traceRow, 0, f.Page.Limit+1)
+	var matchedID string
 	for rows.Next() {
-		var row traceRow
-		if err := s.db.ScanRows(rows, &row); err != nil {
+		var hit traceSearchRow
+		if err := s.db.ScanRows(rows, &hit); err != nil {
 			return nil, 0, err
 		}
+		row := hit.Trace
+		if row.TraceID == matchedID {
+			continue
+		}
 		canMatchText := len(f.Levels) == 0 && ((len(f.Sources) == 0 && len(f.Instances) == 0) || slices.Contains(f.Sources, row.Source))
-		matchesText := canMatchText && (stepText[row.TraceID] || strings.Contains(strings.ToLower(row.Title), f.Keyword) || strings.Contains(row.TraceID, f.Keyword))
+		matchesText := canMatchText && (stepText[row.TraceID] || hit.matches(f.Keyword))
 		if !logs[row.TraceID] && !matchesText {
 			continue
 		}
+		matchedID = row.TraceID
 		total++
 		if len(matches) <= f.Page.Limit {
 			matches = append(matches, row)
@@ -498,4 +508,52 @@ func (s *Snapshot) keywordTraces(f LogQuery, logs map[string]bool, full bool) (r
 		}
 	}
 	return matches, total, rows.Err()
+}
+
+// traceSearchRow 只读取列表和步骤使用的执行字段，跳过媒体预览。
+type traceSearchRow struct {
+	Trace                                    traceRow `gorm:"embedded"`
+	Stage, Name, Model, TargetModel, Context string
+}
+
+// withExecutionText 按调用索引关联执行记录，保留没有执行记录的调用和原有排序。
+func withExecutionText(query *gorm.DB) *gorm.DB {
+	return query.Joins(`LEFT JOIN (SELECT trace_id AS execution_trace_id, detail, body FROM executions)
+ ON execution_trace_id = traces.trace_id`).Select(`traces.*,
+ json_extract(detail, '$.stage') AS stage, json_extract(detail, '$.name') AS name,
+ json_extract(detail, '$.attempt.model') AS model, json_extract(detail, '$.attempt.target_model') AS target_model,
+ json_extract(body, '$.context') AS context`)
+}
+
+// matches 与列表一样，从每份结构化上下文末尾取最近的用户消息。纯文本提示没有消息列表。
+func (r traceSearchRow) matches(keyword string) bool {
+	if containsKeyword(keyword, r.Trace.Title, r.Trace.TraceID, r.Stage, r.Name, r.Model, r.TargetModel) {
+		return true
+	}
+	var context struct {
+		Messages []struct {
+			Role string
+			Text *string
+		}
+	}
+	if r.Context == "" || json.Unmarshal([]byte(r.Context), &context) != nil {
+		return false
+	}
+	for i := len(context.Messages) - 1; i >= 0; i-- {
+		message := context.Messages[i]
+		if message.Role == "user" && message.Text != nil {
+			return containsKeyword(keyword, *message.Text)
+		}
+	}
+	return false
+}
+
+// containsKeyword 按已转为小写的字面子串匹配各字段。
+func containsKeyword(keyword string, fields ...string) bool {
+	for _, field := range fields {
+		if strings.Contains(strings.ToLower(field), keyword) {
+			return true
+		}
+	}
+	return false
 }
