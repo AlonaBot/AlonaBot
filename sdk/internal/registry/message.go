@@ -3,6 +3,8 @@ package registry
 import (
 	"context"
 	"errors"
+	"slices"
+	"time"
 
 	pb "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
@@ -36,11 +38,28 @@ func CallSend(ctx context.Context, to *pb.Target, m message.Content, parent *wir
 		To: to, Chain: chain, KeepSegmentIndexes: options.KeepSegmentIndexes, ReplyConfig: options.ReplyConfig,
 		Mention: options.Mention, Quote: options.Quote, Prefix: options.Prefix, ForwardThreshold: int64(options.ForwardThreshold),
 	}
-	return CallMessage(ctx, wire.ServiceSend, request, parent)
+	return callMessage(ctx, wire.ServiceSend, request, parent, sendDeadline(ctx, chain))
+}
+
+// sendDeadline lets media uploads use the caller's whole budget instead of the default request timeout.
+// Extensions count as media because their payloads can carry media sources.
+func sendDeadline(ctx context.Context, chain *pb.MessageChain) time.Time {
+	media := slices.ContainsFunc(chain.GetSegments(), func(segment *pb.Segment) bool {
+		return segment.GetImage() != nil || segment.GetVideo() != nil || segment.GetVoice() != nil || segment.GetFile() != nil || segment.GetForward() != nil || segment.GetExtension() != nil
+	})
+	if deadline, ok := ctx.Deadline(); ok && media {
+		return deadline
+	}
+	return time.Time{}
 }
 
 // CallMessage sends a message operation with the optional parent and decodes a receipt even when Core returns an error.
 func CallMessage(ctx context.Context, target string, request proto.Message, parent *wire.Inbound) (*message.SendResult, error) {
+	return callMessage(ctx, target, request, parent, time.Time{})
+}
+
+// callMessage uses the default request timeout when deadline is zero.
+func callMessage(ctx context.Context, target string, request proto.Message, parent *wire.Inbound, deadline time.Time) (*message.SendResult, error) {
 	// 1. Encode the validated request and send it on the active Session, attaching the parent when supplied.
 	session, err := WireSession(ctx)
 	if err != nil {
@@ -50,7 +69,7 @@ func CallMessage(ctx context.Context, target string, request proto.Message, pare
 	if err != nil {
 		return nil, errcode.InvalidArgument.New("encode " + string(request.ProtoReflect().Descriptor().Name()) + ": " + err.Error())
 	}
-	call := wire.Request{Target: target, Payload: payload}
+	call := wire.Request{Target: target, Payload: payload, Deadline: deadline}
 	if parent != nil {
 		call.ParentCallID = parent.CallID
 		call.TraceID = parent.TraceID
