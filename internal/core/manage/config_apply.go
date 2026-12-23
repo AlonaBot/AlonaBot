@@ -104,7 +104,8 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	} else if !errors.Is(err, database.ErrNotFound) {
 		return component.ConfigOperation{}, err
 	}
-	if _, err := s.installed(ctx, id); err != nil {
+	in, err := s.installed(ctx, id)
+	if err != nil {
 		return component.ConfigOperation{}, err
 	}
 	active, err := s.opt.Store.Component.Active(ctx, id)
@@ -127,21 +128,27 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	}
 	plugin, caller, online := s.opt.Router.PluginSession(id)
 	if !online {
-		// Adapter 与 WebUI 没有休眠状态记录，沿用未激活的提示。
+		// Adapter 与 WebUI 没有休眠记录，仍须核对运行槽的阶段。
 		runtime, err := s.opt.Store.Component.RuntimeStatus(ctx, id)
 		if err != nil && !errors.Is(err, database.ErrNotFound) {
 			return component.ConfigOperation{}, err
 		}
-		if runtime.State == component.RuntimeSuspended {
+		switch runtime.State {
+		case component.RuntimeWaking, component.RuntimeQuiescing:
+			return component.ConfigOperation{}, precondition("component is changing runtime state")
+		case component.RuntimeSuspended:
 			release, err := s.opt.Components.EnsureActive(ctx, id, 0)
 			if err != nil {
 				return component.ConfigOperation{}, err
 			}
 			release() // 管理锁已阻止手动休眠；继续持有会让重启生效等待自身。
 			plugin, caller, online = s.opt.Router.PluginSession(id)
+			if !online {
+				return component.ConfigOperation{}, precondition("config apply requires an activated component")
+			}
 		}
 	}
-	if !online || !plugin.Activated() {
+	if online && !plugin.Activated() || !online && !s.configOffline(id) {
 		return component.ConfigOperation{}, precondition("config apply requires an activated component")
 	}
 	for _, operation := range operations {
@@ -152,7 +159,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		if err != nil {
 			return operation, err
 		}
-		if operation.State != "applied" && operation.State != "failed" && operation.SessionID == caller.SessionKey {
+		if online && operation.State != "applied" && operation.State != "failed" && operation.SessionID == caller.SessionKey {
 			return operation, precondition("component has an unfinished config operation: " + operation.OperationID)
 		}
 	}
@@ -168,7 +175,7 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 		Revision: current.Revision + 1, SessionID: caller.SessionKey, State: "preparing", ConfigJSON: input, SecretPaths: current.SecretPaths,
 		Corrections: "[]", ChangedPaths: "[]"}
 
-	// 2. RPC 前持久化身份，准备结果以原 Session 的有效值为准。
+	// 2. 先持久化身份。没有 Session 时由 Core 校正并提交配置。
 	if err := s.opt.Store.Component.CreateConfigOperation(ctx, operation); err != nil {
 		return operation, err
 	}
@@ -176,6 +183,9 @@ func (s *Service) applyConfigLocked(ctx context.Context, id string, request conf
 	plain, err := secrets.Resolve(ctx, id, []byte(input))
 	if err != nil {
 		return s.failConfig(ctx, operation, err)
+	}
+	if !online {
+		return s.applyOfflineConfig(ctx, in, operation, current, plain)
 	}
 	rpc := &pb.ConfigUpdateRequest{OperationId: operation.OperationID, BaseRevision: operation.BaseRevision, Revision: operation.Revision, ConfigJson: string(plain)}
 	prepared, err := configRPC(ctx, plugin, wire.ServiceConfigPrepare, rpc)
@@ -275,20 +285,25 @@ func (s *Service) persistPreparedConfig(ctx context.Context, secrets *secret.Sto
 	}
 
 	// 3. 锁内抽取秘密并保存操作，失败时保留已计算的准备结果供调用方记录。
+	operation.Mode, operation.State, operation.Revision = string(mode), "prepared", prepared.Revision
+	operation.Corrections, operation.ChangedPaths = configJSON(corrections), configJSON(paths)
+	return s.saveConfigCandidate(ctx, operation, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON))
+}
+
+// saveConfigCandidate 在同一把锁内抽取秘密并登记引用，避免回收尚未发布的值。
+func (s *Service) saveConfigCandidate(ctx context.Context, operation component.ConfigOperation, schema, plain, previous []byte) (component.ConfigOperation, error) {
 	var kept []string
-	if err := json.Unmarshal([]byte(current.SecretPaths), &kept); err != nil {
+	if err := json.Unmarshal([]byte(operation.SecretPaths), &kept); err != nil {
 		return operation, err
 	}
-	unlock := s.opt.Store.Component.LockPlugin(id)
-	snapshot, secretPaths, extractErr := secrets.Extract(ctx, id, schema, []byte(prepared.ConfigJson), []byte(current.ConfigJSON), kept)
-	if extractErr == nil {
-		operation.ConfigJSON, operation.Mode, operation.State = string(snapshot), string(mode), "prepared"
-		operation.SecretPaths, operation.Corrections, operation.ChangedPaths = configJSON(secretPaths), configJSON(corrections), configJSON(paths)
-		operation.Revision = prepared.Revision
-		extractErr = s.saveConfigOperation(ctx, operation)
+	unlock := s.opt.Store.Component.LockPlugin(operation.PluginID)
+	defer unlock()
+	snapshot, secretPaths, err := secret.New(s.opt.Store.Component).Extract(ctx, operation.PluginID, schema, plain, previous, kept)
+	if err != nil {
+		return operation, err
 	}
-	unlock()
-	return operation, extractErr
+	operation.ConfigJSON, operation.SecretPaths = string(snapshot), configJSON(secretPaths)
+	return operation, s.saveConfigOperation(ctx, operation)
 }
 
 // restartConfig 记录重启阶段并重载组件，失败时依据实际提交结果决定操作状态。
@@ -310,7 +325,12 @@ func (s *Service) restartConfig(ctx context.Context, operation component.ConfigO
 		return operation, reconcileErr
 	}
 
-	// 2. 旧 SDK 在新 Session 启动时校正配置，以实际生效的快照和修订记录结果。
+	// 2. 新 Session 可能在启动时校正配置，以实际生效的快照和修订记录结果。
+	return s.finishConfigStart(ctx, operation)
+}
+
+// finishConfigStart 在启动成功后记录实际修订，开发组件每次启动都会重新发布编辑文件。
+func (s *Service) finishConfigStart(ctx context.Context, operation component.ConfigOperation) (component.ConfigOperation, error) {
 	current, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
@@ -372,17 +392,22 @@ func (s *Service) acceptConfigResult(ctx context.Context, operation component.Co
 	if err != nil {
 		return operation, err
 	}
+	operation.State = "applied"
+	return s.commitConfig(ctx, operation, old)
+}
+
+// commitConfig 原子发布修订并消费 Pending，文件同步失败时保留已提交的结果。
+func (s *Service) commitConfig(ctx context.Context, operation component.ConfigOperation, old component.ConfigRevision) (component.ConfigOperation, error) {
+	// 1. 提交事务沿用请求上下文的值，忽略请求取消。
 	operation.ErrorMessage, operation.PublicErrorMessage = "", ""
 	unlock := s.opt.Store.Component.LockPlugin(operation.PluginID)
-	// 提交事务沿用请求上下文的值，忽略请求取消。
-	err = s.opt.Store.Component.CommitConfigOperation(context.WithoutCancel(ctx), operation)
+	err := s.opt.Store.Component.CommitConfigOperation(context.WithoutCancel(ctx), operation)
 	unlock()
 	if err != nil {
 		return operation, err
 	}
 
-	// 3. 按组件来源同步配置文件；配置已提交时，把同步错误记录在已应用的操作中。
-	operation.State, operation.ErrorMessage = "applied", ""
+	// 2. 按组件来源同步配置文件，把同步错误记录在已应用的操作中。
 	in, err := s.installed(ctx, operation.PluginID)
 	if err != nil {
 		return operation, err
@@ -416,7 +441,12 @@ func (s *Service) reconcileConfig(ctx context.Context, operation component.Confi
 	}
 	defer doneWork()
 
-	// 2. 对重启类操作，用当前修订和配置内容判断是否已提交，再记录判定结果。
+	// 2. 离线启动前已提交修订，进程中断后仅凭修订无法确认启动结果。
+	if operation.SessionID == "" && operation.Mode == "restart" && (operation.State == "restarting" || operation.State == "unknown") {
+		operation.State = "unknown"
+		return operation, s.saveConfigOperation(ctx, operation)
+	}
+	// 在线重启类操作用当前修订和配置内容判断是否已提交。
 	if operation.State == "restarting" || operation.State == "unknown" && operation.Mode == "restart" {
 		current, err := s.opt.Store.Component.CurrentConfig(ctx, operation.PluginID)
 		if err != nil {

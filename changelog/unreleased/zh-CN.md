@@ -40,6 +40,8 @@
 ### Fixed
 
 - 同一用户在同一会话和话题中连发的消息按 Core 接纳顺序逐条分发。等待前一条消息处理完毕的时间不再占用下一条消息的处理期限。 ([#526](https://github.com/AlonaBot/AlonaBot/pull/526))
+- 组件因配置错误启动失败，或已被停用时，现在可以直接修改并保存配置。启动失败的组件会用新配置重新启动，仍失败时返回具体原因；已停用的组件在下次启用时使用新配置。此前两种情况都无法保存，只能改动数据文件才能恢复。 ([#525](https://github.com/AlonaBot/AlonaBot/pull/525))
+- 日志页的「调用」视图现在可按列表标题中的用户消息、步骤名称和模型名搜索。每次调用只显示一次，正文过期后仍可按保留的模型名搜索。 ([#524](https://github.com/AlonaBot/AlonaBot/pull/524))
 - 从源码安装或更新组件时，Core 直接下载源码归档，GitHub API 匿名请求额度用尽也能继续构建。若分支与标签同名且名称不符合 SemVer，请将 `Ref` 写成 `refs/heads/<名称>` 或 `refs/tags/<名称>`。 ([#510](https://github.com/AlonaBot/AlonaBot/pull/510))
 - 保存插件配置后返回的空密钥与再次读取时写法一致。此前配置中有留空的密钥时，WebUI 会误报配置已被他人修改，修改停在待应用状态。 ([#517](https://github.com/AlonaBot/AlonaBot/pull/517))
 - `GET /api/v2/execution/tasks` 现在返回任务的 `trace_id`。此前该字段始终为空，管理界面无法把进行中的任务与它的确认请求和调用记录对应起来，从管理端取消任务也不会记入调用记录。 ([#516](https://github.com/AlonaBot/AlonaBot/pull/516))
@@ -50,3 +52,4 @@
 - 账号启动失败的错误信息不再重复错误码。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - 用 `--listen` 换端口时，`base_url` 若指向本机同一端口，会在本次运行中一起改变，启动日志和媒体链接因此使用实际端口。指向反向代理的地址不变。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - 配置声明同时写了 `required` 和 `condition` 的字段，只在条件成立时要求填写。适配器作者可据此标注只在某种模式下必填的字段。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 命令名含中文等平台菜单不支持的字符时，只有该命令不进入 Telegram 命令菜单，命令仍可正常调用。此前整个账号的菜单都会停止更新。 ([#523](https://github.com/AlonaBot/AlonaBot/pull/523))

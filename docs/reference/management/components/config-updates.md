@@ -67,6 +67,10 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 
 ## 应用状态与结果核对
 
-应用要求组件已激活，休眠中的组件会先按原代次唤醒。操作状态为 `preparing → prepared → applying/restarting → applied`；确定失败为 `failed`，待核对为 `unknown`。
+运行中的组件按原流程应用，休眠中的组件会先按原代次唤醒。已启用但没有运行槽、已经停止或启动失败的组件，apply 会将 Pending 提交为当前修订并尝试启动。启动成功返回 `applied`，启动失败返回 `failed` 并保留这次修订，后续可以修改 Pending 后再次 apply。已停用的组件提交当前修订后保持停止，返回 `state=applied`、`mode=none`，下次启用使用这份修订。
 
-重复提交同一 `operation_id` 查询原结果；该 ID 的基线保持固定。ACK 丢失后查询原 Session，完整错误保存在操作记录中，管理响应隐藏秘密。原 Session 结束后未知结果继续保留；新 Session 从确认修订恢复后可接受新的应用。显式 `/reload` 继续按原条件创建候选代次。
+正在启动、重载、唤醒或退出的组件会返回状态冲突，等待生命周期操作完成后再 apply。普通 restart、重新启用、休眠唤醒和 Core 恢复使用当前确认修订，Pending 由显式 apply 或首次启用流程消费。
+
+操作状态为 `preparing → prepared → applying/restarting → applied`；确定失败为 `failed`，待核对为 `unknown`。重复提交同一 `operation_id` 返回原操作结果，该 ID 的基线保持固定。启动错误会在管理响应中返回脱敏后的原因，完整错误保存在操作记录中。ACK 丢失后查询原 Session，原 Session 结束后未知结果继续保留。新 Session 从确认修订恢复后可接受新的应用。显式 `/reload` 继续按原条件创建候选代次。
+
+开发来源的组件在提交时同步编辑文件。启动失败时已提交的修订仍作为下一次编辑基线，文件同步失败会保留错误并阻止使用旧文件启动。Adapter 与 WebUI 遵循同一套 Pending、修订和操作状态规则。
