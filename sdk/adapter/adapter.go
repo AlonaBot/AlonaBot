@@ -65,7 +65,7 @@ type Adapter[I Instance] interface {
 	Start(ctx *Context) (I, error)
 }
 
-// HTTPRegistrar declares HTTP routes and pages for the adapter Session.
+// HTTPRegistrar declares HTTP routes for the adapter Session.
 // The SDK calls it once per start and freezes the registrar when the callback returns.
 type HTTPRegistrar interface {
 	// RegisterHTTP registers routes synchronously for this Session.
