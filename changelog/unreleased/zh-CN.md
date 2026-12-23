@@ -49,3 +49,4 @@
 - 账号启动失败的错误信息不再重复错误码。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - 用 `--listen` 换端口时，`base_url` 若指向本机同一端口，会在本次运行中一起改变，启动日志和媒体链接因此使用实际端口。指向反向代理的地址不变。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
 - 配置声明同时写了 `required` 和 `condition` 的字段，只在条件成立时要求填写。适配器作者可据此标注只在某种模式下必填的字段。 ([#521](https://github.com/AlonaBot/AlonaBot/pull/521))
+- 命令名含中文等平台菜单不支持的字符时，只有该命令不进入 Telegram 命令菜单，命令仍可正常调用。此前整个账号的菜单都会停止更新。 ([#523](https://github.com/AlonaBot/AlonaBot/pull/523))
