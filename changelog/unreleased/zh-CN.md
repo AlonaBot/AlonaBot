@@ -29,10 +29,10 @@
 
 ### Changed
 
-- SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 (#TBD)
-- 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 (#TBD)
-- 管理接口升级至 `/api/v3`（`admin_api_major: 3`）。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v3/instances` 指定安装包创建实例。`PUT /api/v3/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 (#TBD)
-- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#TBD](https://github.com/AlonaBot/AlonaBot/pull/TBD))
+- SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
+- 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
+- 管理接口升级至 `/api/v3`（`admin_api_major: 3`）。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v3/instances` 指定安装包创建实例。`PUT /api/v3/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
+- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - `GET /api/v3/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
