@@ -3,8 +3,8 @@
 // [Scheduler] 分别用 plugin_id/job_id 和 plugin_id/name/key 保存静态与动态实际运行槽，
 // 用本次 Attach 的注册保存定时器与到期队列；[Scheduler.Services] 提供任务和静态调度的固定服务。
 // 超时结束 RPC 结果后仍保留槽，直到迟到响应或 [Scheduler.Released] 确认进程退出；
-// 正常休眠保留计划，到期经注入的 Waker 等待新 Session；异常离线恢复只安排未来 tick。
-// 装配处负责激活后 [Scheduler.Attach]、空闲停止时 [Scheduler.Suspend]、管理排空时 [Scheduler.Drain]、
+// 正常休眠保留计划，到期经注入的 Waker 等待新 Session；离线恢复时补执行已登记的到期一次性任务。
+// 装配处负责激活后 [Scheduler.Attach]、业务入口就绪后 [Scheduler.Ready]、空闲停止时 [Scheduler.Suspend]、管理排空时 [Scheduler.Drain]、
 // 撤销时 [Scheduler.Detach] 与退出后的 Released。
 package scheduler
 
@@ -85,6 +85,7 @@ type pluginJobs struct {
 type registration struct {
 	plugin     router.Plugin
 	routes     []*pb.RouteDescriptor // 持久快照与在线注册共用的冻结路由。
+	ready      bool                  // 一次性任务在派发前删除，须等业务入口就绪。
 	suspended  bool                  // 休眠时 plugin 可为空，到期先经 Waker 绑定真实 Session。
 	generation string
 	names      map[string]bool
@@ -133,7 +134,7 @@ func New(opt Options) *Scheduler {
 }
 
 // Attach 为已通过 REGISTER 校验的路由绑定 Session；正常休眠保留已接纳项与未来定时器。
-// 其他恢复重新安排未来触发，仍未结束的旧实例调用继续占用原运行槽。
+// 重建计划时，已到期的一次性任务按原定时间入队，旧实例的在途调用继续占用原运行槽。
 func (s *Scheduler) Attach(ctx context.Context, p router.Plugin, activatedAt time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -204,7 +205,7 @@ func (s *Scheduler) attachRoutes(ctx context.Context, pluginID string, reg *regi
 		}
 	}
 
-	// 2. 先删除过期 at，再区分已注册和暂时没有处理函数的实例。
+	// 2. 仅清理缺少处理函数的到期一次性任务。
 	now := s.now()
 	plugin := s.plugins[pluginID]
 	if plugin == nil {
@@ -213,7 +214,7 @@ func (s *Scheduler) attachRoutes(ctx context.Context, pluginID string, reg *regi
 	}
 	var unregistered uint64
 	for _, task := range tasks {
-		if !task.At.IsZero() && !task.At.After(now) {
+		if !reg.names[task.Name] && !task.At.IsZero() && !task.At.After(now) {
 			if err := s.store.Schedule.DeleteTask(ctx, pluginID, task.Name, task.Key); err != nil {
 				return err
 			}
@@ -248,6 +249,10 @@ func (s *Scheduler) attachRoutes(ctx context.Context, pluginID string, reg *regi
 	}
 	for key, task := range reg.tasks {
 		task.state = s.taskState(plugin, key)
+		if at := task.definition.At; !at.IsZero() && !at.After(now) {
+			s.enqueue(reg, &queuedTask{task: task, scheduledAt: at})
+			continue
+		}
 		s.armTask(pluginID, reg, task, now)
 	}
 	return nil
@@ -278,8 +283,18 @@ func (s *Scheduler) resumeRegistration(ctx context.Context, p router.Plugin, plu
 		unregistered++
 	}
 	plugin.taskStats.Unregistered = unregistered
-	reg.plugin, reg.suspended = p, false
+	reg.plugin, reg.suspended, reg.ready = p, false, false
 	return nil
+}
+
+// Ready 在 Runtime 发布业务入口后开放当前注册的一次性任务派发。
+func (s *Scheduler) Ready(pluginID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if plugin := s.plugins[pluginID]; plugin != nil && plugin.current != nil && !plugin.current.ready {
+		plugin.current.ready = true
+		s.pump(pluginID, plugin)
+	}
 }
 
 // Drain 停止该插件的新 tick，已经触发的调用继续等待实际响应或进程退出。

@@ -665,6 +665,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		if launchErr != nil {
 			t.Fatal(launchErr)
 		}
+		spec.Scheduler.Ready(spec.PluginID)
 		if got := lifecycleHTTP(spec.HTTP, "demo", "").Code; got != http.StatusOK {
 			t.Fatalf("HTTP after ACTIVATED = %d, want 200", got)
 		}
@@ -708,6 +709,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		spec.Scheduler.Ready(spec.PluginID)
 		t.Cleanup(func() { running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) })
 		waitLifecycle(t, logs, func() bool { return len(scheduledTicks(logs)) == 1 })
 
@@ -790,6 +792,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		spec.Scheduler.Ready(spec.PluginID)
 		t.Cleanup(func() { old.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) })
 		oldHTTP := lifecycleHTTP(spec.HTTP, "demo", "")
 		if oldHTTP.Code != http.StatusOK {
@@ -844,6 +847,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		spec.Scheduler.Ready(spec.PluginID)
 		t.Cleanup(func() { current.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) })
 		response := lifecycleHTTP(spec.HTTP, "demo", "")
 		if response.Code != http.StatusOK || response.Body.String() == oldHTTP.Body.String() {
@@ -916,6 +920,7 @@ func TestScheduleAndHTTPLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			description.Scheduler.Ready(description.PluginID)
 			t.Cleanup(func() { running.Stop(time.Now(), pb.StopReason_STOP_REASON_DISABLE) })
 			targets = append(targets, running)
 		}

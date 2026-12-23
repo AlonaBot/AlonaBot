@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// AttachSuspended 恢复已提交休眠代次的持久计划，丢弃过期一次性任务并保留到期唤醒交付。
+// AttachSuspended 恢复已提交休眠代次的持久计划，已登记的到期一次性任务在 [Scheduler.Ready] 后唤醒组件。
 func (s *Scheduler) AttachSuspended(ctx context.Context, pluginID, generationID string, routes []*pb.RouteDescriptor) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

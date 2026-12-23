@@ -61,6 +61,7 @@ func (c *Runtime) RestoreSuspended(ctx context.Context, in component.Install) (k
 	}
 	schemas.generation = snapshot.GenerationID
 	c.schemas.Store(in.PluginID, schemas)
+	c.scheduler.Ready(in.PluginID)
 	slog.Info(fmt.Sprintf("Kept component %s suspended across restart", in.PluginID), "plugin_id", in.PluginID, "generation_id", snapshot.GenerationID)
 	return true, nil
 }

@@ -28,6 +28,7 @@
 
 ### Changed
 
+- Core now queues overdue one-time `at` tasks once on recovery instead of discarding them if the handler is still registered. `ScheduledPayload.ScheduledAt` retains the original due time. Recurring tasks still skip missed runs.
 - Core ignores `adapter_dependencies`. Use `adapters` to recommend implementations. Upgrade Core, the store generator and WebUI before publishing manifests with the new keys because older parsers reject them.
 - `GET /api/v2/logs/query` accepts repeated `root_category` parameters. For example, `root_category=event&root_category=command` returns both event and command calls and leaves out ungrouped logs. Passing a single value works as before. ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
 - Breaking: command routes lose `Args`, `Optional` and `RawTail`. Use struct tags and pointers for stable names, defaults, raw tails and optional arguments. Pass `c` directly and use `slog` in place of `c.Context()` and `c.Logger()`. Child goroutines inherit the call until the callback returns, then retain only component ownership.
