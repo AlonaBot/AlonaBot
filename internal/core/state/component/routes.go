@@ -144,7 +144,7 @@ func readRouteSnapshot(tx *gorm.DB, pluginID, generationID string, buildDigest [
 			return RouteSnapshot{}, journalPrecondition(fmt.Sprintf("decode route snapshot for generation %s: %v", generationID, err))
 		}
 		if err := validate.RoutePermission(route); err != nil {
-			return RouteSnapshot{}, fmt.Errorf("restore route permission: %w", err)
+			return RouteSnapshot{}, journalPrecondition("restore route permission: " + err.Error())
 		}
 		snapshot.Routes = append(snapshot.Routes, route)
 		remaining = remaining[size:]
