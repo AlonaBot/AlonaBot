@@ -256,6 +256,7 @@ func (s *Service) readConfig(ctx context.Context, id string) (pluginConfig, erro
 }
 
 // redactConfig 同时隐藏引用和旧导入入口尚未抽取的明文 Pending，保留旧代次的秘密路径。
+// 尚无生效代次时返回补齐缺省值的配置，不改动已保存的内容。
 func (s *Service) redactConfig(ctx context.Context, active string, schema, snapshot []byte) ([]byte, error) {
 	// 1. 先用秘密存储的规则隐藏快照中的秘密引用。
 	redacted, err := secret.New(s.opt.Store.Component).Redact(snapshot)
@@ -264,10 +265,17 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 	}
 
 	// 2. 合并 Schema 和 Active 代次的秘密路径，旧代次中的路径也须遮盖。
+	var value map[string]any
+	if err := decodeConfigObject(redacted, &value); err != nil {
+		return nil, err
+	}
 	var paths [][]string
 	if len(schema) != 0 {
 		parsed, _ := configschema.Parse(schema) // configResources 已校验安装包中的声明。
 		paths = parsed.SecretPaths()
+		if active == "" {
+			parsed.Complete(value)
+		}
 	}
 	if active != "" {
 		kept, err := s.opt.Store.Component.EffectiveGenerationSecretPaths(ctx, active)
@@ -284,10 +292,6 @@ func (s *Service) redactConfig(ctx context.Context, active string, schema, snaps
 	}
 
 	// 3. 对引用已遮盖的配置按去重后的路径隐藏剩余值，再编码为 JSON。
-	var value map[string]any
-	if err := decodeConfigObject(redacted, &value); err != nil {
-		return nil, err
-	}
 	slices.SortFunc(paths, slices.Compare[[]string])
 	for _, path := range slices.CompactFunc(paths, slices.Equal) {
 		redactSecretPath(value, path)
