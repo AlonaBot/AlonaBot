@@ -19,7 +19,7 @@
 
 - `GET /api/v3/adapters/{adapter_id}/instance-schema`
 - `GET /api/v3/instances/{id}` 读取配置，密钥字段已遮盖。
-- `PUT /api/v3/instances/{id}` 接收 `{"config":{}}`，保留省略的密钥，将配置和安装包归属一次保存。实例不存在时返回 404。
+- `PUT /api/v3/instances/{id}` 接收 `{"config":{}}`，保留省略的密钥，将配置和安装包归属一次保存。实例不存在时返回 404。同一 Adapter 的其他实例有配置问题时仍可保存。保存不会解除本次运行中的停用。
 - `GET /api/v3/instances/{id}/options?path=字段路径&q=关键词` 查询选项，`POST /api/v3/instances/{id}/options/resolve` 接收 `{"path":"字段路径","values":["值"]}` 解析选项。
 - `POST /api/v3/instances/{id}/secrets/{path}/reveal` 按[密钥查看设置](../access/settings.md)读取原值。
 
