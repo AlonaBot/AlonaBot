@@ -45,13 +45,18 @@ func RewriteResponse(id string) rpc.Method[ResponseInput, ResponsePatch] {
 
 // RewriteStream edits body text in conversations, plugin turns, scheduled
 // jobs, agent.Run and streaming LLM generation. Reasoning and tool calls
-// bypass the hook. Each model request starts with Start, followed by zero
-// or more Delta calls and End. Failure, cancellation or interruption by
-// follow-up input triggers Abort instead of End. Abort output is ignored.
+// bypass the hook. Each model request that produces text starts with Start,
+// followed by Delta calls and End. The Agent merges model output before each
+// Delta: once with the complete text where messages cannot be edited and in
+// scheduled jobs, otherwise at once for the first text and then at most once
+// per second. Remaining text is processed as soon as the model requests a tool
+// or finishes. Failure, cancellation or interruption by follow-up input discards
+// unprocessed text and triggers Abort instead of End. Abort output is ignored.
 // The Agent stores State separately for each hook and RequestID.
-// Text flushed at End passes through downstream Delta handlers before their
-// End calls and reaches the recipient before tool execution. Suppressing all
-// text ends the turn silently without an empty-response error.
+// The next hook receives the joined Texts of the previous one as a single Delta,
+// with text flushed at End included before its own End call. Empty output skips
+// that Delta. All text reaches the recipient before tool execution. Suppressing
+// all text ends the turn silently without an empty-response error.
 //
 //	p.AgentHook(hook.RewriteStream, "uppercase").Handle(func(c *sdk.AgentHookContext, in hook.StreamInput) (hook.StreamPatch, error) {
 //	    if in.Phase == hook.Delta {

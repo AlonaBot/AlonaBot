@@ -225,7 +225,7 @@ type StreamPhase string
 const (
 	// Start initializes state for this hook and request.
 	Start StreamPhase = "start"
-	// Delta presents a text chunk before delivery.
+	// Delta presents merged text before delivery.
 	Delta StreamPhase = "delta"
 	// End lets the hook flush any remaining text.
 	End StreamPhase = "end"
