@@ -47,6 +47,7 @@
 | `permission.PermissionName`、`sdk.Error` | `permission.Named`、`errcode.Error` |
 | `sdk.AvailabilityContext`、`sdk.VisibilityContext`、`sdk.VisibilityCheck` | 两类检查都使用 `sdk.Check`，签名为 `func(*sdk.CheckContext) (bool, error)` |
 | `sdk.BeforeSendContext`、`sdk.AfterSendContext` | `sdk.SendContext` |
+| `tool.Invoke` 返回的 `json.RawMessage` | `tool.Result` 的 `Raw` 字段，发送回执见 `Deliveries` |
 
 根包的 Builder 具体类型改为私有，删除 `sdk.Builder`、`sdk.RouteBuilder`、`sdk.Router`、`sdk.Scope`。保留链式调用，局部变量用 `:=` 推断类型，登记函数按需接收 `*sdk.Plugin` 或 `*sdk.SubPlugin`。
 

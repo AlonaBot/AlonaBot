@@ -327,7 +327,7 @@ func (b *Broker) serviceContinuation(invocation *router.Invocation, plugin route
 		next := &router.Invocation{Definitions: invocation.Definitions, ProfileID: invocation.ProfileID, Root: invocation.Root, Depth: invocation.Depth, PluginID: invocation.PluginID,
 			Event: invocation.Event, DefaultTarget: invocation.DefaultTarget, Chain: slices.Clone(invocation.Chain), Scopes: slices.Clone(invocation.Scopes),
 			SendForbidden: invocation.SendForbidden, CheckingToolVisibility: invocation.CheckingToolVisibility,
-			RouteID: invocation.RouteID, Continuation: true}
+			RouteID: invocation.RouteID, Continuation: true, Deliveries: invocation.Deliveries}
 		ctx, finish, rejected := b.beginCall(ctx, plugin, next, callOrigin{target: destination})
 		if rejected != nil {
 			return wire.Response{Err: rejected}, nil
@@ -356,6 +356,7 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 		invocation.DefaultTarget = parent.DefaultTarget
 		invocation.Depth = parent.Depth + 1
 		invocation.ProfileID, invocation.Root = parent.ProfileID, parent.Root
+		invocation.Deliveries = parent.Deliveries
 	}
 
 	invocation.Chain = append(invocation.Chain, c.PluginID)

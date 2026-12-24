@@ -68,7 +68,7 @@
 | `sdk/agent`、`sdk/agent/hook`、`sdk/agent/turn`、`sdk/agent/hook/compact`、`sdk/ai/{llm,embed,speech,rerank,decide} -> sdk/rpc` | Agent、钩子、主动对话与模型客户端声明并调用各自的 RPC |
 | `sdk/ai/{llm,embed,speech,rerank,decide}`、`sdk/agent -> sdk/ai`；`sdk/agent -> sdk/ai/llm`；`sdk/agent`、`sdk/agent/turn`、`sdk/ai/llm -> sdk/errcode`；`sdk/agent/turn -> sdk/message` | 模型客户端共享 Agent 目标和媒体引用，工具循环复用生成请求，主动对话接收消息链 |
 | `sdk/agent`、`sdk/agent/turn`、`sdk/ai/{llm,speech} -> sdk/media` | 客户端在传递媒体前通过 `media.Grant` 授权；`sdk/media` 直接引用 `sdk/errcode`，避免循环依赖根包 |
-| `sdk/tool -> sdk/errcode`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用 |
+| `sdk/tool -> sdk/errcode`、`-> sdk/message`、`-> sdk/internal/convert`、`-> sdk/internal/registry` | 工具通过根 SDK 的建造者登记，调用沿内部 registry 复用当前 Session 和父调用，并返回调用期间的发送回执 |
 | `sdk/adapter -> sdk/web -> sdk/internal/registry`、`sdk -> sdk/internal/registry`、`sdk/web -> internal/wire` | Adapter、插件与子插件通过 `web.RouteBuilder` 绑定 HTTP 处理函数；插件与子插件共享内部登记状态，根 SDK 消费冻结快照并托管 Listener；`web.AdminGrant` 复用内部协议头名 |
 | `sdk`、`sdk/adapter -> sdk/internal/adapterhttp`；`sdk/internal/adapterhttp -> sdk/web`、`sdk/internal/registry` | Session 与独立 Bot 共用 Adapter 的登记回调和冻结路由；各自负责鉴权和生命周期。 |
 | `sdk/adapter`、`internal/core/manage`、`internal/core/settings -> internal/configenv`；`internal/configenv -> contracts` | Core 与独立 Bot 共用配置环境引用语法、字段声明和列表元素规则，文件校正保留原有的缺失值处理 |

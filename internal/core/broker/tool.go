@@ -15,20 +15,22 @@ import (
 
 // DispatchTool 将已获准的工具调用发给 destination 绑定的原 Session，不唤醒或替换实例。
 // in 必须携带可信父调用；有效的业务结果与原业务错误可同帧返回。
-func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
-	return withErrorTrace(ctx, b.dispatchTool(ctx, caller, destination, in, route, arguments))
+// 第二个返回值是调用期间的平台发送回执，工具失败时同样保留。
+func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (wire.Response, []*pb.SendResult) {
+	parent, _ := router.ParentInvocation(in) // 工具入口已拒绝缺少父调用的请求。
+	deliveries := router.NewDeliveries(parent)
+	response := withErrorTrace(ctx, b.dispatchTool(ctx, caller, destination, in, route, arguments, parent, deliveries))
+	return response, deliveries.Close()
 }
 
 // dispatchTool 复核原 Session 并执行工具调用，保留有效回执和业务错误。
-func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
-	parent, _ := router.ParentInvocation(in) // 工具入口已拒绝缺少父调用的请求。
-
+func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte, parent *router.Invocation, deliveries *router.Deliveries) wire.Response {
 	// 1. 派生可信附件与独立工具请求，保留父调用的根、范围与路由链。
 	invocation := &router.Invocation{
 		CheckingToolVisibility: parent.CheckingToolVisibility,
 		PluginID:               destination.PluginID, RouteID: route.GetRouteId(), Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		ProfileID: parent.ProfileID, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
-		Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root,
+		Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root, Deliveries: deliveries,
 	}
 	if caller.PluginID != destination.PluginID {
 		invocation.Chain = append(invocation.Chain, caller.PluginID)
