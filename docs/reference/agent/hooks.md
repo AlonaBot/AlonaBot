@@ -28,10 +28,28 @@ Agent 按 `(priority, plugin_id, route_id)` 顺序执行，优先级数值越小
 |---|---|---|
 | `BeforeRun` | `RunInput` | `RunPatch`：调整初始请求及注入；对话轮次可返回 `hook.RunPatch{Skip: true}`，在模型执行前以 `turn.Silent` 结束。`RunInput.Metadata` 提供[主动对话](turn.md)的插件标注。 |
 | `BeforeRequest` | `RequestInput` | `RequestPatch`：调整当前版本模型请求及注入 |
+| `RewriteResponse` | `ResponseInput` | `ResponsePatch`：改写一次性 `llm.Generate` 响应正文 |
+| `RewriteStream` | `StreamInput` | `StreamPatch`：逐段改写流式正文 |
+| `BeforeToolCall` | `ToolCallInput` | `ToolCallPatch`：替换参数或拦截调用 |
+| `AfterToolCall` | `ToolResultInput` | `ToolResultPatch`：改写模型和历史摘要使用的结果文字 |
 | `compact.Before` | `compact.Input` | `compact.Patch`：追加一段摘要保留重点 |
 | `compact.After` | `compact.Outcome` | `error`：观察已发布的检查点 |
 | `OnResponse` | `ResponseOutcome` | `error`：观察最终响应、用量及错误 |
 | `AfterRun` | `RunOutcome` | `error`：观察 Run 结果及错误。`BeforeRun` 返回的 `RunPatch.Skip` 生效时，本轮消息不写入历史，`RunOutcome.Skipped` 为 `true`，`HistoryWritten` 为 `false`。 |
+
+### 响应改写
+
+官方 Agent 在 `OnResponse` 前应用 `RewriteResponse`，只替换 `Text`，保留模型名和用量。对话、插件轮次、定时任务、`agent.Run` 和流式生成使用 `RewriteStream`，仅传正文，跳过思考和工具调用。摘要、图片转述等内部请求跳过这四个修改钩子。
+
+有正文的模型请求依次经过 `Start`、若干 `Delta` 和 `End`，没有正文时不触发。Agent 合并增量后再调用：不能编辑消息的会话和定时任务在正文收齐后只触发一次 `Delta`；其他入口立即处理第一段，之后最多每秒一次，请求工具或正文结束时立即处理剩余文字。Agent 按钩子和 `RequestID` 分别保存 `State`。上一个钩子的输出（含 `End` 吐出的文字）合并为下一个钩子的一次 `Delta`（为空时跳过），再执行其 `End`，在执行工具前交付。失败、取消或追补打断时丢弃未处理的文字并改用 `Abort`，忽略其输出。整段正文被清空时静默结束，不报空回复错误。
+
+### 工具调用前后
+
+`BeforeToolCall` 覆盖插件工具、MCP、内置工具和平台动作，延迟转发以实际目标为准。各钩子依次读取前序修改后的参数，随后 Agent 才校验参数、检查策略、请求用户确认并执行。`Arguments` 与 `Block` 同时设置，或单独设置 `Terminate` 而未设置 `Block`，均返回 `InvalidArgument`。
+
+首个 `Block` 停止后续钩子，被拦截的调用计入次数，模型可见错误和 `Reason`。同时设置 `Terminate` 会立即跳过同批剩余调用并结束本轮，有待处理的追补输入时仍继续。工具自身在成功后请求结束的规则见[固定服务](../protocol/builtin-services.md)。
+
+`AfterToolCall` 在执行成功或失败后、结果送入模型前运行，被拦截或跳过的调用不触发该钩子。`Text` 只影响模型看到的文字和历史摘要。`Raw`、`Failure`、回执、图片与结束标记保持原值，执行追踪保留原始结果。
 
 ### 调用上下文
 

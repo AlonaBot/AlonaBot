@@ -95,6 +95,8 @@ type Result struct {
 	// and includes rejected and unknown outcomes, so check Session and Status.
 	// Segment indexes refer to the chain passed to the adapter.
 	Deliveries []*message.SendResult
+	// Terminate reports a successful tool's request to end the turn. Invoke leaves that decision to the caller.
+	Terminate bool
 }
 
 // Invoke calls a tool by full name with a JSON object as arguments.
@@ -149,7 +151,7 @@ type Result struct {
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
 	response := &pb.ToolInvokeResponse{}
 	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, response)
-	result := Result{Content: json.RawMessage(response.GetContent())}
+	result := Result{Content: json.RawMessage(response.GetContent()), Terminate: response.GetTerminate()}
 	for _, delivery := range response.GetDeliveries() {
 		result.Deliveries = append(result.Deliveries, convert.SendResultFromProto(delivery))
 	}
