@@ -433,10 +433,7 @@ func (s *Service) writeInstance(ctx context.Context, instanceID string, raw []by
 		if !found {
 			return &validate.Error{Code: pb.ErrorCode_ERROR_CODE_NOT_FOUND, Message: "adapter instance not found"}
 		}
-		if len(problems) != 0 {
-			return precondition(fmt.Sprintf("adapter instances require attention: %v", problems))
-		}
-		return nil
+		return instanceAttention(problems, instanceID)
 	})
 	if err != nil {
 		return err
@@ -448,10 +445,21 @@ func (s *Service) writeInstance(ctx context.Context, instanceID string, raw []by
 	if err != nil {
 		return err
 	}
+	if err := instanceAttention(problems, instanceID); err != nil {
+		return err
+	}
+	return s.opt.Components.ForgetInstanceFailure(ctx, owner, instanceID)
+}
+
+// instanceAttention 只因目标实例的配置问题和未指明实例的问题返回错误，其他实例的问题不阻止逐个修复。
+func instanceAttention(problems []settings.InstanceProblem, instanceID string) error {
+	problems = slices.DeleteFunc(problems, func(problem settings.InstanceProblem) bool {
+		return problem.InstanceID != "" && problem.InstanceID != instanceID
+	})
 	if len(problems) != 0 {
 		return precondition(fmt.Sprintf("adapter instances require attention: %v", problems))
 	}
-	return s.opt.Components.ForgetInstance(ctx, owner, instanceID)
+	return nil
 }
 
 // originalInstance 从磁盘读取未经环境变量展开的实例配置。

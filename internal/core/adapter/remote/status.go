@@ -26,7 +26,7 @@ func (p *Process) RecordFailure(instanceID, safeError string) {
 	p.failures[instanceID] = safeError
 }
 
-// ForgetFailure 在配置创建或删除后清除旧失败说明，避免实例名复用携带旧诊断。
+// ForgetFailure 在配置创建、保存或删除后清除旧失败说明，避免实例名复用携带旧诊断。
 func (p *Process) ForgetFailure(instanceID string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

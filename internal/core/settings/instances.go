@@ -57,7 +57,7 @@ func (f *File) BindAdapter(adapterID, packageID string) (bool, error) {
 }
 
 // EditInstance 在 Update 的草稿中同时修改已有实例与安装包归属。实例已移除时返回 false，
-// 任一实例有配置问题时调用方须拒绝提交草稿。
+// 目标实例有配置问题或存在未指明实例的问题时，调用方须拒绝提交草稿。
 func (d *Document) EditInstance(adapterID, instanceID, packageID string, value map[string]any, schema *configschema.Schema) (bool, []InstanceProblem, error) {
 	current, err := d.settings()
 	if err != nil {

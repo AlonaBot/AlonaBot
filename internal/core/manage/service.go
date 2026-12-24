@@ -56,6 +56,7 @@ type Components interface {
 	StartInstance(ctx context.Context, id, instance string, configuration json.RawMessage) error
 	StopInstance(ctx context.Context, id, instance string) error
 	ForgetInstance(ctx context.Context, id, instance string) error
+	ForgetInstanceFailure(ctx context.Context, id, instance string) error
 	Enable(ctx context.Context, id string) error
 	RestartManaged(ctx context.Context, id string) error
 	Suspend(ctx context.Context, id string) (warnings []string, err error)
