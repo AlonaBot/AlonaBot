@@ -111,7 +111,7 @@ func (s *Service) packageRoutes(mux *http.ServeMux, auth *adminauth.Auth) {
 		}
 
 		request.preview = preview
-		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v3/tasks/{id} 查询。
+		// 源码构建作为后台任务运行，返回 202 与任务 ID，经 /api/v1/tasks/{id} 查询。
 		if request.Build {
 			taskID, err := s.startTask("install", func(ctx context.Context, log io.Writer) (any, error) {
 				request.log = log

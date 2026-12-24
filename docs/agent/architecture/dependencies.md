@@ -11,8 +11,6 @@
 
 | 允许的边 | 理由 |
 | --- | --- |
-| `internal/app -> internal/core/history`；`internal/core/history -> internal/core/{adapter,policy,profile,router,state/database}`、`internal/wire`、`contracts/{pb,validate}` | 装配独立归档库，按配置解析会话、校验父调用和管理员，通过实例发起补拉。Adapter 注册表持有写入接口，避免反向依赖。 |
-| `sdk`、`sdk/adapter -> sdk/history`；`sdk/history -> sdk/internal/{convert,registry}`、`sdk/errcode`、`contracts/pb`、`internal/wire`；`sdk/history`、`sdk/internal/convert -> sdk/internal/historymodel -> sdk/message` | 插件和 Adapter 共用历史类型，转换层通过底层值类型避免循环依赖。 |
 | `internal/core/{router,broker,policy,tool,httpproxy} -> internal/core/permission -> contracts/pb`；`internal/core/adminauth -> internal/wire` | 共用条件求值与 HTTP 身份头约定 |
 | `sdk -> sdk/permission/caller`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/permission/request`；`sdk`、`sdk/web`、`sdk/internal/registry -> sdk/internal/expr -> contracts/pb` | SDK 组装声明并在组件内执行请求回调 |
 | `internal/core/httpproxy`、`internal/core/manage -> internal/core/adminauth` | HTTP 代理签发请求期管理页凭证，管理服务校验同一登记表中的插件与代次 |
@@ -24,7 +22,7 @@
 | `internal/wire -> internal/tune`、`sdk/... -> internal/tune`、`internal/core/... -> internal/tune` | 读取调优参数的生效值 |
 | `sdk/... -> contracts`、`sdk/... -> internal/wire`、`sdk/... -> internal/oslock` | SDK 复用协议实现和独占文件锁，分别锁定组件的 `runtime.lock` 和独立 Bot 的游标。 |
 | `internal/core/... -> contracts`、`internal/core/... -> internal/wire`、`internal/core/... -> internal/oslock` | Core 侧协议、core.lock 与停机复制时临时持有 runtime.lock |
-| `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 将 `profile.Reader` 传给 router、runtime、tool 和 history。管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
+| `internal/app`、`internal/core/{manage,router,runtime,tool} -> internal/core/profile`；`internal/core/profile -> internal/core/state`、`-> internal/core/settings`、`-> contracts/configschema`、`-> internal/wire` | app 将 `profile.Reader` 传给 router、runtime 和 tool。管理 API 与固定服务建立配置文件快照，Router 复用准入和过滤的操作视图，runtime 读取覆盖并通知在线 Session，工具目录、调用与操作确认读取同次策略操作的覆盖及插件开关。Profile 通过回调读取 Schema，依赖状态库、Core 设置与协议契约 |
 | `internal/core/{manage,message,scheduler,adapter/remote} -> internal/core/router` | manage 直接调用调试事件与命令菜单入口，message 将发送和编辑回执交给 Router，scheduler 经 `PluginFor` 核对当前 Session。Router 实现 `remote.Sink`，接纳事件并按实例启停菜单同步。 |
 | `internal/core/idle -> internal/core/settings`、`-> internal/core/supervisor`、`-> internal/core/state/component`、`-> contracts/manifest`、`-> contracts/pb/alonabotv1`、`-> internal/tune`；`internal/app`、`internal/core/runtime -> internal/core/idle` | 装配和管理策略读取、活动与运行状态快照、调优值 |
 | `internal/core/buttons -> internal/core/router` | 复用可信 Caller；message 与 router 通过函数注入接入 buttons |
@@ -62,7 +60,7 @@
 | `sdk/permission`、`sdk/permission/{caller,request} -> sdk/internal/expr`、`-> contracts/pb`；`sdk/event -> sdk/message`、`-> sdk/internal/convert`、`-> contracts/validate`；`sdk/adapter -> sdk/event`；`sdk/internal/rules -> sdk/message`、`-> sdk/event` | 权限和事件声明独立于根包；标准事件的不可变名称由 event 拥有，订阅与 Adapter 构造共用；SDK 收集阶段仍校验注册与 Handler 签名 |
 | `sdk/send -> sdk/internal/registry`、`-> sdk/message` | 独立消息操作传空父调用，Context 方法保留 inbound。 |
 | `sdk/internal/registry -> sdk/internal/convert`、`internal/{logscope,payloadschema,wire}`、`sdk/{message,errcode}`、`contracts/{configschema,i18n,message,pb,validate}` | 消息操作与固定服务客户端经当前 Session 调用，按协议校验消息和服务载荷；配置按 Schema 准备与校正，翻译读取 Session 的消息目录。 |
-| `sdk`、`sdk/{action,adapter,command,component,config,conversation,gormdb,history,i18n,media,packages,pubsub,render,rpc,task,tool} -> sdk/internal/registry` | 根 SDK 在启动读循环前发布 Session，关闭时撤销默认值。分类包直接读取同一组件的就绪和停止标志、父调用有效期、目录、翻译、能力与 Profile 覆盖；根包准备配置，`sdk/config` 读取同一配置视图并支持子插件延迟读取。 |
+| `sdk`、`sdk/{action,adapter,command,component,config,conversation,gormdb,i18n,media,packages,pubsub,render,rpc,task,tool} -> sdk/internal/registry` | 根 SDK 在启动读循环前发布 Session，关闭时撤销默认值。分类包直接读取同一组件的就绪和停止标志、父调用有效期、目录、翻译、能力与 Profile 覆盖；根包准备配置，`sdk/config` 读取同一配置视图并支持子插件延迟读取。 |
 | `sdk/packages -> sdk/errcode`、`-> sdk/internal/registry`、`-> contracts/pb`、`-> internal/wire` | 包查询与安装沿固定服务保留父调用及部分结果，管理员判定与安装归 Core |
 | `sdk/render -> sdk/errcode`、`-> sdk/internal/registry`、`-> internal/wire`；`internal/core/diagnostics -> internal/core/settings` | SDK 按已就绪 Session 取得渲染设置，直接使用 htmlrender 客户端。诊断归档沿用地址校验，遮盖手工文件中的非法地址和凭据 |
 | `sdk -> sdk/rpc`、`-> sdk/button`、`-> sdk/task`、`-> sdk/pubsub`、`-> sdk/tool`、`-> sdk/options`、`-> sdk/web`、`-> sdk/agent/hook`；这些分类包不 import 根 SDK | 分类包定义声明和调用方法。根包按声明登记类型化 Handler、构造 Context 并分派；RPC 流接收按 Session 在 `sdk/internal/registry` 关联 |

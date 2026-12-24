@@ -9,27 +9,27 @@
 
 调用以下接口须通过相同的管理认证。时间为带时区的 RFC3339，可含纳秒。响应中的 seq、snapshot_seq 是十进制字符串。结束时间未知时为 null。recent、history 和未选择 format=trace 的 stream 使用[日志端点](logs.md#日志端点)的请求和响应格式。
 
-## `GET /api/v3/logs/query`
+## `GET /api/v1/logs/query`
 
 - 参数：view、from、to、date、source、instance_id、level、q、trace_id、span_id、root_category、contains_category、hide_idle_jobs、limit、cursor。
 - 200 响应：view、rows、首屏 counts、快照与前后游标。rows 的元素各有一个 log 或 trace。
 
-## `GET /api/v3/traces/{id}`
+## `GET /api/v1/traces/{id}`
 
 - 参数：id 为完整 Trace ID。
 - 200 响应：trace、root_span、event_id、event_type、observed_at、reason、coverage、gaps、content_state 与快照。根已缺失或历史只有日志时 root_span 为 null。
 
-## `GET /api/v3/traces/{id}/spans`
+## `GET /api/v1/traces/{id}/spans`
 
 - 参数：默认第一层。parent_span_id 列出直接孩子，接受 limit、cursor。也可只传 span_id 定位步骤。
 - 200 响应：分页模式返回 spans 与前后游标；定位模式返回 path 与 missing_parent_span_id。两种模式均返回快照与 content_state。
 
-## `GET /api/v3/traces/{id}/logs`
+## `GET /api/v1/traces/{id}/logs`
 
 - 参数：缺省整个 Trace。span_id 选定一个步骤，scope=direct 取直接日志、scope=subtree 取该步与保留父子边可达的后代。scope 依赖 span_id，缺省 direct。接受 limit、cursor。
 - 200 响应：logs、快照及前后游标。
 
-## `GET /api/v3/logs/stream?format=trace`
+## `GET /api/v1/logs/stream?format=trace`
 
 - 参数：cursor 或 Last-Event-ID。两者皆有时以后者为准，省略时从当前水位开始。
 - 200 响应：text/event-stream。事件见下。

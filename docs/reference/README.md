@@ -7,5 +7,5 @@
 | --- | --- |
 | [`agent/`](agent/README.md) | Agent、模型、钩子与主动对话 契约 |
 | [`protocol/`](protocol/README.md) | 帧、Session、能力协商与固定服务协议 |
-| [`message/`](message/README.md) | 消息模型、收发、回执、扩展资源与归档 |
+| [`message/`](message/README.md) | 消息模型、收发、回执与扩展资源 |
 | [`management/`](management/README.md) | Core 管理 API 与运行管理 |

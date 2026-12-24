@@ -34,15 +34,6 @@ func (entry *instance) Delete(ctx context.Context, target *pb.Target, platformMe
 			return nil, &pb.ErrorInfo{Code: pb.ErrorCode_ERROR_CODE_INTERNAL, SafeMessage: err.Error()}
 		}
 	}
-	if archive := p.opt.Registry.Archive; archive != nil {
-		var accepted []string
-		for _, item := range result.GetItems() {
-			if item.Status == pb.PartStatus_PART_STATUS_ACCEPTED {
-				accepted = append(accepted, item.PlatformMessageId)
-			}
-		}
-		archive.Delete(ctx, target, accepted)
-	}
 	if response.Err != nil {
 		return result, response.Err
 	}

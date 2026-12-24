@@ -70,8 +70,7 @@ SDK 已提供 `llm.Generate`、`embed.Text` 以及[语音、重排与决策服�
 ### 返回字段
 
 - `PersonaName` 是人格的稳定标识，`PersonaPrompt` 是人格提示。
-- `Summary` 是较早对话的压缩摘要，`RecentMessages` 是近期对话。开启成员独立会话（`member_sessions`）时，历史、摘要与用户档案按成员隔离，会话笔记仍由全群共享。Agent 从可信调用上下文取得成员身份，插件不能自行指定。仅凭群 SID 读取历史的后台任务只能取得群聊归档消息，`Summary` 与 `RecentMessages` 均为空。
-- `ArchivedMessages` 来自 [Core 长期消息归档](../message/history.md)。归档关闭时 `ArchiveAvailable` 为 `false`，其他字段仍可读取。`ArchiveAvailable` 为 `true` 且列表为空，表示本次查询没有取得符合条件的归档消息。归档可能存在写入缺口，列表不保证覆盖全部历史消息。`RecentMessages` 是 `[]llm.Message`；`ArchivedMessages` 是 `[]agent.HistoryMessage`，按时间从早到晚排列，保留平台消息 ID、发言人 ID、显示名和时间；`Chain` 是 `message.Chain` 的 JSON，由调用方自行解码（自定义编码无法推断服务 Schema）。
+- `Summary` 是较早对话的压缩摘要，`RecentMessages` 是近期对话（`[]llm.Message`）。开启成员独立会话（`member_sessions`）时，历史、摘要与用户档案按成员隔离，会话笔记仍由全群共享。Agent 从可信调用上下文取得成员身份，插件不能自行指定。后台任务只提供群 SID 时，`Summary` 与 `RecentMessages` 均为空。
 - `ConfiguredModel` 是配置模型，`LastUsedModel` 是最近一次实际使用的模型，尚未调用时为空。`ReasoningEffort` 表示思考等级，未知时为空字符串。
 
 ## SDK 包与服务目标

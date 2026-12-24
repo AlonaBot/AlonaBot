@@ -127,7 +127,7 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 
 	// 2. 直接打开与沙箱加载共用发布地址。目录、越界和链接均拒绝。
 	var list []manage.Package
-	check(json.Unmarshal(get("/api/v3/packages", true, "", 200).Body.Bytes(), &list))
+	check(json.Unmarshal(get("/api/v1/packages", true, "", 200).Body.Bytes(), &list))
 	if len(list) != 1 || len(list[0].Pages) != 1 {
 		t.Fatalf("packages: %+v", list)
 	}
@@ -157,7 +157,7 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	check(store.Admin.DeleteSession(ctx, cookie.Value))
 	get(base+"app.js", false, "script", 404)
 	cookie = loginSession()
-	check(json.Unmarshal(get("/api/v3/packages", true, "", 200).Body.Bytes(), &list))
+	check(json.Unmarshal(get("/api/v1/packages", true, "", 200).Body.Bytes(), &list))
 	p = list[0].Pages[0]
 	base = strings.TrimSuffix(p.Entry, "index.html")
 	for _, name := range []string{"", "icons", "missing", "../plugin.yaml", "%2e%2e/plugin.yaml", "link/zh-CN.json"} {
@@ -170,7 +170,7 @@ pages: {dir: ui, items: [{id: home, title: Home, icon: icons/a.svg}]}
 	}
 	translation := filepath.Join(pkg, "i18n/zh-CN.json")
 	check(os.WriteFile(translation, []byte("{"), 0600))
-	check(json.Unmarshal(get("/api/v3/packages", true, "", 200).Body.Bytes(), &list))
+	check(json.Unmarshal(get("/api/v1/packages", true, "", 200).Body.Bytes(), &list))
 	if len(list) != 1 || list[0].Pages[0].Title != "Home" {
 		t.Fatalf("damaged translations: %+v", list)
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/AlonaBot/AlonaBot/internal/core/history"
 	"path/filepath"
 	"time"
 
@@ -45,7 +44,6 @@ import (
 // assembly 保存供运行和停机共用的 Core 服务。
 type assembly struct {
 	harness *inproc.Harness
-	archive *history.Store
 	runtime *runtime.Runtime
 	dir     string
 
@@ -105,18 +103,11 @@ func assemble(store *state.Store, trace *tracing.Store, dir string, values tune.
 	a.assembleOptions(values)
 	a.assembleScheduler(values, runtimeClock, ensureActive)
 
-	// 4. 用装配好的服务创建 runtime，再接入回复记录和会话历史。
-	// 历史库打不开时关闭先打开的回复记录库，不返回半初始化的 Core。
+	// 4. 用装配好的服务创建 runtime，再接入回复记录。
 	a.assembleRuntime(values, runtimeOptions, profiles)
 	if err := a.messages.OpenReplyStore(filepath.Join(dir, "runtime")); err != nil {
 		return nil, err
 	}
-	archive, err := history.Open(context.Background(), dir, profiles)
-	if err != nil {
-		return nil, errors.Join(err, a.messages.Close())
-	}
-	a.archive = archive
-	archive.Register(a.mux, a.adapters, a.policy)
 	return a, nil
 }
 

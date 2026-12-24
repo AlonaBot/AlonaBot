@@ -5,7 +5,7 @@
 
 ## 构建流程
 
-安装请求带 `Build: true` 时，Core 不下载 Release 资产，而是从源码构建，例如 `POST /api/v3/packages/install` 的 `{"Source":"AlonaBot/alonabot-adapter-telegram","Build":true,"Ref":"v0.3.0","Confirm":true}`：
+安装请求带 `Build: true` 时，Core 不下载 Release 资产，而是从源码构建，例如 `POST /api/v1/packages/install` 的 `{"Source":"AlonaBot/alonabot-adapter-telegram","Build":true,"Ref":"v0.3.0","Confirm":true}`：
 
 1. Core 下载 `https://github.com/<owner>/<repo>/archive/<Ref>.tar.gz`（`Ref` 为分支、标签或提交；空串为默认分支，即 `HEAD`），从归档的 pax 全局头读取提交号，解压到 `<data_dir>/staging`。源码下载不访问 GitHub API。请求显式传入 `github_api_base` 时，Core 仍会校验其格式。配置了 `github_download_prefix` 就经该前缀下载。
 
@@ -20,13 +20,13 @@
    Go 子进程只从 Core 继承 `PATH`、`HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`，Go 设置由构建显式指定（`GOENV=off`、`GOWORK=off`）。
 4. 归档照常经过安装预检、来源信任与同类替换确认，来源绑定为 `github.com/<owner>/<repo>`。`Ref` 直接填写 SemVer 标签名（如 `v1.2.3`）时版本取标签，并核对 `plugin.yaml` 的版本；其他写法（包括 `refs/tags/v1.2.3`）的版本是 `plugin.yaml` 的版本加 `+<12 位提交>`，例如 `0.3.0+4769d92b0a8f`。
 
-更新使用 `POST /api/v3/packages/update` 的 `{"id":"…","confirm":true,"install":{"Build":true,"Ref":"…"}}`，省略 `Source` 时构建已绑定的来源。
+更新使用 `POST /api/v1/packages/update` 的 `{"id":"…","confirm":true,"install":{"Build":true,"Ref":"…"}}`，省略 `Source` 时构建已绑定的来源。
 
 ## 后台构建任务
 
 构建作为后台任务运行，请求立即返回 202 与 `{"task_id":"…"}`。
 
-`GET /api/v3/tasks/{id}` 返回 `{"id","action":"install|update","status":"running|succeeded|failed","created_at","finished_at","log","result"}`。
+`GET /api/v1/tasks/{id}` 返回 `{"id","action":"install|update","status":"running|succeeded|failed","created_at","finished_at","log","result"}`。
 
 `log` 包含各步骤与 go 命令的完整标准错误，`result` 保留操作返回的结果，包括失败时的受影响组件与 warning。
 
@@ -34,15 +34,15 @@
 
 ## 任务列表与取消
 
-`GET /api/v3/tasks` 列出任务（不含 `log`），`DELETE /api/v3/tasks/{id}` 取消运行中的任务或删除已结束的记录。
+`GET /api/v1/tasks` 列出任务（不含 `log`），`DELETE /api/v1/tasks/{id}` 取消运行中的任务或删除已结束的记录。
 
 同一时间只运行一个构建，其余任务在日志中提示等待；任务只保存在内存中，Core 重启后消失，取消任务或 Core 停机时终止受管 Go 命令及编译后代，确认进程树清空后释放构建锁与暂存目录。
 
 ## 构建环境
 
-`GET /api/v3/core/build-environment` 返回 `{"go_version":"go1.27.1","toolchain_bytes":0,"cache_bytes":0}`，未下载工具链时 `go_version` 为空串。
+`GET /api/v1/core/build-environment` 返回 `{"go_version":"go1.27.1","toolchain_bytes":0,"cache_bytes":0}`，未下载工具链时 `go_version` 为空串。
 
-`DELETE /api/v3/core/build-environment?part=toolchain|cache` 删除工具链或缓存，省略 `part` 时两者都删除并返回新的占用；构建运行中返回 412。工具链约占 250 MiB，缓存随构建增长。
+`DELETE /api/v1/core/build-environment?part=toolchain|cache` 删除工具链或缓存，省略 `part` 时两者都删除并返回新的占用；构建运行中返回 412。工具链约占 250 MiB，缓存随构建增长。
 
 ## 构建内存
 
@@ -64,4 +64,4 @@
 
 `go_download_base`（缺省 `https://go.dev/dl/`，可填 `https://golang.google.cn/dl/`）与 `goproxy`（缺省 `https://proxy.golang.org,direct`）只用于源码构建。
 
-`go_download_base` 须使用以 `/` 结尾的 HTTPS 地址；两项修改均从下一次下载生效，无需重启。`GET`/`PUT /api/v3/core/downloads` 读写这两项以及网络代理 `proxy`，例如 `{"go_download_base":"https://go.dev/dl/","goproxy":"https://proxy.golang.org,direct","proxy":""}`；PUT 只更新给出的字段，非法值返回 400。修改 `proxy` 后要重启 Core。GitHub API 与归档地址见[组件下载镜像](mirrors.md)。
+`go_download_base` 须使用以 `/` 结尾的 HTTPS 地址；两项修改均从下一次下载生效，无需重启。`GET`/`PUT /api/v1/core/downloads` 读写这两项以及网络代理 `proxy`，例如 `{"go_download_base":"https://go.dev/dl/","goproxy":"https://proxy.golang.org,direct","proxy":""}`；PUT 只更新给出的字段，非法值返回 400。修改 `proxy` 后要重启 Core。GitHub API 与归档地址见[组件下载镜像](mirrors.md)。

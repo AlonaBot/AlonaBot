@@ -44,11 +44,6 @@ type Instance interface {
 // Registry 并发安全地保存 Adapter 实例及 Core 进程内的登记代次；使用 NewRegistry 创建。
 // 实例 ID 允许在停用后复用，登记代次不复用，因此发现得到的旧目录不会绑定到后来启用的账号。
 type Registry struct {
-	Archive interface {
-		Receive(context.Context, *pb.Event)
-		Sent(context.Context, *pb.Target, *pb.MessageChain, *pb.SendResult, string, string)
-		Delete(context.Context, *pb.Target, []string)
-	} // 装配时可选绑定，实例运行期间只读。
 	mu        sync.RWMutex      // 保护登记、代次和缺省选择，只在锁内访问本地状态。
 	epochs    map[string]uint64 // 仅保存当前仍登记的实例代次。
 	nextEpoch uint64            // 在同一次 Core 生命周期内不复用旧登记号。

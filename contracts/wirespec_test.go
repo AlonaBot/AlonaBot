@@ -12,23 +12,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
-// TestHistoryFieldNumbers 固定历史查询、游标、消息和覆盖范围的字段编号。
-func TestHistoryFieldNumbers(t *testing.T) {
-	for msg, names := range map[proto.Message]string{
-		&pb.HistoryRecord{}:  "key platform_message_id time_unix_ms sender_id display_name chain outgoing source deleted",
-		&pb.HistoryCursor{}:  "time_unix_ms key",
-		&pb.HistoryRequest{}: "target platform_message_id sender_id keyword segment_type since_unix_ms until_unix_ms limit after token instance_generation",
-		&pb.HistoryPage{}:    "records next next_token covered_since_unix_ms covered_until_unix_ms gaps_unix_ms supported enabled source gap_count complete",
-	} {
-		for i, name := range strings.Fields(names) {
-			field := msg.ProtoReflect().Descriptor().Fields().ByNumber(protoreflect.FieldNumber(i + 1))
-			if field == nil || string(field.Name()) != name {
-				t.Errorf("%T field %d: want %s", msg, i+1, name)
-			}
-		}
-	}
-}
-
 // TestConfigUpdateFieldNumbers 固定配置修订和操作核对的线上字段编号。
 func TestConfigUpdateFieldNumbers(t *testing.T) {
 	field := (&pb.Bootstrap{}).ProtoReflect().Descriptor().Fields().ByNumber(16)

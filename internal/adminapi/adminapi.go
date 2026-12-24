@@ -3,11 +3,11 @@ package adminapi
 
 import "github.com/AlonaBot/AlonaBot/contracts/debugapi"
 
-// Major 标识当前管理 HTTP 契约的主版本。
+// Major 仅用于检查 WebUI 与 Core 的兼容性，与管理接口的路径前缀无关。
 const Major uint32 = 3
 
 // Prefix 是版本化管理端点共用的路径前缀。
-const Prefix = "/api/v3"
+const Prefix = "/api/v1"
 
 // EventReply 补充从可信目标取得的平台与账号，供 SDK 还原消息链。
 type EventReply struct {
