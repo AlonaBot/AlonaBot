@@ -7,7 +7,7 @@
 | --- | --- |
 | [`generate-run.md`](generate-run.md) | llm.Generate 与 agent.Run 的请求、结果与流式模式 |
 | [`turn.md`](turn.md) | 主动对话、轮次句柄与自动交付 |
-| [`hooks.md`](hooks.md) | AI 钩子、提示词注入与响应观察 |
+| [`hooks.md`](hooks.md) | AI 钩子、提示词注入、响应与流式正文改写、工具拦截与结果改写 |
 
 ## 可用状态
 
@@ -91,6 +91,7 @@ SDK 已提供 `llm.Generate`、`embed.Text` 以及[语音、重排与决策服�
 | `sdk/agent` | `Run` | `@agent/agent.run` |
 | `sdk/agent` | `RunStream` | `@agent/agent.run.stream` |
 | `sdk/agent` | `GetContext` | `@agent/agent.context` |
+| `sdk/agent/hook` | `RewriteResponse`、`RewriteStream`、`BeforeToolCall`、`AfterToolCall` | `agent.hook.rewriteresponse.<id>`、`agent.hook.rewritestream.<id>`、`agent.hook.beforetoolcall.<id>`、`agent.hook.aftertoolcall.<id>` |
 | `sdk/agent/hook` | 在插件上用 `AgentHook` 和 `AgentObserver` 登记[各阶段](hooks.md#阶段接口) | 本插件 `agent.hook.<阶段小写>.<id>` 服务，route ID 为 `svc.` 加服务名 |
 | `sdk/rpc` | `Discover` | `core.service.discover` |
 | `sdk/rpc` | 流式初始调用 | `core.service.stream.call` |
@@ -98,6 +99,7 @@ SDK 已提供 `llm.Generate`、`embed.Text` 以及[语音、重排与决策服�
 | `sdk/rpc` | 接收方回调 | `sdk.service.stream.delta` |
 | `sdk/tool` | `List` | `core.tool.list` |
 | `sdk/tool` | `Invoke` | `core.tool.invoke` |
+| `sdk` | `ToolContext.Terminate` | `core.tool.terminate` |
 | `sdk/tool` | `Authorize`、`RequireConfirmation` | `core.tool.confirm` |
 | `sdk/tool` | `SyncOperations` | `core.tool.sync_operations` |
 | `sdk/tool` | `OperationPolicies` | `core.tool.operation_policies` |

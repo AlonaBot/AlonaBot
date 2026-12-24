@@ -104,6 +104,9 @@ const ServiceWait = "core.wait"
 // ServiceToolInvoke 指定沿父调用链执行工具的服务。
 const ServiceToolInvoke = "core.tool.invoke"
 
+// ServiceToolTerminate 记录当前工具请求结束本轮的意图。
+const ServiceToolTerminate = "core.tool.terminate"
+
 // ServiceToolConfirm 指定操作的用户确认服务。
 const ServiceToolConfirm = "core.tool.confirm"
 

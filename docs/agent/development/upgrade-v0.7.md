@@ -35,7 +35,7 @@
 
 `agent.turn.*` 服务名保持不变。`status, err := handle.Events(ctx, onEvent)` 和 `status, err := handle.Cancel(ctx)` 都返回状态。结果从轮次结束起计时，保留期内可重复读取。删除 `pending_delivery` 和 `consumed`。独立 `agent.Run` 默认使用开放给 Agent 的工具。
 
-删除 `sdk/agent/goal`、`hook.Meta.GoalID`、`RewriteResponse`、`RewriteStream`、`BeforeToolCall`、`AfterToolCall` 及专属载荷。需要观察响应时使用 `hook.OnResponse`。
+删除 `sdk/agent/goal` 和 `hook.Meta.GoalID`。`RewriteResponse`、`RewriteStream`、`BeforeToolCall` 和 `AfterToolCall` 沿用原登记方式。`ResponseInput.Response` 使用 `sdk/ai/llm.Response`。`ToolCallPatch` 新增 `Block`、`Reason` 和 `Terminate`，详见[工具调用前后](../../reference/agent/hooks.md#工具调用前后)。
 
 ## 登记与发送
 
@@ -47,6 +47,7 @@
 | `permission.PermissionName`、`sdk.Error` | `permission.Named`、`errcode.Error` |
 | `sdk.AvailabilityContext`、`sdk.VisibilityContext`、`sdk.VisibilityCheck` | 两类检查都使用 `sdk.Check`，签名为 `func(*sdk.CheckContext) (bool, error)` |
 | `sdk.BeforeSendContext`、`sdk.AfterSendContext` | `sdk.SendContext` |
+| `tool.Invoke` 返回的 `json.RawMessage` | `tool.Result` 的 `Content` 字段，发送回执见 `Deliveries`，工具成功后请求结束本轮的标记见 `Terminate` |
 
 根包的 Builder 具体类型改为私有，删除 `sdk.Builder`、`sdk.RouteBuilder`、`sdk.Router`、`sdk.Scope`。保留链式调用，局部变量用 `:=` 推断类型，登记函数按需接收 `*sdk.Plugin` 或 `*sdk.SubPlugin`。
 

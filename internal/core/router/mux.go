@@ -55,14 +55,15 @@ type Invocation struct {
 	PluginID               string
 	Event                  *pb.Event
 	DefaultTarget          *pb.Target
-	Chain                  []string // 祖先插件链，最早者在前，不含当前插件。
-	Depth                  int      // 累计插件调用深度，包含当前插件与自身工具跳转；Core 入站根为 0，只由 Core 设置。
-	Scopes                 []string // Core 授予本次调用的权限范围。
-	SendForbidden          bool     // 出站 Hook 调用为 true；只由 Core 设置
-	RouteID                string   // 被调用的 route_id。
-	Continuation           bool     // 本调用为延续调用。
-	checkingAvailability   bool     // 阻止判断回调递归查询命令目录。
-	CheckingToolVisibility bool     // 判断期间的派生调用也禁止查询工具目录。
+	Chain                  []string  // 祖先插件链，最早者在前，不含当前插件。
+	Depth                  int       // 累计插件调用深度，包含当前插件与自身工具跳转；Core 入站根为 0，只由 Core 设置。
+	Scopes                 []string  // Core 授予本次调用的权限范围。
+	SendForbidden          bool      // 出站 Hook 调用为 true；只由 Core 设置
+	RouteID                string    // 被调用的 route_id。
+	Continuation           bool      // 本调用为延续调用。
+	ToolCall               *ToolCall // 所属工具调用，派生调用沿用回执记录；nil 表示不在工具调用内。
+	checkingAvailability   bool      // 阻止判断回调递归查询命令目录。
+	CheckingToolVisibility bool      // 判断期间的派生调用也禁止查询工具目录。
 	candidate              candidate
 	request                *pb.HandlerRequest // 保留原参数与已为所属 Session 准备的事件。
 

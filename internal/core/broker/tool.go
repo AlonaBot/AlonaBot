@@ -15,21 +15,24 @@ import (
 
 // DispatchTool 将已获准的工具调用发给 destination 绑定的原 Session，不唤醒或替换实例。
 // in 必须携带可信父调用；有效的业务结果与原业务错误可同帧返回。
-func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
-	return withErrorTrace(ctx, b.dispatchTool(ctx, caller, destination, in, route, arguments))
-}
-
-// dispatchTool 复核原 Session 并执行工具调用，保留有效回执和业务错误。
-func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response {
+// 工具失败时保留发送回执，仅成功时转交结束请求。
+func (b *Broker) DispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (wire.Response, []*pb.SendResult, bool) {
 	parent, _ := router.ParentInvocation(in) // 工具入口已拒绝缺少父调用的请求。
-
-	// 1. 派生可信附件与独立工具请求，保留父调用的根、范围与路由链。
 	invocation := &router.Invocation{
 		CheckingToolVisibility: parent.CheckingToolVisibility,
 		PluginID:               destination.PluginID, RouteID: route.GetRouteId(), Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		ProfileID: parent.ProfileID, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
 		Chain: slices.Clone(parent.Chain), Depth: parent.Depth + 1, Root: parent.Root,
 	}
+	invocation.ToolCall = router.NewToolCall(parent, invocation)
+	response := withErrorTrace(ctx, b.dispatchTool(ctx, caller, destination, in, route, arguments, parent, invocation))
+	deliveries, terminate := invocation.ToolCall.Close(response.Err == nil)
+	return response, deliveries, terminate
+}
+
+// dispatchTool 复核原 Session 并执行工具调用，保留有效回执和业务错误。
+func (b *Broker) dispatchTool(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte, parent, invocation *router.Invocation) wire.Response {
+	// 1. 检查调用链并构造可信工具请求。
 	if caller.PluginID != destination.PluginID {
 		invocation.Chain = append(invocation.Chain, caller.PluginID)
 	}

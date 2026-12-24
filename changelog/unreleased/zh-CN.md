@@ -2,6 +2,8 @@
 
 ### Added
 
+- 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
+- 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v1/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/ai/speech`、`sdk/ai/rerank` 和 `sdk/ai/decide` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
@@ -31,7 +33,7 @@
 - SDK 路由统一通过 `.Permission` 声明嵌套条件。工具须显式声明调用方，HTTP 默认仅允许本插件页面访问。命令策略分别返回声明树、生效树与覆盖列表。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 扩展页面改在 `plugin.yaml` 声明，标题按页面 ID 翻译。组件休眠期间由 Core 直接提供文件。原路由页面和 Adapter 账号设置专用页面需迁移到清单。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 0.7 的管理接口路径前缀为 `/api/v1`，WebUI 兼容性检查使用 `admin_api_major: 3`。请更新 WebUI 和管理客户端。Adapter 实例统一按全局实例 ID 访问，使用 `POST /api/v1/instances` 指定安装包创建实例。`PUT /api/v1/instances/{id}` 一次保存已有实例的配置和安装包归属，实例不存在时返回 404。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
-- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal 和四个未调度的钩子。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
+- SDK 按职责拆分模型服务、主动对话、压缩钩子、平台菜单和消息格式，模型服务前缀改为 `ai.`。`BeforeRun` 可逐字段修改请求。移除 Goal。请按[升级说明](../../docs/agent/development/upgrade-v0.7.md)迁移并重新构建组件。 ([#537](https://github.com/AlonaBot/AlonaBot/pull/537))
 - 停机期间到期的一次性 `at` 任务原先会被丢弃。现在只要组件仍登记对应的处理函数，Core 就会在恢复调度后立即补执行一次，`ScheduledPayload.ScheduledAt` 保留原定时间。周期任务仍跳过错过的轮次。
 - Core 忽略 `adapter_dependencies`。需要提示用户的插件请改用 `adapters`。旧解析器会拒绝新字段，请先升级 Core、商店生成器与 WebUI，再发布带新字段的插件。
 - `GET /api/v1/logs/query` 的 `root_category` 可重复传入，例如 `root_category=event&root_category=command` 同时查询事件和命令调用，不含未分组日志。只传一个值时结果不变。 ([#515](https://github.com/AlonaBot/AlonaBot/pull/515))
@@ -41,6 +43,7 @@
 - **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。需要平台 ID 时改用新增的只读 `c.AdapterID()`，所有带可信身份的回调上下文均提供。
 - **SDK 不兼容变更**：消息、事件与命令上下文上的 `c.Stream` 返回类型由 `[]*message.SendResult` 改为 `[]message.StreamMessage`。每项按发送顺序描述一条平台消息，包含消息引用、本次生成的全文、平台最后确认的前缀 `Accepted`、最后一次请求结果是否未知 `Unknown`，以及 `Results` 中全部发送和编辑回执。出错时仍返回已产生的条目，无编辑能力平台取消或部分失败时同样保留。`agent.TurnDelivery` 新增 `accepted` 与 `unknown` 字段记录逐条投递状态。
 - **CLI 不兼容变更**：直接运行 `alonabot` 改为输出帮助菜单（启动 Core 请显式执行 `alonabot run`）；顶层运维命令专归 Core；已安装组件管理命令（`list`、`install`、`enable`、`disable`、`restart`、`reload`、`update`、`rollback`、`pin`、`uninstall`、`sleep`）统一移入 `alonabot plugin`（别名 `alonabot component`），`admin-token` 收口为 `alonabot admin token`，`log-level` 收口为 `alonabot logs level`，`sleep-policy` 收口为 `alonabot plugin sleep`。开发命令（`init`、`check`、`build`、`test`、`pack`）保留在顶层并在 `--help` 中独立分组。
+- **SDK 不兼容变更**：`tool.Invoke` 的返回值由 `json.RawMessage` 改为 `tool.Result`，原结果改读 `result.Content`。新增的 `Deliveries` 列出工具及其派生调用在返回前完成的平台发送回执，工具报错时仍保留。([#542](https://github.com/AlonaBot/AlonaBot/pull/542))
 
 ### Fixed
 

@@ -1683,7 +1683,7 @@ func New()*sdk.Plugin{
   case "invoke","invalid":
    input:=json.RawMessage("{\"op\":\"add\"}")
    if args.Action=="invalid" {input=json.RawMessage("{\"op\":\"other\"}")}
-   result,callErr:=tool.Invoke(c,"commands/read",input);out.Result,err=string(result),callErr
+   result,callErr:=tool.Invoke(c,"commands/read",input);out.Result,err=string(result.Content),callErr
   }
   out.Code=errcode.Of(err).String();if err!=nil{out.Error=err.Error()}
   mu.Lock();results=append(results,out);mu.Unlock();return nil
