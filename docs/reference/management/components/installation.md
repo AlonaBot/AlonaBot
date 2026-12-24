@@ -85,7 +85,7 @@ adapters:
 
 ### 代次
 
-reload 建立独立受管 SQLite 候选代次，restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v1/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
+reload 和更新建立独立受管 SQLite 候选代次，数据从来源代次复制；来源代次没有数据库时从空库开始。restart 保持 Active；提交后的 OnReady 失败保留新 Active 并进入 Degraded。`GET /api/v1/plugins/{id}/generations` 列出保留代次。开发组件的 update/rollback/uninstall 为 412。
 
 ## 组件协议与升级
 

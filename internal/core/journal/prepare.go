@@ -200,7 +200,7 @@ func (o *Orchestrator) Prepare(ctx context.Context, operation Operation) (*Prepa
 	}
 
 	// 4. 数据库独立准备后登记代次。初始快照使用空对象，避免明文落入状态库。
-	if err := o.prepareCandidateStorage(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), pluginID, sourceGeneration); err != nil {
+	if err := o.prepareCandidateStorage(ctx, r, spec.Bootstrap.GetDatabaseDescriptor(), pluginID, databaseSource(records, sourceGeneration)); err != nil {
 		return r, err
 	}
 
@@ -228,8 +228,9 @@ func (o *Orchestrator) stopForCandidate(ctx context.Context, r *PreparedCandidat
 }
 
 // prepareCandidateStorage 准备候选数据库并登记新代次，再写入 candidate_ready 以便恢复。
-func (o *Orchestrator) prepareCandidateStorage(ctx context.Context, r *PreparedCandidate, database *pb.DatabaseDescriptor, pluginID, sourceGeneration string) error {
-	if err := o.prepareDatabase(ctx, r, database, sourceGeneration); err != nil {
+// databaseGeneration 为空时候选从空库开始。
+func (o *Orchestrator) prepareCandidateStorage(ctx context.Context, r *PreparedCandidate, database *pb.DatabaseDescriptor, pluginID, databaseGeneration string) error {
+	if err := o.prepareDatabase(ctx, r, database, databaseGeneration); err != nil {
 		return err
 	}
 	if err := o.opt.Store.AddGeneration(ctx, pluginID, r.Generation, emptyConfig); err != nil {
