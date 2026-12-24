@@ -67,3 +67,4 @@
 - 命令名含中文等平台菜单不支持的字符时，只有该命令不进入 Telegram 命令菜单，命令仍可正常调用。此前整个账号的菜单都会停止更新。 ([#523](https://github.com/AlonaBot/AlonaBot/pull/523))
 - 同一适配器下有多个账号配置出错时，现在可以逐个修复并保存，此前会因其他账号仍有问题而拒绝。保存配置也不再取消手动停用，适配器重启后账号保持停用。 ([#538](https://github.com/AlonaBot/AlonaBot/pull/538))
 - 组件首次启用前，读取配置会返回缺省值。此前返回空配置，WebUI 不显示缺省值，依赖缺省值才出现的必填项也看不到。 ([#541](https://github.com/AlonaBot/AlonaBot/pull/541))
+- 旧版没有数据库的组件，现在可以更新到首次使用数据库的版本，原有配置保留。保留数据卸载后再安装新版，也能正常启用。此前两种操作都会报 `unable to open database file`。 ([#544](https://github.com/AlonaBot/AlonaBot/pull/544))

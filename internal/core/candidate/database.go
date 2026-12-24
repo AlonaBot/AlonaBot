@@ -45,7 +45,7 @@ type Request struct {
 	PluginID       string
 	PluginDir      string              // <plugins>/<id> 的绝对路径，目录由调用方准备
 	Reason         pb.ActivationReason // 支持 FIRST_INSTALL、RELOAD、UPDATE、ROLLBACK、RESUME
-	FromGeneration string              // Active 或保留代次；FIRST_INSTALL 时为空
+	FromGeneration string              // Active 或保留代次；FIRST_INSTALL 或来源代次没有数据库时为空
 	NewGeneration  string              // RESUME 时等于 FromGeneration
 }
 
@@ -56,8 +56,8 @@ type Prepared struct {
 	DatabasePath string // 绝对路径，写入 Bootstrap 的 sqlite_path
 }
 
-// PrepareDatabase 在 runtime.lock 内准备 SQLite。首装创建空库，重载和更新复制 Active，
-// 回退复制保留代次，恢复复用 Active 路径。失败时仅清理本次新建的目录，
+// PrepareDatabase 在 runtime.lock 内准备 SQLite。FromGeneration 为空时创建空库，否则重载和更新复制 Active，
+// 回退复制保留代次，恢复复用 Active 路径。来源代次的数据库文件缺失时返回错误。失败时仅清理本次新建的目录，
 // 若清理也失败则随错误交还该目录的所有权。
 func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err error) {
 	switch req.Reason {
@@ -76,7 +76,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 		if req.FromGeneration != "" {
 			return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "first install must not have a source generation"}
 		}
-	} else if !generationName(req.FromGeneration) || (req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME && req.NewGeneration != req.FromGeneration) {
+	} else if req.FromGeneration != "" && !generationName(req.FromGeneration) || (req.Reason == pb.ActivationReason_ACTIVATION_REASON_RESUME && req.NewGeneration != req.FromGeneration) {
 		return nil, &validate.Error{Code: pb.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: "invalid source generation or resume generation mismatch"}
 	}
 
@@ -123,7 +123,7 @@ func PrepareDatabase(ctx context.Context, req Request) (prepared *Prepared, err 
 		return nil, err
 	}
 	owned = prepared
-	if req.Reason == pb.ActivationReason_ACTIVATION_REASON_FIRST_INSTALL {
+	if req.FromGeneration == "" {
 		// SDK 可以延迟打开数据库；提交仍需引用本次准备的独立文件。
 		file, err := os.OpenFile(prepared.DatabasePath, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 		if err != nil {
