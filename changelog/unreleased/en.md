@@ -2,8 +2,8 @@
 
 ### Added
 
-- Tools that deliver results directly can call `ToolContext.Terminate()` to request an end to the turn. On success, callers can use `tool.Result.Terminate` to decide whether to request another model response.
-- With a compatible Agent, plugins can rewrite one-shot responses and streamed text, edit arguments or block tool calls, and rewrite the result text shown to the model. `BeforeToolCall` can also end the turn immediately when blocking a call.
+- Tools that deliver results directly can call `ToolContext.Terminate()` to request an end to the turn. On success, callers can use `tool.Result.Terminate` to decide whether to request another model response. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
+- With a compatible Agent, plugins can rewrite one-shot responses and streamed text, edit arguments or block tool calls, and rewrite the result text shown to the model. `BeforeToolCall` can also end the turn immediately when blocking a call. ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - Administrators can enable `reply.command_denied` per Profile to tell users when they lack permission to run a prefixed path command or when the command or its plugin is disabled. The setting is off by default.
 - Manifests can restrict build and runtime targets with `platforms` and recommend adapter versions with `adapters`. Administrators can preview packages through `POST /api/v1/packages/install/preview`.
 - Plugin authors can use `sdk/ai/speech`, `sdk/ai/rerank` and `sdk/ai/decide` to transcribe and synthesize speech, rerank documents by relevance, and ask yes/no, choice and rating questions about the same input. Each call requires an explicit model and a matching Agent that provides the service. ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))

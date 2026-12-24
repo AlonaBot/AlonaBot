@@ -2,8 +2,8 @@
 
 ### Added
 
-- 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。
-- 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。
+- 已直接交付结果的工具可调用 `ToolContext.Terminate()` 请求结束本轮。工具成功后，调用方可读取 `tool.Result.Terminate` 决定是否继续请求模型。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
+- 插件可通过配套 Agent 改写一次性响应和流式正文、拦截工具调用或修改参数，以及改写模型看到的工具结果。`BeforeToolCall` 可在拦截时要求立即结束本轮。 ([#543](https://github.com/AlonaBot/AlonaBot/pull/543))
 - 管理员可按 Profile 开启 `reply.command_denied`。用户带前缀输入静态路径命令时，Core 会在原会话提示权限不足或命令、插件已停用。默认关闭。
 - 清单新增 `platforms` 和 `adapters`，分别控制打包与运行平台、提供适配器选装和版本建议。管理员可通过 `POST /api/v1/packages/install/preview` 查看安装目标。
 - 插件作者可通过 `sdk/ai/speech`、`sdk/ai/rerank` 和 `sdk/ai/decide` 转写语音、合成语音、按相关性重排文档，并对同一段内容提出是非题、选择题和评分题。四项服务均需指定模型并安装支持相应服务的配套 Agent。 ([#508](https://github.com/AlonaBot/AlonaBot/pull/508))
