@@ -45,7 +45,7 @@ Pending 编辑要求当前 `base_generation`，陈旧编辑为 409。读取时�
 
 ## 编辑基线
 
-配置读取中的 `active` 来自当前确认的生效配置；新编辑同时携带读取到的 `active_generation` 与 `active_revision`，陈旧值返回 409。只带 `base_generation` 的入口按代次检查。
+配置读取中的 `active` 来自当前确认的生效配置。组件首次启用前 `active_generation` 为空，`active` 与 `pending` 返回补齐缺省值的配置，此时保存 Pending 即可，首次启用会使用它；新编辑同时携带读取到的 `active_generation` 与 `active_revision`，陈旧值返回 409。只带 `base_generation` 的入口按代次检查。
 
 ## 字段比较与重载方式
 
