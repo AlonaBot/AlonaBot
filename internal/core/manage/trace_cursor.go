@@ -143,7 +143,7 @@ func traceTimeWindow(query url.Values) (*int64, *int64, error) {
 
 // parseTraceLogQuery 规范化主列表的筛选条件与显示方式。
 func (s *Service) parseTraceLogQuery(query url.Values) (tracing.LogQuery, error) {
-	single := []string{"view", "from", "to", "date", "q", "trace_id", "span_id", "contains_category", "limit", "cursor"}
+	single := []string{"view", "from", "to", "date", "q", "trace_id", "span_id", "contains_category", "hide_idle_jobs", "limit", "cursor"}
 	if err := allowedTraceParameters(query, single, []string{"source", "instance_id", "level", "root_category"}); err != nil {
 		return tracing.LogQuery{}, err
 	}
@@ -154,6 +154,14 @@ func (s *Service) parseTraceLogQuery(query url.Values) (tracing.LogQuery, error)
 		filter.TraceView = false
 	default:
 		return filter, invalid("view must be raw or trace")
+	}
+
+	switch query.Get("hide_idle_jobs") {
+	case "", "false":
+	case "true":
+		filter.HideIdleJobs = true
+	default:
+		return filter, invalid("hide_idle_jobs must be true or false")
 	}
 
 	var err error

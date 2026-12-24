@@ -109,6 +109,7 @@ type Options struct {
 type Service struct {
 	pageSessions        sync.Map   // 沙箱资源地址对应的管理会话，随会话失效。
 	profileReplacements sync.Map   // 插件到持有凭证、基础配置候选与原草稿；各条目由插件包锁保护。
+	bundledManifests    sync.Map   // bundledArchive → *manifest.Manifest，已通过预检的随附归档。
 	logs                sync.Mutex // 串行提交日志设置和通知。
 	opt                 Options
 	admins              sync.Mutex

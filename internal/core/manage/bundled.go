@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
+	"github.com/AlonaBot/AlonaBot/contracts/manifest"
 	"github.com/AlonaBot/AlonaBot/contracts/release"
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/core/trust"
@@ -64,13 +66,10 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 	if err != nil {
 		return req, "", err
 	}
-	staged, err := s.prepare(ctx, req)
+	m, err := s.bundledManifest(ctx, req)
 	if err != nil {
 		return req, "", err
 	}
-	defer func() { err = errors.Join(err, staged.Discard()) }()
-
-	m := staged.Manifest
 	if m.ID != id || m.Role != in.Role || m.AdapterID != in.AdapterID || m.Source != in.Source {
 		return req, "", denied("bundled update identity differs from installed binding")
 	}
@@ -80,6 +79,31 @@ func (s *Service) bundledUpdate(ctx context.Context, id string) (req InstallRequ
 		return req, "", nil
 	}
 	return req, m.Version, nil
+}
+
+type bundledArchive struct {
+	path     string
+	size     int64
+	modified time.Time
+}
+
+// bundledManifest 返回通过正式预检的归档清单。预检要解压整个归档，归档未变时沿用上次结果。
+func (s *Service) bundledManifest(ctx context.Context, req InstallRequest) (_ *manifest.Manifest, err error) {
+	info, err := os.Stat(req.Archive)
+	if err != nil {
+		return nil, err
+	}
+	key := bundledArchive{req.Archive, info.Size(), info.ModTime()}
+	if m, ok := s.bundledManifests.Load(key); ok {
+		return m.(*manifest.Manifest), nil
+	}
+	staged, err := s.prepare(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, staged.Discard()) }()
+	s.bundledManifests.Store(key, staged.Manifest)
+	return staged.Manifest, nil
 }
 
 // compareBundledVersions 按 SemVer 优先级比较两个已校验的版本，忽略构建元数据。
