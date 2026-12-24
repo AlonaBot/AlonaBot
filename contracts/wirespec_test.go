@@ -794,7 +794,7 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolListRequest{}, nil, nil},
 		{&pb.ToolListResponse{}, []protoreflect.Name{"tools"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ToolInvokeRequest{}, []protoreflect.Name{"name", "arguments_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind}},
-		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"result_json"}, []protoreflect.Kind{protoreflect.StringKind}},
+		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"content", "deliveries"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind}},
 		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolConfirmResponse{}, nil, nil},
 		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
@@ -829,7 +829,7 @@ func TestToolFieldNumbers(t *testing.T) {
 					}
 					continue
 				}
-				repeated := name == "tools" || name == "operations" || name == "policies"
+				repeated := name == "tools" || name == "operations" || name == "policies" || name == "deliveries"
 				if f == nil || f.Name() != name || f.Kind() != c.kinds[i] || f.IsList() != repeated {
 					t.Fatalf("field %d = %v, want %s (%s, repeated=%v)", i+1, f, name, c.kinds[i], repeated)
 				}
@@ -841,6 +841,10 @@ func TestToolFieldNumbers(t *testing.T) {
 				case "tools":
 					if f.Message().FullName() != "alonabot.v1.ToolInfo" {
 						t.Errorf("%s message = %s, want ToolInfo", name, f.Message().FullName())
+					}
+				case "deliveries":
+					if f.Message().FullName() != "alonabot.v1.SendResult" {
+						t.Errorf("deliveries message = %s, want SendResult", f.Message().FullName())
 					}
 				case "operations":
 					if f.Message().FullName() != "alonabot.v1.ToolOperationSpec" {

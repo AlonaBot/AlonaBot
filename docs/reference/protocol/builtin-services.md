@@ -77,6 +77,8 @@ Core 向提供方发送 `tool.<name>` 请求，Envelope 使用 Protobuf 编码�
 | `core.tool.sync_operations` | `ToolSyncOperationsRequest` → `ToolSyncOperationsResponse` | 可选，调用来自当前已绑定 Session |
 | `core.tool.operation_policies` | `ToolOperationPoliciesRequest` → `ToolOperationPoliciesResponse` | 可选，后台使用 `default` |
 
+`ToolInvokeResponse.deliveries` 由 Core 填写，列出工具及其派生调用在返回前通过 `core.send` 完成的平台发送，没有发送时省略，顺序不作保证。工具返回错误时，响应载荷仍携带已有回执。回执覆盖所有目标会话及被拒绝、结果未知的发送，调用方按 `target` 和 `status` 判断。调用方先取消或超时，就收不到本次响应及其中的回执。未携带父调用的独立发送、编辑、平台动作和工具返回后完成的发送不计入。
+
 `core.tool.list` 不返回策略为 DENY 的工具。同步只替换认证插件自己的声明，空列表撤回声明；尚未声明的托管操作在没有覆盖时按 ALLOW 处理。操作名在列表内唯一，默认策略允许 ALLOW 或 CONFIRM，省略时为 ALLOW。查询按操作名排序，含 DENY，配置文件取自 Core 恢复的可信父附件。
 
 ## 渲染设置

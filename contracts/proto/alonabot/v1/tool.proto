@@ -4,6 +4,7 @@ syntax = "proto3";
 package alonabot.v1;
 
 import "alonabot/v1/invocation.proto";
+import "alonabot/v1/message.proto";
 
 option go_package = "github.com/AlonaBot/AlonaBot/contracts/pb/alonabotv1";
 
@@ -88,9 +89,12 @@ message ToolInvokeRequest {
   string arguments_json = 2;
 }
 
-// ToolInvokeResponse 保留工具返回的 JSON 原文。
+// ToolInvokeResponse 携带工具结果和调用期间的平台发送回执。
 message ToolInvokeResponse {
-  string result_json = 1;
+  // 工具返回的 JSON 原文，没有有效结果时为空。
+  string content = 1;
+  // 工具及其派生调用在返回前完成的平台发送，由 Core 填写，顺序不作保证。没有发送时为空，工具报错时仍保留。
+  repeated SendResult deliveries = 2;
 }
 
 // ToolConfirmRequest 请求确认调用插件即将执行的操作。

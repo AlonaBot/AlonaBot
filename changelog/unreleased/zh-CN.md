@@ -41,6 +41,7 @@
 - **SDK 不兼容变更**：普通和流式 RPC 回调的 `*sdk.RPCContext` 不再提供消息收发和平台动作方法。请将结果返回调用方，由调用方处理消息和平台动作。`AgentHook` 和 `AgentObserver` 的回调参数改为 `*sdk.AgentHookContext`。需要平台 ID 时改用新增的只读 `c.AdapterID()`，所有带可信身份的回调上下文均提供。
 - **SDK 不兼容变更**：消息、事件与命令上下文上的 `c.Stream` 返回类型由 `[]*message.SendResult` 改为 `[]message.StreamMessage`。每项按发送顺序描述一条平台消息，包含消息引用、本次生成的全文、平台最后确认的前缀 `Accepted`、最后一次请求结果是否未知 `Unknown`，以及 `Results` 中全部发送和编辑回执。出错时仍返回已产生的条目，无编辑能力平台取消或部分失败时同样保留。`agent.TurnDelivery` 新增 `accepted` 与 `unknown` 字段记录逐条投递状态。
 - **CLI 不兼容变更**：直接运行 `alonabot` 改为输出帮助菜单（启动 Core 请显式执行 `alonabot run`）；顶层运维命令专归 Core；已安装组件管理命令（`list`、`install`、`enable`、`disable`、`restart`、`reload`、`update`、`rollback`、`pin`、`uninstall`、`sleep`）统一移入 `alonabot plugin`（别名 `alonabot component`），`admin-token` 收口为 `alonabot admin token`，`log-level` 收口为 `alonabot logs level`，`sleep-policy` 收口为 `alonabot plugin sleep`。开发命令（`init`、`check`、`build`、`test`、`pack`）保留在顶层并在 `--help` 中独立分组。
+- **SDK 不兼容变更**：`tool.Invoke` 的返回值由 `json.RawMessage` 改为 `tool.Result`，原结果改读 `result.Content`。新增的 `Deliveries` 列出工具及其派生调用在返回前完成的平台发送回执，工具报错时仍保留。([#542](https://github.com/AlonaBot/AlonaBot/pull/542))
 
 ### Fixed
 

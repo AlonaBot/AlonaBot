@@ -10,7 +10,9 @@ import (
 	"github.com/AlonaBot/AlonaBot/contracts/validate"
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/internal/convert"
 	"github.com/AlonaBot/AlonaBot/sdk/internal/registry"
+	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -84,6 +86,17 @@ func List(ctx context.Context) ([]Info, error) {
 	return tools, nil
 }
 
+// Result holds a tool's output and the messages sent while it ran.
+type Result struct {
+	// Content is the tool's JSON result. It is empty if the tool returned no valid result.
+	Content json.RawMessage
+	// Deliveries holds one platform receipt for each send the tool or a nested tool
+	// completed before the tool returned, in no particular order. It covers every chat
+	// and includes rejected and unknown outcomes, so check Session and Status.
+	// Segment indexes refer to the chain passed to the adapter.
+	Deliveries []*message.SendResult
+}
+
 // Invoke calls a tool by full name with a JSON object as arguments.
 //
 // Call a known tool with a JSON object and read its raw result.
@@ -92,7 +105,7 @@ func List(ctx context.Context) ([]Info, error) {
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(string(result))
+//	return c.Reply(string(result.Content))
 //
 // Encode arguments constructed from handler input.
 //
@@ -104,7 +117,7 @@ func List(ctx context.Context) ([]Info, error) {
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(string(result))
+//	return c.Reply(string(result.Content))
 //
 // Pass an active handler context. An absent or expired parent returns
 // [errcode.FailedPrecondition]. Core returns [errcode.NotFound] for an
@@ -113,15 +126,34 @@ func List(ctx context.Context) ([]Info, error) {
 // policy. Invalid arguments return [errcode.InvalidArgument].
 // A confirm policy uses the parent invocation's trusted actor and default
 // chat. A user's denial also returns [errcode.PermissionDenied].
-// The return value preserves any raw result delivered with an error.
+// The return value preserves any raw result and delivery receipts returned with
+// an error. Send methods on the context of the tool, or of a tool it calls in
+// turn, produce receipts. Package-level sends from sdk/send start independent
+// calls and do not. Neither do edits, platform actions or sends completed after
+// the tool returns. If ctx ends before Core responds, Deliveries is empty even
+// if the tool sent a message.
+//
+// Check whether the tool already posted to the current chat.
+//
+//	result, err := tool.Invoke(ctx, "weather/chart", args)
+//	for _, delivery := range result.Deliveries {
+//		arrived := delivery.Status == message.SendAccepted || delivery.Status == message.SendPartial
+//		if arrived && delivery.Session == c.Session() {
+//			return err
+//		}
+//	}
 //
 // See [Call tools from a plugin].
 //
 // [Call tools from a plugin]: https://alonabot.github.io/en/docs/advanced/tools#call-tools-from-a-plugin
-func Invoke(ctx context.Context, name string, arguments json.RawMessage) (json.RawMessage, error) {
-	result := &pb.ToolInvokeResponse{}
-	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, result)
-	return json.RawMessage(result.GetResultJson()), err
+func Invoke(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
+	response := &pb.ToolInvokeResponse{}
+	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, response)
+	result := Result{Content: json.RawMessage(response.GetContent())}
+	for _, delivery := range response.GetDeliveries() {
+		result.Deliveries = append(result.Deliveries, convert.SendResultFromProto(delivery))
+	}
+	return result, err
 }
 
 // Authorize permits an operation according to the current policy.

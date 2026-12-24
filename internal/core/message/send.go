@@ -202,6 +202,9 @@ func (s *Service) Send(ctx context.Context, caller router.Caller, in *wire.Inbou
 	if complete != nil {
 		complete(result, sendError)
 	}
+	if invocation != nil {
+		invocation.RecordDelivery(result)
+	}
 	s.router.ObserveReply(ctx, "send", target, observedChain, result, sendError, time.Since(started))
 	if err := s.rememberReply(caller, session, target, observedChain, result, decoration); err != nil {
 		slog.Error(fmt.Sprintf("The platform send completed, but saving its reply decoration failed: %v", err), "error", err)

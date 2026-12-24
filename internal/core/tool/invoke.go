@@ -22,7 +22,8 @@ import (
 
 // InvokeOptions 提供工具转发与 Core 直接确认所需的装配依赖。
 type InvokeOptions struct {
-	Dispatch func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) wire.Response
+	// Dispatch 执行工具并返回调用期间的发送回执，回执与工具错误可以并存。
+	Dispatch func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (wire.Response, []*pb.SendResult)
 	// EnsureActive 唤醒休眠组件。第三个参数是请求原始参数的字节数，用来计算唤醒预算。
 	// 首次返回值是在请求结束时调用的释放函数。
 	EnsureActive func(context.Context, string, int64) (func(), error)
@@ -189,10 +190,10 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 		}
 	}
 
-	// 5. 交给 Broker 执行，它在登记调用时再次核对双方的连接。保留工具的部分结果和原错误。
-	response := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
-	if response.Err == nil || response.Payload.SchemaID != "" {
-		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes)})
+	// 5. 交给 Broker 执行，它在登记调用时再次核对双方的连接。保留工具的部分结果、发送回执和原错误。
+	response, deliveries := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
+	if response.Err == nil || response.Payload.SchemaID != "" || len(deliveries) > 0 {
+		encoded := toolResponse(&pb.ToolInvokeResponse{Content: string(response.Payload.Bytes), Deliveries: deliveries})
 		if encoded.Err != nil {
 			return encoded
 		}
