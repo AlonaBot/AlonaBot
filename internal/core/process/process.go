@@ -34,8 +34,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/internal/wire"
 )
 
-// inheritedEnv 列出从 Core 环境继承到插件的变量；其余变量（含管理凭证）一律不传。
-var inheritedEnv = []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG", "TZ"}
+// inheritedEnv 列出从 Core 环境继承到插件的变量；其余变量（含管理凭证）一律不传。Windows 命令解析和用户目录需要额外的系统变量。
+var inheritedEnv = []string{"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "SystemRoot", "LANG", "TZ", "PATHEXT", "COMSPEC", "USERPROFILE", "APPDATA", "LOCALAPPDATA"}
 
 // logBufferSize 限制单次从插件输出中读取一行日志的缓冲大小；更长的行分段记录。
 const logBufferSize = 64 << 10
