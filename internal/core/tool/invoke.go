@@ -22,8 +22,8 @@ import (
 
 // InvokeOptions 提供工具转发与 Core 直接确认所需的装配依赖。
 type InvokeOptions struct {
-	// Dispatch 执行工具并返回调用期间的发送回执，回执与工具错误可以并存。
-	Dispatch func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (wire.Response, []*pb.SendResult)
+	// Dispatch 执行工具并返回调用期间的发送回执，失败时保留回执，仅成功时返回结束请求。
+	Dispatch func(ctx context.Context, caller, destination router.Caller, in *wire.Inbound, route *pb.RouteDescriptor, arguments []byte) (wire.Response, []*pb.SendResult, bool)
 	// EnsureActive 唤醒休眠组件。第三个参数是请求原始参数的字节数，用来计算唤醒预算。
 	// 首次返回值是在请求结束时调用的释放函数。
 	EnsureActive func(context.Context, string, int64) (func(), error)
@@ -44,8 +44,21 @@ func (c *Catalog) RegisterInvoke(m *router.Mux, opt InvokeOptions) {
 	opt.Buttons.OnConfirm(i.clicked)
 	c.confirmAction = i.confirmation
 	m.HandleResult(wire.ServiceToolInvoke, i.invoke)
+	m.Handle(wire.ServiceToolTerminate, terminateTool)
 	m.Handle(wire.ServiceToolConfirm, i.confirm)
 	m.Handle(execution.VoidConfirmations, i.void)
+}
+
+// terminateTool 只记录直接父工具的请求，是否结束本轮由调用方决定。
+func terminateTool(_ context.Context, _ router.Caller, in *wire.Inbound) wire.Response {
+	if err := decodeRequest(in, &pb.ToolTerminateRequest{}); err != nil {
+		return wire.Response{Err: err}
+	}
+	parent, ok := router.ParentInvocation(in)
+	if !ok || !parent.TerminateTool() {
+		return failure(pb.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "terminate requires an active tool callback")
+	}
+	return toolResponse(&pb.ToolTerminateResponse{})
 }
 
 // invoke 对可信父调用执行已通过工具访问、策略和参数校验的请求；在线提供方只允许原 Session 和原路由，休眠提供方只允许唤醒后的同代次同路由。
@@ -191,9 +204,9 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	}
 
 	// 5. 交给 Broker 执行，它在登记调用时再次核对双方的连接。保留工具的部分结果、发送回执和原错误。
-	response, deliveries := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
+	response, deliveries, terminate := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" || len(deliveries) > 0 {
-		encoded := toolResponse(&pb.ToolInvokeResponse{Content: string(response.Payload.Bytes), Deliveries: deliveries})
+		encoded := toolResponse(&pb.ToolInvokeResponse{Content: string(response.Payload.Bytes), Deliveries: deliveries, Terminate: terminate})
 		if encoded.Err != nil {
 			return encoded
 		}

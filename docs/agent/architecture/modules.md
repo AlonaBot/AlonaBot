@@ -46,4 +46,6 @@ Core 与 SDK 共用 `github.com/AlonaBot/AlonaBot` module。官方组件使用�
 
 ## Agent Hook 与主动对话
 
-根 SDK 登记 Agent 钩子，`sdk/agent/hook` 声明运行和模型请求阶段，`sdk/agent/hook/compact` 声明压缩阶段。`sdk/agent/turn` 提交和控制轮次，Agent 负责执行和投递；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。
+Broker 为每次工具派发创建 `router.ToolCall`。派生调用沿用记录，回执向外层工具汇总。`core.tool.terminate` 只接受这次派发绑定的 `Invocation`，结束请求留在本层，由 Agent 决定是否继续。
+
+根 SDK 登记 Agent 钩子，`sdk/agent/hook` 声明运行、模型请求、一次性响应改写、流式正文改写和工具调用前后阶段，`sdk/agent/hook/compact` 声明压缩阶段。`sdk/agent/turn` 提交和控制轮次，Agent 负责执行和投递；通用增量关联与身份校验归 Core 通信层，当前能力状态见 [Agent API](../../reference/agent/README.md)。

@@ -35,6 +35,7 @@ var serviceCaptures = map[string]serviceCapture{
 	wire.ServiceWait:               {category: tracing.Wait},
 	wire.ServiceToolInvoke:         {category: tracing.Tool, read: toolOutcome},
 	wire.ServiceToolConfirm:        {category: tracing.Tool},
+	wire.ServiceToolTerminate:      {category: tracing.Tool},
 	wire.ServiceStreamCall:         {category: tracing.Service, read: brokerOutcome},
 	wire.ServiceStreamEmit:         {category: tracing.Service, skip: true, delta: true},
 	wire.ServiceCoreAdapterDeliver: {category: tracing.Service, skip: true, adapter: true},

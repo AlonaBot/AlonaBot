@@ -95,7 +95,15 @@ message ToolInvokeResponse {
   string content = 1;
   // 工具及其派生调用在返回前完成的平台发送，由 Core 填写，顺序不作保证。没有发送时为空，工具报错时仍保留。
   repeated SendResult deliveries = 2;
+  // 工具成功后请求结束本轮，是否继续请求模型由调用方决定。
+  bool terminate = 3;
 }
+
+// ToolTerminateRequest 请求在当前工具成功后结束本轮。
+message ToolTerminateRequest {}
+
+// ToolTerminateResponse 表示 Core 已记录本次工具调用的结束请求。
+message ToolTerminateResponse {}
 
 // ToolConfirmRequest 请求确认调用插件即将执行的操作。
 message ToolConfirmRequest {

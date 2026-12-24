@@ -114,3 +114,31 @@ func invokeTool(ctx context.Context, in *wire.Inbound, plugin *Plugin, tool tool
 	encoded, err := tool.Invoke(&ToolContext{c.conversation()}, request.GetArgumentsJson(), finish)
 	return invocationResponse(c, descriptor, pb.PayloadEncoding_PAYLOAD_ENCODING_JSON, encoded, err, "tool")
 }
+
+// Terminate asks the caller to end the turn without another model request.
+// Use it after delivering the result directly, for example after sending an image.
+// Leave queries open so the model can interpret their results.
+//
+//	type ChartInput struct{ City string }
+//	type ChartOutput struct{ Sent bool }
+//
+//	p.Tool("chart").Description("Send a weather chart.").Handle(func(c *sdk.ToolContext, in ChartInput) (ChartOutput, error) {
+//		receipt, err := c.Send(message.Chain{message.ImageSegment{Source: chart(in.City)}})
+//		if err != nil || receipt.Status != message.SendAccepted {
+//			return ChartOutput{}, err
+//		}
+//		return ChartOutput{Sent: true}, c.Terminate()
+//	})
+//
+// Repeated calls during the callback are safe. An expired callback returns
+// [errcode.FailedPrecondition]. Core discards the request if the tool fails.
+// The Agent continues if another tool in the batch did not request termination
+// or follow-up input is pending. Plugins calling tool.Invoke receive only the flag.
+//
+// See [Tools].
+//
+// [Tools]: https://alonabot.github.io/en/docs/advanced/tools
+func (c *ToolContext) Terminate() error {
+	_, err := registry.CallProto[*pb.ToolTerminateRequest, *pb.ToolTerminateResponse](c, wire.ServiceToolTerminate, &pb.ToolTerminateRequest{}, true)
+	return err
+}
