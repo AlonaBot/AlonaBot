@@ -35,7 +35,7 @@ func queryAvailability(ctx context.Context, parent *Invocation, batch []candidat
 	inv := &Invocation{PluginID: first.pluginID, ProfileID: first.profileID, Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		CheckingToolVisibility: parent.CheckingToolVisibility,
 		Definitions:            parent.Definitions, Root: parent.Root, Depth: parent.Depth + 1, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
-		ToolCall: parent.ToolCall, checkingAvailability: true, RouteID: wire.ServiceCommandAvailability}
+		checkingAvailability: true, RouteID: wire.ServiceCommandAvailability}
 	if parent.PluginID != "" {
 		inv.Chain = append(slices.Clone(parent.Chain), parent.PluginID)
 	}

@@ -396,9 +396,6 @@ func (p *Process) deliver(ctx context.Context, entry *instance, ev *pb.Event, em
 		return err
 	}
 	ctx = adapter.WithDefinitions(ctx, entry.definitions)
-	if archive := p.opt.Registry.Archive; archive != nil {
-		archive.Receive(ctx, ev)
-	}
 	// Emit 在入队后即返回，RPC 期限与后续分发无关。已取消的请求仍由 Router 拒绝并计数。
 	if emit && ctx.Err() == nil {
 		ctx = context.WithoutCancel(ctx)
@@ -442,11 +439,7 @@ func (entry *instance) Stop(ctx context.Context) error {
 // Send 使用本实例的 Session 与代次发送消息，同时保留部分回执和远端错误。
 func (entry *instance) Send(ctx context.Context, target *pb.Target, chain *pb.MessageChain) (*pb.SendResult, *pb.ErrorInfo) {
 	return observeSend(ctx, wire.ServiceSend, target, func(ctx context.Context) (*pb.SendResult, *pb.ErrorInfo) {
-		result, safe := entry.send(ctx, target, chain)
-		if archive := entry.process.opt.Registry.Archive; archive != nil && result != nil {
-			archive.Sent(ctx, target, chain, result, "", entry.AccountName())
-		}
-		return result, safe
+		return entry.send(ctx, target, chain)
 	})
 }
 

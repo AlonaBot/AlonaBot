@@ -309,7 +309,7 @@ func (c *Core) shutdown() error {
 func (c *Core) close() error {
 	var err error
 	if c.assembly != nil {
-		err = errors.Join(c.assembly.messages.Close(), c.assembly.archive.Close())
+		err = c.assembly.messages.Close()
 	}
 	if c.output != nil {
 		err = errors.Join(err, c.output.Close())

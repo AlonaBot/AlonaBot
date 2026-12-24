@@ -147,15 +147,6 @@ func (r Reader) BootstrapProfiles(ctx context.Context, id string, schema *config
 	return nil
 }
 
-// ArchiveSettings 只读取目标的归档设置，避免每条消息加载所有组件的配置。
-func (r Reader) ArchiveSettings(ctx context.Context, target *pb.Target) (Archive, error) {
-	raw, err := r.Store.Profile.PlatformFor(ctx, target.AdapterInstanceId, TargetSession(target), Default)
-	if err != nil {
-		return Archive{}, err
-	}
-	return decodeArchive(raw)
-}
-
 // PlatformSettings 从同一份目标 Profile 快照读取命令前缀和回复设置。
 func (r Reader) PlatformSettings(ctx context.Context, target *pb.Target) ([]string, settings.Reply, error) {
 	profiles, err := NewScoped(ctx, r.Store, r.Settings, "", nil)

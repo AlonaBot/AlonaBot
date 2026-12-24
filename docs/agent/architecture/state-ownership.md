@@ -8,7 +8,6 @@
 | 状态 | 唯一所有者 |
 | --- | --- |
 | `state.sqlite` 的 `model_usage` 与 `logs/trace.sqlite` 的 `executions` | `state` 按上游请求 ID 长期保存用量；`tracing` 按事件 ID 保存详情、正文与媒体。 |
-| `<data_dir>/history.sqlite` | `internal/core/history` 独立迁移、清理消息正文并保存撤回墓碑。备份时停机后单独复制归档库，状态库备份不包含消息。配置开关归 `state/profile`。 |
 | `<data_dir>/core.lock` 与 `state.sqlite` | 根包 `internal/core/state` 持有锁和连接，管理打开及关闭。锁的获取、连接设置与 PRAGMA、只读预检、文件权限、数据库日志、事务入口和共用错误及列名归 `state/database`。迁移列表、历史表模型和数据转换归 `state/migration` |
 | 安装、代次、Active、启用状态、生效配置、修订号与操作、Pending、秘密引用、Journal、路由快照、运行状态、Adapter 实例授权、预装标记、插件操作锁 | `state/component` |
 | Profile（含平台设置和会话访问属性）、字段覆盖、插件开关、工具与会话指定 | `state/profile` |

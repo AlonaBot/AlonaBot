@@ -326,7 +326,7 @@ func (b *Broker) serviceContinuation(invocation *router.Invocation, plugin route
 		// 2. 派生延续调用：保留原身份与根调用，延续内不能再次登记延续。
 		next := &router.Invocation{Definitions: invocation.Definitions, ProfileID: invocation.ProfileID, Root: invocation.Root, Depth: invocation.Depth, PluginID: invocation.PluginID,
 			Event: invocation.Event, DefaultTarget: invocation.DefaultTarget, Chain: slices.Clone(invocation.Chain), Scopes: slices.Clone(invocation.Scopes),
-			SendForbidden: invocation.SendForbidden, ToolCall: invocation.ToolCall, CheckingToolVisibility: invocation.CheckingToolVisibility,
+			SendForbidden: invocation.SendForbidden, CheckingToolVisibility: invocation.CheckingToolVisibility,
 			RouteID: invocation.RouteID, Continuation: true}
 		ctx, finish, rejected := b.beginCall(ctx, plugin, next, callOrigin{target: destination})
 		if rejected != nil {
@@ -351,7 +351,6 @@ func (b *Broker) serviceInvocation(c router.Caller, pluginID string, in *wire.In
 		invocation.Chain = slices.Clone(parent.Chain)
 		invocation.Scopes = slices.Clone(parent.Scopes)
 		invocation.SendForbidden = parent.SendForbidden
-		invocation.ToolCall = parent.ToolCall
 		invocation.CheckingToolVisibility = parent.CheckingToolVisibility
 		invocation.Event, invocation.Definitions = parent.Event, parent.Definitions
 		invocation.DefaultTarget = parent.DefaultTarget

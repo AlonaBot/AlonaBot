@@ -17,7 +17,7 @@
 
 ## 读取方
 
-`internal/app` 将 `profile.Reader` 传给 Router、工具目录、归档库与 runtime，分别读取路由配置、工具策略、归档设置和 Bootstrap 覆盖。Router 通过 `Options.Profiles` 解析插件开关、消息配置和命令前缀；`Router.Options.MessageConfig` 按会话配置文件读取 Active 配置，并合并 `Resolve` 与有效 `Overrides`。
+`internal/app` 将 `profile.Reader` 传给 Router、工具目录与 runtime，分别读取路由配置、工具策略和 Bootstrap 覆盖。Router 通过 `Options.Profiles` 解析插件开关、消息配置和命令前缀；`Router.Options.MessageConfig` 按会话配置文件读取 Active 配置，并合并 `Resolve` 与有效 `Overrides`。
 
 `profile.WithView` / `ReadView` 使一次准入与消息过滤共用配置文件选择、开关、Active 与有效覆盖。PreEvent 在媒体准备前检查开关。
 

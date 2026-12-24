@@ -37,7 +37,7 @@ func (c *Catalog) resolveVisibility(ctx context.Context, parent *router.Invocati
 	// 2. 继承可信父调用的身份及权限，配置按提供方解析。
 	inv := &router.Invocation{PluginID: pluginID, ProfileID: id, Event: parent.Event, DefaultTarget: parent.DefaultTarget,
 		Definitions: parent.Definitions, Root: parent.Root, Depth: parent.Depth + 1, Scopes: slices.Clone(parent.Scopes), SendForbidden: parent.SendForbidden,
-		ToolCall: parent.ToolCall, CheckingToolVisibility: true, RouteID: wire.ServiceToolVisibility, Chain: append(slices.Clone(parent.Chain), parent.PluginID)}
+		CheckingToolVisibility: true, RouteID: wire.ServiceToolVisibility, Chain: append(slices.Clone(parent.Chain), parent.PluginID)}
 	trusted := &pb.InvocationContext{Actor: inv.Event.GetActor(), DefaultTarget: inv.DefaultTarget, ChatType: inv.Event.GetChatType(), PluginChain: inv.Chain, Scopes: inv.Scopes, SendForbidden: inv.SendForbidden}
 	if id != profile.Default {
 		trusted.ProfileId = id

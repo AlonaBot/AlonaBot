@@ -227,19 +227,6 @@ func (s *Service) profileOverrideRoutes(register func(string, func(*profile.Serv
 		}{removed}, err)
 	})
 
-	register("GET "+adminapi.Prefix+"/profiles/{id}/history", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
-		result, err := p.History(r.PathValue("id"))
-		respond(w, result, err)
-	})
-	register("PUT "+adminapi.Prefix+"/profiles/{id}/history", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
-		var request profile.Archive
-		if err := decode(r, &request); err != nil {
-			respond(w, nil, err)
-			return
-		}
-		respond(w, struct{}{}, p.PutHistory(r.Context(), r.PathValue("id"), request))
-	})
-
 	register("GET "+adminapi.Prefix+"/profiles/{id}/platform", func(p *profile.Service, w http.ResponseWriter, r *http.Request) {
 		result, err := p.Platform(r.PathValue("id"))
 		respond(w, result, err)

@@ -112,65 +112,7 @@ func (s *Service) PutPlatform(ctx context.Context, id string, platform Platform)
 	}
 
 	// 3. 其他 Profile 只保存自己的覆盖，提交后回读快照。
-	archive, err := s.History(id)
-	if err != nil {
-		return err
-	}
-	return s.savePlatform(ctx, id, platform, archive)
-}
-
-// Archive 保存单个配置文件的归档开关和正文保留上限。
-type Archive struct {
-	Enabled    bool   `json:"enabled"`
-	Days       uint32 `json:"days"`        // 缺省保留 30 天。
-	PerSession uint32 `json:"per_session"` // 零值不限条数。
-}
-
-const defaultArchiveDays = 30
-
-// History 读取当前配置文件独立的归档策略。
-func (s *Service) History(id string) (Archive, error) {
-	if _, err := s.find(id); err != nil {
-		return Archive{}, err
-	}
-	for _, row := range s.snapshot.Profiles {
-		if row.ID == id {
-			return decodeArchive(row.PlatformSettings)
-		}
-	}
-	panic("profile snapshot changed")
-}
-
-// decodeArchive 解析平台设置中的归档字段，缺省关闭。
-func decodeArchive(raw string) (Archive, error) {
-	var value struct {
-		History Archive `json:"history"`
-	}
-	err := json.Unmarshal([]byte(raw), &value)
-	if value.History.Days == 0 {
-		value.History.Days = defaultArchiveDays
-	}
-	return value.History, err
-}
-
-// PutHistory 只替换归档设置，保留非默认配置文件的平台覆盖。
-func (s *Service) PutHistory(ctx context.Context, id string, a Archive) error {
-	p, err := s.Platform(id)
-	if err != nil {
-		return err
-	}
-	if id == Default {
-		p = Platform{}
-	}
-	return s.savePlatform(ctx, id, p, a)
-}
-
-// savePlatform 将两个管理入口的设置一起保存。
-func (s *Service) savePlatform(ctx context.Context, id string, p Platform, a Archive) error {
-	raw, err := json.Marshal(struct {
-		Platform
-		History Archive `json:"history"`
-	}{p, a})
+	raw, err := json.Marshal(platform)
 	if err != nil {
 		return err
 	}

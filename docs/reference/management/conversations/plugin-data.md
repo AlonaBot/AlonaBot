@@ -5,13 +5,13 @@
 
 ## 会话记录
 
-`GET /api/v3/plugins/{id}/conversations` 返回摘要；`DELETE /api/v3/plugins/{id}/conversations/{key}` 清除完整不透明键。
+`GET /api/v1/plugins/{id}/conversations` 返回摘要；`DELETE /api/v1/plugins/{id}/conversations/{key}` 清除完整不透明键。
 
 会话历史使用组件提供的不透明键。将完整键百分号编码为一个路径段，服务端只解码一次，保留斜杠、冒号、反斜杠与点段；键须为 1～256 字节 UTF-8。
 
 ## 数据端点
 
-`/api/v3/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/core/manage/data_api.go)
+`/api/v1/plugins/{id}/data/` 下的 tables/rows、kv、files、export、clear，见[数据处理器](../../../../internal/core/manage/data_api.go)
 
 ## 数据浏览与清理
 
