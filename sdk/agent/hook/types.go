@@ -12,6 +12,10 @@
 // [Meta] links a hook input to its request or run. The Agent applies patches
 // and manages the lifetime of [Injection] text.
 //
+// The official Agent runs modifiers in ascending Priority order. An error
+// stops the operation unless the modifier is Optional. Internal requests
+// such as summarization and image description bypass these modifiers.
+//
 // See [AI Hook].
 //
 // [AI Hook]: https://alonabot.github.io/en/docs/advanced/agent-hooks
@@ -202,6 +206,72 @@ type RequestPatch struct {
 	MaxOutputTokens *int              `json:"max_output_tokens,omitempty"`
 	Tools           *[]Tool           `json:"tools,omitempty"`
 	Injections      []InjectionChange `json:"injections"`
+}
+
+// ResponseInput supplies the model response in non-streaming mode.
+type ResponseInput struct {
+	Meta     Meta         `json:"meta"`
+	Response llm.Response `json:"response"`
+}
+
+// ResponsePatch replaces response text and preserves the model and usage metadata.
+type ResponsePatch struct {
+	Text *string `json:"text,omitempty"`
+}
+
+// StreamPhase identifies a stage of streaming text transformation.
+type StreamPhase string
+
+const (
+	// Start initializes state for this hook and request.
+	Start StreamPhase = "start"
+	// Delta presents a text chunk before delivery.
+	Delta StreamPhase = "delta"
+	// End lets the hook flush any remaining text.
+	End StreamPhase = "end"
+	// Abort lets the hook release state after a failed request.
+	Abort StreamPhase = "abort"
+)
+
+// StreamInput supplies text and state scoped to this hook and RequestID. Abort carries Failure.
+type StreamInput struct {
+	Meta    Meta            `json:"meta"`
+	Phase   StreamPhase     `json:"phase"`
+	Text    string          `json:"text"`
+	State   json.RawMessage `json:"state"`
+	Failure *agent.Failure  `json:"failure,omitempty"`
+}
+
+// StreamPatch supplies zero or more output chunks. Nil State clears saved state.
+type StreamPatch struct {
+	Texts []string        `json:"texts"`
+	State json.RawMessage `json:"state"`
+}
+
+// ToolCallInput supplies the complete tool call before execution.
+type ToolCallInput struct {
+	Meta Meta           `json:"meta"`
+	Call agent.ToolCall `json:"call"`
+}
+
+// ToolCallPatch edits arguments or blocks execution. Combining Arguments with
+// Block or setting Terminate without Block returns InvalidArgument.
+type ToolCallPatch struct {
+	Arguments *json.RawMessage `json:"arguments,omitempty"` // Replace the arguments for subsequent hooks and execution.
+	Block     bool             `json:"block,omitempty"`     // Skip execution and report an error to the model.
+	Reason    string           `json:"reason,omitempty"`    // Explain the block to the model.
+	Terminate bool             `json:"terminate,omitempty"` // With Block, stop the batch and end the turn unless follow-up input is pending.
+}
+
+// ToolResultInput supplies the execution result and text visible to the model.
+type ToolResultInput struct {
+	Meta   Meta             `json:"meta"`
+	Result agent.ToolResult `json:"result"`
+}
+
+// ToolResultPatch replaces the text shown to the model and used in history summaries.
+type ToolResultPatch struct {
+	Text *string `json:"text,omitempty"`
 }
 
 // ResponseOutcome holds the model response, including partial output and an error if present.
