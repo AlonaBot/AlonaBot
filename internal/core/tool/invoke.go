@@ -193,7 +193,7 @@ func (i *invoker) invokeAccessible(ctx context.Context, caller router.Caller, in
 	// 5. 交给 Broker 执行，它在登记调用时再次核对双方的连接。保留工具的部分结果、发送回执和原错误。
 	response, deliveries := i.options.Dispatch(ctx, caller, destination, in, route, []byte(arguments))
 	if response.Err == nil || response.Payload.SchemaID != "" || len(deliveries) > 0 {
-		encoded := toolResponse(&pb.ToolInvokeResponse{ResultJson: string(response.Payload.Bytes), Deliveries: deliveries})
+		encoded := toolResponse(&pb.ToolInvokeResponse{Content: string(response.Payload.Bytes), Deliveries: deliveries})
 		if encoded.Err != nil {
 			return encoded
 		}

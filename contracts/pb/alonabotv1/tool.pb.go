@@ -599,11 +599,11 @@ func (x *ToolInvokeRequest) GetArgumentsJson() string {
 	return ""
 }
 
-// ToolInvokeResponse 保留工具返回的 JSON 原文，以及调用期间的平台发送回执。
+// ToolInvokeResponse 携带工具结果和调用期间的平台发送回执。
 type ToolInvokeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// 工具没有返回有效结果时为空。
-	ResultJson string `protobuf:"bytes,1,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	// 工具返回的 JSON 原文，没有有效结果时为空。
+	Content string `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
 	// 工具及其派生调用在返回前完成的平台发送，由 Core 填写，顺序不作保证。没有发送时为空，工具报错时仍保留。
 	Deliveries    []*SendResult `protobuf:"bytes,2,rep,name=deliveries,proto3" json:"deliveries,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -640,9 +640,9 @@ func (*ToolInvokeResponse) Descriptor() ([]byte, []int) {
 	return file_alonabot_v1_tool_proto_rawDescGZIP(), []int{7}
 }
 
-func (x *ToolInvokeResponse) GetResultJson() string {
+func (x *ToolInvokeResponse) GetContent() string {
 	if x != nil {
-		return x.ResultJson
+		return x.Content
 	}
 	return ""
 }
@@ -1074,10 +1074,9 @@ const file_alonabot_v1_tool_proto_rawDesc = "" +
 	"\x05tools\x18\x01 \x03(\v2\x15.alonabot.v1.ToolInfoR\x05tools\"N\n" +
 	"\x11ToolInvokeRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
-	"\x0earguments_json\x18\x02 \x01(\tR\rargumentsJson\"n\n" +
-	"\x12ToolInvokeResponse\x12\x1f\n" +
-	"\vresult_json\x18\x01 \x01(\tR\n" +
-	"resultJson\x127\n" +
+	"\x0earguments_json\x18\x02 \x01(\tR\rargumentsJson\"g\n" +
+	"\x12ToolInvokeResponse\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\tR\acontent\x127\n" +
 	"\n" +
 	"deliveries\x18\x02 \x03(\v2\x17.alonabot.v1.SendResultR\n" +
 	"deliveries\"\xb0\x01\n" +

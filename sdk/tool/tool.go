@@ -88,8 +88,8 @@ func List(ctx context.Context) ([]Info, error) {
 
 // Result holds a tool's output and the messages sent while it ran.
 type Result struct {
-	// Raw is the tool's JSON result. It is empty if the tool returned no valid result.
-	Raw json.RawMessage
+	// Content is the tool's JSON result. It is empty if the tool returned no valid result.
+	Content json.RawMessage
 	// Deliveries holds one platform receipt for each send the tool or a nested tool
 	// completed before the tool returned, in no particular order. It covers every chat
 	// and includes rejected and unknown outcomes, so check Session and Status.
@@ -105,7 +105,7 @@ type Result struct {
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(string(result.Raw))
+//	return c.Reply(string(result.Content))
 //
 // Encode arguments constructed from handler input.
 //
@@ -117,7 +117,7 @@ type Result struct {
 //	if err != nil {
 //		return err
 //	}
-//	return c.Reply(string(result.Raw))
+//	return c.Reply(string(result.Content))
 //
 // Pass an active handler context. An absent or expired parent returns
 // [errcode.FailedPrecondition]. Core returns [errcode.NotFound] for an
@@ -149,7 +149,7 @@ type Result struct {
 func Invoke(ctx context.Context, name string, arguments json.RawMessage) (Result, error) {
 	response := &pb.ToolInvokeResponse{}
 	err := callTool(ctx, wire.ServiceToolInvoke, &pb.ToolInvokeRequest{Name: name, ArgumentsJson: string(arguments)}, response)
-	result := Result{Raw: json.RawMessage(response.GetResultJson())}
+	result := Result{Content: json.RawMessage(response.GetContent())}
 	for _, delivery := range response.GetDeliveries() {
 		result.Deliveries = append(result.Deliveries, convert.SendResultFromProto(delivery))
 	}

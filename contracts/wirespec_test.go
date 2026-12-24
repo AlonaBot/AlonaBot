@@ -794,7 +794,7 @@ func TestToolFieldNumbers(t *testing.T) {
 		{&pb.ToolListRequest{}, nil, nil},
 		{&pb.ToolListResponse{}, []protoreflect.Name{"tools"}, []protoreflect.Kind{protoreflect.MessageKind}},
 		{&pb.ToolInvokeRequest{}, []protoreflect.Name{"name", "arguments_json"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind}},
-		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"result_json", "deliveries"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind}},
+		{&pb.ToolInvokeResponse{}, []protoreflect.Name{"content", "deliveries"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.MessageKind}},
 		{&pb.ToolConfirmRequest{}, []protoreflect.Name{"operation", "summary", "effect", "require_confirmation"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.StringKind, protoreflect.EnumKind, protoreflect.BoolKind}},
 		{&pb.ToolConfirmResponse{}, nil, nil},
 		{&pb.ToolOperationSpec{}, []protoreflect.Name{"name", "default_policy", "effect"}, []protoreflect.Kind{protoreflect.StringKind, protoreflect.EnumKind, protoreflect.EnumKind}},
